@@ -1,21 +1,9 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Authored bundle loading for package skill-source builds
-// ────────────────────────────────────────────────────────────────────────────
-
 import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import type { RenderedFile } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Constants
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Filename of the entrypoint markdown file required at the bundle root. */
 export const SKILL_MD = "SKILL.md";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal — frontmatter probe
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Top-level scalar fields the skill-source build needs. */
 interface BundleFrontmatter {
@@ -107,10 +95,6 @@ export function requireSkillFrontmatter(
 	return { name: frontmatter.name, description: frontmatter.description };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Internal — recursive walk with path-traversal guard
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Asserts that `realPath` lies inside (or equals) `canonicalRoot`.
  *
@@ -181,10 +165,6 @@ async function collectBundleEntries(
 
 	return collected;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// loadBundleFiles
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Result of loading a hand-authored bundle: files plus parsed frontmatter. */
 export interface LoadedBundle {

@@ -118,10 +118,6 @@ describe("canPrompt", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// runPrompt
-// ────────────────────────────────────────────────────────────────────────────
-
 function stubColorEnvironment(stdoutIsTTY: boolean): void {
 	vi.stubEnv("FORCE_COLOR", undefined);
 	vi.stubEnv("NO_COLOR", undefined);

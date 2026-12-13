@@ -1,6 +1,5 @@
 import { operations } from "./operations.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 function _typecheckOperations() {
 	const [op] = operations({ paths: {} }).operations;
 	if (op === undefined) {

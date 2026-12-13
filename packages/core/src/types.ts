@@ -131,7 +131,7 @@ export interface ExecuteOptions {
 	 * Streams that replace the process's, such as in in-process tests; each one omitted stays the
 	 * process's. `stdin` takes any async iterable of text or bytes, such as a Node.js readable
 	 * stream; its `isTTY` answers `stdin.isTTY`. An iterable the action did not read to its end is
-	 * closed when the invocation ends (its `return()` is called); a Node.js readable is left open
+	 * closed at invocation end. A failed `return()` is a cleanup error. Node.js readables stay open
 	 * and paused. Setting any of them, `stdin` alone included, runs the invocation in process: a
 	 * cancelling signal only sets the exit code and never re-raises.
 	 * On macOS and Linux, the process's stdout and stderr are written synchronously to file
@@ -167,10 +167,6 @@ export interface ExecuteOptions {
 	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Primitive type vocabulary
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Supported type literals for args and flags.
  *
@@ -203,9 +199,7 @@ type Resolve<T extends ValueType> = {
 
 /** Inclusive bounds of a `number` or `integer` value, checked wherever a value is supplied; not on `default`. */
 interface NumberRange {
-	/** The smallest value accepted. */
 	min?: number | undefined;
-	/** The largest value accepted. */
 	max?: number | undefined;
 }
 
@@ -241,24 +235,11 @@ type ResolveUnparsedType<F> = F extends {
 		? Resolve<T>
 		: never;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Extension-owned definition keys
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Keys a package adds to every argument definition with module augmentation. Core never reads
  * them: it passes them through to Extensions in `ArgSnapshot`. The key must be optional,
  * and only the Extension that declares it with `.owns()` reads it; that Extension may supply a
  * value the user left out, but never changes how a given value is parsed or typed.
- *
- * @example
- * ```ts
- * declare module "@crustjs/core" {
- *   interface ArgExtras {
- *     prompt?: string;
- *   }
- * }
- * ```
  */
 // oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface ArgExtras {}
@@ -284,10 +265,6 @@ type NoValueFlagExtras = { readonly [K in keyof ValueFlagExtras]?: never };
  */
 // oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface CommandExtras {}
-
-// ────────────────────────────────────────────────────────────────────────────
-// ArgDef — Positional argument definition (discriminated by `type`)
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * How a list argument collects its values; see {@link ArgDefBase.variadic}.
@@ -351,18 +328,12 @@ interface StringArgDef<ParseOutput = unknown> extends ArgDefBase, NoRange {
 	 * (e.g. `@crustjs/extensions`) to emit value candidates.
 	 *
 	 * Only available on string-typed args; not supported on number/boolean.
-	 *
-	 * @example
-	 * { name: "target", type: "string", choices: ["browser", "bun", "node"] }
 	 */
 	choices?: ReadonlyArray<string> | undefined;
 	/**
 	 * Custom synchronous parser for the raw argv string. Runs after `choices`
 	 * validation and per element for variadic args. Its return type becomes the
 	 * argument's inferred runtime type; declared defaults are parsed too.
-	 *
-	 * @example
-	 * { name: "port", type: "string", parse: (s) => Number(s) }
 	 */
 	parse?: ((raw: string) => ParseOutput) | undefined;
 }
@@ -458,15 +429,6 @@ interface SchemaArgDef extends NoRange, ArgExtras {
  *
  * Discriminated by `type` for type-safe `default` values. `required` only
  * accepts `true`; `variadic` takes a {@link VariadicMode}.
- *
- * @example
- * ```ts
- * const args = [
- *   { name: "port", type: "number", description: "Port number", default: 3000 },
- *   { name: "name", type: "string", required: true },
- *   { name: "files", type: "string", variadic: true },
- * ] as const satisfies ArgsDef;
- * ```
  */
 export type ArgDef =
 	| StringArgDef
@@ -480,10 +442,6 @@ export type ArgDef =
 
 /** Ordered tuple of positional argument definitions */
 export type ArgsDef = ReadonlyArray<ArgDef>;
-
-// ────────────────────────────────────────────────────────────────────────────
-// FlagDef — Named flag definition (discriminated by `type` × `multiple`)
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Shared fields present on every flag definition */
 interface FlagDefBase extends FlagExtras {
@@ -516,9 +474,6 @@ interface FlagDefBase extends FlagExtras {
 	 * Flags of the same `.flags()` record this one needs: given without them, from the command
 	 * line, the environment, or typed input, the invocation is a usage error. A default does
 	 * not count as given, nor does a boolean's `false`.
-	 *
-	 * @example
-	 * { jq: { type: "string", requires: ["json"] }, json: { type: "boolean" } }
 	 */
 	requires?: ReadonlyArray<string> | undefined;
 	/** Only an exclusive group has members — see {@link ExclusiveFlagDef} */
@@ -558,8 +513,6 @@ interface RepeatableOccurrenceFields {
 	delimiter?: string | undefined;
 }
 
-// ── Core-value flags ─────────────────────────────────────────────────────
-
 /** Base for single-value flags — `multiple` must be omitted */
 interface SingleFlagBase extends FlagDefBase, SingleOccurrenceFields {}
 
@@ -569,7 +522,6 @@ interface MultiFlagBase extends FlagDefBase, RepeatableOccurrenceFields {}
 interface StringSingleFlagDef<ParseOutput = unknown>
 	extends SingleFlagBase, ValueFlagExtras, NoRange {
 	type: "string";
-	/** Default string value. */
 	default?: string | undefined;
 	/**
 	 * Static enum of valid values for this flag.
@@ -593,7 +545,6 @@ interface StringSingleFlagDef<ParseOutput = unknown>
 interface StringMultiFlagDef<ParseOutput = unknown>
 	extends MultiFlagBase, ValueFlagExtras, NoRange {
 	type: "string";
-	/** Default string array value. */
 	default?: ReadonlyArray<string> | undefined;
 	choices?: ReadonlyArray<string> | undefined;
 	parse?: ((raw: string) => ParseOutput) | undefined;
@@ -796,16 +747,6 @@ export type ExclusiveMemberDef = SingleCoreFlagDef & {
  * by level: the first of the command line and the environment where any member has a value
  * decides, and two members there is a usage error naming both. Member names share the
  * command's flag namespace.
- *
- * @example
- * ```ts
- * scope: {
- *   type: "exclusive",
- *   required: true,
- *   flags: { "org-id": { type: "string" }, all: { type: "boolean" } },
- * }
- * // flags.scope: { flag: "org-id"; value: string } | { flag: "all" }
- * ```
  */
 interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
 	type: "exclusive";
@@ -837,15 +778,6 @@ interface ExclusiveFlagDef extends NoRange, FlagExtras, NoValueFlagExtras {
  * Boolean toggle fields (`required`, `multiple`) only accept `true`.
  * Besides the {@link ValueType}s, `type: "count"` counts occurrences (`-vvv` is `3`), and
  * `type: "exclusive"` declares a group of mutually exclusive flags ({@link ExclusiveFlagDef}).
- *
- * @example
- * ```ts
- * const flags = {
- *   verbose: { type: "boolean", description: "Enable verbose logging", short: "v" },
- *   port: { type: "number", description: "Port number", default: 3000 },
- *   files: { type: "string", multiple: true, default: ["index.ts"] },
- * } satisfies FlagsDef;
- * ```
  */
 export type FlagDef =
 	| StringSingleFlagDef
@@ -874,10 +806,6 @@ export type FlagsDef = Record<string, FlagDef>;
 /** Distribute `Omit<_, "name">` over a definition union. */
 export type OmitName<D> = D extends unknown ? Omit<D, "name"> : never;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Merge utility types
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Merges two flag sets as a flat intersection.
  *
@@ -902,10 +830,6 @@ export type MergeProviders<A, B> = keyof A extends never
 			: [keyof A & keyof B] extends [never]
 				? A & B
 				: Omit<A, keyof B> & B;
-
-// ────────────────────────────────────────────────────────────────────────────
-// InferArgs / InferFlags — Type inference utilities
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Infer the resolved type for a single ArgDef:
@@ -994,16 +918,6 @@ type InferArgsTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"
 
 /**
  * Maps an ArgsDef tuple to resolved arg types keyed by each arg's `name`.
- *
- * @example
- * ```ts
- * type Result = InferArgs<readonly [
- *   { name: "port"; type: "number"; default: 3000 },
- *   { name: "name"; type: "string"; required: true },
- *   { name: "files"; type: "string"; variadic: true },
- * ]>;
- * // Result = { port: number; name: string; files: string[] }
- * ```
  */
 export type InferArgs<A> = A extends ArgsDef ? InferArgsTuple<A> : Record<string, never>;
 
@@ -1065,24 +979,11 @@ type InferFlagValueOf<F extends FlagDef> = F extends {
 
 /**
  * Maps a full FlagsDef record to resolved flag types.
- *
- * @example
- * ```ts
- * type Result = InferFlags<{
- *   verbose: { type: "boolean" };
- *   port: { type: "number", default: 3000 };
- * }>;
- * // Result = { verbose: boolean | undefined; port: number }
- * ```
  */
 // `-readonly`: record literals inferred through `const` type parameters are readonly.
 export type InferFlags<F> = F extends FlagsDef
 	? { -readonly [K in keyof F]: InferFlagValue<F[K]> }
 	: Record<string, never>;
-
-// ────────────────────────────────────────────────────────────────────────────
-// Programmatic invocation input types
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * One structured `run()` value: native URL/JSON, an occurrence array for repeatable inputs,
@@ -1272,10 +1173,6 @@ export type InputFlags<F extends FlagsDef> =
 			> &
 				(string extends keyof F ? NonNullable<RunInputPayload["flags"]> : unknown);
 
-// ────────────────────────────────────────────────────────────────────────────
-// CommandMeta — Command metadata
-// ────────────────────────────────────────────────────────────────────────────
-
 /** A section consumer: an Extension's id, or a value exposing one at `.id`, such as the Extension itself. */
 export type SectionConsumer = string | { readonly id: string };
 
@@ -1302,9 +1199,7 @@ export type CommandSectionInput = SectionContent & SectionAudience;
 /** A validated documentation section rendered after built-in command documentation. */
 export type CommandSection = SectionContent & Audience<ReadonlyArray<string>>;
 
-/** Metadata describing a CLI command */
 export interface CommandMeta extends CommandExtras {
-	/** The command name (used in help text and routing) */
 	name: string;
 	/** Human-readable description for help text */
 	description?: string | undefined;
@@ -1315,9 +1210,6 @@ export interface CommandMeta extends CommandExtras {
 	/**
 	 * Example command lines, shown right after the usage in help and listed by the other
 	 * documentation surfaces (man pages, skills, the `--llms` index).
-	 *
-	 * @example
-	 * defineCommand("deploy", { examples: ["app deploy prod", "app deploy staging --dry-run"] }, recipe)
 	 */
 	examples?: ReadonlyArray<string> | undefined;
 	/** Plain-text sections rendered after built-in command documentation. */
@@ -1339,9 +1231,6 @@ export interface CommandMeta extends CommandExtras {
 	 * aliases inline as `name (a, b, c)`. The canonical `name` is what
 	 * appears in `commandPath`, error messages, and suggestions from
 	 * `didYouMean` — it does not depend on which alias the user typed.
-	 *
-	 * @example
-	 * defineCommand("issue", { aliases: ["issues", "i"] }, recipe)
 	 */
 	aliases?: ReadonlyArray<string> | undefined;
 	/**
@@ -1370,24 +1259,14 @@ export interface CommandMeta extends CommandExtras {
 	 * Tooling contract: any renderer or generator that walks
 	 * `subCommands` to produce a user-facing listing should skip nodes
 	 * where `meta.hidden === true`.
-	 *
-	 * @example
-	 * meta: { name: "__complete", hidden: true, description: "Internal" }
 	 */
 	hidden?: boolean | undefined;
 	/**
 	 * Why the command is deprecated, and what to use instead. Running it from the command line
 	 * prints one warning with it on stderr; help marks the command. Independent of `hidden`.
-	 *
-	 * @example
-	 * defineCommand("scan", { deprecated: "Use `scout`." }, recipe)
 	 */
 	deprecated?: string | undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// ParseResult — Output of parseArgs
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Raw token shapes a Standard Schema receives before it runs. */
 type RawSchemaFlagInput = string | boolean | ReadonlyArray<string | boolean> | undefined;

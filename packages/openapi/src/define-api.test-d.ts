@@ -129,7 +129,6 @@ const spec = new URL("./acme.openapi.jsonc", import.meta.url);
 declare const maybeQuery: { role: "admin" } | undefined;
 const baseUrl = "https://api.acme.test";
 
-// Compile-time regression checks; intentionally never invoked.
 function _typecheckRegisteredSpecById() {
 	const acme = defineApi({ id: "acme", spec, baseUrl });
 	new Crust("acme").extend(acme.extension).add(

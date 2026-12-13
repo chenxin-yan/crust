@@ -23,10 +23,6 @@ afterEach(() => {
 
 const always = createStyle({ mode: "always" });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Depth-aware fg / bg on style instances
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Build an `auto`-mode style with all capability inputs explicitly set. */
 function autoStyle(overrides: {
 	term?: string | undefined;
@@ -75,10 +71,6 @@ describe("createStyle — fg/bg emit format matching colorDepth", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// createStyle — always mode
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("createStyle — always mode", () => {
 	const s = createStyle({ mode: "always" });
 
@@ -86,10 +78,6 @@ describe("createStyle — always mode", () => {
 		expect(s.red.blue("text")).toBe("\u001b[31m\u001b[34mtext\u001b[39m\u001b[31m\u001b[39m");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// createStyle — never mode
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("createStyle — never mode", () => {
 	const s = createStyle({ mode: "never" });
@@ -99,10 +87,6 @@ describe("createStyle — never mode", () => {
 		expect(s.bgBlue.underline("text")).toBe("text");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// createStyle — auto mode with overrides
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("createStyle — auto mode with overrides", () => {
 	it("disables color when NO_COLOR is set", () => {
@@ -128,10 +112,6 @@ describe("createStyle — auto mode with overrides", () => {
 		expect(s.red("text")).toBe("\u001b[31mtext\u001b[39m");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// createStyle — dynamic color (truecolor) mode gating
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("createStyle — dynamic colors auto mode with truecolor overrides", () => {
 	it("disables everything when not a TTY", () => {
@@ -192,10 +172,6 @@ describe("runtime-aware default exports", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Runtime style — TERM / COLORTERM changes
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("runtime style — TERM/COLORTERM changes", () => {
 	beforeEach(() => {
 		Object.defineProperty(process.stdout, "isTTY", {
@@ -214,10 +190,6 @@ describe("runtime style — TERM/COLORTERM changes", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Chainable IS AnsiPair
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("ChainableStyleFn extends AnsiPair", () => {
 	it("composes open/close across a chain (bold.red.bgYellow)", () => {
 		const chain = always.bold.red.bgYellow;
@@ -232,10 +204,6 @@ describe("ChainableStyleFn extends AnsiPair", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Tagged template literals
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("ChainableStyleFn — tagged template literals", () => {
 	it("interleaves strings and values correctly", () => {
 		const ms = 42;
@@ -248,10 +216,6 @@ describe("ChainableStyleFn — tagged template literals", () => {
 		expect(out).toBe("\u001b[1mBuild \u001b[36m./dist\u001b[39m in 42ms\u001b[22m");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// fg/bg in chain (extension and root)
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("fg/bg as chain methods", () => {
 	it("can chain after a dynamic color (fg(...).italic.underline)", () => {
@@ -283,10 +247,6 @@ describe("fg/bg as chain methods", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Defensive nullish handling
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("Defensive nullish handling", () => {
 	it("red('') returns '' (no escape codes for empty content)", () => {
 		expect(always.red("")).toBe("");
@@ -298,12 +258,6 @@ describe("Defensive nullish handling", () => {
 		expect(always.bold.red.bgYellow(null)).toBe("");
 	});
 });
-
-// ───────────────────────────────────────────────────────────────────────────
-// Environment changes — dynamic chains
-// ───────────────────────────────────────────────────────────────────────────
-//
-// Runtime facade chains re-resolve capabilities when called.
 
 describe("environment changes — dynamic chains", () => {
 	afterEach(() => vi.unstubAllEnvs());

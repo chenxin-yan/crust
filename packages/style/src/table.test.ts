@@ -2,10 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { table } from "./table.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Table
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("table", () => {
 	it("formats a simple 2-column table", () => {
 		const result = table(
@@ -22,8 +18,6 @@ describe("table", () => {
 		expect(lines[2]).toBe("| Alice | 30  |");
 		expect(lines[3]).toBe("| Bob   | 25  |");
 	});
-
-	// ── Alignment ──────────────────────────────────────────────────────────
 
 	it("right-aligns a column", () => {
 		const result = table(
@@ -56,8 +50,6 @@ describe("table", () => {
 		expect(lines[3]).toBe("| Bob   |  FAIL  |");
 	});
 
-	// ── ANSI Styled Content ────────────────────────────────────────────────
-
 	it("handles ANSI-styled cell values", () => {
 		const styledCell = "\u001b[31merror\u001b[39m";
 		const result = table(["Status"], [[styledCell], ["ok"]]);
@@ -67,8 +59,6 @@ describe("table", () => {
 		expect(lines[2]).toBe("| \u001b[31merror\u001b[39m  |");
 		expect(lines[3]).toBe("| ok     |");
 	});
-
-	// ── Borderless ─────────────────────────────────────────────────────────
 
 	it("aligns columns without borders or trailing spaces", () => {
 		const result = table(
@@ -88,8 +78,6 @@ describe("table", () => {
 			"NAME  STATE\nweb   up",
 		);
 	});
-
-	// ── Edge Cases ─────────────────────────────────────────────────────────
 
 	it("handles missing cells in rows (fewer than headers)", () => {
 		const result = table(["A", "B", "C"], [["1", "2"], ["x"]]);

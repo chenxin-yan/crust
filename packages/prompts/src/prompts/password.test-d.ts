@@ -3,7 +3,6 @@ import { z } from "zod";
 import { password } from "./password.ts";
 import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _passwordTypeInferenceTests() {
 	// Schema overload — resolves to the schema's transformed Output.
 	// Strict Equal so a regression to `any`/union cannot slip through.

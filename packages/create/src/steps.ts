@@ -9,10 +9,6 @@ import { detectPackageManager } from "./detect.ts";
 import type { PackageManager } from "./detect.ts";
 import type { PostScaffoldStep, RunStepsOptions } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Post-Scaffold Step Runner
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Execute an array of post-scaffold steps sequentially.
  *
@@ -31,18 +27,6 @@ import type { PostScaffoldStep, RunStepsOptions } from "./types.ts";
  *   command fails.
  * @throws `signal.reason` when the signal aborts, after the running child exits or, 5 seconds
  *   later, is killed.
- *
- * @example
- * ```ts
- * await runSteps(
- *   [
- *     { type: "install" },
- *     { type: "git-init", commit: "Initial commit" },
- *     { type: "open-editor" },
- *   ],
- *   "./my-project",
- * );
- * ```
  */
 export async function runSteps(
 	steps: ReadonlyArray<PostScaffoldStep>,
@@ -70,10 +54,6 @@ export async function runSteps(
 		}
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Step Implementations
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Run the package manager's install command. */
 async function runInstall(
@@ -171,10 +151,6 @@ async function runCommand(
 		throw stepError(`Command "${cmd}" exited with code ${exitCode}`, exitCode);
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /** A failed step's error, carrying the child's exit status (`null` when a signal ended it). */
 function stepError(message: string, exitCode: number | null): Error & { exitCode: number | null } {

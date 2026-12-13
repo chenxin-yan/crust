@@ -7,10 +7,6 @@ import type { CommandNode } from "./node.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
 import { resolveCommand } from "./router.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test fixtures
-// ────────────────────────────────────────────────────────────────────────────
-
 function createRootWithSubcommands(): CommandNode {
 	const buildNode = createCommandNode("build");
 	buildNode.meta.description = "Build the project";
@@ -42,10 +38,6 @@ function createRootWithSubcommands(): CommandNode {
 	return root;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Tests
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("resolveCommand", () => {
 	describe("unknown subcommand errors", () => {
 		it.each(["buld", ""])("throws CrustError with structured details for %j", (input) => {
@@ -72,10 +64,6 @@ describe("resolveCommand", () => {
 		});
 	});
 });
-
-// ──────────────────────────────────────────────────────────────────────────────
-// resolveCommand — alias resolution
-// ──────────────────────────────────────────────────────────────────────────────
 
 function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
 	const node = createCommandNode(name);
@@ -124,10 +112,6 @@ describe("resolveCommand — aliases", () => {
 		expect(result.commandPath).toEqual(["app", "foo"]);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Known-flag skipping — Context-owned flags before a subcommand
-// ────────────────────────────────────────────────────────────────────────────
 
 function makeContextOwnedRoot(): CommandNode {
 	// Context-owned flags reach descendants that use the Context (or inline

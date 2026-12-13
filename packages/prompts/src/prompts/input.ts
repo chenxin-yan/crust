@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Input — Single-line text input prompt for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { TerminalIO } from "../core/renderer.ts";
@@ -18,12 +14,7 @@ import type {
 } from "../core/types.ts";
 import { formatCancelled, formatPromptLine, formatSubmitted } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
 interface InputBaseOptions {
-	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** Placeholder text shown when the input is empty. Overrides the default value as visual placeholder when both are set. */
 	readonly placeholder?: string | undefined;
@@ -31,7 +22,6 @@ interface InputBaseOptions {
 	readonly default?: string | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
 	readonly initial?: string | undefined;
-	/** Per-prompt theme overrides */
 	readonly theme?: PartialPromptTheme | undefined;
 }
 
@@ -43,33 +33,8 @@ interface InputBaseOptions {
  *
  * @typeParam Output - the Standard Schema output type. Defaults to `string`
  * when no schema is supplied.
- *
- * @example
- * ```ts
- * // Function shape — resolves to string
- * const name = await input({
- *   message: "What is your name?",
- *   validate: (v) => {
- *     if (v.length === 0) throw new Error("Name is required");
- *   },
- * });
- * ```
- *
- * @example
- * ```ts
- * // Schema shape — resolves to the schema's parsed output type
- * const port = await input({
- *   message: "Port?",
- *   schema: z.coerce.number().int().min(1),
- * });
- * // typeof port === "number"
- * ```
  */
 export type InputOptions<Output = string> = InputBaseOptions & SchemaOrValidate<Output>;
-
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
 
 function renderInput(
 	state: TextSubmitState,
@@ -81,7 +46,6 @@ function renderInput(
 	const prefix = theme.prefix(PREFIX_SYMBOL);
 	const msg = theme.message(message ?? "Enter a value");
 
-	// Use default as placeholder when placeholder isn't explicitly set
 	const effectivePlaceholder = placeholder ?? defaultValue;
 
 	// Default hint shown after header when value is empty and default exists
@@ -95,7 +59,6 @@ function renderInput(
 
 	let output = formatPromptLine(prefix, msg, valueLine, defaultHint);
 
-	// Show error inline below
 	if (state.error !== null) {
 		output += `\n  ${theme.error(state.error)}`;
 	}
@@ -109,49 +72,9 @@ function renderSubmitted(value: string, theme: PromptTheme, message: string | un
 	return formatSubmitted(prefix, msg, theme.success(value));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Display an interactive single-line text input prompt.
- *
- * Supports placeholder text, default values, validation with inline error
- * display, and full cursor editing (insert, delete, arrow keys, home/end).
- *
- * If `initial` is provided, the prompt is skipped and the value is returned
- * immediately — useful for prefilling from CLI flags.
- *
- * In non-interactive environments (no TTY), the `default` value is returned
- * automatically if provided.
- *
- * Use `schema` for Standard Schema validation/transformation or `validate`
- * for a throw-on-failure function. The two options are mutually exclusive.
- *
- * @param options - Input prompt configuration
- * @returns The entered text, or the schema's output when `schema` is supplied.
- * @throws {NonInteractiveError} when the input or output is not a TTY and no `initial` or `default` is provided
- *
- * @example
- * ```ts
- * const name = await input({
- *   message: "What is your name?",
- *   placeholder: "John Doe",
- *   validate: (v) => {
- *     if (v.length === 0) throw new Error("Name cannot be empty");
- *   },
- * });
- * ```
- *
- * @example
- * ```ts
- * // Schema validation — returns the parsed/transformed value
- * const port = await input({
- *   message: "Port?",
- *   schema: z.coerce.number().int().min(1),
- * });
- * // typeof port === "number"
- * ```
+ * Read one line or use `initial`. Without a TTY, supply `initial` or `default`.
+ * A schema transforms the result, including prefilled text.
  */
 export function input<Output>(
 	options: InputBaseOptions & {

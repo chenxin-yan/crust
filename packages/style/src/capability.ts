@@ -1,12 +1,4 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Capability — Terminal color support detection
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { CapabilityOverrides, ColorDepth, StyleOptions } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 function read<Key extends keyof CapabilityOverrides>(
 	overrides: CapabilityOverrides | undefined,
@@ -70,51 +62,9 @@ function detectDepth(
 	return "16";
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Resolve the color depth a terminal can emit.
- *
- * Resolution rules:
- * - `"never"` → `"none"`.
- * - `"always"` → `"truecolor"`.
- * - `"auto"`:
- *   1. `FORCE_COLOR` set → decides unconditionally (overrides TTY,
- *      `NO_COLOR`, and `TERM=dumb`, as in Node's `tty` color detection):
- *      `0` / `false` → `"none"`; `1` →
- *      `"16"`; `2` → `"256"`; `3` → `"truecolor"`; any other value
- *      (including empty) → forced on at the `COLORTERM` / `TERM`
- *      detected depth.
- *   2. Not a TTY OR `NO_COLOR` set non-empty OR `TERM=dumb`
- *      (case-insensitive) → `"none"`.
- *   3. `COLORTERM` is `"truecolor"` or `"24bit"` (case-insensitive) →
- *      `"truecolor"`.
- *   4. `TERM` ends with `-direct` OR contains `truecolor` / `24bit` →
- *      `"truecolor"`.
- *   5. `TERM` contains `256color` → `"256"`.
- *   6. Any other TTY value → `"16"`.
- *
- * Detection follows the ecosystem `FORCE_COLOR` / `NO_COLOR` / `COLORTERM`
- * / `TERM` conventions; no bespoke environment variables are introduced.
- *
- * @param options - The mode, the stream written to, and fixed environment values.
- * @returns The resolved {@link ColorDepth} tier.
- *
- * @example
- * ```ts
- * resolveColorDepth({ mode: "always" }); // "truecolor"
- * resolveColorDepth({ mode: "never" }); // "none"
- * resolveColorDepth({
- *   output: { isTTY: true },
- *   overrides: { noColor: undefined, colorTerm: "truecolor" },
- * }); // "truecolor"
- * resolveColorDepth({
- *   output: { isTTY: true },
- *   overrides: { noColor: undefined, colorTerm: undefined, term: "xterm-256color" },
- * }); // "256"
- * ```
+ * In auto mode FORCE_COLOR overrides TTY, NO_COLOR and TERM=dumb. Explicit levels
+ * 0–3 select a depth; other values force color at the depth detected from COLORTERM and TERM.
  */
 export function resolveColorDepth(options?: StyleOptions): ColorDepth {
 	if (!resolveColorCapability(options)) {

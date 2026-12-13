@@ -7,12 +7,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { argvErrors } from "./argv-errors-fixture.ts";
 import { defined } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Argv errors are runtime-independent — the tokenizer is Crust's own, so Bun
-// and Node must report malformed argv identically. Tests run on Node; Bun runs
-// the same program as a subprocess.
-// ────────────────────────────────────────────────────────────────────────────
-
 const fixture = resolve(import.meta.dirname, "argv-errors-fixture.ts");
 const bunPath = which("bun");
 

@@ -6,11 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { ensureDist } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// A second copy of Core in one process — a duplicate install, or a module a test
-// runner loaded again. Its Contexts are not this copy's: each carries its own
-// copy's runtime, and this copy must refuse them where they are handed over.
-// ────────────────────────────────────────────────────────────────────────────
+// Contexts carry their own copy of Core’s runtime.
 
 const corePkg = resolve(import.meta.dirname, "..");
 

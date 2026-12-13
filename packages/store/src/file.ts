@@ -1,8 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store/file — lockedFile and strictFile: a whole file its caller reads, changes and
-// removes under a lock
-// ────────────────────────────────────────────────────────────────────────────
-
 import { isPlainObject } from "@crustjs/utils/json";
 
 import { advisoryRuntime, strictRuntime } from "./file-lock.ts";

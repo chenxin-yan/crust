@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Theme — Default theme and resolution for @crustjs/progress
-// ────────────────────────────────────────────────────────────────────────────
-
 import { bold, createPlainStyle, green, magenta, red } from "@crustjs/style";
 import type { PlainStyle, StyleFn } from "@crustjs/style";
 

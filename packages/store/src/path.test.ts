@@ -5,10 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { configDir, dataDir, isFullyQualified, resolveStorePath } from "./path.ts";
 import type { PlatformEnv } from "./path.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 function pathError(message: string) {
 	return {
 		name: "CrustStoreError",
@@ -34,10 +30,6 @@ function win32Env({
 	return { platform: "win32", env, homedir };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Shared appName validation tests — all helpers share the same validator
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("appName validation", () => {
 	it("should reject whitespace-only appName", () => {
 		expect(() => configDir("   ", linuxEnv())).toThrow(
@@ -60,10 +52,6 @@ describe("appName validation", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// configDir()
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("configDir", () => {
 	describe("Linux", () => {
@@ -158,10 +146,6 @@ describe("configDir", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// dataDir()
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("dataDir", () => {
 	describe("Windows", () => {
 		it("should use LOCALAPPDATA with Data bucket when set", () => {
@@ -174,10 +158,6 @@ describe("dataDir", () => {
 		});
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// resolveStorePath() — dirPath + name → file path
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("isFullyQualified", () => {
 	it.each([

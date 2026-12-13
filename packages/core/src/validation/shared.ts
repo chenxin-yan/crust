@@ -3,10 +3,6 @@ import type { InferInput, StandardSchema } from "@crustjs/utils/schema";
 
 import type { NoKeys, VariadicMode } from "../types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Shared type helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Extract the narrowed canonical `name` literal from a definition.
  * Open name domains carry no spelling proof; attachment must retain

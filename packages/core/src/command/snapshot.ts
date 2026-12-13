@@ -22,10 +22,6 @@ import type { RootCommandMeta } from "./crust.ts";
 import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// CommandSnapshot — Readonly, serializable command description
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Serializable projection of a positional argument definition.
  *
@@ -38,13 +34,6 @@ import type { CommandNode } from "./node.ts";
  * declared default makes the value optional. Keys packages add through
  * {@link ArgExtras} pass through with their values unchanged, so they are only
  * as serializable as those values.
- *
- * @example
- * For `{ name: "port", type: "number", default: 3000 }`:
- * ```ts
- * { name: "port", type: "number", default: 3000 }
- * // `required`/`variadic` keys absent — not declared on the def
- * ```
  */
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- `ArgExtras` is empty until a package augments it, and the snapshot must carry the keys it adds.
 export interface ArgSnapshot extends Readonly<ArgExtras> {
@@ -82,13 +71,6 @@ export interface ArgSnapshot extends Readonly<ArgExtras> {
  * the key it sits under in {@link CommandSnapshot.flags}, not a field here.
  * Keys packages add through {@link FlagExtras} pass through unchanged, as in
  * {@link ArgSnapshot}.
- *
- * @example
- * For `{ verbose: { type: "boolean", short: "v", default: false } }`:
- * ```ts
- * snapshot.flags.verbose
- * // => { type: "boolean", short: "v", default: false, negatable: true }
- * ```
  */
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- `FlagExtras` and `ValueFlagExtras` are empty until a package augments them, and the snapshot must carry the keys they add.
 export interface FlagSnapshot extends Readonly<FlagExtras & ValueFlagExtras> {
@@ -164,24 +146,6 @@ export type CommandGroup =
  *
  * `flags` contains the effective (Context-owned + local merged) flags — the same
  * set the parser accepts for the command.
- *
- * @example
- * ```ts
- * defineCommand("add", (cmd) =>
- *   cmd
- *     .args({ name: "name", type: "string", required: true })
- *     .flags({ force: { type: "boolean", short: "f" } })
- *     .action(() => {}),
- * );
- * // snapshots to:
- * // {
- * //   meta: { name: "add" },
- * //   hasAction: true,
- * //   args: [{ name: "name", type: "string", required: true }],
- * //   flags: { force: { type: "boolean", short: "f", negatable: true } },
- * //   subCommands: {},
- * // }
- * ```
  */
 export interface CommandSnapshot {
 	/**

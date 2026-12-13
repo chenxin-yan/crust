@@ -5,10 +5,6 @@ import { join } from "node:path";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 import type { PackageManager } from "@crustjs/utils/package-manager";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Package Manager Detection
-// ────────────────────────────────────────────────────────────────────────────
-
 export { type PackageManager, packageManagerFromUserAgent };
 
 /**
@@ -35,17 +31,10 @@ const LOCKFILE_MAP: ReadonlyArray<readonly [string, PackageManager]> = [
  * @param cwd - The directory to check for lockfiles. Defaults to `process.cwd()`.
  * @returns The detected package manager name: `"bun"`, `"pnpm"`, `"yarn"`, or `"npm"`, or
  *   `undefined` when neither source names one, so the caller picks its own fallback.
- *
- * @example
- * ```ts
- * const pm = detectPackageManager("./my-project");
- * // => "bun" (if bun.lock exists)
- * ```
  */
 export function detectPackageManager(cwd?: string): PackageManager | undefined {
 	const dir = cwd ?? process.cwd();
 
-	// Check lockfiles in priority order
 	for (const [lockfile, manager] of LOCKFILE_MAP) {
 		if (existsSync(join(dir, lockfile))) {
 			return manager;
@@ -54,10 +43,6 @@ export function detectPackageManager(cwd?: string): PackageManager | undefined {
 
 	return packageManagerFromUserAgent(process.env.npm_config_user_agent) ?? undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Git Helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Check whether a directory is inside an existing git repository.
@@ -68,13 +53,6 @@ export function detectPackageManager(cwd?: string): PackageManager | undefined {
  *
  * @param cwd - The directory to check. Defaults to `process.cwd()`.
  * @returns `true` if the directory is inside a git work tree, `false` otherwise.
- *
- * @example
- * ```ts
- * if (isInGitRepo("./my-project")) {
- *   // Skip git init — already inside a repo
- * }
- * ```
  */
 export function isInGitRepo(cwd?: string): boolean {
 	try {

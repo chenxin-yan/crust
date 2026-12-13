@@ -22,10 +22,6 @@ import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import type { ScaffoldOptions, ScaffoldResult } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Rename dotfile convention: a single leading `_` in the filename becomes `.`.
  *
@@ -138,59 +134,11 @@ function assertDestinationWritable(
 	}
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Core Scaffold Function
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Write a new project: `copy` a directory exactly (bytes and permission bits), then `write` files
- * from code. `write` comes after `copy`, so a `write` entry wins over a copied file at the same
- * path.
- *
- * `copy` resolution:
- * - `string` paths resolve from the current working directory, exactly like `dest`
- * - `URL` values must be `file:` URLs; use `new URL("../templates/base", import.meta.url)`
- *   for a directory shipped inside the generator package
- *
- * Every check runs before anything is deleted or written, and in a dry run.
- *
- * @param options - Scaffold configuration.
- * @returns Every written file path (or, with `dryRun`, every path that would be written),
- *   relative to the destination directory, sorted.
- * @throws When the directory to copy cannot be resolved, does not exist, or is not a directory.
- * @throws When there is nothing to write: the directory to copy is empty and `write` has no
- *   entries.
- * @throws When `conflict` is not `"abort"`, `"overwrite"`, or `"replace"`.
- * @throws When `dest` is empty, a `write` key is absolute or leaves the destination, or a `write`
- *   value is not a string.
- * @throws When a planned file is inside `.git`, two planned files differ only in letter case, or
- *   one planned file is the directory of another in any letter case.
- * @throws When the directory to copy holds both a file and its `_` form, such as `.gitignore` and
- *   `_gitignore`.
- * @throws When a file to copy cannot be read.
- * @throws When `dest` exists and is not a directory.
- * @throws When `conflict` is `"abort"` and the destination holds anything besides `.git`.
- * @throws When `conflict` is `"replace"` and the directory to copy and the destination contain each
- *   other, or the destination is a filesystem root.
- * @throws When an existing destination file or ancestor directory is a symlink that
- *   resolves outside the destination (or to a missing target) or into its `.git`, regardless of
- *   `conflict`. A `dest` that is itself a symlink is followed once: its target is the destination.
- * @throws When `conflict` is `"overwrite"` and an existing directory stands where a file goes, an
- *   existing file where a directory goes, or an existing entry where a file goes is not a regular
- *   file with a single link (a hard-linked file, a FIFO, a device).
- *
- * @example
- * ```ts
- * import { scaffold } from "@crustjs/create";
- *
- * const result = await scaffold({
- *   copy: new URL("../templates/base", import.meta.url),
- *   dest: "./my-project",
- *   write: { "README.md": "# my-app\n" },
- * });
- *
- * console.log("Created files:", result.files);
- * ```
+ * Copy a template, then apply `write` overrides. Returns sorted paths relative to `dest`.
+ * Relative paths use the working directory. A symlink at `dest` names its target.
+ * All checks run before changes, including in dry runs. Rejects conflicting paths,
+ * unsafe links, writes into .git, and replacement of a root or overlapping source.
  */
 export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult> {
 	const { copy, dest, write = {}, conflict = "abort", dryRun = false } = options;

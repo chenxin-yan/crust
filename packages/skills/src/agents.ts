@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Agent path resolution and detection
-// ────────────────────────────────────────────────────────────────────────────
-
 import { AGENT_IDS, AGENTS } from "./agents.generated.ts";
 import { sharedSkillsDir } from "./link.ts";
 

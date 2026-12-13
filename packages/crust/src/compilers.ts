@@ -125,10 +125,6 @@ export function resolveNodeBuildRunner(): BuildRunner {
 	return { command: nodePath, env: { ...process.env } };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Binary compiler versions
-// ────────────────────────────────────────────────────────────────────────────
-
 const RUNTIME_LABELS = { bun: "Bun", node: "Node" } as const;
 
 /** The compiler selected once for a build and the runtime version it embeds. */

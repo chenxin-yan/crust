@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/extensions — Update notifier extension
-// ────────────────────────────────────────────────────────────────────────────
-
 import { defineExtension } from "@crustjs/core";
 import type { Extension, NoKeys, OutputStream, RootMetaKey } from "@crustjs/core";
 import type { PackageManager } from "@crustjs/utils/package-manager";
@@ -48,10 +44,6 @@ export interface UpdateNotifierCacheConfig {
 	 */
 	intervalMs?: number | undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Options
-// ────────────────────────────────────────────────────────────────────────────
 
 interface UpdateNotifierBaseOptions {
 	/**
@@ -117,11 +109,6 @@ interface UpdateNotifierBaseOptions {
 	 * directory for {@link packageName}. Set to `false` to disable persistence,
 	 * provide `intervalMs` alone to tune the built-in cache interval, or
 	 * provide a custom adapter to control storage.
-	 *
-	 * @example
-	 * ```ts
-	 * cache: false
-	 * ```
 	 */
 	cache?: false | UpdateNotifierCacheConfig | undefined;
 }
@@ -129,20 +116,9 @@ interface UpdateNotifierBaseOptions {
 /**
  * Configuration options for the update notifier extension. `registryUrl` or
  * `latestVersion` picks where the latest version comes from, never both.
- *
- * @example
- * ```ts
- * import { updateNotifier } from "@crustjs/extensions";
- *
- * updateNotifier({ packageName: "my-cli" });
- * ```
  */
 export type UpdateNotifierOptions = UpdateNotifierBaseOptions &
 	({ latestVersion?: undefined } | { registryUrl?: undefined });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Defaults
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Default check interval: 24 hours. */
 const DEFAULT_INTERVAL_MS = 86_400_000;
@@ -153,10 +129,6 @@ const DEFAULT_TIMEOUT_MS = 5000;
 /** Default npm registry URL. */
 const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Internal utilities — version comparison
-// ────────────────────────────────────────────────────────────────────────────
-
 /** CI runs, redirected stderr, and the user's opt-out skip the check entirely. */
 function isUpdateCheckSuppressed(stderr: OutputStream): boolean {
 	if (process.env.NO_UPDATE_NOTIFIER || !stderr.isTTY) {
@@ -164,10 +136,6 @@ function isUpdateCheckSuppressed(stderr: OutputStream): boolean {
 	}
 	return isCI();
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Extension factory
-// ────────────────────────────────────────────────────────────────────────────
 
 type UpdateNotifierRegistration<K extends RootMetaKey> = Extension<NoKeys, [], NoKeys, [], K>;
 
@@ -181,41 +149,9 @@ export interface UpdateNotifierExtension {
 // The builder requires no metadata so one factory serves both overloads; the
 // `UpdateNotifierExtension` annotation narrows omitted versions to require root `version`.
 /**
- * Creates an update notifier extension that checks the npm registry, or the
- * `latestVersion` lookup, after a successful command action and displays a notice
- * when a newer version is available.
- *
- * **Behavior:**
- * - By default, checks are cached for 24 hours in the package's state directory.
- * - `cache: false` disables cross-run persistence.
- * - A custom cache adapter can override the built-in persistence.
- * - The notice is command-less unless `updateCommand` is configured.
- * - The postRun hook awaits the network check and cache reads and writes,
- *   delaying invocation completion after the action.
- * - `timeoutMs` bounds only the version lookup, defaulting to 5 seconds.
- * - Network, cache, and parsing errors are silently swallowed.
- * - The check is skipped, with no cache or network access, when `CI` is set
- *   (other than `"0"` or `"false"` in any letter case), when `NO_UPDATE_NOTIFIER` is non-empty, or
- *   when the invocation's stderr is not a terminal.
- * - Update notices are intentionally written to the invocation's stderr callback.
- * - Duplicate notifications for the same version are suppressed.
- *
- * @param options - Extension configuration. `packageName` is required.
- * @returns An Extension registered with `.extend()`.
- *
- * @example
- * ```ts
- * import { Crust } from "@crustjs/core";
- * import { updateNotifier } from "@crustjs/extensions";
- *
- * const app = new Crust("my-cli", { description: "My awesome CLI", version: "1.2.3" })
- *   .extend(updateNotifier({ packageName: "my-cli" }))
- *   .action(({ stdout }) => {
- *     stdout("Hello!");
- *   });
- *
- * await app.execute();
- * ```
+ * After success, check for a newer version and notify once per version on stderr.
+ * Skips CI, non-terminals and NO_UPDATE_NOTIFIER. The hook awaits cache access and
+ * the lookup; only the lookup has a timeout. Failures never fail the command.
  */
 export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ (() =>
 	defineExtension("crust:update-notifier").factory((extension, options: UpdateNotifierOptions) => {

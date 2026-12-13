@@ -11,10 +11,6 @@ import type {
 	UnknownKeysBrand,
 } from "./shared.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Compile-time validation
-// ────────────────────────────────────────────────────────────────────────────
-
 type ArgNames<A extends ReadonlyArray<object>> = DefName<A[number]>;
 
 type DuplicateArgBrand<A, Existing extends string> = CollisionBrand<

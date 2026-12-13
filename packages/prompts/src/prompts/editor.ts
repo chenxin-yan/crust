@@ -1,13 +1,8 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Editor — Edit text in the user's $VISUAL or $EDITOR for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import { runProcess } from "@crustjs/utils/process";
 
 import type { TerminalIO } from "../core/renderer.ts";
 import { canPrompt, NonInteractiveError, resolvePromptIO } from "../core/renderer.ts";
 
-/** Options for the {@link editor} prompt. */
 export interface EditorOptions {
 	/**
 	 * Text the file starts with.
@@ -39,11 +34,6 @@ export interface EditorOptions {
  * @throws when `filename` is not a single file name, neither variable is set, or the editor
  * exits with a non-zero status
  * @throws `signal.reason` when the resolved signal aborts; the editor is stopped first
- *
- * @example
- * ```ts
- * const body = await editor({ content: "# Title\n", filename: "issue.md" });
- * ```
  */
 export async function editor(options: EditorOptions = {}, io?: TerminalIO): Promise<string> {
 	const { signal } = resolvePromptIO(io);

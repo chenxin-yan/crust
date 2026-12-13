@@ -2,20 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { formatPromptLine, formatSubmitted, moveCursor } from "./utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// formatSubmitted
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("formatSubmitted", () => {
 	it("formats values with and without a message", () => {
 		expect(formatSubmitted("✔", "Name?", "Alice")).toBe("✔ Name? Alice");
 		expect(formatSubmitted("✔", undefined, "Alice")).toBe("✔ Alice");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// formatPromptLine
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("formatPromptLine", () => {
 	it("formats content with and without a message", () => {

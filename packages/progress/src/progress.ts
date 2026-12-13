@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Progress — Determinate (current/total) progress for @crustjs/progress
-// ────────────────────────────────────────────────────────────────────────────
-
 import { createSpinnerHandle } from "./spinner.ts";
 import type { SpinnerHandle, SpinnerHandleOptions, SpinnerOutcome } from "./spinner.ts";
 

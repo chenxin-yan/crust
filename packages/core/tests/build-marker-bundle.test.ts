@@ -7,12 +7,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 import { ensureDist } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Build marker bundle — `crust build` defines `__CRUST_BUILT__` as `true` in
-// finished Bun/Node bundles. The snapshot subprocess protocol
-// serves source entries only, so a finished bundle must compile it out and
-// dispatch normally even when the protocol env var is set.
-// ────────────────────────────────────────────────────────────────────────────
+// Only source entries should respond to the snapshot protocol.
 
 const corePkg = resolve(import.meta.dirname, "..");
 

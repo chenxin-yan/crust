@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Create Style — Configurable style instance factory
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { AnsiPair, StyleMethodName } from "./ansi-codes.ts";
 import {
 	isModifierName,
@@ -258,29 +254,6 @@ function createStyleInstance(fixed?: ResolvedStyleCapabilities): StyleInstance {
  *
  * @param options - Configuration options. Defaults to `{ mode: "auto" }`.
  * @returns A frozen {@link StyleInstance} with all styling functions.
- *
- * @example
- * ```ts
- * // Auto-detect terminal capabilities
- * const s = createStyle();
- * console.log(s.bold("hello"));
- *
- * // Force color output
- * const color = createStyle({ mode: "always" });
- * console.log(color.red("error"));
- * console.log(color.bold.red("critical"));
- *
- * // Disable all styling
- * const plain = createStyle({ mode: "never" });
- * console.log(plain.red("error")); // "error"
- *
- * // Deterministic testing
- * const test = createStyle({
- *   mode: "auto",
- *   output: { isTTY: true },
- *   overrides: { noColor: undefined },
- * });
- * ```
  */
 export function createStyle(options?: StyleOptions): StyleInstance {
 	const colorDepth = resolveColorDepth(options);
@@ -300,13 +273,5 @@ export function createStyle(options?: StyleOptions): StyleInstance {
  * and `TERM=dumb` only; `FORCE_COLOR`, when set, decides unconditionally for
  * both.
  * Import this for convenient access without explicit configuration.
- *
- * @example
- * ```ts
- * import { style } from "@crustjs/style";
- *
- * console.log(style.bold("hello"));
- * console.log(style.red("error"));
- * ```
  */
 export const style: StyleInstance = /* @__PURE__ */ createStyleInstance();

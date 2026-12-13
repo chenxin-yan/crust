@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Password — Masked text input prompt for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { TerminalIO } from "../core/renderer.ts";
@@ -18,12 +14,7 @@ import type {
 } from "../core/types.ts";
 import { formatCancelled, formatPromptLine, formatSubmitted } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
 interface PasswordBaseOptions {
-	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/**
 	 * Character used to mask the input.
@@ -33,7 +24,6 @@ interface PasswordBaseOptions {
 	readonly mask?: string | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
 	readonly initial?: string | undefined;
-	/** Per-prompt theme overrides */
 	readonly theme?: PartialPromptTheme | undefined;
 }
 
@@ -42,22 +32,8 @@ interface PasswordBaseOptions {
  *
  * Use `schema` for Standard Schema validation and transformation, or
  * `validate` for a throw-on-failure function. They are mutually exclusive.
- *
- * @example
- * ```ts
- * const secret = await password({
- *   message: "Enter your password:",
- *   validate: (v) => {
- *     if (v.length < 8) throw new Error("Password must be at least 8 characters");
- *   },
- * });
- * ```
  */
 export type PasswordOptions<Output = string> = PasswordBaseOptions & SchemaOrValidate<Output>;
-
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
 
 const SUBMITTED_MASK_LENGTH = 4;
 
@@ -85,7 +61,6 @@ function renderPassword(
 
 	let output = formatPromptLine(prefix, msg, valueLine);
 
-	// Show error inline below
 	if (state.error !== null) {
 		output += `\n  ${theme.error(state.error)}`;
 	}
@@ -101,48 +76,9 @@ function renderSubmitted(theme: PromptTheme, message: string | undefined, mask: 
 	return formatSubmitted(prefix, msg, maskedDisplay);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Display an interactive masked password input prompt.
- *
- * Characters are shown as the mask character (default `"*"`) as the user
- * types. After submission, a fixed-length mask is displayed to prevent
- * revealing the password length.
- *
- * Supports validation with inline error display and full cursor editing
- * (insert, delete, arrow keys, home/end).
- *
- * If `initial` is provided, the prompt is skipped and the value is returned
- * immediately — useful for prefilling from CLI flags.
- *
- * Use `schema` for Standard Schema validation/transformation or `validate`
- * for a throw-on-failure function. The two options are mutually exclusive.
- *
- * @param options - Password prompt configuration
- * @returns The entered text, or the schema's output when `schema` is supplied.
- * @throws {NonInteractiveError} when the input or output is not a TTY and no `initial` is provided
- *
- * @example
- * ```ts
- * const secret = await password({
- *   message: "Enter your password:",
- *   validate: (v) => {
- *     if (v.length < 8) throw new Error("Password must be at least 8 characters");
- *   },
- * });
- * ```
- *
- * @example
- * ```ts
- * // Custom mask character
- * const pin = await password({
- *   message: "Enter PIN:",
- *   mask: "●",
- * });
- * ```
+ * Read masked text or use `initial` (required without a TTY). The submitted mask
+ * has a fixed length. A schema also transforms prefilled text.
  */
 export function password<Output>(
 	options: PasswordBaseOptions & {

@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/extensions — Telemetry's saved preference (loaded only when it is read or the command runs)
-// ────────────────────────────────────────────────────────────────────────────
-
 import { configDir, createStore } from "@crustjs/store";
 
 import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";

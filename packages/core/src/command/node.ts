@@ -34,10 +34,6 @@ export interface CommandContext {
 	extension?: string;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// CommandNode — Internal command tree node
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Internal representation of a single node in the command tree.
  *
@@ -74,7 +70,6 @@ export interface CommandNode {
 	applySections?: (() => void) | undefined;
 	/** Cached canonical/short/alias table for the effective flags. */
 	flagSpellings: Map<string, FlagSpelling>;
-	/** Positional argument definitions */
 	args: ArgsDef;
 	/**
 	 * Children of a materialized or prepared node, keyed by name: a lazy record whose
@@ -98,17 +93,12 @@ export interface CommandNode {
 	usedExtensions: ReadonlyArray<string>;
 	/** Extensions registered via `.extend()`, in registration order (root builder only) */
 	extensions: Array<ExtensionRegistration>;
-	/** The Command Action */
 	run?: CommandAction | undefined;
 	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
 	outputSchema?: OutputSchema;
 	/** Documentation headings from `.group()`, in code order */
 	groups?: ReadonlyArray<CommandGroup>;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// createCommandNode — Factory function
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Creates a new `CommandNode` with all fields initialized to defaults.

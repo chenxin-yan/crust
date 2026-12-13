@@ -325,31 +325,10 @@ export async function installCodeCacheLauncher(
 }
 
 /**
- * The bin of a Node package whose bundle runs as a `vm.Script` with a V8 code cache. Node
- * compiles a module anew on every run, and its own compile cache keeps only what compiles before
- * the module runs; this cache, written when a run exits, also keeps every function that run
- * compiled.
- *
- * - Where: `crust-code-cache` in the user's cache directory (`XDG_CACHE_HOME` when absolute, else
- *   `~/.cache`; `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows), as `@crustjs/store`'s
- *   `cacheDir` resolves it. Created 0700, and used only if it is a directory (not a symlink)
- *   owned by this user and not writable by group or others. Windows has no owner or mode bits
- *   here; there it must be a directory. One file per installed bundle (`<command>-<hash of its
- *   path>`), replaced by the next build or Node version that runs it.
- * - Staleness: the file starts with a header naming the build (a hash of the bundle), the Node
- *   version and architecture, and the bundle file's inode, size and change time; any difference
- *   discards it. V8 itself rejects a cache made with other V8 flags (`cachedDataRejected`).
- * - Integrity: V8 does not checksum a cache it reads, and a flipped byte can crash it, so the
- *   payload is stored twice and used only if both copies are identical.
- * - Writes: a run with no file, or another header, leaves a header-only file; the next run
- *   writes the cache when it exits, so a CLI run once (a container, CI) never pays for it. A
- *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
- *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
- * - Pruning: the first payload writer each UTC day sweeps the shared directory for caches and
- *   temporary files not modified for 30 days. Reading a cache does not touch it, so even a cache
- *   in use can be removed by another writer and then written again.
- * - Never: under Bun or with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value).
- *   Any failure runs the bundle without a cache.
+ * V8's module cache misses functions compiled during execution. Save the script cache
+ * on exit, starting on the second run so one-shot commands only pay for a header.
+ * V8 trusts cached bytes: require a private directory and two identical payload copies.
+ * A stale header, rejected payload or IO failure must never prevent normal startup.
  */
 function codeCacheLauncherSource(
 	command: string,

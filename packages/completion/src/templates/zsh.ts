@@ -8,29 +8,7 @@ import {
 import { hasComplete } from "../spec.ts";
 import type { CompletionArg, CompletionCommand, CompletionFlag } from "../spec.ts";
 
-/**
- * Static zsh completion script renderer; a `complete` function's values
- * come from `<bin> __complete`.
- *
- * Strategy: emit one `_<bin>__<path>` helper per command in the tree
- * (path segments joined by `__`, see {@link helperName}).
- * Helpers for non-leaf commands declare an `_arguments -C` spec with
- * `1: :->cmds` and `*::arg:->args`, then dispatch via `case "$line[1]"`
- * into the child helper — the canonical `->state` routing pattern from
- * `man zshcompsys` (and used by oclif's `ZshCompWithSpaces`).
- *
- * The first line is `#compdef <bin>` (required by zsh's autoload mechanism)
- * and the entry-point function is invoked with `"$@"` at the end so the
- * script works both when dropped into `$fpath` and when sourced directly
- * (e.g. via `eval "$(mycli completion zsh)"`).
- *
- * **Quoting model.** Every spec string is wrapped via {@link bashSingleQuote}
- * so it survives any character (description text, choice values) by going
- * through the standard `'foo'\''bar'` close-and-reopen idiom. The spec
- * **contents** are independently escaped via {@link zshArgsDescription}
- * (for `_arguments` description brackets) and {@link zshDescribeField}
- * (for the colon-separated `_describe` items).
- */
+// Shell quoting protects the argument; _arguments and _describe also parse their own delimiters.
 
 /**
  * `_arguments` action for a value-taking flag or positional:
@@ -149,22 +127,7 @@ function helperName(rootIdent: string, path: ReadonlyArray<string>): string {
 	return `_${rootIdent}__${path.map(encodeHelperSegment).join("__")}`;
 }
 
-/**
- * Render a single command's helper function.
- *
- * - Leaf commands: declare flag specs and any positional arg specs.
- * - Non-leaf commands: add the standard `->state` routing and a `case`
- *   over `$line[1]` (the first non-option positional) that dispatches to
- *   each child helper. Aliases reuse the same helper as their canonical
- *   sibling.
- *
- * Non-leaf commands with positional args are uncommon but supported:
- * the routing emits `'1: :->cmds'` so the first slot is treated as a
- * subcommand, plus any *additional* positional specs (slots 2+) for the
- * declared args. If a CLI uses arg slot 1 AND has subcommands, the
- * subcommand wins for that slot — matches the parser's behaviour where
- * a known subcommand takes precedence over a positional value.
- */
+// Subcommands take the first positional slot. Aliases dispatch to the canonical helper.
 function renderHelper(
 	rootIdent: string,
 	path: ReadonlyArray<string>,

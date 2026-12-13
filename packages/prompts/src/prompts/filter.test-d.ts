@@ -1,7 +1,6 @@
 import { filter } from "./filter.ts";
 import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _filterTypeInferenceTests() {
 	const pick = await filter({ message: "?", choices: ["prettier", "eslint"] });
 	type _PickNarrows = Expect<Equal<typeof pick, "prettier" | "eslint">>;

@@ -5,7 +5,6 @@ type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
 
-// Compile-time regression checks; intentionally never invoked.
 function _spinnerReturnTypeTests() {
 	// A stored options object with a synchronous task runs the task, so it returns a Promise.
 	const syncOptions = { message: "Working", task: () => 42 };

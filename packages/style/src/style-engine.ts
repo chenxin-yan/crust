@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Style Engine — Nesting-safe ANSI style application
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { AnsiPair } from "./ansi-codes.ts";
 import type { PlainStyleFn, StyleInput } from "./types.ts";
 
@@ -15,19 +11,6 @@ import type { PlainStyleFn, StyleInput } from "./types.ts";
  * @param text - The string to style.
  * @param style - The ANSI pair to apply.
  * @returns The styled string, or the original string if empty.
- *
- * @example
- * ```ts
- * import { applyStyle } from "./style-engine.ts";
- * import { styleMethodPairs } from "./ansi-codes.ts";
- *
- * // Simple usage
- * applyStyle("hello", styleMethodPairs.bold); // "\x1b[1mhello\x1b[22m"
- *
- * // Nesting: bold wraps a red segment — bold reopens after red's close
- * const inner = applyStyle("world", styleMethodPairs.red);
- * applyStyle(`hello ${inner}!`, styleMethodPairs.bold);
- * ```
  */
 export function applyStyle(text: StyleInput, style: AnsiPair): string {
 	// Defensive: coerce nullish/non-string inputs to "" so styled output is

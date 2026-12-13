@@ -11,7 +11,6 @@ type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never
 const user = z.object({ id: z.number(), status: z.enum(["active", "disabled"]) });
 type User = z.output<typeof user>;
 
-// Compile-time regression checks; intentionally never invoked.
 function _outputTypesTheResult() {
 	const app = new Crust("cli").output(user).action(() => ({ id: 1, status: "active" }));
 	const outcome = run(app, []);

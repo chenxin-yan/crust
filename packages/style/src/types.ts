@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Types — Mode, options, and shared type definitions
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { AnsiPair, StyleMethodName } from "./ansi-codes.ts";
 import type { HyperlinkOptions } from "./hyperlinks.ts";
 import type { NamedColor } from "./named-color-values.ts";
@@ -44,15 +40,6 @@ export type ColorInput = ColorString | readonly [r: number, g: number, b: number
  * `"auto"` mode — to influence them globally, set the standard
  * environment variables (`NO_COLOR`, `FORCE_COLOR`). The facade and helpers,
  * including stored sub-chains, re-resolve capabilities on every call.
- *
- * @example
- * ```ts
- * createStyle({ mode: "never" }).bold("text");  // "text" (no ANSI)
- *
- * process.env.NO_COLOR = "1";
- * style.red("text");                            // "text" (color off)
- * style.bold("text");                           // "\x1b[1mtext\x1b[22m"
- * ```
  */
 export type ColorMode = "auto" | "always" | "never";
 
@@ -95,11 +82,6 @@ export interface CapabilityOverrides {
 
 /**
  * Configuration options for creating a style instance.
- *
- * @example
- * ```ts
- * const style = createStyle({ mode: "always" });
- * ```
  */
 export interface StyleOptions {
 	/**
@@ -147,15 +129,6 @@ export type PlainStyle = {
  * Call it directly or as a tagged template. It does not chain and carries no
  * {@link AnsiPair}; chain on {@link StyleInstance} instead (`style.bold.red`).
  * Assignable to {@link StyleFn}.
- *
- * @example
- * ```ts
- * import { bold, cyan, style } from "@crustjs/style";
- *
- * bold("done");
- * bold(cyan("nested"));
- * style.bold.cyan("chained");
- * ```
  */
 export interface PlainStyleFn {
 	/**
@@ -169,11 +142,6 @@ export interface PlainStyleFn {
 	 * work because each inner style emits its own ANSI sequences,
 	 * and the outer style is re-opened after any inner close code that
 	 * matches the outer close.
-	 *
-	 * @example
-	 * ```ts
-	 * red`Build ${cyan`./dist`} failed after ${ms}ms`;
-	 * ```
 	 */
 	(strings: TemplateStringsArray, ...values: Array<unknown>): string;
 }
@@ -191,36 +159,11 @@ export interface PlainStyleFn {
  *
  * To pass a style around as a value, pass the chainable itself — it is
  * already a `(text: string) => string` function (see {@link StyleFn}).
- *
- * @example
- * ```ts
- * import { style } from "@crustjs/style";
- *
- * // Direct call
- * style.bold.red("error");
- *
- * // Tagged template
- * style.bold.red`Build ${style.cyan`./dist`} in ${ms}ms`;
- *
- * // Style as a value — chainables are plain functions
- * const paint: StyleFn = style.bold.red;
- * paint("error");
- *
- * // Manual composition in a hot loop (mode-unaware — static codes)
- * const { open, close } = style.bold;
- * out.write(open + chunk + close);
- * ```
  */
 export interface ChainableStyleFn extends PlainStyleFn, StyleMethodMap, AnsiPair {
 	/**
 	 * Append a depth-aware foreground color to the chain. The resulting
 	 * chainable can be called or chained further like any other.
-	 *
-	 * @example
-	 * ```ts
-	 * style.bold.fg("#ff8800")("warning");
-	 * style.fg("rebeccapurple").italic`accent ${value}`;
-	 * ```
 	 */
 	fg(input: ColorInput): ChainableStyleFn;
 	/**
@@ -253,8 +196,6 @@ export interface StyleInstance extends StyleMethodMap {
 	/** Wrap text in an OSC 8 hyperlink when link styling is enabled. */
 	readonly link: (text: string, url: string, options?: HyperlinkOptions) => string;
 
-	// ── Dynamic colors ──
-
 	/**
 	 * Apply a foreground color to text from a hex string, named CSS color,
 	 * `rgb()` string, or `[r, g, b]` tuple. Output is rendered at the instance's
@@ -264,12 +205,6 @@ export interface StyleInstance extends StyleMethodMap {
 	 * - `fg(text, input)` — direct application, returns the styled string.
 	 * - `fg(input)` — returns a {@link ChainableStyleFn} pre-bound with the
 	 *   color, ready to be called or chained further.
-	 *
-	 * @example
-	 * ```ts
-	 * style.fg("warning", "#ff8800");           // direct
-	 * style.fg("#ff8800").bold("warning");      // chain root
-	 * ```
 	 */
 	readonly fg: {
 		(input: ColorInput): ChainableStyleFn;

@@ -57,7 +57,6 @@ const SUPPORTED_SHELLS = [
 	"powershell",
 ] as const satisfies ReadonlyArray<CompletionShell>;
 
-/** Options for the completion Extension. */
 export interface CompletionOptions {
 	/**
 	 * Subcommand name. Override only if the default conflicts with an existing user-defined command.
@@ -372,34 +371,9 @@ const completionFactory: ExtensionFactory<
 		}))();
 
 /**
- * Build an Extension that contributes a `completion <shell>` command
- * which emits a tab-completion script for bash, zsh, fish, or PowerShell.
- *
- * **Strategy: static, with live values on request.** The action walks the
- * final root snapshot, so registration order is irrelevant — any commands
- * or recursive flags added by other Extensions are visible by the time we
- * generate the script. The walker projects Core's documentation model to a
- * small completion model; per-shell renderers turn that into a
- * self-contained script. Only an argument or flag with a `complete` function,
- * or with `choices` the scripts cannot hold as written, calls back into the
- * CLI: the script runs the hidden `__complete` command, which prints the
- * function's values or the choices.
- *
- * **Print vs `--output-dir`.**
- * - With no `--output-dir`: print the script for the requested `<shell>`
- *   to stdout (the install pattern is
- *   `mycli completion bash > ~/.local/share/...`).
- * - With `--output-dir <path>`: write **all** supported shells' files
- *   into the directory using the canonical per-shell filename
- *   (`<bin>` for bash, `_<bin>` for zsh, `<bin>.fish` for fish,
- *   `<bin>.ps1` for PowerShell). This is the artifact-generation path used
- *   by Homebrew, Nix, and similar distribution channels — distributors run
- *   it once at packaging time and the resulting files become drop-ins.
- *
- * **Build hook.** Returns the same four files under `completions/`; `crust build`
- * writes them to `.crust/artifacts/completions/` and copies that directory into
- * the root package and each platform package's `bin/`. Scripts target the
- * root command name as the installed binary.
+ * Adds `completion <shell>` for Bash, Zsh, Fish and PowerShell. With `--output-dir` it
+ * writes all four scripts, as the build hook does under `completions/`. Scripts use the
+ * final command tree and call `__complete` only for dynamic or non-literal choices.
  */
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "completion"` and reads root `version` metadata only without `options.version`, as the literal and default overloads state; the dynamic-name overloads leave the commands open.
 export const completion = completionFactory as CompletionExtension;

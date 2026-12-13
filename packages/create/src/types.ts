@@ -1,9 +1,5 @@
 import type { PackageManager } from "@crustjs/utils/package-manager";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Scaffold Options & Result
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Files written from code: each key is a path in the new project, `/`-separated, and each value
  * is the file's text.
@@ -12,15 +8,6 @@ type ScaffoldFiles = Readonly<Record<string, string>>;
 
 /**
  * Options for the {@link scaffold} function. At least one of `copy` and `write` is required.
- *
- * @example
- * ```ts
- * const options: ScaffoldOptions = {
- *   copy: new URL("../templates/base", import.meta.url),
- *   dest: "./my-project",
- *   write: { "README.md": "# my-app\n" },
- * };
- * ```
  */
 export type ScaffoldOptions = (
 	| {
@@ -71,23 +58,10 @@ export interface ScaffoldResult {
 	readonly files: ReadonlyArray<string>;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Post-Scaffold Steps
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * A declarative step to run after scaffolding completes.
  *
  * Steps are executed sequentially in array order by {@link runSteps}.
- *
- * @example
- * ```ts
- * const steps: PostScaffoldStep[] = [
- *   { type: "install" },
- *   { type: "git-init", commit: "Initial commit" },
- *   { type: "open-editor" },
- * ];
- * ```
  */
 export type PostScaffoldStep =
 	/**
@@ -107,7 +81,6 @@ export type PostScaffoldStep =
 	 */
 	| { readonly type: "command"; readonly cmd: string; readonly cwd?: string };
 
-/** Options for {@link runSteps}. */
 export interface RunStepsOptions {
 	/**
 	 * Receives non-fatal warnings, one line per call, such as an editor that failed to open.

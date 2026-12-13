@@ -89,18 +89,8 @@ interface IndexedEntry<T> {
 }
 
 /**
- * Build a word search over `entries`, each searched by the item `itemOf` returns for it;
- * a search returns the entries themselves. Words match without case and split at
- * camelCase: as written first, then in their singular form, then by prefix.
- *
- * A query word counts by BM25's inverse document frequency, so a word most
- * items match (`a`, `for`, a group name every item repeats) counts little and
- * a rare one counts much; and a match counts more in a field with fewer words
- * than the average, so a long name does not win by containing every filler
- * word of the query. Scores therefore depend on the whole item list.
- *
- * shortcut: a linear scan with fixed field weights and plural-only stemming;
- * move to an inverted index if query time on large item lists falls short.
+ * Match case-insensitive words by exact form, singular or prefix. BM25 weights rare
+ * matches and shorter fields more heavily, so scores depend on the whole collection.
  */
 export function createSearchIndex<T>(
 	entries: ReadonlyArray<T>,

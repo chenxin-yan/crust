@@ -44,10 +44,6 @@ import type {
 } from "./context.ts";
 import { extensionRuntimes } from "./extension-keys.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Extension — the public integration contract
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * How an invocation settled; `completed` carries the command's result: the awaited
  * `.output()` schema output when declared, otherwise the Command Action's awaited
@@ -91,7 +87,6 @@ export type BuildArtifacts = ReadonlyArray<BuildFile>;
 /** Files written for each Extension build hook, in hook execution order. */
 export interface BuildReport {
 	readonly extensions: ReadonlyArray<{
-		/** The Extension's id. */
 		readonly id: string;
 		readonly files: ReadonlyArray<string>;
 	}>;
@@ -126,35 +121,19 @@ export interface ExtensionContext<
 	/**
 	 * Complete argv passed to the application, including routed command names.
 	 * For typed `run()` this is the command path only; structured values are never rendered as argv.
-	 *
-	 * @example `["deploy", "api", "--trace", "--", "--dry-run"]`
 	 */
 	readonly argv: ReadonlyArray<string>;
 	/**
 	 * Snapshot of the application root, including Extension-contributed flags/commands.
-	 *
-	 * @example
-	 * ```ts
-	 * ctx.rootCommand.meta.name; // "tool"
-	 * Object.keys(ctx.rootCommand.subCommands); // ["deploy"]
-	 * ```
 	 */
 	readonly rootCommand: RootCommandSnapshot<MetaKeys>;
 	/**
 	 * Snapshot of the resolved command (after an unknown command, the last command routing matched).
-	 *
-	 * @example
-	 * ```ts
-	 * ctx.command.meta.name; // "deploy"
-	 * ctx.command.args; // [{ name: "target", type: "string", required: true }]
-	 * ```
 	 */
 	readonly command: CommandSnapshot;
 	/**
 	 * Canonical names from the application root through the resolved command. The root's name
 	 * always comes first, so the list is never empty.
-	 *
-	 * @example `["tool", "deploy"]`
 	 */
 	readonly commandPath: readonly [string, ...Array<string>];
 	/**
@@ -163,8 +142,6 @@ export interface ExtensionContext<
 	 * has no command added from it. Definitions match by identity, so a `.as()` copy is a
 	 * different definition. A definition added more than once resolves to its shallowest
 	 * path, then the first added. Searching builds the commands it passes, running their recipes.
-	 *
-	 * @example `ctx.commandPathOf(migrate)` → `["tool", "db", "migrate"]`
 	 */
 	readonly commandPathOf: (
 		definition: AnyCommandDefinition,
@@ -180,8 +157,6 @@ export interface ExtensionContext<
 	 * @throws {CrustError} `COMMAND_NOT_FOUND` for a name the path does not have, `PARSE` for a path
 	 *   that does not start at the root, and the `PARSE` and `VALIDATION` errors the command's
 	 *   own invocation would fail with
-	 *
-	 * @example `await ctx.parseCommandArgv(["tool", "db", "migrate"], ["--to", "3"])` → `{ path: ["tool", "db", "migrate"], args: {}, flags: { to: 3 }, command: { meta: { name: "migrate" }, … } }`
 	 */
 	readonly parseCommandArgv: (
 		path: ReadonlyArray<string>,
@@ -192,8 +167,6 @@ export interface ExtensionContext<
 	 * argv tokens for `execute()`, taken from the structured input for typed `run()` (URL
 	 * values keep their identity; JSON values are checked copies, made once when bound). An
 	 * argument whose argv value is invalid is `undefined`, as for {@link ExtensionContext.flags}.
-	 *
-	 * @example `{ target: "api" }`
 	 */
 	readonly args: Readonly<Record<string, ParsedArgValue>>;
 	/**
@@ -203,8 +176,6 @@ export interface ExtensionContext<
 	 * Contexts its hooks `.use()`, each of which may be `undefined`: a flag whose argv or
 	 * environment value failed conversion, `choices`, or `parse` is `undefined` (not its
 	 * default), and the error surfaces at validation.
-	 *
-	 * @example `{ trace: true }`
 	 */
 	readonly flags: Readonly<InferExtensionFlags<F>>;
 	/**
@@ -214,8 +185,6 @@ export interface ExtensionContext<
 	 * after `bindInput()`, supplied keys report `bound`. In `onError` after a
 	 * routing or argv-syntax failure, `args` is empty and `flags` names each flag argv gave
 	 * whose value converts.
-	 *
-	 * @example `{ args: { target: "argv" }, flags: { trace: "env", port: "default" } }`
 	 */
 	readonly sources: {
 		readonly args: Readonly<Record<string, ValueSource>>;
@@ -243,7 +212,6 @@ export interface BindTextInput {
 export interface OwnedKeyCheckContext<Def> {
 	/** The definition that set the owned key. */
 	readonly definition: Def;
-	/** The owned key name. */
 	readonly key: string;
 	/** Command name, argument name, or canonical flag name. */
 	readonly name: string;

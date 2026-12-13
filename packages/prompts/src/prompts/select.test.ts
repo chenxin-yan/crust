@@ -5,10 +5,6 @@ import { select } from "./select.ts";
 import type { SelectOptions } from "./select.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default cursor position
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("select — default value", () => {
 	it("sets initial cursor to matching default value", async () => {
 		const prompt = renderPrompt(select, {
@@ -18,7 +14,6 @@ describe("select — default value", () => {
 		});
 
 		await tick();
-		// Submit immediately — should select "green" (cursor at index 1)
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -57,10 +52,6 @@ describe("select — default value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Arrow key navigation
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("select — navigation", () => {
 	it.each([
 		["j moves cursor down (vim)", undefined, "j", "b"],
@@ -80,10 +71,6 @@ describe("select — navigation", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Choice normalization
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("select — choice types", () => {
 	it("handles object choices with hints", async () => {
 		const prompt = renderPrompt(select, {
@@ -95,17 +82,12 @@ describe("select — choice types", () => {
 		});
 
 		await tick();
-		// Verify hint text is rendered
 		expect(prompt.screen()).toContain("recommended");
 
 		prompt.keys("return");
 		await prompt.answer;
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("select — rendering", () => {
 	it("renders submitted answer on confirm", async () => {
@@ -133,10 +115,6 @@ describe("select — cancel", () => {
 		expect(prompt.screen()).toBe("✗ Pick a fruit");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Viewport scrolling
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("select — viewport scrolling", () => {
 	it("limits visible choices to maxVisible and shows a scroll-down indicator", async () => {
@@ -195,10 +173,6 @@ describe("select — viewport scrolling", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("select — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(select, {
@@ -217,10 +191,6 @@ describe("select — no message", () => {
 		expect(prompt.screen()).not.toContain("undefined");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 function nonTTY<T>(options: SelectOptions<T>): Promise<T> {
 	// No explicit type arg: pins that generic pass-through wrappers still

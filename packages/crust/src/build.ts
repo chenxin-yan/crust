@@ -86,10 +86,6 @@ function readUserPackageJson(cwd: string): JsonObject {
 	return packageJson;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// package.json "crust" configuration
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Also mirrored by `schema/package.json`; build.test.ts guards against drift. */
 export const CRUST_CONFIG_KEYS = [
 	"runtime",
@@ -408,10 +404,6 @@ function resolveEnvFilePaths(
 		return envPath;
 	});
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// package.json "bin": command names and their source entries
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Entry built when package.json has no `bin`. */
 const DEFAULT_ENTRY = "src/cli.ts";
@@ -1053,10 +1045,6 @@ async function typecheckProject(
 	}
 	return `typescript${version} ${dim(`(tsc ${args.join(" ")})`)}`;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Build command
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Takes `.crust.lock` in the real project directory `project`, which `crust build` holds while

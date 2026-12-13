@@ -15,7 +15,6 @@ import { textOutput } from "./text-output.ts";
 // A constant, not `help.id`: code that only renders must not keep the Extension's definition in a bundle.
 const HELP = "crust:help";
 
-/** Options for {@link renderHelp}. */
 export interface RenderHelpOptions {
 	/** Terminal width that descriptions wrap to; without it, `output.columns`, else they do not wrap. */
 	readonly columns?: number | undefined;
@@ -76,7 +75,6 @@ type HelpCommandDefinition = CommandDefinition<
 	>
 >;
 
-/** Options for {@link help}. */
 export interface HelpOptions {
 	/**
 	 * Add a `help [command...]` command: `app help db migrate` prints what

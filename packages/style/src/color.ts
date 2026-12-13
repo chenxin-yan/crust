@@ -1,18 +1,8 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Dynamic Colors — portable depth-aware `fg` / `bg` helpers.
-// ────────────────────────────────────────────────────────────────────────────
-// Inputs are intentionally limited to hex, `rgb()` strings, rgb triples, and
-// named colors.
-
 import type { AnsiPair } from "./ansi-codes.ts";
 import { namedColorValues } from "./named-color-values.ts";
 import type { NamedColor } from "./named-color-values.ts";
 import { applyStyle } from "./style-engine.ts";
 import type { ColorDepth, ColorInput } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Constants
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Foreground close: matches the close of every static fg color (`\x1b[39m`). */
 const FG_CLOSE = "\u001b[39m";
@@ -23,10 +13,6 @@ const BG_CLOSE = "\u001b[49m";
 /** Foreground/background extended-color SGR introducers. */
 const FG_INTRODUCER = "\u001b[38;";
 const BG_INTRODUCER = "\u001b[48;";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Quote supported inputs, falling back to `String()` for hostile runtime values. */
 function describeInput(input: ColorInput): string {
@@ -148,10 +134,6 @@ function bgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
 	return fgOpen(input, depth).replace(FG_INTRODUCER, BG_INTRODUCER);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// AnsiPair factories (internal — back the chainable `.fg()` / `.bg()`)
-// ────────────────────────────────────────────────────────────────────────────
-
 export function colorPair(kind: "fg" | "bg", input: ColorInput, depth: ColorDepth): AnsiPair {
 	if (depth === "none") {
 		parseRgb(input); // validate, do not emit
@@ -162,10 +144,6 @@ export function colorPair(kind: "fg" | "bg", input: ColorInput, depth: ColorDept
 		close: kind === "fg" ? FG_CLOSE : BG_CLOSE,
 	};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Direct styling functions
-// ────────────────────────────────────────────────────────────────────────────
 
 export function paint(
 	kind: "fg" | "bg",

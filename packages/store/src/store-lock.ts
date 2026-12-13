@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — What a lock value carries for the store it is passed to
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { StoreValidationErrorDetails } from "./errors.ts";
 import type { StoreFileCheck } from "./persistence.ts";
 import type { FieldsDef, LockedStore, StoreFileObject } from "./types.ts";

@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Multiselect — Checkbox-style multi selection from a list for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import { setupListPrompt } from "../core/list.ts";
 import type { KeypressEvent, TerminalIO, SubmitResult } from "../core/renderer.ts";
 import { runPrompt, submit } from "../core/renderer.ts";
@@ -28,37 +24,7 @@ import {
 	validateSelection,
 } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Options for the {@link multiselect} prompt.
- *
- * @example
- * ```ts
- * const toppings = await multiselect({
- *   message: "Select toppings",
- *   choices: ["cheese", "pepperoni", "mushrooms", "olives"],
- * });
- * ```
- *
- * @example
- * ```ts
- * const features = await multiselect<string>({
- *   message: "Enable features",
- *   choices: [
- *     { label: "TypeScript", value: "ts", hint: "recommended" },
- *     { label: "ESLint", value: "eslint" },
- *     { label: "Prettier", value: "prettier" },
- *   ],
- *   default: ["ts"],
- *   required: true,
- * });
- * ```
- */
 export interface MultiselectOptions<T> {
-	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
 	readonly choices: ReadonlyArray<Choice<T>>;
@@ -72,9 +38,7 @@ export interface MultiselectOptions<T> {
 	 * @default false
 	 */
 	readonly required?: boolean | undefined;
-	/** Minimum number of selections required */
 	readonly min?: number | undefined;
-	/** Maximum number of selections allowed */
 	readonly max?: number | undefined;
 	/**
 	 * Maximum number of visible choices before scrolling.
@@ -82,19 +46,10 @@ export interface MultiselectOptions<T> {
 	 * @default 10
 	 */
 	readonly maxVisible?: number | undefined;
-	/** Per-prompt theme overrides */
 	readonly theme?: PartialPromptTheme | undefined;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Constants
-// ────────────────────────────────────────────────────────────────────────────
-
 const HINT_LINE = "(Space to toggle, a to toggle all, i to invert, Enter to confirm)";
-
-// ────────────────────────────────────────────────────────────────────────────
-// State
-// ────────────────────────────────────────────────────────────────────────────
 
 interface MultiselectState<T> {
 	readonly cursor: number;
@@ -103,10 +58,6 @@ interface MultiselectState<T> {
 	readonly scrollOffset: number;
 	readonly error: string | null;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Keypress handler
-// ────────────────────────────────────────────────────────────────────────────
 
 function createHandleKey<T>(
 	maxVisible: number,
@@ -120,7 +71,6 @@ function createHandleKey<T>(
 	return (key, state) => {
 		const totalItems = state.choices.length;
 
-		// Enter — submit selected items (with validation)
 		if (key.name === "return") {
 			const error = validateSelection(state.selected.size, required, min, max);
 			if (error) {
@@ -133,7 +83,6 @@ function createHandleKey<T>(
 			return submit(selectedValues);
 		}
 
-		// Space — toggle selection on current item
 		if (key.name === "space") {
 			if (!state.choices[state.cursor]) {
 				return state;
@@ -149,7 +98,6 @@ function createHandleKey<T>(
 			return { ...state, selected: newSelected, error: null };
 		}
 
-		// 'a' — toggle all (respects max constraint)
 		if (key.name === "a" && !key.ctrl && !key.meta) {
 			// With `max`, a capped selection counts as "all" so the next press clears it.
 			const allSelected = state.selected.size >= Math.min(totalItems, max ?? totalItems);
@@ -168,7 +116,6 @@ function createHandleKey<T>(
 			return { ...state, selected: newSelected, error: null };
 		}
 
-		// 'i' — invert selection (respects max constraint)
 		if (key.name === "i" && !key.ctrl && !key.meta) {
 			const newSelected = new Set<number>();
 			for (let i = 0; i < totalItems; i++) {
@@ -182,7 +129,6 @@ function createHandleKey<T>(
 			return { ...state, selected: newSelected, error: null };
 		}
 
-		// Arrow keys or vim bindings — move cursor with wrapping
 		if (["up", "down", "k", "j"].includes(key.name)) {
 			const delta = key.name === "up" || key.name === "k" ? -1 : 1;
 			return {
@@ -195,10 +141,6 @@ function createHandleKey<T>(
 		return state;
 	};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
 
 function renderMultiselect<T>(
 	state: MultiselectState<T>,
@@ -227,7 +169,6 @@ function renderMultiselect<T>(
 		),
 	);
 
-	// Show error message if validation failed
 	if (state.error) {
 		lines.push(theme.error(state.error));
 	}
@@ -249,61 +190,7 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(selectedLabels));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Display an interactive checkbox-style multi-selection prompt.
- *
- * Navigate with Up/Down arrows (or k/j vim keys), toggle selection with Space,
- * toggle all with 'a', invert selection with 'i', and confirm with Enter.
- * When the list exceeds `maxVisible` items, the viewport scrolls with
- * indicators showing more items above or below.
- *
- * If `initial` is provided, the prompt is skipped and the value is returned
- * immediately -- useful for prefilling from CLI flags.
- *
- * In non-interactive environments (no TTY), the `default` values are returned
- * automatically if provided.
- *
- * @param options - Multiselect prompt configuration
- * @returns Array of selected values
- * @throws {NonInteractiveError} when the input or output is not a TTY and no `initial` or `default` is provided
- *
- * @example
- * ```ts
- * const toppings = await multiselect({
- *   message: "Select toppings",
- *   choices: ["cheese", "pepperoni", "mushrooms", "olives"],
- * });
- * ```
- *
- * @example
- * ```ts
- * const features = await multiselect<string>({
- *   message: "Enable features",
- *   choices: [
- *     { label: "TypeScript", value: "ts", hint: "recommended" },
- *     { label: "ESLint", value: "eslint" },
- *     { label: "Prettier", value: "prettier" },
- *   ],
- *   default: ["ts"],
- *   required: true,
- * });
- * ```
- *
- * @example
- * ```ts
- * // Skip prompt when flags are provided
- * const features = await multiselect({
- *   message: "Features?",
- *   choices: ["auth", "logging", "metrics"],
- *   initial: flags.features,
- * });
- * ```
- */
-// Narrowing overloads — see `select` for the pattern rationale.
+/** Return selected values. Without a TTY, supply `initial` or `default`. */
 export function multiselect<const C extends ReadonlyArray<string>>(
 	options: MultiselectOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,

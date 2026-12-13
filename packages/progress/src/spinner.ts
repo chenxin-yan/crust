@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Spinner — Animated progress spinner for @crustjs/progress
-// ────────────────────────────────────────────────────────────────────────────
-
 import { stringWidth } from "@crustjs/style";
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import {
@@ -77,7 +73,6 @@ export type SpinnerOutcome = "success" | "error";
 export type SpinnerSigintPolicy = "exit" | false;
 
 export interface SpinnerHandleOptions {
-	/** The message displayed alongside the spinner. */
 	readonly message: string;
 	/**
 	 * Spinner animation style.

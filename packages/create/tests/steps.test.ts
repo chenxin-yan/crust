@@ -8,10 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { runSteps } from "../src/steps.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test Helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 let tempDir: string;
 
 beforeEach(() => {
@@ -22,10 +18,6 @@ afterEach(() => {
 	rmSync(tempDir, { recursive: true, force: true });
 	vi.unstubAllEnvs();
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Tests: git-init step
-// ────────────────────────────────────────────────────────────────────────────
 
 function git(...args: Array<string>) {
 	return spawnSync("git", args, { cwd: tempDir, timeout: 10_000, encoding: "utf8" });
@@ -102,7 +94,6 @@ describe("runSteps", () => {
 
 			expect(existsSync(join(tempDir, ".git"))).toBe(true);
 
-			// Verify there are no commits
 			const result = spawnSync("git", ["log", "--oneline"], {
 				cwd: tempDir,
 				timeout: 10_000,
@@ -111,10 +102,6 @@ describe("runSteps", () => {
 			expect(result.status).not.toBe(0);
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────────
-	// Tests: install step
-	// ────────────────────────────────────────────────────────────────────────────
 
 	describe("install step", () => {
 		it.skipIf(process.platform === "win32")(
@@ -156,10 +143,6 @@ describe("runSteps", () => {
 		});
 	});
 
-	// ────────────────────────────────────────────────────────────────────────────
-	// Tests: command step
-	// ────────────────────────────────────────────────────────────────────────────
-
 	describe("command step", () => {
 		it("resolves a relative command cwd against the runSteps directory", async () => {
 			const subDir = join(tempDir, "subdir");
@@ -189,10 +172,6 @@ await runSteps([{ type: "command", cmd: "echo child-output" }], ${JSON.stringify
 		});
 	});
 
-	// ────────────────────────────────────────────────────────────────────────────
-	// Tests: step sequencing
-	// ────────────────────────────────────────────────────────────────────────────
-
 	describe("step sequencing", () => {
 		it("stops on the first failure with the child's exit code on the error", async () => {
 			await expect(
@@ -210,7 +189,6 @@ await runSteps([{ type: "command", cmd: "echo child-output" }], ${JSON.stringify
 				}),
 			);
 
-			// The second command should not have run
 			expect(existsSync(join(tempDir, "fail.txt"))).toBe(false);
 		});
 	});

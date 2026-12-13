@@ -6,10 +6,6 @@ import type { ContextBag } from "../src/index.ts";
 import { executeCrust } from "./helpers.ts";
 import type { Equal, Expect } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Context-owned flag behavior — full pipeline integration tests
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("integration: Context-owned flag → derived Context and descendant", () => {
 	it("routes before the subcommand and passes schema output to setup and action", async () => {
 		const schema: StandardSchema<string | undefined, number> = {

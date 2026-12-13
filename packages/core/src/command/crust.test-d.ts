@@ -160,7 +160,6 @@ function _typecheckAcceptsCrossAliasedDefinitionUnion(condition: boolean) {
 	void new Crust("app").add(condition ? x : y);
 }
 
-// same-name conditional definitions stay runtime-only, like any conditional definition
 function _typecheckSameNameConditionalDefinitionsStayRuntimeOnly(condition: boolean) {
 	const a = defineCommand("task", (c) => c.command("a", (x) => x));
 	const b = defineCommand("task", (c) => c.command("b", (x) => x));
@@ -178,7 +177,6 @@ function _typecheckSameNameConditionalDefinitionsStayRuntimeOnly(condition: bool
 	void run(spread, ["runtime-only"]);
 }
 
-// types pulled capabilities and local values in actions
 function _typecheckTypesPulledCapabilitiesAndLocalValuesInActions() {
 	const verbose = defineFlag({ type: "boolean" });
 	const logging = defineContext("logging")
@@ -211,7 +209,6 @@ function _typecheckTypesPulledCapabilitiesAndLocalValuesInActions() {
 		);
 }
 
-// infers Extension-owned flags in hook contexts
 function _typecheckExtensionOwnedHookFlags(
 	endpointSchema: StandardSchema<string | undefined, URL>,
 	tagsSchema: StandardSchema<Array<string>, Array<string>>,
@@ -254,7 +251,6 @@ function _typecheckDefinedExtensionFlags() {
 		});
 }
 
-// recursive Extension flags reach a nested recipe child without counting as its own flags
 function _typecheckNestedRecipeChildrenDoNotOwnRecursiveExtensionFlags() {
 	const trace = defineExtension("nested-trace").flags({
 		trace: { type: "boolean" },

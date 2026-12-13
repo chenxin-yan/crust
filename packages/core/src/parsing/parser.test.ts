@@ -28,10 +28,6 @@ it("leaves required variadics empty until required validation", () => {
 	expect(() => validateParsed(command, parsed)).toThrow('Missing required argument "<files>"');
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Number flags with coercion
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("parseArgs — number flags", () => {
 	it("rejects blank values from argv and env instead of coercing them to 0", () => {
 		const envCmd = makeNode({
@@ -450,10 +446,6 @@ describe("validateParsed — requires", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Aliases (short and long)
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("parseArgs — aliases", () => {
 	it("accepts --<spelling> only for canonical and alias spellings", () => {
 		const cmd = makeNode({
@@ -509,10 +501,6 @@ describe("parseArgs — aliases", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Variadic positional args
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("parseArgs — variadic args", () => {
 	it("omitted variadic resolves its default as one element on both front doors", () => {
 		const cmd = makeNode({
@@ -559,10 +547,6 @@ describe("parseArgs — variadic args", () => {
 		expect(parseArgs(paths, []).args.files).toEqual([resolve("./dist")]);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// '--' separator handling
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("parseArgs — '--' separator", () => {
 	it("fills the remaining positionals after the ones before --, and rejects a word none takes", () => {
@@ -720,10 +704,6 @@ describe('parseArgs — variadic: "passthrough"', () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// validateParsed
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("validateParsed", () => {
 	it("rejects positionals not consumed by declared arguments", () => {
 		const cmd = makeNode({ meta: { name: "gyst" }, run: () => {} });
@@ -735,10 +715,6 @@ describe("validateParsed", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// parse escape hatch
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("parseArgs — parse escape hatch", () => {
 	it("runs parse per element on multi-value flags", () => {
@@ -769,10 +745,6 @@ describe("parseArgs — parse escape hatch", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// choices enforcement
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("parseArgs — choices enforcement", () => {
 	it("validates choices on raw argv before parse runs (order test)", () => {
@@ -811,15 +783,7 @@ describe("parseArgs — choices enforcement", () => {
 	});
 });
 
-// ───────────────────────────────────────────────────────────────────────────
-// Default coercion symmetry
-//
-// Argv-supplied values flow through choices → parse | coerce. The default
-// branch must mirror both so omitted-flag behavior is not silently weaker
-// (path defaults left relative, config-driven defaults outside `choices`
-// accepted, etc.). Literal defaults are also branded (FIX_DEFAULT_CHOICE);
-// the runtime check is the single home for the widened/dynamic path.
-// ───────────────────────────────────────────────────────────────────────────
+// Dynamic defaults need the same validation as argv, even when literal defaults are checked by TypeScript.
 
 const timesTen = (raw: string) => Number(raw) * 10;
 
@@ -876,10 +840,6 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Environment fallback (`env`) and occurrence splitting (`delimiter`)
-// ────────────────────────────────────────────────────────────────────────────
 
 const missingMessage = (
 	flags: FlagsDef,

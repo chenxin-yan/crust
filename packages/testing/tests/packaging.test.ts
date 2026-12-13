@@ -5,16 +5,7 @@ import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Packed-package isolation — a consumer that installs only the peers each
-// entry point declares must be able to import it at runtime and typecheck it
-// with `skipLibCheck: false`:
-//   `.`              needs @crustjs/core only
-//   `./interactive`  needs @crustjs/core only (no prompts)
-// plus the runtime deps of this package and that peer (@crustjs/utils, @crustjs/style).
-// Real `pnpm pack` tarballs are extracted into a temp dir outside the
-// workspace so workspace symlinks cannot mask a missing peer.
-// ────────────────────────────────────────────────────────────────────────────
+// Install tarballs outside the workspace so symlinks cannot mask missing peers.
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const testingPkg = resolve(import.meta.dirname, "..");

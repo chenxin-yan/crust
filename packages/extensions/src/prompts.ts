@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/extensions/prompts — asks for missing values declared with `prompt`
-// ────────────────────────────────────────────────────────────────────────────
-
 import { bindInput, bindText, CrustError, defineExtension } from "@crustjs/core";
 import type {
 	ArgDef,

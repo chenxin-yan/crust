@@ -1,4 +1,3 @@
-/* ── Light mode (warm parchment) ─────────────────────────────── */
 :root {
 	--fn-bg: #f5f0eb;
 	--fn-surface: #ebe5de;
@@ -14,7 +13,6 @@
 	--fn-btn-primary-text: #ffffff;
 }
 
-/* ── Dark mode (charred black + molten orange) ───────────────── */
 .dark {
 	--fn-bg: #0c0806;
 	--fn-surface: #161210;

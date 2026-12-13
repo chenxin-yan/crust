@@ -1,22 +1,10 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/utils/schema — low-level Standard Schema helpers
-// ────────────────────────────────────────────────────────────────────────────
-//
-// Portable Standard Schema helpers shared internally by Crust packages. This
-// module intentionally stays provider-agnostic: no vendor
-// introspection, no metadata/default extraction, and no package-specific error
-// wrappers.
-
 // This structural consumer subset mirrors @standard-schema/spec v1.1.0.
 // Validation options are omitted because Crust never passes them; requiring
 // their vendor-specific shape would reject otherwise compatible schemas.
 // `schema.test-d.ts` checks this copy against the spec's own types.
 
-/** The Standard Typed types interface. */
 interface StandardSchemaTypes<Input = unknown, Output = Input> {
-	/** The input type of the schema. */
 	readonly input: Input;
-	/** The output type of the schema. */
 	readonly output: Output;
 }
 
@@ -97,10 +85,6 @@ interface StandardJSONSchemaProps<Input = unknown, Output = Input> extends Stand
 	};
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Standard Schema type aliases
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * A Standard Typed object (`StandardTypedV1` in `@standard-schema/spec` v1.1.0): the
  * `~standard` properties every Standard Schema and Standard JSON Schema shares, and
@@ -175,10 +159,6 @@ export type InferOutput<S extends StandardTyped> = S extends unknown
 		: ValidatedOutput<S["~standard"]>
 	: never;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Normalized validation issue
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * A normalized validation issue used across schema-aware Crust packages.
  *
@@ -193,10 +173,6 @@ export interface ValidationIssue {
 	readonly path: string;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Path formatting — normalize issue paths to dot-path strings
-// ────────────────────────────────────────────────────────────────────────────
-
 function isNumericPathSegment(segment: PropertyKey): segment is number {
 	return typeof segment === "number";
 }
@@ -207,18 +183,6 @@ function isNumericPathSegment(segment: PropertyKey): segment is number {
  * - Numeric keys (array indexes) are rendered with bracket notation: `items[0]`
  * - String/symbol keys are joined with dots: `flags.verbose`
  * - An empty path array produces an empty string (root-level issue)
- *
- * @example
- * ```ts
- * formatPath(["flags", "verbose"]);
- * // => "flags.verbose"
- *
- * formatPath(["args", 0]);
- * // => "args[0]"
- *
- * formatPath([]);
- * // => ""
- * ```
  */
 function formatPath(path: ReadonlyArray<PropertyKey>): string {
 	return path
@@ -231,10 +195,6 @@ function formatPath(path: ReadonlyArray<PropertyKey>): string {
 		)
 		.join("");
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Path normalization — Standard Schema issue paths → PropertyKey[]
-// ────────────────────────────────────────────────────────────────────────────
 
 function isStandardPathSegment(
 	segment: PropertyKey | StandardSchemaPathSegment,
@@ -258,10 +218,6 @@ function normalizeStandardPath(
 	}
 	return path.map((segment) => (isStandardPathSegment(segment) ? segment.key : segment));
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Issue normalization — Standard Schema issues → ValidationIssue[]
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Normalize Standard Schema issues into canonical `ValidationIssue` objects.

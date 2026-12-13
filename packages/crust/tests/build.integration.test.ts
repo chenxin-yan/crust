@@ -33,10 +33,6 @@ function writePackageJson(projectDir: string, pkg: JsonValue): void {
 	writeFileSync(join(projectDir, "package.json"), JSON.stringify(pkg));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Integration test: staged builds (--target flag)
-// ────────────────────────────────────────────────────────────────────────────
-
 // Runs after each describe's own afterEach and before its afterAll fixture removal.
 afterEach(reapBoundedProcesses);
 
@@ -363,10 +359,6 @@ await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execut
 	);
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Integration test: crust.bunPlugins runs project Bun bundler plugins
-// ────────────────────────────────────────────────────────────────────────────
-
 describe.skipIf(hostTarget() === null)("crust build integration — crust.bunPlugins", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-plugin-"));
 	const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
@@ -450,10 +442,6 @@ await new Crust("marker-cli").action(() => console.log(JSON.stringify({
 		});
 	}, 30_000);
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Integration test: compiled executables ignore the cwd bunfig.toml but keep .env
-// ────────────────────────────────────────────────────────────────────────────
 
 describe.skipIf(hostTarget() === null)(
 	"crust build integration — compiled executables and cwd autoloading",

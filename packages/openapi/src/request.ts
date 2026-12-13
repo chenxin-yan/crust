@@ -28,7 +28,6 @@ export class ApiResponseError extends Error {
 	/** Printed by `json()` and MCP, so an agent can tell this failure from others without reading the message. */
 	readonly code = "API_RESPONSE";
 
-	/** The HTTP status code. */
 	readonly status: number;
 	/** The response headers, such as `Retry-After`. */
 	readonly headers: Headers;

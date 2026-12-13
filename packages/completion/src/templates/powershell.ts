@@ -1,25 +1,7 @@
 import { powershellSingleQuote } from "../escape.ts";
 import type { CompletionArg, CompletionCommand, CompletionFlag } from "../spec.ts";
 
-/**
- * PowerShell completion script renderer.
- *
- * Strategy: emit the command tree as one nested hashtable literal and a
- * fixed `Register-ArgumentCompleter -Native` script block that walks it.
- * The walk mirrors the bash script's: words up to the first positional
- * route through subcommands, a value flag's spelling takes the next word,
- * `--` ends options, a lone `-` is a positional, and a `"passthrough"`
- * argument takes every word from the first positional on, `--` included.
- * The cursor then completes a flag spelling, a flag's value (also as
- * `--name=value`), or a positional slot together with the subcommands at
- * the first one.
- *
- * Values are a definition's `choices`, or the lines `<bin> __complete`
- * prints for its `complete` function. Without values the block returns
- * nothing, and PowerShell offers file names. Spellings and names are
- * compared case-sensitively, as Core does, so the tree uses arrays rather
- * than PowerShell's case-insensitive hashtable keys.
- */
+// PowerShell hashtable keys ignore case. Store spellings in arrays to preserve Core’s case-sensitive matching.
 
 const indentOf = (depth: number) => "\t".repeat(depth);
 

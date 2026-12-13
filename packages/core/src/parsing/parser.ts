@@ -26,10 +26,6 @@ import type { FlagSpelling } from "./spellings.ts";
 /** Environment variables consulted by `FlagDef.env`; `parseArgs` defaults to `process.env`. */
 export type FlagEnvironment = Readonly<Record<string, string | undefined>>;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Internal types
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Values bound from argv tokens, tagged before definition/value correlation erases.
  * `invalid` is an environment value already rejected; coercion rethrows it so it defers like the rest.
@@ -78,10 +74,6 @@ export interface ArgvParseResult<
 	/** Argv/env value errors by definition label, in binding order; {@link validateParsed} throws the first. */
 	valueErrors?: ReadonlyMap<string, CrustError>;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 // A finite decimal as written: no hex, `Infinity`, padding, or empty text, which `Number()` all accept.
 const DECIMAL = /^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
@@ -225,21 +217,8 @@ function defaultText(value: unknown): string {
 }
 
 /**
- * Resolve a flag/arg default to its runtime value, mirroring the argv-side
- * coercion pipeline so omitted-flag behavior matches user-supplied behavior:
- *
- *   raw default → parse | coerce → result
- *
- * Without this, `{ type: "path", default: "./dist" }` returns the raw
- * relative string while `--out ./dist` returns an absolute path.
- *
- * `parse` is preferred when present (matches the escape-hatch contract),
- * whatever the definition's type, as argv tokens go through it; a default
- * that is not a string is handed to it as {@link defaultText}.
- * `type: "path"` defaults are coerced through `coercePath` because their
- * default field is a raw string (`PathArgDef`, `type: "path"` flags). `url`
- * and `json` defaults are already in their resolved form (`URL` / `unknown`)
- * per the variant interfaces, so they pass through unchanged.
+ * Defaults follow argv coercion, including path resolution. A custom parser receives
+ * text; without one, URL and JSON defaults are already resolved.
  */
 function resolveDefault(def: ArgDef | FlagDef, label: string) {
 	const { type, default: defaultValue, parse } = def;
@@ -1060,35 +1039,9 @@ export function bind<A extends ArgsDef, F extends FlagsDef, V, W>(
 	};
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// parseArgs — Main parsing function
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Parse argv against a command's arg/flag definitions.
- *
- * Tokenizes argv against the command's flag spellings (strict: unknown or
- * malformed flags throw), then applies positional arg mapping, type
- * coercion, alias expansion, default values, and variadic args.
- *
- * Never throws for missing required values or for invalid values (type
- * coercion, `choices`, `parse`, env fallbacks). The first value error is
- * recorded in `valueErrors`, its definition is left unset (not defaulted), and
- * {@link validateParsed} throws it after extensions have had a chance to
- * handle an invocation (e.g. `--help`, `--version`).
- *
- * Tokens after the first `--` are never flags. They fill the declared arguments left
- * empty, unless the last argument is `variadic: "afterDoubleDash"`: then only that
- * argument reads them, and earlier arguments read only tokens before `--`. With a
- * `variadic: "passthrough"` last argument, flags are read only before the first
- * positional; every word from there on is a positional, `--` included.
- *
- * @param command - The command whose arg/flag definitions drive the parsing
- * @param argv - The argv array to parse (typically `process.argv.slice(2)`)
- * @param env - Environment consulted for `FlagDef.env` fallbacks; pass `{}` to parse without one
- * @returns Parsed args, flags, excessArgs (positional words no declared argument took), each value's source, and any deferred valueErrors
- * @throws {CrustError} On malformed argv: unknown flags, a missing option value, a value given to a
- *   boolean or count flag, or `--no-<name>` for a flag that is not negatable
+ * Throw on malformed tokens, but defer missing or invalid values to {@link validateParsed}
+ * so Extension handlers such as `--help` can still run. Never default a rejected value.
  */
 export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = FlagsDef>(
 	command: CommandNode & { args: A; effectiveFlags: F },

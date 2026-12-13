@@ -1,17 +1,9 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Text Edit — Shared text-editing logic for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { KeypressEvent, SubmitResult } from "./renderer.ts";
 import { submit } from "./renderer.ts";
 import type { PromptTheme, ValidateFn } from "./types.ts";
 import { validateSubmitValue } from "./validate.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Thin vertical bar used as cursor indicator in text inputs */
 export const CURSOR_CHAR = "\u2502"; // │
@@ -28,10 +20,6 @@ export function renderTextWithCursor(
 	}
 	return `${text.slice(0, cursorPos)}${theme.cursor(CURSOR_CHAR)}${text.slice(cursorPos)}`;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
 
 /** The updated text and cursor position returned by `handleTextEdit`. */
 export interface TextEditState {
@@ -51,10 +39,6 @@ export interface TextSubmitState {
  * handle it (e.g., Enter for submit, arrow-up/down for list navigation).
  */
 export type TextEditResult = TextEditState | null;
-
-// ────────────────────────────────────────────────────────────────────────────
-// Core handler
-// ────────────────────────────────────────────────────────────────────────────
 
 /** UTF-16 length of the code point starting at `pos` (2 for a surrogate pair). */
 function codePointLengthAt(text: string, pos: number): number {
@@ -78,22 +62,7 @@ function isPrintableCodePoint(char: string): boolean {
 	);
 }
 
-/**
- * Handle common text-editing keypresses: backspace, delete, left, right,
- * home, end, and printable character insertion.
- *
- * Edits step over whole Unicode code points, so surrogate pairs are never
- * split; `cursorPos` remains a UTF-16 offset into `text`.
- *
- * Returns the updated `{ text, cursorPos }` if the key was handled,
- * or `null` if the key is not a text-editing key (so the caller can
- * handle it for prompt-specific logic like submit or list navigation).
- *
- * @param key - The keypress event
- * @param text - Current text content
- * @param cursorPos - Current cursor position within the text
- * @returns Updated text/cursor, or `null` if not a text-edit key
- */
+/** Edit whole code points using UTF-16 cursor offsets. Return null for unhandled keys. */
 export function handleTextEdit(
 	key: KeypressEvent,
 	text: string,

@@ -8,7 +8,6 @@ import { CrustError } from "../errors.ts";
 import type { CommandValues, FlagDef, FlagsDef } from "../types.ts";
 import { parseArgs } from "./parser.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
 // Differential test — Crust's argv tokenizer against `node:util.parseArgs`
 // (strict, `allowNegative`), the reference it replaced. Random flag specs and
 // argv from a fixed seed, plus hand-picked edge cases, must produce the same
@@ -25,7 +24,6 @@ import { parseArgs } from "./parser.ts";
 // - `--=a=b` names the flag `=a`, where parseArgs names it the empty string.
 // - `-` inside a cluster is an unknown short. parseArgs expands `-v-x` to
 //   `-v --` and `-x`, silently turning the rest of argv into operands.
-// ────────────────────────────────────────────────────────────────────────────
 
 type Outcome =
 	| {
@@ -196,10 +194,6 @@ function oracleOutcome(flags: FlagsDef, argv: Array<string>): Outcome {
 	}
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Generators
-// ────────────────────────────────────────────────────────────────────────────
-
 /** mulberry32: a small seeded PRNG, so failures reproduce. */
 function seeded(seed: number): () => number {
 	return () => {
@@ -274,10 +268,6 @@ function generateArgv(random: () => number, flags: FlagsDef): Array<string> {
 	];
 	return Array.from({ length: Math.floor(random() * 6) }, () => pick(tokens)());
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Tests
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("argv tokenizer vs node:util.parseArgs", () => {
 	const flags: FlagsDef = {

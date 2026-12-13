@@ -75,14 +75,6 @@ export function linkCode(url: string, options?: HyperlinkOptions): AnsiPair {
  * @throws {TypeError} If `url` contains spaces or non-printable ASCII,
  *   or if `options.id` contains `":"` / `";"` (reserved by OSC 8) or
  *   non-printable characters.
- *
- * @example
- * ```ts
- * import { link } from "@crustjs/style";
- *
- * console.log(link("docs", "https://crustjs.com"));
- * console.log(link("page 1", "https://example.com/p1", { id: "intro" }));
- * ```
  */
 export function link(text: string, url: string, options?: HyperlinkOptions): string {
 	return renderLink(text, url, options, resolveModifierCapability());

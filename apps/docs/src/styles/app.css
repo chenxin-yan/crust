@@ -5,11 +5,6 @@
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-twoslash/twoslash.css";
 
-/* ────────────────────────────────────────────────────────────────────────────
-   Furnace Theme — Warm industrial aesthetic for Crust CLI docs
-   ──────────────────────────────────────────────────────────────────────────── */
-
-/* ── Light Mode (warm parchment) ───────────────────────────────────────────── */
 @theme {
 	--color-fd-background: #f5f0eb;
 	--color-fd-foreground: #1a1410;
@@ -30,7 +25,6 @@
 	--color-fd-overlay: rgba(26, 20, 16, 0.2);
 }
 
-/* ── Dark Mode (charred black + molten orange) ─────────────────────────────── */
 .dark {
 	--color-fd-background: #0c0806;
 	--color-fd-foreground: #e8d8c8;
@@ -51,7 +45,6 @@
 	--color-fd-overlay: rgba(0, 0, 0, 0.4);
 }
 
-/* ── Sidebar overrides ─────────────────────────────────────────────────────── */
 #nd-sidebar {
 	--color-fd-muted: #e4ddd5;
 	--color-fd-secondary: #ddd5cc;
@@ -64,13 +57,11 @@
 	--color-fd-muted-foreground: #7a6858;
 }
 
-/* ── Global typography ─────────────────────────────────────────────────────── */
 html,
 body {
 	overscroll-behavior: none;
 }
 
-/* ── Code blocks ───────────────────────────────────────────────────────────── */
 code,
 pre,
 code.shiki {

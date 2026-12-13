@@ -10,14 +10,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { defined, ensureDist } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default IO through a pipe — a payload larger than the 64 KiB pipe buffer must
-// arrive intact even when the action exits the process right after writing, and must
-// stay ordered with the user's own `console.log`. A consumer that closes stdout early
-// cancels the run (exit 141); one that closes stderr is ignored. Bun flips
-// fd 1 to non-blocking once anything touches `process.stdout` (a platform layer,
-// a color library probing `isTTY`), so several cases probe it first.
-// ────────────────────────────────────────────────────────────────────────────
+// Probing process.stdout first matters: Bun switches fd 1 to non-blocking on access.
 
 const corePkg = resolve(import.meta.dirname, "..");
 const LINE_LENGTH = 300_000;

@@ -1,7 +1,6 @@
 import { multiselect } from "./multiselect.ts";
 import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _multiselectTypeInferenceTests() {
 	const tags = await multiselect({ message: "?", choices: ["a", "b"] });
 	type _TagsNarrow = Expect<Equal<typeof tags, Array<"a" | "b">>>;
