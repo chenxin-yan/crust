@@ -291,6 +291,9 @@ importers:
       '@crustjs/create':
         specifier: workspace:*
         version: link:../../packages/create
+      '@crustjs/crust':
+        specifier: workspace:*
+        version: link:../../packages/crust
       '@crustjs/effect':
         specifier: workspace:*
         version: link:../../packages/effect
