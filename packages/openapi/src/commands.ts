@@ -258,11 +258,10 @@ function operationRecipe(
 						return present(pages, stdout);
 					}
 					sent = nextPage(options.baseUrl, sent, next, pageNumber + 1);
-					// A public operation's next pages are public too.
-					if (request.init.auth === false && sent.init.auth !== false) {
-						sent = { ...sent, init: { ...sent.init, auth: false } };
-					}
-					response = await fetchNextPage(api, sent.path, sent.init);
+					// Keep the callback's init identity in the cycle history, even for public pages.
+					const init =
+						request.init.auth === false ? { ...sent.init, auth: false as const } : sent.init;
+					response = await fetchNextPage(api, sent.path, init);
 				}
 			})
 	);

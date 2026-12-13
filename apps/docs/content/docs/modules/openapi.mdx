@@ -224,7 +224,7 @@ Added automatically when `paginate` applies (override or `defineApi`) and the po
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
+A repeated URL, method and `init` object stops pagination even on public operations. Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
 
 ### Collisions and left-out operations
 

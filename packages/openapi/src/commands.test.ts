@@ -827,6 +827,25 @@ describe("generated --paginate", () => {
 		);
 	});
 
+	it("detects a public operation's cycle without changing the caller's init", async () => {
+		const pages = stubFetch(() => new Response("ok"));
+		const init: RequestInit = {};
+		const paths = ["/b", "/c", "/b"];
+		const acme = buildApi({
+			paginate() {
+				const path = paths.shift();
+				return path ? { path, init } : undefined;
+			},
+		}).override({ getStatus: { unwrap: (body) => [body] } });
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
+
+		expect(failure(outcome)).toContain("page 4 repeats an earlier request");
+		expect(pages).toHaveLength(3);
+		expect(auth).not.toHaveBeenCalled();
+		expect(init).toEqual({});
+	});
+
 	it("never calls auth for a public operation's next pages", async () => {
 		const pages = stubFetch(({ url }) =>
 			url.endsWith("page=2")
