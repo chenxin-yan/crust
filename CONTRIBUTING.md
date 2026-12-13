@@ -49,6 +49,8 @@ pnpm --dir packages/core run test --run
 pnpm exec vp test run packages/store   # after a package build, from the root
 ```
 
+To run one file after a fresh install, use the package script: `pnpm --dir packages/style run test --run tests/bundle.test.ts`. For a quick rerun from the package directory, `pnpm exec vp test run <file>` skips prerequisites, so make sure `dist/` and any staged `.crust/` are up to date.
+
 `pnpm run test` runs every project from the root [`vite.config.ts`](vite.config.ts) in one Vitest run, so arguments after it reach Vitest. CI runs the same command. Linux runs every test; the macOS and Windows jobs run the tests tagged for them. Every project declares the same tags from `testTags` in [`vite.shared.ts`](vite.shared.ts), so a tagged file also runs from its package. They are set per file with a `@module-tag` comment, or per suite with the `tags` option:
 
 | Tag       | Meaning                                                                                   |

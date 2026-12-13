@@ -1,6 +1,7 @@
 // Budgets for what a package costs a CLI built from it: the text of a minified bundle, the
 // modules a built CLI loads for one command line, and what a module imports at startup. A test
 // states a budget as a contract; `name` heads every failure message.
+// Keep this helper free of workspace imports: Style and TUI build no other packages first.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
@@ -8,8 +9,6 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import type { JsonValue } from "@crustjs/utils/json";
 import { afterAll, beforeAll, expect, onTestFinished } from "vite-plus/test";
 
 export const hasBun: boolean = spawnSync("bun", ["--version"], { timeout: 30_000 }).status === 0;
@@ -215,15 +214,23 @@ export type ImportGraph = {
 	reach: (from: string, through: "startup" | "use") => Set<string>;
 };
 
+function isObject(value: unknown): value is object {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** The import edges the scan printed for one module. */
-function importEdges(value: JsonValue | undefined): ReadonlyArray<{ kind: string; path: string }> {
-	// `Array.isArray` alone narrows a readonly array to `any[]`.
-	const edges: ReadonlyArray<JsonValue> | undefined = Array.isArray(value) ? value : undefined;
-	if (edges === undefined) {
+function importEdges(value: unknown): ReadonlyArray<{ kind: string; path: string }> {
+	if (!Array.isArray(value)) {
 		throw new Error(`Expected a module's imports, not ${JSON.stringify(value)}`);
 	}
-	return edges.map((edge) => {
-		if (!isJsonObject(edge) || typeof edge.kind !== "string" || typeof edge.path !== "string") {
+	return value.map((edge: unknown) => {
+		if (
+			!isObject(edge) ||
+			!("kind" in edge) ||
+			typeof edge.kind !== "string" ||
+			!("path" in edge) ||
+			typeof edge.path !== "string"
+		) {
 			throw new Error(`Expected an import edge, not ${JSON.stringify(edge)}`);
 		}
 		return { kind: edge.kind, path: edge.path };
@@ -232,8 +239,10 @@ function importEdges(value: JsonValue | undefined): ReadonlyArray<{ kind: string
 
 /** The import graph of `entry`, following relative imports; packages and built-ins are leaves. */
 export function importGraph(entry: string): ImportGraph {
-	const scanned = parseJsonText(bun(["--eval", SCAN_IMPORTS], { ...process.env, ENTRY: entry }));
-	if (!isJsonObject(scanned)) {
+	const scanned: unknown = JSON.parse(
+		bun(["--eval", SCAN_IMPORTS], { ...process.env, ENTRY: entry }),
+	);
+	if (!isObject(scanned)) {
 		throw new Error(`Expected the scanned modules, not ${JSON.stringify(scanned)}`);
 	}
 	const modules = new Map(

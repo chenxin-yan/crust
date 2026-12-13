@@ -25,11 +25,12 @@ jobs:
 
       - uses: $/.github/actions/setup
 
-      - name: Format and lint
-        run: pnpm run check
-
+      # `check` prebuilds every library, which can hide missing type-check prerequisites.
       - name: Type check
         run: pnpm run check:types
+
+      - name: Format and lint
+        run: pnpm run check
 
       - name: Unused files, exports, and dependencies
         run: pnpm run knip
