@@ -30,7 +30,10 @@ const fixtures = [
 ] as const;
 type FixtureName = (typeof fixtures)[number]["name"];
 
+type Invocation = "functions" | "methods";
+
 export interface TypePerfReport {
+	invocation?: Invocation;
 	typescriptVersion: string;
 	/** Of every fixture; `error` is the first TypeScript error code of one the base could not compile. */
 	instantiations: Partial<Record<FixtureName, number | { error: string }>>;
@@ -104,6 +107,9 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 		title: "Type checking",
 		notes: [
 			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. The ratio compares check time as the command count doubles.`,
+			...(base.invocation === "methods"
+				? ["Base uses `app.run()` and `app.at()` for the same six typed calls."]
+				: []),
 			...(baseFailures.length === 0
 				? []
 				: [`Failed to compile on base: ${baseFailures.join(", ")}.`]),
@@ -136,13 +142,15 @@ export function generateConsumerSource(
 	wideAdd = false,
 	wideContexts = false,
 	wideExtensions = false,
+	invocation: Invocation = "functions",
 ): string {
 	if (!Number.isInteger(size) || size < 1) {
 		throw new Error("size must be a positive integer");
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
+	const methods = invocation === "methods";
 	const lines = [
-		'import { at, Crust, run, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";',
+		`import { ${methods ? "Crust" : "at, Crust, run"}, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";`,
 		"",
 	];
 
@@ -242,23 +250,14 @@ export function generateConsumerSource(
 	for (let call = 0; call < 5; call++) {
 		const index = Math.floor((call * size) / 5);
 		lines.push(
-			`void run(app, ["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
+			`void ${methods ? "app.run(" : "run(app, "}["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
 		);
 	}
-	lines.push('void at(app, ["cmd-0", "n-0"]);', "");
+	lines.push(`void ${methods ? "app.at(" : "at(app, "}["cmd-0", "n-0"]);`, "");
 	return lines.join("\n");
 }
 
-function generateConsumerFixture(
-	outputDir: string,
-	rootDir: string,
-	size: number,
-	wideAdd = false,
-	wideContexts = false,
-	wideExtensions = false,
-): void {
-	const fixtureDir = resolve(outputDir);
-	const root = resolve(rootDir);
+function prepareConsumer(fixtureDir: string, root: string): void {
 	mkdirSync(join(fixtureDir, "node_modules/@crustjs"), { recursive: true });
 	// core's declarations import @crustjs/utils/*; without it they degrade to `any`.
 	for (const name of ["core", "utils"]) {
@@ -268,10 +267,6 @@ function generateConsumerFixture(
 			"dir",
 		);
 	}
-	writeFileSync(
-		join(fixtureDir, "consumer.ts"),
-		generateConsumerSource(size, wideAdd, wideContexts, wideExtensions),
-	);
 	writeFileSync(
 		join(fixtureDir, "tsconfig.json"),
 		`${JSON.stringify(
@@ -315,14 +310,33 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
 	const instantiations: TypePerfReport["instantiations"] = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
+	let invocation: Invocation = "functions";
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
-		for (const [
-			index,
-			{ name, size, wideAdd, wideContexts, wideExtensions },
-		] of fixtures.entries()) {
-			const fixtureDir = join(fixtureRoot, String(index));
-			generateConsumerFixture(fixtureDir, root, size, wideAdd, wideContexts, wideExtensions);
+		prepareConsumer(fixtureRoot, root);
+		const consumer = join(fixtureRoot, "consumer.ts");
+		// Probe declarations with the same compiler and module resolution as the measured app.
+		const supports = (source: string) => {
+			writeFileSync(consumer, source);
+			return (
+				Bun.spawnSync([tsc, "-p", fixtureRoot], { cwd: root, stdout: "pipe", stderr: "pipe" })
+					.exitCode === 0
+			);
+		};
+		if (
+			allowCompileErrors &&
+			!supports('import { at, run } from "@crustjs/core"; void at; void run;') &&
+			supports(
+				'import { Crust } from "@crustjs/core"; const app = new Crust("probe"); void app.at; void app.run;',
+			)
+		) {
+			invocation = "methods";
+		}
+		for (const { name, size, wideAdd, wideContexts, wideExtensions } of fixtures) {
+			writeFileSync(
+				consumer,
+				generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, invocation),
+			);
 			let diagnostics: string;
 			try {
 				diagnostics = run(
@@ -335,7 +349,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 						"1",
 						"--extendedDiagnostics",
 						"-p",
-						fixtureDir,
+						fixtureRoot,
 					],
 					root,
 				);
@@ -354,7 +368,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	return { typescriptVersion: version, instantiations, checkSeconds };
+	return { typescriptVersion: version, invocation, instantiations, checkSeconds };
 }
 
 if (import.meta.main) {

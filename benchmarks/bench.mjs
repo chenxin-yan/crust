@@ -317,6 +317,7 @@ function workloadModes(workload) {
 			workload,
 			scenarios: workload.scenarios,
 			packages: [],
+			sessionPackages: [],
 		};
 		for (const tree of trees) {
 			const id = [tree.key + runtime, workload.source].join("-");
@@ -325,12 +326,16 @@ function workloadModes(workload) {
 				buildPackage(built, workload);
 				verify([{ ...mode, packages: [built] }]);
 				mode.packages.push(built);
+				if (runtime === "node") {
+					verify([{ ...mode, scenarios: workload.session, packages: [built] }]);
+					mode.sessionPackages.push(built);
+				}
 			} catch (error) {
 				if (tree !== trees[0]) {
 					throw error;
 				}
 				// An older checkout may lack an Extension. Keep the other comparisons.
-				mode.failure = `${mode.title} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
+				mode.failure = `${mode.title}${mode.packages.length ? " session" : ""} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
 			}
 		}
 		return mode;
@@ -390,6 +395,7 @@ function environment(mode = {}) {
 	};
 	// The caller's settings must not decide what a table measures.
 	for (const name of [
+		"BENCH_SAMPLES_OUT",
 		"NODE_COMPILE_CACHE",
 		"NODE_DISABLE_COMPILE_CACHE",
 		"NODE_ENV",
@@ -411,10 +417,16 @@ function verify(checks = modes) {
 			for (const target of targets(mode).filter((entry) => entry.fixture)) {
 				const copied = target.file.startsWith(shipped);
 				const file = copied ? join(outside, relative(shipped, target.file)) : target.file;
+				const env = environment(mode);
+				if (mode.workload) {
+					// Verify the session from a fresh cache, in the same order as its timed launches.
+					env.XDG_CACHE_HOME = env.LOCALAPPDATA = mkdtempSync(join(outside, "cold-"));
+				}
 				for (const expected of mode.scenarios ?? cases) {
 					const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
 						encoding: "utf8",
-						env: environment(mode),
+						env,
+						timeout: comparing ? 10_000 : undefined,
 						// Not the workspace either: a file a CLI reads by a relative path is not there.
 						cwd: copied ? outside : root,
 					});
@@ -463,6 +475,69 @@ function shuffled(items) {
 	return order;
 }
 
+const warmup = 3;
+const samplesPath = comparing && process.env.BENCH_SAMPLES_OUT;
+const diagnostics = samplesPath ? [] : undefined;
+
+function summarize(batches) {
+	const times = batches.flat();
+	return {
+		median: median(times),
+		rounds: batches.map(median),
+		iqr: quantile(times, 0.75) - quantile(times, 0.25),
+		p90: quantile(times, 0.9),
+	};
+}
+
+function benchmark(mode, scenario, batch, round) {
+	const output = join(dist, "hyperfine.json");
+	const result = spawnSync(
+		"hyperfine",
+		[
+			"--shell=none",
+			`--warmup=${warmup}`,
+			`--runs=${runsPerRound}`,
+			`--export-json=${output}`,
+			// Hyperfine splits a command as a shell would.
+			...batch.map(({ file }) =>
+				[executables[mode.runtime], file, ...scenario.args]
+					.map((word) => `'${word.replaceAll("'", "'\\''")}'`)
+					.join(" "),
+			),
+		],
+		{ env: environment(mode), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
+	);
+	const title = comparing
+		? `${mode.short} · ${mode.workload?.name ?? "benchmark CLI"}`
+		: mode.title;
+	const label = [title, scenario.args.join(" "), comparing && batch[0].label, `round ${round}`]
+		.filter(Boolean)
+		.join(" · ");
+	if (result.error || result.status !== 0) {
+		throw new Error(
+			`[${label}] hyperfine failed: ${result.error ?? (result.stderr || result.signal || result.status)}`,
+		);
+	}
+	const warning = result.stderr.trim();
+	if (warning) console.error(`[${label}] ${warning}`);
+	const { results } = JSON.parse(readFileSync(output, "utf8"));
+	return results.map(({ measurements }, i) => {
+		const times = measurements.map((m) => m.time_wall_clock.value * 1000);
+		const rss = measurements.map((m) => m.memory_peak_resident.value);
+		// Never archive Hyperfine's command line, paths, environment or arbitrary stderr.
+		diagnostics?.push({
+			mode: title,
+			args: scenario.args,
+			target: batch[i].label,
+			round,
+			timesMs: times,
+			rssBytes: rss,
+			warning: Boolean(warning),
+		});
+		return { times, rss };
+	});
+}
+
 // One entry for each mode and scenario, with a row for each command timed.
 function startup(checks = modes) {
 	const tables = [];
@@ -474,51 +549,28 @@ function startup(checks = modes) {
 			for (const kept of ["cache", "data", "config"]) {
 				rmSync(join(shipped, kept), { recursive: true, force: true });
 			}
-			const samples = all.map(() => ({ times: [], rss: [], rounds: [] }));
-			for (let round = 0; round < rounds; round++) {
+			const samples = all.map(() => []);
+			for (let round = 1; round <= rounds; round++) {
 				const order = shuffled(all.keys());
-				const output = join(dist, "hyperfine.json");
-				execFileSync(
-					"hyperfine",
-					[
-						"--shell=none",
-						"--warmup=3",
-						`--runs=${runsPerRound}`,
-						`--export-json=${output}`,
-						// hyperfine splits a command as a shell would.
-						...order.map((index) =>
-							[executables[mode.runtime], all[index].file, ...scenario.args]
-								.map((word) => `'${word.replaceAll("'", "'\\''")}'`)
-								.join(" "),
-						),
-					],
-					{ env: environment(mode), stdio: ["ignore", "ignore", "inherit"] },
-				);
-				const { results } = JSON.parse(readFileSync(output, "utf8"));
-				for (const [position, index] of order.entries()) {
-					const times = results[position].measurements.map(
-						(measurement) => measurement.time_wall_clock.value * 1000,
+				// Hyperfine warnings identify neither the command nor its position in a batch.
+				const batches = comparing ? order.map((i) => [i]) : [order];
+				for (const indices of batches) {
+					const results = benchmark(
+						mode,
+						scenario,
+						indices.map((i) => all[i]),
+						round,
 					);
-					samples[index].times.push(...times);
-					samples[index].rounds.push(median(times));
-					for (const measurement of results[position].measurements) {
-						samples[index].rss.push(measurement.memory_peak_resident.value);
-					}
+					indices.forEach((index, i) => samples[index].push(results[i]));
 				}
 			}
-			const floor = median(samples[0].times);
-			tables.push({
-				mode,
-				scenario,
-				rows: all.map((target, index) => ({
-					...target,
-					median: median(samples[index].times),
-					overFloor: median(samples[index].times) - floor,
-					rounds: samples[index].rounds,
-					p90: quantile(samples[index].times, 0.9),
-					peak: Math.max(...samples[index].rss),
-				})),
-			});
+			const rows = all.map((target, index) => ({
+				...target,
+				...summarize(samples[index].map((batch) => batch.times)),
+				peak: Math.max(...samples[index].flatMap((batch) => batch.rss)),
+			}));
+			for (const row of rows) row.overFloor = row.median - rows[0].median;
+			tables.push({ mode, scenario, rows });
 		}
 	}
 	return tables;
@@ -639,7 +691,7 @@ function elapsed(run) {
 	return performance.now() - start;
 }
 
-function cacheCycle({ id }) {
+function cacheCycle({ id }, workload) {
 	const home = mkdtempSync(join(dist, "cold-"));
 	const env = environment({ env: { XDG_CACHE_HOME: home, LOCALAPPDATA: home } });
 	const file = join(crustBuildBin(id), "bench.js");
@@ -652,6 +704,11 @@ function cacheCycle({ id }) {
 			}),
 		);
 	try {
+		if (workload) {
+			const steps = workload.session.map(({ args }) => ({ args, ms: launch(args) }));
+			const total = steps.reduce((sum, step) => sum + step.ms, 0);
+			return { steps, [`${workload.name} · mixed session (${steps.length} launches)`]: total };
+		}
 		const greet = scenarios[0].args;
 		const first = launch(greet);
 		const second = launch(greet);
@@ -690,8 +747,15 @@ function buildCycle(built) {
 	};
 }
 
-function steady(before, after, delta) {
-	return before?.every((value, index) => (after[index] - value) * delta > 0);
+function timing(before, after) {
+	// The empty runtime subtracts the same floor from both medians, not from the spread.
+	const delta = before ? after.median - before.median : 0;
+	return {
+		baseIqr: before?.iqr,
+		prIqr: after.iqr,
+		rounds: after.rounds.length,
+		agreed: before?.rounds.filter((value, i) => (after.rounds[i] - value) * delta > 0).length,
+	};
 }
 
 function durationRows(packages, repetitions, measure) {
@@ -700,7 +764,15 @@ function durationRows(packages, repetitions, measure) {
 		for (let run = 0; run < repetitions; run++) {
 			for (const built of shuffled(packages)) {
 				const times = samples.get(built.tree);
-				for (const [name, value] of Object.entries(measure(built))) {
+				const { steps, ...durationsMs } = measure(built);
+				diagnostics?.push({
+					round: round + 1,
+					run: run + 1,
+					target: built.tree.name,
+					durationsMs,
+					steps,
+				});
+				for (const [name, value] of Object.entries(durationsMs)) {
 					if (!times.has(name)) {
 						times.set(
 							name,
@@ -714,15 +786,15 @@ function durationRows(packages, repetitions, measure) {
 	}
 	const [base, pr] = trees;
 	return [...samples.get(pr)].map(([name, after]) => {
-		const before = samples.get(base)?.get(name);
-		const a = before && median(before.flat());
-		const b = median(after.flat());
+		const previous = samples.get(base)?.get(name);
+		const baseline = previous && summarize(previous);
+		const current = summarize(after);
 		return {
 			name,
 			unit: "duration",
-			base: a,
-			pr: b,
-			steady: steady(before?.map(median), after.map(median), b - a),
+			base: baseline?.median,
+			pr: current.median,
+			timing: timing(baseline, current),
 		};
 	});
 }
@@ -750,17 +822,13 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			if (after === undefined) {
 				return [];
 			}
-			const by = after.overFloor - (before?.overFloor ?? 0);
 			return [
 				row(
 					`${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload?.name ?? builds[kind]}`,
 					"ms",
 					before?.overFloor,
 					after.overFloor,
-					// Two runs of the same code differ on a shared runner; a change shows in every round.
-					{
-						steady: steady(before?.rounds, after.rounds, by),
-					},
+					{ timing: timing(before, after) },
 				),
 			];
 		}),
@@ -794,12 +862,21 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 		},
 		{
 			title: "Node.js cache",
-			notes: [`Median wall time · ${rounds * runsPerRound} fresh cache directories per checkout.`],
-			rows: durationRows(
-				crustBuilds.filter((built) => built.kind === "node"),
-				runsPerRound,
-				cacheCycle,
-			),
+			notes: [
+				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Each mixed session sums sequential launches sharing one cache.`,
+			],
+			rows: [
+				...durationRows(
+					crustBuilds.filter((built) => built.kind === "node"),
+					runsPerRound,
+					cacheCycle,
+				),
+				...workloads.flatMap(({ runtime, sessionPackages, workload }) =>
+					runtime === "node"
+						? durationRows(sessionPackages, runsPerRound, (built) => cacheCycle(built, workload))
+						: [],
+				),
+			],
 		},
 		{
 			title: "Build time",
@@ -857,13 +934,23 @@ try {
 
 if (comparing) {
 	const workloads = [large, openapi].flatMap(workloadModes);
-	console.log(
-		JSON.stringify(
-			comparison(startup([...modes, ...workloads]), size(), types(), workloads),
-			null,
-			2,
-		),
-	);
+	const areas = comparison(startup([...modes, ...workloads]), size(), types(), workloads);
+	if (samplesPath) {
+		writeFileSync(
+			samplesPath,
+			JSON.stringify({
+				rounds,
+				runsPerRound,
+				warmup,
+				platform: process.platform,
+				arch: process.arch,
+				node: version(executables.node),
+				bun: version(executables.bun),
+				samples: diagnostics,
+			}),
+		);
+	}
+	console.log(JSON.stringify(areas, null, 2));
 	process.exit(0);
 }
 

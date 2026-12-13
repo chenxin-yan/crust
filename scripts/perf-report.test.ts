@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { render } from "./perf-report.ts";
 import type { Measurement } from "./perf-report.ts";
 
+const timing = (agreed: number) => ({ baseIqr: 0.42, prIqr: 0.51, agreed, rounds: 10 });
+
 const area = (title: string, ...rows: Array<Measurement>) => ({ title, rows });
 
 describe("render", () => {
@@ -18,9 +20,9 @@ describe("render", () => {
 			area(
 				"Startup time",
 				// Not in the same direction in every round.
-				{ name: "greet", unit: "ms", base: 3, pr: 4.5, steady: false },
+				{ name: "greet", unit: "ms", base: 3, pr: 4.5, timing: timing(8) },
 				// Steady, but under 0.3 ms.
-				{ name: "help", unit: "ms", base: 3.2, pr: 3.4, steady: true },
+				{ name: "help", unit: "ms", base: 3.2, pr: 3.4, timing: timing(10) },
 			),
 			// A fall in check-time scaling is not a finding.
 			area("Type checking", { name: "scaling", unit: "ratio", base: 2.3, pr: 1.5 }),
@@ -44,7 +46,7 @@ describe("render", () => {
 				{ name: "scaling", unit: "ratio", base: 2.3, pr: 3.1 },
 				{ name: "from nothing", unit: "count", base: 0, pr: 100 },
 			),
-			area("Startup time", { name: "greet", unit: "ms", base: 3, pr: 4.5, steady: true }),
+			area("Startup time", { name: "greet", unit: "ms", base: 3, pr: 4.5, timing: timing(10) }),
 		]);
 		expect(markdown.split("\n\n").slice(0, 2).join("\n")).toBe(
 			[
@@ -67,8 +69,8 @@ describe("render", () => {
 		const markdown = render([
 			area(
 				"Build time",
-				{ name: "validated", unit: "duration", base: 200, pr: 150, steady: true },
-				{ name: "bundle", unit: "duration", base: 100, pr: 130, steady: false },
+				{ name: "validated", unit: "duration", base: 200, pr: 150, timing: timing(10) },
+				{ name: "bundle", unit: "duration", base: 100, pr: 130, timing: timing(8) },
 			),
 		]);
 		expect(markdown).toContain(
@@ -76,6 +78,25 @@ describe("render", () => {
 		);
 		expect(markdown).not.toContain("🔴");
 		expect(markdown).toContain("| bundle | 100.0 ms | 130.0 ms | +30.0 ms (+30.0%) |");
+	});
+
+	it("shows timing spread and agreement only in the folded table", () => {
+		const markdown = render([
+			area(
+				"Startup time",
+				{ name: "steady", unit: "ms", base: 2, pr: 3, timing: timing(10) },
+				{ name: "noisy", unit: "ms", base: 2, pr: 4, timing: timing(8) },
+				{ name: "tied", unit: "ms", base: 2, pr: 2, timing: timing(0) },
+				{ name: "new", unit: "ms", pr: 3, timing: { prIqr: 0.51, rounds: 10 } },
+			),
+		]);
+		const [summary, details] = markdown.split("<details>");
+		expect(summary).toContain("🔴 steady");
+		expect(summary).not.toMatch(/IQR|noisy|10\/10/);
+		expect(details).toContain("| IQR · rounds |");
+		expect(details).toContain("0.4 / 0.5 ms · 8/10");
+		expect(details).toContain("±0 | 0.4 / 0.5 ms |");
+		expect(details).toContain("n/a / 0.5 ms |");
 	});
 
 	it("does not count a measurement the base lacks as one that did not change", () => {

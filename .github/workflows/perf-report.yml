@@ -112,6 +112,7 @@ jobs:
           # Many short rounds: a time counts as changed only when every round agrees.
           BENCH_ROUNDS: "10"
           BENCH_RUNS: "6"
+          BENCH_SAMPLES_OUT: ${{ runner.temp }}/perf-samples.json
         run: mise exec hyperfine@2.0.0 -- bun benchmarks/bench.mjs compare base . > "$RUNNER_TEMP/startup.json"
 
       - name: Write report
@@ -150,6 +151,16 @@ jobs:
           name: perf-report-${{ github.run_attempt }}
           if-no-files-found: error
           path: ${{ runner.temp }}/comment.md
+
+      # Keep raw measurements separate: the write-enabled job only downloads the comment.
+      - name: Upload timing samples
+        if: steps.startup.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-samples-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/perf-samples.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Fail when an area could not be measured
         if: steps.size.outcome != 'success' || steps.types.outcome != 'success' || steps.startup.outcome != 'success'

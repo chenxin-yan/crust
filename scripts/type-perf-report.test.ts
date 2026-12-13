@@ -85,6 +85,11 @@ describe("type performance report", () => {
 		expect(chained).toContain('void at(app, ["cmd-0", "n-0"]);');
 		expect(chained).toContain("\t.add(command0)\n\t.add(command1)\n");
 
+		const legacy = generateConsumerSource(10, false, false, false, "methods");
+		expect(legacy.match(/^void app\.run\(\[/gm)).toHaveLength(5);
+		expect(legacy).toContain('void app.at(["cmd-0", "n-0"]);');
+		expect(legacy).not.toContain("import { at,");
+
 		const wide = generateConsumerSource(50, true);
 		const commands = Array.from({ length: 50 }, (_, index) => `command${index}`).join(", ");
 		expect(wide).toContain(`\t.add(${commands})\n`);
