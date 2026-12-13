@@ -35,6 +35,14 @@ it("segments through styling even when escapes occur inside the cluster", () => 
 	);
 });
 
+it("does not replay an obsolete overline reset after wrapping", () => {
+	const on = "\u001b[53m";
+	const off = "\u001b[55m";
+	expect(wrap(on + "a" + off + on + "b c" + off, 2)).toBe(
+		on + "a" + off + on + "b\u001b[0m\n" + on + "c" + off,
+	);
+});
+
 it("isolates combined, nested and partially reset SGR, including color components of zero", () => {
 	const color = "\u001b[38;2;0;1;2m";
 	const text = "\u001b[1m" + color + "ab\u001b[22m cd\u001b[39m";

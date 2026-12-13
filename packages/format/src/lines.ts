@@ -22,6 +22,16 @@ function update(styles: Map<number, string>, parameters: string): void {
 			styles.delete(2);
 			continue;
 		}
+		if (code === 54 || code === 75) {
+			// Frame/encircle and superscript/subscript each share a reset.
+			styles.delete(code === 54 ? 51 : 73);
+			styles.delete(code === 54 ? 52 : 74);
+			continue;
+		}
+		if (code === 55) {
+			styles.delete(53);
+			continue;
+		}
 		if ((code >= 23 && code <= 29) || code === 39 || code === 49 || code === 59) {
 			styles.delete(code < 30 ? code - 20 : code - 1);
 			continue;
