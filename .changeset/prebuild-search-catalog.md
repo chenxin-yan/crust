@@ -2,4 +2,4 @@
 "@crustjs/extensions": patch
 ---
 
-`crust build` now ships a compact runtime package catalog for `search()` so the built CLI can find commands without building every command definition. Search uses the visible commands at build time. Upgrade Core alongside Extensions. Standalone binaries, source runs, unvalidated builds and unrelated apps still search the live tree.
+Validated Bun runtime packages without bundler plugins use a compact catalog of the commands visible at build time. With `search()`, move any `crust.include` assets under `search/` to another directory and update their `artifactPath()` calls. Upgrade Core alongside Extensions. Other targets and unrelated apps still search the live tree.
