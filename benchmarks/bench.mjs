@@ -212,10 +212,11 @@ const crustBuildDir = (id) => join(dist, "crust-build", id);
 const crustBuildBin = (id) => join(shipped, "crust-build", id, "bin");
 
 // The Crust fixture in `dir`, importing `@crustjs/*` from `tree`'s packages.
-function stage(dir, tree) {
+function stage(dir, tree, source) {
 	mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
-	for (const name of ["crust.ts", "actions.ts"]) {
-		cpSync(join(root, "src", name), join(dir, name));
+	cpSync(source ?? join(root, "src", "crust.ts"), join(dir, "crust.ts"));
+	if (!source) {
+		cpSync(join(root, "src", "actions.ts"), join(dir, "actions.ts"));
 	}
 	for (const name of readdirSync(join(tree.root, "packages"))) {
 		symlinkSync(join(tree.root, "packages", name), join(dir, "node_modules", "@crustjs", name));
@@ -263,34 +264,100 @@ async function build() {
 			});
 		}
 	}
-	for (const { id, runtime, flags, tree } of crustBuilds) {
-		const project = crustBuildDir(id);
-		if (comparing) {
-			stage(join(project, "src"), tree);
-		} else {
-			mkdirSync(join(project, "src"), { recursive: true });
-			cpSync(join(root, "src", "crust.ts"), join(project, "src", "crust.ts"));
-			cpSync(join(root, "src", "actions.ts"), join(project, "src", "actions.ts"));
-		}
-		writeFileSync(
-			join(project, "package.json"),
-			JSON.stringify({
-				name: "bench",
-				version: "1.2.3",
-				private: true,
-				type: "module",
-				bin: { bench: "src/crust.ts" },
-				crust: { runtime, artifact: "package" },
-			}),
-		);
-		// The fixtures are type-checked once, in the types section.
-		execFileSync(
-			executables.bun,
-			[join(tree.root, "packages", "crust", "src", "cli.ts"), "build", "--no-typecheck", ...flags],
-			{ cwd: project, stdio: ["ignore", "ignore", "inherit"] },
-		);
-		cpSync(join(project, ".crust", "root"), join(shipped, "crust-build", id), { recursive: true });
+	for (const built of crustBuilds) {
+		buildPackage(built);
 	}
+}
+
+function buildPackage({ id, runtime, flags, tree }, source) {
+	const project = crustBuildDir(id);
+	if (comparing) {
+		stage(join(project, "src"), tree, source);
+	} else {
+		mkdirSync(join(project, "src"), { recursive: true });
+		cpSync(join(root, "src", "crust.ts"), join(project, "src", "crust.ts"));
+		cpSync(join(root, "src", "actions.ts"), join(project, "src", "actions.ts"));
+	}
+	writeFileSync(
+		join(project, "package.json"),
+		JSON.stringify({
+			name: "bench",
+			version: "1.2.3",
+			private: true,
+			type: "module",
+			bin: { bench: "src/crust.ts" },
+			crust: { runtime, artifact: "package" },
+		}),
+	);
+	execFileSync(
+		executables.bun,
+		[join(tree.root, "packages", "crust", "src", "cli.ts"), "build", "--no-typecheck", ...flags],
+		{ cwd: project, stdio: ["ignore", "ignore", "inherit"] },
+	);
+	cpSync(join(project, ".crust", "root"), join(shipped, "crust-build", id), { recursive: true });
+}
+
+// PR comparisons only. Keep the three-command cross-library workload unchanged.
+const large = {
+	name: "100 commands",
+	source: "large.ts",
+	scenarios: [
+		{
+			args: ["deploy-project", "acme", "-r", "eu", "--retries", "3", "-f"],
+			stdout: "deploy project acme eu 3 true\n",
+		},
+		{
+			args: ["completion", "bash"],
+			label: "completion bash",
+			includes: ["deploy-project", "archive-log", "--retries"],
+		},
+		{ args: ["search", "rotate-key"], includes: ["bench rotate-key", "rotate a key"] },
+		{ args: ["schema", "deploy-project"], includes: ['"region"', '"retries"', '"force"'] },
+		{ args: ["--llms"], includes: ["deploy-project", "archive-log", "--retries"] },
+	],
+};
+
+function workloadModes(workload) {
+	return ["node", "bun"].map((runtime) => {
+		const short = runtime === "node" ? "Node.js" : "Bun";
+		const mode = {
+			runtime,
+			short,
+			workload: workload.name,
+			scenarios: workload.scenarios,
+			packages: [],
+		};
+		for (const tree of trees) {
+			const id = [tree.key + runtime, workload.source].join("-");
+			const built = { runtime, kind: runtime, tree, id, flags: [], label: tree.name };
+			try {
+				buildPackage(built, join(root, "workloads", workload.source));
+				verify([{ ...mode, packages: [built] }]);
+				mode.packages.push(built);
+			} catch (error) {
+				if (tree !== trees[0]) throw error;
+				// An older checkout may lack an Extension. Keep the other comparisons.
+				mode.failure = `${short} · ${workload.name} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
+			}
+		}
+		return mode;
+	});
+}
+
+// Count each installed file once, not the staging copies under .crust/artifacts.
+function workloadSizes(built) {
+	const dir = join(shipped, "crust-build", built.id);
+	const sizes = { js: 0, generated: 0, gzip: 0 };
+	for (const file of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+		if (!file.isFile()) continue;
+		const path = join(file.parentPath, file.name);
+		if (path === join(dir, "package.json")) continue;
+		const data = readFileSync(path);
+		if (file.parentPath === crustBuildBin(built.id)) sizes.js += data.length;
+		else sizes.generated += data.length;
+		sizes.gzip += gzipSync(data).length;
+	}
+	return sizes;
 }
 
 function targets(mode) {
@@ -304,7 +371,8 @@ function targets(mode) {
 			kind: "plain",
 		})),
 	];
-	for (const built of crustBuilds.filter((entry) => mode.crustBuilds.includes(entry.kind))) {
+	for (const built of mode.packages ??
+		crustBuilds.filter((entry) => mode.crustBuilds.includes(entry.kind))) {
 		all.push({
 			label: built.label,
 			file: join(crustBuildBin(built.id), "bench.js"),
@@ -339,18 +407,18 @@ function environment(mode) {
 	return { ...env, ...mode.env };
 }
 
-function verify() {
+function verify(checks = modes) {
 	// What ships is checked from a copy outside the workspace, where neither its package.json nor
 	// its node_modules can stand in for something a bundle lacks. It is timed in place: Bun reads
 	// the listing of every directory above a script, and the system's temporary directory is large.
 	const outside = mkdtempSync(join(tmpdir(), "crust-benchmark-"));
 	try {
 		cpSync(shipped, outside, { recursive: true });
-		for (const mode of modes) {
+		for (const mode of checks) {
 			for (const target of targets(mode).filter((entry) => entry.fixture)) {
 				const copied = target.file.startsWith(shipped);
 				const file = copied ? join(outside, relative(shipped, target.file)) : target.file;
-				for (const expected of cases) {
+				for (const expected of mode.scenarios ?? cases) {
 					const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
 						encoding: "utf8",
 						env: environment(mode),
@@ -394,11 +462,11 @@ const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 const ms = (value) => value.toFixed(1);
 
 // One entry for each mode and scenario, with a row for each command timed.
-function startup() {
+function startup(checks = modes) {
 	const tables = [];
-	for (const mode of modes) {
+	for (const mode of checks) {
 		const all = targets(mode);
-		for (const scenario of scenarios) {
+		for (const scenario of mode.scenarios ?? scenarios) {
 			// Each table starts from empty caches, which its own warm-up runs fill: what a cache
 			// holds comes from the command the table times and from no other table or check.
 			for (const kept of ["cache", "data", "config"]) {
@@ -567,7 +635,7 @@ const version = (command, args = ["--version"]) =>
 
 // What `compare` prints: the areas `scripts/perf-report.ts` renders, a row for each thing measured
 // in the PR with the base's value when it has one. That script decides what counts as a change.
-function comparison(startupTables, sizeRows, typeRows) {
+function comparison(startupTables, sizeRows, typeRows, workloads) {
 	const [base, pr] = trees;
 	const pair = (rows, same) => [
 		rows.find((row) => row.tree === base && same(row)),
@@ -591,7 +659,7 @@ function comparison(startupTables, sizeRows, typeRows) {
 			const by = after.overFloor - (before?.overFloor ?? 0);
 			return [
 				row(
-					`${mode.short} · \`${scenario.args[0]}\` · ${builds[kind]}`,
+					`${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload ?? builds[kind]}`,
 					"ms",
 					before?.overFloor,
 					after.overFloor,
@@ -605,13 +673,28 @@ function comparison(startupTables, sizeRows, typeRows) {
 	);
 	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
-	const group = "Benchmark CLI · all shipped files";
+	const group = "Benchmark CLI · Node.js bin files";
+	const distribution = workloads.flatMap((mode) => {
+		const [before, after] = pair(mode.packages, () => true).map(
+			(built) => built && workloadSizes(built),
+		);
+		return [
+			["js", "JavaScript"],
+			["generated", "generated files"],
+			["gzip", "combined gzip"],
+		].map(([key, label]) =>
+			row(`${mode.short} · ${mode.workload} · ${label}`, "bytes", before?.[key], after[key], {
+				group: "Runtime packages · crust build",
+			}),
+		);
+	});
 	return [
 		{
 			title: "Startup time",
 			notes: [
 				`Median overhead vs. an empty script · ${rounds * runsPerRound} runs per command.`,
 				...(baseFailure === undefined ? [] : [`Base build or startup failed: ${baseFailure}`]),
+				...workloads.flatMap((mode) => (mode.failure ? [mode.failure] : [])),
 			],
 			rows: timed,
 		},
@@ -624,6 +707,7 @@ function comparison(startupTables, sizeRows, typeRows) {
 				row("`crust build` · gzip", "bytes", sizeBefore?.gzip, sizeAfter.gzip, {
 					group,
 				}),
+				...distribution,
 			],
 		},
 		{
@@ -662,7 +746,14 @@ try {
 }
 
 if (comparing) {
-	console.log(JSON.stringify(comparison(startup(), size(), types()), null, 2));
+	const workloads = workloadModes(large);
+	console.log(
+		JSON.stringify(
+			comparison(startup([...modes, ...workloads]), size(), types(), workloads),
+			null,
+			2,
+		),
+	);
 	process.exit(0);
 }
 

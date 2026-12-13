@@ -15,6 +15,7 @@ on:
       - "scripts/type-perf-report.ts"
       - "benchmarks/bench.mjs"
       - "benchmarks/src/crust.ts"
+      - "benchmarks/workloads/**"
       - "benchmarks/src/actions.ts"
       - "benchmarks/tsconfig.json"
       - ".github/actions/setup/**"

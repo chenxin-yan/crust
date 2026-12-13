@@ -24,14 +24,16 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 
 [Performance Report](../.github/workflows/perf-report.yml) compares a PR's merge commit with its base. The comment highlights regressions first, then improvements. Expand a section to see all measurements. Each measured PR in this repository gets one comment, updated even when nothing stands out. Forks get the report in the Actions summary only.
 
-- **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The benchmark CLI counts all files shipped by `crust build`.
+- **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The small CLI measures the Node.js bin files. Larger workloads measure Node.js and Bun runtime packages separately: minified JavaScript in `bin/`, generated files outside `bin/`, and the sum of per-file gzip sizes for both. This excludes the npm manifest, build directory and user caches.
 - **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
 - **Startup:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Only Crust runs here, not the other frameworks.
+
+In addition to the small CLI, `compare` builds a [100-command app](./workloads/large.ts) with help, completion, search and schema. It times an ordinary action, `completion bash`, `search rotate-key`, `schema deploy-project` and `--llms`. Both checkouts use the PR's fixture. Output checks run outside the workspace before timing. A missing capability on the base leaves just that workload and runtime without a baseline.
 
 Performance changes never fail CI. A failed build or measurement step does. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
 
 - **The release pull request** gets the same report, compared with the last release.
-- **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
+- **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every cross-library fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
 - **`results.md` is not written by CI.** Its numbers are comparable because they come from one machine; refresh it there with `bun bench.mjs` when Crust or a pinned version changes.
 
 This directory is its own pnpm workspace, so the alternatives stay out of the repository's lockfile. Crust is linked from `../packages`.
