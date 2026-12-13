@@ -28,10 +28,11 @@ describe("checked Extension attachment", () => {
 		const extension = defineExtension("original").add(
 			defineCommand("child", (c) => c.action(() => 42)),
 		);
-		const copy = { ...extension, id: "forged" };
-		const app = new Crust("app").extend(copy);
+		const copy = { ...extension, id: "forged" } as const;
+		const app = new Crust("app").extend(copy, defineExtension("forged"));
 		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
-		expect(() => new Crust("app").extend(copy, defineExtension("original"))).toThrow(
+		// @ts-expect-error -- the copy still registers "original"
+		expect(() => app.extend(defineExtension("original"))).toThrow(
 			'Extension id "original" is already registered',
 		);
 	});
