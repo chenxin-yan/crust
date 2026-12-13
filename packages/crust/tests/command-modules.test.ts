@@ -293,7 +293,7 @@ await new Crust("ship", {version: "1.0.0"})
 				name: "suite",
 				version: "1.0.0",
 				bin: { ship: "ship.ts", admin: "admin.ts" },
-				crust: { runtime: "node", artifact: "package" },
+				crust: { runtime: "bun", artifact: "package" },
 			}),
 			...Object.fromEntries(
 				["ship", "admin"].map((name) => [
@@ -318,7 +318,7 @@ await new Crust("${name}").extend(search({command: "find"}))
 			await build({ ...options, validate });
 			for (const name of ["ship", "admin"]) {
 				const bin = join(dir, ".crust", "root", "bin", `${name}.js`);
-				expect(runBundle(bin, "find", "keys")).toEqual({
+				expect(runBundle("bun", bin, "find", "keys")).toEqual({
 					status: 0,
 					stdout: `${name} rotate  Rotate ${name} keys\n`,
 					stderr: validate ? "" : "materialized\n",
