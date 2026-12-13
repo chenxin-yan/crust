@@ -63,6 +63,21 @@ describe("render", () => {
 		expect(markdown).toContain("| unchanged | 19.53 KB | 19.53 KB | ±0 |");
 	});
 
+	it("reports wall time without a floor prefix and only highlights steady changes", () => {
+		const markdown = render([
+			area(
+				"Build time",
+				{ name: "validated", unit: "duration", base: 200, pr: 150, steady: true },
+				{ name: "bundle", unit: "duration", base: 100, pr: 130, steady: false },
+			),
+		]);
+		expect(markdown).toContain(
+			"| 🟢 validated | 200.0 ms | 150.0 ms | **−50.0 ms (−25.0%)** faster |",
+		);
+		expect(markdown).not.toContain("🔴");
+		expect(markdown).toContain("| bundle | 100.0 ms | 130.0 ms | +30.0 ms (+30.0%) |");
+	});
+
 	it("does not count a measurement the base lacks as one that did not change", () => {
 		const alone: Measurement = { name: "new entry", unit: "bytes", pr: 2048 };
 		const some = render([

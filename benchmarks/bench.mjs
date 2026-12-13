@@ -269,7 +269,8 @@ async function build() {
 	}
 }
 
-function buildPackage({ id, runtime, flags, tree }, source) {
+function buildPackage(built, source) {
+	const { id, runtime, tree } = built;
 	const project = crustBuildDir(id);
 	if (comparing) {
 		stage(join(project, "src"), tree, source);
@@ -289,12 +290,16 @@ function buildPackage({ id, runtime, flags, tree }, source) {
 			crust: { runtime, artifact: "package" },
 		}),
 	);
+	compilePackage(built);
+	cpSync(join(project, ".crust", "root"), join(shipped, "crust-build", id), { recursive: true });
+}
+
+function compilePackage({ id, flags, tree }) {
 	execFileSync(
 		executables.bun,
 		[join(tree.root, "packages", "crust", "src", "cli.ts"), "build", "--no-typecheck", ...flags],
-		{ cwd: project, stdio: ["ignore", "ignore", "inherit"] },
+		{ cwd: crustBuildDir(id), env: environment(), stdio: ["ignore", "ignore", "inherit"] },
 	);
-	cpSync(join(project, ".crust", "root"), join(shipped, "crust-build", id), { recursive: true });
 }
 
 // PR comparisons only. Keep the three-command cross-library workload unchanged.
@@ -335,7 +340,9 @@ function workloadModes(workload) {
 				verify([{ ...mode, packages: [built] }]);
 				mode.packages.push(built);
 			} catch (error) {
-				if (tree !== trees[0]) throw error;
+				if (tree !== trees[0]) {
+					throw error;
+				}
 				// An older checkout may lack an Extension. Keep the other comparisons.
 				mode.failure = `${short} · ${workload.name} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
 			}
@@ -384,7 +391,7 @@ function targets(mode) {
 	return all;
 }
 
-function environment(mode) {
+function environment(mode = {}) {
 	const env = {
 		...process.env,
 		// What the CLIs keep (Crust's code cache, oclif's cache, data and config) stays out of
@@ -461,6 +468,15 @@ function table(headers, rows) {
 const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 const ms = (value) => value.toFixed(1);
 
+function shuffled(items) {
+	const order = [...items];
+	for (let last = order.length - 1; last > 0; last--) {
+		const pick = Math.floor(Math.random() * (last + 1));
+		[order[last], order[pick]] = [order[pick], order[last]];
+	}
+	return order;
+}
+
 // One entry for each mode and scenario, with a row for each command timed.
 function startup(checks = modes) {
 	const tables = [];
@@ -474,11 +490,7 @@ function startup(checks = modes) {
 			}
 			const samples = all.map(() => ({ times: [], rss: [], rounds: [] }));
 			for (let round = 0; round < rounds; round++) {
-				const order = all.map((_, index) => index);
-				for (let last = order.length - 1; last > 0; last--) {
-					const pick = Math.floor(Math.random() * (last + 1));
-					[order[last], order[pick]] = [order[pick], order[last]];
-				}
+				const order = shuffled(all.keys());
 				const output = join(dist, "hyperfine.json");
 				execFileSync(
 					"hyperfine",
@@ -633,6 +645,102 @@ function types() {
 const version = (command, args = ["--version"]) =>
 	execFileSync(command, args, { encoding: "utf8" }).trim();
 
+// Unlike startup overhead, these measurements include the entire child process. Setup,
+// cache seeding and cleanup stay outside the timed intervals.
+function elapsed(run) {
+	const start = performance.now();
+	run();
+	return performance.now() - start;
+}
+
+function cacheCycle({ id }) {
+	const home = mkdtempSync(join(dist, "cold-"));
+	const env = environment({ env: { XDG_CACHE_HOME: home, LOCALAPPDATA: home } });
+	const file = join(crustBuildBin(id), "bench.js");
+	const launch = (args) =>
+		elapsed(() =>
+			execFileSync(executables.node, [file, ...args], {
+				env,
+				stdio: ["ignore", "ignore", "inherit"],
+				timeout: 10_000,
+			}),
+		);
+	try {
+		const greet = scenarios[0].args;
+		const first = launch(greet);
+		const second = launch(greet);
+		const third = launch(greet);
+		// A different command's second launch used to sweep the whole directory again.
+		const dir = join(home, "crust-code-cache", ...(process.platform === "win32" ? ["Cache"] : []));
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		for (let i = 0; i < 500; i++) {
+			writeFileSync(join(dir, `other-${i}`), "");
+		}
+		const add = cases.find(({ args }) => args[0] === "add").args;
+		launch(add);
+		return {
+			"greet · first launch": first,
+			"greet · second launch": second,
+			"greet · third launch": third,
+			"add · second launch with 500 other entries": launch(add),
+		};
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+}
+
+function buildCycle(built) {
+	const result = {};
+	for (const flags of shuffled([[], ["--no-validate"]])) {
+		rmSync(join(crustBuildDir(built.id), ".crust"), { recursive: true, force: true });
+		result[flags.length ? "unchecked" : "validated"] = elapsed(() =>
+			compilePackage({ ...built, flags }),
+		);
+	}
+	const label = `${built.runtime === "bun" ? "Bun" : "Node.js"} · ${large.name}`;
+	return {
+		[`${label} · validated`]: result.validated,
+		[`${label} · without validation`]: result.unchecked,
+	};
+}
+
+function steady(before, after, delta) {
+	return before?.every((value, index) => (after[index] - value) * delta > 0);
+}
+
+function durationRows(packages, repetitions, measure) {
+	const samples = new Map(packages.map((built) => [built.tree, new Map()]));
+	for (let round = 0; round < rounds; round++) {
+		for (let run = 0; run < repetitions; run++) {
+			for (const built of shuffled(packages)) {
+				const times = samples.get(built.tree);
+				for (const [name, value] of Object.entries(measure(built))) {
+					if (!times.has(name)) {
+						times.set(
+							name,
+							Array.from({ length: rounds }, () => []),
+						);
+					}
+					times.get(name)[round].push(value);
+				}
+			}
+		}
+	}
+	const [base, pr] = trees;
+	return [...samples.get(pr)].map(([name, after]) => {
+		const before = samples.get(base)?.get(name);
+		const a = before && median(before.flat());
+		const b = median(after.flat());
+		return {
+			name,
+			unit: "duration",
+			base: a,
+			pr: b,
+			steady: steady(before?.map(median), after.map(median), b - a),
+		};
+	});
+}
+
 // What `compare` prints: the areas `scripts/perf-report.ts` renders, a row for each thing measured
 // in the PR with the base's value when it has one. That script decides what counts as a change.
 function comparison(startupTables, sizeRows, typeRows, workloads) {
@@ -665,7 +773,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 					after.overFloor,
 					// Two runs of the same code differ on a shared runner; a change shows in every round.
 					{
-						steady: before?.rounds.every((value, index) => (after.rounds[index] - value) * by > 0),
+						steady: steady(before?.rounds, after.rounds, by),
 					},
 				),
 			];
@@ -697,6 +805,20 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 				...workloads.flatMap((mode) => (mode.failure ? [mode.failure] : [])),
 			],
 			rows: timed,
+		},
+		{
+			title: "Node.js cache",
+			notes: [`Median wall time · ${rounds * runsPerRound} fresh cache directories per checkout.`],
+			rows: durationRows(
+				crustBuilds.filter((built) => built.kind === "node"),
+				runsPerRound,
+				cacheCycle,
+			),
+		},
+		{
+			title: "Build time",
+			notes: [`Median wall time · ${rounds} clean builds per case · TypeScript excluded.`],
+			rows: workloads.flatMap((mode) => durationRows(mode.packages, 1, buildCycle)),
 		},
 		{
 			title: "Bundle size",

@@ -26,9 +26,13 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 
 - **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The small CLI measures the Node.js bin files. Larger workloads measure Node.js and Bun runtime packages separately: minified JavaScript in `bin/`, generated files outside `bin/`, and the sum of per-file gzip sizes for both. This excludes the npm manifest, build directory and user caches.
 - **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
-- **Startup:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Only Crust runs here, not the other frameworks.
+- **Times:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Startup is overhead above an empty process. Cache and build times are whole-process wall times, without floor subtraction. Only Crust runs here, not the other frameworks.
 
 In addition to the small CLI, `compare` builds a [100-command app](./workloads/large.ts) with help, completion, search and schema. It times an ordinary action, `completion bash`, `search rotate-key`, `schema deploy-project` and `--llms`. Both checkouts use the PR's fixture. Output checks run outside the workspace before timing. A missing capability on the base leaves just that workload and runtime without a baseline.
+
+The **Node.js cache** section times three consecutive launches of the small built CLI’s `greet` command in a fresh, isolated cache for every sample, without warm-up. On a cache-enabled build these normally leave a header, write the V8 cache, then read it. The fourth row measures the second launch of `add` after seeding 500 unrelated files, to expose repeated cache sweeps. Seeding, directory creation and cleanup are outside the timer. The OS file cache is not flushed.
+
+**Build time** compares the 100-command package with and without validation on both targets. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.
 
 Performance changes never fail CI. A failed build or measurement step does. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
 

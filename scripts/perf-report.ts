@@ -4,7 +4,7 @@
 // Usage: bun scripts/perf-report.ts [--failed <area title>]... <areas.json>...
 import { readFileSync } from "node:fs";
 
-type Unit = "bytes" | "count" | "ms" | "ratio";
+type Unit = "bytes" | "count" | "ms" | "duration" | "ratio";
 
 export interface Measurement {
 	name: string;
@@ -29,6 +29,12 @@ export interface ReportArea {
 
 const number = new Intl.NumberFormat("en-US");
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(2)} KB`;
+
+const time = {
+	words: ["slower", "faster"],
+	difference: (size: number) => `${size.toFixed(1)} ms`,
+	least: (base: number) => Math.max(0.3, base * 0.05),
+} as const;
 
 // For each unit: the words for a rise and a fall, how a value and a difference are written, and
 // the least difference from `base` that is a change. Sizes and counts are exact; the byte floor
@@ -58,11 +64,10 @@ const units: Record<
 		least: (base) => base * 0.01,
 	},
 	ms: {
-		words: ["slower", "faster"],
+		...time,
 		show: (value) => `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(1)} ms`,
-		difference: (size) => `${size.toFixed(1)} ms`,
-		least: (base) => Math.max(0.3, base * 0.05),
 	},
+	duration: { ...time, show: time.difference },
 	ratio: {
 		words: ["steeper", "flatter"],
 		show: (value) => `${value.toFixed(2)}×`,
@@ -100,7 +105,7 @@ function row({ name, group, unit, base, pr, steady }: Measurement): Row {
 	const changed =
 		by !== 0 &&
 		size >= least(Math.abs(base)) &&
-		(unit !== "ms" || steady === true) &&
+		((unit !== "ms" && unit !== "duration") || steady === true) &&
 		(unit !== "ratio" || by > 0);
 	return {
 		cells: [name, show(base), show(pr), delta],
