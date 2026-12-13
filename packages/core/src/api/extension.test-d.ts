@@ -529,6 +529,16 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	// @ts-expect-error -- the required suffix and previous calls cover both choices
 	app.extend(...dynamic, other, defineExtension(condition ? "out" : "other"));
 
+	const maybe = condition ? ([same] as const) : ([] as const);
+	// @ts-expect-error -- a conditional prefix cannot hide two required copies
+	new Crust("x").extend(...maybe, other, other);
+	// @ts-expect-error -- other is registered on both branches
+	new Crust("x").extend(...maybe, other).extend(other);
+	// @ts-expect-error -- both branches fail, but for different ids
+	new Crust("x").extend(...(condition ? ([same, same] as const) : ([other, other] as const)));
+	new Crust("x").extend(...maybe, other).extend(same);
+	new Crust("x").extend(...maybe, same);
+
 	const rest: Array<typeof same> = [];
 	// @ts-expect-error -- a widened id cannot hide an earlier literal
 	app.extend(defineExtension(name)).extend(same);

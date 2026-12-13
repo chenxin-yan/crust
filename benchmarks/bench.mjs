@@ -313,6 +313,7 @@ function workloadModes(workload) {
 		const mode = {
 			runtime,
 			short,
+			title: `${short} · ${workload.name}`,
 			workload,
 			scenarios: workload.scenarios,
 			packages: [],
@@ -329,7 +330,7 @@ function workloadModes(workload) {
 					throw error;
 				}
 				// An older checkout may lack an Extension. Keep the other comparisons.
-				mode.failure = `${short} · ${workload.name} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
+				mode.failure = `${mode.title} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
 			}
 		}
 		return mode;
@@ -776,7 +777,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			["generated", "generated files"],
 			["gzip", "combined gzip"],
 		].map(([key, label]) =>
-			row(`${mode.short} · ${mode.workload.name} · ${label}`, "bytes", before?.[key], after[key], {
+			row(`${mode.title} · ${label}`, "bytes", before?.[key], after[key], {
 				group: "Runtime packages · crust build",
 			}),
 		);
