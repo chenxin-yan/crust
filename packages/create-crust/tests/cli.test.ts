@@ -19,6 +19,7 @@ import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/testing/interactive";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
+import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import corePackage from "../../core/package.json";
@@ -26,7 +27,6 @@ import crustPackage from "../../crust/package.json";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import extensionsPackage from "../../extensions/package.json";
 import testingPackage from "../../testing/package.json";
-import type { RunProcessResult } from "../../utils/src/process.ts";
 import packageJson from "../package.json";
 import { app } from "../src/index.ts";
 import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";

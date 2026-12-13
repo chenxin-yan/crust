@@ -3,24 +3,28 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createAuth } from "../../packages/auth/dist/index.js";
-import { Crust } from "../../packages/core/dist/index.js";
-import { isInGitRepo } from "../../packages/create/dist/index.js";
-import { handler } from "../../packages/effect/dist/index.js";
-import { defineEnv } from "../../packages/env/dist/index.js";
-import { help } from "../../packages/extensions/dist/index.js";
-import { man } from "../../packages/man/dist/index.js";
-import { createMcpServer } from "../../packages/mcp/dist/index.js";
-import { defineApi } from "../../packages/openapi/dist/index.js";
-import { progress, spinner } from "../../packages/progress/dist/index.js";
-import { canPrompt, confirm, NonInteractiveError } from "../../packages/prompts/dist/index.js";
-import { loadPackagedSkills } from "../../packages/skills/dist/index.js";
-import { createStore } from "../../packages/store/dist/index.js";
-import { createStyle, fg, padEnd, stringWidth, table } from "../../packages/style/dist/index.js";
-import { captureExecute } from "../../packages/testing/dist/index.js";
+import { createAuth } from "@crustjs/auth";
+import { completion } from "@crustjs/completion";
+import { defineConfig } from "@crustjs/config";
+import { Crust } from "@crustjs/core";
+import { isInGitRepo } from "@crustjs/create";
+import { handler } from "@crustjs/effect";
+import { defineEnv } from "@crustjs/env";
+import { help } from "@crustjs/extensions";
+import { man } from "@crustjs/man";
+import { createMcpServer } from "@crustjs/mcp";
+import { defineApi } from "@crustjs/openapi";
+import { progress, spinner } from "@crustjs/progress";
+import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
+import { loadPackagedSkills } from "@crustjs/skills";
+import { createStore } from "@crustjs/store";
+import { createStyle, fg, padEnd, stringWidth, table } from "@crustjs/style";
+import { captureExecute } from "@crustjs/testing";
 
 const roots = {
 	auth: createAuth,
+	completion,
+	config: defineConfig,
 	core: Crust,
 	create: isInGitRepo,
 	effect: handler,

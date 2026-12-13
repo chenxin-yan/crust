@@ -1,9 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { expect, it } from "vite-plus/test";
-
-import { isJsonObject, parseJsonText } from "../packages/utils/src/json.ts";
 
 // Each package.json `description` is the one source of truth; npm shows it, and
 // the README tagline and root package table must repeat it verbatim.

@@ -1,9 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { expect, it } from "vite-plus/test";
-
-import { isJsonObject, parseJsonText } from "../packages/utils/src/json.ts";
 
 // The optional TypeScript peer states which compilers Crust's types support. npm
 // rejects an install whose TypeScript misses any package's range (ERESOLVE), so

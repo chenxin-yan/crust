@@ -21,6 +21,8 @@ import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseJsonText } from "@crustjs/utils/json";
+import { isWithin } from "@crustjs/utils/path";
+import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -29,8 +31,6 @@ import {
 	seaNodeBinDir,
 	workspaceClosure,
 } from "../../crust/tests/helpers.ts";
-import { isWithin } from "../../utils/src/path.ts";
-import { which } from "../../utils/src/process.ts";
 import { defined, jsonArray, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const repoRoot = realpathSync(resolve(import.meta.dirname, "../../.."));
