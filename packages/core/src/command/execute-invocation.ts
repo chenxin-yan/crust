@@ -70,7 +70,7 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 
 let entry: WeakRef<Application> | undefined;
 
-/** The validated bin that owns this action's build artifacts, never a different app of the same name. */
+/** The validated package bin that owns this action's build artifacts, never a different app of the same name. */
 export function builtEntryName(context: CrustCommandContext): string | undefined {
 	if (typeof __CRUST_ENTRY__ === "undefined") {
 		return undefined;
@@ -86,7 +86,11 @@ export async function executeInvocation(
 ): Promise<number> {
 	const { node, materialize: materializeCommandDefinition } = app;
 	// The snapshot subprocess exits at the first execute(). A nested app can reuse its name.
-	if (typeof __CRUST_ENTRY__ !== "undefined" && node.meta.name === __CRUST_ENTRY__) {
+	if (
+		typeof __CRUST_BUILT__ !== "undefined" &&
+		typeof __CRUST_ENTRY__ !== "undefined" &&
+		node.meta.name === __CRUST_ENTRY__
+	) {
 		entry ??= new WeakRef(app);
 	}
 	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`

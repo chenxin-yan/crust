@@ -127,7 +127,7 @@ Without `--output-dir`, the command also returns the script it prints, so [`--js
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-The build hook renders these four files. In a validated build, `completion <shell>` reads the shipped script and `--output-dir` copies all four. Ship the `completions/` directory with the executable. From source, with `--no-validate`, or in a separate app in the same bundle, the command renders from its own definitions instead. The hidden `__complete` command always resolves live values at invocation time.
+The build hook renders these four files. In a validated runtime package, `completion <shell>` reads the shipped script and `--output-dir` copies all four. In standalone binaries, from source, with `--no-validate`, or in a separate app in the same bundle, the command renders from its own definitions instead. The hidden `__complete` command always resolves live values at invocation time.
 
 ### Saved files and autoload
 

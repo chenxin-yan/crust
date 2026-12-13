@@ -67,26 +67,26 @@ const visible = visibleSectionsFor(snapshot, "acme:web-docs");
 
 Each documentation entry exposes its underlying Command Snapshot as `snapshot`, and each documented flag sets `repeatable: true` for `multiple` and `count` flags. Use `listedChildren()` when you only need a command's child names and metadata without building full child documentation.
 
-| Export                                                                             | Role                                                                 |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol   |
-| `builtEntryName(context)`                                                          | Bin name for an action of the validated entry; otherwise `undefined` |
-| `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
-| `formatDescription()`                                                              | Formats a description with its annotations                           |
-| `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |
-| `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition |
-| `listedChildren()`                                                                 | A command's listed children with their `meta` and group heading      |
-| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id             |
-| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                            |
-| `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports               |
-| `parseValue()`                                                                     | Converts one declared value from its text, without argv              |
-| `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`            |
-| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema                 |
-| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                 |
-| `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
-| `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
+| Export                                                                             | Role                                                                    |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol      |
+| `builtEntryName(context)`                                                          | Bin name for the validated runtime package entry; otherwise `undefined` |
+| `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot      |
+| `formatDescription()`                                                              | Formats a description with its annotations                              |
+| `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first      |
+| `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition    |
+| `listedChildren()`                                                                 | A command's listed children with their `meta` and group heading         |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id                |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                               |
+| `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports                  |
+| `parseValue()`                                                                     | Converts one declared value from its text, without argv                 |
+| `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`               |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema                    |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                    |
+| `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split             |
+| `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema        |
 
-Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the app whose first `.execute()` produced the snapshot, not every app in the bundle with the same name. Source runs, builds with `--no-validate` and unrelated apps return `undefined`.
+Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the app whose first `.execute()` produced the snapshot, not every app in the bundle with the same name. Standalone binaries, source runs, builds with `--no-validate` and unrelated apps return `undefined`.
 
 The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/tooling.ts) is the full export list.
 
