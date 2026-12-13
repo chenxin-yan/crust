@@ -33,11 +33,6 @@ export type OutputDeclaration = StandardTyped & {
  * which TypeScript checks against what the action completes with, and nothing runs at run time.
  * With `jsonSchema`, a draft 2020-12 JSON Schema, the command also publishes it as its output
  * schema.
- *
- * @example
- * ```ts
- * new Crust("report").output(declareOutput<Report>()).action(() => buildReport());
- * ```
  */
 export function declareOutput<T>(): StandardTyped<T>;
 export function declareOutput<T>(jsonSchema: JsonObject): StandardJSONSchema<T>;
@@ -234,12 +229,6 @@ export async function applyOutputSchema(schema: OutputSchema, result: unknown): 
  * type cannot be represented (e.g. a Zod transform's output). The result is a
  * plain JSON copy: converters may attach extra keys (Zod adds a non-enumerable
  * `~standard`) that JSON data checks reject.
- *
- * @example
- * ```ts
- * standardJsonSchema(z.object({ id: z.number() }), "output");
- * // => { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", … }
- * ```
  */
 export function standardJsonSchema(
 	schema: StandardTyped,

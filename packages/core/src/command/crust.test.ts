@@ -68,10 +68,6 @@ function captureDefaultIO(fds: { 1?: () => Array<string>; 2?: () => Array<string
 	});
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Constructor
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("Crust constructor", () => {
 	it("does not carry sibling-only metadata onto the root", async () => {
 		const snapshot = await new Crust("my-cli", {
@@ -81,10 +77,6 @@ describe("Crust constructor", () => {
 		expect(snapshot.meta.aliases).toBeUndefined();
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Builder methods — immutability + non-mutation invariants
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("Crust builder methods — immutability + non-mutation", () => {
 	type BuilderCase = readonly [name: string, apply: (app: Crust) => AnyCrust];
@@ -112,10 +104,6 @@ describe("Crust builder methods — immutability + non-mutation", () => {
 		expect(await app.snapshot()).toEqual(before);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// .flags()
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("Crust .flags()", () => {
 	it("repeated .flags() calls accumulate runtime and action types", async () => {
@@ -234,10 +222,6 @@ describe("Crust .flags() records", () => {
 	);
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// .args()
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("Crust .args()", () => {
 	it("copies scalar arg definition fields (decoupled from caller)", async () => {
 		const argDef = {
@@ -267,10 +251,6 @@ describe("Crust .args()", () => {
 		expect((await app.snapshot()).args.map((arg) => arg.name)).toEqual(["source", "destination"]);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Command metadata
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("command metadata", () => {
 	it("preserves root metadata through builder calls", async () => {
@@ -330,10 +310,6 @@ describe("command metadata", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// .add() — Runtime tests
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("Crust .add() with inline definitions", () => {
 	it("rejects a nested definition with a missing Context demand", async () => {
@@ -496,10 +472,6 @@ describe("Crust .group()", () => {
 		expect(() => new Crust("cli").group("G", (g) => new Proxy(g.add(leaf), {}))).toThrow(foreign);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// .extend() — Runtime tests
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("Crust .extend()", () => {
 	it("preserves both Extensions' contributions and hook order across calls", async () => {
@@ -2827,10 +2799,6 @@ describe("Extension renderer", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// .execute() — Full execution pipeline tests
-// ────────────────────────────────────────────────────────────────────────────
-
 const failingApp = () =>
 	new Crust("cli").action(() => {
 		throw new Error("boom");
@@ -4040,10 +4008,6 @@ describe("value errors never echo the raw value", () => {
 		}
 	});
 });
-
-// ──────────────────────────────────────────────────────────────────────────────
-// .add() aliases
-// ──────────────────────────────────────────────────────────────────────────────
 
 describe("Crust .add() aliases", () => {
 	it("resolves ctx.command to the canonical subtree object inside ctx.rootCommand", async () => {

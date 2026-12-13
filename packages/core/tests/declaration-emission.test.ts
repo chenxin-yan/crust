@@ -7,12 +7,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { ensureDist } from "./helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Declaration emission — a consumer with `declaration: true` must be able to
-// export values with inferred builder types. Public signatures must remain
-// nameable without relying on private dist-chunk types, or tsc fails with
-// TS2742 ("cannot be named").
-// ────────────────────────────────────────────────────────────────────────────
+// Inferred builder types must be nameable without private dist chunks (TS2742).
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");

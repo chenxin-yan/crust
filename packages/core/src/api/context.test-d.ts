@@ -28,7 +28,6 @@ function _typecheckMergesOwnedFlagTypesFromMultipleContextsInOneProvideCall() {
 	type _Format = Expect<Equal<(typeof app)["_types"]["flags"]["format"]["type"], "string">>;
 }
 
-// checks dependency graphs at every composition boundary
 function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	const db = defineContext("db")
 		.use(config)
@@ -87,7 +86,6 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 	};
 }
 
-// brands inline .use() demands that the call site does not provide
 function _typecheckBrandsInlineUseDemandsThatTheCallSiteDoesNotProvide() {
 	const db = defineContext("db")
 		.use(config)
@@ -160,7 +158,6 @@ function _typecheckCallbacksReadOnlyTheContextsTheirUseNames() {
 	};
 }
 
-// .use() takes an Extension or its factory for the Contexts it provides
 function _typecheckUseTakesAnExtensionForTheContextsItProvides() {
 	const greeter = defineContext("greeter").setup(() => (name: string) => `hi ${name}`);
 	const greeting = defineExtension("greeting")
@@ -195,7 +192,6 @@ function _typecheckUseTakesAnExtensionForTheContextsItProvides() {
 	};
 }
 
-// keeps .use() brand parity for defineCommand at .add() and .extend()
 function _typecheckKeepsUseBrandParityForDefineCommandAtAddAndExtend() {
 	const db = defineContext("db")
 		.use(config)
@@ -247,7 +243,6 @@ function _typecheckInfersOptionsCtxFlagsAndValueTogether() {
 	};
 }
 
-// infers factory options from the optional second setup parameter
 function _typecheckInfersFactoryOptionsFromTheSecondSetupParameter() {
 	const none = defineContext("none").setup(() => 1);
 	none();
@@ -338,7 +333,6 @@ function _typecheckAcceptsWidenedAndEmptyUseSpreads(
 	void run(app, ["user"], { flags: { "api-key": "k", anything: "x" } });
 }
 
-// checks literal Context sections like command sections
 function _typecheckChecksLiteralContextSections() {
 	const man = "man";
 	defineContext("env")
@@ -524,7 +518,6 @@ function _typecheckTypesContextFlagsAtUseSites() {
 	defineCommand("local", (command) => command.use(flaggedConfig).provide(flaggedConfig()));
 }
 
-// demands the union of branch deps from a conditionally-returned recipe
 function _typecheckDemandsTheUnionOfBranchDepsFromAConditionalRecipe(choose: boolean) {
 	const a = defineContext("a").setup(() => "a-value");
 	const b = defineContext("b").setup(() => "b-value");
@@ -549,7 +542,6 @@ function _typecheckDemandsTheUnionOfBranchDepsFromAConditionalRecipe(choose: boo
 	);
 }
 
-// an `.of()` value stands in for the real instance and demands no dependencies
 function _typecheckOfValueStandsInForTheRealInstance() {
 	const engine = defineContext("engine")
 		.use(config)

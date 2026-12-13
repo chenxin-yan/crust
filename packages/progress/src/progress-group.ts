@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Progress group — Concurrent determinate indicators for @crustjs/progress
-// ────────────────────────────────────────────────────────────────────────────
-
 import { stringWidth } from "@crustjs/style";
 import {
 	getTerminalIO,

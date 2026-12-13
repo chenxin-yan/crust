@@ -1,13 +1,5 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Tables — Column-aligned table rendering with visible width
-// ────────────────────────────────────────────────────────────────────────────
-
 import { center, padEnd, padStart } from "./pad.ts";
 import { stringWidth } from "./string-width.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Horizontal alignment for a table column.
@@ -32,10 +24,6 @@ export interface TableOptions {
 	 */
 	border?: boolean | undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Compute the maximum visible width for each column across headers and rows.
@@ -91,41 +79,9 @@ function formatSeparator(columnWidths: ReadonlyArray<number>): string {
 	return `|${segments.join("|")}|`;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Table
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Format tabular data as an aligned table string.
- *
- * The table includes a header row, a separator row, and data rows; `border: false` drops the
- * borders and the separator row.
- * Headers define the column count; row cells beyond the last header are dropped.
- * Column widths are computed from the visible width of all cell content
- * (ANSI escape sequences are excluded from width calculations), so styled
- * cell values align correctly.
- *
- * Inputs are only read, so readonly arrays (e.g. `as const` data) are accepted.
- *
- * @param headers - The header row cells.
- * @param rows - The data rows (each row is an array of cell strings).
- * @param options - Formatting options.
- * @returns The formatted table as a single string.
- *
- * @example
- * ```ts
- * table(
- *   ["Name", "Age"],
- *   [
- *     ["Alice", "30"],
- *     ["Bob", "25"],
- *   ],
- * );
- * // "| Name  | Age |"
- * // "|-------|-----|"
- * // "| Alice | 30  |"
- * // "| Bob   | 25  |"
- * ```
+ * Align cells by visible width, ignoring ANSI escapes. Headers set the column count;
+ * extra cells are dropped. `border: false` also removes the separator row.
  */
 export function table(
 	headers: ReadonlyArray<string>,
@@ -148,15 +104,12 @@ export function table(
 
 	const lines: Array<string> = [];
 
-	// Header row
 	lines.push(
 		formatRow(headers, columnWidths, alignments),
 
-		// Separator row
 		formatSeparator(columnWidths),
 	);
 
-	// Data rows
 	for (const row of rows) {
 		lines.push(formatRow(row, columnWidths, alignments));
 	}

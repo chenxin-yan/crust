@@ -25,12 +25,7 @@ import {
 	specPaths,
 } from "./spec-traversal.ts";
 
-/**
- * A JSON object a caller holds in memory. Not typed as JSON values: for an imported `.json` file,
- * TypeScript types a key that some items of an array omit as `undefined` on the others, which a
- * type of JSON values rejects.
- */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- TypeScript can infer optional `undefined` members in heterogeneous imported JSON; in-memory documents therefore accept unknown property values without a whole-document validation pass.
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- imported JSON arrays infer optional undefined keys on heterogeneous items.
 export type GivenJson = Readonly<Record<string, unknown>>;
 
 /**
@@ -54,35 +49,35 @@ export interface ApiRequest {
 	readonly init?: Parameters<ApiClient["fetch"]>[1] | undefined;
 }
 
-/** A page request `--paginate` sent, with its method as sent: `paginate` may change a reused `init` afterwards. */
+type PageInit = NonNullable<ApiRequest["init"]>;
+
 export interface SentPage extends ApiRequest {
+	readonly init: PageInit;
+	/** Snapshot before paginate can mutate a reused init. */
 	readonly method: string;
+	readonly seen?: WeakMap<PageInit, Set<string>>;
 }
 
-/**
- * The page request after `previous` for `next`, a `paginate` result; fails when `next` repeats
- * `previous` (same URL and method, `init` reused) instead of looping.
- */
 export function nextPage(
 	baseUrl: string,
 	previous: SentPage,
 	next: ApiRequest,
 	pageNumber: number,
 ): SentPage {
+	// A new init can advance a cursor in the body or headers at the same URL.
+	const seen = previous.seen ?? new WeakMap<PageInit, Set<string>>();
+	const requests = seen.get(previous.init) ?? new Set<string>();
+	requests.add(`${previous.method} ${resolveUrl(baseUrl, previous.path).href}`);
+	seen.set(previous.init, requests);
 	const init = next.init ?? previous.init;
-	const method = init?.method ?? "GET";
+	const method = init.method ?? "GET";
 	const url = resolveUrl(baseUrl, next.path).href;
-	// shortcut: compares only with the previous request, so a longer cycle (A→B→A) still loops; upgrade to a seen-set if that shows up.
-	if (
-		init === previous.init &&
-		method === previous.method &&
-		url === resolveUrl(baseUrl, previous.path).href
-	) {
+	if (seen.get(init)?.has(`${method} ${url}`)) {
 		throw new Error(
-			`--paginate: page ${pageNumber} repeats the previous request (${method} ${withoutQuery(url)})`,
+			`--paginate: page ${pageNumber} repeats an earlier request (${method} ${withoutQuery(url)})`,
 		);
 	}
-	return { path: next.path, init, method };
+	return { path: next.path, init, method, seen };
 }
 
 type ListedOperation = {
@@ -272,8 +267,7 @@ function parseMethod(method: string): string {
 	}
 	// Like `gh api`. fetch() upper-cases only some methods and skips PATCH, so `patch` would get a 405.
 	const normalized = method.toUpperCase();
-	// Bun's fetch() sends a method it does not know as GET; Request shows what would be sent.
-	// TODO: only the catch is needed once https://github.com/oven-sh/bun/issues/42497 is fixed.
+	// Reject methods Bun would silently send as GET (oven-sh/bun#42497).
 	let sent: string | undefined;
 	try {
 		sent = new Request("http://localhost/", { method: normalized }).method;

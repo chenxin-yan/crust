@@ -95,10 +95,6 @@ import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts"
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// CrustCommandContext — Runtime context for lifecycle hooks
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * The runtime context object passed to the Command Action defined with
  * `.action()`.
@@ -114,7 +110,6 @@ export interface CrustCommandContext<
 > extends InvocationIO {
 	/** Resolved positional arguments, keyed by arg name */
 	args: InferArgs<A>;
-	/** Resolved flags, keyed by flag name */
 	flags: InferFlags<F>;
 	/** Lazy Context values available on this command path. */
 	ctx: ContextBag<Ctx>;
@@ -137,10 +132,6 @@ export interface CrustCommandContext<
 	 */
 	exitCode: (code: number) => void;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Reusable command definitions
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Static configuration for a reusable command definition. */
 export interface CommandConfig extends Omit<CommandMeta, "name" | "sections" | "version"> {
@@ -470,10 +461,6 @@ function createCommandDefinition(
 	return named(name, meta);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Crust — Chainable builder class
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Completed applications expose inspection and invocation, not authoring after erasure. */
 export type AnyCrust = Pick<
 	Crust<
@@ -489,32 +476,7 @@ export type AnyCrust = Pick<
 	"_types" | "_state" | "_stateIn" | "_stateSink" | "execute" | "snapshot"
 >;
 
-/**
- * Chainable builder for defining CLI commands with full type inference.
- *
- * Generic parameters:
- * - `Flags` — flags defined locally or installed by provided or used Contexts
- * - `A` — positional argument definitions
- * - `Ctx` — provided Context values
- * - `Tree` — command shapes accumulated by `.add()` for typed `run()`
- * - `CtxFlags` — Context-owned flags accumulated by `.provide()` and `.use()`, inherited
- *   by the shapes of inline `.command()` children added afterwards (recursive Extension
- *   flags reach every command and are applied where shapes are read; see `TreeWithRecursiveFlags`)
- * - `Result` — this command's result type: the awaited `.output()` schema output, or
- *   else the awaited return type of its action
- * - `Meta` — authored root metadata available to Extension requirements
- * - `Caps` — root application or configure-only recipe capabilities
- *
- * @example
- * ```ts
- * const app = new Crust("my-cli")
- *   .flags({ verbose: { type: "boolean", short: "v" } })
- *   .args({ name: "file", type: "string", required: true })
- *   .action(({ args, flags, stdout }) => {
- *     stdout(`${args.file} ${flags.verbose}`);
- *   });
- * ```
- */
+/** Build an immutable command tree. Each call returns a new builder with its own inferred shape. */
 export class Crust<
 	// The annotations state the variance TypeScript would otherwise measure by comparing every
 	// member of the class on the first `.command()` or `defineCommand()`.
@@ -830,34 +792,11 @@ export class Crust<
 	}
 
 	/**
-	 * Declare the shape of this command's result with a Standard Schema
-	 * (Zod, Valibot, ArkType, …).
-	 *
-	 * Declare it before `.action()`: TypeScript then checks the action's return
-	 * against the schema's input type. After the action resolves, Core validates
-	 * its result with the schema and returns the schema's output as the result,
-	 * typed in `run()`; a command without an action validates `undefined`. Nothing is
-	 * validated when an Extension flag handler or `noAction` takes over. A result
-	 * the schema rejects fails the invocation with an `OUTPUT` {@link CrustError}.
-	 * Tooling reads the result's JSON Schema from `CommandSnapshot.outputSchema`,
-	 * and `CommandSnapshot.output` is `true` either way. Declaring it also tells
-	 * `json()` that the result is the command's output: under `--json`, stdout
-	 * carries only the JSON and the text the action prints with `stdout()` is dropped
-	 * in favor of it ({@link https://crustjs.com/docs/modules/extensions/json}).
-	 *
-	 * After `.action()`, TypeScript checks the action's awaited return against the new
-	 * schema's input instead. Calling `.output()` again replaces the schema. The
-	 * original builder is not mutated.
-	 *
-	 * A Standard Typed declaration, an object with `~standard` but no `validate`, such as a
-	 * `StandardJSONSchema<T>` with only its `jsonSchema` converters, declares the result's
-	 * type (and JSON Schema) without validating it: TypeScript's check of the action's
-	 * completed result is the only check, and the result is returned as the action gave it. It
-	 * transforms nothing, so its input and output types must be the same; and until an
-	 * action is registered the result is `unknown` (`undefined` without an action).
-	 *
-	 * @param schema - Standard Schema, or Standard Typed declaration, for the action result
-	 * @returns A new `Crust` instance with the output schema registered
+	 * Declare the result type before or after `.action()`. A Standard Schema validates the
+	 * awaited return value (`undefined` without an action); `run()` receives the transformed
+	 * output. Rejection fails with `OUTPUT`. Extension handlers bypass validation.
+	 * A Standard Typed declaration without `validate` checks types only and cannot transform.
+	 * Tooling sees `output` and any JSON Schema. Under `--json` the result replaces printed text.
 	 */
 	output<S extends StandardSchema>(
 		schema: S & ActionReturnBrand<ActionReturnOf<Facts>, S>,
@@ -874,25 +813,9 @@ export class Crust<
 	}
 
 	/**
-	 * Define the Command Action — the function that implements this
-	 * command's behavior after its inputs are ready.
-	 *
-	 * The action receives a {@link CrustCommandContext} with `args` typed from
-	 * `.args()` and `flags` typed from the accumulated `Flags`.
-	 *
-	 * After `.output(schema)`, the action must return the schema's input type
-	 * (or a promise of it), and the command result is typed as the schema's output.
-	 *
-	 * An `async function*` action streams events: each yielded value goes live to the selected
-	 * Renderer's `event` and the caller's `onEvent` option and is collected in the outcome's
-	 * `events`, and its `return` value is the result. Events are never printed by default.
-	 *
-	 * Calling `.action()` again replaces the command behavior and its Context obligations
-	 * on the new builder. Later local providers must satisfy the bound Context value types;
-	 * descendants may shadow independently. The original builder is not mutated.
-	 *
-	 * @param action - The Command Action function
-	 * @returns A new `Crust` instance with the action registered
+	 * Set or replace the action. After `.output(schema)`, return the schema's input type.
+	 * An async generator sends each yield to the Renderer and `onEvent`, and collects them
+	 * in the outcome's `events`. Its return value is the result.
 	 */
 	// Keeps class parameters: it runs once per builder, and on a builder union `ctx` must stay
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.
@@ -1064,13 +987,6 @@ export class Crust<
 	 * command group, `g.flags()` a flag group, and the other kind is then a compile error. Blocks
 	 * do not nest. A group changes documentation only, never routing, parsing, or types; the
 	 * parent decides it, so one definition can sit in different groups under different parents.
-	 *
-	 * @example
-	 * ```ts
-	 * new Crust("app")
-	 *   .group("Core commands", (g) => g.add(deploy).command("logs", (c) => c.action(() => {})))
-	 *   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
-	 * ```
 	 */
 	group<
 		R extends CommandGroupBuilder<BuilderState> | FlagGroupBuilder<BuilderState>,
@@ -1141,26 +1057,9 @@ export class Crust<
 	}
 
 	/**
-	 * Parse `process.argv`, resolve subcommands, run Extension hooks, and
-	 * execute the matched Command Action.
-	 *
-	 * This is the terminal CLI boundary — call it on the root builder. It
-	 * renders a failure once (through Extension `onError` hooks, ending in the
-	 * chosen Renderer's `error` or Core's default rendering), and resolves to the exit code, which
-	 * it also assigns to `process.exitCode` once at the end: `0`, or the action's `exitCode(n)`;
-	 * `1`, or a thrown value's non-zero integer `exitCode`; `2` for a `PARSE`, `VALIDATION`, or
-	 * `COMMAND_NOT_FOUND` error; `130` for an `AbortError` cancellation, `143` when `SIGTERM`
-	 * cancelled it, `141` when stdout's reader went away (see {@link ExecuteOptions}). After a
-	 * `SIGINT` or `SIGTERM` cancelled the run, the exit code is `130` / `143` whatever the action
-	 * did, and without injected `io` the process dies by that signal once its event loop drains
-	 * (on `beforeExit`): code after `execute()` still runs, and calling `process.exit()` or
-	 * changing `process.exitCode` keeps that exit instead.
-	 *
-	 * @param options - Optional overrides: custom `argv` and captured `io` for
-	 *                   in-process testing of exit codes and rendered failures,
-	 *                   an `onEvent(event)` callback for an async generator action's
-	 *                   events, and a caller `signal` that cancels the invocation
-	 * @returns The terminal exit code
+	 * Run the root CLI with `process.argv` or the supplied arguments. Renders failures,
+	 * sets `process.exitCode` and resolves to that code. See {@link ExecuteOptions} for
+	 * signal handling, including when the process re-raises a signal after cleanup.
 	 */
 	execute(
 		this: { readonly _types: { readonly caps: "app" } },

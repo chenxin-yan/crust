@@ -72,10 +72,6 @@ describe("didYouMean", () => {
 		expect(localeCompareCalls).toBe(0);
 	});
 
-	// ──────────────────────────────────────────────────────────────────────────────
-	// alias-aware suggestions
-	// ──────────────────────────────────────────────────────────────────────────────
-
 	it("suggests the canonical name when the input matches an alias", async () => {
 		const app = new Crust("app")
 			.extend(didYouMean())

@@ -2,10 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { paint } from "./color.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// fg / bg — direct styling functions
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("fg", () => {
 	it("rejects unsupported CSS functional notation", () => {
 		for (const input of ["hsl(0, 100%, 50%)", "lab(50% 30 -20)", "color-mix(in srgb, red, blue)"]) {
@@ -40,10 +36,6 @@ describe("fg", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Edge cases
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("edge cases", () => {
 	it("hex shorthand is case-insensitive", () => {
 		expect(paint("fg", "x", "#FFF", "truecolor")).toBe("\u001b[38;2;255;255;255mx\u001b[39m");
@@ -66,13 +58,6 @@ describe("edge cases", () => {
 		expect(() => paint("fg", "x", "#f00a", "truecolor")).toThrow(TypeError);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Depth-aware fg / bg fallback
-// ────────────────────────────────────────────────────────────────────────────
-//
-// `paint` takes an explicit `depth` that selects the matching terminal
-// color format.
 
 describe("fg — depth fallback", () => {
 	it('depth="256" grayscale stays in range and near-grays use the ramp', () => {

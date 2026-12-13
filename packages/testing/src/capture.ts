@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { stripVTControlCharacters } from "node:util";
 
 import type { AnyContextInstance, ExecuteOptions } from "@crustjs/core";
@@ -35,8 +36,6 @@ export interface CaptureOptions {
 
 /** Minimal structural surface of `execute()` the helpers invoke. */
 export interface ExecutableApp {
-	// Core's own options type: a copy of its members drifts, and stops matching under
-	// `exactOptionalPropertyTypes`.
 	/** Resolves to the exit code and never rejects, as a Crust app's `execute()` does. */
 	execute(options?: ExecuteOptions): Promise<number>;
 }
@@ -74,50 +73,44 @@ function replaceEnv(env: Environment): void {
 	}
 }
 
-// The environment and working directory belong to the process: replacing them while another
-// run is active would change what that run reads.
-let replacing = false;
+const isolation = new AsyncLocalStorage<symbol>();
+let owner: symbol | undefined;
 
-/**
- * Run `fn` with `options.env` and `options.cwd` in place, restoring both once it settles. Both
- * are in place when this returns, and it throws without running `fn` while another run is active.
- */
 export function isolate<T>(options: CaptureOptions | undefined, fn: () => Promise<T>): Promise<T> {
 	const cwd = options?.cwd;
-	if (options?.env === undefined && cwd === undefined) {
+	const replacing = options?.env !== undefined || cwd !== undefined;
+	if (!replacing && (owner === undefined || isolation.getStore() === owner)) {
 		return fn();
 	}
-	// shortcut: a run without `env` or `cwd` that starts during a replacement is not caught, because
-	// telling it from a run nested in withEnv() needs AsyncLocalStorage.
-	if (replacing || activeExecutions > 0) {
+	if (owner !== undefined || activeExecutions > 0) {
 		throw new Error(
 			"Another run is active. Run tests that pass `env` or `cwd`, or use withEnv(), one after another, not concurrently.",
 		);
 	}
-	// Copied before anything changes: the caller may pass `process.env` itself.
+	// The caller may pass process.env itself.
 	const env = options?.env && { ...options.env };
-	const savedEnv = { ...process.env };
-	const savedCwd = process.cwd();
+	const savedEnv = env && { ...process.env };
+	const savedCwd = cwd !== undefined ? process.cwd() : undefined;
 	if (cwd !== undefined) {
 		process.chdir(cwd);
 	}
-	replacing = true;
-	if (env !== undefined) {
-		replaceEnv(env);
-	}
-	return (async () => {
+	owner = Symbol();
+	return isolation.run(owner, async () => {
 		try {
+			if (env) {
+				replaceEnv(env);
+			}
 			return await fn();
 		} finally {
-			if (env !== undefined) {
+			owner = undefined;
+			if (savedEnv) {
 				replaceEnv(savedEnv);
 			}
-			if (cwd !== undefined) {
+			if (savedCwd !== undefined) {
 				process.chdir(savedCwd);
 			}
-			replacing = false;
 		}
-	})();
+	});
 }
 
 /**

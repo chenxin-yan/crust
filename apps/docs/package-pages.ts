@@ -6,7 +6,6 @@ import modulesMeta from "./content/docs/modules/meta.json" with { type: "json" }
 import { isPackageSlug, PACKAGES } from "./src/lib/packages.ts";
 import type { PackageManifest } from "./src/lib/packages.ts";
 
-// Build-time only: kept out of src/lib/packages.ts so the client bundle does not ship it.
 const PACKAGE_GROUPS = ["spine", "add-on", "standalone"] as const;
 
 type PackageGroup = (typeof PACKAGE_GROUPS)[number];
@@ -34,6 +33,7 @@ function packageGroup({
 export const MODULE_PACKAGES = modulesMeta.pages.filter(isPackageSlug).map((slug) => ({
 	slug,
 	name: PACKAGES[slug].name,
+	version: PACKAGES[slug].version,
 	description: PACKAGES[slug].description,
 	group: packageGroup(PACKAGES[slug]),
 }));

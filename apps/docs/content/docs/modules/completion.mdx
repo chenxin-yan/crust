@@ -97,7 +97,7 @@ String `choices` and string `enum` schemas become candidates. Simple choices are
 
 Boolean and `count` flags do not consume a value. Hidden flags, hidden commands, and their descendants are omitted.
 
-A short may be any character Core accepts, such as ripgrep's `-.`; each script quotes it for its shell.
+A short may be any character Core accepts, such as ripgrep's `-.`; each script quotes it for its shell. Bash and Fish recognize a value-taking short at the end of a bundle: in `-qo out`, if `-q` is a switch and `-o` takes a value, `out` is its value, not a subcommand.
 
 After `--`, no flags or subcommands are offered, and later words keep filling argument slots, as Core parses them. A [`variadic: "afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) argument's values are offered only after `--`, and the other arguments' only before it. A command with a [`variadic: "passthrough"`](/docs/guide/arguments-and-flags#from-the-first-positional) argument offers no flags after its first positional. Zsh completes arguments only for commands without subcommands.
 

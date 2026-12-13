@@ -11,10 +11,6 @@ import type {
 	UnknownKeysBrand,
 } from "./shared.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Compile-time validation
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Preserve configured aliases; only a genuinely absent field proves an empty set. */
 export type AliasesOf<C> = C extends { readonly aliases: infer A extends ReadonlyArray<string> }
 	? A

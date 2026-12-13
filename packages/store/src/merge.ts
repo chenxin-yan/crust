@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — Field-based defaults application
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { FieldsDef, StoreFileObject } from "./types.ts";
 
 /**

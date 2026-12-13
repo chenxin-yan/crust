@@ -7,18 +7,6 @@ import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
  * its `BuildOptions`, printing progress as it goes. Kept apart from
  * `build.ts` so the programmatic library never constructs this definition,
  * and loads `build.ts` on use so `crust --help` does not.
- *
- * @example
- * ```sh
- * crust build --artifact package               # Stage a root-only runtime package
- * crust build --artifact binary                # Stage binaries for crust.targets, or this machine
- * crust build --target bun-linux-x64           # Stage only Linux x64 (crust.artifact: binary)
- * crust build --no-minify                      # Disable minification
- * crust build --no-typecheck                   # Skip the project's tsc --noEmit
- * crust build -- --runExternalCode             # Pass arguments to that tsc
- * crust build --env-file .env.production       # Inline PUBLIC_* constants from a file
- * crust build --define process.env.APP_RELEASE=1.2.3  # Replace an expression with a constant
- * ```
  */
 export const buildCommand = defineCommand(
 	"build",

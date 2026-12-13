@@ -1,31 +1,4 @@
-/**
- * Per-shell quoting and validation helpers used by the completion
- * templates and by the extension's output-path handling.
- *
- * Why this exists: the completion templates inline a lot of CLI-author
- * provided text — command names, flag names, descriptions, choice values,
- * the root name, `version` — into emitted shell scripts. Those scripts are
- * routinely installed via `eval "$(mycli completion bash)"` (it is the
- * documented install path), so any unsanitised interpolation is at
- * minimum a foot-gun and at worst arbitrary code execution at install
- * time. Centralising the escaping rules in one module keeps the templates
- * pure rendering code and gives us a single place to test the adversarial
- * inputs.
- *
- * Two complementary strategies are used:
- *
- * 1. **Validate identifiers** — command/flag/alias/bin names are
- *    programmer-controlled identifiers in the source CLI definition.
- *    They have no business containing whitespace, quotes, semicolons, or
- *    control characters. We reject those at spec/render time with a
- *    clear error rather than try to escape them through four different
- *    shell grammars. Flag shorts are the exception: Core accepts any one
- *    character, so the templates escape them per shell.
- * 2. **Escape free-form text** — descriptions, choice values, version
- *    strings, and the embedded comment headers are user-facing prose.
- *    Those go through per-shell escape helpers so the templates can
- *    interpolate them safely.
- */
+// Shells evaluate the generated scripts. Validate identifiers and quote free text and shorts per shell.
 
 import {
 	INSTALLED_COMMAND_NAME_RULE,
@@ -95,8 +68,6 @@ export function assertSafeBinName(binName: string): string {
 	return assertSafeIdentifier(binName, "root command name");
 }
 
-// ── Free-form text sanitisation ────────────────────────────────────────────
-
 /**
  * Strip control characters from `value` so it can be safely embedded in
  * a shell comment line or shell-quoted string without smuggling a
@@ -115,8 +86,6 @@ export function sanitizeFreeText(value: string): string {
 	// oxlint-disable-next-line eslint/no-control-regex -- matching C0 controls and DEL is the point: a newline or other control in a description would end a shell comment or break the quoting.
 	return value.replaceAll(/[\u0000-\u0008\u000A-\u001F\u007F]/g, " ");
 }
-
-// ── Bash ──────────────────────────────────────────────────────────────────
 
 /**
  * Wrap `value` as a bash single-quoted shell word.
@@ -159,8 +128,6 @@ export function bashCompgenWord(value: string): string {
 export function bashDoubleQuoteInner(value: string): string {
 	return value.replaceAll(/[\\$`"]/g, String.raw`\$&`);
 }
-
-// ── Zsh ───────────────────────────────────────────────────────────────────
 
 /**
  * Escape free-form text for use inside the `[...]` description bracket of
@@ -210,8 +177,6 @@ export function zshDescribeField(value: string): string {
 		.replaceAll(/[\r\n]+/g, " ");
 }
 
-// ── Fish ──────────────────────────────────────────────────────────────────
-
 /**
  * Wrap `value` as a fish single-quoted shell word. Fish single quotes
  * only escape `\\` and `\'`; everything else is literal.
@@ -219,8 +184,6 @@ export function zshDescribeField(value: string): string {
 export function fishSingleQuote(value: string): string {
 	return `'${value.replaceAll("\\", String.raw`\\`).replaceAll("'", String.raw`\'`)}'`;
 }
-
-// ── PowerShell ────────────────────────────────────────────────────────────
 
 /**
  * Wrap `value` as a PowerShell single-quoted string. PowerShell also reads

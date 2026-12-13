@@ -1,18 +1,9 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Fuzzy — Fuzzy matching algorithm for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { PromptTheme } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Result of a fuzzy match against a single candidate.
  */
 export interface FuzzyMatchResult {
-	/** Whether the candidate matches the query */
 	readonly match: boolean;
 	/** Match quality score — higher is better. 0 if no match. */
 	readonly score: number;
@@ -38,10 +29,6 @@ export interface FuzzyFilterResult<
 	readonly indices: ReadonlyArray<number>;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Constants
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Bonus for consecutive matched characters */
 const CONSECUTIVE_BONUS = 5;
 
@@ -54,10 +41,6 @@ const WORD_BOUNDARY_BONUS = 8;
 /** Base score per matched character */
 const MATCH_SCORE = 1;
 
-// ────────────────────────────────────────────────────────────────────────────
-// fuzzyMatch
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Test whether a query fuzzy-matches a candidate string.
  *
@@ -69,19 +52,9 @@ const MATCH_SCORE = 1;
  * - Matches at the start of the string
  * - Matches at word boundaries (after space, `-`, `_`, `.`)
  *
- * @param query - The search query
- * @param candidate - The string to match against
  * @returns Match result with boolean, score, and matched character indices
- *
- * @example
- * ```ts
- * fuzzyMatch("abc", "alphabet cookie"); // { match: true, score: ..., indices: [0, 9, 10] }
- * fuzzyMatch("xyz", "hello");           // { match: false, score: 0, indices: [] }
- * fuzzyMatch("", "anything");           // { match: true, score: 0, indices: [] }
- * ```
  */
 export function fuzzyMatch(query: string, candidate: string): FuzzyMatchResult {
-	// Empty query matches everything
 	if (query.length === 0) {
 		return { match: true, score: 0, indices: [] };
 	}
@@ -98,7 +71,6 @@ function matchScore(
 	startsChar: boolean,
 ): number {
 	let score = MATCH_SCORE;
-	// Consecutive match bonus
 	if (lowerIdx === prevMatchIdx + 1) {
 		score += CONSECUTIVE_BONUS;
 	}
@@ -187,29 +159,13 @@ function matchUnicode(queryLower: string, candidate: string): FuzzyMatchResult {
 		: { match: true, score, indices };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// fuzzyFilter
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Filter and sort a list of labeled items by fuzzy-matching against a query.
  *
  * Returns only items that match, sorted by score descending (best matches first).
  * An empty query returns all items (each with score 0 and empty indices).
  *
- * @param query - The search query
- * @param items - Array of items with `label` and `value` properties
  * @returns Matched items, as the same objects passed in, sorted by score (highest first)
- *
- * @example
- * ```ts
- * const results = fuzzyFilter("ts", [
- *   { label: "TypeScript", value: "ts" },
- *   { label: "JavaScript", value: "js" },
- *   { label: "Rust", value: "rs" },
- * ]);
- * // Returns TypeScript and Rust (both contain "t" then "s")
- * ```
  */
 export function fuzzyFilter<
 	T,

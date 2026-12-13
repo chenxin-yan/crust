@@ -61,7 +61,6 @@ type SearchCommandDefinition<Name extends string = "search"> = CommandDefinition
 	>
 >;
 
-/** Options for {@link search}. */
 export interface SearchOptions {
 	/**
 	 * Command name. Override only if `search` conflicts with a command of the application.

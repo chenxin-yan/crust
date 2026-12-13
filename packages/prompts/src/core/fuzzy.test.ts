@@ -3,10 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { fuzzyFilter, fuzzyMatch, highlightMatches } from "./fuzzy.ts";
 import { defaultTheme } from "./theme.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// fuzzyMatch
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("fuzzyMatch", () => {
 	it("empty query matches everything", () => {
 		const result = fuzzyMatch("", "anything");
@@ -83,10 +79,6 @@ describe("fuzzyMatch", () => {
 		expect(fuzzyMatch("b", "İ-b").score).toBe(fuzzyMatch("b", "x-b").score);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// fuzzyFilter
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("fuzzyFilter", () => {
 	const items = [

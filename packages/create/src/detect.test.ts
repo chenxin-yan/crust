@@ -6,10 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { detectPackageManager } from "./detect.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// detectPackageManager()
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("detectPackageManager", () => {
 	let tempDir: string;
 

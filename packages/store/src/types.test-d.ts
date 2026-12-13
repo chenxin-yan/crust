@@ -20,20 +20,12 @@ import type {
 	StoreReadResult,
 } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Type-level helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
 
 /** A schema of the given output: only its type is read. */
 declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
-
-// ────────────────────────────────────────────────────────────────────────────
-// InferStoreConfig
-// ────────────────────────────────────────────────────────────────────────────
 
 {
 	// InferStoreConfig
@@ -99,10 +91,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 		type _Required = Expect<Equal<Config["required"], string>>;
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// FieldDef
-// ────────────────────────────────────────────────────────────────────────────
 
 {
 	// FieldDef
@@ -258,10 +246,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	}
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Locked stores, mutation options, and withLock
-// ────────────────────────────────────────────────────────────────────────────
-
 {
 	const fields = { n: { type: "number", default: 0 } } as const satisfies FieldsDef;
 	const store = createStore({
@@ -298,10 +282,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	type _Locked = Expect<Equal<typeof locked, Promise<number>>>;
 	const _options: LockOptions = {};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// choices
-// ────────────────────────────────────────────────────────────────────────────
 
 {
 	const store = createStore({
@@ -348,10 +328,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	// @ts-expect-error -- raw with a validator
 	const _withValidate: FieldsDef = { extra: { raw: true, validate: () => {} } };
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// A store without a lock, required fields, and safeRead
-// ────────────────────────────────────────────────────────────────────────────
 
 {
 	const fields = {
@@ -428,10 +404,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	const _rawRequired: FieldsDef = { extra: { raw: true, required: true } };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// lockedFile and strictFile
-// ────────────────────────────────────────────────────────────────────────────
-
 {
 	// @ts-expect-error -- the factory is the lock: a locked file takes no lock value
 	lockedFile({ dirPath: "/tmp", name: "n", lock: fileLock() });
@@ -460,10 +432,6 @@ declare function schemaOf<Output>(): StandardSchema<unknown, Output>;
 	void file.update(async (current) => current);
 	type _Read = Expect<Equal<ReturnType<typeof file.read>, Promise<StoreFileObject | undefined>>>;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Exported type names
-// ────────────────────────────────────────────────────────────────────────────
 
 {
 	type _FieldType = Expect<Equal<FieldType, "string" | "number" | "boolean">>;

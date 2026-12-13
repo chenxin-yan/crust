@@ -1,10 +1,4 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/style
-// ────────────────────────────────────────────────────────────────────────────
-
-// ANSI codes
 export type { AnsiPair } from "./ansi-codes.ts";
-// Block helpers
 export type { ColumnAlignment, TableOptions } from "./table.ts";
 export { table } from "./table.ts";
 export { createStyle, style } from "./create-style.ts";
@@ -58,10 +52,8 @@ export {
 	white,
 	yellow,
 } from "./runtime-exports.ts";
-// Text utilities
 export { stringWidth } from "./string-width.ts";
 export { center, padEnd, padStart } from "./pad.ts";
-// Capability detection
 export type {
 	CapabilityOverrides,
 	ChainableStyleFn,

@@ -70,27 +70,9 @@ function applyColorFlag(flagValue: boolean): () => void {
 const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
 
 /**
- * Adds a recursive `--color` / `--no-color` flag pair that scopes the
- * standard color environment variables around command execution:
- *
- * - `--color` sets `FORCE_COLOR=3` (and clears `NO_COLOR`, so strict
- *   no-color.org-only child processes also comply) — forces all ANSI on
- *   (truecolor), overriding non-TTY detection. Any color library that
- *   honors `FORCE_COLOR` (including `@crustjs/style` and chalk) obeys it,
- *   and child processes inherit it.
- * - `--no-color` sets `NO_COLOR=1` (and clears `FORCE_COLOR` so the flag
- *   wins over ambient env) — suppresses colors while non-color modifiers
- *   and hyperlinks keep following TTY detection, per
- *   [no-color.org](https://no-color.org/).
- *
- * Previous values are restored after the command finishes. Overlapping
- * programmatic runs in one process may share a direction (both `--color` or
- * both `--no-color`); the ambient values are restored once all runs finish.
- * An overlapping run with the opposing flag throws a `CrustError` in
- * `setup`, because the env is process-global and cannot hold both values.
- * A failure that ends the run before `setup`, such as an unknown command,
- * or comes after the previous values were restored, still prints under the
- * flag the command line gave.
+ * Scope FORCE_COLOR and NO_COLOR to the invocation and its children. `--color` forces
+ * truecolor; `--no-color` leaves non-color modifiers and links to TTY detection.
+ * Overlapping invocations can share a setting but cannot request opposite settings.
  */
 export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> = /* @__PURE__ */ (() =>
 	defineExtension(NO_COLOR).factory((extension) =>

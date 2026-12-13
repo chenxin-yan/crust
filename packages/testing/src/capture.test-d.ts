@@ -7,7 +7,6 @@ import { runInteractive } from "./interactive.ts";
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
-// Compile-time regression checks; intentionally never invoked.
 async function _typecheckWithEnvKeepsTypedRun() {
 	const app = new Crust("acme").command("deploy", (command) =>
 		command

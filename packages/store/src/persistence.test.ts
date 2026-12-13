@@ -17,12 +17,13 @@ import {
 	symlink,
 	writeFile,
 } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deleteJson, readJson, refuseExposedFile, withFileLock, writeJson } from "./persistence.ts";
+import { withFileLock } from "./lock.ts";
+import { deleteJson, readJson, refuseExposedFile, writeJson } from "./persistence.ts";
 
 // Error codes the next `rename` calls fail with, as when another program holds the target open.
 const renameFailures = vi.hoisted((): Array<string> => []);
@@ -143,18 +144,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	return { ...fs, default: fs };
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Creates a unique temp directory for each test to avoid cross-test pollution. */
 function createTempDir(): string {
 	return join(tmpdir(), `crust-store-test-${randomUUID()}`);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// readJson
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("readJson", () => {
 	let tempDir: string;
@@ -271,7 +264,6 @@ describe("readJson", () => {
 					cause: expect.anything(),
 				});
 			} finally {
-				// Restore permissions for cleanup
 				await chmod(filePath, 0o644);
 			}
 		},
@@ -297,10 +289,6 @@ describe("readJson", () => {
 		},
 	);
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// writeJson
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("writeJson", () => {
 	let tempDir: string;
@@ -531,10 +519,6 @@ describe("writeJson", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// deleteJson
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("withFileLock", () => {
 	it("refuses a relative path before locking anything", async () => {
 		const fn = vi.fn(async () => "ran");
@@ -556,7 +540,6 @@ describe("withFileLock", () => {
 		},
 	);
 
-	// A lock left behind would stall this process's next mutation until it looks stale.
 	it("removes its lock when the first delete is refused", async () => {
 		const tempDir = createTempDir();
 		await mkdir(tempDir, { recursive: true });
@@ -662,32 +645,8 @@ describe("withFileLock", () => {
 		}
 	});
 
-	// A fresh lock is taken over at once only through its pid; waiting for its age would time out here.
-	it("takes over a dead process's lock whose file holds a field it does not read", async () => {
-		const tempDir = createTempDir();
-		await mkdir(tempDir, { recursive: true });
-		const filePath = join(tempDir, "config.json");
-		// `1e400` parses as Infinity, which is not JSON data; the reader checks only pid and host.
-		await writeFile(
-			`${filePath}.lock`,
-			`{"pid":${2 ** 31 - 2},"host":${JSON.stringify(hostname())},"extra":1e400}`,
-		);
-		try {
-			await expect(
-				withFileLock(filePath, async () => "ran", {
-					operation: "write",
-					signal: AbortSignal.timeout(2000),
-				}),
-			).resolves.toBe("ran");
-			expect(existsSync(`${filePath}.lock`)).toBe(false);
-		} finally {
-			await rm(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	// A cloned folder can hold a link at the lock path; following it, the lock never looked stale.
 	it.skipIf(process.platform === "win32")(
-		"takes over an old link to a missing target at the lock path",
+		"leaves a symbolic link at the lock path untouched",
 		async () => {
 			const tempDir = createTempDir();
 			await mkdir(tempDir, { recursive: true });
@@ -700,10 +659,10 @@ describe("withFileLock", () => {
 				await expect(
 					withFileLock(filePath, async () => "ran", {
 						operation: "write",
-						signal: AbortSignal.timeout(2000),
+						signal: AbortSignal.timeout(100),
 					}),
-				).resolves.toBe("ran");
-				await expect(lstat(lockPath)).rejects.toMatchObject({ code: "ENOENT" });
+				).rejects.toMatchObject({ name: "TimeoutError" });
+				expect((await lstat(lockPath)).isSymbolicLink()).toBe(true);
 			} finally {
 				await rm(tempDir, { recursive: true, force: true });
 			}
@@ -755,7 +714,6 @@ describe("deleteJson", () => {
 					cause: expect.anything(),
 				});
 			} finally {
-				// Restore permissions for cleanup
 				await chmod(tempDir, 0o755);
 			}
 		},

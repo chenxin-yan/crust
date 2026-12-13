@@ -119,10 +119,6 @@ type _publicArgs = Expect<
 	type _check = Expect<Equal<Result, { x: Array<number> }>>;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// InferArgs duplicate-name equivalence
-// ────────────────────────────────────────────────────────────────────────────
-
 {
 	// Freeze the pre-accumulator algorithm as an equivalence oracle at the public seam.
 	type LegacyDuplicates<

@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Filter — Fuzzy-search interactive filter prompt for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { FuzzyFilterResult } from "../core/fuzzy.ts";
 import { fuzzyFilter, highlightMatches } from "../core/fuzzy.ts";
 import { handleQueryListKey, setupListPrompt } from "../core/list.ts";
@@ -24,13 +20,7 @@ import {
 	renderChoiceList,
 } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
-/** Options for the {@link filter} prompt. */
 export interface FilterOptions<T> {
-	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
 	readonly choices: ReadonlyArray<Choice<T>>;
@@ -46,54 +36,34 @@ export interface FilterOptions<T> {
 	 * @default 10
 	 */
 	readonly maxVisible?: number | undefined;
-	/** Per-prompt theme overrides */
 	readonly theme?: PartialPromptTheme | undefined;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// State
-// ────────────────────────────────────────────────────────────────────────────
-
 interface FilterState<T> {
-	/** Current query text */
 	readonly query: string;
-	/** Cursor position within the query text */
 	readonly cursorPos: number;
 	/** All normalized choices (unfiltered) */
 	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
-	/** Filtered results matching the current query */
 	readonly results: ReadonlyArray<FuzzyFilterResult<T, NormalizedChoice<T>>>;
-	/** Cursor position in the filtered results list */
 	readonly listCursor: number;
-	/** Scroll offset for the filtered results viewport */
 	readonly scrollOffset: number;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Keypress handler — single select
-// ────────────────────────────────────────────────────────────────────────────
 
 function createHandleKey<T>(
 	maxVisible: number,
 ): (key: KeypressEvent, state: FilterState<T>) => FilterState<T> | SubmitResult<T> {
 	return (key, state) => {
-		// Enter — submit the currently highlighted item
 		if (key.name === "return") {
 			const result = state.results[state.listCursor];
 			if (result) {
 				return submit(result.item.value);
 			}
-			// No results to select — ignore
 			return state;
 		}
 
 		return handleQueryListKey(key, state, maxVisible) ?? state;
 	};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
 
 function renderFilter<T>(
 	state: FilterState<T>,
@@ -105,12 +75,10 @@ function renderFilter<T>(
 	const prefix = theme.prefix(PREFIX_SYMBOL);
 	const msg = theme.message(message ?? "Search and select");
 
-	// Query input line
 	const queryLine = renderTextWithCursor(state.query, state.cursorPos, theme, placeholder);
 
 	const lines: Array<string> = [formatPromptLine(prefix, msg, queryLine)];
 
-	// Filtered results list
 	const totalResults = state.results.length;
 
 	if (totalResults === 0 && state.query.length > 0) {
@@ -150,58 +118,7 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(label));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Display an interactive fuzzy-filter prompt over a list of choices.
- *
- * Type to filter the list using fuzzy matching. Navigate filtered results
- * with Up/Down arrows, confirm with Enter. Matched characters are
- * highlighted in the results.
- *
- * If `initial` is provided, the prompt is skipped and the value is returned
- * immediately — useful for prefilling from CLI flags.
- *
- * In non-interactive environments (no TTY), the `default` value is returned
- * automatically if provided.
- *
- * @param options - Filter prompt configuration
- * @returns The value of the selected choice
- * @throws {NonInteractiveError} when the input or output is not a TTY and no `initial` or `default` is provided
- *
- * @example
- * ```ts
- * const lang = await filter({
- *   message: "Search for a language",
- *   choices: ["TypeScript", "JavaScript", "Rust", "Python", "Go"],
- * });
- * ```
- *
- * @example
- * ```ts
- * const pkg = await filter<{ name: string; version: string }>({
- *   message: "Find a package",
- *   choices: [
- *     { label: "react", value: { name: "react", version: "18.2" } },
- *     { label: "vue", value: { name: "vue", version: "3.3" } },
- *   ],
- *   placeholder: "Type to filter...",
- * });
- * ```
- *
- * @example
- * ```ts
- * // Skip prompt when flag is provided
- * const tool = await filter({
- *   message: "Pick a tool",
- *   choices: ["prettier", "eslint", "biome"],
- *   initial: flags.tool,
- * });
- * ```
- */
-// Narrowing overloads — see `select` for the pattern rationale.
+/** Fuzzy-filter choices and return the selected value. Without a TTY, supply `initial` or `default`. */
 export function filter<const C extends ReadonlyArray<string>>(
 	options: FilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,

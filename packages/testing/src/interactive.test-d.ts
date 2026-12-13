@@ -3,7 +3,6 @@ import { Crust } from "@crustjs/core";
 import type { CapturedExecute } from "./capture.ts";
 import { runInteractive } from "./interactive.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _typecheckKeysAndDone() {
 	const app = new Crust("cli").command("ask", (command) => command.action(() => {}));
 	const run = runInteractive(app, ["ask", "--verbose"], { env: {}, cwd: "fixtures", raw: true });

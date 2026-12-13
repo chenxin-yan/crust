@@ -5,10 +5,6 @@ import { multifilter } from "./multifilter.ts";
 import type { MultifilterOptions } from "./multifilter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
-
 function nonTTY<T>(options: MultifilterOptions<T>): Promise<Array<T>> {
 	// No explicit type arg: pins that generic pass-through wrappers still
 	// resolve to the generic overload and return Promise<T[]>.
@@ -39,10 +35,6 @@ describe("multifilter — non-TTY", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Interactive behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multifilter — interactive", () => {
 	it("renders choice hints", async () => {

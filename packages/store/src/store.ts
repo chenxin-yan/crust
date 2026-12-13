@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — createStore factory and async object-store API
-// ────────────────────────────────────────────────────────────────────────────
-
 import { parseJsonText } from "@crustjs/utils/json";
 import { normalizeStandardIssues } from "@crustjs/utils/schema";
 import type { StandardSchema } from "@crustjs/utils/schema";
@@ -195,10 +191,6 @@ export function validationError(
 	return new CrustStoreError("VALIDATION", message, { path: filePath, operation, issues });
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// createStore — Public factory
-// ────────────────────────────────────────────────────────────────────────────
-
 /** `instanceof` alone narrows to `CrustStoreError<any>`. */
 const isStoreError = (error: unknown): error is CrustStoreError => error instanceof CrustStoreError;
 
@@ -221,30 +213,6 @@ const isStoreError = (error: unknown): error is CrustStoreError => error instanc
  * @throws {CrustStoreError} `DEFINITION` if a field mixes `schema` with `default`, `required` or
  *   `validate`, or `required` with `default`, a field's `default` is outside its `choices`, a
  *   strict lock is combined with a non-private `access`, or `lock` is not a lock of this package.
- *
- * @example
- * ```ts
- * import { createStore, configDir, fileLock } from "@crustjs/store";
- *
- * const store = createStore({
- *   dirPath: configDir("my-cli"),
- *   name: "config",
- *   fields: {
- *     theme: { type: "string", default: "light" },
- *     verbose: { type: "boolean", default: false },
- *     token: { type: "string" },
- *   },
- *   lock: fileLock(),
- * });
- *
- * const config = await store.read();
- * // → { theme: "light", verbose: false, token: undefined }
- *
- * await store.write({ theme: "dark", verbose: true, token: "abc" });
- * await store.update((c) => ({ ...c, theme: "light" }));
- * await store.patch({ theme: "solarized" });
- * await store.reset();
- * ```
  */
 export function createStore<const F extends FieldsDef, L extends StoreLock | undefined = undefined>(
 	options: CreateStoreOptions<F, L>,

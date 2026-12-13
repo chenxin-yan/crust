@@ -24,10 +24,6 @@ import pkg from "../package.json" with { type: "json" };
 type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Generated files
-// ────────────────────────────────────────────────────────────────────────────
-
 /** `templates` is a crust.include directory staged next to this bundle. */
 function readTemplate(path: string): string {
 	return process
@@ -145,10 +141,6 @@ function projectFiles(
 	};
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
-
 // The resolved basename is spliced into package.json (`name`, `bin` key, `start`
 // script path) and a quoted TS string, whatever its origin: positional argument,
 // prompt, or the cwd. It must be a safe command name and the npm name `crust build` accepts.
@@ -174,10 +166,6 @@ function validateProjectDirectory(path: string): void {
 	}
 	validateProjectName(process.getBuiltinModule("node:path").basename(resolveUserPath(path)));
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Command definition
-// ────────────────────────────────────────────────────────────────────────────
 
 export const app = new Crust("create-crust", {
 	description: pkg.description,
@@ -226,8 +214,7 @@ export const app = new Crust("create-crust", {
 		const { existsSync, readdirSync, statSync } = process.getBuiltinModule("node:fs");
 		const pathModule = process.getBuiltinModule("node:path");
 
-		// ── Collect all prompts before any file operations ──────────────
-		// This ensures a mid-prompt Ctrl+C won't leave partially scaffolded files.
+		// Prompt first so Ctrl+C leaves no partial scaffold.
 
 		const resolvedDir =
 			args.directory ??
@@ -325,8 +312,6 @@ export const app = new Crust("create-crust", {
 					default: true,
 					initial: flags.git,
 				});
-
-		// ── Execute all file operations after prompts are done ──────────
 
 		// Run by path, no package manager is named: use the one that comes with the runtime.
 		const packageManager = detectPackageManager(resolvedDir) ?? (runtime === "bun" ? "bun" : "npm");

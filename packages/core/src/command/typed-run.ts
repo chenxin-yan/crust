@@ -268,10 +268,11 @@ type CompatibleRunBranch<Expected, Actual> = Actual extends Expected
 					} & { [K in Exclude<keyof Actual, keyof Expected>]: never }
 			: never;
 
-export type CompatibleRunInput<Shape extends CommandShape, Input> = CompatibleRunValue<
-	RunInput<Shape>,
-	Input
->;
+export type CompatibleRunInput<Shape extends CommandShape, Input> = [
+	InvalidRunInput<Shape, Input>,
+] extends [never]
+	? CompatibleRunValue<RunInput<Shape>, Input>
+	: never;
 
 export type RunInputArguments<Shape extends CommandShape> =
 	NoKeys extends RunInput<Shape>
@@ -285,21 +286,25 @@ export type RunArguments<Shape extends CommandShape> = readonly [
 
 type KeysOf<T> = T extends unknown ? keyof T : never;
 
-// Undeclared literal keys may only hold `undefined`, which the runtime treats as omitted. Other
-// values map to `never` rather than `undefined`: a unit-typed conflict would collapse the whole
-// intersection and hide which key is wrong. Non-literal keys (index signatures) cannot be named
-// statically and are left to value checks.
-type UnknownRunKeys<Actual, Known> = {
-	[
-		K in keyof Actual as string extends K
-			? never
-			: number extends K
-				? never
-				: K extends Known
+// Distribute before collecting keys: keyof a union hides keys unique to one branch.
+// Dynamic keys are checked at runtime; undefined values count as omitted.
+type ExtraRunKeys<Actual, Known> = Actual extends unknown
+	? keyof {
+			[
+				K in keyof Actual as string extends K
 					? never
-					: K
-	]: Actual[K] extends undefined ? Actual[K] : never;
-};
+					: number extends K
+						? never
+						: K extends Known
+							? never
+							: Actual[K] extends undefined
+								? never
+								: K
+			]: never;
+		}
+	: never;
+
+type UnknownRunKeys<Actual, Known> = { [K in ExtraRunKeys<Actual, Known>]?: never };
 
 // Excess-property checks only reach fresh object literals. Closing the keys of the inferred
 // input, per union member, also rejects unknown keys in inputs held in variables.
@@ -315,17 +320,19 @@ type ClosedRunInput<Shape extends CommandShape, Input> = Input extends unknown
 		}
 	: never;
 
-// TypeScript infers a union-typed input as only its first member. Checking
-// a passing input against the whole `RunInput` avoids false errors on the other members.
-// Spelled through `RunInputArguments`: a bare `RunInput<Shape>` here makes checking `Crust`
-// instances exceed TypeScript's union size limit (TS2590).
-// ponytail: a variable typed as a union is closed on its first member only; closing every member
-// needs inference to keep the whole union.
-export type CheckedRunInput<Shape extends CommandShape, Input> = [Input] extends [
-	ClosedRunInput<Shape, Input>,
-]
-	? NonNullable<RunInputArguments<Shape>[0]>
-	: Input & NoInfer<ClosedRunInput<Shape, Input>>;
+// Check each member separately: structural assignability to a valid sibling can hide extra keys.
+type InvalidRunInput<Shape extends CommandShape, Input> = Input extends undefined
+	? never
+	: Input extends ClosedRunInput<Shape, Input>
+		? never
+		: Input;
+
+// Keep Input inferable on failure. A union of per-branch errors can match a different branch.
+export type CheckedRunInput<Shape extends CommandShape, Input> = [
+	InvalidRunInput<Shape, Input>,
+] extends [never]
+	? RunInputArguments<Shape>[0]
+	: Input & { readonly FIX_UNKNOWN_INPUT: never };
 
 // `undefined` input stands for omitted input, so only a command that requires nothing accepts it.
 export type OmittableRunInput<Shape extends CommandShape> =
@@ -350,7 +357,7 @@ export interface CommandHandle<Shape extends CommandShape> {
 	readonly path: ReadonlyArray<string>;
 	run(this: RunWithoutInputThis<Shape, unknown>): Promise<ShapeRunOutcome<Shape>>;
 	run<const Input extends RunInput<Shape> | OmittableRunInput<Shape> = RunInput<Shape>>(
-		input: CheckedRunInput<Shape, Input> | OmittableRunInput<Shape>,
+		input: CheckedRunInput<Shape, Input>,
 		options?: InvocationOptions<ShapeEvent<Shape>>,
 	): Promise<ShapeRunOutcome<Shape>>;
 	run<const Input>(

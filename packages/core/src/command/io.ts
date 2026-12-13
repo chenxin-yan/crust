@@ -109,12 +109,15 @@ interface InvocationStdin {
 export function inputStream(input: InputSource | undefined, signal: AbortSignal): InvocationStdin {
 	let iterator: AsyncIterator<string | Uint8Array> | undefined;
 	let pulling = false;
-	/** No pull is waiting on the source. */
-	let idle = true;
+	let pending = false;
+	let done = false;
 	// One item per chunk a read asks for, copied before the next pull: a wrapping stream reads
 	// ahead, so a failing or buffer-reusing source would act before the action asked.
 	async function* pull(source: InputSource): AsyncGenerator<Uint8Array, void, undefined> {
 		signal.throwIfAborted();
+		if (done) {
+			return;
+		}
 		if (pulling) {
 			throw new Error("stdin is in use by another reader");
 		}
@@ -129,11 +132,12 @@ export function inputStream(input: InputSource | undefined, signal: AbortSignal)
 			for (;;) {
 				const next = await new Promise<IteratorResult<string | Uint8Array>>((resolve, reject) => {
 					stop = reject;
-					idle = false;
+					pending = true;
 					reader.next().then(resolve, reject);
 				});
-				idle = true;
+				pending = false;
 				if (next.done) {
+					done = true;
 					return;
 				}
 				yield Buffer.from(next.value);
@@ -141,6 +145,7 @@ export function inputStream(input: InputSource | undefined, signal: AbortSignal)
 			}
 		} finally {
 			signal.removeEventListener("abort", onAbort);
+			pending = false;
 			pulling = false;
 		}
 	}
@@ -166,26 +171,21 @@ export function inputStream(input: InputSource | undefined, signal: AbortSignal)
 			},
 		},
 		async close() {
-			// Nothing was read through `pull`: no source iterator to return.
-			if (iterator === undefined) {
+			if (done || !iterator?.return) {
 				return;
 			}
-			// shortcut: a throwing `return()` is swallowed, as the source is the caller's; report it
-			// through the cleanup-failure path if a host needs to see it.
-			const closing = (async () => iterator?.return?.())().catch(() => {});
-			// Behind a pull that cancellation abandoned, `return()` settles only when that pull does.
-			if (!idle || signal.aborted) {
+			// A pending pull or a tee's other branch can keep return() open indefinitely.
+			const closing = iterator.return();
+			if (pending || signal.aborted) {
+				void closing.catch(() => {});
 				return;
 			}
-			// A source may hold `return()` open (a `tee()` branch waits for its sibling): an abort ends the wait.
-			await new Promise<void>((resolve) => {
-				// Removed either way: a listener left on a caller's long-lived signal keeps this invocation alive.
-				const settle = () => {
-					signal.removeEventListener("abort", settle);
-					resolve();
-				};
-				signal.addEventListener("abort", settle);
-				void closing.then(settle);
+			await new Promise<void>((resolve, reject) => {
+				const onAbort = () => resolve();
+				signal.addEventListener("abort", onAbort, { once: true });
+				void closing
+					.then(() => resolve(), reject)
+					.finally(() => signal.removeEventListener("abort", onAbort));
 			});
 		},
 	};

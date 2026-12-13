@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/extensions — Update notifier check (loaded only when a check runs)
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { OutputStream } from "@crustjs/core";
 import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
@@ -87,10 +83,6 @@ export function isNewerVersion(current: string, latest: string): boolean {
 	}
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Internal utilities — npm registry fetch
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Fetch the `dist-tags.latest` version string for a package from an npm
  * registry.
@@ -163,10 +155,6 @@ export async function lookUpLatestVersion(
 		clearTimeout(timer);
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Cache state — notifier persistence fields
-// ────────────────────────────────────────────────────────────────────────────
 
 function normalizeNotifierState(
 	input: UpdateNotifierState | null | undefined,
@@ -362,7 +350,6 @@ export async function runUpdateCheck(check: UpdateCheck): Promise<void> {
 			return true;
 		};
 
-		// ── Cache gate: skip network if within interval ──────────
 		const now = Date.now();
 		const elapsed = now - state.lastCheckedAt;
 
@@ -379,7 +366,6 @@ export async function runUpdateCheck(check: UpdateCheck): Promise<void> {
 			return;
 		}
 
-		// ── Network check: fetch latest version ──────────────────
 		const latestVersion = lookup
 			? await lookUpLatestVersion(lookup, timeoutMs, signal)
 			: await fetchLatestVersion(packageName, registryUrl, timeoutMs, signal);
@@ -393,16 +379,13 @@ export async function runUpdateCheck(check: UpdateCheck): Promise<void> {
 			return;
 		}
 
-		// ── Persist fetched version and timestamp ─────────────────
 		const nextState: UpdateNotifierState = {
 			...state,
 			lastCheckedAt: now,
 			latestVersion,
 		};
 
-		// ── Emit notice if newer and not already notified ─────────
-		// `finally` records the check even when an `updateCommand` callback
-		// throws, so a broken callback cannot force a refetch on every run.
+		// Record even a failed callback so it cannot force a refetch on every run.
 		let notified = false;
 		try {
 			notified = notify(latestVersion);
@@ -415,10 +398,6 @@ export async function runUpdateCheck(check: UpdateCheck): Promise<void> {
 		// Registry, cache, and notification failures must not fail the completed command.
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal — Update notice output
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Emits a styled, boxed update notice to stderr.

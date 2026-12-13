@@ -60,10 +60,10 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| Lock           | For                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------- |
-| `fileLock()`   | Files shared by multiple processes, such as config files. Stuck locks are taken over. |
-| `strictLock()` | Private files that must never lose an update, such as credentials.                    |
+| Lock           | For                                                                |
+| -------------- | ------------------------------------------------------------------ |
+| `fileLock()`   | Files shared by multiple processes, such as config files.          |
+| `strictLock()` | Private files that must never lose an update, such as credentials. |
 
 `lock` accepts only `fileLock()` or `strictLock()` from the same `@crustjs/store` instance (anything else throws `DEFINITION`).
 
@@ -76,16 +76,16 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 ### Concurrency
 
 - On locked stores, `write()`, `update()`, `patch()`, and `reset()` on one file run sequentially in call order across store instances in the same process (`read()` is not queued and always sees a complete file). Do not await a mutation of the same file inside a field validator or schema.
-- Each mutation holds an advisory lock file next to the store file (`<name>.json.lock`, or `<name>.<extension>.lock` with a custom [`format`](#formats)), so concurrent processes preserve every update. With `fileLock()`, locks from exited processes or older than 10 seconds are taken over automatically—a crash race or mutation lasting over 10 seconds can lose an update (though never corrupt the file); use [`strictLock()`](#strict-lock) if that is unacceptable.
+- Each mutation holds a lock next to the file (`<file>.lock`). Both lock types recover only a provably dead owner, never a slow one. Recovery is serialized through `<file>.lock.recover`. On Linux this requires the same machine, boot and PID namespace; on macOS and Windows, the same platform and hostname.
+- Waiters fail with `LOCK` after 40 seconds (configurable with `strictLock({ timeoutMs })`). Check `details.path`, `details.verdict`, `details.owner` and `details.manualStep`. Stop all writers before upgrading: old lock records have no verifiable identity and older writers can still take locks by age.
 - Unlocked stores take no lock and do not wait for one—give every store accessing the same file the same lock. Locking uses lock files (not `flock`) and is tested on local filesystems only.
 
 ### Strict lock
 
-`strictLock()` is for private files that must never lose an update, such as credentials. It enforces four guarantees: safe lock takeover, no symlinked store files, private file ownership/permissions, and safe parent directories.
+`strictLock()` is for private files that must never lose an update, such as credentials. It adds file and directory checks to the shared locking protocol.
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 
-- **Safe lock takeover:** Never taken over by age—only when the owning process is provably dead (same machine, boot, and PID namespace on Linux; same platform and hostname on macOS/Windows). Otherwise waiters retry until `strictLock({ timeoutMs })` (40 seconds by default) and reject with `LOCK`, carrying `details.path`, `details.verdict` (`alive`, `unknown`, or `dead`), `details.owner`, and `details.manualStep`.
 - **Symlink, directory, and file checks:** Symlinked store files fail every operation with `PATH` (`details.reason: "symlink"`). On Unix, an existing directory must be owned by the current user and not writable by group or others (`PATH`, `details.reason: "directory"`; missing directories are created `0700`), and an existing store file being read must be owned by the current user with no group or other permission bits (`PATH`, `details.reason: "file"`, or `{ status: "invalid", error }` from `safeRead()`; `reset()` and `write()` with `pruneUnknown: true` skip reading and still remove/replace it; run `chmod 600` to fix wider modes). Windows has no owner/mode checks.
 - `strictLock()` implies `access: "private"`: combining it with another `access` throws `DEFINITION`, as does a `timeoutMs` that is not a finite number `>= 0`. Every process opening the file must use `strictLock()` or [`strictFile()`](#a-file-of-your-own) (`fileLock()`, `lockedFile()`, and unlocked stores do not preserve strict guarantees).
 
@@ -179,6 +179,6 @@ try {
 }
 ```
 
-`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. `VALIDATION` includes `details.path` and `details.issues` (one entry per invalid field, or `path: ""` when serialized output exceeds 16 MiB). Strict-lock refusals report `PATH` with `details.reason` set to `"symlink"`, `"directory"`, or `"file"`; `LOCK` indicates a strict lock timeout.
+`CrustStoreError.code` is `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION`, or `LOCK`; `.is(code)` narrows `details`. `VALIDATION` includes `details.path` and `details.issues` (one entry per invalid field, or `path: ""` when serialized output exceeds 16 MiB). Strict-lock refusals report `PATH` with `details.reason` set to `"symlink"`, `"directory"`, or `"file"`; `LOCK` indicates a lock timeout.
 
 Store has no encryption, migrations, or synchronous methods. The package entry points, [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) and [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts), list every export.

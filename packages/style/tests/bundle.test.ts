@@ -1,11 +1,38 @@
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-import { describe, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
+import { widthCorpus } from "../src/string-width.corpus.ts";
 
-// The shipped artifact: one module, so only statement-level tree-shaking applies.
-const styleEntry = resolve(import.meta.dirname, "../dist/index.js");
+function entryFor(target: "bun" | "node") {
+	const url = execFileSync(
+		target,
+		["--input-type=module", "-e", 'console.log(import.meta.resolve("@crustjs/style"))'],
+		{ cwd: import.meta.dirname, encoding: "utf8", timeout: 10_000 },
+	);
+	return fileURLToPath(url.trim());
+}
+
+const styleEntry = entryFor("bun");
+
+it.each(["bun", "node"] as const)("ships only the %s width implementation", (target) => {
+	const entry = target === "bun" ? styleEntry : entryFor(target);
+	const { path } = bundleBudget({
+		name: "terminal width",
+		source: `import { stringWidth, table } from ${JSON.stringify(entry)};
+			const inputs = ${JSON.stringify(widthCorpus.map(([, input]) => input))};
+			console.log(JSON.stringify([inputs.map(stringWidth), table(["x"], [["表"]])]));`,
+		target,
+		absent: target === "bun" ? ["Intl.Segmenter", "Emoji_Presentation"] : ["Bun.stringWidth"],
+	});
+	const result = execFileSync(target, [path], { encoding: "utf8", timeout: 10_000 });
+	expect(JSON.parse(result)).toEqual([
+		widthCorpus.map(([, , expected]) => expected),
+		"| x  |\n|----|\n| 表 |",
+	]);
+});
 
 describe("bare colour exports", () => {
 	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.

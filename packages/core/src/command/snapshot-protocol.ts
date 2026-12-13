@@ -98,7 +98,6 @@ export async function writeSnapshotProtocol(
 					owners.set(key, { id: extension.id, path });
 					return { path, content: file.content };
 				});
-				// ponytail: in-memory files; stream if an extension ever ships large binaries
 				for (const file of files) {
 					const target = pathModule.join(buildOutDir, file.path);
 					await mkdir(pathModule.dirname(target), { recursive: true });

@@ -1,26 +1,8 @@
 import { fishSingleQuote, toShellIdent } from "../escape.ts";
+import { booleanShorts } from "../spec.ts";
 import type { CompletionCommand } from "../spec.ts";
 
-/**
- * Static fish completion script renderer.
- *
- * Strategy: emit declarative `complete -c <bin>` rules — one per
- * subcommand candidate, one per flag of every reachable command. Fish
- * accumulates rules into an in-memory table at `source` time and consults
- * them on every TAB; there's no entry-point function and no shell state to
- * manage, and the only subprocess is `<bin> __complete` for a `complete`
- * function's values.
- *
- * **Subcommand routing.** We emit a single routing helper per script —
- * `__<ident>_path_at_arg` — that walks `commandline -opc` left-to-right,
- * skips flags (plus the separate value of a flag that takes one at the
- * current routing depth, decided by `__<ident>_takes_value`), and verifies that
- * each consumed positional matches the expected canonical-or-alias set
- * for its depth in order. After `--` nothing routes and every token is a
- * positional, as in Core; fish itself stops offering options there. This replaces the stock
- * `__fish_seen_subcommand_from` chain (which is order-insensitive and
- * misroutes when the same name appears at different depths).
- */
+// Fish’s __fish_seen_subcommand_from ignores order, so repeated names need a path-aware predicate.
 
 /** Build the space-joined spelling list for a command (canonical + aliases). */
 function spellingsOf(node: CompletionCommand): string {
@@ -343,14 +325,7 @@ function emitFlagScopeHelpers(ident: string, spec: CompletionCommand): Array<str
 			["value", ...route],
 			node.flags.flatMap((flag) => (flag.takesValue ? flag.spellings : [])),
 		);
-		emitBranch(
-			["bool", ...route],
-			// Core matches bundle characters against every spelling, so
-			// one-character canonical names and aliases count as shorts.
-			node.flags.flatMap((flag) =>
-				flag.takesValue ? [] : flag.spellings.filter((spelling) => !spelling.startsWith("--")),
-			),
-		);
+		emitBranch(["bool", ...route], booleanShorts(node));
 		for (const sub of node.subCommands) {
 			visit(sub, [...route, sub.name]);
 		}

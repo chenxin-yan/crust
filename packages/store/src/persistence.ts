@@ -1,11 +1,6 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — JSON persistence primitives
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { FileHandle } from "node:fs/promises";
 
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
 import { CrustStoreError } from "./errors.ts";
 import type { IOErrorDetails } from "./errors.ts";
@@ -15,10 +10,6 @@ import type { StoreFileObject, StoreFormat } from "./types.ts";
 function isFileObject(value: unknown): value is StoreFileObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// WriteJsonOptions — File/directory permission control
-// ────────────────────────────────────────────────────────────────────────────
 
 /** Permission options for {@link writeJson}. */
 export interface WriteJsonOptions {
@@ -52,10 +43,6 @@ export interface WriteJsonOptions {
 	 */
 	keepOwner?: boolean | undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// readJson — Async JSON file read + parse
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * The largest store file read or written. A store file may be one the user or another program
@@ -351,34 +338,9 @@ async function entryStats(filePath: string, operation: IOErrorDetails["operation
 	}
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// writeJson — Atomic JSON file write (temp file + rename)
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
- * Atomically writes JSON text to disk using a temp-file-and-rename strategy.
- *
- * Steps:
- * 1. Creates the parent directory if it does not exist.
- * 2. Writes the text to a temporary file in the same directory and
- *    flushes it to disk (`fsync`), so a crash after the rename cannot leave an
- *    empty or partial file in place. On POSIX the temp file gets the replaced
- *    file's owner and, unless `fileMode` is set, its mode.
- * 3. Renames the temp file to the target path (atomic on local filesystems).
- *    On Windows, a rename blocked by another program's open handle (`EPERM`,
- *    `EACCES`, `EBUSY`) is retried for up to 2 seconds.
- * 4. On POSIX, flushes the directory (`fsync`), so the rename survives a power loss.
- *    Windows has no directory flush.
- *
- * The temp file is created exclusively (`wx`).
- *
- * If any step fails, the function cleans up the temp file (best-effort) and
- * throws a `CrustStoreError` with `IO` code.
- *
- * @param filePath - Absolute path to the target JSON store file.
- * @param json - The serialized document to persist.
- * @param options - Optional file/directory permission bits ({@link WriteJsonOptions}).
- * @throws {CrustStoreError} `IO` on filesystem write failures.
+ * Write and sync a sibling temporary file before renaming it over the destination.
+ * A directory-sync failure after the rename can report an error despite visible new data.
  */
 export async function writeJson(
 	filePath: string,
@@ -559,10 +521,6 @@ async function commit(tempPath: string, filePath: string): Promise<void> {
 	return whileBusy(() => rename(tempPath, filePath));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// deleteJson — Store file deletion
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Deletes a persisted store file from disk.
  *
@@ -590,26 +548,6 @@ export async function deleteJson(filePath: string): Promise<void> {
 	await syncDirectory(filePath, "delete");
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// withFileLock — Cross-process advisory lock
-// ────────────────────────────────────────────────────────────────────────────
-
-/** A lock older than this was left behind: a mutation takes milliseconds. */
-const STALE_LOCK_MS = 10_000;
-
-/** Options for {@link withFileLock}. */
-export interface FileLockOptions {
-	/**
-	 * `"write"` creates a missing parent directory to hold the lock; `"delete"` finds no file to
-	 * delete there and returns without running `fn`.
-	 */
-	readonly operation: "write" | "delete";
-	/** Applied when acquiring the lock creates the parent directory, as in {@link writeJson}. */
-	readonly directoryMode?: number | undefined;
-	/** Stops waiting for the lock: rejects with `signal.reason`. Not observed once the lock is held. */
-	readonly signal?: AbortSignal | undefined;
-}
-
 /** Whether a process with `pid` exists; `unknown` when the probe fails for another reason. */
 export function probeProcess(pid: number): "exists" | "gone" | "unknown" {
 	try {
@@ -627,9 +565,7 @@ export function probeProcess(pid: number): "exists" | "gone" | "unknown" {
 	}
 }
 
-// On Windows a create or delete that races another process's delete of the same file fails with
-// an access error. TODO: Bun reports the delete's EPERM as EFAULT; drop EFAULT here once
-// https://github.com/oven-sh/bun/issues/48811 is fixed.
+// Bun reports Windows delete contention as EFAULT instead of EPERM (oven-sh/bun#48811).
 export const isWindowsContention = (err: unknown): boolean =>
 	isWindows() && isErrnoException(err) && (err.code === "EFAULT" || BUSY_CODES.has(err.code ?? ""));
 
@@ -638,13 +574,12 @@ export const isWindowsContention = (err: unknown): boolean =>
  *
  * @returns `false` when the file already exists.
  * @throws The error of the create; or, after removing the file this call created, of writing or
- *   closing it. With `onWriteError`, a failed write goes to it instead and the lock is kept.
+ *   closing it.
  */
 export async function createLockFile(
 	path: string,
 	content: string,
-	mode: number | undefined,
-	onWriteError?: (error: unknown) => void,
+	mode: number,
 ): Promise<boolean> {
 	const { open, rm } = process.getBuiltinModule("node:fs/promises");
 	let handle;
@@ -657,14 +592,7 @@ export async function createLockFile(
 		throw error;
 	}
 	try {
-		try {
-			await handle.writeFile(content);
-		} catch (error: unknown) {
-			if (onWriteError === undefined) {
-				throw error;
-			}
-			onWriteError(error);
-		}
+		await handle.writeFile(content);
 		await handle.close();
 	} catch (error: unknown) {
 		await handle.close().catch(() => {});
@@ -704,177 +632,4 @@ export async function releaseLockFile(
 		await process.getBuiltinModule("node:timers/promises").setTimeout(10);
 	}
 	throw error;
-}
-
-/**
- * The pid a lock file names, or `undefined` when it has none: not a regular file, not yet written,
- * or another host's.
- *
- * @throws The error of reading the file.
- */
-async function lockPid(lockPath: string): Promise<number | undefined> {
-	const fs = process.getBuiltinModule("node:fs/promises");
-	// A lock is a file of its own: a link or a device at the path, as a cloned folder can hold, is not read.
-	if (!(await fs.lstat(lockPath)).isFile()) {
-		return undefined;
-	}
-	const text = await fs.readFile(lockPath, "utf8");
-	try {
-		const owner = parseJsonText(text);
-		// A pid only identifies a process on the host that wrote it.
-		return isJsonObject(owner) &&
-			owner.host === process.getBuiltinModule("node:os").hostname() &&
-			typeof owner.pid === "number"
-			? owner.pid
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** {@link lockPid}, `undefined` when the file cannot be read either. */
-const readLockPid = (lockPath: string): Promise<number | undefined> =>
-	lockPid(lockPath).catch(() => undefined);
-
-/** Whether the lock was left behind: its process is gone, or it is older than {@link STALE_LOCK_MS}. */
-async function isStaleLock(lockPath: string): Promise<boolean> {
-	const pid = await readLockPid(lockPath);
-	// The owner may have released the lock and exited since that read, and the path may now hold
-	// a successor's lock: only a lock that still names the dead process was left behind.
-	if (
-		pid !== undefined &&
-		probeProcess(pid) !== "exists" &&
-		(await readLockPid(lockPath)) === pid
-	) {
-		return true;
-	}
-	return process
-		.getBuiltinModule("node:fs/promises")
-		.lstat(lockPath)
-		.then(
-			(lock) => Date.now() - lock.mtimeMs > STALE_LOCK_MS,
-			() => false,
-		);
-}
-
-/**
- * Runs `fn` while holding `<filePath>.lock`, an advisory lock shared by every
- * process that uses this function on the same file. A store with a `fileLock` holds it
- * around each mutation of its file. It does not reenter: `fn` must not take it again.
- *
- * The lock file is created exclusively (`wx`) and holds the owner's pid and host.
- * Waiters retry with a growing, jittered delay and remove a lock whose process
- * is gone or that is older than 10 seconds. After `fn` settles the lock is removed,
- * unless a takeover has put another process's lock at the path.
- *
- * shortcut: checking a lock and removing it are two steps, so two waiters that find the
- * same abandoned lock at the same instant can both take it, and a mutation running past
- * 10 seconds loses its lock; either costs lost updates, never a corrupt file. A store that
- * cannot accept that takes a `strictLock`, which locks with `withLock` instead.
- *
- * `filePath` must be absolute, like a store's `dirPath`: a relative one would follow the working
- * directory while the call waits.
- *
- * @throws {CrustStoreError} `PATH` when `filePath` is not absolute.
- * @throws {CrustStoreError} `IO` when the lock file cannot be created or an abandoned one removed.
- */
-export async function withFileLock<T>(
-	filePath: string,
-	fn: () => Promise<T>,
-	options: FileLockOptions & { readonly operation: "write" },
-): Promise<T>;
-export async function withFileLock(
-	filePath: string,
-	fn: () => Promise<void>,
-	options: FileLockOptions & { readonly operation: "delete" },
-): Promise<void>;
-export async function withFileLock<T>(
-	filePath: string,
-	fn: () => Promise<T>,
-	options: FileLockOptions,
-): Promise<T | undefined> {
-	// The host's rule, since the path is opened here: `C:/state.json` is relative outside Windows.
-	if (!process.getBuiltinModule("node:path").isAbsolute(filePath)) {
-		throw new CrustStoreError("PATH", "filePath must be an absolute path", { path: filePath });
-	}
-	const { rm } = process.getBuiltinModule("node:fs/promises");
-	const lockPath = `${filePath}.lock`;
-	const lockError = (err: unknown) =>
-		new CrustStoreError(
-			"IO",
-			`Failed to lock store file: ${filePath}`,
-			{ path: filePath, operation: options.operation },
-			err,
-		);
-	// Before the lock exists, so a failure here leaves nothing to clean up.
-	let owner: string;
-	try {
-		const host = process.getBuiltinModule("node:os").hostname();
-		owner = JSON.stringify({ pid: process.pid, host });
-	} catch (error: unknown) {
-		throw lockError(error);
-	}
-	// Windows contention lasts until it outlasts a stale lock.
-	let refusedSince: number | undefined;
-	const isContention = (err: unknown): boolean => {
-		if (!isWindowsContention(err)) {
-			return false;
-		}
-		refusedSince ??= Date.now();
-		return Date.now() - refusedSince < STALE_LOCK_MS;
-	};
-	// An unnamed lock of ours is only taken over by age, so it is still ours to remove.
-	let named = true;
-	for (let delay = 1; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS)) {
-		options.signal?.throwIfAborted();
-		try {
-			// Creating the file took the lock; one without an owner is only recovered by age.
-			if (
-				await createLockFile(lockPath, owner, undefined, () => {
-					named = false;
-				})
-			) {
-				break;
-			}
-		} catch (error: unknown) {
-			if (isErrnoException(error) && error.code === "ENOENT") {
-				// No directory means no store file: the delete is complete. Running `fn` now would run it
-				// unlocked, after another process may have created the store.
-				if (options.operation === "delete") {
-					return undefined;
-				}
-				await ensureDirectory(filePath, options.directoryMode);
-				continue;
-			}
-			if (!isContention(error)) {
-				throw lockError(error);
-			}
-		}
-		const removed =
-			(await isStaleLock(lockPath)) &&
-			(await rm(lockPath, { force: true }).then(
-				() => true,
-				(error: unknown) => {
-					if (!isContention(error)) {
-						throw lockError(error);
-					}
-					return false;
-				},
-			));
-		if (!removed) {
-			await abortableSleep(delay * (1 + Math.random()), options.signal);
-		}
-	}
-	try {
-		return await fn();
-	} finally {
-		// After a takeover the path may hold another process's lock: remove only our own. A lock
-		// left behind stalls this process's next mutation for 10 seconds. An unnamed one is removed
-		// once, unchecked: a later try could remove a successor's lock.
-		await (
-			named
-				? releaseLockFile(lockPath, async (path) => (await lockPid(path)) === process.pid)
-				: rm(lockPath, { force: true })
-		).catch(() => {});
-	}
 }

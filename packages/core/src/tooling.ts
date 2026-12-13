@@ -1,12 +1,4 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/core/tooling — shared tooling models and utilities
-//
-// Crust.snapshot() is the supported in-process Command Snapshot API. The
-// package root is for invocation-time authoring; this subpath owns build- and
-// render-time helpers, the lockstep first-party subprocess protocol, the
-// conversion of one declared value for first-party packages that take values without argv,
-// and the mapping between a command and its flat JSON input.
-// ────────────────────────────────────────────────────────────────────────────
+// Build and rendering helpers live off the invocation path.
 
 export { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 export { builtEntryName, SNAPSHOT_PATH_ENV } from "./command/execute-invocation.ts";

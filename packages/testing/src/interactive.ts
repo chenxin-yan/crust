@@ -68,7 +68,7 @@ export interface InteractiveRun {
  * Run `argv` through `app.execute()` on a fake terminal: prompts and `stderr` draw on it and read
  * keys from it, and `stdout` is captured apart, as a pipe. `options.env` and `options.cwd`
  * replace the process's until `done` settles, and captured text is plain unless `options.raw`
- * is set. Throws for `env` or `cwd` while another run is active. `options.provide` replaces the
+ * is set. Throws on concurrent environment or cwd overrides. `options.provide` replaces the
  * same-name Contexts for the run, wherever they are provided.
  */
 export function runInteractive(

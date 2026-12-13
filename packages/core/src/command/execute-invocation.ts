@@ -81,25 +81,19 @@ export async function executeInvocation(
 	options: ExecuteOptions | undefined,
 ): Promise<number> {
 	const { node, materialize: materializeCommandDefinition } = app;
-	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`
-	// arrives as `--x` (https://github.com/oven-sh/bun/issues/13984). Crust cannot recover it here;
-	// guide/arguments-and-flags.mdx documents the `-- --` workaround. Drop that callout once fixed.
-	// Copied now: dispatch reads it, and an `onError` fallback reads it again after awaits.
+	// Dispatch and onError must see the same argv across awaits.
 	const argv = options?.argv ? [...options.argv] : process.argv.slice(2);
 	const stdoutSink = options?.io?.stdout ?? processOutput(1);
 	const stderr = outputStream(options?.io?.stderr ?? processOutput(2));
-	// One controller per invocation so SIGINT, SIGTERM and a caller signal share `ctx.signal`.
 	const controller = new AbortController();
 	const signal = options?.signal
 		? AbortSignal.any([options.signal, controller.signal])
 		: controller.signal;
-	// Tested by the `if` itself: `crust build` defines `__CRUST_BUILT__` as `true`, the test folds
-	// to `false`, and a bundler drops the branch with its import. Through a variable, esbuild keeps it.
+	// Inline the check so esbuild can drop the snapshot import in built CLIs.
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		const snapshotPath = process.env[SNAPSHOT_PATH_ENV];
 		if (snapshotPath) {
 			try {
-				// Build-only (crust build sets the path), so every other run skips loading it.
 				const { writeSnapshotProtocol } = await import("./snapshot-protocol.ts");
 				await writeSnapshotProtocol(node, snapshotPath, materializeCommandDefinition);
 			} catch (error) {
@@ -260,7 +254,12 @@ export async function executeInvocation(
 				await renderFailure(error, extensionContext);
 			}
 		} finally {
-			await input.close();
+			try {
+				await input.close();
+			} catch (error) {
+				exitCode ||= 1;
+				renderCleanupFailure(error, output, "Cleanup failed");
+			}
 			// After I/O the first immediate can run in the same turn. Keep the listeners through
 			// the next poll so a signal queued during synchronous work can reach them.
 			// The module's timer, not the global: a test's fake `setImmediate` never fires.

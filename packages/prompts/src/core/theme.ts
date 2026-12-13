@@ -1,15 +1,7 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Theme — Default theme and resolution for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import { bold, createPlainStyle, cyan, dim, green, red } from "@crustjs/style";
 import type { PlainStyle } from "@crustjs/style";
 
 import type { PromptTheme } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Default Theme
-// ────────────────────────────────────────────────────────────────────────────
 
 function themeFromStyle(
 	s: Pick<PlainStyle, "bold" | "cyan" | "dim" | "green" | "red">,

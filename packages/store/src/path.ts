@@ -1,14 +1,6 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — Cross-platform path resolution for config/data/state/cache
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { posix } from "node:path";
 
 import { CrustStoreError } from "./errors.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Platform environment — injectable for testing
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Encapsulates runtime environment values needed for path resolution.
@@ -37,10 +29,6 @@ function getRuntimeEnv(): PlatformEnv {
 		homedir: process.getBuiltinModule("node:os").homedir(),
 	};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Path validation helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 function validateNonEmpty(value: string, field: "appName" | "name" | "dirPath"): void {
 	if (!value.trim()) {
@@ -91,10 +79,6 @@ function validateDirPath(value: string): void {
 		throw new CrustStoreError("PATH", "dirPath must be an absolute path", { path: value });
 	}
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal: platform directory resolver
-// ────────────────────────────────────────────────────────────────────────────
 
 const DIRECTORY_CONFIG = {
 	config: {
@@ -164,10 +148,6 @@ function resolvePlatformDir(
 	return hostPathModule.join(env.homedir, ...fallback, appName, ...suffix);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// configDir — Platform-standard config directory
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Resolves the platform-standard config directory for the given app.
  *
@@ -183,24 +163,10 @@ function resolvePlatformDir(
  * @returns Absolute path to the app's config directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
  *   or the default location needs a home directory that is not an absolute path.
- *
- * @example
- * ```ts
- * import { configDir } from "@crustjs/store";
- *
- * const dir = configDir("my-cli");
- * // → "/home/user/.config/my-cli" (Linux)
- * // → "/Users/user/.config/my-cli" (macOS)
- * // → "C:\\Users\\user\\AppData\\Roaming\\my-cli" (Windows)
- * ```
  */
 export function configDir(appName: string, env?: PlatformEnv): string {
 	return resolvePlatformDir("config", appName, env);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// dataDir — Platform-standard data directory
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Resolves the platform-standard data directory for the given app.
@@ -217,24 +183,10 @@ export function configDir(appName: string, env?: PlatformEnv): string {
  * @returns Absolute path to the app's data directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
  *   or the default location needs a home directory that is not an absolute path.
- *
- * @example
- * ```ts
- * import { dataDir } from "@crustjs/store";
- *
- * const dir = dataDir("my-cli");
- * // → "/home/user/.local/share/my-cli" (Linux)
- * // → "/Users/user/.local/share/my-cli" (macOS)
- * // → "C:\\Users\\user\\AppData\\Local\\my-cli\\Data" (Windows)
- * ```
  */
 export function dataDir(appName: string, env?: PlatformEnv): string {
 	return resolvePlatformDir("data", appName, env);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// stateDir — Platform-standard state directory
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Resolves the platform-standard state directory for the given app.
@@ -251,24 +203,10 @@ export function dataDir(appName: string, env?: PlatformEnv): string {
  * @returns Absolute path to the app's state directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
  *   or the default location needs a home directory that is not an absolute path.
- *
- * @example
- * ```ts
- * import { stateDir } from "@crustjs/store";
- *
- * const dir = stateDir("my-cli");
- * // → "/home/user/.local/state/my-cli" (Linux)
- * // → "/Users/user/.local/state/my-cli" (macOS)
- * // → "C:\\Users\\user\\AppData\\Local\\my-cli\\State" (Windows)
- * ```
  */
 export function stateDir(appName: string, env?: PlatformEnv): string {
 	return resolvePlatformDir("state", appName, env);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// cacheDir — Platform-standard cache directory
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Resolves the platform-standard cache directory for the given app.
@@ -285,24 +223,10 @@ export function stateDir(appName: string, env?: PlatformEnv): string {
  * @returns Absolute path to the app's cache directory.
  * @throws {CrustStoreError} `PATH` if `appName` is invalid, the platform is unsupported,
  *   or the default location needs a home directory that is not an absolute path.
- *
- * @example
- * ```ts
- * import { cacheDir } from "@crustjs/store";
- *
- * const dir = cacheDir("my-cli");
- * // → "/home/user/.cache/my-cli" (Linux)
- * // → "/Users/user/.cache/my-cli" (macOS)
- * // → "C:\\Users\\user\\AppData\\Local\\my-cli\\Cache" (Windows)
- * ```
  */
 export function cacheDir(appName: string, env?: PlatformEnv): string {
 	return resolvePlatformDir("cache", appName, env);
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// resolveStorePath — Internal file path construction
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Constructs the absolute store file path from a directory and store name.
@@ -337,8 +261,7 @@ export function resolveStorePath(dirPath: string, name: string, extension = "jso
 			path: fileName,
 		});
 	}
-	// A lock writers remove when old, or a `.recover` file that blocks a strict lock's recovery. Case
-	// is ignored on Windows and macOS; Windows also drops trailing dots and spaces.
+	// Reserve both lock names across case-insensitive filesystems and Windows normalization.
 	if ((windows ? /\.lock(?:\.recover)?[. ]*$/i : /\.lock(?:\.recover)?$/i).test(fileName)) {
 		throw new CrustStoreError(
 			"PATH",

@@ -1,17 +1,9 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Renderer — Core terminal rendering engine for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import { stringWidth } from "@crustjs/style";
 import { getTerminalIO, getTerminalSignal, isCI, isTerminal } from "@crustjs/utils/terminal";
 import type { TerminalIO, TerminalInput, TerminalOutput } from "@crustjs/utils/terminal";
 
 import { defaultThemeFor } from "./theme.ts";
 import type { PartialPromptTheme, PromptTheme } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
 
 export type { TerminalInput, TerminalIO, TerminalOutput } from "@crustjs/utils/terminal";
 export { withTerminalIO } from "@crustjs/utils/terminal";
@@ -43,11 +35,8 @@ export interface KeypressEvent {
 	readonly char: string;
 	/** Key name (e.g., "return", "backspace", "up", "down", "left", "right", "tab") */
 	readonly name: string;
-	/** Whether Ctrl was held */
 	readonly ctrl: boolean;
-	/** Whether Meta/Alt was held */
 	readonly meta: boolean;
-	/** Whether Shift was held */
 	readonly shift: boolean;
 }
 
@@ -67,16 +56,7 @@ export interface SubmitResult<T> {
 /**
  * Create a submit result to resolve the prompt with the given value.
  *
- * @param value - The value to resolve the prompt with
  * @returns A submit action object
- *
- * @example
- * ```ts
- * handleKey: (key, state) => {
- *   if (key.name === "return") return submit(state.value);
- *   return { ...state, value: state.value + key.char };
- * }
- * ```
  */
 export function submit<T>(value: T): SubmitResult<T> {
 	return { [SUBMIT]: value };
@@ -118,10 +98,6 @@ export interface PromptConfig<S, T> {
 	readonly renderCancelled?: ((state: S, theme: PromptTheme) => string) | undefined;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Stream guards
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Tracks active prompts so a stream can only drive one prompt at a time. */
 const activeInputs = new WeakSet<TerminalInput>();
 /** Tracks active outputs — concurrent frames on one stream would erase each other. */
@@ -134,10 +110,6 @@ type KeyInfo = { name?: string; ctrl?: boolean; meta?: boolean; shift?: boolean 
  * the next prompt on the same input: the decoder emits a whole chunk before any is handled.
  */
 const typedAhead = new WeakMap<TerminalInput, Array<RawKey>>();
-
-// ────────────────────────────────────────────────────────────────────────────
-// ANSI escape sequences
-// ────────────────────────────────────────────────────────────────────────────
 
 const ESC = "\u001B[";
 const HIDE_CURSOR = `${ESC}?25l`;
@@ -185,8 +157,6 @@ function isResizable(output: TerminalOutput): output is ResizableOutput {
  * Each logical line (split by `\n`) may wrap across multiple physical
  * lines when its visible width exceeds the terminal columns.
  *
- * @param content - The rendered string (may contain ANSI escapes and newlines)
- * @param columns - Terminal width in columns
  * @returns Number of physical lines the content occupies
  */
 function physicalLineCount(content: string, columns: number): number {
@@ -215,10 +185,6 @@ function physicalLineCount(content: string, columns: number): number {
 	}
 	return count;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// TTY detection
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Error thrown when a prompt requires an interactive TTY but none is available.
@@ -258,10 +224,6 @@ export function canPrompt(io?: TerminalIO): boolean {
 	return !isCI() || (input !== undefined && input !== process.stdin);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Core prompt runner
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Check if a handleKey result is a submit action.
  */
@@ -270,44 +232,9 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
 }
 
 /**
- * Run an interactive prompt with the given configuration.
- *
- * Manages the full terminal lifecycle:
- * 1. Asserts a prompt can ask here ({@link canPrompt})
- * 2. Enables raw mode and hides cursor
- * 3. Renders initial state
- * 4. Listens for keypress events, delegating to `handleKey`
- * 5. Re-renders on state changes
- * 6. On submit, renders final state, cleans up, and resolves
- *
- * Input and output resolve from explicit IO, the ambient terminal scope,
- * then `process.stdin` / `process.stderr`, keeping stdout clean by default.
- * The `signal` resolves from explicit IO, then the ambient scope, which inside a
- * Crust command is the invocation's signal. When it aborts, the prompt restores
- * the terminal and rejects with `signal.reason`.
- *
- * @param config - Prompt configuration (render, handleKey, initialState, theme)
- * @param io - Optional input/output streams and cancellation signal, resolved per field.
- * @returns Promise resolving to the user's submitted value
- * @throws {NonInteractiveError} when {@link canPrompt} is `false`
- * @throws `DOMException` named `AbortError` on Ctrl+C or Ctrl+D, or when the input ends or closes
- * @throws the input's error when it fails
- * @throws `signal.reason` when the signal is or becomes aborted
- * @throws `SuppressedError` when a started prompt ends with one of these, or an error its
- *   `render` or `handleKey` threw, and drawing the cancelled frame or restoring the terminal
- *   then throws too: `error` is that failure and `suppressed` the error it ended with
- *
- * @example
- * ```ts
- * const value = await runPrompt({
- *   initialState: { value: "" },
- *   render: (state, theme) => `${theme.prefix("?")} Enter value: ${state.value}`,
- *   handleKey: (key, state) => {
- *     if (key.name === "return") return submit(state.value);
- *     return { ...state, value: state.value + key.char };
- *   },
- * });
- * ```
+ * Resolve IO per field: explicit, ambient, then process stdin/stderr.
+ * Restore the terminal before rejecting with the abort reason, input error or an
+ * AbortError on EOF, Ctrl+C or Ctrl+D. A cleanup failure suppresses the original error.
  */
 export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Promise<T> {
 	const { render, handleKey, initialState, renderSubmitted, renderCancelled } = config;
@@ -341,7 +268,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		let isCleanedUp = false;
 		let rawModeEnabled = false;
 
-		// ── Cleanup helper ──────────────────────────────────────────────
 		function cleanup(): void {
 			if (isCleanedUp) {
 				return;
@@ -376,11 +302,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			reject(error);
 		}
 
-		// ── Render helper ───────────────────────────────────────────────
 		function renderFrame(content: string): void {
 			const columns = output.columns || 80;
 
-			// Erase previous frame
 			if (prevLineCount > 0) {
 				// Column 1, up to the frame's first row, then clear to the end of the screen.
 				output.write(`${ESC}1G`);
@@ -404,9 +328,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			scheduleRender();
 		}
 
-		// ── Keypress handler ────────────────────────────────────────────
-		// Serialize keypress processing to prevent race conditions when
-		// multiple events arrive rapidly (e.g., pasting text).
+		// Serialize pasted keystrokes so asynchronous handlers cannot race.
 		let processing: Promise<unknown> = Promise.resolve();
 
 		// Debounce rendering: when multiple keypresses arrive in the same
@@ -544,7 +466,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 					// Submit must render immediately — cancel any pending render
 					flushRender();
 					const value = result[SUBMIT];
-					// Render final submitted state
 					if (renderSubmitted) {
 						renderFrame(renderSubmitted(state, value, theme));
 					}
@@ -565,7 +486,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 		}
 
-		// ── Initialize ──────────────────────────────────────────────────
 		try {
 			process.getBuiltinModule("node:readline").emitKeypressEvents(stdin);
 			if (stdin.setRawMode) {

@@ -17,13 +17,6 @@ import type { StandardSchema } from "effect";
  * @param schema - An Effect schema whose decoding requires no service
  * @param options - The options of `Schema.toStandardSchemaV1`: issue-message hooks and parse options
  * @returns A copy of the schema, with `~standard.validate` and `~standard.jsonSchema`
- *
- * @example
- * ```ts
- * const Status = Schema.Struct({ id: Schema.Finite, state: Schema.Literals(["up", "down"]) });
- *
- * new Crust("status").output(standardSchema(Status)).action(() => ({ id: 1, state: "up" }));
- * ```
  */
 export function standardSchema<S extends Schema.ConstraintDecoder<unknown>>(
 	schema: S,

@@ -5,10 +5,6 @@ import { filter } from "./filter.ts";
 import type { FilterOptions } from "./filter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default value cursor positioning
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — default value", () => {
 	it("sets initial cursor to matching default value", async () => {
 		const prompt = renderPrompt(filter, {
@@ -18,17 +14,12 @@ describe("filter — default value", () => {
 		});
 
 		await tick();
-		// Submit immediately — should select "Rust" (cursor at matching index)
 		prompt.keys("return");
 
 		const result = await prompt.answer;
 		expect(result).toBe("Rust");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Filtering behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — typing filters the list", () => {
 	it("typing a character filters the results", async () => {
@@ -41,7 +32,6 @@ describe("filter — typing filters the list", () => {
 		prompt.type("py");
 		await tick();
 
-		// "Python" should be visible, "Go" should not
 		expect(prompt.screen()).toContain("Python");
 		expect(prompt.screen()).not.toContain("Go");
 
@@ -68,10 +58,6 @@ describe("filter — typing filters the list", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Navigation
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — navigation", () => {
 	it("wraps to last item when moving up from first", async () => {
 		const prompt = renderPrompt(filter, {
@@ -89,10 +75,6 @@ describe("filter — navigation", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Text editing in query
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — query editing", () => {
 	it("inserts typed text at the query cursor after moving left", async () => {
 		const prompt = renderPrompt(filter, {
@@ -106,10 +88,6 @@ describe("filter — query editing", () => {
 		expect(await prompt.answer).toBe("abc");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — rendering", () => {
 	it("renders placeholder when query is empty", async () => {
@@ -153,10 +131,6 @@ describe("filter — rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Viewport scrolling
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — viewport scrolling", () => {
 	it("scrolls down when navigating past visible items", async () => {
 		const choices = Array.from({ length: 10 }, (_, i) => `item-${i}`);
@@ -178,10 +152,6 @@ describe("filter — viewport scrolling", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(filter, {
@@ -200,10 +170,6 @@ describe("filter — no message", () => {
 		expect(prompt.screen()).not.toContain("undefined");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
 	// No explicit type arg: pins that generic pass-through wrappers still

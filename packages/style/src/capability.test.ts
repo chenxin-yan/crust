@@ -12,10 +12,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-// ────────────────────────────────────────────────────────────────────────────
-// resolveColorDepth — depth-tier resolution
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("resolveColorDepth", () => {
 	it("does not read process.stdout when isTTY is overridden", () => {
 		const stdout = vi.spyOn(process, "stdout", "get");

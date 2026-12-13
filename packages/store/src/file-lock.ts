@@ -1,11 +1,7 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — The advisory and the strict lock, for a store and for a whole file
-// ────────────────────────────────────────────────────────────────────────────
-
 import { isErrnoException } from "@crustjs/utils/error";
 
-import { checkDirectory, checkLockTimeout, withOperationLock } from "./lock.ts";
-import { deleteJson, refuseExposedFile, refuseSymlink, withFileLock } from "./persistence.ts";
+import { checkDirectory, checkLockTimeout, withFileLock, withOperationLock } from "./lock.ts";
+import { deleteJson, refuseExposedFile, refuseSymlink } from "./persistence.ts";
 import type { FileLockRuntime } from "./store-lock.ts";
 
 /** Tail of each store file's mutation queue, shared by every store instance in the process. */
@@ -71,7 +67,6 @@ function lockRuntime(
 	};
 }
 
-/** The advisory lock of `fileLock()` and `lockedFile()`: `<file>.lock`, taken over when stale. */
 export function advisoryRuntime(): FileLockRuntime {
 	return lockRuntime(
 		false,

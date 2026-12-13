@@ -21,10 +21,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { scaffold } from "../src/scaffold.ts";
 import type { ScaffoldOptions } from "../src/types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test Helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 let tempDir: string;
 let copyDir: string;
 let destDir: string;
@@ -75,10 +71,6 @@ function mode(path: string): number {
 function readOutputFile(relativePath: string): string {
 	return readFileSync(join(destDir, relativePath), "utf8");
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Tests
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("scaffold", () => {
 	it("copies files byte for byte, without reading placeholders", async () => {

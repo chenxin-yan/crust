@@ -1,14 +1,5 @@
-// ────────────────────────────────────────────────────────────────────────────
-// ANSI Codes — Open/close escape sequences for modifiers and colors
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * An ANSI style pair consisting of an opening and closing escape sequence.
- *
- * @example
- * ```ts
- * const bold: AnsiPair = { open: "\x1b[1m", close: "\x1b[22m" };
- * ```
  */
 export interface AnsiPair {
 	readonly open: string;

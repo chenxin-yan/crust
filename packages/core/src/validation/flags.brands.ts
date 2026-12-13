@@ -8,10 +8,6 @@ import type {
 	UnknownKeysBrand,
 } from "./shared.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Compile-time validation
-// ────────────────────────────────────────────────────────────────────────────
-
 // Distributive over C: a union of Contexts must yield the union of their owned flags, not
 // a single inference over the whole union (which collapses to {} when one member owns none).
 export type ContextOwnedFlags<C> = C extends unknown

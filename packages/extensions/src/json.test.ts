@@ -602,6 +602,22 @@ describe("json", () => {
 			).toEqual({ stdout: "", stderr: "table row 1\ntable row 2\n", exitCode: 0 });
 		});
 
+		it("bounds fallback text without leaking it on success", async () => {
+			const app = new Crust("app")
+				.extend(json())
+				.flags({ empty: { type: "boolean" } })
+				.output(anything)
+				.action(({ stdout, flags }) => {
+					stdout("first");
+					stdout("x".repeat(1024 * 1024));
+					stdout("last");
+					return flags.empty ? undefined : 1;
+				});
+			expect((await captureExecute(app, ["--json"])).stderr).toBe("");
+			const { stderr } = await captureExecute(app, ["--json", "--empty"]);
+			expect(stderr.slice(0, 40)).toBe("first\n[stdout truncated]\n");
+		});
+
 		it("keeps held bytes as they were written", async () => {
 			const app = new Crust("app")
 				.extend(json())

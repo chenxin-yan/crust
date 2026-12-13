@@ -1,10 +1,4 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Pad — ANSI-safe padding and alignment utilities
-// ────────────────────────────────────────────────────────────────────────────
-//
-// Unlike `String.prototype.padStart` / `padEnd` (which count UTF-16 code
-// units and include ANSI escapes), these measure terminal columns, so escapes
-// are free and CJK/emoji count their real column width.
+// Native padding counts UTF-16 units, not terminal columns.
 
 import { stringWidth } from "./string-width.ts";
 
@@ -19,13 +13,6 @@ import { stringWidth } from "./string-width.ts";
  * @param width - The target visible width.
  * @param fillChar - The character used for padding (default: space).
  * @returns The padded string.
- *
- * @example
- * ```ts
- * padStart("hi", 5);          // "   hi"
- * padStart("hi", 5, ".");     // "...hi"
- * padStart("\x1b[1mhi\x1b[22m", 5); // "   \x1b[1mhi\x1b[22m"
- * ```
  */
 export function padStart(text: string, width: number, fillChar = " "): string {
 	const currentWidth = stringWidth(text);
@@ -47,13 +34,6 @@ export function padStart(text: string, width: number, fillChar = " "): string {
  * @param width - The target visible width.
  * @param fillChar - The character used for padding (default: space).
  * @returns The padded string.
- *
- * @example
- * ```ts
- * padEnd("hi", 5);          // "hi   "
- * padEnd("hi", 5, ".");     // "hi..."
- * padEnd("\x1b[1mhi\x1b[22m", 5); // "\x1b[1mhi\x1b[22m   "
- * ```
  */
 export function padEnd(text: string, width: number, fillChar = " "): string {
 	const currentWidth = stringWidth(text);
@@ -78,13 +58,6 @@ export function padEnd(text: string, width: number, fillChar = " "): string {
  * @param width - The target visible width.
  * @param fillChar - The character used for padding (default: space).
  * @returns The centered string.
- *
- * @example
- * ```ts
- * center("hi", 6);          // "  hi  "
- * center("hi", 7);          // "  hi   "
- * center("\x1b[1mhi\x1b[22m", 6); // "  \x1b[1mhi\x1b[22m  "
- * ```
  */
 export function center(text: string, width: number, fillChar = " "): string {
 	const currentWidth = stringWidth(text);

@@ -83,22 +83,6 @@ export interface DocumentationArg {
 
 /**
  * Presentation-ready view of one flag.
- *
- * @example
- * For `{ output: { type: "string", short: "o", aliases: ["out"] } }`:
- * ```ts
- * {
- *   name: "output",
- *   spellings: ["-o", "--output", "--out"],
- *   short: "o",
- *   aliases: ["out"],
- *   negatable: false,
- *   type: "string",
- *   required: false,
- *   multiple: false,
- *   repeatable: false,
- * }
- * ```
  */
 export interface DocumentationFlag {
 	/** Canonical flag name (the key in the flags definition), e.g. `"output"`. */

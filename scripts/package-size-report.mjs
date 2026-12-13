@@ -26,7 +26,7 @@ import { gzipSync } from "node:zlib";
  * @property {string} [version]
  * @property {boolean} [private]
  * @property {unknown} [bin]
- * @property {Record<string, any>} [exports] Entry targets are paths or condition objects.
+ * @property {Record<string, unknown>} [exports]
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [peerDependencies]
  */
@@ -42,14 +42,7 @@ import { gzipSync } from "node:zlib";
 const [mode, baseRoot, headRoot] = process.argv.slice(2);
 
 const fixturesDir = join(import.meta.dirname, "package-size-fixtures");
-// What `crust build` defines for finished Bun/Node bundles, so build-only
-// branches in core are dead code for the CLI fixture as they are in real apps.
-const finishedBuildDefine = {
-	__CRUST_BUILT__: "true",
-	// The marker a measured base ref older than `__CRUST_BUILT__` reads.
-	// TODO: remove once no compared base predates the release that ships `__CRUST_BUILT__`.
-	"process.env.CRUST_INTERNAL_BUILD": '"1"',
-};
+const finishedBuildDefine = { __CRUST_BUILT__: "true" };
 // Consumer fixtures per package. Packages absent from the measured tree are
 // simply never visited, so older base refs need no fixture support. They are
 // unchecked .mjs because Bun bundles them against the measured tree, which may
@@ -126,25 +119,19 @@ async function gzippedBundle(entrypoint, external, define = {}, label) {
 /** @type {(pkg: PackageManifest) => string[]} */
 const peers = (pkg) => Object.keys(pkg.peerDependencies ?? {});
 
-// Gzipped size of each public `exports` entrypoint, bundled from pkgDir.
 /**
- * @param {string} pkgDir
+ * @param {string} consumerRoot
  * @param {PackageManifest} pkg
  */
-async function bundleEntries(pkgDir, pkg) {
+async function bundleEntries(consumerRoot, pkg) {
 	/** @type {Record<string, number>} */
 	const entries = {};
-	for (const [entry, target] of Object.entries(pkg.exports ?? {})) {
-		const file = target?.import ?? target;
-		if (!file || !/\.(js|mjs|cjs)$/.test(file)) {
-			continue;
+	for (const entry of Object.keys(pkg.exports ?? {})) {
+		const name = `${pkg.name}${entry.slice(1)}`;
+		const file = Bun.resolveSync(name, consumerRoot);
+		if (/\.(js|mjs|cjs)$/.test(file)) {
+			entries[entry] = await gzippedBundle(file, peers(pkg), undefined, name);
 		}
-		entries[entry] = await gzippedBundle(
-			resolve(pkgDir, file),
-			peers(pkg),
-			undefined,
-			`${pkg.name}${entry.slice(1)}`,
-		);
 	}
 	return entries;
 }
@@ -187,9 +174,9 @@ async function measure(root) {
 			mkdirSync(dirname(link), { recursive: true });
 			symlinkSync(resolve(pkgDir), link);
 		}
-		for (const [pkgDir, pkg] of publishable(all)) {
+		for (const [, pkg] of publishable(all)) {
 			out[pkg.name] = {
-				entries: await bundleEntries(pkgDir, pkg),
+				entries: await bundleEntries(consumerRoot, pkg),
 				consumers: await bundleConsumers(consumerRoot, pkg),
 			};
 		}

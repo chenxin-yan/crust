@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — fileLock and strictLock: what a store gains with a lock
-// ────────────────────────────────────────────────────────────────────────────
-
 import { CrustStoreError } from "./errors.ts";
 import { advisoryRuntime, strictRuntime } from "./file-lock.ts";
 import type { LockOptions } from "./lock.ts";
@@ -79,11 +75,8 @@ function lockedMutations<Config>(
 }
 
 /**
- * The lock for a store whose file several processes change: pass it as {@link createStore}'s
- * `lock`. Mutations hold an advisory lock file (`<file>.lock`) and retry until they get it; a
- * lock left by a process that has exited is taken over at once, any other after 10 seconds.
- *
- * For a file that must never lose an update, use {@link strictLock}.
+ * Serialize mutations across processes. Only a provably dead owner can lose its lock.
+ * After 40 seconds a waiter fails with `LOCK`. Use {@link strictLock} for private files.
  */
 export function fileLock(): StoreLock {
 	return storeLockOf(advisoryRuntime());
@@ -103,9 +96,6 @@ export function fileLock(): StoreLock {
  *   must have no permission on it; otherwise the read, or the mutation that reads it, fails with
  *   `PATH`. `reset()` reads nothing, so it still removes such a file.
  * - The store is always private: any `access` but `"private"` is a `DEFINITION` error.
- *
- * Every process that opens the file must use it: a {@link fileLock} still takes a lock over
- * after 10 seconds.
  *
  * @param options - `timeoutMs`: milliseconds a mutation waits for the lock before failing with
  *   `LOCK`; 40000 by default.

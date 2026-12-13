@@ -101,7 +101,6 @@ it(
 		const start = Date.now();
 		expect(await store.patch({ n: 2 })).toEqual({ n: 2 });
 
-		// Far sooner than the 10 seconds a lock of unknown origin is waited on.
 		expect(Date.now() - start).toBeLessThan(5000);
 		expect(readdirSync(workDir)).not.toContain("held.json.lock");
 	},

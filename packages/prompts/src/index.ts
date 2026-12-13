@@ -1,11 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
 export type {
 	Choice,
 	ChoiceValue,
@@ -14,15 +6,7 @@ export type {
 	ValidateFn,
 } from "./core/types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Theme
-// ────────────────────────────────────────────────────────────────────────────
-
 export { defaultTheme } from "./core/theme.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Renderer
-// ────────────────────────────────────────────────────────────────────────────
 
 export type {
 	HandleKeyResult,
@@ -41,10 +25,6 @@ export {
 	withTerminalIO,
 } from "./core/renderer.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 export type { ConfirmOptions } from "./prompts/confirm.ts";
 export { confirm } from "./prompts/confirm.ts";
 export type { EditorOptions } from "./prompts/editor.ts";
@@ -61,10 +41,6 @@ export type { PasswordOptions } from "./prompts/password.ts";
 export { password } from "./prompts/password.ts";
 export type { SelectOptions } from "./prompts/select.ts";
 export { select } from "./prompts/select.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Utilities
-// ────────────────────────────────────────────────────────────────────────────
 
 export type { FuzzyFilterResult, FuzzyMatchResult } from "./core/fuzzy.ts";
 export { fuzzyFilter, fuzzyMatch, highlightMatches } from "./core/fuzzy.ts";

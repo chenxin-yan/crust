@@ -108,14 +108,11 @@ function escapeWindowsShellArgument(value: string): string {
 	let escaped = value.replaceAll(/(?=(\\+?)?)\1"/g, String.raw`$1$1\"`);
 	escaped = escaped.replaceAll(/(?=(\\+?)?)\1$/g, "$1$1");
 	escaped = `"${escaped}"`.replaceAll(WINDOWS_SHELL_META, "^$1");
-	// Command shims (npm/bun/cmd-shim style) re-expand `%*`, so cmd.exe parses
-	// the arguments once more than for a plain executable — hence the second
-	// caret layer. ponytail: a generic .bat consuming %1 directly would receive
-	// that extra layer; gate this per-shim if such a caller ever appears.
+	// Command shims expand %*, so cmd.exe parses the arguments twice.
 	return escaped.replaceAll(WINDOWS_SHELL_META, "^$1");
 }
 
-/** @internal Build Node's escaped Windows command-shim workaround. */
+/** @internal Quote arguments for a Windows command shim that forwards %*. */
 export function getWindowsShimCommand(
 	command: string,
 	args: ReadonlyArray<string>,
@@ -161,7 +158,6 @@ export function killProcessTree(child: ChildProcess): void {
 	}
 	if (process.platform === "win32") {
 		// An exited child's PID may be reused, and taskkill only walks live parents.
-		// ponytail: Windows orphans escape cleanup; use Job Objects if supported tools leave workers behind.
 		if (child.exitCode === null && child.signalCode === null) {
 			const { spawnSync } = process.getBuiltinModule("node:child_process");
 			const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
@@ -189,7 +185,7 @@ export function killProcessTree(child: ChildProcess): void {
 /**
  * Spawn a process and wait for it to exit without imposing an error policy.
  *
- * On Windows, the automatic `.cmd`/`.bat` workaround supports command shims
+ * On Windows, automatic `.cmd`/`.bat` quoting supports command shims
  * forwarding arguments through `%*`, not arbitrary batch files consuming `%1`.
  * Unsafe shell-expansion characters throw before spawning. Explicit `shell: true`
  * calls are passed through unchanged and own their shell escaping.

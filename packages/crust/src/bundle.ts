@@ -319,7 +319,6 @@ export async function execBuild(
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
 ): Promise<void> {
-	// TODO: one file, as in execScriptBuild, until https://github.com/oven-sh/bun/issues/50184 is fixed.
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0) {
 		const build: BunPluginDriverBuild = {
@@ -602,13 +601,9 @@ export async function execScriptBuild(
 	// `import.meta.main` lowers to a `__require` Node lacks. The driver blanks that line
 	// as the entry loads, keeping its path, so back-imports and a symlinked entry's
 	// relative imports resolve as before. Bun hands onLoad the real path.
-	// TODO: Bun documents the shebang as replacing only the default target. Drop the blanking and
-	// the `// @bun` check below once https://github.com/oven-sh/bun/issues/48810 is fixed.
+	// Keep the @bun check until oven-sh/bun#48810 is fixed.
 	const stripShebang = await bunShebangPaths(target, entryPath);
-	// TODO: the bundle is one file because Bun's `--splitting` runs a module that chunks share
-	// before modules that precede it in import order. Split again, with no configuration key,
-	// once https://github.com/oven-sh/bun/issues/50184 is fixed.
-	// Read back to find imports the one file would load at start-up; never staged.
+	// Splitting can reorder shared-module side effects (oven-sh/bun#50184).
 	const metafile = `${outfilePath}.metafile.json`;
 	const startupImports = `${outfilePath}.startup-imports.json`;
 	const build: BunPluginDriverBuild = {

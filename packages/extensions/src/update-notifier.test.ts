@@ -27,10 +27,6 @@ import type {
 	UpdateNotifierState,
 } from "./update-notifier.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Shared helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Replace globalThis.fetch with a mock. */
 function mockFetch(fn: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>) {
 	const fetchFn = vi.fn(fn);
@@ -51,10 +47,6 @@ function mockRegistryResponse(latestVersion: string) {
 function mockRegistryFailure() {
 	mockFetch(() => Promise.reject(new Error("Network failure")));
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// isNewerVersion
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("isNewerVersion", () => {
 	it("returns false when latest is older (major)", async () => {
@@ -80,10 +72,6 @@ describe("isNewerVersion", () => {
 		expect(isNewerVersion("v1.0.0", "v2.0.0")).toBe(true);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// fetchLatestVersion
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("fetchLatestVersion", () => {
 	const originalFetch = globalThis.fetch;
@@ -250,10 +238,6 @@ describe("lookUpLatestVersion", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// updateNotifier — post-run integration tests
-// ────────────────────────────────────────────────────────────────────────────
-
 /** The state object the built-in cache saved at `file`. */
 async function readState(file: string) {
 	const state = parseJsonText(await readFile(file, "utf8"));
@@ -393,8 +377,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 	});
 
-	// ── Update available flow ─────────────────────────────────────────────
-
 	describe("update available flow", () => {
 		it("emits update notice when registry returns a newer version", async () => {
 			mockRegistryResponse("2.0.0");
@@ -428,8 +410,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain("\u001B[33m╭");
 		});
 	});
-
-	// ── Suppression ───────────────────────────────────────────────────────
 
 	/** Runs the notifier with a newer version published and reports what it did. */
 	async function runWithUpdateAvailable() {
@@ -492,8 +472,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 	});
 
-	// ── No update flow ────────────────────────────────────────────────────
-
 	describe("no update flow", () => {
 		it("does not emit notice when versions are equal", async () => {
 			mockRegistryResponse("1.0.0");
@@ -503,8 +481,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toBe("");
 		});
 	});
-
-	// ── Cache gate / stale cache flows ────────────────────────────────────
 
 	describe("cache gate logic", () => {
 		it("skips network check when cache is fresh (within intervalMs)", async () => {
@@ -543,8 +519,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(cachedState?.lastCheckedAt).toBeLessThanOrEqual(Date.now());
 		});
 	});
-
-	// ── Network failure tolerance ─────────────────────────────────────────
 
 	describe("failure tolerance", () => {
 		it("updates lastCheckedAt even on fetch failure to avoid hammering", async () => {
@@ -590,8 +564,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 	});
 
-	// ── Dedupe behavior ───────────────────────────────────────────────────
-
 	describe("dedupe behavior", () => {
 		it("does not re-notify for same version already notified (persisted dedupe)", async () => {
 			cachedState = { lastCheckedAt: 0, latestVersion: "2.0.0", lastNotifiedVersion: "2.0.0" };
@@ -611,8 +583,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain("3.0.0");
 		});
 	});
-
-	// ── Option behavior ───────────────────────────────────────────────────
 
 	describe("option behavior", () => {
 		it("uses global commands when updateCommand scope is global", async () => {
@@ -828,8 +798,6 @@ describe("updateNotifier post-run hook", () => {
 		});
 	});
 
-	// ── Post-run ordering ─────────────────────────────────────────────────
-
 	describe("post-run ordering", () => {
 		it("does not run after a failed command", async () => {
 			const fetchFn = mockRegistryResponse("2.0.0");
@@ -847,8 +815,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(fetchFn).not.toHaveBeenCalled();
 		});
 	});
-
-	// ── Integration with Crust ──────────────────────────────────────────
 
 	describe("Crust.execute() integration", () => {
 		it("uses the root metadata version with Crust.execute()", async () => {

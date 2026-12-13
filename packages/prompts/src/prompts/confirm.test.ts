@@ -5,10 +5,6 @@ import { confirm } from "./confirm.ts";
 import type { ConfirmOptions } from "./confirm.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default value
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — default value", () => {
 	it("uses default: false when specified", async () => {
 		const prompt = renderPrompt(confirm, {
@@ -24,26 +20,17 @@ describe("confirm — default value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Toggle behavior
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — toggle", () => {
 	it("left arrow toggles value", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
 		await tick();
-		// Default is true, left should toggle to false
 		prompt.keys("left", "return");
 
 		const result = await prompt.answer;
 		expect(result).toBe(false);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Custom labels
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("confirm — custom labels", () => {
 	it("shows selected custom label on submit", async () => {
@@ -61,10 +48,6 @@ describe("confirm — custom labels", () => {
 		expect(prompt.screen()).toBe("✓ Proceed? Accept");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("confirm — rendering", () => {
 	afterEach(() => {
@@ -96,10 +79,6 @@ describe("confirm — rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(confirm, {});
@@ -117,10 +96,6 @@ describe("confirm — no message", () => {
 		expect(prompt.screen()).not.toContain("undefined");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 function nonTTY(options: ConfirmOptions): Promise<boolean> {
 	return confirm(options, nonTTYIO());

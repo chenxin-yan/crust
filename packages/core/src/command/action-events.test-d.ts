@@ -8,7 +8,6 @@ import { run, at } from "./run-invocation.ts";
 type Completed<O> = Extract<Awaited<O>, { status: "completed" }>;
 type Failed<O> = Extract<Awaited<O>, { status: "failed" }>;
 
-// Compile-time regression checks; intentionally never invoked.
 function _generatorTypesEventsAndResult() {
 	const app = new Crust("cli").action(async function* () {
 		yield { step: 1 };

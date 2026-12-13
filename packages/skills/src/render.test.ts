@@ -9,10 +9,6 @@ import { SKILLS } from "./id.ts";
 import { renderSkill } from "./render.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 const baseMeta: SkillMeta = {
 	name: "test-cli",
 	description: "A test CLI tool",
@@ -70,10 +66,6 @@ function jsonSchemaOutput(jsonSchema: JsonObject) {
 }
 
 describe("renderSkill", () => {
-	// ────────────────────────────────────────────────────────────────────────
-	// SKILL.md content
-	// ────────────────────────────────────────────────────────────────────────
-
 	describe("SKILL.md content", () => {
 		it("includes version in metadata when provided", async () => {
 			const snapshot = await buildSimpleSnapshot();
@@ -116,7 +108,6 @@ describe("renderSkill", () => {
 			const files = await render(root);
 			const skill = findFile(files, "SKILL.md");
 
-			// Should not contain the runnable usage section
 			expect(skill?.content).not.toContain("root command is directly executable");
 		});
 
@@ -135,10 +126,6 @@ describe("renderSkill", () => {
 			);
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// SKILL.md command reference content
-	// ────────────────────────────────────────────────────────────────────────
 
 	describe("SKILL.md command reference content", () => {
 		it("includes command descriptions in the markdown table", async () => {
@@ -190,10 +177,6 @@ describe("renderSkill", () => {
 			expect(skill?.content).toContain("| `hybrid group leaf` | runnable |");
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// Leaf command files
-	// ────────────────────────────────────────────────────────────────────────
 
 	describe("leaf command files", () => {
 		it("renders an arguments table with required/optional/variadic", async () => {
@@ -258,10 +241,6 @@ describe("renderSkill", () => {
 			expect(serve?.content).not.toContain("## Flags");
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// Group command files
-	// ────────────────────────────────────────────────────────────────────────
 
 	describe("group command files", () => {
 		it("lists subcommands with links", async () => {
@@ -338,10 +317,6 @@ describe("renderSkill", () => {
 		});
 	});
 
-	// ────────────────────────────────────────────────────────────────────────
-	// Link integrity
-	// ────────────────────────────────────────────────────────────────────────
-
 	describe("link integrity", () => {
 		it("SKILL.md command reference lists all generated command files", async () => {
 			const add = makeCommand({
@@ -371,10 +346,6 @@ describe("renderSkill", () => {
 			}
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// Edge cases
-	// ────────────────────────────────────────────────────────────────────────
 
 	describe("edge cases", () => {
 		it("handles deeply nested commands (4 levels)", async () => {
@@ -479,10 +450,6 @@ describe("renderSkill", () => {
 		});
 	});
 
-	// ────────────────────────────────────────────────────────────────────────
-	// Agent metadata: output shapes
-	// ────────────────────────────────────────────────────────────────────────
-
 	describe("agent metadata", () => {
 		it("documents the output JSON Schema of commands with .output()", async () => {
 			const user = { type: "object", properties: { id: { type: "number" } }, required: ["id"] };
@@ -552,10 +519,6 @@ describe("renderSkill", () => {
 			expect(expectTextContent(findFile(files, "commands/b.md"))).toContain(row);
 		});
 	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// Skills-specific projection of Core command documentation
-	// ────────────────────────────────────────────────────────────────────────
 
 	describe("command documentation projection", () => {
 		it("rejects a direct subcommand that would overwrite the root command file", async () => {

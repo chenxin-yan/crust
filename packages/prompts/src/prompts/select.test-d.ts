@@ -1,7 +1,6 @@
 import { select } from "./select.ts";
 import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _selectTypeInferenceTests() {
 	// Literal string choices narrow to the literal union via `const T`.
 	const env = await select({ message: "?", choices: ["dev", "staging", "prod"] });

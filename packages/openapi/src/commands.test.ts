@@ -764,7 +764,7 @@ describe("generated --paginate", () => {
 
 		stubFetch(() => Response.json([], { headers: { "x-next": "/users" } }));
 		const looping = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
-		expect(failure(looping)).toContain("page 2 repeats the previous request");
+		expect(failure(looping)).toContain("page 2 repeats an earlier request");
 	});
 
 	it("uses an operation's own async paginate over the global one, printing the one list or returning it under --json", async () => {
@@ -825,6 +825,25 @@ describe("generated --paginate", () => {
 		expect(failure(outcome)).toBe(
 			"getUser: --paginate needs each page's result to be a list, and page 1's is not",
 		);
+	});
+
+	it("detects a public operation's cycle without changing the caller's init", async () => {
+		const pages = stubFetch(() => new Response("ok"));
+		const init: RequestInit = {};
+		const paths = ["/b", "/c", "/b"];
+		const acme = buildApi({
+			paginate() {
+				const path = paths.shift();
+				return path ? { path, init } : undefined;
+			},
+		}).override({ getStatus: { unwrap: (body) => [body] } });
+		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
+
+		expect(failure(outcome)).toContain("page 4 repeats an earlier request");
+		expect(pages).toHaveLength(3);
+		expect(auth).not.toHaveBeenCalled();
+		expect(init).toEqual({});
 	});
 
 	it("never calls auth for a public operation's next pages", async () => {

@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/store — withLock, the strict cross-process lock
-// ────────────────────────────────────────────────────────────────────────────
-
 import { isErrnoException } from "@crustjs/utils/error";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 
@@ -42,7 +38,6 @@ export function checkLockTimeout(timeoutMs: number | undefined): void {
 	);
 }
 
-/** Options for {@link withLock}. */
 export interface LockOptions {
 	/**
 	 * Stops waiting for the lock: the call rejects with `signal.reason` and leaves every file
@@ -127,7 +122,12 @@ const isNullableString = (value: unknown) => value === null || typeof value === 
 async function readRecord(path: string): Promise<LockRecord | "unreadable" | undefined> {
 	let text: string;
 	try {
-		text = await process.getBuiltinModule("node:fs/promises").readFile(path, "utf8");
+		const fs = process.getBuiltinModule("node:fs/promises");
+		// A lock path in a shared directory may be a device or a symlink.
+		if (!(await fs.lstat(path)).isFile()) {
+			return "unreadable";
+		}
+		text = await fs.readFile(path, "utf8");
 	} catch (error: unknown) {
 		return isErrnoException(error) && error.code === "ENOENT" ? undefined : "unreadable";
 	}
@@ -422,31 +422,61 @@ export function withLock<T>(
 	fn: () => Promise<T>,
 	options: LockOptions = {},
 ): Promise<T> {
-	// Relative to the working directory, the lock could be released from another one after `fn`
-	// changes it, and stay behind.
-	if (!isFullyQualified(path)) {
-		return Promise.reject(new CrustStoreError("PATH", "path must be an absolute path", { path }));
-	}
 	return withOperationLock("write", path, fn, options);
 }
 
-/** {@link withLock}, reporting `operation` when the directory cannot be inspected or the lock created. */
-export async function withOperationLock<T>(
+interface FileLockOptions extends LockOptions {
+	readonly operation: LockedOperation;
+	readonly directoryMode?: number | undefined;
+	readonly prepare?: typeof validateDirectory;
+}
+
+export function withOperationLock<T>(
 	operation: LockedOperation,
 	path: string,
 	fn: () => Promise<T>,
 	options: LockOptions,
 ): Promise<T> {
-	const { signal } = options;
+	return withFileLock(path, fn, {
+		...options,
+		operation,
+		prepare: validateDirectory,
+		directoryMode: 0o700,
+	});
+}
+
+export function withFileLock<T>(
+	path: string,
+	fn: () => Promise<T>,
+	options: FileLockOptions & ({ operation: "write" } | { prepare: typeof validateDirectory }),
+): Promise<T>;
+export function withFileLock(
+	path: string,
+	fn: () => Promise<void>,
+	options: FileLockOptions & { operation: "delete" },
+): Promise<void>;
+export async function withFileLock<T>(
+	path: string,
+	fn: () => Promise<T>,
+	options: FileLockOptions,
+): Promise<T | undefined> {
+	if (!isFullyQualified(path)) {
+		throw new CrustStoreError("PATH", "filePath must be an absolute path", { path });
+	}
+	const { operation, prepare, signal } = options;
 	checkLockTimeout(options.timeoutMs);
 	const lockPath = `${path}.lock`;
 	// Monotonic, so setting the system clock back does not extend the wait.
 	const deadline = performance.now() + (options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
-	const self = await ownRecord();
+	const lockError = (error: unknown) =>
+		new CrustStoreError("IO", `Failed to lock: ${path}`, { path, operation }, error);
+	const self = await ownRecord().catch((error: unknown) => {
+		throw lockError(error);
+	});
 	let ownerId: string;
 	let blocker: Blocker = { path: lockPath, verdict: "unknown", owner: undefined };
 	for (let delay = 1, first = true; ; delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS)) {
-		await validateDirectory(path, operation, signal);
+		await prepare?.(path, operation, signal);
 		signal?.throwIfAborted();
 		// The first attempt always runs; no later one starts past the deadline.
 		if (!first && performance.now() >= deadline) {
@@ -469,11 +499,15 @@ export async function withOperationLock<T>(
 				throw error;
 			}
 			if (isErrnoException(error) && error.code === "ENOENT") {
-				await ensureDirectory(path, 0o700);
+				// A missing parent completes a delete. Never run it unlocked against a later file.
+				if (!prepare && operation === "delete") {
+					return undefined;
+				}
+				await ensureDirectory(path, options.directoryMode);
 				continue;
 			}
 			if (!isWindowsContention(error)) {
-				throw new CrustStoreError("IO", `Failed to lock: ${path}`, { path, operation }, error);
+				throw lockError(error);
 			}
 			blocker = { path: lockPath, verdict: "unknown", owner: undefined };
 		}

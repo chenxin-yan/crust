@@ -4,10 +4,6 @@ import type { CommandSnapshot } from "./command/snapshot.ts";
 // oxlint-disable-next-line quality/no-unknown-type-aliases -- JavaScript can throw any value, so a caught value has no narrower type; the alias marks the parameters that receive one.
 export type CaughtError = unknown;
 
-// ────────────────────────────────────────────────────────────────────────────
-// CrustErrorCode — Discriminated error codes
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Details for a subcommand token that could not be resolved. */
 export interface CommandNotFoundErrorDetails {
 	/** Unrecognized subcommand token. */
@@ -152,22 +148,6 @@ export interface CrustErrorDetailsMap {
  * - `COMMAND_NOT_FOUND` — Unrecognised subcommand at the current level
  * - `ENV` — Missing or invalid `@crustjs/env` variables (values redacted)
  * - `OUTPUT` — A Command Action result rejected by the command's `.output()` schema
- *
- * @example
- * ```ts
- * const outcome = await run(app, path, input);
- * if (outcome.status === "failed") {
- *   const err = outcome.error;
- *   if (err instanceof CrustError) {
- *     switch (err.code) {
- *       case "VALIDATION":
- *       case "PARSE":
- *         console.error(err.message);
- *         break;
- *     }
- *   }
- * }
- * ```
  */
 export type CrustErrorCode = keyof CrustErrorDetailsMap;
 export type CrustErrorDetails<C extends CrustErrorCode> = CrustErrorDetailsMap[C];
@@ -181,28 +161,11 @@ export interface CrustErrorJson<C extends CrustErrorCode> {
 /** A `CrustError` of each code; checking `code` narrows `details`. */
 type AnyCrustError = { [C in CrustErrorCode]: CrustError<C> }[CrustErrorCode];
 
-// ────────────────────────────────────────────────────────────────────────────
-// CrustError — Custom error class
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * A typed error for runtime recipe, Extension, Context, documentation, argv, and validation failures.
  *
  * Every `CrustError` carries a {@link CrustErrorCode} that identifies the specific
  * failure, enabling programmatic error handling without fragile message parsing.
- *
- * @example
- * ```ts
- * import { CrustError, run } from "@crustjs/core";
- *
- * const outcome = await run(app, ["deploy"], { args: { target: "prod" } });
- * if (outcome.status === "failed") {
- *   const err = outcome.error;
- *   if (err instanceof CrustError) {
- *     console.error(`[${err.code}] ${err.message}`);
- *   }
- * }
- * ```
  */
 export class CrustError<C extends CrustErrorCode = CrustErrorCode> extends Error {
 	/** Machine-readable error code for programmatic handling */

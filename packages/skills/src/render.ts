@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Markdown renderers — produce distributable skill files from Core command documentation
-// ────────────────────────────────────────────────────────────────────────────
-
 import {
 	buildCommandDocumentation,
 	formatDescription,
@@ -24,10 +20,6 @@ import {
 import { SKILL_MD } from "./bundle.ts";
 import { SKILLS } from "./id.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Text escaping helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Escapes a string for safe use as a YAML scalar value.
@@ -55,10 +47,6 @@ function escapeTableCell(value: string): string {
 	// Replace | that is NOT preceded by \
 	return value.replaceAll(/(?<!\\)\|/g, String.raw`\|`).replaceAll(/\s*[\r\n]\s*/g, " ");
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Entry point
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Renders a complete set of skill files from a Command Snapshot and metadata.
@@ -88,7 +76,6 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	);
 	const shared = new Set(globalFlags.map((flag) => flag.name));
 
-	// 1. SKILL.md — entrypoint
 	files.push({
 		path: SKILL_MD,
 		content: renderSkillMd(
@@ -99,7 +86,6 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 		),
 	});
 
-	// 2. commands/ — per-command markdown files
 	for (const { node, parent } of allCommands) {
 		files.push({
 			path: commandFilePath(node),
@@ -109,10 +95,6 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 
 	return files;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Tree traversal helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 /** A documentation node with its parent. */
 interface CollectedCommand {
@@ -240,10 +222,6 @@ function relativePath(from: string, to: string): string {
 	return posix.relative(posix.dirname(from), to);
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// SKILL.md renderer
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Renders the `SKILL.md` entrypoint file with YAML frontmatter and
  * lazy-load instructions directing agents to supporting files.
@@ -273,7 +251,6 @@ function renderSkillMd(
 		"---",
 		"",
 
-		// Title and overview
 		`# ${meta.name}`,
 		"",
 	);
@@ -330,10 +307,6 @@ function renderSkillMd(
 	return lines.join("\n");
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Command reference renderer
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Renders a markdown table mapping all command paths to their
  * documentation file paths.
@@ -372,10 +345,6 @@ function commandType(node: CommandDocumentation): string {
 	return "group";
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Command renderer
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Renders a command markdown file with its runnable details and child links. */
 function renderCommand(
 	node: CommandDocumentation,
@@ -394,10 +363,6 @@ function renderCommand(
 	lines.push(...renderNavigation(node, parent));
 	return lines.join("\n");
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Shared rendering helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 function renderCommandHeading(node: CommandDocumentation): Array<string> {
 	const lines = [`# ${markdownCodeSpan(commandInvocation(node))}`, ""];

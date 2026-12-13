@@ -7,8 +7,6 @@ import HIGHLIGHTED from "virtual:landing-twoslash";
 import { Code } from "@/components/landing/Code";
 import Showcase from "@/components/landing/Showcase";
 import { baseOptions, roadmapUrl } from "@/lib/layout.shared";
-import { PACKAGES } from "@/lib/packages";
-import type { PackageSlug } from "@/lib/packages";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -45,35 +43,15 @@ type LandingModule =
 	| { pkg: string; desc: string; version: string; doc: string; upcoming?: never }
 	| { pkg: string; desc: string; doc?: never; upcoming: true };
 
-// The prerendered site ships with the release whose manifests it reads.
-const moduleEntry = (slug: PackageSlug): LandingModule => ({
-	pkg: PACKAGES[slug].name,
-	desc: PACKAGES[slug].description,
-	version: PACKAGES[slug].version,
-	doc: `modules/${slug}`,
-});
+const core = CRUST_MODULES.find(({ slug }) => slug === "core");
 
-// Ordered to match docs/modules/meta.json: spine -> add-ons -> standalone.
 export const MODULES: ReadonlyArray<LandingModule> = [
-	moduleEntry("core"),
-	moduleEntry("extensions"),
-	moduleEntry("completion"),
-	moduleEntry("crust"),
-	moduleEntry("man"),
-	moduleEntry("skills"),
-	moduleEntry("effect"),
-	moduleEntry("env"),
-	moduleEntry("config"),
-	moduleEntry("mcp"),
-	moduleEntry("openapi"),
-	moduleEntry("testing"),
-	moduleEntry("auth"),
-	moduleEntry("create"),
-	moduleEntry("progress"),
-	moduleEntry("prompts"),
-	moduleEntry("store"),
-	moduleEntry("style"),
-	moduleEntry("tui"),
+	...CRUST_MODULES.map(({ slug, name: pkg, description: desc, version }) => ({
+		pkg,
+		desc,
+		version,
+		doc: `modules/${slug}`,
+	})),
 	{
 		pkg: "@crustjs/render",
 		desc: "Terminal content rendering",
@@ -106,7 +84,7 @@ function FurnaceHome() {
 						rel="noopener noreferrer"
 						className="fn-mono fn-dev-badge"
 					>
-						<span className="fn-dev-badge-status">@crustjs/core v{PACKAGES.core.version}</span>
+						<span className="fn-dev-badge-status">@crustjs/core v{core?.version}</span>
 						<span className="fn-dev-badge-sep" />
 						<span className="fn-dev-badge-cta">
 							Roadmap

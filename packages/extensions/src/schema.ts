@@ -51,7 +51,6 @@ type SchemaCommandDefinition<Name extends string = "schema"> = CommandDefinition
 	>
 >;
 
-/** Options for {@link schema}. */
 export interface SchemaOptions {
 	/**
 	 * Command name. Override only if `schema` conflicts with a command of the application.

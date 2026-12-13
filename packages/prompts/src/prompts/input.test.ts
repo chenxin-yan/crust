@@ -5,10 +5,6 @@ import { z } from "zod";
 import { input } from "./input.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Initial value — empty-string edge case
-// ────────────────────────────────────────────────────────────────────────────
-
 // Guards the `options.initial !== undefined` semantics against a regression to
 // a truthy check (which would treat "" as absent and drop into interactive mode).
 describe("input — initial value", () => {
@@ -22,10 +18,6 @@ describe("input — initial value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Interactive behavior
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("input — interactive", () => {
 	it("renders default value as placeholder when no placeholder is set", async () => {
 		const prompt = renderPrompt(input, {
@@ -34,7 +26,6 @@ describe("input — interactive", () => {
 		});
 
 		await tick();
-		// Default is shown as placeholder text, not as a (hint)
 		expect(prompt.screen()).toContain("World");
 		expect(prompt.screen()).not.toContain("(World)");
 
@@ -96,10 +87,6 @@ describe("input — interactive", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Keypress handling (editing)
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("input — keypress editing", () => {
 	it.each([
 		["backspace deletes character before cursor", ["A", "B", "backspace"], "A"],
@@ -117,10 +104,6 @@ describe("input — keypress editing", () => {
 		expect(await prompt.answer).toBe(expected);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("input — validation", () => {
 	it("shows error message when validation fails", async () => {
@@ -162,7 +145,6 @@ describe("input — validation", () => {
 		});
 
 		await tick();
-		// Submit without typing — the non-empty default should fail validation
 		prompt.keys("return");
 		await tick();
 
@@ -175,10 +157,6 @@ describe("input — validation", () => {
 		expect(result).toBe("X");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("input — no message", () => {
 	it("renders default message before and after submission", async () => {
@@ -198,10 +176,6 @@ describe("input — no message", () => {
 		expect(prompt.screen()).toContain("A");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Standard Schema validation
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("input — schema validation", () => {
 	it("rejects combining schema with a function validator", async () => {
@@ -344,14 +318,6 @@ describe("input — schema validation", () => {
 		expect(await prompt.answer).toBe("ok");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Schema short-circuit (initial / non-TTY default) soundness
-// ────────────────────────────────────────────────────────────────────────────
-//
-// When `schema` is present, `initial` and non-TTY `default` must
-// flow through the schema before being returned. Otherwise the
-// `Promise<Output>` overload silently leaks a raw `string`.
 
 describe("input — schema short-circuit", () => {
 	it("parses `initial` through the schema and returns the transformed output", async () => {

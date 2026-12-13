@@ -1,8 +1,11 @@
+import { widePattern } from "./wide.generated.ts";
+
 let segmenter: Intl.Segmenter | undefined;
 const nonPrintableAscii = /[^\u0020-\u007e]/;
 // The `\p{…}` patterns are built on first use, which printable ASCII never reaches: V8 checks a
 // regex literal's property escapes when it parses the script, about 4 M instructions on every Node start.
 let zeroWidth: RegExp | undefined;
+let wide: RegExp | undefined;
 // Wide iff rendered with emoji presentation: default-emoji code points, or
 // any Emoji code point forced emoji by VS16 (covers keycaps like "1\uFE0F\u20E3").
 // Text-presentation pictographs (©, ☺) stay narrow.
@@ -23,29 +26,6 @@ const ansi = /* @__PURE__ */ new RegExp(
 	"g",
 );
 
-function isFullWidth(code: number): boolean {
-	return (
-		code >= 0x11_00 &&
-		(code <= 0x11_5f ||
-			code === 0x23_29 ||
-			code === 0x23_2a ||
-			(code >= 0x2e_80 && code <= 0xa4_cf && code !== 0x30_3f) ||
-			(code >= 0xac_00 && code <= 0xd7_a3) ||
-			(code >= 0xf9_00 && code <= 0xfa_ff) ||
-			(code >= 0xfe_10 && code <= 0xfe_19) ||
-			(code >= 0xfe_30 && code <= 0xfe_6f) ||
-			(code >= 0xff_00 && code <= 0xff_60) ||
-			(code >= 0xff_e0 && code <= 0xff_e6) ||
-			// ponytail: coarse block spans (Tangut…Kana Extended, Enclosed Ideographic
-			// Supplement) that treat interior unassigned gaps as wide, like the CJK
-			// ranges above; generate from Unicode EastAsianWidth data if a
-			// width-misalignment report lands on a code point inside these blocks.
-			(code >= 0x1_6f_e0 && code <= 0x1_b2_fb) ||
-			(code >= 0x1_f2_00 && code <= 0x1_f2_ff) ||
-			(code >= 0x2_00_00 && code <= 0x3_ff_fd))
-	);
-}
-
 function isZeroWidth(code: number): boolean {
 	return (
 		(zeroWidth ??= new RegExp(String.raw`[\p{Cc}\p{Cf}\p{Mn}\p{Me}]`, "u")).test(
@@ -57,12 +37,8 @@ function isZeroWidth(code: number): boolean {
 	);
 }
 
-/**
- * @internal JavaScript fallback for runtimes without a native width implementation.
- * Matches `Bun.stringWidth` for common terminal text (ASCII, ANSI, CJK, emoji,
- * combining marks); exotic clusters may measure differently.
- */
-function stringWidthJs(input: string): number {
+/** Measure terminal columns, ignoring ANSI escapes. */
+export function stringWidth(input: string): number {
 	// Printable ASCII, raw or once ANSI is stripped, has one column per code unit;
 	// controls and non-ASCII still need grapheme segmentation.
 	if (!nonPrintableAscii.test(input)) {
@@ -72,6 +48,7 @@ function stringWidthJs(input: string): number {
 	if (!nonPrintableAscii.test(plain)) {
 		return plain.length;
 	}
+	wide ??= new RegExp(widePattern, "u");
 	segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
 	emoji ??= new RegExp(String.raw`\p{Emoji_Presentation}|\p{Emoji}\uFE0F`, "u");
 	let width = 0;
@@ -92,28 +69,9 @@ function stringWidthJs(input: string): number {
 			if (isZeroWidth(code)) {
 				continue;
 			}
-			width += isFullWidth(code) ? 2 : 1;
+			width += wide.test(character) ? 2 : 1;
 			break;
 		}
 	}
 	return width;
-}
-
-interface BunStringWidth {
-	stringWidth(value: string, options?: { countAnsiEscapeCodes?: boolean }): number;
-}
-
-/** Measure terminal columns, ignoring ANSI escapes. */
-export function stringWidth(input: string): number {
-	// Prefer Bun's native stringWidth when the Bun global is present; fall back
-	// to the JS implementation on other runtimes.
-	// The globalThis cast avoids a ReferenceError on runtimes without the Bun
-	// global (Node) and keeps Bun types out of the portable package.
-	// If a native split ever needs real tree-shaking, use package.json export
-	// conditions ("bun" vs "default"), not runtime guards — guards always ship
-	// the fallback in the bundle.
-	// SAFETY: this only describes the optional Bun global; optional access preserves portability.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
-	const bun = (globalThis as { Bun?: BunStringWidth }).Bun;
-	return bun?.stringWidth(input, { countAnsiEscapeCodes: false }) ?? stringWidthJs(input);
 }

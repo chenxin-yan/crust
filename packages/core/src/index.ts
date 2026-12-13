@@ -1,4 +1,3 @@
-// Contexts and Extensions
 export type {
 	AnyContextFactory,
 	AnyContextInstance,
@@ -47,14 +46,12 @@ export { bindDefaults, bindInput, bindText } from "./command/input-binding.ts";
 export { defineArg, defineFlag } from "./api/flags.ts";
 export type { UnnamedArgDef } from "./api/flags.ts";
 
-// Command snapshots
 export type {
 	ArgSnapshot,
 	CommandGroup,
 	CommandSnapshot,
 	FlagSnapshot,
 } from "./command/snapshot.ts";
-// Command definitions and context
 export type {
 	AnyCommandDefinition,
 	AnyCrust,
@@ -70,7 +67,6 @@ export { at, run, runCommand } from "./command/run-invocation.ts";
 export { declareOutput } from "./parsing/schema.ts";
 export { unknownCommand } from "./command/router.ts";
 export { rendersResult } from "./command/io.ts";
-// Typed programmatic invocation
 export type {
 	CommandHandle,
 	CommandPath,
@@ -83,7 +79,6 @@ export type {
 	RunOutcome,
 	ShapeRunOutcome,
 } from "./command/typed-run.ts";
-// Errors
 export type {
 	CommandNotFoundErrorDetails,
 	CrustErrorCode,
@@ -101,9 +96,7 @@ export type {
 } from "./errors.ts";
 export { CrustError } from "./errors.ts";
 export { errorDetails } from "@crustjs/utils/json";
-// Runtime artifact resolution
 export { artifactPath } from "@crustjs/utils/artifacts";
-// Core types
 export type {
 	ArgDef,
 	ArgExtras,

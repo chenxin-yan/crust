@@ -21,8 +21,6 @@ import { walkCommand } from "./walker.ts";
  * `templates/bash.test.ts`, beside the bash completion driver.
  */
 
-// ── Walker validation ────────────────────────────────────────────────────
-
 describe("walker · validation", () => {
 	it("rejects command names containing whitespace", async () => {
 		const cli = new Crust("bad")
@@ -72,8 +70,6 @@ describe("walker · validation", () => {
 	});
 });
 
-// ── --no- negation ───────────────────────────────────────────────────────
-
 describe("--no- negation", () => {
 	const spec: CompletionCommand = {
 		name: "mycli",
@@ -97,8 +93,6 @@ describe("--no- negation", () => {
 	});
 });
 
-// ── --output-dir traversal ───────────────────────────────────────────────
-
 describe("completion · --output-dir traversal", () => {
 	it("rejects a root name containing path separators before rendering or writing files", async () => {
 		const root = await mkdtemp(join(tmpdir(), "completion-traversal-"));
@@ -120,8 +114,6 @@ describe("completion · --output-dir traversal", () => {
 		}
 	});
 });
-
-// ── fish · ordered path predicate behaviour ───────────────────────────────
 
 describe("renderFish · ordered subcommand predicate", () => {
 	const spec: CompletionCommand = {

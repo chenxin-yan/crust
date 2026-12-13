@@ -76,29 +76,9 @@ async function readCommandSources(snapshotDir: string): Promise<Array<CommandSou
 }
 
 /**
- * Prepare a CLI entry's Command Snapshot in the user's project context.
- *
- * The entry runs as a subprocess with `CRUST_INTERNAL_SNAPSHOT_PATH` pointing
- * to a temporary file. `.execute()` validates and writes the command graph and
- * adjacent Build Report, then exits before any following entrypoint code can run.
- *
- * Runs with the same bun as compilation (`resolveBunBuildRunner`, or the
- * pinned Bun `runner`): bun on PATH, or a compiled standalone crust executable
- * as `BUN_BE_BUN=1`, so arbitrary `.ts` entries run without a separate `bun`
- * install.
- *
- * `define` constants are replaced as the entry and the modules it imports load
- * (`bun --define`), over the environment, as in the bundles, and a string constant of a
- * `process.env.NAME` key is also set as that variable ({@link withDefineEnvironment}). The bundles'
- * `__CRUST_BUILT__` marker stays undefined: the entry runs from source.
- *
- * After `timeoutMs`, the entry's POSIX process group or live Windows process
- * tree is killed and preparation fails, even if a descendant still holds stderr.
- * On POSIX, SIGINT, SIGTERM, SIGHUP, SIGQUIT or a synchronous exit of this
- * process also kills the entry's group, and whatever remains of the group is
- * killed once preparation settles.
- *
- * `sources` is which file defines each command, as the entry's Core recorded it.
+ * Run the source entry with the build's Bun and defines, without __CRUST_BUILT__.
+ * The snapshot protocol exits before user code after execute() runs. Bound the process
+ * group's lifetime even if descendants keep stderr open.
  */
 export async function buildEntrypoint(
 	entryPath: string,

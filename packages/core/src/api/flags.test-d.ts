@@ -214,7 +214,6 @@ function _openInvalidDefinitions() {
 	new Crust("app").args(...args);
 }
 
-// `parse` on a non-string flag names the fix
 function _typecheckParseIsForStringFlags() {
 	// @ts-expect-error -- FIX_PARSE: `parse` is for string flags
 	new Crust("cli").flags({ n: { type: "number", parse: Number } });

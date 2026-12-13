@@ -6,10 +6,6 @@ import type { CommandNode } from "./node.ts";
 import { createSnapshotProjector } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// CommandRoute — Output of resolveCommand
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * The result of resolving a command from an argv array.
  *
@@ -62,13 +58,6 @@ export const snapshotPaths: WeakMap<
  *
  * @param command - The command whose subcommand `name` is not: usually the action's `command`
  * @param name - The word that names no subcommand
- *
- * @example
- * ```ts
- * .action(({ args, command }) => {
- *   if (!scripts.has(args.name)) throw unknownCommand(command, args.name);
- * })
- * ```
  */
 export function unknownCommand(
 	command: CommandSnapshot,
@@ -91,10 +80,6 @@ function commandNotFoundIn(
 		parentCommand,
 	});
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// resolveCommand — Subcommand routing
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Find a sibling whose `meta.aliases` contains the given candidate. Returns
@@ -184,41 +169,9 @@ function subcommandKnowing(
 }
 
 /**
- * Resolve a command from an argv array by walking the subcommand tree.
- *
- * Subcommand matching happens BEFORE flag parsing, so:
- * `crust build --target bun-linux-x64` first resolves "build" as a subcommand,
- * then passes `["--target", "bun-linux-x64"]` to the build command's parser.
- *
- * Resolution rules:
- * 1. If `argv[0]` matches a subcommand key, recurse into that subcommand
- * 2. If `argv[0]` matches a sibling's `meta.aliases` entry, recurse into
- *    that sibling and record the **canonical** name in `commandPath`
- * 3. A flag the current command knows is set aside, with its value, and
- *    re-prepended for the resolved command's parser: the command that runs
- *    reads every flag wherever it was typed. A definition check makes each
- *    reused spelling take a value at every level or at none, so the value
- *    split here is the one the resolved command makes. A flag it does not
- *    know is reported by its parser, exactly as when typed after the name.
- * 4. A flag the current command does not know stops routing: its parser
- *    reports it, with a hint when `hint` is set and a later subcommand word knows it
- * 5. Any other word: when the current command has an action and declares
- *    arguments, it is an argument; otherwise it is a COMMAND_NOT_FOUND error
- *    whose `details.available` lists visible canonical sibling names (aliases
- *    are discoverable via `details.parentCommand.subCommands[name].meta.aliases`)
- * 6. When argv is exhausted, return the current command, with or without `run()`
- *
- * Implementation: linear scan over siblings on miss. Command trees are small
- * and resolution runs once per invocation, so the cost is negligible compared
- * to building/freezing a parallel alias→canonical map. The scan does NOT
- * mutate `CommandNode`.
- *
- * @param command - The root command to resolve from
- * @param argv - The argv array to resolve against
- * @param hint - Whether to raise rule 4's hint: set only when routing a command line
- * @returns The resolved command, argv, and the command path
- * @throws {CrustError} COMMAND_NOT_FOUND for a word that names no subcommand where no argument can take it
- * @throws {CrustError} PARSE, when `hint` is set, for a flag only a later subcommand knows, typed before that subcommand's name
+ * Route before parsing. Keep canonical names for aliases and forward known flags with
+ * their values to the final parser. Unknown flags stop routing; `hint` diagnoses flags
+ * that belong after a subcommand. Unmatched words require a positional argument.
  */
 export function resolveCommand(
 	command: CommandNode,

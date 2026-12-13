@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Runtime Exports — Top-level color/modifier helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 import { resolveColorCapability, resolveModifierCapability } from "./capability.ts";
 import { style } from "./create-style.ts";
 import { plainStyleFn } from "./style-engine.ts";

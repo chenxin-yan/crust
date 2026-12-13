@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Symbols — Shared UI glyphs and indicators for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 /** Prefix glyph shown while the prompt is active. */
 export const PREFIX_SYMBOL = "┃";
 

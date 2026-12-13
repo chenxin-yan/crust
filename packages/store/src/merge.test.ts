@@ -3,35 +3,19 @@ import { describe, expect, it } from "vite-plus/test";
 import { applyFieldDefaults, withUnknownKeys } from "./merge.ts";
 import type { FieldsDef } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test field definitions
-// ────────────────────────────────────────────────────────────────────────────
-
 const BASIC_FIELDS = {
 	theme: { type: "string", default: "light" },
 	verbose: { type: "boolean", default: false },
 	retries: { type: "number", default: 3 },
 } as const satisfies FieldsDef;
 
-// ────────────────────────────────────────────────────────────────────────────
-// applyFieldDefaults
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("applyFieldDefaults", () => {
-	// ──────────────────────────────────────────────────────────────────────
-	// Edge cases — falsy values preserved
-	// ──────────────────────────────────────────────────────────────────────
-
 	it("should preserve null as a persisted value", () => {
 		const persisted = { theme: null, verbose: false, retries: 3 };
 		const result = applyFieldDefaults(persisted, BASIC_FIELDS);
 
 		expect(result.theme).toBeNull();
 	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Immutability — cloned defaults
-	// ──────────────────────────────────────────────────────────────────────
 
 	it("should copy array defaults to prevent shared mutation", () => {
 		const fields = {

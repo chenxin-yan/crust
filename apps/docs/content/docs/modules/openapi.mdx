@@ -117,7 +117,7 @@ Repeated `-F` keys fail with `PARSE` in a JSON body (use `--body` for arrays/obj
 
 #### `--paginate`
 
-Calls `paginate(response)` with a cloned response after each 2xx page until it returns `undefined`. A returned request without `init` reuses the prior method, headers, and body. Each page prints as one NDJSON line (`my-cli api /users --paginate | jq -s`); non-UTF-8 pages, repeated identical requests (loop detection), or missing `paginate` config fail with exit code 1.
+Calls `paginate(response)` with a cloned response after each 2xx page until it returns `undefined`. A returned request without `init` reuses the prior method, headers, and body. Each page prints as one NDJSON line (`my-cli api /users --paginate | jq -s`); non-UTF-8 pages, revisiting any earlier URL with the same method and `init` object, or missing `paginate` config fail with exit code 1.
 
 ### Origins and credentials
 
@@ -224,7 +224,7 @@ Added automatically when `paginate` applies (override or `defineApi`) and the po
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
+A repeated URL, method and `init` object stops pagination even on public operations. Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
 
 ### Collisions and left-out operations
 

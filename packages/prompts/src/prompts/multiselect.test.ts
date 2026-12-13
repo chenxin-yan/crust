@@ -6,10 +6,6 @@ import { multiselect } from "./multiselect.ts";
 import type { MultiselectOptions } from "./multiselect.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default pre-selection
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — default value", () => {
 	it("positions the cursor on the first default value", async () => {
 		const prompt = renderPrompt(multiselect, {
@@ -39,10 +35,6 @@ describe("multiselect — default value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Navigation
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — navigation", () => {
 	it.each([
 		["j moves cursor down (vim)", ["j"], ["b"]],
@@ -59,10 +51,6 @@ describe("multiselect — navigation", () => {
 		expect(await prompt.answer).toEqual(expected);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Toggle all and invert
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multiselect — toggle all / invert", () => {
 	it.each([
@@ -88,10 +76,6 @@ describe("multiselect — toggle all / invert", () => {
 		expect(await prompt.answer).toEqual(expected);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multiselect — validation", () => {
 	for (const [name, constraint, error] of [
@@ -181,10 +165,6 @@ describe("multiselect — validation", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — rendering", () => {
 	it("renders submitted answer with comma-separated labels", async () => {
 		const prompt = renderPrompt(multiselect, {
@@ -217,10 +197,6 @@ describe("multiselect — rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(multiselect, {
@@ -240,10 +216,6 @@ describe("multiselect — no message", () => {
 		expect(prompt.screen()).not.toContain("undefined");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
 	// No explicit type arg: pins that generic pass-through wrappers still

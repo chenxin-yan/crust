@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Plain Style — `createStyle()` settings without the chain engine
-// ────────────────────────────────────────────────────────────────────────────
-
 import { isModifierName, styleMethodPairs, styleMethodRecord } from "./ansi-codes.ts";
 import { resolveColorCapability, resolveModifierCapability } from "./capability.ts";
 import { plainStyleFn } from "./style-engine.ts";
@@ -12,14 +8,6 @@ import type { PlainStyle, StyleOptions } from "./types.ts";
  * {@link createStyle}: the same output for the same options, without chaining,
  * `open`/`close`, or dynamic `fg`/`bg`. Importing it does not bundle the chain
  * engine, so use it for styled output to a stream other than stdout.
- *
- * @example
- * ```ts
- * import { createPlainStyle } from "@crustjs/style";
- *
- * const err = createPlainStyle({ output: process.stderr });
- * process.stderr.write(`${err.bold(err.red("error:"))} config not found\n`);
- * ```
  */
 export function createPlainStyle(options?: StyleOptions): PlainStyle {
 	const modifiers = resolveModifierCapability(options);

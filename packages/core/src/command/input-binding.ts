@@ -35,13 +35,6 @@ function bindingOf(context: ExtensionContext): Binding | null {
  *   omitted earlier one, or a value that fails conversion (including a non-array value for
  *   a variadic argument or `multiple` flag); it fails the invocation like any error thrown
  *   from the hook that called it
- *
- * @example
- * ```ts
- * setup(ctx) {
- *   if (typeof ctx.flags.input === "string") bindInput(ctx, { flags: JSON.parse(ctx.flags.input) });
- * }
- * ```
  */
 export function bindInput(context: ExtensionContext, input: RunInputPayload): void {
 	const state = bindingOf(context);
@@ -66,13 +59,6 @@ export function bindInput(context: ExtensionContext, input: RunInputPayload): vo
  *
  * @throws {CrustError} The `PARSE` error the same word fails with on the command line, a
  *   `VALIDATION` error with `{ validate: true }`, or one of `bindInput`'s
- *
- * @example
- * ```ts
- * preRun(ctx) {
- *   if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
- * }
- * ```
  */
 export function bindText(context: ExtensionContext, input: BindTextInput): void;
 export function bindText(

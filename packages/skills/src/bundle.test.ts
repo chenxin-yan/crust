@@ -16,10 +16,6 @@ const reversedReaddir = vi
 		(await readdir(...args)).toReversed(),
 	);
 
-// ────────────────────────────────────────────────────────────────────────────
-// Test helpers
-// ────────────────────────────────────────────────────────────────────────────
-
 let tmpDir: string;
 
 beforeEach(async () => {
@@ -37,10 +33,6 @@ async function writeBundle(skillMd: string): Promise<string> {
 	await writeFile(join(dir, "SKILL.md"), skillMd);
 	return dir;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// loadBundleFiles
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("loadBundleFiles", () => {
 	it("copies root-level authored content as-is (dotfiles, node_modules, etc. are NOT filtered)", async () => {

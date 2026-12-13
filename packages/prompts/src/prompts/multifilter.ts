@@ -1,7 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Multifilter — Fuzzy-search multi selection for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { FuzzyFilterResult } from "../core/fuzzy.ts";
 import { fuzzyFilter, highlightMatches } from "../core/fuzzy.ts";
 import { handleQueryListKey, setupListPrompt } from "../core/list.ts";
@@ -31,15 +27,10 @@ import {
 	validateSelection,
 } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Options for the {@link multifilter} prompt.
  */
 export interface MultifilterOptions<T> {
-	/** The prompt message displayed to the user */
 	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
 	readonly choices: ReadonlyArray<Choice<T>>;
@@ -53,9 +44,7 @@ export interface MultifilterOptions<T> {
 	 * @default false
 	 */
 	readonly required?: boolean | undefined;
-	/** Minimum number of selections required */
 	readonly min?: number | undefined;
-	/** Maximum number of selections allowed */
 	readonly max?: number | undefined;
 	/** Placeholder text shown when the query input is empty */
 	readonly placeholder?: string | undefined;
@@ -65,42 +54,23 @@ export interface MultifilterOptions<T> {
 	 * @default 10
 	 */
 	readonly maxVisible?: number | undefined;
-	/** Per-prompt theme overrides */
 	readonly theme?: PartialPromptTheme | undefined;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Constants
-// ────────────────────────────────────────────────────────────────────────────
-
 const HINT_LINE = "(Type to filter, Space to toggle, Enter to confirm)";
 
-// ────────────────────────────────────────────────────────────────────────────
-// State
-// ────────────────────────────────────────────────────────────────────────────
-
 interface MultifilterState<T> {
-	/** Current query text */
 	readonly query: string;
-	/** Cursor position within the query text */
 	readonly cursorPos: number;
 	/** All normalized choices (unfiltered) */
 	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
-	/** Filtered results matching the current query */
 	readonly results: ReadonlyArray<FuzzyFilterResult<T>>;
-	/** Cursor position in the filtered results list */
 	readonly listCursor: number;
-	/** Scroll offset for the filtered results viewport */
 	readonly scrollOffset: number;
 	/** Indices into `choices` for selected items */
 	readonly selected: ReadonlySet<number>;
-	/** Current validation error */
 	readonly error: string | null;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Keypress handler
-// ────────────────────────────────────────────────────────────────────────────
 
 function createHandleKey<T>(
 	maxVisible: number,
@@ -149,10 +119,6 @@ function createHandleKey<T>(
 		return next ? { ...next, error: null } : state;
 	};
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
 
 function renderMultifilter<T>(
 	state: MultifilterState<T>,
@@ -220,10 +186,6 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(selectedLabels));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Display an interactive fuzzy-filter prompt with checkbox-style multi-selection.
  *
@@ -237,7 +199,6 @@ function renderSubmitted<T>(
  * In non-interactive environments (no TTY), the `default` values are returned
  * automatically if provided.
  */
-// Narrowing overloads — see `select` for the pattern rationale.
 export function multifilter<const C extends ReadonlyArray<string>>(
 	options: MultifilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,

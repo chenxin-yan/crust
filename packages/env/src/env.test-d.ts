@@ -36,7 +36,6 @@ const vars = {
 	DEBUG: { type: "boolean" },
 } as const;
 
-// Compile-time regression checks; intentionally never invoked.
 function _typecheckInfersValidatedValuesLikeFlags() {
 	const env = defineEnv("env", vars);
 	type Value = FactoryValueOf<typeof env>;

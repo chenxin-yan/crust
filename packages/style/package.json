@@ -25,11 +25,13 @@
 		"typescript"
 	],
 	"files": [
-		"dist"
+		"dist",
+		"UNICODE-LICENSE.txt"
 	],
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
+			"bun": "./dist/bun/index.js",
 			"import": "./dist/index.js"
 		}
 	},
@@ -39,6 +41,7 @@
 	"scripts": {
 		"build": "vp run build:task",
 		"dev": "vp pack --watch",
+		"generate:width": "node scripts/generate-width.ts",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task",
 		"prepack": "cp ../../LICENSE LICENSE",

@@ -8,10 +8,6 @@ import { z } from "zod";
 import { password } from "./password.ts";
 import { tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Masked rendering
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("password — masked rendering", () => {
 	it("renders one mask character per code point", async () => {
 		const prompt = renderPrompt(password, { message: "Password?" });
@@ -43,10 +39,6 @@ describe("password — masked rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("password — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(password, {});
@@ -65,12 +57,7 @@ describe("password — no message", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Secrecy — raw value never appears in rendered output
-// ────────────────────────────────────────────────────────────────────────────
-//
-// Inspect every write, not just the final fake screen: a later masked repaint
-// must not hide a transient leak. Validator messages here contain no secret.
+// Check every write: a masked repaint can hide a transient leak.
 
 describe("password — secrecy", () => {
 	// None occurs in prompt chrome, validation messages, or emitted ANSI controls.

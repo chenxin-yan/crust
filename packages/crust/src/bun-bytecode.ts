@@ -22,30 +22,9 @@ import type { BuildRunner } from "./compilers.ts";
 const LAUNCHER_META = 'globalThis[Symbol.for("crust.importMeta")]';
 
 /**
- * Gives a Bun package bundle a bytecode build, behind a launcher at `outfile` that runs it only on
- * the Bun that compiled it; returns why it did not, leaving nothing of it beside `outfile`.
- *
- * `bun build --bytecode` without `--compile` writes CommonJS only, which has no top-level
- * `await`, so the bundle's body becomes the body of a strict async function:
- * - `buildBundle` bundles the entry to the path it is given, and every `import.meta` left in it
- *   is read from the launcher's
- *   ({@link readImportMetaFromLauncher}). Bun keeps built-in imports static for its own target,
- *   so a bundle with one is refused below.
- * - The body must parse as an async arrow in a class field initializer
- *   ({@link compileAsFunctionBody}, the code cache's check too), which rejects what differs
- *   inside a function: `import` and `export` declarations, `import.meta`, and a top-level
- *   `arguments`. Bun has already resolved `this`, `require`, `module` and `__dirname`.
- * - `_<name>.bytecode.js` exports that function, and `_<name>.bytecode.js.jsc` is its bytecode.
- *   Nothing may edit either afterwards: the bytecode is valid for that text only. Its build marks
- *   every import external, so an `import()` the bundle left for run time (a `crust.external`
- *   package, a built-in) stays one, resolved from `bin/` as the plain bundle's is.
- * - `_<name>.esm.js` is the same body at module top level, reading the launcher's `import.meta`
- *   ({@link LAUNCHER_META}); imported other than by its launcher, it throws.
- * - `buildLauncher` bundles the launcher source at the path it is given to `outfile`.
- *
- * The launcher passes its own `import.meta` to either form. It loads the bytecode build only when `Bun.version` and
- * `Bun.revision` are the compiler's; any other Bun, or a bytecode build that fails to load, runs
- * the ESM form. Bun itself parses the source when the `.jsc` file is missing or does not match it.
+ * Keep the bytecode source byte-for-byte intact after compilation. Both forms read
+ * import.meta from the launcher and resolve external imports from bin/. Fall back to
+ * ESM when the Bun version or revision differs or the bytecode module fails to load.
  */
 export async function installBytecodeLauncher(
 	outfile: string,

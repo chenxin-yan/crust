@@ -1,35 +1,11 @@
-/**
- * Internal data shape produced by the completion-extension walker.
- *
- * The walker projects Core's `CommandDocumentation` model (from
- * `@crustjs/core/tooling`) down to a small, serialisable description of
- * every visible command, flag, and positional argument. Per-shell template
- * renderers (`bash.ts`, `zsh.ts`, `fish.ts`) consume this spec — they never
- * touch the documentation model directly. This decoupling keeps the
- * templates pure functions that are easy to snapshot-test.
- *
- * The spec intentionally **excludes** anything a generated shell script
- * cannot use:
- *
- * - Subcommands marked `meta.hidden === true` are absent, because
- *   `buildCommandDocumentation` lists only visible children (the same
- *   listing contract the help renderer follows).
- * - Boolean flags surface with `takesValue: false` so templates know not to
- *   offer value candidates after them.
- * - A `complete` function becomes the address that calls it back (`complete`);
- *   the function itself stays in the snapshot, where `__complete` reads it.
- * - Description strings have ANSI escape sequences stripped — completion
- *   scripts run in a wide variety of terminals (and inside `bash -n` /
- *   `zsh -n` / `fish -n` parsers) where embedded SGR codes are noise at
- *   best and a syntax hazard at worst.
- *
- * The shape is **internal to `@crustjs/completion`**: it is not exported from
- * the package entrypoint and may change across patch releases.
- */
-
 import type { VariadicMode } from "@crustjs/core";
 
-/** Fields shared by every named flag attached to a command. */
+export function booleanShorts(node: CompletionCommand): Array<string> {
+	return node.flags.flatMap((flag) =>
+		flag.takesValue ? [] : flag.spellings.filter((spelling) => !spelling.startsWith("--")),
+	);
+}
+
 interface CompletionFlagBase {
 	/**
 	 * The canonical long name with **no** leading dashes — the same key as
