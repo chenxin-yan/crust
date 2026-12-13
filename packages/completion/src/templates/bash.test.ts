@@ -454,6 +454,16 @@ describe("renderBash · punctuation shorts", () => {
 		).toEqual(["serve"]);
 	});
 
+	const complete = (...words: Array<string>) =>
+		runBashCompletion(scriptPath, "_mycli", ["mycli", ...words], tmpDir);
+
+	it("completes a bundled value short only after known switches", async () => {
+		expect(await complete("-.*+", "c")).toEqual(["card", "cash"]);
+		expect(await complete("-.*+", "cash", "")).toEqual(["serve"]);
+		expect(await complete("-x+", "")).toEqual(["serve"]);
+		expect(await complete("-+.", "")).toEqual(["serve"]);
+	});
+
 	it("completes and routes past the value of a short inserted quoted", async () => {
 		expect(
 			await runBashCompletion(scriptPath, "_mycli", ["mycli", String.raw`-\'`, "e"], tmpDir),

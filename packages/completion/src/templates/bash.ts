@@ -1,55 +1,9 @@
 import { bashCompgenWord, bashDoubleQuoteInner, bashSingleQuote, toShellIdent } from "../escape.ts";
-import { hasComplete } from "../spec.ts";
+import { booleanShorts, hasComplete } from "../spec.ts";
 import type { CompletionCommand } from "../spec.ts";
 
-/**
- * Static bash completion script renderer.
- *
- * Strategy: at generation time we walk the command tree and emit a
- * self-contained bash function that performs the full completion logic
- * locally, except that a `complete` function's values come from
- * `<bin> __complete`.
- *
- * The generated script:
- *
- * 1. Defines a Cobra-style fallback init shim
- *    (`__<bin>_init_completion`) so the script works even when the
- *    `bash-completion` package is not installed (macOS default bash,
- *    Alpine, NixOS without the package).
- * 2. Walks `COMP_WORDS` left-to-right, advancing a `cmd_path` through
- *    the static command tree. Stops walking at the `--` end-of-options
- *    terminator (Core routes nothing after it) and skips value-taking flag pairs so we don't mistake a
- *    flag value for a subcommand. Only exact value-flag spellings are
- *    skipped: a short bundle ending in a value short (`-qo out`) is not
- *    recognised, so its value token stops routing. Fish's
- *    `__<ident>_takes_value` models Core's bundle matching.
- * 3. Once the path is resolved, picks completion candidates:
- *    - if the user is mid-`--name=value`, splits on `=` and offers the
- *      static value list (or files) for that flag,
- *    - else if the previous token is a known flag-with-choices, offers
- *      the static value list,
- *    - else if the previous token is a known free-form value flag,
- *      falls back to file completion,
- *    - else if the current token starts with `-`, offers the flag set,
- *    - else offers the subcommand list and the resolved command's
- *      positional choices (or files for free-form positionals).
- *    After `--` only positional choices are offered: tokens there fill the
- *    remaining argument slots, or only an `"afterDoubleDash"` argument. A
- *    command with a `"passthrough"` argument offers no flags after its first
- *    positional either.
- * 4. Registers via `complete -F _<bin> <bin>` with the bin name passed
- *    through {@link bashSingleQuote}.
- */
-
-/**
- * Render the space-joined wordlist of subcommand candidates for a single
- * command, including canonical names and any declared aliases.
- */
 function subcmdWordlist(node: CompletionCommand): string {
-	// Names are validated identifiers (`assertSafeIdentifier`), so a
-	// space-joined bare list is safe to embed in `compgen -W` and in
-	// `for x in $list` loops — both do bash word-splitting that
-	// doesn't strip quotes from already-quoted tokens.
+	// compgen splits the list, so only validated names can appear here.
 	const words: Array<string> = [];
 	for (const sub of node.subCommands) {
 		words.push(sub.name);
@@ -83,12 +37,11 @@ interface BashCase {
 	key: string;
 	/** New `cmd_path` to set when this branch matches. */
 	cmdPath: string;
-	/** Subcommand wordlist for the new path. */
 	subcmds: string;
-	/** Flag wordlist for the new path. */
 	flags: string;
 	/** Space-separated list of flag spellings that take a value at this depth. */
 	valueFlags: string;
+	boolShorts: string;
 }
 
 /**
@@ -104,33 +57,16 @@ function collectPathCases(
 ): void {
 	for (const sub of parent.subCommands) {
 		const newPath = childPath(parentPath, sub.name);
-		const subcmds = subcmdWordlist(sub);
-		const flags = flagWordlist(sub);
-		const valueFlags = valueFlagWordlist(sub);
-
-		// Canonical name edge.
-		out.push({
-			key: `${parentPath}|${sub.name}`,
+		const branch = {
 			cmdPath: newPath,
-			subcmds,
-			flags,
-			valueFlags,
-		});
-
-		// Alias edges resolve to the same cmd_path so children of the
-		// canonical node are reachable via either spelling.
-		if (sub.aliases !== undefined) {
-			for (const alias of sub.aliases) {
-				out.push({
-					key: `${parentPath}|${alias}`,
-					cmdPath: newPath,
-					subcmds,
-					flags,
-					valueFlags,
-				});
-			}
+			subcmds: subcmdWordlist(sub),
+			flags: flagWordlist(sub),
+			valueFlags: valueFlagWordlist(sub),
+			boolShorts: booleanShorts(sub).join(" "),
+		};
+		for (const name of [sub.name, ...(sub.aliases ?? [])]) {
+			out.push({ key: `${parentPath}|${name}`, ...branch });
 		}
-
 		collectPathCases(newPath, sub, out);
 	}
 }
@@ -370,34 +306,10 @@ function collectPassthroughPaths(
 	}
 }
 
-/**
- * Render the wordlist of *value-taking* flag spellings for a single
- * command. Used to drive both flag-value context (after `--target`) and
- * the path walker's "skip the next token" heuristic.
- */
 function valueFlagWordlist(node: CompletionCommand): string {
-	const words: Array<string> = [];
-	for (const flag of node.flags) {
-		if (!flag.takesValue) {
-			continue;
-		}
-		for (const spelling of flag.spellings) {
-			words.push(spelling);
-		}
-	}
-	return words.join(" ");
+	return node.flags.flatMap((flag) => (flag.takesValue ? flag.spellings : [])).join(" ");
 }
 
-/**
- * Render a self-contained bash completion script for the given spec.
- *
- * @param spec     The walker output describing the command tree.
- * @param binName  The user-facing binary name. Validated via
- *                 {@link assertSafeBinName} upstream.
- * @param version  Free-form version string for the header comment;
- *                 control characters are stripped before emission.
- * @param command  Completion subcommand name for the header's regenerate hint.
- */
 export function renderBash(
 	spec: CompletionCommand,
 	binName: string,
@@ -502,13 +414,17 @@ export function renderBash(
 		"}",
 		"",
 
-		// Helper: test whether the previous token is a value-taking flag at
-		// the current depth. Returns 0 (true) when prev is in $valueFlags,
-		// 1 otherwise.
-		// Spellings hold no whitespace, so a padded match is exact; a `for`
-		// loop over the unquoted list would glob-expand a short such as `-*`.
-		`__${ident}_prev_is_value_flag() {`,
-		'\t[[ " $valueFlags " == *" $prev "* ]]',
+		// Only a final value short consumes the next word. Quote each short to match punctuation literally.
+		`__${ident}_value_flag() {`,
+		'\tlocal token="$1"',
+		'\tif [[ "$token" == -[^-]?* ]]; then',
+		"\t\twhile (( ${#token} > 2 )); do",
+		'\t\t\t[[ " $boolShorts " == *" -${token:1:1} "* ]] || return 1',
+		'\t\t\ttoken="-${token:2}"',
+		"\t\tdone",
+		"\tfi",
+		'\t[[ " $valueFlags " == *" $token "* ]] || return 1',
+		'\tvalueFlag="$token"',
 		"}",
 		"",
 	);
@@ -597,7 +513,8 @@ export function renderBash(
 		`\tlocal subcmds="${bashDoubleQuoteInner(rootSubcmds)}"`,
 		`\tlocal flags="${bashDoubleQuoteInner(rootFlags)}"`,
 		`\tlocal valueFlags="${bashDoubleQuoteInner(rootValueFlags)}"`,
-		"\tlocal i=1",
+		`\tlocal boolShorts="${bashDoubleQuoteInner(booleanShorts(spec).join(" "))}"`,
+		"\tlocal valueFlag i=1",
 		"\tlocal end_of_options=0",
 		"",
 		"\twhile (( i < cword )); do",
@@ -613,7 +530,7 @@ export function renderBash(
 		"\t\tfi",
 		// Bare flag: if it's a value-taking flag, skip the value too. A lone `-` (stdin) is a positional.
 		'\t\tif [[ "$w" == -?* ]]; then',
-		'\t\t\tif [[ " $valueFlags " == *" $w "* ]]; then ((i+=2)); else ((i++)); fi',
+		`\t\t\tif __${ident}_value_flag "$w"; then ((i+=2)); else ((i++)); fi`,
 		"\t\t\tcontinue",
 		"\t\tfi",
 		'\t\tcase "$cmd_path|$w" in',
@@ -625,6 +542,7 @@ export function renderBash(
 			`\t\t\t\tsubcmds="${bashDoubleQuoteInner(c.subcmds)}"`,
 			`\t\t\t\tflags="${bashDoubleQuoteInner(c.flags)}"`,
 			`\t\t\t\tvalueFlags="${bashDoubleQuoteInner(c.valueFlags)}"`,
+			`\t\t\t\tboolShorts="${bashDoubleQuoteInner(c.boolShorts)}"`,
 			"\t\t\t\t;;",
 		);
 	}
@@ -665,22 +583,16 @@ export function renderBash(
 	);
 	pushFlagValueCase("\t\t", "$_flag", "$_value", "$_prefix");
 	// Free-form `--name=value`: let bash file-complete the value portion.
-	lines.push("\t\treturn", "\tfi", "");
-
-	// Separate form: previous token is a choice/path/url/json flag.
-	// Choices → offer the value list; path → explicit file candidates;
-	// url/json → suppress the `complete -o default` filename fallback.
-	if (flagValueCases.length > 0) {
-		lines.push("\tif (( ! end_of_options )); then");
-		pushFlagValueCase("\t\t", "$prev", "$cur");
-		lines.push("\tfi", "");
-	}
-
-	// Free-form value flag context: previous token is a known
-	// value-taking flag with no choices and no typed override → fall
-	// through to file completion via `complete -o default`.
 	lines.push(
-		`\tif (( ! end_of_options )) && __${ident}_prev_is_value_flag; then`,
+		"\t\treturn",
+		"\tfi",
+		"",
+		`\tif (( ! end_of_options )) && __${ident}_value_flag "$prev"; then`,
+	);
+	if (flagValueCases.length > 0) {
+		pushFlagValueCase("\t\t", "$valueFlag", "$cur");
+	}
+	lines.push(
 		"\t\treturn",
 		"\tfi",
 		"",
@@ -728,7 +640,7 @@ export function renderBash(
 			"\t\t\t\t((_pidx_j++)); continue",
 			"\t\t\tfi",
 			'\t\t\tif [[ "$_pidx_w" == -?* ]]; then',
-			'\t\t\t\tif [[ " $valueFlags " == *" $_pidx_w "* ]]; then _pidx_skip_next=1; fi',
+			`\t\t\t\tif __${ident}_value_flag "$_pidx_w"; then _pidx_skip_next=1; fi`,
 			"\t\t\t\t((_pidx_j++)); continue",
 			"\t\t\tfi",
 			// Use `pos_idx=$((pos_idx + 1))` rather than `((pos_idx++))` so the
