@@ -463,6 +463,20 @@ function _typecheckRejectsUnknownInputKeysHeldInVariables(cond: boolean) {
 	// @ts-expect-error -- the same union through a handle
 	void handle.run(mixed);
 
+	const disjoint = cond
+		? { flags: { minify: true, foo: 1 } }
+		: { flags: { minify: false, bar: 1 } };
+	// @ts-expect-error -- each branch supplies a different unknown flag
+	void run(app, ["build"], disjoint);
+	// @ts-expect-error -- the same union through a handle
+	void handle.run(disjoint);
+
+	const omitted = cond
+		? { flags: { minify: true, foo: undefined } }
+		: { flags: { minify: false, bar: undefined } };
+	void run(app, ["build"], omitted);
+	void handle.run(omitted);
+
 	const nested: { flags: { minify: true } | { minify: false; nope: number } } = {
 		flags: cond ? { minify: true } : { minify: false, nope: 1 },
 	};

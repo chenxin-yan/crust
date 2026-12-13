@@ -327,12 +327,12 @@ type InvalidRunInput<Shape extends CommandShape, Input> = Input extends undefine
 		? never
 		: Input;
 
-// Keep undefined inside the conditional: an outer union infers only the first input branch.
+// Keep Input inferable on failure. A union of per-branch errors can match a different branch.
 export type CheckedRunInput<Shape extends CommandShape, Input> = [
 	InvalidRunInput<Shape, Input>,
 ] extends [never]
 	? RunInputArguments<Shape>[0]
-	: Input & NoInfer<ClosedRunInput<Shape, InvalidRunInput<Shape, Input>>>;
+	: Input & { readonly FIX_UNKNOWN_INPUT: never };
 
 // `undefined` input stands for omitted input, so only a command that requires nothing accepts it.
 export type OmittableRunInput<Shape extends CommandShape> =
