@@ -247,7 +247,8 @@ describe("host artifact acceptance", () => {
 	afterAll(async () => {
 		await reapBoundedProcesses();
 		if (root) {
-			rmSync(root, { recursive: true, force: true });
+			// Windows can briefly retain a lock on a just-exited executable.
+			rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 		}
 	});
 
