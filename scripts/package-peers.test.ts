@@ -11,7 +11,7 @@ import { expect, it } from "vite-plus/test";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
-it("every package declares the same TypeScript peer, optional except in @crustjs/crust", () => {
+it("every library with a root export declares the same TypeScript peer, optional except in @crustjs/crust", () => {
 	const peers = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((path) => {
 		const manifest = parseJsonText(readFileSync(join(repoRoot, path), "utf8"));
 		if (!isJsonObject(manifest)) {
@@ -19,13 +19,14 @@ it("every package declares the same TypeScript peer, optional except in @crustjs
 		}
 		const { name, peerDependencies, peerDependenciesMeta } = manifest;
 		const range = isJsonObject(peerDependencies) ? peerDependencies.typescript : undefined;
-		if (range === undefined) {
+		const hasRootExport = isJsonObject(manifest.exports) && "." in manifest.exports;
+		if (!hasRootExport && range === undefined) {
 			return [];
 		}
+		expect(range, `${path} must declare peerDependencies.typescript`).toBeTypeOf("string");
 		const meta = isJsonObject(peerDependenciesMeta) ? peerDependenciesMeta.typescript : undefined;
 		return [{ name, range, optional: isJsonObject(meta) ? meta.optional : undefined }];
 	});
-	expect(peers.length).toBeGreaterThan(0);
 	const [first] = peers;
 	if (first === undefined) {
 		throw new Error("Expected a package that declares a TypeScript peer");

@@ -1,7 +1,7 @@
 import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
-import { testTags } from "./vite.shared.ts";
+import { runtimeInput, testTags } from "./vite.shared.ts";
 
 const sharedIgnorePatterns = [
 	".changeset/",
@@ -230,7 +230,10 @@ export default defineConfig({
 	},
 	run: {
 		tasks: {
-			"check:task": "vp check",
+			"check:task": {
+				command: "vp check",
+				cache: { input: runtimeInput, output: [] },
+			},
 		},
 	},
 	// `pnpm test` runs every project from here.
