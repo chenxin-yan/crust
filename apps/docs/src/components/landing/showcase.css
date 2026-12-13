@@ -101,8 +101,7 @@
 /* Panel: the hero's code panel with the terminal beside it, sized to its content. */
 .fn-showcase-panel {
 	display: grid;
-	/* Fira Code is 0.615em per column. 830px panel → 468 | 360: the widest snippet line (58 cols) needs
-	   ~400px + 36px gutter and padding; the terminal fits 49 columns, so only the schema error line wraps. */
+	/* At 830px the code pane fits 58 columns of Fira Code with its gutter; terminal lines wrap. */
 	grid-template-columns: 1.3fr 1fr;
 	background: var(--fn-surface);
 	border: 1px solid var(--fn-border);

@@ -1,5 +1,6 @@
 {
   "name": "my-cli",
+  "type": "module",
   "version": "1.2.3",
   "bin": {
     "my-cli": "src/cli.ts"
