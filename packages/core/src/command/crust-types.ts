@@ -355,15 +355,31 @@ export type AppShape<
 type LiteralId<Id extends string> =
 	IsUnion<Id> extends true ? never : IsClosedName<Id> extends true ? Id : never;
 
-// Keep the ids flat across calls. Read the tuple without distributing: a conditional
-// list contributes only ids known at the same position in every branch.
+// Every possible id must be taken. The intersection keeps a generic Seen from forcing a duplicate.
+type DuplicateId<Id, Seen> = string extends Id | Seen
+	? never
+	: [Id] extends [Seen]
+		? Id & Seen
+		: never;
+
+// Keep ids flat across calls and don't distribute conditional lists. After an open
+// spread, collect the required suffix from the right, then check it in source order.
 type ExtensionIds<
 	Es extends ReadonlyArray<AnyExtension>,
 	Seen extends string | undefined,
 	Duplicates extends string = never,
+	Suffix extends ReadonlyArray<AnyExtension> = [],
 > = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
-	? ExtensionIds<T, Seen | LiteralId<H["id"]>, Duplicates | (Seen & LiteralId<H["id"]>)>
-	: { ids: Seen; duplicates: Duplicates };
+	? ExtensionIds<
+			T,
+			Seen | LiteralId<DefiningOf<H>["id"]>,
+			Duplicates | DuplicateId<DefiningOf<H>["id"], Seen>
+		>
+	: [...Es] extends [...infer T extends ReadonlyArray<AnyExtension>, infer H extends AnyExtension]
+		? ExtensionIds<T, Seen, Duplicates, [H, ...Suffix]>
+		: Suffix extends []
+			? { ids: Seen; duplicates: Duplicates }
+			: ExtensionIds<Suffix, Seen, Duplicates>;
 
 // A generic id can defer the never check. Reject only a definite duplicate, not a boolean.
 type HasDuplicateId<Ids> = [Ids] extends [never] ? false : true;
