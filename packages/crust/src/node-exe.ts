@@ -354,8 +354,13 @@ const resolveLocked = async (target) => {
 	const deadline = performance.now() + 120_000;
 	mkdirSync(dirname(lock), { recursive: true });
 	while (!claim(lock)) {
-		if (performance.now() >= deadline) throw new Error("Timed out waiting for " + lock);
-		if (abandoned(lock) && claim(recovery)) {
+		const dead = abandoned(lock);
+		const expired = performance.now() >= deadline;
+		if (dead && (abandoned(recovery) || (expired && existsSync(recovery)))) {
+			throw new Error("Blocked recovery. Stop all builds sharing this cache before removing " + recovery);
+		}
+		if (expired) throw new Error("Timed out waiting for " + lock);
+		if (dead && claim(recovery)) {
 			try {
 				// Another waiter may already have recovered the lock and started extracting.
 				if (abandoned(lock)) {
@@ -372,11 +377,16 @@ const resolveLocked = async (target) => {
 	try {
 		if (!existsSync(cached)) await resolveNodeBinary(target, {});
 	} catch (error) {
-		rmSync(cached, { force: true });
-		throw error;
-	} finally {
+		// Leave the lock for recovery if cleanup fails: the cached file is incomplete.
+		try {
+			rmSync(cached, { force: true });
+		} catch (cleanupError) {
+			throw new Error(error.message, { cause: cleanupError });
+		}
 		rmSync(lock);
+		throw error;
 	}
+	rmSync(lock);
 };
 const useCodeCache = {};
 for (const { name, target } of ${JSON.stringify(targets)}) {

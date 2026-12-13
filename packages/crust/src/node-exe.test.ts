@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import crustPackage from "../package.json" with { type: "json" };
 import { resolveNodeBuildRunner } from "./compilers.ts";
@@ -92,53 +92,80 @@ describe("Node binary compiler", () => {
 		await writeFile(join(at, "internal.js"), 'export const NODE_SEA_MIN_VERSION = "25.7.0";\n');
 	};
 
-	it.skipIf(nodePath === null)(
-		"recovers an interrupted extraction once across concurrent builds",
-		async () => {
-			const project = await mkdtemp(join(tmpdir(), "crust-cache-"));
-			try {
-				const cached = join(project, "node");
-				const modules = join(project, "node_modules");
-				const tsdown = join(modules, "tsdown");
-				const exe = join(modules, "@tsdown", "exe");
-				await fakePackage(tsdown, "tsdown", pins.tsdown);
-				await mkdir(exe, { recursive: true });
-				await writeFile(
-					join(exe, "index.js"),
-					`
+	describe.skipIf(nodePath === null)("Node binary cache", () => {
+		let project: string;
+		let cached: string;
+		const dead = JSON.stringify({ pid: 2 ** 31 - 2, host: hostname() });
+		const provision = () =>
+			provisionNodeExeTargets(["linux-x64"], project, {
+				runtime: "node",
+				version: "26.10.0",
+				runner: resolveNodeBuildRunner(),
+				backend: {
+					...backend,
+					seaMinVersion: "25.7.0",
+					packageJsonPath: join(project, "node_modules", "tsdown", "package.json"),
+				},
+			});
+
+		beforeEach(async () => {
+			project = await mkdtemp(join(tmpdir(), "crust-cache-"));
+			cached = join(project, "node");
+			const modules = join(project, "node_modules");
+			const tsdown = join(modules, "tsdown");
+			const exe = join(modules, "@tsdown", "exe");
+			await fakePackage(tsdown, "tsdown", pins.tsdown);
+			await mkdir(exe, { recursive: true });
+			await writeFile(
+				join(exe, "index.js"),
+				`
 const fs = require("node:fs");
 const path = ${JSON.stringify(cached)};
 exports.getCachedBinaryPath = () => path;
 exports.resolveNodeBinary = async () => {
 	if (fs.existsSync(path)) return;
+	if (fs.existsSync(path + ".fail")) {
+		fs.mkdirSync(path);
+		throw new Error("extraction failed");
+	}
 	fs.writeFileSync(path + ".started", "", { flag: "wx" });
 	await new Promise(resolve => setTimeout(resolve, 100));
 	fs.writeFileSync(path, "complete");
 };`,
-				);
-				await writeFile(cached, "partial");
-				await writeFile(
-					`${cached}.crust-lock`,
-					JSON.stringify({ pid: 2 ** 31 - 2, host: hostname() }),
-				);
-				const provision = () =>
-					provisionNodeExeTargets(["linux-x64"], project, {
-						runtime: "node",
-						version: "26.10.0",
-						runner: resolveNodeBuildRunner(),
-						backend: {
-							...backend,
-							seaMinVersion: "25.7.0",
-							packageJsonPath: join(tsdown, "package.json"),
-						},
-					});
-				await Promise.all([provision(), provision()]);
-				expect(await readFile(cached, "utf8")).toBe("complete");
-			} finally {
-				await rm(project, { recursive: true, force: true });
-			}
-		},
-	);
+			);
+		});
+
+		afterEach(async () => {
+			await rm(project, { recursive: true, force: true });
+		});
+
+		it("recovers an interrupted extraction once across concurrent builds", async () => {
+			await writeFile(cached, "partial");
+			await writeFile(`${cached}.crust-lock`, dead);
+			await Promise.all([provision(), provision()]);
+			expect(await readFile(cached, "utf8")).toBe("complete");
+		});
+
+		it("identifies a dead recoverer without deleting its lock", async () => {
+			const recovery = `${cached}.crust-lock.recover`;
+			await writeFile(`${cached}.crust-lock`, dead);
+			await writeFile(recovery, dead);
+			await expect(provision()).rejects.toThrow(
+				`Stop all builds sharing this cache before removing ${recovery}`,
+			);
+			expect(await readFile(recovery, "utf8")).toBe(dead);
+		});
+
+		it("does not trust a partial binary when extraction and cleanup both fail", async () => {
+			await writeFile(`${cached}.fail`, "");
+			await expect(provision()).rejects.toThrow("extraction failed");
+			await rm(`${cached}.fail`);
+			await rm(cached, { recursive: true });
+			await writeFile(cached, "partial");
+			await provision();
+			expect(await readFile(cached, "utf8")).toBe("complete");
+		});
+	});
 
 	it("tells tsdown's package engines apart from its executable minimum", () => {
 		expect(() =>
