@@ -734,14 +734,16 @@ function cacheCycle({ id }, workload) {
 
 function buildCycle(built) {
 	const result = {};
+	const steps = [];
 	for (const flags of shuffled([[], ["--no-validate"]])) {
 		rmSync(join(crustBuildDir(built.id), ".crust"), { recursive: true, force: true });
-		result[flags.length ? "unchecked" : "validated"] = elapsed(() =>
-			compilePackage({ ...built, flags }),
-		);
+		const ms = elapsed(() => compilePackage({ ...built, flags }));
+		steps.push({ args: flags, ms });
+		result[flags.length ? "unchecked" : "validated"] = ms;
 	}
 	const label = `${built.runtime === "bun" ? "Bun" : "Node.js"} · ${large.name}`;
 	return {
+		steps,
 		[`${label} · validated`]: result.validated,
 		[`${label} · without validation`]: result.unchecked,
 	};

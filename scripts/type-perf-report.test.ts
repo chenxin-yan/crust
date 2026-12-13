@@ -50,6 +50,17 @@ function compare(base: string, head: string) {
 	});
 }
 
+function declareCore(root: string, declarations: string) {
+	const core = join(root, "packages/core");
+	mkdirSync(core, { recursive: true });
+	symlinkSync(join(repoRoot, "packages/core/dist"), join(core, "dist"), "dir");
+	writeFileSync(
+		join(core, "package.json"),
+		JSON.stringify({ name: "@crustjs/core", types: "index.d.ts" }),
+	);
+	writeFileSync(join(core, "index.d.ts"), declarations);
+}
+
 afterEach(reapBoundedProcesses);
 
 const scaling = (before: TypePerfReport, after: TypePerfReport) =>
@@ -129,14 +140,7 @@ describe("type performance report", () => {
 			symlinkSync(join(repoRoot, "packages/core"), join(built, "packages/core"), "dir");
 			symlinkSync(join(repoRoot, "packages/utils"), join(built, "packages/utils"), "dir");
 			const broken = join(root, "broken");
-			const core = join(broken, "packages/core");
-			mkdirSync(core, { recursive: true });
-			symlinkSync(join(repoRoot, "packages/core/dist"), join(core, "dist"), "dir");
-			writeFileSync(
-				join(core, "package.json"),
-				JSON.stringify({ name: "@crustjs/core", types: "index.d.ts" }),
-			);
-			writeFileSync(join(core, "index.d.ts"), "export {};\n");
+			declareCore(broken, "export {};\n");
 
 			const result = await compare(broken, built);
 			expect(result.stderr).toBe("");
@@ -172,6 +176,43 @@ describe("type performance report", () => {
 			expect(failed.stdout).toBe("");
 		} finally {
 			rmSync(root, { recursive: true, force: true });
+		}
+	}, 60_000);
+
+	it("measures a methods-only Core as the base but rejects it as the head", async () => {
+		const legacy = mkdtempSync(join(tmpdir(), "crust-type-perf-legacy-"));
+		try {
+			declareCore(
+				legacy,
+				`export { defineCommand, defineContext, defineExtension, defineFlag } from "./dist/index.js";
+				export declare class Crust {
+					constructor(name: string, options?: unknown);
+					flags(flags: unknown): this;
+					provide(...contexts: unknown[]): this;
+					extend(...extensions: unknown[]): this;
+					add(...commands: unknown[]): this;
+					action(handler: (context: Record<"ctx" | "flags", Record<string, unknown>>) => void): this;
+					run(path: string[], input: unknown): void;
+					at(path: string[]): void;
+				}`,
+			);
+			const result = await compare(legacy, repoRoot);
+			expect(result.stderr).toBe("");
+			expect(result.exitCode).toBe(0);
+			expect(JSON.parse(result.stdout)).toMatchObject({
+				notes: [
+					expect.any(String),
+					expect.stringContaining("Base uses `app.run()` and `app.at()`"),
+				],
+				rows: Array.from({ length: 8 }, () => ({ base: expect.any(Number) })),
+			});
+
+			const failed = await compare(legacy, legacy);
+			expect(failed.exitCode).toBe(1);
+			expect(failed.stderr).toContain("has no exported member 'run'");
+			expect(failed.stdout).toBe("");
+		} finally {
+			rmSync(legacy, { recursive: true, force: true });
 		}
 	}, 60_000);
 
