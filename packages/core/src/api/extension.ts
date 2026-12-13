@@ -823,10 +823,27 @@ type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends strin
 	...args: Args
 ) => E) & { readonly id: Id };
 
-// Drop builder methods without rebuilding the sealed record from a copy's public id.
-type ExtensionHandle<E extends AnyExtension> = E extends AnyExtension
-	? Pick<E, keyof Extension>
-	: never;
+// Name the sealed record through Extension so exported spread copies don't leak its private symbol.
+type ExtensionHandle<E extends AnyExtension> =
+	E extends Defining<
+		ExtensionData<
+			infer Deps,
+			infer Provide,
+			infer Flags,
+			infer Commands,
+			infer MetaKeys,
+			infer HookDeps,
+			infer HookFlags,
+			infer SealedId
+		>
+	>
+		? Omit<
+				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId>,
+				"id"
+			> & {
+				readonly id: E["id"];
+			}
+		: E;
 
 /** Hooks that run before flag validation, where pulling a Context that owns flags rejects. */
 type PreValidationHook = "setup" | "renderer" | "defaults" | "preRun";
