@@ -1,33 +1,34 @@
-import type { CommandSnapshot } from "@crustjs/core";
-import { isListed } from "@crustjs/core/tooling";
+import type { CommandSnapshot, CrustCommandContext } from "@crustjs/core";
+import { builtEntryName } from "@crustjs/core/tooling";
 import { padEnd, stringWidth } from "@crustjs/style";
-import { commandSearchItem, createSearchIndex } from "@crustjs/utils/search";
+import { createSearchIndex } from "@crustjs/utils/search";
 
+import { searchCatalog } from "./search-catalog.ts";
 import type { SearchMatch } from "./search.ts";
 
 /** The five visible commands under `root` that best match `task`, best first, ties in command tree order. */
-export function searchCommands(root: CommandSnapshot, task: string): ReadonlyArray<SearchMatch> {
-	const commands: Array<{ path: ReadonlyArray<string>; command: CommandSnapshot }> = [];
-	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
-		if (!isListed(command)) {
-			return;
-		}
-		commands.push({ path, command });
-		for (const [name, sub] of Object.entries(command.subCommands)) {
-			visit(sub, [...path, name]);
-		}
-	};
-	visit(root, []);
-	const search = createSearchIndex(commands, ({ path, command }) =>
-		commandSearchItem(path, command),
+export function searchCommands(
+	root: CommandSnapshot | string,
+	task: string,
+): ReadonlyArray<SearchMatch> {
+	const search = createSearchIndex(
+		searchCatalog(root),
+		([path, , description, otherNames, details]) => ({
+			names: [...path, ...otherNames],
+			descriptions: [description ?? undefined],
+			details,
+		}),
 	);
-	return search(task, 5).map(({ path, command }) => {
-		const line = [root.meta.name, ...path].join(" ");
-		const { description } = command.meta;
-		return description === undefined
-			? { command: line, hasAction: command.hasAction }
-			: { command: line, description, hasAction: command.hasAction };
+	return search(task, 5).map(([path, hasAction, description]) => {
+		const command = [typeof root === "string" ? root : root.meta.name, ...path].join(" ");
+		return description === null ? { command, hasAction } : { command, description, hasAction };
 	});
+}
+
+export function runSearch(context: CrustCommandContext, task: string): ReadonlyArray<SearchMatch> {
+	const matches = searchCommands(builtEntryName(context) ?? context.rootCommand, task);
+	context.stdout(formatMatches(matches, task));
+	return matches;
 }
 
 /** One line per match: the command, padded to the widest, then its description on the same line. */

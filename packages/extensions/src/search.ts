@@ -99,7 +99,7 @@ const searchFactory: ExtensionFactory<
 > = /* @__PURE__ */ (() =>
 	defineExtension("crust:search").factory((extension, options = {}) => {
 		const name = options.command ?? "search";
-		return extension
+		const runtime = extension
 			.sections((root) => [
 				{ command: [], title: "Find a command", body: `${root.meta.name} ${name} "<task>"` },
 			])
@@ -117,16 +117,19 @@ const searchFactory: ExtensionFactory<
 								description: TASK_ARG_DESCRIPTION,
 							})
 							.output(matchesSchema)
-							.action(async ({ args, rootCommand, stdout }) => {
+							.action(async (context) => {
 								// The index loads only when the command runs.
-								const { searchCommands, formatMatches } = await import("./search-render.ts");
-								const task = args.task.join(" ");
-								const matches = searchCommands(rootCommand, task);
-								stdout(formatMatches(matches, task));
-								return matches;
+								const { runSearch } = await import("./search-render.ts");
+								return runSearch(context, context.args.task.join(" "));
 							}),
 				),
 			);
+		return typeof __CRUST_BUILT__ !== "undefined" || typeof __CRUST_ENTRY__ === "undefined"
+			? runtime
+			: runtime.build(async ({ snapshot }) => {
+					const { buildSearchCatalog } = await import("./search-catalog.ts");
+					return buildSearchCatalog(snapshot);
+				});
 	}))();
 
 /**
