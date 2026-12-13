@@ -33,6 +33,8 @@ export const checkedApp = new Crust("checked")
 	.args({ name: "file", type: "string", required: true })
 	.action(({ args }) => args.file);
 const server = defineExtension("server").flags({ port: { type: "integer" } });
+export const copied = server.factory(extension => ({ ...extension }));
+export const renamed = server.factory(extension => ({ ...extension, id: "visible" } as const));
 export const configured = server.defaults(ctx => bindDefaults(ctx, { flags: { port: ctx.flags.port ?? 80 } }));
 export const binder = defineExtension("bind").setup(ctx => {
 	bindInput(ctx, { flags: { verbose: true } });
