@@ -1,5 +1,15 @@
 # @crustjs/style
 
+## 0.6.1
+
+### Patch Changes
+
+- [#913](https://github.com/chenxin-yan/crust/pull/913) [`7b2f4f4`](https://github.com/chenxin-yan/crust/commit/7b2f4f466af97401c0bc89744635e456d348b15f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Parse hex colors once per input and reuse the ANSI sequences in saved `fg()` and `bg()` chains while the color depth stays the same.
+
+- [#914](https://github.com/chenxin-yan/crust/pull/914) [`86ef5b8`](https://github.com/chenxin-yan/crust/commit/86ef5b839023bb9d2116bef50eddfc8856525bb4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Skip color depth detection when applying named styles such as `style.bold.cyan()`. The default `style` still checks the terminal on each call.
+
+- [#912](https://github.com/chenxin-yan/crust/pull/912) [`0e2dd7f`](https://github.com/chenxin-yan/crust/commit/0e2dd7f7825e7836c1503d59c985ed17078bbc91) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Importing `link` on its own no longer bundles the style chain engine, color depth detection, or CSS color names.
+
 ## 0.6.0
 
 ### Minor Changes

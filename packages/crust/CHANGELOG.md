@@ -1,5 +1,26 @@
 # @crustjs/crust
 
+## 0.8.1
+
+### Patch Changes
+
+- [#920](https://github.com/chenxin-yan/crust/pull/920) [`6858c6e`](https://github.com/chenxin-yan/crust/commit/6858c6e7dcf368b19314143520f8eaa5c2f0f7ee) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Node.js runtime packages now scan the shared code cache for files older than 30 days at most once per UTC day, rather than on every cache write. This speeds up writes when many CLIs share the cache directory.
+
+- [#921](https://github.com/chenxin-yan/crust/pull/921) [`d2dbf36`](https://github.com/chenxin-yan/crust/commit/d2dbf361c6caa0bf912c1dcbdeab9016aaadfd48) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `crust build` no longer rewrites statically imported command modules to load on first use. Their top-level code now runs at startup, as it does from source. Remove `crust.lazy` from `package.json` and move expensive action-only imports into the action with `await import()`. Command recipes still run on demand. The build tree shows snapshot sources instead of predicted load times.
+
+- [#926](https://github.com/chenxin-yan/crust/pull/926) [`3be1d88`](https://github.com/chenxin-yan/crust/commit/3be1d88942060ed8a7accd0892a2cb1d9a9c175f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `crust build` now shows file counts under `Generated` for each command instead of on the `Snapshot` line. Extensions that wrote no files stay in the build report but no longer appear in the summary.
+
+- [#906](https://github.com/chenxin-yan/crust/pull/906) [`f8c8bef`](https://github.com/chenxin-yan/crust/commit/f8c8bef6c02beb1f6c21b68404cd6c429a98eee7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use the Node.js code cache for bundles with dynamic `import()` calls. Skip parsing bundles that need no launcher rewrites or checks for generated code. The launcher resolves dynamic imports relative to the installed command, including import attributes. Bundles referencing `eval` or capturing `Function` keep the plain module. Node handles imports in indirectly generated code.
+
+- [#924](https://github.com/chenxin-yan/crust/pull/924) [`690ac46`](https://github.com/chenxin-yan/crust/commit/690ac46744d5f29e003645e00451faac40a19194) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Validated Bun runtime packages without bundler plugins reuse the completion scripts they already ship. Keep the app selected at build time stable at launch. Missing scripts and other targets render live. Live value callbacks still run on demand. Upgrade Core alongside completion: the new `builtEntryName(context)` helper in `@crustjs/core/tooling` identifies the app whose build hooks ran. `__CRUST_ENTRY__` is reserved for the build.
+- Updated dependencies [[`f14d772`](https://github.com/chenxin-yan/crust/commit/f14d772d62bb0b79dd6878d2e05b593d366e0b67), [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d), [`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357), [`99c2286`](https://github.com/chenxin-yan/crust/commit/99c2286f72fdb5d8b44c45d1b6e8cb419cf46eb2), [`6fda98b`](https://github.com/chenxin-yan/crust/commit/6fda98b4046d0954e06bc5b9caab3d2aef05b932), [`690ac46`](https://github.com/chenxin-yan/crust/commit/690ac46744d5f29e003645e00451faac40a19194), [`7b2f4f4`](https://github.com/chenxin-yan/crust/commit/7b2f4f466af97401c0bc89744635e456d348b15f), [`86ef5b8`](https://github.com/chenxin-yan/crust/commit/86ef5b839023bb9d2116bef50eddfc8856525bb4), [`0e2dd7f`](https://github.com/chenxin-yan/crust/commit/0e2dd7f7825e7836c1503d59c985ed17078bbc91)]:
+  - @crustjs/extensions@0.8.1
+  - @crustjs/completion@0.8.1
+  - @crustjs/man@0.8.1
+  - @crustjs/skills@0.8.1
+  - @crustjs/utils@0.5.1
+  - @crustjs/style@0.6.1
+
 ## 0.8.0
 
 ### Minor Changes
