@@ -1,6 +1,6 @@
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
-import type { DefiningOf } from "../api/context-keys.ts";
+import type { Defining, DefiningOf } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	AnyContextInstance,
@@ -362,24 +362,29 @@ type DuplicateId<Id, Seen> = string extends Id | Seen
 		? Id & Seen
 		: never;
 
-// Keep ids flat across calls and don't distribute conditional lists. After an open
-// spread, collect the required suffix from the right, then check it in source order.
+// Keep each union in its own slot until all required literals in the batch are known.
+type DuplicateChoices<Choices, Seen> = Choices extends [infer Id] ? DuplicateId<Id, Seen> : never;
+
+// Keep ids flat across calls and don't distribute conditional lists. Peel off
+// required entries from either end of an open spread.
 type ExtensionIds<
 	Es extends ReadonlyArray<AnyExtension>,
 	Seen extends string | undefined,
 	Duplicates extends string = never,
-	Suffix extends ReadonlyArray<AnyExtension> = [],
-> = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
+	Choices = never,
+> = [...Es] extends [
+	Defining<{ readonly id: infer Id extends string }>,
+	...infer T extends ReadonlyArray<AnyExtension>,
+]
 	? ExtensionIds<
 			T,
-			Seen | LiteralId<DefiningOf<H>["id"]>,
-			Duplicates | DuplicateId<DefiningOf<H>["id"], Seen>
+			Seen | LiteralId<Id>,
+			Duplicates | DuplicateId<LiteralId<Id>, Seen>,
+			Choices | (IsUnion<Id> extends true ? [Id] : never)
 		>
 	: [...Es] extends [...infer T extends ReadonlyArray<AnyExtension>, infer H extends AnyExtension]
-		? ExtensionIds<T, Seen, Duplicates, [H, ...Suffix]>
-		: Suffix extends []
-			? { ids: Seen; duplicates: Duplicates }
-			: ExtensionIds<Suffix, Seen, Duplicates>;
+		? ExtensionIds<[H, ...T], Seen, Duplicates, Choices>
+		: { ids: Seen; duplicates: Duplicates | DuplicateChoices<Choices, Seen> };
 
 // A generic id can defer the never check. Reject only a definite duplicate, not a boolean.
 type HasDuplicateId<Ids> = [Ids] extends [never] ? false : true;
