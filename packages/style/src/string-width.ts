@@ -37,12 +37,8 @@ function isZeroWidth(code: number): boolean {
 	);
 }
 
-/**
- * @internal JavaScript fallback for runtimes without a native width implementation.
- * Matches `Bun.stringWidth` for common terminal text (ASCII, ANSI, CJK, emoji,
- * combining marks); exotic clusters may measure differently.
- */
-function stringWidthJs(input: string): number {
+/** Measure terminal columns, ignoring ANSI escapes. */
+export function stringWidth(input: string): number {
 	// Printable ASCII, raw or once ANSI is stripped, has one column per code unit;
 	// controls and non-ASCII still need grapheme segmentation.
 	if (!nonPrintableAscii.test(input)) {
@@ -78,15 +74,4 @@ function stringWidthJs(input: string): number {
 		}
 	}
 	return width;
-}
-
-interface BunStringWidth {
-	stringWidth(value: string, options?: { countAnsiEscapeCodes?: boolean }): number;
-}
-
-/** Measure terminal columns, ignoring ANSI escapes. */
-export function stringWidth(input: string): number {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
-	const bun = (globalThis as { Bun?: BunStringWidth }).Bun;
-	return bun?.stringWidth(input, { countAnsiEscapeCodes: false }) ?? stringWidthJs(input);
 }
