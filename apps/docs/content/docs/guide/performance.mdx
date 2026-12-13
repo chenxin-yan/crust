@@ -21,7 +21,7 @@ Use the same runtime, machine, arguments and inputs for both versions. Run a com
 
 ### First use versus repeated use
 
-When the build's `Bundle` line says `code cache on`, the [Node.js launcher](/docs/guide/build-and-distribution#nodejs-package-startup) normally leaves a header on the first launch, writes compiled code on the second and reads it on the third. Top-level commands have separate caches, so warming up `--help` doesn't warm up `deploy`.
+When the build's `Bundle` line says `code cache on`, the [Node.js launcher](/docs/guide/build-and-distribution#nodejs-package-startup) normally leaves a header on the first launch, writes compiled code on the second and reads it on the third. Commands in the same bundle share a cache. Warm up the action you want to measure: `--help` can exercise different code than `deploy`.
 
 To measure those stages on Linux or macOS, use a fresh cache directory for each group of three launches. Keep the directory the same within the group. This isolates Crust's cache, not the operating system's file cache.
 
@@ -49,7 +49,7 @@ By default, `crust build` checks the assembled definitions and runs [Extension b
 | Feature                                              | Node.js package  | Bun package     | Standalone binary        |
 | ---------------------------------------------------- | ---------------- | --------------- | ------------------------ |
 | Definition checks at build time                      | Default          | Default         | Default                  |
-| Per-command V8 cache                                 | Eligible bundles | No              | No                       |
+| Per-bundle V8 cache                                  | Eligible bundles | No              | No                       |
 | Bun bytecode                                         | No               | Opt in          | Default for Bun binaries |
 | Reuse shipped completion scripts and search catalogs | No               | Eligible builds | No                       |
 

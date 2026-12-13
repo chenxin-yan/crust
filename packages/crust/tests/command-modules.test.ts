@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -49,7 +50,13 @@ const runBundle = (runtime: "bun" | "node", bundle: string, ...args: Array<strin
 	const result = spawnSync(requireTool(runtime), [bundle, ...args], {
 		encoding: "utf8",
 		timeout: 10_000,
-		env: { ...process.env, XDG_CACHE_HOME: dirname(bundle), NO_COLOR: "1" },
+		env: {
+			...process.env,
+			NODE_DISABLE_COMPILE_CACHE: undefined,
+			XDG_CACHE_HOME: dirname(bundle),
+			LOCALAPPDATA: dirname(bundle),
+			NO_COLOR: "1",
+		},
 	});
 	return { stdout: result.stdout, stderr: result.stderr, status: result.status };
 };
@@ -157,6 +164,15 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			status: 0,
 			stdout: "node\n",
 		});
+		const cache = join(
+			dir,
+			".crust",
+			"root",
+			"bin",
+			"crust-code-cache",
+			...(process.platform === "win32" ? ["Cache"] : []),
+		);
+		expect(readdirSync(cache).filter((name) => name.startsWith("condapp-"))).toHaveLength(1);
 	}, 60_000);
 
 	it("applies constants to the bundled commands without rewriting the build driver", async () => {

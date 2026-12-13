@@ -31,7 +31,7 @@ import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, generatedLines, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, execBuild, execScriptBuild } from "./bundle.ts";
-import { codeCacheKeysOf, installCodeCacheLauncher } from "./code-cache.ts";
+import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
 	processOutput,
@@ -746,7 +746,6 @@ async function buildPackageBundle(
 	outfile: string,
 	plan: BuildPlan,
 	runner: BuildRunner,
-	codeCacheKeys: ReadonlyMap<string, string> | undefined,
 ): Promise<BundleOutput | undefined> {
 	const { runtime: target, bytecode } = plan;
 	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
@@ -754,20 +753,16 @@ async function buildPackageBundle(
 	if (target === "node" && codeCacheOff === undefined) {
 		try {
 			await execScriptBuild(target, entry, outfile, plan, runner, true);
-			codeCacheOff = await installCodeCacheLauncher(
-				outfile,
-				async (launcherEntry) => {
-					await execScriptBuild(
-						"node",
-						launcherEntry,
-						outfile,
-						// Crust's own code: a project constant must not replace what the launcher reads.
-						{ ...plan, bunPlugins: [], external: [], define: {} },
-						runner,
-					);
-				},
-				codeCacheKeys,
-			);
+			codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
+				await execScriptBuild(
+					"node",
+					launcherEntry,
+					outfile,
+					// Crust's own code: a project constant must not replace what the launcher reads.
+					{ ...plan, bunPlugins: [], external: [], define: {} },
+					runner,
+				);
+			});
 		} catch (error) {
 			// The build below reports the entry's own errors.
 			codeCacheOff = `its code cache build failed (${failureLine(error)})`;
@@ -852,7 +847,6 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 								outfile,
 								forEntry(prepared?.artifactOwners.get(entry)),
 								runner,
-								prepared?.codeCacheKeys.get(entry),
 							),
 					},
 					io,
@@ -936,8 +930,6 @@ type PreparedEntries = {
 	reports: Record<string, BuildReport>;
 	/** Only a bin whose hooks produced files needs entry tracking in the runtime. */
 	artifactOwners: Map<string, string>;
-	/** By entry path: {@link codeCacheKeysOf} its Command Snapshot. */
-	codeCacheKeys: Map<string, Map<string, string>>;
 	/** Commands and generated files for each entry, printed after staging. */
 	trees: Array<Array<string>>;
 };
@@ -957,7 +949,6 @@ async function prepareEntries(
 	const prepared: PreparedEntries = {
 		reports: {},
 		artifactOwners: new Map(),
-		codeCacheKeys: new Map(),
 		trees: [],
 	};
 	for (const { command, entryPath } of plan.entries) {
@@ -988,9 +979,6 @@ async function prepareEntries(
 			prepared.reports[command] = report;
 			if (report.extensions.some(({ files }) => files.length > 0)) {
 				prepared.artifactOwners.set(entryPath, command);
-			}
-			if (plan.codeCache) {
-				prepared.codeCacheKeys.set(entryPath, codeCacheKeysOf(snapshot));
 			}
 			prepared.trees.push(
 				commandTreeLines(snapshot, sources, plan.cwd),
