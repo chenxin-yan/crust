@@ -1,22 +1,22 @@
-import { bold, createPlainStyle, cyan, dim, green, red } from "@crustjs/style";
-import type { PlainStyle } from "@crustjs/style";
+import { bold, createStyle, cyan, dim, green, red } from "@crustjs/style";
+import type { StyleFn } from "@crustjs/style";
 
 import type { PromptTheme } from "./types.ts";
 
-function themeFromStyle(
-	s: Pick<PlainStyle, "bold" | "cyan" | "dim" | "green" | "red">,
-): PromptTheme {
+function themeFromStyle(paint: (style: StyleFn) => StyleFn): PromptTheme {
+	const accent = paint(cyan);
+	const muted = paint(dim);
 	return {
-		prefix: s.cyan,
-		message: s.bold,
-		placeholder: s.dim,
-		cursor: s.cyan,
-		selected: s.cyan,
-		unselected: s.dim,
-		error: s.red,
-		success: s.green,
-		hint: s.dim,
-		filterMatch: s.cyan,
+		prefix: accent,
+		message: paint(bold),
+		placeholder: muted,
+		cursor: accent,
+		selected: accent,
+		unselected: muted,
+		error: paint(red),
+		success: paint(green),
+		hint: muted,
+		filterMatch: accent,
 	};
 }
 
@@ -28,16 +28,10 @@ function themeFromStyle(
  * Its TTY check reads `process.stdout`; prompts fill unset theme slots
  * with these styles detected from their own output stream instead.
  */
-export const defaultTheme: PromptTheme = /* @__PURE__ */ themeFromStyle({
-	bold,
-	cyan,
-	dim,
-	green,
-	red,
-});
+export const defaultTheme: PromptTheme = /* @__PURE__ */ themeFromStyle((style) => style);
 
 /** {@link defaultTheme} with color support detected from `output` rather than stdout. */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): PromptTheme {
 	// Env is snapshotted once per prompt/spinner here; changing it mid-render is not a real use case.
-	return themeFromStyle(createPlainStyle({ output }));
+	return themeFromStyle(createStyle({ output }));
 }

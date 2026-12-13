@@ -1,5 +1,3 @@
-import type { AnsiPair, StyleMethodName } from "./ansi-codes.ts";
-import type { HyperlinkOptions } from "./hyperlinks.ts";
 import type { NamedColor } from "./named-color-values.ts";
 
 /** Completion hints for supported non-named color strings. */
@@ -25,7 +23,7 @@ export type ColorString = NamedColor | ColorSyntaxHint | (string & {});
 export type ColorInput = ColorString | readonly [r: number, g: number, b: number];
 
 /**
- * Color emission mode for a style instance.
+ * Color emission mode for configured styles.
  *
  * - `"auto"` — Read the environment on resolution: colors are emitted
  *   when the selected output (`process.stdout` when omitted) is a TTY, `TERM` is not `dumb`, and `NO_COLOR` is not
@@ -36,10 +34,7 @@ export type ColorInput = ColorString | readonly [r: number, g: number, b: number
  * - `"never"` — Suppress every form of ANSI (colors, modifiers,
  *   hyperlinks); functions return plain text.
  *
- * The default `style` facade and top-level helpers always run in
- * `"auto"` mode — to influence them globally, set the standard
- * environment variables (`NO_COLOR`, `FORCE_COLOR`). The facade and helpers,
- * including stored sub-chains, re-resolve capabilities on every call.
+ * Named styles, dynamic colors, links and `pipe` use live `"auto"` settings.
  */
 export type ColorMode = "auto" | "always" | "never";
 
@@ -53,8 +48,6 @@ export type ColorMode = "auto" | "always" | "never";
  *   color set.
  * - `"none"` — Color emission is disabled. {@link fg} / {@link bg} return the
  *   input text unchanged.
- *
- * Exposed on {@link StyleInstance} as `colorDepth` for introspection.
  */
 export type ColorDepth = "truecolor" | "256" | "16" | "none";
 
@@ -81,7 +74,7 @@ export interface CapabilityOverrides {
 }
 
 /**
- * Configuration options for creating a style instance.
+ * Settings resolved once by `createStyle`.
  */
 export interface StyleOptions {
 	/**
@@ -104,32 +97,10 @@ export interface StyleOptions {
 /** Input accepted by style functions. Nullish values become an empty string; others are stringified. */
 export type StyleInput = { toString(): string } | null | undefined;
 
-/**
- * A style function that applies an ANSI style pair to text,
- * respecting the configured color mode.
- */
+/** A text transform accepted by composers and theme slots. */
 export type StyleFn = (text: string) => string;
 
-/**
- * Shared style method surface used by style instances and chainable style
- * functions.
- */
-export type StyleMethodMap = {
-	readonly [K in StyleMethodName]: ChainableStyleFn;
-};
-
-/** Plain style functions with fixed settings, returned by {@link createPlainStyle}. */
-export type PlainStyle = {
-	readonly [K in StyleMethodName]: PlainStyleFn;
-};
-
-/**
- * A style function for one style, as exported bare (`bold`, `red`, …).
- *
- * Call it directly or as a tagged template. It does not chain and carries no
- * {@link AnsiPair}; chain on {@link StyleInstance} instead (`style.bold.red`).
- * Assignable to {@link StyleFn}.
- */
+/** A callable style, also usable as a tagged template or a {@link StyleFn}. */
 export interface PlainStyleFn {
 	/**
 	 * Apply the style to a string. `null` / `undefined` return `""`;
@@ -144,80 +115,4 @@ export interface PlainStyleFn {
 	 * matches the outer close.
 	 */
 	(strings: TemplateStringsArray, ...values: Array<unknown>): string;
-}
-
-/**
- * A callable style function that also exposes all style methods for
- * chaining and the underlying {@link AnsiPair} (`open` / `close`) for
- * manual hot-path composition (chalk/ansis parity).
- *
- * Every chainable is simultaneously a function, a chain root, and an
- * ANSI pair. Chains compose `open` left-to-right and `close` right-to-left.
- *
- * On the default runtime facade, stored chainables such as `style.bold.red`
- * re-resolve terminal capabilities when called.
- *
- * To pass a style around as a value, pass the chainable itself — it is
- * already a `(text: string) => string` function (see {@link StyleFn}).
- */
-export interface ChainableStyleFn extends PlainStyleFn, StyleMethodMap, AnsiPair {
-	/**
-	 * Append a depth-aware foreground color to the chain. The resulting
-	 * chainable can be called or chained further like any other.
-	 */
-	fg(input: ColorInput): ChainableStyleFn;
-	/**
-	 * Append a depth-aware background color to the chain. Mirrors
-	 * {@link ChainableStyleFn.fg}.
-	 */
-	bg(input: ColorInput): ChainableStyleFn;
-}
-
-/**
- * A configured style instance with mode-aware styling functions.
- *
- * In `"never"` mode, all functions return plain text without ANSI codes.
- * In `"always"` mode, ANSI codes are always emitted.
- * In `"auto"` mode, behavior depends on terminal capability detection.
- */
-export interface StyleInstance extends StyleMethodMap {
-	/** Whether any ANSI styling will be emitted by this instance. */
-	readonly enabled: boolean;
-
-	/** Whether ANSI color codes will be emitted by this instance. */
-	readonly colorsEnabled: boolean;
-
-	/**
-	 * The resolved color depth tier this instance will emit through
-	 * {@link fg} / {@link bg}; `"none"` indicates color emission is disabled.
-	 */
-	readonly colorDepth: ColorDepth;
-
-	/** Wrap text in an OSC 8 hyperlink when link styling is enabled. */
-	readonly link: (text: string, url: string, options?: HyperlinkOptions) => string;
-
-	/**
-	 * Apply a foreground color to text from a hex string, named CSS color,
-	 * `rgb()` string, or `[r, g, b]` tuple. Output is rendered at the instance's
-	 * current {@link StyleInstance.colorDepth}.
-	 *
-	 * Two call shapes:
-	 * - `fg(text, input)` — direct application, returns the styled string.
-	 * - `fg(input)` — returns a {@link ChainableStyleFn} pre-bound with the
-	 *   color, ready to be called or chained further.
-	 */
-	readonly fg: {
-		(input: ColorInput): ChainableStyleFn;
-		(text: string, input: ColorInput): string;
-	};
-
-	/**
-	 * Apply a background color to text. Mirrors {@link StyleInstance.fg} —
-	 * supports both `bg(text, input)` direct application and `bg(input)`
-	 * chain-root forms.
-	 */
-	readonly bg: {
-		(input: ColorInput): ChainableStyleFn;
-		(text: string, input: ColorInput): string;
-	};
 }

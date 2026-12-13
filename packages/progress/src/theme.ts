@@ -1,5 +1,5 @@
-import { bold, createPlainStyle, green, magenta, red } from "@crustjs/style";
-import type { PlainStyle, StyleFn } from "@crustjs/style";
+import { bold, createStyle, green, magenta, red } from "@crustjs/style";
+import type { StyleFn } from "@crustjs/style";
 
 export interface ProgressTheme {
 	/** Spinner frame characters while the task is running. */
@@ -15,20 +15,20 @@ export interface ProgressTheme {
 /** Partial version of `ProgressTheme` for user overrides. */
 export type PartialProgressTheme = Partial<ProgressTheme>;
 
-function themeFromStyle(s: Pick<PlainStyle, "bold" | "green" | "magenta" | "red">): ProgressTheme {
-	return { spinner: s.magenta, message: s.bold, success: s.green, error: s.red };
+function themeFromStyle(paint: (style: StyleFn) => StyleFn): ProgressTheme {
+	return {
+		spinner: paint(magenta),
+		message: paint(bold),
+		success: paint(green),
+		error: paint(red),
+	};
 }
 
 /**
  * Default theme; its TTY check reads `process.stdout`. Spinners fill unset
  * theme slots with these styles detected from their own output instead.
  */
-export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
-	bold,
-	green,
-	magenta,
-	red,
-});
+export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle((style) => style);
 
 /**
  * {@link defaultTheme} with color support detected from `output` rather than stdout, so a spinner
@@ -36,5 +36,5 @@ export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle({
  */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): ProgressTheme {
 	// Env is snapshotted once per spinner here; changing it mid-render is not a real use case.
-	return themeFromStyle(createPlainStyle({ output }));
+	return themeFromStyle(createStyle({ output }));
 }

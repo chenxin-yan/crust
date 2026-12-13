@@ -1,6 +1,6 @@
 import type { OutputStream } from "@crustjs/core";
 import { padEnd, stringWidth } from "@crustjs/format";
-import { createPlainStyle } from "@crustjs/style";
+import { bold, createStyle, cyan, dim, green, yellow } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 
@@ -420,12 +420,14 @@ function emitUpdateNotice(
 	stderr: OutputStream,
 ): void {
 	const PADDING = 3;
-	const { bold, cyan, dim, green, yellow } = createPlainStyle({ output: stderr });
+	const paint = createStyle({ output: stderr });
+	const borderStyle = paint(yellow);
+	const command = paint(cyan);
 
 	const contentLines = [
-		`Update available  ${dim(currentVersion)} ${yellow("→")} ${bold(green(latestVersion))}`,
-		...(updateCommand !== undefined ? [`Run ${cyan(updateCommand)}`] : []),
-		...(updateDocsUrl !== undefined ? [`See ${cyan(updateDocsUrl)} to update`] : []),
+		`Update available  ${paint(dim)(currentVersion)} ${borderStyle("→")} ${paint(green, bold)(latestVersion)}`,
+		...(updateCommand !== undefined ? [`Run ${command(updateCommand)}`] : []),
+		...(updateDocsUrl !== undefined ? [`See ${command(updateDocsUrl)} to update`] : []),
 	];
 
 	// Determine content width from the longest visible line
@@ -434,17 +436,17 @@ function emitUpdateNotice(
 
 	const border = "─".repeat(innerWidth);
 	const pad = " ".repeat(PADDING);
-	const emptyLine = `${yellow("│")}${" ".repeat(innerWidth)}${yellow("│")}`;
+	const emptyLine = `${borderStyle("│")}${" ".repeat(innerWidth)}${borderStyle("│")}`;
 
 	const lines = [
 		"",
-		`${yellow("╭")}${yellow(border)}${yellow("╮")}`,
+		`${borderStyle("╭")}${borderStyle(border)}${borderStyle("╮")}`,
 		emptyLine,
 		...contentLines.map(
-			(line) => `${yellow("│")}${pad}${padEnd(line, contentWidth)}${pad}${yellow("│")}`,
+			(line) => `${borderStyle("│")}${pad}${padEnd(line, contentWidth)}${pad}${borderStyle("│")}`,
 		),
 		emptyLine,
-		`${yellow("╰")}${yellow(border)}${yellow("╯")}`,
+		`${borderStyle("╰")}${borderStyle(border)}${borderStyle("╯")}`,
 		"",
 	];
 

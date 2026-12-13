@@ -1,18 +1,9 @@
-import type { AnsiPair } from "./ansi-codes.ts";
+import { resolveColorDepth } from "./capability.ts";
 import { namedColorValues } from "./named-color-values.ts";
 import type { NamedColor } from "./named-color-values.ts";
-import { applyStyle } from "./style-engine.ts";
-import type { ColorDepth, ColorInput } from "./types.ts";
-
-/** Foreground close: matches the close of every static fg color (`\x1b[39m`). */
-const FG_CLOSE = "\u001b[39m";
-
-/** Background close: matches the close of every static bg color (`\x1b[49m`). */
-const BG_CLOSE = "\u001b[49m";
-
-/** Foreground/background extended-color SGR introducers. */
-const FG_INTRODUCER = "\u001b[38;";
-const BG_INTRODUCER = "\u001b[48;";
+import { applyStyle, styleFn } from "./style-engine.ts";
+import type { AnsiPair } from "./style-engine.ts";
+import type { ColorDepth, ColorInput, PlainStyleFn } from "./types.ts";
 
 /** Quote supported inputs, falling back to `String()` for hostile runtime values. */
 function describeInput(input: ColorInput): string {
@@ -106,53 +97,39 @@ function rgbToAnsi16Param(r: number, g: number, b: number): number {
 	return ansi;
 }
 
-/**
- * Foreground SGR open sequence at `depth`.
- */
-function fgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
+function color(kind: "fg" | "bg", input: ColorInput): PlainStyleFn {
 	const [r, g, b] = parseRgb(input);
-	if (depth === "16") {
-		return `\u001b[${rgbToAnsi16Param(r, g, b)}m`;
-	}
-	if (depth === "256") {
-		return `\u001b[38;5;${rgbToAnsi256(r, g, b)}m`;
-	}
-	return `\u001b[38;2;${r};${g};${b}m`;
+	const foreground = kind === "fg";
+	const close = foreground ? "\u001b[39m" : "\u001b[49m";
+	let previous: ColorDepth | undefined;
+	let pair: AnsiPair;
+	return styleFn((text, fixed) => {
+		const depth = resolveColorDepth(fixed);
+		if (depth === "none") {
+			return text;
+		}
+		// A stored style follows depth changes without quantizing the same RGB on each call.
+		if (depth !== previous) {
+			let code: string | number;
+			if (depth === "16") {
+				code = rgbToAnsi16Param(r, g, b) + (foreground ? 0 : 10);
+			} else {
+				const channels = depth === "256" ? `5;${rgbToAnsi256(r, g, b)}` : `2;${r};${g};${b}`;
+				code = `${foreground ? 38 : 48};${channels}`;
+			}
+			pair = { open: `\u001b[${code}m`, close };
+			previous = depth;
+		}
+		return applyStyle(text, pair);
+	});
 }
 
-/**
- * Background SGR open sequence at `depth`. For `truecolor` / `256`,
- * derived from {@link fgOpen} by swapping the `\x1b[38;` introducer for
- * `\x1b[48;` (both the truecolor and 256-color forms use it). For `16`,
- * quantized directly to a real background SGR.
- */
-function bgOpen(input: ColorInput, depth: Exclude<ColorDepth, "none">): string {
-	if (depth === "16") {
-		const [r, g, b] = parseRgb(input);
-		return `\u001b[${rgbToAnsi16Param(r, g, b) + 10}m`;
-	}
-	return fgOpen(input, depth).replace(FG_INTRODUCER, BG_INTRODUCER);
+/** Create a foreground style, validating the color immediately. */
+export function fg(input: ColorInput): PlainStyleFn {
+	return color("fg", input);
 }
 
-export function colorPair(kind: "fg" | "bg", input: ColorInput, depth: ColorDepth): AnsiPair {
-	if (depth === "none") {
-		parseRgb(input); // validate, do not emit
-		return { open: "", close: "" };
-	}
-	return {
-		open: kind === "fg" ? fgOpen(input, depth) : bgOpen(input, depth),
-		close: kind === "fg" ? FG_CLOSE : BG_CLOSE,
-	};
-}
-
-export function paint(
-	kind: "fg" | "bg",
-	text: string,
-	input: ColorInput,
-	depth: ColorDepth,
-): string {
-	// Validate the color before the empty-string short-circuit so bad inputs
-	// fail consistently even when styling is disabled or text is empty.
-	const pair = colorPair(kind, input, depth);
-	return depth === "none" ? text : applyStyle(text, pair);
+/** Create a background style, validating the color immediately. */
+export function bg(input: ColorInput): PlainStyleFn {
+	return color("bg", input);
 }

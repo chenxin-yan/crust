@@ -1,5 +1,5 @@
 import { bindInput, Crust, defineExtension } from "@crustjs/core";
-import { createPlainStyle } from "@crustjs/style";
+import { createStyle, red } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -133,11 +133,11 @@ describe("noColor", () => {
 	it("noColor applies a typed flag before a renderer is chosen for an argv failure", async () => {
 		// A selector that styles once, as a renderer that builds its formatter when chosen does.
 		const styled = defineExtension("styled").renderer((ctx) => {
-			const style = createPlainStyle({ output: ctx.stderr });
+			const errorText = createStyle({ output: ctx.stderr })(red);
 			return {
 				text: ctx.stdout.write,
 				diag: ctx.stderr.write,
-				error: (error) => ctx.stderr(style.red(error instanceof Error ? error.message : "")),
+				error: (error) => ctx.stderr(errorText(error instanceof Error ? error.message : "")),
 			};
 		});
 		const app = new Crust("app").extend(styled, noColor()).action(() => {

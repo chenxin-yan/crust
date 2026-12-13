@@ -125,12 +125,7 @@ Built-in names are `"dots"`, `"line"`, `"arc"`, and `"bounce"`. A custom frame a
 
 ## Themes
 
-```ts
-import { spinner } from "@crustjs/progress";
-import { cyan } from "@crustjs/style";
-
-spinner({ message: "Working", theme: { spinner: cyan } });
-```
+<include lang="ts">../../../examples/modules/progress.ts#theme</include>
 
 A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots; per-call `theme` overrides (`PartialProgressTheme`) layer on top of the defaults.
 
@@ -157,4 +152,4 @@ Standard error uses the same writer as Core's default `stderr`, keeping spinners
 
 A non-TTY output gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
 
-Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Theme functions you pass (including the exported `defaultTheme` or `@crustjs/style` imports) keep their own detection, which checks stdout.
+Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the spinner’s stream.

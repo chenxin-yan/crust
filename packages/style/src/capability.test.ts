@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { resolveColorDepth, resolveModifierCapability } from "./capability.ts";
+import {
+	resolveCapabilities,
+	resolveColorDepth as colorDepth,
+	resolveModifierCapability,
+} from "./capability.ts";
+import type { StyleOptions } from "./types.ts";
+
+function resolveColorDepth(options: StyleOptions) {
+	return colorDepth(resolveCapabilities(options));
+}
 
 beforeEach(() => {
 	// Tests exercise the auto ladder; ambient NO_COLOR/FORCE_COLOR (e.g. CI

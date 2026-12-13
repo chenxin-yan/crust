@@ -2,7 +2,7 @@
 title: "Style"
 ---
 
-`@crustjs/style` exports ANSI-aware style functions, dynamic colors, and hyperlinks. Default exports check terminal capabilities on each call; `createStyle()` and `createPlainStyle()` create instances with fixed settings.
+A style is a function that takes text and returns text. Call it directly, pass it to a theme, or compose it with other styles. `@crustjs/style` works without Core and never writes to a stream.
 
 ## Install
 
@@ -14,88 +14,56 @@ npm install @crustjs/style
 
 <include lang="ts">../../../examples/modules/style.ts#styling</include>
 
-Bare named styles (`bold`, `red`, …) are plain functions; chain on `style` (`style.bold.red`) or on a `createStyle()` instance. Both forms support tagged templates.
+Use a namespace import as above or import just the names you need. Both let a bundler drop unused styles, including the CSS color parser when you only use named styles.
 
 ## Styling
 
 ```ts
-bold("direct");
-bold`tagged ${value}`;
-bold(red("nested"));
-style.bold.red.bgYellow("chained");
+import { bold, green, pipe } from "@crustjs/style";
+
+const success = pipe(bold, green);
+console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
 ```
 
 Modifiers are `bold`, `dim`, `italic`, `underline`, `inverse`, `hidden`, and `strikethrough`. The package also exports the standard 16 foreground colors (using `gray` for bright black) and 16 background colors (using `bgBrightBlack`).
 
-Both bare exports (`PlainStyleFn`) and chains (`ChainableStyleFn`) are assignable to `(text: string) => string` (`StyleFn`), stringify non-nullish inputs, and return `""` for `null`, `undefined`, or empty strings. Chains also expose raw static `open` and `close` ANSI strings, which do not recheck capabilities—call the chain function for capability-aware, nesting-safe output.
+Built-in styles support tagged templates, stringify non-nullish inputs and return `""` for `null`, `undefined` or empty strings.
 
 ## Combining styles
 
-Combine styles by nesting bare functions, naming a helper, or chaining on `style`:
+`pipe(...styles)` applies functions from left to right: `pipe(bold, green)(text)` is `green(bold(text))`. Reuse a pipe inside another pipe or pass it to a theme slot. Each step can be any `StyleFn` (`(text: string) => string`), including a function you write.
 
-```ts
-import { bold, style, yellow } from "@crustjs/style";
-
-const warn = (text: string) => bold(yellow(text)); // plain StyleFn
-const warnChain = style.bold.yellow; // chainable
-```
-
-All forms produce identical output and safely reopen outer styles after inner ones close (`red(blue("a") + "b")` keeps `b` red).
-
-|                       | Nested or named functions                         | `style` chain                                        |
-| --------------------- | ------------------------------------------------- | ---------------------------------------------------- |
-| Bundles               | the styles you import, plus a small shared engine | the chain engine, color parsing, and CSS color names |
-| Chaining (`.red`)     | no                                                | yes                                                  |
-| `open` / `close` pair | no                                                | yes                                                  |
-
-Prefer bare functions in code that ships (such as themes and output helpers); use `style` when you want chaining, dynamic `fg`/`bg` chains, or raw `open`/`close` codes.
+A style reopens after a matching inner close code: in `red(blue("a") + "b")`, the `b` stays red.
 
 ## Dynamic colors
 
 ```ts
-fg("error", "#ff0000"); // direct (requires string text)
-fg("ocean", "rgb(0, 128, 255)");
-fg("coral", [255, 127, 80]);
-fg("#ff0000").bold("error"); // top-level chainable form
-style.bold.fg("rebeccapurple")("note");
+import { bg, fg } from "@crustjs/style";
+
+const ocean = fg("rgb(0, 128, 255)");
+const coral = bg([255, 127, 80]);
+console.log(ocean("Sea"), coral(" Reef "), fg("rebeccapurple")("Sky"));
 ```
 
-`fg()` and `bg()` accept 3- or 6-digit hex strings, `rgb()` strings, `[r, g, b]` tuples, and named CSS colors, and work both directly (`fg(text, color)`, where `text` must be a string) and as chain roots (`fg(color)` / `bg(color)`). Invalid color input throws `TypeError`, even when text is empty or emission is disabled.
-
-The resolved `ColorDepth` is `"truecolor" | "256" | "16" | "none"`. Inspect `style.enabled` (any ANSI), `style.colorsEnabled` (color codes), and `style.colorDepth` (depth tier) on `style` or any `createStyle()` instance.
+`fg(color)` and `bg(color)` accept 3- or 6-digit hex strings, `rgb()` strings, `[r, g, b]` tuples and CSS color names. They adapt to truecolor, 256-color or 16-color terminals. Invalid inputs throw `TypeError` when creating the style, even when styling is disabled.
 
 ## Color control
 
+By default, styles and stored pipes check stdout and the environment each time you call them. To target another stream or fix settings, use `createStyle(options)`. It reads the settings once and returns a composer with the same argument order as `pipe`:
+
 <include lang="ts">../../../examples/modules/style.ts#control</include>
 
-Default exports decide from `process.stdout.isTTY`, `NO_COLOR`, `FORCE_COLOR`, `COLORTERM`, and `TERM`:
+`paint(red)` binds a single style. `paint(pipe(bold, red))` binds both built-ins, just like `paint(bold, red)`. An explicit composer rebinds nested built-ins, even those already bound to another output. Custom functions run as written: `paint((text) => red(text))` still calls the default `red`, which checks stdout.
+
+`mode: "always"` enables all ANSI at truecolor depth. `mode: "never"` disables all ANSI. In the default `"auto"` mode, `output` replaces stdout for terminal detection and `overrides` replaces individual environment values:
 
 - `FORCE_COLOR=0` or `FORCE_COLOR=false` disables all ANSI.
-- Any other `FORCE_COLOR` value (including `""`) forces ANSI and overrides `NO_COLOR`, `TERM=dumb`, and TTY detection (`1`, `2`, `3` select 16-color, 256-color, and truecolor; other values detect depth from `COLORTERM` and `TERM`).
-- Without `FORCE_COLOR`, a non-TTY stdout or `TERM=dumb` disables all ANSI. A non-empty `NO_COLOR` disables only colors; modifiers and hyperlinks still follow TTY detection.
-
-`createStyle({ mode: "always" })` enables all ANSI at truecolor depth; `mode: "never"` disables all ANSI; in `mode: "auto"`, `output` selects the target stream (only `isTTY === true` counts as a terminal, replacing `process.stdout`) and `overrides` fixes environment values for deterministic tests. `createPlainStyle(options)` takes the same options and returns plain functions for every named style (no chaining, `open`/`close`, or `fg`/`bg`), ideal for styled output to another stream:
-
-```ts
-import { createPlainStyle } from "@crustjs/style";
-
-const err = createPlainStyle({ output: process.stderr });
-process.stderr.write(`${err.bold(err.red("error:"))} config not found\n`);
-```
-
-|                 | Decides color from stdout and the environment | Fixed at creation from options (the environment fills the rest) |
-| --------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| Plain functions | `bold`, `red`, …                              | `createPlainStyle(options)`                                     |
-| Chainable       | `style`                                       | `createStyle(options)`                                          |
+- Any other `FORCE_COLOR` value (including `""`) forces ANSI and overrides `NO_COLOR`, `TERM=dumb` and TTY detection. Levels `1`, `2` and `3` select 16-color, 256-color and truecolor; other values detect depth from `COLORTERM` and `TERM`.
+- Without `FORCE_COLOR`, only `output.isTTY === true` enables ANSI, and `TERM=dumb` disables it. A non-empty `NO_COLOR` disables only colors, not modifiers or hyperlinks.
 
 ## Hyperlinks (OSC 8)
 
-```ts
-link("docs", "https://crustjs.com");
-link(style.underline("Crust"), "https://crustjs.com", { id: "docs" });
-```
-
-Links emit OSC 8 sequences whenever modifiers are enabled (unaffected by `NO_COLOR`) and otherwise return the label. URLs must be printable ASCII without spaces, validated even when emission is off (`TypeError`).
+`link(url, options?)` creates a style for a visible label, e.g. `link("https://crustjs.com", { id: "docs" })("Crust")`. An optional `id` groups related segments. URLs must be printable ASCII without spaces, and IDs must be printable ASCII without `:` or `;`. Invalid inputs throw `TypeError` even when links are disabled.
 
 For tables, wrapping, truncation, padding, and visible width, use [`@crustjs/format`](/docs/modules/format).
 

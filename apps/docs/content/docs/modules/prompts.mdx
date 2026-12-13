@@ -171,7 +171,7 @@ Pass a partial theme as a prompt's `theme` option; unset slots keep the default.
 
 <auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
 
-Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions (including the exported `defaultTheme`) keep their own stdout detection.
+Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the prompt’s stream.
 
 ## Non-interactive environments
 

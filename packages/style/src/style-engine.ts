@@ -1,42 +1,20 @@
-import type { AnsiPair } from "./ansi-codes.ts";
-import type { PlainStyleFn, StyleInput } from "./types.ts";
+import type { Capabilities } from "./capability.ts";
+import type { PlainStyleFn, StyleFn, StyleInput } from "./types.ts";
 
-/**
- * Apply an ANSI style pair to a string with nesting-safe composition.
- *
- * When the input already contains the close sequence for the applied style
- * (e.g. from a nested style call that shares the same close code), the engine
- * reopens the outer style after each inner close to prevent style bleed.
- *
- * @param text - The string to style.
- * @param style - The ANSI pair to apply.
- * @returns The styled string, or the original string if empty.
- */
-export function applyStyle(text: StyleInput, style: AnsiPair): string {
-	// Defensive: coerce nullish/non-string inputs to "" so styled output is
-	// safe to capture in logs and pipe into files. JS callers ignoring our
-	// types still get correct behavior — no crashes, no `"undefined"` ANSI
-	// blobs (chalk's behavior). See `ansis` parity table for prior art.
-	if (text === null || text === undefined) {
+export interface AnsiPair {
+	readonly open: string;
+	readonly close: string;
+}
+
+export function applyStyle(text: string, { open, close }: AnsiPair): string {
+	if (text === "") {
 		return "";
 	}
-	let result = String(text);
-	if (result === "") {
-		return "";
+	// Reopen after a matching inner close. A callback keeps $ patterns in URLs literal.
+	if (text.includes(close)) {
+		text = text.replaceAll(close, () => close + open);
 	}
-
-	const { open, close } = style;
-
-	// If the text already contains our close sequence, reopen the style after
-	// each occurrence to keep the outer style active. This handles both:
-	// 1. Nested styles that share the same close code (e.g. bold + dim both
-	//    close with \x1b[22m).
-	// 2. Text that was pre-styled and already contains matching close codes.
-	if (result.includes(close)) {
-		result = result.replaceAll(close, close + open);
-	}
-
-	return open + result + close;
+	return open + text + close;
 }
 
 function isTemplateStringsArray(
@@ -50,12 +28,12 @@ function isTemplateStringsArray(
  * `text` through; a tagged template `` fn`a ${b}` `` joins its cooked strings
  * with each value coerced via `String(...)`.
  */
-export function callText(
+function callText(
 	first: StyleInput | TemplateStringsArray,
 	values: ReadonlyArray<unknown>,
-): StyleInput {
+): string {
 	if (!isTemplateStringsArray(first)) {
-		return first;
+		return String(first ?? "");
 	}
 	let text = "";
 	for (let i = 0; i < first.length; i++) {
@@ -67,14 +45,24 @@ export function callText(
 	return text;
 }
 
-/** A plain (non-chaining) style function that applies `pair` while `enabled()` is true. */
-export function plainStyleFn(pair: AnsiPair, enabled: () => boolean): PlainStyleFn {
-	return (first: StyleInput | TemplateStringsArray, ...values: Array<unknown>) => {
-		const text = callText(first, values);
-		return enabled()
-			? applyStyle(text, pair)
-			: text === null || text === undefined
-				? ""
-				: String(text);
-	};
+type Render = (text: string, fixed?: Capabilities) => string;
+
+// Only our own styles can take a capability snapshot. User callbacks receive just the text.
+const renderers = /* @__PURE__ */ new WeakMap<StyleFn, Render>();
+
+export function styleFn(render: Render): PlainStyleFn {
+	const style = (first: StyleInput | TemplateStringsArray, ...values: Array<unknown>) =>
+		render(callText(first, values));
+	renderers.set(style, render);
+	return style;
+}
+
+export function compose(styles: ReadonlyArray<StyleFn>, fixed?: Capabilities): PlainStyleFn {
+	const steps = styles.map((style) => renderers.get(style) ?? ((text: string) => style(text)));
+	return styleFn((text, settings = fixed) => {
+		for (const render of steps) {
+			text = render(text, settings);
+		}
+		return text;
+	});
 }

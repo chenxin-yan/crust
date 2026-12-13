@@ -19,7 +19,7 @@ import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { loadPackagedSkills } from "@crustjs/skills";
 import { createStore } from "@crustjs/store";
-import { createStyle, fg } from "@crustjs/style";
+import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 
 const roots = {
@@ -46,8 +46,8 @@ for (const [name, value] of Object.entries(roots)) {
 	assert(value !== undefined, `Missing root export from @crustjs/${name}`);
 }
 
-const style = createStyle({ mode: "always" });
-assert(style.red("crust") === "\u001b[31mcrust\u001b[39m", "expected red ANSI output");
+const paint = createStyle({ mode: "always" });
+assert(paint(red)("crust") === "\u001b[31mcrust\u001b[39m", "expected red ANSI output");
 assert(stringWidth("abc") === 3, "expected ASCII width 3");
 assert(stringWidth("界") === 2, "expected CJK width 2");
 assert(stringWidth("👋") === 2, "expected emoji width 2");
@@ -70,16 +70,12 @@ for (const [input, width] of [
 }
 assert.equal(wrap("a 界", 2), "a\n界");
 assert.equal(truncate("👩‍💻xyz", 3), "👩‍💻…");
-// Route through the mode-forced instance: bare `fg` degrades on non-TTY stdout.
-assert(
-	style.fg("#ff0000")("x") === "\u001b[38;2;255;0;0mx\u001b[39m",
-	"expected vendored color parser output",
+const docs = pipe(pipe(fg("#ff0000"), bold), link("https://crustjs.com"));
+assert.equal(
+	paint(docs)("x"),
+	"\u001b]8;;https://crustjs.com\u001b\\\u001b[1m\u001b[38;2;255;0;0mx\u001b[39m\u001b[22m\u001b]8;;\u001b\\",
 );
-assert.throws(
-	() => fg("x", "not-a-color"),
-	TypeError,
-	"expected TypeError for invalid color input",
-);
+assert.throws(() => fg("not-a-color"), TypeError, "expected TypeError for invalid color input");
 
 const skillsRoot = await mkdtemp(join(tmpdir(), "crust-runtime-skills-"));
 try {
