@@ -455,13 +455,27 @@ function _typecheckRejectsUnknownInputKeysHeldInVariables(cond: boolean) {
 	void run(app, ["build"], valid);
 	void handle.run(valid, { stdout: () => {} });
 
-	const mixed: { flags: { minify: true } } | { flags: { minify: false; nope: number } } = cond
+	const mixed: { flags: { minify: boolean } } | { flags: { minify: boolean; nope: number } } = cond
 		? { flags: { minify: true } }
 		: { flags: { minify: false, nope: 1 } };
 	// @ts-expect-error -- a valid first branch must not hide an extra flag
 	void run(app, ["build"], mixed);
 	// @ts-expect-error -- the same union through a handle
 	void handle.run(mixed);
+
+	const nested: { flags: { minify: true } | { minify: false; nope: number } } = {
+		flags: cond ? { minify: true } : { minify: false, nope: 1 },
+	};
+	// @ts-expect-error -- each flags branch must be closed independently
+	void run(app, ["build"], nested);
+	// @ts-expect-error -- the same flags union through a handle
+	void handle.run(nested);
+
+	const args: { entry: string } | { entry: string; extra: string } = cond
+		? { entry: "a" }
+		: { entry: "b", extra: "c" };
+	// @ts-expect-error -- an extra argument in a structurally assignable branch
+	void run(app, ["build"], { args });
 
 	// Union inputs must not be rejected by closing only one member.
 	for (const input of [{ flags: { minify: true } }, { args: { entry: "a" } }]) {
