@@ -24,7 +24,7 @@ export const SCAFFOLD_COMMANDS = {
 };
 
 const description =
-	"Define commands once in TypeScript. Ship CLIs for humans and agents with typed inputs, structured output, shell completions and standalone binaries.";
+	"Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.";
 
 const { meta: homeMeta, links: homeLinks } = buildPageMeta({
 	description,
