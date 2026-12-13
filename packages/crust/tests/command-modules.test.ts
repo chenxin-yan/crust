@@ -223,21 +223,33 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		).toMatchObject({ status: 0, stdout: "hi\n" });
 	}, 60_000);
 
-	it("leaves entry tracking out of a validated Bun package without artifacts", async () => {
-		const dir = project("minimal", {
-			"package.json": JSON.stringify({
-				name: "ship",
-				version: "1.0.0",
-				bin: { ship: "cli.ts" },
-				crust: { runtime: "bun", artifact: "package" },
-			}),
-			"cli.ts":
-				'import { Crust } from "@crustjs/core"; await new Crust("ship").action(() => {}).execute();',
-		});
-		await build({ cwd: dir, typecheck: false, onLog: () => {} });
-		const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
-		expect(text.includes("WeakRef")).toBe(false);
-	}, 60_000);
+	it.each(["minimal", "man"])(
+		"does not allocate a WeakRef for a %s package",
+		async (kind) => {
+			const dir = project(kind, {
+				"package.json": JSON.stringify({
+					name: "ship",
+					version: "1.0.0",
+					bin: { ship: "cli.ts" },
+					crust: { runtime: "bun", artifact: "package" },
+				}),
+				"cli.ts": `import { Crust } from "@crustjs/core";
+${kind === "man" ? 'import { man } from "@crustjs/man";' : ""}
+await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}).execute();`,
+			});
+			if (kind === "man") {
+				symlinkSync(
+					packageDir("@crustjs/man"),
+					join(dir, "node_modules", "@crustjs", "man"),
+					"dir",
+				);
+			}
+			await build({ cwd: dir, typecheck: false, onLog: () => {} });
+			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
+			expect(text.includes("WeakRef")).toBe(false);
+		},
+		60_000,
+	);
 
 	it("uses staged completions only for the validated entry, not a same-name app", async () => {
 		const dir = project("completion", {

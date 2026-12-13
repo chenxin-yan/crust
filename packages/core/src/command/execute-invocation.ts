@@ -68,17 +68,11 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 	return io !== undefined && Object.keys(io).length > 0;
 }
 
-let entry: WeakRef<Application> | undefined;
+let entryClaimed = false;
 
 /** The validated package bin that owns this action's build artifacts, never a different app of the same name. */
 export function builtEntryName(context: CrustCommandContext): string | undefined {
-	if (typeof __CRUST_ENTRY__ === "undefined") {
-		return undefined;
-	}
-	const app = applications.get(context);
-	return app && entry?.deref() === app && app.node.meta.name === __CRUST_ENTRY__
-		? __CRUST_ENTRY__
-		: undefined;
+	return applications.get(context)?.builtEntry;
 }
 
 /** Terminal CLI boundary: render failures and set the process exit status. */
@@ -115,9 +109,12 @@ export async function executeInvocation(
 			}
 			return process.exit(0);
 		}
-	} else if (typeof __CRUST_ENTRY__ !== "undefined") {
-		// The snapshot subprocess exits at the first execute(). A nested app can reuse its name.
-		entry ??= new WeakRef(app);
+	} else if (typeof __CRUST_ENTRY__ !== "undefined" && !entryClaimed) {
+		// Mark the existing private record, not the builder: a nested app can reuse its name.
+		entryClaimed = true;
+		if (node.meta.name === __CRUST_ENTRY__) {
+			app.builtEntry = __CRUST_ENTRY__;
+		}
 	}
 
 	// Injected `io` marks an in-process host (tests, `@crustjs/testing`): it must survive a
