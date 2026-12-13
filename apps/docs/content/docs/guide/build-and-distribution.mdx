@@ -141,11 +141,11 @@ The launcher loads bytecode when the user's Bun version and revision match the c
 
 A binary installed from the root npm package runs through the Node.js launcher (`root/bin/my-cli.js`), which finds the matching platform package (skipping any whose `package.json` names a different package or version than pinned) and replaces itself with the binary (adding ~20 ms of Node.js startup on Linux x64).
 
-| Situation                                               | Ship                                                                                                                                                                          |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Users install from npm; your CLI needs no Bun-only APIs | A Node.js runtime package (`"runtime": "node", "artifact": "package"`). No launcher, often faster to start than a launched binary, and kilobytes instead of a ~100 MB binary. |
-| Users want a binary                                     | [Release downloads](#release-downloads) or [Homebrew, Scoop, and other installers](#homebrew-scoop-and-other-installers): no launcher, no Node.js.                            |
-| Your CLI needs Bun's runtime and users may not have Bun | Binaries through the root npm package. Users need only Node.js `>=24` and accept the launcher's startup cost.                                                                 |
+| Situation                                               | Ship                                                                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Users install from npm; your CLI needs no Bun-only APIs | A Node.js runtime package (`"runtime": "node", "artifact": "package"`). No platform binary to launch. The [code cache launcher](#nodejs-package-startup) runs in the same Node.js process. |
+| Users want a binary                                     | [Release downloads](#release-downloads) or [Homebrew, Scoop, and other installers](#homebrew-scoop-and-other-installers): no launcher, no Node.js.                                         |
+| Your CLI needs Bun's runtime and users may not have Bun | Binaries through the root npm package. Users need only Node.js `>=24` and accept the launcher's startup cost.                                                                              |
 
 A CLI installed as a project dependency is also best shipped as a runtime package so paths it records (such as a project's [skill link](/docs/modules/skills#link-lifecycle-and-ownership)) point to the package itself rather than an OS-specific platform package. See [Platform packages and the npm launcher](/docs/modules/crust#platform-packages-and-the-npm-launcher) for how the root and platform packages work together.
 
@@ -258,7 +258,7 @@ Runtime packages bundle every dependency by default. `crust.external` leaves nam
 }
 ```
 
-Use it for native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle. Load optional externals dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup. Binaries reject `crust.external`; see [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
+Use it for native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle. Load optional externals dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup. Setting `crust.artifact` to `"binary"` alongside `crust.external` is an error. Overriding a package build with `--artifact binary` ignores the list and bundles those dependencies instead; see [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
 ### Read `name` and `version` from `package.json`
 

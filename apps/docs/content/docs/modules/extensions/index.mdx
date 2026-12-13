@@ -16,7 +16,7 @@ npm install @crustjs/extensions
   ../../../../examples/modules/extensions/index.ts
 </include>
 
-Register Extensions on the root builder. Built-in flag handlers and error renderers (including `help()` and `json()`) are order-independent, while hooks of one kind (such as `preRun` and `onError`; see [Hooks](/docs/guide/extensions#hooks)) and [contributed documentation sections](/docs/api/types#extensionsectioncontribution) follow `.extend()` order. Types and naming constraints are part of the [Extension contract](/docs/api/types#extension-types).
+Register Extensions on the root builder. Built-in flag handlers and error renderers (including `help()` and `json()`) are order-independent, while [hooks](/docs/guide/extensions#hooks) and [contributed documentation sections](/docs/api/types#extensionsectioncontribution) follow `.extend()` order, except that `postRun` hooks run in reverse. Types and naming constraints are part of the [Extension contract](/docs/api/types#extension-types).
 
 ## Exports
 
