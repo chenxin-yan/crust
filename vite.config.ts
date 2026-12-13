@@ -126,6 +126,7 @@ export default defineConfig({
 					"packages/crust/**",
 					"packages/create/**",
 					"packages/create-crust/**",
+					"packages/prompts/src/testing.ts",
 					"packages/testing/**",
 				],
 				rules: {

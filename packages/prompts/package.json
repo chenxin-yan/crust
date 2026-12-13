@@ -30,6 +30,10 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js"
 		}
 	},
 	"publishConfig": {
@@ -56,8 +60,6 @@
 		}
 	},
 	"devDependencies": {
-		"@crustjs/core": "workspace:*",
-		"@crustjs/testing": "workspace:*",
 		"zod": "catalog:",
 		"vite-plus": "catalog:"
 	},

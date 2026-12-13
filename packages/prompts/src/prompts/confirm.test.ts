@@ -1,6 +1,6 @@
-import { createPromptIO, renderPrompt } from "@crustjs/testing/interactive";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { createPromptIO, renderPrompt } from "../testing.ts";
 import { confirm } from "./confirm.ts";
 import type { ConfirmOptions } from "./confirm.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { completion } from "@crustjs/completion";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
 import type { AnyCrust, RunOutcome } from "@crustjs/core";
-import { json, nextSteps } from "@crustjs/extensions";
+import { json, nextSteps, schema } from "@crustjs/extensions";
+import { defineApi } from "@crustjs/openapi";
 import type { JsonObject } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { acmeApi, requestBodySchema, userSchema } from "../../openapi/tests/fixtures/consumers.ts";
 import { defined } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";
@@ -626,6 +628,104 @@ describe("createMcpServer", () => {
 		const result = await client.callTool({ name: "sync" }, { onprogress: () => {} });
 		expect(failed).toBe(1);
 		expect(result.structuredContent).toEqual({ synced: 1 });
+	});
+});
+
+describe("OpenAPI commands", () => {
+	const acme = defineApi(acmeApi).override({ listUsers: { hidden: true } });
+	const app = new Crust("acme", { description: "Acme" })
+		.extend(schema(), acme.extension)
+		.add(...acme.commands);
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("MCP lists the visible generated commands as tools by default and calls one", async () => {
+		const calls: Array<{ url: string; body: string }> = [];
+		vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+			calls.push({
+				url: url.href,
+				body: typeof init.body === "string" ? init.body : await new Response(init.body).text(),
+			});
+			return Response.json({ id: "1", profile: { bio: "hi" } }, { status: 201 });
+		});
+		const client = await connect(app);
+
+		const { tools } = await client.listTools();
+		const create = tools.find((tool) => tool.name === "users_create-user");
+		const result = await client.callTool({
+			name: "users_create-user",
+			arguments: { name: "Ada", "request-body": { profile: { bio: "hi" } } },
+		});
+
+		// The `api` command is the Extension's, so it is not a tool; the hidden command is left out.
+		expect(tools.map((tool) => tool.name)).toEqual(["users_create-user"]);
+		expect(create?.inputSchema.properties?.["request-body"]).toEqual(requestBodySchema);
+		expect(create?.outputSchema).toEqual(userSchema);
+		expect(result.isError).toBeUndefined();
+		expect(result.structuredContent).toEqual({ id: "1", profile: { bio: "hi" } });
+		expect(calls).toEqual([
+			{
+				url: "https://api.example.com/v1/users",
+				body: '{"profile":{"bio":"hi"},"name":"Ada"}',
+			},
+		]);
+	});
+
+	it("MCP reads an override's mcp key as it reads a hand-written command's", async () => {
+		const keyed = acme.override({
+			listUsers: { hidden: false, mcp: { readOnlyHint: true } },
+			createUser: { mcp: false },
+		});
+		const client = await connect(
+			new Crust("acme").extend(mcp(), keyed.extension).add(...keyed.commands),
+		);
+
+		const { tools } = await client.listTools();
+		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([
+			["users_list-users", { readOnlyHint: true }],
+		]);
+	});
+
+	it("MCP lists api preview only when included, as a tool whose result is the preview", async () => {
+		vi.stubGlobal("fetch", () => {
+			throw new Error("fetch called");
+		});
+
+		const hidden = await (await connect(app)).listTools();
+		const client = await connect(app, { include: [["api", "preview"]] });
+		const { tools } = await client.listTools();
+		const result = await client.callTool({
+			name: "api_preview",
+			arguments: { target: ["users", "create-user"], argv: ["--name", "Ada"] },
+		});
+
+		expect(hidden.tools.map((tool) => tool.name)).not.toContain("api_preview");
+		expect(tools.map((tool) => tool.name)).toContain("api_preview");
+		expect(tools.find((tool) => tool.name === "api_preview")?.outputSchema).toMatchObject({
+			required: ["method", "url", "headers", "bodyKind", "body"],
+		});
+		expect(result.isError).toBeUndefined();
+		expect(result.structuredContent).toEqual({
+			method: "POST",
+			url: "https://api.example.com/v1/users",
+			headers: { accept: "application/json", "content-type": "application/json" },
+			bodyKind: "json",
+			body: { name: "Ada" },
+		});
+	});
+
+	it("MCP api preview reads no file for --body", async () => {
+		const client = await connect(app, { include: [["api", "preview"]] });
+
+		const result = await client.callTool({
+			name: "api_preview",
+			arguments: { target: ["/users"], body: `@${join(import.meta.dirname, "../package.json")}` },
+		});
+
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result)).toContain("PARSE: api preview: --body reads no file or stdin");
 	});
 });
 
