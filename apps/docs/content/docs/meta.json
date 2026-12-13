@@ -3,9 +3,9 @@
     "---Getting Started---",
     "index",
     "quick-start",
+    "agent-setup",
     "guide",
-    "---Advanced---",
-    "migration",
+    "---Reference---",
     "modules",
     "api"
   ]

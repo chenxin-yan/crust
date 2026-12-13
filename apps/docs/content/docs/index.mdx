@@ -8,8 +8,6 @@ icon: House
 
 Crust is **a TypeScript CLI framework with composable modules for humans and agents**. It runs on Bun and Node.js, with native Bun integrations. Its defaults follow the modern best practices in the [Command Line Interface Guidelines](https://clig.dev), so a CLI built with Crust behaves the way people expect from the tools they already use.
 
-Upgrading an existing CLI? See [Migrating from 0.8 to 0.9](/docs/migration) before updating your dependencies.
-
 ## Why Crust?
 
 A minimal argument parser gives you flexibility, but leaves you to assemble the rest of your CLI. A batteries-included framework provides more structure, but can bring conventions and features you don't need. Crust aims for the sweet spot: a typed command model with parsing and routing built in, plus optional modules you add as your CLI grows.
@@ -18,11 +16,11 @@ Define a command once: its arguments and flags drive parsing and type inference,
 
 The `crustjs` package includes all [framework modules](/docs/modules#framework-modules) and has no third-party runtime dependencies. Standalone libraries such as styling and prompts also work without the framework.
 
-Using a coding agent? [Install authoring skills](/docs/guide/coding-agent-skills) for the packages in your project.
+Using a coding agent? [Set up your agent](/docs/agent-setup) with guidance for the packages in your project.
 
 ## Quick example
 
-Save this `greet` command as `src/cli.ts`. It has a defaulted positional, a `--shout`/`-s` boolean flag, a `wave` subcommand, and `--help` wired by the help Extension. For installation and project setup, start with [Quick Start](/docs/quick-start).
+Save this `greet` command as `src/cli.ts`. It has a defaulted positional, a `--shout`/`-s` boolean flag, a `wave` subcommand, and `--help` wired by the help Extension. For installation and project setup, start with [Quick start](/docs/quick-start).
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../examples/landing/greet.ts
@@ -49,7 +47,7 @@ $ bun run src/cli.ts wave
 
 <Cards>
   <Card
-    title="Quick Start"
+    title="Quick start"
     description="Scaffold and run your first CLI"
     href="/docs/quick-start"
   />

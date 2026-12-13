@@ -5,6 +5,8 @@ description: Make a CLI that coding agents and scripts can drive without guessin
 
 An agent runs your CLI like a script: it passes argv, reads stdout and stderr, and checks the exit code. It has no TTY for prompts and pays for every token it reads. Give it documented input and output shapes, self-description, and loud failures instead of waiting or guessing.
 
+For help **writing** your CLI with a coding agent, see [AI agent setup](/docs/agent-setup).
+
 Each piece below is an opt-in Extension or command declaration. Register the agent-facing Extensions on the root, in any order:
 
 <include lang="ts" meta='title="cli.ts"'>
@@ -198,7 +200,7 @@ For a CLI backed by an HTTP API, [`crustjs/openapi`](/docs/modules/openapi) gene
 
 ## Authentication
 
-Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/modules/auth), configure a token environment variable (such as `env: "ACME_TOKEN"`) and optional profile variable on `createAuth()` so non-interactive callers authenticate without prompting, and expose `auth.status()` so an agent can check which credential is active. See [Add login to your CLI](/docs/guide/login).
+Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/modules/auth), configure a token environment variable (such as `env: "ACME_TOKEN"`) and optional profile variable on `createAuth()` so non-interactive callers authenticate without prompting, and expose `auth.status()` so an agent can check which credential is active. See [Adding authentication](/docs/guide/login).
 
 ## Checklist
 

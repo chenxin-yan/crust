@@ -23,7 +23,7 @@ const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const modulesDir = fileURLToPath(new URL("../content/docs/modules/", import.meta.url));
 
 // Published packages without a module page: workspace-internal utilities, and the
-// project scaffolder, which the Quick Start covers.
+// project scaffolder, which the Quick start page covers.
 const WITHOUT_MODULE_PAGE = new Set(["@crustjs/utils", "create-crust"]);
 
 const published = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((path) => {
@@ -129,24 +129,24 @@ describe("remarkPackageTable", () => {
 			module: [
 				"extensions",
 				"completion",
-				"man",
-				"skills",
-				"env",
 				"config",
+				"env",
+				"man",
 				"openapi",
+				"skills",
 				"testing",
 			].map(expectedRow),
 			integration: ["effect", "mcp"].map(expectedRow),
 			standalone: [
-				"auth",
-				"create",
+				"style",
 				"format",
 				"log",
-				"progress",
 				"prompts",
-				"store",
-				"style",
+				"progress",
 				"tui",
+				"auth",
+				"store",
+				"create",
 			].map(expectedRow),
 		});
 	});

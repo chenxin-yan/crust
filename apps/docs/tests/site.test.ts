@@ -117,7 +117,7 @@ type JsxElement = Extract<MdastRoot["children"][number], { type: "mdxJsxFlowElem
 const attribute = (node: JsxElement, name: string) =>
 	node.attributes.find((entry) => entry.type === "mdxJsxAttribute" && entry.name === name)?.value;
 
-it("landing scaffold tabs match the Quick Start `npm` fence and share its group", async () => {
+it("landing scaffold tabs match the Quick start `npm` fence and share its group", async () => {
 	const quickStart = await readFile(
 		new URL("../content/docs/quick-start.mdx", import.meta.url),
 		"utf8",
@@ -125,7 +125,7 @@ it("landing scaffold tabs match the Quick Start `npm` fence and share its group"
 	const scaffoldLine = /```npm\n(.*)\n/.exec(quickStart)?.[1];
 	expect(scaffoldLine).toBe(SCAFFOLD_COMMANDS.npm);
 	if (scaffoldLine === undefined) {
-		throw new Error("Expected an `npm` fence in the Quick Start");
+		throw new Error("Expected an `npm` fence in the Quick start");
 	}
 
 	const tree: MdastRoot = {

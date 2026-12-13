@@ -77,7 +77,7 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 
 - On locked stores, `write()`, `update()`, `patch()`, and `reset()` on one file run sequentially in call order across store instances in the same process (`read()` is not queued and always sees a complete file). Do not await a mutation of the same file inside a field validator or schema.
 - Each mutation holds a lock next to the file (`<file>.lock`). Both lock types recover only a provably dead owner, never a slow one. Recovery is serialized through `<file>.lock.recover`. On Linux this requires the same machine, boot and PID namespace; on macOS and Windows, the same platform and hostname.
-- Waiters fail with `LOCK` after 40 seconds (configurable with `strictLock({ timeoutMs })`). Check `details.path`, `details.verdict`, `details.owner` and `details.manualStep`. Stop all writers before upgrading: old lock records have no verifiable identity and older writers can still take locks by age.
+- Waiters fail with `LOCK` after 40 seconds (configurable with `strictLock({ timeoutMs })`). Check `details.path`, `details.verdict`, `details.owner` and `details.manualStep`. Stop all writers before changing lock protocols. A writer that takes locks by age can steal a live lock.
 - Unlocked stores take no lock and do not wait for one—give every store accessing the same file the same lock. Locking uses lock files (not `flock`) and is tested on local filesystems only.
 
 ### Strict lock

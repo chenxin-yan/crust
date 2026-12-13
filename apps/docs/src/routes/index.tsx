@@ -15,7 +15,7 @@ import homeCss from "@/components/landing/home.css?url";
 // Docs `npm` fences share this group id (source.config.ts), so one selection follows the reader everywhere.
 const PACKAGE_MANAGER_GROUP_ID = "package-manager";
 
-// Must match what remarkNpm expands the Quick Start scaffold fence to; site.test.ts checks it.
+// Must match what remarkNpm expands the Quick start scaffold fence to; site.test.ts checks it.
 export const SCAFFOLD_COMMANDS = {
 	npm: "npx create-crust@latest my-cli",
 	pnpm: "pnpm dlx create-crust@latest my-cli",
@@ -163,7 +163,7 @@ function FurnaceHome() {
 								}}
 							>
 								<Link to="/docs/$" params={{ _splat: "quick-start" }} className="fn-btn-primary">
-									Quick Start
+									Quick start
 								</Link>
 								<a
 									href={siteConfig.discordUrl}

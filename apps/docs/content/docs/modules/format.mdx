@@ -46,9 +46,9 @@ With Crust, check [`rendersResult(stdout)`](/docs/api/types#rendersresultstdout)
 
 A pipe does not change the format. If scripts expect TSV, [write that branch explicitly](/docs/guide/terminal-io#ask-about-the-terminal).
 
-## Migrating from Style
+## Tuple rows
 
-Install `@crustjs/format` directly and move imports of `stringWidth`, `padStart`, `padEnd`, `center`, and `table` from [`@crustjs/style`](/docs/modules/style). Replace `table(headers, rows, options)` with explicit columns. Move positional alignments to `align` on the corresponding column. For example, to keep the borders of `table(["Name", "State"], rows)`:
+Use a `value` callback to select each cell by position. Set `border: true` to draw the header separator and column borders.
 
 ```ts
 import { table } from "@crustjs/format";
