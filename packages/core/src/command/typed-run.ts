@@ -315,17 +315,19 @@ type ClosedRunInput<Shape extends CommandShape, Input> = Input extends unknown
 		}
 	: never;
 
-// TypeScript infers a union-typed input as only its first member. Checking
-// a passing input against the whole `RunInput` avoids false errors on the other members.
-// Spelled through `RunInputArguments`: a bare `RunInput<Shape>` here makes checking `Crust`
-// instances exceed TypeScript's union size limit (TS2590).
-// ponytail: a variable typed as a union is closed on its first member only; closing every member
-// needs inference to keep the whole union.
-export type CheckedRunInput<Shape extends CommandShape, Input> = [Input] extends [
-	ClosedRunInput<Shape, Input>,
-]
-	? NonNullable<RunInputArguments<Shape>[0]>
-	: Input & NoInfer<ClosedRunInput<Shape, Input>>;
+// Check each member separately: structural assignability to a valid sibling can hide extra keys.
+type InvalidRunInput<Shape extends CommandShape, Input> = Input extends unknown
+	? Input extends ClosedRunInput<Shape, Input>
+		? never
+		: Input
+	: never;
+
+// Keep undefined inside the conditional: an outer union infers only the first input branch.
+export type CheckedRunInput<Shape extends CommandShape, Input> = [
+	InvalidRunInput<Shape, Input>,
+] extends [never]
+	? RunInputArguments<Shape>[0]
+	: Input & NoInfer<ClosedRunInput<Shape, InvalidRunInput<Shape, Input>>>;
 
 // `undefined` input stands for omitted input, so only a command that requires nothing accepts it.
 export type OmittableRunInput<Shape extends CommandShape> =
@@ -350,7 +352,7 @@ export interface CommandHandle<Shape extends CommandShape> {
 	readonly path: ReadonlyArray<string>;
 	run(this: RunWithoutInputThis<Shape, unknown>): Promise<ShapeRunOutcome<Shape>>;
 	run<const Input extends RunInput<Shape> | OmittableRunInput<Shape> = RunInput<Shape>>(
-		input: CheckedRunInput<Shape, Input> | OmittableRunInput<Shape>,
+		input: CheckedRunInput<Shape, Input>,
 		options?: InvocationOptions<ShapeEvent<Shape>>,
 	): Promise<ShapeRunOutcome<Shape>>;
 	run<const Input>(

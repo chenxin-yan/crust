@@ -82,7 +82,7 @@ export function run<
 	// The reverse check also rejects explicit subtypes that narrow results or add flags.
 	app: [CommandShapeAt<StateAppShape<State>, Path>] extends [S] ? Runnable<State> : never,
 	path: KnownCommandPath<Path, State["tree"]>,
-	input: CheckedRunInput<S, Input> | OmittableRunInput<S>,
+	input: CheckedRunInput<S, Input>,
 	options?: InvocationOptions<ShapeEvent<S>>,
 ): Promise<ShapeRunOutcome<S>>;
 export function run<
@@ -166,12 +166,6 @@ async function runAt(
  * It is cancelled with this invocation unless `options.signal` is given.
  *
  * @param path - Canonical names below the root, as for `run()` (`[]` selects the root)
- *
- * @example
- * ```ts
- * const outcome = await runCommand(context, ["db", "migrate"], { flags: { to: 3 } });
- * if (outcome.status === "failed") throw outcome.error;
- * ```
  */
 export function runCommand(
 	context: CrustCommandContext,

@@ -59,7 +59,6 @@ function _typecheckWidenedRecipe(recipe: Parameters<typeof defineCommand>[2]) {
 	type _Deps = Expect<Equal<keyof NonNullable<Data["_deps"]> extends never ? true : false, false>>;
 }
 
-// layers recursive Extension flags onto earlier command trees
 function _typecheckLayersRecursiveExtensionFlagsOntoEarlierCommandTrees() {
 	const local = defineCommand("local", (command) => command.action(() => {}));
 	const trace = defineExtension("trace").flags({
@@ -98,7 +97,6 @@ function _typecheckConditionalFlagsAfterExtend(condition: boolean) {
 	type _Flags = Expect<Equal<typeof extended._types.flags, typeof app._types.flags>>;
 }
 
-// keeps conditionally assembled Extension contributions runtime-only
 function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly(
 	condition: boolean,
 ) {
@@ -117,7 +115,6 @@ function _typecheckKeepsConditionallyAssembledExtensionContributionsRuntimeOnly(
 	void run(elementApp, ["foo"]);
 }
 
-// keeps dynamically assembled Extensions and contribution arrays runtime-only
 function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRuntimeOnly(
 	condition: boolean,
 ) {
@@ -150,7 +147,6 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	void spreadApp.add(foo);
 }
 
-// keeps widened recursive flag scopes off descendant typed inputs
 function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs(dynamicScope: boolean) {
 	const scoped = defineExtension("scoped").flags({
 		trace: {
@@ -169,7 +165,6 @@ function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs(dynam
 	void run(app, ["child"], { flags: { trace: true } });
 }
 
-// accepts structurally JSON-compatible named interfaces
 function _typecheckAcceptsStructurallyJSONCompatibleNamedInterfaces() {
 	const app = new Crust("cli").flags({ config: { type: "json" } }).action(() => {});
 	const payload: NamedJsonPayload = { name: "demo", nested: { enabled: true } };
@@ -210,7 +205,6 @@ function _typecheckPossibleAliases(condition: boolean, name: string) {
 	type _literal = Expect<Equal<typeof literal, Promise<RunOutcome<number>>>>;
 }
 
-// preserves command aliases and pre-parse input types
 function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 	const rawNumber: StandardSchema<string | undefined, number> = {
 		"~standard": {
@@ -292,7 +286,6 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 	}
 }
 
-// widens paths past the 15-level depth cap instead of failing the checker
 function _typecheckWidensPathsPastThe15LevelDepthCapInsteadOfFailingTheChecker() {
 	type DeepTree = { root: Nest<16> };
 	type Paths = CommandPath<DeepTree>;
@@ -308,7 +301,6 @@ function _typecheckWidensPathsPastThe15LevelDepthCapInsteadOfFailingTheChecker()
 	>;
 }
 
-// resolves action results for literal paths past the depth cap
 function _typecheckResolvesActionResultsForLiteralPathsPastTheDepthCap() {
 	type DeepTree = { root: Nest<16, "deep-result", "mid"> };
 	type Root = { args: []; flags: {}; children: DeepTree; result: "root-result" };
@@ -394,7 +386,6 @@ function _typecheckBindsValidPathsOnLargeAppsWithoutTS2590() {
 	>;
 }
 
-// suggests continuations under an invalid segment of a tree deeper than the depth cap
 function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
 	const app: Crust<{}, [], {}, { root: Nest<30> }> = new Crust("app");
 
@@ -416,7 +407,6 @@ function _typecheckSuggestsContinuationsInTreesDeeperThanTheDepthCap() {
 	type _noSiblingsOfPrefix = Expect<Equal<readonly [] extends Continuations ? true : false, false>>;
 }
 
-// narrows each sibling added by one variadic .add() to its own shape
 function _typecheckNarrowsSiblingsAddedByOneVariadicAddToTheirOwnShapes() {
 	const add = defineCommand("add", (command) =>
 		command
@@ -464,6 +454,14 @@ function _typecheckRejectsUnknownInputKeysHeldInVariables(cond: boolean) {
 	const valid = { args: { entry: "a" }, flags: { minify: true } };
 	void run(app, ["build"], valid);
 	void handle.run(valid, { stdout: () => {} });
+
+	const mixed: { flags: { minify: true } } | { flags: { minify: false; nope: number } } = cond
+		? { flags: { minify: true } }
+		: { flags: { minify: false, nope: 1 } };
+	// @ts-expect-error -- a valid first branch must not hide an extra flag
+	void run(app, ["build"], mixed);
+	// @ts-expect-error -- the same union through a handle
+	void handle.run(mixed);
 
 	// Union inputs must not be rejected by closing only one member.
 	for (const input of [{ flags: { minify: true } }, { args: { entry: "a" } }]) {
@@ -515,7 +513,6 @@ function _typecheckOmitsUndefinedInputSections() {
 	void run(new Crust("bare"), [], 42);
 }
 
-// keeps required input required whatever the input's inference
 function _typecheckKeepsRequiredInputIndependentOfInference(
 	maybeInput: { flags: { mode: string } } | undefined,
 	maybeOptional: { flags: { minify: boolean } } | undefined,
@@ -557,7 +554,6 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 	void at(optional, []).run(maybeOptional);
 }
 
-// types Extension flags on the root input, and only the recursive ones on a command's
 function _typecheckTypesExtensionFlagsOnRootAndCommandInput() {
 	const tools = defineExtension("tools")
 		.flags({ trace: { type: "boolean" }, version: { type: "boolean", recursive: false } })

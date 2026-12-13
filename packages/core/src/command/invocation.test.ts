@@ -1169,6 +1169,27 @@ describe("Invocation pipeline — streams", () => {
 		expect(cleanedUp).toBe(true);
 	});
 
+	it.each([0, 7])("reports a failed stdin close after exit code %i", async (status) => {
+		const errors: Array<string> = [];
+		const source: AsyncIterable<string> = {
+			[Symbol.asyncIterator]: () => ({
+				next: async () => ({ done: false, value: "chunk" }),
+				return: async () => {
+					throw new Error("close failed");
+				},
+			}),
+		};
+		const app = new Crust("app").action(async ({ stdin, exitCode }) => {
+			for await (const _ of stdin.stream()) {
+				break;
+			}
+			exitCode(status);
+		});
+		const io = { stdin: source, stderr: lineSink(errors) };
+		expect(await app.execute({ argv: [], io })).toBe(status || 1);
+		expect(errors).toEqual(["Cleanup failed: close failed"]);
+	});
+
 	it("refuses to read an injected Node.js readable another listener consumes", async () => {
 		const source = new PassThrough();
 		const owner: Array<string> = [];
