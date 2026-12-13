@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +13,7 @@ import {
 	assertNodeExeBackendSupports,
 	formatCodeCache,
 	nodeExeTarget,
+	provisionNodeExeTargets,
 	resolveNodeExeBackend,
 } from "./node-exe.ts";
 import { NODE_TARGETS } from "./targets.ts";
@@ -90,6 +91,54 @@ describe("Node binary compiler", () => {
 		);
 		await writeFile(join(at, "internal.js"), 'export const NODE_SEA_MIN_VERSION = "25.7.0";\n');
 	};
+
+	it.skipIf(nodePath === null)(
+		"recovers an interrupted extraction once across concurrent builds",
+		async () => {
+			const project = await mkdtemp(join(tmpdir(), "crust-cache-"));
+			try {
+				const cached = join(project, "node");
+				const modules = join(project, "node_modules");
+				const tsdown = join(modules, "tsdown");
+				const exe = join(modules, "@tsdown", "exe");
+				await fakePackage(tsdown, "tsdown", pins.tsdown);
+				await mkdir(exe, { recursive: true });
+				await writeFile(
+					join(exe, "index.js"),
+					`
+const fs = require("node:fs");
+const path = ${JSON.stringify(cached)};
+exports.getCachedBinaryPath = () => path;
+exports.resolveNodeBinary = async () => {
+	if (fs.existsSync(path)) return;
+	fs.writeFileSync(path + ".started", "", { flag: "wx" });
+	await new Promise(resolve => setTimeout(resolve, 100));
+	fs.writeFileSync(path, "complete");
+};`,
+				);
+				await writeFile(cached, "partial");
+				await writeFile(
+					`${cached}.crust-lock`,
+					JSON.stringify({ pid: 2 ** 31 - 2, host: hostname() }),
+				);
+				const provision = () =>
+					provisionNodeExeTargets(["linux-x64"], project, {
+						runtime: "node",
+						version: "26.10.0",
+						runner: resolveNodeBuildRunner(),
+						backend: {
+							...backend,
+							seaMinVersion: "25.7.0",
+							packageJsonPath: join(tsdown, "package.json"),
+						},
+					});
+				await Promise.all([provision(), provision()]);
+				expect(await readFile(cached, "utf8")).toBe("complete");
+			} finally {
+				await rm(project, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("tells tsdown's package engines apart from its executable minimum", () => {
 		expect(() =>

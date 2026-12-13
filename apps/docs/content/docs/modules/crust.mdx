@@ -110,7 +110,7 @@ crust publish --dry-run
 
 1. Validates `bin`, the `crust` block, and its options, with the same errors the CLI prints.
 2. Type-checks the project with its own `tsc --noEmit`, plus `tscArgs`, unless `typecheck` is `false`. The error carries `tsc`'s output.
-3. Selects the compiler and checks it against `engines` (binaries) and tsdown's requirements (Node.js binaries). Node.js binary targets are downloaded and unpacked here.
+3. Selects the compiler and checks it against `engines` (binaries) and tsdown's requirements (Node.js binaries). Node.js binary targets are downloaded and unpacked here. Concurrent builds wait up to two minutes for the same target. If a local build dies while unpacking it, the next build discards the partial binary before retrying.
 4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
 
 - It is silent unless `onLog` is provided, throws on failure, and omits `reports` when `validate` is `false`.
