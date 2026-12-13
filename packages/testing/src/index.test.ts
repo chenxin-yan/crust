@@ -119,7 +119,6 @@ describe("captureExecute", () => {
 		await expect(withEnv({}, async () => {})).rejects.toThrow("one after another");
 		release();
 		expect((await first).stdout).toBe("first\n");
-		// The guard is released once the run settles.
 		expect(await withEnv({ CRUST_TEST_RUN: "later" }, async () => process.env.CRUST_TEST_RUN)).toBe(
 			"later",
 		);
@@ -137,6 +136,16 @@ describe("captureExecute", () => {
 		await expect(captureExecute(app, [], { env: {} })).rejects.toThrow("one after another");
 		release();
 		expect((await plain).exitCode).toBe(0);
+	});
+
+	it("allows nested captures but rejects unrelated captures during withEnv", async () => {
+		const app = new Crust("test-cli").action(({ stdout }) => stdout(String(process.env.ONLY)));
+		const nested = withEnv({ ONLY: "nested" }, async () => {
+			await Promise.resolve();
+			return captureExecute(app, []);
+		});
+		await expect(captureExecute(app, [])).rejects.toThrow("one after another");
+		expect((await nested).stdout).toBe("nested\n");
 	});
 
 	it("restores the environment when withEnv's function throws", async () => {
