@@ -36,7 +36,7 @@ it("the landing build transcript matches the skills example", () => {
 		const lines = build?.output.flatMap((line) =>
 			line.kind === "out" && line.text !== "…" ? [line.text] : [],
 		);
-		expect(result.stdout).toContain(lines?.join("\n"));
+		expect(result.stdout.replaceAll("\\", "/")).toContain(lines?.join("\n"));
 
 		const skills = FEATURES.find((feature) => feature.code === "app");
 		const help = skills?.output.slice(skills.output.findIndex((line) => line.kind === "run") + 1);
@@ -49,6 +49,7 @@ it("the landing build transcript matches the skills example", () => {
 		expect(cli.status, cli.stderr).toBe(0);
 		expect(
 			cli.stdout
+				.replaceAll("\\", "/")
 				.trimEnd()
 				.split("\n")
 				.map((text) => ({ kind: "out", text })),
