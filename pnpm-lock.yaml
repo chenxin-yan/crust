@@ -806,6 +806,9 @@ importers:
 
   packages/style:
     dependencies:
+      get-east-asian-width:
+        specifier: ^1.7.0
+        version: 1.7.0
       typescript:
         specifier: '>=5.9.0'
         version: 7.0.2

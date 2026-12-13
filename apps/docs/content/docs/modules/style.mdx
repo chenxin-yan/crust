@@ -101,7 +101,7 @@ Links emit OSC 8 sequences whenever modifiers are enabled (unaffected by `NO_COL
 
 <include lang="ts">../../../examples/modules/style.ts#layout</include>
 
-`padStart`, `padEnd`, `center`, and `stringWidth` measure visible terminal columns rather than ANSI bytes (Bun uses `Bun.stringWidth`; the Node fallback may differ for uncommon grapheme clusters). `table()` uses headers for its column count, supports per-column alignment and readonly inputs, and draws Markdown-style `|` borders by default (`{ border: false }` separates columns with two spaces and no trailing whitespace).
+`padStart`, `padEnd`, `center`, and `stringWidth` measure visible terminal columns rather than ANSI bytes (Bun uses `Bun.stringWidth`; Node uses Unicode East Asian Width for base characters and may differ for uncommon grapheme clusters). `table()` uses headers for its column count, supports per-column alignment and readonly inputs, and draws Markdown-style `|` borders by default (`{ border: false }` separates columns with two spaces and no trailing whitespace).
 
 ## Reference
 

@@ -44,6 +44,9 @@
 		"prepack": "cp ../../LICENSE LICENSE",
 		"postpack": "rm -f LICENSE"
 	},
+	"dependencies": {
+		"get-east-asian-width": "^1.7.0"
+	},
 	"devDependencies": {
 		"vite-plus": "catalog:"
 	},

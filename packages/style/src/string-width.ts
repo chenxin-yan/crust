@@ -1,3 +1,5 @@
+import { eastAsianWidth } from "get-east-asian-width";
+
 let segmenter: Intl.Segmenter | undefined;
 const nonPrintableAscii = /[^\u0020-\u007e]/;
 // The `\p{…}` patterns are built on first use, which printable ASCII never reaches: V8 checks a
@@ -22,29 +24,6 @@ const ansi = /* @__PURE__ */ new RegExp(
 	].join("|"),
 	"g",
 );
-
-function isFullWidth(code: number): boolean {
-	return (
-		code >= 0x11_00 &&
-		(code <= 0x11_5f ||
-			code === 0x23_29 ||
-			code === 0x23_2a ||
-			(code >= 0x2e_80 && code <= 0xa4_cf && code !== 0x30_3f) ||
-			(code >= 0xac_00 && code <= 0xd7_a3) ||
-			(code >= 0xf9_00 && code <= 0xfa_ff) ||
-			(code >= 0xfe_10 && code <= 0xfe_19) ||
-			(code >= 0xfe_30 && code <= 0xfe_6f) ||
-			(code >= 0xff_00 && code <= 0xff_60) ||
-			(code >= 0xff_e0 && code <= 0xff_e6) ||
-			// ponytail: coarse block spans (Tangut…Kana Extended, Enclosed Ideographic
-			// Supplement) that treat interior unassigned gaps as wide, like the CJK
-			// ranges above; generate from Unicode EastAsianWidth data if a
-			// width-misalignment report lands on a code point inside these blocks.
-			(code >= 0x1_6f_e0 && code <= 0x1_b2_fb) ||
-			(code >= 0x1_f2_00 && code <= 0x1_f2_ff) ||
-			(code >= 0x2_00_00 && code <= 0x3_ff_fd))
-	);
-}
 
 function isZeroWidth(code: number): boolean {
 	return (
@@ -92,7 +71,7 @@ function stringWidthJs(input: string): number {
 			if (isZeroWidth(code)) {
 				continue;
 			}
-			width += isFullWidth(code) ? 2 : 1;
+			width += eastAsianWidth(code);
 			break;
 		}
 	}
@@ -105,14 +84,6 @@ interface BunStringWidth {
 
 /** Measure terminal columns, ignoring ANSI escapes. */
 export function stringWidth(input: string): number {
-	// Prefer Bun's native stringWidth when the Bun global is present; fall back
-	// to the JS implementation on other runtimes.
-	// The globalThis cast avoids a ReferenceError on runtimes without the Bun
-	// global (Node) and keeps Bun types out of the portable package.
-	// If a native split ever needs real tree-shaking, use package.json export
-	// conditions ("bun" vs "default"), not runtime guards — guards always ship
-	// the fallback in the bundle.
-	// SAFETY: this only describes the optional Bun global; optional access preserves portability.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
 	const bun = (globalThis as { Bun?: BunStringWidth }).Bun;
 	return bun?.stringWidth(input, { countAnsiEscapeCodes: false }) ?? stringWidthJs(input);

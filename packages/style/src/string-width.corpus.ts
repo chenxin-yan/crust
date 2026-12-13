@@ -12,12 +12,13 @@
  * - standalone Indic spacing mark `"\u093e"` 0 / 1; Thai/Balinese spacing marks `"\u0e01\u0e33"` 2 / 1
  * - lone surrogates `"\ud800"` 0 / 1, including a pair split by an escape `"\ud83d\x1b[31m\ude42"` 0 / 2
  * - nF escape eating one UTF-16 unit of an emoji `"a\x1b(\u{1f642}b"` 2 / 3
- * - format characters Bun renders `"\ufff9"` 1 / 0; unassigned gaps in coarse wide blocks `"\u{1a000}"` 1 / 2
+ * - format characters Bun renders `"\ufff9"` 1 / 0
  */
 export const widthCorpus: ReadonlyArray<readonly [label: string, input: string, expected: number]> =
 	[
 		["empty", "", 0],
 		["ascii", "plain ASCII", 11],
+		["unassigned between wide blocks", "\u{1a000}", 1],
 		["CJK", "\u4f60\u597d", 4],
 		["emoji default", "\ud83d\ude42", 2],
 		["ZWJ family", "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66", 2],
