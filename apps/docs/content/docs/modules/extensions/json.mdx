@@ -46,6 +46,8 @@ What happens to the text a command prints with `stdout()` or `stdout.write()` de
 | declares `.output()`, returns nothing, fails or is cancelled | is written to stderr when the command ends                                      | the text, then any error JSON |
 | no `.output()`                                               | moves to stderr as it's printed (live)                                          | the text                      |
 
+For `.output()` commands, Crust retains up to 64 KiB of complete stdout writes. If the next write would exceed that limit, the fallback on stderr ends with `[stdout truncated]`. Use `stderr()` for diagnostics that must always appear.
+
 A command that declares `.output()` returns data, so its result replaces the table it prints for people:
 
 <include lang="ts" meta='title="users.ts"'>
