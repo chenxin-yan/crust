@@ -656,7 +656,7 @@ function cacheCycle({ id }) {
 		const first = launch(greet);
 		const second = launch(greet);
 		const third = launch(greet);
-		// A different command's second launch used to sweep the whole directory again.
+		// Measure whether switching commands pays for a new cache or directory sweep.
 		const dir = join(home, "crust-code-cache", ...(process.platform === "win32" ? ["Cache"] : []));
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		for (let i = 0; i < 500; i++) {
