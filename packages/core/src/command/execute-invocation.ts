@@ -72,7 +72,7 @@ let entryClaimed = false;
 
 /** The validated package bin that owns this action's build artifacts, never a different app of the same name. */
 export function builtEntryName(context: CrustCommandContext): string | undefined {
-	return applications.get(context)?.builtEntry;
+	return typeof __CRUST_ENTRY__ === "undefined" ? undefined : applications.get(context)?.builtEntry;
 }
 
 /** Terminal CLI boundary: render failures and set the process exit status. */

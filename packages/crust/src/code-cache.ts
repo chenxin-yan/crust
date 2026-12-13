@@ -25,10 +25,44 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
+// A negative filter only: Acorn still decides every rewrite and ambiguous case.
+function needsSyntaxTree(code: string, rewriteDynamicImport: boolean): boolean {
+	// The import keyword cannot be escaped. Identifiers and quoted keys can be.
+	if (
+		code.includes("import") ||
+		code.includes("__crustImportMeta") ||
+		code.includes(String.raw`\u{`)
+	) {
+		return true;
+	}
+	for (const [escape] of code.matchAll(/\\(?:u00|x)[\da-fA-F]{2}/g)) {
+		if (/[a-z_]/i.test(String.fromCharCode(Number.parseInt(escape.slice(-2), 16)))) {
+			return true;
+		}
+	}
+	if (!rewriteDynamicImport) {
+		return false;
+	}
+	// Quoted keys can contain identity escapes and line continuations.
+	if (
+		/\\[\r\n\u2028\u2029]/.test(code) ||
+		/["'](?:eval|Function)["']/.test(code.replaceAll("\\", ""))
+	) {
+		return true;
+	}
+	// Allow only unambiguous bare Function.prototype reads, never obj.Function.
+	return /\beval\b|Function/.test(
+		code.replaceAll(/(?:return |[=(:,])Function\.prototype(?=[.[),;}])/g, ""),
+	);
+}
+
 function rewriteLauncherSyntax(
 	code: string,
 	rewriteDynamicImport: boolean,
 ): { code: string; metaName: string; importName: string | undefined } | { reason: string } {
+	if (!needsSyntaxTree(code, rewriteDynamicImport)) {
+		return { code, metaName: "__crustImportMeta", importName: undefined };
+	}
 	let program: Program;
 	try {
 		program = parse(code, { ecmaVersion: "latest", sourceType: "module" });
@@ -99,16 +133,24 @@ function rewriteLauncherSyntax(
 			if (rewriteDynamicImport) {
 				possibleRebindings.add(node.name);
 			}
+			continue;
+		} else if (node.type === "Literal") {
+			continue;
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
+			continue;
 		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
 			edits.push(node);
 		}
 		for (const value of Object.values(node)) {
-			for (const child of Array.isArray(value) ? value : [value]) {
-				if (isNode(child)) {
-					pending.push(child);
+			if (Array.isArray(value)) {
+				for (const child of value) {
+					if (isNode(child)) {
+						pending.push(child);
+					}
 				}
+			} else if (isNode(value)) {
+				pending.push(value);
 			}
 		}
 	}
@@ -193,15 +235,16 @@ export const NODE_BUILTIN_FILTER = `^(?:${[...NODE_BUILTIN_MODULES]
 export function toScriptBody(
 	output: string,
 ): { body: string; hasDynamicImport: boolean } | { reason: string } {
-	const read = rewriteLauncherSyntax(output, true);
-	if ("reason" in read) {
-		return read;
-	}
-	const code = read.code.replace(
+	const bundled = output.replace(
 		/^import\s*\{\s*createRequire(?:\s+as\s+([\w$]+))?\s*\}\s*from\s*"node:module";/,
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
 	);
+	const read = rewriteLauncherSyntax(bundled, true);
+	if ("reason" in read) {
+		return read;
+	}
+	const { code } = read;
 	const params =
 		read.importName === undefined ? read.metaName : `${read.metaName},${read.importName}`;
 	// A function, not an arrow, so top-level `this` stays undefined as in a module. Async, so a
