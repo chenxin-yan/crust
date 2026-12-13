@@ -1,0 +1,79 @@
+---
+title: "Log"
+---
+
+`@crustjs/log` sends structured diagnostics to a **sink**, a function that receives one event at a time. Choose `text()` for people, `jsonLines()` for a log processor, or supply your own function. Neither built-in writes command results to stdout. You can use the package without Crust.
+
+```npm
+npm install @crustjs/log
+```
+
+<include lang="ts">../../../examples/modules/log.ts#quick</include>
+
+```text
+• Server started  host: localhost · port: 3000
+▲ Retrying request
+│  method   POST
+│  path     /v1/deploys
+│  attempt  2
+```
+
+## `createLogger(options)`
+
+<auto-type-table path="../../../../../packages/log/src/logger.ts" name="LoggerOptions" />
+
+Call `debug`, `info`, `warn` or `error` with a message string and optional fields. The logger skips events below `level` before reading fields or calling the sink. The default is `info`; `silent` skips every event. `error` records a diagnostic; it doesn't throw the logged error or set an exit code.
+
+`child(fields)` returns a logger with the same sink and threshold. Fields merge shallowly: logger defaults first, then child fields, then the event's fields. Later values win without changing the parent.
+
+A custom `LogSink` receives a readonly `LogEvent`. Its `fields` is an empty object when omitted. Values such as `Error` objects reach the sink unchanged. To send an event to two destinations, call both sink functions in your own sink.
+
+<include lang="ts">../../../examples/modules/log.ts#custom</include>
+
+## Built-in sinks
+
+Both sinks default to stderr. Pass `{ output }` to use a writer with `write(text: string)` and optional `isTTY` and `columns`. Each event is one newline-terminated write. The caller owns the writer's buffering, lifetime and errors. Process stderr clears and redraws live [progress](/docs/modules/progress) around each event.
+
+### `text(options?)`
+
+On a terminal the symbol marks the level: dim `·` for debug, cyan `•` for info, yellow `▲` for warnings and red `✗` with a bold message for errors. One or two scalar fields stay inline if they fit. Other fields align below the message. Narrow terminals get less padding and wrapped continuations. Width defaults to 80 columns when unavailable.
+
+[Style](/docs/modules/style) reads the selected output's capabilities. `NO_COLOR` doesn't change the layout; `FORCE_COLOR` follows the same rules as other styles. Redirecting stderr produces one line per event, not JSON:
+
+```text
+info   Server started  host: localhost · port: 3000
+warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
+```
+
+### `jsonLines(options?)`
+
+<include lang="ts">../../../examples/modules/log.ts#machine</include>
+
+```json
+{ "level": "info", "message": "Listening", "fields": { "service": "api", "port": 3000 } }
+```
+
+Each event is a single JSON object without styling. User keys stay under `fields`. If a reader expects **only** JSON Lines, give the sink a dedicated writer. It doesn't control other writers sharing stderr.
+
+### Field safety
+
+Both sinks escape control characters and line separators in messages, keys and values. They visit arrays and plain objects, not serialization hooks. Keep secrets out of fields and error messages; neither sink redacts arbitrary data.
+
+| Field value                                                             | Built-in rendering                                                                       |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Error                                                                   | Message in text; only `name` and `message` in JSON. No cause, stack or extra properties. |
+| Bigint or non-finite number                                             | Decimal digits, `NaN`, `Infinity` or `-Infinity` as strings                              |
+| `undefined`, function, symbol, non-plain object or object with `toJSON` | `[Unsupported]`                                                                          |
+| Circular reference                                                      | `[Circular]`                                                                             |
+| Throwing getter                                                         | `[Unreadable]`                                                                           |
+| Subtree exceeding 32 levels or a field's 10,000 nested entries          | `[Limit]`                                                                                |
+
+## Use with Crust
+
+Own the verbosity flag in an application [Context](/docs/guide/contexts). Bind `text()` to the invocation's `stderr` so captures and custom IO receive the diagnostics. Keep the `createLogger` and `text` imports from the first example.
+
+<include lang="ts">../../../examples/modules/log.ts#context</include>
+
+The [`json()` Renderer](/docs/modules/extensions/json) handles `--json` for the command result. The logger doesn't read that flag. A capture shows both channels independently:
+
+<include lang="ts">../../../examples/modules/log.ts#capture</include>
