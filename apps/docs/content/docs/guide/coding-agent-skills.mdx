@@ -1,0 +1,30 @@
+---
+title: Coding agent skills
+description: Install version-matched guidance for building a CLI or using a standalone Crust library.
+---
+
+Use the **`crustjs` skill** to write or test application code. Use the **`crust` skill** for the build CLI's commands and flags. To teach an agent how to run your own CLI, see [generating skills](/docs/modules/skills).
+
+## From installed dependencies
+
+Install the packages your project uses, then preview the [skills CLI's sync plan](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync) from the project root. Review the sources before accepting agent instructions.
+
+```sh
+npx skills sync --dry-run
+npx skills sync
+```
+
+Sync links the skills bundled with installed direct dependencies into the project. Installing a package alone doesn't modify an agent directory. A project using `@crustjs/prompts` with another framework can use `crust-prompts` without installing `crustjs`. A transitive dependency on `@crustjs/style` doesn't select `crust-style` by itself.
+
+Commit `skills-lock.json` if you want reproducible team installs. After changing dependencies, run sync again. In CI, install dependencies before `npx skills sync --frozen-lockfile`.
+
+## From GitHub
+
+To explore a library before installing it, list the skills in the repository and select one:
+
+```sh
+npx skills add chenxin-yan/crust --list
+npx skills add chenxin-yan/crust --skill crust-prompts
+```
+
+This reads repository content, which can differ from a release. Use one installer per skill: an explicit repository install takes precedence over sync. The `crust skills install` command manages the build CLI's own packaged skills, not your project's dependencies.

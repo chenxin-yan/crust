@@ -25,6 +25,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist",
 		"UNICODE-LICENSE.txt"
 	],

@@ -24,6 +24,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {

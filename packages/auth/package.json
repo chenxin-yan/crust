@@ -25,6 +25,7 @@
 		"bun"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {

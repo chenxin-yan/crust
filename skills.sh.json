@@ -1,0 +1,17 @@
+{
+	"$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+	"paths": [
+		"./packages/auth/skills",
+		"./packages/create/skills",
+		"./packages/crustjs/skills",
+		"./packages/effect/skills",
+		"./packages/format/skills",
+		"./packages/log/skills",
+		"./packages/mcp/skills",
+		"./packages/progress/skills",
+		"./packages/prompts/skills",
+		"./packages/store/skills",
+		"./packages/style/skills",
+		"./packages/tui/skills"
+	]
+}
