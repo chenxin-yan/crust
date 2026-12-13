@@ -26,6 +26,24 @@ it.each(["node", "bun"])("keeps stdout and exit status untouched in %s", (runtim
 	);
 });
 
+it.each(["node", "bun"])(
+	"keeps cancellation details without extra error properties in %s",
+	(runtime) => {
+		const child = run(
+			runtime,
+			`
+		import { createLogger, jsonLines, text } from "@crustjs/log";
+		const error = Object.assign(new DOMException("Cancelled", "AbortError"), { cause: "SIGINT" });
+		for (const sink of [text(), jsonLines()]) createLogger({ sink }).error("stopped", { error });
+	`,
+		);
+		expect(child.status, child.stderr).toBe(0);
+		expect(child.stderr).toBe(
+			'error  stopped  error: Cancelled\n{"level":"error","message":"stopped","fields":{"error":{"name":"AbortError","message":"Cancelled"}}}\n',
+		);
+	},
+);
+
 it("clears and redraws live progress around complete stderr events, not injected output", () => {
 	const child = run(
 		"node",

@@ -50,7 +50,7 @@ export function safeValue(value: unknown, error: (error: Error) => JsonValue): J
 		}
 		path.add(item);
 		try {
-			if (Error.isError(item)) {
+			if (Error.isError(item) || item instanceof DOMException) {
 				return error(item);
 			}
 			// Objects with custom serialization may depend on it for redaction.
