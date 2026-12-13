@@ -127,13 +127,12 @@ interface Plan {
 	commands: Array<CommandPlan>;
 }
 
-/** The commands the spec's operations become, and every problem {@link lint} reports. */
-export function planCommands(input: LintInput): Plan {
+/** Plans the whole spec with diagnostics for {@link lint}, or just the IDs already checked at build time. */
+export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>): Plan {
 	const { spec, override = {}, added = {} } = input;
-	const model = operations(spec);
+	const model = operations(spec, indexedIds);
 	const diagnostics = [...model.diagnostics];
-	const groups = new Set<string>();
-	const placed: Array<CommandPlan & { command: string }> = [];
+	const placed: Array<CommandPlan> = [];
 
 	for (const op of model.operations) {
 		const label = operationLabel(op.method, op.path);
@@ -351,6 +350,22 @@ export function planCommands(input: LintInput): Plan {
 			});
 		}
 
+		const group = fields.group ?? defaultGroup(op);
+		const commandName = fields.name ?? defaultName(op, group);
+		placed.push({
+			op,
+			fields,
+			group,
+			name: commandName,
+			inputs,
+			bodyFields:
+				op.body !== undefined && isJsonMediaType(op.body.contentType) ? bodySchemaFields : [],
+			...(outputSchema !== undefined && { outputSchema }),
+		});
+		if (indexedIds !== undefined) {
+			continue;
+		}
+
 		for (const { kind, name, source } of inputs) {
 			if (kind === "flag" && UNFLAGGABLE.test(name)) {
 				report(
@@ -380,12 +395,9 @@ export function planCommands(input: LintInput): Plan {
 			);
 		}
 
-		const group = fields.group ?? defaultGroup(op);
-		const name = fields.name ?? defaultName(op, group);
-		const command = group === "" ? name : `${group} ${name}`;
 		const names = [
 			...(group === "" ? [] : group.split(" ").map((word) => ["group", word] as const)),
-			["command", name] as const,
+			["command", commandName] as const,
 			...inputs.flatMap(({ kind, name: arg }) =>
 				kind === "arg" ? [["argument", arg] as const] : [],
 			),
@@ -402,19 +414,14 @@ export function planCommands(input: LintInput): Plan {
 					: `Set \`${kind === "group" ? "group" : "name"}\` in the operation's override`,
 			);
 		}
-		placed.push({
-			op,
-			fields,
-			group,
-			name,
-			command,
-			inputs,
-			bodyFields:
-				op.body !== undefined && isJsonMediaType(op.body.contentType) ? bodySchemaFields : [],
-			...(outputSchema !== undefined && { outputSchema }),
-		});
 	}
 
+	// The build already checked collisions and overrides against the whole spec, not this group.
+	if (indexedIds !== undefined) {
+		return { commands: placed, diagnostics };
+	}
+
+	const groups = new Set<string>();
 	const addedGroups = new Set<string>();
 	for (const group of Object.keys(added)) {
 		addGroup(addedGroups, group);
@@ -428,7 +435,15 @@ export function planCommands(input: LintInput): Plan {
 			PROBLEM_KINDS[code] === "skip" ? [operationId] : [],
 		),
 	);
-	const commanded = placed.filter(({ op }) => !skipped.has(op.id));
+	const commanded = placed
+		.values()
+		.filter(({ op }) => !skipped.has(op.id))
+		.map(({ op, group, name }) => ({
+			op,
+			group,
+			command: group === "" ? name : `${group} ${name}`,
+		}))
+		.toArray();
 	for (const { group } of commanded) {
 		addGroup(groups, group);
 	}
@@ -518,7 +533,7 @@ export function planCommands(input: LintInput): Plan {
 			({ code, operationId }) =>
 				PROBLEM_KINDS[code] !== "fix" || operationId === undefined || !skipped.has(operationId),
 		),
-		commands: placed.map(({ command: _command, ...plan }) => plan),
+		commands: placed,
 	};
 }
 

@@ -69,7 +69,7 @@ export function pointerKeys(ref: string): Array<string> | undefined {
 }
 
 /** A Path Item with its own local `$ref`s (e.g. to `components.pathItems`) followed; sibling keys win. */
-export function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
+function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	let current = item;
 	const seen = new Set<string>();
 	for (

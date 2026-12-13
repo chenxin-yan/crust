@@ -41,7 +41,6 @@ import {
 	isPlannedCommand,
 	isSpecIndex,
 	missingCommands,
-	onlyOperations,
 	specDataFiles,
 } from "./spec-data.ts";
 import type { DataFile, SpecIndex } from "./spec-data.ts";
@@ -369,11 +368,17 @@ export function defineApi(options: DefineApiOptions): ApiHandle {
 
 // Untyped, like the `defineApi` implementation; its overload and `Api`'s methods add the types.
 function createApi(base: ApiBase, state: ApiState): ApiHandle {
-	const planFor = (spec: SpecDocument) =>
-		planCommands({
-			spec,
-			each: state.each,
-			override: state.override,
+	const mapping = {
+		each: state.each,
+		override: state.override,
+		hasConfirmHandler: state.onConfirm !== undefined,
+		hasPaginate: base.paginate !== undefined,
+	};
+	let planned: ReturnType<typeof planCommands> | undefined;
+	const plan = () =>
+		(planned ??= planCommands({
+			spec: base.document(),
+			...mapping,
 			added: Object.fromEntries(
 				Map.groupBy(state.added, ({ group }) => group)
 					.entries()
@@ -383,11 +388,7 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 					]),
 			),
 			extensionCommands: ["api"],
-			hasConfirmHandler: state.onConfirm !== undefined,
-			hasPaginate: base.paginate !== undefined,
-		});
-	let planned: ReturnType<typeof planCommands> | undefined;
-	const plan = () => (planned ??= planFor(base.document()));
+		}));
 	// An operation with a problem is never built: the CLI works without it.
 	const built = (): Array<CommandPlan> => {
 		const { diagnostics, commands } = plan();
@@ -432,7 +433,7 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 				);
 			const plansById = (operationIds: ReadonlyArray<string>) =>
 				new Map(
-					planFor(onlyOperations(spec, new Set(operationIds))).commands.map((each) => [
+					planCommands({ spec, ...mapping }, new Set(operationIds)).commands.map((each) => [
 						each.op.id,
 						each,
 					]),

@@ -51,7 +51,7 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
 - From source, the file is read once on first use (`acme.commands`, `crust build`, `api --list`, `api --spec`, or `call()`). Direct `fetch()` and `api <path>` calls never read it.
-- [`crust build`](/docs/guide/build-and-distribution) emits data files into `<id>/` (`id` defaults to `"openapi"`) beside the build output so operations lazy-load per command group. Ship that `<id>/` directory alongside standalone executables. Inline object specs are bundled in memory and emit no files.
+- [`crust build`](/docs/guide/build-and-distribution) emits data files into `<id>/` (`id` defaults to `"openapi"`) beside the build output so operations lazy-load per command group. The build checks names and collisions across the full spec. At runtime, the index selects the operation IDs to plan, even when groups share one data file. Ship that `<id>/` directory alongside standalone executables. Inline object specs are bundled in memory and emit no files.
 - Remote URLs, path strings, loader functions, or non-`http:`/`https:` `baseUrl` values throw a `DEFINITION` [`CrustError`](/docs/api/errors).
 
 ## Which to use
