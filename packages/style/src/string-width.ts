@@ -1,10 +1,11 @@
-import { eastAsianWidth } from "get-east-asian-width";
+import { widePattern } from "./wide.generated.ts";
 
 let segmenter: Intl.Segmenter | undefined;
 const nonPrintableAscii = /[^\u0020-\u007e]/;
 // The `\p{…}` patterns are built on first use, which printable ASCII never reaches: V8 checks a
 // regex literal's property escapes when it parses the script, about 4 M instructions on every Node start.
 let zeroWidth: RegExp | undefined;
+let wide: RegExp | undefined;
 // Wide iff rendered with emoji presentation: default-emoji code points, or
 // any Emoji code point forced emoji by VS16 (covers keycaps like "1\uFE0F\u20E3").
 // Text-presentation pictographs (©, ☺) stay narrow.
@@ -51,6 +52,7 @@ function stringWidthJs(input: string): number {
 	if (!nonPrintableAscii.test(plain)) {
 		return plain.length;
 	}
+	wide ??= new RegExp(widePattern, "u");
 	segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
 	emoji ??= new RegExp(String.raw`\p{Emoji_Presentation}|\p{Emoji}\uFE0F`, "u");
 	let width = 0;
@@ -71,7 +73,7 @@ function stringWidthJs(input: string): number {
 			if (isZeroWidth(code)) {
 				continue;
 			}
-			width += eastAsianWidth(code);
+			width += wide.test(character) ? 2 : 1;
 			break;
 		}
 	}

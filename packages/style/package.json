@@ -25,7 +25,8 @@
 		"typescript"
 	],
 	"files": [
-		"dist"
+		"dist",
+		"UNICODE-LICENSE.txt"
 	],
 	"exports": {
 		".": {
@@ -39,13 +40,11 @@
 	"scripts": {
 		"build": "vp run build:task",
 		"dev": "vp pack --watch",
+		"generate:width": "node scripts/generate-width.ts",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task",
 		"prepack": "cp ../../LICENSE LICENSE",
 		"postpack": "rm -f LICENSE"
-	},
-	"dependencies": {
-		"get-east-asian-width": "^1.7.0"
 	},
 	"devDependencies": {
 		"vite-plus": "catalog:"
