@@ -1,9 +1,5 @@
 import type { StoreValidatorIssue } from "./types.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// StoreErrorCode — Error codes and their structured details
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * Contextual details attached to an `IO` error.
  *
@@ -48,7 +44,7 @@ export interface LockOwner {
 /**
  * Contextual details attached to a `LOCK` error.
  *
- * Returned when a strict lock is not acquired before its deadline.
+ * Returned when a lock is not acquired before its deadline.
  */
 export interface LockErrorDetails {
 	/** The file that blocked: the lock file, or its `.recover` file left by an unfinished recovery. */
@@ -99,35 +95,12 @@ interface StoreErrorDetailsMap {
  * - `DEFINITION` — A field mixes mutually exclusive definition modes or has a default outside
  *   its `choices`, a strict lock is combined with an `access` other than `"private"`, or a
  *   lock timeout is not a finite number of at least 0
- * - `LOCK` — A strict lock was not acquired before its deadline
- *
- * @example
- * ```ts
- * import { CrustStoreError } from "@crustjs/store";
- *
- * try {
- *   const config = await store.read();
- * } catch (err) {
- *   if (err instanceof CrustStoreError && err.is("PARSE")) {
- *     console.error(`Corrupt config at ${err.details.path}`);
- *   } else if (err instanceof CrustStoreError && err.is("VALIDATION")) {
- *     for (const issue of err.details.issues) {
- *       console.error(`${issue.path}: ${issue.message}`);
- *     }
- *   } else if (err instanceof CrustStoreError && err.is("IO")) {
- *     console.error(`File ${err.details.operation} failed: ${err.message}`);
- *   }
- * }
- * ```
+ * - `LOCK` — The lock was not acquired before its deadline
  */
 export type StoreErrorCode = keyof StoreErrorDetailsMap;
 
 /** Resolves the details type for a given {@link StoreErrorCode}. */
 export type StoreErrorDetails<C extends StoreErrorCode> = StoreErrorDetailsMap[C];
-
-// ────────────────────────────────────────────────────────────────────────────
-// CrustStoreError — Custom error class
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * A typed error thrown by `@crustjs/store` for path, parse, IO, validation, and lock failures.
@@ -135,19 +108,6 @@ export type StoreErrorDetails<C extends StoreErrorCode> = StoreErrorDetailsMap[C
  * Every `CrustStoreError` carries a {@link StoreErrorCode} that identifies the failure
  * category. Codes other than `DEFINITION` include structured {@link StoreErrorDetails}
  * for programmatic handling without fragile message parsing.
- *
- * @example
- * ```ts
- * import { CrustStoreError } from "@crustjs/store";
- *
- * try {
- *   const config = await store.read();
- * } catch (err) {
- *   if (err instanceof CrustStoreError && err.is("PARSE")) {
- *     console.error(`Corrupt config at ${err.details.path}`);
- *   }
- * }
- * ```
  */
 export class CrustStoreError<C extends StoreErrorCode = StoreErrorCode> extends Error {
 	/** Machine-readable error code for programmatic handling. */
@@ -175,14 +135,6 @@ export class CrustStoreError<C extends StoreErrorCode = StoreErrorCode> extends 
 	 *
 	 * When the guard returns `true`, TypeScript narrows the `details` property
 	 * to the corresponding details type.
-	 *
-	 * @example
-	 * ```ts
-	 * if (err.is("IO")) {
-	 *   // err.details is IOErrorDetails
-	 *   console.error(err.details.operation, err.details.path);
-	 * }
-	 * ```
 	 */
 	is<T extends StoreErrorCode>(code: T): this is CrustStoreError<T> {
 		return Object.is(this.code, code);

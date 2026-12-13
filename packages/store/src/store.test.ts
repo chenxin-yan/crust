@@ -28,14 +28,11 @@ import { z } from "zod";
 
 import { CrustStoreError } from "./errors.ts";
 import { strictFile } from "./file.ts";
+import { withLock } from "./lock.ts";
 import { fileLock, strictLock } from "./locked-store.ts";
 import type { StoreLock } from "./store-lock.ts";
 import { createStore } from "./store.ts";
 import type { FieldsDef, StoreFileObject } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Test helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 let tempDir: string;
 
@@ -65,10 +62,6 @@ const VALIDATED_FIELDS = {
 	},
 	host: { type: "string", default: "localhost" },
 } as const satisfies FieldsDef;
-
-// ────────────────────────────────────────────────────────────────────────────
-// createStore — factory
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("createStore", () => {
 	// POSIX-only: Windows ignores Unix permission bits (it uses ACLs).
@@ -129,10 +122,6 @@ describe("createStore", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// read
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("store.read", () => {
 	it.each([
 		["string", JSON.stringify("invalid root")],
@@ -188,7 +177,6 @@ describe("store.read", () => {
 			lock: fileLock(),
 		});
 
-		// Should not throw — token is undefined, validation is skipped
 		const result = await store.read();
 		expect(result.token).toBeUndefined();
 	});
@@ -398,10 +386,6 @@ describe("store.read", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// the file a store reads
-// ────────────────────────────────────────────────────────────────────────────
-
 const blobStore = () =>
 	createStore({
 		dirPath: tempDir,
@@ -511,10 +495,6 @@ describe("the store file", () => {
 		},
 	);
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// format
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("format", () => {
 	/** A `key = value` file, standing in for a TOML or INI package: every value is text. */
@@ -715,8 +695,6 @@ describe("format", () => {
 			lock: fileLock(),
 		});
 
-	// Another store's lock (`notes.json.lock`): a writer removes an old one, and a strict lock
-	// waits on a `.recover` file.
 	it.each([
 		["notes", "json.lock"],
 		["notes", "json.LOCK"],
@@ -802,10 +780,6 @@ describe("raw fields", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// write
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("store.write", () => {
 	it("should produce tab-indented JSON ending in a newline", async () => {
@@ -896,10 +870,6 @@ describe("store.write", () => {
 		expect(JSON.parse(raw)).toEqual({ port: 8080 });
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// update
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("store.update", () => {
 	it("resolves schema coercion and nested defaults before the updater", async () => {
@@ -998,10 +968,6 @@ describe("store.update", () => {
 	}, 10_000);
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// patch
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("store.patch", () => {
 	it("rejects undefined defaulted core fields but preserves genuinely optional fields", async () => {
 		const store = createStore({
@@ -1061,10 +1027,6 @@ describe("store.patch", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Full lifecycle integration
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("store lifecycle", () => {
 	it("should support full read → write → update → patch → reset cycle", async () => {
 		const store = createStore({
@@ -1090,10 +1052,6 @@ describe("store lifecycle", () => {
 		expect(existsSync(join(tempDir, "config.json"))).toBe(false);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Field validation
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("field validation", () => {
 	it("should collect multiple validation issues", async () => {
@@ -1156,17 +1114,6 @@ describe("field validation", () => {
 		expect(existsSync(join(tempDir, "config.json"))).toBe(false);
 	});
 });
-
-// ─────────────────────────────────────────────────────────────────────────
-// Schema-driven transform persistence + read-stability guard
-// ─────────────────────────────────────────────────────────────────────────
-//
-// Closes the command/store asymmetry: schema transforms (e.g.
-// `z.string().transform(s => s.trim())`) MUST persist on write/update/
-// patch operations. Reads resolve schema output without writing to disk.
-// A write-time read-stability guard rejects cross-type transforms
-// whose output would fail the schema's own re-validation on the next
-// read.
 
 describe("schema transform persistence", () => {
 	it("materializes transformed schema defaults from missing persisted values", async () => {
@@ -1359,10 +1306,6 @@ describe("core validator transform type enforcement", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Own-property document semantics
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("Object.prototype key names", () => {
 	const PROTO_KEYS_JSON = '{"constructor":"kept","toString":"t","__proto__":{"a":1}}';
 
@@ -1473,10 +1416,6 @@ describe("Object.prototype key names", () => {
 	}
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Unknown keys
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("unknown persisted keys", () => {
 	const NEWER_FIELDS = {
 		name: { type: "string" },
@@ -1573,10 +1512,6 @@ describe("unknown persisted keys", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Serialized mutations and the cross-process lock
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("concurrent mutations", () => {
 	const COUNTER_FIELDS = { n: { type: "number", default: 0 } } as const satisfies FieldsDef;
 	const counter = () =>
@@ -1645,65 +1580,18 @@ describe("concurrent mutations", () => {
 		expect(await readdir(tempDir)).toEqual(["counter.json"]);
 	});
 
-	it("waits for a live lock and takes over a stale one", async () => {
+	it("never takes over a live owner's lock by age", async () => {
 		const lockPath = join(tempDir, "counter.json.lock");
-		const store = counter();
-
-		// Another machine's pid says nothing about its process, so its fresh lock is waited on.
-		await writeFile(lockPath, JSON.stringify({ pid: 2 ** 31 - 2, host: "elsewhere" }));
-		let settled = false;
-		const pending = store.patch({ n: 1 }).finally(() => {
-			settled = true;
-		});
-		await new Promise((resolve) => {
-			setTimeout(resolve, 50);
-		});
-		expect(settled).toBe(false);
-		await rm(lockPath);
-		expect(await pending).toEqual({ n: 1 });
-
-		// A process that no longer exists left its lock behind.
-		await writeFile(lockPath, JSON.stringify({ pid: 2 ** 31 - 2, host: hostname() }));
-		expect(await store.patch({ n: 2 })).toEqual({ n: 2 });
-
-		// A lock older than the stale threshold is abandoned even when its pid is alive.
-		await writeFile(lockPath, JSON.stringify({ pid: process.pid, host: hostname() }));
-		const longAgo = new Date(Date.now() - 60_000);
-		await utimes(lockPath, longAgo, longAgo);
-		expect(await store.patch({ n: 3 })).toEqual({ n: 3 });
-		expect(await readdir(tempDir)).toEqual(["counter.json"]);
-	});
-
-	// Every owner exits right after releasing, so a waiter can read one owner's pid, find that
-	// process gone, and by then be looking at the next owner's lock.
-	it("leaves a successor's lock alone when the owner it read has since exited", async () => {
-		const lockPath = join(tempDir, "counter.json.lock");
-		const gone = 2 ** 31 - 2;
-		const successor = JSON.stringify({ pid: process.ppid, host: hostname() });
-		await writeFile(lockPath, JSON.stringify({ pid: gone, host: hostname() }));
-		const kill = process.kill.bind(process);
-		const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-			// The owner released and exited, and a successor took the lock, before this check.
-			if (pid === gone) {
-				writeFileSync(lockPath, successor);
-			}
-			return kill(pid, signal);
-		});
-		let settled = false;
-		const pending = counter()
-			.patch({ n: 1 })
-			.finally(() => {
-				settled = true;
+		await chmod(tempDir, 0o700);
+		await withLock(join(tempDir, "counter.json"), async () => {
+			const longAgo = new Date(Date.now() - 60_000);
+			await utimes(lockPath, longAgo, longAgo);
+			const signal = AbortSignal.timeout(100);
+			await expect(counter().patch({ n: 3 }, { signal })).rejects.toMatchObject({
+				name: "TimeoutError",
 			});
-
-		await new Promise((resolve) => {
-			setTimeout(resolve, 100);
+			expect(await readdir(tempDir)).toEqual(["counter.json.lock"]);
 		});
-		spy.mockRestore();
-		expect(settled).toBe(false);
-		expect(readFileSync(lockPath, "utf8")).toBe(successor);
-		await rm(lockPath);
-		expect(await pending).toEqual({ n: 1 });
 	});
 
 	it("does not remove a lock that another process took over", async () => {
@@ -1739,10 +1627,6 @@ describe("concurrent mutations", () => {
 		expect(existsSync(dirPath)).toBe(false);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Aborting a mutation that waits
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("mutation signal", () => {
 	const COUNTER_FIELDS = { n: { type: "number", default: 0 } } as const satisfies FieldsDef;
@@ -1812,10 +1696,6 @@ describe("mutation signal", () => {
 		expect(readFileSync(lockPath, "utf8")).toBe(foreign);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// strict
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("strict", () => {
 	let dirPath: string;
@@ -2172,10 +2052,6 @@ describe("strict", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// A store without a lock
-// ────────────────────────────────────────────────────────────────────────────
-
 const configFile = () => join(tempDir, "config.json");
 const prefsFile = () => join(tempDir, "prefs.json");
 const plain = () => createStore({ dirPath: tempDir, name: "config", fields: BASIC_FIELDS });
@@ -2241,10 +2117,6 @@ describe("a store without a lock", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Required fields
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("required fields", () => {
 	const FIELDS = {
 		mode: { type: "string", choices: ["on", "off"], required: true },
@@ -2292,10 +2164,6 @@ describe("required fields", () => {
 		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// store.safeRead
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("store.safeRead", () => {
 	const FIELDS = {
