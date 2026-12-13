@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatDuration, formatSize, stepLine } from "./build-output.ts";
+import { formatDuration, formatSize, generatedLines, stepLine } from "./build-output.ts";
 
 describe("build output", () => {
 	it("formats durations and sizes in the unit a reader compares them in", () => {
@@ -20,6 +20,10 @@ describe("build output", () => {
 			"999.9 kB",
 			"111.2 MB",
 		]);
+	});
+
+	it("omits the Generated heading when no hook wrote a file", () => {
+		expect(generatedLines("acme", { extensions: [{ id: "empty", files: [] }] })).toEqual([]);
 	});
 
 	it("ends a step's time at one column, or two spaces after a line too long for it", () => {
