@@ -11,7 +11,8 @@ it("the landing build transcript matches the skills example", () => {
 	const project = mkdtempSync(join(docs, ".landing-"));
 	try {
 		mkdirSync(join(project, "src"));
-		copyFileSync(join(docs, "examples/landing/app.ts"), join(project, "src/cli.ts"));
+		const entry = join(project, "src/cli.ts");
+		copyFileSync(join(docs, "examples/landing/app.ts"), entry);
 		copyFileSync(join(docs, "examples/landing/package.json"), join(project, "package.json"));
 		// Runtime packages print the same snapshot and file counts without a cross-compiler download.
 		const result = spawnSync(
@@ -39,7 +40,7 @@ it("the landing build transcript matches the skills example", () => {
 
 		const skills = FEATURES.find((feature) => feature.code === "app");
 		const help = skills?.output.slice(skills.output.findIndex((line) => line.kind === "run") + 1);
-		const cli = spawnSync("bun", ["src/cli.ts", "--help"], {
+		const cli = spawnSync("bun", [entry, "--help"], {
 			cwd: project,
 			env: { ...process.env, FORCE_COLOR: "0" },
 			encoding: "utf8",
