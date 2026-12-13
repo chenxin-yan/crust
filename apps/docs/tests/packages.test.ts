@@ -12,6 +12,13 @@ import type { MdastRoot } from "../package-pages";
 import { docs, packagePageSchema } from "../src/lib/collections";
 import { PACKAGES } from "../src/lib/packages";
 
+it("the API overview lists every runtime export of Core", async () => {
+	const core = await import("@crustjs/core");
+	const overview = readFileSync(new URL("../content/docs/api/index.mdx", import.meta.url), "utf8");
+	const entries = overview.matchAll(/^\| \[?`(\w+)/gm);
+	expect(new Set(Array.from(entries, (match) => match[1]))).toEqual(new Set(Object.keys(core)));
+});
+
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const modulesDir = fileURLToPath(new URL("../content/docs/modules/", import.meta.url));
 

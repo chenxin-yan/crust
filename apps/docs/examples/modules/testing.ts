@@ -1,4 +1,4 @@
-import { run as runApp, Crust } from "@crustjs/core";
+import { Crust, run } from "@crustjs/core";
 import { input } from "@crustjs/prompts";
 import { captureExecute, withEnv } from "@crustjs/testing";
 import { runInteractive } from "@crustjs/testing/interactive";
@@ -33,18 +33,18 @@ await captureExecute(app, ["whoami"], {
 //#endregion
 
 //#region with-env
-const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => runApp(app, ["whoami"]));
+const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => run(app, ["whoami"]));
 if (outcome.status === "completed") {
 	console.log(outcome.result);
 } // test-token
 //#endregion
 
 //#region interactive
-const run = runInteractive(app, ["greet"]);
-await run.waitFor(/Name/);
-run.type("Ada");
-run.keys("return");
-const { stdout, exitCode } = await run.done;
-console.log(run.screen()); // ✓ Name? Ada
+const session = runInteractive(app, ["greet"]);
+await session.waitFor(/Name/);
+session.type("Ada");
+session.keys("return");
+const { stdout, exitCode } = await session.done;
+console.log(session.screen()); // ✓ Name? Ada
 console.log(JSON.stringify(stdout), exitCode); // "Hello, Ada\n" 0
 //#endregion

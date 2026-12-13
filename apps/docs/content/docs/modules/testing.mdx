@@ -64,7 +64,7 @@ Because `process.env` and `cwd` are process-wide, only one run at a time may ove
 
 ## `withEnv(env, fn)`
 
-`withEnv()` runs `fn` with `process.env` replaced by `env`, as the `env` option does, and resolves to `fn`'s result with its type, so a typed `run()` keeps its typed path, input, and result:
+`withEnv()` runs `fn` with `process.env` replaced by `env`, as the `env` option does, and resolves to `fn`'s result with its type, so `run()` from `@crustjs/core` keeps its typed path, input, and result:
 
 <include lang="ts">../../../examples/modules/testing.ts#with-env</include>
 
