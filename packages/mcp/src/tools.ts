@@ -167,8 +167,7 @@ export function toolEntriesFromSnapshot(
 	options: McpToolsOptions,
 ): Array<ToolEntry> {
 	// Each path is followed on the whole tree, not the pruned one below: one under a hidden or
-	// `mcp: false` parent is valid. Only the commands on it are read: reading past a command's
-	// metadata loads its module in a built CLI, which no hidden or `mcp: false` command needs.
+	// `mcp: false` parent is valid. Reading past metadata would materialize unrelated recipes.
 	const known = (path: ReadonlyArray<string>): boolean => {
 		let command = snapshot;
 		for (const name of path) {

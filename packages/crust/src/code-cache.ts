@@ -8,8 +8,14 @@ import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { parse } from "acorn";
 import type { AnyNode, Program } from "acorn";
 
-import { isNode } from "./lazy-commands.ts";
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
+
+const isNode = (value: unknown): value is AnyNode =>
+	typeof value === "object" &&
+	value !== null &&
+	"type" in value &&
+	typeof value.type === "string" &&
+	"start" in value;
 
 function uniqueName(names: ReadonlySet<string>, base: string): string {
 	let name = base;

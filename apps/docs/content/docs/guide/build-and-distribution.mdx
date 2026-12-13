@@ -108,32 +108,20 @@ The build prints it on the `Compiler` line and records `embeddedRuntimeVersion` 
 
 Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecode) by default so they start without parsing JavaScript. Pass `--no-bytecode` to opt out. Cross-compiled targets require Bun 1.4.1+ for bytecode. `--bytecode` is rejected for Node.js, and opt-in for [Bun runtime packages](#bun-package-bytecode).
 
-### Commands loaded on use
+### Defer work until a command runs
 
-By default, command modules (files whose exports are `defineCommand()` commands) are bundled in place so each loads only when one of its commands runs—keeping one bundle per command while avoiding startup import costs for unused commands. Parent `--help` lists them from metadata alone; whole-CLI surfaces (`search`, `--llms`, `completion`, `mcp`, `app.snapshot()`) load the modules they need.
+Static imports run at startup, just as they do from source. If only one action needs a costly dependency, use `await import()` inside that action. For example, a `deploy` action can load its implementation with `const { deploy } = await import("./deploy.ts")` before calling it. Other commands and `--help` won't initialize it. Bundled code still ships in the same file; to leave a package out of the bundle, see [Keep dependencies external](#keep-dependencies-external).
 
-To keep a command module lazy:
-
-- Export only `defineCommand()` `const` declarations with static JSON metadata (no default exports, re-exports, or imported metadata values).
-- Keep top-level code side-effect-free (no function calls like `const db = open()`, side-effect imports, `import.meta`, or top-level `await`).
-- Do not configure `crust.bunPlugins` (plugins disable lazy discovery for the build).
+Crust builds a command's definition when routing or tooling needs it. The build's `Commands` tree shows where the snapshot found each definition, not when its dependencies load. Conditional imports can resolve to different files in the Bun snapshot and the target runtime.
 
 ```text
 Commands · my-cli
-┌ ○ deploy       src/commands/deploy.ts
-├ ● logs         src/commands/logs.ts
-├ ○ db           src/commands/db.ts
-│ ├ ○ migrate    src/commands/db/migrate.ts
-│ └ ○ seed       src/commands/db/seed.ts
-└ · skills       crust:skills
-
-○ lazy (loaded on use)   ● eager (loaded at startup)   · not checked
-
-Kept eager
-  src/commands/logs.ts  runs code as it loads (const started)
+┌ deploy       src/commands/deploy.ts
+├ logs         src/commands/logs.ts
+└ db           src/commands/db.ts
+  ├ migrate    src/commands/db/migrate.ts
+  └ seed       src/commands/db/seed.ts
 ```
-
-Any module that doesn't qualify is bundled eagerly and explained under `Kept eager`. Set `"crust": { "lazy": false }` (or pass `--no-validate`) to disable lazy loading.
 
 ### Node.js package startup
 

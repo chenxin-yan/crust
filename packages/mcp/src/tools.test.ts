@@ -115,7 +115,6 @@ describe("toolsFromSnapshot", () => {
 		);
 	});
 
-	// Reading past a built CLI's command metadata loads the module a lazy command is in.
 	it("reads only the metadata of a hidden or mcp: false command", async () => {
 		const snapshot = await new Crust("cli")
 			.extend(mcp())
