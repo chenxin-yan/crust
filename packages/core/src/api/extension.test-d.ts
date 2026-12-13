@@ -549,10 +549,14 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	// @ts-expect-error -- a conditional Extension leaves q required
 	void run(conditional, []);
 	void run(conditional, [], { flags: { q: "value" } });
-	app.extend(...(condition ? ([same] as const) : ([other] as const)));
+	const options = condition ? ([same] as const) : ([other] as const);
+	const extended = app.extend(...options);
+	// @ts-expect-error -- only the branch that registered other can reach this call
+	extended.extend(other);
+	extended.extend(defineExtension("fresh"));
 	app.extend(...rest);
 	new Crust("x").extend(condition ? same : other).extend(format);
-	new Crust("x").extend(...(condition ? ([same] as const) : ([other] as const))).extend(format);
+	new Crust("x").extend(...options).extend(format);
 	new Crust("x").extend(...rest).extend(format);
 	new Crust("x")
 		.extend(format, defineExtension(name))
