@@ -185,6 +185,8 @@ describe("codeCacheKeysOf", () => {
 	});
 });
 
+const cacheEntries = (dir: string) => readdirSync(dir).filter((name) => !name.endsWith(".prune"));
+
 describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => {
 	const root = mkdtempSync(join(tmpdir(), "crust-code-cache-"));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -220,7 +222,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 				timeout: 10_000,
 			});
 		const cacheNames = () =>
-			(existsSync(cacheDir) ? readdirSync(cacheDir) : []).filter((name) => !name.endsWith(".tmp"));
+			(existsSync(cacheDir) ? cacheEntries(cacheDir) : []).filter((name) => !name.endsWith(".tmp"));
 		const cacheFile = () => {
 			const names = cacheNames();
 			expect(names.length).toBeLessThanOrEqual(1);
@@ -270,7 +272,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		const { mtimeMs } = statSync(cachePath());
 		expect(run()).toMatchObject(OUTPUT);
 		expect(statSync(cachePath()).mtimeMs).toBe(mtimeMs);
-		expect(readdirSync(cacheDir)).toHaveLength(1);
+		expect(cacheEntries(cacheDir)).toHaveLength(1);
 
 		// Stack traces name the bundle by path, at its line in the bin it replaced.
 		const thrown = (await install("\nthrow new Error('boom');\n")).run();
@@ -427,8 +429,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		},
 	);
 
-	it("removes files not modified for 30 days, only on a run that writes a cache", async () => {
-		const { cacheDir, run } = await install(BUNDLE);
+	it("prunes files older than 30 days only on the first payload write of the day", async () => {
+		const { cacheDir, run } = await install(`Date.now = () => Number(process.env.NOW);\n${BUNDLE}`);
+		const today = { NOW: String(Date.now()) };
+		const later = { NOW: String(days(-2).getTime()) };
 		const backdate = (name: string, age: number, directory = false) => {
 			const path = join(cacheDir, name);
 			if (directory) {
@@ -443,24 +447,35 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		backdate("gone-0000aaaa.123-abc.tmp", 31);
 		backdate("recent-0000bbbb", 29);
 		backdate("old-directory", 31, true);
-		const names = () => readdirSync(cacheDir).toSorted();
+		const names = () => cacheEntries(cacheDir).toSorted();
 
 		// The run that leaves the header removes nothing.
-		expect(run()).toMatchObject(OUTPUT);
-		expect(names()).toHaveLength(5);
+		expect(run(["a"], today)).toMatchObject(OUTPUT);
+		expect(readdirSync(cacheDir)).toHaveLength(5);
 		const own = defined(
 			names().find((name) => name.startsWith("cli-")),
 			"this bundle's cache file",
 		);
-		const header = statSync(join(cacheDir, own)).size;
-		// The run that writes the cache removes the old files.
-		expect(run()).toMatchObject(OUTPUT);
-		expect(statSync(join(cacheDir, own)).size).toBeGreaterThan(header);
+		const file = join(cacheDir, own);
+		const header = readFileSync(file);
+		const writePayload = (env: NodeJS.ProcessEnv) => {
+			expect(run(["a"], env)).toMatchObject(OUTPUT);
+			expect(statSync(file).size).toBeGreaterThan(header.length);
+		};
+		writePayload(today);
 		expect(names()).toEqual(["old-directory", own, "recent-0000bbbb"].toSorted());
-		// A run that reads the cache removes nothing.
+
 		backdate("gone-0000aaaa", 31);
-		expect(run()).toMatchObject(OUTPUT);
+		writeFileSync(file, header);
+		writePayload(today);
 		expect(names()).toContain("gone-0000aaaa");
+		// Even when a sweep is due, a warm read leaves it to the next writer.
+		expect(run(["a"], later)).toMatchObject(OUTPUT);
+		expect(names()).toContain("gone-0000aaaa");
+		writeFileSync(file, header);
+		writePayload(later);
+		expect(names()).toEqual(["old-directory", own].toSorted());
+		expect(readdirSync(cacheDir)).toHaveLength(3); // Only the latest sweep stamp remains.
 	});
 
 	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {
@@ -486,7 +501,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		);
 		expect(runs).toEqual([3, 3, 3, 3, 3, 3]);
 		expect(inspect()).toMatchObject({ header: header.header, twin: true });
-		expect(readdirSync(cacheDir)).toHaveLength(1);
+		expect(cacheEntries(cacheDir)).toHaveLength(1);
 
 		// Killed after writing its temporary file: the named file is untouched.
 		const before = readFileSync(cachePath());

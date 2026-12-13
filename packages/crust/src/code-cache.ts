@@ -347,11 +347,9 @@ function withoutHidden(flags: CommandSnapshot["flags"]): CommandSnapshot["flags"
  *   writes the cache when it exits, so a CLI run once (a container, CI) never pays for it. A
  *   rejected or damaged cache is rewritten on exit. Each write goes to a temporary name, 0600,
  *   and is renamed into place (the cache after an `fsync`), so a reader sees a whole file.
- * - Pruning: a run that writes a cache then removes every other file in the directory not
- *   modified for 30 days (caches of removed installs, temporary files of killed writers). A run
- *   uses its own cache whatever its age, and reading it does not touch it, which would cost every
- *   run a write, so a cache in use is removed only by another install's writing run once it is 30
- *   days old, and then written again.
+ * - Pruning: the first payload writer each UTC day sweeps the shared directory for caches and
+ *   temporary files not modified for 30 days. Reading a cache does not touch it, so even a cache
+ *   in use can be removed by another writer and then written again.
  * - Never: under Bun or with `NODE_DISABLE_COMPILE_CACHE` set (Node's own switch, any value).
  *   Any failure runs the bundle without a cache.
  */
@@ -452,14 +450,19 @@ function writeCodeCache({ file, header }, payload) {
 		return;
 	}
 	if (payload === undefined) return;
-	// Caches of removed installs and temporary files of killed writers; a used cache is not touched, so this is 30 days since written.
 	try {
 		const dir = path.dirname(file);
-		const stale = Date.now() - 30 * 24 * 60 * 60 * 1000;
+		const now = Date.now();
+		const day = 86_400_000;
+		const today = Math.floor(now / day);
+		// Only one writer claims the sweep. A killed writer cannot block tomorrow's.
+		fs.writeFileSync(path.join(dir, today + ".prune"), "", { flag: "wx", mode: 0o600 });
+		const stale = now - 30 * day;
 		for (const name of fs.readdirSync(dir)) {
 			const entry = path.join(dir, name);
 			try {
-				if (entry !== file && fs.lstatSync(entry).mtimeMs < stale) fs.unlinkSync(entry);
+				const stamp = /^(\\d+)\\.prune$/.exec(name);
+				if (stamp ? Number(stamp[1]) < today : entry !== file && fs.lstatSync(entry).mtimeMs < stale) fs.unlinkSync(entry);
 			} catch {}
 		}
 	} catch {}
