@@ -2,6 +2,8 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
+import { SidebarSeparator, useFolderDepth } from "fumadocs-ui/components/sidebar/base";
+import type { SidebarPageTreeComponents } from "fumadocs-ui/components/sidebar/page-tree";
 import { TypeTable } from "fumadocs-ui/components/type-table";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
@@ -118,11 +120,32 @@ function Content({
 	);
 }
 
+const SidebarSection: SidebarPageTreeComponents["Separator"] = ({ item }) => {
+	const depth = useFolderDepth();
+	return (
+		<SidebarSeparator
+			className={
+				depth === 0
+					? "mt-4 mb-0.5 text-[0.8125rem] leading-4.5 font-[650] first:mt-0"
+					: "mt-3.5 text-xs leading-4.5 font-semibold tracking-[0.018em] text-fd-muted-foreground/90 first:mt-2"
+			}
+			style={{ paddingInlineStart: `calc(${2 + 3 * depth} * var(--spacing))` }}
+		>
+			{item.icon}
+			{item.name}
+		</SidebarSeparator>
+	);
+};
+
 function Page() {
 	const data = useFumadocsLoader(Route.useLoaderData());
 
 	return (
-		<DocsLayout {...baseOptions} tree={data.pageTree}>
+		<DocsLayout
+			{...baseOptions}
+			tree={data.pageTree}
+			sidebar={{ components: { Separator: SidebarSection } }}
+		>
 			<Suspense>
 				<Content url={data.url} path={data.path} meta={data.meta} />
 			</Suspense>
