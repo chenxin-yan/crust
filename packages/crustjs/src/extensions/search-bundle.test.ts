@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vite-plus/test";
@@ -7,7 +8,7 @@ import { bundleBudget } from "../../../crust/tests/perf-budget.ts";
 /** A minified bundle, as `crust build` makes it, of a CLI that extends `extensions`. */
 function cli(extensions: string): string {
 	return `import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
-import { ${extensions} } from ${JSON.stringify(fileURLToPath(new URL("./index.ts", import.meta.url)))};
+import { ${extensions} } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs/extensions")))};
 await new Crust("demo").extend(${extensions}()).action(() => {}).execute();
 `;
 }
@@ -36,14 +37,16 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		present: [RANKING, RENDERER],
 	});
 
-	const withSearch = bundleBudget({
+	const { path, text: withSearch } = bundleBudget({
 		name: "search()",
 		source: cli("search"),
 		target: "bun",
 		define,
 		absent: ["Invalid search catalog name"],
 		present: [RANKING, RENDERER, "search/v1-"],
-	}).text;
+	});
+	// Registering an Extension from a second copy of Core fails only at runtime.
+	expect(execFileSync("bun", [path], { encoding: "utf8", timeout: 10_000 })).toBe("");
 	// Once each: bundled one time.
 	expect(withSearch.split(RANKING)).toHaveLength(2);
 	expect(withSearch.split(RENDERER)).toHaveLength(2);
