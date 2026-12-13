@@ -208,7 +208,7 @@ import { help, version } from "@crustjs/extensions";
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- Register each Extension id only once per app, whether in one call or across calls. TypeScript rejects known duplicate literal ids. As part of the [definition checks](#definition-checks), `.extend()` throws a `DEFINITION` error (`duplicate-id`) for duplicates, even in dynamic lists.
+- Register each Extension id only once per app, whether in one call or across calls. TypeScript rejects known duplicate literal ids. After a conditional tuple spread, it tracks the ids shared by every branch that can succeed. As part of the [definition checks](#definition-checks), `.extend()` throws a `DEFINITION` error (`duplicate-id`) for duplicates, even in dynamic lists.
 - Register Extensions before `.action()` so the action sees their flag types. The app applies the contributions when it prepares, so flag or command collisions and missing Contexts surface then.
 - Commands with runtime-only names have `unknown` results in typed `run()` calls. Adding them doesn't change the result types of previously registered commands.
 - Extensions apply to every command, whether it was added before or after `.extend()`. Extension commands are built on first use, like added definitions.
