@@ -8,6 +8,7 @@ import crust from "../../../../packages/crust/package.json" with { type: "json" 
 import effect from "../../../../packages/effect/package.json" with { type: "json" };
 import env from "../../../../packages/env/package.json" with { type: "json" };
 import extensions from "../../../../packages/extensions/package.json" with { type: "json" };
+import format from "../../../../packages/format/package.json" with { type: "json" };
 import man from "../../../../packages/man/package.json" with { type: "json" };
 import mcp from "../../../../packages/mcp/package.json" with { type: "json" };
 import openapi from "../../../../packages/openapi/package.json" with { type: "json" };
@@ -37,6 +38,7 @@ export const PACKAGES = {
 	effect,
 	env,
 	extensions,
+	format,
 	man,
 	mcp,
 	openapi,

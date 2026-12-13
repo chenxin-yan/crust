@@ -1,0 +1,65 @@
+{
+	"name": "@crustjs/format",
+	"version": "0.0.0",
+	"description": "ANSI-aware terminal width, padding, wrapping, truncation, and tables",
+	"type": "module",
+	"sideEffects": false,
+	"license": "MIT",
+	"author": "chenxin-yan",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/chenxin-yan/crust.git",
+		"directory": "packages/format"
+	},
+	"homepage": "https://crustjs.com",
+	"bugs": {
+		"url": "https://github.com/chenxin-yan/crust/issues"
+	},
+	"keywords": [
+		"cli",
+		"format",
+		"ansi",
+		"table",
+		"terminal",
+		"bun",
+		"typescript"
+	],
+	"files": [
+		"dist",
+		"UNICODE-LICENSE.txt"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"bun": "./dist/bun/index.js",
+			"import": "./dist/index.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "vp run build:task",
+		"dev": "vp pack --watch",
+		"generate:width": "node scripts/generate-width.ts",
+		"check:types": "vp run check:types:task",
+		"test": "vp run test:task",
+		"prepack": "cp ../../LICENSE LICENSE",
+		"postpack": "rm -f LICENSE"
+	},
+	"devDependencies": {
+		"vite-plus": "catalog:"
+	},
+	"peerDependencies": {
+		"typescript": ">=5.9.0"
+	},
+	"peerDependenciesMeta": {
+		"typescript": {
+			"optional": true
+		}
+	},
+	"engines": {
+		"bun": ">=1.4.0",
+		"node": ">=24"
+	}
+}

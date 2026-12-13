@@ -1,6 +1,6 @@
 import type { CrustCommandContext } from "@crustjs/core";
 import { builtEntryName } from "@crustjs/core/tooling";
-import { padEnd, stringWidth } from "@crustjs/style";
+import { padEnd, stringWidth } from "@crustjs/format";
 import { createSearchIndex } from "@crustjs/utils/search";
 
 import { projectCatalog, readCatalog } from "./search-catalog.ts";

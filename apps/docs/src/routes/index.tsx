@@ -53,11 +53,6 @@ export const MODULES: ReadonlyArray<LandingModule> = [
 		doc: `modules/${slug}`,
 	})),
 	{
-		pkg: "@crustjs/render",
-		desc: "Terminal content rendering",
-		upcoming: true,
-	},
-	{
 		pkg: "@crustjs/log",
 		desc: "Structured logging",
 		upcoming: true,

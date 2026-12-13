@@ -1,6 +1,4 @@
 export type { AnsiPair } from "./ansi-codes.ts";
-export type { ColumnAlignment, TableOptions } from "./table.ts";
-export { table } from "./table.ts";
 export { createStyle, style } from "./create-style.ts";
 export { createPlainStyle } from "./plain-style.ts";
 export type { HyperlinkOptions } from "./hyperlinks.ts";
@@ -52,8 +50,6 @@ export {
 	white,
 	yellow,
 } from "./runtime-exports.ts";
-export { stringWidth } from "./string-width.ts";
-export { center, padEnd, padStart } from "./pad.ts";
 export type {
 	CapabilityOverrides,
 	ChainableStyleFn,

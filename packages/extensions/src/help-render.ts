@@ -6,7 +6,8 @@ import {
 	sectionsFor,
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
-import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
+import { padEnd, stringWidth } from "@crustjs/format";
+import { createPlainStyle } from "@crustjs/style";
 import type { PlainStyle, StyleOptions } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;

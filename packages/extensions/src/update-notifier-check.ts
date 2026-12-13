@@ -1,5 +1,6 @@
 import type { OutputStream } from "@crustjs/core";
-import { createPlainStyle, padEnd, stringWidth } from "@crustjs/style";
+import { padEnd, stringWidth } from "@crustjs/format";
+import { createPlainStyle } from "@crustjs/style";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { packageManagerFromUserAgent } from "@crustjs/utils/package-manager";
 

@@ -16,22 +16,20 @@ export const list = new Crust("ls")
 //#endregion
 
 //#region terminal
+import { table } from "@crustjs/format";
+
 const rows = [
-	["api", "running"],
-	["worker", "stopped"],
+	{ name: "api", state: "running" },
+	{ name: "worker", state: "stopped" },
 ];
 
 export const status = new Crust("status").action(({ stdout }) => {
 	// [!code highlight:4]
 	if (!stdout.isTTY) {
-		stdout(rows.map((row) => row.join("\t")).join("\n"));
+		stdout(rows.map(({ name, state }) => `${name}\t${state}`).join("\n"));
 		return;
 	}
-	const width = Math.min(stdout.columns ?? 80, 60);
-	stdout("NAME".padEnd(width / 2) + "STATE");
-	for (const [name, state] of rows) {
-		stdout(name.padEnd(width / 2) + state);
-	}
+	stdout(table(rows, { columns: ["name", "state"] }));
 });
 //#endregion
 

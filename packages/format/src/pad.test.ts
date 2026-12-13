@@ -1,10 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { center, padEnd, padStart } from "./pad.ts";
-import { bold } from "./runtime-exports.ts";
-
-beforeAll(() => vi.stubEnv("FORCE_COLOR", "3"));
-afterAll(() => vi.unstubAllEnvs());
 
 describe.each([
 	["padStart", padStart],
@@ -34,7 +30,7 @@ describe("styled text", () => {
 		["padEnd", padEnd, 5, "", "   "],
 		["center", center, 6, "  ", "  "],
 	])("%s pads based on visible width, ignoring ANSI", (_name, pad, width, before, after) => {
-		const styled = bold("hi");
+		const styled = "\u001b[1mhi\u001b[22m";
 		expect(pad(styled, width)).toBe(`${before}${styled}${after}`);
 	});
 });

@@ -1,0 +1,64 @@
+---
+title: Format
+---
+
+`@crustjs/format` lays out terminal text in visible columns. Its functions return strings. They never write output or inspect the terminal, and work without Crust or a styling library.
+
+```sh
+npm install @crustjs/format
+```
+
+## Tables
+
+`table(rows, { columns, border? })` renders the selected columns in order. Use a field name for a scalar value and its key as the heading. Use a callback for a different heading, a nested field, styled text, or a computed value. Choose widths inside the callback:
+
+<include lang="ts">../../../examples/modules/format-table.ts</include>
+
+- A column is a key or `{ header, value: (row) => cell, align? }`. The callback receives the inferred row type, including for readonly inputs. Cells accept strings, numbers, bigints, booleans, `null`, or `undefined`. Nullish values appear empty.
+- `align` is `"left"` (default), `"right"`, or `"center"`. Each physical line of a header or value contributes to its column's width. Shorter cells leave blank lines beside taller ones. An empty dataset still renders the headers.
+- By default, two spaces separate columns and lines have no trailing padding. Set `border: true` for pipe borders and a separator under the header. The table never chooses a maximum width or clips data on its own.
+
+## Width and padding
+
+`stringWidth(text)` measures visible terminal columns, ignoring ANSI escapes. `padStart(text, width, fillChar?)`, `padEnd(...)`, and `center(...)` pad a line to that width without shortening it. Use a single-column fill character (default: space). When centering, an odd extra space goes on the right.
+
+```ts
+import { padEnd, stringWidth } from "@crustjs/format";
+
+stringWidth("界"); // 2
+padEnd("界", 4); // "界  "
+```
+
+Bun uses `Bun.stringWidth` without shipping the JavaScript fallback. Node uses Unicode East Asian Width and grapheme segmentation. Uncommon clusters may measure differently across runtimes. Expand tabs yourself if you need terminal tab stops.
+
+## Wrapping and truncation
+
+- `wrap(text, width, { hard? })` wraps between words and preserves explicit line breaks. A long word gets its own line. Set `hard: true` to break it between graphemes. A grapheme wider than the line stays whole, even at width one.
+- `truncate(text, width, { ellipsis? })` clips the end only when necessary. The marker (default `…`) counts toward the width. Use `ellipsis: ""` for no marker. If even the marker is too wide, only its fitting prefix appears.
+
+Both functions keep escape sequences and graphemes intact. SGR styles and OSC 8 links close at line boundaries and resume on the next line, so padding and neighboring cells stay outside them.
+
+## Returning data from a command
+
+With Crust, check [`rendersResult(stdout)`](/docs/api/types#rendersresultstdout) before formatting. The [JSON Extension](/docs/modules/extensions/json) gets the original rows under `--json`, without constructing a table:
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+A pipe does not change the format. If scripts expect TSV, [write that branch explicitly](/docs/guide/terminal-io#ask-about-the-terminal).
+
+## Migrating from Style
+
+Install `@crustjs/format` directly and move imports of `stringWidth`, `padStart`, `padEnd`, `center`, and `table` from [`@crustjs/style`](/docs/modules/style). Replace `table(headers, rows, options)` with explicit columns. Move positional alignments to `align` on the corresponding column. For example, to keep the borders of `table(["Name", "State"], rows)`:
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```

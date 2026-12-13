@@ -2,7 +2,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } 
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { BuildReport } from "@crustjs/core";
-import { dim, padEnd, padStart } from "@crustjs/style";
+import { padEnd, padStart } from "@crustjs/format";
+import { dim } from "@crustjs/style";
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";

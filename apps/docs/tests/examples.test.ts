@@ -21,6 +21,7 @@ import {
 } from "../examples/guide/terminal-io";
 import { app as completeExample } from "../examples/modules/completion-complete";
 import { app as extensionsExample } from "../examples/modules/extensions/index";
+import { users } from "../examples/modules/format";
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
@@ -69,13 +70,8 @@ it("the audited confirmation example reads its Context only after a completed ru
 it("the terminal I/O examples write bytes, answer for the terminal, and read stdin", async () => {
 	expect((await captureExecute(listExample, ["-0"], { raw: true })).stdout).toBe("a.txt\0b.txt\0");
 	expect((await captureExecute(statusExample, [])).stdout).toBe("api\trunning\nworker\tstopped\n");
-	expect((await captureExecute(statusExample, [], { isTTY: true, columns: 40 })).stdout).toBe(
-		[
-			"NAME".padEnd(20) + "STATE",
-			"api".padEnd(20) + "running",
-			"worker".padEnd(20) + "stopped",
-			"",
-		].join("\n"),
+	expect((await captureExecute(statusExample, [], { isTTY: true })).stdout).toBe(
+		"name    state\napi     running\nworker  stopped\n",
 	);
 	expect(await captureExecute(linesExample, [], { stdin: "a\nb\n" })).toMatchObject({
 		stdout: "2\n",
@@ -89,6 +85,15 @@ it("the terminal I/O examples write bytes, answer for the terminal, and read std
 	const truncated = Uint8Array.of(0x63, 0x61, 0x66, 0xc3);
 	expect((await captureExecute(upperExample, [], { stdin: truncated })).stdout).toBe("CAF\uFFFD");
 	expect((await captureExecute(logExample, [])).stdout).toMatch(/^line 1\n[^]*line 500\n$/);
+});
+
+it("the table example leaves JSON to the renderer", async () => {
+	expect((await captureExecute(users, [])).stdout).toBe("id  name\n1   Ada\n2   Linus\n");
+	expect(await captureExecute(users, ["--json"])).toMatchObject({
+		exitCode: 0,
+		stdout: '[{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]\n',
+		stderr: "",
+	});
 });
 
 it("completion example prints the branches that start with the typed word", async () => {
