@@ -16,7 +16,7 @@ npx skills sync
 
 Sync links the skills bundled with installed direct dependencies into the project. Installing a package alone doesn't modify an agent directory. A project using `@crustjs/prompts` with another framework can use `crust-prompts` without installing `crustjs`. A transitive dependency on `@crustjs/style` doesn't select `crust-style` by itself.
 
-Commit `skills-lock.json` if you want reproducible team installs. After changing dependencies, run sync again. In CI, install dependencies before `npx skills sync --frozen-lockfile`.
+Commit `skills-lock.json` if you want reproducible team installs. After changing dependencies, run sync again. In CI, install dependencies before `npx skills sync --frozen-lockfile -y` so the command restores skills without waiting for a prompt.
 
 ## From GitHub
 

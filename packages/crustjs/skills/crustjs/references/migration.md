@@ -2,6 +2,8 @@
 
 Use this checklist only for a requested migration. For an ordinary bug fix, use the project's installed public declarations and preserve its package names. A checked-out skill can be newer than the dependency.
 
+**Stop all writers before upgrading or rolling back** if processes share locked files, including files saved by Crust Config. Older writers can take a live lock by age and overwrite another process's changes. Restart writers only when they all use the same locking protocol.
+
 1. Inventory imports, re-exports, module augmentations, test helpers, generated templates, package scripts, schema paths and bundler configuration. Record a representative command's text, JSON, diagnostics and exit status before changing the dependency graph.
 2. Move framework code to `crustjs`. Use the package root for `@crustjs/core` and `crustjs/tooling` for `@crustjs/core/tooling`. Move the following scoped modules to the same suffix under `crustjs/`: `completion`, `config`, `env`, `extensions`, `extensions/prompts`, `man`, `openapi`, `skills` and `testing`. Retarget declaration merging to the module that owns the augmented interface.
 3. Split `@crustjs/testing/interactive` **by symbol**, including associated types. Application sessions (`runInteractive`) go to `crustjs/testing/interactive`. Prompt controls (`createPromptIO`, `encodeKey` and `renderPrompt`) go to `@crustjs/prompts/testing`. Declare prompts directly if importing it.
