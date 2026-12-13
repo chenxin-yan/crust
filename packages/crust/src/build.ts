@@ -818,7 +818,7 @@ async function buildPackageBundle(
 }
 
 // A standalone executable may be copied without its sibling files or beside stale ones.
-function entryDefines(plan: BuildPlan, command: string | undefined): Record<string, string> {
+function entryDefines(plan: BuildPlan, command: string | undefined) {
 	return {
 		...plan.define,
 		__CRUST_ENTRY__:
