@@ -291,8 +291,9 @@ const completionFactory: ExtensionFactory<
 						.action(async (context) => {
 							const renderer = await loadRenderer();
 							const file = renderer.completionFile(
-								builtEntryName(context) ?? context.rootCommand,
+								() => context.rootCommand,
 								options,
+								builtEntryName(context),
 							);
 							const outputDir = context.flags["output-dir"];
 							if (outputDir === undefined) {
@@ -362,7 +363,7 @@ const completionFactory: ExtensionFactory<
 			return typeof __CRUST_BUILT__ !== "undefined"
 				? withCommands
 				: withCommands.build(async ({ snapshot }) => {
-						const file = (await loadRenderer()).completionFile(snapshot, options);
+						const file = (await loadRenderer()).completionFile(() => snapshot, options);
 						return SUPPORTED_SHELLS.map((shell) => {
 							const { path, content } = file(shell);
 							return { path: `completions/${path}`, content };

@@ -32,23 +32,32 @@ const SHELL_RENDERERS = {
 
 /** Read only the selected shell, or prepare the live tree once when writing all four. */
 export function completionFile(
-	root: CommandSnapshot | string,
+	root: () => CommandSnapshot,
 	options: CompletionOptions,
+	entry?: string,
 ): (shell: CompletionShell) => { path: string; content: string } {
-	if (typeof root === "string") {
-		return (shell: CompletionShell) => {
-			const path = SHELL_FILENAMES[shell](root);
-			const content = process
-				.getBuiltinModule("node:fs")
-				.readFileSync(artifactPath(`completions/${path}`), "utf8");
-			return { path, content };
+	let prepared: ReturnType<typeof prepareRender> | undefined;
+	return (shell) => {
+		if (entry !== undefined) {
+			const path = SHELL_FILENAMES[shell](entry);
+			try {
+				const content = process
+					.getBuiltinModule("node:fs")
+					.readFileSync(artifactPath(`completions/${path}`), "utf8");
+				return { path, content };
+			} catch (error) {
+				// npm omits some valid script names, including ones ending in .orig.
+				if (!isErrnoException(error) || error.code !== "ENOENT") {
+					throw error;
+				}
+			}
+		}
+		const { spec, binName, version, command } = (prepared ??= prepareRender(root(), options));
+		return {
+			path: SHELL_FILENAMES[shell](binName),
+			content: SHELL_RENDERERS[shell](spec, binName, version, command),
 		};
-	}
-	const { spec, binName, version, command } = prepareRender(root, options);
-	return (shell: CompletionShell) => ({
-		path: SHELL_FILENAMES[shell](binName),
-		content: SHELL_RENDERERS[shell](spec, binName, version, command),
-	});
+	};
 }
 
 /** Write every supported shell's drop-in file into `outputDir`, an absolute path. */
