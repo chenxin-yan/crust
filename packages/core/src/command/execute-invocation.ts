@@ -187,8 +187,9 @@ export async function executeInvocation(
 			stderr,
 		});
 		// The Extensions render a failure when the application has any, else Core's default does.
+		const { plan, rootNode } = prepared;
 		const renderFailure = (error: CaughtError, context?: () => ExtensionSetupContext) =>
-			prepared.renderFailure?.(error, argv, prepared, output, signal, context) ??
+			plan?.renderFailure(plan, error, argv, rootNode, output, signal, context) ??
 			renderCoreFailure(error, output);
 		let extensionContext: (() => ExtensionSetupContext) | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;

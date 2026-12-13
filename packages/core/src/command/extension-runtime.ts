@@ -1,12 +1,12 @@
 import { contextRuntimeIn } from "../api/context-keys.ts";
+import type { ContextMap } from "../api/context.ts";
 import type { ExtensionRuntime } from "../api/extension-keys.ts";
-import type { ExtensionData } from "../api/extension.ts";
+import type { ExtensionData, ExtensionFlagsDef, ExtensionHandler } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { extensionHooks } from "./dispatch.ts";
 import { applyExtensionSections } from "./extensions-install.ts";
 import type { ExtensionProvider } from "./extensions-install.ts";
 import { renderFailure } from "./failure.ts";
-import type { BoundHandler, ExtendedInvocation, PreparedInvocation } from "./invocation.ts";
 import { directOutput, routedOutput } from "./io.ts";
 import { commandDefinitionInternal, registerFlag } from "./node.ts";
 import type { AddedChild, ChildEntry, CommandNode, ExtensionRegistration } from "./node.ts";
@@ -15,9 +15,51 @@ import type { AddedChild, ChildEntry, CommandNode, ExtensionRegistration } from 
 // and Core reaches it only through the Extensions an application extends (see
 // `extensionRuntimes`), so a program that extends nothing is bundled without it.
 
+/** A flag handler with the Extension that registered it. */
+export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
+	readonly by: string;
+	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
+	readonly rootOnly: boolean;
+	/** Only a boolean can be negated; `false` or `[]` is a supplied value of any other type. */
+	readonly boolean: boolean;
+}
+
+type Hooks = ExtensionData["hooks"];
+type WithHook<K extends keyof Hooks> = ExtensionData & {
+	readonly hooks: { readonly [P in K]: NonNullable<Hooks[P]> };
+};
+
+// Keep the frozen hooks object as the receiver, rather than extracting unbound functions.
+function hasHook<K extends keyof Hooks>(
+	extension: ExtensionData,
+	key: K,
+): extension is WithHook<K> {
+	return Boolean(extension.hooks[key]);
+}
+
+/** Prepared once per application, with each hook list in invocation order. */
+export interface ExtensionPlan {
+	readonly handlers: ReadonlyMap<string, BoundHandler>;
+	readonly noAction:
+		| { readonly by: string; readonly run: NonNullable<Hooks["noAction"]> }
+		| undefined;
+	readonly renderer:
+		| { readonly by: string; readonly select: NonNullable<Hooks["renderer"]> }
+		| undefined;
+	readonly setup: ReadonlyArray<WithHook<"setup">>;
+	readonly defaults: ReadonlyArray<WithHook<"defaults">>;
+	readonly preRun: ReadonlyArray<WithHook<"preRun">>;
+	readonly postRun: ReadonlyArray<WithHook<"postRun">>;
+	readonly onError: ReadonlyArray<WithHook<"onError">>;
+	readonly hookContexts: ExtensionData["use"];
+	readonly createOutput: typeof directOutput;
+	readonly hooks: typeof extensionHooks;
+	readonly renderFailure: typeof renderFailure;
+}
+
 /** One application's Extensions, as `buildExtensionTree` applies them to each command it prepares. */
 export interface ExtensionTree {
-	readonly invocation: ExtendedInvocation;
+	readonly plan: ExtensionPlan;
 	/** The root with the Extensions' providers, once every Context they demand is available. */
 	root(): CommandNode;
 	/** A child the root `.add()`ed, materialized against the Extensions' providers. */
@@ -97,12 +139,13 @@ export const applyExtensions: ExtensionRuntime = (
 	const rootFlagOwners = flagOwners(true);
 	const childFlagOwners = flagOwners(false);
 	const handlers = new Map<string, BoundHandler>();
-	const setupExtensions: Array<ExtensionData> = [];
-	const defaultsExtensions: Array<ExtensionData> = [];
-	const preRunExtensions: Array<ExtensionData> = [];
-	const postRunExtensions: Array<ExtensionData> = [];
-	let noAction: PreparedInvocation["noAction"];
-	let renderer: PreparedInvocation["renderer"];
+	const setup = [];
+	const defaults = [];
+	const preRun = [];
+	const postRun = [];
+	const onError = [];
+	let noAction: ExtensionPlan["noAction"];
+	let renderer: ExtensionPlan["renderer"];
 	for (const extension of extensions) {
 		for (const [flag, handler] of Object.entries(extension.handlers)) {
 			const def = extension.flags[flag];
@@ -113,17 +156,20 @@ export const applyExtensions: ExtensionRuntime = (
 				boolean: def?.type === "boolean",
 			});
 		}
-		if (extension.hooks.setup) {
-			setupExtensions.push(extension);
+		if (hasHook(extension, "setup")) {
+			setup.push(extension);
 		}
-		if (extension.hooks.defaults) {
-			defaultsExtensions.push(extension);
+		if (hasHook(extension, "defaults")) {
+			defaults.push(extension);
 		}
-		if (extension.hooks.preRun) {
-			preRunExtensions.push(extension);
+		if (hasHook(extension, "preRun")) {
+			preRun.push(extension);
 		}
-		if (extension.hooks.postRun) {
-			postRunExtensions.push(extension);
+		if (hasHook(extension, "postRun")) {
+			postRun.push(extension);
+		}
+		if (hasHook(extension, "onError")) {
+			onError.push(extension);
 		}
 		if (extension.hooks.renderer) {
 			// Two renderers could only be ranked by `.extend()` order.
@@ -181,14 +227,15 @@ export const applyExtensions: ExtensionRuntime = (
 		}
 	};
 	return {
-		invocation: {
+		plan: {
 			handlers,
 			noAction,
 			renderer,
-			setupExtensions,
-			defaultsExtensions,
-			preRunExtensions,
-			postRunExtensions,
+			setup,
+			defaults,
+			preRun,
+			postRun: postRun.toReversed(),
+			onError,
 			hookContexts,
 			createOutput: renderer ? routedOutput : directOutput,
 			hooks: extensionHooks,

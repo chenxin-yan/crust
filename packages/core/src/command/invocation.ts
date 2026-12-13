@@ -1,23 +1,13 @@
 import { contextRuntimeIn } from "../api/context-keys.ts";
-import type { AnyContextFactory, ContextMap } from "../api/context.ts";
 import { extensionRuntimes } from "../api/extension-keys.ts";
-import type {
-	ExtensionData,
-	ExtensionFlagsDef,
-	ExtensionHandler,
-	ExtensionHooks,
-	OwnedKeyRegistration,
-	OwnedKeyValidator,
-} from "../api/extension.ts";
+import type { ExtensionData, OwnedKeyRegistration, OwnedKeyValidator } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { rememberFlagEntries } from "../parsing/spellings.ts";
-import type { ArgDef, CommandMeta, FlagDef, InvocationIO } from "../types.ts";
+import type { ArgDef, CommandMeta, FlagDef } from "../types.ts";
 import type { AnyCrust, CrustCommandContext } from "./crust.ts";
-import type { extensionHooks } from "./dispatch.ts";
+import type { ExtensionPlan } from "./extension-runtime.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
-import type { renderFailure } from "./failure.ts";
 import { directOutput } from "./io.ts";
-import type { InvocationOutput } from "./io.ts";
 import {
 	addedChildrenOf,
 	checkReusedFlagShapes,
@@ -49,53 +39,12 @@ export function applicationOf(owner: Builder | CrustCommandContext): Application
 	return app;
 }
 
-/** A flag handler with the Extension that registered it. */
-export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
-	readonly by: string;
-	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
-	readonly rootOnly: boolean;
-	/** Only a boolean can be negated; `false` or `[]` is a supplied value of any other type. */
-	readonly boolean: boolean;
-}
-
 /** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
-export interface PreparedInvocation extends ExtendedInvocation {
-	rootNode: CommandNode;
-	extensions: ReadonlyArray<ExtensionData>;
-}
-
-/**
- * What an invocation of an application with Extensions does differently. The Extension runtime
- * sets each part; without an Extension the output is direct and there is nothing else.
- */
-export interface ExtendedInvocation {
-	/** Handlers by flag name; Extension flags never collide, so each flag has at most one. */
-	handlers?: ReadonlyMap<string, BoundHandler>;
-	noAction?:
-		| {
-				readonly by: string;
-				readonly run: ExtensionHandler<ExtensionFlagsDef, ContextMap>["run"];
-		  }
-		| undefined;
-	renderer?:
-		| {
-				readonly by: string;
-				readonly select: NonNullable<ExtensionHooks<ExtensionFlagsDef, ContextMap>["renderer"]>;
-		  }
-		| undefined;
-	/** Pre-filtered Extensions carrying each lifecycle hook, to avoid scanning every Extension per invocation. */
-	setupExtensions?: ReadonlyArray<ExtensionData>;
-	defaultsExtensions?: ReadonlyArray<ExtensionData>;
-	preRunExtensions?: ReadonlyArray<ExtensionData>;
-	postRunExtensions?: ReadonlyArray<ExtensionData>;
-	/** Contexts used by Extension hooks across the application, pre-flattened once at prepare time. */
-	hookContexts?: ReadonlyArray<AnyContextFactory>;
-	/** The output of one invocation: routed through the Renderer when an Extension selects one. */
-	createOutput: (io: InvocationIO) => InvocationOutput;
-	/** The Extension hooks around one invocation's action. */
-	hooks?: typeof extensionHooks;
-	/** Render a failure through the `onError` hooks and the Renderer. */
-	renderFailure?: typeof renderFailure;
+export interface PreparedInvocation {
+	readonly rootNode: CommandNode;
+	readonly extensions: ReadonlyArray<ExtensionData>;
+	readonly plan: ExtensionPlan | undefined;
+	readonly createOutput: typeof directOutput;
 }
 
 function freezeNode(node: CommandNode): void {
@@ -270,11 +219,6 @@ export function buildExtensionTree(
 
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
-	// For the definition check: every command parses the flags of the Contexts the hooks use.
-	const hookContexts =
-		typeof __CRUST_BUILT__ === "undefined"
-			? extensions.flatMap((extension) => extension.use)
-			: undefined;
 	const prepare = (
 		source: CommandNode,
 		path: string,
@@ -331,16 +275,15 @@ export function buildExtensionTree(
 		);
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
-		if (typeof __CRUST_BUILT__ === "undefined" && hookContexts) {
+		if (typeof __CRUST_BUILT__ === "undefined" && ownedKeys) {
+			const hookContexts = tree?.plan.hookContexts ?? [];
 			contextRuntimeIn([
 				...prepared.inheritedDemands,
 				...prepared.demands,
 				...hookContexts,
 			])?.checkProvidedFlags(prepared, prepared.inheritedDemands, prepared.demands, hookContexts);
 			flagShapes = checkReusedFlagShapes(prepared, path, ancestorFlagShapes ?? new Map());
-			if (ownedKeys) {
-				checkOwnedKeys(prepared, path, ownedKeys);
-			}
+			checkOwnedKeys(prepared, path, ownedKeys);
 		}
 		contextRuntimeIn(
 			isRoot ? prepared.contexts.map(({ instance }) => instance) : prepared.providedContexts,
@@ -357,8 +300,8 @@ export function buildExtensionTree(
 		rootNode.applySections?.();
 	}
 	return {
-		createOutput: directOutput,
-		...tree?.invocation,
+		plan: tree?.plan,
+		createOutput: tree?.plan.createOutput ?? directOutput,
 		rootNode,
 		extensions,
 	};
