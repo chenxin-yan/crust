@@ -87,6 +87,10 @@ describe("search", () => {
 	it("ships only searchable text and returns the live matches without walking the tree", async ({
 		onTestFinished,
 	}) => {
+		vi.stubGlobal("__CRUST_ENTRY__", "acme");
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
 		const app = new Crust("acme", { sections: [{ title: "Notes", body: "private notes" }] })
 			.extend(search({ command: "find" }), json())
 			.command("keys", (cmd) =>
@@ -138,7 +142,11 @@ describe("search", () => {
 		expect(tasks.map((task) => searchCommands("acme", task))).toEqual(live);
 	});
 
-	it("rejects a root that cannot safely name a catalog", async () => {
+	it("rejects a root that cannot safely name a catalog", async ({ onTestFinished }) => {
+		vi.stubGlobal("__CRUST_ENTRY__", "acme");
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
 		const { error } = await runBuildHooks(new Crust("a/../../b").extend(search()));
 		expect(error).toContain("Invalid search catalog name");
 	});

@@ -1,4 +1,5 @@
-import type { CommandSnapshot } from "@crustjs/core";
+import type { CommandSnapshot, CrustCommandContext } from "@crustjs/core";
+import { builtEntryName } from "@crustjs/core/tooling";
 import { padEnd, stringWidth } from "@crustjs/style";
 import { createSearchIndex } from "@crustjs/utils/search";
 
@@ -22,6 +23,12 @@ export function searchCommands(
 		const command = [typeof root === "string" ? root : root.meta.name, ...path].join(" ");
 		return description === null ? { command, hasAction } : { command, description, hasAction };
 	});
+}
+
+export function runSearch(context: CrustCommandContext, task: string): ReadonlyArray<SearchMatch> {
+	const matches = searchCommands(builtEntryName(context) ?? context.rootCommand, task);
+	context.stdout(formatMatches(matches, task));
+	return matches;
 }
 
 /** One line per match: the command, padded to the widest, then its description on the same line. */

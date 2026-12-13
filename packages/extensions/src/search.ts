@@ -6,7 +6,6 @@ import type {
 	ExtensionFactory,
 	NoKeys,
 } from "@crustjs/core";
-import { builtEntryName } from "@crustjs/core/tooling";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
@@ -120,18 +119,12 @@ const searchFactory: ExtensionFactory<
 							.output(matchesSchema)
 							.action(async (context) => {
 								// The index loads only when the command runs.
-								const { searchCommands, formatMatches } = await import("./search-render.ts");
-								const task = context.args.task.join(" ");
-								const matches = searchCommands(
-									builtEntryName(context) ?? context.rootCommand,
-									task,
-								);
-								context.stdout(formatMatches(matches, task));
-								return matches;
+								const { runSearch } = await import("./search-render.ts");
+								return runSearch(context, context.args.task.join(" "));
 							}),
 				),
 			);
-		return typeof __CRUST_BUILT__ !== "undefined"
+		return typeof __CRUST_BUILT__ !== "undefined" || typeof __CRUST_ENTRY__ === "undefined"
 			? runtime
 			: runtime.build(async ({ snapshot }) => {
 					const { buildSearchCatalog } = await import("./search-catalog.ts");

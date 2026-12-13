@@ -102,7 +102,10 @@ const hook = defineExtension("hook").build(() => [
   { path: "skills/${name}/SKILL.md", content: "${name}" },
   { path: "man/${name}.1", content: "${name}" },
 ]);
-await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running " + __CRUST_ENTRY__)).execute();
+await new Crust("${name}").extend(hook).action(({ stdout }) => {
+  if (typeof __CRUST_ENTRY__ !== "undefined") throw Error("Unexpected package entry in a standalone binary");
+  stdout("running ${name}");
+}).execute();
 `;
 
 	it.skipIf(hostTarget() === null || which("node") === null)(

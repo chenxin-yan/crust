@@ -809,6 +809,17 @@ async function buildPackageBundle(
 		: undefined;
 }
 
+// A standalone executable may be copied without its sibling files or beside stale ones.
+function entryDefines(plan: BuildPlan, command: string | undefined): Record<string, string> {
+	return {
+		...plan.define,
+		__CRUST_ENTRY__:
+			plan.validate && plan.artifact === "package" && command !== undefined
+				? JSON.stringify(command)
+				: "undefined",
+	};
+}
+
 /**
  * Selects every compiler the build uses, once, before anything is staged, so a
  * missing tool or an engines mismatch fails before any work. Binaries use
@@ -819,14 +830,10 @@ async function buildPackageBundle(
  * requirement there and are not checked against the bundler.
  */
 async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
-	// Only the bundle, not the snapshot or its build hooks, can consume the staged artifacts.
 	const names = new Map(plan.entries.map(({ entryPath, command }) => [entryPath, command]));
 	const forEntry = (entry: string): BuildPlan => ({
 		...plan,
-		define: {
-			...plan.define,
-			__CRUST_ENTRY__: plan.validate ? JSON.stringify(names.get(entry)) : "undefined",
-		},
+		define: entryDefines(plan, names.get(entry)),
 	});
 	if (plan.artifact === "package") {
 		const runner = resolveBunBuildRunner();
@@ -959,7 +966,7 @@ async function prepareEntries(
 				entryPath,
 				entryOutDir,
 				plan.envFiles,
-				plan.define,
+				entryDefines(plan, command),
 				io,
 				plan.cwd,
 				snapshotRunner,
