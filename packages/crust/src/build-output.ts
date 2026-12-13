@@ -1,5 +1,6 @@
 import { relative } from "node:path";
 
+import type { BuildReport } from "@crustjs/core";
 import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { bold, dim, green, padEnd, stringWidth } from "@crustjs/style";
 import { isWithin } from "@crustjs/utils/path";
@@ -31,6 +32,23 @@ export function stepLine(label: string, text: string, tail: string): string {
 	return `${head}${" ".repeat(Math.max(2, gap))}${dim(tail)}`;
 }
 
+type TreeRow = { label: string; note: string | undefined };
+
+function branch(first: boolean, last: boolean): string {
+	return first ? (last ? "─" : "┌") : last ? "└" : "├";
+}
+
+function treeLines(title: string, command: string, rows: ReadonlyArray<TreeRow>): Array<string> {
+	if (rows.length === 0) {
+		return [];
+	}
+	const width = Math.max(...rows.map(({ label }) => stringWidth(label))) + 2;
+	return [
+		`${bold(title)} ${dim(`· ${command}`)}`,
+		...rows.map(({ label, note }) => (note ? padEnd(label, width) + dim(note) : label)),
+	];
+}
+
 /** Commands and their defining files as seen by the snapshot, not the target runtime. */
 export function commandTreeLines(
 	root: CommandSnapshot,
@@ -38,7 +56,7 @@ export function commandTreeLines(
 	cwd: string,
 ): Array<string> {
 	const fileOf = new Map(sources.map(({ path, file }) => [path.join("\0"), file]));
-	const rows: Array<{ label: string; note: string | undefined }> = [];
+	const rows: Array<TreeRow> = [];
 	const walk = (node: CommandSnapshot, path: ReadonlyArray<string>, indent: string): void => {
 		const children = Object.entries(node.subCommands).filter(([, child]) => !child.meta.hidden);
 		for (const [index, [name, child]] of children.entries()) {
@@ -52,18 +70,20 @@ export function commandTreeLines(
 					: child.extension !== node.extension
 						? child.extension
 						: undefined;
-			const branch = path.length === 0 && index === 0 ? (last ? "─" : "┌") : last ? "└" : "├";
-			rows.push({ label: `${dim(indent + branch)} ${name}`, note });
+			const marker = branch(path.length === 0 && index === 0, last);
+			rows.push({ label: `${dim(indent + marker)} ${name}`, note });
 			walk(child, at, `${indent}${last ? " " : "│"} `);
 		}
 	};
 	walk(root, [], "");
-	if (rows.length === 0) {
-		return [];
-	}
-	const width = Math.max(...rows.map(({ label }) => stringWidth(label))) + 2;
-	return [
-		`${bold("Commands")} ${dim(`· ${root.meta.name}`)}`,
-		...rows.map(({ label, note }) => (note ? padEnd(label, width) + dim(note) : label)),
-	];
+	return treeLines("Commands", root.meta.name, rows);
+}
+
+export function generatedLines(command: string, report: BuildReport): Array<string> {
+	const writers = report.extensions.filter(({ files }) => files.length > 0);
+	const rows = writers.map(({ id, files }, index) => ({
+		label: `${dim(branch(index === 0, index === writers.length - 1))} ${id}`,
+		note: `${files.length} ${files.length === 1 ? "file" : "files"}`,
+	}));
+	return treeLines("Generated", command, rows);
 }

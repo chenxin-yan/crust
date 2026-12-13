@@ -137,7 +137,11 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		);
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
-		expect(treeLines(logged)).toEqual(["┌ hello  on-bun.ts", "└ completion  crust:completion"]);
+		expect(treeLines(logged)).toEqual([
+			"┌ hello  on-bun.ts",
+			"└ completion  crust:completion",
+			"─ crust:completion  4 files",
+		]);
 		const result = runBundle(
 			"node",
 			join(dir, ".crust", "root", "bin", "condapp.js"),

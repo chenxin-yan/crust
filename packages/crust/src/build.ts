@@ -28,7 +28,7 @@ import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
-import { commandTreeLines, formatDuration, stepLine } from "./build-output.ts";
+import { commandTreeLines, formatDuration, generatedLines, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, execBuild, execScriptBuild } from "./bundle.ts";
 import { codeCacheKeysOf, installCodeCacheLauncher } from "./code-cache.ts";
@@ -388,14 +388,6 @@ function resolveBuildRuntime(pkg: JsonObject, config: CrustConfig): ResolvedRunt
 		return { runtime: "node", source: "inferred from @types/node" };
 	}
 	return { runtime: "bun", source: "default" };
-}
-
-const fileCount = (files: ReadonlyArray<string>) =>
-	`${files.length} ${files.length === 1 ? "file" : "files"}`;
-
-/** What a Command Snapshot step says: the command, then each Extension that wrote files. */
-function snapshotText(command: string, report: BuildReport): string {
-	return `${command}${dim(report.extensions.map(({ id, files }) => ` · ${id} ${fileCount(files)}`).join(""))}`;
 }
 
 function resolveEnvFilePaths(
@@ -946,7 +938,7 @@ type PreparedEntries = {
 	artifactOwners: Map<string, string>;
 	/** By entry path: {@link codeCacheKeysOf} its Command Snapshot. */
 	codeCacheKeys: Map<string, Map<string, string>>;
-	/** Each command tree, printed once the outputs are. */
+	/** Commands and generated files for each entry, printed after staging. */
 	trees: Array<Array<string>>;
 };
 
@@ -991,13 +983,7 @@ async function prepareEntries(
 						"  The installed command, help, man pages, and skills use the root command name, so new Crust(name) must match the bin key; rename one of them.",
 				);
 			}
-			io.stdout(
-				stepLine(
-					"Snapshot",
-					snapshotText(command, report),
-					formatDuration(performance.now() - started),
-				),
-			);
+			io.stdout(stepLine("Snapshot", command, formatDuration(performance.now() - started)));
 			mergeEntryArtifacts(entryOutDir, plan.outDir, command, owners);
 			prepared.reports[command] = report;
 			if (report.extensions.some(({ files }) => files.length > 0)) {
@@ -1006,7 +992,10 @@ async function prepareEntries(
 			if (plan.codeCache) {
 				prepared.codeCacheKeys.set(entryPath, codeCacheKeysOf(snapshot));
 			}
-			prepared.trees.push(commandTreeLines(snapshot, sources, plan.cwd));
+			prepared.trees.push(
+				commandTreeLines(snapshot, sources, plan.cwd),
+				generatedLines(command, report),
+			);
 		} finally {
 			rmSync(entryOutDir, { recursive: true, force: true });
 		}

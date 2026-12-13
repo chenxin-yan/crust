@@ -1760,7 +1760,8 @@ describe("buildCommand", () => {
 				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};\n` +
 					`const artifact = defineExtension("artifact").build(() => ["artifact.txt", "second.txt", "third.txt", "fourth.txt"].map((path) => ({ path, content: "built" })));\n` +
 					`const empty = defineExtension("empty-extension").build(() => []);\n` +
-					`await new Crust("artifact-cli").extend(artifact, empty).action(() => {}).execute();\n`,
+					`const doc = defineExtension("doc").build(() => [{ path: "doc.txt", content: "built" }]);\n` +
+					`await new Crust("artifact-cli").extend(artifact, empty, doc).command("show", {}, (c) => c.action(() => {})).execute();\n`,
 			);
 
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
@@ -1774,14 +1775,15 @@ describe("buildCommand", () => {
 				]);
 
 				expect(result.exitCode, result.stderr).toBe(0);
+				expect(result.stdout).toMatch(/^✓ Snapshot +artifact-cli +[\d.]+ m?s$/m);
 				expect(result.stdout).toContain(
-					"✓ Snapshot     artifact-cli · artifact 4 files · empty-extension 0 files",
+					"Commands · artifact-cli\n─ show\n\nGenerated · artifact-cli\n┌ artifact  4 files\n└ doc       1 file\n\n✓ Staged",
 				);
-				expect(result.stdout).not.toContain("not reported");
+				expect(result.stdout).not.toContain("empty-extension");
 				expect(readFileSync(join(tmpDir, ".crust", "artifacts", "artifact.txt"), "utf8")).toBe(
 					"built",
 				);
-				// The manifest records the same report the summary printed, per bin.
+				// The manifest includes even the hooks that wrote nothing.
 				expect(readJsonObject(join(tmpDir, ".crust", "manifest.json")).build).toEqual({
 					"artifact-cli": {
 						extensions: [
@@ -1790,6 +1792,7 @@ describe("buildCommand", () => {
 								files: ["artifact.txt", "second.txt", "third.txt", "fourth.txt"],
 							},
 							{ id: "empty-extension", files: [] },
+							{ id: "doc", files: ["doc.txt"] },
 						],
 					},
 				});
@@ -1854,6 +1857,7 @@ describe("buildCommand", () => {
 			// the manifest then carries no `build` rather than claiming hooks ran.
 			const unchecked = await buildBinary(["--no-validate"]);
 			expect(unchecked.exitCode, unchecked.stderr).toBe(0);
+			expect(unchecked.stdout).not.toMatch(/Snapshot|Commands ·|Generated ·/);
 			expect(readJsonObject(join(tmpDir, ".crust", "manifest.json"))).not.toHaveProperty("build");
 			expect(existsSync(join(tmpDir, ".crust", "artifacts"))).toBe(false);
 

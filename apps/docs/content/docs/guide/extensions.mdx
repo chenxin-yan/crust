@@ -301,10 +301,11 @@ A build hook returns files and Crust writes them. This one saves the frozen Comm
   ../../../examples/guide/extensions-build.ts
 </include>
 
-During `crust build`:
+`crust build` lists each Extension that wrote files:
 
 ```text
-✓ Snapshot     my-cli · acme:manifest 1 file                            65 ms
+Generated · my-cli
+─ acme:manifest  1 file
 ```
 
 Put files under an Extension-specific directory (such as `acme-manifest/`); loose top-level files aren't copied into staged packages. Hooks run in registration order against the same initial snapshot. See [`ExtensionBuildContext`](/docs/api/types#extensionbuildcontext) and [`BuildFile`](/docs/api/types#buildfile).

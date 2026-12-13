@@ -133,6 +133,9 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => {
 			expect(exitCode, stderr).toBe(0);
 			expect(stdout).toContain("✓ Snapshot     greet");
 			expect(stdout).toContain("✓ Snapshot     admin-tool");
+			expect(stdout).toContain(
+				"Generated · greet\n─ hook  2 files\n\nGenerated · admin-tool\n─ hook  2 files",
+			);
 
 			const alias = BUN_TARGETS.info[host].alias;
 			expect(readdirSync(join(projectDir, ".crust", "root", "bin")).toSorted()).toEqual([
