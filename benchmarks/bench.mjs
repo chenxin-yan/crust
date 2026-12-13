@@ -19,6 +19,8 @@ import { cpus, release, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { large, openapi } from "./workloads/index.mjs";
+
 const root = import.meta.dirname;
 const dist = join(root, "dist");
 // What a user installs: the bundles and the packages `crust build` stages, with nothing else.
@@ -212,10 +214,13 @@ const crustBuildDir = (id) => join(dist, "crust-build", id);
 const crustBuildBin = (id) => join(shipped, "crust-build", id, "bin");
 
 // The Crust fixture in `dir`, importing `@crustjs/*` from `tree`'s packages.
-function stage(dir, tree, source) {
+function stage(dir, tree, workload) {
 	mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
-	cpSync(source ?? join(root, "src", "crust.ts"), join(dir, "crust.ts"));
-	if (!source) {
+	if (workload) {
+		cpSync(join(root, "workloads", workload.source), join(dir, "crust.ts"));
+		workload.prepare?.(dir);
+	} else {
+		cpSync(join(root, "src", "crust.ts"), join(dir, "crust.ts"));
 		cpSync(join(root, "src", "actions.ts"), join(dir, "actions.ts"));
 	}
 	for (const name of readdirSync(join(tree.root, "packages"))) {
@@ -269,11 +274,11 @@ async function build() {
 	}
 }
 
-function buildPackage(built, source) {
+function buildPackage(built, workload) {
 	const { id, runtime, tree } = built;
 	const project = crustBuildDir(id);
 	if (comparing) {
-		stage(join(project, "src"), tree, source);
+		stage(join(project, "src"), tree, workload);
 	} else {
 		mkdirSync(join(project, "src"), { recursive: true });
 		cpSync(join(root, "src", "crust.ts"), join(project, "src", "crust.ts"));
@@ -302,33 +307,13 @@ function compilePackage({ id, flags, tree }) {
 	);
 }
 
-// PR comparisons only. Keep the three-command cross-library workload unchanged.
-const large = {
-	name: "100 commands",
-	source: "large.ts",
-	scenarios: [
-		{
-			args: ["deploy-project", "acme", "-r", "eu", "--retries", "3", "-f"],
-			stdout: "deploy project acme eu 3 true\n",
-		},
-		{
-			args: ["completion", "bash"],
-			label: "completion bash",
-			includes: ["deploy-project", "archive-log", "--retries"],
-		},
-		{ args: ["search", "rotate-key"], includes: ["bench rotate-key", "rotate a key"] },
-		{ args: ["schema", "deploy-project"], includes: ['"region"', '"retries"', '"force"'] },
-		{ args: ["--llms"], includes: ["deploy-project", "archive-log", "--retries"] },
-	],
-};
-
 function workloadModes(workload) {
 	return ["node", "bun"].map((runtime) => {
 		const short = runtime === "node" ? "Node.js" : "Bun";
 		const mode = {
 			runtime,
 			short,
-			workload: workload.name,
+			workload,
 			scenarios: workload.scenarios,
 			packages: [],
 		};
@@ -336,7 +321,7 @@ function workloadModes(workload) {
 			const id = [tree.key + runtime, workload.source].join("-");
 			const built = { runtime, kind: runtime, tree, id, flags: [], label: tree.name };
 			try {
-				buildPackage(built, join(root, "workloads", workload.source));
+				buildPackage(built, workload);
 				verify([{ ...mode, packages: [built] }]);
 				mode.packages.push(built);
 			} catch (error) {
@@ -767,7 +752,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			const by = after.overFloor - (before?.overFloor ?? 0);
 			return [
 				row(
-					`${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload ?? builds[kind]}`,
+					`${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload?.name ?? builds[kind]}`,
 					"ms",
 					before?.overFloor,
 					after.overFloor,
@@ -791,7 +776,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			["generated", "generated files"],
 			["gzip", "combined gzip"],
 		].map(([key, label]) =>
-			row(`${mode.short} · ${mode.workload} · ${label}`, "bytes", before?.[key], after[key], {
+			row(`${mode.short} · ${mode.workload.name} · ${label}`, "bytes", before?.[key], after[key], {
 				group: "Runtime packages · crust build",
 			}),
 		);
@@ -818,7 +803,9 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 		{
 			title: "Build time",
 			notes: [`Median wall time · ${rounds} clean builds per case · TypeScript excluded.`],
-			rows: workloads.flatMap((mode) => durationRows(mode.packages, 1, buildCycle)),
+			rows: workloads.flatMap((mode) =>
+				mode.workload === large ? durationRows(mode.packages, 1, buildCycle) : [],
+			),
 		},
 		{
 			title: "Bundle size",
@@ -868,7 +855,7 @@ try {
 }
 
 if (comparing) {
-	const workloads = workloadModes(large);
+	const workloads = [large, openapi].flatMap(workloadModes);
 	console.log(
 		JSON.stringify(
 			comparison(startup([...modes, ...workloads]), size(), types(), workloads),
