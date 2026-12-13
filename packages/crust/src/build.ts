@@ -268,9 +268,13 @@ function resolveDefine(
 					`define key ${quoted} is reserved: crust build cannot set a variable named __proto__.`,
 				);
 			}
-			if (key === "__CRUST_BUILT__" || key.startsWith("process.env.CRUST_INTERNAL_")) {
+			if (
+				key === "__CRUST_BUILT__" ||
+				key === "__CRUST_ENTRY__" ||
+				key.startsWith("process.env.CRUST_INTERNAL_")
+			) {
 				throw new Error(
-					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
+					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__, __CRUST_ENTRY__ and process.env.CRUST_INTERNAL_* itself.`,
 				);
 			}
 			// With the variable set, `--env=PUBLIC_*` wins in the bundles while the define wins
@@ -547,7 +551,7 @@ export type BuildOptions = {
 	 * `process.env.APP_RELEASE`, and each value the constant that replaces it, both in the
 	 * output and in the entry while its Command Snapshot is prepared. Merged over
 	 * package.json `crust.define`, per key. `process.env.PUBLIC_*` and
-	 * `process.env.CRUST_INTERNAL_*` keys and `__CRUST_BUILT__` are rejected.
+	 * `process.env.CRUST_INTERNAL_*` keys, `__CRUST_BUILT__` and `__CRUST_ENTRY__` are rejected.
 	 */
 	define?: Readonly<Record<string, string | number | boolean | null>> | undefined;
 	/** Minify the output. Default: true. */
@@ -813,6 +817,21 @@ async function buildPackageBundle(
 		: undefined;
 }
 
+// The Bun snapshot need not describe a Node or plugin-transformed bundle. Standalone
+// executables can be copied without their sibling files or beside stale ones.
+function entryDefines(plan: BuildPlan, command: string | undefined) {
+	return {
+		...plan.define,
+		__CRUST_ENTRY__:
+			plan.runtime === "bun" &&
+			plan.artifact === "package" &&
+			plan.bunPlugins.length === 0 &&
+			command !== undefined
+				? JSON.stringify(command)
+				: "undefined",
+	};
+}
+
 /**
  * Selects every compiler the build uses, once, before anything is staged, so a
  * missing tool or an engines mismatch fails before any work. Binaries use
@@ -823,6 +842,10 @@ async function buildPackageBundle(
  * requirement there and are not checked against the bundler.
  */
 async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
+	const forEntry = (command?: string): BuildPlan => ({
+		...plan,
+		define: entryDefines(plan, command),
+	});
 	if (plan.artifact === "package") {
 		const runner = resolveBunBuildRunner();
 		return {
@@ -832,7 +855,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					plan,
 					{
 						execute: (entry, outfile) =>
-							buildPackageBundle(entry, outfile, plan, runner, prepared?.codeCacheKeys.get(entry)),
+							buildPackageBundle(
+								entry,
+								outfile,
+								forEntry(prepared?.artifactOwners.get(entry)),
+								runner,
+								prepared?.codeCacheKeys.get(entry),
+							),
 					},
 					io,
 					prepared?.reports,
@@ -861,7 +890,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						let bundle = bundles.get(entry);
 						if (bundle === undefined) {
 							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							await execScriptBuild("node", resolve(plan.cwd, entry), bundle, plan, bunRunner);
+							await execScriptBuild(
+								"node",
+								resolve(plan.cwd, entry),
+								bundle,
+								forEntry(),
+								bunRunner,
+							);
 							bundles.set(entry, bundle);
 						}
 						await execNodeBinaryBuild(
@@ -896,7 +931,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: (entry, outfile, target) =>
-						execBuild(entry, outfile, target, plan, compiler.runner),
+						execBuild(entry, outfile, target, forEntry(), compiler.runner),
 				},
 				io,
 				prepared?.reports,
@@ -907,6 +942,8 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 /** What preparing the entries leaves for staging and for the lines after it. */
 type PreparedEntries = {
 	reports: Record<string, BuildReport>;
+	/** Only a bin whose hooks produced files needs entry tracking in the runtime. */
+	artifactOwners: Map<string, string>;
 	/** By entry path: {@link codeCacheKeysOf} its Command Snapshot. */
 	codeCacheKeys: Map<string, Map<string, string>>;
 	/** Each command tree, printed once the outputs are. */
@@ -927,6 +964,7 @@ async function prepareEntries(
 	const owners = new Map<string, ArtifactOwner>();
 	const prepared: PreparedEntries = {
 		reports: {},
+		artifactOwners: new Map(),
 		codeCacheKeys: new Map(),
 		trees: [],
 	};
@@ -942,7 +980,7 @@ async function prepareEntries(
 				entryPath,
 				entryOutDir,
 				plan.envFiles,
-				plan.define,
+				entryDefines(plan, command),
 				io,
 				plan.cwd,
 				snapshotRunner,
@@ -962,6 +1000,9 @@ async function prepareEntries(
 			);
 			mergeEntryArtifacts(entryOutDir, plan.outDir, command, owners);
 			prepared.reports[command] = report;
+			if (report.extensions.some(({ files }) => files.length > 0)) {
+				prepared.artifactOwners.set(entryPath, command);
+			}
 			if (plan.codeCache) {
 				prepared.codeCacheKeys.set(entryPath, codeCacheKeysOf(snapshot));
 			}

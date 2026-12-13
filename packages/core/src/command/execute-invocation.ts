@@ -4,6 +4,7 @@ import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils
 import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
+import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
@@ -13,7 +14,7 @@ import {
 	stdoutClosed,
 } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
-import { prepareInvocation } from "./invocation.ts";
+import { applications, prepareInvocation } from "./invocation.ts";
 import type { Application, PreparedInvocation } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
 
@@ -67,6 +68,13 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 	return io !== undefined && Object.keys(io).length > 0;
 }
 
+let entryClaimed = false;
+
+/** The validated package bin that owns this action's build artifacts, never a different app of the same name. */
+export function builtEntryName(context: CrustCommandContext): string | undefined {
+	return applications.get(context)?.builtEntry;
+}
+
 /** Terminal CLI boundary: render failures and set the process exit status. */
 export async function executeInvocation(
 	app: Application,
@@ -100,6 +108,12 @@ export async function executeInvocation(
 				return process.exit(1);
 			}
 			return process.exit(0);
+		}
+	} else if (typeof __CRUST_ENTRY__ !== "undefined" && !entryClaimed) {
+		// Mark the existing private record, not the builder: a nested app can reuse its name.
+		entryClaimed = true;
+		if (node.meta.name === __CRUST_ENTRY__) {
+			app.builtEntry = __CRUST_ENTRY__;
 		}
 	}
 

@@ -25,13 +25,13 @@ it("leaves the build hook out of a Crust-built bundle", () => {
 		name: "completion",
 		source: importing("completion"),
 		target: "node",
-		present: ["completions/"],
+		present: [".build("],
 	});
 	bundleBudget({
 		name: "completion, Crust-built",
 		source: importing("completion"),
 		target: "node",
 		define: { __CRUST_BUILT__: "true" },
-		absent: ["completions/"],
+		absent: [".build("],
 	});
 });

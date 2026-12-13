@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +34,7 @@ const treeLines = (logged: ReadonlyArray<string>) =>
 	);
 
 const command = (name: string, output = name) =>
-	`import { defineCommand } from "@crustjs/core";\nexport const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.action(({ stdout }) => stdout("${output}")));\n`;
+	`import { defineCommand } from "@crustjs/core";\nexport const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.flags({ "${output}-only": { type: "boolean" } }).action(({ stdout }) => stdout("${output}")));\n`;
 
 /** A module that exports a `list` command, which prints `group`. */
 const listModule = (group: string) =>
@@ -36,9 +44,9 @@ const listModule = (group: string) =>
 const groupModule = (name: string, more = "") =>
 	`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
 
-/** Runs a Node bundle without colour. */
-const runBundle = (bundle: string, ...args: Array<string>) => {
-	const result = spawnSync(requireTool("node"), [bundle, ...args], {
+/** Runs a bundle without colour. */
+const runBundle = (runtime: "bun" | "node", bundle: string, ...args: Array<string>) => {
+	const result = spawnSync(requireTool(runtime), [bundle, ...args], {
 		encoding: "utf8",
 		timeout: 10_000,
 		env: { ...process.env, XDG_CACHE_HOME: dirname(bundle), NO_COLOR: "1" },
@@ -120,12 +128,28 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"on-bun.ts": command("hello", "bun"),
 			"on-node.ts": command("hello", "node"),
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).add(hello).execute();\n',
+				'import { Crust } from "@crustjs/core";\nimport { completion } from "@crustjs/completion";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).extend(completion({version:"1.0.0"})).add(hello).execute();\n',
 		});
+		symlinkSync(
+			packageDir("@crustjs/completion"),
+			join(dir, "node_modules", "@crustjs", "completion"),
+			"dir",
+		);
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
-		expect(treeLines(logged)).toEqual(["─ hello  on-bun.ts"]);
-		expect(runBundle(join(dir, ".crust", "root", "bin", "condapp.js"), "hello")).toMatchObject({
+		expect(treeLines(logged)).toEqual(["┌ hello  on-bun.ts", "└ completion  crust:completion"]);
+		const result = runBundle(
+			"node",
+			join(dir, ".crust", "root", "bin", "condapp.js"),
+			"completion",
+			"bash",
+		);
+		expect(result.status).toBe(0);
+		expect(result.stdout.includes("--bun-only")).toBe(false);
+		expect(result.stdout.includes("--node-only")).toBe(true);
+		expect(
+			runBundle("node", join(dir, ".crust", "root", "bin", "condapp.js"), "hello"),
+		).toMatchObject({
 			status: 0,
 			stdout: "node\n",
 		});
@@ -153,7 +177,9 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(treeLines(logged)).toEqual(["─ hello  hello.ts"]);
-		expect(runBundle(join(dir, ".crust", "root", "bin", "stableapp.js"), "hello")).toMatchObject({
+		expect(
+			runBundle("node", join(dir, ".crust", "root", "bin", "stableapp.js"), "hello"),
+		).toMatchObject({
 			status: 0,
 			stdout: "stable\n",
 		});
@@ -189,8 +215,88 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		});
 		await build({ cwd: dir, typecheck: false, onLog: () => {} });
 		expect(
-			runBundle(join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"),
+			runBundle("node", join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"),
 		).toMatchObject({ status: 0, stdout: "hi\n" });
+	}, 60_000);
+
+	it.each(["minimal", "man"])(
+		"does not allocate a WeakRef for a %s package",
+		async (kind) => {
+			const dir = project(kind, {
+				"package.json": JSON.stringify({
+					name: "ship",
+					version: "1.0.0",
+					bin: { ship: "cli.ts" },
+					crust: { runtime: "bun", artifact: "package" },
+				}),
+				"cli.ts": `import { Crust } from "@crustjs/core";
+${kind === "man" ? 'import { man } from "@crustjs/man";' : ""}
+await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}).execute();`,
+			});
+			if (kind === "man") {
+				symlinkSync(
+					packageDir("@crustjs/man"),
+					join(dir, "node_modules", "@crustjs", "man"),
+					"dir",
+				);
+			}
+			await build({ cwd: dir, typecheck: false, onLog: () => {} });
+			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
+			expect(text.includes("WeakRef")).toBe(false);
+		},
+		60_000,
+	);
+
+	it("uses staged completions only for the validated entry, not a same-name app", async () => {
+		const dir = project("completion", {
+			"package.json": JSON.stringify({
+				name: "ship",
+				version: "1.0.0",
+				bin: { ship: "cli.ts" },
+				crust: { runtime: "bun", artifact: "package" },
+			}),
+			"cli.ts": `import { Crust, run } from "@crustjs/core";
+import { completion } from "@crustjs/completion";
+const inner = new Crust("ship", {version: "2.0.0"}).extend(completion());
+await new Crust("ship", {version: "1.0.0"})
+  .extend(completion({command: "shell"}))
+  .command("deploy", c => c.flags({ region: { type: "string", complete: word => [word + "-west"] } }).action(() => {}))
+  .action(async ({stdout}) => {
+    const result = await run(inner, ["completion"], {args: {shell: "bash"}});
+    if (result.status === "completed") stdout(result.result);
+  }).execute();`,
+		});
+		symlinkSync(
+			packageDir("@crustjs/completion"),
+			join(dir, "node_modules", "@crustjs", "completion"),
+			"dir",
+		);
+		const root = join(dir, ".crust", "root");
+		const bin = join(root, "bin", "ship.js");
+		const options = { cwd: dir, typecheck: false, onLog: () => {} };
+		await build(options);
+		const staged = join(root, "completions", "ship");
+		const original = readFileSync(staged, "utf8");
+		writeFileSync(staged, "staged");
+		expect(runBundle("bun", bin, "shell", "bash")).toMatchObject({ status: 0, stdout: "staged\n" });
+		const out = join(dir, "out");
+		expect(runBundle("bun", bin, "shell", "fish", "--output-dir", out).status).toBe(0);
+		for (const name of ["ship", "_ship", "ship.fish", "ship.ps1"]) {
+			expect(readFileSync(join(out, name), "utf8")).toBe(
+				readFileSync(join(root, "completions", name), "utf8"),
+			);
+		}
+		expect(runBundle("bun", bin, "__complete", "--", "ship deploy --region", "us").stdout).toBe(
+			"us-west\n",
+		);
+		expect(runBundle("bun", bin).stdout).toContain("# completion script for ship v2.0.0");
+		// npm can omit a script, e.g. a bin name ending in .orig.
+		rmSync(staged);
+		expect(runBundle("bun", bin, "shell", "bash").stdout).toBe(`${original}\n`);
+		expect(runBundle("bun", bin, "shell", "bash", "--output-dir", out).status).toBe(0);
+		expect(readFileSync(join(out, "ship"), "utf8")).toBe(original);
+		await build({ ...options, validate: false });
+		expect(runBundle("bun", bin, "shell", "bash").stdout).toBe(`${original}\n`);
 	}, 60_000);
 
 	it("preserves static import side effects and defers only the action's dynamic import", async () => {
@@ -210,8 +316,8 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		});
 		await build({ cwd: dir, typecheck: false, onLog: () => {} });
 		const bin = join(dir, ".crust", "root", "bin", "probe.js");
-		expect(runBundle(bin)).toMatchObject({ status: 0, stdout: "setup\nroot\n" });
-		expect(runBundle(bin, "deploy")).toMatchObject({
+		expect(runBundle("node", bin)).toMatchObject({ status: 0, stdout: "setup\nroot\n" });
+		expect(runBundle("node", bin, "deploy")).toMatchObject({
 			status: 0,
 			stdout: "setup\nheavy\nran deploy\n",
 		});

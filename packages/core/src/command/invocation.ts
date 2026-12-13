@@ -20,6 +20,8 @@ import { CORE_ARG_KEYS, CORE_COMMAND_KEYS, CORE_FLAG_KEYS, extraEntries } from "
 
 /** The original application, before Extensions and replacements are applied for a run. */
 export interface Application {
+	/** Only the app that produced the package snapshot owns the entry's files. */
+	builtEntry?: string;
 	readonly node: CommandNode;
 	readonly materialize: MaterializeCommandDefinition;
 }

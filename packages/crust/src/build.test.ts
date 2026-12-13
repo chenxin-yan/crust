@@ -534,9 +534,13 @@ describe("planBuild", () => {
 		).toThrow(
 			'define key "process.env.__proto__" is reserved: crust build cannot set a variable named __proto__.',
 		);
-		for (const key of ["__CRUST_BUILT__", "process.env.CRUST_INTERNAL_SNAPSHOT_PATH"]) {
+		for (const key of [
+			"__CRUST_BUILT__",
+			"__CRUST_ENTRY__",
+			"process.env.CRUST_INTERNAL_SNAPSHOT_PATH",
+		]) {
 			expect(() => planBuild({ ...binary, define: { [key]: "0" } }, tmpDir)).toThrow(
-				`define key "${key}" is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
+				`define key "${key}" is reserved: crust build sets __CRUST_BUILT__, __CRUST_ENTRY__ and process.env.CRUST_INTERNAL_* itself.`,
 			);
 		}
 		expect(() =>

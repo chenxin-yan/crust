@@ -1,3 +1,4 @@
+import { artifactPath } from "@crustjs/core";
 import type { BuildArtifacts, CommandSnapshot } from "@crustjs/core";
 import { isErrnoException } from "@crustjs/utils/error";
 
@@ -29,39 +30,44 @@ const SHELL_RENDERERS = {
 	powershell: renderPowerShell,
 } satisfies Record<CompletionShell, typeof renderBash>;
 
-/** Every supported shell's drop-in file, named by its autoload convention. */
-export function renderCompletionFiles(
-	root: CommandSnapshot,
+/** Read only the selected shell, or prepare the live tree once when writing all four. */
+export function completionFile(
+	root: () => CommandSnapshot,
 	options: CompletionOptions,
-	shells: ReadonlyArray<CompletionShell>,
-): BuildArtifacts {
-	const { spec, binName, version, command } = prepareRender(root, options);
-	return shells.map((shell) => ({
-		path: SHELL_FILENAMES[shell](binName),
-		content: SHELL_RENDERERS[shell](spec, binName, version, command),
-	}));
-}
-
-export function renderCompletionScript(
-	shell: CompletionShell,
-	root: CommandSnapshot,
-	options: CompletionOptions = {},
-): string {
-	const { spec, binName, version, command } = prepareRender(root, options);
-	return SHELL_RENDERERS[shell](spec, binName, version, command);
+	entry?: string,
+): (shell: CompletionShell) => { path: string; content: string } {
+	let prepared: ReturnType<typeof prepareRender> | undefined;
+	return (shell) => {
+		if (entry !== undefined) {
+			const path = SHELL_FILENAMES[shell](entry);
+			try {
+				const content = process
+					.getBuiltinModule("node:fs")
+					.readFileSync(artifactPath(`completions/${path}`), "utf8");
+				return { path, content };
+			} catch (error) {
+				// npm omits some valid script names, including ones ending in .orig.
+				if (!isErrnoException(error) || error.code !== "ENOENT") {
+					throw error;
+				}
+			}
+		}
+		const { spec, binName, version, command } = (prepared ??= prepareRender(root(), options));
+		return {
+			path: SHELL_FILENAMES[shell](binName),
+			content: SHELL_RENDERERS[shell](spec, binName, version, command),
+		};
+	};
 }
 
 /** Write every supported shell's drop-in file into `outputDir`, an absolute path. */
 export async function writeCompletionFiles(
 	outputDir: string,
-	root: CommandSnapshot,
-	options: CompletionOptions,
-	shells: ReadonlyArray<CompletionShell>,
+	files: BuildArtifacts,
 ): Promise<void> {
 	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
 	const { getSystemErrorMessage } = process.getBuiltinModule("node:util");
-	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
 		const path = pathModule.join(outputDir, file.path);
