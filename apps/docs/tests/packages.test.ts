@@ -137,9 +137,17 @@ describe("remarkPackageTable", () => {
 				"testing",
 			].map(expectedRow),
 			integration: ["effect", "mcp"].map(expectedRow),
-			standalone: ["auth", "create", "format", "progress", "prompts", "store", "style", "tui"].map(
-				expectedRow,
-			),
+			standalone: [
+				"auth",
+				"create",
+				"format",
+				"log",
+				"progress",
+				"prompts",
+				"store",
+				"style",
+				"tui",
+			].map(expectedRow),
 		});
 	});
 
