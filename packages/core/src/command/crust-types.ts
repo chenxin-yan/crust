@@ -368,22 +368,38 @@ type DuplicateChoices<Choices, Seen> = Choices extends [infer Id] ? DuplicateId<
 // Inferring the id inside Defining<…> makes TypeScript relate the entire Extension record.
 type SealedId<E extends AnyExtension> = DefiningOf<E>["id"];
 
-// Keep ids flat across calls and don't distribute conditional lists. Peel off
-// required entries from either end of an open spread.
-type ExtensionIds<
+// Check each possible tuple separately. Only ids common to every branch survive a call.
+type ExtensionIds<Es extends ReadonlyArray<AnyExtension>, Seen extends string | undefined> =
+	IsUnion<Es> extends true
+		? CommonExtensionIds<Es extends unknown ? TupleIds<Es, Seen> : never>
+		: TupleIds<Es, Seen>;
+
+type IdKeys<Branch> = Branch extends { ids: infer Id extends string | undefined }
+	? Record<Id & string, true>
+	: never;
+
+type CommonExtensionIds<Branches extends { ids: string | undefined; duplicates: string }> = {
+	ids: keyof IdKeys<Branches> & string;
+	duplicates: Extract<Branches, { duplicates: never }> extends never
+		? Branches["duplicates"]
+		: never;
+};
+
+// Peel off required entries from either end of an open spread.
+type TupleIds<
 	Es extends ReadonlyArray<AnyExtension>,
 	Seen extends string | undefined,
 	Duplicates extends string = never,
 	Choices = never,
 > = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
-	? ExtensionIds<
+	? TupleIds<
 			T,
 			Seen | LiteralId<SealedId<H>>,
 			Duplicates | DuplicateId<LiteralId<SealedId<H>>, Seen>,
 			Choices | (IsUnion<SealedId<H>> extends true ? [SealedId<H>] : never)
 		>
 	: [...Es] extends [...infer T extends ReadonlyArray<AnyExtension>, infer H extends AnyExtension]
-		? ExtensionIds<[H, ...T], Seen, Duplicates, Choices>
+		? TupleIds<[H, ...T], Seen, Duplicates, Choices>
 		: { ids: Seen; duplicates: Duplicates | DuplicateChoices<Choices, Seen> };
 
 // A generic id can defer the never check. Reject only a definite duplicate, not a boolean.
