@@ -655,13 +655,14 @@ export interface ExtensionData<
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
+	Id extends string = string,
 > {
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
 	/** @internal — phantom: flags of the Contexts hooks use, which every command parses */
 	readonly _hookFlags?: HookFlags;
 	readonly [extensionHookProof]?: (deps: HookDeps) => void;
-	readonly id: string;
+	readonly id: Id;
 	/** Definition keys this Extension owns; see {@link ExtensionBuilder.owns}. */
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
@@ -696,10 +697,11 @@ export interface Extension<
 	out MetaKeys extends RootMetaKey = never,
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
+	Id extends string = string,
 > extends Defining<
-	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags>
+	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id>
 > {
-	readonly id: string;
+	readonly id: Id;
 }
 
 /**
@@ -811,13 +813,18 @@ export type ExtensionFactory<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
-> = ((...args: Args) => Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags> & {
-	readonly id: Id;
-}) & {
-	readonly id: Id;
-};
+> = ExtensionFactoryOf<
+	Args,
+	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id>,
+	Id
+>;
 
-type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E> =
+type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends string> = ((
+	...args: Args
+) => E) & { readonly id: Id };
+
+// Name the sealed record through Extension so exported spread copies don't leak its private symbol.
+type ExtensionHandle<E extends AnyExtension> =
 	E extends Defining<
 		ExtensionData<
 			infer Deps,
@@ -826,22 +833,17 @@ type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E> =
 			infer Commands,
 			infer MetaKeys,
 			infer HookDeps,
-			infer HookFlags
+			infer HookFlags,
+			infer SealedId
 		>
 	>
-		? ExtensionFactory<
-				Args,
-				Deps,
-				Provide,
-				Flags,
-				Commands,
-				MetaKeys,
-				HookDeps,
-				HookFlags,
-				E extends { readonly id: infer Id extends string } ? Id : string
-			>
-		: // An erased Extension (an `AnyExtension`) has no record types to carry; the factory returns it as is.
-			((...args: Args) => E) & { readonly id: string };
+		? Omit<
+				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId>,
+				"id"
+			> & {
+				readonly id: E["id"];
+			}
+		: E;
 
 /** Hooks that run before flag validation, where pulling a Context that owns flags rejects. */
 type PreValidationHook = "setup" | "renderer" | "defaults" | "preRun";
@@ -899,9 +901,9 @@ export interface ExtensionBuilder<
 	Commands,
 	MetaKeys,
 	ContextDemands<Use>,
-	ContextUseFlags<Use>
+	ContextUseFlags<Use>,
+	Id
 > {
-	readonly id: Id;
 	/**
 	 * Declare Contexts the hooks read from `ctx`. This consumes only: the
 	 * application (or `.provide()`) must supply each Context. Hooks run on every
@@ -1017,7 +1019,7 @@ export interface ExtensionBuilder<
 			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>,
 			...args: Args
 		) => E,
-	): ExtensionFactoryOf<Args, E>;
+	): ExtensionFactoryOf<Args, ExtensionHandle<E>, Id>;
 }
 
 interface ExtensionState extends Omit<ExtensionData, "flags"> {
@@ -1223,7 +1225,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
  *
  * Extensions apply to the whole application and own the flags and commands
  * they contribute. `id` is a non-empty, trimmed string, namespaced by convention
- * (`acme:preview`); a later registration with the same id replaces this one.
+ * (`acme:preview`); register each id only once per application.
  * `defineExtension<"version">(id)` requires root metadata keys
  * without preventing inference of flags, Contexts, or commands; chain
  * `.factory()` for a configurable Extension whose identity is a section consumer.

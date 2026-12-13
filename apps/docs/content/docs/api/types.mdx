@@ -404,7 +404,7 @@ A frozen handle created only by `defineExtension()`. Spreading or copying it doe
 
 ### `RootMetaKey`
 
-`keyof RootCommandMeta`: the keys `defineExtension<MetaKeys>(id)` accepts as its first type argument. The second is the id's literal, inferred from `id` unless `MetaKeys` is given; pass it too (`defineExtension<"version", "acme:preview">("acme:preview")`) so a later [same-id registration](/docs/api/crust#extendextensions) can drop this one's flags from the types. Required keys become non-optional in the root snapshots passed to hooks, `build`, and `sections`, and `.extend()` checks at compile time that the root supplies them. See [required root metadata](/docs/guide/extensions#required-root-metadata).
+`keyof RootCommandMeta`: the keys `defineExtension<MetaKeys>(id)` accepts as its first type argument. TypeScript infers the literal id unless you specify `MetaKeys`. To keep [duplicate id checks](/docs/api/crust#extendextensions) at compile time, supply both type arguments: `defineExtension<"version", "acme:preview">("acme:preview")`. Required keys become non-optional in the root snapshots passed to hooks, `build`, and `sections`, and `.extend()` checks at compile time that the root supplies them. See [required root metadata](/docs/guide/extensions#required-root-metadata).
 
 ### `ExtensionFlagDef` and `ExtensionFlagsDef`
 

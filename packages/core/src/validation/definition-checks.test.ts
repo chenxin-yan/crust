@@ -12,11 +12,9 @@ import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
 import type { CommandExtras, FlagDef, FlagExtras } from "../types.ts";
 
-// Each definition rule has one check. TypeScript owns rules about types and structure; the
-// definition checks own string contents and the assembled tree. The checks run from source
-// (dev, tests) and inside `crust build`, which defines `__CRUST_BUILT__` in the artifacts it
-// bundles so they compile out. A rule here compiles without a `@ts-expect-error`, and a rule
-// TypeScript owns has no runtime check.
+// TypeScript checks types and structure. Use dynamic inputs here for rules like duplicate
+// Extension ids that TypeScript can also catch when given literals. Definition checks run
+// from source and in `crust build`, which defines `__CRUST_BUILT__` to omit them from artifacts.
 
 /** Builds a definition, or the snapshot that checks its assembled tree. */
 type Define = () => object | Promise<object>;
@@ -246,6 +244,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	],
 	["empty-id", () => ext("")],
 	["empty-id", () => ext(" x")],
+	["duplicate-id", () => new Crust("cli").extend(ext("a"), ext("b"), ext("a"))],
 	[
 		"foreign-command-builder",
 		() =>

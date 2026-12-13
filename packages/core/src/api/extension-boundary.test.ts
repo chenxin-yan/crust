@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { lineSink, unwrap } from "../../tests/helpers.ts";
-import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
 import { run } from "../command/run-invocation.ts";
@@ -29,12 +28,13 @@ describe("checked Extension attachment", () => {
 		const extension = defineExtension("original").add(
 			defineCommand("child", (c) => c.action(() => 42)),
 		);
-		const copy = { ...extension, id: "forged" };
-		const app = new Crust("app").extend(copy);
+		const copy = { ...extension, id: "forged" } as const;
+		const app = new Crust("app").extend(copy, defineExtension("forged"));
 		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
-		// Replacement also follows the defining id, not the overwritten public one.
-		const replaced = new Crust("app").extend(copy, defineExtension("original"));
-		expect(await run(replaced, ["child"])).toMatchObject({ status: "failed" });
+		// @ts-expect-error -- the copy still registers "original"
+		expect(() => app.extend(defineExtension("original"))).toThrow(
+			'Extension id "original" is already registered',
+		);
 	});
 });
 
@@ -165,84 +165,19 @@ it("rejects dynamically named Extension commands that collide with another root 
 		"lint",
 	);
 	expect(configured).toBe(0);
-	// Registering the same id again replaces its commands instead of colliding.
-	const replaced = new Crust("app")
-		.extend(contribute("same", "lint"))
-		.extend(contribute("same", "lint", ["l"]));
-	expect(await run(replaced, ["l"])).toMatchObject({ status: "completed", result: "extension" });
 });
 
-it("types a same-id Extension re-registration by the replacement's flags and commands", async () => {
-	const id = "replaced";
-	const first = defineExtension(id)
-		.flags({ mode: { type: "number" } })
-		.add(defineCommand("lint", (c) => c.action(() => 1)));
-	const second = defineExtension(id)
-		.flags({ mode: { type: "string" } })
-		.add(defineCommand("lint", (c) => c.action(() => "linted")));
-	const app = new Crust("app")
-		.extend(first)
-		.extend(second)
-		.action(({ flags }) => flags.mode);
-	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	const root = await unwrap(run(app, [], { flags: { mode: "fast" } }));
-	type _flag = Expect<Equal<ResultOf<typeof root>, string | undefined>>;
-	expect(root).toMatchObject({ status: "completed", result: "fast" });
-	const lint = await unwrap(run(app, ["lint"]));
-	type _command = Expect<Equal<ResultOf<typeof lint>, string>>;
-	expect(lint).toMatchObject({ status: "completed", result: "linted" });
-
-	// One call: the flag is replaced too; the command is typed as either registration's result.
-	const together = new Crust("app").extend(first, second).action(({ flags }) => flags.mode);
-	const togetherRoot = await unwrap(run(together, [], { flags: { mode: "fast" } }));
-	type _togetherFlag = Expect<Equal<ResultOf<typeof togetherRoot>, string | undefined>>;
-	expect(togetherRoot).toMatchObject({ status: "completed", result: "fast" });
-	const togetherLint = await unwrap(run(together, ["lint"]));
-	type _togetherCommand = Expect<Equal<ResultOf<typeof togetherLint>, string | number>>;
-	expect(togetherLint).toMatchObject({ status: "completed", result: "linted" });
-});
-
-it("types the recursive and Context flags of same-id Extensions in one call by the later one", async () => {
-	const id = "replaced";
-	const number = defineContext("number")
-		.flags({ depth: { type: "number" } })
-		.setup(() => 1);
-	const text = defineContext("text")
-		.flags({ depth: { type: "string" } })
-		.setup(() => "");
-	const app = new Crust("app")
-		.extend(
-			defineExtension(id)
-				.flags({ level: { type: "number", recursive: true } })
-				.provide(number()),
-			defineExtension(id)
-				.flags({ level: { type: "string", recursive: true } })
-				.provide(text()),
-		)
-		.add(defineCommand("lint", (c) => c.action(() => "linted")))
-		.command("inline", (c) => c.action(({ flags }) => flags.depth));
-	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	expect(await run(app, ["lint"], { flags: { level: "high" } })).toMatchObject({
-		status: "completed",
-		result: "linted",
-	});
-	const inline = await unwrap(run(app, ["inline"], { flags: { depth: "deep" } }));
-	type _contextFlag = Expect<Equal<ResultOf<typeof inline>, string | undefined>>;
-	expect(inline).toMatchObject({ status: "completed", result: "deep" });
-});
-
-it("keeps an app command's type when the Extension command colliding with it is replaced", async () => {
-	const id = "temporary";
-	const colliding = defineExtension(id).add(defineCommand("foo", (c) => c.action(() => "text")));
-	const app = new Crust("app")
-		.add(defineCommand("foo", (c) => c.action(() => 123)))
-		.extend(colliding)
-		.extend(colliding)
-		.extend(defineExtension(id));
-	type ResultOf<O> = O extends { status: "completed"; result: infer R } ? R : never;
-	const foo = await unwrap(run(app, ["foo"]));
-	type _command = Expect<Equal<ResultOf<typeof foo>, number>>;
-	expect(foo).toMatchObject({ status: "completed", result: 123 });
+it("rejects a duplicate at .extend() without removing flags an action relies on", async () => {
+	const format = defineExtension("out").flags({ fmt: { type: "string", default: "text" } });
+	const app = new Crust("app").extend(format).action(({ flags }) => flags.fmt.toUpperCase());
+	const dynamic: Extension = defineExtension("out");
+	expect(() => app.extend(dynamic)).toThrow(
+		expect.objectContaining({
+			code: "DEFINITION",
+			details: { subject: "extension", name: "out", reason: "duplicate-id" },
+		}),
+	);
+	expect(await run(app, [])).toMatchObject({ status: "completed", result: "TEXT" });
 });
 
 it("owns the checked parser function instead of rereading the mutable author object", async () => {
@@ -397,10 +332,9 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 	}
 });
 
-it("checked Extension additions preserve nonrecursive flags and same-id replacement", async () => {
+it("keeps nonrecursive flags off another Extension's commands", async () => {
 	const child = defineCommand("child", (c) => c.flags({ token: { type: "number" } }));
-	const id = "pending-replacement";
-	const pending = defineExtension(id).add(child);
+	const pending = defineExtension("pending").add(child);
 	const root = new Crust("app").extend(pending);
 	const local = defineExtension("local").flags({
 		token: {
@@ -410,160 +344,17 @@ it("checked Extension additions preserve nonrecursive flags and same-id replacem
 	});
 	const localExtension: Extension = local;
 	await expect(root.extend(localExtension).snapshot()).resolves.toBeDefined();
-	const replacement = defineExtension(id).flags({ token: { type: "string" } });
-	const replacementExtension: Extension = replacement;
-	const snapshot = await root.extend(replacementExtension).snapshot();
-	expect(snapshot.subCommands).toEqual({});
 });
 
-it("rejects supplied flag keys retired by same-ID Extension replacement", async () => {
-	const id = "retired-flags";
-	const original = new Crust("app")
-		.extend(defineExtension(id).flags({ oldFlag: { type: "string", required: true } }))
-		.action(({ flags }): string => flags.oldFlag);
-	const replacement = defineExtension(id).flags({ newFlag: { type: "boolean" } });
-	await expect(
-		// @ts-expect-error -- the replacement retired oldFlag, in the types too
-		unwrap(run(original.extend(replacement), [], { flags: { oldFlag: "supplied" } })),
-	).rejects.toMatchObject({ code: "PARSE", message: 'Unknown flag "--oldFlag"' });
-	expect(await run(original, [], { flags: { oldFlag: "supplied" } })).toMatchObject({
-		status: "completed",
-		result: "supplied",
-	});
-});
-
-it("rejects retired recursive keys on existing and later descendants and same-call replacements", async () => {
-	const id = "retired-recursive";
-	const old = defineExtension(id).flags({ oldFlag: { type: "string", required: true } });
-	const replacement = defineExtension(id);
-	const grand = defineCommand("grand", (g) => g.action(() => "grand"));
-	const child = defineCommand("child", (c) => c.add(grand));
-	const original = new Crust("app").extend(old).add(child);
-	await expect(
-		// @ts-expect-error -- the replacement retired oldFlag, in the types too
-		unwrap(run(original.extend(replacement), ["child", "grand"], { flags: { oldFlag: "value" } })),
-	).rejects.toThrow('Unknown flag "--oldFlag"');
-	const later = new Crust("app").extend(old, replacement).add(child);
-	await expect(
-		unwrap(run(later, ["child", "grand"], { flags: { oldFlag: "value" } })),
-	).rejects.toThrow('Unknown flag "--oldFlag"');
-	const pendingExtension = defineExtension("later-recipe").add(
-		defineCommand("pending", (c) => c.action(() => "pending")),
-	);
-	const pending = new Crust("app").extend(old, replacement, pendingExtension);
-	await expect(unwrap(run(pending, ["pending"], { flags: { oldFlag: "value" } }))).rejects.toThrow(
-		'Unknown flag "--oldFlag"',
-	);
-	expect(await run(original, ["child", "grand"], { flags: { oldFlag: "original" } })).toMatchObject(
-		{
-			status: "completed",
-			result: "grand",
-		},
-	);
-});
-
-it("rejects retired Extension provider flags in both registration forms without setup", async () => {
-	let setups = 0;
-	const provider = defineContext("provider")
-		.flags({ provided: { type: "string", required: true } })
-		.setup(() => {
-			setups++;
-			return "provider";
-		});
-	const id = "retired-provider";
-	const old = defineExtension(id).provide(provider());
-	const replacement = defineExtension(id);
-	const original = new Crust("app")
-		.extend(old)
-		.command("child", (c) => c.command("grand", (g) => g.action(() => "grand")));
-	await expect(
-		unwrap(run(original.extend(replacement), ["child", "grand"], { flags: { provided: "value" } })),
-	).rejects.toThrow('Unknown flag "--provided"');
-	await expect(
-		unwrap(run(new Crust("app").extend(old, replacement), [], { flags: { provided: "value" } })),
-	).rejects.toThrow('Unknown flag "--provided"');
-	expect(setups).toBe(0);
-	expect(
-		await run(original, ["child", "grand"], { flags: { provided: "original" } }),
-	).toMatchObject({
-		status: "completed",
-		result: "grand",
-	});
-});
-
-it("keeps surviving and reintroduced keys and nonrecursive replacement scope", async () => {
-	const id = "retired-local";
-	const old = defineExtension(id).flags({
-		local: {
-			type: "string",
-			required: true,
-			recursive: false,
-		},
-	});
-	const original = new Crust("app")
-		.extend(old)
-		.command("child", (c) => c.action(() => "child"))
-		.action(() => {});
-	const removed = original.extend(defineExtension(id));
-	// @ts-expect-error -- the replacement retired local, in the types too
-	await expect(unwrap(run(removed, [], { flags: { local: "value" } }))).rejects.toThrow(
-		'Unknown flag "--local"',
-	);
-	expect(await run(removed, ["child"])).toMatchObject({ status: "completed", result: "child" });
-	const widened: Extension = old;
-	const apps: Array<AnyCrust> = [removed.extend(widened), original.extend(widened)];
-	for (const app of apps) {
-		expect(await run(app, [], { flags: { local: "value" } })).toMatchObject({
-			status: "completed",
-			result: undefined,
-		});
-	}
-
-	const recursive = defineExtension(id).flags({ local: { type: "string", required: true } });
-	const narrowed = new Crust("app")
-		.extend(recursive)
-		.command("child", (c) => c.action(() => "child"))
-		.extend(widened)
-		.action(() => {});
-	expect(await run(narrowed, [], { flags: { local: "value" } })).toMatchObject({
-		status: "completed",
-		result: undefined,
-	});
-	await expect(unwrap(run(narrowed, ["child"], { flags: { local: "value" } }))).rejects.toThrow(
-		'Unknown flag "--local"',
-	);
-});
-
-it("does not mistake inherited object names for surviving replacement flags", async () => {
-	const id = "retired-prototype-name";
-	const old = defineExtension(id).flags({ toString: { type: "string", required: true } });
-	const replacement = defineExtension(id).flags({ other: { type: "boolean" } });
-	const app = new Crust("app").extend(old, replacement);
-	await expect(unwrap(run(app, [], { flags: { toString: "value" } }))).rejects.toThrow(
-		'Unknown flag "--toString"',
-	);
-});
-
-it("retires actually inherited provider flags even below a later Context shadow", async () => {
+it("keeps inherited provider flags below a later Context shadow", async () => {
 	const provider = defineContext("shadowed")
 		.flags({ inherited: { type: "string", required: true } })
 		.setup(() => "original");
 	const shadow = defineContext("shadowed").setup(() => 42);
-	const id = "retired-shadowed-provider";
-	const old = defineExtension(id).provide(provider());
-	const original = new Crust("app")
-		.extend(old)
+	const app = new Crust("app")
+		.extend(defineExtension("provider").provide(provider()))
 		.command("child", (c) => c.provide(shadow()).action(() => "child"));
-	await expect(
-		unwrap(run(original.extend(defineExtension(id)), ["child"], { flags: { inherited: "value" } })),
-	).rejects.toThrow('Unknown flag "--inherited"');
-	// Re-registering the same provider changes nothing: a child Context shadows the
-	// value, not the flags it inherits.
-	const widened: Extension = old;
-	expect(
-		await run(original.extend(widened), ["child"], { flags: { inherited: "value" } }),
-	).toMatchObject({ status: "completed", result: "child" });
-	expect(await run(original, ["child"], { flags: { inherited: "value" } })).toMatchObject({
+	expect(await run(app, ["child"], { flags: { inherited: "value" } })).toMatchObject({
 		status: "completed",
 		result: "child",
 	});

@@ -37,7 +37,7 @@ describe("typed programmatic invocation", () => {
 		expect(await pending).toMatchObject({ status: "completed", result: { kind: "extension" } });
 	});
 
-	it("opens child results when a later Extension can replace any canonical child", async () => {
+	it("keeps literal command results beside a widened Extension in one call", async () => {
 		const lit = defineExtension("lit").add(
 			defineCommand("inspect", (command) => command.action(() => ({ kind: "lit" as const }))),
 		);
@@ -47,11 +47,11 @@ describe("typed programmatic invocation", () => {
 		const app = new Crust("cli").extend(lit, widened);
 
 		const pending = run(app, ["inspect"], {});
-		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<unknown, OpenEvents>>>>;
+		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "lit" }>>>>;
 		expect(await pending).toMatchObject({ status: "completed", result: { kind: "lit" } });
 	});
 
-	it("runtime-checks paths below commands a widened tree can no longer see into", async () => {
+	it("keeps nested paths precise when a later Extension opens the root", async () => {
 		const nested = defineExtension("nested").add(
 			defineCommand("bar", (command) =>
 				command.command("sub", (sub) => sub.action(() => "sub-s" as const)),
@@ -66,14 +66,13 @@ describe("typed programmatic invocation", () => {
 		const app = new Crust("cli").extend(nested).extend(widened);
 
 		const sub = run(app, ["bar", "sub"]);
-		type _sub = Expect<Equal<typeof sub, Promise<RunOutcome<unknown, OpenEvents>>>>;
+		type _sub = Expect<Equal<typeof sub, Promise<RunOutcome<"sub-s">>>>;
 		expect(await sub).toMatchObject({ status: "completed", result: "sub-s" });
 		const handle = at(app, ["bar", "sub"]).run();
-		type _handle = Expect<Equal<typeof handle, Promise<RunOutcome<unknown, OpenEvents>>>>;
+		type _handle = Expect<Equal<typeof handle, Promise<RunOutcome<"sub-s">>>>;
 		expect(await handle).toMatchObject({ status: "completed", result: "sub-s" });
-		// Inherited recursive flags rewrite the open entries' flags but leave them open.
 		const traced = run(app.extend(trace), ["bar", "sub"], { flags: { trace: true } });
-		type _traced = Expect<Equal<typeof traced, Promise<RunOutcome<unknown, OpenEvents>>>>;
+		type _traced = Expect<Equal<typeof traced, Promise<RunOutcome<"sub-s">>>>;
 		expect(await traced).toMatchObject({ status: "completed", result: "sub-s" });
 		const missing = run(app, ["anything", "nested"]);
 		type _missing = Expect<Equal<typeof missing, Promise<RunOutcome<unknown, OpenEvents>>>>;
@@ -198,9 +197,9 @@ describe("typed programmatic invocation", () => {
 			details: { reason: "unknown-argument", argument: "bogus" },
 		});
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-		await expect(unwrap(run(app, [], { flags: { bogus: true } }))).rejects.toMatchObject({
+		await expect(unwrap(run(app, [], { flags: { toString: true } }))).rejects.toMatchObject({
 			code: "PARSE",
-			details: { reason: "unknown-flag", flag: "bogus" },
+			details: { reason: "unknown-flag", flag: "toString" },
 		});
 	});
 

@@ -413,38 +413,16 @@ function _conditionalProviderAndChildHolders(
 	root.add(child);
 }
 
-// Runtime dedupe keeps the last registration of an id, so an Extension whose command name the
-// types cannot see may replace an earlier Extension's command with a different result. The
-// types don't track ids, so every earlier Extension's command opens; app commands stay precise.
-function _runtimeOnlyNamesMayReplaceSameIdCommands() {
-	const shared = "shared";
-	const name: string = "child";
-	const first = defineExtension(shared).add(defineCommand("child", (c) => c.action(() => 1)));
-	const second = defineExtension(shared).add(defineCommand(name, (c) => c.action(() => "s")));
-	const app = new Crust("app")
-		.command("own", (c) => c.action(() => true))
-		.extend(first)
-		.extend(second);
-	const result = run(app, ["child"]);
-	type _result = Expect<Equal<typeof result, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	const own = run(app, ["own"]);
-	type _own = Expect<Equal<typeof own, Promise<RunOutcome<boolean>>>>;
-	// An earlier Extension's alias widens like its name.
-	const aliased = defineExtension(shared).add(
-		defineCommand("aliased", { aliases: ["al"] }, (c) => c.action(() => 1)),
+function _runtimeOnlyNamesKeepExtensionResults(name: string) {
+	const literal = defineExtension("literal").add(
+		defineCommand("child", { aliases: ["c"] }, (c) => c.action(() => 1)),
 	);
-	const viaAlias = run(new Crust("app").extend(aliased).extend(second), ["al"]);
-	type _viaAlias = Expect<Equal<typeof viaAlias, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	// Literal Extensions after the open one stay precise until another open call.
-	const third = defineExtension("third").add(defineCommand("third", (c) => c.action(() => 1n)));
-	const withThird = app.extend(third).command("added", (c) => c.action(() => "a"));
-	const precise = run(withThird, ["third"]);
-	type _precise = Expect<Equal<typeof precise, Promise<RunOutcome<bigint>>>>;
-	const reopened = withThird.extend(second);
-	const replaced = run(reopened, ["third"]);
-	type _replaced = Expect<Equal<typeof replaced, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	const added = run(reopened, ["added"]);
-	type _added = Expect<Equal<typeof added, Promise<RunOutcome<string>>>>;
-	const stillOwn = run(reopened, ["own"]);
-	type _stillOwn = Expect<Equal<typeof stillOwn, Promise<RunOutcome<boolean>>>>;
+	const open = defineExtension("open").add(defineCommand(name, (c) => c.action(() => "s")));
+	const app = new Crust("app").extend(literal).extend(open);
+	const alias = run(app, ["c"]);
+	type _alias = Expect<Equal<typeof alias, Promise<RunOutcome<number>>>>;
+	const later = run(new Crust("app").extend(open).extend(literal), ["child"]);
+	type _later = Expect<Equal<typeof later, Promise<RunOutcome<number>>>>;
+	const dynamic = run(app, [name]);
+	type _dynamic = Expect<Equal<typeof dynamic, Promise<RunOutcome<unknown, OpenEvents>>>>;
 }

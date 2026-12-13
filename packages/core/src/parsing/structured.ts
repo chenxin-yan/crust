@@ -242,7 +242,6 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 			});
 		}
 	}
-	// Validate supplied canonical names, including keys retired by same-ID replacement.
 	for (const name of Object.keys(inputFlags ?? {})) {
 		// Read known values only during binding, so own getters run once.
 		// hasOwn prevents inherited Object.prototype keys becoming ghost flags.

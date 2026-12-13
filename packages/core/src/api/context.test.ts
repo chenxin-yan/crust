@@ -371,10 +371,9 @@ describe("Context-owned sections", () => {
 		expect((await app.snapshot()).meta.sections ?? []).toEqual(sections);
 	});
 
-	it("documents Extension-provided Contexts once on the root across re-registration", async () => {
+	it("documents Extension-provided Contexts only on the root", async () => {
 		const { factory: env } = sectioned();
-		const id = "env-provider";
-		const provider = defineExtension(id).provide(env());
+		const provider = defineExtension("env-provider").provide(env());
 		const app = new Crust("cli")
 			.extend(provider)
 			.add(defineCommand("db", (db) => db.action(() => {})));
@@ -382,11 +381,6 @@ describe("Context-owned sections", () => {
 		const snapshot = await app.snapshot();
 		expect(snapshot.meta.sections).toEqual([envSection]);
 		expect(snapshot.subCommands.db?.meta.sections).toBeUndefined();
-
-		const replaced = await app.extend(provider).snapshot();
-		expect(replaced.meta.sections).toEqual([envSection]);
-		const removed = await app.extend(defineExtension(id)).snapshot();
-		expect(removed.meta.sections).toBeUndefined();
 
 		await expect(
 			new Crust("cli", { sections: [envSection] }).extend(provider).snapshot(),

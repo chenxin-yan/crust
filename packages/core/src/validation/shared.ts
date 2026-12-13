@@ -84,12 +84,6 @@ export type CollisionBrand<
 		: { readonly [K in Key]: `${Before}"${S & Existing}"${After}` };
 
 /**
- * A contribution to accumulated known spellings; adding an open one as `string` would absorb
- * every known spelling.
- */
-export type KnownSpellings<S extends string> = string extends S ? never : S;
-
-/**
  * Brand a definition whose custom parser can return a Promise — parse results
  * are consumed synchronously during argv parsing. `Extract` keeps the check
  * union-aware (a sometimes-async `cond ? Promise.resolve(x) : x` parser is
