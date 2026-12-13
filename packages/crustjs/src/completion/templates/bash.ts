@@ -1,6 +1,6 @@
 import { bashCompgenWord, bashDoubleQuoteInner, bashSingleQuote, toShellIdent } from "../escape.ts";
 import { booleanShorts, hasComplete } from "../spec.ts";
-import type { CompletionCommand } from "../spec.ts";
+import type { CompletionArg, CompletionCommand } from "../spec.ts";
 
 function subcmdWordlist(node: CompletionCommand): string {
 	// compgen splits the list, so only validated names can appear here.
@@ -133,143 +133,18 @@ function collectFlagValueCases(
 	}
 }
 
-/**
- * What a positional slot offers: its `choices` (space-joined, validated,
- * unquoted), or the `__complete` address of its `complete` function.
- */
-type SlotValues = { choices: string } | { address: string };
-
-/**
- * Per-command summary of positional-argument candidates. Built once per
- * command and consumed by the runtime walker to map a `(cmd_path,
- * pos_idx)` pair to a candidate list.
- *
- * `bySlot` lists *fixed-slot* arguments with candidates, in declaration
- * order. `variadicFrom` is set when the command ends in a variadic
- * positional that has candidates — they then apply to every slot from
- * `variadicFrom` onwards.
- */
-interface ArgChoiceEntry {
-	/** Command path key (e.g. `""`, `"build"`, `"remote:add"`). */
-	cmdPath: string;
-	/**
-	 * Fixed-slot positional candidates. Index N's are at `bySlot[N]` when
-	 * defined; gaps (none) are `undefined`. The array length is the number
-	 * of declared *non-variadic* positionals.
-	 */
-	bySlot: ReadonlyArray<SlotValues | undefined>;
-	/** Slot index from which `variadicValues` applies, or `undefined`. */
-	variadicFrom?: number | undefined;
-	/** Candidates of the variadic tail. */
-	variadicValues?: SlotValues | undefined;
-	/** Slot of an `"afterDoubleDash"` argument; a fixed slot, though variadic. */
-	ddSlot?: number | undefined;
-}
-
-/**
- * Per-command summary of positional-argument slots that must suppress
- * the global `complete -o default` file fallback (url/json positionals
- * are not filesystem paths). Mirrors {@link ArgChoiceEntry}'s shape so
- * the renderer can iterate it the same way.
- */
-interface ArgSuppressEntry {
-	cmdPath: string;
-	/** Fixed-slot suppression indices. */
-	slots: ReadonlyArray<number>;
-	/** Slot index from which variadic suppression applies, or `undefined`. */
-	variadicFrom?: number | undefined;
-	/** Slot of an `"afterDoubleDash"` argument, as in {@link ArgChoiceEntry}. */
-	ddSlot?: number | undefined;
-}
-
-/**
- * Collect per-command positional suppression entries. Each url/json
- * positional contributes one slot index; a variadic url/json positional
- * also sets `variadicFrom` so suppression extends past the declared slot.
- */
-function collectArgSuppressCases(
-	cmdPath: string,
-	node: CompletionCommand,
-	out: Array<ArgSuppressEntry>,
-): void {
-	const slots: Array<number> = [];
-	let variadicFrom: number | undefined;
-	const ddSlot = ddSlotOf(node);
-	node.args.forEach((arg, idx) => {
-		if (arg.valueCompletion !== "none") {
-			return;
-		}
-		if (arg.variadic && arg.variadic !== "afterDoubleDash") {
-			variadicFrom = idx;
-		} else {
-			slots.push(idx);
-		}
-	});
-	if (slots.length > 0 || variadicFrom !== undefined) {
-		out.push({ cmdPath, slots, variadicFrom, ddSlot });
+function slotActions(arg: CompletionArg): string {
+	const actions: Array<string> = [];
+	if (arg.complete !== undefined) {
+		actions.push(`pos_complete=${bashSingleQuote(arg.complete)}`);
+	} else if (arg.choices !== undefined) {
+		actions.push(`pos_choices="${bashDoubleQuoteInner(arg.choices.join(" "))}"`);
 	}
-	for (const sub of node.subCommands) {
-		const subPath = childPath(cmdPath, sub.name);
-		collectArgSuppressCases(subPath, sub, out);
+	// A url/json argument can also have a live completer.
+	if (arg.valueCompletion === "none") {
+		actions.push("compopt +o default 2>/dev/null");
 	}
-}
-
-/**
- * Collect per-command positional candidate entries, recursively. Returns
- * one {@link ArgChoiceEntry} per command that has at least one positional
- * arg with a `choices` list or a `complete` function (variadic or
- * otherwise). Commands with neither are omitted so the rendered
- * case-block stays tight.
- */
-function collectArgChoiceCases(
-	cmdPath: string,
-	node: CompletionCommand,
-	out: Array<ArgChoiceEntry>,
-): void {
-	const bySlot: Array<SlotValues | undefined> = [];
-	let variadicFrom: number | undefined;
-	let variadicValues: SlotValues | undefined;
-	let hasAny = false;
-	const ddSlot = ddSlotOf(node);
-	node.args.forEach((arg, idx) => {
-		const values: SlotValues | undefined =
-			arg.complete !== undefined
-				? { address: arg.complete }
-				: arg.choices !== undefined
-					? // Validated bare values — see comment in `collectFlagValueCases`.
-						{ choices: arg.choices.join(" ") }
-					: undefined;
-		if (values !== undefined) {
-			hasAny = true;
-		}
-		if (arg.variadic && arg.variadic !== "afterDoubleDash") {
-			if (values !== undefined) {
-				variadicFrom = idx;
-				variadicValues = values;
-			}
-			return;
-		}
-		bySlot[idx] = values;
-	});
-	if (hasAny) {
-		out.push({ cmdPath, bySlot, variadicFrom, variadicValues, ddSlot });
-	}
-	for (const sub of node.subCommands) {
-		const subPath = childPath(cmdPath, sub.name);
-		collectArgChoiceCases(subPath, sub, out);
-	}
-}
-
-/** The bash assignment that selects a slot's candidates in the generated walker. */
-function slotAssignment(values: SlotValues): string {
-	return "choices" in values
-		? `pos_choices="${bashDoubleQuoteInner(values.choices)}"`
-		: `pos_complete=${bashSingleQuote(values.address)}`;
-}
-
-/** Slot index of the command's `"afterDoubleDash"` argument (always the last), if any. */
-function ddSlotOf(node: CompletionCommand): number | undefined {
-	return node.args.at(-1)?.variadic === "afterDoubleDash" ? node.args.length - 1 : undefined;
+	return actions.join("; ");
 }
 
 /** A command whose last argument is `variadic: "afterDoubleDash"`. */
@@ -279,31 +154,6 @@ interface DdCommand {
 	slot: number;
 	/** `true` when the argument before it is variadic, so it takes every slot before `--`. */
 	beforeVariadic: boolean;
-}
-
-/** Every command with an `"afterDoubleDash"` argument. */
-function collectDdCommands(cmdPath: string, node: CompletionCommand, out: Array<DdCommand>): void {
-	const slot = ddSlotOf(node);
-	if (slot !== undefined) {
-		out.push({ cmdPath, slot, beforeVariadic: node.args[slot - 1]?.variadic === true });
-	}
-	for (const sub of node.subCommands) {
-		collectDdCommands(childPath(cmdPath, sub.name), sub, out);
-	}
-}
-
-/** `cmd_path` of every command whose last argument is `variadic: "passthrough"`. */
-function collectPassthroughPaths(
-	cmdPath: string,
-	node: CompletionCommand,
-	out: Array<string>,
-): void {
-	if (node.args.at(-1)?.variadic === "passthrough") {
-		out.push(cmdPath);
-	}
-	for (const sub of node.subCommands) {
-		collectPassthroughPaths(childPath(cmdPath, sub.name), sub, out);
-	}
 }
 
 function valueFlagWordlist(node: CompletionCommand): string {
@@ -331,17 +181,47 @@ export function renderBash(
 	const flagValueCases: Array<FlagValueCase> = [];
 	collectFlagValueCases("", spec, flagValueCases);
 
-	const argChoiceEntries: Array<ArgChoiceEntry> = [];
-	collectArgChoiceCases("", spec, argChoiceEntries);
-
-	const argSuppressEntries: Array<ArgSuppressEntry> = [];
-	collectArgSuppressCases("", spec, argSuppressEntries);
-
+	const argCases: Array<string> = [];
 	const ddCommands: Array<DdCommand> = [];
-	collectDdCommands("", spec, ddCommands);
-
 	const passthroughPaths: Array<string> = [];
-	collectPassthroughPaths("", spec, passthroughPaths);
+	function collectArgCases(cmdPath: string, node: CompletionCommand): void {
+		const slots: Array<string> = [];
+		let fallback: string | undefined;
+		for (const [slot, arg] of node.args.entries()) {
+			const actions = slotActions(arg);
+			if (arg.variadic === "passthrough") {
+				passthroughPaths.push(cmdPath);
+			}
+			if (arg.variadic === "afterDoubleDash") {
+				ddCommands.push({ cmdPath, slot, beforeVariadic: node.args[slot - 1]?.variadic === true });
+			} else if (arg.variadic) {
+				if (actions) {
+					fallback = `\t\t\t\t\t*) if (( pos_idx >= ${slot} )); then ${actions}; fi ;;`;
+				}
+				continue;
+			}
+			// Even an empty afterDoubleDash slot must match before the preceding variadic's wildcard.
+			if (actions || fallback) {
+				slots.push(`\t\t\t\t\t${slot}) ${actions} ;;`);
+			}
+		}
+		if (fallback) {
+			slots.push(fallback);
+		}
+		if (slots.length > 0) {
+			argCases.push(
+				`\t\t\t"${bashDoubleQuoteInner(cmdPath)}")`,
+				'\t\t\t\tcase "$pos_idx" in',
+				slots.join("\n"),
+				"\t\t\t\tesac",
+				"\t\t\t\t;;",
+			);
+		}
+		for (const sub of node.subCommands) {
+			collectArgCases(childPath(cmdPath, sub.name), sub);
+		}
+	}
+	collectArgCases("", spec);
 	const passthroughAlts = passthroughPaths
 		.map((path) => `"${bashDoubleQuoteInner(path)}"`)
 		.join("|");
@@ -607,8 +487,7 @@ export function renderBash(
 		'\t\tdone <<< "$(compgen -W "$flags" -- "$cur")"',
 		"\telse",
 	);
-	const needsPosWalk = argChoiceEntries.length > 0 || argSuppressEntries.length > 0;
-	if (needsPosWalk) {
+	if (argCases.length > 0) {
 		// Count completed positional tokens between the resolved command
 		// path and the cursor. Before `--`, token classes we *skip*:
 		//  - `--name=value`        (single token, value is inlined)
@@ -688,70 +567,14 @@ export function renderBash(
 		lines.push(
 			'\t\tlocal pos_choices=""',
 			'\t\tlocal pos_complete=""',
-			// Per-command, nested per-slot case. The slot ladder includes a
-			// `*)` fallback for variadic-with-choices commands so every slot
-			// from `variadicFrom` onwards offers the variadic candidate set.
 			'\t\tcase "$cmd_path" in',
-		);
-		for (const entry of argChoiceEntries) {
-			lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`, '\t\t\t\tcase "$pos_idx" in');
-			entry.bySlot.forEach((values, idx) => {
-				// The `"afterDoubleDash"` slot keeps an empty case so the variadic `*)` before it can't claim it.
-				if (values === undefined && idx !== entry.ddSlot) {
-					return;
-				}
-				lines.push(`\t\t\t\t\t${idx})`);
-				if (values !== undefined) {
-					lines.push(`\t\t\t\t\t\t${slotAssignment(values)}`);
-				}
-				lines.push("\t\t\t\t\t\t;;");
-			});
-			if (entry.variadicFrom !== undefined && entry.variadicValues !== undefined) {
-				lines.push(
-					"\t\t\t\t\t*)",
-					`\t\t\t\t\t\tif (( pos_idx >= ${entry.variadicFrom} )); then ${slotAssignment(entry.variadicValues)}; fi`,
-					"\t\t\t\t\t\t;;",
-				);
-			}
-			lines.push("\t\t\t\tesac", "\t\t\t\t;;");
-		}
-		lines.push("\t\tesac");
-
-		// url/json positional slots: disable the `complete -o default` file
-		// fallback so users aren't offered filenames for non-path values.
-		// Path positionals are *not* listed here.
-		if (argSuppressEntries.length > 0) {
-			lines.push('\t\tcase "$cmd_path" in');
-			for (const entry of argSuppressEntries) {
-				lines.push(`\t\t\t"${bashDoubleQuoteInner(entry.cmdPath)}")`, '\t\t\t\tcase "$pos_idx" in');
-				for (const slot of entry.slots) {
-					lines.push(
-						`\t\t\t\t\t${slot})`,
-						"\t\t\t\t\t\tcompopt +o default 2>/dev/null",
-						"\t\t\t\t\t\t;;",
-					);
-				}
-				if (entry.ddSlot !== undefined && !entry.slots.includes(entry.ddSlot)) {
-					lines.push(`\t\t\t\t\t${entry.ddSlot}) ;;`);
-				}
-				if (entry.variadicFrom !== undefined) {
-					lines.push(
-						"\t\t\t\t\t*)",
-						`\t\t\t\t\t\tif (( pos_idx >= ${entry.variadicFrom} )); then compopt +o default 2>/dev/null; fi`,
-						"\t\t\t\t\t\t;;",
-					);
-				}
-				lines.push("\t\t\t\tesac", "\t\t\t\t;;");
-			}
-			lines.push("\t\tesac");
-		}
-
-		// At slot 0, blend positional choices with subcommand candidates so
-		// commands that offer BOTH a positional choice list AND subcommands
-		// surface both. At slot >0 we never offer subcommands.
-		// compgen fails without a match, which `set -e` callers would exit on; after
-		// `--` a dash-led word lands here and usually matches nothing.
-		lines.push(
+			argCases.join("\n"),
+			"\t\tesac",
+			// At slot 0, blend positional choices with subcommand candidates so
+			// commands that offer BOTH a positional choice list AND subcommands
+			// surface both. At slot >0 we never offer subcommands.
+			// compgen fails without a match, which `set -e` callers would exit on; after
+			// `--` a dash-led word lands here and usually matches nothing.
 			"\t\tif (( _pidx_first )); then",
 			'\t\t\tCOMPREPLY=( $(compgen -W "$pos_choices $subcmds" -- "$cur") ) || :',
 			"\t\telse",
