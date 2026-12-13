@@ -15,6 +15,21 @@ type Def<Name extends string, Aliases extends ReadonlyArray<string> = readonly [
 			"issue" | "issues" | "i"
 		>
 	>;
+	type _array = Expect<
+		Equal<CommandDefinitionSpellings<Def<"issue", ReadonlyArray<"i">>>, "issue">
+	>;
+	type _spread = Expect<
+		Equal<
+			CommandDefinitionSpellings<Def<"issue", readonly ["i", ...Array<string>, "issues"]>>,
+			"issue" | "i" | "issues"
+		>
+	>;
+	type _conditional = Expect<
+		Equal<
+			CommandDefinitionSpellings<Def<"issue", readonly ["i", "a"] | readonly ["b", "i"]>>,
+			"issue" | "i"
+		>
+	>;
 	type _widened = Expect<Equal<CommandDefinitionSpellings<Def<string, readonly ["i"]>>, never>>;
 	type _mixedUnion = Expect<
 		Equal<

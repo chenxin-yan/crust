@@ -22,9 +22,23 @@ export type AliasesOf<C> = C extends { readonly aliases: infer A extends Readonl
 		? ReadonlyArray<string>
 		: readonly [];
 
-// All-or-nothing, so an open member never leaks literal siblings into the command tree.
-type NarrowAliases<A extends ReadonlyArray<string>> =
-	IsClosedName<A[number]> extends true ? A[number] : never;
+type LiteralAlias<S extends string> =
+	IsUnion<S> extends true ? never : IsClosedName<S> extends true ? S : never;
+
+// Only required slots on either side of a spread guarantee a spelling. Collect each tuple
+// separately so keyof keeps only aliases present in every branch of a conditional list.
+type AliasRecord<
+	A extends ReadonlyArray<string>,
+	Keys extends string = never,
+> = A extends readonly [infer H extends string, ...infer T extends ReadonlyArray<string>]
+	? AliasRecord<T, Keys | LiteralAlias<H>>
+	: A extends readonly [...infer T extends ReadonlyArray<string>, infer L extends string]
+		? AliasRecord<T, Keys | LiteralAlias<L>>
+		: { [K in Keys]: true };
+
+export type GuaranteedAliases<A extends ReadonlyArray<string>> = [A] extends [readonly []]
+	? never
+	: keyof AliasRecord<A> & string;
 
 type RootVersionBrand<C> = "version" extends keyof C
 	? { readonly FIX_ROOT_VERSION: 'Command config "version" belongs on the root Crust constructor' }
@@ -54,7 +68,7 @@ export type CommandDefinitionSpellings<D> = D extends unknown
 			: DefName<D> extends infer Name extends string
 				? [Name] extends [never]
 					? never
-					: Name | NarrowAliases<DefinitionAliases<D>>
+					: Name | GuaranteedAliases<DefinitionAliases<D>>
 				: never
 		: never
 	: never;
@@ -84,7 +98,7 @@ export type AttachedCommandSpellings<Ds extends ReadonlyArray<unknown>> = [Ds] e
 		: IsUnion<Ds[number]> extends true
 			? AttachedCommandSpellingsSlow<Ds>
 			: IsClosedName<N> extends true
-				? N | NarrowAliases<Al>
+				? N | GuaranteedAliases<Al>
 				: AttachedCommandSpellingsSlow<Ds>
 	: AttachedCommandSpellingsSlow<Ds>;
 

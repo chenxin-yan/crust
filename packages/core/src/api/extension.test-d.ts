@@ -512,6 +512,16 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	// @ts-expect-error -- a previous batch retains every id
 	new Crust("x").extend(other, commands).extend(format);
 
+	const dynamic: Array<Extension> = [];
+	// @ts-expect-error -- a spread cannot hide a required duplicate after it
+	new Crust("x").extend(format, ...dynamic, same);
+	// @ts-expect-error -- a previous batch retains its required suffix
+	new Crust("x").extend(...dynamic, same).extend(format);
+	// @ts-expect-error -- both choices are already registered
+	app.extend(other).extend(condition ? same : other);
+	// @ts-expect-error -- check the required suffix in registration order
+	app.extend(...dynamic, other, defineExtension(condition ? "out" : "other"));
+
 	const rest: Array<typeof same> = [];
 	// @ts-expect-error -- a widened id cannot hide an earlier literal
 	app.extend(defineExtension(name)).extend(same);
@@ -533,6 +543,17 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 		.action(({ flags }) => {
 			type _format = Expect<Equal<typeof flags.fmt, string>>;
 		});
+}
+
+function _copiedFactoryProduct() {
+	const original = defineExtension("original");
+	const other = defineExtension("other");
+	const make = original.factory((extension) => ({ ...extension, id: "other" }) as const);
+	const _identity: "original" = make.id;
+	const _visible: "other" = make().id;
+	new Crust("x").extend(make(), other);
+	// @ts-expect-error -- a factory product keeps the same sealed id
+	new Crust("x").extend(make(), original);
 }
 
 // An erased Extension factory cannot be called: its arguments may be required.
