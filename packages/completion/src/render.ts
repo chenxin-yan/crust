@@ -38,7 +38,7 @@ export function completionFile(
 ): (shell: CompletionShell) => { path: string; content: string } {
 	let prepared: ReturnType<typeof prepareRender> | undefined;
 	return (shell) => {
-		if (entry !== undefined) {
+		if (typeof __CRUST_ENTRY__ !== "undefined" && entry !== undefined) {
 			const path = SHELL_FILENAMES[shell](entry);
 			try {
 				const content = process

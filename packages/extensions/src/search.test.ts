@@ -128,7 +128,7 @@ describe("search", () => {
 
 		const root = await app.snapshot();
 		const tasks = ["key", "renew", "holder", "datacenter", "find", "private"];
-		const live = tasks.map((task) => searchCommands(root, task));
+		const live = tasks.map((task) => searchCommands({ rootCommand: root }, task));
 		expect(live.map((matches) => matches.map((match) => match.command))).toEqual([
 			["acme keys", "acme keys rotate", "acme keys zulu", "acme keys alpha"],
 			["acme keys rotate"],
@@ -137,9 +137,11 @@ describe("search", () => {
 			["acme find"],
 			[],
 		]);
-		expect(() => searchCommands("acme", "key")).toThrow(/search.*crust build/i);
+		expect(() => searchCommands({ rootCommand: root }, "key", "acme")).toThrow(
+			/search.*crust build/i,
+		);
 		await writeFile(file, catalog);
-		expect(tasks.map((task) => searchCommands("acme", task))).toEqual(live);
+		expect(tasks.map((task) => searchCommands({ rootCommand: root }, task, "acme"))).toEqual(live);
 	});
 
 	it("rejects a root that cannot safely name a catalog", async ({ onTestFinished }) => {
@@ -159,7 +161,9 @@ describe("search", () => {
 			vi.unstubAllGlobals();
 		});
 		const other = await new Crust("other").extend(search()).snapshot();
-		expect(searchCommands(other, "find")).toMatchObject([{ command: "other search" }]);
+		expect(searchCommands({ rootCommand: other }, "find")).toMatchObject([
+			{ command: "other search" },
+		]);
 		vi.stubGlobal("__CRUST_ENTRY__", "acme");
 		const nested = new Crust("acme")
 			.extend(search())

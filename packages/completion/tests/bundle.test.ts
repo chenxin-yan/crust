@@ -31,7 +31,7 @@ it("leaves the build hook out of a Crust-built bundle", () => {
 		name: "completion, Crust-built",
 		source: importing("completion"),
 		target: "node",
-		define: { __CRUST_BUILT__: "true" },
-		absent: [".build("],
+		define: { __CRUST_BUILT__: "true", __CRUST_ENTRY__: "undefined" },
+		absent: [".build(", "completions/", "import.meta.dirname"],
 	});
 });

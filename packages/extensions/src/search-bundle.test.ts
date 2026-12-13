@@ -27,6 +27,15 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		present: ["Usage:"],
 	});
 
+	bundleBudget({
+		name: "search() without a staged catalog",
+		source: cli("search"),
+		target: "node",
+		define: { __CRUST_BUILT__: "true", __CRUST_ENTRY__: "undefined" },
+		absent: ["search/v1-", "import.meta.dirname"],
+		present: [RANKING, RENDERER],
+	});
+
 	const withSearch = bundleBudget({
 		name: "search()",
 		source: cli("search"),

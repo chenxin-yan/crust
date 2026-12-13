@@ -1,32 +1,36 @@
-import type { CommandSnapshot, CrustCommandContext } from "@crustjs/core";
+import type { CrustCommandContext } from "@crustjs/core";
 import { builtEntryName } from "@crustjs/core/tooling";
 import { padEnd, stringWidth } from "@crustjs/style";
 import { createSearchIndex } from "@crustjs/utils/search";
 
-import { searchCatalog } from "./search-catalog.ts";
+import { projectCatalog, readCatalog } from "./search-catalog.ts";
 import type { SearchMatch } from "./search.ts";
 
-/** The five visible commands under `root` that best match `task`, best first, ties in command tree order. */
+/** The five visible commands under the root that best match `task`, best first, ties in command tree order. */
 export function searchCommands(
-	root: CommandSnapshot | string,
+	context: Pick<CrustCommandContext, "rootCommand">,
 	task: string,
+	entry?: string,
 ): ReadonlyArray<SearchMatch> {
 	const search = createSearchIndex(
-		searchCatalog(root),
+		typeof __CRUST_ENTRY__ !== "undefined" && entry !== undefined
+			? readCatalog(entry)
+			: projectCatalog(context.rootCommand),
 		([path, , description, otherNames, details]) => ({
 			names: [...path, ...otherNames],
 			descriptions: [description ?? undefined],
 			details,
 		}),
 	);
+	const bin = entry ?? context.rootCommand.meta.name;
 	return search(task, 5).map(([path, hasAction, description]) => {
-		const command = [typeof root === "string" ? root : root.meta.name, ...path].join(" ");
+		const command = [bin, ...path].join(" ");
 		return description === null ? { command, hasAction } : { command, description, hasAction };
 	});
 }
 
 export function runSearch(context: CrustCommandContext, task: string): ReadonlyArray<SearchMatch> {
-	const matches = searchCommands(builtEntryName(context) ?? context.rootCommand, task);
+	const matches = searchCommands(context, task, builtEntryName(context));
 	context.stdout(formatMatches(matches, task));
 	return matches;
 }

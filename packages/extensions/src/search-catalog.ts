@@ -22,7 +22,7 @@ function catalogPath(bin: string): string {
 }
 
 /** Only the texts search indexes and the fields it returns, in tie-breaking order. */
-function projectCatalog(root: CommandSnapshot): ReadonlyArray<Entry> {
+export function projectCatalog(root: CommandSnapshot): ReadonlyArray<Entry> {
 	const entries: Array<Entry> = [];
 	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>) => {
 		if (!isListed(command)) {
@@ -67,10 +67,7 @@ function isEntry(row: JsonValue): row is Entry {
 	);
 }
 
-export function searchCatalog(root: CommandSnapshot | string): ReadonlyArray<Entry> {
-	if (typeof root !== "string") {
-		return projectCatalog(root);
-	}
+export function readCatalog(root: string): ReadonlyArray<Entry> {
 	const path = artifactPath(catalogPath(root));
 	try {
 		const entries = parseJsonText(process.getBuiltinModule("node:fs").readFileSync(path, "utf8"));

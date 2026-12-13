@@ -32,6 +32,14 @@ describe("toScriptBody", () => {
 		`const F = Function; new F('s', 'return import(s)')('node:os')`,
 		`Function.call(null, 'return import("node:os")')()`,
 		`obj[eval]`,
+		String.raw`const F = Func\u0074ion;`,
+		String.raw`const F = \u{46}unction;`,
+		String.raw`globalThis["\x46unction"]`,
+		String.raw`globalThis["e\u0076al"]`,
+		String.raw`globalThis["ev\al"]`,
+		`globalThis["Func\\\ntion"]`,
+		`globalThis.Function.prototype`,
+		`globalThis.// receiver\nFunction.prototype`,
 		`const { Function: F } = globalThis; F('return import("node:os")')()`,
 		`const F = global["Function"]; new F('return import("node:os")')()`,
 		`const g = globalThis; const F = g.Function; F('return import("node:os")')()`,
@@ -48,6 +56,12 @@ describe("toScriptBody", () => {
 			const runtime = globalThis;
 			console.log(runtime.Bun, runtime.token, token.Literal, token.Function, token["eval"], await import("node:os"));`;
 		expect(toScriptBody(source)).toMatchObject({ hasDynamicImport: true });
+	});
+
+	it("reserves escaped helper names even when no imports need rewriting", () => {
+		expect(toScriptBody(String.raw`const __crustImport\u004deta = 1;`)).toMatchObject({
+			body: expect.stringContaining("function(__crustImportMeta1)"),
+		});
 	});
 
 	it("reserves member receivers and rewrites imports in computed keys", () => {
