@@ -26,7 +26,7 @@ import { gzipSync } from "node:zlib";
  * @property {string} [version]
  * @property {boolean} [private]
  * @property {unknown} [bin]
- * @property {Record<string, any>} [exports] Entry targets are paths or condition objects.
+ * @property {Record<string, unknown>} [exports]
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [peerDependencies]
  */
@@ -119,25 +119,19 @@ async function gzippedBundle(entrypoint, external, define = {}, label) {
 /** @type {(pkg: PackageManifest) => string[]} */
 const peers = (pkg) => Object.keys(pkg.peerDependencies ?? {});
 
-// Gzipped size of each public `exports` entrypoint, bundled from pkgDir.
 /**
- * @param {string} pkgDir
+ * @param {string} consumerRoot
  * @param {PackageManifest} pkg
  */
-async function bundleEntries(pkgDir, pkg) {
+async function bundleEntries(consumerRoot, pkg) {
 	/** @type {Record<string, number>} */
 	const entries = {};
-	for (const [entry, target] of Object.entries(pkg.exports ?? {})) {
-		const file = target?.import ?? target;
-		if (!file || !/\.(js|mjs|cjs)$/.test(file)) {
-			continue;
+	for (const entry of Object.keys(pkg.exports ?? {})) {
+		const name = `${pkg.name}${entry.slice(1)}`;
+		const file = Bun.resolveSync(name, consumerRoot);
+		if (/\.(js|mjs|cjs)$/.test(file)) {
+			entries[entry] = await gzippedBundle(file, peers(pkg), undefined, name);
 		}
-		entries[entry] = await gzippedBundle(
-			resolve(pkgDir, file),
-			peers(pkg),
-			undefined,
-			`${pkg.name}${entry.slice(1)}`,
-		);
 	}
 	return entries;
 }
@@ -180,9 +174,9 @@ async function measure(root) {
 			mkdirSync(dirname(link), { recursive: true });
 			symlinkSync(resolve(pkgDir), link);
 		}
-		for (const [pkgDir, pkg] of publishable(all)) {
+		for (const [, pkg] of publishable(all)) {
 			out[pkg.name] = {
-				entries: await bundleEntries(pkgDir, pkg),
+				entries: await bundleEntries(consumerRoot, pkg),
 				consumers: await bundleConsumers(consumerRoot, pkg),
 			};
 		}

@@ -15,7 +15,7 @@ const reportScript = join(import.meta.dirname, "package-size-report.mjs");
 function writePackage(
 	root: string,
 	dir: string,
-	manifest: { name: string; exports?: Record<string, { import: string }> },
+	manifest: { name: string; exports?: Record<string, { bun?: string; import: string }> },
 ) {
 	const pkgDir = join(root, "packages", dir);
 	mkdirSync(join(pkgDir, "dist"), { recursive: true });
@@ -58,9 +58,10 @@ describe("compare", () => {
 		// An entry point the head no longer has.
 		const gone = writePackage(base, "gone", {
 			name: "@fixture/gone",
-			exports: { ".": { import: "./dist/index.js" } },
+			exports: { ".": { bun: "./dist/bun.js", import: "./dist/index.js" } },
 		});
-		writeFileSync(join(gone, "dist", "index.js"), "export const gone = 1;\n");
+		// Only the entry a Bun consumer resolves can be bundled.
+		writeFileSync(join(gone, "dist", "bun.js"), "export const gone = 1;\n");
 
 		const result = await runBoundedProcess("bun", [reportScript, "compare", base, head], {
 			timeout: 8000,
