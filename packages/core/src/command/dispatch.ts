@@ -19,8 +19,9 @@ import type { Awaitable, ExecuteOptions, OutputStream } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { BoundHandler, ExtensionPlan } from "./extension-runtime.ts";
 import { applications } from "./invocation.ts";
-import type { Application, BoundHandler, PreparedInvocation } from "./invocation.ts";
+import type { Application, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
 import { commandPathOf, hasChildren } from "./node.ts";
 import type { CommandNode } from "./node.ts";
@@ -133,12 +134,12 @@ interface LazySnapshots {
  * the root projection.
  */
 export function lazySnapshots(
-	prepared: PreparedInvocation,
+	rootNode: CommandNode,
 	command: CommandNode,
 	commandPath: ReadonlyArray<string>,
 ): LazySnapshots {
 	let project: ReturnType<typeof createSnapshotProjector> | undefined;
-	const getProject = () => (project ??= createSnapshotProjector(prepared.rootNode));
+	const getProject = () => (project ??= createSnapshotProjector(rootNode));
 	const at: SnapshotAt = (node, path) => {
 		const snapshot = getProject()(node);
 		// `unknownCommand(command, name)` reads it.
@@ -146,7 +147,7 @@ export function lazySnapshots(
 		return snapshot;
 	};
 	return {
-		rootCommand: () => getProject()(prepared.rootNode),
+		rootCommand: () => getProject()(rootNode),
 		command: () => at(command, commandPath),
 		at,
 	};
@@ -161,13 +162,13 @@ type SnapshotAt = (node: CommandNode, commandPath: ReadonlyArray<string>) => Com
  * value that failed conversion selects nothing.
  */
 function selectHandler(
-	handlers: ReadonlyMap<string, BoundHandler> | undefined,
+	handlers: ReadonlyMap<string, BoundHandler>,
 	parsed: ArgvParseResult,
 	isRoot: boolean,
 ): BoundHandler | undefined {
 	let first: BoundHandler | undefined;
 	for (const flag of parsed.flagOrder) {
-		const handler = handlers?.get(flag);
+		const handler = handlers.get(flag);
 		const value = parsed.flags[flag];
 		if (!handler || (handler.rootOnly && !isRoot) || value === undefined) {
 			continue;
@@ -272,7 +273,7 @@ async function dispatchIn(
 	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
-	const { rootNode } = prepared;
+	const { rootNode, plan } = prepared;
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
@@ -297,7 +298,7 @@ async function dispatchIn(
 		signal,
 	);
 
-	const snapshots = lazySnapshots(prepared, resolvedNode, route.commandPath);
+	const snapshots = lazySnapshots(rootNode, resolvedNode, route.commandPath);
 
 	const validate = async () => {
 		// What Extension hooks bound, read live.
@@ -394,8 +395,9 @@ async function dispatchIn(
 		}
 	};
 
-	const hooks = prepared.hooks?.(
-		prepared,
+	const hooks = plan?.hooks(
+		plan,
+		rootNode,
 		argv,
 		route,
 		parsed,
@@ -433,7 +435,7 @@ async function dispatchIn(
 			const isGroup = hasChildren(resolvedNode.subCommands);
 			if (handled) {
 				outcome = handled;
-			} else if (!resolvedNode.run && (prepared.noAction || isGroup)) {
+			} else if (!resolvedNode.run && (hooks?.noAction || isGroup)) {
 				// A command without an action checks its input as one with an action does. A group typed
 				// bare shows help or names its commands, as cobra does, even when a required value is
 				// missing; typed `run()` input is code, whose required values TypeScript enforces.
@@ -441,12 +443,11 @@ async function dispatchIn(
 				if (!bareGroup) {
 					await validate();
 				}
-				// `noAction` comes with the hooks: an Extension set it.
-				if (!prepared.noAction || !hooks) {
+				if (!hooks?.noAction) {
 					throw missingCommand(resolvedNode);
 				}
-				await prepared.noAction.run(hooks.context());
-				outcome = { status: "handled", by: prepared.noAction.by };
+				await hooks.noAction.run(hooks.context());
+				outcome = { status: "handled", by: hooks.noAction.by };
 			} else {
 				const result = await terminal();
 				outcome = { status: "completed", result, ...eventsOf(stream) };
@@ -471,13 +472,9 @@ async function dispatchIn(
 		// meets the resolver's cleanup below, with no wait in between.
 		let postRunFailure: { error: CaughtError } | undefined;
 		if (hooks) {
-			const postRun = prepared.postRunExtensions ?? prepared.extensions;
-			for (let index = postRun.length - 1; index >= 0; index--) {
-				const extension = postRun[index];
+			for (const extension of hooks.postRun) {
 				try {
-					if (extension?.hooks?.postRun) {
-						await extension.hooks.postRun(hooks.context(), outcome);
-					}
+					await extension.hooks.postRun(hooks.context(), outcome);
 				} catch (error) {
 					if (outcome.status !== "failed") {
 						postRunFailure ??= { error };
@@ -508,7 +505,7 @@ async function dispatchIn(
 }
 
 /** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
-export interface InvocationHooks {
+export interface InvocationHooks extends Pick<ExtensionPlan, "noAction" | "postRun"> {
 	/** The context every hook receives, built on first use. */
 	readonly context: () => ExtensionSetupContext;
 	/** The input as parsed, and as `bindInput`, `bindText` and `defaults` hooks have added to it since. */
@@ -539,7 +536,8 @@ function* awaited<T>(value: T): Generator<T, Awaited<T>, Awaited<T>> {
 
 /** The Extension hooks of one invocation `dispatchIn` resolved and parsed. */
 export function extensionHooks(
-	prepared: PreparedInvocation,
+	plan: ExtensionPlan,
+	rootNode: CommandNode,
 	argv: ReadonlyArray<string>,
 	route: CommandRoute,
 	parsed: ArgvParseResult,
@@ -549,7 +547,7 @@ export function extensionHooks(
 	resolver: ContextResolver,
 	snapshots: LazySnapshots,
 ): InvocationHooks {
-	const { rootNode, extensions } = prepared;
+	const { setup, defaults, preRun, handlers, renderer } = plan;
 	// `bindInput` and `bindText` add to this; hooks and `terminal()` read it live.
 	const state: Binding = { command: route.command, parsed };
 	const hints: InvocationHooks["hints"] = [];
@@ -585,7 +583,7 @@ export function extensionHooks(
 				return state.parsed.sources;
 			},
 			signal,
-			ctx: resolver.bag(prepared.hookContexts ?? extensions.flatMap((extension) => extension.use)),
+			ctx: resolver.bag(plan.hookContexts),
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
 			stderr: output.io.stderr,
@@ -602,6 +600,8 @@ export function extensionHooks(
 	};
 
 	return {
+		noAction: plan.noAction,
+		postRun: plan.postRun,
 		context: extensionContext,
 		bound: () => state.parsed,
 		hints,
@@ -611,18 +611,16 @@ export function extensionHooks(
 			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
 			settingUp = true;
 			try {
-				for (const extension of prepared.setupExtensions ?? extensions) {
-					if (extension.hooks.setup) {
-						yield* awaited(extension.hooks.setup(extensionContext()));
-					}
+				for (const extension of setup) {
+					yield* awaited(extension.hooks.setup(extensionContext()));
 				}
 			} catch (error) {
 				settingUp = false;
 				// Flags are bound, so the selector still chooses how a setup failure renders. The setup
 				// failure is the root cause: a failing selector or flush must not replace it.
 				try {
-					if (prepared.renderer) {
-						output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
+					if (renderer) {
+						output.choose(yield* awaited(renderer.select(extensionContext())));
 					}
 				} catch {
 					// No renderer yet means the default below; a chosen one still renders the failure.
@@ -632,10 +630,10 @@ export function extensionHooks(
 				settingUp = false;
 			}
 			// After every setup, so the selector sees what setups bound; before any handler output.
-			if (prepared.renderer) {
-				output.choose(yield* awaited(prepared.renderer.select(extensionContext())));
+			if (renderer) {
+				output.choose(yield* awaited(renderer.select(extensionContext())));
 			}
-			const handler = selectHandler(prepared.handlers, parsed, resolvedNode === rootNode);
+			const handler = selectHandler(handlers, parsed, resolvedNode === rootNode);
 			if (handler) {
 				yield* awaited(handler.run(extensionContext()));
 				return { status: "handled", by: handler.by };
@@ -644,13 +642,11 @@ export function extensionHooks(
 			if (!resolvedNode.run) {
 				return undefined;
 			}
-			if (prepared.defaultsExtensions?.length) {
+			if (defaults.length) {
 				state.defaults = { hints };
 				try {
-					for (const extension of prepared.defaultsExtensions) {
-						if (extension.hooks.defaults) {
-							yield* awaited(extension.hooks.defaults(extensionContext()));
-						}
+					for (const extension of defaults) {
+						yield* awaited(extension.hooks.defaults(extensionContext()));
 					}
 					state.defaults.positionals?.commit();
 				} finally {
@@ -659,10 +655,7 @@ export function extensionHooks(
 			}
 			// Every check passes before what a hook left for afterwards, such as a question.
 			const afterChecks: Array<() => Awaitable<void>> = [];
-			for (const extension of prepared.preRunExtensions ?? extensions) {
-				if (!extension.hooks.preRun) {
-					continue;
-				}
+			for (const extension of preRun) {
 				const after = yield* awaited(extension.hooks.preRun(extensionContext()));
 				if (typeof after === "function") {
 					afterChecks.push(after);
