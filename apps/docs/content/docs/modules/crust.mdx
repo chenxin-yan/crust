@@ -1,22 +1,22 @@
 ---
-title: "Crust"
+title: "Crust CLI"
 ---
 
-`@crustjs/crust` provides the `crust` CLI and its [`build()`](#programmatic-api) library. The [Build and distribution guide](/docs/guide/build-and-distribution) walks through the workflow; this page is the reference.
+`@crustjs/cli` provides the `crust` CLI and its [`build()`](#programmatic-api) library. The [Build and distribution guide](/docs/guide/build-and-distribution) walks through the workflow; this page is the reference.
 
 ## Install
 
 ```npm
-npm install -D @crustjs/crust
+npm install -D @crustjs/cli
 ```
 
 These are requirements of the build machine, not of users running your binaries:
 
 - The `crust` command runs on Node: it is a Node launcher for a standalone executable with Bun embedded, so no separate Bun install is needed.
 - Exception: on arm64 hosts, building the host's own Bun binary target needs `bun` on `PATH` (other targets can be built without it via `--target`).
-- [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need `tsdown` and `@tsdown/exe` in the project's devDependencies, at the exact versions the build asks for, plus `node` on `PATH`. Installing `@crustjs/crust` does not install them, and other builds never load them.
+- [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need `tsdown` and `@tsdown/exe` in the project's devDependencies, at the exact versions the build asks for, plus `node` on `PATH`. Installing `@crustjs/cli` does not install them, and other builds never load them.
 - The [`build()`](#programmatic-api) library needs `bun` on `PATH` unless the script runs under Bun.
-- `@crustjs/core` is a peer dependency, so `BuildReport` is the same type your Extensions see.
+- `crustjs` is a peer dependency, so `BuildReport` is the same type your Extensions see.
 - `typescript` (5.9 or later) is a peer dependency: `crust build` type-checks the project with the project's own `tsc --noEmit` and fails without it, or without a `tsconfig.json` in the project root, unless you pass `--no-typecheck`.
 
 ## Commands
@@ -114,7 +114,7 @@ crust publish --dry-run
 4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
 
 - It is silent unless `onLog` is provided, throws on failure, and omits `reports` when `validate` is `false`.
-- `BuildReport` is `@crustjs/core`'s type, re-exported.
+- `BuildReport` is `crustjs`'s type, re-exported.
 
 <Callout type="warn">
   Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
@@ -125,7 +125,7 @@ crust publish --dry-run
   other readers, so consume staged artifacts before rebuilding.
 </Callout>
 
-### `@crustjs/crust/metadata`
+### `@crustjs/cli/metadata`
 
 A second entry exports what a tool that writes a Crust project needs, such as a scaffolder, without the build pipeline of the root entry:
 
@@ -135,7 +135,7 @@ import {
   isNewNpmPackageName,
   NODE_BINARY_BACKEND,
   NODE_TARGET_NAMES,
-} from "@crustjs/crust/metadata";
+} from "@crustjs/cli/metadata";
 ```
 
 - `BUN_TARGET_NAMES` and `NODE_TARGET_NAMES` are the `crust.targets` names of each runtime, listed under [Supported targets](#supported-targets).
@@ -262,7 +262,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 
 - Each entry is listed once and must be a key of `dependencies`. A package only in `devDependencies`, `optionalDependencies`, or `peerDependencies` is rejected, as are subpaths and wildcards.
 - Its range must be publishable, by the same rules as [peer ranges](#staged-packagejson-files).
-- `@crustjs/*` packages, and npm aliases of them such as `npm:@crustjs/utils@0.2.2`, cannot be external: an external Crust package would load a second copy of Core.
+- `crustjs`, `@crustjs/*` packages and their npm aliases (such as `npm:crustjs@^0.9.0`) cannot be external. Keep one copy of the framework in the bundle.
 - An empty list does nothing.
 
 `crust.define` rules, checked before anything is staged, for `--define` and the `define` build option too:
@@ -274,11 +274,11 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 
 ### Editor completion
 
-`@crustjs/crust` ships a JSON schema for this block. It extends the [SchemaStore package.json schema](https://json.schemastore.org/package.json), so completion for the standard fields keeps working. `create-crust` templates set it; `crust build` never copies `$schema` into staged packages.
+`@crustjs/cli` ships a JSON schema for this block. It extends the [SchemaStore package.json schema](https://json.schemastore.org/package.json), so completion for the standard fields keeps working. `create-crust` templates set it; `crust build` never copies `$schema` into staged packages.
 
 ```json title="package.json"
 {
-  "$schema": "./node_modules/@crustjs/crust/schema/package.json"
+  "$schema": "./node_modules/@crustjs/cli/schema/package.json"
 }
 ```
 
@@ -295,7 +295,7 @@ Registered Extensions such as [`man()`](/docs/modules/man), [`skills({})`](/docs
 
 - For each `bin` entry, `Generated` lists only the Extensions that wrote files. The `--json` reports and the `build` field in `.crust/manifest.json` record every hook's returned paths, including empty lists. Loose top-level files are recorded but not copied into packages.
 - With several `bin` entries, same-named directories merge, so `man/greet.1` and `man/admin.1` coexist, and a file two entries write at the same path with the same bytes is kept once, so bins can share data such as one API's. A path two entries both write with different bytes fails the build naming both commands; collisions are compared case-insensitively.
-- Upgrade `@crustjs/core`, `@crustjs/crust`, and build-hook Extensions together. Reports from an incompatible Core fail preparation with upgrade guidance.
+- Upgrade `crustjs`, `@crustjs/cli`, and build-hook Extensions together. Reports from an incompatible Core fail preparation with upgrade guidance.
 - `--no-validate` skips all build hooks, so no artifact directories are staged and the manifest has no `build` field.
 
 Entry modules run during preparation and are not sandboxed; files they write elsewhere are not reported.

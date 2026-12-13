@@ -1,17 +1,17 @@
-import { run as runApp, CrustError } from "@crustjs/core";
+import { errorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
+import type { SearchIndex } from "@crustjs/utils/search";
+// Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
+import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
+import { run as runApp, CrustError } from "crustjs";
 import type {
 	AnyCrust,
 	CommandSnapshot,
 	CommandValues,
 	InvocationOptions,
 	RunOutcome,
-} from "@crustjs/core";
-import { parseCommandInput } from "@crustjs/core/tooling";
-import type { RunInputPayload } from "@crustjs/core/tooling";
-import { errorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
-import type { SearchIndex } from "@crustjs/utils/search";
-// Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
-import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
+} from "crustjs";
+import { parseCommandInput } from "crustjs/tooling";
+import type { RunInputPayload } from "crustjs/tooling";
 
 import { toolEntriesFromSnapshot } from "./tools.ts";
 import type { McpTool, McpToolsOptions, ToolEntry } from "./tools.ts";

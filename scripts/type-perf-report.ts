@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -150,7 +150,7 @@ export function generateConsumerSource(
 	const contextCount = Math.max(3, Math.ceil(size / 10));
 	const methods = invocation === "methods";
 	const lines = [
-		`import { ${methods ? "Crust" : "at, Crust, run"}, defineCommand, defineContext, defineExtension, defineFlag } from "@crustjs/core";`,
+		`import { ${methods ? "Crust" : "at, Crust, run"}, defineCommand, defineContext, defineExtension, defineFlag } from "crustjs";`,
 		"",
 	];
 
@@ -260,13 +260,9 @@ export function generateConsumerSource(
 function prepareConsumer(fixtureDir: string, root: string): void {
 	mkdirSync(join(fixtureDir, "node_modules/@crustjs"), { recursive: true });
 	// core's declarations import @crustjs/utils/*; without it they degrade to `any`.
-	for (const name of ["core", "utils"]) {
-		symlinkSync(
-			join(root, "packages", name),
-			join(fixtureDir, `node_modules/@crustjs/${name}`),
-			"dir",
-		);
-	}
+	const framework = existsSync(join(root, "packages/crustjs/package.json")) ? "crustjs" : "core";
+	symlinkSync(join(root, "packages", framework), join(fixtureDir, "node_modules/crustjs"), "dir");
+	symlinkSync(join(root, "packages/utils"), join(fixtureDir, "node_modules/@crustjs/utils"), "dir");
 	writeFileSync(
 		join(fixtureDir, "tsconfig.json"),
 		`${JSON.stringify(
@@ -325,9 +321,9 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 		};
 		if (
 			allowCompileErrors &&
-			!supports('import { at, run } from "@crustjs/core"; void at; void run;') &&
+			!supports('import { at, run } from "crustjs"; void at; void run;') &&
 			supports(
-				'import { Crust } from "@crustjs/core"; const app = new Crust("probe"); void app.at; void app.run;',
+				'import { Crust } from "crustjs"; const app = new Crust("probe"); void app.at; void app.run;',
 			)
 		) {
 			invocation = "methods";

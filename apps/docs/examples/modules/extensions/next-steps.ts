@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { nextSteps } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { nextSteps } from "crustjs/extensions";
 
 class NotLoggedInError extends Error {}
 

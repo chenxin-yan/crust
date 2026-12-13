@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-import { Crust, unknownCommand } from "@crustjs/core";
+import { Crust, unknownCommand } from "crustjs";
 
 const tool = new Crust("tool")
 	.args(

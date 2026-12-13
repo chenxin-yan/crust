@@ -8,12 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@crustjs/core':
-        specifier: link:../packages/core
-        version: link:../packages/core
-      '@crustjs/extensions':
-        specifier: link:../packages/extensions
-        version: link:../packages/extensions
       '@drizzle-team/brocli':
         specifier: 0.12.1
         version: 0.12.1
@@ -47,6 +41,9 @@ importers:
       commander:
         specifier: 15.1.0
         version: 15.1.0
+      crustjs:
+        specifier: link:../packages/crustjs
+        version: link:../packages/crustjs
       gunshi:
         specifier: 0.37.3
         version: 0.37.3

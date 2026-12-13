@@ -13,12 +13,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 // oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../tests/helpers.ts";

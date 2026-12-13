@@ -31,7 +31,7 @@ function longestBacktickRun(text: string): number {
  * A flag's spellings for Markdown, each a code span: `` `-o`, `--output <file>` ``. The value name
  * goes on the last spelling, and only when it differs from the type: the Markdown renderers print
  * the type beside the spellings, so `--level <string>` would say it twice. Takes a documented flag
- * (`DocumentationFlag` from `@crustjs/core/tooling`) as it is.
+ * (`DocumentationFlag` from `crustjs/tooling`) as it is.
  */
 export function markdownFlagSpellings(flag: {
 	readonly spellings: ReadonlyArray<string>;

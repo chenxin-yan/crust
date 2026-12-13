@@ -7,7 +7,7 @@ import { publishCommand } from "./commands/publish.ts";
 /**
  * The root `crust` CLI command.
  *
- * Built entirely with `@crustjs/core`.
+ * Built entirely with `crustjs`.
  * When invoked without a subcommand, displays help listing available commands.
  *
  * Subcommands:

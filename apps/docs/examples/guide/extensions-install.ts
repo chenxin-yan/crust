@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { didYouMean, help, noColor, version } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { didYouMean, help, noColor, version } from "crustjs/extensions";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
 	command.action(() => {}),

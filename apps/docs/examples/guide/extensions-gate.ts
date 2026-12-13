@@ -1,5 +1,5 @@
-import { run, Crust, defineExtension } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
+import { run, Crust, defineExtension } from "crustjs";
+import { help } from "crustjs/extensions";
 
 const signedIn = false;
 

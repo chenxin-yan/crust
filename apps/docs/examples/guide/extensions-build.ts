@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { Crust, defineExtension } from "crustjs";
 
 export const manifest = defineExtension("acme:manifest").build(({ snapshot }) => [
 	// [!code highlight]

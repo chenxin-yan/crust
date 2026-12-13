@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { Crust, defineContext } from "crustjs";
 
 const config = defineContext("config").setup(() => ({ region: "eu" }));
 const api = defineContext("api")

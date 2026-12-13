@@ -1,5 +1,5 @@
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
+import { Crust, defineCommand, defineContext } from "crustjs";
+import { help } from "crustjs/extensions";
 
 const api = defineContext("api")
 	// [!code highlight]

@@ -13,7 +13,7 @@ export const siteConfig = {
 	defaultDescription: "A TypeScript CLI framework with composable modules for humans and agents.",
 	twitterCard: "summary" as const,
 	githubUrl: "https://github.com/chenxin-yan/crust",
-	npmUrl: "https://www.npmjs.com/org/crustjs",
+	npmUrl: "https://www.npmjs.com/package/crustjs",
 	discordUrl: "https://discord.gg/sQF8hdN6Ht",
 };
 

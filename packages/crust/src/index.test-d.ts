@@ -1,7 +1,7 @@
 /**
  * Compile-only check of the public library surface. The body mirrors the
  * "Programmatic builds" example in apps/docs/content/docs/guide/build-and-distribution.mdx,
- * which imports from "@crustjs/crust"; keep the two in sync.
+ * which imports from "@crustjs/cli"; keep the two in sync.
  */
 import type { BuildArtifact, BuildOptions, BuildReport, BuildResult } from "./index.ts";
 import { build } from "./index.ts";

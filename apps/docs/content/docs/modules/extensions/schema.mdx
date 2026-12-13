@@ -34,7 +34,7 @@ Path segments are canonical command names or aliases, like routing; hidden comma
 The command also returns the object, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and under [`--json`](/docs/modules/extensions/json) the same line prints once on stdout, with nothing on stderr:
 
 ```ts
-import { run } from "@crustjs/core";
+import { run } from "crustjs";
 
 const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
 ```
@@ -54,7 +54,7 @@ Hidden commands are left out. `--llms` takes over the invocation (skipping the a
 `renderCommandIndex(root)` returns the same Markdown for a [Command Snapshot](/docs/api/types#commandsnapshot) without running the app, for example to write it to a file at build time. It includes the sections visible to `schema()`:
 
 ```ts
-import { renderCommandIndex } from "@crustjs/extensions";
+import { renderCommandIndex } from "crustjs/extensions";
 
 const markdown = await renderCommandIndex(await app.snapshot());
 ```

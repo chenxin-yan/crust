@@ -2,17 +2,15 @@
 	"$schema": "https://unpkg.com/@changesets/config@4.0.1/schema.json",
 	"changelog": [
 		"@changesets/changelog-github",
-		{ "repo": "chenxin-yan/crust" }
+		{
+			"repo": "chenxin-yan/crust"
+		}
 	],
 	"fixed": [
 		[
-			"@crustjs/core",
-			"@crustjs/extensions",
-			"@crustjs/completion",
-			"@crustjs/crust",
-			"create-crust",
-			"@crustjs/man",
-			"@crustjs/skills"
+			"crustjs",
+			"@crustjs/cli",
+			"create-crust"
 		]
 	],
 	"baseBranch": "main",

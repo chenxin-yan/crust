@@ -1,6 +1,6 @@
 import { createAuth } from "@crustjs/auth";
-import { defineCommand } from "@crustjs/core";
-import { bearerAuth, defineApi } from "@crustjs/openapi";
+import { defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
 
 export const auth = createAuth({
 	app: "acme",

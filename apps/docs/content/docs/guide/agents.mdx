@@ -190,11 +190,11 @@ See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
 
 ## Skills
 
-[`@crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`. When a package manager owns those links, [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) builds the skill and adds no command.
+[`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`. When a package manager owns those links, [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) builds the skill and adds no command.
 
 ## The `api` command
 
-For a CLI backed by an HTTP API, [`@crustjs/openapi`](/docs/modules/openapi) generates typed commands with input and output schemas from your OpenAPI document, adds a `gh api`-style `api` command for offline spec inspection and raw requests, and supports `api preview <command>` to preview mutations without sending them. With [`json()`](/docs/modules/extensions/json) registered, `api` outputs structured JSON on stdout and includes the HTTP `status` in error details. See [`@crustjs/openapi`](/docs/modules/openapi).
+For a CLI backed by an HTTP API, [`crustjs/openapi`](/docs/modules/openapi) generates typed commands with input and output schemas from your OpenAPI document, adds a `gh api`-style `api` command for offline spec inspection and raw requests, and supports `api preview <command>` to preview mutations without sending them. With [`json()`](/docs/modules/extensions/json) registered, `api` outputs structured JSON on stdout and includes the HTTP `status` in error details. See [`crustjs/openapi`](/docs/modules/openapi).
 
 ## Authentication
 

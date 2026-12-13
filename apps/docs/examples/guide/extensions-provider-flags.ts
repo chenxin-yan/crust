@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, defineCommand, defineContext, defineExtension } from "crustjs";
 
 //#region use-site
 const confirm = defineContext("confirm")

@@ -7,15 +7,15 @@ import { join, posix, resolve, win32 } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
-import type { BuildReport } from "@crustjs/core";
-import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
-import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
+import type { BuildReport } from "crustjs";
+import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "crustjs/tooling";
+import type { CommandSnapshot } from "crustjs/tooling";
 
 import { toBunDefineArgs, toBunEnvFileArgs, withDefineEnvironment } from "./bundle.ts";
 import { resolveBunBuildRunner } from "./compilers.ts";
@@ -189,7 +189,7 @@ export async function buildEntrypoint(
 		} catch (error) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				throw new Error(
-					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await app.execute() and uses a compatible @crustjs/core version.`,
+					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await app.execute() and uses a compatible crustjs version.`,
 					{ cause: error },
 				);
 			}
@@ -205,7 +205,7 @@ export async function buildEntrypoint(
 			snapshot = parsed;
 		} catch (error) {
 			throw new Error(
-				`Entry produced an invalid Command Snapshot.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version.`,
+				`Entry produced an invalid Command Snapshot.\n  Ensure ${absoluteEntry} uses a compatible crustjs version.`,
 				{ cause: error },
 			);
 		}
@@ -216,7 +216,7 @@ export async function buildEntrypoint(
 		} catch (error) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				throw new Error(
-					`Entry produced a Command Snapshot without a Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version.`,
+					`Entry produced a Command Snapshot without a Build Report.\n  Ensure ${absoluteEntry} uses a compatible crustjs version.`,
 					{ cause: error },
 				);
 			}
@@ -251,7 +251,7 @@ export async function buildEntrypoint(
 			return { snapshot, build, sources: await readCommandSources(snapshotDir) };
 		} catch (error) {
 			throw new Error(
-				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version; upgrade Core, @crustjs/crust, and build-hook Extensions together.`,
+				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible crustjs version; upgrade crustjs, @crustjs/cli, and build-hook Extensions together.`,
 				{ cause: error },
 			);
 		}

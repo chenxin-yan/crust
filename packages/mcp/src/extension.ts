@@ -1,15 +1,15 @@
-import { runCommand, declareOutput, defineCommand, defineExtension } from "@crustjs/core";
-import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "@crustjs/core";
 import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
+import { runCommand, declareOutput, defineCommand, defineExtension } from "crustjs";
+import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "crustjs";
 
 import { serveFromSnapshot } from "./server.ts";
 import type { McpServerOptions } from "./server.ts";
 import { MCP_COMMAND_NAME } from "./tools.ts";
 import type { McpToolAnnotations } from "./tools.ts";
 
-declare module "@crustjs/core" {
+declare module "crustjs" {
 	interface CommandExtras {
 		/**
 		 * Read only by `mcp()`: `false` keeps the command and everything under it out of the MCP

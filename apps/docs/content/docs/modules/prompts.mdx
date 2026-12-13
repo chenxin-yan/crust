@@ -2,7 +2,7 @@
 title: "Prompts"
 ---
 
-`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. To ask a Crust command's missing values for you, use the [`prompts()` Extension](/docs/modules/extensions/prompts) from `@crustjs/extensions/prompts`.
+`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. To ask a Crust command's missing values for you, use the [`prompts()` Extension](/docs/modules/extensions/prompts) from `crustjs/extensions/prompts`.
 
 ## Install
 
@@ -206,6 +206,6 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 
 ### Testing custom prompts
 
-Use `renderPrompt(prompt, options)` from `@crustjs/prompts/testing` to run one prompt on a fake terminal, as in the example above. It needs neither `@crustjs/core` nor `@crustjs/testing`.
+Use `renderPrompt(prompt, options)` from `@crustjs/prompts/testing` to run one prompt on a fake terminal, as in the example above. It needs no framework dependency.
 
 `type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns), and `answer` settles after submission. For lower-level tests, `createPromptIO()` gives you fake terminal streams and `encodeKey()` converts a key to its input sequence. The same entry exports the types `Key`, `NamedKey`, `PromptTestIO`, and `RenderedPrompt`.

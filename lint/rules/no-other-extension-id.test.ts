@@ -16,7 +16,7 @@ writeFileSync(
 );
 writeFileSync(
 	join(dir, "namespace-extension.ts"),
-	'import * as core from "@crustjs/core";\nimport { SKILLS } from "./namespace-id.ts";\nexport const skills = core.defineExtension(SKILLS).factory(render);',
+	'import * as core from "crustjs";\nimport { SKILLS } from "./namespace-id.ts";\nexport const skills = core.defineExtension(SKILLS).factory(render);',
 );
 writeFileSync(
 	join(dir, "wrapped-extension.ts"),
@@ -48,8 +48,8 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 			filename: join(dir, "wrapped-id.ts"),
 			code: 'export const WRAPPED = "crust:wrapped" as const;',
 		},
-		'import * as core from "@crustjs/core";\nexport const search = core.defineExtension("crust:search").factory(find);',
-		'import { defineExtension as define } from "@crustjs/core";\nconst SEARCH = "crust:search";\nexport const search = define(SEARCH).factory(find);',
+		'import * as core from "crustjs";\nexport const search = core.defineExtension("crust:search").factory(find);',
+		'import { defineExtension as define } from "crustjs";\nconst SEARCH = "crust:search";\nexport const search = define(SEARCH).factory(find);',
 		'const ID = "crust:search" as const;\nexport const search = defineExtension(ID).factory(find);',
 		'export const search = defineExtension("crust:search" satisfies string).factory(find);',
 		'const ID = ("crust:search" as const)!;\nexport const search = defineExtension(<string>ID).factory(find);',
@@ -59,7 +59,7 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 	],
 	invalid: [
 		{
-			// `packages/completion/src/index.ts` before sections named their consumer by value.
+			// `packages/crustjs/src/completion/index.ts` before sections named their consumer by value.
 			name: "completion naming the help Extension's id",
 			code: `const withCommands = extension.add(completionCommand, completeCommand).sections((snapshot) => {
 	const run = \`\${snapshot.meta.name} \${subcommandName}\`;

@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const app = new Crust("deploy").action(() => {
 	throw new Error("Could not connect to api.example.com. Check your network connection.");

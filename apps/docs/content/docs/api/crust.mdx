@@ -5,7 +5,7 @@ description: Immutable command builders, reusable definitions, and execution.
 
 `Crust` builds an executable application root. `defineCommand()` builds inert reusable definitions that are registered when added and materialized on first use. Every fluent method returns a new builder; the original is unchanged.
 
-Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
+Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
 
 ## Reusable command definitions
 
@@ -26,7 +26,7 @@ Exact overloads and generic constraints live in [`command/crust.ts`](https://git
 - A definition demands the Contexts it declares with `.use()`, plus those demanded by the commands it adds with `.add()` or `.command()` that it doesn't provide itself. TypeScript checks the demands where the definition is added; the root reports one that nothing provides. At runtime, they are checked when the recipe materializes against the providers where it was added.
 - `definition.as(name)` returns the same definition under another name, so one definition can be added twice. The copy has no aliases: they name the original.
 
-<auto-type-table path="../../../../../packages/core/src/command/crust.ts" name="CommandConfig" />
+<auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
 Application `version` belongs only in the root `Crust` constructor.
 
@@ -52,7 +52,10 @@ The last two columns are the `DEFINITION` reason.
 new Crust(name, meta?)
 ```
 
-<auto-type-table path="../../../../../packages/core/src/command/crust.ts" name="RootCommandMeta" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
 
 Metadata is optional unless an installed Extension [requires it](/docs/guide/extensions#required-root-metadata); `.extend()` checks that requirement at compile time. TypeScript rejects other root keys, except the ones packages add through [`CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras), such as [`mcp`](/docs/modules/mcp#the-mcp-key), which the root takes as every command does. `version` is exposed on the root snapshot. Aliases, `hidden`, and `deprecated` apply only to subcommands, so they are not root metadata.
 
@@ -203,7 +206,7 @@ See [Contexts](/docs/guide/contexts) for worked examples.
 Root-only. Registers application-wide [Extensions](/docs/guide/extensions) in registration order. Extensions must come from `defineExtension()`.
 
 ```ts
-import { help, version } from "@crustjs/extensions";
+import { help, version } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
@@ -322,7 +325,7 @@ During `crust build`, every build hook receives the snapshot taken before the fi
 
 ## `run(app, path, input?, options?)`
 
-Import `run` from `@crustjs/core` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `.execute()` leaves out the programmatic runner.
+Import `run` from `crustjs` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `.execute()` leaves out the programmatic runner.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#run
@@ -350,7 +353,7 @@ For terminal interaction in tests, use `execute()` or [`runInteractive`](/docs/m
 
 ## `at(app, path)`
 
-Import `at` from `@crustjs/core` to bind a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
+Import `at` from `crustjs` to bind a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#at

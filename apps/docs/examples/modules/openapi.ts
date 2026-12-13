@@ -1,11 +1,11 @@
 import { setTimeout } from "node:timers/promises";
 
 import { createAuth } from "@crustjs/auth";
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
-import type { ContextMap } from "@crustjs/core";
-import { confirmation } from "@crustjs/extensions";
-import { bearerAuth, defineApi } from "@crustjs/openapi";
-import type { ApiClient, Specs } from "@crustjs/openapi";
+import { Crust, defineCommand, defineContext } from "crustjs";
+import type { ContextMap } from "crustjs";
+import { confirmation } from "crustjs/extensions";
+import { bearerAuth, defineApi } from "crustjs/openapi";
+import type { ApiClient, Specs } from "crustjs/openapi";
 
 //#region cli
 const api = defineApi({
@@ -147,7 +147,7 @@ export const grown = api.each(() => ({ exclude: true })).override({ getUser: { e
 // The part of what inspex registers from acme.openapi.jsonc that these examples use: its
 // `operations`, without the response `headers` that `call()` does not read. This docs site runs
 // no content mapper, so it declares them by hand.
-declare module "@crustjs/openapi" {
+declare module "crustjs/openapi" {
 	interface Specs {
 		acme: {
 			operations: {

@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { help, version } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { help, version } from "crustjs/extensions";
 
 import pkg from "../package.json" with { type: "json" };
 

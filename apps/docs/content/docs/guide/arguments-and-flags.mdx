@@ -133,7 +133,7 @@ alpine: sh -c echo $HOME --rm
 
 To fall back to plugins or scripts for words that name no subcommand, give the root action a `"passthrough"` argument; see [Unknown commands](/docs/guide/commands#unknown-commands).
 
-{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/core/src/command/execute-invocation.ts. */}
+{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/crustjs/src/command/execute-invocation.ts. */}
 
 <Callout type="warn">
   Bun currently drops a leading `--` when it runs a script
@@ -180,7 +180,7 @@ $ echo $?
 
 `default` fills in an omitted value, like `registry` above. `required: true` fails before the action runs when the value is missing. Either way, the value is non-optional in the action.
 
-To ask for a missing value on a terminal instead, give it a `prompt` question and add the [`prompts()`](/docs/modules/extensions/prompts) Extension from `@crustjs/extensions/prompts`:
+To ask for a missing value on a terminal instead, give it a `prompt` question and add the [`prompts()`](/docs/modules/extensions/prompts) Extension from `crustjs/extensions/prompts`:
 
 <include lang="ts" meta='title="src/create.ts"'>
   ../../../examples/guide/flags-prompt.ts
@@ -286,7 +286,7 @@ publishing to github tags=undefined
 `env` reads a flag from an environment variable (or the first set variable in a list) when argv omits it. Positional arguments have no `env`.
 
 - **Precedence and validation:** argv > env > `default`. Environment values satisfy `required`, go through the same conversion and schemas as argv, and accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` for booleans (empty counts as unset). Invalid env values fail instead of falling back to `default`, without blocking `--help`.
-- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runapp-path-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`@crustjs/config`](/docs/modules/config).
+- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runapp-path-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`crustjs/config`](/docs/modules/config).
 - **Secrets:** prefer `env`, stdin, or a prompt over argv, which lands in shell history and process listings. Keep secrets out of [`nextSteps`](/docs/modules/extensions/next-steps) input too.
 
 See [`FlagDef`](/docs/api/types#flagdef) for generated documentation and edge cases.

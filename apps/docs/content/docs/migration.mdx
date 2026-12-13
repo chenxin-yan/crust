@@ -1,48 +1,67 @@
 ---
-title: Migrating from Core 0.8.0
-description: Update programmatic calls, Extension hooks and build settings together.
+title: Migrating from 0.8 to 0.9
+description: Replace the framework packages with crustjs, update the build CLI and split interactive test imports.
 ---
 
-The patch after `@crustjs/core@0.8.0` includes breaking changes. A dependency range such as `^0.8.0` allows the update even if you haven't edited `package.json`.
+Crust 0.9 ships the framework in one package, `crustjs`. The build tool is now `@crustjs/cli`. Keep your `crust build` and `crust publish` scripts and use `npm create crust` as before.
+
+<Callout type="warn">
+  **Stop all writers before upgrading or rolling back** if processes share [locked store
+  files](/docs/modules/store#locks). Older writers can take a live lock by age, and old lock records
+  can't prove that the owner has exited. `fileLock()` and `lockedFile()` now recover only verifiably
+  dead owners and fail with `LOCK` after 40 seconds. Check `details.path` and `details.manualStep`
+  before intervening.
+</Callout>
 
 ## Update packages together
 
-Update the [framework packages](/docs/modules#framework-spine) together, including your build tool. If you use `@crustjs/mcp` or `@crustjs/config`, update those too. Older MCP tools call the removed `app.run()` method, and older JSON input and prompt hooks call removed methods on the hook context.
+Remove the old framework and build packages listed below from `dependencies` and `devDependencies`. Install the framework once, and add the CLI if you build your app:
 
-<Callout type="warn">
-  Older Config versions can silently lose stored defaults with the new Core. If you can't migrate
-  yet, pin Core to exactly `0.8.0` and keep the matching versions of your other Crust packages in
-  your lockfile.
-</Callout>
-
-## Move programmatic calls to imports
-
-Import the functions you use from `@crustjs/core`. Pass the original app or context as the first argument, followed by the arguments you passed to the method.
-
-| Before                            | After                                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| `app.run(path, input)`            | [`run(app, path, input)`](/docs/api/crust#runapp-path-input-options)         |
-| `app.at(path)`                    | [`at(app, path)`](/docs/api/crust#atapp-path)                                |
-| `context.runCommand(path, input)` | [`runCommand(context, path, input)`](/docs/api/types#command-action-context) |
-| `ctx.bindInput(input)`            | [`bindInput(ctx, input)`](/docs/guide/extensions#bind-values)                |
-| `ctx.bindText(input, options)`    | [`bindText(ctx, input, options)`](/docs/guide/extensions#bind-values)        |
-
-`app.execute()`, `app.snapshot()` and a bound handle's `handle.run()` stay on the object. If your action destructured `runCommand`, accept the whole action context instead.
-
-## Check custom Extensions
-
-Core ignores the return value of a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Call `bindDefaults` inside the hook instead:
-
-```diff
-+import { bindDefaults } from "@crustjs/core";
-
--const configured = profile.defaults(() => ({ flags: { region: "eu" } }));
-+const configured = profile.defaults((ctx) => bindDefaults(ctx, { flags: { region: "eu" } }));
+```npm
+npm install crustjs@0.9
+npm install -D @crustjs/cli@0.9
 ```
 
-Register each [Extension id](/docs/api/crust#extendextensions) only once per app. If you registered a second copy to override the first, keep only the configured copy. This applies across separate `.extend()` calls too.
+- `crustjs`, `@crustjs/cli` and `create-crust` share a release version. Update any pinned initializer commands too.
+- If you use [`@crustjs/effect`](/docs/modules/effect) or [`@crustjs/mcp`](/docs/modules/mcp), upgrade to versions that declare `crustjs` as a peer. If you publish an Extension, change its peer dependency too. The app and its integrations must use the same copy of the framework.
+- [Standalone libraries](/docs/modules#standalone-libraries) and integrations are versioned independently. Declare each library you import directly. Don't replace the whole `@crustjs/` scope: paths such as `@crustjs/auth/oauth` and `@crustjs/store/file` haven't changed.
 
-## Replace style chains with functions
+## Rewrite imports
+
+Update source files, tests, re-exports and TypeScript module augmentations, including `declare module "crustjs"` for definition keys and `declare module "crustjs/openapi"` for `Specs`. The new package has no aliases for the old names.
+
+| 0.8                            | 0.9                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| `@crustjs/core`                | `crustjs`                                                                      |
+| `@crustjs/core/tooling`        | `crustjs/tooling`                                                              |
+| `@crustjs/completion`          | `crustjs/completion`                                                           |
+| `@crustjs/config`              | `crustjs/config`                                                               |
+| `@crustjs/env`                 | `crustjs/env`                                                                  |
+| `@crustjs/extensions`          | `crustjs/extensions`                                                           |
+| `@crustjs/extensions/prompts`  | `crustjs/extensions/prompts`                                                   |
+| `@crustjs/man`                 | `crustjs/man`                                                                  |
+| `@crustjs/openapi`             | `crustjs/openapi`                                                              |
+| `@crustjs/skills`              | `crustjs/skills`                                                               |
+| `@crustjs/testing`             | `crustjs/testing`                                                              |
+| `@crustjs/testing/interactive` | `crustjs/testing/interactive` for apps, `@crustjs/prompts/testing` for prompts |
+| `@crustjs/crust`               | `@crustjs/cli`                                                                 |
+| `@crustjs/crust/metadata`      | `@crustjs/cli/metadata`                                                        |
+
+If you use [editor completion](/docs/modules/crust#editor-completion), change `$schema` in `package.json` to `./node_modules/@crustjs/cli/schema/package.json`. Keep `crustjs` and any npm aliases for it out of `crust.external`: the build must bundle the framework.
+
+### Split interactive tests
+
+Split mixed imports by what you're testing:
+
+```ts
+import { createPromptIO, encodeKey, renderPrompt } from "@crustjs/prompts/testing";
+import { runInteractive } from "crustjs/testing/interactive";
+```
+
+- [Whole CLI](/docs/modules/testing): `runInteractive`, `InteractiveRun` and `InteractiveKey` ship with `crustjs`. Remove any lookup of `@crustjs/testing/package.json` in your own project templates.
+- [Prompt only](/docs/modules/prompts#custom-prompts): the other three helpers and `Key`, `NamedKey`, `PromptTestIO` and `RenderedPrompt` ship with `@crustjs/prompts`. Install or update that package directly. These tests don't need `crustjs`.
+
+### Update styling and layout
 
 Import styles and `pipe` from [`@crustjs/style`](/docs/modules/style). A pipe applies its first function first, so **reverse the chain** to keep the same nesting:
 
@@ -56,8 +75,48 @@ Import styles and `pipe` from [`@crustjs/style`](/docs/modules/style). A pipe ap
 
 The `style` singleton, `createPlainStyle`, instance and chain types, and raw `open`/`close` pairs are gone. Call the style on the whole string instead of concatenating escape codes. Use `StyleFn` for theme slots. Bare named styles still work as functions and tagged templates.
 
+- [Format](/docs/modules/format) ([#943](https://github.com/chenxin-yan/crust/issues/943)): install `@crustjs/format` directly and move `stringWidth`, `padStart`, `padEnd`, `center` and `table` imports there. Replace `table(headers, rows, options)` with `table(rows, { columns, border: true })` to retain borders. Specify alignment per column.
+
+## Check behavior changes
+
+- TypeScript now checks every branch of a [typed `run()` input](/docs/api/crust#runapp-path-input-options) for extra keys, including inside `args` and `flags`.
+- If closing injected stdin fails, a successful invocation now reports a cleanup error and exits with code `1`.
+- Run [captures](/docs/modules/testing#captureoptions) that override `env` or `cwd` sequentially. An unrelated capture can't overlap an override, even if it sets none. You can still await captures inside `withEnv()`.
+- With `--json` and `.output()`, [fallback text on stderr](/docs/modules/extensions/json#behavior) is limited to 64 KiB of complete stdout writes. Use `stderr()` for diagnostics that must always appear.
+
+## If you're still on 0.8.0
+
+The following API changes shipped in 0.8.1, which `^0.8.0` already allows. If you can't upgrade yet, pin Core to exactly `0.8.0` and keep its matching packages locked. Older Config versions can silently lose stored defaults with a newer Core.
+
+### Move programmatic calls to imports
+
+Import the functions you use from `crustjs`. Pass the original app or context as the first argument, followed by the arguments you passed to the method.
+
+| Before                            | After                                                                        |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `app.run(path, input)`            | [`run(app, path, input)`](/docs/api/crust#runapp-path-input-options)         |
+| `app.at(path)`                    | [`at(app, path)`](/docs/api/crust#atapp-path)                                |
+| `context.runCommand(path, input)` | [`runCommand(context, path, input)`](/docs/api/types#command-action-context) |
+| `ctx.bindInput(input)`            | [`bindInput(ctx, input)`](/docs/guide/extensions#bind-values)                |
+| `ctx.bindText(input, options)`    | [`bindText(ctx, input, options)`](/docs/guide/extensions#bind-values)        |
+
+`app.execute()`, `app.snapshot()` and a bound handle's `handle.run()` stay on the object. If your action destructured `runCommand`, accept the whole action context instead.
+
+### Check custom Extensions
+
+Core ignores the return value of a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Call `bindDefaults` inside the hook instead:
+
+```diff
++import { bindDefaults } from "crustjs";
+
+-const configured = profile.defaults(() => ({ flags: { region: "eu" } }));
++const configured = profile.defaults((ctx) => bindDefaults(ctx, { flags: { region: "eu" } }));
+```
+
+Register each [Extension id](/docs/api/crust#extendextensions) only once per app. If you registered a second copy to override the first, keep only the configured copy. This applies across separate `.extend()` calls too.
+
 ## Rebuild and verify
 
 - Remove `crust.lazy` from `package.json`. Static imports now initialize at startup just as they do from source. [Move expensive action-only imports](/docs/guide/build-and-distribution#defer-work-until-a-command-runs) into the action with `await import()`.
 - If you use `search()`, check for [overlapping `crust.include` paths](/docs/modules/extensions/search#built-clis) under `search/`. Move them and update the matching `artifactPath()` calls.
-- Run `crust build` with validation enabled. Test the staged CLI with a stored setting and no overriding flag or environment variable. Check that the stored value wins over the built-in default. If you expose MCP tools, invoke one rather than just listing them.
+- Run your tests and `crust build` with validation enabled. Test the staged CLI with a stored setting and no overriding flag or environment variable. Check that the stored value wins over the built-in default. If you expose MCP tools, invoke one rather than just listing them.

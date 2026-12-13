@@ -50,23 +50,23 @@ This directory is its own pnpm workspace, so the alternatives stay out of the re
 
 Every command framework on npm with at least 500,000 weekly downloads on 2026-12-10 that can express the CLI below, at its `latest` version, pinned in `package.json`. A command framework routes subcommands and writes their help.
 
-| Fixture     | Packages                               | Weekly downloads |
-| ----------- | -------------------------------------- | ---------------: |
-| `commander` | `commander`                            |      825,836,389 |
-| `yargs`     | `yargs`                                |      417,641,136 |
-| `argparse`  | `argparse`                             |      403,923,479 |
-| `cac`       | `cac`                                  |       74,658,352 |
-| `citty`     | `citty`                                |       50,251,642 |
-| `brocli`    | `@drizzle-team/brocli`                 |       40,474,658 |
-| `oclif`     | `@oclif/core`                          |       18,468,421 |
-| `sade`      | `sade`                                 |       16,651,209 |
-| `clipanion` | `clipanion`, `typanion`                |        7,512,065 |
-| `stricli`   | `@stricli/core`                        |        1,929,882 |
-| `optique`   | `@optique/core`, `@optique/run`        |        1,478,311 |
-| `cleye`     | `cleye`                                |          823,188 |
-| `incur`     | `incur`                                |          760,118 |
-| `gunshi`    | `gunshi`                               |          555,215 |
-| `crust`     | `@crustjs/core`, `@crustjs/extensions` |           11,187 |
+| Fixture     | Packages                        | Weekly downloads |
+| ----------- | ------------------------------- | ---------------: |
+| `commander` | `commander`                     |      825,836,389 |
+| `yargs`     | `yargs`                         |      417,641,136 |
+| `argparse`  | `argparse`                      |      403,923,479 |
+| `cac`       | `cac`                           |       74,658,352 |
+| `citty`     | `citty`                         |       50,251,642 |
+| `brocli`    | `@drizzle-team/brocli`          |       40,474,658 |
+| `oclif`     | `@oclif/core`                   |       18,468,421 |
+| `sade`      | `sade`                          |       16,651,209 |
+| `clipanion` | `clipanion`, `typanion`         |        7,512,065 |
+| `stricli`   | `@stricli/core`                 |        1,929,882 |
+| `optique`   | `@optique/core`, `@optique/run` |        1,478,311 |
+| `cleye`     | `cleye`                         |          823,188 |
+| `incur`     | `incur`                         |          760,118 |
+| `gunshi`    | `gunshi`                        |          555,215 |
+| `crust`     | `crustjs`                       |           11,187 |
 
 Two more rows give the numbers a scale: `parseargs`, the same CLI with no framework (`node:util` `parseArgs` and a hand-written `switch` and help text), and in the startup tables the runtime starting an empty script.
 

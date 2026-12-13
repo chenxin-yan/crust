@@ -1,6 +1,6 @@
-import { Crust } from "@crustjs/core";
-import { json } from "@crustjs/extensions";
-import { defineApi } from "@crustjs/openapi";
+import { Crust } from "crustjs";
+import { json } from "crustjs/extensions";
+import { defineApi } from "crustjs/openapi";
 
 // [!code highlight:4]
 const api = defineApi({

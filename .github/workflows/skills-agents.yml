@@ -1,12 +1,12 @@
 name: Regenerate skills agents
 
 # Dependabot bumps the pinned `skills` package (.github/dependabot.yml). The agent list in
-# packages/skills/src/agents.generated.ts is generated from it, so this workflow regenerates the
+# packages/crustjs/src/skills/agents.generated.ts is generated from it, so this workflow regenerates the
 # list on Dependabot's pull request, which the generator's check would otherwise fail.
 on:
   pull_request:
     paths:
-      - packages/skills/package.json
+      - packages/crustjs/package.json
 
 permissions: {}
 
@@ -37,17 +37,17 @@ jobs:
       - uses: $/.github/actions/setup
 
       - name: Regenerate the agent list
-        run: pnpm --filter @crustjs/skills run generate:agents
+        run: pnpm --filter crustjs run generate:agents
 
       - name: Collect the result
         id: result
         run: |
-          file=packages/skills/src/agents.generated.ts
+          file=packages/crustjs/src/skills/agents.generated.ts
           if git diff --quiet -- "$file"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          version=$(node -p 'require("./packages/skills/package.json").devDependencies.skills')
+          version=$(node -p 'require("./packages/crustjs/package.json").devDependencies.skills')
           mkdir "$RUNNER_TEMP/out"
           cp "$file" "$RUNNER_TEMP/out/agents.generated.ts"
           # The lines above the table name the version and upstream's copyright: a changeset only
@@ -55,7 +55,7 @@ jobs:
           agents() { sed -n '/^export const AGENTS/,$p'; }
           if ! diff -q <(git show "HEAD:$file" | agents) <(agents < "$file") > /dev/null; then
             # shellcheck disable=SC2016 # the backticks are Markdown
-            printf -- '---\n"@crustjs/skills": patch\n---\n\nUpdate the agent list to `skills@%s`.\n' "$version" > "$RUNNER_TEMP/out/changeset.md"
+            printf -- '---\n"crustjs": patch\n---\n\nUpdate the agent list to `skills@%s`.\n' "$version" > "$RUNNER_TEMP/out/changeset.md"
           fi
           {
             echo "changed=true"
@@ -102,14 +102,14 @@ jobs:
         run: |
           # The other job ran the new package, so its output is data: two files by name, nothing else.
           case "$VERSION" in *[!0-9A-Za-z.+-]*|"") echo "unexpected version"; exit 1 ;; esac
-          cp "$RUNNER_TEMP/in/agents.generated.ts" packages/skills/src/agents.generated.ts
+          cp "$RUNNER_TEMP/in/agents.generated.ts" packages/crustjs/src/skills/agents.generated.ts
           # One note per pull request, so a later bump does not overwrite an unreleased one.
           if [ -f "$RUNNER_TEMP/in/changeset.md" ]; then
             cp "$RUNNER_TEMP/in/changeset.md" ".changeset/skills-agents-$PR.md"
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add packages/skills/src/agents.generated.ts .changeset
+          git add packages/crustjs/src/skills/agents.generated.ts .changeset
           # `[dependabot skip]` lets Dependabot keep rebasing the pull request after this commit.
           git commit -m "chore(skills): regenerate the agent list for skills@$VERSION [dependabot skip]"
           # Fails if the branch moved since the list was generated; the next run handles the new head.

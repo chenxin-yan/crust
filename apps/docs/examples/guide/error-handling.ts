@@ -1,4 +1,4 @@
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 
 //#region validation
 export const declared = new Crust("greet")
@@ -14,7 +14,7 @@ export const declared = new Crust("greet")
 //#endregion
 
 //#region cleanup
-import { defineContext } from "@crustjs/core";
+import { defineContext } from "crustjs";
 
 const database = defineContext("database").setup(({ stderr }) => ({
 	// [!code highlight:2]
@@ -96,7 +96,7 @@ export const search = new Crust("search")
 //#endregion
 
 //#region debug
-import { defineExtension } from "@crustjs/core";
+import { defineExtension } from "crustjs";
 
 export const debug = defineExtension("acme:debug")
 	.flags({ debug: { type: "boolean", description: "Print errors with their stack and causes" } })
@@ -136,7 +136,7 @@ const traced = new Crust("app").extend(debug).action(async () => {
 //#endregion
 
 //#region quiet
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 // [!code highlight:10]
 const quiet = defineContext("quiet")

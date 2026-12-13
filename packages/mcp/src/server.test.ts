@@ -2,16 +2,20 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { completion } from "@crustjs/completion";
-import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "@crustjs/core";
-import type { AnyCrust, RunOutcome } from "@crustjs/core";
-import { json, nextSteps, schema } from "@crustjs/extensions";
-import { defineApi } from "@crustjs/openapi";
 import type { JsonObject } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "crustjs";
+import type { AnyCrust, RunOutcome } from "crustjs";
+import { completion } from "crustjs/completion";
+import { json, nextSteps, schema } from "crustjs/extensions";
+import { defineApi } from "crustjs/openapi";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { acmeApi, requestBodySchema, userSchema } from "../../openapi/tests/fixtures/consumers.ts";
+import {
+	acmeApi,
+	requestBodySchema,
+	userSchema,
+} from "../../crustjs/tests/openapi/fixtures/consumers.ts";
 import { defined } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";

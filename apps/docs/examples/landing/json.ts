@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { json, schema, search } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { json, schema, search } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
 	// [!code highlight]

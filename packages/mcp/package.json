@@ -47,15 +47,12 @@
 		"@modelcontextprotocol/server": "^2.4.0"
 	},
 	"devDependencies": {
-		"@crustjs/completion": "workspace:*",
-		"@crustjs/core": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
-		"@crustjs/openapi": "workspace:*",
 		"@modelcontextprotocol/client": "catalog:",
+		"crustjs": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "workspace:^",
+		"crustjs": "workspace:^",
 		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {

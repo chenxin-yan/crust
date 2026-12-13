@@ -13,20 +13,18 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { run } from "@crustjs/core";
-import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
+import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";
+import { run } from "crustjs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import corePackage from "../../core/package.json";
 import crustPackage from "../../crust/package.json";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
-import extensionsPackage from "../../extensions/package.json";
-import testingPackage from "../../testing/package.json";
+import frameworkPackage from "../../crustjs/package.json";
 import packageJson from "../package.json";
 import { app } from "../src/index.ts";
 import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";
@@ -80,6 +78,7 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 	const pkg = jsonObject(parseJsonText(text));
 	expect(text).toBe(`${JSON.stringify(pkg, null, "\t")}\n`);
 	expect(pkg).toMatchObject({
+		$schema: "./node_modules/@crustjs/cli/schema/package.json",
 		name,
 		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
 		private: true,
@@ -92,17 +91,13 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
 			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
 		},
-		dependencies: {
-			"@crustjs/core": `^${corePackage.version}`,
-			"@crustjs/extensions": `^${extensionsPackage.version}`,
-		},
 		devDependencies: {
-			"@crustjs/crust": `^${crustPackage.version}`,
-			"@crustjs/testing": `^${testingPackage.version}`,
+			"@crustjs/cli": `^${crustPackage.version}`,
 			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
 		},
-		engines: { [runtime]: jsonString(corePackage, "engines", runtime) },
+		engines: { [runtime]: jsonString(frameworkPackage, "engines", runtime) },
 	});
+	expect(pkg.dependencies).toEqual({ crustjs: `^${frameworkPackage.version}` });
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
 	const devDependencies = jsonObject(pkg, "devDependencies");

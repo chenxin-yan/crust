@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
@@ -37,8 +38,8 @@ describe.skipIf(!which("bun") || !which("npm"))("Bun runtime package", everyHost
 	const npmConsumer = join(root, "npm-consumer");
 	const bunConsumer = join(root, "bun-consumer");
 	const elsewhere = join(root, "elsewhere");
-	const coreDist = resolve(import.meta.dirname, "../../core/dist/index.js");
-	const extensionsDist = resolve(import.meta.dirname, "../../extensions/dist/index.js");
+	const coreDist = fileURLToPath(import.meta.resolve("crustjs"));
+	const extensionsDist = fileURLToPath(import.meta.resolve("crustjs/extensions"));
 
 	let buildOutput: string;
 	// Read while the project exists, before anything but the build has run.

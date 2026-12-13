@@ -1,5 +1,5 @@
-import { completion } from "@crustjs/completion";
-import { Crust, defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "crustjs";
+import { completion } from "crustjs/completion";
 
 async function branches(): Promise<Array<string>> {
 	return ["main", "next", "release"];

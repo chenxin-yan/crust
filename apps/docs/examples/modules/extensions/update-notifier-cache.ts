@@ -1,5 +1,5 @@
-import { updateNotifier } from "@crustjs/extensions";
-import type { UpdateNotifierCacheAdapter, UpdateNotifierState } from "@crustjs/extensions";
+import { updateNotifier } from "crustjs/extensions";
+import type { UpdateNotifierCacheAdapter, UpdateNotifierState } from "crustjs/extensions";
 
 let state: UpdateNotifierState | undefined;
 const adapter: UpdateNotifierCacheAdapter = {

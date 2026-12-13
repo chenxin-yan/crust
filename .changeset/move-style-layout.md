@@ -1,7 +1,7 @@
 ---
 "@crustjs/style": minor
-"@crustjs/extensions": patch
-"@crustjs/crust": patch
+"crustjs": patch
+"@crustjs/cli": patch
 "@crustjs/progress": patch
 "@crustjs/prompts": patch
 ---

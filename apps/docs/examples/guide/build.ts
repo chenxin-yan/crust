@@ -1,5 +1,5 @@
 //#region runtime-secret
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const cli = new Crust("my-cli").action(({ stdout }) => {
 	// [!code highlight]

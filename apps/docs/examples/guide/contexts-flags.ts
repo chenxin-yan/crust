@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { Crust, defineCommand, defineContext } from "crustjs";
 
 const api = defineContext("api")
 	.flags({ "api-url": { type: "string", default: "https://api.example.com" } }) // [!code highlight]

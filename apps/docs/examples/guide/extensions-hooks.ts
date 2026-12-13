@@ -1,4 +1,4 @@
-import { run, Crust, defineExtension } from "@crustjs/core";
+import { run, Crust, defineExtension } from "crustjs";
 
 export const outcomes = defineExtension("acme:outcomes")
 	.flags({ skip: { type: "boolean" } })

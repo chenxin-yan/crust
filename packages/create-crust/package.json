@@ -45,14 +45,12 @@
 		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/core": "workspace:*",
+		"@crustjs/cli": "workspace:*",
 		"@crustjs/create": "workspace:*",
-		"@crustjs/crust": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
 		"@crustjs/progress": "workspace:*",
 		"@crustjs/prompts": "workspace:*",
-		"@crustjs/testing": "workspace:*",
-		"@crustjs/utils": "workspace:*"
+		"@crustjs/utils": "workspace:*",
+		"crustjs": "workspace:*"
 	},
 	"devDependencies": {
 		"vite-plus": "catalog:"

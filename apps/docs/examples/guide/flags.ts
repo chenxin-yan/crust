@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	.flags({ color: { type: "boolean" }, port: { type: "number" } })

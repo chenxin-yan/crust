@@ -3,18 +3,18 @@
 //     gzipped: the cost of importing that entry;
 //   - small fixture apps (scripts/package-size-fixtures/) bundled the same way against the
 //     measured tree: the cost of typical usage.
-// CLI packages (with a bin field) are excluded: nobody imports them.
+// Include the CLI's programmatic exports, not the executable.
 // Usage: bun scripts/package-size-report.mjs compare <base checkout> <head checkout>
 // It prints the report area scripts/perf-report.ts renders.
 // @ts-check
 import {
-	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -25,43 +25,63 @@ import { gzipSync } from "node:zlib";
  * @property {string} name
  * @property {string} [version]
  * @property {boolean} [private]
- * @property {unknown} [bin]
  * @property {Record<string, unknown>} [exports]
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [peerDependencies]
  */
 
-/**
- * @typedef {object} PackageSizes
- * @property {Record<string, number>} [entries]
- * @property {Record<string, number>} [consumers]
- */
-
+/** @typedef {{ name: string; bytes: number; fixture?: string }} Size */
 /** @typedef {{ name: string; file: string; define?: Record<string, string> }} ConsumerFixture */
 
 const [mode, baseRoot, headRoot] = process.argv.slice(2);
 
+// Match whole public entries, not package prefixes: standalone libraries keep their names.
+const movedEntries = new Map([
+	["@crustjs/core", "crustjs"],
+	["@crustjs/core/tooling", "crustjs/tooling"],
+	["@crustjs/completion", "crustjs/completion"],
+	["@crustjs/config", "crustjs/config"],
+	["@crustjs/env", "crustjs/env"],
+	["@crustjs/extensions", "crustjs/extensions"],
+	["@crustjs/extensions/prompts", "crustjs/extensions/prompts"],
+	["@crustjs/man", "crustjs/man"],
+	["@crustjs/openapi", "crustjs/openapi"],
+	["@crustjs/skills", "crustjs/skills"],
+	["@crustjs/testing", "crustjs/testing"],
+	["@crustjs/testing/interactive", "crustjs/testing/interactive"],
+	["@crustjs/crust", "@crustjs/cli"],
+	["@crustjs/crust/metadata", "@crustjs/cli/metadata"],
+]);
+
 const fixturesDir = join(import.meta.dirname, "package-size-fixtures");
 const finishedBuildDefine = { __CRUST_BUILT__: "true" };
-// Consumer fixtures per package. Packages absent from the measured tree are
-// simply never visited, so older base refs need no fixture support. They are
-// unchecked .mjs because Bun bundles them against the measured tree, which may
-// be an older release than the @crustjs/core scripts/ type-checks against.
+// Fixtures use the 0.9 spelling. Each checkout supplies its own import paths and dist.
 /** @type {Record<string, ConsumerFixture[]>} */
 const consumerFixtures = {
-	"@crustjs/config": [{ name: "one-setting", file: "config-one-setting.mjs" }],
-	"@crustjs/core": [
+	crustjs: [
 		{ name: "cli", file: "core-cli.mjs", define: finishedBuildDefine },
 		{ name: "error-only", file: "core-error-only.mjs" },
-		{ name: "tooling-docs", file: "core-tooling-docs.mjs" },
 	],
-	"@crustjs/extensions": [
+	"crustjs/tooling": [{ name: "tooling-docs", file: "core-tooling-docs.mjs" }],
+	"crustjs/completion": [{ name: "shell", file: "completion.mjs", define: finishedBuildDefine }],
+	"crustjs/config": [{ name: "one-setting", file: "config-one-setting.mjs" }],
+	"crustjs/env": [{ name: "one-variable", file: "env-one-variable.mjs" }],
+	"crustjs/extensions": [
 		{ name: "help-only", file: "extensions-help-only.mjs" },
 		{ name: "help-version", file: "extensions-help-version.mjs", define: finishedBuildDefine },
 		{ name: "telemetry", file: "extensions-telemetry.mjs" },
 	],
-	"@crustjs/store": [{ name: "one-field", file: "store-one-field.mjs" }],
+	"crustjs/extensions/prompts": [{ name: "prompts", file: "extensions-prompts.mjs" }],
+	"crustjs/man": [{ name: "manual", file: "man.mjs", define: finishedBuildDefine }],
+	"crustjs/openapi": [{ name: "api", file: "openapi.mjs" }],
+	"crustjs/skills": [{ name: "skills", file: "skills.mjs", define: finishedBuildDefine }],
+	"crustjs/testing": [{ name: "capture", file: "testing-capture.mjs" }],
+	"crustjs/testing/interactive": [{ name: "run-interactive", file: "testing-interactive.mjs" }],
+	"@crustjs/cli": [{ name: "build", file: "cli-build.mjs" }],
+	"@crustjs/cli/metadata": [{ name: "backend", file: "cli-metadata.mjs" }],
 	"@crustjs/format": [{ name: "string-width", file: "style-string-width.mjs" }],
+	"@crustjs/prompts/testing": [{ name: "prompt-io", file: "prompts-testing.mjs" }],
+	"@crustjs/store": [{ name: "one-field", file: "store-one-field.mjs" }],
 };
 
 /** @type {(dir: string) => PackageManifest} */
@@ -85,10 +105,6 @@ function packageDirs(root) {
 	}
 	return out;
 }
-
-// Publishable subset of packageDirs() pairs.
-/** @type {(packages: Array<[string, PackageManifest]>) => Array<[string, PackageManifest]>} */
-const publishable = (packages) => packages.filter(([, pkg]) => !pkg.private && !pkg.bin);
 
 /**
  * @param {string} entrypoint
@@ -114,55 +130,84 @@ async function gzippedBundle(entrypoint, external, define = {}, label) {
 	return size;
 }
 
-// Peers are provided by the consumer and measured in their own row;
-// inlining them would double-count and make this row churn on their PRs.
-/** @type {(pkg: PackageManifest) => string[]} */
-const peers = (pkg) => Object.keys(pkg.peerDependencies ?? {});
-
 /**
  * @param {string} consumerRoot
- * @param {PackageManifest} pkg
+ * @param {Array<[string, PackageManifest]>} packages
  */
-async function bundleEntries(consumerRoot, pkg) {
-	/** @type {Record<string, number>} */
-	const entries = {};
-	for (const entry of Object.keys(pkg.exports ?? {})) {
-		const name = `${pkg.name}${entry.slice(1)}`;
-		const file = Bun.resolveSync(name, consumerRoot);
-		if (/\.(js|mjs|cjs)$/.test(file)) {
-			entries[entry] = await gzippedBundle(file, peers(pkg), undefined, name);
+async function bundleEntries(consumerRoot, packages) {
+	/** @type {Map<string, Size & { external: string[]; label: string }>} */
+	const entries = new Map();
+	for (const [, pkg] of packages) {
+		if (pkg.private) {
+			continue;
+		}
+		for (const entry of Object.keys(pkg.exports ?? {})) {
+			const specifier = `${pkg.name}${entry.slice(1)}`;
+			const file = Bun.resolveSync(specifier, consumerRoot);
+			if (!/\.(js|mjs|cjs)$/.test(file)) {
+				continue;
+			}
+			const key = movedEntries.get(specifier) ?? specifier;
+			if (entries.has(key)) {
+				throw new Error(`Multiple entries map to ${key}`);
+			}
+			// Core is internal to the consolidated framework. Bundle it on the old
+			// side too, but leave unrelated peers to the consumer as before.
+			const external = Object.keys(pkg.peerDependencies ?? {}).filter(
+				(peer) => !(peer === "@crustjs/core" && key.startsWith("crustjs/")),
+			);
+			const bytes = await gzippedBundle(file, external, undefined, specifier);
+			// Keep legacy fixture labels for old vs old reports.
+			const label = key === specifier ? key : pkg.name;
+			entries.set(key, { name: specifier, bytes, external, label });
 		}
 	}
 	return entries;
 }
 
-// Gzipped size of each consumer fixture for pkg. consumerRoot is a directory
-// whose node_modules resolves pkg.name to the measured tree's artifacts, so
-// measuring base never picks up head's dist by accident.
 /**
  * @param {string} consumerRoot
- * @param {PackageManifest} pkg
+ * @param {Awaited<ReturnType<typeof bundleEntries>>} entries
  */
-async function bundleConsumers(consumerRoot, pkg) {
-	/** @type {Record<string, number>} */
-	const consumers = {};
-	for (const { name, file, define } of consumerFixtures[pkg.name] ?? []) {
-		const entry = join(consumerRoot, file);
-		copyFileSync(join(fixturesDir, file), entry);
-		consumers[name] = await gzippedBundle(
-			entry,
-			peers(pkg),
-			define,
-			`${pkg.name} consumer ${name}`,
-		);
+async function bundleConsumers(consumerRoot, entries) {
+	// Only these consumers moved, not the entire style or interactive entry.
+	const imports = new Map(entries);
+	const style = entries.get("@crustjs/style");
+	if (style && !entries.has("@crustjs/format")) {
+		imports.set("@crustjs/format", style);
+	}
+	const interactive = entries.get("crustjs/testing/interactive");
+	if (
+		interactive?.name === "@crustjs/testing/interactive" &&
+		!entries.has("@crustjs/prompts/testing")
+	) {
+		imports.set("@crustjs/prompts/testing", interactive);
+	}
+	/** @type {Map<string, Size>} */
+	const consumers = new Map();
+	for (const [key, fixtures] of Object.entries(consumerFixtures)) {
+		const target = imports.get(key);
+		if (!target) {
+			continue;
+		}
+		for (const { name, file, define } of fixtures) {
+			const entry = join(consumerRoot, file);
+			let source = readFileSync(join(fixturesDir, file), "utf8");
+			for (const [path, { name: specifier }] of imports) {
+				if (path !== specifier) {
+					source = source.replaceAll(`from "${path}"`, `from "${specifier}"`);
+				}
+			}
+			writeFileSync(entry, source);
+			const bytes = await gzippedBundle(entry, target.external, define, file);
+			consumers.set(file, { name: target.label, fixture: name, bytes });
+		}
 	}
 	return consumers;
 }
 
 /** @param {string} root */
 async function measure(root) {
-	/** @type {Record<string, PackageSizes>} */
-	const out = {};
 	const all = packageDirs(root);
 	// Consumer root: node_modules symlinks to this tree's package dirs. Bun
 	// resolves through the symlink, so transitive workspace deps come from each
@@ -174,16 +219,12 @@ async function measure(root) {
 			mkdirSync(dirname(link), { recursive: true });
 			symlinkSync(resolve(pkgDir), link);
 		}
-		for (const [, pkg] of publishable(all)) {
-			out[pkg.name] = {
-				entries: await bundleEntries(consumerRoot, pkg),
-				consumers: await bundleConsumers(consumerRoot, pkg),
-			};
-		}
+		const entries = await bundleEntries(consumerRoot, all);
+		const consumers = await bundleConsumers(consumerRoot, entries);
+		return { entries, consumers };
 	} finally {
 		rmSync(consumerRoot, { recursive: true, force: true });
 	}
-	return out;
 }
 
 if (mode !== "compare" || baseRoot === undefined || headRoot === undefined) {
@@ -193,26 +234,27 @@ if (mode !== "compare" || baseRoot === undefined || headRoot === undefined) {
 const [base, head] = [await measure(baseRoot), await measure(headRoot)];
 /** @type {Array<import("./perf-report.ts").Measurement>} */
 const rows = [];
-// Every entry point and fixture either of them has: one the PR removes keeps its row.
-/** @type {(key: "entries" | "consumers", group: string, title: (name: string, key: string) => string) => void} */
-const list = (key, group, title) => {
-	for (const name of [...new Set([...Object.keys(base), ...Object.keys(head)])].toSorted()) {
-		const [before, after] = [base[name]?.[key] ?? {}, head[name]?.[key] ?? {}];
-		for (const measured of [
-			...new Set([...Object.keys(before), ...Object.keys(after)]),
-		].toSorted()) {
-			rows.push({
-				name: title(name, measured),
-				group,
-				unit: "bytes",
-				base: before[measured],
-				pr: after[measured],
-			});
-		}
+// Match by migrated entry or fixture file, but label rows as imported in the head.
+/**
+ * @param {Map<string, Size>} before
+ * @param {Map<string, Size>} after
+ * @param {string} group
+ */
+function list(before, after, group) {
+	const both = new Map([...before, ...after]);
+	const sorted = [...both].toSorted((a, b) => a[1].name.localeCompare(b[1].name));
+	for (const [key, { name, fixture }] of sorted) {
+		rows.push({
+			name: fixture ? `\`${name}\` ${fixture} fixture` : `\`${name}\``,
+			group,
+			unit: "bytes",
+			base: before.get(key)?.bytes,
+			pr: after.get(key)?.bytes,
+		});
 	}
-};
-list("entries", "Package entry points · gzip", (name, entry) => `\`${name}${entry.slice(1)}\``);
-list("consumers", "Example apps · gzip", (name, fixture) => `\`${name}\` ${fixture} fixture`);
+}
+list(base.entries, head.entries, "Package entry points · gzip");
+list(base.consumers, head.consumers, "Example apps · gzip");
 /** @type {import("./perf-report.ts").ReportArea} */
 const area = {
 	title: "Bundle size",

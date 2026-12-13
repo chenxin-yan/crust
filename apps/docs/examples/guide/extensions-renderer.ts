@@ -1,4 +1,4 @@
-import { run, Crust, defineExtension } from "@crustjs/core";
+import { run, Crust, defineExtension } from "crustjs";
 
 export const quiet = defineExtension("acme:quiet")
 	.flags({ quiet: { type: "boolean" } })

@@ -1,22 +1,40 @@
 ---
 title: "Overview"
-description: Crust packages for authoring, distributing, and supporting CLI applications.
+description: Framework imports, build tooling, integrations and standalone libraries for CLI applications.
 ---
 
-Install [`@crustjs/core`](/docs/modules/core) and the capabilities your application needs. The framework spine packages share one version and are released together.
+## Framework and build CLI
 
-## Framework spine
+Install `crustjs` once. Add `@crustjs/cli` as a dev dependency when you want to [build and publish](/docs/guide/build-and-distribution) your CLI.
+
+```npm
+npm install crustjs
+npm install -D @crustjs/cli
+```
+
+These two packages and the [project initializer](/docs/quick-start) (`create-crust`) share one version and are released together.
 
 <PackageTable group="spine" />
 
-## Framework add-ons
+## Framework modules
 
-These packages require `@crustjs/core` as a peer and are versioned independently.
+Import these modules from `crustjs` without installing any additional packages. For example:
 
-<PackageTable group="add-on" />
+```ts
+import { Crust } from "crustjs";
+import { help, json } from "crustjs/extensions";
+```
+
+<PackageTable group="module" />
+
+## Integrations
+
+Install these separately. They require `crustjs` as a peer and are versioned independently.
+
+<PackageTable group="integration" />
 
 ## Standalone libraries
 
-These packages do not require `@crustjs/core`.
+These packages work without `crustjs` and are versioned independently. Declare each library you import directly, even if the framework already depends on it.
 
 <PackageTable group="standalone" />

@@ -1,4 +1,4 @@
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { captureExecute } from "@crustjs/testing";
+import { captureExecute } from "crustjs/testing";
 
 import { app } from "./app.ts";
 

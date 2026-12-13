@@ -97,7 +97,7 @@ Undeclared keys in the file are omitted from `read()`. Unlocked stores write onl
 
 ## A file of your own
 
-For packages that own their entire file format and validation (such as `@crustjs/config` and `@crustjs/auth`), `@crustjs/store/file` provides `lockedFile()` (under `fileLock()`) and `strictFile()` (under [`strictLock()`](#strict-lock) with `timeoutMs`), sharing the same naming, queueing, locking, and atomic writes without field definitions.
+For modules that own their entire file format and validation (such as `crustjs/config` and `@crustjs/auth`), `@crustjs/store/file` provides `lockedFile()` (under `fileLock()`) and `strictFile()` (under [`strictLock()`](#strict-lock) with `timeoutMs`), sharing the same naming, queueing, locking, and atomic writes without field definitions.
 
 <include lang="ts">../../../examples/modules/store.ts#file</include>
 

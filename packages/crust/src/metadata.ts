@@ -1,4 +1,4 @@
-// @crustjs/crust/metadata: what a scaffolder needs from this Crust, without its build pipeline.
+// @crustjs/cli/metadata: what a scaffolder needs from this Crust, without its build pipeline.
 import validateNpmPackageName from "validate-npm-package-name";
 
 import { devDependencies } from "../package.json" with { type: "json" };

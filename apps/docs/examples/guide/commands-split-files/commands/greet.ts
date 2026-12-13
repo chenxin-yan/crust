@@ -1,4 +1,4 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export const greetCommand = defineCommand("greet", { description: "Greet someone" }, (command) =>
 	command

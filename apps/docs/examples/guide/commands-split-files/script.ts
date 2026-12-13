@@ -1,4 +1,4 @@
-import { run } from "@crustjs/core";
+import { run } from "crustjs";
 
 import { app } from "./app.ts";
 import { greetCommand } from "./commands/greet.ts";

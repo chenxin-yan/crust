@@ -27,10 +27,16 @@ export default defineConfig({
 		// else, so the library bundles the workspace packages' code, acorn,
 		// validate-npm-package-name and verkit.
 		// Declarations stay external, so the re-exported `BuildReport` is
-		// `@crustjs/core`'s own type rather than a bundled copy. package.json
-		// declares core as the peer that resolves those types.
+		// `crustjs`'s own type rather than a bundled copy. package.json
+		// declares crustjs as the peer that resolves those types.
 		deps: {
-			alwaysBundle: [/^@crustjs\//, /^acorn$/, /^validate-npm-package-name$/, /^verkit$/],
+			alwaysBundle: [
+				/^crustjs(?:\/|$)/,
+				/^@crustjs\//,
+				/^acorn$/,
+				/^validate-npm-package-name$/,
+				/^verkit$/,
+			],
 			// An empty list, not omitted: tsdown falls back to the JS list otherwise.
 			dts: { alwaysBundle: [] },
 		},

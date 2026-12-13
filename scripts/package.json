@@ -9,25 +9,17 @@
 	},
 	"devDependencies": {
 		"@crustjs/auth": "workspace:*",
-		"@crustjs/completion": "workspace:*",
-		"@crustjs/config": "workspace:*",
-		"@crustjs/core": "workspace:*",
+		"@crustjs/cli": "workspace:*",
 		"@crustjs/create": "workspace:*",
-		"@crustjs/crust": "workspace:*",
 		"@crustjs/effect": "workspace:*",
-		"@crustjs/env": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
 		"@crustjs/format": "workspace:*",
-		"@crustjs/man": "workspace:*",
 		"@crustjs/mcp": "workspace:*",
-		"@crustjs/openapi": "workspace:*",
 		"@crustjs/progress": "workspace:*",
 		"@crustjs/prompts": "workspace:*",
-		"@crustjs/skills": "workspace:*",
 		"@crustjs/store": "workspace:*",
 		"@crustjs/style": "workspace:*",
-		"@crustjs/testing": "workspace:*",
 		"@crustjs/utils": "workspace:*",
+		"crustjs": "workspace:*",
 		"vite-plus": "catalog:"
 	}
 }

@@ -1,8 +1,8 @@
-import { completion } from "@crustjs/completion";
-import { Crust } from "@crustjs/core";
-import { didYouMean, help, json, updateNotifier, version } from "@crustjs/extensions";
-import { man } from "@crustjs/man";
-import { skills } from "@crustjs/skills";
+import { Crust } from "crustjs";
+import { completion } from "crustjs/completion";
+import { didYouMean, help, json, updateNotifier, version } from "crustjs/extensions";
+import { man } from "crustjs/man";
+import { skills } from "crustjs/skills";
 
 // Named imports, so the build embeds these fields and not the whole package.json.
 import { description, name, version as currentVersion } from "../package.json";

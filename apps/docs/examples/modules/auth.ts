@@ -11,9 +11,9 @@ import {
 	startDeviceFlow,
 } from "@crustjs/auth/oauth";
 import type { AccessToken } from "@crustjs/auth/oauth";
-import { defineCommand } from "@crustjs/core";
-import { bearerAuth, defineApi } from "@crustjs/openapi";
-import type { BearerCredential } from "@crustjs/openapi";
+import { defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
+import type { BearerCredential } from "crustjs/openapi";
 
 //#region client
 const auth = createAuth({

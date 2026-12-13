@@ -1,31 +1,14 @@
 import { spawnSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "../src/build.ts";
-import { requireTool } from "./helpers.ts";
+import { linkFramework, requireTool } from "./helpers.ts";
 
-const packageDir = (name: string) => {
-	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
-	while (!existsSync(join(dir, "package.json"))) {
-		dir = dirname(dir);
-	}
-	return dir;
-};
 const bun = which("bun");
 const node = which("node");
 
@@ -35,15 +18,15 @@ const treeLines = (logged: ReadonlyArray<string>) =>
 	);
 
 const command = (name: string, output = name) =>
-	`import { defineCommand } from "@crustjs/core";\nexport const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.flags({ "${output}-only": { type: "boolean" } }).action(({ stdout }) => stdout("${output}")));\n`;
+	`import { defineCommand } from "crustjs";\nexport const ${name} = defineCommand("${name}", { description: "Run ${name}" }, (c) => c.flags({ "${output}-only": { type: "boolean" } }).action(({ stdout }) => stdout("${output}")));\n`;
 
 /** A module that exports a `list` command, which prints `group`. */
 const listModule = (group: string) =>
-	`import { defineCommand } from "@crustjs/core";\nexport const list = defineCommand("list", { description: "List ${group}" }, (c) => c.action(({ stdout }) => stdout("${group}")));\n`;
+	`import { defineCommand } from "crustjs";\nexport const list = defineCommand("list", { description: "List ${group}" }, (c) => c.action(({ stdout }) => stdout("${group}")));\n`;
 
 /** A module that exports the command `name`, parent of the `list` in `<name>-list.ts`. */
 const groupModule = (name: string, more = "") =>
-	`import { defineCommand } from "@crustjs/core";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
+	`import { defineCommand } from "crustjs";\nimport { list } from "./${name}-list.ts";\nexport const ${name} = defineCommand("${name}", { description: "Manage ${name}" }, (c) => c.add(list)${more});\n`;
 
 /** Runs a bundle without colour. */
 const runBundle = (runtime: "bun" | "node", bundle: string, ...args: Array<string>) => {
@@ -66,8 +49,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 	const project = (name: string, files: Record<string, string>): string => {
 		const dir = join(tmpDir, name);
-		mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
-		symlinkSync(packageDir("@crustjs/core"), join(dir, "node_modules", "@crustjs", "core"), "dir");
+		linkFramework(dir);
 		for (const [file, content] of Object.entries(files)) {
 			mkdirSync(dirname(join(dir, file)), { recursive: true });
 			writeFileSync(join(dir, file), content);
@@ -93,15 +75,15 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			// In the project, though its name starts with two dots.
 			"..dots.ts": command("dots"),
 			"group.ts":
-				'import { defineCommand } from "@crustjs/core";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
+				'import { defineCommand } from "crustjs";\nexport const group = defineCommand("group", { description: "Group" }, (c) => c.command("info", {}, (i) => i.action(({ stdout }) => stdout("info"))));\n',
 			"hello.ts": command("hello"),
 			"barrel.ts": 'export { hello } from "./hello.ts";\n',
 			"node_modules/fake-ext/package.json":
 				'{ "name": "fake-ext", "version": "1.0.0", "type": "module", "main": "index.js" }',
 			"node_modules/fake-ext/index.js":
-				'import { defineCommand, defineExtension } from "@crustjs/core";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {})))).add(defineCommand("__internal", { hidden: true }, (c) => c.action(() => {})));\n',
+				'import { defineCommand, defineExtension } from "crustjs";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {})))).add(defineCommand("__internal", { hidden: true }, (c) => c.action(() => {})));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { dots } from "./..dots.ts";\nimport { hello } from "./barrel.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "@crustjs/core";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, dots, hello, hello.as("hi")).command("inline", {}, (c) => c.action(() => {})).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
+				'import { Crust } from "crustjs";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { dots } from "./..dots.ts";\nimport { hello } from "./barrel.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "crustjs";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, dots, hello, hello.as("hi")).command("inline", {}, (c) => c.action(() => {})).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -135,13 +117,9 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"on-bun.ts": command("hello", "bun"),
 			"on-node.ts": command("hello", "node"),
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { completion } from "@crustjs/completion";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).extend(completion({version:"1.0.0"})).add(hello).execute();\n',
+				'import { Crust } from "crustjs";\nimport { completion } from "crustjs/completion";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).extend(completion({version:"1.0.0"})).add(hello).execute();\n',
 		});
-		symlinkSync(
-			packageDir("@crustjs/completion"),
-			join(dir, "node_modules", "@crustjs", "completion"),
-			"dir",
-		);
+
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
 		expect(treeLines(logged)).toEqual([
@@ -190,9 +168,9 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"release.ts":
 				'if (typeof __RELEASE__ === "undefined") process.exit(1);\nexport const release = __RELEASE__;\n',
 			"hello.ts":
-				'import { defineCommand } from "@crustjs/core";\nimport { release } from "./release.ts";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(release)));\n',
+				'import { defineCommand } from "crustjs";\nimport { release } from "./release.ts";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(release)));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { hello } from "./hello.ts";\nawait new Crust("stableapp", { description: "Stable" }).add(hello).execute();\n',
+				'import { Crust } from "crustjs";\nimport { hello } from "./hello.ts";\nawait new Crust("stableapp", { description: "Stable" }).add(hello).execute();\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -229,9 +207,9 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 				"} };\n",
 			"config.ts": 'export const NAME = "original";\n',
 			"named.ts":
-				'import { defineCommand } from "@crustjs/core";\nimport { NAME } from "./config.ts";\nimport { greeting } from "./virtual.ts";\nexport const named = defineCommand(NAME, {}, (c) => c.action(({ stdout }) => stdout(greeting)));\n',
+				'import { defineCommand } from "crustjs";\nimport { NAME } from "./config.ts";\nimport { greeting } from "./virtual.ts";\nexport const named = defineCommand(NAME, {}, (c) => c.action(({ stdout }) => stdout(greeting)));\n',
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { named } from "./named.ts";\nawait new Crust("pluginapp", {}).add(named).execute();\n',
+				'import { Crust } from "crustjs";\nimport { named } from "./named.ts";\nawait new Crust("pluginapp", {}).add(named).execute();\n',
 		});
 		await build({ cwd: dir, typecheck: false, onLog: () => {} });
 		expect(
@@ -249,17 +227,10 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 					bin: { ship: "cli.ts" },
 					crust: { runtime: "bun", artifact: "package" },
 				}),
-				"cli.ts": `import { Crust } from "@crustjs/core";
-${kind === "man" ? 'import { man } from "@crustjs/man";' : ""}
+				"cli.ts": `import { Crust } from "crustjs";
+${kind === "man" ? 'import { man } from "crustjs/man";' : ""}
 await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}).execute();`,
 			});
-			if (kind === "man") {
-				symlinkSync(
-					packageDir("@crustjs/man"),
-					join(dir, "node_modules", "@crustjs", "man"),
-					"dir",
-				);
-			}
 			await build({ cwd: dir, typecheck: false, onLog: () => {} });
 			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
 			expect(text.includes("WeakRef")).toBe(false);
@@ -275,8 +246,8 @@ await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" :
 				bin: { ship: "cli.ts" },
 				crust: { runtime: "bun", artifact: "package" },
 			}),
-			"cli.ts": `import { Crust, run } from "@crustjs/core";
-import { completion } from "@crustjs/completion";
+			"cli.ts": `import { Crust, run } from "crustjs";
+import { completion } from "crustjs/completion";
 const inner = new Crust("ship", {version: "2.0.0"}).extend(completion());
 await new Crust("ship", {version: "1.0.0"})
   .extend(completion({command: "shell"}))
@@ -286,11 +257,7 @@ await new Crust("ship", {version: "1.0.0"})
     if (result.status === "completed") stdout(result.result);
   }).execute();`,
 		});
-		symlinkSync(
-			packageDir("@crustjs/completion"),
-			join(dir, "node_modules", "@crustjs", "completion"),
-			"dir",
-		);
+
 		const root = join(dir, ".crust", "root");
 		const bin = join(root, "bin", "ship.js");
 		const options = { cwd: dir, typecheck: false, onLog: () => {} };
@@ -330,8 +297,8 @@ await new Crust("ship", {version: "1.0.0"})
 			...Object.fromEntries(
 				["ship", "admin"].map((name) => [
 					`${name}.ts`,
-					`import { Crust } from "@crustjs/core";
-import { search } from "@crustjs/extensions";
+					`import { Crust } from "crustjs";
+import { search } from "crustjs/extensions";
 await new Crust("${name}").extend(search({command: "find"}))
   .command("rotate", {description: "Rotate ${name} keys"}, c => {
     if (typeof __CRUST_BUILT__ !== "undefined") console.error("materialized");
@@ -340,11 +307,6 @@ await new Crust("${name}").extend(search({command: "find"}))
 				]),
 			),
 		});
-		symlinkSync(
-			packageDir("@crustjs/extensions"),
-			join(dir, "node_modules", "@crustjs", "extensions"),
-			"dir",
-		);
 		const options = { cwd: dir, typecheck: false, onLog: () => {} };
 		for (const validate of [true, false]) {
 			await build({ ...options, validate });
@@ -368,9 +330,9 @@ await new Crust("${name}").extend(search({command: "find"}))
 				crust: { runtime: "node", artifact: "package" },
 			}),
 			"cli.ts":
-				'import { Crust } from "@crustjs/core";\nimport { deploy } from "./deploy.ts";\nawait new Crust("probe").add(deploy).action(({ stdout }) => stdout("root")).execute();\n',
+				'import { Crust } from "crustjs";\nimport { deploy } from "./deploy.ts";\nawait new Crust("probe").add(deploy).action(({ stdout }) => stdout("root")).execute();\n',
 			"deploy.ts":
-				'import { defineCommand } from "@crustjs/core";\nimport { label } from "./setup.ts";\nexport const deploy = defineCommand("deploy", { description: "Deploy" }, c => c.action(async ({ stdout }) => stdout(label + (await import("./heavy.ts")).value)));\n',
+				'import { defineCommand } from "crustjs";\nimport { label } from "./setup.ts";\nexport const deploy = defineCommand("deploy", { description: "Deploy" }, c => c.action(async ({ stdout }) => stdout(label + (await import("./heavy.ts")).value)));\n',
 			"setup.ts": 'console.log("setup");\nexport const label = "ran ";\n',
 			"heavy.ts": 'console.log("heavy");\nexport const value = "deploy";\n',
 		});

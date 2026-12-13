@@ -18,10 +18,10 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { run as runApp, Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
+import { run as runApp, Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import {
 	afterAll,
 	afterEach,
@@ -34,7 +34,7 @@ import {
 } from "vite-plus/test";
 import type { MockInstance } from "vite-plus/test";
 
-const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
+const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 
 import schema from "../schema/package.json";
 import {
@@ -373,8 +373,8 @@ describe("planBuild", () => {
 		}
 	});
 
-	it.each(["user/repo.tgz", "npm/cli#releases/v1.tgz"])(
-		"accepts hosted Git shorthand %s in crust.external",
+	it.each(["user/repo.tgz", "npm/cli#releases/v1.tgz", "npm:crustjs-plugin@latest"])(
+		"accepts publishable range %s in crust.external",
 		(range) => {
 			writePackageJson({
 				dependencies: { hosted: range },
@@ -412,7 +412,7 @@ describe("planBuild", () => {
 			error:
 				"package.json crust.external is not supported for standalone binaries (artifact binary)",
 		},
-		...["@crustjs/core"].map((name): ExternalRejectedCase => ({
+		...["crustjs", "@crustjs/utils"].map((name): ExternalRejectedCase => ({
 			name,
 			pkg: {
 				dependencies: { [name]: "^0.5.0" },
@@ -420,14 +420,18 @@ describe("planBuild", () => {
 			},
 			error: `package.json crust.external cannot name ${JSON.stringify(name)}`,
 		})),
-		{
-			name: "an npm alias of a Crust package",
+		...[
+			{ range: "npm:crustjs", target: "crustjs" },
+			{ range: "NPM:crustjs@^0.9.0", target: "crustjs" },
+			{ range: "npm:@crustjs/utils@0.2.2", target: "@crustjs/utils" },
+		].map(({ range, target }): ExternalRejectedCase => ({
+			name: `an npm alias (${range})`,
 			pkg: {
-				dependencies: { "crust-utils": "npm:@crustjs/utils@0.2.2" },
-				crust: { runtime: "node", artifact: "package", external: ["crust-utils"] },
+				dependencies: { alias: range },
+				crust: { runtime: "node", artifact: "package", external: ["alias"] },
 			},
-			error: 'package.json crust.external cannot name "crust-utils" (an alias of @crustjs/utils)',
-		},
+			error: `package.json crust.external cannot name "alias" (an alias of ${target})`,
+		})),
 		{
 			name: "a name in several non-dependencies sections",
 			pkg: {

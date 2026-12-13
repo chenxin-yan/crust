@@ -178,7 +178,7 @@ Exit codes:
 
 ## Run commands from code
 
-`.execute()` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, import `run` from `@crustjs/core` and pass the app, a typed path and structured input instead.
+`.execute()` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, import `run` from `crustjs` and pass the app, a typed path and structured input instead.
 
 <include lang="ts" meta='title="src/script.ts"'>
   ../../../examples/guide/commands-split-files/script.ts
@@ -213,7 +213,7 @@ $ echo $?
 
 `tool` from [Grow in one file](#grow-in-one-file) has subcommands but no action of its own, so an unknown name fails with exit code `2`, the [usage error](/docs/guide/error-handling#exit-status) status. A parent whose `.action()` declares no arguments fails the same way.
 
-If the parent's `.action()` declares arguments, matching subcommands still win, and other words become its [arguments](/docs/guide/arguments-and-flags#arguments). The action can still decline a word: `throw unknownCommand(command, name)` (from `@crustjs/core`, with the action's `command`) raises the same `COMMAND_NOT_FOUND` error Crust raises, so [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand.
+If the parent's `.action()` declares arguments, matching subcommands still win, and other words become its [arguments](/docs/guide/arguments-and-flags#arguments). The action can still decline a word: `throw unknownCommand(command, name)` (from `crustjs`, with the action's `command`) raises the same `COMMAND_NOT_FOUND` error Crust raises, so [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand.
 
 ### Plugins and scripts
 

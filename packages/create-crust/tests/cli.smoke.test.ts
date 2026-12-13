@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { BuildOptions } from "@crustjs/crust";
+import type { BuildOptions } from "@crustjs/cli";
 import { isJsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
@@ -39,11 +39,7 @@ const smokeRoot = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "create-
 const localPackageDir = join(smokeRoot, "local-packages");
 
 // The scaffolded project's runtime dependencies, packed from their local builds.
-const packedPackages = workspaceClosure([
-	"@crustjs/core",
-	"@crustjs/extensions",
-	"@crustjs/testing",
-]);
+const packedPackages = workspaceClosure(["crustjs"]);
 // Linked, not packed: the published layout is the staged `.crust/root`, while the workspace
 // package's bin is its source, which the smoke runs with Bun by path.
 const linkedCrustDir = join(repoRoot, "packages", "crust");
@@ -109,7 +105,7 @@ function assertSuccess(
 
 /** The linked workspace crust's bin is its Bun source entry, so run it with Bun. */
 function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
-	const crustCli = join(projectDir, "node_modules", "@crustjs", "crust", "src", "cli.ts");
+	const crustCli = join(projectDir, "node_modules", "@crustjs/cli", "src", "cli.ts");
 	if (artifact === "package") {
 		return [defined(which("bun"), "bun on PATH"), crustCli, "build"];
 	}
@@ -125,7 +121,7 @@ function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 	mkdirSync(localPackageDir, { recursive: true });
 	const specs: Record<string, string> = {};
-	specs["@crustjs/crust"] = `file:${linkedCrustDir.replaceAll("\\", "/")}`;
+	specs["@crustjs/cli"] = `file:${linkedCrustDir.replaceAll("\\", "/")}`;
 
 	for (const pkg of packedPackages) {
 		const packageDir = pkg.dir;

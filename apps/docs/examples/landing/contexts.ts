@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { Crust, defineContext } from "crustjs";
 
 const db = defineContext("db").setup(
 	({ stdout, defer }) => {

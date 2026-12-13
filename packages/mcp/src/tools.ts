@@ -1,12 +1,12 @@
-import type { CommandSnapshot } from "@crustjs/core";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import type { CommandSnapshot } from "crustjs";
 import {
 	commandInputFields,
 	commandInputSchema,
 	formatDescription,
 	isListed,
-} from "@crustjs/core/tooling";
-import type { CommandInputPropertySchema, CommandInputSchema } from "@crustjs/core/tooling";
-import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+} from "crustjs/tooling";
+import type { CommandInputPropertySchema, CommandInputSchema } from "crustjs/tooling";
 
 /** JSON Schema fragment for one tool input property. */
 export type McpPropertySchema = CommandInputPropertySchema;

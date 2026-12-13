@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { schema } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { schema } from "crustjs/extensions";
 import { z } from "zod";
 
 const app = new Crust("my-cli").extend(schema()).add(

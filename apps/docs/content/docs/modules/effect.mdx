@@ -15,7 +15,7 @@ title: "Effect"
 npm install @crustjs/effect effect@4
 ```
 
-`@crustjs/core` and `effect` (`^4.0.6`) are required peers. TypeScript is an optional peer.
+`crustjs` and `effect` (`^4.0.6`) are required peers. TypeScript is an optional peer.
 
 ## Quick example
 
@@ -92,7 +92,7 @@ Pulls a plain Crust Context inside a `handler()` program, typed by the factory's
 
 ## Environment variables
 
-[`@crustjs/env`](/docs/modules/env)'s `defineEnv()` returns a plain Crust Context, so `service()` reads it lazily with typed values and catchable `CrustEnvError` failures (unhandled failures surface as the original Core `ENV` error):
+[`crustjs/env`](/docs/modules/env)'s `defineEnv()` returns a plain Crust Context, so `service()` reads it lazily with typed values and catchable `CrustEnvError` failures (unhandled failures surface as the original Core `ENV` error):
 
 <include lang="ts" meta="twoslash">
   ../../../examples/modules/effect-env.ts#env-example

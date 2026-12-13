@@ -94,7 +94,7 @@ export default defineConfig({
 			// Its own pnpm workspace: the workspace install does not resolve the libraries it imports.
 			"benchmarks/",
 			// Type-checked by its test with TypeScript 7.1 and a content mapper, which lint does not run.
-			"packages/openapi/tests/fixtures/typed-client/",
+			"packages/crustjs/tests/openapi/fixtures/typed-client/",
 		],
 		overrides: [
 			{
@@ -127,7 +127,8 @@ export default defineConfig({
 					"packages/create/**",
 					"packages/create-crust/**",
 					"packages/prompts/src/testing.ts",
-					"packages/testing/**",
+					"packages/crustjs/src/testing/**",
+					"packages/crustjs/tests/testing/**",
 				],
 				rules: {
 					"eslint/no-restricted-imports": "off",

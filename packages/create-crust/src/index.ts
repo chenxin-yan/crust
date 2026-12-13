@@ -1,16 +1,11 @@
-import { Crust, artifactPath } from "@crustjs/core";
-// The package.json imports are default imports: `bin` points at the source, which Node runs as
-// it is, and Node gives a JSON module no named exports. The build embeds each file whole.
-import type { PackageManager } from "@crustjs/create";
-import type { BuildOptions } from "@crustjs/crust";
+import type { BuildOptions } from "@crustjs/cli";
 import {
 	BUN_TARGET_NAMES,
 	isNewNpmPackageName,
 	NODE_BINARY_BACKEND,
 	NODE_TARGET_NAMES,
-} from "@crustjs/crust/metadata";
-import { didYouMean, help, nextSteps, version } from "@crustjs/extensions";
-import testingPkg from "@crustjs/testing/package.json" with { type: "json" };
+} from "@crustjs/cli/metadata";
+import type { PackageManager } from "@crustjs/create";
 import {
 	INSTALLED_COMMAND_NAME_RULE,
 	isInstalledCommandName,
@@ -18,7 +13,10 @@ import {
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
+import { Crust, artifactPath } from "crustjs";
+import { didYouMean, help, nextSteps, version } from "crustjs/extensions";
 
+// The source bin runs on Node, which gives JSON modules no named exports.
 import pkg from "../package.json" with { type: "json" };
 
 type Runtime = "bun" | "node";
@@ -36,10 +34,8 @@ function json(value: unknown): string {
 }
 
 /**
- * The files `templates/base` cannot hold as they are. The bundle inlines the package.json and
- * `@crustjs/crust/metadata` imports, so scaffolded projects pin the Crust versions and release
- * targets from the build that produced create-crust. Core, Extensions, Crust and create-crust
- * are released together at one version.
+ * The files `templates/base` cannot hold as they are. The bundle inlines the release targets
+ * from `@crustjs/cli/metadata`. `crustjs`, `@crustjs/cli` and `create-crust` share a version.
  */
 function projectFiles(
 	name: string,
@@ -53,7 +49,7 @@ function projectFiles(
 		crust.targets = [...{ bun: BUN_TARGET_NAMES, node: NODE_TARGET_NAMES }[runtime]];
 	}
 	const manifest: JsonObject = {
-		$schema: "./node_modules/@crustjs/crust/schema/package.json",
+		$schema: "./node_modules/@crustjs/cli/schema/package.json",
 		name,
 		version: "0.0.0",
 		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
@@ -76,13 +72,9 @@ function projectFiles(
 	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
 	// create-crust's engines hold Core's floor; tests/cli.test.ts keeps the two equal.
 	manifest.engines = { [runtime]: pkg.engines[runtime] };
-	manifest.dependencies = {
-		"@crustjs/core": `^${pkg.version}`,
-		"@crustjs/extensions": `^${pkg.version}`,
-	};
+	manifest.dependencies = { crustjs: `^${pkg.version}` };
 	const devDependencies: JsonObject = {
-		"@crustjs/crust": `^${pkg.version}`,
-		"@crustjs/testing": `^${testingPkg.version}`,
+		"@crustjs/cli": `^${pkg.version}`,
 		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
 		[`@types/${runtime}`]: pkg.engines[runtime].replace(">=", "^"),
 		typescript: "^7.0.2",

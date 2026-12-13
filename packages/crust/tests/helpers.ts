@@ -117,18 +117,23 @@ export function linkNodeExeBackend(project: string): void {
 	);
 }
 
+const frameworkDir = join(import.meta.dirname, "..", "..", "crustjs");
+
+export function linkFramework(project: string): void {
+	const modules = join(project, "node_modules");
+	mkdirSync(modules, { recursive: true });
+	symlinkSync(frameworkDir, join(modules, "crustjs"), "junction");
+}
+
 /**
- * The executable of the oldest `runtime` that `@crustjs/core`'s `engines` allows
+ * The executable of the oldest `runtime` that `crustjs`'s `engines` allows
  * (`">=24"` is Node 24.0.0), fetched through mise. Tests that call it carry the
  * `mise` tag, so they skip where mise is missing outside CI.
  */
 export function floorRuntime(runtime: "node" | "bun"): string {
-	const range = objectField(
-		readJsonObject(join(import.meta.dirname, "..", "..", "core", "package.json")),
-		"engines",
-	)[runtime];
+	const range = objectField(readJsonObject(join(frameworkDir, "package.json")), "engines")[runtime];
 	if (typeof range !== "string" || !range.startsWith(">=")) {
-		throw new Error(`core's engines.${runtime} is not a ">=" range`);
+		throw new Error(`crustjs engines.${runtime} is not a ">=" range`);
 	}
 	const version = [...range.slice(2).split("."), "0", "0"].slice(0, 3).join(".");
 	const found = spawnSync(

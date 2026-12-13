@@ -1,5 +1,5 @@
 //#region schema
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 import { z } from "zod";
 
 // [!code highlight]

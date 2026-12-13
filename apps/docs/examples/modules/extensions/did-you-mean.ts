@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { didYouMean } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { didYouMean } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
 	.extend(didYouMean())

@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const convert = new Crust("convert")
 	// [!code highlight:2]

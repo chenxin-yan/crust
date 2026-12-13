@@ -7,11 +7,11 @@ import { expect, it } from "vite-plus/test";
 // The optional TypeScript peer states which compilers Crust's types support. npm
 // rejects an install whose TypeScript misses any package's range (ERESOLVE), so
 // one package with a narrower range breaks every project on the excluded versions.
-// @crustjs/crust requires it, with the same range: `crust build` runs the project's tsc.
+// @crustjs/cli requires it, with the same range: `crust build` runs the project's tsc.
 
 const repoRoot = resolve(import.meta.dirname, "..");
 
-it("every library with a root export declares the same TypeScript peer, optional except in @crustjs/crust", () => {
+it("every library with a root export declares the same TypeScript peer, optional except in @crustjs/cli", () => {
 	const peers = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((path) => {
 		const manifest = parseJsonText(readFileSync(join(repoRoot, path), "utf8"));
 		if (!isJsonObject(manifest)) {
@@ -36,7 +36,7 @@ it("every library with a root export declares the same TypeScript peer, optional
 		peers.map(({ name }) => ({
 			name,
 			range,
-			optional: name === "@crustjs/crust" ? undefined : true,
+			optional: name === "@crustjs/cli" ? undefined : true,
 		})),
 	);
 });

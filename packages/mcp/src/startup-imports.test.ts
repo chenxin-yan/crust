@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { Crust, defineCommand } from "crustjs";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({ allowSdk: false, rankingLoaded: false }));

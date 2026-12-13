@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "crustjs";
 
 import { createAuth } from "../../../src/index.ts";
 

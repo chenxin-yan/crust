@@ -229,11 +229,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				versions[packedName] = jsonString(pkg, "version");
 			}
 			// The scaffolded project's runtime dependencies, packed from their local builds.
-			const runtimePackages = workspaceClosure([
-				"@crustjs/core",
-				"@crustjs/extensions",
-				"@crustjs/testing",
-			]);
+			const runtimePackages = workspaceClosure(["crustjs"]);
 			for (const { name, dir } of runtimePackages) {
 				if (!existsSync(join(dir, "dist"))) {
 					throw new Error(`Build ${name} first.`);
@@ -310,11 +306,9 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			expect(jsonObject(pkg, "scripts").build).toBe("crust build");
 			const dependencies = jsonObject(pkg, "dependencies");
 			const devDependencies = jsonObject(pkg, "devDependencies");
-			for (const name of ["core", "extensions"]) {
-				expect(dependencies[`@crustjs/${name}`]).toBe(`^${versions[`@crustjs/${name}`]}`);
-			}
-			expect(devDependencies["@crustjs/crust"]).toBe(`^${versions["@crustjs/crust"]}`);
-			devDependencies["@crustjs/crust"] = packedSpec("@crustjs/crust");
+			expect(dependencies).toEqual({ crustjs: `^${versions.crustjs}` });
+			expect(devDependencies["@crustjs/cli"]).toBe(`^${versions["@crustjs/cli"]}`);
+			devDependencies["@crustjs/cli"] = packedSpec("@crustjs/cli");
 			for (const { name } of runtimePackages) {
 				(name in dependencies ? dependencies : devDependencies)[name] = packedSpec(name);
 			}
@@ -325,13 +319,11 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			await install(project);
 			assertInstalled(project, [
 				...runtimePackages.map(({ name }) => name),
-				"@crustjs/crust",
+				"@crustjs/cli",
 				hostName,
 			]);
-			expect(existsSync(join(project, "node_modules/@crustjs/crust/schema/package.json"))).toBe(
-				true,
-			);
-			const crust = shim(project, "crust", "@crustjs/crust");
+			expect(existsSync(join(project, jsonString(pkg, "$schema")))).toBe(true);
+			const crust = shim(project, "crust", "@crustjs/cli");
 			const binary = join(project, "node_modules", hostName, jsonString(host, "bins", "crust"));
 			await run([crust, "--help"], project);
 			renameSync(binary, `${binary}.hidden`);

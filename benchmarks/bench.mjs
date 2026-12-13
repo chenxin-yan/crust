@@ -60,7 +60,7 @@ let libraries = comparing
 function allLibraries() {
 	return [
 		{ id: "parseargs", packages: [] },
-		{ id: "crust", packages: ["@crustjs/core", "@crustjs/extensions"], tree: trees[0] },
+		{ id: "crust", packages: ["crustjs"], tree: trees[0] },
 		{ id: "commander", packages: ["commander"] },
 		{ id: "argparse", packages: ["argparse"] },
 		{ id: "yargs", packages: ["yargs"] },

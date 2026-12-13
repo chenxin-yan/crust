@@ -1,6 +1,6 @@
 //#region usage
-import { run, Crust, defineCommand } from "@crustjs/core";
-import { json, search } from "@crustjs/extensions";
+import { run, Crust, defineCommand } from "crustjs";
+import { json, search } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(search(), json()).add(
 	defineCommand("keys", { description: "Manage API keys" }, (cmd) =>

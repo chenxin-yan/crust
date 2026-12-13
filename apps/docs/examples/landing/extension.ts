@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { Crust, defineExtension } from "crustjs";
 
 const preview = defineExtension("acme:preview")
 	// [!code highlight]

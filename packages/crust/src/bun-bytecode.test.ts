@@ -13,13 +13,13 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, requireTool } from "../tests/helpers.ts";
+import { defined, linkFramework, requireTool } from "../tests/helpers.ts";
 import { build } from "./build.ts";
 
 const bun = which("bun");
@@ -56,20 +56,12 @@ const runtimeBuns = (): Array<string> => {
 	return [...found.values()];
 };
 
-const packageDir = (name: string) => {
-	let dir = dirname(fileURLToPath(import.meta.resolve(name)));
-	while (!existsSync(join(dir, "package.json"))) {
-		dir = dirname(dir);
-	}
-	return dir;
-};
-
 /**
  * An app with a top-level await, a lazily loaded command module, and a `where` command naming the
  * bundle form it runs in (from its stack), which no other command prints.
  */
-const APP = `import { Crust, defineCommand } from "@crustjs/core";
-import { help, version } from "@crustjs/extensions";
+const APP = `import { Crust, defineCommand } from "crustjs";
+import { help, version } from "crustjs/extensions";
 import { greet } from "./greet.ts";
 import virtual from "./answer.ts";
 import { helperMain } from "./helper.ts";
@@ -80,7 +72,7 @@ const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action((
 const fail = defineCommand("fail", { description: "Fail" }, (c) => c.action(() => { throw new Error("failed on purpose"); }));
 await new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail).execute();
 `;
-const GREET = `import { defineCommand } from "@crustjs/core";
+const GREET = `import { defineCommand } from "crustjs";
 export const greet = defineCommand("greet", { description: "Greet" }, (c) => c.flags({ name: { type: "string", default: "anon", description: "Name" } }).action(({ flags, stdout }) => stdout(flags.name)));
 `;
 /** Only the entry is main: in the plain bundle Bun folds this module's check to false. */
@@ -152,10 +144,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 	) => {
 		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
-		mkdirSync(join(tmpDir, "node_modules", "@crustjs"), { recursive: true });
-		for (const name of ["@crustjs/core", "@crustjs/extensions"]) {
-			symlinkSync(packageDir(name), join(tmpDir, "node_modules", name), "dir");
-		}
+		linkFramework(tmpDir);
 		for (const [name, index] of Object.entries(options.packages ?? {})) {
 			installPackage(join(tmpDir, "node_modules"), name, index);
 		}

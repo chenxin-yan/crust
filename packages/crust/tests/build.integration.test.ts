@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
@@ -38,7 +38,7 @@ afterEach(reapBoundedProcesses);
 
 describe("crust build integration — staged targets", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-integration-"));
-	const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
+	const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 	const basePackageJson = {
 		name: "test-build-cli",
 		version: "0.1.0",
@@ -361,7 +361,7 @@ await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execut
 
 describe.skipIf(hostTarget() === null)("crust build integration — crust.bunPlugins", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-plugin-"));
-	const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
+	const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 	const packageJson = {
 		name: "marker-cli",
 		version: "0.1.0",
@@ -448,7 +448,7 @@ describe.skipIf(hostTarget() === null)(
 	() => {
 		const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-autoload-"));
 		const crustPackageDir = resolve(import.meta.dirname, "..");
-		const corePath = fileURLToPath(import.meta.resolve("@crustjs/core"));
+		const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 		// A cwd whose bunfig preload cannot resolve: Bun standalones that autoload
 		// bunfig.toml die here with `preload not found` before any user code runs.
 		const preloadCwd = join(tmpDir, "unresolvable-preload");

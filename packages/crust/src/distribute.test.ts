@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import type { BuildReport } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
+import type { BuildReport } from "crustjs";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { readJsonObject } from "../tests/helpers.ts";
@@ -81,7 +81,7 @@ describe("runDistributeBuild", () => {
 
 	it("stages manifests, package metadata, resolver, licenses, and fake binary outputs", async () => {
 		const packageJson = {
-			$schema: "./node_modules/@crustjs/crust/schema/package.json",
+			$schema: "./node_modules/@crustjs/cli/schema/package.json",
 			name: "@scope/test-package-cli",
 			version: "0.1.0",
 			description: "CLI tooling",
@@ -311,7 +311,7 @@ describe("runDistributeBuild", () => {
 			{
 				name: "@scope/node-cli",
 				version: "0.3.0",
-				dependencies: { "@crustjs/core": "^1.0.0" },
+				dependencies: { crustjs: "^1.0.0" },
 				bin: { "node-cli": "src/cli.ts" },
 			},
 			{ entries: [{ command: "node-cli", entryPath: join(tmpDir, "src", "cli.ts") }] },
@@ -356,7 +356,7 @@ describe("runDistributeBuild", () => {
 				name: "@scope/node-cli",
 				version: "0.3.0",
 				dependencies: {
-					"@crustjs/core": "^1.0.0",
+					crustjs: "^1.0.0",
 					"better-sqlite3": "^12.0.0",
 					typescript: "7.0.2",
 					// Registry, alias, hosted, and remote tarball specs install anywhere.
@@ -935,15 +935,15 @@ describe("runDistributeBuild", () => {
 		const platformPackage = () => readJsonObject(join(stageDir, "darwin-arm64", "package.json"));
 
 		await stage({
-			peerDependencies: { "@crustjs/core": "^0.3.5" },
-			peerDependenciesMeta: { "@crustjs/core": { optional: true } },
+			peerDependencies: { crustjs: "^0.3.5" },
+			peerDependenciesMeta: { crustjs: { optional: true } },
 		});
-		expect(rootPackage().peerDependencies).toEqual({ "@crustjs/core": "^0.3.5" });
-		expect(rootPackage().peerDependenciesMeta).toEqual({ "@crustjs/core": { optional: true } });
+		expect(rootPackage().peerDependencies).toEqual({ crustjs: "^0.3.5" });
+		expect(rootPackage().peerDependenciesMeta).toEqual({ crustjs: { optional: true } });
 		expect(platformPackage()).not.toHaveProperty("peerDependencies");
 		expect(platformPackage()).not.toHaveProperty("peerDependenciesMeta");
 
-		await stage({ peerDependencies: { "@crustjs/core": "^0.3.5" } });
+		await stage({ peerDependencies: { crustjs: "^0.3.5" } });
 		expect(rootPackage()).not.toHaveProperty("peerDependenciesMeta");
 
 		for (const range of ["user/repo.tgz", "npm/cli#release.tar"]) {
@@ -956,21 +956,21 @@ describe("runDistributeBuild", () => {
 			"workspace:^",
 			"catalog:",
 			"catalog:peers",
-			"file:../core",
-			"link:../core",
-			"portal:../core",
-			"../core",
-			"core.tar.gz",
+			"file:../crustjs",
+			"link:../crustjs",
+			"portal:../crustjs",
+			"../crustjs",
+			"crustjs.tar.gz",
 		]) {
-			await expect(stage({ peerDependencies: { "@crustjs/core": range } })).rejects.toThrow(
-				`peerDependencies["@crustjs/core"] must be a publishable range, not ${JSON.stringify(range)}`,
+			await expect(stage({ peerDependencies: { crustjs: range } })).rejects.toThrow(
+				`peerDependencies["crustjs"] must be a publishable range, not ${JSON.stringify(range)}`,
 			);
 			expect(existsSync(join(stageDir, "manifest.json"))).toBe(false);
 		}
-		await expect(stage({ peerDependencies: ["@crustjs/core"] })).rejects.toThrow(
+		await expect(stage({ peerDependencies: ["crustjs"] })).rejects.toThrow(
 			"peerDependencies must be an object",
 		);
-		await expect(stage({ peerDependencies: { "@crustjs/core": 1 } })).rejects.toThrow(
+		await expect(stage({ peerDependencies: { crustjs: 1 } })).rejects.toThrow(
 			"must be a publishable range",
 		);
 		await expect(

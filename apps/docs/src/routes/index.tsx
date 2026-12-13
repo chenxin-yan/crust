@@ -79,7 +79,9 @@ function FurnaceHome() {
 						rel="noopener noreferrer"
 						className="fn-mono fn-dev-badge"
 					>
-						<span className="fn-dev-badge-status">@crustjs/core v{core?.version}</span>
+						<span className="fn-dev-badge-status">
+							{core?.name} v{core?.version}
+						</span>
 						<span className="fn-dev-badge-sep" />
 						<span className="fn-dev-badge-cta">
 							Roadmap

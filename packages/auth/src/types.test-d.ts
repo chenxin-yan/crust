@@ -1,7 +1,7 @@
 // Compile-time contracts, enforced by check:types (not vp test).
 
-import { bearerAuth } from "@crustjs/openapi";
-import type { ApiAuth } from "@crustjs/openapi";
+import { bearerAuth } from "crustjs/openapi";
+import type { ApiAuth } from "crustjs/openapi";
 
 import { LoginRequiredError } from "./errors.ts";
 import type { OAuthError } from "./errors.ts";

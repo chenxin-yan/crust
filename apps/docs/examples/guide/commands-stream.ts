@@ -1,4 +1,4 @@
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 
 const app = new Crust("tool").command("sync", (command) =>
 	command.action(async function* ({ stdout }) {

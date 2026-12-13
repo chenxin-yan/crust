@@ -140,7 +140,7 @@ function passedToUseOrExtend(identifier: ESTree.Node): boolean {
  * from the literal or from a top-level `const` the module declares or imports, inside `as`,
  * `satisfies`, `!` and parentheses.
  *
- * Not checked: a package import (`@crustjs/extensions`), a dynamic `import()`, a specifier that
+ * Not checked: a package import (`crustjs/extensions`), a dynamic `import()`, a specifier that
  * names no file (`./helpers` for `helpers/index.ts`), a namespace import used whole rather than
  * through its members, and a namespace exported again (`export * as ns from`, or
  * `import * as ns …; export { ns }`), which counts as the exporting module's own. An id held

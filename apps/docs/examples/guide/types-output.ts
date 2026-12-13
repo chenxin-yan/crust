@@ -1,4 +1,4 @@
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 import { z } from "zod";
 
 const User = z.object({ id: z.number(), role: z.enum(["admin", "member"]).default("member") });

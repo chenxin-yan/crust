@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { jsonInput } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { jsonInput } from "crustjs/extensions";
 
 import { mcp } from "../../src/index.ts";
 

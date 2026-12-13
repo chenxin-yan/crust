@@ -16,7 +16,7 @@ Framework definition, routing, parsing, and validation failures use `CrustError`
 - `toJSON()` returns `code`, `message`, and `details` (`CrustErrorJson`), and omits `cause`.
 - `new CrustError(code, message, details?)` requires `details` for `COMMAND_NOT_FOUND`, `ENV`, and `OUTPUT`.
 
-See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/errors.ts) for the exact generic contract.
+See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts) for the exact generic contract.
 
 ## Codes
 
@@ -26,7 +26,7 @@ See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/co
 | `PARSE`             | Argv syntax, structured input binding (`run()`, `bindInput`, `bindText`), or built-in value parsing failed |
 | `VALIDATION`        | Required-value, exclusive-group, `requires`, or Standard Schema validation failed                          |
 | `COMMAND_NOT_FOUND` | An unknown command under the [routing rules](/docs/guide/commands#unknown-commands)                        |
-| `ENV`               | [`@crustjs/env`](/docs/modules/env) variables were missing or invalid                                      |
+| `ENV`               | [`crustjs/env`](/docs/modules/env) variables were missing or invalid                                       |
 | `OUTPUT`            | A Command Action result failed its [`.output()`](/docs/api/crust#outputschema) schema                      |
 
 With `execute()`, a word that names no subcommand becomes an argument if the parent has a Command Action that declares arguments; otherwise the parent reports `COMMAND_NOT_FOUND`. Typed `run()` returns `COMMAND_NOT_FOUND` for any unknown path segment.
@@ -36,7 +36,7 @@ With `execute()`, a word that names no subcommand becomes an argument if the par
 Builds the `COMMAND_NOT_FOUND` error Crust raises for a word `name` that names no subcommand of `command`, so an action that takes any word can decline one and [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand. Pass the action's `command`; `details.commandPath` is the routed path when `command` comes from the running invocation, and `[command.meta.name]` otherwise.
 
 ```ts
-import { unknownCommand } from "@crustjs/core";
+import { unknownCommand } from "crustjs";
 
 app.args({ name: "script", type: "string", required: true }).action(({ args, command }) => {
   if (!scripts.has(args.script)) throw unknownCommand(command, args.script);
@@ -51,13 +51,16 @@ The registered symbol `Symbol.for("crustjs.error.details")`: an `Error` that is 
 
 ### `CrustErrorDetailsMap`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="CrustErrorDetailsMap" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="CrustErrorDetailsMap" />
 
 ### `DefinitionErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="DefinitionErrorDetails" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="DefinitionErrorDetails"
+/>
 
-`reason` is typed as Core's known values ([`DefinitionErrorReason`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/errors.ts)) but accepts any string, since other packages add their own. Common reasons (curated):
+`reason` is typed as Core's known values ([`DefinitionErrorReason`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts)) but accepts any string, since other packages add their own. Common reasons (curated):
 
 | `reason`                                                                          | Raised when                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -70,7 +73,7 @@ The registered symbol `Symbol.for("crustjs.error.details")`: an `Error` that is 
 | `invalid-flags`                                                                   | `.flags()` receives an `undefined` flag entry or a record whose prototype is not `Object.prototype` or `null` (such as one written with a literal `__proto__` key)                                                                               |
 | `missing-context`                                                                 | A Context is pulled or demanded but not provided                                                                                                                                                                                                 |
 | `missing-extension`                                                               | A command `.use()`s an Extension the app does not extend                                                                                                                                                                                         |
-| `foreign-handle`                                                                  | A value handed to the app as a Context or an Extension was defined by another copy of `@crustjs/core`, such as a second installed version, or is not one at all                                                                                  |
+| `foreign-handle`                                                                  | A value handed to the app as a Context or an Extension was defined by another copy of `crustjs`, such as a second installed version, or is not one at all                                                                                        |
 | `unowned-key`                                                                     | A definition sets a key Core does not read, such as a typo or a key a package adds, that no installed Extension [owns](/docs/guide/extensions#own-a-definition-key) on that surface                                                              |
 | `duplicate-id`                                                                    | [`.extend()`](/docs/api/crust#extendextensions) registers an Extension id more than once on the same app                                                                                                                                         |
 | `duplicate-owner`                                                                 | Two installed Extensions claim the same definition key on the same surface, unless both set `shared: true`                                                                                                                                       |
@@ -86,7 +89,7 @@ Reasons about names, spellings, collisions, sections, unowned keys, and definiti
 
 ### `ParseErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="ParseErrorDetails" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="ParseErrorDetails" />
 
 `reason` is typed as Core's known values (`ParseErrorReason`) but accepts any string, since other packages add their own.
 
@@ -104,14 +107,17 @@ Invalid values (type conversion, `min`/`max`, `choices`, `parse`) and negating a
 
 ### `ValidationErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="ValidationErrorDetails" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="ValidationErrorDetails"
+/>
 
 Every schema failure in one invocation is aggregated into one `VALIDATION` error. Issue paths are normalized under `args.<name>` or `flags.<name>`. Missing required values, exclusive-group conflicts, `requires` failures, unexpected positionals, and a command with subcommands and no action run without one and without a `noAction` hook (`Missing command. Available: …`) report `VALIDATION` without `details`.
 
 ### `CommandNotFoundErrorDetails`
 
 <auto-type-table
-  path="../../../../../packages/core/src/errors.ts"
+  path="../../../../../packages/crustjs/src/errors.ts"
   name="CommandNotFoundErrorDetails"
 />
 
@@ -119,17 +125,17 @@ Every schema failure in one invocation is aggregated into one `VALIDATION` error
 
 ### `EnvErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="EnvErrorDetails" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvErrorDetails" />
 
 ### `EnvIssue`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="EnvIssue" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvIssue" />
 
 One `ENV` error aggregates every missing or invalid variable of a `defineEnv()` Context. Its message, details, and `toJSON()` name variables and their declared expectations but never their values, and it carries no `cause`.
 
 ### `OutputErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="OutputErrorDetails" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
 
 Every issue the `.output()` schema reports for one result is aggregated into one `OUTPUT` error. Issue paths are relative to the result, such as `items[0].id`, and are `""` for the result itself. An `OUTPUT` error is a bug in the command, not in its input.
 
