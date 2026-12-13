@@ -70,6 +70,7 @@ Each documentation entry exposes its underlying Command Snapshot as `snapshot`, 
 | Export                                                                             | Role                                                                 |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Environment variable names for the first-party subprocess protocol   |
+| `builtEntryName(context)`                                                          | Bin name for an action of the validated entry; otherwise `undefined` |
 | `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
 | `formatDescription()`                                                              | Formats a description with its annotations                           |
 | `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |
@@ -84,6 +85,8 @@ Each documentation entry exposes its underlying Command Snapshot as `snapshot`, 
 | `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                 |
 | `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
 | `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
+
+Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the app whose first `.execute()` produced the snapshot, not every app in the bundle with the same name. Source runs, builds with `--no-validate` and unrelated apps return `undefined`.
 
 The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/tooling.ts) is the full export list.
 

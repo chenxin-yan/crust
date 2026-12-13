@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -191,6 +199,53 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 		expect(
 			runBundle(join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"),
 		).toMatchObject({ status: 0, stdout: "hi\n" });
+	}, 60_000);
+
+	it("uses staged completions only for the validated entry, not a same-name app", async () => {
+		const dir = project("completion", {
+			"package.json": JSON.stringify({
+				name: "ship",
+				version: "1.0.0",
+				bin: { ship: "cli.ts" },
+				crust: { runtime: "node", artifact: "package" },
+			}),
+			"cli.ts": `import { Crust, run } from "@crustjs/core";
+import { completion } from "@crustjs/completion";
+const inner = new Crust("ship", {version: "2.0.0"}).extend(completion());
+await new Crust("ship", {version: "1.0.0"})
+  .extend(completion({command: "shell"}))
+  .command("deploy", c => c.flags({ region: { type: "string", complete: word => [word + "-west"] } }).action(() => {}))
+  .action(async ({stdout}) => {
+    const result = await run(inner, ["completion"], {args: {shell: "bash"}});
+    if (result.status === "completed") stdout(result.result);
+  }).execute();`,
+		});
+		symlinkSync(
+			packageDir("@crustjs/completion"),
+			join(dir, "node_modules", "@crustjs", "completion"),
+			"dir",
+		);
+		const root = join(dir, ".crust", "root");
+		const bin = join(root, "bin", "ship.js");
+		const options = { cwd: dir, typecheck: false, onLog: () => {} };
+		await build(options);
+		const staged = join(root, "completions", "ship");
+		const original = readFileSync(staged, "utf8");
+		writeFileSync(staged, "staged");
+		expect(runBundle(bin, "shell", "bash")).toMatchObject({ status: 0, stdout: "staged\n" });
+		const out = join(dir, "out");
+		expect(runBundle(bin, "shell", "fish", "--output-dir", out).status).toBe(0);
+		for (const name of ["ship", "_ship", "ship.fish", "ship.ps1"]) {
+			expect(readFileSync(join(out, name), "utf8")).toBe(
+				readFileSync(join(root, "completions", name), "utf8"),
+			);
+		}
+		expect(runBundle(bin, "__complete", "--", "ship deploy --region", "us").stdout).toBe(
+			"us-west\n",
+		);
+		expect(runBundle(bin).stdout).toContain("# completion script for ship v2.0.0");
+		await build({ ...options, validate: false });
+		expect(runBundle(bin, "shell", "bash").stdout).toBe(`${original}\n`);
 	}, 60_000);
 
 	it("preserves static import side effects and defers only the action's dynamic import", async () => {

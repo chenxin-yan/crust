@@ -262,7 +262,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 `crust.define` rules, checked before anything is staged, for `--define` and the `define` build option too:
 
 - A key is an identifier or a dotted path of identifiers, such as `process.env.APP_RELEASE`, `import.meta.env.MODE`, or `__DEV__`.
-- `process.env.PUBLIC_*` keys are rejected: the bundler embeds a set `PUBLIC_*` variable ahead of a constant, so the output could differ from build preparation. `process.env.CRUST_INTERNAL_*` keys are reserved, as are `__CRUST_BUILT__`, `process`, `process.env`, and `__proto__`.
+- `process.env.PUBLIC_*` keys are rejected: the bundler embeds a set `PUBLIC_*` variable ahead of a constant, so the output could differ from build preparation. `process.env.CRUST_INTERNAL_*` keys are reserved, as are `__CRUST_BUILT__`, `__CRUST_ENTRY__`, `process`, `process.env`, and `__proto__`.
 - A `process.env.NAME` key takes a string, as a variable is; other keys also take numbers, booleans, and `null`.
 - A value is a string, number, boolean, or `null`, and replaces the key as that literal. Expressions are not evaluated: `"1 + 1"` is the string `1 + 1`.
 

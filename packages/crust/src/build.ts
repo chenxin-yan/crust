@@ -268,9 +268,13 @@ function resolveDefine(
 					`define key ${quoted} is reserved: crust build cannot set a variable named __proto__.`,
 				);
 			}
-			if (key === "__CRUST_BUILT__" || key.startsWith("process.env.CRUST_INTERNAL_")) {
+			if (
+				key === "__CRUST_BUILT__" ||
+				key === "__CRUST_ENTRY__" ||
+				key.startsWith("process.env.CRUST_INTERNAL_")
+			) {
 				throw new Error(
-					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__ and process.env.CRUST_INTERNAL_* itself.`,
+					`define key ${quoted} is reserved: crust build sets __CRUST_BUILT__, __CRUST_ENTRY__ and process.env.CRUST_INTERNAL_* itself.`,
 				);
 			}
 			// With the variable set, `--env=PUBLIC_*` wins in the bundles while the define wins
@@ -547,7 +551,7 @@ export type BuildOptions = {
 	 * `process.env.APP_RELEASE`, and each value the constant that replaces it, both in the
 	 * output and in the entry while its Command Snapshot is prepared. Merged over
 	 * package.json `crust.define`, per key. `process.env.PUBLIC_*` and
-	 * `process.env.CRUST_INTERNAL_*` keys and `__CRUST_BUILT__` are rejected.
+	 * `process.env.CRUST_INTERNAL_*` keys, `__CRUST_BUILT__` and `__CRUST_ENTRY__` are rejected.
 	 */
 	define?: Readonly<Record<string, string | number | boolean | null>> | undefined;
 	/** Minify the output. Default: true. */
@@ -823,6 +827,15 @@ async function buildPackageBundle(
  * requirement there and are not checked against the bundler.
  */
 async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
+	// Only the bundle, not the snapshot or its build hooks, can consume the staged artifacts.
+	const names = new Map(plan.entries.map(({ entryPath, command }) => [entryPath, command]));
+	const forEntry = (entry: string): BuildPlan => ({
+		...plan,
+		define: {
+			...plan.define,
+			__CRUST_ENTRY__: plan.validate ? JSON.stringify(names.get(entry)) : "undefined",
+		},
+	});
 	if (plan.artifact === "package") {
 		const runner = resolveBunBuildRunner();
 		return {
@@ -832,7 +845,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					plan,
 					{
 						execute: (entry, outfile) =>
-							buildPackageBundle(entry, outfile, plan, runner, prepared?.codeCacheKeys.get(entry)),
+							buildPackageBundle(
+								entry,
+								outfile,
+								forEntry(entry),
+								runner,
+								prepared?.codeCacheKeys.get(entry),
+							),
 					},
 					io,
 					prepared?.reports,
@@ -861,7 +880,13 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						let bundle = bundles.get(entry);
 						if (bundle === undefined) {
 							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							await execScriptBuild("node", resolve(plan.cwd, entry), bundle, plan, bunRunner);
+							await execScriptBuild(
+								"node",
+								resolve(plan.cwd, entry),
+								bundle,
+								forEntry(entry),
+								bunRunner,
+							);
 							bundles.set(entry, bundle);
 						}
 						await execNodeBinaryBuild(
@@ -896,7 +921,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: (entry, outfile, target) =>
-						execBuild(entry, outfile, target, plan, compiler.runner),
+						execBuild(entry, outfile, target, forEntry(entry), compiler.runner),
 				},
 				io,
 				prepared?.reports,

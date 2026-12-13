@@ -4,6 +4,7 @@ import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils
 import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
+import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
@@ -13,7 +14,7 @@ import {
 	stdoutClosed,
 } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
-import { prepareInvocation } from "./invocation.ts";
+import { applications, prepareInvocation } from "./invocation.ts";
 import type { Application, PreparedInvocation } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
 
@@ -67,12 +68,27 @@ function hasInjectedIO(io: ExecuteOptions["io"]): boolean {
 	return io !== undefined && Object.keys(io).length > 0;
 }
 
+let entry: WeakRef<Application> | undefined;
+
+/** The validated bin that owns this action's build artifacts, never a different app of the same name. */
+export function builtEntryName(context: CrustCommandContext): string | undefined {
+	if (typeof __CRUST_ENTRY__ === "undefined") {
+		return undefined;
+	}
+	const app = applications.get(context);
+	return app && entry?.deref() === app ? __CRUST_ENTRY__ : undefined;
+}
+
 /** Terminal CLI boundary: render failures and set the process exit status. */
 export async function executeInvocation(
 	app: Application,
 	options: ExecuteOptions | undefined,
 ): Promise<number> {
 	const { node, materialize: materializeCommandDefinition } = app;
+	// The snapshot subprocess exits at the first execute(). A nested app can reuse its name.
+	if (typeof __CRUST_ENTRY__ !== "undefined" && node.meta.name === __CRUST_ENTRY__) {
+		entry ??= new WeakRef(app);
+	}
 	// TODO: Bun drops a leading `--` from process.argv when running a script, so `bun cli.ts -- --x`
 	// arrives as `--x` (https://github.com/oven-sh/bun/issues/13984). Crust cannot recover it here;
 	// guide/arguments-and-flags.mdx documents the `-- --` workaround. Drop that callout once fixed.

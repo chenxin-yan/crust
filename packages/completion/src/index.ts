@@ -11,6 +11,7 @@ import type {
 	NoKeys,
 	OwnedKeyCheckContext,
 } from "@crustjs/core";
+import { builtEntryName } from "@crustjs/core/tooling";
 
 import type { Completer } from "./complete.ts";
 import { prepareRender } from "./prepare.ts";
@@ -289,13 +290,13 @@ const completionFactory: ExtensionFactory<
 						.output(textOutput)
 						.action(async (context) => {
 							const renderer = await loadRenderer();
+							const file = renderer.completionFile(
+								builtEntryName(context) ?? context.rootCommand,
+								options,
+							);
 							const outputDir = context.flags["output-dir"];
 							if (outputDir === undefined) {
-								const script = renderer.renderCompletionScript(
-									context.args.shell,
-									context.rootCommand,
-									options,
-								);
+								const script = file(context.args.shell).content;
 								context.stdout(script);
 								return script;
 							}
@@ -304,12 +305,7 @@ const completionFactory: ExtensionFactory<
 							// the packaging-time use case — distributors generate every
 							// supported file in one invocation regardless of which
 							// shell they nominally requested.
-							await renderer.writeCompletionFiles(
-								outputDir,
-								context.rootCommand,
-								options,
-								SUPPORTED_SHELLS,
-							);
+							await renderer.writeCompletionFiles(outputDir, SUPPORTED_SHELLS.map(file));
 							return undefined;
 						}),
 			);
@@ -365,14 +361,13 @@ const completionFactory: ExtensionFactory<
 			// bundle fold this and drop the hook.
 			return typeof __CRUST_BUILT__ !== "undefined"
 				? withCommands
-				: withCommands.build(async ({ snapshot }) =>
-						(await loadRenderer())
-							.renderCompletionFiles(snapshot, options, SUPPORTED_SHELLS)
-							.map((file) => ({
-								...file,
-								path: `completions/${file.path}`,
-							})),
-					);
+				: withCommands.build(async ({ snapshot }) => {
+						const file = (await loadRenderer()).completionFile(snapshot, options);
+						return SUPPORTED_SHELLS.map((shell) => {
+							const { path, content } = file(shell);
+							return { path: `completions/${path}`, content };
+						});
+					});
 		}))();
 
 /**

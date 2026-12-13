@@ -102,7 +102,7 @@ const hook = defineExtension("hook").build(() => [
   { path: "skills/${name}/SKILL.md", content: "${name}" },
   { path: "man/${name}.1", content: "${name}" },
 ]);
-await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running ${name}")).execute();
+await new Crust("${name}").extend(hook).action(({ stdout }) => stdout("running " + __CRUST_ENTRY__)).execute();
 `;
 
 	it.skipIf(hostTarget() === null || which("node") === null)(
@@ -272,7 +272,7 @@ const record = defineExtension("record").build(({ snapshot }) => [
 ]);
 await new Crust("release-cli", { version: release })
   .extend(record)
-  .action(() => console.log(JSON.stringify({ version: release, channel })))
+  .action(() => console.log(JSON.stringify({ version: release, channel, entry: typeof __CRUST_ENTRY__ === "string" ? __CRUST_ENTRY__ : null })))
   .execute();
 `,
 		);
@@ -307,13 +307,15 @@ await new Crust("release-cli", { version: release })
 		// The command line wins per key, its value everything after the first "="; the build
 		// hook saw the same constants as the bundle.
 		const bundled = await build("--define", "process.env.APP_RELEASE=1.2.3+sha=abc");
-		expect(bundled).toEqual({ version: "1.2.3+sha=abc", channel: "stable" });
-		expect(readJsonObject(join(tmpDir, ".crust", "artifacts", "release.json"))).toEqual(bundled);
+		const constants = { version: "1.2.3+sha=abc", channel: "stable" };
+		expect(bundled).toEqual({ ...constants, entry: "release-cli" });
+		expect(readJsonObject(join(tmpDir, ".crust", "artifacts", "release.json"))).toEqual(constants);
 
 		// Without the snapshot the constants still reach the bundle.
 		expect(await build("--no-validate", "--define", "process.env.APP_RELEASE=2.0.0")).toEqual({
 			version: "2.0.0",
 			channel: "stable",
+			entry: null,
 		});
 	}, 60_000);
 

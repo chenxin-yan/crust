@@ -1,3 +1,4 @@
+import { artifactPath } from "@crustjs/core";
 import type { BuildArtifacts, CommandSnapshot } from "@crustjs/core";
 import { isErrnoException } from "@crustjs/utils/error";
 
@@ -29,39 +30,35 @@ const SHELL_RENDERERS = {
 	powershell: renderPowerShell,
 } satisfies Record<CompletionShell, typeof renderBash>;
 
-/** Every supported shell's drop-in file, named by its autoload convention. */
-export function renderCompletionFiles(
-	root: CommandSnapshot,
+/** Read only the selected shell, or prepare the live tree once when writing all four. */
+export function completionFile(
+	root: CommandSnapshot | string,
 	options: CompletionOptions,
-	shells: ReadonlyArray<CompletionShell>,
-): BuildArtifacts {
+): (shell: CompletionShell) => { path: string; content: string } {
+	if (typeof root === "string") {
+		return (shell: CompletionShell) => {
+			const path = SHELL_FILENAMES[shell](root);
+			const content = process
+				.getBuiltinModule("node:fs")
+				.readFileSync(artifactPath(`completions/${path}`), "utf8");
+			return { path, content };
+		};
+	}
 	const { spec, binName, version, command } = prepareRender(root, options);
-	return shells.map((shell) => ({
+	return (shell: CompletionShell) => ({
 		path: SHELL_FILENAMES[shell](binName),
 		content: SHELL_RENDERERS[shell](spec, binName, version, command),
-	}));
-}
-
-export function renderCompletionScript(
-	shell: CompletionShell,
-	root: CommandSnapshot,
-	options: CompletionOptions = {},
-): string {
-	const { spec, binName, version, command } = prepareRender(root, options);
-	return SHELL_RENDERERS[shell](spec, binName, version, command);
+	});
 }
 
 /** Write every supported shell's drop-in file into `outputDir`, an absolute path. */
 export async function writeCompletionFiles(
 	outputDir: string,
-	root: CommandSnapshot,
-	options: CompletionOptions,
-	shells: ReadonlyArray<CompletionShell>,
+	files: BuildArtifacts,
 ): Promise<void> {
 	const { lstat, mkdir, open, rename, rm } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
 	const { getSystemErrorMessage } = process.getBuiltinModule("node:util");
-	const files = renderCompletionFiles(root, options, shells);
 	await mkdir(outputDir, { recursive: true });
 	for (const file of files) {
 		const path = pathModule.join(outputDir, file.path);
