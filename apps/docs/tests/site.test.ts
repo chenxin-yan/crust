@@ -8,6 +8,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
+import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
 vi.mock("virtual:landing-twoslash", () => ({ default: {} }));
@@ -25,11 +26,6 @@ vi.mock("../src/lib/collections", () => ({
 			})),
 		}),
 	},
-}));
-
-// Server functions run locally without a Start server transport.
-vi.mock("@tanstack/react-start", () => ({
-	createServerFn: () => ({ handler: <T>(fn: T) => fn }),
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
@@ -70,6 +66,15 @@ it("landing module list links every module page", () => {
 	linked.sort();
 	pages.sort();
 	expect(linked).toEqual(pages);
+});
+
+it("landing badges match the manifests shipped with this release", () => {
+	const versions = Object.fromEntries(
+		MODULES.filter((m) => !m.upcoming).map((m) => [m.pkg, m.version]),
+	);
+	expect(versions).toEqual(
+		Object.fromEntries(Object.values(PACKAGES).map((pkg) => [pkg.name, pkg.version])),
+	);
 });
 
 it("every landing snippet the page renders exists on disk", async () => {

@@ -134,20 +134,23 @@ export default function Showcase(): JSX.Element {
 								</div>
 								<div className="fn-showcase-output">
 									<div className="fn-showcase-header fn-showcase-header-end">
-										{/* Runtime picker: the `$` lines change, the output does not. */}
-										<fieldset className="fn-showcase-runtime" aria-label="Runtime">
-											{RUNTIMES.map((option) => (
-												<button
-													key={option.key}
-													type="button"
-													className="fn-showcase-runtime-option"
-													aria-pressed={option.key === runtime.key}
-													onClick={() => setRuntime(option)}
-												>
-													{option.label}
-												</button>
-											))}
-										</fieldset>
+										{item.output.some((line) => line.kind === "run") ? (
+											<fieldset className="fn-showcase-runtime" aria-label="Runtime">
+												{RUNTIMES.map((option) => (
+													<button
+														key={option.key}
+														type="button"
+														className="fn-showcase-runtime-option"
+														aria-pressed={option.key === runtime.key}
+														onClick={() => setRuntime(option)}
+													>
+														{option.label}
+													</button>
+												))}
+											</fieldset>
+										) : (
+											<span>Terminal</span>
+										)}
 									</div>
 									<div className="fn-showcase-body">
 										<Lines lines={item.output} runtime={runtime} />
