@@ -161,11 +161,8 @@ async function decide(
 		return { sending: false, decidedBy: "do-not-track" };
 	}
 	const value = process.env[options.env];
-	if (value === "0" || value?.toLowerCase() === "false") {
-		return { sending: false, decidedBy: "env" };
-	}
 	if (value) {
-		return { sending: true, decidedBy: "env" };
+		return { sending: value !== "0" && value.toLowerCase() !== "false", decidedBy: "env" };
 	}
 	const saved = await readSaved();
 	// Reached only when neither variable decides: then an unreadable file sends nothing.
@@ -182,11 +179,11 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 		async ({ rootCommand, stdout }: Pick<CrustCommandContext, "rootCommand" | "stdout">) => {
 			// The file access and the wording load only when the command runs.
 			const setting = await import("./telemetry-setting.ts");
-			const file = setting.settingFile(rootCommand.meta.name);
+			const store = setting.settingStore(rootCommand.meta.name);
 			if (change) {
-				await setting.writeSavedSetting(file, change, options.env);
+				await setting.writeSavedSetting(store, change, options.env);
 			}
-			const saved = change ?? (await setting.readSavedSetting(file));
+			const saved = change ?? (await setting.readSavedSetting(store));
 			const status: TelemetryStatus = {
 				...(await decide(options, async () => saved)),
 				...(saved && { saved }),
@@ -198,7 +195,7 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 					change,
 					`${rootCommand.meta.name} ${name}`,
 					options.env,
-					file,
+					store,
 				),
 			);
 			return status;
@@ -253,34 +250,28 @@ const telemetryFactory: ExtensionFactory<
 				}
 				const { sending } = await decide(options, async () => {
 					// Loaded only when neither variable decides, keeping it out of every CLI's startup.
-					const { readSavedSetting, settingFile } = await import("./telemetry-setting.ts");
-					return readSavedSetting(settingFile(ctx.commandPath[0]));
+					const { readSavedSetting, settingStore } = await import("./telemetry-setting.ts");
+					return readSavedSetting(settingStore(ctx.commandPath[0]));
 				});
 				if (!sending) {
 					return;
 				}
-				const started = startedAt.get(ctx);
-				const durationMs = started === undefined ? 0 : Math.round(endedAt - started);
 				const event: TelemetryEvent = {
 					command: ctx.commandPath,
 					outcome: outcome.status,
-					durationMs,
+					durationMs: Math.round(endedAt - (startedAt.get(ctx) ?? endedAt)),
 					ci: isCI(),
 				};
 				// Its own deadline, not `ctx.signal`: that is already aborted after Ctrl-C.
 				const deadline = new AbortController();
-				const timer = setTimeout(
-					() => deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError")),
-					SEND_TIMEOUT_MS,
-				);
+				const timeout = Promise.withResolvers<void>();
+				const timer = setTimeout(() => {
+					deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError"));
+					timeout.resolve();
+				}, SEND_TIMEOUT_MS);
 				try {
 					// The race stops the wait even when `send` ignores the signal.
-					await Promise.race([
-						options.send(event, { signal: deadline.signal }),
-						new Promise<void>((resolve) => {
-							deadline.signal.addEventListener("abort", () => resolve(), { once: true });
-						}),
-					]);
+					await Promise.race([options.send(event, { signal: deadline.signal }), timeout.promise]);
 				} catch {
 					// Telemetry never changes the invocation's outcome.
 				} finally {
