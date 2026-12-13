@@ -115,7 +115,7 @@ Crust has a row for each way it is built:
 - **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries a V8 code cache for each top-level command and each boolean flag of the root, written when the second run of that command line exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent.
 - **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships the bundle twice and its bytecode, which the bundle size table shows.
 
-The fixture defines its commands inline, so `crust build` has no command module to load on demand, and its standalone executables are not measured.
+The fixture defines its commands inline. Standalone executables are not measured.
 
 ### Bundle size
 
@@ -127,7 +127,7 @@ The Node.js bundle above, minified and gzipped: what the library adds to a CLI t
 
 ## What this does not show
 
-- **Scale.** The CLI has three commands. Loading commands on demand (Crust's and stricli's lazy commands, oclif's manifest, gunshi's lazy commands) has nothing to save here, and definition cost that grows with the number of commands does not show.
+- **Scale.** The CLI has three commands. It does not exercise large command trees or the cost of initializing dependencies used by only one command.
 - **Features.** The libraries do different amounts for their bytes: validation, completions, typo hints, agent output. Nothing here weighs that.
 - **Standalone executables.** Not measured. The embedded runtime decides their size, about 110 MB with Bun, but the library still shows in their startup.
 - **Parsing throughput.** A CLI parses one command line per process; startup time already includes it.

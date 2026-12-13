@@ -166,13 +166,6 @@ describe("planBuild", () => {
 		expect(planBuild({ bytecode: true }, tmpDir)).toMatchObject({ bytecode: true });
 	});
 
-	it("plans lazy command modules unless crust.lazy is false", () => {
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: true });
-		writePackageJson({ crust: { runtime: "bun", artifact: "binary", lazy: false } });
-		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ lazy: false });
-	});
-
 	it("plans a Node code cache unless crust.codeCache is false", () => {
 		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
@@ -696,7 +689,7 @@ describe("resolveBinEntries", () => {
 });
 
 describe("readCrustConfig", () => {
-	it("accepts the nine documented keys and nothing else", () => {
+	it("accepts the documented keys and nothing else", () => {
 		expect(readCrustConfig({ name: "x" })).toEqual({});
 		expect(
 			readCrustConfig({
@@ -707,7 +700,6 @@ describe("readCrustConfig", () => {
 					bunPlugins: ["./p.ts"],
 					include: ["t"],
 					external: ["typescript"],
-					lazy: false,
 					codeCache: false,
 					define: { "process.env.APP_RELEASE": "1.2.3", count: 3, debug: false, none: null },
 				},
@@ -719,18 +711,12 @@ describe("readCrustConfig", () => {
 			bunPlugins: ["./p.ts"],
 			include: ["t"],
 			external: ["typescript"],
-			lazy: false,
 			codeCache: false,
 			define: { "process.env.APP_RELEASE": "1.2.3", count: 3, debug: false, none: null },
 		});
-		for (const key of ["bunPlugin", "entry", "target", "externals", "defines"]) {
+		for (const key of ["bunPlugin", "entry", "target", "externals", "defines", "lazy"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, lazy, codeCache, define`,
-			);
-		}
-		for (const lazy of ["false", 0, null, []]) {
-			expect(() => readCrustConfig({ crust: { lazy } })).toThrow(
-				`package.json crust.lazy must be true or false, got ${JSON.stringify(lazy)}.`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, codeCache, define`,
 			);
 		}
 		for (const codeCache of ["false", 0, null, []]) {
@@ -777,7 +763,6 @@ describe("readCrustConfig", () => {
 		expect(Object.keys(crust.properties)).toEqual([...CRUST_CONFIG_KEYS]);
 		expect(crust.properties.runtime.enum).toEqual([...BUILD_RUNTIMES]);
 		expect(crust.properties.artifact.enum).toEqual([...ARTIFACT_KINDS]);
-		expect(crust.properties.lazy.type).toBe("boolean");
 		expect(crust.properties.codeCache.type).toBe("boolean");
 		expect(Object.keys(crust.properties.define.patternProperties)).toEqual([DEFINE_ENV_KEY.source]);
 		expect(crust.properties.targets.items.enum).toEqual([

@@ -137,7 +137,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
-	/** Builds the project with `files` in `src/`; returns the build's command rows, its Commands line when one reason keeps every module eager, and what its Bundle line says of bytecode. */
+	/** Builds the files in `src/` and returns what the Bundle line says about bytecode. */
 	const buildProject = async (
 		files: Record<string, string>,
 		options: {
@@ -192,9 +192,6 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			const line = text
 				.replace(/\s+\d+(?:\.\d)? (?:B|kB|MB) {2}\d+(?:\.\d)? m?s$/, "")
 				.replace(/\s+\d+(?:\.\d)? m?s$/, "");
-			if (/^! Commands |^[│ ]*[┌├└─] [○●·] /.test(line)) {
-				return [line.replaceAll(/ {2,}/g, "  ")];
-			}
 			const said = /^✓ Bundle .* · (bytecode .*)$/.exec(line)?.[1];
 			return said === undefined ? [] : [said];
 		});
@@ -202,9 +199,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 
 	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
-		expect(await buildProject(files)).toEqual([
-			"! Commands  all command modules kept eager · crust.bunPlugins is set",
-		]);
+		expect(await buildProject(files)).toEqual([]);
 		// Also a bin/ directory, so the bundle's import.meta reads the same.
 		const plainDir = join(`${tmpDir}-plain`, "bin");
 		rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -217,10 +212,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			);
 			expect(defined(plain[7], "the run of fail").stderr).toContain("failed on purpose");
 
-			expect(await buildProject(files, { bytecode: true })).toEqual([
-				"! Commands  all command modules kept eager · crust.bunPlugins is set",
-				"bytecode on",
-			]);
+			expect(await buildProject(files, { bytecode: true })).toEqual(["bytecode on"]);
 			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 			expect(readFileSync(join(bin, "_pre.bytecode.js"), "utf8")).toMatch(
 				/^\/\/ @bun @bytecode @bun-cjs\n/,
@@ -259,15 +251,10 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		}
 	}, 120_000);
 
-	it("runs a command module loaded on use from the bytecode build", async () => {
-		// Without bundler plugins, which keep every command module eager.
+	it("runs the bytecode bundle without project plugins", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
 		expect(await buildProject(files, { bytecode: true, crust: { bunPlugins: [] } })).toEqual([
 			"bytecode on",
-			"┌ ○ greet  src/greet.ts",
-			"├ ● where  src/cli.ts",
-			"├ ● facts  src/cli.ts",
-			"└ ● fail  src/cli.ts",
 		]);
 		expect(run(bin, ["greet", "--name", "x"])).toEqual({ stdout: "x\n", stderr: "", status: 0 });
 		expect(run(bin, ["where"]).stdout).toBe("_pre.bytecode.js\n");
