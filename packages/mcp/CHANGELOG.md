@@ -1,5 +1,17 @@
 # @crustjs/mcp
 
+## 0.3.2
+
+### Patch Changes
+
+- [#909](https://github.com/chenxin-yan/crust/pull/909) [`29585a1`](https://github.com/chenxin-yan/crust/commit/29585a1ccc48ecf650137602da40afe02485407b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking change in a patch release:** An install that allows `@crustjs/core@^0.8.0` can pick up this change without a manifest edit. Existing `app.run()` calls will fail, including tool calls from older versions of `@crustjs/mcp`. Upgrade MCP alongside Core, or pin Core to `0.8.0` until you migrate.
+  
+  Import `run`, `at`, and `runCommand` from `@crustjs/core` instead of calling them as methods. Use `run(app, path, input, options)`, `at(app, path)`, or `runCommand(context, path, input, options)` inside an action. Bound handles still use `handle.run(input, options)`. Terminal-only apps keep calling `app.execute()` without bundling the programmatic runner.
+
+- [#903](https://github.com/chenxin-yan/crust/pull/903) [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Let bundlers drop unused Extension and Context factories. Built CLIs skip definition checks already made at build time and freezing of internal prepared nodes, while still copying the caller's argument and flag definitions.
+- Updated dependencies [[`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357)]:
+  - @crustjs/utils@0.5.1
+
 ## 0.3.1
 
 ### Patch Changes

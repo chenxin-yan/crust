@@ -1,5 +1,21 @@
 # @crustjs/completion
 
+## 0.8.1
+
+### Patch Changes
+
+- [#903](https://github.com/chenxin-yan/crust/pull/903) [`2e631ba`](https://github.com/chenxin-yan/crust/commit/2e631babd022648f2415be9f18ab67fdcd036d7d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Let bundlers drop unused Extension and Context factories. Built CLIs skip definition checks already made at build time and freezing of internal prepared nodes, while still copying the caller's argument and flag definitions.
+
+- [#904](https://github.com/chenxin-yan/crust/pull/904) [`99c2286`](https://github.com/chenxin-yan/crust/commit/99c2286f72fdb5d8b44c45d1b6e8cb419cf46eb2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Defer work in built-in Extensions:
+  
+  - Skip unnecessary setup in `json()` and `noColor()`, and check `updateNotifier()` suppression before reading `rootCommand`.
+  - Lazily import `completerAt` inside `__complete` in `@crustjs/completion`.
+  - Load the `@crustjs/skills` subcommand handlers and repair logic on demand. Ordinary commands skip repair when the packaged skills directory is missing.
+
+- [#924](https://github.com/chenxin-yan/crust/pull/924) [`690ac46`](https://github.com/chenxin-yan/crust/commit/690ac46744d5f29e003645e00451faac40a19194) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Validated Bun runtime packages without bundler plugins reuse the completion scripts they already ship. Keep the app selected at build time stable at launch. Missing scripts and other targets render live. Live value callbacks still run on demand. Upgrade Core alongside completion: the new `builtEntryName(context)` helper in `@crustjs/core/tooling` identifies the app whose build hooks ran. `__CRUST_ENTRY__` is reserved for the build.
+- Updated dependencies [[`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357)]:
+  - @crustjs/utils@0.5.1
+
 ## 0.8.0
 
 ### Minor Changes

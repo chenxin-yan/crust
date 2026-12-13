@@ -1,5 +1,13 @@
 # @crustjs/openapi
 
+## 0.3.1
+
+### Patch Changes
+
+- [#927](https://github.com/chenxin-yan/crust/pull/927) [`4412dea`](https://github.com/chenxin-yan/crust/commit/4412dea0af8ce549cb0b3b840ee12a7356d413ae) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use the build index to load generated OpenAPI commands without copying the spec's paths or repeating name and collision checks. This especially speeds up commands and `api preview` when groups share the full spec.
+- Updated dependencies [[`f1a5b87`](https://github.com/chenxin-yan/crust/commit/f1a5b87ad1ea56f6a0124c0fdaef65678e551357)]:
+  - @crustjs/utils@0.5.1
+
 ## 0.3.0
 
 ### Minor Changes
