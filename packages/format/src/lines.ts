@@ -38,7 +38,8 @@ function update(styles: Map<number, string>, parameters: string): void {
 		}
 		// Semicolon-form indexed and RGB color components aren't independent SGR codes.
 		if ((code === 38 || code === 48 || code === 58) && !part.includes(":")) {
-			i += parts[i + 1] === "5" ? 2 : parts[i + 1] === "2" ? 4 : 0;
+			const mode = Number(parts[i + 1]);
+			i += mode === 5 ? 2 : mode === 2 ? 4 : 0;
 		}
 		let key = code;
 		if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {

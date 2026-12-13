@@ -81,6 +81,21 @@ describe("table", () => {
 		);
 	});
 
+	it.each(["38;02;255;0;0", "38;05;0"])("isolates zero-padded SGR %s across cells", (color) => {
+		const start = "\u001b[" + color + "m";
+		const rows = [{ a: start + "A\nB\u001b[0m", b: "x" }];
+		expect(table(rows, { columns: ["a", "b"] })).toBe(
+			"a  b\n" + start + "A\u001b[0m  x\n" + start + "B\u001b[0m",
+		);
+	});
+
+	it("keeps blank continuation lines without padding or dangling styles", () => {
+		const rows = [{ id: "12\n3", value: "\u001b[31ma\n\n\u001b[39m" }];
+		expect(table(rows, { columns: ["id", "value"] })).toBe(
+			"id  value\n12  \u001b[31ma\u001b[0m\n3\n",
+		);
+	});
+
 	it("isolates multiline styles and links from adjacent cells", () => {
 		const link = "\u001b]8;;url\u0007";
 		const end = "\u001b]8;;\u0007";

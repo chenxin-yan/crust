@@ -1,3 +1,4 @@
+import { ansi } from "./ansi.ts";
 import { lines } from "./lines.ts";
 import { center, padEnd, padStart } from "./pad.ts";
 import { stringWidth } from "./string-width.ts";
@@ -44,6 +45,10 @@ export function table<Row>(
 		const height = Math.max(...columns.map(({ cells }) => cells[row]?.length ?? 0));
 		for (let line = 0; line < height; line++) {
 			const parts = columns.map(({ cells, width, pad }) => pad(cells[row]?.[line] ?? "", width));
+			// A blank continuation can contain only style or link controls after its padding.
+			while (!options.border && parts.at(-1)?.replaceAll(ansi, "").trim() === "") {
+				parts.pop();
+			}
 			output.push(options.border ? `| ${parts.join(" | ")} |` : parts.join("  ").trimEnd());
 		}
 		if (row === 0 && options.border) {
