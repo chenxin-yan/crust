@@ -17,13 +17,13 @@ const RANKING = String.raw`[\p{L}\p{N}]+`;
 const RENDERER = "No command matches";
 
 it("bundles the search ranking only into a CLI that extends search()", () => {
-	const define = { __CRUST_BUILT__: "true" };
+	const define = { __CRUST_BUILT__: "true", __CRUST_ENTRY__: JSON.stringify("demo") };
 	bundleBudget({
 		name: "help()",
 		source: cli("help"),
 		target: "bun",
 		define,
-		absent: [RANKING, RENDERER],
+		absent: [RANKING, RENDERER, "search/v1-"],
 		present: ["Usage:"],
 	});
 
@@ -32,7 +32,8 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		source: cli("search"),
 		target: "bun",
 		define,
-		present: [RANKING, RENDERER],
+		absent: ["Invalid search catalog name"],
+		present: [RANKING, RENDERER, "search/v1-"],
 	}).text;
 	// Once each: bundled one time.
 	expect(withSearch.split(RANKING)).toHaveLength(2);

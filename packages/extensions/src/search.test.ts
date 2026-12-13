@@ -1,10 +1,17 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
-import { describe, expect, it } from "vite-plus/test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
+import { Crust, defineCommand, run } from "@crustjs/core";
+import { BUILD_OUT_DIR_ENV } from "@crustjs/core/tooling";
+import { captureExecute } from "@crustjs/testing";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { runBuildHooks } from "../../crust/tests/build-hooks.ts";
+import { defined } from "../tests/helpers.ts";
 import { help } from "./help.ts";
 import { json } from "./json.ts";
-import { formatMatches } from "./search-render.ts";
+import { formatMatches, searchCommands } from "./search-render.ts";
 import { search } from "./search.ts";
 
 function buildCli() {
@@ -75,6 +82,84 @@ describe("search", () => {
 		const app = buildCli().extend(json());
 		const data = await captureExecute(app, ["search", "secret", "--json"]);
 		expect(data).toMatchObject({ stdout: "[]\n", stderr: "", exitCode: 0 });
+	});
+
+	it("ships only searchable text and returns the live matches without walking the tree", async ({
+		onTestFinished,
+	}) => {
+		const app = new Crust("acme", { sections: [{ title: "Notes", body: "private notes" }] })
+			.extend(search({ command: "find" }), json())
+			.command("keys", (cmd) =>
+				cmd
+					.command("rotate", { aliases: ["renew"], description: "Rotate a key" }, (sub) =>
+						sub
+							.args({ name: "account", type: "string", description: "Account holder" })
+							.flags({
+								region: { type: "string", description: "Datacenter", default: "private default" },
+								privateFlag: { type: "boolean", hidden: true },
+							})
+							.action(() => {}),
+					)
+					.command("zulu", (sub) => sub.action(() => {}))
+					.command("alpha", (sub) => sub.action(() => {})),
+			)
+			.command("privateGroup", { hidden: true }, (cmd) =>
+				cmd.command("privateSub", (sub) => sub.action(() => {})),
+			);
+		const { files, error } = await runBuildHooks(app);
+		expect(error).toBeUndefined();
+		const path = "search/v1-acme.json";
+		expect([...files.keys()]).toEqual([path]);
+		const catalog = defined(files.get(path), "search catalog");
+		expect(catalog).not.toMatch(/private|json|additionalProperties|Find a command/i);
+		const dir = await mkdtemp(join(tmpdir(), "crust-search-"));
+		onTestFinished(async () => {
+			vi.unstubAllEnvs();
+			await rm(dir, { recursive: true, force: true });
+		});
+		vi.stubEnv(BUILD_OUT_DIR_ENV, dir);
+		const file = join(dir, path);
+		await mkdir(dirname(file));
+		await writeFile(file, "[{}]");
+
+		const root = await app.snapshot();
+		const tasks = ["key", "renew", "holder", "datacenter", "find", "private"];
+		const live = tasks.map((task) => searchCommands(root, task));
+		expect(live.map((matches) => matches.map((match) => match.command))).toEqual([
+			["acme keys", "acme keys rotate", "acme keys zulu", "acme keys alpha"],
+			["acme keys rotate"],
+			["acme keys rotate"],
+			["acme keys rotate"],
+			["acme find"],
+			[],
+		]);
+		expect(() => searchCommands("acme", "key")).toThrow(/search.*crust build/i);
+		await writeFile(file, catalog);
+		expect(tasks.map((task) => searchCommands("acme", task))).toEqual(live);
+	});
+
+	it("rejects a root that cannot safely name a catalog", async () => {
+		const { error } = await runBuildHooks(new Crust("a/../../b").extend(search()));
+		expect(error).toContain("Invalid search catalog name");
+	});
+
+	it("keeps unvalidated builds, other roots and same-name programmatic calls live", async ({
+		onTestFinished,
+	}) => {
+		vi.stubGlobal("__CRUST_BUILT__", true);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const other = await new Crust("other").extend(search()).snapshot();
+		expect(searchCommands(other, "find")).toMatchObject([{ command: "other search" }]);
+		vi.stubGlobal("__CRUST_ENTRY__", "acme");
+		const nested = new Crust("acme")
+			.extend(search())
+			.command("inner", (cmd) => cmd.action(() => {}));
+		expect(await run(nested, ["search"], { args: { task: ["inner"] } })).toMatchObject({
+			status: "completed",
+			result: [{ command: "acme inner" }],
+		});
 	});
 
 	it("publishes the match array as the command's output schema", async () => {

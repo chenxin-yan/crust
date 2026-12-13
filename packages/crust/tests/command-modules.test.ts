@@ -248,6 +248,46 @@ await new Crust("ship", {version: "1.0.0"})
 		expect(runBundle(bin, "shell", "bash").stdout).toBe(`${original}\n`);
 	}, 60_000);
 
+	it("searches the validated bin's catalog without materializing unrelated commands", async () => {
+		const dir = project("search", {
+			"package.json": JSON.stringify({
+				name: "suite",
+				version: "1.0.0",
+				bin: { ship: "ship.ts", admin: "admin.ts" },
+				crust: { runtime: "node", artifact: "package" },
+			}),
+			...Object.fromEntries(
+				["ship", "admin"].map((name) => [
+					`${name}.ts`,
+					`import { Crust } from "@crustjs/core";
+import { search } from "@crustjs/extensions";
+await new Crust("${name}").extend(search({command: "find"}))
+  .command("rotate", {description: "Rotate ${name} keys"}, c => {
+    if (typeof __CRUST_BUILT__ !== "undefined") console.error("materialized");
+    return c.action(() => {});
+  }).execute();`,
+				]),
+			),
+		});
+		symlinkSync(
+			packageDir("@crustjs/extensions"),
+			join(dir, "node_modules", "@crustjs", "extensions"),
+			"dir",
+		);
+		const options = { cwd: dir, typecheck: false, onLog: () => {} };
+		for (const validate of [true, false]) {
+			await build({ ...options, validate });
+			for (const name of ["ship", "admin"]) {
+				const bin = join(dir, ".crust", "root", "bin", `${name}.js`);
+				expect(runBundle(bin, "find", "keys")).toEqual({
+					status: 0,
+					stdout: `${name} rotate  Rotate ${name} keys\n`,
+					stderr: validate ? "" : "materialized\n",
+				});
+			}
+		}
+	}, 60_000);
+
 	it("preserves static import side effects and defers only the action's dynamic import", async () => {
 		const dir = project("imports", {
 			"package.json": JSON.stringify({
