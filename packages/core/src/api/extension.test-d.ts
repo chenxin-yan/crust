@@ -519,7 +519,14 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	new Crust("x").extend(...dynamic, same).extend(format);
 	// @ts-expect-error -- both choices are already registered
 	app.extend(other).extend(condition ? same : other);
-	// @ts-expect-error -- check the required suffix in registration order
+	// @ts-expect-error -- both choices occur later in the same batch
+	new Crust("x").extend(condition ? same : other, same, other);
+	// @ts-expect-error -- both choices occur earlier in the same batch
+	new Crust("x").extend(same, other, condition ? same : other);
+	new Crust("x").extend(condition ? same : other, same);
+	// @ts-expect-error -- an unrelated choice cannot hide a fully covered union across a spread
+	app.extend(condition ? same : other, ...dynamic, other, defineExtension(condition ? "x" : "y"));
+	// @ts-expect-error -- the required suffix and previous calls cover both choices
 	app.extend(...dynamic, other, defineExtension(condition ? "out" : "other"));
 
 	const rest: Array<typeof same> = [];
