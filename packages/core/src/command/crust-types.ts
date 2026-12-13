@@ -33,6 +33,7 @@ import type {
 	AttachedCommandSpellings,
 	CommandDefinitionSpellings,
 	ExtensionCommandDefs,
+	GuaranteedAliases,
 } from "../validation/commands.brands.ts";
 import type {
 	DeclaredDepsOf,
@@ -165,8 +166,8 @@ export type DefinitionsTree<
 		? DefinitionsTreeSlow<Ds, CtxFlags>
 		: IsUnion<Ds[number]> extends true
 			? DefinitionsTreeSlow<Ds, CtxFlags>
-			: IsClosedName<N | Al[number]> extends true
-				? { [K in N | Al[number]]: EntryShape<S, CtxFlags> }
+			: IsClosedName<N> extends true
+				? { [K in N | GuaranteedAliases<Al>]: EntryShape<S, CtxFlags> }
 				: DefinitionsTreeSlow<Ds, CtxFlags>
 	: DefinitionsTreeSlow<Ds, CtxFlags>;
 
@@ -866,23 +867,18 @@ type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
 
 /**
  * The tree entry an inline `.command(name, …)` adds: `DefinitionsTree` of its one definition,
- * built directly when the name and aliases are literals, which is the usual call.
+ * built directly when the name is a literal, which is the usual call.
  */
 export type InlineEntryTree<
 	N extends string,
 	Al extends ReadonlyArray<string>,
 	B,
 	CF extends FlagsDef,
-> = [Al] extends [readonly []]
-	? IsUnion<N> extends true
+> =
+	IsUnion<N> extends true
 		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
 		: IsClosedName<N> extends true
-			? { [K in N]: DirectInlineShape<B, CF> }
-			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
-	: IsUnion<N> extends true
-		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
-		: IsClosedName<N | Al[number]> extends true
-			? { [K in N | Al[number]]: DirectInlineShape<B, CF> }
+			? { [K in N | GuaranteedAliases<Al>]: DirectInlineShape<B, CF> }
 			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>;
 
 /**

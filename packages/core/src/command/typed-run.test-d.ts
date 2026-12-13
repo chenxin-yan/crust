@@ -179,6 +179,37 @@ function _typecheckAcceptsStructurallyJSONCompatibleNamedInterfaces() {
 	void run(app, [], { flags: { config: invalid } });
 }
 
+// A dynamic sibling can own a possible alias, but never a guaranteed spelling.
+function _typecheckPossibleAliases(condition: boolean, name: string) {
+	const aliases = ["fixed", condition ? "one" : "two"] as const;
+	const numeric = defineCommand("numeric", { aliases }, (c) => c.action(() => 1));
+	const dynamic = defineCommand(name, (c) => c.action(() => "dynamic"));
+	const closed = new Crust("cli").add(numeric);
+	// @ts-expect-error -- the alias depends on a runtime choice
+	void run(closed, ["two"]);
+
+	type Open = Promise<RunOutcome<unknown, ReadonlyArray<unknown> | undefined>>;
+	const extended = closed.extend(defineExtension("extra").add(dynamic));
+	const possible = run(extended, ["two"]);
+	type _possible = Expect<Equal<typeof possible, Open>>;
+	const fixed = run(extended, ["fixed"]);
+	type _fixed = Expect<Equal<typeof fixed, Promise<RunOutcome<number>>>>;
+
+	const inline = new Crust("cli")
+		.add(dynamic)
+		.command("numeric", { aliases }, (c) => c.action(() => 1));
+	const handle = at(inline, ["one"]).run();
+	type _handle = Expect<Equal<typeof handle, Open>>;
+	const canonical = run(inline, ["numeric"]);
+	type _canonical = Expect<Equal<typeof canonical, Promise<RunOutcome<number>>>>;
+
+	const batch = new Crust("cli").extend(defineExtension("batch").add(numeric, dynamic));
+	const uncertain = run(batch, ["two"]);
+	type _uncertain = Expect<Equal<typeof uncertain, Open>>;
+	const literal = run(batch, ["fixed"]);
+	type _literal = Expect<Equal<typeof literal, Promise<RunOutcome<number>>>>;
+}
+
 // preserves command aliases and pre-parse input types
 function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 	const rawNumber: StandardSchema<string | undefined, number> = {
