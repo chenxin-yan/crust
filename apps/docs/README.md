@@ -17,6 +17,8 @@ pnpm run dev
 
 ## Validation
 
+The docs build checks internal documentation links and heading fragments against the prerendered HTML with `bun check-links.mjs`.
+
 Run the existing docs gates from the repository root (also run by CI for docs and package changes):
 
 ```sh

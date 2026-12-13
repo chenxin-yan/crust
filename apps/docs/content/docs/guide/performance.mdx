@@ -1,0 +1,66 @@
+---
+title: Performance
+description: Measure startup and package size, then choose what to do at build time and what to defer until a command runs.
+---
+
+Every shell invocation starts a new process. A user who runs `my-cli status` pays for the runtime, the modules initialized at startup and the work of `status`. They shouldn't have to initialize a deployment client to see that status.
+
+Start with the [artifact you plan to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship). A source run, an npm launcher and a standalone executable can have different startup costs even when they run the same action.
+
+## Measure a real command
+
+For the [Quick Start](/docs/quick-start) app built as a Node.js runtime package, run the staged entry once to check its output. Then use [Hyperfine](https://github.com/sharkdp/hyperfine) to time repeated launches:
+
+```sh
+npm run build
+node .crust/root/bin/my-cli.js Ada
+hyperfine --shell=none --warmup 3 --runs 30 'node .crust/root/bin/my-cli.js Ada'
+```
+
+Use the same runtime, machine, arguments and inputs for both versions. Run a common action and a command that touches much of the tree, such as `search` or `--llms` if your CLI offers them. Use a local fixture instead of timing an external service. Run the executable directly if that's how you distribute it; `npm run` would add the package manager's own startup to every sample.
+
+### First use versus repeated use
+
+When the build's `Bundle` line says `code cache on`, the [Node.js launcher](/docs/guide/build-and-distribution#nodejs-package-startup) normally leaves a header on the first launch, writes compiled code on the second and reads it on the third. Top-level commands have separate caches, so warming up `--help` doesn't warm up `deploy`.
+
+To measure those stages on Linux or macOS, use a fresh cache directory for each group of three launches. Keep the directory the same within the group. This isolates Crust's cache, not the operating system's file cache.
+
+```sh
+(
+  cache=$(mktemp -d) || exit 1
+  export XDG_CACHE_HOME="$cache"
+  for launch in 1 2 3; do
+    time node .crust/root/bin/my-cli.js Ada
+  done
+  rm -r "$cache"
+)
+```
+
+## Keep unrelated work out of startup
+
+- **Import only what you use.** A terminal entry needs `app.execute()`. Import [`run()`](/docs/api/crust#runapp-path-input-options) in a test or script that invokes the app programmatically. Bundlers can then drop the runner from a CLI that doesn't use it.
+- **Defer expensive initialization.** A command recipe runs on demand, but its static imports still initialize at startup. Move a dependency used only by an action into that action with [`await import()`](/docs/guide/build-and-distribution#defer-work-until-a-command-runs). This can save initialization time without reducing the bytes shipped.
+- **Do setup in a [Context](/docs/guide/contexts).** Open a connection when an action first reads it, not while defining the command. Keep credentials and other runtime values out of generated files.
+
+## What the build prepares
+
+By default, `crust build` checks the assembled definitions and runs [Extension build hooks](/docs/modules/crust#extension-artifacts). The `Commands` tree shows where definitions came from. `Generated` shows which Extensions wrote files. Neither tells you when an action runs.
+
+| Feature                                              | Node.js package  | Bun package     | Standalone binary        |
+| ---------------------------------------------------- | ---------------- | --------------- | ------------------------ |
+| Definition checks at build time                      | Default          | Default         | Default                  |
+| Per-command V8 cache                                 | Eligible bundles | No              | No                       |
+| Bun bytecode                                         | No               | Opt in          | Default for Bun binaries |
+| Reuse shipped completion scripts and search catalogs | No               | Eligible builds | No                       |
+
+[Completion](/docs/modules/completion) and [search](/docs/modules/extensions/search#built-clis) can reuse files for the entry app in a validated Bun runtime package without bundler plugins. Keep the first app to call `.execute()` and its definitions stable between build and launch. Other apps and targets render or search live. Dynamic completion callbacks still run when the user presses Tab.
+
+`--no-validate` also skips build hooks. Don't use it as a startup optimization: it can leave a [file-backed OpenAPI CLI](/docs/modules/openapi#the-spec) without its operation data.
+
+## Compare the whole distribution
+
+Check the installed files, not just the largest JavaScript file. Count the contents of `.crust/root/` for a runtime package, or the executable and its adjacent data directories for a direct download. Don't count `.crust/artifacts/` a second time. Measure user cache space separately from download size.
+
+[Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode) adds a launcher, bytecode and a fallback bundle. A matching Bun version and revision can use the bytecode; other installations use the fallback. Measure both paths before accepting the extra size. Standalone binaries embed their runtime, trading a larger download for no separate runtime installation.
+
+For a reproducible cross-library example, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured) and [recorded results](https://github.com/chenxin-yan/crust/blob/main/benchmarks/results.md). Check the revision and runtime versions in the results before comparing them with your own CLI.
