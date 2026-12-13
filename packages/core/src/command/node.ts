@@ -20,7 +20,7 @@ export const commandDefinitionInternal: unique symbol = Symbol.for("crust.comman
 export type CommandAction = (ctx: CrustCommandContext) => unknown;
 
 /**
- * An Extension registered with `.extend()`, and how many root `contexts` existed at its last
+ * An Extension registered with `.extend()`, and how many root `contexts` existed at its
  * registration: its providers replace those and yield to later ones.
  */
 export interface ExtensionRegistration {

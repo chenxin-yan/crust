@@ -64,7 +64,7 @@ function _metadataRequirements() {
 			const _value: string = snapshot.meta.version;
 			return [];
 		});
-	const plain = defineExtension(ID).preRun((ctx) => {
+	const plain = defineExtension("test:plain").preRun((ctx) => {
 		type _version = Expect<Equal<typeof ctx.rootCommand.meta.version, string | undefined>>;
 		const _snapshot: CommandSnapshot = ctx.rootCommand;
 	});
@@ -72,7 +72,7 @@ function _metadataRequirements() {
 	// @ts-expect-error Requirements apply even without an invocation hook.
 	new Crust("app").extend(needsUsage);
 	new Crust("app", { usage: "app" }).extend(needsUsage);
-	const sections = defineExtension<"sections">(ID).preRun((ctx) => {
+	const sections = defineExtension<"sections">("test:sections").preRun((ctx) => {
 		type _sections = Expect<
 			Equal<typeof ctx.rootCommand.meta.sections, ReadonlyArray<CommandSection>>
 		>;
@@ -195,7 +195,7 @@ function _metadataRequirements() {
 	app.extend(...list);
 	// @ts-expect-error Ordinary Extension promises it accepts metadata-free contexts.
 	const _widened: Extension = needsVersion;
-	// @ts-expect-error Replacement does not undo the first registration's requirement.
+	// @ts-expect-error Each Extension must have its required metadata.
 	unversioned.extend(needsVersion, plain);
 	// @ts-expect-error Structural copies retain the private metadata requirement.
 	unversioned.extend({ ...needsVersion });
@@ -490,107 +490,49 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 }
 
 function _chainAfterGenericId<Id extends string>(id: Id) {
+	new Crust("app").extend(defineExtension("first"), defineExtension(id));
 	new Crust("app")
 		.extend(defineExtension(id).flags({ first: { type: "boolean" } }))
 		.extend(defineExtension("second").flags({ second: { type: "string" } }))
 		.flags({ third: { type: "number" } });
 }
 
-// A same-id registration that drops a flag removes it from every typed view.
-function _replacingAnExtensionIdRecomputesItsFlags() {
-	const id = "test:format";
-	const old = defineExtension(id).flags({ format: { type: "string", default: "text" } });
-	const replacement = defineExtension(id).flags({ color: { type: "boolean" } });
-	new Crust("x")
-		.extend(old)
-		.extend(replacement)
-		.action(({ flags }) => {
-			// @ts-expect-error -- the replacement does not contribute format
-			const _flagsFormat = flags.format;
-			type _color = Expect<Equal<typeof flags.color, boolean | undefined>>;
-		})
-		.command("child", (c) =>
-			c.action(({ flags }) => {
-				// @ts-expect-error -- nor does it reach children
-				const _flagsFormat2 = flags.format;
-			}),
-		);
-	new Crust("x")
-		.extend(old)
-		.extend(old)
-		.action(({ flags }) => {
-			type _format = Expect<Equal<typeof flags.format, string>>;
-		});
-	// Another id keeps its flags.
-	new Crust("x")
-		.extend(old)
-		.extend(defineExtension("test:other"))
-		.action(({ flags }) => {
-			type _format = Expect<Equal<typeof flags.format, string>>;
-		});
-	// A used Context's flags belong to its provider, which still provides them.
-	const settings = defineContext("settings")
-		.flags({ level: { type: "string", default: "info" } })
-		.setup(({ flags }) => flags.level);
-	const usesSettings = defineExtension(id)
-		.use(settings)
-		.postRun(async ({ ctx }) => {
-			await ctx.settings;
-		});
-	new Crust("x")
-		.provide(settings())
-		.extend(usesSettings)
-		.extend(defineExtension(id))
-		.action(({ flags }) => {
-			type _level = Expect<Equal<typeof flags.level, string>>;
-		});
-	// An Extension that adds commands keeps its id.
-	const withCommand = defineExtension(id)
-		.flags({ format: { type: "string", default: "text" } })
-		.add(defineCommand("hello", (c) => c.action(() => {})));
-	new Crust("x")
-		.extend(withCommand)
-		.extend(replacement)
-		.action(({ flags }) => {
-			// @ts-expect-error -- the replacement does not contribute format
-			const _flagsFormat3 = flags.format;
-		});
-}
+function _uniqueExtensionIds(condition: boolean, name: string) {
+	const format = defineExtension("out").flags({ fmt: { type: "string", default: "text" } });
+	const same = defineExtension("out");
+	const other = defineExtension("other");
+	const app = new Crust("x").extend(format).action(({ flags }) => flags.fmt.toUpperCase());
+	// @ts-expect-error -- registering another "out" cannot take fmt away from the action
+	app.extend(same);
+	// @ts-expect-error -- even the same handle cannot be registered twice
+	new Crust("x").extend(format, format);
+	const commands = same.add(defineCommand("hello", (c) => c.action(() => 1)));
+	// @ts-expect-error -- an id must also be unique in a batch with commands
+	new Crust("x").extend(format, other, commands);
+	// @ts-expect-error -- a previous batch retains every id
+	new Crust("x").extend(other, commands).extend(format);
 
-function _onlyACertainRegistrationRetiresAnId() {
-	const condition = Math.random() > 0.5;
-	const old = defineExtension("test:old").flags({
-		q: { type: "string", required: true },
-	});
-	const same = defineExtension("test:old");
-	const other = defineExtension("test:other");
-	const maybe = defineExtension(condition ? "test:old" : "test:other");
 	const rest: Array<typeof same> = [];
-	// @ts-expect-error -- a union id may be the other one: q stays required
-	void run(new Crust("x").extend(old).extend(maybe), []);
-	const name: string = "old";
-	const template = defineExtension(`test:${name}`);
-	// @ts-expect-error -- a template id may be another one: q stays required
-	void run(new Crust("x").extend(old).extend(template), []);
-	void run(
-		// @ts-expect-error -- a conditional list
-		new Crust("x").extend(old).extend(...(condition ? ([same] as const) : ([other] as const))),
-		[],
-	);
-	void run(
-		// @ts-expect-error -- a list that may be empty
-		new Crust("x").extend(old).extend(...(condition ? ([same] as const) : ([] as const))),
-		[],
-	);
-	// @ts-expect-error -- a conditional element
-	void run(new Crust("x").extend(old).extend(condition ? same : other), []);
-	// @ts-expect-error -- an open list
-	void run(new Crust("x").extend(old).extend(...rest), []);
-	// A certain replacement, alone or beside another Extension, retires q.
-	void run(new Crust("x").extend(old).extend(same), []);
-	void run(new Crust("x").extend(old).extend(other, same), []);
-	// @ts-expect-error -- another id keeps q required
-	void run(new Crust("x").extend(old).extend(other), []);
+	// @ts-expect-error -- a widened id cannot hide an earlier literal
+	app.extend(defineExtension(name)).extend(same);
+	app.extend(defineExtension(`out${name}`));
+	app.extend(defineExtension(condition ? "out" : "other"));
+	const required = same.flags({ q: { type: "string", required: true } });
+	const conditional = new Crust("x").extend(required).extend(condition ? same : other);
+	// @ts-expect-error -- a conditional Extension leaves q required
+	void run(conditional, []);
+	void run(conditional, [], { flags: { q: "value" } });
+	app.extend(...(condition ? ([same] as const) : ([other] as const)));
+	app.extend(...rest);
+	new Crust("x").extend(condition ? same : other).extend(format);
+	new Crust("x").extend(...(condition ? ([same] as const) : ([other] as const))).extend(format);
+	new Crust("x").extend(...rest).extend(format);
+	new Crust("x")
+		.extend(format, defineExtension(name))
+		.extend(other)
+		.action(({ flags }) => {
+			type _format = Expect<Equal<typeof flags.fmt, string>>;
+		});
 }
 
 // An erased Extension factory cannot be called: its arguments may be required.

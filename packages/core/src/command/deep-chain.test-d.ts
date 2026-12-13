@@ -1500,7 +1500,7 @@ function _typecheckEarlierRecursiveFlagsReachALaterOpenTree(name: string) {
 		.add(defineCommand("known", (command) => command.action(() => 42 as const)))
 		.extend(tools, trace)
 		.extend(runtimeName);
-	// @ts-expect-error -- the earlier recursive flag is a boolean on the widened Extension command
+	// @ts-expect-error -- the earlier recursive flag is a boolean on the known Extension command
 	void run(app, ["tool"], { flags: { trace: "x" } });
 	// @ts-expect-error -- and on any runtime-only path
 	void run(app, ["whatever"], { flags: { trace: "x" } });

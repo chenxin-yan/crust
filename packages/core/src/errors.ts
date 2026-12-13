@@ -62,6 +62,7 @@ export type DefinitionErrorReason =
 	| "context-defer-after-setup"
 	| "context-during-disposal"
 	| "context-flags-not-parsed"
+	| "duplicate-id"
 	| "duplicate-no-action"
 	| "duplicate-owner"
 	| "duplicate-renderer"

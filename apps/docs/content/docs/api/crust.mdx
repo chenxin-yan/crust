@@ -66,7 +66,7 @@ Metadata is optional unless an installed Extension [requires it](/docs/guide/ext
 
 ### Definition checks
 
-Each rule about a definition is checked once, either by TypeScript or by Core at runtime:
+TypeScript checks what it can infer. Core checks the assembled definitions:
 
 - **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
 - **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
@@ -74,7 +74,7 @@ Each rule about a definition is checked once, either by TypeScript or by Core at
 
 | Check                                                                                                                              | When                                                      |
 | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Direct builder inputs, sibling names and aliases                                                                                   | At the builder call                                       |
+| Direct builder inputs, sibling names and aliases, duplicate Extension ids                                                          | At the builder call                                       |
 | Recipe validation, inherited-flag collisions, reused flag spellings, Context demands of added definitions, unowned definition keys | When the command is first used                            |
 | Extension flag and command collisions, missing Contexts for an Extension's `.use()` or `.provide()`                                | When the app prepares: first run, `snapshot()`, or `at()` |
 
@@ -208,9 +208,9 @@ import { help, version } from "@crustjs/extensions";
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- `.extend()` only records the list. The app applies and validates the final list when it prepares, so flag or command collisions and missing Contexts surface there as `DEFINITION` errors.
-- A repeated Extension id replaces the earlier registration at runtime (and rescues an earlier collision). Register Extensions before `.action()` so the action sees the final flag types. If you use `defineExtension<MetaKeys>(id)` and rely on same-id replacement dropping the earlier Extension's flags from types, pass the literal id as the second type argument (`defineExtension<"version", "acme:preview">("acme:preview")`).
-- Once a call includes an Extension with runtime-only command names, typed `run()` results are `unknown` for the commands of Extensions registered up to and in that call. Commands added with `.add()` or `.command()` keep their result types.
+- Register each Extension id only once per app, whether in one call or across calls. TypeScript rejects known duplicate literal ids. As part of the [definition checks](#definition-checks), `.extend()` throws a `DEFINITION` error (`duplicate-id`) for duplicates, even in dynamic lists.
+- Register Extensions before `.action()` so the action sees their flag types. The app applies the contributions when it prepares, so flag or command collisions and missing Contexts surface then.
+- Commands with runtime-only names have `unknown` results in typed `run()` calls. Adding them doesn't change the result types of previously registered commands.
 - Extensions apply to every command, whether it was added before or after `.extend()`. Extension commands are built on first use, like added definitions.
 - Contexts an Extension provides reach every command. Between a root `.provide()` and an Extension-provided Context of the same name, the later call wins, as the types infer; a command's own `.provide()` always wins.
 - Flags those Contexts own are parsed by the root, its inline `.command()` children, and the commands that `.use()` the Context or the Extension, before the command's own flags. Flags of a Context the Extension's hooks `.use()` are parsed by every command.

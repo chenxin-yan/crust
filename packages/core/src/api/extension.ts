@@ -1223,7 +1223,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
  *
  * Extensions apply to the whole application and own the flags and commands
  * they contribute. `id` is a non-empty, trimmed string, namespaced by convention
- * (`acme:preview`); a later registration with the same id replaces this one.
+ * (`acme:preview`); register each id only once per application.
  * `defineExtension<"version">(id)` requires root metadata keys
  * without preventing inference of flags, Contexts, or commands; chain
  * `.factory()` for a configurable Extension whose identity is a section consumer.

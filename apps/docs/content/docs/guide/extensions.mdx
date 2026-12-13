@@ -56,7 +56,7 @@ Return a chain on the supplied Extension to keep its id. See [`ExtensionBuilder`
 
 Every `defineExtension(id)` takes a non-empty, trimmed id (conventionally `<scope>:<name>`, such as `acme:preview`) used in errors, `handled` outcomes, snapshots, and [section consumers](#section-consumers). Pass the Extension variable itself (`only: [help]`, `outcome.by === help.id`) rather than a raw string so typos are caught at compile time.
 
-Builder methods other than `.factory()` return new frozen Extensions (no build step); declare flags and Contexts before hooks that read them. Registering the same id again replaces the earlier registration. See [`ExtensionBuilder`](/docs/api/types#extensionbuilder) and [`Extension`](/docs/api/types#extension).
+Builder methods other than `.factory()` return new frozen Extensions (no build step); declare flags and Contexts before hooks that read them. Register each id only once per app. To configure an Extension, pass the configured handle to [`.extend()`](/docs/api/crust#extendextensions) instead of registering both versions. See [`ExtensionBuilder`](/docs/api/types#extensionbuilder) and [`Extension`](/docs/api/types#extension).
 
 ## Owned flags and commands
 
@@ -274,7 +274,7 @@ An Extension that needs `version` can require it with `defineExtension<"version"
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-TypeScript rejects `.extend(stamp)` unless the root declares `version` (checked by `tsc` and [`crust build`](/docs/guide/build-and-distribution#build), not at runtime). See [`RootMetaKey`](/docs/api/types#rootmetakey) for factory overloads and same-id replacement typing.
+TypeScript rejects `.extend(stamp)` unless the root declares `version` (checked by `tsc` and [`crust build`](/docs/guide/build-and-distribution#build), not at runtime). See [`RootMetaKey`](/docs/api/types#rootmetakey) for how to keep the id literal when specifying metadata.
 
 ## Command sections
 

@@ -90,7 +90,7 @@ import {
 	childEntriesOf,
 	registerFlag,
 } from "./node.ts";
-import type { AddedChild, CommandAction, CommandNode, ExtensionRegistration } from "./node.ts";
+import type { AddedChild, CommandAction, CommandNode } from "./node.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
@@ -468,15 +468,6 @@ function createCommandDefinition(
 		});
 	};
 	return named(name, meta);
-}
-
-/** Each Extension id's last registration, in its last position. */
-function dedupeExtensions(
-	registrations: ReadonlyArray<ExtensionRegistration>,
-): Array<ExtensionRegistration> {
-	return registrations.filter(
-		(r, i) => registrations.findLastIndex((x) => x.extension.id === r.extension.id) === i,
-	);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -919,30 +910,9 @@ export class Crust<
 	 * Register one or more CLI Extensions on the application root.
 	 *
 	 * Extensions are application-wide: they own the flags and commands they
-	 * contribute. Repeated calls accumulate Extensions in registration order,
-	 * except that registering an Extension id again keeps only the last
-	 * registration — its contributions and providers replace the earlier ones
-	 * and its hooks run once, at the later position. A literal flag or command name
-	 * the later registration contributes again takes its type. For a literal id
-	 * certainly registered again in a later call (not through a conditional
-	 * Extension or list, or an array of unknown length), the flags only the earlier registration
-	 * contributed leave the types too, except in inline `.command()` children declared
-	 * between the two calls, for flags of Contexts the earlier one's hooks `.use()`, and
-	 * when an explicit `MetaKeys` argument (`defineExtension<"version">(id)`) widened the
-	 * id to `string`; removed command paths can remain statically
-	 * visible and reject with `COMMAND_NOT_FOUND`. When a registration that is not
-	 * certain does replace the id, an action reads `undefined` for the earlier flags
-	 * the types kept, and typed input that names them fails with `Unknown flag`.
-	 * A command both registrations
-	 * contribute in one call is typed as either one's result. An `.action()` bound
-	 * before the later registration keeps the earlier flag types, so register
-	 * Extensions before `.action()`. When two Extensions with different ids
-	 * contribute the same flag and a later registration removes one of them, the
-	 * flag keeps the later Extension's type in one call, whichever is left, and
-	 * leaves the types when a later call retires an id's flags. An Extension with
-	 * runtime-only command names makes `run()` results `unknown` for Extension
-	 * commands registered up to and in that call, since it may replace their
-	 * registration; app commands keep their types.
+	 * contribute. Repeated calls accumulate Extensions in registration order.
+	 * Each id must be unique across all calls. TypeScript checks literal ids;
+	 * this call checks the assembled list from source and in `crust build`.
 	 * Required root metadata keys are checked against the constructor's inferred
 	 * metadata by TypeScript, not at runtime.
 	 * Recipe builders cannot call this root-only method.
@@ -953,8 +923,7 @@ export class Crust<
 	 * replaces a same-name root `.provide()` made before this call, not one made
 	 * after it, and never a command's own. Flags owned by Extension-provided
 	 * Contexts come before each command's own. Flag collisions and missing Contexts
-	 * are `DEFINITION` errors at preparation, so a later same-id registration can
-	 * replace a conflicting earlier one.
+	 * are `DEFINITION` errors at preparation.
 	 */
 	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
@@ -970,11 +939,22 @@ export class Crust<
 			extension: definingOf(input) as ExtensionData,
 			position,
 		}));
-		// Only recorded: preparation applies the final list (see buildExtensionTree), so a
-		// later same-id registration can still replace a conflicting earlier one.
-		return this.clone({
-			extensions: dedupeExtensions([...this.node.extensions, ...registrations]),
-		});
+		const extensions = [...this.node.extensions, ...registrations];
+		if (typeof __CRUST_BUILT__ === "undefined") {
+			const ids = new Set<string>();
+			for (const { extension } of extensions) {
+				const { id } = extension;
+				if (ids.has(id)) {
+					throw new CrustError("DEFINITION", `Extension id "${id}" is already registered`, {
+						subject: "extension",
+						name: id,
+						reason: "duplicate-id",
+					});
+				}
+				ids.add(id);
+			}
+		}
+		return this.clone({ extensions });
 	}
 
 	/**

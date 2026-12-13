@@ -8,12 +8,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { bagOf, defined, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type {
-	AnyExtension,
-	ExtensionBuilder,
-	ExtensionContext,
-	ExtensionDefaults,
-} from "../api/extension.ts";
+import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type {
 	CommandValues,
@@ -506,115 +501,29 @@ describe("Crust .group()", () => {
 // .extend() — Runtime tests
 // ────────────────────────────────────────────────────────────────────────────
 
-/**
- * An Extension the types reject where it is registered: it provides a Context that an earlier
- * registration already provides. Core settles the repeat when the app is prepared.
- */
-function unchecked(extension: AnyExtension): never {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- passes the rejected Extension through, to reach what Core does with it at run time
-	return extension as never;
-}
-
 describe("Crust .extend()", () => {
-	it("deduplicates the same Extension object before hooks and Context setup", async () => {
-		let preRuns = 0;
-		let sections = 0;
-		let setups = 0;
-		let disposals = 0;
-		const resource = defineContext("resource").setup(() => {
-			setups++;
-			return {
-				[Symbol.dispose]() {
-					disposals++;
-				},
-			};
-		});
-		const extension = defineExtension("deduplicated")
-			.provide(resource())
-			.preRun(() => {
-				preRuns++;
-			})
-			.sections(() => {
-				sections++;
-				return [];
-			});
-		const base = new Crust("test").extend(extension).action(async ({ ctx }) => {
-			await ctx.resource;
-		});
-		// Duplicate ids are runtime-only.
-		const app = base.extend(unchecked(extension));
-
-		await app.snapshot();
-		await unwrap(runApp(app, []));
-
-		expect({ preRuns, sections, setups, disposals }).toEqual({
-			preRuns: 1,
-			sections: 1,
-			setups: 1,
-			disposals: 1,
-		});
-	});
-
-	it("keeps the last Extension registration for a shared id", async () => {
-		const id = "shared";
+	it("preserves both Extensions' contributions and hook order across calls", async () => {
 		const calls: Array<string> = [];
-		const firstResource = defineContext("firstResource")
-			.flags({ legacyProvider: { type: "boolean" } })
-			.setup(() => {
-				calls.push("first:setup");
-				return { [Symbol.dispose]: () => calls.push("first:dispose") };
-			});
-		const secondResource = defineContext("secondResource").setup(() => {
-			calls.push("second:setup");
-			return { [Symbol.dispose]: () => calls.push("second:dispose") };
-		});
-		const first = defineExtension(id)
-			.provide(firstResource())
-			.flags({ legacy: { type: "boolean" } })
-			.add(defineCommand("legacy", (command) => command))
-			.preRun(() => void calls.push("first:preRun"))
-			.sections(() => (calls.push("first:sections"), []));
-		const second = defineExtension(id)
-			.provide(secondResource())
-			.flags({ current: { type: "boolean" } })
-			.add(defineCommand("current", (command) => command))
-			.preRun(() => void calls.push("second:preRun"))
-			.sections(() => (calls.push("second:sections"), []));
+		const resource = defineContext("resource").setup(() => "ready");
+		const first = defineExtension("first")
+			.provide(resource())
+			.flags({ mode: { type: "string", default: "text" } })
+			.add(defineCommand("status", (command) => command.action(() => 1)))
+			.preRun(() => void calls.push("first"));
+		const second = defineExtension("second")
+			.flags({ color: { type: "boolean" } })
+			.preRun(() => void calls.push("second"));
 		const app = new Crust("test")
 			.extend(first)
 			.extend(second)
-			.action(async ({ ctx }) => {
-				expect(Object.hasOwn(ctx, "firstResource")).toBe(false);
-				await ctx.secondResource;
-			});
+			.action(async ({ ctx, flags }) => [await ctx.resource, flags.mode, flags.color]);
 
-		const snapshot = await app.snapshot();
-		expect(snapshot.flags.current).toBeDefined();
-		expect(snapshot.flags.legacy).toBeUndefined();
-		expect(snapshot.flags.legacyProvider).toBeUndefined();
-		expect(snapshot.subCommands.current).toBeDefined();
-		expect(snapshot.subCommands.legacy).toBeUndefined();
-		await unwrap(runApp(app, []));
-
-		expect(calls).toEqual(["second:sections", "second:preRun", "second:setup", "second:dispose"]);
-	});
-
-	it("moves re-registered Extension providers to the last registration", async () => {
-		let value: unknown;
-		const fromA = defineContext("sharedProvider").setup(() => "A");
-		const fromB = defineContext("sharedProvider").setup(() => "B");
-		const a = defineExtension("provider-a").provide(fromA());
-		const b = defineExtension("provider-b").provide(fromB());
-		const app = new Crust("test")
-			.extend(a)
-			.extend(unchecked(b))
-			.extend(unchecked(a))
-			.action(async ({ ctx }) => {
-				value = await bagOf(ctx).sharedProvider;
-			});
-
-		await unwrap(runApp(app, []));
-		expect(value).toBe("A");
+		expect(await runApp(app, [], { flags: { color: true } })).toMatchObject({
+			status: "completed",
+			result: ["ready", "text", true],
+		});
+		expect(calls).toEqual(["first", "second"]);
+		expect(await runApp(app, ["status"])).toMatchObject({ status: "completed", result: 1 });
 	});
 
 	it("replaces an inherited Extension provider on existing descendants", async () => {
@@ -629,18 +538,18 @@ describe("Crust .extend()", () => {
 		const app = new Crust("test")
 			.extend(defineExtension("original-provider").provide(original()))
 			.add(child)
-			.extend(unchecked(defineExtension("replacement-provider").provide(replacement())));
+			// @ts-expect-error -- exercise runtime replacement of a duplicate Context name.
+			.extend(defineExtension("replacement-provider").provide(replacement()));
 
 		await unwrap(runApp(app, ["child"]));
 		expect(value).toBe("replacement");
 	});
 
 	it("rejects an Extension provider flag colliding with a local flag at preparation", async () => {
-		const id = "flag-provider";
 		const provider = defineContext("flagProvider")
 			.flags({ mode: { type: "number", aliases: ["extension-mode"] } })
 			.setup(() => ({}));
-		const first = defineExtension(id).provide(provider());
+		const first = defineExtension("flag-provider").provide(provider());
 		const app = new Crust("test").flags({
 			mode: {
 				type: "string",
@@ -654,24 +563,6 @@ describe("Crust .extend()", () => {
 				details: expect.objectContaining({ reason: "flag-collision" }),
 			}),
 		);
-		// Only the final registration for an id is applied, so a replacement rescues it,
-		// on the root and on children added before or after the conflicting registration.
-		const child = defineCommand("child", (command) =>
-			command.flags({ mode: { type: "string" } }).action(() => "ran"),
-		);
-		const addedBefore = new Crust("test").add(child).extend(first).extend(defineExtension(id));
-		const replaced = [
-			extended.extend(defineExtension(id)),
-			addedBefore,
-			new Crust("test").extend(first).add(child).extend(defineExtension(id)),
-		];
-		for (const candidate of replaced) {
-			await expect(candidate.snapshot()).resolves.toBeDefined();
-		}
-		expect(await runApp(addedBefore, ["child"])).toMatchObject({
-			status: "completed",
-			result: "ran",
-		});
 	});
 
 	it("keeps a local provider override across unrelated .extend() calls", async () => {
@@ -691,9 +582,6 @@ describe("Crust .extend()", () => {
 
 		await unwrap(runApp(app, [], {}));
 		expect(value).toBe("local");
-		// Re-registering moves the provider after the local one.
-		await unwrap(runApp(app.extend(providing), [], {}));
-		expect(value).toBe("extension");
 	});
 
 	it("lets an Extension replace a root provider registered before it, as the types infer", async () => {

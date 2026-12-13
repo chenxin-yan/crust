@@ -323,7 +323,6 @@ describe("command definitions", () => {
 		const options = defineContext("options")
 			.flags({ value: { type: "string" } })
 			.setup(({ flags }) => flags.value);
-		const id = "provider";
 		const group = defineCommand("group", (command) => {
 			configured.push("group");
 			return command
@@ -346,13 +345,12 @@ describe("command definitions", () => {
 					throw new Error("broken recipe");
 				});
 		});
+		const providers = [context("old")];
 		const base = new Crust("cli")
-			.extend(defineExtension(id).provide(context("old"), options()))
+			.provide(...providers)
+			.provide(options())
 			.add(group);
-		const app = base
-			.extend(defineExtension("noop"))
-			// @ts-expect-error -- same-id replacement does not retire the earlier providers at compile time.
-			.extend(defineExtension(id).provide(context("new"), options()));
+		const app = base.extend(defineExtension("provider").provide(context("new")));
 
 		expect(configured).toEqual([]);
 		expect(

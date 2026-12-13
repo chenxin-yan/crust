@@ -67,15 +67,6 @@ export type ExtensionCommandDefs<E> = [E] extends [never]
 		? Cs
 		: readonly [];
 
-/** An uncertain command collection opens only the child namespace. */
-type ExtensionCommandSpellings<E> = AttachedCommandSpellings<ExtensionCommandDefs<E>>;
-export type ExtensionsCommandSpellings<Es extends ReadonlyArray<unknown>> =
-	IsStaticTuple<Es> extends true
-		? { [I in keyof Es]: ExtensionCommandSpellings<Es[I]> }[number]
-		: ExtensionCommandDefs<Es[number]>[number] extends never
-			? never
-			: string;
-
 // Fast path for the common `.add(def)`: one definition with a closed, non-union name. A
 // conditional definition keeps the slow path even when its variants share a name.
 export type AttachedCommandSpellings<Ds extends ReadonlyArray<unknown>> = [Ds] extends [
