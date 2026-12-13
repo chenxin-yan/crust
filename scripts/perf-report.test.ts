@@ -6,8 +6,8 @@ import type { Measurement } from "./perf-report.ts";
 const area = (title: string, ...rows: Array<Measurement>) => ({ title, rows });
 
 describe("render", () => {
-	it("is quiet when nothing changed noticeably, and still lists every measurement", () => {
-		const { markdown, quiet } = render([
+	it("lists every measurement when nothing changed noticeably", () => {
+		const markdown = render([
 			area(
 				"Bundle size",
 				// 5%, but under 100 B.
@@ -25,7 +25,6 @@ describe("render", () => {
 			// A fall in check-time scaling is not a finding.
 			area("Type checking", { name: "scaling", unit: "ratio", base: 2.3, pr: 1.5 }),
 		]);
-		expect(quiet).toBe(true);
 		expect(markdown).toMatch(/^No notable changes · 5 compared\n/);
 		expect(markdown).toContain("<summary>Bundle size (2)</summary>");
 		expect(markdown).toContain("| small entry | 0.98 KB | 1.03 KB | +0.05 KB (+5.0%) |");
@@ -33,7 +32,7 @@ describe("render", () => {
 	});
 
 	it("lists what changed first, regressions before improvements and the largest share first", () => {
-		const { markdown, quiet } = render([
+		const markdown = render([
 			area(
 				"Bundle size",
 				{ name: "entry", unit: "bytes", base: 20_000, pr: 20_300 },
@@ -47,7 +46,6 @@ describe("render", () => {
 			),
 			area("Startup time", { name: "greet", unit: "ms", base: 3, pr: 4.5, steady: true }),
 		]);
-		expect(quiet).toBe(false);
 		expect(markdown.split("\n\n").slice(0, 2).join("\n")).toBe(
 			[
 				"**🔴 4 regressions · 🟢 1 improvement** · 6 compared",
@@ -74,37 +72,34 @@ describe("render", () => {
 				rows: [alone, { name: "entry", unit: "bytes", base: 2048, pr: 2048 }],
 			},
 		]);
-		expect(some.markdown).toMatch(/^No notable changes · 1 compared · 1 without a baseline\n/);
-		expect(some.markdown).toContain("How it was measured.\n\n| Metric | Base | PR | Change |");
-		expect(some.markdown).toContain("| new entry | n/a | 2.00 KB |  |");
-		expect(some.quiet).toBe(false);
-		expect(render([area("Bundle size", alone)]).markdown).toMatch(
+		expect(some).toMatch(/^No notable changes · 1 compared · 1 without a baseline\n/);
+		expect(some).toContain("How it was measured.\n\n| Metric | Base | PR | Change |");
+		expect(some).toContain("| new entry | n/a | 2.00 KB |  |");
+		expect(render([area("Bundle size", alone)])).toMatch(
 			/^No comparable measurements · 1 without a baseline\n/,
 		);
 	});
 
-	it("keeps the row of a measurement the PR removes, and is not quiet about it", () => {
-		const { markdown, quiet } = render([
+	it("keeps the row of a measurement the PR removes", () => {
+		const markdown = render([
 			area(
 				"Bundle size",
 				{ name: "entry", unit: "bytes", base: 2048, pr: 2048 },
 				{ name: "removed entry", unit: "bytes", base: 2048 },
 			),
 		]);
-		expect(quiet).toBe(false);
 		expect(markdown).toMatch(/^No notable changes · 1 compared · 1 removed\n/);
 		expect(markdown).toContain("| removed entry | 2.00 KB | removed |  |");
-		expect(
-			render([area("Bundle size", { name: "gone", unit: "bytes", base: 2048 })]).markdown,
-		).toMatch(/^No comparable measurements · 1 removed\n/);
+		expect(render([area("Bundle size", { name: "gone", unit: "bytes", base: 2048 })])).toMatch(
+			/^No comparable measurements · 1 removed\n/,
+		);
 	});
 
-	it("names an area that could not be measured, which is never quiet", () => {
-		const { markdown, quiet } = render(
+	it("names an area that could not be measured", () => {
+		const markdown = render(
 			[area("Bundle size", { name: "entry", unit: "bytes", base: 2048, pr: 2048 })],
 			["Type checking"],
 		);
-		expect(quiet).toBe(false);
 		expect(markdown).toMatch(
 			/^❌ \*\*Could not measure: Type checking\*\*\n\nNo notable changes · 1 compared/,
 		);
@@ -118,7 +113,7 @@ describe("render", () => {
 					{ name: "a", group: "Entry points", unit: "bytes", base: 2048, pr: 2048 },
 					{ name: "b", group: "Fixtures", unit: "bytes", base: 2048, pr: 2048 },
 				),
-			]).markdown,
+			]),
 		).toContain(
 			"#### Fixtures\n\n| Metric | Base | PR | Change |\n| --- | ---: | ---: | --- |\n| b |",
 		);

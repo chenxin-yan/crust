@@ -51,7 +51,6 @@ jobs:
       CRUST_HOST_TARGET_ONLY: "1"
     outputs:
       artifact-id: ${{ steps.report.outputs.artifact-id }}
-      quiet: ${{ steps.write.outputs.quiet }}
     steps:
       # A pull request at its merge commit; the release pull request at its head, with the
       # history and tags that find the last release.
@@ -115,7 +114,6 @@ jobs:
         run: mise exec hyperfine@2.0.0 -- bun benchmarks/bench.mjs compare base . > "$RUNNER_TEMP/startup.json"
 
       - name: Write report
-        id: write
         env:
           TITLE: ${{ inputs.pr && 'Performance since last release' || 'Performance' }}
           BASE_SHA: ${{ steps.base.outputs.sha }}
@@ -172,18 +170,17 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}
 
-      # A report with nothing to show updates the comment it replaces, and is not posted anew.
       - name: Comment
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr || github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          QUIET: ${{ needs.measure.outputs.quiet }}
+        shell: bash
         run: |
-          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- perf-report -->")))][0].id // empty')
+          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --slurp |
+            jq -r 'first(.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- perf-report -->"))) | .id) // empty')
           if [ -n "$comment_id" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F "body=@$RUNNER_TEMP/comment.md"
-          elif [ "$QUIET" != true ]; then
+          else
             gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md"
           fi

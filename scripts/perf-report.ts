@@ -2,7 +2,7 @@
 // then every measurement, folded. Each measurer's `compare` prints the areas it measured
 // (`package-size-report.mjs`, `type-perf-report.ts`, `benchmarks/bench.mjs`).
 // Usage: bun scripts/perf-report.ts [--failed <area title>]... <areas.json>...
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 type Unit = "bytes" | "count" | "ms" | "ratio";
 
@@ -128,10 +128,6 @@ const table = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
 
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/**
- * The report for `areas`, and whether it is `quiet`: nothing changed noticeably, appeared,
- * went away or failed, so it is not worth a new comment. `failed` names the areas that could not be measured.
- */
 export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<string> = []) {
 	const titles = [...new Set(areas.map((area) => area.title))];
 	const sections = titles.map((title) => {
@@ -177,15 +173,12 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 			"</details>",
 		].join("\n\n");
 	});
-	return {
-		markdown: [
-			...(failed.length === 0 ? [] : [`❌ **Could not measure: ${failed.join(", ")}**`]),
-			...(rows.length ? [headline] : []),
-			...(changes.length ? [table(changes.map((change) => change.cells))] : []),
-			...folded,
-		].join("\n\n"),
-		quiet: changes.length === 0 && failed.length === 0 && compared === rows.length,
-	};
+	return [
+		...(failed.length === 0 ? [] : [`❌ **Could not measure: ${failed.join(", ")}**`]),
+		...(rows.length ? [headline] : []),
+		...(changes.length ? [table(changes.map((change) => change.cells))] : []),
+		...folded,
+	].join("\n\n");
 }
 
 const isArea = (value: unknown): value is ReportArea =>
@@ -217,10 +210,5 @@ if (import.meta.main) {
 		}
 		return list;
 	});
-	const { markdown, quiet } = render(areas, failed);
-	console.log(markdown);
-	// For the workflow, which posts no new comment for a quiet report.
-	if (process.env.GITHUB_OUTPUT) {
-		appendFileSync(process.env.GITHUB_OUTPUT, `quiet=${quiet}\n`);
-	}
+	console.log(render(areas, failed));
 }
