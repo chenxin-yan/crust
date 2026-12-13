@@ -6,9 +6,11 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { MODULE_PACKAGES } from "./package-pages.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
+	define: { CRUST_MODULES: JSON.stringify(MODULE_PACKAGES) },
 	test: {
 		tags: testTags,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists
@@ -25,12 +27,7 @@ export default defineConfig(({ mode }) => ({
 	environments: {
 		ssr: {
 			optimizeDeps: {
-				// TODO: the Cloudflare Vite plugin crawls SSR deps from the worker entry, so modules
-				// first imported by lazily loaded routes (MDX components, Twoslash popups) or by code the
-				// fumadocs-mdx macro generates (its runtime, which imports `fumadocs-core/server` when a page
-				// loads) are only found on first render, and that mid-session re-optimization loads a second
-				// React copy ("Invalid hook call" / null `use`). Listing them here leaves nothing to discover;
-				// drop once dev-time SSR re-optimization stops duplicating React.
+				// Lazy MDX imports otherwise trigger SSR re-optimization and load a second React copy.
 				include: [
 					"fumadocs-mdx/runtime/macro",
 					"fumadocs-core/server",
