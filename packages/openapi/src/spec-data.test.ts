@@ -16,7 +16,6 @@ import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
 import type { Api, DefineApiOptions } from "./define-api.ts";
 import { operations } from "./operations.ts";
-import { onlyOperations } from "./spec-data.ts";
 
 declare module "@crustjs/core" {
 	interface CommandExtras {
@@ -1043,8 +1042,8 @@ describe("spec data files", () => {
 
 const bareOp = (operationId: string) => ({ operationId, responses: ok() });
 
-describe("onlyOperations", () => {
-	it("leaves out the other operations of a path item behind a $ref", () => {
+describe("indexed operations", () => {
+	it("applies .each() only to the selected root operation, even behind a path item $ref", async () => {
 		const behindRef = {
 			openapi: "3.1.0",
 			paths: {
@@ -1056,8 +1055,13 @@ describe("onlyOperations", () => {
 			},
 		};
 
-		expect(
-			operations(onlyOperations(behindRef, new Set(["listUsers"]))).operations.map(({ id }) => id),
-		).toEqual(["listUsers"]);
+		writeFileSync(specUrl, JSON.stringify(behindRef));
+		const each = vi.fn(() => undefined);
+		const api = () => defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).each(each);
+		await ship(appOf(api()));
+		each.mockClear();
+
+		expect(await captureExecute(appOf(api()), ["list-users"])).toMatchObject({ exitCode: 0 });
+		expect(each).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "listUsers" }));
 	});
 });

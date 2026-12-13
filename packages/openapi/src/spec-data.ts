@@ -31,7 +31,6 @@ import {
 	childValue,
 	isLocalRef,
 	list,
-	pathItem,
 	pointerKeys,
 	record,
 	specPaths,
@@ -335,46 +334,6 @@ export function isSpecIndex(index: JsonObject): index is JsonObject & SpecIndex 
 			);
 		}) === true
 	);
-}
-
-/**
- * `spec` as the operation model reads only the operations `operationIds` from it: every other
- * operation of its `paths` is copied without its operationId, which leaves it out, and the rest of
- * the spec stays, so every `$ref` resolves as before.
- */
-export function onlyOperations(
-	spec: SpecDocument,
-	operationIds: ReadonlySet<string>,
-): SpecDocument {
-	const methods = new Set<string>(METHODS);
-	const paths: JsonObject = {};
-	for (const [path, item] of Object.entries(specPaths(spec))) {
-		// A path item behind a `$ref` is copied resolved, so its operations are filtered too.
-		const raw = record(item);
-		const entries = raw && pathItem(spec, raw);
-		put(
-			paths,
-			path,
-			entries === undefined
-				? item
-				: Object.fromEntries(
-						Object.entries(entries).map(([key, value]): [string, JsonValue] => {
-							const operation = methods.has(key) ? record(value) : undefined;
-							const operationId = operation?.operationId;
-							if (
-								operation === undefined ||
-								typeof operationId !== "string" ||
-								operationIds.has(operationId)
-							) {
-								return [key, value];
-							}
-							const { operationId: _operationId, ...rest } = operation;
-							return [key, rest];
-						}),
-					),
-		);
-	}
-	return { ...spec, paths };
 }
 
 /** A data file of a built CLI, and the plans of generated operations in it. */

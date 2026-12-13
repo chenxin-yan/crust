@@ -126,8 +126,9 @@ interface OperationList {
  * Keys of `paths` not starting with `/` are skipped. Deprecated operations are included. The
  * diagnostics report an unsupported version (and no operations), an operation without an operationId
  * (left out; not reported when it is deprecated) and operationIds several operations share.
+ * With a build index, read only its selected IDs, which the build already checked for uniqueness.
  */
-export function operations(spec: SpecDocument): OperationList {
+export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>): OperationList {
 	const { openapi } = spec;
 	if (typeof openapi !== "string" || !SUPPORTED_VERSION.test(openapi)) {
 		const found =
@@ -168,6 +169,9 @@ export function operations(spec: SpecDocument): OperationList {
 	const result: Array<Operation> = [];
 	for (const { method, path, operation: op, shared } of rawOperations(spec)) {
 		const id = text(op.operationId);
+		if (indexedIds !== undefined && (id === undefined || !indexedIds.has(id))) {
+			continue;
+		}
 		if (id === undefined) {
 			if (op.deprecated !== true) {
 				diagnostics.push({
@@ -236,6 +240,11 @@ export function operations(spec: SpecDocument): OperationList {
 			responses,
 			...(security && { security }),
 		});
+	}
+
+	// The build index contains only operations with unique IDs.
+	if (indexedIds !== undefined) {
+		return { operations: result, diagnostics };
 	}
 
 	// Each operation with the operations of its id, in the spec's order.
