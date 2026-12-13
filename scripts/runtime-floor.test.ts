@@ -8,7 +8,7 @@ import { expect, it } from "vite-plus/test";
 
 import { floorRuntime } from "../packages/crust/tests/helpers.ts";
 
-// Every package's build loads and works on the oldest Node and Bun that `engines` promises.
+// Exercise the public entry points shared by both runtimes at the versions Core promises.
 it.each(["node", "bun"] as const)(
 	"the built packages run on the oldest supported %s",
 	(runtime) => {

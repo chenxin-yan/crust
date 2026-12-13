@@ -13,13 +13,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
-import { isStringArray, parseJsonText } from "../packages/utils/src/json.ts";
 
 let root: string;
 let artifacts: string;

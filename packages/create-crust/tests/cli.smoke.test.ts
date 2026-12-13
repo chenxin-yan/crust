@@ -20,13 +20,13 @@ import { pathToFileURL } from "node:url";
 
 import type { BuildOptions } from "@crustjs/crust";
 import { isJsonObject } from "@crustjs/utils/json";
+import { which } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { BUN_TARGETS, hostTarget, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
-import { which } from "../../utils/src/process.ts";
-import type { RunProcessResult } from "../../utils/src/process.ts";
 import { defined, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 type Runtime = "bun" | "node";
