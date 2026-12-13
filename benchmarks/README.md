@@ -22,7 +22,7 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 
 ## In CI
 
-[Performance Report](../.github/workflows/perf-report.yml) compares a PR's merge commit with its base. The comment highlights regressions first, then improvements. Expand a section to see all measurements. A quiet run updates an existing comment but doesn't create one.
+[Performance Report](../.github/workflows/perf-report.yml) compares a PR's merge commit with its base. The comment highlights regressions first, then improvements. Expand a section to see all measurements. Each measured PR in this repository gets one comment, updated even when nothing stands out. Forks get the report in the Actions summary only.
 
 - **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The benchmark CLI counts all files shipped by `crust build`.
 - **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
