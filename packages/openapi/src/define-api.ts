@@ -77,7 +77,7 @@ export interface DefineApiOptions<Id extends string = string> {
 	 * The next page's request for `--paginate`, or `undefined` after the last page.
 	 * Receives a copy of each successful response, so it may read the body. The next page
 	 * must be http(s); off the base URL's origin it is requested without credential headers.
-	 * Returning the previous request again (same URL and method, `init` reused) fails instead of looping.
+	 * Revisiting any earlier URL with the same method and `init` object fails instead of looping.
 	 */
 	readonly paginate?:
 		| ((response: Response) => ApiRequest | undefined | Promise<ApiRequest | undefined>)

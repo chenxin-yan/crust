@@ -764,7 +764,7 @@ describe("generated --paginate", () => {
 
 		stubFetch(() => Response.json([], { headers: { "x-next": "/users" } }));
 		const looping = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
-		expect(failure(looping)).toContain("page 2 repeats the previous request");
+		expect(failure(looping)).toContain("page 2 repeats an earlier request");
 	});
 
 	it("uses an operation's own async paginate over the global one, printing the one list or returning it under --json", async () => {

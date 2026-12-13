@@ -1005,10 +1005,20 @@ describe("api <path>", () => {
 		expect({ stdout, stderr, exitCode }).toEqual({
 			stdout: '{"items":[1]}\n',
 			stderr:
-				"Error: --paginate: page 2 repeats the previous request (GET https://api.example.com/v1/users)\n",
+				"Error: --paginate: page 2 repeats an earlier request (GET https://api.example.com/v1/users)\n",
 			exitCode: 1,
 		});
 		expect(calls).toHaveLength(1);
+	});
+
+	it("stops a pagination cycle before fetching the first page again", async () => {
+		const calls = stubFetch(() => new Response("{}"));
+		const pages = [{ path: "/users?page=2" }, { path: "https://api.example.com/v1/users" }];
+		const app = buildApp({ paginate: () => pages.shift() });
+		const result = await captureExecute(app, ["api", "/users", "--paginate"]);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("page 3 repeats");
+		expect(calls).toHaveLength(2);
 	});
 
 	it("follows a --paginate page with the same URL and a reused init whose method changed", async () => {
