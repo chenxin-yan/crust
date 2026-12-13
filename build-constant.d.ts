@@ -6,6 +6,6 @@
 // oxlint-disable-next-line eslint/no-underscore-dangle -- the dunder name keeps the global clear of any a CLI declares.
 declare const __CRUST_BUILT__: true;
 
-/** Name of a validated runtime package bin, in its snapshot and bundle. Absent in standalone binaries. */
+/** Eligible Bun package bin, in its snapshot and in the bundle when its hooks wrote files. */
 // oxlint-disable-next-line eslint/no-underscore-dangle -- reserved by crust build, like __CRUST_BUILT__.
 declare const __CRUST_ENTRY__: string;

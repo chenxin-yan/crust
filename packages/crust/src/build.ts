@@ -817,12 +817,16 @@ async function buildPackageBundle(
 		: undefined;
 }
 
-// A standalone executable may be copied without its sibling files or beside stale ones.
+// The Bun snapshot need not describe a Node or plugin-transformed bundle. Standalone
+// executables can be copied without their sibling files or beside stale ones.
 function entryDefines(plan: BuildPlan, command: string | undefined) {
 	return {
 		...plan.define,
 		__CRUST_ENTRY__:
-			plan.validate && plan.artifact === "package" && command !== undefined
+			plan.runtime === "bun" &&
+			plan.artifact === "package" &&
+			plan.bunPlugins.length === 0 &&
+			command !== undefined
 				? JSON.stringify(command)
 				: "undefined",
 	};
@@ -838,10 +842,9 @@ function entryDefines(plan: BuildPlan, command: string | undefined) {
  * requirement there and are not checked against the bundler.
  */
 async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
-	const names = new Map(plan.entries.map(({ entryPath, command }) => [entryPath, command]));
-	const forEntry = (entry: string): BuildPlan => ({
+	const forEntry = (command?: string): BuildPlan => ({
 		...plan,
-		define: entryDefines(plan, names.get(entry)),
+		define: entryDefines(plan, command),
 	});
 	if (plan.artifact === "package") {
 		const runner = resolveBunBuildRunner();
@@ -855,7 +858,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 							buildPackageBundle(
 								entry,
 								outfile,
-								forEntry(entry),
+								forEntry(prepared?.artifactOwners.get(entry)),
 								runner,
 								prepared?.codeCacheKeys.get(entry),
 							),
@@ -891,7 +894,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 								"node",
 								resolve(plan.cwd, entry),
 								bundle,
-								forEntry(entry),
+								forEntry(),
 								bunRunner,
 							);
 							bundles.set(entry, bundle);
@@ -928,7 +931,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: (entry, outfile, target) =>
-						execBuild(entry, outfile, target, forEntry(entry), compiler.runner),
+						execBuild(entry, outfile, target, forEntry(), compiler.runner),
 				},
 				io,
 				prepared?.reports,
@@ -939,6 +942,8 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 /** What preparing the entries leaves for staging and for the lines after it. */
 type PreparedEntries = {
 	reports: Record<string, BuildReport>;
+	/** Only a bin whose hooks produced files needs entry tracking in the runtime. */
+	artifactOwners: Map<string, string>;
 	/** By entry path: {@link codeCacheKeysOf} its Command Snapshot. */
 	codeCacheKeys: Map<string, Map<string, string>>;
 	/** Each command tree, printed once the outputs are. */
@@ -959,6 +964,7 @@ async function prepareEntries(
 	const owners = new Map<string, ArtifactOwner>();
 	const prepared: PreparedEntries = {
 		reports: {},
+		artifactOwners: new Map(),
 		codeCacheKeys: new Map(),
 		trees: [],
 	};
@@ -994,6 +1000,9 @@ async function prepareEntries(
 			);
 			mergeEntryArtifacts(entryOutDir, plan.outDir, command, owners);
 			prepared.reports[command] = report;
+			if (report.extensions.some(({ files }) => files.length > 0)) {
+				prepared.artifactOwners.set(entryPath, command);
+			}
 			if (plan.codeCache) {
 				prepared.codeCacheKeys.set(entryPath, codeCacheKeysOf(snapshot));
 			}
