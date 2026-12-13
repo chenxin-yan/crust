@@ -52,7 +52,7 @@
 		"@crustjs/mcp": "workspace:*",
 		"@crustjs/skills": "workspace:*",
 		"@crustjs/testing": "workspace:*",
-		"@modelcontextprotocol/client": "^2.4.0",
+		"@modelcontextprotocol/client": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {

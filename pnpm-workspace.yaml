@@ -5,10 +5,13 @@ packages:
   - scripts
 
 catalog:
+  "@modelcontextprotocol/client": ^2.4.0
   # The docs examples type-check against @crustjs/effect, so both must resolve one copy.
   effect: 4.2.1
+  typescript: ^7.0.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vite-plus: 1.9.0
+  zod: ^4.6.7
 
 overrides:
   # Vite plugins resolve the same Vite+ core that `vp build`/`vp test` run on.
