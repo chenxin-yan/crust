@@ -35,7 +35,7 @@ if (!pages.has("/docs")) {
 }
 const broken = new Set();
 for (const { path, url } of links) {
-	const ids = pages.get(url.pathname);
+	const ids = pages.get(url.pathname.replace(/\/$/, ""));
 	if (!ids || (url.hash && !ids.has(decodeURIComponent(url.hash.slice(1))))) {
 		broken.add(`${path} → ${url.pathname}${url.hash}`);
 	}

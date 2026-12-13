@@ -61,6 +61,8 @@ By default, `crust build` checks the assembled definitions and runs [Extension b
 
 Check the installed files, not just the largest JavaScript file. Count the contents of `.crust/root/` for a runtime package, or the executable and its adjacent data directories for a direct download. Don't count `.crust/artifacts/` a second time. Measure user cache space separately from download size.
 
+If you [keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external), `.crust/root/package.json` lists them, but the bundle doesn't contain their code. Measure a clean install including transitive dependencies and report the packed tarball size separately. Moving a dependency out of the bundle can shrink the tarball without shrinking the install.
+
 [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode) adds a launcher, bytecode and a fallback bundle. A matching Bun version and revision can use the bytecode; other installations use the fallback. Measure both paths before accepting the extra size. Standalone binaries embed their runtime, trading a larger download for no separate runtime installation.
 
 For a reproducible cross-library example, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured) and [recorded results](https://github.com/chenxin-yan/crust/blob/main/benchmarks/results.md). Check the revision and runtime versions in the results before comparing them with your own CLI.
