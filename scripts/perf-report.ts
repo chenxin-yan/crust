@@ -15,8 +15,8 @@ export interface Measurement {
 	base?: number | undefined;
 	/** Absent when the PR removes what the base measured, such as an entry point. */
 	pr?: number | undefined;
-	/** Of a time: whether the PR differed from the base in the same direction in every round. */
-	steady?: boolean;
+	/** Wall-time interquartile ranges (ms) and rounds agreeing with the overall direction. */
+	timing?: { baseIqr?: number; prIqr: number; agreed?: number; rounds: number };
 }
 
 export interface ReportArea {
@@ -39,7 +39,7 @@ const time = {
 // For each unit: the words for a rise and a fall, how a value and a difference are written, and
 // the least difference from `base` that is a change. Sizes and counts are exact; the byte floor
 // keeps a few bytes on a small entry from counting. A time wanders on a shared runner by more
-// than most changes, so it must also be `steady`. Check-time scaling is a ratio of two single
+// than most changes, so every round must agree. Check-time scaling is a ratio of two single
 // runs, and only its rise is a finding.
 const units: Record<
 	Unit,
@@ -76,23 +76,28 @@ const units: Record<
 	},
 };
 
-interface Row {
+interface TableRow {
 	cells: ReadonlyArray<string>;
+	spread?: string | undefined;
+}
+
+interface Row extends TableRow {
 	group: string | undefined;
 	/** Whether both have the measurement, or which one lacks it. */
 	compared: true | "new" | "removed";
 	/** Set when the measurement changed noticeably. */
-	change?: { worse: boolean; share: number; cells: ReadonlyArray<string> };
+	change?: TableRow & { worse: boolean; share: number };
 }
 
-function row({ name, group, unit, base, pr, steady }: Measurement): Row {
+function row({ name, group, unit, base, pr, timing }: Measurement): Row {
 	const { words, show, difference, least } = units[unit];
 	if (pr === undefined) {
 		const cells = [name, base === undefined ? "n/a" : show(base), "removed", ""];
 		return { cells, group, compared: "removed" };
 	}
+	const spread = timing && `${timing.baseIqr?.toFixed(1) ?? "n/a"} / ${timing.prIqr.toFixed(1)} ms`;
 	if (base === undefined) {
-		return { cells: [name, "n/a", show(pr), ""], group, compared: "new" };
+		return { cells: [name, "n/a", show(pr), ""], spread, group, compared: "new" };
 	}
 	const by = pr - base;
 	const size = Math.abs(by);
@@ -105,10 +110,15 @@ function row({ name, group, unit, base, pr, steady }: Measurement): Row {
 	const changed =
 		by !== 0 &&
 		size >= least(Math.abs(base)) &&
-		((unit !== "ms" && unit !== "duration") || steady === true) &&
+		((unit !== "ms" && unit !== "duration") ||
+			(timing !== undefined && timing.agreed === timing.rounds)) &&
 		(unit !== "ratio" || by > 0);
 	return {
 		cells: [name, show(base), show(pr), delta],
+		spread:
+			timing?.agreed !== undefined && delta !== "±0"
+				? `${spread} · ${timing.agreed}/${timing.rounds}`
+				: spread,
 		group,
 		compared: true,
 		...(changed && {
@@ -126,10 +136,16 @@ function row({ name, group, unit, base, pr, steady }: Measurement): Row {
 	};
 }
 
-const table = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
-	["| Metric | Base | PR | Change |", "| --- | ---: | ---: | --- |"]
-		.concat(rows.map((cells) => `| ${cells.join(" | ")} |`))
-		.join("\n");
+function table(rows: ReadonlyArray<TableRow>) {
+	const timing = rows.some((entry) => entry.spread !== undefined);
+	return [
+		`| Metric | Base | PR | Change |${timing ? " IQR · rounds |" : ""}`,
+		`| --- | ---: | ---: | --- |${timing ? " ---: |" : ""}`,
+		...rows.map(
+			({ cells, spread }) => `| ${cells.join(" | ")} |${timing ? ` ${spread ?? ""} |` : ""}`,
+		),
+	].join("\n");
+}
 
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -171,9 +187,14 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 		return [
 			`<details>\n<summary>${title} (${own.length})</summary>`,
 			...notes,
+			...(own.some((entry) => entry.spread !== undefined)
+				? [
+						"IQR: spread of the middle 50% of wall times (base / PR). Rounds: how often the median moved in the same direction as the overall change.",
+					]
+				: []),
 			...groups.flatMap((group) => [
 				...(group === undefined ? [] : [`#### ${group}`]),
-				table(own.filter((entry) => entry.group === group).map((entry) => entry.cells)),
+				table(own.filter((entry) => entry.group === group)),
 			]),
 			"</details>",
 		].join("\n\n");
@@ -181,7 +202,7 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 	return [
 		...(failed.length === 0 ? [] : [`❌ **Could not measure: ${failed.join(", ")}**`]),
 		...(rows.length ? [headline] : []),
-		...(changes.length ? [table(changes.map((change) => change.cells))] : []),
+		...(changes.length ? [table(changes)] : []),
 		...folded,
 	].join("\n\n");
 }
