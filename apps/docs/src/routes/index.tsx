@@ -24,7 +24,7 @@ export const SCAFFOLD_COMMANDS = {
 };
 
 const description =
-	"Define a command once in TypeScript. Print readable text for people and return JSON for agents.";
+	"Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.";
 
 const { meta: homeMeta, links: homeLinks } = buildPageMeta({
 	description,
