@@ -254,20 +254,30 @@ function groupTitles(command: CommandSnapshot, kind: "commands" | "flags") {
 function documentationFlags(
 	flags: CommandSnapshot["flags"],
 	headingOf: (name: string) => string | undefined,
+	exclusive: Array<UsageSegment> | undefined,
 	group?: { readonly name: string; readonly inherited: boolean },
-): ReadonlyArray<DocumentationFlag> {
+): Array<DocumentationFlag> {
 	return Object.entries(flags).flatMap(([name, def]): Array<DocumentationFlag> => {
 		if (def.hidden === true) {
 			return [];
 		}
 		if (def.type === "exclusive") {
 			const heading = headingOf(name);
-			return [
-				...documentationFlags(def.flags ?? {}, () => heading, {
-					name,
-					inherited: def.inherited === true,
-				}),
-			];
+			const members = documentationFlags(def.flags ?? {}, () => heading, undefined, {
+				name,
+				inherited: def.inherited === true,
+			});
+			// Build usage in declaration order, before sorting the visible flags for display.
+			if (exclusive && members.length > 0) {
+				const text = members
+					.map(({ name: member, valueName }) =>
+						valueName === undefined ? `--${member}` : `--${member} <${valueName}>`,
+					)
+					.join(" | ");
+				const required = def.required === true;
+				exclusive.push({ kind: "exclusive", text: required ? `(${text})` : `[${text}]`, required });
+			}
+			return members;
 		}
 		const long = [name, ...(def.aliases ?? [])];
 		const flag: DocumentationFlag = Object.freeze({
@@ -300,26 +310,6 @@ function documentationFlags(
 			inherited: group?.inherited ?? def.inherited === true,
 		});
 		return [flag];
-	});
-}
-
-/** Each exclusive group's usage token, `(--org-id <string> | --all)`, or `[…]` when optional. */
-function exclusiveSegments(
-	flags: CommandSnapshot["flags"],
-	documented: ReadonlyArray<DocumentationFlag>,
-): Array<UsageSegment> {
-	return Object.entries(flags).flatMap(([name, def]): Array<UsageSegment> => {
-		const members = documented.filter((flag) => flag.group === name);
-		if (members.length === 0) {
-			return [];
-		}
-		const text = members
-			.map(({ name: member, valueName }) =>
-				valueName === undefined ? `--${member}` : `--${member} <${valueName}>`,
-			)
-			.join(" | ");
-		const required = def.required === true;
-		return [{ kind: "exclusive", text: required ? `(${text})` : `[${text}]`, required }];
 	});
 }
 
@@ -475,9 +465,12 @@ function documentCommand(
 	const flagGroups = groupTitles(command, "flags");
 	const flagRank = (flag: DocumentationFlag) =>
 		flag.inherited ? Infinity : flag.heading === undefined ? -1 : flagGroups.rank(flag.heading);
-	const flags = documentationFlags(command.flags, flagGroups.headingOf).toSorted(
-		(a, b) => flagRank(a) - flagRank(b),
-	);
+	const exclusive: Array<UsageSegment> = [];
+	const flags = documentationFlags(
+		command.flags,
+		flagGroups.headingOf,
+		command.meta.usage ? undefined : exclusive,
+	).toSorted((a, b) => flagRank(a) - flagRank(b));
 	const usageSegments: Array<UsageSegment> = command.meta.usage
 		? [{ kind: "custom", text: command.meta.usage }]
 		: [
@@ -486,7 +479,7 @@ function documentCommand(
 					? [{ kind: "command", text: "<command>" } as const]
 					: []),
 				...argSegments(beforeOptions),
-				...exclusiveSegments(command.flags, flags),
+				...exclusive,
 				...(flags.some((flag) => flag.group === undefined)
 					? [{ kind: "options", text: "[options]" } as const]
 					: []),

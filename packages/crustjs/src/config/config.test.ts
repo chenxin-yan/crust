@@ -24,7 +24,7 @@ import { run as runApp, Crust, defineCommand, defineExtension } from "../index.t
 import type { NoKeys } from "../index.ts";
 import { captureExecute, withEnv } from "../testing/index.ts";
 import { runInteractive } from "../testing/interactive.ts";
-import { defineConfig } from "./config.ts";
+import { defineConfig, defineConfigWithCommand } from "./config.ts";
 import type { ConfigOptions } from "./config.ts";
 
 let root: string;
@@ -57,7 +57,7 @@ function write(path: string, content: unknown) {
 }
 
 function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "format"> = {}) {
-	const config = defineConfig({
+	const config = defineConfigWithCommand({
 		name: "acme",
 		both: {
 			region: { type: "string", choices: ["us", "eu"], default: "us", env: "ACME_REGION" },
@@ -69,7 +69,6 @@ function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "fo
 			pager: { type: "string" },
 			psFormat: { type: "string", choices: ["table", "json"], default: "table" },
 		},
-		command: true,
 		...options,
 	});
 	const app = new Crust("acme")
@@ -338,12 +337,11 @@ describe("the project file", () => {
 });
 
 const tool = () => {
-	const config = defineConfig({
+	const config = defineConfigWithCommand({
 		name: "acme",
 		user: { pager: { type: "string" } },
 		project: { entry: { type: "string" } },
 		both: { region: { type: "string" } },
-		command: true,
 	});
 	return { config, app: new Crust("acme").extend(config.extension) };
 };
@@ -456,10 +454,9 @@ describe("a setting only the project file may hold", () => {
 	});
 
 	it("makes a config with no other kind: the user's file is never read, and saves need no flag", async () => {
-		const config = defineConfig({
+		const config = defineConfigWithCommand({
 			name: "acme",
 			project: { entry: { type: "string" } },
-			command: true,
 		});
 		const app = new Crust("acme").extend(config.extension);
 		write(userFile(), "{ broken");
@@ -867,7 +864,7 @@ describe("get, list and set", () => {
 const configCommand = (argv: ReadonlyArray<string>) =>
 	captureExecute(acme().app, ["config", ...argv]);
 
-describe("command: true", () => {
+describe("defineConfigWithCommand", () => {
 	it("sets, gets and unsets a setting, converted as its text", async () => {
 		expect(await configCommand(["set", "replicas", "3"])).toMatchObject({
 			exitCode: 0,
@@ -890,13 +887,12 @@ describe("command: true", () => {
 	});
 
 	it("refuses a text that converts to no value, and keeps the saved one", async () => {
-		const config = defineConfig({
+		const config = defineConfigWithCommand({
 			name: "acme",
 			user: {
 				verbose: { type: "boolean" },
 				tags: { type: "string", multiple: true, delimiter: "," },
 			},
-			command: true,
 		});
 		const app = new Crust("acme").extend(config.extension);
 		write(userFile(), { verbose: true, tags: ["a"] });
@@ -927,7 +923,7 @@ describe("command: true", () => {
 	});
 
 	it("saves a list of texts for a multiple setting with parse, as its schema states", async () => {
-		const config = defineConfig({
+		const config = defineConfigWithCommand({
 			name: "acme",
 			user: {
 				hosts: {
@@ -937,7 +933,6 @@ describe("command: true", () => {
 					parse: (raw: string) => raw.toUpperCase(),
 				},
 			},
-			command: true,
 		});
 		const app = new Crust("acme").extend(config.extension);
 		expect((await captureExecute(app, ["config", "set", "hosts", "a,,b"])).exitCode).toBe(0);

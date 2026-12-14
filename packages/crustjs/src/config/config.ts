@@ -107,7 +107,7 @@ export type ConfigEntry<S extends ConfigSettings> = {
 	};
 }[keyof S & string];
 
-/** The `config` command that `command: true` adds. */
+/** The `config` command that {@link defineConfigWithCommand} adds. */
 export type ConfigCommandDefinition = CommandDefinition<"config">;
 
 /** The names of the files of {@link defineConfig}, without their extension. */
@@ -140,8 +140,6 @@ export interface ConfigOptions<
 	readonly format?: StoreFormat | undefined;
 	/** The files' names. */
 	readonly files?: ConfigFiles | undefined;
-	/** Adds `config get`, `set`, `unset` and `list`. @default false */
-	readonly command?: boolean | undefined;
 }
 
 /**
@@ -389,37 +387,47 @@ function shown(value: unknown, separator: string): string {
 	return Array.isArray(value) ? value.join(separator) : String(value);
 }
 
+type ConfigFactory<Commands extends ReadonlyArray<ConfigCommandDefinition>> = <
+	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
+	const U extends ConfigSettings | undefined = NoKeys,
+	const P extends ConfigSettings | undefined = NoKeys,
+	const B extends ConfigSettings | undefined = NoKeys,
+>(
+	options: ConfigOptions<U, P, B> & {
+		readonly user?: CheckedSettings<U> | undefined;
+		readonly project?: CheckedSettings<P> | undefined;
+		readonly both?: CheckedSettings<B> | undefined;
+	},
+	// A setting is in one group. Said by the result, not by a brand on `options`: a type there that
+	// names two groups stops TypeScript inferring a group that holds a `parse` function.
+) => [InTwoGroups<Group<U>, Group<P>, Group<B>>] extends [never]
+	? Config<
+			Group<U> & Group<P> & Group<B>,
+			keyof (Group<U> & Group<B>) & string,
+			keyof (Group<P> & Group<B>) & string,
+			Commands
+		>
+	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> };
+
 /**
- * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files?, command? })`.
+ * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files? })`.
  * The group says which file may hold a setting: the user's own, the project's, or both. A command
  * takes a setting as a flag with `config.flag(key)`, and `config.extension` binds the files' value
  * into it when the run gives none, so the action reads the final value from `flags`: argv or
  * input, then the flag's `env`, then the project file, then the user's file, then `default`.
  * `get`, `list` and `set` read and save settings from anywhere.
  */
-export function defineConfig<
-	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
-	const U extends ConfigSettings | undefined = NoKeys,
-	const P extends ConfigSettings | undefined = NoKeys,
-	const B extends ConfigSettings | undefined = NoKeys,
-	const C extends boolean = false,
->(
-	options: ConfigOptions<U, P, B> & {
-		readonly user?: CheckedSettings<U> | undefined;
-		readonly project?: CheckedSettings<P> | undefined;
-		readonly both?: CheckedSettings<B> | undefined;
-		readonly command?: C | undefined;
-	},
-	// A setting is in one group. Said by the result, not by a brand on `options`: a type there that
-	// names two groups stops TypeScript inferring a group that holds a `parse` function.
-): [InTwoGroups<Group<U>, Group<P>, Group<B>>] extends [never]
-	? Config<
-			Group<U> & Group<P> & Group<B>,
-			keyof (Group<U> & Group<B>) & string,
-			keyof (Group<P> & Group<B>) & string,
-			C extends true ? readonly [ConfigCommandDefinition] : []
-		>
-	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> } {
+export const defineConfig: ConfigFactory<[]> = (options) => createConfig(options);
+
+/** Like {@link defineConfig}, with `config get`, `set`, `unset` and `list` on its Extension. */
+export const defineConfigWithCommand: ConfigFactory<readonly [ConfigCommandDefinition]> = (
+	options,
+) => createConfig(options, configCommand);
+
+function createConfig(
+	options: ConfigOptions<ConfigSettings, ConfigSettings, ConfigSettings>,
+	command?: typeof configCommand,
+) {
 	const { name, format } = options;
 	// Copied: which file may hold a setting must not change after the definition.
 	const groups: Record<"user" | "project" | "both", ConfigSettings> = {
@@ -722,112 +730,6 @@ export function defineConfig<
 			},
 		]);
 
-	const configCommand = () => {
-		const key = {
-			name: "key",
-			type: "string",
-			choices: keys,
-			required: true,
-			description: "A setting",
-		} as const;
-		// `--project` exists only when there are two files to choose from; the actions read it as
-		// optional, and a config with one file saves in it.
-		const inProjectFlag: ProjectFlag = {};
-		if (hasUser && hasProject) {
-			inProjectFlag.project = {
-				type: "boolean",
-				description: `Use ${projectName}, not your own file`,
-			};
-		}
-		const toProject = (setting: string, projectFlag: boolean | undefined) => {
-			const project = !hasUser || projectFlag === true;
-			if (!project && !inUser(setting)) {
-				throw new CrustError(
-					"VALIDATION",
-					`"${setting}" is a setting of ${projectName}: pass --project`,
-				);
-			}
-			return project;
-		};
-		return defineCommand("config", { description: "Read and change settings" }, (command) =>
-			command
-				.command("list", { description: "Show every setting, its value and its source" }, (list) =>
-					list.action(async ({ stdout, stderr }) => {
-						const files = filesOnce((line) => stderr(line));
-						const entries = await Promise.all(
-							Object.entries(settings).map(async ([setting, def]) => ({
-								setting,
-								...(await resolve(setting, def, files)),
-							})),
-						);
-						const rows = entries.map(({ setting, value, source }) => ({
-							setting,
-							shownValue: value === undefined ? "" : shown(value, ","),
-							source,
-						}));
-						const valueWidth = Math.max(0, ...rows.map(({ shownValue }) => shownValue.length));
-						for (const { setting, shownValue, source } of rows) {
-							stdout(
-								`${setting.padEnd(width)}  ${shownValue.padEnd(valueWidth)}  ${origin(source)}`,
-							);
-						}
-					}),
-				)
-				.command("get", { description: "Print a setting's value" }, (get) =>
-					get.args(key).action(async ({ args, stdout, stderr }) => {
-						const { value } = await resolve(
-							args.key,
-							settingOf(args.key),
-							filesOnce((line) => stderr(line)),
-						);
-						if (value !== undefined) {
-							stdout(shown(value, "\n"));
-						}
-					}),
-				)
-				.command("set", { description: "Save a setting" }, (set) =>
-					set
-						.args(key, { name: "value", type: "string", required: true, description: "Its value" })
-						.flags(inProjectFlag)
-						.action(async ({ args, flags, stdout }) => {
-							const def = settingOf(args.key);
-							const value = await convert(def, args.value, `"${args.key}"`);
-							// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
-							if (value === undefined) {
-								throw new CrustError(
-									"PARSE",
-									`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
-								);
-							}
-							// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
-							// its list of texts, split as core splits a variable's text.
-							const saved =
-								def.parse === undefined
-									? value
-									: !def.multiple
-										? args.value
-										: def.delimiter === undefined
-											? [args.value]
-											: args.value.split(def.delimiter).filter((text) => text !== "");
-							const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
-							stdout(`Saved ${args.key} in ${path}`);
-						}),
-				)
-				.command("unset", { description: "Remove a setting from a file" }, (unset) =>
-					unset
-						.args(key)
-						.flags(inProjectFlag)
-						.action(async ({ args, flags, stdout }) => {
-							const path = await save(
-								{ [args.key]: undefined },
-								toProject(args.key, flags.project),
-							);
-							stdout(`Removed ${args.key} from ${path}`);
-						}),
-				),
-		);
-	};
-
 	const config = {
 		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
 		get: async (key: string) => {
@@ -891,7 +793,22 @@ export function defineConfig<
 				await saveNow(patch, projectPath);
 			});
 		},
-		extension: options.command ? extension.add(configCommand()) : extension,
+		extension: command
+			? extension.add(
+					command({
+						keys,
+						settings,
+						settingOf,
+						hasUser,
+						hasProject,
+						projectName,
+						inUser,
+						filesOnce,
+						width,
+						save,
+					}),
+				)
+			: extension,
 		jsonSchema: (target?: { readonly project: true }) => {
 			// The keys the config was defined with: the caller's groups may have changed since.
 			const fileKeys = new Set(target?.project === true ? projectKeys : userKeys);
@@ -903,6 +820,129 @@ export function defineConfig<
 	};
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The public result computes keys, value types, command presence and the duplicate-group diagnostic from the type arguments; the runtime builder operates on erased setting records.
 	return Object.freeze(config) as never;
+}
+
+function configCommand({
+	keys,
+	settings,
+	settingOf,
+	hasUser,
+	hasProject,
+	projectName,
+	inUser,
+	filesOnce,
+	width,
+	save,
+}: {
+	keys: Array<string>;
+	settings: ConfigSettings;
+	settingOf: (key: string) => ConfigSetting;
+	hasUser: boolean;
+	hasProject: boolean;
+	projectName: string;
+	inUser: (key: string) => boolean;
+	filesOnce: (warn: (line: string) => void) => () => Promise<Array<ConfigFile>>;
+	width: number;
+	save: (values: FileValues, toProject: boolean) => Promise<string>;
+}) {
+	const key = {
+		name: "key",
+		type: "string",
+		choices: keys,
+		required: true,
+		description: "A setting",
+	} as const;
+	// `--project` exists only when there are two files to choose from; the actions read it as
+	// optional, and a config with one file saves in it.
+	const inProjectFlag: ProjectFlag = {};
+	if (hasUser && hasProject) {
+		inProjectFlag.project = {
+			type: "boolean",
+			description: `Use ${projectName}, not your own file`,
+		};
+	}
+	const toProject = (setting: string, projectFlag: boolean | undefined) => {
+		const project = !hasUser || projectFlag === true;
+		if (!project && !inUser(setting)) {
+			throw new CrustError(
+				"VALIDATION",
+				`"${setting}" is a setting of ${projectName}: pass --project`,
+			);
+		}
+		return project;
+	};
+	return defineCommand("config", { description: "Read and change settings" }, (command) =>
+		command
+			.command("list", { description: "Show every setting, its value and its source" }, (list) =>
+				list.action(async ({ stdout, stderr }) => {
+					const files = filesOnce((line) => stderr(line));
+					const entries = await Promise.all(
+						Object.entries(settings).map(async ([setting, def]) => ({
+							setting,
+							...(await resolve(setting, def, files)),
+						})),
+					);
+					const rows = entries.map(({ setting, value, source }) => ({
+						setting,
+						shownValue: value === undefined ? "" : shown(value, ","),
+						source,
+					}));
+					const valueWidth = Math.max(0, ...rows.map(({ shownValue }) => shownValue.length));
+					for (const { setting, shownValue, source } of rows) {
+						stdout(`${setting.padEnd(width)}  ${shownValue.padEnd(valueWidth)}  ${origin(source)}`);
+					}
+				}),
+			)
+			.command("get", { description: "Print a setting's value" }, (get) =>
+				get.args(key).action(async ({ args, stdout, stderr }) => {
+					const { value } = await resolve(
+						args.key,
+						settingOf(args.key),
+						filesOnce((line) => stderr(line)),
+					);
+					if (value !== undefined) {
+						stdout(shown(value, "\n"));
+					}
+				}),
+			)
+			.command("set", { description: "Save a setting" }, (set) =>
+				set
+					.args(key, { name: "value", type: "string", required: true, description: "Its value" })
+					.flags(inProjectFlag)
+					.action(async ({ args, flags, stdout }) => {
+						const def = settingOf(args.key);
+						const value = await convert(def, args.value, `"${args.key}"`);
+						// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
+						if (value === undefined) {
+							throw new CrustError(
+								"PARSE",
+								`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
+							);
+						}
+						// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
+						// its list of texts, split as core splits a variable's text.
+						const saved =
+							def.parse === undefined
+								? value
+								: !def.multiple
+									? args.value
+									: def.delimiter === undefined
+										? [args.value]
+										: args.value.split(def.delimiter).filter((text) => text !== "");
+						const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
+						stdout(`Saved ${args.key} in ${path}`);
+					}),
+			)
+			.command("unset", { description: "Remove a setting from a file" }, (unset) =>
+				unset
+					.args(key)
+					.flags(inProjectFlag)
+					.action(async ({ args, flags, stdout }) => {
+						const path = await save({ [args.key]: undefined }, toProject(args.key, flags.project));
+						stdout(`Removed ${args.key} from ${path}`);
+					}),
+			),
+	);
 }
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */

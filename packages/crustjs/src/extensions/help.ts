@@ -1,7 +1,7 @@
 import type { StyleOptions } from "@crustjs/style";
 
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionContext, ExtensionFactory } from "../api/extension.ts";
+import type { ExtensionContext, ExtensionFactory } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
@@ -73,13 +73,29 @@ type HelpCommandDefinition = CommandDefinition<
 	>
 >;
 
+function helpCommand(): HelpCommandDefinition {
+	return defineCommand("help", { description: "Show help for a command" }, (cmd) =>
+		cmd
+			.args({
+				name: "command",
+				type: "string",
+				variadic: true,
+				description: COMMAND_ARG_DESCRIPTION,
+			})
+			.output(textOutput)
+			.action(async ({ args, rootCommand, stdout }) => {
+				const { resolveCommand } = await import("./resolve-command.ts");
+				const { command, path } = resolveCommand(rootCommand, args.command);
+				const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
+					output: stdout,
+				});
+				stdout(text);
+				return text;
+			}),
+	);
+}
+
 export interface HelpOptions {
-	/**
-	 * Add a `help [command...]` command: `app help db migrate` prints what
-	 * `app db migrate --help` prints. Off by default, because in an application without
-	 * subcommands it would take the root command's first argument.
-	 */
-	readonly command?: boolean | undefined;
 	/**
 	 * After an unknown command, print the error, a blank line, and the help of the command the
 	 * word was given to, all to stderr, in place of the error alone. A selected Renderer with an
@@ -90,83 +106,62 @@ export interface HelpOptions {
 	readonly onUnknownCommand?: boolean | undefined;
 }
 
+const base = /* @__PURE__ */ defineExtension(HELP);
+
+function configureHelp(extension: typeof base, options: HelpOptions = {}) {
+	return extension
+		.flags(helpFlags)
+		.handle("help", showHelp, { eager: true })
+		.noAction(showHelp)
+		.onError((error, context) => {
+			if (!(error instanceof CrustError)) {
+				return undefined;
+			}
+			if (error.is("COMMAND_NOT_FOUND")) {
+				const { parentCommand, commandPath } = error.details;
+				// Read when it prints: every onError hook, such as a suggestion's, has added to the message.
+				return options.onUnknownCommand
+					? async () =>
+							context.stderr(
+								`Error: ${error.message}\n\n${await renderHelp(parentCommand, commandPath, { output: context.stderr })}`,
+							)
+					: undefined;
+			}
+			// The source too: a `help` an Extension bound is not one the person typed.
+			if (
+				error.code !== "PARSE" ||
+				context.flags.help !== true ||
+				context.sources.flags.help !== "argv"
+			) {
+				return undefined;
+			}
+			return () => showHelp(context);
+		});
+}
+
+export type HelpExtension<Commands extends ReadonlyArray<HelpCommandDefinition> = []> =
+	ExtensionFactory<
+		[options?: HelpOptions],
+		NoKeys,
+		[],
+		typeof helpFlags,
+		Commands,
+		never,
+		NoKeys,
+		NoKeys,
+		typeof HELP
+	>;
+
 /**
  * Adds `-h` / `--help` to every command, prints a command's help when it has no
  * action, and prints the help of the command a mistyped flag was given to when
  * the command line also gave `-h` or `--help`, keeping the usage-error exit code.
  * With `onUnknownCommand`, an unknown command prints its error and the help to stderr.
  */
-export interface HelpExtension {
-	(
-		options: HelpOptions & { readonly command: true },
-	): Extension<NoKeys, [], typeof helpFlags, readonly [HelpCommandDefinition]>;
-	(
-		options?: HelpOptions & { readonly command?: false | undefined },
-	): Extension<NoKeys, [], typeof helpFlags, []>;
-	readonly id: string;
-}
+export const help: HelpExtension = /* @__PURE__ */ base.factory(configureHelp);
 
-const helpFactory: ExtensionFactory<
-	[options?: HelpOptions],
-	NoKeys,
-	[],
-	typeof helpFlags,
-	ReadonlyArray<HelpCommandDefinition>
-> = /* @__PURE__ */ (() =>
-	defineExtension(HELP).factory((extension, options = {}) => {
-		const shown = extension
-			.flags(helpFlags)
-			.handle("help", showHelp, { eager: true })
-			.noAction(showHelp)
-			.onError((error, context) => {
-				if (!(error instanceof CrustError)) {
-					return undefined;
-				}
-				if (error.is("COMMAND_NOT_FOUND")) {
-					const { parentCommand, commandPath } = error.details;
-					// Read when it prints: every onError hook, such as a suggestion's, has added to the message.
-					return options.onUnknownCommand
-						? async () =>
-								context.stderr(
-									`Error: ${error.message}\n\n${await renderHelp(parentCommand, commandPath, { output: context.stderr })}`,
-								)
-						: undefined;
-				}
-				// The source too: a `help` an Extension bound is not one the person typed.
-				if (
-					error.code !== "PARSE" ||
-					context.flags.help !== true ||
-					context.sources.flags.help !== "argv"
-				) {
-					return undefined;
-				}
-				return () => showHelp(context);
-			});
-		if (options.command !== true) {
-			return shown;
-		}
-		return shown.add(
-			defineCommand("help", { description: "Show help for a command" }, (cmd) =>
-				cmd
-					.args({
-						name: "command",
-						type: "string",
-						variadic: true,
-						description: COMMAND_ARG_DESCRIPTION,
-					})
-					.output(textOutput)
-					.action(async ({ args, rootCommand, stdout }) => {
-						const { resolveCommand } = await import("./resolve-command.ts");
-						const { command, path } = resolveCommand(rootCommand, args.command);
-						const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
-							output: stdout,
-						});
-						stdout(text);
-						return text;
-					}),
-			),
-		);
-	}))();
-
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory adds the `help` command exactly when `options.command` is `true`, as the two overloads state.
-export const help = helpFactory as HelpExtension;
+/** Like {@link help}, with a `help [command...]` command that prints the selected command's help. */
+export const helpWithCommand: HelpExtension<readonly [HelpCommandDefinition]> =
+	/* @__PURE__ */ base.factory((extension, options?: HelpOptions) =>
+		configureHelp(extension, options).add(helpCommand()),
+	);

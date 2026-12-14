@@ -4,7 +4,7 @@ Decide who may supply the value. A repository can be untrusted, and an environme
 
 - **One flag with a fallback:** set `env: "ACME_REGION"` on the flag. Explicit input wins; invalid environment values fail rather than falling through to a default. Keep secrets off argv, including examples and next-step suggestions.
 - **Environment-only dependencies:** use `defineEnv("env", definitions)` from `crustjs/env`, `.provide(env())` and `await ctx.env`. Keys are literal variable names. Validation runs on first access, so group variables by what must be available together. A command that only needs a local file shouldn't fail because a deployment credential is missing.
-- **User preferences or project defaults:** use `defineConfig` from `crustjs/config`. Put executable names and other settings a checkout must not choose under `user`. Use `project` for repository facts and `both` only where a checkout may override a preference.
+- **User preferences or project defaults:** use `defineConfig` from `crustjs/config`. Choose `defineConfigWithCommand` instead when users need `config get`, `set`, `unset` and `list`. Put executable names and other settings a checkout must not choose under `user`. Use `project` for repository facts and `both` only where a checkout may override a preference.
 - **Private runtime state, counters or cache:** use a separate store from `@crustjs/store`. For OAuth credentials prefer `@crustjs/auth` over an ordinary settings file.
 
 ## Bind a setting once

@@ -16,7 +16,7 @@ import {
 } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { didYouMean } from "./did-you-mean.ts";
-import { help, renderHelp } from "./help.ts";
+import { help, helpWithCommand, renderHelp } from "./help.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
 
@@ -573,7 +573,7 @@ describe("help", () => {
 	it("styles help for the terminal it writes to", async () => {
 		// A description that carries its own styling, as one built with `@crustjs/style` at load does.
 		const app = new Crust("app", { description: "Test \u001b[31mapp\u001b[39m" })
-			.extend(help({ command: true }))
+			.extend(helpWithCommand())
 			.flags({ name: { type: "string", description: "Name" } })
 			.action(() => {});
 
@@ -837,15 +837,17 @@ describe("help", () => {
 		},
 	);
 
-	it("help({ command: true }) adds help [command...], which prints what --help prints", async () => {
+	it("helpWithCommand() adds help [command...], which prints what --help prints", async () => {
 		const app = new Crust("app")
-			.extend(help({ command: true }))
+			.extend(helpWithCommand())
 			.command("db", (db) =>
 				db.command("migrate", { aliases: ["m"], description: "Run migrations" }, (cmd) =>
 					cmd.action(() => {}),
 				),
 			);
 
+		expect(helpWithCommand.id).toBe(help.id);
+		expect((await app.snapshot()).subCommands.help?.extension).toBe(help.id);
 		const viaCommand = await captureExecute(app, ["help", "db", "m"]);
 		const viaFlag = await captureExecute(app, ["db", "migrate", "--help"]);
 		expect(viaCommand.exitCode).toBe(0);

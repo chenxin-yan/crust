@@ -60,5 +60,5 @@ async function _runInputAcceptsUndefined() {
 		}),
 	);
 	nextSteps({ onError: () => [{ command: add, input: undefined, description: fromFlag }] });
-	help({ command: undefined });
+	help({ onUnknownCommand: undefined });
 }

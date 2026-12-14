@@ -1,4 +1,4 @@
-export { defineConfig } from "./config.ts";
+export { defineConfig, defineConfigWithCommand } from "./config.ts";
 export type {
 	Config,
 	ConfigCommandDefinition,

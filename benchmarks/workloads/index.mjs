@@ -17,6 +17,12 @@ export const large = {
 	source: "large.ts",
 	scenarios: [
 		deploy,
+		{ args: ["--help"], includes: ["deploy-project", "archive-log"] },
+		{
+			args: ["deploy-project", "--help"],
+			label: "deploy-project --help",
+			includes: ["--region", "--retries", "--force"],
+		},
 		{
 			args: ["completion", "bash"],
 			label: "completion bash",
