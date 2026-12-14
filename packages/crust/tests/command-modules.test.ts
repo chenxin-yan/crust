@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -7,7 +15,7 @@ import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { build } from "../src/build.ts";
-import { linkFramework, requireTool } from "./helpers.ts";
+import { defined, linkFramework, requireTool } from "./helpers.ts";
 
 const bun = which("bun");
 const node = which("node");
@@ -127,30 +135,28 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"└ completion  crust:completion",
 			"─ crust:completion  4 files",
 		]);
-		const result = runBundle(
-			"node",
-			join(dir, ".crust", "root", "bin", "condapp.js"),
-			"completion",
-			"bash",
-		);
+		const bin = join(dir, ".crust", "root", "bin", "condapp.js");
+		const result = runBundle("node", bin, "completion", "bash");
 		expect(result.status).toBe(0);
 		expect(result.stdout.includes("--bun-only")).toBe(false);
 		expect(result.stdout.includes("--node-only")).toBe(true);
-		expect(
-			runBundle("node", join(dir, ".crust", "root", "bin", "condapp.js"), "hello"),
-		).toMatchObject({
-			status: 0,
-			stdout: "node\n",
-		});
+
+		// The first launch only writes a header. Switch commands after the second writes compiled code.
 		const cache = join(
-			dir,
-			".crust",
-			"root",
-			"bin",
+			dirname(bin),
 			"crust-code-cache",
 			...(process.platform === "win32" ? ["Cache"] : []),
 		);
-		expect(readdirSync(cache).filter((name) => name.startsWith("condapp-"))).toHaveLength(1);
+		const files = () => readdirSync(cache).filter((name) => name.startsWith("condapp-"));
+		const file = join(cache, defined(files()[0], "the condapp cache"));
+		const headerSize = statSync(file).size;
+		expect(runBundle("node", bin, "completion", "bash")).toEqual(result);
+		const { size, mtimeMs, ino } = statSync(file);
+		expect(size).toBeGreaterThan(headerSize);
+
+		expect(runBundle("node", bin, "hello")).toMatchObject({ status: 0, stdout: "node\n" });
+		expect(files()).toHaveLength(1);
+		expect(statSync(file)).toMatchObject({ size, mtimeMs, ino });
 	}, 60_000);
 
 	it("applies constants to the bundled commands without rewriting the build driver", async () => {
