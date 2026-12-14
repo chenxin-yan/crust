@@ -1,5 +1,5 @@
-import { defineConfig } from "@crustjs/config";
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
+import { defineConfig } from "crustjs/config";
 
 const config = defineConfig({
 	name: "acme",

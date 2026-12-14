@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { json } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { json } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(json()).command("deploy", (cmd) =>
 	cmd.action(({ stdout }) => {

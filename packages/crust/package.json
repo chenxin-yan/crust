@@ -1,5 +1,5 @@
 {
-	"name": "@crustjs/crust",
+	"name": "@crustjs/cli",
 	"version": "0.8.1",
 	"description": "CLI to build and publish Crust apps as npm packages or standalone binaries",
 	"type": "module",
@@ -66,11 +66,7 @@
 		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/completion": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
 		"@crustjs/format": "workspace:*",
-		"@crustjs/man": "workspace:*",
-		"@crustjs/skills": "workspace:*",
 		"@crustjs/style": "workspace:*",
 		"@crustjs/utils": "workspace:*",
 		"acorn": "^8.19.0",
@@ -78,15 +74,14 @@
 		"verkit": "^0.5.0"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "^0.8.0",
+		"crustjs": "^0.8.0",
 		"typescript": ">=5.9.0"
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",
-		"@crustjs/core": "workspace:*",
-		"@crustjs/testing": "workspace:*",
 		"@tsdown/exe": "0.23.8",
 		"@types/validate-npm-package-name": "^4.0.2",
+		"crustjs": "workspace:*",
 		"publint": "^0.3.25",
 		"tsdown": "0.23.8",
 		"vite-plus": "catalog:"

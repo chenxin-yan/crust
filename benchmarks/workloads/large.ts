@@ -1,6 +1,6 @@
-import { completion } from "@crustjs/completion";
-import { Crust, defineCommand } from "@crustjs/core";
-import { help, schema, search } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { completion } from "crustjs/completion";
+import { help, schema, search } from "crustjs/extensions";
 
 const resources = [
 	"project",

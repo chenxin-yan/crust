@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import { which } from "@crustjs/utils/process";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";

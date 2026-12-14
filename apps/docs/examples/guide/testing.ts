@@ -3,7 +3,7 @@
 // ---cut---
 import { expect, test } from "bun:test";
 
-import { Crust, run } from "@crustjs/core";
+import { Crust, run } from "crustjs";
 
 const app = new Crust("app").action(({ stdout }) => {
 	stdout("first\nsecond");
@@ -25,7 +25,7 @@ test("returns output and the action result", async () => {
 //#endregion
 
 //#region env
-import { captureExecute, withEnv } from "@crustjs/testing";
+import { captureExecute, withEnv } from "crustjs/testing";
 
 const whoami = new Crust("whoami")
 	.flags({ token: { type: "string", env: "APP_TOKEN" } })
@@ -60,7 +60,7 @@ test("captures terminal errors", async () => {
 
 //#region interactive
 import { input } from "@crustjs/prompts";
-import { runInteractive } from "@crustjs/testing/interactive";
+import { runInteractive } from "crustjs/testing/interactive";
 
 const greeting = new Crust("greet").action(async ({ stderr }) => {
 	const name = await input({ message: "Name?" });

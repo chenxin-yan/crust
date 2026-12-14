@@ -56,7 +56,7 @@ The client prints nothing and never opens a browser on its own—render the prom
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthStatus" />
 
-With [`@crustjs/openapi`](/docs/modules/openapi#authentication), pass `bearerAuth(auth.token)` to `.auth()`. A 401 refreshes a stored login once and retries; an `env` token is never refreshed.
+With [`crustjs/openapi`](/docs/modules/openapi#authentication), pass `bearerAuth(auth.token)` to `.auth()`. A 401 refreshes a stored login once and retries; an `env` token is never refreshed.
 
 <include lang="ts">../../../examples/modules/auth.ts#openapi</include>
 

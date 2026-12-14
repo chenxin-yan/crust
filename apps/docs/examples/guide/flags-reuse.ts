@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineFlag } from "@crustjs/core";
+import { Crust, defineCommand, defineFlag } from "crustjs";
 
 // [!code highlight]
 const format = defineFlag({ type: "string", default: "json" });

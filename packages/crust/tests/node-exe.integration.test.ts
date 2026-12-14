@@ -20,11 +20,11 @@ import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { getCachedBinaryPath } from "@tsdown/exe";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
@@ -56,8 +56,8 @@ const host = hostTarget(NODE_TARGETS);
 const consumerNode = which("node");
 const npm = which("npm");
 const exe = process.platform === "win32" ? ".exe" : "";
-const coreDist = fileURLToPath(import.meta.resolve("@crustjs/core"));
-const extensionsDist = fileURLToPath(import.meta.resolve("@crustjs/extensions"));
+const coreDist = fileURLToPath(import.meta.resolve("crustjs"));
+const extensionsDist = fileURLToPath(import.meta.resolve("crustjs/extensions"));
 
 const root = mkdtempSync(join(tmpdir(), "crust-node-exe-"));
 const project = join(root, "project");

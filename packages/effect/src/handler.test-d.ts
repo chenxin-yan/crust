@@ -1,6 +1,6 @@
-import { Crust, defineContext } from "@crustjs/core";
-import type { CrustCommandContext } from "@crustjs/core";
-import { defineEnv } from "@crustjs/env";
+import { Crust, defineContext } from "crustjs";
+import type { CrustCommandContext } from "crustjs";
+import { defineEnv } from "crustjs/env";
 import { Context, Effect, Layer } from "effect";
 
 import { tryCrust } from "./errors.ts";

@@ -11,13 +11,7 @@ Pick the helper that matches what you assert:
 | `captureExecute()` | Argv, as a user types it | What a terminal user sees, and the exit code           |
 | `runInteractive()` | Argv, as a user types it | Prompts answered on a fake terminal, and the exit code |
 
-Import `run` from `@crustjs/core`. The other two helpers come from `@crustjs/testing`:
-
-```npm
-npm install -D @crustjs/testing
-```
-
-`@crustjs/testing` requires `@crustjs/core` as a peer. `runInteractive()` lives in `@crustjs/testing/interactive`.
+All three ship with `crustjs`. Import `run` from `crustjs`, `captureExecute` from `crustjs/testing` and `runInteractive` from `crustjs/testing/interactive`.
 
 ## Inspect values and errors
 
@@ -45,6 +39,8 @@ See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 ## Drive prompts
 
+The example below uses `input` from the standalone [`@crustjs/prompts`](/docs/modules/prompts#install) package. To test one prompt without an app, use [`renderPrompt()`](/docs/modules/testing#custom-prompts) from `@crustjs/prompts/testing`.
+
 <include lang="ts">../../../examples/guide/testing.ts#interactive</include>
 
 `runInteractive()` runs argv through `execute()` on a fake terminal and returns a handle that types into it.
@@ -66,4 +62,4 @@ To swap Contexts with test doubles in `captureExecute()` or `runInteractive()`, 
 
 `captureExecute()` and `runInteractive()` strip ANSI escape codes unless `raw: true` is passed. `run()` returns styled text as written; see [Styled output](/docs/modules/testing#styled-output).
 
-See the [`@crustjs/testing` reference](/docs/modules/testing).
+See the [`crustjs/testing` reference](/docs/modules/testing).

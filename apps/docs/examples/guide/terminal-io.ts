@@ -1,5 +1,5 @@
 //#region write
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 // `ls -1 -0`: names separated by NUL, with no newline at the end.
 export const list = new Crust("ls")
@@ -69,7 +69,7 @@ export const upper = new Crust("upper").action(async ({ stdin, stdout }) => {
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-import type { OutputStream } from "@crustjs/core";
+import type { OutputStream } from "crustjs";
 
 /** Show `text` in `$PAGER` on a terminal; print it as it is anywhere else. */
 async function page(text: string, stdout: OutputStream, signal: AbortSignal): Promise<void> {

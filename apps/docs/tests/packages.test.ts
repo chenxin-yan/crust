@@ -7,13 +7,13 @@ import { pageSchema } from "fumadocs-core/source/schema";
 import { VFile } from "vfile";
 import { describe, expect, it } from "vite-plus/test";
 
-import { MODULE_PACKAGES, remarkPackageTable } from "../package-pages";
+import { MODULE_PAGES, remarkPackageTable } from "../package-pages";
 import type { MdastRoot } from "../package-pages";
 import { docs, packagePageSchema } from "../src/lib/collections";
 import { PACKAGES } from "../src/lib/packages";
 
 it("the API overview lists every runtime export of Core", async () => {
-	const core = await import("@crustjs/core");
+	const core = await import("crustjs");
 	const overview = readFileSync(new URL("../content/docs/api/index.mdx", import.meta.url), "utf8");
 	const entries = overview.matchAll(/^\| \[?`(\w+)/gm);
 	expect(new Set(Array.from(entries, (match) => match[1]))).toEqual(new Set(Object.keys(core)));
@@ -38,20 +38,29 @@ const published = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap
 		throw new Error(`${path} has no name`);
 	}
 	const description = "description" in manifest ? manifest.description : undefined;
-	return [{ name: manifest.name, description, slug: basename(dirname(path)) }];
+	const slug = manifest.name === "crustjs" ? "core" : basename(dirname(path));
+	return [{ name: manifest.name, description, slug }];
 });
 
-it("every published package with a module page is in PACKAGES under its directory name", () => {
+it("PACKAGES lists each documented package once under its module slug", () => {
 	const documented = published.filter((pkg) => !WITHOUT_MODULE_PAGE.has(pkg.name));
 	expect(
 		Object.fromEntries(Object.entries(PACKAGES).map(([slug, pkg]) => [slug, pkg.name])),
 	).toEqual(Object.fromEntries(documented.map((pkg) => [pkg.slug, pkg.name])));
 	// Sorted in place: the docs app's `lib` is ES2022, without `toSorted`.
-	const moduleSlugs = MODULE_PACKAGES.map((pkg) => pkg.slug);
+	const moduleSlugs = MODULE_PAGES.filter((page) => page.group !== "module").map(
+		(page) => page.slug,
+	);
 	const packageSlugs = Object.keys(PACKAGES);
 	moduleSlugs.sort();
 	packageSlugs.sort();
 	expect(moduleSlugs).toEqual(packageSlugs);
+});
+
+it("each framework module page links to an exported subpath", () => {
+	for (const page of MODULE_PAGES.filter((entry) => entry.group === "module")) {
+		expect(Object.hasOwn(PACKAGES.core.exports, `./${page.slug}`)).toBe(true);
+	}
 });
 
 type Content = MdastRoot["children"][number];
@@ -85,19 +94,19 @@ const expand = (children: Array<Content>) => {
 };
 
 describe("remarkPackageTable", () => {
-	it("renders the overview groups in sidebar order with package.json descriptions", () => {
+	it("distinguishes exported framework subpaths from installable packages in sidebar order", () => {
 		const overview = readFileSync(`${modulesDir}index.mdx`, "utf8");
 		const groups = [...overview.matchAll(/^<PackageTable group="([^"]+)" \/>$/gm)].map(
 			([, group]) => group ?? "",
 		);
 		const tables = expand(groups.map(packageTable));
-		const rows = tables.map((table) => {
+		const rows = tables.map((table, index) => {
 			if (table.type !== "table") {
 				throw new Error(`expected a table, got a ${table.type}`);
 			}
 			const [header, ...body] = table.children;
 			expect(header?.children.map((cell) => cellContent(cell).text)).toEqual([
-				"Module",
+				groups[index] === "module" ? "Import" : "Package",
 				"Description",
 			]);
 			return body.map(({ children: [link, description] }) => ({
@@ -106,15 +115,28 @@ describe("remarkPackageTable", () => {
 				description: cellContent(description).text,
 			}));
 		});
-		const descriptions = Object.fromEntries(published.map((pkg) => [pkg.name, pkg.description]));
-		const expectedRow = (slug: string) => ({
-			name: `@crustjs/${slug}`,
-			url: `/docs/modules/${slug}`,
-			description: descriptions[`@crustjs/${slug}`],
-		});
+		const moduleDescription = expect.stringMatching(/\S/);
+		const expectedRow = (slug: string) => {
+			const pkg = published.find((candidate) => candidate.slug === slug);
+			return {
+				name: pkg?.name ?? `crustjs/${slug}`,
+				url: `/docs/modules/${slug}`,
+				description: pkg ? pkg.description : moduleDescription,
+			};
+		};
 		expect(Object.fromEntries(groups.map((group, index) => [group, rows[index]]))).toEqual({
-			spine: ["core", "extensions", "completion", "crust", "man", "skills"].map(expectedRow),
-			"add-on": ["effect", "env", "config", "mcp", "openapi", "testing"].map(expectedRow),
+			spine: ["core", "crust"].map(expectedRow),
+			module: [
+				"extensions",
+				"completion",
+				"man",
+				"skills",
+				"env",
+				"config",
+				"openapi",
+				"testing",
+			].map(expectedRow),
+			integration: ["effect", "mcp"].map(expectedRow),
 			standalone: ["auth", "create", "format", "progress", "prompts", "store", "style", "tui"].map(
 				expectedRow,
 			),
@@ -130,7 +152,7 @@ describe("remarkPackageTable", () => {
 		const { structuredData } = await page.load();
 
 		expect(processed).not.toContain("<PackageTable");
-		for (const { name, slug, description } of MODULE_PACKAGES) {
+		for (const { name, slug, description } of MODULE_PAGES) {
 			expect(processed).toContain(`[\`${name}\`](/docs/modules/${slug})`);
 			const records = structuredData.contents.filter(({ content }) =>
 				content.includes(description),
@@ -155,22 +177,22 @@ const validate = (path: string, data: unknown) =>
 describe("module page frontmatter", () => {
 	const pages = globSync(["*.mdx", "*/index.mdx"], { cwd: modulesDir });
 
-	it.each(pages)("%s shows its package.json description", async (page) => {
+	it.each(pages)("%s shows its package or subpath description", async (page) => {
 		const path = `${modulesDir}${page}`;
 		const data = frontmatter(readFileSync(path, "utf8")).data;
 		const declared = pageSchema.parse(data);
 		const result = await validate(path, data);
 		const slug = page.replace(/(\/index)?\.mdx$/, "");
-		const pkg = published.find((candidate) => candidate.slug === slug);
+		const pageDescription = MODULE_PAGES.find((entry) => entry.slug === slug)?.description;
 		expect(result).toEqual({
-			value: { ...declared, description: pkg ? pkg.description : declared.description },
+			value: { ...declared, description: pageDescription ?? declared.description },
 		});
 	});
 
 	it("rejects a frontmatter description on a package page", async () => {
 		const result = await validate(`${modulesDir}core.mdx`, { title: "Core", description: "Copy" });
 		expect(result.issues?.map((issue) => issue.message)).toEqual([
-			"package pages take their description from package.json",
+			"module pages take their description from the module registry",
 		]);
 	});
 });

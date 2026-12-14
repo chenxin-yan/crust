@@ -1,5 +1,5 @@
-import { defineContext } from "@crustjs/core";
-import type { AnyContextFactory, ContextFactory } from "@crustjs/core";
+import { defineContext } from "crustjs";
+import type { AnyContextFactory, ContextFactory } from "crustjs";
 import type { Context } from "effect";
 import { Effect, Exit, Layer, Scope } from "effect";
 

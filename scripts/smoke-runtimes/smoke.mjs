@@ -4,23 +4,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAuth } from "@crustjs/auth";
-import { completion } from "@crustjs/completion";
-import { defineConfig } from "@crustjs/config";
-import { Crust } from "@crustjs/core";
 import { isInGitRepo } from "@crustjs/create";
 import { handler } from "@crustjs/effect";
-import { defineEnv } from "@crustjs/env";
-import { help } from "@crustjs/extensions";
 import { padEnd, stringWidth, table, truncate, wrap } from "@crustjs/format";
-import { man } from "@crustjs/man";
 import { createMcpServer } from "@crustjs/mcp";
-import { defineApi } from "@crustjs/openapi";
 import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
-import { loadPackagedSkills } from "@crustjs/skills";
 import { createStore } from "@crustjs/store";
 import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
-import { captureExecute } from "@crustjs/testing";
+import { Crust } from "crustjs";
+import { completion } from "crustjs/completion";
+import { defineConfig } from "crustjs/config";
+import { defineEnv } from "crustjs/env";
+import { help } from "crustjs/extensions";
+import { man } from "crustjs/man";
+import { defineApi } from "crustjs/openapi";
+import { loadPackagedSkills } from "crustjs/skills";
+import { captureExecute } from "crustjs/testing";
 
 const roots = {
 	auth: createAuth,
@@ -43,7 +43,7 @@ const roots = {
 	testing: captureExecute,
 };
 for (const [name, value] of Object.entries(roots)) {
-	assert(value !== undefined, `Missing root export from @crustjs/${name}`);
+	assert(value !== undefined, `Missing public export for ${name}`);
 }
 
 const paint = createStyle({ mode: "always" });

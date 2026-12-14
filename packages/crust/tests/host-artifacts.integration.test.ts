@@ -14,8 +14,8 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ArtifactKind } from "../src/artifact-kinds.ts";
@@ -30,6 +30,7 @@ import {
 	packageVersion,
 	readJsonObject,
 	requireTool,
+	workspaceClosure,
 } from "./helpers.ts";
 
 // Shared by every mode: dispatch (required arg + flag), a bare-specifier
@@ -37,7 +38,7 @@ import {
 // Global process keeps Bun's PUBLIC_* inlining (it rewrites only the global
 // \`process.env.X\`).
 const ENTRY = `import { readFileSync } from "node:fs";
-import { Crust, artifactPath } from "@crustjs/core";
+import { Crust, artifactPath } from "crustjs";
 import { punctuation } from "fixture-punctuation";
 
 const runtime = process.versions.bun
@@ -65,7 +66,7 @@ let root = "";
 let libPacks = "";
 let elsewhere = "";
 let coreVersion = "";
-/** Packed tarballs: `@crustjs/core`, `@crustjs/utils`, and `fixture-punctuation`. */
+/** Packed tarballs of the framework, its runtime dependencies and `fixture-punctuation`. */
 const tarballs: Record<string, string> = {};
 
 async function run(command: string, args: ReadonlyArray<string>, cwd: string, timeout = 60_000) {
@@ -133,7 +134,7 @@ async function buildProject(
 			type: "module",
 			bin: { greet: "src/greet.ts" },
 			crust: { include: ["assets"], ...crust },
-			dependencies: { "@crustjs/core": `^${coreVersion}`, "fixture-punctuation": "^1.0.0" },
+			dependencies: { crustjs: `^${coreVersion}`, "fixture-punctuation": "^1.0.0" },
 		}),
 	);
 	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
@@ -214,11 +215,10 @@ describe("host artifact acceptance", () => {
 		elsewhere = join(root, "elsewhere");
 		mkdirSync(elsewhere, { recursive: true });
 		mkdirSync(libPacks);
-		for (const name of ["core", "utils"]) {
-			const dir = resolve(import.meta.dirname, "..", "..", name);
+		for (const { name, dir } of workspaceClosure(["crustjs"])) {
 			// Fail, not skip: CI must build the workspace dists before this suite.
 			statSync(join(dir, "dist"));
-			if (name === "core") {
+			if (name === "crustjs") {
 				coreVersion = packageVersion(dir);
 			}
 			// pnpm rewrites workspace ranges as on publish.
@@ -227,7 +227,7 @@ describe("host artifact acceptance", () => {
 				["pack", "--ignore-scripts", "--pack-destination", libPacks],
 				dir,
 			);
-			tarballs[`@crustjs/${name}`] = resolve(libPacks, lastLine(packed.stdout));
+			tarballs[name] = resolve(libPacks, lastLine(packed.stdout));
 		}
 		const dependency = join(root, "fixture-punctuation");
 		mkdirSync(dependency);

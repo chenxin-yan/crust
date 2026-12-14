@@ -1,5 +1,5 @@
-import { Crust, defineCommand, defineExtension } from "@crustjs/core";
-import { visibleSectionsFor } from "@crustjs/core/tooling";
+import { Crust, defineCommand, defineExtension } from "crustjs";
+import { visibleSectionsFor } from "crustjs/tooling";
 
 export const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => {
 	// [!code highlight]

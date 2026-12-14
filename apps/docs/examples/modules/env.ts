@@ -1,6 +1,6 @@
 //#region quick-example
-import { run, Crust, CrustError } from "@crustjs/core";
-import { defineEnv } from "@crustjs/env";
+import { run, Crust, CrustError } from "crustjs";
+import { defineEnv } from "crustjs/env";
 
 const env = defineEnv("env", {
 	DATABASE_URL: { type: "url", required: true, description: "Postgres connection" },

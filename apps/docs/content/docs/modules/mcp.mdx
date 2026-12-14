@@ -12,7 +12,7 @@ MCP serves clients that call tools instead of running a shell; [how agents use y
 npm install @crustjs/mcp
 ```
 
-The package has a peer dependency on `@crustjs/core` and depends on `@modelcontextprotocol/server`, the MCP TypeScript SDK. Only the stdio transport is supported.
+The package has a peer dependency on `crustjs` and depends on `@modelcontextprotocol/server`, the MCP TypeScript SDK. Only the stdio transport is supported.
 
 The server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake is served the revision it asks for, 2025-11-25 or earlier; the opening exchange decides, with nothing to configure.
 
@@ -60,7 +60,7 @@ A command becomes a tool when it:
 - has a Command Action (so the root is a tool only when it has one)
 - is visible: not `hidden`, nor under a hidden command
 - does not set `mcp: false`, nor sits under a command that does (the `mcp` command sets it)
-- is the application's own command, not one an Extension contributed (such as `completion`, `schema`, `skills install`, or [`@crustjs/openapi`](/docs/modules/openapi)'s `api` and `api preview`; its [generated commands](/docs/modules/openapi#generated-commands) are the application's), unless an `include` path selects it or a command it is under
+- is the application's own command, not one an Extension contributed (such as `completion`, `schema`, `skills install`, or [`crustjs/openapi`](/docs/modules/openapi)'s `api` and `api preview`; its [generated commands](/docs/modules/openapi#generated-commands) are the application's), unless an `include` path selects it or a command it is under
 
 Every `include` path must be a canonical command path; hidden commands count. A misspelled path or an alias throws, listing each unknown path. `mcp: false` wins over `include`, so `mcp` is never a tool.
 
@@ -70,7 +70,7 @@ Every `include` path must be a canonical command path; hidden commands count. A 
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
-- `mcp: false` keeps the command, and everything under it, out of the tools. Use it for commands an agent should not run unattended, or that need a person, such as a browser sign-in. A command [`@crustjs/openapi`](/docs/modules/openapi#overrides) generates takes the key in its override.
+- `mcp: false` keeps the command, and everything under it, out of the tools. Use it for commands an agent should not run unattended, or that need a person, such as a browser sign-in. A command [`crustjs/openapi`](/docs/modules/openapi#overrides) generates takes the key in its override.
 - An object holds the tool's [annotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), under the specification's names: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. They are passed to the client as they are, as hints; a client must not rely on them for safety.
 - The key is in the types once any file of the project imports `@crustjs/mcp`. A command that sets it in an application that does not install `mcp()` fails with a `DEFINITION` error (`unowned-key`) from source and in `crust build`, also when the application is served with `createMcpServer()`: install `mcp()` there too.
 - On the root, `false` covers every command, so the server lists no tools, and hints become the root tool's annotations.
@@ -144,7 +144,7 @@ For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until t
   corrupt the protocol stream. Keep them out of code that runs under `mcp`, or write to stderr.
 </Callout>
 
-Protocol frames also arrive on the process's stdin, which a tool call never reads: a command runs as a tool with an empty `stdin`, as under [`run()`](/docs/api/crust#runapp-path-input-options). A `-` value that reads all of stdin, such as [`@crustjs/openapi`](/docs/modules/openapi)'s `--body -`, reads no input.
+Protocol frames also arrive on the process's stdin, which a tool call never reads: a command runs as a tool with an empty `stdin`, as under [`run()`](/docs/api/crust#runapp-path-input-options). A `-` value that reads all of stdin, such as [`crustjs/openapi`](/docs/modules/openapi)'s `--body -`, reads no input.
 
 <auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
 

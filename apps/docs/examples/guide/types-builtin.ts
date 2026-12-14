@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const wait = new Crust("wait")
 	// [!code highlight]

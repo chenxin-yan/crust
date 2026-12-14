@@ -1,4 +1,4 @@
-import { defineContext } from "@crustjs/core";
+import { defineContext } from "crustjs";
 
 //#region disposable
 export const database = defineContext("database").setup(({ stdout }) => {

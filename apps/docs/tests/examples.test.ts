@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Crust, run } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
-import { captureExecute } from "@crustjs/testing";
+import { Crust, run } from "crustjs";
+import { help } from "crustjs/extensions";
+import { captureExecute } from "crustjs/testing";
 import { expect, it } from "vite-plus/test";
 
 import { database } from "../examples/guide/contexts-setup";

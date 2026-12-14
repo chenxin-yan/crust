@@ -31,7 +31,7 @@ for (const name of ["stdout", "stderr"]) {
 		},
 	});
 }
-const { Crust } = await import(${dist("core")});
+const { Crust } = await import(${dist("crustjs")});
 const { spinner } = await import(${dist("progress")});
 await new Crust("pipe-cli")
 	.action(async ({ stderr }) => {

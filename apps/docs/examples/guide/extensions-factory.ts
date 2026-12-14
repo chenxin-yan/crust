@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { Crust, defineExtension } from "crustjs";
 
 export const banner = defineExtension("acme:banner").factory((extension, text: string = "hello") =>
 	extension.preRun((ctx) => ctx.stdout(text)),

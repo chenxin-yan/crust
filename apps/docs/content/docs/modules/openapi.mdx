@@ -2,15 +2,15 @@
 title: "OpenAPI"
 ---
 
-`@crustjs/openapi` connects a CLI to an HTTP API from a pinned OpenAPI 3.0 or 3.1 document. Each operation becomes a typed command shaped by your overrides, custom commands can call operations by `operationId`, and `<cli> api` browses the spec offline and sends authenticated requests to any endpoint.
+`crustjs/openapi` connects a CLI to an HTTP API from a pinned OpenAPI 3.0 or 3.1 document. Each operation becomes a typed command shaped by your overrides, custom commands can call operations by `operationId`, and `<cli> api` browses the spec offline and sends authenticated requests to any endpoint.
 
 ## Install
 
 ```npm
-npm install @crustjs/openapi
+npm install crustjs
 ```
 
-Requires `@crustjs/core` as a peer dependency and uses global `fetch` (or [your own](#bring-your-own-request-logic)).
+OpenAPI uses global `fetch` (or [your own](#bring-your-own-request-logic)).
 
 ## `defineApi(options)`
 
@@ -38,7 +38,7 @@ Chained methods return a new frozen handle without mutating earlier ones:
 Take `acme.extension` and `acme.commands` from the same handle, and add `acme.commands` whole (use `exclude` to omit operations); mixing handles fails with a `DEFINITION` error.
 
 <auto-type-table
-  path="../../../../../packages/openapi/src/define-api.ts"
+  path="../../../../../packages/crustjs/src/openapi/define-api.ts"
   name="DefineApiOptions"
 />
 
@@ -140,7 +140,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 ```
 
 - Returns `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` is `"json"`, `"bytes"`, or `"none"`) and declares `.output()`, so `--json` prints only the preview object. Built from the same plan as the request (with the same `VALIDATION` errors), without reading body files or stdin, resolving bound values, or fetching credentials.
-- Skips `.auth()`, Context setup, `.onConfirm()`, `bind`, and network calls. Bound inputs (including [`@crustjs/config`](/docs/modules/config) settings bound via `bind`) remain `{name}` placeholders listed in `bound`. Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`; other headers (even one named like an `.auth()` header), query parameters, and body fields are shown as given.
+- Skips `.auth()`, Context setup, `.onConfirm()`, `bind`, and network calls. Bound inputs (including [`crustjs/config`](/docs/modules/config) settings bound via `bind`) remain `{name}` placeholders listed in `bound`. Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`; other headers (even one named like an `.auth()` header), query parameters, and body fields are shown as given.
 - Extension setup hooks (such as `--input` from [`jsonInput()`](/docs/modules/extensions/json-input)) do not run during preview. For a `/` path target, `--body` is inline only—a leading `@` (a file) or a bare `-` (stdin) is refused so a caller such as an MCP client cannot read host files or stdin. `--paginate` previews only the first page and fails when no pagination is configured.
 - Request paths start with `/`, so `my-cli api /preview` still requests `/preview`.
 
@@ -216,7 +216,7 @@ An output JSON Schema is advertised when all 2xx responses share one JSON schema
 
 ### Confirmation
 
-When an override sets `confirm`, the command invokes `.onConfirm(ctx, message)` before sending: `void` or `true` proceeds; `false` (failing with `<operationId>: not confirmed: <message> Nothing was sent.`) or throwing aborts without sending. `@crustjs/openapi` never prompts on its own—pair `.use(confirmation)` with [`confirmation()`](/docs/modules/extensions/confirmation) to add `--yes`. Operations with `confirm` but no `.onConfirm()` are omitted and fail [`crust build`](#what-crust-build-checks); if a built file-spec CLI's handle later loses `.onConfirm()`, the command stays listed and running it fails with `<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`
+When an override sets `confirm`, the command invokes `.onConfirm(ctx, message)` before sending: `void` or `true` proceeds; `false` (failing with `<operationId>: not confirmed: <message> Nothing was sent.`) or throwing aborts without sending. `crustjs/openapi` never prompts on its own—pair `.use(confirmation)` with [`confirmation()`](/docs/modules/extensions/confirmation) to add `--yes`. Operations with `confirm` but no `.onConfirm()` are omitted and fail [`crust build`](#what-crust-build-checks); if a built file-spec CLI's handle later loses `.onConfirm()`, the command stays listed and running it fails with `<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`
 
 ### `--paginate`
 
@@ -238,7 +238,10 @@ Operations that conflict with another operation, a `.add()` command, the `api` c
 
 Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
 
-<auto-type-table path="../../../../../packages/openapi/src/overrides.ts" name="OperationOverride" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/overrides.ts"
+  name="OperationOverride"
+/>
 
 - In `.each()`, omitting a field or returning `undefined` uses the default. In `.override()`, `undefined` leaves `.each()`'s value in place and falls back to the default only when `.each()` also omits it. Setting a defined value in `.override()` replaces `.each()`'s field whole (e.g. `bind: {}` clears rule bindings).
 - `.each()` must be synchronous and pure; unknown parameter names in its `flagName`, `bind`, or `positional` are ignored, whereas unknown names in `.override()` fail `crust build`.
@@ -276,11 +279,14 @@ Snapshot [`app.snapshot()`](/docs/api/crust#snapshot) in tests to review CLI cha
 
 Each operation passed to [`.each()`](#overrides) is an `Operation`:
 
-<auto-type-table path="../../../../../packages/openapi/src/operations.ts" name="Operation" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/operations.ts"
+  name="Operation"
+/>
 
-Each entry in `Operation["params"]` has this shape (`Param` is not exported standalone from `@crustjs/openapi`):
+Each entry in `Operation["params"]` has this shape (`Param` is not exported standalone from `crustjs/openapi`):
 
-<auto-type-table path="../../../../../packages/openapi/src/operations.ts" name="Param" />
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/operations.ts" name="Param" />
 
 ## The API client
 
@@ -290,7 +296,7 @@ Each entry in `Operation["params"]` has this shape (`Param` is not exported stan
 
 <include lang="ts">../../../examples/modules/openapi.ts#helper</include>
 
-<auto-type-table path="../../../../../packages/openapi/src/client.ts" name="ApiClient" />
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="ApiClient" />
 
 ### `call(operationId, input?)`
 
@@ -349,7 +355,7 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
        {
          "package": "inspex",
          "extensions": [".openapi.jsonc"],
-         "options": { "register": { "module": "@crustjs/openapi", "interface": "Specs" } },
+         "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
        },
      ],
    }
@@ -375,7 +381,7 @@ user.nickname;
 
 <include lang="ts">../../../examples/modules/auth.ts#openapi</include>
 
-<auto-type-table path="../../../../../packages/openapi/src/client.ts" name="AuthAttempt" />
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="AuthAttempt" />
 
 A `401` response is retried once using `retry(response, { signal })` when `auth` returned an `AuthAttempt` with `retry` (`bearerAuth()` attaches it when the credential has `refresh`), the request carried a client-added auth header, the body is replayable, and the invocation is neither a retry nor cancelled. The refreshed attempt replaces the previous one for the rest of the invocation; `403` and `5xx` are never retried.
 
@@ -390,4 +396,4 @@ Pass a custom `fetch` to `defineApi()` for retries (e.g. `429`), logging, or pro
 
 ## Out of scope
 
-`@crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), template endpoint paths, or send form-encoded/multipart bodies from generated commands (use `api <path> --body`, or exclude the operation and write a custom command using `call()`/`fetch()`).
+`crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), template endpoint paths, or send form-encoded/multipart bodies from generated commands (use `api <path> --body`, or exclude the operation and write a custom command using `call()`/`fetch()`).

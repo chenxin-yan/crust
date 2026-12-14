@@ -1,11 +1,11 @@
-import { contextSources, CrustError } from "@crustjs/core";
+import { contextSources, CrustError } from "crustjs";
 import type {
 	AnyContextFactory,
 	ContextBag,
 	ContextInstance,
 	CrustCommandContext,
 	FactoryValueOf,
-} from "@crustjs/core";
+} from "crustjs";
 import { Context, Effect } from "effect";
 
 import { tryCrust, unwrapExit } from "./errors.ts";

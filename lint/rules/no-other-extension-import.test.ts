@@ -32,7 +32,7 @@ const modules = {
 	"documented.ts":
 		'/** See defineExtension("crust:example") for usage. */\nexport function documented() {}',
 	"core-namespace.ts":
-		'import * as core from "@crustjs/core";\nexport const peer = core.defineExtension("crust:peer").factory(print);\nexport function peerHelper() {}',
+		'import * as core from "crustjs";\nexport const peer = core.defineExtension("crust:peer").factory(print);\nexport function peerHelper() {}',
 	"relay.ts":
 		'import { renderHelpFor } from "./help.ts";\nimport { jsonRequested as requested } from "./json.ts";\nimport { textOutput } from "./text-output.ts";\nexport { renderHelpFor, requested as jsonRequested, textOutput };\nexport { withTypedColorFlag as colored } from "./no-color.ts";\nexport default renderHelpFor;',
 	"wrapped-id.ts":
@@ -46,9 +46,9 @@ for (const [name, text] of Object.entries(modules)) {
 }
 const filename = join(dir, "extension.ts");
 
-/** `packages/extensions/src/did-you-mean.ts` before Extensions shared nothing but Core, its id passed to `define`. */
+/** `packages/crustjs/src/extensions/did-you-mean.ts` before Extensions shared nothing but Core, its id passed to `define`. */
 function didYouMean(define: string): string {
-	return `import { CrustError, defineExtension } from "@crustjs/core";
+	return `import { CrustError, defineExtension } from "crustjs";
 
 import { renderHelpFor } from "./help.ts";
 import { jsonRequested } from "./json.ts";
@@ -192,13 +192,13 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 		{
 			name: "an Extension defined through a namespace import of Core",
 			filename,
-			code: 'import * as core from "@crustjs/core";\nimport { renderHelpFor } from "./help.ts";\nexport const search = core.defineExtension("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
+			code: 'import * as core from "crustjs";\nimport { renderHelpFor } from "./help.ts";\nexport const search = core.defineExtension("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
 			errors: [{ message: /`renderHelpFor` comes from `.\/help.ts`/ }],
 		},
 		{
 			name: "an Extension defined through a renamed import",
 			filename,
-			code: 'import { defineExtension as define } from "@crustjs/core";\nimport { renderHelpFor } from "./help.ts";\nexport const search = define("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
+			code: 'import { defineExtension as define } from "crustjs";\nimport { renderHelpFor } from "./help.ts";\nexport const search = define("crust:search").factory((extension) => extension.onError(() => renderHelpFor()));',
 			errors: [{ message: /`renderHelpFor` comes from `.\/help.ts`/ }],
 		},
 		{

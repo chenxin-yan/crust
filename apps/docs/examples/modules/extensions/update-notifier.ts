@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { updateNotifier } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { updateNotifier } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { version: "1.2.3" })
 	.extend(

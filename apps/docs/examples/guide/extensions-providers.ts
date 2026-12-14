@@ -1,4 +1,4 @@
-import { Crust, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, defineContext, defineExtension } from "crustjs";
 
 const logger = defineContext("logger").setup(({ stdout }) => ({ info: stdout }));
 

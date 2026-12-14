@@ -1,5 +1,5 @@
-import { CrustError } from "@crustjs/core";
-import type { CrustErrorCode, CrustErrorDetails } from "@crustjs/core";
+import { CrustError } from "crustjs";
+import type { CrustErrorCode, CrustErrorDetails } from "crustjs";
 import { Cause, Data, Effect, Exit } from "effect";
 
 /** Fields shared by every tagged Crust error; `cause` keeps the original for rethrow. */

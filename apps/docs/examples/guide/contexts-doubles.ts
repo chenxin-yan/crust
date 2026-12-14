@@ -1,4 +1,4 @@
-import { run, Crust, defineCommand, defineContext } from "@crustjs/core";
+import { run, Crust, defineCommand, defineContext } from "crustjs";
 
 const database = defineContext("database").setup(({ stdout, defer }) => {
 	stdout("database opened");

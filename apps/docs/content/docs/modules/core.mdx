@@ -2,12 +2,12 @@
 title: "Core"
 ---
 
-`@crustjs/core` defines commands, routes and validates argv, constructs Contexts, applies Extensions, and runs Command Actions.
+`crustjs` defines commands, routes and validates argv, constructs Contexts, applies Extensions, and runs Command Actions.
 
 ## Install
 
 ```npm
-npm install @crustjs/core
+npm install crustjs
 ```
 
 The package supports Bun 1.4+ and Node 24+.
@@ -51,14 +51,14 @@ The root barrel exports the command, Context, Extension, input, snapshot, and er
 | `InvocationIO` / `OutputStream` / `InputStream` / `OutputSink`      | [Invocation I/O](/docs/api/types#invocation-io)                                                 |
 | `InvocationOptions` / `ExecuteOptions`                              | [Invocation I/O](/docs/api/types#invocation-io)                                                 |
 
-The [root barrel](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/index.ts) is the full supported export list.
+The [root barrel](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/index.ts) is the full supported export list.
 
 ## Tooling subpath
 
-Use the package root to write and run commands. Use `@crustjs/core/tooling` to build integrations that inspect commands, through Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers) and formatting, or that reuse Core's conversion rules. It moves in lockstep with first-party tooling.
+Use the package root to write and run commands. Use `crustjs/tooling` to build integrations that inspect commands, through Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers) and formatting, or that reuse Core's conversion rules. It moves in lockstep with first-party tooling.
 
 ```ts
-import { buildCommandDocumentation, visibleSectionsFor } from "@crustjs/core/tooling";
+import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
 
 const snapshot = await app.snapshot();
 const documentation = buildCommandDocumentation(snapshot);
@@ -88,7 +88,7 @@ Each documentation entry exposes its underlying Command Snapshot as `snapshot`, 
 
 Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the first app to call `.execute()` in a validated Bun runtime package whose hooks wrote files, not every app in the bundle with the same name. Keep that entry and its definitions stable across build and launch. Source runs, Node targets, binaries, builds with bundler plugins or `--no-validate`, and other apps return `undefined`.
 
-The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/tooling.ts) is the full export list.
+The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) is the full export list.
 
 <Callout type="warn">
   `crust build` sets `SNAPSHOT_PATH_ENV` and `BUILD_OUT_DIR_ENV` when it runs a source entry to

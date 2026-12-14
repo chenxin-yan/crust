@@ -1,5 +1,5 @@
 //#region quick
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 
 const app = new Crust("hello")
 	.flags({ verbose: { type: "boolean", short: "v" } })
@@ -11,7 +11,7 @@ console.log(outcome.stdout); // => hello!
 //#endregion
 
 //#region context
-import { Crust as ContextApp, defineContext, defineFlag } from "@crustjs/core";
+import { Crust as ContextApp, defineContext, defineFlag } from "crustjs";
 
 const apiKey = defineFlag({ type: "string", required: true });
 const api = defineContext("api")

@@ -45,14 +45,12 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"devDependencies": {
-		"@crustjs/core": "workspace:*",
-		"@crustjs/env": "workspace:*",
-		"@crustjs/testing": "workspace:*",
+		"crustjs": "workspace:*",
 		"effect": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "workspace:^",
+		"crustjs": "workspace:^",
 		"effect": "^4.0.6",
 		"typescript": ">=5.9.0"
 	},

@@ -1,6 +1,6 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { json } from "@crustjs/extensions";
 import { parseJsonText } from "@crustjs/utils/json";
+import { Crust, defineCommand } from "crustjs";
+import { json } from "crustjs/extensions";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { jsonObject } from "../tests/helpers.ts";

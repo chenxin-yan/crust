@@ -33,7 +33,7 @@ The hook skips the check entirely (no cache read, no network request, no notice)
 ## API
 
 <auto-type-table
-  path="../../../../../../packages/extensions/src/update-notifier.ts"
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierOptions"
 />
 
@@ -88,7 +88,7 @@ updateNotifier({
 The default adapter stores state in `update-notifier.json` under the package's [state directory](/docs/modules/store#storage-paths), keyed by version source (switching `registryUrl` or switching between the registry and `latestVersion` invalidates cached state). An unreadable cache counts as empty; set `cache: false` to disable caching.
 
 <auto-type-table
-  path="../../../../../../packages/extensions/src/update-notifier.ts"
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierCacheConfig"
 />
 

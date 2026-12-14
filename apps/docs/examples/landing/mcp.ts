@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
 import { mcp } from "@crustjs/mcp";
+import { Crust } from "crustjs";
 
 const app = new Crust("my-cli", { version: "1.2.3" })
 	// [!code highlight]

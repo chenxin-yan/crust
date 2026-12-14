@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "@crustjs/core";
+import { Crust, defineExtension } from "crustjs";
 
 export const preview = defineExtension("acme:preview")
 	.flags({ preview: { type: "boolean", description: "Show the plan" } })

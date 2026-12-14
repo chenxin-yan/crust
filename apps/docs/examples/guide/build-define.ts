@@ -1,6 +1,6 @@
-import { Crust } from "@crustjs/core";
-import { version } from "@crustjs/extensions";
-import { skills } from "@crustjs/skills";
+import { Crust } from "crustjs";
+import { version } from "crustjs/extensions";
+import { skills } from "crustjs/skills";
 
 // [!code highlight]
 const release = process.env.APP_RELEASE ?? "dev";

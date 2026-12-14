@@ -1,7 +1,7 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
 	"title": "package.json with a Crust build configuration",
-	"description": "package.json schema for CLIs built with Crust. Point \"$schema\" at ./node_modules/@crustjs/crust/schema/package.json to get completion for the \"crust\" block alongside the standard package.json fields.",
+	"description": "package.json schema for CLIs built with Crust. Point \"$schema\" at ./node_modules/@crustjs/cli/schema/package.json to get completion for the \"crust\" block alongside the standard package.json fields.",
 	"type": "object",
 	"allOf": [
 		{
@@ -69,7 +69,7 @@
 					}
 				},
 				"external": {
-					"description": "Packages left out of a node or bun runtime package's bundle and shipped as `dependencies` of the staged root package with their package.json `dependencies` range, e.g. native addons, packages the CLI reads files from or runs, or very large dependencies. Each must be a `dependencies` key with a publishable range (no workspace:, catalog:, file:, link:, portal:, local paths, or local tarballs); @crustjs/* packages and npm aliases of them are rejected. Rejected for binaries.",
+					"description": "Packages left out of a node or bun runtime package's bundle and shipped as `dependencies` of the staged root package with their package.json `dependencies` range, e.g. native addons, packages the CLI reads files from or runs, or very large dependencies. Each must be a `dependencies` key with a publishable range (no workspace:, catalog:, file:, link:, portal:, local paths, or local tarballs); crustjs, @crustjs/* packages, and npm aliases of them are rejected. Rejected for binaries.",
 					"type": "array",
 					"uniqueItems": true,
 					"items": {

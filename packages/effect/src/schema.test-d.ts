@@ -1,4 +1,4 @@
-import { run, Crust } from "@crustjs/core";
+import { run, Crust } from "crustjs";
 import { Schema } from "effect";
 
 import { standardSchema } from "./schema.ts";

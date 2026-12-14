@@ -1,4 +1,4 @@
-import type { CommandSnapshot } from "@crustjs/core";
+import type { CommandSnapshot } from "crustjs";
 
 import { toolsFromSnapshot } from "./tools.ts";
 

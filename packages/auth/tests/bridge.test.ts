@@ -1,11 +1,11 @@
-// The @crustjs/openapi bridge: bearerAuth(auth.token) over an env token or a stored login,
+// The crustjs/openapi bridge: bearerAuth(auth.token) over an env token or a stored login,
 // through a real api client Context. The API is a stubbed global fetch; the authorization server is
 // the scripted fetch of the token source.
 import { rmSync } from "node:fs";
 
-import { run, Crust, defineCommand } from "@crustjs/core";
-import { bearerAuth, defineApi } from "@crustjs/openapi";
-import type { ApiClient } from "@crustjs/openapi";
+import { run, Crust, defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
+import type { ApiClient } from "crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createAuth } from "../src/client.ts";

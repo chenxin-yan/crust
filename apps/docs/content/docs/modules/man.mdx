@@ -2,21 +2,19 @@
 title: "Man"
 ---
 
-`@crustjs/man` renders mdoc(7) manual pages from your command definitions, one per command: during `crust build` through the `man()` Extension, or from your own script.
+`crustjs/man` renders mdoc(7) manual pages from your command definitions, one per command: during `crust build` through the `man()` Extension, or from your own script.
 
 ## Install
 
 ```npm
-npm install -D @crustjs/man
+npm install crustjs
 ```
-
-The package has a peer dependency on `@crustjs/core`.
 
 ## `man(options?)`
 
 ```ts
-import { Crust } from "@crustjs/core";
-import { man } from "@crustjs/man";
+import { Crust } from "crustjs";
+import { man } from "crustjs/man";
 
 const app = new Crust("my-cli")
   .extend(man())
@@ -36,12 +34,12 @@ const app = new Crust("my-cli")
 - The build fails when a page name is not letters, digits, `.`, `_`, and `-` starting with a letter or digit, naming the command, or when two commands get the same page name, such as `a-b` and `a b`.
 - Pass `man({ section: 5 })` to change the section and file name.
 
-<auto-type-table path="../../../../../packages/man/src/extension.ts" name="ManOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
 
 ## `writeManPage(options)`
 
 ```ts
-import { writeManPage } from "@crustjs/man";
+import { writeManPage } from "crustjs/man";
 
 const root = await app.snapshot();
 await writeManPage({ root, outfile: "man/my-cli.1" });
@@ -49,7 +47,7 @@ await writeManPage({ root, outfile: "man/my-cli.1" });
 ```
 
 <auto-type-table
-  path="../../../../../packages/man/src/write-man-page.ts"
+  path="../../../../../packages/crustjs/src/man/write-man-page.ts"
   name="WriteManPageOptions"
 />
 
@@ -74,7 +72,7 @@ Here `scripts/generate-man.ts` imports your app and calls `writeManPage()` as ab
 ## `renderManPageMdoc(options)`
 
 ```ts
-import { renderManPageMdoc } from "@crustjs/man";
+import { renderManPageMdoc } from "crustjs/man";
 
 const root = await app.snapshot();
 const source = renderManPageMdoc({ root });
@@ -82,7 +80,7 @@ console.log(source.startsWith(".Dd ")); // => true
 ```
 
 <auto-type-table
-  path="../../../../../packages/man/src/mdoc.ts"
+  path="../../../../../packages/crustjs/src/man/mdoc.ts"
   name="RenderManPageMdocOptions"
 />
 

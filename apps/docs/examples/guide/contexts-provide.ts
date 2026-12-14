@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { Crust, defineContext } from "crustjs";
 
 const api = defineContext("api").setup(() => ({
 	get: (path: string) => `https://api.example.com${path}`,

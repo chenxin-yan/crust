@@ -8,8 +8,8 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { inspect } from "node:util";
 
-import { run, Crust, defineCommand } from "@crustjs/core";
-import { bearerAuth, defineApi } from "@crustjs/openapi";
+import { run, Crust, defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createAuth } from "../src/client.ts";

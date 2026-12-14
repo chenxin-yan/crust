@@ -45,7 +45,7 @@ The build, test, and type-check commands are defined once as `build:task`, `test
 
 ```sh
 pnpm exec vp run --filter ./scripts check:types:task
-pnpm --dir packages/core run test --run
+pnpm --dir packages/crustjs run test --run
 pnpm exec vp test run packages/store   # after a package build, from the root
 ```
 

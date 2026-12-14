@@ -77,12 +77,12 @@ Contributed commands become [MCP tools](/docs/modules/mcp#tools) only when `incl
 
 ## Own a definition key
 
-A package can add its own optional key to argument, flag, or command definitions via module augmentation (`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`) and claim it with `.owns()`. [`@crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
+A package can add its own optional key to argument, flag, or command definitions via module augmentation (`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`) and claim it with `.owns()`. [`crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
 
 ```ts title="acme-hints/index.ts"
-import { defineExtension } from "@crustjs/core";
+import { defineExtension } from "crustjs";
 
-declare module "@crustjs/core" {
+declare module "crustjs" {
   interface FlagExtras {
     /** Printed when the flag is left out. */
     hint?: string;
@@ -100,7 +100,7 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 import { hints } from "acme-hints";
 
 await new Crust("deploy")
@@ -165,10 +165,10 @@ Besides `args`, `flags`, `command`, `rootCommand`, and I/O, a hook's `ctx` provi
 
 ### Bind values
 
-Import `bindInput` or `bindText` from `@crustjs/core` and pass the hook context. From `setup` or `preRun`, `bindInput(ctx, { args, flags })` binds structured values (like [`jsonInput()`](/docs/modules/extensions/json-input)), and `bindText(ctx, { args, flags })` binds raw text (like a prompt answer):
+Import `bindInput` or `bindText` from `crustjs` and pass the hook context. From `setup` or `preRun`, `bindInput(ctx, { args, flags })` binds structured values (like [`jsonInput()`](/docs/modules/extensions/json-input)), and `bindText(ctx, { args, flags })` binds raw text (like a prompt answer):
 
 ```ts
-import { bindText, defineExtension } from "@crustjs/core";
+import { bindText, defineExtension } from "crustjs";
 
 defineExtension("acme:port").preRun((ctx) => {
   if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
@@ -182,7 +182,7 @@ Explicit argv values always win; bound values replace `env` and defaults, report
 Use the `.defaults()` hook to supply stored values from a config file, profile, or previous run. Call `bindDefaults(ctx, values)` inside the hook instead of returning the values. Supply optional `hints` for required inputs you couldn't fill:
 
 ```ts
-import { bindDefaults, defineExtension } from "@crustjs/core";
+import { bindDefaults, defineExtension } from "crustjs";
 
 const profile = defineExtension("acme:profile").defaults((ctx) => {
   bindDefaults(ctx, {
@@ -312,7 +312,7 @@ Put files under an Extension-specific directory (such as `acme-manifest/`); loos
 
 ## Section consumers
 
-The built-in `help`, `man`, `schema`, and `skills` Extensions render sections for different audiences. A custom generator can do the same with `visibleSectionsFor()` (or `sectionsFor()` for one command) from [`@crustjs/core/tooling`](/docs/modules/core#tooling-subpath):
+The built-in `help`, `man`, `schema`, and `skills` Extensions render sections for different audiences. A custom generator can do the same with `visibleSectionsFor()` (or `sectionsFor()` for one command) from [`crustjs/tooling`](/docs/modules/core#tooling-subpath):
 
 <include lang="ts" meta='title="web-docs.ts" twoslash'>
   ../../../examples/guide/extensions-consumer.ts

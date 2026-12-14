@@ -53,9 +53,8 @@
 		"@crustjs/utils": "workspace:^"
 	},
 	"devDependencies": {
-		"@crustjs/core": "workspace:*",
-		"@crustjs/openapi": "workspace:*",
 		"@napi-rs/keyring": "^2.1.2",
+		"crustjs": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {

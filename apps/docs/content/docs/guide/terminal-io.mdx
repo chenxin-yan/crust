@@ -51,7 +51,7 @@ Crust has no pager. On a terminal, pipe the text to `$PAGER` (`less` by default)
 [`captureExecute()`](/docs/modules/testing#captureexecuteapp-argv) gives the action's streams what a test sets: `stdin` text, and `isTTY` with `columns` to run as if in a terminal of that width.
 
 ```ts
-import { captureExecute } from "@crustjs/testing";
+import { captureExecute } from "crustjs/testing";
 
 await captureExecute(app, ["-"], { stdin: "a\nb\n" });
 await captureExecute(app, [], { isTTY: true, columns: 40 });

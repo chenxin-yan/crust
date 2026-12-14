@@ -1,7 +1,7 @@
-import { Crust, run } from "@crustjs/core";
 import { input } from "@crustjs/prompts";
-import { captureExecute, withEnv } from "@crustjs/testing";
-import { runInteractive } from "@crustjs/testing/interactive";
+import { Crust, run } from "crustjs";
+import { captureExecute, withEnv } from "crustjs/testing";
+import { runInteractive } from "crustjs/testing/interactive";
 
 const app = new Crust("my-cli")
 	.command("greet", (command) =>

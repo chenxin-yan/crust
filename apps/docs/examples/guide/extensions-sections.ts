@@ -1,5 +1,5 @@
-import { Crust, defineExtension } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
+import { Crust, defineExtension } from "crustjs";
+import { help } from "crustjs/extensions";
 
 export const guidance = defineExtension("acme:guidance").sections(() => [
 	{

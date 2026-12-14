@@ -8,7 +8,7 @@ icon: House
 
 Crust is **a TypeScript CLI framework with composable modules for humans and agents**. It runs on Bun and Node.js, with native Bun integrations. Its defaults follow the modern best practices in the [Command Line Interface Guidelines](https://clig.dev), so a CLI built with Crust behaves the way people expect from the tools they already use.
 
-Upgrading an existing CLI? See [Migrating from Core 0.8.0](/docs/migration) before updating your dependencies.
+Upgrading an existing CLI? See [Migrating from 0.8 to 0.9](/docs/migration) before updating your dependencies.
 
 ## Why Crust?
 
@@ -16,7 +16,7 @@ A minimal argument parser gives you flexibility, but leaves you to assemble the 
 
 Define a command once: its arguments and flags drive parsing and type inference, while modules generate help, shell completion, manual pages, and agent skills from the same definitions. You don't maintain a separate description of your CLI for each audience.
 
-The core has no third-party runtime dependencies. Standalone libraries such as styling and prompts also work without the framework.
+The `crustjs` package includes all [framework modules](/docs/modules#framework-modules) and has no third-party runtime dependencies. Standalone libraries such as styling and prompts also work without the framework.
 
 ## Quick example
 

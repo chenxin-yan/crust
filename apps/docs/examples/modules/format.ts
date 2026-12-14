@@ -1,6 +1,6 @@
-import { Crust, rendersResult } from "@crustjs/core";
-import { json } from "@crustjs/extensions";
 import { table } from "@crustjs/format";
+import { Crust, rendersResult } from "crustjs";
+import { json } from "crustjs/extensions";
 
 export const users = new Crust("users").extend(json()).action(({ stdout }) => {
 	const rows = [

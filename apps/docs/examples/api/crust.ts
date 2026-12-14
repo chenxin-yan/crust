@@ -1,5 +1,5 @@
 //#region define
-import { run, at, Crust, defineCommand, defineContext, defineFlag } from "@crustjs/core";
+import { run, at, Crust, defineCommand, defineContext, defineFlag } from "crustjs";
 
 const verbose = defineFlag({ type: "boolean" });
 const logging = defineContext("logging")
@@ -26,7 +26,7 @@ const deploy = defineCommand("deploy", { description: "Deploy an application" },
 //#endregion
 
 //#region root
-import { help, version } from "@crustjs/extensions";
+import { help, version } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { description: "Deploy tool", version: "1.2.3" })
 	.provide(logging(), auth()) // providers must precede the definitions that use them
@@ -63,7 +63,7 @@ await sync.execute(); // Ctrl-C → exit code 130, nothing rendered
 //#region artifact
 import { readdirSync } from "node:fs";
 
-import { artifactPath } from "@crustjs/core";
+import { artifactPath } from "crustjs";
 
 const templates = readdirSync(artifactPath("templates"));
 //#endregion

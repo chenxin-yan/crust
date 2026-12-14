@@ -1,5 +1,5 @@
-import { run as runApp, Crust, CrustError, defineContext } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
+import { run as runApp, Crust, CrustError, defineContext } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 

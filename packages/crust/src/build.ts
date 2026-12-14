@@ -12,7 +12,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
-import type { BuildReport } from "@crustjs/core";
 import { bold, dim, green, yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
 import {
@@ -23,6 +22,7 @@ import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json"
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin, resolvesThrough } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
+import type { BuildReport } from "crustjs";
 
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
@@ -313,6 +313,8 @@ const NON_DEPENDENCY_SECTIONS = [
 	"peerDependencies",
 ] as const;
 
+const isCrustPackage = (name: string) => name === "crustjs" || name.startsWith("@crustjs/");
+
 const rejectCrustPackage = (quoted: string, detail: string): never => {
 	throw new Error(
 		`package.json crust.external cannot name ${quoted}${detail}.\n  Crust packages must stay bundled: core detects a packaged build through a define the bundler injects, and an external Crust package would load a second copy of core.`,
@@ -322,9 +324,7 @@ const rejectCrustPackage = (quoted: string, detail: string): never => {
 /**
  * `crust.external` names ship as root `dependencies` of a Node or Bun runtime
  * package, so each needs a publishable `dependencies` range. Crust packages
- * stay bundled: core reads `__CRUST_BUILT__`, which the
- * bundler defines only in bundled code, and an external `@crustjs/*` package
- * would load a second copy of core.
+ * stay bundled so all code sees the same Core and its bundler-defined `__CRUST_BUILT__` marker.
  */
 function validateExternal(
 	external: ReadonlyArray<string>,
@@ -342,7 +342,7 @@ function validateExternal(
 	const dependencies = isJsonObject(pkg.dependencies) ? pkg.dependencies : {};
 	for (const name of external) {
 		const quoted = JSON.stringify(name);
-		if (name.startsWith("@crustjs/")) {
+		if (isCrustPackage(name)) {
 			rejectCrustPackage(quoted, "");
 		}
 		if (!Object.hasOwn(dependencies, name)) {
@@ -358,8 +358,8 @@ function validateExternal(
 		}
 		const range = dependencies[name];
 		assertPublishableRange(range, `package.json dependencies[${quoted}]`);
-		const aliased = /^npm:(@crustjs\/[^@]+)/.exec(range)?.[1];
-		if (aliased !== undefined) {
+		const aliased = /^npm:(@?[^@]+)/i.exec(range)?.[1];
+		if (aliased !== undefined && isCrustPackage(aliased)) {
 			rejectCrustPackage(quoted, ` (an alias of ${aliased})`);
 		}
 	}

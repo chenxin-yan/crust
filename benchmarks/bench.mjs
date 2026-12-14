@@ -7,6 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -60,7 +61,7 @@ let libraries = comparing
 function allLibraries() {
 	return [
 		{ id: "parseargs", packages: [] },
-		{ id: "crust", packages: ["@crustjs/core", "@crustjs/extensions"], tree: trees[0] },
+		{ id: "crust", packages: ["crustjs"], tree: trees[0] },
 		{ id: "commander", packages: ["commander"] },
 		{ id: "argparse", packages: ["argparse"] },
 		{ id: "yargs", packages: ["yargs"] },
@@ -77,7 +78,7 @@ function allLibraries() {
 		{ id: "gunshi", packages: ["gunshi"] },
 	];
 }
-// In `compare` each checkout's fixture is a copy that resolves `@crustjs/*` to that checkout.
+// In `compare` each checkout's fixture is a copy that resolves framework imports to that checkout.
 const stageDir = (library) => join(dist, "stage", library.id);
 const entry = (library) =>
 	comparing ? join(stageDir(library), "crust.ts") : join(root, "src", `${library.id}.ts`);
@@ -213,7 +214,7 @@ const modes = [
 const crustBuildDir = (id) => join(dist, "crust-build", id);
 const crustBuildBin = (id) => join(shipped, "crust-build", id, "bin");
 
-// The Crust fixture in `dir`, importing `@crustjs/*` from `tree`'s packages.
+// Use the same fixture in both trees, even across the framework package rename.
 function stage(dir, tree, workload) {
 	mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
 	if (workload) {
@@ -223,6 +224,16 @@ function stage(dir, tree, workload) {
 		cpSync(join(root, "src", "crust.ts"), join(dir, "crust.ts"));
 		cpSync(join(root, "src", "actions.ts"), join(dir, "actions.ts"));
 	}
+	const framework = join(tree.root, "packages/crustjs");
+	if (existsSync(join(framework, "package.json"))) {
+		symlinkSync(framework, join(dir, "node_modules/crustjs"));
+		return;
+	}
+	const file = join(dir, "crust.ts");
+	const source = readFileSync(file, "utf8")
+		.replaceAll('from "crustjs"', 'from "@crustjs/core"')
+		.replaceAll('from "crustjs/', 'from "@crustjs/');
+	writeFileSync(file, source);
 	for (const name of readdirSync(join(tree.root, "packages"))) {
 		symlinkSync(join(tree.root, "packages", name), join(dir, "node_modules", "@crustjs", name));
 	}

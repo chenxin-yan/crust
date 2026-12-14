@@ -51,12 +51,12 @@ function compare(base: string, head: string) {
 }
 
 function declareCore(root: string, declarations: string) {
-	const core = join(root, "packages/core");
+	const core = join(root, "packages/crustjs");
 	mkdirSync(core, { recursive: true });
-	symlinkSync(join(repoRoot, "packages/core/dist"), join(core, "dist"), "dir");
+	symlinkSync(join(repoRoot, "packages/crustjs/dist"), join(core, "dist"), "dir");
 	writeFileSync(
 		join(core, "package.json"),
-		JSON.stringify({ name: "@crustjs/core", types: "index.d.ts" }),
+		JSON.stringify({ name: "crustjs", types: "index.d.ts" }),
 	);
 	writeFileSync(join(core, "index.d.ts"), declarations);
 }
@@ -137,7 +137,7 @@ describe("type performance report", () => {
 			// A checkout with this repository's built core, and one whose core declares nothing.
 			const built = join(root, "built");
 			mkdirSync(join(built, "packages"), { recursive: true });
-			symlinkSync(join(repoRoot, "packages/core"), join(built, "packages/core"), "dir");
+			symlinkSync(join(repoRoot, "packages/crustjs"), join(built, "packages/crustjs"), "dir");
 			symlinkSync(join(repoRoot, "packages/utils"), join(built, "packages/utils"), "dir");
 			const broken = join(root, "broken");
 			declareCore(broken, "export {};\n");

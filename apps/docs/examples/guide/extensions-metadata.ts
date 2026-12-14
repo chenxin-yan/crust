@@ -1,4 +1,4 @@
-import { run, Crust, defineExtension } from "@crustjs/core";
+import { run, Crust, defineExtension } from "crustjs";
 
 // [!code highlight]
 export const stamp = defineExtension<"version">("acme:stamp").preRun((ctx) => {

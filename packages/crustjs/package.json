@@ -1,0 +1,116 @@
+{
+	"name": "crustjs",
+	"version": "0.8.1",
+	"description": "Define, parse, route, and run type-safe CLI commands with Contexts and Extensions",
+	"type": "module",
+	"sideEffects": false,
+	"license": "MIT",
+	"author": "chenxin-yan",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/chenxin-yan/crust.git",
+		"directory": "packages/crustjs"
+	},
+	"homepage": "https://crustjs.com",
+	"bugs": {
+		"url": "https://github.com/chenxin-yan/crust/issues"
+	},
+	"keywords": [
+		"cli",
+		"command",
+		"framework",
+		"parser",
+		"bun",
+		"typescript"
+	],
+	"files": [
+		"dist"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./tooling": {
+			"types": "./dist/tooling.d.ts",
+			"import": "./dist/tooling.js"
+		},
+		"./completion": {
+			"types": "./dist/completion/index.d.ts",
+			"import": "./dist/completion/index.js"
+		},
+		"./config": {
+			"types": "./dist/config/index.d.ts",
+			"import": "./dist/config/index.js"
+		},
+		"./env": {
+			"types": "./dist/env/index.d.ts",
+			"import": "./dist/env/index.js"
+		},
+		"./extensions": {
+			"types": "./dist/extensions/index.d.ts",
+			"import": "./dist/extensions/index.js"
+		},
+		"./extensions/prompts": {
+			"types": "./dist/extensions/prompts.d.ts",
+			"import": "./dist/extensions/prompts.js"
+		},
+		"./man": {
+			"types": "./dist/man/index.d.ts",
+			"import": "./dist/man/index.js"
+		},
+		"./openapi": {
+			"types": "./dist/openapi/index.d.ts",
+			"import": "./dist/openapi/index.js"
+		},
+		"./skills": {
+			"types": "./dist/skills/index.d.ts",
+			"import": "./dist/skills/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing/index.d.ts",
+			"import": "./dist/testing/index.js"
+		},
+		"./testing/interactive": {
+			"types": "./dist/testing/interactive.d.ts",
+			"import": "./dist/testing/interactive.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "vp run build:task",
+		"dev": "vp pack --watch",
+		"check:types": "vp run check:types:task",
+		"test": "vp run test:task",
+		"prepack": "cp ../../LICENSE LICENSE",
+		"postpack": "rm -f LICENSE",
+		"generate:agents": "node scripts/generate-agents.ts"
+	},
+	"dependencies": {
+		"@crustjs/format": "workspace:^",
+		"@crustjs/progress": "workspace:^",
+		"@crustjs/prompts": "workspace:^",
+		"@crustjs/store": "workspace:^",
+		"@crustjs/style": "workspace:^",
+		"@crustjs/utils": "workspace:^"
+	},
+	"devDependencies": {
+		"skills": "1.10.1",
+		"vite-plus": "catalog:",
+		"zod": "catalog:"
+	},
+	"peerDependencies": {
+		"typescript": ">=5.9.0"
+	},
+	"peerDependenciesMeta": {
+		"typescript": {
+			"optional": true
+		}
+	},
+	"engines": {
+		"bun": ">=1.4.0",
+		"node": ">=24"
+	}
+}

@@ -2,15 +2,13 @@
 title: "Config"
 ---
 
-`@crustjs/config` defines a CLI's settings once and reads them from config files into ordinary flags. A command takes a setting as a flag under any name, and when a run does not give that flag, its value comes from the files, so the action reads the final value from `flags`. `get`, `list` and `set` read and save settings from anywhere, and an optional `config` command lets users do the same.
+`crustjs/config` defines a CLI's settings once and reads them from config files into ordinary flags. A command takes a setting as a flag under any name, and when a run does not give that flag, its value comes from the files, so the action reads the final value from `flags`. `get`, `list` and `set` read and save settings from anywhere, and an optional `config` command lets users do the same.
 
 ## Install
 
 ```npm
-npm install @crustjs/config
+npm install crustjs
 ```
-
-`@crustjs/core` is a required peer. TypeScript is an optional peer.
 
 ## Quick example
 
@@ -105,7 +103,7 @@ Put in `both` or `project` only what is safe for a repository to choose. Keep in
 JSON is the default. `format` reads and writes another format with a parser package of your choice, as a store's [`format`](/docs/modules/store#formats) does; Crust adds no parser of its own. Its `extension` ends both files' names:
 
 ```ts
-import { defineConfig } from "@crustjs/config";
+import { defineConfig } from "crustjs/config";
 import { parse, stringify } from "smol-toml";
 
 export const config = defineConfig({

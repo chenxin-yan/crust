@@ -7,8 +7,6 @@
 		"bench": "bun bench.mjs"
 	},
 	"dependencies": {
-		"@crustjs/core": "link:../packages/core",
-		"@crustjs/extensions": "link:../packages/extensions",
 		"@drizzle-team/brocli": "0.12.1",
 		"@oclif/core": "5.1.17",
 		"@optique/core": "1.4.0",
@@ -20,6 +18,7 @@
 		"cleye": "2.7.0",
 		"clipanion": "4.0.0-rc.4",
 		"commander": "15.1.0",
+		"crustjs": "link:../packages/crustjs",
 		"gunshi": "0.37.3",
 		"incur": "0.12.1",
 		"sade": "1.8.1",

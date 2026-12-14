@@ -8,6 +8,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
+import type { ReportArea } from "./perf-report.ts";
 
 const testRoot = join(tmpdir(), `package-size-report-${process.pid}`);
 const reportScript = join(import.meta.dirname, "package-size-report.mjs");
@@ -15,7 +16,12 @@ const reportScript = join(import.meta.dirname, "package-size-report.mjs");
 function writePackage(
 	root: string,
 	dir: string,
-	manifest: { name: string; exports?: Record<string, { bun?: string; import: string }> },
+	manifest: {
+		name: string;
+		exports?: Record<string, { bun?: string; import: string }>;
+		bin?: string;
+		peerDependencies?: Record<string, string>;
+	},
 ) {
 	const pkgDir = join(root, "packages", dir);
 	mkdirSync(join(pkgDir, "dist"), { recursive: true });
@@ -44,6 +50,34 @@ export class CrustError extends Error { hint = ${padding}; }
 	);
 }
 
+// Give each export the same implementation on both sides of a move.
+function writeLibrary(root: string, name: string, entries: Record<string, string>) {
+	const pkgDir = writePackage(root, name.replace("@crustjs/", ""), {
+		name,
+		...(name === "@crustjs/extensions" && { peerDependencies: { "@crustjs/core": "*" } }),
+		...((name === "@crustjs/crust" || name === "@crustjs/cli") && { bin: "./cli.js" }),
+		exports: Object.fromEntries(
+			Object.keys(entries).map((path, i) => [path, { import: `./dist/${i}.js` }]),
+		),
+	});
+	Object.values(entries).forEach((symbols, i) => {
+		const source = symbols
+			.split(" ")
+			.map((symbol) => `export const ${symbol} = () => "${symbol}";`);
+		writeFileSync(join(pkgDir, "dist", `${i}.js`), source.join("\n"));
+	});
+}
+
+async function compare(base: string, head: string): Promise<ReportArea> {
+	const result = await runBoundedProcess("bun", [reportScript, "compare", base, head], {
+		timeout: 8000,
+	});
+	expect(result.stderr).toBe("");
+	expect(result.exitCode).toBe(0);
+	const area: ReportArea = JSON.parse(result.stdout);
+	return area;
+}
+
 beforeEach(() => rmSync(testRoot, { recursive: true, force: true }));
 
 afterEach(reapBoundedProcesses);
@@ -51,6 +85,89 @@ afterEach(reapBoundedProcesses);
 afterAll(() => rmSync(testRoot, { recursive: true, force: true }));
 
 describe("compare", () => {
+	it("matches migrated entries and consumers, including the split harness and layout imports", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		const framework = {
+			".": "Crust CrustError defineFlag",
+			"./tooling": "buildCommandDocumentation",
+			"./completion": "completion",
+			"./config": "defineConfig",
+			"./env": "defineEnv",
+			"./extensions": "help version telemetry",
+			"./extensions/prompts": "prompts",
+			"./man": "man",
+			"./openapi": "defineApi",
+			"./skills": "skills",
+			"./testing": "captureExecute",
+			"./testing/interactive": "runInteractive",
+		};
+		const harness = "createPromptIO encodeKey renderPrompt";
+		const cli = { ".": "build", "./metadata": "NODE_BINARY_BACKEND" };
+		writeLibrary(base, "@crustjs/core", {
+			".": framework["."],
+			"./tooling": framework["./tooling"],
+		});
+		for (const name of ["completion", "config", "env", "man", "openapi", "skills"] as const) {
+			writeLibrary(base, `@crustjs/${name}`, { ".": framework[`./${name}`] });
+		}
+		writeLibrary(base, "@crustjs/extensions", {
+			".": framework["./extensions"],
+			"./prompts": framework["./extensions/prompts"],
+		});
+		writeLibrary(base, "@crustjs/testing", {
+			".": "captureExecute",
+			"./interactive": `runInteractive ${harness}`,
+		});
+		writeLibrary(base, "@crustjs/crust", cli);
+		writeLibrary(base, "@crustjs/style", { ".": "stringWidth" });
+		writeLibrary(head, "crustjs", framework);
+		writeLibrary(head, "@crustjs/cli", cli);
+		writeLibrary(head, "@crustjs/style", { ".": "style" });
+		writeLibrary(head, "@crustjs/format", { ".": "stringWidth" });
+		writeLibrary(head, "@crustjs/prompts", { "./testing": harness });
+
+		const { rows } = await compare(base, head);
+		const consumers = rows.filter(({ name }) => name.endsWith(" fixture"));
+		for (const name of [
+			...Object.keys(framework).map((path) => `crustjs${path.slice(1)}`),
+			"@crustjs/cli",
+			"@crustjs/cli/metadata",
+			"@crustjs/format",
+			"@crustjs/prompts/testing",
+		]) {
+			const entry = rows.find((row) => row.name === `\`${name}\``);
+			expect(entry?.pr, name).toBeTypeOf("number");
+			const split = name === "@crustjs/format" || name === "@crustjs/prompts/testing";
+			expect(entry?.base !== undefined, name).toBe(!split);
+			expect(
+				consumers.some((row) => row.name.startsWith(`\`${name}\` `)),
+				name,
+			).toBe(true);
+		}
+		for (const row of consumers) {
+			expect(row.base, row.name).toBe(row.pr);
+		}
+		expect(rows.every((row) => row.pr !== undefined)).toBe(true);
+	});
+
+	it("follows the prompt harness even when it moves before the framework", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		const harness = "createPromptIO encodeKey renderPrompt";
+		writeLibrary(base, "@crustjs/testing", { "./interactive": `runInteractive ${harness}` });
+		writeLibrary(head, "@crustjs/testing", { "./interactive": "runInteractive" });
+		writeLibrary(head, "@crustjs/prompts", { "./testing": harness });
+
+		const { rows } = await compare(base, head);
+		const sized = expect.any(Number);
+		expect(rows).toContainEqual(
+			expect.objectContaining({
+				name: "`@crustjs/prompts/testing` prompt-io fixture",
+				base: sized,
+				pr: sized,
+			}),
+		);
+	});
+
 	it("bundles each checkout's own artifacts and lists every entry point and fixture either has", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
 		writeFakeCore(base, 1);
@@ -63,12 +180,7 @@ describe("compare", () => {
 		// Only the entry a Bun consumer resolves can be bundled.
 		writeFileSync(join(gone, "dist", "bun.js"), "export const gone = 1;\n");
 
-		const result = await runBoundedProcess("bun", [reportScript, "compare", base, head], {
-			timeout: 8000,
-		});
-		expect(result.stderr).toBe("");
-		expect(result.exitCode).toBe(0);
-		const area: unknown = JSON.parse(result.stdout);
+		const area = await compare(base, head);
 		const sized = expect.any(Number);
 		expect(area).toMatchObject({
 			title: "Bundle size",
@@ -83,13 +195,8 @@ describe("compare", () => {
 		});
 		// Five rows have both sizes, the one only the base has does not; the head's padding is
 		// in the head's bundles alone.
-		const grew = result.stdout.match(/"base": (\d+),\s+"pr": (\d+)/g) ?? [];
-		expect(grew).toHaveLength(5);
-		expect(
-			grew.filter((sizes) => {
-				const [before = 0, after = 0] = (sizes.match(/\d+/g) ?? []).map(Number);
-				return after > before + 1000;
-			}),
-		).toHaveLength(4);
+		const paired = area.rows.filter((row) => row.base !== undefined && row.pr !== undefined);
+		expect(paired).toHaveLength(5);
+		expect(paired.filter(({ base: before = 0, pr = 0 }) => pr > before + 1000)).toHaveLength(4);
 	});
 });

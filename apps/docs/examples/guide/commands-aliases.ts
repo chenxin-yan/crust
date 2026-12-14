@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 // User-defined aliases, such as ones read from a config file.
 const aliases = new Map([["co", ["pr", "checkout"]]]);

@@ -28,7 +28,7 @@ The client prints nothing itself; write prompts and notices to stderr so `--json
 
 ## Using the token
 
-`.auth(bearerAuth(auth.token))` on a [`@crustjs/openapi`](/docs/modules/openapi#authentication) handle supplies the token for each invocation: `ACME_TOKEN` when set (for CI and agents), otherwise the stored login, refreshed automatically before expiry and once after a 401. Outside OpenAPI, call `auth.token({ signal, baseUrl })` directly. With no token, it throws an `AuthError` (`code` `"login-required"`). Match `@crustjs/auth` failures via `AuthError` and `err.code`.
+`.auth(bearerAuth(auth.token))` on a [`crustjs/openapi`](/docs/modules/openapi#authentication) handle supplies the token for each invocation: `ACME_TOKEN` when set (for CI and agents), otherwise the stored login, refreshed automatically before expiry and once after a 401. Outside OpenAPI, call `auth.token({ signal, baseUrl })` directly. With no token, it throws an `AuthError` (`code` `"login-required"`). Match `@crustjs/auth` failures via `AuthError` and `err.code`.
 
 `auth.status()` reports where the token comes from offline without making a network request. `auth.logout()` deletes the stored login, revokes it at the server, and reports both outcomes.
 

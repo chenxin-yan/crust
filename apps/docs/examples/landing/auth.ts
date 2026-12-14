@@ -1,5 +1,5 @@
 import { createAuth } from "@crustjs/auth";
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 // [!code highlight:8]
 const auth = createAuth({

@@ -15,17 +15,17 @@
 // - `use <issuer> <app> <profile>`: remembers `<profile>` as current through a client with
 //   profiles; prints "ok", or the error code;
 // - `runtime`: real sockets: a refused token request on the runtime's own fetch, and a 401
-//   retry and a cross-origin redirect through @crustjs/openapi. Prints one JSON report.
+//   retry and a cross-origin redirect through crustjs/openapi. Prints one JSON report.
 import { once } from "node:events";
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 
-import { run, Crust, defineCommand } from "@crustjs/core";
+import { run, Crust, defineCommand } from "crustjs";
 import { isJsonObject } from "@crustjs/utils/json";
-import { bearerAuth, defineApi } from '@crustjs/openapi';
-import type { BearerCredential } from '@crustjs/openapi';
+import { bearerAuth, defineApi } from 'crustjs/openapi';
+import type { BearerCredential } from 'crustjs/openapi';
 
 import { createAuth } from "../../src/client.ts";
 import { credentialStoreInternals } from "../../src/credentials.ts";

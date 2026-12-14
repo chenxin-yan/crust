@@ -3,7 +3,7 @@ import { defineDocs } from "fumadocs-mdx/macro";
 
 const MODULE_PAGE = /\/modules\/([^/]+?)(?:\/index)?\.mdx$/;
 
-/** Package pages take their description from package.json; a frontmatter copy is rejected so it cannot drift. */
+/** Module pages share their description with the overview and landing page. */
 export function packagePageSchema({ path }: { path: string }) {
 	const slug = MODULE_PAGE.exec(path)?.[1];
 	const description = CRUST_MODULES.find((pkg) => pkg.slug === slug)?.description;
@@ -15,7 +15,7 @@ export function packagePageSchema({ path }: { path: string }) {
 			ctx.addIssue({
 				code: "custom",
 				path: ["description"],
-				message: "package pages take their description from package.json",
+				message: "module pages take their description from the module registry",
 			});
 		}
 		return { ...frontmatter, description };

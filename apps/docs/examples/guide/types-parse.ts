@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const parseDuration = (raw: string): number => {
 	const match = /^(\d+)(ms|s)$/.exec(raw);

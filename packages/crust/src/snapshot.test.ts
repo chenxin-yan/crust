@@ -10,7 +10,7 @@ import { isRunning, reapBoundedProcesses, runBoundedProcess } from "../tests/bou
 import { defined, parsePids, requireTool } from "../tests/helpers.ts";
 import { buildEntrypoint } from "./snapshot.ts";
 
-const coreUrl = import.meta.resolve("@crustjs/core");
+const coreUrl = import.meta.resolve("crustjs");
 const io = { stdout: () => {}, stderr: () => {} };
 
 /** The file an entry writes when the code after `execute()` runs. */
@@ -137,7 +137,7 @@ describe("buildEntrypoint", () => {
 			await Bun.write(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!, JSON.stringify({ meta: { name: "fixture" } }));
 			await Bun.write(join(dirname(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!), "build-report.json"), ${JSON.stringify(JSON.stringify(report))});`,
 			),
-		).rejects.toThrow(/invalid Build Report[\s\S]*compatible @crustjs\/core/);
+		).rejects.toThrow(/invalid Build Report[\s\S]*compatible crustjs/);
 	});
 
 	it.each([
@@ -164,7 +164,7 @@ describe("buildEntrypoint", () => {
 			await Bun.write(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!, JSON.stringify({ meta: { name: "fixture" } }));
 			await Bun.write(join(dirname(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!), "build-report.json"), ${JSON.stringify(JSON.stringify({ extensions: [{ id: "fixture", files: [file] }] }))});`,
 			),
-		).rejects.toThrow(/invalid Build Report[\s\S]*compatible @crustjs\/core/);
+		).rejects.toThrow(/invalid Build Report[\s\S]*compatible crustjs/);
 	});
 
 	it("rethrows the entry's error when the subprocess exits non-zero", async () => {
@@ -186,7 +186,7 @@ describe("buildEntrypoint", () => {
 			await Bun.write(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!, ${JSON.stringify(JSON.stringify({ meta: { name: 42 } }))});
 			await Bun.write(join(dirname(process.env.CRUST_INTERNAL_SNAPSHOT_PATH!), "build-report.json"), '{"extensions":[]}');`,
 			),
-		).rejects.toThrow(/invalid Command Snapshot[\s\S]*compatible @crustjs\/core/);
+		).rejects.toThrow(/invalid Command Snapshot[\s\S]*compatible crustjs/);
 	});
 
 	describe("entry lifetime", { tags: ["macos"] }, () => {

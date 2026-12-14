@@ -1,9 +1,8 @@
 ---
 "@crustjs/style": minor
-"@crustjs/extensions": patch
+"crustjs": patch
 "@crustjs/progress": patch
 "@crustjs/prompts": patch
-"@crustjs/skills": patch
 ---
 
 **Breaking:** Compose styles left to right with `pipe`. Replace `style.bold.red` with `pipe(red, bold)` to preserve nesting. `createStyle({ output })` now returns a composer: use `paint(red)` or `paint(red, bold)` instead of methods. The `style` singleton, `createPlainStyle`, instance and chain types, and raw ANSI pairs are removed.

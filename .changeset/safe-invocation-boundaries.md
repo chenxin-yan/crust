@@ -1,12 +1,8 @@
 ---
-"@crustjs/core": minor
-"@crustjs/extensions": minor
-"@crustjs/completion": patch
-"@crustjs/crust": patch
-"@crustjs/openapi": patch
+"crustjs": minor
+"@crustjs/cli": patch
 "@crustjs/store": minor
 "@crustjs/style": patch
-"@crustjs/testing": minor
 ---
 
 - Core checks every branch of a typed run input for unknown keys. A failed injected stdin close now reports a cleanup error and turns success into exit code 1.

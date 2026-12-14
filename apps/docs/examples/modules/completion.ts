@@ -1,5 +1,5 @@
-import { completion } from "@crustjs/completion";
-import { Crust, defineCommand } from "@crustjs/core";
+import { Crust, defineCommand } from "crustjs";
+import { completion } from "crustjs/completion";
 
 const app = new Crust("my-cli", { version: "1.2.3" })
 	.extend(completion())

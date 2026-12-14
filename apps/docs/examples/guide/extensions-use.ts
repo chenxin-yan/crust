@@ -1,5 +1,5 @@
 //#region use
-import { Crust, defineCommand, defineContext, defineExtension } from "@crustjs/core";
+import { Crust, defineCommand, defineContext, defineExtension } from "crustjs";
 
 const clock = defineContext("clock").setup(() => ({ now: () => "12:00" }));
 

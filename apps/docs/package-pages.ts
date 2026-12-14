@@ -3,15 +3,15 @@ import { tableRowToStructuredData } from "fumadocs-core/search";
 
 import changesetConfig from "../../.changeset/config.json" with { type: "json" };
 import modulesMeta from "./content/docs/modules/meta.json" with { type: "json" };
-import { isPackageSlug, PACKAGES } from "./src/lib/packages.ts";
+import { isModuleSlug, MODULES, PACKAGES } from "./src/lib/packages.ts";
 import type { PackageManifest } from "./src/lib/packages.ts";
 
-const PACKAGE_GROUPS = ["spine", "add-on", "standalone"] as const;
+const PACKAGE_GROUPS = ["spine", "module", "integration", "standalone"] as const;
 
 type PackageGroup = (typeof PACKAGE_GROUPS)[number];
 
 // content/docs/modules/index.mdx states these rules above its tables: the spine is the fixed
-// changeset release group, add-ons require Core as a peer, and standalone libraries are the rest.
+// changeset release group, integrations require crustjs as a peer, and standalone libraries are the rest.
 function packageGroup({
 	name,
 	peerDependencies,
@@ -20,23 +20,27 @@ function packageGroup({
 	if (changesetConfig.fixed.some((group) => group.includes(name))) {
 		return "spine";
 	}
-	if (
-		peerDependencies?.["@crustjs/core"] !== undefined &&
-		peerDependenciesMeta?.["@crustjs/core"]?.optional !== true
-	) {
-		return "add-on";
+	if (peerDependencies?.crustjs !== undefined && peerDependenciesMeta?.crustjs?.optional !== true) {
+		return "integration";
 	}
 	return "standalone";
 }
 
-/** Module packages in sidebar order (modules/meta.json), with their overview group. */
-export const MODULE_PACKAGES = modulesMeta.pages.filter(isPackageSlug).map((slug) => ({
-	slug,
-	name: PACKAGES[slug].name,
-	version: PACKAGES[slug].version,
-	description: PACKAGES[slug].description,
-	group: packageGroup(PACKAGES[slug]),
-}));
+/** Only public module metadata reaches the browser, in sidebar order. */
+export const MODULE_PAGES = modulesMeta.pages.filter(isModuleSlug).map((slug) => {
+	const entry = MODULES[slug];
+	if (typeof entry === "string") {
+		return {
+			slug,
+			name: `${PACKAGES.core.name}/${slug}`,
+			version: PACKAGES.core.version,
+			description: entry,
+			group: "module" as const,
+		};
+	}
+	const { name, version, description } = entry;
+	return { slug, name, version, description, group: packageGroup(entry) };
+});
 
 type SourceFile = Parameters<typeof replaceSource>[0];
 type SourceNode = Parameters<typeof replaceSource>[1];
@@ -75,18 +79,16 @@ export function remarkPackageTable() {
 					`${location} from <PackageTable>: unknown group ${JSON.stringify(value)}, expected one of ${PACKAGE_GROUPS.join(", ")}`,
 				);
 			}
-			const packages = MODULE_PACKAGES.filter((pkg) => pkg.group === group);
+			const packages = MODULE_PAGES.filter((pkg) => pkg.group === group);
 			if (packages.length === 0) {
 				throw new Error(`${location} from <PackageTable>: group "${group}" has no packages`);
 			}
 			for (const pkg of packages) {
 				if (!pkg.description) {
-					throw new Error(
-						`${location} from <PackageTable>: ${pkg.name} has no package.json description`,
-					);
+					throw new Error(`${location} from <PackageTable>: ${pkg.name} has no description`);
 				}
 			}
-			const header = ["Module", "Description"];
+			const header = [group === "module" ? "Import" : "Package", "Description"];
 			const rows = packages.map((pkg) => [
 				`[\`${pkg.name}\`](/docs/modules/${pkg.slug})`,
 				pkg.description,

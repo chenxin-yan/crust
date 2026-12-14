@@ -1,10 +1,10 @@
 import { relative } from "node:path";
 
-import type { BuildReport } from "@crustjs/core";
-import type { CommandSnapshot } from "@crustjs/core/tooling";
 import { padEnd, stringWidth } from "@crustjs/format";
 import { bold, dim, green } from "@crustjs/style";
 import { isWithin } from "@crustjs/utils/path";
+import type { BuildReport } from "crustjs";
+import type { CommandSnapshot } from "crustjs/tooling";
 
 import type { CommandSource } from "./snapshot.ts";
 

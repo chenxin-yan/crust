@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { help } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
 	.extend(help())

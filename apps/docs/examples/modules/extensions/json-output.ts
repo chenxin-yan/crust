@@ -1,5 +1,5 @@
-import { Crust, defineCommand } from "@crustjs/core";
-import { json } from "@crustjs/extensions";
+import { Crust, defineCommand } from "crustjs";
+import { json } from "crustjs/extensions";
 import { z } from "zod";
 
 async function waitForApproval(): Promise<string> {

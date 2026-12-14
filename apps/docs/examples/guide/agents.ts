@@ -1,6 +1,6 @@
 //#region deploy
-import { defineCommand } from "@crustjs/core";
-import { confirmation, nextSteps } from "@crustjs/extensions";
+import { defineCommand } from "crustjs";
+import { confirmation, nextSteps } from "crustjs/extensions";
 import { z } from "zod";
 
 const deploy = defineCommand("deploy", { description: "Deploy a release" }, (cmd) =>
@@ -67,9 +67,9 @@ const init = defineCommand("init", { description: "Create a project" }, (cmd) =>
 //#endregion
 
 //#region app
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 // `confirmation` and `nextSteps` are imported with `deploy` above.
-import { help, json, jsonInput, schema } from "@crustjs/extensions";
+import { help, json, jsonInput, schema } from "crustjs/extensions";
 
 export const app = new Crust("my-cli", { description: "Deploy releases" })
 	.extend(help(), jsonInput(), json(), schema(), confirmation(), nextSteps())

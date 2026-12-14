@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const run = new Crust("run")
 	.flags({ rm: { type: "boolean", description: "Remove the container when it exits" } })

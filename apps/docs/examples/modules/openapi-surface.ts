@@ -1,8 +1,8 @@
 // @types: bun
 import { expect, test } from "bun:test";
 
-import { Crust } from "@crustjs/core";
-import { defineApi } from "@crustjs/openapi";
+import { Crust } from "crustjs";
+import { defineApi } from "crustjs/openapi";
 
 const acme = defineApi({
 	spec: new URL("./acme.openapi.jsonc", import.meta.url),

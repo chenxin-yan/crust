@@ -17,7 +17,7 @@ The examples below use the `my-cli` command from [Quick Start](/docs/quick-start
 Scaffolded projects are already set up. For an existing project, install the tool:
 
 ```npm
-npm install -D @crustjs/crust
+npm install -D @crustjs/cli
 ```
 
 Merge these fields into your `package.json`, keeping your dependencies:
@@ -241,7 +241,7 @@ Runtime packages can be archived too, provided you keep `.crust/root/` intact an
 }
 ```
 
-Read included directories with [`artifactPath("templates")`](/docs/api/crust#artifactpathpath) from `@crustjs/core`—it resolves the shipped copy in staged builds, npm installs, and standalone binaries, and `templates/` in your project when running from source.
+Read included directories with [`artifactPath("templates")`](/docs/api/crust#artifactpathpath) from `crustjs`—it resolves the shipped copy in staged builds, npm installs, and standalone binaries, and `templates/` in your project when running from source.
 
 Store dotfiles npm strips (`.gitignore`, `.npmignore`, `.npmrc`) with a leading underscore such as `_gitignore` and restore them when copying ([`scaffold()`](/docs/modules/create#copied-files) does this automatically). See [`crust.include` rules](/docs/modules/crust#packagejson-configuration) and [Extension artifacts](/docs/modules/crust#extension-artifacts).
 
@@ -344,7 +344,7 @@ Plugins apply to Bun binaries and to Bun and Node.js runtime packages, not to bu
 ### Programmatic builds
 
 ```ts title="scripts/build.ts"
-import { build } from "@crustjs/crust";
+import { build } from "@crustjs/cli";
 
 const result = await build({
   artifact: "binary", // overrides crust.artifact

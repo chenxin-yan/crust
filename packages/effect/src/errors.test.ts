@@ -1,4 +1,4 @@
-import { CrustError } from "@crustjs/core";
+import { CrustError } from "crustjs";
 import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -15,7 +15,7 @@ import {
 } from "./errors.ts";
 import type { CrustTaggedError } from "./errors.ts";
 
-declare module "@crustjs/core" {
+declare module "crustjs" {
 	// A code an application adds, which @crustjs/effect has no tagged class for.
 	interface CrustErrorDetailsMap {
 		TEST_AUGMENTED: undefined;

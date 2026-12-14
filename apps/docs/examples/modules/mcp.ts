@@ -1,6 +1,6 @@
 //#region extension
-import { Crust, defineCommand } from "@crustjs/core";
 import { mcp } from "@crustjs/mcp";
+import { Crust, defineCommand } from "crustjs";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
 	command

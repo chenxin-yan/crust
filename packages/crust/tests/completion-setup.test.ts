@@ -2,11 +2,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { completion } from "@crustjs/completion";
-import { Crust } from "@crustjs/core";
-import { renderCommandIndex } from "@crustjs/extensions";
-import { renderManPageMdoc } from "@crustjs/man";
-import { writeSkillsFromSnapshot } from "@crustjs/skills";
+import { Crust } from "crustjs";
+import { completion } from "crustjs/completion";
+import { renderCommandIndex } from "crustjs/extensions";
+import { renderManPageMdoc } from "crustjs/man";
+import { writeSkillsFromSnapshot } from "crustjs/skills";
 import { expect, it } from "vite-plus/test";
 
 it("shows completion()'s Setup lines as written in a man page, a generated skill and --llms", async () => {

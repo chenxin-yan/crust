@@ -1,6 +1,6 @@
 //#region quick-example
-import { Crust, defineContext } from "@crustjs/core";
 import { handler, layer, service } from "@crustjs/effect";
+import { Crust, defineContext } from "crustjs";
 import { Context, Effect, Layer } from "effect";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => Promise<string> }>()(
@@ -80,8 +80,8 @@ new Crust("app").action(
 //#endregion
 
 //#region tagged-errors
-import { CrustError } from "@crustjs/core";
 import { tryCrust } from "@crustjs/effect";
+import { CrustError } from "crustjs";
 
 const program = tryCrust(() => {
 	throw new CrustError("PARSE", 'Unknown flag "--bogus"', {

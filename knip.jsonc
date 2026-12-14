@@ -17,7 +17,7 @@
 		},
 		"packages/*": {
 			// `entry` replaces the default. The rest are programs the tests spawn by path.
-			"entry": ["src/index.ts", "tests/fixtures/**/*.ts", "tests/*-fixture.ts"],
+			"entry": ["src/index.ts", "tests/**/fixtures/**/*.ts", "tests/**/*-fixture.ts"],
 		},
 		"packages/create-crust": {
 			// The scaffolded project's files: they import what that project installs.
@@ -30,8 +30,6 @@
 				"package-size-report.mjs",
 				"smoke-runtimes/smoke.mjs",
 			],
-			// The tests import `packages/crust` sources by path; this builds what those import first.
-			"ignoreDependencies": ["@crustjs/crust"],
 		},
 	},
 }

@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 
 const app = new Crust("convert")
 	.args({ name: "input", type: "string", required: true })

@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineExtension } from "@crustjs/core";
+import { Crust, defineCommand, defineExtension } from "crustjs";
 
 const doctor = defineCommand("doctor", (command) =>
 	command.action(({ rootCommand, stdout }) => stdout(`checking ${rootCommand.meta.name}`)),

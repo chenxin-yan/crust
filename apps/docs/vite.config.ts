@@ -6,11 +6,11 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
-import { MODULE_PACKAGES } from "./package-pages.ts";
+import { MODULE_PAGES } from "./package-pages.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
-	define: { CRUST_MODULES: JSON.stringify(MODULE_PACKAGES) },
+	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
 	test: {
 		tags: testTags,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists

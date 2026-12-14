@@ -1,5 +1,5 @@
 //#region handle
-import { run, Crust, CrustError } from "@crustjs/core";
+import { run, Crust, CrustError } from "crustjs";
 import { z } from "zod";
 
 const app = new Crust("serve")

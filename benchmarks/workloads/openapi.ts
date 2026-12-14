@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { defineApi } from "@crustjs/openapi";
+import { Crust } from "crustjs";
+import { defineApi } from "crustjs/openapi";
 
 const api = defineApi({
 	spec: new URL("./spec.json", import.meta.url),
