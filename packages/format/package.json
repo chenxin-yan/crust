@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/format",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "ANSI-aware terminal width, padding, wrapping, truncation, and tables",
 	"type": "module",
 	"sideEffects": false,
