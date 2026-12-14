@@ -9,7 +9,7 @@ import { remarkNpm } from "fumadocs-core/mdx-plugins";
 import { flattenTree } from "fumadocs-core/page-tree";
 import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { VFile } from "vfile";
-import { expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, vi } from "vite-plus/test";
 
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
@@ -89,6 +89,17 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 		...source.getPages().map((page) => absoluteUrl(page.url)),
 	]);
 	expect(new Set(locations).size).toBe(locations.length);
+});
+
+it("links only the individual Markdown routes from /llms.txt", async () => {
+	const index = await docsLlms.serve("/llms.txt");
+	assert.isDefined(index);
+	const text = await index.text();
+	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
+	const pages = source.getPages().map((page) => `${page.url}.md`);
+	links.sort();
+	pages.sort();
+	expect(links).toEqual(pages);
 });
 
 it("serves each page's Markdown at the `${url}.md` the page actions link", async () => {

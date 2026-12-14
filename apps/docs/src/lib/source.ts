@@ -9,6 +9,8 @@ export const source = loader({
 
 /** Serves `/llms.txt`, `/llms-full.txt` and each page's Markdown at `<page url>.md`. */
 export const docsLlms = llms(source, {
+	// Sidebar roots are navigation sections, not separately routed llms-full.txt downloads.
+	section: () => false,
 	renderPage: async (page) => `# ${page.data.title} (${page.url})
 
 ${await page.data.getText("processed")}`,
