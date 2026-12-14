@@ -15,10 +15,6 @@ function readTTY(options: StyleOptions | undefined): boolean {
 	return (output ? output.isTTY : process.stdout?.isTTY) === true;
 }
 
-function readForceColor(overrides: CapabilityOverrides | undefined): string | undefined {
-	return read(overrides, "forceColor", process.env.FORCE_COLOR);
-}
-
 /** `FORCE_COLOR=0` / `FORCE_COLOR=false` mean "force off"; any other value forces on. */
 function forceColorDisables(forceColor: string): boolean {
 	return forceColor === "0" || forceColor === "false";
@@ -62,23 +58,63 @@ function detectDepth(
 	return "16";
 }
 
-/**
- * In auto mode FORCE_COLOR overrides TTY, NO_COLOR and TERM=dumb. Explicit levels
- * 0–3 select a depth; other values force color at the depth detected from COLORTERM and TERM.
- */
-export function resolveColorDepth(options?: StyleOptions): ColorDepth {
-	if (!resolveColorCapability(options)) {
+interface AnsiSettings {
+	readonly modifiers: boolean;
+	readonly forceColor: string | undefined;
+	readonly term: string | undefined;
+}
+
+export interface Capabilities extends AnsiSettings {
+	readonly colors: boolean;
+	readonly colorTerm: string | undefined;
+}
+
+/** Modifiers and links follow FORCE_COLOR and the output, but ignore NO_COLOR. */
+function ansiSettings(options?: StyleOptions): AnsiSettings {
+	const overrides = options?.overrides;
+	const forceColor =
+		options?.mode === "always"
+			? "3"
+			: options?.mode === "never"
+				? "0"
+				: read(overrides, "forceColor", process.env.FORCE_COLOR);
+	const term = read(overrides, "term", process.env.TERM);
+	const modifiers =
+		forceColor === undefined
+			? readTTY(options) && !isDumbTerm(term)
+			: !forceColorDisables(forceColor);
+	return { modifiers, forceColor, term };
+}
+
+export function resolveModifierCapability(options?: StyleOptions): boolean {
+	return ansiSettings(options).modifiers;
+}
+
+export function resolveColorCapability(
+	{ modifiers, forceColor }: AnsiSettings = ansiSettings(),
+	overrides?: CapabilityOverrides,
+): boolean {
+	return (
+		modifiers && (forceColor !== undefined || !read(overrides, "noColor", process.env.NO_COLOR))
+	);
+}
+
+// Capture the depth inputs here, but leave depth detection to fg/bg so named styles drop it.
+export function resolveCapabilities(options?: StyleOptions): Capabilities {
+	const settings = ansiSettings(options);
+	return {
+		...settings,
+		colors: resolveColorCapability(settings, options?.overrides),
+		colorTerm: read(options?.overrides, "colorTerm", process.env.COLORTERM),
+	};
+}
+
+export function resolveColorDepth(
+	{ colors, forceColor, colorTerm, term }: Capabilities = resolveCapabilities(),
+): ColorDepth {
+	if (!colors) {
 		return "none";
 	}
-	const mode = options?.mode ?? "auto";
-	const overrides = options?.overrides;
-
-	if (mode === "always") {
-		return "truecolor";
-	}
-
-	// auto mode
-	const forceColor = readForceColor(overrides);
 	if (forceColor === "1") {
 		return "16";
 	}
@@ -88,69 +124,5 @@ export function resolveColorDepth(options?: StyleOptions): ColorDepth {
 	if (forceColor === "3") {
 		return "truecolor";
 	}
-	return detectDepth(
-		read(overrides, "colorTerm", process.env.COLORTERM),
-		read(overrides, "term", process.env.TERM),
-	);
-}
-
-/**
- * Resolve whether colors should be emitted: whether {@link resolveColorDepth} is not `"none"`.
- * Code that only turns colors on or off calls this, so a bundle of it leaves out depth detection.
- *
- * @internal Not part of the public surface of `@crustjs/style`.
- */
-export function resolveColorCapability(options?: StyleOptions): boolean {
-	const mode = options?.mode ?? "auto";
-	const overrides = options?.overrides;
-	if (mode !== "auto") {
-		return mode === "always";
-	}
-
-	const forceColor = readForceColor(overrides);
-	if (forceColor !== undefined) {
-		return !forceColorDisables(forceColor);
-	}
-
-	if (!readTTY(options)) {
-		return false;
-	}
-
-	const noColor = read(overrides, "noColor", process.env.NO_COLOR);
-	if (noColor !== undefined && noColor !== "") {
-		return false;
-	}
-
-	return !isDumbTerm(read(overrides, "term", process.env.TERM));
-}
-
-/**
- * Resolve whether non-color ANSI modifiers should be emitted.
- *
- * In `"auto"` mode, modifiers are enabled when the selected output (`process.stdout` when omitted) is a TTY and `TERM`
- * is not `dumb`, but are **not** affected by `NO_COLOR` (which only
- * controls color output).
- * `FORCE_COLOR`, when set, decides unconditionally — it is the all-ANSI
- * switch, while `NO_COLOR` is the colors-only switch.
- *
- * @internal Exported only for use by {@link createStyle}; not part of the
- * public surface of `@crustjs/style`.
- */
-export function resolveModifierCapability(options?: StyleOptions): boolean {
-	const mode = options?.mode ?? "auto";
-	const overrides = options?.overrides;
-	if (mode === "always") {
-		return true;
-	}
-
-	if (mode === "never") {
-		return false;
-	}
-
-	const forceColor = readForceColor(overrides);
-	if (forceColor !== undefined) {
-		return !forceColorDisables(forceColor);
-	}
-
-	return readTTY(options) && !isDumbTerm(read(overrides, "term", process.env.TERM));
+	return detectDepth(colorTerm, term);
 }

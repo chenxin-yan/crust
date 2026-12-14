@@ -1,6 +1,6 @@
-import type { AnsiPair } from "./ansi-codes.ts";
 import { resolveModifierCapability } from "./capability.ts";
-import { applyStyle } from "./style-engine.ts";
+import { applyStyle, styleFn } from "./style-engine.ts";
+import type { PlainStyleFn } from "./types.ts";
 
 const OSC = "\u001b]";
 const ST = "\u001b\\";
@@ -36,57 +36,15 @@ function serializeParams(options?: HyperlinkOptions): string {
 	return `id=${id}`;
 }
 
-/**
- * Create an OSC 8 hyperlink escape pair for `url`. Backs {@link link} and
- * the `link` method on style instances; also used to validate URLs when
- * hyperlink emission is disabled.
- *
- * @param url - Target URL. Must contain only printable ASCII characters
- *   and no spaces (per the OSC 8 spec). URL-encode characters outside
- *   that range before passing.
- * @param options - Optional {@link HyperlinkOptions} — currently just
- *   `id` for grouping multi-segment links.
- * @returns An {@link AnsiPair} whose `open` carries the URL and `close`
- *   terminates the hyperlink.
- * @throws {TypeError} If `url` contains spaces or non-printable ASCII,
- *   or if `options.id` contains `":"` / `";"` (reserved by OSC 8) or
- *   non-printable characters.
- *
- * @internal
- */
-export function linkCode(url: string, options?: HyperlinkOptions): AnsiPair {
+/** Create an OSC 8 link style. Validate the URL and id even if emission is disabled. */
+export function link(url: string, options?: HyperlinkOptions): PlainStyleFn {
 	assertMatches(url, "hyperlink URL", /^[\u0021-\u007e]*$/, " without spaces");
 	const params = serializeParams(options);
-	return {
+	const pair = {
 		open: `${OSC}8;${params};${url}${ST}`,
 		close: HYPERLINK_CLOSE,
 	};
-}
-
-/**
- * Wrap `text` in OSC 8 hyperlink escape sequences.
- *
- * @param text - The visible label.
- * @param url - Target URL. Must contain only printable ASCII characters
- *   and no spaces (per the OSC 8 spec); URL-encode anything outside that
- *   range before passing.
- * @param options - Optional {@link HyperlinkOptions}.
- * @returns The styled string.
- * @throws {TypeError} If `url` contains spaces or non-printable ASCII,
- *   or if `options.id` contains `":"` / `";"` (reserved by OSC 8) or
- *   non-printable characters.
- */
-export function link(text: string, url: string, options?: HyperlinkOptions): string {
-	return renderLink(text, url, options, resolveModifierCapability());
-}
-
-export function renderLink(
-	text: string,
-	url: string,
-	options: HyperlinkOptions | undefined,
-	enabled: boolean,
-): string {
-	// Validate URLs and IDs even when the output cannot display links.
-	const pair = linkCode(url, options);
-	return enabled ? applyStyle(text, pair) : text;
+	return styleFn((text, fixed) =>
+		(fixed?.modifiers ?? resolveModifierCapability()) ? applyStyle(text, pair) : text,
+	);
 }

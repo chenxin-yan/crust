@@ -1,7 +1,7 @@
 import { CrustError } from "@crustjs/core";
 import type { InvocationIO } from "@crustjs/core";
 // @crustjs/prompts and @crustjs/progress load inside the `skills` command so other commands skip their import cost.
-import { bold, createPlainStyle, dim } from "@crustjs/style";
+import { bold, createStyle, dim, yellow } from "@crustjs/style";
 
 import {
 	agentLabel,
@@ -87,7 +87,7 @@ function checkSkillFlag(names: ReadonlyArray<string>): ReadonlyArray<string> {
 
 /** Write a warning to `io.stderr`, yellow when that stream is a terminal. */
 function warn(io: SkillIO, message: string): void {
-	io.stderr(createPlainStyle({ output: io.stderr }).yellow(message));
+	io.stderr(createStyle({ output: io.stderr })(yellow)(message));
 }
 
 function conflictWarning(name: string, outputDir: string): string {

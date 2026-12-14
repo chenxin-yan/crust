@@ -42,6 +42,20 @@ Core ignores the return value of a [`.defaults()` hook](/docs/guide/extensions#s
 
 Register each [Extension id](/docs/api/crust#extendextensions) only once per app. If you registered a second copy to override the first, keep only the configured copy. This applies across separate `.extend()` calls too.
 
+## Replace style chains with functions
+
+Import styles and `pipe` from [`@crustjs/style`](/docs/modules/style). A pipe applies its first function first, so **reverse the chain** to keep the same nesting:
+
+| Before                                | After                                 |
+| ------------------------------------- | ------------------------------------- |
+| `style.bold.red`                      | `pipe(red, bold)`                     |
+| `createPlainStyle({ output }).red`    | `createStyle({ output })(red)`        |
+| `createStyle({ output }).bold.red`    | `createStyle({ output })(red, bold)`  |
+| `fg(text, color)` / `bg(text, color)` | `fg(color)(text)` / `bg(color)(text)` |
+| `link(text, url, options)`            | `link(url, options)(text)`            |
+
+The `style` singleton, `createPlainStyle`, instance and chain types, and raw `open`/`close` pairs are gone. Call the style on the whole string instead of concatenating escape codes. Use `StyleFn` for theme slots. Bare named styles still work as functions and tagged templates.
+
 ## Rebuild and verify
 
 - Remove `crust.lazy` from `package.json`. Static imports now initialize at startup just as they do from source. [Move expensive action-only imports](/docs/guide/build-and-distribution#defer-work-until-a-command-runs) into the action with `await import()`.

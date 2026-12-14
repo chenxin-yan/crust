@@ -30,6 +30,13 @@ layers[1]?.advance(1);
 layers[1]?.stop("error", "6c33745f49b4: Pull failed");
 //#endregion
 
+//#region theme
+import { bold, createStyle, cyan } from "@crustjs/style";
+
+const paint = createStyle({ output: process.stderr });
+spinner({ message: "Working", theme: { spinner: paint(bold, cyan) } });
+//#endregion
+
 //#region output
 const transcript: Array<string> = [];
 const output: TerminalOutput = { isTTY: false, write: (text) => transcript.push(text) };

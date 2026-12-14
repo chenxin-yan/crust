@@ -7,8 +7,8 @@ import {
 } from "@crustjs/core/tooling";
 import type { DocumentationFlag, UsageSegment } from "@crustjs/core/tooling";
 import { padEnd, stringWidth } from "@crustjs/format";
-import { createPlainStyle } from "@crustjs/style";
-import type { PlainStyle, StyleOptions } from "@crustjs/style";
+import { bold, createStyle, cyan, dim, green, yellow } from "@crustjs/style";
+import type { StyleOptions } from "@crustjs/style";
 
 const FLAG_COLUMN_WIDTH = 28;
 const ARG_COLUMN_WIDTH = 18;
@@ -16,8 +16,23 @@ const COMMAND_COLUMN_WIDTH = 10;
 const MIN_DESCRIPTION_WIDTH = 16;
 const STACKED_INDENT = "      ";
 
-function formatArgText(paint: PlainStyle, text: string, required: boolean): string {
-	return required ? paint.yellow(text) : paint.dim(paint.yellow(text));
+function helpStyles(output: StyleOptions["output"]) {
+	const paint = createStyle({ output });
+	return {
+		bold: paint(bold),
+		cyan: paint(cyan),
+		dim: paint(dim),
+		green: paint(green),
+		heading: paint(cyan, bold),
+		optional: paint(yellow, dim),
+		yellow: paint(yellow),
+	};
+}
+
+type HelpStyles = ReturnType<typeof helpStyles>;
+
+function formatArgText(paint: HelpStyles, text: string, required: boolean): string {
+	return required ? paint.yellow(text) : paint.optional(text);
 }
 
 const USAGE_SEGMENT_COLORS = {
@@ -26,9 +41,9 @@ const USAGE_SEGMENT_COLORS = {
 	command: "cyan",
 	exclusive: "cyan",
 	options: "cyan",
-} as const satisfies Record<Exclude<UsageSegment["kind"], "arg">, keyof PlainStyle>;
+} as const satisfies Record<Exclude<UsageSegment["kind"], "arg">, keyof HelpStyles>;
 
-function formatUsageSegment(paint: PlainStyle, segment: UsageSegment): string {
+function formatUsageSegment(paint: HelpStyles, segment: UsageSegment): string {
 	return segment.kind === "arg"
 		? formatArgText(paint, segment.text, segment.required)
 		: paint[USAGE_SEGMENT_COLORS[segment.kind]](segment.text);
@@ -95,7 +110,7 @@ function wrap(text: string, width: number): Array<string> {
 type Row = readonly [heading: string, label: string, description: string];
 
 function formatRows(
-	paint: PlainStyle,
+	paint: HelpStyles,
 	width: number,
 	rows: ReadonlyArray<Row>,
 	columns: number | undefined,
@@ -108,7 +123,7 @@ function formatRows(
 	const indent = " ".repeat(column + 3);
 	const sections: Array<Array<string>> = [];
 	for (const [heading, label, description] of rows) {
-		const title = paint.bold(paint.cyan(`${heading}:`));
+		const title = paint.heading(`${heading}:`);
 		let section = sections.at(-1);
 		if (section?.[0] !== title) {
 			section = [title];
@@ -140,12 +155,12 @@ function formatRows(
 	return sections;
 }
 
-function formatCommandLabel(paint: PlainStyle, meta: CommandSnapshot["meta"]): string {
+function formatCommandLabel(paint: HelpStyles, meta: CommandSnapshot["meta"]): string {
 	const name = paint.green(meta.name);
 	return !meta.aliases?.length ? name : `${name} (${meta.aliases.join(", ")})`;
 }
 
-function formatFlagLabel(paint: PlainStyle, flag: DocumentationFlag): string {
+function formatFlagLabel(paint: HelpStyles, flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` <${flag.valueName}>`;
 	// clap marks a count flag as repeatable the same way.
 	const repeats = flag.repeatable ? "..." : "";
@@ -159,7 +174,7 @@ export function renderHelpText(
 	columns: number | undefined,
 	output: StyleOptions["output"],
 ): string {
-	const paint = createPlainStyle({ output });
+	const paint = helpStyles(output);
 	const model = buildCommandDocumentation(command, path);
 	// Listed from static metadata, not `model.children`: documenting a child would build it,
 	// running its recipe.
@@ -169,18 +184,14 @@ export function renderHelpText(
 	const lines = [
 		description ? `${paint.bold(heading)} - ${paint.dim(description)}` : paint.bold(heading),
 		"",
-		paint.bold(paint.cyan("Usage:")),
+		paint.heading("Usage:"),
 		`  ${model.usageSegments.map((segment) => formatUsageSegment(paint, segment)).join(" ")}`,
 	];
 	if (model.examples.length > 0) {
-		lines.push(
-			"",
-			paint.bold(paint.cyan("Examples:")),
-			...model.examples.map((example) => `  ${example}`),
-		);
+		lines.push("", paint.heading("Examples:"), ...model.examples.map((example) => `  ${example}`));
 	}
 	if (model.aliases.length > 0) {
-		lines.push("", paint.bold(paint.cyan("Aliases:")), `  ${model.aliases.join(", ")}`);
+		lines.push("", paint.heading("Aliases:"), `  ${model.aliases.join(", ")}`);
 	}
 	const ungrouped = children.some((child) => child.heading !== undefined)
 		? "Additional commands"
@@ -241,7 +252,7 @@ export function renderHelpText(
 	for (const section of sectionsFor(model.sections, consumer)) {
 		lines.push(
 			"",
-			paint.bold(paint.cyan(`${section.title}:`)),
+			paint.heading(`${section.title}:`),
 			...section.body.split("\n").map((l) => `  ${l}`),
 		);
 	}

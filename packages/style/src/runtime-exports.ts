@@ -1,29 +1,19 @@
 import { resolveColorCapability, resolveModifierCapability } from "./capability.ts";
-import { style } from "./create-style.ts";
-import { plainStyleFn } from "./style-engine.ts";
-import type { PlainStyleFn, StyleInstance } from "./types.ts";
-
-// Bare helpers are plain functions so importing one does not pull in the chain
-// engine (shared prototype getters, colour parsing, CSS colour names). SGR codes
-// are inlined rather than read from the ansi-codes tables, which bundlers cannot
-// split per property; runtime-exports.test.ts checks each against `style`.
-// Resolved per call, like the default `style` instance. Separate resolvers keep
-// a modifier-only import from bundling color-depth detection.
-const modifiersEnabled = () => resolveModifierCapability();
-const colorsEnabled = () => resolveColorCapability();
+import { applyStyle, styleFn } from "./style-engine.ts";
+import type { PlainStyleFn } from "./types.ts";
 
 function modifier(open: number, close: number): PlainStyleFn {
-	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, modifiersEnabled);
+	const pair = { open: `\u001b[${open}m`, close: `\u001b[${close}m` };
+	return styleFn((text, fixed) =>
+		(fixed?.modifiers ?? resolveModifierCapability()) ? applyStyle(text, pair) : text,
+	);
 }
 
 function color(open: number, close: number): PlainStyleFn {
-	return plainStyleFn({ open: `\u001b[${open}m`, close: `\u001b[${close}m` }, colorsEnabled);
-}
-
-// A pure call (unlike a property read) lets bundlers drop every helper a consumer
-// never imports, and the default instance with them when none is used.
-function member<K extends keyof StyleInstance>(key: K): StyleInstance[K] {
-	return style[key];
+	const pair = { open: `\u001b[${open}m`, close: `\u001b[${close}m` };
+	return styleFn((text, fixed) =>
+		(fixed?.colors ?? resolveColorCapability()) ? applyStyle(text, pair) : text,
+	);
 }
 
 export const black: PlainStyleFn = /* @__PURE__ */ color(30, 39);
@@ -65,6 +55,3 @@ export const underline: PlainStyleFn = /* @__PURE__ */ modifier(4, 24);
 export const inverse: PlainStyleFn = /* @__PURE__ */ modifier(7, 27);
 export const hidden: PlainStyleFn = /* @__PURE__ */ modifier(8, 28);
 export const strikethrough: PlainStyleFn = /* @__PURE__ */ modifier(9, 29);
-export { link } from "./hyperlinks.ts";
-export const fg: StyleInstance["fg"] = /* @__PURE__ */ member("fg");
-export const bg: StyleInstance["bg"] = /* @__PURE__ */ member("bg");

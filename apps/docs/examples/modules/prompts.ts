@@ -1,6 +1,5 @@
 import { confirm, input, multiselect, select, withTerminalIO } from "@crustjs/prompts";
 import type { PartialPromptTheme } from "@crustjs/prompts";
-import { cyan, magenta } from "@crustjs/style";
 
 //#region builtins
 const name = await input({
@@ -27,7 +26,10 @@ await withTerminalIO(io, () => input({ message: "Name?" }));
 //#endregion
 
 //#region theme
-const theme: PartialPromptTheme = { prefix: magenta, success: cyan };
+import { bold, createStyle, cyan, magenta } from "@crustjs/style";
+
+const paint = createStyle({ output: process.stderr });
+const theme: PartialPromptTheme = { prefix: paint(magenta), success: paint(bold, cyan) };
 await input({ message: "Name?", theme });
 await confirm({ message: "Continue?", theme });
 //#endregion

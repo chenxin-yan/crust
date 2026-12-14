@@ -1,10 +1,9 @@
-export type { AnsiPair } from "./ansi-codes.ts";
-export { createStyle, style } from "./create-style.ts";
-export { createPlainStyle } from "./plain-style.ts";
+export { createStyle, pipe } from "./create-style.ts";
+export { bg, fg } from "./color.ts";
+export { link } from "./hyperlinks.ts";
 export type { HyperlinkOptions } from "./hyperlinks.ts";
 export type { NamedColor } from "./named-color-values.ts";
 export {
-	bg,
 	// Background
 	bgBlack,
 	bgBlue,
@@ -36,13 +35,11 @@ export {
 	brightYellow,
 	cyan,
 	dim,
-	fg,
 	gray,
 	green,
 	hidden,
 	inverse,
 	italic,
-	link,
 	magenta,
 	red,
 	strikethrough,
@@ -52,15 +49,12 @@ export {
 } from "./runtime-exports.ts";
 export type {
 	CapabilityOverrides,
-	ChainableStyleFn,
 	ColorDepth,
 	ColorInput,
 	ColorMode,
 	ColorString,
-	PlainStyle,
 	PlainStyleFn,
 	StyleFn,
 	StyleInput,
-	StyleInstance,
 	StyleOptions,
 } from "./types.ts";
