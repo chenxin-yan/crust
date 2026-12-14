@@ -1046,20 +1046,38 @@ type RecipeDepsKeys<B> = B extends {
 		? KeysOfAnyBranch<Deps>
 		: never;
 
-// Definitions that declare no dependency have nothing to brand: skip the per-definition tuple.
-// Takes the whole state, not `KnownDepsAt<State>`: alias arguments are instantiated eagerly.
 export type ValidateAddedDeps<
 	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
 > =
-	// One `any` definition makes the whole union `any`, which shows no keys: check each slot then.
-	IsAny<Ds[number]> extends true
-		? ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>
-		: [AddedDepsKeys<Ds[number]>] extends [never]
-			? unknown
-			: ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>;
+	AddedDepsSatisfied<Ds, State["ctx"]> extends true
+		? unknown
+		: ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>;
 
-// Read off the definition directly, per definition: `DeclaredDepsOf` also unwraps Extensions and `any`.
+// Skip the diagnostic tuple on a chain of .add(command) calls. A union needs the full
+// check: inferring its demands together can hide a dependency behind an empty branch.
+type AddedDepsSatisfied<
+	Ds extends ReadonlyArray<AnyCommandDefinition>,
+	Ctx,
+> = Ds["length"] extends 1
+	? IsUnion<Ds[number]> extends true
+		? false
+		: Ds[number][typeof commandDefinitionInternal] extends {
+					readonly _deps?: infer Deps extends ContextMap;
+			  }
+			? keyof Deps extends keyof Ctx
+				? [Ctx] extends [Deps]
+					? true
+					: false
+				: false
+			: false
+	: IsAny<Ds[number]> extends true
+		? false
+		: [AddedDepsKeys<Ds[number]>] extends [never]
+			? true
+			: false;
+
+// A batch with no demands needs no tuple either, unless an `any` masked another slot.
 type AddedDepsKeys<D> = D extends {
 	readonly [commandDefinitionInternal]: { readonly _deps?: infer Deps };
 }

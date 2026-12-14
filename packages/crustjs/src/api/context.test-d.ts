@@ -73,6 +73,12 @@ function _typecheckChecksDependencyGraphsAtEveryCompositionBoundary() {
 		new Crust("cli").provide(db());
 		// @ts-expect-error -- command dependencies are checked by .add()
 		new Crust("cli").add(command);
+		const plain = defineCommand("plain", (c) => c);
+		// @ts-expect-error -- a conditional definition must satisfy both branches' demands
+		new Crust("cli").add(Math.random() ? plain : command);
+		const stringify = defineContext("toString").setup(() => () => "text");
+		// @ts-expect-error -- an inherited method is not a provided Context
+		new Crust("cli").add(defineCommand("print", (c) => c.use(stringify)));
 		// @ts-expect-error -- and for each definition on its own: an `any` beside it hides nothing
 		new Crust("cli").add(command, untyped);
 		// @ts-expect-error -- Extension dependencies are checked by .extend()

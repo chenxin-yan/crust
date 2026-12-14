@@ -274,6 +274,7 @@ describe("buildCommandDocumentation", () => {
 							legacy: { type: "string", hidden: true },
 						},
 					},
+					internal: { type: "exclusive", flags: { debug: { type: "boolean", hidden: true } } },
 					format: {
 						type: "exclusive",
 						flags: { json: { type: "boolean" }, limit: { type: "integer" } },
