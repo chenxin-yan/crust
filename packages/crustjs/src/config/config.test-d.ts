@@ -1,12 +1,12 @@
 import { Crust, defineCommand } from "../index.ts";
-import { defineConfig } from "./index.ts";
+import { defineConfig, defineConfigWithCommand } from "./index.ts";
 import type { ConfigEntry, SettingKey } from "./index.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
 
-const config = defineConfig({
+const config = defineConfigWithCommand({
 	name: "acme",
 	user: {
 		org: { type: "string", env: "ACME_ORG", required: true },
@@ -20,7 +20,6 @@ const config = defineConfig({
 		region: { type: "string", choices: ["us", "eu"], default: "us" },
 		port: { type: "number", min: 1 },
 	},
-	command: true,
 });
 
 // get(): each value as the setting's flag would have it.
@@ -104,7 +103,10 @@ const deploy = defineCommand("deploy", (command) =>
 			>;
 		}),
 );
-void new Crust("acme").extend(config.extension).add(deploy);
+const app = new Crust("acme").extend(config.extension).add(deploy);
+type _Commands = Expect<Equal<keyof typeof app._types.tree, "config" | "deploy">>;
+const plain = new Crust("acme").extend(userOnly.extension).add(deploy);
+type _Plain = Expect<Equal<keyof typeof plain._types.tree, "deploy">>;
 // @ts-expect-error -- not a setting
 config.flag("regoin");
 const _key: SettingKey = config.flag("org").config;

@@ -1,6 +1,6 @@
 export { ConfirmationRequiredError, confirmation } from "./confirmation.ts";
 export { didYouMean } from "./did-you-mean.ts";
-export { help, renderHelp } from "./help.ts";
+export { help, helpWithCommand, renderHelp } from "./help.ts";
 export type { HelpExtension, HelpOptions, RenderHelpOptions } from "./help.ts";
 export { json } from "./json.ts";
 export { jsonInput } from "./json-input.ts";

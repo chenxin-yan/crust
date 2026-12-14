@@ -1,8 +1,8 @@
 //#region quick-example
 import { Crust, defineCommand } from "crustjs";
-import { defineConfig } from "crustjs/config";
+import { defineConfigWithCommand } from "crustjs/config";
 
-export const config = defineConfig({
+export const config = defineConfigWithCommand({
 	name: "acme",
 	// Each setting is a flag definition, as in a command's .flags({...}). Its group says which
 	// file may hold it. `both`: the user's own file and a repository's acme.config.json.
@@ -19,8 +19,6 @@ export const config = defineConfig({
 	project: {
 		entry: { type: "string", description: "The project's entry file" },
 	},
-	// Adds `acme config get|set|unset|list`.
-	command: true,
 });
 
 // deploy takes --org and --region; their values come from the files when not given.

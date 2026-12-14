@@ -5,6 +5,8 @@ description: Add help output to every command.
 
 ## Usage
 
+Use `help()` for `--help` and `-h`. Choose `helpWithCommand()` instead to also add `help [command...]`: `my-cli help db migrate` prints what `my-cli db migrate --help` prints. Both take the same options and share an Extension id, so register only one.
+
 <include lang="ts" meta='title="cli.ts"'>
   ../../../../examples/modules/extensions/help.ts
 </include>
@@ -42,13 +44,12 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` owns the recursive `--help` and `-h` flag, and shows help when the selected command has no Command Action, once its input checks pass: `my-cli --level bogus` is still a usage error. A group with nothing typed after its name skips those checks, so `my-cli` alone shows help even when a required flag is unset. `-h` always means help; an app cannot give it to another flag.
+Both variants add the recursive `--help` and `-h` flag and show help when the selected command has no Command Action, once its input checks pass: `my-cli --level bogus` is still a usage error. A group with nothing typed after its name skips those checks, so `my-cli` alone shows help even when a required flag is unset. `-h` always means help; an app cannot give it to another flag.
 
 ## Options
 
 | Option             | Type      | Default | Description                                                                                                 |
 | ------------------ | --------- | ------- | ----------------------------------------------------------------------------------------------------------- |
-| `command`          | `boolean` | `false` | Add a `help [command...]` command: `my-cli help db migrate` prints what `my-cli db migrate --help` prints.  |
 | `onUnknownCommand` | `boolean` | `false` | After an unknown command, print the error, a blank line, and the help of the command the word was given to. |
 
 With `onUnknownCommand`, all three go to stderr, styled for it, and the exit code stays `2`:
@@ -63,7 +64,7 @@ my-cli db - Manage the database
 
 The suggestion comes from [`didYouMean()`](/docs/modules/extensions/did-you-mean), when installed. Under [`--json`](/docs/modules/extensions/json), the JSON error prints instead.
 
-The `help` command is off by default: in an app without subcommands it would take the root command's first argument. An unknown command after `help` is the usual `Unknown command` error. The command also returns the text it prints, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result` and [`--json`](/docs/modules/extensions/json) prints it as one JSON string. Unlike `--help`, the `help` command runs [`preRun` hooks](/docs/guide/extensions#hooks).
+`help()` leaves the `help` command out of the bundle: in an app without subcommands it would take the root command's first argument. An unknown command after `help` is the usual `Unknown command` error. The command also returns the text it prints, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result` and [`--json`](/docs/modules/extensions/json) prints it as one JSON string. Unlike `--help`, the `help` command runs [`preRun` hooks](/docs/guide/extensions#hooks).
 
 ## Behavior
 
@@ -84,7 +85,7 @@ const documentedApp = new Crust("my-cli", {
 });
 ```
 
-Pass `help` in a section's `only` or `except` list to include or exclude that section from help output. See [section consumers](/docs/guide/extensions#section-consumers).
+Pass `help` or `helpWithCommand` in a section's `only` or `except` list to include or exclude that section from help output. See [section consumers](/docs/guide/extensions#section-consumers).
 
 ## `renderHelp`
 

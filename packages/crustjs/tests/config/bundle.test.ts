@@ -8,11 +8,11 @@ import { bundleBudget } from "../../../crust/tests/perf-budget.ts";
 // converts each setting, so a CLI with a config and no store of its own must not carry the
 // store's field engine (the transform check) or the typed store's mutations (`readPersisted`).
 // oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
-it("bundles defineConfig without the store's field engine or typed mutations", () => {
+it("bundles defineConfig without the config command, store field engine or typed mutations", () => {
 	bundleBudget({
 		name: "defineConfig",
 		source: `import { defineConfig } from ${JSON.stringify(resolve(import.meta.dirname, "../../dist/config/index.js"))};\nconsole.log(defineConfig({ name: "acme", user: { region: { type: "string" } } }));\n`,
 		target: "bun",
-		absent: ["read-unstable transform", "readPersisted"],
+		absent: ["Read and change settings", "read-unstable transform", "readPersisted"],
 	});
 });
