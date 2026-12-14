@@ -60,6 +60,7 @@ const finishedBuildDefine = { __CRUST_BUILT__: "true" };
 const consumerFixtures = {
 	crustjs: [
 		{ name: "cli", file: "core-cli.mjs", define: finishedBuildDefine },
+		{ name: "context", file: "core-context.mjs", define: finishedBuildDefine },
 		{ name: "error-only", file: "core-error-only.mjs" },
 	],
 	"crustjs/tooling": [{ name: "tooling-docs", file: "core-tooling-docs.mjs" }],

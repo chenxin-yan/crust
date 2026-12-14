@@ -615,7 +615,7 @@ export class Crust<
 		// A builder node is never mutated once its creating method returns, so the
 		// containers a method leaves unchanged are shared, not copied. A method that
 		// mutates the clone afterwards (registerFlag) must override those containers
-		// with fresh copies here so failures stay private to the clone.
+		// with fresh copies before the first write so failures stay private to the clone.
 		applications.set(cloned, {
 			node: { ...this.node, ...nodeOverrides },
 			materialize: Crust.materialize,
@@ -783,7 +783,6 @@ export class Crust<
 		// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
 		// differ deliberately: they are application-wide, applied to every command at preparation.
 		const cloned = this.clone({
-			...cloneFlagRegistry(this.node),
 			contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
 			providedContexts: [...this.node.providedContexts, ...instances],
 		});

@@ -104,7 +104,13 @@ describe("createContextResolver", () => {
 		let disposed: ErasedContextBag;
 		{
 			await using disposal = new AsyncDisposableStack();
-			disposed = resolverFor([service()], disposal).bag([service]);
+			const resolver = resolverFor([service()], disposal);
+			disposed = resolver.bag([service]);
+			const first = disposed.service;
+			expect(disposed.service).toBe(first);
+			expect(await first).toBe("service");
+			await resolver.settle();
+			expect(disposed.service).toBe(first);
 		}
 		await expect(disposed.service).rejects.toMatchObject({
 			details: { reason: "context-after-disposal" },
