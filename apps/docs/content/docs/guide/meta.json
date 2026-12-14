@@ -9,6 +9,7 @@
     "extensions",
     "error-handling",
     "terminal-io",
+    "coding-agent-skills",
     "agents",
     "login",
     "testing",
