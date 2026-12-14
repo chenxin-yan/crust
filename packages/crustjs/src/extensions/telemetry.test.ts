@@ -20,7 +20,7 @@ import { captureExecute } from "../testing/index.ts";
 import type { CapturedExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { json } from "./json.ts";
-import { readSavedSetting } from "./telemetry-setting.ts";
+import { readSavedSetting, settingStore } from "./telemetry-setting.ts";
 import { telemetry } from "./telemetry.ts";
 import type { TelemetryEvent, TelemetryOptions } from "./telemetry.ts";
 
@@ -620,9 +620,10 @@ describe("telemetry", () => {
 			vi.spyOn(fs, "open").mockRejectedValue(errorWithCode("ENOENT"));
 			vi.spyOn(fs, "lstat").mockRejectedValue(errorWithCode("EIO"));
 			try {
-				expect(await readSavedSetting(savedFile())).toBe("unreadable");
+				const store = settingStore("acme");
+				expect(await readSavedSetting(store)).toBe("unreadable");
 				vi.mocked(fs.lstat).mockRejectedValue(errorWithCode("ENOENT"));
-				expect(await readSavedSetting(savedFile())).toBeUndefined();
+				expect(await readSavedSetting(store)).toBeUndefined();
 			} finally {
 				vi.mocked(fs.open).mockRestore();
 				vi.mocked(fs.lstat).mockRestore();

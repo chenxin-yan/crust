@@ -1,27 +1,23 @@
+import type { Store } from "@crustjs/store";
 import { configDir, createStore } from "@crustjs/store";
 
 import type { SavedSetting, TelemetryStatus } from "./telemetry.ts";
 
-/** The store whose file is `file`: one required choice, replaced whole, so it takes no lock. */
-function settingStore(file: string) {
-	const pathModule = process.getBuiltinModule("node:path");
-	return createStore({
-		dirPath: pathModule.dirname(file),
-		name: pathModule.basename(file, ".json"),
-		access: "private",
-		// Older versions ignore a key they do not know and reject a value they do not know. So a
-		// later format that narrows what "on" allows must change this value, never add a key:
-		// only then does an older CLI stop sending.
-		fields: { telemetry: { type: "string", choices: ["on", "off"], required: true } },
-	});
-}
+type SettingStore = Store<{ telemetry: "on" | "off" }> | Error;
 
-/** The preference file, or why its directory could not be resolved. */
-export function settingFile(appName: string): string | Error {
+/** The preference store, or why its directory could not be resolved. */
+export function settingStore(appName: string): SettingStore {
 	try {
-		// configDir rejects path separators; encodeURIComponent is injective, so distinct names never collide.
-		const dir = configDir(encodeURIComponent(appName));
-		return process.getBuiltinModule("node:path").join(dir, "telemetry.json");
+		return createStore({
+			// configDir rejects path separators; encodeURIComponent keeps distinct names distinct.
+			dirPath: configDir(encodeURIComponent(appName)),
+			name: "telemetry",
+			access: "private",
+			// Older versions ignore a key they do not know and reject a value they do not know. So a
+			// later format that narrows what "on" allows must change this value, never add a key:
+			// only then does an older CLI stop sending.
+			fields: { telemetry: { type: "string", choices: ["on", "off"], required: true } },
+		});
 	} catch (error) {
 		return error instanceof Error ? error : new Error(String(error));
 	}
@@ -32,12 +28,12 @@ export function settingFile(appName: string): string | Error {
  * value other than `"on"` or `"off"`, not a JSON object, a link to nothing, unreadable) is
  * `"unreadable"`. A key this version does not know beside a valid choice is ignored. Never throws.
  */
-export async function readSavedSetting(file: string | Error): Promise<SavedSetting | undefined> {
-	if (file instanceof Error) {
+export async function readSavedSetting(store: SettingStore): Promise<SavedSetting | undefined> {
+	if (store instanceof Error) {
 		return "unreadable";
 	}
 	try {
-		const saved = await settingStore(file).safeRead();
+		const saved = await store.safeRead();
 		if (saved.status === "missing") {
 			return undefined;
 		}
@@ -53,7 +49,7 @@ export async function readSavedSetting(file: string | Error): Promise<SavedSetti
  * mode. Throws a message for the user that nothing was saved.
  */
 export async function writeSavedSetting(
-	file: string | Error,
+	store: SettingStore,
 	setting: "on" | "off",
 	env: string,
 ): Promise<void> {
@@ -61,19 +57,22 @@ export async function writeSavedSetting(
 		setting === "on"
 			? `Set ${env}=1 to turn telemetry on without a saved preference. DO_NOT_TRACK still turns it off.`
 			: `Set ${env}=0 to turn telemetry off without a saved preference.`;
-	if (file instanceof Error) {
+	if (store instanceof Error) {
 		throw new Error(
-			`Could not save the telemetry preference: ${file.message.replace(/\.?$/, ".")}\n${instead}`,
-			{ cause: file },
+			`Could not save the telemetry preference: ${store.message.replace(/\.?$/, ".")}\n${instead}`,
+			{ cause: store },
 		);
 	}
 	try {
-		await settingStore(file).write({ telemetry: setting });
+		await store.write({ telemetry: setting });
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		throw new Error(`Could not save the telemetry preference to ${file}: ${reason}\n${instead}`, {
-			cause: error,
-		});
+		throw new Error(
+			`Could not save the telemetry preference to ${store.filePath}: ${reason}\n${instead}`,
+			{
+				cause: error,
+			},
+		);
 	}
 }
 
@@ -87,7 +86,7 @@ export function describeStatus(
 	change: "on" | "off" | undefined,
 	cli: string,
 	env: string,
-	file: string | Error,
+	store: SettingStore,
 ): string {
 	const state = status.sending ? "on" : "off";
 	const variable = status.decidedBy === "do-not-track" ? "DO_NOT_TRACK" : env;
@@ -99,9 +98,9 @@ export function describeStatus(
 	}
 	const toggle = `Turn it ${status.sending ? "off" : "on"} with: ${cli} ${status.sending ? "disable" : "enable"}`;
 	const repair =
-		file instanceof Error
-			? file.message.replace(/\.?$/, ".")
-			: `Run "${cli} enable" or "${cli} disable" to rewrite ${file}.`;
+		store instanceof Error
+			? store.message.replace(/\.?$/, ".")
+			: `Run "${cli} enable" or "${cli} disable" to rewrite ${store.filePath}.`;
 	switch (status.decidedBy) {
 		case "default":
 			return `Telemetry is ${state} (the default). ${toggle}`;
