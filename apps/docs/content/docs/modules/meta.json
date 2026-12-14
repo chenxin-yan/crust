@@ -17,6 +17,7 @@
     "auth",
     "create",
     "format",
+    "log",
     "progress",
     "prompts",
     "store",

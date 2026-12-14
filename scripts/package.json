@@ -13,6 +13,7 @@
 		"@crustjs/create": "workspace:*",
 		"@crustjs/effect": "workspace:*",
 		"@crustjs/format": "workspace:*",
+		"@crustjs/log": "workspace:*",
 		"@crustjs/mcp": "workspace:*",
 		"@crustjs/progress": "workspace:*",
 		"@crustjs/prompts": "workspace:*",

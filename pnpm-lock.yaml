@@ -300,6 +300,9 @@ importers:
       '@crustjs/format':
         specifier: workspace:*
         version: link:../../packages/format
+      '@crustjs/log':
+        specifier: workspace:*
+        version: link:../../packages/log
       '@crustjs/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -536,6 +539,25 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
 
+  packages/log:
+    dependencies:
+      '@crustjs/format':
+        specifier: workspace:^
+        version: link:../format
+      '@crustjs/style':
+        specifier: workspace:^
+        version: link:../style
+      '@crustjs/utils':
+        specifier: workspace:^
+        version: link:../utils
+      typescript:
+        specifier: '>=5.9.0'
+        version: 7.0.2
+    devDependencies:
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
+
   packages/mcp:
     dependencies:
       '@crustjs/utils':
@@ -667,6 +689,9 @@ importers:
       '@crustjs/format':
         specifier: workspace:*
         version: link:../packages/format
+      '@crustjs/log':
+        specifier: workspace:*
+        version: link:../packages/log
       '@crustjs/mcp':
         specifier: workspace:*
         version: link:../packages/mcp

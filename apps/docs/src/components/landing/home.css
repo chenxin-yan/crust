@@ -353,16 +353,6 @@
 	font-size: 14px;
 }
 
-/* Upcoming module row — not clickable */
-.fn-module-upcoming {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	padding: 14px 0;
-	border-bottom: 1px solid var(--fn-border);
-	opacity: 0.5;
-}
-
 /* Version badge */
 .fn-badge-version {
 	font-size: 10px;
@@ -372,19 +362,6 @@
 	white-space: nowrap;
 	opacity: 0.7;
 	letter-spacing: 0.5px;
-}
-
-/* Coming soon badge */
-.fn-badge-soon {
-	font-family: "Saira Condensed", sans-serif;
-	font-size: 10px;
-	font-weight: 600;
-	letter-spacing: 1.5px;
-	text-transform: uppercase;
-	color: var(--fn-dim);
-	border: 1px solid var(--fn-border);
-	padding: 2px 10px;
-	white-space: nowrap;
 }
 
 /* Hero layout */

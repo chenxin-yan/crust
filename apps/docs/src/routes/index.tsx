@@ -39,25 +39,14 @@ export const Route = createFileRoute("/")({
 	}),
 });
 
-type LandingModule =
-	| { pkg: string; desc: string; version: string; doc: string; upcoming?: never }
-	| { pkg: string; desc: string; doc?: never; upcoming: true };
-
 const core = CRUST_MODULES.find(({ slug }) => slug === "core");
 
-export const MODULES: ReadonlyArray<LandingModule> = [
-	...CRUST_MODULES.map(({ slug, name: pkg, description: desc, version }) => ({
-		pkg,
-		desc,
-		version,
-		doc: `modules/${slug}`,
-	})),
-	{
-		pkg: "@crustjs/log",
-		desc: "Structured logging",
-		upcoming: true,
-	},
-];
+export const MODULES = CRUST_MODULES.map(({ slug, name: pkg, description: desc, version }) => ({
+	pkg,
+	desc,
+	version,
+	doc: `modules/${slug}`,
+}));
 
 function FurnaceHome() {
 	const [copied, setCopied] = useState<string | null>(null);
@@ -207,47 +196,25 @@ function FurnaceHome() {
 				<section className="fn-content-section">
 					<p className="fn-eyebrow">Modules</p>
 
-					{MODULES.map((m) => {
-						if (m.upcoming) {
-							return (
-								<div key={m.pkg} className="fn-module-upcoming">
-									<div className="fn-module-info">
-										<code
-											className="fn-mono"
-											style={{
-												fontSize: 14,
-												color: "var(--fn-dim)",
-											}}
-										>
-											{m.pkg}
-										</code>
-										<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
-									</div>
-									<span className="fn-badge-soon">Coming Soon</span>
-								</div>
-							);
-						}
-
-						return (
-							<Link key={m.pkg} to="/docs/$" params={{ _splat: m.doc }} className="fn-module-row">
-								<div className="fn-module-info">
-									<code
-										className="fn-mono fn-module-name"
-										style={{
-											fontSize: 14,
-											color: "var(--fn-molten)",
-											transition: "color 0.2s",
-										}}
-									>
-										{m.pkg}
-									</code>
-									<span className="fn-badge-version fn-mono">v{m.version}</span>
-									<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
-								</div>
-								<span className="fn-module-arrow">→</span>
-							</Link>
-						);
-					})}
+					{MODULES.map((m) => (
+						<Link key={m.pkg} to="/docs/$" params={{ _splat: m.doc }} className="fn-module-row">
+							<div className="fn-module-info">
+								<code
+									className="fn-mono fn-module-name"
+									style={{
+										fontSize: 14,
+										color: "var(--fn-molten)",
+										transition: "color 0.2s",
+									}}
+								>
+									{m.pkg}
+								</code>
+								<span className="fn-badge-version fn-mono">v{m.version}</span>
+								<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
+							</div>
+							<span className="fn-module-arrow">→</span>
+						</Link>
+					))}
 				</section>
 
 				{/* Footer */}

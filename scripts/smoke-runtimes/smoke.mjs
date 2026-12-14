@@ -7,16 +7,17 @@ import { createAuth } from "@crustjs/auth";
 import { isInGitRepo } from "@crustjs/create";
 import { handler } from "@crustjs/effect";
 import { padEnd, stringWidth, table, truncate, wrap } from "@crustjs/format";
+import { createLogger, text as logText } from "@crustjs/log";
 import { createMcpServer } from "@crustjs/mcp";
 import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { createStore } from "@crustjs/store";
 import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
-import { Crust } from "crustjs";
+import { Crust, rendersResult } from "crustjs";
 import { completion } from "crustjs/completion";
 import { defineConfig } from "crustjs/config";
 import { defineEnv } from "crustjs/env";
-import { help } from "crustjs/extensions";
+import { help, json } from "crustjs/extensions";
 import { man } from "crustjs/man";
 import { defineApi } from "crustjs/openapi";
 import { loadPackagedSkills } from "crustjs/skills";
@@ -32,6 +33,7 @@ const roots = {
 	env: defineEnv,
 	extensions: help,
 	format: table,
+	log: createLogger,
 	man,
 	mcp: createMcpServer,
 	openapi: defineApi,
@@ -113,6 +115,21 @@ assert(
 	output.includes("runtime-smoke") && output.includes("Usage:"),
 	`Sample CLI help output was incomplete:\n${output}`,
 );
+
+const rows = [{ id: 1, name: "Lee" }];
+const users = new Crust("users").extend(json()).action(({ stdout, stderr }) => {
+	createLogger({ sink: logText({ output: stderr }) }).info("Loaded users", { count: rows.length });
+	if (!rendersResult(stdout)) {
+		stdout(table(rows, { columns: ["id", "name"] }));
+	}
+	return rows;
+});
+const human = await captureExecute(users, [], { isTTY: true, columns: 16 });
+assert.equal(human.stdout, "id  name\n1   Lee\n");
+assert.match(human.stderr, /Loaded users\n│/);
+const machine = await captureExecute(users, ["--json"]);
+assert.equal(machine.stdout, JSON.stringify(rows) + "\n");
+assert.equal(machine.stderr, "info   Loaded users  count: 1\n");
 
 const ambientErrors = [];
 await new Crust("ambient-dist")

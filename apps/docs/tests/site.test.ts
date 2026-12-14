@@ -98,7 +98,7 @@ it("landing module list links every module page", () => {
 
 it("landing badges match the manifests shipped with this release", () => {
 	const versions = new Map(Object.values(PACKAGES).map((pkg) => [pkg.name, pkg.version]));
-	for (const m of MODULES.filter((entry) => !entry.upcoming)) {
+	for (const m of MODULES) {
 		const owner = m.pkg.startsWith("crustjs/") ? "crustjs" : m.pkg;
 		expect(m.version).toBe(versions.get(owner));
 	}
