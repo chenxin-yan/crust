@@ -50,6 +50,7 @@
 		"@crustjs/completion": "workspace:*",
 		"@crustjs/core": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
+		"@crustjs/openapi": "workspace:*",
 		"@modelcontextprotocol/client": "catalog:",
 		"vite-plus": "catalog:"
 	},

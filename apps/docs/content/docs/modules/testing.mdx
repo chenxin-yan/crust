@@ -74,8 +74,4 @@ Because `process.env` and `cwd` are process-wide, an override cannot overlap an 
 
 ## Custom prompts
 
-`renderPrompt(prompt, options)` from `@crustjs/testing/interactive` runs one prompt, such as a [custom prompt](/docs/modules/prompts#custom-prompts), against a fake TTY, without an app:
-
-<include lang="ts">../../../examples/modules/prompts.ts#custom</include>
-
-`type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns like a real terminal), and `answer` settles after submission. The entry also exports `createPromptIO()` and `encodeKey()` for lower-level harnesses.
+To test a single prompt without an app, import [`renderPrompt()`](/docs/modules/prompts#testing-custom-prompts), `createPromptIO()`, and `encodeKey()` from `@crustjs/prompts/testing`. Keep `runInteractive()`, `InteractiveRun`, and `InteractiveKey` in `@crustjs/testing/interactive` for whole-app tests.

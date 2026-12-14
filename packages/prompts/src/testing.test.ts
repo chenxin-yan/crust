@@ -1,7 +1,7 @@
 import type { TerminalOutput } from "@crustjs/utils/terminal";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createPromptIO, encodeKey } from "./terminal.ts";
+import { createPromptIO, encodeKey } from "./testing.ts";
 
 /** A terminal stream emits `resize`; `TerminalOutput` types only what prompts write through. */
 function emitsResize(

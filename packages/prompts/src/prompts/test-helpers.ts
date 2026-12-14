@@ -1,5 +1,5 @@
-import { createPromptIO } from "@crustjs/testing/interactive";
-import type { PromptTestIO } from "@crustjs/testing/interactive";
+import { createPromptIO } from "../testing.ts";
+import type { PromptTestIO } from "../testing.ts";
 
 /**
  * Wait until the prompt has handled all input written so far and drawn the resulting frame.

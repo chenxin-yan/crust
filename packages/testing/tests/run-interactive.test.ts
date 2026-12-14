@@ -1,9 +1,9 @@
 // `runInteractive()` from `@crustjs/testing/interactive` driving real prompts.
 import { Crust } from "@crustjs/core";
-import { runInteractive } from "@crustjs/testing/interactive";
+import { input, runPrompt } from "@crustjs/prompts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { input, runPrompt } from "../src/index.ts";
+import { runInteractive } from "../src/interactive.ts";
 
 describe("runInteractive", () => {
 	it("drives prompts and merges stderr with prompt frames", async () => {

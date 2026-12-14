@@ -49,10 +49,8 @@
 	"devDependencies": {
 		"@crustjs/core": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
-		"@crustjs/mcp": "workspace:*",
 		"@crustjs/skills": "workspace:*",
 		"@crustjs/testing": "workspace:*",
-		"@modelcontextprotocol/client": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {

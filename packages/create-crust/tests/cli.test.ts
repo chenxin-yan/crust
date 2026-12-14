@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 import { run } from "@crustjs/core";
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/crust/metadata";
 import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/testing/interactive";
+import { createPromptIO } from "@crustjs/prompts/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";

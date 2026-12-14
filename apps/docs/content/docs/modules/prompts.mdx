@@ -206,4 +206,6 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 
 ### Testing custom prompts
 
-Test a prompt with [`renderPrompt()`](/docs/modules/testing#custom-prompts) from `@crustjs/testing/interactive`, as in the example above. Install `@crustjs/testing` as a dev dependency; it needs `@crustjs/core`.
+Use `renderPrompt(prompt, options)` from `@crustjs/prompts/testing` to run one prompt on a fake terminal, as in the example above. It needs neither `@crustjs/core` nor `@crustjs/testing`.
+
+`type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns), and `answer` settles after submission. For lower-level tests, `createPromptIO()` gives you fake terminal streams and `encodeKey()` converts a key to its input sequence. The same entry exports the types `Key`, `NamedKey`, `PromptTestIO`, and `RenderedPrompt`.

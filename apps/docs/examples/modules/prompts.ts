@@ -35,7 +35,7 @@ await confirm({ message: "Continue?", theme });
 //#region custom
 import { runPrompt, submit } from "@crustjs/prompts";
 import type { TerminalIO } from "@crustjs/prompts";
-import { renderPrompt } from "@crustjs/testing/interactive";
+import { renderPrompt } from "@crustjs/prompts/testing";
 
 function counter(options: { message: string }, promptIO?: TerminalIO) {
 	return runPrompt(

@@ -684,6 +684,9 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
+      '@crustjs/openapi':
+        specifier: workspace:*
+        version: link:../openapi
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -706,18 +709,12 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
-      '@crustjs/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@crustjs/skills':
         specifier: workspace:*
         version: link:../skills
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
-      '@modelcontextprotocol/client':
-        specifier: 'catalog:'
-        version: 2.4.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
@@ -753,12 +750,6 @@ importers:
         specifier: '>=5.9.0'
         version: 7.0.2
     devDependencies:
-      '@crustjs/core':
-        specifier: workspace:*
-        version: link:../core
-      '@crustjs/testing':
-        specifier: workspace:*
-        version: link:../testing
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
@@ -828,9 +819,9 @@ importers:
 
   packages/testing:
     dependencies:
-      '@crustjs/style':
+      '@crustjs/prompts':
         specifier: workspace:^
-        version: link:../style
+        version: link:../prompts
       '@crustjs/utils':
         specifier: workspace:^
         version: link:../utils
@@ -841,6 +832,9 @@ importers:
       '@crustjs/core':
         specifier: workspace:*
         version: link:../core
+      '@crustjs/style':
+        specifier: workspace:*
+        version: link:../style
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
@@ -3897,6 +3891,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:

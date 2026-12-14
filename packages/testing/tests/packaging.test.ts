@@ -13,12 +13,7 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const CONSUMER = `import { Crust } from "@crustjs/core";
 import { captureExecute, type CapturedExecute } from "@crustjs/testing";
-import {
-	encodeKey,
-	type InteractiveRun,
-	runInteractive,
-	type Key,
-} from "@crustjs/testing/interactive";
+import { type InteractiveRun, runInteractive } from "@crustjs/testing/interactive";
 
 const captured: CapturedExecute = await captureExecute(
 	new Crust("packed").action(({ stdout }) => stdout("packed-root-ok")),
@@ -35,12 +30,31 @@ const run: InteractiveRun = runInteractive(
 );
 await run.waitFor(/Hello, Ada!/);
 await run.done;
-const enter: Key = "return";
-if (encodeKey(enter) !== "\\r") throw new Error("encodeKey");
 console.log("packed-interactive-ok");
 `;
 
+const PROMPT_CONSUMER = `import { input } from "@crustjs/prompts";
+import {
+	createPromptIO, encodeKey, renderPrompt,
+	type Key, type NamedKey, type PromptTestIO, type RenderedPrompt,
+} from "@crustjs/prompts/testing";
+
+const enter: NamedKey = "return";
+const key: Key = enter;
+if (encodeKey(key) !== "\\r") throw new Error("encodeKey");
+const tty: PromptTestIO = createPromptIO();
+tty.io.output.write("hello");
+if (tty.screen() !== "hello") throw new Error("screen");
+const prompt: RenderedPrompt<string> = renderPrompt(input, { message: "Name?" });
+prompt.type("Ada");
+prompt.keys(enter);
+if (await prompt.answer !== "Ada") throw new Error("answer");
+console.log("packed-prompts-ok");
+`;
+
 let workRoot: string;
+const standalone = ["utils", "style", "prompts"];
+const framework = [...standalone, "core", "testing"];
 const tarballs = new Map<string, string>();
 
 function pack(name: string): void {
@@ -67,10 +81,13 @@ function pack(name: string): void {
 	tarballs.set(name, filename);
 }
 
-function createConsumer(): string {
-	const dir = join(workRoot, "consumer");
+function createConsumer(source: string, packages: Array<string>): string {
+	const dir = mkdtempSync(join(workRoot, "consumer-"));
 	const modules = join(dir, "node_modules");
 	for (const [name, tarball] of tarballs) {
+		if (!packages.includes(name)) {
+			continue;
+		}
 		const dest = join(modules, "@crustjs", name);
 		mkdirSync(dest, { recursive: true });
 		const untar = spawnSync("tar", ["-xzf", tarball, "-C", dest, "--strip-components=1"], {
@@ -80,7 +97,7 @@ function createConsumer(): string {
 			throw new Error(`tar failed for ${name}:\n${untar.stderr.toString()}`);
 		}
 	}
-	writeFileSync(join(dir, "consumer.ts"), CONSUMER);
+	writeFileSync(join(dir, "consumer.ts"), source);
 	writeFileSync(
 		join(dir, "tsconfig.json"),
 		JSON.stringify({
@@ -122,7 +139,7 @@ beforeAll(() => {
 	}
 	workRoot = mkdtempSync(join(tmpdir(), "crust-testing-packed-"));
 	mkdirSync(join(workRoot, "packs"));
-	for (const name of ["utils", "core", "style", "testing"]) {
+	for (const name of framework) {
 		pack(name);
 	}
 });
@@ -131,12 +148,25 @@ afterAll(() => {
 	rmSync(workRoot, { recursive: true, force: true });
 });
 
-describe("packed @crustjs/testing", () => {
-	it("root and interactive entries run and typecheck with core but no prompts", () => {
-		const dir = createConsumer();
+describe("packed testing entries", () => {
+	it.each([
+		{
+			name: "prompts/testing without core or testing",
+			source: PROMPT_CONSUMER,
+			packages: standalone,
+			stdout: "packed-prompts-ok\n",
+		},
+		{
+			name: "testing and testing/interactive with core and prompts",
+			source: CONSUMER,
+			packages: framework,
+			stdout: "packed-root-ok\npacked-interactive-ok\n",
+		},
+	])("runs and typechecks $name", ({ source, packages, stdout }) => {
+		const dir = createConsumer(source, packages);
 		expect(run("bun", ["consumer.ts"], dir)).toEqual({
 			stderr: "",
-			stdout: "packed-root-ok\npacked-interactive-ok\n",
+			stdout,
 			status: 0,
 		});
 		expect(run(tscBin, ["-p", "."], dir)).toEqual({ stderr: "", stdout: "", status: 0 });
