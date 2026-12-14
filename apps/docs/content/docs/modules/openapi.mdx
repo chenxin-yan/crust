@@ -12,6 +12,31 @@ npm install crustjs
 
 OpenAPI uses global `fetch` (or [your own](#bring-your-own-request-logic)).
 
+## Quick example
+
+Save these files together to try a generated command without making a network request.
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/modules/openapi-quick.ts
+</include>
+
+<include lang="json" meta='title="openapi.json"'>
+  ../../../examples/modules/openapi.json
+</include>
+
+```sh
+$ bun run cli.ts api preview users get -- usr_42
+{
+  "method": "GET",
+  "url": "https://api.acme.example/users/usr_42",
+  "headers": {},
+  "bodyKind": "none",
+  "body": null
+}
+```
+
+Replace `baseUrl` with your server's URL to run `bun run cli.ts users get usr_42 --json`.
+
 ## `defineApi(options)`
 
 <include lang="ts" meta='title="cli.ts"'>

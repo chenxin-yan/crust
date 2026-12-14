@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
-import { useCallback, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import HIGHLIGHTED from "virtual:landing-twoslash";
 
 import { Code } from "@/components/landing/Code";
@@ -15,7 +15,7 @@ import homeCss from "@/components/landing/home.css?url";
 // Docs `npm` fences share this group id (source.config.ts), so one selection follows the reader everywhere.
 const PACKAGE_MANAGER_GROUP_ID = "package-manager";
 
-// Must match what remarkNpm expands the Quick Start scaffold fence to; site.test.ts checks it.
+// Must match what remarkNpm expands the Quick start scaffold fence to; site.test.ts checks it.
 export const SCAFFOLD_COMMANDS = {
 	npm: "npx create-crust@latest my-cli",
 	pnpm: "pnpm dlx create-crust@latest my-cli",
@@ -24,7 +24,7 @@ export const SCAFFOLD_COMMANDS = {
 };
 
 const description =
-	"Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.";
+	"Define a command once in TypeScript. Print readable text for people and return JSON for agents.";
 
 const { meta: homeMeta, links: homeLinks } = buildPageMeta({
 	description,
@@ -41,12 +41,15 @@ export const Route = createFileRoute("/")({
 
 const core = CRUST_MODULES.find(({ slug }) => slug === "core");
 
-export const MODULES = CRUST_MODULES.map(({ slug, name: pkg, description: desc, version }) => ({
-	pkg,
-	desc,
-	version,
-	doc: `modules/${slug}`,
-}));
+export const MODULES = CRUST_MODULES.map(
+	({ slug, name: pkg, description: desc, version, heading }) => ({
+		heading,
+		pkg,
+		desc,
+		version,
+		doc: `modules/${slug}`,
+	}),
+);
 
 function FurnaceHome() {
 	const [copied, setCopied] = useState<string | null>(null);
@@ -163,7 +166,7 @@ function FurnaceHome() {
 								}}
 							>
 								<Link to="/docs/$" params={{ _splat: "quick-start" }} className="fn-btn-primary">
-									Quick Start
+									Quick start
 								</Link>
 								<a
 									href={siteConfig.discordUrl}
@@ -183,7 +186,7 @@ function FurnaceHome() {
 								<span>TypeScript</span>
 							</div>
 							<div className="fn-code-body fn-shiki-container">
-								<Code code={HIGHLIGHTED.greet} />
+								<Code code={HIGHLIGHTED.size} />
 							</div>
 						</div>
 					</div>
@@ -194,26 +197,29 @@ function FurnaceHome() {
 
 				{/* Modules */}
 				<section className="fn-content-section">
-					<p className="fn-eyebrow">Modules</p>
+					<h2 className="fn-eyebrow">Modules</h2>
 
 					{MODULES.map((m) => (
-						<Link key={m.pkg} to="/docs/$" params={{ _splat: m.doc }} className="fn-module-row">
-							<div className="fn-module-info">
-								<code
-									className="fn-mono fn-module-name"
-									style={{
-										fontSize: 14,
-										color: "var(--fn-molten)",
-										transition: "color 0.2s",
-									}}
-								>
-									{m.pkg}
-								</code>
-								<span className="fn-badge-version fn-mono">v{m.version}</span>
-								<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
-							</div>
-							<span className="fn-module-arrow">→</span>
-						</Link>
+						<Fragment key={m.pkg}>
+							{m.heading && <h3 className="fn-module-heading">{m.heading}</h3>}
+							<Link to="/docs/$" params={{ _splat: m.doc }} className="fn-module-row">
+								<div className="fn-module-info">
+									<code
+										className="fn-mono fn-module-name"
+										style={{
+											fontSize: 14,
+											color: "var(--fn-molten)",
+											transition: "color 0.2s",
+										}}
+									>
+										{m.pkg}
+									</code>
+									<span className="fn-badge-version fn-mono">v{m.version}</span>
+									<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
+								</div>
+								<span className="fn-module-arrow">→</span>
+							</Link>
+						</Fragment>
 					))}
 				</section>
 

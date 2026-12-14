@@ -54,6 +54,8 @@ export default defineConfig(({ mode }) => ({
 					tanstackStart({
 						prerender: {
 							enabled: true,
+							// Leave text and Markdown to the Worker. The HTML crawler appends a slash.
+							filter: ({ path }) => !/\.(?:txt|md)(?:[?#]|$)/.test(path),
 						},
 					}),
 					react(),

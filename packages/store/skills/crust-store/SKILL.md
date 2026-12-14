@@ -5,7 +5,7 @@ description: Persist typed settings or shared JSON state with @crustjs/store. Us
 
 # Choose what a write may replace
 
-Check the installed `@crustjs/store` declarations and every writer of the same file before changing its schema or lock protocol. Old writers that take locks by age must be stopped before upgrading.
+Check the installed `@crustjs/store` declarations and every writer of the same file before changing its schema or lock protocol. Stop all writers before switching lock protocols. A writer that takes locks by age can steal a live lock.
 
 - **Whole state, one writer:** `createStore` with `fields` gives typed reads and atomic replacement with `write(state)`. An unlocked write drops undeclared keys. Atomic replacement alone cannot protect a read followed by a write from another process.
 - **Shared settings:** give all writers the same lock policy. Use `patch` for known keys and `update` when the next value depends on current state. Both operations require a lock. Locked stores retain unknown disk keys by default, even though `read()` only returns declared fields.

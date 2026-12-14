@@ -1,68 +1,50 @@
 ---
 title: Performance
-description: Measure startup and package size, then choose what to do at build time and what to defer until a command runs.
+description: Reduce startup time by deferring expensive setup and skipping unused work.
 ---
 
-Every shell invocation starts a new process. A user who runs `my-cli status` pays for the runtime, the modules initialized at startup and the work of `status`. They shouldn't have to initialize a deployment client to see that status.
+Each command should do only the work it needs. If `deploy` is the only command that uses a deployment client, running `my-cli status` shouldn't load the SDK or check deployment credentials.
 
-Start with the [artifact you plan to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship). A source run, an npm launcher and a standalone executable can have different startup costs even when they run the same action.
+## Keep command definitions lightweight
 
-## Measure a real command
+Crust can read a [command definition](/docs/guide/commands#split-across-files) to route a command, render help, or validate a build. Use the command recipe to describe arguments, flags, and behavior. Put work that needs real user data or external services in the action.
 
-For the [Quick Start](/docs/quick-start) app built as a Node.js runtime package, run the staged entry once to check its output. Then use [Hyperfine](https://github.com/sharkdp/hyperfine) to time repeated launches:
+For example, declare a `--region` flag when defining `deploy`. Fetch the list of live deployment targets only when the user runs it.
 
-```sh
-npm run build
-node .crust/root/bin/my-cli.js Ada
-hyperfine --shell=none --warmup 3 --runs 30 'node .crust/root/bin/my-cli.js Ada'
+## Load expensive dependencies on demand
+
+Use static imports by default. If a deployment SDK is slow to initialize and only `deploy` needs it, load the module that uses it inside the action:
+
+```ts
+import { Crust } from "crustjs";
+import { help } from "crustjs/extensions";
+
+const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
+  command.action(async () => {
+    const { deploy } = await import("./deploy.ts");
+    await deploy();
+  }),
+);
+
+await app.execute();
 ```
 
-Use the same runtime, machine, arguments and inputs for both versions. Run a common action and a command that touches much of the tree, such as `search` or `--llms` if your CLI offers them. Use a local fixture instead of timing an external service. Run the executable directly if that's how you distribute it; `npm run` would add the package manager's own startup to every sample.
+Only the `deploy` action loads the SDK. You can check this by running `my-cli deploy --help` without credentials. A [dynamic import](/docs/guide/build-and-distribution#defer-work-until-a-command-runs) can reduce startup time even when the code still ships in the bundle.
 
-### First use versus repeated use
+## Share setup with a Context
 
-When the build's `Bundle` line says `code cache on`, the [Node.js launcher](/docs/guide/build-and-distribution#nodejs-package-startup) normally leaves a header on the first launch, writes compiled code on the second and reads it on the third. Commands in the same bundle share a cache. Warm up the action you want to measure: `--help` can exercise different code than `deploy`.
+When several commands need the same client, create it in a [Context](/docs/guide/contexts#setup-and-cleanup). Calling `.provide(api())` registers the provider. The first `await ctx.api` runs setup, and later reads in that invocation reuse the client.
 
-To measure those stages on Linux or macOS, use a fresh cache directory for each group of three launches. Keep the directory the same within the group. This isolates Crust's cache, not the operating system's file cache.
+Keep the read close to where you need it. Reading `ctx.api` in an app-wide hook makes even commands that never use the client pay for setup.
 
-```sh
-(
-  cache=$(mktemp -d) || exit 1
-  export XDG_CACHE_HOME="$cache"
-  for launch in 1 2 3; do
-    time node .crust/root/bin/my-cli.js Ada
-  done
-  rm -r "$cache"
-)
-```
+## Skip unused formatting
 
-## Keep unrelated work out of startup
+A large table takes time to measure and align. Check [`rendersResult(stdout)`](/docs/api/types#rendersresultstdout) before building it. With `--json`, the JSON Renderer gets the original rows and the action skips the table entirely:
 
-- **Import only what you use.** A terminal entry needs `app.execute()`. Import [`run()`](/docs/api/crust#runapp-path-input-options) in a test or script that invokes the app programmatically. Bundlers can then drop the runner from a CLI that doesn't use it.
-- **Defer expensive initialization.** A command recipe runs on demand, but its static imports still initialize at startup. Move a dependency used only by an action into that action with [`await import()`](/docs/guide/build-and-distribution#defer-work-until-a-command-runs). This can save initialization time without reducing the bytes shipped.
-- **Do setup in a [Context](/docs/guide/contexts).** Open a connection when an action first reads it, not while defining the command. Keep credentials and other runtime values out of generated files.
+<include lang="ts">../../../examples/modules/format.ts</include>
 
-## What the build prepares
+## Measure what users run
 
-By default, `crust build` checks the assembled definitions and runs [Extension build hooks](/docs/modules/crust#extension-artifacts). The `Commands` tree shows where definitions came from. `Generated` shows which Extensions wrote files. Neither tells you when an action runs.
+Time the [built CLI](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) directly. Running through `npm run` also measures the package manager. Measure the command you changed and a frequently used command before and after the change. Keep the runtime and inputs the same. Use a local fixture if network latency would hide the difference.
 
-| Feature                                              | Node.js package  | Bun package     | Standalone binary        |
-| ---------------------------------------------------- | ---------------- | --------------- | ------------------------ |
-| Definition checks at build time                      | Default          | Default         | Default                  |
-| Per-bundle V8 cache                                  | Eligible bundles | No              | No                       |
-| Bun bytecode                                         | No               | Opt in          | Default for Bun binaries |
-| Reuse shipped completion scripts and search catalogs | No               | Eligible builds | No                       |
-
-[Completion](/docs/modules/completion) and [search](/docs/modules/extensions/search#built-clis) can reuse files for the entry app in a validated Bun runtime package without bundler plugins. Keep the first app to call `.execute()` and its definitions stable between build and launch. Other apps and targets render or search live. Dynamic completion callbacks still run when the user presses Tab.
-
-`--no-validate` also skips build hooks. Don't use it as a startup optimization: it can leave a [file-backed OpenAPI CLI](/docs/modules/openapi#the-spec) without its operation data.
-
-## Compare the whole distribution
-
-Check the installed files, not just the largest JavaScript file. Count the contents of `.crust/root/` for a runtime package, or the executable and its adjacent data directories for a direct download. Don't count `.crust/artifacts/` a second time. Measure user cache space separately from download size.
-
-If you [keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external), `.crust/root/package.json` lists them, but the bundle doesn't contain their code. Measure a clean install including transitive dependencies and report the packed tarball size separately. Moving a dependency out of the bundle can shrink the tarball without shrinking the install.
-
-[Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode) adds a launcher, bytecode and a fallback bundle. A matching Bun version and revision can use the bytecode; other installations use the fallback. Measure both paths before accepting the extra size. Standalone binaries embed their runtime, trading a larger download for no separate runtime installation.
-
-For a reproducible cross-library example, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured) and [recorded results](https://github.com/chenxin-yan/crust/blob/main/benchmarks/results.md). Check the revision and runtime versions in the results before comparing them with your own CLI.
+For repeatable measurements, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

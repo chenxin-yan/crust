@@ -18,6 +18,8 @@ npm install crustjs
 
 Register Extensions on the root builder. Built-in flag handlers and error renderers (including `help()` and `json()`) are order-independent, while [hooks](/docs/guide/extensions#hooks) and [contributed documentation sections](/docs/api/types#extensionsectioncontribution) follow `.extend()` order, except that `postRun` hooks run in reverse. Types and naming constraints are part of the [Extension contract](/docs/api/types#extension-types).
 
+To add a flag that takes over the command, see [how to implement `--preview`](/docs/guide/extensions#write-your-own).
+
 ## Exports
 
 All 15 runtime exports from `crustjs/extensions`, plus `prompts()` from `crustjs/extensions/prompts`; the [module entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts) also exports option, model, and extension types. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.

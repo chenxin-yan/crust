@@ -1,8 +1,10 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, useLocation } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { Link } from "fumadocs-core/link";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import { TypeTable } from "fumadocs-ui/components/type-table";
+import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
 	DocsBody,
@@ -12,6 +14,7 @@ import {
 	MarkdownCopyButton,
 	ViewOptionsPopover,
 } from "fumadocs-ui/layouts/docs/page";
+import { getLayoutTabs, isLayoutTabActive } from "fumadocs-ui/layouts/shared";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
 
@@ -118,11 +121,35 @@ function Content({
 	);
 }
 
+function SectionLinks() {
+	const { full } = useTreeContext();
+	const pathname = useLocation({ select: (location) => location.pathname });
+	return (
+		<nav aria-label="Documentation sections" className="flex gap-6 border-b px-2 text-sm">
+			{getLayoutTabs(full).map((tab) => (
+				<Link
+					key={tab.url}
+					href={tab.url}
+					aria-current={isLayoutTabActive(tab, pathname) ? "true" : undefined}
+					className="-mb-px border-b-2 border-transparent py-2 text-fd-muted-foreground hover:text-fd-foreground aria-[current]:border-fd-primary aria-[current]:text-fd-foreground"
+				>
+					{tab.title}
+				</Link>
+			))}
+		</nav>
+	);
+}
+
 function Page() {
 	const data = useFumadocsLoader(Route.useLoaderData());
 
 	return (
-		<DocsLayout {...baseOptions} tree={data.pageTree}>
+		<DocsLayout
+			{...baseOptions}
+			tree={data.pageTree}
+			tabs={false}
+			sidebar={{ banner: <SectionLinks /> }}
+		>
 			<Suspense>
 				<Content url={data.url} path={data.path} meta={data.meta} />
 			</Suspense>

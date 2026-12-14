@@ -216,7 +216,7 @@
 	flex-shrink: 0;
 }
 .fn-code-body {
-	padding: 12px 10px 12px 0; /* Fira Code is 0.615em/col: the 59-col line needs 436px of the 484px pane */
+	padding: 12px 10px 12px 0;
 	font-family: "Fira Code", monospace;
 	font-size: 12px;
 	line-height: 1.65;
@@ -325,6 +325,12 @@
 	box-shadow: 0 0 8px rgba(255, 106, 16, 0.5);
 }
 
+.fn-module-heading {
+	margin: 28px 0 0;
+	font-size: 18px;
+	font-weight: 600;
+}
+
 /* Module row */
 .fn-module-row {
 	display: flex;
@@ -367,7 +373,6 @@
 /* Hero layout */
 .fn-hero-grid {
 	display: grid;
-	/* The code panel gets the larger share: its 59-column line needs ~440px at 12px Fira Code. */
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
 	gap: 48px;
 	align-items: stretch;

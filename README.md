@@ -77,7 +77,7 @@ import { Crust } from "crustjs";
 import { help, json } from "crustjs/extensions";
 ```
 
-See [all framework modules](https://crustjs.com/docs/modules) or [upgrade from 0.8](https://crustjs.com/docs/migration).
+See [all framework modules](https://crustjs.com/docs/modules).
 
 ## Packages
 

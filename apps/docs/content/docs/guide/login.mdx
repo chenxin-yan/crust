@@ -1,5 +1,5 @@
 ---
-title: Add login to your CLI
+title: Adding authentication
 description: Sign users in from a terminal with a browser or a device code, using @crustjs/auth.
 ---
 
@@ -14,6 +14,16 @@ Register your CLI with your authorization server as a **public client**, with re
 <include lang="ts" meta='title="auth.ts"'>
   ../../../examples/guide/login.ts
 </include>
+
+With these commands registered on `acme`, check which credential the CLI will use without printing the token:
+
+```sh
+$ acme login
+$ acme status
+Signed in (login)
+$ ACME_TOKEN=example acme status
+Signed in (env)
+```
 
 What they do:
 

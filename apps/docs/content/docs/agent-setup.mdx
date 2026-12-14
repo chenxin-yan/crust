@@ -1,0 +1,50 @@
+---
+title: AI agent setup
+description: Install version-matched guidance for building a CLI or using a standalone Crust library.
+---
+
+Crust packages include instructions and examples for coding agents. Install the skills in your project so your agent can use the APIs shipped with your dependencies.
+
+If you want agents to **run** your CLI instead, see [Building CLIs for agents](/docs/guide/agents) or [generate skills from your commands](/docs/modules/skills).
+
+## Install Crust skills
+
+### From installed dependencies
+
+Install the packages your project uses, then preview the [skills CLI's sync plan](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync) from the project root. Review the sources before accepting agent instructions.
+
+```sh
+npx skills sync --dry-run
+npx skills sync
+```
+
+Sync links the skills bundled with installed direct dependencies into the project. Installing a package alone doesn't modify an agent directory. A project using `@crustjs/prompts` with another framework can use `crust-prompts` without installing `crustjs`. A transitive dependency on `@crustjs/style` doesn't select `crust-style` by itself.
+
+Commit `skills-lock.json` if you want reproducible team installs. After changing dependencies, run sync again. In CI, install dependencies before `npx skills sync --frozen-lockfile -y` so the command restores skills without waiting for a prompt.
+
+### From GitHub
+
+To explore a library before installing it, list the skills in the repository and select one:
+
+```sh
+npx skills add chenxin-yan/crust --list
+npx skills add chenxin-yan/crust --skill crust-prompts
+```
+
+This reads repository content, which can differ from a release. Use one installer per skill: an explicit repository install takes precedence over sync. The `crust skills install` command manages the build CLI's own packaged skills, not your project's dependencies.
+
+## Available skills
+
+| Skill          | Use it to                                                                    | Provided by                                 |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
+| `crustjs`      | Write and test commands, Contexts, and Extensions                            | `crustjs`                                   |
+| `crust`        | Choose commands and flags for building and publishing                        | `@crustjs/cli`                              |
+| `crust-<name>` | Work with one library or integration, such as `crust-prompts` or `crust-mcp` | The corresponding `@crustjs/<name>` package |
+
+## Access documentation
+
+- **Find a topic:** Open the <a href="/llms.txt">documentation index</a>.
+- **Read one page:** Append `.md` to its URL, for example <a href="/docs/guide/commands.md">Commands in Markdown</a>.
+- **Read everything:** The <a href="/llms-full.txt">full documentation</a> includes every page in one file.
+
+Some agents respect `robots.txt` and won't fetch these files. Share the HTML page URL instead, or use **Copy Markdown** on the page and paste the text into your agent.

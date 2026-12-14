@@ -1,6 +1,6 @@
 import { Crust } from "crustjs";
 
-const convert = new Crust("convert")
+const app = new Crust("convert")
 	// [!code highlight:2]
 	.args({ name: "input", type: "string", required: true })
 	.flags({ to: { type: "string", default: "html" } })
@@ -10,4 +10,4 @@ const convert = new Crust("convert")
 		//                                          ^?
 	});
 
-await convert.execute();
+await app.execute();

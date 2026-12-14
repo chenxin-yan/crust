@@ -1,9 +1,9 @@
 import { Crust } from "crustjs";
-import { json, schema, search } from "crustjs/extensions";
+import { json, schema } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
 	// [!code highlight]
-	.extend(json(), schema(), search())
+	.extend(json(), schema())
 	.command("deploy", (command) =>
 		command
 			.args({ name: "env", type: "string", required: true })

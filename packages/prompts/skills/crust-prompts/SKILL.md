@@ -5,7 +5,7 @@ description: Add or test interactive questions with @crustjs/prompts in any CLI,
 
 # Ask only for missing input
 
-Check the installed `@crustjs/prompts` declarations. If that version lacks `@crustjs/prompts/testing`, keep the existing harness rather than upgrading the project to match these examples. Use the host CLI's existing action and option parser. No framework or new command tree is needed.
+Check the installed `@crustjs/prompts` declarations. Use the host CLI's existing action and option parser. No framework or new command tree is needed.
 
 1. Decide what counts as an answer. Pass an already supplied string as `initial` to `input` to skip interaction but still validate. A `default` is different: it offers an answer on a terminal **and accepts it unattended**. Avoid parser defaults that hide whether the user supplied a value.
 2. For free text, throw a useful message from `validate` or use a Standard Schema to parse and transform. Choose one. Both also check skipped answers. For secrets, use `password` and keep the result out of transcripts and errors.

@@ -27,19 +27,23 @@ function packageGroup({
 }
 
 /** Only public module metadata reaches the browser, in sidebar order. */
-export const MODULE_PAGES = modulesMeta.pages.filter(isModuleSlug).map((slug) => {
-	const entry = MODULES[slug];
-	if (typeof entry === "string") {
-		return {
-			slug,
-			name: `${PACKAGES.core.name}/${slug}`,
-			version: PACKAGES.core.version,
-			description: entry,
-			group: "module" as const,
-		};
+export const MODULE_PAGES = modulesMeta.pages.flatMap((slug, index, pages) => {
+	if (!isModuleSlug(slug)) {
+		return [];
 	}
-	const { name, version, description } = entry;
-	return { slug, name, version, description, group: packageGroup(entry) };
+	const heading = pages[index - 1]?.match(/^---(.+)---$/)?.[1];
+	const entry = MODULES[slug];
+	const pkg = typeof entry === "string" ? PACKAGES.core : entry;
+	return [
+		{
+			slug,
+			heading,
+			name: typeof entry === "string" ? `${pkg.name}/${slug}` : pkg.name,
+			version: pkg.version,
+			description: typeof entry === "string" ? entry : pkg.description,
+			group: typeof entry === "string" ? ("module" as const) : packageGroup(pkg),
+		},
+	];
 });
 
 type SourceFile = Parameters<typeof replaceSource>[0];

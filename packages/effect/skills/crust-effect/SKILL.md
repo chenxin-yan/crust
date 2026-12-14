@@ -5,7 +5,7 @@ description: Author Crust actions with @crustjs/effect. Use when bridging Contex
 
 # Put Effect inside the command
 
-Check installed declarations and peer ranges for `@crustjs/effect`, the framework and `effect`. These examples use `crustjs` and Effect 4. Keep older framework imports unless migrating. Resolve one copy of each peer in the app and integration so service identities agree.
+Check installed declarations and peer ranges for `@crustjs/effect`, the framework and `effect`. Resolve one copy of each peer in the app and integration so service identities agree.
 
 Wrap the action in `handler` from `@crustjs/effect`, not an Extension. Place it inline in `.action()` to infer inputs and available services. Return an Effect or use a generator. Let Crust run it with the invocation signal and render the result.
 

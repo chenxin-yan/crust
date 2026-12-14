@@ -1,11 +1,11 @@
 ---
 name: crustjs
-description: Author, test, package or explicitly migrate a Crust CLI (crustjs or legacy @crustjs/core). Use for typed commands, Contexts, Extensions, output, configuration and generated commands. For build tool flags, use the separate crust operating skill or the installed command's help.
+description: Build, test and package TypeScript CLIs with crustjs. Use for typed commands, Contexts, Extensions, output, configuration and generated commands. For build tool flags, use the separate crust operating skill or the installed command's help.
 ---
 
 # Work on the application, not the build tool
 
-Check the target workspace's manifest, resolved packages, public exports and declarations before choosing imports. These examples target `crustjs` 0.9. Standalone libraries and integrations version separately. If the app uses `@crustjs/core`, keep its current imports and behavior for ordinary edits. Only for a requested upgrade, follow [Migrate a pre-0.9 app](references/migration.md).
+Check the target workspace's manifest, resolved packages, public exports and declarations before choosing imports. Standalone libraries and integrations version separately.
 
 ## Start with the command contract
 

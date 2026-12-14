@@ -36,6 +36,17 @@ const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
 		},
 	);
 
+it("the landing command prints the file size as text or JSON without extra output", async () => {
+	const cli = fileURLToPath(new URL("../examples/landing/size.ts", import.meta.url));
+	const bytes = (await readFile(cli)).length;
+	for (const args of [[], ["--json"]]) {
+		const result = spawnSync("bun", [cli, cli, ...args], { encoding: "utf8", timeout: 5000 });
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toBe(args.length ? JSON.stringify({ bytes }) + "\n" : `${bytes} bytes\n`);
+	}
+});
+
 it("the disposable Context example cleans up after success and failure", async () => {
 	for (const fail of [false, true]) {
 		const app = new Crust("work").provide(database()).action(async ({ ctx, stdout }) => {
