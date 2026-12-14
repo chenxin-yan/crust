@@ -8,8 +8,6 @@ const api = defineApi({
 	baseUrl: "https://api.acme.example",
 });
 
-const app = new Crust("acme")
-	.extend(json(), api.extension)
-	.add(...api.commands);
+const app = new Crust("acme").extend(json(), api.extension).add(...api.commands);
 
 await app.execute();

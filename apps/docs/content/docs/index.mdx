@@ -19,17 +19,18 @@ Using a coding agent? [Set up your agent](/docs/agent-setup) with guidance for t
 
 ## Quick example
 
-Save this `greet` command as `src/cli.ts`. It has a defaulted positional, a `--shout`/`-s` boolean flag, a `wave` subcommand, and `--help` wired by the help Extension. For installation and project setup, start with [Quick start](/docs/quick-start).
+Save this command as `src/cli.ts`. It prints a file's size as text by default. With [`--json`](/docs/modules/extensions/json), Crust prints the return value instead. See [Quick start](/docs/quick-start) for project setup.
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
-  ../../examples/landing/greet.ts
+  ../../examples/landing/size.ts
 </include>
 
 ```sh
-$ bun run src/cli.ts Ada --shout
-HELLO, ADA!
-$ bun run src/cli.ts wave
-👋
+$ printf hello > message.txt
+$ bun run src/cli.ts message.txt
+5 bytes
+$ bun run src/cli.ts message.txt --json
+{"bytes":5}
 ```
 
 ## Capabilities

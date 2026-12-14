@@ -11,9 +11,5 @@
     "targets": [
       "bun-linux-x64"
     ]
-  },
-  "scripts": {
-    "build": "crust build",
-    "release": "crust build && crust publish"
   }
 }

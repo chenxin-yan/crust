@@ -15,6 +15,16 @@ Register your CLI with your authorization server as a **public client**, with re
   ../../../examples/guide/login.ts
 </include>
 
+With these commands registered on `acme`, check which credential the CLI will use without printing the token:
+
+```sh
+$ acme login
+$ acme status
+Signed in (login)
+$ ACME_TOKEN=example acme status
+Signed in (env)
+```
+
 What they do:
 
 1. `createAuth()` validates settings up front with no network or file I/O. `apiOrigins` restricts which hosts receive a token—both the stored login and `ACME_TOKEN`; declare them in code.
