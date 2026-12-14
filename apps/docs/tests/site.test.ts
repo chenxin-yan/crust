@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { globSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { remarkNpm } from "fumadocs-core/mdx-plugins";
+import { flattenTree } from "fumadocs-core/page-tree";
+import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { VFile } from "vfile";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -19,15 +21,16 @@ vi.mock("virtual:landing-twoslash", () => ({ default: {} }));
 // Keep Fumadocs URL generation real without compiling every MDX page.
 vi.mock("../src/lib/collections", () => ({
 	docs: {
-		toFumadocsSource: () => ({
-			files: globSync("**/*.mdx", {
-				cwd: fileURLToPath(new URL("../content/docs", import.meta.url)),
-			}).map((path) => ({
-				type: "page",
-				path,
-				data: { title: path, getText: async () => `body of ${path}` },
-			})),
-		}),
+		toFumadocsSource: () => {
+			const cwd = fileURLToPath(new URL("../content/docs", import.meta.url));
+			return {
+				files: globSync(["**/*.mdx", "**/meta.json"], { cwd }).map((path) =>
+					path.endsWith(".json")
+						? { type: "meta", path, data: JSON.parse(readFileSync(join(cwd, path), "utf8")) }
+						: { type: "page", path, data: { title: path, getText: async () => `body of ${path}` } },
+				),
+			};
+		},
 	},
 }));
 
@@ -59,6 +62,18 @@ it("checks rendered pages and fragments with or without a trailing slash", async
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
 	}
+});
+
+it("makes every docs page reachable from a section tab or its sidebar", () => {
+	const tabs = getLayoutTabs(source.getPageTree());
+	expect(tabs.map((tab) => tab.url)).toEqual(["/docs/guide", "/docs/modules", "/docs/api"]);
+	const linked = tabs.flatMap((tab) =>
+		flattenTree(tab.$folder ? [tab.$folder] : []).map((page) => page.url),
+	);
+	const pages = source.getPages().map((page) => page.url);
+	linked.sort();
+	pages.sort();
+	expect(linked).toEqual(pages);
 });
 
 it("sitemap lists each Fumadocs page once, including the docs index", async () => {

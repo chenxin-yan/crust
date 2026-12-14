@@ -52,13 +52,25 @@
 	--color-fd-primary: #933700;
 	--color-fd-accent-foreground: #6f2b00;
 
-	[data-state] > a[data-active="false"]:not(:hover) {
-		color: var(--color-fd-foreground);
-	}
-
-	[data-state] > a[data-active],
-	a[data-active="true"] {
+	p:has(> .fd-page-tree-item-name) {
+		margin-block: 1rem 0.125rem;
+		font-size: 0.8125rem;
 		font-weight: 600;
+
+		&:first-child {
+			margin-block-start: 0;
+		}
+	}
+}
+
+#nd-sidebar {
+	background-color: color-mix(in srgb, var(--color-fd-background) 62%, var(--color-fd-card));
+
+	@media (pointer: fine) {
+		a[data-active] {
+			padding-block: 0.375rem;
+			border-radius: 0.375rem;
+		}
 	}
 }
 
@@ -67,13 +79,7 @@
 	--color-fd-secondary: #241f1b;
 	--color-fd-muted-foreground: #bbaa9a;
 	--color-fd-primary: #ff7420;
-	--color-fd-accent-foreground: #ffb848;
-}
-
-@media (pointer: fine) {
-	#nd-sidebar a[data-active] {
-		padding-block: 0.3125rem;
-	}
+	--color-fd-accent-foreground: inherit;
 }
 
 html,

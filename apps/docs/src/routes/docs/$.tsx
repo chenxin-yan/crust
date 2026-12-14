@@ -1,10 +1,10 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, useLocation } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { Link } from "fumadocs-core/link";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
-import { SidebarSeparator, useFolderDepth } from "fumadocs-ui/components/sidebar/base";
-import type { SidebarPageTreeComponents } from "fumadocs-ui/components/sidebar/page-tree";
 import { TypeTable } from "fumadocs-ui/components/type-table";
+import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
 	DocsBody,
@@ -14,6 +14,7 @@ import {
 	MarkdownCopyButton,
 	ViewOptionsPopover,
 } from "fumadocs-ui/layouts/docs/page";
+import { getLayoutTabs, isLayoutTabActive } from "fumadocs-ui/layouts/shared";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
 
@@ -120,22 +121,24 @@ function Content({
 	);
 }
 
-const SidebarSection: SidebarPageTreeComponents["Separator"] = ({ item }) => {
-	const depth = useFolderDepth();
+function SectionLinks() {
+	const { full } = useTreeContext();
+	const pathname = useLocation({ select: (location) => location.pathname });
 	return (
-		<SidebarSeparator
-			className={
-				depth === 0
-					? "mt-4 mb-0.5 text-[0.8125rem] leading-4.5 font-[650] first:mt-0"
-					: "mt-3.5 text-xs leading-4.5 font-semibold tracking-[0.018em] text-fd-muted-foreground/90 first:mt-2"
-			}
-			style={{ paddingInlineStart: `calc(${2 + 3 * depth} * var(--spacing))` }}
-		>
-			{item.icon}
-			{item.name}
-		</SidebarSeparator>
+		<nav aria-label="Documentation sections" className="flex gap-6 border-b px-2 text-sm">
+			{getLayoutTabs(full).map((tab) => (
+				<Link
+					key={tab.url}
+					href={tab.url}
+					aria-current={isLayoutTabActive(tab, pathname) ? "true" : undefined}
+					className="-mb-px border-b-2 border-transparent py-2 text-fd-muted-foreground hover:text-fd-foreground aria-[current]:border-fd-primary aria-[current]:text-fd-foreground"
+				>
+					{tab.title}
+				</Link>
+			))}
+		</nav>
 	);
-};
+}
 
 function Page() {
 	const data = useFumadocsLoader(Route.useLoaderData());
@@ -144,7 +147,8 @@ function Page() {
 		<DocsLayout
 			{...baseOptions}
 			tree={data.pageTree}
-			sidebar={{ components: { Separator: SidebarSection } }}
+			tabs={false}
+			sidebar={{ banner: <SectionLinks /> }}
 		>
 			<Suspense>
 				<Content url={data.url} path={data.path} meta={data.meta} />

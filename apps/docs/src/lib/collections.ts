@@ -23,7 +23,7 @@ export function packagePageSchema({ path }: { path: string }) {
 }
 
 // The browser runs this whole module to render a page, so it holds only the collection and its
-// schema; the loader and its server-only plugins are in source.ts.
+// schema; the loader is in source.ts.
 export const docs = defineDocs({
 	dir: "content/docs",
 	docs: {

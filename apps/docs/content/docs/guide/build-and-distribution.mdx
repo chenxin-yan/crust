@@ -139,7 +139,7 @@ The launcher loads bytecode when the user's Bun version and revision match the c
 
 ### Choose an artifact to ship
 
-See [Performance](/docs/guide/performance) to compare startup, generated files and download size for your CLI.
+See [Performance](/docs/guide/performance) for ways to reduce startup work and measure the built CLI.
 
 A binary installed from the root npm package runs through the Node.js launcher (`root/bin/my-cli.js`), which finds the matching platform package (skipping any whose `package.json` names a different package or version than pinned) and replaces itself with the binary (adding ~20 ms of Node.js startup on Linux x64).
 

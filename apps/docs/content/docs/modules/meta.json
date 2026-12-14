@@ -1,7 +1,8 @@
 {
   "title": "Modules",
-  "icon": "Blocks",
+  "root": true,
   "pages": [
+    "index",
     "---Framework---",
     "core",
     "extensions",

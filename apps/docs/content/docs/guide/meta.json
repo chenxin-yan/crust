@@ -1,7 +1,12 @@
 {
   "title": "Guide",
-  "icon": "Book",
+  "root": true,
+  "pagesIndex": "index",
   "pages": [
+    "---Getting Started---",
+    "../index",
+    "../quick-start",
+    "../agent-setup",
     "---Fundamentals---",
     "commands",
     "arguments-and-flags",
@@ -13,12 +18,12 @@
     "terminal-io",
     "error-handling",
     "testing",
+    "performance",
     "---Recipes---",
     "agents",
     "login",
     "---Distribution---",
     "runtime-support",
-    "build-and-distribution",
-    "performance"
+    "build-and-distribution"
   ]
 }

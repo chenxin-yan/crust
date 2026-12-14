@@ -1,12 +1,10 @@
 import { llms, loader } from "fumadocs-core/source";
-import { lucideIconsPlugin } from "fumadocs-core/source/lucide-icons";
 
 import { docs } from "@/lib/collections";
 
 export const source = loader({
 	source: docs.toFumadocsSource(),
 	baseUrl: "/docs",
-	plugins: [lucideIconsPlugin()],
 });
 
 /** Serves `/llms.txt`, `/llms-full.txt` and each page's Markdown at `<page url>.md`. */
