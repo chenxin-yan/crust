@@ -61,7 +61,8 @@ describe("defineContext()", () => {
 		).toEqual([]);
 
 		// Open closures compile; the consuming availability check rejects them at .provide().
-		expect(() => new Crust("missing").provide(dynamic())).toThrow(
+		const independent = defineContext("independent").setup(() => 1);
+		expect(() => new Crust("missing").provide(independent(), dynamic())).toThrow(
 			'No provider for Context "config"',
 		);
 		await unwrap(
@@ -167,6 +168,20 @@ describe("Crust .provide()", () => {
 
 		expect(builtNames).toEqual(["session", "user"]);
 		expect(seen).toEqual(["user(session)"]);
+	});
+
+	it("keeps a provider's flags private to its branch even after a failed registration", async () => {
+		const port = defineContext("server")
+			.flags({ port: { type: "number" } })
+			.setup(() => 1);
+		const base = new Crust("cli").flags({ verbose: { type: "boolean" } });
+		const conflict = defineContext("logger")
+			.flags({ verbose: { type: "boolean" } })
+			.setup(() => 2);
+		expect(() => base.provide(port(), conflict())).toThrow("collides");
+		const withPort = base.provide(port());
+		expect(Object.keys((await withPort.snapshot()).flags)).toEqual(["verbose", "port"]);
+		expect(Object.keys((await base.snapshot()).flags)).toEqual(["verbose"]);
 	});
 
 	it("throws DEFINITION when .provide() owns a colliding flag", () => {

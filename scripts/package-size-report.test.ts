@@ -39,8 +39,9 @@ function writeFakeCore(root: string, pad: number) {
 	const padding = JSON.stringify(Array.from({ length: pad }, (_, i) => i * 7919));
 	writeFileSync(
 		join(pkgDir, "dist", "index.js"),
-		`export class Crust { flags() { return this; } action() { return this; } async execute() {} }
+		`export class Crust { flags() { return this; } provide() { return this; } action() { return this; } async execute() {} }
 export const defineFlag = (name, spec) => ({ name, ...spec });
+export const defineContext = () => ({ setup: (setup) => setup });
 export class CrustError extends Error { hint = ${padding}; }
 `,
 	);
@@ -88,7 +89,7 @@ describe("compare", () => {
 	it("matches migrated entries and consumers, including the split harness and layout imports", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
 		const framework = {
-			".": "Crust CrustError defineFlag",
+			".": "Crust CrustError defineFlag defineContext",
 			"./tooling": "buildCommandDocumentation",
 			"./completion": "completion",
 			"./config": "defineConfig",
@@ -189,14 +190,15 @@ describe("compare", () => {
 				{ name: "`@crustjs/core/tooling`", base: sized, pr: sized },
 				{ name: "`@fixture/gone`", base: sized },
 				{ name: "`@crustjs/core` cli fixture", base: sized, pr: sized },
+				{ name: "`@crustjs/core` context fixture", base: sized, pr: sized },
 				{ name: "`@crustjs/core` error-only fixture", base: sized, pr: sized },
 				{ name: "`@crustjs/core` tooling-docs fixture", base: sized, pr: sized },
 			],
 		});
-		// Five rows have both sizes, the one only the base has does not; the head's padding is
+		// Six rows have both sizes, the one only the base has does not; the head's padding is
 		// in the head's bundles alone.
 		const paired = area.rows.filter((row) => row.base !== undefined && row.pr !== undefined);
-		expect(paired).toHaveLength(5);
+		expect(paired).toHaveLength(6);
 		expect(paired.filter(({ base: before = 0, pr = 0 }) => pr > before + 1000)).toHaveLength(4);
 	});
 });
