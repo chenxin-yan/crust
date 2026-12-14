@@ -1,6 +1,6 @@
 # @crustjs/style
 
-Terminal styling, colors, hyperlinks, and ANSI-aware text layout
+Terminal styling, colors, and hyperlinks
 
 ## Install
 

@@ -1,4 +1,4 @@
-import { stringWidth } from "@crustjs/style";
+import { stringWidth } from "@crustjs/format";
 import {
 	getTerminalIO,
 	getTerminalSignal,

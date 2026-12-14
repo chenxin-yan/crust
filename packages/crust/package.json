@@ -68,6 +68,7 @@
 	"dependencies": {
 		"@crustjs/completion": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
+		"@crustjs/format": "workspace:*",
 		"@crustjs/man": "workspace:*",
 		"@crustjs/skills": "workspace:*",
 		"@crustjs/style": "workspace:*",

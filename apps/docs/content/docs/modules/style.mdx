@@ -2,7 +2,7 @@
 title: "Style"
 ---
 
-`@crustjs/style` exports ANSI-aware style functions, dynamic colors, hyperlinks, and text layout helpers. Default exports check terminal capabilities on each call; `createStyle()` and `createPlainStyle()` create instances with fixed settings.
+`@crustjs/style` exports ANSI-aware style functions, dynamic colors, and hyperlinks. Default exports check terminal capabilities on each call; `createStyle()` and `createPlainStyle()` create instances with fixed settings.
 
 ## Install
 
@@ -97,11 +97,7 @@ link(style.underline("Crust"), "https://crustjs.com", { id: "docs" });
 
 Links emit OSC 8 sequences whenever modifiers are enabled (unaffected by `NO_COLOR`) and otherwise return the label. URLs must be printable ASCII without spaces, validated even when emission is off (`TypeError`).
 
-## Layout
-
-<include lang="ts">../../../examples/modules/style.ts#layout</include>
-
-`padStart`, `padEnd`, `center`, and `stringWidth` measure visible terminal columns rather than ANSI bytes (Bun targets use `Bun.stringWidth` without bundling the JavaScript fallback; Node uses Unicode East Asian Width for base characters and may differ for uncommon grapheme clusters). `table()` uses headers for its column count, supports per-column alignment and readonly inputs, and draws Markdown-style `|` borders by default (`{ border: false }` separates columns with two spaces and no trailing whitespace).
+For tables, wrapping, truncation, padding, and visible width, use [`@crustjs/format`](/docs/modules/format).
 
 ## Reference
 

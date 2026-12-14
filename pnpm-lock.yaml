@@ -312,6 +312,9 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../../packages/extensions
+      '@crustjs/format':
+        specifier: workspace:*
+        version: link:../../packages/format
       '@crustjs/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -531,6 +534,9 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../extensions
+      '@crustjs/format':
+        specifier: workspace:*
+        version: link:../format
       '@crustjs/man':
         specifier: workspace:*
         version: link:../man
@@ -618,6 +624,9 @@ importers:
 
   packages/extensions:
     dependencies:
+      '@crustjs/format':
+        specifier: workspace:^
+        version: link:../format
       '@crustjs/prompts':
         specifier: workspace:^
         version: link:../prompts
@@ -640,6 +649,16 @@ importers:
       '@crustjs/testing':
         specifier: workspace:*
         version: link:../testing
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
+
+  packages/format:
+    dependencies:
+      typescript:
+        specifier: '>=5.9.0'
+        version: 7.0.2
+    devDependencies:
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.0.2)(vitest@5.1.2)(yaml@2.9.1)
@@ -721,6 +740,9 @@ importers:
 
   packages/progress:
     dependencies:
+      '@crustjs/format':
+        specifier: workspace:^
+        version: link:../format
       '@crustjs/style':
         specifier: workspace:^
         version: link:../style
@@ -740,6 +762,9 @@ importers:
 
   packages/prompts:
     dependencies:
+      '@crustjs/format':
+        specifier: workspace:^
+        version: link:../format
       '@crustjs/style':
         specifier: workspace:^
         version: link:../style
@@ -890,6 +915,9 @@ importers:
       '@crustjs/extensions':
         specifier: workspace:*
         version: link:../packages/extensions
+      '@crustjs/format':
+        specifier: workspace:*
+        version: link:../packages/format
       '@crustjs/man':
         specifier: workspace:*
         version: link:../packages/man

@@ -17,7 +17,7 @@ Write data on stdout and messages for people on stderr, so `app | jq` and `app >
 
 ## Ask about the terminal
 
-`stdout.isTTY` says whether stdout is a terminal, and `stdout.columns` gives its width, or `undefined` when it has none, such as a pipe or a file. Print a table for a person and tab-separated values for a script:
+`stdout.isTTY` says whether stdout is a terminal, and `stdout.columns` gives its width, or `undefined` when it has none, such as a pipe or a file. Print a [table](/docs/modules/format) for a person and tab-separated values for a script:
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
 

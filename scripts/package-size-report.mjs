@@ -61,7 +61,7 @@ const consumerFixtures = {
 		{ name: "telemetry", file: "extensions-telemetry.mjs" },
 	],
 	"@crustjs/store": [{ name: "one-field", file: "store-one-field.mjs" }],
-	"@crustjs/style": [{ name: "string-width", file: "style-string-width.mjs" }],
+	"@crustjs/format": [{ name: "string-width", file: "style-string-width.mjs" }],
 };
 
 /** @type {(dir: string) => PackageManifest} */

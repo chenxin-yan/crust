@@ -34,7 +34,7 @@ beforeAll(() => {
 	mkdirSync(join(scope, "extensions"), { recursive: true });
 	cpSync(join(extensionsPkg, "package.json"), join(scope, "extensions/package.json"));
 	cpSync(join(extensionsPkg, "dist"), join(scope, "extensions/dist"), { recursive: true });
-	for (const name of ["core", "style", "utils", "prompts", "store"]) {
+	for (const name of ["core", "format", "style", "utils", "prompts", "store"]) {
 		symlinkSync(resolve(repoRoot, "packages", name), join(scope, name));
 	}
 	writeFileSync(join(fixtureDir, "package.json"), JSON.stringify({ type: "module" }));

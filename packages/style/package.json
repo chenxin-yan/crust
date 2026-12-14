@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/style",
 	"version": "0.6.1",
-	"description": "Terminal styling, colors, hyperlinks, and ANSI-aware text layout",
+	"description": "Terminal styling, colors, and hyperlinks",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -25,13 +25,11 @@
 		"typescript"
 	],
 	"files": [
-		"dist",
-		"UNICODE-LICENSE.txt"
+		"dist"
 	],
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
-			"bun": "./dist/bun/index.js",
 			"import": "./dist/index.js"
 		}
 	},
@@ -41,7 +39,6 @@
 	"scripts": {
 		"build": "vp run build:task",
 		"dev": "vp pack --watch",
-		"generate:width": "node scripts/generate-width.ts",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task",
 		"prepack": "cp ../../LICENSE LICENSE",

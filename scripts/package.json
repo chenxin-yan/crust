@@ -17,6 +17,7 @@
 		"@crustjs/effect": "workspace:*",
 		"@crustjs/env": "workspace:*",
 		"@crustjs/extensions": "workspace:*",
+		"@crustjs/format": "workspace:*",
 		"@crustjs/man": "workspace:*",
 		"@crustjs/mcp": "workspace:*",
 		"@crustjs/openapi": "workspace:*",

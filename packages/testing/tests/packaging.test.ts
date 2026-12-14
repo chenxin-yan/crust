@@ -53,7 +53,7 @@ console.log("packed-prompts-ok");
 `;
 
 let workRoot: string;
-const standalone = ["utils", "style", "prompts"];
+const standalone = ["utils", "style", "format", "prompts"];
 const framework = [...standalone, "core", "testing"];
 const tarballs = new Map<string, string>();
 

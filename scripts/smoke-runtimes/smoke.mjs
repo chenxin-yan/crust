@@ -11,6 +11,7 @@ import { isInGitRepo } from "@crustjs/create";
 import { handler } from "@crustjs/effect";
 import { defineEnv } from "@crustjs/env";
 import { help } from "@crustjs/extensions";
+import { padEnd, stringWidth, table, truncate, wrap } from "@crustjs/format";
 import { man } from "@crustjs/man";
 import { createMcpServer } from "@crustjs/mcp";
 import { defineApi } from "@crustjs/openapi";
@@ -18,7 +19,7 @@ import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { loadPackagedSkills } from "@crustjs/skills";
 import { createStore } from "@crustjs/store";
-import { createStyle, fg, padEnd, stringWidth, table } from "@crustjs/style";
+import { createStyle, fg } from "@crustjs/style";
 import { captureExecute } from "@crustjs/testing";
 
 const roots = {
@@ -30,6 +31,7 @@ const roots = {
 	effect: handler,
 	env: defineEnv,
 	extensions: help,
+	format: table,
 	man,
 	mcp: createMcpServer,
 	openapi: defineApi,
@@ -62,10 +64,12 @@ for (const [input, width] of [
 	assert.equal(stringWidth(input), width);
 	assert.equal(padEnd(input, 4), input + " ".repeat(4 - width));
 	assert.equal(
-		table(["Text"], [[input]]),
+		table([{ Text: input }], { columns: ["Text"], border: true }),
 		`| Text |\n|------|\n| ${input}${" ".repeat(5 - width)}|`,
 	);
 }
+assert.equal(wrap("a 界", 2), "a\n界");
+assert.equal(truncate("👩‍💻xyz", 3), "👩‍💻…");
 // Route through the mode-forced instance: bare `fg` degrades on non-TTY stdout.
 assert(
 	style.fg("#ff0000")("x") === "\u001b[38;2;255;0;0mx\u001b[39m",

@@ -16,6 +16,7 @@
     "testing",
     "auth",
     "create",
+    "format",
     "progress",
     "prompts",
     "store",
