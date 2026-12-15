@@ -7,6 +7,7 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
+import { i18n, localizedPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
@@ -52,6 +53,7 @@ export default defineConfig(({ mode }) => ({
 					tailwindcss(),
 					cloudflare({ viteEnvironment: { name: "ssr" } }),
 					tanstackStart({
+						pages: i18n.languages.map((lang) => ({ path: localizedPath("/", lang) })),
 						prerender: {
 							enabled: true,
 							// Leave text and Markdown to the Worker. The HTML crawler appends a slash.

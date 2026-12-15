@@ -1,0 +1,49 @@
+---
+title: ¿Quisiste decir…?
+description: Sugiere el comando o la flag correctos cuando un nombre está mal escrito.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/did-you-mean.ts
+</include>
+
+```sh
+$ my-cli deply
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit code: 2
+
+$ my-cli deploy --forse
+Error: Unknown flag "--forse". Did you mean "--force"?
+# exit code: 2
+```
+
+`didYouMean()` añade una sugerencia al mensaje de un error `COMMAND_NOT_FOUND` en `execute()`. Sugiere el comando hermano visible más parecido al nombre escrito:
+
+- Los candidatos son los nombres de comandos visibles y sus alias; la sugerencia siempre muestra el nombre canónico.
+- Un candidato coincide con una palabra no vacía cuando empieza por el texto escrito o está a dos ediciones o menos. Las coincidencias por prefijo tienen prioridad; después, las que requieren menos ediciones y, por último, se ordenan alfabéticamente.
+
+Si no hay coincidencia, el mensaje no incluye la parte `Did you mean`.
+
+También sugiere un flag cuando se usa uno desconocido (`PARSE` con `details.reason === "unknown-flag"`):
+
+- Los candidatos son las formas largas visibles que acepta el comando: nombres de flags, alias de dos o más caracteres, miembros de un [grupo exclusivo](/es/docs/guide/arguments-and-flags#one-of-several-flags) y `no-<name>` para un flag negable (que también coincide mediante `no-<alias>`), con las mismas reglas de coincidencia.
+- No se hacen sugerencias para flags de un solo carácter como `-x`.
+
+`didYouMean()` no imprime nada por sí mismo: el error se muestra como cualquier otro, ya sea como la línea `Error:` de Core, como JSON con [`--json`](/es/docs/modules/extensions/json) o junto con la ayuda del comando con [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options), sea cual sea el orden de `.extend()`. El código de salida sigue siendo 2.
+
+## API [#api]
+
+```ts
+import { didYouMean } from "crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean());
+```
+
+`didYouMean()` no acepta opciones.
+
+## Limitaciones [#limitations]
+
+- Un comando padre cuya Command Action declara argumentos trata cualquier palabra desconocida como un argumento, así que no se produce `COMMAND_NOT_FOUND` ni se sugiere nada, salvo que la acción rechace la palabra con [`unknownCommand()`](/es/docs/api/errors#unknowncommandcommand-name).
+- [`run()`](/es/docs/api/crust#runapp-path-input-options) devuelve el resultado fallido sin mostrarlo.

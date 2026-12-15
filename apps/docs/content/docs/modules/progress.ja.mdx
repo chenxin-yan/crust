@@ -1,0 +1,155 @@
+---
+title: "プログレス"
+---
+
+`@crustjs/progress` は、デフォルトで進行状況インジケーターを stderr に出力します。タスク単位のスピナー、命令的に操作できるハンドル、進捗率が確定したプログレス表示、複数インジケーターの並行表示 (グループ) 、テーマ、出力先の注入、非 TTY 環境での静的出力に対応しています。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/progress
+```
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/progress.ts#spinner</include>
+
+`spinner()` はインジケーターを開始し、`task` の完了を待ってから最終行を出力します。タスクには `updateMessage()` が渡されます。
+
+```text
+✓ Running checks
+```
+
+## API [#api]
+
+タスク単位のインジケーターを表示するには、`spinner({ task })` を呼び出します。`task` を指定せずに `spinner()` を呼び出すと `SpinnerHandle` が、`progress()` を呼び出すと `ProgressHandle` が返されます。複数のインジケーターを同時に表示する場合は、それぞれを `progressGroup()` に追加してください。
+
+### `spinner(options)` [#spinneroptions]
+
+```ts
+await spinner({ message: "Building", task: async () => build() });
+// success: ✓ Building
+// failure: ✗ Building
+```
+
+- `task` は値と Promise のどちらを返してもかまいません。`spinner({ task })` は常にその結果で解決されます。
+- タスクが失敗した場合は `✗ <message>` を出力したうえで、そのタスクのエラーで reject されます。
+- 出力先が TTY でない場合は、最終行のみが出力されます ([非対話環境での動作](#non-interactive-behavior)を参照) 。
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
+
+### フレームレイアウト [#frame-layout]
+
+[グループ](#progressgroupoptions)の外にあるインタラクティブなスピナーや進行状況インジケーターは、アニメーションフレームを1行で描画します。
+
+- 長いフレームは、最初の改行またはターミナルの幅で `…` を付けて切り詰められます (`progress()` のカウントを残すため、メッセージから先に切り詰められます) 。最後の `✓`/`✗` の行には、メッセージ全体が出力されます。
+- インジケーターの表示中は、アクションの `stdout()` または `stderr()` を使って出力してください。これにより、Crust がフレームをきれいに消去して再描画できます。`console.log` や `process.stdout.write` を直接呼び出すと、表示中の行が崩れます。
+
+### 命令型スピナー [#imperative-spinner]
+
+```ts
+const handle = spinner({ message: "Deploying" });
+handle.start();
+handle.updateMessage("Uploading");
+handle.stop("success", "Deployed"); // ✓ Deployed
+```
+
+`stop()` は、引数を省略すると `"success"` と最後に表示したメッセージをデフォルト値として使います。2回目以降の呼び出しは何もしません。`start()` を呼ばない場合は、`stop()` が最終行を出力するまで何も表示されません。
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
+
+### キャンセル [#cancellation]
+
+スピナーや進行状況インジケーターは `signal` オプションに従い、指定がない場合は外側の `withTerminalIO()` のシグナルに従います。Crust コマンド内では、これは呼び出し時の `signal` です。インジケーターの実行中にシグナルが中断されると、インジケーターは `✗` と現在のメッセージを表示して停止します。ただし、同じターン内の `stop()` が独自の最終行を描画する場合 (キャンセルが到達する `finally` や、`spinner({ task })` で失敗した `task` など) は除きます。中断後に開始されたインジケーター (クリーンアップの表示用など) は、この中断を無視します。
+
+### `progress(options)` [#progressoptions]
+
+<include lang="ts">../../../examples/modules/progress.ts#progress</include>
+
+`progress()` は `<message> (<current>/<total>)` の形式で表示します。`advance()` はカウントを進めます (デフォルト値では 1 単位) 。あわせてメッセージを置き換えることもできます。
+
+```text
+✓ Files complete (2/2)
+```
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressOptions" />
+
+`start()` の前に `advance()` を呼び出すと、再描画は行われずにカウントだけが更新されます。更新後のカウントは、ハンドルの開始後、または最終行で表示されます。
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressHandle" />
+
+### `progressGroup(options?)` [#progressgroupoptions]
+
+`spinner()` や `progress()` は1つにつき1行を使って描画するため、2つを同時に実行すると互いに上書きしてしまいます。グループを使えば、`docker pull` のようにインジケーターを1行に1つずつ描画できます：
+
+<include lang="ts">../../../examples/modules/progress.ts#group</include>
+
+`group.add({ total, message })` は `progress()` と同じ `ProgressHandle` を返します。グループには `spinner`、`theme`、`sigint`、`output`、`signal` (`ProgressGroupOptions`) を指定でき、グループ内のすべてのインジケーターに適用されます。
+
+実行途中のスナップショット (2番目のレイヤーが `✗ 6c33745f49b4: Pull failed (1/3)` で停止する前) ：
+
+```text
+✓ a3ed95caeb02: Pull complete (3/3)
+⠙ 6c33745f49b4 (1/3)
+```
+
+- 実行中のインジケーターは、完了した行の下に開始順でまとめて再描画されます (複数行のメッセージは1行につき1行分を占め、ターミナルの幅に合わせて切り詰められます) 。`stop()` を呼ぶと、各インジケーターの最終行がアクティブな行の上に出力されます。
+- ターミナルがない場合、各インジケーターは停止時に最終行のみを出力します。`signal` を中止すると、実行中のすべてのインジケーターが `✗` で停止します ([キャンセル](#cancellation)を参照) 。
+- Crust の `stdout()`/`stderr()` で出力した行は、アクティブな行の上に表示されます。行が画面外へスクロールしないよう、アクティブな行の数はターミナルの高さ未満に抑えてください。
+
+<auto-type-table
+  path="../../../../../packages/progress/src/progress-group.ts"
+  name="ProgressGroup"
+/>
+
+### SIGINT ポリシー [#sigint-policy]
+
+```ts
+const handle = spinner({ message: "Working", sigint: false });
+```
+
+| `sigint`               | インタラクティブなインジケーターの実行中に `SIGINT` を受け取ったときの動作                                                                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"exit"`(デフォルト値) | カーソルを復元し、他のリスナーが残っていなければ `SIGINT` を再送出します(終了コード 130)。Crust の `execute()` のように別のリスナーが `SIGINT` を管理している場合は、プロセスの終了処理をそのリスナーに任せ、次のティックで `✗` を表示して停止します |
+| `false`                | ハンドラーを登録しません。独自のクリーンアップ処理から `stop()` を呼び出してください                                                                                                                                                                 |
+
+Crust のコマンド内では、呼び出し時の `signal` によってデフォルト値のまま追加設定なしで動作します([Cancellation](#cancellation) を参照)。`"exit"` は `output` を注入した場合でも実際のプロセスに `SIGINT` リスナーを登録するため、テストでは `sigint: false` の使用をおすすめします。
+
+### カスタムスピナーのフレーム [#custom-spinner-frames]
+
+```ts
+spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 } });
+```
+
+組み込みの名前は `"dots"`、`"line"`、`"arc"`、`"bounce"` です。カスタムのフレーム配列を空にすることはできません。
+
+## テーマ [#themes]
+
+<include lang="ts">../../../examples/modules/progress.ts#theme</include>
+
+`ProgressTheme` には `spinner`、`message`、`success`、`error` のスタイルスロットがあります。呼び出しごとに `theme` で指定した上書き設定 (`PartialProgressTheme`) は、デフォルト設定の上に重ねて適用されます。
+
+## 出力ストリーム [#output-stream]
+
+<include lang="ts">../../../examples/modules/progress.ts#output</include>
+
+出力先は、次のうち最初に該当するものになります。
+
+1. 呼び出しごとに指定する `output` オプション
+2. アンビエントな `withTerminalIO()` の出力
+3. 標準エラー出力
+
+`withTerminalIO(io, fn)` は、[`@crustjs/prompts`](/ja/docs/modules/prompts#injecting-io) と同じ省略可能な `{ input, output, signal }` を受け取り、そのアンビエントスコープを共有します。
+
+標準エラー出力には Core のデフォルトの `stderr` と同じライターが使われるため、スピナーとアクションの `stderr()` の行が正しい順序で出力されます。テストで出力をキャプチャする場合は、`process.stderr.write` にパッチを当てるのではなく、`output` を注入するか `withTerminalIO()` を使用してください。
+
+## 非対話モードでの動作 [#non-interactive-behavior]
+
+```text
+✓ Deploying
+✗ Deploy failed
+```
+
+TTY 以外の出力には、アニメーションやカーソル制御シーケンスを含まない最終行が 1 行だけ出力されます。この場合も、最終メッセージは `updateMessage()` によって決まります。
+
+デフォルトのテーマスロットは `output.isTTY` に基づいて色を決定し、[`@crustjs/style` のカラー制御](/ja/docs/modules/style#color-control)にある `NO_COLOR` と `FORCE_COLOR` のルールを適用します。カスタムテーマ関数は指定されたとおりに実行されます。素のスタイルとエクスポートされた `defaultTheme` は stdout を参照します。スタイルをスピナーのストリームに紐付けるには、`createStyle({ output })` を使用してください。

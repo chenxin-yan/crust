@@ -1,0 +1,140 @@
+---
+title: 值与校验
+description: 使用内置类型、自定义解析或 Standard Schema 来转换和校验值。
+---
+
+命令行输入最初都是文本。每个参数或 flag 的定义都会选定一种方式，把这些文本转换为值：
+
+| 方式     | 适用场景                                          |
+| -------- | ------------------------------------------------- |
+| `type`   | 内置转换即可满足需求                              |
+| `parse`  | 只需对字符串做一次简单的同步转换                  |
+| `schema` | 希望由 Standard Schema 统一负责转换、默认值和校验 |
+
+<include lang="ts" meta="title=&#x22;wait.ts&#x22; twoslash">
+  ../../../examples/guide/types-builtin.ts
+</include>
+
+```sh
+$ wait --seconds 1.5
+waiting 1500ms
+```
+
+`number` 类型会在 Command Action 运行前将 `1.5` 转换为数字，因此 `flags.seconds` 的类型是 `number`。
+
+## 内置类型 [#built-in-types]
+
+| `type`    | action 中的值                                              |
+| --------- | ---------------------------------------------------------- |
+| `string`  | `string`                                                   |
+| `number`  | `number`，有限小数 (可选用 `min`/`max` 约束传入的值)       |
+| `integer` | `number`，精确的安全整数 (可选用 `min`/`max` 约束传入的值) |
+| `boolean` | `boolean`                                                  |
+| `url`     | `URL`                                                      |
+| `path`    | `string`，绝对路径：展开 `~` 并相对于工作目录解析          |
+| `json`    | `unknown`，即解析后的标记                                  |
+
+使用内置类型时，Crust 还会处理值的有无：`required` 会拒绝缺失的值，`default` 会补上默认值，`multiple` 或 `variadic` 则会收集多个值。flag 另有专属的 [`count`](/zh-Hans/docs/guide/arguments-and-flags#numbers-and-counts) 和 [`exclusive`](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags) 类型。详见[参数和 flag](/zh-Hans/docs/guide/arguments-and-flags)。
+
+## 自定义解析 [#custom-parsing]
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22; twoslash">
+  ../../../examples/guide/types-parse.ts
+</include>
+
+```sh
+$ deploy --timeout 30s
+timeout: 30000ms
+$ deploy
+timeout: 5000ms
+```
+
+`parse` 接收原始字符串，其返回类型即为 action 中该值的类型。此处 `parseDuration` 返回 `number`，且该 flag 既非必需，也未设置默认值，因此 action 接收到的是 `number | undefined`。
+
+- 只有 `type: "string"` 的定义才接受 `parse`。
+- 它在 `choices` 校验之后运行；对于 `multiple` 和 `variadic`，会对每个值分别运行一次；声明的 `default` 也会经过它处理。命令行解析失败时，flag 已提供的值可能会为 [`onError` 钩子](/zh-Hans/docs/api/errors#rendering-in-execute)再次转换，因此不要依赖 `parse` 来执行只应发生一次的副作用。
+- 要拒绝某个值，直接抛出错误即可；该错误会报告为 `Failed to parse --timeout: <message>`。
+
+## 基于 Schema 的定义 [#schema-backed-definitions]
+
+<include lang="ts" meta="title=&#x22;serve.ts&#x22; twoslash">
+  ../../../examples/guide/types-schema.ts#schema
+</include>
+
+```sh
+$ serve 8080
+listening on port 8080
+$ serve
+listening on port 3000
+$ serve 70000
+Error: Invalid input:
+  - args.port: Too big: expected number to be <=65535
+```
+
+在 `schema` 键中放入任意 [Standard Schema](https://standardschema.dev) 库 (Zod、Valibot、ArkType) 的 schema。Crust 会把原始输入交给该 schema，并将 schema 的输出类型提供给 Command Action。所有问题会汇总到一条消息中报告；如果 schema 校验失败但 `issues` 列表为空，则会在对应的参数或 flag 处报告为 `Validation failed`。
+
+### 规则由 schema 负责 [#the-schema-owns-the-rules]
+
+schema 定义不能同时设置 `parse`、`choices`、`default` 或 `required`。请改为在 schema 中表达这些规则：
+
+| 规则       | 不要写                                    | 在 schema 中改写为 (以 Zod 为例) |
+| ---------- | ----------------------------------------- | -------------------------------- |
+| 文本转数字 | `type: "number"`                          | `z.coerce.number()`              |
+| 默认值     | `default: 3000`                           | `.default(3000)`                 |
+| 可选       | 不设置 `required`                         | `.optional()`                    |
+| 必填       | `required: true`                          | 会拒绝 `undefined` 的 schema     |
+| 允许的值   | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`             |
+| 范围或结构 | `type: "integer"`、`min: 1`、`max: 65535` | `.int().min(1).max(65535)`       |
+
+文档工具 (帮助信息、man 手册页、skills、`--llms`、MCP) 会向 schema 传入缺失值进行探测，从而读回 `enum`、默认值以及是否必填，因此 schema 转换不能有副作用。
+
+`z.coerce.number()` 会把空值 (`--port ""`) 读作 `0`，也会把 `0x10` 当作数字，而 `type: "number"` 会拒绝这些值。如需拒绝空值，请写成 `z.string().trim().min(1).pipe(z.coerce.number())`。
+
+### schema 接收的内容 [#what-the-schema-receives]
+
+- **参数 (Arguments)&#x20;**&#x20;省略 `type`，接收 `string | undefined`；若设置了 `variadic`，则接收 `string[]` (未传入的可变参数会收到 `[]`) 。
+- **flag** 保留 `type: "string"` 或 `type: "boolean"`，以便解析器判断其后是否跟有值标记，并接收 `string | undefined` 或 `boolean | undefined` (设置 `multiple: true` 时则接收数组或 `undefined`) 。
+- **`type: "json"` flag** 会将一个值标记解析为 JSON (不支持 `multiple`) ，并把解析后的 JSON 值传给 schema；未传入时则传入 `undefined`。来自 `env` 的值以及结构化的 `run()` 输入也会以相同的形式传入。
+
+TypeScript 会检查 schema 的输入类型能否接受解析器提供的值。因此，对于字符串 flag，请使用 `z.coerce.number()` 而不是 `z.number()`；对于 `json` flag，请使用与 JSON 兼容的类型，而不是 `z.date()`。完整约定请参阅 [`ArgDef`](/zh-Hans/docs/api/types#argdef) 和 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
+
+## 检查内容与检查时机 [#what-gets-checked-and-when]
+
+### 编译时 [#at-compile-time]
+
+TypeScript 会拒绝以下情况：异步的 `parse`、在 schema 参数上设置的 `type`，以及输入类型与解析器所提供的值不匹配的 schema；参见 [`.args()`](/zh-Hans/docs/api/crust#argsdefs) 和 [`.flags()`](/zh-Hans/docs/api/crust#flagsflags)。
+
+TypeScript 还会推断 action 接收到的值的类型。对于 `type` 或 `parse`，该类型为转换后的类型 (除非设置了 `required` 或 `default`，否则为 `T | undefined`；若设置了 `multiple` 或 `variadic`，则为数组) 。对于 schema，该类型为 schema 的输出类型，其中已体现了 schema 的默认值和可选性。
+
+### 运行时 [#at-runtime]
+
+Crust 会在 Command Action 执行前转换并校验输入。如果转换失败、`parse` 抛出异常或出现 schema 问题，Crust 会打印错误信息，以退出码 `2` 退出，并跳过 action：
+
+```sh
+$ wait --seconds soon
+Error: Expected a number for --seconds.
+$ echo $?
+2
+$ serve http
+Error: Invalid input:
+  - args.port: Invalid input: expected number, received NaN
+$ echo $?
+2
+```
+
+类型转换失败和 `parse` 失败使用 `PARSE` 错误码；schema 校验失败使用 `VALIDATION` 错误码。详见 [`CrustError` 错误码](/zh-Hans/docs/api/errors#codes)。
+
+## 命令结果 [#command-results]
+
+命令可以通过 `.output(schema)` 声明其 action 的返回值，所用的 Standard Schema 库与前文相同。通常在 `.action()` 之前声明 (在其之后调用也同样会检查 action 的返回类型) ：
+
+<include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
+  ../../../examples/guide/types-output.ts
+</include>
+
+- **编译时：** action 必须返回该 schema 的输入类型。在此处返回 `{ id: "1" }` 会产生 TypeScript 错误。
+- **运行时：** action 完成后，Crust 会校验其结果 (对于既没有 action 也没有子命令的命令，结果为 `undefined`) 。schema 的输出会成为 `run()` 中带类型的 `result`，因此默认值和转换都会生效。由扩展处理的调用 (例如 `--help`) 不产生结果，也就无需校验。
+- **结果未通过校验时：** 以 `OUTPUT` 错误码失败：`execute()` 以退出码 `1` 退出，`run()` 返回失败的结果。这属于命令本身的缺陷，而非用户输入有误。
+- **工具支持：** 如果 schema 能够生成 JSON Schema，命令快照会在 `outputSchema` 中以 JSON Schema 形式包含输出。Zod 4.2+ 和 ArkType 2.1.28+ 均支持；Valibot 需要使用 `@valibot/to-json-schema` 中的 `toStandardJsonSchema()`，Effect schema 则需要使用 `@crustjs/effect` 中的 [`standardSchema()`](/zh-Hans/docs/modules/effect#schemas)。
+
+如果只需要编译时的结果类型 (以及可选的 JSON Schema 发布) ，而不需要运行时校验，可以将 [`declareOutput<T>()`](/zh-Hans/docs/api/crust#declareoutputtjsonschema) 传给 `.output()`。未调用 `.output()` 时，结果既不会被校验，也不会被描述。参见 [`.output()`](/zh-Hans/docs/api/crust#outputschema)。

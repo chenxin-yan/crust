@@ -1,0 +1,49 @@
+---
+title: もしかして
+description: 名前を打ち間違えたときに、本来入力しようとしたコマンドやフラグを提案します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/did-you-mean.ts
+</include>
+
+```sh
+$ my-cli deply
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit code: 2
+
+$ my-cli deploy --forse
+Error: Unknown flag "--forse". Did you mean "--force"?
+# exit code: 2
+```
+
+`didYouMean()` は、`execute()` で発生した `COMMAND_NOT_FOUND` エラーのメッセージに候補を追加します。入力された名前に最も近い、表示対象の兄弟コマンドを提案します。
+
+- 候補となるのは、表示対象のコマンド名とそのエイリアスです。提案には常に正式名が表示されます。
+- 入力が空でない場合、入力されたテキストで始まる候補、または編集距離が 2 以内の候補が一致とみなされます。順位は前方一致が最優先で、次に編集回数の少ないもの、最後にアルファベット順となります。
+
+一致する候補がない場合、メッセージに `Did you mean` の部分は含まれません。
+
+不明なフラグ (`details.reason === "unknown-flag"` の `PARSE`) に対しても、フラグを提案します。
+
+- 候補となるのは、そのコマンドが受け付ける表示対象の長い形式の表記です。具体的には、フラグ名、2 文字以上のエイリアス、[排他グループ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)のメンバー、否定可能なフラグの `no-<name>` (`no-<alias>` でも一致) が対象で、一致ルールはコマンドの場合と同じです。
+- `-x` のような 1 文字のフラグは提案の対象外です。
+
+`didYouMean()` 自体は何も出力しません。エラーは他のエラーと同様に表示されます。つまり、Core の `Error:` 行として、[`--json`](/ja/docs/modules/extensions/json) 指定時は JSON として、[`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) 指定時はコマンドのヘルプとともに表示されます。これは `.extend()` の順序に関係ありません。終了コードは 2 のままです。
+
+## API [#api]
+
+```ts
+import { didYouMean } from "crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean());
+```
+
+`didYouMean()` にはオプションはありません。
+
+## 制限事項 [#limitations]
+
+- Command Action が引数を宣言している親コマンドでは、未知の単語は引数として扱われます。そのため、action が [`unknownCommand()`](/ja/docs/api/errors#unknowncommandcommand-name) でその単語を拒否しない限り、`COMMAND_NOT_FOUND` は発生せず、候補も提示されません。
+- [`run()`](/ja/docs/api/crust#runapp-path-input-options) は失敗した結果を表示せず、そのまま返します。

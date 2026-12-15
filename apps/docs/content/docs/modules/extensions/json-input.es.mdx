@@ -1,0 +1,50 @@
+---
+title: Entrada en JSON
+description: Acepta los argumentos y los flags de un comando en un único objeto JSON.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/json-input.ts
+</include>
+
+```sh
+$ my-cli deploy --input '{"target":"prod","region":"eu"}'
+Deploying prod to eu
+
+$ my-cli deploy --input @deploy.json
+$ echo '{"target":"prod"}' | my-cli deploy --input -
+```
+
+`jsonInput()` añade un flag recursivo `--input` de tipo string. Si no se usa el flag, no cambia nada.
+
+- Añade una sección &quot;JSON input&quot; a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué acepta `--input`.
+- `--input` se lee y se vincula en `setup`, antes de cualquier manejador de flags, `defaults` o `preRun`, por lo que sus valores prevalecen sobre los almacenados y todas las comprobaciones de `preRun` los reciben, sea cual sea el orden de `.extend()`.
+- Se lee incluso cuando un manejador de flags como `--help` toma el control: `--input - --help` espera a que termine stdin antes de mostrar la ayuda. Un `--input` no válido es un error de uso, así que, con `--help`, [la ayuda tiene prioridad](/es/docs/modules/extensions/help#behavior): se muestra la ayuda y el proceso termina con el código `2`.
+
+## Comportamiento [#behavior]
+
+El valor de `--input` puede ser:
+
+- JSON en línea;
+- `@path`, que lee el archivo ubicado en `path`: relativo al directorio de trabajo, y con un `~` inicial interpretado como el directorio personal;
+- `-`, que lee toda la entrada estándar (stdin).
+
+Debe ser un objeto JSON cuyas claves sean los nombres de los argumentos y flags del comando enrutado. Los flags que declara una Extension, como `--json` o `--help`, no forman parte de él; pásalos en argv. Esta es la forma plana que describe [`commandInputSchema()`](/es/docs/modules/core#tooling-subpath) y que acepta el servidor [MCP](/es/docs/modules/mcp). Los argumentos variádicos y los flags `multiple` reciben arrays, y los valores `url` reciben cadenas.
+
+El objeto se vincula con [`bindInput(ctx, input)`](/es/docs/api/types#extensioncontext), de modo que los valores se convierten y validan exactamente igual que la entrada tipada de `run()`:
+
+- Los argumentos y flags indicados en argv tienen prioridad sobre las mismas claves, incluso cuando coinciden con el valor predeterminado: `my-cli deploy staging --input @deploy.json` despliega `staging` diga lo que diga el archivo. Los valores JSON sobrescritos se descartan antes de la conversión, así que, si alguno no es válido, no se produce ningún error.
+- Cualquier otra clave reemplaza el valor del entorno o el predeterminado. Las claves se reemplazan por completo; los objetos no se combinan.
+
+Con [`run()`](/es/docs/api/crust#runapp-path-input-options), pasa el texto JSON en el flag `input`, por ejemplo `{ args: { target: "dev" }, flags: { input: '{"target":"prod"}' } }`. Como nada proviene de argv, sus claves reemplazan la entrada tipada.
+
+## Errores [#errors]
+
+Cada uno de estos casos hace que el comando falle con un [`CrustError`](/es/docs/api/errors) de tipo `PARSE` antes de la validación y de la ejecución de la acción:
+
+- JSON no válido, un valor que no es un objeto JSON, un archivo que no se puede leer o un comando cuya entrada no puede ser un único objeto plano porque un argumento y un flag comparten nombre: un mensaje que empieza por `--input:`. En el caso del JSON no válido, se indica su origen (`--input: invalid inline JSON.`, `--input: invalid JSON in "input.json".` o `--input: invalid JSON from stdin.`), pero no el motivo del parser, ya que podría citar la entrada;
+- una clave desconocida o un valor de tipo incorrecto: el mismo error que notifica la entrada tipada de `run()`, como `Unknown flag "--nope"` o `Expected a boolean for --force.`;
+- un flag de Extension como `json`: `Flag "--json" is not command input: set it on the command line`;
+- un valor no válido, como una `url` incorrecta: el mismo error que notifica argv, como `Invalid URL for --origin.`, que nunca incluye el valor.

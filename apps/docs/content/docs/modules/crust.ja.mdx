@@ -1,0 +1,305 @@
+---
+title: "Crust CLI"
+---
+
+`@crustjs/cli` は、`crust` CLI と、そのライブラリである [`build()`](#programmatic-api) を提供します。ワークフローの流れについては[ビルドと配布ガイド](/ja/docs/guide/build-and-distribution)で解説しています。このページはリファレンスとしてご利用ください。
+
+## インストール [#install]
+
+```npm
+npm install -D @crustjs/cli
+```
+
+以下はビルドマシンの要件であり、バイナリを実行するユーザー側の要件ではありません。
+
+- `crust` コマンドは Node 上で動作します。Bun を組み込んだスタンドアロン実行ファイルを起動する Node ランチャーなので、Bun を別途インストールする必要はありません。
+- 例外：arm64 ホストでホスト自身の Bun バイナリターゲットをビルドする場合は、`PATH` 上に `bun` が必要です (それ以外のターゲットは `--target` を使えば `bun` なしでビルドできます) 。
+- [Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)をビルドするには、プロジェクトの devDependencies に `tsdown` と `@tsdown/exe` (ビルドが要求するバージョンと完全に一致するもの) が入っていること、さらに `PATH` 上に `node` があることが必要です。`@crustjs/cli` をインストールしてもこれらはインストールされません。また、他のビルドでこれらが読み込まれることはありません。
+- [`build()`](#programmatic-api) ライブラリは、スクリプトを Bun で実行しない限り、`PATH` 上に `bun` が必要です。
+- `crustjs` はピア依存関係なので、`BuildReport` は Extensions が参照するものと同じ型になります。
+- `typescript` (5.9 以降) はピア依存関係です。`crust build` はプロジェクト自身の `tsc --noEmit` で型チェックを行うため、`typescript` がない場合、またはプロジェクトのルートに `tsconfig.json` がない場合は、`--no-typecheck` を指定しない限りビルドに失敗します。
+
+## コマンド [#commands]
+
+```sh
+crust build --artifact binary --target bun-linux-x64
+# crust build  my-cli 1.0.0 · bun binary (default runtime) · 1 target
+#
+# ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
+# ✓ Compiler     bun 1.4.2 (/usr/local/bin/bun) · bytecode                  8 ms
+# ✓ Snapshot     my-cli                                                    65 ms
+# ✓ Compile      linux-x64  .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
+#
+# Commands · my-cli
+# ┌ build       src/commands/build.ts
+# └ completion  crust:completion
+#
+# Generated · my-cli
+# ┌ crust:completion  4 files
+# └ crust:man         3 files
+#
+# ✓ Staged 2 packages in .crust/ (root, linux-x64) · 0.7 s
+```
+
+- [`crust build`](/ja/docs/guide/build-and-distribution#build) は CLI の型チェックと検証を行い、ランタイムパッケージまたはスタンドアロンバイナリを npm パッケージ用のメタデータとともに `.crust/` にステージングします。
+- [`crust publish`](/ja/docs/guide/build-and-distribution#publish-with-crust-publish) は、ステージングされた npm パッケージを公開します。リリースのダウンロード、Homebrew、その他の[カスタムチャネル](/ja/docs/guide/build-and-distribution#custom-distribution)では、ビルド済みのバイナリをそのまま使用します。
+- `crust completion <shell>` は[タブ補完スクリプト](/ja/docs/modules/completion#quick-shell-setup)を出力し、`crust skills install` はこれらのコマンドの使い方をコーディングエージェントに教える[スキル](/ja/docs/modules/skills)をリンクします。パッケージには man ページも同梱されています。
+- どのコマンドでも `--json` を付けると、結果が[1 行の JSON](/ja/docs/modules/extensions/json#behavior) として stdout に出力され、進行状況は stderr に送られます。`crust build --json` は `{ "stageDir", "artifacts", "reports" }` を出力します (`--no-validate` 指定時は `reports` が省略されます) 。これは [`build()`](#programmatic-api) が解決する値と同じです。
+
+### `crust build` のオプション [#crust-build-options]
+
+| オプション                      | 型                      | デフォルト           | 説明                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | ----------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artifact`                    | `package`, `binary`     | なし                 | アーティファクトの種類 (ランタイムパッケージまたはスタンドアロンバイナリ) 。`crust.artifact` を上書きし、パッケージの場合は `crust.targets` を、バイナリの場合は `crust.external` を無視します。どちらか一方の指定が必須です                                                                                     |
+| `-t, --target`                  | 文字列、複数指定可      | なし                 | バイナリ用の正規コンパイラターゲット。省略すると `crust.targets`、またはこのマシンのターゲットがステージされます。ランタイムパッケージでは指定できません                                                                                                                                                         |
+| `--env-file`                    | パス、複数指定可        | なし                 | ビルド準備時に読み込む env ファイル。ファイル内の [`PUBLIC_*` の値](/ja/docs/guide/build-and-distribution#environment-variables)は、ビルド自体の環境で設定された値と同様に出力に埋め込まれます。パスは作業ディレクトリからの相対パスで指定します                                                                 |
+| `--define`                      | `KEY=VALUE`、複数指定可 | なし                 | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。出力およびビルド準備において、式 `KEY` を文字列 `VALUE` に置き換えます。キーごとに `crust.define` を上書きします                                                                                                                     |
+| `--validate`, `--no-validate`   | 真偽値                  | `true`               | コンパイル前にコマンド定義を具体化し、[定義チェック](/ja/docs/api/crust#definition-checks)を実行します。ビルドされたアーティファクトにはこれらのチェックは含まれません。`--no-validate` を指定すると Extension のビルドフックもスキップされます                                                                  |
+| `--typecheck`, `--no-typecheck` | 真偽値                  | `true`               | 他のビルド処理より先に、ルートの `tsconfig.json` に対してプロジェクト自身の `tsc --noEmit` を実行します。型エラーがある場合、または `typescript` やルートの `tsconfig.json` が見つからない場合はビルドが失敗します                                                                                               |
+| `-- <tsc-args>...`              | 文字列                  | なし                 | `--` の後に指定する、この `tsc` への引数 (例：`crust build -- --runExternalCode`) 。`--no-typecheck` とは併用できません                                                                                                                                                                                          |
+| `--minify`, `--no-minify`       | 真偽値                  | `true`               | 出力を圧縮します                                                                                                                                                                                                                                                                                                 |
+| `--bytecode`, `--no-bytecode`   | 真偽値                  | Bun バイナリではオン | 起動を高速化するため、Bun バイナリを[バイトコード](/ja/docs/guide/build-and-distribution#bun-binary-startup)に事前コンパイルします。[Bun ランタイムパッケージ](/ja/docs/guide/build-and-distribution#bun-package-bytecode)では明示的に有効化した場合のみ適用されます。Node.js では `--bytecode` は指定できません |
+
+コマンド名、エントリファイル、ランタイム、デフォルトのターゲット、Bun バンドラープラグイン、追加ディレクトリ、外部依存関係はフラグでは指定できません。これらは `package.json` の [`bin`](#commands-and-entries-bin) と [`crust` ブロック](#packagejson-configuration)から読み取られます。
+
+### `crust publish` のオプション [#crust-publish-options]
+
+```sh title="Dry-run output (excerpt)"
+crust publish --dry-run
+# Publish order: linux-x64 -> ... -> root
+#   → linux-x64: npm publish
+```
+
+| オプション   | 型     | デフォルト | 説明                                           |
+| ------------ | ------ | ---------- | ---------------------------------------------- |
+| `--tag`      | 文字列 | なし       | npm publish に渡す npm dist-tag を上書きします |
+| `--dry-run`  | 真偽値 | `false`    | 公開は行わず、公開順序とコマンドを表示します   |
+| `--registry` | 文字列 | なし       | npm publish に渡すレジストリを上書きします     |
+
+`crust publish` は `.crust/manifest.json` を読み込み、このファイルが存在し、`package.json` と一致していること (`name`、`version`、設定されている場合は `crust.artifact`、バイナリの場合はさらに `crust.targets` のターゲットが過不足なく揃っていること) を検証します。ステージが存在しない、古い、または不完全な場合はエラーになります。バイナリでは `crust.targets` の設定が必須です。公開には `PATH` 上の `npm` を使用するため、CI からの [trusted publishing](https://docs.npmjs.com/trusted-publishers) にも対応しています。
+
+- ステージされた各パッケージについて `npm view` で `name@version` を確認し、そのバージョンがまだ存在しない場合にのみ `npm publish` を実行します。既存のバージョンはスキップされ、タグが付け直されることもないため、失敗後に再実行すれば続きから処理されます。`--dry-run` はオフラインで動作します。
+- 最初のアップロードの前に、npm 自体の `dry-run` 設定 (`npm config get dry-run`。`npm_config_dry_run` または `.npmrc` で設定) を一度読み込みます。さらに、アップロード対象のステージ済みパッケージディレクトリのうち独自の `.npmrc` を持つものについては、npm がそのディレクトリで実行されるため、そこでも改めて読み込みます。いずれかでこの設定が有効な場合、`npm publish` は何もアップロードしないまま成功してしまうため、`crust publish` は公開せずに停止します。設定を解除するか、`crust publish --dry-run` でプレビューしてください。
+- 公開を始める前に、マニフェストの内容、パッケージ名が重複していないこと、すべてのパッケージディレクトリがステージングルート内に解決されること、そして各コマンドのランチャーまたはバンドル、ランタイムパッケージのランチャーが実行するファイル (コードキャッシュまたはバイトコードビルド) 、各プラットフォームバイナリが、いずれもそれぞれのパッケージ内にある通常ファイルであることを検証します。
+- stdin が TTY の場合、ブラウザ認証や OTP 認証を完了できるよう npm が端末を占有し、npm の出力は stderr に送られます。stdout には `crust publish` 自身の出力だけが表示され、`--json` を指定した場合は何も出力されません。
+- npm は、プロジェクトからコピーされた各ステージ済み `package.json` の `publishConfig.access` を読み込みます。スコープ付きのパッケージを公開パッケージとして配布するには `"publishConfig": { "access": "public" }` が必要です。認証情報については [CI からの公開](/ja/docs/guide/build-and-distribution#publishing-from-ci) を参照してください。
+
+<Callout type="warn">
+  バージョンの確認では、ステージされた `publishConfig` のレジストリ設定を、CLI フラグが
+  `publishConfig` より優先される npm 10.6+ の優先順位に従って `npm view` に渡します。npm 9 では
+  `publishConfig` のほうが優先されるため、 競合する `--registry`
+  を指定すると、確認とアップロードで別々のレジストリが使われるおそれがあります。
+  この組み合わせは避けるか、npm をアップグレードしてください。
+</Callout>
+
+## プログラマティック API [#programmatic-api]
+
+`build(options?)` は `crust build` パイプラインを実行し、ステージングした内容で解決されます。リリーススクリプトの例は、[プログラマティックビルド](/ja/docs/guide/build-and-distribution#programmatic-builds)を参照してください。
+
+<auto-type-table path="../../../../../packages/crust/src/build.ts" name="BuildOptions" />
+
+<auto-type-table path="../../../../../packages/crust/src/build.ts" name="BuildResult" />
+
+| `BuildArtifact` の種類 | パス                                                                  | 追加フィールド                            |
+| ---------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| `package-json`         | 最初にルートマニフェスト、続いてプラットフォームパッケージごとに 1 つ | プラットフォームマニフェストでは `target` |
+| `launcher`             | バイナリの場合は `root/bin/<command>.js`                              | `command`                                 |
+| `executable`           | `<platform>/bin/<command>-<target>`                                   | `command`、正規化された `target`          |
+| `bundle`               | ランタイムパッケージの場合は `root/bin/<command>.js`                  | `command`                                 |
+
+`build()` は次の順序で処理を行います。
+
+1. `bin`、`crust` ブロック、およびそのオプションを検証します。エラーは CLI が出力するものと同じです。
+2. `typecheck` が `false` でない限り、プロジェクト独自の `tsc --noEmit` に `tscArgs` を加えて型チェックを行います。エラーには `tsc` の出力が含まれます。
+3. コンパイラを選択し、`engines` (バイナリ) および tsdown の要件 (Node.js バイナリ) を満たしているか確認します。Node.js バイナリのターゲットはこの段階でダウンロード・展開されます。同じターゲットに対する並行ビルドは最大 2 分間待機します。ローカルビルドが展開中に異常終了した場合、次のビルドは不完全なバイナリを破棄してから再試行します。リカバリー自体が中断された場合は、そのキャッシュを共有しているすべてのビルドを停止してから、報告された `.crust-lock.recover` ファイルを削除してください。次のビルドがリカバリーを完了できるよう、メインのロックは削除せずに残しておいてください。
+4. すべてのパッケージを一時フォルダーにステージングし、最後に `manifest.json` を書き込みます。すべて成功した場合にのみ、そのフォルダーで `.crust/` を置き換えます。ビルドが失敗した場合は、以前の `.crust/` がそのまま残ります。
+
+- `onLog` を指定しない限り何も出力せず、失敗時には例外をスローし、`validate` が `false` の場合は `reports` を省略します。
+- `BuildReport` は `crustjs` の型を再エクスポートしたものです。
+
+<Callout type="warn">
+  同じプロジェクトディレクトリに対する並行ビルドや並行パブリッシュは、`.crust/` と同じ階層にある
+  `.crust.lock` ディレクトリによって拒否されます。`crust publish` はステージの読み取りから最後の npm
+  呼び出しまでこのロックを保持するため、パブリッシュの途中でビルドが `.crust/`
+  を置き換えることはありません。`crust publish --dry-run`
+  はロックを取得しません。ビルドまたはパブリッシュが中断された場合は、実行中のビルドやパブリッシュがないことを確認してから
+  `.crust.lock` を削除してください (`.crust/` が存在しない場合は、先に `.crust.lock/previous` を
+  `.crust/` に戻してください)
+  。このロックはほかの読み取り処理を保護しないため、ステージングされたアーティファクトは再ビルドの前に使用してください。
+</Callout>
+
+### `@crustjs/cli/metadata` [#crustjsclimetadata]
+
+2つ目のエントリーは、スキャフォールダーなど Crust プロジェクトを生成するツールに必要なものを、ルートエントリーのビルドパイプラインを含まない形でエクスポートします。
+
+```ts
+import {
+  BUN_TARGET_NAMES,
+  isNewNpmPackageName,
+  NODE_BINARY_BACKEND,
+  NODE_TARGET_NAMES,
+} from "@crustjs/cli/metadata";
+```
+
+- `BUN_TARGET_NAMES` と `NODE_TARGET_NAMES` は、各ランタイムで使える `crust.targets` 名です。一覧は[サポートされているターゲット](#supported-targets)を参照してください。
+- `NODE_BINARY_BACKEND` には、この Crust で Node.js バイナリをビルドする際に、プロジェクトが devDependencies としてインストールする `tsdown` と `@tsdown/exe` の正確なバージョンが格納されています。
+- `isNewNpmPackageName(name)` は、npm が新規パッケージ名として `name` を受け付けるかどうかを判定します ([`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name) の `validForNewPackages`) 。これは、`crust build` が `package.json` の `name` に対して行うチェックと同じものです。
+
+## ビルド出力 [#build-output]
+
+`crust build` は出力を `.crust/` に配置します (ツリー構成は [ビルド](/ja/docs/guide/build-and-distribution#build) を参照) ：
+
+| パス            | 内容                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json` | パッケージのパス、公開順序、`runtime`、`artifact`、各ランチャーが実行するファイル、および Extension ビルドフックの出力 |
+| `root/`         | ルート npm パッケージ：バイナリの場合は npm ランチャー、ランタイムパッケージの場合はバンドル                           |
+| `<platform>/`   | 選択したターゲットごとに 1 つのパッケージ (バイナリのみ) 。実行ファイルは `bin/` に格納                                |
+| `artifacts/`    | [Extension ビルドフック](#extension-artifacts) が出力したファイル                                                      |
+
+- `--no-validate` を指定した場合でも、`package.json` には npm が新規パッケージとして受け付ける `name` (小文字、必要に応じて `@scope/name` 形式、`http` などの Node.js コアモジュール名は不可) と、空でない `version` が必要です。
+- バイナリビルドでは `manifest.json` に `embeddedRuntimeVersion` が記録されます ([バイナリのランタイムバージョン](/ja/docs/guide/build-and-distribution#binary-runtime-version)) 。npm を使わずに直接配布する場合は、`<platform>/bin/` を隣接するアーティファクトディレクトリとあわせて配布してください。実行ファイルにはランタイムが組み込まれているため、Node.js が必要なのは npm ランチャーだけです。
+- ランタイムパッケージでは `root/` のみが配置され (ユーザー環境にインストール済みのランタイムが必要) 、`root/bin/<command>.js` と同じ場所にランチャーやキャッシュ用の補助ファイルが含まれる場合があります ([Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)、[Bun パッケージのバイトコード](/ja/docs/guide/build-and-distribution#bun-package-bytecode)) 。
+
+### ステージングされた `package.json` ファイル [#staged-packagejson-files]
+
+ステージングされたマニフェストは、コピーではなく新たに生成されます。
+
+| プロジェクトのフィールド                              | ステージング時の動作                                                                                                                      |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`、`version`                                     | 必須。プラットフォーム名にはエイリアスが付加されます (例: `@scope/my-cli-linux-x64`)                                                      |
+| npm メタデータ                                        | `description`、`license`、`author`、`homepage`、`bugs`、`repository`、`keywords`、`publishConfig`、`funding`、`engines` がコピーされます¹ |
+| `bin`、`files`、`type`                                | 出力に合わせて生成されます。ルートは常に `"type": "module"` を使用し、`bin` を持つのはルートのみです                                      |
+| `dependencies`、`devDependencies`                     | 省略されます。ただし `crust.external` に指定した名前はバージョン範囲ごとコピーされます。それ以外はすべてコンパイラがバンドルします        |
+| `optionalDependencies`                                | バイナリのプラットフォームパッケージ用に生成されます。ランタイムパッケージには含まれません                                                |
+| `exports`、`peerDependencies`、`peerDependenciesMeta` | ルートにのみ保持され、後述のルールが適用されます                                                                                          |
+| `private`、ソーススクリプト、`$schema`                | 省略されます                                                                                                                              |
+
+¹ バイナリビルドでは、プラットフォームパッケージから埋め込みランタイムのエンジン (Bun バイナリでは `engines.bun`、Node.js バイナリでは `engines.node`) が省略されます。これはユーザーではなくコンパイラに対する制約だったためです。`exports` を持たないルートパッケージでは、Bun バイナリの場合は `engines.bun` が省略され、npm ランチャー用に `engines.node` が `>=24` に設定されます。`exports` を持つルートでは指定した `engines` がそのまま保持されます (未指定の場合は `engines.node: ">=24"` が追加されます) 。その他の `engines` キーはコピーされます。
+
+`publishConfig.bin` は除外されます。ステージングされた各 `bin` は生成されたものであり、そのままにすると pnpm がパック時にオーバーライドで上書きしてしまうためです。
+
+`README.md` はルートパッケージに、ライセンスファイルはすべてのパッケージにコピーされます。プラットフォームのマニフェストには `os`、`cpu`、さらに Linux の場合は `libc` が含まれます。
+
+CLI と一緒にライブラリも配布する場合:
+
+- `exports` のターゲットは、ステージングされたファイルを指す `./` パス (`crust.include` のファイル、Extension のアーティファクト、または `./package.json`) である必要があります。ネストされた条件と `null` はサポートされますが、ワイルドカード、フォールバック配列、存在しないファイル、および `.`、`..`、`node_modules`、空のセグメントを含むパスは拒否されます。
+- インクルードされたファイルは変換されずにそのままコピーされます。CommonJS のソースパッケージでは、`{"type":"commonjs"}` を記述した `dist/package.json` のようなネストされた `package.json` をインクルードするか、`.cjs`/`.d.cts` 拡張子を明示的に使う必要があります。
+- `peerDependencies` には公開可能な依存関係指定子を使用する必要があります。`workspace:`、`catalog:`、`file:`、`link:`、`portal:` の指定子、ローカルパス、ローカルの tarball は拒否されます。`peerDependenciesMeta` のエントリには、宣言済みのピアを指定する必要があります。
+
+## サポートされているターゲット [#supported-targets]
+
+ターゲットはバイナリに適用され、`--target` と `crust.targets` のどちらにも以下のターゲット名を指定できます。`--target` は `crust.targets` より優先されます。どちらも指定しない場合は、このマシンのターゲット (OS、アーキテクチャ、Linux の C ライブラリ) 向けにのみビルドされます。バイナリを `crust publish` するには `crust.targets` が必要です。ランタイムパッケージでは `--target` と `crust.targets` のどちらも指定できません。
+
+| Bun ターゲット                               | Node.js ターゲット           | プラットフォームエイリアス           |
+| -------------------------------------------- | ---------------------------- | ------------------------------------ |
+| `bun-linux-x64`, `bun-linux-arm64`           | `linux-x64`, `linux-arm64`   | `linux-x64`, `linux-arm64`           |
+| `bun-linux-x64-musl`, `bun-linux-arm64-musl` | なし                         | `linux-x64-musl`, `linux-arm64-musl` |
+| `bun-darwin-x64`, `bun-darwin-arm64`         | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
+| `bun-windows-x64`, `bun-windows-arm64`       | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
+
+Node.js ターゲットには Node.js 自体のリリース名を使用します。クロスプラットフォームビルドでは、そのターゲット向けに同じバージョンの公式 Node.js アーカイブをダウンロードします。ビルド要件と macOS の署名については、[Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)を参照してください。
+
+### プラットフォームパッケージと npm ランチャー [#platform-packages-and-the-npm-launcher]
+
+各プラットフォームパッケージには、コマンドごとの `bin/<command>-<target>`(Windows では `.exe`)と、その隣に配置されたアーティファクトディレクトリが含まれます。パッケージ自体は `bin` を宣言しません。ユーザーがインストールするのはルートパッケージです。ルートパッケージの Node.js ランチャーはビルド済みのターゲットのみをサポートし、ルートの `node_modules`、ルートと同じ階層、ステージングされた `.crust/` ツリー、祖先ディレクトリの `node_modules` を順に確認して、対応するプラットフォームパッケージを解決します(`~/.node_modules` などの Node.js のグローバルフォルダーは参照しません)。ランチャーは、`package.json` の名前が期待どおりで、バージョンがルートと完全に一致する最初のコピーを起動します(つまり、ネストされた一致は巻き上げられた一致より優先されますが、バージョンの異なるネストされたコピーよりは巻き上げられた一致が優先されます)。POSIX では `process.execve` で自身のプロセスを置き換えます(Node.js `>=24` が必要です。`nohup` 配下などで継承されたシグナルの無視設定を維持したい場合は、プラットフォームバイナリを直接実行してください)。Windows ではバイナリを子プロセスとして起動し、終了シグナルを転送します。詳しくは[配布するアーティファクトを選ぶ](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship)を参照してください。
+
+### Linux の glibc と musl [#linux-glibc-and-musl]
+
+通常の Linux ターゲットは glibc を使用しますが、Alpine では Bun の `-musl` ターゲットが必要です。ランチャーはホストの C ライブラリを検出し、対応するバイナリを自動で選択します。なお、Node.js には musl ターゲットがありません。
+
+<Callout type="warn">
+  Bun の musl 版実行ファイルも、`libstdc++` と `libgcc` は動的に読み込みます。素の Alpine
+  イメージでは `apk add libstdc++ libgcc` が必要です。`node:alpine`
+  にはこれらがあらかじめ含まれています。
+</Callout>
+
+## コマンドとエントリ (`bin`) [#commands-and-entries-bin]
+
+```json title="package.json"
+{
+  "bin": { "my-cli": "src/cli.ts", "my-cli-admin": "src/admin.ts" }
+}
+```
+
+`bin` の各キーはインストールされるコマンド名で、各値はそのコマンド用にコンパイルされる TypeScript のエントリです。各エントリはルートパッケージ内の `bin/<command>.js` になり、バイナリの場合は各プラットフォームパッケージ内の `<command>-<target>` バイナリにもなります。`bin` を文字列で指定すると、スコープを除いたパッケージ名のコマンドが 1 つ定義されます。`bin` がない場合は、その名前で `src/cli.ts` がコンパイルされます。
+
+- エントリは、プロジェクト内に存在するファイルへの相対パスである必要があります。プロジェクト内にあるかどうかはパスの字面だけでチェックされるため、シンボリックリンクのリンク先は外部でもかまいません。`.crust/` 内のエントリ(パスで直接指定したもの、シンボリックリンク経由のもの、ディレクトリを別の表記で指定したもの)や、`.crust/` 内のシンボリックリンクを経由して到達するエントリは拒否されます。ビルドが成功するとこのディレクトリが置き換えられるためです。2 つのコマンドで 1 つのエントリを共有することはできません(実パスで比較されます)。
+- コマンド名に使用できるのは英字、数字、`.`、`_`、`-` で、先頭は英字または数字である必要があります。大文字と小文字の違いだけで区別される名前は使用できません。
+- 検証付きビルドでは、各エントリのルートコマンド名がキーと一致している必要があります。たとえば `"my-cli-admin": "src/admin.ts"` なら `new Crust("my-cli-admin")` とします。`--no-validate` を指定すると、このチェックはスキップされます。
+- `npm link` はソースのエントリを直接実行するため、ランタイムの shebang(`#!/usr/bin/env bun` または `#!/usr/bin/env node`)が必要です。`create-crust` のテンプレートには最初から含まれています。`crust build` はこの行の内容にかかわらず `crust.runtime` に従い、両者で指定されたランタイムが異なる場合は警告を出します。ビルド済みの配布物を試したい場合は、代わりに `.crust/root` をリンクしてください。
+
+## `package.json` の設定 [#packagejson-configuration]
+
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "bun",
+    "artifact": "binary",
+    "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64"],
+    "bunPlugins": ["@opentui/solid/bun-plugin", "./build/plugin.ts"],
+    "include": ["templates"],
+    "define": { "process.env.APP_CHANNEL": "stable" }
+  }
+}
+```
+
+すべてのビルドで `--artifact` を渡す場合を除き、`crust.artifact` は必須です。その他のキーは省略可能です。`crust` 配下に不明なキーがあるとビルドが失敗するため、`bunPlugin` のようなタイプミスが見過ごされることはありません。
+
+| キー               | 説明                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crust.runtime`    | `bun` または `node`。指定しない場合、`@types/node` があり `@types/bun` がなければ Node が選択され、それ以外は Bun になります。                                                                                                                                                                                                                                                                                                         |
+| `crust.artifact`   | `package` (`bun` または `node` 向けのルートのみのランタイムパッケージ) または `binary` (`bun` または `node` 向けのスタンドアロン実行ファイル) 。`--artifact` で上書きされます。                                                                                                                                                                                                                                                        |
+| `crust.targets`    | バイナリリリースの[ターゲット](#supported-targets)。`--target` なしでバイナリビルドを実行したときにステージングされます。`crust publish` では必須で、すべてのターゲットがステージング済みである必要があります。指定しない場合、ビルドはこのマシンのターゲットをステージングし、バイナリの公開は失敗します。`"artifact": "package"` と併用するとエラーになり、`--artifact package` で `crust.artifact` を上書きした場合は無視されます。 |
+| `crust.bunPlugins` | Bun ビルドと Node ランタイムパッケージに順番に適用される [Bun バンドラープラグイン](https://bun.com/docs/bundler/plugins)のモジュール。パッケージ名のみの場合は `node_modules` から、パスの場合はプロジェクトルートから解決されます。各モジュールはプラグインを default export する必要があります。Node バイナリでは使用できません。                                                                                                   |
+| `crust.include`    | プロジェクトルートからの相対パスで指定するディレクトリ。`crust build` が `.crust/root/` (`files` に記載) と各プラットフォームパッケージの `bin/` にコピーします。                                                                                                                                                                                                                                                                      |
+| `crust.external`   | Node または Bun のランタイムパッケージがバンドルから除外し、ステージングされたルートパッケージの `dependencies` として、`dependencies` のバージョン範囲とともにこの順序で同梱するパッケージ。[依存関係を外部に保つ](/ja/docs/guide/build-and-distribution#keep-dependencies-external)を参照してください。`"artifact": "binary"` と併用するとエラーになり、`--artifact binary` を渡した場合は無視されます。                             |
+| `crust.codeCache`  | `true` (デフォルト) または `false`。Node ランタイムパッケージは、ユーザーのキャッシュディレクトリにある V8 コードキャッシュを使うランチャーから各バンドルを実行します。バンドルをスクリプトとして実行できない場合、ビルドはプレーンなバンドルを同梱し、その理由を表示します。[Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)を参照してください。                                              |
+| `crust.define`     | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。各キーは `process.env.APP_RELEASE` のような置換対象の式で、各値は出力およびビルド準備時にそれを置き換える文字列、数値、真偽値、または `null` です。`--define` でキーを上書きできます。                                                                                                                                                                     |
+
+`crust.include` のルール：
+
+- エントリはプロジェクト内に実在するディレクトリである必要があります。シンボリックリンクは参照先の実体がコピーされ、リンク先はプロジェクト内かつ `.crust` と `.crust.lock` の外である必要があります。これにより、リンク経由で前回のビルドが次のビルドにコピーされるのを防ぎます。
+- エントリ名を `bin` にすること、`.crust` 内に置くこと、Extension のアーティファクトディレクトリ名を再利用することはできません。大文字・小文字を区別しないファイルシステムでは同じ名前として扱われるため、名前は大文字・小文字を無視して比較されます (`Bin`、`Assets` と `assets`) 。
+- エントリ内に `.gitignore`、`.npmignore`、`.npmrc` が (大文字・小文字を問わず) あるとビルドは失敗します。npm は、どのディレクトリにあってもこれらのファイルを公開パッケージから除外するためです。名前を変更しておき (`_gitignore`) 、CLI でコピーする際に元の名前に戻してください。[`scaffold()`](/ja/docs/modules/create#copied-files) は、ファイル名先頭の `_` を `.` に戻します。
+
+`crust.external` のルール (ステージング前にチェックされます) ：
+
+- 各エントリは一度だけ記述し、`dependencies` のキーである必要があります。`devDependencies`、`optionalDependencies`、`peerDependencies` にしか含まれないパッケージは拒否されます。サブパスやワイルドカードも同様です。
+- バージョン範囲は、[peer の範囲](#staged-packagejson-files)と同じルールで公開可能なものである必要があります。
+- `crustjs`、`@crustjs/*` パッケージ、およびそれらの npm エイリアス (`npm:crustjs@^0.9.0` など) は external にできません。フレームワークはバンドル内に1つだけ含めてください。
+- 空のリストを指定しても何も起こりません。
+
+`crust.define` のルールは以下のとおりです。これらはステージング前にチェックされ、`--define` や `define` ビルドオプションにも適用されます。
+
+- キーは識別子、または識別子をドットでつないだパスです (例：`process.env.APP_RELEASE`、`import.meta.env.MODE`、`__DEV__`) 。
+- `process.env.PUBLIC_*` キーは拒否されます。バンドラーは設定済みの `PUBLIC_*` 変数を定数より優先して埋め込むため、出力がビルド準備時と異なる可能性があります。`process.env.CRUST_INTERNAL_*` キーは予約済みです。`__CRUST_BUILT__`、`__CRUST_ENTRY__`、`process`、`process.env`、`__proto__` も同様です。
+- `process.env.NAME` キーには、変数と同じく文字列を指定します。その他のキーには数値、真偽値、`null` も指定できます。
+- 値は文字列、数値、真偽値、`null` のいずれかで、そのリテラルとしてキーを置き換えます。式は評価されません。たとえば `"1 + 1"` は文字列 `1 + 1` になります。
+
+### エディターの補完 [#editor-completion]
+
+`@crustjs/cli` には、このブロック用の JSON スキーマが同梱されています。このスキーマは [SchemaStore の package.json スキーマ](https://json.schemastore.org/package.json)を拡張しているため、標準フィールドの補完も引き続き利用できます。`create-crust` のテンプレートではこのスキーマが設定済みです。なお、`crust build` がステージングされたパッケージに `$schema` をコピーすることはありません。
+
+```json title="package.json"
+{
+  "$schema": "./node_modules/@crustjs/cli/schema/package.json"
+}
+```
+
+## Extension のアーティファクト [#extension-artifacts]
+
+```text
+.crust/artifacts/
+├── man/<name>.1
+├── skills/
+└── completions/
+```
+
+[`man()`](/ja/docs/modules/man)、[`skills({})`](/ja/docs/modules/skills)、[`completion()`](/ja/docs/modules/completion) などの登録済み Extension は、ビルドフックを提供します。`crust build` は各エントリの準備中にこれらのフックを実行し、フックが返したファイルを書き出したうえで、トップレベルの各ディレクトリを `.crust/root/` と各プラットフォームパッケージの `bin/` にコピーします。CLI からは [`artifactPath(name)`](/ja/docs/api/crust#artifactpathpath) で読み込めます。
+
+- 各 `bin` エントリについて、`Generated` にはファイルを書き出した Extension のみが表示されます。`--json` のレポートと `.crust/manifest.json` の `build` フィールドには、空のリストも含め、すべてのフックが返したパスが記録されます。トップレベルに直接置かれたファイルは記録されますが、パッケージにはコピーされません。
+- `bin` エントリが複数ある場合、同名のディレクトリはマージされるため、`man/greet.1` と `man/admin.1` は共存できます。また、2 つのエントリが同じパスに同じ内容のファイルを書き出した場合は 1 つだけ保持されるので、1 つの API のデータなどを複数の bin で共有できます。2 つのエントリが同じパスに異なる内容を書き出した場合は、両方のコマンド名を示してビルドが失敗します。衝突は大文字と小文字を区別せずに判定されます。
+- `crustjs`、`@crustjs/cli`、およびビルドフックを持つ Extension は、まとめてアップグレードしてください。互換性のない Core からのレポートを受け取ると、準備段階でアップグレードの案内とともに失敗します。
+- `--no-validate` を指定するとすべてのビルドフックがスキップされるため、アーティファクトのディレクトリは配置されず、マニフェストにも `build` フィールドは含まれません。
+
+エントリモジュールは準備中に実行され、サンドボックス化されていません。エントリモジュールがそれ以外の場所に書き出したファイルはレポートされません。

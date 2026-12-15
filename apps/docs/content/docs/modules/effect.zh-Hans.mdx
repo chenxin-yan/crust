@@ -1,0 +1,127 @@
+---
+title: "Effect"
+---
+
+`@crustjs/effect` 让你能够以 [Effect](https://effect.website) 程序的形式编写 Command Action 和 Context。路由、解析、渲染和清理工作仍由 Crust 负责。它只是一组辅助工具，而不是扩展，因此不会添加任何 flag、命令或钩子。
+
+<Callout type="warn" title="仅保留一份 effect">
+  `effect` 被设为 peer dependency，因为存在第二份副本会破坏服务标识。请确保你的应用 只解析到唯一一个
+  `effect@4` 安装。
+</Callout>
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/effect effect@4
+```
+
+`crustjs` 和 `effect` (`^4.0.6`) 是必需的对等依赖，TypeScript 则是可选的对等依赖。
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/effect.ts#quick-example</include>
+
+`DbLive` 会在 action 启动时构建；action 结束后，无论成功、失败还是被中断，都会执行其释放操作 (`pool.end()`) 。`config` 是一个普通的 Crust Context，仍保持惰性求值。
+
+## 如何协同工作 [#how-it-fits]
+
+每次调用 `handler()` 都会运行一个 Effect 程序，并为其提供命令路径上的所有 `layer()`。程序结束后，这些 Layer 会由 Crust 常规的 Context 清理流程释放。
+
+| 边界                          | Crust 侧                               | Effect 侧                                          |
+| ----------------------------- | -------------------------------------- | -------------------------------------------------- |
+| action                        | `.action(handler(fn))`                 | `fn` 返回一个 Effect，或本身是生成器 (`function*`) |
+| 基于 Layer 的 Context         | `.provide(db())`、`.use(db)`、`ctx.db` | `yield* Db`：服务会自动注入                        |
+| 程序内的普通 Context          | `defineContext("config").setup(…)`     | `yield* service(config)`                           |
+| 程序中会抛出异常的 Crust 代码 | 提示、`CrustError`、`AbortError`       | `tryCrust(() => …)`：转为带标签的失败或中断        |
+| Effect schema                 | `.output(…)`、`schema: …`              | `standardSchema(S)`：校验与 JSON Schema            |
+
+### 错误结果 [#error-outcomes]
+
+| 程序结果                         | 用户看到的内容                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 成功                             | action 以该值 resolve                                                                                                                   |
+| `Fail` 且携带带标签的 Crust 错误 | 重新抛出被包装的 `CrustError`；Core 会像 action 直接抛出该错误一样进行渲染                                                              |
+| `Fail` 且携带其他任何错误        | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误的非零整数 `exitCode`)                                                          |
+| `Die` (缺陷)                     | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误的非零整数 `exitCode`)                                                          |
+| 中断                             | 重新抛出 `AbortError`；Core 以退出码 130 退出 (收到 `SIGTERM` 后为 143，stdout 关闭后为 141) ，且不产生任何输出，与取消提示时的行为相同 |
+
+程序和 Layer 构建会使用本次调用的 `signal` 运行，因此调用方取消、Ctrl-C 或 `SIGTERM` 都会中断它们。中断始终会转换为 `AbortError` (即使中止原因是自定义的也一样) ，并且 Layer 的终结器仍会执行。
+
+没有 `message` 字段的 `Data.TaggedError` 会打印其标签 (`Error: NotFound`) 。[`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 [MCP](/zh-Hans/docs/modules/mcp#results) 报告的是错误的 `code`，而不是其 `_tag` (参见[定义错误类](/zh-Hans/docs/guide/error-handling#define-error-classes)) ：
+
+<include lang="ts">../../../examples/modules/effect.ts#error-code</include>
+
+## `layer(name, layer)` [#layername-layer]
+
+将一个已完全组合的 Layer 转换为普通的 Crust Context 工厂。其值为构建出的 `Context.Context`，类型为 `LayerValue<S>`。
+
+- 该 Layer 不能再有任何未满足的依赖：请先在 Effect 中完成组合，再传入结果。
+- 可通过 `.provide(db())` 挂载，也可在可复用的定义中通过 `.use(db)` 声明。
+- 在 handler 之外，可通过 `Context.get(await ctx.db, Db)` 读取服务。
+
+每次调用都会在一个新的 `Scope` 中构建该 Layer，并在 `postRun` 钩子执行完毕后，与其他 Context 一同关闭。
+
+- 终结器会收到 handler 的 `Exit`，因此 `Effect.acquireRelease` 的释放逻辑可以在成功时提交，在失败或中断时回滚。
+- 不经由 `handler()` 拉取的 Layer 会以 `Exit.void` 关闭。
+
+<Callout title="未被遮蔽的 layer() 提供者会被立即构建">
+  `handler()` action 启动时，命令路径上的所有 `layer()` Context 都会被构建，无论
+  程序是否用到。若某个 `layer()` 在子命令上被同名提供者替换，则不会被构建。普通 Context
+  仍保持惰性构建。请只将 Layer 挂载到需要它们的命令上。
+</Callout>
+
+## `handler(fn)` [#handlerfn]
+
+<include lang="ts">../../../examples/modules/effect.ts#handler</include>
+
+`fn` 接收的输入与普通 action 相同，类型推断方式也相同。该 action 会解析为程序的成功值。
+
+程序的依赖会根据 `ServicesOf<Input>` 进行检查，其中包括路径上各 `layer()` Context 提供的服务，以及 action 的 `ctx` 中供 `service()` 使用的每个 Context。依赖其他任何服务，或获取命令本身没有的 Context，都会导致编译错误。如果普通 Context 的 setup 返回的是 `Context.Context`，或者 `layer()` 没有字面量名称，则它不会提供任何服务。
+
+## `service(factory)` [#servicefactory]
+
+<include lang="ts">../../../examples/modules/effect.ts#service</include>
+
+在 `handler()` 程序中获取一个普通的 Crust Context，其类型由工厂的值决定。
+
+- 它与 `ctx.<name>` 一样是惰性的，多次获取会共享同一次构建。
+- 它只能在 `handler()` 内部使用：其 Effect 依赖 `HandlerInput` 和 `ContextService<Name, Value>`，两者均已导出，可用于为可复用的程序添加类型注解。
+- 命令的 `ctx` 必须包含该名称的 Context，且值类型完全一致，并已在其路径上提供或使用；否则调用 `handler()` 时会产生编译错误。
+- 在 `.action()` 之外定义的 `handler()` 无法推断命令的 `ctx`，因此需要用它所使用的 Context 为其输入添加类型注解：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。如果将该 handler 传给缺少这些 Context 的命令，会产生编译错误。
+- 路径上实际生效的提供者必须来自**同一个工厂** (或其 `.of(...)` 测试替身) ；若来自名称相同的其他工厂，则会在运行时抛出 `CrustDefinitionError`。
+
+## 环境变量 [#environment-variables]
+
+[`crustjs/env`](/zh-Hans/docs/modules/env) 的 `defineEnv()` 返回的是一个普通的 Crust Context，因此 `service()` 会惰性读取它，得到带类型的值，失败时则抛出可捕获的 `CrustEnvError` (未处理的失败会以原始的 Core `ENV` 错误形式出现) ：
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/modules/effect-env.ts#env-example
+</include>
+
+如需从错误中恢复，请捕获 `CrustEnvError` (`error.details.issues` 会列出缺失或无效的变量，[但不包含变量值](/zh-Hans/docs/modules/env#errors)) ；在测试中，可以用 `env.of(...)` 覆盖该 Context：
+
+<include lang="ts">../../../examples/modules/effect-env.ts#env-recovery</include>
+
+如果你不通过 `service(env)`，而是直接读取 `ctx.env`，请用 `tryCrust(() => ctx.env)` 将其包裹起来，这样拒绝结果仍会是可捕获的带标签失败，而不会变成缺陷 (defect) 。
+
+## Schema [#schemas]
+
+<include lang="ts">../../../examples/modules/effect.ts#schemas</include>
+
+`standardSchema(schema, options?)` 会为 Effect schema 同时附加 Standard Schema 校验和 Standard JSON Schema 元数据，以便用于 [`.output()`](/zh-Hans/docs/api/crust#outputschema) 或参数/flag 的 [`schema`](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。请最后调用它 (之后再调用 `.annotate()` 会丢失这些接口) 。
+
+- 校验会将原始输入 (或 `.output()` 的 `Encoded` 类型) 解码为 schema 的 `Type`。若 schema 解码时需要依赖服务，则会产生编译错误。
+- 单独使用 `Schema.toStandardSchemaV1(S)` 只做校验，不发布 JSON Schema；单独使用 `Schema.toStandardJSONSchemaV1(S)` 只发布 `.output()` 的 JSON Schema，不做运行时校验 (且要求是不含转换的恒等 schema) 。
+- 对于 `.output()`，请确保 `Type` 为纯 JSON 数据 (例如使用 `Schema.Finite` 而非 `Schema.Number`) ，因为 `--json` 和 MCP 会拒绝非 JSON 值。
+- 带有 `identifier` 注解的 schema 会发布根级 `$ref`，MCP 会将其从 `outputSchema` 中省略，而输入 schema 也会因此回退为 token 类型。
+
+## 带标签的错误 [#tagged-errors]
+
+<include lang="ts">../../../examples/modules/effect.ts#tagged-errors</include>
+
+每个 [Core 错误代码](/zh-Hans/docs/api/errors#codes)都有对应的 `Data.TaggedError` 类：`CrustDefinitionError`、`CrustValidationError`、`CrustParseError`、`CrustCommandNotFoundError`、`CrustEnvError` 和 `CrustOutputError`。每个类都带有 `message`、类型化的 `details` 以及 `cause` (即原始的 `CrustError`) 。`CrustTaggedError` 是这些类的联合类型。
+
+- `fromCrustError(error)` 会将捕获到的 `CrustError` 包装为其 `code` 对应的类；如果某个代码没有对应的类 (例如应用通过扩充 `CrustErrorDetailsMap` 自行添加的代码) ，则直接抛出 `error` 本身。
+- `tryCrust(thunk)` 将同步或异步 thunk 提升为 Effect：抛出的 `CrustError` 会以其对应的带标签类失败，`AbortError` 会中断 fiber，其他任何情况 (包括没有对应类的代码所产生的 `CrustError`) 都视为缺陷 (defect) ，由 `handler()` 原样重新抛出。
+
+如果这些名称与 Effect 自身的名称冲突，可以使用 `import * as CrustEffect from "@crustjs/effect"`，以免它们进入你的模块作用域。

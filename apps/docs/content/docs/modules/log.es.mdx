@@ -1,0 +1,79 @@
+---
+title: "Log"
+---
+
+`@crustjs/log` envía diagnósticos estructurados a un **sink**, una función que recibe los eventos de uno en uno. Elige `text()` si el destinatario es una persona, `jsonLines()` si es un procesador de logs, o usa tu propia función. Ninguna de las opciones integradas escribe en stdout los resultados de los comandos. Puedes usar el paquete sin Crust.
+
+```npm
+npm install @crustjs/log
+```
+
+<include lang="ts">../../../examples/modules/log.ts#quick</include>
+
+```text
+• Server started  host: localhost · port: 3000
+▲ Retrying request
+│  method   POST
+│  path     /v1/deploys
+│  attempt  2
+```
+
+## `createLogger(options)` [#createloggeroptions]
+
+<auto-type-table path="../../../../../packages/log/src/logger.ts" name="LoggerOptions" />
+
+Llama a `debug`, `info`, `warn` o `error` con una cadena de mensaje y campos opcionales. El logger descarta los eventos por debajo de `level` antes de leer los campos o llamar al sink. El valor predeterminado es `info`; `silent` descarta todos los eventos. `error` registra un diagnóstico; no lanza el error registrado ni establece un código de salida.
+
+`child(fields)` devuelve un logger con el mismo sink y el mismo umbral. Los campos se combinan de forma superficial: primero los campos predeterminados del logger, luego los del hijo y, por último, los del evento. Los valores posteriores prevalecen sin modificar el logger padre.
+
+Un `LogSink` personalizado recibe un `LogEvent` de solo lectura. Si se omite, su `fields` es un objeto vacío. Los valores como los objetos `Error` llegan al sink sin cambios. Para enviar un evento a dos destinos, llama a ambas funciones sink desde tu propio sink.
+
+<include lang="ts">../../../examples/modules/log.ts#custom</include>
+
+## Sinks integrados [#built-in-sinks]
+
+Ambos sinks escriben en stderr de forma predeterminada. Pasa `{ output }` para usar un escritor con `write(text: string)` y, opcionalmente, `isTTY` y `columns`. Cada evento se emite en una sola escritura terminada en salto de línea. El código que realiza la llamada se encarga del almacenamiento en búfer, el ciclo de vida y los errores del escritor. Con el stderr del proceso, el [progreso](/es/docs/modules/progress) en vivo se borra y se vuelve a dibujar alrededor de cada evento.
+
+### `text(options?)` [#textoptions]
+
+En una terminal, el símbolo indica el nivel: `·` atenuado para debug, `•` cian para info, `▲` amarillo para advertencias y `✗` rojo con el mensaje en negrita para errores. Uno o dos campos escalares se mantienen en la misma línea si caben. Los demás campos se alinean debajo del mensaje. En las terminales estrechas se usa menos relleno y las líneas de continuación se ajustan. Si no se puede determinar el ancho, se usa un valor predeterminado de 80 columnas.
+
+[Style](/es/docs/modules/style) lee las capacidades de la salida seleccionada. `NO_COLOR` no cambia el diseño; `FORCE_COLOR` sigue las mismas reglas que los demás estilos. Si se redirige stderr, se genera una línea por evento, no JSON:
+
+```text
+info   Server started  host: localhost · port: 3000
+warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
+```
+
+### `jsonLines(options?)` [#jsonlinesoptions]
+
+<include lang="ts">../../../examples/modules/log.ts#machine</include>
+
+```json
+{ "level": "info", "message": "Listening", "fields": { "service": "api", "port": 3000 } }
+```
+
+Cada evento es un único objeto JSON sin estilos. Las claves del usuario se mantienen dentro de `fields`. Si un lector espera **solo** JSON Lines, asigna al sink un escritor propio. El sink no controla otros escritores que compartan stderr.
+
+### Seguridad de los campos [#field-safety]
+
+Ambos sinks escapan los caracteres de control y los separadores de línea en mensajes, claves y valores. Recorren arrays y objetos planos, pero no los hooks de serialización. No incluyas secretos en los campos ni en los mensajes de error: ninguno de los dos sinks oculta datos arbitrarios.
+
+| Valor del campo                                                                     | Representación integrada                                                                          |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Error                                                                               | El mensaje en texto; solo `name` y `message` en JSON. Sin causa, pila ni propiedades adicionales. |
+| Bigint o número no finito                                                           | Dígitos decimales, `NaN`, `Infinity` o `-Infinity` como cadenas                                   |
+| `undefined`, función, símbolo, objeto no plano u objeto con `toJSON`                | `[Unsupported]`                                                                                   |
+| Referencia circular                                                                 | `[Circular]`                                                                                      |
+| Getter que lanza una excepción                                                      | `[Unreadable]`                                                                                    |
+| Subárbol de más de 32 niveles o que supera las 10,000 entradas anidadas de un campo | `[Limit]`                                                                                         |
+
+## Uso con Crust [#use-with-crust]
+
+Gestiona el flag de verbosidad en un [Context](/es/docs/guide/contexts) de la aplicación. Vincula `text()` al `stderr` de la invocación para que las capturas y la E/S personalizada reciban los diagnósticos. Mantén las importaciones de `createLogger` y `text` del primer ejemplo.
+
+<include lang="ts">../../../examples/modules/log.ts#context</include>
+
+El [renderer `json()`](/es/docs/modules/extensions/json) se encarga de `--json` para el resultado del comando. El logger no lee ese flag. Una captura muestra ambos canales por separado:
+
+<include lang="ts">../../../examples/modules/log.ts#capture</include>

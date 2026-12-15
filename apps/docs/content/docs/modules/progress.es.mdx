@@ -1,0 +1,155 @@
+---
+title: "Progreso"
+---
+
+`@crustjs/progress` escribe los indicadores de progreso en stderr de forma predeterminada. Admite spinners asociados a tareas, manejadores imperativos, progreso determinado, grupos de indicadores simultáneos, temas, salida inyectada y salida estática en entornos sin TTY.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/progress
+```
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts">../../../examples/modules/progress.ts#spinner</include>
+
+`spinner()` inicia el indicador, espera a que termine `task` y muestra una línea final. La tarea recibe `updateMessage()`.
+
+```text
+✓ Running checks
+```
+
+## API [#api]
+
+Llama a `spinner({ task })` para obtener un indicador vinculado a una tarea. Llama a `spinner()` sin `task` para obtener un `SpinnerHandle`, o a `progress()` para obtener un `ProgressHandle`. Si necesitas varios indicadores a la vez, añade cada uno a un `progressGroup()`.
+
+### `spinner(options)` [#spinneroptions]
+
+```ts
+await spinner({ message: "Building", task: async () => build() });
+// success: ✓ Building
+// failure: ✗ Building
+```
+
+- `task` puede devolver un valor o una promesa; `spinner({ task })` siempre se resuelve con su resultado.
+- Si la tarea falla, se imprime `✗ <message>` y, a continuación, la promesa se rechaza con el error de la tarea.
+- Si la salida no es una TTY, solo se imprime la línea final (consulta [Comportamiento no interactivo](#non-interactive-behavior)).
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
+
+### Diseño del fotograma [#frame-layout]
+
+Los spinners interactivos y los indicadores de progreso que no forman parte de un [grupo](#progressgroupoptions) dibujan el fotograma animado en una sola fila:
+
+- Los fotogramas largos se truncan con `…` en el primer salto de línea o al llegar al ancho de la terminal (primero se trunca el mensaje para que `progress()` conserve su contador); la línea final `✓`/`✗` muestra el mensaje completo.
+- Mientras haya un indicador activo, imprime a través de `stdout()` o `stderr()` de la acción para que Crust borre y vuelva a dibujar el fotograma limpiamente; las llamadas directas a `console.log` o `process.stdout.write` interrumpen la fila activa.
+
+### Spinner imperativo [#imperative-spinner]
+
+```ts
+const handle = spinner({ message: "Deploying" });
+handle.start();
+handle.updateMessage("Uploading");
+handle.stop("success", "Deployed"); // ✓ Deployed
+```
+
+`stop()` usa por defecto `"success"` y el último mensaje mostrado; las llamadas posteriores no tienen ningún efecto. Sin `start()`, no se muestra nada hasta que `stop()` imprime la línea final.
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
+
+### Cancelación [#cancellation]
+
+Un spinner o indicador de progreso respeta la opción `signal` o, en su defecto, la señal ambiental de `withTerminalIO()`, que dentro de un comando de Crust es la `signal` de la invocación. Si la señal se aborta mientras el indicador está en ejecución, el indicador se detiene con `✗` y su mensaje actual, salvo que un `stop()` en el mismo turno muestre su propia línea final (un `finally` al que llega la cancelación o la `task` fallida de `spinner({ task })`). Un indicador que se inicia después de la cancelación, por ejemplo para mostrar la limpieza, la ignora.
+
+### `progress(options)` [#progressoptions]
+
+<include lang="ts">../../../examples/modules/progress.ts#progress</include>
+
+`progress()` muestra `<message> (<current>/<total>)`. `advance()` avanza una unidad de forma predeterminada, modifica el recuento y puede reemplazar el mensaje.
+
+```text
+✓ Files complete (2/2)
+```
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressOptions" />
+
+Si llamas a `advance()` antes de `start()`, el contador cambia, pero no se vuelve a dibujar. El valor actualizado aparece cuando el manejador se inicia o en su línea final.
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressHandle" />
+
+### `progressGroup(options?)` [#progressgroupoptions]
+
+Un `spinner()` o un `progress()` se dibuja en una sola fila, así que si hay dos en ejecución a la vez, uno sobrescribe al otro. Un grupo, en cambio, dibuja un indicador por fila, como hace `docker pull`:
+
+<include lang="ts">../../../examples/modules/progress.ts#group</include>
+
+`group.add({ total, message })` devuelve el mismo `ProgressHandle` que `progress()`. El grupo acepta `spinner`, `theme`, `sigint`, `output` y `signal` (`ProgressGroupOptions`), y los aplica a todos sus indicadores.
+
+Captura a mitad de ejecución (antes de que la segunda capa se detenga con `✗ 6c33745f49b4: Pull failed (1/3)`):
+
+```text
+✓ a3ed95caeb02: Pull complete (3/3)
+⠙ 6c33745f49b4 (1/3)
+```
+
+- Los indicadores en ejecución se redibujan juntos debajo de las líneas completadas, en orden de inicio (los mensajes de varias líneas ocupan una fila por línea, truncada al ancho de la terminal), y `stop()` imprime la línea final de cada indicador encima de las filas activas.
+- Sin terminal, cada indicador imprime solo su línea final al detenerse; abortar `signal` detiene todos los indicadores en ejecución con `✗` (consulta [Cancelación](#cancellation)).
+- Las líneas impresas mediante `stdout()`/`stderr()` de Crust aparecen encima de las filas activas. Mantén el número de filas activas por debajo de la altura de la terminal para que no se salgan de la pantalla al desplazarse.
+
+<auto-type-table
+  path="../../../../../packages/progress/src/progress-group.ts"
+  name="ProgressGroup"
+/>
+
+### Política de SIGINT [#sigint-policy]
+
+```ts
+const handle = spinner({ message: "Working", sigint: false });
+```
+
+| `sigint`                        | Al recibir `SIGINT` mientras se ejecuta un indicador interactivo                                                                                                                                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"exit"` (valor predeterminado) | Restaura el cursor y vuelve a emitir `SIGINT` cuando no queda ningún otro listener (código de salida 130). Si otro listener se encarga de `SIGINT`, como hace `execute()` de Crust, deja que sea este quien finalice el proceso y se detiene con `✗` en el siguiente ciclo |
+| `false`                         | No instala ningún handler; llama a `stop()` desde tu propia rutina de limpieza                                                                                                                                                                                             |
+
+Dentro de un comando de Crust, el valor predeterminado funciona sin configuración adicional gracias al `signal` de la invocación (consulta [Cancelación](#cancellation)). Como `"exit"` registra un listener real de `SIGINT` en el proceso incluso con un `output` inyectado, en las pruebas es preferible usar `sigint: false`.
+
+### Fotogramas personalizados del spinner [#custom-spinner-frames]
+
+```ts
+spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 } });
+```
+
+Los nombres predefinidos son `"dots"`, `"line"`, `"arc"` y `"bounce"`. Un array de fotogramas personalizado no puede estar vacío.
+
+## Temas [#themes]
+
+<include lang="ts">../../../examples/modules/progress.ts#theme</include>
+
+Un `ProgressTheme` tiene las ranuras de estilo `spinner`, `message`, `success` y `error`; las sobrescrituras de `theme` por llamada (`PartialProgressTheme`) se aplican sobre los valores predeterminados.
+
+## Stream de salida [#output-stream]
+
+<include lang="ts">../../../examples/modules/progress.ts#output</include>
+
+La salida se envía al primero de estos destinos:
+
+1. la opción `output` de cada llamada;
+2. la salida ambiental de `withTerminalIO()`;
+3. el error estándar.
+
+`withTerminalIO(io, fn)` acepta el mismo objeto opcional `{ input, output, signal }` que [`@crustjs/prompts`](/es/docs/modules/prompts#injecting-io) y comparte con él su ámbito ambiental.
+
+El error estándar usa el mismo escritor que el `stderr` predeterminado de Core, así que los spinners se mantienen en orden con las líneas de `stderr()` de una acción. Para capturar la salida en las pruebas, inyecta un `output` o usa `withTerminalIO()` en lugar de parchear `process.stderr.write`.
+
+## Comportamiento no interactivo [#non-interactive-behavior]
+
+```text
+✓ Deploying
+✗ Deploy failed
+```
+
+Una salida que no es TTY recibe una única línea final, sin animación ni secuencias de control del cursor. `updateMessage()` sigue determinando el mensaje final.
+
+Las ranuras del tema predeterminado deciden el color en función de `output.isTTY` y aplican las reglas de `NO_COLOR` y `FORCE_COLOR` descritas en [control de color de `@crustjs/style`](/es/docs/modules/style#color-control). Las funciones de tema personalizadas se ejecutan tal cual se proporcionan. Los estilos sin tema y el `defaultTheme` exportado comprueban stdout; usa `createStyle({ output })` para vincular tus estilos al stream del spinner.

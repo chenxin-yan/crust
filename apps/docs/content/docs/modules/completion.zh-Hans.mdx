@@ -1,0 +1,153 @@
+---
+title: 补全
+---
+
+`crustjs/completion` 会根据你的命令定义，为 bash、zsh、fish 和 PowerShell 生成 Tab 补全脚本；`complete` 键也由它提供，可为参数或 flag 动态提供候选值。
+
+## 安装 [#install]
+
+```npm
+npm install crustjs
+```
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion.ts
+</include>
+
+`completion()` 会添加一个 `completion <shell>` 根命令和一个构建钩子。生成的脚本中已包含命令、flag 和选项，因此 shell 无需运行 CLI 即可完成补全。只有带 [`complete` 函数](#live-values)的参数或 flag，或者带有[脚本无法容纳的选项](#value-candidates)的参数或 flag，才会在用户按下 Tab 键时运行 CLI。
+
+## Shell 快速配置 [#quick-shell-setup]
+
+```sh
+# Bash, in ~/.bashrc
+source <(my-cli completion bash)
+
+# Zsh, after compinit in ~/.zshrc
+source <(my-cli completion zsh)
+
+# Fish, in ~/.config/fish/config.fish
+status --is-interactive; and my-cli completion fish | source
+```
+
+```powershell
+# PowerShell, in $PROFILE
+my-cli completion powershell | Out-String | Invoke-Expression
+```
+
+这里的 `my-cli` 是已安装的应用程序可执行文件。请只对你信任的 CLI 的输出执行 source，并且每个 shell 只使用一种加载方式。`my-cli completion --help` 会在 `Setup` 部分打印这些命令行，并在其中填入你的 CLI 名称，这样用户无需查阅文档也能找到它们。该部分属于 [`literal`](/zh-Hans/docs/api/types#commandsectioninput) 类型，因此 man 手册页和生成的 skills 也会原样显示这些命令行。
+
+新打开的 shell 会在启动时根据已安装的 CLI 生成补全。更新 CLI 后，请打开一个新的 shell 来刷新补全定义。
+
+## 动态值 [#live-values]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion-complete.ts
+</include>
+
+```sh
+$ my-cli checkout re<Tab>
+$ my-cli checkout release
+```
+
+在参数或接受值的 flag 上设置 `complete: (typed) => string[] | Promise<string[]>`，即可在用户按下 Tab 时提供候选项。该函数接收正在补全的单词 (可能为空) ，shell 会保留以该单词开头的值。它返回的值会取代定义中的 `choices` 和文件补全。
+
+- 生成的脚本会运行 `my-cli __complete`。这是 `completion()` 添加的隐藏命令，它会调用该函数，并每行输出一个值。包含换行符或制表符的值会被忽略。
+- 如果另一个扩展为每个命令都添加了必填 flag，该 flag 对 `__complete` 同样生效，因此在提供该 flag 之前，补全不会给出任何值。请为此类 flag 设置 [`env`](/zh-Hans/docs/guide/arguments-and-flags#environment-variables)，以便 shell 自动提供它。
+- Bash、zsh 和 PowerShell 会对插入的值进行 shell 转义；bash 传入用户输入的原始单词，而 zsh 传入去除引号后的单词。
+- 错误信息和 stderr 输出不会显示在终端中；函数执行失败时不提供任何值。
+- 在导入了 `crustjs/completion` 的项目中，每个文件都可以使用该键，但仅限于参数和接受值的 flag。`boolean` 和 `count` flag 以及 `exclusive` 组本身不接受 `complete`，会在编译时和定义检查中报 `invalid-owned-key` 错误；互斥组中接受值的成员则可以使用它。如果 `.extend()` 中没有 `completion()`，`complete` 键会导致 `DEFINITION` 错误 (`unowned-key`) ，无论是从源码运行还是执行 `crust build` 时都是如此。参见[拥有定义键](/zh-Hans/docs/guide/extensions#own-a-definition-key)。
+- `complete` 绝不会改变值的解析方式：命令仍会校验用户输入的内容。
+
+## API [#api]
+
+```ts
+const snapshot = await app.snapshot();
+const bash = await renderBashCompletion(snapshot);
+const zsh = await renderZshCompletion(snapshot);
+const fish = await renderFishCompletion(snapshot);
+const powershell = await renderPowerShellCompletion(snapshot);
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/completion/index.ts"
+  name="CompletionOptions"
+/>
+
+渲染器接收一个根 Command Snapshot 和一个可选的 `{ version }` 覆盖项，最终解析为脚本文本。如果脚本包含动态值，或包含脚本本身无法容纳的选项，就会调用应用的 `__complete` 命令，因此只适用于已安装 `completion()` 的应用。
+
+- **必须提供版本。** 脚本会嵌入来自 `version` 选项或根元数据的版本号。如果没有字符串类型的 `version` 选项，那么除非根命令声明了 `version` (例如通过 [`version()`](/zh-Hans/docs/modules/extensions/version)) ，否则 `.extend(completion())` 会产生类型错误。对于未使用类型检查的调用方，如果两者都未提供，渲染脚本时会抛出 `DEFINITION` 错误。
+- **`<shell>`** 接受 `bash`、`zsh`、`fish` 或 `powershell`；其他值均会作为无效值而报错。
+- **`command`** 用于重命名所提供的命令以及脚本头部中的重新生成提示；独立渲染器始终使用 `completion` 作为名称。请传入字符串字面量，以便 `run()` 继续对命令路径和 flag 进行类型检查：若 `command` 的类型为 `string`，命令树将不再受类型检查。
+- **可执行文件名称。** 每个脚本都会补全根命令名称，而 [`crust build` 要求该名称与已安装的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)，因此它必须遵循该处给出的命令命名规则。
+
+## 候选值 [#value-candidates]
+
+```ts
+command.flags({
+  target: {
+    type: "string",
+    choices: ["browser", "bun", "node"],
+  },
+});
+// my-cli build --target <Tab> offers browser, bun, and node
+```
+
+字符串 `choices` 和字符串 `enum` 模式会成为候选项。简单的选项会直接写入脚本；包含空格或特殊字符的选项 (例如 `"free tier"`) 则会像 [`complete`](#live-values) 函数那样通过 CLI 动态补全，并按 shell 规则加上引号。在支持的环境中，`path` 和无约束的 `string` 值会使用文件补全，`url` 和 `json` 值则不会。在 PowerShell 中，只要某个值没有候选项，就会提供文件名。
+
+布尔型和 `count` 型 flag 不会消耗值。隐藏的 flag、隐藏的命令及其所有后代都会被省略。
+
+短选项可以是 Core 接受的任意字符，例如 ripgrep 的 `-.`；每个脚本都会按照各自 shell 的规则为其加上引号。Bash 和 Fish 能识别位于组合短选项末尾、需要取值的短选项：在 `-qo out` 中，如果 `-q` 是开关而 `-o` 需要取值，那么 `out` 就是 `-o` 的值，而不是子命令。
+
+在 `--` 之后，不再提供任何 flag 或子命令，后续的词会继续依次填充参数位置，与 Core 的解析方式一致。[`variadic: "afterDoubleDash"`](/zh-Hans/docs/guide/arguments-and-flags#only-after---) 参数的值只在 `--` 之后提供，其他参数的值则只在 `--` 之前提供。如果命令带有 [`variadic: "passthrough"`](/zh-Hans/docs/guide/arguments-and-flags#from-the-first-positional) 参数，则在其第一个位置参数之后不再提供 flag。Zsh 只为没有子命令的命令补全参数。
+
+当值中包含 `=` 或 `:` 时 (例如 `node:22`) ，Bash 会补全该符号之后的部分。
+
+## 包管理器与高级设置 [#package-manager-and-advanced-setup]
+
+```sh
+$ my-cli completion bash --output-dir completions/
+$ ls -1 completions
+_my-cli
+my-cli
+my-cli.fish
+my-cli.ps1
+```
+
+使用 `--output-dir` 时，必需的 `<shell>` 参数仍用于确定有效的调用方式，但命令会写入全部四个文件。该目录是一个 [`path`](/zh-Hans/docs/guide/values-and-validation) 值：相对于当前工作目录解析，并会展开 `~`。命令会保留该目录中的无关文件，并以新建文件的方式替换每个生成的文件，因此同名的已有链接会被直接替换，而不会通过链接写入目标文件；被替换的文件会保留原有权限。
+
+不使用 `--output-dir` 时，命令还会返回其打印的脚本，因此 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将脚本作为单个 JSON 字符串打印，而不是让 stdout 为空；使用 `--output-dir` 时，命令不返回任何内容。
+
+### 构建产物 [#build-artifacts]
+
+```text
+.crust/artifacts/completions/my-cli
+.crust/artifacts/completions/_my-cli
+.crust/artifacts/completions/my-cli.fish
+.crust/artifacts/completions/my-cli.ps1
+```
+
+构建钩子会渲染这四个文件。对于已通过验证且未使用打包器插件的 Bun 运行时包，`completion <shell>` 会读取随包附带的脚本，`--output-dir` 则会复制全部四个文件。如果脚本缺失，会重新生成。其他目标和独立应用则采用实时渲染：Node 和插件解析出的命令定义可能与 Bun 快照不同。请确保第一个调用 `.execute()` 的应用及其定义在构建和启动之间保持不变。如果你在运行时才选择该应用，请使用 `--no-validate` 进行实时渲染 (这同时会跳过定义检查和构建钩子) 。隐藏的 `__complete` 命令始终在调用时解析动态值。
+
+### 已保存的文件与自动加载 [#saved-files-and-autoload]
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+my-cli completion bash > "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/my-cli"
+```
+
+将补全脚本保存为文件后，shell 启动时就无需再运行生成器。要自动加载 Bash 文件，需要先[安装并初始化 bash-completion](https://github.com/scop/bash-completion#installation)。
+
+对于 Zsh，请将文件以 `_my-cli` 为名保存到 `$fpath` 中的某个目录下，[补全系统](https://zsh.sourceforge.io/Doc/Release/Completion-System.html)的 `compinit` 会自动加载该文件：
+
+```sh
+mkdir -p ~/.zsh/completions
+my-cli completion zsh > ~/.zsh/completions/_my-cli
+# in ~/.zshrc, before compinit or framework initialization:
+fpath=(~/.zsh/completions $fpath)
+```
+
+也可以在 `compinit` 之后再 source 已保存的文件。
+
+PowerShell 没有自动加载目录：请在 `$PROFILE` 中通过点源 (dot-source) 方式加载已保存的 `my-cli.ps1`。CLI 更新后，请重新生成或替换已保存的文件。

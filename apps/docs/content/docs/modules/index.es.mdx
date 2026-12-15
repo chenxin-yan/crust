@@ -1,0 +1,40 @@
+---
+title: "Descripción general"
+description: Importaciones de frameworks, herramientas de compilación, integraciones y bibliotecas independientes para aplicaciones de CLI.
+---
+
+## Framework y CLI de compilación [#framework-and-build-cli]
+
+Instala `crustjs` una sola vez. Añade `@crustjs/cli` como dependencia de desarrollo cuando quieras [compilar y publicar](/es/docs/guide/build-and-distribution) tu CLI.
+
+```npm
+npm install crustjs
+npm install -D @crustjs/cli
+```
+
+Estos dos paquetes y el [inicializador de proyectos](/es/docs/quick-start) (`create-crust`) comparten la misma versión y se publican juntos.
+
+<PackageTable group="spine" />
+
+## Módulos del framework [#framework-modules]
+
+Importa estos módulos desde `crustjs` sin necesidad de instalar paquetes adicionales. Por ejemplo:
+
+```ts
+import { Crust } from "crustjs";
+import { help, json } from "crustjs/extensions";
+```
+
+<PackageTable group="module" />
+
+## Integraciones [#integrations]
+
+Instálalas por separado. Requieren `crustjs` como dependencia _peer_ y cada una tiene su propio control de versiones.
+
+<PackageTable group="integration" />
+
+## Bibliotecas independientes [#standalone-libraries]
+
+Estos paquetes funcionan sin `crustjs` y se versionan de forma independiente. Declara cada biblioteca que importes directamente, aunque el framework ya dependa de ella.
+
+<PackageTable group="standalone" />

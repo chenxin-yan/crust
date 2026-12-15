@@ -1,0 +1,118 @@
+---
+title: "Core"
+---
+
+`crustjs` define comandos, enruta y valida argv, construye Contexts, aplica Extensions y ejecuta las acciones de los comandos.
+
+## Instalación [#install]
+
+```npm
+npm install crustjs
+```
+
+El paquete es compatible con Bun 1.4+ y Node 24+.
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#quick
+</include>
+
+La acción raíz imprime `hello!` cuando `verbose` es true. El comando `wave` es un comando hoja local de la app; para una definición reutilizable, usa [`defineCommand()`](/es/docs/api/crust#definecommandname-config-recipe). Consulta [`run()`](/es/docs/api/crust#runapp-path-input-options) para obtener información sobre la invocación programática tipada, la entrada estructurada, la captura de la salida y el comportamiento en caso de error.
+
+## Flags propios de un Context [#context-owned-flags]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#context
+</include>
+
+Un Context puede definir como propios los flags que necesita su configuración. Esos flags los analiza el comando que llama a `.provide()`, sus comandos hijos en línea definidos con `.command()` y los comandos reutilizables que declaran el Context con `.use()`. Consulta [Flags propios de un Context](/es/docs/guide/contexts#flags-owned-by-a-context).
+
+## Exportaciones en tiempo de ejecución [#runtime-exports]
+
+En la [descripción general de la API](/es/docs/api#runtime-api) se enumeran todas las exportaciones en tiempo de ejecución de la raíz del paquete.
+
+## Tipos [#types]
+
+El barrel raíz exporta los tipos de comandos, Context, Extension, entradas, snapshots y errores que usan las aplicaciones. Consulta [Tipos](/es/docs/api/types) para ver sus campos y restricciones.
+
+| Tipo                                                                | Referencia                                                                                                |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `ArgDef` / `FlagDef`                                                | [`ArgDef`](/es/docs/api/types#argdef) y [`FlagDef`](/es/docs/api/types#flagdef)                           |
+| `ContextBag` / `ContextBuilder` / `ContextFactory` / `ContextSetup` | [Tipos de Context](/es/docs/api/types#context-types)                                                      |
+| `Extension` / `ExtensionBuilder` / `ExtensionFactory`               | [Tipos de Extension](/es/docs/api/types#extension-types)                                                  |
+| `CommandSnapshot` / `ArgSnapshot` / `FlagSnapshot`                  | [Command Snapshots](/es/docs/api/types#command-snapshots)                                                 |
+| `ArgExtras` / `FlagExtras` / `ValueFlagExtras` / `CommandExtras`    | [Claves de definición propias](/es/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) |
+| `BuildFile` / `BuildArtifacts` (hooks de compilación de Extension)  | [`BuildFile`](/es/docs/api/types#buildfile) y [`BuildArtifacts`](/es/docs/api/types#buildartifacts)       |
+| `BuildReport`                                                       | [`BuildReport`](/es/docs/api/types#buildreport)                                                           |
+| `RootMetaKey`                                                       | [`RootMetaKey`](/es/docs/api/types#rootmetakey)                                                           |
+| `MergeFlags`                                                        | [`MergeFlags`](/es/docs/api/types#mergeflags)                                                             |
+| `MergeContext`                                                      | [`MergeContext`](/es/docs/api/types#contextmap-and-mergecontext)                                          |
+| `InvocationIO` / `OutputStream` / `InputStream` / `OutputSink`      | [E/S de invocación](/es/docs/api/types#invocation-io)                                                     |
+| `InvocationOptions` / `ExecuteOptions`                              | [E/S de invocación](/es/docs/api/types#invocation-io)                                                     |
+
+El [barrel raíz](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/index.ts) contiene la lista completa de exportaciones admitidas.
+
+## Subruta de herramientas [#tooling-subpath]
+
+Usa la raíz del paquete para escribir y ejecutar comandos. Usa `crustjs/tooling` para crear integraciones que inspeccionen comandos (mediante Command Snapshots, árboles de documentación, [filtrado de secciones](/es/docs/guide/extensions#section-consumers) y formato) o que reutilicen las reglas de conversión de Core. Evoluciona a la par que las herramientas oficiales.
+
+```ts
+import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
+
+const snapshot = await app.snapshot();
+const documentation = buildCommandDocumentation(snapshot);
+const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+```
+
+Cada entrada de documentación expone su Command Snapshot subyacente como `snapshot`, y cada flag documentado establece `repeatable: true` para los flags `multiple` y `count`. Usa `listedChildren()` cuando solo necesites los nombres y metadatos de los hijos de un comando sin generar la documentación completa de cada hijo.
+
+| Export                                                                             | Función                                                                                |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Nombres de variables de entorno para el protocolo de subprocesos propio                |
+| `builtEntryName(context)`                                                          | Nombre del bin de la entrada con artefactos reutilizables; si no, `undefined`          |
+| `buildCommandDocumentation()`                                                      | Genera un árbol de documentación listo para renderizar a partir de un Command Snapshot |
+| `formatDescription()`                                                              | Da formato a una descripción con sus anotaciones                                       |
+| `walkCommandDocumentation()`                                                       | Cada comando de un árbol de documentación con su padre, recorrido en profundidad       |
+| `sharedInheritedFlags()`                                                           | Los flags que dos o más comandos dados heredan con una misma definición                |
+| `listedChildren()`                                                                 | Los hijos listados de un comando con su `meta` y el encabezado de su grupo             |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filtra comandos y secciones para una Extension o su id                                 |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Tipos del modelo de documentación                                                      |
+| `CommandSnapshot`                                                                  | El mismo tipo que el export raíz, para imports exclusivos de tooling                   |
+| `parseValue()`                                                                     | Convierte un valor declarado a partir de su texto, sin argv                            |
+| `checkNumber()`                                                                    | Valida un número según un tipo `integer` y `min`/`max`                                 |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describe la entrada JSON plana de un comando como JSON Schema                          |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Divide la entrada JSON plana en una entrada estructurada para `run()`                  |
+| `commandInputFields()` / `CommandInputFields`                                      | Lista los nombres de args y los campos `url` de un comando para esa división           |
+| `standardJsonSchema()`                                                             | Convierte el tipo de entrada o salida de un Standard Schema a JSON Schema              |
+
+Usa `builtEntryName(context)` con el contexto de acción original al leer archivos generados por el [hook de compilación](/es/docs/modules/crust#extension-artifacts) de tu Extension. Identifica la primera app que llama a `.execute()` en un paquete de runtime de Bun validado cuyos hooks escribieron archivos, no todas las apps del bundle con el mismo nombre. Mantén esa entrada y sus definiciones estables entre la compilación y el lanzamiento. Las ejecuciones desde el código fuente, los targets de Node, los binarios, las compilaciones con plugins de bundler o `--no-validate` y las demás apps devuelven `undefined`.
+
+El [punto de entrada de tooling](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) contiene la lista completa de exports.
+
+<Callout type="warn">
+  `crust build` establece `SNAPSHOT_PATH_ENV` y `BUILD_OUT_DIR_ENV` cuando ejecuta una entrada de
+  código fuente para preparar su snapshot. No las definas en tu CLI.
+</Callout>
+
+### Un valor sin argv [#one-value-without-argv]
+
+`parseValue(def, text, subject)` convierte un valor declarado a partir de su texto, del mismo modo que se convierte el texto de la variable `env` de un flag, y se resuelve en `{ value }`. El `delimiter` de una definición `multiple` divide el texto; cada fragmento pasa por `choices` y después por `parse` o por la conversión integrada. Si el texto no contiene ningún valor (`undefined`, un booleano vacío o un texto que al dividirse no da ninguna ocurrencia), se usa el `default`. Después se comprueba `required` y se ejecuta el Standard Schema de la definición.
+
+- `def` es una definición de flag que no sea `type: "count"` ni `"exclusive"`. Los tipos de su `default`, `parse`, `schema` y sus claves se comprueban igual que en `defineFlag()`; un `delimiter` vacío se rechaza con `DEFINITION` cuando la CLI se ejecuta desde el código fuente. `env`, `requires` y las formas de escribir el flag no se leen ni se comprueban: el texto lo eliges tú.
+- Un schema recibe [lo mismo que el schema de un flag](/es/docs/guide/values-and-validation#what-the-schema-receives).
+- Un texto o valor por defecto de tipo `path` se resuelve respecto al directorio de trabajo, expandiendo un `~` inicial, sea cual sea el archivo que indique `subject`.
+- `subject` es el nombre con el que un error se refiere al valor: `Expected a number for ${subject}.` Un texto no válido se rechaza con `PARSE`; un valor obligatorio que falta o los problemas de un schema se rechazan con `VALIDATION`, con las rutas de los problemas relativas al valor. Los mensajes integrados no repiten el texto. El mensaje y la causa de una función `parse`, los mensajes y rutas de los problemas de un schema y cualquier error que lance un schema se transmiten tal cual, así que censúralos tú antes de registrar el error de un secreto.
+- El valor llega dentro de un registro para que un resultado de `parse` con una propiedad `then` se devuelva tal cual, sin esperarlo con await.
+
+### Entrada de comandos como JSON [#command-input-as-json]
+
+`commandInputSchema(command, path)` describe los argumentos y flags de un comando como un único objeto JSON Schema plano. Excluye las flags declaradas por Extension (como `--help`, `--json` o `--input`) y las flags ocultas, pero conserva las flags propias de Context. Lanza un error si un argumento y una flag comparten nombre.
+
+Los tipos integrados se corresponden con sus equivalentes en JSON Schema (`string`, `number` e `integer` con `minimum`/`maximum` a partir de `min`/`max`, `{ type: "integer", minimum: 0 }` para `count`, `boolean`, `array` para `variadic`/`multiple`, `string` con `format: "uri"` para `url`, `{}` para `json`, `enum` para `choices`, `oneOf` para los grupos `exclusive` y `deprecated: true`). Las definiciones de Standard Schema usan su JSON Schema de entrada cuando es compatible con el tipo de token declarado (o cualquier forma en el caso de `type: "json"`); si no lo es, recurren al tipo de token declarado.
+
+`parseCommandInput(command, values)` vuelve a dividir un objeto JSON plano en la entrada estructurada de `run()` (`args` y `flags`). Convierte las cadenas `url` en instancias de `URL` (consulta `commandInputFields(command)`), omite las entradas `undefined` y rechaza con `PARSE` las flags de Extension, otros valores que no sean JSON y las URL no válidas. Si un getter de un valor lanza un error, este se propaga tal cual.
+
+### JSON Schema a partir de un Standard Schema [#json-schema-from-a-standard-schema]
+
+`standardJsonSchema(schema, "input" | "output")` devuelve el JSON Schema (draft 2020-12) de un Standard Schema mediante su conversor de [Standard JSON Schema](https://standardschema.dev/json-schema) (`~standard.jsonSchema`, integrado en Zod 4.2+ y ArkType 2.1.28+; para Valibot, envuelve los esquemas con `toStandardJsonSchema()` de `@valibot/to-json-schema`, y para Effect, con [`standardSchema()`](/es/docs/modules/effect#schemas) de `@crustjs/effect`). Devuelve `undefined` si no existe ningún conversor, si el conversor lanza un error o si el resultado no es un objeto JSON Schema. Los Command Snapshots lo usan para rellenar `outputSchema` e `inputSchema`.

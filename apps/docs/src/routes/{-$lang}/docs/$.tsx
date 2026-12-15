@@ -20,15 +20,17 @@ import { Suspense, use } from "react";
 
 import { CommunityLinks } from "@/components/community-links";
 import { docs } from "@/lib/collections";
-import { baseOptions } from "@/lib/layout.shared";
+import { uiMessages } from "@/lib/i18n";
+import { baseOptions, useLocale } from "@/lib/layout.shared";
+import { i18n } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
 
-export const Route = createFileRoute("/docs/$")({
+export const Route = createFileRoute("/{-$lang}/docs/$")({
 	component: Page,
-	loader: async ({ params: { _splat: splat } }) => {
+	loader: async ({ params: { lang, _splat: splat } }) => {
 		const slugs = splat?.split("/") ?? [];
-		const data = await serverLoader({ data: slugs });
+		const data = await serverLoader({ data: { lang, slugs } });
 		await docs.getPage(data.path)?.preload();
 		return data;
 	},
@@ -51,9 +53,10 @@ export const Route = createFileRoute("/docs/$")({
 const serverLoader = createServerFn({
 	method: "GET",
 })
-	.validator((slugs: Array<string>) => slugs)
-	.handler(async ({ data: slugs }) => {
-		const page = source.getPage(slugs);
+	.validator((input: { lang?: string; slugs: Array<string> }) => input)
+	.handler(async ({ data: { lang, slugs } }) => {
+		const locale = lang ?? i18n.defaultLanguage;
+		const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
 		if (!page) {
 			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
 			throw notFound();
@@ -66,7 +69,7 @@ const serverLoader = createServerFn({
 				title: page.data.title,
 				description: page.data.description,
 			},
-			pageTree: await source.serializePageTree(source.getPageTree()),
+			pageTree: await source.serializePageTree(source.getPageTree(locale)),
 		};
 	});
 
@@ -123,9 +126,10 @@ function Content({
 
 function SectionLinks() {
 	const { full } = useTreeContext();
+	const locale = useLocale();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	return (
-		<nav aria-label="Documentation sections" className="flex gap-6 border-b px-2 text-sm">
+		<nav aria-label={uiMessages[locale].sections} className="flex gap-6 border-b px-2 text-sm">
 			{getLayoutTabs(full).map((tab) => (
 				<Link
 					key={tab.url}
@@ -145,7 +149,7 @@ function Page() {
 
 	return (
 		<DocsLayout
-			{...baseOptions}
+			{...baseOptions(useLocale())}
 			tree={data.pageTree}
 			tabs={false}
 			sidebar={{ banner: <SectionLinks /> }}

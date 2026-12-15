@@ -1,0 +1,184 @@
+---
+title: "ストア"
+---
+
+`@crustjs/store` は、フィールド定義から型付きの JSON ストアを作成します。単独で動作するため、Crust Context に値を注入することはありません。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/store
+```
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/store.ts#store</include>
+
+フィールドの型、デフォルト値、`required` によって state の型が決まります。`createStore()` は `<dirPath>/<name>.json` を一度だけ解決します。`dirPath` は絶対パスで指定する必要があり (Windows ではドライブレターまたは UNC 共有を含める) 、`name` にはパス区切り文字を含めることも、末尾を `.json` にすることもできません。ストアはファイルごとに 1 つ使用してください (`config` や `auth` など) 。フィールド定義は作成時点でスナップショットとして保存されます。
+
+このようなストアは、`write()` を呼び出すたびにファイル全体を置き換えます。複数のプロセスで共有するファイルを部分的に変更するには、[ロック](#locks)を渡してください。これにより、ストアで `update()` と `patch()` も使えるようになります。
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="StoreOptions" />
+
+## 操作 [#operations]
+
+| メソッド         | 動作                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read()`         | メモリ上でパース、型変換、不足しているデフォルト値のマージ、検証を行います。宣言されたフィールドのみを返します。書き込みは一切行いません。 |
+| `safeRead()`     | `read()` と同じですが、例外をスローする代わりに [`missing`、`valid`、`invalid` のいずれか](#reading-without-throwing)を報告します。        |
+| `write(state)`   | 完全な状態を検証し、親ディレクトリを作成したうえでファイルをアトミックに置き換え、その状態を返します。                                     |
+| `reset()`        | ファイルを削除します。以降の `read()` はデフォルト値を返します。冪等です。                                                                 |
+| `update(fn)`     | [ロック](#locks)を取得した状態で現在の状態を読み取って検証し、それを引数に `fn` を呼び出したうえで、結果を検証して永続化します。           |
+| `patch(partial)` | [ロック](#locks)を取得した状態で、指定されたキーをシャローマージしてから検証し、永続化します。                                             |
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="Store" />
+
+- `read()` とミューテーションは、数値文字列および真偽値文字列 `"true"`、`"1"`、`"false"`、`"0"` を型変換します。それ以外の文字列は検証エラーになります。永続化済みの falsy な値はそのまま保持されます。
+- ミューテーションは、タブでインデントされ末尾が改行で終わる JSON(またはカスタムの [`format`](#formats) の出力)を書き込みます。読み込み時、先頭の UTF-8 BOM は無視されます。
+- 不正な JSON やルートがオブジェクトでないファイルは `PARSE` でリジェクトされます(デフォルト値にフォールバックすることはありません)。`write()` はこうしたファイルを上書きします。
+- ストアファイルは 16 MiB 未満の通常ファイル([strict lock](#strict-lock) を使用していない場合は、通常ファイルへのシンボリックリンクも可)でなければなりません。通常ファイル以外や 16 MiB を超えるファイルを読み込もうとすると `PATH` でリジェクトされます(上限を超えて読み込むことはありません)。シリアライズ後の出力が 16 MiB を超えるミューテーションは `VALIDATION`(`path: ""` の issue)でリジェクトされ、ファイルは変更されません。
+- 書き込みはアトミック(一時ファイルへの書き込み、フラッシュ、リネーム)に行われます。Unix ではリネームまたは `reset()` の後に親ディレクトリをフラッシュし(失敗時は `IO`)、Windows ではビジー状態の読み込み/リネームを最大 2 秒間リトライします。Unix では、書き込み時に既存の所有者とモードが保持されます(`access` でモードビットを設定している場合を除く)。
+- `store.filePath` はファイルの絶対パスです。
+
+### 例外を投げずに読み込む [#reading-without-throwing]
+
+`read()` はファイルが存在しない場合にデフォルト値を返すため、ファイルがないのか空なのかを区別できません。`safeRead()` は検出した状態を報告します:
+
+<include lang="ts">../../../examples/modules/store.ts#safe-read</include>
+
+| `status`    | 条件                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"missing"` | パスに何も存在しない。                                                                                                                                                               |
+| `"valid"`   | ファイルが存在し、`read()` が受け入れた。`config` に結果が格納される。                                                                                                               |
+| `"invalid"` | ファイルは存在するが `read()` が拒否した、またはパスを読み込めない (リンク切れのシンボリックリンク、ディレクトリ、権限なし) 。`error` に [`CrustStoreError`](#errors) が格納される。 |
+
+`required: true` を指定したコアフィールドは、ファイル内に必ず存在する必要があります (`default` との併用はできません。型に `undefined` は含まれず、ミューテーションで省略したり、存在しないファイルを読み込んだりすると `VALIDATION` で拒否されます) 。ファイルがないのか無効なのかを区別するには `safeRead()` を使用してください。宣言されていないキーがあっても、ファイルが無効になることはありません。
+
+## ロック [#locks]
+
+ロックなしのストアでできるのは、ファイル全体をアトミックに置き換える (`write()`) か削除する (`reset()`) ことだけです。最後の書き込みが優先され、ロック関連のコードはバンドルに含まれません。複数のプロセスで共有するファイルの一部を安全に変更するには、`lock` を渡して `update()` と `patch()` を有効にします。
+
+<include lang="ts">../../../examples/modules/store.ts#lock</include>
+
+| ロック         | 用途                                                                       |
+| -------------- | -------------------------------------------------------------------------- |
+| `fileLock()`   | 設定ファイルなど、複数のプロセスで共有するファイル。                       |
+| `strictLock()` | 認証情報など、更新が失われることが絶対に許されないプライベートなファイル。 |
+
+`lock` に指定できるのは、同じ `@crustjs/store` インスタンスの `fileLock()` または `strictLock()` だけです (それ以外を指定すると `DEFINITION` がスローされます) 。
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
+
+- 現在の状態が無効な場合や必須フィールドが欠けている場合、`update()` は `fn` を呼び出さずにリジェクトします。初期化には `write()` を、修復には `patch()` を使ってください。
+- 変更時も既存のキーの順序は保持されます (ただし、JS で整数とみなされるキーは先頭に並びます) 。`pruneUnknown: true` を指定した `write()` はファイルを読み込まず、`state` の順序でキーを書き込みます。
+- `write()`、`update()`、`patch()`、`reset()` は、省略可能な最後の引数として `{ signal }` を受け取ります。キューで待機中またはロックの取得待ちの間に中断すると、書き込みは行われず `signal.reason` でリジェクトされます。ロックを取得した後は、変更は最後まで実行されます。
+
+### 並行処理 [#concurrency]
+
+- ロック付きストアでは、同じプロセス内のストアインスタンスをまたいで、1つのファイルに対する `write()`、`update()`、`patch()`、`reset()` が呼び出し順に逐次実行されます (`read()` はキューに入らず、常に完全なファイルを参照します) 。フィールドバリデーターやスキーマの中で、同じファイルへの変更操作を await しないでください。
+- 各変更操作は、ファイルと同じ場所にロック (`<file>.lock`) を保持します。どちらのロックタイプも、停止していることが確実な所有者のロックだけを回復し、単に処理が遅いだけの所有者のロックは回復しません。回復処理は `<file>.lock.recover` によって直列化されます。Linux では同一のマシン、ブート、PID 名前空間であることが条件です。macOS と Windows では、同一のプラットフォームとホスト名であることが条件です。
+- 待機側は 40 秒経過すると `LOCK` で失敗します (`strictLock({ timeoutMs })` で変更可能) 。`details.path`、`details.verdict`、`details.owner`、`details.manualStep` を確認してください。ロックプロトコルを変更する前に、すべての書き込み側を停止してください。経過時間に基づいてロックを取得する書き込み側は、有効なロックを奪ってしまうおそれがあります。
+- ロックなしのストアはロックを取得せず、ロックの解放も待ちません。同じファイルにアクセスするすべてのストアには、同じロックを設定してください。ロックには (`flock` ではなく) ロックファイルを使用しており、動作確認はローカルファイルシステムでのみ行っています。
+
+### 厳格なロック [#strict-lock]
+
+`strictLock()` は、認証情報など、更新が決して失われてはならないプライベートファイル向けのロックです。共有ロックプロトコルに、ファイルとディレクトリのチェックを追加します。
+
+<include lang="ts">../../../examples/modules/store.ts#strict</include>
+
+- **シンボリックリンク、ディレクトリ、ファイルのチェック:** ストアファイルがシンボリックリンクの場合、すべての操作が `PATH` (`details.reason: "symlink"`) で失敗します。Unix では、既存のディレクトリは現在のユーザーが所有し、グループやその他のユーザーが書き込めない状態である必要があります (`PATH`、`details.reason: "directory"`。存在しないディレクトリは `0700` で作成されます) 。また、読み込む既存のストアファイルは現在のユーザーが所有し、グループやその他のユーザーの権限ビットが立っていない状態である必要があります (`PATH`、`details.reason: "file"`、または `safeRead()` からの `{ status: "invalid", error }`。`reset()` と、`pruneUnknown: true` を指定した `write()` は読み込みを行わないため、この場合もファイルを削除・置換できます。権限が広すぎる場合は `chmod 600` を実行して修正してください) 。Windows では所有者やモードのチェックは行われません。
+- `strictLock()` は暗黙的に `access: "private"` となります。別の `access` と組み合わせると `DEFINITION` がスローされます。`timeoutMs` が `>= 0` の有限数でない場合も同様です。ファイルを開くすべてのプロセスで `strictLock()` または [`strictFile()`](#a-file-of-your-own) を使用する必要があります (`fileLock()`、`lockedFile()`、ロックなしのストアでは厳格な保証は維持されません) 。
+
+`withLock(path, fn, { signal, timeoutMs })` は、ストアを作成せずに、`<path>.lock` に対して同じ厳格なロックをかけた状態で `fn` を実行します (別のパスに対して複数ステップの処理を行う場合に便利です) 。`path` は絶対パスである必要があり (`PATH`) 、`timeoutMs` は `>= 0` の有限数である必要があります (`DEFINITION`) 。再入不可のため、厳格なストア自身のファイルパスを渡したうえで `fn` 内でそのストアを変更することは避けてください。
+
+### 未知のキー [#unknown-keys]
+
+ファイル内の宣言されていないキーは、`read()` の結果に含まれません。ロックされていないストアは、宣言済みのキーのみを書き込みます (ファイルを読み込まずに上書きします) 。ロックされたストアでは、古いバージョンの CLI や関連ツールによってフィールドが削除されないよう、未知のキーはデフォルトでディスク上に保持されます (`pruneUnknown: false`) 。次回の変更時にこれらを削除するには、`pruneUnknown: true` を指定してください (変更操作に渡された宣言されていないキーも除外されます) 。`reset()` は常にファイルを削除します。
+
+## 独自のファイル [#a-file-of-your-own]
+
+ファイル形式とバリデーションをすべて自前で管理するモジュール (`crustjs/config` や `@crustjs/auth` など) 向けに、`@crustjs/store/file` では `lockedFile()` (内部で `fileLock()` を使用) と `strictFile()` (内部で `timeoutMs` を指定した [`strictLock()`](#strict-lock) を使用) を提供しています。どちらもフィールド定義は不要で、命名、キューイング、ロック、アトミックな書き込みの仕組みは共通です。
+
+<include lang="ts">../../../examples/modules/store.ts#file</include>
+
+<auto-type-table path="../../../../../packages/store/src/file.ts" name="LockedFile" />
+
+## フォーマット [#formats]
+
+ストアファイルはデフォルトでJSON形式です。`format` を指定すると、任意のパーサーパッケージを使って別の形式で読み書きできます (Crust にパーサーは同梱されていません) ：
+
+```ts
+import { configDir, createStore } from "@crustjs/store";
+import { parse, stringify } from "smol-toml";
+
+const store = createStore({
+  dirPath: configDir("my-cli"),
+  name: "config", // config.toml
+  fields: { theme: { type: "string", default: "light" } },
+  format: { extension: "toml", parse, stringify },
+});
+```
+
+- `extension` には、先頭のドットやパス区切り文字を含めずにファイル名を指定します。`.lock` または `.lock.recover` で終わるファイル名 (大文字と小文字を区別しません。Windows では末尾にドットやスペース、`:` が付く場合も含みます) は、[ロック](#locks)ファイルと衝突するため `PATH` で拒否されます。
+- `parse` はオブジェクトを返す必要があります (例外をスローした場合やオブジェクト以外を返した場合は `PARSE` で拒否されます) 。`stringify` は、設定済みのフィールドと保持された[不明なキー](#unknown-keys)を含む `StoreFileObject` を受け取ります。
+- [ロック](#locks) (`<name>.<extension>.lock`) 、アトミックな置き換え、16 MiB の上限、テキストへの変換、検証は JSON の場合と同じです。`stringify` で書き直すと、コメントや独自の書式は失われます。
+
+## ストレージパス [#storage-paths]
+
+| ヘルパー    | Linux と macOS         | Windows                      | 上書き                                         |
+| ----------- | ---------------------- | ---------------------------- | ---------------------------------------------- |
+| `configDir` | `~/.config/<app>`      | `%APPDATA%\<app>`            | `XDG_CONFIG_HOME` (Windows では `APPDATA`)     |
+| `dataDir`   | `~/.local/share/<app>` | `%LOCALAPPDATA%\<app>\Data`  | `XDG_DATA_HOME` (Windows では `LOCALAPPDATA`)  |
+| `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME` (Windows では `LOCALAPPDATA`) |
+| `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME` (Windows では `LOCALAPPDATA`) |
+
+ユーザー設定、永続的なアプリデータ、実行時の状態、再生成可能なキャッシュなど、用途に応じて使い分けてください。アプリ名にはパス区切り文字を含められず、`.` や `..` も指定できません。macOS でも XDG パスを使用します。相対パスで指定された上書き値は無視されます。また、必要なホームディレクトリ (`HOME` / `USERPROFILE`) が絶対パスでない場合、ヘルパーは `PATH` をスローします。各ヘルパーは第 2 引数に `PlatformEnv` を受け取れるため、決定的なテストを行えます。
+
+## 秘密のファイル [#secret-files]
+
+```ts
+const auth = createStore({
+  dirPath: configDir("my-cli"),
+  name: "auth",
+  fields: { token: { type: "string" } },
+  lock: strictLock(),
+});
+
+const history = createStore({
+  dirPath: configDir("my-cli"),
+  name: "history",
+  fields: { lastQuery: { type: "string" } },
+  access: "private",
+});
+```
+
+Unix では、`access: "private"` を指定するとファイルはモード `0600` で書き込まれ、存在しない親ディレクトリは `0700` で作成されます (既存のディレクトリのパーミッションは変更されません。任意のビットを指定するには `{ file, directory }` を渡してください) 。`access` を指定しない場合、新規ファイルには umask が適用され、既存ファイルのモードと所有者はそのまま保持されます (`strictLock()` は常に現在のユーザーとして書き込みます) 。認証情報の保存には [strict lock](#strict-lock) を使ってください。strict lock では `access: "private"` が暗黙的に適用され、既存のディレクトリとファイルのパーミッションも検証されます。
+
+Windows では Unix のモードビットではなく、親ディレクトリから継承された ACL が使われるため、strict lock による所有者やパーミッションのチェックは行われません。機密性の高いシークレットは、ファイルのパーミッションだけに頼らず暗号化してください。
+
+## バリデーション [#validation]
+
+<include lang="ts">../../../examples/modules/store.ts#validate</include>
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
+
+- コアの `validate` コールバックは読み取り時と変更時に実行され、値を拒否する場合は例外をスローします。`{ value }` を返すと値が変換されますが、これは変更時のみです。
+- `default` を持たないコアフィールドは、[`required`](#reading-without-throwing) が指定されていない限り省略可能です。
+- スキーマフィールドは、バリデーション、変換、デフォルト値、省略可否の判定を Standard Schema v1 の `schema` に委ねます。そのため、`default`、`required`、`validate` を併用することはできません。`read()` は書き込みを行わずにスキーマの出力を返します。スキーマの出力は JSON 互換の値でなければなりません (`Date` などの JSON 以外の出力はコンパイル時に拒否されます) 。
+- 文字列フィールド (スカラーまたは配列) には `choices` を設定できます。リテラルタプルを指定するとフィールドの型が絞り込まれます。また、`choices` に含まれない `default` を指定すると `DEFINITION` がスローされます。
+- raw フィールド (`{ raw: true }` のみで、他のキーを持たないもの) は、デフォルト値の適用、型変換、バリデーションを一切行わずに `unknown` として読み取られます。変更時には、JSON としてラウンドトリップ可能な値を指定する必要があります (`undefined` を指定するとキーが削除されます) 。
+- 変更時には、変換後の値が同じ値として読み戻せることを保証するため、再バリデーションが行われます。また、デフォルト値を持つコアフィールドや `required` のコアフィールドに対する明示的な `undefined` の指定、および JSON としてラウンドトリップできない値 (`NaN`、`Infinity`、`-0`、疎配列、`undefined` のプロパティ、循環参照) は拒否されます。
+
+## エラー [#errors]
+
+```ts
+try {
+  await store.read();
+} catch (error) {
+  if (error instanceof CrustStoreError && error.is("PARSE")) console.error(error.details.path);
+}
+```
+
+`CrustStoreError.code` は `PATH`、`PARSE`、`IO`、`VALIDATION`、`DEFINITION`、`LOCK` のいずれかです。`.is(code)` を使うと `details` の型を絞り込めます。`VALIDATION` には `details.path` と `details.issues` が含まれます (無効なフィールドごとに 1 件のエントリが入ります。シリアライズ後の出力が 16 MiB を超えた場合は `path: ""` になります) 。厳格ロックで拒否された場合は `PATH` が報告され、`details.reason` に `"symlink"`、`"directory"`、`"file"` のいずれかが設定されます。`LOCK` はロックのタイムアウトを示します。
+
+Store は暗号化、マイグレーション、同期メソッドには対応していません。すべてのエクスポートは、パッケージのエントリポイントである [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) と [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts) で確認できます。

@@ -1,0 +1,125 @@
+---
+title: 遥测
+description: 每次调用时，通过你自己的 send 函数发送一条使用情况事件。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry.ts#usage
+</include>
+
+设置 `ACME_TELEMETRY=1` 后，`acme deploy` 会在命令执行结束后将以下事件传给 `send`：
+
+```json
+{ "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
+```
+
+此扩展既没有自带的传输机制，也没有默认模式：事件由你的 `send` 负责发送，`"opt-in"` 还是 `"opt-out"` 也由你来决定。除非运行它的命令，否则它不会输出任何内容；请在你自己的文档中向用户说明遥测功能及其关闭方法。
+
+## `telemetry` 命令 [#the-telemetry-command]
+
+`telemetry()` 会添加一个命令，用户可以通过它查看当前状态，并在自己的设备上一次性保存偏好设置。不带参数时，它相当于 `status`。以一个同时扩展了 [`json()`](/zh-Hans/docs/modules/extensions/json) 的 `"opt-out"` 应用为例，假设尚未保存任何内容：
+
+```sh
+$ acme telemetry
+Telemetry is on (the default). Turn it off with: acme telemetry disable
+
+$ acme telemetry disable
+Saved telemetry preference: off.
+
+$ acme telemetry
+Telemetry is off (saved preference). Turn it on with: acme telemetry enable
+
+$ ACME_TELEMETRY=1 acme telemetry
+Telemetry is on for this run because ACME_TELEMETRY is set.
+The saved preference is off.
+
+$ DO_NOT_TRACK=1 acme telemetry enable
+Saved telemetry preference: on.
+Telemetry stays off for this run because DO_NOT_TRACK is set.
+
+$ acme telemetry --json
+{"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
+```
+
+`enable` 和 `disable` 会保存偏好设置；如果有变量覆盖了该设置，还会报告本次运行实际生效的结果。消息中只会提及变量名，绝不会显示其值。这三个命令都声明了 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 并返回状态，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其作为结果中的 `result` 获取；配合 `json()` 使用时，`--json` 只输出 JSON：
+
+| 字段        | 值                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `sending`   | 本次运行是否会发送事件                                                                      |
+| `decidedBy` | 按以下顺序第一个起决定作用的设置：`"do-not-track"`、`"env"`、`"saved"` 或 `"default"`       |
+| `saved`     | 已保存的值 `"on"` 或 `"off"`，文件无法读取时为 `"unreadable"`；未保存任何内容时不存在该字段 |
+| `default`   | `"opt-out"` 模式下为 `"on"`，`"opt-in"` 模式下为 `"off"`                                    |
+
+保存失败时 (例如在用户没有写入权限的目录中) ，命令会以退出码 1 退出，提示偏好设置无法保存，并给出无需文件即可达到同样效果的变量 (`ACME_TELEMETRY=0`) 。其输出内容不会声称已作出任何更改。
+
+该命令从不上报自身：无论是直接调用，还是带 `status`、`enable` 或 `disable` 调用，以及它们的 `--help` 和失败情况，在任何设置下都不会发送事件，因此查看状态和选择退出都不会被记录。
+
+使用 `command` 为命令命名；所有消息都会使用配置的名称：
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
+
+该命令始终安装在根级别 (单个名称，而非路径) ，且无法禁用。传入字符串字面量可让命令树保持类型检查；传入动态的 `string` 则会使其类型被放宽。
+
+## 何时发送 [#when-it-sends]
+
+按以下顺序检查，第一个能做出判定的设置生效：
+
+| 设置                                       | 效果                                              | `decidedBy`      |
+| ------------------------------------------ | ------------------------------------------------- | ---------------- |
+| `DO_NOT_TRACK` 设为空或 `0` 以外的任意值   | 不发送事件                                        | `"do-not-track"` |
+| `env` 变量为 `0` 或 `false` (不区分大小写) | 在设置了该变量的运行中不发送事件                  | `"env"`          |
+| `env` 变量为其他任意非空值                 | 在设置了该变量的运行中发送                        | `"env"`          |
+| 通过 `enable` 或 `disable` 保存的偏好设置  | 为 `on` 时发送；为 `off` 或无法读取时不发送事件   | `"saved"`        |
+| `enabled`                                  | 为 `"opt-out"` 时发送；为 `"opt-in"` 时不发送事件 | `"default"`      |
+
+未设置或为空的变量不参与判定，交由下一行处理。这些变量从不改变已保存的设置：即使执行过 `acme telemetry disable`，`ACME_TELEMETRY=1` 仍会在该次运行中发送；而 `ACME_TELEMETRY=0` 可让 CI 任务保持静默，且不会改动本机的偏好设置。
+
+两个变量都会在调用结束时从 `process.env` 中读取，因此测试的 [`env` 选项](/zh-Hans/docs/modules/testing#captureoptions)或 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 同样可以控制它们。系统不会检测测试运行器，因此测试套件需要显式选择退出：设置 `DO_NOT_TRACK=1`，或将 `env` 变量设为 `0`。
+
+## 偏好设置的存储位置 [#where-the-preference-is-kept]
+
+偏好设置保存在以根命令命名的[配置目录](/zh-Hans/docs/modules/store#storage-paths)下的 `telemetry.json` 文件中 (Linux 和 macOS 上为 `$XDG_CONFIG_HOME/acme/telemetry.json`，默认为 `~/.config/acme/telemetry.json`；Windows 上为 `%APPDATA%\acme\telemetry.json`) ，内容为 `{"telemetry":"on"}` 或 `{"telemetry":"off"}`。
+
+如果文件无法读取或无效，且没有环境变量决定是否发送，则不会发送数据，但命令不会因此失败。`status` 会报告这一情况，`enable` 或 `disable` 会重写该文件。如果文件中没有值为 `"on"` 或 `"off"` 的 `telemetry` 键，则视为无效；文件中的其他键均会被忽略，并在下次执行 `enable` 或 `disable` 时被移除。
+
+## 事件 [#the-event]
+
+| 字段         | 值                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `command`    | 从根命令到实际运行的命令之间的各级命令名称，例如 `["acme", "deploy"]`               |
+| `outcome`    | `"completed"`、`"failed"` 或 `"handled"`                                            |
+| `durationMs` | 从扩展的 `setup` 到其 `postRun` 经过的毫秒数 (取整) ；若其 setup 从未运行，则为 `0` |
+| `ci`         | `CI` 是否被设置为空、`0` 或 `false` (不区分大小写) 以外的值                         |
+
+该事件绝不会包含参数或 flag 的值：`command` 只包含你定义的命令名称，绝不包含用户在其后输入的内容。
+
+## 结果涵盖的范围 [#what-the-outcome-covers]
+
+- `completed`：Command Action 执行完毕，或没有 action 的叶子命令已完成。
+- `handled`：调用由 flag 处理器 (`--help`、`--version`、`--llms`) 或 `noAction` 钩子结束。
+- `failed`：校验失败、`postRun` 之前的钩子抛出错误，或 action 抛出错误 (包括通过 Ctrl-C 或 `SIGTERM` 取消) 。
+
+路由和 argv 语法错误 (例如未知命令或未知 flag) 、`telemetry` 命令本身以及进程退出码均不会上报。
+
+## 投递 [#delivery]
+
+`send` 在 `postRun` 中运行，最长运行 1 秒，超时后其 `signal` 会以 `TimeoutError` 中止。请将 `signal` 传给 `fetch` (或你使用的传输层) ，以便超时后停止正在进行的请求；它与 `ctx.signal` 相互独立。`send` 若抛出异常、Promise 被拒绝或超时，都会被直接忽略，绝不会影响执行结果或退出码。
+
+## 避免拖慢命令 [#not-slowing-commands-down]
+
+需要发送数据的调用会等待 `send` 完成 (最多 1 秒) 。为避免网络调用阻塞命令执行，可以让 `send` 把事件追加到一个私有的本地文件后立即返回：
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry-queue.ts
+</include>
+
+如果之后由单独的任务上传队列中的事件，请在上传前重新检查遥测状态 (`acme telemetry --json` 或 `run(["telemetry"])`) ；若 `sending` 为 `false`，则丢弃队列中的事件。
+
+## API [#api]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetryOptions"
+/>

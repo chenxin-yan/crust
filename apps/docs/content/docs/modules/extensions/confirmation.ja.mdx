@@ -1,0 +1,62 @@
+---
+title: 確認
+description: 破壊的な変更を行う前に確認を求めるか、--yes を指定して省略します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/confirmation.ts
+</include>
+
+```sh
+$ my-cli drop -y
+Dropped
+
+$ my-cli drop < /dev/null
+Error: Confirmation required: Drop the database? Pass --yes to confirm.
+```
+
+`confirmation()` はオプションを取らず、`confirm` Context を提供します。
+
+1. [`.use(confirmation)`](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) で宣言します。
+2. `await ctx.confirm` で `ask` 関数を取得します。
+3. 何かを変更する前に `await ask(message)` を実行します。確認されると解決し、確認されなければ例外をスローするため、それ以降のコードは確認された場合にのみ実行されます。
+
+アプリに `.extend(confirmation())` がないと、TypeScript は `.add()` (またはルートやインラインの `.command()` での `.use(confirmation)`) を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
+
+## 動作 [#behavior]
+
+Context は真偽値の `--yes` フラグ (短縮形は `-y`) を持ちます。この フラグ は常に「確認をスキップする」ことを意味します。`.use(confirmation)` を使うコマンドはこの フラグ を受け付けます。ルートと、そのインラインの `.command()` 子コマンドも同様です。それ以外のコマンドは、不明な フラグ として拒否します。コマンドが `ask(message)` を呼び出すと、次のように動作します。
+
+- `--yes` または `-y` が指定されている場合は、確認せずに解決します。
+- [`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が true の場合は、`message` を含む yes/no プロンプトを stderr に表示します (デフォルト値は No) 。Yes を選ぶと解決し、No を選ぶと `Not confirmed: <message> Nothing was changed.` をスローします (終了コード 1) 。Ctrl-C または Ctrl-D を押すとコマンドはキャンセルされます (終了コード 130) 。
+- それ以外の場合は、エクスポートされた `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`) として `Confirmation required: <message> Pass --yes to confirm.` をスローします (終了コード 1) 。これにより、スクリプトや agent、疑似端末を持つ CI ジョブが、プロンプトで待ち続けることも、確認なしに成功することもありません。
+
+`--yes` は通常の フラグ です。
+
+- [`jsonInput()`](/ja/docs/modules/extensions/json-input) を使えば、この フラグ を受け付ける場所で値を渡せます (例：`--input '{"yes":true}'`) 。
+- `--help`、[`schema`](/ja/docs/modules/extensions/schema)、[MCP](/ja/docs/modules/mcp) のツール入力にこの フラグ が表示されるのは、これを受け付けるコマンドだけです。
+
+## 制限事項 [#limitations]
+
+`--yes` は Context が所有するフラグです。そのため、`confirmation()` の登録中は、このフラグを受け付けるコマンドで独自の `yes` フラグや、短縮形が `-y` の別のフラグを宣言することはできません。
+
+## レシピ [#recipes]
+
+`--force` は `--yes` とは別の概念なので、各コマンド固有のフラグとして残しています。`--force` 指定時にも確認をスキップしたいコマンドでは、最初にそれをチェックします。
+
+```ts
+if (!flags.force) await ask("Overwrite the existing files?");
+```
+
+「名前を入力して確認する」モードは組み込まれていません。`--yes` が指定されていない場合は、[`input()`](/ja/docs/modules/prompts) プロンプトで確認を求めましょう：
+
+```ts
+if (!flags.yes) {
+  const typed = await input({ message: `Type ${args.name} to delete it` });
+  if (typed !== args.name) throw new Error("Not confirmed. Nothing was changed.");
+}
+```
+
+このコマンドは Context を使用するため、Context のフラグである `flags.yes` を読み取ります。ターミナルがない環境では `input()` が reject されるため、スクリプトでは `--yes` を指定してください。

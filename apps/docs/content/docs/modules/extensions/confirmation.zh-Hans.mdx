@@ -1,0 +1,62 @@
+---
+title: 确认
+description: 执行破坏性更改前先征求确认，或直接使用 --yes 跳过。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/confirmation.ts
+</include>
+
+```sh
+$ my-cli drop -y
+Dropped
+
+$ my-cli drop < /dev/null
+Error: Confirmation required: Drop the database? Pass --yes to confirm.
+```
+
+`confirmation()` 不接受任何选项，并提供 `confirm` Context：
+
+1. 使用 [`.use(confirmation)`](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 声明它。
+2. 通过 `await ctx.confirm` 获取 `ask` 函数。
+3. 在进行任何更改之前，先执行 `await ask(message)`。用户确认后它会 resolve，否则会抛出异常，因此其后的代码只会在确认后执行。
+
+如果应用上没有调用 `.extend(confirmation())`，TypeScript 会拒绝 `.add()` (以及根命令或内联 `.command()` 上的 `.use(confirmation)`) ，并且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
+
+## 行为 [#behavior]
+
+Context 提供一个布尔类型的 `--yes` flag，简写为 `-y`，含义始终是“跳过询问”。调用了 `.use(confirmation)` 的命令接受该 flag，根命令及其内联的 `.command()` 子命令也同样接受；其他命令则会将其视为未知 flag 并拒绝。当命令调用 `ask(message)` 时：
+
+- 如果传入了 `--yes` 或 `-y`，则不经询问直接通过；
+- 如果 [`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 为 true，则在 stderr 上显示内容为 `message` 的是/否提示，默认选“否”。选择“是”即通过；选择“否”则抛出 `Not confirmed: <message> Nothing was changed.` (退出码 1) 。按 Ctrl-C 或 Ctrl-D 会取消该命令 (退出码 130) ；
+- 否则，抛出导出的 `ConfirmationRequiredError` (`code`：`CONFIRMATION_REQUIRED`) ，即 `Confirmation required: <message> Pass --yes to confirm.` (退出码 1) 。这样一来，脚本、智能体或带有伪终端的 CI 任务既不会卡在提示上等待，也不会在未经确认的情况下执行成功。
+
+`--yes` 就是一个普通的 flag：
+
+- 在接受该 flag 的命令中，可以通过 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 传入它：`--input '{"yes":true}'`。
+- 只有接受该 flag 的命令，才会在 `--help`、[`schema`](/zh-Hans/docs/modules/extensions/schema) 以及 [MCP](/zh-Hans/docs/modules/mcp) 工具输入中列出它。
+
+## 限制 [#limitations]
+
+`--yes` 是归 Context 所有的 flag，因此在已注册 `confirmation()` 的情况下，接受该 flag 的命令不能声明自己的 `yes` flag，也不能声明其他使用短选项 `-y` 的 flag。
+
+## 实用示例 [#recipes]
+
+`--force` 与 `--yes` 是两个不同的概念，因此它仍作为命令自身的 flag。如果某个命令希望 `--force` 同样能跳过确认提示，就先检查它：
+
+```ts
+if (!flags.force) await ask("Overwrite the existing files?");
+```
+
+目前没有内置的&quot;输入名称以确认&quot;模式。如果未传入 `--yes`，请用 [`input()`](/zh-Hans/docs/modules/prompts) 提示向用户确认：
+
+```ts
+if (!flags.yes) {
+  const typed = await input({ message: `Type ${args.name} to delete it` });
+  if (typed !== args.name) throw new Error("Not confirmed. Nothing was changed.");
+}
+```
+
+由于该命令使用了 Context，它读取的是 Context 的 flag `flags.yes`。没有终端时，`input()` 会直接 reject，因此在脚本中请传入 `--yes`。

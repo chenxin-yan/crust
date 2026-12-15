@@ -1,0 +1,199 @@
+---
+title: Context
+description: 在命令之间共享依赖项，支持延迟初始化、自动清理和测试替换。
+---
+
+Context 通过 `ctx` 为你的命令提供依赖项，例如 API 客户端或数据库连接。
+
+如果多个命令共用同一个服务、需要管理初始化或清理工作，或者测试时需要替换依赖，就可以使用 Context。对于无状态的辅助工具，直接导入即可。
+
+## 定义与提供 [#define-and-provide]
+
+先用 `defineContext()` 开始定义，再以 `.setup()` 完成定义，然后向应用提供一个实例，并在 action 中 await 获取其值：
+
+<include lang="ts" meta="title=&#x22;status.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-provide.ts
+</include>
+
+```sh
+$ status
+https://api.example.com/status
+```
+
+- `api` 是 `.setup()` 返回的工厂。
+- `api()` 会创建一个供 `.provide()` 使用的实例，但此时还不会运行初始化。
+- `await ctx.api` 会在首次访问时运行初始化并返回其值。即使初始化是同步的，Context 的值也始终要通过 Promise 访问。
+
+避免解构 `ctx` (例如 `const { db, api } = ctx`) ：读取属性会立即启动对应 Context 的初始化，即使你从未 `await` 它。
+
+请先提供 Context，再添加依赖它的命令。之后添加的子命令都会继承它。如果想接受工厂选项，同时保留类型推断，请为初始化的第二个参数添加类型注解；参见[可配置的 Context](/zh-Hans/docs/api/types#contextbuilder)。
+
+## 在可复用命令中使用 [#use-from-a-reusable-command]
+
+[可复用命令](/zh-Hans/docs/guide/commands)通过 `.use()` 声明自身的依赖。以使用上文定义的 `api` 为例：
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#use
+</include>
+
+```sh
+$ app health
+https://api.example.com/health
+```
+
+`.use(api)` 表示“我需要这个 Context”；`.provide(api())` 则负责提供它。请先提供命令的依赖，再添加该命令——顺序颠倒会导致类型错误。
+
+命令会读取它所指定的 Context，并且只要求这些 Context。如需读取 `api` 初始化过程中[用到](#contexts-that-use-other-contexts)的 Context，也要一并指定：`.use(api, config)`。
+
+只用于添加命令的命令组无需对子命令的 Context 调用 `.use()`。它的要求包含其子命令的要求，并在添加该命令组时进行检查：
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#group
+</include>
+
+命令组不会解析这些 Context 的标志：标志仍然保留在调用 `.use()` 的命令上。
+
+如需使用某个 [Extension](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 提供的 Context，可将该 Extension 传给 `.use()`，而不必逐个传入各个工厂。
+
+## 初始化与清理 [#setup-and-cleanup]
+
+首次访问 `ctx.database` 时开始初始化。初始化成功后，其值会在本次调用的后续过程中共享。获取资源后，请立即使用 `defer()` 注册清理操作：
+
+<include lang="ts" meta="title=&#x22;work.ts&#x22;">
+  ../../../examples/guide/contexts-lifecycle.ts
+</include>
+
+```sh
+$ work ping
+pong
+$ work query
+database opened
+select 1: ok
+database closed
+$ work fail
+database opened
+Error: query failed
+database closed
+```
+
+- `ping` 从不读取 Context，因此初始化永远不会执行。
+- 清理会在 `postRun` 钩子之后执行，即使 action 抛出异常也照常执行。
+- 延迟回调可以是异步的，并按注册顺序的逆序执行。
+
+### 可释放的值 [#disposable-values]
+
+除了 `defer()`，还可以让返回值自行负责清理。将上面的 `database` 定义替换为：
+
+<include lang="ts" meta="title=&#x22;database.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#disposable
+</include>
+
+命令和输出均保持不变。如需异步清理，请用 `async [Symbol.asyncDispose]()` 替代 `[Symbol.dispose]()`。
+
+<Callout type="warn">
+  Crust 会自动释放该值。请勿再用 `defer()` 或 `await using` 关闭它， 也不要在调用结束后继续使用它。
+</Callout>
+
+有关释放顺序和清理依赖，请参阅[生命周期规则](/zh-Hans/docs/api/crust#context-lifecycle)。
+
+### 可取消的初始化 [#cancellable-setup]
+
+如果某项任务需要在调用被取消时停止，请将初始化的 `signal` 传给它：
+
+<include lang="ts" meta="title=&#x22;config.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#cancellation
+</include>
+
+Crust 会等初始化结束后再执行清理，因此忽略取消可能会拖慢关闭过程。对于必须完成的清理操作，不要使用已中止的 signal。
+
+## 归属于 Context 的标志 [#flags-owned-by-a-context]
+
+如果某个标志配置的是依赖项本身，而不是某个特定命令，请使用 Context 的 `.flags()` 来声明它：
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-flags.ts
+</include>
+
+```sh
+$ app deploy --api-url https://staging.example.com
+https://staging.example.com/deploy
+$ app status --api-url https://staging.example.com
+https://staging.example.com/status
+$ app version --api-url https://staging.example.com
+Error: Unknown flag "--api-url"
+```
+
+初始化会接收经过验证的值。只有当命令的 `ctx` 暴露了某个 Context 时，该 Context 的标志才会出现在这条命令上：
+
+| 命令                                                                                                                                 | 是否解析该标志？                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| 调用 `.provide()` 的命令，以及在其之后添加的内联 [`.command()`](/zh-Hans/docs/api/crust#commandname-config-recipe) 子命令 (`deploy`) | 是，无需 `.use()`                                                                        |
+| 通过 `.use()` 声明该 Context 的可复用命令 (`status`)                                                                                 | 是，还会传递性地解析其初始化所[使用](#contexts-that-use-other-contexts)的 Context 的标志 |
+| 其他任何命令 (`version`)                                                                                                             | 否：会被当作未知标志拒绝，也不会出现在该命令的文档中                                     |
+
+关于由 Extension 提供的 Context，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。同名的替换提供者必须拥有相同的标志；请参阅 [`.use()`](/zh-Hans/docs/api/crust#usefactories) 和 [`.provide()`](/zh-Hans/docs/api/crust#provideinstances)。
+
+## Context 自带的文档 [#documentation-owned-by-a-context]
+
+如果某个 Context 需要额外说明 (例如它读取了哪些环境变量) ，请在 `.setup()` 之前调用 `.sections(...sections)` 为其编写文档。Sections 的结构与[命令自身的 `sections`](/zh-Hans/docs/api/types#commandsectioninput) 相同，均为 `{ title, body, only?, except? }`；多次调用时会依次追加。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-sections.ts
+</include>
+
+```sh
+$ app --help
+app
+
+Usage:
+  app <command> [options]
+
+Commands:
+  deploy
+
+Global options:
+  -h, --help                   Show help
+
+Environment:
+  API_TOKEN  Token sent with every request
+```
+
+这些章节**仅出现在提供该 Context 的命令的文档中** (若 Context 由 [Extension](/zh-Hans/docs/guide/extensions) 提供，则为根命令) ，并显示在该命令自身的章节之后。同一命令上的标题不得重复；关于冲突和替换规则，请参阅 [`.provide()`](/zh-Hans/docs/api/crust#provideinstances) 和 [`ContextBuilder`](/zh-Hans/docs/api/types#contextbuilder)。
+
+## 依赖其他 Context 的 Context [#contexts-that-use-other-contexts]
+
+使用 `.use()` 声明依赖，然后在初始化中通过 `ctx` await 这些依赖：
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-dependencies.ts
+</include>
+
+```sh
+$ app regions
+https://eu.api.example.com/regions
+```
+
+提供所有依赖项。在同一个 `.provide()` 调用中，顺序无关紧要。初始化依然是惰性的：`config` 之所以会被构建，只是因为 `api` 读取了它。
+
+## 在测试中替换 Context [#replace-a-context-in-tests]
+
+`.of(value)` 直接提供一个值，不会运行工厂的初始化逻辑。以基于 `defer()` 的原始 `database` 和 `query` 为例：
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#replacement
+</include>
+
+命令本身保持不变，但 `database opened` 及其延迟执行的 `database closed` 都不会运行。`.of()` 提供的值无需真实初始化所需的任何依赖，凡是能使用真实实例的地方都能使用它，例如类型为 `ReturnType<typeof database>` 的参数。
+
+要在已组装好的应用上替换 Context，可以向 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 或[测试辅助函数](/zh-Hans/docs/modules/testing#captureoptions)传入 `provide`。它只在本次调用中替换同名 Context，无论该 Context 在何处提供：根级、某个 Extension，还是命令本身 (未被提供的 Context 仍会添加到运行时解析器中，但不会注册其标志) 。`.of()` 已根据 Context 推断出替身值的类型，因此该选项可接受任意 Context 实例：
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#provide-option
+</include>
+
+<Callout type="warn">
+  通过 `.of()` 提供的可释放对象，仍会在每次读取它的调用中被释放。对于需要重复执行的测试，请改用
+  普通的伪对象。
+</Callout>
+
+有关 `run()` 和断言，请参阅[测试](/zh-Hans/docs/guide/testing)；完整 API 请参阅 [Context 类型](/zh-Hans/docs/api/types#context-types)。

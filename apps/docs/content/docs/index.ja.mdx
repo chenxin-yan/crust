@@ -1,0 +1,66 @@
+---
+title: 概要
+description: Crust とは何か、なぜ生まれたのか、そしてどこから始めればよいかを紹介します。
+---
+
+## Crustとは？ [#what-is-crust]
+
+Crustは、**人間とエージェントのための、組み合わせ可能なモジュールを備えたTypeScript製CLIフレームワーク**です。BunとNode.jsで動作し、Bunとのネイティブ統合も備えています。デフォルト設定は[Command Line Interface Guidelines](https://clig.dev)に示された最新のベストプラクティスに沿っているため、Crustで作ったCLIは、普段使い慣れているツールと同じ感覚で、ユーザーの期待どおりに動作します。
+
+## なぜ Crust なのか？ [#why-crust]
+
+最小限の引数パーサーは柔軟ですが、CLI のそれ以外の部分は自分で組み立てなければなりません。全部入りのフレームワークは構造がしっかりしている反面、不要な規約や機能まで抱え込むことになりがちです。Crust が目指すのは、その中間のちょうどいいバランスです。パースとルーティングを備えた型付きのコマンドモデルを中心に、CLI の成長に合わせてオプションのモジュールを追加できます。
+
+コマンドの定義は一度だけで済みます。引数とフラグの定義がそのままパースと型推論に使われ、同じ定義からモジュールがヘルプ、シェル補完、マニュアルページ、エージェントスキルを生成します。用途ごとに CLI の説明を別々に管理する必要はありません。
+
+`crustjs` パッケージにはすべての[フレームワークモジュール](/ja/docs/modules#framework-modules)が含まれており、サードパーティのランタイム依存関係はありません。スタイリングやプロンプトなどのスタンドアロンライブラリは、フレームワークなしでも単体で使えます。
+
+コーディングエージェントを使っている場合は、プロジェクト内のパッケージに合わせたガイダンスを用意して、[エージェントをセットアップ](/ja/docs/agent-setup)しましょう。
+
+## 簡単な例 [#quick-example]
+
+このコマンドを `src/cli.ts` として保存してください。デフォルトでは、ファイルのサイズがテキストで出力されます。[`--json`](/ja/docs/modules/extensions/json) を指定すると、Crust は代わりに戻り値を出力します。プロジェクトのセットアップについては、[クイックスタート](/ja/docs/quick-start)をご覧ください。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../examples/landing/size.ts
+</include>
+
+```sh
+$ printf hello > message.txt
+$ bun run src/cli.ts message.txt
+5 bytes
+$ bun run src/cli.ts message.txt --json
+{"bytes":5}
+```
+
+## 機能 [#capabilities]
+
+- **型付きコマンド。** ネストした[コマンド](/ja/docs/guide/commands)や[引数とフラグ](/ja/docs/guide/arguments-and-flags)を、型推論と[スキーマ検証](/ja/docs/guide/values-and-validation#schema-backed-definitions)付きで定義できます。
+- **[拡張機能](/ja/docs/guide/extensions)。** ヘルプ、バージョン情報、[補完](/ja/docs/modules/completion)、共通の動作を追加できます。
+- **[共有リソース](/ja/docs/guide/contexts)。** 型付きの依存関係を、遅延初期化と自動クリーンアップ付きで提供できます。
+- **ドキュメント生成とエージェント連携。** コマンド定義から[マニュアルページ](/ja/docs/modules/man)や[エージェントスキル](/ja/docs/modules/skills)を生成したり、[MCP ツール](/ja/docs/modules/mcp)として公開したりできます。
+- **ターミナル UI。** [スタイリング](/ja/docs/modules/style)、[テーブルとテキストレイアウト](/ja/docs/modules/format)、[プロンプト](/ja/docs/modules/prompts)、[進行状況インジケーター](/ja/docs/modules/progress)、[フルスクリーンアプリ](/ja/docs/modules/tui) (Bun のみ) を追加できます。
+- **[テスト](/ja/docs/guide/testing)。** 出力や終了コードをキャプチャしたり、対話的な入力をシミュレートしたりできます。
+- **[配布](/ja/docs/guide/build-and-distribution)。** Bun または Node.js 向けに、ランタイムパッケージやスタンドアロンバイナリをビルドできます。バイナリは npm や直接ダウンロード、独自のインストーラーで配布できます。直接実行する場合、JavaScript ランタイムのインストールは不要です。
+
+## 次のステップ [#next-steps]
+
+<Cards>
+  <Card title="クイックスタート" description="最初の CLI を作って動かしてみよう" href="/ja/docs/quick-start" />
+
+<Card
+  title="ガイド"
+  description="コマンド、引数、フラグなどの定義方法を学ぼう"
+  href="/ja/docs/guide"
+/>
+
+<Card
+  title="モジュール"
+  description="自由に組み合わせられるモジュールのエコシステムを探ってみよう"
+  href="/ja/docs/modules"
+/>
+
+  <Card title="API リファレンス" description="すべての API シグネチャと型" href="/ja/docs/api" />
+</Cards>
+
+<CommunityLinks />

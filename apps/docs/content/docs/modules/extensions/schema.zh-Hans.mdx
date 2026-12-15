@@ -1,0 +1,60 @@
+---
+title: Schema
+description: 以 JSON Schema 和 Markdown 格式描述命令，供智能体和工具使用。
+---
+
+`schema()` 面向那些在 shell 中按需发现命令的智能体；[智能体如何使用你的 CLI](/zh-Hans/docs/guide/agents#how-agents-use-your-cli) 说明了它与 skills 和 MCP 各自的适用场景。
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/schema.ts
+</include>
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]}},"required":["target"]},"output":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",…}}
+
+$ my-cli --llms
+# my-cli
+…
+```
+
+`schema()` 会添加一个 `schema [path...]` 命令，以及一个仅限根命令使用的布尔型 `--llms` 标志。如果应用已有自己的 `schema` 命令，可以通过 `command` 为此命令重命名，例如 `schema({ command: "describe" })`；使用字面量名称可以保留命令树的类型信息，做法与 [`search()`](/zh-Hans/docs/modules/extensions/search#search-task) 相同。
+
+## `schema [path...]` [#schema-path]
+
+输出一行 JSON，描述位于 `path` 的命令；省略 `path` 时则描述根命令：
+
+- `input`：该命令的参数和标志的 JSON Schema，合并为一个扁平对象，由 [`commandInputSchema()`](/zh-Hans/docs/modules/core#tooling-subpath) 生成。[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 的 `--input` 和 [MCP](/zh-Hans/docs/modules/mcp) 服务器接受的正是这个对象。
+- `output`：结果的 draft 2020-12 JSON Schema，由该命令的 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 生成。如果命令没有 `.output()`，或其 schema 无法生成 JSON Schema (参见 [`standardJsonSchema()`](/zh-Hans/docs/modules/core#tooling-subpath)) ，则省略该字段。
+
+路径段可以是规范命令名或别名，与路由规则相同；隐藏命令同样可以解析。遇到未知路径段时，命令会失败并抛出 [`COMMAND_NOT_FOUND`](/zh-Hans/docs/api/errors) 错误，错误信息中会给出截至该段的路径，例如 `Unknown command "remote ad".`；与其他未知命令一样，[`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 也会为其附加建议。
+
+该命令还会返回这个对象，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其作为执行结果中的 `result` 获取；使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，同一行内容会在 stdout 上输出一次，stderr 上则没有任何输出：
+
+```ts
+import { run } from "crustjs";
+
+const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
+```
+
+基于 Standard Schema 的参数和标志：若 `run()` 接受该结构，则用其 schema 的输入 JSON Schema 来描述；否则用其令牌类型来描述。详见 [MCP 输入映射](/zh-Hans/docs/modules/mcp#tools)。
+
+## `--llms` [#--llms]
+
+输出所有可见命令的精简 Markdown 索引。如果列出的命令不止一个，开头会先列出所有命令以相同定义共同继承的`Global flags` (例如 `--help` 和 `--json`) ，每个只列一次。随后每个命令包含：
+
+- 一个 `## ` 标题，内容为该命令的用法行，其后是命令描述和 `examples`；
+- 命令的参数和标志，以及它们的类型、描述、环境变量、默认值和可选值 (包括 schema 定义的默认值和可选值) 。设置了自定义 `valueName` 的标志会显示该名称，例如 `` `--memory <bytes>` ``。标志会分别归入`Flags`、已声明的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题以及`Global flags`分组下；
+- 命令的[文档章节](/zh-Hans/docs/guide/extensions#section-consumers)以 `### ` 标题呈现，`literal` 章节的正文以围栏代码块呈现；但带有 `except: [schema]` 的章节，或 `only` 列表中不含 `schema` 的章节除外。
+
+隐藏命令不会列出。`--llms` 会接管本次调用 (跳过 action) ，且不是 eager 标志，因此 `--llms --help` 会输出帮助信息，`--llms --version` 会输出版本号。该标志仅适用于根命令，因此 `my-cli deploy --llms` 会被视为未知标志。
+
+`renderCommandIndex(root)` 无需运行应用，即可为 [Command Snapshot](/zh-Hans/docs/api/types#commandsnapshot) 返回相同的 Markdown，例如用于在构建时将其写入文件。其中包含对 `schema()` 可见的章节：
+
+```ts
+import { renderCommandIndex } from "crustjs/extensions";
+
+const markdown = await renderCommandIndex(await app.snapshot());
+```

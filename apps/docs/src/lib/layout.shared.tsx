@@ -1,5 +1,9 @@
+import { useLocation } from "@tanstack/react-router";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 
+import { uiMessages } from "./i18n";
+import { localeFromPath, localizedPath } from "./locales";
+import type { Locale } from "./locales";
 import { siteConfig } from "./seo";
 
 /** GitHub Project tracking what ships next; linked from the nav and the landing hero badge. */
@@ -14,62 +18,70 @@ export function DiscordIcon() {
 	);
 }
 
-export const baseOptions: BaseLayoutProps = {
-	nav: {
-		title: (
-			<span
-				style={{
-					display: "inline-flex",
-					alignItems: "center",
-					gap: 8,
-					paddingLeft: 4,
-				}}
-			>
-				<img
-					src="/favicon-96x96.png"
-					alt="Crust logo"
-					style={{
-						width: 24,
-						height: 24,
-						flexShrink: 0,
-					}}
-				/>
+export function useLocale() {
+	return useLocation({ select: (location) => localeFromPath(location.pathname) });
+}
+
+export function baseOptions(locale: Locale): BaseLayoutProps {
+	const messages = uiMessages[locale];
+	return {
+		nav: {
+			url: localizedPath("/", locale),
+			title: (
 				<span
 					style={{
-						fontFamily: "'Saira Condensed', sans-serif",
-						fontWeight: 700,
-						fontSize: 16,
-						letterSpacing: 4,
-						textTransform: "uppercase" as const,
+						display: "inline-flex",
+						alignItems: "center",
+						gap: 8,
+						paddingLeft: 4,
 					}}
 				>
-					Crust
+					<img
+						src="/favicon-96x96.png"
+						alt=""
+						style={{
+							width: 24,
+							height: 24,
+							flexShrink: 0,
+						}}
+					/>
+					<span
+						style={{
+							fontFamily: "'Saira Condensed', sans-serif",
+							fontWeight: 700,
+							fontSize: 16,
+							letterSpacing: 4,
+							textTransform: "uppercase" as const,
+						}}
+					>
+						Crust
+					</span>
 				</span>
-			</span>
-		),
-	},
-	links: [
-		{
-			text: "Docs",
-			url: "/docs",
-			active: "nested-url",
-			on: "nav",
+			),
 		},
-		{
-			text: "Roadmap",
-			url: roadmapUrl,
-			active: "url",
-			on: "nav",
-			external: true,
-		},
-		{
-			type: "icon",
-			label: "Discord",
-			icon: <DiscordIcon />,
-			text: "Discord",
-			url: siteConfig.discordUrl,
-			external: true,
-		},
-	],
-	githubUrl: siteConfig.githubUrl,
-};
+		links: [
+			{
+				text: messages.docs,
+				url: localizedPath("/docs", locale),
+				active: "nested-url",
+				on: "nav",
+			},
+			{
+				text: messages.roadmap,
+				url: roadmapUrl,
+				active: "url",
+				on: "nav",
+				external: true,
+			},
+			{
+				type: "icon",
+				label: "Discord",
+				icon: <DiscordIcon />,
+				text: "Discord",
+				url: siteConfig.discordUrl,
+				external: true,
+			},
+		],
+		githubUrl: siteConfig.githubUrl,
+	};
+}

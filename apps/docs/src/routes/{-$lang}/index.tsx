@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { Fragment, useCallback, useState } from "react";
@@ -6,9 +6,10 @@ import HIGHLIGHTED from "virtual:landing-twoslash";
 
 import { Code } from "@/components/landing/Code";
 import Showcase from "@/components/landing/Showcase";
-import { baseOptions, roadmapUrl } from "@/lib/layout.shared";
+import { homeMessages } from "@/lib/i18n";
+import { baseOptions, roadmapUrl, useLocale } from "@/lib/layout.shared";
+import { catalogs, i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
-import messages from "@/messages/en/home.json";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
 import homeCss from "@/components/landing/home.css?url";
@@ -24,10 +25,24 @@ export const SCAFFOLD_COMMANDS = {
 	bun: "bun x create-crust@latest my-cli",
 };
 
-export const Route = createFileRoute("/")({
+export const Route = createFileRoute("/{-$lang}/")({
 	component: FurnaceHome,
-	head: () => {
-		const { meta, links } = buildPageMeta({ description: messages.description, canonical: "/" });
+	loader: ({ params: { lang } }) => {
+		if (lang === undefined) {
+			return i18n.defaultLanguage;
+		}
+		const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
+		if (!locale) {
+			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+			throw notFound();
+		}
+		return locale;
+	},
+	head: ({ loaderData: locale }) => {
+		if (!locale) {
+			return {};
+		}
+		const { meta, links } = buildPageMeta({ canonical: localizedPath("/", locale) });
 		return { meta, links: [...links, { rel: "stylesheet", href: homeCss }] };
 	},
 });
@@ -46,6 +61,9 @@ export const MODULES = CRUST_MODULES.map(
 );
 
 function FurnaceHome() {
+	const locale = useLocale();
+	const messages = homeMessages[locale];
+	const catalog = locale === "en" ? undefined : catalogs[locale];
 	const [copied, setCopied] = useState<string | null>(null);
 
 	const handleCopy = useCallback((command: string) => {
@@ -55,7 +73,7 @@ function FurnaceHome() {
 	}, []);
 
 	return (
-		<HomeLayout {...baseOptions}>
+		<HomeLayout {...baseOptions(locale)}>
 			<div className="furnace-home">
 				{/* Hero */}
 				<section className="fn-hero-section">
@@ -143,9 +161,9 @@ function FurnaceHome() {
 									flexWrap: "wrap",
 								}}
 							>
-								<Link to="/docs/$" params={{ _splat: "quick-start" }} className="fn-btn-primary">
+								<a href={localizedPath("/docs/quick-start", locale)} className="fn-btn-primary">
 									{messages.quickStart}
-								</Link>
+								</a>
 								<a
 									href={siteConfig.discordUrl}
 									target="_blank"
@@ -179,8 +197,10 @@ function FurnaceHome() {
 
 					{MODULES.map((m) => (
 						<Fragment key={m.pkg}>
-							{m.heading && <h3 className="fn-module-heading">{m.heading}</h3>}
-							<Link to="/docs/$" params={{ _splat: m.doc }} className="fn-module-row">
+							{m.heading && (
+								<h3 className="fn-module-heading">{catalog?.headings[m.heading] ?? m.heading}</h3>
+							)}
+							<a href={localizedPath(`/docs/${m.doc}`, locale)} className="fn-module-row">
 								<div className="fn-module-info">
 									<code
 										className="fn-mono fn-module-name"
@@ -193,10 +213,12 @@ function FurnaceHome() {
 										{m.pkg}
 									</code>
 									<span className="fn-badge-version fn-mono">v{m.version}</span>
-									<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>{m.desc}</span>
+									<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>
+										{catalog?.descriptions[m.slug] ?? m.desc}
+									</span>
 								</div>
 								<span className="fn-module-arrow">→</span>
-							</Link>
+							</a>
 						</Fragment>
 					))}
 				</section>

@@ -1,0 +1,184 @@
+---
+title: "スキル"
+---
+
+`crustjs/skills` は、Command Snapshot からエージェント用のスキルを生成します。ビルド出力は CLI に同梱して配布され、ユーザーがインストールするとエージェントのディレクトリにリンクされます。
+
+スキルをインストールしておけば、エージェントは探索のための呼び出しを省けます。ただし、CLI は引き続きエージェントのシェルから実行されます。オンデマンドの探索や MCP と比べてスキルがどんな役割を担うかは、[エージェントによる CLI の使い方](/ja/docs/guide/agents#how-agents-use-your-cli)をご覧ください。
+
+コーディングエージェントに Crust アプリを書いてもらいたい場合は、[AI エージェントのセットアップ](/ja/docs/agent-setup)をご覧ください。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+## パッケージ化された スキル のワークフロー [#packaged-skills-workflow]
+
+<include lang="ts">../../../examples/modules/skills.ts#write</include>
+
+`writeSkills()` は `app` から 1 つのスキルディレクトリ (`SKILL.md` と、`commands/` 配下にコマンドごとに 1 つずつ置かれるファイル) を生成し、独自に作成した `extras` をコピーします。実行可能なコマンドが複数ある場合、`--help` や `--json` のように、すべてのコマンドが同じ定義で継承しているフラグは、`SKILL.md` の「Global Flags」に一度だけ記載され、各コマンドのファイルからはそこへリンクされます。
+
+- `outDir` には `skills` という名前の専用ディレクトリを指定する必要があります。このディレクトリは呼び出すたびに置き換えられます。返されるパスは、このディレクトリからの相対パスです。`outDir` を置き換えると作業ディレクトリや `extras` ディレクトリ、またはいずれかのパスが経由するシンボリックリンクが削除されてしまう場合や、`outDir` が `extras` ディレクトリ内にある場合、その `outDir` は拒否されます。このチェックでは、これらのパス上にあるシンボリックリンクはすべてたどられます。
+- 相対パスで指定した `outDir` と `extras` は、作業ディレクトリを基準に解決されます。
+- 生成されるスキルと同じ名前のスキルを独自に作成している場合、生成されたスキルはそちらで置き換えられます。
+- 独自に作成した `SKILL.md` では、`name` と `description` を 1 行のプレーンまたは引用符付きの YAML 値として指定する必要があります。ブロックスカラー (`|`、`>-`) は拒否されます。
+- JSON Schema に変換できる [`.output()`](/ja/docs/api/crust#outputschema) スキーマを持つ実行可能なコマンドには、`Output` セクションが追加され、`$schema` キーを除いたその JSON Schema が 1 行で記載されます。
+
+### 生成されるファイル名 [#generated-file-names]
+
+コマンドのファイル名は前後の空白が除去され、小文字に変換されます。各コマンドは `<name>.md` として出力され、ネストされた各グループには `<name>` ディレクトリが作成されます。名前がファイルシステム間で移植性を持たない場合や、小文字化と Unicode 正規化の後に名前が衝突する場合は、出力を置き換える前に生成が失敗します。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/build.ts"
+  name="WriteSkillsOptions"
+/>
+
+準備済みの Command Snapshot がある場合は、`writeSkillsFromSnapshot()` を使用してください。`app` を省略できるのは、独自に作成した追加項目 (extra) を 1 つ以上指定している場合に限られます。
+
+## 検出とインストールを有効にする [#enable-discovery-and-installation]
+
+<include lang="ts">../../../examples/modules/skills.ts#extension</include>
+
+この拡張機能は、`install`、`uninstall`、`repair` の各サブコマンドを持つ `my-cli skills` を登録します。引数なしの `my-cli skills` は何もリンクしません。[他のコマンドグループ](/ja/docs/guide/commands#how-a-command-line-is-routed)と同様に、[`help()`](/ja/docs/modules/extensions/help) が登録されていればヘルプを表示し、登録されていなければ `Missing command. Available: install, uninstall, repair` を出力して終了コード `2` で失敗します。
+
+- カスタムの `command` 名を指定すると、デフォルトのコマンドが置き換えられます。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルとして渡してください。`command` を `string` 型にすると、コマンドツリーは型チェックされなくなります。
+- アプリのコマンドと衝突するコマンド名を指定すると、アプリの準備時に `DEFINITION` エラーで失敗します。
+- ルートコマンドのドキュメント (ヘルプや man ページなど) に `Agent skills` セクションを追加し、パッケージ化された各スキルとそのソースディレクトリを一覧表示します。`except: [skills]` を使用するため、生成されるスキルにはこのセクションは含まれません。`crust build` の実行中は、ビルドフックがこれから書き出すスキルを、ソースディレクトリを省いて名前と説明のみで一覧表示します。これにより、`.extend()` の順序にかかわらず man ページにスキルが掲載され、ビルドマシンのパスも含まれません。
+
+`crust build` の実行中、拡張機能のビルドフックは、生成されたスキルと手動で作成されたスキルを `skills/` 配下にレンダリングし、`crust:skills` が所有するアーティファクトとして記録します。`crust build` で生成されるバンドルはこのフックを登録しないため、配布される CLI にはレンダラーが含まれません。実行時、コマンドは [`artifactPath("skills")`](/ja/docs/api/crust#artifactpathpath) からスキルを読み込むため、使用前に `crust build` を実行してください。ビルドするまでは、ヘルプは失敗せずに注記を表示します。
+
+このセクションのソースパスはヘルプの表示時に解決され、スキルが作業ディレクトリ内にある場合は、作業ディレクトリからの相対パスで表示されます。
+
+```sh
+my-cli skills install
+my-cli skills install --all --scope project
+my-cli skills install --agent claude-code --skill my-cli --scope project
+my-cli skills uninstall
+my-cli skills uninstall --skill my-cli --scope global
+my-cli skills repair
+```
+
+`--scope` には `project` または `global` を指定できます。`--all` を指定した場合、スコープは `--scope`、`defaultScope`、`global` の順に決まります。それ以外の場合、どちらの設定も指定されていなければ、対話型の実行時にプロンプトが表示されます。
+
+各フラグは対応するプロンプトへの回答となり、残りの項目だけが質問されます。`--skill <name>` (複数指定可) はスキルのプロンプトを、`--agent <id>` (複数指定可、`install` のみ) はエージェントのプロンプトを、`--scope` はスコープのプロンプトをスキップします。エージェント ID は[サポートされているエージェント](#supported-agents)に記載されています。そのスコープで共有フォルダーを読み込むエージェントも指定でき、個別のリンクは不要です。`--all` または `--agent` を指定した場合、スキルが所有していないディレクトリは、確認を求めずに警告を出してスキップされます。不明なエージェントやスキルを指定した場合や、`--all` を `--agent` または `--skill` と併用した場合は、使用法エラーになります。
+
+- **Install は追加のみを行います。** 常に共有フォルダーをリンクしてから選択したエージェントをリンクし、リンクを削除することはありません。対話型では、インストールするスキル (複数パッケージされている場合) と対象のエージェントを尋ね、所有していないディレクトリを上書きする前にはそれぞれ確認します。エージェントのプロンプトには、そのスコープで個別のリンクが必要なエージェントのうち、[検出された](#supported-agents)ものと、すでにいずれかのスキルを持っているものだけが表示され、該当するものがなければスキップされます。`--all` を指定すると、共有フォルダーとそれらすべてのエージェントをリンクします。
+- **Uninstall は選択したリンクを削除します。** 選択したスコープでリンクされているスキルを、何も選択されていない状態で一覧表示し、選ばれたスキルの共有リンクと、所有するすべてのエージェントリンクを削除します。`--all` または `--skill` を指定すると、プロンプトはスキップされます。
+- **Repair** は共有リンクをこのコピーに向け直し、続いてこのコピーを指していない所有エージェントリンクをすべて向け直します。`--scope` も `defaultScope` も設定されていない場合はスコープを尋ねますが、それ以外の場合はスキル、エージェント、上書きのプロンプトをスキップします。
+
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+
+## スキルファイルのみを配布する [#ship-skill-files-only]
+
+<include lang="ts">../../../examples/modules/skills.ts#files</include>
+
+`skillFiles()` は `skills({})` のビルドフックだけを追加し、それ以外は何も追加しません。`crust build` は生成されたスキルと手動で作成した `extras` を `skills/` 配下に書き込みますが、CLI には `skills` コマンドも、コマンド実行前のリンク修復も、`Agent skills` セクションも追加されません。`crust build` が生成するバンドルには、レンダラーもリンクを管理するコードも含まれません。
+
+エージェントのディレクトリへのリンクを CLI 以外のものが管理する場合に使用してください。たとえば、インストールしたファイルから `skills/<name>` へのリンクを張るパッケージマネージャー (Home Manager を使った Nix など) がこれにあたります。`skills({})` を使うと、CLI はそこにリンクを書き込むよう提案し、コマンド実行前にリンクを修復します。
+
+- [`skills({})`](#enable-discovery-and-installation) の `extras`、`name`、`description`、`generated` オプションを同じ意味で受け取ります。
+- ファイルは `skills({})` が書き込むものと同じで、`crust:skills` が所有し CLI と一緒に配布される[アーティファクト](/ja/docs/modules/crust#extension-artifacts)です。生成されたスキルはアプリケーションのコマンドを説明するものなので、一覧に載せる `skills` コマンドはありません。
+- `skillFiles` の id は `skills` です。`only: [skillFiles]` を指定すると、[コマンドセクション](#command-sections)の対象をスキルのレンダラーに限定できます。登録するのはどちらか一方だけにしてください。後の登録が先の登録を丸ごと置き換えるため、`skillFiles()` の後に `skills({})` を登録すると `skillFiles()` に渡したオプションは無視され、`skills({})` の後に `skillFiles()` を登録するとコマンド、リンク修復、ヘルプセクションが削除されます。
+
+## リンクのライフサイクルと所有権 [#link-lifecycle-and-ownership]
+
+```text
+project: .agents/skills/my-cli   -> ../../node_modules/my-cli/skills/my-cli   (shared link)
+         .claude/skills/my-cli   -> ../../.agents/skills/my-cli               (agent link)
+global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
+         ~/.claude/skills/my-cli -> /home/me/.agents/skills/my-cli
+```
+
+パッケージ化されたスキルを指すのは、`.agents/skills` 内の共有リンクだけです。そのスコープに独自のスキルフォルダーを持つエージェントには、共有リンクへのリンクが作成されます。`.agents/skills` を読み込むエージェントには、それ以外に何も必要ありません。これは `npx skills` が書き出すレイアウトと同じです。共有リンクを作成できない場合 (スキルが所有していないディレクトリがあり、そのまま残される場合) 、そのスコープではそのスキルのエージェントリンクも作成されません。プロジェクトのリンクは相対パス、グローバルのリンクは絶対パスです。
+
+共有リンクは CLI 自身のファイルが実際に置かれている場所を指すため、プロジェクトのリンクをコミットできるかどうかは、インストール先によって決まります。`readlink .agents/skills/my-cli` で確認してください。
+
+- リンク先が、インストール後にすべてのチェックアウトに存在するパス (例: `../../node_modules/my-cli/skills/my-cli`) であればコミットします。プロジェクトが依存する[ランタイムパッケージ](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship)であれば、npm はこの形でインストールします。
+- リンク先が特定のインストールを指している場合は、バージョン管理に含めないでください。たとえば、npm から入手したバイナリリリースの `node_modules/my-cli-linux-x64/bin/skills/my-cli` のようなプラットフォームパッケージや、バージョンごとに変わる pnpm の `node_modules/.pnpm/my-cli@1.2.3/node_modules/my-cli/skills/my-cli` のようなパッケージマネージャーのストアフォルダーです。こうしたリンクは、他の環境ではその環境の CLI が修復するまで壊れたままになり、修復の際にファイルが変更されます。
+
+`autoUpdate: false` でない限り、インストール済みの CLI は各 Command Action の前に、各スコープ (設定されている場合は `defaultScope`) の共有リンクだけをチェックします。エージェントリンクは移動しない共有リンクを指しているため、チェックされません。
+
+- リンク先が存在しなくなった Crust 所有の共有リンクは、何も表示せずに再リンクします。インストールされていないリンクを新たに作成することはありません。修復に失敗した場合は 1 行のメッセージを表示しますが、コマンドは停止しません。
+- それ以外は何も変更せず、何も表示しません。正常に機能しているリンク (CLI の別のインストール済みコピーを指しているものも含む) や、共有パスにあるディレクトリや外部リンクがこれにあたります。npm、バージョンマネージャー、その他のインストール方法をまたいで、どのコピーがリンクを所有すべきかを確実に判断することはできないため、リンクが移動するのは、壊れている場合か、`skills repair` または `skills install` を実行した場合だけです。
+- ソースから実行した場合 (`bun run`、`node`) はチェックがスキップされるため、チェックアウトを試しても、インストール済み CLI のリンクがそのビルドに移ってしまうことはありません。意図的に再リンクしたい場合は、そこで `skills repair` を実行してください。
+
+別のインストール済みコピーがリンクを保持している場合 (たとえば、古いバージョンを残したままアップグレードした後など) は、使いたいコピーから `skills repair` を実行してください。共有リンクと、そのコピーを指さなくなった所有エージェントリンクが付け替えられます。
+
+リンクのテキスト上のリンク先が `skills/<name>` で終わる場合、そのリンクは Crust 所有とみなされます。共有リンクもエージェントリンクもこれに該当します。実際のディレクトリや外部リンクは、低レベルのインストールに `force: true` を指定するか、`force` にそれらの正確なパスを列挙しない限り競合として扱われます。`skills install` は、そうしたパスごとに個別に確認を求めます。`force` を指定しても、インストール対象の `sourceDir` 内にあるエントリや、削除するとソースまたはそのパス解決に使われるシンボリックリンクまで削除されてしまうエントリ (ソースが OpenClaw のプロジェクトフォルダー `skills/<name>` そのものである場合など) は置き換えられず、インストールは例外をスローします。
+
+## 対応エージェント [#supported-agents]
+
+codex、cline、pi などのユニバーサルターゲットは、両方のスコープで共有フォルダー (`.agents/skills` / `~/.agents/skills`) を読み込むため、個別のリンクは不要です。claude-code などの追加ターゲットは、少なくとも一方のスコープでエージェント固有の場所を使用します (たとえば cursor は、プロジェクトスコープでのみ `.agents/skills` を共有します) 。eve のようにグローバルディレクトリを持たないエージェントはプロジェクトスコープでのみ利用でき、グローバルスコープで指定するとエラーになります。
+
+追加エージェントは、そのグローバルスキルディレクトリを含むフォルダー (`~/.claude/skills` に対する `~/.claude` など) が存在する場合に検出されます。ただし、プロジェクトフォルダー、ホームディレクトリ自体、共有の `~/.agents` は対象外です。
+
+[`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) には、対応するすべてのターゲットとそのディレクトリ、およびグローバルディレクトリを上書きする環境変数 (`CLAUDE_CONFIG_DIR` や `XDG_CONFIG_HOME` など) が記載されています。空でない値は前後の空白が除去され、相対パスは作業ディレクトリを基準に解決されます。検出は上書き後のディレクトリに対して行われます。すべてのエージェントは、プラットフォームを問わず、このファイルに記載された POSIX ディレクトリを使用します。
+
+作業ディレクトリがホームディレクトリの場合、プロジェクトスコープはグローバルスコープとして扱われます。結果オブジェクトには、実際に適用されたスコープが含まれます。
+
+## 低レベルのリンク操作 [#low-level-link-operations]
+
+```ts
+await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+const status = await getSkillStatus({ name: "my-cli", sourceDir });
+await uninstallSkill({ name: "my-cli" });
+```
+
+- `installSkill()` は、まず共有フォルダーをリンクし (`shared` として報告されます) 、次に要求された各エージェント固有のフォルダーをそこへリンクします。`agents` を省略すると、検出されたエージェントが対象になります。共有リンクで競合が発生した場合は `details.agent` を含まない `SkillConflictError` がスローされ、エージェントのリンクは一切作成されません。
+- `getSkillStatus()` は、エージェントのディレクトリごとに `linked`、`dangling`、`conflict`、`absent` のいずれかを報告します。`agents` を省略すると、そのスコープで利用可能なすべてのエージェントをチェックします。リンクが (直接、または共有リンク経由で) `sourceDir` に解決される場合、そのリンクは `linked` とみなされます。
+- `uninstallSkill()` は、自身が所有するリンク (ダングリングリンクを含む) のみを削除します。`agents` を省略すると、そのスコープで利用可能なすべてのエージェントが対象となり、共有リンクも削除されます。一方、`agents` を指定した場合は、指定したエージェント固有のリンクのみが削除され、共有リンクは残ります。
+
+各結果には、エージェントごとに 1 つのエントリが含まれ、実際に適用された `scope` とステータスが示されます。パスが存在しない場合を除き、ファイルシステムのエラーが発生すると Promise は reject されます。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="InstallSkillOptions"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="SharedLinkResult"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="SkillStatusOptions"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="UninstallSkillOptions"
+/>
+
+`detectInstalledAgents()` と `getUniversalAgents()` を使うと、エージェントのカタログを参照できます。エクスポートされているすべての型は、[モジュールのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts)で確認できます。
+
+## コマンドセクション [#command-sections]
+
+<include lang="ts">../../../examples/modules/skills.ts#sections</include>
+
+`commands/` 配下の各コマンドファイルには、コマンドの説明、非推奨の通知、エイリアスが出力され、その後にカスタムのコマンドメタデータ `sections` が `## Title` ブロックとして出力されます。実行可能なコマンドでは、続いて `## Usage`、`## Examples`、`## Arguments`、`## Flags`、`## Output` (出力用の JSON Schema がある場合) が出力され、最後に `## Subcommands` とナビゲーションが出力されます。実行できないグループコマンドでは Usage、Arguments、Flags、Output が省略されます (`## Examples` がある場合はそれと、`## Subcommands`、ナビゲーションは残ります) 。
+
+`valueName` を持つフラグは、`` `--memory <bytes>` `` のように最後の表記を使って表示されます。また、必須の引数やフラグには、スキーマが値の省略を受け付けないものも含まれます。`only` に `skills` ファクトリを渡すと、そのセクションを スキル レンダラー専用にできます。`literal` セクションの本文はフェンス付きコードブロックとして出力されます (フェンスには本文中よりも多くのバッククォートが使われます) 。タイトルが完全に一致するセクションは 1 つの見出しにまとめられて本文が結合され、いずれかが `literal` であればコードブロックとして出力されます。対象読者に関するルールについては [`CommandSectionInput`](/ja/docs/api/types#commandsectioninput) を参照してください。
+
+## 名前の検証 [#name-validation]
+
+```ts
+isValidSkillName("deploy-guide"); // true
+isValidSkillName("Deploy Guide"); // false
+```
+
+名前には1〜64文字の英小文字、数字、ハイフンを使用できます。[Agent Skills仕様](https://agentskills.io/specification)に従い、先頭や末尾にハイフンを置くことや、ハイフンを連続させることはできません。
+
+## ソースヘルパーとエラー [#source-helpers-and-errors]
+
+```ts
+import { loadPackagedSkills } from "crustjs/skills";
+
+const skills = loadPackagedSkills();
+```
+
+`loadPackagedSkills()` は、CLI に同梱されたスキル、または指定したディレクトリを読み込み、各 `SKILL.md` の名前と説明 (空でないこと) を検証します。`SKILL.md` を含まないディレクトリはスキップされます。
+
+`SkillConflictError` (`code`: `SKILL_CONFLICT`) はインストール時の競合、`SkillSourceConflictError` (`SKILL_SOURCE_CONFLICT`) は作成元のスキル名の重複を表します。`SkillSourceUnavailableError` (`SKILL_SOURCE_UNAVAILABLE`) は、ルートが存在しないか空であること、つまり CLI がまだビルドされていないことを示します。[`--json`](/ja/docs/modules/extensions/json#behavior) と MCP では `code` が出力されます。

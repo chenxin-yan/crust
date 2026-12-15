@@ -1,0 +1,44 @@
+---
+title: Extensiones
+---
+
+`crustjs/extensions` exporta las extensiones oficiales, además de renderizadores independientes para la ayuda y el índice `--llms`. Una de ellas tiene su propia clave de definición: [`prompts()`](/es/docs/modules/extensions/prompts), de `crustjs/extensions/prompts`, añade `prompt` a los argumentos y flags y hace las preguntas con `@crustjs/prompts`. El autocompletado de shell tiene su propia subruta, [`crustjs/completion`](/es/docs/modules/completion).
+
+## Instalación [#install]
+
+```npm
+npm install crustjs
+```
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/index.ts
+</include>
+
+Registra las extensiones en el builder raíz. Los manejadores de flags y los renderizadores de errores integrados (incluidos `help()` y `json()`) no dependen del orden, mientras que los [hooks](/es/docs/guide/extensions#hooks) y las [secciones de documentación aportadas](/es/docs/api/types#extensionsectioncontribution) siguen el orden de `.extend()`, salvo los hooks `postRun`, que se ejecutan en orden inverso. Los tipos y las restricciones de nomenclatura forman parte del [contrato de extensión](/es/docs/api/types#extension-types).
+
+Si quieres añadir un flag que tome el control del comando, consulta [cómo implementar `--preview`](/es/docs/guide/extensions#write-your-own).
+
+## Exportaciones [#exports]
+
+Las 15 exportaciones de runtime de `crustjs/extensions`, más `prompts()` de `crustjs/extensions/prompts`; el [punto de entrada del módulo](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts) también exporta tipos de opciones, modelos y extensiones. Registrar una extensión apenas añade coste al arranque: los renderizadores, las comprobaciones de actualizaciones y las sugerencias ante erratas se cargan la primera vez que se ejecutan.
+
+| Exportación                                                                        | Aportación                                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [`help(options?)`](/es/docs/modules/extensions/help)                               | Flag recursivo `--help` / `-h` y renderizado de la ayuda        |
+| [`renderHelp(command, path?, options?)`](/es/docs/modules/extensions/help)         | Resuelve el texto de ayuda de un Command Snapshot               |
+| [`version(value?, options?)`](/es/docs/modules/extensions/version)                 | Flag `--version` / `-v` solo en la raíz (`-V` o ninguno)        |
+| [`didYouMean()`](/es/docs/modules/extensions/did-you-mean)                         | Sugerencias para comandos y flags desconocidos                  |
+| [`noColor()`](/es/docs/modules/extensions/no-color)                                | Flag recursivo `--color` / `--no-color`                         |
+| [`updateNotifier(options)`](/es/docs/modules/extensions/update-notifier)           | Aviso de actualización de npm tras la acción                    |
+| [`json()`](/es/docs/modules/extensions/json)                                       | Flag recursivo `--json` para obtener resultados en JSON         |
+| [`jsonInput()`](/es/docs/modules/extensions/json-input)                            | Flag recursivo `--input` para pasar argumentos en JSON          |
+| [`schema(options?)`](/es/docs/modules/extensions/schema)                           | Comando `schema` y flag `--llms` solo en la raíz                |
+| [`renderCommandIndex(root)`](/es/docs/modules/extensions/schema#--llms)            | Resuelve el Markdown de `--llms` de un Command Snapshot         |
+| [`search(options?)`](/es/docs/modules/extensions/search)                           | Comando `search` que encuentra comandos para una tarea          |
+| [`confirmation()`](/es/docs/modules/extensions/confirmation)                       | Context `confirm`: pregunta o `--yes` / `-y`                    |
+| [`ConfirmationRequiredError`](/es/docs/modules/extensions/confirmation#behavior)   | Se lanza cuando se necesita confirmación pero no se puede pedir |
+| [`nextSteps(options?)`](/es/docs/modules/extensions/next-steps)                    | Context `nextSteps`: sugerencias de comandos para continuar     |
+| [`prompts()`](/es/docs/modules/extensions/prompts) de `crustjs/extensions/prompts` | Pide en la terminal los valores `prompt` que faltan             |
+| [`telemetry(options)`](/es/docs/modules/extensions/telemetry)                      | Un evento por ejecución mediante `send`; comando `telemetry`    |

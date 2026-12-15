@@ -1,0 +1,61 @@
+---
+title: 認証を追加する
+description: "@crustjs/auth を使い、ブラウザまたはデバイスコードでターミナルからユーザーをサインインさせます。"
+---
+
+ユーザーに代わって API を呼び出す CLI には、そのユーザーのトークンが必要です。[`@crustjs/auth`](/ja/docs/modules/auth) を使えば、ユーザーのサインイン (デスクトップではブラウザ、それ以外の環境ではデバイスコード) 、ログイン情報のプライベートファイルへの保存、API 呼び出しへのトークンの受け渡しまでを、1 つのクライアントでまとめて行えます。
+
+## 始める前に [#before-you-start]
+
+CLI を認可サーバーに**パブリッククライアント**として登録し、リダイレクト URI に `http://127.0.0.1/callback` (ポートは任意) を設定してください。デバイスグラントを使う場合は、あわせて有効にします。クライアントシークレットは CLI に含めないでください。CLI に同梱したシークレットは、どのユーザーからも読み取れてしまいます。
+
+## コマンド [#the-commands]
+
+<include lang="ts" meta="title=&#x22;auth.ts&#x22;">
+  ../../../examples/guide/login.ts
+</include>
+
+これらのコマンドを `acme` に登録したら、トークンを表示させずに、CLI がどの認証情報を使用するかを確認できます。
+
+```sh
+$ acme login
+$ acme status
+Signed in (login)
+$ ACME_TOKEN=example acme status
+Signed in (env)
+```
+
+各処理の内容:
+
+1. `createAuth()` は、ネットワークやファイルの I/O を一切行わずに、最初に設定を検証します。`apiOrigins` は、トークン(保存済みのログイン情報と `ACME_TOKEN` の両方)の送信先ホストを制限します。これはコード内で宣言してください。
+2. `flow` はログインモードを選択します。`--device` を指定すると `"device"`、`--web` を指定すると `"browser"` に固定されます。`"auto"` の場合は、デスクトップではブラウザ、SSH 経由やヘッドレスの Linux ではデバイスコードを選択し、CI や TTY のない環境では `AuthError`(`"login-requires-interaction"`)で失敗します。詳しくは [ログイン方法の選択](/ja/docs/modules/auth#choosing-a-login) を参照してください。
+3. **ブラウザ:** `onUrl` はサインイン URL を表示し、`open()` を呼び出してシステムのブラウザを起動します。ログイン処理はコールバックを待機し、完了後にループバックポートを解放します。
+4. **デバイスコード:** `onCode` は認証手順(`message`)を表示し、承認を待ちます。
+5. トークンはアプリの状態ディレクトリ内の `credentials.json`(Unix では `0600`)に保存され、OS キーリング内のキーで暗号化されます。キーリングがない場合は暗号化されずに保存されます(`onWarning` でユーザーに警告するか、`strict: true` を設定して保存を拒否できます)。詳しくは [暗号化と OS キーリング](/ja/docs/modules/auth#encryption-and-the-os-keyring) を参照してください。
+6. コマンドの `signal` を渡すと、Ctrl-C で進行中のログインやログアウトをキャンセルできます。
+
+クライアント自体は何も出力しません。`--json` の出力やパイプを汚さないよう、プロンプトや通知は stderr に書き出してください。
+
+## トークンの使用 [#using-the-token]
+
+[`crustjs/openapi`](/ja/docs/modules/openapi#authentication) のハンドルで `.auth(bearerAuth(auth.token))` を使うと、呼び出しのたびにトークンが渡されます。`ACME_TOKEN` が設定されていればそれが使われ (CI やエージェント向け) 、設定されていなければ保存済みのログイン情報が使われます。保存済みのログイン情報は、有効期限が切れる前と、401 が返ってきたときに 1 回だけ自動で更新されます。OpenAPI 以外で使う場合は、`auth.token({ signal, baseUrl })` を直接呼び出してください。トークンがないときは `AuthError` (`code` は `"login-required"`) がスローされます。`@crustjs/auth` のエラーは、`AuthError` と `err.code` で判別できます。
+
+`auth.status()` は、ネットワークリクエストを送らずに、オフラインでトークンの取得元を返します。`auth.logout()` は保存済みのログイン情報を削除し、サーバー側でも失効させたうえで、両方の結果を返します。
+
+## 複数のアカウント [#several-accounts]
+
+複数のログイン (仕事用と個人用のアカウントなど) に対応するには、`createAuth()` に `profiles: { env: "ACME_PROFILE" }` を渡します。
+
+- 特定のプロファイルでサインイン、トークンの読み取り、サインアウトを行うには `auth.profile(flags.profile)` を使います。サインインしたアカウントに基づいてプロファイル名を付けるには `auth.login({ profile: async (tokens) => … })` を使います。
+- 保存済みのプロファイルの切り替えや確認には、`auth.profiles.use()` と `auth.profiles.list()` を使います。
+- 実行ごとにプロファイルを選ぶには、`ACME_PROFILE=work` または `--profile` フラグを使います ([フラグを読み取る認証](/ja/docs/modules/openapi#auth-that-reads-a-flag)) 。
+
+プロファイルの動作について詳しくは、[プロファイル](/ja/docs/modules/auth#profiles)をご覧ください。
+
+## 複数のサーバーを使う場合 [#more-than-one-server]
+
+`createAuth()` がサインインに使えるサーバーは1つだけです。複数のサーバーでサインインするには、`@crustjs/auth/oauth` の[ビルディングブロック](/ja/docs/modules/auth#building-blocks)を自分で組み合わせてください。その際、各サーバーは `iss` レスポンスパラメーターを返すか、専用の `redirectPath` を持つ必要があります。どちらも満たさない場合、ブラウザーでのログインは開始できません。理由と宣言方法については、[複数のサーバーと混同攻撃 (mix-up) ](/ja/docs/modules/auth#several-servers-and-mix-up)を参照してください。
+
+## ローカルサーバーでのテスト [#testing-against-a-local-server]
+
+ローカルの開発サーバーを使う場合は、`allowInsecureLoopback: true` を設定し、`http://127.0.0.1:9000` のような発行者 (issuer) を指定してください。詳しくは「[開発サーバー](/ja/docs/modules/auth#development-servers)」をご覧ください。

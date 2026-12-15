@@ -3,6 +3,7 @@ import { tableRowToStructuredData } from "fumadocs-core/search";
 
 import changesetConfig from "../../.changeset/config.json" with { type: "json" };
 import modulesMeta from "./content/docs/modules/meta.json" with { type: "json" };
+import { catalogs, localizedPath, pageLocale } from "./src/lib/locales.ts";
 import { isModuleSlug, MODULES, PACKAGES } from "./src/lib/packages.ts";
 import type { PackageManifest } from "./src/lib/packages.ts";
 
@@ -83,7 +84,13 @@ export function remarkPackageTable() {
 					`${location} from <PackageTable>: unknown group ${JSON.stringify(value)}, expected one of ${PACKAGE_GROUPS.join(", ")}`,
 				);
 			}
-			const packages = MODULE_PAGES.filter((pkg) => pkg.group === group);
+			const locale = pageLocale(file.path);
+			const catalog = locale === "en" ? undefined : catalogs[locale];
+			const packages = MODULE_PAGES.filter((pkg) => pkg.group === group).map((pkg) => ({
+				name: pkg.name,
+				url: localizedPath(`/docs/modules/${pkg.slug}`, locale),
+				description: catalog?.descriptions[pkg.slug] ?? pkg.description,
+			}));
 			if (packages.length === 0) {
 				throw new Error(`${location} from <PackageTable>: group "${group}" has no packages`);
 			}
@@ -92,11 +99,11 @@ export function remarkPackageTable() {
 					throw new Error(`${location} from <PackageTable>: ${pkg.name} has no description`);
 				}
 			}
-			const header = [group === "module" ? "Import" : "Package", "Description"];
-			const rows = packages.map((pkg) => [
-				`[\`${pkg.name}\`](/docs/modules/${pkg.slug})`,
-				pkg.description,
-			]);
+			const header = [
+				group === "module" ? (catalog?.import ?? "Import") : (catalog?.package ?? "Package"),
+				catalog?.description ?? "Description",
+			];
+			const rows = packages.map((pkg) => [`[\`${pkg.name}\`](${pkg.url})`, pkg.description]);
 			// Processed Markdown and search records are sliced from the authored source, so a generated
 			// table node alone only renders: register its Markdown and its rows explicitly.
 			replaceSource(file, node, markdownTable([header, ...rows]));
@@ -125,7 +132,7 @@ export function remarkPackageTable() {
 						children: [
 							tableCell({
 								type: "link",
-								url: `/docs/modules/${pkg.slug}`,
+								url: pkg.url,
 								children: [{ type: "inlineCode", value: pkg.name }],
 							}),
 							tableCell(tableText(pkg.description)),

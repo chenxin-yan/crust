@@ -1,0 +1,291 @@
+---
+title: "身份验证"
+---
+
+`@crustjs/auth` 通过 OAuth 为 CLI 完成登录，支持回环浏览器 PKCE 和设备码两种登录方式，并将令牌存储在私有文件中，该文件使用操作系统密钥环中的密钥加密。`createAuth()` 返回一个独立的客户端 (`login()`、`token()`、`status()`、`logout()`) ，基于 Web Crypto、`fetch` 和 [`@crustjs/store`](/zh-Hans/docs/modules/store) 构建；如需将其接入命令，请参阅[添加身份验证](/zh-Hans/docs/guide/login)。更底层的构建模块由 `@crustjs/auth/oauth` 导出。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/auth
+```
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/auth.ts#client</include>
+
+## 客户端 [#the-client]
+
+`createAuth(options)` 会在不进行 I/O 的情况下校验选项，并返回一个冻结的客户端，其方法即使脱离对象单独调用也能正常工作 (因此你可以直接传递 `auth.token`) 。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CreateAuthOptions" />
+
+- 请在代码中声明 `apiOrigins`，切勿从环境变量中读取；配合 `baseUrl` 使用时，无论是已存储的令牌还是 `env` 令牌，都只会针对这些源返回。`resource` (RFC 8707) 会在登录和刷新时发送，且绝不会从 `apiOrigins` 推导得出。
+- 当设置了 `env` 且其值不为空时，`token()` 会直接返回去除首尾空白后的值，不会对其进行存储、刷新或吊销 (但仍会根据 `apiOrigins` 检查 `baseUrl`) 。
+- 令牌使用操作系统密钥环中的密钥加密，保存在 `app` 状态目录下的 `credentials.json` 中；如果没有可用的密钥环，则会回退为明文存储，并触发 `onWarning` 回调 `{ code: "plaintext-storage" }`；若设置了 `strict: true`，则会抛出 `CredentialKeyError` (参见[加密与操作系统密钥环](#encryption-and-the-os-keyring)) 。
+
+<include lang="ts">../../../examples/modules/auth.ts#storage</include>
+
+### 登录 [#signing-in]
+
+`auth.login(options)` 会发现服务器 (按进程缓存) ，运行浏览器流程或设备流程，并保存令牌。使用 `flow: "auto"` (默认值) 时，它会按照[选择登录方式](#choosing-a-login)选取流程，并在结果为 `"refuse"` 时抛出 `LoginRequiresInteractionError`。如果在等待登录期间有登出或另一次登录先完成提交，本次登录将失败并抛出 `StaleCommitError`，且不会保存任何内容。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
+
+客户端不会输出任何内容，也不会自行打开浏览器——请在 `onUrl` 和 `onCode` 中渲染提示 (参见[快速示例](#quick-example)) 。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="BrowserLoginPrompt" />
+
+`open()` 会调用 [`openBrowser()`](#opening-the-browser)，且绝不会抛出异常；如果无法启动浏览器，则解析为 `false`——因此请务必同时打印 `url`。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="DeviceLoginPrompt" />
+
+`message` 是经过格式化的 [`deviceCodeMessage()`](#device-login) 字符串；提示中绝不会包含设备码。如果 `onUrl` 或 `onCode` 抛出异常，或 `signal` 被中止，登录会关闭监听器，且不保存任何内容。
+
+### 令牌、状态与登出 [#the-token-status-and-logout]
+
+<include lang="ts">../../../examples/modules/auth.ts#token</include>
+
+- `auth.token({ signal?, baseUrl?, onWarning? })`：若 `env` 变量已设置且非空，则返回去除首尾空白后的该变量 (`source: "env"`，不含 `refresh`) ；否则返回已存储登录凭据中的令牌 (令牌将在 30 秒内过期时会自动刷新；已登出时抛出 `LoginRequiredError`) 。指定 `baseUrl` 时，无论返回哪种令牌，都必须与 `apiOrigins` 匹配 (否则抛出 `CredentialMismatchError`，`reason: "origin"`；对 `env` 的检查不会读取文件或密钥环) ，且必须是绝对 URL (否则抛出 `OAuthConfigError`，`reason: "invalid-url"`) 。
+- `token.refresh({})` (或 `token.refresh({ signal })`——必须传入选项参数) 用于在 401 重试时刷新已存储登录凭据的令牌；如果其他进程已经刷新过，则不再刷新。
+- 当刷新因缺少密钥环而以明文写入时，会以 `{ code: "plaintext-storage" }` 触发 `onWarning` (`bearerAuth(auth.token)` 不会传入该回调；如需提供，请自行包装 `auth.token`) 。
+- `auth.status()` 返回 `source`、`expiresAt`、`scope` 和 `storage` (`kind` 与 `plaintextRecords`) ，不会发起网络请求、刷新令牌或加锁 (密钥环查找有 5 秒的时限) 。当 `env` 已设置且非空时，它直接返回 `{ source: "env" }`，不读取文件或密钥环。
+- `auth.logout({ signal? })` 会删除已存储的登录凭据，在服务器端吊销令牌，并返回 `{ local, remote }`，详见[登录与登出](#login-and-logout)。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthToken" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthStatus" />
+
+使用 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#authentication) 时，将 `bearerAuth(auth.token)` 传给 `.auth()` 即可。收到 401 响应时，会刷新一次已存储登录凭据的令牌并重试；`env` 令牌则永远不会刷新。
+
+<include lang="ts">../../../examples/modules/auth.ts#openapi</include>
+
+### 配置文件 (Profiles) [#profiles]
+
+向 `createAuth()` 传入 `profiles` (哪怕是 `{}`) 即可支持多个命名登录；不传的话，客户端上不会有 `profile` 和 `profiles`。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfilesOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileLoginOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileAuthStatus" />
+
+<include lang="ts">../../../examples/modules/auth.ts#profiles</include>
+
+- `auth.profile(name)` 返回绑定到 `name` 的独立 `login`、`token`、`status` 和 `logout` 方法 (`name` 须由 1–64 个 `[A-Za-z0-9._-]` 字符组成，且不能以 `.` 或 `-` 开头，否则抛出 `OAuthConfigError`) 。传入 `undefined` 时指向当前配置文件，因此可选的 `--profile` 标志可以直接透传。
+- `auth.login({ profile })` 会将登录保存在指定名称下，或保存在登录后回调 `(tokens) => name` 返回的名称下 (若回调抛出异常、被中止或返回无效名称，则不保存任何内容；过期提交仍会抛出 `StaleCommitError`) 。
+- 客户端的顶层方法每次调用时都会确定当前配置文件：若设置了 `profiles.env` 变量且不为空，则使用该变量 (其名称须与 `env` 不同，不区分大小写) ；否则使用记住的当前配置文件；都没有则使用 `"default"`。每次登录成功后，对应的配置文件都会成为当前配置文件；`auth.profiles.use(name, { signal? })` 用于在已保存的配置文件之间切换 (不存在时抛出 `LoginRequiredError`) ；从当前配置文件登出后，会恢复为 `"default"`。
+- `auth.profiles.list()` 仅读取文件，列出此服务器和客户端 ID 下已保存的配置文件 (按顺序排列，并标记 `current`) ，不会访问网络、锁或密钥环。`status()` 包含 `profile: { name, via }` (`"argument" | "env" | "current" | "default"`) 。
+- 设置了 `env` 且不为空时，它的优先级仍高于所有配置文件 (`status()` 返回 `{ source: "env" }`) 。所有配置文件共用应用的同一个密钥环密钥，因此[替换丢失或不匹配的密钥](#encryption-and-the-os-keyring)会让所有配置文件中的加密登录全部失效。
+
+`bearerAuth(auth.token)` 使用当前配置文件；如需在单次运行时覆盖，可使用 `profiles.env` (`ACME_PROFILE=work`) ，或通过[读取标志的认证](/zh-Hans/docs/modules/openapi#auth-that-reads-a-flag)使用 `--profile` 标志。
+
+### 按错误码处理错误 [#errors-by-code]
+
+库抛出的错误均继承自 `AuthError`，并带有稳定的 `code` (`AuthErrorCode`) ；请根据 `code` 进行匹配，切勿依赖 `message`。你自己的 `onUrl`、`onCode` 或 `profile` 回调中未捕获的错误会原样向上传递。`createAuth()` 在选项无效时会抛出 `OAuthConfigError`，而存储路径或文件系统错误则以 `CrustStoreError` (`PATH` 或 `IO`) 的形式抛出。
+
+<include lang="ts">../../../examples/modules/auth.ts#errors</include>
+
+完整对照表请参阅[错误](#errors)。
+
+## 基础构建模块 [#building-blocks]
+
+`@crustjs/auth/oauth` 导出了底层函数、错误类和类型，可用于多服务器配置或自定义流程：
+
+<include lang="ts">../../../examples/modules/auth.ts#config</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#browser</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#device</include>
+
+可通过 [令牌源](#storing-tokens)存储和刷新令牌。
+
+## 服务器 [#servers]
+
+`defineServers({ servers, allowCustomIssuers? })` 用于校验允许使用的授权服务器 (应在代码中声明，而不是取自运行时输入) ；`discover(config, issuer, { signal?, clientId?, fetch? })` 则会获取服务器元数据并缓存在内存中，以冻结的 `AuthServer` 形式返回。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthServerOptions" />
+
+- 签发方及发现得到的端点都必须是 `https` URL，且不得包含用户信息或片段 (端点中的查询参数不得与库自身的参数冲突) 。发现过程会先检查 `/.well-known/oauth-authorization-server`，若返回 404 则回退到 `<issuer>/.well-known/openid-configuration`；文档中的 `issuer` 必须完全匹配，且必须支持 PKCE `S256`。
+- 向 `discover()` 传入 `clientId` 时，会以公共客户端身份覆盖声明的 `clientId`：声明的 `clientSecret` 只会与声明的 `clientId` 一同发送。
+
+### 当前登录的用户 [#who-is-signed-in]
+
+`server.userinfoEndpoint` 提供通过服务发现获取的 OIDC `userinfo_endpoint` (若不存在则为 `undefined`) 。该库不会处理 `id_token`；请自行使用 `auth.token()` 请求 `userinfoEndpoint` (无需加上 `baseUrl`，因为签发方不在 `apiOrigins` 中) 。
+
+<include lang="ts">../../../examples/modules/auth.ts#userinfo</include>
+
+### 公共客户端 [#public-clients]
+
+将你的 CLI 注册为**公共客户端** (不进行客户端身份验证) ，并使用回环重定向 URI。嵌入在 CLI 中的 `clientSecret` 无法保密——仅在服务器要求时才设置 (通过 HTTP Basic 发送) 。
+
+### 多个服务器与混淆攻击 [#several-servers-and-mix-up]
+
+存在多个服务器时，恶意服务器可能会把授权码重定向到错误的客户端 (RFC 9700 §4.4) 。在浏览器登录过程中，每个 `AuthServer` 都会强制执行 `issPolicy`：
+
+| 配置                                                                         | 浏览器登录                                               |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 服务器元数据声明会发送 `iss`                                                 | 必须提供 `iss`，且须与签发方 (issuer) 一致               |
+| `servers` 中只有一个服务器，且未设置 `allowCustomIssuers`                    | 可以缺少 `iss`；若提供，则必须匹配                       |
+| 有多个服务器，且当前服务器有自己的 `redirectPath`                            | 可以缺少 `iss`；若提供，则必须匹配                       |
+| 有多个服务器 (或设置了 `allowCustomIssuers`) ，既没有 `iss` 也没有自己的路径 | 拒绝登录并抛出 `OAuthConfigError` (`mix-up-unprotected`) |
+
+<include lang="ts">../../../examples/modules/auth.ts#servers</include>
+
+`redirectPath` (默认为 `/callback`) 只有在仅向该服务器注册时，才能起到保护作用。自定义签发方 (`allowCustomIssuers`) 必须发送 `iss`。设备登录不受此影响。
+
+### 开发服务器 [#development-servers]
+
+除回环回调外，其他任何地方都不接受纯 `http`。如果使用本地服务器，请在代码中设置 `allowInsecureLoopback: true`：
+
+<include lang="ts">../../../examples/modules/auth.ts#dev</include>
+
+签发方必须是 `http://127.0.0.1:<port>` 或 `http://[::1]:<port>` (切勿使用 `localhost`) ，且所有端点和验证 URL 都必须与其同源。
+
+## 浏览器登录 [#browser-login]
+
+`createAuthorizationSession(server, options?)` 会校验选项和混淆 (mix-up) 防护策略，生成全新的 256 位 `state` 和 PKCE `S256` 值，并绑定一个回环监听器 (默认为 `http://127.0.0.1:<port>/callback`，也可指定 `hosts` 备用地址和固定的 `ports`) 。`session.url` 可以放心打印；但切勿打印回调 URL、授权码、令牌或 `deviceCode`。
+
+<auto-type-table
+  path="../../../../../packages/auth/src/types.ts"
+  name="AuthorizationSessionOptions"
+/>
+
+`session.wait(onCallback, { timeoutMs?, signal?, page? })` 会等待匹配的 `GET` 回调 (默认超时时间为 5 分钟) ，校验 `state` 和 `iss`，执行一次 `onCallback({ code })` (通常为 `client.exchangeCode(session, code)`) ，返回结果页面，然后关闭监听器。传入 `page` 可根据 `{ outcome, errorCode? }` 自定义 HTML (若其抛出异常，则回退到默认页面) 。请务必在 `finally` 块中调用 `session.close()`。
+
+## 设备登录 [#device-login]
+
+`startDeviceFlow(server, { scope?, resource?, signal?, fetch? })` 会启动 RFC 8628 流程 (如果服务器不支持设备授权，则会以 `OAuthConfigError` `unsupported` 拒绝) ，并返回 `{ userCode, verificationUri, verificationUriComplete?, expiresAt, poll }`。
+
+- `deviceCodeMessage({ app, userCode, verificationUri })` 会格式化并返回默认的、已经过清理的说明字符串 (包含 URL、主机、验证码和防钓鱼警告) ，但它本身不会打印输出。即使你同时打开了 `verificationUriComplete`，也请始终显示 `userCode` 和 `verificationUri`。
+- 只需调用一次 `flow.poll({ signal? })`；它会遵循服务器指定的轮询间隔 (最少 5 秒，遇到 `slow_down` 或网络错误时会退避) ，直到获得批准或过期 (`OAuthError` `expired_token`) 。
+
+## 选择登录方式 [#choosing-a-login]
+
+`detectLoginMode({ device?, noBrowser?, env?, platform?, stdin?, stdout?, stderr? })` 返回 `"browser"`、`"device"` 或 `"refuse"` (按顺序匹配，以第一个匹配的行为准) ：
+
+| 条件                                                                                                | 模式        |
+| --------------------------------------------------------------------------------------------------- | ----------- |
+| 设置了 `device` 或 `noBrowser` (用户传入了 `--device` 或 `--no-browser`) ，即使在 CI 环境中也是如此 | `"device"`  |
+| `CI` 的值不为空，也不是 `0` 或 `false` (不区分大小写)                                               | `"refuse"`  |
+| 没有终端：stdin 不是 TTY，或者 stdout 和 stderr 都不是 TTY                                          | `"refuse"`  |
+| 有终端，但处于 SSH 会话中，或者是没有显示器的 Linux 环境                                            | `"device"`  |
+| 其他情况                                                                                            | `"browser"` |
+
+使用 `flow: "auto"` 时，如果结果为 `"refuse"`，`auth.login()` 会抛出 `LoginRequiresInteractionError`。`detectLoginMode()` 不会检查服务器是否支持设备登录，这项检查由 `startDeviceFlow()` 负责。
+
+## 打开浏览器 [#opening-the-browser]
+
+`openBrowser(url, { allowInsecureLoopbackOrigin? })` 使用与 `@crustjs/prompts` 中 [`openUrl()`](/zh-Hans/docs/modules/prompts#opening-a-url) 相同的无 shell 系统启动器：启动成功时解析为 `true`，否则解析为 `false` (绝不抛出异常) 。与 `openUrl()` 不同，它只接受不含用户信息和控制字符的 `https` URL (启用可选的 `allowInsecureLoopbackOrigin` 后，也接受普通 `http`) ；请务必同时打印该 URL。
+
+## 令牌客户端 [#token-client]
+
+`createTokenClient(server, { fetch? })` 发送不跟随重定向的表单 `POST` 请求 (超时时间为 30 秒，`revoke()` 为 10 秒；响应大小上限为 1 MiB) ，并校验 `Bearer` 令牌响应 (会丢弃 `id_token` 及未知字段) ：
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenClient" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSet" />
+
+`exchangeCode(session, code)` 每个会话仅执行一次，且不会重试。`JSON.stringify()` 和 `util.inspect()` 会对 `TokenSet`、`TokenSource` 结果以及 `AuthToken` 中的令牌值进行脱敏 (浅拷贝和原始字符串不受此保护) 。
+
+## 存储令牌 [#storing-tokens]
+
+`credentialStore({ app, name?, lockTimeoutMs?, keyring? })` 用于配置凭据文件，`createTokenSource({ config, identity, store, skewMs?, fetch? })` 则负责管理其中的一个登录 (在调用之前不会进行任何磁盘或网络 I/O) 。`createAuth()` 在底层使用 `credentialStore({ app, keyring: { strict } })`，并为每个配置文件分别使用一个令牌源。
+
+<include lang="ts">../../../examples/modules/auth.ts#credentials</include>
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSource" />
+
+- **文件**是应用状态目录中的 `credentials.json` (`$XDG_STATE_HOME/<app>`、`~/.local/state/<app>`，在 Windows 上为 `%LOCALAPPDATA%\<app>\State`) 。在 POSIX 系统上，文件权限为 `0600`，新建目录的权限为 `0700`；对于组或所有人可写的目录、带有组/其他用户权限的现有文件 (可通过 `chmod 600` 修复) 、属于其他所有者的文件以及符号链接，操作都会失败并抛出 `UnsafeStorageError` (不带 `key` 的 `resetCredentials()` 除外，它会直接删除暴露的文件而不读取其内容) 。Windows 依赖用户目录的 ACL，同样会拒绝符号链接。
+- **身份**将每个登录绑定到代码中声明的 `issuer`、`clientId`、`profile` (默认为 `"default"`) 和 `apiOrigins`。如果不匹配，或者 `baseUrl` 不在 `apiOrigins` 范围内，就会在发出任何请求之前抛出 `CredentialMismatchError`。
+- **`get()`** 会在令牌到期前 `skewMs` (默认 30 秒) 内进行刷新，同时保留作用域、`resource` 以及未轮换的刷新令牌，并在进程内和跨进程层面对并发刷新进行去重。
+- **`forceRefresh({ ifGeneration })`** 会在收到 401 后为重试执行刷新，除非 `generation` 已在另一个进程中推进。
+
+### 加密与操作系统密钥环 [#encryption-and-the-os-keyring]
+
+启用 `keyring` (`createAuth()` 始终启用) 时，访问令牌和刷新令牌会以 AES-256-GCM 加密，所用密钥是存放在操作系统密钥环中、每个应用独立的 256 位密钥 (Bun 上使用 `Bun.secrets`，Node 上使用可选的 peer 依赖 [`@napi-rs/keyring`](https://www.npmjs.com/package/@napi-rs/keyring)；Linux 上使用 Secret Service；超时时间为 5 秒) 。登录元数据 (身份、配置文件、API 源、作用域、资源、过期时间) 仍以可读形式保存在 `credentials.json` 中。
+
+- **无密钥环：** 如果没有可用的密钥环，且文件尚未记录密钥，写入时会以明文存储并调用 `onWarning({ code: "plaintext-storage" })`；若设置了 `strict: true`，则会抛出 `CredentialKeyError` (`unavailable`) 。密钥写入失败时绝不会回退为明文；一旦文件记录了密钥，便不再接受明文写入。已有的明文登录会在下次登录或刷新时完成加密 (见 `store.status()` 中的 `plaintextRecords`) 。
+- **每个 CLI 只用一种运行时：** 在 Linux 和 Windows 上，`Bun.secrets` 与 `@napi-rs/keyring` 使用不同的原生条目 (切换运行时会触发 `key-other-keyring`) ；在 macOS 上两者共用同一个钥匙串项，可能会弹出权限请求，或在非交互模式下失败。在 Node 上，请将 `@napi-rs/keyring` 添加到 `dependencies`，并在使用 `crust build` 打包时将其列入 [`crust.external`](/zh-Hans/docs/guide/build-and-distribution#keep-dependencies-external)。
+
+当加密登录的密钥无法使用时，读取和刷新操作不会写入任何内容：
+
+| 操作系统密钥环                           | 错误                                       | 用户应如何处理                             |
+| ---------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| 已锁定、拒绝访问、5 秒内无响应或条目无效 | `CredentialKeyError` (`unreadable`)        | 解锁密钥环后重试                           |
+| 没有密钥                                 | `LoginRequiredError` (`key-missing`)       | 重新登录                                   |
+| 存有的密钥与文件记录的不一致             | `LoginRequiredError` (`key-mismatch`)      | 重新登录                                   |
+| 属于另一种运行时，且不含该文件的密钥     | `LoginRequiredError` (`key-other-keyring`) | 使用当初登录时的运行时运行 CLI，或重新登录 |
+
+无法读取的密钥绝不会被替换。遇到 `key-missing` 或 `key-mismatch` 时，下次登录会复用或新建密钥，并丢弃所有配置文件中的加密登录 (`ticket.commit()` 会报告 `discarded`；明文登录不受影响) 。`store.status()` 可检查文件和密钥环，且不会写入任何内容：
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CredentialStoreStatus" />
+
+### 登录与登出 [#login-and-logout]
+
+`beginLogin()` 会在流程开始前开启一次登录，再由 `ticket.commit(tokens, { resource? })` 保存该登录；如果在此期间已有其他登录、登出或重置操作完成提交，则会失败并抛出 `StaleCommitError` (若同一进程中已有一个并发的登录处于开启状态，则会抛出 `LoginInProgressError`) 。请在 `finally` 中调用 `ticket.cancel()`。
+
+`logout()` 会先删除本地记录，再到服务器端吊销令牌 (超时时间为 10s；失败会作为结果返回，而不会抛出错误) ：
+
+| `local`     | `remote`        | 含义                                                                 |
+| ----------- | --------------- | -------------------------------------------------------------------- |
+| `"deleted"` | `"revoked"`     | 已登出，且服务器已吊销令牌                                           |
+| `"deleted"` | `"unsupported"` | 已登出；服务器未提供吊销端点                                         |
+| `"deleted"` | `"failed"`      | 已登出；服务器拒绝了请求或处理失败 (例如返回 503) ：令牌可能仍然有效 |
+| `"deleted"` | `"unknown"`     | 已登出；请求已发出但未收到响应 (超时或被中止)                        |
+| `"deleted"` | `"skipped"`     | 已登出；该身份没有可读取的令牌，或缺少用于解密的密钥                 |
+| `"absent"`  | `"skipped"`     | 没有可删除的登录，或已处于登出状态                                   |
+| `"failed"`  | `"skipped"`     | 无法写入文件：仍处于登录状态，且未发送任何请求                       |
+
+### 刷新结果不确定时 [#when-a-refresh-is-uncertain]
+
+刷新操作会在调用服务器之前先向文件写入一个标记，让并发调用方在锁上等待。只有在以下情况下才会清除该标记：服务器以 HTTP 400 返回 RFC 6749 §5.2 规定的六种令牌错误代码之一 (`invalid_request`、`invalid_client`、`invalid_grant`、`unauthorized_client`、`unsupported_grant_type`、`invalid_scope`) 拒绝请求 (或以 401 返回 `invalid_client`) ，或者默认的 `fetch` 在发送请求前就发生连接失败 (`invalid_grant` 会抛出 `LoginRequiredError`，其他代码抛出 `OAuthError`，连接错误抛出 `RefreshFailedError`) 。其他任何结果 (包括带有其他代码的 400、5xx、超时、自定义 `fetch` 的网络错误或崩溃) 都会保留该标记，此后的调用会一直抛出 `RefreshOutcomeUnknownError`，直到用户重新登录或登出。刷新失败绝不会删除已保存的登录状态。
+
+### 文件损坏 [#a-corrupt-file]
+
+如果遇到无效的 JSON、结构损坏，或者文件来自更新版本的 CLI，会抛出 `CredentialStoreCorruptError`，且不会自动修复。调用 `store.resetCredentials()` 可清空该文件，调用 `resetCredentials({ key })` 则可重置单个损坏的条目 (`error.key`) 。
+
+如果你的 CLI 未使用的某个键下存有 JSON 无法写回的值 (例如 `1e400`) ，读取仍会正常进行，但每次写入都会失败并抛出 `CredentialStoreCorruptError`，错误消息中会指明该键。从文件中删除该键即可，已保存的登录信息不受影响。
+
+### 锁 [#locks]
+
+凭据文件的所有修改操作都受 [`@crustjs/store` 的严格锁](/zh-Hans/docs/modules/store#strict-lock)保护 (`lockTimeoutMs` 默认为 40 秒) 。如果无法获取锁，调用会抛出 `LockTimeoutError` (持有者仍在运行) 或 `LockRecoveryRequiredError` (无法验证持有者，例如持有者位于另一台主机或另一个容器中) ，两种错误都包含 `path`、`owner` 和 `manualStep` 字段。
+
+## 令牌源与 bearerAuth() [#a-token-source-and-bearerauth]
+
+`createAuth().token` 可以直接配合 `bearerAuth()` 使用。如果是手动实现的 `TokenSource`，请返回一个解析器，由它转发 `baseUrl`，并将 `refresh` 对接到 `forceRefresh({ ...options, ifGeneration })`：
+
+<include lang="ts">../../../examples/modules/auth.ts#blocks-openapi</include>
+
+## 错误 [#errors]
+
+所有库错误都继承自 `AuthError`，并带有稳定的 `code`。请根据 `code` 或错误类进行匹配，切勿依赖 `message`。错误类从 `@crustjs/auth/oauth` 导出；根模块导出 `AuthError` 和 `AuthErrorCode`。
+
+| 错误                            | `code`                       | 触发时机                                                                                                                                                                          |
+| ------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OAuthError`                    | 协议错误码                   | 服务器返回了 OAuth 错误 (`access_denied`、`invalid_grant`……) 或无效响应 (`invalid_response`) ；未知错误码记为 `unknown`                                                           |
+| `OAuthConfigError`              | `oauth-config`               | 某个配置、选项或服务器值被拒绝；`reason` 会指明具体是哪一项                                                                                                                       |
+| `HttpError`                     | `http`                       | 响应中不含 OAuth 错误 (包括所有 3xx 响应) ；状态码保存在 `status` 中                                                                                                              |
+| `IssuerMismatchError`           | `issuer-mismatch`            | 元数据或响应指明了另一个签发方，或缺少必需的 `iss` (`reason`)                                                                                                                     |
+| `TimeoutError`                  | `timeout`                    | 请求或浏览器等待超时                                                                                                                                                              |
+| `AbortError`                    | `abort`                      | 你的 `signal` 已被中止                                                                                                                                                            |
+| `ResponseTooLargeError`         | `response-too-large`         | 响应体超过 1 MiB                                                                                                                                                                  |
+| `NetworkError`                  | `network`                    | 请求无法发送或响应无法读取 (DNS、连接、TLS、数据流中断) ；底层错误会被丢弃                                                                                                        |
+| `LoginRequiresInteractionError` | `login-requires-interaction` | `auth.login()` (或你的代码) 发现终端前没有用户：`detectLoginMode()` 返回了 `"refuse"`                                                                                             |
+| `LoginRequiredError`            | `login-required`             | 尚未登录，或登录已登出、已过期且没有刷新令牌、被拒绝 (`invalid-grant`) 、在刷新期间被重置，或其密钥已不在密钥环中 (`key-missing`、`key-mismatch`、`key-other-keyring`) (`reason`) |
+| `CredentialMismatchError`       | `credential-mismatch`        | 已存储的登录属于其他签发方、客户端、配置文件或 API 源 (`reason`) ，或 `env` 令牌的 `baseUrl` 不在 `apiOrigins` 中；不会发送任何内容                                               |
+| `RefreshFailedError`            | `refresh-failed`             | 刷新在任何内容完成轮换前就已失败；请重试                                                                                                                                          |
+| `RefreshOutcomeUnknownError`    | `refresh-outcome-unknown`    | 之前的刷新可能已轮换了令牌；请重新登录                                                                                                                                            |
+| `LoginInProgressError`          | `login-in-progress`          | 进程中同一凭据的另一个登录尚未结束时调用了 `beginLogin()`                                                                                                                         |
+| `StaleCommitError`              | `stale-commit`               | 调用 `beginLogin()` 之后，已有登录、登出或重置操作提交；未存储任何内容                                                                                                            |
+| `CredentialStoreCorruptError`   | `credential-store-corrupt`   | 凭据文件或其中某个登录 (`key`) 无法读取，或你的 CLI 未使用的某个键中存有 JSON 无法写回的值                                                                                        |
+| `CredentialKeyError`            | `credential-key`             | 无法读取操作系统密钥环中的密钥 (`unreadable`) ，或在 `strict` 模式下、或密钥写入失败后，没有密钥环便无法存储登录 (`unavailable`)                                                  |
+| `UnsafeStorageError`            | `unsafe-storage`             | 凭据目录或文件对其他用户开放，或者是符号链接                                                                                                                                      |
+| `LockTimeoutError`              | `lock-timeout`               | 某个运行中的进程持有凭据锁的时间超过了 `lockTimeoutMs`                                                                                                                            |
+| `LockRecoveryRequiredError`     | `lock-recovery-required`     | 凭据锁需要执行 `manualStep` 中的手动步骤                                                                                                                                          |
+
+错误中绝不会包含服务器的 `error_description`、`error_uri`、响应体、URL 或损坏的文件内容。其他文件系统或状态目录故障会以 `CrustStoreError` (`IO` 或 `PATH`) 的形式抛出。
+
+## 取消 [#cancellation]
+
+所有执行网络或文件 I/O 的异步方法都接受 `{ signal }` 参数 (`status()` 和 `profiles.list()` 除外，二者不接受任何参数) ，并在中止时以 `AbortError` 拒绝——请将 Crust 命令的 `ctx.signal` 传递下去。变更操作在首次写入之前 (包括等待锁的期间) 均可取消；一旦开始写入 (无论是刷新标记、登录提交、登出删除还是重置) ，操作都会执行到底 (若在登出删除之后中止，只会取消远程吊销，并报告 `remote: "unknown"`) 。

@@ -1,0 +1,44 @@
+{
+  "title": "CrustJS - TypeScript 命令行框架",
+  "siteName": "CrustJS 命令行框架",
+  "description": "用 TypeScript 定义一次命令，即可为用户和智能体打造类型完备、结构清晰的命令行工具。",
+  "roadmap": "路线图",
+  "hero": "构建智能体也能用的命令行工具。",
+  "packageManager": "包管理器",
+  "copy": "复制",
+  "copied": "已复制！",
+  "quickStart": "快速开始",
+  "joinDiscord": "加入 Discord",
+  "modules": "模块",
+  "showcase": {
+    "heading": "查看 Crust 实际演示",
+    "runtime": "运行时",
+    "terminal": "终端",
+    "features": {
+      "typed": {
+        "tab": "带类型的输入",
+        "title": "根据定义推断参数和选项的类型"
+      },
+      "schema": {
+        "tab": "校验",
+        "title": "在 action 运行前检查输入"
+      },
+      "json": {
+        "tab": "JSON 与模式",
+        "title": "让智能体查看输入定义并读取结果"
+      },
+      "contexts": {
+        "tab": "上下文",
+        "title": "按需打开资源并自动清理"
+      },
+      "help-and-skills": {
+        "tab": "帮助与技能",
+        "title": "基于同一套命令生成帮助和智能体技能"
+      },
+      "build": {
+        "tab": "构建",
+        "title": "打包生成独立的二进制程序及配套的智能体技能"
+      }
+    }
+  }
+}

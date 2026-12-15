@@ -1,0 +1,40 @@
+---
+title: "概览"
+description: crustjs 受支持的公共 API 参考。
+---
+
+本部分介绍 `crustjs` 的根 API。如需了解安装步骤和快速入门，请参阅[核心模块](/zh-Hans/docs/modules/core)。
+
+## 运行时 API [#runtime-api]
+
+| 导出                                                                                              | 描述                                                                                                     |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [`Crust`](/zh-Hans/docs/api/crust)                                                                | 不可变、可链式调用的命令构建器与调用边界                                                                 |
+| [`run(app, path, input?, options?)`](/zh-Hans/docs/api/crust#runapp-path-input-options)           | 使用类型化输入调用命令，并捕获其结果                                                                     |
+| [`at(app, path)`](/zh-Hans/docs/api/crust#atapp-path)                                             | 绑定命令路径，以便通过 `handle.run()` 重复调用                                                           |
+| [`runCommand(context, path, input?, options?)`](/zh-Hans/docs/api/types#command-action-context)   | 在 action 中调用另一个命令                                                                               |
+| [`bindInput(ctx, input)`](/zh-Hans/docs/guide/extensions#bind-values)                             | 在扩展钩子中绑定结构化输入                                                                               |
+| [`bindText(ctx, input, options?)`](/zh-Hans/docs/guide/extensions#bind-values)                    | 将文本解析并绑定为命令行输入                                                                             |
+| [`bindDefaults(ctx, values)`](/zh-Hans/docs/guide/extensions#supply-stored-values)                | 在 `.defaults()` 钩子中提供已存储的值                                                                    |
+| [`defineCommand(name, config?, recipe)`](/zh-Hans/docs/api/crust#definecommandname-config-recipe) | 定义一个具名、惰性、可复用的命令定义，供 `.add()` 使用                                                   |
+| [`defineContext(name)`](/zh-Hans/docs/api/types#contextbuilder)                                   | 开始流式定义 Context；`.setup()` 返回其工厂                                                              |
+| [`defineExtension(id)`](/zh-Hans/docs/api/types#extensionbuilder)                                 | 开始流式定义一个不可变的应用级扩展                                                                       |
+| [`defineExtension<MetaKeys>(id)`](/zh-Hans/docs/guide/extensions#required-root-metadata)          | 开始定义一个需要根元数据键的扩展                                                                         |
+| [`defineFlag(definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                      | 定义一个可复用的 flag，并保留其字面量定义                                                                |
+| [`defineArg(name, definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                 | 定义一个具名位置参数                                                                                     |
+| [`declareOutput<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareoutputtjsonschema)               | 声明命令的 `.output()` 类型 (以及可选的 JSON Schema) ，不进行运行时校验                                  |
+| [`CrustError`](/zh-Hans/docs/api/errors)                                                          | 带有稳定错误码和类型化详情的结构化框架错误                                                               |
+| [`unknownCommand(command, name)`](/zh-Hans/docs/api/errors#unknowncommandcommand-name)            | 当某个词不对应任何子命令时 Crust 抛出的 `COMMAND_NOT_FOUND` 错误，供 action 用来拒绝该词                 |
+| [`errorDetails`](/zh-Hans/docs/api/errors#errordetails)                                           | `Error` 向 Renderer (如 `json()`) 提供结构化详情时所用的键                                               |
+| [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout)                            | 判断本次调用所选的 Renderer 是否会渲染 action 的结果，适用于返回数据而非直接打印的 action                |
+| [`artifactPath(path)`](/zh-Hans/docs/api/crust#artifactpathpath)                                  | 运行时产物或 `crust.include` 目录的绝对路径                                                              |
+| `contextSources`                                                                                  | `ContextBag` 上的 Symbol 键，列出构建它所用的各个 Context；是供 `@crustjs/effect` 等集成使用的适配器钩子 |
+
+## 类型 [#types]
+
+有关命令定义、Command Snapshots、Command Action 上下文、Contexts、扩展以及错误详情类型，请参阅[类型](/zh-Hans/docs/api/types)。工具交叉类型有 [`MergeFlags`](/zh-Hans/docs/api/types#mergeflags) 和 [`MergeContext`](/zh-Hans/docs/api/types#contextmap-and-mergecontext)。
+
+<Callout type="warn">
+  构建时和渲染时使用的辅助工具位于 `crustjs/tooling`，而非包的根入口。它们会与官方工具链同步更新。
+  请参阅 [tooling 子路径](/zh-Hans/docs/modules/core#tooling-subpath)。
+</Callout>

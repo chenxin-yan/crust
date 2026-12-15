@@ -1,0 +1,256 @@
+---
+title: Comandos
+description: Define los comandos en un solo archivo o divídelos en módulos.
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Crea una CLI con `new Crust(name)`, define qué hace con `.action()` y llama a `.execute()` para ejecutarla.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/hello.ts
+</include>
+
+```sh
+$ bun src/cli.ts
+Hello!
+```
+
+<Callout>
+  Para imprimir, usa `stdout(text)` y `stderr(text)` de la acción, no `console.log` ni
+  `process.stdout.write`. Solo esa salida la capturan
+  [`run()`](/es/docs/api/crust#runapp-path-input-options) y las [pruebas](/es/docs/guide/testing), y
+  se mantiene en orden con la salida de Crust, como los errores renderizados. [E/S de
+  terminal](/es/docs/guide/terminal-io) explica las escrituras directas, stdin y cómo comprobar si
+  hay una terminal.
+</Callout>
+
+Puedes añadir subcomandos de cualquiera de las dos formas, o combinar ambas en una misma app:
+
+- **`.command()` en línea:** CLI pequeñas o subcomandos cortos que solo usa esta app.
+- **`defineCommand()` + `.add()`:** archivos de comandos separados o definiciones reutilizables.
+
+## Cómo se enruta una línea de comandos [#how-a-command-line-is-routed]
+
+Crust lee una línea de comandos de izquierda a derecha para elegir el comando que se ejecuta:
+
+- **Los nombres de subcomandos determinan el comando.** `tool build` ejecuta `build`. El nombre o alias de un subcomando siempre tiene prioridad.
+- **Los flags pertenecen al comando que se ejecuta.** Los flags que conoce el nivel padre pueden aparecer antes o después del nombre del subcomando (`tool -c prod build` y `tool build -c prod` son equivalentes); un flag que solo conoce el subcomando debe ir después de su nombre. Un subcomando solo puede reutilizar el nombre de un flag del padre si ambos aceptan un valor o ninguno lo hace (lo garantizan las [comprobaciones de definición](/es/docs/api/crust#definition-checks)).
+- **La acción de un comando es su comportamiento predeterminado.** `tool` por sí solo ejecuta el `.action()` de la raíz, si lo tiene. Las palabras que no corresponden a ningún subcomando se convierten en [argumentos](/es/docs/guide/arguments-and-flags#arguments) de la acción si esta los declara, o en un [comando desconocido](#unknown-commands) si no declara ninguno.
+- **Un grupo muestra su ayuda.** Con [`help()`](/es/docs/modules/extensions/help) instalado, `tool` por sí solo imprime su ayuda y termina con `0`, aunque falte un flag obligatorio; sin `help()`, falla con `Missing command. Available: build` (código de salida `2`). Todo lo que se escriba después del nombre de un grupo se valida primero.
+
+## Crecer en un solo archivo [#grow-in-one-file]
+
+`.command(name, config?, callback)` define en el mismo lugar las flags y la acción de un subcomando. El `config` opcional admite los mismos metadatos que recibe `defineCommand()`, como la `description` que muestra la ayuda. Llama a `.command()` dentro del callback para anidar otro nivel.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../../examples/guide/commands.ts
+</include>
+
+```sh
+$ tool build --minify
+minify: true
+```
+
+## División en varios archivos [#split-across-files]
+
+```text
+src/
+├── commands/greet.ts
+├── app.ts
+└── cli.ts
+```
+
+Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo con `.add()`. Deja la configuración compartida de la app en `app.ts` y la única llamada a `.execute()` en `cli.ts`.
+
+<Steps>
+  <Step>
+    ### Define un comando [#define-a-command]
+
+    <include lang="ts" meta="title=&#x22;src/commands/greet.ts&#x22;">
+      ../../../examples/guide/commands-split-files/commands/greet.ts
+    </include>
+
+    Importar una definición no ejecuta su receta ni su acción. El segundo argumento opcional son los metadatos: la ayuda y las sugerencias ante errores tipográficos los usan para mostrar el comando, por ejemplo, su `description`.
+
+    Consulta las [opciones de `defineCommand()`](/es/docs/api/crust#definecommandname-config-recipe) para alias, uso personalizado y comandos ocultos u obsoletos, y las [secciones de documentación](#documentation-sections) para añadir tu propio texto de ayuda.
+
+  </Step>
+
+  <Step>
+    ### Define la raíz [#define-the-root]
+
+    <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+      ../../../examples/guide/commands-split-files/app.ts
+    </include>
+
+    Define aquí el nombre y la descripción de la CLI, junto con las [extensiones](/es/docs/guide/extensions) compartidas.
+
+  </Step>
+
+  <Step>
+    ### Compón y ejecuta [#compose-and-execute]
+
+    <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+      ../../../examples/guide/commands-split-files/cli.ts
+    </include>
+
+    Añade tus comandos antes de llamar a `.execute()`.
+
+    ```sh
+    $ my-cli greet Ada
+    Hello, Ada!
+    ```
+
+  </Step>
+</Steps>
+
+## Agrupar comandos y flags en la ayuda [#group-commands-and-flags-in-help]
+
+Abre la ayuda de un comando con `examples` y organiza los comandos o flags bajo encabezados con `.group(title, block)`. Todo lo que registre el bloque pertenece al grupo: `g.add()` y `g.command()` crean un grupo de comandos, y `g.flags()`, un grupo de flags. La primera llamada determina el tipo, y llamar a uno del otro tipo produce un error de compilación; los bloques no se pueden anidar.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/commands-groups.ts
+</include>
+
+```sh
+$ my-cli --help
+my-cli
+
+Usage:
+  my-cli <command> [options]
+
+Core commands:
+  deploy     Deploy a release
+
+Additional commands:
+  doctor     Check the setup
+
+Global options:
+  -h, --help                   Show help
+
+$ my-cli deploy --help
+my-cli deploy - Deploy a release
+
+Usage:
+  my-cli deploy [options]
+
+Examples:
+  my-cli deploy --memory 512M
+
+Options:
+  --force                      Skip checks
+
+Resources:
+  --memory <bytes>             Memory limit
+
+Global options:
+  -h, --help                   Show help
+```
+
+- Los grupos solo afectan a la documentación (el enrutamiento, el análisis y los tipos no cambian), y es el elemento padre quien decide el grupo, de modo que una misma definición puede aparecer bajo distintos encabezados.
+- La ayuda muestra los grupos de comandos en el orden en que aparecen en el código, antes de &quot;Additional commands&quot;, y muestra los flags locales sin agrupar antes de los grupos de flags y de &quot;Global options&quot;. Los `examples` aparecen justo después de la sección de uso. Consulta [`.group()`](/es/docs/api/crust#grouptitle-block) para ver todas las reglas de orden y de herramientas.
+
+## Secciones de documentación [#documentation-sections]
+
+Usa `sections` para documentar lo que la ayuda no puede deducir, como los códigos de salida o las variables de entorno: en la configuración de `defineCommand()` de un comando, o en los metadatos de `new Crust()` para la raíz.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/commands-sections.ts
+</include>
+
+```sh
+$ my-cli deploy --help
+my-cli deploy - Deploy a release
+
+Usage:
+  my-cli deploy [options]
+
+Global options:
+  -h, --help                   Show help
+
+Exit codes:
+  0  Deployed
+  1  Deploy failed
+```
+
+- Una sección solo se muestra en su propio comando, en todas las extensiones que documentan comandos.
+- Puedes limitarla a algunas de ellas con `only` o `except`; consulta [`CommandSectionInput`](/es/docs/api/types#commandsectioninput).
+- Establece `literal: true` cuando el cuerpo contenga líneas que deban conservarse tal cual, como comandos para copiar: una página man las muestra como un bloque literal y Markdown como un bloque de código, en lugar de reajustar sus líneas.
+- Los [contextos](/es/docs/guide/contexts#documentation-owned-by-a-context) y las [extensiones](/es/docs/guide/extensions#command-sections) también pueden añadir secciones.
+
+## Ejecutar comandos desde código [#run-commands-from-code]
+
+`.execute()` es el punto de entrada para la terminal: analiza argv, muestra los errores y establece el código de salida. Desde un script, un servidor o una prueba, importa `run` desde `crustjs` y pásale la app, una ruta tipada y una entrada estructurada.
+
+<include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
+  ../../../examples/guide/commands-split-files/script.ts
+</include>
+
+`run()` se resuelve en un resultado que incluye la salida capturada en `stdout` y `stderr`, además de `status` (`"completed"`, `"handled"` o `"failed"`). Comprueba `outcome.status` para gestionar los fallos (como en el ejemplo anterior) o para acotar el tipo antes de leer `outcome.result`.
+
+A diferencia de `.execute()`, nunca muestra errores ni establece `process.exitCode`. Los flags que no aparecen en la entrada toman el valor de sus variables `env` en `process.env`, igual que en la línea de comandos. En una prueba, puedes aislar una llamada de la shell del llamador con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Consulta la [referencia de `run()`](/es/docs/api/crust#runapp-path-input-options) para conocer las reglas de entrada y [Pruebas](/es/docs/guide/testing) para saber más sobre las pruebas.
+
+## Eventos de stream [#stream-events]
+
+Para informar del progreso a los programas mientras se ejecuta un comando, escribe su acción como una `async function*`: cada `yield` emite un evento y el valor de `return` pasa a ser el resultado.
+
+<include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
+  ../../../examples/guide/commands-stream.ts
+</include>
+
+Los eventos están pensados para los programas: Crust nunca los imprime. Un usuario de terminal solo ve el `stdout(text)` y el `stderr(text)` de la acción.
+
+- **Entrega y resultado:** cada evento se envía en tiempo real al `event` del [renderer](/es/docs/guide/extensions#renderers) seleccionado y después a `options.onEvent`, y la ejecución se detiene en cada `yield` hasta que ambos terminan. `run()` recopila todos los eventos emitidos en `outcome.events` (tipados a partir de los yields), incluso si el comando falla a mitad del stream.
+- **Cancelación y errores:** abortar `signal` (o que el `stream` del renderer, el `event` del renderer u `onEvent` lancen una excepción) cierra el generador (ejecutando sus bloques `finally`) y hace que la invocación falle. Pasa `signal` al trabajo que se realiza entre yields para detenerlo antes. Consulta [límites de propagación](/es/docs/api/errors#propagation-boundaries) y [`Renderer`](/es/docs/api/types#renderer) para ver los detalles sobre la limpieza y el encapsulamiento de errores.
+- **Solo generadores directos:** una acción solo hace streaming cuando devuelve directamente un generador asíncrono (como `async function*`); para reenviar otro generador, usa `return yield* watch()`. Si se devuelve uno desde una función `async` normal, el generador se trata como el resultado.
+
+## Comandos desconocidos [#unknown-commands]
+
+```sh
+$ tool deploy
+Error: Unknown command "deploy".
+$ echo $?
+2
+```
+
+`tool`, de [Crecer en un solo archivo](#grow-in-one-file), tiene subcomandos pero no tiene acción propia, así que un nombre desconocido falla con el código de salida `2`, el estado de [error de uso](/es/docs/guide/error-handling#exit-status). Un comando padre cuyo `.action()` no declara argumentos falla de la misma forma.
+
+Si el `.action()` del padre declara argumentos, los subcomandos que coinciden siguen teniendo prioridad y las demás palabras pasan a ser sus [argumentos](/es/docs/guide/arguments-and-flags#arguments). Aun así, la acción puede rechazar una palabra: `throw unknownCommand(command, name)` (de `crustjs`, con el `command` de la acción) lanza el mismo error `COMMAND_NOT_FOUND` que lanza Crust, de modo que [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) sigue sugiriendo un subcomando.
+
+### Plugins y scripts [#plugins-and-scripts]
+
+Para ejecutar un programa externo cuando una palabra no corresponde a ningún subcomando, igual que `git` ejecuta `git-<name>` desde `PATH` y `pnpm` ejecuta un script de `package.json`, añade a la acción raíz un argumento [`"passthrough"`](/es/docs/guide/arguments-and-flags#from-the-first-positional):
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/commands-plugins.ts
+</include>
+
+```sh
+$ tool deploy --prod -v
+# runs: tool-deploy --prod -v
+$ tool lint
+Error: Unknown command "lint".
+```
+
+- Los subcomandos reales siguen teniendo prioridad: `tool build` ejecuta `build`.
+- Todas las palabras que siguen al nombre del plugin le llegan tal cual se escribieron, flags incluidas.
+- `exitCode(n)` transmite el estado del proceso hijo; consulta [estado de salida](/es/docs/guide/error-handling#exit-status). Para detener un proceso hijo lanzado de forma asíncrona cuando se cancela la ejecución, escucha el `signal` de la acción y pasa `signal.reason.cause` (`"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`) a `child.kill()`.
+- `unknownCommand()` rechaza una palabra que nadie gestiona, de modo que el error y las sugerencias coinciden con los de cualquier otro comando desconocido.
+
+En cuanto alguna palabra ejecuta un fallback, añadir más adelante un subcomando puede entrar en conflicto con un plugin o script existente. Es preferible usar un subcomando explícito, como `tool run <script>`, a menos que el fallback sea precisamente la razón de ser de tu herramienta.
+
+## Alias de usuario [#user-aliases]
+
+Para que los usuarios puedan definir sus propios atajos, como `gh co 12` en lugar de `gh pr checkout 12`, expándelos antes de que Crust lea argv:
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/commands-aliases.ts
+</include>
+
+```sh
+$ gh co 12
+checking out #12
+```
+
+Los alias son entradas, no comandos: no aparecen en la ayuda, en el autocompletado ni en las sugerencias ante errores tipográficos, y esta receta solo expande la primera palabra.

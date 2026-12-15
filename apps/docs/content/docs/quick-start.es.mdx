@@ -1,0 +1,257 @@
+---
+title: Inicio rápido
+description: Genera la estructura, ejecuta y amplía una CLI tipada con Crust.
+---
+
+import { File, Files, Folder } from "fumadocs-ui/components/files";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+
+## Crea un nuevo proyecto [#create-a-new-project]
+
+<Steps>
+  <Step>
+    ### Crea un proyecto [#create-a-project]
+
+    ```npm
+    npx create-crust@latest my-cli
+    cd my-cli
+    ```
+
+    El inicializador te pide un entorno de ejecución (Bun o Node.js), una salida de compilación y si quieres instalar las dependencias e inicializar Git. Pasa [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
+
+    <Files>
+      <Folder name="my-cli" defaultOpen>
+        <Folder name="src" defaultOpen>
+          <File name="app.ts" />
+
+          <File name="app.test.ts" />
+
+          <File name="cli.ts" />
+        </Folder>
+
+        <File name="package.json" />
+
+        <File name="tsconfig.json" />
+
+        <File name="README.md" />
+
+        <File name=".gitignore" />
+      </Folder>
+    </Files>
+
+  </Step>
+
+  <Step>
+    ### Ejecútalo [#run-it]
+
+    `src/app.ts` define la CLI y `src/cli.ts` la ejecuta. El script `dev` ejecuta `src/cli.ts` con el entorno de ejecución que hayas elegido:
+
+    ```npm
+    npm run dev -- Ada --greet Welcome
+    # Welcome, Ada!
+    ```
+
+    La extensión `help()` genera la ayuda de uso a partir de esas mismas definiciones:
+
+    ```npm
+    npm run dev -- --help
+    ```
+
+    ```
+    my-cli - A CLI built with Crust
+
+    Usage:
+      my-cli [name] [options]
+
+    Arguments:
+      [name]             Your name [default: "world"]
+
+    Options:
+      -g, --greet <string>         Greeting to use [default: "Hello"]
+      -v, --version                Show version number
+
+    Global options:
+      -h, --help                   Show help
+    ```
+
+    `src/app.test.ts` ejecuta la CLI en el mismo proceso con [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) y comprueba su salida:
+
+    ```npm
+    npm run test
+    ```
+
+  </Step>
+
+  <Step>
+    ### Añade un subcomando [#add-a-subcommand]
+
+    Encadena `.command()` a la raíz:
+
+    <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+      ../../examples/quick-start/subcommand.ts
+    </include>
+
+    ```npm
+    npm run dev -- build --minify
+    # minify: true
+
+    npm run dev -- Ada
+    # Hello, Ada!
+    ```
+
+    `my-cli build` se enruta al subcomando; todo lo demás sigue llegando a la action raíz. El `.command()` en línea es ideal para comandos propios de la aplicación. Cambia a `defineCommand` y [divide el código en archivos](/es/docs/guide/commands#split-across-files) cuando un comando necesite su propio archivo o tenga que reutilizarse.
+
+  </Step>
+
+  <Step>
+    ### Compílalo [#build-it]
+
+    ```npm
+    npm run build
+    npm run start Ada
+    ```
+
+    * `build` ejecuta `crust build`, que prepara en `.crust/` el artefacto elegido y los metadatos de empaquetado de npm. Se compila un binario para cada plataforma de `crust.targets`, que incluye todos los destinos del entorno de ejecución hasta que la acotes.
+    * `start` ejecuta la CLI compilada desde `.crust/root/bin/`.
+    * `release` ejecuta `crust build && crust publish` para compilar los paquetes preparados y publicarlos en npm.
+
+    npm es opcional: los binarios independientes incluyen su propio entorno de ejecución y también pueden distribuirse como [descargas de versiones o mediante Homebrew y otros instaladores](/es/docs/guide/build-and-distribution#custom-distribution), sin el lanzador de npm basado en Node. Los paquetes de entorno de ejecución siguen necesitando el entorno de ejecución elegido. Consulta [Compilación y distribución](/es/docs/guide/build-and-distribution) para ver los destinos y las estructuras de salida.
+
+    <Callout type="info">
+      Tanto `create-crust` como la CLI `crust` están hechos con Crust; consulta el
+      [repositorio](https://github.com/chenxin-yan/crust) para ver ejemplos reales.
+    </Callout>
+
+  </Step>
+</Steps>
+
+## Configuración manual [#manual-setup]
+
+Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el directorio de tu proyecto. Si ya tienes archivos de configuración, combina los ajustes en lugar de reemplazarlos.
+
+<Steps>
+  <Step>
+    ### Elige tu entorno de ejecución [#choose-your-runtime]
+
+    El entorno de ejecución se encarga de ejecutar tu CLI, y el gestor de paquetes, de instalar las dependencias. Usa la pestaña del gestor de paquetes que prefieras.
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        Usa Bun 1.4 o una versión posterior.
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/bun
+        ```
+
+        Define el formato de módulo en `package.json`, sin quitar las dependencias que acabas de añadir:
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["bun"],
+            "module": "Preserve",
+            "moduleResolution": "bundler",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        Usa Node.js 24 o una versión posterior para ejecutar TypeScript directamente, sin necesidad de otro ejecutor.
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/node@24
+        ```
+
+        Define el formato de módulo en `package.json`, sin quitar las dependencias que acabas de añadir:
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["node"],
+            "module": "NodeNext",
+            "moduleResolution": "NodeNext",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "erasableSyntaxOnly": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+
+  <Step>
+    ### Crea el punto de entrada [#create-the-entrypoint]
+
+    Crea `src/cli.ts`. El mismo código funciona en ambos entornos de ejecución:
+
+    <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+      ../../examples/quick-start/manual.ts
+    </include>
+
+  </Step>
+
+  <Step>
+    ### Ejecútalo y compruébalo [#run-and-check-it]
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        ```sh
+        bun run src/cli.ts Ada
+        bun run src/cli.ts --help
+        bunx tsc --noEmit
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        ```sh
+        node src/cli.ts Ada
+        node src/cli.ts --help
+        npx tsc --noEmit
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+</Steps>
+
+### Compila cuando lo necesites [#build-when-ready]
+
+No necesitas `@crustjs/cli` para ejecutar el código fuente. Cuando quieras distribuir tu CLI, sigue la guía [Compilación y distribución](/es/docs/guide/build-and-distribution#set-up-packagejson) para añadir las herramientas de compilación y la configuración del paquete.
+
+## Próximos pasos [#next-steps]
+
+Si usas un agente de programación, [instala las skills en tu proyecto](/es/docs/agent-setup).
+
+La [Guía](/es/docs/guide) recorre cada capa de una aplicación de Crust, desde los argumentos y las flags hasta las extensiones, los Contexts, las pruebas y la distribución. Elige el tema que te interese a continuación.

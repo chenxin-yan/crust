@@ -1,0 +1,214 @@
+---
+title: Crear CLI para agentes
+description: Crea una CLI que los agentes de programación y los scripts puedan manejar sin tener que adivinar.
+---
+
+Un agente ejecuta tu CLI como si fuera un script: pasa argv, lee stdout y stderr, y comprueba el código de salida. No dispone de un TTY para responder a prompts y paga por cada token que lee. Ofrécele formatos de entrada y salida documentados, autodescripción y errores explícitos, para que no tenga que quedarse esperando ni adivinar.
+
+Si quieres ayuda para **escribir** tu CLI con un agente de programación, consulta [Configuración de agentes de IA](/es/docs/agent-setup).
+
+Cada uno de los elementos siguientes es una extensión o declaración de comando opcional. Registra en la raíz las extensiones orientadas a agentes, en cualquier orden:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/agents.ts#app
+</include>
+
+Los comandos que se usan a continuación están en [`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts).
+
+## Cómo usan los agentes tu CLI [#how-agents-use-your-cli]
+
+Un agente ejecuta comandos desde una shell (argv, `--input`, `--json`, códigos de salida) o los invoca como herramientas [MCP](#mcp). Desde una shell, descubre los comandos con `--help`, `--llms` y `schema <path>`, o de antemano a partir de una [skill](#skills) instalada.
+
+| Vía           | Ideal para                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| Shell         | Cualquier agente de programación, ya que todos tienen una shell; es la base sobre la que se apoyan las demás |
+| Shell + skill | Agentes que cargan skills; la skill evita las llamadas de descubrimiento                                     |
+| MCP           | Clientes que invocan herramientas en lugar de ejecutar una shell                                             |
+
+Tanto las skills como MCP añaden un `.extend()` cada uno. Todas las vías leen la misma instantánea de comandos, así que un comando declarado una sola vez llega a todas ellas.
+
+## Entrada estructurada [#structured-input]
+
+[`jsonInput()`](/es/docs/modules/extensions/json-input) añade `--input`: todos los argumentos y flags en un único objeto JSON, ya sea en línea, desde un archivo (`@path`) o desde stdin (`-`). Sin preocuparte por entrecomillar ni ordenar los tokens de argv:
+
+```sh
+$ my-cli deploy --input '{"target":"staging","release":"v2"}'
+Deploying v2 to staging
+```
+
+- El objeto se convierte y se valida exactamente igual que argv.
+- Los argumentos y flags indicados en argv tienen prioridad sobre sus claves.
+- Contiene los valores propios del comando: los flags de las extensiones, como `--json` y `--help`, se quedan en argv.
+- Tiene la forma que describe `schema` y que acepta el servidor [MCP](#mcp).
+
+Un valor con estructura propia, como el cuerpo de una solicitud, es un [flag `json` con un esquema](/es/docs/guide/arguments-and-flags#validation): `--body '{"name":"ada"}'` en argv, un objeto en `--input` y en una llamada a una herramienta MCP, y se describe en `schema`.
+
+## Salida JSON [#json-output]
+
+Imprime para las personas con `stdout(text)`, devuelve los datos y declara [`.output()`](#output-schemas-and-end-to-end-types). [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno de la action como una sola línea de JSON en stdout; consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso. Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quien invoque el comando lo omita con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
+
+```sh
+$ my-cli deploy staging --json
+Deploying latest to staging                              # stderr
+{"target":"staging","release":"latest","dryRun":false}   # stdout
+Next steps:                                              # stderr, see below
+  Watch the rollout:
+    my-cli status staging
+```
+
+- Los fallos se convierten en una sola línea de JSON en stderr: el `toJSON()` de [`CrustError`](/es/docs/api/errors), o `{ "message" }` para cualquier otro error, con su `code` cuando es una cadena con formato de identificador. Asigna un `code` a tus errores, como `NOT_FOUND`, para que un agente pueda basar sus decisiones en él y no en el mensaje.
+- Un comando desconocido imprime un JSON con `COMMAND_NOT_FOUND` y los comandos disponibles en ese nivel.
+- Un comando cancelado no imprime ningún fallo en JSON. Consulta las [limitaciones de `json()`](/es/docs/modules/extensions/json#limitations).
+- Los códigos de salida no cambian, así que un agente los sigue comprobando primero. Haz que los mensajes indiquen qué hacer; consulta [gestión de errores](/es/docs/guide/error-handling).
+
+## Esquemas de salida y tipos de extremo a extremo [#output-schemas-and-end-to-end-types]
+
+Declara la forma del resultado con [`.output(schema)`](/es/docs/guide/values-and-validation#command-results):
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
+  ../../../examples/guide/agents.ts#deploy
+</include>
+
+Una sola declaración:
+
+- **Tipa:** TypeScript comprueba el valor que devuelve la action, y [`run()`](/es/docs/api/crust#runapp-path-input-options) tipa `outcome.result` como la salida del esquema.
+- **Valida:** si no coincide en tiempo de ejecución, falla con el código `OUTPUT` en lugar de imprimir una forma incorrecta.
+- **Documenta:** cuando la biblioteca de esquemas puede generar JSON Schema, este llega a `schema`, a MCP y a las skills.
+
+## Streaming [#streaming]
+
+Comunica el progreso como datos escribiendo la action como un [generador asíncrono](/es/docs/guide/commands#stream-events): cada `yield` es un evento y el valor de `return` es el resultado.
+
+<include lang="ts">../../../examples/guide/agents.ts#status</include>
+
+Las personas solo ven lo que escribe la action. Con `--json`, [`json()` emite NDJSON](/es/docs/modules/extensions/json#generator-actions) por stdout, que termina con una única línea de resultado o de error (como `status` no declara `.output()`, su texto de `stdout()` se redirige a stderr):
+
+```sh
+$ my-cli status prod --json
+build: done                                               # stderr
+{"type":"event","data":{"step":"build"}}                  # stdout
+ship: done                                                # stderr
+{"type":"event","data":{"step":"ship"}}                   # stdout
+{"type":"result","data":{"target":"prod","healthy":true}} # stdout
+```
+
+Una invocación cancelada termina el stream sin esa última línea ([limitaciones de `json()`](/es/docs/modules/extensions/json#limitations)). Comprueba el estado de salida en lugar de esperarla.
+
+Los mismos eventos llegan al callback `onEvent` de `run()`. Con MCP, cada yield envía una [notificación de progreso](/es/docs/modules/mcp#progress) cuando el cliente la solicita: lleva un recuento, y un evento de tipo cadena pasa a ser su mensaje.
+
+## Descubrimiento [#discovery]
+
+Un agente aprende a usar una CLI a partir de lo que esta muestra sobre sí misma. Escribe una `description` para cada comando, argumento y flag: todas las superficies siguientes las leen.
+
+| Superficie                                                            | Cuándo usarla                                                                                                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--help` de [`help()`](/es/docs/modules/extensions/help)              | Un solo comando, para personas y agentes                                                                                                                      |
+| `--llms` de [`schema()`](/es/docs/modules/extensions/schema)          | Toda la CLI en Markdown compacto, incluidas las secciones de documentación; la primera llamada de un agente                                                   |
+| `schema <path>` de [`schema()`](/es/docs/modules/extensions/schema)   | El JSON Schema de `input` y `output` de un comando, antes de construir `--input` o analizar `--json`, o para generar código                                   |
+| `search "<task>"` de [`search()`](/es/docs/modules/extensions/search) | Los cinco comandos que mejor se ajustan a una tarea descrita con palabras, cuando `--llms` es demasiado grande para el contexto del agente                    |
+| [Skills](#skills)                                                     | La misma información, instalada de antemano en el directorio de skills de un agente; el agente sigue ejecutando la CLI                                        |
+| [MCP](#mcp)                                                           | Herramientas para clientes que invocan herramientas en lugar de usar una shell, con el mismo esquema de entrada y, cuando MCP lo admite, también el de salida |
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]},…},"required":["target"]},"output":{…}}
+```
+
+`json()`, `jsonInput()` y `search()` añaden a la ayuda raíz las secciones &quot;JSON output&quot;, &quot;JSON input&quot; y &quot;Find a command&quot;. Documenta tus propias convenciones, como los códigos de salida y las variables de entorno, con [secciones de documentación](/es/docs/guide/commands#documentation-sections).
+
+## Ejecución de prueba [#dry-run]
+
+Un comando que admite vista previa declara su propio flag `dry-run` y devuelve la vista previa antes de pedir [confirmación](#confirmation), como hace `deploy` más arriba, por lo que una ejecución de prueba nunca solicita confirmación. Los comandos que no tienen ese flag rechazan `--dry-run` por desconocido en lugar de ejecutarse realmente.
+
+```sh
+$ my-cli deploy prod --dry-run
+Would deploy latest to prod
+```
+
+## Confirmación [#confirmation]
+
+Pide confirmación antes de un cambio difícil de deshacer, sin bloquear a un agente. Con [`confirmation()`](/es/docs/modules/extensions/confirmation), un comando llama a `.use(confirmation)`, espera `ctx.confirm` para obtener la función y luego la espera con un mensaje antes del cambio, como hace `deploy` con `prod`.
+
+| Invocador                             | Resultado                             |
+| ------------------------------------- | ------------------------------------- |
+| `--yes`, o `"yes": true` en `--input` | Confirmado de antemano                |
+| Una persona en una terminal           | Prompt de sí/no; &quot;no&quot; falla |
+| Sin TTY, o con `CI` definido          | Falla con `ConfirmationRequiredError` |
+
+En los comandos reutilizables, solo los que usan `.use(confirmation)` aceptan `--yes`. Consulta el [comportamiento de `confirmation()`](/es/docs/modules/extensions/confirmation#behavior) para saber más sobre el alcance de `--yes` y la detección de `CI`.
+
+```sh
+$ my-cli deploy prod < /dev/null
+Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
+$ my-cli deploy prod --yes
+Deploying latest to prod
+```
+
+## Próximos pasos [#next-steps]
+
+Indícale al agente qué ejecutar a continuación. Con [`nextSteps()`](/es/docs/modules/extensions/next-steps):
+
+- Si todo sale bien, un comando que usa `.use(nextSteps)` espera a `ctx.nextSteps` y llama a `.add(command, input, description)` con una definición de comando, como hace `deploy` más arriba.
+- Si algo falla, `nextSteps({ onError })` devuelve comandos de recuperación para los errores que reconozcas con `instanceof`.
+
+Los pasos se imprimen en stderr como líneas de comando listas para ejecutar:
+
+```sh
+$ my-cli deploy staging
+Deploying latest to staging
+Next steps:
+  Watch the rollout:
+    my-cli status staging
+```
+
+## Prompts sin TTY [#prompts-without-a-tty]
+
+Un prompt espera una respuesta que un agente no puede dar. Haz que todos los prompts se puedan responder desde la línea de comandos y, si no es posible, que fallen:
+
+<include lang="ts">../../../examples/guide/agents.ts#prompts</include>
+
+- `initial` tomado de un flag omite el prompt cuando se pasa el flag, en cualquier terminal.
+- Un `default` explícito se devuelve sin preguntar cuando no hay TTY. `password()` no tiene `default`.
+- Un prompt sin ninguno de los dos se rechaza con [`NonInteractiveError`](/es/docs/modules/prompts#non-interactive-environments) cuando no hay TTY, así que el comando falla en lugar de quedarse colgado:
+
+```sh
+$ my-cli init < /dev/null
+Error: Prompts require an interactive terminal (TTY).
+$ my-cli init --name demo < /dev/null
+Created demo in us-east-1
+```
+
+Crust no detecta agentes ni añade un `--no-input` global: los prompts y [`confirmation()`](/es/docs/modules/extensions/confirmation) fallan si no hay un TTY o si se ejecutan en `CI`. Consulta [entornos no interactivos](/es/docs/modules/prompts#non-interactive-environments) para conocer las reglas exactas.
+
+## MCP [#mcp]
+
+[`@crustjs/mcp`](/es/docs/modules/mcp) expone los comandos de tu aplicación como herramientas MCP con `<cli> mcp`:
+
+- **Esquemas y progreso:** cada herramienta reutiliza el esquema `--input` del comando, su esquema `.output()` y los eventos del generador (como notificaciones de progreso); los flags vinculados a `env` siguen siendo opcionales para que los secretos puedan obtenerse de la configuración del servidor.
+- **Control por comando:** usa la [clave `mcp`](/es/docs/modules/mcp#the-mcp-key) para ocultar un comando (`mcp: false`) o añadirle anotaciones de herramienta como `readOnlyHint`; los comandos de extensiones se excluyen salvo que figuren en `include`.
+- **CLI grandes:** [`discovery: "progressive"`](/es/docs/modules/mcp#discovery) expone tres metaherramientas (`search_tools`, `get_tool_details`, `call_tool`) en lugar de listar todos los comandos de entrada.
+
+Consulta la [referencia de `@crustjs/mcp`](/es/docs/modules/mcp) para más detalles.
+
+## Skills [#skills]
+
+[`crustjs/skills`](/es/docs/modules/skills) genera, en tiempo de compilación, una skill para agentes a partir de tus comandos, con esquemas de salida, y añade un comando `skills` que la instala en los directorios de skills de los agentes. Sus flags responden a todos los prompts, así que un agente o un script de configuración puede instalarla: `my-cli skills install --agent claude-code --skill my-cli --scope project`. Si un gestor de paquetes se encarga de esos enlaces, [`skillFiles()`](/es/docs/modules/skills#ship-skill-files-only) genera la skill sin añadir ningún comando.
+
+## El comando `api` [#the-api-command]
+
+Para una CLI basada en una API HTTP, [`crustjs/openapi`](/es/docs/modules/openapi) genera comandos tipados con esquemas de entrada y salida a partir de tu documento OpenAPI, añade un comando `api` al estilo de `gh api` para inspeccionar la especificación sin conexión y hacer solicitudes directas, y admite `api preview <command>` para previsualizar mutaciones sin enviarlas. Con [`json()`](/es/docs/modules/extensions/json) registrado, `api` devuelve JSON estructurado por stdout e incluye el `status` HTTP en los detalles del error. Consulta [`crustjs/openapi`](/es/docs/modules/openapi).
+
+## Autenticación [#authentication]
+
+Los agentes y los trabajos de CI no pueden completar un inicio de sesión en el navegador. Con [`@crustjs/auth`](/es/docs/modules/auth), configura en `createAuth()` una variable de entorno para el token (como `env: "ACME_TOKEN"`) y, opcionalmente, una variable de perfil, para que los procesos no interactivos se autentiquen sin mostrar ningún aviso. Además, expón `auth.status()` para que un agente pueda comprobar qué credencial está activa. Consulta [Añadir autenticación](/es/docs/guide/login).
+
+## Lista de verificación [#checklist]
+
+- Asigna una `description` a cada comando, argumento y flag.
+- Devuelve datos estructurados y declara `.output()` para que los resultados estén tipados y sean descubribles, y además se validen cuando la declaración sea un esquema de validación.
+- Registra [`json()`](/es/docs/modules/extensions/json), [`jsonInput()`](/es/docs/modules/extensions/json-input) y [`schema()`](/es/docs/modules/extensions/schema) (y también [`search()`](/es/docs/modules/extensions/search) en CLI grandes).
+- Emite eventos desde los comandos de larga duración y pasa `signal` al trabajo asíncrono para que, al cancelar, los recursos se liberen enseguida.
+- Admite `--dry-run` en los comandos que permitan una vista previa y protege las acciones destructivas con [`confirmation()`](/es/docs/modules/extensions/confirmation) después de la vista previa, si la hay.
+- Escribe mensajes de error que indiquen cómo resolver el problema y adjunta comandos de recuperación con [`nextSteps()`](/es/docs/modules/extensions/next-steps).
+- Haz que cada prompt pueda responderse mediante un flag (`initial`) o un `default`.
+- Opcionalmente, añade [MCP](#mcp), [skills](#skills) o un [comando `api`](#the-api-command); establece [`mcp: false`](/es/docs/modules/mcp#the-mcp-key) en los comandos que los agentes no deban ejecutar sin supervisión, y pasa los secretos mediante vinculaciones `env` en lugar de como argumentos de herramientas.

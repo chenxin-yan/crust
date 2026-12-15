@@ -1,12 +1,19 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts, useNavigate } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import type { ReactNode } from "react";
 
+import { uiMessages } from "@/lib/i18n";
+import { useLocale } from "@/lib/layout.shared";
+import { i18n, localizedPath } from "@/lib/locales";
 import { buildSiteJsonLd, siteConfig } from "@/lib/seo";
 
 import appCss from "@/styles/app.css?url";
 
 const siteScripts = buildSiteJsonLd();
+const locales = i18n.languages.map((locale) => ({
+	locale,
+	name: new Intl.DisplayNames(locale, { type: "language" }).of(locale) ?? locale,
+}));
 
 export const Route = createRootRoute({
 	head: () => ({
@@ -53,13 +60,36 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
+	const locale = useLocale();
+	const navigate = useNavigate();
+
 	return (
-		<html lang="en" suppressHydrationWarning>
+		<html lang={locale} suppressHydrationWarning>
 			<head>
 				<HeadContent />
 			</head>
 			<body className="flex flex-col min-h-screen">
-				<RootProvider>{children}</RootProvider>
+				<RootProvider
+					i18n={{
+						locale,
+						locales,
+						translations: uiMessages[locale],
+						onLocaleChange(next) {
+							const lang = i18n.languages.find((value) => value === next);
+							if (!lang) {
+								return;
+							}
+							const { pathname, hash } = window.location;
+							void navigate({
+								to: localizedPath(pathname, lang),
+								search: true,
+								hash: hash.slice(1),
+							});
+						},
+					}}
+				>
+					{children}
+				</RootProvider>
 				<Scripts />
 			</body>
 		</html>

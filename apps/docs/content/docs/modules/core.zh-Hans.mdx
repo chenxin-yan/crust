@@ -1,0 +1,118 @@
+---
+title: "Core"
+---
+
+`crustjs` 负责定义命令、路由和校验 argv、构建 Context、应用扩展，并运行 Command Action。
+
+## 安装 [#install]
+
+```npm
+npm install crustjs
+```
+
+此包支持 Bun 1.4+ 和 Node 24+。
+
+## 快速示例 [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#quick
+</include>
+
+当 `verbose` 为 true 时，根 action 会打印 `hello!`。`wave` 命令是仅限当前应用使用的叶子命令；如需可复用的定义，请使用 [`defineCommand()`](/zh-Hans/docs/api/crust#definecommandname-config-recipe)。如需了解带类型的编程式调用、结构化输入、输出捕获及失败时的行为，请参阅 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)。
+
+## Context 拥有的 flag [#context-owned-flags]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#context
+</include>
+
+Context 可以自带其初始化所需的 flag。这些 flag 会由以下命令解析：调用 `.provide()` 的命令、该命令通过 `.command()` 内联定义的子命令，以及通过 `.use()` 声明该 Context 的可复用命令。详见 [Context 拥有的 flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+
+## 运行时导出 [#runtime-exports]
+
+[API 概览](/zh-Hans/docs/api#runtime-api)列出了包根入口的全部运行时导出。
+
+## 类型 [#types]
+
+根 barrel 导出了应用程序所需的命令、Context、扩展、输入、快照和错误类型。这些类型的字段和约束，请参阅[类型](/zh-Hans/docs/api/types)。
+
+| 类型                                                                | 参考                                                                                                           |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `ArgDef` / `FlagDef`                                                | [`ArgDef`](/zh-Hans/docs/api/types#argdef) 和 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)                     |
+| `ContextBag` / `ContextBuilder` / `ContextFactory` / `ContextSetup` | [Context 类型](/zh-Hans/docs/api/types#context-types)                                                          |
+| `Extension` / `ExtensionBuilder` / `ExtensionFactory`               | [扩展类型](/zh-Hans/docs/api/types#extension-types)                                                            |
+| `CommandSnapshot` / `ArgSnapshot` / `FlagSnapshot`                  | [Command Snapshot](/zh-Hans/docs/api/types#command-snapshots)                                                  |
+| `ArgExtras` / `FlagExtras` / `ValueFlagExtras` / `CommandExtras`    | [自有定义键](/zh-Hans/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras)                   |
+| `BuildFile` / `BuildArtifacts` (扩展构建钩子)                       | [`BuildFile`](/zh-Hans/docs/api/types#buildfile) 和 [`BuildArtifacts`](/zh-Hans/docs/api/types#buildartifacts) |
+| `BuildReport`                                                       | [`BuildReport`](/zh-Hans/docs/api/types#buildreport)                                                           |
+| `RootMetaKey`                                                       | [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey)                                                           |
+| `MergeFlags`                                                        | [`MergeFlags`](/zh-Hans/docs/api/types#mergeflags)                                                             |
+| `MergeContext`                                                      | [`MergeContext`](/zh-Hans/docs/api/types#contextmap-and-mergecontext)                                          |
+| `InvocationIO` / `OutputStream` / `InputStream` / `OutputSink`      | [调用 I/O](/zh-Hans/docs/api/types#invocation-io)                                                              |
+| `InvocationOptions` / `ExecuteOptions`                              | [调用 I/O](/zh-Hans/docs/api/types#invocation-io)                                                              |
+
+完整的受支持导出列表以[根 barrel](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/index.ts) 为准。
+
+## Tooling 子路径 [#tooling-subpath]
+
+编写和运行命令时，请使用包根路径。如需构建集成来检查命令 (通过 Command Snapshots、文档树、[章节过滤](/zh-Hans/docs/guide/extensions#section-consumers)与格式化) ，或复用 Core 的转换规则，请使用 `crustjs/tooling`。它与官方工具同步更新。
+
+```ts
+import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
+
+const snapshot = await app.snapshot();
+const documentation = buildCommandDocumentation(snapshot);
+const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+```
+
+每个文档条目都通过 `snapshot` 暴露其底层的 Command Snapshot；对于 `multiple` 和 `count` 类型的 flag，每个已记录的 flag 都会设置 `repeatable: true`。如果只需要某个命令的子命令名称和元数据，而不必构建完整的子命令文档，请使用 `listedChildren()`。
+
+| 导出                                                                               | 作用                                                    |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | 第一方子进程协议使用的环境变量名称                      |
+| `builtEntryName(context)`                                                          | 具有可复用构建产物的入口的 bin 名称，否则为 `undefined` |
+| `buildCommandDocumentation()`                                                      | 基于 Command Snapshot 构建可直接渲染的文档树            |
+| `formatDescription()`                                                              | 格式化描述及其注解                                      |
+| `walkCommandDocumentation()`                                                       | 按深度优先顺序遍历文档树中的每个命令及其父命令          |
+| `sharedInheritedFlags()`                                                           | 两个或多个指定命令共同继承且定义相同的 flag             |
+| `listedChildren()`                                                                 | 命令中已列出的子命令，以及它们的 `meta` 和分组标题      |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | 针对某个扩展或其 id 筛选命令和章节                      |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | 文档模型类型                                            |
+| `CommandSnapshot`                                                                  | 与根导出相同的类型，供仅需工具功能的导入使用            |
+| `parseValue()`                                                                     | 将单个已声明的值从文本转换而来，无需 argv               |
+| `checkNumber()`                                                                    | 按 `integer` 类型及 `min`/`max` 校验数字                |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | 将命令的扁平 JSON 输入描述为 JSON Schema                |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | 将扁平 JSON 输入拆分为结构化的 `run()` 输入             |
+| `commandInputFields()` / `CommandInputFields`                                      | 列出命令的参数名称和 `url` 字段，供上述拆分使用         |
+| `standardJsonSchema()`                                                             | 将 Standard Schema 的输入或输出类型转换为 JSON Schema   |
+
+读取扩展的 [build hook](/zh-Hans/docs/modules/crust#extension-artifacts) 生成的文件时，请传入原始 action 上下文调用 `builtEntryName(context)`。它识别的是：在经过验证、且其 hook 写入了文件的 Bun runtime 包中，第一个调用 `.execute()` 的应用，而不是打包产物中所有同名的应用。请确保该入口及其定义在构建和启动之间保持不变。源码运行、Node 目标、二进制文件、使用了打包器插件或 `--no-validate` 的构建，以及其他应用，均返回 `undefined`。
+
+完整的导出列表请参阅 [tooling 入口点](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts)。
+
+<Callout type="warn">
+  `crust build` 在运行源码入口以准备快照时，会设置 `SNAPSHOT_PATH_ENV` 和 `BUILD_OUT_DIR_ENV`。
+  请勿在你的 CLI 中设置它们。
+</Callout>
+
+### 不使用 argv 解析单个值 [#one-value-without-argv]
+
+`parseValue(def, text, subject)` 按照 flag 的 `env` 变量文本的转换方式，将一个已声明的值从其文本转换出来，并解析为 `{ value }`。`multiple` 定义的 `delimiter` 会拆分文本；每段文本先经过 `choices`，再经过 `parse` 或内置类型转换。不包含值的文本 (`undefined`、空布尔值，或拆分后没有任何出现项的文本) 会采用 `default`。随后检查 `required`，并运行该定义的 Standard Schema。
+
+- `def` 是除 `type: "count"` 或 `"exclusive"` 之外的 flag 定义。其 `default`、`parse`、`schema` 和各个键的类型检查方式与 `defineFlag()` 相同；从源码运行 CLI 时，空的 `delimiter` 会以 `DEFINITION` 拒绝。`env`、`requires` 以及 flag 的各种写法不会被读取或检查：文本需由你自行选择。
+- schema 接收的内容与 [flag 的 schema 接收的内容](/zh-Hans/docs/guide/values-and-validation#what-the-schema-receives)相同。
+- 无论 `subject` 指向哪个文件，`path` 文本或默认值都会相对于工作目录解析，并展开开头的 `~`。
+- `subject` 是错误信息中对该值的称呼：`Expected a number for ${subject}.` 无效文本会以 `PARSE` 拒绝；缺少必需值或 schema 报告问题时会以 `VALIDATION` 拒绝，问题路径相对于该值。内置消息不会复述文本内容。`parse` 函数的消息和原因、schema 的问题消息和路径，以及 schema 抛出的错误都会原样传递，因此在记录涉及机密的错误之前，请自行脱敏。
+- 值之所以包装在一个记录中返回，是为了让带有 `then` 属性的 `parse` 结果原样返回，而不会被 await。
+
+### 以 JSON 形式表示命令输入 [#command-input-as-json]
+
+`commandInputSchema(command, path)` 将命令的参数和 flag 描述为一个扁平的 JSON Schema 对象，其中不包含由扩展声明的 flag (例如 `--help`、`--json` 或 `--input`) 和隐藏 flag，但会保留由 Context 拥有的 flag。如果某个参数与某个 flag 同名，该函数会抛出错误。
+
+内置类型会映射为对应的 JSON Schema 类型 (`string`；`number` 和 `integer`，并由 `min`/`max` 生成 `minimum`/`maximum`；`count` 映射为 `{ type: "integer", minimum: 0 }`；`boolean`；`variadic`/`multiple` 映射为 `array`；`url` 映射为带 `format: "uri"` 的 `string`；`json` 映射为 `{}`；`choices` 映射为 `enum`；`exclusive` 组映射为 `oneOf`；以及 `deprecated: true`) 。Standard Schema 定义如果与声明的令牌类型兼容 (对于 `type: "json"`，任意结构均可) ，则使用其输入 JSON Schema；否则回退为声明的令牌类型。
+
+`parseCommandInput(command, values)` 将扁平的 JSON 对象拆分回结构化的 `run()` 输入 (`args` 和 `flags`) ：将 `url` 字符串转换为 `URL` 实例 (参见 `commandInputFields(command)`) ，跳过 `undefined` 条目，并对扩展 flag、其他非 JSON 值或无效的 URL 以 `PARSE` 错误予以拒绝。值中的 getter 抛出的错误会原样向外抛出。
+
+### 从 Standard Schema 生成 JSON Schema [#json-schema-from-a-standard-schema]
+
+`standardJsonSchema(schema, "input" | "output")` 借助 Standard Schema 的 [Standard JSON Schema](https://standardschema.dev/json-schema) 转换器 (`~standard.jsonSchema`，Zod 4.2+ 和 ArkType 2.1.28+ 已内置；Valibot schema 需用 `@valibot/to-json-schema` 中的 `toStandardJsonSchema()` 包装，Effect schema 则需用 `@crustjs/effect` 中的 [`standardSchema()`](/zh-Hans/docs/modules/effect#schemas) 包装) ，返回该 schema 的 draft 2020-12 JSON Schema。如果转换器不存在、转换器抛出异常，或结果不是 JSON Schema 对象，则返回 `undefined`。Command Snapshots 用它来填充 `outputSchema` 和 `inputSchema`。

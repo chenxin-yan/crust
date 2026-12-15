@@ -1,0 +1,424 @@
+---
+title: "OpenAPI"
+---
+
+`crustjs/openapi` は、バージョンを固定した OpenAPI 3.0 または 3.1 ドキュメントをもとに、CLI を HTTP API に接続します。各オペレーションは、オーバーライドの設定に沿った型付きコマンドになります。カスタムコマンドからは `operationId` を指定してオペレーションを呼び出せます。また、`<cli> api` を使うと、オフラインで仕様を閲覧したり、任意のエンドポイントに認証付きリクエストを送信したりできます。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+OpenAPI はグローバルな `fetch`(または[独自に用意したもの](#bring-your-own-request-logic))を使用します。
+
+## クイックスタート例 [#quick-example]
+
+これらのファイルを同じ場所に保存すれば、ネットワークリクエストを送らずに、生成されたコマンドを試せます。
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/openapi-quick.ts
+</include>
+
+<include lang="json" meta="title=&#x22;openapi.json&#x22;">
+  ../../../examples/modules/openapi.json
+</include>
+
+```sh
+$ bun run cli.ts api preview users get -- usr_42
+{
+  "method": "GET",
+  "url": "https://api.acme.example/users/usr_42",
+  "headers": {},
+  "bodyKind": "none",
+  "body": null
+}
+```
+
+`bun run cli.ts users get usr_42 --json` を実行するには、`baseUrl` をお使いのサーバーの URL に置き換えてください。
+
+## `defineApi(options)` [#defineapioptions]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/openapi.ts#cli
+</include>
+
+`defineApi()` は凍結 (freeze) されたハンドルを返します。
+
+- `acme.extension`: `api` コマンド ([`api preview`](#preview-a-request) を含む) を登録し、`api` Context を提供します。Extension id は常に固定の `"crust:openapi"` であるため、1 つの `Crust` アプリに登録できる `defineApi().extension` は 1 つまでです。
+- `acme.client`: `api` [Context](/ja/docs/guide/contexts) です。`.use(acme.client)` で宣言し、`await ctx.api` で読み取ります。`.auth()` を呼び出すたびに新しい `client` が作成されます。
+- `acme.commands`: `.add()` に渡す[生成されたコマンド](#generated-commands)です。
+
+チェーンメソッドは、既存のハンドルを変更せずに、新しい凍結されたハンドルを返します。
+
+| メソッド                                 | 効果                                                                                                                                                                        | 繰り返し呼び出した場合                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `.use(...sources)`                       | 生成されるすべてのコマンドで `.use()` される Context ファクトリーまたは Extension。以降のコールバックの `ctx` に型が付きます                                                | 追加                                                                            |
+| `.auth((input, { baseUrl }) => …)`       | リクエストに認証情報を付けて送信します。これより前に `.use()` された Context ファクトリーを読み取ります ([`.auth()`](#authfn) を参照)                                       | 置き換え (新しい `client` を作成)                                               |
+| `.onConfirm((ctx, message) => …)`        | オペレーションの [`confirm`](#confirmation) メッセージに対する確認を行います (`void` または `true` で承認、`false` または例外のスローで拒否)                                | 置き換え                                                                        |
+| `.each((op) => override)`                | すべてのオペレーションに適用されるデフォルトの[オーバーライド](#overrides)                                                                                                  | 置き換え                                                                        |
+| `.override({ [operationId]: override })` | `.each()` のフィールドを上書きするオペレーションごとのオーバーライド                                                                                                        | 追加。同じ `operationId` のエントリーが複数ある場合はフィールドがマージされます |
+| `.add(group, ...definitions)`            | グループパス (`"users"`、`"dns records"`、ルートの場合は `""`) にカスタムコマンドを追加します。そのグループに対応するオペレーションがない場合は、グループが新規作成されます | 追加                                                                            |
+
+`acme.extension` と `acme.commands` は同じハンドルから取得し、`acme.commands` は丸ごと追加してください (一部のオペレーションを除外する場合は `exclude` を使用します) 。異なるハンドルを混在させると `DEFINITION` エラーになります。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/define-api.ts"
+  name="DefineApiOptions"
+/>
+
+### 仕様 [#the-spec]
+
+OpenAPI 3.0 または 3.1 のドキュメントを、`file:` URL (JSON または JSONC。[型付きクライアント](#typed-client)を使う場合は `<name>.openapi.jsonc` という名前にします) またはインラインオブジェクトとしてプロジェクトに固定します。
+
+```ts
+spec: new URL("./acme.openapi.jsonc", import.meta.url),
+```
+
+- ソースから実行する場合、ファイルは初回使用時 (`acme.commands`、`crust build`、`api --list`、`api --spec`、または `call()`) に一度だけ読み込まれます。`fetch()` や `api <path>` を直接呼び出した場合は読み込まれません。
+- [`crust build`](/ja/docs/guide/build-and-distribution) は、ビルド出力と同じ場所の `<id>/` (`id` のデフォルトは `"openapi"`) にデータファイルを出力し、オペレーションをコマンドグループ単位で遅延読み込みできるようにします。ビルド時には、仕様全体を対象に名前と衝突がチェックされます。ランタイムでは、複数のグループが1つのデータファイルを共有している場合でも、インデックスをもとに計画対象のオペレーション ID が選択されます。スタンドアロン実行ファイルを配布する際は、その `<id>/` ディレクトリも同梱してください。インラインのオブジェクト仕様はメモリ上でバンドルされるため、ファイルは出力されません。
+- ファイル仕様では検証を有効にしたままにしてください。[`--no-validate`](/ja/docs/modules/crust#extension-artifacts) を指定すると、データを書き込むビルドフックがスキップされます。その場合、ビルド自体は成功しても、これらのファイルがないため、インストールされた CLI は生成されたコマンドを読み込めません。
+- リモート URL、パス文字列、ローダー関数、または `http:`/`https:` 以外の `baseUrl` 値を指定すると、`DEFINITION` の [`CrustError`](/ja/docs/api/errors) がスローされます。
+
+## どちらを使うか [#which-to-use]
+
+|                                                                    | 生成されたコマンド                         | `api`                                                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 用途                                                               | CLI が名前付きで公開しているオペレーション | 対応するコマンドがないエンドポイント全般と、オフラインでの仕様の閲覧                                              |
+| 入力                                                               | 型付きの引数とフラグ (事前に検証される)    | パス、`-F` フィールド、`--body`                                                                                   |
+| 出力                                                               | オペレーションの[出力スキーマ](#output)    | 生のレスポンスボディ                                                                                              |
+| [オーバーライド](#overrides) (`name`、`confirm`、`bind`、`unwrap`) | 適用される                                 | 適用されない (`api /users/42 -X DELETE` は確認を求めない)                                                         |
+| [MCP](/ja/docs/modules/mcp#tools) ツール                           | デフォルトで含まれる                       | `include` で指定した場合のみ (preview だけなら `["api", "preview"]`、`api` と `api preview` の両方なら `["api"]`) |
+
+デフォルトでは、非推奨でないすべてのオペレーションがコマンドになります (除外またはスキップされたオペレーションにも `api <path>` でアクセスできます) 。公開範囲は `.each()` で絞り込めます。
+
+<include lang="ts">../../../examples/modules/openapi.ts#curated</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#read-only</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
+
+MCP 経由でエージェントを無人で動かす場合は、[`mcp: false`](/ja/docs/modules/mcp#the-mcp-key) で変更を伴うオペレーションを制限し (例: `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`) 、必要に応じて `include: [["api", "preview"]]` だけを公開しましょう。こうすれば、エージェントに `api` への無制限なアクセスを与えずに、リクエストをドライランさせられます。
+
+## `api` コマンド [#the-api-command]
+
+`acme.extension` が提供する `api` を使うと、仕様の閲覧や、`baseUrl` 配下への認証付きリクエストの送信ができます。
+
+### 仕様を確認する [#browse-the-spec]
+
+```sh
+$ my-cli api --list
+GET /users listUsers List users
+$ my-cli api --spec listUsers
+{"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}
+```
+
+- `--list` は、オペレーションごとに `METHOD path operationId summary` を出力します (`--json` を指定した場合は JSON 配列を出力します) 。`acme.commands` を追加している場合、スキップされたオペレーションには `[unavailable: <code>]` が付きます (`--json` の場合は `unavailable`) 。
+- `--spec <operationId|path>` は、パスアイテムまたはオペレーションを 1 行の JSON として出力します (共有されたパスアイテムの `parameters` をマージし、ローカルの `$ref` を解決します) 。`operationId` が不明または重複している場合は、終了コード 1 で終了します。
+- `--list` と `--spec` はリクエストを送信しません。これら同士を組み合わせたり、`<path>` やリクエスト用のフラグ (`-X`、`-H`、`-F`、`--body`、`--paginate`) と組み合わせたりすると、`PARSE` エラーで失敗します。
+
+### リクエストの送信 [#send-requests]
+
+```sh
+my-cli api /users                                  # GET
+my-cli api /users -F name=ada -F admin=true        # POST {"name":"ada","admin":true}
+my-cli api /users -X GET -F page=2                 # GET /users?page=2
+my-cli api /users/42 -X PATCH --body @patch.json   # body from a file; - reads stdin
+my-cli api /users -H 'Accept: application/vnd.example+json'
+my-cli api /users --paginate                       # every page, one JSON line each
+```
+
+`api <path>` は、`<path>` を `baseUrl` を基準に解決する (`baseUrl` のパスは保持されます) か、同一オリジン上の絶対 URL を受け付けます。`<path>`、`--list`、`--spec` のいずれも指定しない場合は `VALIDATION` で失敗します。
+
+| フラグ                      | 動作                                                                                                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-X, --method`              | HTTP メソッド (大文字に変換されます。デフォルトは `GET`、`-F` または `--body` を指定した場合は `POST`) 。無効なメソッドを指定すると `PARSE` で失敗します                                                                         |
+| `-F, --field key=value`     | 複数回指定できます。`true`、`false`、`null`、および有限の JSON 数値は型変換され、それ以外の値は文字列のまま扱われます。デフォルトでは JSON ボディとして送信され、`GET`/`HEAD` の場合や `--body` と併用した場合はクエリになります |
+| `--body <value>`            | インラインテキスト、`@path` (`~` は展開されます) 、または標準入力を表す `-` (標準入力がすでに消費されている場合は空のボディになります) 。`Content-Type` のデフォルトは `application/json` になります                             |
+| `-H, --header 'Key: Value'` | 複数回指定できるリクエストヘッダー。同名の `.auth()` ヘッダーを上書きします                                                                                                                                                      |
+| `--paginate`                | `paginate` を使ってページを順に取得し、各ページを 1 行の JSON として出力します                                                                                                                                                   |
+
+JSON ボディで `-F` のキーが重複すると `PARSE` で失敗します (配列やオブジェクトには `--body` を使用してください) 。一方、クエリ文字列では重複したキーがそのまま繰り返されます (`?tag=a&tag=b`) 。
+
+#### `--paginate` [#--paginate]
+
+2xx のページを受け取るたびに、複製したレスポンスを渡して `paginate(response)` を呼び出し、`undefined` が返されるまで繰り返します。返されたリクエストに `init` が含まれていない場合は、直前のメソッド、ヘッダー、ボディがそのまま使われます。各ページは NDJSON の 1 行として出力されます (`my-cli api /users --paginate | jq -s`) 。UTF-8 以外のページを受け取った場合、同じメソッドと `init` オブジェクトで以前の URL に再びアクセスした場合、または `paginate` の設定がない場合は、終了コード 1 で失敗します。
+
+### オリジンと認証情報 [#origins-and-credentials]
+
+リクエストは `baseUrl` のオリジン (スキーム、ホスト、ポート) 内に収まっている必要があります。クロスオリジンのパスは、送信前に `PARSE` エラーで失敗します (オリジンが一致していれば、`..` セグメントによって `baseUrl` のパスプレフィックスの外に出ることは可能です) 。オリジンの外に出られるのはリダイレクトと `--paginate` の次ページのみで (`http:`/`https:` に限定) 、クロスオリジンへ移動する際には `Authorization`、`Cookie`、`Proxy-Authorization` (`fetch()` 自体が削除するヘッダー) に加え、[`.auth()`](#authfn) が返すすべてのヘッダー名 (`-H` で渡された場合も含む) が削除されます。これ以外のヘッダー名が推測で判定されることはありません。`X-Api-Key` などの独自の認証ヘッダーは `.auth()` から返すようにすれば、オリジンの外に送られることはありません。`-H` でのみ指定したヘッダーは、`fetch()` と同様にリダイレクト先にも送信されます。
+
+### リクエストをプレビューする [#preview-a-request]
+
+`api preview` を使うと、生成されたコマンドや `api <path>` が実際に送信するリクエストを、副作用のある処理を実行せずにそのまま確認できます：
+
+```sh
+$ my-cli api preview users delete -- 42             # generated command: its args/flags go after --
+$ my-cli api preview /users/42 -X DELETE            # raw path with api request flags
+{
+  "method": "DELETE",
+  "url": "https://api.acme.example/v1/users/42",
+  "headers": {},
+  "bodyKind": "none",
+  "body": null
+}
+```
+
+- `{ method, url, headers, bodyKind, body, bound? }` を返し (`bodyKind` は `"json"`、`"bytes"`、`"none"` のいずれか) 、`.output()` を宣言するため、`--json` ではプレビューオブジェクトのみが出力されます。リクエストと同じプランから構築されます (`VALIDATION` エラーも同様に発生します) 。ただし、ボディファイルや stdin の読み込み、バインドされた値の解決、認証情報の取得は行いません。
+- `.auth()`、Context のセットアップ、`.onConfirm()`、`bind`、ネットワーク呼び出しはスキップされます。バインドされた入力 (`bind` でバインドされた [`crustjs/config`](/ja/docs/modules/config) の設定を含む) は `{name}` プレースホルダーのまま残り、`bound` に一覧表示されます。`<redacted>` と表示されるのは `Authorization`、`Proxy-Authorization`、`Cookie` ヘッダーのみです。その他のヘッダー (`.auth()` のヘッダーと同じ名前のものも含む) 、クエリパラメーター、ボディフィールドは指定どおりに表示されます。
+- Extension のセットアップフック ([`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input` など) は、プレビュー中には実行されません。`/` パスのターゲットでは、`--body` はインラインでのみ指定できます。先頭の `@` (ファイル) や単独の `-` (stdin) は拒否されるため、MCP クライアントなどの呼び出し元がホストのファイルや stdin を読み取ることはできません。`--paginate` は最初のページのみをプレビューし、ページネーションが設定されていない場合は失敗します。
+- リクエストパスは `/` で始まるため、`my-cli api /preview` でもリクエスト先は `/preview` のままです。
+
+### 出力とエラー [#output-and-errors]
+
+- TTY 以外の stdout (パイプ、ファイル) には、レスポンスの生バイトがそのまま渡されます。キャプチャされたテキスト出力 (`run()`、`captureExecute()`、MCP) では、バイト列が UTF-8 としてデコードされます。
+- TTY の stdout には、末尾に改行を 1 つ付けた UTF-8 テキストが出力されます (ボディが空の場合は何も出力されません。UTF-8 以外の 2xx レスポンスは終了コード 1 で失敗します。2xx 以外のバイナリボディは省略されます) 。
+- 2xx 以外のレスポンスでは、 (該当する場合は) ボディを stdout に出力したうえで、`ApiResponseError` で失敗します (終了コード 1。`status` と `headers` を保持し、メッセージからはクエリ/フラグメントが除外されます) 。
+- `-F`、`-H`、`-X` の値の形式が不正な場合や、`--body` の値を読み取れない場合は、送信前に `PARSE` で失敗します。その際、ヘッダーやフィールドの値は表示されません。
+
+### JSON 出力 [#json-output]
+
+[`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` を指定した場合に `api` はコマンドの結果として構造化された JSON を stdout に出力します。`api` は [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout) を確認するため、`result` を持つ [Renderer](/ja/docs/api/types#renderer) であればどれでも同じ動作になります (なお、別の Extension による `--json` フラグがあっても動作は変わりません) 。
+
+```sh
+$ my-cli api /users/42 --json
+{"id":42,"name":"Ada"}                                     # stdout
+$ my-cli api /users/9 --json
+{"message":"not found"}                                    # stderr: response body
+{"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}   # stderr
+```
+
+- `api --list` は `{ method, path, operationId?, summary?, unavailable? }[]` を返します。`api --spec` と `api preview` はそれぞれのオブジェクトを返します。
+- `api <path>` は、解析済みの JSON ボディを返します。UTF-8 テキストの場合は JSON 文字列として返し、ボディが空の場合は何も返しません (UTF-8 以外のテキストはエラーになります) 。`--paginate` を指定すると、全ページをまとめた 1 つの JSON 配列を返します (空のボディは `""` になります。いずれかのページが失敗するとコマンド全体が失敗し、どのページも出力されません) 。
+- 2xx 以外のレスポンスでは、ボディとエラー JSON (`details.status` を含む) が stderr に出力されます。
+- `--json` 指定時、数値は JavaScript の倍精度浮動小数点数として解析されます (倍精度を超える桁は失われ、`1e309` のようにオーバーフローする値があるとコマンドは失敗します) 。パイプやファイルに正確な生のバイト列が渡されるのは、Renderer が結果を出力せず、かつ `--paginate` を指定していない場合に限られます。
+
+## 生成されるコマンド [#generated-commands]
+
+`acme.commands` は、対象となるオペレーションごとに 1 つずつコマンドを生成し、`.add()` で追加したコマンドもあわせて組み込みます。生成されたコマンドは、ヘルプ、補完、[`schema()`](/ja/docs/modules/extensions/schema)、[skills](/ja/docs/modules/skills)、[MCP](/ja/docs/modules/mcp) のいずれにおいても通常のコマンドと同じように動作します。利用するには、アプリに `acme.extension` と、`.use()` で指定したすべてのソースを登録しておく必要があります。
+
+```sh
+$ acme users --help                        # group from tag "Users"
+$ acme users get 42                        # GET /users/42
+$ acme users list-users --role admin --limit 5 --tag a --tag b
+$ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
+```
+
+| オペレーションの要素                                                     | 生成されるコマンド                                                                                                                                                         |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 最初のタグ                                                               | ケバブケースのグループ (タグなしの場合 -&gt; ルート) 。タグの `description` がグループの説明になります                                                                     |
+| `operationId`                                                            | ケバブケースのコマンド名 (先頭の `<group>-` は取り除かれます)                                                                                                              |
+| `summary`                                                                | コマンドの説明                                                                                                                                                             |
+| パスパラメーター                                                         | テンプレート内の順序に従った必須の位置引数                                                                                                                                 |
+| クエリパラメーターとヘッダーパラメーター                                 | 型付きフラグ (`integer`、`number`、否定可能な `boolean`、または `string`。文字列の enum は `choices` になり、スカラー配列は繰り返し指定できます)                           |
+| トップレベルのスカラー、enum、またはスカラー配列の JSON ボディフィールド | 省略可能な型付きフラグ (同じ名前のパラメーターがすでにある場合は生成されませんが、`--request-body` からは引き続き指定できます)                                             |
+| JSON リクエストボディ                                                    | `--request-body` JSON フラグ (ファイルや標準入力から渡す場合は [`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input @file` または `--input -` を使用します) |
+| `security: []`                                                           | 公開リクエスト (ページネーションの各ページも含め、`.auth()` をスキップします)                                                                                              |
+| 2xx JSON レスポンススキーマ                                              | 公開される[出力スキーマ](#output)                                                                                                                                          |
+
+数値の enum は通常の `number`/`integer` のまま扱われ、`minimum`/`maximum` の検証は API 側に任されます。
+
+### リクエスト [#the-request]
+
+生成されたコマンドは、クライアント経由でリクエストを送信します (ベース URL、認証、リダイレクト、401 時のリトライを継承します) 。
+
+- ボディフィールドのフラグは `--request-body` の内容に上書きでマージされます。必須のボディフィールドとフラグ型のフィールドは送信前に検証されます (一致しない場合は `VALIDATION` エラーになります。空の任意ボディは省略されます) 。
+- [`bind`](#overrides) は、該当する入力に対してリクエストごとに 1 回実行されます (それらの入力は CLI から除外されます) 。
+- [`confirm`](#confirmation) は、検証後、送信前に実行されます。
+
+### 出力 [#output]
+
+生成されるコマンドはすべて [`.output()`](/ja/docs/api/crust#outputschema) を宣言し、人が読みやすいよう整形した JSON またはテキストを出力したうえで、パース済みの結果を返します (そのため、`--json` を指定すると JSON のみが出力されます) 。
+
+| レスポンス                             | 結果                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| 2xx JSON / 2xx テキスト                | パース済みの JSON またはテキスト (`unwrap` が設定されている場合はそれを適用) |
+| コンテンツなしの 2xx                   | `undefined` (何も出力しない)                                                 |
+| UTF-8 以外の 2xx                       | 失敗 (バイナリのダウンロードには `api <path>` を使用)                        |
+| 2xx 以外、または想定外の非 JSON の 2xx | `ApiResponseError` (終了コード 1)                                            |
+
+出力の JSON Schema は、すべての 2xx レスポンスが同一の JSON スキーマを共有している場合 (または `unwrap` 使用時に、オーバーライドの `outputSchema` で指定した場合) に公開されます。
+
+### 確認 [#confirmation]
+
+オーバーライドで `confirm` が設定されている場合、コマンドは送信前に `.onConfirm(ctx, message)` を呼び出します。`void` または `true` が返されれば処理を続行します。`false` が返された場合(`<operationId>: not confirmed: <message> Nothing was sent.` というエラーで失敗します)や例外がスローされた場合は、送信せずに中止します。`crustjs/openapi` が独自にプロンプトを表示することはありません。`--yes` を追加するには、`.use(confirmation)` を [`confirmation()`](/ja/docs/modules/extensions/confirmation) と組み合わせて使用してください。`confirm` が設定されているのに `.onConfirm()` がないオペレーションは除外され、[`crust build`](#what-crust-build-checks) も失敗します。ビルド済みのファイル仕様 CLI で、後からハンドルの `.onConfirm()` がなくなった場合、コマンドは一覧に残りますが、実行すると `<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.` というエラーで失敗します。
+
+### `--paginate` [#--paginate-1]
+
+`paginate` が適用され (オーバーライドまたは `defineApi` による) 、かつ `unwrap` 後の結果が配列 (タプルを除く) または不明な型の場合に、自動的に追加されます：
+
+<include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
+
+URL、メソッド、`init` オブジェクトが同じまま繰り返された場合、パブリックなオペレーションであってもページネーションは停止します。`api <path> --paginate` とは異なり、生成されたコマンドは全ページの配列を1つの配列に連結して返すため、単一の出力スキーマを適用できます。配列以外またはタプルに対してオーバーライドで `paginate` を設定すると、`crust build` が失敗します。`--paginate` が追加されない場合、`paginate` という名前の仕様パラメーターは通常のフラグとして扱われます。
+
+### 衝突と除外されるオペレーション [#collisions-and-left-out-operations]
+
+他のオペレーション、`.add()` コマンド、`api` コマンド／グループ、または組み込みフラグ (`--request-body`、`--paginate`) と競合するオペレーションは、ランタイムでは除外され (`api --list` では `[unavailable: …]` と表示されます) 、解決するまで `crust build` が失敗します。
+
+- コマンドパスの重複：`group` または `name` を設定します (`.add()` コマンドで意図的に置き換える場合は `exclude: true` を設定します) 。
+- `--request-body` または `--paginate` とのフラグの衝突：`flagName` で名前を変更します (2つのパラメーターの仕様名が同じ場合は `bind` を使います) 。
+- コマンドエイリアスや Extension/Context のフラグ (`--yes` など) との衝突は、Core の `DEFINITION` エラーで失敗します (`await app.snapshot()` で確認できます) 。
+
+## オーバーライド [#overrides]
+
+`.each(op)` と `.override({ [operationId]: … })` で共通の構造:
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/overrides.ts"
+  name="OperationOverride"
+/>
+
+- `.each()` では、フィールドを省略するか `undefined` を返すとデフォルト値が使われます。`.override()` では、`undefined` にすると `.each()` の値がそのまま残り、`.each()` でも省略されている場合にのみデフォルト値にフォールバックします。`.override()` で値を設定すると、`.each()` のフィールドが丸ごと置き換えられます (例: `bind: {}` はルールのバインディングをクリアします) 。
+- `.each()` は同期的な純粋関数である必要があります。`.each()` の `flagName`、`bind`、`positional` に含まれる不明なパラメーター名は無視されますが、`.override()` 内の不明な名前があると `crust build` が失敗します。
+- `.override()` のエントリーには `expect: { method, path }` も設定できます。これにより、オペレーションが移動した場合に `crust build` が失敗するようになります。
+- `positional` に指定できるのはパラメーター名のみです (ボディのフィールドは指定できません) 。必須の位置引数は任意のものより前に置き、リストパラメーターは最後に置く必要があります。`flagName` と `bind` には、パラメーター名とトップレベルのボディフィールド名を指定できます (`bind` は非同期にでき、`ctx` を受け取ります) 。
+- インストール済みパッケージ由来の追加キー ([`@crustjs/mcp`](/ja/docs/modules/mcp#the-mcp-key) の `mcp` など) は、生成されるコマンドのメタデータにコピーされます (ビルド済みの CLI に保持させるには、JSON データを使用してください) 。
+
+## `crust build` がチェックする内容 [#what-crust-build-checks]
+
+アプリが `acme.extension` を登録して `acme.commands` を読み込む場合、`crust build` は仕様とオーバーライドを検証します (`acme.commands` を使わずに `api` のみを使うアプリでは、これらのチェックは行われません) 。
+
+- **解決するまでビルドが失敗するもの** (オーバーライド、`.onConfirm()`、`.add()`、または `exclude: true` で解決します) :
+  - OpenAPI 3.0/3.1 以外のドキュメント (`unsupported-version`)
+  - コマンド、グループ、フラグの衝突 (`command-collision`、`flag-collision`)
+  - 無効なコマンド名、グループ名、引数名、フラグ名 (`unusable-name`、`unflaggable-name`) 、または `positional` の順序が無効 (`positional-order`)
+  - `.override()` の不明または古いエントリ／パラメーター (`override-unknown-operation`、`override-stale`、`override-unknown-param`)
+  - `.onConfirm()` のない `confirm` (`confirm-without-handler`) 、または配列／タプル以外に対するオーバーライドでの `paginate` 指定 (`paginate-needs-array`)
+- **自動的にスキップされるが、`api <path>` から引き続き利用できるもの** (`api --list` で印が付きます) :
+  - `operationId` の欠落または重複、あるいは 2xx レスポンスがない (`missing-operation-id`、`duplicate-operation-id`、`no-success-response`)
+  - サポートされていない入力が必須になっている: JSON 以外のボディ、Cookie パラメーター、`content` で記述されたパラメーター、またはサポートされていないパラメーターのスタイル／形式 (`unsupported-body-type`、`required-cookie-param`、`content-param`、`unsupported-param-style`)
+
+## テストで CLI のサーフェスを確認する [#the-clis-surface-in-a-test]
+
+テストで [`app.snapshot()`](/ja/docs/api/crust#snapshot) のスナップショットを取っておけば、固定した仕様が更新されるたびに CLI の変更点を確認できます。
+
+<include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
+
+## 仕様の読み込み方法 [#how-the-spec-is-read]
+
+- ローカルの `$ref`(パスアイテム、パラメーター、ボディ、レスポンス、トップレベルのスキーマ)を解決し、ドキュメント自体は変更せずに OpenAPI 3.0 のスキーマを JSON Schema 2020-12 に正規化します。
+- パスアイテムの `parameters` をオペレーションにマージします(オペレーション側のパラメーターが優先されます。また、OpenAPI の仕様に従い、`Accept`、`Content-Type`、`Authorization` ヘッダーは無視されます)。
+- ボディとレスポンスでは JSON のメディアタイプ(`application/json`、`application/*+json`)を優先し、セキュリティ設定がない場合はドキュメントレベルの `security` にフォールバックします。
+- 仕様内の名前をケバブケースに変換します(`deleteWebhook` -&gt; `delete-webhook`、`notification_url` -&gt; `notification-url`)。非推奨のオペレーションは、オーバーライドで `exclude: false` を設定しない限り、生成されるコマンドから除外されます。
+- 生成されるコマンドでは、`simple` 以外またはスカラー以外のパスパラメーター、`form` 以外のクエリパラメーター、`simple` 以外のヘッダーパラメーター(またはスカラー/スカラー配列以外の形状)、`content` パラメーターや Cookie パラメーター、JSON 以外のリクエストボディは表現できません。サポートされていない入力のうち、任意のものは省略され、必須のものがあるとそのオペレーション自体がスキップされます。
+
+[`.each()`](#overrides) に渡される各オペレーションは `Operation` 型です:
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/operations.ts"
+  name="Operation"
+/>
+
+`Operation["params"]` の各エントリーは次の形状をしています(`Param` は `crustjs/openapi` から単体ではエクスポートされていません):
+
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/operations.ts" name="Param" />
+
+## API クライアント [#the-api-client]
+
+`acme.client` は `call()` と `fetch()` を提供し、どちらも `baseUrl` と [`.auth()`](#authfn) にバインドされています。`client` は、アプリが登録する `extension` を持つハンドルから取得してください (同じ `.auth()` を適用した後であれば、それより前のハンドルからでも構いません) 。
+
+`ApiClient<Operations>` は、`auth` が Context を一切読み取らないクライアントを表す型です。任意のハンドルのクライアントを受け取るヘルパーでは、`Operations` をジェネリックのままにしておきます。
+
+<include lang="ts">../../../examples/modules/openapi.ts#helper</include>
+
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="ApiClient" />
+
+### `call(operationId, input?)` [#calloperationid-input]
+
+`operationId` で指定したオペレーションを `{ path?, query?, header?, body? }` を渡して呼び出し、処理を [`fetch()`](#fetchpath-init) に委譲します (`security: []` の場合は `auth: false` が設定されます) 。path/query/header パラメーターでは、OpenAPI の `explode` に従ってスカラー、スカラー配列、スカラーオブジェクトをシリアライズします (cookie は送信されません。空のパスセグメントや `. `/`..` のパスセグメントは拒否されます) 。明示的に上書きしない限り、JSON ボディには `Content-Type` が、JSON を返す 2xx レスポンスには `Accept` が設定されます。
+
+| レスポンス                                                 | 結果                                                                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 2xx JSON                                                   | パース済みのボディ (空の場合は `undefined`) 。JSON が無効な場合は `ApiResponseError` で reject されます |
+| 2xx の空の非 JSON (`204`/`205` または `Content-Length: 0`) | `undefined`                                                                                             |
+| 仕様で JSON が宣言されているその他の 2xx 非 JSON           | `ApiResponseError` で reject されます (ボディは読み取られません)                                        |
+| その他の 2xx 非 JSON                                       | 未読の `Response`                                                                                       |
+| 2xx 以外                                                   | `ApiResponseError` で reject されます (`code: "API_RESPONSE"`、`status`、`headers`)                     |
+
+無効な入力やシリアライズできない入力 (必須フィールドの欠落、不明なパラメーター、安全でないパス、非 JSON ボディ、未対応のパラメータースタイル、`content` パラメーター、必須の cookie) は、送信前に `VALIDATION` エラーになります。`call()` はページネーションを行わないため、必要な場合は `fetch()` または `api <path> --paginate` を使用してください。
+
+### `fetch(path, init?)` [#fetchpath-init]
+
+`path` を `api <path>` と同じように解決し、`Response` を返します。その際、[オリジンと認証情報のルール](#origins-and-credentials)が適用されます。
+
+- クロスオリジンの `path` は、送信前に `TypeError` で reject されます。
+- `.auth()` のヘッダーのうち未設定のものを追加し (`init.auth: false` の場合はスキップ) 、`init.signal` が渡されていない限り、呼び出し時の `signal` を引き継ぎます。
+- デフォルトでは `http:`/`https:` のリダイレクトに最大 20 回まで従い (`init.redirect` が `"manual"` または `"error"` の場合を除く) 、オリジンをまたぐリダイレクトでは認証情報ヘッダーを削除します。
+
+### `.auth(fn)` [#authfn]
+
+`fn(input, { baseUrl })` は、デフォルト／認証情報ヘッダー、または `AuthAttempt` を返します。この関数は最初の認証付きリクエストの時点で実行され、1回の呼び出しにつき実行されるのは最大1回です (`auth: false`、`--list`、`--spec`、`api preview` の場合はスキップされます) 。返されたヘッダーはすべて認証情報として扱われ、`baseUrl` のオリジンにのみ送信されます。
+
+`input` は [Context セットアップ入力](/ja/docs/api/types#contextsetup-and-contextbag) です。`input.ctx` から利用できるのは、`.auth()` より前に `.use()` で登録した Context ファクトリーだけです (`confirm` などの Extension Context は `fn` 内では使用できません) 。
+
+#### フラグを読み取る認証 [#auth-that-reads-a-flag]
+
+<include lang="ts">../../../examples/modules/openapi.ts#profile</include>
+
+- `--profile` は、生成されたコマンド、`api`、および `profiled.client` を使用するコマンド (さらに `.provide()` 以降のルート/インラインコマンド) に付与されます。`api preview` や無関係なコマンドには付与されません。
+- アプリでは、`.extend(profiled.extension)` より前に `.provide()` で Context を提供する必要があります。また、アプリのフラグが `api` のフラグ (`-X`、`-H`、`-F`、`--body`、`--paginate`、`--list`、`--spec`) と重複してはいけません。
+
+## 型付きクライアント [#typed-client]
+
+<Callout type="warn">
+  実験的機能：型付きクライアントには、現在ベータ版の TypeScript 7.1 が必要です。
+</Callout>
+
+[inspex](https://github.com/chenxin-yan/inspex) を使うと、`call()` とオーバーライドに `<name>.openapi.jsonc` から直接型を付けられます (コード生成は不要です。TypeScript 7.1 ベータ版と、`PATH` 上にある Node.js 26 以降が必要です) 。
+
+1. 開発用の依存関係をインストールします：
+   ```npm
+   npm install --save-dev inspex typescript@beta
+   ```
+2. 仕様ファイルを `<name>.openapi.jsonc` という名前で `tsconfig.json` の include 対象に含まれる場所に保存し、`tsconfig.json` のトップレベルでマッパーを登録します：
+   ```jsonc title="tsconfig.json"
+   {
+     "compilerOptions": {
+       // ...
+     },
+     "contentMappers": [
+       {
+         "package": "inspex",
+         "extensions": [".openapi.jsonc"],
+         "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
+       },
+     ],
+   }
+   ```
+3. `tsc` に `--runExternalCode` を渡します (`tsc --noEmit --runExternalCode`、[`crust build`](/ja/docs/guide/build-and-distribution#build) を使う場合は `crust build -- --runExternalCode`) 。
+
+```ts
+const user = await api.call("getUser", { path: { id: "me" } }); // { id: string; name: string }
+await api.call("getUsr", { path: { id: "me" } });
+//             ~~~~~~~~ not assignable to '"createUser" | "getUser"'
+await api.call("createUser", { body: { nmae: "Ada" } });
+//                                     ~~~~ 'nmae' does not exist in type '{ name: string; }'
+user.nickname;
+//   ~~~~~~~~ Property 'nickname' does not exist on type '{ id: string; name: string; }'
+```
+
+- `call()` の入力と結果 (コンパイル時のみ。レスポンスはランタイムでは検証されません) 、および `.override()` / `.each()` の operationId とパラメーター名・ボディ名に型を付けます。
+- 複数の仕様を登録している場合は、`id` を `<name>` (`crust build` の出力ディレクトリ名でもあります) に合わせて設定してください。マッパーが実行されていない場合 (または複数の仕様があるのに `id` が指定されていない場合) 、`call()` とオーバーライドは型なしの文字列にフォールバックしますが、その場合も [`crust build`](#what-crust-build-checks) によるチェックは行われます。エディターでの有効化方法と制限事項については、inspex の README を参照してください。
+
+## 認証 [#authentication]
+
+`bearerAuth(resolve)` は、`@crustjs/auth` の [`auth.token`](/ja/docs/modules/auth#the-token-status-and-logout) などのトークンリゾルバーを [`.auth()`](#authfn) で使える形に変換します。
+
+<include lang="ts">../../../examples/modules/auth.ts#openapi</include>
+
+<auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="AuthAttempt" />
+
+`401` レスポンスは、次の条件をすべて満たす場合に限り、`retry(response, { signal })` を使って一度だけ再試行されます。`auth` が `retry` を持つ `AuthAttempt` を返したこと (認証情報に `refresh` があれば、`bearerAuth()` が `retry` を付与します) 、リクエストにクライアントが追加した認証ヘッダーが含まれていること、ボディを再送できること、そして呼び出し自体が再試行でもキャンセル済みでもないことです。更新された試行は、その呼び出しが終わるまで以前の試行に代わって使われます。`403` と `5xx` は再試行されません。
+
+## 独自のリクエストロジックを使う [#bring-your-own-request-logic]
+
+`defineApi()` にカスタムの `fetch` を渡すと、`client`、`api`、生成されたコマンドのすべてで、再試行 (例：`429`) 、ロギング、プロキシなどを処理できます。
+
+<include lang="ts">../../../examples/modules/openapi.ts#own-fetch</include>
+
+- ホップごとに1回呼び出され (最初のリクエスト、`redirect: "manual"` 指定時の各リダイレクト、`--paginate` の各ページ) 、401 発生時のリフレッシュ処理でラップされます。
+- 許可されている場合は、`.auth()` のヘッダーが適用された状態で渡されます。`fetch` 内で追加したヘッダーが別のオリジンに漏れないよう、認証情報は `.auth()` で管理してください。
+
+## 対象外 [#out-of-scope]
+
+`crustjs/openapi` は、ライブ仕様からのコマンド生成、出力のフィルタリング (`--jq`) 、エンドポイントパスのテンプレート化、および生成されたコマンドからのフォームエンコード形式／マルチパート形式のボディ送信には対応していません (`api <path> --body` を使うか、該当するオペレーションを除外して `call()`/`fetch()` でカスタムコマンドを作成してください) 。

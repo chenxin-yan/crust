@@ -1,0 +1,79 @@
+---
+title: "ログ"
+---
+
+`@crustjs/log` は、構造化された診断情報を**シンク** (イベントを1件ずつ受け取る関数) に送信します。人が読むなら `text()`、ログ処理ツールに渡すなら `jsonLines()` を選ぶか、独自の関数を指定してください。どちらの組み込みシンクも、コマンドの結果を stdout には出力しません。このパッケージは Crust なしでも使用できます。
+
+```npm
+npm install @crustjs/log
+```
+
+<include lang="ts">../../../examples/modules/log.ts#quick</include>
+
+```text
+• Server started  host: localhost · port: 3000
+▲ Retrying request
+│  method   POST
+│  path     /v1/deploys
+│  attempt  2
+```
+
+## `createLogger(options)` [#createloggeroptions]
+
+<auto-type-table path="../../../../../packages/log/src/logger.ts" name="LoggerOptions" />
+
+`debug`、`info`、`warn`、`error` のいずれかに、メッセージ文字列と任意のフィールドを渡して呼び出します。`level` 未満のイベントは、フィールドの読み取りやシンクの呼び出しを行う前にスキップされます。デフォルトは `info` で、`silent` を指定するとすべてのイベントがスキップされます。`error` は診断情報を記録するだけで、記録したエラーをスローしたり、終了コードを設定したりはしません。
+
+`child(fields)` は、同じシンクとしきい値を持つロガーを返します。フィールドはシャローマージされ、ロガーのデフォルト、子のフィールド、イベントのフィールドの順に適用されます。後から適用された値が優先され、親は変更されません。
+
+カスタムの `LogSink` は読み取り専用の `LogEvent` を受け取ります。`fields` が省略された場合は空のオブジェクトになります。`Error` オブジェクトなどの値は、そのままの形でシンクに渡されます。イベントを 2 つの送信先に送るには、独自のシンク内で両方のシンク関数を呼び出してください。
+
+<include lang="ts">../../../examples/modules/log.ts#custom</include>
+
+## 組み込みシンク [#built-in-sinks]
+
+どちらのシンクも、デフォルトでは stderr に出力します。`{ output }` を渡すと、`write(text: string)` を持ち、任意で `isTTY` と `columns` を備えたライターを使用できます。各イベントは、改行で終わる 1 回の書き込みとして出力されます。ライターのバッファリング、ライフタイム、エラーの管理は呼び出し側の責任です。プロセスの stderr に出力する場合は、各イベントの前後でライブの[進捗表示](/ja/docs/modules/progress)がクリアされ、再描画されます。
+
+### `text(options?)` [#textoptions]
+
+ターミナルでは、記号でレベルを表します。debug は淡色の `·`、info はシアンの `•`、警告は黄色の `▲`、エラーは赤の `✗` と太字のメッセージで表示されます。スカラーフィールドが 1〜2 個で収まる場合は、同じ行にインラインで表示されます。それ以外のフィールドはメッセージの下に揃えて表示されます。幅の狭いターミナルでは余白が小さくなり、続きの行は折り返されます。幅を取得できない場合のデフォルトは 80 カラムです。
+
+[Style](/ja/docs/modules/style) は、選択された出力先が対応している機能を読み取ります。`NO_COLOR` を指定してもレイアウトは変わりません。`FORCE_COLOR` は他のスタイルと同じルールに従います。stderr をリダイレクトすると、JSON ではなく 1 イベントにつき 1 行で出力されます：
+
+```text
+info   Server started  host: localhost · port: 3000
+warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
+```
+
+### `jsonLines(options?)` [#jsonlinesoptions]
+
+<include lang="ts">../../../examples/modules/log.ts#machine</include>
+
+```json
+{ "level": "info", "message": "Listening", "fields": { "service": "api", "port": 3000 } }
+```
+
+各イベントは、スタイリングを含まない 1 つの JSON オブジェクトとして出力されます。ユーザーのキーは `fields` の下に格納されます。読み取り側が JSON Lines **のみ**を想定している場合は、シンクに専用のライターを割り当ててください。stderr を共有する他のライターの出力は、シンク側では制御できません。
+
+### フィールドの安全性 [#field-safety]
+
+どちらのシンクも、メッセージ、キー、値に含まれる制御文字と行区切り文字をエスケープします。配列とプレーンオブジェクトは走査しますが、シリアライズ用のフックは呼び出しません。シークレットはフィールドやエラーメッセージに含めないでください。どちらのシンクも、任意のデータを秘匿化する機能は備えていません。
+
+| フィールドの値                                                                                   | 組み込みの出力                                                                                                  |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Error                                                                                            | テキストではメッセージ、JSON では `name` と `message` のみ。cause、スタック、その他のプロパティは含まれません。 |
+| Bigint または非有限数                                                                            | 10 進数の数字、`NaN`、`Infinity`、`-Infinity` を文字列として出力                                                |
+| `undefined`、関数、シンボル、プレーンでないオブジェクト、または `toJSON` を持つオブジェクト      | `[Unsupported]`                                                                                                 |
+| 循環参照                                                                                         | `[Circular]`                                                                                                    |
+| 例外をスローするゲッター                                                                         | `[Unreadable]`                                                                                                  |
+| 32 階層を超えるサブツリー、または 1 つのフィールドでネストされたエントリが 10,000 個を超えるもの | `[Limit]`                                                                                                       |
+
+## Crust での使用 [#use-with-crust]
+
+詳細出力を制御するフラグは、アプリケーションの [Context](/ja/docs/guide/contexts) で管理します。`text()` を呼び出し元の `stderr` にバインドすると、キャプチャやカスタム IO でも診断情報を受け取れます。`createLogger` と `text` のインポートは、最初の例のものをそのまま使ってください。
+
+<include lang="ts">../../../examples/modules/log.ts#context</include>
+
+コマンド結果に対する `--json` は [`json()` Renderer](/ja/docs/modules/extensions/json) が処理するため、ロガーはこのフラグを参照しません。キャプチャでは、2 つのチャネルがそれぞれ独立して記録されます。
+
+<include lang="ts">../../../examples/modules/log.ts#capture</include>

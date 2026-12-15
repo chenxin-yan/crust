@@ -1,0 +1,62 @@
+---
+title: ターミナル I/O
+description: テキストやバイトの書き込み、stdin の読み取り、ストリームがターミナルかどうかの判定を行います。
+---
+
+Command Action は、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。Context のセットアップや Extension のフックも同じストリームを受け取ります。これらのストリームが表すのはプロセスではなく呼び出しです。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、プロセスのストリームとは別物になり、テスト側で用意した内容に応じて振る舞います。
+
+データは stdout に、人が読むメッセージは stderr に書き込みましょう。そうすれば、`app | jq` や `app > out.json` にはデータだけが渡ります。
+
+## 出力を書き込む [#write-output]
+
+`stdout(text)` は `text` と改行を書き込みます。`stdout.write(chunk)` はテキストまたはバイトをそのまま書き込み、改行は付加しません。NUL バイト区切りの名前、バイナリファイル、子プロセスが書き込んだ行の途中までの内容など、行単位ではない出力にはこちらを使います。
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
+
+`stderr(text)` と `stderr.write(chunk)` も同様に動作します。Windows 以外の環境では、stdout の読み取り側が終了すると (`app | head -1` の場合など) 、次の書き込み時に実行が終了コード 141 でキャンセルされます。stdout へのその他の書き込みエラーでは、終了コード 1 で終了します。詳しくは[キャンセル](/ja/docs/guide/error-handling#cancellation)を参照してください。
+
+## ターミナルかどうかを確認する [#ask-about-the-terminal]
+
+`stdout.isTTY` は stdout がターミナルかどうかを示し、`stdout.columns` はその幅を返します。パイプやファイルのように幅を持たない場合は `undefined` になります。人が読む場合は[表](/ja/docs/modules/format)を、スクリプトに渡す場合はタブ区切りの値を出力しましょう。
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
+
+`stderr` と `stdin` にも `isTTY` があります。`run()` の中では、どのストリームもターミナルとして扱われません。
+
+## stdin を読み取る [#read-stdin]
+
+`stdin.text()` は、入力が終了した時点で、残りの入力を UTF-8 テキストとして解決します。「`-` またはファイル指定なしは stdin を意味する」という慣例に従い、stdin がターミナルで何もパイプされていない場合は、待機せずに失敗させましょう。
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stdin</include>
+
+`stdin.stream()` は、届いた入力をチャンクごとに `Uint8Array` のバイト列として渡します。そのため、フィルターは入力の終了を待たずに書き込みを始められます。
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stream</include>
+
+- どちらの読み取りも、入力待ちの間に Ctrl+C が押されるなどして呼び出しがキャンセルされると停止し、そのキャンセルをスローします。
+- 各読み取りは、前回の読み取りが止まった位置から再開します。`for await` ループを途中で抜けた場合、残りの入力は次の読み取りに引き継がれます。
+- 別の読み取り処理が stdin を消費している間に読み取ると、例外がスローされます。たとえば、`stdin.stream()` に対する `for await` ループ内で `stdin.text()` を呼ぶ場合のように先の読み取りがまだ完了していないときや、他のコードがプロセスの stdin を監視しているときです。
+- `run()` の配下では、`stdin` には `stdin` オプションで渡された内容だけが入り、指定がなければ何も入りません。読み取りはプロセスの stdin を待たず、空の入力を受け取ります。
+
+## 長い出力をページ送りで表示する [#page-long-output]
+
+Crust にはページャーが組み込まれていません。ターミナル上ではテキストを `$PAGER` (デフォルトは `less`) にパイプし、それ以外の環境ではそのまま出力します。
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
+
+`LESS=FRX` を指定すると、テキストが1画面に収まる場合は `less` がすぐに終了し、色も保持され、終了後もテキストが画面に残ります。呼び出しの `signal` を渡しておけば、実行がキャンセルされたときにページャーも停止します。
+
+## テストする [#test-it]
+
+[`captureExecute()`](/ja/docs/modules/testing#captureexecuteapp-argv) を使うと、テストで設定した値がアクションのストリームに渡されます。設定できるのは、`stdin` のテキストと、指定した幅のターミナルで実行しているように動作させるための `isTTY` および `columns` です。
+
+```ts
+import { captureExecute } from "crustjs/testing";
+
+await captureExecute(app, ["-"], { stdin: "a\nb\n" });
+await captureExecute(app, [], { isTTY: true, columns: 40 });
+```
+
+型付きの [`run()`](/ja/docs/api/crust#runapp-path-input-options) でも、同じ `stdin` オプションを使えます：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
+
+独自のストリームを渡すには、`execute({ io })` に、非同期イテラブルの `stdin` と、`write(chunk)` メソッドを持つ `stdout` および `stderr` オブジェクトを渡します。必要に応じて `isTTY` と `columns` も指定できます。詳しくは [`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。

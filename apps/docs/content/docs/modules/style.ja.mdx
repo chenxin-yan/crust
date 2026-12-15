@@ -1,0 +1,76 @@
+---
+title: "スタイル"
+---
+
+スタイルとは、テキストを受け取ってテキストを返す関数です。そのまま呼び出すことも、テーマに渡すことも、ほかのスタイルと組み合わせることもできます。`@crustjs/style` は Core がなくても動作し、ストリームへの書き込みは一切行いません。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/style
+```
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/style.ts#styling</include>
+
+上記のように名前空間インポートを使っても、必要な名前だけをインポートしてもかまいません。どちらの方法でも、未使用のスタイルはバンドラーによって除去されます。名前付きスタイルだけを使う場合は、CSS カラーパーサーも除去されます。
+
+## スタイリング [#styling]
+
+```ts
+import { bold, green, pipe } from "@crustjs/style";
+
+const success = pipe(bold, green);
+console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
+```
+
+修飾子には `bold`、`dim`、`italic`、`underline`、`inverse`、`hidden`、`strikethrough` があります。また、このパッケージは標準の 16 色の前景色 (明るい黒には `gray` を使用) と 16 色の背景色 (明るい黒には `bgBrightBlack` を使用) もエクスポートしています。
+
+組み込みスタイルはタグ付きテンプレートに対応しています。null・undefined 以外の入力は文字列に変換し、`null`、`undefined`、空文字列の場合は `""` を返します。
+
+## スタイルの組み合わせ [#combining-styles]
+
+`pipe(...styles)` は関数を左から右へ順に適用します。つまり、`pipe(bold, green)(text)` は `green(bold(text))` と同じです。pipe は別の pipe の中で再利用することも、テーマのスロットに渡すこともできます。各ステップには、自作の関数も含め、任意の `StyleFn` (`(text: string) => string`) を使えます。
+
+内側で対応する終了コードが現れても、その後でスタイルが再び適用されます。たとえば `red(blue("a") + "b")` では、`b` は赤のままです。
+
+## ダイナミックカラー [#dynamic-colors]
+
+```ts
+import { bg, fg } from "@crustjs/style";
+
+const ocean = fg("rgb(0, 128, 255)");
+const coral = bg([255, 127, 80]);
+console.log(ocean("Sea"), coral(" Reef "), fg("rebeccapurple")("Sky"));
+```
+
+`fg(color)` と `bg(color)` には、3 桁または 6 桁の 16 進数文字列、`rgb()` 文字列、`[r, g, b]` タプル、CSS のカラー名を指定できます。truecolor、256 色、16 色のいずれのターミナルにも自動で対応します。無効な値を渡すと、スタイリングが無効な場合でも、スタイルの作成時に `TypeError` がスローされます。
+
+## カラー制御 [#color-control]
+
+デフォルトでは、スタイルや保存済みのパイプは、呼び出すたびに stdout と環境を確認します。別のストリームに出力したり、設定を固定したりするには、`createStyle(options)` を使います。これは設定を一度だけ読み取り、`pipe` と同じ引数順のコンポーザーを返します:
+
+<include lang="ts">../../../examples/modules/style.ts#control</include>
+
+`paint(red)` は単一のスタイルをバインドします。`paint(pipe(bold, red))` は `paint(bold, red)` と同様に、両方の組み込みスタイルをバインドします。明示的なコンポーザーは、ネストされた組み込みスタイルを再バインドします。すでに別の出力にバインドされているものも例外ではありません。カスタム関数は記述どおりに実行されます。たとえば `paint((text) => red(text))` は引き続きデフォルトの `red` を呼び出すため、stdout が確認されます。
+
+`mode: "always"` はすべての ANSI を truecolor の色深度で有効にします。`mode: "never"` はすべての ANSI を無効にします。デフォルトの `"auto"` モードでは、ターミナル検出に stdout の代わりに `output` が使われ、`overrides` で個々の環境変数の値を上書きできます:
+
+- `FORCE_COLOR=0` または `FORCE_COLOR=false` の場合、すべての ANSI が無効になります。
+- それ以外の `FORCE_COLOR` の値(`""` を含む)では ANSI が強制的に有効になり、`NO_COLOR`、`TERM=dumb`、TTY 検出よりも優先されます。レベル `1`、`2`、`3` ではそれぞれ 16 色、256 色、truecolor が選択されます。その他の値では、`COLORTERM` と `TERM` から色深度を検出します。
+- `FORCE_COLOR` が設定されていない場合、ANSI が有効になるのは `output.isTTY === true` のときだけで、`TERM=dumb` では無効になります。空でない `NO_COLOR` は色のみを無効にし、修飾子やハイパーリンクには影響しません。
+
+## ハイパーリンク (OSC 8) [#hyperlinks-osc-8]
+
+`link(url, options?)` は、表示ラベル用のスタイルを作成します (例: `link("https://crustjs.com", { id: "docs" })("Crust")`) 。オプションの `id` を指定すると、関連するセグメントをグループ化できます。URL はスペースを含まない印字可能な ASCII 文字、ID は `:` や `;` を含まない印字可能な ASCII 文字でなければなりません。無効な値を渡すと、リンクが無効化されている場合でも `TypeError` がスローされます。
+
+テーブル、折り返し、切り詰め、パディング、表示幅の処理には、[`@crustjs/format`](/ja/docs/modules/format) を使用してください。
+
+## リファレンス [#reference]
+
+[パッケージのエントリポイント](https://github.com/chenxin-yan/crust/blob/main/packages/style/src/index.ts)では、`ColorMode` や `ColorDepth` を含むすべてのエクスポートを確認できます。
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="StyleOptions" />
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="CapabilityOverrides" />

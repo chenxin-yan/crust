@@ -1,0 +1,113 @@
+---
+title: "Create"
+---
+
+`@crustjs/create` genera un proyecto nuevo a partir de un directorio que copia tal cual y de los archivos que escribe tu código, y luego ejecuta los pasos posteriores a la generación de la estructura. No incluye preguntas interactivas ni interfaz de terminal.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/create
+```
+
+Úsalo junto con las bibliotecas de CLI y de preguntas interactivas que necesite tu herramienta de creación.
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create.ts
+</include>
+
+`scaffold()` se resuelve en un `ScaffoldResult` (`{ files }`) que enumera todas las rutas escritas, relativas al destino.
+
+## Localizar el directorio que se va a copiar [#locating-the-directory-to-copy]
+
+| Valor de `copy`                                 | Se resuelve desde                            | Úsalo para                                                     |
+| ----------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
+| `artifactPath("templates/base")`                | El directorio `crust.include` junto a la CLI | Un directorio incluido en una CLI compilada con `crust build`  |
+| `new URL("../templates/base", import.meta.url)` | El módulo que contiene la llamada            | Un directorio dentro de un paquete publicado sin empaquetar    |
+| `"./templates/base"`                            | El directorio de trabajo actual del usuario  | Un directorio del proyecto donde se ejecuta el comando         |
+| `"/srv/templates/base"`                         | Esa ruta exacta del sistema de archivos      | Una ubicación ya resuelta por tu propio código o configuración |
+
+Incluye el directorio con [`crust.include`](/es/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) y localízalo con [`artifactPath()`](/es/docs/api/crust#artifactpathpath), que lo encuentra tanto en el árbol preparado como en una instalación de npm o en un ejecutable independiente. Una URL basada en `import.meta.url` depende de la ubicación del archivo del módulo, que cambia en cuanto la CLI se empaqueta o se compila. `npx`, `bun x` y las instalaciones globales ejecutan el generador desde una caché, mientras que el directorio de trabajo es el proyecto del usuario, por lo que una cadena relativa se resuelve ahí.
+
+- Solo se aceptan URL `file:`, y `copy` debe apuntar a un directorio.
+- Para convertir una ruta existente del sistema de archivos, usa `pathToFileURL()` en lugar de concatenar `file://`.
+
+## Archivos copiados [#copied-files]
+
+El directorio se copia tal cual, con los bytes y los bits de permisos de cada archivo. No se lee ni se reemplaza nada de su contenido, así que puede contener binarios, scripts ejecutables y archivos con cualquier sintaxis.
+
+```text
+templates/base/_gitignore   -> my-project/.gitignore
+templates/base/__tests__/   -> my-project/__tests__/
+```
+
+- Un único `_` inicial en el nombre de un archivo copiado se convierte en `.`; `__` y los archivos llamados solo `_` o `_.` se mantienen igual. Los directorios nunca se renombran.
+- Si un directorio copiado contiene a la vez un archivo y su forma con `_`, como `.gitignore` y `_gitignore`, se lanza un error que indica ambos nombres.
+- Los enlaces simbólicos del directorio copiado se omiten, tanto si apuntan a archivos como a directorios.
+- Para superponer directorios, llama a `scaffold()` varias veces con `conflict: "overwrite"`.
+
+## Archivos generados desde código [#files-written-from-code]
+
+Un archivo que depende de las respuestas del usuario se genera desde código: `write` asocia una ruta del nuevo proyecto con su contenido de texto. TypeScript comprueba el código que genera cada archivo.
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create-files.ts
+</include>
+
+- `write` se aplica después de `copy`, así que una entrada de `write` prevalece sobre el archivo copiado en la misma ruta y conserva los bits de permisos de ese archivo.
+- Las claves se escriben tal cual, sin el cambio de nombre de `_`. Cada clave debe quedar dentro del nuevo proyecto y fuera de `.git`.
+- Los valores son texto. Los binarios y ejecutables van en el directorio copiado.
+- Para archivos con mucho texto y muchas sustituciones (como un README), genéralos con cualquier motor de plantillas y pasa las cadenas resultantes en `write`.
+
+## `scaffold(options)` [#scaffoldoptions]
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldResult" />
+
+Consulta [Localizar el directorio que se copiará](#locating-the-directory-to-copy) para ver cómo se resuelve `copy`. Una llamada necesita `copy`, `write` o ambos; si no indica ninguno, no compila.
+
+| `conflict`                       | Destino con archivos                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| `"abort"` (valor predeterminado) | Lanza un error antes de escribir                                             |
+| `"overwrite"`                    | Reemplaza los archivos en conflicto y no toca los demás archivos del destino |
+| `"replace"`                      | Elimina todo excepto `.git` y luego escribe                                  |
+
+Un destino que solo contiene `.git` se considera vacío, así que, si ejecutas `git init` antes de generar el proyecto, no necesitas `conflict`. Cualquier otro valor de `conflict` lanza un error. `"overwrite"` escribe el archivo en conflicto en su sitio, por lo que debe ser un archivo normal con un único enlace: un archivo con enlace duro, un FIFO o un dispositivo lanzan un error.
+
+Todas las validaciones se ejecutan antes de eliminar o escribir nada, incluso con `dryRun: true`: legibilidad del origen, que las rutas estén dentro de `dest` y fuera de `.git`, colisiones sin distinguir entre mayúsculas y minúsculas, y reglas de conflicto (`"replace"` también rechaza rutas `copy`/`dest` que se solapan y las raíces del sistema de archivos). Se rechazan los enlaces simbólicos que apuntan fuera de `dest`, a destinos inexistentes o dentro de `.git` (`dest` en sí puede ser un enlace simbólico).
+
+<Callout type="warn">
+  Estas comprobaciones de rutas no son atómicas con respecto a las escrituras en el sistema de
+  archivos. Usa un destino cuyos directorios no puedan modificar a la vez procesos que no sean de
+  confianza.
+</Callout>
+
+## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+```ts
+await runSteps(
+  [{ type: "install" }, { type: "git-init", commit: "Initial commit" }],
+  "./my-project",
+);
+```
+
+Los pasos se ejecutan en orden y se detienen en el primer error. Si falla el comando de un paso, se lanza un `Error` con el `exitCode` del proceso hijo (`null` cuando termina por una señal), que se convierte en el código de salida de la CLI cuando se lanza desde una Command Action; si el gestor de paquetes o `git` no están en `PATH`, se lanza un `Error` simple sin `exitCode`. Los procesos hijo de `install` y `command` escriben en la salida de error estándar para que stdout se mantenga limpio (p. ej., para `--json`). Un `cwd` relativo se resuelve respecto al directorio de trabajo, y el `cwd` relativo de un paso `command`, respecto al `cwd` de `runSteps`. Dentro de un comando de Crust, pasa el `stderr` de la acción como `options.stderr` para las advertencias no fatales.
+
+`options.signal` usa como valor predeterminado la señal ambiental de la terminal (la `signal` de la invocación dentro de un comando de Crust). Al abortar, los pasos `install`, `git-init` y `command` terminan su proceso hijo, se rechazan con `signal.reason` y omiten los pasos restantes (`open-editor` no tiene en cuenta la señal una vez iniciado).
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="PostScaffoldStep" />
+
+Si Git no tiene `user.name` o `user.email`, `git-init` usa `Crust` / `crust@scaffolded.project` para el campo que falta, solo en el commit inicial. No se escribe nada en la configuración del repositorio.
+
+## Utilidades [#utilities]
+
+- `detectPackageManager(cwd?)` devuelve el `PackageManager` que indica un archivo de bloqueo en `cwd`; si no lo hay, el que indica `npm_config_user_agent`; y, si tampoco, `undefined`. En ese caso, el paso `install` usa npm.
+- `packageManagerFromUserAgent(userAgent)` obtiene el gestor de paquetes a partir de un valor de `npm_config_user_agent`, que los gestores de paquetes definen para los scripts y los comandos `create` que ejecutan. Devuelve `null` si no indica ninguno.
+- `isInGitRepo(cwd?)` indica si la ruta está dentro de un árbol de trabajo de Git.
+
+El [punto de entrada del paquete](https://github.com/chenxin-yan/crust/blob/main/packages/create/src/index.ts) contiene la lista completa de exportaciones.

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { MODULE_PAGES, remarkPackageTable } from "../package-pages";
 import type { MdastRoot } from "../package-pages";
 import { docs, packagePageSchema } from "../src/lib/collections";
+import { catalogs, pageLocale } from "../src/lib/locales";
 import { PACKAGES } from "../src/lib/packages";
 
 it("the API overview lists every runtime export of Core", async () => {
@@ -183,15 +184,19 @@ const validate = (path: string, data: unknown) =>
 	packagePageSchema({ path })["~standard"].validate(data);
 
 describe("module page frontmatter", () => {
-	const pages = globSync(["*.mdx", "*/index.mdx"], { cwd: modulesDir });
+	const pages = globSync(["*.mdx", "*/index*.mdx"], { cwd: modulesDir });
 
 	it.each(pages)("%s shows its package or subpath description", async (page) => {
 		const path = `${modulesDir}${page}`;
 		const data = frontmatter(readFileSync(path, "utf8")).data;
 		const declared = pageSchema.parse(data);
 		const result = await validate(path, data);
-		const slug = page.replace(/(\/index)?\.mdx$/, "");
-		const pageDescription = MODULE_PAGES.find((entry) => entry.slug === slug)?.description;
+		const locale = pageLocale(page);
+		const slug = page.replace(/(\/index)?(?:\.[^.]+)?\.mdx$/, "");
+		const pageDescription =
+			locale === "en"
+				? MODULE_PAGES.find((entry) => entry.slug === slug)?.description
+				: catalogs[locale].descriptions[slug];
 		expect(result).toEqual({
 			value: { ...declared, description: pageDescription ?? declared.description },
 		});

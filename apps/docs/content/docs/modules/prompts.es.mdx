@@ -1,0 +1,211 @@
+---
+title: "Prompts"
+---
+
+`@crustjs/prompts` exporta prompts de terminal, un asistente para `$EDITOR`, un lanzador de URL, temas compartidos, IO de terminal inyectada y utilidades para crear prompts personalizados. De forma predeterminada, la interfaz de los prompts escribe en stderr. Para que se te soliciten automáticamente los valores que falten en un comando de Crust, usa la [extensión `prompts()`](/es/docs/modules/extensions/prompts) de `crustjs/extensions/prompts`.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/prompts
+```
+
+TypeScript es una dependencia peer opcional.
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts">../../../examples/modules/prompts.ts#builtins</include>
+
+Los prompts integrados devuelven el valor introducido. `input()` y `password()` también aceptan un `schema` de Standard Schema v1 o un callback `validate` que lanza excepciones, pero no ambos a la vez.
+
+```text
+┃ Project name?
+  crust-app│
+✓ Project name? crust-app
+```
+
+## Inyectar IO [#injecting-io]
+
+<include lang="ts">../../../examples/modules/prompts.ts#io</include>
+
+Cada prompt acepta un segundo argumento opcional `TerminalIO` con `input`, `output` y `signal`, también opcionales. El orden de resolución es: primero la IO explícita, luego la IO de contexto de `withTerminalIO()` y, por último, `process.stdin` y `process.stderr`. Dentro de un comando de Crust, la `signal` de contexto es la de la invocación, así que `SIGTERM`, Ctrl-C o un `execute({ signal })` abortado cancelan automáticamente cualquier prompt en espera.
+
+El ámbito de contexto de `withTerminalIO()` se comparte con `@crustjs/progress`.
+
+## Prompts [#prompts]
+
+Las funciones de prompt aceptan `(options, io?)`, y `input()`, `password()` y `editor()` permiten omitir `options`. Los prompts de selección conservan los tipos literales de los valores de las opciones y aceptan cadenas simples u objetos `{ label, value }` (los valores que no sean cadenas deben usar `{ label, value }`).
+
+Las teclas que se escriben por adelantado se almacenan en un búfer para los siguientes prompts de la misma entrada (así, al pegar `my-app⏎n⏎` se responden dos prompts seguidos, y Ctrl+C o Ctrl+D cancelan el prompt al que van dirigidas).
+
+### `input(options?, io?)` [#inputoptions-io]
+
+```ts
+const name = await input({ message: "Name?", default: "anonymous" });
+```
+
+La entrada de texto de una sola línea admite edición con cursor, texto de marcador de posición, valores predeterminados y validación.
+
+<auto-type-table path="../../../../../packages/prompts/src/prompts/input.ts" name="InputOptions" />
+
+### `password(options?, io?)` [#passwordoptions-io]
+
+```ts
+const token = await password({ message: "Token?", mask: "*" });
+```
+
+El campo de contraseña oculta el texto mientras se escribe y muestra una máscara de longitud fija tras el envío. Su máscara predeterminada es `*`.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/password.ts"
+  name="PasswordOptions"
+/>
+
+### `confirm(options, io?)` [#confirmoptions-io]
+
+```ts
+const proceed = await confirm({ message: "Continue?", default: false });
+```
+
+Confirm devuelve un valor booleano. Las teclas Izquierda, Derecha y Tab alternan el valor; `y` y `h` seleccionan true, `n` y `l` seleccionan false, y Enter envía la respuesta.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/confirm.ts"
+  name="ConfirmOptions"
+/>
+
+### `select(options, io?)` [#selectoptions-io]
+
+```ts
+const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
+```
+
+Select devuelve un único valor de entre las opciones. Los valores predeterminados de tipo objeto se comparan por referencia, así que pasa el mismo objeto que usas en `choices`.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/select.ts"
+  name="SelectOptions"
+/>
+
+### `multiselect(options, io?)` [#multiselectoptions-io]
+
+```ts
+const tools = await multiselect({ message: "Tools?", choices: ["lint", "test"], max: 2 });
+```
+
+Multiselect devuelve los valores seleccionados en el orden de las opciones. `required` impide que se envíe una selección vacía y `max` limita las operaciones de seleccionar todo e invertir la selección.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multiselect.ts"
+  name="MultiselectOptions"
+/>
+
+### `filter(options, io?)` [#filteroptions-io]
+
+```ts
+const language = await filter({ message: "Language?", choices: ["TypeScript", "Rust"] });
+```
+
+Filter busca coincidencias aproximadas con el texto que se escribe y devuelve la opción resaltada.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/filter.ts"
+  name="FilterOptions"
+/>
+
+### `multifilter(options, io?)` [#multifilteroptions-io]
+
+```ts
+const features = await multifilter({ message: "Features?", choices: ["lint", "test"] });
+```
+
+Multifilter combina la coincidencia aproximada con la selección múltiple y devuelve los valores en el orden original de las opciones.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multifilter.ts"
+  name="MultifilterOptions"
+/>
+
+### `editor(options?, io?)` [#editoroptions-io]
+
+```ts
+const body = await editor({ content: "## Summary\n", filename: "issue.md" });
+```
+
+Editor abre `$VISUAL` o `$EDITOR` sobre un archivo temporal inicializado con `content` y devuelve el texto del archivo cuando se cierra el editor. Se ejecuta a través del shell, igual que Git (por eso `code --wait` funciona; en POSIX, un único comando), sobre stdin y stderr para que la stdout redirigida quede limpia. `filename` debe ser solo un nombre de archivo, no una ruta, y el archivo temporal se elimina al terminar.
+
+- Se rechaza con `NonInteractiveError` cuando `canPrompt()` es false, y también si `filename` es una ruta, si no está definida ninguna de las dos variables de editor o si el editor termina con un código distinto de cero.
+- Si se aborta la `signal` resuelta, detiene el editor y se rechaza con `signal.reason`.
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/editor.ts"
+  name="EditorOptions"
+/>
+
+## Abrir una URL [#opening-a-url]
+
+```ts
+const url = "https://example.com/login";
+if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
+```
+
+`openUrl(url)` abre una URL `http` o `https` con el lanzador del sistema (`open` en macOS, `xdg-open` en Linux, `rundll32 url.dll,FileProtocolHandler` en Windows) sin pasar por un shell, por lo que `&` sigue formando parte de la URL. Se resuelve con `true` si se ha iniciado un lanzador y con `false` en caso contrario (nunca lanza excepciones). Muestra siempre la URL también. [`openBrowser()`](/es/docs/modules/auth#opening-the-browser), de `@crustjs/auth/oauth`, usa el mismo lanzador con reglas de URL más estrictas.
+
+## Validación [#validation]
+
+```text
+┃ Project name?
+  │
+  Name is required
+```
+
+Un callback `validate` lanza una excepción para rechazar la entrada y muestra su mensaje en línea. Un Standard Schema analiza la cadena sin procesar, devuelve su tipo de salida transformado y muestra el mensaje de la primera incidencia.
+
+Se admiten validadores y esquemas asíncronos. Los valores `initial` y los valores `default` en modo no interactivo también se validan con `schema` o `validate` (y con `required`/`min`/`max` en `multiselect()` y `multifilter()`), y se lanza una excepción si se rechazan.
+
+## Temas [#themes]
+
+<include lang="ts">../../../examples/modules/prompts.ts#theme</include>
+
+Pasa un tema parcial en la opción `theme` de un prompt; las ranuras que no definas conservan su valor predeterminado. Para compartir un tema, pasa el mismo objeto a cada prompt, salvo a `editor()`, que no admite tema. Un prompt personalizado lo pasa a `runPrompt()` y recibe el tema resuelto en `render`. Cada ranura del tema es una función de estilo:
+
+<auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
+
+Las ranuras del tema predeterminado determinan el color según el stream de salida del prompt (stderr, salvo que se inyecte otro) y aplican las reglas de `NO_COLOR` y `FORCE_COLOR` del [control de color de `@crustjs/style`](/es/docs/modules/style#color-control). Las funciones de tema personalizadas se ejecutan tal cual se proporcionan. Los estilos simples y el `defaultTheme` exportado comprueban stdout; usa `createStyle({ output })` para vincular tus estilos al stream del prompt.
+
+## Entornos no interactivos [#non-interactive-environments]
+
+```text
+# input({ message: "Name?", default: "ci-user" }) on a non-TTY
+ci-user
+
+# input({ message: "Name?" }) on a non-TTY
+NonInteractiveError: Prompts require an interactive terminal (TTY).
+```
+
+- Donde se admite, `initial` omite la interacción, no la validación.
+- Un prompt solo se muestra cuando `canPrompt(io?)` es verdadero: tanto la entrada como la salida son TTY, y `CI` no está definida o es falsa (`""`, `"0"`, `"false"`), salvo que la entrada se haya inyectado mediante `io` o [`withTerminalIO()`](#injecting-io) (como hace [`runInteractive()`](/es/docs/modules/testing#runinteractiveapp-argv)).
+- De lo contrario, los prompts devuelven un `default` explícito (`password()` no tiene ninguno; `confirm()` requiere un `default` explícito) o se rechazan con `NonInteractiveError` (`code: "NON_INTERACTIVE"`).
+- Ctrl+C, Ctrl+D o un stream de entrada finalizado o cerrado muestran una línea de cancelación (`✗ ...`) y el prompt se rechaza con una `DOMException` llamada `AbortError` (las teclas recibidas antes del EOF, como Return, se procesan igualmente primero; si se produce un error de entrada, se rechaza de inmediato con ese error). Una `signal` abortada restaura la terminal y rechaza con `signal.reason` (o rechaza de inmediato si ya estaba abortada).
+
+Usa `canPrompt(io?)` para bifurcar la lógica antes de mostrar un prompt (como hace la [extensión `confirmation()`](/es/docs/modules/extensions/confirmation)):
+
+```ts
+const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", "node"] }) : "bun");
+```
+
+## Prompts personalizados [#custom-prompts]
+
+<include lang="ts">../../../examples/modules/prompts.ts#custom</include>
+
+`runPrompt()` se encarga del renderizado, la entrada, el envío, la cancelación (Ctrl+C, Ctrl+D, el fin de la entrada y la `signal` resuelta), el redibujado al cambiar de tamaño y la combinación de temas. Haz que tu prompt acepte `(options, io?)` y reenvíe `io` a `runPrompt()` para que quienes lo llamen y las pruebas puedan inyectar streams. Los callbacks opcionales `renderSubmitted` y `renderCancelled` dibujan los estados finales; sin ellos, el último fotograma se queda en pantalla.
+
+- Un mismo stream de entrada o de salida solo puede usarlo un prompt a la vez.
+- Los errores de `render`, `handleKey`, `renderSubmitted`, `renderCancelled` o de las escrituras de salida hacen que la promesa se rechace después de que la fase de limpieza intente cada paso de restauración. Si al dibujar el fotograma cancelado o al restaurar la terminal también se lanza un error, el prompt se rechaza con un `SuppressedError` (`error`: primer error de limpieza; `suppressed`: motivo o error original de la cancelación. Los comandos de Crust siguen terminando con el código `130` si `suppressed` es un `AbortError`).
+- `handleTextEdit()` permite editar con cursor y devuelve `null` para las teclas que no gestiona. La raíz también exporta los helpers de coincidencia aproximada, renderizado de listas, formato y glifos; consulta [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
+
+### Probar prompts personalizados [#testing-custom-prompts]
+
+Usa `renderPrompt(prompt, options)` de `@crustjs/prompts/testing` para ejecutar un prompt en una terminal simulada, como en el ejemplo anterior. No depende de ningún framework.
+
+`type()` y `keys()` envían entrada, `screen()` devuelve el último fotograma sin códigos ANSI (ajustado a 80 columnas) y `answer` se resuelve tras el envío. Para pruebas de más bajo nivel, `createPromptIO()` te proporciona streams de terminal simulados y `encodeKey()` convierte una tecla en su secuencia de entrada. Ese mismo punto de entrada exporta también los tipos `Key`, `NamedKey`, `PromptTestIO` y `RenderedPrompt`.

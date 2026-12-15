@@ -1,0 +1,62 @@
+---
+title: Confirmación
+description: Pide confirmación antes de hacer un cambio destructivo o usa --yes.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/confirmation.ts
+</include>
+
+```sh
+$ my-cli drop -y
+Dropped
+
+$ my-cli drop < /dev/null
+Error: Confirmation required: Drop the database? Pass --yes to confirm.
+```
+
+`confirmation()` no admite opciones y proporciona el Context `confirm`:
+
+1. Decláralo con [`.use(confirmation)`](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
+2. Usa `await ctx.confirm` para obtener la función `ask`.
+3. Usa `await ask(message)` antes de modificar nada. Se resuelve cuando se confirma y, si no, lanza un error, de modo que el código posterior solo se ejecuta si hay confirmación.
+
+Sin `.extend(confirmation())` en la app, TypeScript rechaza `.add()` (o `.use(confirmation)` en la raíz o en un `.command()` en línea), y al preparar la app se lanza un error `DEFINITION` (`missing-extension`).
+
+## Comportamiento [#behavior]
+
+El Context incluye una flag booleana `--yes`, o `-y` en su forma abreviada. Siempre significa «omitir la pregunta». La aceptan los comandos que usan `.use(confirmation)`, así como la raíz y sus hijos `.command()` en línea; los demás comandos la rechazan como flag desconocida. Cuando el comando llama a `ask(message)`:
+
+- con `--yes` o `-y`, se resuelve sin preguntar;
+- cuando [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) es verdadero, muestra en stderr una pregunta de sí/no con `message`, con No como valor predeterminado. Sí resuelve; No lanza `Not confirmed: <message> Nothing was changed.` (código de salida 1). Ctrl-C o Ctrl-D cancelan el comando (código de salida 130);
+- en caso contrario, lanza el `ConfirmationRequiredError` exportado (`code`: `CONFIRMATION_REQUIRED`), `Confirmation required: <message> Pass --yes to confirm.` (código de salida 1), de modo que un script, un agente o un trabajo de CI con un pseudoterminal nunca se queda esperando una respuesta ni se completa sin confirmación.
+
+`--yes` es una flag normal:
+
+- [`jsonInput()`](/es/docs/modules/extensions/json-input) puede proporcionarla donde se acepte: `--input '{"yes":true}'`.
+- Solo los comandos que la aceptan la muestran en `--help`, en [`schema`](/es/docs/modules/extensions/schema) y en las entradas de herramientas de [MCP](/es/docs/modules/mcp).
+
+## Limitaciones [#limitations]
+
+`--yes` es un flag propio de un Context, así que, mientras `confirmation()` esté registrado, un comando que lo acepte no puede declarar su propio flag `yes` ni ningún otro flag con la forma corta `-y`.
+
+## Recetas [#recipes]
+
+`--force` es un concepto distinto de `--yes`, así que sigue siendo un flag propio de cada comando. Si un comando quiere que `--force` también omita la pregunta, debe comprobarlo primero:
+
+```ts
+if (!flags.force) await ask("Overwrite the existing files?");
+```
+
+No hay un modo integrado de &quot;escribe el nombre para confirmar&quot;. Pide la confirmación con una pregunta [`input()`](/es/docs/modules/prompts), salvo que se haya pasado `--yes`:
+
+```ts
+if (!flags.yes) {
+  const typed = await input({ message: `Type ${args.name} to delete it` });
+  if (typed !== args.name) throw new Error("Not confirmed. Nothing was changed.");
+}
+```
+
+El comando lee `flags.yes`, el flag del Context, porque usa el Context. Sin una terminal, `input()` se rechaza, así que pasa `--yes` en los scripts.
