@@ -49,7 +49,7 @@ const LINK_REPAIR = "Skipping skill link repair";
 
 // `crust build` runs build hooks from source; a CLI it bundles should not carry the skill renderer.
 it("leaves the skill renderer out of a Crust-built bundle", () => {
-	const bundle = crustBuiltBundle("skills({})");
+	const bundle = crustBuiltBundle("skills()");
 
 	expect(bundle).toContain(LINK_REPAIR);
 	expect(bundle).not.toContain(RENDERER);

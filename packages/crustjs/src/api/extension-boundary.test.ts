@@ -133,7 +133,7 @@ const expectCollision = async (app: AnyCrust, name: string) => {
 
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
 	let configured = 0;
-	// A factory with a caller-chosen name, like `skills({ command })`.
+	// A factory with a caller-chosen name, like `skills({ commandName })`.
 	const contribute = (id: string, name: string, aliases: Array<string> = []) =>
 		defineExtension(id).add(
 			defineCommand(name, { aliases }, (c) => {

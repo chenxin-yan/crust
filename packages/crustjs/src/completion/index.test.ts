@@ -61,7 +61,7 @@ function buildCli(options?: CompletionOptions) {
 describe("completion", () => {
 	it("shows the line to add for each shell in its help, with the app's own names", async () => {
 		const app = new Crust("mycli", { version: "1.0.0" })
-			.extend(help(), completion({ command: "shell-completion" }))
+			.extend(help(), completion({ commandName: "shell-completion" }))
 			.action(() => {});
 		const { stdout } = await captureExecute(app, ["shell-completion", "--help"]);
 		expect(stdout).toContain(
@@ -248,7 +248,7 @@ describe("completion", () => {
 describe("completion build hook", () => {
 	it("names the configured command in each regenerate hint", async () => {
 		const { files } = await runBuildHooks(
-			new Crust("mycli", { version: "1.0.0" }).extend(completion({ command: "completions" })),
+			new Crust("mycli", { version: "1.0.0" }).extend(completion({ commandName: "completions" })),
 		);
 
 		const [bash, zsh, fish, powershell] = files.values();

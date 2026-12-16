@@ -474,7 +474,7 @@ describe("telemetry", () => {
 
 	const analyticsApp = (send = recorder()) =>
 		new Crust("acme")
-			.extend(telemetry({ env: ENV, enabled: "opt-out", send, command: "analytics" }), json())
+			.extend(telemetry({ env: ENV, enabled: "opt-out", send, commandName: "analytics" }), json())
 			.add(deploy);
 
 	describe("the telemetry command", () => {
@@ -673,7 +673,7 @@ describe("telemetry", () => {
 		it("still reports an app's own command named telemetry once the Extension's is renamed", async () => {
 			const send = recorder();
 			const app = new Crust("acme")
-				.extend(telemetry({ env: ENV, enabled: "opt-out", send, command: "analytics" }))
+				.extend(telemetry({ env: ENV, enabled: "opt-out", send, commandName: "analytics" }))
 				.add(defineCommand("telemetry", (cmd) => cmd.action(() => {})));
 			await captureExecute(app, ["analytics"]);
 			await captureExecute(app, ["telemetry"]);

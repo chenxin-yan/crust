@@ -7,7 +7,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension, ExtensionContext } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
-import type { CommandDefinition } from "../command/crust.ts";
+import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import { formatDescription } from "../command/documentation.ts";
 import { bindDefaults } from "../command/input-binding.ts";
 import { CrustError } from "../errors.ts";
@@ -107,7 +107,7 @@ export type ConfigEntry<S extends ConfigSettings> = {
 	};
 }[keyof S & string];
 
-/** The `config` command that {@link defineConfigWithCommand} adds. */
+/** The `config` command that {@link configCommand} adds. */
 export type ConfigCommandDefinition = CommandDefinition<"config">;
 
 /** The names of the files of {@link defineConfig}, without their extension. */
@@ -126,6 +126,8 @@ export interface ConfigOptions<
 > {
 	/** The app's name: the user's file is in its configuration directory, `configDir(name)`. */
 	readonly name: string;
+	/** Pass {@link configCommand} to add `config get`, `set`, `unset` and `list`. */
+	readonly command?: ConfigCommand | undefined;
 	/**
 	 * Settings only the user's own file may hold: anything a repository must not choose, such as
 	 * what the app runs as a command. Each is the definition of a string, number, integer or
@@ -387,7 +389,7 @@ function shown(value: unknown, separator: string): string {
 	return Array.isArray(value) ? value.join(separator) : String(value);
 }
 
-type ConfigFactory<Commands extends ReadonlyArray<ConfigCommandDefinition>> = <
+type ConfigFactory<Commands extends [] | readonly [ConfigCommandDefinition]> = <
 	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
 	const U extends ConfigSettings | undefined = NoKeys,
 	const P extends ConfigSettings | undefined = NoKeys,
@@ -397,7 +399,7 @@ type ConfigFactory<Commands extends ReadonlyArray<ConfigCommandDefinition>> = <
 		readonly user?: CheckedSettings<U> | undefined;
 		readonly project?: CheckedSettings<P> | undefined;
 		readonly both?: CheckedSettings<B> | undefined;
-	},
+	} & (Commands extends [] ? unknown : { readonly command: ConfigCommand }),
 	// A setting is in one group. Said by the result, not by a brand on `options`: a type there that
 	// names two groups stops TypeScript inferring a group that holds a `parse` function.
 ) => [InTwoGroups<Group<U>, Group<P>, Group<B>>] extends [never]
@@ -410,25 +412,18 @@ type ConfigFactory<Commands extends ReadonlyArray<ConfigCommandDefinition>> = <
 	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> };
 
 /**
- * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files? })`.
+ * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files?, command? })`.
  * The group says which file may hold a setting: the user's own, the project's, or both. A command
  * takes a setting as a flag with `config.flag(key)`, and `config.extension` binds the files' value
  * into it when the run gives none, so the action reads the final value from `flags`: argv or
  * input, then the flag's `env`, then the project file, then the user's file, then `default`.
  * `get`, `list` and `set` read and save settings from anywhere.
  */
-export const defineConfig: ConfigFactory<[]> = (options) => createConfig(options);
+export const defineConfig: ConfigFactory<readonly [ConfigCommandDefinition]> & ConfigFactory<[]> =
+	createConfig;
 
-/** Like {@link defineConfig}, with `config get`, `set`, `unset` and `list` on its Extension. */
-export const defineConfigWithCommand: ConfigFactory<readonly [ConfigCommandDefinition]> = (
-	options,
-) => createConfig(options, configCommand);
-
-function createConfig(
-	options: ConfigOptions<ConfigSettings, ConfigSettings, ConfigSettings>,
-	command?: typeof configCommand,
-) {
-	const { name, format } = options;
+function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, ConfigSettings>) {
+	const { name, format, command } = options;
 	// Copied: which file may hold a setting must not change after the definition.
 	const groups: Record<"user" | "project" | "both", ConfigSettings> = {
 		user: { ...options.user },
@@ -795,7 +790,7 @@ function createConfig(
 		},
 		extension: command
 			? extension.add(
-					command({
+					command[createCommand]({
 						keys,
 						settings,
 						settingOf,
@@ -822,7 +817,19 @@ function createConfig(
 	return Object.freeze(config) as never;
 }
 
-function configCommand({
+const createCommand: unique symbol = /* @__PURE__ */ Symbol("crust.configCommand");
+
+/** The built-in command contribution accepted by {@link defineConfig}. */
+export interface ConfigCommand {
+	readonly [createCommand]: typeof createConfigCommand;
+}
+
+/** Pass as `command` to {@link defineConfig} to let users inspect and change settings. */
+export const configCommand: ConfigCommand = /* @__PURE__ */ (() => ({
+	[createCommand]: createConfigCommand,
+}))();
+
+function createConfigCommand({
 	keys,
 	settings,
 	settingOf,
@@ -844,7 +851,7 @@ function configCommand({
 	filesOnce: (warn: (line: string) => void) => () => Promise<Array<ConfigFile>>;
 	width: number;
 	save: (values: FileValues, toProject: boolean) => Promise<string>;
-}) {
+}): AnyCommandDefinition & { readonly name: "config" } {
 	const key = {
 		name: "key",
 		type: "string",

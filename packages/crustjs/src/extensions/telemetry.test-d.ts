@@ -68,16 +68,16 @@ async function _telemetryDefaultCommand() {
 	void runApp(app, ["deploy"], { flags: { forse: true } });
 	void runApp(
 		host().extend(
-			telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: undefined }),
+			telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName: undefined }),
 		),
 		["telemetry"],
 	);
 }
 
-// A literal `command` renames it without opening the tree.
+// A literal `commandName` renames it without opening the tree.
 function _telemetryLiteralCommand() {
 	const app = host().extend(
-		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: "analytics" }),
+		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName: "analytics" }),
 	);
 	void runApp(app, ["analytics", "disable"]);
 	// @ts-expect-error -- the default name is gone once renamed
@@ -87,21 +87,26 @@ function _telemetryLiteralCommand() {
 }
 
 // A name only known at runtime cannot be keyed statically, so the tree stays open.
-function _telemetryDynamicCommand(command: string, options: { command?: "analytics" }) {
+function _telemetryDynamicCommand(commandName: string, options: { commandName?: "analytics" }) {
 	const app = host().extend(
-		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command }),
+		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName }),
 	);
-	void runApp(app, [command]);
+	void runApp(app, [commandName]);
 	void runApp(app, ["deploy"], { flags: { force: true } });
 	// Its command list is Extension's open default, `ReadonlyArray<AnyCommandDefinition>`:
 	// erased definitions with a `string` name and no `.as()`.
-	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command });
+	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName });
 	type _DynamicCommands = Expect<Equal<typeof dynamic, Extension<NoKeys, [], NoKeys>>>;
 	// An optional literal may be absent at runtime, so the tree stays open too.
 	void runApp(
 		host().extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options })),
 		["telemetry"],
 	);
-	// @ts-expect-error -- the command is a name, not a path
-	telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, command: ["admin", "telemetry"] });
+	telemetry({
+		env: "ACME_TELEMETRY",
+		enabled: "opt-out",
+		send,
+		// @ts-expect-error -- the command is a name, not a path
+		commandName: ["admin", "telemetry"],
+	});
 }

@@ -27,7 +27,7 @@ export function renamed(send: TelemetryOptions["send"]) {
 	//#region command
 	// `acme analytics`, `acme analytics enable`, `acme analytics disable`
 	const cli = new Crust("acme").extend(
-		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-in", send, command: "analytics" }),
+		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-in", send, commandName: "analytics" }),
 	);
 	//#endregion
 	return cli;

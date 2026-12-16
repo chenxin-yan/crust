@@ -25,7 +25,7 @@ import {
 	readSkillFrontmatter,
 } from "./source.ts";
 import type { PackagedSkill } from "./source.ts";
-import type { SkillOptions } from "./types.ts";
+import type { SkillsOptions } from "./types.ts";
 
 const DEFAULT_SKILL_COMMAND_NAME = "skills";
 const SKILLS_SECTION_TITLE = "Agent skills";
@@ -100,7 +100,7 @@ function formatSkillDocumentation(
  * installed, so it must not reach a man page or any other build artifact.
  */
 function plannedSkills(
-	options: SkillOptions,
+	options: SkillsOptions,
 	snapshot: CommandSnapshot,
 ): ReadonlyArray<DocumentedSkill> {
 	const { realpathSync, statSync } = process.getBuiltinModule("node:fs");
@@ -188,30 +188,30 @@ type SkillCommands<Command extends string> = string extends Command
 	: readonly [SkillCommandDefinition<Command>];
 
 /**
- * The `skills()` factory's signature: a `command` that is always present flows into the host's
+ * The `skills()` factory's signature: a `commandName` that is always present flows into the host's
  * command tree, an absent one is `skills`, and a possibly absent one stays open.
  */
-export interface SkillExtension {
+export interface SkillsExtension {
 	<const Command extends string>(
-		options: SkillOptions & { command: Command },
+		options: SkillsOptions & { commandName: Command },
 	): Extension<NoKeys, [], NoKeys, SkillCommands<Command>>;
 	(
-		options: SkillOptions & { command?: undefined },
+		options?: SkillsOptions & { commandName?: undefined },
 	): Extension<NoKeys, [], NoKeys, readonly [SkillCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: SkillOptions): Extension<NoKeys, [], NoKeys>;
+	(options?: SkillsOptions): Extension<NoKeys, [], NoKeys>;
 	readonly id: string;
 }
 
 const skillFactory: ExtensionFactory<
-	[options: SkillOptions],
+	[options?: SkillsOptions],
 	NoKeys,
 	[],
 	NoKeys,
 	readonly [SkillCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
-	defineExtension(SKILLS).factory((extension, options) => {
-		const commandName = options.command ?? DEFAULT_SKILL_COMMAND_NAME;
+	defineExtension(SKILLS).factory((extension, options = {}) => {
+		const commandName = options.commandName ?? DEFAULT_SKILL_COMMAND_NAME;
 		const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
 		const runtime = extension.add(buildSkillCommand(commandName, options)).preRun((context) => {
 			if (context.commandPath[1] === commandName || options.autoUpdate === false) {
@@ -263,8 +263,8 @@ const skillFactory: ExtensionFactory<
 					.build((context) => buildSkillFiles(authored, context));
 	}))();
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
-const skillsExtension = skillFactory as SkillExtension;
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "skills"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+const skillsExtension = skillFactory as SkillsExtension;
 // Exported under its public name without a module binding, which local `skills` lists would shadow.
 export { skillsExtension as skills };
 
@@ -283,7 +283,7 @@ const SCOPE = {
 } as const;
 const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
-function buildSkillCommand(commandName: string, options: SkillOptions) {
+function buildSkillCommand(commandName: string, options: SkillsOptions) {
 	return defineCommand(
 		commandName,
 		{ description: "Manage agent skill installations" },

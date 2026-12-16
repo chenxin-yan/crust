@@ -16,7 +16,7 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` binds settings to flags. Use `defineConfigWithCommand()` instead to also give users the [`config` command](#the-config-command). Both take `{ name, user?, project?, both?, format?, files? }` and return:
+`defineConfig()` binds settings to flags. To add the [`config` command](#the-config-command), import `configCommand` from `crustjs/config` and pass `command: configCommand`. `defineConfig()` takes `{ name, user?, project?, both?, format?, files?, command? }` and returns:
 
 - `flag(key)`: the flag definition for a setting, to put in a command's `.flags({...})`.
 - `extension`: binds the files' values into those flags (`.extend(config.extension)`).
@@ -148,7 +148,7 @@ Error: Missing required flag "--org". You can also:
 
 ## The `config` command
 
-With `defineConfigWithCommand()`, `.extend(config.extension)` adds `config get`, `set`, `unset` and `list`:
+With `command: configCommand`, `.extend(config.extension)` adds `config get`, `set`, `unset` and `list`:
 
 ```sh
 $ acme config set org acme-corp
@@ -178,7 +178,7 @@ Removed org from /home/me/.config/acme/config.json
 - `list` shows the `both` settings first, then `user`, then `project`.
 - `get` prints nothing for a setting with no value, and a list one item per line.
 - Typed `run()` does not know the subcommands of `config`: run them through argv, as with `captureExecute(app, ["config", "list"])`.
-- With `defineConfig()`, the built-in command stays out of the bundle. Write your own commands with `get()`, `list()` and `set()`.
+- Without `command: configCommand`, the built-in command stays out of the bundle. Write your own commands with `get()`, `list()` and `set()`.
 
 ## Run in another folder
 

@@ -58,7 +58,7 @@ export interface CompletionOptions {
 	 *
 	 * @default "completion"
 	 */
-	command?: string | undefined;
+	commandName?: string | undefined;
 	/**
 	 * Free-form version string embedded in generated script headers. The
 	 * walker does not parse it.
@@ -129,19 +129,19 @@ type CompletionCommands<Name extends string> = string extends Name
 	: readonly [CompletionCommandDefinition<Name>, CompleteCommandDefinition];
 
 /**
- * {@link completion}'s signature: a `command` that is always present flows into the host's
+ * {@link completion}'s signature: a `commandName` that is always present flows into the host's
  * command tree, an absent one is `completion`, and a possibly absent one stays open. Each
  * shape has a variant for an explicit `version`; without one the root needs a `version`.
  */
 export interface CompletionExtension {
 	<const Name extends string>(
-		options: CompletionOptions & { command: Name; version: string },
+		options: CompletionOptions & { commandName: Name; version: string },
 	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>>;
 	<const Name extends string>(
-		options: CompletionOptions & { command: Name },
+		options: CompletionOptions & { commandName: Name },
 	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>, "version">;
 	(
-		options: CompletionOptions & { command?: undefined; version: string },
+		options: CompletionOptions & { commandName?: undefined; version: string },
 	): Extension<
 		NoKeys,
 		[],
@@ -149,7 +149,7 @@ export interface CompletionExtension {
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition]
 	>;
 	(
-		options?: CompletionOptions & { command?: undefined },
+		options?: CompletionOptions & { commandName?: undefined },
 	): Extension<
 		NoKeys,
 		[],
@@ -260,7 +260,7 @@ const completionFactory: ExtensionFactory<
 				: { args: { complete: validateCompleteArg }, flags: { complete: validateCompleteFlag } },
 		)
 		.factory((extension, options = {}) => {
-			const subcommandName = options.command ?? "completion";
+			const subcommandName = options.commandName ?? "completion";
 
 			const completionCommand = defineCommand(
 				subcommandName,
@@ -369,5 +369,5 @@ const completionFactory: ExtensionFactory<
  * writes all four scripts, as the build hook does under `completions/`. Scripts use the
  * final command tree and call `__complete` only for dynamic or non-literal choices.
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "completion"` and reads root `version` metadata only without `options.version`, as the literal and default overloads state; the dynamic-name overloads leave the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "completion"` and reads root `version` metadata only without `options.version`, as the literal and default overloads state; the dynamic-name overloads leave the commands open.
 export const completion = completionFactory as CompletionExtension;

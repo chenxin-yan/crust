@@ -25,7 +25,7 @@ function _typecheckContributesNoCommands() {
 	type _none = Expect<Equal<Commands, []>>;
 
 	// @ts-expect-error -- the options of the command and of link repair belong to `skills()`
-	skillFiles({ command: "agents" });
+	skillFiles({ commandName: "agents" });
 	// @ts-expect-error -- as above
 	skillFiles({ autoUpdate: false });
 }

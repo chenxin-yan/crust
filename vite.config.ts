@@ -121,6 +121,10 @@ export default defineConfig({
 				},
 			},
 			{
+				files: ["packages/crustjs/src/{extensions,config,completion,skills}/**"],
+				rules: { "crust/command-options": "error" },
+			},
+			{
 				// The build tool, the scaffolders and the test helpers run outside a built CLI.
 				files: [
 					"packages/crust/**",
@@ -162,6 +166,7 @@ export default defineConfig({
 					"eslint/no-restricted-imports": "off",
 					"crust/droppable-build-marker": "off",
 					"crust/no-process-is-tty": "off",
+					"crust/command-options": "off",
 					"crust/no-other-extension-id": "off",
 					"crust/no-other-extension-import": "off",
 				},

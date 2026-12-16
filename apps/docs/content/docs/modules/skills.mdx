@@ -43,7 +43,7 @@ Use `writeSkillsFromSnapshot()` when a prepared Command Snapshot is available. O
 
 The Extension registers `my-cli skills` with `install`, `uninstall`, and `repair` subcommands. Bare `my-cli skills` links nothing: like [any command group](/docs/guide/commands#how-a-command-line-is-routed), it prints its help when [`help()`](/docs/modules/extensions/help) is registered, and otherwise fails with `Missing command. Available: install, uninstall, repair` and exit code `2`.
 
-- A custom `command` name replaces the default command. Pass it as a string literal so `run()` keeps type-checking command paths and flags; a `command` typed as `string` leaves the command tree unchecked.
+- `commandName` replaces the default command name. Pass it as a string literal so `run()` keeps type-checking command paths and flags; a `commandName` typed as `string` leaves the command tree unchecked.
 - A command name that collides with an app command fails with a `DEFINITION` error when the app prepares.
 - It adds an `Agent skills` section to the root command's documentation, such as help and man pages, listing each packaged skill and its source directory. It uses `except: [skills]`, so generated skills leave it out. During `crust build`, the section lists the skills the build hook is about to write, by name and description without a source directory, so man pages list them whatever the `.extend()` order and carry no path from the build machine.
 
@@ -68,19 +68,19 @@ Each flag answers its prompt, and whatever is left is asked: `--skill <name>` (r
 - **Uninstall removes selected links.** It lists the skills linked at the chosen scope, with nothing preselected, and removes the shared link and every owned agent link of the selected ones. `--all` or `--skill` skips the prompt.
 - **Repair** re-points the shared link to this copy, then every owned agent link that does not lead to it. It prompts for scope when neither `--scope` nor `defaultScope` is set, and otherwise skips skill, agent, and overwrite prompts.
 
-<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
 ## Ship skill files only
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` adds the build hook of `skills({})` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries neither the renderer nor the code that manages links.
+`skillFiles()` adds the build hook of `skills()` and nothing else: `crust build` writes the generated skill and authored `extras` under `skills/`, and the CLI gets no `skills` command, no link repair before commands, and no `Agent skills` section. A bundle that `crust build` produces carries neither the renderer nor the code that manages links.
 
-Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills({})`, the CLI would offer to write links there and would repair them before commands.
+Choose it when something other than the CLI owns the links into agent directories, such as a package manager that links `skills/<name>` from the files it installed (Nix with Home Manager, for example). With `skills()`, the CLI would offer to write links there and would repair them before commands.
 
-- It takes the `extras`, `name`, `description`, and `generated` options of [`skills({})`](#enable-discovery-and-installation), with the same meaning.
-- The files are the ones `skills({})` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
-- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two: the later registration replaces the earlier one whole, so `skills({})` after `skillFiles()` ignores the options given to `skillFiles()`, and `skillFiles()` after `skills({})` removes the command, link repair, and help section.
+- It takes the `extras`, `name`, `description`, and `generated` options of [`skills()`](#enable-discovery-and-installation), with the same meaning.
+- The files are the ones `skills()` writes, [artifacts](/docs/modules/crust#extension-artifacts) owned by `crust:skills` and shipped beside the CLI. The generated skill documents the application's commands, so it has no `skills` command to list.
+- `skillFiles` has the id of `skills`: `only: [skillFiles]` limits a [command section](#command-sections) to the skills renderer. Register one of the two: the later registration replaces the earlier one whole, so `skills()` after `skillFiles()` ignores the options given to `skillFiles()`, and `skillFiles()` after `skills()` removes the command, link repair, and help section.
 
 ## Link lifecycle and ownership
 

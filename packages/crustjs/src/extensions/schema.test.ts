@@ -386,7 +386,7 @@ describe("schema", () => {
 
 	it("takes another command name, leaving the app's own schema command alone", async () => {
 		const app = new Crust("mycli")
-			.extend(schema({ command: "describe" }))
+			.extend(schema({ commandName: "describe" }))
 			.add(defineCommand("schema", (cmd) => cmd.action(({ stdout }) => stdout("own"))));
 
 		expect((await captureExecute(app, ["schema"])).stdout).toBe("own\n");
