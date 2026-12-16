@@ -80,6 +80,10 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 						ctx.stderr.write(chunk);
 					}
 				};
+				const writeRecord = (data: unknown) => {
+					ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
+					lineEnded = true;
+				};
 				return {
 					text: diagnostic,
 					diag: diagnostic,
@@ -104,18 +108,11 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 						if (streaming && !ended) {
 							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							// Start the error JSON on its own line after a partial write.
-							ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
+							writeRecord(data);
 						}
 					},
 					// Always stderr, even while streaming, so stdout keeps exactly one final line.
-					cleanup: (error) =>
-						ctx.stderr(
-							JSON.stringify({
-								type: "cleanup",
-								error: errorData(error),
-							}),
-						),
+					cleanup: (error) => writeRecord({ type: "cleanup", error: errorData(error) }),
 				};
 			}),
 	))();

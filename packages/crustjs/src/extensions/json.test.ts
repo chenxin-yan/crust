@@ -450,25 +450,31 @@ describe("json", () => {
 		});
 	});
 
-	it("keeps the action's error JSON and writes one cleanup line per failed disposal", async () => {
+	it.each([
+		["error", new Error("boom"), ['{"message":"boom"}'], 1],
+		["cancellation", new DOMException("stop", "AbortError"), [], 130],
+	])("writes one cleanup line per disposal failure after %s", async (_, error, lines, exitCode) => {
 		const app = new Crust("app")
 			.extend(json())
 			.provide(disposeFails(), cacheFails())
-			.action(async ({ ctx }) => {
+			.result(anything)
+			.action(async ({ ctx, stdout }) => {
 				await ctx.resource;
 				await ctx.cache;
-				throw new Error("boom");
+				stdout.write("partial");
+				throw error;
 			});
 
 		expect(await captureExecute(app, ["--json"])).toEqual({
 			stdout: "",
 			stderr: [
-				'{"message":"boom"}',
+				"partial",
+				...lines,
 				'{"type":"cleanup","error":{"message":"dispose"}}',
 				'{"type":"cleanup","error":{"code":"PARSE","message":"cache close failed"}}',
 				"",
 			].join("\n"),
-			exitCode: 1,
+			exitCode,
 		});
 	});
 
