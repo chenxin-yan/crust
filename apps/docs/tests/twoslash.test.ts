@@ -24,8 +24,9 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		// Exact hover types a reader should learn, keyed by snippet then hovered token. Not every
 		// selection is listed; count parity below keeps the rest honest.
 		const EXPECTED_HOVERS = {
-			"examples/landing/size.ts": { file: "file: string" },
+			"examples/landing/greet.ts": { args: "args: { name: string; }", flags: "flags: { help: boolean | undefined; llms: boolean | undefined; shout: boolean | undefined; }" },
 			"examples/landing/inputs.ts": { to: "to: string" },
+			"../../examples/landing/size.ts": { file: "file: string" },
 			"../../../examples/guide/arguments-defaults.ts": { format: "const format: string", label: "const label: string | undefined" },
 			"../../../examples/guide/arguments-variadic.ts": { files: "const files: string[]" },
 			"../../../examples/guide/arguments-choices.ts": { runtime: 'const runtime: "bun" | "node" | undefined' },
@@ -93,6 +94,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		let plain = 0;
 		let annotated = 0;
 		const pages = [
+			"content/docs/index.mdx",
 			...readdirSync("content/docs/guide").filter(file => file.endsWith(".mdx")).map(file => "content/docs/guide/" + file),
 			"content/docs/modules/env.mdx",
 			"content/docs/modules/config.mdx",

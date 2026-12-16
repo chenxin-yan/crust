@@ -4,7 +4,7 @@
  * showcase render them by key. The `.ts` files are type-checked with the site.
  */
 export const SNIPPET_SOURCES = {
-	size: { file: "examples/landing/size.ts", lang: "typescript" },
+	greet: { file: "examples/landing/greet.ts", lang: "typescript" },
 	app: { file: "examples/landing/app.ts", lang: "typescript" },
 	typed: { file: "examples/landing/inputs.ts", lang: "typescript" },
 	schema: { file: "examples/landing/schema.ts", lang: "typescript" },
