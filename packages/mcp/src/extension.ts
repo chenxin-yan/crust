@@ -5,9 +5,8 @@ import { runCommand, declareOutput, defineCommand, defineExtension } from "crust
 import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "crustjs";
 
 import { serveFromSnapshot } from "./server.ts";
-import type { McpServerOptions } from "./server.ts";
 import { MCP_COMMAND_NAME } from "./tools.ts";
-import type { McpToolAnnotations } from "./tools.ts";
+import type { McpToolAnnotations, McpToolsOptions } from "./tools.ts";
 
 declare module "crustjs" {
 	interface CommandExtras {
@@ -22,7 +21,7 @@ declare module "crustjs" {
 export const MCP_CLIENTS = ["claude", "cursor", "vscode"] as const;
 export type McpClient = (typeof MCP_CLIENTS)[number];
 
-export interface McpExtensionOptions extends McpServerOptions {
+export interface McpExtensionOptions extends McpToolsOptions {
 	/** Explicit client launch, including `mcp`; use for custom runtime setup. */
 	readonly launch?: McpLaunch | undefined;
 }

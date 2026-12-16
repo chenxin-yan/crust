@@ -186,7 +186,6 @@ Crust doesn't detect agents or add a global `--no-input`: prompts and [`confirma
 
 - **Schemas and progress:** each tool reuses the command's `--input` schema, `.output()` schema, and generator events (as progress notifications); flags with `env` bindings stay optional so secrets can come from server configuration.
 - **Per-command control:** use the [`mcp` key](/docs/modules/mcp#the-mcp-key) to hide a command (`mcp: false`) or attach tool annotations such as `readOnlyHint`; Extension commands are excluded unless listed in `include`.
-- **Large CLIs:** [`discovery: "progressive"`](/docs/modules/mcp#discovery) exposes three meta-tools (`search_tools`, `get_tool_details`, `call_tool`) instead of listing every command up front.
 
 See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
 

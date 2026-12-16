@@ -19,7 +19,7 @@ import {
 import { defined } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";
-import type { McpServerOptions } from "./server.ts";
+import type { McpToolsOptions } from "./tools.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 /** A client connected to `app`'s server, and the server's end of the transport. */
-async function connectPair(app: AnyCrust, options: McpServerOptions = {}) {
+async function connectPair(app: AnyCrust, options: McpToolsOptions = {}) {
 	const server = await createMcpServer(app, options);
 	const client = new Client({ name: "test-client", version: "0.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -41,7 +41,7 @@ async function connectPair(app: AnyCrust, options: McpServerOptions = {}) {
 	return { client, serverTransport };
 }
 
-async function connect(app: AnyCrust, options: McpServerOptions = {}) {
+async function connect(app: AnyCrust, options: McpToolsOptions = {}) {
 	return (await connectPair(app, options)).client;
 }
 
@@ -135,6 +135,21 @@ describe("createMcpServer", () => {
 		});
 	});
 
+	it("lists a large catalog in stable order and calls the last tool directly", async () => {
+		const names = Array.from({ length: 300 }, (_, i) => `project_${i}`);
+		const app = new Crust("cli")
+			.extend(mcp())
+			.add(...names.map((name) => defineCommand(name, (c) => c.action(() => name))))
+			.add(defineCommand("login", { mcp: false }, (c) => c.action(() => "signed in")));
+		const client = await connect(app);
+		const list = async () => (await client.listTools()).tools.map((tool) => tool.name);
+		expect(await list()).toEqual(names);
+		const last = defined(names.at(-1), "the last command");
+		expect((await client.callTool({ name: last })).structuredContent).toEqual({ result: last });
+		await expect(client.callTool({ name: "login" })).rejects.toThrow("Tool login not found");
+		expect(await list()).toEqual(names);
+	});
+
 	it("lists a command's mcp hints as its annotations and leaves mcp: false commands out", async () => {
 		const app = new Crust("cli")
 			.extend(mcp())
@@ -150,6 +165,24 @@ describe("createMcpServer", () => {
 			["status", { readOnlyHint: true, openWorldHint: false }],
 		]);
 		await expect(client.callTool({ name: "login" })).rejects.toThrow("Tool login not found");
+	});
+
+	it("rejects null arguments without running the command", async () => {
+		let ran = false;
+		const app = new Crust("cli").add(
+			defineCommand("probe", (c) =>
+				c.action(() => {
+					ran = true;
+					return { executed: true };
+				}),
+			),
+		);
+		const client = await connect(app);
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes null arguments, as a client that ignores the schema does; the SDK's types forbid null.
+		await expect(client.callTool({ name: "probe", arguments: null as never })).rejects.toThrow(
+			"Invalid tools/call request",
+		);
+		expect(ran).toBe(false);
 	});
 
 	it("runs typed input, converting url fields", async () => {
@@ -730,134 +763,6 @@ describe("OpenAPI commands", () => {
 
 		expect(result.isError).toBe(true);
 		expect(JSON.stringify(result)).toContain("PARSE: api preview: --body reads no file or stdin");
-	});
-});
-
-describe('discovery: "progressive"', () => {
-	const progressive = { discovery: "progressive" } as const;
-
-	it("lists only search_tools, get_tool_details and call_tool", async () => {
-		const client = await connect(fixture, progressive);
-		const { tools } = await client.listTools();
-		expect(tools.map((tool) => tool.name)).toEqual([
-			"search_tools",
-			"get_tool_details",
-			"call_tool",
-		]);
-		expect(tools.every((tool) => tool.outputSchema === undefined)).toBe(true);
-		await expect(client.callTool({ name: "echo", arguments: { word: "a" } })).rejects.toThrow(
-			"Tool echo not found",
-		);
-	});
-
-	it("searches the tool manifest, best first, up to the limit", async () => {
-		const client = await connect(fixture, progressive);
-		const search = async (args: JsonObject) =>
-			(await client.callTool({ name: "search_tools", arguments: args })).structuredContent;
-		expect(await search({ query: "echo the input" })).toEqual({
-			result: [{ name: "echo", description: "Echo input" }],
-		});
-		expect(await search({ query: "slow date fail", limit: 2 })).toEqual({
-			result: [{ name: "date" }, { name: "fail" }],
-		});
-		// Hidden and Extension commands are no tools, so search never finds them.
-		expect(await search({ query: "secret extra" })).toEqual({ result: [] });
-		const included = await connect(fixture, { ...progressive, include: [["extra"]] });
-		expect(
-			(await included.callTool({ name: "search_tools", arguments: { query: "extra" } }))
-				.structuredContent,
-		).toEqual({ result: [{ name: "extra", description: "From an Extension" }] });
-	});
-
-	it("details a tool as tools/list would list it", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("count", { description: "Count" }, (c) =>
-				c
-					.args({ name: "what", type: "string" })
-					.output(jsonSchemaOutput({ type: "number" }))
-					.action(() => 2),
-			),
-		);
-		const [listed] = (await (await connect(app)).listTools()).tools;
-		const client = await connect(app, progressive);
-		const details = await client.callTool({
-			name: "get_tool_details",
-			arguments: { name: "count" },
-		});
-		expect(details.structuredContent).toEqual(listed);
-		expect(listed?.outputSchema).toMatchObject({ properties: { result: { type: "number" } } });
-	});
-
-	it("calls a tool as tools/call would, progress included", async () => {
-		const direct = await connect(fixture);
-		const client = await connect(fixture, progressive);
-		for (const [name, args] of [
-			["echo", { word: "ab", times: 2, origin: "https://example.com/" }],
-			["echo", {}],
-			["fail", undefined],
-			["print", undefined],
-		] as const) {
-			expect(
-				await client.callTool({ name: "call_tool", arguments: { name, arguments: args } }),
-			).toEqual(await direct.callTool({ name, arguments: args }));
-		}
-		const app = new Crust("cli").add(
-			defineCommand("sync", (c) =>
-				c.action(async function* () {
-					yield "fetching";
-					return { synced: 1 };
-				}),
-			),
-		);
-		const progress: Array<unknown> = [];
-		const result = await (
-			await connect(app, progressive)
-		).callTool(
-			{ name: "call_tool", arguments: { name: "sync" } },
-			{ onprogress: (notification) => progress.push(notification) },
-		);
-		expect(result.structuredContent).toEqual({ synced: 1 });
-		expect(progress).toEqual([{ progress: 1, message: "fetching" }]);
-	});
-
-	it("rejects null arguments without running the command, as tools/call does", async () => {
-		let ran = false;
-		const app = new Crust("cli").add(
-			defineCommand("probe", (c) =>
-				c.action(() => {
-					ran = true;
-					return { executed: true };
-				}),
-			),
-		);
-		const direct = await connect(app);
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes null arguments, as a client that ignores the schema does; the SDK's types forbid null.
-		await expect(direct.callTool({ name: "probe", arguments: null as never })).rejects.toThrow(
-			"Invalid tools/call request",
-		);
-		const client = await connect(app, progressive);
-		await expect(
-			client.callTool({ name: "call_tool", arguments: { name: "probe", arguments: null } }),
-		).rejects.toThrow("call_tool: arguments must be an object");
-		expect(ran).toBe(false);
-	});
-
-	it("rejects unknown tools and malformed requests at the protocol level", async () => {
-		const client = await connect(fixture, progressive);
-		const call = (name: string, args: JsonObject) => client.callTool({ name, arguments: args });
-		await expect(call("call_tool", { name: "secret" })).rejects.toThrow("Tool secret not found");
-		await expect(call("call_tool", { name: "extra" })).rejects.toThrow("Tool extra not found");
-		await expect(call("get_tool_details", { name: "secret" })).rejects.toThrow(
-			"Tool secret not found",
-		);
-		await expect(call("call_tool", { name: "echo", arguments: ["ab"] })).rejects.toThrow(
-			"arguments must be an object",
-		);
-		await expect(call("search_tools", {})).rejects.toThrow("query must be a string");
-		await expect(call("search_tools", { query: "x", limit: 0 })).rejects.toThrow(
-			"limit must be an integer from 1 to 20",
-		);
-		await expect(call("get_tool_details", {})).rejects.toThrow("name must be a string");
 	});
 });
 

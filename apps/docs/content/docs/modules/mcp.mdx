@@ -84,19 +84,7 @@ Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSc
 
 ## Discovery
 
-By default `tools/list` returns every tool with its schemas. A CLI with hundreds of commands, such as one generated from an OpenAPI spec, fills the client's context with them before the first call. With `discovery: "progressive"`, `tools/list` returns three fixed tools over the same tool list instead:
-
-| Tool               | Arguments                                             | Result                                                                                                                                                                        |
-| ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_tools`     | `query` (a task in words), `limit?` (1–20, default 5) | `structuredContent` `{ "result": [{ name, description? }] }` (and raw pretty-printed JSON array in the text block): top matches for `query` without schemas                   |
-| `get_tool_details` | `name`                                                | The tool as direct `tools/list` would list it: `name`, `description` when it has one, `inputSchema`, and the `outputSchema` and `annotations` that listing advertises, if any |
-| `call_tool`        | `name`, `arguments?` (default `{}`)                   | The tool's own result, exactly as `tools/call` would return it, with [progress](#progress) for the request's token                                                            |
-
-<include lang="ts">../../../examples/modules/mcp.ts#discovery</include>
-
-The three tools are the same for the server's whole life; the protocol does not let a server add tools as a side effect of other requests. `mcp: false`, `include`, and the rules above still decide which tools exist, so `search_tools` never finds a hidden, `mcp: false`, or unincluded Extension command, and `call_tool` and `get_tool_details` answer such names with `InvalidParams`, as `tools/call` does. A missing `query` or `name`, a `limit` out of range, or `arguments` that are not an object are `InvalidParams` too. The three tools advertise no `outputSchema`.
-
-`search_tools` ranks tools by matching the words of `query` against each tool's command path, name, aliases, description, and argument and visible non-Extension flag names and descriptions.
+`tools/list` returns one tool per eligible command, each with its own name, schemas and annotations. Clients can search the catalog, load schemas on demand and apply approval rules to individual tools. Use `tools/call` with the tool's name to run it.
 
 ## Results
 
@@ -131,7 +119,7 @@ Without a token, no notifications are sent. Either way, the tool result is the a
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects, while `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport (for example in tests; connected directly, it speaks MCP 2025-11-25 and earlier). Both take `include` and `discovery` and reject if the tool list is invalid.
+For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects, while `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport (for example in tests; connected directly, it speaks MCP 2025-11-25 and earlier). Both take `include` and reject if the tool list is invalid.
 
 - The server uses the root command's name and `version` (or `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
 - Each tool call runs `run(app, path, input, { signal })` with isolated output capture and forwards generator events as [progress](#progress) when a progress token is present.
@@ -145,8 +133,6 @@ For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until t
 </Callout>
 
 Protocol frames also arrive on the process's stdin, which a tool call never reads: a command runs as a tool with an empty `stdin`, as under [`run()`](/docs/api/crust#runapp-path-input-options). A `-` value that reads all of stdin, such as [`crustjs/openapi`](/docs/modules/openapi)'s `--body -`, reads no input.
-
-<auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
 
