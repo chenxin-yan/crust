@@ -36,7 +36,7 @@ const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
 		},
 	);
 
-it("the landing command prints the file size as text or JSON without extra output", async () => {
+it("the docs overview command prints the file size as text or JSON without extra output", async () => {
 	const cli = fileURLToPath(new URL("../examples/landing/size.ts", import.meta.url));
 	const bytes = (await readFile(cli)).length;
 	for (const args of [[], ["--json"]]) {

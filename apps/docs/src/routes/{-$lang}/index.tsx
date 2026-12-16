@@ -187,7 +187,7 @@ function FurnaceHome() {
 								<span>TypeScript</span>
 							</div>
 							<div className="fn-code-body fn-shiki-container">
-								<Code code={HIGHLIGHTED.size} />
+								<Code code={HIGHLIGHTED.greet} />
 							</div>
 						</div>
 					</div>
