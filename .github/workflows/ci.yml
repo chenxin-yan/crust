@@ -58,6 +58,11 @@ jobs:
             source=${stem%.*}.mdx
             if [[ -f "$source" ]]; then cp "$source" "$page"; else rm -- "$page"; fi
           done
+          node --input-type=module <<'JS'
+          import { removeOrphanedMessages, writeSourceCatalog } from './translation-catalog.ts';
+          writeSourceCatalog();
+          removeOrphanedMessages('src/messages');
+          JS
           for dir in src/messages/*; do
             if [[ "$dir" != src/messages/en ]]; then cp src/messages/en/*.json "$dir/"; fi
           done

@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { removeOrphanedMessages } from "../translation-catalog";
 import { finalizePage, removeOrphanedPages } from "../translation-mdx";
 
 const docs = resolve(import.meta.dirname, "..");
@@ -18,6 +19,24 @@ it("removes generated pages only when their English source is gone", () => {
 		removeOrphanedPages(dir);
 		expect(new Set(globSync("*.mdx", { cwd: dir }))).toEqual(
 			new Set(["kept.ja.mdx", "kept.mdx", "other.name.mdx"]),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+it("prunes renamed message files without deleting the generated catalog or new translations", () => {
+	const dir = mkdtempSync(join(docs, "node_modules/.messages-"));
+	try {
+		for (const locale of ["en", "ja"]) {
+			mkdirSync(join(dir, locale));
+			writeFileSync(join(dir, locale, "catalog.json"), "{}");
+			writeFileSync(join(dir, locale, "new.json"), "{}");
+		}
+		writeFileSync(join(dir, "ja/old.json"), "{}");
+		removeOrphanedMessages(dir);
+		expect(new Set(globSync("*.json", { cwd: join(dir, "ja") }))).toEqual(
+			new Set(["catalog.json", "new.json"]),
 		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

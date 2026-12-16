@@ -97,6 +97,7 @@ jobs:
         env:
           GT_PROJECT_ID: ${{ secrets.GT_PROJECT_ID }}
           GT_API_KEY: ${{ secrets.GT_API_KEY }}
+          CRUST_GT_FORCE_DOWNLOAD: ${{ vars.CRUST_GT_FORCE_DOWNLOAD }}
 
   pack:
     if: needs.select-mode.outputs.mode == 'publish'

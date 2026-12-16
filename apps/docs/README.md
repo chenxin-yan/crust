@@ -26,11 +26,20 @@ Keep the CI key out of the dev server environment: GT's Vite plugin exposes `GT_
 
 Prerendered English pages stay unprefixed. For live HTML requests to `/` or `/docs/...` without a locale, GT checks the locale cookie and then `Accept-Language`. If it selects another supported language, the server issues a temporary, non-cacheable redirect to its prefixed URL before loading the page. Explicit locale paths and Markdown downloads do not negotiate.
 
-The [release workflow](../../.github/workflows/release.yml) runs General Translation (GT) when Changesets creates or refreshes the release PR on `main`. Docs-only changes update a pending release or wait for the next one. Review translations alongside package versions. Make corrections in English or GT: the next run rebuilds the release branch from `main`.
+The [release workflow](../../.github/workflows/release.yml) runs General Translation (GT) when Changesets creates or refreshes the release PR on `main`. Docs-only changes update a pending release or wait for the next one. Only release preparation needs `GT_PROJECT_ID` and `GT_API_KEY` and spends GT credits. It restores literal CLI examples, checks translated headings and removes translations of deleted pages and message files.
 
-- Before sync, CI uses English copies in disposable checkouts so old translations cannot reference removed examples, types or message keys. The release PR and the pre-publish checks use the generated files. A local build uses checked-in translations, which can be stale until sync.
-- Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without uploading. The English catalog is generated from sidebar labels and package descriptions; do not edit `src/messages/en/catalog.json`.
-- Only release preparation needs `GT_PROJECT_ID` and `GT_API_KEY` and spends GT credits. It restores literal CLI examples, checks translated headings and removes translations of deleted pages. If sync fails, fix the source or GT issue and rerun the failed release job. Publishing and deployment never run GT translation.
+### Before merging a release PR
+
+1. Wait for the **Release** run covering the latest English changes on `main` to finish. Check that the release branch contains those changes. If GT failed, fix the source or GT issue and rerun the failed job. Do not merge the previous release commit while a refresh is pending or failed.
+2. Review the generated files alongside the package versions. On the latest release PR commit, select [**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow) if prompted. Wait for **CI passed**, including **Docs build**, on that commit. The earlier checks on English copies do not validate the generated translations.
+
+Make corrections in English or GT, not on the release branch. For GT-only corrections, set the Actions repository variable `CRUST_GT_FORCE_DOWNLOAD` to `true` before refreshing the release PR. Leave it set until that release merges, then remove it. This downloads corrected translations even when the English source matches `gt-lock.json`; it does not force retranslation.
+
+### Checking English changes
+
+Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without uploading. The English catalog is generated from sidebar labels and package descriptions; do not edit `src/messages/en/catalog.json`.
+
+Local checks use the checked-in translations. A new English message key can cause missing-key errors in `src/lib/i18n.ts`, and old localized MDX can reference deleted examples or types. To check the English source in isolation, run the **Check English sources before translation** step from [CI](../../.github/workflows/ci.yml) in `apps/docs` in a **disposable checkout** before the validation commands below. It overwrites translated files. Release PR and pre-publish checks use the generated translations instead.
 
 ## Validation
 
