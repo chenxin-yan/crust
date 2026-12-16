@@ -46,7 +46,7 @@ import { extensionRuntimes } from "./extension-keys.ts";
 
 /**
  * How an invocation settled; `completed` carries the command's result: the awaited
- * `.output()` schema output when declared, otherwise the Command Action's awaited
+ * `.result()` schema output when declared, otherwise the Command Action's awaited
  * return value (`undefined` without an action). For an async generator action, the
  * result is its `return` value, and `completed` and `failed` carry the values it
  * yielded as `events` (`[]` when it yielded none); `events` is absent otherwise. `by` is the
@@ -354,7 +354,7 @@ export interface Renderer {
 	/** What the Command Action or a Context wrote to `stderr`, as `text` receives stdout's. Default: the invocation's stderr. */
 	diag: (chunk: string | Uint8Array) => void;
 	/**
-	 * The Command Action's awaited return value, after any `.output()` schema validated it, only
+	 * The Command Action's awaited return value, after any `.result()` schema validated it, only
 	 * when the invocation ran an action that completed; called before `postRun`. A throw becomes
 	 * the invocation's failure. Default: ignored.
 	 */
@@ -478,7 +478,7 @@ export interface ExtensionHooks<
 	/**
 	 * Runs after the invocation settles, in reverse `.extend()` order. This is the
 	 * `finally` slot for cleanup and post-run side effects. A `completed` outcome
-	 * carries the command's result as `result`: the awaited `.output()` schema output
+	 * carries the command's result as `result`: the awaited `.result()` schema output
 	 * when declared, otherwise the Command Action's awaited return value. After an async
 	 * generator action, `completed` and `failed` also carry its yielded values as `events`.
 	 */

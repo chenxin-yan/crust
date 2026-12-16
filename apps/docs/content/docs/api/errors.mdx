@@ -27,7 +27,7 @@ See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/cr
 | `VALIDATION`        | Required-value, exclusive-group, `requires`, or Standard Schema validation failed                          |
 | `COMMAND_NOT_FOUND` | An unknown command under the [routing rules](/docs/guide/commands#unknown-commands)                        |
 | `ENV`               | [`crustjs/env`](/docs/modules/env) variables were missing or invalid                                       |
-| `OUTPUT`            | A Command Action result failed its [`.output()`](/docs/api/crust#outputschema) schema                      |
+| `OUTPUT`            | A Command Action result failed its [`.result()`](/docs/api/crust#resultschema) schema                      |
 
 With `execute()`, a word that names no subcommand becomes an argument if the parent has a Command Action that declares arguments; otherwise the parent reports `COMMAND_NOT_FOUND`. Typed `run()` returns `COMMAND_NOT_FOUND` for any unknown path segment.
 
@@ -137,18 +137,18 @@ One `ENV` error aggregates every missing or invalid variable of a `defineEnv()` 
 
 <auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
 
-Every issue the `.output()` schema reports for one result is aggregated into one `OUTPUT` error. Issue paths are relative to the result, such as `items[0].id`, and are `""` for the result itself. An `OUTPUT` error is a bug in the command, not in its input.
+Every issue the `.result()` schema reports for one result is aggregated into one `OUTPUT` error. Issue paths are relative to the result, such as `items[0].id`, and are `""` for the result itself. An `OUTPUT` error is a bug in the command, not in its input.
 
 ## Propagation boundaries
 
-| Failure                                                                                                                                                         | `run()`                                | `execute()`                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Eager builder checks (direct inputs, sibling names/aliases)                                                                                                     | Throws at the builder call             | Throws at the builder call                                                                                                                   |
-| Deferred recipe, inherited-flag, or Context-demand checks                                                                                                       | `failed` outcome when encountered      | Rendered when encountered; exit `1`                                                                                                          |
-| Preparation                                                                                                                                                     | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
-| Routing, argv syntax, typed `run()` input binding                                                                                                               | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
-| Extension hooks before the action (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.output()` validation | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's non-zero integer `exitCode`) |
-| Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                    | `failed` outcome                       | Offered to `onError`, else only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                     |
+| Failure                                                                                                                                                                     | `run()`                                | `execute()`                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Eager builder checks (direct inputs, sibling names/aliases)                                                                                                                 | Throws at the builder call             | Throws at the builder call                                                                                                                   |
+| Deferred recipe, inherited-flag, or Context-demand checks                                                                                                                   | `failed` outcome when encountered      | Rendered when encountered; exit `1`                                                                                                          |
+| Preparation                                                                                                                                                                 | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
+| Routing, argv syntax, typed `run()` input binding                                                                                                                           | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
+| Extension hooks before the action (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()` validation, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's non-zero integer `exitCode`) |
+| Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                                | `failed` outcome                       | Offered to `onError`, else only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                     |
 
 For when each definition check runs, see [Definition checks](/docs/api/crust#definition-checks).
 
@@ -176,7 +176,7 @@ If cleanup fails after a failure was already rendered, Core passes it to the [re
 
 When `onError` runs:
 
-- Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, and `.output()` failures: before `postRun`, while Contexts are live.
+- Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, `.result()`, and `.print()` failures: before `postRun`, while Contexts are live.
 - `postRun` and disposal failures: after cleanup, when Context pulls reject.
 - Routing and argv syntax failures: with no Contexts, empty `args`, and in `flags` each flag the command line gave whose value converts, with source `argv`; no environment value or default applies. A malformed token gives nothing, and flags end at `--` or the first passthrough word. `command` is the routed command, or after an unknown command the last command routing matched.
 

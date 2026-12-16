@@ -28,7 +28,7 @@ import { Schema } from "effect";
 const Status = Schema.Struct({ port: Schema.Finite, state: Schema.Literals(["up", "down"]) });
 
 new Crust("status")
-	.output(standardSchema(Status))
+	.result(standardSchema(Status))
 	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 	.action(({ flags }) => ({ port: flags.port, state: "up" }));
 ```

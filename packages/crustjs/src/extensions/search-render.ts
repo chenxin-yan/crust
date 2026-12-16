@@ -2,7 +2,6 @@ import { padEnd, stringWidth } from "@crustjs/format";
 import { createSearchIndex } from "@crustjs/utils/search";
 
 import type { CrustCommandContext } from "../command/crust.ts";
-import { builtEntryName } from "../command/execute-invocation.ts";
 import { projectCatalog, readCatalog } from "./search-catalog.ts";
 import type { SearchMatch } from "./search.ts";
 
@@ -27,12 +26,6 @@ export function searchCommands(
 		const command = [bin, ...path].join(" ");
 		return description === null ? { command, hasAction } : { command, description, hasAction };
 	});
-}
-
-export function runSearch(context: CrustCommandContext, task: string): ReadonlyArray<SearchMatch> {
-	const matches = searchCommands(context, task, builtEntryName(context));
-	context.stdout(formatMatches(matches, task));
-	return matches;
 }
 
 /** One line per match: the command, padded to the widest, then its description on the same line. */

@@ -159,13 +159,13 @@ export interface CommandSnapshot {
 	readonly flags: Readonly<Record<string, FlagSnapshot>>;
 	/**
 	 * Draft 2020-12 JSON Schema of the action result, from the command's
-	 * `.output()` schema (`~standard.jsonSchema.output`). `undefined` without
-	 * `.output()` or when the schema cannot produce JSON Schema. Not frozen:
+	 * `.result()` schema (`~standard.jsonSchema.output`). `undefined` without
+	 * `.result()` or when the schema cannot produce JSON Schema. Not frozen:
 	 * treat it as immutable.
 	 */
 	readonly outputSchema?: Readonly<JsonObject> | undefined;
 	/**
-	 * `true` when the command declared `.output()`, whether or not its schema can produce
+	 * `true` when the command declared `.result()`, whether or not its schema can produce
 	 * {@link CommandSnapshot.outputSchema}; `undefined` otherwise.
 	 */
 	readonly output?: true | undefined;

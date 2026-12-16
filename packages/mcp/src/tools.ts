@@ -38,7 +38,7 @@ export interface McpTool {
 	readonly name: string;
 	readonly description?: string;
 	readonly inputSchema: McpToolInputSchema;
-	/** The command's `.output()` result in the shape of its `structuredContent`; see {@link toolsFromSnapshot}. */
+	/** The command's `.result()` result in the shape of its `structuredContent`; see {@link toolsFromSnapshot}. */
 	readonly outputSchema?: McpToolOutputSchema;
 	/** The command's `mcp` hints. */
 	readonly annotations?: McpToolAnnotations;
@@ -134,7 +134,7 @@ function toolOutputSchema(
  * `include` path is not a canonical command path. A command's `mcp` hints
  * become the tool's `annotations`.
  *
- * A command whose snapshot has an `outputSchema` (from `.output()`) gets an MCP
+ * A command whose snapshot has an `outputSchema` (from `.result()`) gets an MCP
  * `outputSchema` describing its `structuredContent`: object schemas as
  * themselves, schemas that exclude objects (e.g. `number`, `array`) wrapped as
  * `{ result }` (with `$schema` and `$defs` kept at the root). Schemas that may

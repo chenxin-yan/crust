@@ -45,7 +45,7 @@ A value with structure of its own, such as a request body, is a [`json` flag wit
 
 ## JSON output
 
-Print for people with `stdout(text)`, return the data, and declare [`.output()`](#output-schemas-and-end-to-end-types). [`json()`](/docs/modules/extensions/json) adds `--json`, which prints the action's return value as one line of JSON on stdout; see its [contract](/docs/modules/extensions/json#behavior) for printed text. Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let a caller skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
+Return data from `.action()` and use [`.print()`](/docs/api/crust#printprinter) for the human view. [`json()`](/docs/modules/extensions/json) adds `--json`, which prints the action's return value as one line of JSON on stdout; see its [contract](/docs/modules/extensions/json#behavior) for printed text. Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let a caller skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
 
 ```sh
 $ my-cli deploy staging --json
@@ -63,7 +63,7 @@ Next steps:                                              # stderr, see below
 
 ## Output schemas and end-to-end types
 
-Declare the result's shape with [`.output(schema)`](/docs/guide/values-and-validation#command-results):
+Declare the result's shape with [`.result(schema)`](/docs/guide/values-and-validation#command-results):
 
 <include lang="ts" meta='title="deploy.ts"'>
   ../../../examples/guide/agents.ts#deploy
@@ -81,7 +81,7 @@ Report progress as data by writing the action as an [async generator](/docs/guid
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-People see only what the action writes. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout that ends with one result or error line (because `status` doesn't declare `.output()`, its `stdout()` text is redirected to stderr):
+People see only what the action writes. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout that ends with one result or error line. Explicit `stdout()` text moves to stderr:
 
 ```sh
 $ my-cli status prod --json
@@ -184,7 +184,7 @@ Crust doesn't detect agents or add a global `--no-input`: prompts and [`confirma
 
 [`@crustjs/mcp`](/docs/modules/mcp) serves your application's commands as MCP tools with `<cli> mcp`:
 
-- **Schemas and progress:** each tool reuses the command's `--input` schema, `.output()` schema, and generator events (as progress notifications); flags with `env` bindings stay optional so secrets can come from server configuration.
+- **Schemas and progress:** each tool reuses the command's `--input` schema, `.result()` schema, and generator events (as progress notifications); flags with `env` bindings stay optional so secrets can come from server configuration.
 - **Per-command control:** use the [`mcp` key](/docs/modules/mcp#the-mcp-key) to hide a command (`mcp: false`) or attach tool annotations such as `readOnlyHint`; Extension commands are excluded unless listed in `include`.
 
 See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
@@ -204,7 +204,7 @@ Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/
 ## Checklist
 
 - Give every command, argument, and flag a `description`.
-- Return structured data and declare `.output()` so results are typed and discoverable, and validated when the declaration is a validating schema.
+- Return structured data and declare `.result()` so results are typed and discoverable, and validated when the declaration is a validating schema.
 - Register [`json()`](/docs/modules/extensions/json), [`jsonInput()`](/docs/modules/extensions/json-input), and [`schema()`](/docs/modules/extensions/schema) (plus [`search()`](/docs/modules/extensions/search) for large CLIs).
 - Yield events from long-running commands and pass `signal` to async work so cancellation cleans up promptly.
 - Support `--dry-run` on previewable commands and guard destructive actions with [`confirmation()`](/docs/modules/extensions/confirmation) after any preview.

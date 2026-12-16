@@ -57,7 +57,7 @@ function escapeTableCell(value: string): string {
  *
  * Command names are trimmed and lowercased for file names and invocations; children and
  * flags render alphabetically, and only sections whose audience includes skills render.
- * Runnable commands with an output JSON Schema (from `.output()`) document it.
+ * Runnable commands with an output JSON Schema (from `.result()`) document it.
  *
  * @param snapshot - Command Snapshot of the root command
  * @param meta - Skill metadata for frontmatter and naming

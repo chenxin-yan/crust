@@ -11,7 +11,7 @@
 
 Crust is a CLI framework and a TypeScript terminal ecosystem. Place features by audience.
 
-- Useful without the framework? Keep the `@crustjs/*` library independent of Core. Extend existing libraries first: `table()` in `@crustjs/format` returns text; the command checks `rendersResult(stdout)`.
+- Useful without the framework? Keep the `@crustjs/*` library independent of Core. Extend existing libraries first: `table()` in `@crustjs/format` returns text; the command formats its result in `.print()`.
 - Framework features belong under `crustjs` subpaths.
 - Ship CLI tools separately, as well as integrations requiring third-party dependencies.
 

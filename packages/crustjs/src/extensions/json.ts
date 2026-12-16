@@ -2,7 +2,7 @@ import { errorDetails } from "@crustjs/utils/json";
 import { errorCode, stringifyJsonValue } from "@crustjs/utils/json";
 
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionContext, ExtensionFactory } from "../api/extension.ts";
+import type { ExtensionFactory } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { NoKeys } from "../types.ts";
 
@@ -47,16 +47,10 @@ function serialize(value: unknown, what: string): string {
 const line = (type: "event" | "result", data: string): string =>
 	`{"type":"${type}","data":${data}}`;
 
-/** Per invocation: writes the stdout text its renderer still holds to stderr. */
-const flushHeld = /* @__PURE__ */ new WeakMap<ExtensionContext, () => void>();
-
-const MAX_HELD_BYTES = 64 * 1024;
-
 /**
  * Adds `--json`: JSON results on stdout, diagnostics and errors on stderr.
  * Generator actions stream NDJSON events and a final result or error unless cancelled.
- * With `.output()` the result replaces human-readable stdout; without a result,
- * up to 64 KiB of that text goes to stderr. Other commands forward it live.
+ * Explicit action and Context writes go to stderr as they arrive.
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
@@ -68,7 +62,7 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 				{
 					command: [],
 					title: "JSON output",
-					body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Other output goes to stderr; commands that declare an output schema print only the JSON.",
+					body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Explicit action and Context output goes to stderr.",
 				},
 			])
 			.renderer((ctx) => {
@@ -79,51 +73,16 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
 				let streaming = false;
 				let ended = false;
-				let remaining = MAX_HELD_BYTES;
-				let held: Array<string | Uint8Array> | undefined = ctx.command.output ? [] : undefined;
-				let dropped = false;
-				const flush = (): boolean => {
-					let lineEnded = true;
-					if (!held) {
-						return lineEnded;
-					}
-					const chunks = held;
-					held = undefined;
-					for (const chunk of chunks) {
-						ctx.stderr.write(chunk);
+				let lineEnded = true;
+				const diagnostic = (chunk: string | Uint8Array) => {
+					if (chunk.length) {
 						lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
+						ctx.stderr.write(chunk);
 					}
-					if (remaining < 0) {
-						ctx.stderr(`${lineEnded ? "" : "\n"}[stdout truncated]`);
-						return true;
-					}
-					return lineEnded;
 				};
-				// Drop before writing: a broken pipe must not send the result to stderr.
-				const emit = (data: string) => {
-					if (held) {
-						held = undefined;
-						dropped = true;
-					}
-					ctx.stdout(data);
-				};
-				// Cancellations and `run()` failures never reach `result` or `error`.
-				flushHeld.set(ctx, flush);
 				return {
-					text(chunk) {
-						if (dropped || !chunk.length) {
-							return;
-						}
-						if (!held) {
-							ctx.stderr.write(chunk);
-							return;
-						}
-						remaining -= Buffer.byteLength(chunk);
-						if (remaining >= 0) {
-							held.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
-						}
-					},
-					diag: ctx.stderr.write,
+					text: diagnostic,
+					diag: diagnostic,
 					stream() {
 						streaming = true;
 					},
@@ -134,20 +93,18 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 							if (streaming) {
 								ctx.stdout('{"type":"result"}');
 							}
-							flush();
 						} else {
 							const data = serialize(value, "the command result");
-							emit(streaming ? line("result", data) : data);
+							ctx.stdout(streaming ? line("result", data) : data);
 						}
 						ended = streaming;
 					},
 					error(error) {
-						const lineEnded = flush();
 						const data = errorData(error);
 						if (streaming && !ended) {
 							ctx.stdout(JSON.stringify({ type: "error", error: data }));
 						} else {
-							// The error JSON is a line of its own, also after held text with no final newline.
+							// Start the error JSON on its own line after a partial write.
 							ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
 						}
 					},
@@ -160,6 +117,5 @@ export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PU
 							}),
 						),
 				};
-			})
-			.postRun((ctx) => flushHeld.get(ctx)?.()),
+			}),
 	))();

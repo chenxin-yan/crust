@@ -100,9 +100,9 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 		Equal<Completed<typeof outcome>["events"], ReadonlyArray<string> | undefined>
 	>;
 	void run(app, [], {}, { onEvent: (event) => event satisfies string });
-	void app.output(z.union([z.number(), z.string()]));
+	void app.result(z.union([z.number(), z.string()]));
 	// @ts-expect-error the other branch completes with a string
-	void app.output(z.number());
+	void app.result(z.number());
 }
 
 function _subcommandsAndHandlesKeepEvents() {
@@ -161,7 +161,7 @@ function _annotatedDefinitionsKeepTheirEvents() {
 
 function _outputChecksTheGeneratorReturn() {
 	const user = z.object({ id: z.number() });
-	const app = new Crust("cli").output(user).action(async function* () {
+	const app = new Crust("cli").result(user).action(async function* () {
 		yield "progress";
 		return { id: 1 };
 	});
@@ -173,9 +173,9 @@ function _outputChecksTheGeneratorReturn() {
 		return { id: 1 };
 	}
 	// @ts-expect-error a promise of a generator is a result, not the schema's input
-	new Crust("cli").output(user).action(async () => progress());
+	new Crust("cli").result(user).action(async () => progress());
 	// @ts-expect-error the generator returns a string id
-	new Crust("cli").output(user).action(async function* () {
+	new Crust("cli").result(user).action(async function* () {
 		yield 1;
 		return { id: "1" };
 	});
@@ -183,9 +183,9 @@ function _outputChecksTheGeneratorReturn() {
 		yield 1;
 		return { id: 1 };
 	});
-	void late.output(user);
-	// @ts-expect-error `.output()` after `.action()` checks the generator's return value
-	void late.output(z.string());
+	void late.result(user);
+	// @ts-expect-error `.result()` after `.action()` checks the generator's return value
+	void late.result(z.string());
 }
 
 function _alwaysThrowingGeneratorSubcommands() {

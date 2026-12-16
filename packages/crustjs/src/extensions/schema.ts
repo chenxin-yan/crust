@@ -7,7 +7,7 @@ import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandShape } from "../command/typed-run.ts";
-import { declareOutput } from "../parsing/schema.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
 
 // A constant, not `schema.id`: code that only renders must not keep the Extension's definition in a bundle.
@@ -17,7 +17,7 @@ const SCHEMA = "crust:schema";
 export interface CommandSchema {
 	/** JSON Schema of the command's arguments and flags as one flat object (`commandInputSchema`). */
 	readonly input: CommandInputSchema;
-	/** Draft 2020-12 JSON Schema of the result; absent without a convertible `.output()` schema. */
+	/** Draft 2020-12 JSON Schema of the result; absent without a convertible `.result()` schema. */
 	readonly output?: Readonly<JsonObject>;
 }
 
@@ -109,14 +109,13 @@ const schemaFactory: ExtensionFactory<
 								variadic: true,
 								description: PATH_ARG_DESCRIPTION,
 							})
-							.output(declareOutput<CommandSchema>({ type: "object" }))
-							.action(async ({ args, rootCommand, stdout }) => {
+							.result(declareResult<CommandSchema>({ type: "object" }))
+							.action(async ({ args, rootCommand }) => {
 								// The tooling mapping loads only when the command runs.
 								const { commandSchema } = await import("./schema-render.ts");
-								const result = commandSchema(rootCommand, args.path);
-								stdout(JSON.stringify(result));
-								return result;
-							}),
+								return commandSchema(rootCommand, args.path);
+							})
+							.print((result) => JSON.stringify(result)),
 				),
 			)
 			.handle("llms", async ({ rootCommand, stdout }) =>

@@ -7,7 +7,7 @@ import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 // `api preview`: the request a generated command or a request path would send, without sending it.
 import { CrustError } from "../errors.ts";
-import { declareOutput } from "../parsing/schema.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
 import { passThroughRequest, requestFlags } from "./api-command.ts";
 import type { ApiRequestFlags } from "./api-command.ts";
@@ -73,7 +73,7 @@ const argvArg = {
 } as const;
 
 // A declaration, not a validator: TypeScript checks that the action returns an ApiPreview.
-const previewSchema: StandardJSONSchema<ApiPreview> = /* @__PURE__ */ declareOutput({
+const previewSchema: StandardJSONSchema<ApiPreview> = /* @__PURE__ */ declareResult({
 	type: "object",
 	properties: {
 		method: { type: "string" },
@@ -124,8 +124,8 @@ export function createPreviewCommand({
 			command
 				.args(targetArg, argvArg)
 				.flags(previewFlags)
-				.output(previewSchema)
-				.action(async ({ args, flags, signal, stdout }) => {
+				.result(previewSchema)
+				.action(async ({ args, flags, signal }) => {
 					const found = generated.get(args.target);
 					let preview: ApiPreview;
 					if (found !== undefined) {
@@ -165,9 +165,9 @@ export function createPreviewCommand({
 						const request = await passThroughRequest(baseUrl, path, flags, signal, previewBody);
 						preview = previewOf(request.method, request.url.href, request.headers, request.body);
 					}
-					stdout(JSON.stringify(preview, null, 2));
 					return preview;
-				}),
+				})
+				.print((preview) => JSON.stringify(preview, null, 2)),
 	);
 }
 

@@ -428,7 +428,7 @@ function holds(node: CommandSnapshot, plan: CommandPlan): boolean {
 }
 
 /**
- * Whether `command` is the planned command: it declares `.output()` and has the plan's description,
+ * Whether `command` is the planned command: it declares `.result()` and has the plan's description,
  * hidden state, package keys and arguments, and at least its flags. Its `sections` may differ: an
  * Extension can document a generated command.
  */

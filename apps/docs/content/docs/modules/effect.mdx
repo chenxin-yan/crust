@@ -33,7 +33,7 @@ Each `handler()` invocation runs one Effect program, provided with every `layer(
 | Layer-backed Context             | `.provide(db())`, `.use(db)`, `ctx.db` | `yield* Db`: services are provided automatically       |
 | Plain Context inside a program   | `defineContext("config").setup(…)`     | `yield* service(config)`                               |
 | Throwing Crust code in a program | prompts, `CrustError`, `AbortError`    | `tryCrust(() => …)`: tagged failure or interruption    |
-| Effect schema                    | `.output(…)`, `schema: …`              | `standardSchema(S)`: validation and JSON Schema        |
+| Effect schema                    | `.result(…)`, `schema: …`              | `standardSchema(S)`: validation and JSON Schema        |
 
 ### Error outcomes
 
@@ -108,11 +108,11 @@ If you read `ctx.env` directly instead of `service(env)`, wrap it in `tryCrust((
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` attaches both Standard Schema validation and Standard JSON Schema metadata to an Effect schema for [`.output()`](/docs/api/crust#outputschema) or argument/flag [`schema`](/docs/guide/values-and-validation#schema-backed-definitions). Call it last (a later `.annotate()` drops those interfaces).
+`standardSchema(schema, options?)` attaches both Standard Schema validation and Standard JSON Schema metadata to an Effect schema for [`.result()`](/docs/api/crust#resultschema) or argument/flag [`schema`](/docs/guide/values-and-validation#schema-backed-definitions). Call it last (a later `.annotate()` drops those interfaces).
 
-- Validation decodes raw input (or `.output()`'s `Encoded` type) into the schema's `Type`. Schemas that require a service to decode are a compile error.
-- Using `Schema.toStandardSchemaV1(S)` alone validates without publishing JSON Schema; `Schema.toStandardJSONSchemaV1(S)` alone publishes `.output()` JSON Schema without runtime validation (and requires an identity schema with no transform).
-- For `.output()`, keep `Type` plain JSON data (for example, `Schema.Finite` rather than `Schema.Number`), since `--json` and MCP reject non-JSON values.
+- Validation decodes raw input (or `.result()`'s `Encoded` type) into the schema's `Type`. Schemas that require a service to decode are a compile error.
+- Using `Schema.toStandardSchemaV1(S)` alone validates without publishing JSON Schema; `Schema.toStandardJSONSchemaV1(S)` alone publishes `.result()` JSON Schema without runtime validation (and requires an identity schema with no transform).
+- For `.result()`, keep `Type` plain JSON data (for example, `Schema.Finite` rather than `Schema.Number`), since `--json` and MCP reject non-JSON values.
 - A schema with an `identifier` annotation publishes a root `$ref`, which MCP omits from `outputSchema` and which causes input schemas to fall back to the token type.
 
 ## Tagged errors

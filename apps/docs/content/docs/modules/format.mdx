@@ -40,7 +40,7 @@ Both functions keep escape sequences and graphemes intact. SGR styles and OSC 8 
 
 ## Returning data from a command
 
-With Crust, check [`rendersResult(stdout)`](/docs/api/types#rendersresultstdout) before formatting. The [JSON Extension](/docs/modules/extensions/json) gets the original rows under `--json`, without constructing a table:
+Return the rows from the action and build the table in [`.print()`](/docs/api/crust#printprinter). The [JSON Extension](/docs/modules/extensions/json) gets the original rows under `--json`, without constructing a table:
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 

@@ -5,7 +5,9 @@ description: Write text and bytes, read stdin, and ask whether a stream is a ter
 
 The Command Action receives the invocation's `stdin`, `stdout`, and `stderr`. Context setups and Extension hooks receive the same streams. They describe the invocation, not the process: under [`run()`](/docs/api/crust#runapp-path-input-options) and in [tests](#test-it), they are not the process's streams, and they answer for what the test sets up.
 
-Write data on stdout and messages for people on stderr, so `app | jq` and `app > out.json` get only the data.
+Write data on stdout and diagnostics on stderr, so a pipe receives only the data. A pipe doesn't request JSON: use `app --json | jq` with the [JSON Extension](/docs/modules/extensions/json).
+
+Use `stdout()` in `.action()` to write output directly, and [`.print()`](/docs/api/crust#printprinter) to present returned data when no renderer takes over.
 
 ## Write output
 

@@ -14,7 +14,7 @@ import type { ArgvParseResult } from "./parser.ts";
 import { flagEntries, flagsMayDeclare } from "./spellings.ts";
 
 /**
- * What `.output()` takes: a Standard Schema, which validates the result, or a declaration, which
+ * What `.result()` takes: a Standard Schema, which validates the result, or a declaration, which
  * only types it.
  */
 export type OutputSchema = StandardSchema | OutputDeclaration;
@@ -29,14 +29,14 @@ export type OutputDeclaration = StandardTyped & {
 };
 
 /**
- * Declares a command's result for `.output()` without validating it: the result has type `T`,
+ * Declares a command's result for `.result()` without validating it: the result has type `T`,
  * which TypeScript checks against what the action completes with, and nothing runs at run time.
  * With `jsonSchema`, a draft 2020-12 JSON Schema, the command also publishes it as its output
  * schema.
  */
-export function declareOutput<T>(): StandardTyped<T>;
-export function declareOutput<T>(jsonSchema: JsonObject): StandardJSONSchema<T>;
-export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
+export function declareResult<T>(): StandardTyped<T>;
+export function declareResult<T>(jsonSchema: JsonObject): StandardJSONSchema<T>;
+export function declareResult<T>(jsonSchema?: JsonObject): StandardTyped<T> {
 	if (jsonSchema === undefined) {
 		return { "~standard": { version: 1, vendor: "crust" } };
 	}
@@ -44,7 +44,7 @@ export function declareOutput<T>(jsonSchema?: JsonObject): StandardTyped<T> {
 	// Standard JSON Schema spec asks of a converter that cannot produce it.
 	const convert = ({ target }: { readonly target: string }) => {
 		if (target !== "draft-2020-12") {
-			throw new Error(`declareOutput() holds a draft 2020-12 JSON Schema, not ${target}`);
+			throw new Error(`declareResult() holds a draft 2020-12 JSON Schema, not ${target}`);
 		}
 		return jsonSchema;
 	};
@@ -189,7 +189,7 @@ export async function validateBoundSchemas(
 }
 
 /**
- * Validate a Command Action result against its `.output()` schema. A declaration (no `validate`)
+ * Validate a Command Action result against its `.result()` schema. A declaration (no `validate`)
  * returns the result as it is: TypeScript checked the action's return against it.
  *
  * @returns The schema output, which replaces the result
@@ -206,7 +206,7 @@ export async function applyOutputSchema(schema: OutputSchema, result: unknown): 
 	}
 	// A `validate` that is not a function, even one with a `call` method, is a malformed schema.
 	if (typeof validate !== "function") {
-		throw new TypeError("The .output() schema's ~standard.validate is not a function");
+		throw new TypeError("The .result() schema's ~standard.validate is not a function");
 	}
 	const issues: Array<ValidationIssue> = [];
 	// `call` keeps `validate`'s receiver.

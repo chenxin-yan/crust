@@ -64,9 +64,8 @@ export type {
 export type { CommandGroupBuilder, FlagGroupBuilder, GroupBuilder } from "./command/group.ts";
 export { Crust, defineCommand } from "./command/crust.ts";
 export { at, run, runCommand } from "./command/run-invocation.ts";
-export { declareOutput } from "./parsing/schema.ts";
+export { declareResult } from "./parsing/schema.ts";
 export { unknownCommand } from "./command/router.ts";
-export { rendersResult } from "./command/io.ts";
 export type {
 	CommandHandle,
 	CommandPath,

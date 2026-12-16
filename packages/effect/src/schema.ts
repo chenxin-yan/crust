@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import type { StandardSchema } from "effect";
 
 /**
- * Makes an Effect schema one that Crust can both validate with and describe, for `.output()` or
+ * Makes an Effect schema one that Crust can both validate with and describe, for `.result()` or
  * the `schema` of an argument or a flag: the `validate` of `Schema.toStandardSchemaV1` and the
  * JSON Schema converters of `Schema.toStandardJSONSchemaV1`, on one value.
  *
@@ -11,7 +11,7 @@ import type { StandardSchema } from "effect";
  * command, skill pages and MCP tools lack it too.
  *
  * Validation decodes: Crust hands the schema its `Encoded` type (the action's return, or the raw
- * argument or flag value) and gives back its `Type`. For `.output()`, keep `Type` plain JSON data:
+ * argument or flag value) and gives back its `Type`. For `.result()`, keep `Type` plain JSON data:
  * the JSON Schema describes Effect's JSON encoding of `Type`, not the decoded value Crust returns.
  *
  * @param schema - An Effect schema whose decoding requires no service

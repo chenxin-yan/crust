@@ -11,7 +11,7 @@ describe("standardSchema", () => {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a state outside the schema's literals, as an action returning an unchecked API response would hand over
 		const broken: typeof Status.Type = { id: 1, state: "sideways" as never };
 		const app = new Crust("cli")
-			.output(standardSchema(Status))
+			.result(standardSchema(Status))
 			.flags({ broken: { type: "boolean" } })
 			.action(({ flags }) => (flags.broken ? broken : { id: 1, state: "up" as const }));
 

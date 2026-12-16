@@ -23,14 +23,15 @@ const rows = [
 	{ name: "worker", state: "stopped" },
 ];
 
-export const status = new Crust("status").action(({ stdout }) => {
-	// [!code highlight:4]
-	if (!stdout.isTTY) {
-		stdout(rows.map(({ name, state }) => `${name}\t${state}`).join("\n"));
-		return;
-	}
-	stdout(table(rows, { columns: ["name", "state"] }));
-});
+export const status = new Crust("status")
+	.action(() => rows)
+	.print((services, { stdout }) => {
+		// [!code highlight:3]
+		if (!stdout.isTTY) {
+			return services.map(({ name, state }) => `${name}\t${state}`).join("\n");
+		}
+		return table(services, { columns: ["name", "state"] });
+	});
 //#endregion
 
 //#region stdin

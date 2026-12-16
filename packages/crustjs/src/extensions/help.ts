@@ -94,16 +94,15 @@ function createHelpCommand(): HelpCommandDefinition {
 				variadic: true,
 				description: COMMAND_ARG_DESCRIPTION,
 			})
-			.output(textOutput)
+			.result(textOutput)
 			.action(async ({ args, rootCommand, stdout }) => {
 				const { resolveCommand } = await import("./resolve-command.ts");
 				const { command, path } = resolveCommand(rootCommand, args.command);
-				const text = await renderHelp(command, [rootCommand.meta.name, ...path], {
+				return await renderHelp(command, [rootCommand.meta.name, ...path], {
 					output: stdout,
 				});
-				stdout(text);
-				return text;
-			}),
+			})
+			.print((text) => text),
 	);
 }
 

@@ -9,7 +9,7 @@ import {
 	normalizeFlag,
 } from "../parsing/spellings.ts";
 import type { FlagSpelling } from "../parsing/spellings.ts";
-import type { ArgsDef, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
+import type { ArgsDef, Awaitable, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
@@ -18,6 +18,15 @@ export const commandDefinitionInternal: unique symbol = Symbol.for("crust.comman
 /** Runtime-erased Command Action; typed builders and run() own the specific result contract. */
 // oxlint-disable-next-line quality/no-unknown-returns -- One node type stores actions for every command; an action can return any value, including a promise or an async generator, and only the typed builder retains its result type.
 export type CommandAction = (ctx: CrustCommandContext) => unknown;
+
+export type CommandPrinter<
+	Result = unknown,
+	A extends ArgsDef = ArgsDef,
+	F extends FlagsDef = FlagsDef,
+> = (
+	result: Result,
+	context: Pick<CrustCommandContext<A, F>, "args" | "flags" | "stdout" | "rootCommand">,
+) => Awaitable<string | void>;
 
 /**
  * An Extension registered with `.extend()`, and how many root `contexts` existed at its
@@ -94,7 +103,8 @@ export interface CommandNode {
 	/** Extensions registered via `.extend()`, in registration order (root builder only) */
 	extensions: Array<ExtensionRegistration>;
 	run?: CommandAction | undefined;
-	/** Schema from `.output()` that validates and transforms the action result, or only declares its type */
+	print?: CommandPrinter;
+	/** Schema from `.result()` that validates and transforms the action result, or only declares its type */
 	outputSchema?: OutputSchema;
 	/** Documentation headings from `.group()`, in code order */
 	groups?: ReadonlyArray<CommandGroup>;
