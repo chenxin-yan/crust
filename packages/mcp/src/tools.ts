@@ -1,11 +1,6 @@
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import type { CommandSnapshot } from "crustjs";
-import {
-	commandInputFields,
-	commandInputSchema,
-	formatDescription,
-	isListed,
-} from "crustjs/tooling";
+import { commandInputSchema, formatDescription, isListed } from "crustjs/tooling";
 import type { CommandInputPropertySchema, CommandInputSchema } from "crustjs/tooling";
 
 /** JSON Schema fragment for one tool input property. */
@@ -49,13 +44,9 @@ export interface McpTool {
 	readonly annotations?: McpToolAnnotations;
 	/** Canonical command path for `run()`; `[]` is the root. */
 	readonly path: ReadonlyArray<string>;
-	/** Arg and flag names declared as `type: "url"`; their strings become `URL`s before `run()`. */
-	readonly urlFields: ReadonlyArray<string>;
-	/** Arg names; every other input property is a flag. */
-	readonly argNames: ReadonlyArray<string>;
 }
 
-type ListedTool = Omit<McpTool, "path" | "urlFields" | "argNames">;
+type ListedTool = Omit<McpTool, "path">;
 
 /** A read-only result while it is being built. */
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
@@ -222,7 +213,7 @@ export function toolEntriesFromSnapshot(
 			if (mcp !== undefined) {
 				listed.annotations = mcp;
 			}
-			entries.push([{ ...listed, ...commandInputFields(command), path }, command]);
+			entries.push([{ ...listed, path }, command]);
 		}
 		for (const [name, sub] of Object.entries(command.subCommands)) {
 			visit(sub, [...path, name], opted);

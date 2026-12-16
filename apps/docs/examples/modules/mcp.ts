@@ -33,11 +33,6 @@ export const login = defineCommand("login", { description: "Sign in", mcp: false
 );
 //#endregion
 
-//#region discovery
-// Lists search_tools, get_tool_details and call_tool instead of every tool.
-export const large = new Crust("my-cli").extend(mcp({ discovery: "progressive" })).add(deploy);
-//#endregion
-
 //#region headless
 import { serveStdio } from "@crustjs/mcp";
 
