@@ -1,0 +1,66 @@
+---
+title: Descripción general
+description: Qué es Crust, por qué existe y por dónde empezar.
+---
+
+## ¿Qué es Crust? [#what-is-crust]
+
+Crust es **un framework de CLI para TypeScript con módulos componibles, pensado para personas y agentes**. Funciona en Bun y Node.js, con integraciones nativas para Bun. Sus valores predeterminados siguen las buenas prácticas modernas de las [Command Line Interface Guidelines](https://clig.dev), así que una CLI creada con Crust se comporta tal como la gente espera de las herramientas que ya usa.
+
+## ¿Por qué Crust? [#why-crust]
+
+Un analizador de argumentos minimalista te da flexibilidad, pero te deja a ti el trabajo de montar el resto de tu CLI. Un framework con todo incluido aporta más estructura, pero puede traer convenciones y funciones que no necesitas. Crust busca el punto justo: un modelo de comandos tipado con análisis y enrutamiento integrados, además de módulos opcionales que puedes ir añadiendo a medida que tu CLI crece.
+
+Define cada comando una sola vez: sus argumentos y flags determinan el análisis y la inferencia de tipos, mientras que los módulos generan la ayuda, el autocompletado del shell, las páginas de manual y las skills para agentes a partir de esas mismas definiciones. No tienes que mantener una descripción distinta de tu CLI para cada público.
+
+El paquete `crustjs` incluye todos los [módulos del framework](/es/docs/modules#framework-modules) y no tiene dependencias de terceros en el entorno de ejecución. Las bibliotecas independientes, como las de estilos y prompts, también funcionan sin el framework.
+
+¿Usas un agente de programación? [Configura tu agente](/es/docs/agent-setup) con indicaciones para los paquetes de tu proyecto.
+
+## Ejemplo rápido [#quick-example]
+
+Guarda este comando como `src/cli.ts`. De forma predeterminada, muestra el tamaño de un archivo como texto. Con [`--json`](/es/docs/modules/extensions/json), Crust muestra en su lugar el valor de retorno. Consulta [Inicio rápido](/es/docs/quick-start) para configurar el proyecto.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../examples/landing/size.ts
+</include>
+
+```sh
+$ printf hello > message.txt
+$ bun run src/cli.ts message.txt
+5 bytes
+$ bun run src/cli.ts message.txt --json
+{"bytes":5}
+```
+
+## Funcionalidades [#capabilities]
+
+- **Comandos tipados.** Define [comandos](/es/docs/guide/commands) anidados, [argumentos y flags](/es/docs/guide/arguments-and-flags) con tipos inferidos y [validación mediante esquemas](/es/docs/guide/values-and-validation#schema-backed-definitions).
+- **[Extensiones](/es/docs/guide/extensions).** Añade ayuda, información de versión, [autocompletado](/es/docs/modules/completion) y comportamiento compartido.
+- **[Recursos compartidos](/es/docs/guide/contexts).** Proporciona dependencias tipadas con inicialización diferida y limpieza automática.
+- **Documentación generada y acceso para agentes.** Convierte las definiciones de comandos en [páginas de manual](/es/docs/modules/man) y [skills para agentes](/es/docs/modules/skills), o exponlas como [herramientas MCP](/es/docs/modules/mcp).
+- **Interfaz de terminal.** Añade [estilos](/es/docs/modules/style), [tablas y maquetación de texto](/es/docs/modules/format), [prompts](/es/docs/modules/prompts), [indicadores de progreso](/es/docs/modules/progress) y [aplicaciones a pantalla completa](/es/docs/modules/tui) (solo Bun).
+- **[Pruebas](/es/docs/guide/testing).** Captura la salida y los códigos de salida, o simula entradas interactivas.
+- **[Distribución](/es/docs/guide/build-and-distribution).** Compila paquetes para el entorno de ejecución o binarios independientes para Bun o Node.js. Distribuye los binarios a través de npm, descargas directas o tu propio instalador; para ejecutarlos directamente no hace falta tener instalado ningún entorno de ejecución de JavaScript.
+
+## Próximos pasos [#next-steps]
+
+<Cards>
+  <Card title="Inicio rápido" description="Genera y ejecuta tu primera CLI" href="/es/docs/quick-start" />
+
+<Card
+  title="Guía"
+  description="Aprende a definir comandos, argumentos, flags y mucho más"
+  href="/es/docs/guide"
+/>
+
+<Card
+  title="Módulos"
+  description="Explora el ecosistema de módulos componibles"
+  href="/es/docs/modules"
+/>
+
+  <Card title="Referencia de la API" description="Firmas y tipos completos de la API" href="/es/docs/api" />
+</Cards>
+
+<CommunityLinks />

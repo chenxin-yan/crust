@@ -1,0 +1,426 @@
+---
+title: "Crust"
+description: 不可变的命令构建器、可复用的定义与执行。
+---
+
+`Crust` 用于构建可执行的应用根节点。`defineCommand()` 用于构建惰性的可复用定义：这些定义在添加时注册，在首次使用时实例化。每个链式方法都会返回一个新的构建器，原构建器保持不变。
+
+确切的重载和泛型约束请参见 [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts)。本页仅介绍行为；如需查看推断出的类型结构，请在编辑器中将鼠标悬停在类型上。
+
+## 可复用的命令定义 [#reusable-command-definitions]
+
+### `defineCommand(name, config?, recipe)` [#definecommandname-config-recipe]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#define
+</include>
+
+`defineCommand()` 返回一个冻结的 `CommandDefinition`，其中包含名称、静态配置和一个 recipe。它没有 `run()` 或 `execute()`，需通过 [`.add()`](#adddefinitions) 注册。
+
+- recipe 接收一个 `CommandDefinitionBuilder`，即只能进行配置的 `Crust`。
+- 如果只需持有或传递定义而不关心其类型，请使用 `AnyCommandDefinition`：无论名称、别名、输入或 Context 依赖如何，任何定义都可以赋值给它。
+- `defineCommand()` 和 `.add()` 都不会运行 recipe。每个添加项会在首次被调用、快照或文档生成过程用到时各自独立地实例化。
+- 帮助信息和拼写纠错建议只读取配置，从不读取 recipe。
+- 实例化成功后结果会被缓存；抛出异常的 recipe 可能会在后续尝试中再次运行。因此不要依赖 recipe 的副作用。
+- `.use(logging)` 声明对某个 Context 工厂的需求；`.provide(logging())` 则提供一个实例。可复用定义的 `ctx` 包含它通过 [`.use()`](#usefactories) 声明或自行提供的 Context，但不包含这些 Context 在初始化时所用到的 Context。
+- 一个定义所需的 Context 包括它通过 `.use()` 声明的 Context，以及它通过 `.add()` 或 `.command()` 添加的命令所需、而它自身未提供的 Context。TypeScript 会在添加该定义的位置检查这些需求；若某项需求无处提供，根命令会报告该问题。在运行时，recipe 实例化时会依据其添加位置的提供者来检查这些需求。
+- `definition.as(name)` 以另一个名称返回同一个定义，因此同一个定义可以添加两次。该副本不带别名，因为别名指向的是原始定义。
+
+<auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
+
+应用的 `version` 只应在根 `Crust` 构造函数中设置。
+
+### 命令名称 [#command-names]
+
+子命令名称 (来自 `defineCommand()`、`.command()` 或 `.as()`) 及其每个别名都会作为单个 argv 词元进行匹配。
+
+| 规则                        | 名称违反时      | 别名违反时        |
+| --------------------------- | --------------- | ----------------- |
+| 不能为空                    | `empty-name`    | `invalid-alias`   |
+| 不含空白字符；不以 `-` 开头 | `invalid-name`  | `invalid-alias`   |
+| 不能是 `__proto__`          | `reserved-name` |                   |
+| 别名必须与命令名称不同      |                 | `alias-collision` |
+
+后两列为 `DEFINITION` 错误的原因代码。
+
+- `defineCommand()`、`.command()` 和 `.as()` 在运行时会检查每个名称和别名。这些属于[定义检查](#definition-checks)：它们在从源码运行时以及执行 `crust build` 时进行，而不会在 TypeScript 中或构建后的 CLI 中进行。
+- 传给 `new Crust()` 的根名称永远不会作为 argv 词元，因此它只需遵守“不能为空”和“不能是 `__proto__`”这两条规则。
+
+## 构造函数 [#constructor]
+
+```ts
+new Crust(name, meta?)
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
+
+元数据是可选的，除非某个已安装的扩展[要求提供](/zh-Hans/docs/guide/extensions#required-root-metadata)；`.extend()` 会在编译时检查这一要求。TypeScript 会拒绝其他根键，但包通过 [`CommandExtras`](/zh-Hans/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) 添加的键除外，例如 [`mcp`](/zh-Hans/docs/modules/mcp#the-mcp-key)，根命令和其他命令一样都会接受它。`version` 会在根快照中公开。别名、`hidden` 和 `deprecated` 仅适用于子命令，因此不属于根元数据。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#root
+</include>
+
+## 链式调用语义 [#chaining-semantics]
+
+`.flags()` 接受一个以 flag 名称为键的记录；`.args()`、`.provide()`、`.add()` 和 `.extend()` 均为可变参数方法。这些方法都接受动态集合，并且多次调用的结果会累加。
+
+### 定义检查 [#definition-checks]
+
+TypeScript 会检查它能推断出的内容，Core 则检查组装后的定义：
+
+- **TypeScript** 检查类型和结构：未知键、字面量 `default`/`choices`、参数顺序和 `variadic` 的位置、schema 输入类型、同步 `parse`、Context 依赖、必需的根元数据、`env` 绑定、`delimiter` 与 `multiple` 的搭配，以及 section 的受众范围。[`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会先运行 `tsc --noEmit`；绕过 TypeScript 的未知键会在运行时被捕获，报告为 `unowned-key`。
+- **Core** 检查名称、拼写、冲突 (flag、别名、同级/扩展命令、section、重复的 `renderer`/`noAction`) 、同名 Context flag 不匹配、祖先命令与子命令之间 flag 值结构不匹配，以及无归属的定义键，并抛出 [`DEFINITION`](/zh-Hans/docs/api/errors) 错误。
+- 运行时定义检查会在从源码运行时 (`bun`、`node`、测试) 以及 [`crust build`](/zh-Hans/docs/modules/crust) 校验期间执行 (`--no-validate` 可跳过) ，构建产物中不包含这些检查。如果你使用其他打包工具打包 CLI，只要该打包工具像 `crust build` 一样将 `__CRUST_BUILT__` 定义为 `true` (`bun build` 使用 `--define __CRUST_BUILT__=true`，esbuild 使用 `--define:__CRUST_BUILT__=true`) ，这些检查就会被省略；无法通过环境变量关闭它们。请在各环境中保持定义静态不变，运行时动态生成的名称或 flag 需自行校验。
+
+| 检查                                                                                       | 时机                                         |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| 直接传给构建器的输入、同级名称与别名、重复的扩展 id                                        | 调用构建器时                                 |
+| Recipe 校验、继承 flag 冲突、重复使用的 flag 拼写、新增定义的 Context 需求、无归属的定义键 | 首次使用命令时                               |
+| 扩展的 flag 与命令冲突、扩展的 `.use()` 或 `.provide()` 缺少 Context                       | 应用准备时：首次运行、`snapshot()` 或 `at()` |
+
+使用 `await app.snapshot()` 可在不运行 Command Action 的情况下校验整个命令树。
+
+每次调用都会返回一个新类型的构建器，因此请在一次调用中注册动态列表，而不要在循环中反复给变量重新赋值：
+
+```ts
+const names = ["build", "deploy"];
+const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+```
+
+`.flags()`、`.args()`、`.add()`、`.command()`、[`run()`](#runapp-path-input-options) 和 [`at()`](#atapp-path) 会根据构建器推断类型参数。显式传入类型参数 (例如 `.add<readonly [typeof deploy]>(deploy)` 或 `run<["deploy"]>(app, …)`) 会导致编译错误 (`FIX_EXPLICIT_TYPE_ARGUMENTS`) 。如需表示某个路径的结果类型，请写成 `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>`，而不是 `Awaited<ReturnType<typeof run<["deploy"]>>>` (参见[类型化调用类型](/zh-Hans/docs/api/types#typed-invocation)) 。
+
+### 条件链 [#conditional-chains]
+
+每次调用都会返回一个构建器，其类型会记录到目前为止添加的所有内容。因此，条件语句可能会产生由多个构建器类型组成的联合类型，导致下一次调用无法据此推断类型。遇到这类调用时，Crust 会直接报错拒绝，而不是悄无声息地丢失类型：
+
+```ts
+// Compile error: inputs cannot be inferred from this builder union.
+(prod ? c.provide(db()) : c).provide(cache());
+```
+
+保持命令结构固定不变，把条件放到 Context 值中：
+
+```ts
+const db = defineContext("db").setup(() => (prod ? connect() : null));
+c.provide(db(), cache()); // db resolves to Connection | null
+```
+
+如果结构确实不同，请在每个分支中分别写出完整的调用链：
+
+```ts
+prod ? c.provide(db(), cache()) : c.provide(cache());
+```
+
+## `.args(...defs)` [#argsdefs]
+
+按调用顺序定义位置参数。参数定义可以通过 `defineArg(name, def)` 创建，也可以直接写成内联字面量；详见 [`ArgDef`](/zh-Hans/docs/api/types#argdef)。
+
+```ts
+const copy = new Crust("copy").args(
+  { name: "source", type: "path", required: true },
+  { name: "destinations", type: "path", variadic: true },
+);
+```
+
+TypeScript 会在所有调用中检查以下几点：名称是否唯一、自定义 `parse` 函数是否为同步函数、必需参数是否没有跟在可选参数之后，以及是否只有最后一个参数是可变参数 (或者是紧挨在最后一个 `variadic: "afterDoubleDash"` 参数之前的 `variadic: true` 参数) ；详见 [`ArgDef`](/zh-Hans/docs/api/types#argdef)。基于 schema 的参数接收的是原始字符串 (可变参数时为 `string[]`，未提供时为 `undefined`) ；类型转换、默认值、必需性和校验均由其 schema 负责，因此该参数不能再设置 `type`、`default`、`required`、`choices` 或 `parse`。
+
+## `.flags(flags)` [#flagsflags]
+
+通过一个记录对象定义此命令的局部 flag：每个键是 flag 的名称 (不含 `--` 前缀) ，每个值是对应的 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)，既可以直接内联编写，也可以用 [`defineFlag(def)`](/zh-Hans/docs/api/types#defineflag-and-definearg) 创建。如果名称不是合法标识符，需要加上引号，读取时也采用同样的写法：`flags["dry-run"]`。
+
+```ts
+const serve = new Crust("serve").flags({
+  verbose: { type: "boolean", short: "v" },
+  port: { type: "number", default: 3000 },
+  include: { type: "string", multiple: true },
+  "dry-run": { type: "boolean" },
+});
+```
+
+`.flags()` 每次调用只接受一个记录；如需添加更多 flag，再调用一次即可。
+
+- 只有对象自身的可枚举字符串键才会成为 flag；TypeScript 会拒绝 symbol 键和未加引号的数字键，因此请写成 `"1.5"` 而不是 `1.5`。类整数名称 (`"0"`，或不带前导零的数字，例如 `"2"`) 无论长度如何都会被拒绝，因为 JavaScript 会把数组索引键排在最前面，从而打乱帮助信息的顺序。如果记录的原型既不是 `Object.prototype` 也不是 `null` (例如使用字面量 `__proto__` 键编写的记录) ，则会抛出 `DEFINITION` 错误。
+- 写在展开语法之后的键 (`{ ...shared, out }`) 会静默覆盖展开对象中的同名 flag。请在单独的 `.flags()` 调用中添加共享的 flag 集合，因为跨调用的冲突会被检查。
+- 长名称、别名和 `short` 拼写不得与该命令上可见的其他 flag 冲突。[互斥组](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)的键及其成员的拼写也计算在内。
+- 名称、别名和 `short` 均不带短横线：每一项都必须非空、不含空白字符，且不能以 `-` 开头。名称和别名还不能包含 `=`，因为 `--name=value` 会在此处拆分。违反上述规则的拼写会抛出 `DEFINITION` 错误：拼写为空时为 `reason: "empty-spelling"`，其余情况为 `"invalid-spelling"`。
+- 单字符名称和别名可以带一个或两个短横线：`aliases: ["P"]` 同时接受 `-P` 和 `--P`。生成的文档会同时列出这两种形式。
+- 设置了 `default: true` 或 `negatable: true` 的布尔 flag，其名称和每个长别名都接受 `--no-<spelling>` 形式；其他 flag 遇到这种形式则会报 `PARSE` 错误。生成的文档仅在 `default: true` 时列出否定形式。以 `no-` 开头的名称和别名为保留名称。
+- 基于 schema 的 flag 仍需设置 `type: "string" | "boolean"`，以声明其后是否跟随值词元；schema 接收的是原始值，省略时即为 `undefined`。使用 `type: "json"` 时，词元会先被解析为 JSON，schema 接收的是解析后的值。
+- 在此声明的 flag 不会传递给子命令。如需与后代命令共享 flag，请将它们交给一个 [Context](/zh-Hans/docs/guide/contexts)，再对其调用 `.provide()`。
+
+## `.use(...factories)` [#usefactories]
+
+仅限 recipe (Recipe) 使用。声明可复用定义所使用的 Context 工厂，但不提供实例。
+
+- 至少需要一个工厂；多次调用会累加。
+- `ctx` 包含所声明的 Context。若要读取其 setup 所使用的某个 Context，也需要声明它，即对它提出依赖要求。
+- 依赖要求及其传递依赖会在定义实例化时检查，而不是在 `.add()` 时检查。
+- 该命令会解析这些 Context 所拥有的 flag，并以传递方式解析其 setup 所使用的 Context 的 flag。在此调用之后添加的内联 `.command()` 子命令也是如此。构建器的 flag 类型会包含这些 flag。
+- 如果以该名称解析到的 Context 来自另一个同名工厂，则该提供者拥有的 flag 必须与所声明的完全一致：名称相同且定义相等，其中 `parse` 函数或 schema 必须是同一个对象。其 setup 所使用的 Context 只能拥有该命令会解析的 flag。否则，准备阶段会抛出 `DEFINITION` (`context-flags-not-parsed`) ；请更改所声明的 Context，或提供同一个工厂。
+- `.of()` 替身解析的 flag 与其工厂相同。命令也可以通过 `.provide()` 提供它所使用的 Context；两者共享其 flag。参见 [Context 拥有的 flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+
+扩展或扩展工厂也可视为工厂列表：`.use(time)` 会声明 `time()` 提供的所有 Context，执行相同的编译期检查，并解析它们的 flag。
+
+- 应用必须扩展该扩展 (按 id 匹配) ；否则，准备阶段会抛出 `DEFINITION` (`missing-extension`) 。
+- 定义实例化时，还会检查扩展值所提供的 Context 是否已提供 (`.of()` 值不要求任何依赖) 。工厂所提供的 Context 要到每次调用时才能确定，因此只检查其 id。
+
+参见[在命令中使用扩展的 Context](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command)。
+
+## `.provide(...instances)` [#provideinstances]
+
+挂载通过调用 `defineContext()` 工厂函数创建的 Context 实例。该 Context 可供当前命令以及在此调用**之后**添加的子命令使用，并会在首次读取其 `ctx` 属性时才延迟构造。
+
+```ts
+const database = defineContext("database").setup((_input, options: { url: string }) => ({
+  url: options.url,
+  async [Symbol.asyncDispose]() {},
+}));
+
+const app = new Crust("my-cli")
+  .provide(database({ url: "postgres://localhost/app" }))
+  .action(async ({ ctx }) => (await ctx.database).url);
+```
+
+- 通过 Context 的 `.flags()` 声明的 flag 会安装到此命令上，以及之后添加的内联 `.command()` 子命令上。构建器的 flag 类型也会包含这些 flag。可复用定义只有在通过 [`.use()`](#usefactories) 声明该 Context 时才会解析这些 flag；其他命令则会将其视为未知 flag 并拒绝。参见 [Context 拥有的 flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+- 它的 `.sections()` 只会为提供它的命令生成文档，并排在该命令自身的 section 之后。标题重复时会在准备阶段 (而非调用 `.provide()` 时) 抛出 `DEFINITION` (`duplicate-section`) 。参见 [Context 拥有的文档](/zh-Hans/docs/guide/contexts#documentation-owned-by-a-context)。
+- 在同一次调用中，依赖项的顺序不限；跨多次调用时，提供者必须排在其使用者之前。
+- 名称和依赖项由 TypeScript 检查，Context 所拥有 flag 的冲突则由[定义检查](#definition-checks)负责。运行时组合检查发现缺少已声明的提供者时，会以 `DEFINITION` 错误拒绝，且不会运行 setup。拉取 Context 时也会检查是否存在缺失的提供者、依赖循环以及生命周期误用。
+- 命令可以遮蔽继承来的 Context。在 `.action()` 之后，本地替换必须满足该 action 所接收的值类型。
+
+### Context 生命周期 [#context-lifecycle]
+
+- 通过 setup 的 `defer(cleanup)` 注册的清理函数，以及实现了 `Symbol.dispose` 或 `Symbol.asyncDispose` 的返回值，会在 `postRun` 钩子之后按注册的逆序执行；即使 action 抛出异常，也照样执行。
+- 每获取一个资源，都应立即调用 `defer`，这样即使后续 setup 失败，该资源也能被释放。在 setup 完成后再调用 `defer` 会抛出 `DEFINITION` 错误。
+- 返回的可释放对象会被自动释放。不要再通过 `defer`、`await using` 或在 action 中关闭它，调用结束后也不要继续持有它。
+- 通过 `factory.of(value)` 提供的值，会在每次拉取它的调用中被释放。如需多次调用，请使用不带释放器的模拟对象。
+- 请在 setup 期间、注册依赖这些对象的 `defer` 回调之前，先 await 这些依赖，确保回调运行时它们仍然可用。
+- setup 会接收本次调用的 `signal`。请将其传给可取消的初始化操作，例如 `fetch(url, { signal })`；但不要将其用于必须完成的清理工作。
+
+完整示例请参阅 [Contexts](/zh-Hans/docs/guide/contexts)。
+
+## `.extend(...extensions)` [#extendextensions]
+
+仅限根级使用。按注册顺序注册作用于整个应用的[扩展](/zh-Hans/docs/guide/extensions)。扩展必须通过 `defineExtension()` 创建。
+
+```ts
+import { help, version } from "crustjs/extensions";
+
+const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
+```
+
+- 每个扩展 id 在同一个应用中只能注册一次，无论是在单次调用中还是跨多次调用。TypeScript 会拒绝已知的重复字面量 id。在条件元组展开之后，它会跟踪所有可能成功的分支共有的 id。作为[定义检查](#definition-checks)的一部分，`.extend()` 遇到重复项时会抛出 `DEFINITION` 错误 (`duplicate-id`) ，即使在动态列表中也是如此。
+- 请在 `.action()` 之前注册扩展，这样 action 才能获取它们的 flag 类型。应用会在准备阶段应用这些扩展所贡献的内容，因此 flag 或命令冲突以及缺失的 Context 会在那时暴露出来。
+- 对于名称仅在运行时确定的命令，其在类型化的 `run()` 调用中的结果为 `unknown`。添加这些命令不会改变先前已注册命令的结果类型。
+- 扩展会作用于每个命令，无论该命令是在 `.extend()` 之前还是之后添加的。扩展命令会在首次使用时构建，这一点与已添加的定义相同。
+- 扩展提供的 Context 会作用于每个命令。如果根 `.provide()` 与扩展提供的 Context 同名，则以后调用的为准，这与类型推断结果一致；命令自身的 `.provide()` 始终优先。
+- 这些 Context 所拥有的 flag 会由根命令、其内联 `.command()` 子命令，以及 `.use()` 了该 Context 或该扩展的命令进行解析，且解析顺序先于命令自身的 flag。对于扩展钩子所 `.use()` 的 Context，其 flag 会被每个命令解析。
+- 递归的扩展 flag (默认行为) 会在每个命令构建时注册到该命令上。`recursive: false` 的 flag 只注册在根命令上，因此只有根命令的 flag 可能与之冲突。
+
+## `.output(schema)` [#outputschema]
+
+使用 [Standard Schema](https://standardschema.dev) 声明命令的返回结果。
+
+```ts
+const whoami = new Crust("whoami")
+  .output(z.object({ id: z.number(), name: z.string() }))
+  .action(() => ({ id: 1, name: "ada" }));
+```
+
+- 若在 `.action()` 之前调用，TypeScript 要求 action 返回 schema 的输入类型或其 promise；异步生成器 action 必须 `return` 该值。若在 `.action()` 之后调用，TypeScript 会将 action 推断出的 awaited 返回类型与 schema 的输入类型进行比对。
+- action 完成后，Crust 会验证其结果；schema 的 awaited 输出将作为 `result`，并在 `run()` 中带有相应类型。
+- 若结果未通过验证，本次调用将以 [`OUTPUT`](/zh-Hans/docs/api/errors#outputerrordetails) 错误失败，在 `execute()` 下退出码为 `1`。
+- 若命令既没有 action 也没有子命令，则会将 `undefined` 传给 schema，其输出即作为结果。`handled` 调用 (由 flag 处理器或 `noAction` 接管) 没有需要验证的结果。
+- 之后再次调用 `.output()` 会替换 schema。若未调用 `.output()`，则不会验证结果。
+- [Standard Typed](https://standardschema.dev) 声明 (没有 `validate` 方法，例如由 [`declareOutput<T>()`](#declareoutputtjsonschema) 构建的声明) 会在编译时检查 action 的返回类型，但不会在运行时对其进行验证或转换。输入和输出类型必须一致，且没有 action 的命令会将 `result` 的类型设为 `unknown`；参数或 flag 的 `schema` 不接受此类声明。
+- 该命令的 [`CommandSnapshot`](/zh-Hans/docs/api/types#commandsnapshot) 包含 `output: true`；若 schema 能生成输出 JSON Schema，还会将其放入 `outputSchema` (参见 [`standardJsonSchema()`](/zh-Hans/docs/modules/core#tooling-subpath)) 。
+
+### `declareOutput<T>(jsonSchema?)` [#declareoutputtjsonschema]
+
+为 `.output()` 构建一个声明：结果的类型为 `T`，TypeScript 会根据 action 完成时返回的值对其进行类型检查，运行时则不做任何校验。如果传入 draft 2020-12 JSON Schema，命令会将其发布为自身的输出 schema。
+
+```ts
+interface Report {
+  total: number;
+}
+
+const report = new Crust("report")
+  .output(declareOutput<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .action(() => ({ total: 3 }));
+```
+
+## `.action(action)` [#actionaction]
+
+定义 Command Action。它在 validation 之后运行，除非某个扩展的 flag 处理器接管了流程 (参见[调用顺序](#invocation-order)) 。其返回值经 await 后会成为类型化 `run()` 调用的 `result`，除非已由 [`.output()`](#outputschema) 声明。之后再次调用 `.action()` 会同时替换 action 及其结果类型。
+
+`async function*` 形式的 action 会[以流的形式发送事件](/zh-Hans/docs/guide/commands#stream-events)：每个 yield 出的值都会实时传递给所选 [renderer 的 `event`](/zh-Hans/docs/api/types#renderer) 和调用方的 `onEvent` 选项，同时收集到结果的 `events` 中；其 `return` 值即为结果。Crust 不会打印事件。返回 promise 的 action 永远不会以流的形式发送事件：对于 `async () => watch()`，生成器本身就是结果，永远不会被消费。如需转发，请使用 `return yield* watch();`。
+
+```ts
+const greet = new Crust("greet")
+  .args({ name: "name", type: "string", required: true })
+  .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
+```
+
+action 会接收带类型的 `args` 和 `flags`、惰性的 `ctx` 容器、取消信号 `signal`、已解析的 `command` 和 `rootCommand` 快照、`stdin`，以及 `stdout` / `stderr`——action 正是通过它们进行输出：`stdout(text)` 写入一行，`stdout.write(chunk)` 按原样写入文本或字节，`isTTY` 和 `columns` 则描述该输出流的属性 (参见[终端 I/O](/zh-Hans/docs/guide/terminal-io)) 。`runCommand(context, path, input?, options?)` 会像 [`run()`](#runapp-path-input-options) 一样运行应用中的另一个命令，作为一次全新的调用，并随当前调用一同取消。参见 [`CrustCommandContext`](/zh-Hans/docs/api/types#crustcommandcontexta-f-ctx)。
+
+可将 `signal` 传给 `fetch`、定时器或子进程；它何时中止、退出路径如何确定，请参见[取消](/zh-Hans/docs/api/errors#cancellation)。
+
+## `.add(...definitions)` [#adddefinitions]
+
+以定义自带的名称注册定义，并将其 recipe 推迟到首次使用时再执行。每次添加都会实例化为一个全新的子命令。参见[根示例](#constructor)，其中通过 `.as()` 两次添加了 `deploy`。
+
+- 同级命令的名称和别名不得冲突；`.add()` 会立即检查冲突，无需运行 recipe。
+- recipe 校验、继承 flag 的冲突以及 Context 需求检查都会推迟到实例化时进行。
+- 定义本身也可以添加定义；嵌套的定义需通过 `.use()` 声明继承的 Context 才能访问它们。没有 action 的分组无需也对它们调用 `.use()`：它会将这些需求转交给自身被添加的位置，且不解析这些 Context 的 flag。
+- 被添加的命令接受其通过 `.use()` 声明的 Context 的 flag，但既不接受父路径上其他 Context 所拥有的 flag，也不接受父命令的本地 flag。
+
+<Callout type="info">
+  之后再调用 `.provide()` 不会影响已添加的定义。请在 `.add()` 之前注册定义的 provider。 由扩展提供的
+  Context 除外。
+</Callout>
+
+## `.command(name, config?, recipe)` [#commandname-config-recipe]
+
+定义一个子命令，效果等同于 `.add(defineCommand(name, config?, recipe))`，适合编写简短的内联命令。`config` 接受与 `defineCommand()` 相同的 [`CommandConfig`](#definecommandname-config-recipe)：描述、别名、`hidden`、`deprecated`、用法、示例和章节。它既可以用在根命令上，也可以用在其他命令的 recipe 中，因此子命令可以内联嵌套。如果命令放在单独的文件中或需要复用，请使用 `defineCommand()`。
+
+```ts
+const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
+  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
+    (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
+    stdout("up");
+  }),
+);
+```
+
+recipe 能看到调用之前已可用的 Contexts 及其所拥有的 flag，因此其 `ctx` 无需 `.use()` 即可获得类型，命令也会解析这些 Contexts 的 flag；其 action 的 `flags` 类型同样包含这些 flag。在 recipe 内部，这些 Contexts 就是父级通过 `.use()` 或 `.provide()` 声明的 Contexts。在 `.command()` 之后提供的 Contexts 对它不可见。
+
+## `.group(title, block)` [#grouptitle-block]
+
+在帮助信息和 man 手册页中，将代码块注册的命令或 flag 归入 `title` 下列出；`--llms` 索引只列出 flag 分组，skills 则两者都不列出。代码块会接收一个句柄，提供 `add()`、`command()` 和 `flags()`，其作用与同名的构建器方法相同；首次调用决定分组的类型，之后再使用另一种类型会导致编译错误。最后返回最后一次调用所返回的句柄。
+
+```ts
+const app = new Crust("my-cli")
+  .group("Core commands", (g) =>
+    g.add(deploy).command("logs", (command) => command.action(() => {})),
+  )
+  .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
+```
+
+- 分组只影响文档，绝不会改变路由、解析或类型。快照会将其记录在 [`CommandSnapshot.groups`](/zh-Hans/docs/api/types#commandsnapshot) 中。
+- 分组块不能嵌套。标题相同的两个分组会合并列出，位置以第一个分组为准。
+- 只有命令自身的 flag 才能分组：Context flag 和递归扩展的 flag 会列在&quot;Global options&quot;下，而仅限根命令的扩展 flag (`--version`) 则列在根命令的&quot;Options&quot;下。
+- 帮助信息的排列顺序请参阅[在帮助中对命令和 flag 进行分组](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help)。
+
+## `.snapshot()` [#snapshot]
+
+解析为一个冻结的 [`CommandSnapshot`](/zh-Hans/docs/api/types#commandsnapshot)，供文档生成器、构建生成器等工具使用。它会实例化所有待处理的命令 recipe 和扩展贡献，并校验整个命令树 (包括继承的 flag、Context 需求和文档章节) ，但不会调用 Command Action。你可以在开始接受调用之前用它捕获延迟暴露的定义错误；如果校验失败，返回的 Promise 会被拒绝 (reject) 。
+
+```ts
+const snapshot = await app.snapshot();
+```
+
+在执行 `crust build` 期间，每个构建钩子拿到的都是第一个钩子运行前生成的快照。
+
+## `run(app, path, input?, options?)` [#runapp-path-input-options]
+
+从 `crustjs` 导入 `run`，即可通过类型化的路径和结构化输入调用命令，并捕获其输出。仅调用 `.execute()` 的应用不会包含这个编程式运行器。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#run
+</include>
+
+编辑器会自动补全命令名称、参数和 flag 名称，以及 action 的结果类型。输入规则如下：
+
+- 值直接与定义绑定，不会生成 argv，随后依次经过解析器、schema、Context 和 action。自定义解析器和 schema 仍会收到原始输入，通常是字符串。
+- 提供的位置参数必须构成前缀。`undefined` 表示省略。为可变参数或 `multiple` flag 传入空数组，即表示提供了一个空列表：默认值和环境变量都不会生效；若该参数或 flag 是必需的，则会以 `Missing required argument` 或 `Missing required flag` 失败，与在 argv 上传入 `--tags ""` 的行为一致。
+- 输入中省略的 flag 会先回退到其 `env` 变量，再回退到默认值；显式提供的值始终优先。变量来自 `process.env`，因此 `run()` 的解析方式与终端相同；请用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 包裹调用，使测试结果不受调用方 shell 的影响。无效的环境变量值会像在 argv 上一样失败，错误信息会指明变量名，但不包含其值。对于绑定了 `env` 的 `required` flag，TypeScript 允许在输入中省略。
+- TypeScript 会拒绝未知的参数键、flag 键和顶层键，包括输入、`args` 或 `flags` 中联合类型的每个分支。设为 `undefined` 的键视为省略。在运行时，未知的参数键或 flag 键会在 action 运行前返回失败结果。
+- 命令仅由路径决定。未知的路径段会返回 `COMMAND_NOT_FOUND` 失败，即使最近的父命令带有 action 也是如此。
+- 对于真正动态的路径和输入，请使用 `AnyCrust` 视图；它会解析为 `RunOutcome<unknown, readonly unknown[] | undefined>`，因为任何命令都可能以流式方式输出事件。
+
+`run()` 在清理完成后解析为一个 [`RunOutcome`](/zh-Hans/docs/api/types#runoutcomeresult-events)，其中包含捕获的输出、`execute()` 结束时会使用的 `exitCode`，以及 `completed`、`handled` 或 `failed` 状态。
+
+- `run()` 从不渲染错误、调用 `onError` 或修改 `process.exitCode`。即时的编写检查会在调用构建器时直接抛出；在 `run()` 期间遇到的延迟定义错误则会产生 `failed` 结果。
+- 捕获的输出与写入内容完全一致，并按 UTF-8 解码：先调用 `stdout("a")` 再调用 `stdout("b")`，捕获结果为 `"a\nb\n"`。`stdout` 和 `stderr` 分别捕获，因此二者的相对顺序不会保留。两者都不是终端：`isTTY` 为 `false`，`columns` 为 `undefined`。
+- `@crustjs/prompts` 和 `@crustjs/progress` 的默认输出会被捕获到 `stderr`。直接通过 `console` 或 `process` 写入的内容、子进程和文件均不会被捕获。
+- `options.stdout` / `options.stderr` 也会实时接收每次写入，与写入时保持一致：`stdout(text)` 以 `text` 加换行符的形式送达，字节则以 `Uint8Array` 形式送达。`options.onEvent` 会实时接收异步生成器 action 产出的每个事件，类型与结果中的 `events` 相同；若它返回 promise，action 会等待其完成。`options.signal` 用于取消本次调用。`options.provide` 接受 Context 实例 (例如 `.of()` 测试替身) ，它们仅在本次调用中替换同名的 Context，无论这些 Context 在何处提供 (根、扩展或命令) ：`run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`。替换项必须拥有与被替换 Context 相同的 flag，同一工厂的 `.of()` 替身即满足这一点；否则会产生 `DEFINITION` 错误。若某个实例的名称在任何地方都未被提供，它仍会被添加到运行时解析器中 (因此运行时可通过 `ctx` 访问) ，但不会注册它拥有的任何 flag。`run()` 从不安装 `SIGINT` 或 `SIGTERM` 处理程序。
+- `options.stdin` 接受文本或字节，供 action 从 `stdin` 读取：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。若未提供，`stdin` 为空，读取时会直接解析为无输入，而不会等待进程的 stdin。无论哪种情况，`stdin.isTTY` 均为 `false`。
+- 准备工作按构建器缓存，之后在该构建器上调用的 `run()`、`execute()` 和 `snapshot()` 都会共享这份缓存。待定命令会按需实例化；`snapshot()` 会遍历整棵命令树。
+
+如需在测试中进行终端交互，请使用 `execute()` 或 [`runInteractive`](/zh-Hans/docs/modules/testing#runinteractiveapp-argv)。
+
+## `at(app, path)` [#atapp-path]
+
+从 `crustjs` 导入 `at`，即可将带类型的命令路径绑定为可复用的 `CommandHandle`。`handle.run(input?, options?)` 接受的参数与 `run()` 在路径之后接受的参数完全相同。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#at
+</include>
+
+`at()` 会立即校验路径，校验失败时抛出 `COMMAND_NOT_FOUND`，其详细信息与 `run()` 失败时相同。校验过程可能会实例化尚未加载的命令，并抛出延迟的定义错误。路径中可以使用别名，`handle.path` 会保留调用方的原始写法。`at(app, [])` 绑定的是根命令。句柄归属于获取它的那个构建器，因此请从构建完成的应用中获取句柄。
+
+## `.execute(options?)` [#executeoptions]
+
+运行终端边界：解析 `process.argv.slice(2)` (或 `options.argv`) ，渲染失败信息，并最终解析为退出码。参见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#execute
+</include>
+
+- 成功时退出码为 `0`，或为 action 通过 `exitCode(n)` 设置的值；失败时为 `1`，或为抛出值中非零的整数 `exitCode`；发生 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误时为 `2`；取消时为 `130` (由 `SIGTERM` 取消时为 `143`，stdout 的读取端消失时为 `141`) 。参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。
+- `execute()` 在调用结束时设置一次 `process.exitCode`，但不会从中读取退出码：action 或钩子赋给它的值会被覆盖。
+- 失败只渲染一次：先经过扩展的 `onError` 钩子，再交给所选的 [renderer 的 `error`](/zh-Hans/docs/api/types#renderer)；若没有，则使用钩子返回的函数；再没有，则使用 Core 的默认渲染。取消会传给 `onError` 钩子；如果没有钩子返回用于打印它的函数，中止本身不会渲染任何内容，但随之发生的清理失败仍会被渲染。参见[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)。
+- 在 macOS 和 Linux 上，对默认 stdout 或 stderr 的每次写入都会同步写入文件描述符 1 或 2，因此即使 action 紧接着调用 `process.exit()`，输出也能完整送达，而且修补 `process.stdout.write` 无法捕获这些输出。在 Windows 上，默认输出经由 `process.stdout` / `process.stderr`。
+- 在 macOS 和 Linux 上，对默认 stdout 的写入失败会从 `stdout(text)` 和 `stdout.write(chunk)` 抛出。一旦读取端消失 (`app | head -1`、`EPIPE`) ，就会抛出一个 `cause` 为 `"SIGPIPE"` 的 `AbortError`，并用它中止本次调用的 `signal`：取消会传给 `onError` 钩子 (否则只渲染清理失败，绝不渲染中止本身) ，且无论 action 做了什么，退出码都是 `141`。不会重新触发信号：Node.js 和 Bun 会忽略 `SIGPIPE`。其他任何错误 (例如 `app > /dev/full` 产生的 `ENOSPC`) 都会原样抛出，使本次运行以退出码 `1` 失败。对默认 stderr 的写入失败会被忽略。
+- `options.io` 用于替换进程的流，例如在测试中：`stdout` 和 `stderr` 接受一个 [`OutputSink`](/zh-Hans/docs/api/types#outputsink)，它会接收每次写入，并可报告 `isTTY` 和 `columns`；`stdin` 接受一个由文本或字节组成的异步可迭代对象，例如 Node.js 可读流。action 未读完的可迭代对象会在调用结束时关闭 (调用其 `return()`) ，与退出 `for await` 循环时的行为一致；Node.js 可读流则保持打开并暂停。关闭失败会报告清理错误，并将成功的退出码改为 `1`。取消不会等待尚未完成的关闭操作。未提供的项均沿用进程自身的流。注入的 `stderr` 还会接收默认的提示和进度输出，但不提供提示输入。设置了 `io` 后 (哪怕只设置了 `stdin`) ，取消信号只会设置退出码，绝不会重新触发，因此进程内宿主会继续运行。同步任务阻塞事件循环期间收到的信号也是如此。
+- `options.onEvent` 会实时接收异步生成器 action 产出的每个事件；action 会等待它返回的 promise。事件永远不会被打印。
+- `options.provide` 会在本次调用中替换应用里同名的 Context，并执行与 `run()` 相同的 flag 匹配检查。
+
+Ctrl-C (`SIGINT`) 和 `SIGTERM` 会用一个 `AbortError` (`cause: "SIGINT"` 或 `"SIGTERM"`) 中止本次调用的 `signal`。待 `postRun` 钩子和 Context 清理完成后，`execute()` 解析为 `130` (`SIGINT`) 或 `143` (`SIGTERM`) ，Core 还会在退出时重新触发该信号 (在 Windows 上、使用 `options.io` 时或已安装其他信号监听器时除外) 。在首轮信号之后再次收到信号会强制立即退出，除非该信号已由其他监听器接管。参见[取消](/zh-Hans/docs/api/errors#cancellation)。
+
+### 调用顺序 [#invocation-order]
+
+`.execute()` 和 `run()` 遵循相同的执行顺序。路由或解析失败时会跳过第 4 至第 12 步；在 `execute()` 下，Core 仍会在 `onError` 钩子之后为此类失败选择 renderer (参见 [`execute()` 中的渲染](/zh-Hans/docs/api/errors#rendering-in-execute)) 。
+
+1. 准备应用：应用扩展、flag 和分区，并将待处理的命令推迟到需要时再加载。
+2. 路由命令路径，按需实例化待处理的命令。
+3. 解析 argv (`execute()`) 或绑定结构化输入 (`run()`) 。
+4. 按注册顺序运行扩展的 `setup` 钩子，然后为 action 和 Context 输出选择 [renderer](/zh-Hans/docs/guide/extensions#renderers)。
+5. 如果用户传入了带有扩展处理器的 flag，则运行所选的处理器 (优先运行 eager 处理器，其次是最先传入的 flag 对应的处理器) ，并以 `handled` 结果结束本次调用。否则，如果路由到的命令没有 Command Action：若存在 `noAction` 钩子或子命令，则运行第 7 和第 8 步 (对于带子命令的命令，若 `execute()` 在其路径之后未收到任何内容，则跳过这两步) ，然后运行 `noAction` 并以 `handled` 结束；若没有 `noAction` 钩子，则以 `Missing command. Available: …` (`VALIDATION`) 失败。既没有 action 也没有 `noAction` 的叶子命令会跳过第 6 步，运行第 7 和第 8 步，用 [`.output()`](#outputschema) (如有) 校验 `undefined`，并以 `{ status: "completed", result }` 完成。
+6. 按注册顺序运行扩展的 `defaults` 钩子，并绑定它们提供的、本次运行中缺省的值；然后按注册顺序运行 `preRun` 钩子，再运行 `preRun` 钩子返回的函数。这些步骤仅在 Command Action 之前运行。
+7. 检查必填值和位置参数结构。
+8. 应用 Standard Schemas 并汇总其报告的问题。
+9. 在首次获取 Context 时构造它们。
+10. 运行 Command Action；如果存在可用于校验的 [`.output()`](#outputschema) schema，则用它校验结果，并将结果传给 renderer 的 `result` (如有) 。异步生成器 action 会先运行到其 `return`；Core 在第一个事件之前调用 renderer 的 `stream`，之后将其产出的每个事件依次交给 renderer 的 `event` 和 `options.onEvent`，然后再继续执行。
+11. 按注册顺序的逆序运行扩展的 `postRun` 钩子，并传入执行结果。
+12. 运行延迟的清理操作 (包括扩展 setup 中延迟的清理) ，并按注册顺序的逆序释放 Context。
+
+即使第 4 至第 10 步中发生失败，仍会运行第 11 和第 12 步。`.extend()` 的顺序不会影响运行哪个处理器；参见[钩子](/zh-Hans/docs/guide/extensions#hooks)。
+
+<Callout type="warn">
+  `.action()` 用于定义行为。`run()` 是编程入口，`.execute()` 是 终端入口。命令定义不会暴露这两者。
+</Callout>
+
+## `artifactPath(path)` [#artifactpathpath]
+
+返回随当前运行的 CLI 一起分发的文件或目录的绝对路径：可以是扩展的产物目录、[`crust.include`](/zh-Hans/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) 目录，或其中的任意内容。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#artifact
+</include>
+
+- `path` 以顶层目录名开头，后面可以接其下的子路径，例如 `"skills"` 或 `"templates/base"`。如果传入绝对路径，包含空段、`.` 或 `..` 段，或某段以驱动器 (如 `D:`) 开头，都会抛出错误。
+- 该函数不会检查路径是否存在，因此文件或目录缺失时需由调用方自行报告。
+- 从源码运行时，如果入口文件不在任何 `package.json` 所在的目录范围内，则会抛出错误。
+
+产物路径不依赖 npm 或其启动器。如果[直接分发二进制文件](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)，在归档或安装可执行文件时，请将这些目录与可执行文件放在一起；只复制可执行文件会导致其数据丢失。运行时包则采用下表中的另一种布局。
+
+| 运行方式                                                                                 | 结果                                                                                                      |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 编译后的可执行文件 (`bun build --compile`、Node.js 单一可执行应用)                       | 可执行文件旁的 `<name>`                                                                                   |
+| 由 Crust 构建的运行时包 bundle (Bun 或 Node)                                             | bundle 的 `bin/` 目录旁的 `<name>`：原地运行时为 `.crust/root/<name>`，安装后为 `<installed root>/<name>` |
+| 源码 (`bun run`、`node`、源码链接的命令) 或快照准备，且路径位于 `crust.include` 文件夹下 | 项目中的 `<name>`：实际入口文件上层最近的 `package.json` 列出了该文件夹，因此修改无需构建即可生效         |
+| 在 `crust build` 中进行快照准备，其他任意路径                                            | 该入口构建输出目录下的 `<name>`，其中包含之前的构建钩子写入的内容                                         |
+| 源码，其他任意路径                                                                       | 实际入口文件上层最近的 `package.json` 所在目录下的 `.crust/root/<name>`，即上一次 `crust build` 的输出    |

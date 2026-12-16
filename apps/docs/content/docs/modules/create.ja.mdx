@@ -1,0 +1,112 @@
+---
+title: "Create"
+---
+
+`@crustjs/create` は、そのままコピーするディレクトリと、コード側で書き出すファイルをもとに新しいプロジェクトを生成し、スキャフォールド後のステップを実行します。プロンプトやターミナル UI は提供しません。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/create
+```
+
+create ツールで必要な CLI ライブラリやプロンプトライブラリと組み合わせて使ってください。
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create.ts
+</include>
+
+`scaffold()` は `ScaffoldResult` (`{ files }`) に解決されます。これには、書き込まれたすべてのファイルのパスがコピー先からの相対パスで含まれます。
+
+## コピーするディレクトリの指定 [#locating-the-directory-to-copy]
+
+| `copy` の値                                     | 解決の基準                                        | 用途                                                  |
+| ----------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
+| `artifactPath("templates/base")`                | CLI と同じ場所にある `crust.include` ディレクトリ | `crust build` でビルドした CLI に同梱するディレクトリ |
+| `new URL("../templates/base", import.meta.url)` | 呼び出し元のモジュール                            | バンドルせずに公開するパッケージ内のディレクトリ      |
+| `"./templates/base"`                            | ユーザーの現在の作業ディレクトリ                  | コマンドを実行するプロジェクト内のディレクトリ        |
+| `"/srv/templates/base"`                         | 指定したファイルシステムパスそのもの              | 独自のコードや設定ですでに解決済みの場所              |
+
+ディレクトリは [`crust.include`](/ja/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) で同梱し、[`artifactPath()`](/ja/docs/api/crust#artifactpathpath) で指定しましょう。ステージングされたツリー、npm でのインストール、スタンドアロン実行ファイルのどの環境でも見つけられます。`import.meta.url` を使った URL はモジュールファイルの位置に依存するため、CLI をバンドルやコンパイルすると位置がずれてしまいます。`npx`、`bun x`、グローバルインストールでは、ジェネレーターはキャッシュから実行されますが、作業ディレクトリはユーザーのプロジェクトになります。そのため、相対パスの文字列はプロジェクトを基準に解決されます。
+
+- 指定できるのは `file:` URL のみで、`copy` にはディレクトリを指定する必要があります。
+- 既存のファイルシステムパスは、`file://` を連結せずに `pathToFileURL()` で変換してください。
+
+## コピーされるファイル [#copied-files]
+
+ディレクトリはそのままコピーされ、各ファイルのバイト列やパーミッションビットもすべて保持されます。中身が読み取られたり置き換えられたりすることはないので、バイナリや実行可能なスクリプト、どんな構文のファイルでも置いておけます。
+
+```text
+templates/base/_gitignore   -> my-project/.gitignore
+templates/base/__tests__/   -> my-project/__tests__/
+```
+
+- コピーされたファイル名の先頭にある `_` が1つだけの場合は `.` に置き換えられます。`__` で始まるファイルや、名前が `_` または `_.` だけのファイルはそのまま残ります。ディレクトリ名が変更されることはありません。
+- コピーされたディレクトリに、`.gitignore` と `_gitignore` のように、あるファイルとその `_` 形式の両方が含まれている場合は、両方の名前を示すエラーがスローされます。
+- コピーされたディレクトリ内のシンボリックリンクは、リンク先がファイルかディレクトリかにかかわらずスキップされます。
+- ディレクトリを重ね合わせるには、`conflict: "overwrite"` を指定して `scaffold()` を複数回呼び出します。
+
+## コードから書き出されるファイル [#files-written-from-code]
+
+ユーザーの回答によって内容が変わるファイルは、コードから書き出します。`write` は、新しいプロジェクト内のパスとそのテキストを対応付けます。各ファイルを生成するコードは TypeScript で型チェックされます。
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create-files.ts
+</include>
+
+- `write` は `copy` の後に実行されるため、コピーされたファイルと同じパスに `write` のエントリがある場合は `write` が優先されます。その際、元のファイルのパーミッションビットは維持されます。
+- キーは指定したとおりに書き出され、`_` によるリネームは行われません。キーは新しいプロジェクト内、かつ `.git` の外を指している必要があります。
+- 値はテキストです。バイナリや実行ファイルは、コピー元のディレクトリに置いてください。
+- README のように文章が多く、置換箇所も多いファイルは、任意のテンプレートエンジンでレンダリングし、その結果の文字列を `write` に渡してください。
+
+## `scaffold(options)` [#scaffoldoptions]
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldResult" />
+
+`copy` の解決方法については、[コピーするディレクトリの指定](#locating-the-directory-to-copy)を参照してください。呼び出しには `copy`、`write`、またはその両方が必要で、どちらも指定しない呼び出しはコンパイルエラーになります。
+
+| `conflict`             | コピー先にファイルが存在する場合                                         |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `"abort"` (デフォルト) | 書き込み前に例外をスローします                                           |
+| `"overwrite"`          | 競合するファイルを置き換え、無関係なコピー先のファイルはそのまま残します |
+| `"replace"`            | `.git` 以外をすべて削除してから書き込みます                              |
+
+`.git` のみを含むコピー先は空とみなされるため、スキャフォールド前に `git init` を実行していても `conflict` を指定する必要はありません。上記以外の `conflict` の値を指定すると例外がスローされます。`"overwrite"` は競合するファイルをその場で書き換えるため、対象はリンク数が1の通常ファイルでなければなりません。ハードリンクされたファイル、FIFO、デバイスの場合は例外がスローされます。
+
+すべての検証は、削除や書き込みを行う前に実行されます。これは `dryRun: true` の場合も同様です。検証項目は、ソースが読み取り可能かどうか、パスが `dest` 内かつ `.git` 外に収まっているか、大文字・小文字を区別しない名前の衝突、および競合ルールです (`"replace"` では、`copy`/`dest` のパスの重複やファイルシステムのルートも拒否されます) 。`dest` の外、存在しないターゲット、または `.git` 内を指すシンボリックリンクは拒否されます (`dest` 自体はシンボリックリンクでも構いません) 。
+
+<Callout type="warn">
+  これらのパスチェックとファイルシステムへの書き込みは、アトミックに行われるわけではありません。信頼できないプロセスが
+  ディレクトリを同時に変更できないコピー先を使用してください。
+</Callout>
+
+## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+```ts
+await runSteps(
+  [{ type: "install" }, { type: "git-init", commit: "Initial commit" }],
+  "./my-project",
+);
+```
+
+ステップは順番に実行され、最初のエラーで停止します。ステップのコマンドが失敗すると、子プロセスの `exitCode`(シグナルで終了した場合は `null`)を持つ `Error` がスローされます。Command Action からスローされた場合は、この値が CLI の終了ステータスになります。パッケージマネージャーまたは `git` が `PATH` 上に見つからない場合は、`exitCode` を持たない通常の `Error` がスローされます。`install` と `command` の子プロセスは標準エラーに出力するため、stdout はクリーンに保たれます(`--json` 使用時など)。相対パスの `cwd` は作業ディレクトリを基準に解決され、`command` ステップの相対パスの `cwd` は `runSteps` の `cwd` を基準に解決されます。Crust コマンド内では、致命的でない警告を出力できるよう、アクションの `stderr` を `options.stderr` として渡してください。
+
+`options.signal` のデフォルトは、環境のターミナルシグナル(Crust コマンド内では呼び出し時の `signal`)です。中断されると、`install`、`git-init`、`command` の各ステップは子プロセスを終了して `signal.reason` で reject し、残りのステップはスキップされます(`open-editor` は開始後はシグナルを監視しません)。
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="PostScaffoldStep" />
+
+Git に `user.name` または `user.email` が設定されていない場合、`git-init` は初回コミットに限り、未設定のフィールドに `Crust` / `crust@scaffolded.project` を使用します。リポジトリの設定には何も書き込まれません。
+
+## ユーティリティ [#utilities]
+
+- `detectPackageManager(cwd?)` は、`cwd` 内のロックファイルが示す `PackageManager` を返します。ロックファイルがなければ `npm_config_user_agent` が示すものを返し、それもなければ `undefined` を返します。`install` ステップでは npm にフォールバックします。
+- `packageManagerFromUserAgent(userAgent)` は、`npm_config_user_agent` の値からパッケージマネージャーを読み取ります。この値は、パッケージマネージャーが実行するスクリプトや `create` コマンドに対して設定されるものです。どのパッケージマネージャーも示されていない場合は `null` を返します。
+- `isInGitRepo(cwd?)` は、パスが Git の作業ツリー内にあるかどうかを返します。
+
+エクスポートの完全な一覧は、[パッケージのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/create/src/index.ts)で確認できます。

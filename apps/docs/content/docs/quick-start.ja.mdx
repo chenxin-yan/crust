@@ -1,0 +1,257 @@
+---
+title: クイックスタート
+description: 型付きの Crust CLI を雛形から作成し、実行して、拡張しましょう。
+---
+
+import { File, Files, Folder } from "fumadocs-ui/components/files";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+
+## 新しいプロジェクトを作成する [#create-a-new-project]
+
+<Steps>
+  <Step>
+    ### プロジェクトを作成する [#create-a-project]
+
+    ```npm
+    npx create-crust@latest my-cli
+    cd my-cli
+    ```
+
+    イニシャライザーが、ランタイム (Bun または Node.js) 、ビルド出力、依存関係のインストールと Git の初期化を行うかどうかを尋ねてきます。[フラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を渡せば、プロンプトを省略できます。
+
+    <Files>
+      <Folder name="my-cli" defaultOpen>
+        <Folder name="src" defaultOpen>
+          <File name="app.ts" />
+
+          <File name="app.test.ts" />
+
+          <File name="cli.ts" />
+        </Folder>
+
+        <File name="package.json" />
+
+        <File name="tsconfig.json" />
+
+        <File name="README.md" />
+
+        <File name=".gitignore" />
+      </Folder>
+    </Files>
+
+  </Step>
+
+  <Step>
+    ### 実行する [#run-it]
+
+    `src/app.ts` で CLI を定義し、`src/cli.ts` でそれを実行します。`dev` スクリプトは、選択したランタイムで `src/cli.ts` を実行します。
+
+    ```npm
+    npm run dev -- Ada --greet Welcome
+    # Welcome, Ada!
+    ```
+
+    `help()` 拡張は、同じ定義から使い方を生成します。
+
+    ```npm
+    npm run dev -- --help
+    ```
+
+    ```
+    my-cli - A CLI built with Crust
+
+    Usage:
+      my-cli [name] [options]
+
+    Arguments:
+      [name]             Your name [default: "world"]
+
+    Options:
+      -g, --greet <string>         Greeting to use [default: "Hello"]
+      -v, --version                Show version number
+
+    Global options:
+      -h, --help                   Show help
+    ```
+
+    `src/app.test.ts` は [`captureExecute()`](/ja/docs/guide/testing#capture-terminal-behavior) を使って CLI をプロセス内で実行し、その出力を検証します。
+
+    ```npm
+    npm run test
+    ```
+
+  </Step>
+
+  <Step>
+    ### サブコマンドを追加する [#add-a-subcommand]
+
+    ルートに `.command()` をチェーンします。
+
+    <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+      ../../examples/quick-start/subcommand.ts
+    </include>
+
+    ```npm
+    npm run dev -- build --minify
+    # minify: true
+
+    npm run dev -- Ada
+    # Hello, Ada!
+    ```
+
+    `my-cli build` はサブコマンドに振り分けられ、それ以外はこれまでどおりルートのアクションが処理します。インラインの `.command()` は、そのアプリ内だけで使うコマンドに向いています。コマンドを専用のファイルに分けたい場合や再利用したい場合は、`defineCommand` に切り替えて[ファイルを分割](/ja/docs/guide/commands#split-across-files)しましょう。
+
+  </Step>
+
+  <Step>
+    ### ビルドする [#build-it]
+
+    ```npm
+    npm run build
+    npm run start Ada
+    ```
+
+    * `build` は `crust build` を実行し、選択した成果物と npm パッケージング用のメタデータを `.crust/` にステージングします。バイナリは `crust.targets` に含まれるすべてのプラットフォーム向けにビルドされます。`crust.targets` には、絞り込まない限りそのランタイムのすべてのターゲットが列挙されています。
+    * `start` は `.crust/root/bin/` からビルド済みの CLI を実行します。
+    * `release` は `crust build && crust publish` を実行し、ステージングされたパッケージをビルドして npm に公開します。
+
+    npm は必須ではありません。スタンドアロンバイナリはランタイムを内蔵しているため、Node ベースの npm ランチャーを使わずに、[リリースのダウンロードや Homebrew などのインストーラー経由](/ja/docs/guide/build-and-distribution#custom-distribution)で配布することもできます。一方、ランタイムパッケージの実行には、選択したランタイムが必要です。ターゲットと出力レイアウトについては、[ビルドと配布](/ja/docs/guide/build-and-distribution)を参照してください。
+
+    <Callout type="info">
+      `create-crust` と `crust` CLI も Crust で作られています。実際の例は
+      [リポジトリ](https://github.com/chenxin-yan/crust)をご覧ください。
+    </Callout>
+
+  </Step>
+</Steps>
+
+## 手動セットアップ [#manual-setup]
+
+スキャフォールダーを使わずに Crust を追加するには、プロジェクトディレクトリで以下の手順を実行してください。設定ファイルがすでにある場合は、上書きせずに設定をマージしてください。
+
+<Steps>
+  <Step>
+    ### ランタイムを選ぶ [#choose-your-runtime]
+
+    ランタイムは CLI を実行し、パッケージマネージャーは依存関係をインストールします。パッケージマネージャーのタブは、お好みのものを選んでください。
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        Bun 1.4 以降を使用してください。
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/bun
+        ```
+
+        上で追加した依存関係は残したまま、`package.json` でモジュール形式を設定します。
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["bun"],
+            "module": "Preserve",
+            "moduleResolution": "bundler",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        Node.js 24 以降を使用してください。別途ランナーを用意しなくても TypeScript を直接実行できます。
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/node@24
+        ```
+
+        上で追加した依存関係は残したまま、`package.json` でモジュール形式を設定します。
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["node"],
+            "module": "NodeNext",
+            "moduleResolution": "NodeNext",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "erasableSyntaxOnly": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+
+  <Step>
+    ### エントリーポイントを作成する [#create-the-entrypoint]
+
+    `src/cli.ts` を作成します。このコードはどちらのランタイムでもそのまま動作します。
+
+    <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+      ../../examples/quick-start/manual.ts
+    </include>
+
+  </Step>
+
+  <Step>
+    ### 実行して確認する [#run-and-check-it]
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        ```sh
+        bun run src/cli.ts Ada
+        bun run src/cli.ts --help
+        bunx tsc --noEmit
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        ```sh
+        node src/cli.ts Ada
+        node src/cli.ts --help
+        npx tsc --noEmit
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+</Steps>
+
+### ビルドは準備ができてから [#build-when-ready]
+
+ソースを実行するだけなら `@crustjs/cli` は不要です。CLI を配布する準備ができたら、[ビルドと配布](/ja/docs/guide/build-and-distribution#set-up-packagejson)の手順に沿って、ビルドツールとパッケージ設定を追加してください。
+
+## 次のステップ [#next-steps]
+
+コーディングエージェントを使っている場合は、[プロジェクトにスキルをインストール](/ja/docs/agent-setup)しましょう。
+
+[ガイド](/ja/docs/guide)では、引数やフラグから 拡張、Contexts、テスト、配布まで、Crust アプリケーションを構成する各レイヤーを順を追って解説しています。次に知りたいトピックを選んでください。

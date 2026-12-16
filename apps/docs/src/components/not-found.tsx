@@ -1,23 +1,24 @@
 import { Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 
-import { baseOptions } from "@/lib/layout.shared";
+import { uiMessages } from "@/lib/i18n";
+import { baseOptions, useLocale } from "@/lib/layout.shared";
+import { localizedPath } from "@/lib/locales";
 
 export function NotFound() {
+	const locale = useLocale();
+	const messages = uiMessages[locale];
 	return (
-		<HomeLayout {...baseOptions}>
+		<HomeLayout {...baseOptions(locale)}>
 			<div className="flex flex-col justify-center flex-1 text-center items-center gap-4">
 				<h1 className="text-6xl font-bold text-fd-muted-foreground">404</h1>
-				<h2 className="text-2xl font-semibold">Page Not Found</h2>
-				<p className="text-fd-muted-foreground max-w-md">
-					The page you are looking for might have been removed, had its name changed, or is
-					temporarily unavailable.
-				</p>
+				<h2 className="text-2xl font-semibold">{messages.notFoundTitle}</h2>
+				<p className="text-fd-muted-foreground max-w-md">{messages.notFoundDescription}</p>
 				<Link
-					to="/"
+					to={localizedPath("/", locale)}
 					className="mt-4 px-4 py-2 rounded-lg bg-fd-primary text-fd-primary-foreground font-medium text-sm hover:opacity-90 transition-opacity"
 				>
-					Back to Home
+					{messages.backToHome}
 				</Link>
 			</div>
 		</HomeLayout>

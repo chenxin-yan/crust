@@ -1,0 +1,40 @@
+---
+title: 提示
+description: 命令未提供参数和 flag 时，在终端中向用户询问。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/prompts.ts
+</include>
+
+```text
+$ my-cli deploy
+✓ Service api
+✓ Region eu
+✓ Replicas 3
+✓ Canary release? No
+api → eu, 3 replicas, canary: false
+```
+
+`prompts()` 会在 action 运行之前，在终端中逐一询问每个设置了 `prompt` 问题但尚无值的参数和 flag。问题的类型由定义决定：
+
+| 定义                                           | 问题                                                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `type: "boolean"`                              | 是或否，[`confirm()`](/zh-Hans/docs/modules/prompts#confirmoptions-io)                                                           |
+| `choices`                                      | 单选其一，[`select()`](/zh-Hans/docs/modules/prompts#selectoptions-io)                                                           |
+| 带 `multiple: true` 或 `variadic` 的 `choices` | 多选，[`multiselect()`](/zh-Hans/docs/modules/prompts#multiselectoptions-io)                                                     |
+| 其他情况                                       | 文本，[`input()`](/zh-Hans/docs/modules/prompts#inputoptions-io)，转换方式与命令行中同名参数相同：使用其 `type` 或自定义 `parse` |
+
+- **何时询问**：仅在 `execute()` 下且 [`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 为 true 时才会询问 (在类型化的 `run()`、MCP、pipe 或真实的 CI 终端中从不询问，此时按常规报告缺失值错误) ，并且只在所有 Extension 的 [`preRun`](/zh-Hans/docs/guide/extensions#hooks) 检查都通过之后进行。已从 argv、环境变量或其他 Extension (例如 [`--input`](/zh-Hans/docs/modules/extensions/json-input) 或 [`.defaults()`](/zh-Hans/docs/guide/extensions#supply-stored-values)) 获得的值会被跳过；仅有 `default` 的值仍会询问，并预先选中默认值。对于布尔 flag，请设置 [`negatable: true`](/zh-Hans/docs/guide/arguments-and-flags#aliases-and-negation)，这样 `--no-<flag>` 会将其设为 `false` 并跳过询问。
+- **空回答与校验**：未设置 `default: ""` 的必填文本提示会当场拒绝空输入 (`A value is required`) ，必填列表提示也会拒绝空选择；没有默认值的可选文本提示会保持未设置状态，而可选列表的空选择会绑定为 `[]` (即使设有默认值) 。输入无效文本时，会当场显示解析器自身的错误 (或该字段的 Standard Schema 错误) ，方便用户直接修正，无需从头再来；被 schema 拒绝的空回答也是如此。选择项和是/否回答则不会重新询问：一旦被其 schema 拒绝，命令就会因该 `VALIDATION` 错误而失败。
+
+```text
+┃ Replicas
+  three│
+  Expected a number for --replicas.
+```
+
+- **不支持的定义与已知限制**：在 `count` flag、`exclusive` 组 (或其成员) 上，或在未设置 `choices` 的可重复/可变参数列表上设置 `prompt`，无论是直接从源码运行还是执行 `crust build`，都无法通过定义检查，并报出 `DEFINITION` 错误 (`invalid-owned-key`) 。如果某个位置参数被省略，其后的位置参数不会再触发提示 (但 `--` 之后接收的列表仍会提示) 。目前没有用于掩码输入的提示键——如需输入密钥等敏感信息，请在 action 中使用 [`password()`](/zh-Hans/docs/modules/prompts#passwordoptions-io)，或改用 `env` 或 stdin。
+- **定义键的归属**：导入 `crustjs/extensions/prompts` 会在整个项目中添加 `prompt` 键；如果使用了该键，却没有在 `.extend()` 中加入 `prompts()`，那么无论是直接从源码运行还是执行 `crust build`，都会报出 `DEFINITION` 错误 (`unowned-key`) 。请参阅[拥有定义键](/zh-Hans/docs/guide/extensions#own-a-definition-key)。

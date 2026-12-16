@@ -1,12 +1,17 @@
 import { pageSchema } from "fumadocs-core/source/schema";
 import { defineDocs } from "fumadocs-mdx/macro";
 
-const MODULE_PAGE = /\/modules\/([^/]+?)(?:\/index)?\.mdx$/;
+import { catalogs, pageLocale } from "./locales";
+
+const MODULE_PAGE = /\/modules\/([^/.]+)(?:\/index)?(?:\.[^./]+)?\.mdx$/;
 
 /** Module pages share their description with the overview and landing page. */
 export function packagePageSchema({ path }: { path: string }) {
 	const slug = MODULE_PAGE.exec(path)?.[1];
-	const description = CRUST_MODULES.find((pkg) => pkg.slug === slug)?.description;
+	const locale = pageLocale(path);
+	const pkg = CRUST_MODULES.find((item) => item.slug === slug);
+	const description =
+		pkg && (locale === "en" ? pkg.description : catalogs[locale].descriptions[pkg.slug]);
 	return pageSchema.transform((frontmatter, ctx) => {
 		if (description === undefined) {
 			return frontmatter;

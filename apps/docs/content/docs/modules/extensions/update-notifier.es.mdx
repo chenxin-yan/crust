@@ -1,0 +1,99 @@
+---
+title: Aviso de actualizaciones
+description: Comprueba si hay una versión más reciente cuando un comando se ejecuta correctamente.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/update-notifier.ts
+</include>
+
+Cuando el registro informa de la versión `2.0.0`, la action escribe `Done` en stdout y el hook escribe este aviso en stderr, así que la salida de stdout redirigida por una tubería se mantiene limpia:
+
+```text
+╭──────────────────────────────────────╮
+│                                      │
+│   Update available  1.2.3 → 2.0.0    │
+│   Run npm install -g my-cli@latest   │
+│                                      │
+╰──────────────────────────────────────╯
+```
+
+El hook solo realiza la comprobación cuando una invocación se ha completado, y espera a que termine antes de que la invocación finalice. Los fallos de red, del registro, de la caché o de la respuesta no alteran un resultado satisfactorio. El aviso sobre una misma versión más reciente se muestra una sola vez mientras la caché la recuerde.
+
+## Cuándo se omiten las comprobaciones [#when-checks-are-skipped]
+
+El hook omite la comprobación por completo (sin lectura de caché, sin solicitud de red y sin aviso) cuando:
+
+- `CI` tiene cualquier valor distinto de una cadena vacía, `0` o `false`, sin distinguir entre mayúsculas y minúsculas
+- `NO_UPDATE_NOTIFIER` tiene cualquier valor no vacío, para que los usuarios puedan desactivar la comprobación
+- el `stderr` de la invocación no es una terminal; por ejemplo, cuando stderr se redirige a un archivo o a una tubería, al ejecutarse con `run()` o con `captureExecute()` sin `isTTY: true`
+
+## API [#api]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
+  name="UpdateNotifierOptions"
+/>
+
+- Si no se proporciona un `currentVersion` de tipo string, `.extend()` produce un error de tipos, a menos que la raíz declare `version`.
+- El aviso aparece cuando la última versión es más reciente según la precedencia de SemVer.
+
+## Última versión [#latest-version]
+
+De forma predeterminada, el hook lee la dist-tag `latest` del registro de npm en `registryUrl`. `latestVersion` sustituye esa consulta, ya sea para usar un registro personalizado o una fuente ajena a npm, como las releases de GitHub:
+
+```ts
+updateNotifier({
+  packageName: "my-cli",
+  latestVersion: async (signal) => {
+    const response = await fetch("https://api.github.com/repos/acme/my-cli/releases/latest", {
+      signal,
+    });
+    return response.ok ? ((await response.json()) as { tag_name: string }).tag_name : undefined;
+  },
+});
+```
+
+Si una comprobación falla (porque devuelve `undefined`/vacío, se agota el tiempo de espera o lanza un error), no se muestra ningún aviso y se espera al intervalo de caché antes de volver a comprobar. `registryUrl` y `latestVersion` son mutuamente excluyentes (pasar ambos produce un error de tipos).
+
+## Comando update [#update-command]
+
+```ts
+updateNotifier({
+  packageName: "my-cli",
+  updateCommand: { scope: "global" },
+});
+```
+
+`{ scope: "global" | "local" }` genera el comando de instalación estándar para el gestor de paquetes detectado (npm, pnpm, Yarn o Bun; con Yarn, la instalación global usa `npm install -g <package>@latest`). También puedes pasar una cadena fija o una función de resolución:
+
+```ts
+updateNotifier({
+  packageName: "my-cli",
+  updateCommand: ({ packageName, packageManager }) => `${packageManager} run update-${packageName}`,
+});
+```
+
+## Caché [#cache]
+
+```ts
+updateNotifier({
+  packageName: "my-cli",
+  cache: { intervalMs: 60 * 60 * 1000 },
+});
+```
+
+El adaptador predeterminado guarda el estado en `update-notifier.json` dentro del [directorio de estado](/es/docs/modules/store#storage-paths) del paquete, indexado por la fuente de versiones (cambiar `registryUrl` o alternar entre el registro y `latestVersion` invalida el estado en caché). Si la caché no se puede leer, se considera vacía; establece `cache: false` para desactivar la caché.
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
+  name="UpdateNotifierCacheConfig"
+/>
+
+<include lang="ts" meta="title=&#x22;cache-adapter.ts&#x22;">
+  ../../../../examples/modules/extensions/update-notifier-cache.ts
+</include>
+
+Un adaptador personalizado lee `UpdateNotifierState | null | undefined` y escribe `UpdateNotifierState`. Si `read()` falla, la caché se considera vacía, y los errores de `write()` se ignoran.

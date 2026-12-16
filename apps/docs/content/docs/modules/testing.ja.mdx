@@ -1,0 +1,87 @@
+---
+title: テスト
+---
+
+`crustjs/testing` は、`execute()` を介してアプリのコマンドラインをプロセス内で実行し、`{ stdout, stderr, exitCode }` を返す Promise を解決します (argv からはコマンドの結果型を特定できないためです) 。型付きのアクションをテストする場合は、Core の [`run(app, path, input)`](/ja/docs/api/crust#runapp-path-input-options) を使用してください。ヘルパーの使い分けについては、[テストガイド](/ja/docs/guide/testing)をご覧ください。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+## `captureExecute(app, argv)` [#captureexecuteapp-argv]
+
+<include lang="ts">../../../examples/modules/testing.ts#execute</include>
+
+`captureExecute()` は `argv` をプロセス内で `execute()` に渡して実行し、`stdout`、`stderr`、`exitCode` を含む結果に解決されます。`process.exitCode` は元の値のまま変更されません。パーサーエラー、レンダリングされた失敗、Extension の `onError` の出力、終了コードの検証に使用してください。`app` には Crust の `execute()` メソッドを持つ任意のオブジェクト (`ExecutableApp`) を指定できます。
+
+`stdout` と `stderr` には、書き込まれた内容がそのまま UTF-8 としてデコードされて格納されます。`stdout(text)` は `text` と改行を書き込むため、1 行のエラーは `"Error: …\n"` として比較されます。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/capture.ts"
+  name="CapturedExecute"
+/>
+
+省略可能な第 3 引数には、[`CaptureOptions`](#captureoptions) に加えてストリームオプション (`stdin`、`isTTY`、`columns`) を指定できます。`isTTY: true` を指定しても、読み取るキー入力がないためプロンプトは入力を求めません ([`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) は `false` になります) 。プロンプトのテストには [`runInteractive()`](#runinteractiveapp-argv) を使用してください。
+
+```ts
+await captureExecute(app, ["-"], { stdin: "a\nb\n" });
+await captureExecute(app, [], { isTTY: true, columns: 120 });
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/index.ts"
+  name="CaptureExecuteOptions"
+/>
+
+## `runInteractive(app, argv)` [#runinteractiveapp-argv]
+
+`crustjs/testing/interactive` からインポートします。`runInteractive(app, argv, options?)` は、80×24 の擬似ターミナル上で `argv` を `execute()` に渡して実行し、それを操作するためのハンドルを返します。オプションには [`CaptureOptions`](#captureoptions) を指定できます。
+
+<include lang="ts">../../../examples/modules/testing.ts#interactive</include>
+
+- プロンプト、進捗表示、`stderr` はターミナル (`screen()`) に描画される一方、`stdout` はパイプとして別途キャプチャされます (`stdout()` と `done.stdout`) 。`done.stderr` には、実行中に stderr へ書き込まれた内容がプロンプトのフレームを除いて格納されます。
+- `waitFor()` はデフォルト 5000 ms のタイムアウトで画面をポーリングし、タイムアウトした場合は実行をキャンセルします。期待するプロンプトが表示されてから `type()` または `keys()` を呼び出し、最後に `done` を await してください。
+- `keys()` には名前付きキー (`"return"`、`"up"`、`"space"`、`"escape"` など) と `ctrl+<letter>` を指定できます。それ以外の名前を渡すとコンパイルエラーになります。
+- `cancel()` は `signal.reason.cause` を `"SIGINT"` に設定して実行を中断し、[`signal`](/ja/docs/guide/error-handling#cancellation) に対応した処理を終了コード `130` で終了させます。
+
+アクションの `stdin` はターミナルにつながっており、`CI` が設定されていてもインタラクティブとして扱われます。そのため、[`confirmation()`](/ja/docs/modules/extensions/confirmation) プロンプトに応答するテストは CI ランナー上でも通ります。パイプ経由の stdin や `--input -` をテストする場合は、`captureExecute()` の `stdin` オプションを使用してください。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/interactive.ts"
+  name="InteractiveRun"
+/>
+
+## `CaptureOptions` [#captureoptions]
+
+`captureExecute()` と `runInteractive()` に共通のオプションです。
+
+<include lang="ts">../../../examples/modules/testing.ts#env</include>
+
+`provide` に Context のテストダブル ([`.of()`](/ja/docs/guide/contexts#replace-a-context-in-tests) など) を渡すと、アプリファクトリーを使わずに、その実行の間だけ同名の Context を置き換えられます。
+
+```ts
+await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
+```
+
+`process.env` と `cwd` はプロセス全体で共有されるため、オーバーライドの実行期間を無関係な実行と重ねることはできません。これは、その実行がオーバーライドを使っていない場合でも同様です。独自のオーバーライドを設定しないキャプチャであれば、`withEnv()` の内部で await しても問題ありません。競合する呼び出しは失敗します (reject されるか、`runInteractive()` の場合は同期的に例外がスローされます) 。これらのテストは順番に実行してください。`runInteractive()` では `done` が確定するまでオーバーライドが有効なままになるため、テストが途中で失敗する可能性がある場合は、`afterEach` で `cancel()` を呼び出し、`done` を await してください。テストで設定ディレクトリや状態ディレクトリをリダイレクトする方法については、[ストレージパス](/ja/docs/modules/store#storage-paths)を参照してください。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/capture.ts"
+  name="CaptureOptions"
+/>
+
+## `withEnv(env, fn)` [#withenvenv-fn]
+
+`withEnv()` は、`env` オプションと同じように `process.env` を `env` に置き換えた状態で `fn` を実行し、`fn` の結果を型を保ったまま返します。そのため、`crustjs` の `run()` を使っても、パス、入力、結果の型情報が失われません。
+
+<include lang="ts">../../../examples/modules/testing.ts#with-env</include>
+
+## スタイル付きの出力 [#styled-output]
+
+`run()` はアプリが書き出した内容を、エスケープコードを含めたまま返します。エスケープコードを出力するかどうかは、[`@crustjs/style`](/ja/docs/modules/style#color-control) がテストプロセスの stdout と環境変数をもとに判断します。プレーンテキストで受け取りたい場合は、テストのセットアップファイル (Bun の `preload`、Vitest の `setupFiles`) で `process.env.FORCE_COLOR = "0"` を設定するか、エスケープコードを取り除いてくれる `captureExecute()` や `runInteractive()` を使ってください。セットアップファイルを使う方法は `bun test --parallel` でも有効です。`bun test --parallel` は、コマンドラインで `FORCE_COLOR=0` を指定していても、カラー対応のターミナルではワーカーに `FORCE_COLOR=1` を渡すためです。エスケープコードを検証したい場合は、テスト内で `FORCE_COLOR=1` を設定し、ヘルパーを使う場合はさらに `raw: true` を渡してください。
+
+## カスタムプロンプト [#custom-prompts]
+
+アプリを用意せずに単一のプロンプトをテストするには、`@crustjs/prompts/testing` から [`renderPrompt()`](/ja/docs/modules/prompts#testing-custom-prompts)、`createPromptIO()`、`encodeKey()` をインポートします。アプリ全体をテストする場合は、これまでどおり `crustjs/testing/interactive` の `runInteractive()`、`InteractiveRun`、`InteractiveKey` を使用してください。

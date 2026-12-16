@@ -1,0 +1,49 @@
+---
+title: ランタイムのサポート
+description: 同じ CLI を Bun と Node.js の両方で実行し、両者の違いを把握しましょう。
+---
+
+Crust のコマンド API は Bun と Node.js の両方で動作します。エントリーポイントは共通のまま、実行するコマンドだけを切り替えてください。
+
+## 同じ CLI を実行する [#run-the-same-cli]
+
+[Crust をインストール](/ja/docs/quick-start#manual-setup)したら、次の内容を `src/cli.ts` として保存します。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/quick-start/manual.ts
+</include>
+
+| ランタイム | 必要な最小バージョン | TypeScript サンプルの実行方法 |
+| ---------- | -------------------- | ----------------------------- |
+| Bun        | 1.4+                 | `bun run src/cli.ts Ada`      |
+| Node.js    | 24+                  | `node src/cli.ts Ada`         |
+
+どちらも次のように出力されます。
+
+```text
+Hello, Ada!
+```
+
+型チェックには TypeScript 5.9 以降が必要です。
+
+Node.js は型を除去することで、TypeScript ファイルを直接実行します。そのためには、次の点を守ってください。
+
+- `package.json` で `"type": "module"` を設定します。
+- 消去可能な TypeScript 構文のみを使用します (enum やパラメータプロパティは使用できません) 。制限の詳細については、[Node の型ストリッピング](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping)を参照してください。
+
+## プロジェクトのランタイムを選択する [#choose-a-runtime-for-your-project]
+
+```sh
+npx create-crust@latest my-cli --runtime node
+```
+
+- `--runtime` では、生成される `dev` スクリプト、TypeScript の設定、ターゲットランタイムに使うランタイムを選択します。
+- ビルド出力は別のオプション (`--artifact`) で指定します。ランタイムとアーティファクトの4通りの組み合わせはどれも動作します。選択肢とデフォルト値については、[`create-crust` のオプション](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を参照してください。
+
+ビルドスクリプトとリリーススクリプトについては、[パッケージのセットアップ](/ja/docs/guide/build-and-distribution#set-up-packagejson)を参照してください。
+
+**ランタイムはパッケージマネージャーでは決まりません。** npm、pnpm、Yarn、Bun のどれを使っても、Bun プロジェクトと Node.js プロジェクトのどちらの依存関係もインストールできます。
+
+## ビルドと実行は別々に考える [#build-separately-from-running]
+
+Node.js のソースを実行したり `crust build` を実行したりするのに、Bun をインストールしておく必要はありません。npm でインストールした `crust` バイナリには Bun が組み込まれているためです (ただし、arm64 ホスト自身の Bun バイナリターゲットをビルドする場合は除きます。詳しくは [`@crustjs/cli` のインストール](/ja/docs/modules/crust#install)を参照してください) 。ランタイムパッケージとスタンドアロンバイナリのどちらで配布するか、また npm と別のチャネルのどちらで公開するかは、使用するランタイムとは関係ありません。詳しくは[ビルドと配布](/ja/docs/guide/build-and-distribution)を参照してください。

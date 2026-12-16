@@ -1,0 +1,155 @@
+---
+title: "进度"
+---
+
+`@crustjs/progress` 默认将进度指示器写入 stderr。它支持作用于单个任务的加载动画 (spinner) 、命令式句柄、确定性进度、并发指示器组、主题、自定义注入输出，以及非 TTY 环境下的静态输出。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/progress
+```
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/progress.ts#spinner</include>
+
+`spinner()` 会启动指示器，等待 `task` 完成，最后输出一行结果。该任务会接收到 `updateMessage()`。
+
+```text
+✓ Running checks
+```
+
+## API [#api]
+
+调用 `spinner({ task })` 可获得一个作用于该任务的指示器。不传 `task` 直接调用 `spinner()` 会返回一个 `SpinnerHandle`，调用 `progress()` 则返回一个 `ProgressHandle`。如需同时显示多个指示器，请将它们逐一添加到 `progressGroup()` 中。
+
+### `spinner(options)` [#spinneroptions]
+
+```ts
+await spinner({ message: "Building", task: async () => build() });
+// success: ✓ Building
+// failure: ✗ Building
+```
+
+- `task` 可以返回一个值，也可以返回一个 promise；`spinner({ task })` 始终会 resolve 为其结果。
+- 任务失败时会打印 `✗ <message>`，然后以该任务的错误 reject。
+- 输出目标不是 TTY 时，只会打印最后一行 (参见[非交互式行为](#non-interactive-behavior)) 。
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
+
+### 帧布局 [#frame-layout]
+
+位于[组](#progressgroupoptions)之外的交互式加载动画 (spinner) 和进度指示器会在单独一行中绘制动画帧：
+
+- 过长的帧会在第一个换行符处或终端宽度处截断，并以 `…` 结尾 (优先截断消息部分，以确保 `progress()` 的计数得以保留) ；最终的 `✓`/`✗` 行会打印完整消息。
+- 指示器处于活动状态时，请通过 action 的 `stdout()` 或 `stderr()` 输出内容，以便 Crust 干净地擦除并重绘帧；直接调用 `console.log` 或 `process.stdout.write` 会打断当前正在绘制的行。
+
+### 命令式加载动画 [#imperative-spinner]
+
+```ts
+const handle = spinner({ message: "Deploying" });
+handle.start();
+handle.updateMessage("Uploading");
+handle.stop("success", "Deployed"); // ✓ Deployed
+```
+
+`stop()` 默认使用 `"success"` 和最后显示的消息；之后再调用不会产生任何效果。如果未调用 `start()`，则在 `stop()` 输出最后一行之前不会渲染任何内容。
+
+<auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
+
+### 取消 [#cancellation]
+
+加载动画或进度指示器会跟随 `signal` 选项；若未提供，则跟随环境中的 `withTerminalIO()` 信号，在 Crust 命令内部即为本次调用的 `signal`。如果信号在指示器运行期间被中止，指示器会停止，并显示 `✗` 及当前消息；但如果同一轮中有 `stop()` 渲染了自己的最终行 (例如取消操作所触及的 `finally`，或 `spinner({ task })` 中失败的 `task`) ，则以该行为准。在中止之后才启动的指示器 (例如用于显示清理过程的指示器) 会忽略此次中止。
+
+### `progress(options)` [#progressoptions]
+
+<include lang="ts">../../../examples/modules/progress.ts#progress</include>
+
+`progress()` 会渲染 `<message> (<current>/<total>)`。`advance()` 默认前进一个单位，用于更新计数，还可以替换消息。
+
+```text
+✓ Files complete (2/2)
+```
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressOptions" />
+
+在 `start()` 之前调用 `advance()` 会更新计数，但不会重绘。更新后的计数会在句柄启动后显示，或体现在最后一行输出中。
+
+<auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressHandle" />
+
+### `progressGroup(options?)` [#progressgroupoptions]
+
+单个 `spinner()` 或 `progress()` 只在一行内绘制，因此同时运行两个时会相互覆盖。进度组则为每个指示器各分配一行，效果类似 `docker pull`：
+
+<include lang="ts">../../../examples/modules/progress.ts#group</include>
+
+`group.add({ total, message })` 返回的 `ProgressHandle` 与 `progress()` 返回的相同。进度组接受 `spinner`、`theme`、`sigint`、`output` 和 `signal` 选项 (`ProgressGroupOptions`) ，并将其应用于组内的每个指示器。
+
+运行中途的快照 (第二层以 `✗ 6c33745f49b4: Pull failed (1/3)` 结束之前) ：
+
+```text
+✓ a3ed95caeb02: Pull complete (3/3)
+⠙ 6c33745f49b4 (1/3)
+```
+
+- 正在运行的指示器会按启动顺序，在已完成行的下方统一重绘 (多行消息每行占一行，超出终端宽度的部分会被截断) ，`stop()` 则会将每个指示器的最终行打印在活动行上方。
+- 没有终端时，每个指示器只在停止时打印其最终行；中止 `signal` 会以 `✗` 停止所有正在运行的指示器 (参见[取消](#cancellation)) 。
+- 通过 Crust 的 `stdout()`/`stderr()` 打印的行会显示在活动行上方。请确保活动行的数量少于终端高度，以免这些行滚出屏幕。
+
+<auto-type-table
+  path="../../../../../packages/progress/src/progress-group.ts"
+  name="ProgressGroup"
+/>
+
+### SIGINT 策略 [#sigint-policy]
+
+```ts
+const handle = spinner({ message: "Working", sigint: false });
+```
+
+| `sigint`          | 交互式指示器运行期间收到 `SIGINT` 时的行为                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"exit"` (默认值) | 恢复光标；若没有其他监听器，则重新触发 `SIGINT` (退出码 130) 。若 `SIGINT` 已由其他监听器接管 (如 Crust 的 `execute()`) ，则交由该监听器结束进程，并在下一轮以 `✗` 停止 |
+| `false`           | 不安装任何处理程序；请在你自己的清理逻辑中调用 `stop()`                                                                                                                 |
+
+在 Crust 命令中，借助调用的 `signal`，默认值开箱即用 (参见[取消](#cancellation)) 。由于即使注入了 `output`，`"exit"` 仍会挂载一个真实的进程 `SIGINT` 监听器，因此测试中建议使用 `sigint: false`。
+
+### 自定义加载动画帧 [#custom-spinner-frames]
+
+```ts
+spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 } });
+```
+
+内置名称包括 `"dots"`、`"line"`、`"arc"` 和 `"bounce"`。自定义帧数组不能为空。
+
+## 主题 [#themes]
+
+<include lang="ts">../../../examples/modules/progress.ts#theme</include>
+
+`ProgressTheme` 包含 `spinner`、`message`、`success` 和 `error` 四个样式槽；每次调用时传入的 `theme` 覆盖项 (`PartialProgressTheme`) 会叠加在默认主题之上。
+
+## 输出流 [#output-stream]
+
+<include lang="ts">../../../examples/modules/progress.ts#output</include>
+
+输出将写入以下目标中第一个可用的：
+
+1. 单次调用传入的 `output` 选项；
+2. 当前环境中 `withTerminalIO()` 提供的输出；
+3. 标准错误。
+
+`withTerminalIO(io, fn)` 接受与 [`@crustjs/prompts`](/zh-Hans/docs/modules/prompts#injecting-io) 相同的可选参数 `{ input, output, signal }`，并与其共享环境作用域。
+
+标准错误与 Core 默认的 `stderr` 使用同一个写入器，因此 加载动画 能与 action 中 `stderr()` 输出的各行保持正确顺序。如需在测试中捕获输出，请注入 `output` 或使用 `withTerminalIO()`，不要去修补 `process.stderr.write`。
+
+## 非交互模式下的行为 [#non-interactive-behavior]
+
+```text
+✓ Deploying
+✗ Deploy failed
+```
+
+非 TTY 输出只会得到最终的一行内容，不含任何动画或光标控制序列。最终消息仍由 `updateMessage()` 决定。
+
+默认主题槽根据 `output.isTTY` 决定是否着色，并遵循 [`@crustjs/style` 颜色控制](/zh-Hans/docs/modules/style#color-control)中的 `NO_COLOR` 和 `FORCE_COLOR` 规则。自定义主题函数则按传入时的原样运行。裸样式和导出的 `defaultTheme` 检查的是 stdout；如需将样式绑定到 加载动画 的输出流，请使用 `createStyle({ output })`。

@@ -1,0 +1,184 @@
+---
+title: "Store"
+---
+
+`@crustjs/store` 可根据字段定义创建带类型的 JSON 存储。它可独立使用，不会向 Crust Context 注入任何值。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/store
+```
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/store.ts#store</include>
+
+字段类型、默认值和 `required` 共同决定状态类型。`createStore()` 只会解析一次 `<dirPath>/<name>.json`；`dirPath` 必须是绝对路径 (在 Windows 上需带盘符或 UNC 共享路径) ，且 `name` 不能包含路径分隔符，也不能以 `.json` 结尾。每个文件对应一个存储 (例如 `config` 和 `auth`) 。字段定义会在创建时生成快照。
+
+像这样的存储每次调用 `write()` 都会覆盖整个文件。如果要修改由多个进程共享的文件的部分内容，请传入一个 [锁](#locks)，这样存储还会额外提供 `update()` 和 `patch()`。
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="StoreOptions" />
+
+## 操作 [#operations]
+
+| 方法             | 行为                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `read()`         | 在内存中解析、强制转换、合并缺失的默认值并进行校验。仅返回已声明的字段。从不写入。                     |
+| `safeRead()`     | 等同于 `read()`，但不抛出异常，而是报告 [`missing`、`valid` 或 `invalid`](#reading-without-throwing)。 |
+| `write(state)`   | 校验完整的状态，创建父目录，以原子方式替换文件，并返回该状态。                                         |
+| `reset()`        | 删除文件；之后的 `read()` 将返回默认值。该操作是幂等的。                                               |
+| `update(fn)`     | 持有[锁](#locks)时：读取并校验当前状态，以该状态调用 `fn`，然后校验并持久化返回结果。                  |
+| `patch(partial)` | 持有[锁](#locks)时：浅合并传入的键，然后校验并持久化。                                                 |
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="Store" />
+
+- `read()` 和变更操作会强制转换数字字符串，以及布尔字符串 `"true"`、`"1"`、`"false"` 和 `"0"`；其他文本无法通过校验。已持久化的假值会保留。
+- 变更操作写入的是以制表符缩进、以换行符结尾的 JSON (或自定义 [`format`](#formats) 的输出) 。读取时会忽略开头的 UTF-8 BOM。
+- 若 JSON 格式错误或根节点不是对象，则以 `PARSE` 拒绝 (绝不回退到默认值) ；`write()` 会覆盖此类文件。
+- 存储文件必须是小于 16 MiB 的普通文件 (也可以是指向普通文件的符号链接，但使用[严格锁](#strict-lock)时除外) ：读取非普通文件或大于 16 MiB 的文件会以 `PATH` 拒绝 (不会读取超出限制的部分) 。若变更操作序列化后的输出超过 16 MiB，则以 `VALIDATION` 拒绝 (附带一个 `path: ""` 的问题) ，且文件保持不变。
+- 写入是原子操作 (写入临时文件、刷新、重命名) 。在 Unix 上，重命名或 `reset()` 后会刷新父目录 (失败时返回 `IO`) ；在 Windows 上，读取或重命名遇到文件繁忙时最多重试 2 秒。在 Unix 上，写入会保留现有的所有者和权限模式 (除非 `access` 设置了模式位) 。
+- `store.filePath` 是该文件的绝对路径。
+
+### 不抛出异常的读取 [#reading-without-throwing]
+
+文件不存在时，`read()` 会返回默认值，因此无法区分文件缺失与文件为空。`safeRead()` 则会如实报告读取到的情况：
+
+<include lang="ts">../../../examples/modules/store.ts#safe-read</include>
+
+| `status`    | 适用情况                                                                                                                      |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `"missing"` | 该路径下不存在任何内容。                                                                                                      |
+| `"valid"`   | 文件存在且通过 `read()` 校验；结果保存在 `config` 中。                                                                        |
+| `"invalid"` | 文件存在但未通过 `read()` 校验，或该路径无法读取 (悬空符号链接、目录、无权限) ；`error` 中保存 [`CrustStoreError`](#errors)。 |
+
+设置了 `required: true` 的核心字段必须在文件中存在 (不能同时设置 `default`；其类型不包含 `undefined`，在变更操作中省略该字段或读取缺失的文件时，会以 `VALIDATION` 错误拒绝) 。使用 `safeRead()` 可以区分文件缺失与文件无效。未声明的键绝不会导致文件无效。
+
+## 锁 [#locks]
+
+未加锁的存储只能以原子方式整体替换 (`write()`) 或删除 (`reset()`) 其文件——以最后一次写入为准，且锁相关代码不会被打包进 bundle。若要在多个进程间安全地修改共享文件的部分内容，请传入 `lock` 以启用 `update()` 和 `patch()`：
+
+<include lang="ts">../../../examples/modules/store.ts#lock</include>
+
+| 锁             | 适用场景                                 |
+| -------------- | ---------------------------------------- |
+| `fileLock()`   | 多个进程共享的文件，例如配置文件。       |
+| `strictLock()` | 绝不能丢失任何更新的私有文件，例如凭据。 |
+
+`lock` 只接受来自同一 `@crustjs/store` 实例的 `fileLock()` 或 `strictLock()` (传入其他值均会抛出 `DEFINITION`) 。
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
+
+- 若当前状态无效或缺少必填字段，`update()` 会直接拒绝，不会调用 `fn`；请使用 `write()` 进行初始化，或使用 `patch()` 进行修复。
+- 修改时会保留现有键的顺序 (JS 类整数键除外，它们会排在最前面) ；以 `pruneUnknown: true` 调用 `write()` 时会跳过读取文件，并按 `state` 中的键顺序写入。
+- `write()`、`update()`、`patch()` 和 `reset()` 均可接受一个可选的 `{ signal }` 作为最后一个参数。若在排队或等待锁期间中止，操作会以 `signal.reason` 拒绝，且不会执行写入；一旦持有锁，修改操作就会一直执行到完成。
+
+### 并发 [#concurrency]
+
+- 在加锁的存储上，同一进程内不同存储实例对同一文件调用的 `write()`、`update()`、`patch()` 和 `reset()` 会按调用顺序依次执行 (`read()` 不参与排队，且始终能读取到完整的文件) 。不要在字段校验器或 schema 中 await 对同一文件的修改操作。
+- 每次修改都会在文件旁持有一个锁 (`<file>.lock`) 。两种锁都只会回收可证实已失效的持有者，而不会回收仅仅是运行较慢的持有者。回收过程通过 `<file>.lock.recover` 串行执行。在 Linux 上，这要求处于同一台机器、同一次启动和同一 PID 命名空间；在 macOS 和 Windows 上，则要求平台和主机名均相同。
+- 等待者在 40 秒后会以 `LOCK` 失败 (可通过 `strictLock({ timeoutMs })` 配置) 。请检查 `details.path`、`details.verdict`、`details.owner` 和 `details.manualStep`。更改锁协议前，请先停止所有写入者。按锁存在时长来获取锁的写入者，可能会抢占仍然有效的锁。
+- 未加锁的存储既不获取锁，也不等待锁，因此请为访问同一文件的所有存储配置相同的锁。锁机制基于锁文件 (而非 `flock`) 实现，且仅在本地文件系统上经过测试。
+
+### 严格锁 [#strict-lock]
+
+`strictLock()` 适用于绝不能丢失任何更新的私有文件，例如凭据。它在共享锁定协议的基础上增加了文件和目录检查。
+
+<include lang="ts">../../../examples/modules/store.ts#strict</include>
+
+- **符号链接、目录和文件检查：**&#x82E5;存储文件是符号链接，所有操作都会失败并返回 `PATH` (`details.reason: "symlink"`) 。在 Unix 上，已存在的目录必须归当前用户所有，且组用户和其他用户不可写 (`PATH`，`details.reason: "directory"`；缺失的目录会以 `0700` 权限创建) ；读取已存在的存储文件时，该文件必须归当前用户所有，且不能设置任何组或其他用户的权限位 (`PATH`，`details.reason: "file"`，或 `safeRead()` 返回的 `{ status: "invalid", error }`；`reset()` 以及带 `pruneUnknown: true` 的 `write()` 会跳过读取，仍可删除/替换该文件；如权限过宽，可运行 `chmod 600` 修复) 。Windows 上不进行所有者/权限模式检查。
+- `strictLock()` 隐含 `access: "private"`：若与其他 `access` 值同时使用，会抛出 `DEFINITION`；`timeoutMs` 不是 `>= 0` 的有限数字时同样如此。所有打开该文件的进程都必须使用 `strictLock()` 或 [`strictFile()`](#a-file-of-your-own) (`fileLock()`、`lockedFile()` 以及未加锁的存储无法提供严格保证) 。
+
+`withLock(path, fn, { signal, timeoutMs })` 会在 `<path>.lock` 上以相同的严格锁运行 `fn`，但不会创建存储 (适用于在单独路径上执行多步操作) 。`path` 必须是绝对路径 (`PATH`) ，`timeoutMs` 必须是 `>= 0` 的有限数字 (`DEFINITION`) 。该函数不可重入——不要传入严格存储自身的文件路径后又在 `fn` 中修改该存储。
+
+### 未知键 [#unknown-keys]
+
+文件中未声明的键不会出现在 `read()` 的结果中。未加锁的存储只写入已声明的键 (直接替换文件，不先读取) 。对于加锁的存储，未知键默认会保留在磁盘上 (`pruneUnknown: false`) ，以免旧版 CLI 或同级工具把这些字段删掉；传入 `pruneUnknown: true` 则会在下一次变更时删除它们 (同时忽略传给变更操作的未声明键) 。`reset()` 始终会删除该文件。
+
+## 自有文件 [#a-file-of-your-own]
+
+对于自行掌控整个文件格式与校验逻辑的模块 (例如 `crustjs/config` 和 `@crustjs/auth`) ，`@crustjs/store/file` 提供了 `lockedFile()` (基于 `fileLock()`) 和 `strictFile()` (基于带 `timeoutMs` 的 [`strictLock()`](#strict-lock)) 。二者共享相同的命名、排队、加锁和原子写入机制，但无需定义字段。
+
+<include lang="ts">../../../examples/modules/store.ts#file</include>
+
+<auto-type-table path="../../../../../packages/store/src/file.ts" name="LockedFile" />
+
+## 格式 [#formats]
+
+存储文件默认采用 JSON 格式。传入 `format` 即可配合任意解析器包读写其他格式 (Crust 本身不内置任何解析器) ：
+
+```ts
+import { configDir, createStore } from "@crustjs/store";
+import { parse, stringify } from "smol-toml";
+
+const store = createStore({
+  dirPath: configDir("my-cli"),
+  name: "config", // config.toml
+  fields: { theme: { type: "string", default: "light" } },
+  format: { extension: "toml", parse, stringify },
+});
+```
+
+- `extension` 用于指定文件扩展名，不能包含开头的点号或路径分隔符。以 `.lock` 或 `.lock.recover` 结尾的文件名 (不区分大小写；在 Windows 上，末尾带有点号/空格或 `:` 的同样适用) 会被拒绝并返回 `PATH`，因为它们会与[锁](#locks)文件冲突。
+- `parse` 必须返回一个对象 (抛出异常或返回非对象时，会以 `PARSE` 拒绝) 。`stringify` 接收一个 `StoreFileObject`，其中包含已设置的字段以及保留下来的[未知键](#unknown-keys)。
+- [加锁](#locks) (`<name>.<extension>.lock`) 、原子替换、16 MiB 大小限制、文本强制转换和校验的行为均与 JSON 相同。通过 `stringify` 重写文件时，注释和自定义格式不会被保留。
+
+## 存储路径 [#storage-paths]
+
+| 辅助函数    | Linux 和 macOS         | Windows                      | 覆盖方式                                      |
+| ----------- | ---------------------- | ---------------------------- | --------------------------------------------- |
+| `configDir` | `~/.config/<app>`      | `%APPDATA%\<app>`            | `XDG_CONFIG_HOME`；Windows 上为 `APPDATA`     |
+| `dataDir`   | `~/.local/share/<app>` | `%LOCALAPPDATA%\<app>\Data`  | `XDG_DATA_HOME`；Windows 上为 `LOCALAPPDATA`  |
+| `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`；Windows 上为 `LOCALAPPDATA` |
+| `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`；Windows 上为 `LOCALAPPDATA` |
+
+按用途选用：用户配置、需持久保存的应用数据、运行时状态，或可重新生成的缓存。应用名称不能包含路径分隔符，也不能是 `.` 或 `..`。macOS 同样使用 XDG 路径。覆盖值若为相对路径则会被忽略；如果所需的主目录 (`HOME` / `USERPROFILE`) 不是绝对路径，这些辅助函数会抛出 `PATH`。每个辅助函数都可接受 `PlatformEnv` 作为第二个参数，便于编写结果确定的测试。
+
+## 机密文件 [#secret-files]
+
+```ts
+const auth = createStore({
+  dirPath: configDir("my-cli"),
+  name: "auth",
+  fields: { token: { type: "string" } },
+  lock: strictLock(),
+});
+
+const history = createStore({
+  dirPath: configDir("my-cli"),
+  name: "history",
+  fields: { lastQuery: { type: "string" } },
+  access: "private",
+});
+```
+
+在 Unix 上，`access: "private"` 会以 `0600` 权限模式写入文件，并以 `0700` 创建缺失的父目录 (已有目录保留原有权限；如需自定义权限位，请传入 `{ file, directory }`) 。默认的 `access` 会对新文件应用 umask，并保留已有文件的权限模式和所有者 (`strictLock()` 始终以当前用户身份写入) 。存储凭据时，请使用[严格锁](#strict-lock)，它隐含 `access: "private"`，并会校验已有目录和文件的权限。
+
+Windows 使用继承的目录 ACL，而非 Unix 权限位，因此在 Windows 上，严格锁不会检查所有者或权限。请对敏感机密进行加密，不要仅依赖文件权限。
+
+## 校验 [#validation]
+
+<include lang="ts">../../../examples/modules/store.ts#validate</include>
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
+
+- 核心字段的 `validate` 回调会在读取和变更时运行，通过抛出异常来拒绝值；返回 `{ value }` 则仅在变更时对值进行转换。
+- 未设置 `default` 的核心字段均为可选，除非标记为 [`required`](#reading-without-throwing)。
+- schema 字段会将校验、转换、默认值和可选性交由其 Standard Schema v1 `schema` 处理，且不能再设置 `default`、`required` 或 `validate`。`read()` 返回 schema 的输出，但不会写入。schema 的输出必须是兼容 JSON 的值 (`Date` 等非 JSON 输出会在编译时被拒绝) 。
+- 字符串字段 (标量或数组) 可以设置 `choices`；使用字面量元组会收窄字段的类型，若 `default` 不在 `choices` 范围内，则会抛出 `DEFINITION`。
+- 原始字段 (`{ raw: true }`，不含其他键) 读取时返回 `unknown`，不应用默认值、强制转换或校验；变更时要求值能够经 JSON 往返序列化 (`undefined` 会移除该键) 。
+- 变更时会重新校验转换后的值，确保读回的结果完全一致；同时，对于带默认值的核心字段和 `required` 核心字段，显式传入 `undefined` 会被拒绝，无法经 JSON 往返序列化的值 (`NaN`、`Infinity`、`-0`、稀疏数组、`undefined` 属性、循环引用) 也会被拒绝。
+
+## 错误 [#errors]
+
+```ts
+try {
+  await store.read();
+} catch (error) {
+  if (error instanceof CrustStoreError && error.is("PARSE")) console.error(error.details.path);
+}
+```
+
+`CrustStoreError.code` 的取值为 `PATH`、`PARSE`、`IO`、`VALIDATION`、`DEFINITION` 或 `LOCK`；`.is(code)` 可收窄 `details` 的类型。`VALIDATION` 错误包含 `details.path` 和 `details.issues` (每个无效字段对应一项；若序列化输出超过 16 MiB，则为 `path: ""`) 。严格锁拒绝操作时会报告 `PATH`，并将 `details.reason` 设为 `"symlink"`、`"directory"` 或 `"file"`；`LOCK` 表示获取锁超时。
+
+Store 不支持加密、迁移，也不提供同步方法。所有导出项均列于包入口 [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) 和 [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts) 中。

@@ -1,0 +1,140 @@
+---
+title: Valores y validación
+description: Convierte y valida valores con tipos integrados, análisis personalizado o Standard Schemas.
+---
+
+La entrada de la línea de comandos llega como texto. Cada definición de argumento o flag elige una forma de convertir ese texto en un valor:
+
+| Enfoque  | Cuándo usarlo                                                                                            |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| `type`   | Te basta con una conversión integrada                                                                    |
+| `parse`  | Necesitas una única transformación síncrona y sencilla de una cadena                                     |
+| `schema` | Quieres que un Standard Schema se encargue de la conversión, los valores predeterminados y la validación |
+
+<include lang="ts" meta="title=&#x22;wait.ts&#x22; twoslash">
+  ../../../examples/guide/types-builtin.ts
+</include>
+
+```sh
+$ wait --seconds 1.5
+waiting 1500ms
+```
+
+El tipo `number` convierte `1.5` antes de que se ejecute la Command Action, por lo que `flags.seconds` es de tipo `number`.
+
+## Tipos integrados [#built-in-types]
+
+| `type`    | Valor de la acción                                                                      |
+| --------- | --------------------------------------------------------------------------------------- |
+| `string`  | `string`                                                                                |
+| `number`  | `number`, decimal finito (`min`/`max` opcionales en los valores proporcionados)         |
+| `integer` | `number`, entero seguro exacto (`min`/`max` opcionales en los valores proporcionados)   |
+| `boolean` | `boolean`                                                                               |
+| `url`     | `URL`                                                                                   |
+| `path`    | `string`, ruta absoluta: `~` se expande y se resuelve respecto al directorio de trabajo |
+| `json`    | `unknown`, el token analizado                                                           |
+
+Con un tipo integrado, Crust también gestiona la presencia: `required` rechaza un valor ausente, `default` lo completa y `multiple` o `variadic` recopilan varios. Los flags también disponen de los tipos [`count`](/es/docs/guide/arguments-and-flags#numbers-and-counts) y [`exclusive`](/es/docs/guide/arguments-and-flags#one-of-several-flags), propios de los flags. Consulta [Argumentos y flags](/es/docs/guide/arguments-and-flags).
+
+## Análisis personalizado [#custom-parsing]
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22; twoslash">
+  ../../../examples/guide/types-parse.ts
+</include>
+
+```sh
+$ deploy --timeout 30s
+timeout: 30000ms
+$ deploy
+timeout: 5000ms
+```
+
+`parse` recibe la cadena sin procesar y su tipo de retorno pasa a ser el valor de la acción. Aquí `parseDuration` devuelve `number`, y el flag no es obligatorio ni tiene valor predeterminado, así que la acción recibe `number | undefined`.
+
+- Solo las definiciones `type: "string"` aceptan `parse`.
+- Se ejecuta después de comprobar `choices`, una vez por cada valor en `multiple` y `variadic`, y también sobre un `default` declarado. Si falla el análisis de la línea de comandos, los valores que se pasaron a un flag pueden volver a convertirse para los [hooks `onError`](/es/docs/api/errors#rendering-in-execute), así que no uses `parse` para efectos secundarios que deban producirse una sola vez.
+- Para rechazar un valor, lanza un error; se notificará como `Failed to parse --timeout: <message>`.
+
+## Definiciones basadas en esquemas [#schema-backed-definitions]
+
+<include lang="ts" meta="title=&#x22;serve.ts&#x22; twoslash">
+  ../../../examples/guide/types-schema.ts#schema
+</include>
+
+```sh
+$ serve 8080
+listening on port 8080
+$ serve
+listening on port 3000
+$ serve 70000
+Error: Invalid input:
+  - args.port: Too big: expected number to be <=65535
+```
+
+Coloca un esquema de cualquier biblioteca compatible con [Standard Schema](https://standardschema.dev) (Zod, Valibot, ArkType) en la clave `schema`. Crust le pasa al esquema la entrada sin procesar y le da a la Command Action el tipo de salida del esquema. Todos los problemas se notifican en un único mensaje; si un esquema falla con una lista `issues` vacía, se notifica como `Validation failed` en ese argumento o flag.
+
+### El esquema define las reglas [#the-schema-owns-the-rules]
+
+Una definición basada en un esquema no puede establecer también `parse`, `choices`, `default` ni `required`. En su lugar, expresa esas reglas en el esquema:
+
+| Regla                | En lugar de                               | Escribe en el esquema (con Zod)    |
+| -------------------- | ----------------------------------------- | ---------------------------------- |
+| Texto a número       | `type: "number"`                          | `z.coerce.number()`                |
+| Valor predeterminado | `default: 3000`                           | `.default(3000)`                   |
+| Opcional             | dejar `required` sin definir              | `.optional()`                      |
+| Obligatorio          | `required: true`                          | un esquema que rechace `undefined` |
+| Valores permitidos   | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`               |
+| Rango o forma        | `type: "integer"`, `min: 1`, `max: 65535` | `.int().min(1).max(65535)`         |
+
+Las herramientas de documentación (ayuda, páginas man, skills, `--llms`, MCP) deducen `enum`, `default` y si un valor es obligatorio a partir del propio esquema, sondeándolo con un valor ausente; por eso, las transformaciones del esquema no deben tener efectos secundarios.
+
+`z.coerce.number()` interpreta un valor vacío (`--port ""`) como `0` y acepta `0x10` como número, mientras que `type: "number"` los rechaza. Para rechazar valores vacíos, escribe `z.string().trim().min(1).pipe(z.coerce.number())`.
+
+### Qué recibe el esquema [#what-the-schema-receives]
+
+- Los **argumentos** omiten `type` y reciben `string | undefined`, o `string[]` cuando son `variadic` (los argumentos variádicos omitidos reciben `[]`).
+- Los **flags** mantienen `type: "string"` o `type: "boolean"` para que el analizador sepa si le sigue un token de valor, y reciben `string | undefined` o `boolean | undefined` (o un array / `undefined` con `multiple: true`).
+- Los **flags con `type: "json"`** analizan un token de valor como JSON (sin `multiple`) y pasan al esquema el valor JSON analizado, o `undefined` si se omiten. Los valores que provienen de `env` y de la entrada estructurada de `run()` llegan con las mismas formas.
+
+TypeScript comprueba que el tipo de entrada del esquema acepte lo que proporciona el analizador. Por eso, para un flag de tipo string, usa `z.coerce.number()` en lugar de `z.number()`, y para un flag `json`, usa tipos compatibles con JSON en lugar de `z.date()`. Consulta [`ArgDef`](/es/docs/api/types#argdef) y [`FlagDef`](/es/docs/api/types#flagdef) para ver los contratos completos.
+
+## Qué se comprueba y cuándo [#what-gets-checked-and-when]
+
+### En tiempo de compilación [#at-compile-time]
+
+TypeScript rechaza un `parse` asíncrono, un `type` en un argumento con esquema y cualquier esquema cuyo tipo de entrada no coincida con el valor que proporciona el analizador; consulta [`.args()`](/es/docs/api/crust#argsdefs) y [`.flags()`](/es/docs/api/crust#flagsflags).
+
+TypeScript también infiere el valor que recibe la acción. Con `type` o `parse`, es el tipo convertido (`T | undefined`, salvo que se defina `required` o `default`, y un array si se usa `multiple` o `variadic`). Con un esquema, es el tipo de salida del esquema, que ya tiene en cuenta sus valores predeterminados y si es opcional.
+
+### En tiempo de ejecución [#at-runtime]
+
+Crust convierte y valida la entrada antes de la Command Action. Si una conversión falla, si `parse` lanza una excepción o si hay un problema con el esquema, se muestra un error, el proceso termina con el código `2` y la acción no se ejecuta:
+
+```sh
+$ wait --seconds soon
+Error: Expected a number for --seconds.
+$ echo $?
+2
+$ serve http
+Error: Invalid input:
+  - args.port: Invalid input: expected number, received NaN
+$ echo $?
+2
+```
+
+Los errores de conversión y de `parse` usan el código `PARSE`, y los errores de esquema usan `VALIDATION`. Consulta los [códigos de `CrustError`](/es/docs/api/errors#codes).
+
+## Resultados de los comandos [#command-results]
+
+Un comando puede declarar qué devuelve su acción con `.output(schema)`, usando las mismas bibliotecas de Standard Schema. Normalmente se declara antes de `.action()` (si se llama después, el tipo de retorno de la acción se sigue comprobando):
+
+<include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
+  ../../../examples/guide/types-output.ts
+</include>
+
+- **En tiempo de compilación:** la acción debe devolver el tipo de entrada del esquema. Aquí, devolver `{ id: "1" }` produce un error de TypeScript.
+- **En tiempo de ejecución:** cuando la acción se resuelve, Crust valida el resultado (`undefined` en el caso de un comando sin acción ni subcomandos). La salida del esquema pasa a ser el `result` tipado de `run()`, así que se aplican los valores predeterminados y las transformaciones. Una invocación que gestiona una Extension, como `--help`, no tiene ningún resultado que validar.
+- **Resultados rechazados:** fallan con el código `OUTPUT`: `execute()` termina con `1` y `run()` devuelve un resultado fallido. Se trata de un error del comando, no de la entrada del usuario.
+- **Herramientas:** la instantánea del comando incluye la salida como JSON Schema en `outputSchema` cuando el esquema puede generarlo. Zod 4.2+ y ArkType 2.1.28+ pueden hacerlo; Valibot necesita `toStandardJsonSchema()` de `@valibot/to-json-schema`, y un esquema de Effect necesita [`standardSchema()`](/es/docs/modules/effect#schemas) de `@crustjs/effect`.
+
+Para tipar el resultado en tiempo de compilación (y, opcionalmente, publicar un JSON Schema) sin validarlo en tiempo de ejecución, pasa [`declareOutput<T>()`](/es/docs/api/crust#declareoutputtjsonschema) a `.output()`. Sin `.output()`, los resultados ni se validan ni se describen. Consulta [`.output()`](/es/docs/api/crust#outputschema).

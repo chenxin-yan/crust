@@ -1,0 +1,291 @@
+---
+title: "認証"
+---
+
+`@crustjs/auth` は、ループバック方式のブラウザ PKCE ログインまたはデバイスコードログインを使い、OAuth で CLI にサインインします。トークンは、OS のキーリングに保存されたキーで暗号化したプライベートファイルに保存されます。`createAuth()` は、Web Crypto、`fetch`、[`@crustjs/store`](/ja/docs/modules/store) をベースにしたスタンドアロンのクライアント (`login()`、`token()`、`status()`、`logout()`) を返します。コマンドへの組み込み方法については、[認証の追加](/ja/docs/guide/login)をご覧ください。より低レベルな構成要素は `@crustjs/auth/oauth` からエクスポートされています。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/auth
+```
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/auth.ts#client</include>
+
+## クライアント [#the-client]
+
+`createAuth(options)` は I/O を行わずにオプションを検証し、凍結されたクライアントを返します。このクライアントのメソッドはデタッチした状態でも動作します (そのため `auth.token` をそのまま渡せます) 。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CreateAuthOptions" />
+
+- `apiOrigins` は環境変数から読み込まず、必ずコード内で宣言してください。`baseUrl` を指定した場合、保存済みのトークンも `env` のトークンも、それらのオリジンに対してのみ返されます。`resource` (RFC 8707) はログイン時とリフレッシュ時に送信され、`apiOrigins` から導出されることはありません。
+- `env` が設定されていて空でない場合、`token()` はその値をトリムしてそのまま返し、保存・リフレッシュ・失効は行いません (ただし `baseUrl` と `apiOrigins` の照合は引き続き行われます) 。
+- トークンは OS キーリングの鍵で暗号化され、`app` の状態ディレクトリ内の `credentials.json` に保存されます。キーリングがない場合は平文での保存にフォールバックし、`onWarning` コールバックが `{ code: "plaintext-storage" }` で呼び出されます。ただし `strict: true` の場合は `CredentialKeyError` で失敗します ([暗号化と OS キーリング](#encryption-and-the-os-keyring)を参照) 。
+
+<include lang="ts">../../../examples/modules/auth.ts#storage</include>
+
+### サインイン [#signing-in]
+
+`auth.login(options)` はサーバーを検出し (検出結果はプロセスごとにキャッシュされます) 、ブラウザフローまたはデバイスフローを実行して、トークンを保存します。`flow: "auto"` (デフォルト) の場合は、[ログイン方法の選択](#choosing-a-login)に従ってフローを選び、結果が `"refuse"` のときは `LoginRequiresInteractionError` をスローします。サインインの待機中に別のログアウトやログインが確定した場合、このログインは `StaleCommitError` で失敗し、何も保存されません。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
+
+クライアントは何も出力せず、自動でブラウザを開くこともありません。プロンプトは `onUrl` と `onCode` の中で表示してください ([簡単な例](#quick-example)を参照) 。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="BrowserLoginPrompt" />
+
+`open()` は [`openBrowser()`](#opening-the-browser) を呼び出します。例外をスローすることはなく、ブラウザを起動できなかった場合は `false` で解決されます。そのため、`url` も必ず表示してください。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="DeviceLoginPrompt" />
+
+`message` は [`deviceCodeMessage()`](#device-login) で整形された文字列です。プロンプトにデバイスコード自体が含まれることはありません。`onUrl` または `onCode` が例外をスローした場合や、`signal` が中断された場合は、ログインはリスナーを閉じ、何も保存しません。
+
+### トークン、ステータス、ログアウト [#the-token-status-and-logout]
+
+<include lang="ts">../../../examples/modules/auth.ts#token</include>
+
+- `auth.token({ signal?, baseUrl?, onWarning? })` は、`env` 変数が設定されていて空でない場合はその値をトリムして返し (`source: "env"`、`refresh` なし) 、そうでない場合は保存されたログインのトークンを返します (有効期限まで 30 秒以内ならリフレッシュし、サインアウト状態なら `LoginRequiredError` をスローします) 。`baseUrl` を指定した場合、返すトークンがどちらであっても `apiOrigins` と一致している必要があり (一致しない場合は `reason: "origin"` の `CredentialMismatchError`。`env` のチェックではファイルもキーリングも読み取りません) 、さらに絶対 URL である必要があります (そうでない場合は `reason: "invalid-url"` の `OAuthConfigError`) 。
+- `token.refresh({})` (または `token.refresh({ signal })`。オプション引数は必須です) は、401 でリトライする際に、保存されたログインのトークンをリフレッシュします。ただし、別のプロセスがすでにリフレッシュ済みの場合は何もしません。
+- `onWarning` は、キーリングがないためにリフレッシュ時に平文で書き込んだ場合に、`{ code: "plaintext-storage" }` を引数として呼び出されます (`bearerAuth(auth.token)` はこれを渡さないため、指定したい場合は `auth.token` をラップしてください) 。
+- `auth.status()` は、ネットワークリクエスト、リフレッシュ、ロックを一切行わずに `source`、`expiresAt`、`scope`、`storage` (`kind` と `plaintextRecords`) を返します (キーリングの検索には 5 秒のタイムアウトがあります) 。`env` が設定されていて空でない場合は、ファイルもキーリングも読み取らずに `{ source: "env" }` を返します。
+- `auth.logout({ signal? })` は保存されたログインを削除し、サーバー側でトークンを失効させたうえで、[ログインとログアウト](#login-and-logout)と同様に `{ local, remote }` を返します。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthToken" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthStatus" />
+
+[`crustjs/openapi`](/ja/docs/modules/openapi#authentication) と組み合わせる場合は、`bearerAuth(auth.token)` を `.auth()` に渡します。401 が返ると、保存されたログインを 1 回だけリフレッシュしてリトライします。`env` のトークンはリフレッシュされません。
+
+<include lang="ts">../../../examples/modules/auth.ts#openapi</include>
+
+### プロファイル [#profiles]
+
+名前付きの複数ログインをサポートするには、`createAuth()` に `profiles` を渡します (`{}` でも構いません) 。渡さない場合、クライアントに `profile` と `profiles` は存在しません。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfilesOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileLoginOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileAuthStatus" />
+
+<include lang="ts">../../../examples/modules/auth.ts#profiles</include>
+
+- `auth.profile(name)` は、`name` に紐づくデタッチした `login`、`token`、`status`、`logout` メソッドを返します (`name` は `[A-Za-z0-9._-]` からなる 1～64 文字で、先頭に `.` や `-` は使えません。条件を満たさない場合は `OAuthConfigError` になります) 。`undefined` を渡すと現在のプロファイルが対象になるため、省略可能な `--profile` フラグの値をそのまま渡せます。
+- `auth.login({ profile })` は、指定した名前、またはサインイン後のコールバック `(tokens) => name` が返す名前でログインを保存します (コールバックが例外をスローした場合、中断した場合、無効な名前を返した場合は何も保存されません。古いコミットでは従来どおり `StaleCommitError` がスローされます) 。
+- クライアントのトップレベルメソッドは、呼び出しのたびに現在のプロファイルを決定します。`profiles.env` 変数が設定されていて空でなければそれを使い (大文字小文字を区別せず `env` と異なる名前である必要があります) 、なければ記憶されている現在のプロファイル、それもなければ `"default"` を使います。ログインに成功するたびに、そのプロファイルが現在のプロファイルになります。`auth.profiles.use(name, { signal? })` で保存済みのプロファイルを切り替えられ (存在しない場合は `LoginRequiredError`) 、現在のプロファイルからログアウトすると `"default"` に戻ります。
+- `auth.profiles.list()` は、このサーバーとクライアント ID について保存されたプロファイルを、ファイルだけを読んで一覧表示します (並べ替え済みで、`current` に印が付きます) 。ネットワーク、ロック、キーリングにはアクセスしません。`status()` には `profile: { name, via }` (`"argument" | "env" | "current" | "default"`) が含まれます。
+- `env` が設定されていて空でない場合は、どのプロファイルよりも優先されます (`status()` は `{ source: "env" }` を返します) 。すべてのプロファイルはアプリ共通の 1 つのキーリングキーを共有するため、[紛失または一致しないキーを置き換える](#encryption-and-the-os-keyring)と、すべてのプロファイルで暗号化されたログインがサインアウトされます。
+
+`bearerAuth(auth.token)` は現在のプロファイルを使用します。実行ごとに切り替えるには、`profiles.env` (`ACME_PROFILE=work`) を使うか、[フラグを読み取る認証](/ja/docs/modules/openapi#auth-that-reads-a-flag)を使って `--profile` フラグを指定します。
+
+### コード別のエラー [#errors-by-code]
+
+ライブラリのエラーは `AuthError` を継承し、安定した `code` (`AuthErrorCode`) を持ちます。エラーの判定には `message` ではなく、必ず `code` を使ってください。独自に指定した `onUrl`、`onCode`、`profile` コールバック内で捕捉されなかったエラーは、そのまま呼び出し元に伝播します。`createAuth()` は無効なオプションが渡されると `OAuthConfigError` をスローします。また、ストアのパスやファイルシステムに関するエラーは `CrustStoreError` (`PATH` または `IO`) として通知されます。
+
+<include lang="ts">../../../examples/modules/auth.ts#errors</include>
+
+エラーの一覧は [エラー](#errors) を参照してください。
+
+## ビルディングブロック [#building-blocks]
+
+`@crustjs/auth/oauth` は、複数サーバー構成やカスタムフロー向けに、基盤となる関数、エラークラス、型をエクスポートしています。
+
+<include lang="ts">../../../examples/modules/auth.ts#config</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#browser</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#device</include>
+
+トークンの保存とリフレッシュには[トークンソース](#storing-tokens)を使います。
+
+## サーバー [#servers]
+
+`defineServers({ servers, allowCustomIssuers? })` は、許可する認可サーバーを検証します (認可サーバーは実行時の入力から受け取るのではなく、コード内で宣言してください) 。また、`discover(config, issuer, { signal?, clientId?, fetch? })` はサーバーのメタデータを取得してメモリ内にキャッシュし、凍結された `AuthServer` として返します。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthServerOptions" />
+
+- Issuer と検出されたエンドポイントは、ユーザー情報やフラグメントを含まない `https` URL でなければなりません (エンドポイントのクエリパラメーターは、ライブラリが使用するパラメーターと重複してはいけません) 。検出時にはまず `/.well-known/oauth-authorization-server` を確認し、404 が返された場合は `<issuer>/.well-known/openid-configuration` にフォールバックします。取得したドキュメントの `issuer` は完全に一致している必要があり、PKCE の `S256` がサポートされている必要もあります。
+- `discover()` に `clientId` を渡すと、宣言済みの `clientId` の代わりにパブリッククライアントとして扱われます。宣言済みの `clientSecret` は、宣言済みの `clientId` を使用する場合にのみ送信されます。
+
+### サインイン中のユーザー [#who-is-signed-in]
+
+`server.userinfoEndpoint` は、検出された OIDC の `userinfo_endpoint` を公開します (存在しない場合は `undefined`) 。ライブラリは `id_token` を無視するため、`auth.token()` を使って `userinfoEndpoint` に自分でリクエストしてください (issuer は `apiOrigins` に含まれていないため、`baseUrl` は指定しません) 。
+
+<include lang="ts">../../../examples/modules/auth.ts#userinfo</include>
+
+### パブリッククライアント [#public-clients]
+
+CLI は、ループバックのリダイレクト URI を使用する**パブリッククライアント** (クライアント認証なし) として登録してください。CLI に埋め込まれた `clientSecret` は秘匿できません。サーバー側で必須とされている場合にのみ設定してください (HTTP Basic で送信されます) 。
+
+### 複数のサーバーと mix-up 攻撃 [#several-servers-and-mix-up]
+
+複数のサーバーを使う場合、悪意のあるサーバーによって認可コードが誤ったクライアントにリダイレクトされるおそれがあります (RFC 9700 §4.4) 。各 `AuthServer` は、ブラウザーログイン時に `issPolicy` を適用します。
+
+| 構成                                                                                     | ブラウザーログイン                                       |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| サーバーのメタデータに `iss` を送信すると記載されている                                  | `iss` は必須で、issuer と一致する必要がある              |
+| `servers` のサーバーが 1 つだけで、`allowCustomIssuers` も指定されていない               | `iss` がなくても受け入れる。ある場合は一致する必要がある |
+| 複数のサーバーがあり、このサーバーに独自の `redirectPath` がある                         | `iss` がなくても受け入れる。ある場合は一致する必要がある |
+| 複数のサーバーがある (または `allowCustomIssuers` を指定) うえ、`iss` も独自のパスもない | `OAuthConfigError` (`mix-up-unprotected`) で拒否される   |
+
+<include lang="ts">../../../examples/modules/auth.ts#servers</include>
+
+`redirectPath` (デフォルトは `/callback`) でサーバーを保護できるのは、そのパスがそのサーバーにのみ登録されている場合に限られます。カスタム issuer (`allowCustomIssuers`) は `iss` を送信する必要があります。デバイスログインには影響しません。
+
+### 開発用サーバー [#development-servers]
+
+ループバックのコールバックを除き、プレーンな `http` はすべて拒否されます。ローカルサーバーを使う場合は、コードで `allowInsecureLoopback: true` を設定してください。
+
+<include lang="ts">../../../examples/modules/auth.ts#dev</include>
+
+issuer には `http://127.0.0.1:<port>` または `http://[::1]:<port>` を指定する必要があります (`localhost` は使用できません) 。また、すべてのエンドポイントと検証用 URL は、このオリジンと同一である必要があります。
+
+## ブラウザーログイン [#browser-login]
+
+`createAuthorizationSession(server, options?)` は、オプションと mix-up 対策ポリシーを検証し、新たに 256 ビットの `state` と PKCE `S256` の値を生成したうえで、ループバックリスナーをバインドします (デフォルトは `http://127.0.0.1:<port>/callback` で、必要に応じて `hosts` によるフォールバックや固定の `ports` も指定できます) 。`session.url` は出力しても問題ありませんが、コールバック URL、コード、トークン、`deviceCode` は決して出力しないでください。
+
+<auto-type-table
+  path="../../../../../packages/auth/src/types.ts"
+  name="AuthorizationSessionOptions"
+/>
+
+`session.wait(onCallback, { timeoutMs?, signal?, page? })` は、一致する `GET` コールバックを待機し (デフォルトのタイムアウトは 5 分) 、`state` と `iss` を検証してから `onCallback({ code })` を 1 回だけ実行します (通常は `client.exchangeCode(session, code)`) 。その後、結果ページを返してリスナーを閉じます。`{ outcome, errorCode? }` をもとに生成される HTML をカスタマイズするには、`page` を渡します (例外がスローされた場合はデフォルトのページが使われます) 。`session.close()` は必ず `finally` ブロック内で呼び出してください。
+
+## デバイスログイン [#device-login]
+
+`startDeviceFlow(server, { scope?, resource?, signal?, fetch? })` は RFC 8628 のフローを開始し (サーバーがデバイスグラントに対応していない場合は `OAuthConfigError` `unsupported` で拒否されます) 、`{ userCode, verificationUri, verificationUriComplete?, expiresAt, poll }` を返します。
+
+- `deviceCodeMessage({ app, userCode, verificationUri })` は、サニタイズ済みのデフォルトの案内文 (URL、ホスト、コード、フィッシング対策の警告) を整形して文字列で返します。出力はしません。`verificationUriComplete` を開く場合でも、`userCode` と `verificationUri` は必ず表示してください。
+- `flow.poll({ signal? })` の呼び出しは一度だけにしてください。承認されるか有効期限が切れる (`OAuthError` `expired_token`) まで、サーバーが指定する間隔 (最小 5 秒。`slow_down` やネットワークエラーの際はバックオフ) でポーリングを続けます。
+
+## ログイン方法の選択 [#choosing-a-login]
+
+`detectLoginMode({ device?, noBrowser?, env?, platform?, stdin?, stdout?, stderr? })` は `"browser"`、`"device"`、`"refuse"` のいずれかを返します (上から順に判定し、最初に一致した行が適用されます) 。
+
+| 条件                                                                                                                    | モード      |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `device` または `noBrowser` が指定されている (ユーザーが `--device` または `--no-browser` を渡した場合) 。CI 上でも適用 | `"device"`  |
+| `CI` に空、`0`、`false` (大文字・小文字を問わない) 以外の値が設定されている                                             | `"refuse"`  |
+| ターミナルがない (stdin が TTY でない、または stdout と stderr のどちらも TTY でない)                                   | `"refuse"`  |
+| ターミナルはあるが、SSH セッション中、またはディスプレイのない Linux 環境                                               | `"device"`  |
+| 上記以外                                                                                                                | `"browser"` |
+
+`flow: "auto"` の場合、判定結果が `"refuse"` になると `auth.login()` は `LoginRequiresInteractionError` をスローします。`detectLoginMode()` はサーバーがデバイスログインに対応しているかどうかまでは確認しません。この確認は `startDeviceFlow()` が行います。
+
+## ブラウザを開く [#opening-the-browser]
+
+`openBrowser(url, { allowInsecureLoopbackOrigin? })` は、`@crustjs/prompts` の [`openUrl()`](/ja/docs/modules/prompts#opening-a-url) と同じく、シェルを介さないシステムランチャーを使用します。起動に成功すると `true`、それ以外の場合は `false` で解決され、例外をスローすることはありません。`openUrl()` とは異なり、許可されるのはユーザー情報や制御文字を含まない `https` URL のみです (オプションの `allowInsecureLoopbackOrigin` を指定した場合は、通常の `http` も許可されます) 。あわせて URL も必ず出力してください。
+
+## トークンクライアント [#token-client]
+
+`createTokenClient(server, { fetch? })` は、リダイレクトなしのフォーム `POST` リクエストを送信し (タイムアウトは 30 秒、`revoke()` のみ 10 秒、レスポンスサイズの上限は 1 MiB) 、`Bearer` トークンのレスポンスを検証します (`id_token` と不明なフィールドは破棄されます) 。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenClient" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSet" />
+
+`exchangeCode(session, code)` はセッションごとに 1 回だけ実行され、リトライはしません。`TokenSet`、`TokenSource` の結果、および `AuthToken` のトークン値は、`JSON.stringify()` や `util.inspect()` で出力する際にマスクされます (シャローコピーや生の文字列は保護されません) 。
+
+## トークンの保存 [#storing-tokens]
+
+`credentialStore({ app, name?, lockTimeoutMs?, keyring? })` は認証情報ファイルを設定し、`createTokenSource({ config, identity, store, skewMs?, fetch? })` はそのファイル内の1つのログインを管理します (呼び出されるまでディスクやネットワークの I/O は発生しません) 。`createAuth()` は内部で `credentialStore({ app, keyring: { strict } })` と、プロファイルごとに1つのトークンソースを使用します。
+
+<include lang="ts">../../../examples/modules/auth.ts#credentials</include>
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSource" />
+
+- **ファイル**は、アプリの状態ディレクトリ (`$XDG_STATE_HOME/<app>`、`~/.local/state/<app>`、Windows では `%LOCALAPPDATA%\<app>\State`) にある `credentials.json` です。POSIX では、ファイルは `0600`、作成されるディレクトリは `0700` になります。グループまたは全ユーザーが書き込み可能なディレクトリ、グループ/その他に権限が付与された既存ファイル (`chmod 600` で修正できます) 、他ユーザーが所有するもの、シンボリックリンクは `UnsafeStorageError` で失敗します (ただし `key` を指定しない `resetCredentials()` は例外で、公開状態のファイルを読み取らずに削除します) 。Windows ではユーザーディレクトリの ACL に依存しますが、シンボリックリンクはこの場合も拒否されます。
+- **アイデンティティ**は、各ログインをコードで宣言された `issuer`、`clientId`、`profile` (デフォルトは `"default"`) 、`apiOrigins` に紐づけます。不一致がある場合や、`baseUrl` が `apiOrigins` に含まれない場合は、リクエストを送信する前に `CredentialMismatchError` がスローされます。
+- **`get()`** は有効期限まで `skewMs` (デフォルトは30秒) 以内になるとトークンをリフレッシュし、スコープ、`resource`、ローテーションされていないリフレッシュトークンを保持します。同時に発生したリフレッシュは、プロセス内でもプロセス間でも重複排除されます。
+- **`forceRefresh({ ifGeneration })`** は 401 エラー後のリトライ時にリフレッシュを行います。ただし、別のプロセスですでに `generation` が進んでいる場合はリフレッシュしません。
+
+### 暗号化と OS キーリング [#encryption-and-the-os-keyring]
+
+`keyring` (`createAuth()` では常に有効) を使用すると、アクセストークンとリフレッシュトークンは、OS キーリング (Bun では `Bun.secrets`、Node ではオプションのピア依存関係 [`@napi-rs/keyring`](https://www.npmjs.com/package/@napi-rs/keyring)、Linux では Secret Service。タイムアウトは 5 秒) に保存されたアプリごとの 256 ビットの鍵を使って AES-256-GCM で暗号化されます。ログインのメタデータ (アイデンティティ、プロファイル、API オリジン、スコープ、リソース、有効期限) は、`credentials.json` 内に読み取り可能な状態で残ります。
+
+- **キーリングがない場合:** キーリングが利用できず、ファイルにも鍵が記録されていない場合、書き込みは平文で保存され、`onWarning({ code: "plaintext-storage" })` が呼び出されます。`strict: true` の場合は `CredentialKeyError` (`unavailable`) で失敗します。鍵の書き込みに失敗しても平文にフォールバックすることはありません。また、ファイルに一度鍵が記録されると、以降は平文での書き込みを受け付けません。既存の平文ログインは、次回のログインまたはリフレッシュ時に暗号化されます (`store.status()` の `plaintextRecords` で確認できます) 。
+- **CLI ごとに 1 つのランタイム:** Linux と Windows では、`Bun.secrets` と `@napi-rs/keyring` は異なるネイティブエントリを使用します (ランタイムを切り替えると `key-other-keyring` が発生します) 。macOS では両者が同じキーチェーン項目を共有するため、アクセス許可を求めるダイアログが表示されたり、非対話環境では失敗したりすることがあります。Node では、`@napi-rs/keyring` を `dependencies` に追加し、`crust build` でバンドルする場合は [`crust.external`](/ja/docs/guide/build-and-distribution#keep-dependencies-external) にも記載してください。
+
+暗号化されたログインの鍵を使用できない場合、読み取りやリフレッシュを行っても何も書き込まれません。
+
+| OS キーリングの状態                                                                | エラー                                     | ユーザーの対処                                                        |
+| ---------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------- |
+| ロックされている、アクセスが拒否された、5 秒以内に応答がない、またはエントリが無効 | `CredentialKeyError` (`unreadable`)        | キーリングのロックを解除して再試行する                                |
+| 鍵がない                                                                           | `LoginRequiredError` (`key-missing`)       | もう一度ログインする                                                  |
+| ファイルに記録された鍵とは異なる鍵がある                                           | `LoginRequiredError` (`key-mismatch`)      | もう一度ログインする                                                  |
+| もう一方のランタイムのもので、ファイルの鍵を保持していない                         | `LoginRequiredError` (`key-other-keyring`) | ログインに使用したランタイムで CLI を実行するか、もう一度ログインする |
+
+読み取れない鍵が置き換えられることはありません。`key-missing` または `key-mismatch` の場合は、次回のログイン時に鍵が再利用または新規作成され、すべてのプロファイルの暗号化されたログインが破棄されます (`ticket.commit()` が `discarded` を返します。平文のログインは残ります) 。`store.status()` を使うと、書き込みを行わずにファイルとキーリングの状態を確認できます。
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CredentialStoreStatus" />
+
+### ログインとログアウト [#login-and-logout]
+
+`beginLogin()` はフローの前にログインを開始し、`ticket.commit(tokens, { resource? })` がそれを保存します。その間に別のログイン、ログアウト、またはリセットがコミットされていた場合は `StaleCommitError` で失敗します(同じプロセス内で別のログインが進行中の場合は `LoginInProgressError` がスローされます)。`finally` で `ticket.cancel()` を呼び出してください。
+
+`logout()` はローカルのレコードを削除してから、サーバー側でトークンを失効させます(タイムアウトは 10 秒。失敗はエラーではなく結果として返されます):
+
+| `local`     | `remote`        | 意味                                                                                                     |
+| ----------- | --------------- | -------------------------------------------------------------------------------------------------------- |
+| `"deleted"` | `"revoked"`     | ログアウト済みで、サーバーがトークンを失効させました                                                     |
+| `"deleted"` | `"unsupported"` | ログアウト済み。サーバーに失効用エンドポイントがありません                                               |
+| `"deleted"` | `"failed"`      | ログアウト済み。サーバーが拒否したか、処理に失敗しました(503 など)。トークンがまだ有効な可能性があります |
+| `"deleted"` | `"unknown"`     | ログアウト済み。リクエストは送信されましたが、応答がありませんでした(タイムアウトまたは中断)             |
+| `"deleted"` | `"skipped"`     | ログアウト済み。このアイデンティティの読み取り可能なトークンがないか、復号用の鍵がありませんでした       |
+| `"absent"`  | `"skipped"`     | 削除するログインがなかったか、すでにログアウト済みでした                                                 |
+| `"failed"`  | `"skipped"`     | ファイルを書き込めませんでした。ログイン状態のままで、何も送信されていません                             |
+
+### リフレッシュの結果が不明な場合 [#when-a-refresh-is-uncertain]
+
+リフレッシュ時は、サーバーを呼び出す前にファイルへマークを書き込み、同時に実行される呼び出し元をロックで待機させます。このマークが消去されるのは、HTTP 400 で RFC 6749 §5.2 の 6 つのトークンエラーコード (`invalid_request`、`invalid_client`、`invalid_grant`、`unauthorized_client`、`unsupported_grant_type`、`invalid_scope`) のいずれかによって拒否された場合 (または 401 で `invalid_client` が返された場合) か、デフォルトの `fetch` で送信前に接続に失敗した場合に限られます (`invalid_grant` の場合は `LoginRequiredError`、その他のコードの場合は `OAuthError`、接続エラーの場合は `RefreshFailedError` がスローされます) 。それ以外の結果 (別のコードを伴う 400、5xx、タイムアウト、カスタム `fetch` のネットワークエラー、クラッシュなど) ではマークが残るため、ユーザーが再度ログインするかログアウトするまで、以降の呼び出しでは `RefreshOutcomeUnknownError` がスローされます。リフレッシュに失敗しても、ログイン情報が削除されることはありません。
+
+### ファイルが破損している場合 [#a-corrupt-file]
+
+JSON が無効な場合、構造が破損している場合、またはファイルが新しいバージョンの CLI で作成されている場合は、`CredentialStoreCorruptError` がスローされます。自動で修復されることはありません。ファイル全体を消去するには `store.resetCredentials()` を、破損したエントリ (`error.key`) だけをリセットするには `resetCredentials({ key })` を呼び出してください。
+
+CLI が使用しないキーに、JSON として書き戻せない値 (`1e400` など) が含まれている場合、読み込みは問題なくできますが、書き込みはすべて `CredentialStoreCorruptError` で失敗します。エラーメッセージには該当するキー名が表示されます。ファイルからそのキーを削除してください。ログイン情報はそのまま保持されます。
+
+### ロック [#locks]
+
+認証情報ファイルに対するすべての変更処理は、[`@crustjs/store` の厳格なロック](/ja/docs/modules/store#strict-lock)で保護されます (`lockTimeoutMs` のデフォルトは 40 秒) 。ロックを取得できない場合、呼び出しは `LockTimeoutError` (所有者がまだ実行中の場合) または `LockRecoveryRequiredError` (別のホストやコンテナなど、所有者を検証できない場合) をスローします。どちらのエラーにも `path`、`owner`、`manualStep` が含まれます。
+
+## トークンソースと bearerAuth() [#a-token-source-and-bearerauth]
+
+`createAuth().token` は、`bearerAuth()` にそのまま渡して使えます。`TokenSource` を手動で用意する場合は、`baseUrl` を引き継ぎ、`refresh` を `forceRefresh({ ...options, ifGeneration })` に結び付けるリゾルバーを返してください。
+
+<include lang="ts">../../../examples/modules/auth.ts#blocks-openapi</include>
+
+## エラー [#errors]
+
+ライブラリのすべてのエラーは `AuthError` を継承し、安定した `code` を持ちます。判定には `code` またはクラスを使い、`message` は使わないでください。各クラスは `@crustjs/auth/oauth` からエクスポートされ、ルートからは `AuthError` と `AuthErrorCode` がエクスポートされます。
+
+| エラー                          | `code`                       | 発生条件                                                                                                                                                                                                                                 |
+| ------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OAuthError`                    | プロトコルのコード           | サーバーが OAuth エラー (`access_denied`、`invalid_grant` など) または不正なレスポンス (`invalid_response`) を返した場合。未知のコードは `unknown` になります                                                                            |
+| `OAuthConfigError`              | `oauth-config`               | 設定、オプション、またはサーバーの値が拒否された場合。どれが原因かは `reason` で示されます                                                                                                                                               |
+| `HttpError`                     | `http`                       | OAuth エラーを含まないレスポンスを受け取った場合 (3xx を含む) 。`status` にステータスコードが入ります                                                                                                                                    |
+| `IssuerMismatchError`           | `issuer-mismatch`            | メタデータやレスポンスが別の issuer を示している、または必須の `iss` がない場合 (`reason`)                                                                                                                                               |
+| `TimeoutError`                  | `timeout`                    | リクエストまたはブラウザでの待機がタイムアウトした場合                                                                                                                                                                                   |
+| `AbortError`                    | `abort`                      | 渡した `signal` が中断された場合                                                                                                                                                                                                         |
+| `ResponseTooLargeError`         | `response-too-large`         | レスポンス本文が 1 MiB を超えた場合                                                                                                                                                                                                      |
+| `NetworkError`                  | `network`                    | リクエストを送信できなかった、またはレスポンスを読み取れなかった場合 (DNS、接続、TLS、ストリームの切断) 。元のエラーは破棄されます                                                                                                       |
+| `LoginRequiresInteractionError` | `login-requires-interaction` | `auth.login()` (または独自のコード) が、端末の前に人がいないと判断した場合 (`detectLoginMode()` が `"refuse"` を返した場合)                                                                                                              |
+| `LoginRequiredError`            | `login-required`             | ログインがない、またはログアウト済み、リフレッシュトークンなしで期限切れ、拒否された (`invalid-grant`) 、リフレッシュ中にリセットされた、キーリングからキーが消えた (`key-missing`、`key-mismatch`、`key-other-keyring`) 場合 (`reason`) |
+| `CredentialMismatchError`       | `credential-mismatch`        | 保存されたログインが別の issuer、クライアント、プロファイル、または API オリジンのものである (`reason`) 、または `env` トークンの `baseUrl` が `apiOrigins` に含まれていない場合。何も送信されません                                     |
+| `RefreshFailedError`            | `refresh-failed`             | 何もローテーションされないうちにリフレッシュが失敗した場合。再試行してください                                                                                                                                                           |
+| `RefreshOutcomeUnknownError`    | `refresh-outcome-unknown`    | 以前のリフレッシュでトークンがローテーションされた可能性がある場合。再度ログインしてください                                                                                                                                             |
+| `LoginInProgressError`          | `login-in-progress`          | プロセス内で同じ認証情報の別のログインが進行中に `beginLogin()` を呼び出した場合                                                                                                                                                         |
+| `StaleCommitError`              | `stale-commit`               | `beginLogin()` の後にログイン、ログアウト、またはリセットがコミットされた場合。何も保存されません                                                                                                                                        |
+| `CredentialStoreCorruptError`   | `credential-store-corrupt`   | 認証情報ファイル、またはその中のログイン (`key`) を読み取れない、または CLI が使わないキーに JSON で書き戻せない値が入っている場合                                                                                                       |
+| `CredentialKeyError`            | `credential-key`             | OS キーリングのキーを読み取れない (`unreadable`) 、または `strict` 下やキーの書き込み失敗後に、キーリングなしではログインを保存できない (`unavailable`) 場合                                                                             |
+| `UnsafeStorageError`            | `unsafe-storage`             | 認証情報のディレクトリまたはファイルが他のユーザーからアクセス可能である、またはシンボリックリンクである場合                                                                                                                             |
+| `LockTimeoutError`              | `lock-timeout`               | 実行中のプロセスが `lockTimeoutMs` を超えて認証情報のロックを保持した場合                                                                                                                                                                |
+| `LockRecoveryRequiredError`     | `lock-recovery-required`     | 認証情報のロックに `manualStep` に示された手動対応が必要な場合                                                                                                                                                                           |
+
+エラーには、サーバーの `error_description`、`error_uri`、レスポンス本文、URL、破損したファイルの内容は一切含まれません。その他のファイルシステムや状態ディレクトリの障害は `CrustStoreError` (`IO` または `PATH`) として通知されます。
+
+## キャンセル [#cancellation]
+
+ネットワークやファイルI/Oを行う非同期メソッドはすべて `{ signal }` を受け取り (引数を取らない `status()` と `profiles.list()` を除く) 、中断されると `AbortError` で reject します。Crust コマンドの `ctx.signal` をそのまま渡してください。変更操作は、最初の書き込みが始まるまで (ロック待ちの間も含む) キャンセルできます。ただし、リフレッシュマーク、ログインのコミット、ログアウト時の削除、リセットといった書き込みがいったん始まると、その処理は最後まで実行されます (ログアウト時の削除の後に中断した場合は、リモートでの失効処理だけがキャンセルされ、`remote: "unknown"` が報告されます) 。

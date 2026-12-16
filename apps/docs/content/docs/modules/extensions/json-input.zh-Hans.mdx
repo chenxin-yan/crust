@@ -1,0 +1,50 @@
+---
+title: JSON 输入
+description: 以单个 JSON 对象的形式传入命令的参数和标志。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/json-input.ts
+</include>
+
+```sh
+$ my-cli deploy --input '{"target":"prod","region":"eu"}'
+Deploying prod to eu
+
+$ my-cli deploy --input @deploy.json
+$ echo '{"target":"prod"}' | my-cli deploy --input -
+```
+
+`jsonInput()` 会添加一个递归的字符串标志 `--input`。不使用该标志时，行为不会有任何变化。
+
+- 它会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输入”一节，让阅读 CLI 文档的智能体知道 `--input` 接受什么内容。
+- `--input` 在 `setup` 中读取并绑定，早于所有标志处理程序、`defaults` 和 `preRun`。因此无论 `.extend()` 的顺序如何，它的值都会覆盖已存储的值，并且每个 `preRun` 检查都能看到这些值。
+- 即使 `--help` 等标志处理程序接管了执行，它仍会被读取：`--input - --help` 会等到 stdin 结束后再打印帮助。无效的 `--input` 属于用法错误，因此与 `--help` 同时使用时[以帮助为准](/zh-Hans/docs/modules/extensions/help#behavior)：打印帮助并以 `2` 退出。
+
+## 行为 [#behavior]
+
+`--input` 的值可以是以下之一：
+
+- 内联 JSON；
+- `@path`，读取 `path` 处的文件：相对于工作目录解析，开头的 `~` 表示主目录；
+- `-`，读取 stdin 的全部内容。
+
+它必须是一个 JSON 对象，以所路由命令的参数名和标志名作为键。扩展声明的标志 (例如 `--json` 或 `--help`) 不包含在内，请通过 argv 传入。这正是 [`commandInputSchema()`](/zh-Hans/docs/modules/core#tooling-subpath) 所描述、[MCP](/zh-Hans/docs/modules/mcp) 服务器所接受的扁平结构。可变参数和 `multiple` 标志接受数组，`url` 值接受字符串。
+
+该对象通过 [`bindInput(ctx, input)`](/zh-Hans/docs/api/types#extensioncontext) 绑定，因此其值的转换和校验方式与类型化的 `run()` 输入完全一致：
+
+- argv 中给出的参数和标志优先于同名键，即使其值与默认值相同也是如此：无论文件内容如何，`my-cli deploy staging --input @deploy.json` 都会部署 `staging`。被覆盖的 JSON 值会在转换前丢弃，因此即使无效也不会报错。
+- 其余所有键都会替换环境变量值或默认值。键按整体替换，对象不会合并。
+
+在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 中，将 JSON 文本作为 `input` 标志传入，例如 `{ args: { target: "dev" }, flags: { input: '{"target":"prod"}' } }`。由于没有任何值来自 argv，其键会替换类型化输入。
+
+## 错误 [#errors]
+
+以下每种情况都会在校验和 action 运行之前，以 `PARSE` [`CrustError`](/zh-Hans/docs/api/errors) 使命令失败：
+
+- 无效的 JSON、不是 JSON 对象的值、无法读取的文件，或因某个参数与某个标志同名、输入无法合并为单个扁平对象的命令：错误消息以 `--input:` 开头。无效 JSON 的错误会指明来源 (`--input: invalid inline JSON.`、`--input: invalid JSON in "input.json".` 或 `--input: invalid JSON from stdin.`) ，但不会给出解析器报告的具体原因，因为其中可能引用输入内容；
+- 未知的键或类型错误的值：报告的错误与类型化的 `run()` 输入相同，例如 `Unknown flag "--nope"` 或 `Expected a boolean for --force.`；
+- 扩展标志，例如 `json`：`Flag "--json" is not command input: set it on the command line`；
+- 无效的值，例如错误的 `url`：报告的错误与 argv 相同，例如 `Invalid URL for --origin.`，且错误中绝不会包含该值。

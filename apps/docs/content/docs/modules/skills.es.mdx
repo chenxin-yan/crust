@@ -1,0 +1,184 @@
+---
+title: "Skills"
+---
+
+`crustjs/skills` genera skills de agente a partir de un Command Snapshot. El resultado de la compilación se distribuye con la CLI y, cuando un usuario la instala, se enlaza en los directorios de los agentes.
+
+Con una skill instalada, el agente se ahorra las llamadas de descubrimiento y sigue ejecutando tu CLI desde su shell. En [cómo usan los agentes tu CLI](/es/docs/guide/agents#how-agents-use-your-cli) verás qué papel tienen las skills junto al descubrimiento bajo demanda y MCP.
+
+Si quieres que un agente de programación te ayude a escribir tu app de Crust, consulta [configuración de agentes de IA](/es/docs/agent-setup).
+
+## Instalación [#install]
+
+```npm
+npm install crustjs
+```
+
+## Flujo de trabajo de skills empaquetadas [#packaged-skills-workflow]
+
+<include lang="ts">../../../examples/modules/skills.ts#write</include>
+
+`writeSkills()` genera un directorio de skill a partir de `app` (un `SKILL.md` y un archivo por comando dentro de `commands/`) y copia los `extras` que hayas creado. Cuando hay más de un comando ejecutable, los flags que todos heredan con la misma definición, como `--help` o `--json`, se documentan una sola vez, en &quot;Global Flags&quot; dentro de `SKILL.md`, y el archivo de cada comando enlaza a esa sección.
+
+- `outDir` debe ser un directorio exclusivo llamado `skills`, ya que se reemplaza en cada llamada. Las rutas devueltas son relativas a él. Se rechaza un `outDir` si al reemplazarlo se eliminaría el directorio de trabajo o un directorio de `extras`, o un enlace simbólico a través del cual se resuelva cualquiera de esas rutas, o si se encuentra dentro de un directorio de `extras`. Para esta comprobación se siguen los enlaces simbólicos en cualquier punto de estas rutas.
+- Las rutas relativas de `outDir` y `extras` se resuelven respecto al directorio de trabajo.
+- Si creas una skill con el mismo nombre que la skill generada, esta reemplaza a la generada.
+- Un `SKILL.md` creado por ti debe indicar `name` y `description` como valores YAML de una sola línea, simples o entre comillas; los escalares de bloque (`|`, `>-`) se rechazan.
+- Un comando ejecutable con un esquema [`.output()`](/es/docs/api/crust#outputschema) que se pueda convertir a JSON Schema obtiene una sección `Output` con ese JSON Schema en una sola línea, sin su clave `$schema`.
+
+### Nombres de archivo generados [#generated-file-names]
+
+Los nombres de archivo de los comandos se recortan y se convierten a minúsculas: cada comando se genera como `<name>.md` y cada grupo anidado recibe un directorio `<name>`. La generación falla antes de reemplazar la salida si un nombre no es portable entre sistemas de archivos o si coincide con otro tras convertirlo a minúsculas y aplicar la normalización Unicode.
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/build.ts"
+  name="WriteSkillsOptions"
+/>
+
+Usa `writeSkillsFromSnapshot()` cuando tengas disponible un Command Snapshot preparado. Omite `app` solo si proporcionas al menos un extra escrito manualmente.
+
+## Habilitar el descubrimiento y la instalación [#enable-discovery-and-installation]
+
+<include lang="ts">../../../examples/modules/skills.ts#extension</include>
+
+La Extension registra `my-cli skills` con los subcomandos `install`, `uninstall` y `repair`. Ejecutar `my-cli skills` sin más no enlaza nada: como [cualquier grupo de comandos](/es/docs/guide/commands#how-a-command-line-is-routed), muestra su ayuda si [`help()`](/es/docs/modules/extensions/help) está registrado y, si no, falla con `Missing command. Available: install, uninstall, repair` y el código de salida `2`.
+
+- Un nombre de `command` personalizado sustituye al comando predeterminado. Pásalo como literal de cadena para que `run()` siga comprobando los tipos de las rutas de comandos y los flags; un `command` con tipo `string` deja el árbol de comandos sin comprobar.
+- Un nombre de comando que coincida con el de un comando de la app provoca un error `DEFINITION` al prepararse la app.
+- Añade una sección `Agent skills` a la documentación del comando raíz, como la ayuda y las páginas man, que enumera cada skill empaquetada y su directorio de origen. Usa `except: [skills]`, así que las skills generadas no la incluyen. Durante `crust build`, la sección enumera las skills que el hook de compilación va a escribir, por nombre y descripción y sin directorio de origen, de modo que las páginas man las incluyen sea cual sea el orden de `.extend()` y no contienen ninguna ruta de la máquina de compilación.
+
+Durante `crust build`, el hook de compilación de la Extension renderiza las skills generadas y las escritas a mano en `skills/`, y las registra como artefactos propiedad de `crust:skills`. Los bundles que produce `crust build` no registran el hook, por lo que la CLI que distribuyen no incluye el renderizador. En tiempo de ejecución, los comandos las leen desde [`artifactPath("skills")`](/es/docs/api/crust#artifactpathpath), así que ejecuta `crust build` antes de usarlos; mientras tanto, la ayuda muestra una nota en lugar de fallar.
+
+Las rutas de origen de la sección se resuelven al mostrar la ayuda, de forma relativa al directorio de trabajo si las skills están dentro de él.
+
+```sh
+my-cli skills install
+my-cli skills install --all --scope project
+my-cli skills install --agent claude-code --skill my-cli --scope project
+my-cli skills uninstall
+my-cli skills uninstall --skill my-cli --scope global
+my-cli skills repair
+```
+
+`--scope` acepta `project` o `global`. Con `--all`, el ámbito se toma de `--scope`, luego de `defaultScope` y, por último, de `global`; en caso contrario, una ejecución interactiva lo pregunta cuando no se indica ninguna de las dos opciones.
+
+Cada flag responde a su pregunta, y lo que quede sin responder se pregunta: `--skill <name>` (repetible) omite la pregunta de skill, `--agent <id>` (repetible, solo en `install`) omite la pregunta de agente y `--scope` omite la pregunta de ámbito. Los ids de agente aparecen en [agentes compatibles](#supported-agents); un agente que lee la carpeta compartida en ese ámbito se acepta y no necesita un enlace propio. Con `--all` o `--agent`, un directorio que no pertenece a la skill se omite con una advertencia en lugar de pedir confirmación. Un agente o skill desconocido, o `--all` junto con `--agent` o `--skill`, es un error de uso.
+
+- **La instalación es acumulativa.** Siempre enlaza la carpeta compartida y luego los agentes seleccionados, y nunca elimina enlaces. En modo interactivo, pregunta qué skills (cuando hay más de una empaquetada) y qué agentes, y pide confirmación antes de sobrescribir cada directorio que no le pertenece. La pregunta de agentes muestra solo los agentes que necesitan su propio enlace en ese ámbito, es decir, los [detectados](#supported-agents) y los que ya contienen alguna de las skills, y se omite si no hay ninguno. `--all` enlaza la carpeta compartida y todos ellos.
+- **La desinstalación elimina los enlaces seleccionados.** Muestra las skills enlazadas en el ámbito elegido, sin ninguna preseleccionada, y elimina el enlace compartido y todos los enlaces de agente propios de las seleccionadas. `--all` o `--skill` omiten la pregunta.
+- **La reparación** vuelve a apuntar el enlace compartido a esta copia y, después, cada enlace de agente propio que no apunte a ella. Pregunta el ámbito cuando no se ha establecido ni `--scope` ni `defaultScope`, y en los demás casos omite las preguntas de skill, agente y sobrescritura.
+
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+
+## Distribuir solo los archivos de skills [#ship-skill-files-only]
+
+<include lang="ts">../../../examples/modules/skills.ts#files</include>
+
+`skillFiles()` añade el hook de compilación de `skills({})` y nada más: `crust build` escribe la skill generada y los `extras` creados por el autor en `skills/`, y la CLI no recibe ningún comando `skills`, ni reparación de enlaces antes de los comandos, ni sección `Agent skills`. El bundle que genera `crust build` no incluye ni el renderizador ni el código que gestiona los enlaces.
+
+Elígelo cuando los enlaces a los directorios de agentes los gestione algo distinto de la CLI, como un gestor de paquetes que enlaza `skills/<name>` a partir de los archivos que instaló (por ejemplo, Nix con Home Manager). Con `skills({})`, la CLI ofrecería crear enlaces ahí y los repararía antes de ejecutar los comandos.
+
+- Acepta las opciones `extras`, `name`, `description` y `generated` de [`skills({})`](#enable-discovery-and-installation), con el mismo significado.
+- Los archivos son los mismos que escribe `skills({})`: [artefactos](/es/docs/modules/crust#extension-artifacts) que pertenecen a `crust:skills` y se distribuyen junto a la CLI. La skill generada documenta los comandos de la aplicación, por lo que no tiene ningún comando `skills` que listar.
+- `skillFiles` tiene el mismo id que `skills`: `only: [skillFiles]` limita una [sección de comandos](#command-sections) al renderizador de skills. Registra solo uno de los dos, ya que el registro posterior reemplaza por completo al anterior: `skills({})` después de `skillFiles()` ignora las opciones pasadas a `skillFiles()`, y `skillFiles()` después de `skills({})` elimina el comando, la reparación de enlaces y la sección de ayuda.
+
+## Ciclo de vida y propiedad de los enlaces [#link-lifecycle-and-ownership]
+
+```text
+project: .agents/skills/my-cli   -> ../../node_modules/my-cli/skills/my-cli   (shared link)
+         .claude/skills/my-cli   -> ../../.agents/skills/my-cli               (agent link)
+global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
+         ~/.claude/skills/my-cli -> /home/me/.agents/skills/my-cli
+```
+
+Solo el enlace compartido en `.agents/skills` apunta a la skill empaquetada. Un agente con su propia carpeta de skills en ese ámbito recibe un enlace al enlace compartido; un agente que lee `.agents/skills` no necesita nada más. Esta es la estructura que genera `npx skills`. Si no se puede crear el enlace compartido (por ejemplo, porque hay un directorio que no pertenece a la skill y se deja tal cual), no se crea ningún enlace de agente para esa skill en ese ámbito. Los enlaces de proyecto son relativos y los globales, absolutos.
+
+El enlace compartido lleva a la ubicación real de los archivos de la propia CLI, así que el que un enlace de proyecto se pueda confirmar en el repositorio depende de dónde los haya colocado la instalación. Compruébalo con `readlink .agents/skills/my-cli`:
+
+- Confírmalo cuando su destino sea una ruta que exista en cualquier copia del repositorio tras la instalación, como `../../node_modules/my-cli/skills/my-cli`. Eso es lo que genera npm para un [paquete de runtime](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship) del que depende el proyecto.
+- Déjalo fuera del control de versiones cuando su destino corresponda a una sola instalación: un paquete de plataforma, como `node_modules/my-cli-linux-x64/bin/skills/my-cli` para una versión binaria de npm, o la carpeta de almacén de un gestor de paquetes, como `node_modules/.pnpm/my-cli@1.2.3/node_modules/my-cli/skills/my-cli` de pnpm, que cambia con la versión. En otros equipos, ese enlace queda roto hasta que la CLI de allí lo repare, lo que modifica el archivo.
+
+Antes de cada Command Action, una CLI instalada comprueba solo el enlace compartido de cada ámbito (o `defaultScope` si está definido), salvo que se use `autoUpdate: false`. Los enlaces de agente apuntan al enlace compartido, que no se mueve, así que no se inspeccionan:
+
+- Vuelve a enlazar sin avisar un enlace compartido propiedad de Crust cuyo destino ya no existe, y nunca crea uno que no estuviera instalado. Si una reparación falla, muestra una línea y el comando continúa.
+- Todo lo demás se deja como está, sin mostrar nada: un enlace que funciona, aunque lleve a otra copia instalada de la CLI, y un directorio o enlace ajeno en la ruta compartida. Entre npm, los gestores de versiones y otras instalaciones, no hay forma fiable de saber qué copia debería ser dueña de un enlace, así que los enlaces solo se mueven cuando están rotos o cuando ejecutas `skills repair` o `skills install`.
+- Al ejecutar desde el código fuente (`bun run`, `node`) se omite la comprobación, así que probar una copia del repositorio nunca redirige los enlaces de una CLI instalada a su build. Si quieres volver a enlazar a propósito, ejecuta `skills repair` allí.
+
+Cuando otra copia instalada tiene el enlace (por ejemplo, tras una actualización que mantiene instalada la versión anterior), ejecuta `skills repair` desde la copia que quieras usar para redirigir el enlace compartido y cualquier enlace de agente propio que ya no lleve a ella.
+
+Un enlace es propiedad de Crust cuando su destino textual termina en `skills/<name>`, algo que cumplen tanto los enlaces compartidos como los de agente. Los directorios reales y los enlaces ajenos generan conflicto, salvo que la instalación de bajo nivel reciba `force: true`, o `force` con sus rutas exactas; `skills install` pregunta por cada una de esas rutas por separado. `force` nunca reemplaza una entrada que esté dentro del `sourceDir` que se está instalando, ni una cuya eliminación borraría el origen o un enlace simbólico por el que se resuelve su ruta, como la carpeta de proyecto `skills/<name>` de OpenClaw cuando el origen es esa misma carpeta: en esos casos, la instalación lanza un error.
+
+## Agentes compatibles [#supported-agents]
+
+Los destinos universales, como codex, cline y pi, leen las carpetas compartidas (`.agents/skills` / `~/.agents/skills`) en ambos ámbitos y nunca necesitan un enlace propio. Los destinos adicionales, como claude-code, usan una ubicación propia del agente en al menos un ámbito (cursor, por ejemplo, solo comparte `.agents/skills` en el ámbito de proyecto). Un agente sin directorio global, como eve, solo está disponible en el ámbito de proyecto; especificarlo en el ámbito global produce un error.
+
+Un agente adicional se detecta cuando existe la carpeta que contiene su directorio global de skills, como `~/.claude` para `~/.claude/skills`. No cuentan las carpetas de proyecto, el propio directorio personal ni la carpeta compartida `~/.agents`.
+
+[`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) enumera todos los destinos compatibles, sus directorios y cualquier variable de entorno que sobrescriba su directorio global (como `CLAUDE_CONFIG_DIR` o `XDG_CONFIG_HOME`). A los valores no vacíos se les eliminan los espacios en los extremos, los valores relativos se resuelven respecto al directorio de trabajo y la detección usa el directorio sobrescrito. Todos los agentes usan los directorios POSIX indicados en ese archivo en todas las plataformas.
+
+Cuando el directorio de trabajo es el directorio personal, el ámbito de proyecto pasa a ser el ámbito global. Los objetos de resultado incluyen el ámbito efectivo.
+
+## Operaciones de enlace de bajo nivel [#low-level-link-operations]
+
+```ts
+await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+const status = await getSkillStatus({ name: "my-cli", sourceDir });
+await uninstallSkill({ name: "my-cli" });
+```
+
+- `installSkill()` primero enlaza la carpeta compartida (indicada como `shared`) y luego enlaza a ella la carpeta propia de cada agente solicitado; si se omite `agents`, se usan los agentes detectados. Si hay un conflicto en el enlace compartido, se lanza `SkillConflictError` sin `details.agent` y no se crea ningún enlace de agente.
+- `getSkillStatus()` indica `linked`, `dangling`, `conflict` o `absent` para cada directorio de agente; si se omite `agents`, se comprueban todos los agentes disponibles en ese ámbito. Un enlace se considera `linked` cuando se resuelve en `sourceDir` (directamente o a través del enlace compartido).
+- `uninstallSkill()` elimina solo los enlaces propios (incluidos los colgantes); si se omite `agents`, se usan todos los agentes disponibles en ese ámbito y también se elimina el enlace compartido, mientras que si se pasa `agents`, solo se eliminan los enlaces propios de esos agentes y se conserva el enlace compartido.
+
+Cada resultado incluye una entrada por agente con su `scope` efectivo y su estado. Los errores del sistema de archivos que no se deban a rutas inexistentes hacen que la promesa se rechace.
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="InstallSkillOptions"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="SharedLinkResult"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="SkillStatusOptions"
+/>
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/types.ts"
+  name="UninstallSkillOptions"
+/>
+
+`detectInstalledAgents()` y `getUniversalAgents()` exponen el catálogo de agentes. El [punto de entrada del módulo](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts) enumera todos los tipos exportados.
+
+## Secciones de comandos [#command-sections]
+
+<include lang="ts">../../../examples/modules/skills.ts#sections</include>
+
+Cada archivo de comando en `commands/` muestra la descripción del comando, el aviso de obsolescencia y los alias, seguidos de las `sections` de metadatos personalizados del comando como bloques `## Title`. A continuación, los comandos ejecutables muestran `## Usage`, `## Examples`, `## Arguments`, `## Flags` y `## Output` (cuando hay un JSON Schema de salida), seguidos de `## Subcommands` y la navegación. Los comandos de grupo no ejecutables omiten Usage, Arguments, Flags y Output (pero conservan `## Examples` si lo hay, `## Subcommands` y la navegación).
+
+Un flag con `valueName` lo muestra junto a su última variante, como `` `--memory <bytes>` ``, y entre los argumentos/flags obligatorios se incluyen aquellos cuyo esquema rechaza un valor ausente. Si pasas la factoría `skills` en `only`, la sección se limita al renderizador de skills. El cuerpo de una sección `literal` se muestra como un bloque de código delimitado (con más comillas invertidas de las que contiene el cuerpo); las secciones con exactamente el mismo título comparten un único encabezado y unen sus cuerpos, que se muestran como bloque de código si alguna de ellas es `literal`. Consulta [`CommandSectionInput`](/es/docs/api/types#commandsectioninput) para ver las reglas de audiencia.
+
+## Validación del nombre [#name-validation]
+
+```ts
+isValidSkillName("deploy-guide"); // true
+isValidSkillName("Deploy Guide"); // false
+```
+
+Los nombres deben tener entre 1 y 64 caracteres, que pueden ser letras minúsculas, dígitos y guiones. No pueden empezar ni terminar con guion ni contener guiones consecutivos, conforme a la [especificación de Agent Skills](https://agentskills.io/specification).
+
+## Funciones auxiliares de origen y errores [#source-helpers-and-errors]
+
+```ts
+import { loadPackagedSkills } from "crustjs/skills";
+
+const skills = loadPackagedSkills();
+```
+
+`loadPackagedSkills()` lee las skills incluidas con la CLI, o el directorio que le pases, comprueba en cada `SKILL.md` el nombre y que la descripción no esté vacía, y omite los directorios que no tengan un `SKILL.md`.
+
+`SkillConflictError` (`code`: `SKILL_CONFLICT`) se refiere a los conflictos de instalación, `SkillSourceConflictError` (`SKILL_SOURCE_CONFLICT`) a los nombres duplicados definidos por el autor y `SkillSourceUnavailableError` (`SKILL_SOURCE_UNAVAILABLE`) indica que la raíz no existe o está vacía, es decir, que la CLI todavía no se ha compilado. [`--json`](/es/docs/modules/extensions/json#behavior) y MCP muestran el `code`.

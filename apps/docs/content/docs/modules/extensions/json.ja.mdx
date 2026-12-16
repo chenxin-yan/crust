@@ -1,0 +1,116 @@
+---
+title: JSON
+description: コマンドの実行結果を機械可読なJSON形式で出力します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/json.ts
+</include>
+
+```sh
+$ my-cli deploy --json
+Deploying...                                  # stderr
+{"id":"dep_42","url":"https://example.com"}   # stdout
+```
+
+`json()` は、再帰的なブール型の `--json` フラグを追加します。このフラグを指定しなければ、動作は一切変わりません。また、ルートコマンドのヘルプ、`--llms`、man ページ、生成されるスキルにも「JSON output」セクションが追加されます。これにより、CLI のドキュメントを読んだエージェントは、`--json` で何が出力されるかを把握できます。
+
+## 動作 [#behavior]
+
+`--json` を指定すると、stdout には JSON のみが出力されます。出力されるのはコマンドの結果、またはストリーミングコマンドの場合は NDJSON です。そのため、パイプやファイルには常にクリーンなデータが渡されます。
+
+- Command Action の戻り値は、1 行の JSON として stdout に出力されます。`undefined` を返すアクションは何も出力しません。
+
+- 失敗時は、`Error:` 行の代わりに 1 行の JSON が stderr に書き込まれます。[`CrustError`](/ja/docs/api/errors) の場合はその `toJSON()` (`{ "code", "message", "details"? }`) が出力されます。その他の `Error` 値の場合は、`{ "message" }` (空の場合は `error.name` にフォールバック) 、識別子形式の `code` (存在する場合) 、そしてエラーが `errorDetails` キーで設定している場合は `details` が出力されます ([`crustjs/openapi`](/ja/docs/modules/openapi#json-output) の `ApiResponseError` など) 。`Error` 以外の値の場合は `{ "message": String(value) }` が出力されます。通常の `details` プロパティは出力されないため、他のライブラリのエラーが持つフィールド (認証情報を含む可能性があります) が出力に含まれることはありません。`errorDetails` は登録済みシンボル `Symbol.for("crustjs.error.details")` です。
+
+  ```ts
+  import { errorDetails } from "crustjs";
+
+  class QuotaError extends Error {
+    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+  }
+  ```
+
+- アクションや Context が `stderr` に書き込む内容、スピナー、進捗表示は、書き込まれた時点でそのまま stderr に出力されます。
+
+- 失敗がすでに書き込まれた後にクリーンアップが失敗した場合 (破棄時に例外を投げる Context など) や、キャンセルの巻き戻し中にクリーンアップが失敗した場合は、失敗したクリーンアップごとに `{"type":"cleanup","error":…}` という 1 行が、同じ形式のエラー JSON とともに stderr に書き込まれます。[ジェネレーターアクション](#generator-actions)でも stderr に出力されるため、stdout の最終行は必ず 1 行だけになります。
+
+- 終了コードは変わりません。
+
+### `stdout()` で出力されたテキスト [#text-printed-with-stdout]
+
+コマンドが `stdout()` または `stdout.write()` で出力したテキストの扱いは、そのコマンドが [`.output()`](/ja/docs/guide/values-and-validation#command-results) を宣言しているかどうかによって変わります。
+
+| コマンド                                                                     | `--json` 指定時の `stdout()` テキスト                                   | stderr                                 |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------- |
+| `.output()` を宣言し、データを返す                                           | JSON と同じデータなので破棄される (JSON の書き込みに失敗した場合も同様) | テキストは重複して出力されない         |
+| `.output()` を宣言しているが、何も返さない、失敗した、またはキャンセルされた | コマンド終了時に stderr へ書き出される                                  | テキスト、続いてエラー JSON (ある場合) |
+| `.output()` なし                                                             | 出力されるたびに (リアルタイムで) stderr へ送られる                     | テキスト                               |
+
+`.output()` を宣言したコマンドでは、Crust は完了した stdout への書き込みを最大 64 KiB まで保持します。次の書き込みでこの上限を超える場合、stderr へのフォールバック出力の末尾に `[stdout truncated]` が付きます。必ず表示したい診断情報には `stderr()` を使用してください。
+
+`.output()` を宣言したコマンドはデータを返すため、人間向けに出力される表の代わりにその結果が使われます。
+
+<include lang="ts" meta="title=&#x22;users.ts&#x22;">
+  ../../../../examples/modules/extensions/json-output.ts#users
+</include>
+
+```sh
+$ my-cli users --json
+[{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
+```
+
+`users` が何も返さなかった場合、失敗した場合、またはキャンセルされた場合は、終了時にそのテーブルが stderr に書き出され、エラー JSON があればその後に続けて出力されます。
+
+```sh
+$ my-cli users --json
+ID  NAME                         # stderr
+1   Ada                          # stderr
+{"message":"connection reset"}   # stderr
+```
+
+[Usage](#usage) の `deploy` には `.output()` がないため、`Deploying...`(および Context の `stdout()` 出力)は出力されるそばから stderr に移されます。`--help` のように Extension が独自の `stdout` で書き込む出力が移されることはありません。
+
+progressや指示など、コマンドの実行中に表示する必要があるもの(たとえばログイン URL)は、`stderr()` またはスピナーで出力してください。これらは常にリアルタイムで表示されます。
+
+<include lang="ts" meta="title=&#x22;login.ts&#x22;">
+  ../../../../examples/modules/extensions/json-output.ts#login
+</include>
+
+結果は JSON データである必要があります。つまり、有限の数値、文字列、真偽値、`null`、およびそれらからなるプレーンな配列とオブジェクトです。値が `undefined` のオブジェクトプロパティは、`JSON.stringify` と同様に省略されます。そのため、`z.string().optional()` のような省略可能なフィールドは `undefined` でもかまいません。`BigInt`、循環参照、関数、`-0`、`undefined` の配列要素、`Date` や `Map` のようなクラスインスタンスなど、JSON で正確に表現できない値が結果に含まれる場合、コマンドは終了コード 1 で失敗し、`--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` のように、問題の箇所と内容を示すエラーが表示されます。こうした値は、`date.toISOString()` のように、返す前に変換してください。
+
+[`helpWithCommand()`](/ja/docs/modules/extensions/help) の `help`、[`completion`](/ja/docs/modules/completion)、[`mcp config`](/ja/docs/modules/mcp) など、テキストを生成する公式コマンドは `.output()` を宣言してテキストを返します。そのため `--json` を指定すると、stdout に JSON 文字列が 1 つ出力され、stderr には何も出力されません。
+
+## ジェネレーターアクション [#generator-actions]
+
+[非同期ジェネレーターアクション](/ja/docs/guide/commands#stream-events)の場合は、代わりに改行区切りJSON (NDJSON) をstdoutにストリーミングします。そのため、利用側は1つのチャネルを1行ずつ読み取るだけで済みます。
+
+```sh
+$ tool sync --json
+{"type":"event","data":{"file":"a.txt"}}   # written as the action yields
+{"type":"event","data":{"file":"b.txt"}}
+{"type":"result","data":{"synced":2}}
+```
+
+- yield された各値は、yield された時点ですぐに `{"type":"event","data":…}` として出力されます。
+- ストリームの最後には、`return` の値を表す `{"type":"result","data":…}` 行がちょうど 1 行出力されます。値が `undefined` の場合も同様です (その場合、この行には `data` が含まれません) 。ただし、アクションの開始後にコマンドが失敗した場合は、代わりに上記と同じエラー JSON を含む `{"type":"error","error":…}` 行が 1 行出力されます。この失敗が stderr に重ねて書き込まれることはありません。
+- イベントと結果は、上記のとおり JSON データである必要があります。yield された `undefined` も含め、JSON データでないものがあると、コマンドはエラー行を出力して失敗します。`undefined` が許可されるのは結果のみです。
+- `.output()` を宣言しているコマンドでは、結果行にデータが含まれる場合、`stdout()` のテキストは破棄されます。結果が `undefined` の場合や失敗した場合は、[前述](#text-printed-with-stdout)のとおり stderr に書き込まれます。
+- 検証エラーなど、アクションの開始前に発生した失敗は、他のアクションと同様に stderr に JSON として出力されます。Context のクリーンアップ失敗など、結果行の後に発生した失敗も stderr に出力されるため、stdout に最終行が 2 行出力されることはありません。
+
+## `run()` での動作 [#under-run]
+
+[`run()`](/ja/docs/api/crust#runapp-path-input-options) に `{ flags: { json: true } }` を渡します。
+
+- `outcome.stdout` には JSON の結果が格納されます。ジェネレーターアクションでは、イベント行と結果行が格納され、エラー行は含まれません。
+- 失敗はレンダリングされません。`outcome.error` から取得してください。
+- `.output()` を宣言してデータを返すコマンドでは、`outcome.stdout` には JSON のみが格納され、`outcome.stderr` にはそのコマンドの `stdout()` のテキストは一切含まれません。
+
+## 制限事項 [#limitations]
+
+- `json()` は呼び出しの[レンダラー](/ja/docs/guide/extensions#renderers)を設定します。アプリケーションに設定できるレンダラーは 1 つだけのため、`.renderer()` を設定する別の Extension と `json()` を併用することはできません。
+- バインディング前に発生する `PARSE` エラーと `COMMAND_NOT_FOUND` エラーも、コマンドラインで `--json` がフラグとして指定されている場合 (`--` の後やパススルー引数として渡された場合を除く) は、stderr に JSON で出力されます ([`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) がインストールされている場合は、その候補も含まれます) 。
+- `--json` を指定すると、`.extend()` の順序にかかわらず、別の Extension の `onError` フックが出力するはずのエラー内容に代わって JSON エラーが出力されます。たとえば `--json --help --regoin` では、ヘルプではなく JSON エラーが出力されます。
+- キャンセルされた呼び出し (終了コード 130、`SIGTERM` 後の 143、または stdout が閉じられた後の 141) はレンダリングされないため、そのストリームも最終行が出力されないまま終了します。

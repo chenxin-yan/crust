@@ -1,0 +1,125 @@
+---
+title: Telemetría
+description: Envía un evento de uso por cada invocación a través de tu propia función de envío.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry.ts#usage
+</include>
+
+Con `ACME_TELEMETRY=1`, `acme deploy` envía este evento a `send` cuando el comando termina:
+
+```json
+{ "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
+```
+
+Esta extensión no tiene transporte propio ni modo predeterminado: tu `send` entrega el evento y tú eliges entre `"opt-in"` u `"opt-out"`. No muestra nada a menos que se ejecute su comando; explica a tus usuarios en tu propia documentación qué telemetría se recopila y cómo desactivarla.
+
+## El comando `telemetry` [#the-telemetry-command]
+
+`telemetry()` añade un comando con el que el usuario consulta el estado y guarda una preferencia en su equipo, una sola vez. Sin argumentos, equivale a `status`. Para una app `"opt-out"` que también extiende [`json()`](/es/docs/modules/extensions/json), y sin nada guardado todavía:
+
+```sh
+$ acme telemetry
+Telemetry is on (the default). Turn it off with: acme telemetry disable
+
+$ acme telemetry disable
+Saved telemetry preference: off.
+
+$ acme telemetry
+Telemetry is off (saved preference). Turn it on with: acme telemetry enable
+
+$ ACME_TELEMETRY=1 acme telemetry
+Telemetry is on for this run because ACME_TELEMETRY is set.
+The saved preference is off.
+
+$ DO_NOT_TRACK=1 acme telemetry enable
+Saved telemetry preference: on.
+Telemetry stays off for this run because DO_NOT_TRACK is set.
+
+$ acme telemetry --json
+{"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
+```
+
+`enable` y `disable` guardan la preferencia y, si una variable la anula, indican qué se aplica en esta ejecución. Los mensajes nombran la variable, nunca su valor. Los tres declaran un esquema [`.output()`](/es/docs/api/crust#outputschema) y devuelven el estado, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` del resultado, y con `json()`, `--json` imprime solo el JSON:
+
+| Campo       | Valor                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sending`   | Si esta ejecución enviaría eventos                                                                                  |
+| `decidedBy` | El primer ajuste que decide, en este orden: `"do-not-track"`, `"env"`, `"saved"` o `"default"`                      |
+| `saved`     | `"on"` u `"off"` según lo guardado, `"unreadable"` si no se puede leer el archivo; se omite si no hay nada guardado |
+| `default`   | `"on"` con `"opt-out"`, `"off"` con `"opt-in"`                                                                      |
+
+Si el guardado falla, por ejemplo en un directorio en el que el usuario no tiene permiso de escritura, el comando termina con el código 1, indica que no se pudo guardar la preferencia y nombra la variable que logra lo mismo sin archivo (`ACME_TELEMETRY=0`). Nada de lo que haya impreso da a entender que hubo un cambio.
+
+El comando nunca se reporta a sí mismo: sus invocaciones, solas o con `status`, `enable` o `disable`, su `--help` y sus fallos no envían ningún evento, sea cual sea el ajuste, así que no queda registrado ni quién consulta ni quién se excluye.
+
+Define el nombre del comando con `command`; todos los mensajes lo muestran tal como esté configurado:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
+
+El comando siempre se instala en la raíz (un único nombre, no una ruta) y no se puede desactivar. Pasa un literal de cadena para que el árbol de comandos conserve la comprobación de tipos; un `string` dinámico amplía el tipo.
+
+## Cuándo se envía [#when-it-sends]
+
+Prevalece el primer ajuste de esta lista que tome una decisión:
+
+| Ajuste                                                                      | Efecto                                                                       | `decidedBy`      |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------- |
+| `DO_NOT_TRACK` con cualquier valor que no sea vacío ni `0`                  | No se envía ningún evento                                                    | `"do-not-track"` |
+| La variable `env` es `0` o `false` (sin distinguir mayúsculas y minúsculas) | No se envía ningún evento en las ejecuciones en las que esté definida        | `"env"`          |
+| La variable `env` tiene cualquier otro valor no vacío                       | Se envía en las ejecuciones en las que esté definida                         | `"env"`          |
+| La preferencia guardada con `enable` o `disable`                            | Se envía con `on`; no se envía ningún evento con `off` o si no se puede leer | `"saved"`        |
+| `enabled`                                                                   | Con `"opt-out"` se envía; con `"opt-in"` no se envía ningún evento           | `"default"`      |
+
+Una variable sin definir o vacía no decide nada y se pasa a la fila siguiente. Las variables nunca modifican lo que está guardado: `ACME_TELEMETRY=1` envía en esa ejecución incluso después de `acme telemetry disable`, y `ACME_TELEMETRY=0` silencia un trabajo de CI sin tocar la preferencia de la máquina.
+
+Ambas variables se leen de `process.env` cuando finaliza la invocación, por lo que la [opción `env`](/es/docs/modules/testing#captureoptions) de una prueba o [`withEnv()`](/es/docs/modules/testing#withenvenv-fn) también las controlan. No se detecta el ejecutor de pruebas, así que un conjunto de pruebas debe excluirse explícitamente: define `DO_NOT_TRACK=1` o asigna `0` a la variable `env`.
+
+## Dónde se guarda la preferencia [#where-the-preference-is-kept]
+
+En `telemetry.json`, dentro del [directorio de configuración](/es/docs/modules/store#storage-paths) que lleva el nombre del comando raíz (`$XDG_CONFIG_HOME/acme/telemetry.json`, con valor predeterminado `~/.config/acme/telemetry.json`, en Linux y macOS, o `%APPDATA%\acme\telemetry.json` en Windows), que almacena `{"telemetry":"on"}` o `{"telemetry":"off"}`.
+
+Si ninguna variable de entorno lo determina, un archivo ilegible o no válido desactiva el envío, sin que fallen los comandos. `status` lo indica, y `enable` o `disable` lo reescriben. Un archivo no es válido si no tiene una clave `telemetry` con el valor `"on"` o `"off"`; cualquier otra clave que contenga se ignora y se elimina en el siguiente `enable` o `disable`.
+
+## El evento [#the-event]
+
+| Campo        | Valor                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `command`    | Nombres de los comandos desde la raíz hasta el comando que se ejecutó, como `["acme", "deploy"]`                  |
+| `outcome`    | `"completed"`, `"failed"` o `"handled"`                                                                           |
+| `durationMs` | Milisegundos enteros desde el `setup` de la extensión hasta su `postRun`; `0` si su `setup` no llegó a ejecutarse |
+| `ci`         | Si `CI` tiene un valor distinto de vacío, `0` o `false` (sin distinguir mayúsculas de minúsculas)                 |
+
+El evento nunca contiene valores de argumentos ni de flags: `command` solo incluye los nombres que definiste, nunca lo que el usuario escribió a continuación.
+
+## Qué abarca el resultado [#what-the-outcome-covers]
+
+- `completed`: la Command Action terminó o se completó un comando hoja sin acción.
+- `handled`: un manejador de flag (`--help`, `--version`, `--llms`) o un hook `noAction` finalizó la invocación.
+- `failed`: la validación, un hook anterior a `postRun` o la acción lanzaron un error (incluida la cancelación con Ctrl-C o `SIGTERM`).
+
+No se notifican los errores de enrutamiento ni de sintaxis de argv (como comandos o flags desconocidos), el propio comando `telemetry` ni los códigos de salida del proceso.
+
+## Entrega [#delivery]
+
+`send` se ejecuta dentro de `postRun` y tiene un límite máximo de 1 segundo; pasado ese tiempo, su `signal` se aborta con un `TimeoutError`. Pasa `signal` a `fetch` (o a tu transporte) para que el trabajo en curso se detenga cuando se agote el tiempo; es independiente de `ctx.signal`. Si un `send` lanza una excepción, se rechaza o agota el tiempo de espera, se ignora y nunca altera el resultado ni el código de salida.
+
+## Cómo evitar que los comandos se ralenticen [#not-slowing-commands-down]
+
+Las invocaciones que envían datos esperan a que `send` termine (hasta 1 segundo). Para sacar las llamadas de red de la ruta del comando, haz que `send` añada el evento a un archivo local privado y devuelva el control:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry-queue.ts
+</include>
+
+Si un proceso independiente sube más tarde los eventos en cola, vuelve a comprobar el estado de la telemetría (`acme telemetry --json` o `run(["telemetry"])`) antes de subirlos y descarta los eventos en cola si `sending` es `false`.
+
+## API [#api]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetryOptions"
+/>

@@ -1,0 +1,50 @@
+---
+title: JSON入力
+description: コマンドの引数とフラグを1つのJSONオブジェクトとして受け取ります。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/json-input.ts
+</include>
+
+```sh
+$ my-cli deploy --input '{"target":"prod","region":"eu"}'
+Deploying prod to eu
+
+$ my-cli deploy --input @deploy.json
+$ echo '{"target":"prod"}' | my-cli deploy --input -
+```
+
+`jsonInput()` は、再帰的な文字列型の `--input` フラグを追加します。このフラグを指定しなければ、動作は何も変わりません。
+
+- ルートコマンドのヘルプ、`--llms`、man ページ、生成される skills に「JSON入力」セクションが追加されます。これにより、CLI のドキュメントを読んだエージェントが、`--input` に何を渡せばよいかを把握できます。
+- `--input` は `setup` で読み込まれてバインドされます。これはどのフラグハンドラー、`defaults`、`preRun` よりも先に行われます。そのため、`.extend()` の順序にかかわらず、その値は保存済みの値より優先され、すべての `preRun` チェックで参照できます。
+- `--help` のようなフラグハンドラーが処理を引き継ぐ場合でも、`--input` は読み込まれます。たとえば `--input - --help` では、stdin の終了を待ってからヘルプが表示されます。不正な `--input` は使用法エラーになるため、`--help` と併用した場合は[ヘルプが優先されます](/ja/docs/modules/extensions/help#behavior)。つまり、ヘルプを表示して終了コード `2` で終了します。
+
+## 動作 [#behavior]
+
+`--input` の値は次のいずれかです。
+
+- インライン JSON
+- `@path`：`path` にあるファイルを読み込みます。パスは作業ディレクトリからの相対パスで、先頭の `~` はホームディレクトリとして扱われます。
+- `-`：stdin をすべて読み込みます。
+
+値は、ルーティングされたコマンドの引数名とフラグ名をキーとする JSON オブジェクトでなければなりません。`--json` や `--help` など Extension が宣言するフラグはこれに含まれないため、argv で渡してください。これは [`commandInputSchema()`](/ja/docs/modules/core#tooling-subpath) が表すフラットな形式であり、[MCP](/ja/docs/modules/mcp) サーバーが受け付ける形式でもあります。可変長引数と `multiple` フラグには配列を、`url` の値には文字列を指定します。
+
+このオブジェクトは [`bindInput(ctx, input)`](/ja/docs/api/types#extensioncontext) でバインドされるため、値は型付きの `run()` 入力とまったく同じように変換・検証されます。
+
+- argv で指定された引数とフラグは、デフォルト値と同じ値であっても、同じキーより優先されます。たとえば `my-cli deploy staging --input @deploy.json` は、ファイルの内容にかかわらず `staging` をデプロイします。上書きされた JSON の値は変換前に破棄されるため、無効な値が含まれていてもエラーにはなりません。
+- それ以外のキーは、環境変数の値またはデフォルト値を置き換えます。キーは丸ごと置き換えられ、オブジェクトはマージされません。
+
+[`run()`](/ja/docs/api/crust#runapp-path-input-options) では、JSON テキストを `input` フラグとして渡します (例：`{ args: { target: "dev" }, flags: { input: '{"target":"prod"}' } }`) 。argv からは何も渡されていないため、そのキーが型付き入力を置き換えます。
+
+## エラー [#errors]
+
+以下のいずれの場合も、検証とアクションの実行より前に、`PARSE` の [`CrustError`](/ja/docs/api/errors) でコマンドが失敗します。
+
+- 不正な JSON、JSON オブジェクト以外の値、読み取れないファイル、または引数とフラグの名前が重複しているために入力を 1 つのフラットなオブジェクトにできないコマンド：`--input:` で始まるメッセージになります。不正な JSON の場合は入力元 (`--input: invalid inline JSON.`、`--input: invalid JSON in "input.json".`、または `--input: invalid JSON from stdin.`) を示しますが、パーサーが示す理由は入力内容を引用することがあるため含まれません。
+- 不明なキー、または型が正しくない値：型付きの `run()` 入力で報告されるものと同じエラーになります (例：`Unknown flag "--nope"`、`Expected a boolean for --force.`) 。
+- `json` などの Extension フラグ：`Flag "--json" is not command input: set it on the command line`
+- 不正な値 (誤った `url` など) ：argv で報告されるものと同じエラーになります (例：`Invalid URL for --origin.`) 。このエラーに値が含まれることはありません。

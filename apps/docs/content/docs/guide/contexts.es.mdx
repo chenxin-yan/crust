@@ -1,0 +1,200 @@
+---
+title: Contexts
+description: Comparte dependencias entre comandos con inicialización diferida, limpieza automática y reemplazos para pruebas.
+---
+
+Un Context proporciona a tus comandos una dependencia, como un cliente de API o una conexión a una base de datos, a través de `ctx`.
+
+Usa un Context cuando los comandos compartan un servicio, cuando haya que gestionar la inicialización o la limpieza, o cuando las pruebas necesiten un reemplazo. Para utilidades sin estado, basta con una importación normal.
+
+## Definir y proporcionar [#define-and-provide]
+
+Empieza la definición con `defineContext()`, complétala con `.setup()`, proporciona una instancia a la aplicación y espera su valor en la acción:
+
+<include lang="ts" meta="title=&#x22;status.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-provide.ts
+</include>
+
+```sh
+$ status
+https://api.example.com/status
+```
+
+- `api` es la factory que devuelve `.setup()`.
+- `api()` crea una instancia para `.provide()`; todavía no ejecuta la inicialización.
+- `await ctx.api` ejecuta la inicialización en el primer acceso y devuelve su valor. A los valores de Context siempre se accede mediante promesas, incluso cuando la inicialización es síncrona.
+
+Evita desestructurar `ctx` (por ejemplo, `const { db, api } = ctx`): leer una propiedad inicia de inmediato la inicialización de ese Context, aunque nunca le hagas `await`.
+
+Proporciona un Context antes de añadir los comandos que lo necesiten. Los descendientes que se añadan más adelante lo heredan. Para aceptar opciones en la factory sin perder la inferencia, anota el segundo parámetro de la inicialización; consulta [Contexts configurables](/es/docs/api/types#contextbuilder).
+
+## Uso desde un comando reutilizable [#use-from-a-reusable-command]
+
+Un [comando reutilizable](/es/docs/guide/commands) declara sus dependencias con `.use()`. Con el `api` definido anteriormente:
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#use
+</include>
+
+```sh
+$ app health
+https://api.example.com/health
+```
+
+`.use(api)` dice «necesito este Context»; `.provide(api())` lo proporciona. Agrega el comando después de proporcionar sus dependencias: si inviertes el orden, se produce un error de tipos.
+
+Un comando lee los Contexts que nombra y exige exactamente esos. Para leer uno que [usa](#contexts-that-use-other-contexts) la inicialización de `api`, nómbralo también: `.use(api, config)`.
+
+Un grupo que solo agrega comandos no llama a `.use()` con sus Contexts. Sus exigencias incluyen las de sus hijos y se comprueban donde se agrega el grupo:
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#group
+</include>
+
+El grupo no analiza los flags de los Contexts: estos permanecen en los comandos que los pasan a `.use()`.
+
+Para usar los Contexts que proporciona una [extensión](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command), pasa la extensión a `.use()` en lugar de cada factory.
+
+## Inicialización y limpieza [#setup-and-cleanup]
+
+La inicialización comienza la primera vez que se accede a `ctx.database`. Si se completa correctamente, su valor se comparte durante el resto de la invocación. Registra la limpieza con `defer()` en cuanto obtengas un recurso:
+
+<include lang="ts" meta="title=&#x22;work.ts&#x22;">
+  ../../../examples/guide/contexts-lifecycle.ts
+</include>
+
+```sh
+$ work ping
+pong
+$ work query
+database opened
+select 1: ok
+database closed
+$ work fail
+database opened
+Error: query failed
+database closed
+```
+
+- `ping` nunca lee el Context, por lo que la inicialización no llega a ejecutarse.
+- La limpieza se ejecuta después de los hooks `postRun`, incluso si la acción lanza una excepción.
+- Los callbacks diferidos pueden ser asíncronos y se ejecutan en orden inverso al de su registro.
+
+### Valores desechables [#disposable-values]
+
+En lugar de usar `defer()`, el valor devuelto puede encargarse de su propia limpieza. Sustituye la definición de `database` anterior por:
+
+<include lang="ts" meta="title=&#x22;database.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#disposable
+</include>
+
+Los comandos y la salida no cambian. Para una limpieza asíncrona, usa `async [Symbol.asyncDispose]()` en lugar de `[Symbol.dispose]()`.
+
+<Callout type="warn">
+  Crust se encarga de desechar el valor. No lo cierres también con `defer()` o `await using`, ni lo
+  uses una vez finalizada la invocación.
+</Callout>
+
+Consulta las [reglas del ciclo de vida](/es/docs/api/crust#context-lifecycle) para conocer el orden y las dependencias de limpieza.
+
+### Inicialización cancelable [#cancellable-setup]
+
+Pasa la `signal` de la inicialización a las tareas que deban detenerse cuando se cancele la invocación:
+
+<include lang="ts" meta="title=&#x22;config.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#cancellation
+</include>
+
+Crust espera a que la inicialización termine antes de ejecutar la limpieza, así que ignorar la cancelación puede retrasar el cierre. Si la limpieza debe completarse, no uses la señal abortada.
+
+## Flags que pertenecen a un Context [#flags-owned-by-a-context]
+
+Cuando un flag configura la dependencia y no un comando concreto, decláralo con el método `.flags()` del Context:
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-flags.ts
+</include>
+
+```sh
+$ app deploy --api-url https://staging.example.com
+https://staging.example.com/deploy
+$ app status --api-url https://staging.example.com
+https://staging.example.com/status
+$ app version --api-url https://staging.example.com
+Error: Unknown flag "--api-url"
+```
+
+La inicialización recibe los valores validados. Un flag solo aparece en los comandos cuyo `ctx` expone su Context:
+
+| Comando                                                                                                                                         | ¿Analiza el flag?                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| El que llama a `.provide()` y los hijos inline de [`.command()`](/es/docs/api/crust#commandname-config-recipe) que se añaden después (`deploy`) | Sí, sin `.use()`                                                                                                            |
+| Un comando reutilizable que declara el Context con `.use()` (`status`)                                                                          | Sí, además de los flags de los Contexts que [usa](#contexts-that-use-other-contexts) su inicialización, de forma transitiva |
+| Cualquier otro comando (`version`)                                                                                                              | No: se rechaza por desconocido y no aparece en su documentación                                                             |
+
+Si el Context lo proporciona una extensión, consulta [Inyección de dependencias](/es/docs/guide/extensions#dependency-injection). Un proveedor de reemplazo con el mismo nombre debe ser dueño de los mismos flags; consulta [`.use()`](/es/docs/api/crust#usefactories) y [`.provide()`](/es/docs/api/crust#provideinstances).
+
+## Documentación propia de un Context [#documentation-owned-by-a-context]
+
+Cuando un Context necesite explicaciones, como las variables de entorno que lee, documéntalo con `.sections(...sections)` antes de `.setup()`. Las secciones tienen la misma forma `{ title, body, only?, except? }` que las [`sections` propias de un comando](/es/docs/api/types#commandsectioninput); cada llamada adicional las va acumulando.
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-sections.ts
+</include>
+
+```sh
+$ app --help
+app
+
+Usage:
+  app <command> [options]
+
+Commands:
+  deploy
+
+Global options:
+  -h, --help                   Show help
+
+Environment:
+  API_TOKEN  Token sent with every request
+```
+
+Las secciones documentan **solo el comando en el que se proporciona el Context** (la raíz, en el caso de los Contexts proporcionados por una [extensión](/es/docs/guide/extensions)) y se muestran después de las secciones propias del comando. Los títulos deben ser únicos en ese comando; consulta [`.provide()`](/es/docs/api/crust#provideinstances) y [`ContextBuilder`](/es/docs/api/types#contextbuilder) para conocer las reglas de colisión y reemplazo.
+
+## Contexts que usan otros Contexts [#contexts-that-use-other-contexts]
+
+Declara las dependencias con `.use()` y, después, espéralas con `await` a través de `ctx` dentro de la inicialización:
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-dependencies.ts
+</include>
+
+```sh
+$ app regions
+https://eu.api.example.com/regions
+```
+
+Proporciona todas las dependencias. El orden dentro de una misma llamada a `.provide()` no importa. La inicialización sigue siendo diferida: `config` solo se construye porque `api` la lee.
+
+## Reemplazar un Context en las pruebas [#replace-a-context-in-tests]
+
+`.of(value)` proporciona un valor sin ejecutar la inicialización de la factory. Con los `database` y `query` originales basados en `defer()`:
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#replacement
+</include>
+
+El comando no cambia, pero no se ejecutan ni `database opened` ni su `database closed` diferido. Un valor de `.of()` no necesita ninguna de las dependencias de la inicialización real y encaja en cualquier lugar donde lo haría la instancia real, como un parámetro de tipo `ReturnType<typeof database>`.
+
+Para sustituir un Context en una app ya ensamblada, pasa `provide` a [`run()`](/es/docs/api/crust#runapp-path-input-options) o a los [helpers de pruebas](/es/docs/modules/testing#captureoptions). Reemplaza el Context del mismo nombre solo durante esa invocación, se proporcione donde se proporcione: en la raíz, en una extensión o en el propio comando (un Context no proporcionado se sigue añadiendo al resolutor del entorno de ejecución, aunque sin registrar sus flags). `.of()` ya tipa el valor del doble según su Context, así que la opción acepta cualquier instancia de Context:
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#provide-option
+</include>
+
+<Callout type="warn">
+  Un desechable proporcionado mediante `.of()` se sigue liberando en cada invocación que lo lea. Usa
+  un fake simple para pruebas repetidas.
+</Callout>
+
+Consulta [Pruebas](/es/docs/guide/testing) para ver `run()` y las aserciones, o [Tipos de Context](/es/docs/api/types#context-types) para la API completa.

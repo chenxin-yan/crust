@@ -1,0 +1,219 @@
+---
+title: "設定"
+---
+
+`crustjs/config` を使うと、CLI の設定を一度定義するだけで、設定ファイルの値を通常のフラグとして読み込めます。コマンドは設定を任意の名前のフラグとして受け取り、実行時にそのフラグが指定されなかった場合は設定ファイルの値が使われます。そのため、アクションは `flags` から最終的な値を読み取るだけで済みます。`get`、`list`、`set` を使えば、どこからでも設定を読み取り、保存できます。また、オプションの `config` コマンドを追加すれば、ユーザー自身も同じ操作を行えます。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/modules/config.ts#quick-example
+</include>
+
+`defineConfig()` は設定をフラグにバインドします。ユーザーに [`config` コマンド](#the-config-command) も提供したい場合は、代わりに `defineConfigWithCommand()` を使用します。どちらも `{ name, user?, project?, both?, format?, files? }` を受け取り、次のものを返します。
+
+- `flag(key)`: 設定に対応するフラグ定義。コマンドの `.flags({...})` に渡します。
+- `extension`: ファイルの値をそれらのフラグにバインドします (`.extend(config.extension)`) 。
+- `get(key)`、`list()`、`set(values)`: どこからでも設定を読み込んだり保存したりできます。
+- `jsonSchema()`: JSON 設定ファイルの JSON Schema。
+
+## 値の取得元 [#where-a-value-comes-from]
+
+`config.flag()` で定義したフラグの値には、次のうち最初に見つかったものが使われます。
+
+1. コマンドライン (`--region`) 、または [`--input`](/ja/docs/modules/extensions/json-input) や型付きの [`run()`](/ja/docs/api/crust#runapp-path-input-options) の入力に含まれる、そのフラグのキー
+2. 対応する環境変数 (`$ACME_ORG`)
+3. プロジェクトファイル `acme.config.json` (作業ディレクトリから上位に向かって最も近いもの) 。`project` または `both` に属する設定の場合
+4. ユーザーファイル。アプリの[設定ディレクトリ](/ja/docs/modules/store#storage-paths) (Linux と macOS では `~/.config/acme`、Windows では `%APPDATA%\acme`) にある `config.json`。`user` または `both` に属する設定の場合
+5. フラグの `default`
+
+```sh
+$ acme config set org acme-corp
+Saved org in /home/me/.config/acme/config.json
+$ acme deploy
+deploying acme-corp to us
+$ echo '{"region":"eu"}' > ../acme.config.json
+$ acme deploy
+deploying acme-corp to eu
+$ ACME_ORG=env-org acme deploy --region us
+deploying env-org to us
+```
+
+各設定はそれぞれ独立して解決されます。`config.extension` は、argv、`--input`、`env` を経ても未設定のまま (またはデフォルト値のまま) のフラグだけを、[`defaults` フック](/ja/docs/guide/extensions#supply-stored-values)を通じて埋めます。そのため、`.extend()` の順序は影響しません。ファイルは `--input` の後、[`prompts()`](/ja/docs/modules/extensions/prompts) の前に読み込まれます。`required` のチェックはファイルの読み込み後に行われ (その[エラー](#errors)には変数とファイルが一覧表示されます) 、ファイルが読み込まれるのは、未設定の設定フラグがある状態でコマンドアクションが実行されたときだけです (そのため `--help` では何も読み込まれません) 。
+
+## 設定 [#settings]
+
+設定 (setting) とは、文字列・数値・整数・真偽値のフラグの[フラグ定義](/ja/docs/api/types#flagdef)のことで、`type`、`description`、`short`、`aliases`、`env`、`multiple`、`delimiter`、`choices`、`negatable`、`min`、`max`、`parse`、`default`、`required`、`valueName`、`hidden`、`deprecated` を指定できます。それ以外の型、`schema`、`requires`、`config`、および未知のプロパティはコンパイルエラーになります。また、`"$schema"` は予約済みの設定名です。
+
+`config.flag(key)` は、その定義の `config` プロパティにこの config を示すタグを付けて返します。そのため、同じ名前の設定を持つ 2 つの config があっても、それぞれが自分のフラグに値を設定します。フラグの名前はコマンド側で自由に付けられ、2 つのコマンドが別々の設定に同じフラグ名を付けることもできます。
+
+<include lang="ts">../../../examples/modules/config.ts#flag-name</include>
+
+- フラグの値は、ほかのフラグと同様に設定から型付けされます。`required` と `default` を指定すると `undefined` が除かれ、`choices` はユニオン型になり、`parse` はその戻り値の型になります。
+- 特定のコマンドのフラグだけを変更するには、スプレッド構文を使います。`{ ...config.flag("region"), prompt: "Region" }` とすれば、設定のキーはそのまま保持されます。
+- `config.flag()` から得たフラグを使うコマンドがある場合、アプリに `config.extension` が必要です。これがないと、ソースから実行した場合も `crust build` でも、`config` キーが `DEFINITION` エラー (`unowned-key`) になります。
+- どのコマンドもフラグとして受け取らない設定でも、`get()`、`list()`、および `config` コマンドからは読み取られます。
+
+## グループ [#the-groups]
+
+設定がどのグループに属するかによって、その設定をどのファイルに書けるかが決まります。
+
+| グループ  | ユーザーのファイル | プロジェクトのファイル | 用途                                                                   |
+| --------- | ------------------ | ---------------------- | ---------------------------------------------------------------------- |
+| `both`    | はい               | はい (こちらが優先)    | ユーザーが一度設定すれば済み、リポジトリが独自に決めることもできるもの |
+| `user`    | はい               | いいえ                 | リポジトリに決めさせてはいけないもの (アプリが実行するコマンドなど)    |
+| `project` | いいえ             | はい                   | プロジェクト自体を表すもの (エントリーファイルや名前など)              |
+
+- 1つの設定が属するグループは1つだけです。同じキーが2つのグループにあると、その config を使用している箇所でコンパイルエラーになります (`FIX_SETTING_IN_TWO_GROUPS`) 。
+- グループは名前を明示して記述するため、`flag()`、`get()`、`set()` のキーと値はすべてチェックされます。`Record<string, ConfigSetting>` のような任意の名前を持つレコードはコンパイルエラーになります (`FIX_SETTING_NAMES_UNKNOWN`) 。
+- ファイルは、いずれかのグループがそのファイルを指定している場合にのみ存在します。`user` の設定しかない config はプロジェクトのファイルを探さず、`project` の設定しかない config はユーザーのファイルを読み込みません。
+- その設定を書くことが許されていないファイルで見つかった設定は無視され、キーと両方のファイル名を示す警告が表示されます (警告は実行ごとに1回) 。
+
+### プロジェクトファイルが制限されている理由 [#why-the-project-file-is-limited]
+
+プロジェクトファイルはリポジトリをクローンすると一緒に取り込まれます。そのため、リポジトリにコミットできる人なら誰でも、そこで CLI を実行するすべてのユーザーの設定値を決められてしまいます。
+
+```sh
+$ cat ../acme.config.json
+{"region":"eu","pager":"touch PWNED"}
+$ acme deploy
+Warning: /home/me/repo/acme.config.json sets "pager", which only /home/me/.config/acme/config.json may set; ignored.
+deploying acme-corp to eu
+```
+
+`both` や `project` には、リポジトリ側で選んでも安全なものだけを入れてください。コマンドとして実行されるもの (`pager`、`editor`、`browser`) や、データや認証情報の送信先を指定するものは、すべて `user` に入れておきます。シークレットはそもそも設定に含めるべきではありません。環境変数か[ログイン](/ja/docs/modules/auth)から取得してください。
+
+`defineConfig()` は 3 つのグループをコピーします。そのため、渡したオブジェクトを後から変更しても、別のファイルに設定を持たせることはできません。
+
+## ファイル [#the-files]
+
+- ユーザーファイルは `configDir(name)` 内の `config.json` です。プロジェクトファイルは `<name>.config.json` で、作業ディレクトリから順に各親ディレクトリをルートまでたどり、最初に見つかったものが使われます。リンクはリンク先が存在しなくても「見つかった」とみなされます。そのため、そのようなリンクは値を持たず、そこへの保存は親ディレクトリのファイルに回されることなく拒否されます。
+- `files: { user, project }` で拡張子を除いたファイル名を変更できます。`files: { user: "settings", project: "acme" }` とすると `settings.json` と `acme.json` を読み込みます。各名前は単一のファイル名でなければなりません。空の名前や `/` または `\` を含む名前の場合、デフォルト値のプロジェクト名 `<name>.config` も含め、`defineConfig()` が `DEFINITION` の `CrustError` をスローします。
+- 存在しないファイルは値を持たず、読み込みによってファイルが作成されることもありません。次のファイルまたはデフォルト値にフォールスルーするのは、値なしに変換される値 (空のリスト `[]`、`boolean` に対する `""`、区切り文字付きの `multiple` 設定に対する区切り文字のみのテキスト) だけです。`""` は通常の `string` ではそのまま保持され、`number`/`integer` では拒否されます。`"$schema"` など設定ではないキーは無視されます。
+- ファイルの読み書きは [`@crustjs/store`](/ja/docs/modules/store) (ファイルが初めて必要になった時点で読み込まれます) を通じて行われ、対象は 16 MiB までの通常ファイルに限られます。保存時はロックファイル (`<file>.lock`) のもとでファイルがアトミックに置き換えられます。読み込み時はロックを取得せず、常に完全な状態のファイルが参照されます。
+
+### フォーマット [#formats]
+
+デフォルトは JSON です。`format` を指定すると、ストアの [`format`](/ja/docs/modules/store#formats) と同じように、好きなパーサーパッケージを使って別のフォーマットで読み書きできます。Crust 自体はパーサーを同梱していません。どちらのファイル名にも、末尾にその `extension` が付きます:
+
+```ts
+import { defineConfig } from "crustjs/config";
+import { parse, stringify } from "smol-toml";
+
+export const config = defineConfig({
+  name: "acme",
+  both: { region: { type: "string", choices: ["us", "eu"], default: "us" } },
+  format: { extension: "toml", parse, stringify }, // config.toml and acme.config.toml
+});
+```
+
+- `parse` は設定のオブジェクトを返す必要があります。
+- ファイルから読み込んだテキスト値は、その設定の環境変数に入るテキストと同じように変換されます。数値の設定では `"3"` は `3` になり、`"a,b"` は `delimiter` で分割され、`parse` を持つ設定ではその関数でパースされます。数値や真偽値はテキストとして変換され、`multiple` 設定のリストは要素ごとに変換されます。そのため、テキストしか扱えない INI ファイルでも JSON と同じように動作します。
+- 保存時には `stringify` でファイルが書き直されるため、ファイル内のコメントや書式は失われます。
+
+### エラー [#errors]
+
+```text
+$ acme serve                                    # config.json: {"port": "80x"}
+Error: Expected a number for "port" in /home/me/.config/acme/config.json.
+$ acme deploy                                   # acme.config.json is not JSON
+Error: Malformed config file: /home/me/repo/acme.config.json
+$ acme deploy                                   # nothing sets the required "org"
+Error: Missing required flag "--org". You can also:
+  - set environment variable ACME_ORG
+  - set "org" in acme.config.json
+  - set "org" in /home/me/.config/acme/config.json
+```
+
+- 読み取れないファイルは `Cannot read config file: <path>` で失敗します (終了コード 2) 。パースできないファイルやオブジェクトでないファイルは `Malformed config file: <path>` で失敗します。
+- 値の変換に失敗した場合は、該当する設定とファイルを示してエラーになります (終了コード 2) 。組み込みの変換では値そのものは表示されません。カスタムの `parse` のエラーは、コマンドラインで指定した場合と同じように表示されます。
+- `required` の設定が指定されていない場合は終了コード 2 で失敗し、`execute()`、`--json`、`run()`、MCP のいずれでも、その設定に対応する環境変数と読み込み対象の設定ファイルが一覧表示されます (アクションを持たないコマンドでは環境変数のみが表示されます) 。
+- ファイルが読み込まれるのは、コマンドが受け付ける設定フラグのうち未指定のものに限られます。また、壊れたファイルが原因で失敗するのは、そのファイルに含まれる可能性のある設定の読み込みだけです (そのため、プロジェクトファイルの形式が不正でも、`user` の設定には影響しません) 。
+
+## 設定の読み込みと保存 [#read-and-save-settings]
+
+<include lang="ts">../../../examples/modules/config.ts#get-set</include>
+
+- `await config.get(key)` は、`env`、プロジェクトファイル、ユーザーファイル、`default` のいずれかから設定値を解決します。未知のキーや、値が設定されていない `required` の設定に対しては、`VALIDATION` の `CrustError` をスローします (エラーには同じ参照元の一覧が含まれます) 。
+- `await config.list()` は、すべての設定について `{ key, value, source }` を返します。`source` は `{ kind: "env", name }`、`{ kind: "file", path }`、`{ kind: "default" }`、`{ kind: "unset" }` のいずれかです。
+- `await config.set(values)` はユーザーファイルに保存し、`config.set(values, { project: true })` は最も近いプロジェクトファイルに保存します (見つからない場合は作業ディレクトリに新規作成します) 。どちらも `Promise<void>` を返します。値はファイル上の型に合わせて指定し (`parse` の設定では生の文字列) 、`undefined` を指定するとその設定が削除されます。キーと値は保存先のファイルごとにコンパイル時にチェックされ、無効な値や未知のキーがある場合は、書き込み前に `VALIDATION` の `CrustError` がスローされます。
+- 保存時には、関係のないキーとファイルモードが維持され、親ディレクトリも必要に応じて作成されます。同じ設定に対する同時呼び出しは直列化され、ストアのロックが使用されます ([並行処理](/ja/docs/modules/store#concurrency)を参照) 。ユーザーファイルがシンボリックリンクの場合、リンク先の拡張子が同じであればシンボリックリンクのまま維持されます。一方、シンボリックリンクのプロジェクトファイルへの保存は拒否されます。
+- `get()` と `list()` は、現在の呼び出しでまだ出力していない場合に限り、ファイルに関する警告を stderr に出力します。
+
+## `config` コマンド [#the-config-command]
+
+`defineConfigWithCommand()` を使う場合、`.extend(config.extension)` を指定すると、`config get`・`set`・`unset`・`list` が追加されます。
+
+```sh
+$ acme config set org acme-corp
+Saved org in /home/me/.config/acme/config.json
+$ acme config set region mars
+Error: Invalid value for "region". Expected one of: us, eu
+$ acme config set --project pager less
+Error: acme.config.json cannot set "pager"; it may set only: org, region, entry
+$ acme config set entry src/main.ts
+Error: "entry" is a setting of acme.config.json: pass --project
+$ acme config set --project entry src/main.ts
+Saved entry in /home/me/repo/acme.config.json
+$ acme config get region
+eu
+$ acme config list
+org     acme-corp    /home/me/.config/acme/config.json
+region  eu           /home/me/repo/acme.config.json
+port                 unset
+pager                unset
+entry   src/main.ts  /home/me/repo/acme.config.json
+$ acme config unset org
+Removed org from /home/me/.config/acme/config.json
+```
+
+- `set` は、設定の環境変数と同じ方法でテキストを変換し、その値を保存します。`parse` 設定の場合はテキストをそのまま保存します (`multiple` 設定の場合はテキストのリストとして保存します) 。真偽値に対する `""` や区切り文字だけのテキストなど、変換すると値が残らないテキストは受け付けません。設定を削除するには `unset` を使います。
+- `--project` は、構成に両方のファイルがある場合に `set` と `unset` で指定でき、プロジェクトファイルに書き込みます。このとき `user` 設定は受け付けません。このフラグを指定しない場合、`project` 設定は受け付けられず、フラグ名を示すメッセージが表示されます。ファイルが 1 つだけの構成では、そのファイルに保存され、このフラグはありません。
+- `list` は、まず `both` 設定を表示し、次に `user`、最後に `project` を表示します。
+- `get` は、値のない設定では何も出力せず、リストの場合は 1 行に 1 項目ずつ出力します。
+- 型付きの `run()` は `config` のサブコマンドを認識しません。`captureExecute(app, ["config", "list"])` のように、argv 経由で実行してください。
+- `defineConfig()` を使う場合、組み込みのコマンドはバンドルに含まれません。`get()`、`list()`、`set()` を使って、コマンドを自分で作成してください。
+
+## 別のフォルダーで実行する [#run-in-another-folder]
+
+プロジェクトファイルを探索する場所を変更する `-C <dir>` フラグに対応するには、`setup` で `process.chdir()` を呼び出す 拡張 を登録します (`setup` フックはすべて、設定ファイルの読み込み前に実行されます) 。
+
+<include lang="ts">../../../examples/modules/config.ts#chdir</include>
+
+## JSON Schema [#json-schema]
+
+`config.jsonSchema()` はユーザーの JSON 設定ファイルの JSON Schema (draft 2020-12) を返し、`config.jsonSchema({ project: true })` はプロジェクトファイルの JSON Schema を返します。スキーマには、ファイルに記述できる設定ごとに 1 つずつ、ユーザーが実際に書く形のプロパティが含まれます (`choices` 設定は `enum`、`multiple` 設定は配列、`parse` 設定は文字列になり、`min` と `max` はそれぞれ `minimum` と `maximum` になります) 。これに `"$schema"` が加わり、それ以外のプロパティは含まれません。ファイルの `"$schema"` にこのスキーマを指定すると、エディターで補完やチェックが効くようになります。`crust build` の実行時にスキーマを書き出すには、小さな[ビルド拡張](/ja/docs/guide/extensions)を追加します：
+
+<include lang="ts">../../../examples/modules/config.ts#schema</include>
+
+## OpenAPI コマンド [#openapi-commands]
+
+[`bind`](/ja/docs/modules/openapi#overrides) は `config.get()` で設定を読み込みます。
+
+<include lang="ts">../../../examples/modules/config.ts#openapi</include>
+
+[`api preview`](/ja/docs/modules/openapi#preview-a-request) は `bind` を呼び出さないため、設定ファイルを読み込みません。バインドされたパラメーターは `{org}` のまま残り、`bound` に列挙されます。
+
+## ヘルプ [#help]
+
+`.extend(config.extension)` を使うと、ルートのヘルプ、`--llms` の出力、man ページに「Configuration」セクションが追加され、ファイルと `hidden` でないすべての設定が一覧表示されます。
+
+```text
+Configuration:
+  A flag for a setting that the run does not give takes its environment variable, then acme.config.json (the nearest from the working directory up), then config.json in the configuration directory of acme, then its default.
+  org     Organization [env: ACME_ORG]
+  region  Region [default: "us"] [choices: us, eu]
+  port    Port (config.json only)
+  pager   Pager for long output (config.json only)
+  entry   The project's entry file (acme.config.json only)
+```
+
+## テスト [#testing]
+
+設定のフラグは、他のフラグと同じく、テストの argv または型付きの `run()` 入力で指定します。ファイル自体をテストする場合は、[`captureExecute()`](/ja/docs/modules/testing) の `env` オプションと `cwd` オプションを使います。ユーザーのファイルについては `XDG_CONFIG_HOME` (Windows では `APPDATA`) を一時フォルダーに設定し、プロジェクトのファイルについては一時的な作業ディレクトリで実行します。

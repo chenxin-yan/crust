@@ -1,0 +1,257 @@
+---
+title: 快速入门
+description: 快速搭建、运行并扩展一个类型安全的 Crust CLI。
+---
+
+import { File, Files, Folder } from "fumadocs-ui/components/files";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+
+## 创建新项目 [#create-a-new-project]
+
+<Steps>
+  <Step>
+    ### 创建项目 [#create-a-project]
+
+    ```npm
+    npx create-crust@latest my-cli
+    cd my-cli
+    ```
+
+    初始化程序会询问你要使用的运行时 (Bun 或 Node.js) 、构建产物类型，以及是否安装依赖并初始化 Git。传入相应的 [flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) 即可跳过这些提示。
+
+    <Files>
+      <Folder name="my-cli" defaultOpen>
+        <Folder name="src" defaultOpen>
+          <File name="app.ts" />
+
+          <File name="app.test.ts" />
+
+          <File name="cli.ts" />
+        </Folder>
+
+        <File name="package.json" />
+
+        <File name="tsconfig.json" />
+
+        <File name="README.md" />
+
+        <File name=".gitignore" />
+      </Folder>
+    </Files>
+
+  </Step>
+
+  <Step>
+    ### 运行 [#run-it]
+
+    `src/app.ts` 负责定义 CLI，`src/cli.ts` 负责运行它。`dev` 脚本会用你选择的运行时来运行 `src/cli.ts`：
+
+    ```npm
+    npm run dev -- Ada --greet Welcome
+    # Welcome, Ada!
+    ```
+
+    `help()` 扩展会根据同一套定义生成用法说明：
+
+    ```npm
+    npm run dev -- --help
+    ```
+
+    ```
+    my-cli - A CLI built with Crust
+
+    Usage:
+      my-cli [name] [options]
+
+    Arguments:
+      [name]             Your name [default: "world"]
+
+    Options:
+      -g, --greet <string>         Greeting to use [default: "Hello"]
+      -v, --version                Show version number
+
+    Global options:
+      -h, --help                   Show help
+    ```
+
+    `src/app.test.ts` 通过 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 在进程内运行 CLI 并检查输出：
+
+    ```npm
+    npm run test
+    ```
+
+  </Step>
+
+  <Step>
+    ### 添加子命令 [#add-a-subcommand]
+
+    在根命令上链式调用 `.command()`：
+
+    <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+      ../../examples/quick-start/subcommand.ts
+    </include>
+
+    ```npm
+    npm run dev -- build --minify
+    # minify: true
+
+    npm run dev -- Ada
+    # Hello, Ada!
+    ```
+
+    `my-cli build` 会被路由到子命令，其他输入则仍由根命令的 action 处理。内联 `.command()` 适合仅在应用内部使用的命令；如果某个命令需要独立成文件或需要复用，请改用 `defineCommand` 并[拆分文件](/zh-Hans/docs/guide/commands#split-across-files)。
+
+  </Step>
+
+  <Step>
+    ### 构建 [#build-it]
+
+    ```npm
+    npm run build
+    npm run start Ada
+    ```
+
+    * `build` 会运行 `crust build`，将你选择的产物和 npm 打包元数据暂存到 `.crust/` 中。`crust.targets` 中列出的每个平台都会构建一个二进制文件；除非你自行删减，该列表默认包含当前运行时支持的所有目标。
+    * `start` 会从 `.crust/root/bin/` 运行构建好的 CLI。
+    * `release` 会运行 `crust build && crust publish`，构建暂存的包并发布到 npm。
+
+    npm 并非必需：独立二进制文件已内嵌运行时，也可以通过[发布页下载、Homebrew 或其他安装器](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)分发，无需依赖基于 Node 的 npm 启动器。而运行时包仍需依赖所选的运行时。有关目标平台和输出结构的详细信息，请参阅[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。
+
+    <Callout type="info">
+      `create-crust` 和 `crust` CLI 本身就是用 Crust 构建的，可前往其
+      [仓库](https://github.com/chenxin-yan/crust)查看可运行的示例。
+    </Callout>
+
+  </Step>
+</Steps>
+
+## 手动设置 [#manual-setup]
+
+如果不使用脚手架添加 Crust，请在项目目录中按以下步骤操作。如果配置文件已存在，请合并设置，不要直接替换。
+
+<Steps>
+  <Step>
+    ### 选择运行时 [#choose-your-runtime]
+
+    运行时负责运行你的 CLI，包管理器负责安装依赖。包管理器标签页可任选其一。
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        请使用 Bun 1.4 或更高版本。
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/bun
+        ```
+
+        在 `package.json` 中设置模块格式，同时保留上面添加的依赖：
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["bun"],
+            "module": "Preserve",
+            "moduleResolution": "bundler",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        请使用 Node.js 24 或更高版本，这样无需单独的运行器即可直接运行 TypeScript。
+
+        ```npm
+        npm install crustjs
+        npm install -D typescript @types/node@24
+        ```
+
+        在 `package.json` 中设置模块格式，同时保留上面添加的依赖：
+
+        ```json title="package.json (partial)"
+        {
+          "type": "module"
+        }
+        ```
+
+        ```json title="tsconfig.json"
+        {
+          "compilerOptions": {
+            "target": "ESNext",
+            "lib": ["ESNext"],
+            "types": ["node"],
+            "module": "NodeNext",
+            "moduleResolution": "NodeNext",
+            "allowImportingTsExtensions": true,
+            "verbatimModuleSyntax": true,
+            "erasableSyntaxOnly": true,
+            "noEmit": true,
+            "strict": true,
+            "skipLibCheck": true
+          },
+          "include": ["src"]
+        }
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+
+  <Step>
+    ### 创建入口文件 [#create-the-entrypoint]
+
+    创建 `src/cli.ts`。同一份代码在两种运行时上均可运行：
+
+    <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+      ../../examples/quick-start/manual.ts
+    </include>
+
+  </Step>
+
+  <Step>
+    ### 运行并验证 [#run-and-check-it]
+
+    <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
+      <Tab value="Bun">
+        ```sh
+        bun run src/cli.ts Ada
+        bun run src/cli.ts --help
+        bunx tsc --noEmit
+        ```
+      </Tab>
+
+      <Tab value="Node.js">
+        ```sh
+        node src/cli.ts Ada
+        node src/cli.ts --help
+        npx tsc --noEmit
+        ```
+      </Tab>
+    </Tabs>
+
+  </Step>
+</Steps>
+
+### 准备就绪后再构建 [#build-when-ready]
+
+运行源代码并不需要 `@crustjs/cli`。等你准备好分发 CLI 时，再参照[构建与分发](/zh-Hans/docs/guide/build-and-distribution#set-up-packagejson)添加构建工具和包配置即可。
+
+## 后续步骤 [#next-steps]
+
+如果你在使用编码智能体，可以[为项目安装 skills](/zh-Hans/docs/agent-setup)。
+
+[指南](/zh-Hans/docs/guide)会逐层讲解 Crust 应用的方方面面，涵盖参数、flag、扩展、Context、测试和分发等内容。按需挑选你接下来想了解的主题即可。

@@ -1,0 +1,64 @@
+---
+title: フォーマット
+---
+
+`@crustjs/format` は、ターミナルのテキストを表示上の列幅に合わせてレイアウトします。関数はいずれも文字列を返すだけで、出力の書き込みやターミナルの検査は一切行いません。Crust やスタイリングライブラリがなくても動作します。
+
+```sh
+npm install @crustjs/format
+```
+
+## テーブル [#tables]
+
+`table(rows, { columns, border? })` は、選択した列を指定した順序で描画します。スカラー値にはフィールド名を指定すると、そのキーが見出しになります。見出しを変えたい場合や、ネストしたフィールド、スタイル付きテキスト、計算値を表示したい場合はコールバックを使います。幅はコールバック内で決めてください:
+
+<include lang="ts">../../../examples/modules/format-table.ts</include>
+
+- 列にはキー、または `{ header, value: (row) => cell, align? }` を指定します。コールバックは推論された行の型を受け取ります。これは読み取り専用の入力でも同様です。セルには文字列、数値、bigint、真偽値、`null`、`undefined` を指定できます。nullish な値は空欄として表示されます。
+- `align` は `"left"`(デフォルト値)、`"right"`、`"center"` のいずれかです。見出しや値に含まれる物理行はそれぞれ、その列の幅の計算に使われます。行数の少ないセルは、行数の多いセルに合わせて空行で埋められます。データセットが空でも、見出しは描画されます。
+- デフォルトでは、列は 2 つのスペースで区切られ、行末には余白が付きません。`border: true` を設定すると、パイプ記号の罫線と見出し下の区切り線が表示されます。テーブルが自動で最大幅を決めたり、データを切り詰めたりすることはありません。
+
+## 幅とパディング [#width-and-padding]
+
+`stringWidth(text)` は、ANSI エスケープシーケンスを除いた、ターミナル上での表示列数を測定します。`padStart(text, width, fillChar?)`、`padEnd(...)`、`center(...)` は、行を切り詰めずにその幅までパディングします。埋め文字には 1 列幅の文字を使用してください (デフォルト値: スペース) 。中央揃えで余りのスペースが 1 つ出る場合は、右側に追加されます。
+
+```ts
+import { padEnd, stringWidth } from "@crustjs/format";
+
+stringWidth("界"); // 2
+padEnd("界", 4); // "界  "
+```
+
+Bun では、JavaScript のフォールバックを同梱せずに `Bun.stringWidth` を使用します。Node では、Unicode の East Asian Width と書記素分割を使用します。まれな書記素クラスタは、ランタイムによって幅の計測結果が異なる場合があります。ターミナルのタブストップに合わせる必要がある場合は、タブを自前で展開してください。
+
+## 折り返しと切り詰め [#wrapping-and-truncation]
+
+- `wrap(text, width, { hard? })` は単語の区切りで折り返し、明示的な改行はそのまま保持します。長い単語はそれだけで1行になります。`hard: true` を指定すると、書記素の区切りで分割されます。行幅より広い書記素は、幅が1の場合でも分割されずにそのまま残ります。
+- `truncate(text, width, { ellipsis? })` は必要な場合にのみ末尾を切り詰めます。マーカー (デフォルト値は `…`) も幅に含まれます。マーカーを付けない場合は `ellipsis: ""` を指定してください。マーカー自体が幅に収まらない場合は、収まる先頭部分だけが表示されます。
+
+どちらの関数も、エスケープシーケンスと書記素を壊さずに保持します。SGR スタイルと OSC 8 リンクは行の境界でいったん閉じられ、次の行で再開されるため、パディングや隣接するセルにはこれらが適用されません。
+
+## コマンドからデータを返す [#returning-data-from-a-command]
+
+Crust では、フォーマットする前に [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout) を確認してください。[JSON 拡張機能](/ja/docs/modules/extensions/json)は、`--json` 指定時にはテーブルを構築せず、元の行データをそのまま受け取ります。
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+パイプしてもフォーマットは変わりません。スクリプト側で TSV を想定している場合は、[その分岐を明示的に書いてください](/ja/docs/guide/terminal-io#ask-about-the-terminal)。
+
+## タプル形式の行 [#tuple-rows]
+
+`value` コールバックを使うと、各セルを位置で指定して取り出せます。`border: true` を設定すると、見出しの区切り線と列の罫線が表示されます。
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```

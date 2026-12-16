@@ -1,0 +1,65 @@
+---
+title: 测试
+description: 测试命令结果、终端行为和交互提示。
+---
+
+根据要断言的内容，选择合适的辅助函数：
+
+| 辅助函数           | 输入                    | 检查内容                       |
+| ------------------ | ----------------------- | ------------------------------ |
+| `run()`            | 带类型的路径和输入      | action 返回的类型化结果或错误  |
+| `captureExecute()` | 与用户键入时相同的 argv | 终端用户看到的内容及退出码     |
+| `runInteractive()` | 与用户键入时相同的 argv | 在模拟终端上作答的提示及退出码 |
+
+这三个函数均随 `crustjs` 提供。从 `crustjs` 导入 `run`，从 `crustjs/testing` 导入 `captureExecute`，从 `crustjs/testing/interactive` 导入 `runInteractive`。
+
+## 检查返回值和错误 [#inspect-values-and-errors]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/testing.ts#run
+</include>
+
+`run()` 会报告 Command Action 是已完成、被 Extension 提前处理，还是执行失败，同时返回其结果、错误、`stdout` 和 `stderr`。
+
+- 它的 `RunOutcome` 类型是基于 `status` 的联合类型：读取带类型的 `result` 之前，需先将其收窄为 `"completed"`。
+- 如果多个测试都针对同一个子命令，可以用 [`at(app, path)`](/zh-Hans/docs/api/crust#atapp-path) 绑定一次，再调用 `handle.run(input?, options?)`，输入和结果的类型保持不变。
+
+请参阅[完整的 `run()` 约定](/zh-Hans/docs/api/crust#runapp-path-input-options)。
+
+## 捕获终端行为 [#capture-terminal-behavior]
+
+<include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
+
+`captureExecute()` 会通过 `execute()` 运行 argv，并解析为 `{ stdout, stderr, exitCode }`，即用户实际看到的内容以及 shell 得到的退出码，其中也包括 Extension 渲染的错误信息。`stdout` 和 `stderr` 与实际写入的内容完全一致，因此用 `stdout(text)` 打印的行会以换行符结尾，这与 `run()` 的结果相同。执行完毕后，它会恢复之前的进程退出状态。通过它的 `stdin`、`isTTY` 和 `columns` 选项，可以设置 action 从 [`stdin`](/zh-Hans/docs/guide/terminal-io) 读取的内容，以及其输出是否为终端；详见 [`captureExecute()` 参考](/zh-Hans/docs/modules/testing#captureexecuteapp-argv)。
+
+<Callout type="warn">
+  对 `process.stdout.write` 打补丁无法捕获 Crust 的输出。请使用 `captureExecute()`，或向 `execute()`
+  传入 `io`。
+</Callout>
+
+## 驱动提示 [#drive-prompts]
+
+下面的示例使用了独立包 [`@crustjs/prompts`](/zh-Hans/docs/modules/prompts#install) 中的 `input`。如果想脱离应用单独测试某个提示，可以使用 `@crustjs/prompts/testing` 中的 [`renderPrompt()`](/zh-Hans/docs/modules/testing#custom-prompts)。
+
+<include lang="ts">../../../examples/guide/testing.ts#interactive</include>
+
+`runInteractive()` 会在模拟终端上通过 `execute()` 运行 argv，并返回一个句柄，用于向该终端输入内容。
+
+- `screen()` 包含提示、进度和 `stderr` 输出。action 的 `stdout` 会以管道形式单独捕获，可通过句柄的 `stdout()` 方法读取。
+- `keys()` 接受具名按键和 `ctrl+<letter>`；按键名称拼错会导致编译错误。`resize(columns, rows)` 用于调整终端尺寸，`cancel()` 则像按下 Ctrl-C 一样取消运行。
+- `await session.done` 会返回 `{ stdout, stderr, exitCode }`，与 `captureExecute()` 一致。它永远不会 reject：失败时得到的是渲染后的错误信息和退出码。
+- 即使设置了 `CI`，提示也会照常显示，因此测试在 CI 运行器上同样能通过。
+
+## 隔离环境 [#isolate-the-environment]
+
+<include lang="ts">../../../examples/guide/testing.ts#env</include>
+
+`captureExecute()` 和 `runInteractive()` 的 `env` 与 `cwd` 选项会在运行期间临时替换 `process.env` 和工作目录，运行结束后再恢复：`{}` 表示空环境，`{ ...process.env, NAME: "value" }` 则只覆盖单个变量。如需将配置和状态目录重定向到临时文件夹，请参阅[存储路径](/zh-Hans/docs/modules/store#storage-paths)。如果使用带类型的 `run()`，请用 `withEnv(env, fn)` 包裹调用。
+
+由于 `process.env` 和 `cwd` 作用于整个进程，覆盖它们的测试必须依次运行；并发覆盖会抛出错误。
+
+如需在 `captureExecute()` 或 `runInteractive()` 中用测试替身替换 Context，请传入 `provide: [myContext.of(fake)]`。详见 [`CaptureOptions`](/zh-Hans/docs/modules/testing#captureoptions)。
+
+除非传入 `raw: true`，否则 `captureExecute()` 和 `runInteractive()` 会去除 ANSI 转义码。`run()` 则按原样返回带样式的文本；详见[带样式的输出](/zh-Hans/docs/modules/testing#styled-output)。
+
+详见 [`crustjs/testing` 参考文档](/zh-Hans/docs/modules/testing)。

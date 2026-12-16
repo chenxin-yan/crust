@@ -1,0 +1,50 @@
+---
+title: AI 智能体设置
+description: 安装与版本匹配的指南，用于构建 CLI 或使用独立的 Crust 库。
+---
+
+Crust 包内含面向编码智能体的说明和示例。在项目中安装这些 skills 后，你的智能体就能使用依赖项中附带的 API。
+
+如果你希望的是让智能体**运行**你的 CLI，请参阅[为智能体构建 CLI](/zh-Hans/docs/guide/agents)，或[根据你的命令生成 skills](/zh-Hans/docs/modules/skills)。
+
+## 安装 Crust skills [#install-crust-skills]
+
+### 从已安装的依赖安装 [#from-installed-dependencies]
+
+先安装项目所用的软件包，然后在项目根目录下预览 [skills CLI 的同步计划](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)。在采纳智能体指令之前，请先检查这些来源。
+
+```sh
+npx skills sync --dry-run
+npx skills sync
+```
+
+同步会将已安装的直接依赖中自带的 skills 链接到项目中。仅安装软件包不会修改智能体目录。如果项目将 `@crustjs/prompts` 与其他框架搭配使用，无需安装 `crustjs` 即可使用 `crust-prompts`。仅对 `@crustjs/style` 存在传递依赖，并不会自动选中 `crust-style`。
+
+如果希望团队安装结果可复现，请提交 `skills-lock.json`。更改依赖后，请重新运行同步。在 CI 中，请先安装依赖，再运行 `npx skills sync --frozen-lockfile -y`，这样该命令就能直接恢复 skills，无需等待交互提示。
+
+### 从 GitHub 安装 [#from-github]
+
+如果想在安装某个库之前先了解一下，可以列出该仓库中的 skills，再从中选择一个：
+
+```sh
+npx skills add chenxin-yan/crust --list
+npx skills add chenxin-yan/crust --skill crust-prompts
+```
+
+这种方式读取的是仓库内容，可能与正式发布版本不同。每个 skill 只用一种方式安装：显式的仓库安装优先于同步。`crust skills install` 命令管理的是构建 CLI 自带的打包 skills，而不是你项目的依赖项。
+
+## 可用的 skills [#available-skills]
+
+| Skill          | 用途                                                    | 提供方                      |
+| -------------- | ------------------------------------------------------- | --------------------------- |
+| `crustjs`      | 编写和测试命令、Contexts 和 Extensions                  | `crustjs`                   |
+| `crust`        | 选择用于构建和发布的命令及 flag                         | `@crustjs/cli`              |
+| `crust-<name>` | 使用特定的库或集成，例如 `crust-prompts` 或 `crust-mcp` | 对应的 `@crustjs/<name>` 包 |
+
+## 访问文档 [#access-documentation]
+
+- **查找主题：** 打开<a href="/llms.txt">文档索引</a>。
+- **阅读单个页面：** 在页面 URL 后加上 `.md`，例如 <a href="/zh-Hans/docs/guide/commands.md">Markdown 格式的“命令”页面</a>。
+- **阅读全部内容：** <a href="/llms-full.txt">完整文档</a>将所有页面汇总在一个文件中。
+
+部分智能体会遵守 `robots.txt`，因而不会抓取这些文件。此时可以改为分享 HTML 页面的 URL，或使用页面上的 **Copy Markdown**，再将文本粘贴给智能体。

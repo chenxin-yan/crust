@@ -1,0 +1,50 @@
+---
+title: AI エージェントのセットアップ
+description: CLI を構築する場合やスタンドアロンの Crust ライブラリを使う場合に、バージョンに合ったガイダンスをインストールします。
+---
+
+Crust パッケージには、コーディングエージェント向けの手順とサンプルが同梱されています。プロジェクトにスキルをインストールすれば、依存関係に含まれる API をエージェントが使えるようになります。
+
+エージェントに自分の CLI を**実行**させたい場合は、[エージェント向け CLI の構築](/ja/docs/guide/agents)または[コマンドからスキルを生成する](/ja/docs/modules/skills)を参照してください。
+
+## Crust のスキルのインストール [#install-crust-skills]
+
+### インストール済みの依存関係から [#from-installed-dependencies]
+
+プロジェクトで使用しているパッケージをインストールしたら、プロジェクトのルートで [スキル CLI の同期プラン](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)をプレビューします。エージェント向けの指示を受け入れる前に、その提供元を確認してください。
+
+```sh
+npx skills sync --dry-run
+npx skills sync
+```
+
+sync は、インストール済みの直接依存関係に同梱されている スキル をプロジェクトにリンクします。パッケージをインストールするだけでは、agent ディレクトリは変更されません。別のフレームワークと組み合わせて `@crustjs/prompts` を使っているプロジェクトでは、`crustjs` をインストールしなくても `crust-prompts` を使えます。`@crustjs/style` に推移的に依存しているだけでは、`crust-style` は選択されません。
+
+チームで再現性のあるインストールを行いたい場合は、`skills-lock.json` をコミットしてください。依存関係を変更したら、もう一度 sync を実行しましょう。CI では、`npx skills sync --frozen-lockfile -y` の前に依存関係をインストールしておくと、プロンプトで止まることなく スキル が復元されます。
+
+### GitHub から [#from-github]
+
+インストールする前にライブラリの中身を確認したい場合は、リポジトリ内のスキルを一覧表示して、1 つ選択します。
+
+```sh
+npx skills add chenxin-yan/crust --list
+npx skills add chenxin-yan/crust --skill crust-prompts
+```
+
+この方法ではリポジトリの内容を読み込むため、リリース版とは内容が異なる場合があります。インストーラーはスキルごとに1つだけ使用してください。リポジトリから明示的にインストールした場合は、sync よりもそちらが優先されます。`crust skills install` コマンドで管理されるのは、ビルド CLI 自体にパッケージされたスキルです。プロジェクトの依存関係は対象外です。
+
+## 利用可能なスキル [#available-skills]
+
+| スキル         | 用途                                                                  | 提供元                                |
+| -------------- | --------------------------------------------------------------------- | ------------------------------------- |
+| `crustjs`      | コマンド、Context、拡張の作成とテスト                                 | `crustjs`                             |
+| `crust`        | ビルドや公開に使うコマンドとフラグの選択                              | `@crustjs/cli`                        |
+| `crust-<name>` | `crust-prompts` や `crust-mcp` など、個別のライブラリや連携機能の利用 | 対応する `@crustjs/<name>` パッケージ |
+
+## ドキュメントへのアクセス [#access-documentation]
+
+- **トピックを探す：** <a href="/llms.txt">ドキュメントの目次</a>を開きます。
+- **1ページだけ読む：** URLの末尾に `.md` を付けます (例：<a href="/ja/docs/guide/commands.md">コマンドのMarkdown版</a>) 。
+- **すべてを読む：** <a href="/llms-full.txt">完全版ドキュメント</a>には、全ページが1つのファイルにまとめられています。
+
+エージェントによっては `robots.txt` に従い、これらのファイルを取得しない場合があります。その場合は、HTMLページのURLを共有するか、ページ上の **Copy Markdown** でテキストをコピーしてエージェントに貼り付けてください。

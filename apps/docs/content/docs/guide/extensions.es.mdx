@@ -1,0 +1,336 @@
+---
+title: Extensiones
+description: Agrega flags, comandos, hooks y archivos generados compartidos a tu CLI.
+---
+
+Las extensiones añaden funcionalidad a toda tu CLI. Empieza con las integradas para la ayuda, la salida de la versión, el control del color y las sugerencias de comandos:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-install.ts
+</include>
+
+```sh
+$ my-cli --version
+my-cli v0.2.0
+$ my-cli deply
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit 2
+```
+
+- `help()` añade `-h` y `--help`, y muestra la ayuda cuando se ejecuta un comando sin acción, como esta raíz.
+- El orden de `.extend()` no cambia la prioridad de los handlers de flags: prevalece el primer flag que aparece en la línea de comandos (`--help --version` muestra la ayuda y `--version --help`, la versión).
+- `--no-color` también se aplica a la salida de la ayuda.
+
+Llama a `.extend()` en el builder raíz. Consulta las [extensiones integradas](/es/docs/modules/extensions) para ver la lista completa.
+
+## Crea la tuya [#write-your-own]
+
+Usa una extensión cuando un comportamiento compartido necesite flags, comandos o hooks del ciclo de vida. Si se trata de una función auxiliar que solo se usa dentro de las acciones, basta con una función normal.
+
+Esta extensión añade un modo de vista previa que omite la acción:
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
+  ../../../examples/guide/extensions-preview.ts
+</include>
+
+```sh
+$ deploy
+deployed
+$ deploy --preview
+nothing changed
+```
+
+`.handle(flag, run)` toma el control de la invocación cuando el usuario pasa una de las flags propias de la extensión (se omiten `defaults`, `preRun`, la validación y la acción, y `run()` finaliza como `handled`). Los valores de argv/env no válidos no bloquean un handler, y un valor `false` negado no lo activa. Pasa `{ eager: true }` para que tenga prioridad sobre los handlers no eager, como hacen `help()` y `version()` (`deploy --preview --help` muestra la ayuda). Consulta [`ExtensionHandleOptions`](/es/docs/api/types#extensionhandleoptions) para ver todas las reglas de prioridad.
+
+### Extensiones configurables [#configurable-extensions]
+
+Para aceptar opciones, encadena `.factory()`:
+
+<include lang="ts" meta="title=&#x22;banner.ts&#x22;">
+  ../../../examples/guide/extensions-factory.ts
+</include>
+
+Devuelve una cadena de llamadas sobre la extensión recibida para conservar su id. Consulta [`ExtensionBuilder` y `ExtensionFactory`](/es/docs/api/types#extension-types) para ver los contratos completos.
+
+### IDs y builders [#ids-and-builders]
+
+Cada `defineExtension(id)` recibe un id no vacío y sin espacios sobrantes (por convención, `<scope>:<name>`, como `acme:preview`) que se usa en errores, resultados `handled`, instantáneas y [consumidores de secciones](#section-consumers). Pasa directamente la variable de la extensión (`only: [help]`, `outcome.by === help.id`) en lugar de un string literal para que las erratas se detecten en tiempo de compilación.
+
+Los métodos del builder, salvo `.factory()`, devuelven nuevas extensiones congeladas (sin paso de compilación); declara los flags y los Contexts antes de los hooks que los leen. Registra cada id una sola vez por app. Para configurar una extensión, pasa el handle configurado a [`.extend()`](/es/docs/api/crust#extendextensions) en lugar de registrar ambas versiones. Consulta [`ExtensionBuilder`](/es/docs/api/types#extensionbuilder) y [`Extension`](/es/docs/api/types#extension).
+
+## Flags y comandos propios [#owned-flags-and-commands]
+
+Los flags de una extensión son recursivos de forma predeterminada: el `--preview` anterior está disponible en todos los comandos y se incorpora al tipo `flags` de los comandos añadidos después de `.extend()`. Establece `recursive: false` para que un flag solo exista en la raíz. Los flags de una extensión configuran la invocación y no el comando, por lo que [`--input`](/es/docs/modules/extensions/json-input), `schema` y [MCP](/es/docs/modules/mcp#tools) los omiten; usa un [Context proporcionado](#dependency-injection) para los flags que deban establecer los agentes.
+
+Una extensión también puede instalar comandos de nivel superior, que funcionan igual que los comandos de `.add()` (incluidas las rutas tipadas de `run()`):
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-diagnostics.ts
+</include>
+
+```sh
+$ my-cli doctor
+checking my-cli
+```
+
+Los comandos aportados solo se convierten en [herramientas MCP](/es/docs/modules/mcp#tools) cuando `include` los menciona, y las [comprobaciones de definición](/es/docs/api/crust#definition-checks) detectan los conflictos de nombres entre flags y comandos. [`@crustjs/mcp`](/es/docs/modules/mcp) utiliza este patrón para instalar su comando `mcp`.
+
+## Reclamar una clave de definición [#own-a-definition-key]
+
+Un paquete puede añadir su propia clave opcional a las definiciones de argumentos, flags o comandos mediante la ampliación de módulos (`ArgExtras`, `FlagExtras`, `ValueFlagExtras` o `CommandExtras`) y reclamarla con `.owns()`. Así es como [`crustjs/completion`](/es/docs/modules/completion#live-values) reclama su clave `complete`:
+
+```ts title="acme-hints/index.ts"
+import { defineExtension } from "crustjs";
+
+declare module "crustjs" {
+  interface FlagExtras {
+    /** Printed when the flag is left out. */
+    hint?: string;
+  }
+}
+
+export const hints = defineExtension("acme:hints")
+  .owns({ flags: { hint: true } })
+  .preRun(({ command, sources, stderr }) => {
+    for (const [name, flag] of Object.entries(command.flags)) {
+      if (flag.hint && sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
+    }
+  })
+  .factory((extension) => extension);
+```
+
+```ts title="cli.ts"
+import { Crust } from "crustjs";
+import { hints } from "acme-hints";
+
+await new Crust("deploy")
+  .extend(hints())
+  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`))
+  .execute();
+```
+
+```sh
+$ deploy
+--region: Pick the region closest to your users
+deploying to the default region
+```
+
+- Una vez importada, la clave queda tipada en todas las definiciones y se transmite sin cambios a las instantáneas, así que tu extensión puede leer `flag.hint` sin conversiones de tipo.
+- Mantén las claves propias como opcionales y haz que solo las lea la extensión a la que pertenecen: una extensión puede completar los valores que falten mediante [`bindText()` o `bindInput()`](#bind-values), pero nunca cambiar cómo se analiza o se tipa un valor concreto.
+
+Consulta [`ArgExtras`, `FlagExtras`, `ValueFlagExtras` y `CommandExtras`](/es/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) y [`.owns()`](/es/docs/api/types#extensionbuilder) para obtener más información sobre los validadores, la propiedad compartida y las reglas de nombres reservados.
+
+## Hooks [#hooks]
+
+Tras el enrutamiento y el análisis, cada invocación ejecuta estos hooks:
+
+```text
+setup → renderer → handle → defaults → preRun → validation → action → postRun
+                      └─ no handler and no action → validation → noAction
+```
+
+<include lang="ts" meta="title=&#x22;hooks.ts&#x22; twoslash">
+  ../../../examples/guide/extensions-hooks.ts
+</include>
+
+| Hook        | Se ejecuta                                                                                                                                                            | Úsalo para                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `setup`     | En cada invocación, en el orden de `.extend()`; registra la limpieza con `ctx.defer()`                                                                                | Ajustes del proceso, como el color o el nivel de log                                                                                |
+| `.handle()` | Cuando se pasa su flag; finaliza la invocación como `handled`                                                                                                         | Flags que toman el control, como `--help`                                                                                           |
+| `noAction`  | Si no hay acción ni handler (uno por app), después de la validación (se omite en grupos sin comando); finaliza como `handled`                                         | Alternativas como la ayuda de un grupo de comandos                                                                                  |
+| `defaults`  | Antes de una acción, en el orden de `.extend()`, después de `setup` y antes de `preRun`                                                                               | Valores de un archivo de configuración o de la última ejecución; consulta [Proporcionar valores almacenados](#supply-stored-values) |
+| `preRun`    | Antes de una acción, en el orden de `.extend()`, antes de la validación; los callbacks devueltos se ejecutan tras todas las comprobaciones                            | Comprobaciones de inicio de sesión, avisos de obsolescencia; prompts en los callbacks devueltos                                     |
+| `postRun`   | Después de cada invocación que haya llegado a los hooks, en orden inverso                                                                                             | Informar del resultado o auditarlo                                                                                                  |
+| `onError`   | Fallos de `execute()` (incluidos los de enrutamiento o sintaxis de argv), en el orden de `.extend()`; registra la limpieza posterior al renderizado con `ctx.defer()` | Salida de errores personalizada; consulta [Gestión de errores](/es/docs/guide/error-handling#customize-error-output)                |
+
+`preRun` también se ejecuta para los comandos que aporta una extensión (como `help deploy`). Para que uno de ellos supere el filtro, compara `command.extension` con el `id` de la extensión:
+
+<include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
+  ../../../examples/guide/extensions-gate.ts
+</include>
+
+El `error` de un renderer seleccionado tiene prioridad sobre cualquier printer devuelto por `onError`; de lo contrario, se usa el primer printer devuelto.
+
+<Callout type="warn">
+  Las flags de los hooks son **valores previos a la validación**, no salidas del esquema, y los
+  Contexts que poseen flags solo están disponibles después de la validación (`noAction`, `postRun`).
+  Comprueba los valores antes de usarlos.
+</Callout>
+
+Consulta [`ExtensionHooks`](/es/docs/api/types#extensionhooks) y el [orden de invocación](/es/docs/api/crust#invocation-order) para conocer el momento exacto de cada hook, los resultados de `postRun` y la precedencia de `.extend()`.
+
+### Contexto del hook [#hook-context]
+
+Además de `args`, `flags`, `command`, `rootCommand` y la E/S, el `ctx` de un hook ofrece `ctx.sources` (que indica `"argv"`, `"run"`, `"env"`, `"bound"` o `"default"` para cada clave) y funciones auxiliares (`commandPathOf`, `parseCommandArgv`) para inspeccionar otros comandos. Consulta [`ExtensionContext`](/es/docs/api/types#extensioncontext) y [`ValueSource`](/es/docs/api/types#valuesource).
+
+### Vincular valores [#bind-values]
+
+Importa `bindInput` o `bindText` desde `crustjs` y pásales el contexto del hook. Desde `setup` o `preRun`, `bindInput(ctx, { args, flags })` vincula valores estructurados (como [`jsonInput()`](/es/docs/modules/extensions/json-input)) y `bindText(ctx, { args, flags })` vincula texto sin procesar (como la respuesta a un prompt):
+
+```ts
+import { bindText, defineExtension } from "crustjs";
+
+defineExtension("acme:port").preRun((ctx) => {
+  if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
+});
+```
+
+Los valores explícitos de argv siempre tienen prioridad; los valores vinculados sustituyen a `env` y a los valores predeterminados, figuran como `"bound"` en `ctx.sources` y nunca activan el handler de un flag. Consulta [`ExtensionContext`](/es/docs/api/types#extensioncontext) para ver las reglas de conversión.
+
+### Proporcionar valores almacenados [#supply-stored-values]
+
+Usa el hook `.defaults()` para proporcionar valores almacenados procedentes de un archivo de configuración, un perfil o una ejecución anterior. En lugar de devolver los valores, llama a `bindDefaults(ctx, values)` dentro del hook. Si quedan entradas obligatorias que no pudiste completar, puedes proporcionar `hints` opcionales para ellas:
+
+```ts
+import { bindDefaults, defineExtension } from "crustjs";
+
+const profile = defineExtension("acme:profile").defaults((ctx) => {
+  bindDefaults(ctx, {
+    flags: { region: "eu", replicas: 3 },
+    hints: { flags: { token: 'set "token" in ~/.acme/profile.json' } },
+  });
+});
+```
+
+El hook se ejecuta solo antes de una acción y solo rellena las claves declaradas que no tengan un valor explícito, de `env`, de `run()` ni vinculado mediante `setup`. Si faltan valores obligatorios, se muestran juntas las variables de `env` y las `hints`:
+
+```sh
+$ acme deploy
+Error: Missing required flag "--token". You can also:
+  - set environment variable ACME_TOKEN
+  - set "token" in ~/.acme/profile.json
+```
+
+Consulta [`ExtensionDefaults`](/es/docs/api/types#extensiondefaults) para conocer las reglas de formato y combinación.
+
+### Renderers [#renderers]
+
+Cada app puede tener una sola extensión que controle cómo se renderiza la salida de las acciones y de Context, devolviendo un [`Renderer`](/es/docs/api/types#renderer) desde `.renderer(select)` (o `undefined` para conservar el valor predeterminado de Core):
+
+<include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
+  ../../../examples/guide/extensions-renderer.ts
+</include>
+
+Un renderer puede interceptar fragmentos de stdout/stderr (`text`, `diag`), resultados validados de las acciones (`result`), streams de generadores asíncronos (`stream`, `event`) y errores de `execute()` o fallos de cleanup (`error`, `cleanup`). Los `ctx.stdout` / `ctx.stderr` propios de una extensión no pasan por el renderer, los miembros que no se definan recurren a los valores predeterminados de Core y los códigos de salida nunca cambian. El `error` de un renderer seleccionado tiene prioridad sobre los printers de `onError` (y, en los errores de sintaxis de enrutamiento/argv, `select` se ejecuta después de los hooks de `onError` con los flags de argv ya analizados). Las acciones pueden consultar [`rendersResult(stdout)`](/es/docs/api/types#rendersresultstdout) para saber si el renderer gestiona `result`, y lanzar una excepción desde `result`, `stream` o `event` hace que la invocación falle. Consulta [`Renderer`](/es/docs/api/types#renderer).
+
+## Inyección de dependencias [#dependency-injection]
+
+Las extensiones pueden instalar [Contexts](/es/docs/guide/contexts) en toda la aplicación con `.provide()` y consumir Contexts en los hooks con `.use()`:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22; twoslash">
+  ../../../examples/guide/extensions-providers.ts
+</include>
+
+```sh
+$ my-cli
+ready
+outcome: completed
+```
+
+- Los hooks solo leen los Contexts declarados con `.use()`; una extensión que suministra y lee un Context a la vez encadena tanto `.provide()` como `.use()`. Si prefieres consumir un Context suministrado por la app, omite `.provide()` en la extensión y llama a `.provide()` en la app antes de `.extend()`.
+- Las [secciones de documentación](/es/docs/guide/contexts#documentation-owned-by-a-context) de un Context proporcionado aparecen una sola vez, en la raíz.
+
+Los [flags](/es/docs/guide/contexts#flags-owned-by-a-context) de un Context proporcionado los analizan la raíz, sus hijos `.command()` en línea y los comandos que usan el Context o [la extensión](#use-an-extensions-contexts-from-a-command) mediante `.use()`:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-provider-flags.ts#use-site
+</include>
+
+```sh
+$ my-cli remove --yes
+removed
+$ my-cli list --yes
+Error: Unknown flag "--yes"
+```
+
+Cuando los propios hooks de la extensión hacen `.use()` del Context, todos los comandos analizan sus flags, ya que los hooks se ejecutan en cada comando:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-provider-flags.ts#hooks
+</include>
+
+Un Context que define sus propios flags requiere que la validación se supere: léelo en la acción o en `postRun` tras un resultado `completed`.
+
+### Usar los Contexts de una extensión desde un comando [#use-an-extensions-contexts-from-a-command]
+
+Un [comando reutilizable](/es/docs/guide/contexts#use-from-a-reusable-command) puede pasar una extensión, o su factory, a `.use()` para consumir todos los Contexts que proporciona esa extensión sin tener que importar las factories de los Contexts:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-use.ts#use
+</include>
+
+```sh
+$ my-cli now
+12:00
+```
+
+Tanto `.use(time)` como `.use(time())` exponen `ctx.clock` y analizan sus flags. TypeScript exige esos Contexts allí donde se añade el comando; en tiempo de ejecución, una app que no extiende la extensión lanza un error `DEFINITION` (`missing-extension`) cuando el comando se prepara en su primer uso o durante `snapshot()`.
+
+## Metadatos raíz obligatorios [#required-root-metadata]
+
+Una extensión que necesite `version` puede exigirlo con `defineExtension<"version">(id)`:
+
+<include lang="ts" meta="title=&#x22;metadata.ts&#x22; twoslash">
+  ../../../examples/guide/extensions-metadata.ts
+</include>
+
+TypeScript rechaza `.extend(stamp)` a menos que la raíz declare `version` (lo comprueban `tsc` y [`crust build`](/es/docs/guide/build-and-distribution#build), no en tiempo de ejecución). Consulta [`RootMetaKey`](/es/docs/api/types#rootmetakey) para ver cómo mantener el id como literal al especificar los metadatos.
+
+## Secciones de comandos [#command-sections]
+
+Añade documentación con `.sections()`. `command: []` se aplica a la raíz; `command: ["deploy"]` se aplica a un subcomando `deploy`:
+
+<include lang="ts" meta="title=&#x22;sections.ts&#x22;">
+  ../../../examples/guide/extensions-sections.ts
+</include>
+
+`my-cli --help` incluye:
+
+```text
+Environment:
+  Set DEPLOY_TOKEN before running.
+```
+
+Consulta [`ExtensionSectionContribution`](/es/docs/api/types#extensionsectioncontribution) para saber cuándo se evalúa, cómo se valida y qué reglas de audiencia se aplican.
+
+## Hooks de compilación [#build-hooks]
+
+Un hook de compilación devuelve archivos y Crust se encarga de escribirlos. Este guarda la Command Snapshot congelada en formato JSON:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-build.ts
+</include>
+
+`crust build` muestra cada extensión que ha escrito archivos:
+
+```text
+Generated · my-cli
+─ acme:manifest  1 file
+```
+
+Coloca los archivos en un directorio propio de la extensión (como `acme-manifest/`); los archivos sueltos en el nivel superior no se copian a los paquetes preparados. Los hooks se ejecutan en el orden en que se registraron, sobre la misma instantánea inicial. Consulta [`ExtensionBuildContext`](/es/docs/api/types#extensionbuildcontext) y [`BuildFile`](/es/docs/api/types#buildfile).
+
+## Consumidores de secciones [#section-consumers]
+
+Las extensiones integradas `help`, `man`, `schema` y `skills` generan secciones para distintos públicos. Un generador personalizado puede hacer lo mismo con `visibleSectionsFor()` (o con `sectionsFor()` para un solo comando) de [`crustjs/tooling`](/es/docs/modules/core#tooling-subpath):
+
+<include lang="ts" meta="title=&#x22;web-docs.ts&#x22; twoslash">
+  ../../../examples/guide/extensions-consumer.ts
+</include>
+
+El archivo `web-docs/docs.md` generado contiene:
+
+```md
+# my-cli deploy
+
+## Safety
+
+Run preview first.
+
+## Screenshots
+
+![preview](preview.png)
+```
+
+`only: [webDocs]` evita que `Screenshots` llegue a los demás consumidores (usa `except` para excluir consumidores concretos), y `visibleSectionsFor(snapshot, webDocs)` combina las secciones con el mismo título para ese consumidor. Ambos helpers, así como `only`/`except`, también aceptan cadenas de id sin procesar para consumidores que no son extensiones.

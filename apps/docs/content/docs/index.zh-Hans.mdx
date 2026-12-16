@@ -1,0 +1,58 @@
+---
+title: 概览
+description: 了解 Crust 是什么、为何而生，以及如何上手。
+---
+
+## 什么是 Crust？ [#what-is-crust]
+
+Crust 是**一个面向人类和智能体、由可组合模块构成的 TypeScript CLI 框架**。它支持在 Bun 和 Node.js 上运行，并提供原生 Bun 集成。其默认设置遵循 [Command Line Interface Guidelines](https://clig.dev) 中的现代最佳实践，因此用 Crust 构建的 CLI，用起来就和人们平时熟悉的工具一样，符合预期。
+
+## 为什么选择 Crust？ [#why-crust]
+
+极简的参数解析器足够灵活，但 CLI 的其余部分得靠你自己拼装。开箱即用的全功能框架结构更完善，却可能带来你并不需要的约定和功能。Crust 力求恰到好处：提供内置解析和路由的类型化命令模型，并配有可选模块，随着 CLI 的发展按需添加。
+
+命令只需定义一次：其参数和标志既用于解析，也用于类型推断；各模块还会基于同一份定义生成帮助信息、shell 补全、手册页和智能体技能。你无需为不同的受众分别维护一份 CLI 描述。
+
+`crustjs` 包含所有[框架模块](/zh-Hans/docs/modules#framework-modules)，且没有任何第三方运行时依赖。样式、提示等独立库也可以脱离框架单独使用。
+
+正在使用编程智能体？[配置你的智能体](/zh-Hans/docs/agent-setup)，让它了解你项目中所用包的使用指南。
+
+## 快速示例 [#quick-example]
+
+将以下命令保存为 `src/cli.ts`。它默认以文本形式输出文件大小。加上 [`--json`](/zh-Hans/docs/modules/extensions/json) 后，Crust 会改为输出返回值。项目设置请参阅[快速入门](/zh-Hans/docs/quick-start)。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../examples/landing/size.ts
+</include>
+
+```sh
+$ printf hello > message.txt
+$ bun run src/cli.ts message.txt
+5 bytes
+$ bun run src/cli.ts message.txt --json
+{"bytes":5}
+```
+
+## 功能 [#capabilities]
+
+- **类型化命令。** 定义嵌套的[命令](/zh-Hans/docs/guide/commands)、[参数和标志](/zh-Hans/docs/guide/arguments-and-flags)，支持类型推断和 [schema 校验](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。
+- **[扩展](/zh-Hans/docs/guide/extensions)。** 添加帮助、版本信息、[自动补全](/zh-Hans/docs/modules/completion)以及共享行为。
+- **[共享资源](/zh-Hans/docs/guide/contexts)。** 提供类型化依赖，支持延迟初始化和自动清理。
+- **文档生成与智能体接入。** 将命令定义转换为[手册页](/zh-Hans/docs/modules/man)和[智能体技能](/zh-Hans/docs/modules/skills)，或作为 [MCP 工具](/zh-Hans/docs/modules/mcp)对外提供。
+- **终端 UI。** 添加[样式](/zh-Hans/docs/modules/style)、[表格与文本排版](/zh-Hans/docs/modules/format)、[交互提示](/zh-Hans/docs/modules/prompts)、[进度指示器](/zh-Hans/docs/modules/progress)以及[全屏应用](/zh-Hans/docs/modules/tui) (仅限 Bun) 。
+- **[测试](/zh-Hans/docs/guide/testing)。** 捕获输出和退出码，或模拟交互式输入。
+- **[分发](/zh-Hans/docs/guide/build-and-distribution)。** 为 Bun 或 Node.js 构建运行时包或独立二进制文件。二进制文件可通过 npm、直接下载或你自己的安装程序分发；直接运行时无需预先安装 JavaScript 运行时。
+
+## 下一步 [#next-steps]
+
+<Cards>
+  <Card title="快速入门" description="搭建并运行你的第一个 CLI" href="/zh-Hans/docs/quick-start" />
+
+<Card title="指南" description="了解如何定义命令、参数、标志等" href="/zh-Hans/docs/guide" />
+
+<Card title="模块" description="探索可组合的模块生态" href="/zh-Hans/docs/modules" />
+
+  <Card title="API 参考" description="完整的 API 签名与类型" href="/zh-Hans/docs/api" />
+</Cards>
+
+<CommunityLinks />

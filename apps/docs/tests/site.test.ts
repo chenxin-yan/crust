@@ -11,8 +11,10 @@ import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { VFile } from "vfile";
 import { assert, expect, it, vi } from "vite-plus/test";
 
+import gt from "../gt.config.json";
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
+import { uiMessages } from "../src/lib/i18n";
 import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
@@ -35,7 +37,7 @@ vi.mock("../src/lib/collections", () => ({
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
-const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/index");
+const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
@@ -53,10 +55,13 @@ it("checks rendered pages and fragments with or without a trailing slash", async
 				timeout: 5000,
 			});
 		};
-		const broken = await check('<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a>');
+		const broken = await check(
+			'<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a><a href="/ja/docs/missing">日本語</a>',
+		);
 		expect(broken.status).toBe(1);
 		expect(broken.stderr).toContain("/ → /docs/missing");
 		expect(broken.stderr).toContain("/ → /docs#old");
+		expect(broken.stderr).toContain("/ → /ja/docs/missing");
 		const valid = await check('<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>');
 		expect(valid.status, valid.stderr).toBe(0);
 	} finally {
@@ -64,17 +69,26 @@ it("checks rendered pages and fragments with or without a trailing slash", async
 	}
 });
 
-it("makes every docs page reachable from a section tab or its sidebar", () => {
-	const tabs = getLayoutTabs(source.getPageTree());
-	expect(tabs.map((tab) => tab.url)).toEqual(["/docs/guide", "/docs/modules", "/docs/api"]);
-	const linked = tabs.flatMap((tab) =>
-		flattenTree(tab.$folder ? [tab.$folder] : []).map((page) => page.url),
-	);
-	const pages = source.getPages().map((page) => page.url);
-	linked.sort();
-	pages.sort();
-	expect(linked).toEqual(pages);
-});
+it.each([gt.defaultLocale, ...gt.locales])(
+	"links every %s translation from its own sidebar",
+	(locale) => {
+		const prefix = locale === "en" ? "" : `/${locale}`;
+		const tabs = getLayoutTabs(source.getPageTree(locale));
+		expect(tabs.map((tab) => tab.url)).toEqual(
+			["guide", "modules", "api"].map((section) => `${prefix}/docs/${section}`),
+		);
+		const linked = tabs.flatMap((tab) =>
+			flattenTree(tab.$folder ? [tab.$folder] : []).map((page) => page.url),
+		);
+		expect(source.getPage([], locale)?.path).toBe(
+			locale === "en" ? "index.mdx" : `index.${locale}.mdx`,
+		);
+		const pages = source.getPages("en").map((page) => `${prefix}${page.url}`);
+		linked.sort();
+		pages.sort();
+		expect(linked).toEqual(pages);
+	},
+);
 
 it("sitemap lists each Fumadocs page once, including the docs index", async () => {
 	expect(source.getPage([])?.url).toBe("/docs");
@@ -86,6 +100,7 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 	expect(response.headers.get("Content-Type")).toBe("application/xml");
 	expect(locations).toEqual([
 		absoluteUrl("/"),
+		...gt.locales.map((locale) => absoluteUrl(`/${locale}`)),
 		...source.getPages().map((page) => absoluteUrl(page.url)),
 	]);
 	expect(new Set(locations).size).toBe(locations.length);
@@ -95,6 +110,7 @@ it("links only the individual Markdown routes from /llms.txt", async () => {
 	const index = await docsLlms.serve("/llms.txt");
 	assert.isDefined(index);
 	const text = await index.text();
+	expect(text).toContain(`# ${uiMessages.es.docs}\n`);
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
 	const pages = source.getPages().map((page) => `${page.url}.md`);
 	links.sort();
@@ -113,7 +129,7 @@ it("serves each page's Markdown at the `${url}.md` the page actions link", async
 it("landing module list links every module page", () => {
 	const linked = MODULES.flatMap((m) => (m.doc ? [m.doc] : []));
 	const pages = source
-		.getPages()
+		.getPages("en")
 		.filter((page) => page.slugs.length === 2 && page.slugs[0] === "modules")
 		.map((page) => page.slugs.join("/"));
 	// Sorted in place: the docs app's `lib` is ES2022, without `toSorted`.
@@ -167,7 +183,10 @@ it("landing scaffold tabs match the Quick start `npm` fence and share its group"
 		throw new Error(`Expected the fence to become a JSX element, got ${tabs?.type}`);
 	}
 	expect(tabs.name).toBe("CodeBlockTabs");
-	const landingSource = await readFile(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
+	const landingSource = await readFile(
+		new URL("../src/routes/{-$lang}/index.tsx", import.meta.url),
+		"utf8",
+	);
 	const landingGroup = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landingSource)?.[1];
 	expect(landingGroup).toBeDefined();
 	expect(landingSource).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);

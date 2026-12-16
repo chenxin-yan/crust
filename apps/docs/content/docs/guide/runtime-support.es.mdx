@@ -1,0 +1,49 @@
+---
+title: Compatibilidad con entornos de ejecución
+description: Ejecuta la misma CLI en Bun y Node.js, y descubre en qué se diferencian.
+---
+
+La API de comandos de Crust funciona en Bun y Node.js. Usa el mismo punto de entrada y cambia solo el comando con el que lo ejecutas.
+
+## Ejecuta la misma CLI [#run-the-same-cli]
+
+Después de [instalar Crust](/es/docs/quick-start#manual-setup), guarda esto como `src/cli.ts`:
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/quick-start/manual.ts
+</include>
+
+| Entorno de ejecución | Versión mínima de la biblioteca | Cómo ejecutar el ejemplo en TypeScript |
+| -------------------- | ------------------------------- | -------------------------------------- |
+| Bun                  | 1.4+                            | `bun run src/cli.ts Ada`               |
+| Node.js              | 24+                             | `node src/cli.ts Ada`                  |
+
+En ambos casos, la salida es:
+
+```text
+Hello, Ada!
+```
+
+La comprobación de tipos requiere TypeScript 5.9 o posterior.
+
+Node.js ejecuta el archivo TypeScript directamente, eliminando sus tipos. Para ello:
+
+- Establece `"type": "module"` en `package.json`.
+- Usa solo sintaxis de TypeScript borrable: nada de enums ni propiedades de parámetro. Consulta [la eliminación de tipos de Node](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping) para conocer sus limitaciones.
+
+## Elige un entorno de ejecución para tu proyecto [#choose-a-runtime-for-your-project]
+
+```sh
+npx create-crust@latest my-cli --runtime node
+```
+
+- `--runtime` selecciona el entorno de ejecución del script `dev` generado, la configuración de TypeScript y el entorno de ejecución de destino.
+- La salida de compilación se elige por separado (`--artifact`); funcionan las cuatro combinaciones de entorno de ejecución y artefacto. Consulta las [opciones de `create-crust`](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para ver las alternativas disponibles y los valores predeterminados.
+
+Consulta la [configuración del paquete](/es/docs/guide/build-and-distribution#set-up-packagejson) para ver los scripts de compilación y publicación.
+
+**El gestor de paquetes no determina el entorno de ejecución.** npm, pnpm, Yarn y Bun pueden instalar dependencias tanto en proyectos de Bun como de Node.js.
+
+## Compilar y ejecutar por separado [#build-separately-from-running]
+
+No necesitas tener Bun instalado para ejecutar código fuente de Node.js ni para ejecutar `crust build`: el binario `crust` instalado con npm incluye su propio Bun (salvo cuando compilas para el destino de binario de Bun del propio host arm64; consulta [instalar `@crustjs/cli`](/es/docs/modules/crust#install)). Distribuyas un paquete de entorno de ejecución o binarios independientes —y publiques en npm o en otro canal—, eso no depende de tu entorno de ejecución; consulta [Compilación y distribución](/es/docs/guide/build-and-distribution).

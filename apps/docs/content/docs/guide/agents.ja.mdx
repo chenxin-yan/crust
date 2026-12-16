@@ -1,0 +1,214 @@
+---
+title: エージェント向けCLIの構築
+description: コーディングエージェントやスクリプトが推測に頼らず操作できるCLIを作りましょう。
+---
+
+エージェントはCLIをスクリプトのように実行します。argvを渡し、stdoutとstderrを読み取り、終了コードを確認します。プロンプトに応答するためのTTYはなく、読み取るトークンにはすべてコストがかかります。待機や推測に頼らせるのではなく、ドキュメント化された入出力形式、自己記述、そして明確な失敗通知を用意しましょう。
+
+コーディングエージェントを使ってCLIを**作成**する方法については、[AIエージェントのセットアップ](/ja/docs/agent-setup)を参照してください。
+
+以下の各要素は、必要に応じて有効化するExtensionまたはコマンド宣言です。エージェント向けのExtensionをルートに登録してください (順序は問いません) 。
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/agents.ts#app
+</include>
+
+以下で使用するコマンドは[`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)にあります。
+
+## エージェントによる CLI の使われ方 [#how-agents-use-your-cli]
+
+エージェントは、シェルからコマンドを実行する (argv、`--input`、`--json`、終了コード) か、[MCP](#mcp) ツールとして呼び出します。シェルから使う場合は、`--help`、`--llms`、`schema <path>` でコマンドを調べるか、インストール済みの [スキル](#skills) から事前に把握します。
+
+| 経路            | 適した用途                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| シェル          | あらゆるコーディングエージェント (どのエージェントもシェルを備えているため) 。ほかの経路の土台になります |
+| シェル + スキル | スキルを読み込むエージェント。スキルがあればコマンドを調べる呼び出しが不要になります                     |
+| MCP             | シェルを実行せず、ツールを呼び出すクライアント                                                           |
+
+スキルと MCP は、それぞれ `.extend()` を 1 つ追加するだけで対応できます。どの経路も同じコマンドスナップショットを参照するため、コマンドを一度宣言すればすべての経路から利用できます。
+
+## 構造化入力 [#structured-input]
+
+[`jsonInput()`](/ja/docs/modules/extensions/json-input) は `--input` を追加します。すべての引数とフラグを 1 つの JSON オブジェクトにまとめ、インライン、ファイル (`@path`)、標準入力 (`-`) のいずれかから渡せます。argv トークンのクォートや順序を気にする必要はありません。
+
+```sh
+$ my-cli deploy --input '{"target":"staging","release":"v2"}'
+Deploying v2 to staging
+```
+
+- このオブジェクトは argv とまったく同じように変換・検証されます。
+- argv で指定した引数とフラグは、オブジェクトのキーより優先されます。
+- オブジェクトに入るのはコマンド自身の値です。`--json` や `--help` などの Extension のフラグは argv に残ります。
+- オブジェクトの形は、`schema` が記述し [MCP](#mcp) サーバーが受け付ける形と同じです。
+
+リクエストボディのように独自の構造を持つ値は、[スキーマ付きの `json` フラグ](/ja/docs/guide/arguments-and-flags#validation)として扱います。argv では `--body '{"name":"ada"}'` のように指定し、`--input` や MCP ツール呼び出しではオブジェクトとして渡します。また、`schema` にも記述されます。
+
+## JSON 出力 [#json-output]
+
+人が読むための出力は `stdout(text)` で表示し、データは戻り値として返したうえで、[`.output()`](#output-schemas-and-end-to-end-types) を宣言します。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、actionの戻り値が 1 行の JSON として stdout に出力されます。表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください。`deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
+
+```sh
+$ my-cli deploy staging --json
+Deploying latest to staging                              # stderr
+{"target":"staging","release":"latest","dryRun":false}   # stdout
+Next steps:                                              # stderr, see below
+  Watch the rollout:
+    my-cli status staging
+```
+
+- 失敗は stderr に 1 行の JSON として出力されます。[`CrustError`](/ja/docs/api/errors) の場合は `toJSON()` の結果、それ以外のエラーの場合は `{ "message" }` となり、`code` が識別子のような文字列であればそれも含まれます。エラーには `NOT_FOUND` のような `code` を付けておきましょう。そうすれば、エージェントはメッセージではなくコードで分岐できます。
+- 不明なコマンドの場合は、その階層で利用可能なコマンドの一覧を含む `COMMAND_NOT_FOUND` の JSON が出力されます。
+- キャンセルされたコマンドは、失敗の JSON を出力しません。[`json()` の制限事項](/ja/docs/modules/extensions/json#limitations)を参照してください。
+- 終了コードは変わらないため、エージェントはこれまでどおり最初に終了コードを確認します。メッセージは対処方法がわかる内容にしましょう。詳しくは[エラー処理](/ja/docs/guide/error-handling)を参照してください。
+
+## 出力スキーマとエンドツーエンドの型 [#output-schemas-and-end-to-end-types]
+
+[`.output(schema)`](/ja/docs/guide/values-and-validation#command-results) で結果の形を宣言します。
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
+  ../../../examples/guide/agents.ts#deploy
+</include>
+
+この1つの宣言で、次のことが実現します。
+
+- **型付け：** TypeScript が action の戻り値をチェックし、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は `outcome.result` をスキーマの出力型として型付けします。
+- **検証：** 実行時に不一致があると、誤った形のまま出力せず、`OUTPUT` コードで失敗します。
+- **ドキュメント化：** スキーマライブラリが JSON Schema を生成できる場合、その内容が `schema`、MCP、スキル に反映されます。
+
+## ストリーミング [#streaming]
+
+action を [async generator](/ja/docs/guide/commands#stream-events) として書くと、進捗をデータとして報告できます。各 `yield` がイベントに、`return` の値が結果になります。
+
+<include lang="ts">../../../examples/guide/agents.ts#status</include>
+
+人が目にするのは、action が書き出した内容だけです。`--json` を指定すると、[`json()` が NDJSON を stdout にストリーミング](/ja/docs/modules/extensions/json#generator-actions)し、最後に結果またはエラーの行が 1 行出力されます (`status` は `.output()` を宣言していないため、`stdout()` のテキストは stderr にリダイレクトされます) 。
+
+```sh
+$ my-cli status prod --json
+build: done                                               # stderr
+{"type":"event","data":{"step":"build"}}                  # stdout
+ship: done                                                # stderr
+{"type":"event","data":{"step":"ship"}}                   # stdout
+{"type":"result","data":{"target":"prod","healthy":true}} # stdout
+```
+
+キャンセルされた呼び出しでは、最後の行が出力されないままストリームが終了します ([`json()` の制限事項](/ja/docs/modules/extensions/json#limitations)) 。最後の行を待つのではなく、終了ステータスを確認してください。
+
+同じイベントは `run()` の `onEvent` コールバックにも渡されます。MCP では、クライアントが進捗を要求している場合、yield のたびに[進捗通知](/ja/docs/modules/mcp#progress)が送信されます。この通知にはカウントが含まれ、文字列のイベントはそのメッセージとして使われます。
+
+## 検出 [#discovery]
+
+エージェントは、CLI が自身について出力する情報からその CLI を把握します。コマンド、引数、フラグには `description` を書いておきましょう。以下のすべての手段がこれを読み取ります。
+
+| 手段                                                                      | 適した場面                                                                                                                   |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [`help()`](/ja/docs/modules/extensions/help) による `--help`              | 1 つのコマンドについて、人にもエージェントにも                                                                               |
+| [`schema()`](/ja/docs/modules/extensions/schema) による `--llms`          | ドキュメントセクションを含む CLI 全体をコンパクトな Markdown で。エージェントが最初に呼び出すもの                            |
+| [`schema()`](/ja/docs/modules/extensions/schema) による `schema <path>`   | 1 つのコマンドの `input` と `output` の JSON Schema。`--input` を組み立てる前や `--json` をパースする前、またはコード生成に  |
+| [`search()`](/ja/docs/modules/extensions/search) による `search "<task>"` | タスクの説明に最もよく合う 5 つのコマンド。`--llms` がエージェントのコンテキストに収まらない場合に                           |
+| [スキル](#skills)                                                         | 同じ情報を、エージェントのスキルディレクトリにあらかじめインストールしたもの。CLI を実行するのは引き続きエージェントです     |
+| [MCP](#mcp)                                                               | シェルではなくツールを呼び出すクライアント向けのツール。入力スキーマは同じで、MCP が対応できる場合は出力スキーマも提供します |
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]},…},"required":["target"]},"output":{…}}
+```
+
+`json()`、`jsonInput()`、`search()` を使うと、ルートのヘルプに &quot;JSON output&quot;、&quot;JSON input&quot;、&quot;Find a command&quot; のセクションが追加されます。終了コードや環境変数など、独自の規約は[ドキュメントセクション](/ja/docs/guide/commands#documentation-sections)に記載しましょう。
+
+## ドライラン [#dry-run]
+
+プレビューに対応したコマンドは、独自の `dry-run` フラグを宣言し、上記の `deploy` のように[確認](#confirmation)を求める前にプレビューを返します。そのため、ドライランで確認を求められることはありません。このフラグを持たないコマンドは、誤って本番実行することなく、`--dry-run` を不明なフラグとして拒否します。
+
+```sh
+$ my-cli deploy prod --dry-run
+Would deploy latest to prod
+```
+
+## 確認 [#confirmation]
+
+元に戻しにくい変更の前に、エージェントの処理を止めることなく確認を求めます。[`confirmation()`](/ja/docs/modules/extensions/confirmation) を使う場合、コマンドは `.use(confirmation)` を呼び出し、`ctx.confirm` を await して関数を取得し、変更の前にその関数にメッセージを渡して await します。`deploy` コマンドが `prod` に対して行っている処理がその例です。
+
+| 呼び出し元                                   | 結果                                                   |
+| -------------------------------------------- | ------------------------------------------------------ |
+| `--yes`、または `--input` 内の `"yes": true` | 事前に確認済みとして扱われる                           |
+| ターミナル上のユーザー                       | Yes/no のプロンプトを表示。&quot;no&quot; を選ぶと失敗 |
+| TTY がない、または `CI` が設定されている     | `ConfirmationRequiredError` で失敗                     |
+
+再利用可能なコマンドの場合、`--yes` を受け付けるのは `.use(confirmation)` を使うコマンドだけです。`--yes` のスコープと `CI` の検出については、[`confirmation()` の動作](/ja/docs/modules/extensions/confirmation#behavior)を参照してください。
+
+```sh
+$ my-cli deploy prod < /dev/null
+Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
+$ my-cli deploy prod --yes
+Deploying latest to prod
+```
+
+## 次のステップ [#next-steps]
+
+次に何を実行すればよいかをエージェントに伝えましょう。[`nextSteps()`](/ja/docs/modules/extensions/next-steps) を使うと、次のことができます。
+
+- 成功時：`.use(nextSteps)` を使うコマンドは `ctx.nextSteps` を await し、上の `deploy` と同じように、コマンド定義を指定して `.add(command, input, description)` を呼び出します。
+- 失敗時：`nextSteps({ onError })` は、`instanceof` で識別したエラーに対して復旧用のコマンドを返します。
+
+ステップは、そのまま実行できるコマンドラインとして、次のように stderr に出力されます。
+
+```sh
+$ my-cli deploy staging
+Deploying latest to staging
+Next steps:
+  Watch the rollout:
+    my-cli status staging
+```
+
+## TTY がない環境でのプロンプト [#prompts-without-a-tty]
+
+プロンプトは、エージェントには答えられない入力を待ち続けてしまいます。すべてのプロンプトにコマンドラインから回答できるようにし、それができない場合はエラーにしましょう:
+
+<include lang="ts">../../../examples/guide/agents.ts#prompts</include>
+
+- フラグから渡した `initial` は、そのフラグが指定されていれば、ターミナルの種類を問わずプロンプトをスキップします。
+- 明示的に `default` を指定すると、TTY がない場合は質問せずにその値が返されます。なお、`password()` には `default` がありません。
+- どちらも指定されていないプロンプトは、TTY がない環境では [`NonInteractiveError`](/ja/docs/modules/prompts#non-interactive-environments) で reject されます。そのため、コマンドは応答待ちで止まることなく失敗します:
+
+```sh
+$ my-cli init < /dev/null
+Error: Prompts require an interactive terminal (TTY).
+$ my-cli init --name demo < /dev/null
+Created demo in us-east-1
+```
+
+Crust はエージェントの検出や、グローバルな `--no-input` の追加は行いません。プロンプトと [`confirmation()`](/ja/docs/modules/extensions/confirmation) は、TTY がない場合や `CI` 環境下では失敗します。正確なルールについては、[非対話型環境](/ja/docs/modules/prompts#non-interactive-environments)を参照してください。
+
+## MCP [#mcp]
+
+[`@crustjs/mcp`](/ja/docs/modules/mcp) を使うと、`<cli> mcp` でアプリケーションのコマンドを MCP ツールとして提供できます。
+
+- **スキーマと進捗:** 各ツールは、コマンドの `--input` スキーマ、`.output()` スキーマ、ジェネレーターイベント (進捗通知として) をそのまま再利用します。`env` バインディングを持つフラグは省略可能なままなので、シークレットはサーバー設定から渡せます。
+- **コマンドごとの制御:** [`mcp` キー](/ja/docs/modules/mcp#the-mcp-key) を使うと、コマンドを非表示にしたり (`mcp: false`) 、`readOnlyHint` などのツールアノテーションを付けたりできます。Extension のコマンドは、`include` に指定しない限り除外されます。
+- **大規模な CLI:** [`discovery: "progressive"`](/ja/docs/modules/mcp#discovery) を指定すると、最初からすべてのコマンドを一覧で公開する代わりに、3 つのメタツール (`search_tools`、`get_tool_details`、`call_tool`) を公開します。
+
+詳しくは [`@crustjs/mcp` リファレンス](/ja/docs/modules/mcp) を参照してください。
+
+## スキル [#skills]
+
+[`crustjs/skills`](/ja/docs/modules/skills) は、ビルド時にコマンド定義から出力スキーマ付きのエージェント用スキルを生成し、それをエージェントのスキルディレクトリにインストールする `skills` コマンドを追加します。すべてのプロンプトにはフラグで回答できるため、エージェントやセットアップスクリプトからもインストールできます：`my-cli skills install --agent claude-code --skill my-cli --scope project`。これらのリンクをパッケージマネージャーで管理する場合は、[`skillFiles()`](/ja/docs/modules/skills#ship-skill-files-only) を使えば、コマンドを追加せずにスキルだけをビルドできます。
+
+## `api` コマンド [#the-api-command]
+
+HTTP API をバックエンドとする CLI では、[`crustjs/openapi`](/ja/docs/modules/openapi) が OpenAPI ドキュメントから入力・出力スキーマ付きの型付きコマンドを生成し、オフラインでの仕様確認や生のリクエスト送信に使える `gh api` 風の `api` コマンドを追加します。また、`api preview <command>` を使えば、変更を実際に送信せずにプレビューできます。[`json()`](/ja/docs/modules/extensions/json) を登録すると、`api` は構造化された JSON を stdout に出力し、エラー詳細に HTTP の `status` を含めます。詳しくは [`crustjs/openapi`](/ja/docs/modules/openapi) を参照してください。
+
+## 認証 [#authentication]
+
+エージェントや CI ジョブは、ブラウザでのログインを完了できません。[`@crustjs/auth`](/ja/docs/modules/auth) を使う場合は、`createAuth()` でトークン用の環境変数 (`env: "ACME_TOKEN"` など) と、必要に応じてプロファイル用の変数を設定しましょう。これにより、非対話型の呼び出し元もプロンプトを表示せずに認証できます。また、`auth.status()` を公開しておけば、どの認証情報が有効になっているかをエージェントが確認できます。詳しくは[認証の追加](/ja/docs/guide/login)をご覧ください。
+
+## チェックリスト [#checklist]
+
+- すべてのコマンド、引数、フラグに `description` を付けます。
+- 構造化データを返し、`.output()` を宣言して、結果に型を付けて発見しやすくします。宣言が検証用スキーマであれば、結果の検証も行われます。
+- [`json()`](/ja/docs/modules/extensions/json)、[`jsonInput()`](/ja/docs/modules/extensions/json-input)、[`schema()`](/ja/docs/modules/extensions/schema) を登録します (大規模な CLI では [`search()`](/ja/docs/modules/extensions/search) も登録します) 。
+- 長時間実行されるコマンドではイベントを yield し、非同期処理には `signal` を渡して、キャンセル時にすばやくクリーンアップされるようにします。
+- プレビュー可能なコマンドでは `--dry-run` をサポートし、破壊的な操作はプレビューの後に [`confirmation()`](/ja/docs/modules/extensions/confirmation) で保護します。
+- 対処方法がわかるエラーメッセージを書き、[`nextSteps()`](/ja/docs/modules/extensions/next-steps) で復旧用のコマンドを添えます。
+- すべてのプロンプトに、フラグ (`initial`) または `default` で回答できるようにします。
+- 必要に応じて [MCP](#mcp)、[スキル](#skills)、または [`api` コマンド](#the-api-command) を追加します。エージェントに無人で実行させるべきでないコマンドには [`mcp: false`](/ja/docs/modules/mcp#the-mcp-key) を設定し、シークレットはツールの引数ではなく `env` バインディング経由で渡します。

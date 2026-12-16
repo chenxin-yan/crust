@@ -1,7 +1,8 @@
 import { ArrowUpRightIcon, MapIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { DiscordIcon, roadmapUrl } from "@/lib/layout.shared";
+import { uiMessages } from "@/lib/i18n";
+import { DiscordIcon, roadmapUrl, useLocale } from "@/lib/layout.shared";
 import { siteConfig } from "@/lib/seo";
 
 function Pill({ href, icon, children }: { href: string; icon: ReactNode; children: ReactNode }) {
@@ -20,10 +21,11 @@ function Pill({ href, icon, children }: { href: string; icon: ReactNode; childre
 }
 
 export function CommunityLinks() {
+	const locale = useLocale();
 	return (
 		<div className="not-prose mt-6 flex flex-wrap items-center gap-2">
 			<Pill href={roadmapUrl} icon={<MapIcon />}>
-				Roadmap
+				{uiMessages[locale].roadmap}
 			</Pill>
 			<Pill href={siteConfig.discordUrl} icon={<DiscordIcon />}>
 				Discord

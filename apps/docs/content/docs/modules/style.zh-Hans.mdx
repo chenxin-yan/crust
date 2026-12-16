@@ -1,0 +1,76 @@
+---
+title: "样式"
+---
+
+样式就是一个接收文本并返回文本的函数。你可以直接调用它，也可以把它传给主题，或者与其他样式组合使用。`@crustjs/style` 不依赖 Core 即可运行，也从不向流写入任何内容。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/style
+```
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/style.ts#styling</include>
+
+你可以像上面那样使用命名空间导入，也可以只导入所需的名称。这两种方式都能让打包工具剔除未使用的样式；如果只用到命名样式，CSS 颜色解析器也会一并被剔除。
+
+## 样式 [#styling]
+
+```ts
+import { bold, green, pipe } from "@crustjs/style";
+
+const success = pipe(bold, green);
+console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
+```
+
+修饰符包括 `bold`、`dim`、`italic`、`underline`、`inverse`、`hidden` 和 `strikethrough`。该包还导出了标准的 16 种前景色 (亮黑色用 `gray` 表示) 和 16 种背景色 (亮黑色用 `bgBrightBlack` 表示) 。
+
+内置样式支持标签模板，会将非 nullish 的输入转换为字符串；若输入为 `null`、`undefined` 或空字符串，则返回 `""`。
+
+## 组合样式 [#combining-styles]
+
+`pipe(...styles)` 会从左到右依次应用函数：`pipe(bold, green)(text)` 等同于 `green(bold(text))`。你可以在一个 pipe 中复用另一个 pipe，也可以把它传给主题插槽。每一步都可以是任意 `StyleFn` (`(text: string) => string`) ，包括你自己编写的函数。
+
+遇到与之匹配的内层结束码后，外层样式会重新生效：在 `red(blue("a") + "b")` 中，`b` 仍然显示为红色。
+
+## 动态颜色 [#dynamic-colors]
+
+```ts
+import { bg, fg } from "@crustjs/style";
+
+const ocean = fg("rgb(0, 128, 255)");
+const coral = bg([255, 127, 80]);
+console.log(ocean("Sea"), coral(" Reef "), fg("rebeccapurple")("Sky"));
+```
+
+`fg(color)` 和 `bg(color)` 支持 3 位或 6 位十六进制字符串、`rgb()` 字符串、`[r, g, b]` 元组以及 CSS 颜色名称，并会自动适配真彩色、256 色或 16 色终端。如果传入无效值，创建样式时会抛出 `TypeError`，即使样式功能已禁用也不例外。
+
+## 颜色控制 [#color-control]
+
+默认情况下，样式和已存储的 pipe 在每次调用时都会检查 stdout 和环境变量。如需指定其他输出流或固定设置，请使用 `createStyle(options)`。它只读取一次设置，并返回一个参数顺序与 `pipe` 相同的组合器：
+
+<include lang="ts">../../../examples/modules/style.ts#control</include>
+
+`paint(red)` 绑定单个样式。`paint(pipe(bold, red))` 会同时绑定这两个内置样式，效果与 `paint(bold, red)` 相同。显式组合器会重新绑定嵌套的内置样式，即使它们已绑定到其他输出。自定义函数则按原样运行：`paint((text) => red(text))` 仍会调用默认的 `red`，而后者检查的是 stdout。
+
+`mode: "always"` 会以真彩色深度启用全部 ANSI。`mode: "never"` 会禁用全部 ANSI。在默认的 `"auto"` 模式下，`output` 会代替 stdout 用于终端检测，`overrides` 则可替换单个环境变量的值：
+
+- `FORCE_COLOR=0` 或 `FORCE_COLOR=false` 会禁用全部 ANSI。
+- 其他任何 `FORCE_COLOR` 值 (包括 `""`) 都会强制启用 ANSI，并优先于 `NO_COLOR`、`TERM=dumb` 和 TTY 检测。级别 `1`、`2` 和 `3` 分别对应 16 色、256 色和真彩色；其他值则根据 `COLORTERM` 和 `TERM` 检测颜色深度。
+- 未设置 `FORCE_COLOR` 时，只有 `output.isTTY === true` 才会启用 ANSI，而 `TERM=dumb` 会将其禁用。非空的 `NO_COLOR` 只会禁用颜色，不影响修饰符和超链接。
+
+## 超链接 (OSC 8) [#hyperlinks-osc-8]
+
+`link(url, options?)` 会为可见标签创建样式，例如 `link("https://crustjs.com", { id: "docs" })("Crust")`。可选的 `id` 用于将相关片段归为一组。URL 必须由可打印的 ASCII 字符组成且不含空格，ID 必须由可打印的 ASCII 字符组成且不含 `:` 或 `;`。即使链接功能已禁用，无效输入仍会抛出 `TypeError`。
+
+如需处理表格、换行、截断、填充和可见宽度，请使用 [`@crustjs/format`](/zh-Hans/docs/modules/format)。
+
+## 参考 [#reference]
+
+[包入口文件](https://github.com/chenxin-yan/crust/blob/main/packages/style/src/index.ts)列出了全部导出项，包括 `ColorMode` 和 `ColorDepth`。
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="StyleOptions" />
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="CapabilityOverrides" />

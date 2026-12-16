@@ -1,0 +1,48 @@
+---
+title: バージョン
+description: ルートコマンド専用のバージョンフラグを追加します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/version.ts
+</include>
+
+```sh
+$ my-cli --version
+my-cli v1.2.3
+```
+
+`version()` は、ルート専用の `--version` フラグとその短縮形 `-v` を管理します。このフラグが指定されると、Command Action は実行されず、バージョンが stdout に出力されます。実行されるコマンドがすべてのフラグを読み取るため、サブコマンドではどの位置に入力してもこのフラグは拒否されます。つまり、`my-cli deploy --version` も `my-cli --version deploy` も、不明なフラグとして扱われます。サブコマンドでは、値を取らないフラグであれば、`-v` に `--verbose` などの独自の意味を持たせることができます。その場合、`my-cli -v deploy` と入力すると `-v` は `deploy` に渡されます。
+
+## API [#api]
+
+```ts
+version();
+version("1.2.3");
+version(() => process.env.APP_VERSION ?? "dev");
+```
+
+- 値を明示的に指定しない場合、`version()` にはルートの `version` メタデータが必要です。省略すると型エラーになります。[`RootMetaKey`](/ja/docs/api/types#rootmetakey) で説明しているとおり、`string | undefined` 型の値を渡した場合も、このメタデータは必要です。
+- 値に関数を指定した場合、その関数はフラグの処理時に呼び出されます。
+- 明示的に指定した値が影響するのはバージョンフラグだけです。補完、skills、その他の拡張で使われるルートメタデータは設定されません。
+
+```ts
+version("1.2.3", { format: "plain" });
+// $ my-cli --version
+// 1.2.3
+```
+
+`--version` 自体は固定で、`short` で変わるのは短縮形の表記だけです。
+
+```ts
+version("1.2.3", { short: "V" });
+// $ my-cli -V
+// my-cli v1.2.3
+```
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/version.ts"
+  name="VersionOptions"
+/>

@@ -1,0 +1,62 @@
+---
+title: E/S de terminal
+description: Escribe texto y bytes, lee stdin y comprueba si un stream es una terminal.
+---
+
+La Command Action recibe los `stdin`, `stdout` y `stderr` de la invocación. Las configuraciones de contexto y los hooks de las extensiones reciben esos mismos streams. Describen la invocación, no el proceso: con [`run()`](/es/docs/api/crust#runapp-path-input-options) y en las [pruebas](#test-it), no son los streams del proceso, sino que responden según lo que configure la prueba.
+
+Escribe los datos en stdout y los mensajes para las personas en stderr, de modo que `app | jq` y `app > out.json` reciban solo los datos.
+
+## Escribir la salida [#write-output]
+
+`stdout(text)` escribe `text` seguido de un salto de línea. `stdout.write(chunk)` escribe texto o bytes tal cual, sin añadir ningún salto de línea. Úsalo para salidas que no se componen de líneas, como nombres separados por bytes NUL, un archivo binario o una línea parcial escrita por un proceso hijo:
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
+
+`stderr(text)` y `stderr.write(chunk)` funcionan igual. Fuera de Windows, cuando desaparece el lector de stdout (como en `app | head -1`), la siguiente escritura cancela la ejecución con el código de salida 141; cualquier otro fallo de escritura en stdout termina con el código 1. Consulta [Cancelación](/es/docs/guide/error-handling#cancellation).
+
+## Consultar el terminal [#ask-about-the-terminal]
+
+`stdout.isTTY` indica si stdout es un terminal, y `stdout.columns` devuelve su ancho, o `undefined` si no tiene, como ocurre con una tubería o un archivo. Imprime una [tabla](/es/docs/modules/format) si la salida es para una persona y valores separados por tabulaciones si es para un script:
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
+
+`stderr` y `stdin` también tienen `isTTY`. Dentro de `run()`, ningún stream es un terminal.
+
+## Leer stdin [#read-stdin]
+
+`stdin.text()` se resuelve con el resto de la entrada como texto UTF-8 cuando esta termina. Sigue la convención de que `-`, o la ausencia de archivo, significa stdin, y falla en lugar de esperar cuando stdin es una terminal y no se ha canalizado nada:
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stdin</include>
+
+`stdin.stream()` entrega la entrada fragmento a fragmento a medida que llega, como bytes `Uint8Array`, de modo que un filtro puede empezar a escribir antes de que termine su entrada:
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stream</include>
+
+- Ambos lectores se detienen cuando se cancela la invocación, por ejemplo con Ctrl+C mientras se espera la entrada, y lanzan la cancelación.
+- Cada lectura continúa donde se detuvo la anterior. Si se sale antes de tiempo de un bucle `for await`, el resto de la entrada queda para la siguiente lectura.
+- Una lectura lanza un error si otro lector está consumiendo stdin: una lectura anterior que aún no ha terminado, como un `stdin.text()` dentro de un bucle `for await` sobre `stdin.stream()`, u otro código que esté escuchando el stdin del proceso.
+- Con `run()`, `stdin` contiene solo lo que le pase su opción `stdin` y, si no, nada: una lectura obtiene una entrada vacía en lugar de esperar al stdin del proceso.
+
+## Paginar salidas largas [#page-long-output]
+
+Crust no incluye un paginador. En una terminal, redirige el texto a `$PAGER` (`less` de forma predeterminada); en cualquier otro caso, imprímelo tal cual:
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
+
+`LESS=FRX` hace que `less` se cierre de inmediato cuando el texto cabe en una sola pantalla, conserve los colores y deje el texto en pantalla al salir. Si pasas la `signal` de la invocación, el paginador se detiene cuando se cancela la ejecución.
+
+## Pruébalo [#test-it]
+
+[`captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv) proporciona a los streams de la acción lo que establezca la prueba: texto para `stdin`, e `isTTY` con `columns` para que se ejecute como si estuviera en una terminal de ese ancho.
+
+```ts
+import { captureExecute } from "crustjs/testing";
+
+await captureExecute(app, ["-"], { stdin: "a\nb\n" });
+await captureExecute(app, [], { isTTY: true, columns: 40 });
+```
+
+La versión tipada de [`run()`](/es/docs/api/crust#runapp-path-input-options) acepta la misma opción `stdin`: `run(app, ["sort"], {}, { stdin: "b\na\n" })`.
+
+Para usar tus propios streams, pasa a `execute({ io })` un iterable asíncrono `stdin` y objetos `stdout` y `stderr` con un método `write(chunk)`, además de `isTTY` y `columns`, que son opcionales. Consulta [`ExecuteOptions`](/es/docs/api/types#executeoptions).

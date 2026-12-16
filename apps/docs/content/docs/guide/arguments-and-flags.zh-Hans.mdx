@@ -1,0 +1,383 @@
+---
+title: 参数与标志
+description: 选择并定义带类型的命令输入，包括位置参数和具名参数。
+---
+
+位置参数用于指定命令要操作的对象，标志则用于指定命令的操作方式。
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/inputs.ts
+</include>
+
+```sh
+$ convert report.md --format markdown
+Converting report.md as markdown
+```
+
+Command Action 会按照各自定义中的名称接收这两个值。
+
+## 参数 [#arguments]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-defaults.ts
+</include>
+
+```sh
+$ convert report.md
+report.md -> json
+$ convert report.md yaml draft
+report.md -> yaml (draft)
+$ convert
+Error: Missing required argument "<input>"
+```
+
+位置值会按顺序依次填入各个定义。每个定义属于以下情况之一：
+
+| 定义             | 省略时的值          | action 中的类型       |
+| ---------------- | ------------------- | --------------------- |
+| `required: true` | action 运行前即报错 | `string`              |
+| `default: value` | 默认值              | `string`              |
+| 两者都未设置     | `undefined`         | `string \| undefined` |
+
+必需参数不能跟在可选参数之后，否则这个可选参数就永远无法省略。TypeScript 会拒绝这样的参数列表。
+
+完整选项请参阅 [`ArgDef`](/zh-Hans/docs/api/types#argdef)。
+
+### 可变参数 [#variadic-arguments]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-variadic.ts
+</include>
+
+```sh
+$ copy dist a.ts b.ts
+2 files to /home/me/project/dist
+```
+
+最后一个参数若设置了 `variadic: true`，即可接收任意数量的值，并以数组形式传入。`type: "path"` 会基于工作目录解析每个值。
+
+### 可选值 [#choices]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-choices.ts
+</include>
+
+```sh
+$ run python
+Error: Invalid value for <runtime>. Expected one of: bun, node
+```
+
+`choices` 会把该值的类型限定为由这些选项组成的字符串联合类型 (此处还包括 `undefined`，因为该参数既非必需，也没有默认值) 。传入其他任何值，都会在 action 运行前直接报错。
+
+### `--` 之后的参数 [#words-after---]
+
+```sh
+$ convert -- -report.md yaml
+-report.md -> yaml
+$ convert -- report.md yaml draft extra
+Error: Unexpected positional argument: "extra"
+```
+
+`--` 之后的词一律不会被解析为标志。它们会像其他位置参数值一样填入参数，因此可以借助 `--` 传入以 `-` 开头的值。如果某个词没有参数可以接收，无论它出现在 `--` 之前还是之后，都会引发用法错误 (退出码 `2`) 。
+
+### 包装命令 [#wrapper-commands]
+
+如果一个命令要把参数传给另一个程序，就需要为这些参数声明一个列表参数。`variadic` 决定它收集哪些参数：
+
+| `variadic`          | 收集内容                                     | 类似                                                         |
+| ------------------- | -------------------------------------------- | ------------------------------------------------------------ |
+| `true`              | 剩余的位置参数值                             | `cp <files...>`                                              |
+| `"afterDoubleDash"` | 仅收集 `--` 之后的参数                       | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
+| `"passthrough"`     | 从第一个位置参数开始的所有参数，保留输入原样 | `docker run <image> <command...>`, `pnpm run <script> ...`   |
+
+在 action 中，每个值都是一个数组。与所有同类工具一样，一个命令最多只能选用后两种中的一种：传给另一个程序的参数要么跟在 `--` 之后，要么从第一个位置参数开始。
+
+#### 仅限 `--` 之后 [#only-after---]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-after-double-dash.ts
+</include>
+
+```sh
+$ run build core cli -- --watch
+build in core, cli: --watch
+```
+
+`variadic: "afterDoubleDash"` 让参数只接收 `--` 之后的词。如果 `--` 前后的参数分别交给不同的使用方处理，就可以用它，例如 `run <task> [packages...] -- <args...>`：
+
+- 它必须是最后一个参数，紧挨在它前面的可以是一个 `variadic: true` 参数。
+- 其他参数只从 `--` 之前的词中取值，因此位于它前面的可变参数会在 `--` 处截止。
+- 如果它是必需参数但未提供，错误信息会提示应在 `--` 之后传入。
+- 帮助信息会将它显示在 `[options]` 之后，形式为 `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`) ；如果是必需参数，则显示为 `-- <extra>...`。Shell 补全只会在 `--` 之后提供它的候选值。
+- [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)、[`--input`](/zh-Hans/docs/modules/extensions/json-input) 和 MCP 会按名称、以数组形式传入它。
+
+#### 从第一个位置参数开始 [#from-the-first-positional]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-passthrough.ts
+</include>
+
+```sh
+$ run --rm alpine ls -la --color
+alpine (--rm): ls -la --color
+$ run alpine sh -c 'echo $HOME' --rm
+alpine: sh -c echo $HOME --rm
+```
+
+`variadic: "passthrough"` 会将用户输入的参数原样交给另一个程序，无需使用 `--`：
+
+- 命令只在第一个位置参数之前解析自身的标志。从该位置起，所有参数都会原样保留，包括标志和之后出现的 `--`，因此 `alpine` 之后的 `--rm` 属于被包装的命令，`--help` 也是如此。第一个位置参数之前的 `--` 仍会终止标志解析。
+- 它必须是最后一个参数。它之前的参数依次接收前面的位置参数值，剩余的全部归它。
+- 帮助信息会在每个参数前显示 `[options]`：`run [options] <image> [command...]`。在第一个位置参数之后，Shell 补全不再提示任何标志。
+- [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)、`--input` 和 MCP 会按名称以数组形式提供该参数。
+
+如果希望在输入内容不匹配任何子命令时回退到插件或脚本，请为根 action 添加一个 `"passthrough"` 参数；详见[未知命令](/zh-Hans/docs/guide/commands#unknown-commands)。
+
+{/* TODO: 待 https://github.com/oven-sh/bun/issues/13984 的修复发布后移除；参见 packages/crustjs/src/command/execute-invocation.ts 中对应的 TODO。 */}
+
+<Callout type="warn">
+  Bun 目前在运行脚本时会丢弃开头的 `--`
+  ([oven-sh/bun#13984](https://github.com/oven-sh/bun/issues/13984)) ，因此 `bun src/cli.ts --
+  --watch` 实际收到的是 `--watch`。Node.js 和独立二进制文件不受此影响。在 Bun 下，请写成 `-- --`。
+</Callout>
+
+## 标志 [#flags]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../../examples/guide/flags.ts
+</include>
+
+```sh
+$ serve --color --port 3000
+color=true port=3000
+$ serve
+color=undefined port=undefined
+$ serve --port nope
+Error: Expected a number for --port.
+```
+
+`.flags()` 接收一个以标志名称为键的记录，名称不带 `--` 前缀。非标识符形式的名称 (例如 `"dry-run"`) 需要加引号，并通过 `flags["dry-run"]` 读取。如果某个标志未传入，且未设置 `required`、`default` 或 `env`，其值为 `undefined`。
+
+- 需要取值的标志始终只接收一个值 (不支持 `--color[=when]`，请改用 `choices` 搭配 `default`) 。可以通过 `valueName` 自定义帮助信息中显示的占位符，例如 `--memory <bytes>`。
+- 格式错误的 argv (例如未知标志或 `serve --port --help`) 会在 `setup`、标志处理器或 `preRun` 运行之前就报错；`onError` 钩子仍能捕获该错误，因此使用 [`help()`](/zh-Hans/docs/modules/extensions/help) 时，若该命令行中带有 `-h` 或 `--help` 标志，会打印帮助信息，但退出码仍为 `2`。无效的值则要到稍后的校验阶段才会报错，因此 `serve --port nope --help` 仍会打印帮助信息并以 `0` 退出。
+
+所有命名和拼写规则，请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef) 和 [`.flags()`](/zh-Hans/docs/api/crust#flagsflags)。
+
+### 必填值与默认值 [#required-and-defaulted-values]
+
+<include lang="ts" meta="title=&#x22;src/publish.ts&#x22; twoslash">
+  ../../../examples/guide/flags-required.ts
+</include>
+
+```sh
+$ publish --token example
+publishing to npm
+$ publish
+Error: Missing required flag "--token"
+$ echo $?
+2
+```
+
+`default` 会填充省略的值，例如上面的 `registry`。`required: true` 则会在值缺失时，在 action 运行之前直接报错。无论采用哪种方式，该值在 action 中都不会是可选的。
+
+如果希望在值缺失时改为在终端中询问用户，可以为它设置一个 `prompt` 问题，并添加来自 `crustjs/extensions/prompts` 的 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) Extension：
+
+<include lang="ts" meta="title=&#x22;src/create.ts&#x22;">
+  ../../../examples/guide/flags-prompt.ts
+</include>
+
+```sh
+$ create
+✓ Project name my-app
+✓ Template vue
+created my-app from vue
+$ create < /dev/null
+Error: Missing required argument "<name>"
+```
+
+通过命令行或 `env` 提供的值不会再询问，已有默认值的选项会预先选中。如果没有终端 (例如在 CI 或管道中运行) ，则不会进行任何询问，直接按命令本身的报错处理。
+
+### 别名与取反 [#aliases-and-negation]
+
+<include lang="ts" meta="title=&#x22;src/serve.ts&#x22;">
+  ../../../examples/guide/flags-aliases.ts
+</include>
+
+```sh
+$ serve --colour
+color=true
+$ serve -c
+color=true
+$ serve --no-colour
+color=false
+$ serve --color=false
+Error: Flag "--color" does not take a value; write --color or --no-color
+```
+
+- `short` 用于设置单字符 (一个码位) 别名；`aliases` 用于设置长别名。无论使用哪种写法，值都会写入该 标志 的键。
+- 布尔 标志 只要传入即为 `true`，且不接受值：`--color=false` 会报错并给出提示。
+- `--no-<name>` 和 `--no-<alias>` 仅适用于设置了 `default: true` 的 标志 (此时用它们来关闭该 标志) ，或设置了 `negatable: true` 的 标志 (例如用于覆盖某个[环境变量](#environment-variables)) 。帮助信息只会为 `default: true` 的 标志 列出它们。
+
+所有支持的写法请参阅 [`.flags()` 约定](/zh-Hans/docs/api/crust#flagsflags)。
+
+### 数字与计数 [#numbers-and-counts]
+
+<include lang="ts" meta="title=&#x22;src/serve.ts&#x22; twoslash">
+  ../../../examples/guide/flags-numbers.ts
+</include>
+
+```sh
+$ serve --port 8080 -vv
+port=8080 ratio=0.5 verbose=2
+$ serve --port 0
+Error: Expected an integer from 1 to 65535 for --port.
+$ serve --ratio 0x1
+Error: Expected a number for --ratio.
+```
+
+- `type: "number"` 读取有限的十进制数，例如 `-1.5` 或 `2e3`：不支持十六进制和 `Infinity`，前后也不能有空格。
+- `type: "integer"` 读取由数字组成、可带前导负号的值，取值范围为 ±9007199254740991 以内，即 JavaScript 数字能精确表示的最大整数；超出范围的值会报错并说明原因，绝不会被舍入。
+- `min` 和 `max` 用于限定 `number` 或 `integer` 的取值范围 (包含边界) 。它们会检查通过 argv、环境变量或类型化的 `run()` 输入传入的每个值，但不检查 `default`。参数 (argument) 同样支持这两项。
+- `type: "count"` 统计该 标志 出现的次数：`-vvv` 为 `3`，省略该 标志 则为 `0`，类型为 `number`。它不接受值，不支持取反，也不支持 `env`。
+
+### 重复值 [#repeated-values]
+
+<include lang="ts" meta="title=&#x22;src/serve-values.ts&#x22; twoslash">
+  ../../../examples/guide/flags-values.ts
+</include>
+
+```sh
+$ serve --target linux -t darwin
+targets=linux,darwin runtime=bun tag=undefined
+```
+
+`multiple: true` 允许一个标志出现多次；每出现一次，就按顺序添加一个值。如果省略该标志，其值为 `undefined`，除非它设有默认值或 `env` 绑定。
+
+每个值都需要重复写一次该标志，或者设置 [`delimiter`](#delimiters)。在 `--target linux darwin` 中，`darwin` 是一个位置参数，而不是另一个目标值。
+
+### 标志可选值 [#flag-choices]
+
+`choices` 可将标志的取值限定为一组固定的字符串，例如上文中的 `runtime`：
+
+```sh
+$ serve --runtime node
+targets=undefined runtime=node tag=undefined
+$ serve --runtime python
+Error: Invalid value for --runtime. Expected one of: bun, node
+$ echo $?
+2
+```
+
+### 环境变量 [#environment-variables]
+
+<include lang="ts" meta="title=&#x22;src/publish.ts&#x22;">
+  ../../../examples/guide/flags-env.ts
+</include>
+
+```sh
+$ PUBLISH_TOKEN=example publish
+publishing to npm tags=undefined
+$ PUBLISH_TOKEN=example PUBLISH_REGISTRY=github publish --registry jsr
+publishing to jsr tags=undefined
+$ PUBLISH_TOKEN=example npm_config_registry=github publish
+publishing to github tags=undefined
+```
+
+当 argv 中未提供某个标志时，`env` 会从环境变量 (或列表中第一个已设置的变量) 读取该标志。位置参数不支持 `env`。
+
+- **优先级与校验：** argv &gt; env &gt; `default`。环境变量的值同样能满足 `required`，并会经过与 argv 相同的转换和 schema 校验；布尔值可接受 `true`/`1`/`yes`/`on` 和 `false`/`0`/`no`/`off` (空值视为未设置) 。无效的环境变量值会直接报错，而不会回退到 `default`，但不会影响 `--help` 的使用。
+- **编程式调用与配置文件：** [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 同样会读取 `process.env`，请使用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 隔离测试。如需同时从配置文件读取 (优先级介于 env 和 `default` 之间) ，请使用 [`crustjs/config`](/zh-Hans/docs/modules/config)。
+- **敏感信息：** 优先通过 `env`、stdin 或交互式提示传入，而不是 argv，因为 argv 会留在 shell 历史记录和进程列表中。同样，也不要将敏感信息放入 [`nextSteps`](/zh-Hans/docs/modules/extensions/next-steps) 的输入中。
+
+生成的文档及边界情况，请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
+
+#### 分隔符 [#delimiters]
+
+`delimiter` 会将 `multiple: true` 标志的每个字符串 argv 值及其对应环境变量的文本拆分成多个独立的值。若未设置，则每次出现的值和整个环境变量都各自只算作一个值。
+
+```sh
+$ PUBLISH_TOKEN=example PUBLISH_TAGS=latest,,beta publish
+publishing to npm tags=latest,beta
+$ PUBLISH_TOKEN=example publish --tag latest,beta --tag next
+publishing to npm tags=latest,beta,next
+```
+
+- 需要设置 `multiple: true` 且分隔符非空；空片段会被丢弃。
+- 通过 argv (`--tag ""`) 或结构化输入 (`[]`) 传入空列表时，其优先级高于 `env` 和 `default` (必填标志仍会报错) ；而环境变量若拆分后没有剩余片段，则视为未设置。详情请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
+
+### 以 `-` 开头的值 [#values-that-start-with--]
+
+```sh
+$ serve --tag=-nightly
+targets=undefined runtime=bun tag=-nightly
+$ serve --tag -nightly
+Error: Missing value for flag "--tag"; to pass a value starting with "-", write --tag=<value>
+```
+
+以短横线开头的标志值需用 `=` 连接 (`integer` 或 `number` 标志的负数除外，因此 `head -n -5` 会读取到 `-5`) 。如果是位置参数，请放在 `--` 之后传入，例如 `seek -- -5` (参见 [`--` 之后的单词](#words-after---)) 。位于 [`variadic: "afterDoubleDash"`](#only-after---) 参数之前的参数不会读取 `--` 之后的任何内容，因此请改用标志向它们传递以短横线开头的值。
+
+短标志的附加值是该字母之后的全部内容，包括 `=` 在内：`-t=vue` 会将 `=vue` 传给 `--template`；如果该值被拒绝，错误信息会建议改用 `-t vue` 或 `--template=vue`：
+
+```sh
+$ app -t=vue
+Error: Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.
+$ app -D=1
+Error: Flag "-D" does not take a value.
+```
+
+### 多选一标志 [#one-of-several-flags]
+
+<include lang="ts" meta="title=&#x22;src/deploy.ts&#x22; twoslash">
+  ../../../examples/guide/flags-groups.ts
+</include>
+
+```sh
+$ deploy --org-id acme
+deploying to acme
+$ deploy --all --org-id acme
+Error: Flags "--all" and "--org-id" cannot be used together
+$ deploy
+Error: Missing one of the required flags "--org-id", "--all". You can also set environment variable DEPLOY_ORG_ID
+$ DEPLOY_ORG_ID=acme deploy --all
+deploying to every org
+```
+
+`type: "exclusive"` 用于在同一个键下声明互斥的 标志；用法说明中显示为 `(--org-id <string> | --all)`。
+
+- **值：** 该组的键保存 `{ flag, value }` (布尔成员则为 `{ flag }`) ；若省略且未设置 `required: true`，则为 `undefined`。因此对 `flag` 使用 `switch` 即可收窄 `value` 的类型。类型化的 `run()`、`--input` 和 MCP 也在该组的键下采用相同的结构。
+- **优先级：** 在组级别上，argv 优先于 `env` (因此 `--all` 会覆盖 `DEPLOY_ORG_ID`) ；而在同一级别同时提供两个成员则会失败，退出码为 `2` (布尔成员的 `env` 若设为表示 false 的词，视为未设置；无效的布尔词会报告解析错误，而非冲突) 。有关成员约束和命名空间规则，请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
+
+`requires` 列出同一记录中某个 标志 被提供时所依赖的其他 标志 (来源可以是 argv、`env` 或类型化输入，但不包括 `default`、值为 `false` 的布尔值，以及可重复 标志 的空列表，例如带有 `delimiter` 的 `--tags ""`) ：如上例所示，只用 `--jq` 而不带 `--json` 属于用法错误。若依赖的是一个互斥组，则提供其中任一成员即可满足要求。
+
+### 隐藏和已弃用的标志 [#hidden-and-deprecated-flags]
+
+`hidden: true` 会让标志照常生效，但不会出现在帮助、man 手册页、自动补全、生成的技能、搜索和命令输入 schema 中，隐藏范围与隐藏命令相同。在标志上或命令的配置中设置 `deprecated: "Use --memory instead."` 后，只要命令行用到该标志，就会向 stderr 输出一条警告，帮助信息中也会对其加以标记：
+
+```sh
+$ deploy --all --kernel-memory 1g
+Warning: flag "--kernel-memory" is deprecated. Use --memory instead.
+deploying to every org
+```
+
+这两项设置相互独立：若要让已弃用的 标志 不再出现在列表中，需同时设置两者，如上文的 `--kernel-memory`。通过环境变量或类型化 `run()` 输入传入的值不会打印警告。
+
+### 跨命令复用 [#reuse-across-commands]
+
+<include lang="ts" meta="title=&#x22;src/tools.ts&#x22;">
+  ../../../examples/guide/flags-reuse.ts
+</include>
+
+```sh
+$ tools print --format yaml
+print as yaml
+$ tools inspect
+inspect as json
+```
+
+`defineFlag()` 用于创建一个可供多个命令共用的定义。在每个需要解析该标志的命令中，将它放在某个键下即可；键名就是标志名，因此 `{ format }` 定义的就是 `--format`。
+
+## 校验 [#validation]
+
+内置类型涵盖了常见的值，例如上文中的 `number` 标志。如需自定义解析器和 Standard Schema，请参阅[值与校验](/zh-Hans/docs/guide/values-and-validation)。
+
+带有 schema 的 `json` 标志接受结构化的值。`body: { type: "json", schema: User }` 会将 `--body '{"name":"ada"}'` 解析为 JSON，并用 `User` 校验解析结果。该 schema 对应的 JSON Schema 会作为此标志在 `--input`、`schema` 命令以及 MCP 工具中的结构，因此智能体发送的将是一个对象。请参阅[schema 接收的内容](/zh-Hans/docs/guide/values-and-validation#what-the-schema-receives)。

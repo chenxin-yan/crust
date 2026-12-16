@@ -1,0 +1,197 @@
+---
+title: "エラー"
+description: CrustError のエラーコード、構造化された詳細情報、エラーバウンダリの動作について説明します。
+---
+
+## `CrustError` [#crusterror]
+
+フレームワークの定義、ルーティング、パース、検証で発生したエラーには `CrustError` が使われます。分岐はメッセージではなく、必ず `code` または `.is(code)` で行ってください。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/errors.ts#handle
+</include>
+
+- `instanceof CrustError` で判定した後に `code` をチェックするか `.is(code)` を呼び出すと、`details` の型がそのコードに対応する形に絞り込まれます。
+- `.withCause(cause)` は `cause` を設定し、そのエラー自身を返します。
+- `toJSON()` は `code`、`message`、`details` (`CrustErrorJson`) を返します。`cause` は含まれません。
+- `new CrustError(code, message, details?)` では、`COMMAND_NOT_FOUND`、`ENV`、`OUTPUT` の場合に `details` が必須です。
+
+ジェネリクスの厳密な仕様については、[宣言](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts)を参照してください。
+
+## コード [#codes]
+
+| コード              | 意味                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DEFINITION`        | 定義の不備や衝突、または レシピ、Extension、Context、ドキュメントセクションでのエラー                   |
+| `PARSE`             | Argv の構文、構造化入力のバインド (`run()`、`bindInput`、`bindText`) 、または組み込みの値のパースに失敗 |
+| `VALIDATION`        | 必須値、排他グループ、`requires`、または Standard Schema の検証に失敗                                   |
+| `COMMAND_NOT_FOUND` | [ルーティングルール](/ja/docs/guide/commands#unknown-commands)上、不明なコマンド                        |
+| `ENV`               | [`crustjs/env`](/ja/docs/modules/env) の変数が未設定または無効                                          |
+| `OUTPUT`            | Command Action の結果が [`.output()`](/ja/docs/api/crust#outputschema) のスキーマを満たさない           |
+
+`execute()` では、どのサブコマンドにも該当しない単語は、親コマンドに引数を宣言した Command Action があれば引数として扱われます。そうでなければ、親コマンドが `COMMAND_NOT_FOUND` を報告します。型付きの `run()` は、不明なパスセグメントに対して常に `COMMAND_NOT_FOUND` を返します。
+
+## `unknownCommand(command, name)` [#unknowncommandcommand-name]
+
+単語 `name` が `command` のどのサブコマンドにも該当しない場合に Crust が送出する `COMMAND_NOT_FOUND` エラーを生成します。これにより、任意の単語を受け付けるアクションがその単語を拒否しても、[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) によるサブコマンドの候補提示はそのまま機能します。アクションの `command` を渡してください。`command` が実行中の呼び出しから得たものであれば、`details.commandPath` はルーティングされたパスになり、それ以外の場合は `[command.meta.name]` になります。
+
+```ts
+import { unknownCommand } from "crustjs";
+
+app.args({ name: "script", type: "string", required: true }).action(({ args, command }) => {
+  if (!scripts.has(args.script)) throw unknownCommand(command, args.script);
+});
+```
+
+## `errorDetails` [#errordetails]
+
+登録済みシンボル `Symbol.for("crustjs.error.details")` です。`CrustError` 以外の `Error` は、構造化された詳細情報を JSON データとしてこのキーに設定することで、[`json()`](/ja/docs/modules/extensions/json#behavior) のようにエラーをデータとして表示する レンダラー にその情報を渡せます。
+
+## 詳細 [#details]
+
+### `CrustErrorDetailsMap` [#crusterrordetailsmap]
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="CrustErrorDetailsMap" />
+
+### `DefinitionErrorDetails` [#definitionerrordetails]
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="DefinitionErrorDetails"
+/>
+
+`reason` は Core の既知の値 ([`DefinitionErrorReason`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts)) として型付けされていますが、他のパッケージが独自の値を追加するため、任意の文字列を受け付けます。主な reason (抜粋) ：
+
+| `reason`                                                                          | 発生する条件                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `empty-name`, `reserved-name`, `invalid-name`, `invalid-alias`, `alias-collision` | コマンド名またはエイリアスが[命名規則](/ja/docs/api/crust#command-names)に違反している、位置引数の名前が空である、または Extension が `toJSON` やスナップショット自身が設定するフィールドを `.owns()` している                         |
+| `command-collision`, `flag-collision`                                             | 2 つのコマンド、または 2 つのフラグ表記が衝突している                                                                                                                                                                                  |
+| `flag-shape-mismatch`                                                             | サブコマンドが祖先のフラグ表記を再利用しているが、値を取るのが片方だけである ([ルーティング](/ja/docs/guide/commands#how-a-command-line-is-routed))                                                                                    |
+| `empty-spelling`, `invalid-spelling`                                              | フラグ名、エイリアス、または `short` が空である、空白を含む、もしくは `-` で始まっている。または名前やエイリアスに `=` が含まれている                                                                                                  |
+| `integer-like-name`                                                               | フラグ名が整数のような形式 (`"0"`、`"10"`) になっている。JavaScript のレコードでは、こうしたキーは他のキーより先に列挙される                                                                                                           |
+| `reserved-no-prefix`                                                              | フラグ名またはエイリアスが、真偽値の否定用に予約されている `no-` で始まっている                                                                                                                                                        |
+| `invalid-flags`                                                                   | `.flags()` が `undefined` のフラグエントリ、またはプロトタイプが `Object.prototype` でも `null` でもないレコード (リテラルの `__proto__` キーで記述したものなど) を受け取った                                                          |
+| `missing-context`                                                                 | Context が取得または要求されたが、提供されていない                                                                                                                                                                                     |
+| `missing-extension`                                                               | コマンドが、アプリで extend されていない Extension を `.use()` している                                                                                                                                                                |
+| `foreign-handle`                                                                  | Context または Extension としてアプリに渡された値が、別バージョンのインストールなど別の `crustjs` のコピーで定義されている、またはそもそも Context や Extension ではない                                                               |
+| `unowned-key`                                                                     | 定義に Core が読み取らないキー (タイプミスやパッケージが追加するキーなど) が設定されており、そのサーフェスでそのキーを[所有](/ja/docs/guide/extensions#own-a-definition-key)するインストール済み Extension がない                      |
+| `duplicate-id`                                                                    | [`.extend()`](/ja/docs/api/crust#extendextensions) が同じアプリに同じ Extension id を複数回登録している                                                                                                                                |
+| `duplicate-owner`                                                                 | インストール済みの 2 つの Extension が同じサーフェスで同じ定義キーを所有しようとしている (両方が `shared: true` を設定している場合を除く)                                                                                              |
+| `invalid-owned-key`                                                               | Extension の所有キーの検証で定義が拒否された (`count` フラグの `prompt` や `boolean` フラグの `complete` など)                                                                                                                         |
+| `context-cycle`                                                                   | Context の依存関係が循環している                                                                                                                                                                                                       |
+| `flags-before-validation`                                                         | フラグを所有する Context が、`preRun` 内など検証より前に取得された                                                                                                                                                                     |
+| `context-flags-not-parsed`                                                        | フラグを所有する Context が、そのフラグを解析しないコマンドで取得された (`.use()` で宣言してください) 。または `.use()` を満たす同名のプロバイダーや `provide` による置き換えが、代替対象の Context のフラグを過不足なく所有していない |
+| `context-during-disposal`                                                         | 一度も構築されていない Context が、クリーンアップ開始後に取得された (構築済みの Context は引き続き読み取り可能)                                                                                                                        |
+| `context-after-disposal`                                                          | 破棄後にいずれかの Context が取得された                                                                                                                                                                                                |
+| `duplicate-section`                                                               | Context のセクションタイトルが、同じコマンドのコマンドセクションまたは別の Context のセクションと一致している                                                                                                                          |
+
+名前、表記、衝突、セクション、所有されていないキー、および定義時の同名 Context のフラグ不一致に関する reason は、[定義チェック](/ja/docs/api/crust#definition-checks) (ソース実行時と `crust build` 時のみ) で検出されます。ランタイムでの構成、`provide` による置き換えの不一致、ライフサイクルエラー (Context や Extension の欠落、循環、破棄の誤用、外部ハンドル) は常にチェックされます。
+
+### `ParseErrorDetails` [#parseerrordetails]
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="ParseErrorDetails" />
+
+`reason` の型は Core の既知の値 (`ParseErrorReason`) ですが、他のパッケージが独自の値を追加するため、任意の文字列を受け付けます。
+
+| `reason`           | 設定されるフィールド | 発生する条件                                                                                                                      |
+| ------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `unknown-flag`     | `flag`               | argv または `run()` の入力で、宣言されていないフラグが指定された (`Unknown flag "--nope"`)                                        |
+| `missing-value`    | `flag`               | 値を取るフラグに値が指定されていない (`Missing value for flag "--count"`)                                                         |
+| `unexpected-value` | `flag`               | boolean フラグまたは count フラグに `=` で値が指定された (`Flag "--force" does not take a value; write --force, or leave it out`) |
+| `unknown-argument` | `argument`           | `run()` の入力で、宣言されていない引数が指定された                                                                                |
+| `positional-gap`   | `argument`           | `run()` の入力で、省略された引数より後ろの引数が指定された                                                                        |
+
+特定のサブコマンドだけが認識するフラグをサブコマンド名より前に指定した場合は `unknown-flag` となり、メッセージにヒントが含まれます：`Unknown flag "--force"; flags of subcommand "rm" go after its name`。
+
+無効な値 (型変換、`min`/`max`、`choices`、`parse`) や、否定できない boolean フラグの否定 (`--no-force`) は、`details` を持たない `PARSE` エラーになります (boolean 以外のフラグに `--no-<name>` を指定した場合は、`details` を持つ `unknown-flag` の `PARSE` エラーになります) 。
+
+### `ValidationErrorDetails` [#validationerrordetails]
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="ValidationErrorDetails"
+/>
+
+1 回の呼び出しで発生したスキーマ違反は、すべて 1 つの `VALIDATION` エラーにまとめられます。各 issue のパスは `args.<name>` または `flags.<name>` の形式に正規化されます。必須値の不足、排他グループの競合、`requires` の不成立、想定外の位置引数、そしてサブコマンドを持ち action を持たないコマンドを、サブコマンドを指定せず、`noAction` フックもない状態で実行した場合 (`Missing command. Available: …`) は、`details` を含まない `VALIDATION` エラーとして報告されます。
+
+### `CommandNotFoundErrorDetails` [#commandnotfounderrordetails]
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="CommandNotFoundErrorDetails"
+/>
+
+`available` には表示可能な子コマンドのみが列挙されます。`parentCommand` はレンダラー向けのスナップショットで、`JSON.stringify(error)` やオブジェクトの列挙には含まれません。ただし、凍結された details のように details 側がこの変更を受け付けない場合は、除外されずに残ります。どちらも子コマンドの静的なメタデータしか読み取らないため、レシピが例外をスローする兄弟コマンドがあっても、このエラーが覆い隠されることはありません。なお、`parentCommand` から子コマンドの本体を読み取ると、その本体は実体化されます。
+
+### `EnvErrorDetails` [#enverrordetails]
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvErrorDetails" />
+
+### `EnvIssue` [#envissue]
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvIssue" />
+
+`defineEnv()` Context で不足している変数や無効な変数は、すべて 1 つの `ENV` エラーにまとめられます。このエラーのメッセージ、詳細、`toJSON()` には変数名と宣言された期待値が含まれますが、変数の値そのものは含まれません。また、`cause` も持ちません。
+
+### `OutputErrorDetails` [#outputerrordetails]
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
+
+1つの結果について `.output()` スキーマが報告した問題は、すべて1つの `OUTPUT` エラーにまとめられます。問題のパスは結果を基準とした相対パス (例：`items[0].id`) で、結果そのものを指す場合は `""` になります。`OUTPUT` エラーは入力の誤りではなく、コマンド側のバグを示します。
+
+## 伝播の境界 [#propagation-boundaries]
+
+| 失敗                                                                                                                                                | `run()`                                    | `execute()`                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ビルダーの即時チェック (直接入力、兄弟コマンドの名前/エイリアス)                                                                                    | ビルダーの呼び出し時にスロー               | ビルダーの呼び出し時にスロー                                                                                                                       |
+| 遅延実行されるレシピ、継承フラグ、または Context 要求のチェック                                                                                     | 検出時に `failed` の結果                   | 検出時に表示。終了コード `1`                                                                                                                       |
+| 準備                                                                                                                                                | `failed` の結果。フックは実行されない      | 直接表示。終了コード `1`                                                                                                                           |
+| ルーティング、argv 構文、型付き `run()` 入力のバインド                                                                                              | `failed` の結果。フックは実行されない      | `onError` 経由で表示。終了コード `2`                                                                                                               |
+| アクション前の Extension フック (`bindInput`、`bindText`、`defaults` の値を含む) 、検証、Context のセットアップ、Command Action、`.output()` の検証 | `postRun` フックの実行後に `failed` の結果 | `onError` 経由で表示。終了コード `1` (`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、またはエラーが持つ 0 以外の整数の `exitCode`) |
+| キャンセル (`AbortError`。その後クリーンアップが失敗した場合も含む)                                                                                 | `failed` の結果                            | `onError` に渡される。渡されない場合はクリーンアップの失敗のみ表示。終了コード `130` (`SIGTERM` 後は `143`、stdout が閉じられた後は `141`)         |
+
+各定義チェックの実行タイミングについては、[定義チェック](/ja/docs/api/crust#definition-checks)を参照してください。
+
+ライフサイクルで失敗が発生した後の動作は次のとおりです。
+
+- Context のセットアップと Command Action の失敗は `CrustError` でラップされません。
+- すべての `postRun` フックは、登録とは逆の順序で引き続き実行されます。その後、構築済みの Context と、Extension のセットアップで遅延登録されたクリーンアップが破棄されます。
+- 呼び出しの失敗は `postRun` の失敗より優先されます。呼び出しが成功した場合は、残りのフックの実行後に、最初に発生した `postRun` の失敗が送出されます。
+- 呼び出しと破棄の両方が失敗した場合、送出されるエラーは `SuppressedError` になります。`.error` が破棄の失敗、`.suppressed` が呼び出しの失敗です。
+- `run()` は、送出されるエラーと、クリーンアップの出力を含むキャプチャ済みのすべての出力を返します。`onError` を呼び出したり、`process.exitCode` を変更したりすることはありません。
+
+### `execute()` でのレンダリング [#rendering-in-execute]
+
+`execute()` は失敗を一度だけレンダリングします。
+
+1. すべての Extension の `onError` フックが登録順に実行されるため、各フックは失敗を確認し、情報を追加できます。フックは表示専用であり、失敗を成功に変えることはできません。
+2. ルーティングまたは argv 構文の失敗の場合、Extension が [レンダラーセレクター](/ja/docs/guide/extensions#renderers) を設定していれば、Core はフックが受け取ったのと同じコンテキストでそれを呼び出します。そのため、[`noColor()`](/ja/docs/modules/extensions/no-color) のカラー変数など、フックが設定した内容は、セレクターが構築するレンダラーにも適用されます。
+3. 選択された [レンダラーの `error`](/ja/docs/api/types#renderer) があれば、それが失敗をレンダリングします。
+4. ない場合は、フックが最初に返した関数が失敗を出力します。
+5. それもない場合、または関数やレンダラーの `error` が例外をスローした場合、Core は根本的な失敗 (`SuppressedError` チェーンや `AggregateError` の各メンバー) ごとに `Error: message` 行を 1 行ずつ書き出します。
+
+その後、`onError` フックが `ctx.defer()` で登録したクリーンアップが、最後に登録されたものから順に実行されます。これは出力処理が例外をスローした場合も同様です。クリーンアップが例外をスローすると、クリーンアップの失敗としてレンダリングされます。
+
+失敗がすでにレンダリングされた後にクリーンアップが失敗した場合、Core はそれを [レンダラーの `cleanup`](/ja/docs/api/types#renderer) に渡します。`cleanup` がない場合は `Cleanup failed: message` 行を書き出します。`onError` やレンダラーの `error` が再度呼び出されることはありません。
+
+`onError` が実行されるタイミング:
+
+- Extension の `setup`、フラグ ハンドラー、`noAction`、`defaults`、`preRun` の失敗、および検証、Context のセットアップ、action、`.output()` の失敗: `postRun` の前、Context が有効な間に実行されます。
+- `postRun` と破棄の失敗: クリーンアップの後、Context の取得が reject されたときに実行されます。
+- ルーティングと argv 構文の失敗: Context はなく、`args` は空です。`flags` には、コマンドラインで指定された フラグ のうち値を変換できるものが、ソース `argv` として含まれます。環境変数の値やデフォルト値は適用されません。不正なトークンからは何も得られず、フラグ の解析は `--` または最初のパススルー引数で終了します。`command` はルーティングされたコマンドです。不明なコマンドの場合は、ルーティングで最後に一致したコマンドになります。
+
+argv 構文の失敗とは、不明な フラグ、オプション値の欠落、boolean または count の フラグ への値の指定、否定できない フラグ の否定を指します。argv や環境変数の値が無効な場合 (変換、`min`/`max`、`choices`、`parse`) も `PARSE` ですが、これは検証中に発生します。つまり フラグ ハンドラーと `preRun` の後、Context が有効な状態で発生するため、`--help` ハンドラーは先に実行されます。具体例については [エラー処理](/ja/docs/guide/error-handling) を参照してください。
+
+## キャンセル [#cancellation]
+
+`name` が `"AbortError"` である `Error` は、`DOMException` も含め、すべてキャンセルとして扱われます。
+
+すべての呼び出しは `signal` を持ち、これは Context のセットアップ、Extension のフック、Command Action の間で共有されます。このシグナルは、呼び出し元が `execute({ signal })` または `run(app, path, input, { signal })` を中断したとき、あるいは `execute()` の実行中に最初の Ctrl-C や `SIGTERM` を受け取ったとき、または stdout の読み取り側がいなくなったとき (`app | head -1`) に中断されます。シグナルや stdout のクローズが原因の場合は、理由の `cause` にその名前 (`"SIGINT"`、`"SIGTERM"`、`"SIGPIPE"` のいずれか) が入ります。キャンセルは協調的に行われます。処理が完了した後も `postRun` フックと Context の破棄は実行されるため、シグナルを無視する処理があるとクリーンアップが遅れます。Ctrl-C または `SIGTERM` の後は、処理の結果にかかわらず `execute()` は `130` / `143` で解決され、イベントループが空になった時点でプロセスはそのシグナルによって終了します ([`execute()`](/ja/docs/api/crust#executeoptions) を参照) 。
+
+`signal.throwIfAborted()` のように処理がシグナルの理由をスローした場合は、そのエラーによって終了の仕方が決まります。Ctrl-C や引数なしの `controller.abort()` では `AbortError` が渡され、何も表示せずに `130` で終了します (`SIGTERM` の場合は `143`、stdout のクローズの場合は `141`) 。`TimeoutError` などのカスタムの理由の場合は、エラーが表示されたうえで `1` で終了します。[`@crustjs/effect`](/ja/docs/modules/effect) は、理由にかかわらず割り込みを `AbortError` に変換します。
+
+キャンセルの巻き戻し中にクリーンアップが失敗すると、そのキャンセルは `SuppressedError` でラップされます。`.suppressed` 側がキャンセルである `SuppressedError` は、引き続きキャンセルとして扱われます。
+
+- `execute()` は `130` で終了します。`SIGTERM` の後は `143`、stdout のクローズ後は `141` です。
+- `onError` フックは通常どおり失敗を受け取ります。
+- それを出力する関数を返すフックがない場合、表示されるのはクリーンアップの失敗だけで、中断自体は表示されません。レンダラーに `cleanup` があれば、各失敗はそこに渡されます。ない場合は、Context の破棄の失敗が `Cleanup failed: message` として表示され、action 自身の `await using` がスローした `SuppressedError` では、その破棄の失敗が `Error: message` として表示されます。

@@ -1,0 +1,181 @@
+---
+title: Gestión de errores
+description: Informa de fallos, libera recursos y gestiona las cancelaciones.
+---
+
+Lanza un `Error` con un mensaje que indique cómo solucionarlo. En el punto de entrada de la CLI, `execute()` escribe ese mensaje en stderr y establece el estado de salida 1:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/error-handling-cli.ts
+</include>
+
+```sh
+$ bun cli.ts
+Error: Could not connect to api.example.com. Check your network connection.
+# exit 1
+```
+
+`execute()` se resuelve con el código de salida en lugar de volver a lanzar el error. En las pruebas y las llamadas programáticas, usa [`run()`](#handle-errors-in-code) para inspeccionar los fallos sin mostrarlos.
+
+- No captures un error solo para imprimirlo: así Crust no se entera del fallo y el estado de salida puede quedarse en 0.
+- No llames a `process.exit()`: detiene el proceso antes de que pueda terminar la limpieza.
+
+## Deja que Crust se encargue de validar [#let-crust-validate]
+
+Declara los valores obligatorios y las opciones permitidas en lugar de comprobarlos en la Command Action:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#validation</include>
+
+```sh
+$ greet
+Error: Missing required flag "--name"
+$ greet --name Linus
+Error: Invalid value for --name. Expected one of: Ada, Grace
+```
+
+Ambos terminan con el código de salida 2, el de [error de uso](#exit-status), antes de que se ejecute la acción. Estas declaraciones también determinan el texto de ayuda y los tipos inferidos. Consulta [Valores y validación](/es/docs/guide/values-and-validation) para ver el análisis personalizado y los esquemas.
+
+## Falla desde cualquier lugar [#fail-from-anywhere]
+
+Lanza errores desde acciones, helpers con `await` o la configuración del Context. Aun así, Crust libera los [Contexts](/es/docs/guide/contexts) que ya se hayan construido:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#cleanup</include>
+
+```sh
+$ deploy
+Error: Deployment service is unavailable. Try again later.
+Closed database
+# exit 1
+```
+
+Los recursos gestionados por el contexto no necesitan `try`/`finally` en cada acción. Si la liberación también falla, Crust añade `Cleanup failed: …` sin ocultar el error original. Consulta [propagación de errores](/es/docs/api/errors#propagation-boundaries) para ver más detalles sobre el ciclo de vida.
+
+## Define clases de error [#define-error-classes]
+
+Cuando el mismo error se lanza desde varios sitios, o cuando las pruebas y el código que lo invoca necesitan reconocerlo, crea una clase para él:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
+
+```sh
+$ app
+Error: No app.config.json found. Run `app init` to create one.
+# exit 1
+```
+
+- Identifícalo con `instanceof`, nunca por el texto del mensaje, en los [resultados de `run()`](#handle-errors-in-code), en las pruebas y en los [hooks `onError`](#customize-error-output).
+- Pasa el fallo subyacente como `{ cause }` para conservarlo de cara a la [depuración](#print-stack-traces). Crust solo muestra el mensaje.
+- Crust solo inspecciona `AbortError` ([cancelación](#cancellation)) y un `exitCode` entero distinto de cero ([estado de salida](#exit-status)). Asigna al error un `code` con formato de identificador (como `NOT_FOUND`) cuando uses [`json()`](/es/docs/modules/extensions/json#behavior) o MCP, para que los agentes puedan ramificar su lógica según ese valor.
+
+## Estado de salida [#exit-status]
+
+`execute()` termina cada invocación con un único código de salida, se resuelve con él y lo asigna a `process.exitCode` una sola vez al final:
+
+| Estado        | Cuándo                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`           | La acción se completó, o una Extension gestionó la invocación, como `--help`                                                                                                                                  |
+| `n`           | La acción llamó a `exitCode(n)` y se completó                                                                                                                                                                 |
+| `1`           | La acción, un hook o la limpieza lanzó una excepción, o falló una escritura en stdout (`app > /dev/full`); si el valor lanzado tiene una propiedad `exitCode` entera distinta de cero, se sale con ese código |
+| `2`           | Un error de uso: un [`CrustError`](/es/docs/api/errors#codes) con el código `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`                                                                                       |
+| `130` / `143` | Ctrl+C o `SIGTERM` [canceló](#cancellation) la ejecución, independientemente de lo que hiciera la acción                                                                                                      |
+| `141`         | El lector de stdout desapareció, como en `app \| head -1`: la ejecución se [cancela](#cancellation), independientemente de lo que hiciera la acción                                                           |
+
+Para informar de un resultado sin que se considere un fallo, como hacen `grep` y `diff`, llama a `exitCode(n)` con un entero `n` desde el contexto de la acción. La acción sigue ejecutándose y prevalece la última llamada; para detenerla, usa `return` o `throw`:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#exit-code</include>
+
+```sh
+$ search b a b
+b
+$ search z a
+# exit 1
+$ search
+Error: Missing required argument "<pattern>"
+# exit 2
+```
+
+- Para terminar con un estado de salida propio, lanza un error con un `exitCode` entero, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Los errores de procesos hijos que definen `exitCode` conservan su estado sin cambios. Un múltiplo de 256, que un shell interpreta como 0, termina con `1`.
+- Asignar `process.exitCode` en una acción o un hook no tiene ningún efecto: `execute()` lo sobrescribe. Los hooks `onError` cambian cómo se muestra un fallo, pero nunca su estado.
+- Los [resultados de `run()`](#handle-errors-in-code) y [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) devuelven el mismo `exitCode`. Una llamada a una herramienta [MCP](/es/docs/modules/mcp#results) cuyo código de salida no sea 0 se considera un error de herramienta (`isError`), aunque se haya completado.
+
+## Personalizar la salida de errores [#customize-error-output]
+
+Para cambiar cómo se muestran los fallos, escribe una Extension con un hook [`onError`](/es/docs/api/types#extensionhooks) que devuelva la función que imprime el fallo. Todos los hooks reciben primero el fallo, así que cualquiera de ellos puede añadirle algo, como una sugerencia, antes de que se imprima nada; después, la función que devolvió el primero de ellos imprime el fallo en lugar de la línea `Error:` predeterminada. El estado de salida no cambia. Si hay un [`error` del renderizador](/es/docs/guide/extensions#renderers) seleccionado, como el de `json()` con `--json`, es este el que imprime el fallo en lugar de esa función, sea cual sea el orden de `.extend()`.
+
+### Mostrar trazas de pila [#print-stack-traces]
+
+Crust solo muestra el mensaje. Para ver la pila y la cadena de `cause` al depurar, añade un flag `--debug` y un hook `onError` que muestre la pila del error y, después, la de cada `cause` en orden:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#debug</include>
+
+```sh
+$ app --debug
+ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+    at loadConfig (cli.ts:…)
+    …
+Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
+    at async loadConfig (cli.ts:…)
+    …
+# exit 1
+```
+
+- El hook imprime solo las pilas, no otros campos de los errores: un campo como las cabeceras de una solicitud fallida puede contener un token. Si hay un ciclo de `cause`, cada error se imprime una sola vez.
+- El hook omite las cancelaciones, así que Ctrl+C no muestra nada con `--debug`.
+- Si se usa `--debug` en una línea de comandos que no se puede enrutar ni analizar, por ejemplo, una con un flag desconocido, también se imprime la pila de ese fallo: en ese caso, `onError` recibe los flags indicados en la línea, sin valores de entorno ni valores predeterminados.
+- Con [`--json`](/es/docs/modules/extensions/json), se imprime la línea de error JSON en lugar de la pila, sea cual sea el orden de `.extend()`, incluso en una línea que no se puede enrutar ni analizar.
+
+## Salida silenciosa [#quiet-output]
+
+Los errores siempre se muestran. Para que los usuarios puedan ocultar la salida opcional, como las líneas de progreso, define un flag `--quiet` en un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) y compruébalo en los comandos que lo usen con [`.use()`](/es/docs/guide/contexts#use-from-a-reusable-command):
+
+<include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
+
+Cada comando decide qué omitir; `--quiet` solo se acepta en los comandos que proporcionan `quiet` (y en sus hijos inline) o que declaran `.use(quiet)`, y las Extensions conservan su propia salida.
+
+## Cancelación [#cancellation]
+
+Pulsar Ctrl+C o Ctrl+D en un prompt de Crust lanza un `AbortError`. De forma predeterminada, `execute()` no imprime ningún error y devuelve el código de salida 130:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#cancellation</include>
+
+Deja los efectos secundarios para después de los prompts; así, al cancelar no quedará nada que deshacer.
+
+- Para cancelar de forma explícita, lanza `new DOMException("Cancelled", "AbortError")`.
+- El primer Ctrl+C durante `execute()` aborta la `signal` de la acción. Pásala a las API cancelables, como `fetch(url, { signal })`; el trabajo que la ignore seguirá ejecutándose.
+- La limpieza se ejecuta igualmente. Si falla, se imprime el error y el código de salida sigue siendo 130.
+- `SIGTERM`, que envían `docker stop`, Kubernetes, `timeout` y la cancelación de CI, cancela de la misma manera y sale con 143.
+- Cuando el lector de stdout desaparece (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con 141. Otros fallos de escritura en stdout lanzan un error y salen con 1; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en stdout nunca lanzan errores, así que no se da ninguno de los dos casos.
+- `signal.reason.cause` indica qué canceló la ejecución: `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute({ signal })`, se conserva su motivo.
+- Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve con 130 o 143 en cuanto termina la limpieza, aunque la acción haya ignorado `signal`. El código posterior a `execute()` se sigue ejecutando; llama a `process.exit(code)` después de `execute()` si necesitas salir con un código de estado en lugar de con la señal.
+
+Consulta [`execute()`](/es/docs/api/crust#executeoptions) para obtener más información sobre las señales del llamador y las señales repetidas.
+
+## Gestionar errores en el código [#handle-errors-in-code]
+
+`run()` se resuelve con un resultado fallido en lugar de mostrar el error o modificar `process.exitCode`. Con la app `configured` del ejemplo anterior:
+
+<include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
+
+El resultado conserva el error original, salvo que la liberación de recursos también falle; en ese caso, un `SuppressedError` reúne ambos fallos.
+
+Para verificar los mensajes mostrados y los códigos de salida, usa [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) de `crustjs/testing`.
+
+## Errores del framework [#framework-errors]
+
+Crust notifica sus propios fallos como [`CrustError`](/es/docs/api/errors): comandos desconocidos, errores de sintaxis en argv, conversión y validación de argumentos y flags, resultados que no superan [`.output()`](/es/docs/guide/values-and-validation#command-results), variables de [`crustjs/env`](/es/docs/modules/env) ausentes o no válidas, y errores en las definiciones de comandos o Extensions. Cada uno incluye un [`code`](/es/docs/api/errors#codes), como `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`.
+
+- Decide en función del código, no del texto del mensaje: tras comprobar `error instanceof CrustError`, `error.is("VALIDATION")` también acota el tipo de `details`, como los problemas del esquema y sus rutas `flags.<name>`.
+- `toJSON()` devuelve `{ code, message, details }` (`details` es `undefined` cuando no existe y `JSON.stringify()` lo omite).
+- No lances `CrustError` para tus propios fallos: sus códigos describen los de Crust. Lanza un `Error` o [tu propia clase](#define-error-classes).
+
+### Los errores nunca muestran los valores [#errors-never-echo-values]
+
+Los errores propios de Crust sobre el valor de un argumento o flag nunca imprimen ese valor, ni en el mensaje, ni en `details`, ni en `cause`. Solo indican el nombre del argumento o flag y, si el valor procede de una variable de entorno, también el de esa variable. Así, un secreto leído del entorno no acaba en los logs de CI ni en las transcripciones de agentes:
+
+```sh
+$ PORT=abc serve
+Error: Expected a number for --port (from $PORT).
+```
+
+Los tokens que Crust no puede asociar a un argumento o flag, como un comando desconocido o un argumento posicional de más, se muestran tal cual para que cualquier errata quede a la vista. El texto que proporcionas se imprime tal como lo escribes: eres tú quien debe asegurarse de que los errores que lance un `parse` personalizado y los mensajes de incidencias de Standard Schema no incluyan valores.
+
+Consulta la [referencia de errores](/es/docs/api/errors) para ver todos los códigos, sus `details` y dónde se propagan los fallos.
