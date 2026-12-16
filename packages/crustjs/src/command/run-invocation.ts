@@ -14,7 +14,7 @@ import { dispatch, eventsOf, resolveTypedPath } from "./dispatch.ts";
 import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
 import { failureExitCode } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
-import type { Builder } from "./invocation.ts";
+import type { Builder, RootBuilder } from "./invocation.ts";
 import { inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
@@ -40,11 +40,10 @@ type StateAppShape<State extends BuilderState> = AppShape<
 	State["facts"]
 >;
 
-type Runnable<State> = {
+type Runnable<State> = RootBuilder & {
 	readonly _state: NoInfer<State>;
 	readonly _stateIn: (state: NoInfer<State>) => void;
 	readonly _stateSink: (sink: StateSink<State>) => void;
-	readonly _types: { readonly caps: "app" };
 };
 
 /**

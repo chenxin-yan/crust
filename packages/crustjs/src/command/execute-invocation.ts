@@ -4,7 +4,7 @@ import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils
 import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
-import type { AnyCrust, CrustCommandContext } from "./crust.ts";
+import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
@@ -15,7 +15,7 @@ import {
 } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
 import { applications, applicationOf, prepareInvocation, SNAPSHOT_PATH_ENV } from "./invocation.ts";
-import type { PreparedInvocation } from "./invocation.ts";
+import type { PreparedInvocation, RootBuilder } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
 
 /** A signal this soon after the first is the same one relayed by a parent process or a group kill. */
@@ -67,7 +67,7 @@ export function builtEntryName(context: CrustCommandContext): string | undefined
  * sets `process.exitCode` and resolves to that code. See {@link ExecuteOptions} for
  * signal handling, including when the process re-raises a signal after cleanup.
  */
-export async function execute(app: AnyCrust, options?: ExecuteOptions): Promise<number> {
+export async function execute(app: RootBuilder, options?: ExecuteOptions): Promise<number> {
 	const source = applicationOf(app);
 	const { node, materialize: materializeCommandDefinition } = source;
 	// Dispatch and onError must see the same argv across awaits.

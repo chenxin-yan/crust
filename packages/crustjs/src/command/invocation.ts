@@ -4,7 +4,7 @@ import type { ExtensionData, OwnedKeyRegistration, OwnedKeyValidator } from "../
 import { CrustError } from "../errors.ts";
 import { rememberFlagEntries } from "../parsing/spellings.ts";
 import type { ArgDef, CommandMeta, FlagDef } from "../types.ts";
-import type { AnyCrust, CrustCommandContext } from "./crust.ts";
+import type { CrustCommandContext } from "./crust.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { directOutput } from "./io.ts";
@@ -46,8 +46,16 @@ export interface Application {
 	readonly materialize: MaterializeCommandDefinition;
 }
 
-// Keep the original node private to Core, without making every builder import the runner.
-export type Builder = { readonly _types: { readonly caps: "app" | "recipe" } };
+// A spread loses both this protected member in TypeScript and the WeakMap registration at runtime.
+export abstract class Builder {
+	/** Clones share their original builder's lineage so a recipe cannot return a different builder. */
+	protected lineage = {};
+}
+
+export interface RootBuilder extends Builder {
+	readonly _types: { readonly caps: "app" };
+}
+
 export const applications: WeakMap<Builder | CrustCommandContext, Application> =
 	/* @__PURE__ */ new WeakMap();
 
@@ -60,7 +68,7 @@ export function applicationOf(owner: Builder | CrustCommandContext): Application
 }
 
 /** Prepare a frozen Command Snapshot including all commands and Extension contributions without running actions. */
-export async function snapshot(app: AnyCrust): Promise<CommandSnapshot> {
+export async function snapshot(app: RootBuilder): Promise<CommandSnapshot> {
 	const { node, materialize } = applicationOf(app);
 	return snapshotCommand(prepareInvocation(node, materialize).rootNode);
 }

@@ -13,7 +13,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { Crust, at, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
+const CONSUMER_SOURCE = `import { Crust, at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand } from "crustjs/config";
 import { helpCommand } from "crustjs/extensions";
@@ -47,6 +47,20 @@ export const childHandle = at(checkedApp.add(configuredChild), ["alias"]);
 export const nested = (context: Parameters<typeof runCommand>[0]) => runCommand(context, ["child"]);
 export const checkedResult = run(checkedApp, [], { args: { file: "input" } });
 export const erasedApp: AnyCrust = checkedApp;
+
+// A spread copies the public type fields, not the registered application identity.
+const copy = { ...new Crust("copy") };
+// @ts-expect-error -- a spread is not an application
+const invalid: AnyCrust = copy;
+// @ts-expect-error -- erased applications must also lose their identity on spread
+void execute({ ...erasedApp });
+// @ts-expect-error -- a spread cannot be inspected
+void snapshot(copy);
+// @ts-expect-error -- a spread cannot be invoked
+void run(copy, []);
+// @ts-expect-error -- a spread cannot bind a handle
+void at(copy, []);
+
 export const dynamicResult = run(erasedApp, [], { args: { file: "input" } });
 export function dynamicCommand(name: string) {
 	return defineCommand(name, (command) => command.action(() => name));

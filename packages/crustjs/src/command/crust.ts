@@ -82,7 +82,12 @@ import type {
 } from "./crust-types.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
-import { applications, applicationOf, SNAPSHOT_PATH_ENV } from "./invocation.ts";
+import {
+	applications,
+	applicationOf,
+	Builder as BuilderIdentity,
+	SNAPSHOT_PATH_ENV,
+} from "./invocation.ts";
 import {
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -462,19 +467,20 @@ function createCommandDefinition(
 }
 
 /** An application definition with its specific command types erased. */
-export type AnyCrust = Pick<
-	Crust<
-		FlagsDef,
-		ArgsDef,
-		Record<string, ContextValue>,
-		CommandTree,
-		FlagsDef,
-		AnyBuilderFacts,
-		unknown,
-		RootCommandMeta | undefined
-	>,
-	"_types" | "_state" | "_stateIn" | "_stateSink"
->;
+export type AnyCrust = BuilderIdentity &
+	Pick<
+		Crust<
+			FlagsDef,
+			ArgsDef,
+			Record<string, ContextValue>,
+			CommandTree,
+			FlagsDef,
+			AnyBuilderFacts,
+			unknown,
+			RootCommandMeta | undefined
+		>,
+		"_types" | "_state" | "_stateIn" | "_stateSink"
+	>;
 
 /** Build an immutable command tree. Each call returns a new builder with its own inferred shape. */
 export class Crust<
@@ -493,7 +499,7 @@ export class Crust<
 	out Result = void,
 	const out Meta extends RootCommandMeta | undefined = NoKeys,
 	in out Caps extends "app" | "recipe" = "app",
-> {
+> extends BuilderIdentity {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
 	declare readonly _contextProof: StateSink<
 		[Flags, A, Ctx, CtxFlags, Facts["demands"], ActionDepsOf<Facts>, Caps]
@@ -555,9 +561,6 @@ export class Crust<
 		return applicationOf(this).node;
 	}
 
-	/** One object per constructed builder, shared by its clones: `materialize` checks a recipe returned its own builder. */
-	private lineage: object;
-
 	/**
 	 * Create a new root command builder.
 	 *
@@ -580,6 +583,7 @@ export class Crust<
 	);
 
 	constructor(name: string, ...metadata: [meta?: RootCommandMeta | undefined]) {
+		super();
 		const meta: RootCommandMeta = metadata[0] ?? {};
 		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkCommandName(name);
@@ -605,7 +609,6 @@ export class Crust<
 			...this.node.meta,
 			...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),
 		};
-		this.lineage = {};
 	}
 
 	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
