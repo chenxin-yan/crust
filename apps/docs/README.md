@@ -20,6 +20,12 @@ pnpm run dev
 
 English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit the unsuffixed MDX, sidebar metadata and `src/messages/en/`. When adding or renaming a key in `home.json` or `ui.json`, include the matching key in every locale in the same PR so type checking can pass before sync. Use English as a placeholder if needed. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
 
+The GT TanStack Start integration uses `<T>` for JSX and `useGT()` for attributes and conditional text in the landing hero. The Vite plugin loads the translated `src/_gt/[locale].json` files. English renders directly from the source. Run `pnpm exec gt validate` from `apps/docs` to check inline source messages offline. The existing `{-$lang}` routes handle URL prefixes, so the router integration disables GT's automatic rewrite. Fumadocs uses GT's locale and switch handler for its language menu.
+
+Keep the CI key out of the dev server environment: GT's Vite plugin exposes `GT_API_KEY` to the browser during development.
+
+Prerendered English pages stay unprefixed. For live HTML requests to `/` or `/docs/...` without a locale, GT checks the locale cookie and then `Accept-Language`. If it selects another supported language, the server issues a temporary, non-cacheable redirect to its prefixed URL before loading the page. Explicit locale paths and Markdown downloads do not negotiate.
+
 After English changes merge to `main`, `.github/workflows/translate-docs.yml` uses the repository secrets `GT_PROJECT_ID` and `GT_API_KEY` to run General Translation and update a reviewable PR. [Approve the bot PR’s CI runs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) before merging. This spends GT credits; ordinary builds and pull requests use checked-in translations without credentials. To rerun manually, dispatch the workflow on `main`.
 
 From `apps/docs`, run `pnpm run translate --dry-run` to preview the inputs without uploading. For a paid sync with the two GT environment variables set, run `pnpm run translate`. CI uses the same command.
@@ -28,7 +34,7 @@ From `apps/docs`, run `pnpm run translate --dry-run` to preview the inputs witho
 2. `gt translate` downloads translated pages and messages, rewrites links and generates Fumadocs heading IDs using `gt.config.json`.
 3. Crust restores literal CLI examples, checks that heading levels and fragments match English, then formats the results. If a check fails, fix the indicated page before publishing.
 
-Review and commit localized MDX, translated JSON and `gt-lock.json` together. Remove the corresponding translated files when deleting a source page.
+Review and commit localized MDX, translated JSON (including `src/_gt/`) and `gt-lock.json` together. Remove the corresponding translated files when deleting a source page.
 
 ## Validation
 

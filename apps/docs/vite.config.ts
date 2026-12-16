@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
+import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
@@ -61,6 +62,7 @@ export default defineConfig(({ mode }) => ({
 						},
 					}),
 					react(),
+					gtTanstackStart(),
 				]),
 	]),
 	run: {

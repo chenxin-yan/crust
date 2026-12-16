@@ -8,6 +8,7 @@ on:
       - "!apps/docs/content/docs/**/*.*.mdx"
       - "apps/docs/content/docs/**/meta.json"
       - "apps/docs/src/messages/en/**"
+      - "apps/docs/src/**/*.tsx"
       - "apps/docs/src/lib/packages.ts"
       - "packages/*/package.json"
       - "apps/docs/gt.config.json"
@@ -60,6 +61,7 @@ jobs:
             Make lasting corrections in GT or the English source.
           add-paths: |
             apps/docs/gt-lock.json
+            apps/docs/src/_gt/*.json
             apps/docs/content/docs/*.*.mdx
             apps/docs/src/messages/*/*.json
             :(exclude)apps/docs/src/messages/en/**

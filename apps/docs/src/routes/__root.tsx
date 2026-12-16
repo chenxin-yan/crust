@@ -1,10 +1,11 @@
-import { createRootRoute, HeadContent, Outlet, Scripts, useNavigate } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
+import { useSetLocale } from "gt-tanstack-start";
 import type { ReactNode } from "react";
 
 import { uiMessages } from "@/lib/i18n";
 import { useLocale } from "@/lib/layout.shared";
-import { i18n, localizedPath } from "@/lib/locales";
+import { i18n } from "@/lib/locales";
 import { buildSiteJsonLd, siteConfig } from "@/lib/seo";
 
 import appCss from "@/styles/app.css?url";
@@ -61,7 +62,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: ReactNode }) {
 	const locale = useLocale();
-	const navigate = useNavigate();
+	const setLocale = useSetLocale();
 
 	return (
 		<html lang={locale} suppressHydrationWarning>
@@ -74,18 +75,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 						locale,
 						locales,
 						translations: uiMessages[locale],
-						onLocaleChange(next) {
-							const lang = i18n.languages.find((value) => value === next);
-							if (!lang) {
-								return;
-							}
-							const { pathname, hash } = window.location;
-							void navigate({
-								to: localizedPath(pathname, lang),
-								search: true,
-								hash: hash.slice(1),
-							});
-						},
+						onLocaleChange: setLocale,
 					}}
 				>
 					{children}

@@ -1,8 +1,11 @@
-import { useLocation } from "@tanstack/react-router";
+import { redirect } from "@tanstack/react-router";
+import { createServerOnlyFn } from "@tanstack/react-start";
+import { getRequestUrl } from "@tanstack/react-start/server";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import { getLocale, useLocale as useGTLocale } from "gt-tanstack-start";
 
 import { uiMessages } from "./i18n";
-import { localeFromPath, localizedPath } from "./locales";
+import { i18n, localizedPath } from "./locales";
 import type { Locale } from "./locales";
 import { siteConfig } from "./seo";
 
@@ -18,8 +21,36 @@ export function DiscordIcon() {
 	);
 }
 
+function siteLocale(locale: string): Locale {
+	return i18n.languages.find((lang) => lang === locale) ?? i18n.defaultLanguage;
+}
+
 export function useLocale() {
-	return useLocation({ select: (location) => localeFromPath(location.pathname) });
+	return siteLocale(useGTLocale());
+}
+
+// Router search params have already been parsed and can lose repeated keys or integer precision.
+const requestSearch = createServerOnlyFn(() => getRequestUrl().search);
+
+// GT negotiates an unprefixed request, but Fumadocs selects its page tree from the URL.
+export function redirectToPreferredLocale({
+	params,
+	location,
+}: {
+	params: { lang?: string };
+	location: { pathname: string };
+}) {
+	if (!import.meta.env.SSR || params.lang !== undefined) {
+		return;
+	}
+	const locale = siteLocale(getLocale());
+	if (locale !== i18n.defaultLanguage) {
+		redirect({
+			throw: true,
+			href: localizedPath(location.pathname, locale) + requestSearch(),
+			headers: { "Cache-Control": "private, no-store" },
+		});
+	}
 }
 
 export function baseOptions(locale: Locale): BaseLayoutProps {

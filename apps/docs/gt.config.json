@@ -1,8 +1,10 @@
 {
   "defaultLocale": "en",
   "locales": ["ja", "es", "zh-Hans"],
+  "localeRouting": true,
   "omitConfigIds": true,
   "files": {
+    "gt": { "output": "src/_gt/[locale].json" },
     "mdx": {
       "include": ["content/docs/**/*.mdx"],
       "exclude": ["content/docs/**/*.*.mdx"],

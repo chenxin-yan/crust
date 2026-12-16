@@ -3,12 +3,6 @@
   "siteName": "CrustJS 命令行框架",
   "description": "用 TypeScript 定义一次命令，即可为用户和智能体打造类型完备、结构清晰的命令行工具。",
   "roadmap": "路线图",
-  "hero": "构建智能体也能用的命令行工具。",
-  "packageManager": "包管理器",
-  "copy": "复制",
-  "copied": "已复制！",
-  "quickStart": "快速开始",
-  "joinDiscord": "加入 Discord",
   "modules": "模块",
   "showcase": {
     "heading": "查看 Crust 实际演示",
