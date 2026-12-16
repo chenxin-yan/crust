@@ -256,7 +256,7 @@ await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" :
 import { completion } from "crustjs/completion";
 const inner = new Crust("ship", {version: "2.0.0"}).extend(completion());
 await new Crust("ship", {version: "1.0.0"})
-  .extend(completion({command: "shell"}))
+  .extend(completion({commandName: "shell"}))
   .command("deploy", c => c.flags({ region: { type: "string", complete: word => [word + "-west"] } }).action(() => {}))
   .action(async ({stdout}) => {
     const result = await run(inner, ["completion"], {args: {shell: "bash"}});
@@ -305,7 +305,7 @@ await new Crust("ship", {version: "1.0.0"})
 					`${name}.ts`,
 					`import { Crust } from "crustjs";
 import { search } from "crustjs/extensions";
-await new Crust("${name}").extend(search({command: "find"}))
+await new Crust("${name}").extend(search({commandName: "find"}))
   .command("rotate", {description: "Rotate ${name} keys"}, c => {
     if (typeof __CRUST_BUILT__ !== "undefined") console.error("materialized");
     return c.action(() => {});

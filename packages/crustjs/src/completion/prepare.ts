@@ -30,6 +30,6 @@ export function prepareRender(root: CommandSnapshot, options: CompletionOptions)
 		spec: walkCommand(root),
 		binName,
 		version: sanitizeFreeText(version),
-		command: options.command ?? "completion",
+		command: options.commandName ?? "completion",
 	};
 }

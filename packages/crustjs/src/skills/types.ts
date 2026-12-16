@@ -94,7 +94,7 @@ export interface SkillStatusResult {
  * Options for the skills extension. Packaged skills are read at runtime from
  * `artifactPath("skills")` (`crustjs`), the directory `crust build` stages.
  */
-export interface SkillOptions {
+export interface SkillsOptions {
 	/**
 	 * Hand-authored skill directories built alongside the generated skill. A relative path resolves
 	 * against the working directory when `skills()` or `skillFiles()` is called: the project root
@@ -126,8 +126,11 @@ export interface SkillOptions {
 	 * A literal name keeps the host's command tree type-checked; a dynamic `string` opens it.
 	 * @default "skills"
 	 */
-	command?: string | undefined;
+	commandName?: string | undefined;
 }
 
-/** Options for `skillFiles()`: the {@link SkillOptions} that decide which skills `crust build` writes. */
-export type SkillFilesOptions = Pick<SkillOptions, "extras" | "name" | "description" | "generated">;
+/** Options for `skillFiles()`: the {@link SkillsOptions} that decide which skills `crust build` writes. */
+export type SkillFilesOptions = Pick<
+	SkillsOptions,
+	"extras" | "name" | "description" | "generated"
+>;

@@ -1,8 +1,8 @@
 import { Crust, defineCommand } from "crustjs";
-import { helpWithCommand } from "crustjs/extensions";
+import { help, helpCommand } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { description: "My CLI" })
-	.extend(helpWithCommand())
+	.extend(help({ command: helpCommand }))
 	.group("Core commands", (g) =>
 		g.add(
 			defineCommand(

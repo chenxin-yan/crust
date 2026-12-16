@@ -1,7 +1,7 @@
 import type { StyleOptions } from "@crustjs/style";
 
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionContext, ExtensionFactory } from "../api/extension.ts";
+import type { Extension, ExtensionContext } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
@@ -73,7 +73,19 @@ type HelpCommandDefinition = CommandDefinition<
 	>
 >;
 
-function helpCommand(): HelpCommandDefinition {
+const createCommand: unique symbol = /* @__PURE__ */ Symbol("crust.helpCommand");
+
+/** The built-in command contribution accepted by {@link help}. */
+export interface HelpCommand {
+	readonly [createCommand]: () => HelpCommandDefinition;
+}
+
+/** Pass to `help({ command: helpCommand })` to add `help [command...]` alongside `--help`. */
+export const helpCommand: HelpCommand = /* @__PURE__ */ (() => ({
+	[createCommand]: createHelpCommand,
+}))();
+
+function createHelpCommand(): HelpCommandDefinition {
 	return defineCommand("help", { description: "Show help for a command" }, (cmd) =>
 		cmd
 			.args({
@@ -96,6 +108,8 @@ function helpCommand(): HelpCommandDefinition {
 }
 
 export interface HelpOptions {
+	/** Pass {@link helpCommand} to also register the `help` command. */
+	readonly command?: HelpCommand | undefined;
 	/**
 	 * After an unknown command, print the error, a blank line, and the help of the command the
 	 * word was given to, all to stderr, in place of the error alone. A selected Renderer with an
@@ -109,7 +123,7 @@ export interface HelpOptions {
 const base = /* @__PURE__ */ defineExtension(HELP);
 
 function configureHelp(extension: typeof base, options: HelpOptions = {}) {
-	return extension
+	const shown = extension
 		.flags(helpFlags)
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
@@ -137,20 +151,29 @@ function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 			}
 			return () => showHelp(context);
 		});
+	return options.command ? shown.add(options.command[createCommand]()) : shown;
 }
 
-export type HelpExtension<Commands extends ReadonlyArray<HelpCommandDefinition> = []> =
-	ExtensionFactory<
-		[options?: HelpOptions],
-		NoKeys,
-		[],
-		typeof helpFlags,
-		Commands,
-		never,
-		NoKeys,
-		NoKeys,
-		typeof HELP
-	>;
+type HelpResult<Commands extends ReadonlyArray<HelpCommandDefinition>> = Extension<
+	NoKeys,
+	[],
+	typeof helpFlags,
+	Commands,
+	never,
+	NoKeys,
+	NoKeys,
+	typeof HELP
+>;
+
+export interface HelpExtension {
+	// Without strictNullChecks, undefined also matches the contribution overload.
+	(options: HelpOptions & { command: undefined }): HelpResult<[]>;
+	(options: HelpOptions & { command: HelpCommand }): HelpResult<readonly [HelpCommandDefinition]>;
+	(options?: HelpOptions): HelpResult<[]>;
+	readonly id: typeof HELP;
+}
+
+const helpFactory = /* @__PURE__ */ base.factory(configureHelp);
 
 /**
  * Adds `-h` / `--help` to every command, prints a command's help when it has no
@@ -158,10 +181,5 @@ export type HelpExtension<Commands extends ReadonlyArray<HelpCommandDefinition> 
  * the command line also gave `-h` or `--help`, keeping the usage-error exit code.
  * With `onUnknownCommand`, an unknown command prints its error and the help to stderr.
  */
-export const help: HelpExtension = /* @__PURE__ */ base.factory(configureHelp);
-
-/** Like {@link help}, with a `help [command...]` command that prints the selected command's help. */
-export const helpWithCommand: HelpExtension<readonly [HelpCommandDefinition]> =
-	/* @__PURE__ */ base.factory((extension, options?: HelpOptions) =>
-		configureHelp(extension, options).add(helpCommand()),
-	);
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only a guaranteed contribution adds a statically callable command.
+export const help = helpFactory as HelpExtension;

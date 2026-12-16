@@ -189,7 +189,7 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("registers a custom command name in place of skills", async () => {
-		const snapshot = await new Crust("demo").extend(skills({ command: "agents" })).snapshot();
+		const snapshot = await new Crust("demo").extend(skills({ commandName: "agents" })).snapshot();
 
 		expect(Object.keys(snapshot.subCommands)).toEqual(["agents"]);
 	});
@@ -211,7 +211,7 @@ describe("skills extension packaged directory", () => {
 
 	it("keeps help usable when the packaged skills directory has not been built", async () => {
 		const app = new Crust("demo", { description: "Demo" })
-			.extend(skills({ command: "agents" }))
+			.extend(skills({ commandName: "agents" }))
 			.action(() => {});
 		const output = await renderHelp(await app.snapshot());
 
@@ -311,7 +311,7 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("keeps the build's paths out of the man page", async () => {
-		const app = new Crust("demo", { description: "Demo" }).extend(man(), skills({}));
+		const app = new Crust("demo", { description: "Demo" }).extend(man(), skills());
 		// Without it `.Dd` is today's date, which differs between builds across midnight.
 		vi.stubEnv("SOURCE_DATE_EPOCH", "0");
 
@@ -365,7 +365,7 @@ describe("skills extension packaged directory", () => {
 	it("writes no link for bare skills, which shows the group's help", async () => {
 		await writeSource("demo");
 		const app = new Crust("demo", { description: "Demo" })
-			.extend(help(), skills({}))
+			.extend(help(), skills())
 			.action(() => {});
 
 		const bare = await withCwd(tempRoot, () => captureExecute(app, ["skills"]));
@@ -515,7 +515,7 @@ Object.defineProperty(process, "execPath", {
 
 const repairErrors: string[] = [];
 await new Crust("demo")
-  .extend(skills({}))
+  .extend(skills())
   .action(() => {})
   .execute({
     argv: [],

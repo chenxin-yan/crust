@@ -58,21 +58,21 @@ export interface SchemaOptions {
 	 *
 	 * @default "schema"
 	 */
-	readonly command?: string | undefined;
+	readonly commandName?: string | undefined;
 }
 
 /**
- * {@link schema}'s signature: a `command` that is always present flows into the host's
+ * {@link schema}'s signature: a `commandName` that is always present flows into the host's
  * command tree, an absent one is `schema`, and a possibly absent one stays open.
  */
 export interface SchemaExtension {
 	<const Name extends string>(
-		options: SchemaOptions & { command: Name },
+		options: SchemaOptions & { commandName: Name },
 	): string extends Name
 		? Extension<NoKeys, [], typeof llmsFlags>
 		: Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition<Name>]>;
 	(
-		options?: SchemaOptions & { command?: undefined },
+		options?: SchemaOptions & { commandName?: undefined },
 	): Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
 	(options?: SchemaOptions): Extension<NoKeys, [], typeof llmsFlags>;
@@ -99,7 +99,7 @@ const schemaFactory: ExtensionFactory<
 			.flags(llmsFlags)
 			.add(
 				defineCommand(
-					options.command ?? "schema",
+					options.commandName ?? "schema",
 					{ description: "Print a command's input and output JSON Schema" },
 					(cmd) =>
 						cmd
@@ -125,10 +125,10 @@ const schemaFactory: ExtensionFactory<
 	))();
 
 /**
- * Contributes a `schema [path...]` command (renamed with `command`) that prints one line
+ * Contributes a `schema [path...]` command (renamed with `commandName`) that prints one line
  * of JSON, `{ input, output? }`, for the command at `path` (the root when omitted), and a
  * root-only `--llms` flag that prints a Markdown index of every visible command, including
  * the documentation sections visible to `schema()` ({@link renderCommandIndex}).
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "schema"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "schema"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const schema = schemaFactory as SchemaExtension;

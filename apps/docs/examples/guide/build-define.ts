@@ -6,7 +6,7 @@ import { skills } from "crustjs/skills";
 const release = process.env.APP_RELEASE ?? "dev";
 
 const app = new Crust("my-cli", { description: "Manage deployments", version: release })
-	.extend(version(), skills({}))
+	.extend(version(), skills())
 	.action(() => {});
 
 await app.execute();

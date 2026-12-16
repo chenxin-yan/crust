@@ -49,7 +49,7 @@ export interface TelemetryOptions {
 	 * a dynamic `string` opens it.
 	 * @default "telemetry"
 	 */
-	command?: string | undefined;
+	commandName?: string | undefined;
 	/**
 	 * Delivers one event. Waited for at most 1 second, when `signal` aborts with a `TimeoutError`;
 	 * pass `signal` to the request so it ends too, or it keeps the process alive. Failures are ignored.
@@ -127,15 +127,15 @@ type TelemetryCommands<Command extends string> = string extends Command
 	: readonly [TelemetryCommandDefinition<Command>];
 
 /**
- * {@link telemetry}'s signature: a `command` that is always present flows into the host's
+ * {@link telemetry}'s signature: a `commandName` that is always present flows into the host's
  * command tree, an absent one is `telemetry`, and a possibly absent one stays open.
  */
 interface TelemetryExtension {
 	<const Command extends string>(
-		options: TelemetryOptions & { command: Command },
+		options: TelemetryOptions & { commandName: Command },
 	): Extension<NoKeys, [], NoKeys, TelemetryCommands<Command>>;
 	(
-		options: TelemetryOptions & { command?: undefined },
+		options: TelemetryOptions & { commandName?: undefined },
 	): Extension<NoKeys, [], NoKeys, readonly [TelemetryCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
 	(options: TelemetryOptions): Extension<NoKeys, [], NoKeys>;
@@ -235,7 +235,7 @@ const telemetryFactory: ExtensionFactory<
 	readonly [TelemetryCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
 	defineExtension("crust:telemetry").factory((extension, options) => {
-		const commandName = options.command ?? DEFAULT_TELEMETRY_COMMAND;
+		const commandName = options.commandName ?? DEFAULT_TELEMETRY_COMMAND;
 		return extension
 			.add(telemetryCommand(options, commandName))
 			.setup((ctx) => {
@@ -288,5 +288,5 @@ const telemetryFactory: ExtensionFactory<
  *
  * @see https://crustjs.com/docs/modules/extensions/telemetry
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "telemetry"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "telemetry"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const telemetry = telemetryFactory as TelemetryExtension;

@@ -23,7 +23,7 @@ import {
 import { resolveEffectiveScope, sharedSkillsDir } from "./link.ts";
 import { SkillSourceUnavailableError, loadPackagedSkills } from "./source.ts";
 import type { PackagedSkill } from "./source.ts";
-import type { SkillOptions, SkillStatusResult } from "./types.ts";
+import type { SkillsOptions, SkillStatusResult } from "./types.ts";
 
 const DEFAULT_SKILL_SCOPE = "global";
 const SHARED_LABEL = "Shared";
@@ -36,7 +36,7 @@ type SkillStatusMap = ReadonlyMap<AgentTarget, SkillStatusEntry>;
 /** `--all` runs never prompt; they fall back to the default scope instead. */
 async function resolveScope(
 	rawScope: Scope | undefined,
-	options: SkillOptions,
+	options: SkillsOptions,
 	nonInteractive = false,
 ): Promise<Scope> {
 	const scope = rawScope ?? options.defaultScope;
@@ -490,7 +490,7 @@ export async function runSkillsInstall(
 		readonly agent?: ReadonlyArray<string> | undefined;
 		readonly skill?: ReadonlyArray<string> | undefined;
 	},
-	options: SkillOptions,
+	options: SkillsOptions,
 	io: SkillIO,
 ): Promise<void> {
 	const { all: installAll = false, agent: agentFlag, skill: skillFlag } = flags;
@@ -511,7 +511,7 @@ export async function runSkillsUninstall(
 		readonly all?: boolean | undefined;
 		readonly skill?: ReadonlyArray<string> | undefined;
 	},
-	options: SkillOptions,
+	options: SkillsOptions,
 	io: SkillIO,
 ): Promise<void> {
 	const { all: removeAll = false, skill: skillFlag } = flags;
@@ -527,7 +527,7 @@ export async function runSkillsUninstall(
 
 export async function runSkillsRepair(
 	flags: { readonly scope?: Scope | undefined },
-	options: SkillOptions,
+	options: SkillsOptions,
 	io: SkillIO,
 ): Promise<void> {
 	const scope = await resolveScope(flags.scope, options);

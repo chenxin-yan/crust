@@ -1,11 +1,11 @@
 import { run, Crust, defineExtension } from "crustjs";
-import { helpWithCommand } from "crustjs/extensions";
+import { help, helpCommand } from "crustjs/extensions";
 
 const signedIn = false;
 
 const requireLogin = defineExtension("acme:require-login").preRun(({ command }) => {
 	// [!code highlight:3]
-	if (command.extension === helpWithCommand.id) {
+	if (command.extension === help.id) {
 		return;
 	}
 	if (!signedIn) {
@@ -14,7 +14,7 @@ const requireLogin = defineExtension("acme:require-login").preRun(({ command }) 
 });
 
 const app = new Crust("app")
-	.extend(helpWithCommand(), requireLogin)
+	.extend(help({ command: helpCommand }), requireLogin)
 	.command("deploy", (deploy) => deploy.action(() => {}));
 
 console.log((await run(app, ["help"], { args: { command: ["deploy"] } })).status); // => "completed"

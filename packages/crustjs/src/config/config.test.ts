@@ -24,7 +24,7 @@ import { run as runApp, Crust, defineCommand, defineExtension } from "../index.t
 import type { NoKeys } from "../index.ts";
 import { captureExecute, withEnv } from "../testing/index.ts";
 import { runInteractive } from "../testing/interactive.ts";
-import { defineConfig, defineConfigWithCommand } from "./config.ts";
+import { configCommand, defineConfig } from "./config.ts";
 import type { ConfigOptions } from "./config.ts";
 
 let root: string;
@@ -57,7 +57,8 @@ function write(path: string, content: unknown) {
 }
 
 function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "format"> = {}) {
-	const config = defineConfigWithCommand({
+	const config = defineConfig({
+		command: configCommand,
 		name: "acme",
 		both: {
 			region: { type: "string", choices: ["us", "eu"], default: "us", env: "ACME_REGION" },
@@ -337,7 +338,8 @@ describe("the project file", () => {
 });
 
 const tool = () => {
-	const config = defineConfigWithCommand({
+	const config = defineConfig({
+		command: configCommand,
 		name: "acme",
 		user: { pager: { type: "string" } },
 		project: { entry: { type: "string" } },
@@ -454,7 +456,8 @@ describe("a setting only the project file may hold", () => {
 	});
 
 	it("makes a config with no other kind: the user's file is never read, and saves need no flag", async () => {
-		const config = defineConfigWithCommand({
+		const config = defineConfig({
+			command: configCommand,
 			name: "acme",
 			project: { entry: { type: "string" } },
 		});
@@ -861,33 +864,33 @@ describe("get, list and set", () => {
 	});
 });
 
-const configCommand = (argv: ReadonlyArray<string>) =>
-	captureExecute(acme().app, ["config", ...argv]);
+const runConfig = (argv: ReadonlyArray<string>) => captureExecute(acme().app, ["config", ...argv]);
 
-describe("defineConfigWithCommand", () => {
+describe("configCommand", () => {
 	it("sets, gets and unsets a setting, converted as its text", async () => {
-		expect(await configCommand(["set", "replicas", "3"])).toMatchObject({
+		expect(await runConfig(["set", "replicas", "3"])).toMatchObject({
 			exitCode: 0,
 			stdout: `Saved replicas in ${userFile()}\n`,
 		});
-		expect(await configCommand(["set", "timeout", "45"])).toMatchObject({ exitCode: 0 });
+		expect(await runConfig(["set", "timeout", "45"])).toMatchObject({ exitCode: 0 });
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ replicas: 3, timeout: "45" });
-		expect((await configCommand(["get", "replicas"])).stdout).toBe("3\n");
-		expect((await configCommand(["unset", "replicas"])).stdout).toBe(
+		expect((await runConfig(["get", "replicas"])).stdout).toBe("3\n");
+		expect((await runConfig(["unset", "replicas"])).stdout).toBe(
 			`Removed replicas from ${userFile()}\n`,
 		);
-		expect((await configCommand(["get", "replicas"])).stdout).toBe("");
+		expect((await runConfig(["get", "replicas"])).stdout).toBe("");
 	});
 
 	it("refuses a value that does not convert", async () => {
-		expect(await configCommand(["set", "region", "mars"])).toMatchObject({
+		expect(await runConfig(["set", "region", "mars"])).toMatchObject({
 			exitCode: 2,
 			stderr: 'Error: Invalid value for "region". Expected one of: us, eu\n',
 		});
 	});
 
 	it("refuses a text that converts to no value, and keeps the saved one", async () => {
-		const config = defineConfigWithCommand({
+		const config = defineConfig({
+			command: configCommand,
 			name: "acme",
 			user: {
 				verbose: { type: "boolean" },
@@ -911,19 +914,20 @@ describe("defineConfigWithCommand", () => {
 	it("points a text with no value under --project at unset --project", async () => {
 		write(userFile(), { tags: ["user"] });
 		write(projectFile(), { tags: ["project"] });
-		const refused = await configCommand(["set", "--project", "tags", ",,"]);
+		const refused = await runConfig(["set", "--project", "tags", ",,"]);
 		expect(refused).toMatchObject({
 			exitCode: 2,
 			stderr: 'Error: No value for "tags" in ",,"; to remove it, run config unset --project tags\n',
 		});
 		// The command named in the hint removes the project's value, not the user's.
-		expect(await configCommand(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
+		expect(await runConfig(["unset", "--project", "tags"])).toMatchObject({ exitCode: 0 });
 		expect(JSON.parse(readFileSync(projectFile(), "utf8"))).toEqual({});
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ tags: ["user"] });
 	});
 
 	it("saves a list of texts for a multiple setting with parse, as its schema states", async () => {
-		const config = defineConfigWithCommand({
+		const config = defineConfig({
+			command: configCommand,
 			name: "acme",
 			user: {
 				hosts: {
@@ -944,13 +948,13 @@ describe("defineConfigWithCommand", () => {
 	});
 
 	it("writes the project file with --project, and only the settings it may set", async () => {
-		expect(await configCommand(["set", "--project", "region", "eu"])).toMatchObject({
+		expect(await runConfig(["set", "--project", "region", "eu"])).toMatchObject({
 			exitCode: 0,
 		});
 		expect(JSON.parse(readFileSync(join(root, "repo", "sub", "acme.config.json"), "utf8"))).toEqual(
 			{ region: "eu" },
 		);
-		expect(await configCommand(["set", "--project", "pager", "less"])).toMatchObject({
+		expect(await runConfig(["set", "--project", "pager", "less"])).toMatchObject({
 			exitCode: 2,
 			stderr:
 				'Error: acme.config.json cannot set "pager"; it may set only: region, replicas, tags\n',
@@ -959,7 +963,7 @@ describe("defineConfigWithCommand", () => {
 
 	it("lists every setting, its value and its source", async () => {
 		write(userFile(), { replicas: 2 });
-		expect((await configCommand(["list"])).stdout).toBe(
+		expect((await runConfig(["list"])).stdout).toBe(
 			[
 				"region    us     default",
 				`replicas  2      ${userFile()}`,

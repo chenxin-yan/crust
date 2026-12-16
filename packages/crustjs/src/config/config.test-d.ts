@@ -1,12 +1,16 @@
+import { helpCommand } from "../extensions/index.ts";
 import { Crust, defineCommand } from "../index.ts";
-import { defineConfig, defineConfigWithCommand } from "./index.ts";
+import { configCommand, defineConfig } from "./index.ts";
 import type { ConfigEntry, SettingKey } from "./index.ts";
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
 
-const config = defineConfigWithCommand({
+// @ts-expect-error -- Help's command cannot manage settings.
+defineConfig({ name: "acme", command: helpCommand });
+const config = defineConfig({
+	command: configCommand,
 	name: "acme",
 	user: {
 		org: { type: "string", env: "ACME_ORG", required: true },
@@ -107,6 +111,9 @@ const app = new Crust("acme").extend(config.extension).add(deploy);
 type _Commands = Expect<Equal<keyof typeof app._types.tree, "config" | "deploy">>;
 const plain = new Crust("acme").extend(userOnly.extension).add(deploy);
 type _Plain = Expect<Equal<keyof typeof plain._types.tree, "deploy">>;
+declare const maybe: { name: string; command?: typeof configCommand };
+const conditional = new Crust("acme").extend(defineConfig(maybe).extension);
+type _Conditional = Expect<Equal<keyof typeof conditional._types.tree, never>>;
 // @ts-expect-error -- not a setting
 config.flag("regoin");
 const _key: SettingKey = config.flag("org").config;

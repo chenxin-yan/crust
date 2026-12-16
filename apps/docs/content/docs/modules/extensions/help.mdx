@@ -5,7 +5,7 @@ description: Add help output to every command.
 
 ## Usage
 
-Use `help()` for `--help` and `-h`. Choose `helpWithCommand()` instead to also add `help [command...]`: `my-cli help db migrate` prints what `my-cli db migrate --help` prints. Both take the same options and share an Extension id, so register only one.
+Use `help()` for `--help` and `-h`. To add `help [command...]`, import `helpCommand` from `crustjs/extensions` and pass `help({ command: helpCommand })`. Then `my-cli help db migrate` prints what `my-cli db migrate --help` prints.
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../../examples/modules/extensions/help.ts
@@ -85,7 +85,7 @@ const documentedApp = new Crust("my-cli", {
 });
 ```
 
-Pass `help` or `helpWithCommand` in a section's `only` or `except` list to include or exclude that section from help output. See [section consumers](/docs/guide/extensions#section-consumers).
+Pass `help` in a section's `only` or `except` list to include or exclude that section from help output. See [section consumers](/docs/guide/extensions#section-consumers).
 
 ## `renderHelp`
 

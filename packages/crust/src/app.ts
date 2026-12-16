@@ -15,6 +15,6 @@ export const crustBase = new Crust("crust", { description }).extend(
 	json(),
 	completion({ version: currentVersion }),
 	man(),
-	skills({}),
+	skills(),
 	help({ onUnknownCommand: true }),
 );

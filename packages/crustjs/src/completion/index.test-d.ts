@@ -63,9 +63,9 @@ function _typecheckDefaultNameKeepsHostTreeClosed() {
 	void run(app, ["completion"], { args: { shell: "nushell" } });
 }
 
-// a literal `command` option renames the contributed command without opening the tree
+// a literal `commandName` option renames the contributed command without opening the tree
 function _typecheckLiteralNameKeepsHostTreeClosed() {
-	const app = host().extend(completion({ command: "completions" }));
+	const app = host().extend(completion({ commandName: "completions" }));
 
 	void run(app, ["completions"], { args: { shell: "fish" } });
 	// @ts-expect-error -- the default name is not contributed when renamed
@@ -76,21 +76,21 @@ function _typecheckLiteralNameKeepsHostTreeClosed() {
 	void run(app, ["deploy"], { flags: { forse: true } });
 }
 
-// a dynamic `command` name cannot be known statically, so the tree stays open
-function _typecheckDynamicNameOpensTree(command: string) {
-	const app = host().extend(completion({ command }));
+// a dynamic `commandName` cannot be known statically, so the tree stays open
+function _typecheckDynamicNameOpensTree(commandName: string) {
+	const app = host().extend(completion({ commandName }));
 
-	void run(app, [command]);
+	void run(app, [commandName]);
 	void run(app, ["deploy"], { flags: { force: true } });
 
 	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
-	const open = completion({ command, version: "1.0.0" });
+	const open = completion({ commandName, version: "1.0.0" });
 	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
 }
 
-// the name stays `completion` unless a `command` is guaranteed present
-function _typecheckOmittedNameKeepsDefault(options: { command?: "completions" }) {
-	const app = host().extend(completion({ command: undefined }));
+// the name stays `completion` unless a `commandName` is guaranteed present
+function _typecheckOmittedNameKeepsDefault(options: { commandName?: "completions" }) {
+	const app = host().extend(completion({ commandName: undefined }));
 	void run(app, ["completion"], { args: { shell: "zsh" } });
 	// @ts-expect-error -- an explicit name argument cannot rename the runtime default
 	completion<"completions">();
@@ -103,7 +103,7 @@ function _typecheckVersionRequirement(maybe: string | undefined, options: { vers
 	// @ts-expect-error -- no root version and no explicit version
 	new Crust("cli").extend(completion());
 	// @ts-expect-error -- a renamed command still needs a version
-	new Crust("cli").extend(completion({ command: "completions" }));
+	new Crust("cli").extend(completion({ commandName: "completions" }));
 	// @ts-expect-error -- a possibly absent version is not enough
 	new Crust("cli").extend(completion({ version: maybe }));
 	// @ts-expect-error -- neither is an optional one
@@ -112,7 +112,9 @@ function _typecheckVersionRequirement(maybe: string | undefined, options: { vers
 	new Crust("cli", { version: "1.0.0" }).extend(completion());
 	new Crust("cli", { version: "1.0.0" }).extend(completion({ version: maybe }));
 	new Crust("cli").extend(completion({ version: "1.0.0" }));
-	const renamed = new Crust("cli").extend(completion({ command: "completions", version: "1.0.0" }));
+	const renamed = new Crust("cli").extend(
+		completion({ commandName: "completions", version: "1.0.0" }),
+	);
 	void run(renamed, ["completions"], { args: { shell: "bash" } });
 	// @ts-expect-error -- the explicit-version overload keeps the renamed tree closed
 	void run(renamed, ["completion"], { args: { shell: "bash" } });

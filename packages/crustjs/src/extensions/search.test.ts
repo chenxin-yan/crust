@@ -92,7 +92,7 @@ describe("search", () => {
 			vi.unstubAllGlobals();
 		});
 		const app = new Crust("acme", { sections: [{ title: "Notes", body: "private notes" }] })
-			.extend(search({ command: "find" }), json())
+			.extend(search({ commandName: "find" }), json())
 			.command("keys", (cmd) =>
 				cmd
 					.command("rotate", { aliases: ["renew"], description: "Rotate a key" }, (sub) =>
@@ -209,7 +209,7 @@ describe("search", () => {
 
 	it("takes another command name, used by its documentation section too", async () => {
 		const app = new Crust("acme")
-			.extend(search({ command: "find" }), help())
+			.extend(search({ commandName: "find" }), help())
 			.add(
 				defineCommand("search", { description: "Search issues" }, (cmd) => cmd.action(() => {})),
 			);

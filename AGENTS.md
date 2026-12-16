@@ -17,6 +17,7 @@ Crust is a CLI framework and a TypeScript terminal ecosystem. Place features by 
 
 ## Extensions
 
+- Accept an imported `command` to opt into a built-in command. Use `commandName` to rename one. When every option is optional, let callers omit the options object.
 - Coordinate through Core contracts (e.g. the Renderer, Contexts, a section's `literal` flag), never another Extension's flags.
 - Add a Core contract only if a CLI without the Extension would use it.
 - In `onError`, enrich the error for the selected Renderer. Return a printer only to replace the error line.

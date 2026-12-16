@@ -7,7 +7,7 @@ const app = new Crust("my-cli", {
 	version: "1.2.3",
 })
 	// [!code highlight]
-	.extend(help(), skills({}))
+	.extend(help(), skills())
 	.command(
 		"deploy",
 		{ description: "Deploy the app" },

@@ -13,10 +13,10 @@ async function _searchRunIsTyped() {
 }
 
 async function _searchCommandNameIsTyped(dynamic: string) {
-	const renamed = new Crust("app").extend(search({ command: "find" }));
+	const renamed = new Crust("app").extend(search({ commandName: "find" }));
 	await run(renamed, ["find"], { args: { task: ["x"] } });
 	// @ts-expect-error The command is renamed.
 	await run(renamed, ["search"], { args: { task: ["x"] } });
 	// A dynamic name cannot be keyed statically, so the command tree stays open.
-	await run(new Crust("app").extend(search({ command: dynamic })), ["anything"]);
+	await run(new Crust("app").extend(search({ commandName: dynamic })), ["anything"]);
 }

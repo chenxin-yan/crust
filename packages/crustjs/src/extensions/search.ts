@@ -68,21 +68,21 @@ export interface SearchOptions {
 	 *
 	 * @default "search"
 	 */
-	readonly command?: string | undefined;
+	readonly commandName?: string | undefined;
 }
 
 /**
- * {@link search}'s signature: a `command` that is always present flows into the host's
+ * {@link search}'s signature: a `commandName` that is always present flows into the host's
  * command tree, an absent one is `search`, and a possibly absent one stays open.
  */
 export interface SearchExtension {
 	<const Name extends string>(
-		options: SearchOptions & { command: Name },
+		options: SearchOptions & { commandName: Name },
 	): string extends Name
 		? Extension<NoKeys, [], NoKeys>
 		: Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition<Name>]>;
 	(
-		options?: SearchOptions & { command?: undefined },
+		options?: SearchOptions & { commandName?: undefined },
 	): Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
 	(options?: SearchOptions): Extension<NoKeys, [], NoKeys>;
@@ -97,7 +97,7 @@ const searchFactory: ExtensionFactory<
 	readonly [SearchCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
 	defineExtension("crust:search").factory((extension, options = {}) => {
-		const name = options.command ?? "search";
+		const name = options.commandName ?? "search";
 		const runtime = extension
 			.sections((root) => [
 				{ command: [], title: "Find a command", body: `${root.meta.name} ${name} "<task>"` },
@@ -132,12 +132,12 @@ const searchFactory: ExtensionFactory<
 	}))();
 
 /**
- * Contributes a `search <task...>` command (renamed with `command`) that finds the five
+ * Contributes a `search <task...>` command (renamed with `commandName`) that finds the five
  * visible commands, groups and Extension commands included, that best match a task
  * described in words, prints them one per line, and returns them as its result. Adds a
  * "Find a command" section to the root command's documentation.
  *
  * @see https://crustjs.com/docs/modules/extensions/search
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.command ?? "search"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "search"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
 export const search = searchFactory as SearchExtension;

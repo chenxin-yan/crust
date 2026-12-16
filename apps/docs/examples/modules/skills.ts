@@ -8,7 +8,7 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 
 export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.add(deploy)
-	.extend(skills({}));
+	.extend(skills());
 //#endregion
 
 //#region files
@@ -34,7 +34,7 @@ const writeApp = new WriteCrust("my-cli", {
 			command.action(() => {}),
 		),
 	)
-	.extend(writeSkillsExtension({}));
+	.extend(writeSkillsExtension());
 const files = await writeSkills({
 	app: writeApp,
 	outDir: ".crust/artifacts/skills",

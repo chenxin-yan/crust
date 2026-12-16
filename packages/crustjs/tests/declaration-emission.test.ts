@@ -15,6 +15,12 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const CONSUMER_SOURCE = `import { Crust, at, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
+import { configCommand } from "crustjs/config";
+import { helpCommand } from "crustjs/extensions";
+
+// Exporting options must not leak a contribution's private symbol into declarations.
+export const configOptions = { name: "app", command: configCommand };
+export const helpOptions = { command: helpCommand };
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
 export type ToolingInput = CommandInputSchema;
@@ -201,7 +207,7 @@ beforeAll(() => {
 			include: ["consumer.ts"],
 		}),
 	);
-	writeFileSync(join(fixtureDir, "optional-tail.ts"), OPTIONAL_TAIL_SOURCE);
+	writeFileSync(join(fixtureDir, "loose.ts"), LOOSE_SOURCE);
 	writeFileSync(
 		join(fixtureDir, "tsconfig.loose.json"),
 		JSON.stringify({
@@ -212,7 +218,7 @@ beforeAll(() => {
 				noEmit: true,
 				strictNullChecks: false,
 			},
-			include: ["optional-tail.ts"],
+			include: ["loose.ts"],
 		}),
 	);
 	// Strictest consumer settings: shipped declarations are checked, not skipped.
@@ -239,10 +245,26 @@ beforeAll(() => {
 	);
 });
 
-// Without strictNullChecks, an explicit provider tuple can end in an optional element; the
-// required Contexts before it must still type the action's ctx and flags.
-const OPTIONAL_TAIL_SOURCE = `import { Crust, defineContext, defineExtension, defineFlag } from "crustjs";
+const LOOSE_SOURCE = `import { Crust, defineContext, defineExtension, defineFlag, run } from "crustjs";
+import { configCommand, defineConfig } from "crustjs/config";
+import { help, helpCommand } from "crustjs/extensions";
 
+const config = defineConfig({ name: "app", command: undefined });
+const app = new Crust("app").extend(help({ command: undefined }), config.extension);
+// @ts-expect-error -- undefined does not register the help command
+void run(app, ["help"]);
+// @ts-expect-error -- undefined does not register the config command
+void run(app, ["config"]);
+
+const enabled = new Crust("app").extend(
+	help({ command: helpCommand }),
+	defineConfig({ name: "app", command: configCommand }).extension,
+);
+void run(enabled, ["help"]);
+void run(enabled, ["config"]);
+
+// An explicit provider tuple can end in an optional element; the required Contexts
+// before it must still type the action's ctx and flags.
 const a = defineContext("a").flags({ verbose: defineFlag({ type: "boolean" }) }).setup(() => 1);
 const b = defineContext("b").setup(() => "b");
 type Contexts = readonly [ReturnType<typeof a>, ReturnType<typeof b>?];
@@ -267,7 +289,10 @@ describe("declaration emission for consumers", () => {
 	it.each([
 		["emits declarations for exported inferred builder types without TS2742/TS4058", "."],
 		["type-checks shipped declarations under exactOptionalPropertyTypes", "tsconfig.exact.json"],
-		["keeps required Contexts before an optional provider tuple tail", "tsconfig.loose.json"],
+		[
+			"checks command presence and optional provider tuples without strictNullChecks",
+			"tsconfig.loose.json",
+		],
 		[
 			"rejects unmet Context and Extension demands against shipped declarations",
 			"tsconfig.demands.json",

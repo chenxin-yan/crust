@@ -16,7 +16,7 @@ type Equal<A, B> =
 // Compile-time regression checks; intentionally never invoked.
 // the default `skills` command keeps the host's command tree closed
 function _typecheckDefaultNameKeepsHostTreeClosed() {
-	const app = host().extend(skills({}));
+	const app = host().extend(skills());
 
 	void run(app, ["deploy"], { flags: { force: true } });
 	void run(app, ["skills"]);
@@ -39,9 +39,9 @@ function _typecheckDefaultNameKeepsHostTreeClosed() {
 	void run(app, ["skills", "repair"], { flags: { all: true } });
 }
 
-// a literal `command` option renames the contributed command without opening the tree
+// a literal `commandName` option renames the contributed command without opening the tree
 function _typecheckLiteralNameKeepsHostTreeClosed() {
-	const app = host().extend(skills({ command: "agents" }));
+	const app = host().extend(skills({ commandName: "agents" }));
 
 	void run(app, ["agents", "install"], { flags: { all: true } });
 	// @ts-expect-error -- the default name is replaced, not kept beside the new one
@@ -52,21 +52,21 @@ function _typecheckLiteralNameKeepsHostTreeClosed() {
 	void run(app, ["deploy"], { flags: { forse: true } });
 }
 
-// a dynamic `command` name cannot be known statically, so the tree stays open
-function _typecheckDynamicNameOpensTree(command: string) {
-	const app = host().extend(skills({ command }));
+// a dynamic `commandName` cannot be known statically, so the tree stays open
+function _typecheckDynamicNameOpensTree(commandName: string) {
+	const app = host().extend(skills({ commandName }));
 
-	void run(app, [command]);
+	void run(app, [commandName]);
 	void run(app, ["deploy"], { flags: { force: true } });
 
 	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
-	const open = skills({ command });
+	const open = skills({ commandName });
 	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
 }
 
-// the name stays `skills` unless a `command` is guaranteed present
-function _typecheckOmittedNameKeepsDefault(options: { command?: "agents" }) {
-	const app = host().extend(skills({ command: undefined }));
+// the name stays `skills` unless a `commandName` is guaranteed present
+function _typecheckOmittedNameKeepsDefault(options: { commandName?: "agents" }) {
+	const app = host().extend(skills({ commandName: undefined }));
 	void run(app, ["skills", "repair"]);
 	// @ts-expect-error -- an explicit name argument cannot rename the runtime default
 	skills<"agents">({});
