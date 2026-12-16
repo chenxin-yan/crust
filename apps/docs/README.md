@@ -16,6 +16,20 @@ pnpm run dev
 - Keep complete, high-risk examples in `examples/` and embed them with `<include lang="ts">…</include>` so the docs TypeScript project checks them. Embed part of a file with `file.ts#name` and `//#region name` / `//#endregion` markers. Partial sketches can remain MDX fences.
 - When you add, remove or reorder a page, update its folder's `meta.json` and the cross-links to it.
 
+## Translations
+
+English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit the unsuffixed MDX, sidebar metadata and `src/messages/en/`. When adding or renaming a key in `home.json` or `ui.json`, include the matching key in every locale in the same PR so type checking can pass before sync. Use English as a placeholder if needed. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
+
+After English changes merge to `main`, `.github/workflows/translate-docs.yml` uses the repository secrets `GT_PROJECT_ID` and `GT_API_KEY` to run General Translation and update a reviewable PR. [Approve the bot PR’s CI runs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) before merging. This spends GT credits; ordinary builds and pull requests use checked-in translations without credentials. To rerun manually, dispatch the workflow on `main`.
+
+From `apps/docs`, run `pnpm run translate --dry-run` to preview the inputs without uploading. For a paid sync with the two GT environment variables set, run `pnpm run translate`. CI uses the same command.
+
+1. Crust builds the ignored English catalog from sidebar labels and package descriptions. Edit those sources, not `src/messages/en/catalog.json`.
+2. `gt translate` downloads translated pages and messages, rewrites links and generates Fumadocs heading IDs using `gt.config.json`.
+3. Crust restores literal CLI examples, checks that heading levels and fragments match English, then formats the results. If a check fails, fix the indicated page before publishing.
+
+Review and commit localized MDX, translated JSON and `gt-lock.json` together. Remove the corresponding translated files when deleting a source page.
+
 ## Validation
 
 The docs build checks internal documentation links and heading fragments against the prerendered HTML with `bun check-links.mjs`.
