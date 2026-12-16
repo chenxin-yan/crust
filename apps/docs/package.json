@@ -9,6 +9,7 @@
     "preview": "vp preview",
     "check:types": "vp run check:types:task",
     "test": "vp run test:task",
+    "translate": "node translation-sync.ts",
     "deploy": "pnpm run build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },
@@ -50,6 +51,8 @@
     "@vitejs/plugin-react": "^6.3.1",
     "crustjs": "workspace:*",
     "effect": "catalog:",
+    "gt": "12.0.0-samsara.23",
+    "remark-mdx": "3.1.1",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
     "vfile": "6.0.3",

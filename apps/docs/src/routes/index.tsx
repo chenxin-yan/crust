@@ -8,6 +8,7 @@ import { Code } from "@/components/landing/Code";
 import Showcase from "@/components/landing/Showcase";
 import { baseOptions, roadmapUrl } from "@/lib/layout.shared";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
+import messages from "@/messages/en/home.json";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
 import homeCss from "@/components/landing/home.css?url";
@@ -23,26 +24,19 @@ export const SCAFFOLD_COMMANDS = {
 	bun: "bun x create-crust@latest my-cli",
 };
 
-const description =
-	"Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.";
-
-const { meta: homeMeta, links: homeLinks } = buildPageMeta({
-	description,
-	canonical: "/",
-});
-
 export const Route = createFileRoute("/")({
 	component: FurnaceHome,
-	head: () => ({
-		meta: homeMeta,
-		links: [...homeLinks, { rel: "stylesheet", href: homeCss }],
-	}),
+	head: () => {
+		const { meta, links } = buildPageMeta({ description: messages.description, canonical: "/" });
+		return { meta, links: [...links, { rel: "stylesheet", href: homeCss }] };
+	},
 });
 
 const core = CRUST_MODULES.find(({ slug }) => slug === "core");
 
 export const MODULES = CRUST_MODULES.map(
 	({ slug, name: pkg, description: desc, version, heading }) => ({
+		slug,
 		heading,
 		pkg,
 		desc,
@@ -76,7 +70,7 @@ function FurnaceHome() {
 						</span>
 						<span className="fn-dev-badge-sep" />
 						<span className="fn-dev-badge-cta">
-							Roadmap
+							{messages.roadmap}
 							<span className="fn-dev-badge-arrow" aria-hidden="true">
 								→
 							</span>
@@ -86,23 +80,7 @@ function FurnaceHome() {
 					<div className="fn-hero-grid">
 						{/* Left — text content */}
 						<div>
-							<h1
-								className="fn-condensed"
-								style={{
-									fontSize: "clamp(42px, 6vw, 76px)",
-									fontWeight: 800,
-									lineHeight: 0.95,
-									margin: 0,
-									letterSpacing: "-0.01em",
-									textTransform: "uppercase",
-								}}
-							>
-								Build CLIs
-								<br />
-								<span style={{ color: "var(--fn-molten)", whiteSpace: "nowrap" }}>
-									agents can use.
-								</span>
-							</h1>
+							<h1 className="fn-condensed fn-hero-title">{messages.hero}</h1>
 
 							<p
 								style={{
@@ -114,7 +92,7 @@ function FurnaceHome() {
 									fontWeight: 400,
 								}}
 							>
-								{description}
+								{messages.description}
 							</p>
 
 							{/* Install — pick a package manager, click the command to copy */}
@@ -124,7 +102,7 @@ function FurnaceHome() {
 								persist
 								defaultValue="npm"
 							>
-								<TabsList className="fn-mono fn-install-tabs" aria-label="Package manager">
+								<TabsList className="fn-mono fn-install-tabs" aria-label={messages.packageManager}>
 									{Object.keys(SCAFFOLD_COMMANDS).map((manager) => (
 										<TabsTrigger key={manager} value={manager} className="fn-install-tab">
 											{manager}
@@ -150,7 +128,7 @@ function FurnaceHome() {
 													letterSpacing: 1,
 												}}
 											>
-												{copied === command ? "COPIED!" : "COPY"}
+												{copied === command ? messages.copied : messages.copy}
 											</span>
 										</button>
 									</TabsContent>
@@ -166,7 +144,7 @@ function FurnaceHome() {
 								}}
 							>
 								<Link to="/docs/$" params={{ _splat: "quick-start" }} className="fn-btn-primary">
-									Quick start
+									{messages.quickStart}
 								</Link>
 								<a
 									href={siteConfig.discordUrl}
@@ -174,7 +152,7 @@ function FurnaceHome() {
 									rel="noopener noreferrer"
 									className="fn-btn-ghost"
 								>
-									Join Discord
+									{messages.joinDiscord}
 								</a>
 							</div>
 						</div>
@@ -193,11 +171,11 @@ function FurnaceHome() {
 				</section>
 
 				{/* Showcase: real code and real output, driven by scroll */}
-				<Showcase />
+				<Showcase messages={messages.showcase} />
 
 				{/* Modules */}
 				<section className="fn-content-section">
-					<h2 className="fn-eyebrow">Modules</h2>
+					<h2 className="fn-eyebrow">{messages.modules}</h2>
 
 					{MODULES.map((m) => (
 						<Fragment key={m.pkg}>

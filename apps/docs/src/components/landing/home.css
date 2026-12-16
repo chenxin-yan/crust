@@ -141,6 +141,7 @@
 /* Install command — package manager tabs, click the command to copy */
 .fn-install {
 	margin-top: 28px;
+	max-width: 100%;
 	display: inline-flex;
 	flex-direction: column;
 	background: var(--fn-surface);
@@ -375,7 +376,30 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
 	gap: 48px;
-	align-items: stretch;
+	align-items: center;
+}
+
+.fn-hero-title {
+	margin: 0;
+	max-inline-size: 9em;
+	color: var(--fn-molten);
+	font-size: clamp(42px, 6vw, 72px);
+	font-weight: 800;
+	line-height: 0.95;
+	letter-spacing: -0.01em;
+	text-transform: uppercase;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+.fn-hero-title:lang(es) {
+	font-size: clamp(36px, 5vw, 58px);
+}
+.fn-hero-title:is(:lang(ja), :lang(zh)) {
+	font-size: clamp(32px, 4vw, 48px);
+	line-height: 1.15;
+}
+.fn-hero-title::first-line {
+	color: var(--fn-primary);
 }
 
 /* Hero section */
@@ -416,7 +440,7 @@
 
 @media (max-width: 860px) {
 	.fn-hero-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 32px;
 	}
 }

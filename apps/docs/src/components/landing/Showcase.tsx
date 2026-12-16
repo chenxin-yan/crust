@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import HIGHLIGHTED from "virtual:landing-twoslash";
 
+import type home from "@/messages/en/home.json";
+
 import { Code } from "./Code";
 import { FEATURES, RUNTIMES } from "./content";
 import type { Line, Runtime } from "./content";
@@ -32,7 +34,7 @@ function Lines({ lines, runtime }: { lines: ReadonlyArray<Line>; runtime: Runtim
 	);
 }
 
-export default function Showcase(): JSX.Element {
+export default function Showcase({ messages }: { messages: typeof home.showcase }): JSX.Element {
 	const [active, setActive] = useState(0);
 	const [runtime, setRuntime] = useState(RUNTIMES[0]);
 	const section = useRef<HTMLElement>(null);
@@ -88,12 +90,13 @@ export default function Showcase(): JSX.Element {
 	}, []);
 
 	const feature = FEATURES[active];
+	const { tab, title } = messages.features[feature.key];
 
 	return (
 		<section ref={section} className="fn-showcase" aria-labelledby="fn-showcase-eyebrow">
 			{/* `.fn-eyebrow` is the landing page's section label, shared with Modules. */}
 			<p id="fn-showcase-eyebrow" className="fn-eyebrow fn-showcase-eyebrow">
-				See Crust in action
+				{messages.heading}
 			</p>
 			{/* Pinned aside: the label column stays at eye level while the panels pass. */}
 			<aside className="fn-showcase-head">
@@ -104,8 +107,8 @@ export default function Showcase(): JSX.Element {
 						{pad(active)}
 						<span className="fn-showcase-counter-total"> / {pad(LAST)}</span>
 					</span>
-					<h2 className="fn-showcase-name">{feature.tab}</h2>
-					<p className="fn-showcase-claim">{feature.title}</p>
+					<h2 className="fn-showcase-name">{tab}</h2>
+					<p className="fn-showcase-claim">{title}</p>
 				</div>
 			</aside>
 
@@ -135,7 +138,7 @@ export default function Showcase(): JSX.Element {
 								<div className="fn-showcase-output">
 									<div className="fn-showcase-header fn-showcase-header-end">
 										{item.output.some((line) => line.kind === "run") ? (
-											<fieldset className="fn-showcase-runtime" aria-label="Runtime">
+											<fieldset className="fn-showcase-runtime" aria-label={messages.runtime}>
 												{RUNTIMES.map((option) => (
 													<button
 														key={option.key}
@@ -149,7 +152,7 @@ export default function Showcase(): JSX.Element {
 												))}
 											</fieldset>
 										) : (
-											<span>Terminal</span>
+											<span>{messages.terminal}</span>
 										)}
 									</div>
 									<div className="fn-showcase-body">
