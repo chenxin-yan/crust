@@ -3,6 +3,11 @@ name: CI
 on:
   pull_request:
   workflow_call:
+    inputs:
+      publishing:
+        description: Check the merged translations before publishing.
+        type: boolean
+        required: true
 
 # A literal prefix: called from release.yml, github.workflow would name the caller and share its group.
 concurrency:
@@ -11,6 +16,9 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  RELEASE_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'changeset-release/main' && github.event.pull_request.user.login == 'github-actions[bot]' }}
 
 jobs:
   check:
@@ -22,8 +30,42 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # The first parent of GitHub's PR merge commit is the base, even for forks.
+      - name: Require English-only docs changes
+        if: github.event_name == 'pull_request' && env.RELEASE_PR != 'true'
+        run: |
+          git diff --exit-code --name-only --no-renames HEAD^1 HEAD -- \
+            'apps/docs/content/docs/*.*.mdx' 'apps/docs/gt-lock.json' \
+            'apps/docs/src/_gt/' 'apps/docs/src/messages/' ':(exclude)apps/docs/src/messages/en/' || {
+            echo '::error::Edit English sources only. The release PR generates translations.'
+            exit 1
+          }
 
       - uses: $/.github/actions/setup
+
+      # Until Changesets syncs GT, translated MDX can reference deleted examples and types.
+      # Use English in disposable checkouts only. The release PR checks the actual translations.
+      - &english-docs
+        name: Check English sources before translation
+        if: env.RELEASE_PR != 'true' && !inputs.publishing
+        shell: bash
+        working-directory: apps/docs
+        run: |
+          git ls-files -z -- 'content/docs/*.*.mdx' | while IFS= read -r -d '' page; do
+            stem=${page%.mdx}
+            source=${stem%.*}.mdx
+            if [[ -f "$source" ]]; then cp "$source" "$page"; else rm -- "$page"; fi
+          done
+          node --input-type=module <<'JS'
+          import { removeOrphanedMessages, writeSourceCatalog } from './translation-catalog.ts';
+          writeSourceCatalog();
+          removeOrphanedMessages('src/messages');
+          JS
+          for dir in src/messages/*; do
+            if [[ "$dir" != src/messages/en ]]; then cp src/messages/en/*.json "$dir/"; fi
+          done
 
       # `check` prebuilds every library, which can hide missing type-check prerequisites.
       - name: Type check
@@ -64,6 +106,7 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/setup
+      - *english-docs
 
       # The image has no Secret Service; with one, the auth tests use a real keyring on Linux too.
       - name: Start a keyring
@@ -123,6 +166,7 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/setup
+      - *english-docs
 
       - name: Build docs
         run: pnpm run build:docs

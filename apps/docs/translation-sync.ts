@@ -3,8 +3,8 @@ import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import config from "./gt.config.json" with { type: "json" };
-import { writeSourceCatalog } from "./translation-catalog.ts";
-import { finalizePage } from "./translation-mdx.ts";
+import { removeOrphanedMessages, writeSourceCatalog } from "./translation-catalog.ts";
+import { finalizePage, removeOrphanedPages } from "./translation-mdx.ts";
 
 const { values } = parseArgs({ options: { "dry-run": { type: "boolean" } } });
 
@@ -12,8 +12,11 @@ writeSourceCatalog();
 if (values["dry-run"]) {
 	execSync("gt translate --dry-run", { stdio: "inherit" });
 } else {
-	execSync("gt translate", { stdio: "inherit" });
+	const refresh = process.env.CRUST_GT_FORCE_DOWNLOAD === "true";
+	execSync(refresh ? "gt translate --force-download" : "gt translate", { stdio: "inherit" });
 	await finalizePages();
+	removeOrphanedPages("content/docs");
+	removeOrphanedMessages("src/messages");
 	execSync(
 		'vp fmt --write "content/docs/**/*.*.mdx" src/messages src/_gt gt.config.json gt-lock.json',
 		{ stdio: "inherit" },

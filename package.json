@@ -17,6 +17,7 @@
 		"check:types": "vp run -r check:types:task",
 		"test": "vp run build:pkgs && vp run --fail-if-no-match --filter \"./packages/*\" stage:task && vp test",
 		"changeset": "changeset",
+		"release:version": "pnpm run packages:version && pnpm --dir apps/docs run translate",
 		"packages:version": "changeset version && pnpm install --lockfile-only --ignore-scripts",
 		"packages:pack": "bun ./scripts/publish-packages.mjs --pack-dir",
 		"packages:publish": "bun ./scripts/publish-packages.mjs --publish-dir"

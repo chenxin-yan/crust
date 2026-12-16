@@ -8,7 +8,7 @@ export const i18n = defineI18n({
 	languages: ["en", "ja", "es", "zh-Hans"],
 	defaultLanguage: "en",
 	hideLocale: "default-locale",
-	// New English pages can land before the automated translation PR.
+	// New English pages can land before the next release.
 	fallbackLanguage: "en",
 });
 export type Locale = (typeof i18n.languages)[number];

@@ -18,7 +18,7 @@ pnpm run dev
 
 ## Translations
 
-English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit the unsuffixed MDX, sidebar metadata and `src/messages/en/`. When adding or renaming a key in `home.json` or `ui.json`, include the matching key in every locale in the same PR so type checking can pass before sync. Use English as a placeholder if needed. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
+English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit only the unsuffixed MDX, sidebar metadata, English JSX and `src/messages/en/`. CI rejects changes to localized MDX, non-English message files, `src/_gt/` and `gt-lock.json` outside the automated release PR. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
 
 The GT TanStack Start integration uses `<T>` for JSX and `useGT()` for attributes and conditional text in the landing hero. The Vite plugin loads the translated `src/_gt/[locale].json` files. English renders directly from the source. Run `pnpm exec gt validate` from `apps/docs` to check inline source messages offline. The existing `{-$lang}` routes handle URL prefixes, so the router integration disables GT's automatic rewrite. Fumadocs uses GT's locale and switch handler for its language menu.
 
@@ -26,15 +26,20 @@ Keep the CI key out of the dev server environment: GT's Vite plugin exposes `GT_
 
 Prerendered English pages stay unprefixed. For live HTML requests to `/` or `/docs/...` without a locale, GT checks the locale cookie and then `Accept-Language`. If it selects another supported language, the server issues a temporary, non-cacheable redirect to its prefixed URL before loading the page. Explicit locale paths and Markdown downloads do not negotiate.
 
-After English changes merge to `main`, `.github/workflows/translate-docs.yml` uses the repository secrets `GT_PROJECT_ID` and `GT_API_KEY` to run General Translation and update a reviewable PR. [Approve the bot PR’s CI runs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) before merging. This spends GT credits; ordinary builds and pull requests use checked-in translations without credentials. To rerun manually, dispatch the workflow on `main`.
+The [release workflow](../../.github/workflows/release.yml) runs General Translation (GT) when Changesets creates or refreshes the release PR on `main`. Docs-only changes update a pending release or wait for the next one. Only release preparation needs `GT_PROJECT_ID` and `GT_API_KEY` and spends GT credits. It restores literal CLI examples, checks translated headings and removes translations of deleted pages and message files.
 
-From `apps/docs`, run `pnpm run translate --dry-run` to preview the inputs without uploading. For a paid sync with the two GT environment variables set, run `pnpm run translate`. CI uses the same command.
+### Before merging a release PR
 
-1. Crust builds the ignored English catalog from sidebar labels and package descriptions. Edit those sources, not `src/messages/en/catalog.json`.
-2. `gt translate` downloads translated pages and messages, rewrites links and generates Fumadocs heading IDs using `gt.config.json`.
-3. Crust restores literal CLI examples, checks that heading levels and fragments match English, then formats the results. If a check fails, fix the indicated page before publishing.
+1. Wait for the **Release** run covering the latest English changes on `main` to finish. Check that the release branch contains those changes. If GT failed, fix the source or GT issue and rerun the failed job. Do not merge the previous release commit while a refresh is pending or failed.
+2. Review the generated files alongside the package versions. On the latest release PR commit, select [**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow) if prompted. Wait for **CI passed**, including **Docs build**, on that commit. The earlier checks on English copies do not validate the generated translations.
 
-Review and commit localized MDX, translated JSON (including `src/_gt/`) and `gt-lock.json` together. Remove the corresponding translated files when deleting a source page.
+Make corrections in English or GT, not on the release branch. For GT-only corrections, set the Actions repository variable `CRUST_GT_FORCE_DOWNLOAD` to `true` before refreshing the release PR. Leave it set until that release merges, then remove it. This downloads corrected translations even when the English source matches `gt-lock.json`; it does not force retranslation.
+
+### Checking English changes
+
+Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without uploading. The English catalog is generated from sidebar labels and package descriptions; do not edit `src/messages/en/catalog.json`.
+
+Local checks use the checked-in translations. A new English message key can cause missing-key errors in `src/lib/i18n.ts`, and old localized MDX can reference deleted examples or types. To check the English source in isolation, run the **Check English sources before translation** step from [CI](../../.github/workflows/ci.yml) in `apps/docs` in a **disposable checkout** before the validation commands below. It overwrites translated files. Release PR and pre-publish checks use the generated translations instead.
 
 ## Validation
 

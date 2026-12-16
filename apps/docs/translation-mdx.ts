@@ -1,6 +1,24 @@
+import { existsSync, globSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import { getTableOfContents } from "fumadocs-core/content/toc";
 import remarkMdx from "remark-mdx";
+
+import config from "./gt.config.json" with { type: "json" };
+
+// GT downloads current pages but does not remove translations of deleted or renamed pages.
+export function removeOrphanedPages(dir: string) {
+	for (const locale of config.locales) {
+		const suffix = `.${locale}.mdx`;
+		for (const page of globSync(`**/*${suffix}`, { cwd: dir })) {
+			const source = page.slice(0, -suffix.length) + ".mdx";
+			if (!existsSync(join(dir, source))) {
+				unlinkSync(join(dir, page));
+			}
+		}
+	}
+}
 
 function headings(page: string) {
 	return getTableOfContents(frontmatter(page).content, [remarkMdx]);
