@@ -170,7 +170,7 @@ function renderShellCompletion(
 	root: CommandSnapshot,
 	options: CompletionRenderOptions = {},
 ): string {
-	const { spec, binName, version, command } = prepareRender(root, options);
+	const { spec, binName, version, command } = prepareRender(root, { version: options.version });
 	return render(spec, binName, version, command);
 }
 

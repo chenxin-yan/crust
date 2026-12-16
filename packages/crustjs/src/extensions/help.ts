@@ -166,6 +166,8 @@ type HelpResult<Commands extends ReadonlyArray<HelpCommandDefinition>> = Extensi
 >;
 
 export interface HelpExtension {
+	// Without strictNullChecks, undefined also matches the contribution overload.
+	(options: HelpOptions & { command: undefined }): HelpResult<[]>;
 	(options: HelpOptions & { command: HelpCommand }): HelpResult<readonly [HelpCommandDefinition]>;
 	(options?: HelpOptions): HelpResult<[]>;
 	readonly id: typeof HELP;

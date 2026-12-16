@@ -389,7 +389,11 @@ function shown(value: unknown, separator: string): string {
 	return Array.isArray(value) ? value.join(separator) : String(value);
 }
 
-type ConfigFactory<Commands extends [] | readonly [ConfigCommandDefinition]> = <
+// Match explicit undefined first: without strictNullChecks it also matches ConfigCommand.
+type ConfigFactory<
+	Commands extends [] | readonly [ConfigCommandDefinition],
+	Selection = unknown,
+> = <
 	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
 	const U extends ConfigSettings | undefined = NoKeys,
 	const P extends ConfigSettings | undefined = NoKeys,
@@ -399,7 +403,7 @@ type ConfigFactory<Commands extends [] | readonly [ConfigCommandDefinition]> = <
 		readonly user?: CheckedSettings<U> | undefined;
 		readonly project?: CheckedSettings<P> | undefined;
 		readonly both?: CheckedSettings<B> | undefined;
-	} & (Commands extends [] ? unknown : { readonly command: ConfigCommand }),
+	} & Selection,
 	// A setting is in one group. Said by the result, not by a brand on `options`: a type there that
 	// names two groups stops TypeScript inferring a group that holds a `parse` function.
 ) => [InTwoGroups<Group<U>, Group<P>, Group<B>>] extends [never]
@@ -419,8 +423,9 @@ type ConfigFactory<Commands extends [] | readonly [ConfigCommandDefinition]> = <
  * input, then the flag's `env`, then the project file, then the user's file, then `default`.
  * `get`, `list` and `set` read and save settings from anywhere.
  */
-export const defineConfig: ConfigFactory<readonly [ConfigCommandDefinition]> & ConfigFactory<[]> =
-	createConfig;
+export const defineConfig: ConfigFactory<[], { readonly command: undefined }> &
+	ConfigFactory<readonly [ConfigCommandDefinition], { readonly command: ConfigCommand }> &
+	ConfigFactory<[]> = createConfig;
 
 function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, ConfigSettings>) {
 	const { name, format, command } = options;

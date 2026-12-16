@@ -264,6 +264,8 @@ describe("completion build hook", () => {
 			const options: CompletionRenderOptions = { version: "1.2.3" };
 			const app = buildCli(options);
 			const snapshot = await app.snapshot();
+			// A shared options object can include an extension-only rename.
+			const shared: CompletionOptions = { ...options, commandName: "shell" };
 			const { files } = await runBuildHooks(app);
 			await app.execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
 
@@ -273,7 +275,7 @@ describe("completion build hook", () => {
 				["mycli.fish", renderFishCompletion],
 				["mycli.ps1", renderPowerShellCompletion],
 			] as const) {
-				const script = await render(snapshot, options);
+				const script = await render(snapshot, shared);
 				expect(files.get(`completions/${filename}`)).toBe(script);
 				expect(script).toBe(await readFile(join(tmpDir, filename), "utf8"));
 			}
