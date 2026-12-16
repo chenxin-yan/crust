@@ -43,10 +43,10 @@ const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
 
 ## `--llms` [#--llms]
 
-输出所有可见命令的精简 Markdown 索引。如果列出的命令不止一个，开头会先列出所有命令以相同定义共同继承的`Global flags` (例如 `--help` 和 `--json`) ，每个只列一次。随后每个命令包含：
+输出所有可见命令的精简 Markdown 索引。如果列出的命令不止一个，开头会先列出所有命令以相同定义共同继承的 `Global flags` (例如 `--help` 和 `--json`) ，每个只列一次。随后每个命令包含：
 
 - 一个 `## ` 标题，内容为该命令的用法行，其后是命令描述和 `examples`；
-- 命令的参数和标志，以及它们的类型、描述、环境变量、默认值和可选值 (包括 schema 定义的默认值和可选值) 。设置了自定义 `valueName` 的标志会显示该名称，例如 `` `--memory <bytes>` ``。标志会分别归入`Flags`、已声明的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题以及`Global flags`分组下；
+- 命令的参数和标志，以及它们的类型、描述、环境变量、默认值和可选值 (包括 schema 定义的默认值和可选值) 。设置了自定义 `valueName` 的标志会显示该名称，例如 `` `--memory <bytes>` ``。标志会分别归入 `Flags`、已声明的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题以及 `Global flags` 分组下；
 - 命令的[文档章节](/zh-Hans/docs/guide/extensions#section-consumers)以 `### ` 标题呈现，`literal` 章节的正文以围栏代码块呈现；但带有 `except: [schema]` 的章节，或 `only` 列表中不含 `schema` 的章节除外。
 
 隐藏命令不会列出。`--llms` 会接管本次调用 (跳过 action) ，且不是 eager 标志，因此 `--llms --help` 会输出帮助信息，`--llms --version` 会输出版本号。该标志仅适用于根命令，因此 `my-cli deploy --llms` 会被视为未知标志。

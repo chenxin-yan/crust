@@ -4,22 +4,22 @@
   "entries": [
     {
       "fileId": "d19bc2fe03d8469afad62248cd255e2d7a51f3fc076c107d7e83dd79bb889eaa",
-      "versionId": "c5f3ca33ef1e6eb443851b55bc53a9d74ebcdb890619008fef16e24fd2e831d2",
+      "versionId": "89f4751b91ccdfca37ed991756ff47bf223e7bd48e348dc7b2247e3315830d6c",
       "translations": {
         "ja": {
-          "updatedAt": "2026-12-15T06:06:56.293Z",
+          "updatedAt": "2026-12-16T05:06:01.338Z",
           "fileName": "src/messages/ja/home.json",
-          "postProcessHash": "25b6848e1c70e82a2d134e8c8f7227813c215d9eba835a3a3959299d822fdf3e"
+          "postProcessHash": "a6b457ccd1878f40c0a5e6602a06035e60b051ff5f9128f31bd89cefa8313898"
         },
         "es": {
-          "updatedAt": "2026-12-15T06:06:56.294Z",
+          "updatedAt": "2026-12-16T05:06:01.339Z",
           "fileName": "src/messages/es/home.json",
-          "postProcessHash": "10116acf3b4fee8a2e58fac36f72431757dad1bc97e8ad9f6f751fc905c602e6"
+          "postProcessHash": "02e9b268dc8f29ebe96a92330578f7230cb7b832cd6a7ca5eab30f4951c02bda"
         },
         "zh-Hans": {
-          "updatedAt": "2026-12-15T06:06:56.294Z",
+          "updatedAt": "2026-12-16T05:06:01.344Z",
           "fileName": "src/messages/zh-Hans/home.json",
-          "postProcessHash": "790f9415ec85729f3a7bff022ad811bddac31172d314d53d9949e2facb3cca96"
+          "postProcessHash": "201e8e2e615a21e9a9e8d1acdea81952ee05aefafe06fd4a92deca20312d09c9"
         }
       },
       "fileName": "src/messages/en/home.json"
@@ -950,22 +950,22 @@
     },
     {
       "fileId": "62c6e49b4d993dcac927ed1ebd665803155bf21776321fb0887c74a68c9ebc82",
-      "versionId": "2e1739a12e36aeb9553ae7963c6d87af38aa10c4c7784c331c39fdeae7262281",
+      "versionId": "e82a0643406f9c5c42e17f732ddae6fc174f0d80d72af49ba1d70fd5488a9c50",
       "translations": {
         "ja": {
-          "updatedAt": "2026-12-15T05:52:15.346Z",
+          "updatedAt": "2026-12-16T05:06:01.350Z",
           "fileName": "content/docs/modules/extensions/schema.ja.mdx",
-          "postProcessHash": "962d7e6b74750fff6445b89738c20f6e8e2e8b837167351873dcb60379df7f99"
-        },
-        "zh-Hans": {
-          "updatedAt": "2026-12-15T05:52:15.348Z",
-          "fileName": "content/docs/modules/extensions/schema.zh-Hans.mdx",
-          "postProcessHash": "2e861510b7e23e94c8842fbac3b592ac41dfa895e28d0b3ee947aceea8b8bc13"
+          "postProcessHash": "ee5b261907cf3cab369dba0a80be9909d8ac6f83fc9c5ea146cae3904b3ccbe5"
         },
         "es": {
-          "updatedAt": "2026-12-15T05:52:15.349Z",
+          "updatedAt": "2026-12-16T05:06:01.351Z",
           "fileName": "content/docs/modules/extensions/schema.es.mdx",
-          "postProcessHash": "5d8ce74d1ed3e530afbed6c879880caa4ce7aea347ecd7a763a169036b076212"
+          "postProcessHash": "4ae4fac3aa9f2243b56ff3d4df98ce4da63f4b9d0634bab1e15736bc98da761e"
+        },
+        "zh-Hans": {
+          "updatedAt": "2026-12-16T05:06:01.356Z",
+          "fileName": "content/docs/modules/extensions/schema.zh-Hans.mdx",
+          "postProcessHash": "8855008fe3b85b6871478f573b4a2f145ab5208e5420580b9e9a6c1724abc23b"
         }
       },
       "fileName": "content/docs/modules/extensions/schema.mdx"
@@ -1299,6 +1299,28 @@
         }
       },
       "fileName": "content/docs/api/crust.mdx"
+    },
+    {
+      "fileId": "879f3a5f954ee8b75bf1e91f4ea9916b41c933e5beba7eb6362647a637c9c66d",
+      "versionId": "3ac1ff573f79c19152a6c4958e6e9f6f05640d4e9c3e7d1d6d94c7d11df372fe",
+      "translations": {
+        "ja": {
+          "updatedAt": "2026-12-16T05:06:01.345Z",
+          "fileName": "src/_gt/ja.json",
+          "postProcessHash": "a25ce63d7ab49d5fc4ab5adf8099da44c08c03315fefe9a0e1074b822a673ac0"
+        },
+        "es": {
+          "updatedAt": "2026-12-16T05:06:01.348Z",
+          "fileName": "src/_gt/es.json",
+          "postProcessHash": "a5f4c5ef3d60fcad96da08909c040707f3f1fdcd52956b8770c51c88e74c7f0d"
+        },
+        "zh-Hans": {
+          "updatedAt": "2026-12-16T05:06:01.349Z",
+          "fileName": "src/_gt/zh-Hans.json",
+          "postProcessHash": "5a769a9a2a44a777f45013c64d542a582b709d6e44b9bdf9a63335ed0436ac50"
+        }
+      },
+      "fileName": "__INTERNAL_GT_TEMPLATE_NAME__"
     }
   ]
 }
