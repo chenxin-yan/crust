@@ -21,13 +21,14 @@ import { Suspense, use } from "react";
 import { CommunityLinks } from "@/components/community-links";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
-import { baseOptions, useLocale } from "@/lib/layout.shared";
+import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
 import { i18n } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
 
 export const Route = createFileRoute("/{-$lang}/docs/$")({
 	component: Page,
+	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
 	loader: async ({ params: { lang, _splat: splat } }) => {
 		const slugs = splat?.split("/") ?? [];
 		const data = await serverLoader({ data: { lang, slugs } });

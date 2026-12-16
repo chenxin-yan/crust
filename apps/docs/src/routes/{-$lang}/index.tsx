@@ -1,13 +1,14 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
+import { T, useGT } from "gt-tanstack-start";
 import { Fragment, useCallback, useState } from "react";
 import HIGHLIGHTED from "virtual:landing-twoslash";
 
 import { Code } from "@/components/landing/Code";
 import Showcase from "@/components/landing/Showcase";
 import { homeMessages } from "@/lib/i18n";
-import { baseOptions, roadmapUrl, useLocale } from "@/lib/layout.shared";
+import { baseOptions, redirectToPreferredLocale, roadmapUrl, useLocale } from "@/lib/layout.shared";
 import { catalogs, i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
@@ -27,6 +28,7 @@ export const SCAFFOLD_COMMANDS = {
 
 export const Route = createFileRoute("/{-$lang}/")({
 	component: FurnaceHome,
+	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
 	loader: ({ params: { lang } }) => {
 		if (lang === undefined) {
 			return i18n.defaultLanguage;
@@ -61,6 +63,7 @@ export const MODULES = CRUST_MODULES.map(
 );
 
 function FurnaceHome() {
+	const t = useGT();
 	const locale = useLocale();
 	const messages = homeMessages[locale];
 	const catalog = locale === "en" ? undefined : catalogs[locale];
@@ -98,7 +101,9 @@ function FurnaceHome() {
 					<div className="fn-hero-grid">
 						{/* Left — text content */}
 						<div>
-							<h1 className="fn-condensed fn-hero-title">{messages.hero}</h1>
+							<h1 className="fn-condensed fn-hero-title">
+								<T>Build CLIs agents can use.</T>
+							</h1>
 
 							<p
 								style={{
@@ -120,7 +125,7 @@ function FurnaceHome() {
 								persist
 								defaultValue="npm"
 							>
-								<TabsList className="fn-mono fn-install-tabs" aria-label={messages.packageManager}>
+								<TabsList className="fn-mono fn-install-tabs" aria-label={t`Package manager`}>
 									{Object.keys(SCAFFOLD_COMMANDS).map((manager) => (
 										<TabsTrigger key={manager} value={manager} className="fn-install-tab">
 											{manager}
@@ -146,7 +151,7 @@ function FurnaceHome() {
 													letterSpacing: 1,
 												}}
 											>
-												{copied === command ? messages.copied : messages.copy}
+												{copied === command ? t`COPIED!` : t`COPY`}
 											</span>
 										</button>
 									</TabsContent>
@@ -162,7 +167,7 @@ function FurnaceHome() {
 								}}
 							>
 								<a href={localizedPath("/docs/quick-start", locale)} className="fn-btn-primary">
-									{messages.quickStart}
+									<T>Quick start</T>
 								</a>
 								<a
 									href={siteConfig.discordUrl}
@@ -170,7 +175,7 @@ function FurnaceHome() {
 									rel="noopener noreferrer"
 									className="fn-btn-ghost"
 								>
-									{messages.joinDiscord}
+									<T>Join Discord</T>
 								</a>
 							</div>
 						</div>

@@ -263,6 +263,9 @@ importers:
       fumadocs-ui:
         specifier: 16.20.1
         version: 16.20.1(@types/mdx@2.0.14)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(fumadocs-core@16.20.1(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@modelcontextprotocol/server@2.4.0)(@tanstack/react-router@1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.3)(lucide-react@1.88.0(@types/react@19.3.3)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+      gt-tanstack-start:
+        specifier: 12.0.0-samsara.23
+        version: 12.0.0-samsara.23(@tanstack/react-start@1.170.1(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.4)(supports-color@10.2.2))(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(typescript@7.0.2)
       hast-util-to-jsx-runtime:
         specifier: 2.3.7
         version: 2.3.7(supports-color@10.2.2)
@@ -1215,6 +1218,10 @@ packages:
     resolution: {integrity: sha512-0LW1+KBCSigRvSiOImP41o468E340ULpPVK5Ur6dB2GOZuC7JiKvySWKqvlMta9SXLA+ul4pKaEz9lSp/X5OoA==}
     engines: {node: '>=20.19.0'}
 
+  '@generaltranslation/compiler@12.0.0-samsara.23':
+    resolution: {integrity: sha512-B/XBkTtNe2Qt7NfSk9b6ATPuprDsxXgNu/+RsztOp3aovFn0nXITjfUde6GdG8TGRd1Y7zOUgd7KYt1kaOE5sQ==}
+    engines: {node: '>=16.0.0'}
+
   '@generaltranslation/format@12.0.0-samsara.23':
     resolution: {integrity: sha512-1BWjg6mqDW4mCKr3/wM4zlRUi1qjhlDHUnTOoII8Jy/2ahplnRp5A4bDzZE64tl86hN7DeuN6yka4twwkkL0GA==}
 
@@ -1224,6 +1231,15 @@ packages:
   '@generaltranslation/python-extractor@12.0.0-samsara.23':
     resolution: {integrity: sha512-mRxAn/10H1qTxgISlBn7k2LG8TVsxWBWhahmyjt5l/xJb1TnaClWE2oQtkc5IzyXzwwu4o9tk/rzMjfWQaYQPg==}
     engines: {node: '>=16.0.0'}
+
+  '@generaltranslation/react-core@12.0.0-samsara.23':
+    resolution: {integrity: sha512-JMzpbsxquCUf5r4pLU0JScX8UWwirEvmqBq9bri/vqDm6kkyTN26t80m6a1NfOS/Lvrq2mERejjDWuXTu+yj5Q==}
+    peerDependencies:
+      '@types/react': '>=18.2.8'
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   '@generaltranslation/supported-locales@12.0.0-samsara.23':
     resolution: {integrity: sha512-ls9162xNx9rs7NrhK7WY4m3sY8HiVULfQsLJF+XQ+1exvQNO7YS7HlPnNk5zA7Or3B4NiH7HFBZQ/DHrAgLX7w==}
@@ -4227,8 +4243,37 @@ packages:
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
+  gt-i18n@12.0.0-samsara.23:
+    resolution: {integrity: sha512-b7UEK5AY0wRxdl0TvzNmyqugp0gPSO2kHa/KMNw8fJ2imQiOog681nhW5ysJ1nlRAVNdlkEh3wWyiUUBZYQFVg==}
+
+  gt-react@12.0.0-samsara.23:
+    resolution: {integrity: sha512-iHUUaInsWuoxWE5ENFxEDcN4S2gxDNMTWQXogxAyc8udwEfCJQ48qvQqAe7eKSvrjpkgM1N2p13ti/fu9Zh1aA==}
+    peerDependencies:
+      '@types/react': '>=18.2.8'
+      react: '>=18.0.0'
+      vite: '>=6.0.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      vite:
+        optional: true
+
   gt-remark@12.0.0-samsara.23:
     resolution: {integrity: sha512-0W4NUYqnhmPHxBk4P2jQPzNhrKBHO3TwLAtsgJByctsQYlaGq8OfS+vGIf4D8f7zLtzCR+xRj99dzUctAKlIow==}
+
+  gt-tanstack-start@12.0.0-samsara.23:
+    resolution: {integrity: sha512-C8dVU3karVgHSrxbI1rmkMc6b19OzQQTYHCjibnzaMRdpwbjPX4/X9YXMW9RcXKJdrLup57uWOmqNo4kA1X3Aw==}
+    peerDependencies:
+      '@tanstack/react-start': '>=1.159.0'
+      '@types/react': '>=18.2.8'
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
+      vite: '>=6.0.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      vite:
+        optional: true
 
   gt@12.0.0-samsara.23:
     resolution: {integrity: sha512-hGEMFtkP/IE3RtyO2YVbqRte5dIbP03m+he9veroSRdPDm1v1QQrBJtgVT7Q1tOTtXpACh5wr/QJJeVD9X63UA==}
@@ -5395,6 +5440,10 @@ packages:
   unist-util-visit@5.2.0:
     resolution: {integrity: sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==}
 
+  unplugin@2.3.11:
+    resolution: {integrity: sha512-5uKD0nqiYVzlmCRs01Fhs2BdkEgBS3SAVP6ndrBsuK42iC2+JHyxM05Rm9G8+5mkmRtzMZGY8Ct5+mliZxU/Ww==}
+    engines: {node: '>=18.12.0'}
+
   unplugin@3.7.0:
     resolution: {integrity: sha512-GrM2uq3DQo3hvLU2FjeYhooJ8BY9N6j1Fbzgx7Pta3VVJevsD3VP4dPjZkZOS0mLvN8w9zzr9OlP+31bSMyuLw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6168,6 +6217,23 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
+  '@generaltranslation/compiler@12.0.0-samsara.23(supports-color@10.2.2)(typescript@7.0.2)':
+    dependencies:
+      '@babel/generator': 7.29.17
+      '@babel/parser': 7.29.17
+      '@babel/traverse': 7.29.17(supports-color@10.2.2)
+      '@babel/types': 7.29.17
+      '@generaltranslation/format': 12.0.0-samsara.23
+      '@generaltranslation/icu': 12.0.0-samsara.23
+      '@jridgewell/sourcemap-codec': 1.6.0
+      generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
+      gt-i18n: 12.0.0-samsara.23(typescript@7.0.2)
+      magic-string: 0.30.21
+      unplugin: 2.3.11
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
+
   '@generaltranslation/format@12.0.0-samsara.23':
     dependencies:
       '@generaltranslation/icu': 12.0.0-samsara.23
@@ -6178,6 +6244,17 @@ snapshots:
     dependencies:
       generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
       web-tree-sitter: 0.27.3
+    transitivePeerDependencies:
+      - typescript
+
+  '@generaltranslation/react-core@12.0.0-samsara.23(@types/react@19.3.3)(react@19.3.1)(typescript@7.0.2)':
+    dependencies:
+      '@generaltranslation/format': 12.0.0-samsara.23
+      generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
+      gt-i18n: 12.0.0-samsara.23(typescript@7.0.2)
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
     transitivePeerDependencies:
       - typescript
 
@@ -8721,6 +8798,27 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
+  gt-i18n@12.0.0-samsara.23(typescript@7.0.2):
+    dependencies:
+      '@generaltranslation/format': 12.0.0-samsara.23
+      '@generaltranslation/icu': 12.0.0-samsara.23
+      generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
+    transitivePeerDependencies:
+      - typescript
+
+  gt-react@12.0.0-samsara.23(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(react@19.3.1)(typescript@7.0.2):
+    dependencies:
+      '@generaltranslation/format': 12.0.0-samsara.23
+      '@generaltranslation/react-core': 12.0.0-samsara.23(@types/react@19.3.3)(react@19.3.1)(typescript@7.0.2)
+      generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
+      gt-i18n: 12.0.0-samsara.23(typescript@7.0.2)
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
+      vite: '@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1)'
+    transitivePeerDependencies:
+      - typescript
+
   gt-remark@12.0.0-samsara.23(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
@@ -8736,6 +8834,23 @@ snapshots:
       unified: 11.0.5
     transitivePeerDependencies:
       - supports-color
+
+  gt-tanstack-start@12.0.0-samsara.23(@tanstack/react-start@1.170.1(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.4)(supports-color@10.2.2))(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(typescript@7.0.2):
+    dependencies:
+      '@generaltranslation/compiler': 12.0.0-samsara.23(supports-color@10.2.2)(typescript@7.0.2)
+      '@generaltranslation/react-core': 12.0.0-samsara.23(@types/react@19.3.3)(react@19.3.1)(typescript@7.0.2)
+      '@tanstack/react-start': 1.170.1(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.4)(supports-color@10.2.2)
+      generaltranslation: 12.0.0-samsara.23(typescript@7.0.2)
+      gt-i18n: 12.0.0-samsara.23(typescript@7.0.2)
+      gt-react: 12.0.0-samsara.23(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(react@19.3.1)(typescript@7.0.2)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    optionalDependencies:
+      '@types/react': 19.3.3
+      vite: '@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1)'
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
 
   gt@12.0.0-samsara.23(supports-color@10.2.2)(typescript@7.0.2):
     dependencies:
@@ -10413,6 +10528,13 @@ snapshots:
       '@types/unist': 3.0.3
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.1.0
+
+  unplugin@2.3.11:
+    dependencies:
+      '@jridgewell/remapping': 2.3.5
+      acorn: 8.19.0
+      picomatch: 4.0.7
+      webpack-virtual-modules: 0.6.2
 
   unplugin@3.7.0(@voidzero-dev/vite-plus-core@8.4.0(@arethetypeswrong/core@0.18.5)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.3.4):
     dependencies:

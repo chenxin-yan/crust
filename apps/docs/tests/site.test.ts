@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { getRequestUrl } from "@tanstack/react-start/server";
 import { remarkNpm } from "fumadocs-core/mdx-plugins";
 import { flattenTree } from "fumadocs-core/page-tree";
 import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
+import { getLocale } from "gt-tanstack-start";
 import { VFile } from "vfile";
 import { assert, expect, it, vi } from "vite-plus/test";
 
@@ -15,10 +17,39 @@ import gt from "../gt.config.json";
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
+import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
 vi.mock("virtual:landing-twoslash", () => ({ default: {} }));
+
+vi.mock("@tanstack/react-start/server", () => ({ getRequestUrl: vi.fn() }));
+vi.mock("gt-tanstack-start", () => ({ getLocale: vi.fn() }));
+
+it("redirects unprefixed HTML to the negotiated locale without caching a visitor's preference", () => {
+	const location = {
+		pathname: "/docs/guide/commands",
+		searchStr: "?tag=%5B%22a%22%2C%22b%22%5D&ref=1234567890123456800",
+	};
+	const query = "?tag=a&tag=b&ref=1234567890123456789";
+	vi.mocked(getRequestUrl).mockReturnValue(
+		new URL("https://crustjs.com" + location.pathname + query),
+	);
+	vi.mocked(getLocale).mockReturnValue("ja");
+	let response: unknown;
+	try {
+		redirectToPreferredLocale({ params: {}, location });
+	} catch (error) {
+		response = error;
+	}
+	assert.instanceOf(response, Response);
+	expect(response.status).toBe(307);
+	expect(response.headers.get("Location")).toBe("/ja/docs/guide/commands" + query);
+	expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+	expect(redirectToPreferredLocale({ params: { lang: "es" }, location })).toBeUndefined();
+	vi.mocked(getLocale).mockReturnValue("en");
+	expect(redirectToPreferredLocale({ params: {}, location })).toBeUndefined();
+});
 
 // Keep Fumadocs URL generation real without compiling every MDX page.
 vi.mock("../src/lib/collections", () => ({

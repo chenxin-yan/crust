@@ -3,12 +3,6 @@
   "siteName": "CrustJS CLI Framework",
   "description": "Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.",
   "roadmap": "Roadmap",
-  "hero": "Build CLIs agents can use.",
-  "packageManager": "Package manager",
-  "copy": "COPY",
-  "copied": "COPIED!",
-  "quickStart": "Quick start",
-  "joinDiscord": "Join Discord",
   "modules": "Modules",
   "showcase": {
     "heading": "See Crust in action",

@@ -3,12 +3,6 @@
   "siteName": "CrustJS CLIフレームワーク",
   "description": "TypeScriptでコマンドを一度定義するだけ。人にもエージェントにも使える、型付きの構造化CLIを届けよう。",
   "roadmap": "ロードマップ",
-  "hero": "エージェントが使えるCLIを作ろう。",
-  "packageManager": "パッケージマネージャー",
-  "copy": "コピー",
-  "copied": "コピーしました！",
-  "quickStart": "クイックスタート",
-  "joinDiscord": "Discordに参加",
   "modules": "モジュール",
   "showcase": {
     "heading": "Crustの動作を見る",

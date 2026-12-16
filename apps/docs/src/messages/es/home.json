@@ -3,12 +3,6 @@
   "siteName": "Framework de CLI CrustJS",
   "description": "Define comandos una sola vez en TypeScript. Distribuye CLI tipadas y estructuradas para personas y agentes.",
   "roadmap": "Hoja de ruta",
-  "hero": "Crea CLI que los agentes puedan usar.",
-  "packageManager": "Gestor de paquetes",
-  "copy": "COPIAR",
-  "copied": "¡COPIADO!",
-  "quickStart": "Inicio rápido",
-  "joinDiscord": "Únete a Discord",
   "modules": "Módulos",
   "showcase": {
     "heading": "Mira Crust en acción",

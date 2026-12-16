@@ -14,9 +14,10 @@ if (values["dry-run"]) {
 } else {
 	execSync("gt translate", { stdio: "inherit" });
 	await finalizePages();
-	execSync('vp fmt --write "content/docs/**/*.*.mdx" src/messages gt.config.json gt-lock.json', {
-		stdio: "inherit",
-	});
+	execSync(
+		'vp fmt --write "content/docs/**/*.*.mdx" src/messages src/_gt gt.config.json gt-lock.json',
+		{ stdio: "inherit" },
+	);
 }
 
 async function finalizePages() {
