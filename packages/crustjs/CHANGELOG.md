@@ -1,5 +1,21 @@
 # crustjs
 
+## 0.10.0
+
+### Minor Changes
+
+- [#969](https://github.com/chenxin-yan/crust/pull/969) [`2b3a517`](https://github.com/chenxin-yan/crust/commit/2b3a517da6e1146a1fc0fed59b1346076b26b911) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Choose the built-in Help and Config commands by import so CLIs that omit them no longer ship their implementations.
+  
+  - Replace `help({ command: true })` with `helpWithCommand()` from `crustjs/extensions`.
+  - Replace `defineConfig({ ...settings, command: true })` with `defineConfigWithCommand(settings)` from `crustjs/config`.
+  - For either factory, remove `command: false` and keep using `help()` or `defineConfig()`. Other options are unchanged.
+  
+  This release also reduces type-checking work for chains of `.add(command)` calls and avoids repeated flag scans when generating help.
+
+### Patch Changes
+
+- [#970](https://github.com/chenxin-yan/crust/pull/970) [`c29c479`](https://github.com/chenxin-yan/crust/commit/c29c479b70dc5a0283f666f4e520e2f3232250d6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Registering independent Contexts and reading a Context repeatedly now do less work. A CLI that uses Contexts also ships a smaller minified runtime. No application changes are needed.
+
 ## 0.9.0
 
 ### Minor Changes
