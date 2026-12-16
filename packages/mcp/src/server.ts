@@ -1,7 +1,7 @@
 import { errorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
 // Type-only: the SDK loads inside the server functions, so CLIs pay for it only when `mcp` runs.
 import type { CallToolResult, Server, ServerContext, Tool } from "@modelcontextprotocol/server";
-import { run as runApp, CrustError } from "crustjs";
+import { snapshot as snapshotApp, run as runApp, CrustError } from "crustjs";
 import type {
 	AnyCrust,
 	CommandSnapshot,
@@ -182,7 +182,7 @@ async function serverFactory(
 /**
  * Build an MCP server whose tools are the application's commands.
  *
- * Tools come from `app.snapshot()` via
+ * Tools come from `snapshot(app)` via
  * {@link https://crustjs.com/docs/modules/mcp#toolsfromsnapshotsnapshot-options | toolsFromSnapshot} (Extension
  * commands only when `include` names them); each call runs `run(app, path, input)` with its
  * own captured stdout/stderr, so concurrent calls never share state and never
@@ -204,7 +204,7 @@ export async function createMcpServer(
 	options: McpToolsOptions = {},
 	// oxlint-disable-next-line typescript/no-deprecated -- Low-level `Server` registers raw JSON Schema tool handlers directly instead of `McpServer`'s Zod wrapper.
 ): Promise<Server> {
-	return (await serverFactory(await app.snapshot(), runOf(app), options))();
+	return (await serverFactory(await snapshotApp(app), runOf(app), options))();
 }
 
 /**
@@ -217,7 +217,7 @@ export async function createMcpServer(
  * @throws before serving, when the snapshot cannot be prepared or the tool manifest is invalid
  */
 export async function serveStdio(app: AnyCrust, options: McpToolsOptions = {}): Promise<void> {
-	await serveFromSnapshot(await app.snapshot(), runOf(app), options);
+	await serveFromSnapshot(await snapshotApp(app), runOf(app), options);
 }
 
 /**

@@ -5,7 +5,7 @@ description: Define commands in one file or split them into modules.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Create a CLI with `new Crust(name)`, define what it does with `.action()`, and call `.execute()` to run it.
+Define an application with `new Crust(name)` and `.action()`. Pass the definition to `execute(app)` to run it in the terminal.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/hello.ts
@@ -60,7 +60,7 @@ src/
 └── cli.ts
 ```
 
-Move a subcommand into its own file with `defineCommand()`, then attach it with `.add()`. Keep shared app setup in `app.ts` and the single `.execute()` call in `cli.ts`.
+Move a subcommand into its own file with `defineCommand()`, then attach it with `.add()`. Keep shared app setup in `app.ts` and the single `execute(app)` call in `cli.ts`.
 
 <Steps>
 <Step>
@@ -92,7 +92,7 @@ Set the CLI's name and description here, along with shared [Extensions](/docs/gu
   ../../../examples/guide/commands-split-files/cli.ts
 </include>
 
-Add your commands before calling `.execute()`.
+`.add()` returns a new definition. Pass that definition to `execute()` so the CLI includes the added commands.
 
 ```sh
 $ my-cli greet Ada
@@ -178,7 +178,7 @@ Exit codes:
 
 ## Run commands from code
 
-`.execute()` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, import `run` from `crustjs` and pass the app, a typed path and structured input instead.
+`execute(app)` is the terminal entry point: it parses argv, renders errors, and sets the exit code. From a script, server, or test, import `run` from `crustjs` and pass the app, a typed path and structured input instead.
 
 <include lang="ts" meta='title="src/script.ts"'>
   ../../../examples/guide/commands-split-files/script.ts
@@ -186,7 +186,7 @@ Exit codes:
 
 `run()` resolves to an outcome with captured `stdout` and `stderr`, plus `status` (`"completed"`, `"handled"`, or `"failed"`). Check `outcome.status` to handle failures (like above) or narrow before reading `outcome.result`.
 
-Unlike `.execute()`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runapp-path-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
+Unlike `execute(app)`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runapp-path-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
 
 ## Stream events
 

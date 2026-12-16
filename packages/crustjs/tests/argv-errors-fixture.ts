@@ -1,4 +1,4 @@
-import { Crust } from "../src/index.ts";
+import { execute, Crust } from "../src/index.ts";
 import { lineSink } from "./helpers.ts";
 
 // Shared by argv-runtime-parity.test.ts in-process (Node) and as a Bun subprocess.
@@ -19,14 +19,16 @@ export async function argvErrors(): Promise<Array<string>> {
 	try {
 		for (const argv of ARGVS) {
 			const lines: Array<string> = [];
-			await new Crust("cli")
-				.flags({
-					verbose: { type: "boolean", short: "v" },
-					count: { type: "number", short: "c" },
-					quiet: { type: "boolean" },
-				})
-				.action(() => {})
-				.execute({ argv, io: { stdout: { write() {} }, stderr: lineSink(lines) } });
+			await execute(
+				new Crust("cli")
+					.flags({
+						verbose: { type: "boolean", short: "v" },
+						count: { type: "number", short: "c" },
+						quiet: { type: "boolean" },
+					})
+					.action(() => {}),
+				{ argv, io: { stdout: { write() {} }, stderr: lineSink(lines) } },
+			);
 			errors.push(lines.join("\n"));
 		}
 	} finally {

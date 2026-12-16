@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const run = new Crust("run")
 	.args(
@@ -13,4 +13,4 @@ const run = new Crust("run")
 		stdout(`${args.task} in ${args.packages.join(", ")}: ${extra.join(" ")}`);
 	});
 
-await run.execute();
+await execute(run);

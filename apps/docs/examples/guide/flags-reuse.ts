@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineFlag } from "crustjs";
+import { execute, Crust, defineCommand, defineFlag } from "crustjs";
 
 // [!code highlight]
 const format = defineFlag({ type: "string", default: "json" });
@@ -9,4 +9,4 @@ const inspect = defineCommand("inspect", (command) =>
 	command.flags({ format }).action(({ flags, stdout }) => stdout(`inspect as ${flags.format}`)),
 );
 
-await new Crust("tools").add(print, inspect).execute();
+await execute(new Crust("tools").add(print, inspect));

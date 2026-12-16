@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 // User-defined aliases, such as ones read from a config file.
 const aliases = new Map([["co", ["pr", "checkout"]]]);
@@ -18,4 +18,4 @@ const gh = new Crust("gh").command("pr", (pr) =>
 	),
 );
 
-await gh.execute({ argv: expandAliases(process.argv.slice(2)) });
+await execute(gh, { argv: expandAliases(process.argv.slice(2)) });

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	.flags({
@@ -14,4 +14,4 @@ const serve = new Crust("serve")
 		);
 	});
 
-await serve.execute();
+await execute(serve);

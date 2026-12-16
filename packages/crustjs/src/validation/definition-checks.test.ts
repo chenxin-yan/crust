@@ -7,6 +7,7 @@ import type { ExtensionFlagDef, OwnedKeyRule } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
+import { snapshot } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
 import type { DefinitionErrorReason } from "../errors.ts";
@@ -89,10 +90,11 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	[
 		"flag-collision",
 		() =>
-			new Crust("cli")
-				.extend(ext("trace").flags({ trace: { type: "boolean" } }))
-				.add(defineCommand("child", (c) => action(c.flags({ trace: { type: "string" } }))))
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.extend(ext("trace").flags({ trace: { type: "boolean" } }))
+					.add(defineCommand("child", (c) => action(c.flags({ trace: { type: "string" } })))),
+			),
 	],
 	[
 		"flag-collision",
@@ -164,10 +166,11 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	[
 		"command-collision",
 		() =>
-			new Crust("cli")
-				.add(defineCommand("build", action))
-				.extend(ext("build").add(defineCommand("build", action)))
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.add(defineCommand("build", action))
+					.extend(ext("build").add(defineCommand("build", action))),
+			),
 	],
 	["invalid-sections", () => new Crust("cli", { sections: [{ title: " ", body: "x" }] })],
 	[
@@ -187,58 +190,64 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	[
 		"duplicate-section",
 		() =>
-			new Crust("cli", { sections: [{ title: "Notes", body: "x" }] })
-				.provide(
+			snapshot(
+				new Crust("cli", { sections: [{ title: "Notes", body: "x" }] }).provide(
 					defineContext("notes")
 						.sections({ title: "Notes", body: "y" })
 						.setup(() => 1)(),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"invalid-section-path",
 		() =>
-			new Crust("cli")
-				.extend(ext("docs").sections(() => [{ command: ["nope"], title: "T", body: "B" }]))
-				.snapshot(),
+			snapshot(
+				new Crust("cli").extend(
+					ext("docs").sections(() => [{ command: ["nope"], title: "T", body: "B" }]),
+				),
+			),
 	],
 	[
 		"duplicate-renderer",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					ext("a").renderer(() => undefined),
 					ext("b").renderer(() => undefined),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"duplicate-no-action",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					ext("a").noAction(() => {}),
 					ext("b").noAction(() => {}),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"flag-shape-mismatch",
 		() =>
-			new Crust("cli")
-				.flags({ config: { type: "string", short: "c" } })
-				.command("cp", (c) => c.flags({ copy: { type: "boolean", short: "c" } }).action(() => {}))
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.flags({ config: { type: "string", short: "c" } })
+					.command("cp", (c) =>
+						c.flags({ copy: { type: "boolean", short: "c" } }).action(() => {}),
+					),
+			),
 	],
 	[
 		"flag-shape-mismatch",
 		() =>
-			new Crust("cli")
-				.flags({ verbose: { type: "boolean" } })
-				.command("db", (c) =>
-					c.command("migrate", (m) => m.flags({ verbose: { type: "number" } }).action(() => {})),
-				)
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.flags({ verbose: { type: "boolean" } })
+					.command("db", (c) =>
+						c.command("migrate", (m) => m.flags({ verbose: { type: "number" } }).action(() => {})),
+					),
+			),
 	],
 	["empty-id", () => ext("")],
 	["empty-id", () => ext(" x")],
@@ -246,106 +255,113 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	[
 		"foreign-command-builder",
 		() =>
-			new Crust("cli")
-				.add(defineCommand("first", (c) => (captured = c)))
-				.add(
-					defineCommand("second", () => defined(captured, "the builder the first recipe captured")),
-				)
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.add(defineCommand("first", (c) => (captured = c)))
+					.add(
+						defineCommand("second", () =>
+							defined(captured, "the builder the first recipe captured"),
+						),
+					),
+			),
 	],
-	["unowned-key", () => new Crust("cli").flags({ a: hinted }).snapshot()],
-	["unowned-key", () => new Crust("cli").args({ name: "a", ...hinted }).snapshot()],
+	["unowned-key", () => snapshot(new Crust("cli").flags({ a: hinted }))],
+	["unowned-key", () => snapshot(new Crust("cli").args({ name: "a", ...hinted }))],
 	[
 		"unowned-key",
 		() =>
-			new Crust("cli")
-				.flags({ a: { type: "exclusive", flags: { b: hinted } } })
-				.extend(ext("other").owns(...extraKeys("other")))
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.flags({ a: { type: "exclusive", flags: { b: hinted } } })
+					.extend(ext("other").owns(...extraKeys("other"))),
+			),
 	],
 	[
 		"unowned-key",
-		() => new Crust("cli").command("deploy", extraValues({ hint: "x" }), action).snapshot(),
+		() => snapshot(new Crust("cli").command("deploy", extraValues({ hint: "x" }), action)),
 	],
 	// An own `__proto__` key stays a key on the root, as on any other command.
-	["unowned-key", () => new Crust("cli", JSON.parse('{"__proto__":{}}')).snapshot()],
+	["unowned-key", () => snapshot(new Crust("cli", JSON.parse('{"__proto__":{}}')))],
 	[
 		"unowned-key",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					ext("tool").add(defineCommand("serve", (c) => c.flags({ a: hinted }).action(() => {}))),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"unowned-key",
 		() =>
-			new Crust("cli")
-				.extend(ext("cmd-only").owns({ commands: ownedSurface({ hint: true }) }))
-				.flags({ a: hinted })
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.extend(ext("cmd-only").owns({ commands: ownedSurface({ hint: true }) }))
+					.flags({ a: hinted }),
+			),
 	],
 	[
 		"unowned-key",
 		() =>
-			new Crust("cli")
-				.extend(ext("flag-only").owns({ flags: ownedSurface({ hint: true }) }))
-				.args({ name: "a", ...hinted })
-				.snapshot(),
+			snapshot(
+				new Crust("cli")
+					.extend(ext("flag-only").owns({ flags: ownedSurface({ hint: true }) }))
+					.args({ name: "a", ...hinted }),
+			),
 	],
 	[
 		"duplicate-owner",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					ext("first").owns({ flags: ownedSurface({ hint: true }) }),
 					ext("second").owns({ flags: ownedSurface({ hint: true }) }),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"duplicate-owner",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					ext("first").owns({ flags: ownedSurface({ hint: { shared: true } }) }),
 					ext("second").owns({ flags: ownedSurface({ hint: true }) }),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"duplicate-owner",
 		() =>
-			new Crust("cli")
-				.extend(
+			snapshot(
+				new Crust("cli").extend(
 					// Shared, then exclusive: the exclusive claim holds whatever the order.
 					ext("first")
 						.owns({ flags: ownedSurface({ hint: { shared: true } }) })
 						.owns({ flags: ownedSurface({ hint: true }) }),
 					ext("second").owns({ flags: ownedSurface({ hint: { shared: true } }) }),
-				)
-				.snapshot(),
+				),
+			),
 	],
 	[
 		"invalid-owned-key",
 		() =>
-			new Crust("cli")
-				.extend(
-					ext("checked").owns({
-						flags: ownedSurface({
-							hint: ({ name }: { name: string }) => {
-								throw new CrustError("DEFINITION", `bad hint on --${name}`, {
-									subject: "flag",
-									name,
-									reason: "invalid-owned-key",
-								});
-							},
+			snapshot(
+				new Crust("cli")
+					.extend(
+						ext("checked").owns({
+							flags: ownedSurface({
+								hint: ({ name }: { name: string }) => {
+									throw new CrustError("DEFINITION", `bad hint on --${name}`, {
+										subject: "flag",
+										name,
+										reason: "invalid-owned-key",
+									});
+								},
+							}),
 						}),
-					}),
-				)
-				.flags({ a: hinted })
-				.snapshot(),
+					)
+					.flags({ a: hinted }),
+			),
 	],
 	["reserved-name", () => ext("bad").owns({ flags: ownedSurface({ toJSON: true }) })],
 	["factory-id-mismatch", () => ext("a").factory(() => ext("b"))()],
@@ -375,7 +391,7 @@ describe("definition checks", () => {
 		const app = new Crust("cli")
 			.flags({ rocket: { type: "string", short: "🚀" } })
 			.command("c", (c) => c.flags({ r: { type: "boolean", short: "🚀" } }).action(() => {}));
-		await expect(app.snapshot()).rejects.toThrow(/^Flag "-🚀" takes no value on command "cli c"/);
+		await expect(snapshot(app)).rejects.toThrow(/^Flag "-🚀" takes no value on command "cli c"/);
 	});
 
 	it("allows the same key name on different surfaces and shared co-owners on the same surface", async () => {
@@ -409,7 +425,7 @@ describe("definition checks", () => {
 				scope: { type: "exclusive", flags: { member: hinted } },
 			})
 			.command("deploy", extraValues({ hint: "x" }), action);
-		await expect(app.snapshot()).resolves.toBeDefined();
+		await expect(snapshot(app)).resolves.toBeDefined();
 		expect(calls).toEqual(["a:plain:", "b:plain:", "a:member:scope", "b:member:scope"]);
 	});
 
@@ -430,7 +446,7 @@ it("accepts a key an installed Extension owns", async () => {
 		.args({ name: "b", ...hinted })
 		.command("deploy", extraValues({ hint: "x" }), action)
 		.extend(owner);
-	await expect(app.snapshot()).resolves.toBeDefined();
+	await expect(snapshot(app)).resolves.toBeDefined();
 });
 
 describe("rules TypeScript owns", () => {

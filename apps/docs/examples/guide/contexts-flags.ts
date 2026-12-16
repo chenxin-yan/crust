@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "crustjs";
+import { execute, Crust, defineCommand, defineContext } from "crustjs";
 
 const api = defineContext("api")
 	.flags({ "api-url": { type: "string", default: "https://api.example.com" } }) // [!code highlight]
@@ -27,4 +27,4 @@ const app = new Crust("app")
 		}),
 	);
 
-await app.execute();
+await execute(app);

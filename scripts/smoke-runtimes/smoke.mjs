@@ -13,7 +13,7 @@ import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { createStore } from "@crustjs/store";
 import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { defineConfig } from "crustjs/config";
 import { defineEnv } from "crustjs/env";
@@ -134,21 +134,22 @@ assert.equal(machine.stdout, JSON.stringify(rows) + "\n");
 assert.equal(machine.stderr, "info   Loaded users  count: 1\n");
 
 const ambientErrors = [];
-await new Crust("ambient-dist")
-	.action(async () => {
+await execute(
+	new Crust("ambient-dist").action(async () => {
 		await spinner({
 			message: "Dist bridge",
 			task: async () => undefined,
 			theme: { success: (text) => text, message: (text) => text },
 		});
-	})
-	.execute({
+	}),
+	{
 		argv: [],
 		io: {
 			stdout: { write() {} },
 			stderr: { write: (chunk) => ambientErrors.push(String(chunk).replace(/\n$/, "")) },
 		},
-	});
+	},
+);
 assert.deepEqual(ambientErrors, ["✓ Dist bridge"]);
 
 if (!canPrompt()) {

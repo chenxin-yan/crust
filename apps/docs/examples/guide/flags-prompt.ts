@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { prompts } from "crustjs/extensions/prompts";
 
 const create = new Crust("create")
@@ -16,4 +16,4 @@ const create = new Crust("create")
 	})
 	.action(({ args, flags, stdout }) => stdout(`created ${args.name} from ${flags.template}`));
 
-await create.execute();
+await execute(create);

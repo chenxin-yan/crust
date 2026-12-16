@@ -10,7 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined, jsonObject } from "../../tests/openapi/helpers.ts";
 import { didYouMean, help, json } from "../extensions/index.ts";
-import { run as runApp, Crust, defineCommand, defineContext, defineExtension } from "../index.ts";
+import {
+	snapshot as snapshotApp,
+	run as runApp,
+	Crust,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
@@ -368,7 +375,7 @@ describe("spec data files", () => {
 		const builtApi = chained();
 		const builtApp = appOf(builtApi);
 
-		expect(await builtApp.snapshot()).toEqual(await sourceApp.snapshot());
+		expect(await snapshotApp(builtApp)).toEqual(await snapshotApp(sourceApp));
 		expect(await captureExecute(builtApp, ["api", "--list"])).toEqual(sourceList);
 	});
 
@@ -376,7 +383,7 @@ describe("spec data files", () => {
 		const tiers = defineExtension("tiers").owns("tier");
 		const appWith = () => appOf(tiered()).extend(tiers);
 		const tierOf = async (app: ReturnType<typeof appWith>) => {
-			const { subCommands } = await app.snapshot();
+			const { subCommands } = await snapshotApp(app);
 			return [
 				subCommands.health?.meta.tier,
 				subCommands.users?.subCommands["list-users"]?.meta.tier,
@@ -450,7 +457,7 @@ describe("spec data files", () => {
 				const result = await captureExecute(app, argv);
 				expect({ argv, ...result }).toMatchObject({ argv, exitCode: 0 });
 			}
-			return { calls, snapshot: await app.snapshot() };
+			return { calls, snapshot: await snapshotApp(app) };
 		};
 		const source = await sent();
 		await ship(appOf(plain()));
@@ -460,9 +467,9 @@ describe("spec data files", () => {
 	});
 
 	it("give a built CLI the output schemas of the chain, also one that $refs what no operation does", async () => {
-		const source = await appOf(withSchemas()).snapshot();
+		const source = await snapshotApp(appOf(withSchemas()));
 		await ship(appOf(withSchemas()));
-		const builtSnapshot = await appOf(withSchemas()).snapshot();
+		const builtSnapshot = await snapshotApp(appOf(withSchemas()));
 
 		expect(builtSnapshot).toEqual(source);
 		expect(

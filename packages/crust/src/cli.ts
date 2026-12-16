@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+import { execute } from "crustjs";
+
 import { crustBase } from "./app.ts";
 import { buildCommand } from "./commands/build.ts";
 import { publishCommand } from "./commands/publish.ts";
@@ -16,4 +18,4 @@ import { publishCommand } from "./commands/publish.ts";
  */
 const crustApp = crustBase.add(buildCommand, publishCommand);
 
-await crustApp.execute();
+await execute(crustApp);

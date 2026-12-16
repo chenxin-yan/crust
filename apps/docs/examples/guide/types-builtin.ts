@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const wait = new Crust("wait")
 	// [!code highlight]
@@ -9,4 +9,4 @@ const wait = new Crust("wait")
 		stdout(`waiting ${seconds * 1000}ms`);
 	});
 
-await wait.execute();
+await execute(wait);

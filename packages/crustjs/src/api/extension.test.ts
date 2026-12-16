@@ -3,7 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { extraKeys, lineSink, unwrap } from "../../tests/helpers.ts";
 import { run } from "../command/run-invocation.ts";
-import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
+import {
+	snapshot as snapshotApp,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 
 describe("defineExtension", () => {
@@ -18,9 +25,9 @@ describe("defineExtension", () => {
 		const extension = help();
 		expect(extension.id).toBe(HELP);
 		expect(Object.isFrozen(extension)).toBe(true);
-		const snapshot = await new Crust("app").extend(extension).snapshot();
+		const snapshot = await snapshotApp(new Crust("app").extend(extension));
 		expect(snapshot.flags.verbose?.default).toBe(false);
-		const verbose = await new Crust("app").extend(help({ verbose: true })).snapshot();
+		const verbose = await snapshotApp(new Crust("app").extend(help({ verbose: true })));
 		expect(verbose.flags.verbose?.default).toBe(true);
 		type _args = Expect<
 			Equal<Parameters<typeof help>, [options?: { readonly verbose?: boolean } | undefined]>
@@ -46,7 +53,7 @@ describe("defineExtension", () => {
 				{ title: "Notes", body: "help", except: [handle] },
 			],
 		});
-		const sections = (await app.snapshot()).meta.sections;
+		const sections = (await snapshotApp(app)).meta.sections;
 		expect(sections?.[0]?.only).toEqual([HELP]);
 		expect(sections?.[1]?.except).toEqual([HELP]);
 	});
@@ -61,14 +68,14 @@ describe("defineExtension", () => {
 		for (const handle of [empty, used, flagged]) {
 			expect(Object.isFrozen(handle)).toBe(true);
 		}
-		expect((await new Crust("app").extend(empty).snapshot()).flags).toEqual({});
+		expect((await snapshotApp(new Crust("app").extend(empty))).flags).toEqual({});
 		// @ts-expect-error -- `used` demands logger, which nothing provides
-		await expect(new Crust("app").extend(used).snapshot()).rejects.toThrow(
+		await expect(snapshotApp(new Crust("app").extend(used))).rejects.toThrow(
 			'No provider for Context "logger"',
 		);
 		const provided = new Crust("app").provide(logger());
-		expect((await provided.extend(used).snapshot()).flags).toEqual({});
-		expect(Object.keys((await provided.extend(flagged).snapshot()).flags)).toEqual(["trace"]);
+		expect((await snapshotApp(provided.extend(used))).flags).toEqual({});
+		expect(Object.keys((await snapshotApp(provided.extend(flagged))).flags)).toEqual(["trace"]);
 	});
 
 	it("appends repeated collection calls in order", async () => {
@@ -88,7 +95,7 @@ describe("defineExtension", () => {
 			.add(second)
 			.preRun(({ ctx }) => void seen.push(Object.keys(ctx)));
 		const app = new Crust("app").extend(extension).action(() => {});
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(Object.keys(snapshot.flags)).toEqual(["one", "two"]);
 		expect(Object.keys(snapshot.subCommands)).toEqual(["first", "second"]);
 		await unwrap(run(app, []));
@@ -186,7 +193,7 @@ describe("defineExtension", () => {
 		const derived = original.preRun(() => {});
 		const factory = original.factory((extension) => extension.postRun(() => {}));
 		for (const extension of [original, derived, factory()]) {
-			const snapshot = await new Crust("app").extend(extension).snapshot();
+			const snapshot = await snapshotApp(new Crust("app").extend(extension));
 			expect(snapshot.flags.port?.default).toBe(1);
 			expect(snapshot.flags.port?.aliases).toEqual(["p"]);
 		}
@@ -303,7 +310,7 @@ describe("Extension Context declarations", () => {
 		expect(seen).toEqual(["app logger"]);
 		// @ts-expect-error A consumed Context still needs an application provider.
 		const missing = new Crust("app").extend(consumer);
-		await expect(missing.snapshot()).rejects.toThrow('No provider for Context "logger"');
+		await expect(snapshotApp(missing)).rejects.toThrow('No provider for Context "logger"');
 	});
 
 	it("a hook's ctx enumerates only the Contexts its Extension names, not what those use", async () => {

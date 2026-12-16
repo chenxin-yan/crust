@@ -58,11 +58,12 @@ The [root barrel](https://github.com/chenxin-yan/crust/blob/main/packages/crustj
 Use the package root to write and run commands. Use `crustjs/tooling` to build integrations that inspect commands, through Command Snapshots, documentation trees, [section filtering](/docs/guide/extensions#section-consumers) and formatting, or that reuse Core's conversion rules. It moves in lockstep with first-party tooling.
 
 ```ts
+import { snapshot } from "crustjs";
 import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
 
-const snapshot = await app.snapshot();
-const documentation = buildCommandDocumentation(snapshot);
-const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+const root = await snapshot(app);
+const documentation = buildCommandDocumentation(root);
+const visible = visibleSectionsFor(root, "acme:web-docs");
 ```
 
 Each documentation entry exposes its underlying Command Snapshot as `snapshot`, and each documented flag sets `repeatable: true` for `multiple` and `count` flags. Use `listedChildren()` when you only need a command's child names and metadata without building full child documentation.
@@ -86,7 +87,7 @@ Each documentation entry exposes its underlying Command Snapshot as `snapshot`, 
 | `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
 | `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
 
-Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the first app to call `.execute()` in a validated Bun runtime package whose hooks wrote files, not every app in the bundle with the same name. Keep that entry and its definitions stable across build and launch. Source runs, Node targets, binaries, builds with bundler plugins or `--no-validate`, and other apps return `undefined`.
+Use `builtEntryName(context)` with the original action context when reading files your Extension's [build hook](/docs/modules/crust#extension-artifacts) generated. It identifies the first app passed to `execute()` in a validated Bun runtime package whose hooks wrote files, not every app in the bundle with the same name. Keep that entry and its definitions stable across build and launch. Source runs, Node targets, binaries, builds with bundler plugins or `--no-validate`, and other apps return `undefined`.
 
 The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) is the full export list.
 

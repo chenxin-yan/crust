@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { definingOf } from "./api/context.ts";
 import { defineExtension } from "./api/extension.ts";
 import { defineCommand, Crust } from "./command/crust.ts";
+import { snapshot as snapshotApp } from "./command/invocation.ts";
 import { normalizeSection, sectionsFor, visibleSectionsFor } from "./sections.ts";
 
 const agentDocs = "agent-docs";
@@ -97,7 +98,7 @@ describe("visibleSectionsFor", () => {
 				),
 			);
 
-		const groups = visibleSectionsFor(await app.snapshot(), terminal);
+		const groups = visibleSectionsFor(await snapshotApp(app), terminal);
 
 		expect(groups.map(({ path }) => path)).toEqual([[], ["alpha"], ["branch", "leaf"], ["zeta"]]);
 		expect(groups.map(({ sections }) => sections.map(({ title }) => title))).toEqual([
@@ -126,7 +127,7 @@ describe("visibleSectionsFor", () => {
 			},
 			(command) => command.action(() => {}),
 		);
-		const snapshot = await new Crust("my-cli").add(deploy).extend(webDocs).snapshot();
+		const snapshot = await snapshotApp(new Crust("my-cli").add(deploy).extend(webDocs));
 
 		expect(await definingOf(webDocs).build?.({ snapshot })).toEqual([
 			{ path: "deploy/docs.md", content: "Safety\nScreenshots" },

@@ -61,4 +61,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 Typed [`run()`](/docs/api/crust#runapp-path-input-options) takes the same `stdin` option: `run(app, ["sort"], {}, { stdin: "b\na\n" })`.
 
-To pass your own streams, give `execute({ io })` an `stdin` async iterable and `stdout` and `stderr` objects with a `write(chunk)` method, and optional `isTTY` and `columns`. See [`ExecuteOptions`](/docs/api/types#executeoptions).
+To pass your own streams, give `execute(app, { io })` a `stdin` async iterable and `stdout` and `stderr` objects with a `write(chunk)` method, and optional `isTTY` and `columns`. See [`ExecuteOptions`](/docs/api/types#executeoptions).

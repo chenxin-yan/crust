@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const publish = new Crust("publish")
 	.flags({
@@ -14,4 +14,4 @@ const publish = new Crust("publish")
 		stdout(`publishing to ${flags.registry} tags=${flags.tag?.join(",") ?? "undefined"}`);
 	});
 
-await publish.execute();
+await execute(publish);

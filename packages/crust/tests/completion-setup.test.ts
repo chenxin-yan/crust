@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Crust } from "crustjs";
+import { snapshot, Crust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { renderCommandIndex } from "crustjs/extensions";
 import { renderManPageMdoc } from "crustjs/man";
@@ -10,10 +10,11 @@ import { writeSkillsFromSnapshot } from "crustjs/skills";
 import { expect, it } from "vite-plus/test";
 
 it("shows completion()'s Setup lines as written in a man page, a generated skill and --llms", async () => {
-	const root = await new Crust("mycli", { description: "My CLI", version: "1.0.0" })
-		.extend(completion())
-		.action(() => {})
-		.snapshot();
+	const root = await snapshot(
+		new Crust("mycli", { description: "My CLI", version: "1.0.0" })
+			.extend(completion())
+			.action(() => {}),
+	);
 	const lines = "# bash, in ~/.bashrc\nsource <(mycli completion bash)\n";
 	const dir = mkdtempSync(join(tmpdir(), "crust-completion-setup-"));
 	try {

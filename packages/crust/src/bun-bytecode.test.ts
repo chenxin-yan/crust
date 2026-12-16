@@ -60,7 +60,7 @@ const runtimeBuns = (): Array<string> => {
  * An app with a top-level await, a lazily loaded command module, and a `where` command naming the
  * bundle form it runs in (from its stack), which no other command prints.
  */
-const APP = `import { Crust, defineCommand } from "crustjs";
+const APP = `import { Crust, execute, defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 import { greet } from "./greet.ts";
 import virtual from "./answer.ts";
@@ -70,7 +70,7 @@ const strict = (function () { return this === undefined; })();
 const where = defineCommand("where", { description: "Where" }, (c) => c.action(({ stdout }) => stdout(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js")));
 const facts = defineCommand("facts", { description: "Facts" }, (c) => c.action(({ stdout }) => stdout(JSON.stringify({ strict, virtual, helperMain, url: import.meta.url.endsWith("/bin/pre.js"), dir: import.meta.dir.endsWith("/bin"), marker: typeof __CRUST_BUILT__ !== "undefined" }))));
 const fail = defineCommand("fail", { description: "Fail" }, (c) => c.action(() => { throw new Error("failed on purpose"); }));
-await new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail).execute();
+await execute(new Crust("pre", { description: "Bytecode test" }).extend(help(), version("1.2.3")).add(greet).add(where).add(facts).add(fail));
 `;
 const GREET = `import { defineCommand } from "crustjs";
 export const greet = defineCommand("greet", { description: "Greet" }, (c) => c.flags({ name: { type: "string", default: "anon", description: "Name" } }).action(({ flags, stdout }) => stdout(flags.name)));

@@ -912,12 +912,12 @@ describe("build", () => {
 		async () => {
 			writeProject(
 				{ name: "nested-cli", crust: { runtime: "node", artifact: "package" } },
-				`import { Crust, defineExtension, run } from ${JSON.stringify(corePath)};
-await new Crust("nested-cli").action(async ({ stdout }) => {
+				`import { Crust, execute, defineExtension, run } from ${JSON.stringify(corePath)};
+await execute(new Crust("nested-cli").action(async ({ stdout }) => {
 	const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
 	const inner = new Crust("inner").extend(guard).action(() => stdout("unexpected"));
 	stdout((await run(inner, [])).status);
-}).execute();`,
+}));`,
 			);
 			await build({ cwd: tmpDir, validate: true });
 			const bin = join(stageDir, "root", "bin", "nested-cli.js");
@@ -1761,11 +1761,11 @@ describe("buildCommand", () => {
 			);
 			writeFileSync(
 				join(tmpDir, "src", "cli.ts"),
-				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};\n` +
+				`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
 					`const artifact = defineExtension("artifact").build(() => ["artifact.txt", "second.txt", "third.txt", "fourth.txt"].map((path) => ({ path, content: "built" })));\n` +
 					`const empty = defineExtension("empty-extension").build(() => []);\n` +
 					`const doc = defineExtension("doc").build(() => [{ path: "doc.txt", content: "built" }]);\n` +
-					`await new Crust("artifact-cli").extend(artifact, empty, doc).command("show", {}, (c) => c.action(() => {})).execute();\n`,
+					`await execute(new Crust("artifact-cli").extend(artifact, empty, doc).command("show", {}, (c) => c.action(() => {})));\n`,
 			);
 
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
@@ -1825,9 +1825,9 @@ describe("buildCommand", () => {
 		const writeEntry = (file: string, name: string, files: Record<string, string>) =>
 			writeFileSync(
 				join(tmpDir, "src", file),
-				`import { Crust, defineExtension } from ${JSON.stringify(corePath)};\n` +
+				`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
 					`const hook = defineExtension("hook").build(() => Object.entries(${JSON.stringify(files)}).map(([path, content]) => ({ path, content })));\n` +
-					`await new Crust(${JSON.stringify(name)}).extend(hook).action(() => {}).execute();\n`,
+					`await execute(new Crust(${JSON.stringify(name)}).extend(hook).action(() => {}));\n`,
 			);
 
 		beforeAll(() => {

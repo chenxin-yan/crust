@@ -1,6 +1,6 @@
 //#region quick-example
 import { handler, layer, service } from "@crustjs/effect";
-import { Crust, defineContext } from "crustjs";
+import { execute, Crust, defineContext } from "crustjs";
 import { Context, Effect, Layer } from "effect";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => Promise<string> }>()(
@@ -34,7 +34,7 @@ const app = new Crust("app")
 		}),
 	);
 
-await app.execute();
+await execute(app);
 //#endregion
 
 //#region handler

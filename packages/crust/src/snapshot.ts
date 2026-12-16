@@ -189,7 +189,7 @@ export async function buildEntrypoint(
 		} catch (error) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				throw new Error(
-					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await app.execute() and uses a compatible crustjs version.`,
+					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await execute(app) and uses a compatible crustjs version.`,
 					{ cause: error },
 				);
 			}

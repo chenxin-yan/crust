@@ -1,5 +1,5 @@
 import { parseJsonText } from "@crustjs/utils/json";
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -21,7 +21,7 @@ const app = new Crust("demo", { version: "2.0.0" })
 async function capture(argv: Array<string>) {
 	const stdout: Array<string> = [];
 	const stderr: Array<string> = [];
-	const exitCode = await app.execute({
+	const exitCode = await execute(app, {
 		argv,
 		io: {
 			stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
@@ -55,7 +55,7 @@ describe("mcp", () => {
 		const withJson = new Crust("demo").extend(json(), mcp());
 		let stdout = "";
 		let stderr = "";
-		const exitCode = await withJson.execute({
+		const exitCode = await execute(withJson, {
 			argv: ["mcp", "config", "--client", "vscode", "--json"],
 			io: {
 				stdout: { write: (chunk) => void (stdout += String(chunk)) },
@@ -80,7 +80,7 @@ describe("mcp", () => {
 		const stdout: Array<string> = [];
 		const stderr: Array<string> = [];
 		expect(
-			await custom.execute({
+			await execute(custom, {
 				argv: ["mcp", "config"],
 				io: {
 					stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },

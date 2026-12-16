@@ -11,29 +11,27 @@ import { ensureDist } from "./helpers.ts";
 
 const corePkg = resolve(import.meta.dirname, "..");
 
-const ENTRY_SOURCE = `import { Crust } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
-await new Crust("marker-cli").action(({ stdout }) => stdout("action ran")).execute();
+const ENTRY_SOURCE = `import { Crust, execute } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+await execute(new Crust("marker-cli").action(({ stdout }) => stdout("action ran")));
 `;
 
 // A program that defines a Context, and so needs the resolver the first entry is bundled without.
-const CONTEXT_ENTRY_SOURCE = `import { Crust, defineContext } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const CONTEXT_ENTRY_SOURCE = `import { Crust, execute, defineContext } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const greeting = defineContext("greeting").setup(() => "from a Context");
-await new Crust("context-cli")
+await execute(new Crust("context-cli")
 	.provide(greeting())
 	.command("greet", (greet) =>
 		greet.use(greeting).action(async ({ ctx, stdout }) => stdout(await ctx.greeting)),
-	)
-	.execute();
+	));
 `;
 
 // A program that defines an Extension, whose builder has definition checks of its own.
-const EXTENSION_ENTRY_SOURCE = `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
-await new Crust("extension-cli")
+const EXTENSION_ENTRY_SOURCE = `import { Crust, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+await execute(new Crust("extension-cli")
 	.extend(defineExtension("tagger").owns("tag")
 		.flags({ tag: { type: "string", required: true } })
 		.preRun(({ flags, stdout }) => stdout(flags.tag)))
-	.action(({ stdout }) => stdout("action ran"))
-	.execute();
+	.action(({ stdout }) => stdout("action ran")));
 `;
 
 // A program that reads only the error class: nothing a command needs may come with it.
@@ -66,6 +64,20 @@ describe("a bundle that imports only CrustError", () => {
 	});
 });
 
+describe("programmatic consumers without a terminal entry", () => {
+	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
+	it.each(["run(app, [])", "snapshot(app)"])("drops terminal execution for %s", (call) => {
+		bundleBudget({
+			name: call,
+			source: `import { Crust, run, snapshot } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const app = new Crust("tool").action(() => 42);
+console.log(await ${call});`,
+			target: "node",
+			absent: ["Interrupted by SIGINT.", "build-report.json"],
+		});
+	});
+});
+
 describe("finished Bun/Node bundle with the build marker", () => {
 	it("compiles out the snapshot protocol and dispatches the action", () => {
 		const { path } = bundleBudget({
@@ -93,11 +105,10 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	it("rejects a command whose required Extension was not installed at runtime", () => {
 		const { path } = bundleBudget({
 			name: "marked-missing-extension",
-			source: `import { Crust, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			source: `import { Crust, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
-await new Crust("cli")
-	.command("child", (cmd) => cmd.use(guard).action(({ stdout }) => stdout("unexpected")))
-	.execute({ argv: ["child"] });`,
+await execute(new Crust("cli")
+	.command("child", (cmd) => cmd.use(guard).action(({ stdout }) => stdout("unexpected"))), { argv: ["child"] });`,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
 		});

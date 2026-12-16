@@ -14,7 +14,7 @@ npm install crustjs
 
 <include lang="ts">../../../examples/modules/testing.ts#execute</include>
 
-`captureExecute()` runs `argv` through `execute()` in-process and resolves to `stdout`, `stderr`, and `exitCode`, leaving `process.exitCode` as it was. Use it for parser errors, rendered failures, Extension `onError` output, and exit codes. `app` is anything with Crust's `execute()` method (`ExecutableApp`).
+`captureExecute()` runs `argv` through `execute()` in-process and resolves to `stdout`, `stderr`, and `exitCode`, leaving `process.exitCode` as it was. Use it for parser errors, rendered failures, Extension `onError` output, and exit codes. Pass the same application definition you would pass to `execute(app)`.
 
 `stdout` and `stderr` hold exactly what was written, decoded as UTF-8: `stdout(text)` writes `text` and a newline, so a one-line error compares as `"Error: …\n"`.
 

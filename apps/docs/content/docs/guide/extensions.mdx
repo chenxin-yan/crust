@@ -100,14 +100,15 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { hints } from "acme-hints";
 
-await new Crust("deploy")
+const app = new Crust("deploy")
   .extend(hints())
   .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`))
-  .execute();
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
+
+await execute(app);
 ```
 
 ```sh

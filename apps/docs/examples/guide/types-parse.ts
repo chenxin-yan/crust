@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const parseDuration = (raw: string): number => {
 	const match = /^(\d+)(ms|s)$/.exec(raw);
@@ -18,4 +18,4 @@ const deploy = new Crust("deploy")
 		stdout(`timeout: ${timeout ?? 5000}ms`);
 	});
 
-await deploy.execute();
+await execute(deploy);

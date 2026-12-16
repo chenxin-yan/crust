@@ -1,7 +1,7 @@
 // @types: node
 import { stat } from "node:fs/promises";
 
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { json } from "crustjs/extensions";
 
 const app = new Crust("size")
@@ -14,4 +14,4 @@ const app = new Crust("size")
 	})
 	.print(({ bytes }) => `${bytes} bytes`);
 
-await app.execute();
+await execute(app);

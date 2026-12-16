@@ -1,5 +1,5 @@
 //#region quick-example
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";
 
 export const config = defineConfig({
@@ -35,7 +35,7 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 
 export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
 
-await app.execute();
+await execute(app);
 //#endregion
 
 import { defineExtension } from "crustjs";

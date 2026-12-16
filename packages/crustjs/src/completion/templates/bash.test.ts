@@ -9,7 +9,7 @@ import {
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
 import { defined } from "../../../tests/completion/helpers.ts";
-import { Crust, defineCommand } from "../../index.ts";
+import { snapshot, Crust, defineCommand } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { renderBash } from "./bash.ts";
@@ -370,7 +370,7 @@ describe("renderBash · one-character alias spellings", () => {
 					serve.add(defineCommand("start", (start) => start.action(() => {}))),
 				),
 			);
-		const spec = walkCommand(await app.snapshot());
+		const spec = walkCommand(await snapshot(app));
 		tmpDir = await mkdtemp(join(tmpdir(), "bash-one-char-"));
 		scriptPath = join(tmpDir, "mycli-completion.bash");
 		await writeFile(scriptPath, renderBash(spec, "mycli", "1.0.0"), "utf8");

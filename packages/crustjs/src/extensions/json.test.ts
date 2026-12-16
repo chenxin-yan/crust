@@ -3,7 +3,16 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import { run, Crust, CrustError, defineContext, defineExtension, errorDetails } from "../index.ts";
+import {
+	execute,
+	snapshot,
+	run,
+	Crust,
+	CrustError,
+	defineContext,
+	defineExtension,
+	errorDetails,
+} from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
@@ -66,7 +75,7 @@ async function executeWithSignal(app: AnyCrust, argv: Array<string>, signal: Abo
 	const stderr: Array<string> = [];
 	const previous = process.exitCode;
 	try {
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv,
 			io: {
 				stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
@@ -250,9 +259,9 @@ describe("json", () => {
 	);
 
 	it("prints an unknown-command error's details through their own toJSON()", async () => {
-		const parent = await new Crust("app")
-			.command("deploy", (cmd) => cmd.action(() => {}))
-			.snapshot();
+		const parent = await snapshot(
+			new Crust("app").command("deploy", (cmd) => cmd.action(() => {})),
+		);
 		// Details that redact their input when serialized: Core hands them on as they were given.
 		class RedactedDetails {
 			readonly input = "secret-input";
@@ -646,9 +655,9 @@ describe("json", () => {
 				},
 			};
 
-			await app.execute({ argv: ["--json"], io });
+			await execute(app, { argv: ["--json"], io });
 			expect(log.splice(0)).toEqual(["stderr:first", "stderr:live", "resumed", '{"ok":true}']);
-			await app.execute({ argv: ["--json", "--empty"], io });
+			await execute(app, { argv: ["--json", "--empty"], io });
 			expect(log).toEqual(["stderr:first", "stderr:live", "resumed"]);
 		});
 
@@ -678,7 +687,7 @@ describe("json", () => {
 			const stderr: Array<string> = [];
 			const previous = process.exitCode;
 			try {
-				await app.execute({
+				await execute(app, {
 					argv: ["--json"],
 					io: {
 						stdout: {
@@ -877,7 +886,7 @@ describe("json", () => {
 				return 2;
 			});
 
-			await app.execute({
+			await execute(app, {
 				argv: ["--json"],
 				io: {
 					stdout: { write: (chunk) => void log.push(String(chunk).replace(/\n$/, "")) },

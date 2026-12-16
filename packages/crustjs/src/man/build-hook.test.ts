@@ -15,9 +15,9 @@ it("leaves the page renderer out of a Crust-built bundle", () => {
 		const entry = join(dir, "cli.ts");
 		writeFileSync(
 			entry,
-			`import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
+			`import { Crust, execute } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
 import { man } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs/man")))};
-await new Crust("demo").extend(man()).action(({ stdout }) => stdout("ran")).execute();
+await execute(new Crust("demo").extend(man()).action(({ stdout }) => stdout("ran")));
 `,
 		);
 		const bundles = [[], ["--define", "__CRUST_BUILT__=true"]].map((define, index) => {

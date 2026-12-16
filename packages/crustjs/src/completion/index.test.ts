@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/completion/helpers.ts";
 import { help, json } from "../extensions/index.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, execute, run, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import {
 	completion,
@@ -79,7 +79,7 @@ describe("completion", () => {
 		);
 		// Literal, so a man page and generated skills keep the lines apart instead of reflowing them.
 		const command = defined(
-			(await app.snapshot()).subCommands["shell-completion"],
+			(await snapshotApp(app)).subCommands["shell-completion"],
 			"the shell-completion command",
 		);
 		const [section] = command.meta.sections ?? [];
@@ -144,11 +144,11 @@ describe("completion", () => {
 				await link(hardLinked, join(outputDir, "mycli"));
 
 				const app = buildCli();
-				await app.execute({ argv: ["completion", "fish", "--output-dir", outputDir] });
+				await execute(app, { argv: ["completion", "fish", "--output-dir", outputDir] });
 
 				expect(await readFile(symlinked, "utf8")).toBe("keep");
 				expect(await readFile(hardLinked, "utf8")).toBe("keep");
-				const snapshot = await app.snapshot();
+				const snapshot = await snapshotApp(app);
 				expect(await readFile(join(outputDir, "mycli.fish"), "utf8")).toBe(
 					await renderFishCompletion(snapshot),
 				);
@@ -171,7 +171,7 @@ describe("completion", () => {
 			// A mask that strips bits the old file has, so only the chmod after `open` restores them.
 			const previous = process.umask(0o077);
 			try {
-				await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+				await execute(buildCli(), { argv: ["completion", "zsh", "--output-dir", tmpDir] });
 			} finally {
 				process.umask(previous);
 			}
@@ -198,7 +198,7 @@ describe("completion", () => {
 				// A mask that keeps a default-mode open (0o644) wider than the old file.
 				const previous = process.umask(0o022);
 				try {
-					await buildCli().execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+					await execute(buildCli(), { argv: ["completion", "zsh", "--output-dir", tmpDir] });
 				} finally {
 					process.umask(previous);
 					spy.mockRestore();
@@ -235,7 +235,7 @@ describe("completion", () => {
 				const name = "a".repeat(220);
 				const app = new Crust(name, { version: "1.0.0" }).extend(completion()).action(() => {});
 
-				await app.execute({ argv: ["completion", "bash", "--output-dir", tmpDir] });
+				await execute(app, { argv: ["completion", "bash", "--output-dir", tmpDir] });
 
 				expect((await readdir(tmpDir)).toSorted()).toEqual(
 					[name, `_${name}`, `${name}.fish`, `${name}.ps1`].toSorted(),
@@ -263,11 +263,11 @@ describe("completion build hook", () => {
 		try {
 			const options: CompletionRenderOptions = { version: "1.2.3" };
 			const app = buildCli(options);
-			const snapshot = await app.snapshot();
+			const snapshot = await snapshotApp(app);
 			// A shared options object can include an extension-only rename.
 			const shared: CompletionOptions = { ...options, commandName: "shell" };
 			const { files } = await runBuildHooks(app);
-			await app.execute({ argv: ["completion", "zsh", "--output-dir", tmpDir] });
+			await execute(app, { argv: ["completion", "zsh", "--output-dir", tmpDir] });
 
 			for (const [filename, render] of [
 				["mycli", renderBashCompletion],
@@ -287,7 +287,7 @@ describe("completion build hook", () => {
 
 describe("completion renderers", () => {
 	it("uses snapshot metadata by default and honors a version override", async () => {
-		const snapshot = await buildCli().snapshot();
+		const snapshot = await snapshotApp(buildCli());
 		expect(await renderBashCompletion(snapshot)).toMatch(/^# completion script for mycli v1\.2\.3/);
 		expect(await renderZshCompletion(snapshot)).toMatch(/^#compdef mycli\n/);
 		expect(await renderFishCompletion(snapshot, { version: "9.9.9" })).toMatch(
@@ -296,8 +296,8 @@ describe("completion renderers", () => {
 	});
 
 	it("validates names, requires a version, and sanitizes header text", async () => {
-		const snapshot = await new Crust("mycli").snapshot();
-		const unsafe = await new Crust("../pwn").snapshot();
+		const snapshot = await snapshotApp(new Crust("mycli"));
+		const unsafe = await snapshotApp(new Crust("../pwn"));
 		for (const render of [
 			renderBashCompletion,
 			renderZshCompletion,
@@ -400,13 +400,13 @@ describe("complete", () => {
 	});
 
 	it("keeps __complete out of listings", async () => {
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		expect(root.subCommands.__complete?.meta.hidden).toBe(true);
 	});
 
 	it("owns the key: without completion(), a complete function is an unowned key", async () => {
 		const bare = new Crust("mycli").flags({ region: { type: "string", complete: () => [] } });
-		await expect(bare.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(bare)).rejects.toThrow(
 			/sets "complete", which no installed Extension owns/,
 		);
 	});
@@ -416,7 +416,7 @@ describe("complete", () => {
 			.extend(completion())
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a boolean flag, which the types reject, to reach the definition check
 			.flags({ quiet: { type: "boolean", complete } as never });
-		await expect(onBoolean.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(onBoolean)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "flag", name: "quiet", reason: "invalid-owned-key" },
 		});
@@ -425,7 +425,7 @@ describe("complete", () => {
 			.extend(completion())
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a count flag, which the types reject, to reach the definition check
 			.flags({ verbose: { type: "count", complete } as never });
-		await expect(onCount.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(onCount)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "flag", name: "verbose", reason: "invalid-owned-key" },
 		});
@@ -434,7 +434,7 @@ describe("complete", () => {
 		const meta = { version: "1.0.0" };
 		Object.assign(meta, { complete });
 		const onCommand = new Crust("mycli", meta).extend(completion());
-		await expect(onCommand.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(onCommand)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "command", name: "mycli", reason: "unowned-key" },
 		});

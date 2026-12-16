@@ -6,6 +6,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 
 import type { AnyCrust } from "../src/command/crust.ts";
+import { execute } from "../src/command/execute-invocation.ts";
 import type { CommandAction, CommandNode } from "../src/command/node.ts";
 import { createCommandNode, registerFlag } from "../src/command/node.ts";
 import type { RunOutcome } from "../src/command/typed-run.ts";
@@ -180,7 +181,7 @@ export async function executeCrust(builder: AnyCrust, argv?: Array<string>): Pro
 	const originalExitCode = process.exitCode;
 
 	try {
-		exitCode = await builder.execute({
+		exitCode = await execute(builder, {
 			argv,
 			io: { stdout: lineSink(stdoutChunks), stderr: lineSink(stderrChunks) },
 		});

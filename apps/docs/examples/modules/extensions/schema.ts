@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { schema } from "crustjs/extensions";
 import { z } from "zod";
 
@@ -11,4 +11,4 @@ const app = new Crust("my-cli").extend(schema()).add(
 	),
 );
 
-await app.execute();
+await execute(app);

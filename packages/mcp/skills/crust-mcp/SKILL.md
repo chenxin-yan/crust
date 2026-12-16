@@ -31,7 +31,7 @@ export const app = new Crust("my-cli", { description: "Manage deployments", vers
 
 ## Decide what may run unattended
 
-Inspect `toolsFromSnapshot(await app.snapshot())` from `@crustjs/mcp`. Visible application actions become tools, including the root if it has an action. Check generated commands too. An `include` path can add Extension commands; it isn't an allowlist. Use canonical paths. Inspect for collisions such as `a b` and `a_b`.
+Import `snapshot` from `crustjs` and `toolsFromSnapshot` from `@crustjs/mcp`. Inspect `toolsFromSnapshot(await snapshot(app))`. Visible application actions become tools, including the root if it has an action. Check generated commands too. An `include` path can add Extension commands; it isn't an allowlist. Use canonical paths. Inspect for collisions such as `a b` and `a_b`.
 
 Set `mcp: false` on interactive, unsafe or unsupported branches. It excludes descendants even with `include`. Install `mcp()` when using the metadata key, even if serving programmatically. Hints such as `readOnlyHint` describe behavior; enforce permissions inside the operation. Clients decide how to search and load tool definitions.
 

@@ -8,6 +8,7 @@ import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { commandInputFields, commandInputSchema, parseCommandInput } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { snapshot as snapshotApp } from "./invocation.ts";
 import type { ArgSnapshot, CommandSnapshot } from "./snapshot.ts";
 
 const noop = () => {};
@@ -48,7 +49,7 @@ const send = defineCommand("send", (c) =>
 
 async function sendSnapshot() {
 	return defined(
-		(await new Crust("cli").add(send).snapshot()).subCommands.send,
+		(await snapshotApp(new Crust("cli").add(send))).subCommands.send,
 		"the send command",
 	);
 }
@@ -67,7 +68,7 @@ async function extendedSnapshot() {
 				.provide(yesContext()),
 		)
 		.add(defineCommand("go", (c) => c.use(yesContext).action(noop)));
-	return defined((await app.snapshot()).subCommands.go, "the go command");
+	return defined((await snapshotApp(app)).subCommands.go, "the go command");
 }
 
 describe("commandInputSchema", () => {
@@ -108,7 +109,7 @@ describe("commandInputSchema", () => {
 				url: { type: "url", default: new URL("https://example.com/") },
 			})
 			.action(noop);
-		const schema = commandInputSchema(await app.snapshot(), []);
+		const schema = commandInputSchema(await snapshotApp(app), []);
 		const properties = schema.properties;
 		for (const name of ["cycle", "bigint", "throwing"]) {
 			expect(properties[name]).not.toHaveProperty("default");
@@ -128,7 +129,7 @@ describe("commandInputSchema", () => {
 				config: { type: "json", default: { ratio: Number.NaN } },
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		for (const name of ["limit", "bounds", "config"]) {
 			expect(properties[name]).not.toHaveProperty("default");
 		}
@@ -140,7 +141,7 @@ describe("commandInputSchema", () => {
 				config: { type: "json", default: { keep: 1, gone: undefined, fn: noop } },
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		expect(properties.config?.default).toEqual({ keep: 1 });
 	});
 
@@ -159,7 +160,7 @@ describe("commandInputSchema", () => {
 			),
 		);
 		const schema = commandInputSchema(
-			defined((await app.snapshot()).subCommands.check, "the check command"),
+			defined((await snapshotApp(app)).subCommands.check, "the check command"),
 			["check"],
 		);
 		expect(schema.properties).toMatchObject({
@@ -190,7 +191,7 @@ describe("commandInputSchema", () => {
 				},
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		expect(properties).toMatchObject({
 			level: { type: "string", enum: ["low", "high"], description: "How loud" },
 			names: { type: "array", items: { type: "string", minLength: 3 } },
@@ -231,7 +232,7 @@ describe("commandInputSchema", () => {
 				},
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		expect(properties).toMatchObject({
 			ids: { type: "array", items: { type: "string" } },
 			port: { type: "string", description: "Port" },
@@ -257,7 +258,7 @@ describe("commandInputSchema", () => {
 				},
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		expect(properties.body).toMatchObject({
 			type: "object",
 			properties: { name: { type: "string" }, role: { enum: ["admin", "member"] } },
@@ -287,7 +288,7 @@ describe("commandInputSchema", () => {
 				tree: { type: "json", schema: node },
 			})
 			.action(noop);
-		const { properties } = commandInputSchema(await app.snapshot(), []);
+		const { properties } = commandInputSchema(await snapshotApp(app), []);
 		expect(properties.pointer).toMatchObject({
 			type: "object",
 			properties: { $ref: { type: "string" }, name: { type: "string" } },
@@ -307,7 +308,7 @@ describe("commandInputSchema", () => {
 			),
 		);
 		const { properties } = commandInputSchema(
-			defined((await app.snapshot()).subCommands.probe, "the probe command"),
+			defined((await snapshotApp(app)).subCommands.probe, "the probe command"),
 			["probe"],
 		);
 		expect(Object.hasOwn(properties, "__proto__")).toBe(true);
@@ -336,7 +337,7 @@ describe("commandInputSchema", () => {
 			),
 		);
 		const schema = commandInputSchema(
-			defined((await app.snapshot()).subCommands.login, "the login command"),
+			defined((await snapshotApp(app)).subCommands.login, "the login command"),
 			["login"],
 		);
 		expect(schema.properties.token).toEqual({
@@ -363,7 +364,7 @@ describe("commandInputSchema", () => {
 			),
 		);
 		const { properties } = commandInputSchema(
-			defined((await app.snapshot()).subCommands.scale, "the scale command"),
+			defined((await snapshotApp(app)).subCommands.scale, "the scale command"),
 			["scale"],
 		);
 		expect(properties).toEqual({
@@ -385,7 +386,7 @@ describe("commandInputSchema", () => {
 			),
 		);
 		const { properties } = commandInputSchema(
-			defined((await app.snapshot()).subCommands.go, "the go command"),
+			defined((await snapshotApp(app)).subCommands.go, "the go command"),
 			["go"],
 		);
 		expect(properties).toEqual({ a: { type: "number" }, b: { type: "integer", maximum: 3 } });
@@ -410,7 +411,7 @@ describe("commandInputSchema", () => {
 			secret: { type: "string", hidden: true },
 			old: { type: "string", deprecated: "Use --new." },
 		});
-		const schema = commandInputSchema(await app.snapshot(), []);
+		const schema = commandInputSchema(await snapshotApp(app), []);
 		expect(schema.properties).toEqual({
 			scope: {
 				oneOf: [
@@ -452,7 +453,7 @@ describe("commandInputSchema", () => {
 		// A member's variable may supply `target`.
 		expect(schema.required).toEqual(["scope"]);
 		expect(
-			parseCommandInput(await app.snapshot(), {
+			parseCommandInput(await snapshotApp(app), {
 				target: { flag: "host", value: "https://example.com/" },
 				scope: { flag: "all" },
 			}).flags,
@@ -462,7 +463,7 @@ describe("commandInputSchema", () => {
 		});
 		// Another key stays, so `run()` refuses it as it does for every member.
 		expect(
-			parseCommandInput(await app.snapshot(), {
+			parseCommandInput(await snapshotApp(app), {
 				target: { flag: "host", value: "https://example.com/", local: true },
 			}).flags,
 		).toEqual({ target: { flag: "host", value: new URL("https://example.com/"), local: true } });
@@ -478,32 +479,33 @@ describe("commandInputSchema", () => {
 			},
 			name: { type: "string" },
 		});
-		expect(commandInputSchema(await app.snapshot(), [])).toEqual({
+		expect(commandInputSchema(await snapshotApp(app), [])).toEqual({
 			type: "object",
 			properties: { name: { type: "string" } },
 		});
 	});
 
 	it("rejects an arg and flag sharing a name, naming the path", async () => {
-		const snapshot = await new Crust("cli")
-			.add(
-				defineCommand("x", (c) =>
-					c
-						.args({ name: "name", type: "string" })
-						.flags({ name: { type: "string" } })
-						.action(noop),
-				),
-			)
-			.add(
-				defineCommand("y", (c) =>
-					c
-						.args({ name: "out", type: "string" })
-						.flags({ out: { type: "url", hidden: true } })
-						.action(noop),
-				),
-			)
-			.flags({ raw: { type: "string" } })
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.add(
+					defineCommand("x", (c) =>
+						c
+							.args({ name: "name", type: "string" })
+							.flags({ name: { type: "string" } })
+							.action(noop),
+					),
+				)
+				.add(
+					defineCommand("y", (c) =>
+						c
+							.args({ name: "out", type: "string" })
+							.flags({ out: { type: "url", hidden: true } })
+							.action(noop),
+					),
+				)
+				.flags({ raw: { type: "string" } }),
+		);
 		expect(() =>
 			commandInputSchema(defined(snapshot.subCommands.x, "the x command"), ["x"]),
 		).toThrow(
@@ -523,7 +525,7 @@ describe("commandInputFields", () => {
 		const app = new Crust("cli")
 			.args({ name: "__proto__", type: "string" }, { name: "site", type: "url" })
 			.flags({ origin: { type: "url", multiple: true }, count: { type: "number" } });
-		expect(commandInputFields(await app.snapshot())).toEqual({
+		expect(commandInputFields(await snapshotApp(app))).toEqual({
 			urlFields: ["site", "origin"],
 			argNames: ["__proto__", "site"],
 		});
@@ -590,7 +592,7 @@ describe("parseCommandInput", () => {
 					c.args({ name: "input", type: "string", required: true }).action(noop),
 				),
 			);
-		const echo = defined((await app.snapshot()).subCommands.echo, "the echo command");
+		const echo = defined((await snapshotApp(app)).subCommands.echo, "the echo command");
 		expect(commandInputSchema(echo, ["echo"]).required).toEqual(["input"]);
 		expect(parseCommandInput(echo, { input: "hello" })).toEqual({
 			args: { input: "hello" },
@@ -599,10 +601,11 @@ describe("parseCommandInput", () => {
 	});
 
 	it("binds prototype-named definitions as own properties", async () => {
-		const snapshot = await new Crust("cli")
-			.args({ name: "__proto__", type: "string" })
-			.flags({ constructor: { type: "string" } })
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.args({ name: "__proto__", type: "string" })
+				.flags({ constructor: { type: "string" } }),
+		);
 		const input = parseCommandInput(
 			snapshot,
 			parseJsonObject('{"__proto__":"p","constructor":"c"}'),

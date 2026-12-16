@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const deploy = defineCommand(
@@ -21,4 +21,4 @@ const app = new Crust("my-cli")
 	.group("Core commands", (g) => g.add(deploy))
 	.command("doctor", { description: "Check the setup" }, (command) => command.action(() => {}));
 
-await app.execute();
+await execute(app);

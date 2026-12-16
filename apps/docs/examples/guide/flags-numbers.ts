@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	.flags({
@@ -11,4 +11,4 @@ const serve = new Crust("serve")
 		stdout(`port=${flags.port} ratio=${flags.ratio} verbose=${flags.verbose}`);
 	});
 
-await serve.execute();
+await execute(serve);

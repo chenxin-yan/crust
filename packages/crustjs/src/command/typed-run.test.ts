@@ -5,7 +5,9 @@ import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { execute as executeApp } from "./execute-invocation.ts";
 import { bindInput } from "./input-binding.ts";
+import { snapshot } from "./invocation.ts";
 import { run, at } from "./run-invocation.ts";
 import type { RunOutcome } from "./typed-run.ts";
 
@@ -96,7 +98,7 @@ describe("typed programmatic invocation", () => {
 			error: { code: "VALIDATION", message: "Missing command. Available: child" },
 		});
 		await expect(unwrap(run(app, ["child"]))).rejects.toThrow("recipe failed");
-		await expect(app.snapshot()).rejects.toThrow("recipe failed");
+		await expect(snapshot(app)).rejects.toThrow("recipe failed");
 	});
 
 	it("binds structured input directly against the selected command", async () => {
@@ -177,9 +179,9 @@ describe("typed programmatic invocation", () => {
 			const io = { stdout: lineSink(output), stderr: lineSink(output) };
 			const exitCode = process.exitCode;
 			try {
-				expect(await echo.execute({ argv: [], io })).toBe(0);
+				expect(await executeApp(echo, { argv: [], io })).toBe(0);
 				vi.stubEnv("CRUST_TEST_TOKEN", undefined);
-				expect(await echo.execute({ argv: [], io })).toBe(2);
+				expect(await executeApp(echo, { argv: [], io })).toBe(2);
 			} finally {
 				process.exitCode = exitCode;
 			}
@@ -267,10 +269,10 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 		const { app, received } = taskRunner();
 		const stderr: Array<string> = [];
 		const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
-		expect(await app.execute({ argv: ["run", "build", "core", "--", "--watch", "src"], io })).toBe(
-			0,
-		);
-		expect(await app.execute({ argv: ["run", "--", "build"], io })).toBe(2);
+		expect(
+			await executeApp(app, { argv: ["run", "build", "core", "--", "--watch", "src"], io }),
+		).toBe(0);
+		expect(await executeApp(app, { argv: ["run", "--", "build"], io })).toBe(2);
 		expect(stderr.join("\n")).toContain('Missing required argument "<task>"');
 		expect(received).toEqual([{ task: "build", pkgs: ["core"], extra: ["--watch", "src"] }]);
 	});
@@ -281,7 +283,7 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 			status: "completed",
 		});
 		expect(
-			await app.execute({ argv: ["run", "build", "--bind"], io: { stdout: { write() {} } } }),
+			await executeApp(app, { argv: ["run", "build", "--bind"], io: { stdout: { write() {} } } }),
 		).toBe(0);
 		expect(received).toEqual([
 			{ task: "build", pkgs: [], extra: ["--watch"] },

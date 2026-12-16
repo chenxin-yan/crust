@@ -20,8 +20,10 @@ import type {
 import type { BuilderState } from "./crust-types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
+import { execute as executeApp } from "./execute-invocation.ts";
 import type { CommandGroupBuilder } from "./group.ts";
 import { bindDefaults, bindText, bindInput } from "./input-binding.ts";
+import { snapshot as snapshotApp } from "./invocation.ts";
 import { unknownCommand } from "./router.ts";
 import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
@@ -70,10 +72,12 @@ function captureDefaultIO(fds: { 1?: () => Array<string>; 2?: () => Array<string
 
 describe("Crust constructor", () => {
 	it("does not carry sibling-only metadata onto the root", async () => {
-		const snapshot = await new Crust("my-cli", {
-			// @ts-expect-error -- aliases belong to defineCommand() config
-			aliases: ["cli"],
-		}).snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("my-cli", {
+				// @ts-expect-error -- aliases belong to defineCommand() config
+				aliases: ["cli"],
+			}),
+		);
 		expect(snapshot.meta.aliases).toBeUndefined();
 	});
 });
@@ -99,9 +103,9 @@ describe("Crust builder methods — immutability + non-mutation", () => {
 
 	it.each(builderCases)("%s does not mutate the original builder", async (_name, apply) => {
 		const app = new Crust("test");
-		const before = await new Crust("test").snapshot();
+		const before = await snapshotApp(new Crust("test"));
 		apply(app);
-		expect(await app.snapshot()).toEqual(before);
+		expect(await snapshotApp(app)).toEqual(before);
 	});
 });
 
@@ -119,7 +123,7 @@ describe("Crust .flags()", () => {
 
 		await unwrap(runApp(app, [], { flags: { first: true, second: "value" } }));
 		expect(received).toEqual({ first: true, second: "value" });
-		expect((await app.snapshot()).flags).toEqual({
+		expect((await snapshotApp(app)).flags).toEqual({
 			first: { type: "boolean", negatable: false },
 			second: { type: "string", negatable: false },
 		});
@@ -131,7 +135,7 @@ describe("Crust .flags() records", () => {
 		const app = new Crust("test")
 			.flags({ zeta: { type: "boolean", short: "z" }, "dry-run": { type: "boolean" } })
 			.flags({ alpha: { type: "string", aliases: ["a-alias"] } });
-		const { flags } = await app.snapshot();
+		const { flags } = await snapshotApp(app);
 		expect(Object.keys(flags)).toEqual(["zeta", "dry-run", "alpha"]);
 		expect(flags).toEqual({
 			zeta: { type: "boolean", short: "z", negatable: false },
@@ -150,7 +154,7 @@ describe("Crust .flags() records", () => {
 				expect(Reflect.ownKeys(flags)).toEqual(["out"]);
 			});
 		out.short = "x";
-		expect((await app.snapshot()).flags).toEqual({
+		expect((await snapshotApp(app)).flags).toEqual({
 			out: { type: "string", short: "o", negatable: false },
 		});
 		await unwrap(runApp(app, [], { flags: { out: "value" } }));
@@ -211,12 +215,12 @@ describe("Crust .flags() records", () => {
 				),
 			);
 			expect(
-				await new Crust("test")
-					.provide(context())
-					.action(async ({ ctx }) => {
+				await executeApp(
+					new Crust("test").provide(context()).action(async ({ ctx }) => {
 						expect(await ctx.conditional).toEqual(expected);
-					})
-					.execute({ argv: [] }),
+					}),
+					{ argv: [] },
+				),
 			).toBe(0);
 		},
 	);
@@ -232,7 +236,7 @@ describe("Crust .args()", () => {
 		const app = new Crust("test").args(argDef);
 
 		argDef.description = "changed";
-		expect((await app.snapshot()).args[0]?.description).toBe("orig");
+		expect((await snapshotApp(app)).args[0]?.description).toBe("orig");
 	});
 
 	it("repeated .args() calls append in positional order and preserve action types", async () => {
@@ -248,7 +252,7 @@ describe("Crust .args()", () => {
 
 		await unwrap(runApp(app, [], { args: { source: "from", destination: "to" } }));
 		expect(received).toEqual({ source: "from", destination: "to" });
-		expect((await app.snapshot()).args.map((arg) => arg.name)).toEqual(["source", "destination"]);
+		expect((await snapshotApp(app)).args.map((arg) => arg.name)).toEqual(["source", "destination"]);
 	});
 });
 
@@ -262,7 +266,7 @@ describe("command metadata", () => {
 			.flags({ verbose: { type: "boolean" } })
 			.args({ name: "file", type: "string" });
 
-		expect(await app.snapshot()).toMatchObject({
+		expect(await snapshotApp(app)).toMatchObject({
 			meta: {
 				name: "test",
 				description: "A test command",
@@ -283,7 +287,7 @@ describe("command metadata", () => {
 			),
 		);
 
-		expect((await app.snapshot()).subCommands.sub?.meta).toEqual({
+		expect((await snapshotApp(app)).subCommands.sub?.meta).toEqual({
 			name: "sub",
 			description: "A subcommand",
 			usage: "cli sub [options]",
@@ -297,7 +301,7 @@ describe("command metadata", () => {
 			(command) => command.action(() => "listed"),
 		);
 
-		expect((await app.snapshot()).subCommands.list?.meta).toEqual({
+		expect((await snapshotApp(app)).subCommands.list?.meta).toEqual({
 			name: "list",
 			description: "List items",
 			aliases: ["ls"],
@@ -318,7 +322,7 @@ describe("Crust .add() with inline definitions", () => {
 		const definition = defineCommand("child", (command) => command.add(nested));
 
 		// @ts-expect-error -- runtime regression deliberately exercises the consuming check.
-		await expect(new Crust("cli").add(definition).snapshot()).rejects.toThrow(
+		await expect(snapshotApp(new Crust("cli").add(definition))).rejects.toThrow(
 			'No provider for Context "db"',
 		);
 	});
@@ -338,7 +342,7 @@ describe("Crust .add() with inline definitions", () => {
 			status: "completed",
 			result: "x",
 		});
-		expect((await app.snapshot()).subCommands.version?.flags).toEqual({});
+		expect((await snapshotApp(app)).subCommands.version?.flags).toEqual({});
 	});
 
 	it("gives a command the Contexts of an Extension it uses", async () => {
@@ -372,7 +376,7 @@ describe("Crust .add() with inline definitions", () => {
 
 		// @ts-expect-error -- runtime regression: the extended same-id variant provides no db.
 		const app = new Crust("cli").extend(base).add(query);
-		await expect(app.snapshot()).rejects.toThrow('No provider for Context "db"');
+		await expect(snapshotApp(app)).rejects.toThrow('No provider for Context "db"');
 	});
 
 	it("does not demand the dependencies an .of() value of a used Extension dropped", async () => {
@@ -413,7 +417,7 @@ describe("Crust .add() with inline definitions", () => {
 
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const app = new Crust("cli").add(hello);
-		const error = await app.snapshot().catch((error_: unknown) => error_);
+		const error = await snapshotApp(app).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",
@@ -529,7 +533,7 @@ describe("Crust .extend()", () => {
 			},
 		});
 		const extended = app.extend(first);
-		await expect(extended.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(extended)).rejects.toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
 				details: expect.objectContaining({ reason: "flag-collision" }),
@@ -593,7 +597,7 @@ describe("Crust .extend()", () => {
 			status: "completed",
 			result: "extension",
 		});
-		const titles = (await app.snapshot()).meta.sections?.map(({ title }) => title);
+		const titles = (await snapshotApp(app)).meta.sections?.map(({ title }) => title);
 		expect(titles).toEqual(["Remote"]);
 	});
 
@@ -607,7 +611,7 @@ describe("Crust .extend()", () => {
 			.extend(defineExtension("order-noop"))
 			.action(() => {});
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(Object.keys(snapshot.flags)).toEqual(["aFlag", "bFlag"]);
 	});
 });
@@ -624,11 +628,11 @@ describe("Extension application at prepare time", () => {
 		);
 		const appWithSub = new Crust("cli").add(sub);
 		const extended = appWithSub.extend(themer);
-		await expect(extended.snapshot()).rejects.toThrow("collides");
+		await expect(snapshotApp(extended)).rejects.toThrow("collides");
 
 		const appWithExt = new Crust("cli").extend(themer);
 		const added = appWithExt.add(sub);
-		await expect(added.snapshot()).rejects.toThrow("collides");
+		await expect(snapshotApp(added)).rejects.toThrow("collides");
 	});
 
 	it("Extension command definitions are routable, validated, and receive recursive flags", async () => {
@@ -668,9 +672,9 @@ describe("Extension application at prepare time", () => {
 
 		const originalExitCode = process.exitCode;
 		try {
-			await app.execute({ argv: ["completion", "bash", "--verbose"] });
-			await app.execute({ argv: ["completion", "fish"] });
-			await app.execute({ argv: ["completion"] });
+			await executeApp(app, { argv: ["completion", "bash", "--verbose"] });
+			await executeApp(app, { argv: ["completion", "fish"] });
+			await executeApp(app, { argv: ["completion"] });
 		} finally {
 			process.exitCode = originalExitCode ?? 0;
 		}
@@ -691,8 +695,8 @@ describe("Extension application at prepare time", () => {
 		);
 		const app = new Crust("cli").extend(flaky).action(() => {});
 
-		await expect(app.snapshot()).rejects.toThrow("recipe boom");
-		await app.snapshot();
+		await expect(snapshotApp(app)).rejects.toThrow("recipe boom");
+		await snapshotApp(app);
 
 		expect(attempts).toBe(2);
 	});
@@ -720,7 +724,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 		.action(({ args, flags }) => void received.push({ args, flags }));
 	async function execute(argv: Array<string>) {
 		const stderr: Array<string> = [];
-		const exitCode = await app.execute({
+		const exitCode = await executeApp(app, {
 			argv,
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 		});
@@ -748,11 +752,13 @@ async function executeWithText(text: Text, argv: Array<string>, required: boolea
 	const tags = required
 		? ({ type: "string", multiple: true, delimiter: ",", required } as const)
 		: ({ type: "string", multiple: true, delimiter: ",", default: ["d"] } as const);
-	const exitCode = await new Crust("cli")
-		.flags({ tags })
-		.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
-		.action(({ flags, stdout }) => stdout(JSON.stringify(flags.tags)))
-		.execute({ argv, io: { stdout: lineSink(stdoutLines), stderr: lineSink(stderr) } });
+	const exitCode = await executeApp(
+		new Crust("cli")
+			.flags({ tags })
+			.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
+			.action(({ flags, stdout }) => stdout(JSON.stringify(flags.tags))),
+		{ argv, io: { stdout: lineSink(stdoutLines), stderr: lineSink(stderr) } },
+	);
 	return { exitCode, stdout: stdoutLines.join("\n"), stderr: stderr.join("\n") };
 }
 
@@ -776,7 +782,7 @@ function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 	async function execute(argv: Array<string>) {
 		const stderr: Array<string> = [];
 		const stdout: Array<string> = [];
-		const exitCode = await app.execute({
+		const exitCode = await executeApp(app, {
 			argv,
 			io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
 		});
@@ -834,7 +840,7 @@ function deferringApp() {
 		.action(() => void actions.push("root"));
 	async function execute(argv: Array<string>) {
 		const stderr: Array<string> = [];
-		const exitCode = await app.execute({
+		const exitCode = await executeApp(app, {
 			argv,
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 		});
@@ -896,7 +902,7 @@ describe("Extension named hooks", () => {
 		const app = new Crust("cli").extend(observer).action(async () => ({ id: 7 }));
 
 		await unwrap(runApp(app, []));
-		expect(await app.execute({ argv: [] })).toBe(0);
+		expect(await executeApp(app, { argv: [] })).toBe(0);
 		await unwrap(runApp(new Crust("cli").extend(observer), []));
 
 		expect(outcomes).toEqual([
@@ -927,7 +933,7 @@ describe("Extension named hooks", () => {
 			.extend(asking("a"), check, asking("b"))
 			.action(({ flags, stdout }) => stdout(flags.name));
 
-		expect(await app.execute({ argv: [], io: { stdout: lineSink(stdoutLines) } })).toBe(0);
+		expect(await executeApp(app, { argv: [], io: { stdout: lineSink(stdoutLines) } })).toBe(0);
 		expect(stdoutLines).toEqual(["b"]);
 		expect(order).toEqual(["check a", "check name=undefined", "check b", "after a", "after b"]);
 	});
@@ -1059,9 +1065,9 @@ describe("Extension named hooks", () => {
 					defineExtension("binder").preRun((ctx) => bindInput(ctx, { flags: { other: "x" } })),
 				)
 				.action(() => {});
-			expect(await app.execute({ argv: ["--mode", "good"], io: { stderr: { write() {} } } })).toBe(
-				0,
-			);
+			expect(
+				await executeApp(app, { argv: ["--mode", "good"], io: { stderr: { write() {} } } }),
+			).toBe(0);
 			// One parse each from argv binding: the argv value and the two untouched defaults.
 			expect(calls.toSorted()).toEqual(["good", "here", "low"]);
 		});
@@ -1102,8 +1108,8 @@ describe("Extension named hooks", () => {
 					.action(({ flags }) => void regions.push(flags.region));
 			const stderr: Array<string> = [];
 			const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
-			expect(await app({ flags: { region: "eu" } }).execute({ argv: [], io })).toBe(0);
-			expect(await app({}).execute({ argv: [], io })).toBe(2);
+			expect(await executeApp(app({ flags: { region: "eu" } }), { argv: [], io })).toBe(0);
+			expect(await executeApp(app({}), { argv: [], io })).toBe(2);
 			expect(regions).toEqual(["eu"]);
 			expect(stderr).toEqual(['Error: Missing required flag "--region"']);
 		});
@@ -1123,7 +1129,7 @@ describe("Extension named hooks", () => {
 					.extend(binder)
 					.action(() => void actions.push("ran"));
 				const stderr: Array<string> = [];
-				expect(await app.execute({ argv: [], io: { stderr: lineSink(stderr) } })).toBe(2);
+				expect(await executeApp(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(2);
 				expect(errors).toEqual([expect.objectContaining({ code: "PARSE" })]);
 				expect(stderr.join("\n")).toContain("Expected a number for --port.");
 				expect(outcomes).toEqual(["failed"]);
@@ -1182,7 +1188,7 @@ describe("Extension named hooks", () => {
 			const app = new Crust("cli")
 				.extend(renderer)
 				.add(defineCommand("known", (cmd) => cmd.action(() => {})));
-			expect(await app.execute({ argv: ["nope"] })).toBe(2);
+			expect(await executeApp(app, { argv: ["nope"] })).toBe(2);
 			expect(flags).toEqual({});
 		});
 	});
@@ -1211,7 +1217,7 @@ describe("Extension named hooks", () => {
 				.action(({ args, flags }) => void received.push({ args, flags }));
 			async function execute(argv: Array<string>) {
 				const stderr: Array<string> = [];
-				const exitCode = await app.execute({
+				const exitCode = await executeApp(app, {
 					argv,
 					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 				});
@@ -1317,7 +1323,9 @@ describe("Extension named hooks", () => {
 					}),
 				)
 				.action(({ flags }) => flags);
-			expect(await app.execute({ argv: ["--port", "80"], io: { stdout: { write() {} } } })).toBe(0);
+			expect(
+				await executeApp(app, { argv: ["--port", "80"], io: { stdout: { write() {} } } }),
+			).toBe(0);
 			expect(sources).toEqual([{ port: "argv", host: "bound" }]);
 		});
 
@@ -1448,7 +1456,7 @@ describe("Extension named hooks", () => {
 				)
 				.action(() => {});
 			const stderr: Array<string> = [];
-			const exitCode = await app.execute({
+			const exitCode = await executeApp(app, {
 				argv: ["--name", "no"],
 				io: { stderr: { write: (text) => void stderr.push(String(text)) } },
 			});
@@ -1663,7 +1671,7 @@ describe("Extension named hooks", () => {
 				'Missing required flag "--server". You can also:\n  - set environment variable HINTS_SERVER\n  - set "server" in cli.json';
 			const stderr: Array<string> = [];
 			const io = { stdout: lineSink([]), stderr: lineSink(stderr) };
-			expect(await app(hinting).execute({ argv: ["prod"], io })).toBe(2);
+			expect(await executeApp(app(hinting), { argv: ["prod"], io })).toBe(2);
 			expect(stderr.join("\n")).toBe(`Error: ${message}`);
 			expect(await runApp(app(hinting), [], { args: { target: "prod" } })).toMatchObject({
 				status: "failed",
@@ -1699,7 +1707,7 @@ describe("Extension named hooks", () => {
 			vi.stubEnv("SOURCES_PORT", "9000");
 			const { app, seen } = recordingApp();
 			const argv = ["a", "-V", "--no-color", "--tags", "", "--", "--b"];
-			expect(await app.execute({ argv, io: { stdout: { write() {} } } })).toBe(0);
+			expect(await executeApp(app, { argv, io: { stdout: { write() {} } } })).toBe(0);
 			expect(seen[0]).toEqual({
 				args: { source: "argv", target: "argv" },
 				flags: { name: "default", verbose: "argv", color: "argv", port: "env", tags: "argv" },
@@ -1725,7 +1733,7 @@ describe("Extension named hooks", () => {
 				seen.push(ctx.sources);
 				bindInput(ctx, { flags: { name: "b", verbose: true } });
 			});
-			expect(await app.execute({ argv: ["-V"] })).toBe(0);
+			expect(await executeApp(app, { argv: ["-V"] })).toBe(0);
 			const original = {
 				args: { target: "default" },
 				flags: { name: "default", verbose: "argv", port: "env" },
@@ -1766,7 +1774,7 @@ describe("Extension named hooks", () => {
 					)
 					.action(({ args, flags }) => void received.push({ args, flags }));
 			await unwrap(runApp(app(false), [], empty));
-			expect(await app(true).execute({ argv: [] })).toBe(0);
+			expect(await executeApp(app(true), { argv: [] })).toBe(0);
 			expect(seen).toEqual([
 				{ args: { files: "run" }, flags: { tags: "run", labels: "run" } },
 				{ args: { files: "bound" }, flags: { tags: "bound", labels: "bound" } },
@@ -1777,7 +1785,7 @@ describe("Extension named hooks", () => {
 
 		it("names what argv gave in the onError context after an argv syntax failure", async () => {
 			const { app, seen } = recordingApp();
-			await app.execute({
+			await executeApp(app, {
 				argv: ["-V", "--nope", "--port", "8080"],
 				io: { stderr: { write() {} } },
 			});
@@ -1805,7 +1813,7 @@ describe("Extension named hooks", () => {
 						),
 				)
 				.action(() => {});
-			expect(await app.execute({ argv: [] })).toBe(0);
+			expect(await executeApp(app, { argv: [] })).toBe(0);
 			expect(seen).toEqual([undefined, undefined, undefined, undefined]);
 		});
 	});
@@ -1909,8 +1917,8 @@ describe("Extension named hooks", () => {
 			const app = new Crust("cli").extend(owner, gate).action(() => void seen.push("action"));
 			const io = { stdout: { write() {} }, stderr: { write() {} } };
 
-			expect(await app.execute({ argv: ["--port", "abc", "--stop"], io })).toBe(0);
-			expect(await app.execute({ argv: ["--port", "abc"], io })).toBe(2);
+			expect(await executeApp(app, { argv: ["--port", "abc", "--stop"], io })).toBe(0);
+			expect(await executeApp(app, { argv: ["--port", "abc"], io })).toBe(2);
 			expect(seen).toEqual([
 				["setup", undefined],
 				["post", undefined, "handled"],
@@ -2019,7 +2027,7 @@ async function handlerOutputs(argv: Array<string>) {
 	return Promise.all(
 		handlerApps().map(async (app) => {
 			const lines: Array<string> = [];
-			await app.execute({
+			await executeApp(app, {
 				argv,
 				io: { stdout: lineSink(lines), stderr: { write() {} } },
 			});
@@ -2075,7 +2083,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		// `[]` and `--mode ""` are given: an empty list, not an omission.
 		expect((await runApp(listed, [], { flags: { mode: [] } })).stdout).toBe("handled\n");
 		const lines: Array<string> = [];
-		await listed.execute({
+		await executeApp(listed, {
 			argv: ["--mode", ""],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
 		});
@@ -2096,7 +2104,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			);
 		}
 		const lines: Array<string> = [];
-		await app.execute({
+		await executeApp(app, {
 			argv: ["--mode", "[]"],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
 		});
@@ -2120,7 +2128,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			"publishing true\n",
 		);
 		const lines: Array<string> = [];
-		await app.execute({
+		await executeApp(app, {
 			argv: ["--version", "publish"],
 			io: { stdout: lineSink(lines), stderr: { write() {} } },
 		});
@@ -2263,7 +2271,7 @@ function tagging(lines: Array<string>) {
 
 /** Execute with captured IO; stdout and stderr share one transcript, tagged by stream. */
 async function executeTagged(app: AnyCrust, argv: Array<string>, lines: Array<string>) {
-	return app.execute({
+	return executeApp(app, {
 		argv,
 		io: {
 			stdout: { write: (chunk) => void lines.push(`stdout:${String(chunk).trimEnd()}`) },
@@ -2551,7 +2559,7 @@ describe("Extension renderer", () => {
 			.extend(render)
 			.action(() => {});
 
-		const exitCode = await app.execute({
+		const exitCode = await executeApp(app, {
 			argv: ["--tagged"],
 			io: { stderr: { write: (chunk) => void lines.push(`stderr:${String(chunk).trimEnd()}`) } },
 			provide: [other()],
@@ -2788,7 +2796,7 @@ describe("Extension renderer", () => {
 
 	it("rejects two renderer Extensions", async () => {
 		await expect(
-			new Crust("cli").extend(silentRenderer("a"), silentRenderer("b")).snapshot(),
+			snapshotApp(new Crust("cli").extend(silentRenderer("a"), silentRenderer("b"))),
 		).rejects.toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
@@ -2850,7 +2858,7 @@ describe("Extension onError hooks", () => {
 			return () => ctx.stderr(`later: ${messageOf(error)}`);
 		});
 
-		await failingApp().extend(first, presenter, later).execute({ argv: [] });
+		await executeApp(failingApp().extend(first, presenter, later), { argv: [] });
 		expect(order).toEqual(["first", "presenter", "later", "presenter prints"]);
 		expect(stderrChunks.join("\n")).not.toContain("later: boom");
 		expect(stderrChunks.join("\n")).toContain("pretty: boom");
@@ -2877,7 +2885,7 @@ describe("Extension onError hooks", () => {
 		for (const app of [new Crust("cli").extend(probe), new Crust("cli").extend(earlier, probe)]) {
 			state = "queued";
 			seen = undefined;
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(seen).toBe("queued");
 		}
 	});
@@ -2905,7 +2913,7 @@ describe("Extension onError hooks", () => {
 				throw new Error("boom");
 			});
 
-		await app.execute({ argv: [] });
+		await executeApp(app, { argv: [] });
 		expect(pulled).toBe(true);
 		expect(disposed).toBe(true);
 	});
@@ -2929,7 +2937,7 @@ describe("Extension onError hooks", () => {
 		};
 		process.on("unhandledRejection", onUnhandled);
 		try {
-			expect(await app.execute({ argv: ["nope"] })).toBe(2);
+			expect(await executeApp(app, { argv: ["nope"] })).toBe(2);
 			await new Promise((resolve) => {
 				setTimeout(resolve, 0);
 			});
@@ -2952,7 +2960,7 @@ describe("Extension onError hooks", () => {
 				return () => {};
 			});
 
-		expect(await failingApp().extend(observer).execute({ argv: [] })).toBe(1);
+		expect(await executeApp(failingApp().extend(observer), { argv: [] })).toBe(1);
 		expect(preRunContext).toBeDefined();
 		expect(onErrorContext).toBe(preRunContext);
 	});
@@ -3020,7 +3028,7 @@ describe("Extension onError hooks", () => {
 			[[], 1],
 		] as const) {
 			lines.length = 0;
-			const code = await app.execute({
+			const code = await executeApp(app, {
 				argv: [...argv],
 				io: {
 					stdout: { write: () => {} },
@@ -3083,8 +3091,8 @@ describe("Extension onError hooks", () => {
 			(_ctx, outcome) => void unhandled.push(outcome),
 		);
 
-		await failingApp().extend(presenter).execute({ argv: [] });
-		await failingApp().extend(observer).execute({ argv: [] });
+		await executeApp(failingApp().extend(presenter), { argv: [] });
+		await executeApp(failingApp().extend(observer), { argv: [] });
 		expect(handled[0]).toMatchObject({ status: "failed", by: presenterId });
 		expect(Object.isFrozen(handled[0])).toBe(true);
 		expect(unhandled[0]).toMatchObject({ status: "failed" });
@@ -3104,7 +3112,7 @@ describe("Extension onError hooks", () => {
 			return () => {};
 		});
 
-		await failingApp().extend(thrower, later).execute({ argv: [] });
+		await executeApp(failingApp().extend(thrower, later), { argv: [] });
 		expect(laterRan).toBe(false);
 		expect(stderrChunks.join("\n")).toContain("Error: boom");
 		expect(outcomes[0]).toMatchObject({ status: "failed" });
@@ -3120,7 +3128,7 @@ describe("Extension onError hooks", () => {
 			})
 			.postRun((_ctx, outcome) => void outcomes.push(outcome));
 
-		await failingApp().extend(printer).execute({ argv: [] });
+		await executeApp(failingApp().extend(printer), { argv: [] });
 		expect(stderrChunks.join("\n")).toContain("Error: boom");
 		expect(stderrChunks.join("\n")).not.toContain("printer broke");
 		expect(outcomes[0]).toMatchObject({ status: "failed" });
@@ -3146,9 +3154,9 @@ describe("Extension onError hooks", () => {
 				),
 			);
 
-		await app.execute({ argv: ["s", "--bogus"] });
-		await app.execute({ argv: ["nope"] });
-		await app.execute({ argv: ["group", "--force", "leaf"] });
+		await executeApp(app, { argv: ["s", "--bogus"] });
+		await executeApp(app, { argv: ["nope"] });
+		await executeApp(app, { argv: ["group", "--force", "leaf"] });
 		expect(seen).toEqual([
 			{ name: "sub", path: ["cli", "sub"], error: 'Unknown flag "--bogus"' },
 			{ name: "cli", path: ["cli"], error: expect.stringContaining('"nope"') },
@@ -3173,7 +3181,7 @@ describe("Extension onError hooks", () => {
 				.args({ name: "file", type: "string", default: "x", parse: parseDefault })
 				.action(() => {});
 
-			await app.execute({ argv: ["--trace", "--bogus", "--tag", "a"], io: quiet });
+			await executeApp(app, { argv: ["--trace", "--bogus", "--tag", "a"], io: quiet });
 			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: { trace: true, tag: ["a"] } }]);
 			expect(parseDefault).not.toHaveBeenCalled();
 		});
@@ -3182,7 +3190,7 @@ describe("Extension onError hooks", () => {
 			const { seen, observer } = onErrorObserver();
 			const app = new Crust("cli").extend(observer).action(() => {});
 
-			await app.execute({ argv: ["--tag", "first", "--tag", "--trace"], io: quiet });
+			await executeApp(app, { argv: ["--tag", "first", "--tag", "--trace"], io: quiet });
 			expect(seen[0]?.flags).toEqual({ tag: ["first"], trace: true });
 		});
 
@@ -3194,7 +3202,7 @@ describe("Extension onError hooks", () => {
 				.command("math", (math) => math.command("add", (add) => add.action(() => {})))
 				.action(() => {});
 
-			await app.execute({ argv: ["math", "ad", "--trace"], io: quiet });
+			await executeApp(app, { argv: ["math", "ad", "--trace"], io: quiet });
 			expect(seen).toEqual([{ command: "math", path: ["cli", "math"], flags: { trace: true } }]);
 		});
 
@@ -3210,20 +3218,20 @@ describe("Extension onError hooks", () => {
 			const second = defineExtension("second")
 				.flags({ trace: { type: "boolean" }, level: { type: "string", parse: parseLevel } })
 				.onError((_error, ctx) => void seen.push([ctx.argv, { ...ctx.flags }]));
-			await new Crust("cli")
-				.extend(first, second)
-				.action(() => {})
-				.execute({ argv, io: quiet });
+			await executeApp(
+				new Crust("cli").extend(first, second).action(() => {}),
+				{ argv, io: quiet },
+			);
 			expect(seen).toEqual([1, [["--level", "warn", "--bogus"], { level: "WARN" }]]);
 		});
 
 		it("reads the argv execute() was given, whatever the caller does to its array later", async () => {
 			const { seen, observer } = onErrorObserver();
 			const argv = ["--bogus"];
-			const done = new Crust("cli")
-				.extend(observer)
-				.action(() => {})
-				.execute({ argv, io: quiet });
+			const done = executeApp(
+				new Crust("cli").extend(observer).action(() => {}),
+				{ argv, io: quiet },
+			);
 			argv.push("--trace");
 			await done;
 			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: {} }]);
@@ -3236,10 +3244,10 @@ describe("Extension onError hooks", () => {
 				.onError((error, ctx) => void seen.push([messageOf(error), { ...ctx.flags }]));
 			const argv = ["--bogus"];
 			argv[2] = "--trace";
-			await new Crust("cli")
-				.extend(observer)
-				.action(() => {})
-				.execute({ argv, io: quiet });
+			await executeApp(
+				new Crust("cli").extend(observer).action(() => {}),
+				{ argv, io: quiet },
+			);
 			expect(seen).toEqual([['Unknown flag "--bogus"', { trace: true }]]);
 		});
 
@@ -3250,10 +3258,10 @@ describe("Extension onError hooks", () => {
 				.onError(
 					(_error, ctx) => void seen.push(Object.getPrototypeOf(ctx.flags), ctx.flags.constructor),
 				);
-			await new Crust("cli")
-				.extend(observer)
-				.action(() => {})
-				.execute({ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet });
+			await executeApp(
+				new Crust("cli").extend(observer).action(() => {}),
+				{ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet },
+			);
 			expect(seen).toEqual([Object.prototype, "c"]);
 		});
 
@@ -3268,7 +3276,7 @@ describe("Extension onError hooks", () => {
 				.action(() => {});
 			let writes = 0;
 			// The deprecation warning is written after argv parsed and before dispatch has a context.
-			await app.execute({
+			await executeApp(app, {
 				argv: ["--old", "--trace"],
 				io: {
 					stderr: {
@@ -3290,7 +3298,7 @@ describe("Extension onError hooks", () => {
 			onErrorRan = true;
 		});
 
-		await failingApp().extend(observer).execute({ argv: [] });
+		await executeApp(failingApp().extend(observer), { argv: [] });
 		expect(stderrChunks.join("\n")).toContain("Error: boom");
 		expect(onErrorRan).toBe(true);
 
@@ -3373,7 +3381,7 @@ const recordingOnError = (seen: Array<unknown>, claim = false) =>
 		return claim ? () => ctx.stderr(`pretty: ${String(error)}`) : undefined;
 	});
 
-describe("Crust .execute()", () => {
+describe("execute()", () => {
 	let originalExitCode: number | string | null | undefined;
 	let stderrChunks: Array<string>;
 
@@ -3400,7 +3408,7 @@ describe("Crust .execute()", () => {
 			throw new DOMException("Prompt was cancelled.", "AbortError");
 		});
 
-		await app.execute({ argv: [] });
+		await executeApp(app, { argv: [] });
 
 		expect(process.exitCode).toBe(130);
 		expect(seen).toHaveLength(1);
@@ -3415,7 +3423,7 @@ describe("Crust .execute()", () => {
 			throw new Error("recipe boom");
 		});
 
-		expect(await app.execute({ argv: ["--bogus", "broken"] })).toBe(2);
+		expect(await executeApp(app, { argv: ["--bogus", "broken"] })).toBe(2);
 		expect(stderrChunks.join("\n")).toContain('Unknown flag "--bogus"');
 		expect(recipeCalls).toBe(1);
 		process.exitCode = 0;
@@ -3429,7 +3437,7 @@ describe("Crust .execute()", () => {
 				ran = true;
 			});
 
-		await app.execute({ argv: ["sesion", "status"] });
+		await executeApp(app, { argv: ["sesion", "status"] });
 
 		expect(ran).toBe(false);
 		expect(process.exitCode).toBe(2);
@@ -3452,7 +3460,7 @@ describe("Crust .execute()", () => {
 			["cp", "-c", "2", "a.txt"],
 		]) {
 			const lines: Array<string> = [];
-			expect(await app.execute({ argv, io: { stdout: lineSink(lines) } })).toBe(0);
+			expect(await executeApp(app, { argv, io: { stdout: lineSink(lines) } })).toBe(0);
 			expect(lines).toEqual(["a.txt 2"]);
 		}
 		// A flag the running command does not know is the same error on either side of its name.
@@ -3461,7 +3469,7 @@ describe("Crust .execute()", () => {
 			["rm", "-c", "x"],
 		]) {
 			const errors: Array<string> = [];
-			expect(await app.execute({ argv, io: { stderr: lineSink(errors) } })).toBe(2);
+			expect(await executeApp(app, { argv, io: { stderr: lineSink(errors) } })).toBe(2);
 			expect(errors).toEqual(['Error: Unknown flag "-c"']);
 		}
 	});
@@ -3518,7 +3526,7 @@ describe("Crust .execute()", () => {
 		const run = async (argv: Array<string>) => {
 			const stdout: Array<string> = [];
 			const stderr: Array<string> = [];
-			const code = await app.execute({
+			const code = await executeApp(app, {
 				argv,
 				io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
 			});
@@ -3546,22 +3554,22 @@ describe("Crust .execute()", () => {
 			.command("db", (db) => db.command("migrate", (m) => m.action(() => {})))
 			.command("hidden", { hidden: true }, (c) => c.action(() => {}));
 
-		await app.execute({ argv: [] });
+		await executeApp(app, { argv: [] });
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain("Missing command. Available: db");
 
 		stderrChunks.length = 0;
-		await app.execute({ argv: ["--token", "t", "--level", "bogus"] });
+		await executeApp(app, { argv: ["--token", "t", "--level", "bogus"] });
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain("--level");
 
 		stderrChunks.length = 0;
-		await app.execute({ argv: ["--level", "info"] });
+		await executeApp(app, { argv: ["--level", "info"] });
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain('Missing required flag "--token"');
 
 		stderrChunks.length = 0;
-		await app.execute({ argv: ["db"] });
+		await executeApp(app, { argv: ["db"] });
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain("Missing command. Available: migrate");
 		process.exitCode = 0;
@@ -3585,7 +3593,10 @@ describe("Crust .execute()", () => {
 			throw new Error("expected failure");
 		});
 
-		await app.execute({ argv: [], io: { stdout: lineSink(written), stderr: lineSink(written) } });
+		await executeApp(app, {
+			argv: [],
+			io: { stdout: lineSink(written), stderr: lineSink(written) },
+		});
 
 		expect(observed).toHaveLength(4);
 		for (const io of observed) {
@@ -3605,7 +3616,7 @@ describe("Crust .execute()", () => {
 			observations.push(getAmbientTerminalIO());
 		});
 
-		expect(await app.execute({ argv: [] })).toBe(0);
+		expect(await executeApp(app, { argv: [] })).toBe(0);
 		expect(observations).toHaveLength(1);
 		expect(observations[0]).toBeUndefined();
 	});
@@ -3628,7 +3639,7 @@ describe("Crust .execute()", () => {
 					throw actionError;
 				});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(process.exitCode).toBe(1);
 			expect(seen).toEqual([actionError]);
 			expect(stderrChunks).toEqual(["Error: action failed", "Cleanup failed: db close failed"]);
@@ -3657,7 +3668,7 @@ describe("Crust .execute()", () => {
 					throw new Error("action failed");
 				});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(seen).toHaveLength(1);
 			expect(stderrChunks).toEqual([
 				"pretty: Error: action failed",
@@ -3677,7 +3688,7 @@ describe("Crust .execute()", () => {
 						throw actionError;
 					});
 
-				expect(await app.execute({ argv: [] })).toBe(1);
+				expect(await executeApp(app, { argv: [] })).toBe(1);
 				expect(seen).toEqual([actionError]);
 				expect(stderrChunks).toEqual([
 					`Error: ${String(actionError)}`,
@@ -3696,7 +3707,7 @@ describe("Crust .execute()", () => {
 					throw new DOMException("Prompt was cancelled.", "AbortError");
 				});
 
-			expect(await app.execute({ argv: [] })).toBe(130);
+			expect(await executeApp(app, { argv: [] })).toBe(130);
 			expect(process.exitCode).toBe(130);
 			expect(seen).toHaveLength(1);
 			expect(stderrChunks).toEqual(["Cleanup failed: db close failed"]);
@@ -3720,7 +3731,7 @@ describe("Crust .execute()", () => {
 					}
 				});
 
-				expect(await app.execute({ argv: [] })).toBe(1);
+				expect(await executeApp(app, { argv: [] })).toBe(1);
 				const label = actionFails ? "Cleanup failed" : "Error";
 				const expected = Array.from({ length: 10 }, (_, index) => `${label}: close ${index}`);
 				if (actionFails) {
@@ -3740,7 +3751,7 @@ describe("Crust .execute()", () => {
 				}),
 			);
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: first section\nError: second section"]);
 		});
 
@@ -3755,7 +3766,7 @@ describe("Crust .execute()", () => {
 				throw structural;
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: close failed\nError: action failed"]);
 		});
 
@@ -3771,7 +3782,7 @@ describe("Crust .execute()", () => {
 				throw hostile;
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toHaveLength(1);
 			expect(stderrChunks[0]).toMatch(/^Error: \S/);
 		});
@@ -3786,7 +3797,7 @@ describe("Crust .execute()", () => {
 				throw error;
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: body"]);
 		});
 
@@ -3805,7 +3816,7 @@ describe("Crust .execute()", () => {
 				}),
 			);
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: [unreadable failure]"]);
 		});
 
@@ -3829,7 +3840,7 @@ describe("Crust .execute()", () => {
 				throw suppressed;
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual([
 				"Error: [unreadable failure]\nError: [unreadable failure]\nError: visible",
 			]);
@@ -3871,7 +3882,7 @@ describe("Crust .execute()", () => {
 					throw failure;
 				});
 
-				expect(await app.execute({ argv: [] })).toBe(1);
+				expect(await executeApp(app, { argv: [] })).toBe(1);
 				const lines = stderrChunks.join("\n").split("\n");
 				expect(lines.at(-1)).toBe("Error: [additional failures omitted]");
 				// Bounded well below the 1,000-deep / 1,000,000-wide fixtures, whatever the exact budget.
@@ -3885,7 +3896,7 @@ describe("Crust .execute()", () => {
 				throw new AggregateError([], "nothing inside");
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: nothing inside"]);
 		});
 
@@ -3896,7 +3907,7 @@ describe("Crust .execute()", () => {
 				});
 			});
 
-			expect(await app.execute({ argv: [] })).toBe(1);
+			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: validation failed"]);
 		});
 	});
@@ -3917,7 +3928,7 @@ function valueApp() {
 		.action(() => {});
 	async function execute(argv: Array<string>) {
 		const stderr: Array<string> = [];
-		const exitCode = await app.execute({
+		const exitCode = await executeApp(app, {
 			argv,
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 		});
@@ -4080,7 +4091,7 @@ describe("definition checks on config-built definitions", () => {
 			.action(({ flags }) => {
 				seen = flags.eq === true;
 			});
-		await app.execute({ argv: ["-="] });
+		await executeApp(app, { argv: ["-="] });
 		expect(seen).toBe(true);
 	});
 
@@ -4185,7 +4196,7 @@ describe("defineCommand from untyped callers", () => {
 		const first = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("first"));
 		const second = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("second"));
 		const app = new Crust("cli").add(untyped("x", first, second));
-		await app.execute({ argv: ["x"] });
+		await executeApp(app, { argv: ["x"] });
 		expect(ran).toEqual(["first"]);
 	});
 
@@ -4195,7 +4206,7 @@ describe("defineCommand from untyped callers", () => {
 			c.action(() => {
 				ran = true;
 			});
-		await new Crust("cli").add(untyped("x", recipe, undefined)).execute({ argv: ["x"] });
+		await executeApp(new Crust("cli").add(untyped("x", recipe, undefined)), { argv: ["x"] });
 		expect(ran).toBe(true);
 	});
 

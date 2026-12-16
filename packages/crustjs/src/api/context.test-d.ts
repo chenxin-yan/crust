@@ -1,5 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory, ContextFactory, FactoryValueOf } from "./context.ts";
@@ -582,5 +583,5 @@ function _typecheckOfValueStandsInForTheRealInstance() {
 		cmd.provide(local()).action(async ({ ctx }) => (await ctx.local) + 1),
 	);
 	void run(own, ["work"], {}, { provide: [local.of(2)] });
-	void own.execute({ provide: [local.of(2)] });
+	void execute(own, { provide: [local.of(2)] });
 }

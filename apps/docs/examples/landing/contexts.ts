@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "crustjs";
+import { execute, Crust, defineContext } from "crustjs";
 
 const db = defineContext("db").setup(
 	({ defer, stdout }) => {
@@ -17,4 +17,4 @@ const app = new Crust("query")
 		//                ^?
 	});
 
-await app.execute();
+await execute(app);

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { json } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(json()).command("deploy", (cmd) =>
@@ -8,4 +8,4 @@ const app = new Crust("my-cli").extend(json()).command("deploy", (cmd) =>
 	}),
 );
 
-await app.execute();
+await execute(app);

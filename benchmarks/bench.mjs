@@ -20,6 +20,7 @@ import { cpus, release, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { cliFixture } from "../scripts/cli-fixture.mjs";
 import { large, openapi } from "./workloads/index.mjs";
 
 const root = import.meta.dirname;
@@ -224,19 +225,20 @@ function stage(dir, tree, workload) {
 		cpSync(join(root, "src", "crust.ts"), join(dir, "crust.ts"));
 		cpSync(join(root, "src", "actions.ts"), join(dir, "actions.ts"));
 	}
+	const file = join(dir, "crust.ts");
 	const framework = join(tree.root, "packages/crustjs");
 	if (existsSync(join(framework, "package.json"))) {
 		symlinkSync(framework, join(dir, "node_modules/crustjs"));
+		writeFileSync(file, cliFixture(readFileSync(file, "utf8"), dir, "crustjs"));
 		return;
 	}
-	const file = join(dir, "crust.ts");
 	const source = readFileSync(file, "utf8")
 		.replaceAll('from "crustjs"', 'from "@crustjs/core"')
 		.replaceAll('from "crustjs/', 'from "@crustjs/');
-	writeFileSync(file, source);
 	for (const name of readdirSync(join(tree.root, "packages"))) {
 		symlinkSync(join(tree.root, "packages", name), join(dir, "node_modules", "@crustjs", name));
 	}
+	writeFileSync(file, cliFixture(source, dir, "@crustjs/core"));
 }
 
 async function build() {

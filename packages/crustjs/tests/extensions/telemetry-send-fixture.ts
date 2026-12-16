@@ -1,7 +1,7 @@
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { telemetry } from "../../src/extensions/telemetry.ts";
-import { Crust } from "../../src/index.ts";
+import { execute, Crust } from "../../src/index.ts";
 
 // A send that honors its signal: work that would keep the process alive for 10 s.
 const app = new Crust("acme")
@@ -40,4 +40,4 @@ const app = new Crust("acme")
 		});
 	});
 
-await app.execute();
+await execute(app);

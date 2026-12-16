@@ -9,7 +9,9 @@ These pages cover the `crustjs` root API. For installation and a quick start, se
 
 | Export                                                                                    | Description                                                                                                                     |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/docs/api/crust)                                                                | Immutable, chainable command builder and invocation boundary                                                                    |
+| [`Crust`](/docs/api/crust)                                                                | Build an immutable application definition                                                                                       |
+| [`execute(app, options?)`](/docs/api/crust#executeapp-options)                            | Run the CLI with argv, render errors, and set the process exit code                                                             |
+| [`snapshot(app)`](/docs/api/crust#snapshotapp)                                            | Inspect the full command tree without running actions                                                                           |
 | [`run(app, path, input?, options?)`](/docs/api/crust#runapp-path-input-options)           | Invoke a command with typed input and capture its outcome                                                                       |
 | [`at(app, path)`](/docs/api/crust#atapp-path)                                             | Bind a command path for repeated calls with `handle.run()`                                                                      |
 | [`runCommand(context, path, input?, options?)`](/docs/api/types#command-action-context)   | Invoke another command from an action                                                                                           |

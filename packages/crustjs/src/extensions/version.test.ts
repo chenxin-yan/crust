@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { Crust } from "../index.ts";
+import { snapshot, Crust } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { version } from "./version.ts";
 
@@ -45,7 +45,7 @@ describe("version", () => {
 		});
 		const app = new Crust("app").extend(extension).action(() => {});
 		expect(extension.id).toBe(version.id);
-		await app.snapshot();
+		await snapshot(app);
 		await captureExecute(app, []);
 		expect(calls).toBe(0);
 		const { stdout } = await captureExecute(app, ["--version"]);

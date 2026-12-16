@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { jsonInput } from "crustjs/extensions";
 
 import { mcp } from "../../src/index.ts";
@@ -37,4 +37,4 @@ const app = new Crust("demo", { description: "MCP fixture", version: "0.1.0" })
 		),
 	);
 
-process.exitCode = await app.execute();
+process.exitCode = await execute(app);

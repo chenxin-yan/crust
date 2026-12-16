@@ -1,7 +1,7 @@
 // @types: bun
 import { expect, test } from "bun:test";
 
-import { Crust } from "crustjs";
+import { snapshot, Crust } from "crustjs";
 import { defineApi } from "crustjs/openapi";
 
 const acme = defineApi({
@@ -13,6 +13,6 @@ const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 //#region surface
 // Every command, the generated ones too, with its arguments, flags and output schema.
 test("the CLI's commands follow the pinned spec", async () => {
-	expect(await app.snapshot()).toMatchSnapshot();
+	expect(await snapshot(app)).toMatchSnapshot();
 });
 //#endregion

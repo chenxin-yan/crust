@@ -4,7 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeCommand, snapshotFixture } from "../../tests/skills/fixtures.ts";
 import { confirmation, json, schema } from "../extensions/index.ts";
 import type { ArgDef, CommandSnapshot } from "../index.ts";
-import { Crust, defineCommand, defineContext, defineExtension } from "../index.ts";
+import {
+	snapshot as snapshotApp,
+	Crust,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "../index.ts";
 import { SKILLS } from "./id.ts";
 import { renderSkill } from "./render.ts";
 import type { RenderedFile, SkillMeta } from "./types.ts";
@@ -466,7 +472,7 @@ describe("renderSkill", () => {
 				)
 				.command("list", (c) => c.action(() => {}));
 
-			const files = renderSkill(await app.snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(app), baseMeta);
 
 			expect(expectTextContent(findFile(files, "commands/user.md"))).toContain(
 				'## Output\n\nThe command\'s result matches this JSON Schema:\n\n```json\n{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}\n```\n\n## Command Documentation Authority',
@@ -482,7 +488,7 @@ describe("renderSkill", () => {
 		);
 
 		it("documents an inherited flag every runnable command accepts once, in SKILL.md", async () => {
-			const files = renderSkill(await app.snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(app), baseMeta);
 			const skill = expectTextContent(findFile(files, "SKILL.md"));
 			const list = expectTextContent(findFile(files, "commands/list.md"));
 			const deploy = expectTextContent(findFile(files, "commands/deploy.md"));
@@ -511,7 +517,7 @@ describe("renderSkill", () => {
 				defineCommand("a", (c) => c.provide(text()).action(() => {})),
 				defineCommand("b", (c) => c.provide(link()).action(() => {})),
 			);
-			const files = renderSkill(await targets.snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(targets), baseMeta);
 			const row = "| `--target` | string | No | - |";
 
 			expect(expectTextContent(findFile(files, "SKILL.md"))).not.toContain("## Global Flags");
@@ -692,7 +698,7 @@ describe("renderSkill", () => {
 
 		it("escapes a | in an argument name, which would end its table cell", async () => {
 			const app = new Crust("app").args({ name: "x|y", type: "string" }).action(() => {});
-			const files = renderSkill(await app.snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(app), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/app.md"));
 
 			expect(content).toContain("| `x\\|y` | string | No | - |");
@@ -708,7 +714,7 @@ describe("renderSkill", () => {
 				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 				.args(arg)
 				.action(() => {});
-			const files = renderSkill(await app.snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(app), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/app.md"));
 
 			expect(content).toContain("| `file` | string | No | The file |");
@@ -720,7 +726,7 @@ describe("renderSkill", () => {
 				{ description: "Install packages", aliases: ["i", "add"], deprecated: "Use `app get`." },
 				(command) => command.action(() => {}),
 			);
-			const files = renderSkill(await new Crust("app").add(install).snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(new Crust("app").add(install)), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/install.md"));
 
 			expect(content).toContain(
@@ -735,7 +741,7 @@ describe("renderSkill", () => {
 					.flags({ "f``g": { type: "string", default: "`" } })
 					.action(() => {}),
 			);
-			const files = renderSkill(await new Crust("app").add(tick).snapshot(), baseMeta);
+			const files = renderSkill(await snapshotApp(new Crust("app").add(tick)), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/a`b.md"));
 
 			expect(content).toContain("# ``app a`b``\n\nTick\n\nAliases: ```c``d```\n");

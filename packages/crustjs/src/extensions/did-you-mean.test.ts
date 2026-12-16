@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust, defineCommand, unknownCommand } from "../index.ts";
+import { snapshot, Crust, defineCommand, unknownCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { didYouMean } from "./did-you-mean.ts";
 import { jsonInput } from "./json-input.ts";
@@ -292,9 +292,9 @@ describe("didYouMean", () => {
 	});
 
 	it("suggests once when an application throws the same error again", async () => {
-		const parent = await new Crust("app")
-			.add(defineCommand("deploy", (c) => c.action(() => {})))
-			.snapshot();
+		const parent = await snapshot(
+			new Crust("app").add(defineCommand("deploy", (c) => c.action(() => {}))),
+		);
 		const error = unknownCommand(parent, "delpoy");
 		const rethrowing = new Crust("app").extend(didYouMean(), json()).action(() => {
 			throw error;

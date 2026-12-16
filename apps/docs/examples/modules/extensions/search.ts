@@ -1,5 +1,5 @@
 //#region usage
-import { run, Crust, defineCommand } from "crustjs";
+import { execute, run, Crust, defineCommand } from "crustjs";
 import { json, search } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(search(), json()).add(
@@ -12,7 +12,7 @@ const app = new Crust("my-cli").extend(search(), json()).add(
 	defineCommand("deploy", { description: "Deploy the app" }, (cmd) => cmd.action(() => {})),
 );
 
-await app.execute();
+await execute(app);
 //#endregion
 
 export async function matches() {

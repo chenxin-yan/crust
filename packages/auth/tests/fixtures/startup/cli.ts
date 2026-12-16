@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 
 import { createAuth } from "../../../src/index.ts";
 
@@ -9,7 +9,7 @@ const auth = createAuth({
 	apiOrigins: ["https://api.example.com"],
 });
 
-await new Crust("acme")
+await execute(new Crust("acme")
 	.add(
 		defineCommand("ping", (command) => command.action(({ stdout }) => stdout("pong"))),
 		defineCommand("token", (command) =>
@@ -17,5 +17,4 @@ await new Crust("acme")
 				await auth.token().catch((error: unknown) => stdout(String(error)));
 			}),
 		),
-	)
-	.execute();
+	));

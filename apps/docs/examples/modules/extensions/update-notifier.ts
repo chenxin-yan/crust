@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { updateNotifier } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { version: "1.2.3" })
@@ -10,4 +10,4 @@ const app = new Crust("my-cli", { version: "1.2.3" })
 	)
 	.action(({ stdout }) => stdout("Done"));
 
-await app.execute();
+await execute(app);

@@ -99,36 +99,35 @@ defineCommand("suggest-bad", (c) =>
 );
 `;
 
-const APP = `import { Crust } from "crustjs";
+const APP = `import { Crust, execute } from "crustjs";
 import { deploy } from "./commands.ts";
 import { standIn } from "./stand-in.ts";
 
-await new Crust("acme", { description: "Acme", tool: { readOnly: true } })
+await execute(new Crust("acme", { description: "Acme", tool: { readOnly: true } })
 	.extend(standIn())
 	.action(() => {})
 	.add(deploy)
 	.command("status", { tool: false }, (c) =>
 		c.flags({ watch: { type: "boolean", hint: "Keep watching" } }).action(() => {}),
-	)
-	.execute();
+	));
 `;
 
 // The package is in the project, so the key compiles, but its Extension is not installed.
-const UNOWNED = `import { Crust } from "crustjs";
+const UNOWNED = `import { Crust, execute } from "crustjs";
 import { deploy } from "./commands.ts";
 import "./stand-in.ts";
 
-await new Crust("acme").add(deploy).execute();
+await execute(new Crust("acme").add(deploy));
 `;
 
 // The root's metadata takes the key too, and the same check covers it.
-const UNOWNED_ROOT = `import { Crust } from "crustjs";
+const UNOWNED_ROOT = `import { Crust, execute } from "crustjs";
 import "./stand-in.ts";
 
 // @ts-expect-error -- the package types the key's value on the root too
 new Crust("acme", { tool: true });
 
-await new Crust("acme", { tool: false }).action(() => {}).execute();
+await execute(new Crust("acme", { tool: false }).action(() => {}));
 `;
 
 // A project without the package.

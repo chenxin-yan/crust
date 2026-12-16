@@ -47,9 +47,9 @@ describe("buildEntrypoint", () => {
 	it("returns the entry snapshot and exits before trailing code", async () => {
 		const { directory, snapshot, build } = await prepare(
 			(project) =>
-				`import { Crust } from ${JSON.stringify(coreUrl)};\n` +
+				`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
 				`const app = new Crust("fixture", { description: "Fixture CLI" }).action(() => {});\n` +
-				`await app.execute();\n` +
+				`await execute(app);\n` +
 				`await Bun.write(${JSON.stringify(trailingMarker(project))}, "ran");\n`,
 		);
 
@@ -70,10 +70,10 @@ describe("buildEntrypoint", () => {
 		);
 		await writeFile(
 			entry,
-			`import { Crust } from ${JSON.stringify(coreUrl)};\n` +
+			`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
 				`import { built } from "./built.js";\n` +
 				`const app = new Crust("fixture", { version: process.env.APP_RELEASE ?? "dev", description: \`marker \${typeof __CRUST_BUILT__} built \${built}\` }).action(() => {});\n` +
-				`await app.execute();\n`,
+				`await execute(app);\n`,
 		);
 		const { snapshot } = await buildEntrypoint(
 			entry,
@@ -93,10 +93,10 @@ describe("buildEntrypoint", () => {
 
 	it("runs Extension build hooks and returns their artifact report", async () => {
 		const result = await prepare(
-			`import { Crust, defineExtension } from ${JSON.stringify(coreUrl)};\n` +
+			`import { Crust, execute, defineExtension } from ${JSON.stringify(coreUrl)};\n` +
 				`const artifact = defineExtension("artifact").build(() => [{ path: "artifact.txt", content: "built" }, { path: "assets/bytes.bin", content: new Uint8Array([0, 255, 128, 10]) }]);\n` +
 				`const app = new Crust("fixture").extend(artifact).action(() => {});\n` +
-				`await app.execute();\n`,
+				`await execute(app);\n`,
 		);
 		const outDir = join(result.directory, "dist");
 
@@ -290,7 +290,7 @@ describe("buildEntrypoint", () => {
 				entry,
 				`import { spawn } from "node:child_process";\n` +
 					`import { writeFileSync } from "node:fs";\n` +
-					`import { Crust } from ${JSON.stringify(coreUrl)};\n` +
+					`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
 					`const worker = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"], { stdio: "ignore" });\n` +
 					`worker.unref();\n` +
 					`writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify([worker.pid]));\n` +
@@ -308,7 +308,7 @@ describe("buildEntrypoint", () => {
 			"kills a worker left in the entry group after a successful preparation",
 			async () => {
 				await expectWorkerReaped(
-					`await new Crust("fixture").action(() => {}).execute();\n`,
+					`await execute(new Crust("fixture").action(() => {}));\n`,
 					async (prepared) => {
 						expect(await prepared).toMatchObject({
 							snapshot: { meta: { name: "fixture" } },

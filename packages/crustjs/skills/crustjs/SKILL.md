@@ -9,7 +9,7 @@ Check the target workspace's manifest, resolved packages, public exports and dec
 
 ## Start with the command contract
 
-Pick one concrete invocation. Identify its input, return value, human output, diagnostics and failure status. Extend the existing app, retaining the builder each call returns. Keep the exported app importable without running it. In the executable entry, call `await app.execute()` once.
+Pick one concrete invocation. Identify its input, return value, human output, diagnostics and failure status. Extend the existing app, retaining the builder each call returns. Keep the exported app importable without running it. In the executable entry, import `execute` from `crustjs` and call `await execute(app)` once.
 
 ```ts
 import { Crust } from "crustjs";

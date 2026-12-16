@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { jsonInput } from "../../src/extensions/json-input.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
 // `prompts()` from `crustjs/extensions/prompts`, driven through `execute()`.
-import { run as runApp, Crust, defineExtension } from "../../src/index.ts";
+import { snapshot, run as runApp, Crust, defineExtension } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { runInteractive } from "../../src/testing/interactive.ts";
 import { db, deploy } from "./prompts-extension-fixture.ts";
@@ -565,7 +565,7 @@ describe("prompts()", () => {
 		] as const;
 
 		for (const [_label, build, expected] of cases) {
-			await expect(build().snapshot()).rejects.toMatchObject({
+			await expect(snapshot(build())).rejects.toMatchObject({
 				code: "DEFINITION",
 				details: expected,
 			});

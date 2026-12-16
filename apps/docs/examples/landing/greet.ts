@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { help, schema } from "crustjs/extensions";
 
 const app = new Crust("greet")
@@ -12,4 +12,4 @@ const app = new Crust("greet")
 		stdout(flags.shout ? message.toUpperCase() : message);
 	});
 
-await app.execute();
+await execute(app);

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	.flags({ color: { type: "boolean" }, port: { type: "number" } })
@@ -7,4 +7,4 @@ const serve = new Crust("serve")
 		stdout(`color=${String(flags.color)} port=${String(flags.port)}`);
 	});
 
-await serve.execute();
+await execute(serve);

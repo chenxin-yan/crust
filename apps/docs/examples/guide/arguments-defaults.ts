@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const convert = new Crust("convert")
 	.args(
@@ -17,4 +17,4 @@ const convert = new Crust("convert")
 		stdout(`${input} -> ${format}${label ? ` (${label})` : ""}`);
 	});
 
-await convert.execute();
+await execute(convert);

@@ -89,7 +89,7 @@ describe("compare", () => {
 	it("matches migrated entries and consumers, including the split harness and layout imports", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
 		const framework = {
-			".": "Crust CrustError defineFlag defineContext",
+			".": "Crust CrustError defineFlag defineContext execute",
 			"./tooling": "buildCommandDocumentation",
 			"./completion": "completion",
 			"./config": "defineConfig",

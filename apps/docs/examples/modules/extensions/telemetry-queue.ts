@@ -2,7 +2,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { stateDir } from "@crustjs/store";
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { telemetry } from "crustjs/extensions";
 
 const queue = join(stateDir("acme"), "telemetry.ndjson");
@@ -22,4 +22,4 @@ const app = new Crust("acme")
 	)
 	.add(defineCommand("deploy", (command) => command.action(() => {})));
 
-await app.execute();
+await execute(app);

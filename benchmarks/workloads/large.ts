@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { completion } from "crustjs/completion";
 import { help, schema, search } from "crustjs/extensions";
 
@@ -45,7 +45,8 @@ const commands = resources.flatMap((resource) =>
 	),
 );
 
-await new Crust("bench", { version: "1.2.3" })
+const app = new Crust("bench", { version: "1.2.3" })
 	.extend(help(), completion(), search(), schema())
-	.add(...commands)
-	.execute();
+	.add(...commands);
+
+await execute(app);

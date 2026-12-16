@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { stripVTControlCharacters } from "node:util";
 
 import type { AnyContextInstance } from "../api/context.ts";
+import type { AnyCrust } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
 import type { ExecuteOptions } from "../types.ts";
 
 /** Variables that replace `process.env`; an `undefined` value leaves its variable out. */
@@ -33,12 +35,6 @@ export interface CaptureOptions {
 	 * from `factory.of(value)`, wherever they are provided. A name nothing provides is ignored.
 	 */
 	provide?: ReadonlyArray<AnyContextInstance> | undefined;
-}
-
-/** Minimal structural surface of `execute()` the helpers invoke. */
-export interface ExecutableApp {
-	/** Resolves to the exit code and never rejects, as a Crust app's `execute()` does. */
-	execute(options?: ExecuteOptions): Promise<number>;
 }
 
 /** What one run wrote and how it ended. */
@@ -127,17 +123,14 @@ export async function withEnv<T>(env: Environment, fn: () => Promise<T>): Promis
 let activeExecutions = 0;
 let exitCodeBeforeExecutions: typeof process.exitCode;
 
-/** `app.execute(options)`, leaving `process.exitCode` as the caller had it. */
-export async function executeInProcess(
-	app: ExecutableApp,
-	options: ExecuteOptions,
-): Promise<number> {
+/** `execute(app, options)`, leaving `process.exitCode` as the caller had it. */
+export async function executeInProcess(app: AnyCrust, options: ExecuteOptions): Promise<number> {
 	if (activeExecutions === 0) {
 		exitCodeBeforeExecutions = process.exitCode;
 	}
 	activeExecutions++;
 	try {
-		return await app.execute(options);
+		return await execute(app, options);
 	} finally {
 		activeExecutions--;
 		if (activeExecutions === 0) {

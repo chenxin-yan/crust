@@ -9,7 +9,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
-import { Crust, defineCommand } from "../../index.ts";
+import { snapshot, Crust, defineCommand } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { fixture, posFixture, valueTypeFixture } from "./test-fixtures.ts";
@@ -415,7 +415,7 @@ describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
 		});
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-repeat-"));
 		scriptPath = join(tmpDir, "_mycli");
-		await writeFile(scriptPath, renderZsh(walkCommand(await app.snapshot()), "mycli", "1.0.0"));
+		await writeFile(scriptPath, renderZsh(walkCommand(await snapshot(app)), "mycli", "1.0.0"));
 	});
 
 	afterAll(async () => {
@@ -440,7 +440,7 @@ describeIfZsh("renderZsh · one-character alias spellings", () => {
 					serve.add(defineCommand("start", (start) => start.action(() => {}))),
 				),
 			);
-		const spec = walkCommand(await app.snapshot());
+		const spec = walkCommand(await snapshot(app));
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-one-char-"));
 		scriptPath = join(tmpDir, "_mycli");
 		await writeFile(scriptPath, renderZsh(spec, "mycli", "1.0.0"), "utf8");
@@ -667,7 +667,7 @@ describeIfZsh("renderZsh · after `--`", () => {
 					.action(() => {}),
 			),
 		);
-		const spec = walkCommand(await app.snapshot());
+		const spec = walkCommand(await snapshot(app));
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-double-dash-"));
 		scriptPath = join(tmpDir, "_mycli");
 		await writeFile(scriptPath, renderZsh(spec, "mycli", "1.0.0"), "utf8");

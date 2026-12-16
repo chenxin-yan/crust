@@ -40,7 +40,7 @@ type StateAppShape<State extends BuilderState> = AppShape<
 	State["facts"]
 >;
 
-type Runnable<State> = Builder & {
+type Runnable<State> = {
 	readonly _state: NoInfer<State>;
 	readonly _stateIn: (state: NoInfer<State>) => void;
 	readonly _stateSink: (sink: StateSink<State>) => void;
@@ -50,7 +50,7 @@ type Runnable<State> = Builder & {
 /**
  * Programmatically invoke a typed command, quietly capturing its output.
  * Returns completed, handled, or failed after cleanup without presenting errors.
- * Use `app.execute()` as the streaming terminal adapter.
+ * Use `execute(app)` as the streaming terminal adapter.
  *
  * @param path - Typed path to the command to invoke (`[]` selects the root)
  * @param input - Structured argument and flag values

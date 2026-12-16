@@ -54,7 +54,8 @@ Hidden commands are left out. `--llms` takes over the invocation (skipping the a
 `renderCommandIndex(root)` returns the same Markdown for a [Command Snapshot](/docs/api/types#commandsnapshot) without running the app, for example to write it to a file at build time. It includes the sections visible to `schema()`:
 
 ```ts
+import { snapshot } from "crustjs";
 import { renderCommandIndex } from "crustjs/extensions";
 
-const markdown = await renderCommandIndex(await app.snapshot());
+const markdown = await renderCommandIndex(await snapshot(app));
 ```

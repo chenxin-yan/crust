@@ -1,5 +1,7 @@
 import { isWithin, removalReaches, resolvePathLike, resolvesThrough } from "@crustjs/utils/path";
 
+import type { AnyCrust } from "../command/crust.ts";
+import { snapshot as snapshotApp } from "../command/invocation.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { loadBundleFiles, requireSkillFrontmatter } from "./bundle.ts";
 import { SkillSourceConflictError } from "./errors.ts";
@@ -10,7 +12,7 @@ import type { RenderedFile, SkillMeta } from "./types.ts";
 /** Options for rendering a skill source. */
 export interface WriteSkillsOptions {
 	/** Application whose command tree is rendered into a generated skill. Omit to write only `extras`. */
-	readonly app?: { snapshot(): Promise<CommandSnapshot> } | undefined;
+	readonly app?: AnyCrust | undefined;
 	/** `skills` directory that receives one subdirectory per skill. A relative path resolves against the working directory. */
 	readonly outDir: string;
 	/** Version recorded in the generated skill's SKILL.md metadata. Omitted when absent. */
@@ -30,7 +32,7 @@ export async function writeSkills({
 	app,
 	...options
 }: WriteSkillsOptions): Promise<ReadonlyArray<string>> {
-	return await writeSkillSource(await app?.snapshot(), options);
+	return await writeSkillSource(app ? await snapshotApp(app) : undefined, options);
 }
 
 /** Renders skills from a Command Snapshot prepared in this or another process. */

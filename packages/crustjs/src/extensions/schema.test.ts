@@ -3,7 +3,15 @@ import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { run, Crust, CrustError, defineCommand, defineContext, defineExtension } from "../index.ts";
+import {
+	snapshot,
+	run,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { confirmation } from "./confirmation.ts";
 import { help } from "./help.ts";
@@ -235,7 +243,7 @@ describe("schema", () => {
 			tag: { type: "string", multiple: true },
 		});
 
-		const index = await renderCommandIndex(await app.snapshot());
+		const index = await renderCommandIndex(await snapshot(app));
 
 		expect(index).toContain("- `-v`, `--verbose` (count, multiple)\n- `--tag` (string, multiple)");
 	});
@@ -250,7 +258,7 @@ describe("schema", () => {
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 			.args(arg);
 
-		const index = await renderCommandIndex(await app.snapshot());
+		const index = await renderCommandIndex(await snapshot(app));
 
 		expect(index).toMatch(/- `\[file\]` \(string\): The file$/m);
 	});
@@ -265,7 +273,7 @@ describe("schema", () => {
 			),
 		);
 
-		const index = await renderCommandIndex(await app.snapshot());
+		const index = await renderCommandIndex(await snapshot(app));
 
 		expect(index).toContain(
 			"## ``tool a`b [x`y] [options]``\n\nArguments:\n\n- ``[x`y]`` (string)\n\nFlags:\n\n- ```--f``g``` (string)",
@@ -299,7 +307,7 @@ describe("schema", () => {
 			.provide(comma())
 			.add(defineCommand("child", (cmd) => cmd.provide(pipe()).action(() => {})));
 
-		const index = await renderCommandIndex(await app.snapshot());
+		const index = await renderCommandIndex(await snapshot(app));
 
 		expect(index).not.toContain("accepted by every command");
 		expect(index.match(/Global flags:\n\n- `--tags` \(string, multiple\)/g)).toHaveLength(2);
@@ -381,7 +389,7 @@ describe("schema", () => {
 		const app = buildCli();
 		const { stdout } = await captureExecute(app, ["--llms"]);
 
-		expect(`${await renderCommandIndex(await app.snapshot())}\n`).toBe(stdout);
+		expect(`${await renderCommandIndex(await snapshot(app))}\n`).toBe(stdout);
 	});
 
 	it("takes another command name, leaving the app's own schema command alone", async () => {

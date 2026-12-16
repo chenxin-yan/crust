@@ -181,7 +181,7 @@ describe("create-crust CLI", () => {
 			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
 			// `bin` points at the source, so the linked command needs the runtime's shebang.
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
-			expect(cli).toContain("await app.execute();");
+			expect(cli).toContain("await execute(app);");
 			const appSource = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
 			expect(appSource).toContain('export const app = new Crust("my-cli"');
 			expect(appSource).toContain("description: pkg.description");

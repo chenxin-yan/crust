@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { unwrap } from "../../tests/helpers.ts";
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "../command/crust.ts";
+import { snapshot } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineArg, defineFlag } from "./flags.ts";
 
@@ -14,7 +15,7 @@ describe("defineFlag", () => {
 		type Flags = (typeof app)["_types"]["flags"];
 		type _Verbose = Expect<Equal<Flags["verbose"], { readonly type: "boolean" }>>;
 		type _Output = Expect<Equal<Flags["output"], { readonly type: "string"; readonly short: "o" }>>;
-		expect((await app.snapshot()).flags).toEqual({
+		expect((await snapshot(app)).flags).toEqual({
 			verbose: { type: "boolean", negatable: false },
 			output: { type: "string", short: "o", negatable: false },
 		});
@@ -38,7 +39,7 @@ describe("defineFlag(def)", () => {
 		expect(Object.isFrozen(format.choices)).toBe(true);
 
 		const app = new Crust("cli").flags({ format, output: format });
-		expect(Object.keys((await app.snapshot()).flags)).toEqual(["format", "output"]);
+		expect(Object.keys((await snapshot(app)).flags)).toEqual(["format", "output"]);
 		const outcome = await unwrap(run(app, [], { flags: { output: "yaml" } }));
 		expect(outcome.status).toBe("completed");
 	});
@@ -68,7 +69,7 @@ describe("defineArg", () => {
 				]
 			>
 		>;
-		expect((await app.snapshot()).args.map((def) => def.name)).toEqual(["target", "count"]);
+		expect((await snapshot(app)).args.map((def) => def.name)).toEqual(["target", "count"]);
 	});
 });
 

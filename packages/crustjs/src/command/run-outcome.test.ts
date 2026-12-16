@@ -1,7 +1,7 @@
 import { getAmbientTerminalIO, getTerminalIO, withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust, defineContext, defineExtension } from "../index.ts";
+import { snapshot, Crust, defineContext, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
@@ -119,7 +119,7 @@ it("captures preparation output/failure while snapshot still rejects", async () 
 		stdout: "",
 		stderr: "preparing\n",
 	});
-	await expect(app.snapshot()).rejects.toBe(error);
+	await expect(snapshot(app)).rejects.toBe(error);
 });
 
 it("captures cleanup failure only after disposal, without presenting errors or changing exit status", async () => {

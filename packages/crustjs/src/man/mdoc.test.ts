@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/man/helpers.ts";
 import { help } from "../extensions/index.ts";
-import { Crust, defineCommand, defineExtension } from "../index.ts";
+import { snapshot as snapshotApp, Crust, defineCommand, defineExtension } from "../index.ts";
 import { man } from "./extension.ts";
 import { renderManPageMdoc } from "./mdoc.ts";
 
@@ -33,7 +33,7 @@ describe("renderManPageMdoc", () => {
 						.action(() => {}),
 			),
 		);
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 
 		const config = renderManPageMdoc({ root, path: ["config"], date: "January 1, 2026" });
 		expect(config).toContain(
@@ -62,7 +62,7 @@ describe("renderManPageMdoc", () => {
 		const app = new Crust("demo")
 			.add(leaf("publish"))
 			.add(defineCommand("internal", { hidden: true }, (cmd) => cmd.action(() => {})));
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 
 		expect(renderManPageMdoc({ root })).not.toContain("internal");
 		expect(() => renderManPageMdoc({ root, path: ["internal"] })).toThrow(
@@ -72,13 +72,15 @@ describe("renderManPageMdoc", () => {
 
 	it("honors only and except audiences", async () => {
 		const other = "acme:other";
-		const snapshot = await new Crust("demo", {
-			sections: [
-				{ title: "MAN ONLY", body: "visible", only: [man.id] },
-				{ title: "OTHER ONLY", body: "hidden", only: [other] },
-				{ title: "NOT MAN", body: "hidden", except: [man.id] },
-			],
-		}).snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("demo", {
+				sections: [
+					{ title: "MAN ONLY", body: "visible", only: [man.id] },
+					{ title: "OTHER ONLY", body: "hidden", only: [other] },
+					{ title: "NOT MAN", body: "hidden", except: [man.id] },
+				],
+			}),
+		);
 		const output = renderManPageMdoc({ root: snapshot });
 		expect(output).toContain(".Sh MAN ONLY");
 		expect(output).not.toContain(".Sh OTHER ONLY");
@@ -97,7 +99,7 @@ describe("renderManPageMdoc", () => {
 			})
 			.add(defineCommand("ping", { description: "Ping" }, (cmd) => cmd.action(() => {})));
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh NAME");
@@ -112,15 +114,16 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("marks the value argument of value flags with Ar, by its valueName, and repeatable flags with ...", async () => {
-		const root = await new Crust("demo")
-			.flags({
-				count: { type: "number", short: "c" },
-				yes: { type: "boolean", default: true },
-				level: { type: "count", short: "l" },
-				memory: { type: "string", valueName: "bytes", multiple: true },
-			})
-			.action(() => {})
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("demo")
+				.flags({
+					count: { type: "number", short: "c" },
+					yes: { type: "boolean", default: true },
+					level: { type: "count", short: "l" },
+					memory: { type: "string", valueName: "bytes", multiple: true },
+				})
+				.action(() => {}),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".It Fl c , Fl Fl count Ar number\n");
@@ -131,13 +134,14 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders .group() headings as subsections and examples as an EXAMPLES section", async () => {
-		const root = await new Crust("demo", { examples: ["demo deploy prod"] })
-			.add(leaf("misc"))
-			.group("Core", (g) => g.add(leaf("deploy")))
-			.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
-			.flags({ verbose: { type: "boolean" } })
-			.action(() => {})
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("demo", { examples: ["demo deploy prod"] })
+				.add(leaf("misc"))
+				.group("Core", (g) => g.add(leaf("deploy")))
+				.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
+				.flags({ verbose: { type: "boolean" } })
+				.action(() => {}),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(
@@ -168,20 +172,23 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("titles a .group() of commands when it is the only group", async () => {
-		const root = await new Crust("demo")
-			.group("Core", (g) => g.add(defineCommand("deploy", (cmd) => cmd.action(() => {}))))
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("demo").group("Core", (g) =>
+				g.add(defineCommand("deploy", (cmd) => cmd.action(() => {}))),
+			),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh SUBCOMMANDS\n.Ss Core\n.Bl -tag -width 8n\n.It Nm deploy\n");
 	});
 
 	it("lists inherited flags before .group() subsections when no own flag is ungrouped", async () => {
-		const root = await new Crust("demo")
-			.extend(help())
-			.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
-			.action(() => {})
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("demo")
+				.extend(help())
+				.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
+				.action(() => {}),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(
@@ -207,7 +214,7 @@ describe("renderManPageMdoc", () => {
 			.args(arg)
 			.action(() => {});
 
-		const mdoc = renderManPageMdoc({ root: await app.snapshot() });
+		const mdoc = renderManPageMdoc({ root: await snapshotApp(app) });
 
 		expect(mdoc).toContain(".It Ar file\nThe file\n");
 	});
@@ -217,7 +224,7 @@ describe("renderManPageMdoc", () => {
 			description: ".config is read automatically.",
 		}).action(() => {});
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toMatch(/\.Nd .*\\&\.config is read automatically\./);
@@ -245,7 +252,7 @@ describe("renderManPageMdoc", () => {
 			.flags({ verbose: { type: "boolean" } })
 			.action(() => {});
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(
@@ -271,7 +278,7 @@ describe("renderManPageMdoc", () => {
 				},
 			],
 		}).action(() => {});
-		const mdoc = renderManPageMdoc({ root: await app.snapshot(), section: 1 });
+		const mdoc = renderManPageMdoc({ root: await snapshotApp(app), section: 1 });
 
 		expect(mdoc).toContain(
 			".Sh SETUP\n.Bd -literal -offset indent\n# bash, in ~/.bashrc\nsource <(demo completion \\e\n  bash)\n.Ed",
@@ -288,7 +295,7 @@ describe("renderManPageMdoc", () => {
 				path: { type: "string", description: String.raw`Path like \n`, default: String.raw`C:\x` },
 			})
 			.action(() => {});
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root });
 
 		expect(mdoc).toContain(String.raw`.Nd Reads C:\etmp\ex.ini, not \efBbold.`);
@@ -301,14 +308,15 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("keeps author text in a macro argument on its line, with backslashes escaped", async () => {
-		const root = await new Crust("x\n.Sh ROOT")
-			.group("Main\n.Sh COMMANDS", (g) => g.add(leaf("deploy")))
-			.group("Main\r\n.Sh FLAGS", (g) =>
-				g.flags({ out: { type: "string", short: "\\", valueName: "file\n.Sh VALUE" } }),
-			)
-			.args({ name: "input\n.Sh ARG", type: "string", variadic: true })
-			.action(() => {})
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("x\n.Sh ROOT")
+				.group("Main\n.Sh COMMANDS", (g) => g.add(leaf("deploy")))
+				.group("Main\r\n.Sh FLAGS", (g) =>
+					g.flags({ out: { type: "string", short: "\\", valueName: "file\n.Sh VALUE" } }),
+				)
+				.args({ name: "input\n.Sh ARG", type: "string", variadic: true })
+				.action(() => {}),
+		);
 		const mdoc = renderManPageMdoc({ root, date: "May 1, 2026\n.Sh DATE" });
 		const child = renderManPageMdoc({ root, path: ["deploy"] });
 
@@ -326,7 +334,7 @@ describe("renderManPageMdoc", () => {
 
 	it("uses explicit date for .Dd", async () => {
 		const app = new Crust("x").action(() => {});
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({
 			root,
 			date: "March 15, 2020",
@@ -338,7 +346,7 @@ describe("renderManPageMdoc", () => {
 		vi.stubEnv("SOURCE_DATE_EPOCH", "86400");
 		try {
 			const app = new Crust("x").action(() => {});
-			const root = await app.snapshot();
+			const root = await snapshotApp(app);
 			const mdoc = renderManPageMdoc({ root });
 			expect(mdoc.startsWith(".Dd January 2, 1970\n")).toBe(true);
 		} finally {
@@ -347,11 +355,12 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("lists subcommands, flags and related pages by name, whatever their definition order", async () => {
-		const root = await new Crust("demo")
-			.flags({ zulu: { type: "boolean" }, alpha: { type: "boolean" }, mike: { type: "boolean" } })
-			.add(leaf("zulu"), leaf("alpha"), leaf("mike"))
-			.action(() => {})
-			.snapshot();
+		const root = await snapshotApp(
+			new Crust("demo")
+				.flags({ zulu: { type: "boolean" }, alpha: { type: "boolean" }, mike: { type: "boolean" } })
+				.add(leaf("zulu"), leaf("alpha"), leaf("mike"))
+				.action(() => {}),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(
@@ -376,7 +385,7 @@ describe("renderManPageMdoc", () => {
 				defineCommand("version", { description: "Show version" }, (cmd) => cmd.action(() => {})),
 			);
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh SUBCOMMANDS");
@@ -402,7 +411,7 @@ describe("renderManPageMdoc", () => {
 			)
 			.action(() => {});
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).not.toContain(".Sh SUBCOMMANDS");
@@ -414,7 +423,7 @@ describe("renderManPageMdoc", () => {
 			.flags({ token: { type: "string", env: "HOME", description: "API token" } })
 			.action(() => {});
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain("API token [env: HOME]");
@@ -432,14 +441,14 @@ describe("renderManPageMdoc", () => {
 			.add(defineCommand("scan", { deprecated: "Use scout." }, (c) => c.action(() => {})))
 			.action(() => {});
 
-		const mdoc = renderManPageMdoc({ root: await app.snapshot(), section: 1 });
+		const mdoc = renderManPageMdoc({ root: await snapshotApp(app), section: 1 });
 
 		expect(mdoc).toContain("Old [deprecated: Use --new.]");
 		expect(mdoc).toContain("[deprecated: Use scout.]");
 		expect(mdoc).not.toContain("secret");
-		expect(renderManPageMdoc({ root: await app.snapshot(), path: ["scan"], section: 1 })).toContain(
-			".Sh DESCRIPTION\nNo description provided. [deprecated: Use scout.]\n",
-		);
+		expect(
+			renderManPageMdoc({ root: await snapshotApp(app), path: ["scan"], section: 1 }),
+		).toContain(".Sh DESCRIPTION\nNo description provided. [deprecated: Use scout.]\n");
 	});
 
 	it("renders positional-arg `choices` in the ARGUMENTS section", async () => {
@@ -453,7 +462,7 @@ describe("renderManPageMdoc", () => {
 			})
 			.action(() => {});
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh ARGUMENTS");
@@ -462,12 +471,12 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it('renders an "afterDoubleDash" argument after -- in SYNOPSIS and ARGUMENTS', async () => {
-		const root = await new Crust("run", { description: "Run." })
-			.args(
+		const root = await snapshotApp(
+			new Crust("run", { description: "Run." }).args(
 				{ name: "task", type: "string", required: true },
 				{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-			)
-			.snapshot();
+			),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain("run <task> [-- <extra>...]");

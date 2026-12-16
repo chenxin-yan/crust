@@ -50,7 +50,7 @@ Pass a string literal to keep `run(app, ["find"], …)` type-checked; a dynamic 
 
 The catalog reserves the `search/` directory in those packages. Move any overlapping `crust.include` entries (including nested paths such as `search/data`) and update their `artifactPath()` calls.
 
-Keep the first app to call `.execute()` stable between build and launch. Node targets, standalone binaries, builds with bundler plugins or `--no-validate`, source runs and separate apps in the same process search the live command tree instead.
+Keep the first app passed to `execute()` stable between build and launch. Node targets, standalone binaries, builds with bundler plugins or `--no-validate`, source runs and separate apps in the same process search the live command tree instead.
 
 ## Ranking
 

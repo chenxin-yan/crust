@@ -7,9 +7,9 @@ import { bundleBudget } from "../../../crust/tests/perf-budget.ts";
 
 /** A minified bundle, as `crust build` makes it, of a CLI that extends `extensions`. */
 function cli(extensions: string): string {
-	return `import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
+	return `import { Crust, execute } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
 import { ${extensions} } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs/extensions")))};
-await new Crust("demo").extend(${extensions}()).action(() => {}).execute();
+await execute(new Crust("demo").extend(${extensions}()).action(() => {}));
 `;
 }
 

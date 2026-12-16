@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { didYouMean, help, noColor, version } from "crustjs/extensions";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
@@ -10,4 +10,4 @@ export const app = new Crust("my-cli", { version: "0.2.0" })
 	// [!code highlight]
 	.extend(noColor(), version(), help(), didYouMean());
 
-await app.execute();
+await execute(app);

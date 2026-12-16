@@ -7,6 +7,7 @@ import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
 import { Crust, defineCommand } from "./crust.ts";
+import { snapshot as snapshotApp } from "./invocation.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
 import { run } from "./run-invocation.ts";
 import { snapshotCommand } from "./snapshot.ts";
@@ -54,10 +55,7 @@ function buildTree() {
 }
 
 const snapshotWithFlags = (flags: FlagsDef) =>
-	new Crust("cli")
-		.flags(flags)
-		.command("ls", (cmd) => cmd.action(() => {}))
-		.snapshot();
+	snapshotApp(new Crust("cli").flags(flags).command("ls", (cmd) => cmd.action(() => {})));
 
 describe("snapshotCommand", () => {
 	it("gives its records no prototype, so a name like `constructor` reads nothing inherited", async () => {
@@ -91,15 +89,16 @@ describe("snapshotCommand", () => {
 				validate: (value: unknown) => ({ value }),
 			},
 		};
-		const snapshot = await new Crust("cli")
-			.args({ name: "level", schema: z.enum(["low", "high"]) })
-			.flags({
-				port: { type: "string", schema: z.coerce.number() },
-				mode: { type: "string", schema: opaque },
-				plain: { type: "string" },
-			})
-			.action(() => {})
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.args({ name: "level", schema: z.enum(["low", "high"]) })
+				.flags({
+					port: { type: "string", schema: z.coerce.number() },
+					mode: { type: "string", schema: opaque },
+					plain: { type: "string" },
+				})
+				.action(() => {}),
+		);
 
 		expect(snapshot.args[0]).toEqual({
 			name: "level",
@@ -121,31 +120,32 @@ describe("snapshotCommand", () => {
 
 	it("shows a schema that validates asynchronously or throws on a missing value as optional", async () => {
 		const standard = { version: 1 as const, vendor: "test" };
-		const snapshot = await new Crust("cli")
-			.flags({
-				later: {
-					type: "string",
-					schema: {
-						"~standard": {
-							...standard,
-							validate: async () => ({ issues: [{ message: "missing" }] }),
-						},
-					},
-				},
-				broken: {
-					type: "string",
-					schema: {
-						"~standard": {
-							...standard,
-							validate: () => {
-								throw new Error("boom");
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.flags({
+					later: {
+						type: "string",
+						schema: {
+							"~standard": {
+								...standard,
+								validate: async () => ({ issues: [{ message: "missing" }] }),
 							},
 						},
 					},
-				},
-			})
-			.action(() => {})
-			.snapshot();
+					broken: {
+						type: "string",
+						schema: {
+							"~standard": {
+								...standard,
+								validate: () => {
+									throw new Error("boom");
+								},
+							},
+						},
+					},
+				})
+				.action(() => {}),
+		);
 
 		expect(snapshot.flags.later).not.toHaveProperty("required");
 		expect(snapshot.flags.broken).not.toHaveProperty("required");
@@ -213,17 +213,18 @@ describe("snapshotCommand", () => {
 	});
 
 	it("projects hidden, deprecated, and an exclusive group's members", async () => {
-		const snapshot = await new Crust("cli")
-			.flags({
-				old: { type: "string", hidden: true, deprecated: "Use --new.", requires: ["scope"] },
-				scope: {
-					type: "exclusive",
-					required: true,
-					flags: { "org-id": { type: "string", short: "o" }, all: { type: "boolean" } },
-				},
-			})
-			.add(defineCommand("scan", { deprecated: "Use `scout`." }, (c) => c.action(() => {})))
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.flags({
+					old: { type: "string", hidden: true, deprecated: "Use --new.", requires: ["scope"] },
+					scope: {
+						type: "exclusive",
+						required: true,
+						flags: { "org-id": { type: "string", short: "o" }, all: { type: "boolean" } },
+					},
+				})
+				.add(defineCommand("scan", { deprecated: "Use `scout`." }, (c) => c.action(() => {}))),
+		);
 		expect(snapshot.flags).toEqual({
 			old: {
 				type: "string",
@@ -259,7 +260,7 @@ describe("snapshotCommand", () => {
 					),
 			)
 			.add(defineCommand("build", (command) => command.action(() => {})));
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.extension).toBeUndefined();
 		expect(snapshot.flags.verbose?.extension).toBeUndefined();
 		expect(snapshot.flags.root?.extension).toBe(tooling);
@@ -341,7 +342,7 @@ describe("keys packages add", () => {
 			)
 			.add(command)
 			.action(() => {});
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.subCommands.deploy?.meta).toMatchObject({ mcp: false });
 		expect(snapshot.subCommands.serve?.meta).toMatchObject({ mcp: false });
 		await run(app, []);
@@ -355,7 +356,7 @@ describe("keys packages add", () => {
 			.extend(defineExtension("owner").owns(...extraKeys(...Object.keys(owned))))
 			.args({ name: "file", type: "string", required: true, ...extraValues(owned) })
 			.action(() => {});
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.args[0]).toEqual({ name: "file", type: "string", required: true, ...owned });
 		expect(commandInputSchema(snapshot, [])).toEqual({
 			type: "object",
@@ -406,7 +407,7 @@ describe("command metadata sections", () => {
 			expect(calls).toBe(1);
 			await run(built, [], { flags: { docs: true } });
 			expect(read).toEqual([[{ title: "Notes", body: "Body" }]]);
-			expect((await built.snapshot()).meta.sections).toEqual([{ title: "Notes", body: "Body" }]);
+			expect((await snapshotApp(built)).meta.sections).toEqual([{ title: "Notes", body: "Body" }]);
 			// Once for the application, however often its documentation is read.
 			expect(calls).toBe(2);
 
@@ -421,9 +422,9 @@ describe("command metadata sections", () => {
 				return [{ command: attempt === 2 ? ["missing"] : [], title: "Late", body: "Body" }];
 			});
 			const retried = new Crust("cli").extend(docs, flaky).action(() => {});
-			await expect(retried.snapshot()).rejects.toThrow("not readable yet");
-			await expect(retried.snapshot()).rejects.toThrow("section target");
-			expect((await retried.snapshot()).meta.sections).toEqual([
+			await expect(snapshotApp(retried)).rejects.toThrow("not readable yet");
+			await expect(snapshotApp(retried)).rejects.toThrow("section target");
+			expect((await snapshotApp(retried)).meta.sections).toEqual([
 				{ title: "Notes", body: "Body" },
 				{ title: "Late", body: "Body" },
 			]);
@@ -463,7 +464,7 @@ describe("command metadata sections", () => {
 				),
 			);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 
 		expect(snapshot.meta.sections).toEqual([
 			{ title: "Root guide", body: "Root body" },
@@ -496,12 +497,12 @@ describe("command metadata sections", () => {
 		const contributed = plain.extend(contribute("first")).extend(contribute("second"));
 
 		// No callback: the snapshot is purely authored.
-		const plainSnapshot = await plain.snapshot();
+		const plainSnapshot = await snapshotApp(plain);
 		expect(plainSnapshot.meta.sections).toEqual(authored);
 		expect(plainSnapshot.flags.extra?.type).toBe("boolean");
 
 		// Callbacks: each one receives the same pre-contribution snapshot; derived builders stay isolated.
-		const contributedSnapshot = await contributed.snapshot();
+		const contributedSnapshot = await snapshotApp(contributed);
 		expect(seen).toHaveLength(2);
 		expect(seen[1]).toBe(seen[0]);
 		expect(seen[0]?.meta.sections).toEqual(authored);
@@ -511,7 +512,7 @@ describe("command metadata sections", () => {
 			{ title: "first", body: "first body" },
 			{ title: "second", body: "second body" },
 		]);
-		expect((await plain.snapshot()).meta.sections).toEqual(authored);
+		expect((await snapshotApp(plain)).meta.sections).toEqual(authored);
 	});
 
 	it("normalizes object and mixed section consumers for authored and contributed sections", async () => {
@@ -538,7 +539,7 @@ describe("command metadata sections", () => {
 				]),
 			);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		const sections = snapshot.subCommands.build?.meta.sections;
 
 		expect(sections).toEqual([
@@ -565,7 +566,7 @@ describe("command metadata sections", () => {
 					reason: "invalid-section-path",
 				},
 			};
-			await expect(app.snapshot()).rejects.toMatchObject(rejection);
+			await expect(snapshotApp(app)).rejects.toMatchObject(rejection);
 			// Contributions are validated at preparation, so an ordinary run fails too.
 			expect(await run(app, ["build"])).toMatchObject({ status: "failed", error: rejection });
 		}
@@ -596,7 +597,7 @@ describe("command metadata sections", () => {
 			result: [{ title: "About", body: "cli" }],
 		});
 		expect(configured).toEqual(["good"]);
-		await expect(app.snapshot()).rejects.toBe(failure);
+		await expect(snapshotApp(app)).rejects.toBe(failure);
 	});
 
 	it("keeps Extension sections out of the authored snapshot, even when read later", async () => {
@@ -667,7 +668,7 @@ describe("command metadata sections", () => {
 			]),
 		);
 
-		await expect(contributed.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(contributed)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: {
 				subject: "extension",

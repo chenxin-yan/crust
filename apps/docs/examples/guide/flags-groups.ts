@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const deploy = new Crust("deploy")
 	.flags({
@@ -20,4 +20,4 @@ const deploy = new Crust("deploy")
 		stdout(`deploying to ${target}`);
 	});
 
-await deploy.execute();
+await execute(deploy);

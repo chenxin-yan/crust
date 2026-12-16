@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -93,15 +93,15 @@ console.log("hello from crust build test");
 
 	/** An entry for the command `name`, whose build hook writes a skill and a man page of that name. */
 	const hookEntry = (name: string) =>
-		`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+		`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};
 const hook = defineExtension("hook").build(() => [
   { path: "skills/${name}/SKILL.md", content: "${name}" },
   { path: "man/${name}.1", content: "${name}" },
 ]);
-await new Crust("${name}").extend(hook).action(({ stdout }) => {
+await execute(new Crust("${name}").extend(hook).action(({ stdout }) => {
   if (typeof __CRUST_ENTRY__ !== "undefined") throw Error("Unexpected package entry in a standalone binary");
   stdout("running ${name}");
-}).execute();
+}));
 `;
 
 	it.skipIf(hostTarget() === null || which("node") === null)(
@@ -188,11 +188,10 @@ await new Crust("${name}").extend(hook).action(({ stdout }) => {
 			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "collision-cli.ts"),
-				`import { Crust } from ${JSON.stringify(corePath)};
-await new Crust("collision-cli")
+				`import { Crust, execute } from ${JSON.stringify(corePath)};
+await execute(new Crust("collision-cli")
   .flags({ out: { type: "string", short: "o" }, open: { type: "boolean", short: "o" } })
-  .action(() => {})
-  .execute();
+  .action(() => {}));
 `,
 			);
 			writePackageJson(tmpDir, {
@@ -220,7 +219,7 @@ await new Crust("collision-cli")
 			writeFileSync(
 				join(tmpDir, "src", "env-cli.ts"),
 				`#!/usr/bin/env bun
-import { Crust } from ${JSON.stringify(corePath)};
+import { Crust, execute } from ${JSON.stringify(corePath)};
 if (process.env.CRUST_INTERNAL_SNAPSHOT_PATH && !process.env.REQUIRED_BUILD_VAR) {
   throw new Error("Missing REQUIRED_BUILD_VAR");
 }
@@ -228,7 +227,7 @@ const app = new Crust("env-cli").action(() => console.log(JSON.stringify({
   publicValue: process.env.PUBLIC_MESSAGE,
   secretValue: process.env.SECRET_TOKEN ?? null,
 })));
-await app.execute();
+await execute(app);
 `,
 			);
 			writeFileSync(
@@ -241,7 +240,7 @@ await app.execute();
 			);
 			writePackageJson(tmpDir, { ...basePackageJson, bin: { "env-cli": "src/env-cli.ts" } });
 
-			await new Crust("test").add(buildCommand).execute({
+			await execute(new Crust("test").add(buildCommand), {
 				argv: ["build", "--no-typecheck", "--env-file", ".env.build"],
 			});
 
@@ -266,16 +265,15 @@ await app.execute();
 		vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		writeFileSync(
 			join(tmpDir, "src", "release-cli.ts"),
-			`import { Crust, defineExtension } from ${JSON.stringify(corePath)};
+			`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};
 const release = process.env.APP_RELEASE ?? "dev";
 const channel = process.env.APP_CHANNEL ?? "dev";
 const record = defineExtension("record").build(({ snapshot }) => [
   { path: "release.json", content: JSON.stringify({ version: snapshot.meta.version, channel }) },
 ]);
-await new Crust("release-cli", { version: release })
+await execute(new Crust("release-cli", { version: release })
   .extend(record)
-  .action(() => console.log(JSON.stringify({ version: release, channel, entry: typeof __CRUST_ENTRY__ === "string" ? __CRUST_ENTRY__ : null })))
-  .execute();
+  .action(() => console.log(JSON.stringify({ version: release, channel, entry: typeof __CRUST_ENTRY__ === "string" ? __CRUST_ENTRY__ : null }))));
 `,
 		);
 		writePackageJson(tmpDir, {
@@ -328,8 +326,8 @@ await new Crust("release-cli", { version: release })
 			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 			writeFileSync(
 				join(tmpDir, "src", "dir-cli.ts"),
-				`import { Crust } from ${JSON.stringify(corePath)};
-await new Crust("dir-cli").action(() => console.log(import.meta.dirname)).execute();
+				`import { Crust, execute } from ${JSON.stringify(corePath)};
+await execute(new Crust("dir-cli").action(() => console.log(import.meta.dirname)));
 `,
 			);
 			writePackageJson(tmpDir, {
@@ -389,13 +387,13 @@ export default marker;
 		);
 		writeFileSync(
 			join(tmpDir, "src", "marker-cli.ts"),
-			`import { Crust } from ${JSON.stringify(corePath)};
-await new Crust("marker-cli").action(() => console.log(JSON.stringify({
+			`import { Crust, execute } from ${JSON.stringify(corePath)};
+await execute(new Crust("marker-cli").action(() => console.log(JSON.stringify({
   marker: "__MARKER__",
   publicValue: process.env.PUBLIC_MESSAGE,
   secretValue: process.env.SECRET_TOKEN ?? null,
   crustBuild: typeof __CRUST_BUILT__ !== "undefined",
-}))).execute();
+}))));
 `,
 		);
 		writeFileSync(
@@ -528,9 +526,9 @@ describe.skipIf(hostTarget() === null)(
 			writeFileSync(join(projectDir, "preload.ts"), "globalThis.__crustPreloaded = true;\n");
 			writeFileSync(
 				join(projectDir, "src", "cli.ts"),
-				`import { Crust } from ${JSON.stringify(corePath)};
+				`import { Crust, execute } from ${JSON.stringify(corePath)};
 if (globalThis.__crustPreloaded !== true) throw new Error("preload did not run");
-await new Crust("preload-cli").action(() => {}).execute();
+await execute(new Crust("preload-cli").action(() => {}));
 `,
 			);
 			writePackageJson(projectDir, {

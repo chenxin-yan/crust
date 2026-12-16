@@ -12,9 +12,9 @@ const promptsEntry = resolve(import.meta.dirname, "../../dist/extensions/prompts
 it("keeps the optional help command out of a --help-only CLI", () => {
 	bundleBudget({
 		name: "help()",
-		source: `import { Crust } from ${JSON.stringify(core)};
+		source: `import { Crust, execute } from ${JSON.stringify(core)};
 import { help } from ${JSON.stringify(extensions)};
-await new Crust("acme").extend(help()).execute();`,
+await execute(new Crust("acme").extend(help()));`,
 		target: "node",
 		define: { __CRUST_BUILT__: "true" },
 		present: ["Usage:"],
@@ -28,13 +28,12 @@ await new Crust("acme").extend(help()).execute();`,
 it("bundles a CLI with prompts() without editor()", () => {
 	bundleBudget({
 		name: "prompts()",
-		source: `import { Crust } from ${JSON.stringify(core)};
+		source: `import { Crust, execute } from ${JSON.stringify(core)};
 import { prompts } from ${JSON.stringify(promptsEntry)};
-await new Crust("acme")
+await execute(new Crust("acme")
 	.extend(prompts())
 	.flags({ name: { type: "string", prompt: "Name" } })
-	.action(({ flags, stdout }) => stdout(flags.name ?? ""))
-	.execute();
+	.action(({ flags, stdout }) => stdout(flags.name ?? "")));
 `,
 		target: "node",
 		define: { __CRUST_BUILT__: "true" },

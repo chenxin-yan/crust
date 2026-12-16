@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { help } from "crustjs/extensions";
 import { skills } from "crustjs/skills";
 
@@ -15,4 +15,4 @@ const app = new Crust("my-cli", {
 			command.action(({ stdout }) => stdout("Deployed")),
 	);
 
-await app.execute();
+await execute(app);

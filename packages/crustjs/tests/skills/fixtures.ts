@@ -7,7 +7,7 @@ import type {
 	CommandSnapshot,
 	FlagDef,
 } from "../../src/index.ts";
-import { Crust, defineCommand } from "../../src/index.ts";
+import { snapshot, Crust, defineCommand } from "../../src/index.ts";
 import { AGENTS } from "../../src/skills/agents.generated.ts";
 
 /** The value, or an error that names what was missing. */
@@ -90,5 +90,5 @@ export async function snapshotFixture(fixture: CommandFixture): Promise<CommandS
 		.args(...(fixture.args ?? []))
 		.flags(fixture.flags ?? {})
 		.add(...Object.values(fixture.subCommands ?? {}).map(fixtureDefinition));
-	return await (fixture.run ? root.action(fixture.run) : root).snapshot();
+	return await snapshot(fixture.run ? root.action(fixture.run) : root);
 }

@@ -1,15 +1,20 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
 import { add, greet, init } from "./actions.ts";
 
-await new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" })
+const app = new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" })
 	.extend(version(), help())
 	.command("greet", { description: "Greet someone" }, (command) =>
 		command
 			.args({ name: "name", type: "string", description: "Who to greet", required: true })
 			.flags({
-				greeting: { type: "string", short: "g", description: "Greeting to use", default: "Hello" },
+				greeting: {
+					type: "string",
+					short: "g",
+					description: "Greeting to use",
+					default: "Hello",
+				},
 				times: { type: "number", short: "t", description: "Times to repeat", default: 1 },
 				shout: { type: "boolean", short: "s", description: "Upper-case the greeting" },
 			})
@@ -37,5 +42,6 @@ await new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" })
 			.action(({ args, flags, stdout }) => {
 				stdout(init(args.dir, flags.template, flags.force ?? false));
 			}),
-	)
-	.execute();
+	);
+
+await execute(app);

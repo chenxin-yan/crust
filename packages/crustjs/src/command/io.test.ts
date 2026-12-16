@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { defineExtension } from "../api/extension.ts";
 import type { Renderer } from "../api/extension.ts";
 import { Crust } from "./crust.ts";
+import { execute } from "./execute-invocation.ts";
 import { rendersResult } from "./io.ts";
 import { run } from "./run-invocation.ts";
 
@@ -29,14 +30,14 @@ function probeApp(select?: () => Renderer | undefined) {
 describe("rendersResult", () => {
 	it("is true for the action's stdout when the selected Renderer has result", async () => {
 		const { app, seen } = probeApp(() => ({ text() {}, diag() {}, result() {} }));
-		await app.execute({ argv: ["--render"], io: quiet });
+		await execute(app, { argv: ["--render"], io: quiet });
 		expect(seen).toEqual([["renderer stdout", false], true, ["stderr", false]]);
 	});
 
 	it("is false when the selected Renderer has no result, or none is selected", async () => {
 		const { app, seen } = probeApp(() => ({ text() {}, diag() {} }));
-		await app.execute({ argv: ["--render"], io: quiet });
-		await app.execute({ argv: [], io: quiet });
+		await execute(app, { argv: ["--render"], io: quiet });
+		await execute(app, { argv: [], io: quiet });
 		expect(seen.filter((entry) => typeof entry === "boolean")).toEqual([false, false]);
 	});
 
@@ -45,7 +46,7 @@ describe("rendersResult", () => {
 		const app = new Crust("app").action(({ stdout }) => {
 			seen = rendersResult(stdout);
 		});
-		await app.execute({ argv: [], io: quiet });
+		await execute(app, { argv: [], io: quiet });
 		expect(seen).toBe(false);
 		seen = undefined;
 		await run(app, []);
@@ -79,7 +80,7 @@ describe("rendersResult", () => {
 				);
 				seen = [rendersResult(stdout), rendersResult(other)];
 			});
-		await app.execute({ argv: [], io: quiet });
+		await execute(app, { argv: [], io: quiet });
 		expect(seen).toEqual([true, false]);
 	});
 });

@@ -1,5 +1,5 @@
 //#region runtime-secret
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const cli = new Crust("my-cli").action(({ stdout }) => {
 	// [!code highlight]
@@ -19,5 +19,5 @@ const app = cli.command("origin", (command) =>
 	}),
 );
 
-await app.execute();
+await execute(app);
 //#endregion

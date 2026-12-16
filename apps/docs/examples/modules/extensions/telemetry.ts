@@ -1,5 +1,5 @@
 //#region usage
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { telemetry } from "crustjs/extensions";
 import type { TelemetryOptions } from "crustjs/extensions";
 
@@ -20,7 +20,7 @@ const app = new Crust("acme")
 	)
 	.add(defineCommand("deploy", (command) => command.action(() => {})));
 
-await app.execute();
+await execute(app);
 //#endregion
 
 export function renamed(send: TelemetryOptions["send"]) {

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/extensions/helpers.ts";
-import { Crust, defineCommand, run } from "../index.ts";
+import { snapshot as snapshotApp, Crust, defineCommand, run } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { BUILD_OUT_DIR_ENV } from "../tooling.ts";
 import { help } from "./help.ts";
@@ -126,7 +126,7 @@ describe("search", () => {
 		await mkdir(dirname(file));
 		await writeFile(file, "[{}]");
 
-		const root = await app.snapshot();
+		const root = await snapshotApp(app);
 		const tasks = ["key", "renew", "holder", "datacenter", "find", "private"];
 		const live = tasks.map((task) => searchCommands({ rootCommand: root }, task));
 		expect(live.map((matches) => matches.map((match) => match.command))).toEqual([
@@ -160,7 +160,7 @@ describe("search", () => {
 		onTestFinished(() => {
 			vi.unstubAllGlobals();
 		});
-		const other = await new Crust("other").extend(search()).snapshot();
+		const other = await snapshotApp(new Crust("other").extend(search()));
 		expect(searchCommands({ rootCommand: other }, "find")).toMatchObject([
 			{ command: "other search" },
 		]);
@@ -175,7 +175,7 @@ describe("search", () => {
 	});
 
 	it("publishes the match array as the command's output schema", async () => {
-		const snapshot = await buildCli().snapshot();
+		const snapshot = await snapshotApp(buildCli());
 
 		expect(snapshot.subCommands.search?.outputSchema).toMatchObject({
 			type: "array",

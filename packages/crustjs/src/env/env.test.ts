@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { run, Crust, CrustError } from "../index.ts";
+import { snapshot as snapshotApp, run, Crust, CrustError } from "../index.ts";
 import { defineEnv } from "./index.ts";
 import type { EnvOptions, EnvVarsDef } from "./index.ts";
 
@@ -267,7 +267,7 @@ describe("defineEnv definitions", () => {
 		await expect(run(app, [])).resolves.toMatchObject({
 			result: { PORT: 3000, LEVEL: "debug", TAGS: ["a"] },
 		});
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections?.[0]?.body).toContain("[default: 3000]");
 		expect(snapshot.meta.sections?.[0]?.body).not.toContain("bad");
 	});
@@ -277,7 +277,7 @@ describe("Environment section", () => {
 	it("documents names and declared metadata on the providing command only", async () => {
 		const env = defineEnv("env", vars, { source: { DATABASE_URL: "postgres://secret@db" } });
 		const app = new Crust("cli").command("db", (db) => db.provide(env()).action(() => {}));
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections ?? []).toEqual([]);
 		expect(snapshot.subCommands.db?.meta.sections).toEqual([
 			{

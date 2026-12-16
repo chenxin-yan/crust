@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/completion/helpers.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { completion } from "./index.ts";
 import type { CompletionCommand } from "./spec.ts";
@@ -26,7 +26,7 @@ describe("walker · validation", () => {
 		const cli = new Crust("bad")
 			.add(defineCommand("ok", (c) => c.action(() => {})))
 			.action(() => {});
-		const snapshot = await cli.snapshot();
+		const snapshot = await snapshotApp(cli);
 		const ok = defined(snapshot.subCommands.ok, "the ok command");
 		// Core rejects this name; the walker still guards snapshots that come from elsewhere.
 		const model = {
@@ -38,7 +38,7 @@ describe("walker · validation", () => {
 
 	it("rejects flag names with shell metacharacters", async () => {
 		const cli = new Crust("bad").flags({ "a;rm": { type: "boolean" } }).action(() => {});
-		const model = await cli.snapshot();
+		const model = await snapshotApp(cli);
 		expect(() => walkCommand(model)).toThrow(/invalid flag name/);
 	});
 
@@ -50,7 +50,7 @@ describe("walker · validation", () => {
 			})
 			.args({ name: "plan", type: "string", choices: ["-1", "it's"] })
 			.action(() => {});
-		const spec = walkCommand(await cli.snapshot());
+		const spec = walkCommand(await snapshotApp(cli));
 		expect(spec.flags.map(({ name, choices, complete }) => ({ name, choices, complete }))).toEqual([
 			{ name: "target", choices: undefined, complete: "safe --target" },
 			{ name: "plain", choices: ["a", "b"], complete: undefined },
@@ -63,7 +63,7 @@ describe("walker · validation", () => {
 		const cli = new Crust("safe", {
 			description: "first line\nsecond line\rstill same line",
 		}).action(() => {});
-		const spec = walkCommand(await cli.snapshot());
+		const spec = walkCommand(await snapshotApp(cli));
 		// Newlines and CR collapse to spaces, so no raw newline can break
 		// out of an emitted comment line.
 		expect(spec.description).toBe("first line second line still same line");

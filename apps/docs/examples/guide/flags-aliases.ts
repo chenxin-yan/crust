@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	// [!code highlight]
@@ -7,4 +7,4 @@ const serve = new Crust("serve")
 		stdout(`color=${String(flags.color)}`);
 	});
 
-await serve.execute();
+await execute(serve);

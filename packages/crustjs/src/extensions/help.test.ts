@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
 import {
+	snapshot as snapshotApp,
+	execute,
 	bindInput,
 	run as runApp,
 	Crust,
@@ -62,13 +64,15 @@ const leaf = (name: string) =>
 describe("help", () => {
 	it("renderHelp honors only and except audiences", async () => {
 		const other = "acme:other";
-		const snapshot = await new Crust("demo", {
-			sections: [
-				{ title: "Help only", body: "visible", only: [help] },
-				{ title: "Other only", body: "hidden", only: [other] },
-				{ title: "Not help", body: "hidden", except: [help] },
-			],
-		}).snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("demo", {
+				sections: [
+					{ title: "Help only", body: "visible", only: [help] },
+					{ title: "Other only", body: "hidden", only: [other] },
+					{ title: "Not help", body: "hidden", except: [help] },
+				],
+			}),
+		);
 		const output = stripAnsi(await renderHelp(snapshot));
 		expect(output).toContain("Help only:");
 		expect(output).not.toContain("Other only:");
@@ -103,7 +107,7 @@ describe("help", () => {
 			})
 			.add(defineCommand("build", { description: "Build the project" }, (cmd) => cmd));
 
-		const output = await renderHelp(await command.snapshot());
+		const output = await renderHelp(await snapshotApp(command));
 		const plain = stripAnsi(output);
 
 		expect(output).toContain("\u001b[");
@@ -138,7 +142,7 @@ describe("help", () => {
 			port: { type: "integer", env: ["APP_PORT", "PORT"], description: "Port" },
 		});
 
-		const lines = stripAnsi(await renderHelp(await command.snapshot())).split("\n");
+		const lines = stripAnsi(await renderHelp(await snapshotApp(command))).split("\n");
 
 		expect(lines).toContain("  -c, --count <number>         Number of times [default: 1]");
 		expect(lines).toContain("  --mode <string>              Execution mode [choices: fast, slow]");
@@ -160,7 +164,7 @@ describe("help", () => {
 				{ name: "extra", type: "string", variadic: "afterDoubleDash", description: "Extra" },
 			);
 
-		const lines = stripAnsi(await renderHelp(await command.snapshot())).split("\n");
+		const lines = stripAnsi(await renderHelp(await snapshotApp(command))).split("\n");
 
 		expect(lines).toContain("  run <task> [pkgs...] [options] [-- <extra>...]");
 		expect(lines).toContain("  [-- <extra>...]    Extra");
@@ -177,7 +181,7 @@ describe("help", () => {
 			force: { type: "boolean", short: "f", description: "Force it" },
 		});
 
-		const lines = stripAnsi(await renderHelp(await command.snapshot())).split("\n");
+		const lines = stripAnsi(await renderHelp(await snapshotApp(command))).split("\n");
 		const long = lines.find((line) => line.includes("--output-directory"));
 		const short = lines.find((line) => line.includes("--force"));
 
@@ -383,7 +387,7 @@ describe("help", () => {
 			),
 		);
 
-		const plain = stripAnsi(await renderHelp(await command.snapshot()));
+		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
 		expect(plain).toContain("Commands:");
 		expect(plain).toContain("issue (issues, i)");
 		expect(plain).toContain("Manage issues");
@@ -403,7 +407,7 @@ describe("help", () => {
 			.add(defineCommand("scan", { deprecated: "Use scout.", description: "Scan" }, (cmd) => cmd))
 			.action(() => {});
 
-		const plain = stripAnsi(await renderHelp(await command.snapshot()));
+		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
 		const lines = plain.split("\n");
 		expect(lines).toContain("  app (--org-id <string> | --all) [options]");
 		expect(lines).toContain("  scan       Scan [deprecated: Use scout.]");
@@ -421,7 +425,7 @@ describe("help", () => {
 			)
 			.action(() => {});
 
-		const plain = stripAnsi(await renderHelp(await command.snapshot()));
+		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
 		expect(plain).not.toContain("Commands:");
 		expect(plain).not.toContain("__complete");
 	});
@@ -437,7 +441,7 @@ describe("help", () => {
 				},
 			})
 			.action(() => {});
-		const plain = stripAnsi(await renderHelp(await command.snapshot()));
+		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
 		const tokenLine = plain.split("\n").find((l) => l.includes("--token"));
 		expect(tokenLine).toContain('API token [env: HOME] [default: "anon"]');
 		// HOME is set in every test environment; help must show the name only.
@@ -455,13 +459,13 @@ describe("help", () => {
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 			.args(arg)
 			.action(() => {});
-		const plain = stripAnsi(await renderHelp(await app.snapshot()));
+		const plain = stripAnsi(await renderHelp(await snapshotApp(app)));
 		expect(plain).toMatch(/\[file\] +The file$/m);
 	});
 
 	it("renderHelp leads with examples and the command's own aliases, and shows a schema's choices and default", async () => {
-		const snapshot = await new Crust("app")
-			.add(
+		const snapshot = await snapshotApp(
+			new Crust("app").add(
 				defineCommand(
 					"install",
 					{ aliases: ["i"], examples: ["app install react", "app i -D vitest"] },
@@ -471,8 +475,8 @@ describe("help", () => {
 							.flags({ save: { type: "string", schema: stringSchema(["prod", "dev"], "prod") } })
 							.action(() => {}),
 				),
-			)
-			.snapshot();
+			),
+		);
 		const install = defined(snapshot.subCommands.install, "the install command");
 		const plain = stripAnsi(await renderHelp(install, ["app", "install"]));
 		expect(plain).toContain(
@@ -492,14 +496,15 @@ describe("help", () => {
 	});
 
 	it("renderHelp marks a required flag and a schema-required flag [required]", async () => {
-		const snapshot = await new Crust("app")
-			.flags({
-				token: { type: "string", required: true, description: "Token" },
-				tag: { type: "string", schema: stringSchema() },
-				opt: { type: "string", description: "Optional" },
-			})
-			.action(() => {})
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("app")
+				.flags({
+					token: { type: "string", required: true, description: "Token" },
+					tag: { type: "string", schema: stringSchema() },
+					opt: { type: "string", description: "Optional" },
+				})
+				.action(() => {}),
+		);
 		const plain = stripAnsi(await renderHelp(snapshot, ["app"]));
 		expect(plain).toMatch(/ --token <string> +Token \[required\]$/m);
 		expect(plain).toMatch(/ --tag <string> +\[required\]$/m);
@@ -535,7 +540,7 @@ describe("help", () => {
 			.action(() => {});
 		const wrapped =
 			"  --name <string>              one two three four\n                               five six seven";
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		for (const options of [{ columns: 50, output: { columns: 30 } }, { output: { columns: 50 } }]) {
 			expect(stripAnsi(await renderHelp(snapshot, undefined, options))).toContain(wrapped);
 		}
@@ -546,13 +551,13 @@ describe("help", () => {
 	it("drops an Extension section's own colors under NO_COLOR", async () => {
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", "1");
-		const snapshot = await new Crust("app")
-			.extend(
+		const snapshot = await snapshotApp(
+			new Crust("app").extend(
 				defineExtension("docs").sections(() => [
 					{ command: [], title: "Templates", body: "\u001b[34mvue-ts\u001b[39m" },
 				]),
-			)
-			.snapshot();
+			),
+		);
 		expect(await renderHelp(snapshot)).toContain("Templates:\n  vue-ts");
 	});
 
@@ -707,7 +712,7 @@ describe("help", () => {
 		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
 		try {
-			const snapshot = await new Crust("app").action(() => {}).snapshot();
+			const snapshot = await snapshotApp(new Crust("app").action(() => {}));
 			expect(await renderHelp(snapshot)).toContain("\u001b[1mapp\u001b[22m");
 			expect(await renderHelp(snapshot, undefined, { columns: 50 })).toContain("\u001b[1m");
 			// A redirected Node.js stream reports no `isTTY` at all.
@@ -818,7 +823,7 @@ describe("help", () => {
 			// Stdout redirected, stderr a terminal: the help is styled for the stream it goes to.
 			const run = async (argv: Array<string>) => {
 				let stderr = "";
-				const exitCode = await app.execute({
+				const exitCode = await execute(app, {
 					argv,
 					io: {
 						stdout: { write: () => {}, isTTY: false },
@@ -846,7 +851,7 @@ describe("help", () => {
 				),
 			);
 
-		expect((await app.snapshot()).subCommands.help?.extension).toBe(help.id);
+		expect((await snapshotApp(app)).subCommands.help?.extension).toBe(help.id);
 		const viaCommand = await captureExecute(app, ["help", "db", "m"]);
 		const viaFlag = await captureExecute(app, ["db", "migrate", "--help"]);
 		expect(viaCommand.exitCode).toBe(0);
