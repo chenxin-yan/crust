@@ -4,10 +4,25 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
-import { finalizePage } from "../translation-mdx";
+import { finalizePage, removeOrphanedPages } from "../translation-mdx";
 
 const docs = resolve(import.meta.dirname, "..");
 const repo = resolve(docs, "../..");
+
+it("removes generated pages only when their English source is gone", () => {
+	const dir = mkdtempSync(join(docs, "node_modules/.translations-"));
+	try {
+		for (const file of ["kept.mdx", "kept.ja.mdx", "gone.zh-Hans.mdx", "other.name.mdx"]) {
+			writeFileSync(join(dir, file), "");
+		}
+		removeOrphanedPages(dir);
+		expect(new Set(globSync("*.mdx", { cwd: dir }))).toEqual(
+			new Set(["kept.ja.mdx", "kept.mdx", "other.name.mdx"]),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 it("restores indented CLI examples without changing GT's heading IDs on repeated syncs", async () => {
 	const source = "## Usage\n\n```sh\ncli --paginate\n```";

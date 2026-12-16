@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 
 import config from "./gt.config.json" with { type: "json" };
 import { writeSourceCatalog } from "./translation-catalog.ts";
-import { finalizePage } from "./translation-mdx.ts";
+import { finalizePage, removeOrphanedPages } from "./translation-mdx.ts";
 
 const { values } = parseArgs({ options: { "dry-run": { type: "boolean" } } });
 
@@ -14,6 +14,7 @@ if (values["dry-run"]) {
 } else {
 	execSync("gt translate", { stdio: "inherit" });
 	await finalizePages();
+	removeOrphanedPages("content/docs");
 	execSync(
 		'vp fmt --write "content/docs/**/*.*.mdx" src/messages src/_gt gt.config.json gt-lock.json',
 		{ stdio: "inherit" },

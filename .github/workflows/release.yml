@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".changeset/**"
+      - "apps/docs/**"
       - "packages/**"
       - "scripts/**"
       - "package.json"
@@ -27,13 +28,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  ci:
-    uses: $/.github/workflows/ci.yml
-    permissions:
-      contents: read
-
   select-mode:
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -58,11 +53,19 @@ jobs:
         id: select-mode
         uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
 
+  ci:
+    needs: select-mode
+    uses: $/.github/workflows/ci.yml
+    with:
+      publishing: ${{ needs.select-mode.outputs.mode == 'publish' }}
+    permissions:
+      contents: read
+
   version:
     if: needs.select-mode.outputs.mode == 'version'
-    needs: select-mode
+    needs: [select-mode, ci]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     permissions:
       contents: write
       pull-requests: write
@@ -83,17 +86,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Version packages and update release PR
+      # Changesets resets its branch before running the script, then commits all generated files.
+      - name: Version packages and translate docs in the release PR
         id: version
         uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           pr-title: "chore: release packages"
           commit-message: "chore: version packages"
-          script: pnpm run packages:version
+          script: pnpm run release:version
+        env:
+          GT_PROJECT_ID: ${{ secrets.GT_PROJECT_ID }}
+          GT_API_KEY: ${{ secrets.GT_API_KEY }}
 
   pack:
     if: needs.select-mode.outputs.mode == 'publish'
-    needs: select-mode
+    needs: [select-mode, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
