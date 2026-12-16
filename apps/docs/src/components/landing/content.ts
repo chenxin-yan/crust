@@ -1,3 +1,5 @@
+import type home from "@/messages/en/home.json";
+
 import type { SnippetKey } from "./snippets";
 
 /**
@@ -22,9 +24,7 @@ export const RUNTIMES: ReadonlyArray<Runtime> = [
 ];
 
 export type Feature = {
-	key: string;
-	tab: string;
-	title: string;
+	key: keyof typeof home.showcase.features;
 	/** Snippet shown in the code panel while this tab is active, and its header slots. */
 	code: SnippetKey;
 	file: string;
@@ -35,8 +35,6 @@ export type Feature = {
 export const FEATURES: ReadonlyArray<Feature> = [
 	{
 		key: "typed",
-		tab: "Typed inputs",
-		title: "Infer argument and flag types from their definitions",
 		code: "typed",
 		file: "convert.ts",
 		lang: "TypeScript",
@@ -50,8 +48,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
 	},
 	{
 		key: "schema",
-		tab: "Validation",
-		title: "Check inputs before the action runs",
 		code: "schema",
 		file: "serve.ts",
 		lang: "TypeScript",
@@ -66,8 +62,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
 	},
 	{
 		key: "json",
-		tab: "JSON & Schema",
-		title: "Let agents inspect inputs and read results",
 		code: "json",
 		file: "cli.ts",
 		lang: "TypeScript",
@@ -81,8 +75,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
 	},
 	{
 		key: "contexts",
-		tab: "Contexts",
-		title: "Open resources on demand and clean up automatically",
 		code: "contexts",
 		file: "query.ts",
 		lang: "TypeScript",
@@ -90,8 +82,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
 	},
 	{
 		key: "help-and-skills",
-		tab: "Help & Skills",
-		title: "Generate help and agent skills from the same commands",
 		code: "app",
 		file: "src/cli.ts",
 		lang: "TypeScript",
@@ -110,8 +100,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
 	},
 	{
 		key: "build",
-		tab: "Build",
-		title: "Package a standalone binary and its agent skill",
 		code: "build",
 		file: "package.json",
 		lang: "JSON",

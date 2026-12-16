@@ -4,8 +4,44 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { finalizePage } from "../translation-mdx";
+
 const docs = resolve(import.meta.dirname, "..");
 const repo = resolve(docs, "../..");
+
+it("restores indented CLI examples without changing GT's heading IDs on repeated syncs", async () => {
+	const source = "## Usage\n\n```sh\ncli --paginate\n```";
+	const translated = "## Uso [#usage]\n\n  ```sh\n  cli --páginas\n  ```";
+	const expected = translated.replace("--páginas", "--paginate");
+	expect(await finalizePage(source, translated, "test.es.mdx")).toBe(expected);
+	expect(await finalizePage(source, expected, "test.es.mdx")).toBe(expected);
+});
+
+it.each(["## Uso", "### Uso [#usage]", "## Uso [#other]", "Sin título"])(
+	"rejects broken translated headings: %s",
+	async (translated) => {
+		await expect(finalizePage("## Usage", translated, "test.es.mdx")).rejects.toThrow(
+			"test.es.mdx",
+		);
+	},
+);
+
+it("checks nested MDX headings but ignores heading-like comments in examples", async () => {
+	const source = "<Step>\n### Install\n</Step>\n\n```sh\n# Output\n```";
+	const translated = source.replace("### Install", "### Instalar [#install]");
+	expect(await finalizePage(source, translated, "test.es.mdx")).toBe(translated);
+	await expect(
+		finalizePage(source, translated.replace("###", "##"), "test.es.mdx"),
+	).rejects.toThrow("h3 #install");
+});
+
+it("rejects translations with missing or mismatched examples", async () => {
+	const source = "```ts\nrun()\n```\n\n```sh\ncli\n```";
+	await expect(finalizePage(source, "", "test.es.mdx")).rejects.toThrow("Missing code blocks");
+	await expect(
+		finalizePage(source, "```sh\ncli\n```\n\n```ts\nrun()\n```", "test.es.mdx"),
+	).rejects.toThrow("Unexpected code block");
+});
 
 // The installable Markdown must work without a checkout, but shared code belongs to the docs examples.
 const shared = [

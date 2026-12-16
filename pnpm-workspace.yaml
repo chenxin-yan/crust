@@ -21,3 +21,16 @@ overrides:
 allowBuilds:
   esbuild: false
   workerd: false
+
+minimumReleaseAgeExclude:
+  - "@generaltranslation/api@12.0.0-samsara.23"
+  - "@generaltranslation/auth@12.0.0-samsara.23"
+  - "@generaltranslation/format@12.0.0-samsara.23"
+  - "@generaltranslation/icu@12.0.0-samsara.23"
+  - "@generaltranslation/python-extractor@12.0.0-samsara.23"
+  - "@generaltranslation/supported-locales@12.0.0-samsara.23"
+  - "@generaltranslation/svelte-extractor@12.0.0-samsara.23"
+  - "@generaltranslation/vue-extractor@12.0.0-samsara.23"
+  - generaltranslation@12.0.0-samsara.23
+  - gt-remark@12.0.0-samsara.23
+  - gt@12.0.0-samsara.23

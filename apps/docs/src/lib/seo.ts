@@ -1,15 +1,16 @@
 // Shared SEO configuration for CrustJS docs
 import type { JSX } from "react";
 
+import home from "../messages/en/home.json" with { type: "json" };
+
 type HeadMeta = Array<JSX.IntrinsicElements["meta"]>;
 type HeadScript = JSX.IntrinsicElements["script"];
 
 export const siteConfig = {
 	name: "CrustJS",
-	siteName: "CrustJS CLI Framework",
+	siteName: home.siteName,
 	siteUrl: "https://crustjs.com",
-	titleTemplate: (page?: string) =>
-		page ? `${page} | CrustJS CLI Framework` : "CrustJS - TypeScript CLI Framework",
+	titleTemplate: (page?: string) => (page ? `${page} | ${home.siteName}` : home.title),
 	defaultDescription: "A TypeScript CLI framework with composable modules for humans and agents.",
 	twitterCard: "summary" as const,
 	githubUrl: "https://github.com/chenxin-yan/crust",

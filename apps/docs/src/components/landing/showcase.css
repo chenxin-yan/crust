@@ -41,8 +41,9 @@
 }
 .fn-showcase-name {
 	margin: 0;
+	overflow-wrap: anywhere;
 	font:
-		600 36px/0.95 "Saira Condensed",
+		600 36px/1.1 "Saira Condensed",
 		sans-serif;
 	letter-spacing: 0.5px;
 	text-transform: uppercase;
