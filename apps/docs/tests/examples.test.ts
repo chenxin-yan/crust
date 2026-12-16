@@ -36,6 +36,31 @@ const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
 		},
 	);
 
+it("the landing command greets by name and exposes its inputs through help and schema", () => {
+	const cli = fileURLToPath(new URL("../examples/landing/greet.ts", import.meta.url));
+	const greet = (...args: Array<string>) => {
+		const result = spawnSync("bun", [cli, ...args], { encoding: "utf8", timeout: 5000 });
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toBe("");
+		return result.stdout;
+	};
+
+	expect(greet()).toBe("Hello, world!\n");
+	expect(greet("Ada", "-s")).toBe("HELLO, ADA!\n");
+	expect(greet("Ada", "--shout")).toBe("HELLO, ADA!\n");
+	const usage = greet("--help");
+	expect(usage).toContain("greet [name]");
+	expect(usage).toContain("-s, --shout");
+	expect(JSON.parse(greet("schema"))).toMatchObject({
+		input: {
+			properties: {
+				name: { type: "string", default: "world" },
+				shout: { type: "boolean" },
+			},
+		},
+	});
+});
+
 it("the docs overview command prints the file size as text or JSON without extra output", async () => {
 	const cli = fileURLToPath(new URL("../examples/landing/size.ts", import.meta.url));
 	const bytes = (await readFile(cli)).length;
