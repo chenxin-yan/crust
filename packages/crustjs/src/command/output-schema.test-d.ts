@@ -11,7 +11,7 @@ type Completed<O> = Awaited<O> extends RunOutcome<infer Result> ? Result : never
 const user = z.object({ id: z.number(), status: z.enum(["active", "disabled"]) });
 type User = z.output<typeof user>;
 
-function _printConsumesTheFinalResult() {
+function _printConsumesTheFinalResult(pretty: boolean) {
 	const app = new Crust("cli")
 		.args({ name: "word", type: "string", required: true })
 		.flags({ wide: { type: "boolean" } })
@@ -28,7 +28,13 @@ function _printConsumesTheFinalResult() {
 	app.result(z.string());
 	// @ts-expect-error declare the action before its printer
 	new Crust("cli").print(() => "nothing");
-	const inferred = new Crust("cli").action(() => 1).print((count) => count.toFixed());
+	const base = new Crust("cli").action(() => 1);
+	const inferred = base.print((count) => count.toFixed());
+	const conditional = pretty ? inferred : base;
+	// @ts-expect-error a conditional printer still expects a number
+	conditional.action(() => "not a number");
+	// @ts-expect-error a transformation would change the conditional printer's input
+	conditional.result(z.number().transform(String));
 	// @ts-expect-error replacing the action would invalidate the printer
 	inferred.action(() => "not a number");
 	// @ts-expect-error a printer returns text or writes to stdout

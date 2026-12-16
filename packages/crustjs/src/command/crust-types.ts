@@ -466,11 +466,14 @@ type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"
 type OutputState = {
 	readonly schema: OutputSchema | undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
+	// Distinct stages survive builder unions and don't depend on strictNullChecks.
+	readonly stage: "initial" | "action" | "print";
 };
 
 // `actionReturn` stays open (no action, or any) so a builder annotated with the default state,
 // such as `CommandDefinitionBuilder<F, A>`, still accepts one after `.action()`.
 type InitialOutputState = {
+	readonly stage: "initial" | "action";
 	readonly schema: undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
 };
@@ -509,9 +512,17 @@ type OutputSchemaOf<S extends AnyBuilderFacts> = S["output"] extends {
 export type ActionReturnOf<S extends AnyBuilderFacts> = OutputStateOf<S>["actionReturn"];
 
 // A new action or schema could change the result that an existing printer expects.
-export type BeforePrint<S extends AnyBuilderFacts> = S["output"] extends { readonly printed: true }
+export type BeforePrint<S extends AnyBuilderFacts> = "print" extends OutputStateOf<S>["stage"]
 	? { readonly FIX_PRINT: "Set the action and result schema before .print()" }
 	: unknown;
+
+export type PrintedFacts<S extends AnyBuilderFacts> = Omit<S, "output"> & {
+	readonly output: {
+		readonly stage: "print";
+		readonly schema: OutputStateOf<S>["schema"];
+		readonly actionReturn: ActionReturnOf<S>;
+	};
+};
 
 /**
  * What the action may return: anything, or the `.result()` schema's input (possibly awaited,
@@ -708,6 +719,7 @@ export type AfterAction<
 		{
 			readonly schema: OutputStateOf<Facts>["schema"];
 			readonly actionReturn: ActionCompletion<R>;
+			readonly stage: "action";
 		},
 		AppInlineFlagsOf<Facts>
 	>,
@@ -739,7 +751,11 @@ export type AfterOutput<
 		ActionDepsOf<Facts>,
 		Facts["extensionIds"],
 		AppRecursiveFlagsOf<Facts>,
-		{ readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> },
+		{
+			readonly schema: S;
+			readonly actionReturn: ActionReturnOf<Facts>;
+			readonly stage: OutputStateOf<Facts>["stage"];
+		},
 		AppInlineFlagsOf<Facts>
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,

@@ -54,6 +54,7 @@ import type {
 	ActionDepsOf,
 	ActionReturnOf,
 	BeforePrint,
+	PrintedFacts,
 	ActionReturn,
 	ActionEvents,
 	DeclarationBrand,
@@ -837,21 +838,11 @@ export class Crust<
 	 * Piping alone does not select a different Renderer.
 	 */
 	print(
-		this: undefined extends ActionReturnOf<Facts>
-			? { readonly FIX_PRINT: "Define an action before .print()" }
-			: unknown,
+		this: Facts["output"] extends { readonly stage: "action" | "print" }
+			? unknown
+			: { readonly FIX_PRINT: "Define an action before .print()" },
 		printer: CommandPrinter<Result, A, Flags>,
-	): Crust<
-		Flags,
-		A,
-		Ctx,
-		Tree,
-		CtxFlags,
-		Facts & { readonly output: { readonly printed: true } },
-		Result,
-		Meta,
-		Caps
-	>;
+	): Crust<Flags, A, Ctx, Tree, CtxFlags, PrintedFacts<Facts>, Result, Meta, Caps>;
 
 	print(printer: CommandPrinter<Result, A, Flags>): AnyBuilder {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- As for the action, dispatch supplies the same node's validated inputs and result.
