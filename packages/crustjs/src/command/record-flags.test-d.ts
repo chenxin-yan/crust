@@ -2,7 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
-import type { FlagDef } from "../types.ts";
+import type { FlagDef, ParsedFlagValue } from "../types.ts";
 import type { IsUnion } from "../validation/shared.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
@@ -267,7 +267,7 @@ function _extensions() {
 		})
 		.preRun(({ flags }) => {
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
-			type _root = Expect<Equal<typeof flags.root, string | undefined>>;
+			type _root = Expect<Equal<typeof flags.root, ParsedFlagValue>>;
 		});
 	const app = new Crust("cli")
 		.extend(trace)

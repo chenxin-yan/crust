@@ -5,6 +5,7 @@ import { defineContext } from "../api/context.ts";
 import type { ContextBag } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
+import type { ParsedFlagValue } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { run, at } from "./run-invocation.ts";
 
@@ -230,7 +231,7 @@ function _typecheckExtensionOwnedHookFlags(
 		})
 		.preRun((ctx) => {
 			type _verbose = Expect<Equal<typeof ctx.flags.verbose, boolean>>;
-			type _rootPort = Expect<Equal<typeof ctx.flags.rootPort, number | undefined>>;
+			type _rootPort = Expect<Equal<typeof ctx.flags.rootPort, ParsedFlagValue>>;
 			// Hooks run before validation, so a required flag may still be absent.
 			type _token = Expect<Equal<typeof ctx.flags.token, string | undefined>>;
 			// Schema flags reflect the raw syntax token, not the schema output.

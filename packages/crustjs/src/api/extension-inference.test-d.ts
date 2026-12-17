@@ -31,13 +31,13 @@ type _optionalTrue = Expect<
 	Equal<InferExtensionFlags<{ port: Port & { recursive?: true } }>["port"], number | undefined>
 >;
 type _false = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive: false } }>["port"], number | undefined>
+	Equal<InferExtensionFlags<{ port: Port & { recursive: false } }>["port"], ParsedFlagValue>
 >;
 type _boolean = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive: boolean } }>["port"], number | undefined>
+	Equal<InferExtensionFlags<{ port: Port & { recursive: boolean } }>["port"], ParsedFlagValue>
 >;
 type _optionalScope = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive?: boolean } }>["port"], number | undefined>
+	Equal<InferExtensionFlags<{ port: Port & { recursive?: boolean } }>["port"], ParsedFlagValue>
 >;
 
 type Strict = {
@@ -110,8 +110,11 @@ function _contextual(
 	defineExtension("scope")
 		.flags({ port: { type: "number", default: 123, recursive } })
 		.preRun(({ flags }) => {
-			// @ts-expect-error A false-capable scope may omit this flag on descendants.
-			const _value: number = flags.port;
+			// @ts-expect-error A child can reuse a non-recursive flag's name for an unrelated string.
+			flags.port?.toFixed();
+			if (typeof flags.port === "number") {
+				flags.port.toFixed();
+			}
 		});
 	defineExtension("collection")
 		.flags(openFlags)

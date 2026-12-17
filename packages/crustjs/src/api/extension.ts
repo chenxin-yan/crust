@@ -561,9 +561,11 @@ type MayHoldInvalidValue<F extends ExtensionFlagDef> = F extends { type: "boolea
 		: false
 	: true;
 
+// A descendant may use a root-only spelling for a flag with a different type.
 type InferExtensionFlag<F> = F extends ExtensionFlagDef
-	? | InferPreSchemaExtensionFlag<F>
-		| ("recursive" extends keyof F ? (false extends F["recursive"] ? undefined : never) : never)
+	? false extends F["recursive" & keyof F]
+		? ParsedFlagValue
+		: InferPreSchemaExtensionFlag<F>
 	: never;
 
 /** Infer pre-validation hook values; dynamic or conditional records claim no typed ownership. */

@@ -28,6 +28,23 @@ it("false-capable scope can omit defaulted flags from both descendant hooks", as
 	expect(seen).toEqual([undefined, undefined, 123, 123]);
 });
 
+it("exposes a child's own value when it reuses a root-only flag name", async () => {
+	const seen: Array<unknown> = [];
+	const extension = defineExtension("scope")
+		.flags({ port: { type: "number", recursive: false } })
+		.preRun(({ flags }) => {
+			seen.push(flags.port);
+		});
+	const app = new Crust("cli")
+		.extend(extension)
+		.command("child", (cmd) =>
+			cmd.flags({ port: { type: "string" } }).action(({ flags }) => flags.port),
+		);
+	const outcome = await run(app, ["child"], { flags: { port: "auto" } });
+	expect(outcome).toMatchObject({ status: "completed", result: "auto" });
+	expect(seen).toEqual(["auto"]);
+});
+
 it("uncertain flag collections may be empty or leave the name to another extension", async () => {
 	const uncertainFlags: Record<string, { type: "number"; default: number }> = {};
 	const seen: Array<unknown> = [];

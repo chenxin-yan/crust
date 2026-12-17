@@ -420,7 +420,7 @@ A `FlagDef` plus `recursive?: boolean`. `recursive` defaults to `true`; `false` 
 
 The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and a non-recursive flag can be absent on descendants.
 
-Dynamic or conditional records do not claim typed ownership of hook values. An optional definition likewise exposes `ParsedFlagValue`: when it is absent, another Extension may own the same name with a different value type.
+Dynamic or conditional records do not claim typed ownership of hook values. An optional definition likewise exposes `ParsedFlagValue`: when it is absent, another Extension may own the same name with a different value type. A flag whose `recursive` option can be `false` also exposes `ParsedFlagValue` in hooks: a child command can reuse a root-only name for an unrelated flag. Narrow the value before using it, for example with `typeof flags.port === "number"`.
 
 ### `ExtensionContext`
 
