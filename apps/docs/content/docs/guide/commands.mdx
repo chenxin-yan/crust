@@ -196,7 +196,7 @@ To report progress to programs while a command works, write its action as an `as
   ../../../examples/guide/commands-stream.ts
 </include>
 
-Events are for programs: Crust never prints them. A terminal user sees only the action's `stdout(text)` and `stderr(text)`.
+Events are for programs: Crust never prints them. Use `stdout(text)` or `stderr(text)` for live messages and [`.print()`](/docs/api/crust#printprinter) for the final result.
 
 - **Delivery and outcome:** each event goes live to the selected [renderer's](/docs/guide/extensions#renderers) `event` and then to `options.onEvent`, pausing at each `yield` until both finish. `run()` collects all yielded events in `outcome.events` (typed from the yields), even if the command fails mid-stream.
 - **Cancellation and errors:** aborting `signal`—or a throwing renderer `stream`, renderer `event`, or `onEvent`—closes the generator (running its `finally` blocks) and fails the invocation. Pass `signal` to work between yields to stop sooner. See [propagation boundaries](/docs/api/errors#propagation-boundaries) and [`Renderer`](/docs/api/types#renderer) for cleanup and error-wrapping details.

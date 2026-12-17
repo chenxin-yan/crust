@@ -329,14 +329,14 @@ describe("async generator actions", () => {
 		}
 	});
 
-	it("validates the returned value with .output()", async () => {
-		const app = new Crust("cli").output(z.object({ count: z.number() })).action(async function* () {
+	it("validates the returned value with .result()", async () => {
+		const app = new Crust("cli").result(z.object({ count: z.number() })).action(async function* () {
 			yield "progress";
 			return { count: 1 };
 		});
-		const bad = new Crust("cli").output(z.number()).action(async function* () {
+		const bad = new Crust("cli").result(z.number()).action(async function* () {
 			yield "progress";
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns a string where `.output()` declares a number, as a value that escapes its type does
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns a string where `.result()` declares a number, as a value that escapes its type does
 			return "1" as never;
 		});
 

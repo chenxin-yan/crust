@@ -263,6 +263,10 @@ const enabled = new Crust("app").extend(
 void run(enabled, ["help"]);
 void run(enabled, ["config"]);
 
+new Crust("cli").action(() => 1).print(n => n.toFixed());
+// @ts-expect-error -- a printer still requires an action
+new Crust("cli").print(() => "nothing");
+
 // An explicit provider tuple can end in an optional element; the required Contexts
 // before it must still type the action's ctx and flags.
 const a = defineContext("a").flags({ verbose: defineFlag({ type: "boolean" }) }).setup(() => 1);
@@ -290,7 +294,7 @@ describe("declaration emission for consumers", () => {
 		["emits declarations for exported inferred builder types without TS2742/TS4058", "."],
 		["type-checks shipped declarations under exactOptionalPropertyTypes", "tsconfig.exact.json"],
 		[
-			"checks command presence and optional provider tuples without strictNullChecks",
+			"checks commands, printers and optional provider tuples without strictNullChecks",
 			"tsconfig.loose.json",
 		],
 		[

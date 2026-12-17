@@ -451,12 +451,12 @@ describe("renderSkill", () => {
 	});
 
 	describe("agent metadata", () => {
-		it("documents the output JSON Schema of commands with .output()", async () => {
+		it("documents the output JSON Schema of commands with .result()", async () => {
 			const user = { type: "object", properties: { id: { type: "number" } }, required: ["id"] };
 			const app = new Crust("app")
 				.command("user", (c) =>
 					c
-						.output(
+						.result(
 							jsonSchemaOutput({
 								$schema: "https://json-schema.org/draft/2020-12/schema",
 								...user,

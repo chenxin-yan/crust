@@ -11,7 +11,7 @@ const Status = Schema.Struct({ id: Schema.Finite, port: Schema.FiniteFromString 
 
 // The action returns the schema's encoded type and the command's result is its decoded type.
 const app = new Crust("cli")
-	.output(standardSchema(Status))
+	.result(standardSchema(Status))
 	.args({ name: "level", schema: standardSchema(Schema.Literals(["low", "high"])) })
 	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 	.action(({ args, flags }) => {
@@ -27,7 +27,7 @@ if (outcome.status === "completed") {
 }
 
 new Crust("cli")
-	.output(standardSchema(Status))
+	.result(standardSchema(Status))
 	// @ts-expect-error -- the action must return the encoded type: `port` is a string.
 	.action(() => ({ id: 1, port: 8080 }));
 

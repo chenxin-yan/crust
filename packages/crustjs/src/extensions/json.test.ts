@@ -35,11 +35,11 @@ const anything: StandardSchema = {
 	"~standard": { version: 1, vendor: "crust-test", validate: (value) => ({ value }) },
 };
 
-/** An app whose action prints for humans with `stdout()` and declares `.output()`. */
+/** Explicit writes are independent of the declared result. */
 function outputAppReturning<Result>(result: () => Result) {
 	return new Crust("app")
 		.extend(json())
-		.output(anything)
+		.result(anything)
 		.action(({ stdout }) => {
 			stdout("table row 1");
 			stdout("table row 2");
@@ -450,25 +450,31 @@ describe("json", () => {
 		});
 	});
 
-	it("keeps the action's error JSON and writes one cleanup line per failed disposal", async () => {
+	it.each([
+		["error", new Error("boom"), ['{"message":"boom"}'], 1],
+		["cancellation", new DOMException("stop", "AbortError"), [], 130],
+	])("writes one cleanup line per disposal failure after %s", async (_, error, lines, exitCode) => {
 		const app = new Crust("app")
 			.extend(json())
 			.provide(disposeFails(), cacheFails())
-			.action(async ({ ctx }) => {
+			.result(anything)
+			.action(async ({ ctx, stdout }) => {
 				await ctx.resource;
 				await ctx.cache;
-				throw new Error("boom");
+				stdout.write("partial");
+				throw error;
 			});
 
 		expect(await captureExecute(app, ["--json"])).toEqual({
 			stdout: "",
 			stderr: [
-				'{"message":"boom"}',
+				"partial",
+				...lines,
 				'{"type":"cleanup","error":{"message":"dispose"}}',
 				'{"type":"cleanup","error":{"code":"PARSE","message":"cache close failed"}}',
 				"",
 			].join("\n"),
-			exitCode: 1,
+			exitCode,
 		});
 	});
 
@@ -559,21 +565,21 @@ describe("json", () => {
 		});
 	});
 
-	describe("commands with .output()", () => {
-		it("prints only the JSON result, dropping stdout() text", async () => {
-			const app = outputAppReturning(() => ({ id: 7 }));
-
-			expect(await captureExecute(app, ["--json"])).toEqual({
-				stdout: '{"id":7}\n',
-				stderr: "",
-				exitCode: 0,
+	describe("commands with .result()", () => {
+		it("forwards explicit writes but never runs the printer under --json", async () => {
+			const app = outputAppReturning(() => ({ id: 7 })).print(() => {
+				throw new Error("must not format the result");
 			});
+			const expected = {
+				stdout: '{"id":7}\n',
+				stderr: "table row 1\ntable row 2\n",
+				exitCode: 0,
+			};
+			expect(await captureExecute(app, ["--json"])).toEqual(expected);
 			expect(await run(app, [], { flags: { json: true } })).toEqual({
+				...expected,
 				status: "completed",
 				result: { id: 7 },
-				exitCode: 0,
-				stdout: '{"id":7}\n',
-				stderr: "",
 			});
 		});
 
@@ -586,7 +592,7 @@ describe("json", () => {
 			).toEqual({ stdout: "table row 1\ntable row 2\n", stderr: "", exitCode: 0 });
 		});
 
-		it("writes held text to stderr, in order, for an undefined result", async () => {
+		it("writes text to stderr, in order, for an undefined result", async () => {
 			expect(
 				await captureExecute(
 					outputAppReturning(() => undefined),
@@ -595,45 +601,7 @@ describe("json", () => {
 			).toEqual({ stdout: "", stderr: "table row 1\ntable row 2\n", exitCode: 0 });
 		});
 
-		it("bounds fallback text without leaking it on success", async () => {
-			const app = new Crust("app")
-				.extend(json())
-				.flags({ empty: { type: "boolean" } })
-				.output(anything)
-				.action(({ stdout, flags }) => {
-					stdout("first");
-					stdout("x".repeat(1024 * 1024));
-					stdout("last");
-					return flags.empty ? undefined : 1;
-				});
-			expect((await captureExecute(app, ["--json"])).stderr).toBe("");
-			const { stderr } = await captureExecute(app, ["--json", "--empty"]);
-			expect(stderr.slice(0, 40)).toBe("first\n[stdout truncated]\n");
-		});
-
-		it("keeps held bytes as they were written", async () => {
-			const app = new Crust("app")
-				.extend(json())
-				.output(anything)
-				.action(({ stdout }) => {
-					const reused = Buffer.from("a");
-					stdout.write(reused);
-					reused[0] = 0x62;
-					stdout.write(reused);
-				});
-			// Sinks that decode each write at once, so only json()'s own held list is under test.
-			const stderr: Array<string> = [];
-			await app.execute({
-				argv: ["--json"],
-				io: {
-					stdout: { write() {} },
-					stderr: { write: (chunk) => void stderr.push(String(chunk)) },
-				},
-			});
-			expect(stderr).toEqual(["a", "b"]);
-		});
-
-		it("writes held text to stderr before the error JSON", async () => {
+		it("writes text to stderr before the error JSON", async () => {
 			const app = outputAppReturning(() => {
 				throw new Error("boom");
 			});
@@ -645,7 +613,7 @@ describe("json", () => {
 			});
 		});
 
-		it("writes held text to stderr before a serialization error", async () => {
+		it("writes text to stderr before a serialization error", async () => {
 			const { stdout, stderr, exitCode } = await captureExecute(
 				outputAppReturning(() => 1n),
 				["--json"],
@@ -659,14 +627,14 @@ describe("json", () => {
 			);
 		});
 
-		it("keeps stderr() lines live while stdout() text is held", async () => {
+		it("forwards both streams live, in order, with or without a result", async () => {
 			const log: Array<string> = [];
 			const app = new Crust("app")
 				.extend(json())
 				.flags({ empty: { type: "boolean" } })
-				.output(anything)
+				.result(anything)
 				.action(({ stdout, stderr, flags }) => {
-					stdout("held");
+					stdout("first");
 					stderr("live");
 					log.push("resumed");
 					return flags.empty ? undefined : { ok: true };
@@ -679,15 +647,15 @@ describe("json", () => {
 			};
 
 			await app.execute({ argv: ["--json"], io });
-			expect(log.splice(0)).toEqual(["stderr:live", "resumed", '{"ok":true}']);
+			expect(log.splice(0)).toEqual(["stderr:first", "stderr:live", "resumed", '{"ok":true}']);
 			await app.execute({ argv: ["--json", "--empty"], io });
-			expect(log).toEqual(["stderr:live", "resumed", "stderr:held"]);
+			expect(log).toEqual(["stderr:first", "stderr:live", "resumed"]);
 		});
 
-		it("ends held text with a line break before the error JSON that follows it", async () => {
+		it("ends text with a line break before the error JSON that follows it", async () => {
 			const app = new Crust("app")
 				.extend(json())
-				.output(anything)
+				.result(anything)
 				.action(({ stdout }) => {
 					stdout.write("partial");
 					stdout.write(new Uint8Array());
@@ -701,14 +669,12 @@ describe("json", () => {
 			});
 		});
 
-		it("drops held text before writing the result, so a failing stdout does not copy it to stderr", async () => {
+		it("does not retry a failed result write through the printer", async () => {
 			const app = new Crust("app")
 				.extend(json())
-				.output(anything)
-				.action(({ stdout }) => {
-					stdout("RESPONSE-BODY");
-					return { ok: true };
-				});
+				.result(anything)
+				.action(() => ({ ok: true }))
+				.print(() => "RESPONSE-BODY");
 			const stderr: Array<string> = [];
 			const previous = process.exitCode;
 			try {
@@ -731,10 +697,10 @@ describe("json", () => {
 			expect(stderr.join("")).not.toContain("RESPONSE-BODY");
 		});
 
-		it("streams NDJSON and drops held text once the result line has data", async () => {
+		it("streams NDJSON and forwards explicit text to stderr", async () => {
 			const app = new Crust("app")
 				.extend(json())
-				.output(anything)
+				.result(anything)
 				.action(async function* ({ stdout }) {
 					stdout("working");
 					yield 1;
@@ -743,15 +709,15 @@ describe("json", () => {
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: '{"type":"event","data":1}\n{"type":"result","data":{"synced":1}}\n',
-				stderr: "",
+				stderr: "working\n",
 				exitCode: 0,
 			});
 		});
 
-		it("writes held text to stderr when a generator returns nothing", async () => {
+		it("writes text to stderr when a generator returns nothing", async () => {
 			const app = new Crust("app")
 				.extend(json())
-				.output(anything)
+				.result(anything)
 				.action(async function* ({ stdout }) {
 					stdout("working");
 					yield 1;
@@ -764,7 +730,7 @@ describe("json", () => {
 			});
 		});
 
-		it("writes held text to stderr when a run() invocation fails", async () => {
+		it("writes text to stderr when a run() invocation fails", async () => {
 			const failure = new Error("boom");
 			const app = outputAppReturning(() => {
 				throw failure;
@@ -785,7 +751,7 @@ describe("json", () => {
 			);
 			const app = new Crust("app")
 				.extend(json(), claimer)
-				.output(anything)
+				.result(anything)
 				.action(({ stdout }) => {
 					stdout("working");
 					throw new Error("boom");
@@ -798,11 +764,11 @@ describe("json", () => {
 			});
 		});
 
-		it("writes held text to stderr when the action is cancelled", async () => {
+		it("writes text to stderr when the action is cancelled", async () => {
 			const controller = new AbortController();
 			const app = new Crust("app")
 				.extend(json())
-				.output(anything)
+				.result(anything)
 				.action(({ stdout, signal }) => {
 					stdout("working");
 					controller.abort(new DOMException("Caller cancelled.", "AbortError"));
@@ -817,7 +783,7 @@ describe("json", () => {
 		});
 
 		it.each(["json first", "json last"])(
-			"writes held Context text to stderr when an earlier setup is cancelled (%s)",
+			"writes Context text to stderr when an earlier setup is cancelled (%s)",
 			async (order) => {
 				const controller = new AbortController();
 				const logger = defineContext("logger").setup(({ stdout }) => {
@@ -836,7 +802,7 @@ describe("json", () => {
 				const app = (
 					order === "json first" ? base.extend(json(), cancelling) : base.extend(cancelling, json())
 				)
-					.output(anything)
+					.result(anything)
 					.action(() => ({ ok: true }));
 
 				expect(await executeWithSignal(app, ["--json"], controller.signal)).toEqual({
@@ -847,7 +813,7 @@ describe("json", () => {
 			},
 		);
 
-		it("discards late disposer text after a result, and writes it to stderr after a flush", async () => {
+		it("forwards disposer text even after a result", async () => {
 			const closing = defineContext("closing").setup(({ stdout }) => ({
 				[Symbol.dispose]() {
 					stdout("closed");
@@ -857,7 +823,7 @@ describe("json", () => {
 				.extend(json())
 				.provide(closing())
 				.flags({ empty: { type: "boolean" } })
-				.output(anything)
+				.result(anything)
 				.action(async ({ ctx, stdout, flags }) => {
 					await ctx.closing;
 					stdout("working");
@@ -866,7 +832,7 @@ describe("json", () => {
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: '{"ok":true}\n',
-				stderr: "",
+				stderr: "working\nclosed\n",
 				exitCode: 0,
 			});
 			expect(await captureExecute(app, ["--json", "--empty"])).toEqual({

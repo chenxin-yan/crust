@@ -53,6 +53,8 @@ import type {
 	ProvidersOf,
 	ActionDepsOf,
 	ActionReturnOf,
+	BeforePrint,
+	PrintedFacts,
 	ActionReturn,
 	ActionEvents,
 	DeclarationBrand,
@@ -90,7 +92,7 @@ import {
 	childEntriesOf,
 	registerFlag,
 } from "./node.ts";
-import type { AddedChild, CommandAction, CommandNode } from "./node.ts";
+import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
 import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
@@ -795,37 +797,56 @@ export class Crust<
 	 * awaited return value (`undefined` without an action); `run()` receives the transformed
 	 * output. Rejection fails with `OUTPUT`. Extension handlers bypass validation.
 	 * A Standard Typed declaration without `validate` checks types only and cannot transform.
-	 * Tooling sees `output` and any JSON Schema. Under `--json` the result replaces printed text.
+	 * Tooling sees `output` and any JSON Schema. Declaring a result does not print it.
 	 */
-	output<S extends StandardSchema>(
+	result<S extends StandardSchema>(
+		this: BeforePrint<Facts>,
 		schema: S & ActionReturnBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
 	// A separate signature, so a generic `S extends StandardSchema` resolves without the
 	// declaration rules. A union of a validating schema and a declaration matches neither.
-	output<S extends OutputDeclaration>(
+	result<S extends OutputDeclaration>(
+		this: BeforePrint<Facts>,
 		schema: S & DeclarationBrand<ActionReturnOf<Facts>, S>,
 	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
 
-	output(schema: OutputSchema): AnyBuilder {
+	result(schema: OutputSchema): AnyBuilder {
 		return this.clone({ outputSchema: schema });
 	}
 
 	/**
-	 * Set or replace the action. After `.output(schema)`, return the schema's input type.
+	 * Set or replace the action. After `.result(schema)`, return the schema's input type.
 	 * An async generator sends each yield to the Renderer and `onEvent`, and collects them
 	 * in the outcome's `events`. Its return value is the result.
 	 */
 	// Keeps class parameters: it runs once per builder, and on a builder union `ctx` must stay
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.
 	action<R extends ActionReturn<Facts>>(
-		this: DeclaredResultBrand<Facts, R>,
+		this: BeforePrint<Facts> & DeclaredResultBrand<Facts, R>,
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
 	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
 
 	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => ActionReturn<Facts>): AnyBuilder {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the node stores every action under the erased context; dispatch builds each action's `ctx` from the same definitions that type it here.
 		return this.clone({ run: action as CommandAction });
+	}
+
+	/**
+	 * Present the completed action's validated result unless a Renderer handles it.
+	 * Return text for one stdout line, or write directly to the supplied stdout.
+	 * Piping alone does not select a different Renderer.
+	 */
+	print(
+		this: Facts["output"] extends { readonly stage: "action" | "print" }
+			? unknown
+			: { readonly FIX_PRINT: "Define an action before .print()" },
+		printer: CommandPrinter<Result, A, Flags>,
+	): Crust<Flags, A, Ctx, Tree, CtxFlags, PrintedFacts<Facts>, Result, Meta, Caps>;
+
+	print(printer: CommandPrinter<Result, A, Flags>): AnyBuilder {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- As for the action, dispatch supplies the same node's validated inputs and result.
+		return this.clone({ print: printer as CommandPrinter });
 	}
 
 	/**

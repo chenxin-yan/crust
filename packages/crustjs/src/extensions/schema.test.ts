@@ -56,7 +56,7 @@ function buildCli() {
 							force: { type: "boolean", short: "f", description: "Skip checks", default: false },
 							tag: { type: "string", multiple: true, env: "DEPLOY_TAG", valueName: "name" },
 						})
-						.output(outputSchema(deployResult))
+						.result(outputSchema(deployResult))
 						.action(() => ({ id: "dep_1" })),
 			),
 			defineCommand("remote", { description: "Manage remotes" }, (cmd) =>
@@ -64,7 +64,7 @@ function buildCli() {
 					defineCommand("add", { aliases: ["new"] }, (sub) =>
 						sub
 							.args({ name: "url", type: "url", required: true })
-							.output(outputSchema(new Error("cannot convert")))
+							.result(outputSchema(new Error("cannot convert")))
 							.action(() => ({ id: "r" })),
 					),
 				),

@@ -15,7 +15,7 @@ import type {
 	CrustCommandContext,
 } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
-import { declareOutput } from "../parsing/schema.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
 
 /** One usage event. It never carries argument or flag values. */
@@ -97,7 +97,7 @@ const STATUS_JSON_SCHEMA = {
 
 // A declaration, not a validator: TypeScript checks that the actions below return a status.
 const statusSchema: StandardJSONSchema<TelemetryStatus> =
-	/* @__PURE__ */ declareOutput(STATUS_JSON_SCHEMA);
+	/* @__PURE__ */ declareResult(STATUS_JSON_SCHEMA);
 
 const DEFAULT_TELEMETRY_COMMAND = "telemetry";
 
@@ -176,7 +176,7 @@ async function decide(
 function telemetryCommand(options: TelemetryOptions, name: string) {
 	const report =
 		(change: "on" | "off" | undefined) =>
-		async ({ rootCommand, stdout }: Pick<CrustCommandContext, "rootCommand" | "stdout">) => {
+		async ({ rootCommand }: Pick<CrustCommandContext, "rootCommand">) => {
 			// The file access and the wording load only when the command runs.
 			const setting = await import("./telemetry-setting.ts");
 			const store = setting.settingStore(rootCommand.meta.name);
@@ -189,16 +189,13 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 				...(saved && { saved }),
 				default: options.enabled === "opt-out" ? "on" : "off",
 			};
-			stdout(
-				setting.describeStatus(
-					status,
-					change,
-					`${rootCommand.meta.name} ${name}`,
-					options.env,
-					store,
-				),
-			);
 			return status;
+		};
+	const formatStatus =
+		(change: "on" | "off" | undefined) =>
+		async (status: TelemetryStatus, { rootCommand }: Pick<CrustCommandContext, "rootCommand">) => {
+			const { describeStatus } = await import("./telemetry-setting.ts");
+			return describeStatus(status, change, rootCommand.meta.name, name, options.env);
 		};
 	const subcommand = <SubName extends "status" | "enable" | "disable">(
 		subName: SubName,
@@ -206,7 +203,7 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 		change: "on" | "off" | undefined,
 	) =>
 		defineCommand(subName, { description }, (cmd) =>
-			cmd.output(statusSchema).action(report(change)),
+			cmd.result(statusSchema).action(report(change)).print(formatStatus(change)),
 		);
 	return defineCommand(
 		name,
@@ -222,8 +219,9 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 					subcommand("enable", "Save a preference to send usage telemetry", "on"),
 					subcommand("disable", "Save a preference not to send usage telemetry", "off"),
 				)
-				.output(statusSchema)
-				.action(report(undefined)),
+				.result(statusSchema)
+				.action(report(undefined))
+				.print(formatStatus(undefined)),
 	);
 }
 

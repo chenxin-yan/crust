@@ -12,19 +12,18 @@ Check the target workspace's manifest, resolved packages, public exports and dec
 Pick one concrete invocation. Identify its input, return value, human output, diagnostics and failure status. Extend the existing app, retaining the builder each call returns. Keep the exported app importable without running it. In the executable entry, call `await app.execute()` once.
 
 ```ts
-import { Crust, rendersResult } from "crustjs";
+import { Crust } from "crustjs";
 import { help, json } from "crustjs/extensions";
 
 export const app = new Crust("fleet").extend(help(), json()).command("status", (command) =>
 	command
 		.args({ name: "service", type: "string", required: true })
 		.flags({ verbose: { type: "boolean", short: "v" } })
-		.action(({ args, flags, stdout, stderr }) => {
+		.action(({ args, flags, stderr }) => {
 			if (flags.verbose) stderr("Reading local state");
-			const result = { service: args.service, ready: true };
-			if (!rendersResult(stdout)) stdout(result.service + ": ready");
-			return result;
-		}),
+			return { service: args.service, ready: true };
+		})
+		.print(({ service }) => `${service}: ready`),
 );
 ```
 

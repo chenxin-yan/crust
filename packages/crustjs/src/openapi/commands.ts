@@ -12,7 +12,7 @@ import type {
 } from "../command/crust.ts";
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
 import { CrustError } from "../errors.ts";
-import { declareOutput } from "../parsing/schema.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { ArgDef, CommandExtras, CommandValues, FlagDef, NoKeys } from "../types.ts";
 import { nextPage } from "./api-command.ts";
 import type { SpecDocument, SentPage } from "./api-command.ts";
@@ -201,8 +201,8 @@ function operationRecipe(
 			.use(options.client, ...options.sources)
 			.args(...args)
 			.flags(flags)
-			.output(outputWrapper(advertisedOutput(spec, plan)))
-			.action(async ({ args: argValues, flags: flagValues, ctx, stdout }) => {
+			.result(outputWrapper(advertisedOutput(spec, plan)))
+			.action(async ({ args: argValues, flags: flagValues, ctx }) => {
 				// Built, and so checked, before the confirmation, which a rejected request must not ask for.
 				const request = await operationRequest(
 					spec,
@@ -242,7 +242,7 @@ function operationRecipe(
 						value = fields.unwrap(value, response);
 					}
 					if (copy === undefined || paginate === undefined) {
-						return present(value, stdout);
+						return value;
 					}
 					if (!Array.isArray(value)) {
 						throw new Error(
@@ -252,7 +252,7 @@ function operationRecipe(
 					pages.push(...(value as ReadonlyArray<unknown>));
 					const next = await paginate(copy);
 					if (next === undefined) {
-						return present(pages, stdout);
+						return pages;
 					}
 					sent = nextPage(options.baseUrl, sent, next, pageNumber + 1);
 					// Keep the callback's init identity in the cycle history, even for public pages.
@@ -261,6 +261,7 @@ function operationRecipe(
 					response = await fetchNextPage(api, sent.path, init);
 				}
 			})
+			.print(present)
 	);
 }
 
@@ -335,14 +336,8 @@ function advertisedOutput(spec: SpecDocument, plan: CommandPlan): JsonObject | u
 		: record(standaloneSchema(spec, plan.outputSchema));
 }
 
-/** Prints the result for humans (JSON pretty-printed) and returns it as the command's result. */
-function present<Value>(value: Value, stdout: (text: string) => void): Value {
-	if (typeof value === "string") {
-		stdout(value.replace(/\r?\n$/, ""));
-	} else if (value !== undefined) {
-		stdout(JSON.stringify(value, null, 2));
-	}
-	return value;
+function present(value: unknown): string | undefined {
+	return typeof value === "string" ? value.replace(/\r?\n$/, "") : JSON.stringify(value, null, 2);
 }
 
 /** A body of another media type as text; a binary one is an error. */
@@ -559,9 +554,9 @@ function withoutRequired(schema: JsonObject, names: ReadonlySet<string>): JsonOb
 }
 
 /**
- * The `.output()` declaration: it validates no result (the API checks its own responses) and
+ * The `.result()` declaration: it validates no result (the API checks its own responses) and
  * advertises `schema` when there is one.
  */
 function outputWrapper(advertised: JsonObject | undefined): StandardTyped {
-	return advertised === undefined ? declareOutput() : declareOutput(advertised);
+	return advertised === undefined ? declareResult() : declareResult(advertised);
 }

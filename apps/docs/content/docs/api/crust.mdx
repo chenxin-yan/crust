@@ -219,13 +219,13 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 - Flags those Contexts own are parsed by the root, its inline `.command()` children, and the commands that `.use()` the Context or the Extension, before the command's own flags. Flags of a Context the Extension's hooks `.use()` are parsed by every command.
 - Recursive Extension flags (the default) are registered on each command as it is built. `recursive: false` flags are registered only on the root, so only the root's flags can collide with them.
 
-## `.output(schema)`
+## `.result(schema)`
 
-Declares the command's result with a [Standard Schema](https://standardschema.dev).
+Declares the command's result with a [Standard Schema](https://standardschema.dev). This does not print it. Use [`.print()`](#printprinter) to present the result.
 
 ```ts
 const whoami = new Crust("whoami")
-  .output(z.object({ id: z.number(), name: z.string() }))
+  .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
 
@@ -233,13 +233,13 @@ const whoami = new Crust("whoami")
 - After the action resolves, Crust validates its result; the schema's awaited output becomes the `result`, typed in `run()`.
 - A rejected result fails the invocation with an [`OUTPUT`](/docs/api/errors#outputerrordetails) error, exit `1` under `execute()`.
 - A command without an action and without subcommands passes `undefined` to the schema, whose output becomes the result. A `handled` invocation (a flag handler or `noAction` took over) has no result to validate.
-- A later `.output()` replaces the schema. Without `.output()`, results are not validated.
-- A [Standard Typed](https://standardschema.dev) declaration (no `validate` method, as built by [`declareOutput<T>()`](#declareoutputtjsonschema)) checks the action's return type at compile time without validating or transforming it at runtime. Input and output types must match, and a command without an action types `result` as `unknown`; declarations are not accepted for argument or flag `schema`.
+- A later `.result()` replaces the schema. Without `.result()`, results are not validated.
+- A [Standard Typed](https://standardschema.dev) declaration (no `validate` method, as built by [`declareResult<T>()`](#declareresulttjsonschema)) checks the action's return type at compile time without validating or transforming it at runtime. Input and output types must match, and a command without an action types `result` as `unknown`; declarations are not accepted for argument or flag `schema`.
 - The command's [`CommandSnapshot`](/docs/api/types#commandsnapshot) has `output: true` and, when the schema can produce one, its output JSON Schema in `outputSchema` (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
 
-### `declareOutput<T>(jsonSchema?)`
+### `declareResult<T>(jsonSchema?)`
 
-Builds a declaration for `.output()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a draft 2020-12 JSON Schema, the command publishes it as its output schema.
+Builds a declaration for `.result()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a draft 2020-12 JSON Schema, the command publishes it as its output schema.
 
 ```ts
 interface Report {
@@ -247,13 +247,13 @@ interface Report {
 }
 
 const report = new Crust("report")
-  .output(declareOutput<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
 
 ## `.action(action)`
 
-Defines the Command Action. It runs after validation, unless an Extension's flag handler took over (see [invocation order](#invocation-order)). Its awaited return value becomes the `result` of typed `run()` calls, unless [`.output()`](#outputschema) declares it. A later `.action()` replaces both the action and its result type.
+Defines the Command Action. It runs after validation, unless an Extension's flag handler took over (see [invocation order](#invocation-order)). Its awaited return value becomes the `result` of typed `run()` calls, unless [`.result()`](#resultschema) declares it. A later `.action()` replaces both the action and its result type.
 
 An `async function*` action [streams events](/docs/guide/commands#stream-events): each yielded value is delivered live to the selected [renderer's `event`](/docs/api/types#renderer) and the caller's `onEvent` option, and collected in the outcome's `events`; its `return` value is the result. Crust never prints events. An action that returns a promise never streams: for `async () => watch()` the generator is the result, never drained. Forward one with `return yield* watch();`.
 
@@ -266,6 +266,23 @@ const greet = new Crust("greet")
 The action receives typed `args` and `flags`, the lazy `ctx` bag, a cancellation `signal`, the resolved `command` and `rootCommand` snapshots, `stdin`, and `stdout` / `stderr`, which are how the action prints: `stdout(text)` writes a line, `stdout.write(chunk)` writes text or bytes as they are, and `isTTY` and `columns` describe the stream (see [Terminal I/O](/docs/guide/terminal-io)). `runCommand(context, path, input?, options?)` runs another command of the app as [`run()`](#runapp-path-input-options) does, as a fresh invocation cancelled with this one. See [`CrustCommandContext`](/docs/api/types#crustcommandcontexta-f-ctx).
 
 Pass `signal` to `fetch`, timers, or child processes; see [cancellation](/docs/api/errors#cancellation) for when it aborts and how the exit path is decided.
+
+## `.print(printer)`
+
+Use `stdout()` in `.action()` to write output directly, and `.print()` to present returned data when no renderer takes over.
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), role: z.string().default("member") }))
+  .action(() => ({ id: 1 }))
+  .print(({ id, role }) => `${id}: ${role}`);
+```
+
+- Call `.print()` after `.action()` and any [`.result()`](#resultschema). A schema is optional. Here the printer sees the defaulted role and writes `1: member`. A bare return value, even a string, never prints on its own.
+- The printer receives the final result (including `undefined` if returned) and `{ args, flags, stdout, rootCommand }`. Return a string to write it with a newline, or use `stdout(text)` or `stdout.write(chunk)` and return nothing. A returned string follows any explicit writes. Send diagnostics from the action using `stderr`.
+- Crust awaits the printer before `postRun`. A thrown error or rejected promise fails the invocation. A generator's printer sees its final return, not each event. No printer runs if the action didn't run or validation failed.
+- A [Renderer](/docs/api/types#renderer) with a `result` method **replaces** the printer. For example, [`--json`](/docs/modules/extensions/json) skips formatting entirely. A text-only renderer still intercepts printer writes. A pipe alone doesn't change the format.
+- [`run()`](#runapp-path-input-options) captures the same output in `outcome.stdout`. The printer never replaces `outcome.result`.
 
 ## `.add(...definitions)`
 
@@ -388,12 +405,12 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 2. Route the command path, materializing pending commands as needed.
 3. Parse argv (`execute()`) or bind structured input (`run()`).
 4. Run Extension `setup` hooks in registration order, then choose the [renderer](/docs/guide/extensions#renderers) for action and Context output.
-5. If the user passed a flag with an Extension handler, run the selected handler (eager handlers first, then the flag given first) and end the invocation with a `handled` outcome. Otherwise, if the routed command has no Command Action: with a `noAction` hook or subcommands, run steps 7 and 8 (skipped for a command with subcommands when `execute()` got nothing after its path), then run `noAction` and end as `handled`, or fail with `Missing command. Available: …` (`VALIDATION`) when there is no `noAction` hook. An actionless leaf command without `noAction` skips step 6, runs steps 7 and 8, validates `undefined` against [`.output()`](#outputschema) (if any), and completes with `{ status: "completed", result }`.
+5. If the user passed a flag with an Extension handler, run the selected handler (eager handlers first, then the flag given first) and end the invocation with a `handled` outcome. Otherwise, if the routed command has no Command Action: with a `noAction` hook or subcommands, run steps 7 and 8 (skipped for a command with subcommands when `execute()` got nothing after its path), then run `noAction` and end as `handled`, or fail with `Missing command. Available: …` (`VALIDATION`) when there is no `noAction` hook. An actionless leaf command without `noAction` skips step 6, runs steps 7 and 8, validates `undefined` against [`.result()`](#resultschema) (if any), and completes with `{ status: "completed", result }`.
 6. Run Extension `defaults` hooks in registration order and bind the values they supply that the run left out, then `preRun` hooks in registration order, then the functions `preRun` hooks returned. They run only before a Command Action.
 7. Check required values and positional structure.
 8. Apply Standard Schemas and aggregate their issues.
 9. Construct Contexts as they are first pulled.
-10. Run the Command Action, validate its result with the [`.output()`](#outputschema) schema, if it has one that validates, and pass it to the renderer's `result`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
+10. Run the Command Action, validate its result with the [`.result()`](#resultschema) schema, if it has one that validates, and pass it to the renderer's `result` or, if absent, the command's [printer](#printprinter) if configured. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
 11. Run Extension `postRun` hooks in reverse registration order with the outcome.
 12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.
 

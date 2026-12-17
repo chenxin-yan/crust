@@ -10,24 +10,23 @@ async function waitForApproval(): Promise<string> {
 const users = defineCommand("users", { description: "List users" }, (cmd) =>
 	cmd
 		// [!code highlight]
-		.output(z.array(z.object({ id: z.number(), name: z.string() })))
-		.action(({ stdout }) => {
-			const rows = [
-				{ id: 1, name: "Ada" },
-				{ id: 2, name: "Linus" },
-			];
+		.result(z.array(z.object({ id: z.number(), name: z.string() })))
+		.action(() => [
+			{ id: 1, name: "Ada" },
+			{ id: 2, name: "Linus" },
+		])
+		.print((rows, { stdout }) => {
 			stdout("ID  NAME");
 			for (const row of rows) {
 				stdout(`${row.id}   ${row.name}`);
 			}
-			return rows;
 		}),
 );
 //#endregion
 
 //#region login
 const login = defineCommand("login", { description: "Log in" }, (cmd) =>
-	cmd.output(z.object({ user: z.string() })).action(async ({ stderr }) => {
+	cmd.result(z.object({ user: z.string() })).action(async ({ stderr }) => {
 		// stderr() is always live, so the user sees this while the command waits.
 		// [!code highlight]
 		stderr("Open https://example.com/device and enter ABCD-1234");

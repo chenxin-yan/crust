@@ -1,7 +1,7 @@
 import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
-import { runCommand, declareOutput, defineCommand, defineExtension } from "crustjs";
+import { runCommand, declareResult, defineCommand, defineExtension } from "crustjs";
 import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "crustjs";
 
 import { serveFromSnapshot } from "./server.ts";
@@ -79,7 +79,7 @@ const TEXT_JSON_SCHEMA = { type: "string" };
  * `mcp config` returns the snippet it prints, so `--json` prints it once, as a JSON string. A
  * declaration, not a validator: TypeScript checks that the action returns text.
  */
-const textOutput: StandardJSONSchema<string> = /* @__PURE__ */ declareOutput(TEXT_JSON_SCHEMA);
+const textOutput: StandardJSONSchema<string> = /* @__PURE__ */ declareResult(TEXT_JSON_SCHEMA);
 
 /** Flags of `mcp config`. */
 type McpConfigFlags = {
@@ -143,18 +143,18 @@ export const mcp: ExtensionFactory<
 													description: CLIENT_FLAG_DESCRIPTION,
 												},
 											})
-											.output(textOutput)
+											.result(textOutput)
 											.action((context) => {
 												const name = context.rootCommand.meta.name;
 												const launch = options.launch ?? currentLaunch();
 												const client = context.flags.client;
 												const config = renderClientConfig(client, name, launch);
-												context.stdout(config);
 												if (client === "claude") {
 													context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
 												}
 												return config;
-											}),
+											})
+											.print((config) => config),
 								),
 							)
 							.action(async (context) => {

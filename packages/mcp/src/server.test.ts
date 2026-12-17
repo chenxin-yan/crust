@@ -470,12 +470,12 @@ describe("createMcpServer", () => {
 		const app = new Crust("cli")
 			.add(
 				defineCommand("rm", (c) =>
-					c.output(jsonSchemaOutput({ $schema: DIALECT, ...user })).action(() => ({ id: 1 })),
+					c.result(jsonSchemaOutput({ $schema: DIALECT, ...user })).action(() => ({ id: 1 })),
 				),
 			)
 			.add(
 				defineCommand("count", (c) =>
-					c.output(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 2),
+					c.result(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 2),
 				),
 			);
 		const client = await connect(app);
@@ -503,7 +503,7 @@ describe("createMcpServer", () => {
 	it("rejects Extension flags as unknown tool input, so they never select a handler", async () => {
 		const app = new Crust("cli").extend(json()).add(
 			defineCommand("users", (c) =>
-				c.output(jsonSchemaOutput({ type: "object" })).action(({ stdout }) => {
+				c.result(jsonSchemaOutput({ type: "object" })).action(({ stdout }) => {
 					stdout("ID  NAME");
 					return { id: 1 };
 				}),
@@ -531,7 +531,7 @@ describe("createMcpServer", () => {
 	it("reports text-only results of tools with an outputSchema as errors", async () => {
 		const app = new Crust("cli").add(
 			defineCommand("count", (c) =>
-				c.output(jsonSchemaOutput({ type: "number" })).action(() => -0),
+				c.result(jsonSchemaOutput({ type: "number" })).action(() => -0),
 			),
 		);
 		const client = await connect(app);
@@ -566,7 +566,7 @@ describe("createMcpServer", () => {
 		const app = new Crust("cli")
 			.add(
 				defineCommand("check", (c) =>
-					c.output(jsonSchemaOutput({ type: "object" })).action(({ exitCode }) => {
+					c.result(jsonSchemaOutput({ type: "object" })).action(({ exitCode }) => {
 						exitCode(3);
 						return { problems: 2 };
 					}),
@@ -574,7 +574,7 @@ describe("createMcpServer", () => {
 			)
 			.add(
 				defineCommand("count", (c) =>
-					c.output(jsonSchemaOutput({ type: "number" })).action(({ exitCode, stdout }) => {
+					c.result(jsonSchemaOutput({ type: "number" })).action(({ exitCode, stdout }) => {
 						stdout("no count");
 						exitCode(1);
 						return -0;

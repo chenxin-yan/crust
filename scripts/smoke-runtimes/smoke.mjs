@@ -13,7 +13,7 @@ import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { createStore } from "@crustjs/store";
 import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
-import { Crust, rendersResult } from "crustjs";
+import { Crust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { defineConfig } from "crustjs/config";
 import { defineEnv } from "crustjs/env";
@@ -117,13 +117,15 @@ assert(
 );
 
 const rows = [{ id: 1, name: "Lee" }];
-const users = new Crust("users").extend(json()).action(({ stdout, stderr }) => {
-	createLogger({ sink: logText({ output: stderr }) }).info("Loaded users", { count: rows.length });
-	if (!rendersResult(stdout)) {
-		stdout(table(rows, { columns: ["id", "name"] }));
-	}
-	return rows;
-});
+const users = new Crust("users")
+	.extend(json())
+	.action(({ stderr }) => {
+		createLogger({ sink: logText({ output: stderr }) }).info("Loaded users", {
+			count: rows.length,
+		});
+		return rows;
+	})
+	.print((result) => table(result, { columns: ["id", "name"] }));
 const human = await captureExecute(users, [], { isTTY: true, columns: 16 });
 assert.equal(human.stdout, "id  name\n1   Lee\n");
 assert.match(human.stderr, /Loaded users\n│/);

@@ -280,7 +280,7 @@ const completionFactory: ExtensionFactory<
 								description: OUTPUT_DIR_DESCRIPTION,
 							},
 						})
-						.output(textOutput)
+						.result(textOutput)
 						.action(async (context) => {
 							const renderer = await loadRenderer();
 							const file = renderer.completionFile(
@@ -290,9 +290,7 @@ const completionFactory: ExtensionFactory<
 							);
 							const outputDir = context.flags["output-dir"];
 							if (outputDir === undefined) {
-								const script = file(context.args.shell).content;
-								context.stdout(script);
-								return script;
+								return file(context.args.shell).content;
 							}
 
 							// File path: write **all** supported shells. This matches
@@ -301,7 +299,8 @@ const completionFactory: ExtensionFactory<
 							// shell they nominally requested.
 							await renderer.writeCompletionFiles(outputDir, SUPPORTED_SHELLS.map(file));
 							return undefined;
-						}),
+						})
+						.print((script) => script),
 			);
 
 			const completeCommand = defineCommand(

@@ -339,13 +339,28 @@ async function dispatchIn(
 				? await drain(returned, (stream.events = []))
 				: await returned;
 		}
-		// An actionless command's `undefined` result still meets its `.output()` contract.
+		// An actionless command's `undefined` result still meets its `.result()` contract.
 		const checked = resolvedNode.outputSchema
 			? await applyOutputSchema(resolvedNode.outputSchema, result)
 			: result;
 		// A renderer only sees results of an action that ran.
 		if (resolvedNode.run) {
-			output.renderer?.result?.(checked);
+			if (output.renderer?.result) {
+				output.renderer.result(checked);
+			} else if (resolvedNode.print) {
+				const stdout = output.routed.stdout;
+				const text = await resolvedNode.print(checked, {
+					args: validated.args,
+					flags: validated.flags,
+					stdout,
+					get rootCommand() {
+						return snapshots.rootCommand();
+					},
+				});
+				if (typeof text === "string") {
+					stdout(text);
+				}
+			}
 		}
 		return checked;
 	};

@@ -78,16 +78,17 @@ export async function writeSavedSetting(
 
 /**
  * The text the command prints: what holds for this run, then what is saved. `change` is the choice
- * `enable` or `disable` just saved; `cli` is the command as configured (`acme telemetry`). A variable
+ * `enable` or `disable` just saved; `command` is its configured name. A variable
  * is named, never its value.
  */
 export function describeStatus(
 	status: TelemetryStatus,
 	change: "on" | "off" | undefined,
-	cli: string,
+	appName: string,
+	command: string,
 	env: string,
-	store: SettingStore,
 ): string {
+	const cli = `${appName} ${command}`;
 	const state = status.sending ? "on" : "off";
 	const variable = status.decidedBy === "do-not-track" ? "DO_NOT_TRACK" : env;
 	if (change !== undefined) {
@@ -97,16 +98,18 @@ export function describeStatus(
 			: `${saved}\nTelemetry stays ${state} for this run because ${variable} is set.`;
 	}
 	const toggle = `Turn it ${status.sending ? "off" : "on"} with: ${cli} ${status.sending ? "disable" : "enable"}`;
-	const repair =
-		store instanceof Error
+	const repair = () => {
+		const store = settingStore(appName);
+		return store instanceof Error
 			? store.message.replace(/\.?$/, ".")
 			: `Run "${cli} enable" or "${cli} disable" to rewrite ${store.filePath}.`;
+	};
 	switch (status.decidedBy) {
 		case "default":
 			return `Telemetry is ${state} (the default). ${toggle}`;
 		case "saved":
 			return status.saved === "unreadable"
-				? `Telemetry is off: the saved preference could not be read.\n${repair}`
+				? `Telemetry is off: the saved preference could not be read.\n${repair()}`
 				: `Telemetry is ${state} (saved preference). ${toggle}`;
 		default: {
 			const run =
@@ -117,7 +120,7 @@ export function describeStatus(
 				return run;
 			}
 			return status.saved === "unreadable"
-				? `${run}\nThe saved preference could not be read. ${repair}`
+				? `${run}\nThe saved preference could not be read. ${repair()}`
 				: `${run}\nThe saved preference is ${status.saved}.`;
 		}
 	}

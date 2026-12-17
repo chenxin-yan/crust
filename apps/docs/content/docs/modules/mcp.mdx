@@ -101,7 +101,7 @@ Unknown tool names are protocol errors (`InvalidParams`), which is also how hidd
 
 ### Output schema
 
-A command whose [`.output()`](/docs/api/crust#outputschema) schema converts to JSON Schema advertises it as the tool's `outputSchema`, matching the shape of `structuredContent`. Object schemas (`type: "object"`) are advertised as-is, and strictly non-object schemas (such as `array` or `number`) are wrapped as `{ type: "object", properties: { result }, required: ["result"] }`. Schemas that may or may not be objects, or non-object schemas that cannot be safely wrapped (such as root self-references), omit `outputSchema`.
+A command whose [`.result()`](/docs/api/crust#resultschema) schema converts to JSON Schema advertises it as the tool's `outputSchema`, matching the shape of `structuredContent`. Object schemas (`type: "object"`) are advertised as-is, and strictly non-object schemas (such as `array` or `number`) are wrapped as `{ type: "object", properties: { result }, required: ["result"] }`. Schemas that may or may not be objects, or non-object schemas that cannot be safely wrapped (such as root self-references), omit `outputSchema`.
 
 MCP requires `structuredContent` from a tool with an `outputSchema`. When such a tool's call ends without `structuredContent` (a `handled` outcome, or a non-JSON result), `isError` is set and a separate text content block noting the missing JSON result is prepended before any captured stdout/stderr blocks. A result that already sets `isError`, such as one with a non-zero exit code, is returned as it is.
 

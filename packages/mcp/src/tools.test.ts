@@ -235,14 +235,14 @@ describe("toolsFromSnapshot", () => {
 		const node = { type: "object", properties: { name: { type: "string" } } };
 		const app = new Crust("cli")
 			.command("user", (c) =>
-				c.output(jsonSchemaOutput({ $schema: DIALECT, ...node })).action(() => ({})),
+				c.result(jsonSchemaOutput({ $schema: DIALECT, ...node })).action(() => ({})),
 			)
 			.command("count", (c) =>
-				c.output(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 1),
+				c.result(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 1),
 			)
 			.command("tree", (c) =>
 				c
-					.output(
+					.result(
 						jsonSchemaOutput({
 							type: "array",
 							items: { $ref: "#/$defs/Node" },
@@ -252,14 +252,14 @@ describe("toolsFromSnapshot", () => {
 					.action(() => []),
 			)
 			.command("maybe", (c) =>
-				c.output(jsonSchemaOutput({ anyOf: [node, { type: "null" }] })).action(() => null),
+				c.result(jsonSchemaOutput({ anyOf: [node, { type: "null" }] })).action(() => null),
 			)
 			.command("loop", (c) =>
-				c.output(jsonSchemaOutput({ type: "array", items: { $ref: "#" } })).action(() => []),
+				c.result(jsonSchemaOutput({ type: "array", items: { $ref: "#" } })).action(() => []),
 			)
 			.command("pointer", (c) =>
 				c
-					.output(
+					.result(
 						jsonSchemaOutput({
 							type: "array",
 							prefixItems: [{ type: "string" }],
@@ -268,7 +268,7 @@ describe("toolsFromSnapshot", () => {
 					)
 					.action(() => []),
 			)
-			.command("plain", (c) => c.output(passthrough).action(() => 1));
+			.command("plain", (c) => c.result(passthrough).action(() => 1));
 		const outputs = Object.fromEntries(
 			toolsFromSnapshot(await app.snapshot()).map((tool) => [tool.name, tool.outputSchema]),
 		);

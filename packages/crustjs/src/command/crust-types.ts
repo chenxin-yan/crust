@@ -418,7 +418,7 @@ export type BuilderFacts<
 	ActionDeps extends ContextMap = NoKeys,
 	Ids extends string | undefined = never,
 	RecursiveFlags extends FlagsDef = NoKeys,
-	// The `.output()` schema and the action's awaited return, each checked against the other.
+	// The `.result()` schema and the action's awaited return, each checked against the other.
 	Output extends OutputState | undefined = InitialOutputState,
 	// Extension-provided Context flags registered so far; see `TreeWithInlineFlags`.
 	InlineFlags extends FlagsDef = NoKeys,
@@ -460,17 +460,20 @@ export type ActionDepsOf<S extends AnyBuilderFacts> = Exclude<S["actionDeps"], u
 type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"], undefined>;
 
 /**
- * `schema` is the `.output()` schema; `actionReturn` holds the action's {@link ActionCompletion}
+ * `schema` is the `.result()` schema; `actionReturn` holds the action's {@link ActionCompletion}
  * (`undefined` before any `.action()`), kept apart from the result the schema produces.
  */
 type OutputState = {
 	readonly schema: OutputSchema | undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
+	// Distinct stages survive builder unions and don't depend on strictNullChecks.
+	readonly stage: "initial" | "action" | "print";
 };
 
 // `actionReturn` stays open (no action, or any) so a builder annotated with the default state,
 // such as `CommandDefinitionBuilder<F, A>`, still accepts one after `.action()`.
 type InitialOutputState = {
+	readonly stage: "initial" | "action";
 	readonly schema: undefined;
 	readonly actionReturn: AnyActionCompletion | undefined;
 };
@@ -508,8 +511,21 @@ type OutputSchemaOf<S extends AnyBuilderFacts> = S["output"] extends {
 
 export type ActionReturnOf<S extends AnyBuilderFacts> = OutputStateOf<S>["actionReturn"];
 
+// A new action or schema could change the result that an existing printer expects.
+export type BeforePrint<S extends AnyBuilderFacts> = "print" extends OutputStateOf<S>["stage"]
+	? { readonly FIX_PRINT: "Set the action and result schema before .print()" }
+	: unknown;
+
+export type PrintedFacts<S extends AnyBuilderFacts> = Omit<S, "output"> & {
+	readonly output: {
+		readonly stage: "print";
+		readonly schema: OutputStateOf<S>["schema"];
+		readonly actionReturn: ActionReturnOf<S>;
+	};
+};
+
 /**
- * What the action may return: anything, or the `.output()` schema's input (possibly awaited,
+ * What the action may return: anything, or the `.result()` schema's input (possibly awaited,
  * or the `return` value of an `async function*`).
  */
 export type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extends [never]
@@ -536,7 +552,7 @@ export type ActionEvents<S extends AnyBuilderFacts> = undefined extends S["outpu
 
 /**
  * The command result: the awaited action return (an `async function*`'s `return` value), or the
- * `.output()` schema's output, awaited too because the invocation resolves any promise the
+ * `.result()` schema's output, awaited too because the invocation resolves any promise the
  * schema returns.
  */
 type ActionResult<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [never]
@@ -560,7 +576,7 @@ export type DeclarationBrand<
 				};
 
 // A declaration checks nothing at run time, so what dispatch hands it must have its type: the
-// completed result (awaited, or an async generator's `return`), as `.output()` after `.action()`
+// completed result (awaited, or an async generator's `return`), as `.result()` after `.action()`
 // checks it. A validating schema checks that value itself. `.action()` puts it on `this`, outside
 // the inference of the action's return, which keeps its cost to one evaluation per call.
 export type DeclaredResultBrand<S extends AnyBuilderFacts, R> = [OutputSchemaOf<S>] extends [
@@ -573,7 +589,7 @@ export type DeclaredResultBrand<S extends AnyBuilderFacts, R> = [OutputSchemaOf<
 				readonly FIX_OUTPUT: "The action's completed result does not match this output declaration's type";
 			};
 
-// `.output()` after `.action()` checks the action's result against the new schema;
+// `.result()` after `.action()` checks the action's result against the new schema;
 // a state that may have no action (see `InitialOutputState`) has nothing to check.
 export type ActionReturnBrand<
 	Return extends AnyActionCompletion | undefined,
@@ -587,7 +603,7 @@ export type ActionReturnBrand<
 			};
 
 /**
- * The result after `.output(schema)`: the schema's awaited output. A declaration validates
+ * The result after `.result(schema)`: the schema's awaited output. A declaration validates
  * nothing, so before an action is known its result is whatever the builder's action returns,
  * `undefined` without one: `unknown`.
  */
@@ -703,6 +719,7 @@ export type AfterAction<
 		{
 			readonly schema: OutputStateOf<Facts>["schema"];
 			readonly actionReturn: ActionCompletion<R>;
+			readonly stage: "action";
 		},
 		AppInlineFlagsOf<Facts>
 	>,
@@ -734,7 +751,11 @@ export type AfterOutput<
 		ActionDepsOf<Facts>,
 		Facts["extensionIds"],
 		AppRecursiveFlagsOf<Facts>,
-		{ readonly schema: S; readonly actionReturn: ActionReturnOf<Facts> },
+		{
+			readonly schema: S;
+			readonly actionReturn: ActionReturnOf<Facts>;
+			readonly stage: OutputStateOf<Facts>["stage"];
+		},
 		AppInlineFlagsOf<Facts>
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,

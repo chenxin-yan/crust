@@ -12,26 +12,28 @@ const deploy = defineCommand("deploy", { description: "Deploy a release" }, (cmd
 			"dry-run": { type: "boolean", description: "Print what would be deployed" },
 		})
 		// [!code highlight]
-		.output(z.object({ target: z.string(), release: z.string(), dryRun: z.boolean() }))
-		.action(async ({ args, flags, ctx, stdout, stderr }) => {
+		.result(z.object({ target: z.string(), release: z.string(), dryRun: z.boolean() }))
+		.action(async ({ args, flags, ctx, stderr }) => {
 			const { target } = args;
 			const { release } = flags;
 			// Preview before confirming, so a dry run never prompts.
 			if (flags["dry-run"]) {
-				stdout(`Would deploy ${release} to ${target}`);
 				return { target, release, dryRun: true };
 			}
 			if (target === "prod") {
 				const ask = await ctx.confirm;
 				await ask(`Deploy ${release} to prod?`);
 			}
-			// stderr() stays live under --json, where the result replaces stdout() text.
+			// Progress stays on stderr in both text and JSON modes.
 			stderr(`Deploying ${release} to ${target}`);
 			const steps = await ctx.nextSteps;
 			steps.add(status, { args: { target } }, "Watch the rollout");
 			// [!code highlight]
 			return { target, release, dryRun: false };
-		}),
+		})
+		.print(({ dryRun, release, target }) =>
+			dryRun ? `Would deploy ${release} to ${target}` : undefined,
+		),
 );
 //#endregion
 

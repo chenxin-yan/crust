@@ -4,8 +4,9 @@ import { defineExtension } from "../api/extension.ts";
 import type { Extension, ExtensionFactory } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
+import { builtEntryName } from "../command/execute-invocation.ts";
 import type { CommandShape } from "../command/typed-run.ts";
-import { declareOutput } from "../parsing/schema.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
@@ -36,7 +37,7 @@ const MATCHES_JSON_SCHEMA = {
 
 // A declaration, not a validator: TypeScript checks that the action below returns matches.
 const matchesSchema: StandardJSONSchema<ReadonlyArray<SearchMatch>> =
-	/* @__PURE__ */ declareOutput(MATCHES_JSON_SCHEMA);
+	/* @__PURE__ */ declareResult(MATCHES_JSON_SCHEMA);
 
 const TASK_ARG_DESCRIPTION = "What you want to do, in words";
 
@@ -115,11 +116,19 @@ const searchFactory: ExtensionFactory<
 								variadic: true,
 								description: TASK_ARG_DESCRIPTION,
 							})
-							.output(matchesSchema)
+							.result(matchesSchema)
 							.action(async (context) => {
 								// The index loads only when the command runs.
-								const { runSearch } = await import("./search-render.ts");
-								return runSearch(context, context.args.task.join(" "));
+								const { searchCommands } = await import("./search-render.ts");
+								return searchCommands(
+									context,
+									context.args.task.join(" "),
+									builtEntryName(context),
+								);
+							})
+							.print(async (matches, { args }) => {
+								const { formatMatches } = await import("./search-render.ts");
+								return formatMatches(matches, args.task.join(" "));
 							}),
 				),
 			);

@@ -2,12 +2,11 @@
 
 ## Pick the stdout contract
 
-Return the actual data. A plain terminal invocation needs an explicit display; returning an object alone doesn't print a human view. Use the action's `stdout(text)` for a line, `stdout.write(text)` for exact framing, and `stderr(message)` for live diagnostics. Direct process and console writes bypass invocation capture.
+Use `stdout()` in `.action()` to write directly, and `.print()` after the action to present returned data when no renderer takes over. Bare results never print. Return text from the printer for a line, or use its `stdout.write(chunk)` for exact framing. Send live diagnostics with the action's `stderr()`. Direct process and console writes bypass invocation capture.
 
-For machine output install `json()` from `crustjs/extensions`. Check `rendersResult(stdout)` from `crustjs` **before** building a human view. The renderer's choice is independent of `stdout.isTTY`. For instance, a service list can return rows in every mode: when no renderer takes the result, print a table on a terminal and explicitly encode TSV on a pipe. Declare `@crustjs/format` directly for table layout and `@crustjs/style` for appearance if used. Bind styles to the actual writer.
-
-- Return JSON data, converting dates to strings and avoiding class instances, cycles and non-finite numbers. A normal `undefined` result prints no JSON. Under `--json`, action stdout text without `.output()` moves to stderr. This is why merely printing JSON yourself is not a substitute for returning data.
-- Add `.output(schema)` before the action when its result needs a checked contract. For a validating schema, its transformed output becomes the result; rejection is an `OUTPUT` failure. Under `--json`, successful data replaces human stdout text. Fallback text on failure or no data is bounded, so send important instructions directly to stderr.
+- For machine output install `json()` from `crustjs/extensions`. Under `--json`, the renderer skips the printer and moves action and Context stdout writes to stderr. Return JSON data, converting dates to strings and avoiding class instances, cycles and non-finite numbers. An ordinary `undefined` result prints no JSON.
+- Piping alone never selects JSON. In `.print((rows, { stdout }) => …)`, check `stdout.isTTY` to choose a table for terminals and TSV for pipes. Declare `@crustjs/format` directly for table layout and `@crustjs/style` for appearance if used. Bind styles to the actual writer.
+- Add `.result(schema)` before the action when its result needs a checked contract. The printer and programmatic caller receive the transformed value; rejection is an `OUTPUT` failure. Use `.result(declareResult<T>())` for compile-time checking only.
 - For incremental data, use an async generator action. Yield events and return the final result. Under `--json` read newline-delimited event records and a final result or in-stream error. A failure before the action starts goes to stderr instead. Cancellation can end a stream without a final record.
 
 ## Respect the input and exit boundaries
