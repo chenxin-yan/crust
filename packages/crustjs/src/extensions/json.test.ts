@@ -575,34 +575,6 @@ describe("json", () => {
 	});
 
 	describe("commands with .result()", () => {
-		it("keeps onResult status without running its fallback printer under --json", async () => {
-			const app = new Crust("cli")
-				.extend(
-					json(),
-					defineExtension("policy").onResult((result, { exitCode, stderr }) => {
-						if (result === false) {
-							exitCode(1);
-						}
-						return () => stderr("not found");
-					}),
-				)
-				.result(anything)
-				.action(() => false);
-
-			expect(await captureExecute(app, [])).toEqual({
-				exitCode: 1,
-				stdout: "",
-				stderr: "not found\n",
-			});
-			const expected = { exitCode: 1, stdout: "false\n", stderr: "" };
-			expect(await captureExecute(app, ["--json"])).toEqual(expected);
-			expect(await run(app, [], { flags: { json: true } })).toEqual({
-				...expected,
-				status: "completed",
-				result: false,
-			});
-		});
-
 		it("forwards explicit writes but never runs the printer under --json", async () => {
 			const app = outputAppReturning(() => ({ id: 7 })).print(() => {
 				throw new Error("must not format the result");

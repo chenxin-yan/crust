@@ -1,0 +1,32 @@
+---
+title: On Result
+description: Share a default exit code and fallback printer across commands.
+---
+
+Use [`.print()`](/docs/api/crust#printprinter) for a single command's typed result. Use `onResult()` when several commands follow the same convention. Here, a check that finds changes completes normally but exits with code 1:
+
+<include lang="ts" meta='title="check.ts"'>
+  ../../../../examples/modules/extensions/on-result.ts
+</include>
+
+```sh
+$ check format
+Changes detected
+# exit 1
+$ check format --json
+"changed"
+# exit 1
+```
+
+The handler sets the status before Crust chooses how to display the result. [`json()`](/docs/modules/extensions/json) prints the original value instead of running the human printer, in either registration order.
+
+## API
+
+Register `onResult(handler)` once with `.extend()`. Both `onResult` and the `ResultHandler` type come from `crustjs/extensions`.
+
+- The handler receives the action's final [validated result](/docs/api/crust#resultschema) as `unknown` and a context with `exitCode(n)`. Narrow the value before acting on it. Return nothing for unrelated results. A generator supplies its return value, not each yield.
+- Set the [exit code](/docs/guide/error-handling#exit-status) in the handler, not in its printer. The last call in the handler wins unless the action set an explicit code, even `0`. A nonzero code does not turn a completed action into a failure.
+- Return a printer for human output. It receives `{ stdout, stderr }` and can return a string for one stdout line or write directly to the streams. It runs only if neither the selected [Renderer](/docs/api/types#renderer) nor the command has a result printer.
+- Both callbacks may be async. Throwing from either fails the invocation. Neither can replace the result returned by [`run()`](/docs/api/crust#runapp-path-input-options).
+
+An action returning `undefined` still runs the handler. An actionless command, a flag handler such as `--help`, or a failure before result validation finishes skips it.

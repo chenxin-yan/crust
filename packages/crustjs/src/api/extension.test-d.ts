@@ -341,13 +341,6 @@ function _positionalCallbacks() {
 			type _verbose = Expect<Equal<typeof flags.verbose, number | undefined>>;
 			return undefined;
 		})
-		.onResult(async (result, { ctx, flags, exitCode, stdout }) => {
-			type _result = Expect<Equal<typeof result, unknown>>;
-			type _verbose = Expect<Equal<typeof flags.verbose, number>>;
-			const loggerName: string = await ctx.logger;
-			exitCode(1);
-			return () => stdout(loggerName);
-		})
 		.onError((_error, { flags }) => {
 			// After a routing or argv syntax failure `onError` has only the flags argv gave, so each may be absent.
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
@@ -380,8 +373,6 @@ function _handleCallbacks() {
 	owned.preRun(() => ({ status: "handled" }));
 	// What must wait for every check is returned as a function.
 	owned.preRun(() => async () => {});
-	// @ts-expect-error onResult cannot replace the result with a different value.
-	owned.onResult(() => "done");
 	// @ts-expect-error onError returns the function that prints the failure, not `true`.
 	owned.onError(() => true);
 	owned.onError((_error, ctx) => () => ctx.stderr("failed"));

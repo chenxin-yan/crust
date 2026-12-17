@@ -348,8 +348,19 @@ async function dispatchIn(
 			? await applyOutputSchema(resolvedNode.outputSchema, result)
 			: result;
 		if (resolvedNode.run) {
-			const fallback = hooks?.onResult && (await hooks.onResult(checked));
-			actionExitCode ??= fallback?.exitCode;
+			const onResult = plan?.onResult;
+			let fallback;
+			if (onResult) {
+				let proposed: number | undefined;
+				const printer = onResult(checked, {
+					exitCode(code) {
+						proposed = checkedExitCode(code);
+					},
+				});
+				// Snapshot a synchronous handler's code before any microtasks it queued can run.
+				fallback = printer && typeof printer !== "function" ? await printer : printer;
+				actionExitCode ??= proposed;
+			}
 			if (output.renderer?.result) {
 				output.renderer.result(checked);
 			} else if (resolvedNode.print) {
@@ -365,8 +376,12 @@ async function dispatchIn(
 				if (typeof text === "string") {
 					stdout(text);
 				}
-			} else if (fallback?.print) {
-				await fallback.print();
+			} else if (fallback) {
+				const { stdout, stderr } = output.routed;
+				const text = await fallback({ stdout, stderr });
+				if (typeof text === "string") {
+					stdout(text);
+				}
 			}
 		}
 		return checked;
@@ -521,12 +536,6 @@ async function dispatchIn(
 
 /** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
 export interface InvocationHooks extends Pick<ExtensionPlan, "noAction" | "postRun"> {
-	readonly onResult:
-		| ((result: unknown) => Promise<{
-				exitCode: number | undefined;
-				print: (() => Awaitable<void>) | undefined;
-		  }>)
-		| undefined;
 	/** The context every hook receives, built on first use. */
 	readonly context: () => ExtensionSetupContext;
 	/** The input as parsed, and as `bindInput`, `bindText` and `defaults` hooks have added to it since. */
@@ -576,11 +585,9 @@ export function extensionHooks(
 	// Setups register cleanup only while they run; one shared object keeps per-invocation
 	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
-	let resultCode: number | undefined;
-	type HookContext = ExtensionSetupContext & Pick<CrustCommandContext, "exitCode">;
 	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
-	let builtExtensionContext: HookContext | undefined;
-	const extensionContext = (): HookContext => {
+	let builtExtensionContext: ExtensionSetupContext | undefined;
+	const extensionContext = (): ExtensionSetupContext => {
 		if (builtExtensionContext) {
 			return builtExtensionContext;
 		}
@@ -610,9 +617,6 @@ export function extensionHooks(
 			stdin: output.io.stdin,
 			stdout: output.io.stdout,
 			stderr: output.io.stderr,
-			exitCode(code: number) {
-				resultCode = checkedExitCode(code);
-			},
 			defer(cleanup: () => void | PromiseLike<void>) {
 				if (settingUp) {
 					disposal.defer(cleanup);
@@ -625,24 +629,8 @@ export function extensionHooks(
 		return builtExtensionContext;
 	};
 
-	async function onResult(result: unknown) {
-		let print: (() => Awaitable<void>) | undefined;
-		let exitCode: number | undefined;
-		for (const extension of plan.onResult) {
-			resultCode = undefined;
-			const printer = await extension.hooks.onResult(result, extensionContext());
-			// Snapshot before any printer runs: presentation cannot change the status.
-			exitCode ??= resultCode;
-			if (typeof printer === "function") {
-				print ??= printer;
-			}
-		}
-		return { exitCode, print };
-	}
-
 	return {
 		noAction: plan.noAction,
-		onResult: plan.onResult.length ? onResult : undefined,
 		postRun: plan.postRun,
 		context: extensionContext,
 		bound: () => state.parsed,

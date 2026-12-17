@@ -7,7 +7,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "crustjs";
 import type { AnyCrust, RunOutcome } from "crustjs";
 import { completion } from "crustjs/completion";
-import { json, nextSteps, schema } from "crustjs/extensions";
+import { json, nextSteps, onResult, schema } from "crustjs/extensions";
 import { defineApi } from "crustjs/openapi";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -565,7 +565,7 @@ describe("createMcpServer", () => {
 	it("reports a completed run with a non-zero exit code as a tool error, content unchanged", async () => {
 		const app = new Crust("cli")
 			.extend(
-				defineExtension("checks").onResult((result, { exitCode }) => {
+				onResult((result, { exitCode }) => {
 					if (result && typeof result === "object" && "problems" in result) {
 						exitCode(3);
 					}
