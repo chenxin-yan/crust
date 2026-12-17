@@ -242,7 +242,8 @@ function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T
  */
 export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Promise<T> {
 	const { render, handleKey, initialState, renderSubmitted, renderCancelled } = config;
-	const { input: stdin, output, signal } = resolvePromptIO(io);
+	const resolved = resolvePromptIO(io);
+	const { input: stdin, output, signal } = resolved;
 	const theme = { ...defaultThemeFor(output), ...config.theme };
 
 	return new Promise<T>((resolve, reject) => {
@@ -260,7 +261,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			return;
 		}
 
-		if (!canPrompt(io)) {
+		if (!canPrompt(resolved)) {
 			throw new NonInteractiveError();
 		}
 		activeInputs.add(stdin);

@@ -10,16 +10,21 @@ description: Print a command's result as machine-readable JSON.
 </include>
 
 ```sh
-$ my-cli deploy --json
-Deploying...                                  # stderr
-{"id":"dep_42","url":"https://example.com"}   # stdout
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` adds a global boolean `--json` flag. Without the flag, nothing changes. It also adds a "JSON output" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
+`json()` adds a global boolean `--json` flag. Without it, `my-cli deploy` asks for the service on an interactive terminal. Questions must wait until after renderer selection: [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is false during `setup` even without the flag.
+
+`json()` also adds a "JSON output" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
 
 ## Behavior
 
-With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. Missing required input fails before the action with exit code 2 and a JSON error on stderr. This also applies to questions from `@crustjs/prompts`, not to a child process or an unrelated prompt library.
+With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. This restriction applies to `@crustjs/prompts`, not to child processes or unrelated prompt libraries.
+
+- **Before the action:** `my-cli deploy --json` skips the declarative question. A missing required argument or flag fails validation with exit code 2, a JSON error on stderr and empty stdout.
+- **Inside the action:** a direct call such as `await input({ message: "Which service?" })` rejects with `NonInteractiveError` if no answer was supplied. If uncaught, it exits 1 with code `NON_INTERACTIVE`.
 
 With `--json`, stdout carries only JSON: the command's result, or NDJSON for streaming commands. Pipes and files always get clean data.
 

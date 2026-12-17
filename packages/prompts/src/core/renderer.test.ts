@@ -174,6 +174,25 @@ describe("runPrompt — default theme color", () => {
 });
 
 describe("runPrompt", () => {
+	it("checks the same output it would draw on", async () => {
+		const tty = createPromptIO();
+		const pipe = createPromptIO({ isTTY: false });
+		let first = true;
+		const answer = runPrompt(submitOnKey, {
+			input: tty.io.input,
+			get output() {
+				if (!first) {
+					return tty.io.output;
+				}
+				first = false;
+				return pipe.io.output;
+			},
+		});
+		tty.keys("enter");
+		await expect(answer).rejects.toBeInstanceOf(NonInteractiveError);
+		expect(pipe.screen()).toBe("");
+	});
+
 	it("disables raw mode on a fake input without isRaw", async () => {
 		const rawModes: Array<boolean> = [];
 		const input = Object.assign(new PassThrough(), {
