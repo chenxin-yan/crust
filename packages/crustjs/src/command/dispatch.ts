@@ -175,10 +175,10 @@ function selectHandler(
 	return first;
 }
 
-/** One invocation's action events: the caller's live callback, and every event once a generator action starts. */
+/** Only the programmatic caller requests a buffer, and only when a generator starts. */
 export interface ActionEventStream {
 	readonly onEvent?: ExecuteOptions["onEvent"];
-	events?: Array<unknown>;
+	readonly capture?: () => Array<unknown>;
 }
 
 /** One stderr warning for each deprecated command on the route and each deprecated flag argv gave. */
@@ -259,7 +259,7 @@ async function dispatchIn(
 		contexts: HookContexts | undefined,
 	) => Promise<string | undefined>,
 ): Promise<
-	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
+	| { status: "completed"; result: unknown; exitCode: number }
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
 	const { rootNode, plan } = prepared;
@@ -328,9 +328,7 @@ async function dispatchIn(
 			// Streams exactly when the action's type says so: it returns an async generator itself,
 			// not a promise of one, so `async () => watch()` returns the generator as its result.
 			const returned = resolvedNode.run(context);
-			result = isAsyncGenerator(returned)
-				? await drain(returned, (stream.events = []))
-				: await returned;
+			result = isAsyncGenerator(returned) ? await drain(returned) : await returned;
 		}
 		// An actionless command's `undefined` result still meets its `.result()` contract.
 		const checked = resolvedNode.outputSchema
@@ -371,7 +369,8 @@ async function dispatchIn(
 
 	/** Deliver each yielded event live and return the generator's `return` value. */
 	// oxlint-disable-next-line quality/no-unknown-returns -- `drain` returns the erased generator's completion value, not one of its yielded events; dispatch may further validate or replace that value.
-	const drain = async (generator: AsyncGenerator, events: Array<unknown>): Promise<unknown> => {
+	const drain = async (generator: AsyncGenerator): Promise<unknown> => {
+		const events = stream.capture?.();
 		let done = false;
 		try {
 			output.renderer?.stream?.();
@@ -384,7 +383,7 @@ async function dispatchIn(
 				if (step.done) {
 					return step.value;
 				}
-				events.push(step.value);
+				events?.push(step.value);
 				output.renderer?.event?.(step.value);
 				await stream.onEvent?.(step.value);
 			}
@@ -463,7 +462,7 @@ async function dispatchIn(
 				outcome = { status: "handled", by: owner.id };
 			} else {
 				const result = await terminal();
-				outcome = { status: "completed", result, ...eventsOf(stream) };
+				outcome = { status: "completed", result };
 			}
 		} catch (error) {
 			// A failing selector leaves no renderer: the failure and the output waiting for it render by default.
@@ -471,10 +470,7 @@ async function dispatchIn(
 				output.choose(undefined);
 			}
 			const by = await onFailure?.(error, hooks?.contexts);
-			outcome =
-				by === undefined
-					? { status: "failed", error, ...eventsOf(stream) }
-					: { status: "failed", error, by, ...eventsOf(stream) };
+			outcome = by === undefined ? { status: "failed", error } : { status: "failed", error, by };
 		}
 
 		// Frozen so a mutating post-run hook cannot rewrite the outcome Core
@@ -509,12 +505,7 @@ async function dispatchIn(
 	}
 	return outcome.status === "handled"
 		? { status: "handled", by: outcome.by, exitCode: 0 }
-		: {
-				status: "completed",
-				result: outcome.result,
-				exitCode: actionExitCode ?? 0,
-				...eventsOf(stream),
-			};
+		: { status: "completed", result: outcome.result, exitCode: actionExitCode ?? 0 };
 }
 
 /** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
@@ -767,9 +758,4 @@ export function extensionHooks(
 // Brand check, not `Symbol.asyncIterator`: an action returning another async iterable is not streamed.
 function isAsyncGenerator(value: unknown): value is AsyncGenerator {
 	return Object.prototype.toString.call(value) === "[object AsyncGenerator]";
-}
-
-/** `events` only after a generator action started: its presence is what marks one. */
-export function eventsOf(stream: ActionEventStream): { readonly events?: ReadonlyArray<unknown> } {
-	return stream.events ? { events: Object.freeze(stream.events) } : {};
 }

@@ -10,7 +10,7 @@ import type {
 	StateSink,
 } from "./crust-types.ts";
 import type { CrustCommandContext } from "./crust.ts";
-import { dispatch, eventsOf, resolveTypedPath } from "./dispatch.ts";
+import { dispatch, resolveTypedPath } from "./dispatch.ts";
 import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
 import { failureExitCode } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
@@ -207,7 +207,19 @@ async function runInvocation(
 ): Promise<ShapeRunOutcome<CommandShape>> {
 	const stdout: Array<Buffer> = [];
 	const stderr: Array<Buffer> = [];
-	const stream: ActionEventStream = { onEvent: options?.onEvent };
+	let events: Array<unknown> | undefined;
+	const stream: ActionEventStream = {
+		onEvent: options?.onEvent,
+		capture() {
+			events = [];
+			return events;
+		},
+	};
+	const captured = () => ({
+		...(events && { events: Object.freeze(events) }),
+		stdout: capturedText(stdout),
+		stderr: capturedText(stderr),
+	});
 	let failed: { error: CaughtError; exitCode: number } | undefined;
 	try {
 		const app = applicationOf(owner);
@@ -259,15 +271,13 @@ async function runInvocation(
 			},
 			signal,
 		);
-		return { ...outcome, stdout: capturedText(stdout), stderr: capturedText(stderr) };
+		return { ...outcome, ...captured() };
 	} catch (error) {
 		return {
 			status: "failed",
 			error,
 			exitCode: failed && Object.is(error, failed.error) ? failed.exitCode : failureExitCode(error),
-			...eventsOf(stream),
-			stdout: capturedText(stdout),
-			stderr: capturedText(stderr),
+			...captured(),
 		};
 	}
 }

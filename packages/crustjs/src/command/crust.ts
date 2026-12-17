@@ -818,8 +818,8 @@ export class Crust<
 
 	/**
 	 * Set or replace the action. After `.result(schema)`, return the schema's input type.
-	 * An async generator sends each yield to the Renderer and `onEvent`, and collects them
-	 * in the outcome's `events`. Its return value is the result.
+	 * An async generator sends each yield to the Renderer and `onEvent`. `run()` and
+	 * `runCommand()` collect yields in `events`. The generator’s return value is the result.
 	 */
 	// Keeps class parameters: it runs once per builder, and on a builder union `ctx` must stay
 	// the union of every branch's Contexts, which a single inferred `State` cannot express.

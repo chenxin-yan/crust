@@ -58,25 +58,15 @@ import { extensionRuntimes } from "./extension-keys.ts";
 /**
  * How an invocation settled; `completed` carries the command's result: the awaited
  * `.result()` schema output when declared, otherwise the Command Action's awaited
- * return value (`undefined` without an action). For an async generator action, the
- * result is its `return` value, and `completed` and `failed` carry the values it
- * yielded as `events` (`[]` when it yielded none); `events` is absent otherwise. `by` is the
+ * return value (`undefined` without an action). For an async generator, this is
+ * its final return value, not its yields. `by` is the
  * id of the Extension that handled the invocation or, on `failed`, whose `onError` returned the
  * function that printed the failure (never when the selected Renderer's `error` printed it).
  */
 export type InvocationOutcome =
-	| {
-			readonly status: "completed";
-			readonly result: unknown;
-			readonly events?: ReadonlyArray<unknown>;
-	  }
+	| { readonly status: "completed"; readonly result: unknown }
 	| { readonly status: "handled"; readonly by: string }
-	| {
-			readonly status: "failed";
-			readonly error: unknown;
-			readonly by?: string;
-			readonly events?: ReadonlyArray<unknown>;
-	  };
+	| { readonly status: "failed"; readonly error: unknown; readonly by?: string };
 
 /** Authored root metadata fields an Extension may require. */
 export type RootMetaKey = keyof RootCommandMeta;
@@ -514,8 +504,8 @@ export interface ExtensionHooks<
 	 * Runs after the invocation settles, in reverse `.extend()` order. This is the
 	 * `finally` slot for cleanup and post-run side effects. A `completed` outcome
 	 * carries the command's result as `result`: the awaited `.result()` schema output
-	 * when declared, otherwise the Command Action's awaited return value. After an async
-	 * generator action, `completed` and `failed` also carry its yielded values as `events`.
+	 * when declared, otherwise the Command Action's awaited return value. Hooks receive
+	 * no event history; `run()` and `runCommand()` capture it for the caller.
 	 */
 	readonly postRun?:
 		| ((ctx: ExtensionContext<F, Deps, MetaKeys>, outcome: InvocationOutcome) => Awaitable<void>)
