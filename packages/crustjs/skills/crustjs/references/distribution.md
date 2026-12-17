@@ -15,6 +15,7 @@ Put descriptions, choices and sections on commands where every consumer can see 
 - Extend with `completion()` from `crustjs/completion` for shell scripts. Prefer static choices. A live `complete` callback replaces normal candidates and can run on every Tab; keep it cheap and free of side effects.
 - Use `man()` from `crustjs/man` for build-time manual pages. It doesn't add a runtime command.
 - For an agent to **operate this application**, use `skills()` from `crustjs/skills` for generated files and link management, or `skillFiles()` when another installer owns links. Keep library authoring instructions separate from these operating skills.
+- Interactive `skills install` asks all overwrite questions before writing. With `--all` or `--agent`, conflicts are skipped with a warning, not overwritten.
 - Run `skills repair --scope project` with the project's installed CLI to migrate working links out of a versioned store. Crust uses the stable `node_modules` path only for the same package and skills directory. Don't redirect a global CLI to a different project copy.
 - For a custom consumer import `snapshot` from `crustjs`, inspect `await snapshot(app)`, and use `buildCommandDocumentation` or `visibleSectionsFor` from `crustjs/tooling`. Don't scrape terminal help.
 
