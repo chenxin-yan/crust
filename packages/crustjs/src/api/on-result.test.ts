@@ -157,10 +157,17 @@ describe("onResult", () => {
 		);
 		const invalid = app.action(() => 1.5);
 		const unprintable = app.action(() => {});
-		expect(await run(invalid, [])).toMatchObject({
-			status: "failed",
-			error: expect.any(RangeError),
+		const explicit = app.action(({ exitCode }) => {
+			exitCode(0);
+			return 1.5;
 		});
+		for (const command of [invalid, explicit]) {
+			expect(await run(command, [])).toMatchObject({
+				status: "failed",
+				error: expect.any(RangeError),
+			});
+		}
+		expect((await captureExecute(explicit, [])).stderr).toContain("onResult");
 		expect(await run(unprintable, [])).toMatchObject({
 			status: "failed",
 			error: { message: "printer failed" },

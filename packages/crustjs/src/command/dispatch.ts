@@ -246,9 +246,10 @@ export async function dispatch(
 	return result;
 }
 
-function checkedExitCode(code: number): number {
+function checkedExitCode(code: number, source: "action" | "onResult"): number {
 	if (!Number.isSafeInteger(code)) {
-		throw new RangeError(`exitCode(${code}): not an integer.`);
+		const label = source === "action" ? `exitCode(${code})` : `onResult: exitCode ${code}`;
+		throw new RangeError(`${label}: not an integer.`);
 	}
 	return code;
 }
@@ -333,7 +334,7 @@ async function dispatchIn(
 				stdout: output.routed.stdout,
 				stderr: output.routed.stderr,
 				exitCode: (code: number) => {
-					actionExitCode = checkedExitCode(code);
+					actionExitCode = checkedExitCode(code, "action");
 				},
 			} satisfies CrustCommandContext;
 			applications.set(context, app);
@@ -352,7 +353,8 @@ async function dispatchIn(
 			const decision = hooks?.onResult && (await hooks.onResult(checked));
 			const defaultCode = decision?.exitCode;
 			if (defaultCode !== undefined) {
-				actionExitCode ??= checkedExitCode(defaultCode);
+				const code = checkedExitCode(defaultCode, "onResult");
+				actionExitCode ??= code;
 			}
 			if (output.renderer?.result) {
 				output.renderer.result(checked);

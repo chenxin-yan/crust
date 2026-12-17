@@ -28,7 +28,13 @@ import type {
 } from "../types.ts";
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
-import type { IsClosedName, IsStaticTuple, IsUnion, Writable } from "../validation/shared.ts";
+import type {
+	IsClosedName,
+	IsStaticTuple,
+	IsUnion,
+	UnknownKeysBrand,
+	Writable,
+} from "../validation/shared.ts";
 import { definingOf, sealHandle } from "./context-keys.ts";
 import type { Defining, DefiningOf } from "./context-keys.ts";
 import type {
@@ -487,7 +493,7 @@ export interface ExtensionHooks<
 		| undefined;
 	/**
 	 * Interpret the validated result of an action that ran, including a generator's final return.
-	 * Hooks run in `.extend()` order until one returns a decision. They cannot replace the result.
+	 * Treat the value as read-only. Hooks run in `.extend()` order until one returns a decision.
 	 * An explicit action exit code (including zero) overrides the decision's code. Its printer
 	 * receives the routed writers only if neither a Renderer nor the command prints the result.
 	 * A throwing hook or printer fails the invocation.
@@ -496,7 +502,7 @@ export interface ExtensionHooks<
 		| ((
 				result: unknown,
 				ctx: Omit<ExtensionContext<F, Deps, MetaKeys>, keyof InvocationIO>,
-		  ) => Awaitable<ResultDecision | void>)
+		  ) => Awaitable<ResultDecision | undefined>)
 		| undefined;
 	/**
 	 * Runs after the invocation settles, in reverse `.extend()` order. This is the
@@ -979,8 +985,8 @@ export interface ExtensionBuilder<
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.onResult}. */
-	onResult(
-		hook: ExtensionHook<"onResult", Use, OF, MetaKeys>,
+	onResult<H extends ExtensionHook<"onResult", Use, OF, MetaKeys>>(
+		hook: H & UnknownKeysBrand<Awaited<ReturnType<H>>, ResultDecision>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(

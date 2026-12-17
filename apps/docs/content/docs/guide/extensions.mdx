@@ -163,7 +163,7 @@ See [`ExtensionHooks`](/docs/api/types#extensionhooks) and [invocation order](/d
 
 ### Handle command results
 
-Use [`.print()`](/docs/api/crust#printprinter) for one command's typed result. When several commands share a convention, use `defineExtension(...).onResult()`. Each hook sees an `unknown` result. Narrow it and return a [decision](/docs/api/types#resultdecision) for values you recognize, or `undefined` to let another Extension try.
+Use [`.print()`](/docs/api/crust#printprinter) for one command's typed result. When several commands share a convention, use `defineExtension(...).onResult()`. Each hook sees the original result as `unknown`. Treat it as read-only. Narrow it and return a [decision](/docs/api/types#resultdecision) for values you recognize, or `undefined` to let another Extension try.
 
 <include lang="ts" meta='title="check.ts"'>
   ../../../examples/guide/extensions-result.ts
