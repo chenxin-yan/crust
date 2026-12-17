@@ -64,7 +64,7 @@ Error: No app.config.json found. Run `app init` to create one.
 
 - Recognize it with `instanceof`, never by message text, in [`run()` outcomes](#handle-errors-in-code), tests, and [`onError` hooks](#customize-error-output).
 - Pass the underlying failure as `{ cause }` to keep it for [debugging](#print-stack-traces). Crust renders only the message.
-- Crust inspects only `AbortError` ([cancellation](#cancellation)) and a non-zero integer `exitCode` ([exit status](#exit-status)). Give an error an identifier-like `code` (such as `NOT_FOUND`) when using [`json()`](/docs/modules/extensions/json#behavior) or MCP so agents can branch on it.
+- Crust inspects only `AbortError` ([cancellation](#cancellation)) and an integer `exitCode` from `1` to `255` ([exit status](#exit-status)). Give an error an identifier-like `code` (such as `NOT_FOUND`) when using [`json()`](/docs/modules/extensions/json#behavior) or MCP so agents can branch on it.
 
 ## Exit status
 
@@ -74,12 +74,14 @@ Error: No app.config.json found. Run `app init` to create one.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`           | The action completed, or an Extension handled the invocation, such as `--help`                                                                                            |
 | `n`           | The action set `exitCode(n)` or an [`onResult` decision](/docs/api/types#resultdecision) supplied `exitCode: n` and the invocation completed                              |
-| `1`           | The action, a hook, or cleanup threw, or a write to stdout failed (`app > /dev/full`); a thrown value with a non-zero integer `exitCode` property exits with that instead |
+| `1`           | The action, a hook, or cleanup threw, or a write to stdout failed (`app > /dev/full`); a thrown value with an integer `exitCode` within `1`–`255` exits with that instead |
 | `2`           | A usage error: a [`CrustError`](/docs/api/errors#codes) with code `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND`                                                           |
 | `130` / `143` | Ctrl+C or `SIGTERM` [cancelled](#cancellation) the run, whatever the action did                                                                                           |
 | `141`         | The reader of stdout went away, as in `app \| head -1`: the run is [cancelled](#cancellation), whatever the action did                                                    |
 
-To report an outcome without failing, as `grep` and `diff` do, call `exitCode(n)` with an integer `n` from the action's context. The action carries on, and the last call wins; `return` or `throw` to stop:
+Use integers from `0` to `255` for action and result decision exit codes. Other values throw a `RangeError`: a shell that keeps only the low byte would otherwise report `256` as success. Return counts as data and use a fixed status such as `1` for a negative answer.
+
+To report an outcome without failing, as `grep` and `diff` do, call `exitCode(n)` from the action's context. The action carries on, and the last call wins; `return` or `throw` to stop:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#exit-code</include>
 
@@ -94,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - To set a default across commands, return `{ exitCode: n }` from an [`onResult` hook](/docs/guide/extensions#handle-command-results). An action's explicit code wins, even `0`.
-- To fail with a status of your own, throw an error with an integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Child process errors that set `exitCode` pass their status through unchanged. A multiple of 256, which a shell reads as 0, exits `1`.
+- To fail with a status of your own, throw an error with an integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Only integers from `1` to `255` override the normal failure status. Crust ignores invalid codes on thrown values so they never hide the original error.
 - Setting `process.exitCode` in an action or hook has no effect: `execute()` overwrites it. `onError` hooks change how a failure prints, never its status.
 - [`run()` outcomes](#handle-errors-in-code) and [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) report the same `exitCode`. An [MCP](/docs/modules/mcp#results) tool call whose exit code is not 0 is a tool error (`isError`), a completed one included.
 

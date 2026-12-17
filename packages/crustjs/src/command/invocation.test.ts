@@ -717,17 +717,38 @@ describe("Invocation pipeline — exit status", () => {
 		expect(await run(app, [])).toMatchObject({ status: "completed", result: "done", exitCode: 4 });
 	});
 
-	it("fails when the action calls exitCode(n) with a non-integer", async () => {
-		const app = new Crust("app").action(({ exitCode }) => exitCode(1.5));
+	it.each([0, 255])("preserves portable status %i at the boundary", async (code) => {
+		const app = new Crust("app").action(({ exitCode }) => exitCode(code));
+		expect(await executeCapturing(app, [])).toMatchObject({
+			exitCode: code,
+			processExitCode: code,
+		});
+		expect(await run(app, [])).toMatchObject({ status: "completed", exitCode: code });
+	});
+
+	it.each([-1, 1.5, 256])("rejects nonportable action status %s", async (code) => {
+		const app = new Crust("app").action(({ exitCode }) => exitCode(code));
 		expect(await executeCapturing(app, [])).toMatchObject({
 			exitCode: 1,
 			processExitCode: 1,
-			stderr: ["Error: exitCode(1.5): not an integer."],
+			stderr: [`Error: exitCode(${code}): expected an integer from 0 to 255.`],
 		});
 		expect(await run(app, [])).toMatchObject({ status: "failed", exitCode: 1 });
 	});
 
-	it("ends with a thrown value's non-zero integer exitCode, else 1, whatever exitCode(n) set", async () => {
+	it("rejects a result decision that would signal success to the shell", async () => {
+		const app = new Crust("app")
+			.extend(defineExtension("checks").onResult(() => ({ exitCode: 256 })))
+			.action(() => "changed");
+		expect(await executeCapturing(app, [])).toMatchObject({
+			exitCode: 1,
+			processExitCode: 1,
+			stderr: ["Error: onResult exitCode 256: expected an integer from 0 to 255."],
+		});
+		expect(await run(app, [])).toMatchObject({ status: "failed", exitCode: 1 });
+	});
+
+	it("ends with a thrown value's portable nonzero exitCode, else 1, whatever exitCode(n) set", async () => {
 		const child = Object.assign(new Error("child failed"), { exitCode: 137 });
 		expect(await executeCapturing(failingWithExitCode(child), [])).toMatchObject({
 			exitCode: 137,
@@ -743,8 +764,15 @@ describe("Invocation pipeline — exit status", () => {
 		expect((await executeCapturing(failingWithExitCode({ exitCode: "2" }), [])).exitCode).toBe(1);
 		expect((await executeCapturing(failingWithExitCode({ exitCode: 0 }), [])).exitCode).toBe(1);
 		expect((await executeCapturing(failingWithExitCode({ exitCode: 1e21 }), [])).exitCode).toBe(1);
-		// A shell keeps only the low byte: 256 would read as success.
-		expect((await executeCapturing(failingWithExitCode({ exitCode: 256 }), [])).exitCode).toBe(1);
+		for (const exitCode of [-1, 256, 257]) {
+			const error = Object.assign(new Error("child failed"), { exitCode });
+			expect(await run(failingWithExitCode(error), [])).toMatchObject({
+				status: "failed",
+				error,
+				exitCode: 1,
+			});
+		}
+		expect((await executeCapturing(failingWithExitCode({ exitCode: 255 }), [])).exitCode).toBe(255);
 		const revoked = Proxy.revocable({}, {});
 		revoked.revoke();
 		expect((await executeCapturing(failingWithExitCode(revoked.proxy), [])).exitCode).toBe(1);

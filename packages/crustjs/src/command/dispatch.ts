@@ -21,6 +21,7 @@ import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import type { BoundHandler, ExtensionPlan } from "./extension-runtime.ts";
+import { isExitCode } from "./failure-status.ts";
 import { applications } from "./invocation.ts";
 import type { Application, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
@@ -247,9 +248,9 @@ export async function dispatch(
 }
 
 function checkedExitCode(code: number, source: "action" | "onResult"): number {
-	if (!Number.isSafeInteger(code)) {
-		const label = source === "action" ? `exitCode(${code})` : `onResult: exitCode ${code}`;
-		throw new RangeError(`${label}: not an integer.`);
+	if (!isExitCode(code)) {
+		const label = source === "action" ? `exitCode(${code})` : `onResult exitCode ${code}`;
+		throw new RangeError(`${label}: expected an integer from 0 to 255.`);
 	}
 	return code;
 }
