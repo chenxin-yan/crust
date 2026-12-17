@@ -1,6 +1,6 @@
 ---
 title: 禁用颜色
-description: 通过递归的 Extension 标志控制终端颜色输出。
+description: 通过全局的 Extension 标志控制终端颜色输出。
 ---
 
 ## 用法 [#usage]
@@ -14,14 +14,14 @@ $ my-cli --no-color
 FORCE_COLOR=unset NO_COLOR=1
 ```
 
-`noColor()` 会添加一个递归的布尔型 `color` 标志，该标志没有默认值，且声明为 `negatable`，因此 `--color` 和 `--no-color` 均可使用。帮助信息中列出的是 `--color`，并在其说明中注明 `--no-color`。
+`noColor()` 会添加一个全局的布尔型 `color` 标志，该标志没有默认值，且声明为 `negatable`，因此 `--color` 和 `--no-color` 均可使用。帮助信息中列出的是 `--color`，并在其说明中注明 `--no-color`。
 
 ## 行为 [#behavior]
 
 ```sh
 my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
 my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
-my-cli deploy --no-color # the flag is recursive
+my-cli deploy --no-color # the flag is global
 ```
 
 - 命令结束后，之前的值会被恢复。在此期间启动的子进程会继承新值。

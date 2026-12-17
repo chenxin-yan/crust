@@ -92,7 +92,7 @@ Error: Invalid input:
 
 ### スキーマが受け取る値 [#what-the-schema-receives]
 
-- **引数**は `type` を省略し、`string | undefined` を受け取ります。`variadic` の場合は `string[]` を受け取ります (可変長引数が省略された場合は `[]` を受け取ります) 。
+- **引数**は `type` を省略し、文字列を受け取ります。可変長引数の場合は文字列の配列を受け取ります。省略されたスカラー引数と `"afterDoubleDash"` 引数は `undefined` を受け取ります。`--` が単独で指定された場合は、`"afterDoubleDash"` に `[]` が渡されます。その他の可変長モードでは、省略時に `[]` を受け取ります。
 - **フラグ**は `type: "string"` または `type: "boolean"` を保持します。これにより、パーサーは後に値トークンが続くかどうかを判断できます。フラグは `string | undefined` または `boolean | undefined` を受け取ります (`multiple: true` の場合は配列または `undefined`) 。
 - **`type: "json"` フラグ**は 1 つの値トークンを JSON としてパースし (`multiple` は指定不可) 、パース済みの JSON 値をスキーマに渡します。省略された場合は `undefined` を渡します。`env` や構造化された `run()` 入力から渡される値も、同じ形式になります。
 
@@ -104,7 +104,7 @@ TypeScript は、パーサーが渡す値をスキーマの入力型が受け付
 
 TypeScript は、非同期の `parse`、スキーマ引数に指定された `type`、およびパーサーが渡す値と入力型が一致しないスキーマをエラーにします。詳しくは [`.args()`](/ja/docs/api/crust#argsdefs) と [`.flags()`](/ja/docs/api/crust#flagsflags) を参照してください。
 
-TypeScript はアクションに渡される値の型も推論します。`type` または `parse` の場合は変換後の型になります (`required` または `default` を設定していなければ `T | undefined` に、`multiple` または `variadic` を指定した場合は配列になります) 。スキーマの場合はスキーマの出力型になり、デフォルト値や省略可能かどうかはその型にすでに反映されています。
+TypeScript はアクションに渡される値の型も推論します。`type` または `parse` の場合は変換後の型になり、`multiple` または `variadic` を指定した場合はその型の配列になります。`required` または `default` を設定していない場合、`variadic` が `true` または `"passthrough"` でない限り、値は `undefined` になる可能性もあります。スキーマの場合はスキーマの出力型になり、デフォルト値や省略可能かどうかはその型にすでに反映されています。
 
 ### 実行時 [#at-runtime]
 

@@ -167,9 +167,9 @@ Un prompt espera una respuesta que un agente no puede dar. Haz que todos los pro
 
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
-- `initial` tomado de un flag omite el prompt cuando se pasa el flag, en cualquier terminal.
-- Un `default` explícito se devuelve sin preguntar cuando no hay TTY. `password()` no tiene `default`.
-- Un prompt sin ninguno de los dos se rechaza con [`NonInteractiveError`](/es/docs/modules/prompts#non-interactive-environments) cuando no hay TTY, así que el comando falla en lugar de quedarse colgado:
+- `--name` proporciona `initial`, que omite el prompt pero ejecuta la validación igualmente.
+- El `default` del prompt sugiere `demo` solo a un humano. Si falta `--name` y no hay TTY, el prompt falla con [`NonInteractiveError`](/es/docs/modules/prompts#non-interactive-environments).
+- El valor predeterminado del flag `--region` se aplica incluso sin TTY:
 
 ```sh
 $ my-cli init < /dev/null
@@ -209,5 +209,5 @@ Los agentes y los trabajos de CI no pueden completar un inicio de sesión en el 
 - Emite eventos desde los comandos de larga duración y pasa `signal` al trabajo asíncrono para que, al cancelar, los recursos se liberen enseguida.
 - Admite `--dry-run` en los comandos que permitan una vista previa y protege las acciones destructivas con [`confirmation()`](/es/docs/modules/extensions/confirmation) después de la vista previa, si la hay.
 - Escribe mensajes de error que indiquen cómo resolver el problema y adjunta comandos de recuperación con [`nextSteps()`](/es/docs/modules/extensions/next-steps).
-- Haz que cada prompt pueda responderse mediante un flag (`initial`) o un `default`.
+- Haz que cada prompt pueda responderse mediante un flag (`initial`).
 - Opcionalmente, añade [MCP](#mcp), [skills](#skills) o un [comando `api`](#the-api-command); establece [`mcp: false`](/es/docs/modules/mcp#the-mcp-key) en los comandos que los agentes no deban ejecutar sin supervisión, y pasa los secretos mediante vinculaciones `env` en lugar de como argumentos de herramientas.

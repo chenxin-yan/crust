@@ -64,22 +64,24 @@ Error: No app.config.json found. Run `app init` to create one.
 
 - 在 [`run()` 结果](#handle-errors-in-code)、测试和 [`onError` 钩子](#customize-error-output)中，请使用 `instanceof` 识别错误，切勿依据消息文本判断。
 - 将底层错误作为 `{ cause }` 传入，即可保留下来用于[调试](#print-stack-traces)。Crust 只会渲染错误消息。
-- Crust 只检查 `AbortError` ([取消](#cancellation)) 和非零整数 `exitCode` ([退出状态](#exit-status)) 。使用 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior) 或 MCP 时，请为错误指定一个形如标识符的 `code` (例如 `NOT_FOUND`) ，以便智能体据此执行不同的处理分支。
+- Crust 只检查 `AbortError` ([取消](#cancellation)) 和取值为 `1` 到 `255` 的整数 `exitCode` ([退出状态](#exit-status)) 。使用 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior) 或 MCP 时，请为错误指定一个形如标识符的 `code` (例如 `NOT_FOUND`) ，以便智能体据此执行不同的处理分支。
 
 ## 退出状态 [#exit-status]
 
-`execute()` 每次调用都会以一个退出码结束，Promise 解析为该退出码，并在最后一次性将 `process.exitCode` 设为该值：
+`execute()` 会为每次调用确定一个退出码，以该退出码作为 resolve 的结果，并在结束时一次性将 `process.exitCode` 设为该值：
 
-| 状态          | 时机                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`           | action 执行完成，或某个扩展处理了此次调用，例如 `--help`                                                                              |
-| `n`           | action 调用了 `exitCode(n)` 并执行完成                                                                                                |
-| `1`           | action、钩子或清理过程抛出了异常，或写入 stdout 失败 (`app > /dev/full`) ；如果抛出的值带有非零整数的 `exitCode` 属性，则改用该值退出 |
-| `2`           | 用法错误：代码为 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 的 [`CrustError`](/zh-Hans/docs/api/errors#codes)                       |
-| `130` / `143` | 按下 Ctrl+C 或收到 `SIGTERM` 时，本次运行被[取消](#cancellation)，无论 action 执行了什么                                              |
-| `141`         | stdout 的读取端已关闭，例如 `app \| head -1`：本次运行被[取消](#cancellation)，无论 action 执行了什么                                 |
+| 状态          | 触发条件                                                                                                                                      |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`           | action 已完成，或某个扩展处理了此次调用 (例如 `--help`)                                                                                       |
+| `n`           | action 设置了 `exitCode(n)`，或某个 [`onResult` 决策](/zh-Hans/docs/api/types#resultdecision)提供了 `exitCode: n`，且调用已完成               |
+| `1`           | action、钩子或清理阶段抛出了异常，或写入 stdout 失败 (`app > /dev/full`) ；如果抛出的值带有 `1`–`255` 范围内的整数 `exitCode`，则改用该值退出 |
+| `2`           | 用法错误：代码为 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 的 [`CrustError`](/zh-Hans/docs/api/errors#codes)                               |
+| `130` / `143` | 运行被 Ctrl+C 或 `SIGTERM` [取消](#cancellation)，无论 action 执行了什么                                                                      |
+| `141`         | stdout 的读取端已关闭，例如 `app \| head -1`：运行被[取消](#cancellation)，无论 action 执行了什么                                             |
 
-如果想像 `grep` 和 `diff` 那样报告结果而不视为失败，可以在 action 的上下文中调用 `exitCode(n)`，其中 `n` 为整数。调用后 action 会继续执行，并以最后一次调用为准；如需停止，请使用 `return` 或 `throw`：
+action 和结果决策的退出码请使用 `0` 到 `255` 之间的整数。其他值会抛出 `RangeError`，否则只保留低字节的 shell 会把 `256` 报告为成功。计数应作为数据返回，否定结果则使用固定状态，例如 `1`。
+
+若要像 `grep` 和 `diff` 那样报告结果而不视为失败，请在 action 的 context 中调用 `exitCode(n)`。action 会继续执行，并以最后一次调用为准；如需停止，请使用 `return` 或 `throw`：
 
 <include lang="ts">../../../examples/guide/error-handling.ts#exit-code</include>
 
@@ -93,9 +95,10 @@ Error: Missing required argument "<pattern>"
 # exit 2
 ```
 
-- 如需以自定义状态码失败，请抛出带有整数 `exitCode` 的错误，例如 `Object.assign(new Error("Container exited"), { exitCode: 137 })`。设置了 `exitCode` 的子进程错误会原样传递其状态码。若状态码是 256 的倍数 (shell 会将其视为 0) ，则以 `1` 退出。
-- 在 action 或 钩子 中设置 `process.exitCode` 不会生效，因为 `execute()` 会将其覆盖。`onError` 钩子 只会改变失败信息的输出方式，不会改变其状态码。
-- [`run()` 的结果](#handle-errors-in-code)与 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 报告的 `exitCode` 相同。退出码不为 0 的 [MCP](/zh-Hans/docs/modules/mcp#results) 工具调用均视为工具错误 (`isError`) ，即使调用已完成也是如此。
+- 要为多个命令统一设置默认退出码，可以从 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)返回 `{ exitCode: n }`。action 显式设置的退出码优先，即使是 `0` 也不例外。
+- 要以自定义状态失败，可以抛出一个带有整数 `exitCode` 的错误，例如 `Object.assign(new Error("Container exited"), { exitCode: 137 })`。只有 `1` 到 `255` 之间的整数才会覆盖常规的失败状态。如果抛出值上的退出码无效，Crust 会直接忽略，以免掩盖原始错误。
+- 在 action 或钩子中设置 `process.exitCode` 不会生效，因为 `execute()` 会覆盖它。`onError` 钩子只会改变失败信息的输出方式，不会改变退出状态。
+- [`run()` 结果](#handle-errors-in-code)和 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 报告的 `exitCode` 是一致的。只要退出码不为 0，[MCP](/zh-Hans/docs/modules/mcp#results) 工具调用就会被视为工具错误 (`isError`) ，即使调用已经完成也是如此。
 
 ## 自定义错误输出 [#customize-error-output]
 
@@ -119,8 +122,8 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 ```
 
 - 该钩子只打印堆栈，不打印错误的其他字段：失败请求的请求头等字段中可能含有令牌。如果 `cause` 链存在循环，每个错误只会打印一次。
-- 该钩子会跳过取消操作，因此即使使用了 `--debug`，按 Ctrl+C 也不会有任何输出。
-- 如果命令行在路由或解析阶段就失败了 (例如包含未知的 flag) ，`--debug` 同样会打印该失败的堆栈：此时 `onError` 收到的是命令行中传入的 flag，不包含环境变量值或默认值。
+- Crust 会在取消操作时跳过 `onError`，因此即使使用了 `--debug`，按 Ctrl+C 也不会有任何输出。
+- 如果命令行在路由或解析阶段就失败了 (例如包含未知的 flag) ，`--debug` 同样会打印该失败的堆栈：此时 `onError` 会在 `input.flags` 中看到可恢复的 argv flag，不包含环境变量值或默认值。其自身的 `flags` 仍限定在自身作用域内。
 - 使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，无论 `.extend()` 的顺序如何，都会打印 JSON 错误行而非堆栈，路由或解析失败的命令行也不例外。
 
 ## 静默输出 [#quiet-output]
@@ -133,11 +136,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## 取消 [#cancellation]
 
-在 Crust 提示中按 Ctrl+C 或 Ctrl+D 会抛出 `AbortError`。默认情况下，`execute()` 不会打印错误，并返回退出码 130：
+在 Crust 提示中按 Ctrl+C 或 Ctrl+D 会抛出 `AbortError`。`execute()` 不会打印错误，并返回退出码 130：
 
 <include lang="ts">../../../examples/guide/error-handling.ts#cancellation</include>
 
-请把副作用放在提示之后，这样取消时就无需撤销任何操作。
+请把副作用放在提示之后，这样取消时就无需撤销任何操作。如果你想告诉用户哪些内容被中断了，请在被取消的操作中自行提示。Crust 会跳过 `onError` 和渲染器的 `error`，但仍会报告[清理失败](/zh-Hans/docs/api/errors#cancellation)。
 
 - 如需显式取消，请抛出 `new DOMException("Cancelled", "AbortError")`。
 - 在 `execute()` 期间首次按下 Ctrl+C 会中止 action 的 `signal`。请将它传给可取消的 API，例如 `fetch(url, { signal })`；忽略它的任务会继续运行。

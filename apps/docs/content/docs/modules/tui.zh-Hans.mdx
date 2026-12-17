@@ -31,7 +31,7 @@ npm install @opentui/react react
 
 `mount` 接收 OpenTUI 渲染器，且可以是异步函数；`config` 为 OpenTUI 的 `CliRendererConfig` 再加上 `signal`。请参阅下方的[示例](#solid)以及[类型声明](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)。
 
-`runTui()` 要求所配置的 (或进程自身的) stdin 和 stdout 均为 TTY，否则会在创建渲染器之前抛出 `NonInteractiveError` (由 `@crustjs/tui` 导出) 。可通过 `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"` 或 `error.code === "NON_INTERACTIVE"` ([`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 MCP 会输出该值) 来识别此错误。
+`runTui()` 要求所配置的 (或进程自身的) stdin 和 stdout 均为 TTY。若终端作用域设置了 `interactive: false` (包括 `--json` 和以编程方式调用的 `run()`) ，即使流为 TTY 也无法挂载。无论哪种情况，都会在创建渲染器之前抛出 `NonInteractiveError` (由 `@crustjs/tui` 导出) 。可通过 `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"` 或 `error.code === "NON_INTERACTIVE"` ([`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 MCP 会输出该值) 来识别此错误。
 
 渲染器默认使用 `screenMode: "alternate-screen"`、`consoleMode: "disabled"` 和 `exitOnCtrlC: true`；若显式配置了这些值，则以配置为准。调用 `renderer.destroy()` 即可退出 (在 Solid/React 中通过 `useRenderer()` 获取渲染器) ——`runTui()` 会在渲染器销毁且终端恢复之后才 resolve，因此命令随后可以立即写入 stdout。若挂载出错或输出流出错，渲染器会被销毁，promise 也会被 reject。
 

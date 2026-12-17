@@ -1,5 +1,23 @@
 # create-crust
 
+## 0.12.0
+
+### Minor Changes
+
+- [#997](https://github.com/chenxin-yan/crust/pull/997) [`7a3d218`](https://github.com/chenxin-yan/crust/commit/7a3d2183d81fdd99b690046fe2165c37073fe4e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Unattended commands no longer accept preselected prompt answers. For `skills`, supply any missing scope, skill and agent choices with `--scope`, `--skill` and `--agent`, or use `--all` for an entire install or uninstall.
+  
+  For `create-crust`, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside a repository) `--git` or `--no-git`. The runtime still determines the default build output. Overwriting still requires `--overwrite` without a terminal.
+
+### Patch Changes
+
+- Updated dependencies [[`4e42a95`](https://github.com/chenxin-yan/crust/commit/4e42a95fb302559f98c24dd68d3b82c8f1166ce7), [`7a3d218`](https://github.com/chenxin-yan/crust/commit/7a3d2183d81fdd99b690046fe2165c37073fe4e4), [`3a5f0cc`](https://github.com/chenxin-yan/crust/commit/3a5f0cc3a79b3e1d7bc08227c67d5f7c4988ad28), [`7a3d218`](https://github.com/chenxin-yan/crust/commit/7a3d2183d81fdd99b690046fe2165c37073fe4e4), [`c992082`](https://github.com/chenxin-yan/crust/commit/c9920823b7521a88313de27a8cb5409c9ba98085), [`faded4a`](https://github.com/chenxin-yan/crust/commit/faded4a5373b86fbbe8a5e4c7ff9681d50987698), [`642f0d4`](https://github.com/chenxin-yan/crust/commit/642f0d4f04de799f570afcead3802bff1f43365d), [`87256b3`](https://github.com/chenxin-yan/crust/commit/87256b390e23d1b17d0e38e2cfd616e9fe6584d3), [`400b8a1`](https://github.com/chenxin-yan/crust/commit/400b8a1518c4b8a943ba0455c4ca08813eefa43b), [`75ba153`](https://github.com/chenxin-yan/crust/commit/75ba153c03f9409937996ff2093a974c06e88b00)]:
+  - crustjs@0.12.0
+  - @crustjs/prompts@0.7.0
+  - @crustjs/utils@0.6.0
+  - @crustjs/cli@0.12.0
+  - @crustjs/create@0.4.3
+  - @crustjs/progress@0.4.2
+
 ## 0.11.0
 
 ### Patch Changes

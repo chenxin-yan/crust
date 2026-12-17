@@ -161,15 +161,15 @@ Next steps:
     my-cli status staging
 ```
 
-## 没有 TTY 时的提示 [#prompts-without-a-tty]
+## 没有 TTY 时的交互式提示 [#prompts-without-a-tty]
 
-提示会一直等待回答，而智能体无法给出回答。请确保每个提示都能通过命令行作答，否则就直接失败：
+交互式提示会一直等待回答，而智能体无法给出回答。请确保每个交互式提示都能通过命令行作答，否则就直接失败：
 
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
-- 来自 flag 的 `initial`：只要提供了该 flag，无论在哪种终端上都会跳过提示。
-- 显式设置的 `default`：没有 TTY 时会直接返回该值，不再询问。`password()` 没有 `default`。
-- 如果提示两者都没有，在没有 TTY 时会以 [`NonInteractiveError`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 拒绝，因此命令会直接失败，而不会一直挂起：
+- `--name` 会提供 `initial`，从而跳过交互式提示，但仍会执行校验。
+- 交互式提示的 `default` 只会向人类用户建议 `demo`。如果缺少 `--name` 且没有 TTY，交互式提示会以 [`NonInteractiveError`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 拒绝。
+- 即使没有 TTY，`--region` 的标志默认值也同样生效：
 
 ```sh
 $ my-cli init < /dev/null
@@ -178,7 +178,7 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没有 TTY 或处于 `CI` 环境时，提示和 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 会直接失败。具体规则请参阅[非交互式环境](/zh-Hans/docs/modules/prompts#non-interactive-environments)。
+Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没有 TTY 或处于 `CI` 环境时，交互式提示和 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 会直接失败。具体规则请参阅[非交互式环境](/zh-Hans/docs/modules/prompts#non-interactive-environments)。
 
 ## MCP [#mcp]
 
@@ -203,11 +203,11 @@ Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没
 
 ## 检查清单 [#checklist]
 
-- 为每个命令、参数和 flag 编写 `description`。
+- 为每个命令、参数和标志编写 `description`。
 - 返回结构化数据并声明 `.result()`，让结果带有类型、便于发现；若声明的是校验型 schema，结果还会经过校验。
 - 注册 [`json()`](/zh-Hans/docs/modules/extensions/json)、[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 和 [`schema()`](/zh-Hans/docs/modules/extensions/schema) (大型 CLI 还应注册 [`search()`](/zh-Hans/docs/modules/extensions/search)) 。
 - 让长时间运行的命令产出事件，并将 `signal` 传给异步任务，以便取消时能及时完成清理。
 - 为可预览的命令支持 `--dry-run`，并在预览之后用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 为破坏性操作加一道确认。
 - 编写能指导用户如何处理的错误消息，并通过 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 附上恢复命令。
-- 确保每个交互式提示都能通过 flag (`initial`) 或 `default` 给出答案。
+- 确保每个交互式提示都能通过标志 (`initial`) 给出答案。
 - 可按需添加 [MCP](#mcp)、[skills](#skills) 或 [`api` 命令](#the-api-command)；对不应由智能体在无人值守时运行的命令，设置 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key)；密钥应通过 `env` 绑定传递，而不是通过工具参数传递。

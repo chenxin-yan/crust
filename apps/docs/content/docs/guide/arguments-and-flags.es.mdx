@@ -90,7 +90,7 @@ Un comando que pasa palabras a otro programa declara un argumento de lista para 
 | `"afterDoubleDash"` | Solo las palabras que siguen a `--`                                        | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
 | `"passthrough"`     | Todas las palabras a partir del primer posicional, tal como se escribieron | `docker run <image> <command...>`, `pnpm run <script> ...`   |
 
-En la acción, cada valor llega como un array. Un comando elige como máximo una de las dos últimas opciones, como hacen todas las herramientas: o las palabras del otro programa van después de `--`, o empiezan en el primer posicional.
+Un comando elige como máximo una de las dos últimas opciones: o las palabras del otro programa van después de `--`, o empiezan en el primer posicional.
 
 #### Solo después de `--` [#only-after---]
 
@@ -107,7 +107,8 @@ build in core, cli: --watch
 
 - Debe ser el último argumento. Justo antes puede ir un argumento `variadic: true`.
 - Los demás argumentos solo toman las palabras anteriores a `--`, así que un argumento variádico situado antes se detiene en `--`.
-- Si es obligatorio y falta, el mensaje de error indica que hay que pasarlo después de `--`.
+- Con `run build`, `args.extra` queda como undefined. `run build --` proporciona `[]`. Usa `args.extra ?? []` si quieres tratar ambos casos de la misma forma al reenviarlos.
+- El valor predeterminado solo se aplica cuando no aparece `--`. Un argumento obligatorio sin valor predeterminado necesita al menos una palabra después de `--`.
 - La ayuda lo muestra después de `[options]` como `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), o como `-- <extra>...` cuando es obligatorio. El autocompletado del shell solo ofrece sus valores después de `--`.
 - [`run()`](/es/docs/api/crust#runapp-path-input-options), [`--input`](/es/docs/modules/extensions/json-input) y MCP lo reciben por nombre, como un array.
 
@@ -348,7 +349,7 @@ deploying to every org
 - **Valor:** la clave del grupo contiene `{ flag, value }` (o `{ flag }` para un miembro booleano), o `undefined` si se omite y no tiene `required: true`, de modo que un `switch` sobre `flag` acota el tipo de `value`. `run()` tipado, `--input` y MCP usan la misma forma bajo la clave del grupo.
 - **Precedencia:** argv tiene prioridad sobre `env` a nivel de grupo (por eso `--all` prevalece sobre `DEPLOY_ORG_ID`), mientras que dos miembros indicados en el mismo nivel fallan con el código de salida `2` (si el `env` de un miembro booleano contiene una palabra que equivale a falso, se considera no definido, y una palabra booleana no válida produce un error de análisis en lugar de un conflicto). Consulta [`FlagDef`](/es/docs/api/types#flagdef) para ver las restricciones de los miembros y las reglas de espacios de nombres.
 
-`requires` enumera los flags del mismo registro que un flag necesita cuando se indica (desde argv, `env` o entrada tipada; no cuentan `default`, un booleano `false` ni la lista vacía de un flag repetible, como `--tags ""` con un `delimiter`): en el ejemplo anterior, `--jq` sin `--json` es un error de uso. Si se requiere un grupo exclusivo, basta con cualquiera de sus miembros.
+`requires` enumera los flags del mismo registro que un flag necesita cuando se indica (desde argv, `env` o entrada tipada; no cuentan `default`, un booleano `false` ni la lista vacía de un flag repetible, como `--tags ""` con un `delimiter`): en el ejemplo anterior, `--jq` sin `--json` es un error de uso. Si se requiere un grupo exclusivo, basta con cualquiera de sus miembros. Un [flag de extensión exclusivo de la raíz](/es/docs/guide/extensions#owned-flags-and-commands) también puede requerir un flag global declarado previamente en la misma extensión.
 
 ### Flags ocultos y obsoletos [#hidden-and-deprecated-flags]
 

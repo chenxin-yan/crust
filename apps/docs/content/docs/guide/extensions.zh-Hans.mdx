@@ -60,7 +60,36 @@ nothing changed
 
 ## 扩展自有的 flag 与命令 [#owned-flags-and-commands]
 
-扩展 flag 默认是递归的：上例中的 `--preview` 在所有命令上均可用，并会进入 `.extend()` 之后添加的命令的 `flags` 类型。若要定义仅作用于根命令的 flag，请设置 `recursive: false`。扩展 flag 配置的是本次调用而非命令本身，因此 [`--input`](/zh-Hans/docs/modules/extensions/json-input)、`schema` 和 [MCP](/zh-Hans/docs/modules/mcp#tools) 都会忽略它们；需要由智能体设置的 flag，请改用[提供的 Context](#dependency-injection)。
+若要定义仅属于根命令的 flag (例如 `--version`) ，请使用 `.flags()`；若要定义在所有命令上都可用的 flag (例如上例中的 `--preview`) ，请使用 `.globalFlags()`。两者接受的定义与命令的 `.flags()` 相同。作用范围取决于所选的命令，而不是 flag 在命令行中的位置。
+
+如果某个仅作用于根命令的 flag 依赖全局 flag，请在同一个扩展中先声明该全局 flag：
+
+```ts
+const format = defineExtension("app:format")
+  .globalFlags({ json: { type: "boolean" } })
+  .flags({ jq: { type: "string", requires: ["json"] } });
+```
+
+反过来则不成立：全局 flag 必须能在不存在该仅根命令 flag 的命令上正常工作。
+
+请在内联 `.command()` 之前注册扩展，这样其 action 才能按名称读取全局 flag。独立的 `defineCommand()` 并不知道自己会被哪个应用安装。如果其 action 需要共享的输入，请改为声明一个 [Context 依赖](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+
+扩展 flag 配置的是本次调用而非命令本身，因此 [`--input`](/zh-Hans/docs/modules/extensions/json-input)、`schema` 和 [MCP](/zh-Hans/docs/modules/mcp#tools) 都会忽略它们；需要由智能体设置的 flag，请改用[提供的 Context](#dependency-injection)。
+
+在扩展钩子中，`flags` 依据的是**声明，而非名称**。即使子命令声明了同名同类型的 flag，仅根命令的 flag 在该子命令上依然不存在。如果需要获取所选命令的值，请改为读取 `input.flags`：
+
+<include lang="ts" meta="title=&#x22;ports.ts&#x22;">
+  ../../../examples/guide/extensions-input.ts
+</include>
+
+```sh
+$ tool --port 3000
+server: 3000
+$ tool serial --port 4
+serial: 4
+```
+
+两个端口都是数字，但只有根调用会配置服务器。在任一命令中添加 `--quiet` 即可关闭该诊断信息。在子命令中，`flags.port` 为 `undefined`，而 `input.flags.port` 为 `4`。Command Action 仍会获得自己的带类型 `flags.port`。
 
 扩展还可以注册顶层命令，其用法与通过 `.add()` 添加的命令相同 (包括带类型的 `run()` 路径) ：
 
@@ -91,9 +120,9 @@ declare module "crustjs" {
 
 export const hints = defineExtension("acme:hints")
   .owns({ flags: { hint: true } })
-  .preRun(({ command, sources, stderr }) => {
+  .preRun(({ command, input, stderr }) => {
     for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
+      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
     }
   })
   .factory((extension) => extension);
@@ -127,7 +156,7 @@ deploying to the default region
 完成路由和解析后，每次调用都会运行以下钩子：
 
 ```text
-setup → renderer → handle → defaults → preRun → validation → action → postRun
+setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
                       └─ no handler and no action → validation → noAction
 ```
 
@@ -141,7 +170,8 @@ setup → renderer → handle → defaults → preRun → validation → action 
 | `.handle()` | 传入对应 flag 时运行；以 `handled` 结束本次调用                                                                    | 接管执行流程的 flag，例如 `--help`                                                        |
 | `noAction`  | 既没有 action 也没有处理器时运行 (每个应用只能有一个) ，在校验之后执行 (纯命令组会跳过校验) ；以 `handled` 结束    | 兜底处理，例如为命令组显示帮助                                                            |
 | `defaults`  | 在 action 之前运行，按 `.extend()` 顺序执行，位于 `setup` 之后、`preRun` 之前                                      | 从配置文件或上次运行中读取的值；参见[提供已存储的值](#supply-stored-values)               |
-| `preRun`    | 在 action 之前运行，按 `.extend()` 顺序执行，位于校验之前；返回的回调会在所有检查完成后运行                        | 登录检查、弃用警告；在返回的回调中进行交互提示                                            |
+| `preRun`    | 在 action 之前运行，按 `.extend()` 顺序执行，位于校验之前；返回的回调会在所有检查完成后运行                        | 登录检查、弃用警告；在返回的回调中进行交互式提示                                          |
+| `onResult`  | 在 action 的结果通过校验后运行，直到做出第一个决策为止                                                             | [共享默认退出码或兜底输出器](#handle-command-results)                                     |
 | `postRun`   | 在每次进入钩子阶段的调用结束后运行，按相反顺序执行                                                                 | 报告或审计执行结果                                                                        |
 | `onError`   | `execute()` 失败时运行 (包括路由/argv 语法错误) ，按 `.extend()` 顺序执行；通过 `ctx.defer()` 注册渲染后的清理操作 | 自定义错误输出；参见[错误处理](/zh-Hans/docs/guide/error-handling#customize-error-output) |
 
@@ -151,32 +181,67 @@ setup → renderer → handle → defaults → preRun → validation → action 
   ../../../examples/guide/extensions-gate.ts
 </include>
 
-所选渲染器的 `error` 优先级高于 `onError` 返回的所有输出器；否则以第一个返回的输出器为准。
+所选渲染器的 `error` 优先级高于 `onError` 返回的所有输出器；否则以第一个返回的输出器为准。[取消](/zh-Hans/docs/api/errors#cancellation)会同时跳过 `onError` 和 `error`，但 `postRun` 仍能拿到失败的结果。
 
 <Callout type="warn">
   钩子中拿到的 flag 是**校验前的值**，而不是 schema 的输出结果；拥有 flag 的 Context 仅在校验之后
-  才可用 (`noAction`、`postRun`) 。使用这些值之前请先自行检查。
+  才可用 (`noAction`、`onResult`、`postRun`) 。使用这些值之前请先自行检查。
 </Callout>
 
 有关钩子的确切执行时机、`postRun` 的结果以及 `.extend()` 的优先级，请参见 [`ExtensionHooks`](/zh-Hans/docs/api/types#extensionhooks) 和[调用顺序](/zh-Hans/docs/api/crust#invocation-order)。
 
+### 处理命令结果 [#handle-command-results]
+
+如需处理单个命令的类型化结果，请使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。如果多个命令遵循相同的约定，请使用 `defineExtension(...).onResult()`。每个钩子拿到的原始结果类型均为 `unknown`，请将其视为只读。对于能识别的值，先收窄其类型，再返回一个[决策](/zh-Hans/docs/api/types#resultdecision)；否则返回 `undefined`，交由其他扩展处理。
+
+<include lang="ts" meta="title=&#x22;check.ts&#x22;">
+  ../../../examples/guide/extensions-result.ts
+</include>
+
+```sh
+$ check format
+Changes detected
+# exit 1
+$ check lint
+clean
+# exit 0
+$ check format --json
+"changed"
+# exit 1
+```
+
+**将具体的处理器放在通用的兜底逻辑之前。** 两个扩展都能识别 `"changed"`，但 `changes` 排在前面，因此 `text` 永远不会收到它。对于 `"clean"`，`changes` 不予处理，由 `text` 打印该值。即使 `changes` 只返回 `{ exitCode: 1 }`，Crust 仍会跳过 `text`。各扩展的决策不会合并。
+
+面向用户阅读的格式化逻辑应保留在 `print` 中，因为只有该回调能拿到输出流。命令自身的输出器或结果渲染器 (例如 [`json()`](/zh-Hans/docs/modules/extensions/json)) 替换的是兜底逻辑，而非退出码。把 `json()` 移到 `changes` 之前，输出也不会改变。
+
+如果需要在其他扩展处理了结果的情况下仍能观察执行结果，请改用 `postRun`。
+
 ### 钩子上下文 [#hook-context]
 
-除了 `args`、`flags`、`command`、`rootCommand` 和 I/O 之外，钩子的 `ctx` 还提供了 `ctx.sources` (逐个键报告其来源：`"argv"`、`"run"`、`"env"`、`"bound"` 或 `"default"`) ，以及用于检查其他命令的辅助函数 (`commandPathOf`、`parseCommandArgv`) 。详见 [`ExtensionContext`](/zh-Hans/docs/api/types#extensioncontext) 和 [`ValueSource`](/zh-Hans/docs/api/types#valuesource)。
+使用 `ctx.flags` 获取此扩展及其所用 Context 的 flag。如需检查整个调用，请使用 [`ctx.input`](/zh-Hans/docs/api/types#extensioninput)：
+
+- `ctx.input.args` 和 `ctx.input.flags` 是所选命令的绑定值，尚未经过 schema 转换。使用前请先收窄其类型。
+- `ctx.input.sources` 会报告[每个值的来源](/zh-Hans/docs/api/types#valuesource)，包括由其他扩展提供的值。
+
+迁移钩子时，请将 `ctx.args` 和 `ctx.sources` 移到 `ctx.input` 下。仅当需要读取整个命令范围的值时，才将 `ctx.flags` 改为 `ctx.input.flags`。Command Action 和 Context 初始化的接口保持不变。
+
+请使用 `Object.hasOwn(ctx.flags, "port")`，而不是 `ctx.flags.hasOwnProperty("port")`，因为作用域视图没有原型。即使某个键的值为 `undefined`，该键也可能存在。通过 `ctx.input.sources.flags.port === "argv"` 可以判断用户是否提供了所选命令的 `--port`，该 flag 可能属于某个子命令。
+
+有关命令快照、I/O 以及用于检查其他命令的辅助工具，请参阅 [`ExtensionContext`](/zh-Hans/docs/api/types#extensioncontext)。
 
 ### 绑定值 [#bind-values]
 
-从 `crustjs` 导入 `bindInput` 或 `bindText`，并传入钩子上下文。在 `setup` 或 `preRun` 中，`bindInput(ctx, { args, flags })` 用于绑定结构化值 (例如 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 的结果) ，`bindText(ctx, { args, flags })` 用于绑定原始文本 (例如用户对提示的回答) ：
+从 `crustjs` 导入 `bindInput` 或 `bindText`，并传入钩子上下文。在 `setup` 或 `preRun` 中，`bindInput(ctx, { args, flags })` 用于绑定结构化值 (例如 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 的结果) ，`bindText(ctx, { args, flags })` 用于绑定原始文本 (例如用户对交互式提示的回答) ：
 
 ```ts
 import { bindText, defineExtension } from "crustjs";
 
 defineExtension("acme:port").preRun((ctx) => {
-  if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
+  if (ctx.input.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
 });
 ```
 
-显式传入的 argv 值始终优先；绑定值会取代 `env` 和默认值，在 `ctx.sources` 中记为 `"bound"`，且绝不会触发 flag 处理器。转换规则请参阅 [`ExtensionContext`](/zh-Hans/docs/api/types#extensioncontext)。
+显式传入的 argv 值始终优先；绑定值会取代 `env` 和默认值，在 `ctx.input.sources` 中记为 `"bound"`，且绝不会触发 flag 处理器。转换规则请参阅 [`ExtensionContext`](/zh-Hans/docs/api/types#extensioncontext)。
 
 ### 提供已存储的值 [#supply-stored-values]
 
@@ -211,6 +276,8 @@ Error: Missing required flag "--token". You can also:
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
+
+让渲染器返回 `interactive: false`，即可在本次调用中禁用提问，[JSON](/zh-Hans/docs/modules/extensions/json) 就是这样做的。请在延迟执行的 `preRun` 回调或 action 中提问，而不要在 `setup` 中提问：在渲染器尚未选定时，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 会返回 false，且嵌套的终端作用域也无法解除这一限制。若省略该字段，则仍按常规进行终端检查。
 
 渲染器可以拦截 stdout/stderr 数据块 (`text`、`diag`) 、经过验证的 action 结果 (`result`) 、异步生成器流 (`stream`、`event`) ，以及 `execute()` 错误或清理失败 (`error`、`cleanup`) 。扩展自身的 `ctx.stdout` / `ctx.stderr` 会绕过渲染器，未提供的成员会回退到 Core 的默认实现，且退出码始终不变。被选中的渲染器的 `error` 优先级高于 `onError` 输出器 (对于路由/argv 语法错误，`select` 会在 `onError` 钩子之后运行，并接收已解析的 argv flag) 。提供了 `result` 的渲染器会取代命令的 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。在 `result`、`stream` 或 `event` 中抛出异常会导致本次调用失败。参见 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
 
@@ -250,7 +317,7 @@ Error: Unknown flag "--yes"
   ../../../examples/guide/extensions-provider-flags.ts#hooks
 </include>
 
-拥有 flag 的 Context 必须先通过校验：请在 action 中读取它，或在结果为 `completed` 后于 `postRun` 中读取。
+拥有 flag 的 Context 必须先通过校验：请在 action 或 `onResult` 中读取它，或在结果为 `completed` 后于 `postRun` 中读取。
 
 ### 在命令中使用扩展的 Context [#use-an-extensions-contexts-from-a-command]
 

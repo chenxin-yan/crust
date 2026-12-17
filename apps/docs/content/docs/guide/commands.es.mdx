@@ -201,7 +201,7 @@ Para informar del progreso a los programas mientras se ejecuta un comando, escri
 
 Los eventos están pensados para los programas: Crust nunca los imprime. Usa `stdout(text)` o `stderr(text)` para los mensajes en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final.
 
-- **Entrega y resultado:** cada evento se envía en tiempo real al `event` del [renderer](/es/docs/guide/extensions#renderers) seleccionado y después a `options.onEvent`, y la ejecución se detiene en cada `yield` hasta que ambos terminan. `run()` recopila todos los eventos emitidos en `outcome.events` (tipados a partir de los yields), incluso si el comando falla a mitad del stream.
+- **Entrega y resultado:** cada evento se envía en tiempo real al `event` del [renderer](/es/docs/guide/extensions#renderers) seleccionado y después a `options.onEvent`, y la ejecución se detiene en cada `yield` hasta que ambos terminan. `execute()` no conserva ningún historial de eventos, ni siquiera con hooks `postRun`. `run()` recopila todos los eventos emitidos en `outcome.events` (tipados a partir de los yields), incluso si el comando falla a mitad del stream.
 - **Cancelación y errores:** abortar `signal` (o que el `stream` del renderer, el `event` del renderer u `onEvent` lancen una excepción) cierra el generador (ejecutando sus bloques `finally`) y hace que la invocación falle. Pasa `signal` al trabajo que se realiza entre yields para detenerlo antes. Consulta [límites de propagación](/es/docs/api/errors#propagation-boundaries) y [`Renderer`](/es/docs/api/types#renderer) para ver los detalles sobre la limpieza y el encapsulamiento de errores.
 - **Solo generadores directos:** una acción solo hace streaming cuando devuelve directamente un generador asíncrono (como `async function*`); para reenviar otro generador, usa `return yield* watch()`. Si se devuelve uno desde una función `async` normal, el generador se trata como el resultado.
 
@@ -235,7 +235,7 @@ Error: Unknown command "lint".
 
 - Los subcomandos reales siguen teniendo prioridad: `tool build` ejecuta `build`.
 - Todas las palabras que siguen al nombre del plugin le llegan tal cual se escribieron, flags incluidas.
-- `exitCode(n)` transmite el estado del proceso hijo; consulta [estado de salida](/es/docs/guide/error-handling#exit-status). Para detener un proceso hijo lanzado de forma asíncrona cuando se cancela la ejecución, escucha el `signal` de la acción y pasa `signal.reason.cause` (`"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`) a `child.kill()`.
+- `exitCode(n)` transmite un estado del proceso hijo en el rango `0`–`255`; consulta [estado de salida](/es/docs/guide/error-handling#exit-status). Para detener un proceso hijo lanzado de forma asíncrona cuando se cancela la ejecución, escucha el `signal` de la acción y pasa `signal.reason.cause` (`"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`) a `child.kill()`.
 - `unknownCommand()` rechaza una palabra que nadie gestiona, de modo que el error y las sugerencias coinciden con los de cualquier otro comando desconocido.
 
 En cuanto alguna palabra ejecuta un fallback, añadir más adelante un subcomando puede entrar en conflicto con un plugin o script existente. Es preferible usar un subcomando explícito, como `tool run <script>`, a menos que el fallback sea precisamente la razón de ser de tu herramienta.

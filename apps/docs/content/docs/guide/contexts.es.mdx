@@ -109,7 +109,7 @@ Crust espera a que la inicialización termine antes de ejecutar la limpieza, as�
 
 ## Flags que pertenecen a un Context [#flags-owned-by-a-context]
 
-Cuando un flag configura la dependencia y no un comando concreto, decláralo con el método `.flags()` del Context:
+Para reutilizar la definición de un flag en varios comandos, pasa el mismo registro o valor de `defineFlag()` al método `.flags()` de cada comando. Si un flag configura una dependencia compartida, mejor decláralo en el Context. Su callback `.setup()` define el valor que reciben los consumidores:
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
   ../../../examples/guide/contexts-flags.ts

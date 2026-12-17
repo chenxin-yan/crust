@@ -17,7 +17,7 @@ $ my-cli deploy --input @deploy.json
 $ echo '{"target":"prod"}' | my-cli deploy --input -
 ```
 
-`jsonInput()` 会添加一个递归的字符串标志 `--input`。不使用该标志时，行为不会有任何变化。
+`jsonInput()` 会添加一个全局的字符串标志 `--input`。不使用该标志时，行为不会有任何变化。
 
 - 它会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输入”一节，让阅读 CLI 文档的智能体知道 `--input` 接受什么内容。
 - `--input` 在 `setup` 中读取并绑定，早于所有标志处理程序、`defaults` 和 `preRun`。因此无论 `.extend()` 的顺序如何，它的值都会覆盖已存储的值，并且每个 `preRun` 检查都能看到这些值。

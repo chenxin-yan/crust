@@ -201,7 +201,7 @@ Exit codes:
 
 イベントはプログラム向けのものなので、Crust が出力することはありません。リアルタイムのメッセージには `stdout(text)` または `stderr(text)` を、最終結果には [`.print()`](/ja/docs/api/crust#printprinter) を使ってください。
 
-- **配信と結果:** 各イベントは、選択された[レンダラー](/ja/docs/guide/extensions#renderers)の `event` にリアルタイムで渡され、続いて `options.onEvent` に渡されます。各 `yield` では、その両方が完了するまで処理が一時停止します。`run()` は、yield されたすべてのイベントを `outcome.events` (型は yield から推論) に収集します。これはコマンドがストリームの途中で失敗した場合も同様です。
+- **配信と結果:** 各イベントは、選択された[レンダラー](/ja/docs/guide/extensions#renderers)の `event` にリアルタイムで渡され、続いて `options.onEvent` に渡されます。各 `yield` では、その両方が完了するまで処理が一時停止します。`execute()` は、`postRun` フックがある場合でもイベント履歴を保持しません。`run()` は、yield されたすべてのイベントを `outcome.events` (型は yield から推論) に収集します。これはコマンドがストリームの途中で失敗した場合も同様です。
 - **キャンセルとエラー:** `signal` が中断されるか、レンダラーの `stream`、レンダラーの `event`、`onEvent` のいずれかが例外をスローすると、ジェネレーターが閉じられ (`finally` ブロックが実行されます) 、呼び出しは失敗します。より早く停止させたい場合は、yield 間の処理に `signal` を渡してください。クリーンアップとエラーのラップについて詳しくは、[伝播の境界](/ja/docs/api/errors#propagation-boundaries)と [`Renderer`](/ja/docs/api/types#renderer) を参照してください。
 - **ジェネレーターを直接返す場合のみ:** アクションがストリーミングするのは、非同期ジェネレーター (`async function*` など) を直接返す場合だけです。別のジェネレーターを転送するには `return yield* watch()` を使います。通常の `async` 関数からジェネレーターを返した場合は、そのジェネレーター自体が結果として扱われます。
 
@@ -235,7 +235,7 @@ Error: Unknown command "lint".
 
 - 実際のサブコマンドは引き続き優先されます。`tool build` は `build` を実行します。
 - プラグイン名の後に続く語は、フラグも含めて入力されたとおりにプラグインへ渡されます。
-- `exitCode(n)` は子プロセスのステータスをそのまま引き継ぎます。詳しくは[終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照してください。実行がキャンセルされたときに、非同期で起動した子プロセスを停止するには、アクションの `signal` を監視し、`signal.reason.cause` (`"SIGINT"`、`"SIGTERM"`、または `"SIGPIPE"`) を `child.kill()` に渡します。
+- `exitCode(n)` は `0`–`255` の範囲の子プロセスのステータスをそのまま引き継ぎます。詳しくは[終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照してください。実行がキャンセルされたときに、非同期で起動した子プロセスを停止するには、アクションの `signal` を監視し、`signal.reason.cause` (`"SIGINT"`、`"SIGTERM"`、または `"SIGPIPE"`) を `child.kill()` に渡します。
 - `unknownCommand()` は、どこでも処理されない語を受け付けずに差し戻します。そのため、エラーや候補の表示は他の不明なコマンドと同じになります。
 
 いずれかの語でフォールバックが実行されるようになると、後からサブコマンドを追加したときに既存のプラグインやスクリプトと競合する可能性があります。フォールバックがツールの目的そのものでない限り、`tool run <script>` のような明示的なサブコマンドを使うことをおすすめします。

@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/utils",
-	"version": "0.5.1",
+	"version": "0.6.0",
 	"description": "Internal shared utilities for Crust packages",
 	"type": "module",
 	"sideEffects": false,

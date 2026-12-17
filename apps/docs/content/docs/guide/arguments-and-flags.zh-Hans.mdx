@@ -90,7 +90,7 @@ Error: Unexpected positional argument: "extra"
 | `"afterDoubleDash"` | 仅收集 `--` 之后的参数                       | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
 | `"passthrough"`     | 从第一个位置参数开始的所有参数，保留输入原样 | `docker run <image> <command...>`, `pnpm run <script> ...`   |
 
-在 action 中，每个值都是一个数组。与所有同类工具一样，一个命令最多只能选用后两种中的一种：传给另一个程序的参数要么跟在 `--` 之后，要么从第一个位置参数开始。
+一个命令最多只能选用后两种中的一种：传给另一个程序的参数要么跟在 `--` 之后，要么从第一个位置参数开始。
 
 #### 仅限 `--` 之后 [#only-after---]
 
@@ -107,8 +107,9 @@ build in core, cli: --watch
 
 - 它必须是最后一个参数，紧挨在它前面的可以是一个 `variadic: true` 参数。
 - 其他参数只从 `--` 之前的词中取值，因此位于它前面的可变参数会在 `--` 处截止。
-- 如果它是必需参数但未提供，错误信息会提示应在 `--` 之后传入。
-- 帮助信息会将它显示在 `[options]` 之后，形式为 `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`) ；如果是必需参数，则显示为 `-- <extra>...`。Shell 补全只会在 `--` 之后提供它的候选值。
+- `run build` 不会给 `args.extra` 赋值 (保持为 undefined) ，而 `run build --` 会传入 `[]`。如果想对这两种情况做相同的转发处理，可以使用 `args.extra ?? []`。
+- 默认值仅在没有 `--` 时生效。没有默认值的必需参数则要求 `--` 之后至少提供一个词。
+- 帮助信息会将它显示在 `[options]` 之后，形式为 `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`) ；如果是必需参数，则显示为 `-- <extra>...`。Shell 命令行补全只会在 `--` 之后提供它的候选值。
 - [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)、[`--input`](/zh-Hans/docs/modules/extensions/json-input) 和 MCP 会按名称、以数组形式传入它。
 
 #### 从第一个位置参数开始 [#from-the-first-positional]
@@ -347,7 +348,7 @@ deploying to every org
 - **值：** 该组的键保存 `{ flag, value }` (布尔成员则为 `{ flag }`) ；若省略且未设置 `required: true`，则为 `undefined`。因此对 `flag` 使用 `switch` 即可收窄 `value` 的类型。类型化的 `run()`、`--input` 和 MCP 也在该组的键下采用相同的结构。
 - **优先级：** 在组级别上，argv 优先于 `env` (因此 `--all` 会覆盖 `DEPLOY_ORG_ID`) ；而在同一级别同时提供两个成员则会失败，退出码为 `2` (布尔成员的 `env` 若设为表示 false 的词，视为未设置；无效的布尔词会报告解析错误，而非冲突) 。有关成员约束和命名空间规则，请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
 
-`requires` 列出同一记录中某个 标志 被提供时所依赖的其他 标志 (来源可以是 argv、`env` 或类型化输入，但不包括 `default`、值为 `false` 的布尔值，以及可重复 标志 的空列表，例如带有 `delimiter` 的 `--tags ""`) ：如上例所示，只用 `--jq` 而不带 `--json` 属于用法错误。若依赖的是一个互斥组，则提供其中任一成员即可满足要求。
+`requires` 列出同一记录中某个 标志 被提供时所依赖的其他 标志 (来源可以是 argv、`env` 或类型化输入，但不包括 `default`、值为 `false` 的布尔值，以及可重复 标志 的空列表，例如带有 `delimiter` 的 `--tags ""`) ：如上例所示，只用 `--jq` 而不带 `--json` 属于用法错误。若依赖的是一个互斥组，则提供其中任一成员即可满足要求。[仅限根级的扩展标志](/zh-Hans/docs/guide/extensions#owned-flags-and-commands)也可以依赖同一扩展中先前声明的全局标志。
 
 ### 隐藏和已弃用的标志 [#hidden-and-deprecated-flags]
 

@@ -1,5 +1,44 @@
 # crustjs
 
+## 0.12.0
+
+### Minor Changes
+
+- [#996](https://github.com/chenxin-yan/crust/pull/996) [`4e42a95`](https://github.com/chenxin-yan/crust/commit/4e42a95fb302559f98c24dd68d3b82c8f1166ce7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** An omitted optional `variadic: "afterDoubleDash"` argument without a default now gives `undefined` instead of `[]`. Use `args.extra ?? []` to treat both alike. Schemas also receive `undefined` on omission; accept it or supply a schema default if the argument is optional.
+  
+  A bare `--` or an explicit `[]` in `run()` supplies an empty array with source `argv` or `run`, respectively. Defaults apply only on omission. Required tails without defaults still need at least one value. Ordinary variadics and `"passthrough"` are unchanged.
+
+- [#997](https://github.com/chenxin-yan/crust/pull/997) [`7a3d218`](https://github.com/chenxin-yan/crust/commit/7a3d2183d81fdd99b690046fe2165c37073fe4e4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Unattended commands no longer accept preselected prompt answers. For `skills`, supply any missing scope, skill and agent choices with `--scope`, `--skill` and `--agent`, or use `--all` for an entire install or uninstall.
+  
+  For `create-crust`, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside a repository) `--git` or `--no-git`. The runtime still determines the default build output. Overwriting still requires `--overwrite` without a terminal.
+
+- [#998](https://github.com/chenxin-yan/crust/pull/998) [`c992082`](https://github.com/chenxin-yan/crust/commit/c9920823b7521a88313de27a8cb5409c9ba98085) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `--json` no longer asks questions, even on a terminal. Supply required arguments and flags, and pass `--yes` explicitly when a command requires confirmation. Missing required input produces a JSON validation error on stderr and exits 2 before the action runs.
+  
+  Renderers can set `interactive: false` to disallow prompts. `canPrompt()` respects this restriction, including in nested terminal scopes. Ask questions after renderer selection, not in `setup`. Programmatic `run()` never prompts. In a non-interactive scope, `runTui()` rejects with `NonInteractiveError` before opening the full-screen UI.
+
+- [#991](https://github.com/chenxin-yan/crust/pull/991) [`faded4a`](https://github.com/chenxin-yan/crust/commit/faded4a5373b86fbbe8a5e4c7ff9681d50987698) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Use integer exit codes from 0 to 255 for actions and `onResult` decisions. Other values now fail the invocation instead of letting the shell truncate the code (for example, 256 became success). A thrown error's `exitCode` overrides the default only for integers from 1 to 255. Return counts as data rather than using them as exit codes.
+
+- [#995](https://github.com/chenxin-yan/crust/pull/995) [`642f0d4`](https://github.com/chenxin-yan/crust/commit/642f0d4f04de799f570afcead3802bff1f43365d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `execute()` now skips Extension `onError` hooks on cancellation, including when disposal fails while unwinding an `AbortError`. A generic error printer can no longer hide cleanup failures: they go to `Renderer.cleanup` or stderr. If you want to print an interruption message, do it in the operation that was cancelled.
+
+- [#990](https://github.com/chenxin-yan/crust/pull/990) [`87256b3`](https://github.com/chenxin-yan/crust/commit/87256b390e23d1b17d0e38e2cfd616e9fe6584d3) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Extension `.flags()` now declares root-only flags. Move flags that used the old default or `recursive: true` to `.globalFlags()`. Keep root-only flags in `.flags()` and remove `recursive` from every definition. If a root-only flag `requires` a global flag, call `.globalFlags()` first on the same Extension. Both methods take ordinary `FlagDef` records. Replace `ExtensionFlagDef` with `FlagDef`; when annotating Extension contributions, `ExtensionFlagsDef` now groups records as `{ local?: FlagsDef; global?: FlagsDef }`.
+  
+  Extension hooks now read only their own in-scope flags and the flags of Contexts they use through `ctx.flags`. A root-only flag is absent on child commands, even when a child reuses its name. Use `ctx.input.flags` for all flags of the selected command, and migrate hook reads of `ctx.args` and `ctx.sources` to `ctx.input.args` and `ctx.input.sources`. The scoped flag view has no prototype: use `Object.hasOwn(ctx.flags, "port")` instead of `ctx.flags.hasOwnProperty("port")`. Command Actions still read `args` and `flags` directly.
+
+- [#994](https://github.com/chenxin-yan/crust/pull/994) [`75ba153`](https://github.com/chenxin-yan/crust/commit/75ba153c03f9409937996ff2093a974c06e88b00) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `postRun` receives the command's outcome without an `events` array. Use `onEvent` to consume yields as they arrive, or `run()` / `runCommand()` for a bounded call whose outcome includes the event history. `execute()` no longer retains every event for the lifetime of a streaming command.
+
+### Patch Changes
+
+- [#989](https://github.com/chenxin-yan/crust/pull/989) [`3a5f0cc`](https://github.com/chenxin-yan/crust/commit/3a5f0cc3a79b3e1d7bc08227c67d5f7c4988ad28) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `defineExtension("app:checks").onResult(handler)` to share default exit codes and fallback printers across commands. Hooks see the validated result in registration order. Return `undefined` to decline or an object with `exitCode`, `print`, or both. The first decision wins as a whole. An explicit action code wins over the default, and a result renderer or command printer replaces only the fallback printer.
+
+- [#999](https://github.com/chenxin-yan/crust/pull/999) [`400b8a1`](https://github.com/chenxin-yan/crust/commit/400b8a1518c4b8a943ba0455c4ca08813eefa43b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Project skill links now follow upgrades through `node_modules` when the dependency resolves to the running CLI's own package and skills. Run `skills repair --scope project` to migrate working links out of versioned stores and point agent links through the shared folder. Automatic repair still leaves working links alone.
+  
+  `skills install` asks all overwrite questions before writing links, so cancelling a question no longer leaves a partial installation. New conflicts are skipped with a warning.
+- Updated dependencies [[`7a3d218`](https://github.com/chenxin-yan/crust/commit/7a3d2183d81fdd99b690046fe2165c37073fe4e4), [`c992082`](https://github.com/chenxin-yan/crust/commit/c9920823b7521a88313de27a8cb5409c9ba98085)]:
+  - @crustjs/prompts@0.7.0
+  - @crustjs/utils@0.6.0
+  - @crustjs/progress@0.4.2
+  - @crustjs/store@0.8.1
+
 ## 0.11.0
 
 ### Minor Changes

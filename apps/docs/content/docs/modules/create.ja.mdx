@@ -93,7 +93,7 @@ await runSteps(
 );
 ```
 
-ステップは順番に実行され、最初のエラーで停止します。ステップのコマンドが失敗すると、子プロセスの `exitCode`(シグナルで終了した場合は `null`)を持つ `Error` がスローされます。Command Action からスローされた場合は、この値が CLI の終了ステータスになります。パッケージマネージャーまたは `git` が `PATH` 上に見つからない場合は、`exitCode` を持たない通常の `Error` がスローされます。`install` と `command` の子プロセスは標準エラーに出力するため、stdout はクリーンに保たれます(`--json` 使用時など)。相対パスの `cwd` は作業ディレクトリを基準に解決され、`command` ステップの相対パスの `cwd` は `runSteps` の `cwd` を基準に解決されます。Crust コマンド内では、致命的でない警告を出力できるよう、アクションの `stderr` を `options.stderr` として渡してください。
+ステップは順番に実行され、最初のエラーで停止します。ステップのコマンドが失敗すると、子プロセスの `exitCode`(シグナルで終了した場合は `null`)を持つ `Error` がスローされます。この値が `1` から `255` までの整数の場合は、[CLI の終了ステータス](/ja/docs/guide/error-handling#exit-status)として設定されます。パッケージマネージャーまたは `git` が `PATH` 上に見つからない場合は、`exitCode` を持たない通常の `Error` がスローされます。`install` と `command` の子プロセスは標準エラーに出力するため、stdout はクリーンに保たれます(`--json` 使用時など)。相対パスの `cwd` は作業ディレクトリを基準に解決され、`command` ステップの相対パスの `cwd` は `runSteps` の `cwd` を基準に解決されます。Crust コマンド内では、致命的でない警告を出力できるよう、アクションの `stderr` を `options.stderr` として渡してください。
 
 `options.signal` のデフォルトは、環境のターミナルシグナル(Crust コマンド内では呼び出し時の `signal`)です。中断されると、`install`、`git-init`、`command` の各ステップは子プロセスを終了して `signal.reason` で reject し、残りのステップはスキップされます(`open-editor` は開始後はシグナルを監視しません)。
 

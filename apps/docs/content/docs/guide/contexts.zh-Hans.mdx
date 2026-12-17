@@ -108,7 +108,7 @@ Crust 会等初始化结束后再执行清理，因此忽略取消可能会拖�
 
 ## 归属于 Context 的标志 [#flags-owned-by-a-context]
 
-如果某个标志配置的是依赖项本身，而不是某个特定命令，请使用 Context 的 `.flags()` 来声明它：
+若要在多个命令之间复用同一个标志定义，请将相同的记录或 `defineFlag()` 值传给每个命令的 `.flags()`。如果某个标志配置的是共享依赖项，请改为在 Context 上声明它。它的 `.setup()` 回调决定了使用方获得的值：
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
   ../../../examples/guide/contexts-flags.ts

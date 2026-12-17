@@ -10,18 +10,25 @@ description: コマンドの実行結果を機械可読なJSON形式で出力し
 </include>
 
 ```sh
-$ my-cli deploy --json
-Deploying...                                  # stderr
-{"id":"dep_42","url":"https://example.com"}   # stdout
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` は、再帰的なブール型の `--json` フラグを追加します。このフラグを指定しなければ、動作は一切変わりません。また、ルートコマンドのヘルプ、`--llms`、man ページ、生成されるスキルにも「JSON output」セクションが追加されます。これにより、CLI のドキュメントを読んだエージェントは、`--json` で何が出力されるかを把握できます。
+`json()` は、グローバルな真偽値の `--json` フラグを追加します。このフラグを指定しない場合、`my-cli deploy` は対話型ターミナル上でサービスを尋ねます。質問は、レンダラーが選択されるまで待つ必要があります。フラグを指定していなくても、`setup` 中は [`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が false になるためです。
+
+また、`json()` はルートコマンドのヘルプ、`--llms`、man ページ、生成されるスキルにも「JSON output」セクションを追加します。これにより、CLI のドキュメントを読んだエージェントは、`--json` で何が出力されるかを把握できます。
 
 ## 動作 [#behavior]
 
+`--json` を指定すると、Crust はターミナル上であっても質問を一切行いません。必須の値はあらかじめ指定し、`--yes` が必要なオペレーションは明示的に承認してください。この制限は `@crustjs/prompts` と `@crustjs/tui` の [`runTui()`](/ja/docs/modules/tui) に適用され、子プロセスや無関係なプロンプトライブラリには適用されません。
+
+- **action の実行前:** `my-cli deploy --json` は宣言的な質問をスキップします。必須の引数やフラグが不足している場合は検証に失敗し、終了コード 2 で終了します。このとき stderr には JSON エラーが出力され、stdout は空になります。
+- **action の実行中:** `await input({ message: "Which service?" })` のような直接呼び出しは、回答が指定されていない場合 `NonInteractiveError` で reject されます。キャッチされなかった場合は、コード `NON_INTERACTIVE` とともに終了コード 1 で終了します。
+
 `--json` を指定すると、stdout には JSON のみが出力されます。出力されるのはコマンドの結果、またはストリーミングコマンドの場合は NDJSON です。そのため、パイプやファイルには常にクリーンなデータが渡されます。
 
-- Command Action の戻り値は、1 行の JSON として stdout に出力されます。`undefined` を返すアクションは何も出力しません。
+- Command Action の戻り値は、1 行の JSON として stdout に出力されます。`undefined` を返す action は何も出力しません。
 
 - 失敗時は、`Error:` 行の代わりに 1 行の JSON が stderr に書き込まれます。[`CrustError`](/ja/docs/api/errors) の場合はその `toJSON()` (`{ "code", "message", "details"? }`) が出力されます。その他の `Error` 値の場合は、`{ "message" }` (空の場合は `error.name` にフォールバック) 、識別子形式の `code` (存在する場合) 、そしてエラーが `errorDetails` キーで設定している場合は `details` が出力されます ([`crustjs/openapi`](/ja/docs/modules/openapi#json-output) の `ApiResponseError` など) 。`Error` 以外の値の場合は `{ "message": String(value) }` が出力されます。通常の `details` プロパティは出力されないため、他のライブラリのエラーが持つフィールド (認証情報を含む可能性があります) が出力に含まれることはありません。`errorDetails` は登録済みシンボル `Symbol.for("crustjs.error.details")` です。
 
@@ -33,9 +40,9 @@ Deploying...                                  # stderr
   }
   ```
 
-- アクションや Context が `stderr` に書き込む内容、スピナー、進捗表示は、書き込まれた時点でそのまま stderr に出力されます。
+- action や Context が `stderr` に書き込む内容、スピナー、progress は、書き込まれた時点でそのまま stderr に出力されます。
 
-- 失敗がすでに書き込まれた後にクリーンアップが失敗した場合 (破棄時に例外を投げる Context など) や、キャンセルの巻き戻し中にクリーンアップが失敗した場合は、失敗したクリーンアップごとに `{"type":"cleanup","error":…}` という 1 行が、同じ形式のエラー JSON とともに stderr に書き込まれます。[ジェネレーターアクション](#generator-actions)でも stderr に出力されるため、stdout の最終行は必ず 1 行だけになります。
+- 失敗がすでに書き込まれた後にクリーンアップが失敗した場合 (破棄時に例外を投げる Context など) や、キャンセルの巻き戻し中にクリーンアップが失敗した場合は、失敗したクリーンアップごとに `{"type":"cleanup","error":…}` という 1 行が、同じ形式のエラー JSON とともに stderr に書き込まれます。[ジェネレーターaction](#generator-actions)でも stderr に出力されるため、stdout の最終行は必ず 1 行だけになります。
 
 - 終了コードは変わりません。
 

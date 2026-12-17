@@ -60,9 +60,38 @@ id を維持するには、渡された拡張にチェーンしたものを返�
 
 ## 所有するフラグとコマンド [#owned-flags-and-commands]
 
-Extension のフラグはデフォルトで再帰的です。上記の `--preview` はすべてのコマンドで利用でき、`.extend()` の後に追加されたコマンドの `flags` 型にも含まれます。ルートだけで使うフラグにするには、`recursive: false` を設定します。Extension のフラグはコマンドではなく呼び出しそのものを設定するものなので、[`--input`](/ja/docs/modules/extensions/json-input)、`schema`、[MCP](/ja/docs/modules/mcp#tools) には含まれません。エージェントに設定させたいフラグには、[提供された Context](#dependency-injection) を使ってください。
+`--version` のようにルートコマンドだけに属するフラグには `.flags()` を使います。上記の `--preview` のようにすべてのコマンドで使えるフラグには `.globalFlags()` を使います。どちらも、コマンドの `.flags()` と同じ定義を受け取ります。スコープはコマンドライン上のフラグの位置ではなく、選択されたコマンドによって決まります。
 
-Extension はトップレベルのコマンドを追加することもできます。これらのコマンドは `.add()` で追加したコマンドと同じように動作します(型付きの `run()` パスも同様です)。
+ルート専用のフラグがグローバルフラグに依存する場合は、同じ 拡張機能 内でグローバルフラグを先に宣言してください。
+
+```ts
+const format = defineExtension("app:format")
+  .globalFlags({ json: { type: "boolean" } })
+  .flags({ jq: { type: "string", requires: ["json"] } });
+```
+
+その逆は成り立ちません。グローバルフラグは、ルート専用のフラグが存在しないコマンドでも動作する必要があるためです。
+
+インラインの `.command()` より前に 拡張機能 を登録すると、その action からグローバルフラグを名前で読み取れるようになります。単独の `defineCommand()` は、どのアプリに組み込まれるかを知りません。その action で共有の入力が必要な場合は、代わりに [Context 依存関係](/ja/docs/guide/contexts#flags-owned-by-a-context)を宣言してください。
+
+拡張機能 のフラグはコマンドではなく呼び出しそのものを設定するものなので、[`--input`](/ja/docs/modules/extensions/json-input)、`schema`、[MCP](/ja/docs/modules/mcp#tools) には含まれません。エージェントに設定させたいフラグには、[提供された Context](#dependency-injection) を使ってください。
+
+拡張機能 のフックでは、`flags` は**名前ではなく宣言**に従います。ルート専用のフラグは、子コマンドが同じ名前と型のフラグを宣言していても、その子コマンドには存在しないままです。選択されたコマンドの値を取得したい場合は、代わりに `input.flags` を読み取ってください。
+
+<include lang="ts" meta="title=&#x22;ports.ts&#x22;">
+  ../../../examples/guide/extensions-input.ts
+</include>
+
+```sh
+$ tool --port 3000
+server: 3000
+$ tool serial --port 4
+serial: 4
+```
+
+どちらのポートも数値ですが、サーバーを設定するのはルートの呼び出しだけです。どちらのコマンドに `--quiet` を付けても、診断メッセージを抑制できます。子コマンドでは `flags.port` が `undefined` になり、`input.flags.port` は `4` になります。それでも Command Action には、独自の型付き `flags.port` が渡されます。
+
+拡張機能 はトップレベルのコマンドを追加することもできます。これらのコマンドは `.add()` で追加したコマンドと同じように動作します(型付きの `run()` パスも同様です)。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-diagnostics.ts
@@ -91,9 +120,9 @@ declare module "crustjs" {
 
 export const hints = defineExtension("acme:hints")
   .owns({ flags: { hint: true } })
-  .preRun(({ command, sources, stderr }) => {
+  .preRun(({ command, input, stderr }) => {
     for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
+      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
     }
   })
   .factory((extension) => extension);
@@ -127,7 +156,7 @@ deploying to the default region
 ルーティングと解析が終わると、呼び出しごとに次のフックが実行されます。
 
 ```text
-setup → renderer → handle → defaults → preRun → validation → action → postRun
+setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
                       └─ no handler and no action → validation → noAction
 ```
 
@@ -139,31 +168,67 @@ setup → renderer → handle → defaults → preRun → validation → action 
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | `setup`     | すべての呼び出しで `.extend()` の順に実行。クリーンアップは `ctx.defer()` で登録                                                     | 色やログレベルなどのプロセス設定                                                           |
 | `.handle()` | 対応するフラグが渡されたときに実行。呼び出しは `handled` として終了                                                                  | `--help` のように処理を引き継ぐフラグ                                                      |
-| `noAction`  | アクションもハンドラーもない場合に実行(アプリごとに1つ)。検証の後に実行され(引数なしのグループではスキップ)、`handled` で終了        | コマンドグループのヘルプなどのフォールバック                                               |
-| `defaults`  | アクションの前に `.extend()` の順で実行。`setup` の後、`preRun` の前                                                                 | 設定ファイルや前回の実行から得た値。[保存された値を渡す](#supply-stored-values)を参照      |
-| `preRun`    | アクションの前に `.extend()` の順で、検証の前に実行。返されたコールバックはすべてのチェックが終わった後に実行                        | ログインチェック、非推奨の警告。プロンプトは返されたコールバック内で表示                   |
+| `noAction`  | actionもハンドラーもない場合に実行(アプリごとに1つ)。検証の後に実行され(引数なしのグループではスキップ)、`handled` で終了            | コマンドグループのヘルプなどのフォールバック                                               |
+| `defaults`  | actionの前に `.extend()` の順で実行。`setup` の後、`preRun` の前                                                                     | 設定ファイルや前回の実行から得た値。[保存された値を渡す](#supply-stored-values)を参照      |
+| `preRun`    | actionの前に `.extend()` の順で、検証の前に実行。返されたコールバックはすべてのチェックが終わった後に実行                            | ログインチェック、非推奨の警告。プロンプトは返されたコールバック内で表示                   |
+| `onResult`  | actionの結果が検証を通過した後、最初に決定が下されるまで実行                                                                         | [デフォルトの終了コードやフォールバックの出力関数を共有する](#handle-command-results)      |
 | `postRun`   | フックに到達したすべての呼び出しの後に、逆順で実行                                                                                   | 結果のレポートや監査                                                                       |
 | `onError`   | `execute()` の失敗時(ルーティングや argv の構文エラーを含む)に `.extend()` の順で実行。描画後のクリーンアップは `ctx.defer()` で登録 | 独自のエラー出力。[エラー処理](/ja/docs/guide/error-handling#customize-error-output)を参照 |
 
-`preRun` は Extension が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を Extension の `id` と照合します。
+`preRun` は 拡張機能 が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を 拡張機能 の `id` と照合します。
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
 </include>
 
-レンダラーが選択されている場合、その `error` は `onError` が返すどのプリンターよりも優先されます。それ以外の場合は、最初に返されたプリンターが使われます。
+レンダラーが選択されている場合、その `error` は `onError` が返すどの出力関数よりも優先されます。それ以外の場合は、最初に返された出力関数が使われます。[キャンセル](/ja/docs/api/errors#cancellation)時は `onError` と `error` の両方がスキップされますが、`postRun` には失敗した結果が渡されます。
 
 <Callout type="warn">
   フックで受け取るフラグは**検証前の値**であり、スキーマの出力ではありません。また、フラグを持つ
   Context
-  は検証の後(`noAction`、`postRun`)にしか利用できません。値は使用前に必ずチェックしてください。
+  は検証の後(`noAction`、`onResult`、`postRun`)にしか利用できません。値は使用前に必ずチェックしてください。
 </Callout>
 
 フックの正確な実行タイミング、`postRun` の結果、`.extend()` の優先順位については、[`ExtensionHooks`](/ja/docs/api/types#extensionhooks) と[呼び出し順序](/ja/docs/api/crust#invocation-order)を参照してください。
 
+### コマンドの結果を処理する [#handle-command-results]
+
+1つのコマンドの型付き結果を扱うには [`.print()`](/ja/docs/api/crust#printprinter) を使用します。複数のコマンドで共通の規約を適用する場合は、`defineExtension(...).onResult()` を使用します。各フックは元の結果を `unknown` として受け取ります。この結果は読み取り専用として扱ってください。認識できる値であれば型を絞り込んで [decision](/ja/docs/api/types#resultdecision) を返し、そうでなければ `undefined` を返して別の拡張機能に処理を任せます。
+
+<include lang="ts" meta="title=&#x22;check.ts&#x22;">
+  ../../../examples/guide/extensions-result.ts
+</include>
+
+```sh
+$ check format
+Changes detected
+# exit 1
+$ check lint
+clean
+# exit 0
+$ check format --json
+"changed"
+# exit 1
+```
+
+**具体的なハンドラーは汎用的なフォールバックより前に置きましょう。** どちらの拡張も `"changed"` を認識しますが、`changes` が先に来るため、`text` にその値が渡ることはありません。`"clean"` の場合は、`changes` が処理を見送り、`text` が値を出力します。仮に `changes` が `{ exitCode: 1 }` だけを返したとしても、Crust は `text` をスキップします。判定はマージされません。
+
+人間向けの整形は `print` の中で行いましょう。出力ストリームを受け取れるのはこのコールバックだけです。コマンド独自の出力関数や、[`json()`](/ja/docs/modules/extensions/json) のような結果レンダラーが置き換えるのはフォールバックであって、終了コードではありません。`json()` を `changes` より前に移動しても、出力は変わりません。
+
+別の拡張機能が結果を処理する場合でも結果を監視したいときは、代わりに `postRun` を使いましょう。
+
 ### フックのコンテキスト [#hook-context]
 
-フックの `ctx` には、`args`、`flags`、`command`、`rootCommand`、I/O に加えて、`ctx.sources` (キーごとに `"argv"`、`"run"`、`"env"`、`"bound"`、`"default"` のいずれかを示します) と、他のコマンドを調べるためのヘルパー (`commandPathOf`、`parseCommandArgv`) が用意されています。詳しくは [`ExtensionContext`](/ja/docs/api/types#extensioncontext) と [`ValueSource`](/ja/docs/api/types#valuesource) を参照してください。
+この拡張機能自身のフラグと、この拡張機能が使用する Context のフラグには `ctx.flags` を使います。呼び出し全体を確認するには [`ctx.input`](/ja/docs/api/types#extensioninput) を使います。
+
+- `ctx.input.args` と `ctx.input.flags` は、選択されたコマンドにバインドされた値で、スキーマによる変換が適用される前のものです。使用する前に型を絞り込んでください。
+- `ctx.input.sources` は、他の拡張が指定した値も含め、[各値の取得元](/ja/docs/api/types#valuesource)を示します。
+
+フックを移行する際は、`ctx.args` と `ctx.sources` を `ctx.input` の下に移動してください。`ctx.flags` を `ctx.input.flags` に変更するのは、コマンド全体の値を読み取る場合だけです。Command Action とコンテキストのセットアップは、既存のインターフェースのまま変わりません。
+
+`ctx.flags.hasOwnProperty("port")` ではなく `Object.hasOwn(ctx.flags, "port")` を使ってください。スコープ付きのビューにはプロトタイプがないためです。値が `undefined` であってもキーが存在する場合があります。`ctx.input.sources.flags.port === "argv"` で、選択されたコマンドの `--port` をユーザーが指定したかどうかを判定できます。なお、この `--port` は子コマンドに属している場合があります。
+
+コマンドのスナップショット、入出力、他のコマンドを確認するためのヘルパーについては、[`ExtensionContext`](/ja/docs/api/types#extensioncontext) を参照してください。
 
 ### 値をバインドする [#bind-values]
 
@@ -173,11 +238,11 @@ setup → renderer → handle → defaults → preRun → validation → action 
 import { bindText, defineExtension } from "crustjs";
 
 defineExtension("acme:port").preRun((ctx) => {
-  if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
+  if (ctx.input.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
 });
 ```
 
-argv で明示的に指定された値が常に優先されます。バインドされた値は `env` やデフォルト値より優先され、`ctx.sources` では `"bound"` として記録されます。また、フラグのハンドラーが呼び出されることはありません。変換ルールについては [`ExtensionContext`](/ja/docs/api/types#extensioncontext) を参照してください。
+argv で明示的に指定された値が常に優先されます。バインドされた値は `env` やデフォルト値より優先され、`ctx.input.sources` では `"bound"` として記録されます。また、フラグのハンドラーが呼び出されることはありません。変換ルールについては [`ExtensionContext`](/ja/docs/api/types#extensioncontext) を参照してください。
 
 ### 保存済みの値を指定する [#supply-stored-values]
 
@@ -213,11 +278,13 @@ Error: Missing required flag "--token". You can also:
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-レンダラーは、stdout/stderr のチャンク (`text`、`diag`) 、検証済みの action の結果 (`result`) 、非同期ジェネレーターのストリーム (`stream`、`event`) 、`execute()` のエラーやクリーンアップの失敗 (`error`、`cleanup`) をインターセプトできます。拡張機能自身の `ctx.stdout` / `ctx.stderr` はレンダラーを経由しません。また、省略したメンバーには Core のデフォルト値が使われ、終了コードが変わることはありません。選択されたレンダラーの `error` は `onError` プリンターより優先されます (ルーティングや argv の構文エラーの場合、`select` は `onError` フックの後に、パース済みの argv のフラグを受け取って実行されます) 。`result` を持つレンダラーは、コマンドの [`.print()`](/ja/docs/api/crust#printprinter) を置き換えます。`result`、`stream`、`event` から例外をスローすると、その呼び出しは失敗します。詳しくは [`Renderer`](/ja/docs/api/types#renderer) を参照してください。
+[JSON](/ja/docs/modules/extensions/json) と同様に、レンダラーで `interactive: false` を返すと、その呼び出しでの質問を無効にできます。質問は `setup` ではなく、遅延実行される `preRun` コールバックか action の中で行ってください。レンダラーが決まるまでの間、[`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) は false を返します。ネストされたターミナルのスコープでこの制限を解除することはできません。このフィールドを省略すると、通常のターミナルのチェックがそのまま適用されます。
+
+レンダラーは、stdout/stderr のチャンク (`text`、`diag`) 、検証済みの action の結果 (`result`) 、非同期ジェネレーターのストリーム (`stream`、`event`) 、`execute()` のエラーやクリーンアップの失敗 (`error`、`cleanup`) をインターセプトできます。拡張機能自身の `ctx.stdout` / `ctx.stderr` はレンダラーを経由しません。また、省略したメンバーには Core のデフォルト値が使われ、終了コードが変わることはありません。選択されたレンダラーの `error` は `onError` 出力関数より優先されます (ルーティングや argv の構文エラーの場合、`select` は `onError` フックの後に、解析済みの argv のフラグを受け取って実行されます) 。`result` を持つレンダラーは、コマンドの [`.print()`](/ja/docs/api/crust#printprinter) を置き換えます。`result`、`stream`、`event` から例外をスローすると、その呼び出しは失敗します。詳しくは [`Renderer`](/ja/docs/api/types#renderer) を参照してください。
 
 ## 依存性注入 [#dependency-injection]
 
-拡張は `.provide()` で [Contexts](/ja/docs/guide/contexts) をアプリケーション全体に提供し、`.use()` でフック内から Contexts を利用できます。
+拡張機能は `.provide()` で [Contexts](/ja/docs/guide/contexts) をアプリケーション全体に提供し、`.use()` でフック内から Contexts を利用できます。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22; twoslash">
   ../../../examples/guide/extensions-providers.ts
@@ -229,10 +296,10 @@ ready
 outcome: completed
 ```
 
-- フックが読み取れるのは、`.use()` で宣言された Context だけです。Context を提供しつつ読み取りもする Extension では、`.provide()` と `.use()` の両方をチェーンします。アプリが提供する Context を代わりに利用する場合は、Extension では `.provide()` を省略し、`.extend()` の前にアプリ側で `.provide()` を呼び出します。
+- フックが読み取れるのは、`.use()` で宣言された Context だけです。Context を提供しつつ読み取りもする 拡張機能 では、`.provide()` と `.use()` の両方をチェーンします。アプリが提供する Context を代わりに利用する場合は、拡張機能 では `.provide()` を省略し、`.extend()` の前にアプリ側で `.provide()` を呼び出します。
 - 提供された Context の[ドキュメントセクション](/ja/docs/guide/contexts#documentation-owned-by-a-context)は、ルートに一度だけ表示されます。
 
-提供された Context の[フラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を解析するのは、ルート、ルートのインライン `.command()` の子コマンド、そして Context または[その Extension](#use-an-extensions-contexts-from-a-command) を `.use()` するコマンドです。
+提供された Context の[フラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を解析するのは、ルート、ルートのインライン `.command()` の子コマンド、そして Context または[その 拡張機能](#use-an-extensions-contexts-from-a-command) を `.use()` するコマンドです。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#use-site
@@ -245,13 +312,13 @@ $ my-cli list --yes
 Error: Unknown flag "--yes"
 ```
 
-Extension 自身のフックが Context を `.use()` する場合、フックはすべてのコマンドで実行されるため、すべてのコマンドがその flag を解析します：
+拡張機能 自身のフックが Context を `.use()` する場合、フックはすべてのコマンドで実行されるため、すべてのコマンドがその フラグ を解析します：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#hooks
 </include>
 
-flag を所有する Context を使うには、検証が成功している必要があります。action 内で読み取るか、結果が `completed` になった後の `postRun` で読み取ってください。
+フラグ を所有する Context を使うには、検証が成功している必要があります。action 内、`onResult` 内、または結果が `completed` になった後の `postRun` で読み取ってください。
 
 ### コマンドから Extension の Context を使用する [#use-an-extensions-contexts-from-a-command]
 

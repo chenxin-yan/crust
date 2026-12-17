@@ -200,7 +200,7 @@ Exit codes:
 
 事件是给程序用的：Crust 从不打印它们。实时消息请使用 `stdout(text)` 或 `stderr(text)` 输出，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。
 
-- **投递与结果：** 每个事件会实时发送给所选[渲染器](/zh-Hans/docs/guide/extensions#renderers)的 `event`，再发送给 `options.onEvent`，并在每个 `yield` 处暂停，直到两者都处理完毕。`run()` 会把所有 yield 出的事件收集到 `outcome.events` 中 (类型根据 yield 推断) ，即使命令在流式输出中途失败也不例外。
+- **投递与结果：** 每个事件会实时发送给所选[渲染器](/zh-Hans/docs/guide/extensions#renderers)的 `event`，再发送给 `options.onEvent`，并在每个 `yield` 处暂停，直到两者都处理完毕。`execute()` 不会保留任何事件历史，即使存在 `postRun` 钩子也是如此。`run()` 会把所有 yield 出的事件收集到 `outcome.events` 中 (类型根据 yield 推断) ，即使命令在流式输出中途失败也不例外。
 - **取消与错误：** 中止 `signal`，或者渲染器的 `stream`、渲染器的 `event` 或 `onEvent` 抛出异常，都会关闭生成器 (并执行其 `finally` 块) ，导致本次调用失败。若希望更快停止，可将 `signal` 传给两次 yield 之间执行的工作。有关清理和错误包装的详细信息，请参阅[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)和 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
 - **仅限直接返回的生成器：** 只有当 action 直接返回异步生成器 (例如 `async function*`) 时，才会进行流式输出；如需转发另一个生成器，请使用 `return yield* watch()`。如果从普通的 `async` 函数返回生成器，该生成器会被当作结果处理。
 
@@ -234,7 +234,7 @@ Error: Unknown command "lint".
 
 - 真正的子命令仍然优先：`tool build` 会运行 `build`。
 - 插件名之后的每个词都会按输入原样传给插件，包括 flag。
-- `exitCode(n)` 会将子进程的状态原样传出；参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。若要在运行被取消时停止异步启动的子进程，请监听 action 的 `signal`，并将 `signal.reason.cause` (`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`) 传给 `child.kill()`。
+- `exitCode(n)` 会将 `0`–`255` 范围内的子进程状态原样传出；参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。若要在运行被取消时停止异步启动的子进程，请监听 action 的 `signal`，并将 `signal.reason.cause` (`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`) 传给 `child.kill()`。
 - `unknownCommand()` 会拒绝没有任何处理程序接管的词，这样产生的错误信息和建议就与其他未知命令一致。
 
 一旦任意词都能触发回退，日后新增子命令就可能与现有的插件或脚本冲突。除非回退正是你的工具的核心用途，否则建议使用显式子命令，例如 `tool run <script>`。
