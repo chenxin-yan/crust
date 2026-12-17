@@ -1,6 +1,6 @@
 ---
 title: No Color
-description: 再帰的に適用される拡張機能のフラグで、ターミナルの色表示を制御します。
+description: グローバルに適用される拡張機能のフラグで、ターミナルの色表示を制御します。
 ---
 
 ## 使い方 [#usage]
@@ -14,14 +14,14 @@ $ my-cli --no-color
 FORCE_COLOR=unset NO_COLOR=1
 ```
 
-`noColor()` は、デフォルト値を持たない再帰的なブール型の `color` フラグを追加します。このフラグは `negatable` として宣言されているため、`--color` と `--no-color` の両方を受け付けます。ヘルプには `--color` が表示され、その説明文に `--no-color` が記載されます。
+`noColor()` は、デフォルト値を持たないグローバルなブール型の `color` フラグを追加します。このフラグは `negatable` として宣言されているため、`--color` と `--no-color` の両方を受け付けます。ヘルプには `--color` が表示され、その説明文に `--no-color` が記載されます。
 
 ## 動作 [#behavior]
 
 ```sh
 my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
 my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
-my-cli deploy --no-color # the flag is recursive
+my-cli deploy --no-color # the flag is global
 ```
 
 - 以前の値は、コマンドの終了後に復元されます。その間に起動された子プロセスには新しい値が引き継がれます。

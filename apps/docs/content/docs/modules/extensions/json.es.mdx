@@ -10,14 +10,22 @@ description: Muestra el resultado de un comando en formato JSON, legible por má
 </include>
 
 ```sh
-$ my-cli deploy --json
-Deploying...                                  # stderr
-{"id":"dep_42","url":"https://example.com"}   # stdout
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` añade un flag booleano recursivo `--json`. Sin el flag, todo sigue igual. También añade una sección «JSON output» a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué imprime `--json`.
+`json()` añade un flag booleano global `--json`. Sin él, `my-cli deploy` pide el servicio en una terminal interactiva. Las preguntas deben esperar a que se haya seleccionado el renderer: [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) es false durante `setup`, incluso sin el flag.
+
+`json()` también añade una sección «JSON output» a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué imprime `--json`.
 
 ## Comportamiento [#behavior]
+
+Con `--json`, Crust nunca hace preguntas, ni siquiera en una terminal. Proporciona los valores obligatorios y confirma explícitamente las operaciones que requieren `--yes`. Esta restricción se aplica a `@crustjs/prompts` y a [`runTui()`](/es/docs/modules/tui) de `@crustjs/tui`, pero no a los procesos hijos ni a otras bibliotecas de prompts ajenas a Crust.
+
+- **Antes de la acción:** `my-cli deploy --json` omite la pregunta declarativa. Si falta un argumento o flag obligatorio, la validación falla con el código de salida 2, un error JSON en stderr y stdout vacío.
+
+- **Dentro de la acción:** una llamada directa como `await input({ message: "Which service?" })` se rechaza con `NonInteractiveError` si no se proporcionó ninguna respuesta. Si no se captura, el proceso termina con código de salida 1 y el código `NON_INTERACTIVE`.
 
 Con `--json`, stdout solo contiene JSON: el resultado del comando, o NDJSON en los comandos que emiten en streaming. Las tuberías y los archivos siempre reciben datos limpios.
 

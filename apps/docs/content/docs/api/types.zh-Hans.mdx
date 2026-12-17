@@ -9,7 +9,7 @@ description: 公开的命令定义、快照、Command Action 上下文、Context
 
 声明于 [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/types.ts)。
 
-无论在何处编写定义——`.flags()`、`.args()`、`defineFlag()`、`defineArg()`、Context 或扩展的 `.flags()`，还是命令的配置——只要包含定义中不存在的属性 (例如拼错的 `requried`) ，都会导致编译错误 (`FIX_UNKNOWN_PROPERTY`) 。任何绕过 TypeScript 检查且值不为 undefined 的未知属性，都会在运行时 (无论是直接从源码运行还是在 `crust build` 中) 报 `DEFINITION` (`unowned-key`) 错误，除非该键归某个已安装的扩展所有。
+无论在何处编写定义——`.flags()`、`.args()`、`defineFlag()`、`defineArg()`、Context 或扩展的 `.flags()`、扩展的 `.globalFlags()`，还是命令的配置——只要包含定义中不存在的属性 (例如拼错的 `requried`) ，都会导致编译错误 (`FIX_UNKNOWN_PROPERTY`) 。任何绕过 TypeScript 检查且值不为 undefined 的未知属性，都会在运行时 (无论是直接从源码运行还是在 `crust build` 中) 报 `DEFINITION` (`unowned-key`) 错误，除非该键归某个已安装的扩展所有。
 
 ### `ValueType` [#valuetype]
 
@@ -38,7 +38,7 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
-核心可变参数值始终是数组。没有默认值的必需核心可变参数会解析为非空元组；被省略且带有标量 `default` 的可变参数会解析为 `[default]`。`parse` 会对每个元素各运行一次。
+没有默认值的必需核心可变参数会解析为非空元组。被省略且带有标量 `default` 的可变参数会解析为 `[default]`。`parse` 会对每个元素各运行一次。
 
 `variadic` 是一个 `VariadicMode`，用于指定该参数收集哪些单词：
 
@@ -56,6 +56,8 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
+此处 `packages` 始终为 `string[]`，而 `extra` 为 `string[] | undefined`。没有 `--` 时，`extra` 为 `undefined`，且没有[来源](#valuesource)。单独的 `--` 会提供 `[]`，来源为 `argv`；在 `run()` 中传入 `extra: []` 会提供 `[]`，来源为 `run`。这两种空数组都不会触发默认值。其他模式 (`true` 和 `"passthrough"`) 被省略时，即使没有默认值也会得到 `[]`。
+
 TypeScript 会跨多次 `.args()` 调用检查参数列表的顺序；运行时则不做任何检查：
 
 - `"afterDoubleDash"` 或 `"passthrough"` 参数必须位于最后 (`FIX_LAST_ARGUMENT_POSITION`) 。
@@ -64,7 +66,7 @@ TypeScript 会跨多次 `.args()` 调用检查参数列表的顺序；运行时�
 
 在类型化的 `run()` 输入、`--input` 和 MCP 中，每种模式都按名称以数组形式提供。无论位于 `--` 之前还是之后，只要某个词没有对应的参数接收，就会导致用法错误。请参阅[包装命令](/zh-Hans/docs/guide/arguments-and-flags#wrapper-commands)。
 
-基于 schema 的参数包含 `name`、可选的 `description` 和 `variadic`，以及一个接收 `string | undefined` (可变参数时为 `string[]`) 的 Standard Schema。类型转换、默认值、是否必需、可选值和校验均由 schema 负责，因此 `type`、`required`、`default`、`choices` 和 `parse` 均不可用。schema 的输出类型会传递给 Command Action。如果 schema 的输入类型无法接受已提供的值 (例如使用了 `z.number()` 而非 `z.coerce.number()`) ，TypeScript 会拒绝该 schema。
+基于 schema 的参数包含 `name`、可选的 `description` 和 `variadic`，以及一个 Standard Schema：标量参数接收 `string | undefined`，`"afterDoubleDash"` 接收 `string[] | undefined`，其他可变参数模式接收 `string[]`。类型转换、默认值、是否必需、可选值和校验均由 schema 负责，因此 `type`、`required`、`default`、`choices` 和 `parse` 均不可用。schema 的输出类型会传递给 Command Action。如果 schema 的输入类型无法接受已提供的值 (例如使用了 `z.number()` 而非 `z.coerce.number()`) ，TypeScript 会拒绝该 schema。
 
 ```ts
 const args = [{ name: "port", schema: z.coerce.number().int().min(1) }] as const satisfies ArgsDef;
@@ -97,7 +99,7 @@ const flags = {
 
 `delimiter` 会同时拆分 argv 中出现的字符串和环境变量文本。它要求设置 `multiple: true`，并会丢弃空片段：`--tags ""` 为 `[]` (除非该 flag 是必填的) ，而拆分后没有剩余片段的变量视为未设置。argv 中的布尔开关永远不会被拆分。
 
-`hidden: true` 会照常解析该 flag，但不会在帮助、man 手册、补全、生成的 skills、搜索和命令输入 schema 中显示它。`deprecated: "message"` 会在命令行给出该 flag 时，向 stderr 打印一次 `Warning: flag "--name" is deprecated. message`，并在帮助中附加 `[deprecated: message]`；命令输入 schema 会将其标记为 `deprecated: true`。`requires: ["json"]` 指定给出该 flag 时还必须提供的、同一记录中的其他 flag；指定不存在的名称会导致编译错误。参见[隐藏和弃用的 flag](/zh-Hans/docs/guide/arguments-and-flags#hidden-and-deprecated-flags)。
+`hidden: true` 会照常解析该 flag，但不会在帮助、man 手册、补全、生成的 skills、搜索和命令输入 schema 中显示它。`deprecated: "message"` 会在命令行给出该 flag 时，向 stderr 打印一次 `Warning: flag "--name" is deprecated. message`，并在帮助中附加 `[deprecated: message]`；命令输入 schema 会将其标记为 `deprecated: true`。`requires: ["json"]` 指定给出该 flag 时还必须提供的、同一记录中的其他 flag。仅限根命令的扩展 flag 还可以指定同一扩展中先前声明的全局 flag。指定其他名称会导致编译错误。参见[隐藏和弃用的 flag](/zh-Hans/docs/guide/arguments-and-flags#hidden-and-deprecated-flags)。
 
 `type: "exclusive"` 将多个互斥 flag 声明为一个条目：`flags` 包含各成员，即拥有各自写法、但不带 `default`、`required`、`negatable` 或 `requires` 的单值核心 flag；`required: true` 表示必须给出其中一个成员。该条目没有其他键。其值为所给成员的 `{ flag, value }` (布尔成员为 `{ flag }`) ，或为 `undefined`，带类型的 `run()` 输入也采用相同结构。参见[多选一的 flag](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)。
 
@@ -257,7 +259,7 @@ JSON 输入接受 JSON 原始值、结构上兼容 JSON 的对象以及数组；
 
 `Events` 是[异步生成器 action](/zh-Hans/docs/guide/commands#stream-events) 所产出 (yield) 的值组成的数组，根据其 yield 推断得出；对于其他任何命令，则为 `undefined` (默认值) 。当它是数组时，`completed` 会带有 `events` (若 action 未产出任何值则为 `[]`) ，而 `failed` 会带有 action 启动后截至失败时已产出的事件。否则，两个分支都不包含 `events`。
 
-联合类型的定义请参见[源码声明](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/typed-run.ts)，类型收窄示例和捕获行为请参见 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)。扩展的 `postRun` 钩子接收的则是 [`InvocationOutcome`](#invocationoutcome)，它包含结果，但不包含已捕获的输出或退出码。
+联合类型的定义请参见[源码声明](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/typed-run.ts)，类型收窄示例和捕获行为请参见 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)。扩展的 `postRun` 钩子接收的则是 [`InvocationOutcome`](#invocationoutcome)，它包含结果，但不包含事件历史、已捕获的输出或退出码。
 
 ### 解析器边界类型 [#parser-boundary-types]
 
@@ -310,7 +312,7 @@ JSON 输入接受 JSON 原始值、结构上兼容 JSON 的对象以及数组；
   name="CrustCommandContext"
 />
 
-`ctx` 是一个惰性求值的 `ContextBag`，包含命令路径上所有可用的 Context。`rootCommand` 是根快照，其中包含各扩展贡献的内容。`exitCode(n)` 用于设置本次调用在 action 完成时的退出码：调用后 action 会继续执行，多次调用以最后一次为准，若抛出异常则以异常为准 (参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)) 。
+`ctx` 是一个惰性求值的 `ContextBag`，包含命令路径上所有可用的 Context。`rootCommand` 是根快照，其中包含各扩展贡献的内容。`exitCode(n)` 接受 `0` 到 `255` 之间的整数，用于设置 action 完成时的退出码：调用后 action 会继续执行，多次调用以最后一次为准，若抛出异常则以异常为准 (参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)) 。
 
 从 `crustjs` 导入 `runCommand`，并将原始的 action 上下文作为第一个参数传入。如果传入的是上下文的副本，或来自另一份 Core 安装的上下文，结果都会是失败。`runCommand(context, path, input?, options?)` 与 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 一样，用于运行同一应用中的命令，并解析为该命令的 [`RunOutcome`](#runoutcomeresult-events)，而不会抛出异常。这是一次全新的调用，拥有独立的 Context、扩展钩子和捕获输出，因此调用方的 `provide` 替换对它不生效。除非指定了 `options.signal`，否则它会随调用方的调用一同取消；除非指定了 `options.stdin`，否则其 `stdin` 为空。它不带类型信息 (路径为 `string[]`，输入要到运行时才会校验) ，因为命令的定义早于包含它的应用。扩展的命令可以将它与 `rootCommand` 搭配使用，查找并运行应用中的命令。
 
@@ -385,10 +387,10 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 `defineExtension(id)` 会开始一个不可变的链式定义；`defineExtension<MetaKeys>(id)` 还会[要求提供根元数据](#rootmetakey)。除 `.factory()` 外，每个方法都会返回一个新的冻结句柄，而每个句柄都是 `.extend()` 可接受的 `Extension`。没有最终的构建步骤。
 
-- 集合类方法在重复调用时会追加内容。`.use()` 声明钩子要使用的 Context；每个命令都会解析这些 Context 所拥有的 flag。`.provide()` 会在整个应用范围内安装 Context 实例，与其在链中的位置无关；只有同时通过 `.use()` 声明，钩子才能看到这些实例，而且它们的 flag 只会由根命令、根命令的内联子命令以及 `.use()` 了它们的命令解析。`.flags()` 用于声明自身拥有的 flag。`.add()` 在根级别贡献 `defineCommand()` 定义。
-- 生命周期设置方法会替换先前的回调：`.setup()`、`.renderer()`、`.noAction()`、`.defaults()`、`.preRun()`、`.postRun()` 和 `.onError()` 用于设置[钩子](#extensionhooks)；`.handle(flag, run, options)` 为某个自身拥有的 flag 设置[处理程序](#extensionhandleoptions)；`.sections(snapshot)` 返回[章节贡献](#extensionsectioncontribution)；`.build(ctx)` 返回 [`BuildArtifacts`](#buildartifacts)，供构建工具写入。
+- 集合类方法在重复调用时会追加内容。`.use()` 声明钩子要使用的 Context；每个命令都会解析这些 Context 所拥有的标志。`.provide()` 会在整个应用范围内安装 Context 实例，与其在链中的位置无关；只有同时通过 `.use()` 声明，钩子才能看到这些实例，而且它们的标志只会由根命令、根命令的内联子命令以及 `.use()` 了它们的命令解析。`.flags(record)` 用于声明自身拥有的、仅限根命令的标志，`.globalFlags(record)` 则用于声明自身拥有的、作用于所有命令的标志。两者都接受普通的 `FlagDef` 记录。同一书写形式不能同时出现在这两个范围中。`.add()` 在根级别贡献 `defineCommand()` 定义。
+- 生命周期设置方法会替换先前的回调：`.setup()`、`.renderer()`、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()` 和 `.onError()` 用于设置[钩子](#extensionhooks)；`.handle(flag, run, options)` 为某个自身拥有的标志设置[处理程序](#extensionhandleoptions)；`.sections(snapshot)` 返回[章节贡献](#extensionsectioncontribution)；`.build(ctx)` 返回 [`BuildArtifacts`](#buildartifacts)，供构建工具写入。
 - 每个回调的类型都由链中在它之前的声明决定。
-- [定义检查](/zh-Hans/docs/api/crust#definition-checks)会在方法运行时检查 flag 拼写是否冲突，并在应用准备阶段检查所贡献的命令名称是否冲突。
+- [定义检查](/zh-Hans/docs/api/crust#definition-checks)会在方法运行时检查标志拼写是否冲突，并在应用准备阶段检查所贡献的命令名称是否冲突。
 - `.owns(...keys)` 或 `.owns({ args?, flags?, commands? })` 用于声明：在各包通过 [`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 和 `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) 添加的键中，哪些归该扩展所有；重复调用会追加内容。对象形式会将每个键限定在特定的作用面上，并接受一个验证器回调或 `{ validate?, shared?: true }`。它会拒绝 `toJSON`、`inputSchema`、`extension` 和 `inherited`，并抛出 `DEFINITION` 错误 (`reserved-name`) 。如果两个扩展在同一作用面上声明了同一个键，除非两者都设置了 `shared: true`，否则会以 `duplicate-owner` 失败；如果某个定义在某作用面上设置的键不归任何已安装的扩展所有，准备阶段会以 `unowned-key` 失败。这些检查都在定义检查期间进行。
 
 `.factory(define)` 返回一个 [`ExtensionFactory`](#extensionfactory)。
@@ -409,15 +411,29 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 `keyof RootCommandMeta`：即 `defineExtension<MetaKeys>(id)` 的第一个类型参数可接受的键。除非你指定了 `MetaKeys`，否则 TypeScript 会推断出字面量 id。若要在编译时保留[重复 id 检查](/zh-Hans/docs/api/crust#extendextensions)，请同时提供两个类型参数：`defineExtension<"version", "acme:preview">("acme:preview")`。在传递给钩子、`build` 和 `sections` 的根快照中，必需的键将变为非可选；同时，`.extend()` 会在编译时检查根是否提供了这些键。请参阅[必需的根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)。
 
-### `ExtensionFlagDef` 和 `ExtensionFlagsDef` [#extensionflagdef-and-extensionflagsdef]
+### `ExtensionFlagsDef` [#extensionflagsdef]
 
-即 `FlagDef` 加上 `recursive?: boolean`。`recursive` 默认为 `true`；设为 `false` 时，该 flag 仅添加到根命令。`ExtensionFlagsDef` 即 `Record<string, ExtensionFlagDef>`，它是扩展的 `.flags()` 所接收的记录，也是 `Extension` 的第三个类型参数和 `ExtensionFactory` 的第四个类型参数。
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionFlagsDef"
+/>
+
+`Extension` 的第三个类型参数以及 `ExtensionFactory` 的第四个类型参数中所贡献的 flag。对于 `.flags(rootFlags).globalFlags(sharedFlags)`，请使用 `{ local: typeof rootFlags; global: typeof sharedFlags }`。没有任何声明的作用域可以省略。构建器会自动推断这两个记录。
 
 ### `InferExtensionFlags<F>` [#inferextensionflagsf]
 
-扩展的钩子所看到的 flag 值。这些是校验前的值，而非 schema 的输出 (不过由 schema 支持的 `json` flag，其值已经是解析后的 JSON) ：必需的 flag 仍可能缺失；带默认值的值 flag 在其 argv 或环境变量中的值无效时会缺失；非递归 flag 在后代命令上也可能缺失。
+扩展的钩子所看到的 flag 值。这些是校验前的值，而非 schema 的输出 (不过由 schema 支持的 `json` flag，其值已经是解析后的 JSON) ：必需的 flag 仍可能缺失；带默认值的值 flag 在其 argv 或环境变量中的值无效时会缺失；局部 flag 在后代命令上始终缺失，即使已设默认值也是如此。
 
-动态或条件记录不会对钩子值声明带类型的所有权。同样，可选定义也会暴露 `ParsedFlagValue`：因为当它缺失时，可能有另一个扩展以不同的值类型拥有同一名称。
+仅作用于根命令的数值 flag 在钩子中保留 `number | undefined` 类型。在后代命令上，即使该命令声明了自己的同名 flag，该键也不会出现。对于所有权不确定的可选、动态和条件声明，类型层面仍会暴露 `ParsedFlagValue`。
+
+### `ExtensionInput` [#extensioninput]
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionInput"
+/>
+
+一次调用中所有钩子共享的实时只读视图。`input.args` 和 `input.flags` 包含所有已绑定的位置参数和 flag，也包括其他扩展提供的 flag。它们反映的是语法解析的结果，而非经过 schema 转换后的值。请保留对 `input` 的引用，并在绑定后重新读取其字段，因为它返回的记录可能会被替换。`input.sources` 则按规范名称描述这些值。
 
 ### `ExtensionContext` [#extensioncontext]
 
@@ -426,7 +442,7 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
   name="ExtensionContext"
 />
 
-`args` 和 `flags` 保存当前尚未经过验证的绑定值 (从 argv 解析而来，或通过结构化的 `run()` 输入、`bindInput` 或 `bindText` 提供) ；`flags` 的类型涵盖该扩展自身的 flag，以及其钩子通过 `.use()` 引入的 Context 的 flag，每个值都可能为 `undefined`。钩子不会改变 Command Action 的类型。`parseCommandArgv` 以 `CommandValues` (`Readonly<Record<string, unknown>>`) 形式返回 `args` 和 `flags`，因此读取每个值时都需要自行收窄类型。
+`flags` 是一个实时视图，仅包含该扩展自身作用域内的 flag，以及它通过 `.use()` 引入的 Context 的 flag (包括其依赖项) 。`input` 是完整的[命令输入](#extensioninput)。两者看到的都是尚未经过校验的值。`command.flags` 描述的是 flag 的定义，而不是它们的值。`parseCommandArgv` 以 `CommandValues` (`Readonly<Record<string, unknown>>`) 形式返回 `args` 和 `flags`，因此读取每个值时都需要自行收窄类型。
 
 这些辅助函数从 `crustjs` 导入。请传入原始的钩子上下文，不要传入副本。
 
@@ -437,7 +453,7 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 ### `ValueSource` [#valuesource]
 
-`"argv" | "run" | "env" | "bound" | "default"`：参数或 flag 当前值的来源，由 [`ExtensionContext.sources`](#extensioncontext) 实时报告 (以参数名和规范 flag 名为键；若没有任何来源提供值，则不包含该键) 。如果发生路由错误或 argv 语法错误，在随后的 `onError` 中，`args` 为空；对于命令行中提供且值能成功转换的每个 flag，`flags` 都会报告 `argv`。
+`"argv" | "run" | "env" | "bound" | "default"`：参数或 flag 当前值的来源，由 [`input.sources`](#extensioninput) 实时报告 (以参数名和规范 flag 名为键；若没有任何来源提供值，则不包含该键) 。如果发生路由错误或 argv 语法错误，在随后的 `onError` 中，`input.args` 为空；对于命令行中提供且值能成功转换的每个 flag，`input.sources.flags` 都会报告 `argv`。
 
 | 来源      | 含义                                                                       |
 | --------- | -------------------------------------------------------------------------- |
@@ -458,7 +474,17 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 - 每个应用中，`renderer` 和 `noAction` 最多只能由一个扩展设置 (`duplicate-renderer`、`duplicate-no-action`) 。如果未设置 `noAction`，带有子命令但没有 action 的命令会以 `VALIDATION` (`Missing command. Available: …`) 失败，而没有 action 的叶子命令则以 `undefined` 结束。
 - `setup`、`renderer`、flag 处理程序、`defaults` 和 `preRun` 在校验之前运行，因此它们的 `ctx` 中不包含持有 flag 的 Context (获取此类 Context 会被拒绝) ；在校验完成之前，无效的 argv 或环境变量值均读取为 `undefined`。
-- 凡是进入钩子阶段的调用，都会运行 `postRun` (准备、路由、argv 语法以及类型化 `run()` 输入绑定阶段的失败除外) 。在 `postRun` 完成之前，Context 会始终保持有效。
+- [`onResult(result, ctx)`](/zh-Hans/docs/guide/extensions#handle-command-results) 接收 action 经过校验的最终值 (类型为 `unknown`) ，以及一个只读且不含 `stdin`、`stdout` 和 `stderr` 的 [`ExtensionContext`](#extensioncontext)。Crust 会按 `.extend()` 的顺序依次 await 每个钩子，直到某个钩子返回 [`ResultDecision`](#resultdecision) 为止。返回 `undefined` 即可交由下一个钩子处理。请将结果视为只读：Crust 传递的是经过校验的值的引用，而非副本。对其进行变更可能会破坏 `run()` 向调用方承诺的类型。
+- 凡是进入钩子阶段的调用，都会运行 `postRun` (准备、路由、argv 语法以及类型化的 `run()` 输入绑定阶段的失败除外) 。在 `postRun` 完成之前，Context 会始终保持有效。
+
+### `ResultDecision` [#resultdecision]
+
+接受结果的 [`onResult` 钩子](#extensionhooks)会返回一个对象，包含以下字段之一或全部。对于可复用的处理函数，请将返回类型标注为 `ResultDecision | undefined` (或 `Promise<ResultDecision | undefined>`) ，而不是 `void`：TypeScript 允许 `void` 回调返回一个隐藏的值。详见[类型声明](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/extension.ts)。
+
+- `exitCode`：`0` 到 `255` 之间的整数，即使 action 已自行设置退出码，也会对其进行检查。action 显式设置的退出码优先，即使是 `0` 也不例外。如果两者都未设置，已完成的调用以 `0` 退出。非零退出码不会让已完成的 action 变为失败。
+- `print`：接收 `{ stdout, stderr }` 的后备输出器。它可以向这些流写入内容，并返回一个字符串，作为额外的一行 stdout 输出；也可以不返回任何内容。只有当所选的[渲染器](#renderer)和命令的 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 都未处理该结果时，Crust 才会 await 它。
+
+Crust 绝不会用后续钩子的值来填补缺失的字段。两个回调都不会替换结果。任一回调抛出异常或被 reject，都会导致调用失败。对于异步生成器，只有最终的返回值会传给 `onResult`，yield 出的值则不会。返回 `undefined` 的 action 仍会运行这些钩子；但没有 action 的命令、已处理的标志，以及 action 失败或结果校验失败的情况，都不会运行这些钩子。
 
 ### `ExtensionDefaults` [#extensiondefaults]
 
@@ -477,7 +503,7 @@ Missing required flag "--region". You can also:
   - set "region" in acme.config.json
 ```
 
-所有扩展提供的提示都会保留，顺序与 `.extend()` 的调用顺序一致。这些提示不提供任何值，也不会修改 `ctx.sources`。没有 action 的命令不会运行 `defaults` 钩子，因此其错误信息只会列出相关变量。
+所有扩展提供的提示都会保留，顺序与 `.extend()` 的调用顺序一致。这些提示不提供任何值，也不会修改 `ctx.input.sources`。没有 action 的命令不会运行 `defaults` 钩子，因此其错误信息只会列出相关变量。
 
 ### `Renderer` [#renderer]
 
@@ -494,12 +520,12 @@ Missing required flag "--region". You can also:
   name="ExtensionHandleOptions"
 />
 
-`.handle(flag, run, options)` 将 `run` 绑定到该扩展通过 `.flags()` 声明的某个 flag 上。
+`.handle(flag, run, options)` 将 `run` 绑定到该扩展通过 `.flags()` 或 `.globalFlags()` 声明的某个 flag 上。
 
 - 传入其他名称会导致编译错误。如果某个名称被不属于该扩展的动态 flag 记录遮蔽，则会产生 `DEFINITION` 错误 (`unknown-handle-flag`) 。
 - 对同一个 flag 再次调用 `.handle()` 会替换其处理程序。
 - 只要 flag 通过 argv、其 `env` 变量或类型化的 `run()` 输入提供，处理程序就会触发，除非它是取反的布尔值 (`false`，或可重复布尔 flag 的每次出现均为 `false`) 。使用默认值、省略或无效的值都不会触发任何处理程序。
-- `recursive: false` flag 的处理程序只在根命令上触发，因此子命令可以拥有一个同名但无关的 flag，前提是：仅当这个仅限根命令的 flag 接受值时，子命令的 flag 才可以接受值 (参见[路由](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed)) 。
+- 本地 flag 的处理程序只在根命令上触发，因此子命令可以拥有一个同名但无关的 flag，前提是两者要么都接受值，要么都不接受值 (参见[路由](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed)) 。
 
 选择哪个处理程序与 `.extend()` 的调用顺序无关：
 
@@ -514,7 +540,7 @@ Missing required flag "--region". You can also:
   name="ExtensionSetupContext"
 />
 
-`setup` 接收的上下文：与后续钩子拿到的 [`ExtensionContext`](#extensioncontext) 对象相同，另外还附带 `defer`，用法与 Context 的 setup 中一致。`onError` 同样会获得 `defer`，用于在错误信息输出后执行清理操作。
+`setup` 接收的上下文在 [`ExtensionContext`](#extensioncontext) 的基础上附加了 `defer`，用法与 Context 的初始化中一致。在同一次调用中，除 `onResult` 外，同一扩展在各钩子中收到的是同一个对象；`onResult` 拿到的是一个不含 I/O 和 `defer` 的独立视图。不同扩展之间共享的是 `input`，而非各自的钩子上下文。`onError` 同样会获得 `defer`，用于在错误信息输出后执行清理操作。
 
 ### `InvocationOutcome` [#invocationoutcome]
 
@@ -523,9 +549,9 @@ Missing required flag "--region". You can also:
   name="InvocationOutcome"
 />
 
-`postRun` 会收到以下三种结果之一：`completed`，附带 `run()` 返回的 `result` (若命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema，则为 await 后的 schema 输出；否则为 action 经 await 后的返回值；没有 action 的命令则为 `undefined`) ；`handled`，其中 `by` 指明是哪个扩展的 flag 处理程序或 `noAction` 结束了本次调用；或 `failed`，附带抛出的值。对于 `failed`，`by` 指明是哪个扩展的 `onError` 返回了用于打印该失败的函数；若失败由 renderer 的 `error` 或 Core 的默认逻辑打印，则没有 `by`。
+`postRun` 会收到以下三种结果之一：`completed`，附带 `run()` 返回的 `result` (若命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema，则为 await 后的 schema 输出；否则为 action 经 await 后的返回值；没有 action 的命令则为 `undefined`) ；`handled`，其中 `by` 指明是哪个扩展的 flag 处理器或 `noAction` 结束了本次调用；或 `failed`，附带抛出的值。对于 `failed`，`by` 指明是哪个扩展的 `onError` 返回了用于打印该失败的函数；若失败由渲染器的 `error` 或 Core 的默认逻辑打印，则没有 `by`。
 
-在 [async generator action](/zh-Hans/docs/guide/commands#stream-events) 运行之后，`completed` 和 `failed` 还会以冻结的 `events` 携带其 yield 出的值 (若未 yield 任何值则为 `[]`) ；对于其他 action、没有 action 的命令，以及 action 运行前就发生的失败，都没有 `events`。根据它是否存在，即可区分流式 action 与普通 action。
+钩子不会收到事件历史。若要捕获 [async generator action](/zh-Hans/docs/guide/commands#stream-events) yield 出的值，请使用 `run()` 或 `runCommand()` 所返回 [`RunOutcome`](#runoutcomeresult-events) 中的 `events`。
 
 ### `ExtensionSectionContribution` [#extensionsectioncontribution]
 

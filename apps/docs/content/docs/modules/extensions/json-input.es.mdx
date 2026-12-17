@@ -17,9 +17,9 @@ $ my-cli deploy --input @deploy.json
 $ echo '{"target":"prod"}' | my-cli deploy --input -
 ```
 
-`jsonInput()` añade un flag recursivo `--input` de tipo string. Si no se usa el flag, no cambia nada.
+`jsonInput()` añade un flag global `--input` de tipo string. Si no se usa el flag, no cambia nada.
 
-- Añade una sección &quot;JSON input&quot; a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué acepta `--input`.
+- Añade una sección &quot;entrada JSON&quot; a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué acepta `--input`.
 - `--input` se lee y se vincula en `setup`, antes de cualquier manejador de flags, `defaults` o `preRun`, por lo que sus valores prevalecen sobre los almacenados y todas las comprobaciones de `preRun` los reciben, sea cual sea el orden de `.extend()`.
 - Se lee incluso cuando un manejador de flags como `--help` toma el control: `--input - --help` espera a que termine stdin antes de mostrar la ayuda. Un `--input` no válido es un error de uso, así que, con `--help`, [la ayuda tiene prioridad](/es/docs/modules/extensions/help#behavior): se muestra la ayuda y el proceso termina con el código `2`.
 

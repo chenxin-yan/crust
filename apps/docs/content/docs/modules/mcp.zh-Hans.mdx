@@ -93,7 +93,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 - 如果 `completed` 结果是纯 JSON (有限数字、字符串、布尔值、`null`、数组，以及由这些值构成的普通对象) ，则会返回 `structuredContent`，外加一个包含原始格式化 JSON 的文本块。值为 `undefined` 的对象属性会被省略，与 `JSON.stringify` 的行为一致。在 `structuredContent` 中，无论使用哪个协议版本，数组和原始值都会被包装为 `{ "result": value }` (而文本块中仍是原始格式化 JSON) 。
 - 其他任何 `completed` 结果 (`undefined`、`Date`、`Map`、类实例、`BigInt`、`NaN`、循环引用) 以及所有 `handled` 结果，都会以文本形式返回捕获到的 stdout。
 - `failed` 结果会设置 `isError`：对于 `CrustError`，或 `code` 为类标识符字符串的错误 (与 [`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 的输出方式相同) ，内容为 `<code>: <message>`；对于其他错误，内容为 `<name>: <message>`。无法转换为 `run()` 输入的参数 (例如无效的 URL 或不是 JSON 数据的值) 也会以同样的方式失败，错误码为 `PARSE`。
-- 如果 `completed` 结果对应的 action 调用了 [`exitCode(n)`](/zh-Hans/docs/guide/error-handling#exit-status) 且 `n` 不为零，同样会设置 `isError`，上述内容 (包括 `structuredContent`) 则保持不变。MCP 规范将此类业务逻辑失败视为工具执行错误，这样代理就能知道该调用未成功。
+- 如果 `completed` 结果带有[非零退出码](/zh-Hans/docs/guide/error-handling#exit-status)，同样会设置 `isError`，上述内容 (包括 `structuredContent`) 则保持不变。MCP 规范将此类业务逻辑失败视为工具执行错误，这样代理就能知道该调用未成功。
 
 无论结果如何，只要捕获到的 stderr 不为空，就会作为额外的文本块附加在最后，从而让警告信息以及 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 的 `Next steps:` 块 (失败时包含恢复步骤) 传达给客户端。它既不影响 `structuredContent`，也不影响 `isError`。
 

@@ -44,7 +44,7 @@ Global options:
   -h, --help                   Show help
 ```
 
-两种变体都会添加递归生效的 `--help` 和 `-h` flag：当所选命令没有 Command Action 时，它们会在输入检查通过后显示帮助信息，因此 `my-cli --level bogus` 仍会报用法错误。如果命令组名称后面没有输入任何内容，则会跳过这些检查，所以即使某个必需的 flag 未设置，单独运行 `my-cli` 也会显示帮助信息。`-h` 始终表示帮助，应用无法将其分配给其他 flag。
+两种变体都会添加全局生效的 `--help` 和 `-h` flag：当所选命令没有 Command Action 时，它们会在输入检查通过后显示帮助信息，因此 `my-cli --level bogus` 仍会报用法错误。如果命令组名称后面没有输入任何内容，则会跳过这些检查，所以即使某个必需的 flag 未设置，单独运行 `my-cli` 也会显示帮助信息。`-h` 始终表示帮助，应用无法将其分配给其他 flag。
 
 ## 选项 [#options]
 
@@ -72,10 +72,10 @@ my-cli db - Manage the database
 - 帮助优先于拼写错误的 flag：当命令行解析失败且以 flag 形式给出了 `-h` 或 `--help` 时 (包括在已声明短选项的组合中，例如 `-vh`；但不包括 `--` 之后或作为透传参数的情况) ，会打印所路由命令的帮助而非错误信息，退出码仍为 `2`。`my-cli deploy --memry 1 --help` 会打印 `deploy` 的帮助；未知命令仍会报错。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，则改为打印 JSON 错误。
 - 仅当没有 flag 处理器接管时才会运行无 action 回退，因此在没有 action 的根命令上，`my-cli --version` 仍会打印版本号。
 - 顺序：用法行、命令的 `examples`、命令自身的别名，然后是命令、参数和选项。子命令会连同其别名一起列出，信息取自 `defineCommand()` 元数据，不会运行其配方：即使某个命令的配方抛出异常，它也仍会显示。隐藏命令仍可路由，但不会被列出。
-- 在 [`.group()`](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help) 块中注册的命令和 flag 会按代码顺序列在该组标题下。未分组的命令随后列在“Additional commands”下 (没有分组时为“Commands”) 。命令自身未分组的 flag 最先列在“Options”下，然后是各 flag 分组，最后是“Global options”：即命令本身未声明的 flag，如 Context 的 flag，或 `--help` 这类递归的扩展 flag。仅属于根命令的扩展 flag (如 `--version`) 列在根命令的“Options”下。
+- 在 [`.group()`](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help) 块中注册的命令和 flag 会按代码顺序列在该组标题下。未分组的命令随后列在“Additional commands”下 (没有分组时为“Commands”) 。命令自身未分组的 flag 最先列在“选项”下，然后是各 flag 分组，最后是“Global options”：即命令本身未声明的 flag，如 Context 的 flag，或 `--help` 这类全局的扩展 flag。仅属于根命令的扩展 flag (如 `--version`) 列在根命令的“选项”下。
 - 需要取值的 flag 会在其写法之后显示 `valueName`，若未设置则显示其类型，例如 `--memory <bytes>` 或 `-p, --port <number>`；布尔型和计数型 flag 不显示。可重复的 flag (`multiple` 或 `type: "count"`) 以 `...` 结尾。可选值、默认值和环境变量显示在描述之后，包括由 [schema](/zh-Hans/docs/guide/values-and-validation) 定义的内容；必填参数在用法行中显示为 `<name>`，必填 flag 以 `[required]` 结尾，其 schema 会拒绝缺失值的 flag 也是如此。
 - 当输出提供了宽度信息时，描述会按该宽度自动换行；如果标签旁剩余不足 16 列，描述会改为显示在标签下方。
-- 帮助输出会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和各区块正文中的样式。
+- 帮助输出会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和各章节正文中的样式。
 
 ## 分区使用方 [#section-consumer]
 

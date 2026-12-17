@@ -161,7 +161,7 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 Un callback `validate` lanza una excepción para rechazar la entrada y muestra su mensaje en línea. Un Standard Schema analiza la cadena sin procesar, devuelve su tipo de salida transformado y muestra el mensaje de la primera incidencia.
 
-Se admiten validadores y esquemas asíncronos. Los valores `initial` y los valores `default` en modo no interactivo también se validan con `schema` o `validate` (y con `required`/`min`/`max` en `multiselect()` y `multifilter()`), y se lanza una excepción si se rechazan.
+Se admiten validadores y esquemas asíncronos. `initial` omite la interacción, pero no la validación. Los prompts de texto lo comprueban con `schema` o `validate`; `multiselect()` y `multifilter()` aplican `required`, `min` y `max`.
 
 ## Temas [#themes]
 
@@ -176,19 +176,20 @@ Las ranuras del tema predeterminado determinan el color según el stream de sali
 ## Entornos no interactivos [#non-interactive-environments]
 
 ```text
-# input({ message: "Name?", default: "ci-user" }) on a non-TTY
+# input({ message: "Name?", initial: "ci-user" }) on a non-TTY
 ci-user
 
-# input({ message: "Name?" }) on a non-TTY
+# input({ message: "Name?", default: "ci-user" }) on a non-TTY
 NonInteractiveError: Prompts require an interactive terminal (TTY).
 ```
 
-- Donde se admite, `initial` omite la interacción, no la validación.
+- Pasa las respuestas proporcionadas como `initial`. El `default` de un prompt solo sugiere una respuesta para que el usuario la acepte o la cambie. Nunca otorga consentimiento.
+- `interactive: false` en `io` o en un ámbito `withTerminalIO` envolvente impide mostrar prompts, incluso si se proporcionan streams de terminal explícitamente. El [renderer JSON](/es/docs/modules/extensions/json) usa esta restricción para `--json`.
 - Un prompt solo se muestra cuando `canPrompt(io?)` es verdadero: tanto la entrada como la salida son TTY, y `CI` no está definida o es falsa (`""`, `"0"`, `"false"`), salvo que la entrada se haya inyectado mediante `io` o [`withTerminalIO()`](#injecting-io) (como hace [`runInteractive()`](/es/docs/modules/testing#runinteractiveapp-argv)).
-- De lo contrario, los prompts devuelven un `default` explícito (`password()` no tiene ninguno; `confirm()` requiere un `default` explícito) o se rechazan con `NonInteractiveError` (`code: "NON_INTERACTIVE"`).
+- Cuando `canPrompt()` es falso y no hay una respuesta `initial`, el prompt se rechaza con `NonInteractiveError` (`code: "NON_INTERACTIVE"`), aunque tenga un `default`.
 - Ctrl+C, Ctrl+D o un stream de entrada finalizado o cerrado muestran una línea de cancelación (`✗ ...`) y el prompt se rechaza con una `DOMException` llamada `AbortError` (las teclas recibidas antes del EOF, como Return, se procesan igualmente primero; si se produce un error de entrada, se rechaza de inmediato con ese error). Una `signal` abortada restaura la terminal y rechaza con `signal.reason` (o rechaza de inmediato si ya estaba abortada).
 
-Usa `canPrompt(io?)` para bifurcar la lógica antes de mostrar un prompt (como hace la [extensión `confirmation()`](/es/docs/modules/extensions/confirmation)):
+Si tu aplicación necesita una alternativa para ejecuciones desatendidas, elígela explícitamente con `canPrompt(io?)`. Para acciones destructivas, exige un consentimiento explícito, como hace la [extensión `confirmation()`](/es/docs/modules/extensions/confirmation).
 
 ```ts
 const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", "node"] }) : "bun");

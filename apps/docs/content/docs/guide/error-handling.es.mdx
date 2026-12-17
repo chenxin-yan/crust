@@ -64,22 +64,24 @@ Error: No app.config.json found. Run `app init` to create one.
 
 - Identifícalo con `instanceof`, nunca por el texto del mensaje, en los [resultados de `run()`](#handle-errors-in-code), en las pruebas y en los [hooks `onError`](#customize-error-output).
 - Pasa el fallo subyacente como `{ cause }` para conservarlo de cara a la [depuración](#print-stack-traces). Crust solo muestra el mensaje.
-- Crust solo inspecciona `AbortError` ([cancelación](#cancellation)) y un `exitCode` entero distinto de cero ([estado de salida](#exit-status)). Asigna al error un `code` con formato de identificador (como `NOT_FOUND`) cuando uses [`json()`](/es/docs/modules/extensions/json#behavior) o MCP, para que los agentes puedan ramificar su lógica según ese valor.
+- Crust solo inspecciona `AbortError` ([cancelación](#cancellation)) y un `exitCode` entero de `1` a `255` ([estado de salida](#exit-status)). Asigna al error un `code` con formato de identificador (como `NOT_FOUND`) cuando uses [`json()`](/es/docs/modules/extensions/json#behavior) o MCP, para que los agentes puedan ramificar su lógica según ese valor.
 
 ## Estado de salida [#exit-status]
 
 `execute()` termina cada invocación con un único código de salida, se resuelve con él y lo asigna a `process.exitCode` una sola vez al final:
 
-| Estado        | Cuándo                                                                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`           | La acción se completó, o una Extension gestionó la invocación, como `--help`                                                                                                                                  |
-| `n`           | La acción llamó a `exitCode(n)` y se completó                                                                                                                                                                 |
-| `1`           | La acción, un hook o la limpieza lanzó una excepción, o falló una escritura en stdout (`app > /dev/full`); si el valor lanzado tiene una propiedad `exitCode` entera distinta de cero, se sale con ese código |
-| `2`           | Un error de uso: un [`CrustError`](/es/docs/api/errors#codes) con el código `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`                                                                                       |
-| `130` / `143` | Ctrl+C o `SIGTERM` [canceló](#cancellation) la ejecución, independientemente de lo que hiciera la acción                                                                                                      |
-| `141`         | El lector de stdout desapareció, como en `app \| head -1`: la ejecución se [cancela](#cancellation), independientemente de lo que hiciera la acción                                                           |
+| Estado        | Cuándo                                                                                                                                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`           | La acción se completó, o una extensión gestionó la invocación, como `--help`                                                                                                                                      |
+| `n`           | La acción estableció `exitCode(n)` o una [decisión de `onResult`](/es/docs/api/types#resultdecision) proporcionó `exitCode: n` y la invocación se completó                                                        |
+| `1`           | La acción, un hook o el cleanup lanzaron una excepción, o falló una escritura en la salida estándar (`app > /dev/full`); si el valor lanzado tiene un `exitCode` entero entre `1` y `255`, se sale con ese código |
+| `2`           | Un error de uso: un [`CrustError`](/es/docs/api/errors#codes) con código `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`                                                                                              |
+| `130` / `143` | Ctrl+C o `SIGTERM` [canceló](#cancellation) la ejecución, independientemente de lo que hiciera la acción                                                                                                          |
+| `141`         | El lector de la salida estándar dejó de leer, como en `app \| head -1`: la ejecución se [cancela](#cancellation), independientemente de lo que hiciera la acción                                                  |
 
-Para informar de un resultado sin que se considere un fallo, como hacen `grep` y `diff`, llama a `exitCode(n)` con un entero `n` desde el contexto de la acción. La acción sigue ejecutándose y prevalece la última llamada; para detenerla, usa `return` o `throw`:
+Usa enteros de `0` a `255` para los códigos de salida de la acción y de las decisiones de resultado. Cualquier otro valor lanza un `RangeError`; de lo contrario, un shell que solo conserva el byte bajo informaría `256` como éxito. Devuelve los recuentos como datos y usa un estado fijo, como `1`, para una respuesta negativa.
+
+Para informar de un resultado sin fallar, como hacen `grep` y `diff`, llama a `exitCode(n)` desde el contexto de la acción. La acción continúa y prevalece la última llamada; usa `return` o `throw` para detenerla:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#exit-code</include>
 
@@ -93,9 +95,10 @@ Error: Missing required argument "<pattern>"
 # exit 2
 ```
 
-- Para terminar con un estado de salida propio, lanza un error con un `exitCode` entero, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Los errores de procesos hijos que definen `exitCode` conservan su estado sin cambios. Un múltiplo de 256, que un shell interpreta como 0, termina con `1`.
-- Asignar `process.exitCode` en una acción o un hook no tiene ningún efecto: `execute()` lo sobrescribe. Los hooks `onError` cambian cómo se muestra un fallo, pero nunca su estado.
-- Los [resultados de `run()`](#handle-errors-in-code) y [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) devuelven el mismo `exitCode`. Una llamada a una herramienta [MCP](/es/docs/modules/mcp#results) cuyo código de salida no sea 0 se considera un error de herramienta (`isError`), aunque se haya completado.
+- Para establecer un valor predeterminado común a todos los comandos, devuelve `{ exitCode: n }` desde un [hook `onResult`](/es/docs/guide/extensions#handle-command-results). El código explícito de una acción tiene prioridad, incluso si es `0`.
+- Para fallar con un estado propio, lanza un error con un `exitCode` entero, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Solo los enteros del `1` al `255` sobrescriben el estado de fallo normal. Crust ignora los códigos no válidos de los valores lanzados para que nunca oculten el error original.
+- Establecer `process.exitCode` en una acción o un hook no tiene ningún efecto: `execute()` lo sobrescribe. Los hooks `onError` cambian cómo se muestra un fallo, pero nunca su estado.
+- Los [resultados de `run()`](#handle-errors-in-code) y [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) informan del mismo `exitCode`. Una llamada a una herramienta [MCP](/es/docs/modules/mcp#results) cuyo código de salida no sea 0 se considera un error de herramienta (`isError`), aunque se haya completado.
 
 ## Personalizar la salida de errores [#customize-error-output]
 
@@ -119,8 +122,8 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 ```
 
 - El hook imprime solo las pilas, no otros campos de los errores: un campo como las cabeceras de una solicitud fallida puede contener un token. Si hay un ciclo de `cause`, cada error se imprime una sola vez.
-- El hook omite las cancelaciones, así que Ctrl+C no muestra nada con `--debug`.
-- Si se usa `--debug` en una línea de comandos que no se puede enrutar ni analizar, por ejemplo, una con un flag desconocido, también se imprime la pila de ese fallo: en ese caso, `onError` recibe los flags indicados en la línea, sin valores de entorno ni valores predeterminados.
+- Crust omite `onError` en las cancelaciones, así que Ctrl+C no muestra nada incluso con `--debug`.
+- Si se usa `--debug` en una línea de comandos que no se puede enrutar ni analizar, por ejemplo, una con un flag desconocido, también se imprime la pila de ese fallo: en ese caso, `onError` recibe en `input.flags` los flags de argv que se pudieron recuperar, sin valores de entorno ni valores predeterminados. Sus propios `flags` siguen limitados a su ámbito.
 - Con [`--json`](/es/docs/modules/extensions/json), se imprime la línea de error JSON en lugar de la pila, sea cual sea el orden de `.extend()`, incluso en una línea que no se puede enrutar ni analizar.
 
 ## Salida silenciosa [#quiet-output]
@@ -133,19 +136,19 @@ Cada comando decide qué omitir; `--quiet` solo se acepta en los comandos que pr
 
 ## Cancelación [#cancellation]
 
-Pulsar Ctrl+C o Ctrl+D en un prompt de Crust lanza un `AbortError`. De forma predeterminada, `execute()` no imprime ningún error y devuelve el código de salida 130:
+Pulsar Ctrl+C o Ctrl+D en un prompt de Crust lanza un `AbortError`. `execute()` no imprime ningún error y devuelve el código de salida 130:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#cancellation</include>
 
-Deja los efectos secundarios para después de los prompts; así, al cancelar no quedará nada que deshacer.
+Deja los efectos secundarios para después de los prompts; así, al cancelar no quedará nada que deshacer. Si quieres indicarle al usuario qué se ha interrumpido, hazlo en la operación que se canceló. Crust omite `onError` y el `error` del renderizador, pero sigue informando de los [fallos de cleanup](/es/docs/api/errors#cancellation).
 
 - Para cancelar de forma explícita, lanza `new DOMException("Cancelled", "AbortError")`.
 - El primer Ctrl+C durante `execute()` aborta la `signal` de la acción. Pásala a las API cancelables, como `fetch(url, { signal })`; el trabajo que la ignore seguirá ejecutándose.
-- La limpieza se ejecuta igualmente. Si falla, se imprime el error y el código de salida sigue siendo 130.
+- El cleanup se ejecuta igualmente. Si falla, se imprime el error y el código de salida sigue siendo 130.
 - `SIGTERM`, que envían `docker stop`, Kubernetes, `timeout` y la cancelación de CI, cancela de la misma manera y sale con 143.
-- Cuando el lector de stdout desaparece (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con 141. Otros fallos de escritura en stdout lanzan un error y salen con 1; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en stdout nunca lanzan errores, así que no se da ninguno de los dos casos.
+- Cuando el lector de salida estándar desaparece (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con 141. Otros fallos de escritura en salida estándar lanzan un error y salen con 1; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en salida estándar nunca lanzan errores, así que no se da ninguno de los dos casos.
 - `signal.reason.cause` indica qué canceló la ejecución: `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute(app, { signal })`, se conserva su motivo.
-- Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve con 130 o 143 en cuanto termina la limpieza, aunque la acción haya ignorado `signal`. El código posterior a `execute()` se sigue ejecutando; llama a `process.exit(code)` después de `execute()` si necesitas salir con un código de estado en lugar de con la señal.
+- Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve con 130 o 143 en cuanto termina el cleanup, aunque la acción haya ignorado `signal`. El código posterior a `execute()` se sigue ejecutando; llama a `process.exit(code)` después de `execute()` si necesitas salir con un código de estado en lugar de con la señal.
 
 Consulta [`execute()`](/es/docs/api/crust#executeapp-options) para obtener más información sobre las señales del llamador y las señales repetidas.
 

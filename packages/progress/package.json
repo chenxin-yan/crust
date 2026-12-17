@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/progress",
-	"version": "0.4.1",
+	"version": "0.4.2",
 	"description": "Spinners and determinate progress indicators for terminal tasks",
 	"type": "module",
 	"sideEffects": false,

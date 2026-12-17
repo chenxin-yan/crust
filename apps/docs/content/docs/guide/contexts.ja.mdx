@@ -109,7 +109,7 @@ Crust はセットアップが完了するのを待ってからクリーンア�
 
 ## Context が所有するフラグ [#flags-owned-by-a-context]
 
-フラグが特定のコマンドではなく依存関係を設定するものである場合は、Context の `.flags()` で宣言します。
+フラグ定義を複数のコマンドで再利用するには、同じレコードまたは `defineFlag()` の値を各コマンドの `.flags()` に渡します。フラグが共有の依存関係を設定するものである場合は、代わりに Context で宣言します。コンシューマーが受け取る値は、その `.setup()` コールバックで定義します。
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
   ../../../examples/guide/contexts-flags.ts

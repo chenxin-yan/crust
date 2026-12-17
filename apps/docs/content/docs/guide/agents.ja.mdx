@@ -167,9 +167,9 @@ Next steps:
 
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
-- フラグから渡した `initial` は、そのフラグが指定されていれば、ターミナルの種類を問わずプロンプトをスキップします。
-- 明示的に `default` を指定すると、TTY がない場合は質問せずにその値が返されます。なお、`password()` には `default` がありません。
-- どちらも指定されていないプロンプトは、TTY がない環境では [`NonInteractiveError`](/ja/docs/modules/prompts#non-interactive-environments) で reject されます。そのため、コマンドは応答待ちで止まることなく失敗します:
+- `--name` は `initial` に値を渡します。これによりプロンプトはスキップされますが、検証は通常どおり実行されます。
+- プロンプトの `default` は、人間に対してのみ `demo` を候補として提示します。`--name` が指定されておらず TTY もない場合、プロンプトは [`NonInteractiveError`](/ja/docs/modules/prompts#non-interactive-environments) で reject されます。
+- `--region` フラグのデフォルト値は、TTY がない場合でも適用されます:
 
 ```sh
 $ my-cli init < /dev/null
@@ -209,5 +209,5 @@ HTTP API をバックエンドとする CLI では、[`crustjs/openapi`](/ja/doc
 - 長時間実行されるコマンドではイベントを yield し、非同期処理には `signal` を渡して、キャンセル時にすばやくクリーンアップされるようにします。
 - プレビュー可能なコマンドでは `--dry-run` をサポートし、破壊的な操作はプレビューの後に [`confirmation()`](/ja/docs/modules/extensions/confirmation) で保護します。
 - 対処方法がわかるエラーメッセージを書き、[`nextSteps()`](/ja/docs/modules/extensions/next-steps) で復旧用のコマンドを添えます。
-- すべてのプロンプトに、フラグ (`initial`) または `default` で回答できるようにします。
+- すべてのプロンプトに、フラグ (`initial`) で回答できるようにします。
 - 必要に応じて [MCP](#mcp)、[スキル](#skills)、または [`api` コマンド](#the-api-command) を追加します。エージェントに無人で実行させるべきでないコマンドには [`mcp: false`](/ja/docs/modules/mcp#the-mcp-key) を設定し、シークレットはツールの引数ではなく `env` バインディング経由で渡します。

@@ -125,7 +125,7 @@ const copy = new Crust("copy").args(
 );
 ```
 
-TypeScript は、すべての呼び出しにわたって、名前が一意であること、カスタムの `parse` 関数が同期関数であること、必須の引数が省略可能な引数の後に来ないこと、そして可変長にできるのは最後の引数だけ (または最後の `variadic: "afterDoubleDash"` の引数の直前にある `variadic: true` の引数のみ) であることをチェックします。詳しくは [`ArgDef`](/ja/docs/api/types#argdef) を参照してください。スキーマを使う引数は生の文字列を受け取ります (可変長の場合は `string[]`、指定されていない場合は `undefined`) 。型変換、デフォルト値、必須かどうか、バリデーションはスキーマ側が担うため、`type`、`default`、`required`、`choices`、`parse` を併せて指定することはできません。
+TypeScript は、すべての呼び出しにわたって、名前が一意であること、カスタムの `parse` 関数が同期関数であること、そして引数が[順序のルール](/ja/docs/api/types#argdef)に従っていることをチェックします。スキーマを使う引数は[生の入力](/ja/docs/guide/values-and-validation#what-the-schema-receives)を受け取ります。型変換、デフォルト値、必須かどうか、検証はスキーマ側が担うため、`type`、`default`、`required`、`choices`、`parse` を併せて指定することはできません。
 
 ## `.flags(flags)` [#flagsflags]
 
@@ -217,7 +217,7 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 - Extension は、`.extend()` の前後どちらで追加されたコマンドかにかかわらず、すべてのコマンドに適用されます。Extension のコマンドは、追加された定義と同様に、初回使用時に構築されます。
 - Extension が提供する Context は、すべてのコマンドで利用できます。ルートの `.provide()` と、Extension が提供する同名の Context とでは、型推論のとおり後から呼び出したほうが優先されます。コマンド自身の `.provide()` は常に優先されます。
 - それらの Context が所有するフラグは、ルート、そのインラインの `.command()` の子、およびその Context または Extension を `.use()` するコマンドによって、コマンド自身のフラグより先に解析されます。Extension のフックが `.use()` する Context のフラグは、すべてのコマンドで解析されます。
-- 再帰的な Extension フラグ (デフォルト) は、各コマンドの構築時にそのコマンドへ登録されます。`recursive: false` のフラグはルートにのみ登録されるため、衝突しうるのはルートのフラグだけです。
+- Extension の `.flags()` は、フラグをルートにのみ登録します。Extension の `.globalFlags()` は、ルートを含むすべてのコマンドにフラグを登録します。コマンドはグローバルフラグをオーバーライドできません。
 
 ## `.result(schema)` [#resultschema]
 
@@ -253,9 +253,9 @@ const report = new Crust("report")
 
 ## `.action(action)` [#actionaction]
 
-Command Actionを定義します。アクションは検証の後に実行されますが、Extensionのフラグハンドラーが処理を引き継いだ場合は実行されません ([呼び出し順序](#invocation-order)を参照) 。アクションの戻り値をawaitした値が、型付きの`run()`呼び出しの`result`になります。ただし、[`.result()`](#resultschema)で宣言されている場合はそちらが優先されます。後から`.action()`を呼び出すと、アクションとその結果の型の両方が置き換わります。
+Command Actionを定義します。actionは検証の後に実行されますが、Extensionのフラグハンドラーが処理を引き継いだ場合は実行されません ([呼び出し順序](#invocation-order)を参照) 。actionの戻り値をawaitした値が、型付きの`run()`呼び出しの`result`になります。ただし、[`.result()`](#resultschema)で宣言されている場合はそちらが優先されます。後から`.action()`を呼び出すと、actionとその結果の型の両方が置き換わります。
 
-`async function*`のアクションは[イベントをストリーミング](/ja/docs/guide/commands#stream-events)します。yieldされた各値は、選択された[レンダラーの`event`](/ja/docs/api/types#renderer)と呼び出し元の`onEvent`オプションにリアルタイムで渡されると同時に、実行結果の`events`に収集されます。`return`した値が結果になります。Crustがイベントを出力することはありません。Promiseを返すアクションはストリーミングを行いません。たとえば`async () => watch()`の場合、ジェネレーターそのものが結果となり、中身が消費されることはありません。ジェネレーターを転送するには`return yield* watch();`と記述してください。
+`async function*`のactionは[イベントをストリーミング](/ja/docs/guide/commands#stream-events)します。yieldされた各値は、選択された[レンダラーの`event`](/ja/docs/api/types#renderer)と呼び出し元の`onEvent`オプションにリアルタイムで渡されると同時に、`run()`と`runCommand()`によって実行結果の`events`に収集されます。ジェネレーターが`return`した値が結果になります。Crustがイベントを出力することはありません。Promiseを返すactionはストリーミングを行いません。たとえば`async () => watch()`の場合、ジェネレーターそのものが結果となり、中身が消費されることはありません。ジェネレーターを転送するには`return yield* watch();`と記述してください。
 
 ```ts
 const greet = new Crust("greet")
@@ -263,7 +263,7 @@ const greet = new Crust("greet")
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
 
-アクションは、型付けされた `args` と `flags`、遅延評価される `ctx` バッグ、キャンセル用の `signal`、解決済みの `command` と `rootCommand` のスナップショット、`stdin`、そして `stdout` / `stderr` を受け取ります。アクションは `stdout` / `stderr` を使って出力します。`stdout(text)` は1行を書き込み、`stdout.write(chunk)` はテキストやバイトをそのまま書き込みます。また、`isTTY` と `columns` はストリームの状態を表します ([ターミナル I/O](/ja/docs/guide/terminal-io) を参照) 。`runCommand(context, path, input?, options?)` は、[`run()`](#runapp-path-input-options) と同じようにアプリ内の別のコマンドを実行します。この実行は新しい呼び出しとして扱われ、現在の呼び出しがキャンセルされると一緒にキャンセルされます。詳しくは [`CrustCommandContext`](/ja/docs/api/types#crustcommandcontexta-f-ctx) を参照してください。
+actionは、型付けされた `args` と `flags`、遅延評価される `ctx` バッグ、キャンセル用の `signal`、解決済みの `command` と `rootCommand` のスナップショット、`stdin`、そして `stdout` / `stderr` を受け取ります。actionは `stdout` / `stderr` を使って出力します。`stdout(text)` は1行を書き込み、`stdout.write(chunk)` はテキストやバイトをそのまま書き込みます。また、`isTTY` と `columns` はストリームの状態を表します ([ターミナル I/O](/ja/docs/guide/terminal-io) を参照) 。`runCommand(context, path, input?, options?)` は、[`run()`](#runapp-path-input-options) と同じようにアプリ内の別のコマンドを実行します。この実行は新しい呼び出しとして扱われ、現在の呼び出しがキャンセルされると一緒にキャンセルされます。詳しくは [`CrustCommandContext`](/ja/docs/api/types#crustcommandcontexta-f-ctx) を参照してください。
 
 `signal` は `fetch`、タイマー、子プロセスに渡してください。いつ中断されるのか、また終了パスがどのように決まるのかについては、[キャンセル](/ja/docs/api/errors#cancellation) を参照してください。
 
@@ -325,9 +325,9 @@ const app = new Crust("my-cli")
   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-- グループが変えるのはドキュメントだけで、ルーティング、パース、型には一切影響しません。スナップショットでは [`CommandSnapshot.groups`](/ja/docs/api/types#commandsnapshot) に記録されます。
+- グループが変えるのはドキュメントだけで、ルーティング、解析、型には一切影響しません。スナップショットでは [`CommandSnapshot.groups`](/ja/docs/api/types#commandsnapshot) に記録されます。
 - ブロックはネストできません。同じタイトルのグループが2つある場合は、最初のグループの位置に1つのグループとしてまとめて表示されます。
-- グループ化できるのはコマンド自身のフラグだけです。Context フラグと再帰的な Extension フラグは「Global options」の下に、ルート専用の Extension フラグ (`--version`) はルートの「Options」の下に表示されます。
+- グループ化できるのはコマンド自身のフラグだけです。Context フラグとグローバルな Extension フラグは「Global options」の下に、ルート専用の Extension フラグ (`--version`) はルートの「Options」の下に表示されます。
 - ヘルプでの表示順については、[ヘルプでコマンドとフラグをグループ化する](/ja/docs/guide/commands#group-commands-and-flags-in-help)を参照してください。
 
 ## `snapshot(app)` [#snapshotapp]
@@ -350,13 +350,13 @@ const root = await snapshot(app);
   ../../../examples/api/crust.ts#run
 </include>
 
-エディターでは、コマンド名、引数名とフラグ名、アクションの結果型が補完されます。入力のルールは次のとおりです。
+エディターでは、コマンド名、引数名とフラグ名、actionの結果型が補完されます。入力のルールは次のとおりです。
 
-- 値は argv を生成せずに定義へ直接バインドされ、その後パーサー、スキーマ、Context、アクションへと渡されます。カスタムパーサーやスキーマには、これまでどおり生の入力(通常は文字列)が渡されます。
-- 指定する位置引数は先頭から連続している必要があります。`undefined` は省略を意味します。可変長引数や `multiple` フラグに空配列を渡すと、空のリストを指定したものとみなされます。この場合、デフォルト値や環境変数は適用されず、必須の場合は argv で `--tags ""` を渡したときと同様に `Missing required argument` または `Missing required flag` で失敗します。
+- 値は argv を生成せずに定義へ直接バインドされ、その後パーサー、スキーマ、Context、actionへと渡されます。カスタムパーサーやスキーマには、これまでどおり生の入力(通常は文字列)が渡されます。
+- 指定する位置引数は先頭から連続している必要があります。ただし、`"afterDoubleDash"` 引数はそれとは関係なく指定できます。`undefined` は省略を意味します。可変長引数や `multiple` フラグに空配列を渡すと、空のリストを指定したものとみなされます。この場合、デフォルト値や環境変数は適用されず、必須の場合は argv で `--tags ""` を渡したときと同様に `Missing required argument` または `Missing required flag` で失敗します。
 - 入力で省略されたフラグは、まず `env` 変数、次にデフォルト値にフォールバックします。値を指定した場合は常にそちらが優先されます。変数は `process.env` から取得されるため、`run()` はターミナルと同じように解決されます。テストの結果が呼び出し元のシェルに左右されないよう、呼び出しを [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) でラップしてください。環境変数の値が不正な場合は argv と同様に失敗し、変数名は示されますが値は示されません。TypeScript では、`env` バインディングを持つ `required` フラグを入力で省略できます。
-- TypeScript は、入力、`args`、`flags` の共用体の各分岐も含め、未知の引数キー、フラグキー、トップレベルキーを拒否します。`undefined` に設定されたキーは省略とみなされます。実行時には、未知の引数キーやフラグキーがあると、アクションの実行前に失敗の結果が返されます。
-- コマンドはパスのみで選択されます。未知のパスセグメントがある場合は、最も近い親にアクションがあっても `COMMAND_NOT_FOUND` の失敗が返されます。
+- TypeScript は、入力、`args`、`flags` の共用体の各分岐も含め、未知の引数キー、フラグキー、トップレベルキーを拒否します。`undefined` に設定されたキーは省略とみなされます。実行時には、未知の引数キーやフラグキーがあると、actionの実行前に失敗の結果が返されます。
+- コマンドはパスのみで選択されます。未知のパスセグメントがある場合は、最も近い親にactionがあっても `COMMAND_NOT_FOUND` の失敗が返されます。
 - パスや入力が真に動的な場合は `AnyCrust` ビューを使用してください。どのコマンドもイベントをストリームする可能性があるため、結果は `RunOutcome<unknown, readonly unknown[] | undefined>` に解決されます。
 
 `run()` はクリーンアップ後に [`RunOutcome`](/ja/docs/api/types#runoutcomeresult-events) に解決されます。これには、キャプチャされた出力、`execute()` で実行した場合の終了時の `exitCode`、そして `completed`、`handled`、`failed` のいずれかのステータスが含まれます。
@@ -364,11 +364,11 @@ const root = await snapshot(app);
 - `run()` はエラーの表示、`onError` の呼び出し、`process.exitCode` の変更を一切行いません。即時のオーサリングチェックはビルダー呼び出し時に例外をスローし、`run()` 中に検出された遅延定義エラーは `failed` の結果になります。
 - キャプチャされる出力は、書き込まれた内容を UTF-8 でデコードしたものそのままです。`stdout("a")` の後に `stdout("b")` を呼ぶと `"a\nb\n"` がキャプチャされます。`stdout` と `stderr` は別々にキャプチャされるため、両者の相対的な順序は保持されません。どちらもターミナルではなく、`isTTY` は `false`、`columns` は `undefined` です。
 - `@crustjs/prompts` と `@crustjs/progress` のデフォルト出力は `stderr` にキャプチャされます。`console` や `process` への直接の書き込み、サブプロセス、ファイルはキャプチャされません。
-- `options.stdout` / `options.stderr` にも、各書き込みが行われた時点でそのままリアルタイムに渡されます。`stdout(text)` は `text` と改行として、バイト列は `Uint8Array` として届きます。`options.onEvent` は、非同期ジェネレーターのアクションが yield する各イベントをリアルタイムに受け取ります。型は結果の `events` と同じで、Promise を返すとアクションはその完了を待ちます。`options.signal` で呼び出しをキャンセルできます。`options.provide` には、`.of()` のテストダブルなどの Context インスタンスを渡します。これらは、提供されている場所(ルート、Extension、コマンド)に関係なく、この呼び出しに限り同名の Context を置き換えます: `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`。置き換えるインスタンスは、同じファクトリの `.of()` ダブルと同様に、置き換え対象の Context と同じフラグを持つ必要があります。そうでない場合は `DEFINITION` エラーになります。どこにも提供されていない名前のインスタンスもランタイムリゾルバーには追加されます(そのため実行時に `ctx` から参照可能です)が、そのインスタンスが持つフラグは登録されません。`run()` が `SIGINT` や `SIGTERM` のハンドラーをインストールすることはありません。
-- `options.stdin` には、アクションが `stdin` から読み取るテキストまたはバイト列を渡します: `run(app, ["sort"], {}, { stdin: "b\na\n" })`。指定しない場合 `stdin` は空になるため、読み取りはプロセスの stdin を待たずに入力なしとして解決されます。いずれの場合も `stdin.isTTY` は `false` です。
+- `options.stdout` / `options.stderr` にも、各書き込みが行われた時点でそのままリアルタイムに渡されます。`stdout(text)` は `text` と改行として、バイト列は `Uint8Array` として届きます。`options.onEvent` は、非同期ジェネレーターのactionが yield する各イベントをリアルタイムに受け取ります。型は結果の `events` と同じで、Promise を返すとactionはその完了を待ちます。`options.signal` で呼び出しをキャンセルできます。`options.provide` には、`.of()` のテストダブルなどの Context インスタンスを渡します。これらは、提供されている場所(ルート、Extension、コマンド)に関係なく、この呼び出しに限り同名の Context を置き換えます: `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`。置き換えるインスタンスは、同じファクトリの `.of()` ダブルと同様に、置き換え対象の Context と同じフラグを持つ必要があります。そうでない場合は `DEFINITION` エラーになります。どこにも提供されていない名前のインスタンスもランタイムリゾルバーには追加されます(そのため実行時に `ctx` から参照可能です)が、そのインスタンスが持つフラグは登録されません。`run()` が `SIGINT` や `SIGTERM` のハンドラーをインストールすることはありません。
+- `options.stdin` には、actionが `stdin` から読み取るテキストまたはバイト列を渡します: `run(app, ["sort"], {}, { stdin: "b\na\n" })`。指定しない場合 `stdin` は空になるため、読み取りはプロセスの stdin を待たずに入力なしとして解決されます。いずれの場合も `stdin.isTTY` は `false` です。
 - 準備処理はビルダーごとにキャッシュされ、そのビルダーに対する以降の `run()`、`execute()`、`snapshot()` の呼び出しで共有されます。保留中のコマンドは必要に応じて実体化され、`snapshot()` はツリー全体を走査します。
 
-テストでターミナルとのやり取りを扱う場合は、`execute()` または [`runInteractive`](/ja/docs/modules/testing#runinteractiveapp-argv) を使用してください。
+テストでターミナルとの対話を扱う場合は、`execute()` または [`runInteractive`](/ja/docs/modules/testing#runinteractiveapp-argv) を使用してください。
 
 ## `at(app, path)` [#atapp-path]
 
@@ -388,13 +388,13 @@ const root = await snapshot(app);
   ../../../examples/api/crust.ts#execute
 </include>
 
-- 終了コードは、成功時は `0`(アクションが `exitCode(n)` でコードを設定した場合はそのコード)、失敗時は `1`(スローされた値が 0 以外の整数の `exitCode` を持つ場合はその値)です。`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、キャンセルの場合は `130` です(`SIGTERM` によるキャンセルでは `143`、stdout の読み手がいなくなった場合は `141`)。[終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照してください。
-- `execute()` は呼び出しの終了時に `process.exitCode` を一度だけ設定し、そこから終了コードを読み取ることはしません。アクションやフックが代入した値は上書きされます。
-- 失敗は一度だけレンダリングされます。まず Extension の `onError` フックを通り、その後、選択された[レンダラーの `error`](/ja/docs/api/types#renderer)、なければフックが返した関数、それもなければ Core のデフォルトのレンダリングが使われます。キャンセルは `onError` フックに渡されます。それを出力する関数を返すフックがなければ、中断自体は何もレンダリングされませんが、それに伴うクリーンアップの失敗は引き続きレンダリングされます。[伝播の境界](/ja/docs/api/errors#propagation-boundaries)を参照してください。
-- macOS と Linux では、デフォルトの stdout または stderr への書き込みは、それぞれファイルディスクリプタ 1 または 2 に同期的に行われます。そのため、アクションが直後に `process.exit()` を呼んでも出力は欠けずに届き、`process.stdout.write` にパッチを当ててもキャプチャされません。Windows では、デフォルトの出力は `process.stdout` / `process.stderr` を経由します。
-- macOS と Linux では、デフォルトの stdout への書き込みが失敗すると、`stdout(text)` と `stdout.write(chunk)` から例外がスローされます。読み手がいなくなると(`app | head -1`、`EPIPE`)、`cause` が `"SIGPIPE"` の `AbortError` をスローし、そのエラーで呼び出しの `signal` を中断します。キャンセルは `onError` フックに渡され(フックが処理しない場合はクリーンアップの失敗のみがレンダリングされ、中断はレンダリングされません)、アクションの動作にかかわらず終了コードは `141` になります。Node.js と Bun は `SIGPIPE` を無視するため、シグナルは再送出されません。`app > /dev/full` による `ENOSPC` などその他のエラーはそのままスローされ、終了コード `1` で実行が失敗します。デフォルトの stderr への書き込みの失敗は無視されます。
-- `options.io` は、テストなどでプロセスのストリームを置き換えます。`stdout` と `stderr` には、各書き込みを受け取り、`isTTY` と `columns` を報告できる [`OutputSink`](/ja/docs/api/types#outputsink) を渡します。`stdin` には、Node.js の readable ストリームなど、テキストまたはバイトの非同期イテラブルを渡します。アクションが最後まで読まなかったイテラブルは、`for await` ループを抜けたときと同様に、呼び出しの終了時にクローズされます(`return()` が呼ばれます)。Node.js の readable は開いたまま一時停止状態になります。クローズに失敗するとクリーンアップエラーが報告され、成功時の終了コードが `1` に変わります。キャンセル時は保留中のクローズを待ちません。省略したストリームはプロセスのものがそのまま使われます。注入された `stderr` は、デフォルトのプロンプトや進捗の出力も受け取りますが、プロンプトへの入力は提供しません。`io` が設定されている場合(`stdin` のみでも)、キャンセルのシグナルは終了コードを設定するだけで再送出されないため、プロセス内のホストは動作を続けます。これは、同期処理がイベントループをブロックしている間に受け取ったシグナルにも当てはまります。
-- `options.onEvent` は、非同期ジェネレーターのアクションが yield する各イベントをリアルタイムで受け取ります。`onEvent` が Promise を返した場合、アクションはその完了を待ちます。イベントが出力されることはありません。
+- 終了コードは、成功時は `0`(actionが `exitCode(n)` で明示的にコードを設定した場合はそのコード、または [`onResult`](/ja/docs/api/types#resultdecision) によるデフォルトのコード)、失敗時は `1`(スローされた値が `1` から `255` までの整数の `exitCode` を持つ場合はその値)です。`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、キャンセルの場合は `130` です(`SIGTERM` によるキャンセルでは `143`、stdout の読み手がいなくなった場合は `141`)。[終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照してください。
+- `execute()` は呼び出しの終了時に `process.exitCode` を一度だけ設定し、そこから終了コードを読み取ることはしません。actionやフックが代入した値は上書きされます。
+- 失敗は一度だけレンダリングされます。まず Extension の `onError` フックを通り、その後、選択された[レンダラーの `error`](/ja/docs/api/types#renderer)、なければフックが返した関数、それもなければ Core のデフォルトのレンダリングが使われます。[キャンセル](/ja/docs/api/errors#cancellation)の場合は `onError` とレンダラーの `error` のどちらもスキップされ、クリーンアップの失敗のみがレンダリングされます。[伝播の境界](/ja/docs/api/errors#propagation-boundaries)を参照してください。
+- macOS と Linux では、デフォルトの stdout または stderr への書き込みは、それぞれファイルディスクリプタ 1 または 2 に同期的に行われます。そのため、actionが直後に `process.exit()` を呼んでも出力は欠けずに届き、`process.stdout.write` にパッチを当ててもキャプチャされません。Windows では、デフォルトの出力は `process.stdout` / `process.stderr` を経由します。
+- macOS と Linux では、デフォルトの stdout への書き込みが失敗すると、`stdout(text)` と `stdout.write(chunk)` から例外がスローされます。読み手がいなくなると(`app | head -1`、`EPIPE`)、`cause` が `"SIGPIPE"` の `AbortError` をスローし、そのエラーで呼び出しの `signal` を中断します。actionの動作にかかわらず終了コードは `141` になります。Node.js と Bun は `SIGPIPE` を無視するため、シグナルは再送出されません。`app > /dev/full` による `ENOSPC` などその他のエラーはそのままスローされ、終了コード `1` で実行が失敗します。デフォルトの stderr への書き込みの失敗は無視されます。
+- `options.io` は、テストなどでプロセスのストリームを置き換えます。`stdout` と `stderr` には、各書き込みを受け取り、`isTTY` と `columns` を報告できる [`OutputSink`](/ja/docs/api/types#outputsink) を渡します。`stdin` には、Node.js の readable ストリームなど、テキストまたはバイトの非同期イテラブルを渡します。actionが最後まで読まなかったイテラブルは、`for await` ループを抜けたときと同様に、呼び出しの終了時にクローズされます(`return()` が呼ばれます)。Node.js の readable は開いたまま一時停止状態になります。クローズに失敗するとクリーンアップエラーが報告され、成功時の終了コードが `1` に変わります。キャンセル時は保留中のクローズを待ちません。省略したストリームはプロセスのものがそのまま使われます。注入された `stderr` は、デフォルトのプロンプトや進捗の出力も受け取りますが、プロンプトへの入力は提供しません。`io` が設定されている場合(`stdin` のみでも)、キャンセルのシグナルは終了コードを設定するだけで再送出されないため、プロセス内のホストは動作を続けます。これは、同期処理がイベントループをブロックしている間に受け取ったシグナルにも当てはまります。
+- `options.onEvent` は、非同期ジェネレーターのactionが yield する各イベントをリアルタイムで受け取ります。`onEvent` が Promise を返した場合、actionはその完了を待ちます。イベントが出力されることはありません。
 - `options.provide` は、この呼び出しに限りアプリの同名の Context を置き換えます。`run()` と同じフラグ照合チェックが行われます。
 
 Ctrl-C(`SIGINT`)と `SIGTERM` は、`AbortError`(`cause: "SIGINT"` または `"SIGTERM"`)で呼び出しの `signal` を中断します。`postRun` フックと Context のクリーンアップが完了すると、`execute()` は `130`(`SIGINT`)または `143`(`SIGTERM`)で解決され、Core は終了時にシグナルを再送出します(Windows の場合、`options.io` を使用している場合、または別のシグナルリスナーが登録されている場合を除く)。最初のシグナルの後に 2 回目のシグナルを受け取ると、別のリスナーがそのシグナルを処理していない限り、即座に終了します。[キャンセル](/ja/docs/api/errors#cancellation)を参照してください。
@@ -406,13 +406,13 @@ Ctrl-C(`SIGINT`)と `SIGTERM` は、`AbortError`(`cause: "SIGINT"` または `"S
 1. アプリケーションを準備します。Extensions、フラグ、セクションを適用し、保留中のコマンドは必要になるまで遅延させます。
 2. コマンドパスをルーティングし、必要に応じて保留中のコマンドを実体化します。
 3. argv をパースする (`execute()`) か、構造化入力をバインドします (`run()`) 。
-4. Extension の `setup` フックを登録順に実行し、続いてアクションと Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。
-5. Extension ハンドラーを持つフラグをユーザーが渡した場合は、選択されたハンドラーを実行し (eager ハンドラーが優先され、次に最初に指定されたフラグ) 、`handled` の結果で呼び出しを終了します。それ以外の場合で、ルーティングされたコマンドに Command Action がないときは、次のようになります。`noAction` フックまたはサブコマンドがあれば手順 7 と 8 を実行し (サブコマンドを持つコマンドで、`execute()` がそのパス以降に何も受け取らなかった場合はスキップ) 、その後 `noAction` を実行して `handled` として終了します。`noAction` フックがなければ `Missing command. Available: …` (`VALIDATION`) で失敗します。`noAction` を持たない、アクションのないリーフコマンドは手順 6 をスキップして手順 7 と 8 を実行し、`undefined` を [`.result()`](#resultschema) (存在する場合) で検証したうえで、`{ status: "completed", result }` で完了します。
+4. Extension の `setup` フックを登録順に実行し、続いてactionと Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。
+5. Extension ハンドラーを持つフラグをユーザーが渡した場合は、選択されたハンドラーを実行し (eager ハンドラーが優先され、次に最初に指定されたフラグ) 、`handled` の結果で呼び出しを終了します。それ以外の場合で、ルーティングされたコマンドに Command Action がないときは、次のようになります。`noAction` フックまたはサブコマンドがあれば手順 7 と 8 を実行し (サブコマンドを持つコマンドで、`execute()` がそのパス以降に何も受け取らなかった場合はスキップ) 、その後 `noAction` を実行して `handled` として終了します。`noAction` フックがなければ `Missing command. Available: …` (`VALIDATION`) で失敗します。`noAction` を持たない、actionのないリーフコマンドは手順 6 をスキップして手順 7 と 8 を実行し、`undefined` を [`.result()`](#resultschema) (存在する場合) で検証したうえで、`{ status: "completed", result }` で完了します。
 6. Extension の `defaults` フックを登録順に実行し、実行時に省略された値のうちフックが提供したものをバインドします。次に `preRun` フックを登録順に実行し、続いて `preRun` フックが返した関数を実行します。これらは Command Action の前にのみ実行されます。
 7. 必須の値と位置引数の構造をチェックします。
 8. Standard Schema を適用し、検出された問題を集約します。
 9. Context は、最初に取得された時点で構築します。
-10. Command Action を実行し、検証を行う [`.result()`](#resultschema) スキーマがあればその結果を検証して、レンダラーの `result` に渡します。レンダラーに `result` がない場合は、設定されていればコマンドの[出力関数](#printprinter)に渡します。非同期ジェネレーターのアクションは、まず `return` まで実行されます。Core は最初のイベントの前にレンダラーの `stream` を呼び出し、その後、yield された各イベントをレンダラーの `event`、続いて `options.onEvent` に渡してから処理を再開します。
+10. Command Action を実行し、検証を行う [`.result()`](#resultschema) スキーマがあればその結果を検証します。次に、結果を登録順に [`onResult` フック](/ja/docs/guide/extensions#handle-command-results)に渡し、いずれかのフックが判定を返した時点で止めます。結果はレンダラーの `result` で表示し、それがなければコマンドの[出力関数](#printprinter)、それもなければ判定の `print` (存在する場合) で表示します。非同期ジェネレーターのactionは、まず `return` まで実行されます。Core は最初のイベントの前にレンダラーの `stream` を呼び出し、その後、yield された各イベントをレンダラーの `event`、続いて `options.onEvent` に渡してから処理を再開します。
 11. Extension の `postRun` フックを、結果を渡して登録の逆順で実行します。
 12. Extension のセットアップで遅延されたものも含め、遅延されたクリーンアップを実行し、Context を登録の逆順で破棄します。
 

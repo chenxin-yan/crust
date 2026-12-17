@@ -1,5 +1,13 @@
 # @crustjs/auth
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`c992082`](https://github.com/chenxin-yan/crust/commit/c9920823b7521a88313de27a8cb5409c9ba98085)]:
+  - @crustjs/utils@0.6.0
+  - @crustjs/store@0.8.1
+
 ## 0.2.1
 
 ### Patch Changes

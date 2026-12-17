@@ -92,11 +92,11 @@ Las herramientas de documentación (ayuda, páginas man, skills, `--llms`, MCP) 
 
 ### Qué recibe el esquema [#what-the-schema-receives]
 
-- Los **argumentos** omiten `type` y reciben `string | undefined`, o `string[]` cuando son `variadic` (los argumentos variádicos omitidos reciben `[]`).
+- Los **argumentos** omiten `type` y reciben una cadena o, en el caso de un argumento variádico, un array de cadenas. Los escalares omitidos y los argumentos `"afterDoubleDash"` reciben `undefined`. Un `--` solo proporciona `[]` a `"afterDoubleDash"`. Los demás modos variádicos reciben `[]` si se omiten.
 - Los **flags** mantienen `type: "string"` o `type: "boolean"` para que el analizador sepa si le sigue un token de valor, y reciben `string | undefined` o `boolean | undefined` (o un array / `undefined` con `multiple: true`).
 - Los **flags con `type: "json"`** analizan un token de valor como JSON (sin `multiple`) y pasan al esquema el valor JSON analizado, o `undefined` si se omiten. Los valores que provienen de `env` y de la entrada estructurada de `run()` llegan con las mismas formas.
 
-TypeScript comprueba que el tipo de entrada del esquema acepte lo que proporciona el analizador. Por eso, para un flag de tipo string, usa `z.coerce.number()` en lugar de `z.number()`, y para un flag `json`, usa tipos compatibles con JSON en lugar de `z.date()`. Consulta [`ArgDef`](/es/docs/api/types#argdef) y [`FlagDef`](/es/docs/api/types#flagdef) para ver los contratos completos.
+TypeScript comprueba que el tipo de entrada del esquema acepte lo que proporciona el analizador. Por eso, para un flag de tipo cadena, usa `z.coerce.number()` en lugar de `z.number()`, y para un flag `json`, usa tipos compatibles con JSON en lugar de `z.date()`. Consulta [`ArgDef`](/es/docs/api/types#argdef) y [`FlagDef`](/es/docs/api/types#flagdef) para ver los contratos completos.
 
 ## Qué se comprueba y cuándo [#what-gets-checked-and-when]
 
@@ -104,7 +104,7 @@ TypeScript comprueba que el tipo de entrada del esquema acepte lo que proporcion
 
 TypeScript rechaza un `parse` asíncrono, un `type` en un argumento con esquema y cualquier esquema cuyo tipo de entrada no coincida con el valor que proporciona el analizador; consulta [`.args()`](/es/docs/api/crust#argsdefs) y [`.flags()`](/es/docs/api/crust#flagsflags).
 
-TypeScript también infiere el valor que recibe la acción. Con `type` o `parse`, es el tipo convertido (`T | undefined`, salvo que se defina `required` o `default`, y un array si se usa `multiple` o `variadic`). Con un esquema, es el tipo de salida del esquema, que ya tiene en cuenta sus valores predeterminados y si es opcional.
+TypeScript también infiere el valor que recibe la acción. Con `type` o `parse`, es el tipo convertido, o un array de ese tipo si se usa `multiple` o `variadic`. Si no se define `required` ni `default`, el valor también puede ser `undefined`, salvo que `variadic` sea `true` o `"passthrough"`. Con un esquema, es el tipo de salida del esquema, que ya tiene en cuenta sus valores predeterminados y si es opcional.
 
 ### En tiempo de ejecución [#at-runtime]
 

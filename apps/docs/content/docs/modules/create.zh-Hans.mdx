@@ -93,7 +93,7 @@ await runSteps(
 );
 ```
 
-步骤按顺序运行，遇到第一个错误即停止。步骤命令失败时会抛出一个带有子进程 `exitCode` 的 `Error` (若因信号结束则为 `null`) ；若该错误从 Command Action 中抛出，此值将成为 CLI 的退出状态。若 `PATH` 中找不到包管理器或 `git`，则会抛出一个不带 `exitCode` 的普通 `Error`。`install` 和 `command` 子进程会输出到标准错误，以保持 stdout 干净 (例如供 `--json` 使用) 。相对路径形式的 `cwd` 基于当前工作目录解析，而 `command` 步骤的相对 `cwd` 则基于 `runSteps` 的 `cwd` 解析。在 Crust 命令中，请将 action 的 `stderr` 作为 `options.stderr` 传入，用于输出非致命警告。
+步骤按顺序运行，遇到第一个错误即停止。步骤命令失败时会抛出一个带有子进程 `exitCode` 的 `Error` (若因信号结束则为 `null`) ；当该值为 `1` 到 `255` 之间的整数时，它将设置 [CLI 的退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。若 `PATH` 中找不到包管理器或 `git`，则会抛出一个不带 `exitCode` 的普通 `Error`。`install` 和 `command` 子进程会输出到标准错误，以保持 stdout 干净 (例如供 `--json` 使用) 。相对路径形式的 `cwd` 基于当前工作目录解析，而 `command` 步骤的相对 `cwd` 则基于 `runSteps` 的 `cwd` 解析。在 Crust 命令中，请将 action 的 `stderr` 作为 `options.stderr` 传入，用于输出非致命警告。
 
 `options.signal` 默认为环境终端信号 (在 Crust 命令中即为本次调用的 `signal`) 。中止时，`install`、`git-init` 和 `command` 步骤会终止各自的子进程，以 `signal.reason` 拒绝，并跳过其余步骤 (`open-editor` 一旦启动便不再监听该信号) 。
 

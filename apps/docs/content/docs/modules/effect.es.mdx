@@ -41,8 +41,8 @@ Cada invocación de `handler()` ejecuta un programa de Effect, que recibe todas 
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Éxito                                   | La acción se resuelve con el valor                                                                                                                                    |
 | `Fail` con un error etiquetado de Crust | Se vuelve a lanzar el `CrustError` envuelto; Core lo muestra como si la acción lo hubiera lanzado                                                                     |
-| `Fail` con cualquier otro error         | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero distinto de cero)                                    |
-| `Die` (defecto)                         | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero distinto de cero)                                    |
+| `Fail` con cualquier otro error         | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero entre `1` y `255`)                                   |
+| `Die` (defecto)                         | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero entre `1` y `255`)                                   |
 | Interrupción                            | Se vuelve a lanzar un `AbortError`; Core termina con el código 130 (143 tras `SIGTERM`, 141 si stdout está cerrado) sin mostrar nada, igual que al cancelar un prompt |
 
 El programa y las construcciones de Layer se ejecutan con el `signal` de la invocación, de modo que la cancelación por parte del llamador, Ctrl-C o `SIGTERM` los interrumpen. La interrupción siempre se convierte en un `AbortError` (incluso con un motivo de cancelación personalizado), y los finalizadores de Layer se ejecutan igualmente.

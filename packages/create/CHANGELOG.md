@@ -1,5 +1,12 @@
 # @crustjs/create
 
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [[`c992082`](https://github.com/chenxin-yan/crust/commit/c9920823b7521a88313de27a8cb5409c9ba98085)]:
+  - @crustjs/utils@0.6.0
+
 ## 0.4.2
 
 ### Patch Changes

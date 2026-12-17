@@ -92,7 +92,7 @@ schema 定义不能同时设置 `parse`、`choices`、`default` 或 `required`�
 
 ### schema 接收的内容 [#what-the-schema-receives]
 
-- **参数 (Arguments)&#x20;**&#x20;省略 `type`，接收 `string | undefined`；若设置了 `variadic`，则接收 `string[]` (未传入的可变参数会收到 `[]`) 。
+- **参数 (Arguments)&#x20;**&#x20;省略 `type`，接收一个字符串；若为可变参数，则接收字符串数组。未传入的标量参数和 `"afterDoubleDash"` 参数会收到 `undefined`。单独的 `--` 会向 `"afterDoubleDash"` 传入 `[]`。其他可变参数模式在未传入时会收到 `[]`。
 - **flag** 保留 `type: "string"` 或 `type: "boolean"`，以便解析器判断其后是否跟有值标记，并接收 `string | undefined` 或 `boolean | undefined` (设置 `multiple: true` 时则接收数组或 `undefined`) 。
 - **`type: "json"` flag** 会将一个值标记解析为 JSON (不支持 `multiple`) ，并把解析后的 JSON 值传给 schema；未传入时则传入 `undefined`。来自 `env` 的值以及结构化的 `run()` 输入也会以相同的形式传入。
 
@@ -104,7 +104,7 @@ TypeScript 会检查 schema 的输入类型能否接受解析器提供的值。�
 
 TypeScript 会拒绝以下情况：异步的 `parse`、在 schema 参数上设置的 `type`，以及输入类型与解析器所提供的值不匹配的 schema；参见 [`.args()`](/zh-Hans/docs/api/crust#argsdefs) 和 [`.flags()`](/zh-Hans/docs/api/crust#flagsflags)。
 
-TypeScript 还会推断 action 接收到的值的类型。对于 `type` 或 `parse`，该类型为转换后的类型 (除非设置了 `required` 或 `default`，否则为 `T | undefined`；若设置了 `multiple` 或 `variadic`，则为数组) 。对于 schema，该类型为 schema 的输出类型，其中已体现了 schema 的默认值和可选性。
+TypeScript 还会推断 action 接收到的值的类型。对于 `type` 或 `parse`，该类型为转换后的类型；若设置了 `multiple` 或 `variadic`，则为该类型的数组。如果未设置 `required` 或 `default`，该值还可能为 `undefined`，除非 `variadic` 为 `true` 或 `"passthrough"`。对于 schema，该类型为 schema 的输出类型，其中已体现了 schema 的默认值和可选性。
 
 ### 运行时 [#at-runtime]
 

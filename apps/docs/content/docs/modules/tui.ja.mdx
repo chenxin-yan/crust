@@ -31,7 +31,7 @@ npm install @opentui/react react
 
 `mount` は OpenTUI のレンダラーを受け取り、非同期関数にすることもできます。`config` は OpenTUI の `CliRendererConfig` に `signal` を加えたものです。下記の[例](#solid)と[宣言](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)を参照してください。
 
-`runTui()` を使うには、設定された (またはプロセスの) stdin と stdout の両方が TTY である必要があります。そうでない場合は、レンダラーを作成する前に `NonInteractiveError` (`@crustjs/tui` からエクスポート) をスローします。このエラーは `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"`、または `error.code === "NON_INTERACTIVE"` ([`--json`](/ja/docs/modules/extensions/json#behavior) と MCP が出力する値) で判定できます。
+`runTui()` を使うには、設定された (またはプロセスの) stdin と stdout の両方が TTY である必要があります。また、`--json` やプログラムからの `run()` など、`interactive: false` のターミナルスコープでは、TTY ストリームであってもマウントできません。いずれの場合も、レンダラーを作成する前に `NonInteractiveError` (`@crustjs/tui` からエクスポート) をスローします。このエラーは `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"`、または `error.code === "NON_INTERACTIVE"` ([`--json`](/ja/docs/modules/extensions/json#behavior) と MCP が出力する値) で判定できます。
 
 レンダラーのデフォルト値は `screenMode: "alternate-screen"`、`consoleMode: "disabled"`、`exitOnCtrlC: true` ですが、明示的に指定した設定値が優先されます。終了するには `renderer.destroy()` を呼び出します (Solid/React では `useRenderer()` 経由) 。`runTui()` はレンダラーが破棄されてターミナルが復元された後に解決されるため、コマンドはその直後から stdout に書き込めます。マウント時や出力ストリームでエラーが発生した場合は、レンダラーが破棄され、Promise が reject されます。
 

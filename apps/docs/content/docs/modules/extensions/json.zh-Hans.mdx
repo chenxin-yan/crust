@@ -10,14 +10,21 @@ description: 以机器可读的 JSON 格式输出命令结果。
 </include>
 
 ```sh
-$ my-cli deploy --json
-Deploying...                                  # stderr
-{"id":"dep_42","url":"https://example.com"}   # stdout
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` 会添加一个递归生效的布尔型 `--json` 标志。不使用该标志时，行为不会有任何变化。它还会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输出”章节，这样阅读 CLI 文档的智能体就能知道 `--json` 会输出什么内容。
+`json()` 会添加一个全局的布尔值 `--json` 标志。不使用该标志时，`my-cli deploy` 会在交互式终端中询问要部署的服务。提问必须等到选定渲染器之后才能进行：即使没有使用该标志，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 在 `setup` 期间也为 false。
+
+`json()` 还会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输出”章节，这样阅读 CLI 文档的智能体就能知道 `--json` 会输出什么内容。
 
 ## 行为 [#behavior]
+
+使用 `--json` 时，即使在终端中，Crust 也绝不会发起询问。请提供所有必需的值，并为需要 `--yes` 的操作显式确认。此限制适用于 `@crustjs/prompts` 以及 `@crustjs/tui` 中的 [`runTui()`](/zh-Hans/docs/modules/tui)，不适用于子进程或无关的交互式提示库。
+
+- **在 action 之前：** `my-cli deploy --json` 会跳过声明式的提问。缺少必需的参数或标志会导致校验失败，退出码为 2，stderr 输出 JSON 错误，stdout 为空。
+- **在 action 内部：** 如果没有提供答案，诸如 `await input({ message: "Which service?" })` 这样的直接调用会以 `NonInteractiveError` 拒绝。若未被捕获，则以退出码 1 退出，错误码为 `NON_INTERACTIVE`。
 
 使用 `--json` 时，stdout 只输出 JSON：命令的结果，或者流式命令的 NDJSON。这样管道和文件始终能拿到干净的数据。
 

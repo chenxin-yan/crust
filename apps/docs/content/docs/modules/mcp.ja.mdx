@@ -93,7 +93,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 - 素の JSON (有限の数値、文字列、真偽値、`null`、配列、およびそれらからなるプレーンオブジェクト) である `completed` の結果は、`structuredContent` と、整形済みの生の JSON を含むテキストブロックとして返されます。値が `undefined` のオブジェクトプロパティは、`JSON.stringify` と同様に省略されます。`structuredContent` では、どのプロトコルリビジョンでも配列とプリミティブは `{ "result": value }` としてラップされます (テキストブロックには整形済みの生の JSON がそのまま入ります) 。
 - それ以外の `completed` の結果 (`undefined`、`Date`、`Map`、クラスインスタンス、`BigInt`、`NaN`、循環参照) と、すべての `handled` の結果では、キャプチャされた stdout がテキストとして返されます。
 - `failed` の結果では `isError` が設定されます。内容は、`CrustError` または識別子形式の文字列 `code` を持つエラーの場合は ([`--json`](/ja/docs/modules/extensions/json#behavior) の出力と同様に) `<code>: <message>`、その他のエラーの場合は `<name>: <message>` です。無効な URL や JSON データでない値など、`run()` の入力に変換できない引数も、同様に `PARSE` で失敗します。
-- アクション が 0 以外の `n` で [`exitCode(n)`](/ja/docs/guide/error-handling#exit-status) を呼び出した `completed` の結果でも `isError` が設定されます。この場合、上記のコンテンツは `structuredContent` も含めて変わりません。MCP 仕様ではこうしたビジネスロジック上の失敗をツール実行エラーとして扱うため、エージェント は呼び出しが成功しなかったことを把握できます。
+- [0 以外の終了コード](/ja/docs/guide/error-handling#exit-status)で終わった `completed` の結果でも `isError` が設定されます。この場合、上記のコンテンツは `structuredContent` も含めて変わりません。MCP 仕様ではこうしたビジネスロジック上の失敗をツール実行エラーとして扱うため、エージェント は呼び出しが成功しなかったことを把握できます。
 
 結果にかかわらず、キャプチャされた stderr が空でなければ、もう 1 つのテキストブロックとして後に続きます。これにより、警告や [`nextSteps()`](/ja/docs/modules/extensions/next-steps) の `Next steps:` ブロック (失敗時は復旧手順を含む) がクライアントに届きます。このブロックは `structuredContent` にも `isError` にも影響しません。
 
