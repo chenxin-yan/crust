@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { vi } from "vite-plus/test";
 
+import { execute } from "../src/command/execute-invocation.ts";
 import type { AnyCrust, BuildReport } from "../src/index.ts";
 import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "../src/tooling.ts";
 
@@ -30,7 +31,7 @@ export async function runBuildHooks(
 	});
 	try {
 		try {
-			await app.execute({
+			await execute(app, {
 				argv: [],
 				io: {
 					stderr: {

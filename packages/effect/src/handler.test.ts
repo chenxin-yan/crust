@@ -1,4 +1,4 @@
-import { run as runApp, Crust, CrustError, defineContext } from "crustjs";
+import { execute, run as runApp, Crust, CrustError, defineContext } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -415,7 +415,7 @@ describe("handler under execute()", () => {
 			// Direct execute() (captureExecute has no signal option) sets process.exitCode; restore it.
 			const previousExitCode = process.exitCode;
 			try {
-				const exitCode = app.execute({
+				const exitCode = execute(app, {
 					argv: [],
 					io: {
 						stdout: { write() {} },

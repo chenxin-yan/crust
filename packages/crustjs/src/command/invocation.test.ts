@@ -15,7 +15,8 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCommandDefinition, AnyCrust } from "./crust.ts";
-import { SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
+import { execute } from "./execute-invocation.ts";
+import { SNAPSHOT_PATH_ENV } from "./invocation.ts";
 import { run } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -62,7 +63,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			.add(here, here.as("copy"))
 			.command("inline", (command) => command.action(() => {}));
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		const sources: unknown = JSON.parse(
 			await readFile(join(dirname(path), "command-sources.json"), "utf8"),
@@ -88,7 +89,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 				actionRan = true;
 			});
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		expect(exitCalls).toEqual([0]);
 		expect(actionRan).toBe(false);
@@ -106,7 +107,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			.flags({ limit: { type: "number", ...extraValues({ quota: 1n }) } })
 			.action(() => {});
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls.join("\n")).toMatch(
 			/^The Command Snapshot cannot be written as JSON: .*BigInt.*\nA default, or a definition key an Extension owns, holds a value JSON cannot carry/s,
@@ -139,7 +140,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 				calls.push("action");
 			});
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		expect(calls).toEqual(["first", "second"]);
 		// The report lists exactly the written paths; core wrote them, not the hook.
@@ -160,7 +161,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			defineExtension("second").build(() => [{ path: "shared/config.json", content: "second" }]),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls).toHaveLength(1);
 		expect(errorCalls[0]).toMatch(/^Extension "second" build failed:/);
@@ -181,7 +182,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			]),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls).toHaveLength(1);
 		expect(errorCalls[0]).toMatch(/^Extension "second" build failed:/);
@@ -201,7 +202,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			]),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls).toHaveLength(1);
 		expect(errorCalls[0]).toMatch(/^Extension "only" build failed:/);
@@ -227,7 +228,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 				}),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		expect(seen).toHaveLength(2);
 		expect(seen[1]).toBe(seen[0]);
@@ -251,7 +252,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			defineExtension("second-hook").build(() => []),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(0) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		expect(recipeRuns).toBe(1);
 	});
@@ -264,7 +265,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 			}),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls).toEqual(['Extension "broken" build failed: disk full']);
 	});
@@ -287,7 +288,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 				]),
 		);
 
-		await expect(app.execute({ argv: [], io })).rejects.toThrow("process.exit(1) was called");
+		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(1) was called");
 
 		expect(errorCalls).toHaveLength(1);
 		expect(errorCalls[0]).toMatch(/^Extension "unsafe" build failed:/);
@@ -326,7 +327,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 		// An unknown flag fails before dispatch builds a context.
 		const originalExitCode = process.exitCode;
 		try {
-			expect(await app.execute({ argv: ["--nope"], io: { stderr: { write() {} } } })).toBe(2);
+			expect(await execute(app, { argv: ["--nope"], io: { stderr: { write() {} } } })).toBe(2);
 		} finally {
 			process.exitCode = originalExitCode ?? 0;
 		}
@@ -551,7 +552,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 
 		const originalExitCode = process.exitCode;
 		try {
-			await app.execute({ argv: ["nope"], io: { stderr: { write() {} } } });
+			await execute(app, { argv: ["nope"], io: { stderr: { write() {} } } });
 		} finally {
 			process.exitCode = originalExitCode ?? 0;
 		}
@@ -678,7 +679,7 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 async function executeCapturing(app: AnyCrust, argv: Array<string>) {
 	const stdout: Array<string> = [];
 	const stderr: Array<string> = [];
-	const exitCode = await app.execute({
+	const exitCode = await execute(app, {
 		argv,
 		io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
 	});
@@ -840,7 +841,7 @@ const stdoutClosed = () =>
 
 async function executeWithFailingStdout(app: AnyCrust, failure: () => Error) {
 	const stderr: Array<string> = [];
-	const exitCode = await app.execute({
+	const exitCode = await execute(app, {
 		argv: [],
 		io: {
 			stdout: {
@@ -998,7 +999,7 @@ describe("Invocation pipeline — streams", () => {
 			stdout(await stdin.text());
 			stderr.write("no newline");
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: {
 				stdin: Readable.from([Buffer.from("piped "), "input"]),
@@ -1023,7 +1024,7 @@ describe("Invocation pipeline — streams", () => {
 			stdout("line");
 			stderr("note");
 		});
-		await app.execute({ argv: [], io: { stdout: { write() {} }, stderr: { write() {} } } });
+		await execute(app, { argv: [], io: { stdout: { write() {} }, stderr: { write() {} } } });
 		expect(chunks).toEqual(["raw", "line\n", "note\n"]);
 	});
 
@@ -1066,7 +1067,7 @@ describe("Invocation pipeline — streams", () => {
 			.action(async ({ ctx }) => {
 				await ctx.probe;
 			});
-		await app.execute({
+		await execute(app, {
 			argv: [],
 			io: {
 				stdin: Object.assign(Readable.from([]), { isTTY: true }),
@@ -1087,7 +1088,7 @@ describe("Invocation pipeline — streams", () => {
 			stdout(await stdin.text());
 			stdout(`[${await stdin.text()}]`);
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: {
 				stdin: Readable.from(["a", "b", "c"]),
@@ -1115,7 +1116,7 @@ describe("Invocation pipeline — streams", () => {
 			}
 		});
 		const quiet = { stdout: { write() {} }, stderr: { write() {} } };
-		expect(await once.execute({ argv: [], io: { stdin: failsOnSecondPull(), ...quiet } })).toBe(0);
+		expect(await execute(once, { argv: [], io: { stdin: failsOnSecondPull(), ...quiet } })).toBe(0);
 		await new Promise((resolve) => {
 			setTimeout(resolve, 10);
 		});
@@ -1131,7 +1132,7 @@ describe("Invocation pipeline — streams", () => {
 		});
 		const text = new Crust("app").action(async ({ stdin, stdout }) => stdout(await stdin.text()));
 		for (const app of [read, text]) {
-			await app.execute({
+			await execute(app, {
 				argv: [],
 				io: { stdin: reusesItsBuffer(), stdout: lineSink(lines), stderr: { write() {} } },
 			});
@@ -1152,7 +1153,7 @@ describe("Invocation pipeline — streams", () => {
 				controller.enqueue("two");
 			},
 		});
-		expect(await readOne.execute({ argv: [], io: { stdin: web, ...quiet } })).toBe(0);
+		expect(await execute(readOne, { argv: [], io: { stdin: web, ...quiet } })).toBe(0);
 		expect(web.locked).toBe(false);
 
 		let cleanedUp = false;
@@ -1164,7 +1165,7 @@ describe("Invocation pipeline — streams", () => {
 				cleanedUp = true;
 			}
 		}
-		expect(await readOne.execute({ argv: [], io: { stdin: holdsAResource(), ...quiet } })).toBe(0);
+		expect(await execute(readOne, { argv: [], io: { stdin: holdsAResource(), ...quiet } })).toBe(0);
 		expect(cleanedUp).toBe(true);
 	});
 
@@ -1185,7 +1186,7 @@ describe("Invocation pipeline — streams", () => {
 			exitCode(status);
 		});
 		const io = { stdin: source, stderr: lineSink(errors) };
-		expect(await app.execute({ argv: [], io })).toBe(status || 1);
+		expect(await execute(app, { argv: [], io })).toBe(status || 1);
 		expect(errors).toEqual(["Cleanup failed: close failed"]);
 	});
 
@@ -1200,7 +1201,7 @@ describe("Invocation pipeline — streams", () => {
 			source.end();
 			await text;
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { stdin: source, stdout: { write() {} }, stderr: lineSink(errors) },
 		});
@@ -1219,7 +1220,7 @@ describe("Invocation pipeline — streams", () => {
 			setTimeout(() => source.destroy(), 10);
 			await text;
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { stdin: source, stdout: { write() {} }, stderr: lineSink(errors) },
 		});
@@ -1237,7 +1238,7 @@ describe("Invocation pipeline — streams", () => {
 				await stdin.text().catch((error: unknown) => stdout(messageOf(error)));
 			}
 		});
-		await app.execute({
+		await execute(app, {
 			argv: [],
 			io: {
 				stdin: Readable.from(["a", "b"]),
@@ -1264,7 +1265,7 @@ describe("Invocation pipeline — streams", () => {
 				controller.abort();
 			}
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { stdin: source, stdout: { write() {} }, stderr: { write() {} } },
 			signal: controller.signal,
@@ -1280,7 +1281,7 @@ describe("Invocation pipeline — streams", () => {
 			controller.abort();
 			await text;
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { stdin: neverSettles(), stdout: { write() {} }, stderr: { write() {} } },
 			signal: controller.signal,
@@ -1303,7 +1304,7 @@ describe("Invocation pipeline — streams", () => {
 			}
 			setTimeout(() => controller.abort(), 10);
 		});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { stdin: source, stdout: { write() {} }, stderr: { write() {} } },
 			signal: controller.signal,
@@ -1319,7 +1320,7 @@ describe("Invocation pipeline — streams", () => {
 		const app = new Crust("app").action((ctx) => {
 			signal = ctx.signal;
 		});
-		await app.execute({
+		await execute(app, {
 			argv: [],
 			io: { stdout: { write() {} }, stderr: { write() {} } },
 			signal: caller.signal,
@@ -1349,8 +1350,8 @@ describe("Invocation pipeline — inherited signal ignores", () => {
 			const probe = join(dir, "probe.ts");
 			await writeFile(
 				probe,
-				`import { Crust } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "index.ts")).href)};
-await new Crust("app").action(() => {}).execute({ argv: [] });
+				`import { Crust, execute } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "index.ts")).href)};
+await execute(new Crust("app").action(() => {}), { argv: [] });
 process.kill(process.pid, ${JSON.stringify(signal)});
 await new Promise((resolve) => setTimeout(resolve, 200));
 console.log("alive");`,
@@ -1392,7 +1393,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 			.action(() => {
 				argv[0] = "changed";
 			});
-		await app.execute({ argv, io });
+		await execute(app, { argv, io });
 		expect(seen).toEqual([["original"]]);
 	});
 
@@ -1421,7 +1422,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 				thrown.push(error);
 			}
 		});
-		await app.execute({ argv: [], io });
+		await execute(app, { argv: [], io });
 		expect(copies).toEqual([{}]);
 		expect(Object.getOwnPropertySymbols(copies[0])).toEqual([]);
 		expect(thrown).toEqual([expect.any(TypeError)]);
@@ -1439,8 +1440,8 @@ describe("Invocation pipeline — per-invocation state", () => {
 				}),
 			)
 			.action(({ ctx }) => void bags.push(ctx));
-		await app.execute({ argv: [], io });
-		await app.execute({ argv: [], io });
+		await execute(app, { argv: [], io });
+		await execute(app, { argv: [], io });
 		expect(frozenOnArrival).toEqual([false, false]);
 		expect(streams[0]).not.toBe(streams[1]);
 		// `ctx` can key a WeakMap of one run's state.
@@ -1457,15 +1458,15 @@ describe("Invocation pipeline — per-invocation state", () => {
 				// Refusing the write is one way to keep it out.
 			}
 		});
-		await app.execute({ argv: [], io });
-		await app.execute({ argv: [], io });
+		await execute(app, { argv: [], io });
+		await execute(app, { argv: [], io });
 		expect(seen).toEqual([false, false]);
 	});
 });
 
 const usageErrorOf = async (cli: AnyCrust, argv: Array<string>) => {
 	const stderr: Array<string> = [];
-	expect(await cli.execute({ argv, io: { stderr: lineSink(stderr) } })).toBe(2);
+	expect(await execute(cli, { argv, io: { stderr: lineSink(stderr) } })).toBe(2);
 	return stderr;
 };
 
@@ -1485,7 +1486,7 @@ describe("deprecation warnings", () => {
 
 	async function warnings(argv: Array<string>): Promise<Array<string>> {
 		const stderr: Array<string> = [];
-		expect(await app.execute({ argv, io: { stderr: lineSink(stderr) } })).toBe(0);
+		expect(await execute(app, { argv, io: { stderr: lineSink(stderr) } })).toBe(0);
 		return stderr;
 	}
 
@@ -1510,7 +1511,7 @@ describe("deprecation warnings", () => {
 				},
 			})
 			.action(() => {});
-		expect(await members.execute({ argv: ["--old"], io: { stderr: lineSink(stderr) } })).toBe(0);
+		expect(await execute(members, { argv: ["--old"], io: { stderr: lineSink(stderr) } })).toBe(0);
 		expect(stderr).toEqual(['Warning: flag "--old" is deprecated. Use --all.']);
 	});
 

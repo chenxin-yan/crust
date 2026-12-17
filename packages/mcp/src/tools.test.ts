@@ -1,5 +1,5 @@
 import type { JsonObject } from "@crustjs/utils/json";
-import { Crust, defineCommand } from "crustjs";
+import { snapshot as snapshotApp, Crust, defineCommand } from "crustjs";
 import type { CommandSnapshot } from "crustjs";
 import { completion } from "crustjs/completion";
 import { confirmation, help, json, jsonInput, schema } from "crustjs/extensions";
@@ -58,7 +58,7 @@ describe("toolsFromSnapshot", () => {
 					c.action(noop).add(defineCommand("child", (sub) => sub.action(noop))),
 				),
 			);
-		const tools = toolsFromSnapshot(await app.snapshot());
+		const tools = toolsFromSnapshot(await snapshotApp(app));
 		expect(tools.map((tool) => [tool.name, tool.path])).toEqual([
 			["deploy", ["deploy"]],
 			["group_leaf", ["group", "leaf"]],
@@ -72,7 +72,7 @@ describe("toolsFromSnapshot", () => {
 				c.action(noop),
 			),
 		);
-		const [tool] = toolsFromSnapshot(await app.snapshot());
+		const [tool] = toolsFromSnapshot(await snapshotApp(app));
 		expect(tool?.description).toBe("Deploy [deprecated: Use ship.]");
 	});
 
@@ -88,7 +88,7 @@ describe("toolsFromSnapshot", () => {
 				),
 			)
 			.add(defineCommand("plain", (c) => c.action(noop)));
-		const tools = toolsFromSnapshot(await app.snapshot());
+		const tools = toolsFromSnapshot(await snapshotApp(app));
 		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([
 			["status", { readOnlyHint: true }],
 			["reset", { title: "Reset", destructiveHint: true, idempotentHint: true }],
@@ -101,7 +101,7 @@ describe("toolsFromSnapshot", () => {
 		const app = new Crust("cli")
 			.add(defineCommand("deploy", { aliases: ["d"] }, (c) => c.action(noop)))
 			.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)));
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(() => toolsFromSnapshot(snapshot, { include: [["dpeloy"], ["d"], ["deploy"]] })).toThrow(
 			'Unknown MCP include paths "dpeloy", "d"; include takes canonical command paths',
 		);
@@ -116,12 +116,13 @@ describe("toolsFromSnapshot", () => {
 	});
 
 	it("reads only the metadata of a hidden or mcp: false command", async () => {
-		const snapshot = await new Crust("cli")
-			.extend(mcp())
-			.add(defineCommand("deploy", (c) => c.action(noop)))
-			.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)))
-			.add(defineCommand("local", { mcp: false }, (c) => c.action(noop)))
-			.snapshot();
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.extend(mcp())
+				.add(defineCommand("deploy", (c) => c.action(noop)))
+				.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)))
+				.add(defineCommand("local", { mcp: false }, (c) => c.action(noop))),
+		);
 		const { secret, local, ...rest } = snapshot.subCommands;
 		const guarded = {
 			...snapshot,
@@ -143,7 +144,7 @@ describe("toolsFromSnapshot", () => {
 			.extend(help(), jsonInput(), json(), completion(), schema())
 			.extend(mcp())
 			.add(defineCommand("work", (c) => c.flags({ fast: { type: "boolean" } }).action(noop)));
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		const tools = toolsFromSnapshot(snapshot);
 		expect(tools.map((tool) => tool.name)).toEqual(["work"]);
 		expect(Object.keys(defined(tools[0], "the work tool").inputSchema.properties)).toEqual([
@@ -161,16 +162,16 @@ describe("toolsFromSnapshot", () => {
 
 	it("exposes the root under its own name only when it has an action", async () => {
 		const actionless = new Crust("cli").add(defineCommand("run", (c) => c.action(noop)));
-		expect(toolsFromSnapshot(await actionless.snapshot()).map((t) => t.name)).toEqual(["run"]);
+		expect(toolsFromSnapshot(await snapshotApp(actionless)).map((t) => t.name)).toEqual(["run"]);
 
 		const rooted = new Crust("cli").action(noop);
-		const [root] = toolsFromSnapshot(await rooted.snapshot());
+		const [root] = toolsFromSnapshot(await snapshotApp(rooted));
 		expect(root).toMatchObject({ name: "cli", path: [] });
 	});
 
 	it("reads the root's mcp key as any command's", async () => {
 		const hinted = new Crust("cli", { mcp: { readOnlyHint: true } }).extend(mcp()).action(noop);
-		const [root] = toolsFromSnapshot(await hinted.snapshot());
+		const [root] = toolsFromSnapshot(await snapshotApp(hinted));
 		expect(root).toMatchObject({ name: "cli", annotations: { readOnlyHint: true } });
 
 		// As on any command, `false` covers everything under it.
@@ -178,14 +179,14 @@ describe("toolsFromSnapshot", () => {
 			.extend(mcp())
 			.action(noop)
 			.add(defineCommand("run", (c) => c.action(noop)));
-		expect(toolsFromSnapshot(await excluded.snapshot())).toEqual([]);
+		expect(toolsFromSnapshot(await snapshotApp(excluded))).toEqual([]);
 	});
 
 	it("rejects tool-name collisions after filtering, naming both paths", async () => {
 		const colliding = new Crust("cli")
 			.add(defineCommand("a_b", (c) => c.action(noop)))
 			.add(defineCommand("a", (c) => c.add(defineCommand("b", (sub) => sub.action(noop)))));
-		const collidingSnapshot = await colliding.snapshot();
+		const collidingSnapshot = await snapshotApp(colliding);
 		expect(() => toolsFromSnapshot(collidingSnapshot)).toThrow(
 			'Commands "a_b" and "a b" both become MCP tool "a_b"',
 		);
@@ -197,12 +198,12 @@ describe("toolsFromSnapshot", () => {
 					c.add(defineCommand("b", (sub) => sub.action(noop))),
 				),
 			);
-		expect(toolsFromSnapshot(await kept.snapshot())).toHaveLength(1);
+		expect(toolsFromSnapshot(await snapshotApp(kept))).toHaveLength(1);
 
 		const rootClash = new Crust("cli")
 			.action(noop)
 			.add(defineCommand("cli", (c) => c.action(noop)));
-		const rootClashSnapshot = await rootClash.snapshot();
+		const rootClashSnapshot = await snapshotApp(rootClash);
 		expect(() => toolsFromSnapshot(rootClashSnapshot)).toThrow(
 			'Commands "<root>" and "cli" both become MCP tool "cli"',
 		);
@@ -210,7 +211,7 @@ describe("toolsFromSnapshot", () => {
 
 	it("rejects names outside the MCP tool-name character set", async () => {
 		const app = new Crust("cli").add(defineCommand("do:it", (c) => c.action(noop)));
-		const appSnapshot = await app.snapshot();
+		const appSnapshot = await snapshotApp(app);
 		expect(() => toolsFromSnapshot(appSnapshot)).toThrow(
 			'Command "do:it" would become MCP tool "do:it"',
 		);
@@ -222,7 +223,7 @@ describe("toolsFromSnapshot", () => {
 			.add(defineCommand("drop", (c) => c.use(confirmation).action(noop)))
 			.add(defineCommand("list", (c) => c.action(noop)));
 		const properties = Object.fromEntries(
-			toolsFromSnapshot(await app.snapshot()).map(({ name, inputSchema }) => [
+			toolsFromSnapshot(await snapshotApp(app)).map(({ name, inputSchema }) => [
 				name,
 				Object.keys(inputSchema.properties),
 			]),
@@ -270,7 +271,7 @@ describe("toolsFromSnapshot", () => {
 			)
 			.command("plain", (c) => c.result(passthrough).action(() => 1));
 		const outputs = Object.fromEntries(
-			toolsFromSnapshot(await app.snapshot()).map((tool) => [tool.name, tool.outputSchema]),
+			toolsFromSnapshot(await snapshotApp(app)).map((tool) => [tool.name, tool.outputSchema]),
 		);
 		expect(outputs).toEqual({
 			user: { $schema: DIALECT, ...node },
@@ -304,7 +305,7 @@ describe("toolsFromSnapshot", () => {
 					.action(noop),
 			),
 		);
-		const sharedSnapshot = await shared.snapshot();
+		const sharedSnapshot = await snapshotApp(shared);
 		expect(() => toolsFromSnapshot(sharedSnapshot)).toThrow(
 			'Command "x" declares "name" more than once',
 		);

@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "crustjs";
+import { execute, Crust, defineCommand, defineContext } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const api = defineContext("api")
@@ -14,4 +14,4 @@ const deploy = defineCommand("deploy", (command) =>
 
 const app = new Crust("app").extend(help()).provide(api()).add(deploy);
 
-await app.execute();
+await execute(app);

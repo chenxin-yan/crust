@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "crustjs";
+import { execute, Crust, defineExtension } from "crustjs";
 
 export const manifest = defineExtension("acme:manifest").build(({ snapshot }) => [
 	// [!code highlight]
@@ -7,4 +7,4 @@ export const manifest = defineExtension("acme:manifest").build(({ snapshot }) =>
 
 export const app = new Crust("my-cli").extend(manifest).action(() => {});
 
-await app.execute();
+await execute(app);

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const app = new Crust("convert")
 	.args({ name: "input", type: "string", required: true })
@@ -9,4 +9,4 @@ const app = new Crust("convert")
 		stdout(`Converting ${args.input} as ${flags.format}`);
 	});
 
-await app.execute();
+await execute(app);

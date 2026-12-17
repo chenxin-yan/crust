@@ -38,13 +38,13 @@ import {
 // Global process keeps Bun's PUBLIC_* inlining (it rewrites only the global
 // \`process.env.X\`).
 const ENTRY = `import { readFileSync } from "node:fs";
-import { Crust, artifactPath } from "crustjs";
+import { Crust, execute, artifactPath } from "crustjs";
 import { punctuation } from "fixture-punctuation";
 
 const runtime = process.versions.bun
 	? "bun " + process.versions.bun
 	: "node " + process.versions.node;
-await new Crust("greet", { version: "0.1.0" })
+await execute(new Crust("greet", { version: "0.1.0" })
 	.args({ name: "name", type: "string", required: true })
 	.flags({ shout: { type: "boolean" } })
 	.action(({ args, flags, stdout }) => {
@@ -56,8 +56,7 @@ await new Crust("greet", { version: "0.1.0" })
 			publicMessage: process.env.PUBLIC_MESSAGE ?? null,
 			secretMessage: process.env.SECRET_MESSAGE ?? null,
 		}));
-	})
-	.execute();
+	}));
 `;
 
 // Created in beforeAll, not at collection, so a filtered-out run creates nothing.

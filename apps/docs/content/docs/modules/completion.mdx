@@ -63,11 +63,13 @@ $ my-cli checkout release
 ## API
 
 ```ts
-const snapshot = await app.snapshot();
-const bash = await renderBashCompletion(snapshot);
-const zsh = await renderZshCompletion(snapshot);
-const fish = await renderFishCompletion(snapshot);
-const powershell = await renderPowerShellCompletion(snapshot);
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
 ```
 
 <auto-type-table
@@ -128,7 +130,7 @@ Without `--output-dir`, the command also returns the script it prints, so [`--js
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-The build hook renders these four files. For validated Bun runtime packages without bundler plugins, `completion <shell>` reads the shipped script and `--output-dir` copies all four. A missing script is regenerated. Other targets and separate apps render live: Node and plugins can resolve different command definitions than the Bun snapshot. Keep the first app to call `.execute()` and its definitions stable between build and launch. If you select that app at runtime, use `--no-validate` to render live (this also skips definition checks and build hooks). The hidden `__complete` command always resolves live values at invocation time.
+The build hook renders these four files. For validated Bun runtime packages without bundler plugins, `completion <shell>` reads the shipped script and `--output-dir` copies all four. A missing script is regenerated. Other targets and separate apps render live: Node and plugins can resolve different command definitions than the Bun snapshot. Keep the first app passed to `execute()` and its definitions stable between build and launch. If you select that app at runtime, use `--no-validate` to render live (this also skips definition checks and build hooks). The hidden `__complete` command always resolves live values at invocation time.
 
 ### Saved files and autoload
 

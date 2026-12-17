@@ -4,6 +4,8 @@ import { defineExtension } from "../api/extension.ts";
 import type { NoKeys } from "../types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionBuilder } from "./crust.ts";
+import { execute } from "./execute-invocation.ts";
+import { snapshot } from "./invocation.ts";
 import type { CommandNode } from "./node.ts";
 import { run } from "./run-invocation.ts";
 
@@ -70,9 +72,9 @@ function _typecheckRestrictsBuilderCapabilities() {
 		// @ts-expect-error -- Programmatic invocation is root-only
 		void run(configured, []);
 		// @ts-expect-error -- CLI execution is root-only
-		void configured.execute();
+		void execute(configured);
 		// @ts-expect-error -- Snapshots are root-only
-		void configured.snapshot();
+		void snapshot(configured);
 
 		return configured;
 	});

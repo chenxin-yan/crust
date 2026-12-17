@@ -4,7 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { defined, executeCrust, throughJson } from "../../tests/helpers.ts";
-import { Crust, CrustError, declareResult, defineExtension } from "../index.ts";
+import {
+	snapshot as snapshotApp,
+	Crust,
+	CrustError,
+	declareResult,
+	defineExtension,
+} from "../index.ts";
 import type { InvocationOutcome } from "../index.ts";
 import { standardJsonSchema } from "../tooling.ts";
 import { run } from "./run-invocation.ts";
@@ -106,7 +112,7 @@ describe(".result()", () => {
 
 		expect(outcome).toMatchObject({ status: "completed" });
 		expect(outcome.status === "completed" && outcome.result).toBe(result);
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.outputSchema).toEqual(jsonSchema);
 		expect(snapshot.output).toBe(true);
 	});
@@ -121,9 +127,9 @@ describe(".result()", () => {
 			.action(() => ({ total: 3 }));
 
 		expect(await run(typed, [])).toMatchObject({ status: "completed", result: { total: 3 } });
-		expect((await typed.snapshot()).outputSchema).toBeUndefined();
+		expect((await snapshotApp(typed)).outputSchema).toBeUndefined();
 		expect(await run(published, [])).toMatchObject({ status: "completed", result: { total: 3 } });
-		expect((await published.snapshot()).outputSchema).toEqual(jsonSchema);
+		expect((await snapshotApp(published)).outputSchema).toEqual(jsonSchema);
 	});
 
 	it("declareResult() converts only to draft 2020-12, the dialect of the schema it was given", () => {
@@ -339,7 +345,7 @@ describe("CommandSnapshot.outputSchema", () => {
 			.action(() => ({ id: 1 }))
 			.command("count", (cmd) => cmd.result(z.number()).action(() => 1));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 
 		expect(snapshot.outputSchema).toEqual({
 			$schema: "https://json-schema.org/draft/2020-12/schema",
@@ -356,7 +362,7 @@ describe("CommandSnapshot.outputSchema", () => {
 
 	it("is plain JSON data, without the converter's non-enumerable keys", async () => {
 		// Zod attaches a non-enumerable `~standard` to the JSON Schema it generates.
-		const snapshot = await new Crust("cli").result(user).snapshot();
+		const snapshot = await snapshotApp(new Crust("cli").result(user));
 
 		expect(Object.getOwnPropertyNames(snapshot.outputSchema)).not.toContain("~standard");
 		expect(() => parseJsonValue(snapshot.outputSchema)).not.toThrow();
@@ -388,7 +394,7 @@ describe("CommandSnapshot.outputSchema", () => {
 				cmd.result(z.string().transform((value) => value.length)).action(() => "x"),
 			);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 
 		expect("outputSchema" in snapshot).toBe(false);
 		expect(defined(snapshot.subCommands.opaque, "the opaque command").outputSchema).toBeUndefined();
@@ -405,7 +411,7 @@ describe("CommandSnapshot.output", () => {
 			.action(() => 1)
 			.command("plain", (cmd) => cmd.action(() => 1));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 
 		expect(snapshot.output).toBe(true);
 		expect("outputSchema" in snapshot).toBe(false);

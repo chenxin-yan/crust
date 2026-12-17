@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 import { z } from "zod";
 
@@ -37,4 +37,4 @@ const login = defineCommand("login", { description: "Log in" }, (cmd) =>
 
 const app = new Crust("my-cli").extend(json()).add(users, login);
 
-await app.execute();
+await execute(app);

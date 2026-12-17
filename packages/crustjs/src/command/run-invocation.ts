@@ -14,7 +14,7 @@ import { dispatch, eventsOf, resolveTypedPath } from "./dispatch.ts";
 import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
 import { failureExitCode } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
-import type { Builder } from "./invocation.ts";
+import type { Builder, RootBuilder } from "./invocation.ts";
 import { inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
@@ -40,17 +40,16 @@ type StateAppShape<State extends BuilderState> = AppShape<
 	State["facts"]
 >;
 
-type Runnable<State> = Builder & {
+type Runnable<State> = RootBuilder & {
 	readonly _state: NoInfer<State>;
 	readonly _stateIn: (state: NoInfer<State>) => void;
 	readonly _stateSink: (sink: StateSink<State>) => void;
-	readonly _types: { readonly caps: "app" };
 };
 
 /**
  * Programmatically invoke a typed command, quietly capturing its output.
  * Returns completed, handled, or failed after cleanup without presenting errors.
- * Use `app.execute()` as the streaming terminal adapter.
+ * Use `execute(app)` as the streaming terminal adapter.
  *
  * @param path - Typed path to the command to invoke (`[]` selects the root)
  * @param input - Structured argument and flag values

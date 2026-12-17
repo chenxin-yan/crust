@@ -8,6 +8,8 @@ import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinitionBuilder } from "./crust.ts";
+import { execute } from "./execute-invocation.ts";
+import { snapshot as snapshotApp } from "./invocation.ts";
 import { run, at } from "./run-invocation.ts";
 
 // Explicit reads: a deep matcher would walk, and build, every sibling's body.
@@ -34,9 +36,9 @@ describe("command definitions", () => {
 		const app = new Crust("cli").add(definition, definition.as("compile"));
 
 		expect(configured).toBe(0);
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(configured).toBe(2);
-		await app.snapshot();
+		await snapshotApp(app);
 		expect(configured).toBe(2);
 		expect(snapshot.subCommands.build?.meta.name).toBe("build");
 		expect(snapshot.subCommands.compile?.meta.name).toBe("compile");
@@ -46,7 +48,7 @@ describe("command definitions", () => {
 		const ls = defineCommand("ls", { aliases: ["l"] }, (command) => command.action(() => "ls"));
 		const app = new Crust("cli").add(ls, ls.as("ps"));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.subCommands.ls?.meta.aliases).toEqual(["l"]);
 		expect(snapshot.subCommands.ps?.meta).not.toHaveProperty("aliases");
 		expect(await run(app, ["l"])).toMatchObject({ status: "completed", result: "ls" });
@@ -76,13 +78,13 @@ describe("command definitions", () => {
 
 		const app = receiver.add(first, second, later);
 		expect(events).toEqual([]);
-		await expect(app.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(app)).rejects.toMatchObject({
 			code: "DEFINITION",
 			message: 'Command "second" definition must return the same command builder it received',
 			details: { subject: "command", name: "second", reason: "foreign-command-builder" },
 		});
 		expect(events).toEqual(["first", "second"]);
-		expect(Object.keys((await receiver.snapshot()).subCommands)).toEqual(["existing"]);
+		expect(Object.keys((await snapshotApp(receiver)).subCommands)).toEqual(["existing"]);
 	});
 
 	it("parses Context-owned flags only in definitions that use the Context", async () => {
@@ -139,7 +141,7 @@ describe("command definitions", () => {
 			.setup(() => ({}));
 		const sub = defineCommand("sub", (cmd) => cmd.use(db).provide(cache()));
 		const app = new Crust("cli").provide(db()).add(sub);
-		await expect(app.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(app)).rejects.toThrow(
 			'Flag "conn" of Context "cache" collides with existing flag "conn" of Context "db" on command "sub"',
 		);
 		// Written before `.provide()`, a command's own flag is named as the command's.
@@ -152,12 +154,12 @@ describe("command definitions", () => {
 		);
 		const both = defineCommand("sub", (cmd) => cmd.use(db, cache));
 		// @ts-expect-error -- nothing provides db or cache: providing both would collide first
-		await expect(new Crust("cli").add(both).snapshot()).rejects.toThrow(
+		await expect(snapshotApp(new Crust("cli").add(both))).rejects.toThrow(
 			'Flag "conn" of Context "cache" collides with existing flag "conn" of Context "db" on command "sub"',
 		);
 		// Without `.use(db)`, the recipe does not parse db's flags, so nothing collides.
 		const free = defineCommand("sub", (cmd) => cmd.provide(cache()));
-		await expect(new Crust("cli").provide(db()).add(free).snapshot()).resolves.toBeDefined();
+		await expect(snapshotApp(new Crust("cli").provide(db()).add(free))).resolves.toBeDefined();
 	});
 
 	it("names the exclusive group of a member a later flag collides with", () => {
@@ -204,7 +206,7 @@ describe("command definitions", () => {
 				}),
 			);
 			expect(events).toEqual([]);
-			expect(Object.keys((await receiver.snapshot()).subCommands)).toEqual(["existing"]);
+			expect(Object.keys((await snapshotApp(receiver)).subCommands)).toEqual(["existing"]);
 		},
 	);
 
@@ -247,7 +249,7 @@ describe("command definitions", () => {
 		expect(await unwrap(run(app, ["good"]))).toMatchObject({ status: "completed", result: "ok" });
 		expect(configured).toEqual(["good"]);
 		expect(await run(app, ["bad"])).toMatchObject({ status: "failed", error: failure });
-		await expect(app.snapshot()).rejects.toBe(failure);
+		await expect(snapshotApp(app)).rejects.toBe(failure);
 		expect(await unwrap(run(app, ["good"]))).toMatchObject({ status: "completed", result: "ok" });
 		expect(configured).toEqual(["good", "bad", "bad"]);
 	});
@@ -314,7 +316,7 @@ describe("command definitions", () => {
 		expect(await unwrap(run(app, ["group", "g"]))).toMatchObject({ result: "ok" });
 		expect(configured).toEqual(["good"]);
 		expect(await run(app, ["group", "bad"])).toMatchObject({ status: "failed", error: failure });
-		await expect(app.snapshot()).rejects.toBe(failure);
+		await expect(snapshotApp(app)).rejects.toBe(failure);
 	});
 
 	it("keeps recipes deferred through extension provider replacement and descendant shadowing", async () => {
@@ -372,7 +374,7 @@ describe("command definitions", () => {
 			result: "old:flag",
 		});
 		expect(configured).toEqual(["group", "inherited", "shadowed", "group", "inherited"]);
-		await expect(app.snapshot()).rejects.toThrow("broken recipe");
+		await expect(snapshotApp(app)).rejects.toThrow("broken recipe");
 	});
 
 	it("runs root recipes once across apps that share the final Extension list", async () => {
@@ -388,7 +390,7 @@ describe("command definitions", () => {
 
 		expect(await unwrap(run(app, ["child"]))).toMatchObject({ result: "extension" });
 		expect(await unwrap(run(derived, ["child"]))).toMatchObject({ result: "extension" });
-		await derived.snapshot();
+		await snapshotApp(derived);
 		expect(configured).toBe(1);
 	});
 
@@ -410,10 +412,10 @@ describe("command definitions", () => {
 		);
 
 		expect(configured).toEqual([]);
-		expect(await app.execute({ argv: ["g"] })).toBe(0);
-		expect(await app.execute({ argv: ["good"] })).toBe(0);
+		expect(await execute(app, { argv: ["g"] })).toBe(0);
+		expect(await execute(app, { argv: ["good"] })).toBe(0);
 		expect(configured).toEqual(["good"]);
-		await expect(app.snapshot()).rejects.toThrow("broken Extension recipe");
+		await expect(snapshotApp(app)).rejects.toThrow("broken Extension recipe");
 	});
 
 	it("projects rootCommand children on read, sharing the routed command's snapshot", async () => {
@@ -471,9 +473,9 @@ describe("command definitions", () => {
 		// `left` took over base's sibling index; `right` must not inherit "b" from it.
 		const right = base.add(namedCommand("c")).add(namedCommand("b"));
 
-		expect(Object.keys((await left.snapshot()).subCommands)).toEqual(["a", "b"]);
-		expect(Object.keys((await right.snapshot()).subCommands)).toEqual(["a", "c", "b"]);
-		expect(Object.keys((await base.snapshot()).subCommands)).toEqual(["a"]);
+		expect(Object.keys((await snapshotApp(left)).subCommands)).toEqual(["a", "b"]);
+		expect(Object.keys((await snapshotApp(right)).subCommands)).toEqual(["a", "c", "b"]);
+		expect(Object.keys((await snapshotApp(base)).subCommands)).toEqual(["a"]);
 		expect(() => left.add(namedCommand("b"))).toThrow('Command name "b" is already registered');
 		expect(() => right.add(namedCommand("c"))).toThrow('Command name "c" is already registered');
 		expect(await unwrap(run(right, ["c"]))).toMatchObject({ status: "completed", result: "c" });
@@ -498,8 +500,8 @@ describe("command definitions", () => {
 		const app = receiver.add(build, publish);
 
 		expect(configured).toEqual([]);
-		expect(Object.keys((await receiver.snapshot()).subCommands)).toEqual(["existing"]);
-		expect(Object.keys((await app.snapshot()).subCommands)).toEqual([
+		expect(Object.keys((await snapshotApp(receiver)).subCommands)).toEqual(["existing"]);
+		expect(Object.keys((await snapshotApp(app)).subCommands)).toEqual([
 			"existing",
 			"build",
 			"publish",

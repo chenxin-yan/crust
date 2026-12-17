@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { renderHelp } from "../extensions/index.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { skills } from "./extension.ts";
 import { skillFiles } from "./skill-files.ts";
@@ -93,7 +93,7 @@ it.each([
 
 it("adds no command and no help section, and is the skills renderer to command sections", async () => {
 	const app = host().extend(skillFiles());
-	const snapshot = await app.snapshot();
+	const snapshot = await snapshotApp(app);
 
 	expect(Object.keys(snapshot.subCommands)).toEqual(["deploy"]);
 	expect(await renderHelp(snapshot)).not.toContain("Agent skills");

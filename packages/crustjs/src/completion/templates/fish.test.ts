@@ -10,7 +10,7 @@ import {
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
 import { defined } from "../../../tests/completion/helpers.ts";
-import { Crust } from "../../index.ts";
+import { snapshot, Crust } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { renderFish } from "./fish.ts";
@@ -212,7 +212,7 @@ describe("renderFish", () => {
 				q: { type: "boolean", aliases: ["Q"], default: true },
 			})
 			.action(() => {});
-		const script = renderFish(walkCommand(await app.snapshot()), "mycli", "1.0.0");
+		const script = renderFish(walkCommand(await snapshot(app)), "mycli", "1.0.0");
 		expect(script).toContain(String.raw`printf '%s\n' '-p' '-P' '--port' '--P' '--listen'`);
 		expect(script).toContain(String.raw`printf '%s\n' '-q' '-Q'`);
 		const options = script.split("\n").flatMap(

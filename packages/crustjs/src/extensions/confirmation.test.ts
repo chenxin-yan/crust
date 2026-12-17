@@ -6,7 +6,7 @@ import type { Key } from "@crustjs/prompts/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import { run, Crust, CrustError, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, run, Crust, CrustError, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { commandInputSchema } from "../tooling.ts";
 import { promptConfirmation } from "./confirmation-prompt.ts";
@@ -160,7 +160,7 @@ describe("confirmation", () => {
 
 		expect((await captureExecute(scoped, ["drop", "--help"])).stdout).toContain("--yes");
 		expect((await captureExecute(scoped, ["list", "--help"])).stdout).not.toContain("--yes");
-		const snapshot = await scoped.snapshot();
+		const snapshot = await snapshotApp(scoped);
 		const inputKeys = (path: "drop" | "list") =>
 			Object.keys(
 				commandInputSchema(defined(snapshot.subCommands[path], `the ${path} command`), [path])
@@ -183,7 +183,7 @@ describe("confirmation", () => {
 	it("rejects a command that uses confirmation without extending confirmation()", async () => {
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const unextended = new Crust("app").add(drop);
-		const error = await unextended.snapshot().catch((error_: unknown) => error_);
+		const error = await snapshotApp(unextended).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",

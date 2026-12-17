@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { execute } from "crustjs";
+
 import { app } from "./index.ts";
 
-await app.execute();
+await execute(app);

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { z } from "zod";
 
 // [!code highlight]
@@ -12,4 +12,4 @@ const app = new Crust("serve")
 		//                               ^?
 	});
 
-await app.execute();
+await execute(app);

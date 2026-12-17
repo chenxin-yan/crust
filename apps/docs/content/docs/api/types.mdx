@@ -200,7 +200,7 @@ Command Snapshots are frozen, serializable descriptions of the command tree. Key
   name="CommandSnapshot"
 />
 
-Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details build pending commands only when read. A child's `meta` (except `meta.sections`) comes from its `defineCommand()` config without running the recipe. Reading `meta.sections` or any field outside `meta` builds the child and throws any recipe error. `app.snapshot()` builds the full tree up front.
+Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details build pending commands only when read. A child's `meta` (except `meta.sections`) comes from its `defineCommand()` config without running the recipe. Reading `meta.sections` or any field outside `meta` builds the child and throws any recipe error. `snapshot(app)` builds the full tree up front.
 
 `flags` contains effective local and Context-owned flags; inherited ones have `inherited: true`. When looking up keys on `snapshot.subCommands` or `snapshot.flags` from deserialized JSON, use `Object.hasOwn()`. `groups` lists the command's [`.group()`](/docs/api/crust#grouptitle-block) headings in code order, each with its `commands` or `flags`. `meta.sections` holds command-authored, Context-owned, and Extension-contributed sections separately until a renderer merges matching titles.
 
@@ -275,19 +275,19 @@ The same streams are passed to the Command Action, every Context setup, and ever
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputStream" />
 
-`stdout` and `stderr`. Calling it writes a line; `write` is a standalone function, so `const { write } = stdout` works. `isTTY` and `columns` answer for the invocation's stream: the process's under `execute()`, the caller's [`OutputSink`](#outputsink) when `execute({ io })` replaces it, and no terminal under `run()`.
+`stdout` and `stderr`. Calling it writes a line; `write` is a standalone function, so `const { write } = stdout` works. `isTTY` and `columns` answer for the invocation's stream: the process's under `execute()`, the caller's [`OutputSink`](#outputsink) when `execute(app, { io })` replaces it, and no terminal under `run()`.
 
 ### `InputStream`
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InputStream" />
 
-`stdin`: the process's stdin, or the async iterable passed as `execute({ io: { stdin } })`; under `run()` and `runCommand()`, the `stdin` option's text or bytes, else empty input. A read stops with the invocation's `signal.reason` once it is aborted, and continues where the last read stopped.
+`stdin`: the process's stdin, or the async iterable passed as `execute(app, { io: { stdin } })`; under `run()` and `runCommand()`, the `stdin` option's text or bytes, else empty input. A read stops with the invocation's `signal.reason` once it is aborted, and continues where the last read stopped.
 
 ### `OutputSink`
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputSink" />
 
-What `execute({ io: { stdout, stderr } })` takes in place of the process's stream. It receives each write as it was made; `stdout(text)` arrives as one chunk ending in a newline.
+What `execute(app, { io: { stdout, stderr } })` takes in place of the process's stream. It receives each write as it was made; `stdout(text)` arrives as one chunk ending in a newline.
 
 ### `InvocationOptions`
 
@@ -299,7 +299,7 @@ The optional last argument of `run(app, path, input?, options?)` and `handle.run
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ExecuteOptions" />
 
-The optional argument of [`execute(options?)`](/docs/api/crust#executeoptions).
+The optional second argument of [`execute(app, options?)`](/docs/api/crust#executeapp-options).
 
 ## Command Action context
 

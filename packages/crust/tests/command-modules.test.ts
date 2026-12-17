@@ -91,7 +91,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"node_modules/fake-ext/index.js":
 				'import { defineCommand, defineExtension } from "crustjs";\nexport const fake = defineExtension("fake:ext").add(defineCommand("extra", {}, (c) => c.command("more", {}, (m) => m.action(() => {})))).add(defineCommand("__internal", { hidden: true }, (c) => c.action(() => {})));\n',
 			"cli.ts":
-				'import { Crust } from "crustjs";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { dots } from "./..dots.ts";\nimport { hello } from "./barrel.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "crustjs";\nawait new Crust("treeapp", { description: "Tree" }).add(db, user, dots, hello, hello.as("hi")).command("inline", {}, (c) => c.action(() => {})).extend(fake, defineExtension("local:ext").add(group)).execute();\n',
+				'import { Crust, execute } from "crustjs";\nimport { db } from "./db.ts";\nimport { user } from "./user.ts";\nimport { dots } from "./..dots.ts";\nimport { hello } from "./barrel.ts";\nimport { fake } from "fake-ext";\nimport { group } from "./group.ts";\nimport { defineExtension } from "crustjs";\nawait execute(new Crust("treeapp", { description: "Tree" }).add(db, user, dots, hello, hello.as("hi")).command("inline", {}, (c) => c.action(() => {})).extend(fake, defineExtension("local:ext").add(group)));\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -125,7 +125,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"on-bun.ts": command("hello", "bun"),
 			"on-node.ts": command("hello", "node"),
 			"cli.ts":
-				'import { Crust } from "crustjs";\nimport { completion } from "crustjs/completion";\nimport { hello } from "#hello";\nawait new Crust("condapp", { description: "Cond" }).extend(completion({version:"1.0.0"})).add(hello).execute();\n',
+				'import { Crust, execute } from "crustjs";\nimport { completion } from "crustjs/completion";\nimport { hello } from "#hello";\nawait execute(new Crust("condapp", { description: "Cond" }).extend(completion({version:"1.0.0"})).add(hello));\n',
 		});
 
 		const logged: Array<string> = [];
@@ -176,7 +176,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"hello.ts":
 				'import { defineCommand } from "crustjs";\nimport { release } from "./release.ts";\nexport const hello = defineCommand("hello", { description: "Run hello" }, (c) => c.action(({ stdout }) => stdout(release)));\n',
 			"cli.ts":
-				'import { Crust } from "crustjs";\nimport { hello } from "./hello.ts";\nawait new Crust("stableapp", { description: "Stable" }).add(hello).execute();\n',
+				'import { Crust, execute } from "crustjs";\nimport { hello } from "./hello.ts";\nawait execute(new Crust("stableapp", { description: "Stable" }).add(hello));\n',
 		});
 		const logged: Array<string> = [];
 		await build({ cwd: dir, typecheck: false, onLog: (text) => logged.push(text) });
@@ -215,7 +215,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"named.ts":
 				'import { defineCommand } from "crustjs";\nimport { NAME } from "./config.ts";\nimport { greeting } from "./virtual.ts";\nexport const named = defineCommand(NAME, {}, (c) => c.action(({ stdout }) => stdout(greeting)));\n',
 			"cli.ts":
-				'import { Crust } from "crustjs";\nimport { named } from "./named.ts";\nawait new Crust("pluginapp", {}).add(named).execute();\n',
+				'import { Crust, execute } from "crustjs";\nimport { named } from "./named.ts";\nawait execute(new Crust("pluginapp", {}).add(named));\n',
 		});
 		await build({ cwd: dir, typecheck: false, onLog: () => {} });
 		expect(
@@ -233,9 +233,9 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 					bin: { ship: "cli.ts" },
 					crust: { runtime: "bun", artifact: "package" },
 				}),
-				"cli.ts": `import { Crust } from "crustjs";
+				"cli.ts": `import { Crust, execute } from "crustjs";
 ${kind === "man" ? 'import { man } from "crustjs/man";' : ""}
-await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}).execute();`,
+await execute(new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}));`,
 			});
 			await build({ cwd: dir, typecheck: false, onLog: () => {} });
 			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
@@ -252,16 +252,16 @@ await new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" :
 				bin: { ship: "cli.ts" },
 				crust: { runtime: "bun", artifact: "package" },
 			}),
-			"cli.ts": `import { Crust, run } from "crustjs";
+			"cli.ts": `import { Crust, execute, run } from "crustjs";
 import { completion } from "crustjs/completion";
 const inner = new Crust("ship", {version: "2.0.0"}).extend(completion());
-await new Crust("ship", {version: "1.0.0"})
+await execute(new Crust("ship", {version: "1.0.0"})
   .extend(completion({commandName: "shell"}))
   .command("deploy", c => c.flags({ region: { type: "string", complete: word => [word + "-west"] } }).action(() => {}))
   .action(async ({stdout}) => {
     const result = await run(inner, ["completion"], {args: {shell: "bash"}});
     if (result.status === "completed") stdout(result.result);
-  }).execute();`,
+  }));`,
 		});
 
 		const root = join(dir, ".crust", "root");
@@ -303,13 +303,13 @@ await new Crust("ship", {version: "1.0.0"})
 			...Object.fromEntries(
 				["ship", "admin"].map((name) => [
 					`${name}.ts`,
-					`import { Crust } from "crustjs";
+					`import { Crust, execute } from "crustjs";
 import { search } from "crustjs/extensions";
-await new Crust("${name}").extend(search({commandName: "find"}))
+await execute(new Crust("${name}").extend(search({commandName: "find"}))
   .command("rotate", {description: "Rotate ${name} keys"}, c => {
     if (typeof __CRUST_BUILT__ !== "undefined") console.error("materialized");
     return c.action(() => {});
-  }).execute();`,
+  }));`,
 				]),
 			),
 		});
@@ -336,7 +336,7 @@ await new Crust("${name}").extend(search({commandName: "find"}))
 				crust: { runtime: "node", artifact: "package" },
 			}),
 			"cli.ts":
-				'import { Crust } from "crustjs";\nimport { deploy } from "./deploy.ts";\nawait new Crust("probe").add(deploy).action(({ stdout }) => stdout("root")).execute();\n',
+				'import { Crust, execute } from "crustjs";\nimport { deploy } from "./deploy.ts";\nawait execute(new Crust("probe").add(deploy).action(({ stdout }) => stdout("root")));\n',
 			"deploy.ts":
 				'import { defineCommand } from "crustjs";\nimport { label } from "./setup.ts";\nexport const deploy = defineCommand("deploy", { description: "Deploy" }, c => c.action(async ({ stdout }) => stdout(label + (await import("./heavy.ts")).value)));\n',
 			"setup.ts": 'console.log("setup");\nexport const label = "ran ";\n',

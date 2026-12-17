@@ -1,7 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 
 import { createAuth } from "@crustjs/auth";
-import { Crust, defineCommand, defineContext } from "crustjs";
+import { execute, Crust, defineCommand, defineContext } from "crustjs";
 import type { ContextMap } from "crustjs";
 import { confirmation } from "crustjs/extensions";
 import { bearerAuth, defineApi } from "crustjs/openapi";
@@ -44,10 +44,8 @@ const acme = api
 	// Beside the generated commands: `acme users whoami`.
 	.add("users", whoami);
 
-await new Crust("acme")
-	.extend(confirmation(), acme.extension)
-	.add(...acme.commands)
-	.execute();
+const app = new Crust("acme").extend(confirmation(), acme.extension).add(...acme.commands);
+await execute(app);
 //#endregion
 
 //#region profile

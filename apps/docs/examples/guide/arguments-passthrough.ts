@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const run = new Crust("run")
 	.flags({ rm: { type: "boolean", description: "Remove the container when it exits" } })
@@ -13,4 +13,4 @@ const run = new Crust("run")
 		stdout(`${args.image}${flags.rm ? " (--rm)" : ""}: ${command.join(" ")}`);
 	});
 
-await run.execute();
+await execute(run);

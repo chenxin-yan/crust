@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { defineApi } from "crustjs/openapi";
 
 const api = defineApi({
@@ -6,8 +6,9 @@ const api = defineApi({
 	baseUrl: "https://api.example.invalid/",
 });
 
-await new Crust("bench")
+const app = new Crust("bench")
 	.extend(api.extension)
 	.add(...api.commands)
-	.command("status", (command) => command.action(({ stdout }) => stdout("ready")))
-	.execute();
+	.command("status", (command) => command.action(({ stdout }) => stdout("ready")));
+
+await execute(app);

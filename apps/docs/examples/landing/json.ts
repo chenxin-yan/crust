@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { json, schema } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
@@ -13,4 +13,4 @@ const app = new Crust("my-cli")
 			})),
 	);
 
-await app.execute();
+await execute(app);

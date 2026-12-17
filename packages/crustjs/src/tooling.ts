@@ -1,7 +1,8 @@
 // Build and rendering helpers live off the invocation path.
 
 export { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
-export { builtEntryName, SNAPSHOT_PATH_ENV } from "./command/execute-invocation.ts";
+export { builtEntryName } from "./command/execute-invocation.ts";
+export { SNAPSHOT_PATH_ENV } from "./command/invocation.ts";
 export {
 	commandInputFields,
 	commandInputSchema,

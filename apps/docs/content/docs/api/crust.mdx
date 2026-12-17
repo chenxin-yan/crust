@@ -3,7 +3,7 @@ title: "Crust"
 description: Immutable command builders, reusable definitions, and execution.
 ---
 
-`Crust` builds an executable application root. `defineCommand()` builds inert reusable definitions that are registered when added and materialized on first use. Every fluent method returns a new builder; the original is unchanged.
+`Crust` defines an application. Each builder method returns a new definition without changing the original. Import `execute`, `run`, or `snapshot` from `crustjs` to run it in a terminal, invoke a command programmatically, or inspect the command tree.
 
 Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
 
@@ -15,7 +15,7 @@ Exact overloads and generic constraints live in [`command/crust.ts`](https://git
   ../../../examples/api/crust.ts#define
 </include>
 
-`defineCommand()` returns a frozen `CommandDefinition`: a name, static config, and a recipe. It has no `run()` or `execute()`; register it with [`.add()`](#adddefinitions).
+`defineCommand()` returns a frozen `CommandDefinition`: a name, static config, and a recipe. Register it on an application with [`.add()`](#adddefinitions).
 
 - The recipe receives a `CommandDefinitionBuilder`, the configure-only form of `Crust`.
 - To hold or pass definitions without reading their types, use `AnyCommandDefinition`: every definition is assignable to it, whatever its name, aliases, input, or Context dependencies.
@@ -81,7 +81,7 @@ TypeScript checks what it can infer. Core checks the assembled definitions:
 | Recipe validation, inherited-flag collisions, reused flag spellings, Context demands of added definitions, unowned definition keys | When the command is first used                            |
 | Extension flag and command collisions, missing Contexts for an Extension's `.use()` or `.provide()`                                | When the app prepares: first run, `snapshot()`, or `at()` |
 
-Use `await app.snapshot()` to validate the full tree without running Command Actions.
+Use `await snapshot(app)` to validate the full tree without running Command Actions.
 
 Each call returns a builder of a new type, so register a dynamic list in one call instead of reassigning a variable in a loop:
 
@@ -330,19 +330,21 @@ const app = new Crust("my-cli")
 - Only the command's own flags can be grouped: Context and recursive Extension flags are listed under "Global options", and a root-only Extension flag (`--version`) under the root's "Options".
 - See [Group commands and flags in help](/docs/guide/commands#group-commands-and-flags-in-help) for the order help uses.
 
-## `.snapshot()`
+## `snapshot(app)`
 
 Resolves to a frozen [`CommandSnapshot`](/docs/api/types#commandsnapshot) for tooling such as documentation and build generators. It materializes all pending command recipes and Extension contributions and validates the full tree, including inherited flags, Context demands, and documentation sections, without calling Command Actions. Use it to catch deferred definition errors before accepting invocations; it rejects if validation fails.
 
 ```ts
-const snapshot = await app.snapshot();
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
 ```
 
 During `crust build`, every build hook receives the snapshot taken before the first one runs.
 
 ## `run(app, path, input?, options?)`
 
-Import `run` from `crustjs` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `.execute()` leaves out the programmatic runner.
+Import `run` from `crustjs` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `execute(app)` leaves out the programmatic runner.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#run
@@ -378,9 +380,9 @@ Import `at` from `crustjs` to bind a typed command path into a reusable `Command
 
 `at()` validates the path immediately and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. This can materialize pending commands and throw deferred definition errors. Aliases are accepted and `handle.path` keeps the caller's spelling. `at(app, [])` binds the root. A handle belongs to the builder it was taken from, so take it from the finished application.
 
-## `.execute(options?)`
+## `execute(app, options?)`
 
-Runs the terminal boundary: parses `process.argv.slice(2)` (or `options.argv`), renders failures, and resolves to the exit code. See [`ExecuteOptions`](/docs/api/types#executeoptions).
+Import `execute` from `crustjs` to run an application in the terminal. It parses `process.argv.slice(2)` (or `options.argv`), renders failures, and resolves to the exit code. See [`ExecuteOptions`](/docs/api/types#executeoptions).
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#execute
@@ -399,7 +401,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 
 ### Invocation order
 
-`.execute()` and `run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
+`execute(app)` and `run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
 
 1. Prepare the application: apply Extensions, flags, and sections, deferring pending commands until needed.
 2. Route the command path, materializing pending commands as needed.
@@ -417,7 +419,7 @@ Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortEr
 A failure in steps 4 through 10 still runs steps 11 and 12. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
 
 <Callout type="warn">
-  `.action()` defines behavior. `run()` is the programmatic entry point and `.execute()` is the
+  `.action()` defines behavior. `run()` is the programmatic entry point and `execute(app)` is the
   terminal entry point. Command definitions expose neither.
 </Callout>
 

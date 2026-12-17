@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { cliFixture } from "./cli-fixture.mjs";
+
 /**
  * @typedef {object} PackageManifest
  * @property {string} name
@@ -75,9 +77,18 @@ const consumerFixtures = {
 	"crustjs/extensions/prompts": [{ name: "prompts", file: "extensions-prompts.mjs" }],
 	"crustjs/man": [{ name: "manual", file: "man.mjs", define: finishedBuildDefine }],
 	"crustjs/openapi": [{ name: "api", file: "openapi.mjs" }],
-	"crustjs/skills": [{ name: "skills", file: "skills.mjs", define: finishedBuildDefine }],
-	"crustjs/testing": [{ name: "capture", file: "testing-capture.mjs" }],
-	"crustjs/testing/interactive": [{ name: "run-interactive", file: "testing-interactive.mjs" }],
+	"crustjs/skills": [
+		{ name: "skills", file: "skills.mjs", define: finishedBuildDefine },
+		{ name: "writeSkills with app", file: "skills-write-app.mjs" },
+	],
+	"crustjs/testing": [
+		{ name: "capture", file: "testing-capture.mjs" },
+		{ name: "capture with app", file: "testing-capture-app.mjs" },
+	],
+	"crustjs/testing/interactive": [
+		{ name: "run-interactive", file: "testing-interactive.mjs" },
+		{ name: "run-interactive with app", file: "testing-interactive-app.mjs" },
+	],
 	"@crustjs/cli": [{ name: "build", file: "cli-build.mjs" }],
 	"@crustjs/cli/metadata": [{ name: "backend", file: "cli-metadata.mjs" }],
 	"@crustjs/format": [{ name: "string-width", file: "style-string-width.mjs" }],
@@ -199,7 +210,8 @@ async function bundleConsumers(consumerRoot, entries) {
 					source = source.replaceAll(`from "${path}"`, `from "${specifier}"`);
 				}
 			}
-			writeFileSync(entry, source);
+			const core = imports.get("crustjs");
+			writeFileSync(entry, core ? cliFixture(source, consumerRoot, core.name) : source);
 			const bytes = await gzippedBundle(entry, target.external, define, file);
 			consumers.set(file, { name: target.label, fixture: name, bytes });
 		}

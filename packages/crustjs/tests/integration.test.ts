@@ -1,7 +1,14 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "../src/index.ts";
+import {
+	execute,
+	Crust,
+	defineCommand,
+	defineContext,
+	defineExtension,
+	defineFlag,
+} from "../src/index.ts";
 import type { ContextBag } from "../src/index.ts";
 import { executeCrust } from "./helpers.ts";
 import type { Equal, Expect } from "./helpers.ts";
@@ -224,7 +231,7 @@ describe("integration: public API", () => {
 			.provide(db({ url: "memory://test" }))
 			.add(deploy);
 
-		await app.execute({ argv: ["deploy", "api", "--verbose"] });
+		await execute(app, { argv: ["deploy", "api", "--verbose"] });
 
 		expect(calls).toEqual(["memory://test:api:prod:true"]);
 	});
@@ -243,7 +250,7 @@ describe("integration: public API", () => {
 			actionVersion = flags.version;
 		});
 
-		await app.execute({ argv: ["--version"] });
+		await execute(app, { argv: ["--version"] });
 
 		expect(wrapperCalled).toBe(true);
 		expect(actionVersion).toBe(true);

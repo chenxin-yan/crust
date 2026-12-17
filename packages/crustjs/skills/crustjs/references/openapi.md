@@ -9,4 +9,4 @@ Start with a pinned OpenAPI 3.0 or 3.1 document and an explicit trusted base URL
 
 **Generated command policies aren't access controls.** The Extension also contributes a raw `api` command that can reach excluded endpoints and bypass operation-specific confirmations. Enforce authorization on the server. Review generated actions separately if the app serves MCP tools.
 
-Review `await app.snapshot()` when the spec changes. Verify names, flags and output schemas, test rejection before any request with an injected `fetch`, and run the validating build. For a file-backed spec, ship the generated artifact directory beside the executable and exercise a generated command outside the source tree.
+Review `await snapshot(app)` when the spec changes. Verify names, flags and output schemas, test rejection before any request with an injected `fetch`, and run the validating build. For a file-backed spec, ship the generated artifact directory beside the executable and exercise a generated command outside the source tree.

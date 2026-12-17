@@ -4,6 +4,8 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { bagOf, defined, unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
+import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import type { RunOutcome } from "../command/typed-run.ts";
 import type { CaughtError } from "../errors.ts";
@@ -180,8 +182,8 @@ describe("Crust .provide()", () => {
 			.setup(() => 2);
 		expect(() => base.provide(port(), conflict())).toThrow("collides");
 		const withPort = base.provide(port());
-		expect(Object.keys((await withPort.snapshot()).flags)).toEqual(["verbose", "port"]);
-		expect(Object.keys((await base.snapshot()).flags)).toEqual(["verbose"]);
+		expect(Object.keys((await snapshotApp(withPort)).flags)).toEqual(["verbose", "port"]);
+		expect(Object.keys((await snapshotApp(base)).flags)).toEqual(["verbose"]);
 	});
 
 	it("throws DEFINITION when .provide() owns a colliding flag", () => {
@@ -291,7 +293,7 @@ describe("Context-owned sections", () => {
 			.provide(env())
 			.add(defineCommand("db", (db) => db.use(env).action(async ({ ctx }) => await ctx.env)));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections).toEqual([{ title: "Notes", body: "Root notes" }, envSection]);
 		expect(Object.isFrozen(snapshot.meta.sections)).toBe(true);
 		expect(snapshot.subCommands.db?.meta.sections).toBeUndefined();
@@ -309,7 +311,7 @@ describe("Context-owned sections", () => {
 			)
 			.command("inline", (inline) => inline.provide(env.of(0)).action(() => {}));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections).toBeUndefined();
 		expect(snapshot.subCommands.db?.meta.sections).toEqual([
 			{ title: "Notes", body: "Database" },
@@ -325,7 +327,7 @@ describe("Context-owned sections", () => {
 
 		// Recorded at .provide(); the check runs where sections merge, at preparation.
 		const staticRoot = new Crust("cli", { sections: [envSection] }).provide(env());
-		await expect(staticRoot.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(staticRoot)).rejects.toThrow(
 			expect.objectContaining(sectionCollision("cli", "env")),
 		);
 		const outcome = await run(
@@ -340,12 +342,12 @@ describe("Context-owned sections", () => {
 		const staticChild = new Crust("cli").add(
 			defineCommand("db", { sections: [envSection] }, (db) => db.provide(env())),
 		);
-		await expect(staticChild.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(staticChild)).rejects.toThrow(
 			expect.objectContaining(sectionCollision("cli db", "env")),
 		);
 
 		const twoContexts = new Crust("cli").provide(env(), other());
-		await expect(twoContexts.snapshot()).rejects.toThrow(
+		await expect(snapshotApp(twoContexts)).rejects.toThrow(
 			expect.objectContaining(sectionCollision("cli", "other")),
 		);
 
@@ -353,7 +355,7 @@ describe("Context-owned sections", () => {
 		const nested = new Crust("cli")
 			.provide(env())
 			.add(defineCommand("db", (db) => db.provide(other())));
-		await expect(nested.snapshot()).resolves.toBeDefined();
+		await expect(snapshotApp(nested)).resolves.toBeDefined();
 	});
 
 	it("keeps Extension section contributions merging after Context sections", async () => {
@@ -363,7 +365,7 @@ describe("Context-owned sections", () => {
 			seen.push(snapshot.meta.sections);
 			return [{ command: [], title: "Environment", body: "More" }];
 		});
-		const snapshot = await new Crust("cli").extend(docs).provide(env()).snapshot();
+		const snapshot = await snapshotApp(new Crust("cli").extend(docs).provide(env()));
 
 		expect(seen).toEqual([[envSection]]);
 		expect(snapshot.meta.sections).toEqual([envSection, { title: "Environment", body: "More" }]);
@@ -383,7 +385,7 @@ describe("Context-owned sections", () => {
 		const app = new Crust("cli").extend(provider).action(({ ctx }) => ctx.env);
 
 		expect(await run(app, [])).toMatchObject({ status: "completed", result: 2 });
-		expect((await app.snapshot()).meta.sections ?? []).toEqual(sections);
+		expect((await snapshotApp(app)).meta.sections ?? []).toEqual(sections);
 	});
 
 	it("documents Extension-provided Contexts only on the root", async () => {
@@ -393,12 +395,12 @@ describe("Context-owned sections", () => {
 			.extend(provider)
 			.add(defineCommand("db", (db) => db.action(() => {})));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections).toEqual([envSection]);
 		expect(snapshot.subCommands.db?.meta.sections).toBeUndefined();
 
 		await expect(
-			new Crust("cli", { sections: [envSection] }).extend(provider).snapshot(),
+			snapshotApp(new Crust("cli", { sections: [envSection] }).extend(provider)),
 		).rejects.toThrow(expect.objectContaining({ code: "DEFINITION" }));
 	});
 });
@@ -557,7 +559,7 @@ describe("Context-owned flags at use sites", () => {
 				}),
 			);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(flagsOf(snapshot)).toEqual(["api-key"]);
 		expect(flagsOf(defined(snapshot.subCommands.deploy, "the deploy command"))).toEqual([
 			"api-key",
@@ -571,8 +573,8 @@ describe("Context-owned flags at use sites", () => {
 		await unwrap(run(app, ["inline"], { flags: { "api-key": "two" } }));
 		expect(seen).toEqual(["one", "two"]);
 		const io = { stdout: { write() {} }, stderr: { write() {} } };
-		expect(await app.execute({ argv: ["status", "--api-key", "x"], io })).toBe(2);
-		expect(await app.execute({ argv: ["--api-key", "x", "status"], io })).toBe(2);
+		expect(await execute(app, { argv: ["status", "--api-key", "x"], io })).toBe(2);
+		expect(await execute(app, { argv: ["--api-key", "x", "status"], io })).toBe(2);
 		await expect(
 			// @ts-expect-error -- status does not use auth, so it does not parse --api-key
 			unwrap(run(app, ["status"], { flags: { "api-key": "x" } })),
@@ -593,7 +595,7 @@ describe("Context-owned flags at use sites", () => {
 		);
 		const app = new Crust("cli").provide(config(), api()).add(group);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		const snapshotGroup = defined(snapshot.subCommands.group, "the group command");
 		expect(flagsOf(snapshotGroup)).toEqual(["api-key", "region"]);
 		expect(flagsOf(defined(snapshotGroup.subCommands.leaf, "the leaf command"))).toEqual([
@@ -604,7 +606,9 @@ describe("Context-owned flags at use sites", () => {
 			await unwrap(run(app, ["group", "leaf"], { flags: { "api-key": "k", region: "us" } })),
 		).toMatchObject({ result: "us:k" });
 		// An .of() double skips setup but parses the same flags.
-		const doubled = await new Crust("cli").provide(config(), api.of("fake")).add(group).snapshot();
+		const doubled = await snapshotApp(
+			new Crust("cli").provide(config(), api.of("fake")).add(group),
+		);
 		expect(flagsOf(defined(doubled.subCommands.group, "the group command"))).toEqual([
 			"api-key",
 			"region",
@@ -622,7 +626,7 @@ describe("Context-owned flags at use sites", () => {
 		const list = defineCommand("list", (command) => command.action(() => "list"));
 		const app = new Crust("cli").extend(ext).add(remove, list);
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(flagsOf(snapshot)).toEqual(["yes"]);
 		expect(flagsOf(defined(snapshot.subCommands.remove, "the remove command"))).toEqual(["yes"]);
 		expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual([]);
@@ -662,7 +666,7 @@ describe("Context-owned flags at use sites", () => {
 		] as const;
 
 		for (const app of apps) {
-			const snapshot = await app.snapshot();
+			const snapshot = await snapshotApp(app);
 			const remove = defined(snapshot.subCommands.remove, "the remove command");
 			expect(flagsOf(remove)).toEqual(["yes"]);
 			expect(flagsOf(defined(remove.subCommands.all, "the all command"))).toEqual(["yes"]);
@@ -707,9 +711,9 @@ describe("Context-owned flags at use sites", () => {
 		] as const;
 
 		for (const app of apps) {
-			expect(flagsOf(defined((await app.snapshot()).subCommands.call, "the call command"))).toEqual(
-				["region"],
-			);
+			expect(
+				flagsOf(defined((await snapshotApp(app)).subCommands.call, "the call command")),
+			).toEqual(["region"]);
 			expect(await unwrap(run(app, ["call"], { flags: { region: "eu" } }))).toMatchObject({
 				result: "api:eu",
 			});
@@ -732,7 +736,7 @@ describe("Context-owned flags at use sites", () => {
 					? new Crust("cli").extend(base.provide(confirm())).add(list)
 					: new Crust("cli").provide(confirm()).extend(base).add(list);
 
-			const snapshot = await app.snapshot();
+			const snapshot = await snapshotApp(app);
 			expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual(["yes"]);
 			await unwrap(run(app, ["list"], { flags: { yes: true } }));
 			expect(seen).toEqual([true]);
@@ -750,7 +754,7 @@ describe("Context-owned flags at use sites", () => {
 				group.add(status).command("leaf", (leaf) => leaf.action(() => "leaf")),
 			);
 
-		const group = defined((await app.snapshot()).subCommands.group, "the group command");
+		const group = defined((await snapshotApp(app)).subCommands.group, "the group command");
 		expect(flagsOf(group)).toEqual(["api-key"]);
 		expect(flagsOf(defined(group.subCommands.leaf, "the leaf command"))).toEqual(["api-key"]);
 		expect(flagsOf(defined(group.subCommands.status, "the status command"))).toEqual([]);
@@ -796,9 +800,9 @@ describe("Context-owned flags at use sites", () => {
 		);
 		const app = new Crust("cli").provide(auth()).add(local);
 
-		expect(flagsOf(defined((await app.snapshot()).subCommands.local, "the local command"))).toEqual(
-			["api-key"],
-		);
+		expect(
+			flagsOf(defined((await snapshotApp(app)).subCommands.local, "the local command")),
+		).toEqual(["api-key"]);
 		expect(await unwrap(run(app, ["local"], { flags: { "api-key": "k" } }))).toMatchObject({
 			result: "auth:k",
 		});
@@ -809,7 +813,7 @@ describe("Context-owned flags at use sites", () => {
 			.setup(() => "other");
 		const conflicting = defineCommand("local", (command) => command.use(auth).provide(other()));
 		await expect(
-			new Crust("cli").provide(auth()).add(conflicting).snapshot(),
+			snapshotApp(new Crust("cli").provide(auth()).add(conflicting)),
 		).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "auth", reason: "context-flags-not-parsed" },
@@ -844,20 +848,20 @@ describe("Context-owned flags at use sites", () => {
 			new Crust("cli").provide(supplied()).extend(hooked).add(list),
 		];
 		for (const app of apps) {
-			await expect(app.snapshot()).rejects.toMatchObject(notParsed);
+			await expect(snapshotApp(app)).rejects.toMatchObject(notParsed);
 		}
-		await expect(new Crust("cli").provide(supplied()).add(cmd).snapshot()).rejects.toThrow(
+		await expect(snapshotApp(new Crust("cli").provide(supplied()).add(cmd))).rejects.toThrow(
 			'Context "auth" provided to command "cmd" does not own the same flags as the Context "auth" it declares with .use()',
 		);
 		// The root, which provides it, parses its flags; a command that does not use it is unaffected.
-		const fine = await new Crust("cli").provide(supplied()).add(list).snapshot();
+		const fine = await snapshotApp(new Crust("cli").provide(supplied()).add(list));
 		expect(flagsOf(fine)).toEqual(["offline"]);
 		// A later root provider shadows the Extension's, so the command resolves the declared one.
 		const shadowed = new Crust("cli")
 			.extend(fromExtension)
 			// @ts-expect-error -- TypeScript rejects the shadowing too (FIX_DUPLICATE_CONTEXT)
 			.provide(declared());
-		await expect(shadowed.add(cmd).snapshot()).resolves.toBeDefined();
+		await expect(snapshotApp(shadowed.add(cmd))).resolves.toBeDefined();
 	});
 
 	it("rejects a same-name provider whose dependencies own flags the use site does not parse", async () => {
@@ -870,7 +874,7 @@ describe("Context-owned flags at use sites", () => {
 			.setup(() => "supplied");
 		const cmd = defineCommand("cmd", (command) => command.use(declared));
 		await expect(
-			new Crust("cli").provide(config(), supplied()).add(cmd).snapshot(),
+			snapshotApp(new Crust("cli").provide(config(), supplied()).add(cmd)),
 		).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "config", reason: "context-flags-not-parsed" },
@@ -878,7 +882,7 @@ describe("Context-owned flags at use sites", () => {
 		// Declaring the dependency too makes the command parse its flags.
 		const both = defineCommand("cmd", (command) => command.use(declared, config));
 		const app = new Crust("cli").provide(config(), supplied()).add(both);
-		expect(flagsOf(defined((await app.snapshot()).subCommands.cmd, "the cmd command"))).toEqual([
+		expect(flagsOf(defined((await snapshotApp(app)).subCommands.cmd, "the cmd command"))).toEqual([
 			"region",
 		]);
 		// So does an Extension whose hooks use it: every command parses its flags.
@@ -890,7 +894,7 @@ describe("Context-owned flags at use sites", () => {
 			.preRun(() => {});
 		const hookedApp = new Crust("cli").provide(config(), supplied()).extend(hooked).add(reading);
 		expect(
-			flagsOf(defined((await hookedApp.snapshot()).subCommands.cmd, "the cmd command")),
+			flagsOf(defined((await snapshotApp(hookedApp)).subCommands.cmd, "the cmd command")),
 		).toEqual(["region"]);
 		expect(await unwrap(run(hookedApp, ["cmd"], { flags: { region: "eu" } }))).toMatchObject({
 			result: "supplied",
@@ -929,13 +933,15 @@ describe("Context-owned flags at use sites", () => {
 			defineContext("mode").flags({ mode, extra: { type: "boolean" } }),
 		].map((builder) => builder.setup(() => "other"));
 		for (const other of others) {
-			await expect(new Crust("cli").provide(other()).add(group).snapshot()).rejects.toMatchObject({
-				code: "DEFINITION",
-				details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
-			});
+			await expect(snapshotApp(new Crust("cli").provide(other()).add(group))).rejects.toMatchObject(
+				{
+					code: "DEFINITION",
+					details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
+				},
+			);
 		}
 		await expect(
-			new Crust("cli").provide(defined(others[0], "a first Context")()).add(group).snapshot(),
+			snapshotApp(new Crust("cli").provide(defined(others[0], "a first Context")()).add(group)),
 		).rejects.toThrow(
 			"change the declared Context, or provide the same factory (for example its .of())",
 		);
@@ -952,7 +958,7 @@ describe("Context-owned flags at use sites", () => {
 		const list = defineCommand("list", (command) => command.action(() => "list"));
 		// @ts-expect-error -- TypeScript rejects the replacement too (FIX_DUPLICATE_CONTEXT)
 		const app = new Crust("cli").provide(old()).extend(ext);
-		const snapshot = await app.add(list).snapshot();
+		const snapshot = await snapshotApp(app.add(list));
 		expect(flagsOf(snapshot).toSorted()).toEqual(["current", "old"]);
 		expect(flagsOf(defined(snapshot.subCommands.list, "the list command"))).toEqual(["current"]);
 	});
@@ -967,7 +973,7 @@ describe("Context-owned flags at use sites", () => {
 			.setup(() => 1);
 		// `plain` is visited first under the same name; `dependent`'s dependency is still declared.
 		const cmd = defineCommand("cmd", (command) => command.use(plain, dependent).provide(config()));
-		const snapshot = await new Crust("cli").provide(plain(), config()).add(cmd).snapshot();
+		const snapshot = await snapshotApp(new Crust("cli").provide(plain(), config()).add(cmd));
 		expect(flagsOf(defined(snapshot.subCommands.cmd, "the cmd command"))).toEqual(["region"]);
 	});
 
@@ -994,7 +1000,7 @@ describe("Context-owned flags at use sites", () => {
 		expect(await unwrap(run(new Crust("cli").provide(same()).add(cmd), ["cmd"]))).toMatchObject({
 			result: "same",
 		});
-		await expect(new Crust("cli").provide(other()).add(cmd).snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(new Crust("cli").provide(other()).add(cmd))).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
 		});
@@ -1013,7 +1019,7 @@ describe("Context-owned flags at use sites", () => {
 				.provide(second())
 				.action(async ({ ctx }) => await ctx.mode),
 		);
-		await expect(app.snapshot()).rejects.toMatchObject({
+		await expect(snapshotApp(app)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
 		});
@@ -1046,7 +1052,7 @@ describe("Context-owned flags at use sites", () => {
 		const app = new Crust("cli").provide(declared()).add(group(declared));
 		expect(await unwrap(run(app, ["group", "leaf", "deep"]))).toMatchObject({ result: "replaced" });
 		await expect(
-			new Crust("cli").provide(declared()).add(group(flagless)).snapshot(),
+			snapshotApp(new Crust("cli").provide(declared()).add(group(flagless))),
 		).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "mode", reason: "context-flags-not-parsed" },
@@ -1071,7 +1077,7 @@ describe("Context-owned flags at use sites", () => {
 		};
 		for (const [order, cmd] of Object.entries(commands)) {
 			await expect(
-				new Crust("cli").provide(defaulted()).add(cmd).snapshot(),
+				snapshotApp(new Crust("cli").provide(defaulted()).add(cmd)),
 				order,
 			).rejects.toMatchObject({
 				code: "DEFINITION",
@@ -1114,7 +1120,7 @@ describe("Context-owned flags at use sites", () => {
 		);
 		const app = new Crust("cli").provide(config(), api()).add(cmd);
 
-		expect(flagsOf(defined((await app.snapshot()).subCommands.cmd, "the cmd command"))).toEqual([
+		expect(flagsOf(defined((await snapshotApp(app)).subCommands.cmd, "the cmd command"))).toEqual([
 			"region",
 		]);
 		expect(await unwrap(run(app, ["cmd"], { flags: { region: "us" } }))).toMatchObject({
@@ -1575,7 +1581,7 @@ describe("Context disposal", () => {
 			},
 		};
 
-		expect(await app.execute({ argv: [], io: { stdout: { write() {} }, stderr } })).toBe(1);
+		expect(await execute(app, { argv: [], io: { stdout: { write() {} }, stderr } })).toBe(1);
 		expect(await pulled.promise).toBe("opened");
 	});
 
@@ -1992,7 +1998,7 @@ describe("Context setup defer()", () => {
 		const app = new Crust("cli").provide(res()).action(async ({ ctx }) => {
 			await ctx.res;
 		});
-		expect(await app.execute({ argv: [], io })).toBe(0);
+		expect(await execute(app, { argv: [], io })).toBe(0);
 		expect(log).toEqual(["cleanup"]);
 	});
 
@@ -2197,7 +2203,7 @@ describe("inline .command()", () => {
 			.provide(a())
 			// @ts-expect-error -- deliberately supply only the unchosen branch's demand
 			.add(either);
-		await expect(app.snapshot()).rejects.toThrow('No provider for Context "b"');
+		await expect(snapshotApp(app)).rejects.toThrow('No provider for Context "b"');
 	});
 
 	it("retains only the demands of the builder a recipe returns", async () => {
@@ -2279,7 +2285,7 @@ describe("checked Context definitions", () => {
 				expect(flags.token).toBe("original");
 			});
 		await unwrap(run(app, [], { flags: { token: "original" } }));
-		expect(Object.keys((await app.snapshot()).flags)).toEqual(["token"]);
+		expect(Object.keys((await snapshotApp(app)).flags)).toEqual(["token"]);
 	});
 });
 
@@ -2309,7 +2315,7 @@ describe("Context replacements", () => {
 			await run(app, ["list"], {}, { provide: [workspace.of({ root: "/double" })] }),
 		).toMatchObject({ status: "completed", result: "/double" });
 		expect(await run(app, ["list"])).toMatchObject({ status: "completed", result: "/eu" });
-		await app.extend(observer).execute({
+		await execute(app.extend(observer), {
 			argv: ["list"],
 			io: { stdout: { write() {} } },
 			provide: [workspace.of({ root: "/hooked" })],

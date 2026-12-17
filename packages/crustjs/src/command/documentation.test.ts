@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { extraKeys, extraValues } from "../../tests/helpers.ts";
-import { defineCommand, defineContext, defineExtension } from "../index.ts";
+import {
+	snapshot as snapshotApp,
+	defineCommand,
+	defineContext,
+	defineExtension,
+} from "../index.ts";
 import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
 import {
@@ -16,7 +21,7 @@ import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 async function docs(app: AnyCrust) {
-	return buildCommandDocumentation(await app.snapshot());
+	return buildCommandDocumentation(await snapshotApp(app));
 }
 
 describe("formatDescription", () => {
@@ -167,13 +172,13 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("pairs each entry with the snapshot it documents", async () => {
-		const snapshot = await new Crust("app")
-			.add(
+		const snapshot = await snapshotApp(
+			new Crust("app").add(
 				defineCommand("remote", (command) =>
 					command.add(defineCommand("add", (child) => child.action(() => {}))),
 				),
-			)
-			.snapshot();
+			),
+		);
 		const model = buildCommandDocumentation(snapshot);
 		const remote = snapshot.subCommands.remote;
 		expect(model.snapshot).toBe(snapshot);

@@ -1,4 +1,4 @@
-import { Crust, defineContext, defineExtension } from "crustjs";
+import { execute, Crust, defineContext, defineExtension } from "crustjs";
 
 const logger = defineContext("logger").setup(({ stdout }) => ({ info: stdout }));
 
@@ -11,4 +11,4 @@ export const logging = defineExtension("acme:logging")
 	});
 
 const app = new Crust("my-cli").extend(logging).action(({ stdout }) => stdout("ready"));
-await app.execute();
+await execute(app);

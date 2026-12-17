@@ -2,6 +2,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 import { expect, it } from "vite-plus/test";
 
 import { Crust } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineExtension } from "./extension.ts";
 
@@ -65,12 +66,12 @@ it("optional schema multiplicity exposes raw arrays in hooks, not validated outp
 		.postRun(({ flags }) => {
 			seen.push(flags.toggle);
 		});
-	const exitCode = await new Crust("cli")
-		.extend(ext)
-		.action(({ flags }) => {
+	const exitCode = await execute(
+		new Crust("cli").extend(ext).action(({ flags }) => {
 			seen.push(flags.toggle);
-		})
-		.execute({ argv: ["--toggle"] });
+		}),
+		{ argv: ["--toggle"] },
+	);
 	expect(exitCode).toBe(0);
 	expect(seen).toEqual([[true], 42, [true]]);
 });

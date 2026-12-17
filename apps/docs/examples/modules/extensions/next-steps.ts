@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { nextSteps } from "crustjs/extensions";
 
 class NotLoggedInError extends Error {}
@@ -37,4 +37,4 @@ const app = new Crust("my-cli")
 	)
 	.add(deploy, logs, login);
 
-await app.execute();
+await execute(app);

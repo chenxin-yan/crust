@@ -39,9 +39,10 @@ const app = new Crust("my-cli")
 ## `writeManPage(options)`
 
 ```ts
+import { snapshot } from "crustjs";
 import { writeManPage } from "crustjs/man";
 
-const root = await app.snapshot();
+const root = await snapshot(app);
 await writeManPage({ root, outfile: "man/my-cli.1" });
 // Writes man/my-cli.1
 ```
@@ -72,9 +73,10 @@ Here `scripts/generate-man.ts` imports your app and calls `writeManPage()` as ab
 ## `renderManPageMdoc(options)`
 
 ```ts
+import { snapshot } from "crustjs";
 import { renderManPageMdoc } from "crustjs/man";
 
-const root = await app.snapshot();
+const root = await snapshot(app);
 const source = renderManPageMdoc({ root });
 console.log(source.startsWith(".Dd ")); // => true
 ```

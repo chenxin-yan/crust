@@ -12,7 +12,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run as runApp, Crust, defineCommand } from "../index.ts";
+import { execute, run as runApp, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import {
 	createStoreCacheAdapter,
@@ -314,23 +314,25 @@ describe("updateNotifier post-run hook", () => {
 	async function runNotifier(
 		options: Partial<UpdateNotifierOptions> & { currentVersion?: string } = {},
 	) {
-		const exitCode = await new Crust(pkgName)
-			.extend(
-				updateNotifier({
-					currentVersion: "1.0.0",
-					packageName: pkgName,
-					cache: { adapter: memoryCache },
-					...options,
-				}),
-			)
-			.action(() => {})
-			.execute({
+		const exitCode = await execute(
+			new Crust(pkgName)
+				.extend(
+					updateNotifier({
+						currentVersion: "1.0.0",
+						packageName: pkgName,
+						cache: { adapter: memoryCache },
+						...options,
+					}),
+				)
+				.action(() => {}),
+			{
 				argv: [],
 				io: {
 					stdout: { write() {} },
 					stderr: { write: (chunk) => void stderrChunks.push(String(chunk)), isTTY: stderrIsTTY },
 				},
-			});
+			},
+		);
 		expect(exitCode).toBe(0);
 	}
 
@@ -338,7 +340,7 @@ describe("updateNotifier post-run hook", () => {
 		const app = new Crust(pkgName, { version: "1.0.0" })
 			.extend(updateNotifier({ packageName: pkgName }))
 			.action(() => {});
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: {
 				stderr: {
@@ -816,8 +818,8 @@ describe("updateNotifier post-run hook", () => {
 		});
 	});
 
-	describe("Crust.execute() integration", () => {
-		it("uses the root metadata version with Crust.execute()", async () => {
+	describe("execute() integration", () => {
+		it("uses the root metadata version with execute()", async () => {
 			mockRegistryResponse("5.0.0");
 
 			let commandExecuted = false;

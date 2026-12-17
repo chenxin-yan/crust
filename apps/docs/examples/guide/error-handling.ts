@@ -1,4 +1,4 @@
-import { run, Crust } from "crustjs";
+import { execute, run, Crust } from "crustjs";
 
 //#region validation
 export const declared = new Crust("greet")
@@ -188,7 +188,7 @@ if (import.meta.main) {
 		prompt: prompted,
 	}[process.argv[2] ?? ""];
 	if (example) {
-		await example.execute({ argv: process.argv.slice(3) });
+		await execute(example, { argv: process.argv.slice(3) });
 	} else if (process.argv[2] === "inspect") {
 		await inspectFailure();
 	}

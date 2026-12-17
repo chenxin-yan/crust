@@ -1,6 +1,8 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
+import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import type { RunOutcome } from "../index.ts";
@@ -89,8 +91,8 @@ function _completedHolder() {
 	const _regained: Crust = broad;
 	// @ts-expect-error Completed holders are not an authoring escape hatch.
 	broad.provide(db());
-	void broad.execute();
-	void broad.snapshot();
+	void execute(broad);
+	void snapshotApp(broad);
 	void run(broad, [], {});
 	void run(broad, []);
 	function identity<B extends AnyCrust>(builder: B): B {

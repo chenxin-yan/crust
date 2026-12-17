@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/completion/helpers.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { snapshot, Crust, defineCommand } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { completion } from "./index.ts";
 import { walkCommand } from "./walker.ts";
 
 async function walk(app: AnyCrust) {
-	return walkCommand(await app.snapshot());
+	return walkCommand(await snapshot(app));
 }
 
 describe("walkCommand", () => {

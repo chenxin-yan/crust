@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { defined, executeCrust, lineSink } from "../../tests/helpers.ts";
-import { Crust, defineExtension } from "../index.ts";
+import { execute, Crust, defineExtension } from "../index.ts";
 import type { InvocationOutcome, Renderer } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
@@ -315,7 +315,7 @@ describe("async generator actions", () => {
 
 		const previous = process.exitCode;
 		try {
-			const exitCode = await app.execute({
+			const exitCode = await execute(app, {
 				argv: [],
 				io: { ...quiet, stderr: lineSink(stderr) },
 				signal: controller.signal,
@@ -360,7 +360,7 @@ describe("async generator actions", () => {
 			return "ok";
 		});
 
-		const exitCode = await app.execute({
+		const exitCode = await execute(app, {
 			argv: [],
 			io: { ...quiet, stdout: lineSink(stdout) },
 			onEvent: (event) => events.push(event),

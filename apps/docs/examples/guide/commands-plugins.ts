@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-import { Crust, unknownCommand } from "crustjs";
+import { execute, Crust, unknownCommand } from "crustjs";
 
 const tool = new Crust("tool")
 	.args(
@@ -21,4 +21,4 @@ const tool = new Crust("tool")
 		exitCode(child.status ?? 1);
 	});
 
-await tool.execute();
+await execute(tool);

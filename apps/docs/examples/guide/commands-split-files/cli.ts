@@ -1,4 +1,6 @@
+import { execute } from "crustjs";
+
 import { app } from "./app.ts";
 import { greetCommand } from "./commands/greet.ts";
 
-await app.add(greetCommand).execute();
+await execute(app.add(greetCommand));

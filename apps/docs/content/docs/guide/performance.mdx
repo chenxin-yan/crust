@@ -16,7 +16,7 @@ For example, declare a `--region` flag when defining `deploy`. Fetch the list of
 Use static imports by default. If a deployment SDK is slow to initialize and only `deploy` needs it, load the module that uses it inside the action:
 
 ```ts
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
@@ -26,7 +26,7 @@ const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
   }),
 );
 
-await app.execute();
+await execute(app);
 ```
 
 Only the `deploy` action loads the SDK. You can check this by running `my-cli deploy --help` without credentials. A [dynamic import](/docs/guide/build-and-distribution#defer-work-until-a-command-runs) can reduce startup time even when the code still ships in the bundle.

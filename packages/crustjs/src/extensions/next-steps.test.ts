@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import { run as runApp, Crust, CrustError, defineCommand, defineContext } from "../index.ts";
+import {
+	snapshot,
+	run as runApp,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineContext,
+} from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
@@ -773,7 +780,7 @@ describe("nextSteps", () => {
 	it("rejects a command that uses nextSteps without extending nextSteps()", async () => {
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
 		const unextended = new Crust("app").add(deploy);
-		const error = await unextended.snapshot().catch((error_: unknown) => error_);
+		const error = await snapshot(unextended).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "DEFINITION",

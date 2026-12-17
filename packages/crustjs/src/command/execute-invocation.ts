@@ -14,22 +14,9 @@ import {
 	stdoutClosed,
 } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
-import { applications, prepareInvocation } from "./invocation.ts";
-import type { Application, PreparedInvocation } from "./invocation.ts";
+import { applications, applicationOf, prepareInvocation, SNAPSHOT_PATH_ENV } from "./invocation.ts";
+import type { PreparedInvocation, RootBuilder } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
-
-/**
- * Snapshot subprocess protocol used by first-party build tooling.
- *
- * When set to a non-empty file path, `.execute()` prepares the command tree,
- * validates its documentation sections, optionally runs Extension build hooks when the
- * build output directory is set, writes its final JSON snapshot and Build Report, and exits
- * without dispatching a Command Action. In-process callers use `Crust.snapshot()`.
- *
- * Only source entries run by `crust build` honor it: finished Bun/Node bundles define
- * `__CRUST_BUILT__` and compile the protocol out.
- */
-export const SNAPSHOT_PATH_ENV = "CRUST_INTERNAL_SNAPSHOT_PATH";
 
 /** A signal this soon after the first is the same one relayed by a parent process or a group kill. */
 const RELAYED_SIGNAL_WINDOW_MS = 50;
@@ -75,12 +62,14 @@ export function builtEntryName(context: CrustCommandContext): string | undefined
 	return typeof __CRUST_ENTRY__ === "undefined" ? undefined : applications.get(context)?.builtEntry;
 }
 
-/** Terminal CLI boundary: render failures and set the process exit status. */
-export async function executeInvocation(
-	app: Application,
-	options: ExecuteOptions | undefined,
-): Promise<number> {
-	const { node, materialize: materializeCommandDefinition } = app;
+/**
+ * Run the CLI with `process.argv` or the supplied arguments. Renders failures,
+ * sets `process.exitCode` and resolves to that code. See {@link ExecuteOptions} for
+ * signal handling, including when the process re-raises a signal after cleanup.
+ */
+export async function execute(app: RootBuilder, options?: ExecuteOptions): Promise<number> {
+	const source = applicationOf(app);
+	const { node, materialize: materializeCommandDefinition } = source;
 	// Dispatch and onError must see the same argv across awaits.
 	const argv = options?.argv ? [...options.argv] : process.argv.slice(2);
 	const stdoutSink = options?.io?.stdout ?? processOutput(1);
@@ -107,7 +96,7 @@ export async function executeInvocation(
 		// Mark the existing private record, not the builder: a nested app can reuse its name.
 		entryClaimed = true;
 		if (node.meta.name === __CRUST_ENTRY__) {
-			app.builtEntry = __CRUST_ENTRY__;
+			source.builtEntry = __CRUST_ENTRY__;
 		}
 	}
 
@@ -210,7 +199,7 @@ export async function executeInvocation(
 				signal,
 				{ onEvent: options?.onEvent },
 				options?.provide,
-				app,
+				source,
 				(context) => {
 					extensionContext = context;
 				},

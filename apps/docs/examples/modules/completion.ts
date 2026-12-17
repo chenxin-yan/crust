@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { completion } from "crustjs/completion";
 
 const app = new Crust("my-cli", { version: "1.2.3" })
@@ -12,4 +12,4 @@ const app = new Crust("my-cli", { version: "1.2.3" })
 	)
 	.action(() => {});
 
-await app.execute();
+await execute(app);

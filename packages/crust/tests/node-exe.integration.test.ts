@@ -173,7 +173,7 @@ beforeAll(async () => {
 		join(project, "src", "greet.ts"),
 		`import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Crust, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
+import { Crust, execute, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
 import { help } from ${JSON.stringify(extensionsDist)};
 import { mark } from "esm-dep";
 import cjs from "cjs-dep";
@@ -181,7 +181,7 @@ import { helper } from "./helper.ts";
 const { sep } = await import("node:path");
 const man = defineExtension("man").build(() => [{ path: "man/greet.1", content: ".Dd" }]);
 // Only this module is main: helper.ts and cjs-dep guard main-only output.
-if (import.meta.main) await new Crust("greet", { description: "Greets from a Node binary" })
+if (import.meta.main) await execute(new Crust("greet", { description: "Greets from a Node binary" })
 	.extend(man, help())
 	.args({ name: "name", type: "string", required: true })
 	.flags({ shout: { type: "boolean" } })
@@ -204,18 +204,17 @@ if (import.meta.main) await new Crust("greet", { description: "Greets from a Nod
 			asset: readFileSync(join(artifactPath("assets"), "greeting.txt"), "utf8").trim(),
 			man: readFileSync(join(artifactPath("man"), "greet.1"), "utf8"),
 		}));
-	})
-	.execute();
+	}));
 `,
 	);
 	writeFile(
 		join(project, "src", "admin.cjs"),
-		`const { Crust } = require(${JSON.stringify(coreDist)});
+		`const { Crust, execute } = require(${JSON.stringify(coreDist)});
 if (require.main === module) {
-	new Crust("admin").action(({ stdout, exitCode }) => {
+	execute(new Crust("admin").action(({ stdout, exitCode }) => {
 		stdout("admin ran");
 		exitCode(3);
-	}).execute();
+	}));
 }
 `,
 	);

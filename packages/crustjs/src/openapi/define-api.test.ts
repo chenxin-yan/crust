@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/openapi/helpers.ts";
 import { confirmation } from "../extensions/index.ts";
-import { run, Crust, defineCommand, defineContext } from "../index.ts";
+import { snapshot, run, Crust, defineCommand, defineContext } from "../index.ts";
 import type { CommandSnapshot } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { bearerAuth } from "./bearer-auth.ts";
@@ -53,7 +53,7 @@ async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "extensio
 			walk(child, path);
 		}
 	};
-	walk(await app.snapshot(), "");
+	walk(await snapshot(app), "");
 	return paths.toSorted();
 }
 
@@ -289,7 +289,7 @@ describe("crust build checks the handle", () => {
 		});
 
 		expect(await runBuildHooks(app)).toEqual({ files: new Map() });
-		expect(Object.keys((await app.snapshot()).subCommands)).toEqual(["api"]);
+		expect(Object.keys((await snapshot(app)).subCommands)).toEqual(["api"]);
 		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe(
 			"POST /upload upload Upload [unavailable: unsupported-body-type]\n",
 		);
@@ -504,7 +504,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			Object.keys(
 				path.reduce(
 					(node, name) => defined(node.subCommands[name], `a subcommand "${name}"`),
-					await app.snapshot(),
+					await snapshot(app),
 				).flags,
 			);
 

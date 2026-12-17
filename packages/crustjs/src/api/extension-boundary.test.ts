@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
+import { execute } from "../command/execute-invocation.ts";
+import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextInstance } from "./context.ts";
@@ -21,7 +23,7 @@ describe("checked Extension attachment", () => {
 		const registrations = [extension];
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
 		const app = new Crust("app").extend(...registrations);
-		await expect(app.snapshot()).rejects.toThrow("No provider for Context");
+		await expect(snapshotApp(app)).rejects.toThrow("No provider for Context");
 		expect(calls).toBe(0);
 	});
 	it("consumes the immutable defining Extension rather than overwritten spread fields", async () => {
@@ -74,12 +76,12 @@ it("checks pending Extension flag relations at preparation", async () => {
 	});
 	const root = new Crust("app").extend(ext);
 	const withFlag = root.flags({ token: { type: "number" } });
-	await expect(withFlag.snapshot()).rejects.toThrow("collides");
+	await expect(snapshotApp(withFlag)).rejects.toThrow("collides");
 	const owner = defineContext("owner")
 		.flags({ token: { type: "number" } })
 		.setup(() => 1);
 	const withProvider = root.provide(owner());
-	await expect(withProvider.snapshot()).rejects.toThrow("collides");
+	await expect(snapshotApp(withProvider)).rejects.toThrow("collides");
 });
 
 it("opaque synchronous parser payloads retain identity without then or prototype probing", async () => {
@@ -115,7 +117,7 @@ const commandCollision = (name: string) => ({
 });
 
 const expectCollision = async (app: AnyCrust, name: string) => {
-	await expect(app.snapshot()).rejects.toThrow(expect.objectContaining(commandCollision(name)));
+	await expect(snapshotApp(app)).rejects.toThrow(expect.objectContaining(commandCollision(name)));
 	expect(await run(app, ["deploy"])).toMatchObject({
 		status: "failed",
 		error: expect.objectContaining(commandCollision(name)),
@@ -124,7 +126,7 @@ const expectCollision = async (app: AnyCrust, name: string) => {
 	const originalExitCode = process.exitCode;
 	try {
 		const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
-		expect(await app.execute({ argv: ["deploy"], io })).toBe(1);
+		expect(await execute(app, { argv: ["deploy"], io })).toBe(1);
 	} finally {
 		process.exitCode = originalExitCode ?? 0;
 	}
@@ -253,7 +255,7 @@ it("keeps root providers' flags off contributed commands that do not use them", 
 	const widened: AnyContextInstance = owner();
 	const app = new Crust("app").extend(ext).provide(widened);
 	expect(recipes).toBe(0);
-	const snapshot = await app.snapshot();
+	const snapshot = await snapshotApp(app);
 	expect(snapshot.flags.token?.type).toBe("string");
 	expect(snapshot.subCommands.parent?.subCommands.child?.flags.token?.type).toBe("number");
 	expect(setups).toBe(0);
@@ -283,12 +285,12 @@ it("checked Extensions validate earlier pending commands against new flags and p
 		const app = root.extend(addition);
 		expect(recipes).toBe(0);
 		expect(setups).toBe(0);
-		await expect(app.snapshot()).rejects.toThrow("collides");
+		await expect(snapshotApp(app)).rejects.toThrow("collides");
 		expect(recipes).toBe(1);
 		expect(setups).toBe(0);
-		await expect(root.snapshot()).resolves.toBeDefined();
+		await expect(snapshotApp(root)).resolves.toBeDefined();
 		// The flags of Contexts hooks use are checked at runtime only, so this union type-checks.
-		await expect(new Crust("app").extend(addition).extend(pending).snapshot()).rejects.toThrow(
+		await expect(snapshotApp(new Crust("app").extend(addition).extend(pending))).rejects.toThrow(
 			"collides",
 		);
 	}
@@ -343,7 +345,7 @@ it("keeps nonrecursive flags off another Extension's commands", async () => {
 		},
 	});
 	const localExtension: Extension = local;
-	await expect(root.extend(localExtension).snapshot()).resolves.toBeDefined();
+	await expect(snapshotApp(root.extend(localExtension))).resolves.toBeDefined();
 });
 
 it("keeps inherited provider flags below a later Context shadow", async () => {
@@ -382,8 +384,8 @@ it("keeps compatible conditional descendant providers lazy in either hook attach
 		const before = root.extend(demand).add(nested);
 		const after = root.add(nested).extend(demand);
 		expect(setups).toBe(0);
-		await before.snapshot();
-		await after.snapshot();
+		await snapshotApp(before);
+		await snapshotApp(after);
 		expect(setups).toBe(0);
 		await unwrap(run(before, ["nested", "leaf"]));
 		await unwrap(run(after, ["nested", "leaf"]));

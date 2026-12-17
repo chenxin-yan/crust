@@ -257,7 +257,7 @@ Operations that conflict with another operation, a `.add()` command, the `api` c
 
 - Duplicate command paths: set `group` or `name` (or `exclude: true` to intentionally replace with a `.add()` command).
 - Flag collisions with `--request-body` or `--paginate`: rename via `flagName` (or `bind` when two parameters share a spec name).
-- Clashes with command aliases or Extension/Context flags (such as `--yes`) fail with Core's `DEFINITION` error (verifiable via `await app.snapshot()`).
+- Clashes with command aliases or Extension/Context flags (such as `--yes`) fail with Core's `DEFINITION` error (verifiable via `await snapshot(app)`).
 
 ## Overrides
 
@@ -290,7 +290,7 @@ When an app registers `acme.extension` and reads `acme.commands`, `crust build` 
 
 ## The CLI's surface in a test
 
-Snapshot [`app.snapshot()`](/docs/api/crust#snapshot) in tests to review CLI changes whenever the pinned spec updates:
+Use [`snapshot(app)`](/docs/api/crust#snapshotapp) in tests to review CLI changes whenever the pinned spec updates:
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

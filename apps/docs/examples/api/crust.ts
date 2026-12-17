@@ -52,12 +52,14 @@ console.log(shipped.status); // => completed
 //#endregion
 
 //#region execute
+import { execute } from "crustjs";
+
 const sync = new Crust("sync").action(async ({ signal, stdout }) => {
 	const response = await fetch("https://example.com/export", { signal });
 	stdout(await response.text());
 });
 
-await sync.execute(); // Ctrl-C → exit code 130, nothing rendered
+await execute(sync); // Ctrl-C → exit code 130, nothing rendered
 //#endregion
 
 //#region artifact

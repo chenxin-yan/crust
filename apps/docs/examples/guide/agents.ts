@@ -69,7 +69,7 @@ const init = defineCommand("init", { description: "Create a project" }, (cmd) =>
 //#endregion
 
 //#region app
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 // `confirmation` and `nextSteps` are imported with `deploy` above.
 import { help, json, jsonInput, schema } from "crustjs/extensions";
 
@@ -79,5 +79,5 @@ export const app = new Crust("my-cli", { description: "Deploy releases" })
 //#endregion
 
 if (import.meta.main) {
-	await app.execute();
+	await execute(app);
 }

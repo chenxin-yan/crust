@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "crustjs";
+import { execute, Crust, defineCommand, defineContext } from "crustjs";
 
 const api = defineContext("api").setup(() => ({
 	get: (path: string) => `https://api.example.com${path}`,
@@ -14,7 +14,7 @@ const health = defineCommand("health", (command) =>
 
 const app = new Crust("app").provide(api()).add(health);
 
-await app.execute();
+await execute(app);
 //#endregion
 
 //#region group

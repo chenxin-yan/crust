@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
@@ -8,4 +8,4 @@ const app = new Crust("my-cli")
 		stdout(`Hello, ${args.name}!`);
 	});
 
-await app.execute();
+await execute(app);

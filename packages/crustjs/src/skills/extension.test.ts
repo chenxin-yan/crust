@@ -20,7 +20,7 @@ import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bo
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined, stubAgentOverridesUnset, withCwd } from "../../tests/skills/fixtures.ts";
 import { help, renderHelp } from "../extensions/index.ts";
-import { Crust, defineExtension } from "../index.ts";
+import { execute, snapshot as snapshotApp, Crust, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { man } from "../man/index.ts";
 import { captureExecute } from "../testing/index.ts";
@@ -122,7 +122,7 @@ const stderrIsTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
 async function repairStderr(terminal: boolean): Promise<string> {
 	const stderr: Array<string> = [];
 	await withCwd(tempRoot, () =>
-		createApp().execute({
+		execute(createApp(), {
 			argv: ["skills", "repair", "--scope", "project"],
 			io: {
 				stdout: { write: () => {}, isTTY: !terminal },
@@ -152,7 +152,7 @@ async function onTerminal<T>(run: () => Promise<T>): Promise<T> {
 function executeWithPrompts(argv: Array<string>) {
 	const harness = createPromptIO();
 	const run = withCwd(tempRoot, () =>
-		withTerminalIO(harness.io, () => createApp().execute({ argv })),
+		withTerminalIO(harness.io, () => execute(createApp(), { argv })),
 	);
 	return { harness, run };
 }
@@ -182,14 +182,14 @@ function executeWithoutPrompts(argv: Array<string>) {
 
 describe("skills extension packaged directory", () => {
 	it("registers skills as the command", async () => {
-		const snapshot = await createApp().snapshot();
+		const snapshot = await snapshotApp(createApp());
 
 		expect(Object.keys(snapshot.subCommands)).toEqual(["skills"]);
 		expect(await renderHelp(snapshot)).toContain("Then run `demo skills install`");
 	});
 
 	it("registers a custom command name in place of skills", async () => {
-		const snapshot = await new Crust("demo").extend(skills({ commandName: "agents" })).snapshot();
+		const snapshot = await snapshotApp(new Crust("demo").extend(skills({ commandName: "agents" })));
 
 		expect(Object.keys(snapshot.subCommands)).toEqual(["agents"]);
 	});
@@ -197,7 +197,7 @@ describe("skills extension packaged directory", () => {
 	it("advertises every packaged skill in help with its resolved source path", async () => {
 		const source = await writeSource("demo", "demo", "Run demo workflows");
 		await writeSource("guide", "guide", "Explain deployment choices");
-		const snapshot = await createApp().snapshot();
+		const snapshot = await snapshotApp(createApp());
 
 		const output = await renderHelp(snapshot);
 		expect(output).toContain("Agent skills:");
@@ -213,7 +213,7 @@ describe("skills extension packaged directory", () => {
 		const app = new Crust("demo", { description: "Demo" })
 			.extend(skills({ commandName: "agents" }))
 			.action(() => {});
-		const output = await renderHelp(await app.snapshot());
+		const output = await renderHelp(await snapshotApp(app));
 
 		expect(output).toContain("Agent skills:");
 		expect(output).toContain(
@@ -353,7 +353,7 @@ describe("skills extension packaged directory", () => {
 	it("installs every packaged skill via skills install", async () => {
 		await writeSource("demo");
 		await writeSource("guide");
-		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "install", "--all"] }));
+		await withCwd(tempRoot, () => execute(createApp(), { argv: ["skills", "install", "--all"] }));
 
 		expect((await lstat(target("demo"))).isSymbolicLink()).toBe(true);
 		expect((await lstat(target("guide"))).isSymbolicLink()).toBe(true);
@@ -452,7 +452,7 @@ describe("skills extension packaged directory", () => {
 	it("uninstalls selected skills and leaves the rest linked", async () => {
 		const source = await writeSource("demo");
 		await writeSource("guide");
-		await withCwd(tempRoot, () => createApp().execute({ argv: ["skills", "install", "--all"] }));
+		await withCwd(tempRoot, () => execute(createApp(), { argv: ["skills", "install", "--all"] }));
 
 		const harness = createPromptIO();
 		const run = withCwd(tempRoot, () =>
@@ -502,7 +502,7 @@ describe("skills extension packaged directory", () => {
 			script,
 			`import { readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { Crust } from ${JSON.stringify(import.meta.resolve("crustjs"))};
+import { Crust, execute } from ${JSON.stringify(import.meta.resolve("crustjs"))};
 import { skills } from ${JSON.stringify(import.meta.resolve("crustjs/skills"))};
 
 // An installed CLI: a Node single executable application beside the staged skills.
@@ -514,19 +514,17 @@ Object.defineProperty(process, "execPath", {
 });
 
 const repairErrors: string[] = [];
-await new Crust("demo")
+await execute(new Crust("demo")
   .extend(skills())
-  .action(() => {})
-  .execute({
+  .action(() => {}), {
     argv: [],
     io: { stderr: { write: (chunk) => repairErrors.push(String(chunk).trimEnd()) } },
   });
 
 const installErrors: string[] = [];
-await new Crust("demo")
+await execute(new Crust("demo")
   .extend(skills({ autoUpdate: false }))
-  .action(() => {})
-  .execute({
+  .action(() => {}), {
     argv: ["skills", "install", "--all", "--scope", "project"],
     io: { stderr: { write: (chunk) => installErrors.push(String(chunk).trimEnd()) } },
   });
@@ -675,7 +673,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(dirname(installed), { recursive: true });
 		await symlink(release, installed);
 
-		await withCwd(tempRoot, () => createApp().execute({ argv: [] }));
+		await withCwd(tempRoot, () => execute(createApp(), { argv: [] }));
 		expect(await readlink(installed)).toBe(release);
 	});
 
@@ -686,7 +684,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(dirname(installed), { recursive: true });
 		await symlink(stale, installed);
 
-		await asInstalled(() => withCwd(tempRoot, () => createApp(false).execute({ argv: [] })));
+		await asInstalled(() => withCwd(tempRoot, () => execute(createApp(false), { argv: [] })));
 		expect(await readlink(installed)).toBe(stale);
 	});
 
@@ -753,7 +751,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const source = await writeSource("demo");
 		await writeFile(join(source, "demo", "SKILL.md"), "---\nname: demo\n---\n");
 
-		const output = await renderHelp(await createApp().snapshot());
+		const output = await renderHelp(await snapshotApp(createApp()));
 		expect(output).toContain("Agent skills:");
 		expect(output).toContain(
 			"Packaged skills could not be read. Run `demo skills install` for details.",

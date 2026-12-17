@@ -17,9 +17,9 @@ function crustBuiltBundle(extension: string): string {
 		const entry = join(dir, "cli.ts");
 		writeFileSync(
 			entry,
-			`import { Crust } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
+			`import { Crust, execute } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
 import { skills, skillFiles } from ${JSON.stringify(fileURLToPath(new URL("../../dist/skills/index.js", import.meta.url)))};
-await new Crust("demo").extend(${extension}).action(() => {}).execute();
+await execute(new Crust("demo").extend(${extension}).action(() => {}));
 `,
 		);
 		const outfile = join(dir, "cli.js");

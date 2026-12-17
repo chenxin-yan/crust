@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { confirmation } from "crustjs/extensions";
 
 const drop = defineCommand("drop", { description: "Drop the database" }, (cmd) =>
@@ -11,4 +11,4 @@ const drop = defineCommand("drop", { description: "Drop the database" }, (cmd) =
 
 const app = new Crust("my-cli").extend(confirmation()).add(drop);
 
-await app.execute();
+await execute(app);

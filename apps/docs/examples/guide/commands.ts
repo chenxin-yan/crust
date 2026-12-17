@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const tool = new Crust("tool").command("build", { description: "Build the project" }, (command) =>
 	command.flags({ minify: { type: "boolean" } }).action(({ flags, stdout }) => {
@@ -7,4 +7,4 @@ const tool = new Crust("tool").command("build", { description: "Build the projec
 	}),
 );
 
-await tool.execute();
+await execute(tool);

@@ -10,6 +10,7 @@ on:
       - "pnpm-workspace.yaml"
       - "vite.shared.ts"
       - "scripts/perf-report.ts"
+      - "scripts/cli-fixture.mjs"
       - "scripts/package-size-report.mjs"
       - "scripts/package-size-fixtures/**"
       - "scripts/type-perf-report.ts"

@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { snapshot, Crust } from "crustjs";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({ allowSdk: false }));
@@ -17,7 +17,7 @@ vi.mock("@modelcontextprotocol/server/stdio", () => {
 it("loads the MCP SDK only when serving", async () => {
 	const { createMcpServer, mcp, toolsFromSnapshot } = await import("./index.ts");
 	const app = new Crust("acme").extend(mcp()).action(() => "ok");
-	expect(toolsFromSnapshot(await app.snapshot())).toHaveLength(1);
+	expect(toolsFromSnapshot(await snapshot(app))).toHaveLength(1);
 
 	state.allowSdk = true;
 	const server = await createMcpServer(app);

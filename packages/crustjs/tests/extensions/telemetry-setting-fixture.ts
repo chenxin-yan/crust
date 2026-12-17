@@ -1,7 +1,7 @@
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { telemetry } from "../../src/extensions/telemetry.ts";
-import { Crust, defineCommand } from "../../src/index.ts";
+import { execute, Crust, defineCommand } from "../../src/index.ts";
 
 // Every event `send` receives goes to stderr, so the test sees what each process sent.
 const app = new Crust("acme")
@@ -16,4 +16,4 @@ const app = new Crust("acme")
 	)
 	.add(defineCommand("deploy", (cmd) => cmd.action(() => {})));
 
-await app.execute();
+await execute(app);

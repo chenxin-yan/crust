@@ -31,15 +31,14 @@ for (const name of ["stdout", "stderr"]) {
 		},
 	});
 }
-const { Crust } = await import(${dist("crustjs")});
+const { Crust, execute } = await import(${dist("crustjs")});
 const { spinner } = await import(${dist("progress")});
-await new Crust("pipe-cli")
+await execute(new Crust("pipe-cli")
 	.action(async ({ stderr }) => {
 		stderr("before");
 		await spinner({ message: "Working", sigint: false, task: () => {} });
 		stderr("after");
-	})
-	.execute({ argv: [] });
+	}), { argv: [] });
 writeSync(1, JSON.stringify({ touched, tty: process.moduleLoadList.includes("NativeModule tty") }));
 `,
 				],

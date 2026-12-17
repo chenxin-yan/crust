@@ -4,9 +4,10 @@ import { createPromptIO } from "@crustjs/prompts/testing";
 import type { NamedKey } from "@crustjs/prompts/testing";
 import { withTerminalIO } from "@crustjs/utils/terminal";
 
+import type { AnyCrust } from "../command/crust.ts";
 import type { OutputSink } from "../types.ts";
 import { captureText, executeInProcess, isolate } from "./capture.ts";
-import type { CaptureOptions, CapturedExecute, ExecutableApp } from "./capture.ts";
+import type { CaptureOptions, CapturedExecute } from "./capture.ts";
 type Letter =
 	| "a"
 	| "b"
@@ -61,14 +62,14 @@ export interface InteractiveRun {
 }
 
 /**
- * Run `argv` through `app.execute()` on a fake terminal: prompts and `stderr` draw on it and read
+ * Run `argv` through `execute(app)` on a fake terminal: prompts and `stderr` draw on it and read
  * keys from it, and `stdout` is captured apart, as a pipe. `options.env` and `options.cwd`
  * replace the process's until `done` settles, and captured text is plain unless `options.raw`
  * is set. Throws on concurrent environment or cwd overrides. `options.provide` replaces the
  * same-name Contexts for the run, wherever they are provided.
  */
 export function runInteractive(
-	app: ExecutableApp,
+	app: AnyCrust,
 	argv: ReadonlyArray<string>,
 	options?: CaptureOptions,
 ): InteractiveRun {

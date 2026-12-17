@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { Crust } from "./command/crust.ts";
+import { snapshot } from "./command/invocation.ts";
 import { CrustError } from "./errors.ts";
 
 describe("CrustError instanceof", () => {
@@ -20,7 +21,7 @@ describe("CrustError instanceof", () => {
 
 describe("CrustError details", () => {
 	it("hides an unknown command's parent snapshot on the details it is given", async () => {
-		const parentCommand = await new Crust("app").snapshot();
+		const parentCommand = await snapshot(new Crust("app"));
 		const given = { input: "typo", available: [], commandPath: ["app"], parentCommand };
 		const error = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", given);
 
@@ -31,7 +32,7 @@ describe("CrustError details", () => {
 	});
 
 	it("leaves details that cannot be changed as they are", async () => {
-		const parentCommand = await new Crust("app").snapshot();
+		const parentCommand = await snapshot(new Crust("app"));
 		const frozen = Object.freeze({
 			input: "typo",
 			available: [],
@@ -44,7 +45,7 @@ describe("CrustError details", () => {
 	});
 
 	it("still builds the error when the details refuse the change", async () => {
-		const parentCommand = await new Crust("app").snapshot();
+		const parentCommand = await snapshot(new Crust("app"));
 		const refusing = new Proxy(
 			{ input: "typo", available: [], commandPath: ["app"], parentCommand },
 			{ defineProperty: () => false },

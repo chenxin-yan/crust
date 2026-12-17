@@ -1,5 +1,5 @@
 //#region schema
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { z } from "zod";
 
 // [!code highlight]
@@ -12,7 +12,7 @@ const serve = new Crust("serve").args({ name: "port", schema: Port }).action(({ 
 	stdout(`listening on port ${port}`);
 });
 
-await serve.execute();
+await execute(serve);
 //#endregion
 
 //#region compile-time

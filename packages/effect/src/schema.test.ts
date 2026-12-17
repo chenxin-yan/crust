@@ -1,4 +1,4 @@
-import { run, Crust } from "crustjs";
+import { snapshot as snapshotApp, run, Crust } from "crustjs";
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -15,7 +15,7 @@ describe("standardSchema", () => {
 			.flags({ broken: { type: "boolean" } })
 			.action(({ flags }) => (flags.broken ? broken : { id: 1, state: "up" as const }));
 
-		expect((await app.snapshot()).outputSchema).toMatchObject({
+		expect((await snapshotApp(app)).outputSchema).toMatchObject({
 			type: "object",
 			properties: { id: { type: "number" }, state: { enum: ["up", "down"] } },
 			required: ["id", "state"],
@@ -36,7 +36,7 @@ describe("standardSchema", () => {
 			.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 			.action(({ args, flags }) => ({ level: args.level, port: flags.port }));
 
-		const snapshot = await app.snapshot();
+		const snapshot = await snapshotApp(app);
 		expect(snapshot.args[0]?.inputSchema).toMatchObject({ enum: ["low", "high"] });
 		expect(snapshot.flags.port?.inputSchema).toMatchObject({ type: "string" });
 		expect(await run(app, [], { args: { level: "high" }, flags: { port: "8080" } })).toMatchObject({

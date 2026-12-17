@@ -1,4 +1,4 @@
-import { Crust, defineCommand } from "crustjs";
+import { execute, Crust, defineCommand } from "crustjs";
 import { help, helpCommand } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { description: "My CLI" })
@@ -22,4 +22,4 @@ const app = new Crust("my-cli", { description: "My CLI" })
 	)
 	.action(() => {});
 
-await app.execute();
+await execute(app);

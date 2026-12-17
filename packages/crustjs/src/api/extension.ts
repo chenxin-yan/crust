@@ -191,7 +191,7 @@ export interface ExtensionContext<
 		readonly flags: Readonly<Record<string, ValueSource>>;
 	};
 	/**
-	 * Aborted when the caller cancels the invocation (`execute({ signal })`,
+	 * Aborted when the caller cancels the invocation (`execute(app, { signal })`,
 	 * `run(app, path, input, { signal })`, the first `SIGINT` or `SIGTERM` under `execute()`, or a
 	 * write to stdout after its reader went away); when a signal or a closed stdout cancelled it,
 	 * `signal.reason.cause` is `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. See `ExecuteOptions` for how the abort maps

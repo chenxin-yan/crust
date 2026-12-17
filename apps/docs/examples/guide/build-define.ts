@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 import { version } from "crustjs/extensions";
 import { skills } from "crustjs/skills";
 
@@ -9,4 +9,4 @@ const app = new Crust("my-cli", { description: "Manage deployments", version: re
 	.extend(version(), skills())
 	.action(() => {});
 
-await app.execute();
+await execute(app);

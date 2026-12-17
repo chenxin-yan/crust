@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { importGraph } from "../../../crust/tests/perf-budget.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { snapshot, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { schema } from "./schema.ts";
@@ -86,7 +86,7 @@ describe("search() at startup", () => {
 		for (const argv of [["deploy"], ["--help"], ["--llms"]]) {
 			expect((await captureExecute(app, argv)).exitCode, argv.join(" ")).toBe(0);
 		}
-		await app.snapshot();
+		await snapshot(app);
 		expect(state.rankingLoaded).toBe(false);
 
 		const found = await captureExecute(app, ["search", "deploy"]);

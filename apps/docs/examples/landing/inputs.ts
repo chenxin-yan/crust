@@ -1,4 +1,4 @@
-import { Crust } from "crustjs";
+import { execute, Crust } from "crustjs";
 
 const app = new Crust("convert")
 	// [!code highlight:2]
@@ -10,4 +10,4 @@ const app = new Crust("convert")
 		//                                          ^?
 	});
 
-await app.execute();
+await execute(app);

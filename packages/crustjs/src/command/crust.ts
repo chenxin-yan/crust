@@ -28,7 +28,6 @@ import type {
 	FlagsDef,
 	InferArgs,
 	InferFlags,
-	ExecuteOptions,
 	InvocationIO,
 	NoKeys,
 } from "../types.ts";
@@ -81,10 +80,14 @@ import type {
 	BuilderFromState,
 	DefinedRootMetaKeys,
 } from "./crust-types.ts";
-import { executeInvocation, SNAPSHOT_PATH_ENV } from "./execute-invocation.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
-import { applications, applicationOf, prepareInvocation } from "./invocation.ts";
+import {
+	applications,
+	applicationOf,
+	Builder as BuilderIdentity,
+	SNAPSHOT_PATH_ENV,
+} from "./invocation.ts";
 import {
 	cloneFlagRegistry,
 	commandDefinitionInternal,
@@ -93,7 +96,7 @@ import {
 	registerFlag,
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
-import { CORE_COMMAND_KEYS, extraEntries, snapshotCommand } from "./snapshot.ts";
+import { CORE_COMMAND_KEYS, extraEntries } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
 
@@ -116,7 +119,7 @@ export interface CrustCommandContext<
 	/** Lazy Context values available on this command path. */
 	ctx: ContextBag<Ctx>;
 	/**
-	 * Aborted when the caller cancels the invocation (`execute({ signal })`,
+	 * Aborted when the caller cancels the invocation (`execute(app, { signal })`,
 	 * `run(app, path, input, { signal })`, the first `SIGINT` or `SIGTERM` under `execute()`, or a
 	 * write to stdout after its reader went away); when a signal or a closed stdout cancelled it,
 	 * `signal.reason.cause` is `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. See `ExecuteOptions` for how the abort maps
@@ -463,20 +466,21 @@ function createCommandDefinition(
 	return named(name, meta);
 }
 
-/** Completed applications expose inspection and invocation, not authoring after erasure. */
-export type AnyCrust = Pick<
-	Crust<
-		FlagsDef,
-		ArgsDef,
-		Record<string, ContextValue>,
-		CommandTree,
-		FlagsDef,
-		AnyBuilderFacts,
-		unknown,
-		RootCommandMeta
-	>,
-	"_types" | "_state" | "_stateIn" | "_stateSink" | "execute" | "snapshot"
->;
+/** An application definition with its specific command types erased. */
+export type AnyCrust = BuilderIdentity &
+	Pick<
+		Crust<
+			FlagsDef,
+			ArgsDef,
+			Record<string, ContextValue>,
+			CommandTree,
+			FlagsDef,
+			AnyBuilderFacts,
+			unknown,
+			RootCommandMeta | undefined
+		>,
+		"_types" | "_state" | "_stateIn" | "_stateSink"
+	>;
 
 /** Build an immutable command tree. Each call returns a new builder with its own inferred shape. */
 export class Crust<
@@ -495,7 +499,7 @@ export class Crust<
 	out Result = void,
 	const out Meta extends RootCommandMeta | undefined = NoKeys,
 	in out Caps extends "app" | "recipe" = "app",
-> {
+> extends BuilderIdentity {
 	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
 	declare readonly _contextProof: StateSink<
 		[Flags, A, Ctx, CtxFlags, Facts["demands"], ActionDepsOf<Facts>, Caps]
@@ -557,9 +561,6 @@ export class Crust<
 		return applicationOf(this).node;
 	}
 
-	/** One object per constructed builder, shared by its clones: `materialize` checks a recipe returned its own builder. */
-	private lineage: object;
-
 	/**
 	 * Create a new root command builder.
 	 *
@@ -582,6 +583,7 @@ export class Crust<
 	);
 
 	constructor(name: string, ...metadata: [meta?: RootCommandMeta | undefined]) {
+		super();
 		const meta: RootCommandMeta = metadata[0] ?? {};
 		if (typeof __CRUST_BUILT__ === "undefined") {
 			checkCommandName(name);
@@ -607,7 +609,6 @@ export class Crust<
 			...this.node.meta,
 			...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),
 		};
-		this.lineage = {};
 	}
 
 	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
@@ -906,7 +907,7 @@ export class Crust<
 	 *
 	 * Sibling names and aliases are checked immediately. Recipes materialize
 	 * on first use, when inherited-flag collisions and Context demands are
-	 * also checked. Use `await app.snapshot()` to validate the full tree
+	 * also checked. Use `await snapshot(app)` to validate the full tree
 	 * without running Command Actions. Like every definition check, these run
 	 * from source and in `crust build`, not in built artifacts.
 	 */
@@ -1061,34 +1062,6 @@ export class Crust<
 			checkSiblingNames(parent, head, definitions);
 		}
 		return this.clone({ addedChildren: head });
-	}
-
-	/**
-	 * Prepare a frozen Command Snapshot for tooling such as man-page, skill,
-	 * and build generators.
-	 *
-	 * Materializes Extension contributions and command definitions without
-	 * calling Command Actions.
-	 */
-	snapshot(this: { readonly _types: { readonly caps: "app" } }): Promise<CommandSnapshot>;
-
-	async snapshot(): Promise<CommandSnapshot> {
-		return snapshotCommand(prepareInvocation(this.node, Crust.materialize).rootNode);
-	}
-
-	/**
-	 * Run the root CLI with `process.argv` or the supplied arguments. Renders failures,
-	 * sets `process.exitCode` and resolves to that code. See {@link ExecuteOptions} for
-	 * signal handling, including when the process re-raises a signal after cleanup.
-	 */
-	execute(
-		this: { readonly _types: { readonly caps: "app" } },
-		options?: ExecuteOptions,
-	): Promise<number>;
-
-	async execute(options?: ExecuteOptions): Promise<number> {
-		// Terminal calls render failures and set process exit status instead of throwing.
-		return await executeInvocation(applicationOf(this), options);
 	}
 
 	/** Build a definition's command node under `parent`, running its recipe on a fresh recipe builder. */

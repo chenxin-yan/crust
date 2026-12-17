@@ -2,7 +2,7 @@ import { getTerminalSignal } from "@crustjs/utils/terminal";
 import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from "vite-plus/test";
 
 import { defined, lineSink } from "../../tests/helpers.ts";
-import { Crust, defineContext, defineExtension } from "../index.ts";
+import { execute, Crust, defineContext, defineExtension } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
@@ -35,25 +35,27 @@ async function cancelUnderRenderer(withCleanup: boolean) {
 	const rendered: Array<unknown> = [];
 	const cleanups: Array<unknown> = [];
 	const stderr: Array<string> = [];
-	const exitCode = new Crust("cli")
-		.extend(
-			defineExtension("render").renderer((ctx) => ({
-				text: ctx.stdout.write,
-				diag: ctx.stderr.write,
-				error: (error) => rendered.push(error),
-				...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
-			})),
-		)
-		.action(async (ctx) => {
-			// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
-			await using _connection = failingConnection();
-			return await action(ctx);
-		})
-		.execute({
+	const exitCode = execute(
+		new Crust("cli")
+			.extend(
+				defineExtension("render").renderer((ctx) => ({
+					text: ctx.stdout.write,
+					diag: ctx.stderr.write,
+					error: (error) => rendered.push(error),
+					...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
+				})),
+			)
+			.action(async (ctx) => {
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+				await using _connection = failingConnection();
+				return await action(ctx);
+			}),
+		{
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 			signal: controller.signal,
-		});
+		},
+	);
 
 	await ready;
 	controller.abort(new DOMException("Caller cancelled.", "AbortError"));
@@ -112,11 +114,11 @@ describe("invocation cancellation signal", () => {
 		expect(cleanedUp).toBe(true);
 	});
 
-	it("execute({ signal }) cancels silently with exit code 130", async () => {
+	it("execute(app, { signal }) cancels silently with exit code 130", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
 		const stderr: Array<string> = [];
-		const exitCode = new Crust("cli").action(action).execute({
+		const exitCode = execute(new Crust("cli").action(action), {
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 			signal: controller.signal,
@@ -130,18 +132,19 @@ describe("invocation cancellation signal", () => {
 		expect(stderr).toEqual([]);
 	});
 
-	it("execute({ signal }) keeps exit code 130 when SIGTERM arrives after the caller cancelled", async () => {
+	it("execute(app, { signal }) keeps exit code 130 when SIGTERM arrives after the caller cancelled", async () => {
 		const before = process.listenerCount("SIGTERM");
 		const controller = new AbortController();
 		const started = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();
-		const exitCode = new Crust("cli")
-			.action(async ({ signal }) => {
+		const exitCode = execute(
+			new Crust("cli").action(async ({ signal }) => {
 				started.resolve();
 				await released.promise;
 				signal.throwIfAborted();
-			})
-			.execute({ argv: [], io: quiet, signal: controller.signal });
+			}),
+			{ argv: [], io: quiet, signal: controller.signal },
+		);
 
 		await started.promise;
 		expect(process.listenerCount("SIGTERM")).toBe(before + 1);
@@ -157,7 +160,7 @@ describe("invocation cancellation signal", () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
 		const stderr: Array<string> = [];
-		const exitCode = new Crust("cli").action(action).execute({
+		const exitCode = execute(new Crust("cli").action(action), {
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 			signal: controller.signal,
@@ -184,18 +187,20 @@ describe("invocation cancellation signal", () => {
 					throw new Error("db close failed");
 				});
 			});
-			const exitCode = new Crust("cli")
-				.provide(resource())
-				.extend(
-					defineExtension("errors").onError((error) => {
-						seen.push(error);
+			const exitCode = execute(
+				new Crust("cli")
+					.provide(resource())
+					.extend(
+						defineExtension("errors").onError((error) => {
+							seen.push(error);
+						}),
+					)
+					.action(async (ctx) => {
+						await ctx.ctx.resource;
+						return action(ctx);
 					}),
-				)
-				.action(async (ctx) => {
-					await ctx.ctx.resource;
-					return action(ctx);
-				})
-				.execute({ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } });
+				{ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } },
+			);
 
 			await ready;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
@@ -228,20 +233,22 @@ describe("invocation cancellation signal", () => {
 					throw cacheError;
 				});
 			});
-			const exitCode = new Crust("cli")
-				.provide(resource())
-				.extend(
-					defineExtension("render").renderer((ctx) => ({
-						text: ctx.stdout.write,
-						diag: ctx.stderr.write,
-						cleanup: (error) => cleanups.push(error),
-					})),
-				)
-				.action(async (ctx) => {
-					await ctx.ctx.resource;
-					return action(ctx);
-				})
-				.execute({ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } });
+			const exitCode = execute(
+				new Crust("cli")
+					.provide(resource())
+					.extend(
+						defineExtension("render").renderer((ctx) => ({
+							text: ctx.stdout.write,
+							diag: ctx.stderr.write,
+							cleanup: (error) => cleanups.push(error),
+						})),
+					)
+					.action(async (ctx) => {
+						await ctx.ctx.resource;
+						return action(ctx);
+					}),
+				{ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } },
+			);
 
 			await ready;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
@@ -260,22 +267,24 @@ describe("invocation cancellation signal", () => {
 		const controller = new AbortController();
 		const seen: Array<unknown> = [];
 		const stderr: Array<string> = [];
-		const exitCode = new Crust("cli")
-			.extend(
-				defineExtension("errors").onError((error) => {
-					seen.push(error);
+		const exitCode = execute(
+			new Crust("cli")
+				.extend(
+					defineExtension("errors").onError((error) => {
+						seen.push(error);
+					}),
+				)
+				.action(async (ctx) => {
+					// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+					await using _connection = failingConnection();
+					return await action(ctx);
 				}),
-			)
-			.action(async (ctx) => {
-				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
-				await using _connection = failingConnection();
-				return await action(ctx);
-			})
-			.execute({
+			{
 				argv: [],
 				io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 				signal: controller.signal,
-			});
+			},
+		);
 
 		await ready;
 		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
@@ -305,18 +314,20 @@ describe("invocation cancellation signal", () => {
 	});
 
 	it("execute() keeps exit code 130 when an onError hook rendering a postRun AbortError resets process.exitCode", async () => {
-		const exitCode = await new Crust("cli")
-			.extend(
-				defineExtension("late-abort")
-					.postRun(() => {
-						throw new DOMException("Cancelled during postRun.", "AbortError");
-					})
-					.onError(() => {
-						process.exitCode = 0;
-					}),
-			)
-			.action(() => {})
-			.execute({ argv: [], io: quiet });
+		const exitCode = await execute(
+			new Crust("cli")
+				.extend(
+					defineExtension("late-abort")
+						.postRun(() => {
+							throw new DOMException("Cancelled during postRun.", "AbortError");
+						})
+						.onError(() => {
+							process.exitCode = 0;
+						}),
+				)
+				.action(() => {}),
+			{ argv: [], io: quiet },
+		);
 
 		expect(exitCode).toBe(130);
 		expect(process.exitCode).toBe(130);
@@ -324,13 +335,14 @@ describe("invocation cancellation signal", () => {
 
 	it("execute() exits 1 for an action's SuppressedError that does not wrap cancellation", async () => {
 		const stderr: Array<string> = [];
-		const exitCode = await new Crust("cli")
-			.action(async () => {
+		const exitCode = await execute(
+			new Crust("cli").action(async () => {
 				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
 				await using _connection = failingConnection();
 				throw new Error("query failed");
-			})
-			.execute({ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } });
+			}),
+			{ argv: [], io: { stdout: { write() {} }, stderr: lineSink(stderr) } },
+		);
 
 		expect(exitCode).toBe(1);
 		expect(process.exitCode).toBe(1);
@@ -358,7 +370,7 @@ describe("invocation cancellation signal", () => {
 					listenersDuringCleanup = process.listenerCount(name);
 				}
 			});
-			const exitCode = app.execute({ argv: [], io: quiet });
+			const exitCode = execute(app, { argv: [], io: quiet });
 
 			await ready;
 			expect(process.listenerCount(name)).toBe(before + 1);
@@ -377,7 +389,12 @@ describe("invocation cancellation signal", () => {
 		vi.useFakeTimers();
 		onTestFinished(() => void vi.useRealTimers());
 
-		expect(await new Crust("cli").action(() => {}).execute({ argv: [] })).toBe(0);
+		expect(
+			await execute(
+				new Crust("cli").action(() => {}),
+				{ argv: [] },
+			),
+		).toBe(0);
 	});
 
 	it.each([
@@ -389,15 +406,16 @@ describe("invocation cancellation signal", () => {
 		async (name, code, outcome) => {
 			const started = Promise.withResolvers<void>();
 			const released = Promise.withResolvers<void>();
-			const exitCode = new Crust("cli")
-				.action(async () => {
+			const exitCode = execute(
+				new Crust("cli").action(async () => {
 					started.resolve();
 					await released.promise;
 					if (outcome === "fails") {
 						throw new Error("write failed");
 					}
-				})
-				.execute({ argv: [], io: quiet });
+				}),
+				{ argv: [], io: quiet },
+			);
 
 			await started.promise;
 			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
@@ -410,8 +428,8 @@ describe("invocation cancellation signal", () => {
 	);
 
 	it.each([
-		["execute() with injected io", (app: Crust) => app.execute({ argv: [], io: quiet })],
-		["execute() on the process streams", (app: Crust) => app.execute({ argv: [] })],
+		["execute() with injected io", (app: Crust) => execute(app, { argv: [], io: quiet })],
+		["execute() on the process streams", (app: Crust) => execute(app, { argv: [] })],
 		["run()", (app: Crust) => run(app, [])],
 	] as const)("%s exposes the invocation signal to terminal libraries", async (_, invoke) => {
 		let seen: [AbortSignal | undefined, AbortSignal] | undefined;
@@ -441,7 +459,7 @@ describe("invocation cancellation signal", () => {
 				await released.promise;
 			}
 		});
-		const exitCode = app.execute({ argv: [], io: quiet });
+		const exitCode = execute(app, { argv: [], io: quiet });
 		await ready;
 		const core = defined(process.listeners("SIGINT").at(-1), "a SIGINT listener");
 		core("SIGINT");
@@ -485,14 +503,14 @@ describe("invocation cancellation signal", () => {
 				await ctx.resource;
 			});
 
-		await app.execute({ argv: [], io: quiet });
+		await execute(app, { argv: [], io: quiet });
 		expect(seen).toHaveLength(4);
 		for (const signal of seen) {
 			expect(signal).toBe(defined(seen[0], "a first signal"));
 		}
 
 		seen.length = 0;
-		await app.execute({ argv: ["--bogus"], io: quiet });
+		await execute(app, { argv: ["--bogus"], io: quiet });
 		expect(seen).toHaveLength(1);
 		expect(seen[0]).toBeInstanceOf(AbortSignal);
 	});

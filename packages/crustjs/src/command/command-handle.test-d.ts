@@ -43,8 +43,10 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	// @ts-expect-error -- unknown command path
 	void at(app, ["remote", "missing"]);
 	// @ts-expect-error -- handles do not narrow further
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- intentionally pass a handle instead of a builder
 	at(remoteAdd, []);
 	// @ts-expect-error -- at() requires an app builder, not a command definition
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- intentionally pass a definition instead of a builder
 	at(add, []);
 
 	void result;

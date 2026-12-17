@@ -1,8 +1,9 @@
+import type { AnyCrust } from "../command/crust.ts";
 import type { OutputSink } from "../types.ts";
 import { captureText, executeInProcess, isolate } from "./capture.ts";
-import type { CaptureOptions, CapturedExecute, ExecutableApp } from "./capture.ts";
+import type { CaptureOptions, CapturedExecute } from "./capture.ts";
 
-export type { CaptureOptions, CapturedExecute, Environment, ExecutableApp } from "./capture.ts";
+export type { CaptureOptions, CapturedExecute, Environment } from "./capture.ts";
 export { withEnv } from "./capture.ts";
 
 /** {@link CaptureOptions} plus the streams the action sees. */
@@ -23,7 +24,7 @@ export type CaptureExecuteOptions = CaptureOptions & {
 	);
 
 /**
- * Run `argv` through `app.execute()` in-process and capture exactly what it wrote: exit codes,
+ * Run `argv` through `execute(app)` in-process and capture exactly what it wrote: exit codes,
  * Extension `onError` rendering, and cancellation (130, or 143 after SIGTERM) are all observable
  * without spawning a subprocess. `options.env` and `options.cwd` replace the process's for the
  * run, and captured text is plain unless `options.raw` is set. The action's streams are no
@@ -31,7 +32,7 @@ export type CaptureExecuteOptions = CaptureOptions & {
  * `options.provide` replaces the same-name Contexts for the run, wherever they are provided.
  */
 export async function captureExecute(
-	app: ExecutableApp,
+	app: AnyCrust,
 	argv: ReadonlyArray<string>,
 	options?: CaptureExecuteOptions,
 ): Promise<CapturedExecute> {

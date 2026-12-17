@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineExtension } from "crustjs";
+import { execute, Crust, defineCommand, defineExtension } from "crustjs";
 import { visibleSectionsFor } from "crustjs/tooling";
 
 export const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => {
@@ -25,4 +25,4 @@ const deploy = defineCommand(
 );
 
 const app = new Crust("my-cli").add(deploy).extend(webDocs);
-await app.execute();
+await execute(app);

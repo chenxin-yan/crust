@@ -28,7 +28,7 @@ Built-in prompts return the submitted value. `input()` and `password()` also acc
 
 <include lang="ts">../../../examples/modules/prompts.ts#io</include>
 
-Each prompt accepts an optional second `TerminalIO` argument with optional `input`, `output`, and `signal`. Resolution order is explicit IO, ambient `withTerminalIO()` IO, then `process.stdin` and `process.stderr`. Inside a Crust command the ambient `signal` is the invocation's, so `SIGTERM`, Ctrl-C, or an aborted `execute({ signal })` cancels a waiting prompt automatically.
+Each prompt accepts an optional second `TerminalIO` argument with optional `input`, `output`, and `signal`. Resolution order is explicit IO, ambient `withTerminalIO()` IO, then `process.stdin` and `process.stderr`. Inside a Crust command the ambient `signal` is the invocation's, so `SIGTERM`, Ctrl-C, or an aborted `execute(app, { signal })` cancels a waiting prompt automatically.
 
 The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 

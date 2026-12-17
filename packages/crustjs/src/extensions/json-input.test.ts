@@ -341,13 +341,13 @@ describe("jsonInput", () => {
 	])("reads JSON from stdin for - on %s", (_runtime, command, options, prelude) => {
 		const script = `
 			${prelude}
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			const app = new Crust("app")
 				.extend(jsonInput())
 				.flags({ region: { type: "string", default: "us" } })
 				.action(({ flags, stdout }) => stdout(flags.region));
-			process.exitCode = await app.execute({ argv: ["--input", "-"] });
+			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 		`;
 		const run = runScript(command, options, script, '{"region":"eu"}');
 
@@ -358,11 +358,11 @@ describe("jsonInput", () => {
 
 	it("refuses - while another reader consumes stdin", () => {
 		const script = `
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			process.stdin.on("data", () => {});
 			const app = new Crust("app").extend(jsonInput()).action(() => {});
-			process.exitCode = await app.execute({ argv: ["--input", "-"] });
+			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 			process.stdin.destroy();
 		`;
 		const run = runScript(process.execPath, ["--input-type=module"], script, "{}");
@@ -379,11 +379,11 @@ describe("jsonInput", () => {
 		["bun", "bun", []],
 	])("reads stdin that already ended as empty input on %s", (_runtime, command, options) => {
 		const script = `
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			for await (const _ of process.stdin);
 			const app = new Crust("app").extend(jsonInput()).action(() => {});
-			process.exitCode = await app.execute({ argv: ["--input", "-"] });
+			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 		`;
 		const run = runScript(command, options, script, '{"region":"eu"}');
 
@@ -398,11 +398,11 @@ describe("jsonInput", () => {
 		"cancels a pending stdin read on SIGINT on %s",
 		async (_runtime, command, options) => {
 			const script = `
-			import { Crust, defineExtension } from "./index.ts";
+			import { Crust, execute, defineExtension } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			const ready = defineExtension("ready").setup(({ stderr }) => stderr("ready"));
 			const app = new Crust("app").extend(ready, jsonInput()).action(() => {});
-			process.exitCode = await app.execute({ argv: ["--input", "-"] });
+			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 		`;
 			// stdin stays open, so only cancellation can end the read.
 			const child = spawn(command, [...options, "-e", script], { cwd: srcDir });

@@ -15,7 +15,15 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { jsonObject, portOf } from "../../tests/openapi/helpers.ts";
 import { json } from "../extensions/index.ts";
-import { run as runApp, Crust, CrustError, defineCommand, defineExtension } from "../index.ts";
+import {
+	snapshot,
+	execute,
+	run as runApp,
+	Crust,
+	CrustError,
+	defineCommand,
+	defineExtension,
+} from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth } from "./client.ts";
@@ -544,11 +552,11 @@ describe("the spec", () => {
 
 /** A module that sends `method` with `api -X` and prints the method `fetch()` was given. */
 const methodScript = (method: string) => `
-	import { Crust } from "./index.ts";
+	import { Crust, execute } from "./index.ts";
 	import { defineApi } from "./openapi/define-api.ts";
 	globalThis.fetch = async (url, init) => new Response(init.method);
 	const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-	process.exitCode = await app.execute({ argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
+	process.exitCode = await execute(app, { argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
 `;
 
 const sendOnBun = (method: string) =>
@@ -881,7 +889,7 @@ describe("api <path>", () => {
 		"writes a body's bytes to a pipe unchanged, whatever its type, on %s",
 		(_runtime, command, options) => {
 			const script = `
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url) => url.pathname === "/zip"
 				? new Response(new TextEncoder().encode("PK\\n"), { headers: { "content-type": "application/zip" } })
@@ -891,7 +899,7 @@ describe("api <path>", () => {
 						? new Response("{}", { headers: { "content-type": "application/json" } })
 						: new Response(new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0x80, 0x0a]));
 			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", process.argv.at(-1)] });
+			process.exitCode = await execute(app, { argv: ["api", process.argv.at(-1)] });
 		`;
 			const run = (path: string) =>
 				spawnSync(command, [...options, "-e", script, "--", path], {
@@ -924,11 +932,11 @@ describe("api <path>", () => {
 			const fs = process.getBuiltinModule("node:fs");
 			const { fstatSync } = fs;
 			fs.fstatSync = (fd, ...rest) => (fd === 1 ? { isCharacterDevice: () => true, rdev: 0 } : fstatSync(fd, ...rest));
-			const { Crust } = await import("./index.ts");
+			const { Crust, execute } = await import("./index.ts");
 			const { defineApi } = await import("./openapi/define-api.ts");
 			globalThis.fetch = async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { headers: { "content-type": "application/zip" } });
 			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", "/export.zip"] });
+			process.exitCode = await execute(app, { argv: ["api", "/export.zip"] });
 		`;
 		const { stdout, stderr, status } = spawnSync(command, [...options, "-e", script], {
 			cwd: join(import.meta.dirname, ".."),
@@ -1285,11 +1293,11 @@ describe("api <path>", () => {
 		["bun", "bun", []],
 	])("reads --body - from stdin on %s", (_runtime, command, options) => {
 		const script = `
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " " + init.body);
 			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", "/echo", "--body", "-"] });
+			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 		const run = spawnSync(command, [...options, "-e", script], {
 			cwd: join(import.meta.dirname, ".."),
@@ -1311,12 +1319,12 @@ describe("api <path>", () => {
 		"reads --body - from stdin that already ended as empty on %s",
 		(_runtime, command, options) => {
 			const script = `
-			import { Crust } from "./index.ts";
+			import { Crust, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " [" + init.body + "]");
 			for await (const _ of process.stdin);
 			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
-			process.exitCode = await app.execute({ argv: ["api", "/echo", "--body", "-"] });
+			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 			const run = spawnSync(command, [...options, "-e", script], {
 				cwd: join(import.meta.dirname, ".."),
@@ -1440,7 +1448,7 @@ describe("api preview <path>", () => {
 	});
 
 	it("describes a preview's --body without stdin or @file, which it refuses", async () => {
-		const api = (await new Crust("tool").extend(buildApi().extension).snapshot()).subCommands.api;
+		const api = (await snapshot(new Crust("tool").extend(buildApi().extension))).subCommands.api;
 
 		expect(api?.subCommands.preview?.flags.body?.description).not.toMatch(/stdin|@file/);
 	});
@@ -1568,7 +1576,7 @@ describe("api with json()", () => {
 		const stderr: Array<string> = [];
 		const previous = process.exitCode;
 		try {
-			await app.execute({
+			await execute(app, {
 				argv: ["api", "/users", "--paginate", "--json"],
 				io: {
 					stdout: { write: () => {} },

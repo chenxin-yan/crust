@@ -3,7 +3,7 @@
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { didYouMean, help, noColor, version } from "../../src/extensions/index.ts";
-import { Crust, defineCommand, defineExtension } from "../../src/index.ts";
+import { execute, Crust, defineCommand, defineExtension } from "../../src/index.ts";
 import { defined } from "./helpers.ts";
 
 // One argv case per process; every `.extend()` order runs in turn, separated by
@@ -80,7 +80,7 @@ for (const order of orders<(typeof extensions)[number]>(extensions)) {
 		.add(deploy, db)
 		.extend(...order)
 		.action(({ stdout }) => stdout("hello"));
-	const code = await app.execute({ argv });
+	const code = await execute(app, { argv });
 	writeProcessOutput(1, `@@exit ${code}@@\n`);
 	process.exitCode = 0;
 }

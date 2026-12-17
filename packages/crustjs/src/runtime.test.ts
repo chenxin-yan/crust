@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../tests/helpers.ts";
 import { run } from "./command/run-invocation.ts";
-import { Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
+import { snapshot, Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
 import type { AnyCrust } from "./index.ts";
 
 describe("runtime structured invocation", () => {
@@ -146,9 +146,9 @@ describe("local metadata boundaries", () => {
 		const config = { sections: [{ title, body: "text", only: audience }] };
 		const app = new Crust("cli", config).flags({ verbose: { type: "boolean" } });
 		audience.push("man");
-		expect((await app.snapshot()).meta.sections?.[0]?.only?.map(String)).toEqual(["help"]);
+		expect((await snapshot(app)).meta.sections?.[0]?.only?.map(String)).toEqual(["help"]);
 		const child = defineCommand("child", { aliases: ["c", "c"] }, (b) => b);
-		expect((await new Crust("cli").add(child).snapshot()).subCommands.child?.meta.aliases).toEqual([
+		expect((await snapshot(new Crust("cli").add(child))).subCommands.child?.meta.aliases).toEqual([
 			"c",
 			"c",
 		]);
@@ -167,12 +167,12 @@ it("checks command relations at each actual destination and keeps Context setup 
 	expect(() => new Crust("first").add(...definitions)).not.toThrow();
 	// The definition does not use owner, so its own token flag does not collide with owner's.
 	const unrelated = new Crust("second").provide(owner()).add(...definitions);
-	await expect(unrelated.snapshot()).resolves.toBeDefined();
+	await expect(snapshot(unrelated)).resolves.toBeDefined();
 	const demand = defineCommand("demand", (command) => command.use(owner));
 	// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
 	const missing = new Crust("missing").add(demand);
-	await expect(missing.snapshot()).rejects.toThrow("owner");
+	await expect(snapshot(missing)).rejects.toThrow("owner");
 	const app = new Crust("present").provide(owner()).add(demand);
-	await app.snapshot();
+	await snapshot(app);
 	expect(setups).toBe(0);
 });
