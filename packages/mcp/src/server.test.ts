@@ -564,12 +564,16 @@ describe("createMcpServer", () => {
 
 	it("reports a completed run with a non-zero exit code as a tool error, content unchanged", async () => {
 		const app = new Crust("cli")
+			.extend(
+				defineExtension("checks").onResult((result) =>
+					result && typeof result === "object" && "problems" in result
+						? { exitCode: 3 }
+						: undefined,
+				),
+			)
 			.add(
 				defineCommand("check", (c) =>
-					c.result(jsonSchemaOutput({ type: "object" })).action(({ exitCode }) => {
-						exitCode(3);
-						return { problems: 2 };
-					}),
+					c.result(jsonSchemaOutput({ type: "object" })).action(() => ({ problems: 2 })),
 				),
 			)
 			.add(

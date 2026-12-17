@@ -38,6 +38,7 @@ export type {
 	OwnedKeyValidator,
 	ParsedCommandArgv,
 	Renderer,
+	ResultDecision,
 	UsedContexts,
 	UseSource,
 } from "./api/extension.ts";

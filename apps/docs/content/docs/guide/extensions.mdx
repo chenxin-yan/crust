@@ -127,7 +127,7 @@ See [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](/docs/ap
 After routing and parsing, an invocation runs these hooks:
 
 ```text
-setup → renderer → handle → defaults → preRun → validation → action → postRun
+setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
                       └─ no handler and no action → validation → noAction
 ```
 
@@ -142,6 +142,7 @@ setup → renderer → handle → defaults → preRun → validation → action 
 | `noAction`  | No action and no handler (one per app), after validation (skipped for bare groups); ends `handled`                          | Fallbacks such as help for a command group                                                   |
 | `defaults`  | Before an action, in `.extend()` order, after `setup` and before `preRun`                                                   | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
 | `preRun`    | Before an action, in `.extend()` order, before validation; returned callbacks run after all checks                          | Login checks, deprecation warnings; prompts in returned callbacks                            |
+| `onResult`  | After an action's result passes validation, until the first decision                                                        | [Share a default exit code or fallback printer](#handle-command-results)                     |
 | `postRun`   | After every invocation that reached hooks, in reverse order                                                                 | Reporting or auditing the outcome                                                            |
 | `onError`   | `execute()` failures (including routing/argv syntax), in `.extend()` order; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
 
@@ -155,14 +156,40 @@ A selected renderer's `error` outranks every printer returned by `onError`; othe
 
 <Callout type="warn">
   Hook flags are **pre-validation values**, not schema outputs, and flag-owning Contexts are only
-  available after validation (`noAction`, `postRun`). Check values before using them.
+  available after validation (`noAction`, `onResult`, `postRun`). Check values before using them.
 </Callout>
 
 See [`ExtensionHooks`](/docs/api/types#extensionhooks) and [invocation order](/docs/api/crust#invocation-order) for exact hook timing, `postRun` outcomes, and `.extend()` precedence.
 
+### Handle command results
+
+Use [`.print()`](/docs/api/crust#printprinter) for one command's typed result. When several commands share a convention, use `defineExtension(...).onResult()`. Each hook sees the original result as `unknown`. Treat it as read-only. Narrow it and return a [decision](/docs/api/types#resultdecision) for values you recognize, or `undefined` to let another Extension try.
+
+<include lang="ts" meta='title="check.ts"'>
+  ../../../examples/guide/extensions-result.ts
+</include>
+
+```sh
+$ check format
+Changes detected
+# exit 1
+$ check lint
+clean
+# exit 0
+$ check format --json
+"changed"
+# exit 1
+```
+
+**Put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, but `changes` comes first, so `text` never sees it. For `"clean"`, `changes` declines and `text` prints the value. If `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`. Decisions don't merge.
+
+Keep human formatting inside `print`. Only that callback gets the output streams. A command's own printer or a result renderer such as [`json()`](/docs/modules/extensions/json) replaces the fallback, not the exit code. Moving `json()` before `changes` won't change the output.
+
+Use `postRun` instead to observe outcomes even when another Extension handles the result.
+
 ### Hook context
 
-Besides `args`, `flags`, `command`, `rootCommand`, and I/O, a hook's `ctx` provides `ctx.sources` (reporting `"argv"`, `"run"`, `"env"`, `"bound"`, or `"default"` per key) and helpers (`commandPathOf`, `parseCommandArgv`) for inspecting other commands. See [`ExtensionContext`](/docs/api/types#extensioncontext) and [`ValueSource`](/docs/api/types#valuesource).
+Besides `args`, `flags`, `command`, `rootCommand`, and I/O (except in `onResult`), a hook's `ctx` provides `ctx.sources` (reporting `"argv"`, `"run"`, `"env"`, `"bound"`, or `"default"` per key) and helpers (`commandPathOf`, `parseCommandArgv`) for inspecting other commands. See [`ExtensionContext`](/docs/api/types#extensioncontext) and [`ValueSource`](/docs/api/types#valuesource).
 
 ### Bind values
 
@@ -250,7 +277,7 @@ When the Extension's own hooks `.use()` the Context, every command parses its fl
   ../../../examples/guide/extensions-provider-flags.ts#hooks
 </include>
 
-A flag-owning Context requires successful validation—read it in the action, or in `postRun` after a `completed` outcome.
+A flag-owning Context requires successful validation—read it in the action, in `onResult`, or in `postRun` after a `completed` outcome.
 
 ### Use an Extension's Contexts from a command
 

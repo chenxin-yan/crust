@@ -389,7 +389,7 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
 `defineExtension(id)` starts an immutable fluent definition; `defineExtension<MetaKeys>(id)` also [requires root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
 - Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume; every command parses the flags they own. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`, and their flags are parsed only by the root, its inline children, and commands that `.use()` them. `.flags()` owns flags. `.add()` contributes `defineCommand()` definitions at the root.
-- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
+- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
 - Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
 - `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares the keys the Extension owns among those packages add through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras); repeated calls append. The object form scopes each key to specific surfaces and accepts a validator callback or `{ validate?, shared?: true }`. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). Two Extensions claiming the same key on the same surface fail with `duplicate-owner` unless both set `shared: true`, and a definition that sets a key no installed Extension owns on that surface fails preparation with `unowned-key`, all during the definition checks.
@@ -461,7 +461,17 @@ See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle 
 
 - `renderer` and `noAction` may be set by at most one Extension per application (`duplicate-renderer`, `duplicate-no-action`). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
 - `setup`, `renderer`, flag handlers, `defaults`, and `preRun` run before validation, so their `ctx` omits flag-owning Contexts (pulling one rejects) and invalid argv or environment values read as `undefined` until validation.
+- [`onResult(result, ctx)`](/docs/guide/extensions#handle-command-results) receives the action's final validated value as `unknown` and a read-only [`ExtensionContext`](#extensioncontext) without `stdin`, `stdout`, or `stderr`. Crust awaits each hook in `.extend()` order until one returns a [`ResultDecision`](#resultdecision). Return `undefined` to continue to the next hook. Treat the result as read-only: Crust passes the validated value by reference, not a copy. A mutation can invalidate the type that `run()` promises its caller.
 - `postRun` runs for every invocation that reached hooks (skipping preparation, routing, argv-syntax, and typed `run()` input-binding failures). Contexts stay live until `postRun` completes.
+
+### `ResultDecision`
+
+An [`onResult` hook](#extensionhooks) that accepts a result returns an object with one or both of the following fields. For a reusable handler, annotate the return as `ResultDecision | undefined` (or `Promise<ResultDecision | undefined>`), not `void`: TypeScript allows a `void` callback to return a hidden value. See the [type declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/extension.ts).
+
+- `exitCode`: a safe integer, checked even if the action set its own code. An explicit action code wins, even `0`. Without either, a completed invocation exits `0`. A nonzero code doesn't turn a completed action into a failure.
+- `print`: a fallback printer receiving `{ stdout, stderr }`. It can write to those streams and return a string for one additional stdout line, or return nothing. Crust awaits it only if neither the selected [Renderer](#renderer) nor the command's [`.print()`](/docs/api/crust#printprinter) handles the result.
+
+Crust never fills a missing field from a later hook. Neither callback replaces the result. A throw or rejection from either fails the invocation. For an async generator only the final return value reaches `onResult`, not its yields. An action returning `undefined` still runs the hooks; an actionless command, a handled flag, or a failed action or result validation does not.
 
 ### `ExtensionDefaults`
 
@@ -517,7 +527,7 @@ Selection doesn't depend on `.extend()` order:
   name="ExtensionSetupContext"
 />
 
-The context `setup` receives: the same [`ExtensionContext`](#extensioncontext) object later hooks get, plus `defer`, as in a Context's setup. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
+The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Hooks share this object except `onResult`, which gets a separate view without I/O or `defer`. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
 
 ### `InvocationOutcome`
 

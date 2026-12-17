@@ -44,7 +44,7 @@ export interface CapturedExecute {
 	/** Exactly what was written to stderr, plain unless `raw` is set. */
 	readonly stderr: string;
 	/**
-	 * The exit code `execute()` resolved to: `0` or the action's `exitCode(n)`, `1` or a thrown
+	 * The exit code `execute()` resolved to: `0` or an explicit `exitCode(n)`, `1` or a thrown
 	 * value's non-zero integer `exitCode`, `2` for a usage error, `130` for cancellation, `143` after `SIGTERM`.
 	 */
 	readonly exitCode: number;
