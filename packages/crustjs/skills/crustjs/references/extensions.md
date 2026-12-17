@@ -8,7 +8,6 @@ Use a Context when the action chooses to pull a dependency. Use an Extension whe
 - To rename a built-in command, pass a literal `commandName` (e.g. `search({ commandName: "find" })`) so `run()` keeps checking paths.
 - For a missing argument or flag on an interactive command, install `prompts()` from `crustjs/extensions/prompts` and give the definition a `prompt` question. Supplied values skip the question; a declared default can still be offered. Typed `run` and noninteractive execution use normal validation instead. For a conditional conversation inside the action, use `@crustjs/prompts` directly.
 - To confirm a mutation, install `confirmation()` from `crustjs/extensions`. Declare `.use(confirmation)` on a reusable command. Finish any preview branch first, then `const ask = await ctx.confirm` and `await ask(message)` before the write. Refusal throws. Noninteractive callers must confirm explicitly with `--yes`.
-- When commands share a result convention, register `onResult(handler)` from `crustjs/extensions` once. Narrow the validated `unknown`, call `exitCode(n)` in the handler and return a function for human output. An explicit action code wins. A result renderer or command `.print()` replaces only the returned printer.
 - For structured input use `jsonInput()` from `crustjs/extensions`. It accepts a flat object keyed by argument and flag names, not the nested typed-run shape. Extension switches stay on argv. Use `schema()` for introspection and `json()` independently for output.
 
 ## Choose a hook by when its inputs are ready
@@ -17,6 +16,7 @@ Create a stable, unique ID with `defineExtension("acme:policy")` from `crustjs`.
 
 - Apply invocation settings in `setup` and register restoration with `defer`. Use `handle` for a flag that takes over, like help. Use `defaults` with `bindDefaults` for stored values that must lose to explicit and environment input.
 - Gate actions in `preRun`. It sees pre-validation values and runs for Extension commands too. Exempt the intended routes, such as login itself. Return a callback for interaction that should wait until all checks pass. Bind raw text with `bindText` or structured input with `bindInput` instead of mutating flags.
+- For shared command results, narrow the validated `unknown` in `.onResult((result, ctx) => …)`. Return `undefined` to decline or a decision with `exitCode`, `print`, or both. Register specific handlers before general ones: the first decision wins as a whole. Only `print` gets output streams. An explicit action code wins; a result renderer or command `.print()` replaces only the fallback printer.
 - Observe outcomes in `postRun`, in reverse Extension order. In `onError` enrich the failure and let the selected renderer print it. Return a printer only to replace the line. A renderer's error handler takes precedence.
 
 Keep each Extension independent of other Extensions' flags. Share services through Contexts. Only one Extension can install a renderer; Extension writers bypass it. Verify normal, handled and failed invocations, including argv errors with and without machine output. Use terminal capture for `onError`: typed `run` does not invoke it.

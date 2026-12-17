@@ -22,7 +22,7 @@ To add a flag that takes over the command, see [how to implement `--preview`](/d
 
 ## Exports
 
-Runtime exports from `crustjs/extensions`, plus `prompts()` from `crustjs/extensions/prompts`; the [module entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts) also exports option, model, and extension types. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
+All 15 runtime exports from `crustjs/extensions`, plus `prompts()` from `crustjs/extensions/prompts`; the [module entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts) also exports option, model, and extension types. Registering an Extension adds little startup cost: renderers, update checks, and typo suggestions load the first time they run.
 
 | Export                                                                            | Contribution                                          |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -33,7 +33,6 @@ Runtime exports from `crustjs/extensions`, plus `prompts()` from `crustjs/extens
 | [`noColor()`](/docs/modules/extensions/no-color)                                  | Recursive `--color` / `--no-color` flag               |
 | [`updateNotifier(options)`](/docs/modules/extensions/update-notifier)             | Post-action npm update notice                         |
 | [`json()`](/docs/modules/extensions/json)                                         | Recursive `--json` flag for JSON results              |
-| [`onResult(handler)`](/docs/modules/extensions/on-result)                         | Default exit code and fallback result printer         |
 | [`jsonInput()`](/docs/modules/extensions/json-input)                              | Recursive `--input` flag for JSON arguments           |
 | [`schema(options?)`](/docs/modules/extensions/schema)                             | `schema` command and root-only `--llms` flag          |
 | [`renderCommandIndex(root)`](/docs/modules/extensions/schema#--llms)              | Resolve the `--llms` Markdown for a Command Snapshot  |

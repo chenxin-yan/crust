@@ -2,4 +2,4 @@
 "crustjs": patch
 ---
 
-Register `onResult(handler)` from `crustjs/extensions` once to set default exit codes and share a fallback printer across commands. An explicit action exit code wins. A result renderer or the command's `.print()` skips the printer without skipping the handler.
+Use `defineExtension("app:checks").onResult(handler)` to share default exit codes and fallback printers across commands. Hooks see the validated result in registration order. Return `undefined` to decline or an object with `exitCode`, `print`, or both. The first decision wins as a whole. An explicit action code wins over the default, and a result renderer or command printer replaces only the fallback printer.

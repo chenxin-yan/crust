@@ -7,8 +7,6 @@ export { jsonInput } from "./json-input.ts";
 export { nextSteps } from "./next-steps.ts";
 export type { NextStep, NextSteps, NextStepsOptions } from "./next-steps.ts";
 export { noColor } from "./no-color.ts";
-export { onResult } from "./on-result.ts";
-export type { ResultHandler } from "../api/extension-keys.ts";
 export { renderCommandIndex, schema } from "./schema.ts";
 export type { CommandSchema, SchemaExtension, SchemaOptions } from "./schema.ts";
 export { search } from "./search.ts";

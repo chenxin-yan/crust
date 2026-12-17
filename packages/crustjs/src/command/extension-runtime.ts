@@ -1,7 +1,6 @@
 import { contextRuntimeIn } from "../api/context-keys.ts";
 import type { ContextMap } from "../api/context.ts";
-import { resultHandlers } from "../api/extension-keys.ts";
-import type { ExtensionRuntime, ResultHandler } from "../api/extension-keys.ts";
+import type { ExtensionRuntime } from "../api/extension-keys.ts";
 import type { ExtensionData, ExtensionFlagsDef, ExtensionHandler } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { extensionHooks } from "./dispatch.ts";
@@ -50,7 +49,7 @@ export interface ExtensionPlan {
 	readonly setup: ReadonlyArray<WithHook<"setup">>;
 	readonly defaults: ReadonlyArray<WithHook<"defaults">>;
 	readonly preRun: ReadonlyArray<WithHook<"preRun">>;
-	readonly onResult: ResultHandler | undefined;
+	readonly onResult: ReadonlyArray<WithHook<"onResult">>;
 	readonly postRun: ReadonlyArray<WithHook<"postRun">>;
 	readonly onError: ReadonlyArray<WithHook<"onError">>;
 	readonly hookContexts: ExtensionData["use"];
@@ -144,7 +143,7 @@ export const applyExtensions: ExtensionRuntime = (
 	const setup = [];
 	const defaults = [];
 	const preRun = [];
-	let onResult: ResultHandler | undefined;
+	const onResult = [];
 	const postRun = [];
 	const onError = [];
 	let noAction: ExtensionPlan["noAction"];
@@ -168,7 +167,9 @@ export const applyExtensions: ExtensionRuntime = (
 		if (hasHook(extension, "preRun")) {
 			preRun.push(extension);
 		}
-		onResult ??= resultHandlers.get(extension);
+		if (hasHook(extension, "onResult")) {
+			onResult.push(extension);
+		}
 		if (hasHook(extension, "postRun")) {
 			postRun.push(extension);
 		}

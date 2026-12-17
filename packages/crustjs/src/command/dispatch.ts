@@ -8,6 +8,7 @@ import type {
 	ExtensionContext,
 	InvocationOutcome,
 	ParsedCommandArgv,
+	ResultDecision,
 } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
@@ -348,18 +349,10 @@ async function dispatchIn(
 			? await applyOutputSchema(resolvedNode.outputSchema, result)
 			: result;
 		if (resolvedNode.run) {
-			const onResult = plan?.onResult;
-			let fallback;
-			if (onResult) {
-				let proposed: number | undefined;
-				const printer = onResult(checked, {
-					exitCode(code) {
-						proposed = checkedExitCode(code);
-					},
-				});
-				// Snapshot a synchronous handler's code before any microtasks it queued can run.
-				fallback = printer && typeof printer !== "function" ? await printer : printer;
-				actionExitCode ??= proposed;
+			const decision = hooks?.onResult && (await hooks.onResult(checked));
+			const defaultCode = decision?.exitCode;
+			if (defaultCode !== undefined) {
+				actionExitCode ??= checkedExitCode(defaultCode);
 			}
 			if (output.renderer?.result) {
 				output.renderer.result(checked);
@@ -376,9 +369,9 @@ async function dispatchIn(
 				if (typeof text === "string") {
 					stdout(text);
 				}
-			} else if (fallback) {
+			} else if (decision?.print) {
 				const { stdout, stderr } = output.routed;
-				const text = await fallback({ stdout, stderr });
+				const text = await decision.print({ stdout, stderr });
 				if (typeof text === "string") {
 					stdout(text);
 				}
@@ -536,7 +529,8 @@ async function dispatchIn(
 
 /** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
 export interface InvocationHooks extends Pick<ExtensionPlan, "noAction" | "postRun"> {
-	/** The context every hook receives, built on first use. */
+	readonly onResult: ((result: unknown) => Promise<ResultDecision | undefined>) | undefined;
+	/** The shared context for hooks with access to invocation I/O. */
 	readonly context: () => ExtensionSetupContext;
 	/** The input as parsed, and as `bindInput`, `bindText` and `defaults` hooks have added to it since. */
 	bound(): ArgvParseResult;
@@ -582,16 +576,11 @@ export function extensionHooks(
 	const state: Binding = { command: route.command, parsed };
 	const hints: InvocationHooks["hints"] = [];
 	const resolvedNode = route.command;
-	// Setups register cleanup only while they run; one shared object keeps per-invocation
-	// identity (e.g. WeakMap keys) from setup through onError.
 	let settingUp = false;
-	// Built on first use: an invocation no hook, handler, or renderer reads never pays for it.
-	let builtExtensionContext: ExtensionSetupContext | undefined;
-	const extensionContext = (): ExtensionSetupContext => {
-		if (builtExtensionContext) {
-			return builtExtensionContext;
-		}
-		builtExtensionContext = Object.freeze({
+	// Result hooks share the same lazy snapshot projections, but never the unrendered streams.
+	const createContext = <T extends object>(extra: T) =>
+		Object.freeze({
+			...extra,
 			argv,
 			get rootCommand() {
 				return snapshots.rootCommand();
@@ -614,23 +603,41 @@ export function extensionHooks(
 			},
 			signal,
 			ctx: resolver.bag(plan.hookContexts),
-			stdin: output.io.stdin,
-			stdout: output.io.stdout,
-			stderr: output.io.stderr,
-			defer(cleanup: () => void | PromiseLike<void>) {
-				if (settingUp) {
-					disposal.defer(cleanup);
-				} else {
-					deferFailureCleanup(extensionContext(), cleanup);
-				}
-			},
 		});
-		bindings.set(builtExtensionContext, state);
+	let builtExtensionContext: ExtensionSetupContext | undefined;
+	const extensionContext = (): ExtensionSetupContext => {
+		if (!builtExtensionContext) {
+			builtExtensionContext = createContext({
+				stdin: output.io.stdin,
+				stdout: output.io.stdout,
+				stderr: output.io.stderr,
+				defer(cleanup: () => void | PromiseLike<void>) {
+					if (settingUp) {
+						disposal.defer(cleanup);
+					} else {
+						deferFailureCleanup(extensionContext(), cleanup);
+					}
+				},
+			});
+			bindings.set(builtExtensionContext, state);
+		}
 		return builtExtensionContext;
 	};
 
+	async function onResult(result: unknown) {
+		const context = createContext({});
+		for (const extension of plan.onResult) {
+			const decision = await extension.hooks.onResult(result, context);
+			if (decision !== undefined) {
+				return decision;
+			}
+		}
+		return undefined;
+	}
+
 	return {
 		noAction: plan.noAction,
+		onResult: plan.onResult.length ? onResult : undefined,
 		postRun: plan.postRun,
 		context: extensionContext,
 		bound: () => state.parsed,

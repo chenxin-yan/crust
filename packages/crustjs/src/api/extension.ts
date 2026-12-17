@@ -412,6 +412,16 @@ export interface ExtensionHandler<
 	readonly run: (ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<void>;
 }
 
+type ResultPrinter = (io: Pick<InvocationIO, "stdout" | "stderr">) => Awaitable<string | void>;
+
+/**
+ * The first decision returned by an `onResult` hook wins as a whole. Supply an integer
+ * exit code, a fallback printer, or both. Return `undefined` instead to decline.
+ */
+export type ResultDecision =
+	| { readonly exitCode: number; readonly print?: ResultPrinter | undefined }
+	| { readonly exitCode?: number | undefined; readonly print: ResultPrinter };
+
 export interface ExtensionHooks<
 	F extends ExtensionFlagsDef = NoKeys,
 	Deps extends ContextMap = NoKeys,
@@ -474,6 +484,19 @@ export interface ExtensionHooks<
 	 */
 	readonly preRun?:
 		| ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<(() => Awaitable<void>) | void>)
+		| undefined;
+	/**
+	 * Interpret the validated result of an action that ran, including a generator's final return.
+	 * Hooks run in `.extend()` order until one returns a decision. They cannot replace the result.
+	 * An explicit action exit code (including zero) overrides the decision's code. Its printer
+	 * receives the routed writers only if neither a Renderer nor the command prints the result.
+	 * A throwing hook or printer fails the invocation.
+	 */
+	readonly onResult?:
+		| ((
+				result: unknown,
+				ctx: Omit<ExtensionContext<F, Deps, MetaKeys>, keyof InvocationIO>,
+		  ) => Awaitable<ResultDecision | void>)
 		| undefined;
 	/**
 	 * Runs after the invocation settles, in reverse `.extend()` order. This is the
@@ -852,7 +875,7 @@ type ExtensionHook<
  * Immutable fluent Extension authoring handle returned by {@link defineExtension}.
  * Every method returns a new handle. Collection methods (`use`, `provide`,
  * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
- * `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
+ * `onResult`, `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
  * Callbacks are typed by the declarations made before them.
  */
 export interface ExtensionBuilder<
@@ -955,6 +978,10 @@ export interface ExtensionBuilder<
 	noAction(
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	/** See {@link ExtensionHooks.onResult}. */
+	onResult(
+		hook: ExtensionHook<"onResult", Use, OF, MetaKeys>,
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(
 		hook: ExtensionHook<"postRun", Use, OF, MetaKeys>,
@@ -1012,6 +1039,7 @@ interface ErasedExtensionBuilder {
 		options?: ExtensionHandleOptions,
 	): ErasedExtensionBuilder;
 	noAction(noAction: ExtensionHooks["noAction"]): ErasedExtensionBuilder;
+	onResult(onResult: ExtensionHooks["onResult"]): ErasedExtensionBuilder;
 	postRun(postRun: ExtensionHooks["postRun"]): ErasedExtensionBuilder;
 	onError(onError: ExtensionHooks["onError"]): ErasedExtensionBuilder;
 	sections(sections: ExtensionData["sections"]): ErasedExtensionBuilder;
@@ -1161,6 +1189,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		},
 		noAction: (noAction: ExtensionHooks["noAction"]) =>
 			next({ hooks: { ...state.hooks, noAction } }),
+		onResult: (onResult: ExtensionHooks["onResult"]) =>
+			next({ hooks: { ...state.hooks, onResult } }),
 		postRun: (postRun: ExtensionHooks["postRun"]) => next({ hooks: { ...state.hooks, postRun } }),
 		onError: (onError: ExtensionHooks["onError"]) => next({ hooks: { ...state.hooks, onError } }),
 		sections: (sections: ExtensionData["sections"]) => next({ sections }),

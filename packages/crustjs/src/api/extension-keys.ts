@@ -1,19 +1,8 @@
-import type { CrustCommandContext } from "../command/crust.ts";
 import type { ExtensionTree } from "../command/extension-runtime.ts";
 import type { MaterializeCommandDefinition } from "../command/extensions-install.ts";
 import type { CommandNode } from "../command/node.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
-import type { Awaitable, InvocationIO } from "../types.ts";
 import type { ExtensionContext, ExtensionData, ExtensionDefaults } from "./extension.ts";
-
-/** Interpret a validated action result. Only the selected printer receives the invocation's writers. */
-export type ResultHandler = (
-	result: unknown,
-	context: { readonly exitCode: CrustCommandContext["exitCode"] },
-) => Awaitable<((io: Pick<InvocationIO, "stdout" | "stderr">) => Awaitable<string | void>) | void>;
-
-// Key by the sealed definition, not the public handle: spreading an Extension keeps its registration.
-export const resultHandlers: WeakMap<object, ResultHandler> = /* @__PURE__ */ new WeakMap();
 
 export interface Binding {
 	readonly command: CommandNode;
