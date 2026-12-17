@@ -45,7 +45,7 @@ Un valor con estructura propia, como el cuerpo de una solicitud, es un [flag `js
 
 ## Salida JSON [#json-output]
 
-Imprime para las personas con `stdout(text)`, devuelve los datos y declara [`.output()`](#output-schemas-and-end-to-end-types). [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno de la action como una sola línea de JSON en stdout; consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso. Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quien invoque el comando lo omita con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
+Devuelve los datos en `.action()` y usa [`.print()`](/es/docs/api/crust#printprinter) para la vista legible por personas. [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno de la action como una sola línea de JSON en stdout; consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso. Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quien invoque el comando lo omita con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
 
 ```sh
 $ my-cli deploy staging --json
@@ -63,7 +63,7 @@ Next steps:                                              # stderr, see below
 
 ## Esquemas de salida y tipos de extremo a extremo [#output-schemas-and-end-to-end-types]
 
-Declara la forma del resultado con [`.output(schema)`](/es/docs/guide/values-and-validation#command-results):
+Declara la forma del resultado con [`.result(schema)`](/es/docs/guide/values-and-validation#command-results):
 
 <include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
   ../../../examples/guide/agents.ts#deploy
@@ -81,7 +81,7 @@ Comunica el progreso como datos escribiendo la action como un [generador asíncr
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-Las personas solo ven lo que escribe la action. Con `--json`, [`json()` emite NDJSON](/es/docs/modules/extensions/json#generator-actions) por stdout, que termina con una única línea de resultado o de error (como `status` no declara `.output()`, su texto de `stdout()` se redirige a stderr):
+Las personas solo ven lo que escribe la action. Con `--json`, [`json()` emite NDJSON](/es/docs/modules/extensions/json#generator-actions) por stdout, que termina con una única línea de resultado o de error. El texto explícito de `stdout()` se redirige a stderr:
 
 ```sh
 $ my-cli status prod --json
@@ -184,9 +184,8 @@ Crust no detecta agentes ni añade un `--no-input` global: los prompts y [`confi
 
 [`@crustjs/mcp`](/es/docs/modules/mcp) expone los comandos de tu aplicación como herramientas MCP con `<cli> mcp`:
 
-- **Esquemas y progreso:** cada herramienta reutiliza el esquema `--input` del comando, su esquema `.output()` y los eventos del generador (como notificaciones de progreso); los flags vinculados a `env` siguen siendo opcionales para que los secretos puedan obtenerse de la configuración del servidor.
+- **Esquemas y progreso:** cada herramienta reutiliza el esquema `--input` del comando, su esquema `.result()` y los eventos del generador (como notificaciones de progreso); los flags vinculados a `env` siguen siendo opcionales para que los secretos puedan obtenerse de la configuración del servidor.
 - **Control por comando:** usa la [clave `mcp`](/es/docs/modules/mcp#the-mcp-key) para ocultar un comando (`mcp: false`) o añadirle anotaciones de herramienta como `readOnlyHint`; los comandos de extensiones se excluyen salvo que figuren en `include`.
-- **CLI grandes:** [`discovery: "progressive"`](/es/docs/modules/mcp#discovery) expone tres metaherramientas (`search_tools`, `get_tool_details`, `call_tool`) en lugar de listar todos los comandos de entrada.
 
 Consulta la [referencia de `@crustjs/mcp`](/es/docs/modules/mcp) para más detalles.
 
@@ -205,7 +204,7 @@ Los agentes y los trabajos de CI no pueden completar un inicio de sesión en el 
 ## Lista de verificación [#checklist]
 
 - Asigna una `description` a cada comando, argumento y flag.
-- Devuelve datos estructurados y declara `.output()` para que los resultados estén tipados y sean descubribles, y además se validen cuando la declaración sea un esquema de validación.
+- Devuelve datos estructurados y declara `.result()` para que los resultados estén tipados y sean descubribles, y además se validen cuando la declaración sea un esquema de validación.
 - Registra [`json()`](/es/docs/modules/extensions/json), [`jsonInput()`](/es/docs/modules/extensions/json-input) y [`schema()`](/es/docs/modules/extensions/schema) (y también [`search()`](/es/docs/modules/extensions/search) en CLI grandes).
 - Emite eventos desde los comandos de larga duración y pasa `signal` al trabajo asíncrono para que, al cancelar, los recursos se liberen enseguida.
 - Admite `--dry-run` en los comandos que permitan una vista previa y protege las acciones destructivas con [`confirmation()`](/es/docs/modules/extensions/confirmation) después de la vista previa, si la hay.

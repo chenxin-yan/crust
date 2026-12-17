@@ -82,21 +82,9 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 各ツールの `inputSchema` と引数のパースは、Core の [`commandInputSchema()` と `parseCommandInput()`](/ja/docs/modules/core#command-input-as-json) に基づきます。拡張機能のフラグ (`--help`、`--json`、`--input` など) は `PARSE` エラーとして拒否され、Context が管理するフラグ ([`confirmation()`](/ja/docs/modules/extensions/confirmation) の `--yes` など) はそのまま残り、`env` フォールバックはサーバーの環境変数を読み取ります。非推奨のコマンドでは、ツールの説明の末尾に `[deprecated: <message>]` が付きます。
 
-## ディスカバリー [#discovery]
+## 検出 [#discovery]
 
-デフォルトでは、`tools/list` はすべてのツールをスキーマ付きで返します。OpenAPI 仕様から生成された CLI のように数百のコマンドを持つ場合、最初の呼び出しより前にクライアントのコンテキストがそれらで埋まってしまいます。`discovery: "progressive"` を指定すると、`tools/list` は代わりに、同じツール一覧を扱う 3 つの固定ツールを返します。
-
-| ツール             | 引数                                                                    | 結果                                                                                                                                                                        |
-| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_tools`     | `query`(実行したいタスクを言葉で記述)、`limit?`(1–20、デフォルト値は 5) | `structuredContent` `{ "result": [{ name, description? }] }`(テキストブロックには整形済みの生の JSON 配列):`query` に最も一致するツール(スキーマは含まない)                 |
-| `get_tool_details` | `name`                                                                  | `tools/list` で直接一覧した場合と同じ形式のツール情報:`name`、存在する場合は `description`、`inputSchema`、および一覧で提示される `outputSchema` と `annotations`(ある場合) |
-| `call_tool`        | `name`、`arguments?`(デフォルト値は `{}`)                               | ツール自身の結果。`tools/call` が返すものとまったく同じで、リクエストのトークンに対する [progress](#progress) も含まれます                                                  |
-
-<include lang="ts">../../../examples/modules/mcp.ts#discovery</include>
-
-この 3 つのツールはサーバーの稼働中ずっと変わりません。プロトコル上、サーバーが他のリクエストの副作用としてツールを追加することはできないためです。どのツールが存在するかは、引き続き `mcp: false`、`include`、および上記のルールによって決まります。そのため、`search_tools` が非表示のコマンド、`mcp: false` のコマンド、または含まれていない拡張機能のコマンドを検出することはありません。また、`call_tool` と `get_tool_details` はそのような名前に対して、`tools/call` と同様に `InvalidParams` を返します。`query` や `name` が指定されていない場合、`limit` が範囲外の場合、`arguments` がオブジェクトでない場合も `InvalidParams` になります。この 3 つのツールは `outputSchema` を提示しません。
-
-`search_tools` は、`query` に含まれる単語を、各ツールのコマンドパス、名前、エイリアス、説明、引数、および表示対象かつ拡張機能以外のフラグの名前と説明と照合して、ツールをランク付けします。
+`tools/list` は、対象となるコマンドごとに 1 つずつツールを返します。各ツールには、それぞれ固有の名前、スキーマ、アノテーションが含まれます。クライアントはカタログを検索したり、必要なときにスキーマを読み込んだり、ツールごとに承認ルールを適用したりできます。ツールを実行するには、そのツール名を指定して `tools/call` を呼び出します。
 
 ## 結果 [#results]
 
@@ -113,7 +101,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 ### 出力スキーマ [#output-schema]
 
-[`.output()`](/ja/docs/api/crust#outputschema) のスキーマを JSON Schema に変換できるコマンドは、そのスキーマをツールの `outputSchema` として公開します。このスキーマは `structuredContent` の形状と一致します。オブジェクトスキーマ (`type: "object"`) はそのまま公開され、オブジェクト以外であることが確定しているスキーマ (`array` や `number` など) は `{ type: "object", properties: { result }, required: ["result"] }` でラップされます。オブジェクトかどうかが確定しないスキーマや、安全にラップできない非オブジェクトスキーマ (ルートの自己参照など) の場合、`outputSchema` は省略されます。
+[`.result()`](/ja/docs/api/crust#resultschema) のスキーマを JSON Schema に変換できるコマンドは、そのスキーマをツールの `outputSchema` として公開します。このスキーマは `structuredContent` の形状と一致します。オブジェクトスキーマ (`type: "object"`) はそのまま公開され、オブジェクト以外であることが確定しているスキーマ (`array` や `number` など) は `{ type: "object", properties: { result }, required: ["result"] }` でラップされます。オブジェクトかどうかが確定しないスキーマや、安全にラップできない非オブジェクトスキーマ (ルートの自己参照など) の場合、`outputSchema` は省略されます。
 
 MCP では、`outputSchema` を持つツールは `structuredContent` を返す必要があります。こうしたツールの呼び出しが `structuredContent` なしで終了した場合 (`handled` の結果や、JSON 以外の結果など) は、`isError` が設定され、JSON の結果がないことを示すテキストコンテンツブロックが別途、キャプチャされた stdout/stderr ブロックより前に追加されます。終了コードが 0 以外の場合など、すでに `isError` が設定されている結果はそのまま返されます。
 
@@ -131,7 +119,7 @@ MCP では、`outputSchema` を持つツールは `structuredContent` を返す�
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-CLI 以外でサーバーを提供する場合、`serveStdio(app, options?)` はクライアントが切断するまで stdio 経由でサーバーを提供します。一方、`createMcpServer(app, options?)` は SDK の `Server` を返すため、カスタムトランスポートに接続できます (テストなどで利用できます。直接接続した場合は MCP 2025-11-25 以前のプロトコルで通信します) 。どちらも `include` と `discovery` を受け取り、ツール一覧が無効な場合は reject します。
+CLI 以外でサーバーを提供する場合、`serveStdio(app, options?)` はクライアントが切断するまで stdio 経由でサーバーを提供します。一方、`createMcpServer(app, options?)` は SDK の `Server` を返すため、カスタムトランスポートに接続できます (テストなどで利用できます。直接接続した場合は MCP 2025-11-25 以前のプロトコルで通信します) 。どちらも `include` を受け取り、ツール一覧が無効な場合は reject します。
 
 - サーバーはルートコマンドの名前と `version` (未指定の場合は `DEFAULT_SERVER_VERSION`、つまり `"0.0.0"`) を使用します。
 - 各ツール呼び出しでは、出力キャプチャを分離した状態で `run(app, path, input, { signal })` を実行し、プログレストークンがある場合はジェネレーターのイベントを [progress](#progress) として転送します。
@@ -147,15 +135,13 @@ CLI 以外でサーバーを提供する場合、`serveStdio(app, options?)` は
 
 プロトコルフレームはプロセスの stdin にも届きますが、ツール呼び出しが stdin を読み取ることはありません。コマンドは [`run()`](/ja/docs/api/crust#runapp-path-input-options) の場合と同様に、空の `stdin` でツールとして実行されます。そのため、[`crustjs/openapi`](/ja/docs/modules/openapi) の `--body -` のように stdin 全体を読み取る `-` 値は、何も入力を受け取りません。
 
-<auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
-
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
 
 ## `toolsFromSnapshot(snapshot, options?)` [#toolsfromsnapshotsnapshot-options]
 
 <include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
 
-サーバーを介さずにツール定義を提供するテストやツール向けの、純粋なマニフェストです。`await app.snapshot()` を渡してください。これにより拡張機能のコマンドとフラグが識別されるため、`include` で拡張機能のコマンドを指定でき、ツールの入力からは拡張機能のフラグが除外されます。各エントリには、ツールの `name`、`description`、`inputSchema`、`outputSchema`、`annotations`(該当する場合)と、`run()` で使用する正規の `path` が含まれます。
+サーバーを介さずにツール定義を提供するテストやツール向けの、純粋なマニフェストです。`await snapshot(app)` を渡してください。これにより拡張機能のコマンドとフラグが識別されるため、`include` で拡張機能のコマンドを指定でき、ツールの入力からは拡張機能のフラグが除外されます。各エントリには、ツールの `name`、`description`、`inputSchema`、`outputSchema`、`annotations`(該当する場合)と、`run()` で使用する正規の `path` が含まれます。
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
 

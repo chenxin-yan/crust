@@ -16,7 +16,7 @@ Por ejemplo, declara un flag `--region` al definir `deploy`. Obtén la lista de 
 Usa importaciones estáticas de forma predeterminada. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
 
 ```ts
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
@@ -26,7 +26,7 @@ const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
   }),
 );
 
-await app.execute();
+await execute(app);
 ```
 
 Solo la acción `deploy` carga el SDK. Puedes comprobarlo ejecutando `my-cli deploy --help` sin credenciales. Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) puede reducir el tiempo de arranque aunque el código siga incluido en el bundle.
@@ -39,7 +39,7 @@ Haz la lectura cerca de donde la necesites. Si lees `ctx.api` en un hook global 
 
 ## Omitir el formato que no se usa [#skip-unused-formatting]
 
-Medir y alinear una tabla grande lleva tiempo. Comprueba [`rendersResult(stdout)`](/es/docs/api/types#rendersresultstdout) antes de generarla. Con `--json`, el renderizador JSON recibe las filas originales y la acción se salta la tabla por completo:
+Medir y alinear una tabla grande lleva tiempo. Genérala en [`.print()`](/es/docs/api/crust#printprinter), no en la acción. Con `--json`, el renderizador JSON recibe las filas originales y la acción se salta la tabla por completo:
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 

@@ -24,7 +24,7 @@ npm install crustjs
 - 相対パスで指定した `outDir` と `extras` は、作業ディレクトリを基準に解決されます。
 - 生成されるスキルと同じ名前のスキルを独自に作成している場合、生成されたスキルはそちらで置き換えられます。
 - 独自に作成した `SKILL.md` では、`name` と `description` を 1 行のプレーンまたは引用符付きの YAML 値として指定する必要があります。ブロックスカラー (`|`、`>-`) は拒否されます。
-- JSON Schema に変換できる [`.output()`](/ja/docs/api/crust#outputschema) スキーマを持つ実行可能なコマンドには、`Output` セクションが追加され、`$schema` キーを除いたその JSON Schema が 1 行で記載されます。
+- JSON Schema に変換できる [`.result()`](/ja/docs/api/crust#resultschema) スキーマを持つ実行可能なコマンドには、`Output` セクションが追加され、`$schema` キーを除いたその JSON Schema が 1 行で記載されます。
 
 ### 生成されるファイル名 [#generated-file-names]
 
@@ -43,7 +43,7 @@ npm install crustjs
 
 この拡張機能は、`install`、`uninstall`、`repair` の各サブコマンドを持つ `my-cli skills` を登録します。引数なしの `my-cli skills` は何もリンクしません。[他のコマンドグループ](/ja/docs/guide/commands#how-a-command-line-is-routed)と同様に、[`help()`](/ja/docs/modules/extensions/help) が登録されていればヘルプを表示し、登録されていなければ `Missing command. Available: install, uninstall, repair` を出力して終了コード `2` で失敗します。
 
-- カスタムの `command` 名を指定すると、デフォルトのコマンドが置き換えられます。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルとして渡してください。`command` を `string` 型にすると、コマンドツリーは型チェックされなくなります。
+- `commandName` を指定すると、デフォルトのコマンド名が置き換えられます。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルとして渡してください。`commandName` を `string` 型にすると、コマンドツリーは型チェックされなくなります。
 - アプリのコマンドと衝突するコマンド名を指定すると、アプリの準備時に `DEFINITION` エラーで失敗します。
 - ルートコマンドのドキュメント (ヘルプや man ページなど) に `Agent skills` セクションを追加し、パッケージ化された各スキルとそのソースディレクトリを一覧表示します。`except: [skills]` を使用するため、生成されるスキルにはこのセクションは含まれません。`crust build` の実行中は、ビルドフックがこれから書き出すスキルを、ソースディレクトリを省いて名前と説明のみで一覧表示します。これにより、`.extend()` の順序にかかわらず man ページにスキルが掲載され、ビルドマシンのパスも含まれません。
 
@@ -68,19 +68,19 @@ my-cli skills repair
 - **Uninstall は選択したリンクを削除します。** 選択したスコープでリンクされているスキルを、何も選択されていない状態で一覧表示し、選ばれたスキルの共有リンクと、所有するすべてのエージェントリンクを削除します。`--all` または `--skill` を指定すると、プロンプトはスキップされます。
 - **Repair** は共有リンクをこのコピーに向け直し、続いてこのコピーを指していない所有エージェントリンクをすべて向け直します。`--scope` も `defaultScope` も設定されていない場合はスコープを尋ねますが、それ以外の場合はスキル、エージェント、上書きのプロンプトをスキップします。
 
-<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
 ## スキルファイルのみを配布する [#ship-skill-files-only]
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` は `skills({})` のビルドフックだけを追加し、それ以外は何も追加しません。`crust build` は生成されたスキルと手動で作成した `extras` を `skills/` 配下に書き込みますが、CLI には `skills` コマンドも、コマンド実行前のリンク修復も、`Agent skills` セクションも追加されません。`crust build` が生成するバンドルには、レンダラーもリンクを管理するコードも含まれません。
+`skillFiles()` は `skills()` のビルドフックだけを追加し、それ以外は何も追加しません。`crust build` は生成されたスキルと手動で作成した `extras` を `skills/` 配下に書き込みますが、CLI には `skills` コマンドも、コマンド実行前のリンク修復も、`Agent skills` セクションも追加されません。`crust build` が生成するバンドルには、レンダラーもリンクを管理するコードも含まれません。
 
-エージェントのディレクトリへのリンクを CLI 以外のものが管理する場合に使用してください。たとえば、インストールしたファイルから `skills/<name>` へのリンクを張るパッケージマネージャー (Home Manager を使った Nix など) がこれにあたります。`skills({})` を使うと、CLI はそこにリンクを書き込むよう提案し、コマンド実行前にリンクを修復します。
+エージェントのディレクトリへのリンクを CLI 以外のものが管理する場合に使用してください。たとえば、インストールしたファイルから `skills/<name>` へのリンクを張るパッケージマネージャー (Home Manager を使った Nix など) がこれにあたります。`skills()` を使うと、CLI はそこにリンクを書き込むよう提案し、コマンド実行前にリンクを修復します。
 
-- [`skills({})`](#enable-discovery-and-installation) の `extras`、`name`、`description`、`generated` オプションを同じ意味で受け取ります。
-- ファイルは `skills({})` が書き込むものと同じで、`crust:skills` が所有し CLI と一緒に配布される[アーティファクト](/ja/docs/modules/crust#extension-artifacts)です。生成されたスキルはアプリケーションのコマンドを説明するものなので、一覧に載せる `skills` コマンドはありません。
-- `skillFiles` の id は `skills` です。`only: [skillFiles]` を指定すると、[コマンドセクション](#command-sections)の対象をスキルのレンダラーに限定できます。登録するのはどちらか一方だけにしてください。後の登録が先の登録を丸ごと置き換えるため、`skillFiles()` の後に `skills({})` を登録すると `skillFiles()` に渡したオプションは無視され、`skills({})` の後に `skillFiles()` を登録するとコマンド、リンク修復、ヘルプセクションが削除されます。
+- [`skills()`](#enable-discovery-and-installation) の `extras`、`name`、`description`、`generated` オプションを同じ意味で受け取ります。
+- ファイルは `skills()` が書き込むものと同じで、`crust:skills` が所有し CLI と一緒に配布される[アーティファクト](/ja/docs/modules/crust#extension-artifacts)です。生成されたスキルはアプリケーションのコマンドを説明するものなので、一覧に載せる `skills` コマンドはありません。
+- `skillFiles` の id は `skills` です。`only: [skillFiles]` を指定すると、[コマンドセクション](#command-sections)の対象をスキルのレンダラーに限定できます。登録するのはどちらか一方だけにしてください。後の登録が先の登録を丸ごと置き換えるため、`skillFiles()` の後に `skills()` を登録すると `skillFiles()` に渡したオプションは無視され、`skills()` の後に `skillFiles()` を登録するとコマンド、リンク修復、ヘルプセクションが削除されます。
 
 ## リンクのライフサイクルと所有権 [#link-lifecycle-and-ownership]
 

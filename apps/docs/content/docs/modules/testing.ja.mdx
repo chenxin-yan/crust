@@ -14,7 +14,7 @@ npm install crustjs
 
 <include lang="ts">../../../examples/modules/testing.ts#execute</include>
 
-`captureExecute()` は `argv` をプロセス内で `execute()` に渡して実行し、`stdout`、`stderr`、`exitCode` を含む結果に解決されます。`process.exitCode` は元の値のまま変更されません。パーサーエラー、レンダリングされた失敗、Extension の `onError` の出力、終了コードの検証に使用してください。`app` には Crust の `execute()` メソッドを持つ任意のオブジェクト (`ExecutableApp`) を指定できます。
+`captureExecute()` は `argv` をプロセス内で `execute()` に渡して実行し、`stdout`、`stderr`、`exitCode` を含む結果に解決されます。`process.exitCode` は元の値のまま変更されません。パーサーエラー、レンダリングされた失敗、Extension の `onError` の出力、終了コードの検証に使用してください。`execute(app)` に渡すものと同じアプリケーション定義を渡します。
 
 `stdout` と `stderr` には、書き込まれた内容がそのまま UTF-8 としてデコードされて格納されます。`stdout(text)` は `text` と改行を書き込むため、1 行のエラーは `"Error: …\n"` として比較されます。
 

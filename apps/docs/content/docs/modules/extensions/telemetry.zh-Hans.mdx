@@ -43,7 +43,7 @@ $ acme telemetry --json
 {"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
 ```
 
-`enable` 和 `disable` 会保存偏好设置；如果有变量覆盖了该设置，还会报告本次运行实际生效的结果。消息中只会提及变量名，绝不会显示其值。这三个命令都声明了 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 并返回状态，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其作为结果中的 `result` 获取；配合 `json()` 使用时，`--json` 只输出 JSON：
+`enable` 和 `disable` 会保存偏好设置；如果有变量覆盖了该设置，还会报告本次运行实际生效的结果。消息中只会提及变量名，绝不会显示其值。这三个命令都声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 并返回状态，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其作为结果中的 `result` 获取；配合 `json()` 使用时，`--json` 只输出 JSON：
 
 | 字段        | 值                                                                                          |
 | ----------- | ------------------------------------------------------------------------------------------- |
@@ -56,7 +56,7 @@ $ acme telemetry --json
 
 该命令从不上报自身：无论是直接调用，还是带 `status`、`enable` 或 `disable` 调用，以及它们的 `--help` 和失败情况，在任何设置下都不会发送事件，因此查看状态和选择退出都不会被记录。
 
-使用 `command` 为命令命名；所有消息都会使用配置的名称：
+使用 `commandName` 为命令命名；所有消息都会使用配置的名称：
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 

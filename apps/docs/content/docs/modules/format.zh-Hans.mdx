@@ -40,7 +40,7 @@ Bun 直接使用 `Bun.stringWidth`，不会打包 JavaScript 回退实现。Node
 
 ## 从命令返回数据 [#returning-data-from-a-command]
 
-使用 Crust 时，请在格式化之前先检查 [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout)。在 `--json` 模式下，[JSON 扩展](/zh-Hans/docs/modules/extensions/json)会直接拿到原始行数据，无需构建表格：
+在 action 中返回行数据，并在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格。在 `--json` 模式下，[JSON 扩展](/zh-Hans/docs/modules/extensions/json)会直接拿到原始行数据，无需构建表格：
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 

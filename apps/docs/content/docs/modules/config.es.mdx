@@ -16,7 +16,7 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` vincula los ajustes a los flags. Si además quieres ofrecer a los usuarios el [comando `config`](#the-config-command), usa `defineConfigWithCommand()`. Ambas reciben `{ name, user?, project?, both?, format?, files? }` y devuelven:
+`defineConfig()` vincula los ajustes a los flags. Para añadir el [comando `config`](#the-config-command), importa `configCommand` desde `crustjs/config` y pasa `command: configCommand`. `defineConfig()` recibe `{ name, user?, project?, both?, format?, files?, command? }` y devuelve:
 
 - `flag(key)`: la definición del flag de un ajuste, para añadirla al `.flags({...})` de un comando.
 - `extension`: vincula los valores de los archivos a esos flags (`.extend(config.extension)`).
@@ -148,7 +148,7 @@ Error: Missing required flag "--org". You can also:
 
 ## El comando `config` [#the-config-command]
 
-Con `defineConfigWithCommand()`, `.extend(config.extension)` añade `config get`, `set`, `unset` y `list`:
+Con `command: configCommand`, `.extend(config.extension)` añade `config get`, `set`, `unset` y `list`:
 
 ```sh
 $ acme config set org acme-corp
@@ -178,7 +178,7 @@ Removed org from /home/me/.config/acme/config.json
 - `list` muestra primero los ajustes `both`, luego los `user` y por último los `project`.
 - `get` no imprime nada para un ajuste sin valor y, en el caso de una lista, imprime un elemento por línea.
 - El `run()` tipado no conoce los subcomandos de `config`: ejecútalos a través de argv, como en `captureExecute(app, ["config", "list"])`.
-- Con `defineConfig()`, el comando integrado se queda fuera del bundle. Escribe tus propios comandos con `get()`, `list()` y `set()`.
+- Sin `command: configCommand`, el comando integrado se queda fuera del bundle. Escribe tus propios comandos con `get()`, `list()` y `set()`.
 
 ## Ejecutar en otra carpeta [#run-in-another-folder]
 

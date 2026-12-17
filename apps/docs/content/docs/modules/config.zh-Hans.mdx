@@ -16,7 +16,7 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` 将设置绑定到 flag 上。如果还想为用户提供 [`config` 命令](#the-config-command)，请改用 `defineConfigWithCommand()`。两者都接收 `{ name, user?, project?, both?, format?, files? }`，并返回：
+`defineConfig()` 将设置绑定到 flag 上。如需添加 [`config` 命令](#the-config-command)，请从 `crustjs/config` 导入 `configCommand`，并传入 `command: configCommand`。`defineConfig()` 接收 `{ name, user?, project?, both?, format?, files?, command? }`，并返回：
 
 - `flag(key)`：某个设置对应的 flag 定义，可放入命令的 `.flags({...})` 中。
 - `extension`：将文件中的值绑定到这些 flag 上 (`.extend(config.extension)`) 。
@@ -148,7 +148,7 @@ Error: Missing required flag "--org". You can also:
 
 ## `config` 命令 [#the-config-command]
 
-使用 `defineConfigWithCommand()` 时，`.extend(config.extension)` 会添加 `config get`、`set`、`unset` 和 `list` 子命令：
+使用 `command: configCommand` 时，`.extend(config.extension)` 会添加 `config get`、`set`、`unset` 和 `list` 子命令：
 
 ```sh
 $ acme config set org acme-corp
@@ -178,7 +178,7 @@ Removed org from /home/me/.config/acme/config.json
 - `list` 先显示 `both` 设置，然后是 `user`，最后是 `project`。
 - 对于没有值的设置，`get` 不输出任何内容；对于列表，则每行输出一项。
 - 类型化的 `run()` 无法识别 `config` 的子命令：请通过 argv 运行它们，例如 `captureExecute(app, ["config", "list"])`。
-- 使用 `defineConfig()` 时，内置命令不会被打包进打包产物。请用 `get()`、`list()` 和 `set()` 编写你自己的命令。
+- 不使用 `command: configCommand` 时，内置命令不会被打包进打包产物。请用 `get()`、`list()` 和 `set()` 编写你自己的命令。
 
 ## 在其他文件夹中运行 [#run-in-another-folder]
 

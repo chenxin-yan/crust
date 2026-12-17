@@ -191,7 +191,7 @@ renderer 会先按受众筛选各个章节，再将标题完全相同 (区分大
 
 ## 命令快照 [#command-snapshots]
 
-命令快照 (Command Snapshots) 是对命令树的冻结、可序列化描述。包通过 [`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 或 `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) 添加的键及其值会原样保留，因此其可序列化程度取决于这些值本身。快照不包含 Command Action (Command Actions) 、解析器、schema 和 Context 函数：命令的 `.output()` schema 仅以 `output: true` 加上其 JSON Schema (即 `outputSchema`) 的形式出现；基于 schema 的参数或 flag，其 schema 仅以输入 JSON Schema (即 `inputSchema`) 的形式出现；且只有当 schema 能够生成 JSON Schema 时，相应字段才会存在。Command Action、扩展钩子以及 `COMMAND_NOT_FOUND` 详情都会接收快照。定义于 [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts)。
+命令快照 (Command Snapshots) 是对命令树的冻结、可序列化描述。包通过 [`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 或 `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) 添加的键及其值会原样保留，因此其可序列化程度取决于这些值本身。快照不包含 Command Action (Command Actions) 、解析器、schema 和 Context 函数：命令的 `.result()` schema 仅以 `output: true` 加上其 JSON Schema (即 `outputSchema`) 的形式出现；基于 schema 的参数或 flag，其 schema 仅以输入 JSON Schema (即 `inputSchema`) 的形式出现；且只有当 schema 能够生成 JSON Schema 时，相应字段才会存在。Command Action、扩展钩子以及 `COMMAND_NOT_FOUND` 详情都会接收快照。定义于 [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts)。
 
 ### `CommandSnapshot` [#commandsnapshot]
 
@@ -200,9 +200,9 @@ renderer 会先按受众筛选各个章节，再将标题完全相同 (区分大
   name="CommandSnapshot"
 />
 
-来自 Command Action、扩展钩子以及 `COMMAND_NOT_FOUND` 详情的快照，仅在读取时才会构建待定命令。子命令的 `meta` (`meta.sections` 除外) 直接取自其 `defineCommand()` 配置，无需运行 recipe。读取 `meta.sections` 或 `meta` 之外的任何字段都会构建该子命令，recipe 中的错误也会随之抛出。`app.snapshot()` 则会预先构建完整的命令树。
+来自 Command Action、扩展钩子以及 `COMMAND_NOT_FOUND` 详情的快照，仅在读取时才会构建待定命令。子命令的 `meta` (`meta.sections` 除外) 直接取自其 `defineCommand()` 配置，无需运行 recipe。读取 `meta.sections` 或 `meta` 之外的任何字段都会构建该子命令，recipe 中的错误也会随之抛出。`snapshot(app)` 则会预先构建完整的命令树。
 
-`flags` 包含生效的本地 flag 和归属于 Context 的 flag；继承而来的 flag 带有 `inherited: true`。在反序列化得到的 JSON 中查找 `snapshot.subCommands` 或 `snapshot.flags` 上的键时，请使用 `Object.hasOwn()`。`groups` 按代码中的顺序列出该命令的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题，每个标题附带其对应的 `commands` 或 `flags`。`meta.sections` 会分别保存由命令定义、归属于 Context 以及由扩展提供的 section，直到 renderer 将标题相同的 section 合并。
+`flags` 包含生效的本地 flag 和归属于 Context 的 flag；继承而来的 flag 带有 `inherited: true`。在反序列化得到的 JSON 中查找 `snapshot.subCommands` 或 `snapshot.flags` 上的键时，请使用 `Object.hasOwn()`。`groups` 按代码中的顺序列出该命令的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题，每个标题附带其对应的 `commands` 或 `flags`。`meta.sections` 会分别保存由命令定义、归属于 Context 以及由扩展提供的章节，直到 renderer 将标题相同的章节合并。
 
 ### `ArgSnapshot` [#argsnapshot]
 
@@ -251,7 +251,7 @@ JSON 输入接受 JSON 原始值、结构上兼容 JSON 的对象以及数组；
 
 `run()` 的推断返回值。每个分支都带有只读的已捕获 `stdout` 和 `stderr`，以及同一调用在 `execute()` 下最终会得到的 `exitCode` (参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)；被取消的 `run()` 会报告 `130`) 。读取各分支特有的字段之前，请先收窄 `status`：
 
-- `completed`：`result`，即命令的 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 经 await 后的输出；若没有该 schema，则为 action 经 await 后的返回值 (对于异步生成器，即其 `return` 值) 。
+- `completed`：`result`，即命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 经 await 后的输出；若没有该 schema，则为 action 经 await 后的返回值 (对于异步生成器，即其 `return` 值) 。
 - `handled`：处理该调用的扩展 id，即 `by`。
 - `failed`：最初抛出的 `error`。
 
@@ -275,19 +275,19 @@ JSON 输入接受 JSON 原始值、结构上兼容 JSON 的对象以及数组；
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputStream" />
 
-即 `stdout` 和 `stderr`。直接调用它会写入一行；`write` 是独立函数，因此 `const { write } = stdout` 也能正常使用。`isTTY` 和 `columns` 反映的是本次调用所用输出流的状态：在 `execute()` 下对应进程的输出流；当 `execute({ io })` 替换了它时，对应调用方的 [`OutputSink`](#outputsink)；在 `run()` 下则不对应任何终端。
+即 `stdout` 和 `stderr`。直接调用它会写入一行；`write` 是独立函数，因此 `const { write } = stdout` 也能正常使用。`isTTY` 和 `columns` 反映的是本次调用所用输出流的状态：在 `execute()` 下对应进程的输出流；当 `execute(app, { io })` 替换了它时，对应调用方的 [`OutputSink`](#outputsink)；在 `run()` 下则不对应任何终端。
 
 ### `InputStream` [#inputstream]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InputStream" />
 
-`stdin`：进程的 stdin，或通过 `execute({ io: { stdin } })` 传入的异步可迭代对象；使用 `run()` 和 `runCommand()` 时，则为 `stdin` 选项提供的文本或字节，未提供时为空输入。调用一旦被中止，读取就会以该调用的 `signal.reason` 终止；每次读取都会从上一次读取停止的位置继续。
+`stdin`：进程的 stdin，或通过 `execute(app, { io: { stdin } })` 传入的异步可迭代对象；使用 `run()` 和 `runCommand()` 时，则为 `stdin` 选项提供的文本或字节，未提供时为空输入。调用一旦被中止，读取就会以该调用的 `signal.reason` 终止；每次读取都会从上一次读取停止的位置继续。
 
 ### `OutputSink` [#outputsink]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputSink" />
 
-`execute({ io: { stdout, stderr } })` 接收的参数，用于替代进程的输出流。它会原样接收每一次写入；`stdout(text)` 会以一个以换行符结尾的数据块送达。
+`execute(app, { io: { stdout, stderr } })` 接收的参数，用于替代进程的输出流。它会原样接收每一次写入；`stdout(text)` 会以一个以换行符结尾的数据块送达。
 
 ### `InvocationOptions` [#invocationoptions]
 
@@ -299,7 +299,7 @@ JSON 输入接受 JSON 原始值、结构上兼容 JSON 的对象以及数组；
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ExecuteOptions" />
 
-[`execute(options?)`](/zh-Hans/docs/api/crust#executeoptions) 的可选参数。
+[`execute(app, options?)`](/zh-Hans/docs/api/crust#executeapp-options) 的可选第二个参数。
 
 ## Command Action 上下文 [#command-action-context]
 
@@ -485,19 +485,7 @@ Missing required flag "--region". You can also:
 
 由扩展的 [`.renderer()`](/zh-Hans/docs/guide/extensions#renderers) 选择器返回。扩展的 `ctx.stdout` 和 `ctx.stderr` 不经过它；在选择器解析完成之前，action 和 Context 写入的输出会先被缓冲，再交由选定的 Renderer 输出。它的 `error` 会打印 `execute()` 中除取消以外的所有失败 (包括路由错误和 argv 语法错误) ，以取代 `onError` 钩子返回的函数；未提供的可选方法会回退到 Core 的默认实现，退出码不受影响。
 
-### `rendersResult(stdout)` [#rendersresultstdout]
-
-表示为本次调用选定的 Renderer 是否会渲染 action 的结果：只有当某个选择器返回了带有 `result` 的 `Renderer`，且针对的是 action 及其 Context 所接收的 `stdout` 时，才为 `true`。如果没有选定任何 Renderer，或针对的是其他流 (例如 `stderr` 或扩展钩子的 `ctx.stdout`) ，则为 `false`。action 可以读取该值，从而返回数据而不是打印数据，且无需指明是哪个扩展或 flag 选定了该 Renderer：
-
-```ts
-import { Crust, rendersResult } from "crustjs";
-
-new Crust("users").action(({ stdout }) => {
-  const users = [{ name: "Ada" }];
-  if (rendersResult(stdout)) return users;
-  for (const { name } of users) stdout(name);
-});
-```
+提供了 `result` 的 Renderer 会代替命令的 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 来处理最终值。即使没有 `result`，Renderer 也可以通过 `text` 拦截输出器写入的内容。
 
 ### `ExtensionHandleOptions` [#extensionhandleoptions]
 
@@ -535,7 +523,7 @@ new Crust("users").action(({ stdout }) => {
   name="InvocationOutcome"
 />
 
-`postRun` 会收到以下三种结果之一：`completed`，附带 `run()` 返回的 `result` (若命令声明了 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema，则为 await 后的 schema 输出；否则为 action 经 await 后的返回值；没有 action 的命令则为 `undefined`) ；`handled`，其中 `by` 指明是哪个扩展的 flag 处理程序或 `noAction` 结束了本次调用；或 `failed`，附带抛出的值。对于 `failed`，`by` 指明是哪个扩展的 `onError` 返回了用于打印该失败的函数；若失败由 renderer 的 `error` 或 Core 的默认逻辑打印，则没有 `by`。
+`postRun` 会收到以下三种结果之一：`completed`，附带 `run()` 返回的 `result` (若命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema，则为 await 后的 schema 输出；否则为 action 经 await 后的返回值；没有 action 的命令则为 `undefined`) ；`handled`，其中 `by` 指明是哪个扩展的 flag 处理程序或 `noAction` 结束了本次调用；或 `failed`，附带抛出的值。对于 `failed`，`by` 指明是哪个扩展的 `onError` 返回了用于打印该失败的函数；若失败由 renderer 的 `error` 或 Core 的默认逻辑打印，则没有 `by`。
 
 在 [async generator action](/zh-Hans/docs/guide/commands#stream-events) 运行之后，`completed` 和 `failed` 还会以冻结的 `events` 携带其 yield 出的值 (若未 yield 任何值则为 `[]`) ；对于其他 action、没有 action 的命令，以及 action 运行前就发生的失败，都没有 `events`。根据它是否存在，即可区分流式 action 与普通 action。
 

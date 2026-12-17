@@ -100,14 +100,15 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { hints } from "acme-hints";
 
-await new Crust("deploy")
+const app = new Crust("deploy")
   .extend(hints())
   .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`))
-  .execute();
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
+
+await execute(app);
 ```
 
 ```sh
@@ -116,8 +117,8 @@ $ deploy
 deploying to the default region
 ```
 
-- インポートすると、そのキーはすべての定義で型付けされ、スナップショットにもそのまま渡されます。そのため、Extension はキャストなしで `flag.hint` を読み取れます。
-- 所有するキーは省略可能にし、読み取るのは所有元の Extension だけにしてください。Extension は [`bindText()` または `bindInput()`](#bind-values) で欠けている値を補うことはできますが、ある値の解析方法や型を変えてはいけません。
+- インポートすると、そのキーはすべての定義で型付けされ、スナップショットにもそのまま渡されます。そのため、拡張機能はキャストなしで `flag.hint` を読み取れます。
+- 所有するキーは省略可能にし、読み取るのは所有元の拡張機能だけにしてください。拡張機能は [`bindText()` または `bindInput()`](#bind-values) で欠けている値を補うことはできますが、ある値の解析方法や型を変えてはいけません。
 
 バリデーター、共有所有権、予約名のルールについては、[`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras`](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) と [`.owns()`](/ja/docs/api/types#extensionbuilder) を参照してください。
 
@@ -204,15 +205,15 @@ Error: Missing required flag "--token". You can also:
 
 書式設定とマージのルールについては、[`ExtensionDefaults`](/ja/docs/api/types#extensiondefaults) を参照してください。
 
-### Renderers [#renderers]
+### レンダラー [#renderers]
 
-1つのアプリにつき1つの Extension だけが、`.renderer(select)` から [`Renderer`](/ja/docs/api/types#renderer) を返すことで、action と Context の出力のレンダリング方法を制御できます (Core のデフォルト値を維持する場合は `undefined` を返します) ：
+1つのアプリにつき1つの拡張機能だけが、`.renderer(select)` から [`Renderer`](/ja/docs/api/types#renderer) を返すことで、action と Context の出力のレンダリング方法を制御できます (Core のデフォルト値を維持する場合は `undefined` を返します) ：
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-renderer は、stdout/stderr のチャンク (`text`、`diag`) 、検証済みの action の結果 (`result`) 、非同期ジェネレーターのストリーム (`stream`、`event`) 、`execute()` のエラーやクリーンアップの失敗 (`error`、`cleanup`) をインターセプトできます。Extension 自身の `ctx.stdout` / `ctx.stderr` は renderer を経由しません。また、省略したメンバーには Core のデフォルト値が使われ、終了コードが変わることはありません。選択された renderer の `error` は `onError` プリンターより優先されます (ルーティングや argv の構文エラーの場合、`select` は `onError` フックの後に、パース済みの argv の flag を受け取って実行されます) 。action は [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout) で、renderer が `result` を処理するかどうかを確認できます。なお、`result`、`stream`、`event` から例外をスローすると、その呼び出しは失敗します。詳しくは [`Renderer`](/ja/docs/api/types#renderer) を参照してください。
+レンダラーは、stdout/stderr のチャンク (`text`、`diag`) 、検証済みの action の結果 (`result`) 、非同期ジェネレーターのストリーム (`stream`、`event`) 、`execute()` のエラーやクリーンアップの失敗 (`error`、`cleanup`) をインターセプトできます。拡張機能自身の `ctx.stdout` / `ctx.stderr` はレンダラーを経由しません。また、省略したメンバーには Core のデフォルト値が使われ、終了コードが変わることはありません。選択されたレンダラーの `error` は `onError` プリンターより優先されます (ルーティングや argv の構文エラーの場合、`select` は `onError` フックの後に、パース済みの argv のフラグを受け取って実行されます) 。`result` を持つレンダラーは、コマンドの [`.print()`](/ja/docs/api/crust#printprinter) を置き換えます。`result`、`stream`、`event` から例外をスローすると、その呼び出しは失敗します。詳しくは [`Renderer`](/ja/docs/api/types#renderer) を参照してください。
 
 ## 依存性注入 [#dependency-injection]
 

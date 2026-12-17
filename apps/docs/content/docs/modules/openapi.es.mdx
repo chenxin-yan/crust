@@ -164,7 +164,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
-- Devuelve `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` es `"json"`, `"bytes"` o `"none"`) y declara `.output()`, por lo que `--json` imprime solo el objeto de vista previa. Se construye a partir del mismo plan que la solicitud (con los mismos errores de `VALIDATION`), sin leer archivos de cuerpo ni stdin, resolver valores vinculados ni obtener credenciales.
+- Devuelve `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` es `"json"`, `"bytes"` o `"none"`) y usa `.print()` para la vista legible. `--json` imprime solo el objeto de vista previa. Se construye a partir del mismo plan que la solicitud (con los mismos errores de `VALIDATION`), sin leer archivos de cuerpo ni stdin, resolver valores vinculados ni obtener credenciales.
 - Omite `.auth()`, la configuración de Context, `.onConfirm()`, `bind` y las llamadas de red. Las entradas vinculadas (incluidos los ajustes de [`crustjs/config`](/es/docs/modules/config) vinculados mediante `bind`) se mantienen como marcadores `{name}` enumerados en `bound`. Solo los encabezados `Authorization`, `Proxy-Authorization` y `Cookie` se muestran como `<redacted>`; los demás encabezados (incluso uno que se llame igual que un encabezado de `.auth()`), los parámetros de consulta y los campos del cuerpo se muestran tal cual.
 - Los hooks de configuración de la extensión (como `--input` de [`jsonInput()`](/es/docs/modules/extensions/json-input)) no se ejecutan durante la vista previa. Para un destino de ruta `/`, `--body` solo admite contenido en línea: se rechaza un `@` inicial (un archivo) o un `-` aislado (stdin) para que un llamador, como un cliente MCP, no pueda leer archivos del host ni stdin. `--paginate` solo muestra la vista previa de la primera página y falla si no hay paginación configurada.
 - Las rutas de solicitud empiezan por `/`, así que `my-cli api /preview` sigue solicitando `/preview`.
@@ -178,7 +178,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 
 ### Salida JSON [#json-output]
 
-Con [`json()`](/es/docs/modules/extensions/json), `--json` hace que `api` devuelva JSON estructurado como resultado del comando en salida estándar. `api` comprueba [`rendersResult(stdout)`](/es/docs/api/types#rendersresultstdout), por lo que cualquier [renderer](/es/docs/api/types#renderer) con `result` se comporta igual (y un flag `--json` procedente de otra extensión no cambia nada):
+Con [`json()`](/es/docs/modules/extensions/json), `--json` hace que `api` devuelva JSON estructurado como resultado del comando en salida estándar. Cualquier [renderer](/es/docs/api/types#renderer) con `result` se comporta igual (y un flag `--json` procedente de otra extensión no cambia nada):
 
 ```sh
 $ my-cli api /users/42 --json
@@ -228,7 +228,7 @@ Los comandos generados envían las solicitudes a través del cliente, del que he
 
 ### Salida [#output]
 
-Cada comando generado declara [`.output()`](/es/docs/api/crust#outputschema), imprime JSON con formato o texto legible para personas y devuelve su resultado analizado (por eso `--json` imprime solo JSON).
+Cada comando generado declara [`.result()`](/es/docs/api/crust#resultschema), imprime JSON con formato o texto legible para personas y devuelve su resultado analizado (por eso `--json` imprime solo JSON).
 
 | Respuesta                                        | Resultado                                                       |
 | ------------------------------------------------ | --------------------------------------------------------------- |
@@ -257,7 +257,7 @@ Las operaciones que entran en conflicto con otra operación, con un comando `.ad
 
 - Rutas de comando duplicadas: establece `group` o `name` (o `exclude: true` para sustituirlas intencionadamente por un comando `.add()`).
 - Colisiones de flags con `--request-body` o `--paginate`: cambia el nombre con `flagName` (o con `bind` cuando dos parámetros comparten nombre en la especificación).
-- Los conflictos con alias de comandos o con flags de extensiones/Context (como `--yes`) fallan con el error `DEFINITION` de Core (puedes comprobarlo con `await app.snapshot()`).
+- Los conflictos con alias de comandos o con flags de extensiones/Context (como `--yes`) fallan con el error `DEFINITION` de Core (puedes comprobarlo con `await snapshot(app)`).
 
 ## Sobrescrituras [#overrides]
 
@@ -290,7 +290,7 @@ Cuando una app registra `acme.extension` y lee `acme.commands`, `crust build` va
 
 ## La superficie de la CLI en un test [#the-clis-surface-in-a-test]
 
-Guarda un snapshot de [`app.snapshot()`](/es/docs/api/crust#snapshot) en los tests para revisar los cambios de la CLI cada vez que se actualice la especificación fijada:
+Usa [`snapshot(app)`](/es/docs/api/crust#snapshotapp) en los tests para revisar los cambios de la CLI cada vez que se actualice la especificación fijada:
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

@@ -33,7 +33,7 @@ Cada invocación de `handler()` ejecuta un programa de Effect, que recibe todas 
 | Context respaldado por Layers                               | `.provide(db())`, `.use(db)`, `ctx.db` | `yield* Db`: los servicios se proporcionan automáticamente |
 | Context simple dentro de un programa                        | `defineContext("config").setup(…)`     | `yield* service(config)`                                   |
 | Código de Crust que lanza excepciones dentro de un programa | prompts, `CrustError`, `AbortError`    | `tryCrust(() => …)`: fallo etiquetado o interrupción       |
-| Schema de Effect                                            | `.output(…)`, `schema: …`              | `standardSchema(S)`: validación y JSON Schema              |
+| Schema de Effect                                            | `.result(…)`, `schema: …`              | `standardSchema(S)`: validación y JSON Schema              |
 
 ### Resultados de error [#error-outcomes]
 
@@ -109,11 +109,11 @@ Si lees `ctx.env` directamente en lugar de usar `service(env)`, envuélvelo en `
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` añade tanto la validación de Standard Schema como los metadatos de Standard JSON Schema a un schema de Effect para [`.output()`](/es/docs/api/crust#outputschema) o para el [`schema`](/es/docs/guide/values-and-validation#schema-backed-definitions) de un argumento o flag. Llámala en último lugar (un `.annotate()` posterior elimina esas interfaces).
+`standardSchema(schema, options?)` añade tanto la validación de Standard Schema como los metadatos de Standard JSON Schema a un schema de Effect para [`.result()`](/es/docs/api/crust#resultschema) o para el [`schema`](/es/docs/guide/values-and-validation#schema-backed-definitions) de un argumento o flag. Llámala en último lugar (un `.annotate()` posterior elimina esas interfaces).
 
-- La validación decodifica la entrada sin procesar (o el tipo `Encoded` de `.output()`) al `Type` del schema. Los schemas que requieren un servicio para decodificarse producen un error de compilación.
-- Si usas solo `Schema.toStandardSchemaV1(S)`, se valida sin publicar el JSON Schema; si usas solo `Schema.toStandardJSONSchemaV1(S)`, se publica el JSON Schema de `.output()` sin validación en tiempo de ejecución (y se necesita un schema de identidad sin transformación).
-- Para `.output()`, haz que `Type` sean datos JSON simples (por ejemplo, `Schema.Finite` en lugar de `Schema.Number`), ya que `--json` y MCP rechazan los valores que no son JSON.
+- La validación decodifica la entrada sin procesar (o el tipo `Encoded` de `.result()`) al `Type` del schema. Los schemas que requieren un servicio para decodificarse producen un error de compilación.
+- Si usas solo `Schema.toStandardSchemaV1(S)`, se valida sin publicar el JSON Schema; si usas solo `Schema.toStandardJSONSchemaV1(S)`, se publica el JSON Schema de `.result()` sin validación en tiempo de ejecución (y se necesita un schema de identidad sin transformación).
+- Para `.result()`, haz que `Type` sean datos JSON simples (por ejemplo, `Schema.Finite` en lugar de `Schema.Number`), ya que `--json` y MCP rechazan los valores que no son JSON.
 - Un schema con una anotación `identifier` publica un `$ref` raíz, que MCP omite de `outputSchema` y que hace que los schemas de entrada recurran al tipo del token.
 
 ## Errores etiquetados [#tagged-errors]

@@ -41,17 +41,9 @@ Deploying...                                  # stderr
 
 ### 使用 `stdout()` 打印的文本 [#text-printed-with-stdout]
 
-命令通过 `stdout()` 或 `stdout.write()` 打印的文本如何处理，取决于该命令是否声明了 [`.output()`](/zh-Hans/docs/guide/values-and-validation#command-results)：
+使用 `--json` 时，JSON 渲染器会接管结果，而不再运行 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。在 action 和 Context 中显式调用的 `stdout()` 或 `stdout.write()` 会在打印时实时转到 stderr，无论是否声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema。扩展钩子会直接写入其自身的流，因此 `--help` 仍会输出到 stdout。
 
-| 命令                                               | 在 `--json` 下，其 `stdout()` 文本…                              | stderr                               |
-| -------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------ |
-| 声明了 `.output()` 并返回数据                      | 会被丢弃，因为 JSON 已包含相同的数据；即使写入 JSON 失败也是如此 | 不输出重复文本                       |
-| 声明了 `.output()`，但未返回任何内容、失败或被取消 | 在命令结束时写入 stderr                                          | 先输出该文本，再输出错误 JSON (如有) |
-| 未声明 `.output()`                                 | 在打印时实时转到 stderr                                          | 该文本                               |
-
-对于声明了 `.output()` 的命令，Crust 最多保留 64 KiB 的完整 stdout 写入内容。如果下一次写入将超出该上限，stderr 上的回退输出会以 `[stdout truncated]` 结尾。必须始终显示的诊断信息请使用 `stderr()` 输出。
-
-声明了 `.output()` 的命令会返回数据，因此其结果会取代它原本为用户打印的表格：
+请返回数据，并将面向用户的格式化逻辑放在输出器中。下面的命令在 `--json` 下会完全跳过表格：
 
 <include lang="ts" meta="title=&#x22;users.ts&#x22;">
   ../../../../examples/modules/extensions/json-output.ts#users
@@ -62,17 +54,6 @@ $ my-cli users --json
 [{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
 ```
 
-如果 `users` 没有返回任何内容、执行失败或被取消，其表格会在结束时写入 stderr，并在之后输出相应的错误 JSON (如有) ：
-
-```sh
-$ my-cli users --json
-ID  NAME                         # stderr
-1   Ada                          # stderr
-{"message":"connection reset"}   # stderr
-```
-
-[Usage](#usage) 中的 `deploy` 没有 `.output()`，因此 `Deploying...` (以及 Context `stdout()` 的输出) 会在打印时转到 stderr。扩展通过自身 `stdout` 写入的输出 (例如 `--help`) 始终不会被转移。
-
 对于必须在命令运行期间显示的进度和提示信息 (例如登录 URL) ，请使用 `stderr()` 或 加载动画 输出。它们始终会实时显示：
 
 <include lang="ts" meta="title=&#x22;login.ts&#x22;">
@@ -81,7 +62,7 @@ ID  NAME                         # stderr
 
 结果必须是 JSON 数据：有限数字、字符串、布尔值、`null`，以及由它们组成的普通数组和对象。值为 `undefined` 的对象属性会被省略，这与 `JSON.stringify` 的处理方式一致，因此 `z.string().optional()` 这类可选字段可以是 `undefined`。如果结果无法用 JSON 精确表示，例如 `BigInt`、循环引用、函数、`-0`、数组中的 `undefined` 元素，或 `Date`、`Map` 等类实例，命令会以退出码 1 失败，并报错指出问题所在位置及原因，例如 `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).`。请在返回前先转换这类值，例如使用 `date.toISOString()`。
 
-官方的文本输出命令，例如 [`helpWithCommand()`](/zh-Hans/docs/modules/extensions/help) 的 `help`、[`completion`](/zh-Hans/docs/modules/completion) 和 [`mcp config`](/zh-Hans/docs/modules/mcp)，都声明了 `.output()` 并返回其文本，因此 `--json` 会在 stdout 上输出一个 JSON 字符串，stderr 上则没有任何输出。
+官方的文本输出命令，例如 [`help`](/zh-Hans/docs/modules/extensions/help)、[`completion`](/zh-Hans/docs/modules/completion) 和 [`mcp config`](/zh-Hans/docs/modules/mcp)，都会返回其文本并使用 `.print()` 进行显示，因此 `--json` 会在 stdout 上输出一个 JSON 字符串。
 
 ## 生成器 action [#generator-actions]
 
@@ -97,7 +78,7 @@ $ tool sync --json
 - 每个 yield 出的值一经产出，就会立即以 `{"type":"event","data":…}` 的形式打印。
 - 输出流最终以一行且仅一行 `{"type":"result","data":…}` 结束，对应 `return` 的值，即使该值为 `undefined` 也是如此 (此时该行不含 `data`) ；如果命令在 action 开始后失败，则改为以一行 `{"type":"error","error":…}` 结束，其中的错误 JSON 与上文相同。该失败不会再额外写入 stderr。
 - 如上所述，事件和结果必须是 JSON 数据；任何非 JSON 数据的值 (包括 yield 出的 `undefined`) 都会导致命令失败，并输出一行错误。只有结果可以为 `undefined`。
-- 在声明了 `.output()` 的命令中，一旦结果行携带数据，其 `stdout()` 文本就会被丢弃；当结果为 `undefined` 或命令失败时，该文本则会写入 stderr，详见[上文](#text-printed-with-stdout)。
+- 在文本模式下，输出器只处理最终的返回值；使用 `--json` 时，输出器根本不会运行。
 - 在 action 开始之前发生的失败 (例如校验错误) 会与其他 action 一样，将 JSON 打印到 stderr。在结果行之后发生的失败 (例如 Context 清理失败) 同样会写入 stderr，因此 stdout 绝不会出现两行最终输出。
 
 ## 在 `run()` 中 [#under-run]
@@ -106,7 +87,7 @@ $ tool sync --json
 
 - `outcome.stdout` 包含 JSON 结果。对于生成器 action，其中包含事件行和结果行，但不含错误行。
 - 失败信息不会被渲染输出，请从 `outcome.error` 中读取。
-- 对于声明了 `.output()` 并返回数据的命令，`outcome.stdout` 只包含 JSON，`outcome.stderr` 中也不会出现其 `stdout()` 输出的任何文本。
+- action 和 Context 显式写入 `stdout` 的内容会被捕获到 `outcome.stderr` 中。
 
 ## 限制 [#limitations]
 

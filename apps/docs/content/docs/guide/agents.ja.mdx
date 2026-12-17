@@ -43,9 +43,9 @@ Deploying v2 to staging
 
 リクエストボディのように独自の構造を持つ値は、[スキーマ付きの `json` フラグ](/ja/docs/guide/arguments-and-flags#validation)として扱います。argv では `--body '{"name":"ada"}'` のように指定し、`--input` や MCP ツール呼び出しではオブジェクトとして渡します。また、`schema` にも記述されます。
 
-## JSON 出力 [#json-output]
+## JSON output [#json-output]
 
-人が読むための出力は `stdout(text)` で表示し、データは戻り値として返したうえで、[`.output()`](#output-schemas-and-end-to-end-types) を宣言します。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、actionの戻り値が 1 行の JSON として stdout に出力されます。表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください。`deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
+データは `.action()` から返し、人が読むための表示には [`.print()`](/ja/docs/api/crust#printprinter) を使います。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、actionの戻り値が 1 行の JSON として stdout に出力されます。表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください。`deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
 
 ```sh
 $ my-cli deploy staging --json
@@ -63,7 +63,7 @@ Next steps:                                              # stderr, see below
 
 ## 出力スキーマとエンドツーエンドの型 [#output-schemas-and-end-to-end-types]
 
-[`.output(schema)`](/ja/docs/guide/values-and-validation#command-results) で結果の形を宣言します。
+[`.result(schema)`](/ja/docs/guide/values-and-validation#command-results) で結果の形を宣言します。
 
 <include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
   ../../../examples/guide/agents.ts#deploy
@@ -81,7 +81,7 @@ action を [async generator](/ja/docs/guide/commands#stream-events) として書
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-人が目にするのは、action が書き出した内容だけです。`--json` を指定すると、[`json()` が NDJSON を stdout にストリーミング](/ja/docs/modules/extensions/json#generator-actions)し、最後に結果またはエラーの行が 1 行出力されます (`status` は `.output()` を宣言していないため、`stdout()` のテキストは stderr にリダイレクトされます) 。
+人が目にするのは、action が書き出した内容だけです。`--json` を指定すると、[`json()` が NDJSON を stdout にストリーミング](/ja/docs/modules/extensions/json#generator-actions)し、最後に結果またはエラーの行が 1 行出力されます。`stdout()` で明示的に書き出したテキストは stderr に移ります：
 
 ```sh
 $ my-cli status prod --json
@@ -184,9 +184,8 @@ Crust はエージェントの検出や、グローバルな `--no-input` の追
 
 [`@crustjs/mcp`](/ja/docs/modules/mcp) を使うと、`<cli> mcp` でアプリケーションのコマンドを MCP ツールとして提供できます。
 
-- **スキーマと進捗:** 各ツールは、コマンドの `--input` スキーマ、`.output()` スキーマ、ジェネレーターイベント (進捗通知として) をそのまま再利用します。`env` バインディングを持つフラグは省略可能なままなので、シークレットはサーバー設定から渡せます。
+- **スキーマと進捗:** 各ツールは、コマンドの `--input` スキーマ、`.result()` スキーマ、ジェネレーターイベント (進捗通知として) をそのまま再利用します。`env` バインディングを持つフラグは省略可能なままなので、シークレットはサーバー設定から渡せます。
 - **コマンドごとの制御:** [`mcp` キー](/ja/docs/modules/mcp#the-mcp-key) を使うと、コマンドを非表示にしたり (`mcp: false`) 、`readOnlyHint` などのツールアノテーションを付けたりできます。Extension のコマンドは、`include` に指定しない限り除外されます。
-- **大規模な CLI:** [`discovery: "progressive"`](/ja/docs/modules/mcp#discovery) を指定すると、最初からすべてのコマンドを一覧で公開する代わりに、3 つのメタツール (`search_tools`、`get_tool_details`、`call_tool`) を公開します。
 
 詳しくは [`@crustjs/mcp` リファレンス](/ja/docs/modules/mcp) を参照してください。
 
@@ -205,7 +204,7 @@ HTTP API をバックエンドとする CLI では、[`crustjs/openapi`](/ja/doc
 ## チェックリスト [#checklist]
 
 - すべてのコマンド、引数、フラグに `description` を付けます。
-- 構造化データを返し、`.output()` を宣言して、結果に型を付けて発見しやすくします。宣言が検証用スキーマであれば、結果の検証も行われます。
+- 構造化データを返し、`.result()` を宣言して、結果に型を付けて発見しやすくします。宣言が検証用スキーマであれば、結果の検証も行われます。
 - [`json()`](/ja/docs/modules/extensions/json)、[`jsonInput()`](/ja/docs/modules/extensions/json-input)、[`schema()`](/ja/docs/modules/extensions/schema) を登録します (大規模な CLI では [`search()`](/ja/docs/modules/extensions/search) も登録します) 。
 - 長時間実行されるコマンドではイベントを yield し、非同期処理には `signal` を渡して、キャンセル時にすばやくクリーンアップされるようにします。
 - プレビュー可能なコマンドでは `--dry-run` をサポートし、破壊的な操作はプレビューの後に [`confirmation()`](/ja/docs/modules/extensions/confirmation) で保護します。

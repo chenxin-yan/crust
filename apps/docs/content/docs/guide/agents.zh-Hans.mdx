@@ -45,7 +45,7 @@ Deploying v2 to staging
 
 ## JSON 输出 [#json-output]
 
-用 `stdout(text)` 输出给人看的内容，同时返回数据，并声明 [`.output()`](#output-schemas-and-end-to-end-types)。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将 action 的返回值以单行 JSON 形式输出到 stdout；已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior)。实时进度 (例如 `deploy` 的 `Deploying` 行) 应通过 `stderr()` 或加载动画输出，并允许调用方用 [`--quiet` flag](/zh-Hans/docs/guide/error-handling#quiet-output)跳过：
+从 `.action()` 返回数据，并用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出给人看的内容。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将 action 的返回值以单行 JSON 形式输出到 stdout；已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior)。实时进度 (例如 `deploy` 的 `Deploying` 行) 应通过 `stderr()` 或加载动画输出，并允许调用方用 [`--quiet` flag](/zh-Hans/docs/guide/error-handling#quiet-output)跳过：
 
 ```sh
 $ my-cli deploy staging --json
@@ -63,7 +63,7 @@ Next steps:                                              # stderr, see below
 
 ## 输出 schema 与端到端类型 [#output-schemas-and-end-to-end-types]
 
-使用 [`.output(schema)`](/zh-Hans/docs/guide/values-and-validation#command-results) 声明结果的结构：
+使用 [`.result(schema)`](/zh-Hans/docs/guide/values-and-validation#command-results) 声明结果的结构：
 
 <include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
   ../../../examples/guide/agents.ts#deploy
@@ -81,7 +81,7 @@ Next steps:                                              # stderr, see below
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-用户只能看到 action 写入的内容。使用 `--json` 时，[`json()` 会在 stdout 上流式输出 NDJSON](/zh-Hans/docs/modules/extensions/json#generator-actions)，最后以一行结果或错误收尾 (由于 `status` 没有声明 `.output()`，其 `stdout()` 文本会被重定向到 stderr) ：
+用户只能看到 action 写入的内容。使用 `--json` 时，[`json()` 会在 stdout 上流式输出 NDJSON](/zh-Hans/docs/modules/extensions/json#generator-actions)，最后以一行结果或错误收尾。显式调用 `stdout()` 输出的文本会改为写入 stderr：
 
 ```sh
 $ my-cli status prod --json
@@ -184,9 +184,8 @@ Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没
 
 [`@crustjs/mcp`](/zh-Hans/docs/modules/mcp) 通过 `<cli> mcp` 将应用的命令作为 MCP 工具对外提供：
 
-- **Schema 与进度：** 每个工具都会复用命令的 `--input` schema、`.output()` schema 以及生成器事件 (作为进度通知) ；绑定了 `env` 的 flag 仍为可选，这样密钥就可以从服务器配置中获取。
+- **Schema 与进度：** 每个工具都会复用命令的 `--input` schema、`.result()` schema 以及生成器事件 (作为进度通知) ；绑定了 `env` 的 flag 仍为可选，这样密钥就可以从服务器配置中获取。
 - **按命令控制：** 使用 [`mcp` 键](/zh-Hans/docs/modules/mcp#the-mcp-key)可以隐藏命令 (`mcp: false`) ，或附加 `readOnlyHint` 等工具注解；扩展命令默认不包含在内，除非已在 `include` 中列出。
-- **大型 CLI：** [`discovery: "progressive"`](/zh-Hans/docs/modules/mcp#discovery) 只暴露三个元工具 (`search_tools`、`get_tool_details`、`call_tool`) ，而不是一开始就列出所有命令。
 
 详情请参阅 [`@crustjs/mcp` 参考文档](/zh-Hans/docs/modules/mcp)。
 
@@ -205,10 +204,10 @@ Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没
 ## 检查清单 [#checklist]
 
 - 为每个命令、参数和 flag 编写 `description`。
-- 返回结构化数据并声明 `.output()`，让结果带有类型、便于发现；若声明的是校验型 schema，结果还会经过校验。
+- 返回结构化数据并声明 `.result()`，让结果带有类型、便于发现；若声明的是校验型 schema，结果还会经过校验。
 - 注册 [`json()`](/zh-Hans/docs/modules/extensions/json)、[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 和 [`schema()`](/zh-Hans/docs/modules/extensions/schema) (大型 CLI 还应注册 [`search()`](/zh-Hans/docs/modules/extensions/search)) 。
 - 让长时间运行的命令产出事件，并将 `signal` 传给异步任务，以便取消时能及时完成清理。
 - 为可预览的命令支持 `--dry-run`，并在预览之后用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 为破坏性操作加一道确认。
 - 编写能指导用户如何处理的错误消息，并通过 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 附上恢复命令。
-- 确保每个提示都能通过 flag (`initial`) 或 `default` 给出答案。
+- 确保每个交互式提示都能通过 flag (`initial`) 或 `default` 给出答案。
 - 可按需添加 [MCP](#mcp)、[skills](#skills) 或 [`api` 命令](#the-api-command)；对不应由智能体在无人值守时运行的命令，设置 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key)；密钥应通过 `env` 绑定传递，而不是通过工具参数传递。

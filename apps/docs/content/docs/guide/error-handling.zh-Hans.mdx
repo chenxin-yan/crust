@@ -144,10 +144,10 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 - 清理逻辑仍会执行。如果清理失败，会打印相应错误，退出码仍为 130。
 - `SIGTERM` (由 `docker stop`、Kubernetes、`timeout` 以及 CI 取消操作发送) 会以相同方式取消，并以 143 退出。
 - 当 stdout 的读取方断开时 (如 `app | head -1`) ，下一次写入 `stdout` 会抛出 `AbortError`、中止 `signal`，不打印任何内容，并以 141 退出。其他 stdout 写入失败会抛出错误并以 1 退出；stderr 写入失败则会被忽略。在 Windows 上，stdout 写入从不抛出错误，因此以上两种情况均不适用。
-- `signal.reason.cause` 会指明取消运行的原因：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。如果是调用方自己通过 `execute({ signal })` 触发的中止，则保留调用方给出的原因。
+- `signal.reason.cause` 会指明取消运行的原因：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。如果是调用方自己通过 `execute(app, { signal })` 触发的中止，则保留调用方给出的原因。
 - 按下 Ctrl+C 或收到 `SIGTERM` 后，`execute()` 会在清理完成时解析为 130 或 143，即使 action 忽略了 `signal` 也是如此。`execute()` 之后的代码仍会运行；如果你需要以某个状态码而非信号退出，请在 `execute()` 之后调用 `process.exit(code)`。
 
-有关调用方信号和重复信号的说明，请参阅 [`execute()`](/zh-Hans/docs/api/crust#executeoptions)。
+有关调用方信号和重复信号的说明，请参阅 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)。
 
 ## 在代码中处理错误 [#handle-errors-in-code]
 
@@ -161,7 +161,7 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## 框架错误 [#framework-errors]
 
-Crust 会以 [`CrustError`](/zh-Hans/docs/api/errors) 的形式报告自身的失败，包括：未知命令、argv 语法错误、参数和 flag 的转换与校验失败、未通过 [`.output()`](/zh-Hans/docs/guide/values-and-validation#command-results) 的结果、缺失或无效的 [`crustjs/env`](/zh-Hans/docs/modules/env) 变量，以及命令或扩展定义中的错误。每个错误都带有一个 [`code`](/zh-Hans/docs/api/errors#codes)，例如 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND`。
+Crust 会以 [`CrustError`](/zh-Hans/docs/api/errors) 的形式报告自身的失败，包括：未知命令、argv 语法错误、参数和 flag 的转换与校验失败、未通过 [`.result()`](/zh-Hans/docs/guide/values-and-validation#command-results) 的结果、缺失或无效的 [`crustjs/env`](/zh-Hans/docs/modules/env) 变量，以及命令或扩展定义中的错误。每个错误都带有一个 [`code`](/zh-Hans/docs/api/errors#codes)，例如 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND`。
 
 - 根据错误码而非消息文本进行分支判断：在确认 `error instanceof CrustError` 之后，`error.is("VALIDATION")` 还会收窄 `details` 的类型，例如 schema 问题及其 `flags.<name>` 路径。
 - `toJSON()` 返回 `{ code, message, details }` (`details` 不存在时为 `undefined`，`JSON.stringify()` 会将其省略) 。

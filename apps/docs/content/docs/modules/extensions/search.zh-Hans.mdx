@@ -31,14 +31,14 @@ $ my-cli search rotate an api key --json
 
 索引涵盖所有可见命令，包括分组命令以及由 Extensions 提供的命令，例如 `search` 本身。隐藏命令及其下的所有内容均不在索引范围内。如果任务没有匹配到任何命令，则输出 `No command matches "<task>".` 并返回 `[]`；两种情况下退出码均为 0。
 
-该命令声明了 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 并返回匹配结果，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会以运行结果中的 `result` 获得这些匹配项；配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 只输出 JSON 数组：
+该命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 并返回匹配结果，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会以运行结果中的 `result` 获得这些匹配项；配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 只输出 JSON 数组：
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
-`search()` 还会在根命令的文档 (帮助、`--llms`、man 手册页以及生成的 skills；参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)) 中添加一个“Find a command”章节 (`my-cli search "<task>"`) 。如果应用已有自己的 `search` 命令，可以通过 `command` 重命名该命令，该章节也会随之更新：
+`search()` 还会在根命令的文档 (帮助、`--llms`、man 手册页以及生成的 skills；参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)) 中添加一个“Find a command”章节 (`my-cli search "<task>"`) 。如果应用已有自己的 `search` 命令，可以通过 `commandName` 重命名该命令，该章节也会随之更新：
 
 ```ts
-new Crust("my-cli").extend(search({ command: "find" }));
+new Crust("my-cli").extend(search({ commandName: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 
@@ -50,7 +50,7 @@ new Crust("my-cli").extend(search({ command: "find" }));
 
 该目录会占用这些包中的 `search/` 目录。请移走所有与之重叠的 `crust.include` 条目 (包括 `search/data` 这类嵌套路径) ，并相应更新其 `artifactPath()` 调用。
 
-请确保第一个调用 `.execute()` 的应用在构建和启动之间保持不变。对于 Node 目标、独立二进制文件、使用打包器插件或 `--no-validate` 的构建、直接从源码运行，以及同一进程中的其他应用，则会改为搜索实时命令树。
+请确保第一个传给 `execute()` 的应用在构建和启动之间保持不变。对于 Node 目标、独立二进制文件、使用打包器插件或 `--no-validate` 的构建、直接从源码运行，以及同一进程中的其他应用，则会改为搜索实时命令树。
 
 ## 排序 [#ranking]
 

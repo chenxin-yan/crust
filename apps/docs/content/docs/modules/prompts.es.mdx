@@ -28,7 +28,7 @@ Los prompts integrados devuelven el valor introducido. `input()` y `password()` 
 
 <include lang="ts">../../../examples/modules/prompts.ts#io</include>
 
-Cada prompt acepta un segundo argumento opcional `TerminalIO` con `input`, `output` y `signal`, también opcionales. El orden de resolución es: primero la IO explícita, luego la IO de contexto de `withTerminalIO()` y, por último, `process.stdin` y `process.stderr`. Dentro de un comando de Crust, la `signal` de contexto es la de la invocación, así que `SIGTERM`, Ctrl-C o un `execute({ signal })` abortado cancelan automáticamente cualquier prompt en espera.
+Cada prompt acepta un segundo argumento opcional `TerminalIO` con `input`, `output` y `signal`, también opcionales. El orden de resolución es: primero la IO explícita, luego la IO de contexto de `withTerminalIO()` y, por último, `process.stdin` y `process.stderr`. Dentro de un comando de Crust, la `signal` de contexto es la de la invocación, así que `SIGTERM`, Ctrl-C o un `execute(app, { signal })` abortado cancelan automáticamente cualquier prompt en espera.
 
 El ámbito de contexto de `withTerminalIO()` se comparte con `@crustjs/progress`.
 

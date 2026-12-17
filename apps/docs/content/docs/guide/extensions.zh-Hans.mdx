@@ -100,14 +100,15 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { hints } from "acme-hints";
 
-await new Crust("deploy")
+const app = new Crust("deploy")
   .extend(hints())
   .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`))
-  .execute();
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
+
+await execute(app);
 ```
 
 ```sh
@@ -211,7 +212,7 @@ Error: Missing required flag "--token". You can also:
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-渲染器可以拦截 stdout/stderr 数据块 (`text`、`diag`) 、经过验证的 action 结果 (`result`) 、异步生成器流 (`stream`、`event`) ，以及 `execute()` 错误或清理失败 (`error`、`cleanup`) 。扩展自身的 `ctx.stdout` / `ctx.stderr` 会绕过渲染器，未提供的成员会回退到 Core 的默认实现，且退出码始终不变。被选中的渲染器的 `error` 优先级高于 `onError` 输出器 (对于路由/argv 语法错误，`select` 会在 `onError` 钩子之后运行，并接收已解析的 argv flag) 。action 可以调用 [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout) 来检查渲染器是否会处理 `result`；在 `result`、`stream` 或 `event` 中抛出异常会导致本次调用失败。参见 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
+渲染器可以拦截 stdout/stderr 数据块 (`text`、`diag`) 、经过验证的 action 结果 (`result`) 、异步生成器流 (`stream`、`event`) ，以及 `execute()` 错误或清理失败 (`error`、`cleanup`) 。扩展自身的 `ctx.stdout` / `ctx.stderr` 会绕过渲染器，未提供的成员会回退到 Core 的默认实现，且退出码始终不变。被选中的渲染器的 `error` 优先级高于 `onError` 输出器 (对于路由/argv 语法错误，`select` 会在 `onError` 钩子之后运行，并接收已解析的 argv flag) 。提供了 `result` 的渲染器会取代命令的 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。在 `result`、`stream` 或 `event` 中抛出异常会导致本次调用失败。参见 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
 
 ## 依赖注入 [#dependency-injection]
 

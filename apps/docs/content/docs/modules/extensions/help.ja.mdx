@@ -5,7 +5,7 @@ description: すべてのコマンドにヘルプ出力を追加します。
 
 ## 使い方 [#usage]
 
-`--help` と `-h` を使えるようにするには `help()` を使用します。`help [command...]` も追加したい場合は、代わりに `helpWithCommand()` を使用してください。`my-cli help db migrate` は `my-cli db migrate --help` と同じ内容を出力します。どちらも同じオプションを受け取り、同じ拡張機能 ID を共有するため、登録するのはどちらか一方だけにしてください。
+`--help` と `-h` を使えるようにするには `help()` を使用します。`help [command...]` も追加したい場合は、`crustjs/extensions` から `helpCommand` をインポートし、`help({ command: helpCommand })` を渡します。これで、`my-cli help db migrate` は `my-cli db migrate --help` と同じ内容を出力します。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../../examples/modules/extensions/help.ts
@@ -77,7 +77,7 @@ my-cli db - Manage the database
 - 出力先が幅を報告する場合、説明はその幅で折り返されます。ラベルの横に残る列が 16 未満の場合は、ラベルの下に表示されます。
 - ヘルプは出力ストリームごとに [`@crustjs/style`](/ja/docs/modules/style#color-control) の色ルールに従います。説明、例、セクション本文内のスタイリングも対象です。
 
-## セクションコンシューマー [#section-consumer]
+## セクションのコンシューマー [#section-consumer]
 
 ```ts
 const documentedApp = new Crust("my-cli", {
@@ -85,12 +85,15 @@ const documentedApp = new Crust("my-cli", {
 });
 ```
 
-セクションの `only` または `except` リストに `help` または `helpWithCommand` を指定すると、そのセクションをヘルプ出力に含めたり、ヘルプ出力から除外したりできます。詳しくは[セクションコンシューマー](/ja/docs/guide/extensions#section-consumers)を参照してください。
+セクションの `only` または `except` リストに `help` を指定すると、そのセクションをヘルプ出力に含めたり、ヘルプ出力から除外したりできます。詳しくは[セクションコンシューマー](/ja/docs/guide/extensions#section-consumers)を参照してください。
 
 ## `renderHelp` [#renderhelp]
 
 ```ts
-const text = await renderHelp(await app.snapshot());
+import { snapshot } from "crustjs";
+import { renderHelp } from "crustjs/extensions";
+
+const text = await renderHelp(await snapshot(app));
 // => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
 ```
 

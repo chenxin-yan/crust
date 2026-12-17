@@ -126,7 +126,7 @@ $ echo $?
 
 ## コマンドの結果 [#command-results]
 
-コマンドは `.output(schema)` で、アクションが返す値を宣言できます。スキーマには同じ Standard Schema ライブラリを使えます。通常は `.action()` の前に宣言しますが、後から呼び出してもアクションの戻り値の型はチェックされます：
+コマンドは `.result(schema)` で、アクションが返す値を宣言できます。スキーマには同じ Standard Schema ライブラリを使えます。これはデータを検証するだけで、出力はしません。表示するには、`.action()` の後に [`.print()`](/ja/docs/api/crust#printprinter) を追加してください。通常は `.action()` の前に宣言しますが、後から呼び出してもアクションの戻り値の型はチェックされます：
 
 <include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
   ../../../examples/guide/types-output.ts
@@ -137,4 +137,4 @@ $ echo $?
 - **結果が拒否された場合：** `OUTPUT` コードで失敗します。`execute()` は `1` で終了し、`run()` は失敗した結果を返します。これはユーザーの入力ではなく、コマンド側のバグです。
 - **ツール連携：** スキーマが JSON Schema を生成できる場合、コマンドのスナップショットには出力が JSON Schema として `outputSchema` に含まれます。Zod 4.2 以降と ArkType 2.1.28 以降は対応済みです。Valibot では `@valibot/to-json-schema` の `toStandardJsonSchema()` が、Effect のスキーマでは `@crustjs/effect` の [`standardSchema()`](/ja/docs/modules/effect#schemas) が必要です。
 
-実行時の検証を行わずに、コンパイル時の結果の型付け (必要に応じて JSON Schema の公開も) だけを行いたい場合は、[`declareOutput<T>()`](/ja/docs/api/crust#declareoutputtjsonschema) を `.output()` に渡してください。`.output()` を指定しない場合、結果は検証もスキーマ記述もされません。詳しくは [`.output()`](/ja/docs/api/crust#outputschema) を参照してください。
+実行時の検証を行わずに、コンパイル時の結果の型付け (必要に応じて JSON Schema の公開も) だけを行いたい場合は、[`declareResult<T>()`](/ja/docs/api/crust#declareresulttjsonschema) を `.result()` に渡してください。`.result()` を指定しない場合、結果は検証もスキーマ記述もされません。詳しくは [`.result()`](/ja/docs/api/crust#resultschema) を参照してください。

@@ -5,7 +5,7 @@ description: Añade una salida de ayuda a todos los comandos.
 
 ## Uso [#usage]
 
-Usa `help()` para `--help` y `-h`. Si además quieres añadir `help [command...]`, elige `helpWithCommand()`: `my-cli help db migrate` imprime lo mismo que `my-cli db migrate --help`. Ambas aceptan las mismas opciones y comparten un id de extensión, así que registra solo una.
+Usa `help()` para `--help` y `-h`. Para añadir `help [command...]`, importa `helpCommand` desde `crustjs/extensions` y pasa `help({ command: helpCommand })`. Así, `my-cli help db migrate` imprime lo mismo que `my-cli db migrate --help`.
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../../examples/modules/extensions/help.ts
@@ -85,12 +85,15 @@ const documentedApp = new Crust("my-cli", {
 });
 ```
 
-Añade `help` o `helpWithCommand` a la lista `only` o `except` de una sección para incluirla en la salida de la ayuda o excluirla de ella. Consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers).
+Añade `help` a la lista `only` o `except` de una sección para incluirla en la salida de la ayuda o excluirla de ella. Consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers).
 
 ## `renderHelp` [#renderhelp]
 
 ```ts
-const text = await renderHelp(await app.snapshot());
+import { snapshot } from "crustjs";
+import { renderHelp } from "crustjs/extensions";
+
+const text = await renderHelp(await snapshot(app));
 // => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
 ```
 

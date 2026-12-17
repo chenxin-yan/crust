@@ -3,7 +3,7 @@ title: "Crust"
 description: 不可变的命令构建器、可复用的定义与执行。
 ---
 
-`Crust` 用于构建可执行的应用根节点。`defineCommand()` 用于构建惰性的可复用定义：这些定义在添加时注册，在首次使用时实例化。每个链式方法都会返回一个新的构建器，原构建器保持不变。
+`Crust` 用于定义应用。每个构建器方法都会返回一个新的定义，原定义保持不变。从 `crustjs` 导入 `execute`、`run` 或 `snapshot`，即可在终端中运行应用、以编程方式调用命令，或检查命令树。
 
 确切的重载和泛型约束请参见 [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts)。本页仅介绍行为；如需查看推断出的类型结构，请在编辑器中将鼠标悬停在类型上。
 
@@ -15,7 +15,7 @@ description: 不可变的命令构建器、可复用的定义与执行。
   ../../../examples/api/crust.ts#define
 </include>
 
-`defineCommand()` 返回一个冻结的 `CommandDefinition`，其中包含名称、静态配置和一个 recipe。它没有 `run()` 或 `execute()`，需通过 [`.add()`](#adddefinitions) 注册。
+`defineCommand()` 返回一个冻结的 `CommandDefinition`，其中包含名称、静态配置和一个 recipe。可通过 [`.add()`](#adddefinitions) 将其注册到应用中。
 
 - recipe 接收一个 `CommandDefinitionBuilder`，即只能进行配置的 `Crust`。
 - 如果只需持有或传递定义而不关心其类型，请使用 `AnyCommandDefinition`：无论名称、别名、输入或 Context 依赖如何，任何定义都可以赋值给它。
@@ -81,7 +81,7 @@ TypeScript 会检查它能推断出的内容，Core 则检查组装后的定义�
 | Recipe 校验、继承 flag 冲突、重复使用的 flag 拼写、新增定义的 Context 需求、无归属的定义键 | 首次使用命令时                               |
 | 扩展的 flag 与命令冲突、扩展的 `.use()` 或 `.provide()` 缺少 Context                       | 应用准备时：首次运行、`snapshot()` 或 `at()` |
 
-使用 `await app.snapshot()` 可在不运行 Command Action 的情况下校验整个命令树。
+使用 `await snapshot(app)` 可在不运行 Command Action 的情况下校验整个命令树。
 
 每次调用都会返回一个新类型的构建器，因此请在一次调用中注册动态列表，而不要在循环中反复给变量重新赋值：
 
@@ -219,13 +219,13 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 - 这些 Context 所拥有的 flag 会由根命令、其内联 `.command()` 子命令，以及 `.use()` 了该 Context 或该扩展的命令进行解析，且解析顺序先于命令自身的 flag。对于扩展钩子所 `.use()` 的 Context，其 flag 会被每个命令解析。
 - 递归的扩展 flag (默认行为) 会在每个命令构建时注册到该命令上。`recursive: false` 的 flag 只注册在根命令上，因此只有根命令的 flag 可能与之冲突。
 
-## `.output(schema)` [#outputschema]
+## `.result(schema)` [#resultschema]
 
-使用 [Standard Schema](https://standardschema.dev) 声明命令的返回结果。
+使用 [Standard Schema](https://standardschema.dev) 声明命令的返回结果。此方法不会输出结果，如需呈现结果，请使用 [`.print()`](#printprinter)。
 
 ```ts
 const whoami = new Crust("whoami")
-  .output(z.object({ id: z.number(), name: z.string() }))
+  .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
 
@@ -233,13 +233,13 @@ const whoami = new Crust("whoami")
 - action 完成后，Crust 会验证其结果；schema 的 awaited 输出将作为 `result`，并在 `run()` 中带有相应类型。
 - 若结果未通过验证，本次调用将以 [`OUTPUT`](/zh-Hans/docs/api/errors#outputerrordetails) 错误失败，在 `execute()` 下退出码为 `1`。
 - 若命令既没有 action 也没有子命令，则会将 `undefined` 传给 schema，其输出即作为结果。`handled` 调用 (由 flag 处理器或 `noAction` 接管) 没有需要验证的结果。
-- 之后再次调用 `.output()` 会替换 schema。若未调用 `.output()`，则不会验证结果。
-- [Standard Typed](https://standardschema.dev) 声明 (没有 `validate` 方法，例如由 [`declareOutput<T>()`](#declareoutputtjsonschema) 构建的声明) 会在编译时检查 action 的返回类型，但不会在运行时对其进行验证或转换。输入和输出类型必须一致，且没有 action 的命令会将 `result` 的类型设为 `unknown`；参数或 flag 的 `schema` 不接受此类声明。
+- 之后再次调用 `.result()` 会替换 schema。若未调用 `.result()`，则不会验证结果。
+- [Standard Typed](https://standardschema.dev) 声明 (没有 `validate` 方法，例如由 [`declareResult<T>()`](#declareresulttjsonschema) 构建的声明) 会在编译时检查 action 的返回类型，但不会在运行时对其进行验证或转换。输入和输出类型必须一致，且没有 action 的命令会将 `result` 的类型设为 `unknown`；参数或 flag 的 `schema` 不接受此类声明。
 - 该命令的 [`CommandSnapshot`](/zh-Hans/docs/api/types#commandsnapshot) 包含 `output: true`；若 schema 能生成输出 JSON Schema，还会将其放入 `outputSchema` (参见 [`standardJsonSchema()`](/zh-Hans/docs/modules/core#tooling-subpath)) 。
 
-### `declareOutput<T>(jsonSchema?)` [#declareoutputtjsonschema]
+### `declareResult<T>(jsonSchema?)` [#declareresulttjsonschema]
 
-为 `.output()` 构建一个声明：结果的类型为 `T`，TypeScript 会根据 action 完成时返回的值对其进行类型检查，运行时则不做任何校验。如果传入 draft 2020-12 JSON Schema，命令会将其发布为自身的输出 schema。
+为 `.result()` 构建一个声明：结果的类型为 `T`，TypeScript 会根据 action 完成时返回的值对其进行类型检查，运行时则不做任何校验。如果传入 draft 2020-12 JSON Schema，命令会将其发布为自身的输出 schema。
 
 ```ts
 interface Report {
@@ -247,15 +247,15 @@ interface Report {
 }
 
 const report = new Crust("report")
-  .output(declareOutput<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
 
 ## `.action(action)` [#actionaction]
 
-定义 Command Action。它在 validation 之后运行，除非某个扩展的 flag 处理器接管了流程 (参见[调用顺序](#invocation-order)) 。其返回值经 await 后会成为类型化 `run()` 调用的 `result`，除非已由 [`.output()`](#outputschema) 声明。之后再次调用 `.action()` 会同时替换 action 及其结果类型。
+定义 Command Action。它在 校验 之后运行，除非某个扩展的 flag 处理器接管了流程 (参见[调用顺序](#invocation-order)) 。其返回值经 await 后会成为类型化 `run()` 调用的 `result`，除非已由 [`.result()`](#resultschema) 声明。之后再次调用 `.action()` 会同时替换 action 及其结果类型。
 
-`async function*` 形式的 action 会[以流的形式发送事件](/zh-Hans/docs/guide/commands#stream-events)：每个 yield 出的值都会实时传递给所选 [renderer 的 `event`](/zh-Hans/docs/api/types#renderer) 和调用方的 `onEvent` 选项，同时收集到结果的 `events` 中；其 `return` 值即为结果。Crust 不会打印事件。返回 promise 的 action 永远不会以流的形式发送事件：对于 `async () => watch()`，生成器本身就是结果，永远不会被消费。如需转发，请使用 `return yield* watch();`。
+`async function*` 形式的 action 会[以流的形式发送事件](/zh-Hans/docs/guide/commands#stream-events)：每个 yield 出的值都会实时传递给所选 [渲染器 的 `event`](/zh-Hans/docs/api/types#renderer) 和调用方的 `onEvent` 选项，同时收集到结果的 `events` 中；其 `return` 值即为结果。Crust 不会打印事件。返回 promise 的 action 永远不会以流的形式发送事件：对于 `async () => watch()`，生成器本身就是结果，永远不会被消费。如需转发，请使用 `return yield* watch();`。
 
 ```ts
 const greet = new Crust("greet")
@@ -266,6 +266,23 @@ const greet = new Crust("greet")
 action 会接收带类型的 `args` 和 `flags`、惰性的 `ctx` 容器、取消信号 `signal`、已解析的 `command` 和 `rootCommand` 快照、`stdin`，以及 `stdout` / `stderr`——action 正是通过它们进行输出：`stdout(text)` 写入一行，`stdout.write(chunk)` 按原样写入文本或字节，`isTTY` 和 `columns` 则描述该输出流的属性 (参见[终端 I/O](/zh-Hans/docs/guide/terminal-io)) 。`runCommand(context, path, input?, options?)` 会像 [`run()`](#runapp-path-input-options) 一样运行应用中的另一个命令，作为一次全新的调用，并随当前调用一同取消。参见 [`CrustCommandContext`](/zh-Hans/docs/api/types#crustcommandcontexta-f-ctx)。
 
 可将 `signal` 传给 `fetch`、定时器或子进程；它何时中止、退出路径如何确定，请参见[取消](/zh-Hans/docs/api/errors#cancellation)。
+
+## `.print(printer)` [#printprinter]
+
+在 `.action()` 中使用 `stdout()` 可直接写入输出；若没有渲染器接管，则使用 `.print()` 呈现返回的数据。
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), role: z.string().default("member") }))
+  .action(() => ({ id: 1 }))
+  .print(({ id, role }) => `${id}: ${role}`);
+```
+
+- 在 `.action()` 以及所有 [`.result()`](#resultschema) 之后调用 `.print()`。schema 是可选的。此处输出器拿到的是已应用默认值的 role，并写出 `1: member`。仅返回一个值 (即使是字符串) 永远不会自动打印。
+- 输出器会收到最终结果 (若返回 `undefined`，也会收到) 以及 `{ args, flags, stdout, rootCommand }`。返回一个字符串即可将其写出并附加换行符；也可以使用 `stdout(text)` 或 `stdout.write(chunk)`，并且不返回任何内容。返回的字符串会排在所有显式写入之后输出。诊断信息请在 action 中通过 `stderr` 输出。
+- Crust 会先等待输出器执行完毕，再执行 `postRun`。抛出错误或 promise 被拒绝都会导致本次调用失败。对于生成器，输出器拿到的是其最终返回值，而不是每个事件。如果 action 未运行或校验失败，则不会运行任何输出器。
+- 带有 `result` 方法的[渲染器](/zh-Hans/docs/api/types#renderer)会**取代**输出器。例如，[`--json`](/zh-Hans/docs/modules/extensions/json) 会完全跳过格式化。纯文本渲染器仍会拦截输出器的写入。单靠 pipe 不会改变输出格式。
+- [`run()`](#runapp-path-input-options) 会在 `outcome.stdout` 中捕获同样的输出。输出器永远不会替换 `outcome.result`。
 
 ## `.add(...definitions)` [#adddefinitions]
 
@@ -313,19 +330,21 @@ const app = new Crust("my-cli")
 - 只有命令自身的 flag 才能分组：Context flag 和递归扩展的 flag 会列在&quot;Global options&quot;下，而仅限根命令的扩展 flag (`--version`) 则列在根命令的&quot;Options&quot;下。
 - 帮助信息的排列顺序请参阅[在帮助中对命令和 flag 进行分组](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help)。
 
-## `.snapshot()` [#snapshot]
+## `snapshot(app)` [#snapshotapp]
 
 解析为一个冻结的 [`CommandSnapshot`](/zh-Hans/docs/api/types#commandsnapshot)，供文档生成器、构建生成器等工具使用。它会实例化所有待处理的命令 recipe 和扩展贡献，并校验整个命令树 (包括继承的 flag、Context 需求和文档章节) ，但不会调用 Command Action。你可以在开始接受调用之前用它捕获延迟暴露的定义错误；如果校验失败，返回的 Promise 会被拒绝 (reject) 。
 
 ```ts
-const snapshot = await app.snapshot();
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
 ```
 
 在执行 `crust build` 期间，每个构建钩子拿到的都是第一个钩子运行前生成的快照。
 
 ## `run(app, path, input?, options?)` [#runapp-path-input-options]
 
-从 `crustjs` 导入 `run`，即可通过类型化的路径和结构化输入调用命令，并捕获其输出。仅调用 `.execute()` 的应用不会包含这个编程式运行器。
+从 `crustjs` 导入 `run`，即可通过类型化的路径和结构化输入调用命令，并捕获其输出。仅调用 `execute(app)` 的应用不会包含这个编程式运行器。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#run
@@ -361,9 +380,9 @@ const snapshot = await app.snapshot();
 
 `at()` 会立即校验路径，校验失败时抛出 `COMMAND_NOT_FOUND`，其详细信息与 `run()` 失败时相同。校验过程可能会实例化尚未加载的命令，并抛出延迟的定义错误。路径中可以使用别名，`handle.path` 会保留调用方的原始写法。`at(app, [])` 绑定的是根命令。句柄归属于获取它的那个构建器，因此请从构建完成的应用中获取句柄。
 
-## `.execute(options?)` [#executeoptions]
+## `execute(app, options?)` [#executeapp-options]
 
-运行终端边界：解析 `process.argv.slice(2)` (或 `options.argv`) ，渲染失败信息，并最终解析为退出码。参见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。
+从 `crustjs` 导入 `execute`，即可在终端中运行应用。它会解析 `process.argv.slice(2)` (或 `options.argv`) ，渲染失败信息，并最终解析为退出码。参见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#execute
@@ -371,7 +390,7 @@ const snapshot = await app.snapshot();
 
 - 成功时退出码为 `0`，或为 action 通过 `exitCode(n)` 设置的值；失败时为 `1`，或为抛出值中非零的整数 `exitCode`；发生 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误时为 `2`；取消时为 `130` (由 `SIGTERM` 取消时为 `143`，stdout 的读取端消失时为 `141`) 。参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。
 - `execute()` 在调用结束时设置一次 `process.exitCode`，但不会从中读取退出码：action 或钩子赋给它的值会被覆盖。
-- 失败只渲染一次：先经过扩展的 `onError` 钩子，再交给所选的 [renderer 的 `error`](/zh-Hans/docs/api/types#renderer)；若没有，则使用钩子返回的函数；再没有，则使用 Core 的默认渲染。取消会传给 `onError` 钩子；如果没有钩子返回用于打印它的函数，中止本身不会渲染任何内容，但随之发生的清理失败仍会被渲染。参见[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)。
+- 失败只渲染一次：先经过扩展的 `onError` 钩子，再交给所选的 [渲染器 的 `error`](/zh-Hans/docs/api/types#renderer)；若没有，则使用钩子返回的函数；再没有，则使用 Core 的默认渲染。取消会传给 `onError` 钩子；如果没有钩子返回用于打印它的函数，中止本身不会渲染任何内容，但随之发生的清理失败仍会被渲染。参见[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)。
 - 在 macOS 和 Linux 上，对默认 stdout 或 stderr 的每次写入都会同步写入文件描述符 1 或 2，因此即使 action 紧接着调用 `process.exit()`，输出也能完整送达，而且修补 `process.stdout.write` 无法捕获这些输出。在 Windows 上，默认输出经由 `process.stdout` / `process.stderr`。
 - 在 macOS 和 Linux 上，对默认 stdout 的写入失败会从 `stdout(text)` 和 `stdout.write(chunk)` 抛出。一旦读取端消失 (`app | head -1`、`EPIPE`) ，就会抛出一个 `cause` 为 `"SIGPIPE"` 的 `AbortError`，并用它中止本次调用的 `signal`：取消会传给 `onError` 钩子 (否则只渲染清理失败，绝不渲染中止本身) ，且无论 action 做了什么，退出码都是 `141`。不会重新触发信号：Node.js 和 Bun 会忽略 `SIGPIPE`。其他任何错误 (例如 `app > /dev/full` 产生的 `ENOSPC`) 都会原样抛出，使本次运行以退出码 `1` 失败。对默认 stderr 的写入失败会被忽略。
 - `options.io` 用于替换进程的流，例如在测试中：`stdout` 和 `stderr` 接受一个 [`OutputSink`](/zh-Hans/docs/api/types#outputsink)，它会接收每次写入，并可报告 `isTTY` 和 `columns`；`stdin` 接受一个由文本或字节组成的异步可迭代对象，例如 Node.js 可读流。action 未读完的可迭代对象会在调用结束时关闭 (调用其 `return()`) ，与退出 `for await` 循环时的行为一致；Node.js 可读流则保持打开并暂停。关闭失败会报告清理错误，并将成功的退出码改为 `1`。取消不会等待尚未完成的关闭操作。未提供的项均沿用进程自身的流。注入的 `stderr` 还会接收默认的提示和进度输出，但不提供提示输入。设置了 `io` 后 (哪怕只设置了 `stdin`) ，取消信号只会设置退出码，绝不会重新触发，因此进程内宿主会继续运行。同步任务阻塞事件循环期间收到的信号也是如此。
@@ -382,25 +401,25 @@ Ctrl-C (`SIGINT`) 和 `SIGTERM` 会用一个 `AbortError` (`cause: "SIGINT"` 或
 
 ### 调用顺序 [#invocation-order]
 
-`.execute()` 和 `run()` 遵循相同的执行顺序。路由或解析失败时会跳过第 4 至第 12 步；在 `execute()` 下，Core 仍会在 `onError` 钩子之后为此类失败选择 renderer (参见 [`execute()` 中的渲染](/zh-Hans/docs/api/errors#rendering-in-execute)) 。
+`execute(app)` 和 `run()` 遵循相同的执行顺序。路由或解析失败时会跳过第 4 至第 12 步；在 `execute()` 下，Core 仍会在 `onError` 钩子之后为此类失败选择 渲染器 (参见 [`execute()` 中的渲染](/zh-Hans/docs/api/errors#rendering-in-execute)) 。
 
-1. 准备应用：应用扩展、flag 和分区，并将待处理的命令推迟到需要时再加载。
+1. 准备应用：应用扩展、flag 和章节，并将待处理的命令推迟到需要时再加载。
 2. 路由命令路径，按需实例化待处理的命令。
 3. 解析 argv (`execute()`) 或绑定结构化输入 (`run()`) 。
-4. 按注册顺序运行扩展的 `setup` 钩子，然后为 action 和 Context 输出选择 [renderer](/zh-Hans/docs/guide/extensions#renderers)。
-5. 如果用户传入了带有扩展处理器的 flag，则运行所选的处理器 (优先运行 eager 处理器，其次是最先传入的 flag 对应的处理器) ，并以 `handled` 结果结束本次调用。否则，如果路由到的命令没有 Command Action：若存在 `noAction` 钩子或子命令，则运行第 7 和第 8 步 (对于带子命令的命令，若 `execute()` 在其路径之后未收到任何内容，则跳过这两步) ，然后运行 `noAction` 并以 `handled` 结束；若没有 `noAction` 钩子，则以 `Missing command. Available: …` (`VALIDATION`) 失败。既没有 action 也没有 `noAction` 的叶子命令会跳过第 6 步，运行第 7 和第 8 步，用 [`.output()`](#outputschema) (如有) 校验 `undefined`，并以 `{ status: "completed", result }` 完成。
+4. 按注册顺序运行扩展的 `setup` 钩子，然后为 action 和 Context 输出选择 [渲染器](/zh-Hans/docs/guide/extensions#renderers)。
+5. 如果用户传入了带有扩展处理器的 flag，则运行所选的处理器 (优先运行 eager 处理器，其次是最先传入的 flag 对应的处理器) ，并以 `handled` 结果结束本次调用。否则，如果路由到的命令没有 Command Action：若存在 `noAction` 钩子或子命令，则运行第 7 和第 8 步 (对于带子命令的命令，若 `execute()` 在其路径之后未收到任何内容，则跳过这两步) ，然后运行 `noAction` 并以 `handled` 结束；若没有 `noAction` 钩子，则以 `Missing command. Available: …` (`VALIDATION`) 失败。既没有 action 也没有 `noAction` 的叶子命令会跳过第 6 步，运行第 7 和第 8 步，用 [`.result()`](#resultschema) (如有) 校验 `undefined`，并以 `{ status: "completed", result }` 完成。
 6. 按注册顺序运行扩展的 `defaults` 钩子，并绑定它们提供的、本次运行中缺省的值；然后按注册顺序运行 `preRun` 钩子，再运行 `preRun` 钩子返回的函数。这些步骤仅在 Command Action 之前运行。
 7. 检查必填值和位置参数结构。
 8. 应用 Standard Schemas 并汇总其报告的问题。
 9. 在首次获取 Context 时构造它们。
-10. 运行 Command Action；如果存在可用于校验的 [`.output()`](#outputschema) schema，则用它校验结果，并将结果传给 renderer 的 `result` (如有) 。异步生成器 action 会先运行到其 `return`；Core 在第一个事件之前调用 renderer 的 `stream`，之后将其产出的每个事件依次交给 renderer 的 `event` 和 `options.onEvent`，然后再继续执行。
+10. 运行 Command Action；如果存在可用于校验的 [`.result()`](#resultschema) schema，则用它校验结果，并将结果传给 渲染器 的 `result`；若 渲染器 未提供 `result`，则传给命令已配置的[输出器](#printprinter) (如有) 。异步生成器 action 会先运行到其 `return`；Core 在第一个事件之前调用 渲染器 的 `stream`，之后将其产出的每个事件依次交给 渲染器 的 `event` 和 `options.onEvent`，然后再继续执行。
 11. 按注册顺序的逆序运行扩展的 `postRun` 钩子，并传入执行结果。
 12. 运行延迟的清理操作 (包括扩展 setup 中延迟的清理) ，并按注册顺序的逆序释放 Context。
 
 即使第 4 至第 10 步中发生失败，仍会运行第 11 和第 12 步。`.extend()` 的顺序不会影响运行哪个处理器；参见[钩子](/zh-Hans/docs/guide/extensions#hooks)。
 
 <Callout type="warn">
-  `.action()` 用于定义行为。`run()` 是编程入口，`.execute()` 是 终端入口。命令定义不会暴露这两者。
+  `.action()` 用于定义行为。`run()` 是编程入口，`execute(app)` 是 终端入口。命令定义不会暴露这两者。
 </Callout>
 
 ## `artifactPath(path)` [#artifactpathpath]

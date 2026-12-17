@@ -28,7 +28,7 @@ TypeScript は任意のピア依存関係です。
 
 <include lang="ts">../../../examples/modules/prompts.ts#io</include>
 
-各プロンプトは、省略可能な第 2 引数として `TerminalIO` を受け取ります。この引数では、`input`、`output`、`signal` をそれぞれ任意で指定できます。IO は、明示的に渡された IO、アンビエントな `withTerminalIO()` の IO、`process.stdin` と `process.stderr` の順に解決されます。Crust コマンド内では、アンビエントな `signal` はそのコマンド呼び出しのものになります。そのため、`SIGTERM`、Ctrl-C、または `execute({ signal })` の中断によって、待機中のプロンプトは自動的にキャンセルされます。
+各プロンプトは、省略可能な第 2 引数として `TerminalIO` を受け取ります。この引数では、`input`、`output`、`signal` をそれぞれ任意で指定できます。IO は、明示的に渡された IO、アンビエントな `withTerminalIO()` の IO、`process.stdin` と `process.stderr` の順に解決されます。Crust コマンド内では、アンビエントな `signal` はそのコマンド呼び出しのものになります。そのため、`SIGTERM`、Ctrl-C、または `execute(app, { signal })` の中断によって、待機中のプロンプトは自動的にキャンセルされます。
 
 アンビエントな `withTerminalIO()` のスコープは、`@crustjs/progress` と共有されます。
 

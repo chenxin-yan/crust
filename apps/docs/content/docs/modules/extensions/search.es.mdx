@@ -31,14 +31,14 @@ Clasifica cada comando visible según las palabras de la tarea e imprime hasta c
 
 El índice abarca todos los comandos visibles, incluidos los comandos de grupo y los que aportan las extensiones, como el propio `search`. Los comandos ocultos, y todo lo que dependa de ellos, quedan excluidos. Si una tarea no coincide con nada, se imprime `No command matches "<task>".` y se devuelve `[]`; en ambos casos, el código de salida es 0.
 
-El comando declara un esquema [`.output()`](/es/docs/api/crust#outputschema) y devuelve las coincidencias, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) las recibe en el campo `result` de su resultado y, con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array JSON:
+El comando declara un esquema [`.result()`](/es/docs/api/crust#resultschema) y devuelve las coincidencias, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) las recibe en el campo `result` de su resultado y, con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array JSON:
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
-`search()` también añade una sección &quot;Find a command&quot; (`my-cli search "<task>"`) a la documentación del comando raíz (ayuda, `--llms`, páginas man y skills generadas; consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers)). Si una aplicación ya tiene su propio comando `search`, puede cambiarle el nombre con `command`, y la sección se actualiza en consecuencia:
+`search()` también añade una sección &quot;Find a command&quot; (`my-cli search "<task>"`) a la documentación del comando raíz (ayuda, `--llms`, páginas man y skills generadas; consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers)). Si una aplicación ya tiene su propio comando `search`, puede cambiarle el nombre con `commandName`, y la sección se actualiza en consecuencia:
 
 ```ts
-new Crust("my-cli").extend(search({ command: "find" }));
+new Crust("my-cli").extend(search({ commandName: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 
@@ -50,7 +50,7 @@ Pasa un literal de cadena para que `run(app, ["find"], …)` mantenga la comprob
 
 El catálogo reserva el directorio `search/` en esos paquetes. Mueve cualquier entrada de `crust.include` que se solape con él (incluidas rutas anidadas como `search/data`) y actualiza sus llamadas a `artifactPath()`.
 
-La primera app que llame a `.execute()` debe ser la misma en la compilación y en el lanzamiento. Los destinos de Node, los binarios independientes, las compilaciones con plugins del bundler o con `--no-validate`, las ejecuciones desde el código fuente y las apps separadas dentro del mismo proceso buscan, en cambio, en el árbol de comandos en vivo.
+La primera app que se pase a `execute()` debe ser la misma en la compilación y en el lanzamiento. Los destinos de Node, los binarios independientes, las compilaciones con plugins del bundler o con `--no-validate`, las ejecuciones desde el código fuente y las apps separadas dentro del mismo proceso buscan, en cambio, en el árbol de comandos en vivo.
 
 ## Clasificación [#ranking]
 

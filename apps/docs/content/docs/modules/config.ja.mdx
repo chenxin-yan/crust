@@ -16,7 +16,7 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` は設定をフラグにバインドします。ユーザーに [`config` コマンド](#the-config-command) も提供したい場合は、代わりに `defineConfigWithCommand()` を使用します。どちらも `{ name, user?, project?, both?, format?, files? }` を受け取り、次のものを返します。
+`defineConfig()` は設定をフラグにバインドします。[`config` コマンド](#the-config-command) を追加するには、`crustjs/config` から `configCommand` をインポートし、`command: configCommand` を渡します。`defineConfig()` は `{ name, user?, project?, both?, format?, files?, command? }` を受け取り、次のものを返します。
 
 - `flag(key)`: 設定に対応するフラグ定義。コマンドの `.flags({...})` に渡します。
 - `extension`: ファイルの値をそれらのフラグにバインドします (`.extend(config.extension)`) 。
@@ -148,7 +148,7 @@ Error: Missing required flag "--org". You can also:
 
 ## `config` コマンド [#the-config-command]
 
-`defineConfigWithCommand()` を使う場合、`.extend(config.extension)` を指定すると、`config get`・`set`・`unset`・`list` が追加されます。
+`command: configCommand` を使う場合、`.extend(config.extension)` を指定すると、`config get`・`set`・`unset`・`list` が追加されます。
 
 ```sh
 $ acme config set org acme-corp
@@ -174,11 +174,11 @@ Removed org from /home/me/.config/acme/config.json
 ```
 
 - `set` は、設定の環境変数と同じ方法でテキストを変換し、その値を保存します。`parse` 設定の場合はテキストをそのまま保存します (`multiple` 設定の場合はテキストのリストとして保存します) 。真偽値に対する `""` や区切り文字だけのテキストなど、変換すると値が残らないテキストは受け付けません。設定を削除するには `unset` を使います。
-- `--project` は、構成に両方のファイルがある場合に `set` と `unset` で指定でき、プロジェクトファイルに書き込みます。このとき `user` 設定は受け付けません。このフラグを指定しない場合、`project` 設定は受け付けられず、フラグ名を示すメッセージが表示されます。ファイルが 1 つだけの構成では、そのファイルに保存され、このフラグはありません。
+- `--project` は、configに両方のファイルがある場合に `set` と `unset` で指定でき、プロジェクトファイルに書き込みます。このとき `user` 設定は受け付けません。このフラグを指定しない場合、`project` 設定は受け付けられず、フラグ名を示すメッセージが表示されます。ファイルが 1 つだけのconfigでは、そのファイルに保存され、このフラグはありません。
 - `list` は、まず `both` 設定を表示し、次に `user`、最後に `project` を表示します。
 - `get` は、値のない設定では何も出力せず、リストの場合は 1 行に 1 項目ずつ出力します。
 - 型付きの `run()` は `config` のサブコマンドを認識しません。`captureExecute(app, ["config", "list"])` のように、argv 経由で実行してください。
-- `defineConfig()` を使う場合、組み込みのコマンドはバンドルに含まれません。`get()`、`list()`、`set()` を使って、コマンドを自分で作成してください。
+- `command: configCommand` を指定しない場合、組み込みのコマンドはバンドルに含まれません。`get()`、`list()`、`set()` を使って、コマンドを自分で作成してください。
 
 ## 別のフォルダーで実行する [#run-in-another-folder]
 

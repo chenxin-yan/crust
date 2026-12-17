@@ -9,7 +9,9 @@ description: crustjs でサポートされている公開 API のリファレン
 
 | エクスポート                                                                                 | 説明                                                                                                                                    |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/ja/docs/api/crust)                                                                | イミュータブルでチェーン可能なコマンドビルダー兼呼び出し境界                                                                            |
+| [`Crust`](/ja/docs/api/crust)                                                                | イミュータブルなアプリケーション定義を構築します                                                                                        |
+| [`execute(app, options?)`](/ja/docs/api/crust#executeapp-options)                            | argv を使って CLI を実行し、エラーをレンダリングして、プロセスの終了コードを設定します                                                  |
+| [`snapshot(app)`](/ja/docs/api/crust#snapshotapp)                                            | action を実行せずに、コマンドツリー全体を確認します                                                                                     |
 | [`run(app, path, input?, options?)`](/ja/docs/api/crust#runapp-path-input-options)           | 型付きの入力でコマンドを呼び出し、その結果を取得します                                                                                  |
 | [`at(app, path)`](/ja/docs/api/crust#atapp-path)                                             | コマンドパスをバインドし、`handle.run()` で繰り返し呼び出せるようにします                                                               |
 | [`runCommand(context, path, input?, options?)`](/ja/docs/api/types#command-action-context)   | action から別のコマンドを呼び出します                                                                                                   |
@@ -22,11 +24,10 @@ description: crustjs でサポートされている公開 API のリファレン
 | [`defineExtension<MetaKeys>(id)`](/ja/docs/guide/extensions#required-root-metadata)          | ルートメタデータのキーを必須とする拡張を開始します                                                                                      |
 | [`defineFlag(definition)`](/ja/docs/api/types#defineflag-and-definearg)                      | 再利用可能な flag を 1 つ定義します。リテラルの定義はそのまま保持されます                                                               |
 | [`defineArg(name, definition)`](/ja/docs/api/types#defineflag-and-definearg)                 | 名前付きの位置引数を 1 つ定義します                                                                                                     |
-| [`declareOutput<T>(jsonSchema?)`](/ja/docs/api/crust#declareoutputtjsonschema)               | ランタイムでの検証を行わずに、コマンドの `.output()` の型 (および任意で JSON Schema) を宣言します                                       |
+| [`declareResult<T>(jsonSchema?)`](/ja/docs/api/crust#declareresulttjsonschema)               | ランタイムでの検証を行わずに、コマンドの `.result()` の型 (および任意で JSON Schema) を宣言します                                       |
 | [`CrustError`](/ja/docs/api/errors)                                                          | 安定したエラーコードと型付きの詳細情報を持つ、構造化されたフレームワークエラー                                                          |
 | [`unknownCommand(command, name)`](/ja/docs/api/errors#unknowncommandcommand-name)            | どのサブコマンド名にも該当しない単語に対して Crust が送出する `COMMAND_NOT_FOUND` エラー。action がその単語を受け付けない場合に使います |
 | [`errorDetails`](/ja/docs/api/errors#errordetails)                                           | `Error` が構造化された詳細情報を `json()` などの Renderer に渡すためのキー                                                              |
-| [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout)                            | その呼び出しで選択された Renderer が action の結果をレンダリングするかどうか。結果を出力せずにデータとして返す action で使います        |
 | [`artifactPath(path)`](/ja/docs/api/crust#artifactpathpath)                                  | 実行時におけるアーティファクトまたは `crust.include` ディレクトリの絶対パス                                                             |
 | `contextSources`                                                                             | `ContextBag` の構築元となった Context の一覧を保持するシンボルキー。`@crustjs/effect` などの連携で使うアダプターフックです              |
 

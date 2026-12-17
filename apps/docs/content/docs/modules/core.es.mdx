@@ -58,16 +58,17 @@ El [barrel raíz](https://github.com/chenxin-yan/crust/blob/main/packages/crustj
 Usa la raíz del paquete para escribir y ejecutar comandos. Usa `crustjs/tooling` para crear integraciones que inspeccionen comandos (mediante Command Snapshots, árboles de documentación, [filtrado de secciones](/es/docs/guide/extensions#section-consumers) y formato) o que reutilicen las reglas de conversión de Core. Evoluciona a la par que las herramientas oficiales.
 
 ```ts
+import { snapshot } from "crustjs";
 import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
 
-const snapshot = await app.snapshot();
-const documentation = buildCommandDocumentation(snapshot);
-const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+const root = await snapshot(app);
+const documentation = buildCommandDocumentation(root);
+const visible = visibleSectionsFor(root, "acme:web-docs");
 ```
 
 Cada entrada de documentación expone su Command Snapshot subyacente como `snapshot`, y cada flag documentado establece `repeatable: true` para los flags `multiple` y `count`. Usa `listedChildren()` cuando solo necesites los nombres y metadatos de los hijos de un comando sin generar la documentación completa de cada hijo.
 
-| Export                                                                             | Función                                                                                |
+| Exportación                                                                        | Función                                                                                |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | Nombres de variables de entorno para el protocolo de subprocesos propio                |
 | `builtEntryName(context)`                                                          | Nombre del bin de la entrada con artefactos reutilizables; si no, `undefined`          |
@@ -78,7 +79,7 @@ Cada entrada de documentación expone su Command Snapshot subyacente como `snaps
 | `listedChildren()`                                                                 | Los hijos listados de un comando con su `meta` y el encabezado de su grupo             |
 | `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filtra comandos y secciones para una Extension o su id                                 |
 | `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Tipos del modelo de documentación                                                      |
-| `CommandSnapshot`                                                                  | El mismo tipo que el export raíz, para imports exclusivos de tooling                   |
+| `CommandSnapshot`                                                                  | El mismo tipo que la exportación raíz, para imports exclusivos de tooling              |
 | `parseValue()`                                                                     | Convierte un valor declarado a partir de su texto, sin argv                            |
 | `checkNumber()`                                                                    | Valida un número según un tipo `integer` y `min`/`max`                                 |
 | `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describe la entrada JSON plana de un comando como JSON Schema                          |
@@ -86,9 +87,9 @@ Cada entrada de documentación expone su Command Snapshot subyacente como `snaps
 | `commandInputFields()` / `CommandInputFields`                                      | Lista los nombres de args y los campos `url` de un comando para esa división           |
 | `standardJsonSchema()`                                                             | Convierte el tipo de entrada o salida de un Standard Schema a JSON Schema              |
 
-Usa `builtEntryName(context)` con el contexto de acción original al leer archivos generados por el [hook de compilación](/es/docs/modules/crust#extension-artifacts) de tu Extension. Identifica la primera app que llama a `.execute()` en un paquete de runtime de Bun validado cuyos hooks escribieron archivos, no todas las apps del bundle con el mismo nombre. Mantén esa entrada y sus definiciones estables entre la compilación y el lanzamiento. Las ejecuciones desde el código fuente, los targets de Node, los binarios, las compilaciones con plugins de bundler o `--no-validate` y las demás apps devuelven `undefined`.
+Usa `builtEntryName(context)` con el contexto de acción original al leer archivos generados por el [hook de compilación](/es/docs/modules/crust#extension-artifacts) de tu Extension. Identifica la primera app que se pasa a `execute()` en un paquete de runtime de Bun validado cuyos hooks escribieron archivos, no todas las apps del bundle con el mismo nombre. Mantén esa entrada y sus definiciones estables entre la compilación y el lanzamiento. Las ejecuciones desde el código fuente, los targets de Node, los binarios, las compilaciones con plugins de bundler o `--no-validate` y las demás apps devuelven `undefined`.
 
-El [punto de entrada de tooling](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) contiene la lista completa de exports.
+El [punto de entrada de tooling](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) contiene la lista completa de exportaciones.
 
 <Callout type="warn">
   `crust build` establece `SNAPSHOT_PATH_ENV` y `BUILD_OUT_DIR_ENV` cuando ejecuta una entrada de

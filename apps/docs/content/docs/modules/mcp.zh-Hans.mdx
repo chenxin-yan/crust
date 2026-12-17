@@ -84,19 +84,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 ## 发现 [#discovery]
 
-默认情况下，`tools/list` 会返回所有工具及其 schema。如果一个 CLI 有数百条命令 (例如根据 OpenAPI 规范生成的 CLI) ，还没进行第一次调用，这些内容就已经塞满了客户端的上下文。设置 `discovery: "progressive"` 后，`tools/list` 改为返回三个固定工具，它们作用于同一份工具列表：
-
-| 工具               | 参数                                                 | 结果                                                                                                                                                  |
-| ------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_tools`     | `query` (用文字描述的任务) ，`limit?` (1–20，默认 5) | `structuredContent` `{ "result": [{ name, description? }] }` (文本块中还会包含格式化后的原始 JSON 数组) ：与 `query` 最匹配的工具，不含 schema        |
-| `get_tool_details` | `name`                                               | 与直接调用 `tools/list` 时列出的工具相同：`name`、`description` (如果有) 、`inputSchema`，以及该列表所声明的 `outputSchema` 和 `annotations` (如果有) |
-| `call_tool`        | `name`，`arguments?` (默认 `{}`)                     | 工具自身的结果，与 `tools/call` 的返回完全一致，并针对请求的令牌提供[进度](#progress)                                                                 |
-
-<include lang="ts">../../../examples/modules/mcp.ts#discovery</include>
-
-这三个工具在服务器的整个生命周期内保持不变；协议不允许服务器在处理其他请求时顺带添加工具。哪些工具存在仍由 `mcp: false`、`include` 以及上述规则决定，因此 `search_tools` 永远不会找到隐藏的、设置了 `mcp: false` 的或未被包含的 Extension 命令；对于这类名称，`call_tool` 和 `get_tool_details` 会像 `tools/call` 一样返回 `InvalidParams`。缺少 `query` 或 `name`、`limit` 超出范围，或 `arguments` 不是对象时，同样会返回 `InvalidParams`。这三个工具均未声明 `outputSchema`。
-
-`search_tools` 会将 `query` 中的词语与每个工具的命令路径、名称、别名、描述，以及参数和可见的非 Extension 标志的名称与描述进行匹配，并据此对工具排序。
+`tools/list` 会为每个符合条件的命令返回一个工具，每个工具都有各自的名称、schema 和注解。客户端可以搜索工具目录、按需加载 schema，并为单个工具设置审批规则。要运行某个工具，请调用 `tools/call` 并传入该工具的名称。
 
 ## 结果 [#results]
 
@@ -113,7 +101,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 ### 输出 schema [#output-schema]
 
-如果某个命令的 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 可以转换为 JSON Schema，该 schema 就会作为工具的 `outputSchema` 对外声明，其结构与 `structuredContent` 一致。对象 schema (`type: "object"`) 会原样声明；严格意义上的非对象 schema (如 `array` 或 `number`) 则会被包装为 `{ type: "object", properties: { result }, required: ["result"] }`。如果 schema 不确定是否为对象，或者是无法安全包装的非对象 schema (如根级自引用) ，则不会声明 `outputSchema`。
+如果某个命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 可以转换为 JSON Schema，该 schema 就会作为工具的 `outputSchema` 对外声明，其结构与 `structuredContent` 一致。对象 schema (`type: "object"`) 会原样声明；严格意义上的非对象 schema (如 `array` 或 `number`) 则会被包装为 `{ type: "object", properties: { result }, required: ["result"] }`。如果 schema 不确定是否为对象，或者是无法安全包装的非对象 schema (如根级自引用) ，则不会声明 `outputSchema`。
 
 MCP 要求带有 `outputSchema` 的工具必须返回 `structuredContent`。如果此类工具的调用结束时没有返回 `structuredContent` (例如结果为 `handled`，或结果不是 JSON) ，则会设置 `isError`，并在所有捕获的 stdout/stderr 块之前额外插入一个文本内容块，说明缺少 JSON 结果。如果结果已经设置了 `isError` (例如退出码非零) ，则会原样返回。
 
@@ -131,7 +119,7 @@ MCP 要求带有 `outputSchema` 的工具必须返回 `structuredContent`。如�
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-如需在 CLI 之外提供服务，可使用 `serveStdio(app, options?)` 通过 stdio 提供服务，直到客户端断开连接；`createMcpServer(app, options?)` 则返回 SDK 的 `Server`，可连接到自定义传输层 (例如用于测试；直接连接时，它支持 MCP 2025-11-25 及更早版本的协议) 。两者都接受 `include` 和 `discovery`，并会在工具列表无效时 reject。
+如需在 CLI 之外提供服务，可使用 `serveStdio(app, options?)` 通过 stdio 提供服务，直到客户端断开连接；`createMcpServer(app, options?)` 则返回 SDK 的 `Server`，可连接到自定义传输层 (例如用于测试；直接连接时，它支持 MCP 2025-11-25 及更早版本的协议) 。两者都接受 `include`，并会在工具列表无效时 reject。
 
 - 服务器使用根命令的名称和 `version` (若未设置则使用 `DEFAULT_SERVER_VERSION`，即 `"0.0.0"`) 。
 - 每次工具调用都会运行 `run(app, path, input, { signal })`，并单独捕获其输出；若存在进度令牌，还会将生成器事件作为[进度](#progress)转发。
@@ -146,15 +134,13 @@ MCP 要求带有 `outputSchema` 的工具必须返回 `structuredContent`。如�
 
 协议帧同样经由进程的 stdin 传入，而工具调用从不读取 stdin：命令作为工具运行时，其 `stdin` 为空，与在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 下运行时一致。因此，读取全部 stdin 的 `-` 值 (例如 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 的 `--body -`) 不会读到任何输入。
 
-<auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
-
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
 
 ## `toolsFromSnapshot(snapshot, options?)` [#toolsfromsnapshotsnapshot-options]
 
 <include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
 
-纯清单，适用于无需服务器、只需分发工具定义的测试或工具链。请传入 `await app.snapshot()`，它会标记出 Extension 命令和标志，这样 `include` 就能指定 Extension 命令，工具输入中也会剔除 Extension 标志。每个条目都包含工具的 `name`、`description`、`inputSchema`、`outputSchema` 和 `annotations` (如适用) ，以及供 `run()` 使用的规范 `path`。
+纯清单，适用于无需服务器、只需分发工具定义的测试或工具链。请传入 `await snapshot(app)`，它会标记出 Extension 命令和标志，这样 `include` 就能指定 Extension 命令，工具输入中也会剔除 Extension 标志。每个条目都包含工具的 `name`、`description`、`inputSchema`、`outputSchema` 和 `annotations` (如适用) ，以及供 `run()` 使用的规范 `path`。
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
 

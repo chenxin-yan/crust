@@ -191,7 +191,7 @@ Los renderizadores primero filtran las secciones según su audiencia y luego com
 
 ## Instantáneas de comandos [#command-snapshots]
 
-Las instantáneas de comandos (Command Snapshots) son descripciones inmutables y serializables del árbol de comandos. Las claves que un paquete añade mediante [`ArgExtras`, `FlagExtras`, `ValueFlagExtras` o `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) se conservan con sus valores intactos, por lo que son tan serializables como dichos valores. Las instantáneas omiten las Command Actions (Command Actions), los parsers, los esquemas y las funciones de Context; el esquema `.output()` de un comando aparece únicamente como `output: true` junto con su JSON Schema, `outputSchema`, y el esquema de un arg o flag basado en un esquema aparece únicamente como su JSON Schema de entrada, `inputSchema`; cada JSON Schema solo está presente cuando el esquema puede generarlo. Las Command Actions (Command Actions), los hooks de Extension y los detalles de `COMMAND_NOT_FOUND` reciben instantáneas. Se declaran en [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts).
+Las instantáneas de comandos (Command Snapshots) son descripciones inmutables y serializables del árbol de comandos. Las claves que un paquete añade mediante [`ArgExtras`, `FlagExtras`, `ValueFlagExtras` o `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) se conservan con sus valores intactos, por lo que son tan serializables como dichos valores. Las instantáneas omiten las Command Actions (Command Actions), los parsers, los esquemas y las funciones de Context; el esquema `.result()` de un comando aparece únicamente como `output: true` junto con su JSON Schema, `outputSchema`, y el esquema de un arg o flag basado en un esquema aparece únicamente como su JSON Schema de entrada, `inputSchema`; cada JSON Schema solo está presente cuando el esquema puede generarlo. Las Command Actions (Command Actions), los hooks de Extension y los detalles de `COMMAND_NOT_FOUND` reciben instantáneas. Se declaran en [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts).
 
 ### `CommandSnapshot` [#commandsnapshot]
 
@@ -200,7 +200,7 @@ Las instantáneas de comandos (Command Snapshots) son descripciones inmutables y
   name="CommandSnapshot"
 />
 
-Las instantáneas obtenidas desde las Command Actions, los hooks de Extension y los detalles de `COMMAND_NOT_FOUND` construyen los comandos pendientes solo cuando se leen. El `meta` de un hijo (salvo `meta.sections`) procede de su configuración de `defineCommand()`, sin ejecutar la receta. Al leer `meta.sections` o cualquier campo fuera de `meta`, se construye el hijo y se lanza cualquier error de la receta. `app.snapshot()` construye el árbol completo por adelantado.
+Las instantáneas obtenidas desde las Command Actions, los hooks de Extension y los detalles de `COMMAND_NOT_FOUND` construyen los comandos pendientes solo cuando se leen. El `meta` de un hijo (salvo `meta.sections`) procede de su configuración de `defineCommand()`, sin ejecutar la receta. Al leer `meta.sections` o cualquier campo fuera de `meta`, se construye el hijo y se lanza cualquier error de la receta. `snapshot(app)` construye el árbol completo por adelantado.
 
 `flags` contiene los flags efectivos, tanto locales como pertenecientes al Context; los heredados tienen `inherited: true`. Para buscar claves en `snapshot.subCommands` o `snapshot.flags` a partir de JSON deserializado, usa `Object.hasOwn()`. `groups` enumera los encabezados [`.group()`](/es/docs/api/crust#grouptitle-block) del comando en el orden en que aparecen en el código, cada uno con sus `commands` o `flags`. `meta.sections` guarda por separado las secciones definidas por el comando, las que pertenecen al Context y las aportadas por Extensions, hasta que un renderizador fusiona las que tienen el mismo título.
 
@@ -251,7 +251,7 @@ Las entradas JSON aceptan primitivos JSON, objetos estructuralmente compatibles 
 
 El valor de retorno inferido de `run()`. Cada rama incluye `stdout` y `stderr` capturados de solo lectura, y el `exitCode` con el que terminaría `execute()` para la misma invocación (consulta [estado de salida](/es/docs/guide/error-handling#exit-status); un `run()` cancelado devuelve `130`). Restringe el tipo de `status` antes de leer el campo específico de su rama:
 
-- `completed`: el `result`: la salida resuelta del esquema [`.output()`](/es/docs/api/crust#outputschema) del comando o, en su defecto, el valor de retorno resuelto de la acción (el valor de `return` de un generador asíncrono).
+- `completed`: el `result`: la salida resuelta del esquema [`.result()`](/es/docs/api/crust#resultschema) del comando o, en su defecto, el valor de retorno resuelto de la acción (el valor de `return` de un generador asíncrono).
 - `handled`: el id de la Extension que lo gestionó, `by`.
 - `failed`: el `error` original lanzado.
 
@@ -275,19 +275,19 @@ Los mismos flujos se pasan a la Command Action, a cada configuración de Context
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputStream" />
 
-`stdout` y `stderr`. Al llamarlo, escribe una línea; `write` es una función independiente, así que `const { write } = stdout` funciona. `isTTY` y `columns` reflejan el flujo de la invocación: el del proceso con `execute()`, el [`OutputSink`](#outputsink) de quien llama cuando `execute({ io })` lo reemplaza, y ninguna terminal con `run()`.
+`stdout` y `stderr`. Al llamarlo, escribe una línea; `write` es una función independiente, así que `const { write } = stdout` funciona. `isTTY` y `columns` reflejan el flujo de la invocación: el del proceso con `execute()`, el [`OutputSink`](#outputsink) de quien llama cuando `execute(app, { io })` lo reemplaza, y ninguna terminal con `run()`.
 
 ### `InputStream` [#inputstream]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InputStream" />
 
-`stdin`: el stdin del proceso, o el iterable asíncrono que se pasa como `execute({ io: { stdin } })`; con `run()` y `runCommand()`, el texto o los bytes de la opción `stdin` o, si no se indica, una entrada vacía. Una vez abortada la invocación, cualquier lectura se detiene con su `signal.reason`; cada lectura continúa donde se detuvo la anterior.
+`stdin`: el stdin del proceso, o el iterable asíncrono que se pasa como `execute(app, { io: { stdin } })`; con `run()` y `runCommand()`, el texto o los bytes de la opción `stdin` o, si no se indica, una entrada vacía. Una vez abortada la invocación, cualquier lectura se detiene con su `signal.reason`; cada lectura continúa donde se detuvo la anterior.
 
 ### `OutputSink` [#outputsink]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputSink" />
 
-Lo que `execute({ io: { stdout, stderr } })` acepta en lugar del flujo del proceso. Recibe cada escritura tal como se hizo; `stdout(text)` llega como un único fragmento que termina en un salto de línea.
+Lo que `execute(app, { io: { stdout, stderr } })` acepta en lugar del flujo del proceso. Recibe cada escritura tal como se hizo; `stdout(text)` llega como un único fragmento que termina en un salto de línea.
 
 ### `InvocationOptions` [#invocationoptions]
 
@@ -299,7 +299,7 @@ El último argumento, opcional, de `run(app, path, input?, options?)` y `handle.
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ExecuteOptions" />
 
-Argumento opcional de [`execute(options?)`](/es/docs/api/crust#executeoptions).
+Segundo argumento opcional de [`execute(app, options?)`](/es/docs/api/crust#executeapp-options).
 
 ## Contexto de la Command Action [#command-action-context]
 
@@ -485,19 +485,7 @@ Las sugerencias de cada Extension se conservan en el orden de `.extend()`. No ap
 
 Lo devuelve el selector [`.renderer()`](/es/docs/guide/extensions#renderers) de una Extension. Los `ctx.stdout` y `ctx.stderr` de la Extension no pasan por él; la salida de la acción y del Context que se escribe antes de que se resuelva el selector se almacena en búfer y se envía a través del renderer elegido. Su `error` imprime todos los fallos de `execute()` salvo las cancelaciones, incluidos los fallos de enrutamiento y de sintaxis de argv, en lugar de una función devuelta por un hook `onError`; los métodos opcionales que se omitan recurren a los valores predeterminados de Core, y los códigos de salida no cambian.
 
-### `rendersResult(stdout)` [#rendersresultstdout]
-
-Indica si el Renderer seleccionado para la invocación renderiza el resultado de la acción: vale `true` exactamente cuando un selector devolvió un `Renderer` que tiene `result`, para el `stdout` que reciben la acción y sus Contexts. Vale `false` cuando no se seleccionó ningún Renderer, y para cualquier otro flujo, como `stderr` o el `ctx.stdout` de un hook de una Extension. Una acción lo consulta para devolver sus datos en lugar de imprimirlos, sin tener que nombrar la Extension ni el flag que seleccionó el Renderer:
-
-```ts
-import { Crust, rendersResult } from "crustjs";
-
-new Crust("users").action(({ stdout }) => {
-  const users = [{ name: "Ada" }];
-  if (rendersResult(stdout)) return users;
-  for (const { name } of users) stdout(name);
-});
-```
+Un renderizador con `result` gestiona el valor final en lugar del [`.print()`](/es/docs/api/crust#printprinter) del comando. Sin `result`, un renderizador puede seguir interceptando las escrituras del printer mediante `text`.
 
 ### `ExtensionHandleOptions` [#extensionhandleoptions]
 
@@ -535,9 +523,9 @@ El contexto que recibe `setup`: el mismo objeto [`ExtensionContext`](#extensionc
   name="InvocationOutcome"
 />
 
-`postRun` recibe `completed` con el `result` que devuelve `run()` (la salida del esquema de [`.output()`](/es/docs/api/crust#outputschema), una vez resuelta, cuando el comando declara uno; en caso contrario, el valor de retorno resuelto de la acción, o `undefined` para un comando sin acción); `handled` con `by`, que indica la Extension cuyo handler de flag o `noAction` puso fin a la invocación; o `failed` con el valor lanzado. En `failed`, `by` indica la Extension cuyo `onError` devolvió la función que imprimió el fallo; no aparece cuando lo imprimió el `error` del renderer o el comportamiento predeterminado de Core.
+`postRun` recibe `completed` con el `result` que devuelve `run()` (la salida del esquema de [`.result()`](/es/docs/api/crust#resultschema), una vez resuelta, cuando el comando declara uno; en caso contrario, el valor de retorno resuelto de la acción, o `undefined` para un comando sin acción); `handled` con `by`, que indica la Extension cuyo handler de flag o `noAction` puso fin a la invocación; o `failed` con el valor lanzado. En `failed`, `by` indica la Extension cuyo `onError` devolvió la función que imprimió el fallo; no aparece cuando lo imprimió el `error` del renderer o el comportamiento predeterminado de Core.
 
-Tras una [acción generadora asíncrona](/es/docs/guide/commands#stream-events), `completed` y `failed` también incluyen los valores que esta produjo como `events` congelados (`[]` si no produjo ninguno); `events` no aparece en ninguna otra acción, en un comando sin acción ni en los fallos ocurridos antes de que se ejecutara la acción. Su presencia permite distinguir una acción de streaming de una normal.
+Tras una [acción generadora asíncrona](/es/docs/guide/commands#stream-events), `completed` y `failed` también incluyen los valores que esta produjo como `events` inmutables (`[]` si no produjo ninguno); `events` no aparece en ninguna otra acción, en un comando sin acción ni en los fallos ocurridos antes de que se ejecutara la acción. Su presencia permite distinguir una acción de streaming de una normal.
 
 ### `ExtensionSectionContribution` [#extensionsectioncontribution]
 

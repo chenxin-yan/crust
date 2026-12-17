@@ -191,7 +191,7 @@ const sections = [
 
 ## Command Snapshots [#command-snapshots]
 
-Command Snapshots は、コマンドツリーを凍結したシリアライズ可能な記述です。パッケージが [`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、または `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加したキーは、値が変更されずにそのまま引き継がれるため、シリアライズできるかどうかはそれらの値次第です。Command Action、パーサー、スキーマ、Context 関数は含まれません。コマンドの `.output()` スキーマは `output: true` とその JSON Schema である `outputSchema` としてのみ表され、スキーマベースの arg や flag のスキーマは、その入力 JSON Schema である `inputSchema` としてのみ表されます。各 JSON Schema は、スキーマから JSON Schema を生成できる場合にのみ含まれます。スナップショットは Command Action、拡張 のフック、および `COMMAND_NOT_FOUND` の詳細に渡されます。[`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts) で宣言されています。
+Command Snapshots は、コマンドツリーを凍結したシリアライズ可能な記述です。パッケージが [`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、または `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加したキーは、値が変更されずにそのまま引き継がれるため、シリアライズできるかどうかはそれらの値次第です。Command Action、パーサー、スキーマ、Context 関数は含まれません。コマンドの `.result()` スキーマは `output: true` とその JSON Schema である `outputSchema` としてのみ表され、スキーマベースの arg や フラグ のスキーマは、その入力 JSON Schema である `inputSchema` としてのみ表されます。各 JSON Schema は、スキーマから JSON Schema を生成できる場合にのみ含まれます。スナップショットは Command Action、拡張 のフック、および `COMMAND_NOT_FOUND` の詳細に渡されます。[`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts) で宣言されています。
 
 ### `CommandSnapshot` [#commandsnapshot]
 
@@ -200,7 +200,7 @@ Command Snapshots は、コマンドツリーを凍結したシリアライズ�
   name="CommandSnapshot"
 />
 
-Command Action、拡張 のフック、`COMMAND_NOT_FOUND` の詳細から取得したスナップショットでは、保留中のコマンドは読み取られた時点で初めてビルドされます。子コマンドの `meta` (`meta.sections` を除く) は、レシピを実行せずに `defineCommand()` の設定から取得されます。`meta.sections` や `meta` 以外のフィールドを読み取ると子コマンドがビルドされ、レシピでエラーが発生した場合はそのままスローされます。`app.snapshot()` はツリー全体をあらかじめビルドします。
+Command Action、拡張 のフック、`COMMAND_NOT_FOUND` の詳細から取得したスナップショットでは、保留中のコマンドは読み取られた時点で初めてビルドされます。子コマンドの `meta` (`meta.sections` を除く) は、レシピを実行せずに `defineCommand()` の config から取得されます。`meta.sections` や `meta` 以外のフィールドを読み取ると子コマンドがビルドされ、レシピでエラーが発生した場合はそのままスローされます。`snapshot(app)` はツリー全体をあらかじめビルドします。
 
 `flags` には、有効なローカルフラグと Context が所有するフラグが含まれます。継承されたフラグには `inherited: true` が設定されます。デシリアライズした JSON から `snapshot.subCommands` や `snapshot.flags` のキーを参照する場合は、`Object.hasOwn()` を使用してください。`groups` には、コマンドの [`.group()`](/ja/docs/api/crust#grouptitle-block) の見出しがコードに記述された順に並び、それぞれに `commands` または `flags` が含まれます。`meta.sections` は、コマンドで定義したセクション、Context が所有するセクション、拡張 が追加したセクションを、レンダラーが同じタイトルのものをマージするまで別々に保持します。
 
@@ -251,7 +251,7 @@ JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジ�
 
 `run()` の戻り値として推論される型です。どのブランチも、キャプチャされた読み取り専用の `stdout` と `stderr`、および同じ呼び出しで `execute()` を実行した場合の終了時の `exitCode` を持ちます ([終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照。キャンセルされた `run()` は `130` を返します) 。ブランチ固有のフィールドを読み取る前に、`status` で型を絞り込んでください。
 
-- `completed`: `result`。コマンドの [`.output()`](/ja/docs/api/crust#outputschema) スキーマを await した出力、スキーマがない場合は action の戻り値を await したもの (非同期ジェネレーターの場合は `return` の値) です。
+- `completed`: `result`。コマンドの [`.result()`](/ja/docs/api/crust#resultschema) スキーマを await した出力、スキーマがない場合は action の戻り値を await したもの (非同期ジェネレーターの場合は `return` の値) です。
 - `handled`: 処理を担った 拡張 の id である `by`。
 - `failed`: スローされた元の `error`。
 
@@ -275,19 +275,19 @@ JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジ�
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputStream" />
 
-`stdout` と `stderr` の型です。呼び出すと1行を書き込みます。`write` は独立した関数なので、`const { write } = stdout` のように取り出しても動作します。`isTTY` と `columns` は、その呼び出しのストリームに応じた値を返します。`execute()` ではプロセスのストリーム、`execute({ io })` で置き換えた場合は呼び出し元の [`OutputSink`](#outputsink) の値となり、`run()` では端末なしとして扱われます。
+`stdout` と `stderr` の型です。呼び出すと1行を書き込みます。`write` は独立した関数なので、`const { write } = stdout` のように取り出しても動作します。`isTTY` と `columns` は、その呼び出しのストリームに応じた値を返します。`execute()` ではプロセスのストリーム、`execute(app, { io })` で置き換えた場合は呼び出し元の [`OutputSink`](#outputsink) の値となり、`run()` では端末なしとして扱われます。
 
 ### `InputStream` [#inputstream]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InputStream" />
 
-`stdin`: プロセスの stdin、または `execute({ io: { stdin } })` として渡された非同期イテラブルです。`run()` と `runCommand()` では `stdin` オプションのテキストまたはバイト列が使われ、指定がなければ空の入力になります。呼び出しが中断されると、読み取りはその呼び出しの `signal.reason` で停止します。次の読み取りは、前回の読み取りが停止した位置から続行されます。
+`stdin`: プロセスの stdin、または `execute(app, { io: { stdin } })` として渡された非同期イテラブルです。`run()` と `runCommand()` では `stdin` オプションのテキストまたはバイト列が使われ、指定がなければ空の入力になります。呼び出しが中断されると、読み取りはその呼び出しの `signal.reason` で停止します。次の読み取りは、前回の読み取りが停止した位置から続行されます。
 
 ### `OutputSink` [#outputsink]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputSink" />
 
-`execute({ io: { stdout, stderr } })` がプロセスのストリームの代わりに受け取るものです。書き込みは行われたままの形で 1 回ずつ渡され、`stdout(text)` は末尾に改行が付いた 1 つのチャンクとして届きます。
+`execute(app, { io: { stdout, stderr } })` がプロセスのストリームの代わりに受け取るものです。書き込みは行われたままの形で 1 回ずつ渡され、`stdout(text)` は末尾に改行が付いた 1 つのチャンクとして届きます。
 
 ### `InvocationOptions` [#invocationoptions]
 
@@ -299,7 +299,7 @@ JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジ�
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ExecuteOptions" />
 
-[`execute(options?)`](/ja/docs/api/crust#executeoptions) に渡す省略可能な引数です。
+[`execute(app, options?)`](/ja/docs/api/crust#executeapp-options) に渡す省略可能な第2引数です。
 
 ## Command Action のコンテキスト [#command-action-context]
 
@@ -485,19 +485,7 @@ Missing required flag "--region". You can also:
 
 拡張 の [`.renderer()`](/ja/docs/guide/extensions#renderers) セレクターが返すオブジェクトです。拡張 の `ctx.stdout` と `ctx.stderr` はレンダラーを経由しません。セレクターが解決される前に action や Context が書き込んだ出力はバッファリングされ、選択されたレンダラーを通して出力されます。レンダラーの `error` は、`onError` フックが返した関数に代わって、キャンセルを除く `execute()` 内のすべての失敗 (ルーティングや argv の構文エラーも含む) を出力します。省略したオプションのメソッドには Core のデフォルト実装が使われ、終了コードは変わりません。
 
-### `rendersResult(stdout)` [#rendersresultstdout]
-
-呼び出しで選択された レンダラー が action の結果をレンダリングするかどうかを示します。action とその Context が受け取る `stdout` について、セレクターが `result` を持つ `Renderer` を返した場合にのみ `true` になります。レンダラー が選択されなかった場合や、`stderr`、拡張 フックの `ctx.stdout` など、それ以外の stream に対しては `false` になります。action はこれを参照することで、レンダラー を選択した 拡張 や フラグ を特定しなくても、データを出力せずに返すことができます：
-
-```ts
-import { Crust, rendersResult } from "crustjs";
-
-new Crust("users").action(({ stdout }) => {
-  const users = [{ name: "Ada" }];
-  if (rendersResult(stdout)) return users;
-  for (const { name } of users) stdout(name);
-});
-```
+`result` を持つレンダラーは、コマンドの [`.print()`](/ja/docs/api/crust#printprinter) に代わって最終的な値を処理します。`result` がなくても、レンダラーは `text` を通じて出力関数の書き込みをインターセプトできます。
 
 ### `ExtensionHandleOptions` [#extensionhandleoptions]
 
@@ -535,7 +523,7 @@ new Crust("users").action(({ stdout }) => {
   name="InvocationOutcome"
 />
 
-`postRun` は次のいずれかを受け取ります。`completed` の場合は、`run()` が返す `result` (コマンドが [`.output()`](/ja/docs/api/crust#outputschema) スキーマを宣言している場合はその await 済みの出力、宣言していない場合は action の await 済みの戻り値、action を持たないコマンドでは `undefined`) が含まれます。`handled` の場合は、フラグハンドラーまたは `noAction` で呼び出しを終了させた 拡張 を示す `by` が含まれます。`failed` の場合は、スローされた値が含まれます。`failed` では、`by` は失敗を出力した関数を `onError` から返した 拡張 を示します。レンダラーの `error` または Core のデフォルトの処理が出力した場合、`by` は含まれません。
+`postRun` は次のいずれかを受け取ります。`completed` の場合は、`run()` が返す `result` (コマンドが [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言している場合はその await 済みの出力、宣言していない場合は action の await 済みの戻り値、action を持たないコマンドでは `undefined`) が含まれます。`handled` の場合は、フラグハンドラーまたは `noAction` で呼び出しを終了させた 拡張 を示す `by` が含まれます。`failed` の場合は、スローされた値が含まれます。`failed` では、`by` は失敗を出力した関数を `onError` から返した 拡張 を示します。レンダラーの `error` または Core のデフォルトの処理が出力した場合、`by` は含まれません。
 
 [非同期ジェネレーターの action](/ja/docs/guide/commands#stream-events) の実行後は、`completed` と `failed` に、yield された値が凍結された `events` としても含まれます (何も yield されなかった場合は `[]`) 。それ以外の action、action を持たないコマンド、action の実行前に発生した失敗では、`events` は含まれません。`events` の有無で、ストリーミングする action と通常の action を区別できます。
 

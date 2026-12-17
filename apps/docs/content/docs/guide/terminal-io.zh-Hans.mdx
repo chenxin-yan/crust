@@ -5,7 +5,9 @@ description: 写入文本和字节、读取 stdin，以及判断某个流是否�
 
 Command Action 会接收本次调用的 `stdin`、`stdout` 和 `stderr`。上下文设置和扩展钩子也会收到同样的流。这些流对应的是本次调用，而不是进程：在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 中以及在[测试](#test-it)中，它们并不是进程的流，其行为由测试的设置决定。
 
-数据写入 stdout，给人看的消息写入 stderr，这样 `app | jq` 和 `app > out.json` 就只会拿到数据。
+数据写入 stdout，诊断信息写入 stderr，这样管道就只会收到数据。管道本身并不会请求 JSON：请配合 [JSON 扩展](/zh-Hans/docs/modules/extensions/json)使用 `app --json | jq`。
+
+在 `.action()` 中使用 `stdout()` 直接写入输出；如果没有渲染器接管，则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 呈现返回的数据。
 
 ## 写入输出 [#write-output]
 
@@ -59,4 +61,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 带类型的 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也接受同样的 `stdin` 选项：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
 
-如需传入自定义的流，请向 `execute({ io })` 提供一个 `stdin` 异步可迭代对象，以及带有 `write(chunk)` 方法的 `stdout` 和 `stderr` 对象，`isTTY` 和 `columns` 则为可选项。详见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。
+如需传入自定义的流，请向 `execute(app, { io })` 提供一个 `stdin` 异步可迭代对象，以及带有 `write(chunk)` 方法的 `stdout` 和 `stderr` 对象，`isTTY` 和 `columns` 则为可选项。详见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。

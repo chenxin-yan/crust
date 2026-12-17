@@ -164,7 +164,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
-- 返回 `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` 为 `"json"`、`"bytes"` 或 `"none"`) ，并声明了 `.output()`，因此 `--json` 只会输出预览对象。预览与实际请求基于同一份计划构建 (因此会产生相同的 `VALIDATION` 错误) ，但不会读取请求体文件或 stdin，也不会解析绑定值或获取凭据。
+- 返回 `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` 为 `"json"`、`"bytes"` 或 `"none"`) ，并使用 `.print()` 生成供人阅读的视图。`--json` 只会输出预览对象。预览与实际请求基于同一份计划构建 (因此会产生相同的 `VALIDATION` 错误) ，但不会读取请求体文件或 stdin，也不会解析绑定值或获取凭据。
 - 跳过 `.auth()`、Context 设置、`.onConfirm()`、`bind` 以及网络调用。绑定的输入 (包括通过 `bind` 绑定的 [`crustjs/config`](/zh-Hans/docs/modules/config) 设置) 保留为 `{name}` 占位符，并列在 `bound` 中。只有 `Authorization`、`Proxy-Authorization` 和 `Cookie` 请求头会显示为 `<redacted>`；其他请求头 (即使与某个 `.auth()` 请求头同名) 、查询参数和请求体字段都会原样显示。
 - 扩展的 setup 钩子 (例如 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 提供的 `--input`) 在预览期间不会运行。当目标为 `/` 路径时，`--body` 仅支持内联内容——以 `@` 开头 (文件) 或单独的 `-` (stdin) 都会被拒绝，以防 MCP 客户端等调用方读取主机文件或 stdin。`--paginate` 只预览第一页，若未配置分页则会失败。
 - 请求路径以 `/` 开头，因此 `my-cli api /preview` 仍会请求 `/preview`。
@@ -178,7 +178,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 
 ### JSON 输出 [#json-output]
 
-启用 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`--json` 会让 `api` 将命令结果以结构化 JSON 输出到 stdout。`api` 会检查 [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout)，因此任何带有 `result` 的 [Renderer](/zh-Hans/docs/api/types#renderer) 都会表现出相同的行为 (而其他扩展提供的 `--json` flag 则不起任何作用) ：
+启用 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`--json` 会让 `api` 将命令结果以结构化 JSON 输出到 stdout。任何带有 `result` 的 [Renderer](/zh-Hans/docs/api/types#renderer) 都会表现出相同的行为 (而其他扩展提供的 `--json` flag 则不起任何作用) ：
 
 ```sh
 $ my-cli api /users/42 --json
@@ -228,7 +228,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ### 输出 [#output]
 
-每个生成的命令都会声明 [`.output()`](/zh-Hans/docs/api/crust#outputschema)，以便于阅读的格式打印 JSON 或文本，并返回解析后的结果 (因此使用 `--json` 时只会打印 JSON) 。
+每个生成的命令都会声明 [`.result()`](/zh-Hans/docs/api/crust#resultschema)，以便于阅读的格式打印 JSON 或文本，并返回解析后的结果 (因此使用 `--json` 时只会打印 JSON) 。
 
 | 响应                       | 结果                                                  |
 | -------------------------- | ----------------------------------------------------- |
@@ -257,7 +257,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 - 命令路径重复：设置 `group` 或 `name` (如果是有意用 `.add()` 命令替换，则设置 `exclude: true`) 。
 - flag 与 `--request-body` 或 `--paginate` 冲突：通过 `flagName` 重命名 (如果两个参数的规范名称相同，则使用 `bind`) 。
-- 与命令别名或扩展/Context flag (例如 `--yes`) 冲突时，会抛出 Core 的 `DEFINITION` 错误 (可通过 `await app.snapshot()` 验证) 。
+- 与命令别名或扩展/Context flag (例如 `--yes`) 冲突时，会抛出 Core 的 `DEFINITION` 错误 (可通过 `await snapshot(app)` 验证) 。
 
 ## 覆盖配置 [#overrides]
 
@@ -290,7 +290,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ## 在测试中检查 CLI 的接口 [#the-clis-surface-in-a-test]
 
-在测试中为 [`app.snapshot()`](/zh-Hans/docs/api/crust#snapshot) 创建快照，这样每当锁定的规范更新时，都能检查 CLI 发生了哪些变化：
+在测试中使用 [`snapshot(app)`](/zh-Hans/docs/api/crust#snapshotapp)，这样每当锁定的规范更新时，都能检查 CLI 发生了哪些变化：
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

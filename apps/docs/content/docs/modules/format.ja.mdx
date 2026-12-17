@@ -40,7 +40,7 @@ Bun では、JavaScript のフォールバックを同梱せずに `Bun.stringWi
 
 ## コマンドからデータを返す [#returning-data-from-a-command]
 
-Crust では、フォーマットする前に [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout) を確認してください。[JSON 拡張機能](/ja/docs/modules/extensions/json)は、`--json` 指定時にはテーブルを構築せず、元の行データをそのまま受け取ります。
+action から行データを返し、テーブルは [`.print()`](/ja/docs/api/crust#printprinter) で構築してください。[JSON 拡張機能](/ja/docs/modules/extensions/json)は、`--json` 指定時にはテーブルを構築せず、元の行データをそのまま受け取ります。
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 
