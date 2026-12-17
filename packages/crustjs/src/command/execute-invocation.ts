@@ -1,18 +1,17 @@
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils/terminal";
 
-import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
 import type { HookContexts } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
-	failureExitCode,
-	isAbortError,
+	cancellationOf,
+	failureStatus,
 	isSuppressedError,
-	stdoutClosed,
 } from "./failure-status.ts";
+import type { FailureStatus } from "./failure-status.ts";
 import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./failure.ts";
 import { applications, applicationOf, prepareInvocation, SNAPSHOT_PATH_ENV } from "./invocation.ts";
 import type { PreparedInvocation, RootBuilder } from "./invocation.ts";
@@ -113,10 +112,11 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 		} catch (error) {
 			// Extension-application failures render directly: hooks belong to
 			// Extensions that just failed to apply.
-			if (!isAbortError(error)) {
-				stderr(describeFailure(error));
+			const failure = failureStatus(error);
+			for (const member of failure.cancellation?.cleanupFailures ?? [error]) {
+				stderr(describeFailure(member));
 			}
-			return failureExitCode(error);
+			return failure.exitCode;
 		}
 
 		// Persistent, not `once`: spinner-style one-shot listeners re-raise SIGINT only when nobody listens.
@@ -164,11 +164,16 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 		}
 
 		// The reader of stdout is gone (`cli | head`): cancel the run, as SIGPIPE ends a C program.
-		const onStdoutClosed = (error: CaughtError): void => {
-			const closed = controller.signal.aborted ? undefined : stdoutClosed(error);
-			if (closed) {
-				cancel("SIGPIPE", closed);
+		const onStdoutClosed = (reason: Error | undefined): void => {
+			try {
+				if (controller.signal.aborted || reason?.cause !== "SIGPIPE") {
+					return;
+				}
+			} catch {
+				// The thrown value's cause may be a getter.
+				return;
 			}
+			cancel("SIGPIPE", reason);
 		};
 		const input = inputStream(options?.io?.stdin, signal);
 		const output = prepared.createOutput({
@@ -177,19 +182,23 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 				try {
 					stdoutSink.write(chunk);
 				} catch (error) {
-					onStdoutClosed(error);
+					onStdoutClosed(cancellationOf(error)?.reason);
 					throw error;
 				}
 			}),
 			stderr,
 		});
-		// The Extensions render a failure when the application has any, else Core's default does.
 		const { plan, rootNode } = prepared;
-		const renderFailure = (error: CaughtError, context?: HookContexts) =>
-			plan?.renderFailure(plan, error, argv, rootNode, output, signal, context) ??
-			renderCoreFailure(error, output);
+		const renderFailure = (
+			failure: FailureStatus,
+			context: HookContexts | undefined,
+			label: string,
+		) =>
+			plan && !failure.cancellation
+				? plan.renderFailure(plan, failure.error, argv, rootNode, output, signal, context)
+				: renderCoreFailure(failure, output, label);
 		let extensionContext: HookContexts | undefined;
-		let rendered: { error: CaughtError; exitCode: number } | undefined;
+		let rendered: FailureStatus | undefined;
 		let exitCode = 0;
 		try {
 			({ exitCode } = await dispatch(
@@ -204,24 +213,23 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 					extensionContext = context;
 				},
 				async (error, context) => {
+					rendered = failureStatus(error);
 					// A writer that bypasses `stdout()` (raw bytes to fd 1): cancel before hooks and cleanup run.
-					onStdoutClosed(error);
-					// Recorded before the hooks run: an `onError` hook that rewrites `exitCode` changes only the output.
-					rendered = { error, exitCode: failureExitCode(error, cancelledExitCode) };
-					return renderFailure(error, context);
+					onStdoutClosed(rendered.cancellation?.reason);
+					return renderFailure(rendered, context, "Error");
 				},
 			));
 		} catch (error) {
-			// A writer that bypasses `stdout()`, such as raw bytes to the process's stdout.
-			onStdoutClosed(error);
-			// Disposal wraps the failure rendered above as `suppressed` (Object.is: the
-			// body may have thrown NaN or any primitive). Render only the cleanup side;
-			// onError hooks and the Renderer's `error` already ran and never see it.
+			const failure = failureStatus(error, rendered);
+			if (failure !== rendered) {
+				onStdoutClosed(failure.cancellation?.reason);
+			}
+			// Disposal wraps the original failure as `suppressed`. Report only the cleanup side.
 			let cleanupFailure: { error: unknown } | undefined;
 			try {
 				if (
 					rendered &&
-					!Object.is(error, rendered.error) &&
+					failure !== rendered &&
 					isSuppressedError(error) &&
 					Object.is(error.suppressed, rendered.error)
 				) {
@@ -233,14 +241,10 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			if (cleanupFailure) {
 				renderCleanupFailure(cleanupFailure.error, output, "Cleanup failed");
 			}
-			// Cancellation keeps its exit code (130, 143 after SIGTERM, 141 after a closed stdout) even when cleanup failed
-			// while unwinding it (callers such as shell loops must still see the interrupt).
-			exitCode =
-				rendered && Object.is(error, rendered.error)
-					? rendered.exitCode
-					: failureExitCode(error, cancelledExitCode);
+			// A process signal or closed stdout takes precedence below, even if the action ignored it.
+			exitCode = failure.exitCode;
 			if (!rendered) {
-				await renderFailure(error, extensionContext);
+				await renderFailure(failure, extensionContext, "Cleanup failed");
 			}
 		} finally {
 			try {

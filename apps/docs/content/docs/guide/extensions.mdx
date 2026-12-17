@@ -181,7 +181,7 @@ setup → renderer → handle → defaults → preRun → validation → action 
   ../../../examples/guide/extensions-gate.ts
 </include>
 
-A selected renderer's `error` outranks every printer returned by `onError`; otherwise the first returned printer wins.
+A selected renderer's `error` outranks every printer returned by `onError`; otherwise the first returned printer wins. [Cancellation](/docs/api/errors#cancellation) skips both `onError` and `error`, but `postRun` still sees the failed outcome.
 
 <Callout type="warn">
   Hook flags are **pre-validation values**, not schema outputs, and flag-owning Contexts are only

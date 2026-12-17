@@ -6,7 +6,8 @@ import type { Awaitable } from "../types.ts";
 import { argvFailures, createHookContexts, lazySnapshots } from "./dispatch.ts";
 import type { HookContexts } from "./dispatch.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
-import { cancellationCleanupFailures, isObjectLike, isSuppressedError } from "./failure-status.ts";
+import { isObjectLike, isSuppressedError } from "./failure-status.ts";
+import type { FailureStatus } from "./failure-status.ts";
 import type { InvocationOutput } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import { resolveCommand } from "./router.ts";
@@ -146,7 +147,7 @@ function unavailableExtensionContexts(
 }
 
 /**
- * Render one failure: every Extension onError hook sees it, then the selected Renderer's `error`,
+ * Render a non-cancellation failure: every Extension onError hook sees it, then the selected Renderer's `error`,
  * else the first function a hook returned, else Core's default prints it.
  */
 export async function renderFailure(
@@ -199,12 +200,8 @@ export async function renderFailure(
 		if (contexts) {
 			contexts.defer = undefined;
 		}
-		// A user abort is not an error to report unless an onError hook prints it. Cleanup
-		// that failed while unwinding it goes to the Renderer's `cleanup`: its `error` never
-		// receives a cancellation.
-		const cleanupFailures = cancellationCleanupFailures(error);
 		try {
-			if (!cleanupFailures && output.renderer?.error) {
+			if (output.renderer?.error) {
 				output.renderer.error(error);
 				return undefined;
 			}
@@ -215,7 +212,8 @@ export async function renderFailure(
 		} catch {
 			// Rendering must not hide the original invocation failure.
 		}
-		return renderPlainFailure(error, output, cleanupFailures);
+		output.io.stderr(describeFailure(error));
+		return undefined;
 	} finally {
 		for (const cleanup of cleanups.toReversed()) {
 			try {
@@ -232,35 +230,22 @@ export async function renderFailure(
 }
 
 /**
- * Core's default for a failure: `cleanupFailures`, what {@link cancellationCleanupFailures} found
- * for it, each as a cleanup failure, else the failure itself. All an application without an
- * Extension renders.
- */
-function renderPlainFailure(
-	error: CaughtError,
-	output: InvocationOutput,
-	cleanupFailures: ReadonlyArray<CaughtError> | undefined,
-): undefined {
-	if (cleanupFailures) {
-		for (const failure of cleanupFailures) {
-			renderCleanupFailure(failure, output, "Error");
-		}
-		return undefined;
-	}
-	output.io.stderr(describeFailure(error));
-	return undefined;
-}
-
-/**
- * {@link renderPlainFailure} for an application without an Extension. A promise, as the Extensions'
- * {@link renderFailure} returns: the action's Contexts stay constructible for the same turns after
- * the report, before dispatch disposes them.
+ * Core handles cancellations even with Extensions: only failed cleanup is presented.
+ * Return a promise like {@link renderFailure} so Contexts stay live for the same turns.
  */
 export async function renderCoreFailure(
-	error: CaughtError,
+	{ error, cancellation }: FailureStatus,
 	output: InvocationOutput,
+	cleanupLabel: string,
 ): Promise<undefined> {
-	return renderPlainFailure(error, output, cancellationCleanupFailures(error));
+	if (cancellation) {
+		for (const failure of cancellation.cleanupFailures) {
+			renderCleanupFailure(failure, output, cleanupLabel);
+		}
+	} else {
+		output.io.stderr(describeFailure(error));
+	}
+	return undefined;
 }
 
 /** Render each underlying cleanup failure through the Renderer's `cleanup`, else as Core's `label: message` lines. */

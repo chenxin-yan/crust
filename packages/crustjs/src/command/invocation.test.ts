@@ -937,7 +937,7 @@ describe("Invocation pipeline — output failures", () => {
 		expect(seen[1]).toMatchObject({ name: "AbortError", cause: "SIGPIPE" });
 
 		// A writer that bypasses stdout(), such as raw bytes to the process's stdout.
-		// Hooks see the cancellation, and a failing cleanup keeps 141.
+		// postRun sees the cancellation, and a failing cleanup keeps 141.
 		let postRunCause: unknown;
 		const leaky = defineExtension("leaky")
 			.setup(({ defer }) =>
@@ -948,7 +948,8 @@ describe("Invocation pipeline — output failures", () => {
 			.postRun(({ signal }) => {
 				const reason: unknown = signal.reason;
 				postRunCause = reason instanceof Error ? reason.cause : undefined;
-			});
+			})
+			.onError((_error, ctx) => () => ctx.stderr("unexpected failure"));
 		const direct = new Crust("app").extend(leaky).action(() => {
 			throw stdoutClosed();
 		});

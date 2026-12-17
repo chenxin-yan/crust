@@ -375,10 +375,9 @@ export interface Renderer {
 	event?(value: unknown): void;
 	/**
 	 * A failure, in `execute()` only, at most once per invocation, after every `onError` hook saw
-	 * it, in place of any function a hook returned; never for a cancellation, which Core does not
-	 * render unless a hook's function prints it (cleanup failures that accompany one go to
-	 * `cleanup`). If it throws, Core renders the original failure. Default: the function an
-	 * `onError` hook returned, else Core's `Error: <message>` lines on stderr.
+	 * it, in place of any function a hook returned. Cancellation skips both `onError` and `error`;
+	 * cleanup failures that accompany it go to `cleanup`. If `error` throws, Core renders the original
+	 * failure. Default: the function an `onError` hook returned, else Core's `Error: <message>` lines on stderr.
 	 */
 	error?(error: unknown): void;
 	/**
@@ -511,9 +510,10 @@ export interface ExtensionHooks<
 		| ((ctx: ExtensionContext<F, Deps, MetaKeys>, outcome: InvocationOutcome) => Awaitable<void>)
 		| undefined;
 	/**
-	 * Sees a failure in `execute()` only, and may return the function that prints it. Core calls
-	 * every Extension's `onError` in `.extend()` order, so each sees the error and may add to it
-	 * (an error is an object). Then the selected {@link Renderer}'s `error` prints the failure;
+	 * Sees a failure in `execute()` only, and may return the function that prints it. Cancellation
+	 * skips this hook, even when cleanup fails while unwinding it (see {@link Renderer.cleanup}).
+	 * Core calls every Extension's `onError` in `.extend()` order, so each sees the error and may
+	 * add to it. Then the selected {@link Renderer}'s `error` prints the failure;
 	 * without one, the first function returned does, and that Extension is the outcome's `by`;
 	 * without either, Core's default rendering. A hook that throws ends the chain: remaining hooks
 	 * are skipped and no returned function prints. A returned function that throws leaves the

@@ -3399,23 +3399,17 @@ describe("execute()", () => {
 		process.exitCode = originalExitCode ?? 0;
 	});
 
-	it("offers AbortError to onError hooks before the silent default", async () => {
+	it("skips onError for a thrown AbortError even without an aborted signal", async () => {
 		const seen: Array<unknown> = [];
-		const cancelRenderer = defineExtension("cancel-renderer").onError((error, ctx) => {
-			seen.push(error);
-			return () => ctx.stderr("Operation cancelled");
-		});
-
-		const app = new Crust("test").extend(cancelRenderer).action(() => {
+		const app = new Crust("test").extend(recordingOnError(seen, true)).action(() => {
 			throw new DOMException("Prompt was cancelled.", "AbortError");
 		});
 
 		await executeApp(app, { argv: [] });
 
 		expect(process.exitCode).toBe(130);
-		expect(seen).toHaveLength(1);
-		expect(seen[0]).toMatchObject({ name: "AbortError" });
-		expect(stderrChunks.join("\n")).toContain("Operation cancelled");
+		expect(seen).toEqual([]);
+		expect(stderrChunks).toEqual([]);
 	});
 
 	it("reports an unknown flag plainly when the subcommand after it cannot be built", async () => {
@@ -3711,7 +3705,7 @@ describe("execute()", () => {
 
 			expect(await executeApp(app, { argv: [] })).toBe(130);
 			expect(process.exitCode).toBe(130);
-			expect(seen).toHaveLength(1);
+			expect(seen).toEqual([]);
 			expect(stderrChunks).toEqual(["Cleanup failed: db close failed"]);
 		});
 
@@ -3755,6 +3749,20 @@ describe("execute()", () => {
 
 			expect(await executeApp(app, { argv: [] })).toBe(1);
 			expect(stderrChunks).toEqual(["Error: first section\nError: second section"]);
+		});
+
+		it("reports only cleanup failures when preparation unwinds a cancellation", async () => {
+			const app = new Crust("cli").extend(
+				defineExtension("prepare").sections(() => {
+					throw new SuppressedError(
+						new Error("close failed"),
+						new DOMException("stop", "AbortError"),
+					);
+				}),
+			);
+
+			expect(await executeApp(app, { argv: [] })).toBe(130);
+			expect(stderrChunks).toEqual(["Error: close failed"]);
 		});
 
 		it("flattens a structural SuppressedError without native support", async () => {
