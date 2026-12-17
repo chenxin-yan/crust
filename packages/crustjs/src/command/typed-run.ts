@@ -81,9 +81,10 @@ export type RunOutcome<Result, Events extends ReadonlyArray<unknown> | undefined
 	readonly stdout: string;
 	readonly stderr: string;
 	/**
-	 * The exit code `execute()` would end with: `0` or the action's `exitCode(n)` when
-	 * `completed`, `0` when `handled`; when `failed`, the thrown value's non-zero integer `exitCode`,
-	 * `2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, `130` for cancellation, else `1`.
+	 * The exit code `execute()` would end with. A completed action's explicit code wins over
+	 * an `onResult` default, otherwise `0`. A handled invocation exits `0`. A failure uses the
+	 * thrown value's integer `exitCode` from 1 to 255, `2` for a `PARSE`, `VALIDATION`, or
+	 * `COMMAND_NOT_FOUND` error, `130` for cancellation, else `1`.
 	 */
 	readonly exitCode: number;
 } & (

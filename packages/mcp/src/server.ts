@@ -49,8 +49,7 @@ function failureText({ error }: FailedOutcome): string {
  * as themselves, other JSON values wrapped as `{ result }`) plus a text block
  * holding the value's JSON. Any other `completed` result, and every `handled`
  * outcome, returns the captured stdout as text. A non-zero `exitCode` sets
- * `isError`: every `failed` outcome, and a `completed` one whose action set
- * `exitCode(n)`, with its content unchanged. Non-empty captured stderr
+ * `isError` even for a `completed` outcome, with its content unchanged. Non-empty captured stderr
  * (warnings, next steps) follows as one more text block, whatever the status.
  */
 export function toolResultFromOutcome(outcome: RunOutcome<unknown>): CallToolResult {

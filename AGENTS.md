@@ -17,7 +17,10 @@ Crust is a CLI framework and a TypeScript terminal ecosystem. Place features by 
 
 ## Extensions
 
+- Every first-party Extension must be implementable in a separate package using only public Crust APIs. Core owns lifecycle and composition; never give a built-in a private registration path.
 - Accept an imported `command` to opt into a built-in command. Use `commandName` to rename one. When every option is optional, let callers omit the options object.
+- Make unrelated Extensions order-independent. Collect independent contributions, resolve overlapping handlers by documented precedence, and reject incompatible definitions before invocation.
+- Prefer returning a decision over mutating invocation state. For `onResult`, return `undefined` to decline; the first decision wins as a whole.
 - Coordinate through Core contracts (e.g. the Renderer, Contexts, a section's `literal` flag), never another Extension's flags.
 - Add a Core contract only if a CLI without the Extension would use it.
 - In `onError`, enrich the error for the selected Renderer. Return a printer only to replace the error line.

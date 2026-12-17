@@ -147,7 +147,7 @@ Every issue the `.result()` schema reports for one result is aggregated into one
 | Deferred recipe, inherited-flag, or Context-demand checks                                                                                                                   | `failed` outcome when encountered      | Rendered when encountered; exit `1`                                                                                                          |
 | Preparation                                                                                                                                                                 | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
 | Routing, argv syntax, typed `run()` input binding                                                                                                                           | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
-| Extension hooks before the action (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()` validation, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's non-zero integer `exitCode`) |
+| Pre-action hooks (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()`, `onResult` and its printer, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's integer `exitCode` in 1–255) |
 | Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                                | `failed` outcome                       | Offered to `onError`, else only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                     |
 
 For when each definition check runs, see [Definition checks](/docs/api/crust#definition-checks).
@@ -176,7 +176,7 @@ If cleanup fails after a failure was already rendered, Core passes it to the [re
 
 When `onError` runs:
 
-- Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, `.result()`, and `.print()` failures: before `postRun`, while Contexts are live.
+- Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, `.result()`, `onResult`, and printer failures: before `postRun`, while Contexts are live.
 - `postRun` and disposal failures: after cleanup, when Context pulls reject.
 - Routing and argv syntax failures: with no Contexts, empty `args`, and in `flags` each flag the command line gave whose value converts, with source `argv`; no environment value or default applies. A malformed token gives nothing, and flags end at `--` or the first passthrough word. `command` is the routed command, or after an unknown command the last command routing matched.
 

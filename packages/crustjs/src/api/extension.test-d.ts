@@ -341,6 +341,19 @@ function _positionalCallbacks() {
 			type _verbose = Expect<Equal<typeof flags.verbose, number | undefined>>;
 			return undefined;
 		})
+		.onResult(async (result, context) => {
+			type _result = Expect<Equal<typeof result, unknown>>;
+			type _verbose = Expect<Equal<typeof context.flags.verbose, number>>;
+			const name: string = await context.ctx.logger;
+			// @ts-expect-error Only the selected printer receives output streams.
+			context.stdout("early");
+			// @ts-expect-error Status belongs in the returned decision, not a setter.
+			context.exitCode(1);
+			return {
+				exitCode: 1,
+				print: ({ stderr }) => stderr(name),
+			};
+		})
 		.onError((_error, { flags }) => {
 			// After a routing or argv syntax failure `onError` has only the flags argv gave, so each may be absent.
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
@@ -373,6 +386,25 @@ function _handleCallbacks() {
 	owned.preRun(() => ({ status: "handled" }));
 	// What must wait for every check is returned as a function.
 	owned.preRun(() => async () => {});
+	const seen: Array<unknown> = [];
+	const observe: (result: unknown) => void = (result) => seen.push(result);
+	// @ts-expect-error A void callback can return a hidden value and swallow later handlers.
+	owned.onResult(observe);
+	// @ts-expect-error A valid printer must not hide a misspelled exitCode.
+	owned.onResult(() => ({ exitcode: 1, print: ({ stderr }) => stderr("failed") }));
+	const typo = { exitCode: 1, prnit: () => "failed" };
+	// @ts-expect-error Check the keys of each branch after awaiting, even for stored decisions.
+	owned.onResult(async (value) => (value ? typo : { exitCode: 0 }));
+	owned.onResult((value) => {
+		if (typeof value !== "string") {
+			return undefined;
+		}
+		return { print: ({ stdout }) => stdout(value) };
+	});
+	// @ts-expect-error Decline with undefined; an empty decision would swallow later handlers.
+	owned.onResult(() => ({}));
+	// @ts-expect-error Return a decision, not eager output.
+	owned.onResult(() => "done");
 	// @ts-expect-error onError returns the function that prints the failure, not `true`.
 	owned.onError(() => true);
 	owned.onError((_error, ctx) => () => ctx.stderr("failed"));

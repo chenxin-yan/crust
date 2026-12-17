@@ -26,6 +26,20 @@ import { prompts } from "crustjs/extensions/prompts";
 new Crust("acme").extend(prompts())${FLAG};
 `;
 
+const RESULTS = `import { Crust, defineExtension, run, type ResultDecision } from "crustjs";
+import { json } from "crustjs/extensions";
+
+const checks = defineExtension("acme:checks")
+  .flags({ strict: { type: "boolean" } })
+  .onResult((value, { flags }): ResultDecision | undefined => {
+    if (value !== "changed" || !flags.strict) return undefined;
+    return { exitCode: 1, print: () => "Changes detected" };
+  });
+
+const app = new Crust("check").extend(checks, json()).action(() => "changed");
+console.log(JSON.stringify(await run(app, [], { flags: { strict: true, json: true } })));
+`;
+
 let fixtureDir: string;
 
 beforeAll(() => {
@@ -50,7 +64,11 @@ beforeAll(() => {
 		typeRoots: [join(repoRoot, "node_modules/@types")],
 		types: ["node"],
 	};
-	for (const [file, source] of Object.entries({ "root-only": ROOT_ONLY, prompts: PROMPTS })) {
+	for (const [file, source] of Object.entries({
+		"root-only": ROOT_ONLY,
+		prompts: PROMPTS,
+		results: RESULTS,
+	})) {
 		writeFileSync(join(fixtureDir, `${file}.ts`), source);
 		writeFileSync(
 			join(fixtureDir, `tsconfig.${file}.json`),
@@ -70,6 +88,23 @@ it("rejects a `prompt` key when only the root entry is imported", () => {
 	const result = tsc("tsconfig.root-only.json");
 	expect(result.status).not.toBe(0);
 	expect(result.output).toMatch(/Unknown property \\"prompt\\"/);
+});
+
+it("lets an external Extension decide status without taking over JSON", () => {
+	expect(tsc("tsconfig.results.json")).toEqual({ status: 0, output: "" });
+	const result = spawnSync(process.execPath, ["results.ts"], {
+		cwd: fixtureDir,
+		timeout: 30_000,
+		encoding: "utf8",
+	});
+	expect(result.status, result.stderr).toBe(0);
+	expect(JSON.parse(result.stdout)).toEqual({
+		status: "completed",
+		result: "changed",
+		exitCode: 1,
+		stdout: '"changed"\n',
+		stderr: "",
+	});
 });
 
 it("accepts a `prompt` key once crustjs/extensions/prompts is imported", () => {
