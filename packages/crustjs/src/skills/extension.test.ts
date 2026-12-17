@@ -4,6 +4,7 @@ import {
 	mkdtemp,
 	readFile,
 	readlink,
+	realpath,
 	rm,
 	symlink,
 	writeFile,
@@ -35,7 +36,7 @@ let originalArgv1: string | undefined;
 beforeEach(async () => {
 	originalExitCode = process.exitCode;
 	process.exitCode = 0;
-	tempRoot = await mkdtemp(join(tmpdir(), "crust-skill-plugin-"));
+	tempRoot = await realpath(await mkdtemp(join(tmpdir(), "crust-skill-plugin-")));
 	// Running from source, the extension reads `<package root>/.crust/root/skills`,
 	// where the package root is found by walking up from process.argv[1].
 	packageRoot = join(tempRoot, "package");
@@ -152,7 +153,7 @@ async function onTerminal<T>(run: () => Promise<T>): Promise<T> {
 function executeWithPrompts(argv: Array<string>) {
 	const harness = createPromptIO();
 	const run = withCwd(tempRoot, () =>
-		withTerminalIO(harness.io, () => execute(createApp(), { argv })),
+		withTerminalIO(harness.io, () => captureExecute(createApp(), argv)),
 	);
 	return { harness, run };
 }
@@ -168,7 +169,7 @@ async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
 
 /** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
 async function waitForPrompt(harness: ReturnType<typeof createPromptIO>, message: string) {
-	while (!harness.screen().includes(message)) {
+	while (!harness.screen().replaceAll("\n", "").includes(message)) {
 		await new Promise((wake) => {
 			setTimeout(wake, 10);
 		});
@@ -696,6 +697,30 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(await readlink(claude)).toBe(join("..", "..", ".agents", "skills", "demo"));
 	});
 
+	it("uses the installed package path for explicitly shipped source skills, not checkout builds or binaries", async () => {
+		const root = await writeSource("demo");
+		const modules = join(tempRoot, "node_modules");
+		await mkdir(modules);
+		await symlink(packageRoot, join(modules, "demo"), "dir");
+		const argv = ["skills", "install", "--all"];
+		const install = () => executeWithoutPrompts(argv);
+
+		await install();
+		expect(await linkTarget(target())).toBe(join(root, "demo"));
+
+		await writeFile(
+			join(packageRoot, "package.json"),
+			'{"name":"demo","files":[".crust/root/skills"]}',
+		);
+		await install();
+		expect(await linkTarget(target())).toBe(
+			join(modules, "demo", ".crust", "root", "skills", "demo"),
+		);
+
+		await asInstalled(install);
+		expect(await linkTarget(target())).toBe(join(root, "demo"));
+	});
+
 	it("leaves an installed CLI's links alone when running from source", async () => {
 		await writeSource("demo", "checkout");
 		const release = join(tempRoot, "release", "skills", "demo");
@@ -798,12 +823,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		// No agent needs its own link, so the overwrite confirm is the only prompt.
 		const { harness, run } = executeWithPrompts(["skills", "install"]);
-		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
-		while (!harness.screen().replaceAll("\n", "").includes("Overwrite?")) {
-			await new Promise((wake) => {
-				setTimeout(wake, 10);
-			});
-		}
+		await waitForPrompt(harness, "Overwrite?");
 		harness.keys("y", "enter");
 		await run;
 
@@ -811,7 +831,32 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(await readFile(join(target(), "content.md"), "utf8")).toBe("demo\n");
 	});
 
-	it("asks again before overwriting a second path an approval did not name", async () => {
+	it("writes nothing when the user cancels a later skill's agent overwrite", async () => {
+		await writeSource("demo");
+		await writeSource("guide");
+		await mkdir(join(tempRoot, "home", ".kiro"));
+		const kiro = join(tempRoot, ".kiro", "skills");
+		await mkdir(join(kiro, "guide"), { recursive: true });
+
+		const { harness, run } = executeWithPrompts([
+			"skills",
+			"install",
+			"--skill=demo",
+			"--skill=guide",
+		]);
+		await waitForPrompt(harness, "Select agents to link");
+		harness.keys("space", "enter");
+		await waitForPrompt(harness, "Overwrite?");
+		harness.keys("ctrl+c");
+
+		expect((await run).exitCode).toBe(130);
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
+		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
+		await expect(lstat(join(kiro, "demo"))).rejects.toThrow("ENOENT");
+		expect((await lstat(join(kiro, "guide"))).isDirectory()).toBe(true);
+	});
+
+	it("does not apply an agent approval to a new conflict at the shared path", async () => {
 		await writeSource("demo");
 		await mkdir(join(tempRoot, "home", ".kiro"));
 		const kiro = join(tempRoot, ".kiro", "skills", "demo");
@@ -820,27 +865,14 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(harness, "Select agents to link");
 		harness.keys("space", "enter");
-		// The message holds a temp path, so join the rows the fake terminal wrapped it onto.
-		const screen = () => harness.screen().replaceAll("\n", "");
-		while (!screen().includes("Overwrite?")) {
-			await new Promise((wake) => {
-				setTimeout(wake, 10);
-			});
-		}
-		expect(screen()).toContain(`"${kiro}" is not owned`);
-		// Another tool replaces the shared link with a directory before the answer.
-		await rm(target());
-		await mkdir(target());
+		await waitForPrompt(harness, "Overwrite?");
+		expect(harness.screen().replaceAll("\n", "")).toContain(`"${kiro}" is not owned`);
+		// Another tool claims the shared path before the user answers.
+		await mkdir(target(), { recursive: true });
 		await writeFile(join(target(), "user-data.txt"), "keep\n");
 		harness.keys("y", "enter");
-		while (!screen().includes(`"${target()}" is not owned`)) {
-			await new Promise((wake) => {
-				setTimeout(wake, 10);
-			});
-		}
-		harness.keys("n", "enter");
-		await run;
 
+		expect((await run).stderr).toContain("Skipped Shared [demo]");
 		expect(await readFile(join(target(), "user-data.txt"), "utf8")).toBe("keep\n");
 		expect((await lstat(kiro)).isDirectory()).toBe(true);
 	});

@@ -68,21 +68,23 @@ async function isSamePath(a: string, b: string): Promise<boolean> {
 	}
 }
 
-type LinkInspection =
-	| { readonly status: "absent" }
-	| { readonly status: "conflict" }
-	| {
-			readonly status: "owned";
-			readonly resolves: boolean;
-			readonly correct: boolean;
-	  };
+/** Two spellings of the same entry must not be linked to one another. */
+async function isSharedEntry(outputDir: string, sharedDir: string): Promise<boolean> {
+	const pathModule = process.getBuiltinModule("node:path");
+	return (
+		outputDir === sharedDir ||
+		isSamePath(pathModule.dirname(outputDir), pathModule.dirname(sharedDir))
+	);
+}
 
-async function inspectLink(
+/** Without a source, check only ownership and whether the link still works. */
+export async function inspectLink(
 	outputDir: string,
 	name: string,
 	expectedSourceDir?: string,
-): Promise<LinkInspection> {
-	const { lstat, readlink } = process.getBuiltinModule("node:fs/promises");
+	expectedTarget?: string,
+): Promise<SkillLinkStatus> {
+	const { lstat, readlink, realpath } = process.getBuiltinModule("node:fs/promises");
 	let entry;
 	try {
 		entry = await lstat(outputDir);
@@ -90,28 +92,42 @@ async function inspectLink(
 		if (!isErrnoException(error) || error.code !== "ENOENT") {
 			throw error;
 		}
-		return { status: "absent" };
+		return "absent";
 	}
 	if (!entry.isSymbolicLink()) {
-		return { status: "conflict" };
+		return "conflict";
 	}
 
 	const target = await readlink(outputDir);
 	if (!isOwnedSkillLink(target, name)) {
-		return { status: "conflict" };
+		return "conflict";
 	}
-	const pathModule = process.getBuiltinModule("node:path");
-	const resolvedTarget = pathModule.resolve(pathModule.dirname(outputDir), target);
-	return {
-		status: "owned",
-		resolves: await pathExists(resolvedTarget),
-		correct: expectedSourceDir === undefined || (await isSamePath(outputDir, expectedSourceDir)),
-	};
+	if (expectedSourceDir === undefined) {
+		return (await pathExists(outputDir)) ? "linked" : "dangling";
+	}
+	if (!(await isSamePath(outputDir, expectedSourceDir))) {
+		return "dangling";
+	}
+	if (expectedTarget !== undefined) {
+		const pathModule = process.getBuiltinModule("node:path");
+		const parent = await realpath(pathModule.dirname(outputDir));
+		if (pathModule.resolve(parent, target) !== pathModule.resolve(expectedTarget)) {
+			return "dangling";
+		}
+	}
+	return "linked";
 }
 
-async function createSkillLink(target: string, outputDir: string): Promise<void> {
-	const { mkdir, symlink } = process.getBuiltinModule("node:fs/promises");
-	await mkdir(process.getBuiltinModule("node:path").dirname(outputDir), { recursive: true });
+async function createSkillLink(source: string, outputDir: string, scope: Scope): Promise<void> {
+	const { mkdir, realpath, symlink } = process.getBuiltinModule("node:fs/promises");
+	const parent = process.getBuiltinModule("node:path").dirname(outputDir);
+	await mkdir(parent, { recursive: true });
+	// A relative symlink is interpreted from the physical parent, even when the agent folder is a link.
+	const target = skillLinkTarget(
+		source,
+		scope === "project" ? await realpath(parent) : parent,
+		scope,
+	);
 	try {
 		await symlink(target, outputDir, "dir");
 	} catch (error) {
@@ -123,7 +139,7 @@ async function createSkillLink(target: string, outputDir: string): Promise<void>
 	}
 }
 
-/** Links `outputDir` to `target` unless it already leads to `sourceDir`; a conflict throws unless forced. */
+/** A working link can still bypass the shared link or pin a version in the package store. */
 async function linkEntry(opts: {
 	outputDir: string;
 	target: string;
@@ -135,20 +151,20 @@ async function linkEntry(opts: {
 	agent?: AgentTarget;
 }): Promise<InstallStatus> {
 	const { outputDir, sourceDir, name, scope, agent } = opts;
-	const inspection = await inspectLink(outputDir, name, sourceDir);
+	const status = await inspectLink(outputDir, name, sourceDir, opts.target);
 	const forced =
 		opts.force === true ||
 		(Array.isArray(opts.force) &&
 			(opts.force as ReadonlyArray<string>).some(
 				(path) => process.getBuiltinModule("node:path").resolve(path) === outputDir,
 			));
-	if (inspection.status === "conflict" && !forced) {
+	if (status === "conflict" && !forced) {
 		throw new SkillConflictError(agent ? { agent, outputDir } : { outputDir });
 	}
-	if (inspection.status === "owned" && inspection.resolves && inspection.correct) {
+	if (status === "linked") {
 		return "up-to-date";
 	}
-	if (inspection.status !== "absent") {
+	if (status !== "absent") {
 		if (removalReaches(outputDir, sourceDir)) {
 			throw new Error(
 				`Refusing to replace "${outputDir}": it overlaps the skill source "${sourceDir}" being installed.`,
@@ -158,8 +174,8 @@ async function linkEntry(opts: {
 			.getBuiltinModule("node:fs/promises")
 			.rm(outputDir, { recursive: true, force: true });
 	}
-	await createSkillLink(skillLinkTarget(opts.target, outputDir, scope), outputDir);
-	return inspection.status === "absent" ? "installed" : "repaired";
+	await createSkillLink(opts.target, outputDir, scope);
+	return status === "absent" ? "installed" : "repaired";
 }
 
 /**
@@ -195,10 +211,9 @@ export async function installSkill(options: InstallSkillOptions): Promise<Instal
 	const results: Array<AgentResult> = [];
 
 	for (const [outputDir, groupedAgents] of groups) {
-		const status =
-			outputDir === sharedDir
-				? shared.status
-				: await linkEntry({ ...link, outputDir, target: sharedDir, agent: groupedAgents[0] });
+		const status = (await isSharedEntry(outputDir, sharedDir))
+			? shared.status
+			: await linkEntry({ ...link, outputDir, target: sharedDir, agent: groupedAgents[0] });
 		for (const agent of groupedAgents) {
 			results.push({ agent, outputDir, scope, status });
 		}
@@ -222,8 +237,9 @@ export async function uninstallSkill(
 	const results: UninstallSkillResult["agents"] = [];
 
 	for (const [outputDir, groupedAgents] of groupAgentsByOutputDir(agents, scope, options.name)) {
-		const removed =
-			outputDir !== keptDir && (await inspectLink(outputDir, options.name)).status === "owned";
+		const kept = keptDir && (await isSharedEntry(outputDir, keptDir));
+		const status = kept ? undefined : await inspectLink(outputDir, options.name);
+		const removed = status === "linked" || status === "dangling";
 		if (removed) {
 			await process.getBuiltinModule("node:fs/promises").unlink(outputDir);
 		}
@@ -234,41 +250,31 @@ export async function uninstallSkill(
 	return { agents: results };
 }
 
-function linkStatus(inspection: LinkInspection): SkillLinkStatus {
-	if (inspection.status !== "owned") {
-		return inspection.status;
-	}
-	return inspection.resolves && inspection.correct ? "linked" : "dangling";
-}
-
 /** Reports ownership and health. Only ENOENT is missing; other filesystem errors reject. */
 export async function getSkillStatus(options: SkillStatusOptions): Promise<SkillStatusResult> {
+	return inspectSkillLinks(options, "health");
+}
+
+/** Explicit install and repair also check the next hop, not just the final destination. */
+export async function inspectSkillLinks(
+	options: SkillStatusOptions,
+	mode: "health" | "target",
+): Promise<SkillStatusResult> {
 	const scope = resolveEffectiveScope(options.scope ?? "global");
 	const agents = options.agents ?? getScopeAgents(scope);
 	const expectedSourceDir = resolvePathLike(options.sourceDir);
+	const shared =
+		mode === "target"
+			? process.getBuiltinModule("node:path").join(sharedSkillsDir(scope), options.name)
+			: undefined;
 	const results: SkillStatusResult["agents"] = [];
 
 	for (const [outputDir, groupedAgents] of groupAgentsByOutputDir(agents, scope, options.name)) {
-		const status = linkStatus(await inspectLink(outputDir, options.name, expectedSourceDir));
+		const target = shared && (await isSharedEntry(outputDir, shared)) ? expectedSourceDir : shared;
+		const status = await inspectLink(outputDir, options.name, expectedSourceDir, target);
 		for (const agent of groupedAgents) {
 			results.push({ agent, outputDir, scope, status });
 		}
 	}
 	return { agents: results };
-}
-
-/**
- * Status of the shared `.agents/skills/<name>` link alone; reads no agent folders.
- *
- * @internal
- */
-export async function getSharedSkillStatus(
-	options: Omit<SkillStatusOptions, "agents">,
-): Promise<{ outputDir: string; scope: Scope; status: SkillLinkStatus }> {
-	const scope = resolveEffectiveScope(options.scope ?? "global");
-	const outputDir = process
-		.getBuiltinModule("node:path")
-		.join(sharedSkillsDir(scope), options.name);
-	const inspection = await inspectLink(outputDir, options.name, resolvePathLike(options.sourceDir));
-	return { outputDir, scope, status: linkStatus(inspection) };
 }

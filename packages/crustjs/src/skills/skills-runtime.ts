@@ -14,13 +14,14 @@ import {
 import type { AgentTarget, Scope } from "./agents.ts";
 import { SkillConflictError } from "./errors.ts";
 import {
-	getSharedSkillStatus,
-	getSkillStatus,
 	groupAgentsByOutputDir,
+	inspectLink,
+	inspectSkillLinks,
 	installSkill,
 	uninstallSkill,
 } from "./install.ts";
 import { resolveEffectiveScope, sharedSkillsDir } from "./link.ts";
+import { skillLinkRoot } from "./project-source.ts";
 import { SkillSourceUnavailableError, loadPackagedSkills } from "./source.ts";
 import type { PackagedSkill } from "./source.ts";
 import type { SkillsOptions, SkillStatusResult } from "./types.ts";
@@ -114,12 +115,7 @@ async function repairInstalledSkill(
 	scope: Scope,
 	io: SkillIO,
 ): Promise<void> {
-	const effectiveScope = resolveEffectiveScope(scope);
-	const status = await getSkillStatus({
-		name: packagedSkill.name,
-		sourceDir: packagedSkill.sourceDir,
-		scope,
-	});
+	const status = await inspectSkillLinks({ ...packagedSkill, scope }, "target");
 	const conflicts = new Set(
 		status.agents.filter((entry) => entry.status === "conflict").map((entry) => entry.outputDir),
 	);
@@ -128,13 +124,13 @@ async function repairInstalledSkill(
 	}
 	const dangling = status.agents.filter((entry) => entry.status === "dangling");
 	if (dangling.length === 0) {
-		io.stdout(dim(`No repairs needed [${packagedSkill.name}] (${effectiveScope}).`));
+		io.stdout(dim(`No repairs needed [${packagedSkill.name}] (${scope}).`));
 		return;
 	}
 	// Agent links point at the shared link, so they cannot be repaired past a conflict there.
 	const sharedDir = process
 		.getBuiltinModule("node:path")
-		.join(sharedSkillsDir(effectiveScope), packagedSkill.name);
+		.join(sharedSkillsDir(scope), packagedSkill.name);
 	if (conflicts.has(sharedDir)) {
 		return;
 	}
@@ -148,10 +144,10 @@ async function repairInstalledSkill(
 		const changed = [result.shared, ...result.agents].filter(
 			(entry) => entry.status !== "up-to-date",
 		);
-		const labels = linkLabels(changed, effectiveScope).map((entry) => entry.label);
+		const labels = linkLabels(changed, scope).map((entry) => entry.label);
 		if (labels.length > 0) {
 			io.stdout(
-				`\n${bold(`Repaired "${packagedSkill.name}" for ${labels.join(", ")} (${effectiveScope})`)}`,
+				`\n${bold(`Repaired "${packagedSkill.name}" for ${labels.join(", ")} (${scope})`)}`,
 			);
 		}
 	} catch (error) {
@@ -170,18 +166,16 @@ async function repairInstalledSkill(
  * the shared link, which does not move, so they are not inspected.
  */
 async function repairBrokenSharedLink(packagedSkill: PackagedSkill, scope: Scope): Promise<void> {
-	const shared = await getSharedSkillStatus({
-		name: packagedSkill.name,
-		sourceDir: packagedSkill.sourceDir,
-		scope,
-	});
-	if (
-		shared.status !== "dangling" ||
-		process.getBuiltinModule("node:fs").existsSync(shared.outputDir)
-	) {
+	const shared = process
+		.getBuiltinModule("node:path")
+		.join(sharedSkillsDir(scope), packagedSkill.name);
+	if ((await inspectLink(shared, packagedSkill.name)) !== "dangling") {
 		return;
 	}
-	await installSkill({ sourceDir: packagedSkill.sourceDir, agents: [], scope });
+	const sourceDir = process
+		.getBuiltinModule("node:path")
+		.join(skillLinkRoot(scope), packagedSkill.name);
+	await installSkill({ sourceDir, agents: [], scope });
 }
 
 export async function autoRepairBrokenSharedLinks(
@@ -224,14 +218,15 @@ function installedAgents(statusMap: SkillStatusMap): Array<AgentTarget> {
 	);
 }
 
-async function loadStatuses(scope: Scope): Promise<Map<PackagedSkill, SkillStatusMap>> {
+async function loadStatuses(
+	scope: Scope,
+	mode: "health" | "target",
+): Promise<Map<PackagedSkill, SkillStatusMap>> {
 	const statuses = new Map<PackagedSkill, SkillStatusMap>();
-	for (const packagedSkill of loadPackagedSkills()) {
-		const status = await getSkillStatus({
-			name: packagedSkill.name,
-			sourceDir: packagedSkill.sourceDir,
-			scope,
-		});
+	for (const packagedSkill of loadPackagedSkills(
+		mode === "target" ? skillLinkRoot(scope) : undefined,
+	)) {
+		const status = await inspectSkillLinks({ ...packagedSkill, scope }, mode);
 		statuses.set(packagedSkill, new Map(status.agents.map((entry) => [entry.agent, entry])));
 	}
 	return statuses;
@@ -286,7 +281,7 @@ async function installSkills(opts: {
 			{ flag: "agent" },
 		);
 	}
-	let statuses = [...(await loadStatuses(effectiveScope))];
+	let statuses = [...(await loadStatuses(effectiveScope, "target"))];
 	if (statuses.length === 0) {
 		return;
 	}
@@ -345,113 +340,100 @@ async function installSkills(opts: {
 		}
 	}
 
-	const nonInteractive = installAll || opts.agents !== undefined;
-	// A later overwrite question must not leave an unattended install half finished.
-	if (
-		!nonInteractive &&
-		statuses.some(([, statusMap]) =>
-			[...statusMap.values()].some(
-				({ agent, status }) =>
-					status === "conflict" &&
-					(readsSharedFolder(agent, effectiveScope) || selected.includes(agent)),
-			),
-		)
-	) {
-		const { canPrompt, NonInteractiveError } = await import("@crustjs/prompts");
-		if (!canPrompt()) {
-			throw new NonInteractiveError();
+	const ask = !installAll && opts.agents === undefined;
+	const additional = selected.filter((agent) => !readsSharedFolder(agent, effectiveScope));
+	const plans: Array<{ skill: PackagedSkill; links: Array<PlannedLink> }> = [];
+	// Collect decisions across all skills before the first write, including agent conflicts.
+	for (const [skill, statusMap] of statuses) {
+		const shared = process
+			.getBuiltinModule("node:path")
+			.join(sharedSkillsDir(effectiveScope), skill.name);
+		const targets: Array<[string, Array<AgentTarget>]> = [
+			[shared, []],
+			...groupAgentsByOutputDir(additional, effectiveScope, skill.name),
+		];
+		const byPath = new Map([...statusMap.values()].map((entry) => [entry.outputDir, entry.status]));
+		const pending = targets.filter(([dir]) => byPath.get(dir) !== "linked");
+		if (pending.length === 0) {
+			io.stdout(dim(`No changes [${skill.name}].`));
+			continue;
+		}
+		const links: Array<PlannedLink> = [];
+		for (const [dir, agents] of pending) {
+			if (byPath.get(dir) !== "conflict") {
+				links.push({ agents });
+				continue;
+			}
+			if (ask) {
+				const { confirm } = await import("@crustjs/prompts");
+				if (
+					await confirm({
+						message: `"${dir}" is not owned by "${skill.name}". Overwrite?`,
+						default: false,
+					})
+				) {
+					links.push({ agents, force: [dir] });
+					continue;
+				}
+				io.stdout(dim(skippedLink(skill.name, agents)));
+			} else {
+				warn(io, skippedLink(skill.name, agents));
+			}
+			if (dir === shared) {
+				break;
+			}
+		}
+		if (links.length) {
+			plans.push({ skill, links });
 		}
 	}
 
-	for (const [packagedSkill, statusMap] of statuses) {
-		await installSelectedAgents({
-			packagedSkill,
-			statusMap,
-			selected,
-			scope: effectiveScope,
-			nonInteractive,
-			io,
-		});
+	for (const { skill, links } of plans) {
+		await installSelectedAgents(skill, links, effectiveScope, io);
 	}
 }
 
-/**
- * Additive only: links the shared folder, then the selected agents' own folders to it;
- * unselected links are left untouched. Without the shared link no agent link is made.
- */
-async function installSelectedAgents(opts: {
-	packagedSkill: PackagedSkill;
-	statusMap: SkillStatusMap;
-	selected: ReadonlyArray<AgentTarget>;
-	scope: Scope;
-	/** Skip conflicts with a warning instead of asking to overwrite. */
-	nonInteractive: boolean;
-	io: SkillIO;
-}): Promise<void> {
-	const { packagedSkill, statusMap, selected, scope, nonInteractive, io } = opts;
-	const toInstall = selected.filter(
-		(agent) => !readsSharedFolder(agent, scope) && statusMap.get(agent)?.status !== "linked",
-	);
-	const shared = await getSharedSkillStatus({
-		name: packagedSkill.name,
-		sourceDir: packagedSkill.sourceDir,
-		scope,
-	});
-	if (shared.status === "linked" && toInstall.length === 0) {
-		io.stdout(dim(`No changes [${packagedSkill.name}].`));
-		return;
-	}
+interface PlannedLink {
+	agents: Array<AgentTarget>;
+	force?: Array<string>;
+}
 
-	const [{ spinner }, { confirm }] = await Promise.all([
-		import("@crustjs/progress"),
-		import("@crustjs/prompts"),
-	]);
-	// Each approval covers only the path it named; a conflict at another path is asked about separately.
-	const install = async (agents: Array<AgentTarget>, label: string) => {
-		const approved: Array<string> = [];
-		for (;;) {
-			try {
-				return await spinner({
-					message: `Installing skill [${packagedSkill.name}]...`,
-					task: () =>
-						installSkill({ sourceDir: packagedSkill.sourceDir, agents, scope, force: approved }),
-				});
-			} catch (error) {
-				if (!(error instanceof SkillConflictError)) {
-					throw error;
-				}
-				const skipped = `Skipped ${error.details.agent ? label : SHARED_LABEL} [${packagedSkill.name}]: directory is not owned by this skill.`;
-				if (nonInteractive) {
-					warn(io, skipped);
-					return undefined;
-				}
-				const overwrite = await confirm({
-					message: `"${error.details.outputDir}" is not owned by "${packagedSkill.name}". Overwrite?`,
-					default: false,
-				});
-				if (!overwrite) {
-					io.stdout(dim(skipped));
-					return undefined;
-				}
-				approved.push(error.details.outputDir);
+function skippedLink(name: string, agents: ReadonlyArray<AgentTarget>): string {
+	const label = agents.length ? agents.map(agentLabel).join(", ") : SHARED_LABEL;
+	return `Skipped ${label} [${name}]: directory is not owned by this skill.`;
+}
+
+async function installSelectedAgents(
+	skill: PackagedSkill,
+	links: ReadonlyArray<PlannedLink>,
+	scope: Scope,
+	io: SkillIO,
+): Promise<void> {
+	const { spinner } = await import("@crustjs/progress");
+	const linked: Array<{ agent?: AgentTarget; outputDir: string }> = [];
+	for (const { agents, force } of links) {
+		try {
+			const result = await spinner({
+				message: `Installing skill [${skill.name}]...`,
+				task: () => installSkill({ sourceDir: skill.sourceDir, agents, scope, force }),
+			});
+			if (result.shared.status !== "up-to-date") {
+				linked.push(result.shared);
 			}
-		}
-	};
-
-	const sharedResult = await install([], SHARED_LABEL);
-	if (!sharedResult) {
-		return;
-	}
-	const linked: Array<{ agent?: AgentTarget; outputDir: string }> =
-		sharedResult.shared.status === "up-to-date" ? [] : [sharedResult.shared];
-	for (const agents of groupAgentsByOutputDir(toInstall, scope, packagedSkill.name).values()) {
-		const result = await install(agents, agents.map((agent) => agentLabel(agent)).join(", "));
-		if (result) {
-			linked.push(...result.agents);
+			linked.push(...result.agents.filter((entry) => entry.status !== "up-to-date"));
+		} catch (error) {
+			if (!(error instanceof SkillConflictError)) {
+				throw error;
+			}
+			// A new conflict is never covered by another path's approval.
+			warn(io, skippedLink(skill.name, error.details.agent ? agents : []));
+			if (!error.details.agent) {
+				break;
+			}
 		}
 	}
 	if (linked.length > 0) {
-		io.stdout(`\n${bold(`Installed "${packagedSkill.name}"`)}`);
+		io.stdout(`\n${bold(`Installed "${skill.name}"`)}`);
 		reportAgentDirs(io, linked, scope);
 	}
 }
@@ -465,7 +447,7 @@ async function uninstallSkills(opts: {
 }): Promise<void> {
 	const { removeAll, skills: namedSkills, io } = opts;
 	const effectiveScope = resolveEffectiveScope(opts.scope);
-	const statuses = await loadStatuses(effectiveScope);
+	const statuses = await loadStatuses(effectiveScope, "health");
 	const installedSkills = [...statuses].flatMap(([packagedSkill, statusMap]) =>
 		installedAgents(statusMap).length > 0 &&
 		(namedSkills === undefined || namedSkills.includes(packagedSkill.name))
@@ -546,8 +528,8 @@ export async function runSkillsRepair(
 	options: SkillsOptions,
 	io: SkillIO,
 ): Promise<void> {
-	const scope = await resolveScope(flags.scope, options);
-	for (const packagedSkill of loadPackagedSkills()) {
+	const scope = resolveEffectiveScope(await resolveScope(flags.scope, options));
+	for (const packagedSkill of loadPackagedSkills(skillLinkRoot(scope))) {
 		await repairInstalledSkill(packagedSkill, scope, io);
 	}
 }

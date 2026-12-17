@@ -5,12 +5,14 @@ import {
 	mkdtemp,
 	readFile,
 	readlink,
+	realpath,
 	rm,
 	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -21,7 +23,7 @@ import { getSkillStatus, installSkill, uninstallSkill } from "./install.ts";
 let tempRoot: string;
 
 beforeEach(async () => {
-	tempRoot = await mkdtemp(join(tmpdir(), "crust-link-skill-"));
+	tempRoot = await realpath(await mkdtemp(join(tmpdir(), "crust-link-skill-")));
 	vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
 });
 
@@ -244,15 +246,74 @@ describe("symlink-only skill installation", () => {
 		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
 	});
 
-	it("keeps an agent link that points straight at the source", async () => {
+	it("keeps the shared skill intact when an agent folder aliases the shared folder", async () => {
+		const source = await createSource();
+		await mkdir(dirname(sharedDir()), { recursive: true });
+		await mkdir(join(tempRoot, ".claude"));
+		await symlink(dirname(sharedDir()), dirname(outputDir()), "dir");
+		await projectInstall(source);
+		expect(await readFile(join(outputDir(), "commands", "run.md"), "utf8")).toBe("run\n");
+
+		await withCwd(tempRoot, () =>
+			uninstallSkill({ name: "demo", agents: ["claude-code"], scope: "project" }),
+		);
+		expect(await readFile(join(sharedDir(), "commands", "run.md"), "utf8")).toBe("run\n");
+	});
+
+	it("keeps ownership when the agent folder is inside the shared folder", async () => {
+		const source = await createSource();
+		const nested = join(dirname(sharedDir()), "claude");
+		await mkdir(nested, { recursive: true });
+		await mkdir(join(tempRoot, ".claude"));
+		await symlink(nested, dirname(outputDir()), "dir");
+		await projectInstall(source);
+		expect((await projectInstall(source)).agents[0]?.status).toBe("up-to-date");
+		await withCwd(tempRoot, () =>
+			uninstallSkill({ name: "demo", agents: ["claude-code"], scope: "project" }),
+		);
+		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
+		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
+	});
+
+	it.each(["project", "global"] as const)(
+		"reuses a %s link installed from a directory URL",
+		async (scope) => {
+			const sourceDir = pathToFileURL((await createSource()) + "/");
+			const install = () => installSkill({ sourceDir, scope, agents: [] });
+			await withHome(join(tempRoot, "home"), () =>
+				withCwd(tempRoot, async () => {
+					expect((await install()).shared.status).toBe("installed");
+					expect((await install()).shared.status).toBe("up-to-date");
+				}),
+			);
+		},
+	);
+
+	it("creates relative links from the agent folder's physical location", async () => {
+		const source = await createSource();
+		const external = join(tempRoot, "deep", "external", "skills");
+		await mkdir(external, { recursive: true });
+		await mkdir(join(tempRoot, ".claude"));
+		await symlink(external, dirname(outputDir()), "dir");
+		await symlink(source, outputDir(), "dir");
+		await projectInstall(source);
+		expect(await readFile(join(outputDir(), "commands", "run.md"), "utf8")).toBe("run\n");
+		expect((await projectInstall(source)).agents[0]?.status).toBe("up-to-date");
+	});
+
+	it("routes a working direct agent link through the shared link on reinstall", async () => {
 		const sourceDir = await createSource();
 		await mkdir(dirname(outputDir()), { recursive: true });
 		await symlink(join("..", "..", "package", "skills", "demo"), outputDir());
 
+		const status = await withCwd(tempRoot, () =>
+			getSkillStatus({ name: "demo", sourceDir, agents: ["claude-code"], scope: "project" }),
+		);
+		expect(status.agents[0]?.status).toBe("linked");
 		const result = await projectInstall(sourceDir);
 		expect(result.shared.status).toBe("installed");
-		expect(result.agents[0]?.status).toBe("up-to-date");
-		expect(await readlink(outputDir())).toBe(join("..", "..", "package", "skills", "demo"));
+		expect(result.agents[0]?.status).toBe("repaired");
+		expect(await readlink(outputDir())).toBe(join("..", "..", ".agents", "skills", "demo"));
 	});
 
 	it("leaves a healthy correct link up to date", async () => {

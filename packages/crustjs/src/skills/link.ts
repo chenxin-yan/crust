@@ -6,11 +6,18 @@ export function isOwnedSkillLink(target: string, name: string): boolean {
 	return segments.at(-2) === "skills" && segments.at(-1) === name;
 }
 
-export function skillLinkTarget(sourceDir: string, outputDir: string, scope: Scope): string {
+export function skillLinkTarget(sourceDir: string, parent: string, scope: Scope): string {
+	if (scope === "global") {
+		return sourceDir;
+	}
 	const pathModule = process.getBuiltinModule("node:path");
-	return scope === "project"
-		? pathModule.relative(pathModule.dirname(outputDir), sourceDir)
-		: sourceDir;
+	// Keep the ownership suffix even when the link lives inside the target's skills folder.
+	const skills = pathModule.dirname(sourceDir);
+	return pathModule.join(
+		pathModule.relative(parent, pathModule.dirname(skills)),
+		pathModule.basename(skills),
+		pathModule.basename(sourceDir),
+	);
 }
 
 /** @internal */
