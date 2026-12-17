@@ -681,9 +681,9 @@ function resolveArgs<A extends ArgsDef, V>(
 	argsDef: A,
 	positionals: ReadonlyArray<V>,
 	coerce: (def: ArgDef, value: V, label: string, index?: number) => ParsedArgValue,
-	defer?: DeferValueError,
-	afterDoubleDash: ReadonlyArray<V> = [],
-	supplied?: ReadonlySet<string>,
+	defer: DeferValueError,
+	afterDoubleDash: ReadonlyArray<V>,
+	supplied: ReadonlySet<string>,
 ) {
 	const resolved: Record<string, ParsedArgValue> = {};
 	let index = 0;
@@ -705,14 +705,22 @@ function resolveArgs<A extends ArgsDef, V>(
 		}
 
 		if (def.variadic) {
-			const remaining =
-				def.variadic === "afterDoubleDash" ? afterDoubleDash : positionals.slice(index);
-			// Supplied values replace the scalar default; omission yields it as the only element.
-			resolved[name] =
-				remaining.length === 0 && def.default !== undefined && !supplied?.has(name)
-					? [resolveDefault(def, label)]
-					: coerceOrDefer(() => remaining.map((v, i) => coerce(def, v, label, i)), defer, label);
-			if (def.variadic !== "afterDoubleDash") {
+			const delimited = def.variadic === "afterDoubleDash";
+			if (!supplied.has(name)) {
+				if (def.default !== undefined) {
+					resolved[name] = [resolveDefault(def, label)];
+				} else if (!delimited) {
+					resolved[name] = [];
+				}
+				continue;
+			}
+			const remaining = delimited ? afterDoubleDash : positionals.slice(index);
+			resolved[name] = coerceOrDefer(
+				() => remaining.map((v, i) => coerce(def, v, label, i)),
+				defer,
+				label,
+			);
+			if (!delimited) {
 				index = positionals.length;
 			}
 		} else if (index < positionals.length) {
@@ -925,8 +933,7 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient
 			// POSIX stop mode: from the first positional on, every word is kept as typed.
 			// No positional precedes this one, so the tail is the whole list.
 			if (passthrough) {
-				const rest = argv.slice(index);
-				return { positionals: rest, separatorIndex: rest.length, flagValues };
+				return { positionals: argv.slice(index), flagValues };
 			}
 			positionals.push(arg);
 			continue;
@@ -970,7 +977,7 @@ function tokenizeArgv(command: CommandNode, argv: ReadonlyArray<string>, lenient
 		}
 		addFlagValue(flagValues, token.pending, value);
 	}
-	return { positionals, separatorIndex: positionals.length, flagValues };
+	return { positionals, flagValues };
 }
 
 /**
@@ -1025,9 +1032,9 @@ export function bind<A extends ArgsDef, F extends FlagsDef, V, W>(
 	flagValues: Readonly<Record<string, W | undefined>>,
 	coerceArg: (def: ArgDef, value: V, label: string, index?: number) => ParsedArgValue,
 	coerceFlag: (name: string, def: FlagDef, value: W) => ParsedFlagValue,
-	defer?: DeferValueError,
-	afterDoubleDash?: ReadonlyArray<V>,
-	suppliedArgs?: ReadonlySet<string>,
+	defer: DeferValueError,
+	afterDoubleDash: ReadonlyArray<V>,
+	suppliedArgs: ReadonlySet<string>,
 ): BoundInput<A, F> {
 	// Flags given a value, so an omission that resolves to a default never orders as supplied.
 	const present = new Set<string>();
@@ -1051,10 +1058,16 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 	const tokens = tokenizeArgv(command, argv, false);
 	const { separatorIndex, flagValues } = tokens;
 	// An `"afterDoubleDash"` argument reads the tokens after `--`; the others read the ones before it.
-	const lastArg = command.args.at(-1);
-	const split = lastArg?.variadic === "afterDoubleDash";
+	const split = separatorIndex !== undefined && command.args.at(-1)?.variadic === "afterDoubleDash";
 	const positionals = split ? tokens.positionals.slice(0, separatorIndex) : tokens.positionals;
 	const afterDoubleDash = split ? tokens.positionals.slice(separatorIndex) : [];
+	const suppliedArgs = new Set<string>();
+	for (const [index, { name, variadic }] of command.args.entries()) {
+		// The separator itself supplies the tail, even when no words follow it.
+		if (variadic === "afterDoubleDash" ? split : index < positionals.length) {
+			suppliedArgs.add(name);
+		}
+	}
 	const valueErrors = new Map<string, CrustError>();
 	const flagInput = applyEnvAndDelimiter(command.effectiveFlags, flagValues, env);
 	const { args, flags, consumed, present } = bind(
@@ -1065,22 +1078,8 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		coerceFlagValue,
 		(error, label) => valueErrors.set(label, error),
 		afterDoubleDash,
+		suppliedArgs,
 	);
-	// Declared arguments take one positional each (a variadic, last, takes the rest).
-	const suppliedArgs = new Set<string>();
-	let taken = 0;
-	for (const { name, variadic } of command.args) {
-		if (taken === positionals.length) {
-			break;
-		}
-		if (variadic !== "afterDoubleDash") {
-			suppliedArgs.add(name);
-			taken++;
-		}
-	}
-	if (split && afterDoubleDash.length > 0) {
-		suppliedArgs.add(lastArg.name);
-	}
 	const sources = Object.freeze({
 		args: valueSources(
 			command.args.map((def) => [def.name, def] as const),

@@ -92,7 +92,7 @@ Documentation tools (help, man pages, skills, `--llms`, MCP) read `enum`, `defau
 
 ### What the schema receives
 
-- **Arguments** omit `type` and receive `string | undefined`, or `string[]` when `variadic` (omitted variadic arguments receive `[]`).
+- **Arguments** omit `type` and receive a string or, for a variadic, a string array. Omitted scalars and `"afterDoubleDash"` arguments receive `undefined`. A bare `--` supplies `[]` to `"afterDoubleDash"`. The other variadic modes receive `[]` on omission.
 - **Flags** keep `type: "string"` or `type: "boolean"` so the parser knows whether a value token follows, and receive `string | undefined` or `boolean | undefined` (or an array / `undefined` with `multiple: true`).
 - **`type: "json"` flags** parse one value token as JSON (no `multiple`) and hand the schema the parsed JSON value, or `undefined` when omitted. Values from `env` and structured `run()` input arrive in the same shapes.
 
@@ -104,7 +104,7 @@ TypeScript checks that the schema's input type accepts what the parser suppliesâ
 
 TypeScript rejects an async `parse`, a `type` on a schema argument, and any schema whose input type doesn't match the value the parser supplies; see [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsflags).
 
-TypeScript also infers the action value. For `type` or `parse`, it is the converted type (`T | undefined` unless `required` or `default` is set, and an array with `multiple` or `variadic`). For a schema, it is the schema's output type, which already reflects its defaults and optionality.
+TypeScript also infers the action value. For `type` or `parse`, it is the converted type, or an array of that type for `multiple` or `variadic`. Without `required` or `default`, the value can also be `undefined` unless `variadic` is `true` or `"passthrough"`. For a schema, it is the schema's output type, which already reflects its defaults and optionality.
 
 ### At runtime
 

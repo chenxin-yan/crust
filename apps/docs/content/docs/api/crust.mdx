@@ -125,7 +125,7 @@ const copy = new Crust("copy").args(
 );
 ```
 
-TypeScript checks, across all calls, that names are unique, custom `parse` functions are synchronous, no required argument follows an optional one, and only the last argument is variadic, or a `variadic: true` one right before a final `variadic: "afterDoubleDash"` one; see [`ArgDef`](/docs/api/types#argdef). A schema-backed argument receives the raw string (`string[]` when variadic, `undefined` when absent); its schema owns coercion, defaults, requiredness, and validation, so it cannot also set `type`, `default`, `required`, `choices`, or `parse`.
+TypeScript checks, across all calls, that names are unique, custom `parse` functions are synchronous, and arguments follow the [ordering rules](/docs/api/types#argdef). A schema-backed argument receives the [raw input](/docs/guide/values-and-validation#what-the-schema-receives). Its schema owns coercion, defaults, requiredness, and validation, so it cannot also set `type`, `default`, `required`, `choices`, or `parse`.
 
 ## `.flags(flags)`
 
@@ -353,7 +353,7 @@ Import `run` from `crustjs` to invoke a command with a typed path and structured
 Editors complete command names, argument and flag names, and the action's result type. Input rules:
 
 - Values bind directly against definitions without producing argv, then flow through parsers, schemas, Contexts, and the action. Custom parsers and schemas still receive their raw input, usually strings.
-- Supplied positionals must form a prefix. `undefined` means omitted. An empty array for a variadic argument or a `multiple` flag is a supplied empty list: the default and the environment do not apply, and a required one fails with `Missing required argument` or `Missing required flag`, as `--tags ""` does on argv.
+- Supplied positionals must form a prefix, except that an `"afterDoubleDash"` argument can be supplied independently. `undefined` means omitted. An empty array for a variadic argument or a `multiple` flag is a supplied empty list: the default and the environment do not apply, and a required one fails with `Missing required argument` or `Missing required flag`, as `--tags ""` does on argv.
 - A flag the input omits falls back to its `env` variable, then to its default; a supplied value always wins. Variables come from `process.env`, so `run()` resolves like the terminal; wrap the call in [`withEnv()`](/docs/modules/testing#withenvenv-fn) so a test's result doesn't depend on the caller's shell. An invalid environment value fails like on argv, naming the variable but not the value. TypeScript lets the input omit a `required` flag that has an `env` binding.
 - TypeScript rejects unknown argument, flag, and top-level keys, including each branch of a union in the input, `args` or `flags`. Keys set to `undefined` count as omitted. At runtime, unknown argument or flag keys return a failed outcome before the action runs.
 - The path alone selects the command. Unknown path segments return a `COMMAND_NOT_FOUND` failure, even when the nearest parent has an action.

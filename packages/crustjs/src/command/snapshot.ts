@@ -329,7 +329,10 @@ function snapshotArg(def: ArgDef, declared: SerializableDefault): ArgSnapshot {
 		name: def.name,
 		type: def.type,
 		description: def.description,
-		required: effectiveRequired(def, def.variadic ? [] : undefined),
+		required: effectiveRequired(
+			def,
+			def.variadic && def.variadic !== "afterDoubleDash" ? [] : undefined,
+		),
 		variadic: def.variadic,
 		choices: def.choices ? Object.freeze([...def.choices]) : undefined,
 		default: declared,

@@ -90,7 +90,7 @@ A command that hands words to another program declares a list argument for them.
 | `"afterDoubleDash"` | Only the words after `--`                         | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
 | `"passthrough"`     | Every word from the first positional on, as typed | `docker run <image> <command...>`, `pnpm run <script> ...`   |
 
-Each value is an array in the action. A command picks at most one of the last two, as every tool does: either the other program's words follow `--`, or they start at the first positional.
+A command picks at most one of the last two: either the other program's words follow `--`, or they start at the first positional.
 
 #### Only after `--`
 
@@ -107,7 +107,8 @@ build in core, cli: --watch
 
 - It must be the last argument. A `variadic: true` argument may come right before it.
 - The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
-- If it is required and missing, the error says to pass it after `--`.
+- `run build` leaves `args.extra` undefined. `run build --` supplies `[]`. Use `args.extra ?? []` if you want to forward both the same way.
+- A default applies only when `--` is absent. A required argument without a default needs at least one word after `--`.
 - Help shows it after `[options]` as `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), or `-- <extra>...` when required. Shell completion offers its values only after `--`.
 - [`run()`](/docs/api/crust#runapp-path-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
 

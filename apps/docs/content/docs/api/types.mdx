@@ -38,7 +38,7 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
-A core variadic value is always an array. A required core variadic without a default resolves to a nonempty tuple; an omitted variadic with a scalar `default` resolves to `[default]`. `parse` runs once per element.
+A required core variadic without a default resolves to a nonempty tuple. An omitted variadic with a scalar `default` resolves to `[default]`. `parse` runs once per element.
 
 `variadic` is a `VariadicMode`, which says which words the argument collects:
 
@@ -56,6 +56,8 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
+Here `packages` is always `string[]`, but `extra` is `string[] | undefined`. Without `--`, `extra` is `undefined` and has no [source](#valuesource). A bare `--` supplies `[]` with source `argv`, and `extra: []` in `run()` supplies `[]` with source `run`. Neither empty array triggers a default. The other modes (`true` and `"passthrough"`) give `[]` on omission without a default.
+
 TypeScript checks the order of an argument list, across `.args()` calls; nothing checks it at runtime:
 
 - An `"afterDoubleDash"` or `"passthrough"` argument is last (`FIX_LAST_ARGUMENT_POSITION`).
@@ -64,7 +66,7 @@ TypeScript checks the order of an argument list, across `.args()` calls; nothing
 
 Every mode is supplied by name, as an array, in typed `run()` input, `--input`, and MCP. A word no argument takes, before or after `--`, is a usage error. See [Wrapper commands](/docs/guide/arguments-and-flags#wrapper-commands).
 
-A schema-backed argument has `name`, optional `description` and `variadic`, and a Standard Schema that receives `string | undefined` (or `string[]` when variadic). The schema owns coercion, defaults, requiredness, choices, and validation, so `type`, `required`, `default`, `choices`, and `parse` are unavailable. Its output type reaches the Command Action. TypeScript rejects a schema whose input type cannot accept a present value (`z.number()` instead of `z.coerce.number()`).
+A schema-backed argument has `name`, optional `description` and `variadic`, and a Standard Schema that receives `string | undefined` for a scalar, `string[] | undefined` for `"afterDoubleDash"`, or `string[]` for the other variadic modes. The schema owns coercion, defaults, requiredness, choices, and validation, so `type`, `required`, `default`, `choices`, and `parse` are unavailable. Its output type reaches the Command Action. TypeScript rejects a schema whose input type cannot accept a present value (`z.number()` instead of `z.coerce.number()`).
 
 ```ts
 const args = [{ name: "port", schema: z.coerce.number().int().min(1) }] as const satisfies ArgsDef;

@@ -495,6 +495,7 @@ describe("nextSteps", () => {
 					next.add(run, { args: { task: "build", pkgs: ["core"], extra: ["--watch", "-5"] } });
 					next.add(run, { args: { extra: ["--watch"] } });
 					next.add(run, { args: { task: "build" } });
+					next.add(run, { args: { task: "build", extra: [] } });
 					next.add(exec, { args: { image: "alpine", command: ["echo", "hi"] } });
 					next.add(exec, {
 						args: { image: "alpine", command: ["ls", "--", "-la"] },
@@ -515,6 +516,7 @@ describe("nextSteps", () => {
 			"  app run build core -- --watch -5",
 			"  app run -- --watch",
 			"  app run build",
+			"  app run build --",
 			"  app exec alpine echo hi",
 			"  app exec --rm alpine ls -- -la",
 		]);
@@ -522,6 +524,7 @@ describe("nextSteps", () => {
 		expect(seen).toEqual([
 			{ task: "build", pkgs: ["core"], extra: ["--watch", "-5"] },
 			{ task: undefined, pkgs: [], extra: ["--watch"] },
+			{ task: "build", pkgs: [], extra: undefined },
 			{ task: "build", pkgs: [], extra: [] },
 			{ image: "alpine", command: ["echo", "hi"], rm: undefined },
 			{ image: "alpine", command: ["ls", "--", "-la"], rm: true },

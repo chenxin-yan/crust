@@ -10,7 +10,7 @@ const run = new Crust("run")
 	.action(({ args, stdout }) => {
 		const extra = args.extra;
 		//    ^?
-		stdout(`${args.task} in ${args.packages.join(", ")}: ${extra.join(" ")}`);
+		stdout(`${args.task} in ${args.packages.join(", ")}: ${extra?.join(" ") ?? "(not supplied)"}`);
 	});
 
 await execute(run);

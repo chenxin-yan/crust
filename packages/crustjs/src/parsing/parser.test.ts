@@ -618,7 +618,23 @@ describe('parseArgs — variadic: "afterDoubleDash"', () => {
 		const result = parseArgs(run, ["--", "build"]);
 		expect(result.args).toEqual({ task: undefined, pkgs: [], extra: ["build"] });
 		expect(() => validateParsed(run, result)).toThrow(/^Missing required argument "<task>"$/);
-		expect(parseArgs(run, ["build"]).args).toEqual({ task: "build", pkgs: [], extra: [] });
+	});
+
+	it("uses the default only when the tail is omitted", () => {
+		const cmd = makeNode({
+			meta: "test",
+			args: [{ name: "extra", type: "string", variadic: "afterDoubleDash", default: "test" }],
+		});
+		for (const omitted of [parseArgs(cmd, []), parseStructured(cmd, {})]) {
+			expect(omitted.args.extra).toEqual(["test"]);
+			expect(omitted.sources.args).toEqual({ extra: "default" });
+		}
+		const argv = parseArgs(cmd, ["--"]);
+		expect(argv.args.extra).toEqual([]);
+		expect(argv.sources.args).toEqual({ extra: "argv" });
+		const typed = parseStructured(cmd, { args: { extra: [] } });
+		expect(typed.args.extra).toEqual([]);
+		expect(typed.sources.args).toEqual({ extra: "run" });
 	});
 
 	it("reports a required one given before -- as missing, with a hint", () => {
@@ -631,6 +647,9 @@ describe('parseArgs — variadic: "afterDoubleDash"', () => {
 		expect(() => validateParsed(cmd, { ...result, excessArgs: [] })).toThrow(
 			'Missing required argument "<script>" (pass it after "--")',
 		);
+		for (const empty of [parseArgs(cmd, ["--"]), parseStructured(cmd, { args: { script: [] } })]) {
+			expect(() => validateParsed(cmd, empty)).toThrow('Missing required argument "<script>"');
+		}
 		expect(parseArgs(cmd, ["--", "build"]).args).toEqual({ script: ["build"] });
 	});
 

@@ -118,6 +118,22 @@ describe("snapshotCommand", () => {
 		expect(throughJson(snapshot).args).toEqual(snapshot.args);
 	});
 
+	it("checks a delimited schema against omission, not an explicit empty array", async () => {
+		const schema = z.array(z.string());
+		const app = new Crust("cli")
+			.args(
+				{ name: "files", variadic: true, schema },
+				{ name: "extra", variadic: "afterDoubleDash", schema },
+			)
+			.action(({ args }) => args);
+		expect(commandInputSchema(await snapshotApp(app), []).required).toEqual(["extra"]);
+		expect(await run(app, [])).toMatchObject({ status: "failed", error: { code: "VALIDATION" } });
+		expect(await run(app, [], { args: { extra: [] } })).toMatchObject({
+			status: "completed",
+			result: { files: [], extra: [] },
+		});
+	});
+
 	it("shows a schema that validates asynchronously or throws on a missing value as optional", async () => {
 		const standard = { version: 1 as const, vendor: "test" };
 		const snapshot = await snapshotApp(
