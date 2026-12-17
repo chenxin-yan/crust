@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { SCROLL_INDICATOR } from "../core/symbols.ts";
 import { renderPrompt } from "../testing.ts";
 import { multiselect } from "./multiselect.ts";
@@ -224,20 +225,15 @@ function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
 }
 
 describe("multiselect — non-TTY", () => {
-	it("returns default values in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Select",
-			choices: ["a", "b", "c"],
-			default: ["a", "c"],
-		});
-
-		expect(result).toEqual(["a", "c"]);
+	it("rejects even with a preselection", async () => {
+		await expect(nonTTY({ choices: ["a", "b"], default: ["b"] })).rejects.toThrow(
+			NonInteractiveError,
+		);
 	});
 
 	it.each([
-		[{ required: true, default: [] }, "default value rejected: At least one item must be selected"],
-		[{ min: 2, default: ["a"] }, "default value rejected: Select at least 2 items"],
-		[{ max: 1, default: ["a", "b"] }, "default value rejected: Select at most 1 item"],
+		[{ required: true, initial: [] }, "initial value rejected: At least one item must be selected"],
+		[{ min: 2, initial: ["a"] }, "initial value rejected: Select at least 2 items"],
 		[{ max: 1, initial: ["a", "b"] }, "initial value rejected: Select at most 1 item"],
 	])("checks %o like Enter would", async (constraint, error) => {
 		await expect(

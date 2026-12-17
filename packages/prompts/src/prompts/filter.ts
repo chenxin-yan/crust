@@ -26,7 +26,7 @@ export interface FilterOptions<T> {
 	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
 	readonly initial?: T | undefined;
-	/** Default value — matches a choice using reference equality for object values. Returned automatically in non-interactive environments. */
+	/** Default value — sets the initial cursor position using reference equality for object values. */
 	readonly default?: T | undefined;
 	/** Placeholder text shown when the query input is empty */
 	readonly placeholder?: string | undefined;
@@ -118,7 +118,7 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(label));
 }
 
-/** Fuzzy-filter choices and return the selected value. Without a TTY, supply `initial` or `default`. */
+/** Fuzzy-filter choices and return the selected value. Without a TTY, supply `initial`. */
 export function filter<const C extends ReadonlyArray<string>>(
 	options: FilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
@@ -132,7 +132,7 @@ export function filter<const C extends ReadonlyArray<Choice<unknown>>>(
 	io?: TerminalIO,
 ): Promise<ChoiceValue<C>>;
 export async function filter<T>(options: FilterOptions<T>, io?: TerminalIO): Promise<T> {
-	const setup = await setupListPrompt<T, T>(
+	const setup = setupListPrompt<T, T>(
 		options,
 		options.default === undefined ? [] : [options.default],
 		io,

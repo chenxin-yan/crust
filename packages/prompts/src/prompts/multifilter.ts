@@ -36,7 +36,7 @@ export interface MultifilterOptions<T> {
 	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default selected values — pre-selects matching choices */
 	readonly default?: ReadonlyArray<T> | undefined;
-	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
+	/** Supplied answer — skips interaction, not validation. */
 	readonly initial?: ReadonlyArray<T> | undefined;
 	/**
 	 * Whether at least one item must be selected.
@@ -193,11 +193,7 @@ function renderSubmitted<T>(
  * Up/Down arrows, toggle the highlighted item with Space, and confirm with
  * Enter. Matched characters are highlighted in the results.
  *
- * If `initial` is provided, the prompt is skipped and the values are returned
- * immediately.
- *
- * In non-interactive environments (no TTY), the `default` values are returned
- * automatically if provided.
+ * Without a TTY, supply `initial`.
  */
 export function multifilter<const C extends ReadonlyArray<string>>(
 	options: MultifilterOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
@@ -215,11 +211,8 @@ export async function multifilter<T>(
 	options: MultifilterOptions<T>,
 	io?: TerminalIO,
 ): Promise<Array<T>> {
-	const setup = await setupListPrompt<T, ReadonlyArray<T>>(
-		options,
-		options.default ?? [],
-		io,
-		(answer) => validateSelection(answer.length, options.required, options.min, options.max),
+	const setup = setupListPrompt<T, ReadonlyArray<T>>(options, options.default ?? [], io, (answer) =>
+		validateSelection(answer.length, options.required, options.min, options.max),
 	);
 	if (setup.shortCircuited) {
 		return [...setup.value];

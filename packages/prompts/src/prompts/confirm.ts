@@ -97,11 +97,10 @@ function renderSubmitted(
 }
 
 /**
- * Ask for confirmation. `initial` skips the prompt. Without a TTY, supply `initial`
- * or an explicit `default` or the prompt throws NonInteractiveError.
+ * Ask for confirmation. `initial` skips the prompt. `default` only preselects an answer.
  */
 export async function confirm(options: ConfirmOptions, io?: TerminalIO): Promise<boolean> {
-	const shortCircuit = await resolveShortCircuit(options, io);
+	const shortCircuit = resolveShortCircuit(options, io);
 	if (shortCircuit.shortCircuited) {
 		return shortCircuit.value;
 	}

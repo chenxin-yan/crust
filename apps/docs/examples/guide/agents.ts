@@ -58,12 +58,14 @@ import { input as prompt } from "@crustjs/prompts";
 
 const init = defineCommand("init", { description: "Create a project" }, (cmd) =>
 	cmd
-		.flags({ name: { type: "string", description: "Project name" } })
+		.flags({
+			name: { type: "string", description: "Project name" },
+			region: { type: "string", description: "Deployment region", default: "us-east-1" },
+		})
 		.action(async ({ flags, stdout }) => {
-			// [!code highlight:2]
-			const name = await prompt({ message: "Project name?", initial: flags.name });
-			const region = await prompt({ message: "Region?", default: "us-east-1" });
-			stdout(`Created ${name} in ${region}`);
+			// [!code highlight]
+			const name = await prompt({ message: "Project name?", initial: flags.name, default: "demo" });
+			stdout(`Created ${name} in ${flags.region}`);
 		}),
 );
 //#endregion

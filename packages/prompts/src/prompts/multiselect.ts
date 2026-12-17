@@ -30,7 +30,7 @@ export interface MultiselectOptions<T> {
 	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default selected values — matches choices using reference equality for object values. */
 	readonly default?: ReadonlyArray<T> | undefined;
-	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
+	/** Supplied answer — skips interaction, not validation. */
 	readonly initial?: ReadonlyArray<T> | undefined;
 	/**
 	 * Whether at least one item must be selected.
@@ -190,7 +190,7 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(selectedLabels));
 }
 
-/** Return selected values. Without a TTY, supply `initial` or `default`. */
+/** Return selected values. Without a TTY, supply `initial`. */
 export function multiselect<const C extends ReadonlyArray<string>>(
 	options: MultiselectOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
 	io?: TerminalIO,
@@ -207,11 +207,8 @@ export async function multiselect<T>(
 	options: MultiselectOptions<T>,
 	io?: TerminalIO,
 ): Promise<Array<T>> {
-	const setup = await setupListPrompt<T, ReadonlyArray<T>>(
-		options,
-		options.default ?? [],
-		io,
-		(answer) => validateSelection(answer.length, options.required, options.min, options.max),
+	const setup = setupListPrompt<T, ReadonlyArray<T>>(options, options.default ?? [], io, (answer) =>
+		validateSelection(answer.length, options.required, options.min, options.max),
 	);
 	if (setup.shortCircuited) {
 		return [...setup.value];

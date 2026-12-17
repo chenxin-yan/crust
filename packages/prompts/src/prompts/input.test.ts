@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { createPromptIO, renderPrompt } from "../testing.ts";
 import { input } from "./input.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
@@ -340,17 +341,10 @@ describe("input — schema short-circuit", () => {
 		).rejects.toThrow(/initial value rejected by schema/);
 	});
 
-	it("parses non-TTY `default` through the schema and returns transformed output", async () => {
-		const result = await input(
-			{
-				message: "Port?",
-				default: "3000",
-				schema: z.coerce.number().int(),
-			},
-			nonTTYIO(),
-		);
-
-		expect(result).toBe(3000);
+	it("does not parse a default without a terminal", async () => {
+		await expect(
+			input({ default: "3000", schema: z.coerce.number().int() }, nonTTYIO()),
+		).rejects.toThrow(NonInteractiveError);
 	});
 });
 
@@ -371,29 +365,20 @@ describe("input — validate short-circuit", () => {
 		);
 	});
 
-	it("throws when non-TTY `default` is rejected by `validate`", async () => {
-		await expect(
-			input(
-				{
-					message: "Name?",
-					default: "bad",
-					validate: () => {
-						throw new Error("nope");
-					},
-				},
-				nonTTYIO(),
-			),
-		).rejects.toThrow("default value rejected: nope");
+	it("does not validate a default without a terminal", async () => {
+		await expect(input({ default: "", validate: required }, nonTTYIO())).rejects.toThrow(
+			NonInteractiveError,
+		);
 	});
 });
 
 describe("input — output terminal", () => {
-	it("returns `default` without rendering when only the input is a TTY", async () => {
+	it("rejects without rendering when only the input is a TTY", async () => {
 		const tty = createPromptIO();
 		const redirected = createPromptIO({ isTTY: false });
 		const io = { input: tty.io.input, output: redirected.io.output };
 
-		expect(await input({ message: "Name?", default: "ci-user" }, io)).toBe("ci-user");
+		await expect(input({ default: "ci-user" }, io)).rejects.toThrow(NonInteractiveError);
 		expect(redirected.screen()).toBe("");
 	});
 });

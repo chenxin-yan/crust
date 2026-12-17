@@ -360,8 +360,18 @@ describe("skills extension packaged directory", () => {
 		expect(await readFile(join(target("demo"), "content.md"), "utf8")).toBe("demo\n");
 	});
 
-	// Without a terminal the prompts answer with their defaults, so a bare group that installed
-	// would write links for an agent that ran it to look around.
+	it("does not install preselected skills without a terminal", async () => {
+		await writeSource("demo");
+		await writeSource("guide");
+
+		const result = await executeWithoutPrompts(["skills", "install", "--agent", "claude-code"]);
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("interactive terminal");
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
+		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
+	});
+
 	it("writes no link for bare skills, which shows the group's help", async () => {
 		await writeSource("demo");
 		const app = new Crust("demo", { description: "Demo" })

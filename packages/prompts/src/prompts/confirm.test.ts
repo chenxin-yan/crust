@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { createPromptIO, renderPrompt } from "../testing.ts";
 import { confirm } from "./confirm.ts";
 import type { ConfirmOptions } from "./confirm.ts";
@@ -102,26 +103,17 @@ function nonTTY(options: ConfirmOptions): Promise<boolean> {
 }
 
 describe("confirm — non-TTY", () => {
-	it("returns explicit default value in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Continue?",
-			default: false,
-		});
-
-		expect(result).toBe(false);
+	it.each([true, false, undefined])("rejects with default %s", async (value) => {
+		await expect(nonTTY({ default: value })).rejects.toThrow(NonInteractiveError);
 	});
 
-	it("throws NonInteractiveError when no explicit default in non-TTY", async () => {
-		await expect(nonTTY({ message: "Continue?" })).rejects.toThrow("interactive terminal");
+	it("preserves an already aborted signal's reason", async () => {
+		const reason = new Error("cancelled");
+		const io = { ...nonTTYIO(), signal: AbortSignal.abort(reason) };
+		await expect(confirm({ default: true }, io)).rejects.toBe(reason);
 	});
 
-	it("prefers initial over default in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Continue?",
-			initial: true,
-			default: false,
-		});
-
-		expect(result).toBe(true);
+	it("accepts an explicit no even when yes is preselected", async () => {
+		expect(await nonTTY({ initial: false, default: true })).toBe(false);
 	});
 });

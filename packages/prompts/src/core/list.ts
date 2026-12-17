@@ -15,7 +15,6 @@ import {
 interface ListPromptOptions<T, Answer extends T | ReadonlyArray<T>> {
 	readonly choices: ReadonlyArray<Choice<T>>;
 	readonly initial?: Answer | undefined;
-	readonly default?: Answer | undefined;
 	readonly maxVisible?: number | undefined;
 }
 
@@ -33,22 +32,20 @@ type ListPromptSetup<T, Answer extends T | ReadonlyArray<T>> =
 
 /**
  * @internal Resolve the shared lifecycle and initial viewport for list prompts. `validate`
- * checks an `initial` or non-interactive `default` answer as Enter would, returning its error.
+ * checks an `initial` answer as Enter would, returning its error.
  */
-export async function setupListPrompt<T, Answer extends T | ReadonlyArray<T>>(
+export function setupListPrompt<T, Answer extends T | ReadonlyArray<T>>(
 	options: ListPromptOptions<T, Answer>,
 	defaults: ReadonlyArray<T>,
 	io?: TerminalIO,
 	validate?: (answer: Answer) => string | null,
-): Promise<ListPromptSetup<T, Answer>> {
-	const shortCircuit = await resolveShortCircuit(options, io, (answer, source) => {
-		const error = validate?.(answer);
-		if (error) {
-			throw new Error(`${source} value rejected: ${error}`);
-		}
-		return answer;
-	});
+): ListPromptSetup<T, Answer> {
+	const shortCircuit = resolveShortCircuit(options, io);
 	if (shortCircuit.shortCircuited) {
+		const error = validate?.(shortCircuit.value);
+		if (error) {
+			throw new Error(`initial value rejected: ${error}`);
+		}
 		return shortCircuit;
 	}
 

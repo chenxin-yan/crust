@@ -100,7 +100,7 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(label));
 }
 
-/** Return the selected choice’s value. Without a TTY, supply `initial` or `default`. */
+/** Return the selected choice’s value. Without a TTY, supply `initial`. */
 // Narrowing overloads: widened `readonly string[]` choices keep `string`, and
 // non-tuple `readonly Choice<T>[]` (e.g. generic wrappers over SelectOptions<T>)
 // stays `Promise<T>`. Both reject literal tuples, which fall through to the last
@@ -122,7 +122,7 @@ export function select<const C extends ReadonlyArray<Choice<unknown>>>(
 	io?: TerminalIO,
 ): Promise<ChoiceValue<C>>;
 export async function select<T>(options: SelectOptions<T>, io?: TerminalIO): Promise<T> {
-	const setup = await setupListPrompt<T, T>(
+	const setup = setupListPrompt<T, T>(
 		options,
 		options.default === undefined ? [] : [options.default],
 		io,

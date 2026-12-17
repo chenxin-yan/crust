@@ -167,9 +167,9 @@ A prompt waits for an answer an agent can't give. Make every prompt answerable f
 
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
-- `initial` from a flag skips the prompt when the flag is given, on any terminal.
-- An explicit `default` is returned without asking when there is no TTY. `password()` has no `default`.
-- A prompt with neither rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments) without a TTY, so the command fails instead of hanging:
+- `--name` supplies `initial`, which skips the prompt but still runs validation.
+- The prompt's `default` suggests `demo` only to a human. If `--name` is missing and there’s no TTY, the prompt rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments).
+- The flag default for `--region` applies even without a TTY:
 
 ```sh
 $ my-cli init < /dev/null
@@ -209,5 +209,5 @@ Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/
 - Yield events from long-running commands and pass `signal` to async work so cancellation cleans up promptly.
 - Support `--dry-run` on previewable commands and guard destructive actions with [`confirmation()`](/docs/modules/extensions/confirmation) after any preview.
 - Write actionable error messages and attach recovery commands with [`nextSteps()`](/docs/modules/extensions/next-steps).
-- Make every prompt answerable via a flag (`initial`) or a `default`.
+- Make every prompt answerable via a flag (`initial`).
 - Optionally add [MCP](#mcp), [skills](#skills), or an [`api` command](#the-api-command); set [`mcp: false`](/docs/modules/mcp#the-mcp-key) on commands agents should not run unattended, and pass secrets via `env` bindings rather than tool arguments.
