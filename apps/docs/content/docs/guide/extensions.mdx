@@ -211,6 +211,8 @@ Use `ctx.flags` for this Extension's flags and those of the Contexts it uses. To
 
 When migrating hooks, move `ctx.args` and `ctx.sources` under `ctx.input`. Change `ctx.flags` to `ctx.input.flags` only for command-wide reads. Command Actions and Context setups keep their existing interfaces.
 
+Use `Object.hasOwn(ctx.flags, "port")` instead of `ctx.flags.hasOwnProperty("port")`: the scoped view has no prototype. A key can be present even when its value is `undefined`. `ctx.input.sources.flags.port === "argv"` tells you whether the user supplied the selected command's `--port`, which may belong to a child.
+
 See [`ExtensionContext`](/docs/api/types#extensioncontext) for command snapshots, I/O, and helpers for inspecting other commands.
 
 ### Bind values
