@@ -3,6 +3,11 @@ import type { CaughtError } from "../errors.ts";
 
 export const EXIT_CODE_CANCELLED = 130;
 
+// Shells can keep only the low byte. In particular, 256 would look like success.
+export function isExitCode(code: number): boolean {
+	return Number.isInteger(code) && code >= 0 && code <= 255;
+}
+
 export function isObjectLike(value: CaughtError): value is object {
 	return typeof value === "object" && value !== null;
 }
@@ -84,7 +89,7 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = /* @__PURE__ */ new Set([
 
 /**
  * The exit code of a failed invocation: `cancelledExitCode` for cancellation, the thrown
- * value's own non-zero integer `exitCode` (e.g. a child process error), `2` for a usage error, else `1`.
+ * value's own `exitCode` from 1 to 255 (e.g. a child process error), `2` for a usage error, else `1`.
  */
 export function failureExitCode(
 	error: CaughtError,
@@ -96,9 +101,7 @@ export function failureExitCode(
 	try {
 		// SAFETY: structural probe of an arbitrary thrown value; a throwing getter falls through to 1.
 		const code = isObjectLike(error) ? (error as { exitCode?: unknown }).exitCode : undefined;
-		// A failure never exits 0 (a shell keeps only the low byte, so 256 reads as 0), and
-		// `process.exitCode` rejects anything but a safe integer.
-		if (typeof code === "number" && Number.isSafeInteger(code) && code % 256 !== 0) {
+		if (typeof code === "number" && isExitCode(code) && code !== 0) {
 			return code;
 		}
 		if (error instanceof CrustError && USAGE_ERROR_CODES.has(error.code)) {

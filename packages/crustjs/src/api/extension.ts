@@ -422,7 +422,7 @@ type ResultPrinter = (io: Pick<InvocationIO, "stdout" | "stderr">) => Awaitable<
 
 /**
  * The first decision returned by an `onResult` hook wins as a whole. Supply an integer
- * exit code, a fallback printer, or both. Return `undefined` instead to decline.
+ * exit code from 0 to 255, a fallback printer, or both. Return `undefined` instead to decline.
  */
 export type ResultDecision =
 	| { readonly exitCode: number; readonly print?: ResultPrinter | undefined }

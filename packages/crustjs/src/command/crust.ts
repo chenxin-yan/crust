@@ -131,9 +131,9 @@ export interface CrustCommandContext<
 	/** Readonly snapshot of the application root, including Extension contributions */
 	rootCommand: CommandSnapshot;
 	/**
-	 * Set the invocation's integer exit code for when the action completes; the action carries on and the
-	 * last call wins; anything but an integer throws. To stop, `return` or `throw`. A throw exits `1`, or
-	 * with the thrown value's non-zero integer `exitCode`.
+	 * Set the invocation's exit code when the action completes. Only integers from 0 to 255
+	 * are valid; other values throw. The action carries on and the last call wins. To stop,
+	 * `return` or `throw`. A thrown value can specify its own `exitCode` from 1 to 255.
 	 */
 	exitCode: (code: number) => void;
 }

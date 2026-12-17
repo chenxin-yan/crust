@@ -92,7 +92,7 @@ await runSteps(
 );
 ```
 
-Steps run in order and stop at the first error. A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), which becomes the CLI's exit status when thrown from a Command Action; when the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`. `install` and `command` children write to standard error so stdout stays clean (e.g. for `--json`). A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against `runSteps`'s `cwd`. Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
+Steps run in order and stop at the first error. A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), which sets the [CLI's exit status](/docs/guide/error-handling#exit-status) when it is an integer from `1` to `255`; when the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`. `install` and `command` children write to standard error so stdout stays clean (e.g. for `--json`). A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against `runSteps`'s `cwd`. Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
 
 `options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
 

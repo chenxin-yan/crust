@@ -310,7 +310,7 @@ The optional second argument of [`execute(app, options?)`](/docs/api/crust#execu
   name="CrustCommandContext"
 />
 
-`ctx` is a lazy `ContextBag` of the Contexts available on the command path. `rootCommand` is the root snapshot, including Extension contributions. `exitCode(n)` sets the invocation's exit code for when the action completes; the action carries on, the last call wins, and a throw replaces it (see [exit status](/docs/guide/error-handling#exit-status)).
+`ctx` is a lazy `ContextBag` of the Contexts available on the command path. `rootCommand` is the root snapshot, including Extension contributions. `exitCode(n)` accepts integers from `0` to `255` and sets the exit code for when the action completes; the action carries on, the last call wins, and a throw replaces it (see [exit status](/docs/guide/error-handling#exit-status)).
 
 Import `runCommand` from `crustjs` and pass the original action context as its first argument. A copy of the context, or a context from a different installation of Core, produces a failed outcome. `runCommand(context, path, input?, options?)` runs a command of the same application as [`run()`](/docs/api/crust#runapp-path-input-options) does and resolves to its [`RunOutcome`](#runoutcomeresult-events), without throwing. It is a fresh invocation, with its own Contexts, Extension hooks, and captured output, so the caller's `provide` replacements don't apply. It is cancelled with the caller's invocation unless `options.signal` is given, and its `stdin` is empty unless `options.stdin` is given. It is untyped (paths are `string[]`, input is unchecked until it runs), because a command is defined before the application that holds it. An Extension's command can pair it with `rootCommand` to find and run the app's commands.
 
@@ -468,7 +468,7 @@ See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle 
 
 An [`onResult` hook](#extensionhooks) that accepts a result returns an object with one or both of the following fields. For a reusable handler, annotate the return as `ResultDecision | undefined` (or `Promise<ResultDecision | undefined>`), not `void`: TypeScript allows a `void` callback to return a hidden value. See the [type declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/extension.ts).
 
-- `exitCode`: a safe integer, checked even if the action set its own code. An explicit action code wins, even `0`. Without either, a completed invocation exits `0`. A nonzero code doesn't turn a completed action into a failure.
+- `exitCode`: an integer from `0` to `255`, checked even if the action set its own code. An explicit action code wins, even `0`. Without either, a completed invocation exits `0`. A nonzero code doesn't turn a completed action into a failure.
 - `print`: a fallback printer receiving `{ stdout, stderr }`. It can write to those streams and return a string for one additional stdout line, or return nothing. Crust awaits it only if neither the selected [Renderer](#renderer) nor the command's [`.print()`](/docs/api/crust#printprinter) handles the result.
 
 Crust never fills a missing field from a later hook. Neither callback replaces the result. A throw or rejection from either fails the invocation. For an async generator only the final return value reaches `onResult`, not its yields. An action returning `undefined` still runs the hooks; an actionless command, a handled flag, or a failed action or result validation does not.
