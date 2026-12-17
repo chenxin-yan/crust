@@ -116,7 +116,7 @@ async function inspectLink(
 		status: "owned",
 		resolves: await pathExists(resolvedTarget),
 		correct:
-			(expectedTarget === undefined || resolvedTarget === expectedTarget) &&
+			(expectedTarget === undefined || resolvedTarget === pathModule.resolve(expectedTarget)) &&
 			(expectedSourceDir === undefined || (await isSamePath(outputDir, expectedSourceDir))),
 	};
 }

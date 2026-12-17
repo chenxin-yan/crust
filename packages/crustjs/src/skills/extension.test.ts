@@ -4,6 +4,7 @@ import {
 	mkdtemp,
 	readFile,
 	readlink,
+	realpath,
 	rm,
 	symlink,
 	writeFile,
@@ -35,7 +36,7 @@ let originalArgv1: string | undefined;
 beforeEach(async () => {
 	originalExitCode = process.exitCode;
 	process.exitCode = 0;
-	tempRoot = await mkdtemp(join(tmpdir(), "crust-skill-plugin-"));
+	tempRoot = await realpath(await mkdtemp(join(tmpdir(), "crust-skill-plugin-")));
 	// Running from source, the extension reads `<package root>/.crust/root/skills`,
 	// where the package root is found by walking up from process.argv[1].
 	packageRoot = join(tempRoot, "package");

@@ -5,12 +5,14 @@ import {
 	mkdtemp,
 	readFile,
 	readlink,
+	realpath,
 	rm,
 	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -21,7 +23,7 @@ import { getSkillStatus, installSkill, uninstallSkill } from "./install.ts";
 let tempRoot: string;
 
 beforeEach(async () => {
-	tempRoot = await mkdtemp(join(tmpdir(), "crust-link-skill-"));
+	tempRoot = await realpath(await mkdtemp(join(tmpdir(), "crust-link-skill-")));
 	vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
 });
 
@@ -257,6 +259,35 @@ describe("symlink-only skill installation", () => {
 		);
 		expect(await readFile(join(sharedDir(), "commands", "run.md"), "utf8")).toBe("run\n");
 	});
+
+	it("keeps ownership when the agent folder is inside the shared folder", async () => {
+		const source = await createSource();
+		const nested = join(dirname(sharedDir()), "claude");
+		await mkdir(nested, { recursive: true });
+		await mkdir(join(tempRoot, ".claude"));
+		await symlink(nested, dirname(outputDir()), "dir");
+		await projectInstall(source);
+		expect((await projectInstall(source)).agents[0]?.status).toBe("up-to-date");
+		await withCwd(tempRoot, () =>
+			uninstallSkill({ name: "demo", agents: ["claude-code"], scope: "project" }),
+		);
+		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
+		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
+	});
+
+	it.each(["project", "global"] as const)(
+		"reuses a %s link installed from a directory URL",
+		async (scope) => {
+			const sourceDir = pathToFileURL((await createSource()) + "/");
+			const install = () => installSkill({ sourceDir, scope, agents: [] });
+			await withHome(join(tempRoot, "home"), () =>
+				withCwd(tempRoot, async () => {
+					expect((await install()).shared.status).toBe("installed");
+					expect((await install()).shared.status).toBe("up-to-date");
+				}),
+			);
+		},
+	);
 
 	it("creates relative links from the agent folder's physical location", async () => {
 		const source = await createSource();
