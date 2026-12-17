@@ -44,6 +44,9 @@
 		"prepack": "cp ../../LICENSE LICENSE",
 		"postpack": "rm -f LICENSE"
 	},
+	"dependencies": {
+		"@crustjs/utils": "workspace:^"
+	},
 	"peerDependencies": {
 		"@opentui/core": "^0.9.0",
 		"typescript": ">=5.9.0"

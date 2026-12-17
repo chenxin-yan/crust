@@ -277,6 +277,8 @@ One Extension per app can control how action and Context output renders by retur
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
+Return `interactive: false` on a renderer to disable questions for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, not in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns false. Nested terminal scopes cannot lift that restriction. Omitting the field leaves the normal terminal checks in place.
+
 A renderer can intercept stdout/stderr chunks (`text`, `diag`), validated action results (`result`), async generator streams (`stream`, `event`), and `execute()` errors or cleanup failures (`error`, `cleanup`). An Extension's own `ctx.stdout` / `ctx.stderr` bypass the renderer, omitted members fall back to Core's defaults, and exit codes never change. A selected renderer's `error` outranks `onError` printers (and for routing/argv syntax errors, `select` runs after `onError` hooks with the parsed argv flags). A renderer with `result` replaces the command’s [`.print()`](/docs/api/crust#printprinter). Throwing from `result`, `stream`, or `event` fails the invocation. See [`Renderer`](/docs/api/types#renderer).
 
 ## Dependency injection

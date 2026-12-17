@@ -84,7 +84,9 @@ describe("ambient terminal IO", () => {
 		try {
 			const io = { stdout: () => {}, stderr: () => {} };
 			withAmbientTerminalIO(io, () => {
-				expect(getAmbientTerminalIO()).toBe(io);
+				withTerminalIO({ interactive: false }, () => {
+					expect(getAmbientTerminalIO()).toBe(io);
+				});
 				expect(getBuiltinModule).not.toHaveBeenCalledWith("node:stream");
 				const output = getTerminalIO()?.output;
 				expect(getBuiltinModule).toHaveBeenCalledWith("node:stream");

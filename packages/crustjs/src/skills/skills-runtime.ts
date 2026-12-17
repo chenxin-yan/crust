@@ -345,13 +345,31 @@ async function installSkills(opts: {
 		}
 	}
 
+	const nonInteractive = installAll || opts.agents !== undefined;
+	// A later overwrite question must not leave an unattended install half finished.
+	if (
+		!nonInteractive &&
+		statuses.some(([, statusMap]) =>
+			[...statusMap.values()].some(
+				({ agent, status }) =>
+					status === "conflict" &&
+					(readsSharedFolder(agent, effectiveScope) || selected.includes(agent)),
+			),
+		)
+	) {
+		const { canPrompt, NonInteractiveError } = await import("@crustjs/prompts");
+		if (!canPrompt()) {
+			throw new NonInteractiveError();
+		}
+	}
+
 	for (const [packagedSkill, statusMap] of statuses) {
 		await installSelectedAgents({
 			packagedSkill,
 			statusMap,
 			selected,
 			scope: effectiveScope,
-			nonInteractive: installAll || opts.agents !== undefined,
+			nonInteractive,
 			io,
 		});
 	}

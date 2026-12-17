@@ -184,6 +184,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 ```
 
 - Pass supplied answers as `initial`. A prompt `default` only suggests an answer for the user to accept or change. It never supplies consent.
+- `interactive: false` on `io` or an enclosing `withTerminalIO` scope rules out prompting, even with explicitly supplied terminal streams. The [JSON renderer](/docs/modules/extensions/json) uses this restriction for `--json`.
 - A prompt renders only when `canPrompt(io?)` is true: both input and output are TTYs, and `CI` is unset or false (`""`, `"0"`, `"false"`) unless input was injected via `io` or [`withTerminalIO()`](#injecting-io) (as [`runInteractive()`](/docs/modules/testing#runinteractiveapp-argv) does).
 - When `canPrompt()` is false and there is no `initial` answer, the prompt rejects with `NonInteractiveError` (`code: "NON_INTERACTIVE"`), even with a `default`.
 - Ctrl+C, Ctrl+D, or an ended/closed input stream draws a cancelled line (`✗ ...`) and rejects with a `DOMException` named `AbortError` (keys delivered before EOF, such as Return, still process first; an input error rejects immediately with that error). An aborted `signal` restores the terminal and rejects with `signal.reason` (or rejects immediately if already aborted).

@@ -249,7 +249,7 @@ async function runInvocation(
 			}),
 		};
 		const outcome = await withAmbientTerminalIO(
-			resolvedIO,
+			{ stdout: resolvedIO.stdout, stderr: resolvedIO.stderr, interactive: false },
 			async () => {
 				const prepared = prepareInvocation(app.node, app.materialize);
 				const resolved = resolveStructuredInput(prepared.rootNode, input.path, input.input);

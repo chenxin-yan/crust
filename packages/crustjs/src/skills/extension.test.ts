@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bounded-process.ts";
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined, stubAgentOverridesUnset, withCwd } from "../../tests/skills/fixtures.ts";
-import { help, renderHelp } from "../extensions/index.ts";
+import { help, json, renderHelp } from "../extensions/index.ts";
 import { execute, snapshot as snapshotApp, Crust, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { man } from "../man/index.ts";
@@ -358,6 +358,28 @@ describe("skills extension packaged directory", () => {
 		expect((await lstat(target("demo"))).isSymbolicLink()).toBe(true);
 		expect((await lstat(target("guide"))).isSymbolicLink()).toBe(true);
 		expect(await readFile(join(target("demo"), "content.md"), "utf8")).toBe("demo\n");
+	});
+
+	it("refuses an unanswered overwrite before linking any selected skill under --json", async () => {
+		await writeSource("demo");
+		await writeSource("guide");
+		await mkdir(target("guide"), { recursive: true });
+		const terminal = createPromptIO();
+		terminal.keys("y", "enter");
+		const result = await withCwd(tempRoot, () =>
+			withTerminalIO(terminal.io, () =>
+				captureExecute(createApp().extend(json()), [
+					"skills",
+					"install",
+					"--skill=demo",
+					"--skill=guide",
+					"--json",
+				]),
+			),
+		);
+		expect(result.exitCode).toBe(1);
+		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
+		expect((await lstat(target("guide"))).isDirectory()).toBe(true);
 	});
 
 	it("does not install preselected skills without a terminal", async () => {

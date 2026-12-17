@@ -19,6 +19,8 @@ export interface TerminalOutput {
 
 /** Input and output streams available to terminal libraries. */
 export interface TerminalIO {
+	/** Deny prompts in this scope, even with explicitly supplied terminal streams. */
+	readonly interactive?: false | undefined;
 	readonly input?: TerminalInput | undefined;
 	readonly output?: TerminalOutput | undefined;
 	/** Cancels terminal interactions (prompts, spinners, child processes) when aborted. */
@@ -296,7 +298,7 @@ export const processStderr: TerminalOutput = {
 };
 
 /** Line-oriented output callbacks ambiently supplied by Core invocations. */
-export interface AmbientTerminalIO {
+export interface AmbientTerminalIO extends Pick<TerminalIO, "interactive"> {
 	stdout: (text: string) => void;
 	stderr: (text: string) => void;
 }
@@ -330,14 +332,24 @@ function ambientCallbacks(): WeakMap<TerminalOutput | TerminalIO, AmbientTermina
 /** Run a function with terminal streams available in its async scope. */
 export function withTerminalIO<T>(io: TerminalIO, fn: () => T): T {
 	const current = storage().getStore();
-	return storage().run(
-		{
-			input: io.input ?? current?.input,
-			output: io.output ?? current?.output,
-			signal: io.signal ?? current?.signal,
+	const output = io.output;
+	const scope: TerminalIO = {
+		// A renderer may not have been selected yet. Its restriction is live and applies to nested scopes.
+		get interactive() {
+			return current?.interactive ?? io.interactive;
 		},
-		fn,
-	);
+		input: io.input ?? current?.input,
+		get output() {
+			return output ?? current?.output;
+		},
+		signal: io.signal ?? current?.signal,
+	};
+	// Inherit the bridge without forcing its lazy stream into existence.
+	const bridge = !output && current && globals[AMBIENT_CALLBACKS_KEY]?.get(current);
+	if (bridge) {
+		ambientCallbacks().set(scope, bridge);
+	}
+	return storage().run(scope, fn);
 }
 
 /**
@@ -406,7 +418,11 @@ export function withAmbientTerminalIO<T>(
 	// Replace an enclosing invocation's bridge, but preserve explicitly supplied terminal streams.
 	// A scope registered itself is a bridge not yet made: reading its `output` would make it.
 	const inherited = current && !callbacks.has(current) ? current.output : undefined;
-	const scope = { input: current?.input, signal: signal ?? current?.signal };
+	const scope = {
+		input: current?.input,
+		signal: signal ?? current?.signal,
+		interactive: current?.interactive ?? io.interactive,
+	};
 	if (inherited && !callbacks.has(inherited)) {
 		return storage().run({ ...scope, output: inherited }, fn);
 	}

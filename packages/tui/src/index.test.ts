@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { PassThrough, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import { withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TuiObservation, TuiOutcome, TuiScenario } from "../tests/fixtures/run-tui.ts";
@@ -82,6 +83,17 @@ describe("runTui", () => {
 			),
 		).rejects.toBeInstanceOf(NonInteractiveError);
 		expect(mounted).toBe(false);
+	});
+
+	it("respects a non-interactive scope even with explicit TTY streams", async () => {
+		const stdin = asReadStream(Object.assign(new PassThrough(), { isTTY: true }));
+		const stdout = Object.assign(new PassThrough(), { isTTY: true });
+		await expect(
+			withTerminalIO({ interactive: false }, () =>
+				runTui((renderer) => renderer.destroy(), { stdin, stdout: asWriteStream(stdout) }),
+			),
+		).rejects.toBeInstanceOf(NonInteractiveError);
+		expect(stdout.readableLength).toBe(0);
 	});
 
 	it("destroys the renderer and rethrows when mounting fails", () => {

@@ -48,7 +48,7 @@ const line = (type: "event" | "result", data: string): string =>
 	`{"type":"${type}","data":${data}}`;
 
 /**
- * Adds `--json`: JSON results on stdout, diagnostics and errors on stderr.
+ * Adds `--json`: no prompts, JSON results on stdout, diagnostics and errors on stderr.
  * Generator actions stream NDJSON events and a final result or error unless cancelled.
  * Explicit action and Context writes go to stderr as they arrive.
  *
@@ -86,6 +86,7 @@ export const json: ExtensionFactory<[], NoKeys, [], { global: typeof jsonFlags }
 						lineEnded = true;
 					};
 					return {
+						interactive: false,
 						text: diagnostic,
 						diag: diagnostic,
 						stream() {

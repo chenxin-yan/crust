@@ -1,8 +1,9 @@
+import { getTerminalIO } from "@crustjs/utils/terminal";
 import type { CliRenderer, CliRendererConfig, KeyEvent } from "@opentui/core";
 
 export type { CliRenderer, CliRendererConfig };
 
-/** Thrown when stdin/stdout is not a TTY. Match with `error.name === "NonInteractiveError"` (same convention as `@crustjs/prompts`). */
+/** Thrown when interaction is disabled or stdin/stdout is not a TTY. Match with `error.name === "NonInteractiveError"` (same convention as `@crustjs/prompts`). */
 export class NonInteractiveError extends Error {
 	override readonly name = "NonInteractiveError";
 	/** Printed by `json()` and MCP, as for `@crustjs/prompts`' `NonInteractiveError`. */
@@ -44,12 +45,15 @@ function isCtrlC(event: KeyEvent): boolean {
 /**
  * Run a full-screen OpenTUI app and resolve once its renderer is destroyed and the terminal is restored.
  *
- * Throws {@link NonInteractiveError} unless stdin and stdout are TTYs. Defaults to the alternate
- * screen, a disabled console, and `exitOnCtrlC: true`; explicit `config` values win. A `mount`
- * error destroys the renderer and is rethrown; an output failure rejects with its error; Ctrl+C
+ * Throws {@link NonInteractiveError} if interaction is disabled or either stream is not a TTY.
+ * Defaults to the alternate screen, a disabled console, and `exitOnCtrlC: true`; explicit `config`
+ * values win. A `mount` error destroys the renderer and is rethrown; an output failure rejects with its error; Ctrl+C
  * cancellation rejects with an `AbortError`, and an aborted `signal` with its reason.
  */
 export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promise<void> {
+	if (getTerminalIO()?.interactive === false) {
+		throw new NonInteractiveError("TUI interaction is disabled for this invocation.");
+	}
 	const { signal, ...config } = options;
 	// oxlint-disable-next-line crust/no-process-is-tty -- the renderer started below reads these streams.
 	if (!(config.stdin ?? process.stdin).isTTY || !(config.stdout ?? process.stdout).isTTY) {
