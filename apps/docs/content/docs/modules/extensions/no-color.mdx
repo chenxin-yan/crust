@@ -1,6 +1,6 @@
 ---
 title: No Color
-description: Control terminal color with a recursive Extension flag.
+description: Control terminal color with a global Extension flag.
 ---
 
 ## Usage
@@ -14,14 +14,14 @@ $ my-cli --no-color
 FORCE_COLOR=unset NO_COLOR=1
 ```
 
-`noColor()` adds a recursive boolean `color` flag with no default, declared `negatable`, so it accepts both `--color` and `--no-color`. Help lists `--color`, and its description names `--no-color`.
+`noColor()` adds a global boolean `color` flag with no default, declared `negatable`, so it accepts both `--color` and `--no-color`. Help lists `--color`, and its description names `--no-color`.
 
 ## Behavior
 
 ```sh
 my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
 my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
-my-cli deploy --no-color # the flag is recursive
+my-cli deploy --no-color # the flag is global
 ```
 
 - The previous values are restored after the command finishes. Child processes started meanwhile inherit the new values.

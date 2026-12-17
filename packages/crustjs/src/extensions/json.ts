@@ -54,65 +54,66 @@ const line = (type: "event" | "result", data: string): string =>
  *
  * @see https://crustjs.com/docs/modules/extensions/json
  */
-export const json: ExtensionFactory<[], NoKeys, [], typeof jsonFlags> = /* @__PURE__ */ (() =>
-	defineExtension("crust:json").factory((extension) =>
-		extension
-			.flags(jsonFlags)
-			.sections(() => [
-				{
-					command: [],
-					title: "JSON output",
-					body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Explicit action and Context output goes to stderr.",
-				},
-			])
-			.renderer((ctx) => {
-				if (ctx.flags.json !== true) {
-					return undefined;
-				}
-				// Set by Core's `stream()` before a generator action's first event. Once the final
-				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
-				let streaming = false;
-				let ended = false;
-				let lineEnded = true;
-				const diagnostic = (chunk: string | Uint8Array) => {
-					if (chunk.length) {
-						lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
-						ctx.stderr.write(chunk);
+export const json: ExtensionFactory<[], NoKeys, [], { global: typeof jsonFlags }> =
+	/* @__PURE__ */ (() =>
+		defineExtension("crust:json").factory((extension) =>
+			extension
+				.globalFlags(jsonFlags)
+				.sections(() => [
+					{
+						command: [],
+						title: "JSON output",
+						body: "--json prints the command's result as JSON on stdout (NDJSON for streaming commands). Explicit action and Context output goes to stderr.",
+					},
+				])
+				.renderer((ctx) => {
+					if (ctx.flags.json !== true) {
+						return undefined;
 					}
-				};
-				const writeRecord = (data: unknown) => {
-					ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
-					lineEnded = true;
-				};
-				return {
-					text: diagnostic,
-					diag: diagnostic,
-					stream() {
-						streaming = true;
-					},
-					event: (value) => ctx.stdout(line("event", serialize(value, "an event"))),
-					result(value) {
-						if (value === undefined) {
-							// The stream still ends with one result line; an `undefined` result has no `data`.
-							if (streaming) {
-								ctx.stdout('{"type":"result"}');
+					// Set by Core's `stream()` before a generator action's first event. Once the final
+					// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
+					let streaming = false;
+					let ended = false;
+					let lineEnded = true;
+					const diagnostic = (chunk: string | Uint8Array) => {
+						if (chunk.length) {
+							lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
+							ctx.stderr.write(chunk);
+						}
+					};
+					const writeRecord = (data: unknown) => {
+						ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
+						lineEnded = true;
+					};
+					return {
+						text: diagnostic,
+						diag: diagnostic,
+						stream() {
+							streaming = true;
+						},
+						event: (value) => ctx.stdout(line("event", serialize(value, "an event"))),
+						result(value) {
+							if (value === undefined) {
+								// The stream still ends with one result line; an `undefined` result has no `data`.
+								if (streaming) {
+									ctx.stdout('{"type":"result"}');
+								}
+							} else {
+								const data = serialize(value, "the command result");
+								ctx.stdout(streaming ? line("result", data) : data);
 							}
-						} else {
-							const data = serialize(value, "the command result");
-							ctx.stdout(streaming ? line("result", data) : data);
-						}
-						ended = streaming;
-					},
-					error(error) {
-						const data = errorData(error);
-						if (streaming && !ended) {
-							ctx.stdout(JSON.stringify({ type: "error", error: data }));
-						} else {
-							writeRecord(data);
-						}
-					},
-					// Always stderr, even while streaming, so stdout keeps exactly one final line.
-					cleanup: (error) => writeRecord({ type: "cleanup", error: errorData(error) }),
-				};
-			}),
-	))();
+							ended = streaming;
+						},
+						error(error) {
+							const data = errorData(error);
+							if (streaming && !ended) {
+								ctx.stdout(JSON.stringify({ type: "error", error: data }));
+							} else {
+								writeRecord(data);
+							}
+						},
+						// Always stderr, even while streaming, so stdout keeps exactly one final line.
+						cleanup: (error) => writeRecord({ type: "cleanup", error: errorData(error) }),
+					};
+				}),
+		))();

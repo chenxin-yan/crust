@@ -109,7 +109,7 @@ Crust waits for setup to settle before cleanup, so ignoring cancellation can del
 
 ## Flags owned by a Context
 
-When a flag configures the dependency rather than a particular command, declare it with the Context's `.flags()`:
+To reuse a flag definition across commands, pass the same record or `defineFlag()` value to each command's `.flags()`. When a flag configures a shared dependency, declare it on the Context instead. Its `.setup()` callback defines the value consumers receive:
 
 <include lang="ts" meta='title="app.ts" twoslash'>
   ../../../examples/guide/contexts-flags.ts

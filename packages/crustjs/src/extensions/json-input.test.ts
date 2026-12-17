@@ -273,7 +273,7 @@ describe("jsonInput", () => {
 	it("binds before every preRun, including one registered before jsonInput()", async () => {
 		const seen: Array<unknown> = [];
 		const check = defineExtension("check").preRun(
-			({ flags }) => void seen.push("region" in flags ? flags.region : undefined),
+			({ input }) => void seen.push(input.flags.region),
 		);
 		const app = new Crust("app")
 			.extend(check, jsonInput())

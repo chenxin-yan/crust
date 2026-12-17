@@ -388,243 +388,243 @@ function _typecheckProvidesUsesAndExtendsSixtyContextsInOneCall() {
 
 // 45+ Extensions in one `.extend()` call must not hit TS2589 (excessively deep instantiation)
 const e0 = defineExtension("e0")
-	.flags({ f0: { type: "boolean" } })
+	.globalFlags({ f0: { type: "boolean" } })
 	.provide(p0())
 	.add(defineCommand("ec0", (command) => command.flags({ x: { type: "string" } })));
 const e1 = defineExtension("e1")
-	.flags({ f1: { type: "boolean" } })
+	.globalFlags({ f1: { type: "boolean" } })
 	.provide(p1())
 	.add(defineCommand("ec1", (command) => command.flags({ x: { type: "string" } })));
 const e2 = defineExtension("e2")
-	.flags({ f2: { type: "boolean" } })
+	.globalFlags({ f2: { type: "boolean" } })
 	.provide(p2())
 	.add(defineCommand("ec2", (command) => command.flags({ x: { type: "string" } })));
 const e3 = defineExtension("e3")
-	.flags({ f3: { type: "boolean" } })
+	.globalFlags({ f3: { type: "boolean" } })
 	.provide(p3())
 	.add(defineCommand("ec3", (command) => command.flags({ x: { type: "string" } })));
 const e4 = defineExtension("e4")
-	.flags({ f4: { type: "boolean" } })
+	.globalFlags({ f4: { type: "boolean" } })
 	.provide(p4())
 	.add(defineCommand("ec4", (command) => command.flags({ x: { type: "string" } })));
 const e5 = defineExtension("e5")
-	.flags({ f5: { type: "boolean" } })
+	.globalFlags({ f5: { type: "boolean" } })
 	.provide(p5())
 	.add(defineCommand("ec5", (command) => command.flags({ x: { type: "string" } })));
 const e6 = defineExtension("e6")
-	.flags({ f6: { type: "boolean" } })
+	.globalFlags({ f6: { type: "boolean" } })
 	.provide(p6())
 	.add(defineCommand("ec6", (command) => command.flags({ x: { type: "string" } })));
 const e7 = defineExtension("e7")
-	.flags({ f7: { type: "boolean" } })
+	.globalFlags({ f7: { type: "boolean" } })
 	.provide(p7())
 	.add(defineCommand("ec7", (command) => command.flags({ x: { type: "string" } })));
 const e8 = defineExtension("e8")
-	.flags({ f8: { type: "boolean" } })
+	.globalFlags({ f8: { type: "boolean" } })
 	.provide(p8())
 	.add(defineCommand("ec8", (command) => command.flags({ x: { type: "string" } })));
 const e9 = defineExtension("e9")
-	.flags({ f9: { type: "boolean" } })
+	.globalFlags({ f9: { type: "boolean" } })
 	.provide(p9())
 	.add(defineCommand("ec9", (command) => command.flags({ x: { type: "string" } })));
 const e10 = defineExtension("e10")
-	.flags({ f10: { type: "boolean" } })
+	.globalFlags({ f10: { type: "boolean" } })
 	.provide(p10())
 	.add(defineCommand("ec10", (command) => command.flags({ x: { type: "string" } })));
 const e11 = defineExtension("e11")
-	.flags({ f11: { type: "boolean" } })
+	.globalFlags({ f11: { type: "boolean" } })
 	.provide(p11())
 	.add(defineCommand("ec11", (command) => command.flags({ x: { type: "string" } })));
 const e12 = defineExtension("e12")
-	.flags({ f12: { type: "boolean" } })
+	.globalFlags({ f12: { type: "boolean" } })
 	.provide(p12())
 	.add(defineCommand("ec12", (command) => command.flags({ x: { type: "string" } })));
 const e13 = defineExtension("e13")
-	.flags({ f13: { type: "boolean" } })
+	.globalFlags({ f13: { type: "boolean" } })
 	.provide(p13())
 	.add(defineCommand("ec13", (command) => command.flags({ x: { type: "string" } })));
 const e14 = defineExtension("e14")
-	.flags({ f14: { type: "boolean" } })
+	.globalFlags({ f14: { type: "boolean" } })
 	.provide(p14())
 	.add(defineCommand("ec14", (command) => command.flags({ x: { type: "string" } })));
 const e15 = defineExtension("e15")
-	.flags({ f15: { type: "boolean" } })
+	.globalFlags({ f15: { type: "boolean" } })
 	.provide(p15())
 	.add(defineCommand("ec15", (command) => command.flags({ x: { type: "string" } })));
 const e16 = defineExtension("e16")
-	.flags({ f16: { type: "boolean" } })
+	.globalFlags({ f16: { type: "boolean" } })
 	.provide(p16())
 	.add(defineCommand("ec16", (command) => command.flags({ x: { type: "string" } })));
 const e17 = defineExtension("e17")
-	.flags({ f17: { type: "boolean" } })
+	.globalFlags({ f17: { type: "boolean" } })
 	.provide(p17())
 	.add(defineCommand("ec17", (command) => command.flags({ x: { type: "string" } })));
 const e18 = defineExtension("e18")
-	.flags({ f18: { type: "boolean" } })
+	.globalFlags({ f18: { type: "boolean" } })
 	.provide(p18())
 	.add(defineCommand("ec18", (command) => command.flags({ x: { type: "string" } })));
 const e19 = defineExtension("e19")
-	.flags({ f19: { type: "boolean" } })
+	.globalFlags({ f19: { type: "boolean" } })
 	.provide(p19())
 	.add(defineCommand("ec19", (command) => command.flags({ x: { type: "string" } })));
 const e20 = defineExtension("e20")
-	.flags({ f20: { type: "boolean" } })
+	.globalFlags({ f20: { type: "boolean" } })
 	.provide(p20())
 	.add(defineCommand("ec20", (command) => command.flags({ x: { type: "string" } })));
 const e21 = defineExtension("e21")
-	.flags({ f21: { type: "boolean" } })
+	.globalFlags({ f21: { type: "boolean" } })
 	.provide(p21())
 	.add(defineCommand("ec21", (command) => command.flags({ x: { type: "string" } })));
 const e22 = defineExtension("e22")
-	.flags({ f22: { type: "boolean" } })
+	.globalFlags({ f22: { type: "boolean" } })
 	.provide(p22())
 	.add(defineCommand("ec22", (command) => command.flags({ x: { type: "string" } })));
 const e23 = defineExtension("e23")
-	.flags({ f23: { type: "boolean" } })
+	.globalFlags({ f23: { type: "boolean" } })
 	.provide(p23())
 	.add(defineCommand("ec23", (command) => command.flags({ x: { type: "string" } })));
 const e24 = defineExtension("e24")
-	.flags({ f24: { type: "boolean" } })
+	.globalFlags({ f24: { type: "boolean" } })
 	.provide(p24())
 	.add(defineCommand("ec24", (command) => command.flags({ x: { type: "string" } })));
 const e25 = defineExtension("e25")
-	.flags({ f25: { type: "boolean" } })
+	.globalFlags({ f25: { type: "boolean" } })
 	.provide(p25())
 	.add(defineCommand("ec25", (command) => command.flags({ x: { type: "string" } })));
 const e26 = defineExtension("e26")
-	.flags({ f26: { type: "boolean" } })
+	.globalFlags({ f26: { type: "boolean" } })
 	.provide(p26())
 	.add(defineCommand("ec26", (command) => command.flags({ x: { type: "string" } })));
 const e27 = defineExtension("e27")
-	.flags({ f27: { type: "boolean" } })
+	.globalFlags({ f27: { type: "boolean" } })
 	.provide(p27())
 	.add(defineCommand("ec27", (command) => command.flags({ x: { type: "string" } })));
 const e28 = defineExtension("e28")
-	.flags({ f28: { type: "boolean" } })
+	.globalFlags({ f28: { type: "boolean" } })
 	.provide(p28())
 	.add(defineCommand("ec28", (command) => command.flags({ x: { type: "string" } })));
 const e29 = defineExtension("e29")
-	.flags({ f29: { type: "boolean" } })
+	.globalFlags({ f29: { type: "boolean" } })
 	.provide(p29())
 	.add(defineCommand("ec29", (command) => command.flags({ x: { type: "string" } })));
 const e30 = defineExtension("e30")
-	.flags({ f30: { type: "boolean" } })
+	.globalFlags({ f30: { type: "boolean" } })
 	.provide(p30())
 	.add(defineCommand("ec30", (command) => command.flags({ x: { type: "string" } })));
 const e31 = defineExtension("e31")
-	.flags({ f31: { type: "boolean" } })
+	.globalFlags({ f31: { type: "boolean" } })
 	.provide(p31())
 	.add(defineCommand("ec31", (command) => command.flags({ x: { type: "string" } })));
 const e32 = defineExtension("e32")
-	.flags({ f32: { type: "boolean" } })
+	.globalFlags({ f32: { type: "boolean" } })
 	.provide(p32())
 	.add(defineCommand("ec32", (command) => command.flags({ x: { type: "string" } })));
 const e33 = defineExtension("e33")
-	.flags({ f33: { type: "boolean" } })
+	.globalFlags({ f33: { type: "boolean" } })
 	.provide(p33())
 	.add(defineCommand("ec33", (command) => command.flags({ x: { type: "string" } })));
 const e34 = defineExtension("e34")
-	.flags({ f34: { type: "boolean" } })
+	.globalFlags({ f34: { type: "boolean" } })
 	.provide(p34())
 	.add(defineCommand("ec34", (command) => command.flags({ x: { type: "string" } })));
 const e35 = defineExtension("e35")
-	.flags({ f35: { type: "boolean" } })
+	.globalFlags({ f35: { type: "boolean" } })
 	.provide(p35())
 	.add(defineCommand("ec35", (command) => command.flags({ x: { type: "string" } })));
 const e36 = defineExtension("e36")
-	.flags({ f36: { type: "boolean" } })
+	.globalFlags({ f36: { type: "boolean" } })
 	.provide(p36())
 	.add(defineCommand("ec36", (command) => command.flags({ x: { type: "string" } })));
 const e37 = defineExtension("e37")
-	.flags({ f37: { type: "boolean" } })
+	.globalFlags({ f37: { type: "boolean" } })
 	.provide(p37())
 	.add(defineCommand("ec37", (command) => command.flags({ x: { type: "string" } })));
 const e38 = defineExtension("e38")
-	.flags({ f38: { type: "boolean" } })
+	.globalFlags({ f38: { type: "boolean" } })
 	.provide(p38())
 	.add(defineCommand("ec38", (command) => command.flags({ x: { type: "string" } })));
 const e39 = defineExtension("e39")
-	.flags({ f39: { type: "boolean" } })
+	.globalFlags({ f39: { type: "boolean" } })
 	.provide(p39())
 	.add(defineCommand("ec39", (command) => command.flags({ x: { type: "string" } })));
 const e40 = defineExtension("e40")
-	.flags({ f40: { type: "boolean" } })
+	.globalFlags({ f40: { type: "boolean" } })
 	.provide(p40())
 	.add(defineCommand("ec40", (command) => command.flags({ x: { type: "string" } })));
 const e41 = defineExtension("e41")
-	.flags({ f41: { type: "boolean" } })
+	.globalFlags({ f41: { type: "boolean" } })
 	.provide(p41())
 	.add(defineCommand("ec41", (command) => command.flags({ x: { type: "string" } })));
 const e42 = defineExtension("e42")
-	.flags({ f42: { type: "boolean" } })
+	.globalFlags({ f42: { type: "boolean" } })
 	.provide(p42())
 	.add(defineCommand("ec42", (command) => command.flags({ x: { type: "string" } })));
 const e43 = defineExtension("e43")
-	.flags({ f43: { type: "boolean" } })
+	.globalFlags({ f43: { type: "boolean" } })
 	.provide(p43())
 	.add(defineCommand("ec43", (command) => command.flags({ x: { type: "string" } })));
 const e44 = defineExtension("e44")
-	.flags({ f44: { type: "boolean" } })
+	.globalFlags({ f44: { type: "boolean" } })
 	.provide(p44())
 	.add(defineCommand("ec44", (command) => command.flags({ x: { type: "string" } })));
 const e45 = defineExtension("e45")
-	.flags({ f45: { type: "boolean" } })
+	.globalFlags({ f45: { type: "boolean" } })
 	.provide(p45())
 	.add(defineCommand("ec45", (command) => command.flags({ x: { type: "string" } })));
 const e46 = defineExtension("e46")
-	.flags({ f46: { type: "boolean" } })
+	.globalFlags({ f46: { type: "boolean" } })
 	.provide(p46())
 	.add(defineCommand("ec46", (command) => command.flags({ x: { type: "string" } })));
 const e47 = defineExtension("e47")
-	.flags({ f47: { type: "boolean" } })
+	.globalFlags({ f47: { type: "boolean" } })
 	.provide(p47())
 	.add(defineCommand("ec47", (command) => command.flags({ x: { type: "string" } })));
 const e48 = defineExtension("e48")
-	.flags({ f48: { type: "boolean" } })
+	.globalFlags({ f48: { type: "boolean" } })
 	.provide(p48())
 	.add(defineCommand("ec48", (command) => command.flags({ x: { type: "string" } })));
 const e49 = defineExtension("e49")
-	.flags({ f49: { type: "boolean" } })
+	.globalFlags({ f49: { type: "boolean" } })
 	.provide(p49())
 	.add(defineCommand("ec49", (command) => command.flags({ x: { type: "string" } })));
 const e50 = defineExtension("e50")
-	.flags({ f50: { type: "boolean" } })
+	.globalFlags({ f50: { type: "boolean" } })
 	.provide(p50())
 	.add(defineCommand("ec50", (command) => command.flags({ x: { type: "string" } })));
 const e51 = defineExtension("e51")
-	.flags({ f51: { type: "boolean" } })
+	.globalFlags({ f51: { type: "boolean" } })
 	.provide(p51())
 	.add(defineCommand("ec51", (command) => command.flags({ x: { type: "string" } })));
 const e52 = defineExtension("e52")
-	.flags({ f52: { type: "boolean" } })
+	.globalFlags({ f52: { type: "boolean" } })
 	.provide(p52())
 	.add(defineCommand("ec52", (command) => command.flags({ x: { type: "string" } })));
 const e53 = defineExtension("e53")
-	.flags({ f53: { type: "boolean" } })
+	.globalFlags({ f53: { type: "boolean" } })
 	.provide(p53())
 	.add(defineCommand("ec53", (command) => command.flags({ x: { type: "string" } })));
 const e54 = defineExtension("e54")
-	.flags({ f54: { type: "boolean" } })
+	.globalFlags({ f54: { type: "boolean" } })
 	.provide(p54())
 	.add(defineCommand("ec54", (command) => command.flags({ x: { type: "string" } })));
 const e55 = defineExtension("e55")
-	.flags({ f55: { type: "boolean" } })
+	.globalFlags({ f55: { type: "boolean" } })
 	.provide(p55())
 	.add(defineCommand("ec55", (command) => command.flags({ x: { type: "string" } })));
 const e56 = defineExtension("e56")
-	.flags({ f56: { type: "boolean" } })
+	.globalFlags({ f56: { type: "boolean" } })
 	.provide(p56())
 	.add(defineCommand("ec56", (command) => command.flags({ x: { type: "string" } })));
 const e57 = defineExtension("e57")
-	.flags({ f57: { type: "boolean" } })
+	.globalFlags({ f57: { type: "boolean" } })
 	.provide(p57())
 	.add(defineCommand("ec57", (command) => command.flags({ x: { type: "string" } })));
 const e58 = defineExtension("e58")
-	.flags({ f58: { type: "boolean" } })
+	.globalFlags({ f58: { type: "boolean" } })
 	.provide(p58())
 	.add(defineCommand("ec58", (command) => command.flags({ x: { type: "string" } })));
 const e59 = defineExtension("e59")
-	.flags({ f59: { type: "boolean" } })
+	.globalFlags({ f59: { type: "boolean" } })
 	.provide(p59())
 	.add(defineCommand("ec59", (command) => command.flags({ x: { type: "string" } })));
 function _typecheckExtendsSixtyExtensionsInOneCall() {
@@ -789,7 +789,7 @@ function _typecheckChainedFlagExtensions() {
 	const last = run(app, ["ec59"]);
 	type _last = Expect<Equal<typeof last, Promise<RunOutcome<void>>>>;
 	type Tree = (typeof app)["_types"]["tree"];
-	// The first command still inherits the last Extension's recursive flag.
+	// The first command still inherits the last Extension's global flag.
 	type _inherited = Expect<Equal<"f59" extends keyof Tree["ec0"]["flags"] ? true : false, true>>;
 	app.action(({ ctx, flags }) => {
 		type _lastContext = Expect<Equal<Awaited<typeof ctx.p59>, number>>;
@@ -1474,22 +1474,22 @@ function _typecheckMixedLiteralAndDynamicAdd() {
 	type _first = Expect<Equal<typeof first, Promise<RunOutcome<0>>>>;
 }
 
-// A runtime-only Extension command name opens the tree; recursive Extension flags still apply to it.
+// A runtime-only Extension command name opens the tree; global Extension flags still apply to it.
 function _typecheckRecursiveFlagsReachAnOpenTree(name: string) {
 	const open = defineExtension("open-recursive")
-		.flags({ r: { type: "boolean" } })
+		.globalFlags({ r: { type: "boolean" } })
 		.add(defineCommand(name, (command) => command));
 	const app = new Crust("open-recursive")
 		.add(defineCommand("known", (command) => command))
 		.extend(open);
-	// @ts-expect-error -- the recursive Extension flag is a boolean on every command
+	// @ts-expect-error -- the global Extension flag is a boolean on every command
 	void run(app, ["anything"], { flags: { r: "notbool" } });
 	void run(app, ["anything"], { flags: { r: true } });
 }
 
 // Recursive flags registered before an opening `.extend()` still reach the opened tree.
 function _typecheckEarlierRecursiveFlagsReachALaterOpenTree(name: string) {
-	const trace = defineExtension("earlier-trace").flags({
+	const trace = defineExtension("earlier-trace").globalFlags({
 		trace: { type: "boolean" },
 	});
 	const tools = defineExtension("earlier-tools").add(
@@ -1500,7 +1500,7 @@ function _typecheckEarlierRecursiveFlagsReachALaterOpenTree(name: string) {
 		.add(defineCommand("known", (command) => command.action(() => 42 as const)))
 		.extend(tools, trace)
 		.extend(runtimeName);
-	// @ts-expect-error -- the earlier recursive flag is a boolean on the known Extension command
+	// @ts-expect-error -- the earlier global flag is a boolean on the known Extension command
 	void run(app, ["tool"], { flags: { trace: "x" } });
 	// @ts-expect-error -- and on any runtime-only path
 	void run(app, ["whatever"], { flags: { trace: "x" } });

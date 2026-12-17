@@ -700,6 +700,7 @@ function unavailableContext(): ErasedContextBag {
 export const contextRuntime: ContextRuntime = {
 	createResolver: createFullContextResolver,
 	validateAvailability: validateContextAvailability,
+	declaredContextFactories,
 	demandedFactories,
 	installFlags(node, demands) {
 		installContextFlags(node, demandedFactories(demands));

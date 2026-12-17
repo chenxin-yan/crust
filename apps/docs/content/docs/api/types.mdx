@@ -9,7 +9,7 @@ Every type on this page is a type export of `crustjs`. Tables are generated from
 
 Declared in [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/types.ts).
 
-A property a definition doesn't have, such as a misspelled `requried`, is a compile error (`FIX_UNKNOWN_PROPERTY`) wherever a definition is written: `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, and a command's config. Any unknown property with a defined value that gets past TypeScript fails at runtime (from source and in `crust build`) with `DEFINITION` (`unowned-key`) unless an installed Extension owns the key.
+A property a definition doesn't have, such as a misspelled `requried`, is a compile error (`FIX_UNKNOWN_PROPERTY`) wherever a definition is written: `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, an Extension's `.globalFlags()`, and a command's config. Any unknown property with a defined value that gets past TypeScript fails at runtime (from source and in `crust build`) with `DEFINITION` (`unowned-key`) unless an installed Extension owns the key.
 
 ### `ValueType`
 
@@ -97,7 +97,7 @@ A boolean flag takes no value: `--color=false` is a `PARSE` error. `--no-<name>`
 
 `delimiter` splits string argv occurrences and the environment text alike. It requires `multiple: true` and drops empty segments: `--tags ""` is `[]`, unless the flag is required, while a variable with no segment left is unset. Boolean argv switches are never split.
 
-`hidden: true` parses the flag as usual but leaves it out of help, man pages, completion, generated skills, search, and command input schemas. `deprecated: "message"` prints `Warning: flag "--name" is deprecated. message` on stderr once when the command line gives the flag, and help appends `[deprecated: message]`; command input schemas mark it `deprecated: true`. `requires: ["json"]` names flags of the same record the flag needs when given; another name is a compile error. See [Hidden and deprecated flags](/docs/guide/arguments-and-flags#hidden-and-deprecated-flags).
+`hidden: true` parses the flag as usual but leaves it out of help, man pages, completion, generated skills, search, and command input schemas. `deprecated: "message"` prints `Warning: flag "--name" is deprecated. message` on stderr once when the command line gives the flag, and help appends `[deprecated: message]`; command input schemas mark it `deprecated: true`. `requires: ["json"]` names flags in the same record that must be present when the flag is given. A root-only Extension flag can also name a global flag declared earlier on the same Extension. Other names are a compile error. See [Hidden and deprecated flags](/docs/guide/arguments-and-flags#hidden-and-deprecated-flags).
 
 `type: "exclusive"` declares mutually exclusive flags as one entry: `flags` holds the members, single-value core flags with their own spellings but no `default`, `required`, `negatable`, or `requires`, and `required: true` makes one member mandatory. The entry has no other keys. Its value is `{ flag, value }` for the member given (`{ flag }` for a boolean member), or `undefined`, and typed `run()` input takes the same shape. See [One of several flags](/docs/guide/arguments-and-flags#one-of-several-flags).
 
@@ -388,7 +388,7 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
 
 `defineExtension(id)` starts an immutable fluent definition; `defineExtension<MetaKeys>(id)` also [requires root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
-- Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume; every command parses the flags they own. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`, and their flags are parsed only by the root, its inline children, and commands that `.use()` them. `.flags()` owns flags. `.add()` contributes `defineCommand()` definitions at the root.
+- Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume; every command parses the flags they own. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`, and their flags are parsed only by the root, its inline children, and commands that `.use()` them. `.flags(record)` owns root-only flags and `.globalFlags(record)` owns flags on every command. Both accept ordinary `FlagDef` records. A spelling cannot occur in both scopes. `.add()` contributes `defineCommand()` definitions at the root.
 - Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
 - Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
@@ -412,15 +412,29 @@ A frozen handle created only by `defineExtension()`. Spreading or copying it doe
 
 `keyof RootCommandMeta`: the keys `defineExtension<MetaKeys>(id)` accepts as its first type argument. TypeScript infers the literal id unless you specify `MetaKeys`. To keep [duplicate id checks](/docs/api/crust#extendextensions) at compile time, supply both type arguments: `defineExtension<"version", "acme:preview">("acme:preview")`. Required keys become non-optional in the root snapshots passed to hooks, `build`, and `sections`, and `.extend()` checks at compile time that the root supplies them. See [required root metadata](/docs/guide/extensions#required-root-metadata).
 
-### `ExtensionFlagDef` and `ExtensionFlagsDef`
+### `ExtensionFlagsDef`
 
-A `FlagDef` plus `recursive?: boolean`. `recursive` defaults to `true`; `false` contributes the flag only to the root. `ExtensionFlagsDef` is `Record<string, ExtensionFlagDef>`, the record an Extension's `.flags()` takes, the third type argument of `Extension`, and the fourth type argument of `ExtensionFactory`.
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionFlagsDef"
+/>
+
+The flag contributions in the third type argument of `Extension` and the fourth of `ExtensionFactory`. For `.flags(rootFlags).globalFlags(sharedFlags)`, use `{ local: typeof rootFlags; global: typeof sharedFlags }`. Omit a scope with no declarations. The builder infers both records.
 
 ### `InferExtensionFlags<F>`
 
-The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and a non-recursive flag can be absent on descendants.
+The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and local flags are absent on descendants even when defaulted.
 
-Dynamic or conditional records do not claim typed ownership of hook values. An optional definition likewise exposes `ParsedFlagValue`: when it is absent, another Extension may own the same name with a different value type.
+A root-only numeric flag retains `number | undefined` in hooks. On a descendant, the key is absent even if that command declares its own flag of the same name. Optional, dynamic, and conditional declarations with uncertain ownership still expose `ParsedFlagValue` at the type level.
+
+### `ExtensionInput`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionInput"
+/>
+
+The live, read-only view shared by an invocation's hooks. `input.args` and `input.flags` hold all bound positionals and flags, including flags contributed by other Extensions. They reflect syntax parsing, not schema transforms. Keep `input` and read its fields again after binding: the records it returns can be replaced. `input.sources` describes those same values by canonical name.
 
 ### `ExtensionContext`
 
@@ -429,7 +443,7 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
   name="ExtensionContext"
 />
 
-`args` and `flags` hold the current pre-validation bound values (parsed from argv, or supplied via structured `run()` input, `bindInput`, or `bindText`); `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
+`flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
 
 Import these helpers from `crustjs`. Pass the original hook context, not a copy.
 
@@ -440,7 +454,7 @@ Both helpers update the values and sources that subsequent hooks and the action 
 
 ### `ValueSource`
 
-`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave whose value converts.
+`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`input.sources`](#extensioninput) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `input.args` is empty and `input.sources.flags` reports `argv` for each flag the command line gave whose value converts.
 
 | Source    | Meaning                                                                              |
 | --------- | ------------------------------------------------------------------------------------ |
@@ -490,7 +504,7 @@ Missing required flag "--region". You can also:
   - set "region" in acme.config.json
 ```
 
-Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
+Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.input.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
 
 ### `Renderer`
 
@@ -507,12 +521,12 @@ A Renderer with `result` handles the final value instead of the command's [`.pri
   name="ExtensionHandleOptions"
 />
 
-`.handle(flag, run, options)` binds `run` to a flag the Extension declared with `.flags()`.
+`.handle(flag, run, options)` binds `run` to a flag the Extension declared with `.flags()` or `.globalFlags()`.
 
 - Another name is a compile error. A name hidden by a dynamic flag record that the Extension doesn't own is a `DEFINITION` error (`unknown-handle-flag`).
 - Calling `.handle()` again for the same flag replaces its handler.
 - A handler fires when the flag is supplied on argv, through its `env` variable, or in typed `run()` input, unless it is a negated boolean (`false`, or only `false` occurrences of a repeatable boolean). A defaulted, omitted, or invalid value fires nothing.
-- A handler for a `recursive: false` flag fires only on the root, so a subcommand may own an unrelated flag with the same name, as long as it takes a value only if the root-only flag does ([routing](/docs/guide/commands#how-a-command-line-is-routed)).
+- A handler for a local flag fires only on the root, so a subcommand may own an unrelated flag with the same name, as long as both take a value or neither does ([routing](/docs/guide/commands#how-a-command-line-is-routed)).
 
 Selection doesn't depend on `.extend()` order:
 
@@ -527,7 +541,7 @@ Selection doesn't depend on `.extend()` order:
   name="ExtensionSetupContext"
 />
 
-The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Hooks share this object except `onResult`, which gets a separate view without I/O or `defer`. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
+The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Within one invocation, the same Extension receives the same object across hooks except `onResult`, which gets a separate view without I/O or `defer`. Different Extensions share `input`, not their hook context. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
 
 ### `InvocationOutcome`
 

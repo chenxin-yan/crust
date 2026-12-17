@@ -123,7 +123,7 @@ export interface FlagSnapshot extends Readonly<FlagExtras & ValueFlagExtras> {
 	readonly extension?: string | undefined;
 	/**
 	 * `true` for a flag the command does not declare in its own `.flags()`: a Context-owned or
-	 * recursive Extension flag. Help lists these under "Global options".
+	 * global Extension flag. Help lists these under "Global options".
 	 */
 	readonly inherited?: true | undefined;
 }

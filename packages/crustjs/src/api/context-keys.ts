@@ -77,6 +77,7 @@ export interface ContextRuntime {
 		contexts: ReadonlyArray<AnyContextInstance>,
 		sources: ReadonlyArray<AnyContextInstance | AnyContextFactory>,
 	): void;
+	declaredContextFactories(factories: ReadonlyArray<AnyContextFactory>): Array<AnyContextFactory>;
 	demandedFactories(demands: CommandNode["demands"]): Array<AnyContextFactory>;
 	installFlags(node: CommandNode, demands: CommandNode["demands"]): void;
 	provide(

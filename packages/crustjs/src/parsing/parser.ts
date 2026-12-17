@@ -66,7 +66,7 @@ export interface ArgvParseResult<
 	flagOrder: ReadonlyArray<string>;
 	/** Positional arguments supplied by argv or typed `run()` input; later bound input cannot skip one. */
 	suppliedArgs?: ReadonlySet<string>;
-	/** `ExtensionContext.sources`; {@link bindStructuredInput} keeps the values argv gave. */
+	/** `ExtensionInput.sources`; {@link bindStructuredInput} keeps the values argv gave. */
 	sources: {
 		readonly args: Readonly<Record<string, ValueSource>>;
 		readonly flags: Readonly<Record<string, ValueSource>>;

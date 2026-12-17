@@ -99,7 +99,9 @@ export const search = new Crust("search")
 import { defineExtension } from "crustjs";
 
 export const debug = defineExtension("acme:debug")
-	.flags({ debug: { type: "boolean", description: "Print errors with their stack and causes" } })
+	.globalFlags({
+		debug: { type: "boolean", description: "Print errors with their stack and causes" },
+	})
 	// [!code highlight:26]
 	.onError((error, { flags, stderr }) => {
 		// A cancellation is not a bug: leave it to Crust.

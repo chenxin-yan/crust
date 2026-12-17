@@ -27,12 +27,17 @@ export interface VersionOptions {
 const versionFlag = {
 	type: "boolean",
 	description: "Show version number",
-	recursive: false,
 } as const;
 
 type VersionFlags = { readonly version: typeof versionFlag & { readonly short?: "v" | "V" } };
 
-type VersionRegistration<K extends RootMetaKey> = Extension<NoKeys, [], VersionFlags, [], K>;
+type VersionRegistration<K extends RootMetaKey> = Extension<
+	NoKeys,
+	[],
+	{ local: VersionFlags },
+	[],
+	K
+>;
 
 /** Explicit values supply their own version; omitted values require root metadata. */
 export interface VersionExtension {

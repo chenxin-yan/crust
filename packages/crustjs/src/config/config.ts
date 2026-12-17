@@ -656,7 +656,7 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 	 */
 	const fromFilesFor = async (ctx: ExtensionContext) => {
 		const wanted = Object.entries(ctx.command.flags).flatMap(([flagName, flag]) => {
-			const source = ctx.sources.flags[flagName];
+			const source = ctx.input.sources.flags[flagName];
 			if (
 				flag.config?.startsWith(prefix) !== true ||
 				(source !== undefined && source !== "default")

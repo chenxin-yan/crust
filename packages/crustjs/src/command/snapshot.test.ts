@@ -252,7 +252,8 @@ describe("snapshotCommand", () => {
 			.flags({ verbose: { type: "boolean" } })
 			.extend(
 				defineExtension(tooling)
-					.flags({ trace: { type: "boolean" }, root: { type: "boolean", recursive: false } })
+					.globalFlags({ trace: { type: "boolean" } })
+					.flags({ root: { type: "boolean" } })
 					.add(
 						defineCommand("manage", (command) =>
 							command.command("sub", (sub) => sub.action(() => {})),

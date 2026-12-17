@@ -1,9 +1,11 @@
-import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
+import { contextRuntimeIn, definingOf, emptyContextBag } from "../api/context-keys.ts";
 import type { AnyContextInstance } from "../api/context.ts";
 import { bindings } from "../api/extension-keys.ts";
 import type { Binding } from "../api/extension-keys.ts";
 import type {
 	ExtensionDefaults,
+	ExtensionData,
+	ExtensionInput,
 	ExtensionSetupContext,
 	ExtensionContext,
 	InvocationOutcome,
@@ -16,7 +18,13 @@ import { parseArgs, validateParsed } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
-import type { Awaitable, ExecuteOptions, OutputStream } from "../types.ts";
+import type {
+	Awaitable,
+	ExecuteOptions,
+	InvocationIO,
+	OutputStream,
+	ParsedFlagValue,
+} from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
@@ -49,28 +57,6 @@ export interface ResolvedInput {
  */
 export const argvFailures: WeakSet<object> = /* @__PURE__ */ new WeakSet();
 
-/** Per Extension context, where its `defer` puts cleanups while `onError` hooks run. */
-export const failureCleanups: WeakMap<
-	object,
-	Array<() => void | PromiseLike<void>>
-> = /* @__PURE__ */ new WeakMap();
-
-/** `defer` outside setups: accepted only while `onError` hooks run for `context`. */
-export function deferFailureCleanup(
-	context: ExtensionContext,
-	cleanup: () => void | PromiseLike<void>,
-): void {
-	const cleanups = failureCleanups.get(context);
-	if (!cleanups) {
-		throw new CrustError(
-			"DEFINITION",
-			"Extension cleanup can only be registered while Extension setups or onError hooks run.",
-			{ subject: "extension", reason: "extension-defer-after-setup" },
-		);
-	}
-	cleanups.push(cleanup);
-}
-
 function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): ResolvedInput {
 	try {
 		const route = resolveCommand(root, argv, true);
@@ -95,7 +81,7 @@ export function resolveTypedPath(root: CommandNode, path: ReadonlyArray<string>)
 }
 
 /** `argv` as the command at `path` (root name first) would receive it, without running anything. */
-export async function parseCommandArgv(
+async function parseCommandArgv(
 	root: CommandNode,
 	path: ReadonlyArray<string>,
 	argv: ReadonlyArray<string>,
@@ -266,11 +252,11 @@ async function dispatchIn(
 	// The caller's `provide` option: replaces the same-name Contexts for this invocation.
 	provide: ReadonlyArray<AnyContextInstance> | undefined,
 	app: Application,
-	onExtensionContext?: (context: () => ExtensionSetupContext) => void,
+	onExtensionContext?: (contexts: HookContexts) => void,
 	onFailure?: (
 		error: CaughtError,
 		// `undefined` when the application extends nothing.
-		context: (() => ExtensionSetupContext) | undefined,
+		contexts: HookContexts | undefined,
 	) => Promise<string | undefined>,
 ): Promise<
 	| { status: "completed"; result: unknown; exitCode: number; events?: ReadonlyArray<unknown> }
@@ -434,7 +420,7 @@ async function dispatchIn(
 		snapshots,
 	);
 	if (hooks) {
-		onExtensionContext?.(hooks.context);
+		onExtensionContext?.(hooks.contexts);
 	}
 
 	let outcome: InvocationOutcome;
@@ -472,8 +458,9 @@ async function dispatchIn(
 				if (!hooks?.noAction) {
 					throw missingCommand(resolvedNode);
 				}
-				await hooks.noAction.run(hooks.context());
-				outcome = { status: "handled", by: hooks.noAction.by };
+				const owner = hooks.noAction;
+				await owner.hooks.noAction(hooks.contexts.get(owner));
+				outcome = { status: "handled", by: owner.id };
 			} else {
 				const result = await terminal();
 				outcome = { status: "completed", result, ...eventsOf(stream) };
@@ -483,7 +470,7 @@ async function dispatchIn(
 			if (!output.renderer) {
 				output.choose(undefined);
 			}
-			const by = await onFailure?.(error, hooks?.context);
+			const by = await onFailure?.(error, hooks?.contexts);
 			outcome =
 				by === undefined
 					? { status: "failed", error, ...eventsOf(stream) }
@@ -500,7 +487,7 @@ async function dispatchIn(
 		if (hooks) {
 			for (const extension of hooks.postRun) {
 				try {
-					await extension.hooks.postRun(hooks.context(), outcome);
+					await extension.hooks.postRun(hooks.contexts.get(extension), outcome);
 				} catch (error) {
 					if (outcome.status !== "failed") {
 						postRunFailure ??= { error };
@@ -533,8 +520,7 @@ async function dispatchIn(
 /** One invocation's Extension hooks around its action: what `dispatchIn` runs for an application with Extensions. */
 export interface InvocationHooks extends Pick<ExtensionPlan, "noAction" | "postRun"> {
 	readonly onResult: ((result: unknown) => Promise<ResultDecision | undefined>) | undefined;
-	/** The shared context for hooks with access to invocation I/O. */
-	readonly context: () => ExtensionSetupContext;
+	readonly contexts: HookContexts;
 	/** The input as parsed, and as `bindInput`, `bindText` and `defaults` hooks have added to it since. */
 	bound(): ArgvParseResult;
 	/** What `defaults` hooks said about where a value they could not supply may be set. */
@@ -561,6 +547,101 @@ function* awaited<T>(value: T): Generator<T, Awaited<T>, Awaited<T>> {
 	return yield value;
 }
 
+function ownedFlags(owner: ExtensionData, root: boolean, input: ExtensionInput) {
+	const flags: Record<string, ParsedFlagValue> = {};
+	Object.setPrototypeOf(flags, null);
+	const expose = (name: string) => {
+		if (Object.hasOwn(input.flags, name) && !Object.hasOwn(flags, name)) {
+			// Bindings replace the parsed record, even while a hook holds this view.
+			Object.defineProperty(flags, name, { enumerable: true, get: () => input.flags[name] });
+		}
+	};
+	for (const name of Object.keys(root ? owner.flags : owner.globalFlags)) {
+		expose(name);
+	}
+	for (const factory of contextRuntimeIn(owner.use)?.declaredContextFactories(owner.use) ?? []) {
+		for (const name of Object.keys(factory.ownedFlags)) {
+			expose(name);
+		}
+	}
+	return Object.freeze(flags);
+}
+
+export interface HookContexts {
+	/** A stable key for this Extension's invocation-local state from setup through onError. */
+	readonly get: (owner: ExtensionData) => ExtensionSetupContext;
+	defer?: ExtensionSetupContext["defer"] | undefined;
+	readonly resultContext: (owner: ExtensionData) => Omit<ExtensionContext, keyof InvocationIO>;
+}
+
+/** Shared by normal dispatch and argv failures, which have no binding or resolver. */
+export function createHookContexts(
+	rootNode: CommandNode,
+	argv: ReadonlyArray<string>,
+	routePath: readonly [string, ...Array<string>],
+	snapshots: LazySnapshots,
+	signal: AbortSignal,
+	output: InvocationOutput,
+	input: ExtensionInput,
+	state: Binding | null,
+	resolver?: ContextResolver,
+): HookContexts {
+	const commandPath = Object.freeze<[string, ...Array<string>]>([...routePath]);
+	const cache = new Map<ExtensionData, ExtensionSetupContext>();
+	const create = <T extends object>(owner: ExtensionData, extra: T) => {
+		let flags: ReturnType<typeof ownedFlags> | undefined;
+		return Object.freeze({
+			...extra,
+			argv,
+			get rootCommand() {
+				return snapshots.rootCommand();
+			},
+			get command() {
+				return snapshots.command();
+			},
+			commandPath,
+			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
+			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
+				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
+			input,
+			get flags() {
+				return (flags ??= ownedFlags(owner, commandPath.length === 1, input));
+			},
+			signal,
+			ctx: resolver
+				? resolver.bag(owner.use)
+				: (contextRuntimeIn(owner.use)?.unavailableContext() ?? emptyContextBag()),
+		});
+	};
+	const contexts: HookContexts = {
+		resultContext: (owner) => create(owner, {}),
+		get(owner) {
+			let ctx = cache.get(owner);
+			if (!ctx) {
+				ctx = create(owner, {
+					stdin: output.io.stdin,
+					stdout: output.io.stdout,
+					stderr: output.io.stderr,
+					defer(cleanup: () => void | PromiseLike<void>) {
+						if (!contexts.defer) {
+							throw new CrustError(
+								"DEFINITION",
+								"Extension cleanup can only be registered while Extension setups or onError hooks run.",
+								{ subject: "extension", reason: "extension-defer-after-setup" },
+							);
+						}
+						contexts.defer(cleanup);
+					},
+				});
+				bindings.set(ctx, state);
+				cache.set(owner, ctx);
+			}
+			return ctx;
+		},
+	};
+	return contexts;
+}
+
 /** The Extension hooks of one invocation `dispatchIn` resolved and parsed. */
 export function extensionHooks(
 	plan: ExtensionPlan,
@@ -579,58 +660,32 @@ export function extensionHooks(
 	const state: Binding = { command: route.command, parsed };
 	const hints: InvocationHooks["hints"] = [];
 	const resolvedNode = route.command;
-	let settingUp = false;
-	// Result hooks share the same lazy snapshot projections, but never the unrendered streams.
-	const createContext = <T extends object>(extra: T) =>
-		Object.freeze({
-			...extra,
-			argv,
-			get rootCommand() {
-				return snapshots.rootCommand();
-			},
-			get command() {
-				return snapshots.command();
-			},
-			commandPath: Object.freeze<[string, ...Array<string>]>([...route.commandPath]),
-			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
-			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
-			get args() {
-				return state.parsed.args;
-			},
-			get flags() {
-				return state.parsed.flags;
-			},
-			get sources() {
-				return state.parsed.sources;
-			},
-			signal,
-			ctx: resolver.bag(plan.hookContexts),
-		});
-	let builtExtensionContext: ExtensionSetupContext | undefined;
-	const extensionContext = (): ExtensionSetupContext => {
-		if (!builtExtensionContext) {
-			builtExtensionContext = createContext({
-				stdin: output.io.stdin,
-				stdout: output.io.stdout,
-				stderr: output.io.stderr,
-				defer(cleanup: () => void | PromiseLike<void>) {
-					if (settingUp) {
-						disposal.defer(cleanup);
-					} else {
-						deferFailureCleanup(extensionContext(), cleanup);
-					}
-				},
-			});
-			bindings.set(builtExtensionContext, state);
-		}
-		return builtExtensionContext;
-	};
+	const input = Object.freeze({
+		get args() {
+			return state.parsed.args;
+		},
+		get flags() {
+			return state.parsed.flags;
+		},
+		get sources() {
+			return state.parsed.sources;
+		},
+	});
+	const contexts = createHookContexts(
+		rootNode,
+		argv,
+		route.commandPath,
+		snapshots,
+		signal,
+		output,
+		input,
+		state,
+		resolver,
+	);
 
 	async function onResult(result: unknown) {
-		const context = createContext({});
 		for (const extension of plan.onResult) {
-			const decision = await extension.hooks.onResult(result, context);
+			const decision = await extension.hooks.onResult(result, contexts.resultContext(extension));
 			if (decision !== undefined) {
 				return decision;
 			}
@@ -642,41 +697,41 @@ export function extensionHooks(
 		noAction: plan.noAction,
 		onResult: plan.onResult.length ? onResult : undefined,
 		postRun: plan.postRun,
-		context: extensionContext,
+		contexts,
 		bound: () => state.parsed,
 		hints,
 		// Sends `never`: each `yield*` takes the value `awaited` asks for, and only `dispatchIn` sends.
 		*before(): Generator<unknown, HandledByHook | undefined, never> {
 			// Setups only configure, so their order cannot change what runs. Their cleanups share
 			// the disposal stack with Contexts: a Context a setup pulled is disposed after it.
-			settingUp = true;
+			contexts.defer = (cleanup) => disposal.defer(cleanup);
 			try {
 				for (const extension of setup) {
-					yield* awaited(extension.hooks.setup(extensionContext()));
+					yield* awaited(extension.hooks.setup(contexts.get(extension)));
 				}
 			} catch (error) {
-				settingUp = false;
+				contexts.defer = undefined;
 				// Flags are bound, so the selector still chooses how a setup failure renders. The setup
 				// failure is the root cause: a failing selector or flush must not replace it.
 				try {
 					if (renderer) {
-						output.choose(yield* awaited(renderer.select(extensionContext())));
+						output.choose(yield* awaited(renderer.hooks.renderer(contexts.get(renderer))));
 					}
 				} catch {
 					// No renderer yet means the default below; a chosen one still renders the failure.
 				}
 				throw error;
 			} finally {
-				settingUp = false;
+				contexts.defer = undefined;
 			}
 			// After every setup, so the selector sees what setups bound; before any handler output.
 			if (renderer) {
-				output.choose(yield* awaited(renderer.select(extensionContext())));
+				output.choose(yield* awaited(renderer.hooks.renderer(contexts.get(renderer))));
 			}
 			const handler = selectHandler(handlers, parsed, resolvedNode === rootNode);
 			if (handler) {
-				yield* awaited(handler.run(extensionContext()));
-				return { status: "handled", by: handler.by };
+				yield* awaited(handler.run(contexts.get(handler.owner)));
+				return { status: "handled", by: handler.owner.id };
 			}
 			// Gates such as login checks precede only an action, never `--help` or a fallback.
 			if (!resolvedNode.run) {
@@ -686,7 +741,7 @@ export function extensionHooks(
 				state.defaults = { hints };
 				try {
 					for (const extension of defaults) {
-						yield* awaited(extension.hooks.defaults(extensionContext()));
+						yield* awaited(extension.hooks.defaults(contexts.get(extension)));
 					}
 					state.defaults.positionals?.commit();
 				} finally {
@@ -696,7 +751,7 @@ export function extensionHooks(
 			// Every check passes before what a hook left for afterwards, such as a question.
 			const afterChecks: Array<() => Awaitable<void>> = [];
 			for (const extension of preRun) {
-				const after = yield* awaited(extension.hooks.preRun(extensionContext()));
+				const after = yield* awaited(extension.hooks.preRun(contexts.get(extension)));
 				if (typeof after === "function") {
 					afterChecks.push(after);
 				}

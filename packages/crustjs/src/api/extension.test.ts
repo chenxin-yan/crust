@@ -199,6 +199,14 @@ describe("defineExtension", () => {
 		}
 	});
 
+	it("rejects spelling collisions across local and global flags", () => {
+		expect(() =>
+			defineExtension(HELP)
+				.globalFlags({ verbose: { type: "boolean", short: "v" } })
+				.flags({ version: { type: "boolean", short: "v" } }),
+		).toThrow("collides");
+	});
+
 	it("checks flag collisions against provided Context flags across calls", () => {
 		const owner = defineContext("owner")
 			.flags({ token: { type: "string" } })

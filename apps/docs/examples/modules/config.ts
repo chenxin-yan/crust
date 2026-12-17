@@ -70,7 +70,9 @@ const pager = defineCommand("pager", { description: "Print the pager" }, (comman
 // `acme -C ../other deploy` runs as if started in ../other, so that folder's project file applies.
 // A setup: the config's files are read after every setup, wherever this is listed.
 const chdir = defineExtension("acme:chdir")
-	.flags({ dir: { type: "path", short: "C", description: "Run as if started in this folder" } })
+	.globalFlags({
+		dir: { type: "path", short: "C", description: "Run as if started in this folder" },
+	})
 	.setup((ctx) => {
 		if (ctx.flags.dir !== undefined) {
 			process.chdir(ctx.flags.dir);

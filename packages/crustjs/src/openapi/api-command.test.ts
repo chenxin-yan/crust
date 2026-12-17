@@ -614,7 +614,7 @@ describe("api <path>", () => {
 						})
 					: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
 		);
-		const unrelated = defineExtension("acme:json").flags({ json: { type: "boolean" } });
+		const unrelated = defineExtension("acme:json").globalFlags({ json: { type: "boolean" } });
 
 		for (const flag of [[], ["--json"]]) {
 			let pagesSeen = 0;

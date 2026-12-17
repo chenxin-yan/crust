@@ -563,7 +563,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 function setUp() {
 	const ran: Array<string> = [];
 	const trace = defineExtension("trace")
-		.flags({ trace: { type: "boolean" } })
+		.globalFlags({ trace: { type: "boolean" } })
 		.setup(() => void ran.push("setup"))
 		.preRun((ctx) => void ran.push(`preRun ${ctx.commandPath.join(" ")}`));
 	const remove = defineCommand("delete", (c) =>

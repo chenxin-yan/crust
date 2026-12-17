@@ -183,7 +183,7 @@ export type CommandShapeAt<
 			// tuple) selects a statically unknowable command, not no command. So does any
 			// segment below an open entry (plain `CommandShape`, e.g. widened by a runtime-only
 			// Extension command name): its `children` has no keys only because the types can't see them.
-			// Matched on args and result because inherited recursive flags rewrite its `flags`.
+			// Matched on args and result because global flags rewrite its `flags`.
 			string extends Head
 			? CommandShape
 			: [ArgsDef, unknown] extends [Shape["args"], Shape["result"]]

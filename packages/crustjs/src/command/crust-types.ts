@@ -42,7 +42,7 @@ import type {
 	ValidateDeclaredDeps,
 	ValidateExtensionProvides,
 } from "../validation/contexts.brands.ts";
-import type { RecursiveOwnFlags, ExtensionFlagDefsOf } from "../validation/flags.brands.ts";
+import type { ExtensionFlagDefsOf } from "../validation/flags.brands.ts";
 import type {
 	IsAny,
 	IsClosedName,
@@ -119,7 +119,7 @@ type DefinitionEntryForSpelling<
 		: never
 	: never;
 
-// Applies flags that reach a whole subtree (recursive Extension flags) to a shape and every
+// Applies flags that reach a whole subtree (global Extension flags) to a shape and every
 // descendant. Local parent flags never inherit and stay out.
 type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 	? S
@@ -227,11 +227,7 @@ type ExtensionProviders<E> = [E] extends [never]
 	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
-type ExtensionOwnFlags<E> = [E] extends [never]
-	? NoKeys
-	: DefiningOf<E> extends { _flagDefs?: FlagsDef }
-		? ExtensionFlagDefsOf<E>
-		: NoKeys;
+type ExtensionOwnFlags<E> = ExtensionFlagDefsOf<E, "root">;
 type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]
@@ -260,16 +256,17 @@ type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = NoKeys> = Es e
 						: FlagsDef
 					: FlagsDef);
 
-type RecursiveFlagsOf<E> = RecursiveOwnFlags<ExtensionOwnFlags<E>>;
+type GlobalFlagsOf<E> = ExtensionFlagDefsOf<E, "global">;
+type GlobalContributions<E> = GlobalFlagsOf<E> & ExtensionHookFlags<E>;
 
 type RecursiveExtensionFlags<
 	Es extends ReadonlyArray<AnyExtension>,
 	Acc = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? RecursiveExtensionFlags<T, Acc & RecursiveFlagsOf<H> & ExtensionHookFlags<H>>
+	? RecursiveExtensionFlags<T, Acc & GlobalContributions<H>>
 	: Es extends readonly []
 		? Acc
-		: Acc & ExtensionFlags<Es>;
+		: Acc & (keyof GlobalContributions<Es[number]> extends never ? NoKeys : FlagsDef);
 
 // Fold of `ExtensionProvidedFlags`: inline `.command()` children added after `.extend()` inherit them.
 type ExtensionsProvidedFlags<
@@ -839,10 +836,10 @@ type SimpleRecursiveExtensionFlags<
 	Es extends ReadonlyArray<AnyExtension>,
 	Acc = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? SimpleRecursiveExtensionFlags<T, Acc & RecursiveFlagsOf<H>>
+	? SimpleRecursiveExtensionFlags<T, Acc & GlobalFlagsOf<H>>
 	: Es extends readonly []
 		? Acc
-		: Acc & SimpleExtensionFlags<Es>;
+		: Acc & (keyof GlobalFlagsOf<Es[number]> extends never ? NoKeys : FlagsDef);
 
 export type AfterExtend<
 	Flags extends FlagsDef,
@@ -1111,7 +1108,7 @@ type KnownDepsAt<State extends BuilderState> = State["caps"] extends "recipe"
 	: keyof State["ctx"] & string;
 
 // An inline child's builder: it parses the Context-owned flags its parent has at the call site,
-// and the recursive Extension flags registered so far, which every command parses. Its facts
+// and the global Extension flags registered so far, which every command parses. Its facts
 // carry those on, so its own inline children see them too; readers still apply them to every
 // stored shape (see `AppShape`), which also covers commands added before `.extend()`.
 type InlineCommandBuilder<State extends BuilderState> = Crust<

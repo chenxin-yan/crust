@@ -217,7 +217,7 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 - Extensions apply to every command, whether it was added before or after `.extend()`. Extension commands are built on first use, like added definitions.
 - Contexts an Extension provides reach every command. Between a root `.provide()` and an Extension-provided Context of the same name, the later call wins, as the types infer; a command's own `.provide()` always wins.
 - Flags those Contexts own are parsed by the root, its inline `.command()` children, and the commands that `.use()` the Context or the Extension, before the command's own flags. Flags of a Context the Extension's hooks `.use()` are parsed by every command.
-- Recursive Extension flags (the default) are registered on each command as it is built. `recursive: false` flags are registered only on the root, so only the root's flags can collide with them.
+- An Extension's `.flags()` registers flags only on the root. Its `.globalFlags()` registers flags on every command, including the root. A command cannot override a global flag.
 
 ## `.result(schema)`
 
@@ -327,7 +327,7 @@ const app = new Crust("my-cli")
 
 - A group changes documentation only, never routing, parsing, or types. The snapshot records it in [`CommandSnapshot.groups`](/docs/api/types#commandsnapshot).
 - Blocks do not nest. Two groups with the same title list as one, where the first stood.
-- Only the command's own flags can be grouped: Context and recursive Extension flags are listed under "Global options", and a root-only Extension flag (`--version`) under the root's "Options".
+- Only the command's own flags can be grouped: Context and global Extension flags are listed under "Global options", and a root-only Extension flag (`--version`) under the root's "Options".
 - See [Group commands and flags in help](/docs/guide/commands#group-commands-and-flags-in-help) for the order help uses.
 
 ## `snapshot(app)`

@@ -72,7 +72,10 @@ declare const mixed: typeof indexed & { verbose: { type: "boolean" } };
 	// @ts-expect-error `evn` is not a flag property
 	defineContext("db").flags({ url: { type: "string", evn: { name: "DB_URL" } } });
 	const id = "test:unknown-keys";
+	// @ts-expect-error scope belongs to the declaration, not the flag
 	defineExtension(id).flags({ trace: { type: "boolean", recursive: false } });
+	// @ts-expect-error global flags take ordinary flag definitions too
+	defineExtension(id).globalFlags({ trace: { type: "boolean", recursive: true } });
 	// @ts-expect-error `recursiv` is not an Extension flag property
 	defineExtension(id).flags({ trace: { type: "boolean", recursiv: false } });
 }

@@ -471,9 +471,10 @@ interface FlagDefBase extends FlagExtras {
 	 */
 	deprecated?: string | undefined;
 	/**
-	 * Flags of the same `.flags()` record this one needs: given without them, from the command
-	 * line, the environment, or typed input, the invocation is a usage error. A default does
-	 * not count as given, nor does a boolean's `false`.
+	 * Flags this one needs from the same record, or, for a root-only Extension flag, from
+	 * earlier `.globalFlags()` calls on that Extension. Giving this flag without them on the
+	 * command line, in the environment, or through typed input is a usage error. A default
+	 * does not count as given, nor does a boolean's `false`.
 	 */
 	requires?: ReadonlyArray<string> | undefined;
 	/** Only an exclusive group has members — see {@link ExclusiveFlagDef} */

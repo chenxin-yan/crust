@@ -1,22 +1,13 @@
-import { contextRuntimeIn, emptyContextBag } from "../api/context-keys.ts";
-import { bindings } from "../api/extension-keys.ts";
-import type { ExtensionSetupContext } from "../api/extension.ts";
+import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
-import type { AnyCommandDefinition } from "./crust.ts";
-import {
-	argvFailures,
-	deferFailureCleanup,
-	failureCleanups,
-	parseCommandArgv,
-	lazySnapshots,
-} from "./dispatch.ts";
+import { argvFailures, createHookContexts, lazySnapshots } from "./dispatch.ts";
+import type { HookContexts } from "./dispatch.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
 import { cancellationCleanupFailures, isObjectLike, isSuppressedError } from "./failure-status.ts";
 import type { InvocationOutput } from "./io.ts";
-import { commandPathOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { resolveCommand } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
@@ -124,18 +115,14 @@ function isArgvFailure(error: CaughtError): boolean {
 	);
 }
 
-/** The context onError hooks see for a failure before dispatch built one. */
-function unavailableExtensionContext(
+/** Recover argv once for all hooks when dispatch failed before building their contexts. */
+function unavailableExtensionContexts(
 	error: CaughtError,
 	argv: ReadonlyArray<string>,
 	rootNode: CommandNode,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	hookContexts: ExtensionPlan["hookContexts"],
-): ExtensionSetupContext {
-	// A hook can only name a Context its Extension uses, so with none there is none to refuse.
-	const unavailableContext =
-		contextRuntimeIn(hookContexts)?.unavailableContext() ?? emptyContextBag();
+): HookContexts {
 	// Routing is pure, so redoing it recovers the command whose argv failed to parse; a word
 	// that names no subcommand ends it at the last command it matched.
 	let route: CommandRoute | undefined;
@@ -148,38 +135,14 @@ function unavailableExtensionContext(
 	// reading argv is what failed.
 	const given =
 		route && isArgvFailure(error) ? recoverArgvFlags(route.command, route.argv) : undefined;
-	const snapshots = lazySnapshots(
-		rootNode,
-		route?.command ?? rootNode,
-		route?.commandPath ?? [rootNode.meta.name],
-	);
-	const commandPath: readonly [string, ...Array<string>] = Object.freeze(
-		route ? [...route.commandPath] : [rootNode.meta.name],
-	);
-	const context: ExtensionSetupContext = Object.freeze({
-		argv,
-		get rootCommand() {
-			return snapshots.rootCommand();
-		},
-		get command() {
-			return snapshots.command();
-		},
-		commandPath,
-		commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
-		parseCommandArgv: (path, commandArgv) =>
-			parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
+	const path = route?.commandPath ?? ([rootNode.meta.name] as const);
+	const snapshots = lazySnapshots(rootNode, route?.command ?? rootNode, path);
+	const input = Object.freeze({
 		args: Object.freeze({}),
 		flags: given?.flags ?? Object.freeze({}),
 		sources: given?.sources ?? Object.freeze({ args: sourceRecord([]), flags: sourceRecord([]) }),
-		signal,
-		stdin: output.io.stdin,
-		stdout: output.io.stdout,
-		stderr: output.io.stderr,
-		ctx: unavailableContext,
-		defer: (cleanup) => deferFailureCleanup(context, cleanup),
-	} satisfies ExtensionSetupContext);
-	bindings.set(context, null);
-	return context;
+	});
+	return createHookContexts(rootNode, argv, path, snapshots, signal, output, input, null);
 }
 
 /**
@@ -193,7 +156,7 @@ export async function renderFailure(
 	rootNode: CommandNode,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	extensionContext: (() => ExtensionSetupContext) | undefined,
+	contexts: HookContexts | undefined,
 ): Promise<string | undefined> {
 	// What `defer` registers while onError hooks run; run once the failure rendered, last first.
 	const cleanups: Array<() => void | PromiseLike<void>> = [];
@@ -201,16 +164,12 @@ export async function renderFailure(
 	// set in preRun) survives into onError. During dispatch its Contexts remain
 	// live through postRun; errors raised after cleanup see the closed resolver.
 	// The synthetic fallback exists only for failures before a context was built.
-	let built: ExtensionSetupContext | undefined;
-	// Built only when the selector or an onError hook is there to read it.
-	const context = () => {
-		if (!built) {
-			built =
-				extensionContext?.() ??
-				unavailableExtensionContext(error, argv, rootNode, output, signal, plan.hookContexts);
-			failureCleanups.set(built, cleanups);
-		}
-		return built;
+	const context = (owner: ExtensionData) => {
+		contexts ??= unavailableExtensionContexts(error, argv, rootNode, output, signal);
+		contexts.defer ??= (cleanup) => {
+			cleanups.push(cleanup);
+		};
+		return contexts.get(owner);
 	};
 
 	try {
@@ -218,7 +177,7 @@ export async function renderFailure(
 		let print: { by: string; run: () => Awaitable<void> } | undefined;
 		try {
 			for (const extension of plan.onError) {
-				const run = await extension.hooks.onError(error, context());
+				const run = await extension.hooks.onError(error, context(extension));
 				if (typeof run === "function") {
 					print ??= { by: extension.id, run };
 				}
@@ -232,13 +191,13 @@ export async function renderFailure(
 		// variables) applies to the renderer it builds.
 		if (plan.renderer && !output.renderer && isArgvFailure(error)) {
 			try {
-				output.choose(await plan.renderer.select(context()));
+				output.choose(await plan.renderer.hooks.renderer(context(plan.renderer)));
 			} catch {
 				// Core's default renders the failure.
 			}
 		}
-		if (built) {
-			failureCleanups.delete(built);
+		if (contexts) {
+			contexts.defer = undefined;
 		}
 		// A user abort is not an error to report unless an onError hook prints it. Cleanup
 		// that failed while unwinding it goes to the Renderer's `cleanup`: its `error` never
