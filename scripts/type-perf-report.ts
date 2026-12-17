@@ -188,7 +188,7 @@ export function generateConsumerSource(
 		const extensions = Array.from({ length: 60 }, (_, index) => `wideExtension${index}`);
 		for (const [index, name] of extensions.entries()) {
 			lines.push(
-				`const ${name} = defineExtension("type-perf-wide-extension-${index}").flags(${flag(`wide-extension-${index}`, 'type: "boolean"')}).provide(${valueContext(`wide-extension-${index}`, index)}()).add(defineCommand("wide-extension-command-${index}", (command) => command));`,
+				`const ${name} = defineExtension("type-perf-wide-extension-${index}").globalFlags(${flag(`wide-extension-${index}`, 'type: "boolean"')}).provide(${valueContext(`wide-extension-${index}`, index)}()).add(defineCommand("wide-extension-command-${index}", (command) => command));`,
 			);
 		}
 		lines.push(

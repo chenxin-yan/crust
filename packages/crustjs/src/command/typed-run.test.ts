@@ -25,7 +25,8 @@ interface StructuredRunCapture {
 describe("typed programmatic invocation", () => {
 	it("runs statically known Extension commands, aliases, flags, and typed results", async () => {
 		const tools = defineExtension("tools")
-			.flags({ trace: { type: "boolean" }, version: { type: "boolean", recursive: false } })
+			.globalFlags({ trace: { type: "boolean" } })
+			.flags({ version: { type: "boolean" } })
 			.add(
 				defineCommand("inspect", { aliases: ["scan"] }, (command) =>
 					command.action(() => ({ kind: "extension" as const })),
@@ -62,7 +63,7 @@ describe("typed programmatic invocation", () => {
 		const widened: Extension = defineExtension("dyn").add(
 			defineCommand("generated", (command) => command.action(() => {})),
 		);
-		const trace = defineExtension("trace").flags({
+		const trace = defineExtension("trace").globalFlags({
 			trace: { type: "boolean" },
 		});
 		const app = new Crust("cli").extend(nested).extend(widened);
@@ -241,7 +242,7 @@ describe("typed programmatic invocation", () => {
 function taskRunner() {
 	const received: Array<unknown> = [];
 	const binder = defineExtension("dd-binder")
-		.flags({ bind: { type: "boolean" } })
+		.globalFlags({ bind: { type: "boolean" } })
 		.preRun((ctx) => {
 			if (ctx.flags.bind) {
 				bindInput(ctx, { args: { extra: ["--bound"] } });

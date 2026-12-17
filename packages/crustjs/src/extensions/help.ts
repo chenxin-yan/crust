@@ -123,7 +123,7 @@ const base = /* @__PURE__ */ defineExtension(HELP);
 
 function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 	const shown = extension
-		.flags(helpFlags)
+		.globalFlags(helpFlags)
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
 		.onError((error, context) => {
@@ -156,7 +156,7 @@ function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 type HelpResult<Commands extends ReadonlyArray<HelpCommandDefinition>> = Extension<
 	NoKeys,
 	[],
-	typeof helpFlags,
+	{ global: typeof helpFlags },
 	Commands,
 	never,
 	NoKeys,

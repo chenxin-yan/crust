@@ -214,9 +214,9 @@ function _typecheckExtensionOwnedHookFlags(
 	tagsSchema: StandardSchema<Array<string>, Array<string>>,
 ) {
 	defineExtension("typed-flags")
-		.flags({
+		.flags({ rootPort: { type: "number", default: 3000 } })
+		.globalFlags({
 			verbose: { type: "boolean", default: false },
-			rootPort: { type: "number", default: 3000, recursive: false },
 			token: { type: "string", required: true },
 			endpoint: {
 				type: "string",
@@ -245,14 +245,14 @@ function _typecheckExtensionOwnedHookFlags(
 function _typecheckDefinedExtensionFlags() {
 	const trace = defineFlag({ type: "boolean", default: false });
 	defineExtension("defined-flags")
-		.flags({ trace })
+		.globalFlags({ trace })
 		.preRun((ctx) => {
 			type _trace = Expect<Equal<typeof ctx.flags.trace, boolean>>;
 		});
 }
 
 function _typecheckNestedRecipeChildrenDoNotOwnRecursiveExtensionFlags() {
-	const trace = defineExtension("nested-trace").flags({
+	const trace = defineExtension("nested-trace").globalFlags({
 		trace: { type: "boolean" },
 	});
 	const deep = defineCommand("deep", (command) => command);
@@ -260,12 +260,11 @@ function _typecheckNestedRecipeChildrenDoNotOwnRecursiveExtensionFlags() {
 	void run(app, ["x", "deep"], { flags: { trace: true } });
 }
 
-// inline .command() children, at any depth, see the recursive Extension flags registered before them
+// inline .command() children, at any depth, see the global Extension flags registered before them
 function _typecheckInlineChildrenSeeRecursiveExtensionFlags() {
-	const logging = defineExtension("logging").flags({
-		trace: { type: "boolean", default: false },
-		root: { type: "string", recursive: false },
-	});
+	const logging = defineExtension("logging")
+		.globalFlags({ trace: { type: "boolean", default: false } })
+		.flags({ root: { type: "string" } });
 	new Crust("x").extend(logging).command("group", (group) =>
 		group.command("leaf", (leaf) =>
 			leaf.action(({ flags }) => {

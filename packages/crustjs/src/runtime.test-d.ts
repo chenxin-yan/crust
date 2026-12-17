@@ -433,7 +433,7 @@ function _possiblyRequiredVariadic(required: true | undefined, defaultValue: str
 	void run(maybeDefault, [], { args: { values: [] } });
 }
 
-function _openInheritedFlags(recursive: boolean) {
+function _openInheritedFlags(global: boolean) {
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string", required: true } })
 		.setup(() => 1);
@@ -448,13 +448,9 @@ function _openInheritedFlags(recursive: boolean) {
 	void run(inherited, ["child", "leaf"], { flags: { token: "ok" } });
 	// Ordinary providers added later do not retroactively reach materialized children.
 	void run(new Crust("app").add(child).provide(...providers), ["child", "leaf"]);
-	const ext = defineExtension("recursive-open").flags({
-		token: {
-			type: "string",
-			required: true,
-			recursive,
-		},
-	});
+	const scope = defineExtension("scope");
+	const flags = { token: { type: "string", required: true } } as const;
+	const ext = global ? scope.globalFlags(flags) : scope.flags(flags);
 	const after = new Crust("app").add(child).extend(ext);
 	const before = new Crust("app").extend(ext).add(child);
 	void run(after, ["child", "leaf"]);
@@ -500,7 +496,7 @@ function _infiniteNames(
 	const aliased = new Crust("app").flags({ safe: alias });
 	void run(aliased, [], { flags: { safe: "ok" } });
 	aliased.flags({ other: { type: "boolean" } });
-	const ext = defineExtension("infinite-recursive").flags({ [name]: flag });
+	const ext = defineExtension("infinite-global").globalFlags({ [name]: flag });
 	const extended = new Crust("app").add(defineCommand("child", (c) => c)).extend(ext);
 	void run(extended, ["child"]);
 	const replacement = new Crust("app")
@@ -601,12 +597,12 @@ function _disjointOpenProviderFlags(condition: boolean) {
 	void run(new Crust("app").add(child).extend(ext), ["child"]);
 }
 
-function _nonrecursiveTemplateFlags(name: `mode-${string}`) {
+function _localTemplateFlags(name: `mode-${string}`) {
 	const ext = defineExtension("local-template").flags({
-		[name]: { type: "string", required: true, recursive: false },
+		[name]: { type: "string", required: true },
 	});
 	const child = defineCommand("child", (c) => c.action(() => "safe" as const));
-	// A definitely nonrecursive contribution cannot affect either child attachment order.
+	// A local contribution cannot affect either child attachment order.
 	void run(new Crust("app").add(child).extend(ext), ["child"]);
 	void run(new Crust("app").extend(ext).add(child), ["child"]);
 }

@@ -23,7 +23,6 @@ export type {
 	ExtensionContext,
 	ExtensionInput,
 	ExtensionDefaults,
-	ExtensionFlagDef,
 	ExtensionFlagsDef,
 	ExtensionHandleOptions,
 	ExtensionSectionContribution,

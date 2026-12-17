@@ -27,7 +27,12 @@ import type {
 	NoKeys,
 } from "../types.ts";
 import type { DeclaredDepsOf, KnownContextInstances } from "../validation/contexts.brands.ts";
-import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
+import type {
+	FlagRecordErrors,
+	FlagsInput,
+	DefinedFlags,
+	ScopedFlags,
+} from "../validation/flags.brands.ts";
 import type {
 	IsClosedName,
 	IsStaticTuple,
@@ -544,14 +549,11 @@ export interface ExtensionHooks<
 		| undefined;
 }
 
-/**
- * A flag owned by an Extension. `recursive` (default `true`) contributes the
- * flag to every command in the application; set `false` for a root-only flag.
- */
-export type ExtensionFlagDef = FlagDef & { readonly recursive?: boolean | undefined };
-
-/** Record mapping an Extension's flag names to their definitions. */
-export type ExtensionFlagsDef = Record<string, ExtensionFlagDef>;
+/** The flag records an Extension contributes, keyed by attachment scope. */
+export interface ExtensionFlagsDef {
+	readonly local?: FlagsDef;
+	readonly global?: FlagsDef;
+}
 
 type SchemaToken<F> = F extends { type: "boolean" }
 	? boolean
@@ -559,7 +561,7 @@ type SchemaToken<F> = F extends { type: "boolean" }
 		? JsonValue
 		: string;
 
-type InferPreSchemaExtensionFlag<F extends ExtensionFlagDef> = F extends {
+type InferPreSchemaExtensionFlag<F extends FlagDef> = F extends {
 	schema: unknown;
 }
 	? | (F extends { multiple: true } ? never : SchemaToken<F>)
@@ -585,26 +587,27 @@ type HasDefault<F> = F extends { default: infer D }
 	: false;
 
 /** Value flags can fail coercion; a boolean only through its `env` variable. */
-type MayHoldInvalidValue<F extends ExtensionFlagDef> = F extends { type: "boolean" }
+type MayHoldInvalidValue<F extends FlagDef> = F extends { type: "boolean" }
 	? "env" extends keyof F
 		? true
 		: false
 	: true;
 
-type InferExtensionFlag<F> = F extends ExtensionFlagDef
-	? | InferPreSchemaExtensionFlag<F>
-		| ("recursive" extends keyof F ? (false extends F["recursive"] ? undefined : never) : never)
-	: never;
+/** Hook values before validation. Only global flags are in scope on every invocation. */
+export type InferExtensionFlags<F extends ExtensionFlagsDef> = Partial<
+	HookValues<ScopedFlags<F, "local">>
+> &
+	HookValues<ScopedFlags<F, "global">>;
 
-/** Infer pre-validation hook values; dynamic or conditional records claim no typed ownership. */
-export type InferExtensionFlags<F extends ExtensionFlagsDef> =
+// Dynamic or conditional records claim no typed ownership.
+type HookValues<F extends FlagsDef> =
 	IsClosedName<keyof F & string> extends true
 		? IsUnion<F> extends true
 			? Record<string, ParsedFlagValue>
 			: {
 					-readonly [K in keyof F]: NoKeys extends Pick<F, K>
 						? ParsedFlagValue
-						: InferExtensionFlag<F[K]>;
+						: InferPreSchemaExtensionFlag<F[K]>;
 				}
 		: Record<string, ParsedFlagValue>;
 
@@ -634,10 +637,6 @@ type ExtensionDeps<
 	Commands extends ReadonlyArray<AnyCommandDefinition>,
 > = ContextDemands<Use> & ContextsDependencies<Provide> & CommandDefinitionsDependencies<Commands>;
 
-// Only a definitely empty state takes the first-call fast path; unions retain their uncertainty.
-type AppendedFlags<OF extends ExtensionFlagsDef, F extends ExtensionFlagsDef> =
-	IsUnion<OF> extends true ? OF & F : keyof OF extends never ? F : OF & F;
-
 declare const extensionHookProof: unique symbol;
 
 /**
@@ -663,7 +662,8 @@ export interface ExtensionData<
 	readonly id: Id;
 	/** Definition keys this Extension owns; see {@link ExtensionBuilder.owns}. */
 	readonly owns: OwnedKeysData;
-	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
+	readonly flags: Readonly<FlagsDef>;
+	readonly globalFlags: Readonly<FlagsDef>;
 	/** @internal — phantom carrying the declared flag record for the flags' types */
 	readonly _flagDefs?: FlagDefs;
 	/** @internal — phantom: the root metadata keys its sections, build step, and hooks read */
@@ -718,7 +718,8 @@ export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extend
 interface AnyExtensionData<MetaKeys extends RootMetaKey> {
 	readonly id: string;
 	readonly owns: OwnedKeysData;
-	readonly flags: Readonly<Record<string, ExtensionFlagDef>>;
+	readonly flags: Readonly<FlagsDef>;
+	readonly globalFlags: Readonly<FlagsDef>;
 	readonly commands: ReadonlyArray<AnyCommandDefinition>;
 	readonly use: ReadonlyArray<AnyContextFactory>;
 	readonly provide: ReadonlyArray<AnyContextInstance>;
@@ -872,7 +873,7 @@ type ExtensionHook<
 	BeforeValidation extends boolean = Name extends PreValidationHook ? true : false,
 > = NonNullable<
 	ExtensionHooks<
-		F & ContextUseFlags<Use>,
+		F & { global: ContextUseFlags<Use> },
 		ContextDemands<BeforeValidation extends true ? PreValidationContexts<Use> : Use>,
 		MetaKeys
 	>[Name]
@@ -881,7 +882,7 @@ type ExtensionHook<
 /**
  * Immutable fluent Extension authoring handle returned by {@link defineExtension}.
  * Every method returns a new handle. Collection methods (`use`, `provide`,
- * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
+ * `flags`, `globalFlags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
  * `onResult`, `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
  * Callbacks are typed by the declarations made before them.
  */
@@ -919,20 +920,14 @@ export interface ExtensionBuilder<
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
 	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id>;
-	/**
-	 * Own flags, one record keyed by flag name; repeated calls accumulate. `recursive`
-	 * (default `true`) contributes a flag to every command.
-	 */
-	flags<const F extends FlagsInput<ExtensionFlagDef>>(
-		flags: F & FlagRecordErrors<F, ExtensionFlagDef>,
-	): ExtensionBuilder<
-		Use,
-		Provide,
-		AppendedFlags<OF, DefinedFlags<F, ExtensionFlagsDef>>,
-		Commands,
-		MetaKeys,
-		Id
-	>;
+	/** Own flags on the application root only. Repeated calls append. */
+	flags<const F extends FlagsInput>(
+		flags: F & FlagRecordErrors<F>,
+	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id>;
+	/** Own flags on every command, including the root. Repeated calls append. */
+	globalFlags<const F extends FlagsInput>(
+		flags: F & FlagRecordErrors<F>,
+	): ExtensionBuilder<Use, Provide, OF & { global: DefinedFlags<F> }, Commands, MetaKeys, Id>;
 	/**
 	 * Own definition keys that a package adds to argument, flag, or command definitions with
 	 * module augmentation of `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`.
@@ -965,7 +960,7 @@ export interface ExtensionBuilder<
 	 * whatever the `.extend()` order.
 	 */
 	handle(
-		flag: keyof OF & string,
+		flag: (keyof ScopedFlags<OF, "local"> | keyof ScopedFlags<OF, "global">) & string,
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
@@ -1024,8 +1019,9 @@ export interface ExtensionBuilder<
 	): ExtensionFactoryOf<Args, ExtensionHandle<E>, Id>;
 }
 
-interface ExtensionState extends Omit<ExtensionData, "flags"> {
-	readonly flags: ReadonlyArray<readonly [name: string, def: ExtensionFlagDef]>;
+interface ExtensionState extends Omit<ExtensionData, "flags" | "globalFlags"> {
+	readonly flags: ReadonlyArray<readonly [name: string, def: FlagDef]>;
+	readonly globalFlags: ExtensionState["flags"];
 }
 
 /** The runtime handle behind every {@link ExtensionBuilder}; its public signatures add the types. */
@@ -1034,6 +1030,7 @@ interface ErasedExtensionBuilder {
 	use(...factories: ReadonlyArray<AnyContextFactory>): ErasedExtensionBuilder;
 	provide(...instances: ReadonlyArray<AnyContextInstance>): ErasedExtensionBuilder;
 	flags(record: FlagsInput): ErasedExtensionBuilder;
+	globalFlags(record: FlagsInput): ErasedExtensionBuilder;
 	owns(...args: ReadonlyArray<string | OwnedKeysConfig>): ErasedExtensionBuilder;
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): ErasedExtensionBuilder;
 	setup(setup: ExtensionHooks["setup"]): ErasedExtensionBuilder;
@@ -1101,7 +1098,8 @@ function parseOwnedSurface<Def>(
 }
 
 function createExtension(state: ExtensionState): ErasedExtensionBuilder {
-	const flags = Object.freeze(toFlagsRecord(state.flags));
+	const globalFlags = Object.freeze(toFlagsRecord(state.globalFlags));
+	const flags = Object.freeze(toFlagsRecord(state.flags, globalFlags));
 	// Provided Context-owned spellings collide with owned flags but stay Context-owned.
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		toFlagsRecord(
@@ -1117,6 +1115,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			commands: Object.freeze([...state.owns.commands]),
 		}),
 		flags,
+		globalFlags,
 		commands: Object.freeze([...state.commands]),
 		use: Object.freeze([...state.use]),
 		provide: Object.freeze([...state.provide]),
@@ -1132,19 +1131,18 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const data: ExtensionData = Object.freeze(fields);
 	extensionRuntimes.set(data, applyExtensions);
 	const next = (change: Partial<ExtensionState>) => createExtension({ ...state, ...change });
+	const append = (entries: ExtensionState["flags"], record: FlagsInput) => [
+		...entries,
+		...flagRecordEntries(record).map(([name, def]) => [name, ownDefinition(def)] as const),
+	];
 	const handle = {
 		id: state.id,
 		use: (...factories: ReadonlyArray<AnyContextFactory>) =>
 			next({ use: [...state.use, ...factories.map(definingOf)] }),
 		provide: (...instances: ReadonlyArray<AnyContextInstance>) =>
 			next({ provide: [...state.provide, ...instances.map(definingOf)] }),
-		flags: (record: FlagsInput) =>
-			next({
-				flags: [
-					...state.flags,
-					...flagRecordEntries(record).map(([name, def]) => [name, ownDefinition(def)] as const),
-				],
-			}),
+		flags: (record: FlagsInput) => next({ flags: append(state.flags, record) }),
+		globalFlags: (record: FlagsInput) => next({ globalFlags: append(state.globalFlags, record) }),
 		owns: (...args: ReadonlyArray<string | OwnedKeysConfig>) => {
 			// Inside the `if`, not after an early return: only then does a built CLI drop this code.
 			if (typeof __CRUST_BUILT__ === "undefined") {
@@ -1254,6 +1252,7 @@ export function defineExtension<
 		use: [],
 		provide: [],
 		flags: [],
+		globalFlags: [],
 		commands: [],
 		hooks: {},
 		handlers: {},

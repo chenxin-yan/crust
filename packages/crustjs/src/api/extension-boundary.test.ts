@@ -279,7 +279,7 @@ it("checked Extensions validate earlier pending commands against new flags and p
 		// A provided Context reaches every command only when the Extension's hooks use it.
 		const addition =
 			source === "flags"
-				? defineExtension("addition").flags({ token: { type: "string" } })
+				? defineExtension("addition").globalFlags({ token: { type: "string" } })
 				: defineExtension("addition").use(owner).provide(owner());
 		const root = new Crust("app").extend(pending);
 		const app = root.extend(addition);
@@ -313,14 +313,10 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 	expect(
 		await run(new Crust("app").add(child).provide(...providers), ["child", "leaf"]),
 	).toMatchObject({ status: "completed", result: "leaf" });
-	const appsWith = (recursive: boolean) => {
-		const ext = defineExtension("recursive").flags({
-			token: {
-				type: "string",
-				required: true,
-				recursive,
-			},
-		});
+	const appsWith = (global: boolean) => {
+		const scope = defineExtension("scope");
+		const flags = { token: { type: "string", required: true } } as const;
+		const ext = global ? scope.globalFlags(flags) : scope.flags(flags);
 		return [new Crust("app").add(child).extend(ext), new Crust("app").extend(ext).add(child)];
 	};
 	for (const app of appsWith(true)) {
@@ -334,14 +330,13 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 	}
 });
 
-it("keeps nonrecursive flags off another Extension's commands", async () => {
+it("keeps local flags off another Extension's commands", async () => {
 	const child = defineCommand("child", (c) => c.flags({ token: { type: "number" } }));
 	const pending = defineExtension("pending").add(child);
 	const root = new Crust("app").extend(pending);
 	const local = defineExtension("local").flags({
 		token: {
 			type: "string",
-			recursive: false,
 		},
 	});
 	const localExtension: Extension = local;

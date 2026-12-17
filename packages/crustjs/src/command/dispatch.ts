@@ -556,10 +556,8 @@ function ownedFlags(owner: ExtensionData, root: boolean, input: ExtensionInput) 
 			Object.defineProperty(flags, name, { enumerable: true, get: () => input.flags[name] });
 		}
 	};
-	for (const [name, def] of Object.entries(owner.flags)) {
-		if (root || def.recursive !== false) {
-			expose(name);
-		}
+	for (const name of Object.keys(root ? owner.flags : owner.globalFlags)) {
+		expose(name);
 	}
 	for (const factory of contextRuntimeIn(owner.use)?.declaredContextFactories(owner.use) ?? []) {
 		for (const name of Object.keys(factory.ownedFlags)) {

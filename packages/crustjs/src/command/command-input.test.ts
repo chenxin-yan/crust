@@ -64,7 +64,7 @@ async function extendedSnapshot() {
 	const app = new Crust("cli")
 		.extend(
 			defineExtension(presentation)
-				.flags({ input: { type: "string" }, help: { type: "boolean" } })
+				.globalFlags({ input: { type: "string" }, help: { type: "boolean" } })
 				.provide(yesContext()),
 		)
 		.add(defineCommand("go", (c) => c.use(yesContext).action(noop)));
@@ -586,7 +586,7 @@ describe("parseCommandInput", () => {
 
 	it("binds args that share an Extension flag's name", async () => {
 		const app = new Crust("cli")
-			.extend(defineExtension(presentation).flags({ input: { type: "string" } }))
+			.extend(defineExtension(presentation).globalFlags({ input: { type: "string" } }))
 			.add(
 				defineCommand("echo", (c) =>
 					c.args({ name: "input", type: "string", required: true }).action(noop),

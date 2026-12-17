@@ -1,7 +1,7 @@
 import { run, Crust, defineExtension } from "crustjs";
 
 export const quiet = defineExtension("acme:quiet")
-	.flags({ quiet: { type: "boolean" } })
+	.globalFlags({ quiet: { type: "boolean" } })
 	// [!code highlight:4]
 	.renderer((ctx) =>
 		// Drop what the action writes to stdout; keep its diagnostics.

@@ -56,7 +56,7 @@ export interface CommandNode {
 	meta: CommandMeta;
 	/** Flags defined directly on this command via `.flags()` */
 	localFlags: FlagsDef;
-	/** Flags owned by the Contexts in {@link flagContexts}, plus recursive Extension flags once prepared */
+	/** Flags owned by the Contexts in {@link flagContexts}, plus Extension flags once prepared */
 	ownedFlags: FlagsDef;
 	/**
 	 * The flag-owning Contexts whose owned flags this command parses, by name, with the flag names
@@ -68,7 +68,7 @@ export interface CommandNode {
 	effectiveFlags: FlagsDef;
 	/** Prepared nodes only: the Extension declaring each Extension flag in {@link effectiveFlags}. */
 	extensionFlags?: ReadonlyMap<string, string>;
-	/** Prepared root only: its `recursive: false` Extension flags, which documentation lists as its own. */
+	/** Prepared root only: its root-only Extension flags, which documentation lists as its own. */
 	rootOnlyFlags?: ReadonlySet<string> | undefined;
 	/** Prepared nodes only: the Extension that contributed this command or its top-level ancestor. */
 	extension?: string | undefined;

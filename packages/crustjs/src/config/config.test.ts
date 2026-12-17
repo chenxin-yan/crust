@@ -992,7 +992,7 @@ it("runs as if started in another folder with a -C Extension, wherever it is lis
 	write(join(root, "other", "acme.config.json"), { replicas: 7 });
 	const { config } = acme();
 	const chdir = defineExtension("app:chdir")
-		.flags({ dir: { type: "path", short: "C" } })
+		.globalFlags({ dir: { type: "path", short: "C" } })
 		.setup((ctx) => {
 			if (ctx.flags.dir) {
 				process.chdir(ctx.flags.dir);

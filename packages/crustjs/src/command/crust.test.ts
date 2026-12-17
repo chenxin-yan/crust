@@ -617,7 +617,7 @@ describe("Crust .extend()", () => {
 
 describe("Extension application at prepare time", () => {
 	it("rejects an Extension flag colliding with a subcommand's local flag at preparation", async () => {
-		const themer = defineExtension("themer").flags({
+		const themer = defineExtension("themer").globalFlags({
 			mode: {
 				type: "boolean",
 			},
@@ -634,7 +634,7 @@ describe("Extension application at prepare time", () => {
 		await expect(snapshotApp(added)).rejects.toThrow("collides");
 	});
 
-	it("Extension command definitions are routable, validated, and receive recursive flags", async () => {
+	it("Extension command definitions are routable, validated, and receive global flags", async () => {
 		const lines: Array<string> = [];
 		const errors: Array<string> = [];
 		const completion = defineExtension("completion")
@@ -661,7 +661,7 @@ describe("Extension application at prepare time", () => {
 				errors.push(error.code);
 				return () => {};
 			});
-		const verbose = defineExtension("verbose").flags({
+		const verbose = defineExtension("verbose").globalFlags({
 			verbose: {
 				type: "boolean",
 			},
@@ -824,7 +824,7 @@ function deferringApp() {
 	const actions: Array<string> = [];
 	const port = { type: "number", default: 3000, env: "PORT" } as const;
 	const gate = defineExtension("gate")
-		.flags({ stop: { type: "boolean", recursive: true } })
+		.globalFlags({ stop: { type: "boolean" } })
 		.preRun((ctx) => {
 			seen.push(ctx.input.flags.port);
 		})
@@ -2001,7 +2001,7 @@ describe("Extension named hooks", () => {
 
 const flagHandler = (name: string, eager = false) =>
 	defineExtension(name)
-		.flags({
+		.globalFlags({
 			[name]: { type: "boolean", env: name.toUpperCase(), negatable: true },
 		} as const)
 		.handle(name, (ctx) => ctx.stdout(name), { eager });
@@ -2110,7 +2110,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 
 	it("handles a root-only flag only on the root, not a child's own flag of that name", async () => {
 		const version = defineExtension("version")
-			.flags({ version: { type: "boolean", recursive: false } })
+			.flags({ version: { type: "boolean" } })
 			.handle("version", (ctx) => ctx.stdout("cli v1"), { eager: true });
 		const app = new Crust("cli")
 			.extend(version)
@@ -2514,7 +2514,7 @@ describe("Extension renderer", () => {
 		const seen: Array<unknown> = [];
 		let broken = false;
 		const render = defineExtension("render")
-			.flags({ tagged: { type: "boolean" } })
+			.globalFlags({ tagged: { type: "boolean" } })
 			.renderer((ctx) => {
 				seen.push(ctx.flags.tagged);
 				if (broken) {
@@ -2758,7 +2758,7 @@ describe("Extension renderer", () => {
 		const lines: Array<string> = [];
 		const outcomes: Array<string> = [];
 		const render = defineExtension("render")
-			.flags({ info: { type: "boolean" } })
+			.globalFlags({ info: { type: "boolean" } })
 			.handle("info", (ctx) => ctx.stdout("info"))
 			.renderer(() => ({
 				...tagging(lines),
@@ -2813,7 +2813,7 @@ const failingApp = () =>
 function onErrorObserver() {
 	const seen: Array<{ command: string; path: ReadonlyArray<string>; flags: object }> = [];
 	const observer = defineExtension("observer")
-		.flags({ trace: { type: "boolean" }, tag: { type: "string", multiple: true } })
+		.globalFlags({ trace: { type: "boolean" }, tag: { type: "string", multiple: true } })
 		.onError((_error, ctx) => {
 			seen.push({
 				command: ctx.command.meta.name,

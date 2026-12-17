@@ -60,7 +60,11 @@ Builder methods other than `.factory()` return new frozen Extensions (no build s
 
 ## Owned flags and commands
 
-Extension flags are recursive by default: `--preview` above is available on every command and enters the `flags` type of commands added after `.extend()`. Set `recursive: false` for a root-only flag. Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
+Use `.flags()` for a flag that belongs only to the root command, like `--version`. Use `.globalFlags()` for a flag that works on every command, like `--preview` above. Both take the same definitions as a command's `.flags()`. Scope follows the selected command, not the flag's position on the command line.
+
+Register the Extension before an inline `.command()` so its action can read global flags by name. A standalone `defineCommand()` doesn't know which app will install it. If its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) instead.
+
+Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
 
 In an Extension hook, `flags` follows **declarations, not names**. A root-only flag stays absent on a child even if the child declares a flag with the same name and type. Read `input.flags` instead when you want the selected command's value:
 
@@ -75,7 +79,7 @@ $ tool serial --port 4
 serial: 4
 ```
 
-Both ports are numbers, but only the root invocation configures the server. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
+Both ports are numbers, but only the root invocation configures the server. Add `--quiet` to either command to suppress the diagnostic. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
 
 An Extension can also install top-level commands, which work like `.add()` commands (including typed `run()` paths):
 

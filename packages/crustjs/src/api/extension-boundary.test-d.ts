@@ -29,7 +29,7 @@ function _extensionBoundary(broad: Extension) {
 	const contributed = new Crust("app").extend(
 		defineExtension(id)
 			.provide(defineContext("logger").setup(() => "logger")())
-			.flags({ trace: { type: "boolean" } })
+			.globalFlags({ trace: { type: "boolean" } })
 			.add(defineCommand("child", (command) => command.action(() => 42)))
 			.preRun(({ flags }) => {
 				const _trace: boolean | undefined = flags.trace;
@@ -40,7 +40,9 @@ function _extensionBoundary(broad: Extension) {
 	const list = [empty];
 	new Crust("app").extend(...list);
 	new Crust("app").extend(broad);
-	const choice = Math.random() ? empty : defineExtension(id).flags({ trace: { type: "boolean" } });
+	const choice = Math.random()
+		? empty
+		: defineExtension(id).globalFlags({ trace: { type: "boolean" } });
 	new Crust("app").extend(choice);
 	function _generic<E extends Extension>(extension: E) {
 		// @ts-expect-error Unresolved generic contributions cannot use the trusted path.
@@ -293,10 +295,10 @@ function _dynamicExtensionCommandsKeepAppResults(condition: boolean) {
 		["later"],
 	);
 	type _later = Expect<Equal<typeof later, Promise<RunOutcome<boolean>>>>;
-	const recursive = defineExtension(id)
-		.flags({ trace: { type: "boolean" } })
+	const global = defineExtension(id)
+		.globalFlags({ trace: { type: "boolean" } })
 		.add(defineCommand(name, (c) => c));
-	const inherited = run(root.extend(recursive), ["child"], { flags: { trace: true } });
+	const inherited = run(root.extend(global), ["child"], { flags: { trace: true } });
 	type _inherited = Expect<Equal<typeof inherited, Promise<RunOutcome<number>>>>;
 }
 

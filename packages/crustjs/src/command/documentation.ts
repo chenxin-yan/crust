@@ -421,7 +421,7 @@ function documentCommand(
 	path: ReadonlyArray<string>,
 	heading: string | undefined,
 ): CommandDocumentation {
-	// Metadata only, as a leaf is in an app without a recursive flag such as `--help`: the same
+	// Metadata only, as a leaf is in an app without a global flag such as `--help`: the same
 	// entry without the per-part work, about a fifth of documenting 200 such leaves.
 	if (
 		command.args.length === 0 &&

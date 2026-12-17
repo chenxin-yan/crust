@@ -35,7 +35,7 @@ function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
 	const _broad: PublicExtension<
 		{ logger: { info: () => void } },
 		readonly [typeof provided],
-		{ readonly verbose: { readonly type: "boolean" } },
+		{ local: { readonly verbose: { readonly type: "boolean" } } },
 		readonly [typeof command]
 	> = logging;
 }
@@ -251,7 +251,7 @@ function _fluentInference() {
 		.use(logger)
 		.provide(instance)
 		.add(command)
-		.flags({ verbose: { type: "boolean", short: "v" } })
+		.globalFlags({ verbose: { type: "boolean", short: "v" } })
 		.factory((extension, _label: string) =>
 			extension.preRun(async ({ rootCommand, ctx, flags }) => {
 				const _version: string = rootCommand.meta.version;
@@ -284,9 +284,8 @@ function _fluentInference() {
 	>;
 	optional();
 	const flags = { label: { type: "string" } } as const;
-	const annotated: ExtensionFactory<[label: string], {}, [], typeof flags> = defineExtension(
-		ID,
-	).factory((extension, _label: string) => extension.flags(flags));
+	const annotated: ExtensionFactory<[label: string], {}, [], { local: typeof flags }> =
+		defineExtension(ID).factory((extension, _label: string) => extension.flags(flags));
 	annotated("value");
 }
 
@@ -329,7 +328,7 @@ function _positionalCallbacks() {
 			const _flagsTrace = flags.trace;
 		})
 		.use(logger)
-		.flags({ trace: { type: "boolean" }, verbose: { type: "count" } })
+		.globalFlags({ trace: { type: "boolean" }, verbose: { type: "count" } })
 		.preRun(async ({ ctx, flags }) => {
 			const _logger: string = await ctx.logger;
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
@@ -489,7 +488,7 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 	const plain = defineContext("plain").setup(() => "plain");
 	const extension = defineExtension("test:hook-flags")
 		.use(settings, plain)
-		.flags({ trace: { type: "boolean", default: false } })
+		.globalFlags({ trace: { type: "boolean", default: false } })
 		.preRun(async ({ flags, ctx }) => {
 			type _level = Expect<Equal<typeof flags.level, "info" | "warn" | undefined>>;
 			type _trace = Expect<Equal<typeof flags.trace, boolean>>;

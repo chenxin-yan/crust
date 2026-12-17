@@ -13,7 +13,7 @@ const argv: Array<string> = JSON.parse(
 );
 
 const preview = defineExtension("acme:preview")
-	.flags({ preview: { type: "boolean", description: "Show the plan" } })
+	.globalFlags({ preview: { type: "boolean", description: "Show the plan" } })
 	.handle("preview", (ctx) => ctx.stdout("nothing changed"));
 
 const stage = defineExtension("acme:stage").setup(({ defer }) => {

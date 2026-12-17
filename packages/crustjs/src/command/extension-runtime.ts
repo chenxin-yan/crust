@@ -18,7 +18,7 @@ import type { AddedChild, ChildEntry, CommandNode, ExtensionRegistration } from 
 /** A flag handler with the Extension that registered it. */
 export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
 	readonly owner: ExtensionData;
-	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
+	/** A root-only flag; a child may own an unrelated flag with the same name. */
 	readonly rootOnly: boolean;
 	/** Only a boolean can be negated; `false` or `[]` is a supplied value of any other type. */
 	readonly boolean: boolean;
@@ -119,18 +119,18 @@ export const applyExtensions: ExtensionRuntime = (
 ) => {
 	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
 	const extensionFlags = extensions.flatMap((extension) =>
-		Object.entries(extension.flags).map(([name, { recursive = true, ...def }]) => ({
+		Object.entries(extension.flags).map(([name, def]) => ({
 			name,
 			def,
-			recursive,
+			global: Object.hasOwn(extension.globalFlags, name),
 			by: extension.id,
 		})),
 	);
 	extensionFlags.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 	const flagOwners = (isRoot: boolean): ReadonlyMap<string, string> =>
 		new Map(
-			extensionFlags.flatMap(({ name, by, recursive }) =>
-				isRoot || recursive ? [[name, by] as const] : [],
+			extensionFlags.flatMap(({ name, by, global }) =>
+				isRoot || global ? [[name, by] as const] : [],
 			),
 		);
 	const rootFlagOwners = flagOwners(true);
@@ -150,7 +150,7 @@ export const applyExtensions: ExtensionRuntime = (
 			handlers.set(flag, {
 				...handler,
 				owner: extension,
-				rootOnly: def?.recursive === false,
+				rootOnly: !Object.hasOwn(extension.globalFlags, flag),
 				boolean: def?.type === "boolean",
 			});
 		}
@@ -295,14 +295,14 @@ export const applyExtensions: ExtensionRuntime = (
 					}
 				}
 				prepared.rootOnlyFlags = new Set(
-					extensionFlags.flatMap(({ name, recursive }) => (recursive ? [] : [name])),
+					extensionFlags.flatMap(({ name, global }) => (global ? [] : [name])),
 				);
 				pendingSections = () => applyExtensionSections(prepared, extensions);
 			}
 			prepared.extensionFlags = isRoot ? rootFlagOwners : childFlagOwners;
 			prepared.applySections = applySections;
-			for (const { name, def, recursive } of extensionFlags) {
-				if (isRoot || recursive) {
+			for (const { name, def, global } of extensionFlags) {
+				if (isRoot || global) {
 					registerFlag(prepared, name, def, "owned");
 				}
 			}

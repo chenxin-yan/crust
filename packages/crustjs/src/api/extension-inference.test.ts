@@ -9,32 +9,35 @@ import { captureExecute } from "../testing/index.ts";
 import { defineContext } from "./context.ts";
 import { defineExtension } from "./extension.ts";
 
-it("false-capable scope can omit defaulted flags from both descendant hooks", async () => {
-	function extension(recursive: boolean) {
-		return defineExtension("scope")
-			.flags({ port: { type: "number", default: 123, recursive } })
-			.preRun(({ flags }) => {
-				seen.push(flags.port);
-			})
-			.postRun(({ flags }) => {
-				seen.push(flags.port);
-			});
-	}
+it("exposes local defaults only on the root and global defaults on both commands", async () => {
 	const seen: Array<unknown> = [];
-	for (const recursive of [false, true]) {
-		const result = await run(
-			new Crust("cli").extend(extension(recursive)).command("child", (c) => c.action(() => {})),
-			["child"],
-		);
-		expect(result.status).toBe("completed");
-	}
-	expect(seen).toEqual([undefined, undefined, 123, 123]);
+	const scope = defineExtension("scope")
+		.flags({ quiet: { type: "boolean", default: false } })
+		.globalFlags({ verbose: { type: "count" } })
+		.preRun(({ flags }) => {
+			seen.push([flags.quiet, flags.verbose]);
+		})
+		.postRun(({ flags }) => {
+			seen.push([flags.quiet, flags.verbose]);
+		});
+	const app = new Crust("cli")
+		.extend(scope)
+		.action(() => {})
+		.command("child", (c) => c.action(() => {}));
+	expect((await run(app, [])).status).toBe("completed");
+	expect((await run(app, ["child"])).status).toBe("completed");
+	expect(seen).toEqual([
+		[false, 0],
+		[false, 0],
+		[undefined, 0],
+		[undefined, 0],
+	]);
 });
 
 it("keeps child ports out of the root Extension even when both values are numbers", async () => {
 	const seen: Array<unknown> = [];
 	const server = defineExtension("server")
-		.flags({ port: { type: "number", recursive: false } })
+		.flags({ port: { type: "number" } })
 		.preRun(({ flags, input }) => {
 			seen.push([flags.port, input.flags.port]);
 		})
@@ -120,7 +123,7 @@ it("keeps each Extension's context stable while two Extensions observe the same 
 it("scopes recovered flags for onError and renderer selection before dispatch", async () => {
 	const seen: Array<unknown> = [];
 	const server = defineExtension("server")
-		.flags({ port: { type: "number", recursive: false } })
+		.flags({ port: { type: "number" } })
 		.onError((_, { flags, input }) => {
 			seen.push([flags.port, input.flags.port, input.sources.flags.port]);
 		})

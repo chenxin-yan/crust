@@ -26,7 +26,6 @@ const PATH_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root
 const llmsFlags = {
 	llms: {
 		type: "boolean",
-		recursive: false,
 		description: "Print a Markdown index of all commands for LLMs",
 	},
 } as const;
@@ -69,13 +68,13 @@ export interface SchemaExtension {
 	<const Name extends string>(
 		options: SchemaOptions & { commandName: Name },
 	): string extends Name
-		? Extension<NoKeys, [], typeof llmsFlags>
-		: Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition<Name>]>;
+		? Extension<NoKeys, [], { local: typeof llmsFlags }>
+		: Extension<NoKeys, [], { local: typeof llmsFlags }, readonly [SchemaCommandDefinition<Name>]>;
 	(
 		options?: SchemaOptions & { commandName?: undefined },
-	): Extension<NoKeys, [], typeof llmsFlags, readonly [SchemaCommandDefinition]>;
+	): Extension<NoKeys, [], { local: typeof llmsFlags }, readonly [SchemaCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SchemaOptions): Extension<NoKeys, [], typeof llmsFlags>;
+	(options?: SchemaOptions): Extension<NoKeys, [], { local: typeof llmsFlags }>;
 	readonly id: string;
 }
 
@@ -91,7 +90,7 @@ const schemaFactory: ExtensionFactory<
 	[options?: SchemaOptions],
 	NoKeys,
 	[],
-	typeof llmsFlags,
+	{ local: typeof llmsFlags },
 	readonly [SchemaCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
 	defineExtension(SCHEMA).factory((extension, options = {}) =>

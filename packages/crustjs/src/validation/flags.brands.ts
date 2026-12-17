@@ -1,4 +1,5 @@
 import type { DefiningOf } from "../api/context.ts";
+import type { ExtensionFlagsDef } from "../api/extension.ts";
 import type { ExclusiveMemberDef, FlagDef, FlagsDef, NoKeys } from "../types.ts";
 import type {
 	IsClosedName,
@@ -16,43 +17,25 @@ export type ContextOwnedFlags<C> = C extends unknown
 		: NoKeys
 	: never;
 
-/**
- * Declared flags carried by an Extension's `_flagDefs` phantom. Widened Extensions and
- * unions of Extensions (whose flags may be absent) opt out.
- */
-export type ExtensionFlagDefsOf<E> = [E] extends [never]
+export type ScopedFlags<
+	F extends ExtensionFlagsDef,
+	K extends keyof ExtensionFlagsDef,
+> = K extends keyof F ? (NoKeys extends Pick<F, K> ? FlagsDef : NonNullable<F[K]>) : NoKeys;
+
+// Distribute before reading the scope: inferring from a union can lose a branch with no flags.
+type EachExtensionFlags<E, K extends keyof ExtensionFlagsDef> = E extends unknown
+	? DefiningOf<E> extends { readonly _flagDefs?: infer F extends ExtensionFlagsDef }
+		? ScopedFlags<F, K>
+		: NoKeys
+	: never;
+
+export type ExtensionFlagDefsOf<E, K extends keyof ExtensionFlagsDef> = [E] extends [never]
 	? NoKeys
-	: EachExtensionFlags<E> extends infer F extends FlagsDef
+	: EachExtensionFlags<E, K> extends infer F extends FlagsDef
 		? IsUnion<F> extends true
 			? FlagsDef
 			: F
 		: never;
-
-// Distributed, not inferred from the union: inference would reduce `{} | { out: … }` to `{}`.
-type EachExtensionFlags<E> = E extends unknown
-	? DefiningOf<E> extends { readonly _flagDefs?: infer F extends FlagsDef }
-		? F
-		: FlagsDef
-	: never;
-
-// `recursive: false` flags stay on the root; a possibly-recursive or dynamic record stays open.
-export type RecursiveOwnFlags<F> = keyof F extends never
-	? NoKeys
-	: string extends keyof F
-		? FlagsDef
-		: "recursive" extends KeysOfAnyBranch<F[keyof F]>
-			? true extends {
-					[K in keyof F]: F[K] extends { recursive: infer R }
-						? boolean extends R
-							? true
-							: false
-						: false;
-				}[keyof F]
-				? FlagsDef
-				: {
-						[K in keyof F as F[K] extends { readonly recursive: false } ? never : K]: F[K];
-					}
-			: F;
 
 // Cached non-generic key union so PlainRecord doesn't distribute keyof over FlagDef on every call.
 type FlagDefKeys = KeysOfAnyBranch<FlagDef>;
@@ -63,11 +46,11 @@ type FlagDefKeys = KeysOfAnyBranch<FlagDef>;
  * lands on that flag's object literal. Names, spellings and collisions are checked when the
  * CLI runs from source and by `crust build`, not here.
  */
-export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [true]
+export type FlagRecordErrors<F> = [PlainRecord<F>] extends [true]
 	? unknown
 	: // Each branch of a conditional record is checked on its own; a valid branch's `unknown`
 		// would absorb an invalid sibling's errors in a union, so the branches intersect.
-		BranchRecordErrors<F, Def> extends (errors: infer E) => void
+		BranchRecordErrors<F> extends (errors: infer E) => void
 		? E
 		: never;
 
@@ -75,18 +58,12 @@ export type FlagRecordErrors<F, Def = FlagDef> = [PlainRecord<F, Def>] extends [
 // those that have a check of their own has nothing for the per-flag brands to reject, so one pass
 // over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
 // the full check, as does any index signature, whose value type can hide a named key's own.
-type KnownDefKeys<Def> = [Def] extends [FlagDef]
-	? [FlagDef] extends [Def]
-		? FlagDefKeys
-		: KeysOfAnyBranch<Def>
-	: KeysOfAnyBranch<Def>;
-
-type PlainRecord<F, Def> = F extends unknown
+type PlainRecord<F> = F extends unknown
 	? [keyof F] extends [string]
 		? IsClosedName<keyof F & string> extends true
 			? [F[keyof F]] extends [object]
 				? KeysOfAnyBranch<F[keyof F]> extends infer K
-					? [K] extends [KnownDefKeys<Def>]
+					? [K] extends [FlagDefKeys]
 						? [K & CheckedFlagKeys] extends [never]
 							? // `choices` has one check, against `default`; without both there is nothing to fail.
 								["choices" | "default"] extends [K]
@@ -104,8 +81,8 @@ type PlainRecord<F, Def> = F extends unknown
 // `FlagExtras` index signature would put them back.
 type CheckedFlagKeys = "parse" | "schema" | "requires" | "flags";
 
-type BranchRecordErrors<F, Def> = F extends unknown
-	? (errors: RecordErrors<PresentRecord<F>, Def>) => void
+type BranchRecordErrors<F> = F extends unknown
+	? (errors: RecordErrors<PresentRecord<F>, FlagDef>) => void
 	: never;
 
 // Absent placeholders are dropped; real optional and required undefined definitions
@@ -183,10 +160,10 @@ type UndefinedFlagBrand<F, K extends keyof F> = false extends StrictNulls
  * `.flags()` input. TypeScript adds `missing?: undefined` to each branch of a conditional
  * record; accepting it keeps inference from falling back to an open record.
  */
-export type FlagsInput<D = FlagDef> = { readonly [name: string]: D | undefined };
+export type FlagsInput = { readonly [name: string]: FlagDef | undefined };
 
 /** Drops the `missing?: undefined` keys of a conditional record's branches. */
-export type DefinedFlags<F, D = FlagsDef> = Extract<DefinedRecord<F>, D>;
+export type DefinedFlags<F> = Extract<DefinedRecord<F>, FlagsDef>;
 
 type DefinedRecord<F> = false extends StrictNulls
 	? F

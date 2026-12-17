@@ -61,7 +61,7 @@ function _typecheckWidenedRecipe(recipe: Parameters<typeof defineCommand>[2]) {
 
 function _typecheckLayersRecursiveExtensionFlagsOntoEarlierCommandTrees() {
 	const local = defineCommand("local", (command) => command.action(() => {}));
-	const trace = defineExtension("trace").flags({
+	const trace = defineExtension("trace").globalFlags({
 		trace: {
 			type: "boolean",
 		},
@@ -147,22 +147,20 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	void spreadApp.add(foo);
 }
 
-function _typecheckKeepsWidenedRecursiveFlagScopesOffDescendantTypedInputs(dynamicScope: boolean) {
-	const scoped = defineExtension("scoped").flags({
-		trace: {
-			type: "boolean",
-			recursive: dynamicScope,
-		},
-	});
+function _typecheckKeepsDynamicLocalFlagsOffChildren(name: string) {
+	const scoped = defineExtension("scoped")
+		.flags({ [name]: { type: "string" } })
+		.globalFlags({ trace: { type: "boolean" } });
 	const child = defineCommand("child", (command) => command.action(() => {}));
-	const app = new Crust("cli")
-		.action(() => {})
-		.extend(scoped)
-		.add(child);
-
-	// The flag is always installed on the root, so the root input keeps it.
-	void run(app, [], { flags: { trace: true } });
+	const app = new Crust("cli").add(child).extend(scoped);
 	void run(app, ["child"], { flags: { trace: true } });
+	const locals = [defineExtension("local").flags({ mode: { type: "string" } })];
+	// @ts-expect-error -- spreading root-only Extensions does not open child input
+	void run(new Crust("cli").extend(...locals).add(child), ["child"], { flags: { mode: "dev" } });
+	// @ts-expect-error -- dynamic local flags do not open child input
+	void run(app, ["child"], { flags: { local: "text" } });
+	// @ts-expect-error -- global flags retain their type
+	void run(app, ["child"], { flags: { trace: "text" } });
 }
 
 function _typecheckAcceptsStructurallyJSONCompatibleNamedInterfaces() {
@@ -584,7 +582,8 @@ function _typecheckKeepsRequiredInputIndependentOfInference(
 
 function _typecheckTypesExtensionFlagsOnRootAndCommandInput() {
 	const tools = defineExtension("tools")
-		.flags({ trace: { type: "boolean" }, version: { type: "boolean", recursive: false } })
+		.globalFlags({ trace: { type: "boolean" } })
+		.flags({ version: { type: "boolean" } })
 		.add(
 			defineCommand("inspect", { aliases: ["scan"] }, (command) =>
 				command.action(() => ({ kind: "extension" as const })),
@@ -603,7 +602,7 @@ function _typecheckTypesExtensionFlagsOnRootAndCommandInput() {
 	const _localFlags: LocalInput = { flags: { trace: true } };
 	const _rootOnlyOnChild: LocalInput = {
 		flags: {
-			// @ts-expect-error -- recursive:false Extension flags stay on the root input
+			// @ts-expect-error -- local Extension flags stay on the root input
 			version: true,
 		},
 	};

@@ -261,10 +261,8 @@ function _contexts() {
 
 function _extensions() {
 	const trace = defineExtension("test:trace")
-		.flags({
-			trace: { type: "boolean" },
-			root: { type: "string", recursive: false },
-		})
+		.globalFlags({ trace: { type: "boolean" } })
+		.flags({ root: { type: "string" } })
 		.preRun(({ flags }) => {
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
 			type _root = Expect<Equal<typeof flags.root, string | undefined>>;
@@ -273,6 +271,6 @@ function _extensions() {
 		.extend(trace)
 		.command("child", (command) => command.action(() => {}));
 	void run(app, ["child"], { flags: { trace: true } });
-	// @ts-expect-error -- `recursive: false` keeps "root" off the child
+	// @ts-expect-error -- `.flags()` keeps "root" off the child
 	void run(app, ["child"], { flags: { root: "x" } });
 }

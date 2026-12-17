@@ -350,10 +350,9 @@ describe("buildCommandDocumentation", () => {
 		const region = defineContext("region")
 			.flags({ region: { type: "string" } })
 			.setup(({ flags }) => flags.region);
-		const ext = defineExtension("test:ext").flags({
-			trace: { type: "boolean" },
-			about: { type: "boolean", recursive: false },
-		});
+		const ext = defineExtension("test:ext")
+			.globalFlags({ trace: { type: "boolean" } })
+			.flags({ about: { type: "boolean" } });
 		const model = await docs(
 			new Crust("app")
 				.extend(ext)
@@ -537,8 +536,8 @@ const sharedFlagNames = async (app: AnyCrust) =>
 	flagNames(sharedInheritedFlags((await docs(app)).children));
 
 describe("sharedInheritedFlags", () => {
-	const verbose = defineExtension("verbose").flags({
-		verbose: { type: "boolean", recursive: true },
+	const verbose = defineExtension("verbose").globalFlags({
+		verbose: { type: "boolean" },
 	});
 
 	it("returns the flags every command inherits, and its own flags never", async () => {

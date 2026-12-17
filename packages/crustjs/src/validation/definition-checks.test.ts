@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { defined, extraKeys, extraValues, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionFlagDef, OwnedKeyRule } from "../api/extension.ts";
+import type { OwnedKeyRule } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
 import type { CommandRecipeResult } from "../command/crust-types.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
@@ -38,7 +38,7 @@ const action = <Built>(command: { action(run: () => void): Built }): Built =>
 	command.action(() => {});
 
 let captured: CommandRecipeResult | undefined;
-const dynamicFlags: Record<string, ExtensionFlagDef> = {};
+const dynamicFlags: Record<string, FlagDef> = {};
 const hinted = { type: "string" as const, ...extraValues({ hint: "x" }) };
 const owner = ext("owner").owns(...extraKeys("hint"));
 
@@ -92,7 +92,7 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			snapshot(
 				new Crust("cli")
-					.extend(ext("trace").flags({ trace: { type: "boolean" } }))
+					.extend(ext("trace").globalFlags({ trace: { type: "boolean" } }))
 					.add(defineCommand("child", (c) => action(c.flags({ trace: { type: "string" } })))),
 			),
 	],
