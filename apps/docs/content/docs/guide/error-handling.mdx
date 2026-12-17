@@ -122,7 +122,7 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 ```
 
 - The hook prints only stacks, not other fields of the errors: a field such as a failed request's headers can hold a token. A `cause` cycle prints each error once.
-- The hook skips cancellations, so Ctrl+C stays silent with `--debug`.
+- Crust skips `onError` for cancellations, so Ctrl+C stays silent even with `--debug`.
 - `--debug` on a command line that fails to route or parse, such as one with an unknown flag, prints that failure's stack too: `onError` then sees recoverable argv flags in `input.flags`, without environment values or defaults. Its own `flags` remain scoped.
 - Under [`--json`](/docs/modules/extensions/json), the JSON error line prints instead of the stack, whatever the `.extend()` order, also on a line that fails to route or parse.
 
@@ -136,11 +136,11 @@ Each command decides what to skip; `--quiet` is accepted only on commands that p
 
 ## Cancellation
 
-Ctrl+C or Ctrl+D in a Crust prompt raises an `AbortError`. By default, `execute()` prints no error and returns exit code 130:
+Ctrl+C or Ctrl+D in a Crust prompt raises an `AbortError`. `execute()` prints no error and returns exit code 130:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#cancellation</include>
 
-Keep side effects after prompts so cancelling leaves nothing to undo.
+Keep side effects after prompts so cancelling leaves nothing to undo. If you want to tell the user what was interrupted, do it in the operation that was cancelled. Crust skips `onError` and the renderer's `error`, but still reports [cleanup failures](/docs/api/errors#cancellation).
 
 - To cancel explicitly, throw `new DOMException("Cancelled", "AbortError")`.
 - The first Ctrl+C during `execute()` aborts the action's `signal`. Pass it to cancellable APIs such as `fetch(url, { signal })`; work that ignores it keeps running.

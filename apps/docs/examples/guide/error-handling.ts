@@ -102,10 +102,9 @@ export const debug = defineExtension("acme:debug")
 	.globalFlags({
 		debug: { type: "boolean", description: "Print errors with their stack and causes" },
 	})
-	// [!code highlight:26]
+	// [!code highlight:25]
 	.onError((error, { flags, stderr }) => {
-		// A cancellation is not a bug: leave it to Crust.
-		if (flags.debug !== true || (error instanceof Error && error.name === "AbortError")) {
+		if (flags.debug !== true) {
 			return undefined;
 		}
 		// Stacks and messages only: other fields, such as a request's headers, can hold secrets.

@@ -12,7 +12,7 @@ export function isObjectLike(value: CaughtError): value is object {
 	return typeof value === "object" && value !== null;
 }
 
-export function isAbortError(error: CaughtError): error is Error {
+function isAbortError(error: CaughtError): error is Error {
 	if (!(error instanceof Error)) {
 		return false;
 	}
@@ -36,31 +36,16 @@ export function isSuppressedError(
 	);
 }
 
-/** The cancellation the process stdout writer throws once its reader is gone (`cli | head`). */
-export function stdoutClosed(error: CaughtError): Error | undefined {
-	try {
-		// The action's own `await using` may have failed while unwinding it: the cancellation is the suppressed side.
-		const seen = new Set<object>();
-		let current = error;
-		while (isSuppressedError(current) && !seen.has(current)) {
-			seen.add(current);
-			current = current.suppressed;
-		}
-		if (isAbortError(current) && current.cause === "SIGPIPE") {
-			return current;
-		}
-	} catch {
-		// A throwing getter on an arbitrary thrown value makes it an ordinary failure.
-	}
-	return undefined;
+interface Cancellation {
+	readonly reason: Error;
+	readonly cleanupFailures: ReadonlyArray<CaughtError>;
 }
 
 /**
- * A failure is cancellation when it is an `AbortError`, or a `SuppressedError` whose
- * `suppressed` side is cancellation: cleanup that failed while unwinding it. Returns
- * those cleanup failures (outermost first), or `undefined` when it is not cancellation.
+ * An AbortError, possibly suppressed by cleanup failures while unwinding it.
+ * Collect those failures outermost first, without following arbitrary causes.
  */
-export function cancellationCleanupFailures(error: CaughtError): Array<CaughtError> | undefined {
+export function cancellationOf(error: CaughtError): Cancellation | undefined {
 	const failures: Array<CaughtError> = [];
 	const seen = new Set<object>();
 	try {
@@ -70,14 +55,19 @@ export function cancellationCleanupFailures(error: CaughtError): Array<CaughtErr
 				return undefined;
 			}
 			seen.add(current);
-			failures.push(current.error);
+			try {
+				failures.push(current.error);
+			} catch {
+				// An unreadable cleanup must not hide the cancellation it suppressed.
+				failures.push(new Error("[unreadable failure]"));
+			}
 			current = current.suppressed;
 		}
+		return { reason: current, cleanupFailures: failures };
 	} catch {
 		// A throwing getter on an arbitrary thrown value makes it an ordinary failure.
 		return undefined;
 	}
-	return failures;
 }
 
 /** Errors in how the CLI was called rather than in the work: exit 2, as `rg`, `grep`, and argparse do. */
@@ -87,17 +77,28 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = /* @__PURE__ */ new Set([
 	"COMMAND_NOT_FOUND",
 ]);
 
-/**
- * The exit code of a failed invocation: `cancelledExitCode` for cancellation, the thrown
- * value's own `exitCode` from 1 to 255 (e.g. a child process error), `2` for a usage error, else `1`.
- */
-export function failureExitCode(
-	error: CaughtError,
-	cancelledExitCode: number = EXIT_CODE_CANCELLED,
-): number {
-	if (cancellationCleanupFailures(error) !== undefined) {
-		return cancelledExitCode;
+export interface FailureStatus {
+	readonly error: CaughtError;
+	readonly cancellation: Cancellation | undefined;
+	readonly exitCode: number;
+}
+
+/** Decide presentation and status together, before a hook can mutate the error. */
+export function failureStatus(error: CaughtError, previous?: FailureStatus): FailureStatus {
+	// Dispatch rethrows after postRun. Reuse the original decision even for primitives like NaN.
+	if (previous && Object.is(error, previous.error)) {
+		return previous;
 	}
+	const cancellation = cancellationOf(error);
+	return {
+		error,
+		cancellation,
+		exitCode: cancellation ? EXIT_CODE_CANCELLED : errorExitCode(error),
+	};
+}
+
+/** The thrown value's own exitCode from 1 to 255, 2 for a usage error, else 1. */
+function errorExitCode(error: CaughtError): number {
 	try {
 		// SAFETY: structural probe of an arbitrary thrown value; a throwing getter falls through to 1.
 		const code = isObjectLike(error) ? (error as { exitCode?: unknown }).exitCode : undefined;

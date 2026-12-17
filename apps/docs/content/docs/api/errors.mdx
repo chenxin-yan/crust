@@ -148,7 +148,7 @@ Every issue the `.result()` schema reports for one result is aggregated into one
 | Preparation                                                                                                                                                                 | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
 | Routing, argv syntax, typed `run()` input binding                                                                                                                           | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
 | Pre-action hooks (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()`, `onResult` and its printer, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's integer `exitCode` in 1–255) |
-| Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                                | `failed` outcome                       | Offered to `onError`, else only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                     |
+| Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                                | `failed` outcome                       | Skips `onError`; only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                               |
 
 For when each definition check runs, see [Definition checks](/docs/api/crust#definition-checks).
 
@@ -162,7 +162,7 @@ After a lifecycle failure:
 
 ### Rendering in `execute()`
 
-`execute()` renders a failure once:
+Except for [cancellation](#cancellation), `execute()` renders a failure once:
 
 1. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. They are presentation only and cannot turn a failure into success.
 2. For a routing or argv syntax failure, Core then calls the [renderer selector](/docs/guide/extensions#renderers), when an Extension set one, with the context the hooks got, so what they set up, such as [`noColor()`](/docs/modules/extensions/no-color)'s color variables, applies to the renderer it builds.
@@ -184,7 +184,7 @@ Argv syntax failures are unknown flags, missing option values, a value given to 
 
 ## Cancellation
 
-Any `Error` whose `name` is `"AbortError"`, including a `DOMException`, is cancellation.
+Any `Error` whose `name` is `"AbortError"`, including a `DOMException`, is cancellation, even if the invocation’s `signal` hasn’t aborted. Conversely, an unrelated error thrown after the signal aborts still renders normally.
 
 Every invocation carries a `signal`, shared by Context setups, Extension hooks, and the Command Action. It aborts when the caller aborts `execute(app, { signal })` or `run(app, path, input, { signal })`, or, during `execute()`, on the first Ctrl-C or `SIGTERM` or when the reader of stdout goes away (`app | head -1`). For a signal or a closed stdout, the reason's `cause` names it: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. Cancellation is cooperative: once the work settles, `postRun` hooks and Context disposal still run, and work that ignores the signal delays cleanup. After Ctrl-C or `SIGTERM`, `execute()` then resolves `130` / `143` whatever the work did, and the process ends by that signal once the event loop drains (see [`execute()`](/docs/api/crust#executeapp-options)).
 
@@ -193,5 +193,5 @@ When work throws the signal's reason, as `signal.throwIfAborted()` does, that er
 Cleanup that fails while cancellation unwinds wraps it in a `SuppressedError`. A `SuppressedError` whose `.suppressed` side is cancellation is still cancellation:
 
 - `execute()` exits `130`, `143` after `SIGTERM`, or `141` after a closed stdout.
-- `onError` hooks receive the failure as usual.
-- If no hook returns a function that prints it, only the cleanup failures render, never the abort. Each goes to the renderer's `cleanup` when it has one. Otherwise a failed Context disposal renders as `Cleanup failed: message`, and a `SuppressedError` thrown by the action's own `await using` renders its disposal failure as `Error: message`.
+- `execute()` skips `onError` hooks and the renderer's `error` for both plain and wrapped cancellations.
+- Only cleanup failures render. Each goes to the renderer's `cleanup` when it has one. Otherwise a failed Context disposal renders as `Cleanup failed: message`, and a `SuppressedError` thrown by the action's own `await using` renders its disposal failure as `Error: message`.

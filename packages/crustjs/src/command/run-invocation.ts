@@ -1,6 +1,5 @@
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 
-import type { CaughtError } from "../errors.ts";
 import { parseStructured } from "../parsing/structured.ts";
 import type { InvocationIO, InvocationOptions, RunInputPayload } from "../types.ts";
 import type {
@@ -12,7 +11,8 @@ import type {
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch, resolveTypedPath } from "./dispatch.ts";
 import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
-import { failureExitCode } from "./failure-status.ts";
+import { failureStatus } from "./failure-status.ts";
+import type { FailureStatus } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
 import type { Builder, RootBuilder } from "./invocation.ts";
 import { inputStream, outputStream } from "./io.ts";
@@ -220,7 +220,7 @@ async function runInvocation(
 		stdout: capturedText(stdout),
 		stderr: capturedText(stderr),
 	});
-	let failed: { error: CaughtError; exitCode: number } | undefined;
+	let failed: FailureStatus | undefined;
 	try {
 		const app = applicationOf(owner);
 		// Keep the same per-invocation callback snapshot semantics as execute.
@@ -264,7 +264,7 @@ async function runInvocation(
 					undefined,
 					// Recorded before `postRun` runs, as `execute()` does: a hook cannot rewrite the status.
 					async (error) => {
-						failed = { error, exitCode: failureExitCode(error) };
+						failed = failureStatus(error);
 						return undefined;
 					},
 				);
@@ -276,7 +276,7 @@ async function runInvocation(
 		return {
 			status: "failed",
 			error,
-			exitCode: failed && Object.is(error, failed.error) ? failed.exitCode : failureExitCode(error),
+			exitCode: failureStatus(error, failed).exitCode,
 			...captured(),
 		};
 	}

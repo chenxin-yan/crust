@@ -21,14 +21,13 @@ function awaitingSignal() {
 	return { ready, action };
 }
 
-/** An `await using` resource whose disposal throws "connection close failed". */
-const failingConnection = () => ({
+const failingConnection = (name = "connection") => ({
 	async [Symbol.asyncDispose]() {
-		throw new Error("connection close failed");
+		throw new Error(`${name} close failed`);
 	},
 });
 
-/** Cancel a run whose connection fails to close, under a renderer with or without `cleanup`. */
+/** A generic error printer must not hide either disposal failure. */
 async function cancelUnderRenderer(withCleanup: boolean) {
 	const { ready, action } = awaitingSignal();
 	const controller = new AbortController();
@@ -38,16 +37,20 @@ async function cancelUnderRenderer(withCleanup: boolean) {
 	const exitCode = execute(
 		new Crust("cli")
 			.extend(
-				defineExtension("render").renderer((ctx) => ({
-					text: ctx.stdout.write,
-					diag: ctx.stderr.write,
-					error: (error) => rendered.push(error),
-					...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
-				})),
+				defineExtension("render")
+					.onError((_error, ctx) => () => ctx.stderr("unexpected failure"))
+					.renderer((ctx) => ({
+						text: ctx.stdout.write,
+						diag: ctx.stderr.write,
+						error: (error) => rendered.push(error),
+						...(withCleanup && { cleanup: (error: unknown) => cleanups.push(error) }),
+					})),
 			)
 			.action(async (ctx) => {
-				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for disposal
 				await using _connection = failingConnection();
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for disposal
+				await using _cache = failingConnection("cache");
 				return await action(ctx);
 			}),
 		{
@@ -208,8 +211,7 @@ describe("invocation cancellation signal", () => {
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
-			expect(seen).toHaveLength(1);
-			expect(seen[0]).toMatchObject({ name: "AbortError" });
+			expect(seen).toEqual([]);
 			expect(stderr).toEqual(["Cleanup failed: db close failed"]);
 		},
 	);
@@ -270,9 +272,11 @@ describe("invocation cancellation signal", () => {
 		const exitCode = execute(
 			new Crust("cli")
 				.extend(
-					defineExtension("errors").onError((error) => {
-						seen.push(error);
-					}),
+					defineExtension("errors")
+						.onError((_error, ctx) => () => ctx.stderr("unexpected failure"))
+						.postRun((_ctx, outcome) => {
+							seen.push(outcome);
+						}),
 				)
 				.action(async (ctx) => {
 					// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
@@ -291,8 +295,9 @@ describe("invocation cancellation signal", () => {
 
 		expect(await exitCode).toBe(130);
 		expect(process.exitCode).toBe(130);
-		expect(seen).toHaveLength(1);
-		expect(seen[0]).toMatchObject({ name: "SuppressedError" });
+		expect(seen).toEqual([
+			{ status: "failed", error: expect.objectContaining({ name: "SuppressedError" }) },
+		]);
 		expect(stderr).toEqual(["Error: connection close failed"]);
 	});
 
@@ -301,7 +306,10 @@ describe("invocation cancellation signal", () => {
 
 		expect(exitCode).toBe(130);
 		expect(rendered).toEqual([]);
-		expect(cleanups).toEqual([expect.objectContaining({ message: "connection close failed" })]);
+		expect(cleanups).toEqual([
+			new Error("connection close failed"),
+			new Error("cache close failed"),
+		]);
 		expect(stderr).toEqual([]);
 	});
 
@@ -310,10 +318,27 @@ describe("invocation cancellation signal", () => {
 
 		expect(exitCode).toBe(130);
 		expect(rendered).toEqual([]);
-		expect(stderr).toEqual(["Error: connection close failed"]);
+		expect(stderr).toEqual(["Error: connection close failed", "Error: cache close failed"]);
 	});
 
-	it("execute() keeps exit code 130 when an onError hook rendering a postRun AbortError resets process.exitCode", async () => {
+	it("keeps a suppressed SIGPIPE when the cleanup error is unreadable", async () => {
+		const onError = vi.fn(() => {});
+		const stderr: Array<string> = [];
+		const app = new Crust("app").extend(defineExtension("observer").onError(onError)).action(() => {
+			const closed = Object.assign(new DOMException("Closed", "AbortError"), { cause: "SIGPIPE" });
+			throw Object.defineProperty(new SuppressedError(null, closed), "error", {
+				get() {
+					throw new Error("unreadable");
+				},
+			});
+		});
+		expect(await execute(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(141);
+		expect(onError).not.toHaveBeenCalled();
+		expect(stderr).toEqual(["Error: [unreadable failure]"]);
+	});
+
+	it("execute() skips onError for a postRun AbortError and exits 130", async () => {
+		const onError = vi.fn(() => {});
 		const exitCode = await execute(
 			new Crust("cli")
 				.extend(
@@ -321,9 +346,7 @@ describe("invocation cancellation signal", () => {
 						.postRun(() => {
 							throw new DOMException("Cancelled during postRun.", "AbortError");
 						})
-						.onError(() => {
-							process.exitCode = 0;
-						}),
+						.onError(onError),
 				)
 				.action(() => {}),
 			{ argv: [], io: quiet },
@@ -331,6 +354,7 @@ describe("invocation cancellation signal", () => {
 
 		expect(exitCode).toBe(130);
 		expect(process.exitCode).toBe(130);
+		expect(onError).not.toHaveBeenCalled();
 	});
 
 	it("execute() exits 1 for an action's SuppressedError that does not wrap cancellation", async () => {
@@ -406,15 +430,22 @@ describe("invocation cancellation signal", () => {
 		async (name, code, outcome) => {
 			const started = Promise.withResolvers<void>();
 			const released = Promise.withResolvers<void>();
+			const stderr: Array<string> = [];
 			const exitCode = execute(
-				new Crust("cli").action(async () => {
-					started.resolve();
-					await released.promise;
-					if (outcome === "fails") {
-						throw new Error("write failed");
-					}
-				}),
-				{ argv: [], io: quiet },
+				new Crust("cli")
+					.extend(
+						defineExtension("errors").onError(
+							(error, ctx) => () => ctx.stderr(`reported: ${String(error)}`),
+						),
+					)
+					.action(async () => {
+						started.resolve();
+						await released.promise;
+						if (outcome === "fails") {
+							throw new Error("write failed");
+						}
+					}),
+				{ argv: [], io: { ...quiet, stderr: lineSink(stderr) } },
 			);
 
 			await started.promise;
@@ -424,6 +455,7 @@ describe("invocation cancellation signal", () => {
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
+			expect(stderr).toEqual(outcome === "fails" ? ["reported: Error: write failed"] : []);
 		},
 	);
 
