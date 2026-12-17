@@ -20,6 +20,7 @@ import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { run } from "crustjs";
+import { withEnv } from "crustjs/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import crustPackage from "../../crust/package.json";
@@ -413,7 +414,24 @@ describe("create-crust CLI", () => {
 		expect(readdirSync(tempRoot)).toEqual([]);
 	});
 
-	// Without a terminal the overwrite prompt takes its default, no.
+	it("requires a Git decision outside a repository before writing without a terminal", async () => {
+		const root = makeTempRoot("create-crust-no-git-choice");
+		const projectDir = join(root, "my-cli");
+		const result = await withEnv(
+			{
+				...process.env,
+				GIT_DIR: undefined,
+				GIT_WORK_TREE: undefined,
+				GIT_CEILING_DIRECTORIES: resolve(root, ".."),
+			},
+			() => runCreateCrust([projectDir, "--runtime", "bun", "--no-install"]),
+		);
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("interactive terminal");
+		expect(existsSync(projectDir)).toBe(false);
+	}, 30_000);
+
 	it.each([[["--no-overwrite"]], [[]]])(
 		"fails without writing when the destination exists, given %j",
 		async (flags) => {

@@ -229,17 +229,17 @@ export const app = new Crust("create-crust", {
 			: existsSync(resolvedDir);
 		let overwrite = false;
 		if (needsOverwriteConfirm) {
-			overwrite = await confirm({
-				message: isCwd
-					? "Current directory is not empty. Overwrite conflicting files?"
-					: `Directory "${name}" already exists. Overwrite?`,
-				default: false,
-				initial: flags.overwrite,
-			});
+			const ask = flags.overwrite === undefined && canPrompt();
+			overwrite = ask
+				? await confirm({
+						message: isCwd
+							? "Current directory is not empty. Overwrite conflicting files?"
+							: `Directory "${name}" already exists. Overwrite?`,
+						default: false,
+					})
+				: (flags.overwrite ?? false);
 			if (!overwrite) {
-				// Answering no at the prompt is a choice, not a failure. Where no prompt can ask, it
-				// took its default.
-				if (flags.overwrite === undefined && canPrompt()) {
+				if (ask) {
 					stdout("Aborted.");
 					return;
 				}
@@ -266,6 +266,7 @@ export const app = new Crust("create-crust", {
 			default: "bun",
 			initial: flags.runtime,
 		});
+		const defaultArtifact = runtime === "node" ? "package" : "binary";
 		const artifact = await select<Artifact>({
 			message: "Build output",
 			choices: [
@@ -280,8 +281,8 @@ export const app = new Crust("create-crust", {
 					hint: "JavaScript bundle; requires the selected runtime installed",
 				},
 			],
-			default: runtime === "node" ? "package" : "binary",
-			initial: flags.artifact,
+			default: defaultArtifact,
+			initial: flags.artifact ?? (canPrompt() ? undefined : defaultArtifact),
 		});
 		const installDeps = await confirm({
 			message: "Install dependencies?",

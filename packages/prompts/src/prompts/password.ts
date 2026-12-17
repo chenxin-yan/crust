@@ -22,7 +22,7 @@ interface PasswordBaseOptions {
 	 * @default "*"
 	 */
 	readonly mask?: string | undefined;
-	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
+	/** Supplied answer — skips interaction, not validation. */
 	readonly initial?: string | undefined;
 	readonly theme?: PartialPromptTheme | undefined;
 }

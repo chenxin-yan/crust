@@ -458,8 +458,6 @@ async function uninstallSkills(opts: {
 		io.stdout(dim(`No installed skills (${effectiveScope}).`));
 		return;
 	}
-	// No default: a preselected list would let a non-TTY run (which answers with
-	// the default) remove every skill without --all.
 	const skills =
 		removeAll || namedSkills
 			? installedSkills

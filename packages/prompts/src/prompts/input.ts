@@ -20,7 +20,7 @@ interface InputBaseOptions {
 	readonly placeholder?: string | undefined;
 	/** Default value used when the user submits an empty input. Also shown as placeholder text when `placeholder` is not set. */
 	readonly default?: string | undefined;
-	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
+	/** Supplied answer — skips interaction, not validation. */
 	readonly initial?: string | undefined;
 	readonly theme?: PartialPromptTheme | undefined;
 }
@@ -73,8 +73,8 @@ function renderSubmitted(value: string, theme: PromptTheme, message: string | un
 }
 
 /**
- * Read one line or use `initial`. Without a TTY, supply `initial` or `default`.
- * A schema transforms the result, including prefilled text.
+ * Read one line or use `initial` (required without a TTY).
+ * A schema transforms the result, including `initial`.
  */
 export function input<Output>(
 	options: InputBaseOptions & {

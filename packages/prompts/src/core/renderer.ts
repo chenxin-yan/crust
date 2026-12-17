@@ -202,8 +202,8 @@ export class NonInteractiveError extends Error {
 /**
  * Whether a prompt can ask here: the resolved input and output (explicit `io`, the ambient
  * {@link withTerminalIO} scope, then `process.stdin` and `process.stderr`) are both TTYs, and
- * `CI` is not set unless the input was injected. The rule every prompt follows: where it is
- * `false`, a prompt returns its `default` or rejects with {@link NonInteractiveError}.
+ * `CI` is not set unless the input was injected. When `false`, a prompt without an
+ * `initial` answer rejects with {@link NonInteractiveError}, even with a `default`.
  */
 export function canPrompt(io?: TerminalIO): boolean {
 	const ambient = getTerminalIO();

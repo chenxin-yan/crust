@@ -1,44 +1,31 @@
+import { getTerminalSignal } from "@crustjs/utils/terminal";
+
 import type { PromptIO, TerminalIO } from "./renderer.ts";
-import { canPrompt, resolvePromptIO } from "./renderer.ts";
+import { canPrompt, NonInteractiveError, resolvePromptIO } from "./renderer.ts";
 import type { SchemaOrValidate } from "./types.ts";
 import { validateSubmitValue } from "./validate.ts";
 
 type ShortCircuitOptions<Input> = {
 	readonly initial?: Input | undefined;
-	readonly default?: Input | undefined;
 };
 
 type ShortCircuitResult<Answer> =
 	| { readonly shortCircuited: true; readonly value: Answer }
 	| { readonly shortCircuited: false; readonly promptIO: PromptIO };
 
-/** @internal Resolve values that let a prompt answer without rendering. */
+/** @internal Only a supplied answer skips interaction. */
 export function resolveShortCircuit<Input>(
 	options: ShortCircuitOptions<Input>,
 	io?: TerminalIO,
-): Promise<ShortCircuitResult<Input>>;
-export function resolveShortCircuit<Input, Answer>(
-	options: ShortCircuitOptions<Input>,
-	io: TerminalIO | undefined,
-	parse: (value: Input, source: "initial" | "default") => Answer | Promise<Answer>,
-): Promise<ShortCircuitResult<Answer>>;
-export async function resolveShortCircuit<Input, Answer>(
-	options: ShortCircuitOptions<Input>,
-	io?: TerminalIO,
-	parse?: (value: Input, source: "initial" | "default") => Answer | Promise<Answer>,
-): Promise<ShortCircuitResult<Input | Answer>> {
+): ShortCircuitResult<Input> {
 	if (options.initial !== undefined) {
-		return {
-			shortCircuited: true,
-			value: parse ? await parse(options.initial, "initial") : options.initial,
-		};
+		return { shortCircuited: true, value: options.initial };
 	}
 
-	if (options.default !== undefined && !canPrompt(io)) {
-		return {
-			shortCircuited: true,
-			value: parse ? await parse(options.default, "default") : options.default,
-		};
+	// Check descriptors before resolving process streams on a pipe.
+	if (!canPrompt(io)) {
+		(io?.signal ?? getTerminalSignal())?.throwIfAborted();
+		throw new NonInteractiveError();
 	}
 
 	return { shortCircuited: false, promptIO: resolvePromptIO(io) };
@@ -56,15 +43,14 @@ export async function resolveTextShortCircuit<Output>(
 	if (options.schema !== undefined && options.validate !== undefined) {
 		throw new Error(`${promptName}() cannot combine "schema" with "validate"`);
 	}
+	const answer = resolveShortCircuit(options, io);
 	const { schema, validate } = options;
-	if (!schema && !validate) {
-		return resolveShortCircuit(options, io);
+	if (!answer.shortCircuited || (!schema && !validate)) {
+		return answer;
 	}
-	return resolveShortCircuit(options, io, async (value, source) => {
-		const result = await validateSubmitValue(value, schema, validate);
-		if (!result.ok) {
-			throw new Error(`${source} value rejected${schema ? " by schema" : ""}: ${result.error}`);
-		}
-		return result.value;
-	});
+	const result = await validateSubmitValue(answer.value, schema, validate);
+	if (!result.ok) {
+		throw new Error(`initial value rejected${schema ? " by schema" : ""}: ${result.error}`);
+	}
+	return { shortCircuited: true, value: result.value };
 }

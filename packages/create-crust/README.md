@@ -15,12 +15,12 @@ bun create crust@latest my-cli
 The initializer prompts for the runtime, build output, dependency installation, and Git initialization. Pass flags to skip the prompts:
 
 ```sh
-npx create-crust@latest my-cli --runtime node --artifact binary --no-git
+npx create-crust@latest my-cli --runtime node --artifact binary --no-install --no-git
 ```
 
 ## Options
 
-The initializer prompts for every option you don't pass. Without an interactive terminal, prompts take their defaults.
+The defaults below are preselected at the prompt. Without an interactive terminal, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside an existing repository) `--git` or `--no-git`. In that mode, `--artifact` is optional (the selected runtime determines the build output), and overwriting requires `--overwrite`.
 
 | Option                          | Default                                 | Effect                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

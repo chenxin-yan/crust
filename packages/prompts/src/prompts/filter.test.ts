@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { renderPrompt } from "../testing.ts";
 import { filter } from "./filter.ts";
 import type { FilterOptions } from "./filter.ts";
@@ -178,13 +179,9 @@ function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
 }
 
 describe("filter — non-TTY", () => {
-	it("returns default value in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Search",
-			choices: ["a", "b", "c"],
-			default: "b",
-		});
-
-		expect(result).toBe("b");
+	it("rejects even with a preselection", async () => {
+		await expect(nonTTY({ choices: ["a", "b"], default: "b" })).rejects.toThrow(
+			NonInteractiveError,
+		);
 	});
 });
