@@ -62,6 +62,16 @@ Builder methods other than `.factory()` return new frozen Extensions (no build s
 
 Use `.flags()` for a flag that belongs only to the root command, like `--version`. Use `.globalFlags()` for a flag that works on every command, like `--preview` above. Both take the same definitions as a command's `.flags()`. Scope follows the selected command, not the flag's position on the command line.
 
+If a root-only flag needs a global flag, declare the global one first on the same Extension:
+
+```ts
+const format = defineExtension("app:format")
+  .globalFlags({ json: { type: "boolean" } })
+  .flags({ jq: { type: "string", requires: ["json"] } });
+```
+
+The reverse isn't valid: a global flag must work on commands where the root-only flag doesn't exist.
+
 Register the Extension before an inline `.command()` so its action can read global flags by name. A standalone `defineCommand()` doesn't know which app will install it. If its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) instead.
 
 Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.

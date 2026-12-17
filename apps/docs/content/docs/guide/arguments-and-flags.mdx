@@ -347,7 +347,7 @@ deploying to every org
 - **Value:** the group's key holds `{ flag, value }` (or `{ flag }` for a boolean member), or `undefined` when omitted and not `required: true`, so a `switch` on `flag` narrows `value`. Typed `run()`, `--input`, and MCP take the same shape under the group's key.
 - **Precedence:** argv beats `env` at the group level (so `--all` wins over `DEPLOY_ORG_ID`), while two members given at the same level fail with exit code `2` (a boolean member's `env` set to a false word counts as unset, and an invalid boolean word reports a parse error rather than a conflict). See [`FlagDef`](/docs/api/types#flagdef) for member constraints and namespace rules.
 
-`requires` lists flags of the same record that a flag needs when given (from argv, `env`, or typed input, not `default`, not a `false` boolean, and not a repeatable flag's empty list such as `--tags ""` with a `delimiter`): above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members.
+`requires` lists flags of the same record that a flag needs when given (from argv, `env`, or typed input, not `default`, not a `false` boolean, and not a repeatable flag's empty list such as `--tags ""` with a `delimiter`): above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members. A [root-only Extension flag](/docs/guide/extensions#owned-flags-and-commands) can also require a global flag declared earlier on the same Extension.
 
 ### Hidden and deprecated flags
 

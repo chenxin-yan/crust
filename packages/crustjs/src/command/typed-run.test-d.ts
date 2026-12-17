@@ -2,7 +2,7 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { AnyExtension } from "../api/extension.ts";
+import type { AnyExtension, Extension } from "../api/extension.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { CommandDefinitionData } from "./crust.ts";
 import { run, at } from "./run-invocation.ts";
@@ -145,6 +145,25 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	void run(bothApp, ["bar"]);
 	void run(spreadApp, ["foo"]);
 	void spreadApp.add(foo);
+}
+
+type TokenFlags = { token: { type: "string"; required: true } };
+
+function _typecheckRequiredInEitherScope(
+	ext: Extension<{}, [], { local: TokenFlags } | { global: TokenFlags }, []>,
+) {
+	const app = new Crust("cli")
+		.extend(ext)
+		.action(({ flags }) => flags.token.toUpperCase())
+		.command("child", (c) => c.action(() => {}));
+	void run(app, [], { flags: { token: "ok" } });
+	// @ts-expect-error -- both branches require token at the root
+	void run(app, []);
+	// @ts-expect-error -- the root token still takes a string
+	void run(app, [], { flags: { token: 1 } });
+	// Only the global branch installs token on children.
+	void run(app, ["child"]);
+	void run(app, ["child"], { flags: { token: "ok" } });
 }
 
 function _typecheckKeepsDynamicLocalFlagsOffChildren(name: string) {

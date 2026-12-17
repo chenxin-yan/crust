@@ -17,19 +17,31 @@ export type ContextOwnedFlags<C> = C extends unknown
 		: NoKeys
 	: never;
 
+type ScopeRecord<F extends ExtensionFlagsDef, K extends keyof ExtensionFlagsDef> = K extends keyof F
+	? NoKeys extends Pick<F, K>
+		? FlagsDef
+		: NonNullable<F[K]>
+	: NoKeys;
+
+// Merge each branch before taking the union: a flag that changes scope can still be
+// required on the root in every branch.
 export type ScopedFlags<
 	F extends ExtensionFlagsDef,
-	K extends keyof ExtensionFlagsDef,
-> = K extends keyof F ? (NoKeys extends Pick<F, K> ? FlagsDef : NonNullable<F[K]>) : NoKeys;
+	K extends keyof ExtensionFlagsDef | "root",
+> = F extends unknown
+	? K extends keyof ExtensionFlagsDef
+		? ScopeRecord<F, K>
+		: ScopeRecord<F, "local"> & ScopeRecord<F, "global">
+	: never;
 
-// Distribute before reading the scope: inferring from a union can lose a branch with no flags.
-type EachExtensionFlags<E, K extends keyof ExtensionFlagsDef> = E extends unknown
+// Distribute over Extension handles as well as their flag contributions.
+type EachExtensionFlags<E, K extends "root" | "global"> = E extends unknown
 	? DefiningOf<E> extends { readonly _flagDefs?: infer F extends ExtensionFlagsDef }
 		? ScopedFlags<F, K>
 		: NoKeys
 	: never;
 
-export type ExtensionFlagDefsOf<E, K extends keyof ExtensionFlagsDef> = [E] extends [never]
+export type ExtensionFlagDefsOf<E, K extends "root" | "global"> = [E] extends [never]
 	? NoKeys
 	: EachExtensionFlags<E, K> extends infer F extends FlagsDef
 		? IsUnion<F> extends true
@@ -46,11 +58,11 @@ type FlagDefKeys = KeysOfAnyBranch<FlagDef>;
  * lands on that flag's object literal. Names, spellings and collisions are checked when the
  * CLI runs from source and by `crust build`, not here.
  */
-export type FlagRecordErrors<F> = [PlainRecord<F>] extends [true]
+export type FlagRecordErrors<F, Globals extends FlagsDef = NoKeys> = [PlainRecord<F>] extends [true]
 	? unknown
 	: // Each branch of a conditional record is checked on its own; a valid branch's `unknown`
 		// would absorb an invalid sibling's errors in a union, so the branches intersect.
-		BranchRecordErrors<F> extends (errors: infer E) => void
+		BranchRecordErrors<F, Globals> extends (errors: infer E) => void
 		? E
 		: never;
 
@@ -81,8 +93,8 @@ type PlainRecord<F> = F extends unknown
 // `FlagExtras` index signature would put them back.
 type CheckedFlagKeys = "parse" | "schema" | "requires" | "flags";
 
-type BranchRecordErrors<F> = F extends unknown
-	? (errors: RecordErrors<PresentRecord<F>, FlagDef>) => void
+type BranchRecordErrors<F, Globals> = F extends unknown
+	? (errors: RecordErrors<PresentRecord<F>, FlagDef, Globals>) => void
 	: never;
 
 // Absent placeholders are dropped; real optional and required undefined definitions
@@ -101,12 +113,12 @@ type PresentRecord<F> = false extends StrictNulls
 			}
 		: F;
 
-type RecordErrors<F, Def> = DropEmpty<{
+type RecordErrors<F, Def, Globals = NoKeys> = DropEmpty<{
 	[K in keyof F as KnownFlagKey<K>]: K extends string
 		? UndefinedFlagBrand<F, K> &
 				UnknownKeysBrand<F[K], Def> &
 				FlagValueBrand<F[K]> &
-				RequiresBrand<F, F[K]> &
+				RequiresBrand<keyof F | RequiredNames<Globals>, F[K]> &
 				MemberErrors<F[K]>
 		: K extends number
 			? // `keyof` keeps the number, so the flag would have no string key (`keyof F & string`).
@@ -117,14 +129,20 @@ type RecordErrors<F, Def> = DropEmpty<{
 // Only index signatures are dropped; number and symbol keys stay so they can be rejected.
 type KnownFlagKey<K> = string extends K ? never : number extends K ? never : K;
 
-// `requires` names flags of the same record; an open name proves nothing either way.
-type RequiresBrand<F, D> = D extends { readonly requires: ReadonlyArray<infer R extends string> }
+// An open or optional global declaration cannot prove a local flag's dependency.
+type RequiredNames<F> = keyof {
+	[K in keyof F as NoKeys extends Pick<F, K> ? never : K]: F[K];
+};
+
+type RequiresBrand<Names, D> = D extends {
+	readonly requires: ReadonlyArray<infer R extends string>;
+}
 	? string extends R
 		? unknown
-		: [Exclude<R, keyof F>] extends [never]
+		: [Exclude<R, Names>] extends [never]
 			? unknown
 			: {
-					readonly FIX_REQUIRES: `requires names "${Exclude<R, keyof F>}", which is not a flag of this record`;
+					readonly FIX_REQUIRES: `requires names "${Exclude<R, Names>}", which is not a flag in scope`;
 				}
 	: unknown;
 

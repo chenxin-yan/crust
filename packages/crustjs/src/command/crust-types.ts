@@ -227,7 +227,7 @@ type ExtensionProviders<E> = [E] extends [never]
 	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
-type ExtensionOwnFlags<E> = ExtensionFlagDefsOf<E, "local"> & ExtensionFlagDefsOf<E, "global">;
+type ExtensionOwnFlags<E> = ExtensionFlagDefsOf<E, "root">;
 type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]

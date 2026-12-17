@@ -44,6 +44,34 @@ type _optionalScope = Expect<
 // An installed global count is never invalid and never absent.
 type _count = Expect<Equal<GlobalValues<{ verbose: { type: "count" } }>["verbose"], number>>;
 
+type Counts = { verbose: { type: "count" } };
+type _eitherScope = Expect<
+	Equal<InferExtensionFlags<{ local: Counts } | { global: Counts }>["verbose"], number | undefined>
+>;
+
+function _requiresGlobal(dynamic: FlagsDef, optional: { json?: { type: "boolean" } }) {
+	const format = defineExtension("format").globalFlags({ json: { type: "boolean" } });
+	format.flags({ jq: { type: "string", requires: ["json"] } });
+	format.flags({
+		// @ts-expect-error -- unknown globals are still rejected
+		jq: { type: "string", requires: ["jsno"] },
+	});
+	for (const globals of [dynamic, optional]) {
+		defineExtension("uncertain")
+			.globalFlags(globals)
+			.flags({
+				// @ts-expect-error -- the global record does not guarantee json
+				jq: { type: "string", requires: ["json"] },
+			});
+	}
+	defineExtension("reverse")
+		.flags({ json: { type: "boolean" } })
+		.globalFlags({
+			// @ts-expect-error -- a root-only flag cannot satisfy a global dependency
+			jq: { type: "string", requires: ["json"] },
+		});
+}
+
 type Toggle = { type: "boolean"; schema: StandardSchema<unknown, number> };
 type _scalar = Expect<Equal<GlobalValues<{ toggle: Toggle }>["toggle"], boolean | undefined>>;
 // A json flag's token is parsed before hooks run; its schema has not.

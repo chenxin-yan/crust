@@ -594,10 +594,9 @@ type MayHoldInvalidValue<F extends FlagDef> = F extends { type: "boolean" }
 	: true;
 
 /** Hook values before validation. Only global flags are in scope on every invocation. */
-export type InferExtensionFlags<F extends ExtensionFlagsDef> = Partial<
-	HookValues<ScopedFlags<F, "local">>
-> &
-	HookValues<ScopedFlags<F, "global">>;
+export type InferExtensionFlags<F extends ExtensionFlagsDef> = F extends unknown
+	? Partial<HookValues<ScopedFlags<F, "local">>> & HookValues<ScopedFlags<F, "global">>
+	: never;
 
 // Dynamic or conditional records claim no typed ownership.
 type HookValues<F extends FlagsDef> =
@@ -920,9 +919,9 @@ export interface ExtensionBuilder<
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
 	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id>;
-	/** Own flags on the application root only. Repeated calls append. */
+	/** Own flags on the root only. They may require earlier global flags of this Extension. */
 	flags<const F extends FlagsInput>(
-		flags: F & FlagRecordErrors<F>,
+		flags: F & FlagRecordErrors<F, ScopedFlags<OF, "global">>,
 	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id>;
 	/** Own flags on every command, including the root. Repeated calls append. */
 	globalFlags<const F extends FlagsInput>(
@@ -960,7 +959,7 @@ export interface ExtensionBuilder<
 	 * whatever the `.extend()` order.
 	 */
 	handle(
-		flag: (keyof ScopedFlags<OF, "local"> | keyof ScopedFlags<OF, "global">) & string,
+		flag: keyof ScopedFlags<OF, "root"> & string,
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
