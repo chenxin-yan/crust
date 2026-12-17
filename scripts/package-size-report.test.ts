@@ -98,7 +98,7 @@ describe("compare", () => {
 			"./extensions/prompts": "prompts",
 			"./man": "man",
 			"./openapi": "defineApi",
-			"./skills": "skills",
+			"./skills": "skills writeSkills",
 			"./testing": "captureExecute",
 			"./testing/interactive": "runInteractive",
 		};
@@ -145,6 +145,13 @@ describe("compare", () => {
 				name,
 			).toBe(true);
 		}
+		expect(consumers.map((row) => row.name)).toEqual(
+			expect.arrayContaining([
+				"`crustjs/testing` capture with app fixture",
+				"`crustjs/testing/interactive` run-interactive with app fixture",
+				"`crustjs/skills` writeSkills with app fixture",
+			]),
+		);
 		for (const row of consumers) {
 			expect(row.base, row.name).toBe(row.pr);
 		}
@@ -154,6 +161,8 @@ describe("compare", () => {
 	it("follows the prompt harness even when it moves before the framework", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
 		const harness = "createPromptIO encodeKey renderPrompt";
+		writeFakeCore(base, 1);
+		writeFakeCore(head, 1);
 		writeLibrary(base, "@crustjs/testing", { "./interactive": `runInteractive ${harness}` });
 		writeLibrary(head, "@crustjs/testing", { "./interactive": "runInteractive" });
 		writeLibrary(head, "@crustjs/prompts", { "./testing": harness });
