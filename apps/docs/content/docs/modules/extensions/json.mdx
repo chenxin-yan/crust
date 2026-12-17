@@ -21,7 +21,7 @@ Deploying...                      # stderr
 
 ## Behavior
 
-With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. This restriction applies to `@crustjs/prompts`, not to child processes or unrelated prompt libraries.
+With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. This restriction applies to `@crustjs/prompts` and [`runTui()`](/docs/modules/tui) from `@crustjs/tui`, not to child processes or unrelated prompt libraries.
 
 - **Before the action:** `my-cli deploy --json` skips the declarative question. A missing required argument or flag fails validation with exit code 2, a JSON error on stderr and empty stdout.
 - **Inside the action:** a direct call such as `await input({ message: "Which service?" })` rejects with `NonInteractiveError` if no answer was supplied. If uncaught, it exits 1 with code `NON_INTERACTIVE`.

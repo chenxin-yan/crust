@@ -31,7 +31,7 @@ npm install @opentui/react react
 
 `mount` receives the OpenTUI renderer and may be async; `config` is OpenTUI's `CliRendererConfig` plus `signal`. See the [examples](#solid) below and the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
 
-`runTui()` requires both the configured (or process) stdin and stdout to be TTYs, throwing `NonInteractiveError` (exported from `@crustjs/tui`) before creating a renderer otherwise. Match it with `error instanceof NonInteractiveError`, `error.name === "NonInteractiveError"`, or `error.code === "NON_INTERACTIVE"` (which [`--json`](/docs/modules/extensions/json#behavior) and MCP print).
+`runTui()` requires both the configured (or process) stdin and stdout to be TTYs. A terminal scope with `interactive: false`, including `--json` and programmatic `run()`, also prevents mounting even with TTY streams. In either case it throws `NonInteractiveError` (exported from `@crustjs/tui`) before creating a renderer. Match it with `error instanceof NonInteractiveError`, `error.name === "NonInteractiveError"`, or `error.code === "NON_INTERACTIVE"` (which [`--json`](/docs/modules/extensions/json#behavior) and MCP print).
 
 The renderer defaults to `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`; explicit config values win. Call `renderer.destroy()` to quit (via `useRenderer()` in Solid/React)—`runTui()` resolves after the renderer is destroyed and the terminal is restored, so the command can write to stdout immediately afterward. Mounting or output stream errors destroy the renderer and reject the promise.
 
