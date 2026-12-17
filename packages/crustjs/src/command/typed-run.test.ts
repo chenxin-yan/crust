@@ -241,12 +241,14 @@ describe("typed programmatic invocation", () => {
 
 function taskRunner() {
 	const received: Array<unknown> = [];
+	const sources: Array<unknown> = [];
 	const binder = defineExtension("dd-binder")
 		.globalFlags({ bind: { type: "boolean" } })
 		.preRun((ctx) => {
 			if (ctx.flags.bind) {
 				bindInput(ctx, { args: { extra: ["--bound"] } });
 			}
+			sources.push({ ...ctx.input.sources.args });
 		});
 	const app = new Crust("mono").extend(binder).add(
 		defineCommand("run", (command) =>
@@ -257,12 +259,12 @@ function taskRunner() {
 					{ name: "extra", type: "string", variadic: "afterDoubleDash" },
 				)
 				.action(({ args }) => {
-					type _extra = Expect<Equal<typeof args.extra, Array<string>>>;
+					type _extra = Expect<Equal<typeof args.extra, Array<string> | undefined>>;
 					received.push(args);
 				}),
 		),
 	);
-	return { app, received };
+	return { app, received, sources };
 }
 
 describe('variadic: "afterDoubleDash" arguments', () => {
@@ -276,6 +278,26 @@ describe('variadic: "afterDoubleDash" arguments', () => {
 		expect(await executeApp(app, { argv: ["run", "--", "build"], io })).toBe(2);
 		expect(stderr.join("\n")).toContain('Missing required argument "<task>"');
 		expect(received).toEqual([{ task: "build", pkgs: ["core"], extra: ["--watch", "src"] }]);
+	});
+
+	it("distinguishes omission from an empty tail and keeps a bare -- over bindInput", async () => {
+		const { app, received, sources } = taskRunner();
+		expect(await executeApp(app, { argv: ["run", "build"] })).toBe(0);
+		expect(await executeApp(app, { argv: ["run", "build", "--bind", "--"] })).toBe(0);
+		await unwrap(run(app, ["run"], { args: { task: "build" } }));
+		await unwrap(run(app, ["run"], { args: { task: "build", extra: [] } }));
+		expect(received).toStrictEqual([
+			{ task: "build", pkgs: [], extra: undefined },
+			{ task: "build", pkgs: [], extra: [] },
+			{ task: "build", pkgs: [], extra: undefined },
+			{ task: "build", pkgs: [], extra: [] },
+		]);
+		expect(sources).toStrictEqual([
+			{ task: "argv" },
+			{ task: "argv", extra: "argv" },
+			{ task: "run" },
+			{ task: "run", extra: "run" },
+		]);
 	});
 
 	it("takes it by name from run() and bindInput, with earlier arguments omitted", async () => {

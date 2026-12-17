@@ -156,6 +156,9 @@ function stepArgv(
 		if (omitted !== undefined && !afterSeparator) {
 			throw new Error(`argument "${arg.name}" follows omitted "${omitted}"`);
 		}
+		if (afterSeparator) {
+			afterDoubleDash.push("--");
+		}
 		(afterSeparator ? afterDoubleDash : positionals).push(
 			...(arg.variadic && Array.isArray(value)
 				? (value as ReadonlyArray<RunInputValue>)
@@ -173,12 +176,7 @@ function stepArgv(
 				throw new Error(`argument value ${JSON.stringify(token)} names a subcommand`);
 			}
 		}
-		return [
-			...names,
-			...options,
-			...positionals,
-			...(afterDoubleDash.length > 0 ? ["--", ...afterDoubleDash] : []),
-		];
+		return [...names, ...options, ...positionals, ...afterDoubleDash];
 	}
 	// After `--` a positional is never read as a flag, nor routed as a subcommand name or alias.
 	// With a `"passthrough"` argument the parser stops reading flags at the first positional,

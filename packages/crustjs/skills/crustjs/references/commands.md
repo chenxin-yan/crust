@@ -15,4 +15,6 @@ A matching subcommand or alias wins over a positional. A parent action is a defa
 
 ## Forward words deliberately
 
-A normal `--` ends flag parsing but words still fill declared positionals. Use `variadic: "afterDoubleDash"` for a separate tail only after that separator. Use `variadic: "passthrough"` when the wrapped program owns everything from the first positional onward, including later flags. Test with the child's own `--help` and verify the exact forwarded array, not a joined shell string.
+A normal `--` ends flag parsing but words still fill declared positionals. Use `variadic: "afterDoubleDash"` for a separate tail. A bare `--` or typed `extra: []` supplies `[]` and skips the default. For an optional tail without a default, check `args.extra === undefined` for omission instead of scanning argv. Use `args.extra ?? []` when forwarding both cases alike.
+
+Use `variadic: "passthrough"` when the wrapped program owns everything from the first positional onward, including later flags. Test with the child's own `--help` and verify the exact forwarded array, not a joined shell string.

@@ -133,7 +133,12 @@ function _afterDoubleDash() {
 	const _full: Args = { task: "build", pkgs: ["core"], extra: [] };
 	// @ts-expect-error -- the arguments before it still form a prefix
 	const _gap: Args = { pkgs: ["core"], extra: [] };
-	type _value = Expect<Equal<InferArgValue<(typeof app)["_types"]["args"][2]>, Array<string>>>;
+	type Extra = (typeof app)["_types"]["args"][2];
+	type _value = Expect<Equal<InferArgValue<Extra>, Array<string> | undefined>>;
+	type _defaulted = Expect<Equal<InferArgValue<Extra & { default: string }>, Array<string>>>;
+	type _required = Expect<
+		Equal<InferArgValue<Extra & { required: true }>, [string, ...Array<string>]>
+	>;
 
 	const required = new Crust("exec").args(
 		{ name: "pod", type: "string" },

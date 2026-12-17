@@ -298,7 +298,8 @@ interface ArgDefBase extends ArgExtras {
 	 *   final `"afterDoubleDash"` argument.
 	 * - `"afterDoubleDash"`: only the words after `--` (like clap's `Arg::last`):
 	 *   `run <task> [pkgs...] -- <extra...>`. Earlier arguments then fill only from
-	 *   words before `--`. Last.
+	 *   words before `--`. Omitting `--` gives `undefined` without a default;
+	 *   a bare `--` gives `[]`. Last.
 	 * - `"passthrough"`: the command reads flags only before its first positional;
 	 *   from there on every word is kept as typed, a later `--` included, and the
 	 *   words this argument's predecessors do not take are its values:
@@ -306,9 +307,8 @@ interface ArgDefBase extends ArgExtras {
 	 *   still ends flags. Last.
 	 *
 	 * Typed `run()` and command input supply every mode by name, as an array.
-	 * The validated output is always an array, never `undefined`.
-	 * Required core variadics without defaults infer `[T, ...T[]]` after
-	 * required validation; other core variadics infer `T[]`.
+	 * An explicit `[]` replaces the default. Required core variadics without
+	 * defaults infer `[T, ...T[]]` after required validation.
 	 */
 	variadic?: VariadicMode | undefined;
 }
@@ -401,8 +401,8 @@ interface JsonArgDef extends ArgDefBase, NoRange {
 /**
  * A positional argument validated by a Standard Schema (exclusive mode).
  *
- * The schema receives the raw string token (`string | undefined` when the
- * argument is absent; `string[]` for variadic args) and exclusively owns
+ * The schema receives a string or, for a variadic, a string array. An omitted
+ * scalar or `"afterDoubleDash"` argument gives `undefined`. The schema owns
  * coercion, defaults, requiredness, choices, and validation. TypeScript rejects
  * a schema whose input type cannot accept a present token. Its inferred
  * output type reaches the Command Action. Core value options (`type`,
@@ -836,7 +836,7 @@ export type MergeProviders<A, B> = keyof A extends never
  * Infer the resolved type for a single ArgDef:
  *
  * - **variadic** → `[primitive, ...primitive[]]` when required without a default,
- *   otherwise `primitive[]` (always an array, never `undefined`)
+ *   otherwise `primitive[]` (also `undefined` for an optional `"afterDoubleDash"` without a default)
  * - **required** or **has default** → `primitive` (non-optional)
  * - otherwise → `primitive | undefined`
  *
@@ -868,7 +868,9 @@ type InferArgValueOf<A extends ArgDef> = A extends {
 	: A extends { variadic: VariadicMode }
 		? A extends { required: true; default?: undefined }
 			? [ResolveBaseType<A>, ...Array<ResolveBaseType<A>>]
-			: Array<ResolveBaseType<A>>
+			: "afterDoubleDash" extends A["variadic"]
+				? PlainValue<A, Array<ResolveBaseType<A>>>
+				: Array<ResolveBaseType<A>>
 		: | ("variadic" extends keyof A
 					? [Extract<A["variadic"], VariadicMode>] extends [never]
 						? never
@@ -1282,7 +1284,9 @@ type RawFlagValue<D extends FlagDef> = D extends { schema: StandardSchema }
 /** Positional counterpart of {@link RawFlagValue}. */
 export type RawArgValue<D extends ArgDef> = D extends { schema: StandardSchema }
 	? D extends { variadic: VariadicMode }
-		? Array<string>
+		? "afterDoubleDash" extends D["variadic"]
+			? Array<string> | undefined
+			: Array<string>
 		: string | undefined
 	: D extends { variadic: VariadicMode }
 		? Array<ResolveBaseType<D>> | undefined

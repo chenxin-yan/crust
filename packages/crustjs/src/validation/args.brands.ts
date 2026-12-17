@@ -39,12 +39,12 @@ type RequiredAfterOptionalError = {
 };
 
 /**
- * `true` when argv must supply the argument: `required` without a default, or a scalar
- * schema that rejects absence (a variadic schema receives `[]`, never absence). An `unknown`
+ * `true` when argv must supply the argument: `required` without a default, or a
+ * schema that rejects absence. Only undelimited variadics always receive an array. An `unknown`
  * input (`z.coerce.number()`) says nothing about absence, so it opts out like a union does.
  */
 type IsRequiredArg<D> = D extends { schema: infer S extends StandardSchema }
-	? D extends { variadic: VariadicMode }
+	? D extends { variadic: true | "passthrough" }
 		? false
 		: unknown extends InferInput<S>
 			? boolean

@@ -20,6 +20,14 @@ function _rawRequiredVariadic() {
 	}
 }
 
+type Tail = {
+	name: "tail";
+	variadic: "afterDoubleDash";
+	schema: StandardSchema<Array<string> | undefined, number>;
+};
+type _rawTail = Expect<Equal<RawArgValue<Tail>, Array<string> | undefined>>;
+type _validatedTail = Expect<Equal<InferArgValue<Tail>, number>>;
+
 async function _parseValueInfersAsTheFlagWould(numbers: StandardSchema<number, number>) {
 	const level = await parseValue({ type: "string", choices: ["debug", "info"] }, "info", "LEVEL");
 	type _literal = Expect<Equal<typeof level, { value: "debug" | "info" | undefined }>>;
