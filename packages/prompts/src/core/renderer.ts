@@ -12,7 +12,7 @@ export { withTerminalIO } from "@crustjs/utils/terminal";
 export type PromptIO = {
 	readonly input: TerminalInput;
 	readonly output: TerminalOutput;
-} & Pick<TerminalIO, "signal">;
+} & Pick<TerminalIO, "signal" | "interactive">;
 
 /**
  * Resolve explicit, ambient, then process-global streams; the signal resolves from explicit IO,
@@ -24,6 +24,7 @@ export function resolvePromptIO(io?: TerminalIO): PromptIO {
 		input: io?.input ?? ambient?.input ?? process.stdin,
 		output: io?.output ?? ambient?.output ?? process.stderr,
 		signal: io?.signal ?? getTerminalSignal(),
+		interactive: ambient?.interactive ?? io?.interactive,
 	};
 }
 
@@ -200,13 +201,16 @@ export class NonInteractiveError extends Error {
 }
 
 /**
- * Whether a prompt can ask here: the resolved input and output (explicit `io`, the ambient
+ * Whether a prompt can ask here: no scope denies interaction and the resolved input and output (explicit `io`, the ambient
  * {@link withTerminalIO} scope, then `process.stdin` and `process.stderr`) are both TTYs, and
  * `CI` is not set unless the input was injected. When `false`, a prompt without an
  * `initial` answer rejects with {@link NonInteractiveError}, even with a `default`.
  */
 export function canPrompt(io?: TerminalIO): boolean {
 	const ambient = getTerminalIO();
+	if (ambient?.interactive === false || io?.interactive === false) {
+		return false;
+	}
 	const input = io?.input ?? ambient?.input;
 	const output = io?.output ?? ambient?.output;
 	// The process's own streams answer from their descriptors, so a pipe never creates them.
@@ -256,7 +260,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			return;
 		}
 
-		if (!canPrompt({ input: stdin, output })) {
+		if (!canPrompt(io)) {
 			throw new NonInteractiveError();
 		}
 		activeInputs.add(stdin);

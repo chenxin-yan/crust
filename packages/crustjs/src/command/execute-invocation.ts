@@ -1,5 +1,9 @@
 import { isSignalIgnored } from "@crustjs/utils/signals";
-import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils/terminal";
+import {
+	withAmbientTerminalIO,
+	withProcessTerminalSignal,
+	withTerminalIO,
+} from "@crustjs/utils/terminal";
 
 import type { ExecuteOptions } from "../types.ts";
 import type { CrustCommandContext } from "./crust.ts";
@@ -16,6 +20,7 @@ import { describeFailure, renderCleanupFailure, renderCoreFailure } from "./fail
 import { applications, applicationOf, prepareInvocation, SNAPSHOT_PATH_ENV } from "./invocation.ts";
 import type { PreparedInvocation, RootBuilder } from "./invocation.ts";
 import { processOutput, outputStream, inputStream } from "./io.ts";
+import type { InvocationOutput } from "./io.ts";
 
 /** A signal this soon after the first is the same one relayed by a parent process or a group kill. */
 const RELAYED_SIGNAL_WINDOW_MS = 50;
@@ -105,6 +110,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 	// The latest execute() decides how the process ends.
 	pendingSignalExit = undefined;
 	process.removeListener("beforeExit", exitBySignal);
+	let activeOutput: InvocationOutput | undefined;
 	const invoke = async (): Promise<number> => {
 		let prepared: PreparedInvocation;
 		try {
@@ -119,6 +125,21 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			return failure.exitCode;
 		}
 
+		if (!prepared.plan?.renderer) {
+			return runPrepared(prepared);
+		}
+		return withTerminalIO(
+			{
+				// Setup can pull Contexts before the renderer sees the final bound flags.
+				get interactive() {
+					return activeOutput?.renderer ? activeOutput.renderer.interactive : false;
+				},
+			},
+			() => runPrepared(prepared),
+		);
+	};
+
+	const runPrepared = async (prepared: PreparedInvocation): Promise<number> => {
 		// Persistent, not `once`: spinner-style one-shot listeners re-raise SIGINT only when nobody listens.
 		let interruptedAt = Number.NEGATIVE_INFINITY;
 		// A caller's `options.signal` abort keeps 130 even when a signal arrives after it.
@@ -188,6 +209,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			}),
 			stderr,
 		});
+		activeOutput = output;
 		const { plan, rootNode } = prepared;
 		const renderFailure = (
 			failure: FailureStatus,

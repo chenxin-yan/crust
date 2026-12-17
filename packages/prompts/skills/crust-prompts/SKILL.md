@@ -27,7 +27,7 @@ export async function projectName(name?: string) {
 
 ## Keep automation usable
 
-Prompt UI uses stdin and stderr by default. Await one question at a time on a stream. Pass `{ input, output, signal }` as the second argument, or scope several questions with `withTerminalIO(io, fn)`. Use `canPrompt(io)` for a custom fallback: both streams need TTYs and CI normally disables interaction. Piping stdout alone need not disable it.
+Prompt UI uses stdin and stderr by default. Await one question at a time on a stream. Pass `{ input, output, signal }` as the second argument, or scope several questions with `withTerminalIO(io, fn)`. Use `canPrompt(io)` for a custom fallback: both streams need TTYs and CI normally disables interaction. Piping stdout alone need not disable it. `interactive: false` in the terminal scope denies questions even with explicit TTY streams; a nested scope cannot lift the restriction.
 
 Without `initial`, expect `NonInteractiveError` when `canPrompt()` is false, even with `default`. Tell the caller which option to pass. Ctrl+C or Ctrl+D rejects with an `AbortError`; an external abort rejects with the signal's reason. Propagate cancellation rather than treating it as a missing answer or retrying.
 

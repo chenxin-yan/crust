@@ -347,6 +347,8 @@ export interface ExtensionSetupContext<
  * An omitted optional member keeps Core's default for it.
  */
 export interface Renderer {
+	/** Suppress questions for this invocation without changing terminal capabilities or granting consent. */
+	readonly interactive?: false | undefined;
 	/**
 	 * What the Command Action or a Context wrote to `stdout`, exactly as written: `stdout(text)`
 	 * arrives as `text` and a newline, `stdout.write(chunk)` as `chunk`. Default: the invocation's

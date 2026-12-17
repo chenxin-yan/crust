@@ -19,6 +19,8 @@ Deploying...                                  # stderr
 
 ## Behavior
 
+With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. Missing required input fails before the action with exit code 2 and a JSON error on stderr. This also applies to questions from `@crustjs/prompts`, not to a child process or an unrelated prompt library.
+
 With `--json`, stdout carries only JSON: the command's result, or NDJSON for streaming commands. Pipes and files always get clean data.
 
 - The Command Action's return value is printed to stdout as one line of JSON. An action that returns `undefined` prints nothing.

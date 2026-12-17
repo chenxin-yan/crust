@@ -99,6 +99,17 @@ describe("canPrompt", () => {
 		withTerminalIO(tty, () => expect(canPrompt()).toBe(true));
 	});
 
+	it("cannot re-enable questions with an explicit TTY inside an unattended scope", async () => {
+		const tty = createPromptIO().io;
+		await withTerminalIO({ interactive: false }, async () => {
+			expect(canPrompt(tty)).toBe(false);
+			await withTerminalIO(tty, () =>
+				expect(runPrompt(submitOnKey)).rejects.toBeInstanceOf(NonInteractiveError),
+			);
+		});
+		expect(canPrompt(tty)).toBe(true);
+	});
+
 	it("refuses terminal descriptors whose process streams are not terminals, as in a worker thread", () => {
 		stubTerminalFds(() => true);
 		stubProcessStreams(false);

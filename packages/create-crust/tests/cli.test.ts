@@ -14,14 +14,12 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
-import { withTerminalIO } from "@crustjs/prompts";
-import { createPromptIO } from "@crustjs/prompts/testing";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";
-import { run } from "crustjs";
 import { withEnv } from "crustjs/testing";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { runInteractive } from "crustjs/testing/interactive";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import crustPackage from "../../crust/package.json";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
@@ -397,20 +395,14 @@ describe("create-crust CLI", () => {
 
 	it("refuses a directory npm refuses at the prompt", async () => {
 		const tempRoot = makeTempRoot("create-crust-npm-name-prompt");
-		const terminal = createPromptIO();
-
-		const outcome = withTerminalIO(terminal.io, () =>
-			run(app, [], { flags: { runtime: "bun", install: false, git: false } }),
-		);
-		await vi.waitFor(() => expect(terminal.screen()).toContain("Project directory"));
+		const terminal = runInteractive(app, ["--runtime", "bun", "--no-install", "--no-git"]);
+		await terminal.waitFor(/Project directory/);
 		terminal.type(join(tempRoot, "http"));
 		terminal.keys("enter");
-		await vi.waitFor(() =>
-			expect(terminal.screen()).toContain('Project name "http" is not a name npm accepts'),
-		);
+		await terminal.waitFor(/Project name "http" is not a name npm accepts/);
 		terminal.keys("ctrl+c");
 
-		await outcome;
+		expect((await terminal.done).exitCode).toBe(130);
 		expect(readdirSync(tempRoot)).toEqual([]);
 	});
 
@@ -464,18 +456,17 @@ describe("create-crust CLI", () => {
 		const projectDir = join(makeTempRoot("create-crust-declined"), "existing-cli");
 		mkdirSync(projectDir);
 		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
-		const terminal = createPromptIO();
-
-		const outcome = withTerminalIO(terminal.io, () =>
-			run(app, [], {
-				args: { directory: projectDir },
-				flags: { runtime: "bun", install: false, git: false },
-			}),
-		);
-		await vi.waitFor(() => expect(terminal.screen()).toContain("already exists. Overwrite?"));
+		const terminal = runInteractive(app, [
+			projectDir,
+			"--runtime",
+			"bun",
+			"--no-install",
+			"--no-git",
+		]);
+		await terminal.waitFor(/already exists\. Overwrite\?/);
 		terminal.keys("enter");
 
-		expect(await outcome).toMatchObject({ status: "completed", stdout: "Aborted.\n" });
+		expect(await terminal.done).toMatchObject({ exitCode: 0, stdout: "Aborted.\n" });
 		expect(readdirSync(projectDir)).toEqual(["sentinel.txt"]);
 	});
 
@@ -609,22 +600,23 @@ describe("create-crust CLI", () => {
 	it("keeps a file written into the destination while the prompts were open out of git", async () => {
 		const projectDir = join(makeTempRoot("create-crust-git-late-file"), "existing-cli");
 		mkdirSync(projectDir);
-		const terminal = createPromptIO();
 		// From source, artifactPath finds the templates from the entrypoint's package.
 		const { argv } = process;
 		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
 		try {
-			const outcome = withTerminalIO(terminal.io, () =>
-				run(app, [], {
-					args: { directory: projectDir },
-					flags: { artifact: "package", install: false, git: true, overwrite: true },
-				}),
-			);
-			await vi.waitFor(() => expect(terminal.screen()).toContain("Runtime"));
+			const terminal = runInteractive(app, [
+				projectDir,
+				"--artifact",
+				"package",
+				"--no-install",
+				"--git",
+				"--overwrite",
+			]);
+			await terminal.waitFor(/Runtime/);
 			writeFileSync(join(projectDir, "notes.txt"), "mine", "utf8");
 			terminal.keys("enter");
 
-			expect(await outcome).toMatchObject({ status: "completed" });
+			expect((await terminal.done).exitCode).toBe(0);
 		} finally {
 			process.argv = argv;
 		}
