@@ -15,12 +15,13 @@ import type { AgentTarget, Scope } from "./agents.ts";
 import { SkillConflictError } from "./errors.ts";
 import {
 	getSharedSkillStatus,
-	getSkillStatus,
 	groupAgentsByOutputDir,
+	inspectSkillLinks,
 	installSkill,
 	uninstallSkill,
 } from "./install.ts";
 import { resolveEffectiveScope, sharedSkillsDir } from "./link.ts";
+import { skillLinkRoot } from "./project-source.ts";
 import { SkillSourceUnavailableError, loadPackagedSkills } from "./source.ts";
 import type { PackagedSkill } from "./source.ts";
 import type { SkillsOptions, SkillStatusResult } from "./types.ts";
@@ -114,12 +115,7 @@ async function repairInstalledSkill(
 	scope: Scope,
 	io: SkillIO,
 ): Promise<void> {
-	const effectiveScope = resolveEffectiveScope(scope);
-	const status = await getSkillStatus({
-		name: packagedSkill.name,
-		sourceDir: packagedSkill.sourceDir,
-		scope,
-	});
+	const status = await inspectSkillLinks({ ...packagedSkill, scope }, true);
 	const conflicts = new Set(
 		status.agents.filter((entry) => entry.status === "conflict").map((entry) => entry.outputDir),
 	);
@@ -128,13 +124,13 @@ async function repairInstalledSkill(
 	}
 	const dangling = status.agents.filter((entry) => entry.status === "dangling");
 	if (dangling.length === 0) {
-		io.stdout(dim(`No repairs needed [${packagedSkill.name}] (${effectiveScope}).`));
+		io.stdout(dim(`No repairs needed [${packagedSkill.name}] (${scope}).`));
 		return;
 	}
 	// Agent links point at the shared link, so they cannot be repaired past a conflict there.
 	const sharedDir = process
 		.getBuiltinModule("node:path")
-		.join(sharedSkillsDir(effectiveScope), packagedSkill.name);
+		.join(sharedSkillsDir(scope), packagedSkill.name);
 	if (conflicts.has(sharedDir)) {
 		return;
 	}
@@ -148,10 +144,10 @@ async function repairInstalledSkill(
 		const changed = [result.shared, ...result.agents].filter(
 			(entry) => entry.status !== "up-to-date",
 		);
-		const labels = linkLabels(changed, effectiveScope).map((entry) => entry.label);
+		const labels = linkLabels(changed, scope).map((entry) => entry.label);
 		if (labels.length > 0) {
 			io.stdout(
-				`\n${bold(`Repaired "${packagedSkill.name}" for ${labels.join(", ")} (${effectiveScope})`)}`,
+				`\n${bold(`Repaired "${packagedSkill.name}" for ${labels.join(", ")} (${scope})`)}`,
 			);
 		}
 	} catch (error) {
@@ -181,7 +177,10 @@ async function repairBrokenSharedLink(packagedSkill: PackagedSkill, scope: Scope
 	) {
 		return;
 	}
-	await installSkill({ sourceDir: packagedSkill.sourceDir, agents: [], scope });
+	const sourceDir = process
+		.getBuiltinModule("node:path")
+		.join(skillLinkRoot(scope), packagedSkill.name);
+	await installSkill({ sourceDir, agents: [], scope });
 }
 
 export async function autoRepairBrokenSharedLinks(
@@ -224,14 +223,13 @@ function installedAgents(statusMap: SkillStatusMap): Array<AgentTarget> {
 	);
 }
 
-async function loadStatuses(scope: Scope): Promise<Map<PackagedSkill, SkillStatusMap>> {
+async function loadStatuses(
+	scope: Scope,
+	install = false,
+): Promise<Map<PackagedSkill, SkillStatusMap>> {
 	const statuses = new Map<PackagedSkill, SkillStatusMap>();
-	for (const packagedSkill of loadPackagedSkills()) {
-		const status = await getSkillStatus({
-			name: packagedSkill.name,
-			sourceDir: packagedSkill.sourceDir,
-			scope,
-		});
+	for (const packagedSkill of loadPackagedSkills(install ? skillLinkRoot(scope) : undefined)) {
+		const status = await inspectSkillLinks({ ...packagedSkill, scope }, install);
 		statuses.set(packagedSkill, new Map(status.agents.map((entry) => [entry.agent, entry])));
 	}
 	return statuses;
@@ -286,7 +284,7 @@ async function installSkills(opts: {
 			{ flag: "agent" },
 		);
 	}
-	let statuses = [...(await loadStatuses(effectiveScope))];
+	let statuses = [...(await loadStatuses(effectiveScope, true))];
 	if (statuses.length === 0) {
 		return;
 	}
@@ -546,8 +544,8 @@ export async function runSkillsRepair(
 	options: SkillsOptions,
 	io: SkillIO,
 ): Promise<void> {
-	const scope = await resolveScope(flags.scope, options);
-	for (const packagedSkill of loadPackagedSkills()) {
+	const scope = resolveEffectiveScope(await resolveScope(flags.scope, options));
+	for (const packagedSkill of loadPackagedSkills(skillLinkRoot(scope))) {
 		await repairInstalledSkill(packagedSkill, scope, io);
 	}
 }

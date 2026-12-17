@@ -696,6 +696,30 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect(await readlink(claude)).toBe(join("..", "..", ".agents", "skills", "demo"));
 	});
 
+	it("uses the installed package path for explicitly shipped source skills, not checkout builds or binaries", async () => {
+		const root = await writeSource("demo");
+		const modules = join(tempRoot, "node_modules");
+		await mkdir(modules);
+		await symlink(packageRoot, join(modules, "demo"), "dir");
+		const argv = ["skills", "install", "--all"];
+		const install = () => executeWithoutPrompts(argv);
+
+		await install();
+		expect(await linkTarget(target())).toBe(join(root, "demo"));
+
+		await writeFile(
+			join(packageRoot, "package.json"),
+			'{"name":"demo","files":[".crust/root/skills"]}',
+		);
+		await install();
+		expect(await linkTarget(target())).toBe(
+			join(modules, "demo", ".crust", "root", "skills", "demo"),
+		);
+
+		await asInstalled(install);
+		expect(await linkTarget(target())).toBe(join(root, "demo"));
+	});
+
 	it("leaves an installed CLI's links alone when running from source", async () => {
 		await writeSource("demo", "checkout");
 		const release = join(tempRoot, "release", "skills", "demo");

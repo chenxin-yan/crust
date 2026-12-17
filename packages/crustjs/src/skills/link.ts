@@ -6,11 +6,9 @@ export function isOwnedSkillLink(target: string, name: string): boolean {
 	return segments.at(-2) === "skills" && segments.at(-1) === name;
 }
 
-export function skillLinkTarget(sourceDir: string, outputDir: string, scope: Scope): string {
+export function skillLinkTarget(sourceDir: string, parent: string, scope: Scope): string {
 	const pathModule = process.getBuiltinModule("node:path");
-	return scope === "project"
-		? pathModule.relative(pathModule.dirname(outputDir), sourceDir)
-		: sourceDir;
+	return scope === "project" ? pathModule.relative(parent, sourceDir) : sourceDir;
 }
 
 /** @internal */

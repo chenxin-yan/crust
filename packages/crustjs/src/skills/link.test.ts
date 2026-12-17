@@ -8,10 +8,10 @@ describe("skill links", () => {
 	it("uses relative project targets and absolute global targets", () => {
 		const root = resolve("link-test");
 		const sourceDir = join(root, "package", "skills", "demo");
-		const outputDir = join(root, "project", ".agents", "skills", "demo");
+		const parent = join(root, "project", ".agents", "skills");
 
-		expect(isAbsolute(skillLinkTarget(sourceDir, outputDir, "project"))).toBe(false);
-		expect(skillLinkTarget(sourceDir, outputDir, "global")).toBe(sourceDir);
+		expect(isAbsolute(skillLinkTarget(sourceDir, parent, "project"))).toBe(false);
+		expect(skillLinkTarget(sourceDir, parent, "global")).toBe(sourceDir);
 	});
 
 	it("recognizes only targets ending in skills/<name> as owned", () => {
