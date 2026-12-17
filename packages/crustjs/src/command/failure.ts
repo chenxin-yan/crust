@@ -236,10 +236,11 @@ export async function renderFailure(
 export async function renderCoreFailure(
 	{ error, cancellation }: FailureStatus,
 	output: InvocationOutput,
+	cleanupLabel: string,
 ): Promise<undefined> {
 	if (cancellation) {
 		for (const failure of cancellation.cleanupFailures) {
-			renderCleanupFailure(failure, output, "Error");
+			renderCleanupFailure(failure, output, cleanupLabel);
 		}
 	} else {
 		output.io.stderr(describeFailure(error));

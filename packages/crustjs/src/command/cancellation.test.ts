@@ -337,6 +337,48 @@ describe("invocation cancellation signal", () => {
 		expect(stderr).toEqual(["Error: [unreadable failure]"]);
 	});
 
+	it("preserves cancellation when postRun renames the error and disposal fails", async () => {
+		const observer = defineExtension("observer")
+			.setup(({ defer }) => {
+				defer(() => {
+					throw new Error("db close failed");
+				});
+			})
+			.postRun((_ctx, outcome) => {
+				if (outcome.status === "failed" && outcome.error instanceof Error) {
+					outcome.error.name = "Error";
+				}
+			});
+		const app = new Crust("cli").extend(observer).action(() => {
+			throw Object.assign(new Error("stop"), { name: "AbortError" });
+		});
+		const stderr: Array<string> = [];
+		expect(await execute(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(130);
+		expect(stderr).toEqual(["Cleanup failed: db close failed"]);
+		expect(await run(app, [])).toMatchObject({
+			status: "failed",
+			exitCode: 130,
+			error: { name: "SuppressedError" },
+		});
+	});
+
+	it("labels a Context disposal failure after a postRun cancellation", async () => {
+		const db = defineContext("db").setup(() => failingConnection("db"));
+		const app = new Crust("cli")
+			.provide(db())
+			.extend(
+				defineExtension("stop").postRun(() => {
+					throw new DOMException("Cancelled", "AbortError");
+				}),
+			)
+			.action(async ({ ctx }) => {
+				await ctx.db;
+			});
+		const stderr: Array<string> = [];
+		expect(await execute(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(130);
+		expect(stderr).toEqual(["Cleanup failed: db close failed"]);
+	});
+
 	it("execute() skips onError for a postRun AbortError and exits 130", async () => {
 		const onError = vi.fn(() => {});
 		const exitCode = await execute(

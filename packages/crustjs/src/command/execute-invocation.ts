@@ -189,10 +189,14 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			stderr,
 		});
 		const { plan, rootNode } = prepared;
-		const renderFailure = (failure: FailureStatus, context?: HookContexts) =>
+		const renderFailure = (
+			failure: FailureStatus,
+			context: HookContexts | undefined,
+			label: string,
+		) =>
 			plan && !failure.cancellation
 				? plan.renderFailure(plan, failure.error, argv, rootNode, output, signal, context)
-				: renderCoreFailure(failure, output);
+				: renderCoreFailure(failure, output, label);
 		let extensionContext: HookContexts | undefined;
 		let rendered: FailureStatus | undefined;
 		let exitCode = 0;
@@ -212,7 +216,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 					rendered = failureStatus(error);
 					// A writer that bypasses `stdout()` (raw bytes to fd 1): cancel before hooks and cleanup run.
 					onStdoutClosed(rendered.cancellation?.reason);
-					return renderFailure(rendered, context);
+					return renderFailure(rendered, context, "Error");
 				},
 			));
 		} catch (error) {
@@ -240,7 +244,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			// A process signal or closed stdout takes precedence below, even if the action ignored it.
 			exitCode = failure.exitCode;
 			if (!rendered) {
-				await renderFailure(failure, extensionContext);
+				await renderFailure(failure, extensionContext, "Cleanup failed");
 			}
 		} finally {
 			try {

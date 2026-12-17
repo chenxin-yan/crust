@@ -45,7 +45,10 @@ interface Cancellation {
  * An AbortError, possibly suppressed by cleanup failures while unwinding it.
  * Collect those failures outermost first, without following arbitrary causes.
  */
-export function cancellationOf(error: CaughtError): Cancellation | undefined {
+export function cancellationOf(
+	error: CaughtError,
+	previous?: FailureStatus,
+): Cancellation | undefined {
 	const failures: Array<CaughtError> = [];
 	const seen = new Set<object>();
 	try {
@@ -62,6 +65,10 @@ export function cancellationOf(error: CaughtError): Cancellation | undefined {
 				failures.push(new Error("[unreadable failure]"));
 			}
 			current = current.suppressed;
+			// Core wrapped a failure already classified before postRun could mutate it.
+			if (previous && Object.is(current, previous.error)) {
+				return previous.cancellation;
+			}
 		}
 		return { reason: current, cleanupFailures: failures };
 	} catch {
@@ -89,7 +96,7 @@ export function failureStatus(error: CaughtError, previous?: FailureStatus): Fai
 	if (previous && Object.is(error, previous.error)) {
 		return previous;
 	}
-	const cancellation = cancellationOf(error);
+	const cancellation = cancellationOf(error, previous);
 	return {
 		error,
 		cancellation,
