@@ -41,17 +41,9 @@ Con `--json`, stdout solo contiene JSON: el resultado del comando, o NDJSON en l
 
 ### Texto impreso con `stdout()` [#text-printed-with-stdout]
 
-Lo que ocurre con el texto que un comando imprime con `stdout()` o `stdout.write()` depende de si declara [`.output()`](/es/docs/guide/values-and-validation#command-results):
+Con `--json`, el renderizador JSON recibe el resultado en lugar de ejecutar [`.print()`](/es/docs/api/crust#printprinter). Las llamadas explícitas a `stdout()` o `stdout.write()` en acciones y Contexts pasan a stderr a medida que se producen, con o sin un schema de [`.result()`](/es/docs/api/crust#resultschema). Los hooks de las extensiones escriben directamente en sus propios streams, así que `--help` sigue yendo a stdout.
 
-| Comando                                                   | Con `--json`, su texto de `stdout()`…                                                         | stderr                                       |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| declara `.output()` y devuelve datos                      | se descarta, porque el JSON contiene los mismos datos, incluso si falla la escritura del JSON | sin texto duplicado                          |
-| declara `.output()`, no devuelve nada, falla o se cancela | se escribe en stderr cuando termina el comando                                                | el texto y, después, cualquier JSON de error |
-| sin `.output()`                                           | pasa a stderr a medida que se imprime (en tiempo real)                                        | el texto                                     |
-
-En los comandos con `.output()`, Crust conserva hasta 64 KiB de escrituras completas en stdout. Si la siguiente escritura superara ese límite, el texto de respaldo en stderr termina con `[stdout truncated]`. Usa `stderr()` para los diagnósticos que deban aparecer siempre.
-
-Un comando que declara `.output()` devuelve datos, por lo que su resultado sustituye a la tabla que imprime para lectura humana:
+Devuelve los datos y deja el formato para lectura humana en el printer. Con `--json`, este comando omite toda la tabla:
 
 <include lang="ts" meta="title=&#x22;users.ts&#x22;">
   ../../../../examples/modules/extensions/json-output.ts#users
@@ -62,17 +54,6 @@ $ my-cli users --json
 [{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
 ```
 
-Si `users` no devolviera nada, fallara o se cancelara, su tabla se escribiría en stderr al terminar, seguida del JSON de error, si lo hubiera:
-
-```sh
-$ my-cli users --json
-ID  NAME                         # stderr
-1   Ada                          # stderr
-{"message":"connection reset"}   # stderr
-```
-
-`deploy` en [Uso](#usage) no tiene `.output()`, así que `Deploying...` (y la salida de `stdout()` del Context) pasa a stderr a medida que se imprime. La salida que una extensión escribe con su propio `stdout`, como `--help`, nunca se redirige.
-
 Escribe con `stderr()` o un spinner el progreso y las instrucciones que deben aparecer mientras se ejecuta el comando (por ejemplo, una URL de inicio de sesión). Siempre se muestran en directo:
 
 <include lang="ts" meta="title=&#x22;login.ts&#x22;">
@@ -81,7 +62,7 @@ Escribe con `stderr()` o un spinner el progreso y las instrucciones que deben ap
 
 El resultado debe consistir en datos JSON: números finitos, cadenas, booleanos, `null`, y arrays y objetos simples formados por ellos. Una propiedad de objeto que contiene `undefined` se omite, igual que hace `JSON.stringify`, por lo que un campo opcional como `z.string().optional()` puede ser `undefined`. Si el resultado contiene algo que JSON no puede representar con exactitud, como un `BigInt`, un ciclo, una función, `-0`, un elemento de array `undefined` o una instancia de clase como `Date` o `Map`, el comando falla con el código de salida 1 y un error que indica dónde está y cuál es el problema, por ejemplo `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` Convierte esos valores antes de devolverlos, por ejemplo con `date.toISOString()`.
 
-Los comandos oficiales que generan texto, como `help` de [`helpWithCommand()`](/es/docs/modules/extensions/help), [`completion`](/es/docs/modules/completion) y [`mcp config`](/es/docs/modules/mcp), declaran `.output()` y devuelven su texto, así que `--json` imprime una única cadena JSON en stdout y nada en stderr.
+Los comandos oficiales que generan texto, como [`help`](/es/docs/modules/extensions/help), [`completion`](/es/docs/modules/completion) y [`mcp config`](/es/docs/modules/mcp), devuelven su texto y usan `.print()` para mostrarlo, así que `--json` imprime una única cadena JSON en stdout.
 
 ## Acciones generadoras [#generator-actions]
 
@@ -97,7 +78,7 @@ $ tool sync --json
 - Cada valor producido con yield se imprime como `{"type":"event","data":…}` en cuanto se produce.
 - El stream termina con exactamente una línea `{"type":"result","data":…}` para el valor de `return`, incluso cuando es `undefined` (en ese caso, la línea no tiene `data`), o bien, si el comando falla una vez iniciada la acción, con una línea `{"type":"error","error":…}` con el mismo JSON de error que se describe arriba. Ese fallo no se escribe además en stderr.
 - Los eventos y el resultado deben ser datos JSON, como se indica arriba; cualquiera que no lo sea, incluido un `undefined` producido con yield, hace que el comando falle con una línea de error. Solo se admite un resultado `undefined`.
-- En un comando que declara `.output()`, el texto de `stdout()` se descarta cuando la línea de resultado contiene datos, y se escribe en stderr si el resultado es `undefined` o si se produce un fallo, como se explica [arriba](#text-printed-with-stdout).
+- El printer solo gestiona el valor de retorno final en modo texto. Con `--json`, nunca se ejecuta.
 - Un fallo antes de que se inicie la acción, como un error de validación, imprime JSON en stderr igual que en cualquier otra acción. Un fallo posterior a la línea de resultado, como un error en la limpieza del Context, también va a stderr, de modo que stdout nunca tiene dos líneas finales.
 
 ## Con `run()` [#under-run]
@@ -106,7 +87,7 @@ Pasa `{ flags: { json: true } }` a [`run()`](/es/docs/api/crust#runapp-path-inpu
 
 - `outcome.stdout` contiene el resultado JSON. En una acción generadora, contiene las líneas de eventos y la línea de resultado, pero no la línea de error.
 - Los fallos no se muestran; léelos en `outcome.error`.
-- En un comando que declara `.output()` y devuelve datos, `outcome.stdout` contiene solo el JSON y `outcome.stderr` no incluye nada del texto de su `stdout()`.
+- Las escrituras explícitas de la acción y de Context en `stdout` se capturan en `outcome.stderr`.
 
 ## Limitaciones [#limitations]
 

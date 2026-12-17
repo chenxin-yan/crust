@@ -27,7 +27,7 @@ description: CrustError のエラーコード、構造化された詳細情報�
 | `VALIDATION`        | 必須値、排他グループ、`requires`、または Standard Schema の検証に失敗                                   |
 | `COMMAND_NOT_FOUND` | [ルーティングルール](/ja/docs/guide/commands#unknown-commands)上、不明なコマンド                        |
 | `ENV`               | [`crustjs/env`](/ja/docs/modules/env) の変数が未設定または無効                                          |
-| `OUTPUT`            | Command Action の結果が [`.output()`](/ja/docs/api/crust#outputschema) のスキーマを満たさない           |
+| `OUTPUT`            | Command Action の結果が [`.result()`](/ja/docs/api/crust#resultschema) のスキーマを満たさない           |
 
 `execute()` では、どのサブコマンドにも該当しない単語は、親コマンドに引数を宣言した Command Action があれば引数として扱われます。そうでなければ、親コマンドが `COMMAND_NOT_FOUND` を報告します。型付きの `run()` は、不明なパスセグメントに対して常に `COMMAND_NOT_FOUND` を返します。
 
@@ -137,18 +137,18 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 <auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
 
-1つの結果について `.output()` スキーマが報告した問題は、すべて1つの `OUTPUT` エラーにまとめられます。問題のパスは結果を基準とした相対パス (例：`items[0].id`) で、結果そのものを指す場合は `""` になります。`OUTPUT` エラーは入力の誤りではなく、コマンド側のバグを示します。
+1つの結果について `.result()` スキーマが報告した問題は、すべて1つの `OUTPUT` エラーにまとめられます。問題のパスは結果を基準とした相対パス (例：`items[0].id`) で、結果そのものを指す場合は `""` になります。`OUTPUT` エラーは入力の誤りではなく、コマンド側のバグを示します。
 
 ## 伝播の境界 [#propagation-boundaries]
 
-| 失敗                                                                                                                                                | `run()`                                    | `execute()`                                                                                                                                        |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ビルダーの即時チェック (直接入力、兄弟コマンドの名前/エイリアス)                                                                                    | ビルダーの呼び出し時にスロー               | ビルダーの呼び出し時にスロー                                                                                                                       |
-| 遅延実行されるレシピ、継承フラグ、または Context 要求のチェック                                                                                     | 検出時に `failed` の結果                   | 検出時に表示。終了コード `1`                                                                                                                       |
-| 準備                                                                                                                                                | `failed` の結果。フックは実行されない      | 直接表示。終了コード `1`                                                                                                                           |
-| ルーティング、argv 構文、型付き `run()` 入力のバインド                                                                                              | `failed` の結果。フックは実行されない      | `onError` 経由で表示。終了コード `2`                                                                                                               |
-| アクション前の Extension フック (`bindInput`、`bindText`、`defaults` の値を含む) 、検証、Context のセットアップ、Command Action、`.output()` の検証 | `postRun` フックの実行後に `failed` の結果 | `onError` 経由で表示。終了コード `1` (`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、またはエラーが持つ 0 以外の整数の `exitCode`) |
-| キャンセル (`AbortError`。その後クリーンアップが失敗した場合も含む)                                                                                 | `failed` の結果                            | `onError` に渡される。渡されない場合はクリーンアップの失敗のみ表示。終了コード `130` (`SIGTERM` 後は `143`、stdout が閉じられた後は `141`)         |
+| 失敗                                                                                                                                                         | `run()`                                    | `execute()`                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ビルダーの即時チェック (直接入力、兄弟コマンドの名前/エイリアス)                                                                                             | ビルダーの呼び出し時にスロー               | ビルダーの呼び出し時にスロー                                                                                                                       |
+| 遅延実行されるレシピ、継承フラグ、または Context 要求のチェック                                                                                              | 検出時に `failed` の結果                   | 検出時に表示。終了コード `1`                                                                                                                       |
+| 準備                                                                                                                                                         | `failed` の結果。フックは実行されない      | 直接表示。終了コード `1`                                                                                                                           |
+| ルーティング、argv 構文、型付き `run()` 入力のバインド                                                                                                       | `failed` の結果。フックは実行されない      | `onError` 経由で表示。終了コード `2`                                                                                                               |
+| action 前の Extension フック (`bindInput`、`bindText`、`defaults` の値を含む) 、検証、Context のセットアップ、Command Action、`.result()` の検証、`.print()` | `postRun` フックの実行後に `failed` の結果 | `onError` 経由で表示。終了コード `1` (`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、またはエラーが持つ 0 以外の整数の `exitCode`) |
+| キャンセル (`AbortError`。その後クリーンアップが失敗した場合も含む)                                                                                          | `failed` の結果                            | `onError` に渡される。渡されない場合はクリーンアップの失敗のみ表示。終了コード `130` (`SIGTERM` 後は `143`、stdout が閉じられた後は `141`)         |
 
 各定義チェックの実行タイミングについては、[定義チェック](/ja/docs/api/crust#definition-checks)を参照してください。
 
@@ -176,17 +176,17 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 `onError` が実行されるタイミング:
 
-- Extension の `setup`、フラグ ハンドラー、`noAction`、`defaults`、`preRun` の失敗、および検証、Context のセットアップ、action、`.output()` の失敗: `postRun` の前、Context が有効な間に実行されます。
+- Extension の `setup`、フラグ ハンドラー、`noAction`、`defaults`、`preRun` の失敗、および検証、Context のセットアップ、action、`.result()`、`.print()` の失敗: `postRun` の前、Context が有効な間に実行されます。
 - `postRun` と破棄の失敗: クリーンアップの後、Context の取得が reject されたときに実行されます。
 - ルーティングと argv 構文の失敗: Context はなく、`args` は空です。`flags` には、コマンドラインで指定された フラグ のうち値を変換できるものが、ソース `argv` として含まれます。環境変数の値やデフォルト値は適用されません。不正なトークンからは何も得られず、フラグ の解析は `--` または最初のパススルー引数で終了します。`command` はルーティングされたコマンドです。不明なコマンドの場合は、ルーティングで最後に一致したコマンドになります。
 
-argv 構文の失敗とは、不明な フラグ、オプション値の欠落、boolean または count の フラグ への値の指定、否定できない フラグ の否定を指します。argv や環境変数の値が無効な場合 (変換、`min`/`max`、`choices`、`parse`) も `PARSE` ですが、これは検証中に発生します。つまり フラグ ハンドラーと `preRun` の後、Context が有効な状態で発生するため、`--help` ハンドラーは先に実行されます。具体例については [エラー処理](/ja/docs/guide/error-handling) を参照してください。
+argv 構文の失敗とは、不明な フラグ、オプション値の欠落、真偽値 または count の フラグ への値の指定、否定できない フラグ の否定を指します。argv や環境変数の値が無効な場合 (変換、`min`/`max`、`choices`、`parse`) も `PARSE` ですが、これは検証中に発生します。つまり フラグ ハンドラーと `preRun` の後、Context が有効な状態で発生するため、`--help` ハンドラーは先に実行されます。具体例については [エラー処理](/ja/docs/guide/error-handling) を参照してください。
 
 ## キャンセル [#cancellation]
 
 `name` が `"AbortError"` である `Error` は、`DOMException` も含め、すべてキャンセルとして扱われます。
 
-すべての呼び出しは `signal` を持ち、これは Context のセットアップ、Extension のフック、Command Action の間で共有されます。このシグナルは、呼び出し元が `execute({ signal })` または `run(app, path, input, { signal })` を中断したとき、あるいは `execute()` の実行中に最初の Ctrl-C や `SIGTERM` を受け取ったとき、または stdout の読み取り側がいなくなったとき (`app | head -1`) に中断されます。シグナルや stdout のクローズが原因の場合は、理由の `cause` にその名前 (`"SIGINT"`、`"SIGTERM"`、`"SIGPIPE"` のいずれか) が入ります。キャンセルは協調的に行われます。処理が完了した後も `postRun` フックと Context の破棄は実行されるため、シグナルを無視する処理があるとクリーンアップが遅れます。Ctrl-C または `SIGTERM` の後は、処理の結果にかかわらず `execute()` は `130` / `143` で解決され、イベントループが空になった時点でプロセスはそのシグナルによって終了します ([`execute()`](/ja/docs/api/crust#executeoptions) を参照) 。
+すべての呼び出しは `signal` を持ち、これは Context のセットアップ、Extension のフック、Command Action の間で共有されます。このシグナルは、呼び出し元が `execute(app, { signal })` または `run(app, path, input, { signal })` を中断したとき、あるいは `execute()` の実行中に最初の Ctrl-C や `SIGTERM` を受け取ったとき、または stdout の読み取り側がいなくなったとき (`app | head -1`) に中断されます。シグナルや stdout のクローズが原因の場合は、理由の `cause` にその名前 (`"SIGINT"`、`"SIGTERM"`、`"SIGPIPE"` のいずれか) が入ります。キャンセルは協調的に行われます。処理が完了した後も `postRun` フックと Context の破棄は実行されるため、シグナルを無視する処理があるとクリーンアップが遅れます。Ctrl-C または `SIGTERM` の後は、処理の結果にかかわらず `execute()` は `130` / `143` で解決され、イベントループが空になった時点でプロセスはそのシグナルによって終了します ([`execute()`](/ja/docs/api/crust#executeapp-options) を参照) 。
 
 `signal.throwIfAborted()` のように処理がシグナルの理由をスローした場合は、そのエラーによって終了の仕方が決まります。Ctrl-C や引数なしの `controller.abort()` では `AbortError` が渡され、何も表示せずに `130` で終了します (`SIGTERM` の場合は `143`、stdout のクローズの場合は `141`) 。`TimeoutError` などのカスタムの理由の場合は、エラーが表示されたうえで `1` で終了します。[`@crustjs/effect`](/ja/docs/modules/effect) は、理由にかかわらず割り込みを `AbortError` に変換します。
 

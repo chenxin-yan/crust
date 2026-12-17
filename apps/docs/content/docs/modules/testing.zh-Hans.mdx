@@ -14,7 +14,7 @@ npm install crustjs
 
 <include lang="ts">../../../examples/modules/testing.ts#execute</include>
 
-`captureExecute()` 在进程内通过 `execute()` 运行 `argv`，返回的 Promise 会解析为包含 `stdout`、`stderr` 和 `exitCode` 的结果，且不会改动 `process.exitCode`。可用它来测试解析器错误、渲染出的失败信息、扩展的 `onError` 输出以及退出码。`app` 可以是任何具有 Crust 的 `execute()` 方法的对象 (`ExecutableApp`) 。
+`captureExecute()` 在进程内通过 `execute()` 运行 `argv`，返回的 Promise 会解析为包含 `stdout`、`stderr` 和 `exitCode` 的结果，且不会改动 `process.exitCode`。可用它来测试解析器错误、渲染出的失败信息、扩展的 `onError` 输出以及退出码。传入的应用定义与传给 `execute(app)` 的相同即可。
 
 `stdout` 和 `stderr` 原样保存写入的内容，并按 UTF-8 解码：`stdout(text)` 会写入 `text` 和一个换行符，因此单行错误应与 `"Error: …\n"` 进行比较。
 

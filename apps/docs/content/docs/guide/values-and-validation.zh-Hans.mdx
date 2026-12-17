@@ -126,7 +126,7 @@ $ echo $?
 
 ## 命令结果 [#command-results]
 
-命令可以通过 `.output(schema)` 声明其 action 的返回值，所用的 Standard Schema 库与前文相同。通常在 `.action()` 之前声明 (在其之后调用也同样会检查 action 的返回类型) ：
+命令可以通过 `.result(schema)` 声明其 action 的返回值，所用的 Standard Schema 库与前文相同。这只会校验数据，不会将其打印出来。如需显示，请在 `.action()` 之后添加 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。通常在 `.action()` 之前声明 (在其之后调用也同样会检查 action 的返回类型) ：
 
 <include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
   ../../../examples/guide/types-output.ts
@@ -137,4 +137,4 @@ $ echo $?
 - **结果未通过校验时：** 以 `OUTPUT` 错误码失败：`execute()` 以退出码 `1` 退出，`run()` 返回失败的结果。这属于命令本身的缺陷，而非用户输入有误。
 - **工具支持：** 如果 schema 能够生成 JSON Schema，命令快照会在 `outputSchema` 中以 JSON Schema 形式包含输出。Zod 4.2+ 和 ArkType 2.1.28+ 均支持；Valibot 需要使用 `@valibot/to-json-schema` 中的 `toStandardJsonSchema()`，Effect schema 则需要使用 `@crustjs/effect` 中的 [`standardSchema()`](/zh-Hans/docs/modules/effect#schemas)。
 
-如果只需要编译时的结果类型 (以及可选的 JSON Schema 发布) ，而不需要运行时校验，可以将 [`declareOutput<T>()`](/zh-Hans/docs/api/crust#declareoutputtjsonschema) 传给 `.output()`。未调用 `.output()` 时，结果既不会被校验，也不会被描述。参见 [`.output()`](/zh-Hans/docs/api/crust#outputschema)。
+如果只需要编译时的结果类型 (以及可选的 JSON Schema 发布) ，而不需要运行时校验，可以将 [`declareResult<T>()`](/zh-Hans/docs/api/crust#declareresulttjsonschema) 传给 `.result()`。未调用 `.result()` 时，结果既不会被校验，也不会被描述。参见 [`.result()`](/zh-Hans/docs/api/crust#resultschema)。

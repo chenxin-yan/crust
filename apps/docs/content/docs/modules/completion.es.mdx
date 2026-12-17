@@ -63,11 +63,13 @@ $ my-cli checkout release
 ## API [#api]
 
 ```ts
-const snapshot = await app.snapshot();
-const bash = await renderBashCompletion(snapshot);
-const zsh = await renderZshCompletion(snapshot);
-const fish = await renderFishCompletion(snapshot);
-const powershell = await renderPowerShellCompletion(snapshot);
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
 ```
 
 <auto-type-table
@@ -79,7 +81,7 @@ Los renderizadores reciben un Command Snapshot raíz y una anulación opcional `
 
 - **Versión obligatoria.** Los scripts incrustan una versión tomada de la opción `version` o de los metadatos raíz. Sin una opción `version` de tipo string, `.extend(completion())` da un error de tipos, a menos que la raíz declare `version`, como hace [`version()`](/es/docs/modules/extensions/version). Los llamadores sin tipado que no proporcionen ninguna de las dos reciben un error `DEFINITION` al renderizar un script.
 - **`<shell>`** acepta `bash`, `zsh`, `fish` o `powershell`; cualquier otro valor falla por no ser válido.
-- **`command`** cambia el nombre del comando aportado y el de la sugerencia de regeneración en los encabezados de los scripts; los renderizadores independientes siempre usan `completion`. Pasa un literal de string para que `run()` siga comprobando los tipos de las rutas de comandos y de los flags: si `command` tiene el tipo `string`, el árbol de comandos queda sin comprobar.
+- **`commandName`** cambia el nombre del comando aportado y el de la sugerencia de regeneración en los encabezados de los scripts; los renderizadores independientes siempre usan `completion`. Pasa un literal de string para que `run()` siga comprobando los tipos de las rutas de comandos y de los flags: si `commandName` tiene el tipo `string`, el árbol de comandos queda sin comprobar.
 - **Nombre del ejecutable.** Cada script completa el nombre del comando raíz, que debe coincidir con el comando instalado según exige [`crust build`](/es/docs/modules/crust#commands-and-entries-bin), por lo que debe seguir la regla de nombres de comandos que se indica allí.
 
 ## Valores candidatos [#value-candidates]
@@ -128,7 +130,7 @@ Sin `--output-dir`, el comando también devuelve el script que imprime, así que
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-El hook de compilación genera estos cuatro archivos. En los paquetes validados para el entorno de ejecución Bun sin plugins de bundler, `completion <shell>` lee el script incluido y `--output-dir` copia los cuatro. Si falta algún script, se vuelve a generar. Los demás destinos y las aplicaciones independientes se generan en vivo: Node y los plugins pueden resolver definiciones de comandos distintas de las de la instantánea de Bun. Mantén estables entre la compilación y el arranque la primera aplicación que llame a `.execute()` y sus definiciones. Si seleccionas esa aplicación en tiempo de ejecución, usa `--no-validate` para generarlos en vivo (esto también omite las comprobaciones de definiciones y los hooks de compilación). El comando oculto `__complete` siempre resuelve los valores dinámicos en el momento de la invocación.
+El hook de compilación genera estos cuatro archivos. En los paquetes validados para el entorno de ejecución Bun sin plugins de bundler, `completion <shell>` lee el script incluido y `--output-dir` copia los cuatro. Si falta algún script, se vuelve a generar. Los demás destinos y las aplicaciones independientes se generan en vivo: Node y los plugins pueden resolver definiciones de comandos distintas de las de la instantánea de Bun. Mantén estables entre la compilación y el arranque la primera aplicación que se pase a `execute()` y sus definiciones. Si seleccionas esa aplicación en tiempo de ejecución, usa `--no-validate` para generarlos en vivo (esto también omite las comprobaciones de definiciones y los hooks de compilación). El comando oculto `__complete` siempre resuelve los valores dinámicos en el momento de la invocación.
 
 ### Archivos guardados y carga automática [#saved-files-and-autoload]
 

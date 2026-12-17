@@ -43,7 +43,7 @@ $ acme telemetry --json
 {"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
 ```
 
-`enable` y `disable` guardan la preferencia y, si una variable la anula, indican qué se aplica en esta ejecución. Los mensajes nombran la variable, nunca su valor. Los tres declaran un esquema [`.output()`](/es/docs/api/crust#outputschema) y devuelven el estado, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` del resultado, y con `json()`, `--json` imprime solo el JSON:
+`enable` y `disable` guardan la preferencia y, si una variable la anula, indican qué se aplica en esta ejecución. Los mensajes nombran la variable, nunca su valor. Los tres declaran un esquema [`.result()`](/es/docs/api/crust#resultschema) y devuelven el estado, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` del resultado, y con `json()`, `--json` imprime solo el JSON:
 
 | Campo       | Valor                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -56,7 +56,7 @@ Si el guardado falla, por ejemplo en un directorio en el que el usuario no tiene
 
 El comando nunca se reporta a sí mismo: sus invocaciones, solas o con `status`, `enable` o `disable`, su `--help` y sus fallos no envían ningún evento, sea cual sea el ajuste, así que no queda registrado ni quién consulta ni quién se excluye.
 
-Define el nombre del comando con `command`; todos los mensajes lo muestran tal como esté configurado:
+Define el nombre del comando con `commandName`; todos los mensajes lo muestran tal como esté configurado:
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 

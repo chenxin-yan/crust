@@ -63,11 +63,13 @@ $ my-cli checkout release
 ## API [#api]
 
 ```ts
-const snapshot = await app.snapshot();
-const bash = await renderBashCompletion(snapshot);
-const zsh = await renderZshCompletion(snapshot);
-const fish = await renderFishCompletion(snapshot);
-const powershell = await renderPowerShellCompletion(snapshot);
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
 ```
 
 <auto-type-table
@@ -79,7 +81,7 @@ const powershell = await renderPowerShellCompletion(snapshot);
 
 - **必须提供版本。** 脚本会嵌入来自 `version` 选项或根元数据的版本号。如果没有字符串类型的 `version` 选项，那么除非根命令声明了 `version` (例如通过 [`version()`](/zh-Hans/docs/modules/extensions/version)) ，否则 `.extend(completion())` 会产生类型错误。对于未使用类型检查的调用方，如果两者都未提供，渲染脚本时会抛出 `DEFINITION` 错误。
 - **`<shell>`** 接受 `bash`、`zsh`、`fish` 或 `powershell`；其他值均会作为无效值而报错。
-- **`command`** 用于重命名所提供的命令以及脚本头部中的重新生成提示；独立渲染器始终使用 `completion` 作为名称。请传入字符串字面量，以便 `run()` 继续对命令路径和 flag 进行类型检查：若 `command` 的类型为 `string`，命令树将不再受类型检查。
+- **`commandName`** 用于重命名所提供的命令以及脚本头部中的重新生成提示；独立渲染器始终使用 `completion` 作为名称。请传入字符串字面量，以便 `run()` 继续对命令路径和 flag 进行类型检查：若 `commandName` 的类型为 `string`，命令树将不再受类型检查。
 - **可执行文件名称。** 每个脚本都会补全根命令名称，而 [`crust build` 要求该名称与已安装的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)，因此它必须遵循该处给出的命令命名规则。
 
 ## 候选值 [#value-candidates]
@@ -128,7 +130,7 @@ my-cli.ps1
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-构建钩子会渲染这四个文件。对于已通过验证且未使用打包器插件的 Bun 运行时包，`completion <shell>` 会读取随包附带的脚本，`--output-dir` 则会复制全部四个文件。如果脚本缺失，会重新生成。其他目标和独立应用则采用实时渲染：Node 和插件解析出的命令定义可能与 Bun 快照不同。请确保第一个调用 `.execute()` 的应用及其定义在构建和启动之间保持不变。如果你在运行时才选择该应用，请使用 `--no-validate` 进行实时渲染 (这同时会跳过定义检查和构建钩子) 。隐藏的 `__complete` 命令始终在调用时解析动态值。
+构建钩子会渲染这四个文件。对于已通过验证且未使用打包器插件的 Bun 运行时包，`completion <shell>` 会读取随包附带的脚本，`--output-dir` 则会复制全部四个文件。如果脚本缺失，会重新生成。其他目标和独立应用则采用实时渲染：Node 和插件解析出的命令定义可能与 Bun 快照不同。请确保第一个传给 `execute()` 的应用及其定义在构建和启动之间保持不变。如果你在运行时才选择该应用，请使用 `--no-validate` 进行实时渲染 (这同时会跳过定义检查和构建钩子) 。隐藏的 `__complete` 命令始终在调用时解析动态值。
 
 ### 已保存的文件与自动加载 [#saved-files-and-autoload]
 

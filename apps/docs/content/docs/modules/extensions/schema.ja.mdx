@@ -20,14 +20,14 @@ $ my-cli --llms
 …
 ```
 
-`schema()` は `schema [path...]` コマンドと、ルートのみで使えるブール型の `--llms` フラグを追加します。独自の `schema` コマンドを持つアプリケーションでは、`schema({ command: "describe" })` のように `command` でこのコマンドの名前を変更できます。[`search()`](/ja/docs/modules/extensions/search#search-task) と同様に、名前をリテラルで指定すれば、コマンドツリーの型付けは維持されます。
+`schema()` は `schema [path...]` コマンドと、ルートのみで使えるブール型の `--llms` フラグを追加します。独自の `schema` コマンドを持つアプリケーションでは、`schema({ commandName: "describe" })` のように `commandName` でこのコマンドの名前を変更できます。[`search()`](/ja/docs/modules/extensions/search#search-task) と同様に、名前をリテラルで指定すれば、コマンドツリーの型付けは維持されます。
 
 ## `schema [path...]` [#schema-path]
 
 `path` で指定したコマンド (`path` を省略した場合はルートコマンド) を説明する JSON を 1 行出力します。
 
 - `input`: コマンドの引数とフラグを 1 つのフラットなオブジェクトにまとめた JSON Schema で、[`commandInputSchema()`](/ja/docs/modules/core#tooling-subpath) によって生成されます。[`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input` や [MCP](/ja/docs/modules/mcp) サーバーが受け付けるのは、このオブジェクトです。
-- `output`: 結果を表す draft 2020-12 の JSON Schema で、コマンドの [`.output()`](/ja/docs/api/crust#outputschema) スキーマから生成されます。コマンドに `.output()` がない場合や、そのスキーマから JSON Schema を生成できない場合は省略されます ([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照) 。
+- `output`: 結果を表す draft 2020-12 の JSON Schema で、コマンドの [`.result()`](/ja/docs/api/crust#resultschema) スキーマから生成されます。コマンドに `.result()` がない場合や、そのスキーマから JSON Schema を生成できない場合は省略されます ([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照) 。
 
 パスの各セグメントには、ルーティングと同様に正規のコマンド名またはエイリアスを指定します。非表示のコマンドも解決対象です。不明なセグメントがあると、そのセグメントまでのパスを含む [`COMMAND_NOT_FOUND`](/ja/docs/api/errors) エラー (例: `Unknown command "remote ad".`) で失敗します。[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) は、ほかの不明なコマンドの場合と同じく、このエラーにも候補を追加します。
 
@@ -54,7 +54,8 @@ Standard Schema ベースの引数とフラグは、`run()` がその形式を�
 `renderCommandIndex(root)` は、アプリを実行せずに [Command Snapshot](/ja/docs/api/types#commandsnapshot) から同じ Markdown を返します。ビルド時にファイルへ書き出す場合などに便利です。出力には `schema()` から参照できるセクションが含まれます。
 
 ```ts
+import { snapshot } from "crustjs";
 import { renderCommandIndex } from "crustjs/extensions";
 
-const markdown = await renderCommandIndex(await app.snapshot());
+const markdown = await renderCommandIndex(await snapshot(app));
 ```

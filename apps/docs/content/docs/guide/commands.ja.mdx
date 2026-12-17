@@ -5,7 +5,7 @@ description: コマンドは1つのファイルにまとめて定義すること
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-`new Crust(name)` でCLIを作成し、`.action()` で処理内容を定義したら、`.execute()` を呼び出して実行します。
+`new Crust(name)` と `.action()` でアプリケーションを定義します。この定義を `execute(app)` に渡すと、ターミナルで実行できます。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -61,7 +61,7 @@ src/
 └── cli.ts
 ```
 
-`defineCommand()` を使ってサブコマンドを個別のファイルに切り出し、`.add()` で追加します。アプリ共通のセットアップは `app.ts` に、1回だけ呼び出す `.execute()` は `cli.ts` にまとめます。
+`defineCommand()` を使ってサブコマンドを個別のファイルに切り出し、`.add()` で追加します。アプリ共通のセットアップは `app.ts` に、1回だけ呼び出す `execute(app)` は `cli.ts` にまとめます。
 
 <Steps>
   <Step>
@@ -95,7 +95,7 @@ src/
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    コマンドは `.execute()` を呼び出す前に追加してください。
+    `.add()` は新しい定義を返します。追加したコマンドを CLI に反映させるには、その定義を `execute()` に渡してください。
 
     ```sh
     $ my-cli greet Ada
@@ -181,7 +181,7 @@ Exit codes:
 
 ## コードからコマンドを実行する [#run-commands-from-code]
 
-`.execute()` はターミナル向けのエントリーポイントで、argv の解析、エラーの表示、終了コードの設定を行います。スクリプト、サーバー、テストから実行する場合は、代わりに `crustjs` から `run` をインポートし、アプリ、型付きパス、構造化された入力を渡します。
+`execute(app)` はターミナル向けのエントリーポイントで、argv の解析、エラーの表示、終了コードの設定を行います。スクリプト、サーバー、テストから実行する場合は、代わりに `crustjs` から `run` をインポートし、アプリ、型付きパス、構造化された入力を渡します。
 
 <include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
   ../../../examples/guide/commands-split-files/script.ts
@@ -189,7 +189,7 @@ Exit codes:
 
 `run()` は、キャプチャした `stdout` と `stderr`、および `status` (`"completed"`、`"handled"`、`"failed"` のいずれか) を含む結果を返します。`outcome.status` をチェックして失敗を処理するか (上記の例のように) 、`outcome.result` を読み取る前に型を絞り込んでください。
 
-`.execute()` とは異なり、エラーの表示や `process.exitCode` の設定は一切行いません。入力で省略されたフラグは、コマンドラインと同様に `process.env` 内の対応する `env` 変数にフォールバックします。テストでは [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) を使うと、呼び出しを呼び出し元のシェル環境から切り離せます。入力のルールについては [`run()` リファレンス](/ja/docs/api/crust#runapp-path-input-options)、テストについては [テスト](/ja/docs/guide/testing) を参照してください。
+`execute(app)` とは異なり、エラーの表示や `process.exitCode` の設定は一切行いません。入力で省略されたフラグは、コマンドラインと同様に `process.env` 内の対応する `env` 変数にフォールバックします。テストでは [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) を使うと、呼び出しを呼び出し元のシェル環境から切り離せます。入力のルールについては [`run()` リファレンス](/ja/docs/api/crust#runapp-path-input-options)、テストについては [テスト](/ja/docs/guide/testing) を参照してください。
 
 ## ストリームイベント [#stream-events]
 
@@ -199,7 +199,7 @@ Exit codes:
   ../../../examples/guide/commands-stream.ts
 </include>
 
-イベントはプログラム向けのものなので、Crust が出力することはありません。ターミナルのユーザーに表示されるのは、アクションの `stdout(text)` と `stderr(text)` の内容だけです。
+イベントはプログラム向けのものなので、Crust が出力することはありません。リアルタイムのメッセージには `stdout(text)` または `stderr(text)` を、最終結果には [`.print()`](/ja/docs/api/crust#printprinter) を使ってください。
 
 - **配信と結果:** 各イベントは、選択された[レンダラー](/ja/docs/guide/extensions#renderers)の `event` にリアルタイムで渡され、続いて `options.onEvent` に渡されます。各 `yield` では、その両方が完了するまで処理が一時停止します。`run()` は、yield されたすべてのイベントを `outcome.events` (型は yield から推論) に収集します。これはコマンドがストリームの途中で失敗した場合も同様です。
 - **キャンセルとエラー:** `signal` が中断されるか、レンダラーの `stream`、レンダラーの `event`、`onEvent` のいずれかが例外をスローすると、ジェネレーターが閉じられ (`finally` ブロックが実行されます) 、呼び出しは失敗します。より早く停止させたい場合は、yield 間の処理に `signal` を渡してください。クリーンアップとエラーのラップについて詳しくは、[伝播の境界](/ja/docs/api/errors#propagation-boundaries)と [`Renderer`](/ja/docs/api/types#renderer) を参照してください。

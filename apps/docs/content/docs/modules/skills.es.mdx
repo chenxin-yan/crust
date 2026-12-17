@@ -24,7 +24,7 @@ npm install crustjs
 - Las rutas relativas de `outDir` y `extras` se resuelven respecto al directorio de trabajo.
 - Si creas una skill con el mismo nombre que la skill generada, esta reemplaza a la generada.
 - Un `SKILL.md` creado por ti debe indicar `name` y `description` como valores YAML de una sola línea, simples o entre comillas; los escalares de bloque (`|`, `>-`) se rechazan.
-- Un comando ejecutable con un esquema [`.output()`](/es/docs/api/crust#outputschema) que se pueda convertir a JSON Schema obtiene una sección `Output` con ese JSON Schema en una sola línea, sin su clave `$schema`.
+- Un comando ejecutable con un esquema [`.result()`](/es/docs/api/crust#resultschema) que se pueda convertir a JSON Schema obtiene una sección `Output` con ese JSON Schema en una sola línea, sin su clave `$schema`.
 
 ### Nombres de archivo generados [#generated-file-names]
 
@@ -43,7 +43,7 @@ Usa `writeSkillsFromSnapshot()` cuando tengas disponible un Command Snapshot pre
 
 La Extension registra `my-cli skills` con los subcomandos `install`, `uninstall` y `repair`. Ejecutar `my-cli skills` sin más no enlaza nada: como [cualquier grupo de comandos](/es/docs/guide/commands#how-a-command-line-is-routed), muestra su ayuda si [`help()`](/es/docs/modules/extensions/help) está registrado y, si no, falla con `Missing command. Available: install, uninstall, repair` y el código de salida `2`.
 
-- Un nombre de `command` personalizado sustituye al comando predeterminado. Pásalo como literal de cadena para que `run()` siga comprobando los tipos de las rutas de comandos y los flags; un `command` con tipo `string` deja el árbol de comandos sin comprobar.
+- `commandName` sustituye al nombre de comando predeterminado. Pásalo como literal de cadena para que `run()` siga comprobando los tipos de las rutas de comandos y los flags; un `commandName` con tipo `string` deja el árbol de comandos sin comprobar.
 - Un nombre de comando que coincida con el de un comando de la app provoca un error `DEFINITION` al prepararse la app.
 - Añade una sección `Agent skills` a la documentación del comando raíz, como la ayuda y las páginas man, que enumera cada skill empaquetada y su directorio de origen. Usa `except: [skills]`, así que las skills generadas no la incluyen. Durante `crust build`, la sección enumera las skills que el hook de compilación va a escribir, por nombre y descripción y sin directorio de origen, de modo que las páginas man las incluyen sea cual sea el orden de `.extend()` y no contienen ninguna ruta de la máquina de compilación.
 
@@ -68,19 +68,19 @@ Cada flag responde a su pregunta, y lo que quede sin responder se pregunta: `--s
 - **La desinstalación elimina los enlaces seleccionados.** Muestra las skills enlazadas en el ámbito elegido, sin ninguna preseleccionada, y elimina el enlace compartido y todos los enlaces de agente propios de las seleccionadas. `--all` o `--skill` omiten la pregunta.
 - **La reparación** vuelve a apuntar el enlace compartido a esta copia y, después, cada enlace de agente propio que no apunte a ella. Pregunta el ámbito cuando no se ha establecido ni `--scope` ni `defaultScope`, y en los demás casos omite las preguntas de skill, agente y sobrescritura.
 
-<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
 ## Distribuir solo los archivos de skills [#ship-skill-files-only]
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` añade el hook de compilación de `skills({})` y nada más: `crust build` escribe la skill generada y los `extras` creados por el autor en `skills/`, y la CLI no recibe ningún comando `skills`, ni reparación de enlaces antes de los comandos, ni sección `Agent skills`. El bundle que genera `crust build` no incluye ni el renderizador ni el código que gestiona los enlaces.
+`skillFiles()` añade el hook de compilación de `skills()` y nada más: `crust build` escribe la skill generada y los `extras` creados por el autor en `skills/`, y la CLI no recibe ningún comando `skills`, ni reparación de enlaces antes de los comandos, ni sección `Agent skills`. El bundle que genera `crust build` no incluye ni el renderizador ni el código que gestiona los enlaces.
 
-Elígelo cuando los enlaces a los directorios de agentes los gestione algo distinto de la CLI, como un gestor de paquetes que enlaza `skills/<name>` a partir de los archivos que instaló (por ejemplo, Nix con Home Manager). Con `skills({})`, la CLI ofrecería crear enlaces ahí y los repararía antes de ejecutar los comandos.
+Elígelo cuando los enlaces a los directorios de agentes los gestione algo distinto de la CLI, como un gestor de paquetes que enlaza `skills/<name>` a partir de los archivos que instaló (por ejemplo, Nix con Home Manager). Con `skills()`, la CLI ofrecería crear enlaces ahí y los repararía antes de ejecutar los comandos.
 
-- Acepta las opciones `extras`, `name`, `description` y `generated` de [`skills({})`](#enable-discovery-and-installation), con el mismo significado.
-- Los archivos son los mismos que escribe `skills({})`: [artefactos](/es/docs/modules/crust#extension-artifacts) que pertenecen a `crust:skills` y se distribuyen junto a la CLI. La skill generada documenta los comandos de la aplicación, por lo que no tiene ningún comando `skills` que listar.
-- `skillFiles` tiene el mismo id que `skills`: `only: [skillFiles]` limita una [sección de comandos](#command-sections) al renderizador de skills. Registra solo uno de los dos, ya que el registro posterior reemplaza por completo al anterior: `skills({})` después de `skillFiles()` ignora las opciones pasadas a `skillFiles()`, y `skillFiles()` después de `skills({})` elimina el comando, la reparación de enlaces y la sección de ayuda.
+- Acepta las opciones `extras`, `name`, `description` y `generated` de [`skills()`](#enable-discovery-and-installation), con el mismo significado.
+- Los archivos son los mismos que escribe `skills()`: [artefactos](/es/docs/modules/crust#extension-artifacts) que pertenecen a `crust:skills` y se distribuyen junto a la CLI. La skill generada documenta los comandos de la aplicación, por lo que no tiene ningún comando `skills` que listar.
+- `skillFiles` tiene el mismo id que `skills`: `only: [skillFiles]` limita una [sección de comandos](#command-sections) al renderizador de skills. Registra solo uno de los dos, ya que el registro posterior reemplaza por completo al anterior: `skills()` después de `skillFiles()` ignora las opciones pasadas a `skillFiles()`, y `skillFiles()` después de `skills()` elimina el comando, la reparación de enlaces y la sección de ayuda.
 
 ## Ciclo de vida y propiedad de los enlaces [#link-lifecycle-and-ownership]
 

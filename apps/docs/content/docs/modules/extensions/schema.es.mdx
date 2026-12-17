@@ -20,14 +20,14 @@ $ my-cli --llms
 …
 ```
 
-`schema()` añade un comando `schema [path...]` y un flag booleano `--llms` exclusivo de la raíz. Si una aplicación ya tiene su propio comando `schema`, puede renombrar este con `command`, por ejemplo `schema({ command: "describe" })`; con un nombre literal, el árbol de comandos conserva el tipado, como en [`search()`](/es/docs/modules/extensions/search#search-task).
+`schema()` añade un comando `schema [path...]` y un flag booleano `--llms` exclusivo de la raíz. Si una aplicación ya tiene su propio comando `schema`, puede renombrar este con `commandName`, por ejemplo `schema({ commandName: "describe" })`; con un nombre literal, el árbol de comandos conserva el tipado, como en [`search()`](/es/docs/modules/extensions/search#search-task).
 
 ## `schema [path...]` [#schema-path]
 
 Imprime una línea de JSON que describe el comando en `path`, o el comando raíz si se omite `path`:
 
 - `input`: el JSON Schema de los argumentos y flags del comando como un único objeto plano, generado por [`commandInputSchema()`](/es/docs/modules/core#tooling-subpath). Es el objeto que aceptan el `--input` de [`jsonInput()`](/es/docs/modules/extensions/json-input) y el servidor [MCP](/es/docs/modules/mcp).
-- `output`: el JSON Schema (draft 2020-12) del resultado, generado a partir del esquema [`.output()`](/es/docs/api/crust#outputschema) del comando. Se omite si el comando no tiene `.output()` o si su esquema no puede generar JSON Schema (consulta [`standardJsonSchema()`](/es/docs/modules/core#tooling-subpath)).
+- `output`: el JSON Schema (draft 2020-12) del resultado, generado a partir del esquema [`.result()`](/es/docs/api/crust#resultschema) del comando. Se omite si el comando no tiene `.result()` o si su esquema no puede generar JSON Schema (consulta [`standardJsonSchema()`](/es/docs/modules/core#tooling-subpath)).
 
 Los segmentos de la ruta son nombres canónicos de comandos o alias, igual que en el enrutamiento; los comandos ocultos también se resuelven. Un segmento desconocido provoca un error [`COMMAND_NOT_FOUND`](/es/docs/api/errors) que indica la ruta hasta ese segmento, por ejemplo `Unknown command "remote ad".`; [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) le añade una sugerencia, igual que a cualquier comando desconocido.
 
@@ -54,7 +54,8 @@ Los comandos ocultos se omiten. `--llms` toma el control de la invocación (sin 
 `renderCommandIndex(root)` devuelve el mismo Markdown para un [Command Snapshot](/es/docs/api/types#commandsnapshot) sin ejecutar la aplicación, por ejemplo, para escribirlo en un archivo durante la compilación. Incluye las secciones visibles para `schema()`:
 
 ```ts
+import { snapshot } from "crustjs";
 import { renderCommandIndex } from "crustjs/extensions";
 
-const markdown = await renderCommandIndex(await app.snapshot());
+const markdown = await renderCommandIndex(await snapshot(app));
 ```

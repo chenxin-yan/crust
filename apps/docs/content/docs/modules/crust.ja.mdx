@@ -286,7 +286,7 @@ Node.js ターゲットには Node.js 自体のリリース名を使用します
 }
 ```
 
-## Extension のアーティファクト [#extension-artifacts]
+## 拡張のアーティファクト [#extension-artifacts]
 
 ```text
 .crust/artifacts/
@@ -295,11 +295,11 @@ Node.js ターゲットには Node.js 自体のリリース名を使用します
 └── completions/
 ```
 
-[`man()`](/ja/docs/modules/man)、[`skills({})`](/ja/docs/modules/skills)、[`completion()`](/ja/docs/modules/completion) などの登録済み Extension は、ビルドフックを提供します。`crust build` は各エントリの準備中にこれらのフックを実行し、フックが返したファイルを書き出したうえで、トップレベルの各ディレクトリを `.crust/root/` と各プラットフォームパッケージの `bin/` にコピーします。CLI からは [`artifactPath(name)`](/ja/docs/api/crust#artifactpathpath) で読み込めます。
+[`man()`](/ja/docs/modules/man)、[`skills()`](/ja/docs/modules/skills)、[`completion()`](/ja/docs/modules/completion) などの登録済み拡張は、ビルドフックを提供します。`crust build` は各エントリの準備中にこれらのフックを実行し、フックが返したファイルを書き出したうえで、トップレベルの各ディレクトリを `.crust/root/` と各プラットフォームパッケージの `bin/` にコピーします。CLI からは [`artifactPath(name)`](/ja/docs/api/crust#artifactpathpath) で読み込めます。
 
-- 各 `bin` エントリについて、`Generated` にはファイルを書き出した Extension のみが表示されます。`--json` のレポートと `.crust/manifest.json` の `build` フィールドには、空のリストも含め、すべてのフックが返したパスが記録されます。トップレベルに直接置かれたファイルは記録されますが、パッケージにはコピーされません。
+- 各 `bin` エントリについて、`Generated` にはファイルを書き出した拡張のみが表示されます。`--json` のレポートと `.crust/manifest.json` の `build` フィールドには、空のリストも含め、すべてのフックが返したパスが記録されます。トップレベルに直接置かれたファイルは記録されますが、パッケージにはコピーされません。
 - `bin` エントリが複数ある場合、同名のディレクトリはマージされるため、`man/greet.1` と `man/admin.1` は共存できます。また、2 つのエントリが同じパスに同じ内容のファイルを書き出した場合は 1 つだけ保持されるので、1 つの API のデータなどを複数の bin で共有できます。2 つのエントリが同じパスに異なる内容を書き出した場合は、両方のコマンド名を示してビルドが失敗します。衝突は大文字と小文字を区別せずに判定されます。
-- `crustjs`、`@crustjs/cli`、およびビルドフックを持つ Extension は、まとめてアップグレードしてください。互換性のない Core からのレポートを受け取ると、準備段階でアップグレードの案内とともに失敗します。
+- `crustjs`、`@crustjs/cli`、およびビルドフックを持つ拡張は、まとめてアップグレードしてください。互換性のない Core からのレポートを受け取ると、準備段階でアップグレードの案内とともに失敗します。
 - `--no-validate` を指定するとすべてのビルドフックがスキップされるため、アーティファクトのディレクトリは配置されず、マニフェストにも `build` フィールドは含まれません。
 
 エントリモジュールは準備中に実行され、サンドボックス化されていません。エントリモジュールがそれ以外の場所に書き出したファイルはレポートされません。

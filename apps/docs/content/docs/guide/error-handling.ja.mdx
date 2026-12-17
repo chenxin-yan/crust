@@ -144,10 +144,10 @@ Crust のプロンプトで Ctrl+C または Ctrl+D を押すと、`AbortError` 
 - クリーンアップは引き続き実行されます。クリーンアップが失敗した場合はそのエラーが表示され、終了コードは 130 のままです。
 - `docker stop`、Kubernetes、`timeout`、CI のキャンセルによって送信される `SIGTERM` でも同様にキャンセルされ、終了コード 143 で終了します。
 - stdout の読み取り側がいなくなると (`app | head -1` の場合など) 、次の `stdout` への書き込みで `AbortError` が スロー され、`signal` が中断されたうえで、何も表示せずに終了コード 141 で終了します。それ以外の stdout 書き込みの失敗は スロー されて終了コード 1 で終了し、stderr 書き込みの失敗は無視されます。Windows では stdout への書き込みで スロー されることはないため、いずれも該当しません。
-- `signal.reason.cause` には、実行をキャンセルした原因として `"SIGINT"`、`"SIGTERM"`、`"SIGPIPE"` のいずれかが入ります。呼び出し側が独自に `execute({ signal })` を中断した場合は、呼び出し側が指定した reason がそのまま保持されます。
+- `signal.reason.cause` には、実行をキャンセルした原因として `"SIGINT"`、`"SIGTERM"`、`"SIGPIPE"` のいずれかが入ります。呼び出し側が独自に `execute(app, { signal })` を中断した場合は、呼び出し側が指定した reason がそのまま保持されます。
 - Ctrl+C または `SIGTERM` の後は、action が `signal` を無視していても、クリーンアップが完了した時点で `execute()` は 130 または 143 に解決されます。`execute()` 以降のコードは引き続き実行されます。シグナルではなく任意のステータスコードで終了したい場合は、`execute()` の後に `process.exit(code)` を呼び出してください。
 
-呼び出し側のシグナルや、シグナルが繰り返し送られた場合の動作については、[`execute()`](/ja/docs/api/crust#executeoptions) を参照してください。
+呼び出し側のシグナルや、シグナルが繰り返し送られた場合の動作については、[`execute()`](/ja/docs/api/crust#executeapp-options) を参照してください。
 
 ## コードでエラーを処理する [#handle-errors-in-code]
 
@@ -161,7 +161,7 @@ Crust のプロンプトで Ctrl+C または Ctrl+D を押すと、`AbortError` 
 
 ## フレームワークのエラー [#framework-errors]
 
-Crust は自身の失敗を [`CrustError`](/ja/docs/api/errors) として報告します。対象となるのは、不明なコマンド、argv の構文エラー、引数やフラグの変換と検証、[`.output()`](/ja/docs/guide/values-and-validation#command-results) を満たさない結果、[`crustjs/env`](/ja/docs/modules/env) の変数の欠落や不正、そしてコマンドや 拡張 の定義ミスです。各エラーには `PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` などの [`code`](/ja/docs/api/errors#codes) が付いています。
+Crust は自身の失敗を [`CrustError`](/ja/docs/api/errors) として報告します。対象となるのは、不明なコマンド、argv の構文エラー、引数やフラグの変換と検証、[`.result()`](/ja/docs/guide/values-and-validation#command-results) を満たさない結果、[`crustjs/env`](/ja/docs/modules/env) の変数の欠落や不正、そしてコマンドや 拡張 の定義ミスです。各エラーには `PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` などの [`code`](/ja/docs/api/errors#codes) が付いています。
 
 - 分岐はメッセージのテキストではなくコードで行いましょう。`error instanceof CrustError` の後に `error.is("VALIDATION")` を使うと、`details` (スキーマの問題とその `flags.<name>` パスなど) の型も絞り込まれます。
 - `toJSON()` は `{ code, message, details }` を返します (`details` がない場合は `undefined` となり、`JSON.stringify()` では省略されます) 。

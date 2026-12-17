@@ -16,7 +16,7 @@ Crust 可能会读取[命令定义](/zh-Hans/docs/guide/commands#split-across-fi
 默认使用静态导入。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
 
 ```ts
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
@@ -26,7 +26,7 @@ const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
   }),
 );
 
-await app.execute();
+await execute(app);
 ```
 
 只有 `deploy` action 会加载 SDK。你可以在不提供凭据的情况下运行 `my-cli deploy --help` 来验证这一点。即使代码仍会打包进产物中，[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)也能缩短启动时间。
@@ -39,7 +39,7 @@ await app.execute();
 
 ## 跳过用不到的格式化 [#skip-unused-formatting]
 
-大型表格的测量和对齐都很耗时。构建表格之前，先检查 [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout)。使用 `--json` 时，JSON Renderer 会直接拿到原始行数据，该 action 则会完全跳过表格：
+大型表格的测量和对齐都很耗时。请在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格，而不是在 action 中。使用 `--json` 时，JSON Renderer 会直接拿到原始行数据，该 action 则会完全跳过表格：
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 

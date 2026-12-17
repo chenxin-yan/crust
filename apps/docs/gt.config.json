@@ -4,7 +4,9 @@
   "localeRouting": true,
   "omitConfigIds": true,
   "files": {
-    "gt": { "output": "src/_gt/[locale].json" },
+    "gt": {
+      "output": "src/_gt/[locale].json"
+    },
     "mdx": {
       "include": ["content/docs/**/*.mdx"],
       "exclude": ["content/docs/**/*.*.mdx"],
@@ -16,7 +18,10 @@
   },
   "options": {
     "experimentalLocalizeStaticUrls": true,
-    "headingIds": { "format": "fumadocs", "mode": "generate" },
+    "headingIds": {
+      "format": "fumadocs",
+      "mode": "generate"
+    },
     "experimentalHideDefaultLocale": true,
     "excludeStaticUrls": ["/llms.txt", "/llms-full.txt"]
   }

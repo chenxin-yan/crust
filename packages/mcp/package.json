@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/mcp",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"description": "Serve a Crust CLI as MCP tools over stdio",
 	"type": "module",
 	"sideEffects": false,

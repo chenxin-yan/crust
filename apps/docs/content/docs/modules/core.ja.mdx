@@ -58,11 +58,12 @@ Contextは、自身のセットアップに必要なフラグを所有できま�
 コマンドの作成と実行にはパッケージルートを使用します。`crustjs/tooling` は、Command Snapshots、ドキュメントツリー、[セクションフィルタリング](/ja/docs/guide/extensions#section-consumers)やフォーマットを通じてコマンドを検査するインテグレーションや、コア の変換ルールを再利用するインテグレーションを構築する際に使用します。このサブパスは、ファーストパーティのツールと足並みをそろえて更新されます。
 
 ```ts
+import { snapshot } from "crustjs";
 import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
 
-const snapshot = await app.snapshot();
-const documentation = buildCommandDocumentation(snapshot);
-const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+const root = await snapshot(app);
+const documentation = buildCommandDocumentation(root);
+const visible = visibleSectionsFor(root, "acme:web-docs");
 ```
 
 各ドキュメントエントリは、基になる Command Snapshot を `snapshot` として公開します。また、ドキュメント化された各 フラグ は、`multiple` および `count` の フラグ に対して `repeatable: true` を設定します。完全な子ドキュメントを構築せずに、コマンドの子の名前とメタデータだけが必要な場合は `listedChildren()` を使用してください。
@@ -86,7 +87,7 @@ const visible = visibleSectionsFor(snapshot, "acme:web-docs");
 | `commandInputFields()` / `CommandInputFields`                                      | この分割に使う、コマンドの引数名と `url` フィールドを列挙                         |
 | `standardJsonSchema()`                                                             | Standard Schema の入力型または出力型を JSON Schema に変換                         |
 
-拡張機能の [ビルドフック](/ja/docs/modules/crust#extension-artifacts) が生成したファイルを読み込むときは、元の action コンテキストを渡して `builtEntryName(context)` を使用してください。これが識別するのは、フックがファイルを書き出した検証済みの Bun runtime パッケージ内で最初に `.execute()` を呼び出したアプリであり、bundle 内の同名のアプリすべてではありません。そのエントリとその定義は、ビルドから起動まで変更しないでください。ソース実行、Node ターゲット、バイナリ、バンドラープラグインや `--no-validate` を使ったビルド、およびその他のアプリでは `undefined` が返されます。
+拡張機能の [ビルドフック](/ja/docs/modules/crust#extension-artifacts) が生成したファイルを読み込むときは、元の action コンテキストを渡して `builtEntryName(context)` を使用してください。これが識別するのは、フックがファイルを書き出した検証済みの Bun runtime パッケージ内で最初に `execute()` に渡されたアプリであり、bundle 内の同名のアプリすべてではありません。そのエントリとその定義は、ビルドから起動まで変更しないでください。ソース実行、Node ターゲット、バイナリ、バンドラープラグインや `--no-validate` を使ったビルド、およびその他のアプリでは `undefined` が返されます。
 
 エクスポートの全一覧は [tooling エントリポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) を参照してください。
 

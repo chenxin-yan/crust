@@ -31,14 +31,14 @@ $ my-cli search rotate an api key --json
 
 インデックスの対象は、グループコマンドや拡張が追加するコマンド (`search` 自体など) を含む、表示されているすべてのコマンドです。非表示のコマンドとその配下はすべて除外されます。タスクに何も一致しない場合は `No command matches "<task>".` を出力して `[]` を返します。どちらの場合も終了コードは 0 です。
 
-このコマンドは [`.output()`](/ja/docs/api/crust#outputschema) スキーマを宣言して一致を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを実行結果の `result` として受け取ります。また [`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は JSON 配列のみを出力します。
+このコマンドは [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して一致を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを実行結果の `result` として受け取ります。また [`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は JSON 配列のみを出力します。
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
-`search()` は、ルートコマンドのドキュメント (ヘルプ、`--llms`、man ページ、生成される skills。[セクションの利用先](/ja/docs/guide/extensions#section-consumers)を参照) に「Find a command」セクション (`my-cli search "<task>"`) も追加します。独自の `search` コマンドを持つアプリケーションでは `command` で名前を変更でき、セクションもそれに合わせて更新されます。
+`search()` は、ルートコマンドのドキュメント (ヘルプ、`--llms`、man ページ、生成される skills。[セクションの利用先](/ja/docs/guide/extensions#section-consumers)を参照) に「Find a command」セクション (`my-cli search "<task>"`) も追加します。独自の `search` コマンドを持つアプリケーションでは `commandName` で名前を変更でき、セクションもそれに合わせて更新されます。
 
 ```ts
-new Crust("my-cli").extend(search({ command: "find" }));
+new Crust("my-cli").extend(search({ commandName: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 
@@ -50,7 +50,7 @@ new Crust("my-cli").extend(search({ command: "find" }));
 
 カタログは、これらのパッケージ内の `search/` ディレクトリを予約します。重複する `crust.include` エントリ(`search/data` のようなネストされたパスも含む)は別の場所に移動し、対応する `artifactPath()` の呼び出しも更新してください。
 
-最初に `.execute()` を呼び出すアプリは、ビルド時と起動時で変えないでください。Node ターゲット、スタンドアロンバイナリ、バンドラープラグインや `--no-validate` を使ったビルド、ソースからの実行、同じプロセス内の別アプリの場合は、カタログを使わずにライブのコマンドツリーを検索します。
+最初に `execute()` に渡すアプリは、ビルド時と起動時で変えないでください。Node ターゲット、スタンドアロンバイナリ、バンドラープラグインや `--no-validate` を使ったビルド、ソースからの実行、同じプロセス内の別アプリの場合は、カタログを使わずにライブのコマンドツリーを検索します。
 
 ## ランキング [#ranking]
 

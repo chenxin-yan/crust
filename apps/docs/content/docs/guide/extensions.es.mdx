@@ -100,14 +100,15 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 import { hints } from "acme-hints";
 
-await new Crust("deploy")
+const app = new Crust("deploy")
   .extend(hints())
   .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`))
-  .execute();
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
+
+await execute(app);
 ```
 
 ```sh
@@ -212,7 +213,7 @@ Cada app puede tener una sola extensión que controle cómo se renderiza la sali
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-Un renderer puede interceptar fragmentos de stdout/stderr (`text`, `diag`), resultados validados de las acciones (`result`), streams de generadores asíncronos (`stream`, `event`) y errores de `execute()` o fallos de cleanup (`error`, `cleanup`). Los `ctx.stdout` / `ctx.stderr` propios de una extensión no pasan por el renderer, los miembros que no se definan recurren a los valores predeterminados de Core y los códigos de salida nunca cambian. El `error` de un renderer seleccionado tiene prioridad sobre los printers de `onError` (y, en los errores de sintaxis de enrutamiento/argv, `select` se ejecuta después de los hooks de `onError` con los flags de argv ya analizados). Las acciones pueden consultar [`rendersResult(stdout)`](/es/docs/api/types#rendersresultstdout) para saber si el renderer gestiona `result`, y lanzar una excepción desde `result`, `stream` o `event` hace que la invocación falle. Consulta [`Renderer`](/es/docs/api/types#renderer).
+Un renderer puede interceptar fragmentos de stdout/stderr (`text`, `diag`), resultados validados de las acciones (`result`), streams de generadores asíncronos (`stream`, `event`) y errores de `execute()` o fallos de cleanup (`error`, `cleanup`). Los `ctx.stdout` / `ctx.stderr` propios de una extensión no pasan por el renderer, los miembros que no se definan recurren a los valores predeterminados de Core y los códigos de salida nunca cambian. El `error` de un renderer seleccionado tiene prioridad sobre los printers de `onError` (y, en los errores de sintaxis de enrutamiento/argv, `select` se ejecuta después de los hooks de `onError` con los flags de argv ya analizados). Un renderer con `result` reemplaza el [`.print()`](/es/docs/api/crust#printprinter) del comando. Lanzar una excepción desde `result`, `stream` o `event` hace que la invocación falle. Consulta [`Renderer`](/es/docs/api/types#renderer).
 
 ## Inyección de dependencias [#dependency-injection]
 

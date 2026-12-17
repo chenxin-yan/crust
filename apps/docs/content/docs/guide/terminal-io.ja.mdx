@@ -3,9 +3,11 @@ title: ターミナル I/O
 description: テキストやバイトの書き込み、stdin の読み取り、ストリームがターミナルかどうかの判定を行います。
 ---
 
-Command Action は、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。Context のセットアップや Extension のフックも同じストリームを受け取ります。これらのストリームが表すのはプロセスではなく呼び出しです。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、プロセスのストリームとは別物になり、テスト側で用意した内容に応じて振る舞います。
+Command Action は、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。Context のセットアップや拡張機能のフックも同じストリームを受け取ります。これらのストリームが表すのはプロセスではなく呼び出しです。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、プロセスのストリームとは別物になり、テスト側で用意した内容に応じて振る舞います。
 
-データは stdout に、人が読むメッセージは stderr に書き込みましょう。そうすれば、`app | jq` や `app > out.json` にはデータだけが渡ります。
+データは stdout に、診断メッセージは stderr に書き込みましょう。そうすれば、パイプにはデータだけが渡ります。パイプにつないだからといって JSON 出力になるわけではありません。JSON が必要な場合は、[JSON 拡張機能](/ja/docs/modules/extensions/json)を使って `app --json | jq` のように実行してください。
+
+出力を直接書き込むには `.action()` 内で `stdout()` を使います。レンダラーが処理を引き継がない場合に返されたデータを表示するには、[`.print()`](/ja/docs/api/crust#printprinter) を使います。
 
 ## 出力を書き込む [#write-output]
 
@@ -59,4 +61,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 型付きの [`run()`](/ja/docs/api/crust#runapp-path-input-options) でも、同じ `stdin` オプションを使えます：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
 
-独自のストリームを渡すには、`execute({ io })` に、非同期イテラブルの `stdin` と、`write(chunk)` メソッドを持つ `stdout` および `stderr` オブジェクトを渡します。必要に応じて `isTTY` と `columns` も指定できます。詳しくは [`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。
+独自のストリームを渡すには、`execute(app, { io })` に、非同期イテラブルの `stdin` と、`write(chunk)` メソッドを持つ `stdout` および `stderr` オブジェクトを渡します。必要に応じて `isTTY` と `columns` も指定できます。詳しくは [`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。

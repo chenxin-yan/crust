@@ -18,13 +18,13 @@ npm install crustjs
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` 会根据 `app` 生成一个技能目录 (包含一个 `SKILL.md`，以及 `commands/` 下每个命令各一个文件) ，并复制所有自行编写的 `extras`。当可运行的命令不止一个时，所有命令都以相同定义继承的标志 (例如 `--help` 或 `--json`) 只会在 `SKILL.md` 的“Global Flags”部分记录一次，各命令的文件会链接到该处。
+`writeSkills()` 会根据 `app` 生成一个技能目录 (包含一个 `SKILL.md`，以及 `commands/` 下每个命令各一个文件) ，并复制所有自行编写的 `extras`。当可运行的命令不止一个时，所有命令都以相同定义继承的标志 (例如 `--help` 或 `--json`) 只会在 `SKILL.md` 的“Global Flags”章节记录一次，各命令的文件会链接到该处。
 
 - `outDir` 必须是一个名为 `skills` 的专用目录：每次调用时它都会被整体替换。返回的路径均相对于该目录。如果替换 `outDir` 会删除工作目录或某个 `extras` 目录，或删除这两类路径所经由的符号链接，又或者 `outDir` 位于某个 `extras` 目录内，则该 `outDir` 会被拒绝。检查时会跟随这些路径中任意位置的符号链接。
 - 相对路径形式的 `outDir` 和 `extras` 会基于工作目录进行解析。
 - 如果自行编写的技能与生成的技能同名，则会替换生成的技能。
 - 自行编写的 `SKILL.md` 必须以单行的普通 YAML 值或带引号的 YAML 值提供 `name` 和 `description`；块标量 (`|`、`>-`) 会被拒绝。
-- 如果可运行命令的 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 能转换为 JSON Schema，该命令就会获得一个 `Output` 部分，其中以单行形式列出该 JSON Schema，且不含 `$schema` 键。
+- 如果可运行命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 能转换为 JSON Schema，该命令就会获得一个 `Output` 章节，其中以单行形式列出该 JSON Schema，且不含 `$schema` 键。
 
 ### 生成的文件名 [#generated-file-names]
 
@@ -43,13 +43,13 @@ npm install crustjs
 
 该 Extension 会注册 `my-cli skills` 命令，并提供 `install`、`uninstall` 和 `repair` 子命令。单独运行 `my-cli skills` 不会链接任何内容：与[任何命令组](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed)一样，如果注册了 [`help()`](/zh-Hans/docs/modules/extensions/help)，它会打印帮助信息；否则会报错 `Missing command. Available: install, uninstall, repair` 并以退出码 `2` 退出。
 
-- 自定义的 `command` 名称会替换默认命令。请以字符串字面量的形式传入，这样 `run()` 才能继续对命令路径和标志进行类型检查；如果 `command` 的类型是 `string`，命令树将不再受检查。
+- `commandName` 会替换默认的命令名称。请以字符串字面量的形式传入，这样 `run()` 才能继续对命令路径和标志进行类型检查；如果 `commandName` 的类型是 `string`，命令树将不再受检查。
 - 如果命令名称与应用中的某个命令冲突，应用在准备阶段会抛出 `DEFINITION` 错误。
-- 它会在根命令的文档 (如帮助信息和 man 手册页) 中添加一个 `Agent skills` 部分，列出每个已打包的技能及其源目录。它使用了 `except: [skills]`，因此生成的技能中不会包含该部分。在 `crust build` 期间，该部分会列出构建钩子即将写入的技能，只显示名称和描述，不含源目录。这样无论 `.extend()` 的调用顺序如何，man 手册页都会列出这些技能，且不会带有构建机器上的路径。
+- 它会在根命令的文档 (如帮助信息和 man 手册页) 中添加一个 `Agent skills` 章节，列出每个已打包的技能及其源目录。它使用了 `except: [skills]`，因此生成的技能中不会包含该章节。在 `crust build` 期间，该章节会列出构建钩子即将写入的技能，只显示名称和描述，不含源目录。这样无论 `.extend()` 的调用顺序如何，man 手册页都会列出这些技能，且不会带有构建机器上的路径。
 
 在 `crust build` 期间，该 Extension 的构建钩子会将生成的技能和手写的技能渲染到 `skills/` 下，并记录为归属于 `crust:skills` 的构建产物。由 `crust build` 生成的捆绑包不会注册该钩子，因此随之发布的 CLI 不包含渲染器。运行时，这些命令会从 [`artifactPath("skills")`](/zh-Hans/docs/api/crust#artifactpathpath) 读取技能，所以使用前请先运行 `crust build`；在此之前，帮助信息只会显示一条提示，而不会报错。
 
-该部分中的源路径会在打印帮助信息时解析；如果技能位于工作目录内，则显示为相对于工作目录的路径。
+该章节中的源路径会在打印帮助信息时解析；如果技能位于工作目录内，则显示为相对于工作目录的路径。
 
 ```sh
 my-cli skills install
@@ -68,19 +68,19 @@ my-cli skills repair
 - **卸载会移除所选链接。** 它会列出在所选作用域下已链接的技能 (默认不预选任何项) ，并移除所选技能的共享链接及其拥有的全部代理链接。`--all` 或 `--skill` 会跳过该提示。
 - **修复**会将共享链接重新指向当前副本，再将每个未指向该副本的自有代理链接重新指向它。当 `--scope` 和 `defaultScope` 均未设置时，它会提示选择作用域；除此之外会跳过技能、代理和覆盖提示。
 
-<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
 ## 仅发布技能文件 [#ship-skill-files-only]
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` 只添加 `skills({})` 的构建钩子，除此之外什么都不做：`crust build` 会把生成的技能和自行编写的 `extras` 写入 `skills/` 目录，但 CLI 不会获得 `skills` 命令，不会在执行命令前修复链接，也不会有 `Agent skills` 部分。`crust build` 生成的捆绑包既不包含渲染器，也不包含管理链接的代码。
+`skillFiles()` 只添加 `skills()` 的构建钩子，除此之外什么都不做：`crust build` 会把生成的技能和自行编写的 `extras` 写入 `skills/` 目录，但 CLI 不会获得 `skills` 命令，不会在执行命令前修复链接，也不会有 `Agent skills` 章节。`crust build` 生成的捆绑包既不包含渲染器，也不包含管理链接的代码。
 
-如果指向代理目录的链接由 CLI 以外的工具负责管理，就应选用它，例如包管理器会根据自己安装的文件链接 `skills/<name>` (比如搭配 Home Manager 的 Nix) 。如果改用 `skills({})`，CLI 会提议在这些位置写入链接，并在执行命令前修复它们。
+如果指向代理目录的链接由 CLI 以外的工具负责管理，就应选用它，例如包管理器会根据自己安装的文件链接 `skills/<name>` (比如搭配 Home Manager 的 Nix) 。如果改用 `skills()`，CLI 会提议在这些位置写入链接，并在执行命令前修复它们。
 
-- 它接受 [`skills({})`](#enable-discovery-and-installation) 的 `extras`、`name`、`description` 和 `generated` 选项，含义与之相同。
-- 这些文件与 `skills({})` 写入的文件相同，都是归属于 `crust:skills`、随 CLI 一同发布的[产物](/zh-Hans/docs/modules/crust#extension-artifacts)。生成的技能描述的是应用程序自身的命令，因此其中不会列出 `skills` 命令。
-- `skillFiles` 的 id 为 `skills`：`only: [skillFiles]` 会将[命令章节](#command-sections)限定为技能渲染器。两者只能注册其一：后注册的会整体替换先注册的。因此，在 `skillFiles()` 之后注册 `skills({})` 会忽略传给 `skillFiles()` 的选项；而在 `skills({})` 之后注册 `skillFiles()` 则会移除该命令、链接修复和帮助部分。
+- 它接受 [`skills()`](#enable-discovery-and-installation) 的 `extras`、`name`、`description` 和 `generated` 选项，含义与之相同。
+- 这些文件与 `skills()` 写入的文件相同，都是归属于 `crust:skills`、随 CLI 一同发布的[构建产物](/zh-Hans/docs/modules/crust#extension-artifacts)。生成的技能描述的是应用程序自身的命令，因此其中不会列出 `skills` 命令。
+- `skillFiles` 的 id 为 `skills`：`only: [skillFiles]` 会将[命令章节](#command-sections)限定为技能渲染器。两者只能注册其一：后注册的会整体替换先注册的。因此，在 `skillFiles()` 之后注册 `skills()` 会忽略传给 `skillFiles()` 的选项；而在 `skills()` 之后注册 `skillFiles()` 则会移除该命令、链接修复和帮助章节。
 
 ## 链接的生命周期与归属 [#link-lifecycle-and-ownership]
 

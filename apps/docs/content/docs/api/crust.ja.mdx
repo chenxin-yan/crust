@@ -3,7 +3,7 @@ title: "Crust"
 description: イミュータブルなコマンドビルダー、再利用可能な定義、およびその実行。
 ---
 
-`Crust` は実行可能なアプリケーションのルートを構築します。`defineCommand()` は、それ自体では何も実行しない再利用可能な定義を構築します。この定義は追加された時点で登録され、初めて使用されたときに具体化されます。フルエントメソッドはいずれも新しいビルダーを返し、元のビルダーは変更されません。
+`Crust` はアプリケーションを定義します。ビルダーメソッドはいずれも新しい定義を返し、元の定義は変更されません。ターミナルで実行するには `execute`、コマンドをプログラムから呼び出すには `run`、コマンドツリーを調べるには `snapshot` を `crustjs` からインポートしてください。
 
 厳密なオーバーロードとジェネリック制約については [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts) を参照してください。このページでは動作について説明します。推論される型の構造は、エディタ上でホバーして確認できます。
 
@@ -15,7 +15,7 @@ description: イミュータブルなコマンドビルダー、再利用可能�
   ../../../examples/api/crust.ts#define
 </include>
 
-`defineCommand()` は、名前、静的な設定、レシピからなる凍結された `CommandDefinition` を返します。`run()` や `execute()` は持たないため、[`.add()`](#adddefinitions) で登録してください。
+`defineCommand()` は、名前、静的な設定、レシピからなる凍結された `CommandDefinition` を返します。[`.add()`](#adddefinitions) でアプリケーションに登録してください。
 
 - レシピには `CommandDefinitionBuilder` が渡されます。これは `Crust` の設定専用版です。
 - 型を参照せずに定義を保持したり受け渡したりするには、`AnyCommandDefinition` を使います。名前、エイリアス、入力、Context の依存関係にかかわらず、すべての定義をこの型に代入できます。
@@ -81,7 +81,7 @@ TypeScript は推論できる範囲をチェックし、Core は組み立て後�
 | レシピの検証、継承されたフラグの衝突、再利用されたフラグ表記、追加された定義の Context 要求、所有者のない定義キー | コマンドの初回使用時                           |
 | Extension のフラグとコマンドの衝突、Extension の `.use()` または `.provide()` に必要な Context の欠落             | アプリの準備時(初回実行、`snapshot()`、`at()`) |
 
-Command Action を実行せずにツリー全体を検証するには、`await app.snapshot()` を使用します。
+Command Action を実行せずにツリー全体を検証するには、`await snapshot(app)` を使用します。
 
 呼び出しのたびに新しい型のビルダーが返されるため、動的なリストはループ内で変数に再代入せず、1 回の呼び出しでまとめて登録してください。
 
@@ -219,13 +219,13 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 - それらの Context が所有するフラグは、ルート、そのインラインの `.command()` の子、およびその Context または Extension を `.use()` するコマンドによって、コマンド自身のフラグより先に解析されます。Extension のフックが `.use()` する Context のフラグは、すべてのコマンドで解析されます。
 - 再帰的な Extension フラグ (デフォルト) は、各コマンドの構築時にそのコマンドへ登録されます。`recursive: false` のフラグはルートにのみ登録されるため、衝突しうるのはルートのフラグだけです。
 
-## `.output(schema)` [#outputschema]
+## `.result(schema)` [#resultschema]
 
-[Standard Schema](https://standardschema.dev) でコマンドの結果を宣言します。
+[Standard Schema](https://standardschema.dev) でコマンドの結果を宣言します。宣言するだけで、結果は出力されません。結果を表示するには [`.print()`](#printprinter) を使用してください。
 
 ```ts
 const whoami = new Crust("whoami")
-  .output(z.object({ id: z.number(), name: z.string() }))
+  .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
 
@@ -233,13 +233,13 @@ const whoami = new Crust("whoami")
 - アクションが解決されると、Crust はその結果を検証します。スキーマの出力型(awaited)が `result` となり、`run()` で型付けされます。
 - 結果が検証に失敗すると、呼び出しは [`OUTPUT`](/ja/docs/api/errors#outputerrordetails) エラーで失敗し、`execute()` では終了コード `1` になります。
 - アクションもサブコマンドも持たないコマンドでは、スキーマに `undefined` が渡され、その出力が結果になります。`handled` の呼び出し(フラグハンドラーまたは `noAction` が処理を引き継いだ場合)には、検証対象の結果がありません。
-- 後から `.output()` を呼び出すと、スキーマが置き換えられます。`.output()` を指定しない場合、結果は検証されません。
-- [Standard Typed](https://standardschema.dev) の宣言(`validate` メソッドを持たないもの。[`declareOutput<T>()`](#declareoutputtjsonschema) で作成されるものなど)は、アクションの戻り値の型をコンパイル時にチェックするだけで、実行時の検証や変換は行いません。入力型と出力型は一致している必要があり、アクションを持たないコマンドでは `result` の型は `unknown` になります。宣言は、引数やフラグの `schema` には使用できません。
+- 後から `.result()` を呼び出すと、スキーマが置き換えられます。`.result()` を指定しない場合、結果は検証されません。
+- [Standard Typed](https://standardschema.dev) の宣言(`validate` メソッドを持たないもの。[`declareResult<T>()`](#declareresulttjsonschema) で作成されるものなど)は、アクションの戻り値の型をコンパイル時にチェックするだけで、実行時の検証や変換は行いません。入力型と出力型は一致している必要があり、アクションを持たないコマンドでは `result` の型は `unknown` になります。宣言は、引数やフラグの `schema` には使用できません。
 - コマンドの [`CommandSnapshot`](/ja/docs/api/types#commandsnapshot) では `output: true` となり、スキーマが出力の JSON Schema を生成できる場合は、それが `outputSchema` に格納されます([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照)。
 
-### `declareOutput<T>(jsonSchema?)` [#declareoutputtjsonschema]
+### `declareResult<T>(jsonSchema?)` [#declareresulttjsonschema]
 
-`.output()` 用の宣言を作成します。結果の型は `T` となり、アクションが完了時に返す値とこの型が一致するかを TypeScript がチェックします。実行時の検証は一切行われません。draft 2020-12 の JSON Schema を渡すと、コマンドはそれを出力スキーマとして公開します。
+`.result()` 用の宣言を作成します。結果の型は `T` となり、アクションが完了時に返す値とこの型が一致するかを TypeScript がチェックします。実行時の検証は一切行われません。draft 2020-12 の JSON Schema を渡すと、コマンドはそれを出力スキーマとして公開します。
 
 ```ts
 interface Report {
@@ -247,13 +247,13 @@ interface Report {
 }
 
 const report = new Crust("report")
-  .output(declareOutput<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
 
 ## `.action(action)` [#actionaction]
 
-Command Actionを定義します。アクションは検証の後に実行されますが、Extensionのフラグハンドラーが処理を引き継いだ場合は実行されません ([呼び出し順序](#invocation-order)を参照) 。アクションの戻り値をawaitした値が、型付きの`run()`呼び出しの`result`になります。ただし、[`.output()`](#outputschema)で宣言されている場合はそちらが優先されます。後から`.action()`を呼び出すと、アクションとその結果の型の両方が置き換わります。
+Command Actionを定義します。アクションは検証の後に実行されますが、Extensionのフラグハンドラーが処理を引き継いだ場合は実行されません ([呼び出し順序](#invocation-order)を参照) 。アクションの戻り値をawaitした値が、型付きの`run()`呼び出しの`result`になります。ただし、[`.result()`](#resultschema)で宣言されている場合はそちらが優先されます。後から`.action()`を呼び出すと、アクションとその結果の型の両方が置き換わります。
 
 `async function*`のアクションは[イベントをストリーミング](/ja/docs/guide/commands#stream-events)します。yieldされた各値は、選択された[レンダラーの`event`](/ja/docs/api/types#renderer)と呼び出し元の`onEvent`オプションにリアルタイムで渡されると同時に、実行結果の`events`に収集されます。`return`した値が結果になります。Crustがイベントを出力することはありません。Promiseを返すアクションはストリーミングを行いません。たとえば`async () => watch()`の場合、ジェネレーターそのものが結果となり、中身が消費されることはありません。ジェネレーターを転送するには`return yield* watch();`と記述してください。
 
@@ -266,6 +266,23 @@ const greet = new Crust("greet")
 アクションは、型付けされた `args` と `flags`、遅延評価される `ctx` バッグ、キャンセル用の `signal`、解決済みの `command` と `rootCommand` のスナップショット、`stdin`、そして `stdout` / `stderr` を受け取ります。アクションは `stdout` / `stderr` を使って出力します。`stdout(text)` は1行を書き込み、`stdout.write(chunk)` はテキストやバイトをそのまま書き込みます。また、`isTTY` と `columns` はストリームの状態を表します ([ターミナル I/O](/ja/docs/guide/terminal-io) を参照) 。`runCommand(context, path, input?, options?)` は、[`run()`](#runapp-path-input-options) と同じようにアプリ内の別のコマンドを実行します。この実行は新しい呼び出しとして扱われ、現在の呼び出しがキャンセルされると一緒にキャンセルされます。詳しくは [`CrustCommandContext`](/ja/docs/api/types#crustcommandcontexta-f-ctx) を参照してください。
 
 `signal` は `fetch`、タイマー、子プロセスに渡してください。いつ中断されるのか、また終了パスがどのように決まるのかについては、[キャンセル](/ja/docs/api/errors#cancellation) を参照してください。
+
+## `.print(printer)` [#printprinter]
+
+出力を直接書き込む場合は `.action()` 内で `stdout()` を使います。レンダラーが処理を引き継がない場合に返されたデータを表示するには、`.print()` を使います。
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), role: z.string().default("member") }))
+  .action(() => ({ id: 1 }))
+  .print(({ id, role }) => `${id}: ${role}`);
+```
+
+- `.print()` は `.action()` と、使用する場合は [`.result()`](#resultschema) の後に呼び出します。スキーマは省略可能です。この例では、出力関数はデフォルト値が適用された role を受け取り、`1: member` を書き出します。値をそのまま返すだけでは、たとえ文字列であっても自動的には出力されません。
+- 出力関数は最終結果 (`undefined` が返された場合はそれも含む) と `{ args, flags, stdout, rootCommand }` を受け取ります。文字列を返すと改行付きで書き出されます。あるいは `stdout(text)` や `stdout.write(chunk)` で書き出し、何も返さないこともできます。返された文字列は、明示的な書き込みの後に出力されます。診断メッセージは action 内で `stderr` を使って送信してください。
+- Crust は `postRun` の前に出力関数の完了を待ちます。エラーがスローされるか Promise が reject されると、その呼び出しは失敗します。ジェネレーターの場合、出力関数が受け取るのは個々のイベントではなく最終的な戻り値です。action が実行されなかった場合や検証に失敗した場合、出力関数は実行されません。
+- `result` メソッドを持つ [レンダラー](/ja/docs/api/types#renderer) は出力関数を**置き換えます**。たとえば [`--json`](/ja/docs/modules/extensions/json) はフォーマット処理を完全にスキップします。テキスト専用のレンダラーの場合も、出力関数の書き込みは引き続き横取りされます。パイプだけではフォーマットは変わりません。
+- [`run()`](#runapp-path-input-options) は同じ出力を `outcome.stdout` にキャプチャします。出力関数が `outcome.result` を置き換えることはありません。
 
 ## `.add(...definitions)` [#adddefinitions]
 
@@ -313,19 +330,21 @@ const app = new Crust("my-cli")
 - グループ化できるのはコマンド自身のフラグだけです。Context フラグと再帰的な Extension フラグは「Global options」の下に、ルート専用の Extension フラグ (`--version`) はルートの「Options」の下に表示されます。
 - ヘルプでの表示順については、[ヘルプでコマンドとフラグをグループ化する](/ja/docs/guide/commands#group-commands-and-flags-in-help)を参照してください。
 
-## `.snapshot()` [#snapshot]
+## `snapshot(app)` [#snapshotapp]
 
 ドキュメントジェネレーターやビルドジェネレーターなどのツール向けに、凍結された [`CommandSnapshot`](/ja/docs/api/types#commandsnapshot) で解決されます。保留中のコマンドレシピと Extension のコントリビューションをすべて実体化し、継承されたフラグ、Context の要求、ドキュメントセクションを含むツリー全体を検証します。この際、Command Action は呼び出されません。呼び出しを受け付ける前に、遅延された定義エラーを検出するのに使用できます。検証に失敗した場合は reject されます。
 
 ```ts
-const snapshot = await app.snapshot();
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
 ```
 
 `crust build` の実行中は、どのビルドフックにも、最初のフックが実行される前に取得されたスナップショットが渡されます。
 
 ## `run(app, path, input?, options?)` [#runapp-path-input-options]
 
-`crustjs` から `run` をインポートすると、型付きのパスと構造化された入力でコマンドを呼び出し、その出力をキャプチャできます。`.execute()` しか呼び出さないアプリには、このプログラム用ランナーは含まれません。
+`crustjs` から `run` をインポートすると、型付きのパスと構造化された入力でコマンドを呼び出し、その出力をキャプチャできます。`execute(app)` しか呼び出さないアプリには、このプログラム用ランナーは含まれません。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#run
@@ -361,9 +380,9 @@ const snapshot = await app.snapshot();
 
 `at()` はその場でパスを検証し、パスが見つからない場合は、`run()` が失敗したときと同じ詳細情報を含む `COMMAND_NOT_FOUND` をスローします。この検証によって保留中のコマンドが実体化され、遅延されていた定義エラーがスローされることもあります。エイリアスも指定でき、`handle.path` には呼び出し側が指定した表記がそのまま保持されます。`at(app, [])` とするとルートをバインドします。ハンドルは取得元のビルダーに属するため、完成したアプリケーションから取得してください。
 
-## `.execute(options?)` [#executeoptions]
+## `execute(app, options?)` [#executeapp-options]
 
-ターミナルとの境界処理を実行します。`process.argv.slice(2)`(または `options.argv`)を解析し、失敗をレンダリングして、終了コードで解決されます。[`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。
+ターミナルでアプリケーションを実行するには、`crustjs` から `execute` をインポートします。この関数は `process.argv.slice(2)`(または `options.argv`)を解析し、失敗をレンダリングして、終了コードで解決されます。[`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#execute
@@ -382,18 +401,18 @@ Ctrl-C(`SIGINT`)と `SIGTERM` は、`AbortError`(`cause: "SIGINT"` または `"S
 
 ### 呼び出し順序 [#invocation-order]
 
-`.execute()` と `run()` は同じ手順で処理を進めます。ルーティングまたはパースに失敗した場合、手順 4 から 12 はスキップされます。ただし `execute()` では、こうした失敗の場合でも、`onError` フックの後に Core がレンダラーを選択します ([`execute()` でのレンダリング](/ja/docs/api/errors#rendering-in-execute)を参照) 。
+`execute(app)` と `run()` は同じ手順で処理を進めます。ルーティングまたはパースに失敗した場合、手順 4 から 12 はスキップされます。ただし `execute()` では、こうした失敗の場合でも、`onError` フックの後に Core がレンダラーを選択します ([`execute()` でのレンダリング](/ja/docs/api/errors#rendering-in-execute)を参照) 。
 
 1. アプリケーションを準備します。Extensions、フラグ、セクションを適用し、保留中のコマンドは必要になるまで遅延させます。
 2. コマンドパスをルーティングし、必要に応じて保留中のコマンドを実体化します。
 3. argv をパースする (`execute()`) か、構造化入力をバインドします (`run()`) 。
 4. Extension の `setup` フックを登録順に実行し、続いてアクションと Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。
-5. Extension ハンドラーを持つフラグをユーザーが渡した場合は、選択されたハンドラーを実行し (eager ハンドラーが優先され、次に最初に指定されたフラグ) 、`handled` の結果で呼び出しを終了します。それ以外の場合で、ルーティングされたコマンドに Command Action がないときは、次のようになります。`noAction` フックまたはサブコマンドがあれば手順 7 と 8 を実行し (サブコマンドを持つコマンドで、`execute()` がそのパス以降に何も受け取らなかった場合はスキップ) 、その後 `noAction` を実行して `handled` として終了します。`noAction` フックがなければ `Missing command. Available: …` (`VALIDATION`) で失敗します。`noAction` を持たない、アクションのないリーフコマンドは手順 6 をスキップして手順 7 と 8 を実行し、`undefined` を [`.output()`](#outputschema) (存在する場合) で検証したうえで、`{ status: "completed", result }` で完了します。
+5. Extension ハンドラーを持つフラグをユーザーが渡した場合は、選択されたハンドラーを実行し (eager ハンドラーが優先され、次に最初に指定されたフラグ) 、`handled` の結果で呼び出しを終了します。それ以外の場合で、ルーティングされたコマンドに Command Action がないときは、次のようになります。`noAction` フックまたはサブコマンドがあれば手順 7 と 8 を実行し (サブコマンドを持つコマンドで、`execute()` がそのパス以降に何も受け取らなかった場合はスキップ) 、その後 `noAction` を実行して `handled` として終了します。`noAction` フックがなければ `Missing command. Available: …` (`VALIDATION`) で失敗します。`noAction` を持たない、アクションのないリーフコマンドは手順 6 をスキップして手順 7 と 8 を実行し、`undefined` を [`.result()`](#resultschema) (存在する場合) で検証したうえで、`{ status: "completed", result }` で完了します。
 6. Extension の `defaults` フックを登録順に実行し、実行時に省略された値のうちフックが提供したものをバインドします。次に `preRun` フックを登録順に実行し、続いて `preRun` フックが返した関数を実行します。これらは Command Action の前にのみ実行されます。
 7. 必須の値と位置引数の構造をチェックします。
 8. Standard Schema を適用し、検出された問題を集約します。
 9. Context は、最初に取得された時点で構築します。
-10. Command Action を実行し、検証を行う [`.output()`](#outputschema) スキーマがあればその結果を検証して、レンダラーに `result` があればそこへ渡します。非同期ジェネレーターのアクションは、まず `return` まで実行されます。Core は最初のイベントの前にレンダラーの `stream` を呼び出し、その後、yield された各イベントをレンダラーの `event`、続いて `options.onEvent` に渡してから処理を再開します。
+10. Command Action を実行し、検証を行う [`.result()`](#resultschema) スキーマがあればその結果を検証して、レンダラーの `result` に渡します。レンダラーに `result` がない場合は、設定されていればコマンドの[出力関数](#printprinter)に渡します。非同期ジェネレーターのアクションは、まず `return` まで実行されます。Core は最初のイベントの前にレンダラーの `stream` を呼び出し、その後、yield された各イベントをレンダラーの `event`、続いて `options.onEvent` に渡してから処理を再開します。
 11. Extension の `postRun` フックを、結果を渡して登録の逆順で実行します。
 12. Extension のセットアップで遅延されたものも含め、遅延されたクリーンアップを実行し、Context を登録の逆順で破棄します。
 
@@ -401,7 +420,7 @@ Ctrl-C(`SIGINT`)と `SIGTERM` は、`AbortError`(`cause: "SIGINT"` または `"S
 
 <Callout type="warn">
   `.action()` は動作を定義します。`run()`
-  はプログラムから呼び出すためのエントリーポイント、`.execute()` は
+  はプログラムから呼び出すためのエントリーポイント、`execute(app)` は
   ターミナルから呼び出すためのエントリーポイントです。コマンド定義はどちらも公開しません。
 </Callout>
 

@@ -164,7 +164,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
-- `{ method, url, headers, bodyKind, body, bound? }` を返し (`bodyKind` は `"json"`、`"bytes"`、`"none"` のいずれか) 、`.output()` を宣言するため、`--json` ではプレビューオブジェクトのみが出力されます。リクエストと同じプランから構築されます (`VALIDATION` エラーも同様に発生します) 。ただし、ボディファイルや stdin の読み込み、バインドされた値の解決、認証情報の取得は行いません。
+- `{ method, url, headers, bodyKind, body, bound? }` を返し (`bodyKind` は `"json"`、`"bytes"`、`"none"` のいずれか) 、人が読む形式の表示には `.print()` を使用します。`--json` ではプレビューオブジェクトのみが出力されます。リクエストと同じプランから構築されます (`VALIDATION` エラーも同様に発生します) 。ただし、ボディファイルや stdin の読み込み、バインドされた値の解決、認証情報の取得は行いません。
 - `.auth()`、Context のセットアップ、`.onConfirm()`、`bind`、ネットワーク呼び出しはスキップされます。バインドされた入力 (`bind` でバインドされた [`crustjs/config`](/ja/docs/modules/config) の設定を含む) は `{name}` プレースホルダーのまま残り、`bound` に一覧表示されます。`<redacted>` と表示されるのは `Authorization`、`Proxy-Authorization`、`Cookie` ヘッダーのみです。その他のヘッダー (`.auth()` のヘッダーと同じ名前のものも含む) 、クエリパラメーター、ボディフィールドは指定どおりに表示されます。
 - Extension のセットアップフック ([`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input` など) は、プレビュー中には実行されません。`/` パスのターゲットでは、`--body` はインラインでのみ指定できます。先頭の `@` (ファイル) や単独の `-` (stdin) は拒否されるため、MCP クライアントなどの呼び出し元がホストのファイルや stdin を読み取ることはできません。`--paginate` は最初のページのみをプレビューし、ページネーションが設定されていない場合は失敗します。
 - リクエストパスは `/` で始まるため、`my-cli api /preview` でもリクエスト先は `/preview` のままです。
@@ -178,7 +178,7 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 
 ### JSON 出力 [#json-output]
 
-[`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` を指定した場合に `api` はコマンドの結果として構造化された JSON を stdout に出力します。`api` は [`rendersResult(stdout)`](/ja/docs/api/types#rendersresultstdout) を確認するため、`result` を持つ [Renderer](/ja/docs/api/types#renderer) であればどれでも同じ動作になります (なお、別の Extension による `--json` フラグがあっても動作は変わりません) 。
+[`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` を指定した場合に `api` はコマンドの結果として構造化された JSON を stdout に出力します。`result` を持つ [Renderer](/ja/docs/api/types#renderer) であればどれでも同じ動作になります (なお、別の Extension による `--json` フラグがあっても動作は変わりません) 。
 
 ```sh
 $ my-cli api /users/42 --json
@@ -228,7 +228,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ### 出力 [#output]
 
-生成されるコマンドはすべて [`.output()`](/ja/docs/api/crust#outputschema) を宣言し、人が読みやすいよう整形した JSON またはテキストを出力したうえで、パース済みの結果を返します (そのため、`--json` を指定すると JSON のみが出力されます) 。
+生成されるコマンドはすべて [`.result()`](/ja/docs/api/crust#resultschema) を宣言し、人が読みやすいよう整形した JSON またはテキストを出力したうえで、パース済みの結果を返します (そのため、`--json` を指定すると JSON のみが出力されます) 。
 
 | レスポンス                             | 結果                                                                         |
 | -------------------------------------- | ---------------------------------------------------------------------------- |
@@ -257,7 +257,7 @@ URL、メソッド、`init` オブジェクトが同じまま繰り返された�
 
 - コマンドパスの重複：`group` または `name` を設定します (`.add()` コマンドで意図的に置き換える場合は `exclude: true` を設定します) 。
 - `--request-body` または `--paginate` とのフラグの衝突：`flagName` で名前を変更します (2つのパラメーターの仕様名が同じ場合は `bind` を使います) 。
-- コマンドエイリアスや Extension/Context のフラグ (`--yes` など) との衝突は、Core の `DEFINITION` エラーで失敗します (`await app.snapshot()` で確認できます) 。
+- コマンドエイリアスや Extension/Context のフラグ (`--yes` など) との衝突は、Core の `DEFINITION` エラーで失敗します (`await snapshot(app)` で確認できます) 。
 
 ## オーバーライド [#overrides]
 
@@ -290,7 +290,7 @@ URL、メソッド、`init` オブジェクトが同じまま繰り返された�
 
 ## テストで CLI のサーフェスを確認する [#the-clis-surface-in-a-test]
 
-テストで [`app.snapshot()`](/ja/docs/api/crust#snapshot) のスナップショットを取っておけば、固定した仕様が更新されるたびに CLI の変更点を確認できます。
+テストで [`snapshot(app)`](/ja/docs/api/crust#snapshotapp) を使えば、固定した仕様が更新されるたびに CLI の変更点を確認できます。
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

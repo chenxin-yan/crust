@@ -84,19 +84,7 @@ El `inputSchema` de cada herramienta y el análisis de sus argumentos provienen 
 
 ## Descubrimiento [#discovery]
 
-De forma predeterminada, `tools/list` devuelve todas las herramientas con sus esquemas. Una CLI con cientos de comandos, como una generada a partir de una especificación OpenAPI, llena con ellas el contexto del cliente antes de la primera llamada. Con `discovery: "progressive"`, `tools/list` devuelve en su lugar tres herramientas fijas que operan sobre esa misma lista de herramientas:
-
-| Herramienta        | Argumentos                                                                            | Resultado                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_tools`     | `query` (una tarea descrita con palabras), `limit?` (1–20, 5 de forma predeterminada) | `structuredContent` `{ "result": [{ name, description? }] }` (y el array JSON sin procesar con formato legible en el bloque de texto): las mejores coincidencias para `query`, sin esquemas  |
-| `get_tool_details` | `name`                                                                                | La herramienta tal como la listaría `tools/list` directamente: `name`, `description` si la tiene, `inputSchema`, y el `outputSchema` y las `annotations` que anuncie ese listado, si los hay |
-| `call_tool`        | `name`, `arguments?` (`{}` de forma predeterminada)                                   | El resultado de la propia herramienta, tal cual lo devolvería `tools/call`, con [progreso](#progress) para el token de la solicitud                                                          |
-
-<include lang="ts">../../../examples/modules/mcp.ts#discovery</include>
-
-Las tres herramientas son las mismas durante toda la vida del servidor; el protocolo no permite que un servidor añada herramientas como efecto secundario de otras solicitudes. `mcp: false`, `include` y las reglas anteriores siguen determinando qué herramientas existen, por lo que `search_tools` nunca encuentra un comando oculto, con `mcp: false` o de una Extension no incluida, y `call_tool` y `get_tool_details` responden a esos nombres con `InvalidParams`, igual que `tools/call`. Si falta `query` o `name`, si `limit` está fuera de rango o si `arguments` no es un objeto, también se devuelve `InvalidParams`. Ninguna de las tres herramientas anuncia un `outputSchema`.
-
-`search_tools` ordena las herramientas por relevancia comparando las palabras de `query` con la ruta de comando, el nombre, los alias y la descripción de cada herramienta, así como con los nombres y descripciones de sus argumentos y de sus flags visibles que no son de Extension.
+`tools/list` devuelve una herramienta por cada comando elegible, cada una con su propio nombre, schemas y anotaciones. Los clientes pueden buscar en el catálogo, cargar los schemas bajo demanda y aplicar reglas de aprobación a cada herramienta por separado. Para ejecutar una herramienta, usa `tools/call` con su nombre.
 
 ## Resultados [#results]
 
@@ -111,11 +99,11 @@ Sea cual sea el desenlace, si la salida de error estándar capturada no está va
 
 Los nombres de herramientas desconocidos son errores de protocolo (`InvalidParams`), que es también como se presentan los comandos ocultos y los que tienen `mcp: false`.
 
-### Esquema de salida [#output-schema]
+### Schema de salida [#output-schema]
 
-Si el esquema [`.output()`](/es/docs/api/crust#outputschema) de un comando se puede convertir a JSON Schema, el comando lo anuncia como el `outputSchema` de la herramienta, que coincide con la forma de `structuredContent`. Los esquemas de objeto (`type: "object"`) se anuncian tal cual, mientras que los esquemas que no son estrictamente de objeto (como `array` o `number`) se envuelven como `{ type: "object", properties: { result }, required: ["result"] }`. Los esquemas que pueden ser o no objetos, así como los esquemas que no son de objeto y no se pueden envolver de forma segura (como las autorreferencias en la raíz), omiten `outputSchema`.
+Si el schema [`.result()`](/es/docs/api/crust#resultschema) de un comando se puede convertir a JSON Schema, el comando lo anuncia como el `outputSchema` de la herramienta, que coincide con la forma de `structuredContent`. Los schemas de objeto (`type: "object"`) se anuncian tal cual, mientras que los schemas que no son estrictamente de objeto (como `array` o `number`) se envuelven como `{ type: "object", properties: { result }, required: ["result"] }`. Los schemas que pueden ser o no objetos, así como los schemas que no son de objeto y no se pueden envolver de forma segura (como las autorreferencias en la raíz), omiten `outputSchema`.
 
-MCP exige que una herramienta con `outputSchema` devuelva `structuredContent`. Cuando la llamada a una de estas herramientas termina sin `structuredContent` (un resultado `handled` o un resultado que no es JSON), se establece `isError` y se antepone un bloque de contenido de texto independiente que indica que falta el resultado JSON, antes de cualquier bloque capturado de stdout/stderr. Un resultado que ya establece `isError`, como uno con un código de salida distinto de cero, se devuelve sin cambios.
+MCP exige que una herramienta con `outputSchema` devuelva `structuredContent`. Cuando la llamada a una de estas herramientas termina sin `structuredContent` (un resultado `handled` o un resultado que no es JSON), se establece `isError` y se antepone un bloque de contenido de texto independiente que indica que falta el resultado JSON, antes de cualquier bloque capturado de salida estándar/stderr. Un resultado que ya establece `isError`, como uno con un código de salida distinto de cero, se devuelve sin cambios.
 
 ## Progreso [#progress]
 
@@ -131,7 +119,7 @@ Sin token, no se envía ninguna notificación. En ambos casos, el resultado de l
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-Para servir fuera de una CLI, `serveStdio(app, options?)` sirve a través de stdio hasta que el cliente se desconecta, mientras que `createMcpServer(app, options?)` devuelve el `Server` del SDK para conectarlo a un transporte personalizado (por ejemplo, en pruebas; si se conecta directamente, habla MCP 2025-11-25 y versiones anteriores). Ambos aceptan `include` y `discovery`, y se rechazan si la lista de herramientas no es válida.
+Para servir fuera de una CLI, `serveStdio(app, options?)` sirve a través de stdio hasta que el cliente se desconecta, mientras que `createMcpServer(app, options?)` devuelve el `Server` del SDK para conectarlo a un transporte personalizado (por ejemplo, en pruebas; si se conecta directamente, habla MCP 2025-11-25 y versiones anteriores). Ambos aceptan `include` y se rechazan si la lista de herramientas no es válida.
 
 - El servidor usa el nombre y la `version` del comando raíz (o `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
 - Cada llamada a una herramienta ejecuta `run(app, path, input, { signal })` con captura de salida aislada y reenvía los eventos del generador como [progreso](#progress) cuando hay un token de progreso.
@@ -139,15 +127,13 @@ Para servir fuera de una CLI, `serveStdio(app, options?)` sirve a través de std
 - `toolResultFromOutcome(outcome)` realiza la conversión descrita en [Resultados](#results), pero sin la comprobación de `outputSchema`.
 
 <Callout type="warn">
-  A través de stdio, las tramas del protocolo ocupan el stdout del proceso. La salida escrita
-  mediante el `stdout` / `stderr` de la invocación se captura por llamada, pero las llamadas
+  A través de stdio, las tramas del protocolo ocupan la salida estándar del proceso. La salida
+  escrita mediante el `stdout` / `stderr` de la invocación se captura por llamada, pero las llamadas
   directas a `console.log` o `process.stdout.write` corrompen el flujo del protocolo. Evítalas en el
   código que se ejecuta bajo `mcp`, o escribe en stderr.
 </Callout>
 
 Las tramas del protocolo también llegan por el stdin del proceso, que una llamada a herramienta nunca lee: un comando se ejecuta como herramienta con un `stdin` vacío, igual que con [`run()`](/es/docs/api/crust#runapp-path-input-options). Un valor `-` que lee todo el stdin, como `--body -` de [`crustjs/openapi`](/es/docs/modules/openapi), no recibe ninguna entrada.
-
-<auto-type-table path="../../../../../packages/mcp/src/server.ts" name="McpServerOptions" />
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
 
@@ -155,7 +141,7 @@ Las tramas del protocolo también llegan por el stdin del proceso, que una llama
 
 <include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
 
-El manifiesto puro, pensado para pruebas o herramientas que distribuyen definiciones de herramientas sin servidor. Pasa `await app.snapshot()`, que marca los comandos y flags de las Extensions, para que `include` pueda nombrar comandos de Extensions y las entradas de las herramientas omitan los flags de Extensions. Cada entrada incluye, cuando corresponde, el `name`, `description`, `inputSchema`, `outputSchema` y `annotations` de la herramienta, además del `path` canónico para `run()`.
+El manifiesto puro, pensado para pruebas o herramientas que distribuyen definiciones de herramientas sin servidor. Pasa `await snapshot(app)`, que marca los comandos y flags de las Extensions, para que `include` pueda nombrar comandos de Extensions y las entradas de las herramientas omitan los flags de Extensions. Cada entrada incluye, cuando corresponde, el `name`, `description`, `inputSchema`, `outputSchema` y `annotations` de la herramienta, además del `path` canónico para `run()`.
 
 <auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
 

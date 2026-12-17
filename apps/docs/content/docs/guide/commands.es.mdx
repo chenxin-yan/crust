@@ -5,7 +5,7 @@ description: Define los comandos en un solo archivo o divídelos en módulos.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Crea una CLI con `new Crust(name)`, define qué hace con `.action()` y llama a `.execute()` para ejecutarla.
+Define una aplicación con `new Crust(name)` y `.action()`. Pasa la definición a `execute(app)` para ejecutarla en la terminal.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -61,7 +61,7 @@ src/
 └── cli.ts
 ```
 
-Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo con `.add()`. Deja la configuración compartida de la app en `app.ts` y la única llamada a `.execute()` en `cli.ts`.
+Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo con `.add()`. Deja la configuración compartida de la app en `app.ts` y la única llamada a `execute(app)` en `cli.ts`.
 
 <Steps>
   <Step>
@@ -95,7 +95,7 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    Añade tus comandos antes de llamar a `.execute()`.
+    `.add()` devuelve una nueva definición. Pasa esa definición a `execute()` para que la CLI incluya los comandos añadidos.
 
     ```sh
     $ my-cli greet Ada
@@ -181,7 +181,7 @@ Exit codes:
 
 ## Ejecutar comandos desde código [#run-commands-from-code]
 
-`.execute()` es el punto de entrada para la terminal: analiza argv, muestra los errores y establece el código de salida. Desde un script, un servidor o una prueba, importa `run` desde `crustjs` y pásale la app, una ruta tipada y una entrada estructurada.
+`execute(app)` es el punto de entrada para la terminal: analiza argv, muestra los errores y establece el código de salida. Desde un script, un servidor o una prueba, importa `run` desde `crustjs` y pásale la app, una ruta tipada y una entrada estructurada.
 
 <include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
   ../../../examples/guide/commands-split-files/script.ts
@@ -189,7 +189,7 @@ Exit codes:
 
 `run()` se resuelve en un resultado que incluye la salida capturada en `stdout` y `stderr`, además de `status` (`"completed"`, `"handled"` o `"failed"`). Comprueba `outcome.status` para gestionar los fallos (como en el ejemplo anterior) o para acotar el tipo antes de leer `outcome.result`.
 
-A diferencia de `.execute()`, nunca muestra errores ni establece `process.exitCode`. Los flags que no aparecen en la entrada toman el valor de sus variables `env` en `process.env`, igual que en la línea de comandos. En una prueba, puedes aislar una llamada de la shell del llamador con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Consulta la [referencia de `run()`](/es/docs/api/crust#runapp-path-input-options) para conocer las reglas de entrada y [Pruebas](/es/docs/guide/testing) para saber más sobre las pruebas.
+A diferencia de `execute(app)`, nunca muestra errores ni establece `process.exitCode`. Los flags que no aparecen en la entrada toman el valor de sus variables `env` en `process.env`, igual que en la línea de comandos. En una prueba, puedes aislar una llamada de la shell del llamador con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Consulta la [referencia de `run()`](/es/docs/api/crust#runapp-path-input-options) para conocer las reglas de entrada y [Pruebas](/es/docs/guide/testing) para saber más sobre las pruebas.
 
 ## Eventos de stream [#stream-events]
 
@@ -199,7 +199,7 @@ Para informar del progreso a los programas mientras se ejecuta un comando, escri
   ../../../examples/guide/commands-stream.ts
 </include>
 
-Los eventos están pensados para los programas: Crust nunca los imprime. Un usuario de terminal solo ve el `stdout(text)` y el `stderr(text)` de la acción.
+Los eventos están pensados para los programas: Crust nunca los imprime. Usa `stdout(text)` o `stderr(text)` para los mensajes en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final.
 
 - **Entrega y resultado:** cada evento se envía en tiempo real al `event` del [renderer](/es/docs/guide/extensions#renderers) seleccionado y después a `options.onEvent`, y la ejecución se detiene en cada `yield` hasta que ambos terminan. `run()` recopila todos los eventos emitidos en `outcome.events` (tipados a partir de los yields), incluso si el comando falla a mitad del stream.
 - **Cancelación y errores:** abortar `signal` (o que el `stream` del renderer, el `event` del renderer u `onEvent` lancen una excepción) cierra el generador (ejecutando sus bloques `finally`) y hace que la invocación falle. Pasa `signal` al trabajo que se realiza entre yields para detenerlo antes. Consulta [límites de propagación](/es/docs/api/errors#propagation-boundaries) y [`Renderer`](/es/docs/api/types#renderer) para ver los detalles sobre la limpieza y el encapsulamiento de errores.

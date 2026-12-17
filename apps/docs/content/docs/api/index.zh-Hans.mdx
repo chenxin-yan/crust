@@ -9,7 +9,9 @@ description: crustjs 受支持的公共 API 参考。
 
 | 导出                                                                                              | 描述                                                                                                     |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/zh-Hans/docs/api/crust)                                                                | 不可变、可链式调用的命令构建器与调用边界                                                                 |
+| [`Crust`](/zh-Hans/docs/api/crust)                                                                | 构建不可变的应用定义                                                                                     |
+| [`execute(app, options?)`](/zh-Hans/docs/api/crust#executeapp-options)                            | 使用 argv 运行 CLI，渲染错误，并设置进程退出码                                                           |
+| [`snapshot(app)`](/zh-Hans/docs/api/crust#snapshotapp)                                            | 在不运行 action 的情况下检查完整的命令树                                                                 |
 | [`run(app, path, input?, options?)`](/zh-Hans/docs/api/crust#runapp-path-input-options)           | 使用类型化输入调用命令，并捕获其结果                                                                     |
 | [`at(app, path)`](/zh-Hans/docs/api/crust#atapp-path)                                             | 绑定命令路径，以便通过 `handle.run()` 重复调用                                                           |
 | [`runCommand(context, path, input?, options?)`](/zh-Hans/docs/api/types#command-action-context)   | 在 action 中调用另一个命令                                                                               |
@@ -22,11 +24,10 @@ description: crustjs 受支持的公共 API 参考。
 | [`defineExtension<MetaKeys>(id)`](/zh-Hans/docs/guide/extensions#required-root-metadata)          | 开始定义一个需要根元数据键的扩展                                                                         |
 | [`defineFlag(definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                      | 定义一个可复用的 flag，并保留其字面量定义                                                                |
 | [`defineArg(name, definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                 | 定义一个具名位置参数                                                                                     |
-| [`declareOutput<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareoutputtjsonschema)               | 声明命令的 `.output()` 类型 (以及可选的 JSON Schema) ，不进行运行时校验                                  |
+| [`declareResult<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareresulttjsonschema)               | 声明命令的 `.result()` 类型 (以及可选的 JSON Schema) ，不进行运行时校验                                  |
 | [`CrustError`](/zh-Hans/docs/api/errors)                                                          | 带有稳定错误码和类型化详情的结构化框架错误                                                               |
 | [`unknownCommand(command, name)`](/zh-Hans/docs/api/errors#unknowncommandcommand-name)            | 当某个词不对应任何子命令时 Crust 抛出的 `COMMAND_NOT_FOUND` 错误，供 action 用来拒绝该词                 |
 | [`errorDetails`](/zh-Hans/docs/api/errors#errordetails)                                           | `Error` 向 Renderer (如 `json()`) 提供结构化详情时所用的键                                               |
-| [`rendersResult(stdout)`](/zh-Hans/docs/api/types#rendersresultstdout)                            | 判断本次调用所选的 Renderer 是否会渲染 action 的结果，适用于返回数据而非直接打印的 action                |
 | [`artifactPath(path)`](/zh-Hans/docs/api/crust#artifactpathpath)                                  | 运行时产物或 `crust.include` 目录的绝对路径                                                              |
 | `contextSources`                                                                                  | `ContextBag` 上的 Symbol 键，列出构建它所用的各个 Context；是供 `@crustjs/effect` 等集成使用的适配器钩子 |
 

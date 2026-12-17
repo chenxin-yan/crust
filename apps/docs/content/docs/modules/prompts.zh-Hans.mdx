@@ -28,7 +28,7 @@ TypeScript 是可选的 peer 依赖。
 
 <include lang="ts">../../../examples/modules/prompts.ts#io</include>
 
-每个提示都可以接受可选的第二个参数 `TerminalIO`，其中包含可选的 `input`、`output` 和 `signal`。解析顺序依次为：显式传入的 IO、环境中由 `withTerminalIO()` 提供的 IO，最后是 `process.stdin` 和 `process.stderr`。在 Crust 命令内部，环境中的 `signal` 就是本次调用的信号，因此 `SIGTERM`、Ctrl-C 或已中止的 `execute({ signal })` 都会自动取消正在等待的提示。
+每个提示都可以接受可选的第二个参数 `TerminalIO`，其中包含可选的 `input`、`output` 和 `signal`。解析顺序依次为：显式传入的 IO、环境中由 `withTerminalIO()` 提供的 IO，最后是 `process.stdin` 和 `process.stderr`。在 Crust 命令内部，环境中的 `signal` 就是本次调用的信号，因此 `SIGTERM`、Ctrl-C 或已中止的 `execute(app, { signal })` 都会自动取消正在等待的提示。
 
 环境中的 `withTerminalIO()` 作用域与 `@crustjs/progress` 共享。
 

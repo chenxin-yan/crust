@@ -5,7 +5,7 @@ description: 为每个命令添加帮助信息输出。
 
 ## 用法 [#usage]
 
-使用 `help()` 来提供 `--help` 和 `-h`。如果还想添加 `help [command...]`，请改用 `helpWithCommand()`：`my-cli help db migrate` 的输出与 `my-cli db migrate --help` 相同。两者接受相同的选项，并共用同一个扩展 id，因此只需注册其中一个。
+使用 `help()` 来提供 `--help` 和 `-h`。如果还想添加 `help [command...]`，请从 `crustjs/extensions` 导入 `helpCommand`，并传入 `help({ command: helpCommand })`。这样，`my-cli help db migrate` 的输出就会与 `my-cli db migrate --help` 相同。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../../examples/modules/extensions/help.ts
@@ -77,7 +77,7 @@ my-cli db - Manage the database
 - 当输出提供了宽度信息时，描述会按该宽度自动换行；如果标签旁剩余不足 16 列，描述会改为显示在标签下方。
 - 帮助输出会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和各区块正文中的样式。
 
-## 章节使用方 [#section-consumer]
+## 分区使用方 [#section-consumer]
 
 ```ts
 const documentedApp = new Crust("my-cli", {
@@ -85,12 +85,15 @@ const documentedApp = new Crust("my-cli", {
 });
 ```
 
-在某个章节的 `only` 或 `except` 列表中传入 `help` 或 `helpWithCommand`，即可让帮助输出包含或排除该章节。参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)。
+在某个分区的 `only` 或 `except` 列表中传入 `help`，即可让帮助输出包含或排除该分区。参见[分区使用方](/zh-Hans/docs/guide/extensions#section-consumers)。
 
 ## `renderHelp` [#renderhelp]
 
 ```ts
-const text = await renderHelp(await app.snapshot());
+import { snapshot } from "crustjs";
+import { renderHelp } from "crustjs/extensions";
+
+const text = await renderHelp(await snapshot(app));
 // => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
 ```
 

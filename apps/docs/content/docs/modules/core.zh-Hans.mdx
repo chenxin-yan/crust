@@ -58,11 +58,12 @@ Context 可以自带其初始化所需的 flag。这些 flag 会由以下命令�
 编写和运行命令时，请使用包根路径。如需构建集成来检查命令 (通过 Command Snapshots、文档树、[章节过滤](/zh-Hans/docs/guide/extensions#section-consumers)与格式化) ，或复用 Core 的转换规则，请使用 `crustjs/tooling`。它与官方工具同步更新。
 
 ```ts
+import { snapshot } from "crustjs";
 import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
 
-const snapshot = await app.snapshot();
-const documentation = buildCommandDocumentation(snapshot);
-const visible = visibleSectionsFor(snapshot, "acme:web-docs");
+const root = await snapshot(app);
+const documentation = buildCommandDocumentation(root);
+const visible = visibleSectionsFor(root, "acme:web-docs");
 ```
 
 每个文档条目都通过 `snapshot` 暴露其底层的 Command Snapshot；对于 `multiple` 和 `count` 类型的 flag，每个已记录的 flag 都会设置 `repeatable: true`。如果只需要某个命令的子命令名称和元数据，而不必构建完整的子命令文档，请使用 `listedChildren()`。
@@ -86,7 +87,7 @@ const visible = visibleSectionsFor(snapshot, "acme:web-docs");
 | `commandInputFields()` / `CommandInputFields`                                      | 列出命令的参数名称和 `url` 字段，供上述拆分使用         |
 | `standardJsonSchema()`                                                             | 将 Standard Schema 的输入或输出类型转换为 JSON Schema   |
 
-读取扩展的 [build hook](/zh-Hans/docs/modules/crust#extension-artifacts) 生成的文件时，请传入原始 action 上下文调用 `builtEntryName(context)`。它识别的是：在经过验证、且其 hook 写入了文件的 Bun runtime 包中，第一个调用 `.execute()` 的应用，而不是打包产物中所有同名的应用。请确保该入口及其定义在构建和启动之间保持不变。源码运行、Node 目标、二进制文件、使用了打包器插件或 `--no-validate` 的构建，以及其他应用，均返回 `undefined`。
+读取扩展的 [构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts) 生成的文件时，请传入原始 action 上下文调用 `builtEntryName(context)`。它识别的是：在经过验证、且其钩子写入了文件的 Bun 运行时包中，第一个传给 `execute()` 的应用，而不是打包产物中所有同名的应用。请确保该入口及其定义在构建和启动之间保持不变。源码运行、Node 目标、二进制文件、使用了打包器插件或 `--no-validate` 的构建，以及其他应用，均返回 `undefined`。
 
 完整的导出列表请参阅 [tooling 入口点](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts)。
 

@@ -63,11 +63,13 @@ $ my-cli checkout release
 ## API [#api]
 
 ```ts
-const snapshot = await app.snapshot();
-const bash = await renderBashCompletion(snapshot);
-const zsh = await renderZshCompletion(snapshot);
-const fish = await renderFishCompletion(snapshot);
-const powershell = await renderPowerShellCompletion(snapshot);
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
 ```
 
 <auto-type-table
@@ -79,7 +81,7 @@ const powershell = await renderPowerShellCompletion(snapshot);
 
 - **バージョンは必須です。** スクリプトには、`version` オプションまたはルートのメタデータから取得したバージョンが埋め込まれます。文字列の `version` オプションがない場合、ルートが [`version()`](/ja/docs/modules/extensions/version) などで `version` を宣言していない限り、`.extend(completion())` は型エラーになります。どちらも指定していない型なしの呼び出し元では、スクリプトのレンダリング時に `DEFINITION` エラーが発生します。
 - **`<shell>`** には `bash`、`zsh`、`fish`、`powershell` のいずれかを指定できます。それ以外の値は無効な値としてエラーになります。
-- **`command`** は、追加されるコマンドの名前と、スクリプトヘッダー内の再生成ヒントに表示される名前を変更します。スタンドアロンのレンダラーでは常に `completion` という名前になります。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルを渡してください。`string` 型の `command` を指定すると、コマンドツリーは型チェックされません。
+- **`commandName`** は、追加されるコマンドの名前と、スクリプトヘッダー内の再生成ヒントに表示される名前を変更します。スタンドアロンのレンダラーでは常に `completion` という名前になります。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルを渡してください。`string` 型の `commandName` を指定すると、コマンドツリーは型チェックされません。
 - **実行ファイル名。** すべてのスクリプトはルートコマンド名を補完対象とします。[`crust build` では、この名前がインストールされるコマンドと一致している必要がある](/ja/docs/modules/crust#commands-and-entries-bin)ため、そこに記載されたコマンド名のルールに従ってください。
 
 ## 値の候補 [#value-candidates]
@@ -128,7 +130,7 @@ my-cli.ps1
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-ビルドフックはこれら4つのファイルを生成します。バンドラープラグインを使用しない検証済みの Bun ランタイムパッケージでは、`completion <shell>` は同梱のスクリプトを読み込み、`--output-dir` は4つすべてをコピーします。スクリプトが見つからない場合は再生成されます。その他のターゲットや別個のアプリでは、その場で生成されます。Node やプラグインでは、Bun のスナップショットとは異なるコマンド定義が解決される可能性があるためです。最初に `.execute()` を呼び出すアプリとその定義は、ビルドから起動まで変更しないでください。実行時にそのアプリを選択する場合は、`--no-validate` を使用してその場で生成してください (この場合、定義のチェックとビルドフックもスキップされます) 。非表示の `__complete` コマンドは、常に呼び出し時点の動的な値をその場で解決します。
+ビルドフックはこれら4つのファイルを生成します。バンドラープラグインを使用しない検証済みの Bun ランタイムパッケージでは、`completion <shell>` は同梱のスクリプトを読み込み、`--output-dir` は4つすべてをコピーします。スクリプトが見つからない場合は再生成されます。その他のターゲットや別個のアプリでは、その場で生成されます。Node やプラグインでは、Bun のスナップショットとは異なるコマンド定義が解決される可能性があるためです。最初に `execute()` に渡すアプリとその定義は、ビルドから起動まで変更しないでください。実行時にそのアプリを選択する場合は、`--no-validate` を使用してその場で生成してください (この場合、定義のチェックとビルドフックもスキップされます) 。非表示の `__complete` コマンドは、常に呼び出し時点の動的な値をその場で解決します。
 
 ### 保存済みファイルと自動読み込み [#saved-files-and-autoload]
 

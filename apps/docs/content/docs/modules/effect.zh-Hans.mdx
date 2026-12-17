@@ -33,7 +33,7 @@ npm install @crustjs/effect effect@4
 | 基于 Layer 的 Context         | `.provide(db())`、`.use(db)`、`ctx.db` | `yield* Db`：服务会自动注入                        |
 | 程序内的普通 Context          | `defineContext("config").setup(…)`     | `yield* service(config)`                           |
 | 程序中会抛出异常的 Crust 代码 | 提示、`CrustError`、`AbortError`       | `tryCrust(() => …)`：转为带标签的失败或中断        |
-| Effect schema                 | `.output(…)`、`schema: …`              | `standardSchema(S)`：校验与 JSON Schema            |
+| Effect schema                 | `.result(…)`、`schema: …`              | `standardSchema(S)`：校验与 JSON Schema            |
 
 ### 错误结果 [#error-outcomes]
 
@@ -108,11 +108,11 @@ npm install @crustjs/effect effect@4
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` 会为 Effect schema 同时附加 Standard Schema 校验和 Standard JSON Schema 元数据，以便用于 [`.output()`](/zh-Hans/docs/api/crust#outputschema) 或参数/flag 的 [`schema`](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。请最后调用它 (之后再调用 `.annotate()` 会丢失这些接口) 。
+`standardSchema(schema, options?)` 会为 Effect schema 同时附加 Standard Schema 校验和 Standard JSON Schema 元数据，以便用于 [`.result()`](/zh-Hans/docs/api/crust#resultschema) 或参数/flag 的 [`schema`](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。请最后调用它 (之后再调用 `.annotate()` 会丢失这些接口) 。
 
-- 校验会将原始输入 (或 `.output()` 的 `Encoded` 类型) 解码为 schema 的 `Type`。若 schema 解码时需要依赖服务，则会产生编译错误。
-- 单独使用 `Schema.toStandardSchemaV1(S)` 只做校验，不发布 JSON Schema；单独使用 `Schema.toStandardJSONSchemaV1(S)` 只发布 `.output()` 的 JSON Schema，不做运行时校验 (且要求是不含转换的恒等 schema) 。
-- 对于 `.output()`，请确保 `Type` 为纯 JSON 数据 (例如使用 `Schema.Finite` 而非 `Schema.Number`) ，因为 `--json` 和 MCP 会拒绝非 JSON 值。
+- 校验会将原始输入 (或 `.result()` 的 `Encoded` 类型) 解码为 schema 的 `Type`。若 schema 解码时需要依赖服务，则会产生编译错误。
+- 单独使用 `Schema.toStandardSchemaV1(S)` 只做校验，不发布 JSON Schema；单独使用 `Schema.toStandardJSONSchemaV1(S)` 只发布 `.result()` 的 JSON Schema，不做运行时校验 (且要求是不含转换的恒等 schema) 。
+- 对于 `.result()`，请确保 `Type` 为纯 JSON 数据 (例如使用 `Schema.Finite` 而非 `Schema.Number`) ，因为 `--json` 和 MCP 会拒绝非 JSON 值。
 - 带有 `identifier` 注解的 schema 会发布根级 `$ref`，MCP 会将其从 `outputSchema` 中省略，而输入 schema 也会因此回退为 token 类型。
 
 ## 带标签的错误 [#tagged-errors]

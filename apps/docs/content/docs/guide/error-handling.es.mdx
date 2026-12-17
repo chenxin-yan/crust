@@ -144,10 +144,10 @@ Deja los efectos secundarios para después de los prompts; así, al cancelar no 
 - La limpieza se ejecuta igualmente. Si falla, se imprime el error y el código de salida sigue siendo 130.
 - `SIGTERM`, que envían `docker stop`, Kubernetes, `timeout` y la cancelación de CI, cancela de la misma manera y sale con 143.
 - Cuando el lector de stdout desaparece (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con 141. Otros fallos de escritura en stdout lanzan un error y salen con 1; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en stdout nunca lanzan errores, así que no se da ninguno de los dos casos.
-- `signal.reason.cause` indica qué canceló la ejecución: `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute({ signal })`, se conserva su motivo.
+- `signal.reason.cause` indica qué canceló la ejecución: `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute(app, { signal })`, se conserva su motivo.
 - Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve con 130 o 143 en cuanto termina la limpieza, aunque la acción haya ignorado `signal`. El código posterior a `execute()` se sigue ejecutando; llama a `process.exit(code)` después de `execute()` si necesitas salir con un código de estado en lugar de con la señal.
 
-Consulta [`execute()`](/es/docs/api/crust#executeoptions) para obtener más información sobre las señales del llamador y las señales repetidas.
+Consulta [`execute()`](/es/docs/api/crust#executeapp-options) para obtener más información sobre las señales del llamador y las señales repetidas.
 
 ## Gestionar errores en el código [#handle-errors-in-code]
 
@@ -161,7 +161,7 @@ Para verificar los mensajes mostrados y los códigos de salida, usa [`captureExe
 
 ## Errores del framework [#framework-errors]
 
-Crust notifica sus propios fallos como [`CrustError`](/es/docs/api/errors): comandos desconocidos, errores de sintaxis en argv, conversión y validación de argumentos y flags, resultados que no superan [`.output()`](/es/docs/guide/values-and-validation#command-results), variables de [`crustjs/env`](/es/docs/modules/env) ausentes o no válidas, y errores en las definiciones de comandos o Extensions. Cada uno incluye un [`code`](/es/docs/api/errors#codes), como `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`.
+Crust notifica sus propios fallos como [`CrustError`](/es/docs/api/errors): comandos desconocidos, errores de sintaxis en argv, conversión y validación de argumentos y flags, resultados que no superan [`.result()`](/es/docs/guide/values-and-validation#command-results), variables de [`crustjs/env`](/es/docs/modules/env) ausentes o no válidas, y errores en las definiciones de comandos o Extensions. Cada uno incluye un [`code`](/es/docs/api/errors#codes), como `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`.
 
 - Decide en función del código, no del texto del mensaje: tras comprobar `error instanceof CrustError`, `error.is("VALIDATION")` también acota el tipo de `details`, como los problemas del esquema y sus rutas `flags.<name>`.
 - `toJSON()` devuelve `{ code, message, details }` (`details` es `undefined` cuando no existe y `JSON.stringify()` lo omite).

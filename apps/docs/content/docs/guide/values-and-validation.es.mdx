@@ -126,7 +126,7 @@ Los errores de conversión y de `parse` usan el código `PARSE`, y los errores d
 
 ## Resultados de los comandos [#command-results]
 
-Un comando puede declarar qué devuelve su acción con `.output(schema)`, usando las mismas bibliotecas de Standard Schema. Normalmente se declara antes de `.action()` (si se llama después, el tipo de retorno de la acción se sigue comprobando):
+Un comando puede declarar qué devuelve su acción con `.result(schema)`, usando las mismas bibliotecas de Standard Schema. Esto comprueba los datos sin imprimirlos. Para mostrarlos, añade [`.print()`](/es/docs/api/crust#printprinter) después de `.action()`. Normalmente se declara antes de `.action()` (si se llama después, el tipo de retorno de la acción se sigue comprobando):
 
 <include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
   ../../../examples/guide/types-output.ts
@@ -137,4 +137,4 @@ Un comando puede declarar qué devuelve su acción con `.output(schema)`, usando
 - **Resultados rechazados:** fallan con el código `OUTPUT`: `execute()` termina con `1` y `run()` devuelve un resultado fallido. Se trata de un error del comando, no de la entrada del usuario.
 - **Herramientas:** la instantánea del comando incluye la salida como JSON Schema en `outputSchema` cuando el esquema puede generarlo. Zod 4.2+ y ArkType 2.1.28+ pueden hacerlo; Valibot necesita `toStandardJsonSchema()` de `@valibot/to-json-schema`, y un esquema de Effect necesita [`standardSchema()`](/es/docs/modules/effect#schemas) de `@crustjs/effect`.
 
-Para tipar el resultado en tiempo de compilación (y, opcionalmente, publicar un JSON Schema) sin validarlo en tiempo de ejecución, pasa [`declareOutput<T>()`](/es/docs/api/crust#declareoutputtjsonschema) a `.output()`. Sin `.output()`, los resultados ni se validan ni se describen. Consulta [`.output()`](/es/docs/api/crust#outputschema).
+Para tipar el resultado en tiempo de compilación (y, opcionalmente, publicar un JSON Schema) sin validarlo en tiempo de ejecución, pasa [`declareResult<T>()`](/es/docs/api/crust#declareresulttjsonschema) a `.result()`. Sin `.result()`, los resultados ni se validan ni se describen. Consulta [`.result()`](/es/docs/api/crust#resultschema).

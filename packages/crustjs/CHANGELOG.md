@@ -1,5 +1,25 @@
 # crustjs
 
+## 0.11.0
+
+### Minor Changes
+
+- [#987](https://github.com/chenxin-yan/crust/pull/987) [`71ac790`](https://github.com/chenxin-yan/crust/commit/71ac79022744e6385a43bd97acb93cd86ff227aa) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `Crust` methods now only build an application definition. Import `execute` and `snapshot` from `crustjs` where needed. Replace `await app.execute(options)` with `await execute(app, options)` and `await app.snapshot()` with `await snapshot(app)`. `run(app, ...)` and `at(app, ...)` are unchanged.
+  
+  Pass a Crust application to `captureExecute`, `runInteractive`, and `writeSkills` rather than an object with an `execute` or `snapshot` method. Replace the `ExecutableApp` type from `crustjs/testing` with `AnyCrust` from `crustjs`. Upgrade `@crustjs/mcp` alongside `crustjs`.
+
+- [#985](https://github.com/chenxin-yan/crust/pull/985) [`047e70f`](https://github.com/chenxin-yan/crust/commit/047e70f90c2fe899fe530c0e944fce40f556155f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Opt into the built-in Help and Config commands by passing the imported command to the base factory. Replace `helpWithCommand()` with `help({ command: helpCommand })` from `crustjs/extensions`, and `defineConfigWithCommand(options)` with `defineConfig({ ...options, command: configCommand })` from `crustjs/config`. Use `help` in section filters. Omit the contribution to leave its implementation out of your bundle.
+  
+  To rename the command from `completion`, `schema`, `search`, `skills` or `telemetry`, change `command` to `commandName`. For example, use `search({ commandName: "find" })`. Standalone completion renderers ignore `commandName` on shared options and always suggest `completion` in script headers.
+  
+  Call `skills()` without an empty options object. The factory types `SkillOptions` and `SkillExtension` are now `SkillsOptions` and `SkillsExtension`.
+
+- [#986](https://github.com/chenxin-yan/crust/pull/986) [`6d9b961`](https://github.com/chenxin-yan/crust/commit/6d9b9613caf93b40a84158c30720d54166275a6e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Replace `.output(schema)` with `.result(schema)` and `declareOutput<T>()` with `declareResult<T>()`. A result contract validates or describes data without controlling how it prints.
+  
+  Replace `rendersResult(stdout)` checks with `.print()` after the action. For example, `.action(() => getUsers()).print((users) => table(users))` builds the table only when no Renderer handles the result. Return text from the printer, or write to its `stdout` directly. Returning data from an action alone still prints nothing.
+  
+  Under `--json`, the JSON Renderer skips `.print()` and forwards explicit action and Context stdout writes to stderr immediately, even for commands with a result schema. Move human views into `.print()` to avoid duplicate output. Update `@crustjs/mcp` alongside `crustjs` for the new result contract.
+
 ## 0.10.0
 
 ### Minor Changes

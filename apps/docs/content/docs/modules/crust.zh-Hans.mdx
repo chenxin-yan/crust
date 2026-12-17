@@ -281,7 +281,7 @@ Node.js 目标沿用 Node.js 官方的发布名称。跨平台构建时，会下
 }
 ```
 
-## 扩展产物 [#extension-artifacts]
+## 扩展构建产物 [#extension-artifacts]
 
 ```text
 .crust/artifacts/
@@ -290,11 +290,11 @@ Node.js 目标沿用 Node.js 官方的发布名称。跨平台构建时，会下
 └── completions/
 ```
 
-已注册的扩展 (例如 [`man()`](/zh-Hans/docs/modules/man)、[`skills({})`](/zh-Hans/docs/modules/skills) 和 [`completion()`](/zh-Hans/docs/modules/completion)) 会提供构建钩子。`crust build` 在准备每个入口时运行这些钩子，写入它们返回的文件，并将每个顶层目录复制到 `.crust/root/` 以及每个平台包的 `bin/` 中。CLI 可通过 [`artifactPath(name)`](/zh-Hans/docs/api/crust#artifactpathpath) 读回这些文件。
+已注册的扩展 (例如 [`man()`](/zh-Hans/docs/modules/man)、[`skills()`](/zh-Hans/docs/modules/skills) 和 [`completion()`](/zh-Hans/docs/modules/completion)) 会提供构建钩子。`crust build` 在准备每个入口时运行这些钩子，写入它们返回的文件，并将每个顶层目录复制到 `.crust/root/` 以及每个平台包的 `bin/` 中。CLI 可通过 [`artifactPath(name)`](/zh-Hans/docs/api/crust#artifactpathpath) 读回这些文件。
 
 - 对于每个 `bin` 入口，`Generated` 只列出实际写入了文件的扩展。`--json` 报告和 `.crust/manifest.json` 中的 `build` 字段会记录每个钩子返回的路径，空列表也会记录。零散的顶层文件会被记录，但不会复制到包中。
 - 存在多个 `bin` 入口时，同名目录会合并，因此 `man/greet.1` 和 `man/admin.1` 可以共存；如果两个入口在同一路径写入了字节完全相同的文件，则只保留一份，这样多个 bin 就能共享数据，例如同一个 API 的数据。如果两个入口在同一路径写入了内容不同的文件，构建会失败，并在报错中指明这两个命令；冲突检测不区分大小写。
 - 请同时升级 `crustjs`、`@crustjs/cli` 和提供构建钩子的扩展。如果报告来自不兼容的 Core，准备阶段会失败，并给出升级指引。
-- `--no-validate` 会跳过所有构建钩子，因此不会暂存任何产物目录，清单中也不会有 `build` 字段。
+- `--no-validate` 会跳过所有构建钩子，因此不会暂存任何构建产物目录，清单中也不会有 `build` 字段。
 
 入口模块在准备阶段运行，且不在沙箱中执行；它们写入其他位置的文件不会出现在报告中。

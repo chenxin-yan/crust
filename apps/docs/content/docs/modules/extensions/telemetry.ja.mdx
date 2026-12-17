@@ -43,7 +43,7 @@ $ acme telemetry --json
 {"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
 ```
 
-`enable` と `disable` は設定を保存し、変数がその設定を上書きしている場合は、今回の実行で実際に適用される内容を報告します。メッセージには変数名だけが示され、その値は表示されません。3つのコマンドはいずれも [`.output()`](/ja/docs/api/crust#outputschema) スキーマを宣言して状態を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は実行結果の `result` としてそれを受け取ります。また `json()` を使うと、`--json` は JSON のみを出力します。
+`enable` と `disable` は設定を保存し、変数がその設定を上書きしている場合は、今回の実行で実際に適用される内容を報告します。メッセージには変数名だけが示され、その値は表示されません。3つのコマンドはいずれも [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して状態を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は実行結果の `result` としてそれを受け取ります。また `json()` を使うと、`--json` は JSON のみを出力します。
 
 | フィールド  | 値                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -56,7 +56,7 @@ $ acme telemetry --json
 
 このコマンド自体が記録されることはありません。引数なし、または `status`、`enable`、`disable` を付けた呼び出しも、それらの `--help` も、それらの失敗も、どの設定であってもイベントを送信しないため、状態の確認やオプトアウトが記録されることはありません。
 
-コマンド名は `command` で指定します。すべてのメッセージには、設定したとおりの名前が表示されます。
+コマンド名は `commandName` で指定します。すべてのメッセージには、設定したとおりの名前が表示されます。
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 

@@ -27,7 +27,7 @@ description: CrustError 错误码、结构化详情及错误边界行为。
 | `VALIDATION`        | 必填值、互斥组、`requires` 或 Standard Schema 校验失败                                        |
 | `COMMAND_NOT_FOUND` | 根据[路由规则](/zh-Hans/docs/guide/commands#unknown-commands)判定为未知命令                   |
 | `ENV`               | [`crustjs/env`](/zh-Hans/docs/modules/env) 变量缺失或无效                                     |
-| `OUTPUT`            | Command Action 的结果未通过其 [`.output()`](/zh-Hans/docs/api/crust#outputschema) schema 校验 |
+| `OUTPUT`            | Command Action 的结果未通过其 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 校验 |
 
 使用 `execute()` 时，如果某个词不对应任何子命令，且父命令有声明了参数的 Command Action，该词会被视为参数；否则父命令会报告 `COMMAND_NOT_FOUND`。带类型的 `run()` 遇到任何未知路径段时都会返回 `COMMAND_NOT_FOUND`。
 
@@ -137,18 +137,18 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 <auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
 
-`.output()` schema 针对单个结果报告的所有问题，都会汇总为一个 `OUTPUT` 错误。问题路径是相对于该结果而言的，例如 `items[0].id`；若问题出在结果本身，路径则为 `""`。出现 `OUTPUT` 错误说明命令本身有 bug，而非输入有误。
+`.result()` schema 针对单个结果报告的所有问题，都会汇总为一个 `OUTPUT` 错误。问题路径是相对于该结果而言的，例如 `items[0].id`；若问题出在结果本身，路径则为 `""`。出现 `OUTPUT` 错误说明命令本身有 bug，而非输入有误。
 
 ## 传播边界 [#propagation-boundaries]
 
-| 失败                                                                                                                             | `run()`                                   | `execute()`                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 构建器的即时检查 (直接输入、同级名称/别名)                                                                                       | 在调用构建器时抛出                        | 在调用构建器时抛出                                                                                                           |
-| 延迟的 recipe、继承 flag 或 Context 需求检查                                                                                     | 遇到时返回 `failed` 结果                  | 遇到时渲染；退出码 `1`                                                                                                       |
-| 准备阶段                                                                                                                         | `failed` 结果；不运行任何钩子             | 直接渲染；退出码 `1`                                                                                                         |
-| 路由、argv 语法、类型化的 `run()` 输入绑定                                                                                       | `failed` 结果；不运行任何钩子             | 通过 `onError` 渲染；退出码 `2`                                                                                              |
-| 操作之前的 Extension 钩子 (包括 `bindInput`、`bindText` 和 `defaults` 值) 、校验、Context 设置、Command Action、`.output()` 校验 | 在 `postRun` 钩子运行后返回 `failed` 结果 | 通过 `onError` 渲染；退出码 `1` (`PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误为 `2`，或使用该错误的非零整数 `exitCode`) |
-| 取消 (`AbortError`，即使随后清理失败)                                                                                            | `failed` 结果                             | 先交给 `onError` 处理，否则仅渲染清理失败；退出码 `130` (`SIGTERM` 后为 `143`，stdout 关闭后为 `141`)                        |
+| 失败                                                                                                                                            | `run()`                                   | `execute()`                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 构建器的即时检查 (直接输入、同级名称/别名)                                                                                                      | 在调用构建器时抛出                        | 在调用构建器时抛出                                                                                                           |
+| 延迟的 recipe、继承 flag 或 Context 需求检查                                                                                                    | 遇到时返回 `failed` 结果                  | 遇到时渲染；退出码 `1`                                                                                                       |
+| 准备阶段                                                                                                                                        | `failed` 结果；不运行任何钩子             | 直接渲染；退出码 `1`                                                                                                         |
+| 路由、argv 语法、类型化的 `run()` 输入绑定                                                                                                      | `failed` 结果；不运行任何钩子             | 通过 `onError` 渲染；退出码 `2`                                                                                              |
+| action 之前的 Extension 钩子 (包括 `bindInput`、`bindText` 和 `defaults` 值) 、校验、Context 设置、Command Action、`.result()` 校验、`.print()` | 在 `postRun` 钩子运行后返回 `failed` 结果 | 通过 `onError` 渲染；退出码 `1` (`PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误为 `2`，或使用该错误的非零整数 `exitCode`) |
+| 取消 (`AbortError`，即使随后清理失败)                                                                                                           | `failed` 结果                             | 先交给 `onError` 处理，否则仅渲染清理失败；退出码 `130` (`SIGTERM` 后为 `143`，stdout 关闭后为 `141`)                        |
 
 各项定义检查的运行时机，请参阅[定义检查](/zh-Hans/docs/api/crust#definition-checks)。
 
@@ -176,7 +176,7 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 `onError` 的运行时机：
 
-- Extension `setup`、flag 处理器、`noAction`、`defaults` 和 `preRun` 失败，以及校验、Context 设置、action 和 `.output()` 失败：在 `postRun` 之前、Context 仍处于活动状态时运行。
+- Extension `setup`、flag 处理器、`noAction`、`defaults` 和 `preRun` 失败，以及校验、Context 设置、action、`.result()` 和 `.print()` 失败：在 `postRun` 之前、Context 仍处于活动状态时运行。
 - `postRun` 和释放失败：在清理之后、Context 拉取被拒绝时运行。
 - 路由和 argv 语法失败：此时没有 Context，`args` 为空，`flags` 中仅包含命令行给出且值可成功转换的 flag，其来源为 `argv`；不应用任何环境变量值或默认值。格式错误的 token 不产生任何值，flag 解析在 `--` 或第一个透传词处结束。`command` 为路由到的命令；若遇到未知命令，则为路由最后匹配到的命令。
 
@@ -186,7 +186,7 @@ argv 语法失败包括：未知 flag、缺少选项值、给布尔或计数 fla
 
 任何 `name` 为 `"AbortError"` 的 `Error` (包括 `DOMException`) 都视为取消。
 
-每次调用都带有一个 `signal`，由 Context 设置、Extension 钩子和 Command Action 共享。当调用方中止 `execute({ signal })` 或 `run(app, path, input, { signal })` 时，该信号会中止；在 `execute()` 期间，首次按下 Ctrl-C、收到 `SIGTERM`，或 stdout 的读取方退出时 (`app | head -1`) ，它也会中止。若由信号或 stdout 关闭触发，中止原因的 `cause` 会标明来源：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。取消是协作式的：工作结束后，`postRun` 钩子和 Context 释放仍会执行，而忽略该信号的工作会拖延清理。在 Ctrl-C 或 `SIGTERM` 之后，无论工作结果如何，`execute()` 都会解析为 `130` / `143`，并在事件循环清空后，以该信号结束进程 (参见 [`execute()`](/zh-Hans/docs/api/crust#executeoptions)) 。
+每次调用都带有一个 `signal`，由 Context 设置、Extension 钩子和 Command Action 共享。当调用方中止 `execute(app, { signal })` 或 `run(app, path, input, { signal })` 时，该信号会中止；在 `execute()` 期间，首次按下 Ctrl-C、收到 `SIGTERM`，或 stdout 的读取方退出时 (`app | head -1`) ，它也会中止。若由信号或 stdout 关闭触发，中止原因的 `cause` 会标明来源：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。取消是协作式的：工作结束后，`postRun` 钩子和 Context 释放仍会执行，而忽略该信号的工作会拖延清理。在 Ctrl-C 或 `SIGTERM` 之后，无论工作结果如何，`execute()` 都会解析为 `130` / `143`，并在事件循环清空后，以该信号结束进程 (参见 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)) 。
 
 当工作抛出信号的中止原因时 (`signal.throwIfAborted()` 就是如此) ，由该错误决定退出路径。Ctrl-C 和不带参数的 `controller.abort()` 会提供 `AbortError`，以 `130` 静默退出 (`SIGTERM` 以 `143` 退出，stdout 关闭则以 `141` 退出) ；自定义原因 (如 `TimeoutError`) 会被渲染输出，并以 `1` 退出。[`@crustjs/effect`](/zh-Hans/docs/modules/effect) 无论原因如何，都会将中断转换为 `AbortError`。
 

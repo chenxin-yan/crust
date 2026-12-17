@@ -40,7 +40,7 @@ Ambas funciones mantienen intactas las secuencias de escape y los grafemas. Los 
 
 ## Devolver datos desde un comando [#returning-data-from-a-command]
 
-Con Crust, comprueba [`rendersResult(stdout)`](/es/docs/api/types#rendersresultstdout) antes de aplicar el formato. La [extensión JSON](/es/docs/modules/extensions/json) recibe las filas originales con `--json`, sin necesidad de construir una tabla:
+Devuelve las filas desde la acción y construye la tabla en [`.print()`](/es/docs/api/crust#printprinter). La [extensión JSON](/es/docs/modules/extensions/json) recibe las filas originales con `--json`, sin necesidad de construir una tabla:
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 

@@ -5,7 +5,7 @@ description: 可以在单个文件中定义命令，也可以将其拆分为多�
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-用 `new Crust(name)` 创建 CLI，用 `.action()` 定义它的功能，再调用 `.execute()` 运行它。
+用 `new Crust(name)` 和 `.action()` 定义应用，再把该定义传给 `execute(app)`，即可在终端中运行。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -60,7 +60,7 @@ src/
 └── cli.ts
 ```
 
-使用 `defineCommand()` 将子命令拆分到单独的文件中，再通过 `.add()` 挂载。共享的应用设置放在 `app.ts` 中，唯一一次 `.execute()` 调用则放在 `cli.ts` 中。
+使用 `defineCommand()` 将子命令拆分到单独的文件中，再通过 `.add()` 挂载。共享的应用设置放在 `app.ts` 中，唯一一次 `execute(app)` 调用则放在 `cli.ts` 中。
 
 <Steps>
   <Step>
@@ -94,7 +94,7 @@ src/
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    先添加命令，再调用 `.execute()`。
+    `.add()` 会返回一个新的定义。将这个新定义传给 `execute()`，CLI 才会包含添加的命令。
 
     ```sh
     $ my-cli greet Ada
@@ -180,7 +180,7 @@ Exit codes:
 
 ## 在代码中运行命令 [#run-commands-from-code]
 
-`.execute()` 是终端入口：它会解析 argv、渲染错误并设置退出码。如果要在脚本、服务器或测试中运行命令，请从 `crustjs` 导入 `run`，并传入应用、类型化的路径和结构化输入。
+`execute(app)` 是终端入口：它会解析 argv、渲染错误并设置退出码。如果要在脚本、服务器或测试中运行命令，请从 `crustjs` 导入 `run`，并传入应用、类型化的路径和结构化输入。
 
 <include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
   ../../../examples/guide/commands-split-files/script.ts
@@ -188,7 +188,7 @@ Exit codes:
 
 `run()` 会解析为一个结果对象，其中包含捕获到的 `stdout` 和 `stderr`，以及 `status` (`"completed"`、`"handled"` 或 `"failed"`) 。可以检查 `outcome.status` 来处理失败情况 (如上例所示) ，或在读取 `outcome.result` 之前先收窄类型。
 
-与 `.execute()` 不同，它不会渲染错误，也不会设置 `process.exitCode`。输入中未提供的 flag 会回退到 `process.env` 中对应的 `env` 变量，这与命令行中的行为一致；在测试中，可以使用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 将调用与调用方的 shell 环境隔离开。输入规则请参阅 [`run()` 参考](/zh-Hans/docs/api/crust#runapp-path-input-options)，测试相关内容请参阅[测试](/zh-Hans/docs/guide/testing)。
+与 `execute(app)` 不同，它不会渲染错误，也不会设置 `process.exitCode`。输入中未提供的 flag 会回退到 `process.env` 中对应的 `env` 变量，这与命令行中的行为一致；在测试中，可以使用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 将调用与调用方的 shell 环境隔离开。输入规则请参阅 [`run()` 参考](/zh-Hans/docs/api/crust#runapp-path-input-options)，测试相关内容请参阅[测试](/zh-Hans/docs/guide/testing)。
 
 ## 流式事件 [#stream-events]
 
@@ -198,7 +198,7 @@ Exit codes:
   ../../../examples/guide/commands-stream.ts
 </include>
 
-事件是给程序用的：Crust 从不打印它们。终端用户只能看到 action 的 `stdout(text)` 和 `stderr(text)` 输出。
+事件是给程序用的：Crust 从不打印它们。实时消息请使用 `stdout(text)` 或 `stderr(text)` 输出，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。
 
 - **投递与结果：** 每个事件会实时发送给所选[渲染器](/zh-Hans/docs/guide/extensions#renderers)的 `event`，再发送给 `options.onEvent`，并在每个 `yield` 处暂停，直到两者都处理完毕。`run()` 会把所有 yield 出的事件收集到 `outcome.events` 中 (类型根据 yield 推断) ，即使命令在流式输出中途失败也不例外。
 - **取消与错误：** 中止 `signal`，或者渲染器的 `stream`、渲染器的 `event` 或 `onEvent` 抛出异常，都会关闭生成器 (并执行其 `finally` 块) ，导致本次调用失败。若希望更快停止，可将 `signal` 传给两次 yield 之间执行的工作。有关清理和错误包装的详细信息，请参阅[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)和 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
