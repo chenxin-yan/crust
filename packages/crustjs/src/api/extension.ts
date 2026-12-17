@@ -1,6 +1,10 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
+import type {
+	AnyCommandDefinition,
+	CrustCommandContext,
+	RootCommandMeta,
+} from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
@@ -476,6 +480,23 @@ export interface ExtensionHooks<
 		| ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<(() => Awaitable<void>) | void>)
 		| undefined;
 	/**
+	 * Sees the validated result of an action that ran (including `undefined`), in `.extend()`
+	 * order, before presentation. Narrow the result; returning a printer never replaces it.
+	 * The first hook to call `ctx.exitCode(n)` sets the default (last call within that hook wins).
+	 * An explicit action code, even zero, wins. Set the code in the hook, not in its printer.
+	 *
+	 * Only the first returned printer runs, and only without a Renderer's `result` or a command
+	 * `.print()`. A hook or printer that throws fails the invocation.
+	 */
+	readonly onResult?:
+		| ((
+				result: unknown,
+				ctx: ExtensionContext<F, Deps, MetaKeys> & {
+					readonly exitCode: CrustCommandContext["exitCode"];
+				},
+		  ) => Awaitable<(() => Awaitable<void>) | void>)
+		| undefined;
+	/**
 	 * Runs after the invocation settles, in reverse `.extend()` order. This is the
 	 * `finally` slot for cleanup and post-run side effects. A `completed` outcome
 	 * carries the command's result as `result`: the awaited `.result()` schema output
@@ -852,7 +873,7 @@ type ExtensionHook<
  * Immutable fluent Extension authoring handle returned by {@link defineExtension}.
  * Every method returns a new handle. Collection methods (`use`, `provide`,
  * `flags`, `add`) append; lifecycle setters (`setup`, `renderer`, `defaults`, `preRun`, `noAction`,
- * `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
+ * `onResult`, `postRun`, `onError`, `sections`, `build`, and `handle` per flag) replace the previous callback.
  * Callbacks are typed by the declarations made before them.
  */
 export interface ExtensionBuilder<
@@ -955,6 +976,10 @@ export interface ExtensionBuilder<
 	noAction(
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	/** See {@link ExtensionHooks.onResult}. */
+	onResult(
+		hook: ExtensionHook<"onResult", Use, OF, MetaKeys>,
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(
 		hook: ExtensionHook<"postRun", Use, OF, MetaKeys>,
@@ -1012,6 +1037,7 @@ interface ErasedExtensionBuilder {
 		options?: ExtensionHandleOptions,
 	): ErasedExtensionBuilder;
 	noAction(noAction: ExtensionHooks["noAction"]): ErasedExtensionBuilder;
+	onResult(onResult: ExtensionHooks["onResult"]): ErasedExtensionBuilder;
 	postRun(postRun: ExtensionHooks["postRun"]): ErasedExtensionBuilder;
 	onError(onError: ExtensionHooks["onError"]): ErasedExtensionBuilder;
 	sections(sections: ExtensionData["sections"]): ErasedExtensionBuilder;
@@ -1161,6 +1187,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		},
 		noAction: (noAction: ExtensionHooks["noAction"]) =>
 			next({ hooks: { ...state.hooks, noAction } }),
+		onResult: (onResult: ExtensionHooks["onResult"]) =>
+			next({ hooks: { ...state.hooks, onResult } }),
 		postRun: (postRun: ExtensionHooks["postRun"]) => next({ hooks: { ...state.hooks, postRun } }),
 		onError: (onError: ExtensionHooks["onError"]) => next({ hooks: { ...state.hooks, onError } }),
 		sections: (sections: ExtensionData["sections"]) => next({ sections }),

@@ -16,6 +16,7 @@ Create a stable, unique ID with `defineExtension("acme:policy")` from `crustjs`.
 
 - Apply invocation settings in `setup` and register restoration with `defer`. Use `handle` for a flag that takes over, like help. Use `defaults` with `bindDefaults` for stored values that must lose to explicit and environment input.
 - Gate actions in `preRun`. It sees pre-validation values and runs for Extension commands too. Exempt the intended routes, such as login itself. Return a callback for interaction that should wait until all checks pass. Bind raw text with `bindText` or structured input with `bindInput` instead of mutating flags.
+- For a shared result policy, narrow the validated `unknown` in `.onResult((result, ctx) => …)`. Call `ctx.exitCode(n)` there, not in the fallback printer you return. The first status and first printer win independently; an explicit action code overrides the status, and a result renderer or command `.print()` replaces the printer.
 - Observe outcomes in `postRun`, in reverse Extension order. In `onError` enrich the failure and let the selected renderer print it. Return a printer only to replace the line. A renderer's error handler takes precedence.
 
 Keep each Extension independent of other Extensions' flags. Share services through Contexts. Only one Extension can install a renderer; Extension writers bypass it. Verify normal, handled and failed invocations, including argv errors with and without machine output. Use terminal capture for `onError`: typed `run` does not invoke it.

@@ -49,6 +49,7 @@ export interface ExtensionPlan {
 	readonly setup: ReadonlyArray<WithHook<"setup">>;
 	readonly defaults: ReadonlyArray<WithHook<"defaults">>;
 	readonly preRun: ReadonlyArray<WithHook<"preRun">>;
+	readonly onResult: ReadonlyArray<WithHook<"onResult">>;
 	readonly postRun: ReadonlyArray<WithHook<"postRun">>;
 	readonly onError: ReadonlyArray<WithHook<"onError">>;
 	readonly hookContexts: ExtensionData["use"];
@@ -142,6 +143,7 @@ export const applyExtensions: ExtensionRuntime = (
 	const setup = [];
 	const defaults = [];
 	const preRun = [];
+	const onResult = [];
 	const postRun = [];
 	const onError = [];
 	let noAction: ExtensionPlan["noAction"];
@@ -164,6 +166,9 @@ export const applyExtensions: ExtensionRuntime = (
 		}
 		if (hasHook(extension, "preRun")) {
 			preRun.push(extension);
+		}
+		if (hasHook(extension, "onResult")) {
+			onResult.push(extension);
 		}
 		if (hasHook(extension, "postRun")) {
 			postRun.push(extension);
@@ -234,6 +239,7 @@ export const applyExtensions: ExtensionRuntime = (
 			setup,
 			defaults,
 			preRun,
+			onResult,
 			postRun: postRun.toReversed(),
 			onError,
 			hookContexts,
