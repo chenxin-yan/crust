@@ -2,7 +2,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import type { ParsedFlagValue } from "../types.ts";
+import type { ExtensionInput, ParsedFlagValue, ValueSource } from "../index.ts";
 import { defineExtension } from "./extension.ts";
 import type { InferExtensionFlags } from "./extension.ts";
 
@@ -31,13 +31,13 @@ type _optionalTrue = Expect<
 	Equal<InferExtensionFlags<{ port: Port & { recursive?: true } }>["port"], number | undefined>
 >;
 type _false = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive: false } }>["port"], ParsedFlagValue>
+	Equal<InferExtensionFlags<{ port: Port & { recursive: false } }>["port"], number | undefined>
 >;
 type _boolean = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive: boolean } }>["port"], ParsedFlagValue>
+	Equal<InferExtensionFlags<{ port: Port & { recursive: boolean } }>["port"], number | undefined>
 >;
 type _optionalScope = Expect<
-	Equal<InferExtensionFlags<{ port: Port & { recursive?: boolean } }>["port"], ParsedFlagValue>
+	Equal<InferExtensionFlags<{ port: Port & { recursive?: boolean } }>["port"], number | undefined>
 >;
 
 type Strict = {
@@ -90,7 +90,7 @@ function _contextual(
 	defineExtension("optional")
 		.flags(optional)
 		.preRun(({ flags }) => {
-			// @ts-expect-error An absent definition lets a peer own this name with another value type.
+			// @ts-expect-error An optional definition does not establish a fixed flag type.
 			flags.port?.toFixed();
 		})
 		.postRun(({ flags }) => {
@@ -109,17 +109,32 @@ function _contextual(
 		});
 	defineExtension("scope")
 		.flags({ port: { type: "number", default: 123, recursive } })
-		.preRun(({ flags }) => {
-			// @ts-expect-error A child can reuse a non-recursive flag's name for an unrelated string.
+		.preRun(({ flags, input }) => {
+			type _input = Expect<Equal<typeof input, ExtensionInput>>;
+			type _source = Expect<Equal<typeof input.sources.flags.port, ValueSource | undefined>>;
 			flags.port?.toFixed();
-			if (typeof flags.port === "number") {
-				flags.port.toFixed();
-			}
+			// @ts-expect-error A non-recursive flag can be absent on children.
+			const _value: number = flags.port;
+			// @ts-expect-error Command input can contain a child's unrelated flag.
+			input.flags.port?.toFixed();
+		});
+	defineExtension("root-only")
+		.flags({ port: { type: "number", recursive: false } })
+		.handle("port", ({ flags }) => {
+			flags.port?.toFixed();
+		})
+		.onResult((_, ctx) => {
+			ctx.flags.port?.toFixed();
+			// @ts-expect-error Positionals live on the command-wide input, not the hook.
+			const _args = ctx.args;
+			// @ts-expect-error Sources describe the command-wide input.
+			const _sources = ctx.sources;
+			return undefined;
 		});
 	defineExtension("collection")
 		.flags(openFlags)
 		.preRun(({ flags }) => {
-			// @ts-expect-error A dynamic record permits other extensions to supply another value type.
+			// @ts-expect-error A dynamic flag record has no statically known keys.
 			const _value: number | undefined = flags.port;
 		});
 	defineExtension("multiple")

@@ -92,7 +92,7 @@ export const jsonInput: ExtensionFactory<[], NoKeys, [], typeof inputFlags> = /*
 					throw new CrustError("PARSE", `--input: ${reason}`).withCause(error);
 				}
 				// Drop keys argv gave before conversion, so an invalid overridden value never fails.
-				const { args, flags } = context.sources;
+				const { args, flags } = context.input.sources;
 				const given = new Set(
 					[
 						...Object.entries(args),

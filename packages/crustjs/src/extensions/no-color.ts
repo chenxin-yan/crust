@@ -99,7 +99,7 @@ export const noColor: ExtensionFactory<[], NoKeys, [], typeof colorFlags> = /* @
 				const flagValue = context.flags.color;
 				if (
 					setUp.has(context) ||
-					context.sources.flags.color !== "argv" ||
+					context.input.sources.flags.color !== "argv" ||
 					(flagValue !== true && flagValue !== false)
 				) {
 					return;

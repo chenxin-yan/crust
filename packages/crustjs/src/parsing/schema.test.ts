@@ -10,7 +10,6 @@ type StandardInput = Parameters<StandardSchema["~standard"]["validate"]>[0];
 import { defineExtension } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
 import { CrustError } from "../errors.ts";
-import type { CommandValues } from "../types.ts";
 
 /** Minimal hand-rolled Standard Schema (no vendor dependency). */
 function schema<Input, Output>(
@@ -272,8 +271,7 @@ describe("schema interaction with Extensions", () => {
 		let actionSaw: unknown;
 
 		const probe = defineExtension("probe").preRun((ctx) => {
-			const parsed: CommandValues = ctx.flags;
-			preRunSaw = parsed.port;
+			preRunSaw = ctx.input.flags.port;
 		});
 
 		const app = new Crust("cli")

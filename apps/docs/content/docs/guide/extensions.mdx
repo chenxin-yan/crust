@@ -62,6 +62,21 @@ Builder methods other than `.factory()` return new frozen Extensions (no build s
 
 Extension flags are recursive by default: `--preview` above is available on every command and enters the `flags` type of commands added after `.extend()`. Set `recursive: false` for a root-only flag. Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
 
+In an Extension hook, `flags` follows **declarations, not names**. A root-only flag stays absent on a child even if the child declares a flag with the same name and type. Read `input.flags` instead when you want the selected command's value:
+
+<include lang="ts" meta='title="ports.ts"'>
+  ../../../examples/guide/extensions-input.ts
+</include>
+
+```sh
+$ tool --port 3000
+server: 3000
+$ tool serial --port 4
+serial: 4
+```
+
+Both ports are numbers, but only the root invocation configures the server. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
+
 An Extension can also install top-level commands, which work like `.add()` commands (including typed `run()` paths):
 
 <include lang="ts" meta='title="cli.ts"'>
@@ -91,9 +106,9 @@ declare module "crustjs" {
 
 export const hints = defineExtension("acme:hints")
   .owns({ flags: { hint: true } })
-  .preRun(({ command, sources, stderr }) => {
+  .preRun(({ command, input, stderr }) => {
     for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
+      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
     }
   })
   .factory((extension) => extension);
@@ -189,7 +204,14 @@ Use `postRun` instead to observe outcomes even when another Extension handles th
 
 ### Hook context
 
-Besides `args`, `flags`, `command`, `rootCommand`, and I/O (except in `onResult`), a hook's `ctx` provides `ctx.sources` (reporting `"argv"`, `"run"`, `"env"`, `"bound"`, or `"default"` per key) and helpers (`commandPathOf`, `parseCommandArgv`) for inspecting other commands. See [`ExtensionContext`](/docs/api/types#extensioncontext) and [`ValueSource`](/docs/api/types#valuesource).
+Use `ctx.flags` for this Extension's flags and those of the Contexts it uses. To inspect the whole invocation, use [`ctx.input`](/docs/api/types#extensioninput):
+
+- `ctx.input.args` and `ctx.input.flags` are the selected command's bound values, before schema transforms. Narrow them before use.
+- `ctx.input.sources` reports [where each value came from](/docs/api/types#valuesource), including values supplied by other Extensions.
+
+When migrating hooks, move `ctx.args` and `ctx.sources` under `ctx.input`. Change `ctx.flags` to `ctx.input.flags` only for command-wide reads. Command Actions and Context setups keep their existing interfaces.
+
+See [`ExtensionContext`](/docs/api/types#extensioncontext) for command snapshots, I/O, and helpers for inspecting other commands.
 
 ### Bind values
 
@@ -199,11 +221,11 @@ Import `bindInput` or `bindText` from `crustjs` and pass the hook context. From 
 import { bindText, defineExtension } from "crustjs";
 
 defineExtension("acme:port").preRun((ctx) => {
-  if (ctx.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
+  if (ctx.input.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
 });
 ```
 
-Explicit argv values always win; bound values replace `env` and defaults, report `"bound"` in `ctx.sources`, and never trigger a flag handler. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion rules.
+Explicit argv values always win; bound values replace `env` and defaults, report `"bound"` in `ctx.input.sources`, and never trigger a flag handler. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion rules.
 
 ### Supply stored values
 

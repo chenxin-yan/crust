@@ -1,11 +1,11 @@
 import { isSignalIgnored } from "@crustjs/utils/signals";
 import { withAmbientTerminalIO, withProcessTerminalSignal } from "@crustjs/utils/terminal";
 
-import type { ExtensionSetupContext } from "../api/extension.ts";
 import type { CaughtError } from "../errors.ts";
 import type { ExecuteOptions } from "../types.ts";
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
+import type { HookContexts } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
 	failureExitCode,
@@ -185,10 +185,10 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 		});
 		// The Extensions render a failure when the application has any, else Core's default does.
 		const { plan, rootNode } = prepared;
-		const renderFailure = (error: CaughtError, context?: () => ExtensionSetupContext) =>
+		const renderFailure = (error: CaughtError, context?: HookContexts) =>
 			plan?.renderFailure(plan, error, argv, rootNode, output, signal, context) ??
 			renderCoreFailure(error, output);
-		let extensionContext: (() => ExtensionSetupContext) | undefined;
+		let extensionContext: HookContexts | undefined;
 		let rendered: { error: CaughtError; exitCode: number } | undefined;
 		let exitCode = 0;
 		try {

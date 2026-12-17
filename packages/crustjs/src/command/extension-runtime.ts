@@ -17,7 +17,7 @@ import type { AddedChild, ChildEntry, CommandNode, ExtensionRegistration } from 
 
 /** A flag handler with the Extension that registered it. */
 export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
-	readonly by: string;
+	readonly owner: ExtensionData;
 	/** A `recursive: false` flag; a child may own an unrelated flag with the same name. */
 	readonly rootOnly: boolean;
 	/** Only a boolean can be negated; `false` or `[]` is a supplied value of any other type. */
@@ -40,12 +40,8 @@ function hasHook<K extends keyof Hooks>(
 /** Prepared once per application, with each hook list in invocation order. */
 export interface ExtensionPlan {
 	readonly handlers: ReadonlyMap<string, BoundHandler>;
-	readonly noAction:
-		| { readonly by: string; readonly run: NonNullable<Hooks["noAction"]> }
-		| undefined;
-	readonly renderer:
-		| { readonly by: string; readonly select: NonNullable<Hooks["renderer"]> }
-		| undefined;
+	readonly noAction: WithHook<"noAction"> | undefined;
+	readonly renderer: WithHook<"renderer"> | undefined;
 	readonly setup: ReadonlyArray<WithHook<"setup">>;
 	readonly defaults: ReadonlyArray<WithHook<"defaults">>;
 	readonly preRun: ReadonlyArray<WithHook<"preRun">>;
@@ -153,7 +149,7 @@ export const applyExtensions: ExtensionRuntime = (
 			const def = extension.flags[flag];
 			handlers.set(flag, {
 				...handler,
-				by: extension.id,
+				owner: extension,
 				rootOnly: def?.recursive === false,
 				boolean: def?.type === "boolean",
 			});
@@ -176,29 +172,29 @@ export const applyExtensions: ExtensionRuntime = (
 		if (hasHook(extension, "onError")) {
 			onError.push(extension);
 		}
-		if (extension.hooks.renderer) {
+		if (hasHook(extension, "renderer")) {
 			// Two renderers could only be ranked by `.extend()` order.
 			if (typeof __CRUST_BUILT__ === "undefined" && renderer) {
 				throw new CrustError(
 					"DEFINITION",
-					`Extensions "${renderer.by}" and "${extension.id}" both set renderer; an application can have one`,
+					`Extensions "${renderer.id}" and "${extension.id}" both set renderer; an application can have one`,
 					{ subject: "extension", name: extension.id, reason: "duplicate-renderer" },
 				);
 			}
-			renderer = { by: extension.id, select: extension.hooks.renderer };
+			renderer = extension;
 		}
-		if (!extension.hooks.noAction) {
+		if (!hasHook(extension, "noAction")) {
 			continue;
 		}
 		// Two fallbacks could only be ranked by `.extend()` order.
 		if (typeof __CRUST_BUILT__ === "undefined" && noAction) {
 			throw new CrustError(
 				"DEFINITION",
-				`Extensions "${noAction.by}" and "${extension.id}" both set noAction; an application can have one`,
+				`Extensions "${noAction.id}" and "${extension.id}" both set noAction; an application can have one`,
 				{ subject: "extension", name: extension.id, reason: "duplicate-no-action" },
 			);
 		}
-		noAction = { by: extension.id, run: extension.hooks.noAction };
+		noAction = extension;
 	}
 	const providers: Array<ExtensionProvider> = node.extensions.flatMap(({ extension, position }) =>
 		extension.provide.map((instance) => ({ instance, position, extension: extension.id })),

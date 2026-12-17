@@ -144,7 +144,7 @@ function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 			if (
 				error.code !== "PARSE" ||
 				context.flags.help !== true ||
-				context.sources.flags.help !== "argv"
+				context.input.sources.flags.help !== "argv"
 			) {
 				return undefined;
 			}

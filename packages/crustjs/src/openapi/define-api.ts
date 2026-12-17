@@ -661,7 +661,7 @@ function apiExtension(
 		.preRun(async (ctx) => {
 			const [root, api, preview] = ctx.commandPath;
 			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
-				const { target, argv } = ctx.args;
+				const { target, argv } = ctx.input.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
 				if (!isStringArray(target)) {
 					return;

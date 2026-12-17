@@ -2,4 +2,4 @@
 "crustjs": minor
 ---
 
-**Breaking (types only):** Extension hooks now see `ParsedFlagValue` for flags whose `recursive` option can be `false`. A child command can reuse a root-only flag name with a different type. Narrow the value in hooks (for example, `typeof flags.port === "number"`) before using it. Command Action types and runtime behavior are unchanged.
+**Breaking:** Extension hooks now read only their own in-scope flags and the flags of Contexts they use through `ctx.flags`. A root-only flag is absent on child commands, even when a child reuses its name. Use `ctx.input.flags` for all flags of the selected command, and migrate hook reads of `ctx.args` and `ctx.sources` to `ctx.input.args` and `ctx.input.sources`. Command Actions are unchanged.

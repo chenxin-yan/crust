@@ -420,7 +420,16 @@ A `FlagDef` plus `recursive?: boolean`. `recursive` defaults to `true`; `false` 
 
 The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and a non-recursive flag can be absent on descendants.
 
-Dynamic or conditional records do not claim typed ownership of hook values. An optional definition likewise exposes `ParsedFlagValue`: when it is absent, another Extension may own the same name with a different value type. A flag whose `recursive` option can be `false` also exposes `ParsedFlagValue` in hooks: a child command can reuse a root-only name for an unrelated flag. Narrow the value before using it, for example with `typeof flags.port === "number"`.
+A root-only numeric flag retains `number | undefined` in hooks. On a descendant, the key is absent even if that command declares its own flag of the same name. Optional, dynamic, and conditional declarations with uncertain ownership still expose `ParsedFlagValue` at the type level.
+
+### `ExtensionInput`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionInput"
+/>
+
+The live, read-only view shared by an invocation's hooks. `input.args` and `input.flags` hold all bound positionals and flags, including flags contributed by other Extensions. They reflect syntax parsing, not schema transforms. Keep `input` and read its fields again after binding: the records it returns can be replaced. `input.sources` describes those same values by canonical name.
 
 ### `ExtensionContext`
 
@@ -429,7 +438,7 @@ Dynamic or conditional records do not claim typed ownership of hook values. An o
   name="ExtensionContext"
 />
 
-`args` and `flags` hold the current pre-validation bound values (parsed from argv, or supplied via structured `run()` input, `bindInput`, or `bindText`); `flags` types the Extension's owned flags and those of Contexts the hooks `.use()`, each possibly `undefined`. Hooks do not change Command Action types. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
+`flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
 
 Import these helpers from `crustjs`. Pass the original hook context, not a copy.
 
@@ -440,7 +449,7 @@ Both helpers update the values and sources that subsequent hooks and the action 
 
 ### `ValueSource`
 
-`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`ExtensionContext.sources`](#extensioncontext) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `args` is empty and `flags` reports `argv` for each flag the command line gave whose value converts.
+`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`input.sources`](#extensioninput) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `input.args` is empty and `input.sources.flags` reports `argv` for each flag the command line gave whose value converts.
 
 | Source    | Meaning                                                                              |
 | --------- | ------------------------------------------------------------------------------------ |
@@ -490,7 +499,7 @@ Missing required flag "--region". You can also:
   - set "region" in acme.config.json
 ```
 
-Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
+Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.input.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
 
 ### `Renderer`
 
@@ -527,7 +536,7 @@ Selection doesn't depend on `.extend()` order:
   name="ExtensionSetupContext"
 />
 
-The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Hooks share this object except `onResult`, which gets a separate view without I/O or `defer`. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
+The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Within one invocation, the same Extension receives the same object across hooks except `onResult`, which gets a separate view without I/O or `defer`. Different Extensions share `input`, not their hook context. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
 
 ### `InvocationOutcome`
 

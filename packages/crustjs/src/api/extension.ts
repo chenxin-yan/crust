@@ -112,6 +112,27 @@ export interface ExtensionBuildContext<MetaKeys extends RootMetaKey = never> {
 }
 
 /**
+ * The routed command's live input before validation and schema transforms.
+ * Values come from argv or structured input, bindings, environment and defaults.
+ * Invalid argv values are undefined. URLs keep their identity; JSON inputs are checked copies.
+ */
+export interface ExtensionInput {
+	/** Bound positionals, or an empty record on a routing or argv syntax failure. */
+	readonly args: Readonly<Record<string, ParsedArgValue>>;
+	/** All bound flags, including command flags and those contributed by other Extensions. */
+	readonly flags: Readonly<Record<string, ParsedFlagValue>>;
+	/**
+	 * The source of each current value, keyed by declared argument name or canonical flag name.
+	 * A missing value has no entry. After a routing or argv syntax failure only recoverable
+	 * argv flags have a source.
+	 */
+	readonly sources: {
+		readonly args: Readonly<Record<string, ValueSource | undefined>>;
+		readonly flags: Readonly<Record<string, ValueSource | undefined>>;
+	};
+}
+
+/**
  * Readonly invocation view passed to Extension hooks.
  *
  * Commands cross this boundary as readonly, serializable
@@ -169,33 +190,13 @@ export interface ExtensionContext<
 		argv: ReadonlyArray<string>,
 	) => Promise<ParsedCommandArgv>;
 	/**
-	 * Bound positional values for the resolved command, before validation: parsed from
-	 * argv tokens for `execute()`, taken from the structured input for typed `run()` (URL
-	 * values keep their identity; JSON values are checked copies, made once when bound). An
-	 * argument whose argv value is invalid is `undefined`, as for {@link ExtensionContext.flags}.
-	 */
-	readonly args: Readonly<Record<string, ParsedArgValue>>;
-	/**
-	 * Bound flags of the resolved command, before validation; parsed from argv tokens for
-	 * `execute()`, taken from the structured input for typed `run()` as for
-	 * {@link ExtensionContext.args}. Typed are the flags the Extension owns and those of the
-	 * Contexts its hooks `.use()`, each of which may be `undefined`: a flag whose argv or
-	 * environment value failed conversion, `choices`, or `parse` is `undefined` (not its
-	 * default), and the error surfaces at validation.
+	 * Pre-validation values for this Extension's flags and those of the Contexts it uses.
+	 * A root-only flag is absent on child commands, even if a child reuses its name.
+	 * Invalid values are undefined until validation reports the error.
 	 */
 	readonly flags: Readonly<InferExtensionFlags<F>>;
-	/**
-	 * Where each current value came from, keyed by declared argument name and canonical flag
-	 * name; a name without a value is absent. `argv` covers aliases, `--no-<name>`, and
-	 * `--tags ""`. It reads live:
-	 * after `bindInput()`, supplied keys report `bound`. In `onError` after a
-	 * routing or argv-syntax failure, `args` is empty and `flags` names each flag argv gave
-	 * whose value converts.
-	 */
-	readonly sources: {
-		readonly args: Readonly<Record<string, ValueSource>>;
-		readonly flags: Readonly<Record<string, ValueSource>>;
-	};
+	/** Command-wide values and sources. Re-read its fields after a binding. */
+	readonly input: ExtensionInput;
 	/**
 	 * Aborted when the caller cancels the invocation (`execute(app, { signal })`,
 	 * `run(app, path, input, { signal })`, the first `SIGINT` or `SIGTERM` under `execute()`, or a
@@ -307,7 +308,7 @@ export interface ExtensionDefaults {
 	 * ```
 	 *
 	 * Hints from every Extension are kept, in `.extend()` order; key an exclusive group by its own
-	 * name. A hint supplies no value and leaves `ctx.sources` unchanged.
+	 * name. A hint supplies no value and leaves `ctx.input.sources` unchanged.
 	 */
 	readonly hints?:
 		| {
@@ -450,7 +451,7 @@ export interface ExtensionHooks<
 	 * and renders the failure through the selected renderer; if the selector then fails too, the
 	 * setup failure renders by default. When routing or argv syntax fails, before any setup, Core
 	 * calls the selector after the `onError` hooks, as it does after setups otherwise, with the
-	 * context they get, whose `flags` hold only what the command line gave. A selector or renderer that throws there never replaces the
+	 * context they get, whose `input.flags` hold only what argv gave. A throwing selector or renderer there never replaces the
 	 * failure, which then renders by default. So every flag is optional here, as in `onError`.
 	 * At most one Extension in an application may set it.
 	 */
@@ -476,7 +477,7 @@ export interface ExtensionHooks<
 	 * an environment variable, typed `run()` input, a value bound in `setup`, and an earlier
 	 * Extension's `defaults` all win. It converts the rest as `bindText()`
 	 * does, so a bad value is the `PARSE` error the same word fails with on the command line, and
-	 * a dropped value is never converted. Kept values report `bound` in `ctx.sources`.
+	 * a dropped value is never converted. Kept values report `bound` in `ctx.input.sources`.
 	 */
 	readonly defaults?: ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<void>) | undefined;
 	/**
@@ -529,7 +530,7 @@ export interface ExtensionHooks<
 	 * code unchanged.
 	 *
 	 * Every flag is optional here: routing or syntax-parse failures render with a fallback
-	 * context whose `flags` hold only those the command line gave whose values convert; no
+	 * context whose `input.flags` hold only those the command line gave whose values convert; no
 	 * environment value or default applies there.
 	 */
 	readonly onError?:
@@ -590,11 +591,9 @@ type MayHoldInvalidValue<F extends ExtensionFlagDef> = F extends { type: "boolea
 		: false
 	: true;
 
-// A descendant may use a root-only spelling for a flag with a different type.
 type InferExtensionFlag<F> = F extends ExtensionFlagDef
-	? false extends F["recursive" & keyof F]
-		? ParsedFlagValue
-		: InferPreSchemaExtensionFlag<F>
+	? | InferPreSchemaExtensionFlag<F>
+		| ("recursive" extends keyof F ? (false extends F["recursive"] ? undefined : never) : never)
 	: never;
 
 /** Infer pre-validation hook values; dynamic or conditional records claim no typed ownership. */

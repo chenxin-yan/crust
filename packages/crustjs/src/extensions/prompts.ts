@@ -191,7 +191,7 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
 					if (gap && arg.variadic !== "afterDoubleDash") {
 						continue;
 					}
-					if (arg.prompt !== undefined && missing(ctx.sources.args[arg.name])) {
+					if (arg.prompt !== undefined && missing(ctx.input.sources.args[arg.name])) {
 						await ask(
 							arg,
 							arg.prompt,
@@ -200,10 +200,10 @@ export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
 							(value) => bindInput(ctx, { args: { [arg.name]: value } }),
 						);
 					}
-					gap ||= missing(ctx.sources.args[arg.name]);
+					gap ||= missing(ctx.input.sources.args[arg.name]);
 				}
 				for (const [name, flag] of Object.entries(ctx.command.flags)) {
-					if (flag.prompt === undefined || !missing(ctx.sources.flags[name])) {
+					if (flag.prompt === undefined || !missing(ctx.input.sources.flags[name])) {
 						continue;
 					}
 					await ask(

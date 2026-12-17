@@ -8,15 +8,14 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { bagOf, defined, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { ExtensionBuilder, ExtensionContext, ExtensionDefaults } from "../api/extension.ts";
-import { CrustError } from "../errors.ts";
 import type {
-	CommandValues,
-	FlagsDef,
-	NoKeys,
-	ParsedFlagValue,
-	RunInputPayload,
-} from "../types.ts";
+	ExtensionBuilder,
+	ExtensionContext,
+	ExtensionDefaults,
+	ExtensionInput,
+} from "../api/extension.ts";
+import { CrustError } from "../errors.ts";
+import type { FlagsDef, NoKeys, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import type { BuilderState } from "./crust-types.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
@@ -709,7 +708,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 		for (const payload of payloads) {
 			bindInput(ctx, payload);
 		}
-		preRunSeen.push({ args: { ...ctx.args }, flags: { ...ctx.flags } });
+		preRunSeen.push({ args: { ...ctx.input.args }, flags: { ...ctx.input.flags } });
 	});
 	const app = new Crust("cli")
 		.flags({
@@ -764,7 +763,7 @@ async function executeWithText(text: Text, argv: Array<string>, required: boolea
 
 /** An app with `extensions`; its action returns what it receives and the sources `preRun` saw. */
 function defaultsApp(...extensions: Array<ExtensionBuilder>) {
-	let sources: ExtensionContext["sources"] | undefined;
+	let sources: ExtensionInput["sources"] | undefined;
 	const app = new Crust("cli")
 		.flags({
 			region: { type: "string", env: "DEFAULTS_REGION" },
@@ -776,7 +775,7 @@ function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 		.args({ name: "service", type: "string" })
 		.extend(
 			...extensions,
-			defineExtension("sources").preRun((ctx) => void (sources = ctx.sources)),
+			defineExtension("sources").preRun((ctx) => void (sources = ctx.input.sources)),
 		)
 		.action(({ args, flags }) => ({ args, flags, sources }));
 	async function execute(argv: Array<string>) {
@@ -795,14 +794,14 @@ const supplying = (id: string, defaults: ExtensionDefaults) =>
 	defineExtension(id).defaults((ctx) => bindDefaults(ctx, defaults));
 
 function recordingApp(bind: (ctx: ExtensionContext) => void = () => {}) {
-	const seen: Array<ExtensionContext["sources"]> = [];
+	const seen: Array<ExtensionInput["sources"]> = [];
 	const recorder = defineExtension("recorder")
 		.setup((ctx) => {
-			seen.push(ctx.sources);
+			seen.push(ctx.input.sources);
 			bind(ctx);
 		})
-		.preRun((ctx) => void seen.push(ctx.sources))
-		.onError((_error, ctx) => void seen.push(ctx.sources));
+		.preRun((ctx) => void seen.push(ctx.input.sources))
+		.onError((_error, ctx) => void seen.push(ctx.input.sources));
 	const app = new Crust("cli")
 		.flags({
 			name: { type: "string", default: "dflt" },
@@ -827,8 +826,7 @@ function deferringApp() {
 	const gate = defineExtension("gate")
 		.flags({ stop: { type: "boolean", recursive: true } })
 		.preRun((ctx) => {
-			const parsed: CommandValues = ctx.flags;
-			seen.push(parsed.port);
+			seen.push(ctx.input.flags.port);
 		})
 		.handle("stop", () => {})
 		.onError((error) => void errors.push(error));
@@ -924,7 +922,7 @@ describe("Extension named hooks", () => {
 					bindInput(ctx, { flags: { name: id } });
 				};
 			});
-		const check = defineExtension("check").preRun(({ sources }) => {
+		const check = defineExtension("check").preRun(({ input: { sources } }) => {
 			order.push(`check name=${String(sources.flags.name)}`);
 		});
 		const stdoutLines: Array<string> = [];
@@ -992,7 +990,6 @@ describe("Extension named hooks", () => {
 				args: { source: "a", target: "b" },
 				flags: { name: "json", port: 1, verbose: false, tags: ["x"] },
 			};
-			// ctx.args/ctx.flags reflect the bound values for later hooks.
 			expect(preRunSeen).toEqual([bound]);
 			expect(received).toEqual([bound]);
 		});
@@ -1182,7 +1179,7 @@ describe("Extension named hooks", () => {
 			let flags: unknown;
 			const renderer = defineExtension("renderer").onError((_error, ctx) => {
 				bindInput(ctx, { flags: { anything: true } });
-				flags = ctx.flags;
+				flags = ctx.input.flags;
 				return () => {};
 			});
 			const app = new Crust("cli")
@@ -1319,7 +1316,7 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("text").preRun((ctx) => {
 						bindText(ctx, { flags: { port: "not a number", host: "example.com" } });
-						sources.push(ctx.sources.flags);
+						sources.push(ctx.input.sources.flags);
 					}),
 				)
 				.action(({ flags }) => flags);
@@ -1376,9 +1373,9 @@ describe("Extension named hooks", () => {
 							details: { issues: [{ path: "flags.name", message: "at least 3 chars" }] },
 						});
 						// Rejected schema validation leaves the bound state untouched.
-						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
+						seen.push({ ...ctx.input.flags }, ctx.input.sources.flags.name);
 						await bindText(ctx, { flags: { name: "abc" } }, { validate: true });
-						seen.push({ ...ctx.flags }, ctx.sources.flags.name);
+						seen.push({ ...ctx.input.flags }, ctx.input.sources.flags.name);
 					}),
 				)
 				.action(({ flags }) => flags.name);
@@ -1401,7 +1398,7 @@ describe("Extension named hooks", () => {
 							code: "VALIDATION",
 							details: { issues: [{ path: "flags.name", message: "Validation failed" }] },
 						});
-						sources.push(ctx.sources.flags.name);
+						sources.push(ctx.input.sources.flags.name);
 					}),
 				)
 				.action(() => {});
@@ -1447,11 +1444,11 @@ describe("Extension named hooks", () => {
 					defineExtension("validate-text").preRun(async (ctx) => {
 						// argv gave `name`: the bind drops the key, so its value keeps its usual check.
 						await bindText(ctx, { flags: { name: "valid" } }, { validate: true });
-						outcomes.push({ ...ctx.flags });
+						outcomes.push({ ...ctx.input.flags });
 						await bindText(ctx, { flags: { owner: undefined } }, { validate: true }).catch(
 							(error: unknown) => outcomes.push(error),
 						);
-						outcomes.push(ctx.sources.flags.owner);
+						outcomes.push(ctx.input.sources.flags.owner);
 					}),
 				)
 				.action(() => {});
@@ -1730,7 +1727,7 @@ describe("Extension named hooks", () => {
 			vi.stubEnv("SOURCES_PORT", "9000");
 			const { app, seen } = recordingApp((ctx) => {
 				bindInput(ctx, { args: { source: "x" }, flags: { name: "a", port: 1 } });
-				seen.push(ctx.sources);
+				seen.push(ctx.input.sources);
 				bindInput(ctx, { flags: { name: "b", verbose: true } });
 			});
 			expect(await executeApp(app, { argv: ["-V"] })).toBe(0);
@@ -1754,7 +1751,7 @@ describe("Extension named hooks", () => {
 
 		it("reports an empty variadic or multiple-flag array as given under run() and bindInput", async () => {
 			const empty = { args: { files: [] }, flags: { tags: [], labels: [] } };
-			const seen: Array<ExtensionContext["sources"]> = [];
+			const seen: Array<ExtensionInput["sources"]> = [];
 			const received: Array<unknown> = [];
 			const app = (bind: boolean) =>
 				new Crust("cli")
@@ -1770,7 +1767,7 @@ describe("Extension named hooks", () => {
 									bindInput(ctx, empty);
 								}
 							})
-							.preRun((ctx) => void seen.push(ctx.sources)),
+							.preRun((ctx) => void seen.push(ctx.input.sources)),
 					)
 					.action(({ args, flags }) => void received.push({ args, flags }));
 			await unwrap(runApp(app(false), [], empty));
@@ -1805,11 +1802,12 @@ describe("Extension named hooks", () => {
 				.extend(
 					defineExtension("recorder")
 						.setup((ctx) => {
-							seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]);
+							seen.push(ctx.input.sources.flags[flagName], ctx.input.sources.args[argName]);
 							bindInput(ctx, { flags: { host: "example.com" } });
 						})
 						.preRun(
-							(ctx) => void seen.push(ctx.sources.flags[flagName], ctx.sources.args[argName]),
+							(ctx) =>
+								void seen.push(ctx.input.sources.flags[flagName], ctx.input.sources.args[argName]),
 						),
 				)
 				.action(() => {});
@@ -1824,8 +1822,7 @@ describe("Extension named hooks", () => {
 		const gate = defineExtension("gate")
 			.flags({ stop: { type: "boolean" } })
 			.handle("stop", (ctx) => {
-				const parsed: CommandValues = ctx.flags;
-				seenPort = parsed.port;
+				seenPort = ctx.input.flags.port;
 			})
 			.postRun((_ctx, outcome) => {
 				outcomeBy = outcome.status === "handled" ? outcome.by : "";
@@ -3256,13 +3253,18 @@ describe("Extension onError hooks", () => {
 			const observer = defineExtension("observer")
 				.flags({ trace: { type: "boolean" }, constructor: { type: "string" } })
 				.onError(
-					(_error, ctx) => void seen.push(Object.getPrototypeOf(ctx.flags), ctx.flags.constructor),
+					(_error, ctx) =>
+						void seen.push(
+							Object.getPrototypeOf(ctx.input.flags),
+							ctx.input.flags.constructor,
+							ctx.flags.constructor,
+						),
 				);
 			await executeApp(
 				new Crust("cli").extend(observer).action(() => {}),
 				{ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet },
 			);
-			expect(seen).toEqual([Object.prototype, "c"]);
+			expect(seen).toEqual([Object.prototype, "c", "c"]);
 		});
 
 		it.each([

@@ -27,7 +27,7 @@ function bindingOf(context: ExtensionContext): Binding | null {
  * Under typed `run()` nothing came from argv, so supplied keys replace the typed input.
  * Calls add up, with {@link bindText} too: a key bound again takes the later
  * value, and keys a later call leaves out keep theirs. Afterwards
- * `args`, `flags`, and `sources` report the bound values, and validation and the Command
+ * `ctx.input` reports the bound values and sources, and validation and the Command
  * Action use them. Flag handlers are chosen from the original input, so a bound flag never
  * selects one, even when bound in `setup`. A no-op in `onError` after a routing or argv-syntax failure.
  *
