@@ -7,7 +7,7 @@ Use `stdout()` in `.action()` to write directly, and `.print()` after the action
 - For machine output install `json()` from `crustjs/extensions`. Under `--json`, the renderer skips the printer and moves action and Context stdout writes to stderr. Return JSON data, converting dates to strings and avoiding class instances, cycles and non-finite numbers. An ordinary `undefined` result prints no JSON.
 - Piping alone never selects JSON. In `.print((rows, { stdout }) => …)`, check `stdout.isTTY` to choose a table for terminals and TSV for pipes. Declare `@crustjs/format` directly for table layout and `@crustjs/style` for appearance if used. Bind styles to the actual writer.
 - Add `.result(schema)` before the action when its result needs a checked contract. The printer and programmatic caller receive the transformed value; rejection is an `OUTPUT` failure. Use `.result(declareResult<T>())` for compile-time checking only.
-- For incremental data, use an async generator action. Yield events and return the final result. Under `--json` read newline-delimited event records and a final result or in-stream error. A failure before the action starts goes to stderr instead. Cancellation can end a stream without a final record.
+- For incremental data, use an async generator action. `execute()` streams without retaining events. `run()` and `runCommand()` capture them, so use them for bounded calls. `postRun` receives no event history. Yield events and return the final result. Under `--json` read newline-delimited event records and a final result or in-stream error. A failure before the action starts goes to stderr instead. Cancellation can end a stream without a final record.
 
 ## Respect the input and exit boundaries
 

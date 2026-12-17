@@ -255,7 +255,7 @@ const report = new Crust("report")
 
 Defines the Command Action. It runs after validation, unless an Extension's flag handler took over (see [invocation order](#invocation-order)). Its awaited return value becomes the `result` of typed `run()` calls, unless [`.result()`](#resultschema) declares it. A later `.action()` replaces both the action and its result type.
 
-An `async function*` action [streams events](/docs/guide/commands#stream-events): each yielded value is delivered live to the selected [renderer's `event`](/docs/api/types#renderer) and the caller's `onEvent` option, and collected in the outcome's `events`; its `return` value is the result. Crust never prints events. An action that returns a promise never streams: for `async () => watch()` the generator is the result, never drained. Forward one with `return yield* watch();`.
+An `async function*` action [streams events](/docs/guide/commands#stream-events): each yielded value is delivered live to the selected [renderer's `event`](/docs/api/types#renderer) and the caller's `onEvent` option, and collected by `run()` and `runCommand()` in the outcome's `events`; the generator's `return` value is the result. Crust never prints events. An action that returns a promise never streams: for `async () => watch()` the generator is the result, never drained. Forward one with `return yield* watch();`.
 
 ```ts
 const greet = new Crust("greet")

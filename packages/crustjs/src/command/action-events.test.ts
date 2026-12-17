@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { defined, executeCrust, lineSink } from "../../tests/helpers.ts";
+import { executeCrust, lineSink } from "../../tests/helpers.ts";
 import { execute, Crust, defineExtension } from "../index.ts";
 import type { InvocationOutcome, Renderer } from "../index.ts";
 import { run } from "./run-invocation.ts";
@@ -60,9 +60,8 @@ describe("async generator actions", () => {
 		expect(outcome).toMatchObject({ status: "completed", result: "done", events: [1, 2] });
 		// Events are never printed; only stdout() writes are.
 		expect(outcome.stdout).toBe("human\n");
-		expect(outcomes).toEqual([{ status: "completed", result: "done", events: [1, 2] }]);
-		const first = defined(outcomes[0], "a first outcome");
-		expect(Object.isFrozen(first.status === "completed" && first.events)).toBe(true);
+		expect(outcomes).toEqual([{ status: "completed", result: "done" }]);
+		expect(outcome.status === "completed" && Object.isFrozen(outcome.events)).toBe(true);
 	});
 
 	it("marks a generator that yields nothing with empty events, and a normal action with none", async () => {
@@ -87,7 +86,7 @@ describe("async generator actions", () => {
 		});
 		expect(await run(app, ["plain"])).not.toHaveProperty("events");
 		expect(outcomes).toEqual([
-			{ status: "completed", result: 1, events: [] },
+			{ status: "completed", result: 1 },
 			{ status: "completed", result: 1 },
 		]);
 	});
@@ -185,7 +184,7 @@ describe("async generator actions", () => {
 			error: failure,
 			events: ["first"],
 		});
-		expect(outcomes).toEqual([{ status: "failed", error: failure, events: ["first"] }]);
+		expect(outcomes).toEqual([{ status: "failed", error: failure }]);
 		const executed = await executeCrust(app, []);
 		expect(executed.exitCode).toBe(1);
 		expect(executed.stderr).toBe("Error: boom");
@@ -355,10 +354,13 @@ describe("async generator actions", () => {
 	it("delivers events to execute()'s onEvent without printing them", async () => {
 		const events: Array<unknown> = [];
 		const stdout: Array<string> = [];
-		const app = new Crust("cli").action(async function* () {
-			yield { step: 1 };
-			return "ok";
-		});
+		const outcomes: Array<InvocationOutcome> = [];
+		const app = new Crust("cli")
+			.extend(defineExtension("observe").postRun((_ctx, outcome) => void outcomes.push(outcome)))
+			.action(async function* () {
+				yield { step: 1 };
+				return "ok";
+			});
 
 		const exitCode = await execute(app, {
 			argv: [],
@@ -368,6 +370,7 @@ describe("async generator actions", () => {
 
 		expect(exitCode).toBe(0);
 		expect(events).toEqual([{ step: 1 }]);
+		expect(outcomes).toEqual([{ status: "completed", result: "ok" }]);
 		expect(stdout).toEqual([]);
 	});
 });
