@@ -419,6 +419,7 @@ describe("create-crust CLI", () => {
 		const projectDir = join(root, "my-cli");
 		const result = await withEnv(
 			{
+				...process.env,
 				GIT_DIR: undefined,
 				GIT_WORK_TREE: undefined,
 				GIT_CEILING_DIRECTORIES: resolve(root, ".."),
