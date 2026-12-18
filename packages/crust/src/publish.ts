@@ -19,6 +19,7 @@ import type { TargetTable } from "./targets.ts";
 /** Only the persisted fields publishing consumes; build reports remain informational. */
 type PublishManifest = {
 	version: string;
+	embeddedRuntimeVersion?: string;
 	runtime: "bun" | "node";
 	artifact: ArtifactKind;
 	root: {
@@ -72,6 +73,8 @@ function assertPublishManifest(value: JsonValue): asserts value is PublishManife
 	if (
 		!isJsonObject(value) ||
 		!isNonemptyString(value.version) ||
+		(value.embeddedRuntimeVersion !== undefined &&
+			!isNonemptyString(value.embeddedRuntimeVersion)) ||
 		(value.runtime !== "bun" && value.runtime !== "node") ||
 		(value.artifact !== "package" && value.artifact !== "binary") ||
 		!isJsonObject(value.root) ||
@@ -149,7 +152,7 @@ function readStagedJson(path: string): JsonValue {
 	}
 }
 
-export function readPublishManifest(stageDir: string): PublishManifest {
+export function readPublishManifest(stageDir: string): PublishManifest & { build?: JsonValue } {
 	const manifestPath = join(stageDir, "manifest.json");
 	if (!existsSync(manifestPath)) {
 		throw new Error(

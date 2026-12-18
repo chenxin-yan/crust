@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -78,6 +79,58 @@ describe("runDistributeBuild", () => {
 	});
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+	it("combines runner stages into one publishable release without replacing it on errors", async () => {
+		const targets: Array<BunTarget> = ["bun-linux-x64", "bun-darwin-arm64"];
+		const project = {
+			name: "@scope/test-cli",
+			version: "1.0.0",
+			crust: { artifact: "binary", aot: true, targets },
+		};
+		writeFileSync(join(tmpDir, "package.json"), JSON.stringify(project));
+		for (const target of targets) {
+			const stageDir = join(tmpDir, target);
+			await runDistributeBuild(
+				createPlan(tmpDir, project, { stageDir }),
+				bunDistribution([target]),
+				io,
+			);
+		}
+		const run = (...args: Array<string>) =>
+			spawnSync("bun", [join(import.meta.dirname, "cli.ts"), ...args], {
+				cwd: tmpDir,
+				encoding: "utf8",
+				timeout: 15_000,
+			});
+		const combine = (...dirs: Array<string>) => run("combine", ...dirs);
+		const result = combine(...targets.toReversed());
+		expect(result.status, result.stderr).toBe(0);
+		const stage = join(tmpDir, ".crust");
+		const manifest = readPublishManifest(stage);
+		expect(manifest.publishOrder).toEqual(["linux-x64", "darwin-arm64", "root"]);
+		const launcher = readFileSync(join(stage, "root/bin/test-cli.js"), "utf8");
+		for (const target of targets) {
+			expect(launcher).toContain(`test-cli-${target}`);
+		}
+		const dryRun = run("publish", "--dry-run");
+		expect(dryRun.status, dryRun.stderr).toBe(0);
+		expect(combine(...targets, ...targets).stderr).toMatch(/duplicate/i);
+		expect(combine("bun-linux-x64").stderr).toMatch(/incomplete/i);
+		const shared = join(tmpDir, "bun-linux-x64/root/README.md");
+		writeFileSync(shared, "different release");
+		expect(combine(...targets).stderr).toContain("shared files");
+		rmSync(shared);
+		symlinkSync(join(tmpDir, "src"), shared, "junction");
+		expect(combine(...targets).stderr).toContain("regular file");
+		rmSync(shared);
+		const path = join(tmpDir, "bun-linux-x64/manifest.json");
+		writeFileSync(
+			path,
+			JSON.stringify({ ...readJsonObject(path), embeddedRuntimeVersion: "1.5.1" }),
+		);
+		expect(combine(...targets).stderr).toMatch(/runtime version/i);
+		expect(readPublishManifest(stage)).toEqual(manifest);
+	}, 30_000);
 
 	it("stages manifests, package metadata, resolver, licenses, and fake binary outputs", async () => {
 		const packageJson = {

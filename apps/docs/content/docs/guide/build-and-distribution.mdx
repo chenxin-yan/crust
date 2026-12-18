@@ -184,6 +184,20 @@ node .crust/root/bin/my-cli.js --help
 - Start a Bun runtime package directly with `bun .crust/root/bin/my-cli.js`.
 - To test via `npm link`, link from `.crust/root` rather than the project root.
 
+## Combine binary builds
+
+When a release needs several hosts (for example, AOT on Linux x64 and Apple silicon), check out the same revision and install the same compiler version on each runner. List the release targets in `crust.targets`. Run `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64.
+
+Transfer each complete `.crust/` tree to its own directory on the publishing runner. From the same project checkout, run:
+
+```sh
+npx crust combine stages/linux stages/mac
+npx crust publish --dry-run
+npx crust publish
+```
+
+Use [`crust combine`](/docs/modules/crust#crust-combine-stages) only with trusted artifacts. It checks consistency, not the origin or contents of executables. Don't use a release script that rebuilds before publishing: that would replace the combined stage.
+
 ## Publish with `crust publish`
 
 Use a package name you own and a new version. For a scoped public package, add `"publishConfig": { "access": "public" }` to `package.json` before building.

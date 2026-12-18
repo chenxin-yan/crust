@@ -877,7 +877,7 @@ describe("build", () => {
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "previous stage");
 		await expect(build({ cwd: tmpDir, validate: false })).rejects.toThrow(
-			"only after confirming no build or publish is running",
+			"only after confirming no build, combine or publish is running",
 		);
 		expect(existsSync(lock)).toBe(true);
 		expect(readFileSync(join(stageDir, "kept.txt"), "utf8")).toBe("previous stage");

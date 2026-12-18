@@ -478,7 +478,7 @@ function resolveDistributionMetadata(
 	return metadata;
 }
 
-function resolveDistributionTarget<T extends string>(
+export function resolveDistributionTarget<T extends string>(
 	table: TargetTable<T>,
 	stageDir: string,
 	rootPackageName: string,
@@ -504,7 +504,7 @@ function resolveDistributionTarget<T extends string>(
 	return distributionTarget;
 }
 
-function writeJson(path: string, value: unknown): void {
+export function writeJson(path: string, value: unknown): void {
 	writeFileSync(path, `${JSON.stringify(value, null, "\t")}\n`);
 }
 

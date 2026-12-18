@@ -64,6 +64,12 @@ crust build --artifact binary --target bun-linux-x64
 
 Command names, entry files, runtime, default targets, Bun bundler plugins, extra directories, and external dependencies are not flags: they come from [`bin`](#commands-and-entries-bin) and the [`crust` block](#packagejson-configuration) in `package.json`.
 
+### `crust combine <stages...>`
+
+Combine binary stages into `.crust/` without recompiling. Pass directories containing `manifest.json`, relative to the working directory or absolute. Run from the project checkout with the original bin entries and `crust.targets`. Keep inputs separate from the destination.
+
+Use only trusted stages from the same revision. Each configured target must appear exactly once. The runtime and embedded version, commands, build reports, shared root files and package metadata must agree. Stages containing symbolic links are rejected. Crust retains each platform package, regenerates launchers and optional dependencies in target order, and replaces the previous stage only after validation. It does not publish. See [multi-runner builds](/docs/guide/build-and-distribution#combine-binary-builds).
+
 ### `crust publish` options
 
 ```sh title="Dry-run output (excerpt)"
@@ -119,10 +125,10 @@ crust publish --dry-run
 - `BuildReport` is `crustjs`'s type, re-exported.
 
 <Callout type="warn">
-  Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
-  beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call, so no
-  build replaces `.crust/` mid-publish. `crust publish --dry-run` takes no lock. If a build or
-  publish is interrupted, remove `.crust.lock` once no build or publish is running (moving
+  Concurrent builds, combines and publishes of the same project directory reject via a `.crust.lock`
+  directory beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call,
+  so no build or combine replaces `.crust/` mid-publish. `crust publish --dry-run` takes no lock. If
+  interrupted, remove `.crust.lock` once none of these commands are running (moving
   `.crust.lock/previous` back to `.crust/` first if `.crust/` is missing). The lock does not guard
   other readers, so consume staged artifacts before rebuilding.
 </Callout>
