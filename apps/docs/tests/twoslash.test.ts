@@ -40,7 +40,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		};
 
 		const options = config.mdxOptions.rehypeCodeOptions;
-		const highlighter = await createHighlighter({ themes: Object.values(CODE_THEMES), langs: ["ts", "json"] });
+		const highlighter = await createHighlighter({ themes: Object.values(CODE_THEMES), langs: ["ts", "json", "yaml"] });
 		const children = node => node.children ?? [];
 		const walk = node => [node, ...children(node).flatMap(walk)];
 		const textOf = node => node.type === "text" ? node.value : children(node).map(textOf).join("");
@@ -102,7 +102,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		];
 		for (const page of pages) {
 			const content = readFileSync(page, "utf8");
-			const includes = [...content.matchAll(/<include lang="(ts|json)"(?: meta=(['"])(.*?)\2)?>\s*([^<]+?)\s*<\/include>/g)];
+			const includes = [...content.matchAll(/<include lang="(ts|json|yaml)"(?: meta=(['"])(.*?)\2)?>\s*([^<]+?)\s*<\/include>/g)];
 			assert.equal(includes.length, (content.match(/<include\b/g) ?? []).length, page);
 			for (const [, lang, , meta = "", specifier] of includes) {
 				const include = {
