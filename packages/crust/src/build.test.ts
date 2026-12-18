@@ -150,6 +150,41 @@ describe("planBuild", () => {
 		});
 	});
 
+	it("uses AOT instead of implicit bytecode and lets flags override package defaults", () => {
+		const trim = { allow: ["color"], remove: ["sqlite"], locales: ["en"], log: true };
+		writePackageJson({ crust: { artifact: "binary", aot: true, trim } });
+		expect(planBuild({}, tmpDir)).toMatchObject({ aot: true, bytecode: false, trim });
+		expect(planBuild({ aot: false, trim: false }, tmpDir)).toMatchObject({
+			aot: false,
+			bytecode: true,
+			trim: false,
+		});
+		expect(() => planBuild({ bytecode: true }, tmpDir)).toThrow(/--aot.*--bytecode/);
+		expect(() => planBuild({ targets: ["bun-linux-x64", "bun-darwin-arm64"] }, tmpDir)).toThrow(
+			/host/,
+		);
+	});
+
+	it("accepts trim without AOT but rejects both outside Bun binaries", () => {
+		expect(planBuild({ ...binary, trim: true }, tmpDir)).toMatchObject({
+			bytecode: true,
+			trim: true,
+		});
+		for (const option of [{ aot: true }, { trim: true }]) {
+			writePackageJson({});
+			expect(() => planBuild({ ...runtimePackage, ...option }, tmpDir)).toThrow(/Bun binaries/);
+			writePackageJson({ crust: { runtime: "node" } });
+			expect(() => planBuild({ ...binary, ...option }, tmpDir)).toThrow(/Bun binaries/);
+		}
+	});
+
+	it("rejects malformed compiler options before invoking Bun", () => {
+		expect(() => readCrustConfig({ crust: { aot: 1 } })).toThrow(/crust.aot/);
+		for (const trim of [null, "true", [], { locales: [1] }, { log: "yes" }, { typo: [] }]) {
+			expect(() => readCrustConfig({ crust: { trim } })).toThrow(/crust.trim/);
+		}
+	});
+
 	it("precompiles bytecode by default only for bun binaries, and for bun packages on request", () => {
 		writePackageJson({ crust: { runtime: "bun", artifact: "binary" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ bytecode: true });

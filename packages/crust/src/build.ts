@@ -23,6 +23,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin, resolvesThrough } from "@crustjs/utils/path";
 import { runProcess } from "@crustjs/utils/process";
 import type { BuildReport } from "crustjs";
+import { satisfies } from "verkit";
 
 import { ARTIFACT_KINDS } from "./artifact-kinds.ts";
 import type { ArtifactKind } from "./artifact-kinds.ts";
@@ -31,6 +32,7 @@ import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, generatedLines, stepLine } from "./build-output.ts";
 import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, execBuild, execScriptBuild } from "./bundle.ts";
+import type { BunTrim } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
 import {
 	assertTargetsBuildableWithoutBun,
@@ -60,7 +62,13 @@ import {
 	resolveNodeBinaryCompiler,
 } from "./node-exe.ts";
 import { buildEntrypoint } from "./snapshot.ts";
-import { BUILD_RUNTIMES, BUN_TARGETS, NODE_TARGETS, resolveTargets } from "./targets.ts";
+import {
+	BUILD_RUNTIMES,
+	BUN_TARGETS,
+	NODE_TARGETS,
+	hostTarget,
+	resolveTargets,
+} from "./targets.ts";
 import type { BuildRuntime, BunTarget, NodeTarget } from "./targets.ts";
 
 function readUserPackageJson(cwd: string): JsonObject {
@@ -96,6 +104,8 @@ export const CRUST_CONFIG_KEYS = [
 	"external",
 	"codeCache",
 	"define",
+	"aot",
+	"trim",
 ] as const;
 
 /** A build-time constant's value: a JSON scalar. */
@@ -110,6 +120,8 @@ type CrustConfig = {
 	include?: Array<string>;
 	external?: Array<string>;
 	codeCache?: boolean;
+	aot?: boolean;
+	trim?: BunTrim;
 	define?: Record<string, DefineValue>;
 };
 
@@ -136,6 +148,18 @@ function isArtifactKind(value: JsonValue): value is ArtifactKind {
 
 function isString(value: JsonValue): value is string {
 	return typeof value === "string";
+}
+
+function isTrim(value: JsonValue): value is JsonValue & BunTrim {
+	return (
+		typeof value === "boolean" ||
+		(isJsonObject(value) &&
+			Object.entries(value).every(([key, item]) =>
+				key === "log"
+					? typeof item === "boolean"
+					: (key === "allow" || key === "remove" || key === "locales") && isStringArray(item),
+			))
+	);
 }
 
 export function readCrustConfig(pkg: JsonObject): CrustConfig {
@@ -210,6 +234,20 @@ export function readCrustConfig(pkg: JsonObject): CrustConfig {
 			);
 		}
 		config.external = external;
+	}
+	if (crust.aot !== undefined) {
+		if (typeof crust.aot !== "boolean") {
+			throw new Error("package.json crust.aot must be true or false.");
+		}
+		config.aot = crust.aot;
+	}
+	if (crust.trim !== undefined) {
+		if (!isTrim(crust.trim)) {
+			throw new Error(
+				"package.json crust.trim must be a boolean or an object with allow, remove, locales (string arrays) and log (boolean), all optional.",
+			);
+		}
+		config.trim = crust.trim;
 	}
 	if (crust.codeCache !== undefined) {
 		if (typeof crust.codeCache !== "boolean") {
@@ -541,7 +579,14 @@ export type BuildOptions = {
 	/** Minify the output. Default: true. */
 	minify?: boolean | undefined;
 	/**
-	 * Precompile Bun output to bytecode for faster startup. Default: true for bun binaries, false
+	 * Compile host Bun binaries to machine code instead of bytecode (experimental, Bun 1.5+).
+	 * Overrides package.json `crust.aot`. Default: false.
+	 */
+	aot?: boolean | undefined;
+	/** Remove Bun CLI tools and, with AOT, unused APIs (experimental, Bun 1.5+). Overrides `crust.trim`. */
+	trim?: BunTrim | undefined;
+	/**
+	 * Precompile Bun output to bytecode for faster startup. Default: true for non-AOT Bun binaries, false
 	 * for bun runtime packages, whose bytecode runs only on the Bun build that compiled it (any
 	 * other Bun runs the plain bundle shipped beside it); an explicit `true` is rejected for Node.
 	 */
@@ -584,6 +629,8 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bunPlugins: Array<string>;
 	minify: boolean;
 	bytecode: boolean;
+	aot: boolean;
+	trim: BunTrim;
 	/** Run a Node package bundle with a V8 code cache (`crust.codeCache`). */
 	codeCache: boolean;
 };
@@ -642,6 +689,16 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			'package.json crust.targets is not supported for runtime packages (artifact package).\n  A runtime package is one portable JavaScript bundle; remove crust.targets or set "artifact": "binary".',
 		);
 	}
+	const aot = options.aot ?? config.aot ?? false;
+	const trim = options.trim ?? config.trim ?? false;
+	if ((aot || trim) && (runtime !== "bun" || artifact !== "binary")) {
+		throw new Error(
+			"--aot and --trim are only supported for Bun binaries. Use --no-aot and --no-trim to override package.json.",
+		);
+	}
+	if (aot && options.bytecode) {
+		throw new Error("--aot and --bytecode cannot be combined. Choose machine code or bytecode.");
+	}
 	if (options.bytecode && runtime !== "bun") {
 		throw new Error(
 			`--bytecode is not supported with the ${runtime} runtime.\n  Bytecode is Bun's JavaScriptCore format; Node cannot use it. Drop the flag.`,
@@ -669,7 +726,9 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		stageDir,
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
-		bytecode: runtime === "bun" && (options.bytecode ?? artifact === "binary"),
+		aot,
+		trim,
+		bytecode: runtime === "bun" && !aot && (options.bytecode ?? artifact === "binary"),
 		codeCache: runtime === "node" && artifact === "package" && (config.codeCache ?? true),
 	};
 
@@ -679,12 +738,13 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 	// No names means this machine's target; a release stages crust.targets (`crust publish` checks).
 	const targetInputs = options.targets?.length ? options.targets : config.targets;
 	if (runtime === "bun") {
-		return {
-			...common,
-			runtime,
-			artifact,
-			targets: resolveTargets(BUN_TARGETS, targetInputs),
-		};
+		const targets = resolveTargets(BUN_TARGETS, targetInputs);
+		if (aot && (targets.length !== 1 || targets[0] !== hostTarget(BUN_TARGETS))) {
+			throw new Error(
+				"--aot only supports the host target. Build each target on its own runner or use --no-aot.",
+			);
+		}
+		return { ...common, runtime, artifact, targets };
 	}
 	return {
 		...common,
@@ -897,10 +957,22 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		};
 	}
 	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
+	if ((plan.aot || plan.trim) && !satisfies(compiler.version, ">=1.5.0")) {
+		throw new Error(
+			`--aot and --trim require Bun >=1.5.0. Found Bun ${compiler.version} (${compiler.runner.command}). Put a newer bun first on PATH.`,
+		);
+	}
 	assertTargetsBuildableWithoutBun(plan.targets, compiler.runner);
+	let description = compilerName(compiler);
+	if (plan.aot || plan.bytecode) {
+		description += dim(plan.aot ? " · AOT" : " · bytecode");
+	}
+	if (plan.trim) {
+		description += dim(plan.aot ? " · trim" : " · trim (tools only)");
+	}
 	return {
 		snapshotRunner: compiler.runner,
-		compiler: `${compilerName(compiler)}${plan.bytecode ? dim(" · bytecode") : ""}`,
+		compiler: description,
 		stage: (prepared) =>
 			runDistributeBuild(
 				plan,
@@ -909,7 +981,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: (entry, outfile, target) =>
-						execBuild(entry, outfile, target, forEntry(), compiler.runner),
+						execBuild(entry, outfile, target, forEntry(), compiler.runner, io.stderr),
 				},
 				io,
 				prepared?.reports,

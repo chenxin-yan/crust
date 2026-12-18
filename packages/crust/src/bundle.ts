@@ -100,6 +100,16 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
  */
 const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
 
+/** Passed to the selected Bun compiler, which validates feature and locale names. */
+export type BunTrim =
+	| boolean
+	| {
+			allow?: ReadonlyArray<string>;
+			remove?: ReadonlyArray<string>;
+			locales?: ReadonlyArray<string>;
+			log?: boolean;
+	  };
+
 type BunPluginDriverBuild = {
 	entrypoints: [string];
 	minify: boolean;
@@ -107,7 +117,14 @@ type BunPluginDriverBuild = {
 } & (
 	| {
 			target: "bun";
-			compile: { target: string; outfile: string; autoloadBunfig: false };
+			compile: {
+				target: string;
+				outfile: string;
+				autoloadBunfig: false;
+				aot?: true;
+				autoloadDotenv?: true;
+				trim?: BunTrim;
+			};
 			bytecode?: true;
 			format?: "esm";
 	  }
@@ -195,6 +212,9 @@ if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
 }
+if (options.build.compile?.trim?.log) {
+	for (const log of result.logs) console.error(log.message);
+}
 if (options.startupImports) {
 	const meta = typeof result.metafile === "string" ? JSON.parse(result.metafile) : result.metafile;
 	// The transpiler rejects the hashbang Bun keeps from the entry.
@@ -239,6 +259,8 @@ export type BundleSettings = {
 	 * it with its own runtime, so it always matches; Node cannot read it.
 	 */
 	bytecode?: boolean;
+	aot?: boolean;
+	trim?: BunTrim;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
 	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
@@ -254,7 +276,7 @@ async function runBunPluginDriver(
 	metafile?: string,
 	nodeBuiltins?: string,
 	startupImports?: BunPluginDriverOptions["startupImports"],
-): Promise<void> {
+): Promise<string> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
 		driverPath,
@@ -276,7 +298,7 @@ async function runBunPluginDriver(
 		// The runtime loads env files before the script runs, so `env: "PUBLIC_*"`
 		// inlines the same values as the CLI path's --env-file/--env flags.
 		// No `--define` for this Bun: it would replace the constants in the driver's own code too.
-		await runBuildProcess(
+		return await runBuildProcess(
 			runner,
 			[...toBunEnvFileArgs(envFiles), driverPath],
 			outfilePath,
@@ -318,9 +340,10 @@ export async function execBuild(
 	target: BunTarget,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
+	log?: (message: string) => void,
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
-	if (settings.bunPlugins.length > 0) {
+	if (settings.bunPlugins.length > 0 || typeof settings.trim === "object") {
 		const build: BunPluginDriverBuild = {
 			entrypoints: [entryPath],
 			minify: settings.minify,
@@ -332,34 +355,40 @@ export async function execBuild(
 				autoloadBunfig: false,
 			},
 		};
+		if (settings.aot) {
+			build.compile.aot = true;
+			build.compile.autoloadDotenv = true;
+		}
+		if (settings.trim) {
+			build.compile.trim = settings.trim;
+		}
 		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
 		if (settings.bytecode) {
 			build.bytecode = true;
 			build.format = "esm";
 		}
-		await runBunPluginDriver(build, outfilePath, settings, runner);
+		const output = await runBunPluginDriver(build, outfilePath, settings, runner);
+		if (output && typeof settings.trim === "object" && settings.trim.log) {
+			log?.(output);
+		}
 		return;
 	}
-	const args = createBunCompileArgs(
-		entryPath,
-		outfilePath,
-		settings.minify,
-		compileTarget,
-		settings.envFiles,
-		settings.bytecode,
-		settings.define,
-	);
+	const args = createBunCompileArgs(entryPath, outfilePath, compileTarget, settings);
 	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 }
 
 export function createBunCompileArgs(
 	entryPath: string,
 	outfilePath: string,
-	minify: boolean,
 	target: string,
-	envFiles: ReadonlyArray<string> = [],
-	bytecode = false,
-	define: Readonly<Record<string, string>> = {},
+	{
+		minify,
+		envFiles,
+		bytecode,
+		define,
+		aot,
+		trim,
+	}: Pick<BundleSettings, "minify" | "envFiles" | "bytecode" | "define" | "aot" | "trim">,
 ): Array<string> {
 	return [
 		"build",
@@ -368,6 +397,8 @@ export function createBunCompileArgs(
 		// started in, so an unresolvable consumer `preload` would kill it before
 		// user code. `.env` autoloading is intentionally left on.
 		"--no-compile-autoload-bunfig",
+		...(aot ? ["--aot", "--compile-autoload-dotenv"] : []),
+		...(trim ? ["--trim"] : []),
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
 		...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),

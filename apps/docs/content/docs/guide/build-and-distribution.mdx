@@ -108,6 +108,14 @@ The build prints it on the `Compiler` line and records `embeddedRuntimeVersion` 
 
 Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecode) by default so they start without parsing JavaScript. Pass `--no-bytecode` to opt out. Cross-compiled targets require Bun 1.4.1+ for bytecode. `--bytecode` is rejected for Node.js, and opt-in for [Bun runtime packages](#bun-package-bytecode).
 
+### Smaller Bun binaries and ahead-of-time compilation
+
+With Bun 1.5 or newer, try `crust build --artifact binary --trim` to remove the embedded Bun CLI tools while keeping bytecode, the JIT and the runtime APIs. Leave trimming off if your binary needs to act as the Bun CLI with `BUN_BE_BUN=1`.
+
+For a host build, try `--aot` instead of bytecode. Bun compiles to machine code and runs its own checks even with `--no-typecheck`. If you list several release targets, pass just the current machine's canonical `--target`. AOT cannot cross-compile.
+
+Both options are experimental and off by default. Together, they let Bun remove unused APIs too. Exercise the built executable, especially paths that load code dynamically, and measure size and startup against the default before switching. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
+
 ### Defer work until a command runs
 
 Static imports run at startup, just as they do from source. If only one action needs a costly dependency, use `await import()` inside that action. For example, a `deploy` action can load its implementation with `const { deploy } = await import("./deploy.ts")` before calling it. Other commands and `--help` won't initialize it. Bundled code still ships in the same file; to leave a package out of the bundle, see [Keep dependencies external](#keep-dependencies-external).
