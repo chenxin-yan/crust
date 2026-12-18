@@ -198,6 +198,14 @@ npx crust publish
 
 Use [`crust combine`](/docs/modules/crust#crust-combine-stages) only with trusted artifacts. It checks consistency, not the origin or contents of executables. Don't use a release script that rebuilds before publishing: that would replace the combined stage.
 
+For Bun binary projects, `create-crust` includes the following GitHub Actions example as `.github/workflows/release-aot.yml.example`. Match `crust.targets` to the matrix (here, `bun-linux-x64` and `bun-darwin-arm64`), commit a `bun.lock` from `bun install`, and remove the `.example` suffix. The workflow uses Bun as its package manager; adapt the install and run steps if you use another.
+
+Run it manually from a trusted release revision with **Publish to npm** unchecked first. Before enabling publishing, configure [trusted publishing](#publishing-from-ci) for every package and protect the release branch. Only include files safe to share in the stage: CI uploads hidden files too.
+
+<include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
+  ../../../../../packages/create-crust/templates/release-aot.yml
+</include>
+
 ## Publish with `crust publish`
 
 Use a package name you own and a new version. For a scoped public package, add `"publishConfig": { "access": "public" }` to `package.json` before building.

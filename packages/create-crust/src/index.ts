@@ -113,7 +113,7 @@ function projectFiles(
 		["run", `${packageManager} run`],
 		["install", `${packageManager} install`],
 	]);
-	return {
+	const files = {
 		"package.json": json(manifest),
 		"tsconfig.json": json(tsconfig),
 		// The template only substitutes values: `<%~ it.name %>` and the like, with no logic.
@@ -131,6 +131,16 @@ function projectFiles(
 			`#!/usr/bin/env ${runtime}`,
 		),
 	};
+	if (runtime === "bun" && artifact === "binary") {
+		files["README.md"] +=
+			"\nFor host-only AOT releases, see `.github/workflows/release-aot.yml.example`. Match `crust.targets` to its matrix, commit `bun.lock`, then remove the `.example` suffix. Run it manually without publishing first. [Release setup](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).\n";
+		// Opt in by renaming: scaffolding must not install a live publishing workflow.
+		return {
+			...files,
+			".github/workflows/release-aot.yml.example": readTemplate("release-aot.yml"),
+		};
+	}
+	return files;
 }
 
 // The resolved basename is spliced into package.json (`name`, `bin` key, `start`
