@@ -276,7 +276,7 @@ Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
 
 ## What `crust build` checks
 
-When an app registers `acme.extension` and reads `acme.commands`, `crust build` validates the spec and overrides (apps using only `api` without `acme.commands` skip these checks):
+When an app registers `acme.extension` and reads `acme.commands`, `crust build` checks generated commands and overrides (apps using only `api` without `acme.commands` skip these checks):
 
 - **Fails the build until resolved** (via override, `.onConfirm()`, `.add()`, or `exclude: true`):
   - Non-OpenAPI 3.0/3.1 document (`unsupported-version`)
@@ -360,15 +360,11 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
 
 ## Typed client
 
-<Callout type="warn">
-  Experimental: the typed client needs TypeScript 7.1, which is in beta.
-</Callout>
-
-`call()` and overrides can be typed directly from `<name>.openapi.jsonc` using [inspex](https://github.com/chenxin-yan/inspex) (no codegen; requires TypeScript 7.1 beta and Node.js 26+ on `PATH`):
+[inspex](https://github.com/chenxin-yan/inspex) 0.2 or later types `call()` and overrides directly from `<name>.openapi.jsonc` without a code generation step. It requires TypeScript 7.1 or later and Node.js 26+ on `PATH`.
 
 1. Install dev dependencies:
    ```npm
-   npm install --save-dev inspex typescript@beta
+   npm install --save-dev inspex typescript@7
    ```
 2. Save the spec as `<name>.openapi.jsonc` inside your `tsconfig.json` includes and register the mapper at the top level of `tsconfig.json`:
    ```jsonc title="tsconfig.json"
@@ -379,13 +375,12 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
      "contentMappers": [
        {
          "package": "inspex",
-         "extensions": [".openapi.jsonc"],
          "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
        },
      ],
    }
    ```
-3. Pass `--runExternalCode` to `tsc` (`tsc --noEmit --runExternalCode`, or `crust build -- --runExternalCode` for [`crust build`](/docs/guide/build-and-distribution#build)).
+3. Pass `--runExternalCode` to `tsc` (`tsc --noEmit --runExternalCode`, or `crust build -- --runExternalCode` for [`crust build`](/docs/guide/build-and-distribution#build)). Without this permission, TypeScript 7.1 reports `TS18068`. See [editor setup](https://github.com/chenxin-yan/inspex#editors).
 
 ```ts
 const user = await api.call("getUser", { path: { id: "me" } }); // { id: string; name: string }
@@ -397,8 +392,9 @@ user.nickname;
 //   ~~~~~~~~ Property 'nickname' does not exist on type '{ id: string; name: string; }'
 ```
 
-- Types `call()` inputs/results (compile-time only—responses are not runtime-validated) and `.override()` / `.each()` operationIds and parameter/body names.
-- With multiple specs registered, set `id` to match `<name>` (also the `crust build` output directory). Without the mapper running (or with multiple specs and no `id`), `call()` and overrides fall back to untyped strings still checked by [`crust build`](#what-crust-build-checks). See inspex's README for editor opt-in and limits.
+- Each included spec registers under `<name>` without an import. Use unique names across directories. With one spec, Crust infers it. With multiple specs, set `defineApi`'s `id` to match `<name>` (also the `crust build` output directory). Without a matching registration, `call()` accepts string IDs and returns `Promise<unknown>`.
+- The mapper types `call()` inputs and results, operation IDs in `.each()` and `.override()`, and parameter and body names in `.override()`. It does not validate responses at runtime.
+- Type checking is not OpenAPI validation. Unresolved references and duplicate operation IDs can pass `tsc`. Use an OpenAPI validator if they should fail CI. [`crust build` checks generated commands and overrides](#what-crust-build-checks).
 
 ## Authentication
 
