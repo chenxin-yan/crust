@@ -1,0 +1,62 @@
+---
+title: Next Steps
+description: Suggest follow-up commands after a command succeeds or fails.
+---
+
+## Usage
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/next-steps.ts
+</include>
+
+```sh
+$ my-cli deploy prod
+Deployed to prod
+Next steps:
+  Follow the logs:
+    my-cli logs --env prod
+
+$ MY_CLI_TOKEN= my-cli deploy prod
+Error: Not logged in.
+Next steps:
+  Log in:
+    my-cli login --sso
+```
+
+`nextSteps(options?)` provides a [Context](/docs/guide/contexts) named `nextSteps`. A command declares it with [`.use(nextSteps)`](/docs/guide/extensions#use-an-extensions-contexts-from-a-command), then, from its action, awaits `ctx.nextSteps` and calls `.add(definition, input?, description?)` on it:
+
+- `definition`: the [command definition](/docs/api/crust#definecommandname-config-recipe) to suggest, such as `logs`. The step prints the path the application added it at, nested commands included.
+- `input`: arguments and flags in the shape [`run()`](/docs/api/crust#runapp-path-input-options) takes them, typed from the definition's arguments and flags, such as `{ args: { env: "prod" }, flags: { force: true } }`. A definition typed `AnyCommandDefinition` has no arguments or flags to type it from, so it takes no input.
+- `description`: what the step is for, printed above its command line.
+
+`.add(text, description?)` suggests a command line that is not one of the application's commands, such as `cd my-app` or `pnpm install`. It is printed as written, without quoting or checks.
+
+`options.onError(error)` returns recovery steps for a failed invocation, or `undefined` for none:
+
+- Each step is a `{ command, input?, description? }` object whose `command` is a definition, or a `{ command, description? }` object whose `command` is a text step.
+- Its `input` is not typed from the definition, but it is checked when the block is printed like any other step's.
+- `onError` receives the thrown value as-is: match it yourself, for example with `instanceof`.
+
+The app must `.extend(nextSteps())` for a command that uses it: TypeScript rejects the `.add()` otherwise, and preparing the app throws a `DEFINITION` error (`missing-extension`).
+
+## Behavior
+
+After the invocation completes or fails, `nextSteps()` prints a `Next steps:` block to stderr as plain text, even under [`json()`](/docs/modules/extensions/json).
+
+- On a failure, `onError` steps come first, then the steps the action added before it failed. In `execute()`, the block follows the error message.
+- Nothing is printed when there are no steps, or when a flag handler or `noAction` hook handled the invocation.
+- Under [`run()`](/docs/api/crust#runapp-path-input-options), the block is captured in `outcome.stderr`.
+
+### Command lines
+
+Each step renders as shell-quoted argv (flags first, then positionals in declaration order), inserting `--` when needed to separate subcommands, `-`-prefixed positionals, or [`"afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) arguments.
+
+### Skipped steps
+
+Each definition is looked up in the application by identity: a [`.as()`](/docs/api/crust#definecommandname-config-recipe) copy is a different definition, and one added more than once prints its shallowest path. Any unregistered command, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result.
+
+## Limitations
+
+- Steps print after failures in hooks, validation, Context setup, or the action. Routing failures (an unknown command), argv syntax errors (a missing flag value), and invalid typed `run()` input fail earlier, so no steps print for them; [`didYouMean()`](/docs/modules/extensions/did-you-mean) covers unknown commands.
+- A `false` value for a boolean flag that is not negatable has no command-line spelling and is left out; with an `env` binding, or on a `required` flag, the step is skipped instead. Make the flag `negatable: true` to print `--no-<name>`.
+- The root command has no definition, so it cannot be a step.

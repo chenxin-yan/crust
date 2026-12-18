@@ -1,8 +1,8 @@
-import { Crust, defineExtension, defineExtensionId } from "@crustjs/core";
+import { execute, Crust, defineExtension } from "crustjs";
 
-export const banner = defineExtension(defineExtensionId("acme:banner")).factory(
-	(extension, text: string = "hello") => extension.preRun((ctx) => ctx.stdout(text)),
+export const banner = defineExtension("acme:banner").factory((extension, text: string = "hello") =>
+	extension.preRun((ctx) => ctx.stdout(text)),
 );
 
 const app = new Crust("my-cli").extend(banner("welcome")).action(() => {});
-await app.execute();
+await execute(app);

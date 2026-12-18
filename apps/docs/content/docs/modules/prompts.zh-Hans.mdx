@@ -1,0 +1,212 @@
+---
+title: "提示"
+---
+
+`@crustjs/prompts` 导出了终端提示、`$EDITOR` 辅助工具、URL 启动器、共享主题、注入式终端 IO，以及用于自定义提示的辅助函数。提示 UI 默认输出到 stderr。如需让 Crust 命令自动询问缺失的值，请使用 `crustjs/extensions/prompts` 中的 [`prompts()` 扩展](/zh-Hans/docs/modules/extensions/prompts)。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/prompts
+```
+
+TypeScript 是可选的 peer 依赖。
+
+## 快速示例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/prompts.ts#builtins</include>
+
+内置提示会返回用户提交的值。`input()` 和 `password()` 还支持传入符合 Standard Schema v1 的 `schema`，或通过抛出异常来校验的 `validate` 回调，但两者只能二选一。
+
+```text
+┃ Project name?
+  crust-app│
+✓ Project name? crust-app
+```
+
+## 注入 IO [#injecting-io]
+
+<include lang="ts">../../../examples/modules/prompts.ts#io</include>
+
+每个提示都可以接受可选的第二个参数 `TerminalIO`，其中包含可选的 `input`、`output` 和 `signal`。解析顺序依次为：显式传入的 IO、环境中由 `withTerminalIO()` 提供的 IO，最后是 `process.stdin` 和 `process.stderr`。在 Crust 命令内部，环境中的 `signal` 就是本次调用的信号，因此 `SIGTERM`、Ctrl-C 或已中止的 `execute(app, { signal })` 都会自动取消正在等待的提示。
+
+环境中的 `withTerminalIO()` 作用域与 `@crustjs/progress` 共享。
+
+## 提示 [#prompts]
+
+提示函数接受 `(options, io?)` 参数，其中 `input()`、`password()` 和 `editor()` 可以省略 `options`。选择类提示会保留选项值的字面量类型，选项可以是普通字符串，也可以是 `{ label, value }` 对象 (非字符串值必须使用 `{ label, value }`) 。
+
+提前键入的按键会被缓冲，留给同一输入源上的后续提示使用 (因此粘贴 `my-app⏎n⏎` 即可连续回答两个提示，而按下 Ctrl+C 或 Ctrl+D 则会取消其对应的提示) 。
+
+### `input(options?, io?)` [#inputoptions-io]
+
+```ts
+const name = await input({ message: "Name?", default: "anonymous" });
+```
+
+单行文本输入，支持光标编辑、占位文本、默认值和校验。
+
+<auto-type-table path="../../../../../packages/prompts/src/prompts/input.ts" name="InputOptions" />
+
+### `password(options?, io?)` [#passwordoptions-io]
+
+```ts
+const token = await password({ message: "Token?", mask: "*" });
+```
+
+密码输入框会遮盖正在输入的文本，并在提交后显示固定长度的掩码。默认掩码字符为 `*`。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/password.ts"
+  name="PasswordOptions"
+/>
+
+### `confirm(options, io?)` [#confirmoptions-io]
+
+```ts
+const proceed = await confirm({ message: "Continue?", default: false });
+```
+
+Confirm 返回一个布尔值。按 Left、Right 或 Tab 键可切换值；按 `y` 或 `h` 选择 true，按 `n` 或 `l` 选择 false，按 Enter 键提交。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/confirm.ts"
+  name="ConfirmOptions"
+/>
+
+### `select(options, io?)` [#selectoptions-io]
+
+```ts
+const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
+```
+
+Select 返回单个选项值。对象类型的默认值按引用匹配，因此请传入 `choices` 中所用的同一个对象。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/select.ts"
+  name="SelectOptions"
+/>
+
+### `multiselect(options, io?)` [#multiselectoptions-io]
+
+```ts
+const tools = await multiselect({ message: "Tools?", choices: ["lint", "test"], max: 2 });
+```
+
+Multiselect 按选项顺序返回所选值。`required` 可防止提交空选择，`max` 则会限制全选和反选操作。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multiselect.ts"
+  name="MultiselectOptions"
+/>
+
+### `filter(options, io?)` [#filteroptions-io]
+
+```ts
+const language = await filter({ message: "Language?", choices: ["TypeScript", "Rust"] });
+```
+
+Filter 会对输入的文本进行模糊匹配，并返回当前高亮的那个选项。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/filter.ts"
+  name="FilterOptions"
+/>
+
+### `multifilter(options, io?)` [#multifilteroptions-io]
+
+```ts
+const features = await multifilter({ message: "Features?", choices: ["lint", "test"] });
+```
+
+Multifilter 将模糊匹配与多选功能相结合，并按选项的原始顺序返回所选值。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multifilter.ts"
+  name="MultifilterOptions"
+/>
+
+### `editor(options?, io?)` [#editoroptions-io]
+
+```ts
+const body = await editor({ content: "## Summary\n", filename: "issue.md" });
+```
+
+Editor 会用 `$VISUAL` 或 `$EDITOR` 打开一个预先写入 `content` 的临时文件，并在编辑器退出后返回该文件的文本。它像 Git 一样通过 shell 运行 (因此 `code --wait` 可以正常使用；在 POSIX 上为单条命令) ，并使用 stdin 和 stderr，以确保重定向后的 stdout 不受干扰。`filename` 必须是纯文件名，不能是路径；临时文件会在使用完毕后删除。
+
+- 当 `canPrompt()` 为 false 时，以 `NonInteractiveError` 拒绝；当 `filename` 是路径、两个编辑器变量均未设置，或编辑器以非零状态码退出时，同样会拒绝。
+- 当解析出的 `signal` 中止时，会终止编辑器并以 `signal.reason` 拒绝。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/editor.ts"
+  name="EditorOptions"
+/>
+
+## 打开链接 [#opening-a-url]
+
+```ts
+const url = "https://example.com/login";
+if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
+```
+
+`openUrl(url)` 会通过系统启动器 (macOS 上为 `open`，Linux 上为 `xdg-open`，Windows 上为 `rundll32 url.dll,FileProtocolHandler`) 打开 `http` 或 `https` URL，且不经过 shell，因此 `&` 会作为 URL 的一部分保留。启动器成功启动时，它会 resolve 为 `true`，否则 resolve 为 `false` (始终不会抛出异常) 。请务必同时打印出该 URL。`@crustjs/auth/oauth` 中的 [`openBrowser()`](/zh-Hans/docs/modules/auth#opening-the-browser) 使用同一启动器，但对 URL 的规则更为严格。
+
+## 校验 [#validation]
+
+```text
+┃ Project name?
+  │
+  Name is required
+```
+
+`validate` 回调通过抛出异常来拒绝输入，并以内联方式显示错误消息。Standard Schema 会解析原始字符串，返回转换后的输出类型，并显示第一条问题消息。
+
+支持异步验证器和 schema。`initial` 只会跳过交互，不会跳过校验。文本交互式提示会通过 `schema` 或 `validate` 对其进行校验；`multiselect()` 和 `multifilter()` 则会强制检查 `required`、`min` 和 `max`。
+
+## 主题 [#themes]
+
+<include lang="ts">../../../examples/modules/prompts.ts#theme</include>
+
+可将部分主题通过提示的 `theme` 选项传入；未设置的槽位沿用默认值。若要共享同一主题，请把同一个对象传给每个提示，但 `editor()` 除外，因为它不接受主题。自定义提示需将主题传给 `runPrompt()`，并在 `render` 中接收解析后的主题。每个主题槽位都是一个样式函数：
+
+<auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
+
+默认主题槽位会根据提示的输出流 (未注入时为 stderr) 决定是否着色，并遵循 [`@crustjs/style` 颜色控制](/zh-Hans/docs/modules/style#color-control)中的 `NO_COLOR` 和 `FORCE_COLOR` 规则。自定义主题函数则按你提供的原样运行。裸样式和导出的 `defaultTheme` 检测的是 stdout；如需将样式绑定到提示的输出流，请使用 `createStyle({ output })`。
+
+## 非交互式环境 [#non-interactive-environments]
+
+```text
+# input({ message: "Name?", initial: "ci-user" }) on a non-TTY
+ci-user
+
+# input({ message: "Name?", default: "ci-user" }) on a non-TTY
+NonInteractiveError: Prompts require an interactive terminal (TTY).
+```
+
+- 将已提供的答案作为 `initial` 传入。交互式提示的 `default` 只是建议一个答案，供用户接受或修改，绝不代表用户已同意。
+- 在 `io` 或外层 `withTerminalIO` 作用域上设置 `interactive: false` 会禁止交互式提示，即使显式提供了终端流也是如此。[JSON 渲染器](/zh-Hans/docs/modules/extensions/json)正是利用这一限制来处理 `--json`。
+- 只有当 `canPrompt(io?)` 为 true 时才会渲染交互式提示：输入和输出都必须是 TTY，且 `CI` 未设置或为 false (`""`、`"0"`、`"false"`) ，除非输入是通过 `io` 或 [`withTerminalIO()`](#injecting-io) 注入的 ([`runInteractive()`](/zh-Hans/docs/modules/testing#runinteractiveapp-argv) 正是如此) 。
+- 当 `canPrompt()` 为 false 且没有 `initial` 答案时，即使设置了 `default`，交互式提示也会以 `NonInteractiveError` (`code: "NON_INTERACTIVE"`) 拒绝。
+- 按下 Ctrl+C、Ctrl+D，或输入流结束/关闭时，会绘制一行已取消的交互式提示 (`✗ ...`) ，并以名为 `AbortError` 的 `DOMException` 拒绝 (EOF 之前传入的按键，例如回车，仍会先被处理；输入出错时则立即以该错误拒绝) 。`signal` 被中止时，会恢复终端并以 `signal.reason` 拒绝 (如果已经处于中止状态，则立即拒绝) 。
+
+如果你的应用需要在无人值守时提供回退方案，请借助 `canPrompt(io?)` 显式做出选择。对于破坏性操作，请像 [`confirmation()` 扩展](/zh-Hans/docs/modules/extensions/confirmation)那样要求用户明确同意。
+
+```ts
+const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", "node"] }) : "bun");
+```
+
+## 自定义提示 [#custom-prompts]
+
+<include lang="ts">../../../examples/modules/prompts.ts#custom</include>
+
+`runPrompt()` 负责渲染、输入、提交、取消 (Ctrl+C、Ctrl+D、输入结束以及已解析的 `signal`) 、窗口尺寸变化时的重绘以及主题合并。自定义提示应接受 `(options, io?)`，并将 `io` 传给 `runPrompt()`，以便调用方和测试注入流。可选的 `renderSubmitted` 和 `renderCancelled` 用于绘制最终状态；若未提供，最后一帧会保留在屏幕上。
+
+- 同一时间，一个输入或输出流只能由一个提示使用。
+- 若 `render`、`handleKey`、`renderSubmitted`、`renderCancelled` 或输出写入过程中出现错误，清理流程会逐一尝试各个恢复步骤，之后再以该错误拒绝 (reject) 。如果绘制取消帧或恢复终端时也抛出错误，提示会以 `SuppressedError` 拒绝 (`error`：第一个清理错误；`suppressed`：原始的取消原因或错误。如果 `suppressed` 是 `AbortError`，Crust 命令仍会以 `130` 退出) 。
+- `handleTextEdit()` 提供光标编辑功能，遇到未处理的按键时返回 `null`。根模块还导出了模糊匹配、列表渲染、格式化和字形等辅助函数；参见 [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts)。
+
+### 测试自定义提示 [#testing-custom-prompts]
+
+使用 `@crustjs/prompts/testing` 中的 `renderPrompt(prompt, options)`，即可在模拟终端上运行单个提示，用法如上文示例所示。它不依赖任何框架。
+
+`type()` 和 `keys()` 用于发送输入，`screen()` 返回最新一帧已去除 ANSI 转义码的画面 (按 80 列换行) ，`answer` 则会在提交后完成解析。如需进行更底层的测试，可以用 `createPromptIO()` 获取模拟的终端流，并用 `encodeKey()` 将按键转换为对应的输入序列。该入口还导出了 `Key`、`NamedKey`、`PromptTestIO` 和 `RenderedPrompt` 类型。

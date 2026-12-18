@@ -1,53 +1,64 @@
 ---
-title: "Crust"
+title: "Crust CLI"
 ---
 
-`@crustjs/crust` provides the `crust` CLI. `crust build` stages runtime packages or standalone binaries in `.crust/`, together with npm packaging metadata. `crust publish` uploads the npm packages; [other distribution channels](/docs/guide/build-and-distribution#custom-distribution), such as release downloads or Homebrew, use the built binaries directly. The same build is available to scripts as [`build()`](#programmatic-api). The [Build and distribution guide](/docs/guide/build-and-distribution) walks through the workflow; this page is the reference.
+`@crustjs/cli` provides the `crust` CLI and its [`build()`](#programmatic-api) library. The [Build and distribution guide](/docs/guide/build-and-distribution) walks through the workflow; this page is the reference.
 
 ## Install
 
 ```npm
-npm install -D @crustjs/crust
+npm install -D @crustjs/cli
 ```
 
-- Installed through npm, the `crust` command is a Node launcher for a standalone executable with Bun embedded. That launcher requires Node; a separate Bun installation is not needed. This is a build-tool installation requirement, not a requirement for users running your generated binaries directly.
-- Without `bun` on `PATH`, arm64 hosts cannot build their own target. The error names the targets you can build; otherwise install Bun.
-- `@crustjs/crust` optionally depends on `tsdown` and `@tsdown/exe`, which build [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) with the `node` on `PATH`. Other builds never load them, so an install that skipped them, for example under a Node.js outside tsdown's engines, still builds everything else.
-- Deno binaries need `deno` on `PATH`; [Deno runtime packages](/docs/guide/build-and-distribution#deno-runtime-packages-experimental) (experimental) need `deno` 2.5.0 or newer there.
-- The [`build()`](#programmatic-api) library is a plain JavaScript module, so it needs `bun` on `PATH` unless the script runs under Bun. `@crustjs/core` is a peer dependency so `BuildReport` is the same type your Extensions see.
+These are requirements of the build machine, not of users running your binaries:
 
-### npm installation caveat
-
-<Callout type="warn">
-  npm 10.9.8 can report a successful install but remove the root command shim while skipping
-  incompatible optional platform packages with the same bin name. npm 11.19.1 is verified on Linux
-  with Node 22.23.2. The minimum fixed npm version has not been established; this does not imply
-  every npm 11 release is fixed.
-</Callout>
+- The `crust` command runs on Node: it is a Node launcher for a standalone executable with Bun embedded, so no separate Bun install is needed.
+- Exception: on arm64 hosts, building the host's own Bun binary target needs `bun` on `PATH` (other targets can be built without it via `--target`).
+- [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need `tsdown` and `@tsdown/exe` in the project's devDependencies, at the exact versions the build asks for, plus `node` on `PATH`. Installing `@crustjs/cli` does not install them, and other builds never load them.
+- The [`build()`](#programmatic-api) library needs `bun` on `PATH` unless the script runs under Bun.
+- `crustjs` is a peer dependency, so `BuildReport` is the same type your Extensions see.
+- `typescript` (5.9 or later) is a peer dependency: `crust build` type-checks the project with the project's own `tsc --noEmit` and fails without it, or without a `tsconfig.json` in the project root, unless you pass `--no-typecheck`.
 
 ## Commands
 
 ```sh
 crust build --artifact binary --target bun-linux-x64
-# Runtime: bun (default)
-# Artifact: binary
-# Compiler: bun 1.4.2 (/usr/local/bin/bun)
-# Staging 1 distribution target(s) in .../.crust...
-#   → linux-x64: .../.crust/linux-x64/bin/my-cli-bun-linux-x64
-# ✓ Staged 2 npm package(s) successfully: (excerpt)
+# crust build  my-cli 1.0.0 · bun binary (default runtime) · 1 target
+#
+# ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
+# ✓ Compiler     bun 1.4.2 (/usr/local/bin/bun) · bytecode                  8 ms
+# ✓ Snapshot     my-cli                                                    65 ms
+# ✓ Compile      linux-x64  .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
+#
+# Commands · my-cli
+# ┌ build       src/commands/build.ts
+# └ completion  crust:completion
+#
+# Generated · my-cli
+# ┌ crust:completion  4 files
+# └ crust:man         3 files
+#
+# ✓ Staged 2 packages in .crust/ (root, linux-x64) · 0.7 s
 ```
 
-[`crust build`](/docs/guide/build-and-distribution#build) validates your CLI and stages it in `.crust/`. [`crust publish`](/docs/guide/build-and-distribution#publish-with-crust-publish) publishes the staged npm packages, not release archives, Homebrew formulas, or other installer metadata.
+- [`crust build`](/docs/guide/build-and-distribution#build) type-checks and validates your CLI and stages runtime packages or standalone binaries, with npm packaging metadata, in `.crust/`.
+- [`crust publish`](/docs/guide/build-and-distribution#publish-with-crust-publish) publishes the staged npm packages. Release downloads, Homebrew, and other [custom channels](/docs/guide/build-and-distribution#custom-distribution) use the built binaries directly.
+- `crust completion <shell>` prints a [tab-completion script](/docs/modules/completion#quick-shell-setup), and `crust skills install` links the [skill](/docs/modules/skills) that teaches a coding agent these commands. The package also ships man pages.
+- `--json` on any command prints its result as [one line of JSON](/docs/modules/extensions/json#behavior) on stdout and sends progress to stderr. `crust build --json` prints `{ "stageDir", "artifacts", "reports" }` (`reports` is omitted with `--no-validate`), the value [`build()`](#programmatic-api) resolves to.
 
 ### `crust build` options
 
-| Option                        | Type                | Default | Description                                                                                                                                                          |
-| ----------------------------- | ------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--artifact`                  | `package`, `binary` | none    | Artifact kind: a runtime package or standalone binaries. Overrides `crust.artifact`; one of them is required                                                         |
-| `-t, --target`                | string, repeatable  | none    | Canonical compiler target(s) for binaries, or `host` for this machine. Omit to stage `crust.targets`, or every target of the compiler. Rejected for runtime packages |
-| `--env-file`                  | string, repeatable  | none    | Explicit env file(s) used for build-time constants                                                                                                                   |
-| `--validate`, `--no-validate` | boolean             | `true`  | Materialize command definitions before compiling; `--no-validate` also skips Extension build hooks                                                                   |
-| `--minify`, `--no-minify`     | boolean             | none    | Minify the output (default for bun and node; unsupported for deno)                                                                                                   |
+| Option                          | Type                    | Default             | Description                                                                                                                                                                                                                                       |
+| ------------------------------- | ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artifact`                    | `package`, `binary`     | none                | Artifact kind: a runtime package or standalone binaries. Overrides `crust.artifact`, ignoring `crust.targets` for a package and `crust.external` for binaries; one of them is required                                                            |
+| `-t, --target`                  | string, repeatable      | none                | Canonical compiler target(s) for binaries. Omit to stage `crust.targets`, or this machine's target. Rejected for runtime packages                                                                                                                 |
+| `--env-file`                    | path, repeatable        | none                | Env file(s) loaded for build preparation, whose [`PUBLIC_*` values](/docs/guide/build-and-distribution#environment-variables) are embedded in the output, as those set in the build's own environment are; relative to the working directory      |
+| `--define`                      | `KEY=VALUE`, repeatable | none                | [Build-time constant](/docs/guide/build-and-distribution#build-time-constants): the expression `KEY` becomes the string `VALUE` in the output and in build preparation. Overrides `crust.define` per key                                          |
+| `--validate`, `--no-validate`   | boolean                 | `true`              | Materialize command definitions and run the [definition checks](/docs/api/crust#definition-checks) before compiling; built artifacts leave those checks out. `--no-validate` also skips Extension build hooks                                     |
+| `--typecheck`, `--no-typecheck` | boolean                 | `true`              | Run the project's own `tsc --noEmit` on its root `tsconfig.json` before anything else is built; type errors, a missing `typescript`, or a missing root `tsconfig.json` fail the build                                                             |
+| `-- <tsc-args>...`              | strings                 | none                | Arguments for that `tsc`, after `--`: `crust build -- --runExternalCode`. Rejected with `--no-typecheck`                                                                                                                                          |
+| `--minify`, `--no-minify`       | boolean                 | `true`              | Minify the output                                                                                                                                                                                                                                 |
+| `--bytecode`, `--no-bytecode`   | boolean                 | on for Bun binaries | Precompile Bun binaries to [bytecode](/docs/guide/build-and-distribution#bun-binary-startup) for faster startup; opt-in for [Bun runtime packages](/docs/guide/build-and-distribution#bun-package-bytecode). `--bytecode` is rejected for Node.js |
 
 Command names, entry files, runtime, default targets, Bun bundler plugins, extra directories, and external dependencies are not flags: they come from [`bin`](#commands-and-entries-bin) and the [`crust` block](#packagejson-configuration) in `package.json`.
 
@@ -65,11 +76,12 @@ crust publish --dry-run
 | `--dry-run`  | boolean | `false` | Print publish order and commands without publishing |
 | `--registry` | string  | none    | Override the registry passed to npm publish         |
 
-`crust publish` reads `.crust/manifest.json` and fails with `Run crust build before crust publish` if there is none. It uses `npm`, which must be on `PATH`, because npm supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
+`crust publish` reads `.crust/manifest.json` and verifies that it exists and matches `package.json` (`name`, `version`, `crust.artifact` when it is set, and, for binaries, the exact set of targets in `crust.targets`), failing if the stage is missing, stale, or incomplete. Binaries require `crust.targets` to be set. Publishing uses `npm` on `PATH`, which supports [trusted publishing](https://docs.npmjs.com/trusted-publishers) from CI.
 
 - For each staged package, it checks `name@version` with `npm view` and runs `npm publish` only if that version is missing. Existing versions are skipped and never re-tagged, so rerunning after a failure resumes. `--dry-run` stays offline.
-- Before anything publishes, it verifies the manifest, that package names are unique, and that every package directory resolves inside the staging root.
-- When stdin is a TTY, npm inherits the terminal so browser or OTP authentication can complete.
+- Before the first upload, it reads npm's own `dry-run` setting (`npm config get dry-run`, set by `npm_config_dry_run` or an `.npmrc`) once, and again in each staged package directory it will upload that has its own `.npmrc`, since npm runs there. When it is on for any of them, `npm publish` would upload nothing and still succeed, so `crust publish` stops without publishing; unset the setting, or preview with `crust publish --dry-run`.
+- Before anything publishes, it verifies the manifest, that package names are unique, that every package directory resolves inside the staging root, and that each command's launcher or bundle, the files a runtime package's launcher runs from (its code cache or bytecode build), and each platform binary are regular files inside their package.
+- When stdin is a TTY, npm keeps the terminal so browser or OTP authentication can complete, and what it prints goes to stderr: stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - npm reads `publishConfig.access` from each staged `package.json`, copied from your project. Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
 
 <Callout type="warn">
@@ -94,18 +106,56 @@ crust publish --dry-run
 | `executable`         | `<platform>/bin/<command>-<target>`                | `command`, canonical `target`  |
 | `bundle`             | `root/bin/<command>.js` for runtime packages       | `command`                      |
 
-- `build()` validates `bin`, the `crust` block, and its options with the same errors the CLI prints, selects the compiler (checking `engines` for binaries, and tsdown's requirements for Node.js binaries, whose targets' Node.js binaries are also downloaded and unpacked then), then wipes `.crust/` and stages every package. `manifest.json` is written last.
-- It throws on failure and prints nothing; `onLog` receives each progress line with its stream.
-- `BuildReport` is `@crustjs/core`'s type, re-exported.
-- Overlapping builds for the same real project directory reject before staging, including across processes and symlink aliases. An exclusive `.crust.lock` directory beside `.crust/` is removed on success or failure. If a process is interrupted, remove the leftover lock only after confirming no build is running. Consume staged artifacts before rebuilding; the lock does not protect publishing or other readers.
+`build()` runs in this order:
+
+1. Validates `bin`, the `crust` block, and its options, with the same errors the CLI prints.
+2. Type-checks the project with its own `tsc --noEmit`, plus `tscArgs`, unless `typecheck` is `false`. The error carries `tsc`'s output.
+3. Selects the compiler and checks it against `engines` (binaries) and tsdown's requirements (Node.js binaries). Node.js binary targets are downloaded and unpacked here. Concurrent builds wait up to two minutes for the same target. If a local build dies while unpacking it, the next build discards the partial binary before retrying. If recovery itself was interrupted, stop all builds sharing that cache before removing the reported `.crust-lock.recover` file. Leave the main lock in place so the next build can finish recovery.
+4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
+
+- It is silent unless `onLog` is provided, throws on failure, and omits `reports` when `validate` is `false`.
+- `BuildReport` is `crustjs`'s type, re-exported.
+
+<Callout type="warn">
+  Concurrent builds and publishes of the same project directory reject via a `.crust.lock` directory
+  beside `.crust/`: `crust publish` holds it from reading the stage to its last npm call, so no
+  build replaces `.crust/` mid-publish. `crust publish --dry-run` takes no lock. If a build or
+  publish is interrupted, remove `.crust.lock` once no build or publish is running (moving
+  `.crust.lock/previous` back to `.crust/` first if `.crust/` is missing). The lock does not guard
+  other readers, so consume staged artifacts before rebuilding.
+</Callout>
+
+### `@crustjs/cli/metadata`
+
+A second entry exports what a tool that writes a Crust project needs, such as a scaffolder, without the build pipeline of the root entry:
+
+```ts
+import {
+  BUN_TARGET_NAMES,
+  isNewNpmPackageName,
+  NODE_BINARY_BACKEND,
+  NODE_TARGET_NAMES,
+} from "@crustjs/cli/metadata";
+```
+
+- `BUN_TARGET_NAMES` and `NODE_TARGET_NAMES` are the `crust.targets` names of each runtime, listed under [Supported targets](#supported-targets).
+- `NODE_BINARY_BACKEND` holds the exact `tsdown` and `@tsdown/exe` versions a project installs as dev dependencies to build Node.js binaries with this Crust.
+- `isNewNpmPackageName(name)` answers whether npm accepts `name` for a new package ([`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name)'s `validForNewPackages`), the check `crust build` applies to `package.json` `name`.
 
 ## Build output
 
-`crust build` stages its output in `.crust/`: `manifest.json`, `root/`, one `<platform>/` per selected target for binaries, and `artifacts/` from Extension build hooks. The tree is ready for npm publishing, but npm is optional: distribute `<platform>/bin/` with its adjacent data for direct-binary installation. The executable embeds its runtime; only the npm launcher needs Node.js. Runtime packages instead use `root/` and require the user's selected runtime.
+`crust build` stages its output in `.crust/` (see [Build](/docs/guide/build-and-distribution#build) for the tree):
 
-The build checks that `package.json` has non-empty `name` and `version` before wiping the previous stage, even with `--no-validate`. See [Build](/docs/guide/build-and-distribution#build) for the tree and [Custom distribution](/docs/guide/build-and-distribution#custom-distribution) for release archives and installers.
+| Path            | Contents                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json` | Package paths, publish order, `runtime`, `artifact`, the files each launcher runs from, and Extension build hook output |
+| `root/`         | The root npm package: the npm launcher for binaries, or the bundle for runtime packages                                 |
+| `<platform>/`   | One package per selected target (binaries only), with the executables in `bin/`                                         |
+| `artifacts/`    | Files from [Extension build hooks](#extension-artifacts)                                                                |
 
-`manifest.json` records the build's `runtime` and `artifact`. Binary builds also record `embeddedRuntimeVersion`, the version the selected compiler reported and embedded in every platform binary; runtime packages embed no runtime and omit it. See [Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version).
+- `package.json` must have a `name` npm accepts for a new package (lowercase, optionally `@scope/name`, not a Node.js core module name such as `http`) and a non-empty `version`, even with `--no-validate`.
+- Binary builds record `embeddedRuntimeVersion` in `manifest.json` ([Binary runtime version](/docs/guide/build-and-distribution#binary-runtime-version)). For direct distribution without npm, ship `<platform>/bin/` with its adjacent artifact directories; the executable embeds its runtime and only the npm launcher needs Node.js.
+- Runtime packages stage `root/` only (requiring the user's installed runtime) and may include launcher/cache helper files beside `root/bin/<command>.js` ([Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup), [Bun package bytecode](/docs/guide/build-and-distribution#bun-package-bytecode)).
 
 ### Staged `package.json` files
 
@@ -115,13 +165,15 @@ Staged manifests are generated rather than copied:
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`, `version`                                     | Required; platform names append the alias, such as `@scope/my-cli-linux-x64`                                                            |
 | npm metadata                                          | `description`, `license`, `author`, `homepage`, `bugs`, `repository`, `keywords`, `publishConfig`, `funding`, and `engines` are copied¹ |
-| `bin`, `files`, `type`                                | Generated for the output; the root always uses `"type": "module"`                                                                       |
+| `bin`, `files`, `type`                                | Generated for the output; the root always uses `"type": "module"`, and only the root has a `bin`                                        |
 | `dependencies`, `devDependencies`                     | Omitted, except `crust.external` names, copied with their ranges; the compiler bundles everything else                                  |
 | `optionalDependencies`                                | Generated for binary platform packages; absent for runtime packages                                                                     |
 | `exports`, `peerDependencies`, `peerDependenciesMeta` | Preserved in the root only, subject to the rules below                                                                                  |
 | `private`, source scripts, `$schema`                  | Omitted                                                                                                                                 |
 
-¹ Node.js binaries omit `engines.node`, which constrained the Node.js that built and is embedded in the executables, from platform packages, and from the root unless it carries `exports`, whose importers need it. Other `engines` keys are copied.
+¹ For binary builds, platform packages omit the embedded runtime's engine (`engines.bun` for Bun binaries, `engines.node` for Node.js binaries) because it constrained the compiler rather than users. For the root package without `exports`, `engines.bun` is omitted for Bun binaries and `engines.node` is set to `>=24` for the npm launcher. A root with `exports` keeps your `engines` (adding `engines.node: ">=24"` if omitted). Other `engines` keys are copied.
+
+`publishConfig.bin` is left out: each staged `bin` is generated, and pnpm would write the override over it when packing.
 
 `README.md` is copied into the root package and the license file into every package. Platform manifests carry `os`, `cpu`, and, on Linux, `libc`.
 
@@ -129,26 +181,28 @@ To ship a library alongside the CLI:
 
 - `exports` targets must be `./` paths to staged files: a `crust.include` file, an Extension artifact, or `./package.json`. Nested conditions and `null` are supported; wildcards, fallback arrays, missing files, and `.`, `..`, `node_modules`, or empty segments are rejected.
 - Included files are copied, not transformed. A CommonJS source package needs an included nested `package.json` such as `dist/package.json` with `{"type":"commonjs"}`, or explicit `.cjs`/`.d.cts` extensions.
-- Peer ranges are published as written: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` ranges are rejected, as are local paths (`./native`, `../native`, `/opt/native`, `~/native`) and local tarballs (`native.tgz`). `peerDependenciesMeta` entries must name declared peers.
+- `peerDependencies` must use publishable dependency specifiers: `workspace:`, `catalog:`, `file:`, `link:`, and `portal:` specifiers, local paths, and local tarballs are rejected. `peerDependenciesMeta` entries must name declared peers.
 
 ## Supported targets
 
-Targets apply to binaries. `--target` overrides `crust.targets`; without either, all targets of the compiler are built. `host` selects this machine's OS, architecture, and Linux C library and can be mixed with explicit targets. Runtime packages reject both `--target` and `crust.targets`.
+Targets apply to binaries, and both `--target` and `crust.targets` take the target names below. `--target` overrides `crust.targets`; without either, only this machine's target (its OS, architecture, and Linux C library) is built. `crust publish` of binaries needs `crust.targets`. Runtime packages reject both `--target` and `crust.targets`.
 
-| Bun target                                   | Deno target                                             | Node.js target               | Platform alias                       |
-| -------------------------------------------- | ------------------------------------------------------- | ---------------------------- | ------------------------------------ |
-| `bun-linux-x64`, `bun-linux-arm64`           | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` | `linux-x64`, `linux-arm64`   | `linux-x64`, `linux-arm64`           |
-| `bun-linux-x64-musl`, `bun-linux-arm64-musl` | none                                                    | none                         | `linux-x64-musl`, `linux-arm64-musl` |
-| `bun-darwin-x64`, `bun-darwin-arm64`         | `x86_64-apple-darwin`, `aarch64-apple-darwin`           | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
-| `bun-windows-x64`, `bun-windows-arm64`       | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`     | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
+| Bun target                                   | Node.js target               | Platform alias                       |
+| -------------------------------------------- | ---------------------------- | ------------------------------------ |
+| `bun-linux-x64`, `bun-linux-arm64`           | `linux-x64`, `linux-arm64`   | `linux-x64`, `linux-arm64`           |
+| `bun-linux-x64-musl`, `bun-linux-arm64-musl` | none                         | `linux-x64-musl`, `linux-arm64-musl` |
+| `bun-darwin-x64`, `bun-darwin-arm64`         | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
+| `bun-windows-x64`, `bun-windows-arm64`       | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
 
-Node.js targets use Node.js's own release names. Cross-platform builds download that target's official Node.js archive of the same version; see [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) for the unpacking tools and macOS signing.
+Node.js targets use Node.js's own release names. Cross-platform builds download that target's official Node.js archive of the same version; see [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) for build requirements and macOS signing.
 
-Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command. The launcher supports only the targets included in the build.
+### Platform packages and the npm launcher
+
+Each platform package contains `bin/<command>-<target>` (`.exe` on Windows) per command with adjacent artifact directories, and declares no `bin` of its own. Users install the root package; its Node.js launcher supports only the built targets and resolves the matching platform package by checking the root's `node_modules`, beside the root, the staged `.crust/` tree, and ancestor `node_modules` (never Node.js's global folders such as `~/.node_modules`). It starts the first copy whose `package.json` matches the expected name and exact root version (so a nested match takes precedence over a hoisted one, while a nested copy of another version loses to a hoisted match). On POSIX it replaces itself via `process.execve` (requiring Node.js `>=24`; run the platform binary directly to preserve inherited signal ignores such as under `nohup`); on Windows it spawns the binary and forwards termination signals. See [choose an artifact to ship](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
 
 ### Linux glibc and musl
 
-Plain Linux targets use glibc; Alpine needs Bun's `-musl` targets. The launcher detects the host C library and selects the matching binary. Deno and Node.js have no musl target.
+Plain Linux targets use glibc; Alpine needs Bun's `-musl` targets. The launcher detects the host C library and selects the matching binary. Node.js has no musl target.
 
 <Callout type="warn">
   Bun's musl executables still load `libstdc++` and `libgcc` dynamically. A bare Alpine image needs
@@ -165,10 +219,10 @@ Plain Linux targets use glibc; Alpine needs Bun's `-musl` targets. The launcher 
 
 Each `bin` key is an installed command name and each value is the TypeScript entry compiled for it. Every entry becomes `bin/<command>.js` in the root package and, for binaries, a `<command>-<target>` binary in every platform package. A string `bin` names one command after the unscoped package name; without `bin`, the build compiles `src/cli.ts` under that name.
 
-- Entries must be relative paths to existing files inside the project. Containment is checked lexically; symlinks may point elsewhere. Two commands cannot share one entry (compared by real path).
-- Command names follow the [installed command name rule](/docs/modules/core#tooling-subpath): letters, digits, `.`, `_`, and `-`, starting with a letter or digit. They cannot differ only by case.
+- Entries must be relative paths to existing files inside the project. Containment is checked lexically; symlinks may point elsewhere. An entry in `.crust/`, by its path, a symlink, or another spelling of the directory, and an entry reached through a symlink inside `.crust/`, is rejected: a successful build replaces that directory. Two commands cannot share one entry (compared by real path).
+- Command names use letters, digits, `.`, `_`, and `-`, and start with a letter or digit. They cannot differ only by case.
 - A validated build requires each entry's root command to be named after its key, such as `new Crust("my-cli-admin")` for `"my-cli-admin": "src/admin.ts"`. `--no-validate` skips this check.
-- `npm link` runs the source entry directly, so it needs the runtime's shebang (`#!/usr/bin/env bun`, `#!/usr/bin/env node`, or `#!/usr/bin/env -S deno run -A`). `create-crust` templates include it. Link `.crust/root` to exercise the built distribution instead.
+- `npm link` runs the source entry directly, so it needs the runtime's shebang (`#!/usr/bin/env bun` or `#!/usr/bin/env node`). `create-crust` templates include it. `crust build` follows `crust.runtime` whatever that line says, and warns when the two name different runtimes. Link `.crust/root` to exercise the built distribution instead.
 
 ## `package.json` configuration
 
@@ -179,33 +233,52 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
     "artifact": "binary",
     "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64"],
     "bunPlugins": ["@opentui/solid/bun-plugin", "./build/plugin.ts"],
-    "include": ["templates"]
+    "include": ["templates"],
+    "define": { "process.env.APP_CHANNEL": "stable" }
   }
 }
 ```
 
 `crust.artifact` is required unless every build passes `--artifact`; the other keys are optional. Unknown keys under `crust` fail the build, so typos such as `bunPlugin` are not ignored.
 
-| Key                | Description                                                                                                                                                                                                                                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crust.runtime`    | `bun`, `deno`, or `node`. Without it, `deno.json`/`deno.jsonc` selects Deno and `@types/node` without `@types/bun` selects Node; otherwise Bun.                                                                                                                                                            |
-| `crust.artifact`   | `package` (a root-only runtime package for `bun`, `node`, or, experimentally, `deno`) or `binary` (standalone executables for `bun`, `deno`, or `node`). `--artifact` overrides it.                                                                                                                        |
-| `crust.targets`    | Canonical compiler targets staged when a binary build runs without `--target`, `host` included. Without it every target of the compiler is staged. Rejected for runtime packages.                                                                                                                          |
-| `crust.bunPlugins` | [Bun bundler plugin](https://bun.com/docs/bundler/plugins) modules applied to Bun builds and Node runtime packages, in order. A bare name resolves from `node_modules`, a path from the project root; each must default-export the plugin. Rejected for Deno and Node binaries.                            |
-| `crust.include`    | Directories relative to the project root that `crust build` copies into `.crust/root/` (listed in `files`) and into each platform package's `bin/`.                                                                                                                                                        |
-| `crust.external`   | Packages a Node or Bun runtime package leaves out of its bundles and ships as `dependencies` of the staged root package, with their `dependencies` ranges, in this order. See [Keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external). Rejected for binaries and Deno. |
+| Key                | Description                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crust.runtime`    | `bun` or `node`. Without it, `@types/node` without `@types/bun` selects Node; otherwise Bun.                                                                                                                                                                                                                                                                   |
+| `crust.artifact`   | `package` (a root-only runtime package for `bun` or `node`) or `binary` (standalone executables for `bun` or `node`). `--artifact` overrides it.                                                                                                                                                                                                               |
+| `crust.targets`    | The [targets](#supported-targets) of a binary release: staged when a binary build runs without `--target`, and required by `crust publish`, which needs every one staged. Without it a build stages this machine's target, and publishing binaries fails. Rejected with `"artifact": "package"`; ignored when `--artifact package` overrides `crust.artifact`. |
+| `crust.bunPlugins` | [Bun bundler plugin](https://bun.com/docs/bundler/plugins) modules applied to Bun builds and Node runtime packages, in order. A bare name resolves from `node_modules`, a path from the project root; each must default-export the plugin. Rejected for Node binaries.                                                                                         |
+| `crust.include`    | Directories relative to the project root that `crust build` copies into `.crust/root/` (listed in `files`) and into each platform package's `bin/`.                                                                                                                                                                                                            |
+| `crust.external`   | Packages a Node or Bun runtime package leaves out of its bundles and ships as `dependencies` of the staged root package, with their `dependencies` ranges, in this order. See [Keep dependencies external](/docs/guide/build-and-distribution#keep-dependencies-external). Rejected with `"artifact": "binary"`; ignored when `--artifact binary` is passed.   |
+| `crust.codeCache`  | `true` (default) or `false`. A Node runtime package runs each bundle from a launcher with a V8 code cache in the user's cache directory; the build ships the plain bundle, and says why, when the bundle cannot run as a script. See [Node.js package startup](/docs/guide/build-and-distribution#nodejs-package-startup).                                     |
+| `crust.define`     | [Build-time constants](/docs/guide/build-and-distribution#build-time-constants): each key is an expression to replace, such as `process.env.APP_RELEASE`, and each value the string, number, boolean, or `null` that replaces it in the output and in build preparation. `--define` overrides a key.                                                           |
 
-`crust.include` entries must be existing directories inside the project, cannot be named `bin`, cannot be inside `.crust`, and cannot reuse an Extension artifact directory name. Names are compared ignoring letter case (`Bin`, `Assets` vs `assets`) because they alias on case-insensitive file systems. Symlinks are copied dereferenced and must resolve inside the project.
+`crust.include` rules:
 
-Each `crust.external` entry must be listed once and be a key of `dependencies`; a package only in `devDependencies`, `optionalDependencies`, or `peerDependencies` is rejected, as are subpaths and wildcards. Its range must be publishable, by the same rules as peer ranges above. `@crustjs/*` packages, and npm aliases of them such as `npm:@crustjs/utils@0.2.2`, cannot be external: core detects a built package through a value the bundler inlines, and an external Crust package would load a second copy of core. An empty list does nothing. These checks run before `.crust/` is wiped.
+- Entries must be existing directories inside the project. Symlinks are copied dereferenced and must resolve inside the project, outside `.crust` and `.crust.lock`, so a link cannot copy the previous build into the next.
+- An entry cannot be named `bin`, be inside `.crust`, or reuse an Extension artifact directory name. Names are compared ignoring letter case (`Bin`, `Assets` vs `assets`), because they alias on case-insensitive file systems.
+- A `.gitignore`, `.npmignore`, or `.npmrc` in an entry, in any letter case, fails the build: npm leaves these names out of every published package, in any directory. Rename them (`_gitignore`) and restore the name when your CLI copies them; [`scaffold()`](/docs/modules/create#copied-files) restores a leading `_` on a file name as `.`.
+
+`crust.external` rules, checked before anything is staged:
+
+- Each entry is listed once and must be a key of `dependencies`. A package only in `devDependencies`, `optionalDependencies`, or `peerDependencies` is rejected, as are subpaths and wildcards.
+- Its range must be publishable, by the same rules as [peer ranges](#staged-packagejson-files).
+- `crustjs`, `@crustjs/*` packages and their npm aliases (such as `npm:crustjs@^0.9.0`) cannot be external. Keep one copy of the framework in the bundle.
+- An empty list does nothing.
+
+`crust.define` rules, checked before anything is staged, for `--define` and the `define` build option too:
+
+- A key is an identifier or a dotted path of identifiers, such as `process.env.APP_RELEASE`, `import.meta.env.MODE`, or `__DEV__`.
+- `process.env.PUBLIC_*` keys are rejected: the bundler embeds a set `PUBLIC_*` variable ahead of a constant, so the output could differ from build preparation. `process.env.CRUST_INTERNAL_*` keys are reserved, as are `__CRUST_BUILT__`, `__CRUST_ENTRY__`, `process`, `process.env`, and `__proto__`.
+- A `process.env.NAME` key takes a string, as a variable is; other keys also take numbers, booleans, and `null`.
+- A value is a string, number, boolean, or `null`, and replaces the key as that literal. Expressions are not evaluated: `"1 + 1"` is the string `1 + 1`.
 
 ### Editor completion
 
-`@crustjs/crust` ships a JSON schema for this block. It extends the [SchemaStore package.json schema](https://json.schemastore.org/package.json), so completion for the standard fields keeps working. `create-crust` templates set it; `crust build` never copies `$schema` into staged packages.
+`@crustjs/cli` ships a JSON schema for this block. It extends the [SchemaStore package.json schema](https://json.schemastore.org/package.json), so completion for the standard fields keeps working. `create-crust` templates set it; `crust build` never copies `$schema` into staged packages.
 
 ```json title="package.json"
 {
-  "$schema": "./node_modules/@crustjs/crust/schema/package.json"
+  "$schema": "./node_modules/@crustjs/cli/schema/package.json"
 }
 ```
 
@@ -218,11 +291,11 @@ Each `crust.external` entry must be listed once and be a key of `dependencies`; 
 └── completions/
 ```
 
-Registered Extensions such as [`man()`](/docs/modules/man), [`skill()`](/docs/modules/skills), and [`completion()`](/docs/modules/extensions/completion) contribute build hooks. `crust build` runs those hooks while preparing each entry, writes the files they return, and copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`resolveArtifactDir(name)`](/docs/api/crust#resolveartifactdirname).
+Registered Extensions such as [`man()`](/docs/modules/man), [`skills()`](/docs/modules/skills), and [`completion()`](/docs/modules/completion) contribute build hooks. `crust build` runs those hooks while preparing each entry, writes the files they return, and copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`artifactPath(name)`](/docs/api/crust#artifactpathpath).
 
-- Each hook's returned paths are recorded per `bin` entry under `build` in `.crust/manifest.json`. Loose top-level files are recorded but not copied into packages.
-- With several `bin` entries, same-named directories merge, so `man/greet.1` and `man/admin.1` coexist. A path two entries both write fails the build naming both commands; collisions are compared case-insensitively.
-- Upgrade `@crustjs/core`, `@crustjs/crust`, and build-hook Extensions together. Reports from an incompatible Core fail preparation with upgrade guidance.
+- For each `bin` entry, `Generated` lists only the Extensions that wrote files. The `--json` reports and the `build` field in `.crust/manifest.json` record every hook's returned paths, including empty lists. Loose top-level files are recorded but not copied into packages.
+- With several `bin` entries, same-named directories merge, so `man/greet.1` and `man/admin.1` coexist, and a file two entries write at the same path with the same bytes is kept once, so bins can share data such as one API's. A path two entries both write with different bytes fails the build naming both commands; collisions are compared case-insensitively.
+- Upgrade `crustjs`, `@crustjs/cli`, and build-hook Extensions together. Reports from an incompatible Core fail preparation with upgrade guidance.
 - `--no-validate` skips all build hooks, so no artifact directories are staged and the manifest has no `build` field.
 
 Entry modules run during preparation and are not sandboxed; files they write elsewhere are not reported.

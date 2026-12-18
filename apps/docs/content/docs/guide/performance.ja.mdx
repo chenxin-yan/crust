@@ -1,0 +1,50 @@
+---
+title: パフォーマンス
+description: コストの高いセットアップを後回しにし、使わない処理を省くことで起動時間を短縮します。
+---
+
+各コマンドでは、必要な処理だけを行うようにしましょう。デプロイクライアントを使うコマンドが `deploy` だけなら、`my-cli status` の実行時に SDK を読み込んだり、デプロイ用の認証情報を確認したりするべきではありません。
+
+## コマンド定義は軽量に保つ [#keep-command-definitions-lightweight]
+
+Crust は、コマンドのルーティング、ヘルプの表示、ビルドの検証のために[コマンド定義](/ja/docs/guide/commands#split-across-files)を読み込むことがあります。引数、フラグ、動作はコマンドレシピで記述しましょう。実際のユーザーデータや外部サービスが必要な処理は、アクションに記述します。
+
+たとえば、`deploy` を定義する際には `--region` フラグを宣言するだけにとどめ、稼働中のデプロイ先の一覧は、ユーザーが実際にコマンドを実行したときにだけ取得するようにします。
+
+## 重い依存関係は必要なときに読み込む [#load-expensive-dependencies-on-demand]
+
+基本的には静的インポートを使用してください。デプロイ用 SDK の初期化に時間がかかり、しかもそれを必要とするのが `deploy` だけの場合は、その SDK を使うモジュールをアクション内で読み込みます。
+
+```ts
+import { Crust, execute } from "crustjs";
+import { help } from "crustjs/extensions";
+
+const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
+  command.action(async () => {
+    const { deploy } = await import("./deploy.ts");
+    await deploy();
+  }),
+);
+
+await execute(app);
+```
+
+SDK を読み込むのは `deploy` のアクションだけです。これは、認証情報なしで `my-cli deploy --help` を実行すると確認できます。コードがバンドルに含まれたままでも、[動的インポート](/ja/docs/guide/build-and-distribution#defer-work-until-a-command-runs)を使えば起動時間を短縮できます。
+
+## Context でセットアップを共有する [#share-setup-with-a-context]
+
+複数のコマンドで同じクライアントを使う場合は、[Context](/ja/docs/guide/contexts#setup-and-cleanup) の中で作成しましょう。`.provide(api())` を呼び出すとプロバイダーが登録されます。最初の `await ctx.api` でセットアップが実行され、同じ呼び出しの中で以降に読み取るときは、そのクライアントが再利用されます。
+
+`ctx.api` の読み取りは、実際に必要な場所のなるべく近くで行いましょう。アプリ全体のフックで `ctx.api` を読み取ると、クライアントを一切使わないコマンドまでセットアップのコストを負担することになります。
+
+## 使わないフォーマット処理をスキップする [#skip-unused-formatting]
+
+大きなテーブルは、サイズの計測や位置揃えに時間がかかります。テーブルはアクション内ではなく、[`.print()`](/ja/docs/api/crust#printprinter) 内で組み立てましょう。`--json` を指定した場合は JSON Renderer に元の行データが渡され、アクションはテーブルの作成を丸ごとスキップします。
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+## ユーザーが実際に実行するものを計測する [#measure-what-users-run]
+
+[ビルド済みの CLI](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship) を直接計測しましょう。`npm run` 経由で実行すると、パッケージマネージャーの処理時間まで含まれてしまいます。変更したコマンドと、よく使われるコマンドについて、変更前後の実行時間を計測してください。ランタイムと入力は揃えておきます。ネットワークの遅延で差が埋もれてしまう場合は、ローカルのフィクスチャを使いましょう。
+
+再現性のある計測方法については、[ベンチマークの手法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)を参照してください。

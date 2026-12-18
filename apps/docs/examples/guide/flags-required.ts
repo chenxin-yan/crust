@@ -1,14 +1,14 @@
-import { Crust } from "@crustjs/core";
+import { execute, Crust } from "crustjs";
 
 const publish = new Crust("publish")
-	.flags(
+	.flags({
 		// [!code highlight:2]
-		{ name: "token", type: "string", required: true },
-		{ name: "registry", type: "string", default: "npm" },
-	)
+		token: { type: "string", required: true },
+		registry: { type: "string", default: "npm" },
+	})
 	.action(({ flags, stdout }) => {
 		//         ^?
 		stdout(`publishing to ${flags.registry}`);
 	});
 
-await publish.execute();
+await execute(publish);

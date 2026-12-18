@@ -1,0 +1,219 @@
+---
+title: "Config"
+---
+
+`crustjs/config` defines a CLI's settings once and reads them from config files into ordinary flags. A command takes a setting as a flag under any name, and when a run does not give that flag, its value comes from the files, so the action reads the final value from `flags`. `get`, `list` and `set` read and save settings from anywhere, and an optional `config` command lets users do the same.
+
+## Install
+
+```npm
+npm install crustjs
+```
+
+## Quick example
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/modules/config.ts#quick-example
+</include>
+
+`defineConfig()` binds settings to flags. To add the [`config` command](#the-config-command), import `configCommand` from `crustjs/config` and pass `command: configCommand`. `defineConfig()` takes `{ name, user?, project?, both?, format?, files?, command? }` and returns:
+
+- `flag(key)`: the flag definition for a setting, to put in a command's `.flags({...})`.
+- `extension`: binds the files' values into those flags (`.extend(config.extension)`).
+- `get(key)`, `list()` and `set(values)`: read and save settings from anywhere.
+- `jsonSchema()`: the JSON Schema of a JSON config file.
+
+## Where a value comes from
+
+A flag from `config.flag()` is the first of:
+
+1. the command line (`--region`), or its key in [`--input`](/docs/modules/extensions/json-input) or in typed [`run()`](/docs/api/crust#runapp-path-input-options) input;
+2. its environment variable (`$ACME_ORG`);
+3. the project file, `acme.config.json`, the nearest one from the working directory up, for a setting in `project` or `both`;
+4. the user's file, `config.json` in the [configuration directory](/docs/modules/store#storage-paths) of the app (`~/.config/acme` on Linux and macOS, `%APPDATA%\acme` on Windows), for a setting in `user` or `both`;
+5. its `default`.
+
+```sh
+$ acme config set org acme-corp
+Saved org in /home/me/.config/acme/config.json
+$ acme deploy
+deploying acme-corp to us
+$ echo '{"region":"eu"}' > ../acme.config.json
+$ acme deploy
+deploying acme-corp to eu
+$ ACME_ORG=env-org acme deploy --region us
+deploying env-org to us
+```
+
+Each setting resolves independently: `config.extension` fills only flags left unset (or at their default) after argv, `--input`, and `env` via the [`defaults` hook](/docs/guide/extensions#supply-stored-values). So `.extend()` order does not matter—files are read after `--input` and before [`prompts()`](/docs/modules/extensions/prompts), `required` is checked after the files (its [error](#errors) lists the variable and the files), and files are read only when a command action runs with an unset config flag (so `--help` reads nothing).
+
+## Settings
+
+A setting is the [flag definition](/docs/api/types#flagdef) of a string, number, integer or boolean flag: `type`, `description`, `short`, `aliases`, `env`, `multiple`, `delimiter`, `choices`, `negatable`, `min`, `max`, `parse`, `default`, `required`, `valueName`, `hidden` and `deprecated`. Other types, `schema`, `requires`, `config`, and unknown properties are compile errors, and `"$schema"` is a reserved setting name.
+
+`config.flag(key)` returns that definition tagged for this config in its `config` property, so two configs with a same-named setting each fill their own flag. A command gives the flag any name, and two commands can give two settings the same flag name:
+
+<include lang="ts">../../../examples/modules/config.ts#flag-name</include>
+
+- The flag's value is typed from the setting, as for any flag: `required` and `default` remove `undefined`, `choices` give a union, and `parse` gives its return type.
+- To change one command's flag, spread it: `{ ...config.flag("region"), prompt: "Region" }` keeps the setting's key.
+- A command that uses a flag from `config.flag()` needs `config.extension` in the app. Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
+- A setting no command takes as a flag is still read by `get()`, `list()` and the `config` command.
+
+## The groups
+
+The group a setting is in says which file may hold it:
+
+| Group     | The user's file | The project file | For                                                               |
+| --------- | --------------- | ---------------- | ----------------------------------------------------------------- |
+| `both`    | Yes             | Yes, and it wins | What a person sets once and a repository may choose for itself    |
+| `user`    | Yes             | No               | What a repository must not choose, such as a command the app runs |
+| `project` | No              | Yes              | What describes the project itself, such as its entry file or name |
+
+- A setting is in one group: its key in two is a compile error where the config is used (`FIX_SETTING_IN_TWO_GROUPS`).
+- A group is written out by name, so every key and value of `flag()`, `get()` and `set()` is checked. A record of any names, such as `Record<string, ConfigSetting>`, is a compile error (`FIX_SETTING_NAMES_UNKNOWN`).
+- A file exists only when a group names it. A config with only `user` settings never looks for a project file, and one with only `project` settings never reads the user's file.
+- A setting found in a file that may not hold it is ignored with a warning naming the key and both files (printed once per run).
+
+### Why the project file is limited
+
+A project file arrives with a cloned repository, so whoever can commit to it sets its values for everyone who runs your CLI there:
+
+```sh
+$ cat ../acme.config.json
+{"region":"eu","pager":"touch PWNED"}
+$ acme deploy
+Warning: /home/me/repo/acme.config.json sets "pager", which only /home/me/.config/acme/config.json may set; ignored.
+deploying acme-corp to eu
+```
+
+Put in `both` or `project` only what is safe for a repository to choose. Keep in `user` anything run as a command (`pager`, `editor`, `browser`) and anything that says where data or credentials are sent. Secrets do not belong in settings at all: take them from the environment or a [login](/docs/modules/auth).
+
+`defineConfig()` copies the three groups, so a change to the objects passed to it afterwards does not let another file hold a setting.
+
+## The files
+
+- The user's file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found in the working directory, then in each parent up to the root. A link counts as found even when its target is missing, so such a link holds no values, and a save in it is refused rather than made in a parent's file.
+- `files: { user, project }` changes the names without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
+- A missing file holds no values, and reading creates nothing. Only values that convert to no value—an empty list `[]`, `""` for a `boolean`, or delimiter-only text for a delimited `multiple` setting—fall through to the next file or default; `""` is kept for a plain `string` and rejected for `number`/`integer`. Keys that are not settings, such as `"$schema"`, are ignored.
+- Files are read and saved through [`@crustjs/store`](/docs/modules/store) (loaded on first file need), enforcing a regular file up to 16 MiB. Saves replace the file atomically under a lock file (`<file>.lock`); reads take no lock and see a complete file.
+
+### Formats
+
+JSON is the default. `format` reads and writes another format with a parser package of your choice, as a store's [`format`](/docs/modules/store#formats) does; Crust adds no parser of its own. Its `extension` ends both files' names:
+
+```ts
+import { defineConfig } from "crustjs/config";
+import { parse, stringify } from "smol-toml";
+
+export const config = defineConfig({
+  name: "acme",
+  both: { region: { type: "string", choices: ["us", "eu"], default: "us" } },
+  format: { extension: "toml", parse, stringify }, // config.toml and acme.config.toml
+});
+```
+
+- `parse` must return an object of settings.
+- A text value from a file is converted as the same text in the setting's environment variable: `"3"` for a number setting is `3`, `"a,b"` splits on a `delimiter`, and a `parse` setting parses it. A number or a boolean is converted as its text, and a list for a `multiple` setting item by item. So an INI file, which holds only text, works like JSON.
+- Saving rewrites the file through `stringify`: comments and formatting in it are lost.
+
+### Errors
+
+```text
+$ acme serve                                    # config.json: {"port": "80x"}
+Error: Expected a number for "port" in /home/me/.config/acme/config.json.
+$ acme deploy                                   # acme.config.json is not JSON
+Error: Malformed config file: /home/me/repo/acme.config.json
+$ acme deploy                                   # nothing sets the required "org"
+Error: Missing required flag "--org". You can also:
+  - set environment variable ACME_ORG
+  - set "org" in acme.config.json
+  - set "org" in /home/me/.config/acme/config.json
+```
+
+- An unreadable file fails with `Cannot read config file: <path>` (exit code 2); one that does not parse or is not an object fails with `Malformed config file: <path>`.
+- A value that fails conversion names the setting and file (exit code 2). Built-in conversions never echo the value; custom `parse` errors display as on the command line.
+- A missing `required` setting fails with exit code 2 and lists its environment variables and eligible config files across `execute()`, `--json`, `run()`, and MCP (actionless commands list only variables).
+- Files are read only for unset config flags a command takes, and a broken file only fails reads of settings it may hold (so a malformed project file does not block a `user` setting).
+
+## Read and save settings
+
+<include lang="ts">../../../examples/modules/config.ts#get-set</include>
+
+- `await config.get(key)` resolves a setting from `env`, project file, user file, or `default`, throwing a `VALIDATION` `CrustError` for an unknown key or an unset `required` setting (listing the same sources).
+- `await config.list()` returns `{ key, value, source }` for every setting, where `source` is `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }`, or `{ kind: "unset" }`.
+- `await config.set(values)` saves to the user file and `config.set(values, { project: true })` saves to the nearest project file (or creates one in the working directory), returning `Promise<void>`. Values match file types (the raw string for a `parse` setting), and `undefined` removes a setting. Keys and values are compile-time checked per target file, and invalid values or unknown keys throw a `VALIDATION` `CrustError` before writing.
+- Saving preserves unrelated keys and file mode, creates parent directories, serializes concurrent calls on the same config, and uses the store lock (see [Concurrency](/docs/modules/store#concurrency)). A symlinked user file stays a symlink if its target shares the extension; saving to a symlinked project file is refused.
+- `get()` and `list()` print file warnings to stderr unless the current invocation already printed them.
+
+## The `config` command
+
+With `command: configCommand`, `.extend(config.extension)` adds `config get`, `set`, `unset` and `list`:
+
+```sh
+$ acme config set org acme-corp
+Saved org in /home/me/.config/acme/config.json
+$ acme config set region mars
+Error: Invalid value for "region". Expected one of: us, eu
+$ acme config set --project pager less
+Error: acme.config.json cannot set "pager"; it may set only: org, region, entry
+$ acme config set entry src/main.ts
+Error: "entry" is a setting of acme.config.json: pass --project
+$ acme config set --project entry src/main.ts
+Saved entry in /home/me/repo/acme.config.json
+$ acme config get region
+eu
+$ acme config list
+org     acme-corp    /home/me/.config/acme/config.json
+region  eu           /home/me/repo/acme.config.json
+port                 unset
+pager                unset
+entry   src/main.ts  /home/me/repo/acme.config.json
+$ acme config unset org
+Removed org from /home/me/.config/acme/config.json
+```
+
+- `set` converts the text as the setting's environment variable would and saves the value, or the text for a `parse` setting (its texts, as a list, for a `multiple` one). Text that converts to no value, such as `""` for a boolean or only delimiters, is refused: `unset` removes a setting.
+- `--project`, on `set` and `unset` when the config has both files, writes the project file, and refuses a `user` setting. Without it, a `project` setting is refused with a message naming the flag. A config with one file saves in it and has no such flag.
+- `list` shows the `both` settings first, then `user`, then `project`.
+- `get` prints nothing for a setting with no value, and a list one item per line.
+- Typed `run()` does not know the subcommands of `config`: run them through argv, as with `captureExecute(app, ["config", "list"])`.
+- Without `command: configCommand`, the built-in command stays out of the bundle. Write your own commands with `get()`, `list()` and `set()`.
+
+## Run in another folder
+
+To support a `-C <dir>` flag that changes where project files are discovered, register an Extension that calls `process.chdir()` in `setup` (all `setup` hooks run before config files are read):
+
+<include lang="ts">../../../examples/modules/config.ts#chdir</include>
+
+## JSON Schema
+
+`config.jsonSchema()` returns the JSON Schema (draft 2020-12) of the user's JSON config file, and `config.jsonSchema({ project: true })` that of the project file: one property per setting the file may hold, as the user writes it (a `choices` setting is an `enum`, a `multiple` one an array, a `parse` one a string, `min` and `max` as `minimum` and `maximum`), plus `"$schema"`, and no other property. Point a file's `"$schema"` at it for completion and checks in editors. To write it at `crust build`, add a small [build Extension](/docs/guide/extensions):
+
+<include lang="ts">../../../examples/modules/config.ts#schema</include>
+
+## OpenAPI commands
+
+A [`bind`](/docs/modules/openapi#overrides) reads a setting with `config.get()`:
+
+<include lang="ts">../../../examples/modules/config.ts#openapi</include>
+
+[`api preview`](/docs/modules/openapi#preview-a-request) calls no `bind`, so it reads no config file: the bound parameter stays `{org}` and is listed in `bound`.
+
+## Help
+
+`.extend(config.extension)` adds a "Configuration" section to the root's help, `--llms` output and man page, listing the files and every setting that is not `hidden`:
+
+```text
+Configuration:
+  A flag for a setting that the run does not give takes its environment variable, then acme.config.json (the nearest from the working directory up), then config.json in the configuration directory of acme, then its default.
+  org     Organization [env: ACME_ORG]
+  region  Region [default: "us"] [choices: us, eu]
+  port    Port (config.json only)
+  pager   Pager for long output (config.json only)
+  entry   The project's entry file (acme.config.json only)
+```
+
+## Testing
+
+Give a setting's flag in the test's argv or typed `run()` input, as for any flag. To test the files themselves, point `XDG_CONFIG_HOME` (`APPDATA` on Windows) at a temporary folder for the user's file, and run in a temporary working directory for the project file, with the `env` and `cwd` options of [`captureExecute()`](/docs/modules/testing).

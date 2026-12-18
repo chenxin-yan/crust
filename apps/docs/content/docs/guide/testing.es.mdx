@@ -1,0 +1,65 @@
+---
+title: Pruebas
+description: Prueba los resultados de los comandos, el comportamiento en la terminal y los prompts interactivos.
+---
+
+Elige el helper que corresponda a lo que quieres comprobar:
+
+| Helper             | Entrada                              | Comprueba                                                              |
+| ------------------ | ------------------------------------ | ---------------------------------------------------------------------- |
+| `run()`            | Una ruta tipada y una entrada        | El resultado tipado o el error de la acción                            |
+| `captureExecute()` | Argv, tal como lo escribe el usuario | Lo que ve el usuario en la terminal y el código de salida              |
+| `runInteractive()` | Argv, tal como lo escribe el usuario | Los prompts respondidos en una terminal simulada y el código de salida |
+
+Los tres vienen incluidos en `crustjs`. Importa `run` desde `crustjs`, `captureExecute` desde `crustjs/testing` y `runInteractive` desde `crustjs/testing/interactive`.
+
+## Inspeccionar valores y errores [#inspect-values-and-errors]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/testing.ts#run
+</include>
+
+`run()` indica si un Command Action se completó, si una extensión lo gestionó de forma anticipada o si falló, junto con su resultado, su error, `stdout` y `stderr`.
+
+- Su tipo `RunOutcome` es una unión discriminada por `status`: acótalo a `"completed"` antes de leer el `result` tipado.
+- Cuando muchas pruebas se centran en un mismo subcomando, vincúlalo una sola vez con [`at(app, path)`](/es/docs/api/crust#atapp-path) y llama a `handle.run(input?, options?)`, que recibe la misma entrada tipada y devuelve el mismo resultado.
+
+Consulta el [contrato completo de `run()`](/es/docs/api/crust#runapp-path-input-options).
+
+## Capturar el comportamiento del terminal [#capture-terminal-behavior]
+
+<include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
+
+`captureExecute()` pasa argv por `execute()` y se resuelve en `{ stdout, stderr, exitCode }`: lo que vería un usuario y el código de salida que recibiría la shell, incluida la presentación de errores de las extensiones. `stdout` y `stderr` son exactamente lo que se escribió, así que una línea impresa con `stdout(text)` termina con un salto de línea, igual que en el resultado de `run()`. Al terminar, restaura el estado de salida anterior del proceso. Sus opciones `stdin`, `isTTY` y `columns` determinan lo que la acción lee de [`stdin`](/es/docs/guide/terminal-io) y si su salida se trata como un terminal; consulta la [referencia de `captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv).
+
+<Callout type="warn">
+  Parchear `process.stdout.write` no captura la salida de Crust. Usa `captureExecute()` o pasa `io`
+  a `execute()`.
+</Callout>
+
+## Controlar los prompts [#drive-prompts]
+
+El siguiente ejemplo usa `input` del paquete independiente [`@crustjs/prompts`](/es/docs/modules/prompts#install). Para probar un solo prompt sin una app, usa [`renderPrompt()`](/es/docs/modules/testing#custom-prompts) de `@crustjs/prompts/testing`.
+
+<include lang="ts">../../../examples/guide/testing.ts#interactive</include>
+
+`runInteractive()` ejecuta argv mediante `execute()` en una terminal simulada y devuelve un manejador que escribe en ella.
+
+- `screen()` contiene la salida de los prompts, del progreso y de `stderr`. El `stdout` de la acción se captura aparte, como una tubería: léelo con el método `stdout()` del manejador.
+- `keys()` acepta teclas con nombre y `ctrl+<letter>`; un nombre mal escrito produce un error de compilación. `resize(columns, rows)` cambia el tamaño de la terminal y `cancel()` cancela la ejecución igual que Ctrl-C.
+- `await session.done` devuelve `{ stdout, stderr, exitCode }`, igual que `captureExecute()`. Nunca se rechaza: un fallo se refleja en su error renderizado y su código de salida.
+- Los prompts se muestran incluso cuando `CI` está definido, así que la prueba también pasa en los runners de CI.
+
+## Aislar el entorno [#isolate-the-environment]
+
+<include lang="ts">../../../examples/guide/testing.ts#env</include>
+
+Las opciones `env` y `cwd` de `captureExecute()` y `runInteractive()` reemplazan temporalmente `process.env` y el directorio de trabajo durante la ejecución y después los restauran: `{}` es un entorno vacío, y `{ ...process.env, NAME: "value" }` sobrescribe una sola variable. Para redirigir los directorios de configuración y de estado a una carpeta temporal, consulta [Rutas de almacenamiento](/es/docs/modules/store#storage-paths). Para un `run()` tipado, envuelve la llamada en `withEnv(env, fn)`.
+
+Como `process.env` y `cwd` afectan a todo el proceso, ejecuta de forma secuencial las pruebas que los sobrescriban; si se sobrescriben de forma concurrente, se lanza un error.
+
+Para sustituir contextos por dobles de prueba en `captureExecute()` o `runInteractive()`, pasa `provide: [myContext.of(fake)]`. Consulta [`CaptureOptions`](/es/docs/modules/testing#captureoptions).
+
+`captureExecute()` y `runInteractive()` eliminan los códigos de escape ANSI, salvo que se pase `raw: true`. `run()` devuelve el texto con estilos tal como se escribió; consulta [Salida con estilos](/es/docs/modules/testing#styled-output).
+
+Consulta la [referencia de `crustjs/testing`](/es/docs/modules/testing).

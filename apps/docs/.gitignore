@@ -15,9 +15,11 @@ node_modules
 /playwright/.cache/
 .tanstack
 
+# Left behind by the fumadocs-mdx 15 CLI in a checkout that predates fumadocs-mdx 16.
 .source
 
 .wrangler
 
 # Generated files
 content/roadmap/issues.generated.json
+src/messages/en/catalog.json

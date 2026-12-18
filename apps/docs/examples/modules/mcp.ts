@@ -1,35 +1,50 @@
 //#region extension
-import { type AnyCrust, Crust, defineCommand } from "@crustjs/core";
-import { mcpExtension } from "@crustjs/mcp";
+import { mcp } from "@crustjs/mcp";
+import { Crust, defineCommand } from "crustjs";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
 	command
 		.args({ name: "target", type: "string", required: true, choices: ["staging", "prod"] })
-		.flags({ name: "dry-run", type: "boolean" })
+		.flags({ "dry-run": { type: "boolean" } })
 		.action(({ args, flags }) => ({ target: args.target, dryRun: flags["dry-run"] === true })),
 );
 
-// `app` is read when `mcp` runs, so the callback may return the variable being
-// assigned; the return annotation breaks the type-inference cycle.
+// `mcp` serves the tree it runs in, so commands added after `.extend(mcp())` are tools too.
 export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
+	.extend(mcp())
 	.add(deploy)
-	.add(defineCommand("wipe", { description: "Delete everything" }, (c) => c.action(() => {})))
-	.extend(mcpExtension({ app: (): AnyCrust => app, exclude: [["wipe"]] }));
+	.add(
+		defineCommand("wipe", { description: "Delete everything", mcp: false }, (c) =>
+			c.action(() => {}),
+		),
+	);
+//#endregion
+
+//#region key
+export const status = defineCommand(
+	"status",
+	{ description: "Show deployment status", mcp: { readOnlyHint: true, openWorldHint: false } },
+	(command) => command.action(() => ({ healthy: true })),
+);
+
+// Opens a browser; an agent cannot finish it.
+export const login = defineCommand("login", { description: "Sign in", mcp: false }, (command) =>
+	command.action(() => {}),
+);
 //#endregion
 
 //#region headless
-import { createMcpServer, serveStdio } from "@crustjs/mcp";
+import { serveStdio } from "@crustjs/mcp";
 
-const server = await createMcpServer(app, { exclude: [["wipe"]] });
-await serveStdio(server);
+await serveStdio(app);
 //#endregion
 
 //#region manifest
 import { toolsFromSnapshot } from "@crustjs/mcp";
+import { snapshot } from "crustjs";
 
-// Exclusions are per manifest or server, not part of the snapshot: without this
-// option `wipe` would be listed too.
-const tools = toolsFromSnapshot(await app.snapshot(), { exclude: [["wipe"]] });
+// `wipe` sets `mcp: false`, so it is not listed.
+const tools = toolsFromSnapshot(await snapshot(app));
 console.log(tools.map((tool) => tool.name)); // => ["deploy"]
 console.log(tools[0]?.inputSchema);
 // => {
@@ -37,7 +52,6 @@ console.log(tools[0]?.inputSchema);
 //   properties: {
 //     target: { type: "string", enum: ["staging", "prod"] },
 //     "dry-run": { type: "boolean" },
-//     raw: { type: "array", items: { type: "string" }, description: "Passthrough values, as if written after `--`" },
 //   },
 //   required: ["target"],
 // }

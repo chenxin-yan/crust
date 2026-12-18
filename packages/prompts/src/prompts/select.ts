@@ -1,74 +1,39 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Select — Single selection from a list of choices for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import { setupListPrompt } from "../core/list.ts";
-import type { KeypressEvent, PromptIO, SubmitResult } from "../core/renderer.ts";
+import type { KeypressEvent, TerminalIO, SubmitResult } from "../core/renderer.ts";
 import { runPrompt, submit } from "../core/renderer.ts";
 import { CURSOR_INDICATOR, PREFIX_SUBMITTED, PREFIX_SYMBOL } from "../core/symbols.ts";
-import type { Choice, ChoiceValue, PartialPromptTheme, PromptTheme } from "../core/types.ts";
+import type {
+	Choice,
+	ChoiceValue,
+	NotChoiceTuple,
+	PartialPromptTheme,
+	PromptTheme,
+} from "../core/types.ts";
 import type { NormalizedChoice } from "../core/utils.ts";
-import { formatSubmitted, moveCursor, renderChoiceList } from "../core/utils.ts";
+import { formatCancelled, formatSubmitted, moveCursor, renderChoiceList } from "../core/utils.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Options for the {@link select} prompt.
- *
- * @example
- * ```ts
- * const color = await select({
- *   message: "Pick a color",
- *   choices: ["red", "green", "blue"],
- * });
- * ```
- *
- * @example
- * ```ts
- * const port = await select<number>({
- *   message: "Choose a port",
- *   choices: [
- *     { label: "HTTP", value: 80 },
- *     { label: "HTTPS", value: 443, hint: "recommended" },
- *   ],
- *   default: 443,
- * });
- * ```
- */
 export interface SelectOptions<T> {
-	/** The prompt message displayed to the user */
-	readonly message?: string;
+	readonly message?: string | undefined;
 	/** List of choices — strings or `{ label, value, hint? }` objects */
-	readonly choices: readonly Choice<T>[];
+	readonly choices: ReadonlyArray<Choice<T>>;
 	/** Default value — sets the initial cursor position using reference equality for object values. */
-	readonly default?: T;
+	readonly default?: T | undefined;
 	/** Initial value — if provided, the prompt is skipped and this value is returned immediately */
-	readonly initial?: T;
+	readonly initial?: T | undefined;
 	/**
 	 * Maximum number of visible choices before scrolling.
 	 *
 	 * @default 10
 	 */
-	readonly maxVisible?: number;
-	/** Per-prompt theme overrides */
-	readonly theme?: PartialPromptTheme;
+	readonly maxVisible?: number | undefined;
+	readonly theme?: PartialPromptTheme | undefined;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// State
-// ────────────────────────────────────────────────────────────────────────────
 
 interface SelectState<T> {
 	readonly cursor: number;
-	readonly choices: readonly NormalizedChoice<T>[];
+	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 	readonly scrollOffset: number;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Keypress handler
-// ────────────────────────────────────────────────────────────────────────────
 
 function createHandleKey<T>(
 	maxVisible: number,
@@ -76,7 +41,6 @@ function createHandleKey<T>(
 	return (key, state) => {
 		const totalItems = state.choices.length;
 
-		// Enter — submit currently highlighted item
 		if (key.name === "return") {
 			const selected = state.choices[state.cursor];
 			if (selected) {
@@ -85,7 +49,6 @@ function createHandleKey<T>(
 			return state;
 		}
 
-		// Arrow keys or vim bindings — move cursor with wrapping
 		if (["up", "down", "k", "j"].includes(key.name)) {
 			const delta = key.name === "up" || key.name === "k" ? -1 : 1;
 			return {
@@ -98,10 +61,6 @@ function createHandleKey<T>(
 	};
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Render
-// ────────────────────────────────────────────────────────────────────────────
-
 function renderSelect<T>(
 	state: SelectState<T>,
 	theme: PromptTheme,
@@ -110,7 +69,7 @@ function renderSelect<T>(
 ): string {
 	const prefix = theme.prefix(PREFIX_SYMBOL);
 	const msg = theme.message(message ?? "Pick an option");
-	const lines: string[] = [`${prefix} ${msg}`];
+	const lines: Array<string> = [`${prefix} ${msg}`];
 	lines.push(
 		...renderChoiceList(
 			state.choices,
@@ -141,78 +100,36 @@ function renderSubmitted<T>(
 	return formatSubmitted(prefix, msg, theme.success(label));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Display an interactive single-selection prompt from a list of choices.
- *
- * Navigate with Up/Down arrows (or k/j vim keys), confirm with Enter.
- * When the list exceeds `maxVisible` items, the viewport scrolls with
- * indicators showing more items above or below.
- *
- * If `initial` is provided, the prompt is skipped and the value is returned
- * immediately -- useful for prefilling from CLI flags.
- *
- * In non-interactive environments (no TTY), the `default` value is returned
- * automatically if provided.
- *
- * @param options - Select prompt configuration
- * @returns The value of the selected choice
- * @throws {NonInteractiveError} when stdin is not a TTY and no `initial` or `default` is provided
- *
- * @example
- * ```ts
- * const color = await select({
- *   message: "Pick a color",
- *   choices: ["red", "green", "blue"],
- * });
- * ```
- *
- * @example
- * ```ts
- * const port = await select<number>({
- *   message: "Choose a port",
- *   choices: [
- *     { label: "HTTP", value: 80 },
- *     { label: "HTTPS", value: 443, hint: "recommended" },
- *   ],
- *   default: 443,
- * });
- * ```
- *
- * @example
- * ```ts
- * // Skip prompt when flag is provided
- * const env = await select({
- *   message: "Environment?",
- *   choices: ["dev", "staging", "prod"],
- *   initial: flags.env,
- * });
- * ```
- */
-// Narrowing overloads: a literal non-empty choices tuple narrows the result
-// to the union of its values, and widened `readonly string[]` choices keep
-// `string`. Non-tuple `readonly Choice<T>[]` (e.g. generic wrappers over
-// SelectOptions<T>) matches neither and falls through to the generic
-// overload, so `select(options)` inside a wrapper stays `Promise<T>`.
-export function select<const C extends readonly [Choice<unknown>, ...Choice<unknown>[]]>(
-	options: SelectOptions<ChoiceValue<C>> & { readonly choices: C },
-	io?: PromptIO,
-): Promise<ChoiceValue<C>>;
-export function select(
-	options: SelectOptions<string> & { readonly choices: readonly string[] },
-	io?: PromptIO,
+/** Return the selected choice’s value. Without a TTY, supply `initial`. */
+// Narrowing overloads: widened `readonly string[]` choices keep `string`, and
+// non-tuple `readonly Choice<T>[]` (e.g. generic wrappers over SelectOptions<T>)
+// stays `Promise<T>`. Both reject literal tuples, which fall through to the last
+// overload and narrow the result to the union of their values, so a
+// `default`/`initial` outside the literal choices is an error instead of
+// silently widening the result. TypeScript reports a failed call against the
+// last overload, so the literal one comes last: the error then names the
+// `default` and the allowed values.
+export function select<const C extends ReadonlyArray<string>>(
+	options: SelectOptions<string> & { readonly choices: C & NotChoiceTuple<C> },
+	io?: TerminalIO,
 ): Promise<string>;
-export function select<T>(options: SelectOptions<T>, io?: PromptIO): Promise<T>;
-export async function select<T>(options: SelectOptions<T>, io?: PromptIO): Promise<T> {
-	const setup = await setupListPrompt<T, T>(
+export function select<T, const C extends ReadonlyArray<Choice<T>> = ReadonlyArray<Choice<T>>>(
+	options: SelectOptions<T> & { readonly choices: C & NotChoiceTuple<C> },
+	io?: TerminalIO,
+): Promise<T>;
+export function select<const C extends ReadonlyArray<Choice<unknown>>>(
+	options: SelectOptions<ChoiceValue<C>> & { readonly choices: C },
+	io?: TerminalIO,
+): Promise<ChoiceValue<C>>;
+export async function select<T>(options: SelectOptions<T>, io?: TerminalIO): Promise<T> {
+	const setup = setupListPrompt<T, T>(
 		options,
 		options.default === undefined ? [] : [options.default],
 		io,
 	);
-	if (setup.shortCircuited) return setup.value;
+	if (setup.shortCircuited) {
+		return setup.value;
+	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset } = setup;
 	const initialState: SelectState<T> = { cursor, choices, scrollOffset };
@@ -223,6 +140,7 @@ export async function select<T>(options: SelectOptions<T>, io?: PromptIO): Promi
 			theme: options.theme,
 			render: (state, t) => renderSelect(state, t, options.message, maxVisible),
 			handleKey: createHandleKey<T>(maxVisible),
+			renderCancelled: (_state, t) => formatCancelled(t, options.message ?? "Pick an option"),
 			renderSubmitted: (state, _value, t) => renderSubmitted(state, t, options.message),
 		},
 		promptIO,

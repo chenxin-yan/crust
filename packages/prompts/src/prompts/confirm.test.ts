@@ -1,24 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { renderPrompt } from "../testing.ts";
-import { confirm, type ConfirmOptions } from "./confirm.ts";
+import { NonInteractiveError } from "../core/renderer.ts";
+import { createPromptIO, renderPrompt } from "../testing.ts";
+import { confirm } from "./confirm.ts";
+import type { ConfirmOptions } from "./confirm.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default value
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — default value", () => {
-	it("defaults to true when no default is specified", async () => {
-		const prompt = renderPrompt(confirm, { message: "Continue?" });
-
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toBe(true);
-	});
-
 	it("uses default: false when specified", async () => {
 		const prompt = renderPrompt(confirm, {
 			message: "Continue?",
@@ -33,61 +21,17 @@ describe("confirm — default value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Toggle behavior
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — toggle", () => {
 	it("left arrow toggles value", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
 		await tick();
-		// Default is true, left should toggle to false
-		prompt.keys("left");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("left", "return");
 
 		const result = await prompt.answer;
 		expect(result).toBe(false);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Keyboard shortcuts
-// ────────────────────────────────────────────────────────────────────────────
-
-describe("confirm — shortcuts", () => {
-	it("y key sets value to true", async () => {
-		const prompt = renderPrompt(confirm, {
-			message: "Continue?",
-			default: false,
-		});
-
-		await tick();
-		prompt.type("y");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toBe(true);
-	});
-
-	it("n key sets value to false", async () => {
-		const prompt = renderPrompt(confirm, { message: "Continue?" });
-
-		await tick();
-		prompt.type("n");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toBe(false);
-	});
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// Custom labels
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("confirm — custom labels", () => {
 	it("shows selected custom label on submit", async () => {
@@ -99,38 +43,42 @@ describe("confirm — custom labels", () => {
 		});
 
 		await tick();
-		// Toggle to true (Accept)
-		prompt.type("y");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("y", "return");
 
 		await prompt.answer;
 		expect(prompt.screen()).toBe("✓ Proceed? Accept");
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("confirm — rendering", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it("renders submitted answer on confirm", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
 		await tick();
-		prompt.type("n");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("n", "return");
 
 		await prompt.answer;
-		// After submission, the selected answer should appear
 		expect(prompt.screen()).toBe("✓ Continue? No");
 	});
-});
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
+	it("draws a partial theme's slot and keeps the default for the rest", async () => {
+		vi.stubEnv("FORCE_COLOR", "1");
+		const harness = createPromptIO();
+		const write = vi.spyOn(harness.io.output, "write");
+		const answer = confirm({ message: "Continue?", theme: { prefix: () => "[CALL]" } }, harness.io);
+
+		await tick();
+		expect(write).toHaveBeenCalledWith(
+			expect.stringContaining("[CALL] \u001b[1mContinue?\u001b[22m"),
+		);
+		harness.keys("return");
+		await answer;
+	});
+});
 
 describe("confirm — no message", () => {
 	it("renders default message before and after submission", async () => {
@@ -150,35 +98,22 @@ describe("confirm — no message", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
+function nonTTY(options: ConfirmOptions): Promise<boolean> {
+	return confirm(options, nonTTYIO());
+}
 
 describe("confirm — non-TTY", () => {
-	function nonTTY(options: ConfirmOptions): Promise<boolean> {
-		return confirm(options, nonTTYIO());
-	}
-
-	it("returns explicit default value in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Continue?",
-			default: false,
-		});
-
-		expect(result).toBe(false);
+	it.each([true, false, undefined])("rejects with default %s", async (value) => {
+		await expect(nonTTY({ default: value })).rejects.toThrow(NonInteractiveError);
 	});
 
-	it("throws NonInteractiveError when no explicit default in non-TTY", async () => {
-		await expect(nonTTY({ message: "Continue?" })).rejects.toThrow("interactive terminal");
+	it("preserves an already aborted signal's reason", async () => {
+		const reason = new Error("cancelled");
+		const io = { ...nonTTYIO(), signal: AbortSignal.abort(reason) };
+		await expect(confirm({ default: true }, io)).rejects.toBe(reason);
 	});
 
-	it("prefers initial over default in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Continue?",
-			initial: true,
-			default: false,
-		});
-
-		expect(result).toBe(true);
+	it("accepts an explicit no even when yes is preselected", async () => {
+		expect(await nonTTY({ initial: false, default: true })).toBe(false);
 	});
 });

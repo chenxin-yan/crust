@@ -1,10 +1,10 @@
-import { Crust } from "@crustjs/core";
+import { execute, Crust } from "crustjs";
 
 const serve = new Crust("serve")
 	// [!code highlight]
-	.flags({ name: "color", type: "boolean", short: "c", aliases: ["colour"] })
+	.flags({ color: { type: "boolean", short: "c", aliases: ["colour"], negatable: true } })
 	.action(({ flags, stdout }) => {
 		stdout(`color=${String(flags.color)}`);
 	});
 
-await serve.execute();
+await execute(serve);

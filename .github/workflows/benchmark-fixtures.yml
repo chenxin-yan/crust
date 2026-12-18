@@ -1,0 +1,50 @@
+name: Benchmark Fixtures
+
+on:
+  pull_request:
+    paths:
+      - "benchmarks/**"
+      - ".github/workflows/benchmark-fixtures.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  fixtures:
+    # Bot-created release PRs cannot use GITHUB_TOKEN to start this workflow.
+    if: github.head_ref != 'changeset-release/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Installs and runs the other libraries, so it reads the repository and nothing else.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup runtimes
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: bun node pnpm
+
+      - name: Build Crust
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:pkgs
+
+      # Every fixture must build, type-check and print the same output. One short timed round
+      # exercises the startup section; its numbers are not the published ones.
+      - name: Verify every fixture
+        env:
+          BENCH_ROUNDS: "1"
+          BENCH_RUNS: "3"
+        run: |
+          cd benchmarks
+          pnpm install --frozen-lockfile
+          mise exec hyperfine@2.0.0 -- bun bench.mjs size types startup > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,9 @@
+/**
+ * @module-tag windows
+ */
 import { spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import {
 	chmodSync,
 	existsSync,
@@ -11,32 +16,36 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { isErrnoException } from "./error.ts";
+import { parseJsonText } from "./json.ts";
 import {
 	getWindowsShimCommand,
-	packageManagerFromUserAgent,
+	openUrl,
 	runProcess,
+	shellQuote,
+	urlLauncher,
 	which,
 } from "./process.ts";
 
-describe("packageManagerFromUserAgent", () => {
-	it("recognizes supported package manager user agents", () => {
-		expect(packageManagerFromUserAgent("bun/1.3.0")).toBe("bun");
-		expect(packageManagerFromUserAgent("pnpm/10.0.0 node/v22")).toBe("pnpm");
-		expect(packageManagerFromUserAgent("yarn/4.0.0 npm/?")).toBe("yarn");
-		expect(packageManagerFromUserAgent("npm/10.0.0 node/v22")).toBe("npm");
-		expect(packageManagerFromUserAgent("unknown/1.0.0")).toBeNull();
-		expect(packageManagerFromUserAgent(undefined)).toBeNull();
+describe("shellQuote", () => {
+	it("keeps safe words bare and single-quotes empty, apostrophe, and punctuation words", () => {
+		expect(shellQuote("a/b.txt")).toBe("a/b.txt");
+		expect(shellQuote("--name=x@1")).toBe("--name=x@1");
+		expect(shellQuote("")).toBe("''");
+		expect(shellQuote("it's")).toBe(String.raw`'it'\''s'`);
+		expect(shellQuote("a b;$(rm)|&`*")).toBe("'a b;$(rm)|&`*'");
 	});
 });
 
 describe("getWindowsShimCommand", () => {
 	it("only selects command shims on Windows when shell mode was not requested", () => {
 		expect(getWindowsShimCommand("C:/tools/bun.CMD", ["install"], false, "win32")).not.toBeNull();
-		expect(getWindowsShimCommand("tools\\gen.bat", [], true, "win32")).toBeNull();
+		expect(getWindowsShimCommand(String.raw`tools\gen.bat`, [], true, "win32")).toBeNull();
 		expect(getWindowsShimCommand("tools/gen.bat", [], false, "linux")).toBeNull();
 		expect(getWindowsShimCommand("tools/gen.exe", [], false, "win32")).toBeNull();
 	});
@@ -44,7 +53,7 @@ describe("getWindowsShimCommand", () => {
 	it("preserves the resolved shim path and escapes ordinary Windows paths", () => {
 		const invocation = getWindowsShimCommand(
 			"C:/tools/bun.cmd",
-			["build", "--env=PUBLIC_*", "C:\\work\\my app\\dist\\crust.exe"],
+			["build", "--env=PUBLIC_*", String.raw`C:\work\my app\dist\crust.exe`],
 			false,
 			"win32",
 		);
@@ -55,15 +64,15 @@ describe("getWindowsShimCommand", () => {
 				"/d",
 				"/s",
 				"/c",
-				'"C:\\tools\\bun.cmd ^^^"build^^^" ^^^"--env=PUBLIC_^^^*^^^" ^^^"C:\\work\\my^^^ app\\dist\\crust.exe^^^""',
+				String.raw`"C:\tools\bun.cmd ^^^"build^^^" ^^^"--env=PUBLIC_^^^*^^^" ^^^"C:\work\my^^^ app\dist\crust.exe^^^""`,
 			],
 			windowsVerbatimArguments: true,
 		});
 	});
 
 	it("caret-escapes spaces in the resolved shim path", () => {
-		const invocation = getWindowsShimCommand("C:\\bad tools\\bun.cmd", [], false, "win32");
-		expect(invocation?.args[3]).toBe('"C:\\bad^ tools\\bun.cmd"');
+		const invocation = getWindowsShimCommand(String.raw`C:\bad tools\bun.cmd`, [], false, "win32");
+		expect(invocation?.args[3]).toBe(String.raw`"C:\bad^ tools\bun.cmd"`);
 	});
 
 	it("rejects unsafe shell characters before selecting a command shim", () => {
@@ -98,6 +107,23 @@ function isRunning(pid: number): boolean {
 	}
 }
 
+/** The PIDs a fixture process wrote to `file` as a JSON array. */
+function readPids(file: string): ReadonlyArray<number> {
+	const pids = parseJsonText(readFileSync(file, "utf8"));
+	if (!Array.isArray(pids) || !pids.every((pid) => typeof pid === "number")) {
+		throw new Error(`Expected an array of PIDs in ${file}`);
+	}
+	return pids;
+}
+
+/** A timed child's script: it holds a descendant on its pipes and records both PIDs in `pidFile`. */
+const pipeHoldingChild = (pidFile: string) => `const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const descendant = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+fs.writeFileSync(${JSON.stringify(`${pidFile}.tmp`)}, JSON.stringify([process.pid, descendant.pid]));
+fs.renameSync(${JSON.stringify(`${pidFile}.tmp`)}, ${JSON.stringify(pidFile)});
+setInterval(() => {}, 1000);`;
+
 describe("runProcess", () => {
 	it("collects output and forwards cwd and env", async () => {
 		const cwd = tmpdir();
@@ -127,6 +153,59 @@ describe("runProcess", () => {
 		expect(result).toEqual({ exitCode: 0, stdout: "", stderr: "collected" });
 	});
 
+	it("terminates the child and rejects with the reason when its signal aborts", async () => {
+		const controller = new AbortController();
+		const reason = new DOMException("Terminated by SIGTERM.", "AbortError");
+		const started = Date.now();
+		const run = runProcess(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], {
+			signal: controller.signal,
+		});
+		setTimeout(() => controller.abort(reason), 100);
+
+		await expect(run).rejects.toBe(reason);
+		expect(Date.now() - started).toBeLessThan(10_000);
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"kills a child that ignores SIGTERM 5 seconds after its signal aborts",
+		async () => {
+			const dir = mkdtempSync(join(tmpdir(), "run-process-abort-"));
+			const ready = join(dir, "ready");
+			const controller = new AbortController();
+			const run = runProcess(
+				process.execPath,
+				[
+					"-e",
+					`process.on("SIGTERM", () => {}); setTimeout(() => {}, 20000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`,
+				],
+				{ signal: controller.signal },
+			);
+			try {
+				await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 10_000 });
+				vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+				const reason = new Error("cancelled");
+				controller.abort(reason);
+				vi.advanceTimersByTime(5000);
+				await expect(run).rejects.toBe(reason);
+			} finally {
+				vi.useRealTimers();
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+		15_000,
+	);
+
+	it("rejects with the spawn failure when the command does not exist", async () => {
+		await expect(runProcess("crust-no-such-command", [])).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("rejects an aborted signal without spawning", async () => {
+		const reason = new Error("cancelled");
+		await expect(
+			runProcess("crust-no-such-command", [], { signal: AbortSignal.abort(reason) }),
+		).rejects.toBe(reason);
+	});
+
 	for (const exitParent of [false, true]) {
 		it.skipIf(exitParent && process.platform === "win32")(
 			`kills timed-out descendants when their parent ${exitParent ? "has exited" : "is alive"}`,
@@ -139,14 +218,14 @@ require("node:fs").writeFileSync(${JSON.stringify(pidsFile)}, JSON.stringify([pr
 ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 				try {
 					await expect(
-						runProcess(process.execPath, ["-e", script], { timeout: 2_000 }),
+						runProcess(process.execPath, ["-e", script], { timeoutMs: 2000 }),
 					).rejects.toThrow(/ did not exit within 2000 ms and was killed\.$/);
-					const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
+					const pids = readPids(pidsFile);
 					expect(pids).toHaveLength(2);
 					await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]));
 				} finally {
 					try {
-						const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
+						const pids = readPids(pidsFile);
 						for (const pid of pids) {
 							if (isRunning(pid)) {
 								try {
@@ -165,46 +244,156 @@ ${exitParent ? "process.exit(0);" : "setTimeout(() => {}, 20000);"}`;
 		);
 	}
 
-	it.skipIf(process.platform === "win32" || !which("deno"))(
-		"kills the direct child under Deno with executable-scoped run permission",
-		async () => {
-			const dir = mkdtempSync(join(tmpdir(), "run-process-deno-"));
-			const pidFile = join(dir, "pid");
+	const lifetimeEvents = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const;
+	const listenerCounts = () => lifetimeEvents.map((event) => process.listenerCount(event));
+
+	it("removes its parent-lifetime listeners once a timed run settles", async () => {
+		const before = listenerCounts();
+		await runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 });
+		await expect(
+			runProcess(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { timeoutMs: 500 }),
+		).rejects.toThrow("was killed");
+		expect(listenerCounts()).toEqual(before);
+	}, 15_000);
+
+	it("shares one parent-lifetime listener per event across concurrent timed runs", async () => {
+		const before = listenerCounts();
+		const runs = Array.from({ length: 12 }, () =>
+			runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 }),
+		);
+		const shared = process.platform === "win32" ? 0 : 1;
+		expect(listenerCounts()).toEqual(before.map((count) => count + shared));
+		await Promise.all(runs);
+		expect(listenerCounts()).toEqual(before);
+	}, 15_000);
+
+	/**
+	 * Runs a Node host whose timed children (each with a pipe-holding descendant) are alive
+	 * when the host interrupts itself as `mode` describes; `concurrent` runs two and sends SIGINT.
+	 */
+	function runInterruptedHost(mode: "SIGTERM" | "exit" | "listener" | "concurrent") {
+		const dir = mkdtempSync(join(tmpdir(), "run-process-lifetime-"));
+		const pidFiles = (mode === "concurrent" ? ["first", "second"] : ["only"]).map((name) =>
+			join(dir, `${name}.json`),
+		);
+		const host = join(dir, "host.mjs");
+		writeFileSync(
+			host,
+			`import { existsSync } from "node:fs";
+import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "process.ts")).href)};
+const mode = ${JSON.stringify(mode)};
+if (mode === "listener") process.on("SIGINT", () => console.log("host listener"));
+const runs = ${JSON.stringify(pidFiles.map(pipeHoldingChild))}.map((script) => runProcess(process.execPath, ["-e", script], { timeoutMs: 60000 }));
+const poll = setInterval(() => {
+  if (!${JSON.stringify(pidFiles)}.every((pidFile) => existsSync(pidFile))) return;
+  clearInterval(poll);
+  if (mode === "exit") process.exit(3);
+  process.kill(process.pid, mode === "SIGTERM" ? "SIGTERM" : "SIGINT");
+}, 20);
+for (const run of runs) {
+  await run.catch((error) => console.log(error.message, ${JSON.stringify(lifetimeEvents)}.map((event) => process.listenerCount(event)).join()));
+}
+process.exit(0);
+`,
+		);
+		const pids: Array<number> = [];
+		try {
+			const result = spawnSync(process.execPath, [host], { encoding: "utf8", timeout: 10_000 });
+			for (const pidFile of pidFiles) {
+				if (existsSync(pidFile)) {
+					pids.push(...readPids(pidFile));
+				}
+			}
+			return { result, pids };
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	describe.skipIf(process.platform === "win32")("parent lifetime", () => {
+		const leftovers: Array<number> = [];
+
+		afterEach(() => {
+			for (const pid of leftovers.splice(0)) {
+				try {
+					process.kill(pid, "SIGKILL");
+				} catch {
+					// Already exited.
+				}
+			}
+		});
+
+		async function expectInterruptedHost(mode: Parameters<typeof runInterruptedHost>[0]) {
+			const { result, pids } = runInterruptedHost(mode);
+			leftovers.push(...pids);
+			expect(pids).toHaveLength(mode === "concurrent" ? 4 : 2);
+			await vi.waitFor(() => expect(pids.filter(isRunning)).toEqual([]), { timeout: 5000 });
+			return result;
+		}
+
+		it("kills timed children and keeps default termination when the parent gets SIGTERM", async () => {
+			expect(await expectInterruptedHost("SIGTERM")).toMatchObject({
+				status: null,
+				signal: "SIGTERM",
+				stdout: "",
+			});
+		}, 20_000);
+
+		it("kills timed children when the parent exits synchronously", async () => {
+			expect(await expectInterruptedHost("exit")).toMatchObject({ status: 3, signal: null });
+		}, 20_000);
+
+		it("kills timed children and leaves an existing parent SIGINT listener in charge", async () => {
+			expect(await expectInterruptedHost("listener")).toMatchObject({
+				status: 0,
+				signal: null,
+				// The host listener still ran and remains the only lifetime listener.
+				stdout: expect.stringMatching(
+					/^host listener\n.* was interrupted by SIGINT\. 1,0,0,0,0\n$/s,
+				),
+			});
+		}, 20_000);
+
+		it("kills concurrent timed children and still terminates by SIGINT", async () => {
+			expect(await expectInterruptedHost("concurrent")).toMatchObject({
+				status: null,
+				signal: "SIGINT",
+				stdout: "",
+			});
+		}, 20_000);
+	});
+
+	// Bun keeps an inherited SIG_IGN (Node resets it at startup). The real executable, not a
+	// version-manager shim that may reset signals before exec.
+	const bunPath =
+		process.platform === "linux"
+			? spawnSync("bun", ["-e", "console.log(process.execPath)"], {
+					encoding: "utf8",
+					timeout: 10_000,
+				}).stdout?.trim()
+			: undefined;
+
+	it.skipIf(!bunPath)(
+		"keeps an inherited SIGHUP ignore after a timed call on Bun",
+		() => {
+			const bun = defined(bunPath, "the path of the bun executable");
+			const dir = mkdtempSync(join(tmpdir(), "run-process-ignored-"));
 			const probe = join(dir, "probe.ts");
-			const script = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-setTimeout(() => {}, 20000);`;
 			writeFileSync(
 				probe,
-				`import assert from "node:assert/strict";
-import { runProcess } from ${JSON.stringify(new URL("./process.ts", import.meta.url).href)};
-await assert.rejects(
-  runProcess(${JSON.stringify(process.execPath)}, ["-e", ${JSON.stringify(script)}], { timeout: 2000 }),
-  { message: "Process-tree cleanup failed after timeout." },
-);`,
+				`import { runProcess } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "process.ts")).href)};
+await runProcess(process.execPath, ["-e", ""], { timeoutMs: 5000 });
+process.kill(process.pid, "SIGHUP");
+await new Promise((resolve) => setTimeout(resolve, 200));
+console.log("alive");`,
 			);
 			try {
-				const result = spawnSync(
-					"deno",
-					[
-						"run",
-						"--no-config",
-						"--no-prompt",
-						`--allow-run=${process.execPath}`,
-						"--allow-env",
-						"--allow-read",
-						probe,
-					],
-					{ encoding: "utf8", timeout: 8_000 },
-				);
-				expect(result.error).toBeUndefined();
-				expect(result.status, result.stderr).toBe(0);
-				const pid = Number(readFileSync(pidFile, "utf8"));
-				await vi.waitFor(() => expect(isRunning(pid)).toBe(false));
+				const result = spawnSync("sh", ["-c", 'trap "" HUP; exec "$0" "$1"', bun, probe], {
+					encoding: "utf8",
+					timeout: 10_000,
+				});
+				expect(result).toMatchObject({ status: 0, stdout: "alive\n" });
 			} finally {
-				if (existsSync(pidFile)) {
-					const pid = Number(readFileSync(pidFile, "utf8"));
-					if (isRunning(pid)) process.kill(pid, "SIGKILL");
-				}
 				rmSync(dir, { recursive: true, force: true });
 			}
 		},
@@ -222,7 +411,7 @@ await assert.rejects(
 			writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${probe}" %*\r\n`);
 
 			try {
-				const result = await runProcess(shim, args, { timeout: 5_000 });
+				const result = await runProcess(shim, args, { timeoutMs: 5000 });
 				expect(result.exitCode).toBe(0);
 				expect(JSON.parse(result.stdout)).toEqual(args);
 			} finally {
@@ -231,6 +420,11 @@ await assert.rejects(
 		},
 	);
 });
+
+const executable = (path: string) => {
+	writeFileSync(path, "#!/bin/sh\n");
+	chmodSync(path, 0o755);
+};
 
 describe("which", () => {
 	describe("PATH scan", () => {
@@ -255,10 +449,6 @@ describe("which", () => {
 		});
 
 		it.skipIf(process.platform === "win32")("selects the same executable as the PATH scan", () => {
-			const executable = (path: string) => {
-				writeFileSync(path, "#!/bin/sh\n");
-				chmodSync(path, 0o755);
-			};
 			const [a, b] = [join(dir, "a"), join(dir, "b")];
 			mkdirSync(a);
 			mkdirSync(b);
@@ -276,7 +466,7 @@ describe("which", () => {
 			const originalCwd = process.cwd();
 			process.chdir(dir);
 			try {
-				const cases: [path: string | undefined, command: string, expected: string | null][] = [
+				const cases: Array<[path: string | undefined, command: string, expected: string | null]> = [
 					[`${a}${delimiter}${b}`, "probe", join(a, "probe")],
 					[`${b}${delimiter}${a}`, "probe", join(b, "probe")],
 					[`${a}${delimiter}${b}`, "nonexec", join(b, "nonexec")],
@@ -309,5 +499,82 @@ describe("which", () => {
 				process.chdir(originalCwd);
 			}
 		});
+	});
+});
+
+/** A launcher's child process that emits `event` once spawned, and the `unref` it was given. */
+function fakeLauncher(event: "spawn" | "error") {
+	const unref = vi.fn();
+	const fake = new EventEmitter();
+	Object.assign(fake, { unref });
+	queueMicrotask(() =>
+		event === "spawn"
+			? fake.emit("spawn")
+			: fake.emit("error", Object.assign(new Error("spawn xdg-open ENOENT"), { code: "ENOENT" })),
+	);
+	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment, typescript/no-unsafe-type-assertion -- a ChildProcess needs a spawned process; openUrl only listens for "spawn"/"error" and calls unref()
+	return { child: fake as ChildProcess, unref };
+}
+
+describe("openUrl", () => {
+	const childProcess = process.getBuiltinModule("node:child_process");
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		"file:///etc/passwd",
+		"javascript:alert(1)",
+		"myapp://callback",
+		"https://example.com/a\nX",
+		"https://example.com/\u0085",
+		"not a url",
+	])("refuses %j without spawning", async (url) => {
+		const spawn = vi.spyOn(childProcess, "spawn");
+		expect(await openUrl(url)).toBe(false);
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("passes an http or https URL as one argv element with no shell", async () => {
+		const spawn = vi
+			.spyOn(childProcess, "spawn")
+			.mockImplementation(() => fakeLauncher("spawn").child);
+		const url = `https://example.com/a?b=1&calc.exe&c="; touch /tmp/pwn; "`;
+		expect(await openUrl(url)).toBe(true);
+		expect(await openUrl("http://example.com/")).toBe(true);
+		const [command, args, options] = defined(spawn.mock.calls[0], "a first spawn call");
+		expect(args).toContain(new URL(url).href);
+		expect(args).toHaveLength(command === "rundll32" ? 2 : 1);
+		expect(options).toMatchObject({ shell: false, detached: true });
+	});
+
+	it("passes the launcher the URL it checked, not the string as given", async () => {
+		const spawn = vi
+			.spyOn(childProcess, "spawn")
+			.mockImplementation(() => fakeLauncher("spawn").child);
+		expect(await openUrl(" https://example.com/")).toBe(true);
+		expect(defined(spawn.mock.calls[0], "a first spawn call")[1]).toContain("https://example.com/");
+	});
+
+	it("resolves false when the launcher is missing or cannot spawn, and detaches when it starts", async () => {
+		const spawn = vi.spyOn(childProcess, "spawn");
+		spawn.mockImplementation(() => fakeLauncher("error").child);
+		expect(await openUrl("https://example.com/")).toBe(false);
+		const started = fakeLauncher("spawn");
+		spawn.mockImplementation(() => started.child);
+		expect(await openUrl("https://example.com/")).toBe(true);
+		expect(started.unref).toHaveBeenCalled();
+		spawn.mockImplementation(() => {
+			throw new Error("EPERM");
+		});
+		expect(await openUrl("https://example.com/")).toBe(false);
+	});
+
+	it("builds argv launchers for every platform, never cmd /c start", () => {
+		const url = "https://example.com/a?x=1&y=2";
+		expect(urlLauncher(url, "win32")).toEqual(["rundll32", ["url.dll,FileProtocolHandler", url]]);
+		expect(urlLauncher(url, "darwin")).toEqual(["open", [url]]);
+		expect(urlLauncher(url, "linux")).toEqual(["xdg-open", [url]]);
+		expect(urlLauncher(url, "freebsd")).toEqual(["xdg-open", [url]]);
 	});
 });

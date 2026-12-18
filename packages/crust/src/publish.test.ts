@@ -1,13 +1,36 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { JsonObject } from "@crustjs/utils/json";
+// oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
+import { build } from "./build.ts";
+import { publishCommand } from "./commands/publish.ts";
 import type { DistributionManifest } from "./distribute.ts";
-import { publishStagedPackages, readPublishManifest, validatePublishManifest } from "./publish.ts";
+import {
+	assertStageMatchesProject,
+	publishStagedPackages,
+	readPublishManifest,
+	validatePublishManifest,
+} from "./publish.ts";
 
 const io = { stdout: () => {}, stderr: () => {} };
 
@@ -29,67 +52,74 @@ function viewError(code: string, spec: string): RunProcessResult {
 	};
 }
 
+/** `npm config get dry-run` printing `value`, as npm prints the setting it read. */
+function dryRunSetting(value: string): RunProcessResult {
+	return { exitCode: 0, stdout: `${value}\n`, stderr: "" };
+}
+
 type NpmHandlers = {
-	view?: (spec: string, dir: string, args: string[]) => RunProcessResult;
-	publish?: (dir: string, args: string[]) => RunProcessResult;
+	view?: (spec: string, dir: string, args: Array<string>) => RunProcessResult;
+	config?: (dir: string, args: Array<string>) => RunProcessResult;
+	publish?: (dir: string, args: Array<string>) => RunProcessResult;
 };
 
-/** Default: every version is missing (E404) and every publish succeeds. */
+/** Default: every version is missing (E404), dry-run is off, and every publish succeeds. */
 function mockNpm(handlers: NpmHandlers = {}) {
-	return vi.fn(async (dir: string, args: string[]): Promise<RunProcessResult> => {
+	return vi.fn(async (dir: string, args: Array<string>): Promise<RunProcessResult> => {
+		if (args[0] === "config") {
+			return (handlers.config ?? (() => dryRunSetting("false")))(dir, args);
+		}
 		if (args[0] === "view") {
-			return (handlers.view ?? ((spec) => viewError("E404", spec)))(args[1]!, dir, args);
+			return (handlers.view ?? ((spec) => viewError("E404", spec)))(
+				defined(args[1], "the package spec npm view was given"),
+				dir,
+				args,
+			);
 		}
 		return (handlers.publish ?? (() => ok))(dir, args);
 	});
 }
 
-function publishCalls(runNpm: ReturnType<typeof mockNpm>): string[] {
+function publishCalls(runNpm: ReturnType<typeof mockNpm>): Array<string> {
 	return runNpm.mock.calls.filter(([, args]) => args[0] === "publish").map(([dir]) => dir);
 }
 
 function writeStageFixture(tmpDir: string, manifest: DistributionManifest) {
 	mkdirSync(join(tmpDir, "root", "bin"), { recursive: true });
-	writeFileSync(
-		join(tmpDir, "root", "package.json"),
-		JSON.stringify(
-			{
-				name: manifest.root.name,
-				version: manifest.version,
-				bin: Object.fromEntries(
-					manifest.root.bins.map((command) => [command, `bin/${command}.js`]),
-				),
-				// Mirrors distribute.ts: a root-only package has no optionalDependencies field at all.
-				...(manifest.packages.length > 0
-					? {
-							optionalDependencies: Object.fromEntries(
-								manifest.packages.map((pkg) => [pkg.name, manifest.version]),
-							),
-						}
-					: {}),
-			},
-			null,
-			2,
-		),
-	);
+	const rootPackage: JsonObject = {
+		name: manifest.root.name,
+		version: manifest.version,
+		bin: Object.fromEntries(manifest.root.bins.map((command) => [command, `bin/${command}.js`])),
+	};
+	// Mirrors distribute.ts: a root-only package has no optionalDependencies field at all.
+	if (manifest.packages.length > 0) {
+		rootPackage.optionalDependencies = Object.fromEntries(
+			manifest.packages.map((pkg) => [pkg.name, manifest.version]),
+		);
+	}
+	writeFileSync(join(tmpDir, "root", "package.json"), JSON.stringify(rootPackage, null, 2));
+	for (const command of manifest.root.bins) {
+		writeFileSync(join(tmpDir, "root", "bin", `${command}.js`), "// launcher\n");
+	}
+	for (const file of manifest.root.beside ?? []) {
+		writeFileSync(join(tmpDir, "root", "bin", file), "// bundle\n");
+	}
 
 	for (const pkg of manifest.packages) {
 		mkdirSync(join(tmpDir, pkg.dir, "bin"), { recursive: true });
-		writeFileSync(
-			join(tmpDir, pkg.dir, "package.json"),
-			JSON.stringify(
-				{
-					name: pkg.name,
-					version: manifest.version,
-					bin: pkg.bins,
-					os: [pkg.os],
-					cpu: [pkg.cpu],
-					...(pkg.libc ? { libc: [pkg.libc] } : {}),
-				},
-				null,
-				2,
-			),
-		);
+		for (const file of Object.values(pkg.bins)) {
+			writeFileSync(join(tmpDir, pkg.dir, file), "binary");
+		}
+		const platformPackage: JsonObject = {
+			name: pkg.name,
+			version: manifest.version,
+			os: [pkg.os],
+			cpu: [pkg.cpu],
+		};
+		if (pkg.libc) {
+			platformPackage.libc = [pkg.libc];
+		}
+		writeFileSync(join(tmpDir, pkg.dir, "package.json"), JSON.stringify(platformPackage, null, 2));
 	}
 
 	writeFileSync(join(tmpDir, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -156,13 +186,273 @@ describe("publish manifest validation", () => {
 		);
 	});
 
+	it("rejects a stage whose name or version no longer matches the project package.json", () => {
+		const projectDir = join(tmpDir, "project");
+		mkdirSync(projectDir);
+		const writeProject = (pkg: JsonObject) =>
+			writeFileSync(join(projectDir, "package.json"), JSON.stringify(pkg));
+
+		const targets = ["bun-darwin-arm64", "bun-linux-x64"];
+		writeProject({ name: "@scope/demo", version: "1.2.3", private: false, crust: { targets } });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
+
+		writeProject({ name: "@scope/demo", version: "1.2.4" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"Stage is stale: .crust/ holds @scope/demo@1.2.3, but package.json is @scope/demo@1.2.4.\n  Run `crust build` before `crust publish`.",
+		);
+
+		writeProject({ name: "@scope/renamed", version: "1.2.3" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow("Stage is stale");
+
+		writeProject({ name: { scope: "demo" }, version: [1, 2, 3] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'but package.json is {"scope":"demo"}@[1,2,3].',
+		);
+
+		writeProject({ version: "1.2.3" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"but package.json is undefined@1.2.3.",
+		);
+
+		// JSON.parse reads a number too large for a double as Infinity, which JSON would print as null.
+		writeFileSync(join(projectDir, "package.json"), '{ "name": "@scope/demo", "version": 1e400 }');
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"but package.json is @scope/demo@Infinity.",
+		);
+
+		rmSync(join(projectDir, "package.json"));
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			`Could not read ${join(projectDir, "package.json")} to check the staged packages against it`,
+		);
+	});
+
+	it("requires crust.targets for binaries and every listed target staged", () => {
+		const projectDir = join(tmpDir, "project");
+		mkdirSync(projectDir);
+		const writeProject = (crust?: JsonObject) =>
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({ name: "@scope/demo", version: "1.2.3", crust }),
+			);
+
+		writeProject({ targets: ["bun-linux-x64", "bun-windows-x64", "bun-darwin-arm64"] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"Stage is incomplete: .crust/ holds linux-x64, darwin-arm64, but package.json crust.targets also lists bun-windows-x64.\n  Run `crust build`, which stages every target in crust.targets.",
+		);
+		writeProject({ targets: ["bun-darwin-arm64", "bun-linux-x64"] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
+		// A target staged before it left crust.targets would still be published.
+		writeProject({ targets: ["bun-linux-x64"] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"Stage is stale: .crust/ holds darwin-arm64, which package.json crust.targets does not list.\n  Run `crust build`, which stages exactly the targets in crust.targets.",
+		);
+		writeProject();
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"A binary release ships the targets in package.json crust.targets, which is missing.\n  List your release targets in package.json crust.targets and run `crust build`. Valid Bun targets: bun-linux-x64, bun-linux-arm64, bun-linux-x64-musl, bun-linux-arm64-musl, bun-darwin-x64, bun-darwin-arm64, bun-windows-x64, bun-windows-arm64",
+		);
+		const nodeManifest: DistributionManifest = {
+			...manifest,
+			runtime: "node",
+			packages: manifest.packages.map((pkg) => ({ ...pkg, bins: {} })),
+		};
+		expect(() => assertStageMatchesProject(projectDir, nodeManifest)).toThrow(
+			"Valid Node targets: linux-x64, linux-arm64, darwin-x64, darwin-arm64, win-x64, win-arm64",
+		);
+		writeProject({ targets: ["linux-x64", "darwin-arm64"] });
+		expect(() => assertStageMatchesProject(projectDir, nodeManifest)).not.toThrow();
+		// A runtime package has no targets to check.
+		writeProject();
+		expect(() =>
+			assertStageMatchesProject(projectDir, {
+				...nodeManifest,
+				artifact: "package",
+				packages: [],
+			}),
+		).not.toThrow();
+		writeProject({ targets: ["all"] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow('Unknown target "all"');
+	});
+
+	it("rejects a stage of another artifact than package.json crust.artifact", () => {
+		const projectDir = join(tmpDir, "project");
+		mkdirSync(projectDir);
+		const targets = ["bun-darwin-arm64", "bun-linux-x64"];
+		const packageStage: DistributionManifest = {
+			...manifest,
+			artifact: "package",
+			packages: [],
+			publishOrder: ["root"],
+		};
+		const writeProject = (crust: JsonObject) =>
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({ name: "@scope/demo", version: "1.2.3", crust }),
+			);
+
+		// Staged with `--artifact package` before the project switched to binaries.
+		writeProject({ artifact: "binary", targets });
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).toThrow(
+			'Stage is stale: .crust/ holds a package build, but package.json crust.artifact is "binary".\n  Run `crust build`, which stages the artifact in crust.artifact.',
+		);
+		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
+
+		writeProject({ artifact: "package" });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			'holds a binary build, but package.json crust.artifact is "package".',
+		);
+		expect(() => assertStageMatchesProject(projectDir, packageStage)).not.toThrow();
+	});
+
+	it("holds the build lock from reading the stage to the last npm call", async () => {
+		const projectDir = join(tmpDir, "project");
+		writeStageFixture(join(projectDir, ".crust"), manifest);
+		writeFileSync(
+			join(projectDir, "package.json"),
+			JSON.stringify({
+				name: "@scope/demo",
+				version: "1.2.3",
+				crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+			}),
+		);
+		const lockDir = join(projectDir, ".crust.lock");
+		const competing: Array<string> = [];
+		const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+		const runProcess = vi
+			.spyOn(processUtils, "runProcess")
+			.mockImplementation(async (_npm, args) => {
+				if (args?.[0] === "view") {
+					return viewError("E404", defined(args[1], "the package spec npm view was given"));
+				}
+				if (args?.[0] === "config") {
+					return dryRunSetting("false");
+				}
+				// A build that finished here would replace .crust/ between two uploads.
+				await build({ cwd: projectDir, typecheck: false }).catch((error: unknown) => {
+					competing.push((error instanceof Error ? error.message : "").split("\n")[0] ?? "");
+				});
+				return ok;
+			});
+		const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+		const app = new Crust("test").add(publishCommand);
+		try {
+			const result = await captureExecute(app, ["publish"]);
+			expect(result.exitCode, result.stderr).toBe(0);
+			expect(competing).toEqual(
+				manifest.publishOrder.map(
+					() =>
+						`crust build or crust publish is already using ${realpathSync(projectDir)}, or an interrupted build or publish left its lock.`,
+				),
+			);
+			expect(existsSync(lockDir)).toBe(false);
+
+			// A lock another process holds stops the publish before npm runs, and stays.
+			runProcess.mockClear();
+			mkdirSync(lockDir);
+			const locked = await captureExecute(app, ["publish"]);
+			expect(locked.exitCode).toBe(1);
+			expect(locked.stderr).toContain("is already using");
+			expect(runProcess).not.toHaveBeenCalled();
+			expect(existsSync(lockDir)).toBe(true);
+		} finally {
+			cwd.mockRestore();
+			which.mockRestore();
+			runProcess.mockRestore();
+		}
+	});
+
+	// Root writes anywhere, and Windows ignores a directory's read-only mode.
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"previews a publish of a project it cannot write, and refuses the upload in words",
+		async () => {
+			const projectDir = join(tmpDir, "project");
+			writeStageFixture(join(projectDir, ".crust"), manifest);
+			writeFileSync(
+				join(projectDir, "package.json"),
+				JSON.stringify({
+					name: "@scope/demo",
+					version: "1.2.3",
+					crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] },
+				}),
+			);
+			const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
+			const runProcess = vi.spyOn(processUtils, "runProcess").mockResolvedValue(ok);
+			const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
+			const app = new Crust("test").add(publishCommand);
+			chmodSync(projectDir, 0o555);
+			try {
+				const preview = await captureExecute(app, ["publish", "--dry-run"]);
+				expect(preview.exitCode, preview.stderr).toBe(0);
+				expect(preview.stdout).toContain("Publish order:");
+
+				const upload = await captureExecute(app, ["publish"]);
+				expect(upload.exitCode).toBe(1);
+				expect(upload.stderr).toContain(
+					`crust publish needs to create .crust.lock in ${realpathSync(projectDir)} while it uploads, so no build replaces .crust/ in between, but cannot write there (EACCES).`,
+				);
+				expect(runProcess).not.toHaveBeenCalled();
+			} finally {
+				chmodSync(projectDir, 0o755);
+				cwd.mockRestore();
+				which.mockRestore();
+				runProcess.mockRestore();
+			}
+		},
+	);
+
+	it("rejects a runtime package stage without the files its launchers run from", async () => {
+		const nodeDir = join(tmpDir, "node");
+		// A code cache launcher reads its bundle from `_<command>.js` beside it.
+		const nodeManifest: DistributionManifest = {
+			version: "1.2.3",
+			runtime: "node",
+			artifact: "package",
+			root: {
+				name: "@scope/node-demo",
+				dir: "root",
+				bins: ["node-demo"],
+				beside: ["_node-demo.js"],
+			},
+			packages: [],
+			publishOrder: ["root"],
+		};
+		writeStageFixture(nodeDir, nodeManifest);
+		expect(() => validatePublishManifest(nodeDir, readPublishManifest(nodeDir))).not.toThrow();
+
+		rmSync(join(nodeDir, "root", "bin", "_node-demo.js"));
+		const runNpm = mockNpm();
+		await expect(
+			publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io),
+		).rejects.toThrow(
+			"Staged package root is missing bin/_node-demo.js, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+
+		expect(() =>
+			validatePublishManifest(nodeDir, {
+				...nodeManifest,
+				root: { ...nodeManifest.root, beside: ["../package.json"] },
+			}),
+		).toThrow("manifest.json root.beside must name files in bin/");
+
+		// A stage built before the list existed cannot show its launchers' files are staged.
+		writeFileSync(
+			join(nodeDir, "manifest.json"),
+			JSON.stringify({ ...nodeManifest, root: { ...nodeManifest.root, beside: undefined } }),
+		);
+		await expect(
+			(async () =>
+				publishStagedPackages(readPublishManifest(nodeDir), { stageDir: nodeDir, runNpm }, io))(),
+		).rejects.toThrow("Run `crust build` again.");
+		expect(runNpm).not.toHaveBeenCalled();
+	});
+
 	it("validates a root-only Node manifest and publishes just the root", async () => {
 		const nodeDir = join(tmpDir, "node");
 		const nodeManifest: DistributionManifest = {
 			version: "1.2.3",
 			runtime: "node",
 			artifact: "package",
-			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"] },
+			root: { name: "@scope/node-demo", dir: "root", bins: ["node-demo"], beside: [] },
 			packages: [],
 			publishOrder: ["root"],
 		};
@@ -205,7 +495,7 @@ describe("publish manifest validation", () => {
 			writeStageFixture(stage, manifest);
 			symlinkSync(join(stage, "root"), join(stage, "alias"), "dir");
 			const invalid = structuredClone(manifest);
-			invalid.packages[1]!.dir = alias;
+			defined(invalid.packages[1], "a second platform package").dir = alias;
 			invalid.publishOrder[1] = alias;
 			const runNpm = mockNpm();
 			await expect(publishStagedPackages(invalid, { stageDir: stage, runNpm }, io)).rejects.toThrow(
@@ -216,20 +506,20 @@ describe("publish manifest validation", () => {
 		}
 	});
 
-	it.each(["platform"])(
-		"rejects duplicate %s package names before any publisher runs",
-		async (duplicate) => {
-			const invalid = structuredClone(manifest);
-			invalid.packages[1]!.name =
-				duplicate === "root" ? invalid.root.name : invalid.packages[0]!.name;
-			writeStageFixture(tmpDir, invalid);
-			const runNpm = mockNpm();
-			await expect(
-				publishStagedPackages(invalid, { stageDir: tmpDir, runNpm }, io),
-			).rejects.toThrow(/duplicate package names/);
-			expect(runNpm).not.toHaveBeenCalled();
-		},
-	);
+	it("rejects duplicate platform package names before any publisher runs", async () => {
+		const invalid = structuredClone(manifest);
+		const [first, second] = invalid.packages;
+		defined(second, "a second platform package").name = defined(
+			first,
+			"a first platform package",
+		).name;
+		writeStageFixture(tmpDir, invalid);
+		const runNpm = mockNpm();
+		await expect(publishStagedPackages(invalid, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			/duplicate package names/,
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+	});
 
 	it("rejects external package metadata links before any publisher runs", async () => {
 		const outside = join(tmpDir, "outside.json");
@@ -272,6 +562,9 @@ describe("publish manifest validation", () => {
 			{ ...manifest, packages: [null] },
 			{ ...manifest, publishOrder: "root" },
 			{ ...manifest, packages: [{ ...manifest.packages[0], bins: [] }] },
+			// Build stages platform packages exactly for binaries; either mismatch skips release checks.
+			{ ...manifest, artifact: "package" },
+			{ ...manifest, packages: [], publishOrder: ["root"] },
 		];
 		for (const invalid of invalidManifests) {
 			writeFileSync(join(tmpDir, "manifest.json"), JSON.stringify(invalid));
@@ -302,6 +595,12 @@ describe("publish manifest validation", () => {
 			).rejects.toThrow(/package|field/);
 			expect(runNpm).not.toHaveBeenCalled();
 		}
+	});
+
+	it("rejects a packages list with a hole, which no JSON file holds", () => {
+		const sparse: DistributionManifest = { ...manifest, packages: [...manifest.packages] };
+		sparse.packages.length += 1;
+		expect(() => validatePublishManifest(tmpDir, sparse)).toThrow(/Invalid manifest.json/);
 	});
 
 	it("rejects malformed publish order", async () => {
@@ -341,12 +640,11 @@ describe("publish manifest validation", () => {
 
 		const stagedPath = join(tmpDir, "darwin-arm64", "package.json");
 		const staged = JSON.parse(readFileSync(stagedPath, "utf8"));
-		writeFileSync(
-			stagedPath,
-			JSON.stringify({ ...staged, bin: { ...staged.bin, "demo-admin": "bin/demo-admin" } }),
-		);
+		// Only the root package provides the commands: a platform package with a `bin` of the same
+		// name makes npm 10 drop the root's command.
+		writeFileSync(stagedPath, JSON.stringify({ ...staged, bin: { demo: "bin/demo" } }));
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
-			"Staged package darwin-arm64 is missing correct bin metadata for demo-admin.",
+			"Staged package darwin-arm64 must not declare bin: the root package provides the commands.",
 		);
 		writeFileSync(stagedPath, JSON.stringify(staged));
 
@@ -354,7 +652,9 @@ describe("publish manifest validation", () => {
 		const partial: DistributionManifest = {
 			...manifest,
 			packages: manifest.packages.map((pkg) =>
-				pkg.dir === "linux-x64" ? { ...pkg, bins: { demo: pkg.bins.demo! } } : pkg,
+				pkg.dir === "linux-x64"
+					? { ...pkg, bins: { demo: defined(pkg.bins.demo, "the demo binary of linux-x64") } }
+					: pkg,
 			),
 		};
 		expect(() => validatePublishManifest(tmpDir, partial)).toThrow(
@@ -368,7 +668,9 @@ describe("publish manifest validation", () => {
 	it("rejects incomplete or repeated root commands before publishing", async () => {
 		const partial = structuredClone(manifest);
 		partial.root.bins = ["demo"];
-		for (const pkg of partial.packages) delete pkg.bins["demo-admin"];
+		for (const pkg of partial.packages) {
+			delete pkg.bins["demo-admin"];
+		}
 		const runNpm = mockNpm();
 		await expect(publishStagedPackages(partial, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
 			/command/,
@@ -380,16 +682,57 @@ describe("publish manifest validation", () => {
 		expect(() => validatePublishManifest(tmpDir, repeated)).toThrow(/unique/);
 	});
 
-	it("rejects extra commands in either platform bin map", () => {
+	it("rejects extra commands in a platform package's manifest entry", () => {
 		const extra = structuredClone(manifest);
-		extra.packages[0]!.bins.extra = "bin/extra";
+		defined(extra.packages[0], "a first platform package").bins.extra = "bin/extra";
 		expect(() => validatePublishManifest(tmpDir, extra)).toThrow(/command/);
+	});
 
-		const stagedPath = join(tmpDir, "linux-x64", "package.json");
-		const staged = JSON.parse(readFileSync(stagedPath, "utf8"));
-		staged.bin.extra = "bin/extra";
-		writeFileSync(stagedPath, JSON.stringify(staged));
-		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(/command/);
+	it("rejects a stage without each command's file before contacting npm", async () => {
+		const missing = [
+			join("root", "bin", "demo-admin.js"),
+			join("linux-x64", "bin", "demo-bun-linux-x64"),
+			join("darwin-arm64", "bin", "demo-admin-bun-darwin-arm64"),
+		];
+		for (const file of missing) {
+			writeStageFixture(tmpDir, manifest);
+			rmSync(join(tmpDir, file));
+			const runNpm = mockNpm();
+			await expect(
+				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
+			).rejects.toThrow(/is missing bin\//);
+			expect(runNpm).not.toHaveBeenCalled();
+		}
+
+		// A link is packed as a link, not as the file it names.
+		writeStageFixture(tmpDir, manifest);
+		const linked = join(tmpDir, "linux-x64", "bin", "demo-bun-linux-x64");
+		rmSync(linked);
+		symlinkSync(join(tmpDir, "darwin-arm64", "bin", "demo-bun-darwin-arm64"), linked, "file");
+		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+
+		// npm packs no file behind a linked `files` entry, so a linked bin/ ships no binary.
+		rmSync(tmpDir, { recursive: true });
+		writeStageFixture(tmpDir, manifest);
+		const binDir = join(tmpDir, "linux-x64", "bin");
+		renameSync(binDir, join(tmpDir, "linux-x64", "payload"));
+		symlinkSync("payload", binDir, "dir");
+		const runNpm = mockNpm();
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"Staged package linux-x64 is missing bin/demo-bun-linux-x64, a regular file inside the package.",
+		);
+		expect(runNpm).not.toHaveBeenCalled();
+
+		// Another file than the one the launcher starts.
+		writeStageFixture(tmpDir, manifest);
+		const renamed = structuredClone(manifest);
+		defined(renamed.packages[0], "a first platform package").bins.demo =
+			"bin/demo-admin-bun-linux-x64";
+		expect(() => validatePublishManifest(tmpDir, renamed)).toThrow(
+			"Staged package linux-x64 is missing correct bin metadata for demo.",
+		);
 	});
 
 	it("rejects missing staged directories", () => {
@@ -397,6 +740,36 @@ describe("publish manifest validation", () => {
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
 			/Missing staged package directory/,
 		);
+	});
+
+	/** A dry run of the publish; returns the double that received its stderr lines. */
+	const dryRunStderr = async () => {
+		const stderr = vi.fn((_text: string) => {});
+		await publishStagedPackages(
+			manifest,
+			{ stageDir: tmpDir, dryRun: true, runNpm: mockNpm() },
+			{ stdout: () => {}, stderr },
+		);
+		return stderr;
+	};
+
+	it.skipIf(process.platform === "win32")(
+		"publishes Unix binaries from a Unix host without a warning",
+		async () => {
+			expect(await dryRunStderr()).not.toHaveBeenCalled();
+		},
+	);
+
+	it("warns when Unix binaries are published from Windows, which records no execute permission", async () => {
+		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+		try {
+			const stderr = await dryRunStderr();
+			expect(stderr).toHaveBeenCalledWith(
+				expect.stringContaining("carry no execute permission: linux-x64, darwin-arm64"),
+			);
+		} finally {
+			platform.mockRestore();
+		}
 	});
 
 	it("supports dry-run without spawning npm at all", async () => {
@@ -409,17 +782,17 @@ describe("publish manifest validation", () => {
 		const descriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
 		const npm = join(tmpDir, "npm");
 		const which = vi.spyOn(processUtils, "which").mockReturnValue(npm);
-		const runProcess = vi
-			.spyOn(processUtils, "runProcess")
-			.mockImplementation(async (_npm, args) =>
-				args?.[0] === "view"
-					? viewError("E404", args[1]!)
+		const runProcess = vi.spyOn(processUtils, "runProcess").mockImplementation(async (_npm, args) =>
+			args?.[0] === "view"
+				? viewError("E404", defined(args[1], "the package spec npm view was given"))
+				: args?.[0] === "config"
+					? dryRunSetting("false")
 					: {
 							exitCode: 0,
 							stdout: isTTY ? "" : "registry stdout\n",
 							stderr: isTTY ? "" : "registry stderr\r\n",
 						},
-			);
+		);
 		const stdout = vi.fn((_text: string) => {});
 		const stderr = vi.fn((_text: string) => {});
 		try {
@@ -429,38 +802,40 @@ describe("publish manifest validation", () => {
 				{ stageDir: tmpDir, tag: "bootstrap" },
 				{ stdout, stderr },
 			);
-			// The lookup always collects (its stdout is parsed); only publish inherits the TTY.
+			// `unknown`, because Vitest types its matchers `any`, which would make each expected call `any[]`.
+			const viewArgs: unknown = expect.arrayContaining(["view"]);
+			// The lookup always collects (its stdout is parsed). Only publish keeps the terminal, and
+			// its stdout goes to stderr: stdout is the command's, and under --json holds only JSON.
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "view")).toEqual(
-				manifest.publishOrder.map((dir) => [
-					npm,
-					expect.arrayContaining(["view"]),
-					{ cwd: join(tmpDir, dir) },
-				]),
+				manifest.publishOrder.map((dir) => [npm, viewArgs, { cwd: join(tmpDir, dir) }]),
 			);
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "publish")).toEqual(
 				manifest.publishOrder.map((dir) => [
 					npm,
 					["publish", "--tag", "bootstrap"],
-					{ cwd: join(tmpDir, dir), stdio: isTTY ? "inherit" : "collect" },
+					{ cwd: join(tmpDir, dir), stdio: isTTY ? "stderr" : "collect" },
 				]),
 			);
-			if (isTTY) {
-				expect(stdout).not.toHaveBeenCalledWith("registry stdout");
-				expect(stderr).not.toHaveBeenCalled();
-			} else {
-				expect(stdout).toHaveBeenCalledWith("registry stdout");
-				expect(stderr.mock.calls).toEqual(manifest.publishOrder.map(() => ["registry stderr"]));
-			}
+			// Collected output is relayed once per package; with the terminal, npm printed it itself.
+			// npm's own lines only: on Windows the publish also warns about the Unix targets.
+			const relayed = isTTY ? [] : manifest.publishOrder.map(() => ["registry stdout"]);
+			expect(stdout.mock.calls.filter(([line]) => line === "registry stdout")).toEqual(relayed);
+			expect(stderr.mock.calls.filter(([line]) => line === "registry stderr")).toHaveLength(
+				relayed.length,
+			);
 		} finally {
 			which.mockRestore();
 			runProcess.mockRestore();
-			if (descriptor) Object.defineProperty(process.stdin, "isTTY", descriptor);
-			else Reflect.deleteProperty(process.stdin, "isTTY");
+			if (descriptor) {
+				Object.defineProperty(process.stdin, "isTTY", descriptor);
+			} else {
+				Reflect.deleteProperty(process.stdin, "isTTY");
+			}
 		}
 	});
 
 	it("skips versions the registry already has and publishes the rest in order", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const runNpm = mockNpm({
 			view: (spec) =>
 				spec.startsWith("@scope/demo-linux-x64@") ? viewExists(spec) : viewError("E404", spec),
@@ -478,7 +853,7 @@ describe("publish manifest validation", () => {
 	});
 
 	it("is a no-op when every staged version is already published", async () => {
-		const lines: string[] = [];
+		const lines: Array<string> = [];
 		const runNpm = mockNpm({ view: viewExists });
 		await publishStagedPackages(
 			manifest,
@@ -502,12 +877,22 @@ describe("publish manifest validation", () => {
 				throw new Error("spawn npm EAGAIN");
 			},
 		],
+		[
+			"non-string error fields",
+			() => ({
+				exitCode: 1,
+				stdout: '{ "error": { "code": 1e400, "summary": { "reason": "down" } } }\n',
+				stderr: "",
+			}),
+		],
 	])("aborts before any publish when the lookup is inconclusive (%s)", async (label, view) => {
 		const runNpm = mockNpm({ view });
 		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
 			label.startsWith("E") || label === "FETCH_ERROR"
 				? new RegExp(label)
-				: /Could not check.*\n.*Nothing was published/,
+				: label === "non-string error fields"
+					? 'Infinity: {"reason":"down"}\n  Nothing was published.'
+					: /Could not check.*\n.*Nothing was published/,
 		);
 		expect(publishCalls(runNpm)).toEqual([]);
 	});
@@ -519,7 +904,9 @@ describe("publish manifest validation", () => {
 		// npm strips build metadata on publish, so the registry (and `npm view`) answer `"1.2.3"`.
 		const runNpm = mockNpm({ view: () => viewExists("x@1.2.3") });
 		await publishStagedPackages(built, { stageDir: tmpDir, runNpm }, io);
-		expect(runNpm.mock.calls[0]![1][1]).toBe("@scope/demo-linux-x64@v1.2.3+build.7");
+		expect(defined(runNpm.mock.calls[0], "a first npm call")[1][1]).toBe(
+			"@scope/demo-linux-x64@v1.2.3+build.7",
+		);
 		expect(publishCalls(runNpm)).toEqual([]);
 	});
 
@@ -553,18 +940,72 @@ describe("publish manifest validation", () => {
 			}
 			const runNpm = mockNpm();
 			await publishStagedPackages(manifest, { stageDir: tmpDir, runNpm, registry: cli }, io);
-			const [, viewArgs] = runNpm.mock.calls[0]!;
+			const [, viewArgs] = defined(runNpm.mock.calls[0], "a first npm call");
 			expect(viewArgs.slice(4)).toEqual(expected);
 			// npm publish reads publishConfig itself; only the CLI override is forwarded.
-			const [, publishArgs] = runNpm.mock.calls.find(([, args]) => args[0] === "publish")!;
+			const [, publishArgs] = defined(
+				runNpm.mock.calls.find(([, args]) => args[0] === "publish"),
+				"an npm publish call",
+			);
 			expect(publishArgs).toEqual(cli ? ["publish", "--registry", cli] : ["publish"]);
 		},
 	);
 
+	// npm reads the setting as a boolean the way nopt does: a number is on unless zero, and any
+	// word but "false", "null" and "undefined" is on.
+	it.each(["true", "1", "yes"])(
+		"refuses before any upload when npm's dry-run setting is %j, which uploads nothing",
+		async (value) => {
+			const runNpm = mockNpm({ config: () => dryRunSetting(value) });
+			await expect(
+				publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io),
+			).rejects.toThrow(
+				`npm's dry-run setting is ${value} for linux-x64, so npm publish would upload nothing.\n  Unset npm_config_dry_run, or dry-run in an .npmrc, to publish, or run \`crust publish --dry-run\` to preview.\n  Nothing was published.`,
+			);
+			expect(publishCalls(runNpm)).toEqual([]);
+		},
+	);
+
+	// Each upload runs in its own directory, whose .npmrc npm reads for that upload alone.
+	it("reads the setting once for the directories without an .npmrc, and in each that has one", async () => {
+		writeFileSync(join(tmpDir, "root", ".npmrc"), "dry-run=true\n");
+		const runNpm = mockNpm({
+			config: (dir) => dryRunSetting(dir === join(tmpDir, "root") ? "true" : "false"),
+		});
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"npm's dry-run setting is true for root, so npm publish would upload nothing.",
+		);
+		expect(publishCalls(runNpm)).toEqual([]);
+		expect(runNpm.mock.calls.filter(([, args]) => args[0] === "config")).toEqual(
+			["linux-x64", "root"].map((dir) => [join(tmpDir, dir), ["config", "get", "dry-run"]]),
+		);
+	});
+
+	it.each(["false", "0", "null", "undefined", ""])(
+		"publishes when npm's dry-run setting is %j, which npm reads as off",
+		async (value) => {
+			const runNpm = mockNpm({ config: () => dryRunSetting(value) });
+			await publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io);
+			expect(publishCalls(runNpm)).toEqual(manifest.publishOrder.map((dir) => join(tmpDir, dir)));
+		},
+	);
+
+	it("refuses before any upload when npm cannot report its dry-run setting", async () => {
+		const runNpm = mockNpm({
+			config: () => ({ exitCode: 1, stdout: "", stderr: "npm error config broken\n" }),
+		});
+		await expect(publishStagedPackages(manifest, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
+			"Could not read npm's dry-run setting for linux-x64 (npm config get exited 1): npm error config broken\n  Nothing was published.",
+		);
+		expect(publishCalls(runNpm)).toEqual([]);
+	});
+
 	it("wraps a rejected publish in the same recovery summary", async () => {
 		const runNpm = mockNpm({
 			publish: (dir) => {
-				if (dir.endsWith("darwin-arm64")) throw new Error("spawn npm EAGAIN");
+				if (dir.endsWith("darwin-arm64")) {
+					throw new Error("spawn npm EAGAIN");
+				}
 				return ok;
 			},
 		});
@@ -574,7 +1015,7 @@ describe("publish manifest validation", () => {
 		expect(publishCalls(runNpm)).toEqual([join(tmpDir, "linux-x64"), join(tmpDir, "darwin-arm64")]);
 	});
 
-	it("resumes after a failed run without republishing what already went up", async () => {
+	it("stops at a failed publish and says what to rerun", async () => {
 		const failing = mockNpm({
 			publish: (dir) =>
 				dir.endsWith("darwin-arm64") ? { exitCode: 1, stdout: "", stderr: "" } : ok,
@@ -588,13 +1029,5 @@ describe("publish manifest validation", () => {
 			join(tmpDir, "linux-x64"),
 			join(tmpDir, "darwin-arm64"),
 		]);
-
-		// Run 2: the registry now has linux-x64.
-		const resumed = mockNpm({
-			view: (spec) =>
-				spec.startsWith("@scope/demo-linux-x64@") ? viewExists(spec) : viewError("E404", spec),
-		});
-		await publishStagedPackages(manifest, { stageDir: tmpDir, runNpm: resumed }, io);
-		expect(publishCalls(resumed)).toEqual([join(tmpDir, "darwin-arm64"), join(tmpDir, "root")]);
 	});
 });

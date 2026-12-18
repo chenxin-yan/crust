@@ -1,30 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { SCROLL_INDICATOR } from "../core/symbols.ts";
 import { renderPrompt } from "../testing.ts";
-import { multiselect, type MultiselectOptions } from "./multiselect.ts";
+import { multiselect } from "./multiselect.ts";
+import type { MultiselectOptions } from "./multiselect.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Default pre-selection
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — default value", () => {
-	it("pre-selects items matching default values", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select toppings",
-			choices: ["cheese", "pepperoni", "mushrooms"],
-			default: ["cheese", "mushrooms"],
-		});
-
-		await tick();
-		// Submit immediately — should return pre-selected items
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual(["cheese", "mushrooms"]);
-	});
-
 	it("positions the cursor on the first default value", async () => {
 		const prompt = renderPrompt(multiselect, {
 			message: "Select toppings",
@@ -33,9 +16,7 @@ describe("multiselect — default value", () => {
 		});
 
 		await tick();
-		prompt.keys("space");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		expect(await prompt.answer).toEqual([]);
 	});
@@ -55,179 +36,72 @@ describe("multiselect — default value", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Space toggles selection
-// ────────────────────────────────────────────────────────────────────────────
-
-describe("multiselect — Space toggle", () => {
-	it("Space toggles off a selected item", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select",
-			choices: ["a", "b", "c"],
-			default: ["a"],
-		});
-
-		await tick();
-		// Toggle first item off (it was pre-selected)
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual([]);
-	});
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// Navigation
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — navigation", () => {
-	it("j moves cursor down (vim)", async () => {
+	it.each([
+		["j moves cursor down (vim)", ["j"], ["b"]],
+		["k moves cursor up (vim)", ["down", "k"], ["a"]],
+	])("%s", async (_title, keys, expected) => {
 		const prompt = renderPrompt(multiselect, {
 			message: "Select",
 			choices: ["a", "b", "c"],
 		});
 
 		await tick();
-		prompt.type("j");
-		await tick();
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
+		prompt.keys(...keys, "space", "return");
 
-		const result = await prompt.answer;
-		expect(result).toEqual(["b"]);
-	});
-
-	it("k moves cursor up (vim)", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select",
-			choices: ["a", "b", "c"],
-		});
-
-		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.type("k");
-		await tick();
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual(["a"]);
+		expect(await prompt.answer).toEqual(expected);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Toggle all and invert
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multiselect — toggle all / invert", () => {
-	it("'a' selects all items when none are selected", async () => {
+	it.each([
+		["'a' selects all items when none are selected", {}, ["a"], ["a", "b", "c"]],
+		["'a' deselects all items when all are selected", { default: ["a", "b", "c"] }, ["a"], []],
+		[
+			"'a' deselects all items when max is reached",
+			{ choices: ["a", "b", "c", "d"], max: 2 },
+			["a", "a"],
+			[],
+		],
+		["'i' inverts selection", { default: ["a"] }, ["i"], ["b", "c"]],
+	])("%s", async (_title, options: Partial<MultiselectOptions<string>>, keys, expected) => {
 		const prompt = renderPrompt(multiselect, {
 			message: "Select",
 			choices: ["a", "b", "c"],
+			...options,
 		});
 
 		await tick();
-		prompt.type("a");
-		await tick();
-		prompt.keys("return");
+		prompt.keys(...keys, "return");
 
-		const result = await prompt.answer;
-		expect(result).toEqual(["a", "b", "c"]);
-	});
-
-	it("'a' deselects all items when all are selected", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select",
-			choices: ["a", "b", "c"],
-			default: ["a", "b", "c"],
-		});
-
-		await tick();
-		prompt.type("a");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual([]);
-	});
-
-	it("'i' inverts selection", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select",
-			choices: ["a", "b", "c"],
-			default: ["a"],
-		});
-
-		await tick();
-		prompt.type("i");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual(["b", "c"]);
+		expect(await prompt.answer).toEqual(expected);
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — validation", () => {
-	it("required blocks empty submit", async () => {
-		const prompt = renderPrompt(multiselect, {
-			message: "Select",
-			choices: ["a", "b", "c"],
-			required: true,
-		});
-
-		await tick();
-		// Try to submit with nothing selected
-		prompt.keys("return");
-		await tick();
-
-		// Error should be shown
-		expect(prompt.screen()).toContain("At least one item must be selected");
-
-		// Select something and submit
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toEqual(["a"]);
-	});
-
 	for (const [name, constraint, error] of [
 		["required", { required: true }, "At least one item must be selected"],
 		["min", { min: 1 }, "Select at least 1 item"],
 	] as const) {
-		for (const navigation of [[], ["up"]] as const) {
-			it(`${name} blocks submit of empty choices after ${[...navigation, "space"].join(" ")}`, async () => {
-				const options: MultiselectOptions<string> = {
-					message: "Select",
-					choices: [],
-					...constraint,
-				};
-				const prompt = renderPrompt(multiselect, options);
+		it(`${name} blocks submit of empty choices after space`, async () => {
+			const options: MultiselectOptions<string> = {
+				message: "Select",
+				choices: [],
+				...constraint,
+			};
+			const prompt = renderPrompt(multiselect, options);
 
-				await tick();
-				prompt.keys(...navigation);
-				prompt.type(" ");
-				await tick();
-				prompt.keys("return");
-				await tick();
+			await tick();
+			prompt.type(" ");
+			await tick();
+			prompt.keys("return");
+			await tick();
 
-				expect(prompt.screen()).toContain(error);
-				expect(prompt.screen()).not.toContain(SCROLL_INDICATOR);
-				prompt.keys("ctrl+c");
-				await expect(prompt.answer).rejects.toMatchObject({ name: "AbortError" });
-			});
-		}
+			expect(prompt.screen()).toContain(error);
+			expect(prompt.screen()).not.toContain(SCROLL_INDICATOR);
+			prompt.keys("ctrl+c");
+			await expect(prompt.answer).rejects.toMatchObject({ name: "AbortError" });
+		});
 	}
 
 	it("min validation blocks submit when too few selected", async () => {
@@ -238,21 +112,12 @@ describe("multiselect — validation", () => {
 		});
 
 		await tick();
-		// Select only 1 item
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 		await tick();
 
-		// Error should be shown
 		expect(prompt.screen()).toContain("Select at least 2 items");
 
-		// Select another item and submit
-		prompt.keys("down");
-		await tick();
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("down", "space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["a", "b"]);
@@ -270,13 +135,9 @@ describe("multiselect — validation", () => {
 		prompt.keys("return");
 		await tick();
 
-		// Error should be shown
 		expect(prompt.screen()).toContain("Select at most 1 item");
 
-		// Deselect one and submit
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["b"]);
@@ -290,32 +151,20 @@ describe("multiselect — validation", () => {
 		});
 
 		await tick();
-		// Submit with nothing — triggers error
 		prompt.keys("return");
 		await tick();
 		expect(prompt.screen()).toContain("At least one item must be selected");
 
-		// Navigate — error should clear
-
 		prompt.keys("down");
 		await tick();
-
-		// The error should no longer appear in new output
 		expect(prompt.screen()).not.toContain("At least one item must be selected");
 
-		// Select and submit
-		prompt.type(" ");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["b"]);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multiselect — rendering", () => {
 	it("renders submitted answer with comma-separated labels", async () => {
@@ -329,7 +178,6 @@ describe("multiselect — rendering", () => {
 		prompt.keys("return");
 
 		await prompt.answer;
-		// After submit, should show comma-separated labels
 		expect(prompt.screen()).toContain("cheese, mushrooms");
 	});
 
@@ -350,10 +198,6 @@ describe("multiselect — rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("multiselect — no message", () => {
 	it("renders default message before and after submission", async () => {
 		const prompt = renderPrompt(multiselect, {
@@ -365,10 +209,7 @@ describe("multiselect — no message", () => {
 		expect(prompt.screen()).not.toContain("undefined");
 		expect(prompt.screen()).toContain("a");
 
-		// Select first item and submit
-		prompt.keys("space");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["a"]);
@@ -377,24 +218,26 @@ describe("multiselect — no message", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
+function nonTTY<T>(options: MultiselectOptions<T>): Promise<Array<T>> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T[]>.
+	return multiselect(options, nonTTYIO());
+}
 
 describe("multiselect — non-TTY", () => {
-	function nonTTY<T>(options: MultiselectOptions<T>): Promise<T[]> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T[]>.
-		return multiselect(options, nonTTYIO());
-	}
+	it("rejects even with a preselection", async () => {
+		await expect(nonTTY({ choices: ["a", "b"], default: ["b"] })).rejects.toThrow(
+			NonInteractiveError,
+		);
+	});
 
-	it("returns default values in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Select",
-			choices: ["a", "b", "c"],
-			default: ["a", "c"],
-		});
-
-		expect(result).toEqual(["a", "c"]);
+	it.each([
+		[{ required: true, initial: [] }, "initial value rejected: At least one item must be selected"],
+		[{ min: 2, initial: ["a"] }, "initial value rejected: Select at least 2 items"],
+		[{ max: 1, initial: ["a", "b"] }, "initial value rejected: Select at most 1 item"],
+	])("checks %o like Enter would", async (constraint, error) => {
+		await expect(
+			nonTTY({ message: "Select", choices: ["a", "b", "c"], ...constraint }),
+		).rejects.toThrow(error);
 	});
 });

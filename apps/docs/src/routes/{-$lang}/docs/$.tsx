@@ -1,0 +1,163 @@
+import { createFileRoute, notFound, useLocation } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { Link } from "fumadocs-core/link";
+import { useFumadocsLoader } from "fumadocs-core/source/client";
+import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
+import { TypeTable } from "fumadocs-ui/components/type-table";
+import { useTreeContext } from "fumadocs-ui/contexts/tree";
+import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import {
+	DocsBody,
+	DocsDescription,
+	DocsPage,
+	DocsTitle,
+	MarkdownCopyButton,
+	ViewOptionsPopover,
+} from "fumadocs-ui/layouts/docs/page";
+import { getLayoutTabs, isLayoutTabActive } from "fumadocs-ui/layouts/shared";
+import defaultMdxComponents from "fumadocs-ui/mdx";
+import { Suspense, use } from "react";
+
+import { CommunityLinks } from "@/components/community-links";
+import { docs } from "@/lib/collections";
+import { uiMessages } from "@/lib/i18n";
+import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
+import { i18n } from "@/lib/locales";
+import { buildPageMeta, siteConfig } from "@/lib/seo";
+import { source } from "@/lib/source";
+
+export const Route = createFileRoute("/{-$lang}/docs/$")({
+	component: Page,
+	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
+	loader: async ({ params: { lang, _splat: splat } }) => {
+		const slugs = splat?.split("/") ?? [];
+		const data = await serverLoader({ data: { lang, slugs } });
+		await docs.getPage(data.path)?.preload();
+		return data;
+	},
+	head: ({ loaderData }) => {
+		if (!loaderData) {
+			return {};
+		}
+		const { meta: pageMeta, links: pageLinks } = buildPageMeta({
+			title: loaderData.meta.title,
+			description: loaderData.meta.description,
+			canonical: loaderData.url,
+		});
+		return {
+			meta: pageMeta,
+			links: pageLinks,
+		};
+	},
+});
+
+const serverLoader = createServerFn({
+	method: "GET",
+})
+	.validator((input: { lang?: string; slugs: Array<string> }) => input)
+	.handler(async ({ data: { lang, slugs } }) => {
+		const locale = lang ?? i18n.defaultLanguage;
+		const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
+		if (!page) {
+			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+			throw notFound();
+		}
+
+		return {
+			url: page.url,
+			path: page.path,
+			meta: {
+				title: page.data.title,
+				description: page.data.description,
+			},
+			pageTree: await source.serializePageTree(source.getPageTree(locale)),
+		};
+	});
+
+function Content({
+	url,
+	path,
+	meta,
+}: {
+	url: string;
+	path: string;
+	meta: { title: string; description?: string };
+}) {
+	const page = docs.getPage(path);
+	if (!page) {
+		throw new Error(`unknown page: ${path}`);
+	}
+	const { toc } = use(page.load());
+	const MDX = page.body;
+
+	return (
+		<DocsPage
+			toc={toc}
+			tableOfContent={{ style: "clerk" }}
+			tableOfContentPopover={{ style: "clerk" }}
+		>
+			{/* The loader names a page without a `title` after its file; the collection entry does not. */}
+			<DocsTitle>{meta.title}</DocsTitle>
+			<DocsDescription>{meta.description}</DocsDescription>
+			<div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
+				<MarkdownCopyButton markdownUrl={`${url}.md`} />
+				<ViewOptionsPopover
+					markdownUrl={`${url}.md`}
+					// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the
+					// query and fragment that the default `window.location.href` would send.
+					pageUrl={typeof window === "undefined" ? url : new URL(url, window.location.origin).href}
+					githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
+				/>
+			</div>
+			<DocsBody>
+				<MDX
+					components={{
+						...defaultMdxComponents,
+						Popup,
+						PopupContent,
+						PopupTrigger,
+						TypeTable,
+						CommunityLinks,
+					}}
+				/>
+			</DocsBody>
+		</DocsPage>
+	);
+}
+
+function SectionLinks() {
+	const { full } = useTreeContext();
+	const locale = useLocale();
+	const pathname = useLocation({ select: (location) => location.pathname });
+	return (
+		<nav aria-label={uiMessages[locale].sections} className="flex gap-6 border-b px-2 text-sm">
+			{getLayoutTabs(full).map((tab) => (
+				<Link
+					key={tab.url}
+					href={tab.url}
+					aria-current={isLayoutTabActive(tab, pathname) ? "true" : undefined}
+					className="-mb-px border-b-2 border-transparent py-2 text-fd-muted-foreground hover:text-fd-foreground aria-[current]:border-fd-primary aria-[current]:text-fd-foreground"
+				>
+					{tab.title}
+				</Link>
+			))}
+		</nav>
+	);
+}
+
+function Page() {
+	const data = useFumadocsLoader(Route.useLoaderData());
+
+	return (
+		<DocsLayout
+			{...baseOptions(useLocale())}
+			tree={data.pageTree}
+			tabs={false}
+			sidebar={{ banner: <SectionLinks /> }}
+		>
+			<Suspense>
+				<Content url={data.url} path={data.path} meta={data.meta} />
+			</Suspense>
+		</DocsLayout>
+	);
+}

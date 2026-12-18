@@ -1,0 +1,66 @@
+{
+	"name": "@crustjs/log",
+	"version": "0.1.1",
+	"description": "Structured CLI diagnostics with adaptive text and JSON Lines output",
+	"type": "module",
+	"sideEffects": false,
+	"license": "MIT",
+	"author": "chenxin-yan",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/chenxin-yan/crust.git",
+		"directory": "packages/log"
+	},
+	"homepage": "https://crustjs.com",
+	"bugs": {
+		"url": "https://github.com/chenxin-yan/crust/issues"
+	},
+	"keywords": [
+		"cli",
+		"logging",
+		"terminal",
+		"bun",
+		"typescript"
+	],
+	"files": [
+		"skills",
+		"dist"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "vp run build:task",
+		"dev": "vp pack --watch",
+		"check:types": "vp run check:types:task",
+		"test": "vp run test:task",
+		"prepack": "cp ../../LICENSE LICENSE",
+		"postpack": "rm -f LICENSE"
+	},
+	"dependencies": {
+		"@crustjs/format": "workspace:^",
+		"@crustjs/style": "workspace:^",
+		"@crustjs/utils": "workspace:^"
+	},
+	"peerDependencies": {
+		"typescript": ">=5.9.0"
+	},
+	"peerDependenciesMeta": {
+		"typescript": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"vite-plus": "catalog:"
+	},
+	"engines": {
+		"bun": ">=1.4.0",
+		"node": ">=24"
+	}
+}

@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      publishing:
+        description: Check the merged translations before publishing.
+        type: boolean
+        required: true
+
+# A literal prefix: called from release.yml, github.workflow would name the caller and share its group.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'changeset-release/main' && github.event.pull_request.user.login == 'github-actions[bot]' }}
+
+jobs:
+  check:
+    name: Format, lint, and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # The first parent of GitHub's PR merge commit is the base, even for forks.
+      - name: Require English-only docs changes
+        if: github.event_name == 'pull_request' && env.RELEASE_PR != 'true'
+        run: |
+          git diff --exit-code --name-only --no-renames HEAD^1 HEAD -- \
+            'apps/docs/content/docs/*.*.mdx' 'apps/docs/gt-lock.json' \
+            'apps/docs/src/_gt/' 'apps/docs/src/messages/' ':(exclude)apps/docs/src/messages/en/' || {
+            echo '::error::Edit English sources only. The release PR generates translations.'
+            exit 1
+          }
+
+      - uses: $/.github/actions/setup
+
+      # Until Changesets syncs GT, translated MDX can reference deleted examples and types.
+      # Use English in disposable checkouts only. The release PR checks the actual translations.
+      - &english-docs
+        name: Check English sources before translation
+        if: env.RELEASE_PR != 'true' && !inputs.publishing
+        shell: bash
+        working-directory: apps/docs
+        run: |
+          git ls-files -z -- 'content/docs/*.*.mdx' | while IFS= read -r -d '' page; do
+            stem=${page%.mdx}
+            source=${stem%.*}.mdx
+            if [[ -f "$source" ]]; then cp "$source" "$page"; else rm -- "$page"; fi
+          done
+          node --input-type=module <<'JS'
+          import { removeOrphanedMessages, writeSourceCatalog } from './translation-catalog.ts';
+          writeSourceCatalog();
+          removeOrphanedMessages('src/messages');
+          JS
+          for dir in src/messages/*; do
+            if [[ "$dir" != src/messages/en ]]; then cp src/messages/en/*.json "$dir/"; fi
+          done
+
+      # `check` prebuilds every library, which can hide missing type-check prerequisites.
+      - name: Type check
+        run: pnpm run check:types
+
+      - name: Format and lint
+        run: pnpm run check
+
+      - name: Unused files, exports, and dependencies
+        run: pnpm run knip
+
+  test:
+    name: Test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux runs every test. The other hosts run the tests tagged for them
+          # (`@module-tag windows` / `macos`), so the test files decide, not this workflow.
+          - os: ubuntu-latest
+            label: Linux
+            tags: ""
+          - os: macos-latest
+            label: macOS
+            tags: --tags-filter macos
+          - os: windows-latest
+            label: Windows
+            tags: --tags-filter windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # Only Linux runs installed-tools.smoke.test.ts, which installs the staged crust for every target.
+    env:
+      CRUST_HOST_TARGET_ONLY: ${{ matrix.label != 'Linux' && '1' || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+      - *english-docs
+
+      # The image has no Secret Service; with one, the auth tests use a real keyring on Linux too.
+      - name: Start a keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-1-0
+          address=$(dbus-daemon --session --fork --print-address)
+          echo "DBUS_SESSION_BUS_ADDRESS=$address" >> "$GITHUB_ENV"
+          echo -n ci | DBUS_SESSION_BUS_ADDRESS=$address gnome-keyring-daemon --unlock --components=secrets --daemonize
+
+      # Compiling crust for another platform downloads that platform's Bun, and Bun does not retry
+      # a dropped download. Only Linux compiles every target; the other hosts download nothing.
+      - name: Read the Bun version
+        if: runner.os == 'Linux'
+        id: bun
+        run: echo "version=$(bun --version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Bun's cross-compile downloads
+        if: runner.os == 'Linux'
+        id: bun-targets
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache/bun-*-v${{ steps.bun.outputs.version }}
+          key: bun-targets-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.version }}
+
+      - name: Build and test
+        run: pnpm test ${{ matrix.tags }}
+
+      # A pull request reads the copy main saved; one it saved itself would be readable only by its
+      # own runs and counts against the repository's cache limit.
+      - name: Save Bun's cross-compile downloads
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.bun-targets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache/bun-*-v${{ steps.bun.outputs.version }}
+          key: ${{ steps.bun-targets.outputs.cache-primary-key }}
+
+      - name: Upload smoke-test workspaces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-workspaces-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/create-crust-smoke-*
+            ${{ runner.temp }}/create-crust-installed-*/diagnostics/**
+          if-no-files-found: ignore
+
+  docs:
+    name: Docs build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+      - *english-docs
+
+      - name: Build docs
+        run: pnpm run build:docs
+
+  # The one check to require on main. A job skipped because one it needs failed counts as
+  # passing for a required check, so this one always runs and fails unless all of them succeeded.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [check, test, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1

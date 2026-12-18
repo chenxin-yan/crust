@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import { password } from "./password.ts";
-import type { Equal, Expect } from "./test-helpers.ts";
+import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _passwordTypeInferenceTests() {
 	// Schema overload — resolves to the schema's transformed Output.
 	// Strict Equal so a regression to `any`/union cannot slip through.
@@ -17,7 +16,9 @@ async function _passwordTypeInferenceTests() {
 	const secret = await password({
 		message: "?",
 		validate: (v) => {
-			if (v.length < 8) throw new Error("too short");
+			if (v.length < 8) {
+				throw new Error("too short");
+			}
 		},
 	});
 	type _SecretIsString = Expect<Equal<typeof secret, string>>;

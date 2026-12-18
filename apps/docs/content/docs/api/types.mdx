@@ -3,28 +3,33 @@ title: "Types"
 description: Public command definitions, snapshots, Command Action contexts, Contexts, and Extensions.
 ---
 
-Every type on this page is a type export of `@crustjs/core`. Tables are generated from the owning declarations and omit some generic constraints and overloads; follow each section's source link for the exact contract. Most applications never name these types: `.args()`, `.flags()`, `.provide()`, and `.action()` infer them.
+Every type on this page is a type export of `crustjs`. Tables are generated from the owning declarations and omit some generic constraints and overloads; follow each section's source link for the exact contract. Most applications never name these types: `.args()`, `.flags()`, `.provide()`, and `.action()` infer them.
 
 ## Definition types
 
-Declared in [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/types.ts).
+Declared in [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/types.ts).
+
+A property a definition doesn't have, such as a misspelled `requried`, is a compile error (`FIX_UNKNOWN_PROPERTY`) wherever a definition is written: `.flags()`, `.args()`, `defineFlag()`, `defineArg()`, a Context's or Extension's `.flags()`, an Extension's `.globalFlags()`, and a command's config. Any unknown property with a defined value that gets past TypeScript fails at runtime (from source and in `crust build`) with `DEFINITION` (`unowned-key`) unless an installed Extension owns the key.
 
 ### `ValueType`
 
-| Value     | Runtime value                        |
-| --------- | ------------------------------------ |
-| `string`  | `string`                             |
-| `number`  | `number`                             |
-| `boolean` | `boolean`                            |
-| `url`     | `URL`                                |
-| `path`    | Absolute `string`, with `~` expanded |
-| `json`    | `unknown` from `JSON.parse()`        |
+| Value     | Runtime value                                                       |
+| --------- | ------------------------------------------------------------------- |
+| `string`  | `string`                                                            |
+| `number`  | `number`: a finite decimal, such as `-1.5` or `2e3`                 |
+| `integer` | `number`: digits with an optional leading minus                     |
+| `boolean` | `boolean`; as text, `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
+| `url`     | `URL`                                                               |
+| `path`    | Absolute `string`, with `~` expanded                                |
+| `json`    | `unknown` from `JSON.parse()`                                       |
+
+`number` and `integer` definitions also take `min` and `max`, inclusive bounds checked on every supplied value but not on the `default`. Boolean text (a positional argument or an environment variable) is read in any letter case; other text is a `PARSE` error. Flags also have `type: "count"`; see [`FlagDef`](#flagdef).
 
 ### `ArgDef`
 
 `ArgsDef` is `readonly ArgDef[]`. Core-value argument definitions share these fields:
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="ArgDef" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ArgDef" />
 
 ```ts
 const args = [
@@ -33,9 +38,35 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
-A core variadic value is always an array. A required core variadic without a default resolves to a nonempty tuple; an omitted variadic with a scalar `default` resolves to `[default]`. `parse` runs once per element.
+A required core variadic without a default resolves to a nonempty tuple. An omitted variadic with a scalar `default` resolves to `[default]`. `parse` runs once per element.
 
-A schema-backed argument has `name`, optional `description` and `variadic`, and a Standard Schema that receives `string | undefined` (or `string[]` when variadic). The schema owns coercion, defaults, requiredness, choices, and validation, so `type`, `required`, `default`, `choices`, and `parse` are unavailable. Its output type reaches the Command Action.
+`variadic` is a `VariadicMode`, which says which words the argument collects:
+
+| Value               | Collects                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `true`              | The remaining positional values, including words after `--`                                                      |
+| `"afterDoubleDash"` | Only the words after `--`, like clap's `Arg::last`; the other arguments fill only from words before `--`         |
+| `"passthrough"`     | Every word from the command's first positional on, as typed; the command reads flags only before that positional |
+
+```ts
+const args = [
+  { name: "task", type: "string", required: true },
+  { name: "packages", type: "string", variadic: true },
+  { name: "extra", type: "string", variadic: "afterDoubleDash" },
+] as const satisfies ArgsDef;
+```
+
+Here `packages` is always `string[]`, but `extra` is `string[] | undefined`. Without `--`, `extra` is `undefined` and has no [source](#valuesource). A bare `--` supplies `[]` with source `argv`, and `extra: []` in `run()` supplies `[]` with source `run`. Neither empty array triggers a default. The other modes (`true` and `"passthrough"`) give `[]` on omission without a default.
+
+TypeScript checks the order of an argument list, across `.args()` calls; nothing checks it at runtime:
+
+- An `"afterDoubleDash"` or `"passthrough"` argument is last (`FIX_LAST_ARGUMENT_POSITION`).
+- A `variadic: true` argument is last, or directly before a final `"afterDoubleDash"` argument (`FIX_VARIADIC_POSITION`).
+- No required argument follows an optional one (`FIX_REQUIRED_AFTER_OPTIONAL`), except an `"afterDoubleDash"` argument, which follows `--` instead. An argument with a `default` is optional, and so is a schema-backed one whose schema accepts `undefined`. A schema whose input is `unknown`, such as `z.coerce.number()`, counts as neither: it is not flagged, and a required argument may follow it.
+
+Every mode is supplied by name, as an array, in typed `run()` input, `--input`, and MCP. A word no argument takes, before or after `--`, is a usage error. See [Wrapper commands](/docs/guide/arguments-and-flags#wrapper-commands).
+
+A schema-backed argument has `name`, optional `description` and `variadic`, and a Standard Schema that receives `string | undefined` for a scalar, `string[] | undefined` for `"afterDoubleDash"`, or `string[]` for the other variadic modes. The schema owns coercion, defaults, requiredness, choices, and validation, so `type`, `required`, `default`, `choices`, and `parse` are unavailable. Its output type reaches the Command Action. TypeScript rejects a schema whose input type cannot accept a present value (`z.number()` instead of `z.coerce.number()`).
 
 ```ts
 const args = [{ name: "port", schema: z.coerce.number().int().min(1) }] as const satisfies ArgsDef;
@@ -45,70 +76,112 @@ const args = [{ name: "port", schema: z.coerce.number().int().min(1) }] as const
 
 `FlagsDef` is `Record<string, FlagDef>`. Core-value flag definitions support:
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="FlagDef" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="FlagDef" />
 
 ```ts
 const flags = {
-  verbose: { type: "boolean", short: "v" },
-  port: { type: "number", default: 3000 },
-  token: { type: "string", env: { name: "MYAPP_TOKEN" }, required: true },
-  tags: {
-    type: "string",
-    multiple: true,
-    delimiter: ",",
-    env: { name: "MYAPP_TAGS", delimiter: ":" },
-  },
+  verbose: { type: "count", short: "v" },
+  color: { type: "boolean", negatable: true },
+  port: { type: "integer", min: 1, max: 65535, default: 3000 },
+  token: { type: "string", env: "MYAPP_TOKEN", required: true },
+  registry: { type: "string", env: ["MYAPP_REGISTRY", "npm_config_registry"] },
+  tags: { type: "string", multiple: true, delimiter: ",", env: "MYAPP_TAGS" },
 } satisfies FlagsDef;
 ```
 
-`env` is consulted by terminal parsing only when the flag has no argv occurrence: argv wins over env, and env wins over `default`. The env value goes through the same conversion as an argv token and satisfies `required`. Help, man pages, and generated skills show `[env: NAME]`, never the value. Structured [`run()`](/docs/api/crust#runpath-input-options) input ignores `env`.
+A boolean flag takes no value: `--color=false` is a `PARSE` error. `--no-<name>` and `--no-<alias>` exist only for a flag with `default: true` or `negatable: true`, and help, man pages, completion, and generated skills list them only for `default: true`. `negatable` on any other type is a compile error.
 
-`delimiter` splits string argv occurrences; `env.delimiter` independently splits environment text. Both require `multiple: true` and drop empty segments. Boolean argv switches are never split.
+`type: "count"` counts occurrences: `-vvv` is `3`, and an omitted flag is `0`, typed `number`. It takes no value, negation, `default`, `required`, `multiple`, `env`, or `valueName` (only metadata such as `description`, `short`, `aliases`, `hidden`, `deprecated`, and `requires`).
 
-Schema-backed flags set `type: "string" | "boolean"` only to declare whether a value token follows, plus `schema` and the syntax fields `description`, `short`, `aliases`, `multiple`, `env`, `delimiter`, and (boolean only) `noNegate`. The schema receives the raw `string | undefined` or `boolean | undefined`; with `multiple: true` it receives an array when the flag appears and `undefined` when omitted.
+`valueName` names a value-taking flag's value in help, man pages, skills, and the `--llms` index: `--memory <bytes>` for `valueName: "bytes"`, else the type, `--memory <string>`. On a flag that takes no value (`boolean`, `count`, an exclusive group's key) it is a compile error.
+
+`env` names a variable, or lists variables of which the first that is set wins. It is consulted only when the flag has no value: no argv occurrence, or omitted from structured [`run()`](/docs/api/crust#runapp-path-input-options) input. The given value wins over env, and env wins over `default`. The env value goes through the same conversion as an argv token and satisfies `required`; an empty variable counts as unset for a boolean. Variables come from `process.env`; MCP tool calls read the server's `process.env`. Help, man pages, and generated skills show `[env: NAME]`, never the value.
+
+`delimiter` splits string argv occurrences and the environment text alike. It requires `multiple: true` and drops empty segments: `--tags ""` is `[]`, unless the flag is required, while a variable with no segment left is unset. Boolean argv switches are never split.
+
+`hidden: true` parses the flag as usual but leaves it out of help, man pages, completion, generated skills, search, and command input schemas. `deprecated: "message"` prints `Warning: flag "--name" is deprecated. message` on stderr once when the command line gives the flag, and help appends `[deprecated: message]`; command input schemas mark it `deprecated: true`. `requires: ["json"]` names flags in the same record that must be present when the flag is given. A root-only Extension flag can also name a global flag declared earlier on the same Extension. Other names are a compile error. See [Hidden and deprecated flags](/docs/guide/arguments-and-flags#hidden-and-deprecated-flags).
+
+`type: "exclusive"` declares mutually exclusive flags as one entry: `flags` holds the members, single-value core flags with their own spellings but no `default`, `required`, `negatable`, or `requires`, and `required: true` makes one member mandatory. The entry has no other keys. Its value is `{ flag, value }` for the member given (`{ flag }` for a boolean member), or `undefined`, and typed `run()` input takes the same shape. See [One of several flags](/docs/guide/arguments-and-flags#one-of-several-flags).
+
+```ts
+const flags = {
+  scope: {
+    type: "exclusive",
+    required: true,
+    flags: { "org-id": { type: "string" }, all: { type: "boolean" } },
+  },
+  jq: { type: "string", requires: ["json"] },
+  json: { type: "boolean" },
+} satisfies FlagsDef;
+// flags.scope: { flag: "org-id"; value: string } | { flag: "all" }
+```
+
+Schema-backed flags set `type: "string" | "boolean"` only to declare whether a value token follows, plus `schema` and the syntax fields `description`, `short`, `aliases`, `multiple`, `env`, `delimiter`, and (boolean only) `negatable`. The schema receives the raw `string | undefined` or `boolean | undefined`; with `multiple: true` it receives an array when the flag appears and `undefined` when omitted. As for arguments, TypeScript rejects a schema whose input type cannot accept a present value.
+
+A schema-backed flag with `type: "json"` takes one value token (no `multiple` or `delimiter`) and parses it as JSON. The schema receives the parsed `JsonValue | undefined`, and structured input (`run()`, `--input`, MCP) passes the JSON value itself; a value that is not JSON data is a `PARSE` error. Its input type must accept JSON data, typed `run()` input takes that input type, and the schema's input JSON Schema is the flag's command input property.
 
 ```ts
 const flags = {
   port: { type: "string", schema: z.coerce.number().int().min(1) },
   enabled: { type: "boolean", schema: z.boolean().default(false) },
+  body: { type: "json", schema: z.object({ name: z.string() }) },
 } satisfies FlagsDef;
 ```
 
-### `NamedFlagDef`
-
-A `FlagDef` carrying its `name`: the shape accepted by command and Context `.flags(...defs)`, and `defineFlag()`.
-
 ### `defineFlag` and `defineArg`
 
-Declare a definition separately from `.flags()` or `.args()` while keeping its literal types, without `as const`:
+Declare a definition separately from `.flags()` or `.args()` while keeping its literal types, without `as const`. A flag takes its name from the key it is attached under, so one definition can serve several names:
 
 ```ts
-import { defineArg, defineFlag } from "@crustjs/core";
+import { Crust, defineArg, defineFlag } from "crustjs";
 
-const verbose = defineFlag("verbose", { type: "boolean", short: "v" });
+const verbose = defineFlag({ type: "boolean", short: "v" });
 const target = defineArg("target", { type: "string", required: true });
+
+new Crust("build").flags({ verbose }).args(target); // --verbose
 ```
 
-Invalid literal names, defaults, and parsers fail typecheck. Dynamic definitions are checked where they are consumed. `UnnamedArgDef` is the `defineArg()` definition without its name.
+Invalid literal defaults and parsers fail typecheck. Names are checked by the [definition checks](/docs/api/crust#definition-checks), not by TypeScript. Dynamic definitions are checked where they are consumed. `UnnamedArgDef` is the `defineArg()` definition without its name.
+
+### `InferFlags` and `InferArgs`
+
+`InferFlags<F>` and `InferArgs<A>` are the value types an action receives for a flag record and an argument tuple: the types of its `flags` and `args`. A required `multiple` flag without a default is a non-empty tuple, `[T, ...T[]]`, as a required variadic argument is.
+
+```ts
+import type { FlagsDef, InferFlags } from "crustjs";
+
+const shared = {
+  region: { type: "string", choices: ["us", "eu"], default: "us" },
+} as const satisfies FlagsDef;
+type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
+```
 
 ### `MergeFlags`
 
 `MergeFlags<Base, Override>` is `Base & Override` for two flag definition maps.
 
+### `NoKeys`
+
+`NoKeys` is the empty-record type parameter used as the initial state of flags and Contexts on builders such as `CommandDefinitionBuilder<NoKeys, []>`.
+
 ### `CommandMeta`
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="CommandMeta" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="CommandMeta" />
 
-`version` comes from `new Crust(name, { version })` and appears on the root snapshot. `hidden` removes a command from help, completion, man-page, typo-suggestion, and skill listings without disabling routing. `sections` are rendered by help and man after their built-in sections.
+`version` comes from `new Crust(name, { version })` and appears on the root snapshot. `hidden` removes a command from generated listings and suggestions without disabling routing. `deprecated` prints a warning on stderr when the command line runs the command, and help marks it; it is independent of `hidden`. `sections` are rendered by documentation Extensions after their built-in sections.
+
+### `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`
+
+Empty interfaces that argument definitions, flag definitions, value-taking flag definitions, and command metadata (the root's [`RootCommandMeta`](/docs/api/crust#constructor) included) extend, as do `ArgSnapshot`, `FlagSnapshot`, and `CommandSnapshot.meta`. `ValueFlagExtras` applies only to flags that take a value (non-boolean core flags, schema string/json flags, and non-boolean exclusive members) and rejects those keys on `boolean`, `count`, and `exclusive` flags at compile time. A package adds an optional key with module augmentation (`declare module "crustjs" { interface FlagExtras { hint?: string } }`), and its Extension declares the key with [`.owns()`](#extensionbuilder). Core never reads such a key and passes it through to snapshots unchanged. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
 
 ### `CommandSectionInput`
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="CommandSectionInput" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="CommandSectionInput" />
 
-A plain-text section, optionally scoped with `only` or `except` (never both) to a nonempty list of `SectionConsumer`s. A `SectionConsumer` is an `ExtensionId` or any value exposing one at `.id`, such as the `help`, `man`, and `skill` Extension factories. `SectionAudience` is the `only` / `except` part alone.
+A plain-text section, optionally scoped with `only` or `except` (never both) to a nonempty list of `SectionConsumer`s. A `SectionConsumer` is an Extension, or any value exposing its id at `.id`, such as the `help`, `man`, and `skills` Extension factories; an id string is also accepted, for a consumer that is not an Extension. `SectionAudience` is the `only` / `except` part alone. `literal: true` marks the body as preformatted lines: help prints every body line by line, a man page puts it in a literal display, and the Markdown renderers in a fenced code block, so no renderer reflows it.
 
 ```ts
-import { help } from "@crustjs/extensions";
+import { help } from "crustjs/extensions";
 
 const sections = [
   { title: "Examples", body: "my-cli deploy prod" },
@@ -116,48 +189,57 @@ const sections = [
 ] satisfies CommandSectionInput[];
 ```
 
-Renderers filter sections for their audience first, then merge entries with the same exact, case-sensitive title, joining bodies with a newline. `CommandSection` is the validated form stored on snapshot `meta.sections`, with consumers resolved to `ExtensionId`s.
+Renderers filter sections for their audience first, then merge entries with the same exact, case-sensitive title, joining bodies with a newline. `CommandSection` is the validated form stored on snapshot `meta.sections`, with consumers resolved to Extension ids. Its `only` or `except` is typed `readonly string[]`: the input's nonempty list becomes one id per consumer, and an empty list from untyped input is kept as given.
 
 ## Command Snapshots
 
-Command Snapshots are frozen, serializable descriptions of the command tree. They omit Command Actions, parsers, schemas, and Context functions. Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details receive snapshots. Declared in [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/snapshot.ts).
+Command Snapshots are frozen, serializable descriptions of the command tree. Keys a package adds through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) pass through with their values unchanged, so they are as serializable as those values. They omit Command Actions, parsers, schemas, and Context functions; a command's `.result()` schema appears only as `output: true` plus its JSON Schema, `outputSchema`, and a schema-backed arg or flag's schema only as its input JSON Schema, `inputSchema`; each JSON Schema is present only when the schema can produce one. Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details receive snapshots. Declared in [`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts).
 
 ### `CommandSnapshot`
 
 <auto-type-table
-  path="../../../../../packages/core/src/command/snapshot.ts"
+  path="../../../../../packages/crustjs/src/command/snapshot.ts"
   name="CommandSnapshot"
 />
 
-`flags` contains effective local and Context-owned flags. `meta.sections` holds each command-authored, Context-owned, and Extension-contributed section separately; same-title merging happens only when a renderer consumes them.
+Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details build pending commands only when read. A child's `meta` (except `meta.sections`) comes from its `defineCommand()` config without running the recipe. Reading `meta.sections` or any field outside `meta` builds the child and throws any recipe error. `snapshot(app)` builds the full tree up front.
+
+`flags` contains effective local and Context-owned flags; inherited ones have `inherited: true`. When looking up keys on `snapshot.subCommands` or `snapshot.flags` from deserialized JSON, use `Object.hasOwn()`. `groups` lists the command's [`.group()`](/docs/api/crust#grouptitle-block) headings in code order, each with its `commands` or `flags`. `meta.sections` holds command-authored, Context-owned, and Extension-contributed sections separately until a renderer merges matching titles.
 
 ### `ArgSnapshot`
 
-<auto-type-table path="../../../../../packages/core/src/command/snapshot.ts" name="ArgSnapshot" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/snapshot.ts"
+  name="ArgSnapshot"
+/>
 
 ### `FlagSnapshot`
 
-<auto-type-table path="../../../../../packages/core/src/command/snapshot.ts" name="FlagSnapshot" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/snapshot.ts"
+  name="FlagSnapshot"
+/>
 
-`URL` defaults become strings. `env` records the variable name and delimiter, never the value. Object-valued JSON defaults are shared references, not copies; treat them as immutable.
+`required` is the effective requiredness the parser enforces: it is absent when the definition has a `default`. For a schema-backed arg or flag it is `true` when the schema rejects a missing value; a schema that validates asynchronously is shown as optional. `URL` defaults become strings. `env` records the variable name or names, never the value. Object-valued JSON defaults are shared references, not copies; treat them as immutable.
 
 ## Typed invocation
 
-Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runpath-input-options), [`at()`](/docs/api/crust#atpath), and the [`@crustjs/testing`](/docs/modules/testing) helpers.
+Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/typed-run.ts). These types back [`run()`](/docs/api/crust#runapp-path-input-options) and [`at()`](/docs/api/crust#atapp-path).
 
-| Type                                 | Role                                                                       |
-| ------------------------------------ | -------------------------------------------------------------------------- |
-| `CommandTree`                        | Compile-time command tree accumulated by `.add()` and `.command()`         |
-| `CommandPath<Tree>`                  | Every valid path through the tree, including the root path `[]`            |
-| `CommandShape` / `CommandShapeAt`    | Argument, flag, subtree, and result types of the command a path selects    |
-| `RunInput<Shape>`                    | Structured `args` / `flags` / `raw` input; omits sections the shape lacks  |
-| `InputArgs` / `InputFlags`           | Pre-parse input value types used by `RunInput`                             |
-| `RunInputArguments` / `RunArguments` | Argument tuples that make `input` optional when nothing is required        |
-| `CommandHandle<Shape>`               | Path-bound invoker returned by `at()`: a readonly `path` and `run()`       |
-| `AnyCrust`                           | Any completed application; broad `run()` resolves to `RunOutcome<unknown>` |
+| Type                                 | Role                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `CommandTree`                        | Compile-time command tree accumulated by `.add()` and `.command()`                                |
+| `CommandPath<Tree>`                  | Every valid path through the tree, including the root path `[]`                                   |
+| `CommandShape` / `CommandShapeAt`    | Argument, flag, subtree, result, and event types of the command a path selects                    |
+| `RunInput<Shape>`                    | Structured `args` / `flags` input; omits sections the shape lacks                                 |
+| `InputArgs` / `InputFlags`           | Pre-parse input value types used by `RunInput`                                                    |
+| `RunInputArguments` / `RunArguments` | Argument tuples that make `input` optional when nothing is required                               |
+| `CommandHandle<Shape>`               | Path-bound invoker returned by `at()`: a readonly `path` and `run()`                              |
+| `ShapeRunOutcome<Shape>`             | The `RunOutcome` of a command shape, with its result and event types                              |
+| `AnyCrust`                           | Any completed application; broad `run()` resolves to `RunOutcome<unknown>` plus optional `events` |
 
 ```ts
-import type { CommandPath, CommandShapeAt, RunInput } from "@crustjs/core";
+import type { CommandPath, CommandShapeAt, RunInput } from "crustjs";
 
 type Path = CommandPath<(typeof app)["_types"]["tree"]>; // e.g. readonly [] | readonly ["greet"]
 type GreetInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["greet"]>>;
@@ -165,65 +247,87 @@ type GreetInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], reado
 
 `Crust._types` is a type-only view of an application's inferred flags, arguments, Contexts, tree, shape, and root metadata (`rootMeta`); it has no runtime value. `AnyCrust` has no authoring methods; use it for inspection, `execute()`, and genuinely dynamic `run()` calls.
 
-JSON inputs accept JSON primitives, structurally JSON-compatible objects, and arrays; `Date`, `bigint`, and functions are excluded. `url` inputs accept `URL`.
+JSON inputs accept JSON primitives, structurally JSON-compatible objects, and arrays; `Date`, `bigint`, and functions are excluded. At runtime, with or without a schema, a value that is not JSON data, such as `NaN`, a cycle, or a `URL` nested in an object, is a `PARSE` error; an error a getter in the value throws is passed on as thrown. Supplied JSON is copied when it is bound: hooks see the copy, and so does the action unless a schema transforms it. `url` inputs accept `URL`. A `multiple` flag or variadic argument takes any array, readonly ones included, and a required one at least one value. A `choices` list built at runtime, such as `readonly Template[]`, types its input as the list's element type. A command alias known only at runtime is no typed path: use the command's name.
 
-### `RunOutcome<Result>`
+### `RunOutcome<Result, Events>`
 
-The inferred return value of `run()`. Every branch carries readonly captured `stdout` and `stderr`. Narrow `status` before reading its branch-specific field:
+The inferred return value of `run()`. Every branch carries readonly captured `stdout` and `stderr`, and the `exitCode` that `execute()` would end with for the same invocation (see [exit status](/docs/guide/error-handling#exit-status); a cancelled `run()` reports `130`). Narrow `status` before reading its branch-specific field:
 
-- `completed`: the action's awaited `result`.
+- `completed`: the `result`: the awaited output of the command's [`.result()`](/docs/api/crust#resultschema) schema, or else the action's awaited return value (an async generator's `return` value).
 - `handled`: the handling Extension id, `by`.
 - `failed`: the original thrown `error`.
 
-See the [source declaration](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/typed-run.ts) for the union and [`run()`](/docs/api/crust#runpath-input-options) for a narrowing example and capture behavior. Extension `postRun` hooks receive [`InvocationOutcome`](#invocationoutcome) instead, which carries no output or result.
+`Events` is the array of values an [async generator action](/docs/guide/commands#stream-events) yields, inferred from its yields, or `undefined` (the default) for any other command. When it is an array, `completed` carries `events`, `[]` if the action yielded nothing, and `failed` carries the events yielded so far once the action started. Without it, neither branch has `events`.
+
+See the [source declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/typed-run.ts) for the union and [`run()`](/docs/api/crust#runapp-path-input-options) for a narrowing example and capture behavior. Extension `postRun` hooks receive [`InvocationOutcome`](#invocationoutcome) instead, which carries the result but no event history, captured output or exit code.
 
 ### Parser boundary types
 
-For parser integrations and tooling. `ParseResult<A, F>` is the syntax-parsed input before required-value and schema validation: `excessArgs` holds unconsumed positionals and `rawArgs` holds tokens after `--`. `ParsedArgValue` and `ParsedFlagValue` are its erased value types. `ValidatedInput<A, F>` is the validated input passed to Command Actions.
+For parser integrations and tooling. `ParseResult<A, F>` is the syntax-parsed input before required-value and schema validation: `excessArgs` holds the positional words, before or after `--`, that no declared argument took; validation rejects them. `ParsedArgValue` and `ParsedFlagValue` are its erased value types. `ValidatedInput<A, F>` is the validated input passed to Command Actions.
 
 ## Invocation I/O
 
 ### `InvocationIO`
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="InvocationIO" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationIO" />
 
-The same callbacks are passed to the Command Action and every Context setup in the invocation.
+The same streams are passed to the Command Action, every Context setup, and every Extension hook in the invocation; Extension hooks write past the [`Renderer`](#renderer). See [Terminal I/O](/docs/guide/terminal-io).
+
+### `OutputStream`
+
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputStream" />
+
+`stdout` and `stderr`. Calling it writes a line; `write` is a standalone function, so `const { write } = stdout` works. `isTTY` and `columns` answer for the invocation's stream: the process's under `execute()`, the caller's [`OutputSink`](#outputsink) when `execute(app, { io })` replaces it, and no terminal under `run()`.
+
+### `InputStream`
+
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InputStream" />
+
+`stdin`: the process's stdin, or the async iterable passed as `execute(app, { io: { stdin } })`; under `run()` and `runCommand()`, the `stdin` option's text or bytes, else empty input. A read stops with the invocation's `signal.reason` once it is aborted, and continues where the last read stopped.
+
+### `OutputSink`
+
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="OutputSink" />
+
+What `execute(app, { io: { stdout, stderr } })` takes in place of the process's stream. It receives each write as it was made; `stdout(text)` arrives as one chunk ending in a newline.
 
 ### `InvocationOptions`
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="InvocationOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationOptions" />
 
-The optional last argument of `run(path, input?, options?)` and `handle.run(input?, options?)`.
+The optional last argument of `run(app, path, input?, options?)` and `handle.run(input?, options?)`.
 
 ### `ExecuteOptions`
 
-<auto-type-table path="../../../../../packages/core/src/types.ts" name="ExecuteOptions" />
+<auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="ExecuteOptions" />
 
-The optional argument of [`execute(options?)`](/docs/api/crust#executeoptions).
+The optional second argument of [`execute(app, options?)`](/docs/api/crust#executeapp-options).
 
 ## Command Action context
 
 ### `CrustCommandContext<A, F, Ctx>`
 
 <auto-type-table
-  path="../../../../../packages/core/src/command/crust.ts"
+  path="../../../../../packages/crustjs/src/command/crust.ts"
   name="CrustCommandContext"
 />
 
-`ctx` is a lazy `ContextBag` of the Contexts available on the command path. `rootCommand` is the root snapshot, including Extension contributions.
+`ctx` is a lazy `ContextBag` of the Contexts available on the command path. `rootCommand` is the root snapshot, including Extension contributions. `exitCode(n)` accepts integers from `0` to `255` and sets the exit code for when the action completes; the action carries on, the last call wins, and a throw replaces it (see [exit status](/docs/guide/error-handling#exit-status)).
+
+Import `runCommand` from `crustjs` and pass the original action context as its first argument. A copy of the context, or a context from a different installation of Core, produces a failed outcome. `runCommand(context, path, input?, options?)` runs a command of the same application as [`run()`](/docs/api/crust#runapp-path-input-options) does and resolves to its [`RunOutcome`](#runoutcomeresult-events), without throwing. It is a fresh invocation, with its own Contexts, Extension hooks, and captured output, so the caller's `provide` replacements don't apply. It is cancelled with the caller's invocation unless `options.signal` is given, and its `stdin` is empty unless `options.stdin` is given. It is untyped (paths are `string[]`, input is unchecked until it runs), because a command is defined before the application that holds it. An Extension's command can pair it with `rootCommand` to find and run the app's commands.
 
 ## Context types
 
-Declared in [`api/context.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/api/context.ts). See [Contexts](/docs/guide/contexts) for worked examples and [Context lifecycle](/docs/api/crust#context-lifecycle) for cleanup rules.
+Declared in [`api/context.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/context.ts). See [Contexts](/docs/guide/contexts) for worked examples and [Context lifecycle](/docs/api/crust#context-lifecycle) for cleanup rules.
 
 ### `ContextBuilder`
 
-<auto-type-table path="../../../../../packages/core/src/api/context.ts" name="ContextBuilder" />
+<auto-type-table path="../../../../../packages/crustjs/src/api/context.ts" name="ContextBuilder" />
 
 `defineContext(name)` starts an immutable definition. `.use()`, `.flags()`, and `.sections()` append and return new frozen builders; the original is unchanged. The terminal `.setup(callback)` returns a [`ContextFactory`](#contextfactory). An unfinished builder cannot be provided or used as a factory.
 
 - `.use(...factories)` declares the dependencies setup reads from `ctx`. Literal lists retain exact types; widened arrays declare open dependencies checked at runtime during composition. Empty calls are allowed.
-- `.flags(...defs)` declares owned flags. Definitions are copied, and spellings are checked against earlier calls both by TypeScript and when the method runs.
+- `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls when the method runs, by the [definition checks](/docs/api/crust#definition-checks). Only commands whose `ctx` exposes the Context parse them; see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 - `.sections(...sections)` declares [`CommandSectionInput`](#commandsectioninput) documentation, validated and frozen at declaration. It documents only the providing command (the root for Extension-provided Contexts); duplicate titles from other Contexts or command sections fail preparation. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - Setup receives types from the preceding declarations. Annotate its second parameter for factory options without restating `ctx`, flag, or return types:
 
@@ -242,11 +346,11 @@ app.provide(config()); // runs setup lazily in each invocation
 app.provide(config.of({ region: "us" })); // precomputed value, e.g. a test double
 ```
 
-`.of(value)` creates an instance with no dependencies that keeps the factory's owned flags and sections. Every invocation that pulls it disposes `value` if it is disposable (see [replacing a Context in tests](/docs/guide/contexts#replace-a-context-in-tests)).
+`.of(value)` creates an instance with no dependencies that keeps the factory's owned flags and sections. It is assignable wherever the factory's own instance is (`ReturnType<typeof config>`), and it demands nothing: a command that `.use()`s the Context needs only the Context itself, not what the real setup would read. A command's `ctx` holds only the Contexts its `.use()` names, so it reads such a dependency only by naming it, which demands it. Every invocation that pulls it disposes `value` if it is disposable (see [replacing a Context in tests](/docs/guide/contexts#replace-a-context-in-tests)).
 
 ### `ContextSetup` and `ContextBag`
 
-<auto-type-table path="../../../../../packages/core/src/api/context.ts" name="ContextSetup" />
+<auto-type-table path="../../../../../packages/crustjs/src/api/context.ts" name="ContextSetup" />
 
 `ContextSetup<Flags, Deps>` describes setup's first parameter; factory options are its second parameter. `flags` contains validated values from `.flags()`, and `.use()` determines the setup's `ctx` bag. A `ContextBag<Deps>` maps each name to a `Promise` of its value: reading a property starts memoized construction, so destructuring the bag starts every construction immediately.
 
@@ -255,7 +359,7 @@ Setup also receives the invocation's `stdout`, `stderr`, `signal`, and `defer(cl
 ### `ContextInstance`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/context.ts"
+  path="../../../../../packages/crustjs/src/api/context.ts"
   name="ContextInstance"
 />
 
@@ -267,25 +371,30 @@ The awaited value a factory produces: `FactoryValueOf<typeof config>` is what `a
 
 ### `ContextMap` and `MergeContext`
 
-`ContextMap` is the upper bound for Context registries inferred by `.provide()`; consumer-defined shapes need no index signature. `MergeContext<A, B>` is `A & B`. `AnyContextFactory` accepts any Context factory.
+`ContextMap` is the upper bound for Context registries inferred by `.provide()`; consumer-defined shapes need no index signature. `MergeContext<A, B>` is `A & B`. `AnyContextFactory` accepts any Context factory, and `AnyContextInstance` any Context instance; annotate an `ExtensionFactory` with `readonly AnyContextInstance[]` to leave its provided Contexts open. They describe what every factory and instance holds, not one set of options or flags: an `AnyContextFactory` cannot be called or make a double with `.of(value)`, since its options and value type are unknown, but `contextName` works.
+
+### `UseSource` and `UsedContexts`
+
+For a library whose own `.use()` forwards to a command's. `UseSource` is what a command's `.use()` accepts: a Context factory, an Extension or an Extension factory. `UsedContexts<Us>` is the `ContextMap` a `.use(...Us)` call adds to `ctx`: the Contexts it names, or an Extension's provided ones, not what their setups use.
 
 ## Extension types
 
-Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/api/extension.ts). See [Extensions](/docs/guide/extensions) for authoring.
+Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/extension.ts). See [Extensions](/docs/guide/extensions) for authoring.
 
 ### `ExtensionBuilder`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="ExtensionBuilder"
 />
 
 `defineExtension(id)` starts an immutable fluent definition; `defineExtension<MetaKeys>(id)` also [requires root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
-- Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`. `.flags()` owns flags. `.add()` contributes `defineCommand()` definitions at the root.
-- Lifecycle setters replace the previous callback: `.preRun()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
+- Collection methods append on repeated calls. `.use()` declares Contexts the hooks consume; every command parses the flags they own. `.provide()` installs Context instances application-wide regardless of chain position; hooks see them only if also declared with `.use()`, and their flags are parsed only by the root, its inline children, and commands that `.use()` them. `.flags(record)` owns root-only flags and `.globalFlags(record)` owns flags on every command. Both accept ordinary `FlagDef` records. A spelling cannot occur in both scopes. `.add()` contributes `defineCommand()` definitions at the root.
+- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
-- Flag spellings and contributed command names are checked for collisions by TypeScript and when the method runs.
+- Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
+- `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares the keys the Extension owns among those packages add through [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras); repeated calls append. The object form scopes each key to specific surfaces and accepts a validator callback or `{ validate?, shared?: true }`. It refuses `toJSON`, `inputSchema`, `extension`, and `inherited` with a `DEFINITION` error (`reserved-name`). Two Extensions claiming the same key on the same surface fail with `duplicate-owner` unless both set `shared: true`, and a definition that sets a key no installed Extension owns on that surface fails preparation with `unowned-key`, all during the definition checks.
 
 `.factory(define)` returns an [`ExtensionFactory`](#extensionfactory).
 
@@ -297,87 +406,184 @@ When annotating a published factory, preserve literal tuples for precise typed i
 
 ### `Extension`
 
-<auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="Extension" />
+<auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Extension" />
 
-A frozen handle created only by `defineExtension()`. Spreading or copying it does not redefine the Extension. Mint the branded `ExtensionId` with `defineExtensionId()`, which requires a non-empty, trimmed string.
+A frozen handle created only by `defineExtension()`. Spreading or copying it does not redefine the Extension. Its `id` is the string passed to `defineExtension(id)` (see [ids](/docs/guide/extensions#ids-and-builders)), which must be non-empty and trimmed; another throws a `DEFINITION` error (`empty-id`) from the [definition checks](/docs/api/crust#definition-checks).
 
 ### `RootMetaKey`
 
-`keyof RootCommandMeta`: the keys `defineExtension<MetaKeys>(id)` accepts as its only type argument. Required keys become non-optional in the root snapshots passed to hooks, `build`, and `sections`, and `.extend()` checks at compile time that the root supplies them. See [required root metadata](/docs/guide/extensions#required-root-metadata).
+`keyof RootCommandMeta`: the keys `defineExtension<MetaKeys>(id)` accepts as its first type argument. TypeScript infers the literal id unless you specify `MetaKeys`. To keep [duplicate id checks](/docs/api/crust#extendextensions) at compile time, supply both type arguments: `defineExtension<"version", "acme:preview">("acme:preview")`. Required keys become non-optional in the root snapshots passed to hooks, `build`, and `sections`, and `.extend()` checks at compile time that the root supplies them. See [required root metadata](/docs/guide/extensions#required-root-metadata).
 
-### `ExtensionFlagDef` and `NamedExtensionFlagDef`
+### `ExtensionFlagsDef`
 
-A `FlagDef` (or `NamedFlagDef`) plus `recursive?: boolean`. `recursive` defaults to `true`; `false` contributes the flag only to the root.
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionFlagsDef"
+/>
 
-### `InferExtensionFlags<Defs>`
+The flag contributions in the third type argument of `Extension` and the fourth of `ExtensionFactory`. For `.flags(rootFlags).globalFlags(sharedFlags)`, use `{ local: typeof rootFlags; global: typeof sharedFlags }`. Omit a scope with no declarations. The builder infers both records.
 
-The flag values an Extension's hooks see. They are pre-validation values, not schema outputs: a required flag can still be absent, and a non-recursive flag can be absent on descendants.
+### `InferExtensionFlags<F>`
+
+The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and local flags are absent on descendants even when defaulted.
+
+A root-only numeric flag retains `number | undefined` in hooks. On a descendant, the key is absent even if that command declares its own flag of the same name. Optional, dynamic, and conditional declarations with uncertain ownership still expose `ParsedFlagValue` at the type level.
+
+### `ExtensionInput`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionInput"
+/>
+
+The live, read-only view shared by an invocation's hooks. `input.args` and `input.flags` hold all bound positionals and flags, including flags contributed by other Extensions. They reflect syntax parsing, not schema transforms. Keep `input` and read its fields again after binding: the records it returns can be replaced. `input.sources` describes those same values by canonical name.
 
 ### `ExtensionContext`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="ExtensionContext"
 />
 
-`args` and `flags` are syntax-parsed values. Hooks do not change Command Action types.
+`flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
+
+Import these helpers from `crustjs`. Pass the original hook context, not a copy.
+
+- `bindInput(ctx, input)` binds structured values using the same conversion as `run()`.
+- `bindText(ctx, input)` converts text as argv would. Pass `{ validate: true }` as a third argument and await it to validate supplied values against their schemas before committing. A rejected binding leaves the input unchanged.
+
+Both helpers update the values and sources that subsequent hooks and the action see. Explicit argv wins. Neither helper changes which flag handler runs. After a routing or argv syntax failure there is no input to bind, so both are no-ops. See [Bind values](/docs/guide/extensions#bind-values).
+
+### `ValueSource`
+
+`"argv" | "run" | "env" | "bound" | "default"`: where an argument's or flag's current value came from, as reported live by [`input.sources`](#extensioninput) (keyed by argument name and canonical flag name; absent when no source gave a value). In `onError` after a routing or argv syntax failure, `input.args` is empty and `input.sources.flags` reports `argv` for each flag the command line gave whose value converts.
+
+| Source    | Meaning                                                                              |
+| --------- | ------------------------------------------------------------------------------------ |
+| `argv`    | Given on argv (including aliases, `--no-<name>`, or an empty repeatable `--tags ""`) |
+| `run`     | Typed `run()` input (including an empty array for variadic/`multiple`)               |
+| `env`     | The flag's `env` variable                                                            |
+| `bound`   | Supplied by `bindInput`, `bindText`, or a `defaults` hook                            |
+| `default` | The definition's default                                                             |
 
 ### `ExtensionHooks`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="ExtensionHooks"
 />
 
-- `preRun` runs in `.extend()` order after routing and input binding, before validation. Return `ctx.handled()` to end the invocation successfully. Pulling a flag-owning Context here rejects, because its flags are not validated yet.
-- `onError` runs for `execute()` only. Return `true` after rendering to stop the chain, or a falsy value to fall through to Core's renderer.
-- `postRun` runs in reverse `.extend()` order after every completed, handled, or failed invocation that reached hooks, like `finally`. Contexts remain available until it completes. Preparation, routing, and parse failures skip it.
+See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle sequence and [propagation boundaries](/docs/api/errors#propagation-boundaries) for hook timing on failure.
 
-See [propagation boundaries](/docs/api/errors#propagation-boundaries) for hook timing on failure.
+- `renderer` and `noAction` may be set by at most one Extension per application (`duplicate-renderer`, `duplicate-no-action`). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
+- `setup`, `renderer`, flag handlers, `defaults`, and `preRun` run before validation, so their `ctx` omits flag-owning Contexts (pulling one rejects) and invalid argv or environment values read as `undefined` until validation.
+- [`onResult(result, ctx)`](/docs/guide/extensions#handle-command-results) receives the action's final validated value as `unknown` and a read-only [`ExtensionContext`](#extensioncontext) without `stdin`, `stdout`, or `stderr`. Crust awaits each hook in `.extend()` order until one returns a [`ResultDecision`](#resultdecision). Return `undefined` to continue to the next hook. Treat the result as read-only: Crust passes the validated value by reference, not a copy. A mutation can invalidate the type that `run()` promises its caller.
+- `postRun` runs for every invocation that reached hooks (skipping preparation, routing, argv-syntax, and typed `run()` input-binding failures). Contexts stay live until `postRun` completes.
 
-### `Handled`
+### `ResultDecision`
 
-<auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="Handled" />
+An [`onResult` hook](#extensionhooks) that accepts a result returns an object with one or both of the following fields. For a reusable handler, annotate the return as `ResultDecision | undefined` (or `Promise<ResultDecision | undefined>`), not `void`: TypeScript allows a `void` callback to return a hidden value. See the [type declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/api/extension.ts).
 
-The opaque token returned by `ctx.handled()`. Return that exact value from `preRun`.
+- `exitCode`: an integer from `0` to `255`, checked even if the action set its own code. An explicit action code wins, even `0`. Without either, a completed invocation exits `0`. A nonzero code doesn't turn a completed action into a failure.
+- `print`: a fallback printer receiving `{ stdout, stderr }`. It can write to those streams and return a string for one additional stdout line, or return nothing. Crust awaits it only if neither the selected [Renderer](#renderer) nor the command's [`.print()`](/docs/api/crust#printprinter) handles the result.
+
+Crust never fills a missing field from a later hook. Neither callback replaces the result. A throw or rejection from either fails the invocation. For an async generator only the final return value reaches `onResult`, not its yields. An action returning `undefined` still runs the hooks; an actionless command, a handled flag, or a failed action or result validation does not.
+
+### `ExtensionDefaults`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionDefaults"
+/>
+
+Pass these values to `bindDefaults(ctx, values)` from `crustjs` inside a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Use argument names (`args`) and canonical flag names (`flags`). Calling `bindDefaults` outside the defaults phase throws a `TypeError`. Flags are bound immediately; positionals are bound after all defaults hooks finish, so two Extensions can supply consecutive arguments in either order.
+
+`hints` maps the same names to other ways to provide a value the hook could not supply: one lowercase step or a list, such as `set "region" in acme.config.json` or `run "acme login"`. Crust shows them only in the `VALIDATION` error for a required argument or flag that is still missing, after a step for the flag's `env` variables. One step follows `You can also`; two or more are listed one per line:
+
+```text
+Missing required flag "--region". You can also:
+  - set environment variable ACME_REGION
+  - set "region" in acme.config.json
+```
+
+Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.input.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
+
+### `Renderer`
+
+<auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
+
+Returned by an Extension's [`.renderer()`](/docs/guide/extensions#renderers) selector. Extension `ctx.stdout` and `ctx.stderr` bypass it; action and Context output written before the selector resolves is buffered and passed through the chosen renderer. Its `error` prints every failure in `execute()` except a cancellation, routing and argv syntax failures included, in place of a function an `onError` hook returned; omitted optional methods fall back to Core's defaults, and exit codes do not change.
+
+A Renderer with `result` handles the final value instead of the command's [`.print()`](/docs/api/crust#printprinter). Without `result`, a Renderer can still intercept the printer's writes through `text`.
+
+### `ExtensionHandleOptions`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionHandleOptions"
+/>
+
+`.handle(flag, run, options)` binds `run` to a flag the Extension declared with `.flags()` or `.globalFlags()`.
+
+- Another name is a compile error. A name hidden by a dynamic flag record that the Extension doesn't own is a `DEFINITION` error (`unknown-handle-flag`).
+- Calling `.handle()` again for the same flag replaces its handler.
+- A handler fires when the flag is supplied on argv, through its `env` variable, or in typed `run()` input, unless it is a negated boolean (`false`, or only `false` occurrences of a repeatable boolean). A defaulted, omitted, or invalid value fires nothing.
+- A handler for a local flag fires only on the root, so a subcommand may own an unrelated flag with the same name, as long as both take a value or neither does ([routing](/docs/guide/commands#how-a-command-line-is-routed)).
+
+Selection doesn't depend on `.extend()` order:
+
+- Eager handlers first, then the others.
+- Within each group, the flag given first on the command line wins. Flags set only through `env` rank after argv flags, by name.
+- Typed `run()` input ranks by the key order of its `flags` object, then flags set only through `env`, by name.
+
+### `ExtensionSetupContext`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionSetupContext"
+/>
+
+The context `setup` receives adds `defer` to [`ExtensionContext`](#extensioncontext), as in a Context's setup. Within one invocation, the same Extension receives the same object across hooks except `onResult`, which gets a separate view without I/O or `defer`. Different Extensions share `input`, not their hook context. `onError` gets `defer` too, for cleanup that runs once the failure has printed.
 
 ### `InvocationOutcome`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="InvocationOutcome"
 />
 
-`postRun` receives `completed`, `handled` with the short-circuiting Extension's `by`, or `failed` with the thrown value. On `failed`, `by` names the Extension whose `onError` claimed the failure.
+`postRun` receives `completed` with the `result` `run()` returns (the awaited [`.result()`](/docs/api/crust#resultschema) schema output when the command declares one, otherwise the action's awaited return value, `undefined` for a command without an action); `handled` with `by` naming the Extension whose flag handler or `noAction` ended the invocation; or `failed` with the thrown value. On `failed`, `by` names the Extension whose `onError` returned the function that printed the failure; it is absent when the renderer's `error` or Core's default printed it.
+
+Hooks receive no event history. To capture an [async generator action](/docs/guide/commands#stream-events)’s yields, use the `events` on the [`RunOutcome`](#runoutcomeresult-events) returned by `run()` or `runCommand()`.
 
 ### `ExtensionSectionContribution`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="ExtensionSectionContribution"
 />
 
-One entry returned by `.sections(snapshot)`: a section plus the canonical `command` path it targets, relative to the root (`[]` is the root). Contributions append to the target's `meta.sections` in Extension registration order. The callback receives a snapshot without Extension-contributed sections. Blank or multi-line titles, blank bodies, empty audiences, both `only` and `except`, and unknown command paths fail preparation with a `DEFINITION` error.
+One entry returned by `.sections(snapshot)`: a section plus the canonical `command` path it targets, relative to the root (`[]` is the root). Contributions append to the target's `meta.sections` in Extension registration order. The callback receives a snapshot without Extension-contributed sections. Blank or multi-line titles, blank bodies, and unknown command paths fail preparation with a `DEFINITION` error from the [definition checks](/docs/api/crust#definition-checks). The callback runs at preparation from source, and in a built CLI when a command's documentation is first read.
 
 ### `ExtensionBuildContext`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="ExtensionBuildContext"
 />
 
-Build hooks run in registration order, and each receives a snapshot refreshed after earlier hooks' files were written; a hook does not see its own outputs. There is no output directory: return files instead. During this phase, [`resolveArtifactDir(name)`](/docs/api/crust#resolveartifactdirname) points at the entry's build output directory.
+Build hooks run in registration order, and each receives the same snapshot, taken before the first hook runs, so a section callback must not read files a build hook writes. There is no output directory: return files instead. During this phase, [`artifactPath(path)`](/docs/api/crust#artifactpathpath) points at the entry's build output directory, except under a `crust.include` folder, which it reads from the project.
 
 ### `BuildFile`
 
-<auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="BuildFile" />
+<auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="BuildFile" />
 
 `path` is relative to the build output directory. Build tooling rejects absolute or escaping paths and paths that collide with an earlier file, compared case-insensitively, including a file and a directory with the same name.
 
 ### `BuildArtifacts`
 
 <auto-type-table
-  path="../../../../../packages/core/src/api/extension.ts"
+  path="../../../../../packages/crustjs/src/api/extension.ts"
   name="BuildArtifacts"
 />
 
@@ -385,7 +591,7 @@ The files one build hook returns; `[]` emits nothing. Put files under an Extensi
 
 ### `BuildReport`
 
-<auto-type-table path="../../../../../packages/core/src/api/extension.ts" name="BuildReport" />
+<auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="BuildReport" />
 
 One entry per executed build hook, in order, listing the files build tooling wrote for it. `crust build` records it per `bin` entry in `.crust/manifest.json`. Files a hook writes elsewhere itself are not reported.
 

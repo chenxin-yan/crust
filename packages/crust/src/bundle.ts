@@ -1,22 +1,81 @@
 import { randomBytes } from "node:crypto";
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { chmod, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { PACKAGED_BUILD_KEY } from "@crustjs/utils/artifacts";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
+import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
+import { NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import {
-	type BuildRunner,
 	bunCompileTarget,
 	processOutput,
+	readBunBuiltins,
 	resolveBunBuildRunner,
-	resolveDenoBuildRunner,
 } from "./compilers.ts";
-import type { BunTarget, DenoTarget } from "./targets.ts";
+import type { BuildRunner } from "./compilers.ts";
+import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
+import type { BunTarget } from "./targets.ts";
 
-export function toBunEnvFileArgs(envFiles: readonly string[]): string[] {
+export function toBunEnvFileArgs(envFiles: ReadonlyArray<string>): Array<string> {
 	return envFiles.flatMap((envFile) => ["--env-file", envFile]);
+}
+
+/**
+ * One `--define KEY=VALUE` per constant, for `bun build` and for the Bun that runs an
+ * entry. Values are JSON literals (see {@link BundleSettings.define}).
+ */
+export function toBunDefineArgs(define: Readonly<Record<string, string>>): Array<string> {
+	return Object.entries(define).flatMap(([key, value]) => ["--define", `${key}=${value}`]);
+}
+
+/**
+ * A define key that is also set as an environment variable, NAME in the first group: exactly
+ * `process.env.NAME`. A deeper path, such as `process.env.CONFIG.retries`, is an ordinary constant.
+ */
+export const DEFINE_ENV_KEY = /^process\.env\.([^.]+)$/;
+
+/**
+ * `baseEnv` overlaid with the string constants of `process.env.NAME` keys, for every Bun this
+ * build runs. Bun replaces a constant only in a module it compiles: one it loads as built
+ * (`// @bun`, what `bun build --target=bun` emits) reads the variable while its Command
+ * Snapshot is prepared, and an env file's `$NAME` expands from it in both steps.
+ *
+ * On Windows (`win32`), drops any differently-cased host entry for the same variable so the
+ * child process cannot read the stale host value; preserves `BUN_BE_BUN=1` when `baseEnv`
+ * runs a standalone `crust` binary as Bun.
+ */
+export function withDefineEnvironment(
+	baseEnv: Readonly<NodeJS.ProcessEnv>,
+	define: Readonly<Record<string, string>>,
+	platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+	const preserveBunBeBun = baseEnv.BUN_BE_BUN === "1";
+	const env = { ...baseEnv };
+	for (const [key, literal] of Object.entries(define)) {
+		const name = DEFINE_ENV_KEY.exec(key)?.[1];
+		const value = name === undefined ? undefined : parseJsonText(literal);
+		if (name === undefined || typeof value !== "string") {
+			continue;
+		}
+		if (
+			preserveBunBeBun &&
+			(platform === "win32" ? name.toLowerCase() === "bun_be_bun" : name === "BUN_BE_BUN")
+		) {
+			continue;
+		}
+		if (platform === "win32") {
+			const lower = name.toLowerCase();
+			for (const existing of Object.keys(env)) {
+				if (existing !== name && existing.toLowerCase() === lower) {
+					delete env[existing];
+				}
+			}
+		}
+		env[name] = value;
+	}
+	return env;
 }
 
 /**
@@ -32,28 +91,52 @@ export function resolveBunPluginSource(specifier: string, cwd: string): string {
 }
 
 /**
- * Marks every Bun/Node bundle crust produces so `resolveArtifactDir` (core)
- * can tell a staged bundle from source at runtime. Not a `PUBLIC_*` variable:
- * it is internal to crust, never user-set. Deno compile has no define, but
- * standalone Deno binaries are detected directly.
+ * Marks every Bun/Node bundle crust produces so the bundler drops code that runs only from
+ * source or only during `crust build` (`typeof __CRUST_BUILT__ === "undefined"`), and
+ * `artifactPath` can tell a staged bundle from source at runtime. A global, not an environment
+ * variable, so no environment can set it; tests assign `globalThis.__CRUST_BUILT__` to run as a
+ * built CLI. Spread after the project's `define`, which cannot name it, and never passed to the
+ * Command Snapshot's entry run.
  */
-const CRUST_BUILD_DEFINE = { "process.env.CRUST_INTERNAL_BUILD": '"1"' } as const;
-// The value keeps its quotes so bun inlines a string literal, not a number.
-const CRUST_BUILD_DEFINE_ARG = 'process.env.CRUST_INTERNAL_BUILD="1"';
+const CRUST_BUILD_DEFINE = { __CRUST_BUILT__: "true" } as const;
 
 type BunPluginDriverBuild = {
 	entrypoints: [string];
 	minify: boolean;
 	env: "PUBLIC_*";
 } & (
-	| { target: "bun"; compile: { target: string; outfile: string; autoloadBunfig: false } }
-	| { target: "bun" | "node"; format: "esm"; external: readonly string[] }
+	| {
+			target: "bun";
+			compile: { target: string; outfile: string; autoloadBunfig: false };
+			bytecode?: true;
+			format?: "esm";
+	  }
+	| {
+			target: "bun" | "node";
+			format: "esm";
+			external: ReadonlyArray<string>;
+			/** Merged over the define every crust build gets. */
+			define?: Readonly<Record<string, string>>;
+	  }
 );
 
-export type BunPluginDriverOptions = {
+type BunPluginDriverOptions = {
 	plugins: Array<{ specifier: string; source: string }>;
 	build: BunPluginDriverBuild;
+	/** The project's constants ({@link BundleSettings.define}). */
+	define: Readonly<Record<string, string>>;
 	outfile: string;
+	/** Module paths whose leading shebang line is blanked on load. */
+	stripShebang?: Array<string> | undefined;
+	/** Where to write Bun's metafile, for builds that read it back. */
+	metafile?: string | undefined;
+	/** Specifier pattern of the Node built-ins a code cache script reads through `process.getBuiltinModule`. */
+	nodeBuiltins?: string | undefined;
+	/**
+	 * Split the build, with each module in `required` its own entry, and write to `report` the
+	 * static imports of `outfile` and of each chunk ({@link StartupImportsReport}) instead of a bundle.
+	 */
+	startupImports?: { required: Array<string>; report: string } | undefined;
 };
 
 /**
@@ -63,7 +146,7 @@ export type BunPluginDriverOptions = {
  * placed in the project root (project module resolution) and run with the
  * same runner as the CLI path. Every value is embedded via JSON.stringify.
  */
-export function createBunPluginDriverScript(options: BunPluginDriverOptions): string {
+function createBunPluginDriverScript(options: BunPluginDriverOptions): string {
 	return `// Generated by crust build for crust.bunPlugins; deleted when the build finishes.
 const options = ${JSON.stringify(options)};
 const plugins = [];
@@ -83,10 +166,48 @@ for (const { specifier, source } of options.plugins) {
 	}
 	plugins.push(plugin);
 }
-const result = await Bun.build({ ...options.build, define: ${JSON.stringify(CRUST_BUILD_DEFINE)}, plugins, throw: false });
+if (options.stripShebang) {
+	// Last, so a project plugin's onLoad for the entry still wins. The emptied line keeps line numbers.
+	plugins.push({ name: "crust-strip-shebang", setup(build) {
+		build.onLoad({ filter: new RegExp(\`^(?:\${options.stripShebang.map(RegExp.escape).join("|")})$\`) }, async ({ path, loader }) => ({ contents: (await Bun.file(path).text()).replace(/^#![^\\n]*/, ""), loader }));
+	} });
+}
+if (options.nodeBuiltins) {
+	// Last, so a project plugin's onResolve still wins. CommonJS, so a default, named or namespace
+	// import reads the module object at use; a built-in this Node lacks throws when its importer runs.
+	plugins.push({ name: "crust-node-builtins", setup(build) {
+		// The launcher can import built-ins directly. Bundling them as CommonJS drops import attributes.
+		build.onResolve({ filter: new RegExp(options.nodeBuiltins) }, ({ path, kind }) => kind === "dynamic-import" ? undefined : { path, namespace: "crust-node-builtin" });
+		build.onLoad({ filter: /.*/, namespace: "crust-node-builtin" }, ({ path }) => ({ loader: "js", contents: \`module.exports = process.getBuiltinModule(\${JSON.stringify(path)}) ?? (() => { throw Object.assign(new Error(\${JSON.stringify(\`No such built-in module: \${path}\`)}), { code: "ERR_UNKNOWN_BUILTIN_MODULE" }); })();\` }));
+	} });
+}
+const DEFINE = { ...options.define, ...${JSON.stringify(CRUST_BUILD_DEFINE)} };
+if (options.startupImports) {
+	// First, so no plugin resolves a require() into its requirer's chunk; each such module is an entry.
+	plugins.unshift({ name: "crust-require-boundary", setup(build) {
+		build.onResolve({ filter: /.*/ }, ({ path, kind }) => (kind === "require-call" ? { path, external: true } : undefined));
+	} });
+	options.build.entrypoints.push(...options.startupImports.required);
+	options.build.splitting = true;
+}
+const result = await Bun.build({ ...options.build, define: { ...DEFINE, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
+}
+if (options.startupImports) {
+	const meta = typeof result.metafile === "string" ? JSON.parse(result.metafile) : result.metafile;
+	// The transpiler rejects the hashbang Bun keeps from the entry.
+	const scan = (code) => new Bun.Transpiler({ loader: "js" }).scanImports(code.replace(/^#![^\\n]*/, "")).filter(({ kind }) => kind === "import-statement").map(({ path }) => path);
+	await Bun.write(options.startupImports.report, JSON.stringify({
+		bundle: scan(await Bun.file(options.outfile).text()),
+		chunks: await Promise.all(result.outputs.map(async (output) => ({ path: output.path, entryPoint: meta.outputs[output.path].entryPoint, inputs: Object.keys(meta.outputs[output.path].inputs), imports: scan(await output.text()) }))),
+	}));
+	process.exit(0);
+}
+if (options.metafile) {
+	// A JSON string by Bun's types; an object in Bun 1.4.0 to 1.4.5.
+	await Bun.write(options.metafile, typeof result.metafile === "string" ? result.metafile : JSON.stringify(result.metafile));
 }
 if (!options.build.compile) {
 	if (result.outputs.length !== 1) {
@@ -103,19 +224,36 @@ if (!options.build.compile) {
 export type BundleSettings = {
 	cwd: string;
 	minify: boolean;
-	/** Env files whose `PUBLIC_*` values are inlined. */
-	envFiles: readonly string[];
+	/**
+	 * Env files whose `PUBLIC_*` values are inlined, as those of the build's own
+	 * environment are, which wins over the files. An unset variable stays a run-time read.
+	 */
+	envFiles: ReadonlyArray<string>;
+	/**
+	 * Build-time constants: each key is the expression to replace, each value the JSON
+	 * literal that replaces it (Bun's `define`). Inlined whatever the environment holds.
+	 */
+	define: Readonly<Record<string, string>>;
+	/**
+	 * Precompile Bun standalone executables to bytecode (`--bytecode`). Bun embeds
+	 * it with its own runtime, so it always matches; Node cannot read it.
+	 */
+	bytecode?: boolean;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
-	bunPlugins: readonly string[];
+	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
-	external: readonly string[];
+	external: ReadonlyArray<string>;
 };
 
 async function runBunPluginDriver(
 	build: BunPluginDriverBuild,
 	outfilePath: string,
-	{ cwd, envFiles, bunPlugins }: BundleSettings,
+	{ cwd, envFiles, define, bunPlugins }: BundleSettings,
 	runner: BuildRunner,
+	stripShebang?: Array<string>,
+	metafile?: string,
+	nodeBuiltins?: string,
+	startupImports?: BunPluginDriverOptions["startupImports"],
 ): Promise<void> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
@@ -126,16 +264,38 @@ async function runBunPluginDriver(
 				source: resolveBunPluginSource(specifier, cwd),
 			})),
 			build,
+			define,
 			outfile: outfilePath,
+			stripShebang,
+			metafile,
+			nodeBuiltins,
+			startupImports,
 		}),
 	);
 	try {
 		// The runtime loads env files before the script runs, so `env: "PUBLIC_*"`
 		// inlines the same values as the CLI path's --env-file/--env flags.
-		await runBuildProcess(runner, [...toBunEnvFileArgs(envFiles), driverPath], outfilePath, cwd);
+		// No `--define` for this Bun: it would replace the constants in the driver's own code too.
+		await runBuildProcess(
+			runner,
+			[...toBunEnvFileArgs(envFiles), driverPath],
+			outfilePath,
+			cwd,
+			define,
+		);
 	} finally {
 		await rm(driverPath, { force: true });
 	}
+}
+
+/** The entry and its real path when its `#!/usr/bin/env bun` line must be blanked for a Node bundle (see `execScriptBuild`). */
+async function bunShebangPaths(
+	target: "bun" | "node",
+	entryPath: string,
+): Promise<Array<string> | undefined> {
+	return target === "node" && /^#![^\n]*\bbun\b/.test(await readFile(entryPath, "utf8"))
+		? [entryPath, await realpath(entryPath)]
+		: undefined;
 }
 
 /**
@@ -161,22 +321,23 @@ export async function execBuild(
 ): Promise<void> {
 	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0) {
-		await runBunPluginDriver(
-			{
-				entrypoints: [entryPath],
-				minify: settings.minify,
-				env: "PUBLIC_*",
-				target: "bun",
-				compile: {
-					target: compileTarget,
-					outfile: outfilePath,
-					autoloadBunfig: false,
-				},
+		const build: BunPluginDriverBuild = {
+			entrypoints: [entryPath],
+			minify: settings.minify,
+			env: "PUBLIC_*",
+			target: "bun",
+			compile: {
+				target: compileTarget,
+				outfile: outfilePath,
+				autoloadBunfig: false,
 			},
-			outfilePath,
-			settings,
-			runner,
-		);
+		};
+		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
+		if (settings.bytecode) {
+			build.bytecode = true;
+			build.format = "esm";
+		}
+		await runBunPluginDriver(build, outfilePath, settings, runner);
 		return;
 	}
 	const args = createBunCompileArgs(
@@ -185,8 +346,10 @@ export async function execBuild(
 		settings.minify,
 		compileTarget,
 		settings.envFiles,
+		settings.bytecode,
+		settings.define,
 	);
-	await runBuildProcess(runner, args, outfilePath, settings.cwd);
+	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 }
 
 export function createBunCompileArgs(
@@ -194,8 +357,10 @@ export function createBunCompileArgs(
 	outfilePath: string,
 	minify: boolean,
 	target: string,
-	envFiles: readonly string[] = [],
-): string[] {
+	envFiles: ReadonlyArray<string> = [],
+	bytecode = false,
+	define: Readonly<Record<string, string>> = {},
+): Array<string> {
 	return [
 		"build",
 		"--compile",
@@ -205,49 +370,206 @@ export function createBunCompileArgs(
 		"--no-compile-autoload-bunfig",
 		...toBunEnvFileArgs(envFiles),
 		"--env=PUBLIC_*",
-		"--define",
-		CRUST_BUILD_DEFINE_ARG,
+		...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
 		"--outfile",
 		outfilePath,
 		...(minify ? ["--minify"] : []),
+		// Bytecode defaults to CommonJS output, which rejects top-level await in entry files.
+		...(bytecode ? ["--bytecode", "--format=esm"] : []),
 		"--target",
 		target,
 		entryPath,
 	];
 }
 
-function createDenoCompileArgs(
-	entryPath: string,
-	outfilePath: string,
-	target: DenoTarget,
-): string[] {
-	// No --env-file: `deno compile` embeds EVERY variable from the file into the
-	// binary (verified empirically on Deno 2.9 — secrets included), with no
-	// equivalent of bun's --env=PUBLIC_* filter. The build command rejects
-	// --env-file for the deno runtime instead of leaking secrets.
-	return [
-		"compile",
-		// -A: Crust core reads process.env before dispatch, so a sandboxed binary
-		// crashes with NotCapable on startup. Full grants also match Bun compile,
-		// which has no sandbox. A permission passthrough flag can narrow this later.
-		"-A",
-		"--output",
-		outfilePath,
-		"--target",
-		target,
-		entryPath,
-	];
+/** Whether every supported Node.js provides `specifier`: a listed name, or `node:` and one. */
+function isNodeBuiltin(specifier: string): boolean {
+	return (
+		NODE_BUILTIN_MODULES.has(specifier) ||
+		(specifier.startsWith("node:") && NODE_BUILTIN_MODULES.has(specifier.slice("node:".length)))
+	);
+}
+
+type MetafileModule = {
+	name: string;
+	format: string | undefined;
+	/** A bundled module's path is absolute; an external's is the specifier. */
+	imports: Array<{ path: string; kind: string; external: boolean }>;
+};
+
+/**
+ * Each input module of a Bun metafile by absolute path. Paths are resolved against `cwd`: Bun 1.3
+ * writes the imports' paths absolute, its keys relative.
+ */
+function metafileModules(meta: JsonValue, cwd: string): Map<string, MetafileModule> {
+	const inputs = isJsonObject(meta) && isJsonObject(meta.inputs) ? meta.inputs : {};
+	const modules = new Map<string, MetafileModule>();
+	for (const [name, input] of Object.entries(inputs)) {
+		const edges: ReadonlyArray<JsonValue> =
+			isJsonObject(input) && Array.isArray(input.imports) ? input.imports : [];
+		modules.set(resolve(cwd, name), {
+			name,
+			format: isJsonObject(input) && typeof input.format === "string" ? input.format : undefined,
+			imports: edges.flatMap((edge) =>
+				isJsonObject(edge) && typeof edge.path === "string" && typeof edge.kind === "string"
+					? [
+							{
+								path: edge.external === true ? edge.path : resolve(cwd, edge.path),
+								kind: edge.kind,
+								external: edge.external === true,
+							},
+						]
+					: [],
+			),
+		});
+	}
+	return modules;
+}
+
+/** The static imports Bun emitted in a one-file bundle and in each chunk of a split build of the same entry. */
+type StartupImportsReport = {
+	bundle: Array<string>;
+	chunks: Array<{
+		path: string;
+		entryPoint: string | undefined;
+		inputs: Array<string>;
+		imports: Array<string>;
+	}>;
+};
+
+function parseStartupImportsReport(value: JsonValue): StartupImportsReport {
+	const chunks: ReadonlyArray<JsonValue> =
+		isJsonObject(value) && Array.isArray(value.chunks) ? value.chunks : [];
+	return {
+		bundle: isJsonObject(value) && isStringArray(value.bundle) ? value.bundle : [],
+		chunks: chunks.flatMap((chunk) =>
+			isJsonObject(chunk) &&
+			typeof chunk.path === "string" &&
+			isStringArray(chunk.inputs) &&
+			isStringArray(chunk.imports)
+				? [
+						{
+							path: posix.normalize(chunk.path.replaceAll("\\", "/")),
+							entryPoint: typeof chunk.entryPoint === "string" ? chunk.entryPoint : undefined,
+							inputs: chunk.inputs,
+							imports: chunk.imports,
+						},
+					]
+				: [],
+		),
+	};
+}
+
+/**
+ * A static import the one-file bundle carries that running from source does not load at start-up,
+ * and a module that imports it, from the bundle's Bun metafile. A one-file bundle loads every
+ * static import at start-up, those of a module the entry reaches only through `import()` or
+ * `require()` included. So each must be a built-in of the target runtime (`builtins` returns those
+ * of the specifiers it is given, asked only when a module imports something statically) or an import that a split
+ * build of the same entry emits in the chunks the entry loads statically. Bun emits only the
+ * imports it keeps, not one used only as a type or one of code it drops, and there a `require()`d
+ * module is an entry of its own, so those chunks import what the entry loads at start-up from
+ * source. `splitBuild` runs that build ({@link BunPluginDriverOptions.startupImports}); it runs
+ * only when a module imports something else statically.
+ */
+async function importHoistedToStartup(
+	meta: JsonValue,
+	builtins: (specifiers: ReadonlyArray<string>) => Promise<ReadonlySet<string>>,
+	cwd: string,
+	splitBuild: (required: Array<string>) => Promise<JsonValue>,
+): Promise<{ module: string; specifier: string } | undefined> {
+	const modules = metafileModules(meta, cwd);
+	const staticImports = [...modules.values()].flatMap((module) =>
+		module.imports.flatMap((edge) =>
+			edge.external && edge.kind === "import-statement" ? [edge.path] : [],
+		),
+	);
+	if (staticImports.length === 0) {
+		return undefined;
+	}
+	const provided = await builtins([...new Set(staticImports)]);
+	const foreign = (specifier: string) => !provided.has(specifier);
+	if (!staticImports.some(foreign)) {
+		return undefined;
+	}
+	const importsStatically = (path: string, specifier: string) =>
+		modules
+			.get(path)
+			?.imports.some(
+				(edge) => edge.external && edge.kind === "import-statement" && edge.path === specifier,
+			) === true;
+	// Only an ES module has static imports. A plugin's virtual module is no file an entry can name.
+	const required = new Set(
+		[...modules.values()].flatMap((module) =>
+			module.imports.flatMap((edge) =>
+				!edge.external && edge.kind === "require-call" && modules.get(edge.path)?.format === "esm"
+					? [edge.path]
+					: [],
+			),
+		),
+	);
+	const files = await Promise.all(
+		[...required].map(async (path) =>
+			(await stat(path).catch(() => undefined))?.isFile() === true ? [path] : [],
+		),
+	);
+	const report = parseStartupImportsReport(await splitBuild(files.flat()));
+	const outputs = isJsonObject(meta) && isJsonObject(meta.outputs) ? meta.outputs : {};
+	const entryPoints = Object.values(outputs).flatMap((output) =>
+		isJsonObject(output) && typeof output.entryPoint === "string" ? [output.entryPoint] : [],
+	);
+	const chunks = new Map(report.chunks.map((chunk) => [chunk.path, chunk]));
+	const chunkImported = (from: string, specifier: string) =>
+		specifier.startsWith(".") ? chunks.get(posix.join(posix.dirname(from), specifier)) : undefined;
+	const startup = new Set(
+		report.chunks.filter(
+			(chunk) => chunk.entryPoint !== undefined && entryPoints.includes(chunk.entryPoint),
+		),
+	);
+	for (const chunk of startup) {
+		for (const specifier of chunk.imports) {
+			const imported = chunkImported(chunk.path, specifier);
+			if (imported !== undefined) {
+				startup.add(imported);
+			}
+		}
+	}
+	const loadedAtStartup = new Set(
+		[...startup].flatMap((chunk) =>
+			chunk.imports.filter((specifier) => chunkImported(chunk.path, specifier) === undefined),
+		),
+	);
+	const specifier = report.bundle.find((name) => foreign(name) && !loadedAtStartup.has(name));
+	if (specifier === undefined) {
+		return undefined;
+	}
+	// Bun lists an import it erases too, so a module of a chunk that emits it comes first.
+	const startupModules = new Set(
+		[...startup].flatMap((chunk) => chunk.inputs.map((name) => resolve(cwd, name))),
+	);
+	const deferred = [
+		...report.chunks
+			.filter((chunk) => !startup.has(chunk) && chunk.imports.includes(specifier))
+			.flatMap((chunk) => chunk.inputs.map((name) => resolve(cwd, name))),
+		...modules.keys(),
+	].filter((path) => !startupModules.has(path));
+	const module =
+		deferred.find((path) => importsStatically(path, specifier)) ??
+		[...modules.keys()].find((path) => importsStatically(path, specifier));
+	const name = module === undefined ? undefined : modules.get(module)?.name;
+	return { module: name ?? entryPoints.join(", "), specifier };
 }
 
 /** Runs one compiler step; returns its output, which a successful step may still print (warnings). */
 export async function runBuildProcess(
 	runner: BuildRunner,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	outfilePath: string,
 	cwd: string,
+	define: Readonly<Record<string, string>> = {},
 ): Promise<string> {
 	const result = await runProcess(runner.command, args, {
-		env: runner.env,
+		env: withDefineEnvironment(runner.env, define),
 		cwd,
 		stdio: "collect",
 	});
@@ -261,6 +583,8 @@ export async function runBuildProcess(
 /**
  * Bundle a runtime package entry as ESM behind `#!/usr/bin/env <target>`: for
  * Node, or Bun-targeted so the installed bin launches with Bun rather than Node.
+ * `codeCacheScript` builds a code cache launcher's bundle:
+ * Node built-ins are read through `process.getBuiltinModule` ({@link NODE_BUILTIN_FILTER}).
  */
 export async function execScriptBuild(
 	target: "bun" | "node",
@@ -268,102 +592,102 @@ export async function execScriptBuild(
 	outfilePath: string,
 	settings: BundleSettings,
 	runner: BuildRunner = resolveBunBuildRunner(),
+	codeCacheScript = false,
 ): Promise<void> {
-	const { cwd, minify, envFiles, external } = settings;
-	if (settings.bunPlugins.length > 0) {
-		await runBunPluginDriver(
-			{
-				entrypoints: [entryPath],
-				minify,
-				env: "PUBLIC_*",
-				target,
-				format: "esm",
-				external,
-			},
-			outfilePath,
-			settings,
-			runner,
-		);
-	} else {
-		await runBuildProcess(
-			runner,
-			[
-				"build",
-				...toBunEnvFileArgs(envFiles),
-				"--env=PUBLIC_*",
-				"--define",
-				CRUST_BUILD_DEFINE_ARG,
-				"--target",
-				target,
-				"--format",
-				"esm",
-				...external.flatMap((name) => ["--external", name]),
-				"--outfile",
+	const { cwd, minify, envFiles, define, external } = settings;
+	// Bun bundles an entry starting `#!/usr/bin/env bun` as Bun code even for `--target node`
+	// (bundle_v2.rs target_from_hashbang, Bun 1.4.4); any other bun shebang is blanked too,
+	// harmlessly, since the output gets its own. The output is marked `// @bun` and
+	// `import.meta.main` lowers to a `__require` Node lacks. The driver blanks that line
+	// as the entry loads, keeping its path, so back-imports and a symlinked entry's
+	// relative imports resolve as before. Bun hands onLoad the real path.
+	// Keep the @bun check until oven-sh/bun#48810 is fixed.
+	const stripShebang = await bunShebangPaths(target, entryPath);
+	// Splitting can reorder shared-module side effects (oven-sh/bun#50184).
+	const metafile = `${outfilePath}.metafile.json`;
+	const startupImports = `${outfilePath}.startup-imports.json`;
+	const build: BunPluginDriverBuild = {
+		entrypoints: [entryPath],
+		minify,
+		env: "PUBLIC_*",
+		target,
+		format: "esm",
+		external,
+	};
+	try {
+		if (settings.bunPlugins.length > 0 || stripShebang !== undefined || codeCacheScript) {
+			await runBunPluginDriver(
+				build,
 				outfilePath,
-				...(minify ? ["--minify"] : []),
-				entryPath,
-			],
-			outfilePath,
+				settings,
+				runner,
+				stripShebang,
+				metafile,
+				codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
+			);
+		} else {
+			await runBuildProcess(
+				runner,
+				[
+					"build",
+					...toBunEnvFileArgs(envFiles),
+					"--env=PUBLIC_*",
+					...toBunDefineArgs({ ...define, ...CRUST_BUILD_DEFINE }),
+					"--target",
+					target,
+					"--format",
+					"esm",
+					...external.flatMap((name) => ["--external", name]),
+					`--metafile=${metafile}`,
+					"--outfile",
+					outfilePath,
+					...(minify ? ["--minify"] : []),
+					entryPath,
+				],
+				outfilePath,
+				cwd,
+				define,
+			);
+		}
+		const hoisted = await importHoistedToStartup(
+			parseJsonText(await readFile(metafile, "utf8")),
+			async (specifiers) =>
+				target === "node"
+					? new Set(specifiers.filter(isNodeBuiltin))
+					: readBunBuiltins(runner, cwd, specifiers),
 			cwd,
+			async (required) => {
+				await runBunPluginDriver(
+					build,
+					outfilePath,
+					settings,
+					runner,
+					stripShebang,
+					undefined,
+					codeCacheScript ? NODE_BUILTIN_FILTER : undefined,
+					{ required, report: startupImports },
+				);
+				return parseJsonText(await readFile(startupImports, "utf8"));
+			},
 		);
+		if (hoisted !== undefined) {
+			throw new Error(
+				`Build failed for ${outfilePath}: ${hoisted.module} imports ${hoisted.specifier} with a static import, and the entry reaches ${hoisted.module} only through import() or require(). The bundle is one file, which would load ${hoisted.specifier} at start-up for every command.\n  In ${hoisted.module}, load it where it is used with await import(${JSON.stringify(hoisted.specifier)}), which behaves the same from source.`,
+			);
+		}
+	} finally {
+		await Promise.all([metafile, startupImports].map((path) => rm(path, { force: true })));
 	}
 
-	const output = await readFile(outfilePath, "utf8");
-	const shebang = `#!/usr/bin/env ${target}\n`;
-	await writeFile(outfilePath, shebang + output.replace(/^#![^\n]*(?:\n|$)/, ""));
-	if (process.platform !== "win32") await chmod(outfilePath, 0o755);
-}
-
-export async function execDenoBuild(
-	entryPath: string,
-	outfilePath: string,
-	target: DenoTarget,
-	cwd: string,
-	runner: BuildRunner = resolveDenoBuildRunner(),
-): Promise<void> {
-	await runBuildProcess(
-		runner,
-		createDenoCompileArgs(entryPath, outfilePath, target),
-		outfilePath,
-		cwd,
-	);
-}
-
-/**
- * Bundle a Deno runtime package entry with native `deno bundle`, which resolves
- * dependencies through the project's own Deno setup (deno.json imports,
- * package.json with its installed node_modules) and inlines them into one file.
- *
- * Bundle the declared command directly so Deno preserves its `import.meta.main`
- * semantics without making dependencies main. Prepend the packaged-build marker
- * (`PACKAGED_BUILD_KEY`) to the bundled code so it runs before the inlined
- * application graph. The output has no shebang or permission flags: consumers
- * choose grants with `deno run` / `deno install`.
- * No env files or plugins: `deno bundle` has no PUBLIC_* filter or Bun plugins.
- */
-export async function execDenoPackageBuild(
-	entryPath: string,
-	outfilePath: string,
-	cwd: string,
-	runner: BuildRunner = resolveDenoBuildRunner(),
-): Promise<void> {
-	await runBuildProcess(
-		runner,
-		[
-			"bundle",
-			"--platform=deno",
-			"--packages=bundle",
-			"--output",
-			outfilePath,
-			resolve(cwd, entryPath),
-		],
-		outfilePath,
-		cwd,
-	);
-	const output = await readFile(outfilePath, "utf8");
-	await writeFile(
-		outfilePath,
-		`globalThis[Symbol.for(${JSON.stringify(PACKAGED_BUILD_KEY)})] = true;\n` +
-			output.replace(/^#![^\n]*(?:\n|$)/, ""),
-	);
+	const output = (await readFile(outfilePath, "utf8")).replace(/^#![^\n]*(?:\n|$)/, "");
+	if (target === "node" && output.startsWith("// @bun")) {
+		// Only a crust.bunPlugins onLoad that returns the entry itself gets here: it runs instead of the blanking one.
+		throw new Error(
+			`Build failed for ${outfilePath}: Bun emitted Bun-only code for a Node bundle because the entry reached it starting with "#!/usr/bin/env bun".\n  Remove that line from ${entryPath}, or from what a crust.bunPlugins onLoad hook returns for it.`,
+		);
+	}
+	await writeFile(outfilePath, `#!/usr/bin/env ${target}\n${output}`);
+	if (process.platform !== "win32") {
+		await chmod(outfilePath, 0o755);
+	}
 }

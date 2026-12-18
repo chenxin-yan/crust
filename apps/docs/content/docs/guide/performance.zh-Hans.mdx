@@ -1,0 +1,50 @@
+---
+title: 性能
+description: 推迟开销较大的初始化工作，跳过用不到的操作，从而缩短启动时间。
+---
+
+每个命令都应该只做它真正需要的工作。如果只有 `deploy` 命令会用到部署客户端，那么运行 `my-cli status` 时就不应加载 SDK，也不应检查部署凭据。
+
+## 保持命令定义轻量 [#keep-command-definitions-lightweight]
+
+Crust 可能会读取[命令定义](/zh-Hans/docs/guide/commands#split-across-files)来路由命令、渲染帮助信息或验证构建。请用命令配方描述参数、标志和行为，而需要真实用户数据或外部服务的工作，则放到 action 中处理。
+
+例如，定义 `deploy` 时声明一个 `--region` 标志，等用户实际运行该命令时，再获取当前可用的部署目标列表。
+
+## 按需加载开销较大的依赖 [#load-expensive-dependencies-on-demand]
+
+默认使用静态导入。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
+
+```ts
+import { Crust, execute } from "crustjs";
+import { help } from "crustjs/extensions";
+
+const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
+  command.action(async () => {
+    const { deploy } = await import("./deploy.ts");
+    await deploy();
+  }),
+);
+
+await execute(app);
+```
+
+只有 `deploy` action 会加载 SDK。你可以在不提供凭据的情况下运行 `my-cli deploy --help` 来验证这一点。即使代码仍会打包进产物中，[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)也能缩短启动时间。
+
+## 通过 Context 共享初始化 [#share-setup-with-a-context]
+
+当多个命令需要同一个客户端时，可以在 [Context](/zh-Hans/docs/guide/contexts#setup-and-cleanup) 中创建它。调用 `.provide(api())` 即可注册该提供者。首次执行 `await ctx.api` 时会完成初始化，在同一次调用中，之后的读取都会复用这个客户端。
+
+读取操作应尽量靠近实际使用的位置。如果在应用级的钩子中读取 `ctx.api`，那么即使某些命令根本用不到这个客户端，也得承担初始化的开销。
+
+## 跳过用不到的格式化 [#skip-unused-formatting]
+
+大型表格的测量和对齐都很耗时。请在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格，而不是在 action 中。使用 `--json` 时，JSON Renderer 会直接拿到原始行数据，该 action 则会完全跳过表格：
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+## 测量用户实际运行的命令 [#measure-what-users-run]
+
+直接对[构建后的 CLI](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship) 计时。通过 `npm run` 运行会把包管理器的耗时也算进去。在改动前后，分别测量你修改的命令和一个常用命令，并保持运行时和输入不变。如果网络延迟会掩盖差异，请改用本地测试数据。
+
+如需获得可复现的测量结果，请参阅[基准测试方法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)。

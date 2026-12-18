@@ -1,19 +1,20 @@
-import { Crust } from "@crustjs/core";
+import { execute, run, Crust } from "crustjs";
 
 //#region validation
 export const declared = new Crust("greet")
 	.flags({
-		name: "name",
-		type: "string",
-		// [!code highlight:2]
-		required: true,
-		choices: ["Ada", "Grace"],
+		name: {
+			type: "string",
+			// [!code highlight:2]
+			required: true,
+			choices: ["Ada", "Grace"],
+		},
 	})
 	.action(({ flags, stdout }) => stdout(`Hello, ${flags.name}`));
 //#endregion
 
 //#region cleanup
-import { defineContext } from "@crustjs/core";
+import { defineContext } from "crustjs";
 
 const database = defineContext("database").setup(({ stderr }) => ({
 	// [!code highlight:2]
@@ -45,25 +46,123 @@ async function createProject() {
 const prompted = new Crust("scaffold").action(createProject);
 //#endregion
 
-//#region custom-message
-import { defineExtension, defineExtensionId } from "@crustjs/core";
+//#region error-class
+import { readFile } from "node:fs/promises";
 
-class ConfigError extends Error {}
+// [!code highlight:3]
+export class ConfigNotFoundError extends Error {
+	override name = "ConfigNotFoundError";
+}
 
-const configErrors = defineExtension(defineExtensionId("config-errors")).onError(
-	(error, { stderr }) => {
-		// [!code highlight]
-		if (!(error instanceof ConfigError)) return;
-		stderr(`Error: ${error.message}`);
-		stderr("Hint: Run init to create the config file.");
-		// [!code highlight]
-		return true;
-	},
+async function loadConfig(path: string) {
+	try {
+		return await readFile(path, "utf8");
+	} catch (error) {
+		// Only a missing file means "run init"; rethrow permission and other failures as is.
+		const missing =
+			typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+		if (!missing) {
+			throw error;
+		}
+		// [!code highlight:3]
+		throw new ConfigNotFoundError(`No ${path} found. Run \`app init\` to create one.`, {
+			cause: error,
+		});
+	}
+}
+
+const configured = new Crust("app").action(async () => {
+	await loadConfig("app.config.json");
+});
+//#endregion
+
+//#region exit-code
+// Like `grep`: 0 when a line matches, 1 when none does, 2 for a usage error.
+export const search = new Crust("search")
+	.args(
+		{ name: "pattern", type: "string", required: true },
+		{ name: "lines", type: "string", variadic: true },
+	)
+	.action(({ args, stdout, exitCode }) => {
+		const matches = args.lines.filter((line) => line.includes(args.pattern));
+		for (const line of matches) {
+			stdout(line);
+		}
+		// [!code highlight:3]
+		if (matches.length === 0) {
+			exitCode(1);
+		}
+	});
+//#endregion
+
+//#region debug
+import { defineExtension } from "crustjs";
+
+export const debug = defineExtension("acme:debug")
+	.globalFlags({
+		debug: { type: "boolean", description: "Print errors with their stack and causes" },
+	})
+	// [!code highlight:25]
+	.onError((error, { flags, stderr }) => {
+		if (flags.debug !== true) {
+			return undefined;
+		}
+		// Stacks and messages only: other fields, such as a request's headers, can hold secrets.
+		return () => {
+			const printed = new Set<unknown>();
+			for (let current: unknown = error; current !== undefined && !printed.has(current);) {
+				const text =
+					current instanceof Error
+						? (current.stack ?? current.message)
+						: typeof current === "string"
+							? current
+							: typeof current === "number" ||
+								  typeof current === "bigint" ||
+								  typeof current === "boolean" ||
+								  typeof current === "symbol"
+								? String(current)
+								: current === null
+									? "null"
+									: `a ${typeof current} that is not an Error`;
+				stderr(printed.size === 0 ? text : `Caused by: ${text}`);
+				printed.add(current);
+				current = current instanceof Error ? current.cause : undefined;
+			}
+		};
+	});
+
+const traced = new Crust("app").extend(debug).action(async () => {
+	await loadConfig("app.config.json");
+});
+//#endregion
+
+//#region quiet
+import { defineCommand } from "crustjs";
+
+// [!code highlight:10]
+const quiet = defineContext("quiet")
+	.flags({
+		quiet: {
+			type: "boolean",
+			short: "q",
+			negatable: true,
+			description: "Print less",
+			env: "APP_QUIET",
+		},
+	})
+	.setup(({ flags }) => flags.quiet === true);
+
+const publish = defineCommand("publish", (command) =>
+	command.use(quiet).action(async ({ ctx, stdout }) => {
+		// [!code highlight:3]
+		if (!(await ctx.quiet)) {
+			stdout("Uploading 3 files...");
+		}
+		stdout("Published v1.2.0");
+	}),
 );
 
-const configured = new Crust("app").extend(configErrors).action(() => {
-	throw new ConfigError("Config file not found.");
-});
+const quieted = new Crust("app").provide(quiet()).add(publish);
 //#endregion
 
 const cancelled = new Crust("app").action(() => {
@@ -71,9 +170,9 @@ const cancelled = new Crust("app").action(() => {
 });
 async function inspectFailure() {
 	//#region tests
-	const outcome = await configured.run([]);
-	if (outcome.status === "failed" && outcome.error instanceof ConfigError) {
-		console.log(outcome.error.message); // Config file not found.
+	const outcome = await run(configured, []);
+	if (outcome.status === "failed" && outcome.error instanceof ConfigNotFoundError) {
+		console.log(outcome.error.message); // No app.config.json found. Run `app init` to create one.
 	}
 	//#endregion
 }
@@ -82,10 +181,16 @@ if (import.meta.main) {
 	const example = {
 		validate: declared,
 		cleanup: deploy,
-		custom: configured,
+		config: configured,
+		search,
+		debug: traced,
+		quiet: quieted,
 		cancel: cancelled,
 		prompt: prompted,
 	}[process.argv[2] ?? ""];
-	if (example) await example.execute({ argv: process.argv.slice(3) });
-	else if (process.argv[2] === "inspect") await inspectFailure();
+	if (example) {
+		await execute(example, { argv: process.argv.slice(3) });
+	} else if (process.argv[2] === "inspect") {
+		await inspectFailure();
+	}
 }

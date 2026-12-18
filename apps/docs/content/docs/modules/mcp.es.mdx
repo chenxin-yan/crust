@@ -1,0 +1,150 @@
+---
+title: "MCP"
+---
+
+`@crustjs/mcp` expone tus comandos como herramientas [MCP](https://modelcontextprotocol.io). El JSON Schema de cada herramienta sale de las mismas definiciones que rigen el análisis de argumentos y la ayuda, y cada llamada a una herramienta ejecuta el comando igual que `run()`, sin código de enlace para cada comando.
+
+MCP está pensado para clientes que llaman a herramientas en lugar de ejecutar una shell; en [cómo usan los agentes tu CLI](/es/docs/guide/agents#how-agents-use-your-cli) verás dónde encaja junto a la shell y las skills.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/mcp
+```
+
+El paquete tiene `crustjs` como dependencia de pares (peer dependency) y depende de `@modelcontextprotocol/server`, el SDK de MCP para TypeScript. Solo se admite el transporte stdio.
+
+El servidor implementa la revisión 2026-07-28 del protocolo MCP. Si un cliente abre la conexión con el handshake `initialize`, recibe la revisión que solicita, ya sea 2025-11-25 o una anterior. Lo determina el intercambio inicial, sin necesidad de configurar nada.
+
+## `mcp(options?)` [#mcpoptions]
+
+<include lang="ts">../../../examples/modules/mcp.ts#extension</include>
+
+`mcp()` gestiona dos comandos:
+
+- `<cli> mcp` sirve la aplicación a través de stdio hasta que el cliente se desconecta. La primera señal SIGINT o SIGTERM que recibe el proceso cierra el servidor igual que una desconexión, aunque el cliente mantenga stdin abierto. Por stdout viajan las tramas del protocolo, así que la Command Action no escribe nada más en él; en su lugar, la salida de los comandos se captura en cada llamada.
+- `<cli> mcp config [--client claude|cursor|vscode]` imprime en stdout el fragmento de configuración del cliente. El valor predeterminado de `--client` es `claude`, que además imprime en stderr un comando de una sola línea con `claude mcp add`. También devuelve el fragmento, así que, con [`json()`](/es/docs/modules/extensions/json), `--json` lo imprime como una única cadena JSON.
+
+`mcp` sirve la aplicación en la que está instalado, sea cual sea su posición en `.extend()`: los comandos que se añadan después de `.extend(mcp())` también se convierten en herramientas. `mcp.id` es la identidad de la Extension.
+
+<auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
+
+### Configuración del cliente [#client-configuration]
+
+`mcp config` obtiene el comando de inicio a partir del proceso en ejecución:
+
+- Un ejecutable compilado (`bun build --compile` o una aplicación ejecutable única de Node) se inicia a sí mismo con `args: ["mcp"]`.
+- Un punto de entrada de código fuente de Node o Bun, o un bundle de Node, se vuelve a iniciar mediante `process.execPath`, con `process.execArgv` antes de la ruta del punto de entrada.
+- Claude Code, Claude Desktop y Cursor leen `mcpServers`; el archivo `.vscode/mcp.json` de VS Code lee `servers`.
+
+Define `launch: { command, args }` para sobrescribirlo; por ejemplo, para quitar flags exclusivos de desarrollo, como inspectores o el modo watch. `args` debe incluir `mcp`. El directorio de trabajo y el entorno, como `NODE_OPTIONS`, no se conservan: usa rutas absolutas y configura el entorno del cliente por separado. Los [valores de respaldo de `env`](#tools) de los flags leen el entorno del servidor, así que se configuran con la opción `env` del cliente.
+
+```json
+{
+  "mcpServers": {
+    "my-cli": { "type": "stdio", "command": "/usr/local/bin/my-cli", "args": ["mcp"] }
+  }
+}
+```
+
+```text
+Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
+```
+
+No se escribe nada en los archivos de configuración del cliente: pega el fragmento o ejecuta el comando de una sola línea.
+
+## Herramientas [#tools]
+
+Un comando se convierte en herramienta cuando:
+
+- tiene una Command Action (por eso la raíz solo es una herramienta si tiene una)
+- es visible: no es `hidden` ni está dentro de un comando oculto
+- no establece `mcp: false` ni está dentro de un comando que lo haga (el comando `mcp` lo establece)
+- es un comando propio de la aplicación, no uno aportado por una Extension (como `completion`, `schema`, `skills install`, o `api` y `api preview` de [`crustjs/openapi`](/es/docs/modules/openapi); sus [comandos generados](/es/docs/modules/openapi#generated-commands) sí pertenecen a la aplicación), a menos que una ruta de `include` lo seleccione a él o a un comando que lo contenga
+
+Cada ruta de `include` debe ser una ruta de comando canónica; los comandos ocultos también cuentan. Una ruta mal escrita o un alias lanza un error que enumera todas las rutas desconocidas. `mcp: false` prevalece sobre `include`, así que `mcp` nunca es una herramienta.
+
+### La clave `mcp` [#the-mcp-key]
+
+`mcp()` gestiona una clave `mcp` en los metadatos de los comandos, tanto en `defineCommand()` como en `.command()` en línea y en el `new Crust(name, { mcp })` de la raíz:
+
+<include lang="ts">../../../examples/modules/mcp.ts#key</include>
+
+- `mcp: false` deja fuera de las herramientas el comando y todo lo que cuelga de él. Úsalo para comandos que un agente no debería ejecutar sin supervisión o que requieren a una persona, como un inicio de sesión en el navegador. Los comandos que genera [`crustjs/openapi`](/es/docs/modules/openapi#overrides) reciben la clave en su override.
+- Un objeto contiene las [anotaciones](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) de la herramienta, con los nombres que usa la especificación: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` y `openWorldHint`. Se pasan al cliente tal cual, como indicaciones; un cliente no debe depender de ellas para garantizar la seguridad.
+- La clave aparece en los tipos en cuanto cualquier archivo del proyecto importa `@crustjs/mcp`. Si un comando la define en una aplicación que no instala `mcp()`, falla con un error `DEFINITION` (`unowned-key`) tanto desde el código fuente como en `crust build`, incluso cuando la aplicación se sirve con `createMcpServer()`: instala `mcp()` también ahí.
+- En la raíz, `false` se aplica a todos los comandos, así que el servidor no lista ninguna herramienta, y las indicaciones pasan a ser las anotaciones de la herramienta raíz.
+
+El nombre de la herramienta es la ruta canónica del comando unida con `_` (`deploy api` pasa a ser `deploy_api`); la raíz usa su propio nombre y los alias nunca se convierten en herramientas. Al construir la lista de herramientas se lanza un error, que indica las rutas afectadas, cuando:
+
+- dos comandos corresponden al mismo nombre, como `a_b` y `a b`, o la raíz y un subcomando que se llama igual que ella
+- un nombre incumple la regla de nombres de herramientas de MCP: de 1 a 128 caracteres de `A-Z a-z 0-9 _ - .`
+
+El `inputSchema` de cada herramienta y el análisis de sus argumentos provienen de [`commandInputSchema()` y `parseCommandInput()`](/es/docs/modules/core#command-input-as-json) de Core: los flags de Extension (como `--help`, `--json` o `--input`) se rechazan como errores `PARSE`, los flags propios de Context (como el `--yes` de [`confirmation()`](/es/docs/modules/extensions/confirmation)) se mantienen y los valores de respaldo de `env` se leen del entorno del servidor. La descripción de la herramienta de un comando obsoleto termina con `[deprecated: <message>]`.
+
+## Descubrimiento [#discovery]
+
+`tools/list` devuelve una herramienta por cada comando elegible, cada una con su propio nombre, schemas y anotaciones. Los clientes pueden buscar en el catálogo, cargar los schemas bajo demanda y aplicar reglas de aprobación a cada herramienta por separado. Para ejecutar una herramienta, usa `tools/call` con su nombre.
+
+## Resultados [#results]
+
+El desenlace de la ejecución determina el resultado de la herramienta:
+
+- Un resultado `completed` que sea JSON simple (números finitos, cadenas, booleanos, `null`, arrays y objetos simples compuestos por ellos) se devuelve como `structuredContent` junto con un bloque de texto que contiene el JSON sin procesar con formato legible. Si una propiedad de un objeto contiene `undefined`, se omite, igual que hace `JSON.stringify`. En `structuredContent`, los arrays y los valores primitivos se envuelven como `{ "result": value }` en todas las revisiones del protocolo (mientras que el bloque de texto contiene el JSON sin procesar con formato legible).
+- Cualquier otro resultado `completed` (`undefined`, `Date`, `Map`, instancias de clase, `BigInt`, `NaN`, ciclos) y todo desenlace `handled` devuelven como texto la salida estándar capturada.
+- Un desenlace `failed` establece `isError` con `<code>: <message>` para un `CrustError` o para un error con un `code` de tipo cadena con forma de identificador (tal como lo imprime [`--json`](/es/docs/modules/extensions/json#behavior)), y con `<name>: <message>` para los demás errores. Los argumentos que no pueden convertirse en entrada de `run()`, como una URL no válida o un valor que no sea JSON válido, fallan de la misma manera con `PARSE`.
+- Un desenlace `completed` con un [código de salida distinto de cero](/es/docs/guide/error-handling#exit-status) también establece `isError`, sin alterar el contenido anterior, `structuredContent` incluido. La especificación de MCP considera estos fallos de lógica de negocio como errores de ejecución de la herramienta, así que el agente sabe que la llamada no tuvo éxito.
+
+Sea cual sea el desenlace, si la salida de error estándar capturada no está vacía, se añade como un bloque de texto adicional, de modo que las advertencias y el bloque `Next steps:` de [`nextSteps()`](/es/docs/modules/extensions/next-steps) (que incluye los pasos de recuperación en caso de fallo) llegan al cliente. Esto no modifica ni `structuredContent` ni `isError`.
+
+Los nombres de herramientas desconocidos son errores de protocolo (`InvalidParams`), que es también como se presentan los comandos ocultos y los que tienen `mcp: false`.
+
+### Schema de salida [#output-schema]
+
+Si el schema [`.result()`](/es/docs/api/crust#resultschema) de un comando se puede convertir a JSON Schema, el comando lo anuncia como el `outputSchema` de la herramienta, que coincide con la forma de `structuredContent`. Los schemas de objeto (`type: "object"`) se anuncian tal cual, mientras que los schemas que no son estrictamente de objeto (como `array` o `number`) se envuelven como `{ type: "object", properties: { result }, required: ["result"] }`. Los schemas que pueden ser o no objetos, así como los schemas que no son de objeto y no se pueden envolver de forma segura (como las autorreferencias en la raíz), omiten `outputSchema`.
+
+MCP exige que una herramienta con `outputSchema` devuelva `structuredContent`. Cuando la llamada a una de estas herramientas termina sin `structuredContent` (un resultado `handled` o un resultado que no es JSON), se establece `isError` y se antepone un bloque de contenido de texto independiente que indica que falta el resultado JSON, antes de cualquier bloque capturado de salida estándar/stderr. Un resultado que ya establece `isError`, como uno con un código de salida distinto de cero, se devuelve sin cambios.
+
+## Progreso [#progress]
+
+Cuando una solicitud `tools/call` incluye `_meta.progressToken`, cada valor que genera una [acción de generador asíncrono](/es/docs/guide/commands#stream-events) envía una notificación `notifications/progress` para ese token:
+
+- `progress` cuenta los eventos emitidos hasta el momento (1, 2, …).
+- Si el evento es una cadena, se convierte en su `message`; los demás eventos no envían `message`.
+- Si una notificación no se puede enviar, se descarta sin que la llamada falle.
+
+Sin token, no se envía ninguna notificación. En ambos casos, el resultado de la herramienta es el valor que devuelve la acción.
+
+## Primitivas headless [#headless-primitives]
+
+<include lang="ts">../../../examples/modules/mcp.ts#headless</include>
+
+Para servir fuera de una CLI, `serveStdio(app, options?)` sirve a través de stdio hasta que el cliente se desconecta, mientras que `createMcpServer(app, options?)` devuelve el `Server` del SDK para conectarlo a un transporte personalizado (por ejemplo, en pruebas; si se conecta directamente, habla MCP 2025-11-25 y versiones anteriores). Ambos aceptan `include` y se rechazan si la lista de herramientas no es válida.
+
+- El servidor usa el nombre y la `version` del comando raíz (o `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
+- Cada llamada a una herramienta ejecuta `run(app, path, input, { signal })` con captura de salida aislada y reenvía los eventos del generador como [progreso](#progress) cuando hay un token de progreso.
+- Si el cliente cancela, solo se aborta esa llamada; al desconectarse, se abortan todas las llamadas en curso.
+- `toolResultFromOutcome(outcome)` realiza la conversión descrita en [Resultados](#results), pero sin la comprobación de `outputSchema`.
+
+<Callout type="warn">
+  A través de stdio, las tramas del protocolo ocupan la salida estándar del proceso. La salida
+  escrita mediante el `stdout` / `stderr` de la invocación se captura por llamada, pero las llamadas
+  directas a `console.log` o `process.stdout.write` corrompen el flujo del protocolo. Evítalas en el
+  código que se ejecuta bajo `mcp`, o escribe en stderr.
+</Callout>
+
+Las tramas del protocolo también llegan por el stdin del proceso, que una llamada a herramienta nunca lee: un comando se ejecuta como herramienta con un `stdin` vacío, igual que con [`run()`](/es/docs/api/crust#runapp-path-input-options). Un valor `-` que lee todo el stdin, como `--body -` de [`crustjs/openapi`](/es/docs/modules/openapi), no recibe ninguna entrada.
+
+<auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
+
+## `toolsFromSnapshot(snapshot, options?)` [#toolsfromsnapshotsnapshot-options]
+
+<include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
+
+El manifiesto puro, pensado para pruebas o herramientas que distribuyen definiciones de herramientas sin servidor. Pasa `await snapshot(app)`, que marca los comandos y flags de las Extensions, para que `include` pueda nombrar comandos de Extensions y las entradas de las herramientas omitan los flags de Extensions. Cada entrada incluye, cuando corresponde, el `name`, `description`, `inputSchema`, `outputSchema` y `annotations` de la herramienta, además del `path` canónico para `run()`.
+
+<auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
+
+## Otras exportaciones [#other-exports]
+
+Las funciones auxiliares para generar mediante programación la salida de [`mcp config`](#client-configuration) —`currentLaunch()`, `resolveLaunch()`, `renderClientConfig()`, `renderClaudeAddCommand()` y `MCP_CLIENTS`—, junto con todos los tipos (`McpClient`, `McpLaunch` y los tipos de esquema), se exportan desde el [punto de entrada del paquete](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts).

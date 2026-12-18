@@ -1,19 +1,17 @@
-import { Crust } from "@crustjs/core";
+import { execute, Crust } from "crustjs";
 
 const publish = new Crust("publish")
-	.flags(
-		{ name: "token", type: "string", env: { name: "PUBLISH_TOKEN" }, required: true },
-		{ name: "registry", type: "string", env: { name: "PUBLISH_REGISTRY" }, default: "npm" },
-		{
-			name: "tag",
+	.flags({
+		token: { type: "string", env: "PUBLISH_TOKEN", required: true },
+		registry: {
 			type: "string",
-			multiple: true,
-			delimiter: ",",
-			env: { name: "PUBLISH_TAGS", delimiter: ":" },
+			env: ["PUBLISH_REGISTRY", "npm_config_registry"],
+			default: "npm",
 		},
-	)
+		tag: { type: "string", multiple: true, delimiter: ",", env: "PUBLISH_TAGS" },
+	})
 	.action(({ flags, stdout }) => {
 		stdout(`publishing to ${flags.registry} tags=${flags.tag?.join(",") ?? "undefined"}`);
 	});
 
-await publish.execute();
+await execute(publish);

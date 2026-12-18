@@ -1,27 +1,20 @@
+// oxlint-disable import/no-namespace -- Demonstrate a tree-shakable namespace import.
 //#region styling
-import { bold, fg, green, style } from "@crustjs/style";
+import * as s from "@crustjs/style";
 
-console.log(green("OK"), bold("Build complete")); // OK Build complete
-console.log(style.bold.red("Build failed")); // Build failed
-console.log(fg("brand", "#4fa83d")); // brand
+const success = s.pipe(s.bold, s.green);
+const brand = s.fg("#ff6600");
+const badge = s.pipe(s.bold, s.white, s.bg("#2563eb"));
+const docs = s.pipe(s.underline, s.link("https://crustjs.com"));
+
+console.log(success("Built"), brand("Crust"), badge(" INFO "), docs("Docs"));
 //#endregion
+// oxlint-enable import/no-namespace
 
 //#region control
-import { createStyle } from "@crustjs/style";
+import { bold, createStyle, red } from "@crustjs/style";
 
-const color = createStyle({ mode: "always" });
-const plain = createStyle({ mode: "never" });
-console.log(JSON.stringify(color.red("error"))); // "\u001b[31merror\u001b[39m"
-console.log(JSON.stringify(plain.red("error"))); // "error"
-//#endregion
-
-//#region layout
-import { link, padEnd, style as layoutStyle, table } from "@crustjs/style";
-
-console.log(padEnd(layoutStyle.bold("Name"), 10)); // "Name      "
-console.log(table(["Name", "State"], [["build", "ok"]]));
-// | Name  | State |
-// |-------|-------|
-// | build | ok    |
-console.log(link("docs", "https://crustjs.com")); // docs
+const paint = createStyle({ output: process.stderr });
+const error = paint(bold, red);
+process.stderr.write(error("Build failed") + "\n");
 //#endregion

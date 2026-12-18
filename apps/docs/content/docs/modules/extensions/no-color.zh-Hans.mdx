@@ -1,0 +1,37 @@
+---
+title: 禁用颜色
+description: 通过全局的 Extension 标志控制终端颜色输出。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/no-color.ts
+</include>
+
+```sh
+$ my-cli --no-color
+FORCE_COLOR=unset NO_COLOR=1
+```
+
+`noColor()` 会添加一个全局的布尔型 `color` 标志，该标志没有默认值，且声明为 `negatable`，因此 `--color` 和 `--no-color` 均可使用。帮助信息中列出的是 `--color`，并在其说明中注明 `--no-color`。
+
+## 行为 [#behavior]
+
+```sh
+my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
+my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
+my-cli deploy --no-color # the flag is global
+```
+
+- 命令结束后，之前的值会被恢复。在此期间启动的子进程会继承新值。
+- 这些变量会在任何 标志 处理程序运行之前设置，因此无论 `.extend()` 的顺序如何，`--help --no-color` 都会输出不带颜色的帮助信息。
+- 如果失败在此之前就终止了运行 (例如未知命令或未知 标志) ，或者发生在之前的值恢复之后，输出仍会遵循命令行中指定的 标志，包括 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 在遇到未知命令后输出的帮助信息。
+- 如果两个 标志 都未指定，环境保持不变，[`@crustjs/style` 颜色检测](/zh-Hans/docs/modules/style#color-control)照常生效。
+
+<Callout title="重叠的程序化运行">
+  环境是进程全局的。重叠的 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)
+  调用可以保持同一方向 (全部为 `--color` 或 全部为 `--no-color`)
+  ；最后一个调用结束后，之前的值才会恢复。如果在另一个运行尚未结束时使用 相反的 标志
+  启动新的运行，新运行会失败并抛出 `DEFINITION` `CrustError`。
+</Callout>

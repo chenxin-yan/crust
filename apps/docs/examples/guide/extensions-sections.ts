@@ -1,7 +1,7 @@
-import { Crust, defineExtension, defineExtensionId } from "@crustjs/core";
-import { help } from "@crustjs/extensions";
+import { execute, Crust, defineExtension } from "crustjs";
+import { help } from "crustjs/extensions";
 
-export const guidance = defineExtension(defineExtensionId("acme:guidance")).sections(() => [
+export const guidance = defineExtension("acme:guidance").sections(() => [
 	{
 		command: [], // [!code highlight]
 		title: "Environment",
@@ -10,4 +10,4 @@ export const guidance = defineExtension(defineExtensionId("acme:guidance")).sect
 ]);
 
 const app = new Crust("my-cli").extend(guidance, help()).action(() => {});
-await app.execute();
+await execute(app);

@@ -1,7 +1,6 @@
 ---
-title: Quick Start
+title: Quick start
 description: Scaffold, run, and extend a typed Crust CLI.
-icon: Rocket
 ---
 
 import { File, Files, Folder } from "fumadocs-ui/components/files";
@@ -19,9 +18,13 @@ npx create-crust@latest my-cli
 cd my-cli
 ```
 
+The initializer asks for a runtime (Bun or Node.js), a build output, and whether to install dependencies and initialize Git. Pass [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip the prompts.
+
 <Files>
   <Folder name="my-cli" defaultOpen>
     <Folder name="src" defaultOpen>
+      <File name="app.ts" />
+      <File name="app.test.ts" />
       <File name="cli.ts" />
     </Folder>
     <File name="package.json" />
@@ -34,6 +37,8 @@ cd my-cli
 </Step>
 <Step>
 ### Run it
+
+`src/app.ts` defines the CLI and `src/cli.ts` runs it. The `dev` script runs `src/cli.ts` with your selected runtime:
 
 ```npm
 npm run dev -- Ada --greet Welcome
@@ -56,9 +61,17 @@ Arguments:
   [name]             Your name [default: "world"]
 
 Options:
-  -g, --greet                  Greeting to use [default: "Hello"]
+  -g, --greet <string>         Greeting to use [default: "Hello"]
   -v, --version                Show version number
+
+Global options:
   -h, --help                   Show help
+```
+
+`src/app.test.ts` runs the CLI in-process with [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) and checks its output:
+
+```npm
+npm run test
 ```
 
 </Step>
@@ -67,7 +80,7 @@ Options:
 
 Chain `.command()` onto the root:
 
-<include lang="ts" meta='title="src/cli.ts"'>
+<include lang="ts" meta='title="src/app.ts"'>
   ../../examples/quick-start/subcommand.ts
 </include>
 
@@ -90,7 +103,11 @@ npm run build
 npm run start Ada
 ```
 
-`crust build` stages your selected artifact and npm packaging metadata in `.crust/`. npm is optional: standalone binaries embed their runtime and can also ship as [release downloads or through Homebrew and other installers](/docs/guide/build-and-distribution#custom-distribution), without the Node-based npm launcher. Runtime packages still require their selected runtime. See [Build and distribution](/docs/guide/build-and-distribution) for targets and output layouts.
+- `build` runs `crust build`, which stages your selected artifact and npm packaging metadata in `.crust/`. A binary is built for every platform in `crust.targets`, which lists every target of the runtime until you trim it.
+- `start` runs the built CLI from `.crust/root/bin/`.
+- `release` runs `crust build && crust publish` to build and publish the staged packages to npm.
+
+npm is optional: standalone binaries embed their runtime and can also ship as [release downloads or through Homebrew and other installers](/docs/guide/build-and-distribution#custom-distribution), without the Node-based npm launcher. Runtime packages still require their selected runtime. See [Build and distribution](/docs/guide/build-and-distribution) for targets and output layouts.
 
 <Callout type="info">
   `create-crust` and the `crust` CLI are themselves built with Crust; see the
@@ -108,15 +125,15 @@ To add Crust without the scaffolder, follow the steps below from your project di
 <Step>
 ### Choose your runtime
 
-The runtime runs your CLI; the package manager installs dependencies. For Bun and Node.js, use whichever package-manager tab you prefer.
+The runtime runs your CLI; the package manager installs dependencies. Use whichever package-manager tab you prefer.
 
-<Tabs items={["Bun", "Node.js", "Deno"]} groupId="quick-start-runtime" persist>
+<Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
 <Tab value="Bun">
 
 Use Bun 1.4 or later.
 
 ```npm
-npm install @crustjs/core @crustjs/extensions
+npm install crustjs
 npm install -D typescript @types/bun
 ```
 
@@ -152,7 +169,7 @@ Set the module format in `package.json`, keeping the dependencies added above:
 Use Node.js 24 or later to run TypeScript directly, without a separate runner.
 
 ```npm
-npm install @crustjs/core @crustjs/extensions
+npm install crustjs
 npm install -D typescript @types/node@24
 ```
 
@@ -184,26 +201,13 @@ Set the module format in `package.json`, keeping the dependencies added above:
 ```
 
 </Tab>
-<Tab value="Deno">
-
-Use Deno 2.8 or later. Deno installs npm packages and checks TypeScript itself:
-
-```sh
-deno add npm:@crustjs/core npm:@crustjs/extensions
-```
-
-For a new Deno-only project, this creates the dependency mappings in `deno.json`; no `package.json`, `tsconfig.json`, or separate TypeScript installation is needed. In an existing npm-based project, Deno can use its `package.json` dependencies instead.
-
-If your project already has a `tsconfig.json`, preserve Deno's globals with `"lib": ["ESNext", "deno.window"]` and `"types": []` in its `compilerOptions`.
-
-</Tab>
 </Tabs>
 
 </Step>
 <Step>
 ### Create the entrypoint
 
-Create `src/cli.ts`. The same code works on all three runtimes:
+Create `src/cli.ts`. The same code works on both runtimes:
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../examples/quick-start/manual.ts
@@ -213,7 +217,7 @@ Create `src/cli.ts`. The same code works on all three runtimes:
 <Step>
 ### Run and check it
 
-<Tabs items={["Bun", "Node.js", "Deno"]} groupId="quick-start-runtime" persist>
+<Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
 <Tab value="Bun">
 
 ```sh
@@ -232,17 +236,6 @@ npx tsc --noEmit
 ```
 
 </Tab>
-<Tab value="Deno">
-
-```sh
-deno run --allow-env src/cli.ts Ada
-deno run --allow-env src/cli.ts --help
-deno check src/cli.ts
-```
-
-`--allow-env` lets Crust read environment variables for execution and terminal styling. As your CLI adds file, network, or subprocess access, grant the additional [Deno permissions](/docs/guide/runtime-support#deno-permissions) it needs.
-
-</Tab>
 </Tabs>
 
 </Step>
@@ -250,8 +243,10 @@ deno check src/cli.ts
 
 ### Build when ready
 
-You don't need `@crustjs/crust` to run the source. When you're ready to distribute your CLI, follow [Build and distribution](/docs/guide/build-and-distribution#set-up-packagejson) to add the build tooling and package configuration.
+You don't need `@crustjs/cli` to run the source. When you're ready to distribute your CLI, follow [Build and distribution](/docs/guide/build-and-distribution#set-up-packagejson) to add the build tooling and package configuration.
 
 ## Next steps
+
+If you use a coding agent, [install the skills for your project](/docs/agent-setup).
 
 The [Guide](/docs/guide) walks through each layer of a Crust application, from arguments and flags to Extensions, Contexts, testing, and distribution. Pick the topic you need next.

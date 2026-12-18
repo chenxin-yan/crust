@@ -1,0 +1,65 @@
+---
+title: テスト
+description: コマンドの結果、ターミナルでの動作、プロンプトをテストします。
+---
+
+検証したい内容に合わせてヘルパーを選びましょう：
+
+| ヘルパー           | 入力                            | 検証内容                                           |
+| ------------------ | ------------------------------- | -------------------------------------------------- |
+| `run()`            | 型付きのパスと入力              | actionの型付きの結果またはエラー                   |
+| `captureExecute()` | ユーザーが入力するとおりの argv | ターミナル上でユーザーに表示される内容と終了コード |
+| `runInteractive()` | ユーザーが入力するとおりの argv | 疑似ターミナル上で応答したプロンプトと終了コード   |
+
+3 つとも `crustjs` に含まれています。`run` は `crustjs` から、`captureExecute` は `crustjs/testing` から、`runInteractive` は `crustjs/testing/interactive` からインポートします。
+
+## 値とエラーを確認する [#inspect-values-and-errors]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/testing.ts#run
+</include>
+
+`run()` は、Command Action が完了したのか、Extension によって早期に処理されたのか、それとも失敗したのかを、結果、エラー、`stdout`、`stderr` とあわせて返します。
+
+- `RunOutcome` 型は `status` で判別する共用体型です。型付きの `result` を読み取る前に、`"completed"` に絞り込んでください。
+- 多数のテストで同じサブコマンドを対象にする場合は、[`at(app, path)`](/ja/docs/api/crust#atapp-path) で一度バインドしておき、`handle.run(input?, options?)` を呼び出します。入力と結果の型は `run()` と同じです。
+
+詳しくは [`run()` の完全な仕様](/ja/docs/api/crust#runapp-path-input-options)を参照してください。
+
+## ターミナルの動作をキャプチャする [#capture-terminal-behavior]
+
+<include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
+
+`captureExecute()` は argv を `execute()` に渡して実行し、`{ stdout, stderr, exitCode }` を返す Promise として解決されます。これには、ユーザーに表示される内容とシェルが受け取る終了コードが含まれ、Extension によるエラー表示も反映されます。`stdout` と `stderr` は書き込まれた内容そのままなので、`stdout(text)` で出力した行は、`run()` の結果と同じく末尾が改行になります。実行後は、実行前のプロセスの終了状態を復元します。`stdin`、`isTTY`、`columns` オプションを使うと、action が [`stdin`](/ja/docs/guide/terminal-io) から読み取る内容と、出力先がターミナルかどうかを設定できます。詳しくは [`captureExecute()` リファレンス](/ja/docs/modules/testing#captureexecuteapp-argv)を参照してください。
+
+<Callout type="warn">
+  `process.stdout.write` にパッチを当てても、Crust の出力はキャプチャできません。`captureExecute()`
+  を使うか、 `execute()` に `io` を渡してください。
+</Callout>
+
+## プロンプトを操作する [#drive-prompts]
+
+以下の例では、スタンドアロンの [`@crustjs/prompts`](/ja/docs/modules/prompts#install) パッケージの `input` を使用しています。アプリを使わずにプロンプトを 1 つだけテストするには、`@crustjs/prompts/testing` の [`renderPrompt()`](/ja/docs/modules/testing#custom-prompts) を使用してください。
+
+<include lang="ts">../../../examples/guide/testing.ts#interactive</include>
+
+`runInteractive()` は、疑似ターミナル上で argv を `execute()` に渡して実行し、そのターミナルに入力を送るためのハンドルを返します。
+
+- `screen()` には、プロンプト、進行状況、`stderr` の出力が含まれます。action の `stdout` はパイプとして別途キャプチャされるので、ハンドルの `stdout()` メソッドで読み取ってください。
+- `keys()` は名前付きキーと `ctrl+<letter>` を受け取ります。キー名のスペルを間違えるとコンパイルエラーになります。`resize(columns, rows)` はターミナルのサイズを変更し、`cancel()` は Ctrl-C と同じように実行をキャンセルします。
+- `await session.done` は、`captureExecute()` と同様に `{ stdout, stderr, exitCode }` を返します。これが reject されることはなく、失敗した場合はレンダリングされたエラーと終了コードが結果として返ります。
+- `CI` が設定されていてもプロンプトは表示されるため、CI ランナー上でもテストは成功します。
+
+## 環境を分離する [#isolate-the-environment]
+
+<include lang="ts">../../../examples/guide/testing.ts#env</include>
+
+`captureExecute()` と `runInteractive()` の `env` オプションと `cwd` オプションは、実行中だけ `process.env` と作業ディレクトリを一時的に置き換え、終了後に元に戻します。`{}` は空の環境を表し、`{ ...process.env, NAME: "value" }` は変数を1つだけ上書きします。設定ディレクトリや状態ディレクトリを一時フォルダにリダイレクトする方法については、[ストレージパス](/ja/docs/modules/store#storage-paths)を参照してください。型付きの `run()` では、呼び出しを `withEnv(env, fn)` でラップします。
+
+`process.env` と `cwd` はプロセス全体で共有されるため、これらを上書きするテストは順番に実行してください。同時に上書きするとエラーがスローされます。
+
+`captureExecute()` や `runInteractive()` で Context をテストダブルに差し替えるには、`provide: [myContext.of(fake)]` を渡します。詳しくは [`CaptureOptions`](/ja/docs/modules/testing#captureoptions) を参照してください。
+
+`captureExecute()` と `runInteractive()` は、`raw: true` を渡さない限り ANSI エスケープコードを除去します。一方、`run()` はスタイル付きテキストを出力されたままの形で返します。詳しくは[スタイル付き出力](/ja/docs/modules/testing#styled-output)を参照してください。
+
+詳細は [`crustjs/testing` リファレンス](/ja/docs/modules/testing)を参照してください。

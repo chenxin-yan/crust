@@ -1,0 +1,201 @@
+---
+title: コンテキスト
+description: 遅延セットアップ、自動クリーンアップ、テスト用の差し替えに対応し、コマンド間で依存関係を共有できます。
+---
+
+Context は、API クライアントやデータベース接続などの依存関係を、`ctx` を通じてコマンドに提供します。
+
+複数のコマンドでサービスを共有したいとき、セットアップやクリーンアップを管理する必要があるとき、テストで差し替えが必要なときは Context を使いましょう。状態を持たないヘルパーであれば、通常の import で十分です。
+
+## 定義と提供 [#define-and-provide]
+
+`defineContext()` で定義を始めて `.setup()` で完成させたら、インスタンスをアプリに提供し、アクション内でその値を await します。
+
+<include lang="ts" meta="title=&#x22;status.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-provide.ts
+</include>
+
+```sh
+$ status
+https://api.example.com/status
+```
+
+- `api` は `.setup()` が返すファクトリーです。
+- `api()` は `.provide()` に渡すインスタンスを作成します。この時点では、まだ セットアップ は実行されません。
+- `await ctx.api` は初回アクセス時に セットアップ を実行し、その値を返します。セットアップ が同期処理であっても、Context の値には常に Promise を介してアクセスします。
+
+`ctx` の分割代入 (`const { db, api } = ctx` など) は避けてください。プロパティを読み取った時点で、`await` していなくてもその Context の セットアップ が始まってしまいます。
+
+Context を必要とするコマンドを追加する前に、Context を提供してください。後から追加された子孫にも継承されます。型推論を維持したままファクトリーのオプションを受け取るには、セットアップ の第2引数に型注釈を付けてください。詳しくは[設定可能な Context](/ja/docs/api/types#contextbuilder) を参照してください。
+
+## 再利用可能なコマンドから使う [#use-from-a-reusable-command]
+
+[再利用可能なコマンド](/ja/docs/guide/commands)では、`.use()` で依存関係を宣言します。上で定義した `api` を使う例は次のとおりです。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#use
+</include>
+
+```sh
+$ app health
+https://api.example.com/health
+```
+
+`.use(api)` は「この Context が必要」という宣言で、`.provide(api())` はそれを提供します。コマンドは、その依存関係を提供してから追加してください。順序を逆にすると型エラーになります。
+
+コマンドは自身が指定した Context を読み取り、要求するのもそれらだけです。`api` のセットアップが[使用する](#contexts-that-use-other-contexts) Context を読み取るには、それも指定します: `.use(api, config)`。
+
+コマンドを追加するだけのグループは、それらの Context を `.use()` しません。グループの要求には子の要求も含まれ、グループが追加された箇所でチェックされます:
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-use.ts#group
+</include>
+
+グループは Context のフラグを解析しません。フラグは、その Context を `.use()` するコマンドに残ります。
+
+[Extension](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) が提供する Context を使うには、個々のファクトリーではなく Extension を `.use()` に渡します。
+
+## セットアップとクリーンアップ [#setup-and-cleanup]
+
+セットアップは `ctx.database` に初めてアクセスしたときに開始されます。成功すると、その値は呼び出しが終わるまで共有されます。リソースを取得したら、すぐに `defer()` でクリーンアップを登録しましょう。
+
+<include lang="ts" meta="title=&#x22;work.ts&#x22;">
+  ../../../examples/guide/contexts-lifecycle.ts
+</include>
+
+```sh
+$ work ping
+pong
+$ work query
+database opened
+select 1: ok
+database closed
+$ work fail
+database opened
+Error: query failed
+database closed
+```
+
+- `ping` は Context を読み取らないため、セットアップは実行されません。
+- クリーンアップは `postRun` フックの後に実行されます。アクションが例外をスローした場合も実行されます。
+- 遅延コールバックは非同期にすることもでき、登録順とは逆の順序で実行されます。
+
+### 破棄可能な値 [#disposable-values]
+
+`defer()` を使う代わりに、返される値自体にクリーンアップ処理を持たせることもできます。上記の `database` の定義を次のように置き換えてください。
+
+<include lang="ts" meta="title=&#x22;database.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#disposable
+</include>
+
+コマンドと出力は変わりません。クリーンアップを非同期で行う場合は、`[Symbol.dispose]()` の代わりに `async [Symbol.asyncDispose]()` を使用します。
+
+<Callout type="warn">
+  値の破棄は Crust が自動で行います。`defer()` や `await using` で重ねてクローズしたり、
+  呼び出しの終了後に値を使用したりしないでください。
+</Callout>
+
+実行順序やクリーンアップの依存関係については、[ライフサイクルのルール](/ja/docs/api/crust#context-lifecycle)を参照してください。
+
+### キャンセル可能なセットアップ [#cancellable-setup]
+
+呼び出しがキャンセルされたときに停止させたい処理には、セットアップの `signal` を渡します。
+
+<include lang="ts" meta="title=&#x22;config.ts&#x22;">
+  ../../../examples/guide/contexts-setup.ts#cancellation
+</include>
+
+Crust はセットアップが完了するのを待ってからクリーンアップを行うため、キャンセルを無視するとシャットダウンが遅れることがあります。最後まで完了させる必要があるクリーンアップ処理では、中断済みのシグナルを使わないでください。
+
+## Context が所有するフラグ [#flags-owned-by-a-context]
+
+フラグ定義を複数のコマンドで再利用するには、同じレコードまたは `defineFlag()` の値を各コマンドの `.flags()` に渡します。フラグが共有の依存関係を設定するものである場合は、代わりに Context で宣言します。コンシューマーが受け取る値は、その `.setup()` コールバックで定義します。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-flags.ts
+</include>
+
+```sh
+$ app deploy --api-url https://staging.example.com
+https://staging.example.com/deploy
+$ app status --api-url https://staging.example.com
+https://staging.example.com/status
+$ app version --api-url https://staging.example.com
+Error: Unknown flag "--api-url"
+```
+
+セットアップ は検証済みの値を受け取ります。フラグは、`ctx` がその Context を公開しているコマンドにのみ表示されます。
+
+| コマンド                                                                                                                                             | フラグを解析するか                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `.provide()` を呼び出すコマンドと、その後に追加されたインラインの [`.command()`](/ja/docs/api/crust#commandname-config-recipe) 子コマンド (`deploy`) | はい (`.use()` は不要)                                                                                               |
+| `.use()` で Context を宣言する再利用可能なコマンド (`status`)                                                                                        | はい。さらに、その セットアップ が[使用する](#contexts-that-use-other-contexts) Context のフラグも推移的に解析します |
+| その他のコマンド (`version`)                                                                                                                         | いいえ。不明なフラグとして拒否され、ドキュメントにも記載されません                                                   |
+
+Extension が提供する Context については、[依存性の注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。同じ名前で置き換えるプロバイダーは、同じフラグを所有している必要があります。詳しくは [`.use()`](/ja/docs/api/crust#usefactories) と [`.provide()`](/ja/docs/api/crust#provideinstances) を参照してください。
+
+## Context が持つドキュメント [#documentation-owned-by-a-context]
+
+Context が読み取る環境変数など、Context について説明が必要な場合は、`.setup()` の前に `.sections(...sections)` でドキュメントを記述します。セクションは[コマンド自身の `sections`](/ja/docs/api/types#commandsectioninput) と同じ `{ title, body, only?, except? }` の形式で指定し、複数回呼び出すとその都度追加されます。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
+  ../../../examples/guide/contexts-sections.ts
+</include>
+
+```sh
+$ app --help
+app
+
+Usage:
+  app <command> [options]
+
+Commands:
+  deploy
+
+Global options:
+  -h, --help                   Show help
+
+Environment:
+  API_TOKEN  Token sent with every request
+```
+
+セクションは **Context が提供されるコマンドにのみ**ドキュメントとして記載され([Extension](/ja/docs/guide/extensions) が提供する Context の場合はルートコマンド)、そのコマンド自体のセクションの後に表示されます。タイトルはそのコマンド内で一意である必要があります。重複時や置き換えのルールについては、[`.provide()`](/ja/docs/api/crust#provideinstances) と [`ContextBuilder`](/ja/docs/api/types#contextbuilder) を参照してください。
+
+## 他の Context を利用する Context [#contexts-that-use-other-contexts]
+
+`.use()` で依存関係を宣言し、セットアップ 内で `ctx` を介してそれらを await します。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22; twoslash">
+  ../../../examples/guide/contexts-dependencies.ts
+</include>
+
+```sh
+$ app regions
+https://eu.api.example.com/regions
+```
+
+すべての依存関係を提供します。1回の `.provide()` 呼び出しの中であれば、順序は問いません。セットアップは遅延評価のままで、`config` が構築されるのは `api` がそれを読み取るときだけです。
+
+## テストで Context を置き換える [#replace-a-context-in-tests]
+
+`.of(value)` を使うと、ファクトリーのセットアップを実行せずに値を渡せます。元の `defer()` ベースの `database` と `query` を使った例:
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#replacement
+</include>
+
+コマンド自体は変わりませんが、`database opened` も、遅延実行される `database closed` も実行されません。`.of()` の値は本来のセットアップが依存するものを一切必要とせず、`ReturnType<typeof database>` 型のパラメーターなど、本物のインスタンスを使える場所ならどこでも使えます。
+
+組み立て済みのアプリで Context を差し替えるには、[`run()`](/ja/docs/api/crust#runapp-path-input-options) または[テストヘルパー](/ja/docs/modules/testing#captureoptions)に `provide` を渡します。同名の Context が、ルート、Extension、コマンド自身のどこで提供されていても、その呼び出しに限って置き換えられます(提供されていない Context も、フラグは登録されずにランタイムのリゾルバーへ追加されます)。`.of()` はダブルの値を対応する Context で型付けするので、このオプションには任意の Context インスタンスを渡せます:
+
+<include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
+  ../../../examples/guide/contexts-doubles.ts#provide-option
+</include>
+
+<Callout type="warn">
+  `.of()`
+  で渡した破棄可能なオブジェクトでも、それを読み取る呼び出しのたびに破棄されます。繰り返し実行するテストでは、
+  シンプルなフェイクを使いましょう。
+</Callout>
+
+`run()` とアサーションについては[テスト](/ja/docs/guide/testing)を、API の詳細については [Context の型](/ja/docs/api/types#context-types)を参照してください。

@@ -1,34 +1,37 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { renderPrompt } from "../testing.ts";
-import { multifilter, type MultifilterOptions } from "./multifilter.ts";
+import { multifilter } from "./multifilter.ts";
+import type { MultifilterOptions } from "./multifilter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
+function nonTTY<T>(options: MultifilterOptions<T>): Promise<Array<T>> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T[]>.
+	return multifilter(options, nonTTYIO());
+}
 
 describe("multifilter — non-TTY", () => {
-	function nonTTY<T>(options: MultifilterOptions<T>): Promise<T[]> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T[]>.
-		return multifilter(options, nonTTYIO());
-	}
+	it("rejects even with a preselection", async () => {
+		await expect(nonTTY({ choices: ["a", "b"], default: ["b"] })).rejects.toThrow(
+			NonInteractiveError,
+		);
+	});
 
-	it("returns default array in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Search",
-			choices: ["a", "b", "c"],
-			default: ["b", "c"],
-		});
-
-		expect(result).toEqual(["b", "c"]);
+	it("checks required, min and max on `initial` like Enter would", async () => {
+		const choices = ["a", "b", "c"];
+		await expect(nonTTY<string>({ choices, required: true, initial: [] })).rejects.toThrow(
+			"initial value rejected: At least one item must be selected",
+		);
+		await expect(nonTTY({ choices, min: 2, initial: ["a"] })).rejects.toThrow(
+			"initial value rejected: Select at least 2 items",
+		);
+		await expect(nonTTY({ choices, max: 1, initial: ["a", "b"] })).rejects.toThrow(
+			"initial value rejected: Select at most 1 item",
+		);
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Interactive behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("multifilter — interactive", () => {
 	it("renders choice hints", async () => {
@@ -51,15 +54,7 @@ describe("multifilter — interactive", () => {
 		});
 
 		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("space");
-		await tick();
-		prompt.keys("up");
-		await tick();
-		prompt.keys("space");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("down", "space", "up", "space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["alpha", "beta"]);
@@ -76,9 +71,7 @@ describe("multifilter — interactive", () => {
 		});
 
 		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("space");
+		prompt.keys("down", "space");
 		await tick();
 
 		const duplicateLines = prompt
@@ -117,9 +110,7 @@ describe("multifilter — interactive", () => {
 		});
 
 		await tick();
-		prompt.keys("space");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		expect(await prompt.answer).toEqual([]);
 	});
@@ -137,9 +128,7 @@ describe("multifilter — interactive", () => {
 
 		expect(prompt.screen()).toContain("At least one");
 
-		prompt.keys("space");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("space", "return");
 
 		const result = await prompt.answer;
 		expect(result).toEqual(["x"]);
@@ -152,17 +141,8 @@ describe("multifilter — interactive", () => {
 		});
 
 		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("space");
-		await tick();
-		prompt.type("a");
-		await tick();
-		prompt.type("l");
-		await tick();
-		prompt.type("p");
+		prompt.keys("down", "down", "space");
+		prompt.type("alp");
 		await tick();
 
 		expect(prompt.screen()).toContain("alpha");

@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/progress",
-	"version": "0.1.5",
+	"version": "0.4.2",
 	"description": "Spinners and determinate progress indicators for terminal tasks",
 	"type": "module",
 	"sideEffects": false,
@@ -24,6 +24,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
@@ -44,11 +45,12 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"dependencies": {
+		"@crustjs/format": "workspace:^",
 		"@crustjs/style": "workspace:^",
 		"@crustjs/utils": "workspace:^"
 	},
 	"peerDependencies": {
-		"typescript": "^7.0.0"
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -56,12 +58,11 @@
 		}
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
+		"@xterm/headless": "^6.0.0",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

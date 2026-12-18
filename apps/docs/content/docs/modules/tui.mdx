@@ -6,7 +6,7 @@ title: "TUI"
 
 <Callout type="warn" title="Bun only">
   `@crustjs/tui` requires Bun 1.4 or newer. Unlike the other Crust libraries, it does not support
-  Node.js or Deno because OpenTUI uses a native Zig library over FFI.
+  Node.js because OpenTUI uses a native Zig library over FFI.
 </Callout>
 
 ## Install
@@ -29,18 +29,24 @@ npm install @opentui/react react
 
 ## `runTui(mount, config?)`
 
-`mount` receives the OpenTUI renderer and may be async; `config` is OpenTUI's `CliRendererConfig`. See the [examples](#solid) below and the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
+`mount` receives the OpenTUI renderer and may be async; `config` is OpenTUI's `CliRendererConfig` plus `signal`. See the [examples](#solid) below and the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
 
-`runTui()` requires both the configured (or process) stdin and stdout to be TTYs. It throws a `NonInteractiveError` before creating a renderer otherwise. Match this portable convention with `error.name === "NonInteractiveError"`.
+`runTui()` requires both the configured (or process) stdin and stdout to be TTYs. A terminal scope with `interactive: false`, including `--json` and programmatic `run()`, also prevents mounting even with TTY streams. In either case it throws `NonInteractiveError` (exported from `@crustjs/tui`) before creating a renderer. Match it with `error instanceof NonInteractiveError`, `error.name === "NonInteractiveError"`, or `error.code === "NON_INTERACTIVE"` (which [`--json`](/docs/modules/extensions/json#behavior) and MCP print).
 
-The renderer defaults to `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`; explicit config values win. The promise resolves once the renderer is destroyed and has restored the terminal, so the command can write to stdout right after it: call `renderer.destroy()` to quit (in components, via `useRenderer()` from `@opentui/solid` or `@opentui/react`). This also covers destruction while `mount` is still pending. A mounting error destroys the renderer before being rethrown. If the output stream fails, the renderer destroys itself and the promise rejects with that error.
+The renderer defaults to `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`; explicit config values win. Call `renderer.destroy()` to quit (via `useRenderer()` in Solid/React)—`runTui()` resolves after the renderer is destroyed and the terminal is restored, so the command can write to stdout immediately afterward. Mounting or output stream errors destroy the renderer and reject the promise.
 
-With the default Ctrl+C handling, cancellation destroys the renderer and rejects with an error named `"AbortError"`. Crust `execute()` maps that cancellation to exit code 130 without default error output. Set `exitOnCtrlC: false` when the application owns cancellation.
+With the default `exitOnCtrlC: true`, Ctrl+C destroys the renderer and rejects with an `AbortError` (which Crust `execute()` maps to exit code 130). Set `exitOnCtrlC: false` to handle cancellation yourself.
+
+Pass the action's `signal` so external cancellation (such as `SIGTERM`) destroys the renderer, restores the terminal, and rejects with `signal.reason`:
+
+```ts
+new Crust("app").action(({ signal }) => runTui(mount, { signal }));
+```
 
 ### Solid
 
 ```tsx
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { render } from "@opentui/solid";
 
@@ -50,7 +56,7 @@ new Crust("app").action(() => runTui((r) => render(() => <App />, r)));
 ### React
 
 ```tsx
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { createRoot } from "@opentui/react";
 
@@ -60,7 +66,7 @@ new Crust("app").action(() => runTui((r) => createRoot(r).render(<App />)));
 ### Core
 
 ```ts
-import { Crust } from "@crustjs/core";
+import { Crust } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { TextRenderable } from "@opentui/core";
 
@@ -85,6 +91,4 @@ new Crust("app").action(() =>
 
 The entry is the [`bin`](/docs/modules/crust#commands-and-entries-bin) value. Solid needs OpenTUI's JSX transform at compile time, so list `@opentui/solid/bun-plugin` in [`crust.bunPlugins`](/docs/guide/build-and-distribution#add-bun-bundler-plugins); the `bunfig.toml` preload covers `bun run` and build validation, not compilation. React and core apps compile with a plain `crust build`.
 
-Cross-compiling needs every platform's native OpenTUI package installed: `bun install --os "*" --cpu "*"`.
-
-Compiled binaries do not load the `bunfig.toml` of the directory they start in, so the development preload cannot crash a compiled app (or `crust` itself) run from your project directory.
+On Linux, compiling needs both the glibc and musl native OpenTUI packages (`bun install --libc "*"`). Cross-compiling needs every platform's native OpenTUI package installed (`bun install --os "*" --cpu "*" --libc "*"`).

@@ -2,7 +2,7 @@
 title: "Progress"
 ---
 
-`@crustjs/progress` writes progress indicators to stderr by default. It supports task-scoped spinners, imperative handles, determinate progress, themes, injected output, and static non-TTY output.
+`@crustjs/progress` writes progress indicators to stderr by default. It supports task-scoped spinners, imperative handles, determinate progress, groups of concurrent indicators, themes, injected output, and static non-TTY output.
 
 ## Install
 
@@ -22,7 +22,7 @@ npm install @crustjs/progress
 
 ## API
 
-Call `spinner({ task })` for a task-scoped indicator. Call `spinner()` without `task` for a `SpinnerHandle`, or `progress()` for a `ProgressHandle`.
+Call `spinner({ task })` for a task-scoped indicator. Call `spinner()` without `task` for a `SpinnerHandle`, or `progress()` for a `ProgressHandle`. For several indicators at once, add each to a `progressGroup()`.
 
 ### `spinner(options)`
 
@@ -32,9 +32,18 @@ await spinner({ message: "Building", task: async () => build() });
 // failure: ✗ Building
 ```
 
-A failed task prints the error line, then rejects with the task error. Non-TTY output omits animation and cursor-control sequences.
+- `task` may return a value or a promise; `spinner({ task })` always resolves to its result.
+- A failed task prints `✗ <message>`, then rejects with the task error.
+- A non-TTY output prints only the final line (see [Non-interactive behavior](#non-interactive-behavior)).
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
+
+### Frame layout
+
+Interactive spinners and progress indicators outside a [group](#progressgroupoptions) draw the animated frame on one row:
+
+- Long frames truncate with `…` at the first line break or terminal width (the message truncates first so `progress()` keeps its count); the final `✓`/`✗` line prints the full message.
+- Print through the action's `stdout()` or `stderr()` while an indicator is active so Crust erases and redraws the frame cleanly; raw `console.log` or `process.stdout.write` calls interrupt the active row.
 
 ### Imperative spinner
 
@@ -45,9 +54,13 @@ handle.updateMessage("Uploading");
 handle.stop("success", "Deployed"); // ✓ Deployed
 ```
 
-`stop()` defaults to `"success"` and later calls do nothing.
+`stop()` defaults to `"success"` and the last message shown; later calls do nothing. Without `start()`, nothing renders until `stop()` prints the final line.
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerHandle" />
+
+### Cancellation
+
+A spinner or progress indicator follows the `signal` option, else the ambient `withTerminalIO()` signal, which inside a Crust command is the invocation's `signal`. When it aborts while the indicator runs, the indicator stops with `✗` and its current message, unless a `stop()` in the same turn renders its own final line (a `finally` that the cancellation reaches, or the failed `task` of `spinner({ task })`). An indicator started after the abort, for example to show cleanup, ignores it.
 
 ### `progress(options)`
 
@@ -65,13 +78,42 @@ Calling `advance()` before `start()` changes the count without repainting. The u
 
 <auto-type-table path="../../../../../packages/progress/src/progress.ts" name="ProgressHandle" />
 
+### `progressGroup(options?)`
+
+One `spinner()` or `progress()` draws on a single row, so two running at once overwrite each other. A group draws one indicator per row instead, like `docker pull`:
+
+<include lang="ts">../../../examples/modules/progress.ts#group</include>
+
+`group.add({ total, message })` returns the same `ProgressHandle` as `progress()`. The group accepts `spinner`, `theme`, `sigint`, `output`, and `signal` (`ProgressGroupOptions`), applying them to every indicator in it.
+
+Mid-run snapshot (before the second layer stops with `✗ 6c33745f49b4: Pull failed (1/3)`):
+
+```text
+✓ a3ed95caeb02: Pull complete (3/3)
+⠙ 6c33745f49b4 (1/3)
+```
+
+- Running indicators redraw together below completed lines in start order (multiline messages take one row per line, truncated to terminal width), and `stop()` prints each indicator's final line above the active rows.
+- Without a terminal, each indicator prints only its final line when stopped; aborting `signal` stops every running indicator with `✗` (see [Cancellation](#cancellation)).
+- Lines printed through Crust's `stdout()`/`stderr()` appear above the active rows. Keep the number of active rows below the terminal height so rows do not scroll off screen.
+
+<auto-type-table
+  path="../../../../../packages/progress/src/progress-group.ts"
+  name="ProgressGroup"
+/>
+
 ### SIGINT policy
 
 ```ts
 const handle = spinner({ message: "Working", sigint: false });
 ```
 
-`SpinnerSigintPolicy` is `"exit" | false`. The default `"exit"` policy restores the cursor and re-raises `SIGINT` when no other listener remains. Use `false` when the application owns cleanup, and call `stop()` from that cleanup.
+| `sigint`           | On `SIGINT` while an interactive indicator runs                                                                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"exit"` (default) | Restores the cursor and re-raises `SIGINT` when no other listener remains (exit 130). When another listener owns `SIGINT`, as Crust's `execute()` does, leaves ending the process to that owner and stops with `✗` on the next turn |
+| `false`            | Installs no handler; call `stop()` from your own cleanup                                                                                                                                                                            |
+
+Inside a Crust command the default works out of the box via the invocation's `signal` (see [Cancellation](#cancellation)). Because `"exit"` attaches a real process `SIGINT` listener even with an injected `output`, prefer `sigint: false` in tests.
 
 ### Custom spinner frames
 
@@ -83,20 +125,23 @@ Built-in names are `"dots"`, `"line"`, `"arc"`, and `"bounce"`. A custom frame a
 
 ## Themes
 
-```ts
-import { spinner } from "@crustjs/progress";
-import { cyan } from "@crustjs/style";
+<include lang="ts">../../../examples/modules/progress.ts#theme</include>
 
-spinner({ message: "Working", theme: { spinner: cyan } });
-```
+A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots; per-call `theme` overrides (`PartialProgressTheme`) layer on top of the defaults.
 
-A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots. Per-call values merge over `defaultTheme`; `PartialProgressTheme` names the override type.
+## Output stream
 
-## Output sinks
+<include lang="ts">../../../examples/modules/progress.ts#output</include>
 
-<include lang="ts">../../../examples/modules/progress.ts#sink</include>
+Output goes to the first of:
 
-A per-call `sink` wins over ambient terminal output, which wins over `process.stderr`. `withTerminalIO(io, fn)` takes the same optional `{ input, output }` streams as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope; `withProgressSink()` is the output-only alias.
+1. the per-call `output` option;
+2. the ambient `withTerminalIO()` output;
+3. standard error.
+
+`withTerminalIO(io, fn)` takes the same optional `{ input, output, signal }` as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope.
+
+Standard error uses the same writer as Core's default `stderr`, keeping spinners ordered with an action's `stderr()` lines. To capture output in tests, inject an `output` or use `withTerminalIO()` instead of patching `process.stderr.write`.
 
 ## Non-interactive behavior
 
@@ -105,6 +150,6 @@ A per-call `sink` wins over ambient terminal output, which wins over `process.st
 ✗ Deploy failed
 ```
 
-A non-TTY sink gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
+A non-TTY output gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
 
-Styling depends on [`@crustjs/style` color control](/docs/modules/style#color-control), not `sink.isTTY`. Use plain theme functions when captured output must contain no ANSI escapes.
+Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the spinner’s stream.

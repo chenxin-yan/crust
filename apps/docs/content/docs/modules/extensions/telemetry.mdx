@@ -1,0 +1,125 @@
+---
+title: Telemetry
+description: Send one usage event per invocation through your own send function.
+---
+
+## Usage
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/telemetry.ts#usage
+</include>
+
+With `ACME_TELEMETRY=1`, `acme deploy` passes this event to `send` after the command settles:
+
+```json
+{ "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
+```
+
+This Extension has no transport of its own and no default mode: your `send` delivers the event, and you choose `"opt-in"` or `"opt-out"`. It prints nothing unless its command runs; tell your users about telemetry and how to turn it off in your own docs.
+
+## The `telemetry` command
+
+`telemetry()` adds a command through which a user sees the state and saves a preference on their machine, once. Bare, it is `status`. For an `"opt-out"` app that also extends [`json()`](/docs/modules/extensions/json), starting with nothing saved:
+
+```sh
+$ acme telemetry
+Telemetry is on (the default). Turn it off with: acme telemetry disable
+
+$ acme telemetry disable
+Saved telemetry preference: off.
+
+$ acme telemetry
+Telemetry is off (saved preference). Turn it on with: acme telemetry enable
+
+$ ACME_TELEMETRY=1 acme telemetry
+Telemetry is on for this run because ACME_TELEMETRY is set.
+The saved preference is off.
+
+$ DO_NOT_TRACK=1 acme telemetry enable
+Saved telemetry preference: on.
+Telemetry stays off for this run because DO_NOT_TRACK is set.
+
+$ acme telemetry --json
+{"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
+```
+
+`enable` and `disable` save the preference, then report what holds for this run when a variable overrides it. Messages name a variable, never its value. All three declare an [`.result()`](/docs/api/crust#resultschema) schema and return the state, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and with `json()` `--json` prints only the JSON:
+
+| Field       | Value                                                                                                    |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| `sending`   | Whether this run would send events                                                                       |
+| `decidedBy` | The first setting that decides, in the order below: `"do-not-track"`, `"env"`, `"saved"`, or `"default"` |
+| `saved`     | `"on"` or `"off"` as saved, `"unreadable"` when the file cannot be read; absent when nothing is saved    |
+| `default`   | `"on"` under `"opt-out"`, `"off"` under `"opt-in"`                                                       |
+
+A save that fails, such as in a directory the user cannot write to, exits with code 1, says the preference could not be saved, and names the variable that does the same without a file (`ACME_TELEMETRY=0`). Nothing it printed claims a change.
+
+The command never reports itself: its invocations, bare or with `status`, `enable` or `disable`, their `--help`, and their failures, send no event under any setting, so neither checking nor opting out is recorded.
+
+Name the command with `commandName`; every message spells it as configured:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
+
+The command is always installed at the root (a single name, not a path) and cannot be disabled. Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
+
+## When it sends
+
+The first setting in this order that decides wins:
+
+| Setting                                                | Effect                                             | `decidedBy`      |
+| ------------------------------------------------------ | -------------------------------------------------- | ---------------- |
+| `DO_NOT_TRACK` set to anything but empty or `0`        | No event                                           | `"do-not-track"` |
+| The `env` variable is `0` or `false` (any letter case) | No event, for the runs where it is set             | `"env"`          |
+| The `env` variable is any other non-empty value        | Sends, for the runs where it is set                | `"env"`          |
+| The preference saved by `enable` or `disable`          | Sends when `on`; no event when `off` or unreadable | `"saved"`        |
+| `enabled`                                              | `"opt-out"` sends; `"opt-in"` sends no event       | `"default"`      |
+
+An unset or empty variable decides nothing and falls through to the next row. The variables never change what is saved: `ACME_TELEMETRY=1` sends for that run even after `acme telemetry disable`, and `ACME_TELEMETRY=0` keeps a CI job quiet without touching the machine's preference.
+
+Both variables are read from `process.env` when the invocation settles, so a test's [`env` option](/docs/modules/testing#captureoptions) or [`withEnv()`](/docs/modules/testing#withenvenv-fn) controls them too. There is no test-runner detection, so a test suite opts out explicitly: set `DO_NOT_TRACK=1` or the `env` variable to `0`.
+
+## Where the preference is kept
+
+In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json`, on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), storing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
+
+An unreadable or invalid file disables sending when no environment variable decides, without failing commands. `status` reports it, and `enable` or `disable` rewrites it. A file is invalid without a `telemetry` key set to `"on"` or `"off"`; any other key in it is ignored, and dropped by the next `enable` or `disable`.
+
+## The event
+
+| Field        | Value                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `command`    | Command names from the root through the command that ran, such as `["acme", "deploy"]`       |
+| `outcome`    | `"completed"`, `"failed"`, or `"handled"`                                                    |
+| `durationMs` | Whole milliseconds from the Extension's `setup` to its `postRun`; `0` if its setup never ran |
+| `ci`         | Whether `CI` is set to anything other than empty, `0`, or `false` (any letter case)          |
+
+The event never contains argument or flag values: `command` holds only the names you defined, never what the user typed after them.
+
+## What the outcome covers
+
+- `completed`: the Command Action finished, or an actionless leaf command completed.
+- `handled`: a flag handler (`--help`, `--version`, `--llms`) or a `noAction` hook ended the invocation.
+- `failed`: validation, a hook before `postRun`, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
+
+Routing and argv syntax errors (such as unknown commands or unknown flags), the `telemetry` command itself, and process exit codes are not reported.
+
+## Delivery
+
+`send` runs inside `postRun` and is bounded to at most 1 second, after which its `signal` aborts with a `TimeoutError`. Pass `signal` to `fetch` (or your transport) so in-flight work stops on timeout; it is separate from `ctx.signal`. A `send` that throws, rejects, or times out is ignored and never changes the outcome or exit code.
+
+## Not slowing commands down
+
+Invocations that send wait for `send` (up to 1 second). To keep network calls off the command's path, have `send` append the event to a private local file and return:
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/telemetry-queue.ts
+</include>
+
+If a separate job uploads queued events later, re-check telemetry status (`acme telemetry --json` or `run(["telemetry"])`) before uploading and discard queued events if `sending` is `false`.
+
+## API
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetryOptions"
+/>

@@ -1,0 +1,62 @@
+---
+title: 次のステップ
+description: コマンドの成功時や失敗時に、次に実行するコマンドを提案します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/next-steps.ts
+</include>
+
+```sh
+$ my-cli deploy prod
+Deployed to prod
+Next steps:
+  Follow the logs:
+    my-cli logs --env prod
+
+$ MY_CLI_TOKEN= my-cli deploy prod
+Error: Not logged in.
+Next steps:
+  Log in:
+    my-cli login --sso
+```
+
+`nextSteps(options?)` は `nextSteps` という名前の [Context](/ja/docs/guide/contexts) を提供します。コマンドは [`.use(nextSteps)`](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) でこれを宣言し、アクション内で `ctx.nextSteps` を await してから、その `.add(definition, input?, description?)` を呼び出します。
+
+- `definition`: 提案する[コマンド定義](/ja/docs/api/crust#definecommandname-config-recipe)です (例: `logs`) 。ステップには、アプリケーションがそのコマンドを追加したパスが、ネストされたコマンドも含めて表示されます。
+- `input`: [`run()`](/ja/docs/api/crust#runapp-path-input-options) が受け取るのと同じ形式の引数とフラグです。型は定義の引数とフラグから付けられます (例: `{ args: { env: "prod" }, flags: { force: true } }`) 。`AnyCommandDefinition` 型の定義には型付けの元になる引数やフラグがないため、input は受け取りません。
+- `description`: そのステップの目的です。コマンドラインの上に表示されます。
+
+`.add(text, description?)` は、`cd my-app` や `pnpm install` のように、アプリケーションのコマンドではないコマンドラインを提案します。クォートやチェックは行われず、書かれたとおりに表示されます。
+
+`options.onError(error)` は、失敗した呼び出しに対する復旧ステップを返します。ステップがない場合は `undefined` を返します。
+
+- 各ステップは、`command` が定義である `{ command, input?, description? }` オブジェクト、または `command` がテキストステップである `{ command, description? }` オブジェクトです。
+- この `input` は定義から型付けされませんが、ブロックの表示時には他のステップと同様にチェックされます。
+- `onError` はスローされた値をそのまま受け取ります。`instanceof` などを使って自分で判定してください。
+
+これを使うコマンドがある場合、アプリで `.extend(nextSteps())` を実行する必要があります。実行しないと、TypeScript が `.add()` を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
+
+## 動作 [#behavior]
+
+呼び出しが完了または失敗した後、`nextSteps()` は `Next steps:` ブロックをプレーンテキストとして stderr に出力します。[`json()`](/ja/docs/modules/extensions/json) を使用している場合も同様です。
+
+- 失敗時は、まず `onError` のステップが出力され、続いて アクション が失敗前に追加したステップが出力されます。`execute()` では、このブロックはエラーメッセージの後に出力されます。
+- ステップがない場合や、フラグ ハンドラーまたは `noAction` フックが呼び出しを処理した場合は、何も出力されません。
+- [`run()`](/ja/docs/api/crust#runapp-path-input-options) で実行した場合、このブロックは `outcome.stderr` に取り込まれます。
+
+### コマンドライン [#command-lines]
+
+各ステップは、シェル用にクォートされた argv として出力されます (フラグが先で、その後に位置引数が宣言順に並びます) 。サブコマンド、`-` で始まる位置引数、または [`"afterDoubleDash"`](/ja/docs/guide/arguments-and-flags#only-after---) 引数を区切る必要がある場合は、`--` が挿入されます。
+
+### スキップされるステップ [#skipped-steps]
+
+各定義は、アプリケーション内で同一性 (参照) に基づいて検索されます。[`.as()`](/ja/docs/api/crust#definecommandname-config-recipe) で作成したコピーは別の定義として扱われ、複数回追加された定義については最も浅いパスが出力されます。未登録のコマンド、表現できない入力、例外をスローする `onError` はいずれもスキップされ、stderr に `nextSteps():` の注記が出力されます。この場合でも、呼び出しの終了コードや結果には影響しません。
+
+## 制限事項 [#limitations]
+
+- ステップは、フック、検証、Context のセットアップ、またはアクションで失敗した場合に表示されます。ルーティングの失敗 (不明なコマンド) 、argv の構文エラー (フラグの値の欠落) 、型付きの `run()` 入力が不正な場合は、それより前の段階で失敗するため、ステップは表示されません。不明なコマンドには [`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) で対応できます。
+- 否定できないブール型フラグの `false` 値は、コマンドラインで表記する方法がないため省略されます。ただし、`env` バインディングがある場合や `required` フラグの場合は、代わりにそのステップがスキップされます。`--no-<name>` を表示するには、フラグを `negatable: true` にしてください。
+- ルートコマンドには定義がないため、ステップにはできません。

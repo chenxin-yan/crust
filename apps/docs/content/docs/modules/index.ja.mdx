@@ -1,0 +1,40 @@
+---
+title: "概要"
+description: CLI アプリケーション向けのフレームワークのインポート、ビルドツール、インテグレーション、スタンドアロンライブラリについて説明します。
+---
+
+## フレームワークとビルド CLI [#framework-and-build-cli]
+
+`crustjs` のインストールは一度だけで済みます。CLI を[ビルドして公開](/ja/docs/guide/build-and-distribution)する場合は、`@crustjs/cli` を開発依存関係 (devDependency) として追加してください。
+
+```npm
+npm install crustjs
+npm install -D @crustjs/cli
+```
+
+この2つのパッケージと[プロジェクト初期化ツール](/ja/docs/quick-start) (`create-crust`) は共通のバージョン番号を使用しており、同時にリリースされます。
+
+<PackageTable group="spine" />
+
+## フレームワークモジュール [#framework-modules]
+
+これらのモジュールは、追加のパッケージをインストールしなくても `crustjs` からインポートできます。次に例を示します。
+
+```ts
+import { Crust } from "crustjs";
+import { help, json } from "crustjs/extensions";
+```
+
+<PackageTable group="module" />
+
+## インテグレーション [#integrations]
+
+これらは個別にインストールしてください。いずれも `crustjs` をピア依存関係として必要とし、バージョンはそれぞれ独立して管理されています。
+
+<PackageTable group="integration" />
+
+## スタンドアロンライブラリ [#standalone-libraries]
+
+これらのパッケージは `crustjs` がなくても動作し、それぞれ個別にバージョン管理されています。直接インポートするライブラリは、フレームワークがすでに依存している場合でも、それぞれ依存関係として宣言してください。
+
+<PackageTable group="standalone" />

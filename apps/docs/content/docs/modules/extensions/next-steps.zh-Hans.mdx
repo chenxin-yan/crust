@@ -1,0 +1,62 @@
+---
+title: 后续步骤
+description: 在命令执行成功或失败后，推荐接下来可运行的命令。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/next-steps.ts
+</include>
+
+```sh
+$ my-cli deploy prod
+Deployed to prod
+Next steps:
+  Follow the logs:
+    my-cli logs --env prod
+
+$ MY_CLI_TOKEN= my-cli deploy prod
+Error: Not logged in.
+Next steps:
+  Log in:
+    my-cli login --sso
+```
+
+`nextSteps(options?)` 提供一个名为 `nextSteps` 的 [Context](/zh-Hans/docs/guide/contexts)。命令通过 [`.use(nextSteps)`](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 声明它，然后在其 action 中 await `ctx.nextSteps`，再调用它的 `.add(definition, input?, description?)`：
+
+- `definition`：要建议的[命令定义](/zh-Hans/docs/api/crust#definecommandname-config-recipe)，例如 `logs`。该步骤会打印应用程序挂载该命令的路径，嵌套命令也包括在内。
+- `input`：参数和 flag，形式与 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 接受的相同，其类型由定义中的参数和 flag 推导而来，例如 `{ args: { env: "prod" }, flags: { force: true } }`。类型为 `AnyCommandDefinition` 的定义没有可供推导类型的参数或 flag，因此不接受 input。
+- `description`：该步骤的用途，打印在对应命令行的上方。
+
+`.add(text, description?)` 用于建议不属于应用程序自身命令的命令行，例如 `cd my-app` 或 `pnpm install`。它会原样打印，既不加引号，也不做检查。
+
+`options.onError(error)` 为失败的调用返回恢复步骤；如果没有，则返回 `undefined`：
+
+- 每个步骤可以是一个 `{ command, input?, description? }` 对象，其 `command` 为命令定义；也可以是一个 `{ command, description? }` 对象，其 `command` 为文本步骤。
+- 其 `input` 的类型不会从定义推导，但在打印该块时，会和其他步骤的 input 一样接受检查。
+- `onError` 会原样接收抛出的值，需要你自行匹配，例如使用 `instanceof`。
+
+如果有命令使用了它，应用必须调用 `.extend(nextSteps())`：否则 TypeScript 会拒绝 `.add()` 调用，且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
+
+## 行为 [#behavior]
+
+调用完成或失败后，`nextSteps()` 会以纯文本形式向 stderr 输出一个 `Next steps:` 块，即使在 [`json()`](/zh-Hans/docs/modules/extensions/json) 下也不例外。
+
+- 失败时，先列出 `onError` 步骤，再列出 action 在失败前添加的步骤。在 `execute()` 中，该块紧跟在错误消息之后。
+- 如果没有任何步骤，或者调用已由 flag 处理程序或 `noAction` 钩子处理，则不会输出任何内容。
+- 在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 下，该块会被捕获到 `outcome.stderr` 中。
+
+### 命令行 [#command-lines]
+
+每个步骤都会渲染为经过 shell 转义的 argv (先是 flag，再按声明顺序排列位置参数) ，并在需要时插入 `--`，以分隔子命令、以 `-` 开头的位置参数或 [`"afterDoubleDash"`](/zh-Hans/docs/guide/arguments-and-flags#only-after---) 参数。
+
+### 跳过的步骤 [#skipped-steps]
+
+每个定义都按引用标识在应用程序中查找：通过 [`.as()`](/zh-Hans/docs/api/crust#definecommandname-config-recipe) 得到的副本属于另一个定义；同一定义若被多次添加，则输出其最浅的路径。凡是未注册的命令、无法表示的输入或会抛出异常的 `onError`，都会被跳过，并在 stderr 中输出一条 `nextSteps():` 提示，但不影响本次调用的退出码或结果。
+
+## 限制 [#limitations]
+
+- 只有在钩子、校验、Context 初始化或 action 中出错时，才会打印步骤。路由失败 (未知命令) 、argv 语法错误 (缺少 flag 值) 以及无效的类型化 `run()` 输入会更早失败，因此不会打印步骤；未知命令可交由 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 处理。
+- 对于不可取反的布尔 flag，`false` 值在命令行中没有对应的写法，因此会被省略；如果该 flag 绑定了 `env`，或者是 `required` flag，则会跳过该步骤。将 flag 设为 `negatable: true` 即可打印 `--no-<name>`。
+- 根命令没有定义，因此不能作为步骤。

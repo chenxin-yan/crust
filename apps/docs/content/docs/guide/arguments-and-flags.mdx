@@ -1,5 +1,5 @@
 ---
-title: Arguments and Flags
+title: Arguments and flags
 description: Choose and define typed positional and named command inputs.
 ---
 
@@ -27,9 +27,21 @@ $ convert report.md
 report.md -> json
 $ convert report.md yaml draft
 report.md -> yaml (draft)
+$ convert
+Error: Missing required argument "<input>"
 ```
 
-Positional values fill definitions in order. Set `required: true` when omission should fail, use `default` for a fallback, and leave both out for an optional value. These definitions infer `string`, `string`, and `string | undefined` in the Command Action; see [`ArgDef`](/docs/api/types#argdef) for the full definition.
+Positional values fill definitions in order. Each definition is one of:
+
+| Definition       | Omitted value                | Type in the action    |
+| ---------------- | ---------------------------- | --------------------- |
+| `required: true` | Fails before the action runs | `string`              |
+| `default: value` | The default                  | `string`              |
+| Neither          | `undefined`                  | `string \| undefined` |
+
+A required argument can't follow an optional one, since the optional one could then never be left out. TypeScript rejects that list.
+
+See [`ArgDef`](/docs/api/types#argdef) for every option.
 
 ### Variadic arguments
 
@@ -42,7 +54,7 @@ $ copy dist a.ts b.ts
 2 files to /home/me/project/dist
 ```
 
-Use a final variadic argument when the command accepts any number of values in that position. The Command Action receives those values as an array; `type: "path"` resolves each value against the working directory.
+A final `variadic: true` argument takes any number of values as an array. `type: "path"` resolves each value against the working directory.
 
 ### Choices
 
@@ -51,26 +63,86 @@ Use a final variadic argument when the command accepts any number of values in t
 </include>
 
 ```sh
-$ run deno
-Error: Invalid value "deno" for <runtime>. Expected one of: bun, node
+$ run python
+Error: Invalid value for <runtime>. Expected one of: bun, node
 ```
 
-Use `choices` when the accepted strings are known in advance. The Command Action gets their string union, plus `undefined` here because the argument is neither required nor defaulted, and an invalid value fails before the action runs.
+`choices` types the value as their string union (plus `undefined` here, since the argument is neither required nor defaulted). Any other value fails before the action runs.
 
-### Pass through raw tokens
-
-<include lang="ts">../../../examples/guide/arguments-raw.ts</include>
+### Words after `--`
 
 ```sh
-$ wrap -- --watch src
---watch src
+$ convert -- -report.md yaml
+-report.md -> yaml
+$ convert -- report.md yaml draft extra
+Error: Unexpected positional argument: "extra"
 ```
 
-Tokens after `--` bypass argument and flag parsing and reach the Command Action as `rawArgs`. Use this for wrapper commands that pass options to another tool.
+Words after `--` are never read as flags. They fill arguments like any other positional values, so `--` passes a value that starts with `-`. A word no argument takes is a usage error (exit code `2`), before or after `--`.
+
+### Wrapper commands
+
+A command that hands words to another program declares a list argument for them. `variadic` says which words it collects:
+
+| `variadic`          | Collects                                          | Like                                                         |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `true`              | The remaining positional values                   | `cp <files...>`                                              |
+| `"afterDoubleDash"` | Only the words after `--`                         | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
+| `"passthrough"`     | Every word from the first positional on, as typed | `docker run <image> <command...>`, `pnpm run <script> ...`   |
+
+A command picks at most one of the last two: either the other program's words follow `--`, or they start at the first positional.
+
+#### Only after `--`
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-after-double-dash.ts
+</include>
+
+```sh
+$ run build core cli -- --watch
+build in core, cli: --watch
+```
+
+`variadic: "afterDoubleDash"` makes an argument take only the words after `--`. Use it when the arguments before `--` and the ones after it belong to different consumers, as in `run <task> [packages...] -- <args...>`:
+
+- It must be the last argument. A `variadic: true` argument may come right before it.
+- The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
+- `run build` leaves `args.extra` undefined. `run build --` supplies `[]`. Use `args.extra ?? []` if you want to forward both the same way.
+- A default applies only when `--` is absent. A required argument without a default needs at least one word after `--`.
+- Help shows it after `[options]` as `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), or `-- <extra>...` when required. Shell completion offers its values only after `--`.
+- [`run()`](/docs/api/crust#runapp-path-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
+
+#### From the first positional
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-passthrough.ts
+</include>
+
+```sh
+$ run --rm alpine ls -la --color
+alpine (--rm): ls -la --color
+$ run alpine sh -c 'echo $HOME' --rm
+alpine: sh -c echo $HOME --rm
+```
+
+`variadic: "passthrough"` hands the other program its words as the user typed them, with no `--`:
+
+- The command reads its flags only before its first positional. From there on every word is kept, flags and a later `--` included, so `--rm` after `alpine` belongs to the wrapped command, and so does `--help`. A `--` before the first positional still ends flags.
+- It must be the last argument. The arguments before it take the first positional values; it takes the rest.
+- Help shows `[options]` before every argument: `run [options] <image> [command...]`. Shell completion offers no flags after the first positional.
+- [`run()`](/docs/api/crust#runapp-path-input-options), `--input`, and MCP supply it by name, as an array.
+
+To fall back to plugins or scripts for words that name no subcommand, give the root action a `"passthrough"` argument; see [Unknown commands](/docs/guide/commands#unknown-commands).
+
+{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/crustjs/src/command/execute-invocation.ts. */}
+
+<Callout type="warn">
+  Bun currently drops a leading `--` when it runs a script
+  ([oven-sh/bun#13984](https://github.com/oven-sh/bun/issues/13984)), so `bun src/cli.ts -- --watch`
+  arrives as `--watch`. Node.js and standalone binaries are unaffected. Under Bun, write `-- --`.
+</Callout>
 
 ## Flags
-
-Use boolean flags for switches and value-taking flags for named settings.
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../../examples/guide/flags.ts
@@ -81,16 +153,16 @@ $ serve --color --port 3000
 color=true port=3000
 $ serve
 color=undefined port=undefined
-```
-
-The definitions use `name: "color"` and `name: "port"` without dashes. A user types `--color --port 3000`, and the action reads `flags.color` and the converted number in `flags.port`.
-
-In this example, neither flag has `required`, `default`, or an environment binding, so omitting it gives an action value of `undefined`. When supplied, a value-taking flag needs one value, so `serve --port` fails. Built-in types convert CLI text and reject invalid input before the action runs:
-
-```sh
 $ serve --port nope
-Error: Expected number for --port, got "nope"
+Error: Expected a number for --port.
 ```
+
+`.flags()` takes one record keyed by flag name, without the `--` prefix. Quote non-identifier names such as `"dry-run"` and read them as `flags["dry-run"]`. Omitted flags without `required`, `default`, or `env` are `undefined`.
+
+- Value-taking flags always expect one value (no `--color[=when]`; use `choices` with a `default` instead). Customize the placeholder shown in help with `valueName`, e.g. `--memory <bytes>`.
+- Malformed argv (such as an unknown flag or `serve --port --help`) fails before `setup`, flag handlers, or `preRun` run; `onError` hooks still see it, so with [`help()`](/docs/modules/extensions/help) a `-h` or `--help` flag on that line prints help while keeping exit code `2`. Invalid values fail later during validation, so `serve --port nope --help` still prints help and exits `0`.
+
+See [`FlagDef`](/docs/api/types#flagdef) and [`.flags()`](/docs/api/crust#flagsflags) for all naming and spelling rules.
 
 ### Required and defaulted values
 
@@ -98,23 +170,33 @@ Error: Expected number for --port, got "nope"
   ../../../examples/guide/flags-required.ts
 </include>
 
-Use `default` when omission should choose a value. This success case omits `--registry`, so the action receives its `npm` default. The action does not print the token:
-
 ```sh
 $ publish --token example
 publishing to npm
-```
-
-Set `required: true` when a value must be supplied. This example has no environment binding, so a missing required flag fails before the action runs:
-
-```sh
 $ publish
 Error: Missing required flag "--token"
 $ echo $?
-1
+2
 ```
 
-Both defaulted and required values are non-optional in the action.
+`default` fills in an omitted value, like `registry` above. `required: true` fails before the action runs when the value is missing. Either way, the value is non-optional in the action.
+
+To ask for a missing value on a terminal instead, give it a `prompt` question and add the [`prompts()`](/docs/modules/extensions/prompts) Extension from `crustjs/extensions/prompts`:
+
+<include lang="ts" meta='title="src/create.ts"'>
+  ../../../examples/guide/flags-prompt.ts
+</include>
+
+```sh
+$ create
+✓ Project name my-app
+✓ Template vue
+created my-app from vue
+$ create < /dev/null
+Error: Missing required argument "<name>"
+```
+
+A value given on the command line or through `env` is never asked for, and a default is preselected. Without a terminal, such as in CI or a pipe, nothing is asked and the command's own errors apply.
 
 ### Aliases and negation
 
@@ -122,23 +204,42 @@ Both defaulted and required values are non-optional in the action.
   ../../../examples/guide/flags-aliases.ts
 </include>
 
-Set `short` for a one-character alias and `aliases` for long aliases. Every spelling writes to the property named by `name`:
-
 ```sh
 $ serve --colour
 color=true
 $ serve -c
 color=true
-```
-
-Boolean flags also accept `--no-<name>` and `--no-<alias>` unless `noNegate: true`:
-
-```sh
 $ serve --no-colour
 color=false
+$ serve --color=false
+Error: Flag "--color" does not take a value; write --color or --no-color
 ```
 
-See the [`.flags()` contract](/docs/api/crust#flagsdefs) for all accepted spellings.
+- `short` sets a one-character (one code point) alias; `aliases` sets long aliases. Every spelling writes to the flag's key.
+- A boolean flag is `true` when given and takes no value: `--color=false` fails with a hint.
+- `--no-<name>` and `--no-<alias>` exist only for a flag with `default: true`, where they are the way to turn it off, or with `negatable: true`, such as to override an [environment variable](#environment-variables). Help lists them only for `default: true` flags.
+
+See the [`.flags()` contract](/docs/api/crust#flagsflags) for all accepted spellings.
+
+### Numbers and counts
+
+<include lang="ts" meta='title="src/serve.ts" twoslash'>
+  ../../../examples/guide/flags-numbers.ts
+</include>
+
+```sh
+$ serve --port 8080 -vv
+port=8080 ratio=0.5 verbose=2
+$ serve --port 0
+Error: Expected an integer from 1 to 65535 for --port.
+$ serve --ratio 0x1
+Error: Expected a number for --ratio.
+```
+
+- `type: "number"` reads a finite decimal, such as `-1.5` or `2e3`: no hex, `Infinity`, or surrounding spaces.
+- `type: "integer"` reads digits with an optional leading minus, up to ±9007199254740991, the largest integer a JavaScript number holds exactly; a larger one is an error that says so, never a rounded value.
+- `min` and `max` bound a `number` or `integer`, inclusive. They check every value given on argv, in the environment, or in typed `run()` input, but not the `default`. Arguments take them too.
+- `type: "count"` counts the flag's occurrences: `-vvv` is `3`, and an omitted flag is `0`, typed `number`. It takes no value, no negation, and no `env`.
 
 ### Repeated values
 
@@ -146,31 +247,26 @@ See the [`.flags()` contract](/docs/api/crust#flagsdefs) for all accepted spelli
   ../../../examples/guide/flags-values.ts
 </include>
 
-Set `multiple: true` when a flag may occur more than once. Without a `delimiter`, each occurrence contributes one value in order:
-
 ```sh
 $ serve --target linux -t darwin
 targets=linux,darwin runtime=bun tag=undefined
 ```
 
-Without a default or environment binding, omitting a repeated flag gives `undefined`. Repeat the flag for every value, or configure a [delimiter](#environment-variables). In `--target linux darwin`, `darwin` is a positional argument, not another target.
+`multiple: true` lets a flag occur more than once; each occurrence adds one value, in order. Omitted, it is `undefined` unless it has a default or `env` binding.
+
+Repeat the flag for every value, or set a [`delimiter`](#delimiters). In `--target linux darwin`, `darwin` is a positional argument, not another target.
 
 ### Flag choices
 
-Use `choices` for a fixed set of strings. An accepted value reaches the action:
+`choices` restricts a flag to a fixed set of strings, like `runtime` above:
 
 ```sh
 $ serve --runtime node
 targets=undefined runtime=node tag=undefined
-```
-
-An invalid value fails before the action runs:
-
-```sh
-$ serve --runtime deno
-Error: Invalid value "deno" for --runtime. Expected one of: bun, node
+$ serve --runtime python
+Error: Invalid value for --runtime. Expected one of: bun, node
 $ echo $?
-1
+2
 ```
 
 ### Environment variables
@@ -179,46 +275,98 @@ $ echo $?
   ../../../examples/guide/flags-env.ts
 </include>
 
-Set `env: { name: "VARIABLE" }` to read a flag from that environment variable when it is absent from argv. Precedence is argv, then env, then `default`; an environment value also satisfies `required`. Environment bindings are declarations: variables are read during terminal invocation, not when defining the flag.
-
 ```sh
 $ PUBLISH_TOKEN=example publish
 publishing to npm tags=undefined
 $ PUBLISH_TOKEN=example PUBLISH_REGISTRY=github publish --registry jsr
 publishing to jsr tags=undefined
+$ PUBLISH_TOKEN=example npm_config_registry=github publish
+publishing to github tags=undefined
 ```
 
-After its own optional splitting, the environment value enters the same conversion and validation path as argv, so `type` conversion, `choices`, `parse`, and schemas apply unchanged. Boolean flags accept `true` or `1` as true; any other value is false, and a `noNegate` flag rejects a false value the way it rejects `--no-<name>`.
+`env` reads a flag from an environment variable (or the first set variable in a list) when argv omits it. Positional arguments have no `env`.
 
-The two delimiters are independent: flag-level `delimiter` splits string argv occurrences, while `env.delimiter` splits environment text. Both require `multiple: true`, use nonempty literal separators, and drop empty segments. Neither inherits the other's setting; without `env.delimiter`, the entire environment value is one occurrence. Boolean argv switches remain `--flag` / `--no-flag` (not `--flag=true,false`); repeated booleans can use `env: { name: "FEATURES", delimiter: "," }` for environment text such as `true,false`.
+- **Precedence and validation:** argv > env > `default`. Environment values satisfy `required`, go through the same conversion and schemas as argv, and accept `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` for booleans (empty counts as unset). Invalid env values fail instead of falling back to `default`, without blocking `--help`.
+- **Programmatic calls and config files:** [`run()`](/docs/api/crust#runapp-path-input-options) reads `process.env` too—use [`withEnv()`](/docs/modules/testing#withenvenv-fn) to isolate tests. To also read from config files (between env and `default`), use [`crustjs/config`](/docs/modules/config).
+- **Secrets:** prefer `env`, stdin, or a prompt over argv, which lands in shell history and process listings. Keep secrets out of [`nextSteps`](/docs/modules/extensions/next-steps) input too.
 
-The example above uses commas on argv and colons in `PUBLISH_TAGS`:
+See [`FlagDef`](/docs/api/types#flagdef) for generated documentation and edge cases.
+
+#### Delimiters
+
+`delimiter` splits each string argv value of a `multiple: true` flag, and its environment variable's text, into separate values. Without it, each occurrence and the whole variable are one value each.
 
 ```sh
-$ PUBLISH_TOKEN=example PUBLISH_TAGS=latest::beta publish
+$ PUBLISH_TOKEN=example PUBLISH_TAGS=latest,,beta publish
 publishing to npm tags=latest,beta
 $ PUBLISH_TOKEN=example publish --tag latest,beta --tag next
 publishing to npm tags=latest,beta,next
 ```
 
-An explicit argv occurrence always wins over the environment, even when it splits to zero occurrences. Invalid argv values fail rather than trying env; invalid environment values fail rather than trying the default. Zero occurrences after splitting follow the existing default/required or schema rules. Help, man pages, and generated skills list the variable as `[env: PUBLISH_TOKEN]` and never print its value. Programmatic [`run()`](/docs/api/crust#runpath-input-options) binds structured input directly: it does not read the environment and never splits arrays. Positional arguments have no `env`; use a flag.
+- Requires `multiple: true` and a non-empty separator; empty segments are dropped.
+- Passing an empty list on argv (`--tag ""`) or in structured input (`[]`) wins over `env` and `default` (a required flag still fails), while an env variable with no segments left counts as unset. See [`FlagDef`](/docs/api/types#flagdef) for details.
 
 ### Values that start with `-`
-
-For a value-taking flag, attach a dash-leading value with `=` so it is not mistaken for another flag:
 
 ```sh
 $ serve --tag=-nightly
 targets=undefined runtime=bun tag=-nightly
+$ serve --tag -nightly
+Error: Missing value for flag "--tag"; to pass a value starting with "-", write --tag=<value>
 ```
+
+Attach a dash-leading flag value with `=` (except a negative number for an `integer` or `number` flag, so `head -n -5` reads `-5`). For a positional argument, pass it after `--`, as in `seek -- -5` (see [Words after `--`](#words-after---)). Arguments before a [`variadic: "afterDoubleDash"`](#only-after---) argument read nothing after `--`, so pass dash-leading values to them through a flag instead.
+
+A short flag's attached value is everything after the letter, `=` included: `-t=vue` passes `=vue` to `--template`, and if rejected the error suggests `-t vue` or `--template=vue`:
+
+```sh
+$ app -t=vue
+Error: Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.
+$ app -D=1
+Error: Flag "-D" does not take a value.
+```
+
+### One of several flags
+
+<include lang="ts" meta='title="src/deploy.ts" twoslash'>
+  ../../../examples/guide/flags-groups.ts
+</include>
+
+```sh
+$ deploy --org-id acme
+deploying to acme
+$ deploy --all --org-id acme
+Error: Flags "--all" and "--org-id" cannot be used together
+$ deploy
+Error: Missing one of the required flags "--org-id", "--all". You can also set environment variable DEPLOY_ORG_ID
+$ DEPLOY_ORG_ID=acme deploy --all
+deploying to every org
+```
+
+`type: "exclusive"` declares mutually exclusive flags under one key; usage shows `(--org-id <string> | --all)`.
+
+- **Value:** the group's key holds `{ flag, value }` (or `{ flag }` for a boolean member), or `undefined` when omitted and not `required: true`, so a `switch` on `flag` narrows `value`. Typed `run()`, `--input`, and MCP take the same shape under the group's key.
+- **Precedence:** argv beats `env` at the group level (so `--all` wins over `DEPLOY_ORG_ID`), while two members given at the same level fail with exit code `2` (a boolean member's `env` set to a false word counts as unset, and an invalid boolean word reports a parse error rather than a conflict). See [`FlagDef`](/docs/api/types#flagdef) for member constraints and namespace rules.
+
+`requires` lists flags of the same record that a flag needs when given (from argv, `env`, or typed input, not `default`, not a `false` boolean, and not a repeatable flag's empty list such as `--tags ""` with a `delimiter`): above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members. A [root-only Extension flag](/docs/guide/extensions#owned-flags-and-commands) can also require a global flag declared earlier on the same Extension.
+
+### Hidden and deprecated flags
+
+`hidden: true` keeps a flag working but leaves it out of help, man pages, completion, generated skills, search, and command input schemas, the same places as a hidden command. `deprecated: "Use --memory instead."` on a flag, or in a command's config, prints one warning on stderr when the command line uses it, and help marks it:
+
+```sh
+$ deploy --all --kernel-memory 1g
+Warning: flag "--kernel-memory" is deprecated. Use --memory instead.
+deploying to every org
+```
+
+The two are independent: set both to stop listing a deprecated flag, as `--kernel-memory` above. A value from the environment or from typed `run()` input prints no warning.
 
 ### Reuse across commands
 
 <include lang="ts" meta='title="src/tools.ts"'>
   ../../../examples/guide/flags-reuse.ts
 </include>
-
-Use `defineFlag()` when several commands need the same definition. Attach it to every command that should parse the flag. Both commands above consume `format`:
 
 ```sh
 $ tools print --format yaml
@@ -227,6 +375,10 @@ $ tools inspect
 inspect as json
 ```
 
+`defineFlag()` creates one definition for several commands. Attach it under a key on each command that should parse it; the key names the flag, so `{ format }` defines `--format`.
+
 ## Validation
 
-Built-in conversion covers common values such as the `number` flag above. For custom parsers and Standard Schemas, see [Values and validation](/docs/guide/values-and-validation).
+Built-in types cover common values, such as the `number` flag above. For custom parsers and Standard Schemas, see [Values and validation](/docs/guide/values-and-validation).
+
+A `json` flag with a schema takes a structured value. `body: { type: "json", schema: User }` parses `--body '{"name":"ada"}'` as JSON and validates the result with `User`. The schema's JSON Schema becomes the flag's shape for `--input`, the `schema` command, and MCP tools, so an agent sends an object. See [what the schema receives](/docs/guide/values-and-validation#what-the-schema-receives).

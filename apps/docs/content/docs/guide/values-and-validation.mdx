@@ -24,16 +24,17 @@ The `number` type converts `1.5` before the Command Action runs, so `flags.secon
 
 ## Built-in types
 
-| `type`    | Action value                                     |
-| --------- | ------------------------------------------------ |
-| `string`  | `string`                                         |
-| `number`  | `number`                                         |
-| `boolean` | `boolean`                                        |
-| `url`     | `URL`                                            |
-| `path`    | `string`, resolved against the working directory |
-| `json`    | `unknown`, the parsed token                      |
+| `type`    | Action value                                                                |
+| --------- | --------------------------------------------------------------------------- |
+| `string`  | `string`                                                                    |
+| `number`  | `number`, finite decimal (optional `min`/`max` on supplied values)          |
+| `integer` | `number`, exact safe integer (optional `min`/`max` on supplied values)      |
+| `boolean` | `boolean`                                                                   |
+| `url`     | `URL`                                                                       |
+| `path`    | `string`, absolute: `~` expanded and resolved against the working directory |
+| `json`    | `unknown`, the parsed token                                                 |
 
-With a built-in type, Crust also handles presence: `required` rejects a missing value, `default` fills one in, and `multiple` or `variadic` collects several. See [Arguments and Flags](/docs/guide/arguments-and-flags).
+With a built-in type, Crust also handles presence: `required` rejects a missing value, `default` fills one in, and `multiple` or `variadic` collects several. Flags also have flag-only [`count`](/docs/guide/arguments-and-flags#numbers-and-counts) and [`exclusive`](/docs/guide/arguments-and-flags#one-of-several-flags) types. See [Arguments and flags](/docs/guide/arguments-and-flags).
 
 ## Custom parsing
 
@@ -42,13 +43,17 @@ With a built-in type, Crust also handles presence: `required` rejects a missing 
 </include>
 
 ```sh
-$ deploy --regions us,eu
-deploying to us and eu
+$ deploy --timeout 30s
+timeout: 30000ms
 $ deploy
-deploying to the default region
+timeout: 5000ms
 ```
 
-`parse` runs once on the raw string and its return type becomes the action value. Here `parse` returns `string[]`, and the flag is neither required nor defaulted, so the action receives `string[] | undefined`. It only converts. To reject a value, throw; the error is reported as `Failed to parse --regions: <message>`.
+`parse` takes the raw string and its return type becomes the action value. Here `parseDuration` returns `number`, and the flag is neither required nor defaulted, so the action receives `number | undefined`.
+
+- Only `type: "string"` definitions accept `parse`.
+- It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too. When the command line fails to parse, a flag's supplied values may be converted again for [`onError` hooks](/docs/api/errors#rendering-in-execute), so don't rely on `parse` for a once-only side effect.
+- To reject a value, throw; the error is reported as `Failed to parse --timeout: <message>`.
 
 ## Schema-backed definitions
 
@@ -66,54 +71,70 @@ Error: Invalid input:
   - args.port: Too big: expected number to be <=65535
 ```
 
-Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on the `schema` key. Crust hands the schema the raw input and gives the Command Action the schema's output type. Every issue is reported in one message.
+Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on the `schema` key. Crust hands the schema the raw input and gives the Command Action the schema's output type. Every issue is reported in one message; a schema that fails with an empty `issues` list is reported as `Validation failed` at that argument or flag.
 
 ### The schema owns the rules
 
 A schema definition cannot also set `parse`, `choices`, `default`, or `required`. Express those rules in the schema instead:
 
-| Rule           | Instead of               | Write in the schema (Zod shown)   |
-| -------------- | ------------------------ | --------------------------------- |
-| Text to number | `type: "number"`         | `z.coerce.number()`               |
-| Default        | `default: 3000`          | `.default(3000)`                  |
-| Optional       | leaving `required` unset | `.optional()`                     |
-| Required       | `required: true`         | a schema that rejects `undefined` |
-| Allowed values | `choices: ["a", "b"]`    | `z.enum(["a", "b"])`              |
-| Range or shape | `parse` plus a throw     | `.int().min(1).max(65535)`        |
+| Rule           | Instead of                                | Write in the schema (Zod shown)   |
+| -------------- | ----------------------------------------- | --------------------------------- |
+| Text to number | `type: "number"`                          | `z.coerce.number()`               |
+| Default        | `default: 3000`                           | `.default(3000)`                  |
+| Optional       | leaving `required` unset                  | `.optional()`                     |
+| Required       | `required: true`                          | a schema that rejects `undefined` |
+| Allowed values | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`              |
+| Range or shape | `type: "integer"`, `min: 1`, `max: 65535` | `.int().min(1).max(65535)`        |
 
-For the scalar port argument above, omission passes `undefined` to the schema. `.default(3000)` substitutes the default; replacing it with `.optional()` preserves `undefined` and infers `number | undefined`. Without either, this number schema rejects omission. Other schemas may handle `undefined` differently; an omitted variadic argument receives `[]`.
+Documentation tools (help, man pages, skills, `--llms`, MCP) read `enum`, `default`, and requiredness back from the schema by probing it with a missing value, so schema transforms must not have side effects.
+
+`z.coerce.number()` reads a blank value (`--port ""`) as `0`, and `0x10` as a number, where `type: "number"` rejects them. To reject blanks, write `z.string().trim().min(1).pipe(z.coerce.number())`.
 
 ### What the schema receives
 
-- An argument omits `type`. The schema receives `string | undefined`, or `string[]` with `variadic`.
-- A flag keeps `type: "string"` or `type: "boolean"` so the parser knows whether a value token follows. The schema receives `string | undefined` or `boolean | undefined`, or arrays with `multiple`.
+- **Arguments** omit `type` and receive a string or, for a variadic, a string array. Omitted scalars and `"afterDoubleDash"` arguments receive `undefined`. A bare `--` supplies `[]` to `"afterDoubleDash"`. The other variadic modes receive `[]` on omission.
+- **Flags** keep `type: "string"` or `type: "boolean"` so the parser knows whether a value token follows, and receive `string | undefined` or `boolean | undefined` (or an array / `undefined` with `multiple: true`).
+- **`type: "json"` flags** parse one value token as JSON (no `multiple`) and hand the schema the parsed JSON value, or `undefined` when omitted. Values from `env` and structured `run()` input arrive in the same shapes.
 
-See [`ArgDef`](/docs/api/types#argdef) and [`FlagDef`](/docs/api/types#flagdef) for the full contracts.
+TypeScript checks that the schema's input type accepts what the parser supplies—so for a string flag, use `z.coerce.number()` rather than `z.number()`, and for a `json` flag, use JSON-compatible types rather than `z.date()`. See [`ArgDef`](/docs/api/types#argdef) and [`FlagDef`](/docs/api/types#flagdef) for the full contracts.
 
 ## What gets checked, and when
 
 ### At compile time
 
-<include lang="ts">../../../examples/guide/types-schema.ts#compile-time</include>
+TypeScript rejects an async `parse`, a `type` on a schema argument, and any schema whose input type doesn't match the value the parser supplies; see [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsflags).
 
-These lines continue `serve.ts` and only construct definitions. TypeScript rejects an asynchronous `parse` and a `type` on a schema argument, and accepts `type: "string"` on a schema flag; see the [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsdefs) contracts.
-
-TypeScript also infers the action value. For `type` or `parse`, it is the converted type, `T | undefined` unless `required` or `default` is set, and an array with `multiple` or `variadic`. For a schema, it is the schema's output type, which already reflects its defaults and optionality.
+TypeScript also infers the action value. For `type` or `parse`, it is the converted type, or an array of that type for `multiple` or `variadic`. Without `required` or `default`, the value can also be `undefined` unless `variadic` is `true` or `"passthrough"`. For a schema, it is the schema's output type, which already reflects its defaults and optionality.
 
 ### At runtime
 
-Crust converts and validates input before the Command Action. A failed conversion, a thrown `parse`, or a schema issue prints an error, exits with `1`, and skips the action:
+Crust converts and validates input before the Command Action. A failed conversion, a thrown `parse`, or a schema issue prints an error, exits with `2`, and skips the action:
 
 ```sh
 $ wait --seconds soon
-Error: Expected number for --seconds, got "soon"
+Error: Expected a number for --seconds.
 $ echo $?
-1
+2
 $ serve http
 Error: Invalid input:
   - args.port: Invalid input: expected number, received NaN
 $ echo $?
-1
+2
 ```
 
 Conversion and `parse` failures use the `PARSE` code; schema failures use `VALIDATION`. See [`CrustError` codes](/docs/api/errors#codes).
+
+## Command results
+
+A command can declare what its action returns with `.result(schema)`, using the same Standard Schema libraries. This checks the data without printing it. To display it, add [`.print()`](/docs/api/crust#printprinter) after `.action()`. Usually declared before `.action()` (calling it after still checks the action's return type):
+
+<include lang="ts" meta='title="whoami.ts" twoslash'>
+  ../../../examples/guide/types-output.ts
+</include>
+
+- **Compile time:** the action must return the schema's input type. Returning `{ id: "1" }` here is a TypeScript error.
+- **Runtime:** after the action resolves, Crust validates the result (`undefined` for a command without an action or subcommands). The schema's output becomes the typed `result` of `run()`, so defaults and transforms apply. An invocation an Extension handles, such as `--help`, has no result to validate.
+- **Rejected results:** fail with the `OUTPUT` code: `execute()` exits `1` and `run()` returns a failed outcome. This is a bug in the command, not in the user's input.
+- **Tooling:** the command's snapshot carries the output as JSON Schema in `outputSchema` when the schema can produce it. Zod 4.2+ and ArkType 2.1.28+ can; Valibot needs `toStandardJsonSchema()` from `@valibot/to-json-schema`, and an Effect schema needs [`standardSchema()`](/docs/modules/effect#schemas) from `@crustjs/effect`.
+
+For compile-time result typing (and optional JSON Schema publication) without runtime validation, pass [`declareResult<T>()`](/docs/api/crust#declareresulttjsonschema) to `.result()`. Without `.result()`, results are neither validated nor described. See [`.result()`](/docs/api/crust#resultschema).

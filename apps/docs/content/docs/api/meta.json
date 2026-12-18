@@ -1,5 +1,5 @@
 {
-  "title": "API Reference",
-  "icon": "FileCode",
-  "pages": ["crust", "types", "errors"]
+  "title": "API",
+  "root": true,
+  "pages": ["index", "crust", "types", "errors"]
 }

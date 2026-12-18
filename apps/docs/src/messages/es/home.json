@@ -1,0 +1,38 @@
+{
+  "title": "CrustJS - Framework de CLI en TypeScript",
+  "siteName": "Framework de CLI CrustJS",
+  "description": "Define comandos una sola vez en TypeScript. Distribuye CLI tipadas y estructuradas para personas y agentes.",
+  "roadmap": "Hoja de ruta",
+  "modules": "Módulos",
+  "showcase": {
+    "heading": "Mira Crust en acción",
+    "runtime": "Entorno de ejecución",
+    "terminal": "Terminal",
+    "features": {
+      "typed": {
+        "tab": "Entradas tipadas",
+        "title": "Infiere los tipos de argumentos y opciones a partir de sus definiciones"
+      },
+      "schema": {
+        "tab": "Validación",
+        "title": "Comprueba las entradas antes de ejecutar la acción"
+      },
+      "json": {
+        "tab": "JSON y esquema",
+        "title": "Permite que los agentes examinen las entradas y lean los resultados"
+      },
+      "contexts": {
+        "tab": "Contextos",
+        "title": "Abre recursos cuando los necesites y libéralos automáticamente"
+      },
+      "help-and-skills": {
+        "tab": "Ayuda y habilidades",
+        "title": "Genera ayuda y habilidades para agentes a partir de los mismos comandos"
+      },
+      "build": {
+        "tab": "Compilación",
+        "title": "Empaqueta un binario independiente y su habilidad para agentes"
+      }
+    }
+  }
+}

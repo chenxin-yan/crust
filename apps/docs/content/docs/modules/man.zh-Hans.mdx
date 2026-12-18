@@ -1,0 +1,107 @@
+---
+title: "Man"
+---
+
+`crustjs/man` 会根据你的命令定义生成 mdoc(7) 手册页，每个命令各对应一页：既可以在 `crust build` 时通过 `man()` 扩展生成，也可以在你自己的脚本中生成。
+
+## 安装 [#install]
+
+```npm
+npm install crustjs
+```
+
+## `man(options?)` [#manoptions]
+
+```ts
+import { Crust } from "crustjs";
+import { man } from "crustjs/man";
+
+const app = new Crust("my-cli")
+  .extend(man())
+  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+```
+
+```text
+.crust/artifacts/man/my-cli.1
+.crust/artifacts/man/my-cli-remote.1
+.crust/artifacts/man/my-cli-remote-add.1
+```
+
+`man()` 只会注册一个[构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts)，运行时不会写入任何内容。执行 `crust build` 时，该钩子会为每个可见命令返回一个页面 `man/<name>.<section>`。构建过程会写入这些页面，将其复制到暂存的包中，在根包的 `man` 字段中列出，并记录为 `crust:man` 的产物。
+
+- 页面名称由命令的完整路径以 `-` 连接而成，就像 `git-commit(1)` 是 `git commit` 的文档一样：`my-cli remote add` 对应 `my-cli-remote-add.1`，可通过 `man my-cli-remote-add` 查看。根页面以根命令命名，而 [`crust build` 要求根命令与安装后的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)。
+- 隐藏命令及其下的所有命令都不会生成页面。
+- 如果页面名称不是由字母、数字、`.`、`_` 和 `-` 组成且以字母或数字开头，构建会失败并指出对应的命令；如果两个命令得到相同的页面名称 (例如 `a-b` 和 `a b`) ，构建也会失败。
+- 传入 `man({ section: 5 })` 可更改章节号和文件名。
+
+<auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
+
+## `writeManPage(options)` [#writemanpageoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { writeManPage } from "crustjs/man";
+
+const root = await snapshot(app);
+await writeManPage({ root, outfile: "man/my-cli.1" });
+// Writes man/my-cli.1
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/write-man-page.ts"
+  name="WriteManPageOptions"
+/>
+
+`writeManPage()` 会渲染 Command Snapshot 中的一个页面 (默认渲染根命令的页面，若 `path` 指定了某个命令则渲染该命令的页面) ，然后创建父目录并写入该页面。如果需要在 `crust build` 之外搭建自定义流程 (例如包脚本) ，可以使用它：
+
+```json title="package.json"
+{
+  "scripts": { "generate:man": "bun run scripts/generate-man.ts" },
+  "files": ["dist", "man"],
+  "man": ["./man/my-cli.1"]
+}
+```
+
+```sh
+npm run generate:man
+man -l man/my-cli.1
+mandoc -T lint -W warning man/my-cli.1
+```
+
+在这个示例中，`scripts/generate-man.ts` 会导入你的应用，并按上文的方式调用 `writeManPage()`；手册页则由 npm 的 `man` 字段负责安装。
+
+## `renderManPageMdoc(options)` [#rendermanpagemdocoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { renderManPageMdoc } from "crustjs/man";
+
+const root = await snapshot(app);
+const source = renderManPageMdoc({ root });
+console.log(source.startsWith(".Dd ")); // => true
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/mdoc.ts"
+  name="RenderManPageMdocOptions"
+/>
+
+`renderManPageMdoc()` 返回单个页面的 mdoc 文本，但不会写入文件：默认返回根命令的页面；若指定 `path: ["remote", "add"]`，则返回该命令的页面。它接受的是 Command Snapshot，而非实时定义；如果路径未指向任何可见命令，则会抛出错误。
+
+## 页面内容 [#page-contents]
+
+每个页面记录对应命令的以下内容：名称、概要、描述 (如有弃用说明，也一并包含) 、`SUBCOMMANDS` (直接可见的子命令) 、`OPTIONS` (实际生效的标志，包括继承的标志) 、`ARGUMENTS`、取自命令 `examples` 的 `EXAMPLES`，以及 `SEE ALSO`——按名称顺序列出父命令和各子命令的页面。
+
+- [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 中的命令和标志会列在以该分组标题命名的 `.Ss` 下。已分组的命令排在前面，其余命令列在 `.Ss Additional commands` 下；未分组的标志 (包括继承的标志) 排在最前，不归入任何小节。
+- 接受值的标志会将其 `valueName` 或类型显示为 `Ar` 参数。可重复的标志 (`multiple` 或 `type: "count"`) 以 `...` 结尾。
+- 命令的[文档章节](/zh-Hans/docs/guide/commands#documentation-sections)各自作为独立的 `.Sh` 出现在 `SEE ALSO` 之前，标题转为大写 (`Files` 渲染为 `.Sh FILES`) 。同名章节会在首次出现的位置合并。`literal` 章节的正文会像 `EXAMPLES` 一样按原样显示 (`.Bd -literal -offset indent`) ；合并后的章节只要有任一部分是 literal，整体即按 literal 处理。
+- 描述、用法行和章节正文均视为纯文本并自动转义 (反斜杠以及行首的 `.` 或 `'`) ，使 roff 语法按原样显示；宏行上的文本 (命令名和参数名、`.group()` 标题、标志写法、`valueName`、`date`) 同样会转义反斜杠，并将换行替换为空格。
+- 未设置 `date` 时，`.Dd` 会优先使用 `SOURCE_DATE_EPOCH` (若已设置，按 UTC 计算) ，否则使用当前本地日期，格式为 mdoc 要求的英文 `Month D, YYYY` 形式。
+
+```ts
+new Crust("my-cli", {
+  sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
+});
+```
+
+使用 `only: [man]` 可让某个部分仅出现在手册页中，使用 `except: [man]` 则可在手册页中省略该部分 (`man.id` 的等效字符串形式为 `"crust:man"`) 。

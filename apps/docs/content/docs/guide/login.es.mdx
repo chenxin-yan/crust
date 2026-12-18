@@ -1,0 +1,61 @@
+---
+title: Añadir autenticación
+description: Inicia la sesión de los usuarios desde la terminal con un navegador o un código de dispositivo mediante @crustjs/auth.
+---
+
+Una CLI que llama a una API en nombre del usuario necesita su token. [`@crustjs/auth`](/es/docs/modules/auth) te ofrece un único cliente que inicia la sesión del usuario (con el navegador en un equipo de escritorio y con un código de dispositivo en cualquier otro entorno), guarda el inicio de sesión en un archivo privado y pasa el token a tus llamadas a la API.
+
+## Antes de empezar [#before-you-start]
+
+Registra tu CLI en tu servidor de autorización como **cliente público**, con la URI de redirección `http://127.0.0.1/callback` (cualquier puerto) y, si lo usas, el flujo de autorización de dispositivo. No distribuyas un secreto de cliente: si va incluido en una CLI, cualquier usuario puede leerlo.
+
+## Los comandos [#the-commands]
+
+<include lang="ts" meta="title=&#x22;auth.ts&#x22;">
+  ../../../examples/guide/login.ts
+</include>
+
+Con estos comandos registrados en `acme`, comprueba qué credencial va a usar la CLI sin que se muestre el token:
+
+```sh
+$ acme login
+$ acme status
+Signed in (login)
+$ ACME_TOKEN=example acme status
+Signed in (env)
+```
+
+Qué hacen:
+
+1. `createAuth()` valida la configuración de antemano, sin E/S de red ni de archivos. `apiOrigins` limita qué hosts reciben un token (tanto el inicio de sesión guardado como `ACME_TOKEN`); decláralos en el código.
+2. `flow` elige el modo de inicio de sesión: `--device` fuerza `"device"`, `--web` fuerza `"browser"` y `"auto"` elige el navegador en un equipo de escritorio y el código de dispositivo por SSH o en Linux sin interfaz gráfica, o bien falla con `AuthError` (`"login-requires-interaction"`) en CI o sin TTY. Consulta [Elegir un inicio de sesión](/es/docs/modules/auth#choosing-a-login).
+3. **Navegador:** `onUrl` muestra la URL de inicio de sesión y llama a `open()` para abrir el navegador del sistema; el inicio de sesión espera la devolución de llamada y luego libera su puerto de loopback.
+4. **Código de dispositivo:** `onCode` muestra las instrucciones de verificación (`message`) y espera la aprobación.
+5. Los tokens se guardan en `credentials.json` (`0600` en Unix) dentro del directorio de estado de la app, cifrados con una clave almacenada en el llavero del sistema operativo. Si no hay llavero, se guardan sin cifrar (`onWarning` avisa al usuario; también puedes establecer `strict: true` para impedirlo). Consulta [Cifrado y el llavero del sistema operativo](/es/docs/modules/auth#encryption-and-the-os-keyring).
+6. Si pasas la `signal` del comando, al pulsar Ctrl-C se cancela cualquier inicio o cierre de sesión en curso.
+
+El cliente no muestra nada por sí solo; escribe los mensajes y avisos en stderr para que la salida de `--json` y las canalizaciones queden limpias.
+
+## Uso del token [#using-the-token]
+
+`.auth(bearerAuth(auth.token))` en un handle de [`crustjs/openapi`](/es/docs/modules/openapi#authentication) proporciona el token en cada invocación: `ACME_TOKEN` si está definido (para CI y agentes) o, en caso contrario, el inicio de sesión almacenado, que se renueva automáticamente antes de que caduque y una vez más tras recibir un 401. Fuera de OpenAPI, llama directamente a `auth.token({ signal, baseUrl })`. Si no hay token, lanza un `AuthError` (`code` `"login-required"`). Para identificar los fallos de `@crustjs/auth`, usa `AuthError` y `err.code`.
+
+`auth.status()` indica de dónde procede el token sin conexión, es decir, sin realizar ninguna solicitud de red. `auth.logout()` elimina el inicio de sesión almacenado, lo revoca en el servidor e informa del resultado de ambas operaciones.
+
+## Varias cuentas [#several-accounts]
+
+Para admitir varios inicios de sesión (por ejemplo, una cuenta del trabajo y otra personal), pasa `profiles: { env: "ACME_PROFILE" }` a `createAuth()`:
+
+- Usa `auth.profile(flags.profile)` para iniciar sesión, leer tokens o cerrar sesión en un perfil concreto, o `auth.login({ profile: async (tokens) => … })` para asignar el nombre del perfil a partir de la cuenta con la que se ha iniciado sesión.
+- Cambia de perfil o consulta los perfiles guardados con `auth.profiles.use()` y `auth.profiles.list()`.
+- Elige un perfil en cada ejecución con `ACME_PROFILE=work` o con un flag `--profile` ([Autenticación que lee un flag](/es/docs/modules/openapi#auth-that-reads-a-flag)).
+
+Consulta [Perfiles](/es/docs/modules/auth#profiles) para conocer en detalle cómo funcionan los perfiles.
+
+## Más de un servidor [#more-than-one-server]
+
+`createAuth()` inicia sesión con un solo servidor. Para iniciar sesión con varios, combina tú mismo los [bloques de construcción](/es/docs/modules/auth#building-blocks) de `@crustjs/auth/oauth`: cada servidor debe enviar el parámetro de respuesta `iss` o tener su propio `redirectPath`; si no, el inicio de sesión en el navegador no llegará a iniciarse. En [Varios servidores y confusión (mix-up)](/es/docs/modules/auth#several-servers-and-mix-up) se explica el motivo y cómo declararlos.
+
+## Pruebas con un servidor local [#testing-against-a-local-server]
+
+Si usas un servidor de desarrollo local, establece `allowInsecureLoopback: true` y usa un emisor como `http://127.0.0.1:9000`. Consulta [Servidores de desarrollo](/es/docs/modules/auth#development-servers).

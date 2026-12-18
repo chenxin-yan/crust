@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { execute, Crust } from "crustjs";
 
 const copy = new Crust("copy")
 	.args(
@@ -12,4 +12,4 @@ const copy = new Crust("copy")
 		stdout(`${files.length} files to ${args.destination}`);
 	});
 
-await copy.execute();
+await execute(copy);

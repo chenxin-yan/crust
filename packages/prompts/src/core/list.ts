@@ -1,6 +1,6 @@
 import type { FuzzyFilterResult } from "./fuzzy.ts";
 import { fuzzyFilter } from "./fuzzy.ts";
-import type { KeypressEvent, PromptIO } from "./renderer.ts";
+import type { KeypressEvent, PromptIO, TerminalIO } from "./renderer.ts";
 import { resolveShortCircuit } from "./short-circuit.ts";
 import { handleTextEdit } from "./text-edit.ts";
 import type { Choice } from "./types.ts";
@@ -12,33 +12,42 @@ import {
 	normalizeChoices,
 } from "./utils.ts";
 
-interface ListPromptOptions<T, Answer extends T | readonly T[]> {
-	readonly choices: readonly Choice<T>[];
-	readonly initial?: Answer;
-	readonly default?: Answer;
-	readonly maxVisible?: number;
+interface ListPromptOptions<T, Answer extends T | ReadonlyArray<T>> {
+	readonly choices: ReadonlyArray<Choice<T>>;
+	readonly initial?: Answer | undefined;
+	readonly maxVisible?: number | undefined;
 }
 
-type ListPromptSetup<T, Answer extends T | readonly T[]> =
+type ListPromptSetup<T, Answer extends T | ReadonlyArray<T>> =
 	| { readonly shortCircuited: true; readonly value: Answer }
 	| {
 			readonly shortCircuited: false;
-			readonly choices: readonly NormalizedChoice<T>[];
+			readonly choices: ReadonlyArray<NormalizedChoice<T>>;
 			readonly maxVisible: number;
 			readonly cursor: number;
 			readonly scrollOffset: number;
 			readonly selected: ReadonlySet<number>;
-			readonly promptIO: Required<PromptIO>;
+			readonly promptIO: PromptIO;
 	  };
 
-/** @internal Resolve the shared lifecycle and initial viewport for list prompts. */
-export async function setupListPrompt<T, Answer extends T | readonly T[]>(
+/**
+ * @internal Resolve the shared lifecycle and initial viewport for list prompts. `validate`
+ * checks an `initial` answer as Enter would, returning its error.
+ */
+export function setupListPrompt<T, Answer extends T | ReadonlyArray<T>>(
 	options: ListPromptOptions<T, Answer>,
-	defaults: readonly T[],
-	io?: PromptIO,
-): Promise<ListPromptSetup<T, Answer>> {
-	const shortCircuit = await resolveShortCircuit(options, io);
-	if (shortCircuit.shortCircuited) return shortCircuit;
+	defaults: ReadonlyArray<T>,
+	io?: TerminalIO,
+	validate?: (answer: Answer) => string | null,
+): ListPromptSetup<T, Answer> {
+	const shortCircuit = resolveShortCircuit(options, io);
+	if (shortCircuit.shortCircuited) {
+		const error = validate?.(shortCircuit.value);
+		if (error) {
+			throw new Error(`initial value rejected: ${error}`);
+		}
+		return shortCircuit;
+	}
 
 	const choices = normalizeChoices(options.choices);
 	const maxVisible = options.maxVisible ?? DEFAULT_MAX_VISIBLE;
@@ -68,13 +77,13 @@ function refilter<
 	T,
 	S extends {
 		readonly query: string;
-		readonly choices: readonly { readonly label: string; readonly value: T }[];
+		readonly choices: ReadonlyArray<{ readonly label: string; readonly value: T }>;
 	},
 >(
 	state: S,
 	maxVisible: number,
 ): S & {
-	readonly results: FuzzyFilterResult<T>[];
+	readonly results: Array<FuzzyFilterResult<T>>;
 	readonly listCursor: number;
 	readonly scrollOffset: number;
 } {
@@ -93,8 +102,8 @@ export function handleQueryListKey<
 	S extends {
 		readonly query: string;
 		readonly cursorPos: number;
-		readonly choices: readonly { readonly label: string; readonly value: T }[];
-		readonly results: readonly FuzzyFilterResult<T>[];
+		readonly choices: ReadonlyArray<{ readonly label: string; readonly value: T }>;
+		readonly results: ReadonlyArray<FuzzyFilterResult<T>>;
 		readonly listCursor: number;
 		readonly scrollOffset: number;
 	},
@@ -112,7 +121,9 @@ export function handleQueryListKey<
 	}
 
 	const edit = handleTextEdit(key, state.query, state.cursorPos);
-	if (!edit) return null;
+	if (!edit) {
+		return null;
+	}
 	const next = { ...state, query: edit.text, cursorPos: edit.cursorPos };
 	// Re-filter only when the query text actually changed
 	return edit.text === state.query ? next : refilter(next, maxVisible);

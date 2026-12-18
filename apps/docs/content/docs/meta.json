@@ -1,11 +1,3 @@
 {
-  "pages": [
-    "---Getting Started---",
-    "index",
-    "quick-start",
-    "guide",
-    "---Advanced---",
-    "modules",
-    "api"
-  ]
+  "pages": ["guide", "modules", "api"]
 }

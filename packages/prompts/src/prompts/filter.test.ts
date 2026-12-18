@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { NonInteractiveError } from "../core/renderer.ts";
 import { renderPrompt } from "../testing.ts";
-import { filter, type FilterOptions } from "./filter.ts";
+import { filter } from "./filter.ts";
+import type { FilterOptions } from "./filter.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Default value cursor positioning
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — default value", () => {
 	it("sets initial cursor to matching default value", async () => {
@@ -17,17 +15,12 @@ describe("filter — default value", () => {
 		});
 
 		await tick();
-		// Submit immediately — should select "Rust" (cursor at matching index)
 		prompt.keys("return");
 
 		const result = await prompt.answer;
 		expect(result).toBe("Rust");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Filtering behavior
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — typing filters the list", () => {
 	it("typing a character filters the results", async () => {
@@ -37,13 +30,9 @@ describe("filter — typing filters the list", () => {
 		});
 
 		await tick();
-		// Type "py" to filter
-		prompt.type("p");
-		await tick();
-		prompt.type("y");
+		prompt.type("py");
 		await tick();
 
-		// "Python" should be visible, "Go" should not
 		expect(prompt.screen()).toContain("Python");
 		expect(prompt.screen()).not.toContain("Go");
 
@@ -59,31 +48,16 @@ describe("filter — typing filters the list", () => {
 		});
 
 		await tick();
-		// Type something that won't match anything
-		prompt.type("z");
-		await tick();
-		prompt.type("z");
-		await tick();
-		prompt.type("z");
+		prompt.type("zzz");
 		await tick();
 
 		expect(prompt.screen()).toContain("No matches");
 
-		// Backspace to clear and get matches again, then submit
-		prompt.keys("backspace");
-		await tick();
-		prompt.keys("backspace");
-		await tick();
-		prompt.keys("backspace");
-		await tick();
-		prompt.keys("return");
+		// Clear the query so Enter has a match to submit.
+		prompt.keys("backspace", "backspace", "backspace", "return");
 		await prompt.answer;
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Navigation
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — navigation", () => {
 	it("wraps to last item when moving up from first", async () => {
@@ -102,40 +76,19 @@ describe("filter — navigation", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Text editing in query
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — query editing", () => {
-	it("left/right arrow moves cursor in query", async () => {
+	it("inserts typed text at the query cursor after moving left", async () => {
 		const prompt = renderPrompt(filter, {
 			message: "Search",
 			choices: ["abc", "xyz"],
 		});
 
 		await tick();
-		// Type "ac"
-		prompt.type("a");
-		await tick();
-		prompt.type("c");
-		await tick();
+		prompt.keys("a", "c", "left", "b", "return");
 
-		// Move cursor left and insert "b" to make "abc"
-		prompt.keys("left");
-		await tick();
-		prompt.type("b");
-		await tick();
-
-		// "abc" should now match
-		prompt.keys("return");
-		const result = await prompt.answer;
-		expect(result).toBe("abc");
+		expect(await prompt.answer).toBe("abc");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// Rendering
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — rendering", () => {
 	it("renders placeholder when query is empty", async () => {
@@ -159,9 +112,7 @@ describe("filter — rendering", () => {
 		});
 
 		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("down", "return");
 
 		await prompt.answer;
 		expect(prompt.screen()).toBe("✓ Pick a fruit banana");
@@ -181,10 +132,6 @@ describe("filter — rendering", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Viewport scrolling
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("filter — viewport scrolling", () => {
 	it("scrolls down when navigating past visible items", async () => {
 		const choices = Array.from({ length: 10 }, (_, i) => `item-${i}`);
@@ -195,15 +142,9 @@ describe("filter — viewport scrolling", () => {
 		});
 
 		await tick();
-		// Move down 3 times to scroll past the initial viewport
-		prompt.keys("down");
-		await tick();
-		prompt.keys("down");
-		await tick();
-		prompt.keys("down");
+		prompt.keys("down", "down", "down");
 		await tick();
 
-		// item-3 should now be visible
 		expect(prompt.screen()).toContain("item-3");
 
 		prompt.keys("return");
@@ -211,10 +152,6 @@ describe("filter — viewport scrolling", () => {
 		expect(result).toBe("item-3");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("filter — no message", () => {
 	it("renders default message before and after submission", async () => {
@@ -235,24 +172,16 @@ describe("filter — no message", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Non-TTY behavior
-// ────────────────────────────────────────────────────────────────────────────
+function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
+	// No explicit type arg: pins that generic pass-through wrappers still
+	// resolve to the generic overload and return Promise<T>.
+	return filter(options, nonTTYIO());
+}
 
 describe("filter — non-TTY", () => {
-	function nonTTY<T>(options: FilterOptions<T>): Promise<T> {
-		// No explicit type arg: pins that generic pass-through wrappers still
-		// resolve to the generic overload and return Promise<T>.
-		return filter(options, nonTTYIO());
-	}
-
-	it("returns default value in non-TTY environment", async () => {
-		const result = await nonTTY({
-			message: "Search",
-			choices: ["a", "b", "c"],
-			default: "b",
-		});
-
-		expect(result).toBe("b");
+	it("rejects even with a preselection", async () => {
+		await expect(nonTTY({ choices: ["a", "b"], default: "b" })).rejects.toThrow(
+			NonInteractiveError,
+		);
 	});
 });

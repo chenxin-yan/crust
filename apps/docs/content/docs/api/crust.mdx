@@ -3,9 +3,9 @@ title: "Crust"
 description: Immutable command builders, reusable definitions, and execution.
 ---
 
-`Crust` builds an executable application root. `defineCommand()` builds inert reusable definitions that become commands only when added. Every fluent method returns a new builder; the original is unchanged.
+`Crust` defines an application. Each builder method returns a new definition without changing the original. Import `execute`, `run`, or `snapshot` from `crustjs` to run it in a terminal, invoke a command programmatically, or inspect the command tree.
 
-Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
+Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
 
 ## Reusable command definitions
 
@@ -15,15 +15,36 @@ Exact overloads and generic constraints live in [`command/crust.ts`](https://git
   ../../../examples/api/crust.ts#define
 </include>
 
-`defineCommand()` returns a frozen `CommandDefinition`: a name, static config, and a recipe. It has no command node and no `run()` or `execute()`. The recipe receives a `CommandDefinitionBuilder`, the configure-only form of `Crust`, and runs once for each `.add()`, not when the definition is created. Side effects in a recipe therefore repeat for every addition.
+`defineCommand()` returns a frozen `CommandDefinition`: a name, static config, and a recipe. Register it on an application with [`.add()`](#adddefinitions).
 
-<auto-type-table path="../../../../../packages/core/src/command/crust.ts" name="CommandConfig" />
+- The recipe receives a `CommandDefinitionBuilder`, the configure-only form of `Crust`.
+- To hold or pass definitions without reading their types, use `AnyCommandDefinition`: every definition is assignable to it, whatever its name, aliases, input, or Context dependencies.
+- Neither `defineCommand()` nor `.add()` runs the recipe. Each addition materializes independently on first use by an invocation, snapshot, or documentation pass.
+- Help and typo suggestions read only the config, never the recipe.
+- Successful materialization is cached; a recipe that throws may run again on a later attempt. Don't rely on recipe side effects.
+- `.use(logging)` declares demand for a Context factory; `.provide(logging())` supplies an instance. A reusable definition's `ctx` holds the Contexts it declares with [`.use()`](#usefactories) or provides, not the Contexts their setup uses.
+- A definition demands the Contexts it declares with `.use()`, plus those demanded by the commands it adds with `.add()` or `.command()` that it doesn't provide itself. TypeScript checks the demands where the definition is added; the root reports one that nothing provides. At runtime, they are checked when the recipe materializes against the providers where it was added.
+- `definition.as(name)` returns the same definition under another name, so one definition can be added twice. The copy has no aliases: they name the original.
 
-Application `version` belongs only in the root `Crust` constructor. Aliases must be non-empty, contain no whitespace, not start with `-`, and differ from the canonical name. Blank names and `__proto__` fail typecheck.
+<auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
-`.use(logging)` declares demand for a factory; `.provide(logging())` supplies an instance. A reusable definition sees only the Contexts it declares with `.use()`, and those demands are checked against the providers available where it is added.
+Application `version` belongs only in the root `Crust` constructor.
 
-`definition.as(name)` returns the same definition under another name, so one definition can be added twice. Its configured aliases travel with it and must stay unique among siblings.
+### Command names
+
+A child command name (from `defineCommand()`, `.command()`, or `.as()`) and each alias is matched as one argv token.
+
+| Rule                                   | Name breaks it  | Alias breaks it   |
+| -------------------------------------- | --------------- | ----------------- |
+| Not blank                              | `empty-name`    | `invalid-alias`   |
+| No whitespace; does not start with `-` | `invalid-name`  | `invalid-alias`   |
+| Not `__proto__`                        | `reserved-name` |                   |
+| An alias differs from the command name |                 | `alias-collision` |
+
+The last two columns are the `DEFINITION` reason.
+
+- `defineCommand()`, `.command()`, and `.as()` check every name and alias when they run. These are [definition checks](#definition-checks): they run from source and in `crust build`, not in TypeScript and not in the built CLI.
+- The root name given to `new Crust()` is never an argv token, so only the blank and `__proto__` rules apply to it.
 
 ## Constructor
 
@@ -31,9 +52,12 @@ Application `version` belongs only in the root `Crust` constructor. Aliases must
 new Crust(name, meta?)
 ```
 
-<auto-type-table path="../../../../../packages/core/src/command/crust.ts" name="RootCommandMeta" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
 
-Metadata is optional unless an installed Extension [requires it](/docs/guide/extensions#required-root-metadata); `.extend()` checks that requirement at compile time. TypeScript rejects extra root keys. `version` is exposed on the root snapshot. Aliases and `hidden` apply only to subcommands, so they are not root metadata.
+Metadata is optional unless an installed Extension [requires it](/docs/guide/extensions#required-root-metadata); `.extend()` checks that requirement at compile time. TypeScript rejects other root keys, except the ones packages add through [`CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras), such as [`mcp`](/docs/modules/mcp#the-mcp-key), which the root takes as every command does. `version` is exposed on the root snapshot. Aliases, `hidden`, and `deprecated` apply only to subcommands, so they are not root metadata.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#root
@@ -41,7 +65,32 @@ Metadata is optional unless an installed Extension [requires it](/docs/guide/ext
 
 ## Chaining semantics
 
-`.flags()`, `.args()`, `.provide()`, `.add()`, and `.extend()` are variadic, accept dynamic collections, and accumulate across calls. TypeScript rejects statically known invalid definitions and collisions; dynamically assembled definitions are checked when the builder consumes them and throw a `DEFINITION` [error](/docs/api/errors).
+`.flags()` takes one record keyed by flag name; `.args()`, `.provide()`, `.add()`, and `.extend()` are variadic. All accept dynamic collections and accumulate across calls.
+
+### Definition checks
+
+TypeScript checks what it can infer. Core checks the assembled definitions:
+
+- **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
+- **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
+- Runtime definition checks run from source (`bun`, `node`, tests) and during [`crust build`](/docs/modules/crust) validation (`--no-validate` skips them), and are omitted from built artifacts. A CLI you bundle with another bundler leaves them out when the bundler defines `__CRUST_BUILT__` as `true`, as `crust build` does (`--define __CRUST_BUILT__=true` for `bun build`, `--define:__CRUST_BUILT__=true` for esbuild); no environment variable turns them off. Keep definitions static across environments, and validate runtime-derived names or flags yourself.
+
+| Check                                                                                                                              | When                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Direct builder inputs, sibling names and aliases, duplicate Extension ids                                                          | At the builder call                                       |
+| Recipe validation, inherited-flag collisions, reused flag spellings, Context demands of added definitions, unowned definition keys | When the command is first used                            |
+| Extension flag and command collisions, missing Contexts for an Extension's `.use()` or `.provide()`                                | When the app prepares: first run, `snapshot()`, or `at()` |
+
+Use `await snapshot(app)` to validate the full tree without running Command Actions.
+
+Each call returns a builder of a new type, so register a dynamic list in one call instead of reassigning a variable in a loop:
+
+```ts
+const names = ["build", "deploy"];
+const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+```
+
+`.flags()`, `.args()`, `.add()`, `.command()`, [`run()`](#runapp-path-input-options), and [`at()`](#atapp-path) infer their type arguments from the builder. Passing explicit type arguments, such as `.add<readonly [typeof deploy]>(deploy)` or `run<["deploy"]>(app, …)`, is a compile error (`FIX_EXPLICIT_TYPE_ARGUMENTS`). To name the outcome type of a path, write `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` instead of `Awaited<ReturnType<typeof run<["deploy"]>>>` (see [typed invocation types](/docs/api/types#typed-invocation)).
 
 ### Conditional chains
 
@@ -76,29 +125,49 @@ const copy = new Crust("copy").args(
 );
 ```
 
-Names must be unique, custom `parse` functions must be synchronous, and only the last argument across all calls may be variadic. A schema-backed argument receives the raw string (`string[]` when variadic, `undefined` when absent); its schema owns coercion, defaults, requiredness, and validation, so it cannot also set `type`, `default`, `required`, `choices`, or `parse`.
+TypeScript checks, across all calls, that names are unique, custom `parse` functions are synchronous, and arguments follow the [ordering rules](/docs/api/types#argdef). A schema-backed argument receives the [raw input](/docs/guide/values-and-validation#what-the-schema-receives). Its schema owns coercion, defaults, requiredness, and validation, so it cannot also set `type`, `default`, `required`, `choices`, or `parse`.
 
-## `.flags(...defs)`
+## `.flags(flags)`
 
-Defines flags local to this command. Definitions come from `defineFlag(name, def)` or inline literals carrying `name`; names omit the `--` prefix. See [`FlagDef`](/docs/api/types#flagdef).
+Defines flags local to this command from one record: each key is a flag's name without the `--` prefix, and each value is its [`FlagDef`](/docs/api/types#flagdef), written inline or created with [`defineFlag(def)`](/docs/api/types#defineflag-and-definearg). Quote names that are not identifiers, and read them the same way: `flags["dry-run"]`.
 
 ```ts
-const serve = new Crust("serve").flags(
-  { name: "verbose", type: "boolean", short: "v" },
-  { name: "port", type: "number", default: 3000 },
-  { name: "include", type: "string", multiple: true },
-);
+const serve = new Crust("serve").flags({
+  verbose: { type: "boolean", short: "v" },
+  port: { type: "number", default: 3000 },
+  include: { type: "string", multiple: true },
+  "dry-run": { type: "boolean" },
+});
 ```
 
-- Long names, aliases, and `short` spellings must not collide with other flags visible on the command.
-- One-character names and aliases accept one or two dashes: `aliases: ["P"]` accepts `-P` and `--P`. Help, completion, man, and skills output list both.
-- Boolean flags accept `--no-<spelling>` for the name and every long alias. `noNegate: true` rejects negation with a `PARSE` error and hides it from help, completion, and man output. Names and aliases beginning with `no-` are reserved.
-- Schema-backed flags still set `type: "string" | "boolean"` to declare whether a value token follows; the schema receives the raw value, including `undefined` when omitted.
+`.flags()` takes exactly one record per call; call it again to add more flags.
+
+- Only own enumerable string keys are flags; TypeScript rejects symbol keys and unquoted number keys, so write `"1.5"` rather than `1.5`. Integer-like names (`"0"`, or digits without a leading zero such as `"2"`) are rejected at any length, because JavaScript lists array-index keys first and would reorder help. A record whose prototype is not `Object.prototype` or `null`, such as one written with a literal `__proto__` key, throws a `DEFINITION` error.
+- A key written after a spread (`{ ...shared, out }`) silently replaces the spread's flag of the same name. Attach shared sets in their own `.flags()` call: collisions across calls are checked.
+- Long names, aliases, and `short` spellings must not collide with other flags visible on the command. An [exclusive group](/docs/guide/arguments-and-flags#one-of-several-flags)'s key and its members' spellings count too.
+- Names, aliases, and `short` are written without dashes: each must be non-empty, contain no whitespace, and not start with `-`. Names and aliases must also not contain `=`, because `--name=value` splits there. A spelling that breaks this throws a `DEFINITION` error, with `reason: "empty-spelling"` for an empty spelling and `"invalid-spelling"` for the rest.
+- One-character names and aliases accept one or two dashes: `aliases: ["P"]` accepts `-P` and `--P`. Generated docs list both.
+- A boolean flag with `default: true` or `negatable: true` accepts `--no-<spelling>` for the name and every long alias; any other flag rejects it with a `PARSE` error. Generated docs list the negations only for `default: true`. Names and aliases beginning with `no-` are reserved.
+- Schema-backed flags still set `type: "string" | "boolean"` to declare whether a value token follows; the schema receives the raw value, including `undefined` when omitted. With `type: "json"`, the token is parsed as JSON first and the schema receives the parsed value.
 - Flags declared here do not reach subcommands. To share flags with descendants, give them to a [Context](/docs/guide/contexts) and `.provide()` it.
 
 ## `.use(...factories)`
 
-Recipe-only. Declares the Context factories a reusable definition consumes, without providing instances. The call requires at least one factory; repeated calls accumulate. The demands and their transitive dependencies are checked when the definition reaches `.add()`.
+Recipe-only. Declares the Context factories a reusable definition consumes, without providing instances.
+
+- Requires at least one factory; repeated calls accumulate.
+- `ctx` holds the named Contexts. To read a Context their setup uses, name it too, which demands it.
+- Demands and their transitive dependencies are checked when the definition materializes, not at `.add()`.
+- The command parses the flags these Contexts own, and those of the Contexts their setup uses, transitively. So do inline `.command()` children added after the call. The builder's flag type includes them.
+- If the Context resolved under that name comes from a different same-name factory, that provider must own exactly the declared flags: the same names with equal definitions, where a `parse` function or schema must be the same object. The Contexts its setup uses may own only flags the command parses. Otherwise preparation throws `DEFINITION` (`context-flags-not-parsed`); change the declared Context, or provide the same factory.
+- An `.of()` double parses the same flags as its factory. A command may also `.provide()` a Context it uses; the two share its flags. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+
+An Extension, or an Extension factory, also counts as a factory list: `.use(time)` declares every Context `time()` provides, with the same compile-time checks, and parses their flags.
+
+- The app must extend that Extension (matched by id); otherwise preparation throws `DEFINITION` (`missing-extension`).
+- When the definition materializes, an Extension value's provided Contexts are also checked as provided (a `.of()` value demands no dependencies). A factory's are known only per call, so only its id is checked.
+
+See [Use an Extension's Contexts from a command](/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 
 ## `.provide(...instances)`
 
@@ -115,10 +184,10 @@ const app = new Crust("my-cli")
   .action(async ({ ctx }) => (await ctx.database).url);
 ```
 
-- Flags declared with a Context's `.flags()` are installed on this command and later-added descendants. The builder's flag type includes them.
+- Flags declared with a Context's `.flags()` are installed on this command and on inline `.command()` children added afterwards. The builder's flag type includes them. A reusable definition parses them only if it declares the Context with [`.use()`](#usefactories); other commands reject them as unknown. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 - Its `.sections()` document only the providing command, after the command's own sections. Duplicate titles throw `DEFINITION` (`duplicate-section`) during preparation, not at `.provide()`. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - Within one call, dependencies may appear in any order; across calls, providers must precede their consumers.
-- Names, dependencies, and owned-flag collisions are checked by TypeScript. Runtime composition checks reject missing declared providers and dynamic flag collisions with a `DEFINITION` error, without running setup. Pulling a Context also checks missing providers, dependency cycles, and lifecycle misuse.
+- Names and dependencies are checked by TypeScript, owned-flag collisions by the [definition checks](#definition-checks). Runtime composition checks reject missing declared providers with a `DEFINITION` error, without running setup. Pulling a Context also checks missing providers, dependency cycles, and lifecycle misuse.
 - A command can shadow an inherited Context. After `.action()`, a local replacement must satisfy the value type that action received.
 
 ### Context lifecycle
@@ -134,19 +203,59 @@ See [Contexts](/docs/guide/contexts) for worked examples.
 
 ## `.extend(...extensions)`
 
-Root-only. Registers application-wide [Extensions](/docs/guide/extensions) in registration order. A repeated `ExtensionId` replaces the earlier registration.
+Root-only. Registers application-wide [Extensions](/docs/guide/extensions) in registration order. Extensions must come from `defineExtension()`.
 
 ```ts
-import { help, version } from "@crustjs/extensions";
+import { help, version } from "crustjs/extensions";
 
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-Extensions apply to every command, including definitions added before `.extend()`. Contexts an Extension provides reach the root and existing descendants while more-specific local providers win. Extension commands and flags are materialized when the application prepares. Extensions must come from `defineExtension()`.
+- Register each Extension id only once per app, whether in one call or across calls. TypeScript rejects known duplicate literal ids. After a conditional tuple spread, it tracks the ids shared by every branch that can succeed. As part of the [definition checks](#definition-checks), `.extend()` throws a `DEFINITION` error (`duplicate-id`) for duplicates, even in dynamic lists.
+- Register Extensions before `.action()` so the action sees their flag types. The app applies the contributions when it prepares, so flag or command collisions and missing Contexts surface then.
+- Commands with runtime-only names have `unknown` results in typed `run()` calls. Adding them doesn't change the result types of previously registered commands.
+- Extensions apply to every command, whether it was added before or after `.extend()`. Extension commands are built on first use, like added definitions.
+- Contexts an Extension provides reach every command. Between a root `.provide()` and an Extension-provided Context of the same name, the later call wins, as the types infer; a command's own `.provide()` always wins.
+- Flags those Contexts own are parsed by the root, its inline `.command()` children, and the commands that `.use()` the Context or the Extension, before the command's own flags. Flags of a Context the Extension's hooks `.use()` are parsed by every command.
+- An Extension's `.flags()` registers flags only on the root. Its `.globalFlags()` registers flags on every command, including the root. A command cannot override a global flag.
+
+## `.result(schema)`
+
+Declares the command's result with a [Standard Schema](https://standardschema.dev). This does not print it. Use [`.print()`](#printprinter) to present the result.
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), name: z.string() }))
+  .action(() => ({ id: 1, name: "ada" }));
+```
+
+- Called before `.action()`, TypeScript requires the action to return the schema's input type, or a promise of it; an async generator action must `return` it. Called after `.action()`, TypeScript checks the action's inferred awaited return against the schema's input.
+- After the action resolves, Crust validates its result; the schema's awaited output becomes the `result`, typed in `run()`.
+- A rejected result fails the invocation with an [`OUTPUT`](/docs/api/errors#outputerrordetails) error, exit `1` under `execute()`.
+- A command without an action and without subcommands passes `undefined` to the schema, whose output becomes the result. A `handled` invocation (a flag handler or `noAction` took over) has no result to validate.
+- A later `.result()` replaces the schema. Without `.result()`, results are not validated.
+- A [Standard Typed](https://standardschema.dev) declaration (no `validate` method, as built by [`declareResult<T>()`](#declareresulttjsonschema)) checks the action's return type at compile time without validating or transforming it at runtime. Input and output types must match, and a command without an action types `result` as `unknown`; declarations are not accepted for argument or flag `schema`.
+- The command's [`CommandSnapshot`](/docs/api/types#commandsnapshot) has `output: true` and, when the schema can produce one, its output JSON Schema in `outputSchema` (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
+
+### `declareResult<T>(jsonSchema?)`
+
+Builds a declaration for `.result()`: the result has type `T`, which TypeScript checks against what the action completes with, and nothing is validated at run time. With a draft 2020-12 JSON Schema, the command publishes it as its output schema.
+
+```ts
+interface Report {
+  total: number;
+}
+
+const report = new Crust("report")
+  .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .action(() => ({ total: 3 }));
+```
 
 ## `.action(action)`
 
-Defines the Command Action. It runs after routing, parsing, `preRun` hooks, and validation. Its awaited return value becomes the `result` of typed `run()` calls. A later `.action()` replaces both the action and its result type.
+Defines the Command Action. It runs after validation, unless an Extension's flag handler took over (see [invocation order](#invocation-order)). Its awaited return value becomes the `result` of typed `run()` calls, unless [`.result()`](#resultschema) declares it. A later `.action()` replaces both the action and its result type.
+
+An `async function*` action [streams events](/docs/guide/commands#stream-events): each yielded value is delivered live to the selected [renderer's `event`](/docs/api/types#renderer) and the caller's `onEvent` option, and collected by `run()` and `runCommand()` in the outcome's `events`; the generator's `return` value is the result. Crust never prints events. An action that returns a promise never streams: for `async () => watch()` the generator is the result, never drained. Forward one with `return yield* watch();`.
 
 ```ts
 const greet = new Crust("greet")
@@ -154,49 +263,88 @@ const greet = new Crust("greet")
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
 
-The action receives typed `args` and `flags`, the lazy `ctx` bag, `rawArgs` after `--`, a cancellation `signal`, the resolved `command` and `rootCommand` snapshots, and `stdout(text)` / `stderr(text)`. See [`CrustCommandContext`](/docs/api/types#crustcommandcontexta-f-ctx).
+The action receives typed `args` and `flags`, the lazy `ctx` bag, a cancellation `signal`, the resolved `command` and `rootCommand` snapshots, `stdin`, and `stdout` / `stderr`, which are how the action prints: `stdout(text)` writes a line, `stdout.write(chunk)` writes text or bytes as they are, and `isTTY` and `columns` describe the stream (see [Terminal I/O](/docs/guide/terminal-io)). `runCommand(context, path, input?, options?)` runs another command of the app as [`run()`](#runapp-path-input-options) does, as a fresh invocation cancelled with this one. See [`CrustCommandContext`](/docs/api/types#crustcommandcontexta-f-ctx).
 
-`signal` aborts on `execute({ signal })`, `run(path, input, { signal })`, or the first Ctrl-C during `execute()`. Pass it to `fetch`, timers, or child processes. When work throws the signal's reason, that error decides the exit path; see [cancellation](/docs/api/errors#cancellation).
+Pass `signal` to `fetch`, timers, or child processes; see [cancellation](/docs/api/errors#cancellation) for when it aborts and how the exit path is decided.
+
+## `.print(printer)`
+
+Use `stdout()` in `.action()` to write output directly, and `.print()` to present returned data when no renderer takes over.
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), role: z.string().default("member") }))
+  .action(() => ({ id: 1 }))
+  .print(({ id, role }) => `${id}: ${role}`);
+```
+
+- Call `.print()` after `.action()` and any [`.result()`](#resultschema). A schema is optional. Here the printer sees the defaulted role and writes `1: member`. A bare return value, even a string, never prints on its own.
+- The printer receives the final result (including `undefined` if returned) and `{ args, flags, stdout, rootCommand }`. Return a string to write it with a newline, or use `stdout(text)` or `stdout.write(chunk)` and return nothing. A returned string follows any explicit writes. Send diagnostics from the action using `stderr`.
+- Crust awaits the printer before `postRun`. A thrown error or rejected promise fails the invocation. A generator's printer sees its final return, not each event. No printer runs if the action didn't run or validation failed.
+- A [Renderer](/docs/api/types#renderer) with a `result` method **replaces** the printer. For example, [`--json`](/docs/modules/extensions/json) skips formatting entirely. A text-only renderer still intercepts printer writes. A pipe alone doesn't change the format.
+- [`run()`](#runapp-path-input-options) captures the same output in `outcome.stdout`. The printer never replaces `outcome.result`.
 
 ## `.add(...definitions)`
 
-Materializes definitions as fresh child commands under their carried names. See the [root example](#constructor), which adds `deploy` twice with `.as()`.
+Registers definitions under their carried names, deferring their recipes until first use. Each addition materializes as a fresh child command. See the [root example](#constructor), which adds `deploy` twice with `.as()`.
 
-Sibling names and aliases must not collide. A definition can itself add definitions; nested ones access inherited Contexts by declaring them with `.use()`. An added command accepts the Context-owned flags already provided on its parent path, but not the parent's local flags.
+- Sibling names and aliases must not collide; `.add()` checks them immediately without running recipes.
+- Recipe validation, inherited-flag collisions, and Context-demand checks are deferred until materialization.
+- A definition can itself add definitions; nested ones access inherited Contexts by declaring them with `.use()`. A group without an action doesn't need to `.use()` them too: it forwards their demands to where it is added, without parsing those Contexts' flags.
+- An added command accepts the flags of the Contexts it declares with `.use()`, but neither other Context-owned flags on its parent path nor the parent's local flags.
 
 <Callout type="info">
   A later `.provide()` does not reach an already-added definition. Register a definition's providers
   before `.add()`. Extension-provided Contexts are the exception.
 </Callout>
 
-## `.command(name, recipe)`
+## `.command(name, config?, recipe)`
 
-Sugar for `.add(defineCommand(name, recipe))`, for short inline commands. It works on the root and inside another command's recipe, so subcommands can nest inline. Use `defineCommand()` for commands in separate files and reused commands.
+Defines a child like `.add(defineCommand(name, config?, recipe))`, for short inline commands. `config` takes the same [`CommandConfig`](#definecommandname-config-recipe) as `defineCommand()`: description, aliases, `hidden`, `deprecated`, usage, examples, and sections. It works on the root and inside another command's recipe, so subcommands can nest inline. Use `defineCommand()` for commands in separate files and reused commands.
 
 ```ts
 const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
-  command.flags({ name: "detach", type: "boolean" }).action(async ({ flags, ctx, stdout }) => {
+  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
     (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
     stdout("up");
   }),
 );
 ```
 
-The recipe sees the Contexts and Context-owned flags available before the call, so its `ctx` is typed without `.use()`. Inside a recipe, those are the Contexts the parent declared with `.use()` or `.provide()`. Contexts provided after `.command()` are not visible to it.
+The recipe sees the Contexts and Context-owned flags available before the call, so its `ctx` is typed without `.use()` and the command parses those Contexts' flags; its action's `flags` type includes them. Inside a recipe, those are the Contexts the parent declared with `.use()` or `.provide()`. Contexts provided after `.command()` are not visible to it.
 
-## `.snapshot()`
+## `.group(title, block)`
 
-Resolves to a frozen [`CommandSnapshot`](/docs/api/types#commandsnapshot) for tooling such as help, man-page, skill, and build generators. It materializes Extension contributions and validates Extension sections, without calling Command Actions.
+Lists the commands or flags a block registers under `title` in help and man pages; the `--llms` index lists flag groups only, and skills list neither. The block receives a handle with `add()`, `command()`, and `flags()`, which work as the builder methods of the same name; its first call decides the kind, and the other kind is then a compile error. Return the handle the last call gives.
 
 ```ts
-const snapshot = await app.snapshot();
+const app = new Crust("my-cli")
+  .group("Core commands", (g) =>
+    g.add(deploy).command("logs", (command) => command.action(() => {})),
+  )
+  .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-Renderers filter sections for their audience, then merge entries with the same exact title in source order. During `crust build`, section callbacks are re-evaluated after each build hook, so later hooks see refreshed snapshots.
+- A group changes documentation only, never routing, parsing, or types. The snapshot records it in [`CommandSnapshot.groups`](/docs/api/types#commandsnapshot).
+- Blocks do not nest. Two groups with the same title list as one, where the first stood.
+- Only the command's own flags can be grouped: Context and global Extension flags are listed under "Global options", and a root-only Extension flag (`--version`) under the root's "Options".
+- See [Group commands and flags in help](/docs/guide/commands#group-commands-and-flags-in-help) for the order help uses.
 
-## `.run(path, input?, options?)`
+## `snapshot(app)`
 
-Invokes a command programmatically with a typed path and structured input, capturing its output.
+Resolves to a frozen [`CommandSnapshot`](/docs/api/types#commandsnapshot) for tooling such as documentation and build generators. It materializes all pending command recipes and Extension contributions and validates the full tree, including inherited flags, Context demands, and documentation sections, without calling Command Actions. Use it to catch deferred definition errors before accepting invocations; it rejects if validation fails.
+
+```ts
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+```
+
+During `crust build`, every build hook receives the snapshot taken before the first one runs.
+
+## `run(app, path, input?, options?)`
+
+Import `run` from `crustjs` to invoke a command with a typed path and structured input, capturing its output. An app that only calls `execute(app)` leaves out the programmatic runner.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#run
@@ -205,91 +353,94 @@ Invokes a command programmatically with a typed path and structured input, captu
 Editors complete command names, argument and flag names, and the action's result type. Input rules:
 
 - Values bind directly against definitions without producing argv, then flow through parsers, schemas, Contexts, and the action. Custom parsers and schemas still receive their raw input, usually strings.
-- Supplied positionals must form a prefix. `undefined` means omitted. An empty `multiple` array means zero occurrences.
-- Structured input binding never reads `process.env`, so a flag's `env` fallback does not apply. Only [`.execute()`](#executeoptions) uses flag environment fallbacks. Contexts such as [`@crustjs/env`](/docs/modules/env) can still read the environment when pulled.
-- TypeScript rejects unknown argument, flag, and top-level keys, including in inputs held in variables. Keys set to `undefined` count as omitted. At runtime, unknown argument or flag keys return a failed outcome before the action runs.
-- `raw` reaches the action as `rawArgs`, like tokens after `--`.
+- Supplied positionals must form a prefix, except that an `"afterDoubleDash"` argument can be supplied independently. `undefined` means omitted. An empty array for a variadic argument or a `multiple` flag is a supplied empty list: the default and the environment do not apply, and a required one fails with `Missing required argument` or `Missing required flag`, as `--tags ""` does on argv.
+- A flag the input omits falls back to its `env` variable, then to its default; a supplied value always wins. Variables come from `process.env`, so `run()` resolves like the terminal; wrap the call in [`withEnv()`](/docs/modules/testing#withenvenv-fn) so a test's result doesn't depend on the caller's shell. An invalid environment value fails like on argv, naming the variable but not the value. TypeScript lets the input omit a `required` flag that has an `env` binding.
+- TypeScript rejects unknown argument, flag, and top-level keys, including each branch of a union in the input, `args` or `flags`. Keys set to `undefined` count as omitted. At runtime, unknown argument or flag keys return a failed outcome before the action runs.
 - The path alone selects the command. Unknown path segments return a `COMMAND_NOT_FOUND` failure, even when the nearest parent has an action.
-- For genuinely dynamic paths and input, use an `AnyCrust` view; it resolves to `RunOutcome<unknown>`.
+- For genuinely dynamic paths and input, use an `AnyCrust` view; it resolves to `RunOutcome<unknown, readonly unknown[] | undefined>`, since any command may stream events.
 
-`run()` resolves after cleanup to a [`RunOutcome`](/docs/api/types#runoutcomeresult), with captured output and a `completed`, `handled`, or `failed` status.
+`run()` resolves after cleanup to a [`RunOutcome`](/docs/api/types#runoutcomeresult-events), with captured output, the `exitCode` `execute()` would end with, and a `completed`, `handled`, or `failed` status.
 
-- `run()` never renders errors, calls `onError`, or changes `process.exitCode`. Authoring errors still throw where the builder consumes them.
-- Captured writes are joined with `"\n"`. `stdout` and `stderr` are captured separately, so their relative order is not preserved.
+- `run()` never renders errors, calls `onError`, or changes `process.exitCode`. Eager authoring checks throw at the builder call; deferred definition errors encountered during `run()` produce a `failed` outcome.
+- Captured output is exactly what was written, decoded as UTF-8: `stdout("a")` then `stdout("b")` captures `"a\nb\n"`. `stdout` and `stderr` are captured separately, so their relative order is not preserved. Neither is a terminal: `isTTY` is `false` and `columns` is `undefined`.
 - Default `@crustjs/prompts` and `@crustjs/progress` output is captured into `stderr`. Direct `console` or `process` writes, subprocesses, and files are not captured.
-- `options.stdout` / `options.stderr` also receive writes live. `options.signal` cancels the invocation. `run()` never installs a `SIGINT` handler.
-- Preparation runs once per builder and is shared by later `run()`, `execute()`, and `snapshot()` calls on it.
+- `options.stdout` / `options.stderr` also receive each write live, as it was made: `stdout(text)` arrives as `text` and a newline, and bytes as a `Uint8Array`. `options.onEvent` receives each event an async generator action yields, live, typed like the outcome's `events`; the action waits for a promise it returns. `options.signal` cancels the invocation. `options.provide` takes Context instances, such as `.of()` test doubles, that replace the same-name Contexts for this invocation only, wherever they are provided (the root, an Extension, or a command): `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`. A replacement must own the same flags as the Context it replaces, as an `.of()` double of the same factory does; another one is a `DEFINITION` error. An instance whose name nothing provides is still added to the runtime resolver (so it is reachable on `ctx` at runtime), without registering any flags it owns. `run()` never installs a `SIGINT` or `SIGTERM` handler.
+- `options.stdin` takes text or bytes for the action to read from `stdin`: `run(app, ["sort"], {}, { stdin: "b\na\n" })`. Without it, `stdin` is empty, so a read resolves to no input instead of waiting on the process's stdin. Either way `stdin.isTTY` is `false`.
+- Preparation is cached per builder and shared by later `run()`, `execute()`, and `snapshot()` calls on it. Pending commands materialize as needed; `snapshot()` visits the full tree.
 
-For terminal interaction in tests, use `execute()` or [`runInteractive`](/docs/modules/testing#runinteractiveapp-path-input).
+For terminal interaction in tests, use `execute()` or [`runInteractive`](/docs/modules/testing#runinteractiveapp-argv).
 
-## `.at(path)`
+## `at(app, path)`
 
-Binds a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
+Import `at` from `crustjs` to bind a typed command path into a reusable `CommandHandle`. `handle.run(input?, options?)` accepts exactly what `run()` accepts after the path.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#at
 </include>
 
-`at()` validates the path immediately and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. Aliases are accepted and `handle.path` keeps the caller's spelling. `at([])` binds the root. A handle belongs to the builder it was taken from, so take it from the finished application.
+`at()` validates the path immediately and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. This can materialize pending commands and throw deferred definition errors. Aliases are accepted and `handle.path` keeps the caller's spelling. `at(app, [])` binds the root. A handle belongs to the builder it was taken from, so take it from the finished application.
 
-## `.execute(options?)`
+## `execute(app, options?)`
 
-Runs the terminal boundary: parses `process.argv.slice(2)` (or `options.argv`), renders failures, and resolves to the exit code. See [`ExecuteOptions`](/docs/api/types#executeoptions).
+Import `execute` from `crustjs` to run an application in the terminal. It parses `process.argv.slice(2)` (or `options.argv`), renders failures, and resolves to the exit code. See [`ExecuteOptions`](/docs/api/types#executeoptions).
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#execute
 </include>
 
-- Exit codes are `0` on success, `1` on failure, and `130` for cancellation. `process.exitCode` is set on failure.
-- A failure renders once, through Extension `onError` hooks and then Core's renderer. Cancellation is offered to `onError` hooks and renders nothing if none claims it. See [propagation boundaries](/docs/api/errors#propagation-boundaries).
-- `options.io` captures rendered output in tests, including default prompt and progress output. It does not provide prompt input.
-- The first Ctrl-C aborts the invocation's `signal` with an `AbortError`. Work that honors the signal stops, then `postRun` hooks and Context cleanup run. A second Ctrl-C removes Core's listener and reaches the runtime's default handling unless another listener still owns the signal.
+- The exit code is `0` on success, or the action’s explicit `exitCode(n)` or a default from [`onResult`](/docs/api/types#resultdecision); `1` on failure, or the thrown value's integer `exitCode` from `1` to `255`; `2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error; `130` for cancellation (`143` when `SIGTERM` cancelled it, `141` when the reader of stdout went away). See [exit status](/docs/guide/error-handling#exit-status).
+- `execute()` sets `process.exitCode` once, when the invocation ends, and does not take the exit code from it: a value an action or hook assigns is overwritten.
+- A failure renders once, through Extension `onError` hooks and then the selected [renderer's `error`](/docs/api/types#renderer), else the function a hook returned, else Core's default rendering. [Cancellation](/docs/api/errors#cancellation) skips both `onError` and the renderer's `error`. Only cleanup failures render. See [propagation boundaries](/docs/api/errors#propagation-boundaries).
+- On macOS and Linux, each write to the default stdout or stderr is made synchronously to file descriptor 1 or 2, so it arrives complete even when the action calls `process.exit()` right after, and patching `process.stdout.write` does not capture it. On Windows, default output goes through `process.stdout` / `process.stderr`.
+- On macOS and Linux, a failed write to the default stdout throws from `stdout(text)` and `stdout.write(chunk)`. Once the reader is gone (`app | head -1`, `EPIPE`), it throws an `AbortError` whose `cause` is `"SIGPIPE"` and aborts the invocation's `signal` with it. The exit code is `141` whatever the action did. No signal is re-raised: Node.js and Bun ignore `SIGPIPE`. Any other error, such as `ENOSPC` from `app > /dev/full`, is thrown as it is and fails the run with exit code `1`. A failed write to the default stderr is ignored.
+- `options.io` replaces the process's streams, such as in tests: `stdout` and `stderr` take an [`OutputSink`](/docs/api/types#outputsink) that receives each write and may report `isTTY` and `columns`, and `stdin` takes an async iterable of text or bytes, such as a Node.js readable stream. An iterable the action did not read to its end is closed when the invocation ends (its `return()` is called), as leaving a `for await` loop does; a Node.js readable is left open and paused. A failed close reports a cleanup error and changes a successful exit to `1`. Cancellation does not wait for a pending close. Each one omitted stays the process's. The injected `stderr` also receives default prompt and progress output. It does not provide prompt input. With `io` set, even to `stdin` alone, a cancelling signal only sets the exit code and never re-raises, so an in-process host keeps running. This includes signals received while synchronous work blocked the event loop.
+- `options.onEvent` receives each event an async generator action yields, live; the action waits for a promise it returns. Events are never printed.
+- `options.provide` replaces the app's same-name Contexts for this invocation, with the same flag-matching check as `run()`.
+
+Ctrl-C (`SIGINT`) and `SIGTERM` abort the invocation's `signal` with an `AbortError` (`cause: "SIGINT"` or `"SIGTERM"`). Once `postRun` hooks and Context cleanup finish, `execute()` resolves to `130` (`SIGINT`) or `143` (`SIGTERM`), and Core re-raises the signal on exit (unless on Windows, with `options.io`, or when another signal listener is installed). A second signal after the initial burst forces immediate exit unless another listener owns the signal. See [cancellation](/docs/api/errors#cancellation).
 
 ### Invocation order
 
-`.execute()` and `.run()` follow the same sequence. Routing or parse failures skip steps 4 through 10.
+`execute(app)` and `run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure, after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
 
-1. Prepare the command tree: apply Extensions, recipes, flags, and sections.
-2. Route the command path.
+1. Prepare the application: apply Extensions, flags, and sections, deferring pending commands until needed.
+2. Route the command path, materializing pending commands as needed.
 3. Parse argv (`execute()`) or bind structured input (`run()`).
-4. Run Extension `preRun` hooks in registration order; `ctx.handled()` ends the invocation with a `handled` outcome.
-5. Check required values and positional structure.
-6. Apply Standard Schemas and aggregate their issues.
-7. Construct Contexts as they are first pulled.
-8. Run the Command Action.
-9. Run Extension `postRun` hooks in reverse registration order with the outcome.
-10. Run deferred cleanup and dispose Contexts in reverse registration order.
+4. Run Extension `setup` hooks in registration order, then choose the [renderer](/docs/guide/extensions#renderers) for action and Context output.
+5. If the user passed a flag with an Extension handler, run the selected handler (eager handlers first, then the flag given first) and end the invocation with a `handled` outcome. Otherwise, if the routed command has no Command Action: with a `noAction` hook or subcommands, run steps 7 and 8 (skipped for a command with subcommands when `execute()` got nothing after its path), then run `noAction` and end as `handled`, or fail with `Missing command. Available: …` (`VALIDATION`) when there is no `noAction` hook. An actionless leaf command without `noAction` skips step 6, runs steps 7 and 8, validates `undefined` against [`.result()`](#resultschema) (if any), and completes with `{ status: "completed", result }`.
+6. Run Extension `defaults` hooks in registration order and bind the values they supply that the run left out, then `preRun` hooks in registration order, then the functions `preRun` hooks returned. They run only before a Command Action.
+7. Check required values and positional structure.
+8. Apply Standard Schemas and aggregate their issues.
+9. Construct Contexts as they are first pulled.
+10. Run the Command Action, validate its result with the [`.result()`](#resultschema) schema, if it has one that validates, and offer it to [`onResult` hooks](/docs/guide/extensions#handle-command-results) in registration order until one returns a decision. Present the result with the renderer's `result`, else the command's [printer](#printprinter), else the decision's `print`, if any. An async generator action runs to its `return` first; Core calls the renderer's `stream` before its first event, then hands each event it yields to the renderer's `event` and then `options.onEvent` before it resumes.
+11. Run Extension `postRun` hooks in reverse registration order with the outcome.
+12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.
 
-A failure in steps 4 through 8 still runs steps 9 and 10.
+A failure in steps 4 through 10 still runs steps 11 and 12. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
 
 <Callout type="warn">
-  `.action()` defines behavior. `.run()` is the programmatic entry point and `.execute()` is the
+  `.action()` defines behavior. `run()` is the programmatic entry point and `execute(app)` is the
   terminal entry point. Command definitions expose neither.
 </Callout>
 
-## `resolveArtifactDir(name)`
+## `artifactPath(path)`
 
-Returns the absolute path of an Extension artifact directory or a [`crust.include`](/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) directory shipped with the running CLI.
+Returns the absolute path of a file or directory shipped with the running CLI: an Extension artifact directory, a [`crust.include`](/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) directory, or anything below one.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#artifact
 </include>
 
-`name` is one top-level directory name such as `"skills"` or `"templates"`; a path separator, `.`, `..`, or an empty string throws. The directory is not probed, so the caller reports a missing directory.
+- `path` starts with a top-level directory name and may continue below it, such as `"skills"` or `"templates/base"`. An absolute path, an empty, `.`, or `..` segment, or a segment starting with a drive such as `D:` throws.
+- Nothing is probed, so the caller reports a missing file or directory.
+- From source, it throws when no `package.json` encloses the entrypoint.
 
 Artifact paths do not depend on npm or its launcher. For [direct binary distribution](/docs/guide/build-and-distribution#custom-distribution), keep these directories next to the executable when archiving or installing it; copying only the executable leaves its data behind. Runtime packages use the different layout below.
 
-| Running as                                                                                         | Result                                                                                                                |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Compiled executable (`bun build --compile`, `deno compile`, Node.js single executable application) | `<name>` next to the executable                                                                                       |
-| Crust-built runtime package bundle (Bun, Node, or Deno)                                            | `<name>` beside the bundle's `bin/` directory: `.crust/root/<name>` in place, `<installed root>/<name>` after install |
-| Snapshot preparation inside `crust build`                                                          | `<name>` under the entry's build output directory, containing what earlier build hooks wrote                          |
-| Source (`bun run`, `node`, `deno run`, source-linked command)                                      | `.crust/root/<name>` under the nearest `package.json` above the real entrypoint: the output of the last `crust build` |
-
-<Callout type="warn">
-  `crust build` defines `process.env.CRUST_INTERNAL_BUILD` as `"1"` in the Bun and Node bundles it
-  produces. The variable is reserved: every read of it in your CLI is replaced at bundle time. Deno
-  runtime packages use a marker prepended to the bundled command instead, so they read no
-  environment variable to find their artifacts and preserve the command's `import.meta.main`
-  semantics.
-</Callout>
+| Running as                                                                                                       | Result                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Compiled executable (`bun build --compile`, Node.js single executable application)                               | `<name>` next to the executable                                                                                                  |
+| Crust-built runtime package bundle (Bun or Node)                                                                 | `<name>` beside the bundle's `bin/` directory: `.crust/root/<name>` in place, `<installed root>/<name>` after install            |
+| Source (`bun run`, `node`, source-linked command) or snapshot preparation, a path under a `crust.include` folder | `<name>` in the project: the nearest `package.json` above the real entrypoint lists the folder, so edits show up without a build |
+| Snapshot preparation inside `crust build`, any other path                                                        | `<name>` under the entry's build output directory, containing what earlier build hooks wrote                                     |
+| Source, any other path                                                                                           | `.crust/root/<name>` under the nearest `package.json` above the real entrypoint: the output of the last `crust build`            |

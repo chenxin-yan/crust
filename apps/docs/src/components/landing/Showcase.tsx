@@ -1,8 +1,12 @@
-import { type JSX, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { JSX } from "react";
 import HIGHLIGHTED from "virtual:landing-twoslash";
 
+import type home from "@/messages/en/home.json";
+
 import { Code } from "./Code";
-import { FEATURES, type Line, type Runtime, RUNTIMES } from "./content";
+import { FEATURES, RUNTIMES } from "./content";
+import type { Line, Runtime } from "./content";
 
 // oxlint-disable-next-line import/no-unassigned-import -- Vite bundles the stylesheet as a side effect of the import; there is nothing to assign.
 import "./showcase.css";
@@ -10,7 +14,7 @@ import "./showcase.css";
 const LAST = FEATURES.length - 1;
 const pad = (index: number): string => String(index + 1).padStart(2, "0");
 
-function Lines({ lines, runtime }: { lines: readonly Line[]; runtime: Runtime }) {
+function Lines({ lines, runtime }: { lines: ReadonlyArray<Line>; runtime: Runtime }) {
 	return (
 		<pre className="fn-showcase-lines">
 			{lines.map((line, index) => {
@@ -30,31 +34,37 @@ function Lines({ lines, runtime }: { lines: readonly Line[]; runtime: Runtime })
 	);
 }
 
-export default function Showcase(): JSX.Element {
+export default function Showcase({ messages }: { messages: typeof home.showcase }): JSX.Element {
 	const [active, setActive] = useState(0);
 	const [runtime, setRuntime] = useState(RUNTIMES[0]);
 	const section = useRef<HTMLElement>(null);
 	const rule = useRef<HTMLDivElement>(null);
-	const panels = useRef<(HTMLElement | null)[]>([]);
+	const panels = useRef<Array<HTMLElement | null>>([]);
 
 	useEffect(() => {
 		let frame = 0;
 		const update = () => {
 			frame = 0;
 			const host = section.current;
-			if (!host) return;
+			if (!host) {
+				return;
+			}
 			const viewport = window.innerHeight;
 			// Progress: how much of the section has scrolled past, 0 at its top, 1 when its end reaches the bottom.
 			const bounds = host.getBoundingClientRect();
 			const distance = bounds.height - viewport;
 			const progress = distance > 0 ? Math.min(1, Math.max(0, -bounds.top / distance)) : 1;
 			// The rule is vertical beside the panels and horizontal when it becomes a bar; CSS reads the variable.
-			if (rule.current) rule.current.style.setProperty("--fn-showcase-progress", String(progress));
+			if (rule.current) {
+				rule.current.style.setProperty("--fn-showcase-progress", String(progress));
+			}
 			// Active: the panel whose centre is nearest the viewport centre.
 			let nearest = 0;
 			let best = Number.POSITIVE_INFINITY;
 			panels.current.forEach((panel, index) => {
-				if (!panel) return;
+				if (!panel) {
+					return;
+				}
 				const rect = panel.getBoundingClientRect();
 				const gap = Math.abs(rect.top + rect.height / 2 - viewport / 2);
 				if (gap < best) {
@@ -65,7 +75,9 @@ export default function Showcase(): JSX.Element {
 			setActive(nearest);
 		};
 		const schedule = () => {
-			if (frame === 0) frame = requestAnimationFrame(update);
+			if (frame === 0) {
+				frame = requestAnimationFrame(update);
+			}
 		};
 		update();
 		window.addEventListener("scroll", schedule, { passive: true });
@@ -78,12 +90,13 @@ export default function Showcase(): JSX.Element {
 	}, []);
 
 	const feature = FEATURES[active];
+	const { tab, title } = messages.features[feature.key];
 
 	return (
 		<section ref={section} className="fn-showcase" aria-labelledby="fn-showcase-eyebrow">
 			{/* `.fn-eyebrow` is the landing page's section label, shared with Modules. */}
 			<p id="fn-showcase-eyebrow" className="fn-eyebrow fn-showcase-eyebrow">
-				See Crust in action
+				{messages.heading}
 			</p>
 			{/* Pinned aside: the label column stays at eye level while the panels pass. */}
 			<aside className="fn-showcase-head">
@@ -94,8 +107,8 @@ export default function Showcase(): JSX.Element {
 						{pad(active)}
 						<span className="fn-showcase-counter-total"> / {pad(LAST)}</span>
 					</span>
-					<h2 className="fn-showcase-name">{feature.tab}</h2>
-					<p className="fn-showcase-claim">{feature.title}</p>
+					<h2 className="fn-showcase-name">{tab}</h2>
+					<p className="fn-showcase-claim">{title}</p>
 				</div>
 			</aside>
 
@@ -124,20 +137,23 @@ export default function Showcase(): JSX.Element {
 								</div>
 								<div className="fn-showcase-output">
 									<div className="fn-showcase-header fn-showcase-header-end">
-										{/* Runtime picker: the `$` lines change, the output does not. */}
-										<div className="fn-showcase-runtime" role="group" aria-label="Runtime">
-											{RUNTIMES.map((option) => (
-												<button
-													key={option.key}
-													type="button"
-													className="fn-showcase-runtime-option"
-													aria-pressed={option.key === runtime.key}
-													onClick={() => setRuntime(option)}
-												>
-													{option.label}
-												</button>
-											))}
-										</div>
+										{item.output.some((line) => line.kind === "run") ? (
+											<fieldset className="fn-showcase-runtime" aria-label={messages.runtime}>
+												{RUNTIMES.map((option) => (
+													<button
+														key={option.key}
+														type="button"
+														className="fn-showcase-runtime-option"
+														aria-pressed={option.key === runtime.key}
+														onClick={() => setRuntime(option)}
+													>
+														{option.label}
+													</button>
+												))}
+											</fieldset>
+										) : (
+											<span>{messages.terminal}</span>
+										)}
 									</div>
 									<div className="fn-showcase-body">
 										<Lines lines={item.output} runtime={runtime} />

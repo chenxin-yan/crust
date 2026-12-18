@@ -1,0 +1,155 @@
+---
+title: 補完
+---
+
+`crustjs/completion` は、コマンド定義をもとに bash、zsh、fish、PowerShell 用のタブ補完スクリプトを生成します。また、引数やフラグに動的な候補値を与える `complete` キーもこのパッケージが担います。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion.ts
+</include>
+
+`completion()` は、ルートコマンド `completion <shell>` とビルドフックを追加します。生成されるスクリプトにはコマンド、フラグ、選択肢が含まれているので、シェルは CLI を実行しなくてもそれらを補完できます。ユーザーが Tab キーを押したときに CLI が実行されるのは、[`complete` 関数](#live-values)を持つ引数やフラグ、または[スクリプトに埋め込めない選択肢](#value-candidates)を持つ引数やフラグの場合に限られます。
+
+## シェルのかんたんセットアップ [#quick-shell-setup]
+
+```sh
+# Bash, in ~/.bashrc
+source <(my-cli completion bash)
+
+# Zsh, after compinit in ~/.zshrc
+source <(my-cli completion zsh)
+
+# Fish, in ~/.config/fish/config.fish
+status --is-interactive; and my-cli completion fish | source
+```
+
+```powershell
+# PowerShell, in $PROFILE
+my-cli completion powershell | Out-String | Invoke-Expression
+```
+
+ここでの `my-cli` は、インストール済みのアプリケーション実行ファイルです。source で読み込む出力は信頼できる CLI のものに限り、読み込み方法はシェルごとに 1 つにしてください。`my-cli completion --help` を実行すると、これらの行がお使いの CLI の名前入りで `Setup` セクションに表示されるため、ユーザーはドキュメントを見なくても確認できます。このセクションは [`literal`](/ja/docs/api/types#commandsectioninput) なので、man ページや生成された skills にも、これらの行が記述どおりに表示されます。
+
+新しいシェルは、起動時にインストール済みの CLI から補完を生成します。CLI を更新したら、新しいシェルを開いて定義を最新の状態にしてください。
+
+## 動的な値 [#live-values]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion-complete.ts
+</include>
+
+```sh
+$ my-cli checkout re<Tab>
+$ my-cli checkout release
+```
+
+引数、または値を受け取る フラグ に `complete: (typed) => string[] | Promise<string[]>` を指定すると、ユーザーが Tab を押したときの候補を返せます。この関数は補完中の単語 (空の場合もあります) を受け取り、シェルはその単語で始まる値だけを残します。返された値は、定義の `choices` やファイル補完の代わりに使われます。
+
+- 生成されたスクリプトは `my-cli __complete` を実行します。これは `completion()` が追加する非表示のコマンドで、関数を呼び出して値を1行に1つずつ出力します。改行やタブを含む値は除外されます。
+- 別の拡張機能がすべてのコマンドに追加する必須の フラグ は `__complete` にも適用されるため、その フラグ が指定されるまで補完候補は表示されません。シェルが値を渡せるように、そのような フラグ には [`env`](/ja/docs/guide/arguments-and-flags#environment-variables) を設定してください。
+- Bash、zsh、PowerShell では、挿入される値はシェル用にクォートされます。bash は入力された単語をそのまま渡し、zsh はクォートを外して渡します。
+- stderr へのエラーや出力はターミナルに表示されません。関数が失敗した場合、候補は表示されません。
+- このキーは `crustjs/completion` をインポートしているプロジェクトのすべてのファイルで、引数と値を受け取る フラグ にのみ存在します。`boolean` と `count` の フラグ、および `exclusive` グループ自体に `complete` を指定すると、コンパイル時と定義チェック時に `invalid-owned-key` で拒否されます。一方、exclusive グループのメンバーのうち値を受け取るものには指定できます。`.extend()` に `completion()` がない場合、`complete` キーはソースから実行しても `crust build` でも `DEFINITION` エラー (`unowned-key`) になります。[定義キーを所有する](/ja/docs/guide/extensions#own-a-definition-key)を参照してください。
+- `complete` によって値の解析方法が変わることはありません。ユーザーが入力した内容は、引き続きコマンド側で検証されます。
+
+## API [#api]
+
+```ts
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/completion/index.ts"
+  name="CompletionOptions"
+/>
+
+レンダラーはルートの Command Snapshot と、省略可能な `{ version }` オーバーライドを受け取り、スクリプトのテキストを返します。動的な値を含むスクリプトや、スクリプト内に保持できない選択肢を含むスクリプトはアプリの `__complete` コマンドを呼び出すため、`completion()` がインストールされたアプリでのみ動作します。
+
+- **バージョンは必須です。** スクリプトには、`version` オプションまたはルートのメタデータから取得したバージョンが埋め込まれます。文字列の `version` オプションがない場合、ルートが [`version()`](/ja/docs/modules/extensions/version) などで `version` を宣言していない限り、`.extend(completion())` は型エラーになります。どちらも指定していない型なしの呼び出し元では、スクリプトのレンダリング時に `DEFINITION` エラーが発生します。
+- **`<shell>`** には `bash`、`zsh`、`fish`、`powershell` のいずれかを指定できます。それ以外の値は無効な値としてエラーになります。
+- **`commandName`** は、追加されるコマンドの名前と、スクリプトヘッダー内の再生成ヒントに表示される名前を変更します。スタンドアロンのレンダラーでは常に `completion` という名前になります。`run()` でコマンドパスとフラグの型チェックが引き続き行われるよう、文字列リテラルを渡してください。`string` 型の `commandName` を指定すると、コマンドツリーは型チェックされません。
+- **実行ファイル名。** すべてのスクリプトはルートコマンド名を補完対象とします。[`crust build` では、この名前がインストールされるコマンドと一致している必要がある](/ja/docs/modules/crust#commands-and-entries-bin)ため、そこに記載されたコマンド名のルールに従ってください。
+
+## 値の候補 [#value-candidates]
+
+```ts
+command.flags({
+  target: {
+    type: "string",
+    choices: ["browser", "bun", "node"],
+  },
+});
+// my-cli build --target <Tab> offers browser, bun, and node
+```
+
+文字列の `choices` と文字列の `enum` スキーマは候補になります。単純な選択肢はスクリプトに直接書き込まれます。スペースや特殊文字を含む選択肢 (`"free tier"` など) は、[`complete`](#live-values) 関数と同じように CLI を通じて動的に補完され、シェルに合わせてクォートされます。`path` と制約のない `string` の値は、対応している環境ではファイル補完を使いますが、`url` と `json` の値は使いません。PowerShell では、候補のない値であればどこでもファイル名が提示されます。
+
+ブール値と `count` のフラグは値を取りません。非表示のフラグ、非表示のコマンド、およびそれらの子孫は除外されます。
+
+短縮形には、ripgrep の `-.` のように Core が受け付ける任意の文字を使えます。各スクリプトは、それぞれのシェルに合わせてクォートします。Bash と Fish は、まとめて指定された短縮形の末尾にある、値を取る短縮形を認識します。たとえば `-qo out` で `-q` がスイッチ、`-o` が値を取る場合、`out` はサブコマンドではなく `-o` の値として扱われます。
+
+`--` の後ではフラグやサブコマンドは提示されず、後続の語は Core の解析と同様に引数スロットを順に埋めていきます。[`variadic: "afterDoubleDash"`](/ja/docs/guide/arguments-and-flags#only-after---) 引数の値は `--` の後でのみ、それ以外の引数の値は `--` の前でのみ提示されます。[`variadic: "passthrough"`](/ja/docs/guide/arguments-and-flags#from-the-first-positional) 引数を持つコマンドでは、最初の位置引数の後にフラグは提示されません。Zsh は、サブコマンドを持たないコマンドに対してのみ引数を補完します。
+
+Bash は、`node:22` のように値に `=` や `:` が含まれている場合、その後ろの部分も補完します。
+
+## パッケージマネージャーと高度なセットアップ [#package-manager-and-advanced-setup]
+
+```sh
+$ my-cli completion bash --output-dir completions/
+$ ls -1 completions
+_my-cli
+my-cli
+my-cli.fish
+my-cli.ps1
+```
+
+`--output-dir` を指定した場合も、必須の `<shell>` は有効な呼び出しを選択するために使われますが、コマンドは4つのファイルすべてを書き出します。ディレクトリは [`path`](/ja/docs/guide/values-and-validation) 値で、作業ディレクトリからの相対パスとして解釈され、`~` は展開されます。そのディレクトリ内の無関係なファイルはそのまま残り、生成される各ファイルは新しいファイルとして置き換えられます。そのため、同名の既存のリンクがある場合は、リンク先に書き込まれるのではなく、リンク自体が置き換えられます。置き換えられたファイルのパーミッションは維持されます。
+
+`--output-dir` を指定しない場合、コマンドは出力したスクリプトを戻り値としても返します。そのため [`--json`](/ja/docs/modules/extensions/json) を使うと、stdout が空になる代わりに、スクリプトが1つの JSON 文字列として出力されます。`--output-dir` を指定した場合は何も返しません。
+
+### ビルド成果物 [#build-artifacts]
+
+```text
+.crust/artifacts/completions/my-cli
+.crust/artifacts/completions/_my-cli
+.crust/artifacts/completions/my-cli.fish
+.crust/artifacts/completions/my-cli.ps1
+```
+
+ビルドフックはこれら4つのファイルを生成します。バンドラープラグインを使用しない検証済みの Bun ランタイムパッケージでは、`completion <shell>` は同梱のスクリプトを読み込み、`--output-dir` は4つすべてをコピーします。スクリプトが見つからない場合は再生成されます。その他のターゲットや別個のアプリでは、その場で生成されます。Node やプラグインでは、Bun のスナップショットとは異なるコマンド定義が解決される可能性があるためです。最初に `execute()` に渡すアプリとその定義は、ビルドから起動まで変更しないでください。実行時にそのアプリを選択する場合は、`--no-validate` を使用してその場で生成してください (この場合、定義のチェックとビルドフックもスキップされます) 。非表示の `__complete` コマンドは、常に呼び出し時点の動的な値をその場で解決します。
+
+### 保存済みファイルと自動読み込み [#saved-files-and-autoload]
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+my-cli completion bash > "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/my-cli"
+```
+
+ファイルに保存しておけば、シェルの起動時にジェネレーターを実行する必要がなくなります。Bash 用ファイルを自動読み込みするには、[bash-completion がインストールされ、初期化されている](https://github.com/scop/bash-completion#installation)必要があります。
+
+Zsh の場合は、`$fpath` に含まれるディレクトリにファイルを `_my-cli` という名前で保存してください。[補完システム](https://zsh.sourceforge.io/Doc/Release/Completion-System.html)の `compinit` によって自動で読み込まれます。
+
+```sh
+mkdir -p ~/.zsh/completions
+my-cli completion zsh > ~/.zsh/completions/_my-cli
+# in ~/.zshrc, before compinit or framework initialization:
+fpath=(~/.zsh/completions $fpath)
+```
+
+保存したファイルを `compinit` の後で source しても動作します。
+
+PowerShell には autoload ディレクトリがないため、保存した `my-cli.ps1` を `$PROFILE` からドットソースしてください。CLI を変更した後は、保存したファイルを再生成するか置き換えてください。

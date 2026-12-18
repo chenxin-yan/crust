@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/store",
-	"version": "0.4.4",
+	"version": "0.8.1",
 	"description": "Typed JSON persistence for CLI config, data, state, and cache files",
 	"type": "module",
 	"sideEffects": false,
@@ -28,12 +28,17 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
+		},
+		"./file": {
+			"types": "./dist/file.d.ts",
+			"import": "./dist/file.js"
 		}
 	},
 	"publishConfig": {
@@ -51,12 +56,11 @@
 		"@crustjs/utils": "workspace:^"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
-		"zod": "^4.6.5",
+		"zod": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"typescript": "^7.0.0"
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -65,7 +69,6 @@
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

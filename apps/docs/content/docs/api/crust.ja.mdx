@@ -1,0 +1,447 @@
+---
+title: "Crust"
+description: イミュータブルなコマンドビルダー、再利用可能な定義、およびその実行。
+---
+
+`Crust` はアプリケーションを定義します。ビルダーメソッドはいずれも新しい定義を返し、元の定義は変更されません。ターミナルで実行するには `execute`、コマンドをプログラムから呼び出すには `run`、コマンドツリーを調べるには `snapshot` を `crustjs` からインポートしてください。
+
+厳密なオーバーロードとジェネリック制約については [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts) を参照してください。このページでは動作について説明します。推論される型の構造は、エディタ上でホバーして確認できます。
+
+## 再利用可能なコマンド定義 [#reusable-command-definitions]
+
+### `defineCommand(name, config?, recipe)` [#definecommandname-config-recipe]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#define
+</include>
+
+`defineCommand()` は、名前、静的な設定、レシピからなる凍結された `CommandDefinition` を返します。[`.add()`](#adddefinitions) でアプリケーションに登録してください。
+
+- レシピには `CommandDefinitionBuilder` が渡されます。これは `Crust` の設定専用版です。
+- 型を参照せずに定義を保持したり受け渡したりするには、`AnyCommandDefinition` を使います。名前、エイリアス、入力、Context の依存関係にかかわらず、すべての定義をこの型に代入できます。
+- `defineCommand()` も `.add()` もレシピを実行しません。追加された各定義は、呼び出し、スナップショット、ドキュメント生成のいずれかで初めて使われたときに、それぞれ独立して具体化されます。
+- ヘルプやタイプミスの候補提示が読み取るのは設定のみで、レシピは読み取りません。
+- 具体化に成功した結果はキャッシュされます。例外を投げたレシピは、以降の試行で再実行される場合があります。レシピの副作用には依存しないでください。
+- `.use(logging)` は Context ファクトリへの要求を宣言し、`.provide(logging())` はインスタンスを提供します。再利用可能な定義の `ctx` が保持するのは、[`.use()`](#usefactories) で宣言した Context または自身が提供する Context であり、それらのセットアップで使われる Context は含まれません。
+- 定義が要求する Context は、`.use()` で宣言したものに加え、`.add()` や `.command()` で追加したコマンドが要求するもののうち、自身では提供していないものです。TypeScript は定義が追加される箇所で要求をチェックし、どこからも提供されていない要求はルートが報告します。実行時には、レシピが具体化される際に、追加された箇所のプロバイダーに対してチェックされます。
+- `definition.as(name)` は同じ定義を別の名前で返すため、1 つの定義を 2 回追加できます。ただし、エイリアスは元の定義を指すものなので、コピーにはエイリアスがありません。
+
+<auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
+
+アプリケーションの `version` は、ルートの `Crust` コンストラクターでのみ指定します。
+
+### コマンド名 [#command-names]
+
+子コマンド名 (`defineCommand()`、`.command()`、`.as()` で指定したもの) と各エイリアスは、それぞれ 1 つの argv トークンとして照合されます。
+
+| ルール                             | 名前が違反した場合 | エイリアスが違反した場合 |
+| ---------------------------------- | ------------------ | ------------------------ |
+| 空でないこと                       | `empty-name`       | `invalid-alias`          |
+| 空白を含まず、`-` で始まらないこと | `invalid-name`     | `invalid-alias`          |
+| `__proto__` でないこと             | `reserved-name`    |                          |
+| エイリアスがコマンド名と異なること |                    | `alias-collision`        |
+
+右の 2 列は、`DEFINITION` エラーの理由を示します。
+
+- `defineCommand()`、`.command()`、`.as()` は、実行時にすべての名前とエイリアスをチェックします。これらは[定義チェック](#definition-checks)であり、ソースから実行したときと `crust build` の実行時に行われます。TypeScript の型チェックやビルド済みの CLI では行われません。
+- `new Crust()` に渡すルート名は argv トークンにならないため、適用されるのは空でないことと `__proto__` でないことのルールのみです。
+
+## コンストラクター [#constructor]
+
+```ts
+new Crust(name, meta?)
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
+
+メタデータは、インストール済みの Extension が[必須としている](/ja/docs/guide/extensions#required-root-metadata)場合を除き、省略できます。この要件は `.extend()` がコンパイル時にチェックします。TypeScript はそれ以外のルートキーを受け付けませんが、パッケージが [`CommandExtras`](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加するキーは例外です。たとえば [`mcp`](/ja/docs/modules/mcp#the-mcp-key) は、他のすべてのコマンドと同じくルートでも指定できます。`version` はルートのスナップショットで公開されます。エイリアス、`hidden`、`deprecated` はサブコマンドにのみ適用されるため、ルートのメタデータには含まれません。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#root
+</include>
+
+## チェーン呼び出しのセマンティクス [#chaining-semantics]
+
+`.flags()` はフラグ名をキーとするレコードを1つ受け取ります。`.args()`、`.provide()`、`.add()`、`.extend()` は可変長引数を取ります。いずれも動的なコレクションを渡すことができ、複数回呼び出すと値が蓄積されていきます。
+
+### 定義のチェック [#definition-checks]
+
+TypeScript は推論できる範囲をチェックし、Core は組み立て後の定義をチェックします。
+
+- **TypeScript** は型と構造をチェックします。対象は、未知のキー、リテラルの `default`/`choices`、引数の順序と `variadic` の配置、スキーマの入力型、同期的な `parse`、Context の依存関係、必須のルートメタデータ、`env` バインディング、`multiple` と併用する `delimiter`、セクションのオーディエンススコープです。[`crust build`](/ja/docs/guide/build-and-distribution#build) は最初に `tsc --noEmit` を実行します。TypeScript をすり抜けた未知のキーは、実行時に `unowned-key` として検出されます。
+- **Core** は名前、表記、衝突(フラグ、エイリアス、兄弟コマンド/Extension コマンド、セクション、重複した `renderer`/`noAction`)、同名の Context フラグの不一致、祖先コマンドとサブコマンド間でのフラグ値の形状の不一致、所有者のない定義キーをチェックし、問題があれば [`DEFINITION`](/ja/docs/api/errors) エラーをスローします。
+- 実行時の定義チェックは、ソースから実行したとき(`bun`、`node`、テスト)と [`crust build`](/ja/docs/modules/crust) の検証時(`--no-validate` でスキップ可能)に行われ、ビルド成果物には含まれません。別のバンドラーで CLI をバンドルする場合も、`crust build` と同じようにバンドラーで `__CRUST_BUILT__` を `true` と定義すれば、これらのチェックは除外されます(`bun build` では `--define __CRUST_BUILT__=true`、esbuild では `--define:__CRUST_BUILT__=true`)。環境変数でチェックを無効にすることはできません。定義はどの環境でも静的に保ち、実行時に導出する名前やフラグはご自身で検証してください。
+
+| チェック                                                                                                          | タイミング                                     |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| ビルダーへの直接の入力、兄弟の名前とエイリアス、重複した Extension id                                             | ビルダー呼び出し時                             |
+| レシピの検証、継承されたフラグの衝突、再利用されたフラグ表記、追加された定義の Context 要求、所有者のない定義キー | コマンドの初回使用時                           |
+| Extension のフラグとコマンドの衝突、Extension の `.use()` または `.provide()` に必要な Context の欠落             | アプリの準備時(初回実行、`snapshot()`、`at()`) |
+
+Command Action を実行せずにツリー全体を検証するには、`await snapshot(app)` を使用します。
+
+呼び出しのたびに新しい型のビルダーが返されるため、動的なリストはループ内で変数に再代入せず、1 回の呼び出しでまとめて登録してください。
+
+```ts
+const names = ["build", "deploy"];
+const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+```
+
+`.flags()`、`.args()`、`.add()`、`.command()`、[`run()`](#runapp-path-input-options)、[`at()`](#atapp-path) は、型引数をビルダーから推論します。`.add<readonly [typeof deploy]>(deploy)` や `run<["deploy"]>(app, …)` のように型引数を明示的に渡すと、コンパイルエラー (`FIX_EXPLICIT_TYPE_ARGUMENTS`) になります。パスの結果型を型名で表したい場合は、`Awaited<ReturnType<typeof run<["deploy"]>>>` ではなく `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` と記述してください ([型付き呼び出しの型](/ja/docs/api/types#typed-invocation)を参照) 。
+
+### 条件付きチェーン [#conditional-chains]
+
+各呼び出しは、それまでに追加された内容を型に記録したビルダーを返します。そのため、条件分岐によってビルダー型のユニオンが生じることがあり、次の呼び出しではそこから型を推論できません。Crust は型を暗黙のうちに失うのではなく、こうした呼び出しをエラーとして拒否します。
+
+```ts
+// Compile error: inputs cannot be inferred from this builder union.
+(prod ? c.provide(db()) : c).provide(cache());
+```
+
+コマンドの構造は静的なままにし、条件は Context の値に含めましょう：
+
+```ts
+const db = defineContext("db").setup(() => (prod ? connect() : null));
+c.provide(db(), cache()); // db resolves to Connection | null
+```
+
+形が実際に異なる場合は、各分岐でチェーン全体を記述します：
+
+```ts
+prod ? c.provide(db(), cache()) : c.provide(cache());
+```
+
+## `.args(...defs)` [#argsdefs]
+
+位置引数を呼び出し順に定義します。定義は `defineArg(name, def)` またはインラインリテラルで指定します。詳しくは [`ArgDef`](/ja/docs/api/types#argdef) を参照してください。
+
+```ts
+const copy = new Crust("copy").args(
+  { name: "source", type: "path", required: true },
+  { name: "destinations", type: "path", variadic: true },
+);
+```
+
+TypeScript は、すべての呼び出しにわたって、名前が一意であること、カスタムの `parse` 関数が同期関数であること、そして引数が[順序のルール](/ja/docs/api/types#argdef)に従っていることをチェックします。スキーマを使う引数は[生の入力](/ja/docs/guide/values-and-validation#what-the-schema-receives)を受け取ります。型変換、デフォルト値、必須かどうか、検証はスキーマ側が担うため、`type`、`default`、`required`、`choices`、`parse` を併せて指定することはできません。
+
+## `.flags(flags)` [#flagsflags]
+
+このコマンド固有のフラグを 1 つのレコードでまとめて定義します。各キーは `--` プレフィックスを除いたフラグ名、各値はそのフラグの [`FlagDef`](/ja/docs/api/types#flagdef) です。値はインラインで記述するか、[`defineFlag(def)`](/ja/docs/api/types#defineflag-and-definearg) で作成します。識別子として使えない名前は引用符で囲み、読み取るときも同じように記述します (例: `flags["dry-run"]`) 。
+
+```ts
+const serve = new Crust("serve").flags({
+  verbose: { type: "boolean", short: "v" },
+  port: { type: "number", default: 3000 },
+  include: { type: "string", multiple: true },
+  "dry-run": { type: "boolean" },
+});
+```
+
+`.flags()` は 1 回の呼び出しにつきレコードを 1 つだけ受け取ります。フラグを追加するには、もう一度呼び出してください。
+
+- フラグとして扱われるのは、自身が持つ列挙可能な文字列キーだけです。TypeScript はシンボルキーとクォートなしの数値キーを拒否するため、`1.5` ではなく `"1.5"` と書いてください。整数のような名前 (`"0"`、または `"2"` のように先頭がゼロでない数字列) は長さに関係なく拒否されます。JavaScript は配列インデックス形式のキーを先に列挙するため、ヘルプの順序が入れ替わってしまうからです。プロトタイプが `Object.prototype` でも `null` でもないレコード (たとえばリテラルの `__proto__` キーを書いたもの) を渡すと、`DEFINITION` エラーがスローされます。
+- スプレッドの後に書いたキー (`{ ...shared, out }`) は、スプレッド側の同名フラグを警告なしに上書きします。共有のフラグセットは専用の `.flags()` 呼び出しで追加してください。呼び出しをまたいだ衝突はチェックされます。
+- 長い名前、エイリアス、`short` の表記は、そのコマンドから見える他のフラグと衝突してはいけません。[排他グループ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)のキーとそのメンバーの表記も対象になります。
+- 名前、エイリアス、`short` はダッシュなしで書きます。いずれも空でなく、空白を含まず、`-` で始まらないようにしてください。また、名前とエイリアスには `=` を含められません。`--name=value` はそこで分割されるためです。この規則に反する表記は `DEFINITION` エラーをスローします。`reason` は、空の表記なら `reason: "empty-spelling"`、それ以外なら `"invalid-spelling"` です。
+- 1 文字の名前とエイリアスは、ダッシュ 1 つでも 2 つでも受け付けます。たとえば `aliases: ["P"]` なら `-P` と `--P` の両方が使えます。生成されるドキュメントには両方が記載されます。
+- `default: true` または `negatable: true` を指定したブール型フラグは、名前とすべての長いエイリアスについて `--no-<spelling>` を受け付けます。それ以外のフラグでは `PARSE` エラーになります。生成されるドキュメントに否定形が記載されるのは `default: true` の場合だけです。`no-` で始まる名前とエイリアスは予約されています。
+- スキーマを使うフラグでも、値トークンが続くかどうかを示すために `type: "string" | "boolean"` を指定します。スキーマには生の値が渡され、省略時は `undefined` が渡されます。`type: "json"` の場合は、トークンがまず JSON として解析され、解析後の値がスキーマに渡されます。
+- ここで宣言したフラグはサブコマンドには引き継がれません。子孫コマンドとフラグを共有するには、フラグを [Context](/ja/docs/guide/contexts) に渡し、それを `.provide()` してください。
+
+## `.use(...factories)` [#usefactories]
+
+レシピ専用です。再利用可能な定義が利用する Context ファクトリを、インスタンスを提供せずに宣言します。
+
+- ファクトリを少なくとも 1 つ指定する必要があります。複数回呼び出した場合は累積されます。
+- `ctx` には名前を指定した Context が入ります。それらのセットアップが使用する Context を読み取りたい場合は、その Context も名前で指定してください。指定した Context は要求されます。
+- 要求とその推移的な依存関係は、`.add()` の時点ではなく、定義が具体化される時点でチェックされます。
+- コマンドは、これらの Context が所有するフラグに加え、そのセットアップが使用する Context のフラグも推移的に解析します。呼び出し後に追加されたインラインの `.command()` の子も同様です。ビルダーのフラグ型にもこれらが含まれます。
+- その名前で解決された Context が同名の別のファクトリに由来する場合、そのプロバイダーは宣言されたフラグを過不足なく所有している必要があります。つまり、名前が同じで定義も等しく、`parse` 関数やスキーマは同一のオブジェクトでなければなりません。また、そのセットアップが使用する Context が所有できるのは、コマンドが解析するフラグのみです。これらを満たさない場合、準備時に `DEFINITION` (`context-flags-not-parsed`) がスローされます。宣言する Context を変更するか、同じファクトリを提供してください。
+- `.of()` のダブルは、元のファクトリと同じフラグを解析します。コマンドは使用する Context を `.provide()` することもでき、その場合は両者がフラグを共有します。[Context が所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
+
+Extension または Extension ファクトリもファクトリリストとして扱われます。`.use(time)` は `time()` が提供するすべての Context を同じコンパイル時チェック付きで宣言し、それらのフラグを解析します。
+
+- アプリはその Extension を拡張している必要があります (id で照合) 。拡張していない場合、準備時に `DEFINITION` (`missing-extension`) がスローされます。
+- 定義が具体化される際、Extension の値が提供する Context も提供済みかどうかチェックされます (`.of()` の値は依存関係を要求しません) 。ファクトリが提供する Context は呼び出しごとにしか確定しないため、チェックされるのは id のみです。
+
+[コマンドから Extension の Context を使用する](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command)を参照してください。
+
+## `.provide(...instances)` [#provideinstances]
+
+`defineContext()` ファクトリを呼び出して作成した Context インスタンスをアタッチします。Context は、このコマンドと、この呼び出しの**後に**追加された子孫コマンドで利用できます。Context は `ctx` プロパティが初めて読み取られた時点で遅延構築されます。
+
+```ts
+const database = defineContext("database").setup((_input, options: { url: string }) => ({
+  url: options.url,
+  async [Symbol.asyncDispose]() {},
+}));
+
+const app = new Crust("my-cli")
+  .provide(database({ url: "postgres://localhost/app" }))
+  .action(async ({ ctx }) => (await ctx.database).url);
+```
+
+- Context の `.flags()` で宣言したフラグは、このコマンドと、その後に追加されるインラインの `.command()` 子コマンドにインストールされます。ビルダーのフラグ型にもこれらのフラグが含まれます。再利用可能な定義がこれらのフラグを解析するのは、[`.use()`](#usefactories) でその Context を宣言している場合に限られます。それ以外のコマンドでは、未知のフラグとして拒否されます。詳しくは[Context が所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
+- Context の `.sections()` は提供元のコマンドのみを対象とし、そのコマンド自身のセクションの後に記述されます。タイトルが重複している場合は、`.provide()` の時点ではなく準備段階で `DEFINITION` (`duplicate-section`) がスローされます。詳しくは[Context が所有するドキュメント](/ja/docs/guide/contexts#documentation-owned-by-a-context)を参照してください。
+- 1 回の呼び出しの中では依存関係を任意の順序で記述できますが、複数の呼び出しにまたがる場合は、プロバイダーをそのコンシューマーより前に記述する必要があります。
+- 名前と依存関係は TypeScript で、所有フラグの衝突は[定義チェック](#definition-checks)で検査されます。実行時の構成チェックでは、宣言されたプロバイダーが不足している場合、セットアップを実行せずに `DEFINITION` エラーとして拒否されます。Context を取得する際にも、プロバイダーの不足、依存関係の循環、ライフサイクルの誤用がチェックされます。
+- コマンドは継承した Context をシャドウできます。`.action()` の後でローカルに置き換える場合、その値はアクションが受け取った値の型を満たす必要があります。
+
+### Contextのライフサイクル [#context-lifecycle]
+
+- setup の `defer(cleanup)` で登録したクリーンアップ処理と、`Symbol.dispose` または `Symbol.asyncDispose` を実装した戻り値は、`postRun` フックの後に、登録とは逆の順序で実行されます。アクションが例外をスローした場合も同様です。
+- 後続の setup が失敗してもリソースが確実に解放されるよう、各リソースを取得したらすぐに `defer` を呼び出してください。setup の完了後に `defer` を呼び出すと、`DEFINITION` エラーがスローされます。
+- 戻り値の disposable は自動的に破棄されます。`defer` や `await using`、あるいはアクション内で重ねて閉じたりせず、呼び出しの終了後も保持しないでください。
+- `factory.of(value)` で渡した値は、その値を取得する呼び出しのたびに破棄されます。繰り返し呼び出す場合は、ディスポーザーを持たないフェイクを使用してください。
+- 依存関係は setup 中に await し、それを必要とする `defer` コールバックはその後に登録してください。こうすることで、コールバックの実行時にも依存関係が有効なまま保たれます。
+- setup は呼び出しの `signal` を受け取ります。`fetch(url, { signal })` のようなキャンセル可能な初期化処理にはこれを渡してください。ただし、必ず完了させる必要があるクリーンアップ処理には使い回さないでください。
+
+具体的な例については [Contexts](/ja/docs/guide/contexts) を参照してください。
+
+## `.extend(...extensions)` [#extendextensions]
+
+ルートでのみ使用できます。アプリケーション全体で使う[Extension](/ja/docs/guide/extensions)を、指定した順番で登録します。Extensionは `defineExtension()` で作成したものを渡してください。
+
+```ts
+import { help, version } from "crustjs/extensions";
+
+const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
+```
+
+- 各 Extension の id は、1 回の呼び出しでも複数回の呼び出しにまたがる場合でも、アプリごとに 1 回だけ登録してください。TypeScript は、既知のリテラル id の重複を拒否します。条件付きのタプルスプレッドの後では、成功しうるすべての分岐に共通する id を追跡します。[定義チェック](#definition-checks)の一環として、`.extend()` は重複を検出すると `DEFINITION` エラー (`duplicate-id`) をスローします。これは動的なリストでも同様です。
+- Extension は `.action()` より前に登録してください。そうすることで、アクションがそのフラグの型を認識できます。コントリビューションはアプリの準備時に適用されるため、フラグやコマンドの衝突、Context の不足はその時点で検出されます。
+- 実行時にのみ名前が決まるコマンドは、型付きの `run()` 呼び出しでは結果が `unknown` になります。これらを追加しても、それ以前に登録されたコマンドの結果の型は変わりません。
+- Extension は、`.extend()` の前後どちらで追加されたコマンドかにかかわらず、すべてのコマンドに適用されます。Extension のコマンドは、追加された定義と同様に、初回使用時に構築されます。
+- Extension が提供する Context は、すべてのコマンドで利用できます。ルートの `.provide()` と、Extension が提供する同名の Context とでは、型推論のとおり後から呼び出したほうが優先されます。コマンド自身の `.provide()` は常に優先されます。
+- それらの Context が所有するフラグは、ルート、そのインラインの `.command()` の子、およびその Context または Extension を `.use()` するコマンドによって、コマンド自身のフラグより先に解析されます。Extension のフックが `.use()` する Context のフラグは、すべてのコマンドで解析されます。
+- Extension の `.flags()` は、フラグをルートにのみ登録します。Extension の `.globalFlags()` は、ルートを含むすべてのコマンドにフラグを登録します。コマンドはグローバルフラグをオーバーライドできません。
+
+## `.result(schema)` [#resultschema]
+
+[Standard Schema](https://standardschema.dev) でコマンドの結果を宣言します。宣言するだけで、結果は出力されません。結果を表示するには [`.print()`](#printprinter) を使用してください。
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), name: z.string() }))
+  .action(() => ({ id: 1, name: "ada" }));
+```
+
+- `.action()` より前に呼び出した場合、TypeScript はアクションの戻り値として、スキーマの入力型またはその promise を要求します。async generator のアクションでは、それを `return` する必要があります。`.action()` より後に呼び出した場合、TypeScript はアクションの推論された戻り値の型(awaited)をスキーマの入力型と照合します。
+- アクションが解決されると、Crust はその結果を検証します。スキーマの出力型(awaited)が `result` となり、`run()` で型付けされます。
+- 結果が検証に失敗すると、呼び出しは [`OUTPUT`](/ja/docs/api/errors#outputerrordetails) エラーで失敗し、`execute()` では終了コード `1` になります。
+- アクションもサブコマンドも持たないコマンドでは、スキーマに `undefined` が渡され、その出力が結果になります。`handled` の呼び出し(フラグハンドラーまたは `noAction` が処理を引き継いだ場合)には、検証対象の結果がありません。
+- 後から `.result()` を呼び出すと、スキーマが置き換えられます。`.result()` を指定しない場合、結果は検証されません。
+- [Standard Typed](https://standardschema.dev) の宣言(`validate` メソッドを持たないもの。[`declareResult<T>()`](#declareresulttjsonschema) で作成されるものなど)は、アクションの戻り値の型をコンパイル時にチェックするだけで、実行時の検証や変換は行いません。入力型と出力型は一致している必要があり、アクションを持たないコマンドでは `result` の型は `unknown` になります。宣言は、引数やフラグの `schema` には使用できません。
+- コマンドの [`CommandSnapshot`](/ja/docs/api/types#commandsnapshot) では `output: true` となり、スキーマが出力の JSON Schema を生成できる場合は、それが `outputSchema` に格納されます([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照)。
+
+### `declareResult<T>(jsonSchema?)` [#declareresulttjsonschema]
+
+`.result()` 用の宣言を作成します。結果の型は `T` となり、アクションが完了時に返す値とこの型が一致するかを TypeScript がチェックします。実行時の検証は一切行われません。draft 2020-12 の JSON Schema を渡すと、コマンドはそれを出力スキーマとして公開します。
+
+```ts
+interface Report {
+  total: number;
+}
+
+const report = new Crust("report")
+  .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
+  .action(() => ({ total: 3 }));
+```
+
+## `.action(action)` [#actionaction]
+
+Command Actionを定義します。actionは検証の後に実行されますが、Extensionのフラグハンドラーが処理を引き継いだ場合は実行されません ([呼び出し順序](#invocation-order)を参照) 。actionの戻り値をawaitした値が、型付きの`run()`呼び出しの`result`になります。ただし、[`.result()`](#resultschema)で宣言されている場合はそちらが優先されます。後から`.action()`を呼び出すと、actionとその結果の型の両方が置き換わります。
+
+`async function*`のactionは[イベントをストリーミング](/ja/docs/guide/commands#stream-events)します。yieldされた各値は、選択された[レンダラーの`event`](/ja/docs/api/types#renderer)と呼び出し元の`onEvent`オプションにリアルタイムで渡されると同時に、`run()`と`runCommand()`によって実行結果の`events`に収集されます。ジェネレーターが`return`した値が結果になります。Crustがイベントを出力することはありません。Promiseを返すactionはストリーミングを行いません。たとえば`async () => watch()`の場合、ジェネレーターそのものが結果となり、中身が消費されることはありません。ジェネレーターを転送するには`return yield* watch();`と記述してください。
+
+```ts
+const greet = new Crust("greet")
+  .args({ name: "name", type: "string", required: true })
+  .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
+```
+
+actionは、型付けされた `args` と `flags`、遅延評価される `ctx` バッグ、キャンセル用の `signal`、解決済みの `command` と `rootCommand` のスナップショット、`stdin`、そして `stdout` / `stderr` を受け取ります。actionは `stdout` / `stderr` を使って出力します。`stdout(text)` は1行を書き込み、`stdout.write(chunk)` はテキストやバイトをそのまま書き込みます。また、`isTTY` と `columns` はストリームの状態を表します ([ターミナル I/O](/ja/docs/guide/terminal-io) を参照) 。`runCommand(context, path, input?, options?)` は、[`run()`](#runapp-path-input-options) と同じようにアプリ内の別のコマンドを実行します。この実行は新しい呼び出しとして扱われ、現在の呼び出しがキャンセルされると一緒にキャンセルされます。詳しくは [`CrustCommandContext`](/ja/docs/api/types#crustcommandcontexta-f-ctx) を参照してください。
+
+`signal` は `fetch`、タイマー、子プロセスに渡してください。いつ中断されるのか、また終了パスがどのように決まるのかについては、[キャンセル](/ja/docs/api/errors#cancellation) を参照してください。
+
+## `.print(printer)` [#printprinter]
+
+出力を直接書き込む場合は `.action()` 内で `stdout()` を使います。レンダラーが処理を引き継がない場合に返されたデータを表示するには、`.print()` を使います。
+
+```ts
+const whoami = new Crust("whoami")
+  .result(z.object({ id: z.number(), role: z.string().default("member") }))
+  .action(() => ({ id: 1 }))
+  .print(({ id, role }) => `${id}: ${role}`);
+```
+
+- `.print()` は `.action()` と、使用する場合は [`.result()`](#resultschema) の後に呼び出します。スキーマは省略可能です。この例では、出力関数はデフォルト値が適用された role を受け取り、`1: member` を書き出します。値をそのまま返すだけでは、たとえ文字列であっても自動的には出力されません。
+- 出力関数は最終結果 (`undefined` が返された場合はそれも含む) と `{ args, flags, stdout, rootCommand }` を受け取ります。文字列を返すと改行付きで書き出されます。あるいは `stdout(text)` や `stdout.write(chunk)` で書き出し、何も返さないこともできます。返された文字列は、明示的な書き込みの後に出力されます。診断メッセージは action 内で `stderr` を使って送信してください。
+- Crust は `postRun` の前に出力関数の完了を待ちます。エラーがスローされるか Promise が reject されると、その呼び出しは失敗します。ジェネレーターの場合、出力関数が受け取るのは個々のイベントではなく最終的な戻り値です。action が実行されなかった場合や検証に失敗した場合、出力関数は実行されません。
+- `result` メソッドを持つ [レンダラー](/ja/docs/api/types#renderer) は出力関数を**置き換えます**。たとえば [`--json`](/ja/docs/modules/extensions/json) はフォーマット処理を完全にスキップします。テキスト専用のレンダラーの場合も、出力関数の書き込みは引き続き横取りされます。パイプだけではフォーマットは変わりません。
+- [`run()`](#runapp-path-input-options) は同じ出力を `outcome.stdout` にキャプチャします。出力関数が `outcome.result` を置き換えることはありません。
+
+## `.add(...definitions)` [#adddefinitions]
+
+定義をそれぞれが持つ名前で登録し、レシピの実行は初回使用時まで遅延させます。追加した定義は、それぞれ新しい子コマンドとして実体化されます。`.as()` を使って `deploy` を2回追加している[ルートの例](#constructor)も参照してください。
+
+- 兄弟コマンド同士で名前やエイリアスが重複してはいけません。`.add()` はレシピを実行せずに、これらを即座にチェックします。
+- レシピの検証、継承されたフラグの衝突、Context の要求チェックは、実体化の時点まで遅延されます。
+- 定義の中でさらに定義を追加することもできます。ネストされた定義から継承された Context にアクセスするには、`.use()` で宣言します。アクションを持たないグループ自身は、それらを `.use()` する必要はありません。グループは、それらの Context のフラグを解析することなく、その要求を自身の追加先へ引き渡します。
+- 追加されたコマンドは、`.use()` で宣言した Context のフラグを受け付けますが、親パス上にある他の Context が所有するフラグや、親のローカルフラグは受け付けません。
+
+<Callout type="info">
+  後から呼び出した `.provide()` は、すでに追加済みの定義には反映されません。定義のプロバイダーは
+  `.add()` の前に登録してください。ただし、Extensionが提供する Context は例外です。
+</Callout>
+
+## `.command(name, config?, recipe)` [#commandname-config-recipe]
+
+`.add(defineCommand(name, config?, recipe))` と同様に子コマンドを定義します。短いコマンドをインラインで書きたいときに便利です。`config` には `defineCommand()` と同じ [`CommandConfig`](#definecommandname-config-recipe) を渡せます (説明、エイリアス、`hidden`、`deprecated`、使い方、例、セクション) 。ルートでも、別のコマンドの レシピ 内でも使えるので、サブコマンドをインラインで入れ子にできます。別ファイルに分けるコマンドや使い回すコマンドには `defineCommand()` を使いましょう。
+
+```ts
+const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
+  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
+    (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
+    stdout("up");
+  }),
+);
+```
+
+レシピ からは、呼び出し時点で利用可能な Context と Context 所有のフラグが見えます。そのため、`.use()` を使わなくても `ctx` に型が付き、コマンドはそれらの Context のフラグを解析します。アクションの `flags` の型にもそれらのフラグが含まれます。レシピ 内で利用できるのは、親が `.use()` または `.provide()` で宣言した Context です。`.command()` の後に提供された Context は レシピ からは見えません。
+
+## `.group(title, block)` [#grouptitle-block]
+
+ブロックが登録するコマンドまたはフラグを、ヘルプと man ページの `title` の下にまとめて表示します。`--llms` インデックスに表示されるのはフラググループのみで、スキルにはどちらも表示されません。ブロックには `add()`、`command()`、`flags()` を持つハンドルが渡されます。これらは同名のビルダーメソッドと同じように動作します。最初の呼び出しで種類が決まり、以降にもう一方の種類を呼び出すとコンパイルエラーになります。ブロックからは、最後の呼び出しが返したハンドルを返してください。
+
+```ts
+const app = new Crust("my-cli")
+  .group("Core commands", (g) =>
+    g.add(deploy).command("logs", (command) => command.action(() => {})),
+  )
+  .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
+```
+
+- グループが変えるのはドキュメントだけで、ルーティング、解析、型には一切影響しません。スナップショットでは [`CommandSnapshot.groups`](/ja/docs/api/types#commandsnapshot) に記録されます。
+- ブロックはネストできません。同じタイトルのグループが2つある場合は、最初のグループの位置に1つのグループとしてまとめて表示されます。
+- グループ化できるのはコマンド自身のフラグだけです。Context フラグとグローバルな Extension フラグは「Global options」の下に、ルート専用の Extension フラグ (`--version`) はルートの「Options」の下に表示されます。
+- ヘルプでの表示順については、[ヘルプでコマンドとフラグをグループ化する](/ja/docs/guide/commands#group-commands-and-flags-in-help)を参照してください。
+
+## `snapshot(app)` [#snapshotapp]
+
+ドキュメントジェネレーターやビルドジェネレーターなどのツール向けに、凍結された [`CommandSnapshot`](/ja/docs/api/types#commandsnapshot) で解決されます。保留中のコマンドレシピと Extension のコントリビューションをすべて実体化し、継承されたフラグ、Context の要求、ドキュメントセクションを含むツリー全体を検証します。この際、Command Action は呼び出されません。呼び出しを受け付ける前に、遅延された定義エラーを検出するのに使用できます。検証に失敗した場合は reject されます。
+
+```ts
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+```
+
+`crust build` の実行中は、どのビルドフックにも、最初のフックが実行される前に取得されたスナップショットが渡されます。
+
+## `run(app, path, input?, options?)` [#runapp-path-input-options]
+
+`crustjs` から `run` をインポートすると、型付きのパスと構造化された入力でコマンドを呼び出し、その出力をキャプチャできます。`execute(app)` しか呼び出さないアプリには、このプログラム用ランナーは含まれません。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#run
+</include>
+
+エディターでは、コマンド名、引数名とフラグ名、actionの結果型が補完されます。入力のルールは次のとおりです。
+
+- 値は argv を生成せずに定義へ直接バインドされ、その後パーサー、スキーマ、Context、actionへと渡されます。カスタムパーサーやスキーマには、これまでどおり生の入力(通常は文字列)が渡されます。
+- 指定する位置引数は先頭から連続している必要があります。ただし、`"afterDoubleDash"` 引数はそれとは関係なく指定できます。`undefined` は省略を意味します。可変長引数や `multiple` フラグに空配列を渡すと、空のリストを指定したものとみなされます。この場合、デフォルト値や環境変数は適用されず、必須の場合は argv で `--tags ""` を渡したときと同様に `Missing required argument` または `Missing required flag` で失敗します。
+- 入力で省略されたフラグは、まず `env` 変数、次にデフォルト値にフォールバックします。値を指定した場合は常にそちらが優先されます。変数は `process.env` から取得されるため、`run()` はターミナルと同じように解決されます。テストの結果が呼び出し元のシェルに左右されないよう、呼び出しを [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) でラップしてください。環境変数の値が不正な場合は argv と同様に失敗し、変数名は示されますが値は示されません。TypeScript では、`env` バインディングを持つ `required` フラグを入力で省略できます。
+- TypeScript は、入力、`args`、`flags` の共用体の各分岐も含め、未知の引数キー、フラグキー、トップレベルキーを拒否します。`undefined` に設定されたキーは省略とみなされます。実行時には、未知の引数キーやフラグキーがあると、actionの実行前に失敗の結果が返されます。
+- コマンドはパスのみで選択されます。未知のパスセグメントがある場合は、最も近い親にactionがあっても `COMMAND_NOT_FOUND` の失敗が返されます。
+- パスや入力が真に動的な場合は `AnyCrust` ビューを使用してください。どのコマンドもイベントをストリームする可能性があるため、結果は `RunOutcome<unknown, readonly unknown[] | undefined>` に解決されます。
+
+`run()` はクリーンアップ後に [`RunOutcome`](/ja/docs/api/types#runoutcomeresult-events) に解決されます。これには、キャプチャされた出力、`execute()` で実行した場合の終了時の `exitCode`、そして `completed`、`handled`、`failed` のいずれかのステータスが含まれます。
+
+- `run()` はエラーの表示、`onError` の呼び出し、`process.exitCode` の変更を一切行いません。即時のオーサリングチェックはビルダー呼び出し時に例外をスローし、`run()` 中に検出された遅延定義エラーは `failed` の結果になります。
+- キャプチャされる出力は、書き込まれた内容を UTF-8 でデコードしたものそのままです。`stdout("a")` の後に `stdout("b")` を呼ぶと `"a\nb\n"` がキャプチャされます。`stdout` と `stderr` は別々にキャプチャされるため、両者の相対的な順序は保持されません。どちらもターミナルではなく、`isTTY` は `false`、`columns` は `undefined` です。
+- `@crustjs/prompts` と `@crustjs/progress` のデフォルト出力は `stderr` にキャプチャされます。`console` や `process` への直接の書き込み、サブプロセス、ファイルはキャプチャされません。
+- `options.stdout` / `options.stderr` にも、各書き込みが行われた時点でそのままリアルタイムに渡されます。`stdout(text)` は `text` と改行として、バイト列は `Uint8Array` として届きます。`options.onEvent` は、非同期ジェネレーターのactionが yield する各イベントをリアルタイムに受け取ります。型は結果の `events` と同じで、Promise を返すとactionはその完了を待ちます。`options.signal` で呼び出しをキャンセルできます。`options.provide` には、`.of()` のテストダブルなどの Context インスタンスを渡します。これらは、提供されている場所(ルート、Extension、コマンド)に関係なく、この呼び出しに限り同名の Context を置き換えます: `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`。置き換えるインスタンスは、同じファクトリの `.of()` ダブルと同様に、置き換え対象の Context と同じフラグを持つ必要があります。そうでない場合は `DEFINITION` エラーになります。どこにも提供されていない名前のインスタンスもランタイムリゾルバーには追加されます(そのため実行時に `ctx` から参照可能です)が、そのインスタンスが持つフラグは登録されません。`run()` が `SIGINT` や `SIGTERM` のハンドラーをインストールすることはありません。
+- `options.stdin` には、actionが `stdin` から読み取るテキストまたはバイト列を渡します: `run(app, ["sort"], {}, { stdin: "b\na\n" })`。指定しない場合 `stdin` は空になるため、読み取りはプロセスの stdin を待たずに入力なしとして解決されます。いずれの場合も `stdin.isTTY` は `false` です。
+- 準備処理はビルダーごとにキャッシュされ、そのビルダーに対する以降の `run()`、`execute()`、`snapshot()` の呼び出しで共有されます。保留中のコマンドは必要に応じて実体化され、`snapshot()` はツリー全体を走査します。
+
+テストでターミナルとの対話を扱う場合は、`execute()` または [`runInteractive`](/ja/docs/modules/testing#runinteractiveapp-argv) を使用してください。
+
+## `at(app, path)` [#atapp-path]
+
+`crustjs` から `at` をインポートすると、型付きのコマンドパスを再利用可能な `CommandHandle` にバインドできます。`handle.run(input?, options?)` は、`run()` がパスの後に受け取る引数とまったく同じものを受け取ります。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#at
+</include>
+
+`at()` はその場でパスを検証し、パスが見つからない場合は、`run()` が失敗したときと同じ詳細情報を含む `COMMAND_NOT_FOUND` をスローします。この検証によって保留中のコマンドが実体化され、遅延されていた定義エラーがスローされることもあります。エイリアスも指定でき、`handle.path` には呼び出し側が指定した表記がそのまま保持されます。`at(app, [])` とするとルートをバインドします。ハンドルは取得元のビルダーに属するため、完成したアプリケーションから取得してください。
+
+## `execute(app, options?)` [#executeapp-options]
+
+ターミナルでアプリケーションを実行するには、`crustjs` から `execute` をインポートします。この関数は `process.argv.slice(2)`(または `options.argv`)を解析し、失敗をレンダリングして、終了コードで解決されます。[`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#execute
+</include>
+
+- 終了コードは、成功時は `0`(actionが `exitCode(n)` で明示的にコードを設定した場合はそのコード、または [`onResult`](/ja/docs/api/types#resultdecision) によるデフォルトのコード)、失敗時は `1`(スローされた値が `1` から `255` までの整数の `exitCode` を持つ場合はその値)です。`PARSE`、`VALIDATION`、`COMMAND_NOT_FOUND` エラーの場合は `2`、キャンセルの場合は `130` です(`SIGTERM` によるキャンセルでは `143`、stdout の読み手がいなくなった場合は `141`)。[終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照してください。
+- `execute()` は呼び出しの終了時に `process.exitCode` を一度だけ設定し、そこから終了コードを読み取ることはしません。actionやフックが代入した値は上書きされます。
+- 失敗は一度だけレンダリングされます。まず Extension の `onError` フックを通り、その後、選択された[レンダラーの `error`](/ja/docs/api/types#renderer)、なければフックが返した関数、それもなければ Core のデフォルトのレンダリングが使われます。[キャンセル](/ja/docs/api/errors#cancellation)の場合は `onError` とレンダラーの `error` のどちらもスキップされ、クリーンアップの失敗のみがレンダリングされます。[伝播の境界](/ja/docs/api/errors#propagation-boundaries)を参照してください。
+- macOS と Linux では、デフォルトの stdout または stderr への書き込みは、それぞれファイルディスクリプタ 1 または 2 に同期的に行われます。そのため、actionが直後に `process.exit()` を呼んでも出力は欠けずに届き、`process.stdout.write` にパッチを当ててもキャプチャされません。Windows では、デフォルトの出力は `process.stdout` / `process.stderr` を経由します。
+- macOS と Linux では、デフォルトの stdout への書き込みが失敗すると、`stdout(text)` と `stdout.write(chunk)` から例外がスローされます。読み手がいなくなると(`app | head -1`、`EPIPE`)、`cause` が `"SIGPIPE"` の `AbortError` をスローし、そのエラーで呼び出しの `signal` を中断します。actionの動作にかかわらず終了コードは `141` になります。Node.js と Bun は `SIGPIPE` を無視するため、シグナルは再送出されません。`app > /dev/full` による `ENOSPC` などその他のエラーはそのままスローされ、終了コード `1` で実行が失敗します。デフォルトの stderr への書き込みの失敗は無視されます。
+- `options.io` は、テストなどでプロセスのストリームを置き換えます。`stdout` と `stderr` には、各書き込みを受け取り、`isTTY` と `columns` を報告できる [`OutputSink`](/ja/docs/api/types#outputsink) を渡します。`stdin` には、Node.js の readable ストリームなど、テキストまたはバイトの非同期イテラブルを渡します。actionが最後まで読まなかったイテラブルは、`for await` ループを抜けたときと同様に、呼び出しの終了時にクローズされます(`return()` が呼ばれます)。Node.js の readable は開いたまま一時停止状態になります。クローズに失敗するとクリーンアップエラーが報告され、成功時の終了コードが `1` に変わります。キャンセル時は保留中のクローズを待ちません。省略したストリームはプロセスのものがそのまま使われます。注入された `stderr` は、デフォルトのプロンプトや進捗の出力も受け取りますが、プロンプトへの入力は提供しません。`io` が設定されている場合(`stdin` のみでも)、キャンセルのシグナルは終了コードを設定するだけで再送出されないため、プロセス内のホストは動作を続けます。これは、同期処理がイベントループをブロックしている間に受け取ったシグナルにも当てはまります。
+- `options.onEvent` は、非同期ジェネレーターのactionが yield する各イベントをリアルタイムで受け取ります。`onEvent` が Promise を返した場合、actionはその完了を待ちます。イベントが出力されることはありません。
+- `options.provide` は、この呼び出しに限りアプリの同名の Context を置き換えます。`run()` と同じフラグ照合チェックが行われます。
+
+Ctrl-C(`SIGINT`)と `SIGTERM` は、`AbortError`(`cause: "SIGINT"` または `"SIGTERM"`)で呼び出しの `signal` を中断します。`postRun` フックと Context のクリーンアップが完了すると、`execute()` は `130`(`SIGINT`)または `143`(`SIGTERM`)で解決され、Core は終了時にシグナルを再送出します(Windows の場合、`options.io` を使用している場合、または別のシグナルリスナーが登録されている場合を除く)。最初のシグナルの後に 2 回目のシグナルを受け取ると、別のリスナーがそのシグナルを処理していない限り、即座に終了します。[キャンセル](/ja/docs/api/errors#cancellation)を参照してください。
+
+### 呼び出し順序 [#invocation-order]
+
+`execute(app)` と `run()` は同じ手順で処理を進めます。ルーティングまたはパースに失敗した場合、手順 4 から 12 はスキップされます。ただし `execute()` では、こうした失敗の場合でも、`onError` フックの後に Core がレンダラーを選択します ([`execute()` でのレンダリング](/ja/docs/api/errors#rendering-in-execute)を参照) 。
+
+1. アプリケーションを準備します。Extensions、フラグ、セクションを適用し、保留中のコマンドは必要になるまで遅延させます。
+2. コマンドパスをルーティングし、必要に応じて保留中のコマンドを実体化します。
+3. argv をパースする (`execute()`) か、構造化入力をバインドします (`run()`) 。
+4. Extension の `setup` フックを登録順に実行し、続いてactionと Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。
+5. Extension ハンドラーを持つフラグをユーザーが渡した場合は、選択されたハンドラーを実行し (eager ハンドラーが優先され、次に最初に指定されたフラグ) 、`handled` の結果で呼び出しを終了します。それ以外の場合で、ルーティングされたコマンドに Command Action がないときは、次のようになります。`noAction` フックまたはサブコマンドがあれば手順 7 と 8 を実行し (サブコマンドを持つコマンドで、`execute()` がそのパス以降に何も受け取らなかった場合はスキップ) 、その後 `noAction` を実行して `handled` として終了します。`noAction` フックがなければ `Missing command. Available: …` (`VALIDATION`) で失敗します。`noAction` を持たない、actionのないリーフコマンドは手順 6 をスキップして手順 7 と 8 を実行し、`undefined` を [`.result()`](#resultschema) (存在する場合) で検証したうえで、`{ status: "completed", result }` で完了します。
+6. Extension の `defaults` フックを登録順に実行し、実行時に省略された値のうちフックが提供したものをバインドします。次に `preRun` フックを登録順に実行し、続いて `preRun` フックが返した関数を実行します。これらは Command Action の前にのみ実行されます。
+7. 必須の値と位置引数の構造をチェックします。
+8. Standard Schema を適用し、検出された問題を集約します。
+9. Context は、最初に取得された時点で構築します。
+10. Command Action を実行し、検証を行う [`.result()`](#resultschema) スキーマがあればその結果を検証します。次に、結果を登録順に [`onResult` フック](/ja/docs/guide/extensions#handle-command-results)に渡し、いずれかのフックが判定を返した時点で止めます。結果はレンダラーの `result` で表示し、それがなければコマンドの[出力関数](#printprinter)、それもなければ判定の `print` (存在する場合) で表示します。非同期ジェネレーターのactionは、まず `return` まで実行されます。Core は最初のイベントの前にレンダラーの `stream` を呼び出し、その後、yield された各イベントをレンダラーの `event`、続いて `options.onEvent` に渡してから処理を再開します。
+11. Extension の `postRun` フックを、結果を渡して登録の逆順で実行します。
+12. Extension のセットアップで遅延されたものも含め、遅延されたクリーンアップを実行し、Context を登録の逆順で破棄します。
+
+手順 4 から 10 で失敗しても、手順 11 と 12 は実行されます。`.extend()` の順序によって、実行されるハンドラーが変わることはありません。詳しくは[フック](/ja/docs/guide/extensions#hooks)を参照してください。
+
+<Callout type="warn">
+  `.action()` は動作を定義します。`run()`
+  はプログラムから呼び出すためのエントリーポイント、`execute(app)` は
+  ターミナルから呼び出すためのエントリーポイントです。コマンド定義はどちらも公開しません。
+</Callout>
+
+## `artifactPath(path)` [#artifactpathpath]
+
+実行中の CLI に同梱されたファイルまたはディレクトリの絶対パスを返します。対象は、Extension のアーティファクトディレクトリ、[`crust.include`](/ja/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) ディレクトリ、またはそれらの配下にあるものです。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#artifact
+</include>
+
+- `path` はトップレベルのディレクトリ名で始まり、`"skills"` や `"templates/base"` のようにその配下へ続けることができます。絶対パス、空・`.`・`..` のセグメント、または `D:` のようなドライブで始まるセグメントを指定すると例外がスローされます。
+- 存在確認は行わないため、ファイルやディレクトリが見つからない場合は呼び出し側で報告してください。
+- ソースから実行した場合、エントリポイントを含む `package.json` がないと例外がスローされます。
+
+アーティファクトのパスは npm やそのランチャーに依存しません。[バイナリを直接配布する](/ja/docs/guide/build-and-distribution#custom-distribution)場合は、アーカイブやインストールの際にこれらのディレクトリを実行ファイルと同じ場所に配置してください。実行ファイルだけをコピーすると、データが取り残されます。ランタイムパッケージでは、以下のとおり別のレイアウトになります。
+
+| 実行形態                                                                                                                      | 結果                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| コンパイル済み実行ファイル (`bun build --compile`、Node.js の単一実行可能アプリケーション)                                    | 実行ファイルと同じ場所にある `<name>`                                                                                                                               |
+| Crust でビルドしたランタイムパッケージのバンドル (Bun または Node)                                                            | バンドルの `bin/` ディレクトリと同じ階層にある `<name>`：インストール前は `.crust/root/<name>`、インストール後は `<installed root>/<name>`                          |
+| ソース (`bun run`、`node`、ソースにリンクされたコマンド) またはスナップショット準備時で、`crust.include` フォルダー配下のパス | プロジェクト内の `<name>`：実際のエントリポイントから上位にたどって最も近い `package.json` にそのフォルダーが記載されているため、ビルドしなくても編集が反映されます |
+| `crust build` 内でのスナップショット準備時で、それ以外のパス                                                                  | エントリのビルド出力ディレクトリ配下の `<name>`：それまでのビルドフックが書き出した内容が含まれます                                                                 |
+| ソースで、それ以外のパス                                                                                                      | 実際のエントリポイントから上位にたどって最も近い `package.json` 配下の `.crust/root/<name>`：直近の `crust build` の出力です                                        |

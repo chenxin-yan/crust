@@ -1,38 +1,31 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
-import { type RunProcessResult, runProcess } from "@crustjs/utils/process";
-import satisfies from "semver/functions/satisfies.js";
-import validVersion from "semver/functions/valid.js";
+import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import { runProcess } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
+import { normalize as validVersion, satisfies } from "verkit";
 
-import crustPackage from "../package.json" with { type: "json" };
-import { type BundleSettings, execScriptBuild, runBuildProcess } from "./bundle.ts";
+import { runBuildProcess } from "./bundle.ts";
+import type { BundleSettings } from "./bundle.ts";
 import {
 	assertCompilerSatisfiesEngines,
-	type BuildCompiler,
-	type BuildRunner,
 	isVersionRange,
 	processOutput,
 	readCompilerVersion,
 	resolveNodeBuildRunner,
 } from "./compilers.ts";
-import { NODE_TARGETS, type NodeTarget } from "./targets.ts";
+import type { BuildCompiler, BuildRunner } from "./compilers.ts";
+import { NODE_BINARY_BACKEND } from "./metadata.ts";
+import { NODE_TARGETS } from "./targets.ts";
+import type { NodeTarget } from "./targets.ts";
 
-/**
- * Crust's own optional dependencies that build Node standalone binaries.
- * Crust's staged root and platform packages declare them
- * (scripts/stage-node-exe-dependencies.ts) so an installed crust resolves them
- * next to itself; an install that skipped them only affects Node binaries.
- */
-export const NODE_EXE_BACKEND_PACKAGES = ["tsdown", "@tsdown/exe"] as const;
-
-/** Crust's installed tsdown, as the selected Node resolves and loads it. */
-export type NodeExeBackend = {
-	/** tsdown's package.json, resolved from Crust's own installation. */
+/** The project's tsdown, as the selected Node resolves and loads it. */
+type NodeExeBackend = {
+	/** tsdown's package.json, found from the project directory. */
 	packageJsonPath: string;
 	version: string;
 	/** tsdown's package `engines.node`. */
@@ -42,34 +35,26 @@ export type NodeExeBackend = {
 };
 
 /** The selected external Node together with the backend it builds binaries with. */
-export type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
-
-/**
- * A file of Crust's own installation that the backend is resolved from, never
- * the project or PATH. A compiled crust serves its modules from Bun's virtual
- * filesystem (`/$bunfs/`, `B:/~BUN/` on Windows), so there it is the
- * executable, inside its platform package.
- */
-export function crustInstallPath(moduleUrl = import.meta.url, execPath = process.execPath): string {
-	return /^file:\/\/\/(?:\$bunfs|[A-Za-z]:\/~BUN)\//.test(moduleUrl)
-		? execPath
-		: fileURLToPath(moduleUrl);
-}
+type NodeBinaryCompiler = BuildCompiler & { runtime: "node"; backend: NodeExeBackend };
 
 /**
  * `<dir>/node_modules/<name>/package.json` for the nearest `dir` at or above
  * `from`: Node's node_modules lookup without its NODE_PATH and global-folder
- * fallbacks, so only an installation next to `from` can supply the package.
- * Package managers hoist crust's backend into the project's node_modules, so
- * the found package may be the project's own: callers check its version.
+ * fallbacks, so only an installation at or above `from` can supply the package.
  */
 function findInstalledPackageJson(from: string, name: string): string | null {
 	for (let dir = from; ; dir = dirname(dir)) {
 		const candidate = join(dir, "node_modules", name, "package.json");
-		if (existsSync(candidate)) return candidate;
-		if (dirname(dir) === dir) return null;
+		if (existsSync(candidate)) {
+			return candidate;
+		}
+		if (dirname(dir) === dir) {
+			return null;
+		}
 	}
 }
+
+const readPackage = (path: string) => parseJsonText(readFileSync(path, "utf8"));
 
 function isVersionedPackageJson(value: JsonValue): value is JsonObject & { version: string } {
 	return isJsonObject(value) && typeof value.version === "string";
@@ -129,24 +114,26 @@ export function assertNodeExeBackendSupports(
 }
 
 /**
- * Finds Crust's installed tsdown and @tsdown/exe from `installPath`, at the
- * versions its package.json `optionalDependencies` pin, and validates the
- * selected Node against tsdown's requirements, loading the executable
- * builder's minimum under that Node. `cwd` is the project
- * directory, as for every other compiler step.
+ * Finds the project's tsdown and @tsdown/exe from the project directory `cwd`,
+ * at the versions `NODE_BINARY_BACKEND` pins (the ones Crust
+ * is tested with), and validates the selected Node against tsdown's
+ * requirements, loading the executable builder's minimum under that Node.
+ *
+ * Crust does not declare them as peers: npm would refuse to install Crust
+ * beside a project's own tsdown of another version, and npm before 11.6
+ * crashes on any manifest that references tsdown.
  */
 export async function resolveNodeExeBackend(
 	compiler: BuildCompiler,
 	cwd: string,
-	installPath: string = crustInstallPath(),
 ): Promise<NodeExeBackend> {
-	const reinstall =
-		`  @crustjs/crust ships ${NODE_EXE_BACKEND_PACKAGES.join(" and ")} as optional dependencies, which package managers skip when optional dependencies are disabled or the installing node does not satisfy tsdown's engines.\n` +
-		"  Reinstall @crustjs/crust with optional dependencies enabled under a node that can build Node binaries (e.g. the one on PATH here).";
-	const packageJsonPath = findInstalledPackageJson(dirname(installPath), "tsdown");
+	const install =
+		"  crust builds node standalone binaries with the project's own tsdown and @tsdown/exe, at the exact versions it is tested with.\n" +
+		`  Install both as devDependencies: tsdown@${NODE_BINARY_BACKEND.tsdown} @tsdown/exe@${NODE_BINARY_BACKEND["@tsdown/exe"]}.`;
+	const packageJsonPath = findInstalledPackageJson(cwd, "tsdown");
 	if (packageJsonPath === null) {
 		throw new Error(
-			`tsdown, which builds node standalone binaries, is not installed with crust (${installPath}).\n${reinstall}`,
+			`tsdown, which builds node standalone binaries, is not installed in ${cwd}.\n${install}`,
 		);
 	}
 	// tsdown imports @tsdown/exe from its real location for executable targets.
@@ -155,13 +142,10 @@ export async function resolveNodeExeBackend(
 		"@tsdown/exe",
 	);
 	if (exePackageJsonPath === null) {
-		throw new Error(
-			`@tsdown/exe is not installed beside crust's tsdown (${packageJsonPath}).\n${reinstall}`,
-		);
+		throw new Error(`@tsdown/exe is not installed beside tsdown (${packageJsonPath}).\n${install}`);
 	}
-	const readPackage = (path: string): JsonValue => JSON.parse(readFileSync(path, "utf8"));
 	const tsdownPackage = readPackage(packageJsonPath);
-	// Before running any of it: when crust's copy was skipped, the lookup can reach the project's own.
+	// Before running any of it: crust calls tsdown internals, which only the pinned versions are known to have.
 	for (const [name, path] of [
 		["tsdown", packageJsonPath],
 		["@tsdown/exe", exePackageJsonPath],
@@ -169,15 +153,15 @@ export async function resolveNodeExeBackend(
 		// Read @tsdown/exe only after tsdown passes, so a mismatched tsdown reports the guidance first.
 		const installed = name === "tsdown" ? tsdownPackage : readPackage(path);
 		const version = isVersionedPackageJson(installed) ? installed.version : "without a version";
-		const pinned = crustPackage.optionalDependencies[name];
+		const pinned = NODE_BINARY_BACKEND[name];
 		if (!satisfies(version, pinned)) {
 			throw new Error(
-				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${reinstall}`,
+				`${name} ${version} (${path}) is not the ${name} ${pinned} that crust builds node standalone binaries with.\n${install}`,
 			);
 		}
 	}
 	if (!isTsdownPackageJson(tsdownPackage)) {
-		throw new Error(`Unexpected tsdown package metadata in ${packageJsonPath}.\n${reinstall}`);
+		throw new Error(`Unexpected tsdown package metadata in ${packageJsonPath}.\n${install}`);
 	}
 	const backend = {
 		packageJsonPath,
@@ -196,7 +180,7 @@ export async function resolveNodeExeBackend(
 	if (seaMinVersion === null) {
 		const output = processOutput(probe);
 		throw new Error(
-			`tsdown ${backend.version}'s executable builder could not be loaded with ${compiler.runner.command} (exit ${probe.exitCode}).\n${reinstall}${output ? `\n${output}` : ""}`,
+			`tsdown ${backend.version}'s executable builder could not be loaded with ${compiler.runner.command} (exit ${probe.exitCode}).\n${install}${output ? `\n${output}` : ""}`,
 		);
 	}
 	const resolved = { ...backend, seaMinVersion };
@@ -225,7 +209,7 @@ export async function resolveNodeBinaryCompiler(
 }
 
 /** tsdown's `ExeTarget` (`@tsdown/exe`): Node's release platform and arch, and the exact embedded version. */
-export type NodeExeTarget = {
+type NodeExeTarget = {
 	platform: "linux" | "darwin" | "win";
 	arch: "x64" | "arm64";
 	nodeVersion: string;
@@ -245,6 +229,7 @@ type NodeExeBuildScriptOptions = {
 	exeDir: string;
 	minify: boolean;
 	target: NodeExeTarget;
+	useCodeCache: boolean;
 };
 
 /**
@@ -271,125 +256,168 @@ await build({
 	minify: options.minify,
 	logLevel: "warn",
 	report: false,
-	// Bun already inlined the PUBLIC_* constants; inline nothing from this environment.
+	// Bun already inlined the define and PUBLIC_* constants; inline nothing from this environment.
 	envPrefix: [],
 	// Bun leaves only Node built-ins as imports; fail on anything else, which
 	// an executable shipping no node_modules could not resolve.
 	deps: { alwaysBundle: () => true, onlyBundle: false, onlyImport: [] },
-	exe: { outDir: options.exeDir, fileName: "app", targets: [options.target] },
+	exe: { outDir: options.exeDir, fileName: "app", targets: [options.target], seaConfig: { useCodeCache: options.useCodeCache } },
 });
 `;
 }
 
-/**
- * Build a single entry file into a Node standalone executable: Bun first
- * bundles it for Node exactly as a Node runtime package ({@link execScriptBuild}:
- * `PUBLIC_*` constants from `envFiles` and the environment, each module's own
- * `import.meta.main` and `require.main === module`, CommonJS and ESM inputs),
- * then tsdown's executable builder (Node SEA), run by the selected external
- * Node, turns that bundle into an executable embedding exactly its version
- * for `target`. tsdown takes a single entry per executable, so callers build
- * every command separately. Matching official Node binaries for targets are
- * downloaded, checksum-verified, and cached by @tsdown/exe. Builds for darwin
- * are only code-signed on a macOS host.
- *
- * @param compiler - The selected Node compiler (`resolveNodeBinaryCompiler`)
- * @param bunRunner - The Bun that bundles (`resolveBunBuildRunner`)
- * @param onWarning - Receives the backend's warnings (such as a skipped code
- *   signature) after a successful build
- * @throws {Error} If the build fails
- */
+/** tsdown accepts one entry per executable. Reuse the Node bundle across targets. */
 export async function execNodeBinaryBuild(
-	entryPath: string,
+	bundlePath: string,
 	outfilePath: string,
 	target: NodeTarget,
-	settings: Omit<BundleSettings, "bunPlugins" | "external">,
+	settings: Pick<BundleSettings, "cwd" | "minify">,
 	compiler: NodeBinaryCompiler,
-	bunRunner: BuildRunner,
 	onWarning: (message: string) => void = () => {},
+	useCodeCache = false,
 ): Promise<void> {
 	const { cwd, minify } = settings;
 	const workDir = await mkdtemp(join(tmpdir(), "crust-node-exe-"));
 	try {
 		const scriptPath = join(workDir, "build.mjs");
-		const bunBundle = join(workDir, "app.mjs");
 		const exeDir = join(workDir, "exe");
-		// ponytail: rebundled per target; bundle once per command if many targets get slow.
-		await execScriptBuild(
-			"node",
-			resolve(cwd, entryPath),
-			bunBundle,
-			{ ...settings, bunPlugins: [], external: [] },
-			bunRunner,
-		);
 		await writeFile(
 			scriptPath,
 			createNodeExeBuildScript({
 				tsdownPackageJson: compiler.backend.packageJsonPath,
 				cwd,
-				entry: bunBundle,
+				entry: bundlePath,
 				bundleDir: join(workDir, "bundle"),
 				exeDir,
 				minify,
 				target: nodeExeTarget(target, compiler.version),
+				useCodeCache,
 			}),
 		);
 		const output = await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd);
 		const produced = await readdir(exeDir);
-		if (produced.length !== 1) {
+		const [executable, ...others] = produced;
+		if (executable === undefined || others.length > 0) {
 			throw new Error(
 				`Build failed for ${outfilePath}: expected one executable from tsdown, found ${JSON.stringify(produced)}.`,
 			);
 		}
-		await copyFile(join(exeDir, produced[0]!), outfilePath);
-		if (output) onWarning(output);
+		await copyFile(join(exeDir, executable), outfilePath);
+		// Node's --build-sea (LIEF) reports ELF notes it cannot name; the executable is fine.
+		const warnings = output.replaceAll(/^Unknown section name for note '[^'\n]*'$\n?/gm, "").trim();
+		if (warnings) {
+			onWarning(warnings);
+		}
 	} finally {
 		await rm(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 	}
 }
 
-// Calls @tsdown/exe's `resolveNodeBinary` for each target exactly as tsdown's
-// executable builder does (no download options), loading @tsdown/exe from
-// tsdown's real location, where tsdown imports it from.
 function createNodeExeProvisionScript(
 	tsdownPackageJson: string,
 	targets: ReadonlyArray<{ name: NodeTarget; target: NodeExeTarget }>,
 ): string {
 	return `// Generated by crust build to provision Node binaries for targets; deleted when it exits.
-import { realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { hostname } from "node:os";
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const exe = createRequire(realpathSync(${JSON.stringify(tsdownPackageJson)})).resolve("@tsdown/exe");
-const { resolveNodeBinary } = await import(pathToFileURL(exe).href);
+const { resolveNodeBinary, getCachedBinaryPath } = await import(pathToFileURL(exe).href);
+
+// @tsdown/exe treats even a partial extraction as a cache hit (rolldown/tsdown#1164).
+const owner = JSON.stringify({ pid: process.pid, host: hostname() });
+const claim = (path) => {
+	try {
+		writeFileSync(path, owner, { flag: "wx" });
+		return true;
+	} catch (error) {
+		if (error.code !== "EEXIST") throw error;
+		return false;
+	}
+};
+const abandoned = (lock) => {
+	try {
+		const { host, pid } = JSON.parse(readFileSync(lock, "utf8"));
+		if (host === hostname() && Number.isSafeInteger(pid) && pid > 0) process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		return error.code === "ESRCH";
+	}
+};
+const resolveLocked = async (target) => {
+	const cached = getCachedBinaryPath(target);
+	const lock = cached + ".crust-lock";
+	const recovery = lock + ".recover";
+	const deadline = performance.now() + 120_000;
+	mkdirSync(dirname(lock), { recursive: true });
+	while (!claim(lock)) {
+		const dead = abandoned(lock);
+		const expired = performance.now() >= deadline;
+		if (dead && (abandoned(recovery) || (expired && existsSync(recovery)))) {
+			throw new Error("Blocked recovery. Stop all builds sharing this cache before removing " + recovery);
+		}
+		if (expired) throw new Error("Timed out waiting for " + lock);
+		if (dead && claim(recovery)) {
+			try {
+				// Another waiter may already have recovered the lock and started extracting.
+				if (abandoned(lock)) {
+					rmSync(cached, { force: true });
+					rmSync(lock);
+				}
+			} finally {
+				rmSync(recovery);
+			}
+		} else {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		}
+	}
+	try {
+		if (!existsSync(cached)) await resolveNodeBinary(target, {});
+	} catch (error) {
+		// Leave the lock for recovery if cleanup fails: the cached file is incomplete.
+		try {
+			rmSync(cached, { force: true });
+		} catch (cleanupError) {
+			throw new Error(error.message, { cause: cleanupError });
+		}
+		rmSync(lock);
+		throw error;
+	}
+	rmSync(lock);
+};
+const useCodeCache = {};
 for (const { name, target } of ${JSON.stringify(targets)}) {
 	try {
-		await resolveNodeBinary(target, {});
+		await resolveLocked(target);
 	} catch (error) {
 		console.error(name + ": " + error.message + (error.cause?.message ? "\\n" + error.cause.message : ""));
 		process.exit(1);
 	}
+	// V8 rejects caches from a different binary or flag set, even at the same Node version.
+	const embedded = getCachedBinaryPath(target);
+	const host = (process.platform === "win32" ? "win" : process.platform) + "-" + process.arch;
+	useCodeCache[name] = process.env.NODE_OPTIONS
+		? "NODE_OPTIONS is set"
+		: target.platform + "-" + target.arch !== host
+			? "cross-built"
+			: statSync(embedded, { throwIfNoEntry: false })?.size === statSync(process.execPath).size &&
+				  readFileSync(embedded).equals(readFileSync(process.execPath))
+				? true
+				: "the build's node is not the official v" + target.nodeVersion + " binary";
 }
+console.log(JSON.stringify(useCodeCache));
 `;
 }
 
-/**
- * Provisions the Node binary every target embeds before anything is staged,
- * with the selected Node and the call tsdown's executable builder makes per
- * target (@tsdown/exe's `resolveNodeBinary`): an uncached official archive of
- * exactly `compiler.version` is downloaded, checksum-verified, unpacked with
- * the tool that target's archive needs on this host, and cached, where
- * {@link execNodeBinaryBuild} then finds it. A missing unpacking tool, a failed
- * download, or a checksum mismatch therefore fails here, before `.crust/` is
- * replaced; cached targets need nothing.
- *
- * @throws {Error} If a target cannot be provisioned
- */
+/** Provision before replacing .crust/ so a failed download leaves the last build usable. */
 export async function provisionNodeExeTargets(
-	targets: readonly NodeTarget[],
+	targets: ReadonlyArray<NodeTarget>,
 	cwd: string,
 	compiler: NodeBinaryCompiler,
-): Promise<void> {
+): Promise<CodeCacheDecisions> {
 	const provision = await runGeneratedScript(
 		compiler.runner,
 		"provision",
@@ -407,6 +435,33 @@ export async function provisionNodeExeTargets(
 				"  Install the missing tool, or build only targets this machine can provision (--target).",
 		);
 	}
+	const decided = parseJsonText(provision.stdout.trim().split("\n").at(-1) || "{}");
+	// Callers enable the cache only for `=== true`, so any other value means no cache.
+	return isJsonObject(decided) ? decided : {};
+}
+
+/** Per target, `true` when the V8 code cache is embedded, or why it is not. */
+type CodeCacheDecisions = Partial<Record<NodeTarget, true | string>>;
+
+/** The build log's `Code cache:` value: `on`, `off (reason)`, or per-target groups when they differ. */
+export function formatCodeCache(decisions: CodeCacheDecisions): string {
+	const groups = new Map<true | string, Array<string>>();
+	for (const [target, decision] of Object.entries(decisions)) {
+		groups.set(decision, [...(groups.get(decision) ?? []), target]);
+	}
+	const entries = [...groups];
+	const [only, ...others] = entries;
+	if (only !== undefined && others.length === 0) {
+		const [decision] = only;
+		return decision === true ? "on" : `off (${decision})`;
+	}
+	return entries
+		.map(([decision, targets]) =>
+			decision === true
+				? `on for ${targets.join(", ")}`
+				: `off for ${targets.join(", ")} (${decision})`,
+		)
+		.join("; ");
 }
 
 /** Runs a generated `<name>.mjs` with `runner` from a temporary directory that is removed afterwards. */

@@ -2,7 +2,7 @@
 title: "Create"
 ---
 
-`@crustjs/create` copies template directories, interpolates variables, renames dotfiles, resolves conflicts, and runs post-scaffold steps. It does not provide prompts or terminal UI.
+`@crustjs/create` writes a new project from a directory it copies as it is and from files your code writes, then runs post-scaffold steps. It does not provide prompts or terminal UI.
 
 ## Install
 
@@ -18,65 +18,72 @@ Pair it with any CLI and prompt libraries needed by your create tool.
   ../../../examples/modules/create.ts
 </include>
 
-`scaffold()` returns every written path relative to the destination.
+`scaffold()` resolves to a `ScaffoldResult` (`{ files }`), listing every written path relative to the destination.
 
-## Locating templates
+## Locating the directory to copy
 
-| `template` value                                | Resolves from                        | Use for                                                       |
-| ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------- |
-| `new URL("../templates/base", import.meta.url)` | The module that contains the call    | Templates shipped inside your generator package               |
-| `"./templates/base"`                            | The user's current working directory | Templates in the project where the command runs               |
-| `"/srv/templates/base"`                         | That exact filesystem path           | A location already resolved by your own code or configuration |
+| `copy` value                                    | Resolves from                                | Use for                                                       |
+| ----------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------- |
+| `artifactPath("templates/base")`                | The `crust.include` directory beside the CLI | A directory shipped with a CLI built by `crust build`         |
+| `new URL("../templates/base", import.meta.url)` | The module that contains the call            | A directory inside a package published unbundled              |
+| `"./templates/base"`                            | The user's current working directory         | A directory in the project where the command runs             |
+| `"/srv/templates/base"`                         | That exact filesystem path                   | A location already resolved by your own code or configuration |
 
-Ship templates inside your generator with an `import.meta.url` URL: `npx`, `bun x`, and global installs run the generator from a cache while the working directory is the user's project, so a relative string would resolve there instead. Convert an existing filesystem path with `pathToFileURL()` rather than concatenating `file://`. Only `file:` URLs are accepted, and the template must be a directory.
+Ship the directory with [`crust.include`](/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) and locate it with [`artifactPath()`](/docs/api/crust#artifactpathpath): it finds it from the staged tree, an npm install, or a standalone executable. An `import.meta.url` URL follows the module file, which moves once the CLI is bundled or compiled. `npx`, `bun x`, and global installs run the generator from a cache while the working directory is the user's project, so a relative string resolves there.
 
-## Template conventions
+- Only `file:` URLs are accepted, and `copy` must name a directory.
+- Convert an existing filesystem path with `pathToFileURL()` rather than concatenating `file://`.
 
-```json title="templates/base/package.json"
-{
-  "name": "{{name}}",
-  "description": "{{description}}"
-}
-```
+## Copied files
 
-Text files replace `{{identifier}}` placeholders from `context`; missing values remain unchanged. Files with a null byte in their first 8 KiB are copied without interpolation.
-
-### Custom renderer
-
-Pass `render` to use a template engine instead of `{{identifier}}` interpolation. It receives each text file's contents and `context`, may return a string or a promise, and its output is written as-is without a second interpolation pass. Binary files never reach it.
-
-```ts
-await scaffold({
-  template: new URL("../templates/base", import.meta.url),
-  dest: "./my-project",
-  context: { name: "my-app" },
-  render: (source, context) => source.replaceAll("<%= name %>", context.name ?? ""),
-});
-```
-
-Templates run through `render` as trusted code. Destination conflict and symlink checks still happen before any file is rendered; an error thrown or rejected by `render` fails `scaffold()`, and files written earlier in the call remain.
+The directory is copied exactly: every file's bytes and permission bits. Nothing in it is read or replaced, so it can hold binaries, executable scripts, and files in any syntax.
 
 ```text
 templates/base/_gitignore   -> my-project/.gitignore
 templates/base/__tests__/   -> my-project/__tests__/
 ```
 
-A single leading `_` on a filename becomes `.`, while `__` stays unchanged. Call `scaffold()` more than once with `conflict: "overwrite"` to layer templates.
+- A single leading `_` on a copied file's name becomes `.`; `__` and a file named only `_` or `_.` stay unchanged. Directory names are never renamed.
+- A copied directory holding both a file and its `_` form, such as `.gitignore` and `_gitignore`, throws an error naming both.
+- Symlinks in the copied directory, to files or directories, are skipped.
+- To layer directories, call `scaffold()` more than once with `conflict: "overwrite"`.
+
+## Files written from code
+
+A file that depends on the user's answers is written from code: `write` maps a path in the new project to its text. TypeScript checks the code that produces each file.
+
+<include lang="ts" meta='title="src/index.ts"'>
+  ../../../examples/modules/create-files.ts
+</include>
+
+- `write` comes after `copy`, so a `write` entry wins over the copied file at the same path and keeps that file's permission bits.
+- Keys are written as given, with no `_` rename. A key must stay inside the new project and outside `.git`.
+- Values are text. Binaries and executables belong in the copied directory.
+- For prose-heavy files with many substitutions (such as a README), render them with any template engine and pass the resulting strings in `write`.
 
 ## `scaffold(options)`
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldOptions" />
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldResult" />
 
-See [Locating templates](#locating-templates) for how `template` resolves.
+See [Locating the directory to copy](#locating-the-directory-to-copy) for how `copy` resolves. A call needs `copy`, `write`, or both; one that names neither does not compile.
 
-The default `conflict: "abort"` throws for a non-empty destination. `"overwrite"` replaces conflicting files and leaves unrelated destination files in place.
+| `conflict`          | Destination with files                                                  |
+| ------------------- | ----------------------------------------------------------------------- |
+| `"abort"` (default) | Throws before writing                                                   |
+| `"overwrite"`       | Replaces conflicting files and leaves unrelated destination files alone |
+| `"replace"`         | Deletes everything but `.git`, then writes                              |
 
-`dest` itself may be a symlink (its target is the destination), but an existing destination file or ancestor directory that is a symlink resolving outside that directory, or to a missing target, throws before any file is written. Symlinks that stay inside the destination are followed.
+A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes a conflicting file in place, so it must be a regular file with a single link: a hard-linked file, a FIFO, or a device throws.
 
-Containment is checked again after rendering and before each write, including binary copies. A detected redirect of the canonical destination root or an escaping link introduced during rendering aborts the call; earlier writes remain. These path checks are not atomic with filesystem writes: use a destination whose directories cannot be concurrently modified by untrusted processes.
+All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive collisions, and conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots). Symlinks resolving outside `dest`, to missing targets, or into `.git` are rejected (`dest` itself may be a symlink).
 
-## `runSteps(steps, cwd)`
+<Callout type="warn">
+  These path checks are not atomic with filesystem writes. Use a destination whose directories
+  untrusted processes cannot modify concurrently.
+</Callout>
+
+## `runSteps(steps, cwd, options?)`
 
 ```ts
 await runSteps(
@@ -85,23 +92,20 @@ await runSteps(
 );
 ```
 
-Steps run in order and stop at the first error.
+Steps run in order and stop at the first error. A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), which sets the [CLI's exit status](/docs/guide/error-handling#exit-status) when it is an integer from `1` to `255`; when the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`. `install` and `command` children write to standard error so stdout stays clean (e.g. for `--json`). A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against `runSteps`'s `cwd`. Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
+
+`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="PostScaffoldStep" />
 
-| Step          | Behavior                                                              |
-| ------------- | --------------------------------------------------------------------- |
-| `install`     | Detect the package manager and install dependencies                   |
-| `git-init`    | Initialize Git and optionally create a commit                         |
-| `open-editor` | Open `$EDITOR` or VS Code; warn instead of failing when unavailable   |
-| `command`     | Run `cmd` through the platform shell, optionally in a different `cwd` |
+If Git has no `user.name` or `user.email`, `git-init` uses `Crust` / `crust@scaffolded.project` for the missing field on the initial commit only. Nothing is written to the repository config.
 
 ## Utilities
 
-```ts
-interpolate("Hello, {{name}}!", { name: "world" }); // => "Hello, world!"
-```
+- `detectPackageManager(cwd?)` returns the `PackageManager` named by a lockfile in `cwd`, else by `npm_config_user_agent`, else `undefined`. The `install` step falls back to npm.
+- `packageManagerFromUserAgent(userAgent)` reads the package manager from an `npm_config_user_agent` value, which package managers set for the scripts and `create` commands they run; `null` when it names none.
+- `isInGitRepo(cwd?)` reports whether the path is inside a Git work tree.
 
-`interpolate()` replaces placeholders in a string; it is the default `render`. `detectPackageManager(cwd?)` checks lockfiles, then `npm_config_user_agent`, and defaults to npm; `isInGitRepo(cwd?)` reports whether the path is inside a Git work tree.
-
-`PackageManager` is the type `detectPackageManager()` returns. The [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/create/src/index.ts) is the complete export list.
+The [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/create/src/index.ts) is the complete export list.

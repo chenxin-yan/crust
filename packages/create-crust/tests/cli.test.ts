@@ -1,28 +1,36 @@
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
+import { parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
+import type { RunProcessResult } from "@crustjs/utils/process";
+import { withEnv } from "crustjs/testing";
+import { runInteractive } from "crustjs/testing/interactive";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import corePackage from "../../core/package.json";
 import crustPackage from "../../crust/package.json";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
-import extensionsPackage from "../../extensions/package.json";
-import type { RunProcessResult } from "../../utils/src/process.ts";
+import frameworkPackage from "../../crustjs/package.json";
+import packageJson from "../package.json";
+import { app } from "../src/index.ts";
+import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const builtCliPath = join(packageRoot, ".crust", "root", "bin", "create-crust.js");
-const tempRoots: string[] = [];
+const tempRoots: Array<string> = [];
 
 function makeTempRoot(label: string): string {
 	const dir = mkdtempSync(join(tmpdir(), `${label}-`));
@@ -31,16 +39,17 @@ function makeTempRoot(label: string): string {
 }
 
 async function runCreateCrust(
-	args: string[],
-	options?: { env?: Record<string, string>; cwd?: string; entrypoint?: string },
+	args: Array<string>,
+	options?: { cwd?: string; entrypoint?: string; userAgent?: string },
 ): Promise<RunProcessResult> {
+	const env = { ...process.env };
+	delete env.npm_config_user_agent;
+	if (options?.userAgent !== "") {
+		env.npm_config_user_agent = options?.userAgent ?? "npm/11.0.0";
+	}
 	return runBoundedProcess("node", [options?.entrypoint ?? builtCliPath, ...args], {
 		cwd: options?.cwd ?? packageRoot,
-		env: {
-			...process.env,
-			npm_config_user_agent: "npm/11.0.0",
-			...options?.env,
-		},
+		env,
 		// Below the 30s test timeout, so a hung CLI fails with its output.
 		timeout: 20_000,
 	});
@@ -53,54 +62,145 @@ afterEach(async () => {
 	}
 });
 
+// Each `tsconfig.json` the Quick Start's manual setup shows: one for Bun, one for Node.js.
+const quickStartTsconfigs = Array.from(
+	readFileSync(
+		resolve(packageRoot, "../../apps/docs/content/docs/quick-start.mdx"),
+		"utf8",
+	).matchAll(/```json title="tsconfig\.json"\r?\n(.*?)```/gs),
+	([, text = ""]) => jsonObject(parseJsonText(text)),
+);
+
+// Checks what the scaffolder interpolates, not the template's static content.
+const expectManifest = (text: string, runtime: string, artifact: string) => {
+	const name = "my-cli";
+	const pkg = jsonObject(parseJsonText(text));
+	expect(text).toBe(`${JSON.stringify(pkg, null, "\t")}\n`);
+	expect(pkg).toMatchObject({
+		$schema: "./node_modules/@crustjs/cli/schema/package.json",
+		name,
+		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
+		private: true,
+		bin: { [name]: "src/cli.ts" },
+		scripts: {
+			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
+			build: "crust build",
+			release: "crust build && crust publish",
+			// A binary's Node launcher runs the binary built for this machine.
+			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
+			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
+		},
+		devDependencies: {
+			"@crustjs/cli": `^${crustPackage.version}`,
+			[`@types/${runtime}`]: { bun: "^1.4.0", node: "^24" }[runtime],
+		},
+		engines: { [runtime]: jsonString(frameworkPackage, "engines", runtime) },
+	});
+	expect(pkg.dependencies).toEqual({ crustjs: `^${frameworkPackage.version}` });
+	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
+	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
+	const devDependencies = jsonObject(pkg, "devDependencies");
+	expect([devDependencies.tsdown, devDependencies["@tsdown/exe"]]).toEqual(
+		runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
+	);
+	// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
+	const targets = runtime === "bun" ? BUN_TARGET_NAMES : NODE_TARGET_NAMES;
+	const crust: JsonObject = { runtime, artifact };
+	if (artifact === "binary") {
+		crust.targets = [...targets];
+	}
+	expect(pkg.crust).toEqual(crust);
+};
+
+async function scaffoldWithGitInto(heldFiles: Array<string>): Promise<string> {
+	const projectDir = join(makeTempRoot("create-crust-git-existing"), "existing-cli");
+	mkdirSync(projectDir);
+	for (const file of heldFiles) {
+		writeFileSync(join(projectDir, file), "mine", "utf8");
+	}
+	const result = await runCreateCrust([
+		projectDir,
+		"--runtime",
+		"bun",
+		"--no-install",
+		"--git",
+		"--overwrite",
+	]);
+	expect(result.exitCode, result.stderr).toBe(0);
+	return projectDir;
+}
+
+const git = (cwd: string, ...args: Array<string>) =>
+	runBoundedProcess("git", args, { cwd, timeout: 10_000 });
+
 describe("create-crust CLI", () => {
 	beforeAll(() => {
 		if (!existsSync(builtCliPath)) {
 			throw new Error(
-				`Built CLI not found at ${builtCliPath}. Run the package build before tests (e.g. pnpm run build in this package or pnpm run test).`,
+				`Built CLI not found at ${builtCliPath}. Stage the CLI before tests (e.g. pnpm run stage in this package or pnpm run test).`,
 			);
 		}
 	});
 
-	it("scaffolds a project non-interactively when flags are provided", async () => {
-		const tempRoot = makeTempRoot("create-crust-cli");
-		const projectDir = join(tempRoot, "my-cli");
+	it.each([
+		["bun", "binary"],
+		["node", "package"],
+	])(
+		"scaffolds a %s project with the default %s artifact non-interactively",
+		async (runtime, artifact) => {
+			const projectDir = join(makeTempRoot("create-crust-cli"), "my-cli");
 
-		const result = await runCreateCrust([
-			projectDir,
-			"--runtime",
-			"bun",
-			"--no-install",
-			"--no-git",
-		]);
+			const result = await runCreateCrust([
+				projectDir,
+				"--runtime",
+				runtime,
+				"--no-install",
+				"--no-git",
+			]);
 
-		expect(result.exitCode).toBe(0);
-		expect(result.stderr).not.toContain("Error:");
-		expect(result.stdout).toContain("Created my-cli!");
-		const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
-		expect(pkg).toEqual(expectedManifest("bun", "binary"));
-		const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf-8"));
-		expect(tsconfig.compilerOptions.lib).toEqual(["ESNext"]);
-		expect(tsconfig.compilerOptions.types).toEqual(["bun"]);
-		const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf-8");
-		// `bin` points at the source, so the linked command needs the runtime's shebang.
-		expect(cli.startsWith("#!/usr/bin/env bun\n")).toBe(true);
-		expect(cli).toContain('new Crust("my-cli"');
-		expect(cli).toContain(".execute()");
-		expect(cli).toContain("help()");
-		expect(cli).toContain("version: pkg.version");
-		expect(cli).toContain("version()");
-		expect(cli).toContain('import pkg from "../package.json" with { type: "json" };');
-		const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf-8");
-		expect(gitignore).toContain("node_modules");
-		expect(gitignore).toContain(".crust");
-		const readme = readFileSync(join(projectDir, "README.md"), "utf-8");
-		expect(readme).toContain("# my-cli");
-		expect(readme).toContain("npm run dev");
-		expect(readme).toContain("npm run release");
-		expect(existsSync(join(projectDir, "node_modules"))).toBe(false);
-		expect(existsSync(join(projectDir, ".git"))).toBe(false);
-	}, 30_000);
+			expect(result.exitCode).toBe(0);
+			expect(result.stderr).not.toContain("Error:");
+			expect(result.stdout).toContain("Created my-cli!");
+			expect(result.stderr).toContain("Next steps:\n  cd ");
+			expect(result.stderr).toContain("npm run dev");
+			expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
+			const tsconfig = readJsonObject(join(projectDir, "tsconfig.json"));
+			const compilerOptions = jsonObject(tsconfig, "compilerOptions");
+			expect(compilerOptions.types).toEqual([runtime]);
+			// Node runs the source with its types stripped; tsc resolves and rejects as Node does.
+			expect([compilerOptions.moduleResolution, compilerOptions.erasableSyntaxOnly]).toEqual(
+				runtime === "node" ? ["NodeNext", true] : ["bundler", undefined],
+			);
+			// The Quick Start's manual setup shows the same project; the scaffold may add stricter options.
+			const manual = quickStartTsconfigs.find(
+				(shown) => JSON.stringify(jsonObject(shown, "compilerOptions").types) === `["${runtime}"]`,
+			);
+			expect(manual, `the Quick Start shows no tsconfig.json for ${runtime}`).toBeDefined();
+			expect(tsconfig).toMatchObject(manual ?? {});
+			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
+			// `bin` points at the source, so the linked command needs the runtime's shebang.
+			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
+			expect(cli).toContain("await execute(app);");
+			const appSource = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
+			expect(appSource).toContain('export const app = new Crust("my-cli"');
+			expect(appSource).toContain("description: pkg.description");
+			expect(appSource).toContain("version: pkg.version");
+			expect(appSource).toContain('import pkg from "../package.json" with { type: "json" };');
+			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf8");
+			expect(test).toContain("captureExecute(app,");
+			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf8");
+			expect(gitignore).toContain("node_modules");
+			expect(gitignore).toContain(".crust");
+			const readme = readFileSync(join(projectDir, "README.md"), "utf8");
+			expect(readme).toContain("# my-cli");
+			expect(readme).toContain("npm run dev");
+			expect(readme).toContain("npm run release");
+			expect(readme).not.toContain("bun run");
+			expect(existsSync(join(projectDir, "node_modules"))).toBe(false);
+			expect(existsSync(join(projectDir, ".git"))).toBe(false);
+		},
+		30_000,
+	);
 
 	it("uses the destination lockfile for instructions before installation", async () => {
 		const projectDir = join(makeTempRoot("create-crust-lockfile"), "my-cli");
@@ -117,9 +217,33 @@ describe("create-crust CLI", () => {
 		]);
 
 		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("  pnpm install\n  pnpm run dev");
-		expect(readFileSync(join(projectDir, "README.md"), "utf-8")).toContain("pnpm run dev");
+		expect(result.stderr).toContain("  pnpm install\n  pnpm run dev");
+		expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain("pnpm run dev");
 	});
+
+	// Run by path, as in `node create-crust.js`: no package manager sets a user agent.
+	it.each([
+		["bun", "bun"],
+		["node", "npm"],
+	])(
+		"uses the %s runtime's package manager when none is detected",
+		async (runtime, pm) => {
+			const projectDir = join(makeTempRoot("create-crust-runtime-pm"), "other-cli");
+
+			const result = await runCreateCrust(
+				[projectDir, "--runtime", runtime, "--no-install", "--no-git"],
+				{ userAgent: "" },
+			);
+
+			expect(result.exitCode, result.stderr).toBe(0);
+			expect(result.stderr).toContain(`  ${pm} install\n  ${pm} run dev`);
+			expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain(`${pm} run test`);
+			expect(readFileSync(join(projectDir, "src", "app.ts"), "utf8")).toContain(
+				'new Crust("other-cli"',
+			);
+		},
+		30_000,
+	);
 
 	it.each(["bundle", "source"])(
 		"finds %s templates through a .bin entry in another package root",
@@ -129,10 +253,10 @@ describe("create-crust CLI", () => {
 			const tempRoot = makeTempRoot("create-crust-shim");
 			const binDir = join(tempRoot, "node_modules", ".bin");
 			mkdirSync(binDir, { recursive: true });
-			writeFileSync(join(tempRoot, "package.json"), '{"name":"launcher-cache"}', "utf-8");
+			writeFileSync(join(tempRoot, "package.json"), '{"name":"launcher-cache"}', "utf8");
 			const shim = join(binDir, mode === "source" ? "create-crust" : "create-crust.mjs");
 			if (mode === "source") {
-				symlinkSync(join(packageRoot, "src", "index.ts"), shim, "file");
+				symlinkSync(join(packageRoot, "src", "cli.ts"), shim, "file");
 			} else {
 				writeFileSync(shim, `await import(${JSON.stringify(pathToFileURL(builtCliPath).href)});\n`);
 			}
@@ -143,108 +267,17 @@ describe("create-crust CLI", () => {
 				{ cwd: tempRoot, entrypoint: shim },
 			);
 
-			expect(result.stderr).not.toContain("Template directory");
+			expect(result.stderr).not.toContain("to copy does not exist");
 			expect(result.exitCode).toBe(0);
 			expect(result.stdout).toContain("Created my-cli!");
 			expect(existsSync(join(projectDir, "src", "cli.ts"))).toBe(true);
-			const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
-			expect(pkg.scripts.dev).toBe("bun run src/cli.ts");
+			const pkg = readJsonObject(join(projectDir, "package.json"));
+			expect(jsonObject(pkg, "scripts").dev).toBe("bun run src/cli.ts");
 		},
 		30_000,
 	);
 
-	it("scaffolds a Node runtime project through the real CLI", async () => {
-		const tempRoot = makeTempRoot("create-crust-node");
-		const projectDir = join(tempRoot, "node-cli");
-
-		const result = await runCreateCrust([
-			projectDir,
-			"--runtime",
-			"node",
-			"--no-install",
-			"--no-git",
-		]);
-
-		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("npm run dev");
-		const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
-		expect(pkg).toEqual(expectedManifest("node", "package", "node-cli"));
-		const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf-8"));
-		expect(tsconfig.compilerOptions.lib).toEqual(["ESNext"]);
-		expect(tsconfig.compilerOptions.types).toEqual(["node"]);
-		expect(
-			readFileSync(join(projectDir, "src", "cli.ts"), "utf-8").startsWith("#!/usr/bin/env node\n"),
-		).toBe(true);
-		const readme = readFileSync(join(projectDir, "README.md"), "utf-8");
-		expect(readme).toContain("npm run dev");
-		expect(readme).not.toContain("bun run");
-	}, 30_000);
-
-	it("scaffolds a Deno runtime project through the real CLI", async () => {
-		const tempRoot = makeTempRoot("create-crust-deno");
-		const projectDir = join(tempRoot, "deno-cli");
-
-		const result = await runCreateCrust([
-			projectDir,
-			"--runtime",
-			"deno",
-			"--no-install",
-			"--no-git",
-		]);
-
-		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("deno task dev");
-		const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
-		expect(pkg).toEqual(expectedManifest("deno", "binary", "deno-cli"));
-		const tsconfig = JSON.parse(readFileSync(join(projectDir, "tsconfig.json"), "utf-8"));
-		expect(tsconfig.compilerOptions.lib).toEqual(["ESNext", "deno.window"]);
-		expect(tsconfig.compilerOptions.types).toEqual([]);
-		expect(
-			readFileSync(join(projectDir, "src", "cli.ts"), "utf-8").startsWith(
-				"#!/usr/bin/env -S deno run -A\n",
-			),
-		).toBe(true);
-		const readme = readFileSync(join(projectDir, "README.md"), "utf-8");
-		expect(readme).toContain("deno task dev");
-		expect(readme).not.toContain("bun run");
-	}, 30_000);
-
-	// Key order is part of the generated bytes.
-	const expectedManifest = (runtime: string, artifact: string, name = "my-cli") => ({
-		$schema: "./node_modules/@crustjs/crust/schema/package.json",
-		name,
-		version: "0.0.0",
-		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
-		private: true,
-		type: "module",
-		description: "A CLI built with Crust",
-		crust: { runtime, artifact },
-		bin: { [name]: "src/cli.ts" },
-		scripts: {
-			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts", deno: "deno run -A src/cli.ts" }[
-				runtime
-			],
-			build: "crust build",
-			release: "crust publish",
-			start: `${{ bun: "bun", node: "node", deno: "deno run -A" }[runtime]} .crust/root/bin/${name}.js`,
-			"check:types": runtime === "deno" ? "deno check src/cli.ts" : "tsc --noEmit",
-		},
-		...(runtime === "node" ? { engines: { node: ">=24" } } : {}),
-		dependencies: {
-			"@crustjs/core": `^${corePackage.version}`,
-			"@crustjs/extensions": `^${extensionsPackage.version}`,
-		},
-		devDependencies: {
-			"@crustjs/crust": `^${crustPackage.version}`,
-			...{
-				bun: { "@types/bun": "latest", typescript: "^7.0.2" },
-				node: { "@types/node": "^24", typescript: "^7.0.2" },
-				deno: {},
-			}[runtime],
-		},
-	});
-
-	for (const runtime of ["bun", "node", "deno"]) {
+	for (const runtime of ["bun", "node"]) {
 		it.each(["package", "binary"])(
 			`scaffolds ${runtime} with explicit artifact %s`,
 			async (artifact) => {
@@ -259,110 +292,206 @@ describe("create-crust CLI", () => {
 					"--no-git",
 				]);
 				expect(result.exitCode, result.stderr).toBe(0);
-				const manifest = readFileSync(join(projectDir, "package.json"), "utf8");
-				expect(manifest).toBe(
-					`${JSON.stringify(expectedManifest(runtime, artifact), null, "\t")}\n`,
-				);
+				expectManifest(readFileSync(join(projectDir, "package.json"), "utf8"), runtime, artifact);
 				const readme = readFileSync(join(projectDir, "README.md"), "utf8");
 				expect(readme).toContain(`Runtime: **${runtime}**`);
 				expect(readme).toContain(`Build output: **${artifact}**`);
+				expect(readme).not.toContain("<%");
 				expect(readme).toContain("npm is optional");
 			},
 		);
 	}
 
-	it("installs a Deno runtime project with deno install", async () => {
-		const tempRoot = makeTempRoot("create-crust-deno-install");
-		const projectDir = join(tempRoot, "deno-cli");
-		// A fake `deno` on PATH records its argv so the test proves the CLI runs
-		// `deno install` instead of the detected npm-style package manager.
-		const binDir = join(tempRoot, "bin");
-		const argvLog = join(tempRoot, "deno-argv.txt");
-		mkdirSync(binDir);
-		if (process.platform === "win32") {
-			writeFileSync(join(binDir, "deno.cmd"), `@echo %*> "${argvLog}"\r\n`);
-		} else {
-			const shim = join(binDir, "deno");
-			writeFileSync(shim, `#!/bin/sh\necho "$@" > "${argvLog}"\n`);
-			chmodSync(shim, 0o755);
-		}
+	it("rejects an unknown --runtime before writing anything", async () => {
+		const projectDir = join(makeTempRoot("create-crust-unknown-runtime"), "my-cli");
 
-		const result = await runCreateCrust(
-			[projectDir, "--runtime", "deno", "--install", "--no-git"],
-			{ env: { PATH: `${binDir}${delimiter}${process.env.PATH}` } },
-		);
+		const result = await runCreateCrust([
+			projectDir,
+			"--runtime",
+			"python",
+			"--no-install",
+			"--no-git",
+		]);
 
-		expect(result.exitCode).toBe(0);
-		expect(readFileSync(argvLog, "utf-8").trim()).toBe("install");
-		expect(result.stdout).not.toContain("  deno install");
-		expect(readFileSync(join(projectDir, "README.md"), "utf-8")).toContain("deno install");
-		expect(existsSync(join(projectDir, "package-lock.json"))).toBe(false);
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("Invalid value for --runtime. Expected one of: bun, node");
+		expect(existsSync(projectDir)).toBe(false);
+	}, 30_000);
+
+	it.each(["--help", "-h"])(
+		"prints usage for %s without scaffolding",
+		async (flag) => {
+			const tempRoot = makeTempRoot("create-crust-help");
+
+			const result = await runCreateCrust([flag], { cwd: tempRoot });
+
+			expect(result.exitCode, result.stderr).toBe(0);
+			expect(result.stdout).toContain("Usage:");
+			expect(result.stdout).toContain("--runtime");
+			expect(readdirSync(tempRoot)).toEqual([]);
+		},
+		30_000,
+	);
+
+	it("prints its version for --version", async () => {
+		const result = await runCreateCrust(["--version"]);
+
+		expect(result.exitCode, result.stderr).toBe(0);
+		expect(result.stdout).toContain(packageJson.version);
 	}, 30_000);
 
 	// The basename becomes the package name, bin key, and a quoted TS string, so
 	// positional input must meet the same command-name contract as the prompt.
-	it.each(['bad"name'])(
-		"rejects the project directory basename %j before writing anything",
-		async (dirName) => {
-			const tempRoot = makeTempRoot("create-crust-bad-name");
-			const projectDir = join(tempRoot, dirName);
+	it("rejects an unsafe project directory basename before writing anything", async () => {
+		const dirName = 'bad"name';
+		const tempRoot = makeTempRoot("create-crust-bad-name");
+		const projectDir = join(tempRoot, dirName);
 
-			const result = await runCreateCrust([
-				projectDir,
-				"--runtime",
-				"node",
-				"--no-install",
-				"--no-git",
-			]);
+		const result = await runCreateCrust([
+			projectDir,
+			"--runtime",
+			"node",
+			"--no-install",
+			"--no-git",
+		]);
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain(
+			`Error: Project name ${JSON.stringify(dirName)} is not safe for the generated project.`,
+		);
+		expect(existsSync(projectDir)).toBe(false);
+	}, 30_000);
+
+	// The basename is also the npm package name, which `crust build` checks.
+	it.each([
+		["MyCLI", "mycli"],
+		["http", "my-cli"],
+	])(
+		"rejects a project directory basename npm refuses, %j, before writing anything",
+		async (dirName, suggestion) => {
+			const projectDir = join(makeTempRoot("create-crust-npm-name"), dirName);
+
+			const result = await runCreateCrust([projectDir, "--no-install", "--no-git"]);
 
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toContain(
-				`Error: Project name ${JSON.stringify(dirName)} is not safe for the generated project.`,
+				`Error: Project name ${JSON.stringify(dirName)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
 			);
 			expect(existsSync(projectDir)).toBe(false);
 		},
 		30_000,
 	);
 
-	it("aborts cleanly when the destination exists and --no-overwrite is passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-no-overwrite");
-		const projectDir = join(tempRoot, "existing-cli");
-		mkdirSync(projectDir, { recursive: true });
-		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf-8");
+	it('rejects "." in a directory whose name npm refuses before writing anything', async () => {
+		const projectDir = join(makeTempRoot("create-crust-npm-name-dot"), "http");
+		mkdirSync(projectDir);
 
-		const result = await runCreateCrust([
+		const result = await runCreateCrust([".", "--no-install", "--no-git"], { cwd: projectDir });
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain('Error: Project name "http" is not a name npm accepts');
+		expect(readdirSync(projectDir)).toEqual([]);
+	}, 30_000);
+
+	it("refuses a directory npm refuses at the prompt", async () => {
+		const tempRoot = makeTempRoot("create-crust-npm-name-prompt");
+		const terminal = runInteractive(app, ["--runtime", "bun", "--no-install", "--no-git"]);
+		await terminal.waitFor(/Project directory/);
+		terminal.type(join(tempRoot, "http"));
+		terminal.keys("enter");
+		await terminal.waitFor(/Project name "http" is not a name npm accepts/);
+		terminal.keys("ctrl+c");
+
+		expect((await terminal.done).exitCode).toBe(130);
+		expect(readdirSync(tempRoot)).toEqual([]);
+	});
+
+	it("requires a Git decision outside a repository before writing without a terminal", async () => {
+		const root = makeTempRoot("create-crust-no-git-choice");
+		const projectDir = join(root, "my-cli");
+		const result = await withEnv(
+			{
+				...process.env,
+				GIT_DIR: undefined,
+				GIT_WORK_TREE: undefined,
+				GIT_CEILING_DIRECTORIES: resolve(root, ".."),
+			},
+			() => runCreateCrust([projectDir, "--runtime", "bun", "--no-install"]),
+		);
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("interactive terminal");
+		expect(existsSync(projectDir)).toBe(false);
+	}, 30_000);
+
+	it.each([[["--no-overwrite"]], [[]]])(
+		"fails without writing when the destination exists, given %j",
+		async (flags) => {
+			const tempRoot = makeTempRoot("create-crust-no-overwrite");
+			const projectDir = join(tempRoot, "existing-cli");
+			mkdirSync(projectDir, { recursive: true });
+			writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
+
+			const result = await runCreateCrust([
+				projectDir,
+				"--runtime",
+				"bun",
+				"--no-install",
+				"--no-git",
+				...flags,
+			]);
+
+			expect(result.exitCode).toBe(1);
+			expect(result.stdout).toBe("");
+			expect(result.stderr).toContain(
+				'Directory "existing-cli" already exists. Pass --overwrite to write into it.',
+			);
+			expect(readFileSync(join(projectDir, "sentinel.txt"), "utf8")).toBe("keep me");
+			expect(existsSync(join(projectDir, "package.json"))).toBe(false);
+		},
+		30_000,
+	);
+
+	it("ends without an error when the overwrite prompt is answered no", async () => {
+		const projectDir = join(makeTempRoot("create-crust-declined"), "existing-cli");
+		mkdirSync(projectDir);
+		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
+		const terminal = runInteractive(app, [
 			projectDir,
 			"--runtime",
 			"bun",
 			"--no-install",
 			"--no-git",
-			"--no-overwrite",
 		]);
+		await terminal.waitFor(/already exists\. Overwrite\?/);
+		terminal.keys("enter");
 
-		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("Aborted.");
-		expect(readFileSync(join(projectDir, "sentinel.txt"), "utf-8")).toBe("keep me");
-		expect(existsSync(join(projectDir, "package.json"))).toBe(false);
-	}, 30_000);
+		expect(await terminal.done).toMatchObject({ exitCode: 0, stdout: "Aborted.\n" });
+		expect(readdirSync(projectDir)).toEqual(["sentinel.txt"]);
+	});
 
-	it("aborts scaffolding into a non-empty current directory without --overwrite", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-non-empty");
-		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf-8");
+	it("fails when the current directory is not empty and --overwrite is not passed", async () => {
+		// mkdtemp's random suffix has capitals, which npm refuses in the name "." scaffolds.
+		const tempRoot = join(makeTempRoot("create-crust-dot-non-empty"), "dot-cli");
+		mkdirSync(tempRoot);
+		writeFileSync(join(tempRoot, "sentinel.txt"), "keep me", "utf8");
 
-		const result = await runCreateCrust(
-			[".", "--runtime", "bun", "--no-install", "--no-git", "--no-overwrite"],
-			{ cwd: tempRoot },
+		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
+			cwd: tempRoot,
+		});
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain(
+			"The current directory is not empty. Pass --overwrite to write into it.",
 		);
-
-		expect(result.exitCode).toBe(0);
-		expect(result.stdout).toContain("Aborted.");
-		expect(readFileSync(join(tempRoot, "sentinel.txt"), "utf-8")).toBe("keep me");
+		expect(readFileSync(join(tempRoot, "sentinel.txt"), "utf8")).toBe("keep me");
 		expect(existsSync(join(tempRoot, "package.json"))).toBe(false);
 	}, 30_000);
 
 	it("scaffolds into a non-empty current directory when --overwrite is passed", async () => {
-		const tempRoot = makeTempRoot("create-crust-dot-overwrite");
-		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf-8");
+		const tempRoot = join(makeTempRoot("create-crust-dot-overwrite"), "dot-cli");
+		mkdirSync(tempRoot);
+		writeFileSync(join(tempRoot, "package.json"), '{"name":"old"}', "utf8");
 
 		const result = await runCreateCrust(
 			[".", "--runtime", "bun", "--no-install", "--no-git", "--overwrite"],
@@ -372,32 +501,37 @@ describe("create-crust CLI", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stderr).not.toContain("Error:");
 		expect(existsSync(join(tempRoot, "src", "cli.ts"))).toBe(true);
-		const pkg = JSON.parse(readFileSync(join(tempRoot, "package.json"), "utf-8"));
+		const pkg = readJsonObject(join(tempRoot, "package.json"));
 		expect(pkg.name).toBe(basename(tempRoot));
 	}, 30_000);
 
-	it.each(["."])(
-		"scaffolds into an empty current directory given %j without prompting",
-		async (directory) => {
-			const tempRoot = makeTempRoot("create-crust-dot-empty");
+	it('scaffolds into an empty current directory given "." without prompting', async () => {
+		const tempRoot = join(makeTempRoot("create-crust-dot-empty"), "dot-cli");
+		mkdirSync(tempRoot);
 
-			const result = await runCreateCrust(
-				[directory, "--runtime", "bun", "--no-install", "--no-git"],
-				{ cwd: tempRoot },
-			);
+		const result = await runCreateCrust([".", "--runtime", "bun", "--no-install", "--no-git"], {
+			cwd: tempRoot,
+		});
 
-			expect(result.exitCode).toBe(0);
-			expect(result.stderr).not.toContain("Error:");
-			expect(existsSync(join(tempRoot, "package.json"))).toBe(true);
-			expect(result.stdout).not.toContain("  cd ");
-		},
-		30_000,
-	);
+		expect(result.exitCode).toBe(0);
+		expect(result.stderr).not.toContain("Error:");
+		expect(existsSync(join(tempRoot, "package.json"))).toBe(true);
+		expect(result.stdout).not.toContain("  cd ");
+	}, 30_000);
 
-	it.each([
-		["nested-cli", "./nested-cli"],
-		["./nested-cli", "./nested-cli"],
-	])(
+	// Windows always double-quotes the target and joins it with a backslash.
+	it.each(
+		process.platform === "win32"
+			? [
+					["nested-cli", '"./nested-cli"'],
+					["my apps/nested-cli", String.raw`"./my apps\nested-cli"`],
+				]
+			: [
+					["nested-cli", "./nested-cli"],
+					["./nested-cli", "./nested-cli"],
+					["my apps/nested-cli", "'./my apps/nested-cli'"],
+				],
+	)(
 		"prints a cd step for %j as %j",
 		async (directory, cdTarget) => {
 			const tempRoot = makeTempRoot("create-crust-cd-step");
@@ -408,37 +542,27 @@ describe("create-crust CLI", () => {
 			);
 
 			expect(result.exitCode, result.stderr).toBe(0);
-			expect(result.stdout).toContain(`  cd ${cdTarget}\n`);
+			expect(result.stderr).toContain(`  cd ${cdTarget}\n`);
 		},
 		30_000,
 	);
 
 	// Missing intermediate directories must not hide the enclosing repository.
-	it.each(["missing-parent/inside-repo-cli"])(
-		"skips git initialization for repo/%s even when --git is passed",
-		async (relativeDir) => {
-			const tempRoot = makeTempRoot("create-crust-git-repo");
-			const repoRoot = join(tempRoot, "repo");
-			const projectDir = join(repoRoot, relativeDir);
-			mkdirSync(repoRoot, { recursive: true });
+	it("skips git initialization for a destination with missing parents inside a repository, even when --git is passed", async () => {
+		const tempRoot = makeTempRoot("create-crust-git-repo");
+		const repoRoot = join(tempRoot, "repo");
+		const projectDir = join(repoRoot, "missing-parent", "inside-repo-cli");
+		mkdirSync(repoRoot, { recursive: true });
 
-			const gitInit = await runBoundedProcess("git", ["init"], { cwd: repoRoot, timeout: 10_000 });
-			expect(gitInit.exitCode).toBe(0);
+		const gitInit = await runBoundedProcess("git", ["init"], { cwd: repoRoot, timeout: 10_000 });
+		expect(gitInit.exitCode).toBe(0);
 
-			const result = await runCreateCrust([
-				projectDir,
-				"--runtime",
-				"bun",
-				"--no-install",
-				"--git",
-			]);
+		const result = await runCreateCrust([projectDir, "--runtime", "bun", "--no-install", "--git"]);
 
-			expect(result.exitCode, result.stderr).toBe(0);
-			expect(existsSync(join(projectDir, "package.json"))).toBe(true);
-			expect(existsSync(join(projectDir, ".git"))).toBe(false);
-		},
-		30_000,
-	);
+		expect(result.exitCode, result.stderr).toBe(0);
+		expect(existsSync(join(projectDir, "package.json"))).toBe(true);
+		expect(existsSync(join(projectDir, ".git"))).toBe(false);
+	}, 30_000);
 
 	it("initializes git for a destination with missing parents outside any repository", async () => {
 		const tempRoot = makeTempRoot("create-crust-git-outside");
@@ -453,5 +577,51 @@ describe("create-crust CLI", () => {
 
 		expect(result.exitCode, result.stderr).toBe(0);
 		expect(existsSync(join(projectDir, ".git"))).toBe(true);
+	}, 30_000);
+
+	it("commits the scaffold in an existing empty directory", async () => {
+		const projectDir = await scaffoldWithGitInto([]);
+
+		const committed = await git(projectDir, "ls-tree", "--name-only", "HEAD");
+		expect(committed.stdout.split("\n")).toContain("package.json");
+	}, 30_000);
+
+	// Files that were there before belong to the user: they stay out of the index and history.
+	it("initializes git without staging or committing in a directory that held files", async () => {
+		const projectDir = await scaffoldWithGitInto(["notes.txt"]);
+
+		// Git for Windows prints forward slashes: compare the directories, not the spellings.
+		const topLevel = (await git(projectDir, "rev-parse", "--show-toplevel")).stdout.trim();
+		expect(realpathSync(topLevel)).toBe(realpathSync(projectDir));
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
+	}, 30_000);
+
+	it("keeps a file written into the destination while the prompts were open out of git", async () => {
+		const projectDir = join(makeTempRoot("create-crust-git-late-file"), "existing-cli");
+		mkdirSync(projectDir);
+		// From source, artifactPath finds the templates from the entrypoint's package.
+		const { argv } = process;
+		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
+		try {
+			const terminal = runInteractive(app, [
+				projectDir,
+				"--artifact",
+				"package",
+				"--no-install",
+				"--git",
+				"--overwrite",
+			]);
+			await terminal.waitFor(/Runtime/);
+			writeFileSync(join(projectDir, "notes.txt"), "mine", "utf8");
+			terminal.keys("enter");
+
+			expect((await terminal.done).exitCode).toBe(0);
+		} finally {
+			process.argv = argv;
+		}
+		expect(readFileSync(join(projectDir, "notes.txt"), "utf8")).toBe("mine");
+		expect((await git(projectDir, "ls-files")).stdout).toBe("");
+		expect((await git(projectDir, "rev-parse", "--verify", "HEAD")).exitCode).not.toBe(0);
 	}, 30_000);
 });

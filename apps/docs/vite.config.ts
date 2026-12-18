@@ -2,13 +2,24 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
-import mdx from "fumadocs-mdx/vite";
+import { fumadocsMdx } from "fumadocs-mdx/vite";
+import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
-import { toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { MODULE_PAGES } from "./package-pages.ts";
+import { i18n, localizedPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
+	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
+	test: {
+		tags: testTags,
+		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists
+		// the pages of a collection from the content directory. Vitest's module cache keys each module on
+		// its own file, so a cached page outlives a plugin change and a cached collection misses new pages.
+		fsModuleCache: false,
+	},
 	server: {
 		port: 3000,
 	},
@@ -18,12 +29,10 @@ export default defineConfig(({ mode }) => ({
 	environments: {
 		ssr: {
 			optimizeDeps: {
-				// TODO: the Cloudflare Vite plugin crawls SSR deps from the worker entry, so modules
-				// first imported by lazily loaded routes (MDX components, Twoslash popups) are only found on
-				// first render, and that mid-session re-optimization loads a second React copy ("Invalid hook
-				// call" / null `use`). Listing them here leaves nothing to discover; drop once dev-time SSR
-				// re-optimization stops duplicating React.
+				// Lazy MDX imports otherwise trigger SSR re-optimization and load a second React copy.
 				include: [
+					"fumadocs-mdx/runtime/macro",
+					"fumadocs-core/server",
 					"fumadocs-ui/components/callout",
 					"fumadocs-ui/components/card",
 					"fumadocs-ui/components/files",
@@ -34,34 +43,34 @@ export default defineConfig(({ mode }) => ({
 			},
 		},
 	},
-	// `vp test` (mode "test") imports site modules directly; the MDX, Cloudflare
-	// and TanStack Start plugins serve only dev and build.
-	plugins:
-		mode === "test"
+	// `vp test` (mode "test") imports site modules directly and compiles the docs collection like the
+	// site; the Cloudflare and TanStack Start plugins serve only dev and build.
+	plugins: lazyPlugins(() => [
+		fumadocsMdx(),
+		...(mode === "test"
 			? []
-			: lazyPlugins(async () => [
-					mdx(await import("./source.config.ts")),
+			: [
 					landingTwoslash(),
 					tailwindcss(),
 					cloudflare({ viteEnvironment: { name: "ssr" } }),
 					tanstackStart({
+						pages: i18n.languages.map((lang) => ({ path: localizedPath("/", lang) })),
 						prerender: {
 							enabled: true,
+							// Leave text and Markdown to the Worker. The HTML crawler appends a slash.
+							filter: ({ path }) => !/\.(?:txt|md)(?:[?#]|$)/.test(path),
 						},
 					}),
 					react(),
+					gtTanstackStart(),
 				]),
+	]),
 	run: {
 		tasks: {
 			...toolingTasks,
-			// Generate the `.source/` MDX types before type checking.
-			"check:types:task": {
-				...toolingTasks["check:types:task"],
-				command: "fumadocs-mdx && tsc --noEmit",
-			},
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
-				command: "vp build",
+				command: "vp build && bun check-links.mjs",
 				dependsOn: [upstreamBuild],
 				cache: false,
 			},

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".changeset/**"
+      - "apps/docs/**"
       - "packages/**"
       - "scripts/**"
       - "package.json"
@@ -14,7 +15,8 @@ on:
       - "pnpm-workspace.yaml"
       - "vite.config.ts"
       - "vite.shared.ts"
-      - ".github/workflows/ci-packages.yml"
+      - ".github/actions/**"
+      - ".github/workflows/ci.yml"
       - ".github/workflows/release.yml"
 
 concurrency:
@@ -26,13 +28,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci-packages.yml
-    permissions:
-      contents: read
-
   select-mode:
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -46,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
 
@@ -57,11 +53,19 @@ jobs:
         id: select-mode
         uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
 
+  ci:
+    needs: select-mode
+    uses: $/.github/workflows/ci.yml
+    with:
+      publishing: ${{ needs.select-mode.outputs.mode == 'publish' }}
+    permissions:
+      contents: read
+
   version:
     if: needs.select-mode.outputs.mode == 'version'
-    needs: select-mode
+    needs: [select-mode, ci]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     permissions:
       contents: write
       pull-requests: write
@@ -74,7 +78,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -82,17 +86,22 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Version packages and update release PR
+      # Changesets resets its branch before running the script, then commits all generated files.
+      - name: Version packages and translate docs in the release PR
         id: version
         uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           pr-title: "chore: release packages"
           commit-message: "chore: version packages"
-          script: pnpm run packages:version
+          script: pnpm run release:version
+        env:
+          GT_PROJECT_ID: ${{ secrets.GT_PROJECT_ID }}
+          GT_API_KEY: ${{ secrets.GT_API_KEY }}
+          CRUST_GT_FORCE_DOWNLOAD: ${{ vars.CRUST_GT_FORCE_DOWNLOAD }}
 
   pack:
     if: needs.select-mode.outputs.mode == 'publish'
-    needs: select-mode
+    needs: [select-mode, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -106,7 +115,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -118,6 +127,8 @@ jobs:
       - name: Build and pack packages
         run: |
           pnpm exec vp run --no-cache --fail-if-no-match --filter './packages/*' build:task
+          # crust and create-crust publish their staged .crust/; build:task above built what staging reads.
+          pnpm exec vp run --no-cache --ignore-depends-on --fail-if-no-match --filter './packages/*' stage:task
           pnpm run packages:pack "$RUNNER_TEMP/release-pack"
 
       - name: Upload release tarballs
@@ -147,7 +158,7 @@ jobs:
       # npm >=11.5.1 uses OIDC; every root/platform package needs its own trusted
       # publisher for release.yml and a one-time initial publication on npmjs.com.
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node
           cache: false
@@ -179,7 +190,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
           cache: false
@@ -194,58 +205,17 @@ jobs:
         with:
           script: pnpm run changeset git-tag
 
-  release-pr-size:
+  # What this release changes since the last one, as a comment on the release pull request.
+  release-pr-report:
     needs: version
-    # Runs when changesets created/updated the release PR (not on publish).
-    # This job posts the size comment because pull_request workflows on
-    # GITHUB_TOKEN-created PRs never auto-run (recursive-trigger prevention).
+    # Runs when changesets created or updated the release PR (not on publish).
     if: needs.version.outputs.prNumber != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
-    steps:
-      - name: Checkout release branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: changeset-release/main
-          persist-credentials: false
-
-      - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
-        with:
-          install_args: bun node pnpm
-
-      - name: Build and measure
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build:pkgs
-          bun scripts/package-size-report.mjs sizes > "$RUNNER_TEMP/head.json"
-          bun scripts/package-size-report.mjs sizes-published > "$RUNNER_TEMP/base.json"
-
-      - name: Comment release size report
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.version.outputs.prNumber }}
-          REPO: ${{ github.repository }}
-        run: |
-          marker='<!-- package-size-release-report -->'
-          {
-            echo "$marker"
-            echo '## 📦 Package size since last release'
-            echo
-            echo 'Base = latest published versions on npm; head = this release.'
-            echo
-            bun scripts/package-size-report.mjs compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
-          } > "$RUNNER_TEMP/comment.md"
-          comment_id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- package-size-release-report -->")))][0].id // empty')
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" -F "body=@$RUNNER_TEMP/comment.md"
-          else
-            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md"
-          fi
+    uses: $/.github/workflows/perf-report.yml
+    with:
+      pr: ${{ needs.version.outputs.prNumber }}
 
   deploy-docs:
     needs: finalize
@@ -261,9 +231,11 @@ jobs:
           persist-credentials: false
 
       - name: Setup runtimes
-        uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5.2.3
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun node pnpm
+          # This job deploys what it builds, so like `publish` it restores no cache.
+          cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

@@ -1,17 +1,22 @@
 //#region quick-example
-import { Crust, defineContext } from "@crustjs/core";
 import { handler, layer, service } from "@crustjs/effect";
+import { execute, Crust, defineContext } from "crustjs";
 import { Context, Effect, Layer } from "effect";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => Promise<string> }>()(
 	"app/Db",
 ) {}
 
+const pool = {
+	query: async (sql: string) => `rows for ${sql}`,
+	end: async () => {},
+};
+
 const DbLive = Layer.effect(
 	Db,
 	Effect.acquireRelease(
-		Effect.sync(() => ({ query: async (sql) => `rows for ${sql}` })),
-		() => Effect.sync(() => console.log("db closed")),
+		Effect.sync(() => ({ query: (sql: string) => pool.query(sql) })),
+		() => Effect.promise(() => pool.end()),
 	),
 );
 
@@ -29,7 +34,7 @@ const app = new Crust("app")
 		}),
 	);
 
-await app.execute();
+await execute(app);
 //#endregion
 
 //#region handler
@@ -66,20 +71,17 @@ new Crust("app").provide(limits()).action(
 	}),
 );
 
-// Not provided on this path: fails with CrustDefinitionError, catchable by tag.
 new Crust("app").action(
-	handler(() =>
-		service(limits).pipe(
-			Effect.map(({ limit }) => limit),
-			Effect.catchTag("CrustDefinitionError", () => Effect.succeed(0)),
-		),
-	),
+	// @ts-expect-error -- no limits Context on this path.
+	handler(function* () {
+		return (yield* service(limits)).limit;
+	}),
 );
 //#endregion
 
 //#region tagged-errors
-import { CrustError } from "@crustjs/core";
 import { tryCrust } from "@crustjs/effect";
+import { CrustError } from "crustjs";
 
 const program = tryCrust(() => {
 	throw new CrustError("PARSE", 'Unknown flag "--bogus"', {
@@ -89,4 +91,24 @@ const program = tryCrust(() => {
 }).pipe(Effect.catchTag("CrustParseError", (error) => Effect.succeed(error.details?.flag)));
 //#endregion
 
-export { program };
+//#region schemas
+import { standardSchema } from "@crustjs/effect";
+import { Schema } from "effect";
+
+const Status = Schema.Struct({ port: Schema.Finite, state: Schema.Literals(["up", "down"]) });
+
+new Crust("status")
+	.result(standardSchema(Status))
+	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
+	.action(({ flags }) => ({ port: flags.port, state: "up" }));
+//#endregion
+
+//#region error-code
+import { Data } from "effect";
+
+class Unreachable extends Data.TaggedError("Unreachable")<{ readonly message: string }> {
+	readonly code = "UNREACHABLE";
+}
+//#endregion
+
+export { program, Unreachable };

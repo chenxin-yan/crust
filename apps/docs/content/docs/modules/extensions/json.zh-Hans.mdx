@@ -1,0 +1,104 @@
+---
+title: JSON
+description: 以机器可读的 JSON 格式输出命令结果。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/json.ts
+</include>
+
+```sh
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
+```
+
+`json()` 会添加一个全局的布尔值 `--json` 标志。不使用该标志时，`my-cli deploy` 会在交互式终端中询问要部署的服务。提问必须等到选定渲染器之后才能进行：即使没有使用该标志，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 在 `setup` 期间也为 false。
+
+`json()` 还会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输出”章节，这样阅读 CLI 文档的智能体就能知道 `--json` 会输出什么内容。
+
+## 行为 [#behavior]
+
+使用 `--json` 时，即使在终端中，Crust 也绝不会发起询问。请提供所有必需的值，并为需要 `--yes` 的操作显式确认。此限制适用于 `@crustjs/prompts` 以及 `@crustjs/tui` 中的 [`runTui()`](/zh-Hans/docs/modules/tui)，不适用于子进程或无关的交互式提示库。
+
+- **在 action 之前：** `my-cli deploy --json` 会跳过声明式的提问。缺少必需的参数或标志会导致校验失败，退出码为 2，stderr 输出 JSON 错误，stdout 为空。
+- **在 action 内部：** 如果没有提供答案，诸如 `await input({ message: "Which service?" })` 这样的直接调用会以 `NonInteractiveError` 拒绝。若未被捕获，则以退出码 1 退出，错误码为 `NON_INTERACTIVE`。
+
+使用 `--json` 时，stdout 只输出 JSON：命令的结果，或者流式命令的 NDJSON。这样管道和文件始终能拿到干净的数据。
+
+- Command Action 的返回值会以一行 JSON 的形式打印到 stdout。返回 `undefined` 的 action 不会打印任何内容。
+
+- 失败信息会以一行 JSON 的形式写入 stderr，取代 `Error:` 行。[`CrustError`](/zh-Hans/docs/api/errors) 会打印其 `toJSON()` (`{ "code", "message", "details"? }`) ；其他 `Error` 值会打印 `{ "message" }` (为空时回退到 `error.name`) ，如果存在类似标识符的 `code` 也会打印，若错误在 `errorDetails` 键下设置了 `details`，则同样打印 (例如 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#json-output) 的 `ApiResponseError`) ；非 `Error` 值会打印 `{ "message": String(value) }`。普通的 `details` 属性不会被打印，因此其他库错误中的任何字段 (可能包含凭据) 都不会出现在输出中。`errorDetails` 是已注册的 symbol `Symbol.for("crustjs.error.details")`：
+
+  ```ts
+  import { errorDetails } from "crustjs";
+
+  class QuotaError extends Error {
+    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+  }
+  ```
+
+- action 和 Context 写入 `stderr` 的内容、加载动画以及进度信息，都会在写入时实时输出到 stderr。
+
+- 如果在失败信息已写入之后清理又失败了 (例如某个 Context 在释放时抛出错误，或在取消操作的展开过程中出错) ，每个失败的清理都会向 stderr 额外写入一行 `{"type":"cleanup","error":…}`，其中的错误 JSON 格式与前述相同。即使是 [生成器 action](#generator-actions)，这些内容也会写入 stderr，确保 stdout 只保留唯一一行最终输出。
+
+- 退出码保持不变。
+
+### 使用 `stdout()` 打印的文本 [#text-printed-with-stdout]
+
+使用 `--json` 时，JSON 渲染器会接管结果，而不再运行 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。在 action 和 Context 中显式调用的 `stdout()` 或 `stdout.write()` 会在打印时实时转到 stderr，无论是否声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema。扩展钩子会直接写入其自身的流，因此 `--help` 仍会输出到 stdout。
+
+请返回数据，并将面向用户的格式化逻辑放在输出器中。下面的命令在 `--json` 下会完全跳过表格：
+
+<include lang="ts" meta="title=&#x22;users.ts&#x22;">
+  ../../../../examples/modules/extensions/json-output.ts#users
+</include>
+
+```sh
+$ my-cli users --json
+[{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
+```
+
+对于必须在命令运行期间显示的进度和提示信息 (例如登录 URL) ，请使用 `stderr()` 或 加载动画 输出。它们始终会实时显示：
+
+<include lang="ts" meta="title=&#x22;login.ts&#x22;">
+  ../../../../examples/modules/extensions/json-output.ts#login
+</include>
+
+结果必须是 JSON 数据：有限数字、字符串、布尔值、`null`，以及由它们组成的普通数组和对象。值为 `undefined` 的对象属性会被省略，这与 `JSON.stringify` 的处理方式一致，因此 `z.string().optional()` 这类可选字段可以是 `undefined`。如果结果无法用 JSON 精确表示，例如 `BigInt`、循环引用、函数、`-0`、数组中的 `undefined` 元素，或 `Date`、`Map` 等类实例，命令会以退出码 1 失败，并报错指出问题所在位置及原因，例如 `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).`。请在返回前先转换这类值，例如使用 `date.toISOString()`。
+
+官方的文本输出命令，例如 [`help`](/zh-Hans/docs/modules/extensions/help)、[`completion`](/zh-Hans/docs/modules/completion) 和 [`mcp config`](/zh-Hans/docs/modules/mcp)，都会返回其文本并使用 `.print()` 进行显示，因此 `--json` 会在 stdout 上输出一个 JSON 字符串。
+
+## 生成器 action [#generator-actions]
+
+而[异步生成器 action](/zh-Hans/docs/guide/commands#stream-events) 则会在 stdout 上流式输出换行分隔的 JSON (NDJSON) ，使用方只需逐行读取这一个通道即可：
+
+```sh
+$ tool sync --json
+{"type":"event","data":{"file":"a.txt"}}   # written as the action yields
+{"type":"event","data":{"file":"b.txt"}}
+{"type":"result","data":{"synced":2}}
+```
+
+- 每个 yield 出的值一经产出，就会立即以 `{"type":"event","data":…}` 的形式打印。
+- 输出流最终以一行且仅一行 `{"type":"result","data":…}` 结束，对应 `return` 的值，即使该值为 `undefined` 也是如此 (此时该行不含 `data`) ；如果命令在 action 开始后失败，则改为以一行 `{"type":"error","error":…}` 结束，其中的错误 JSON 与上文相同。该失败不会再额外写入 stderr。
+- 如上所述，事件和结果必须是 JSON 数据；任何非 JSON 数据的值 (包括 yield 出的 `undefined`) 都会导致命令失败，并输出一行错误。只有结果可以为 `undefined`。
+- 在文本模式下，输出器只处理最终的返回值；使用 `--json` 时，输出器根本不会运行。
+- 在 action 开始之前发生的失败 (例如校验错误) 会与其他 action 一样，将 JSON 打印到 stderr。在结果行之后发生的失败 (例如 Context 清理失败) 同样会写入 stderr，因此 stdout 绝不会出现两行最终输出。
+
+## 在 `run()` 中 [#under-run]
+
+向 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 传入 `{ flags: { json: true } }`：
+
+- `outcome.stdout` 包含 JSON 结果。对于生成器 action，其中包含事件行和结果行，但不含错误行。
+- 失败信息不会被渲染输出，请从 `outcome.error` 中读取。
+- action 和 Context 显式写入 `stdout` 的内容会被捕获到 `outcome.stderr` 中。
+
+## 限制 [#limitations]
+
+- `json()` 会设置本次调用的 [renderer](/zh-Hans/docs/guide/extensions#renderers)。一个应用只能有一个 renderer，因此 `json()` 不能与其他设置了 `.renderer()` 的扩展同时使用。
+- 当命令行以 标志 形式传入 `--json` (而不是放在 `--` 之后或作为透传参数) 时，绑定前发生的 `PARSE` 和 `COMMAND_NOT_FOUND` 错误仍会以 JSON 格式输出到 stderr (若已安装 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)，其给出的建议也包含在内) 。
+- 在 `--json` 模式下，无论 `.extend()` 的顺序如何，JSON 错误都会取代其他扩展的 `onError` hook 本应输出的失败信息：`--json --help --regoin` 输出的是 JSON 错误，而非帮助信息。
+- 被取消的调用 (退出码 130、`SIGTERM` 后的 143，或 stdout 关闭后的 141) 不会被渲染，因此其 stream 结束时也不会输出最后一行。

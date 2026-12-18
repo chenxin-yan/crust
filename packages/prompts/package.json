@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/prompts",
-	"version": "0.2.6",
-	"description": "Interactive input, password, confirm, select, and filter prompts for the terminal",
+	"version": "0.7.0",
+	"description": "Interactive terminal prompts — input, password, confirm, select, multiselect, filter, multifilter, and editor",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -24,6 +24,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
@@ -48,11 +49,12 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"dependencies": {
+		"@crustjs/format": "workspace:^",
 		"@crustjs/style": "workspace:^",
 		"@crustjs/utils": "workspace:^"
 	},
 	"peerDependencies": {
-		"typescript": "^7.0.0"
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -60,13 +62,11 @@
 		}
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
-		"zod": "^4.6.5",
+		"zod": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

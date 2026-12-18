@@ -1,0 +1,49 @@
+---
+title: 您是不是想输入
+description: 名称输错时，提示原本想输入的命令或 flag。
+---
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/did-you-mean.ts
+</include>
+
+```sh
+$ my-cli deply
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit code: 2
+
+$ my-cli deploy --forse
+Error: Unknown flag "--forse". Did you mean "--force"?
+# exit code: 2
+```
+
+`didYouMean()` 会在 `execute()` 抛出 `COMMAND_NOT_FOUND` 错误时，在错误消息中附上建议。它会推荐与输入名称最接近的可见同级命令：
+
+- 候选项为可见的命令名称及其别名；建议中始终显示规范名称。
+- 对于非空单词，若候选项以输入的文本开头，或与输入相差不超过两次编辑，即视为匹配。排序时前缀匹配优先，其次是编辑次数较少的，最后按字母顺序排列。
+
+如果没有匹配项，消息中就不会出现 `Did you mean` 部分。
+
+遇到未知 flag (`PARSE` 且 `details.reason === "unknown-flag"`) 时，它同样会推荐一个 flag：
+
+- 候选项为该命令接受的可见长格式写法：flag 名称、两个及以上字符的别名、[互斥组](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)的成员，以及可取反 flag 的 `no-<name>` (也可通过 `no-<alias>` 匹配) ，匹配规则同上。
+- 不会为 `-x` 这类单字符 flag 提供建议。
+
+`didYouMean()` 本身不输出任何内容：无论 `.extend()` 的顺序如何，该错误都会像其他错误一样呈现，即显示为 Core 的 `Error:` 行、在 [`--json`](/zh-Hans/docs/modules/extensions/json) 下显示为 JSON，或在 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 下连同该命令的帮助信息一起显示。退出码仍为 2。
+
+## API [#api]
+
+```ts
+import { didYouMean } from "crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean());
+```
+
+`didYouMean()` 不接受任何选项。
+
+## 限制 [#limitations]
+
+- 如果父命令的 Command Action 声明了参数，它会把未知的单词当作参数处理，因此不会触发 `COMMAND_NOT_FOUND`，也不会给出任何建议，除非该 action 通过 [`unknownCommand()`](/zh-Hans/docs/api/errors#unknowncommandcommand-name) 拒绝该单词。
+- [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 只返回失败结果，不会将其展示出来。

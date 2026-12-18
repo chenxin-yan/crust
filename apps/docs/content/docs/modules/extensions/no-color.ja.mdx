@@ -1,0 +1,37 @@
+---
+title: No Color
+description: グローバルに適用される拡張機能のフラグで、ターミナルの色表示を制御します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/no-color.ts
+</include>
+
+```sh
+$ my-cli --no-color
+FORCE_COLOR=unset NO_COLOR=1
+```
+
+`noColor()` は、デフォルト値を持たないグローバルなブール型の `color` フラグを追加します。このフラグは `negatable` として宣言されているため、`--color` と `--no-color` の両方を受け付けます。ヘルプには `--color` が表示され、その説明文に `--no-color` が記載されます。
+
+## 動作 [#behavior]
+
+```sh
+my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
+my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
+my-cli deploy --no-color # the flag is global
+```
+
+- 以前の値は、コマンドの終了後に復元されます。その間に起動された子プロセスには新しい値が引き継がれます。
+- 変数はどのフラグハンドラーよりも先に設定されるため、`.extend()` の順序にかかわらず、`--help --no-color` は色なしでヘルプを出力します。
+- それより前に実行が終了する失敗(不明なコマンドやフラグなど)や、以前の値が復元された後に発生する失敗も、コマンドラインで指定されたフラグに従って出力されます。不明なコマンドの後に [`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) が出力するヘルプも同様です。
+- どちらのフラグも指定されていない場合、環境は変更されず、通常どおり [`@crustjs/style` の色検出](/ja/docs/modules/style#color-control)が適用されます。
+
+<Callout title="プログラムによる実行の重複">
+  環境はプロセス全体で共有されます。 [`run()`](/ja/docs/api/crust#runapp-path-input-options)
+  の呼び出しが重なる場合は、方向がそろっていれば(すべて `--color` またはすべて
+  `--no-color`)共存できます。以前の値は最後の呼び出しが終了した後に戻ります。別の実行が進行中に
+  反対のフラグで実行を開始すると、`DEFINITION` の `CrustError` で失敗します。
+</Callout>

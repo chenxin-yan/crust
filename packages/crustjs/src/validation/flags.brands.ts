@@ -1,0 +1,202 @@
+import type { DefiningOf } from "../api/context.ts";
+import type { ExtensionFlagsDef } from "../api/extension.ts";
+import type { ExclusiveMemberDef, FlagDef, FlagsDef, NoKeys } from "../types.ts";
+import type {
+	IsClosedName,
+	IsUnion,
+	KeysOfAnyBranch,
+	LocalValueBrand,
+	UnknownKeysBrand,
+} from "./shared.ts";
+
+// Distributive over C: a union of Contexts must yield the union of their owned flags, not
+// a single inference over the whole union (which collapses to {} when one member owns none).
+export type ContextOwnedFlags<C> = C extends unknown
+	? DefiningOf<C> extends { readonly _ownedFlags?: infer OF extends FlagsDef }
+		? OF
+		: NoKeys
+	: never;
+
+type ScopeRecord<F extends ExtensionFlagsDef, K extends keyof ExtensionFlagsDef> = K extends keyof F
+	? NoKeys extends Pick<F, K>
+		? FlagsDef
+		: NonNullable<F[K]>
+	: NoKeys;
+
+// Merge each branch before taking the union: a flag that changes scope can still be
+// required on the root in every branch.
+export type ScopedFlags<
+	F extends ExtensionFlagsDef,
+	K extends keyof ExtensionFlagsDef | "root",
+> = F extends unknown
+	? K extends keyof ExtensionFlagsDef
+		? ScopeRecord<F, K>
+		: ScopeRecord<F, "local"> & ScopeRecord<F, "global">
+	: never;
+
+// Distribute over Extension handles as well as their flag contributions.
+type EachExtensionFlags<E, K extends "root" | "global"> = E extends unknown
+	? DefiningOf<E> extends { readonly _flagDefs?: infer F extends ExtensionFlagsDef }
+		? ScopedFlags<F, K>
+		: NoKeys
+	: never;
+
+export type ExtensionFlagDefsOf<E, K extends "root" | "global"> = [E] extends [never]
+	? NoKeys
+	: EachExtensionFlags<E, K> extends infer F extends FlagsDef
+		? IsUnion<F> extends true
+			? FlagsDef
+			: F
+		: never;
+
+// Cached non-generic key union so PlainRecord doesn't distribute keyof over FlagDef on every call.
+type FlagDefKeys = KeysOfAnyBranch<FlagDef>;
+
+/**
+ * Errors-only validation for a flag record (`.flags({ out: { type: "string" } })`):
+ * `unknown` when valid; otherwise each offending key carries its brands, so the diagnostic
+ * lands on that flag's object literal. Names, spellings and collisions are checked when the
+ * CLI runs from source and by `crust build`, not here.
+ */
+export type FlagRecordErrors<F, Globals extends FlagsDef = NoKeys> = [PlainRecord<F>] extends [true]
+	? unknown
+	: // Each branch of a conditional record is checked on its own; a valid branch's `unknown`
+		// would absorb an invalid sibling's errors in a union, so the branches intersect.
+		BranchRecordErrors<F, Globals> extends (errors: infer E) => void
+		? E
+		: never;
+
+// A record with literal string keys, no undefined definition, only known fields and none of
+// those that have a check of their own has nothing for the per-flag brands to reject, so one pass
+// over the union of its definitions' keys replaces them. Per branch: one irregular branch takes
+// the full check, as does any index signature, whose value type can hide a named key's own.
+type PlainRecord<F> = F extends unknown
+	? [keyof F] extends [string]
+		? IsClosedName<keyof F & string> extends true
+			? [F[keyof F]] extends [object]
+				? KeysOfAnyBranch<F[keyof F]> extends infer K
+					? [K] extends [FlagDefKeys]
+						? [K & CheckedFlagKeys] extends [never]
+							? // `choices` has one check, against `default`; without both there is nothing to fail.
+								["choices" | "default"] extends [K]
+								? false
+								: true
+							: false
+						: false
+					: never
+				: false
+			: false
+		: false
+	: never;
+
+// Tested against the definitions' own keys, not removed from the known ones: an augmented
+// `FlagExtras` index signature would put them back.
+type CheckedFlagKeys = "parse" | "schema" | "requires" | "flags";
+
+type BranchRecordErrors<F, Globals> = F extends unknown
+	? (errors: RecordErrors<PresentRecord<F>, FlagDef, Globals>) => void
+	: never;
+
+// Absent placeholders are dropped; real optional and required undefined definitions
+// remain in the record so the undefined check still applies to them.
+type PresentRecord<F> = false extends StrictNulls
+	? F
+	: undefined extends F[keyof F]
+		? {
+				[
+					K in keyof F as [Exclude<F[K], undefined>] extends [never]
+						? NoKeys extends Pick<F, K>
+							? never
+							: K
+						: K
+				]: F[K];
+			}
+		: F;
+
+type RecordErrors<F, Def, Globals = NoKeys> = DropEmpty<{
+	[K in keyof F as KnownFlagKey<K>]: K extends string
+		? UndefinedFlagBrand<F, K> &
+				UnknownKeysBrand<F[K], Def> &
+				FlagValueBrand<F[K]> &
+				RequiresBrand<keyof F | RequiredNames<Globals>, F[K]> &
+				MemberErrors<F[K]>
+		: K extends number
+			? // `keyof` keeps the number, so the flag would have no string key (`keyof F & string`).
+				{ readonly FIX_NUMBER_KEY: "Flag names must be string keys; quote a numeric name" }
+			: { readonly FIX_SYMBOL_KEY: "Flag names must be string keys; .flags() ignores symbol keys" };
+}>;
+
+// Only index signatures are dropped; number and symbol keys stay so they can be rejected.
+type KnownFlagKey<K> = string extends K ? never : number extends K ? never : K;
+
+// An open or optional global declaration cannot prove a local flag's dependency.
+type RequiredNames<F> = keyof {
+	[K in keyof F as NoKeys extends Pick<F, K> ? never : K]: F[K];
+};
+
+type RequiresBrand<Names, D> = D extends {
+	readonly requires: ReadonlyArray<infer R extends string>;
+}
+	? string extends R
+		? unknown
+		: [Exclude<R, Names>] extends [never]
+			? unknown
+			: {
+					readonly FIX_REQUIRES: `requires names "${Exclude<R, Names>}", which is not a flag in scope`;
+				}
+	: unknown;
+
+// An exclusive group's members are checked as a record of their own, under its `flags`.
+type MemberErrors<D> = D extends { readonly type: "exclusive"; readonly flags: infer M }
+	? unknown extends RecordErrors<M, ExclusiveMemberDef>
+		? unknown
+		: { readonly flags: RecordErrors<M, ExclusiveMemberDef> }
+	: unknown;
+
+// Only these fields can make one flag's values invalid; most flags skip the check.
+type FlagValueBrand<D> = KeysOfAnyBranch<D> & ("choices" | "parse" | "schema") extends never
+	? unknown
+	: LocalValueBrand<D>;
+
+// An `undefined` definition is no flag; only an optional key may be absent.
+// Without strictNullChecks every type admits `undefined`, so the check cannot tell.
+type StrictNulls = null extends string ? false : true;
+
+type UndefinedFlagBrand<F, K extends keyof F> = false extends StrictNulls
+	? unknown
+	: undefined extends F[K]
+		? 0 extends 1 & F[K]
+			? unknown
+			: NoKeys extends Pick<F, K>
+				? unknown
+				: {
+						readonly FIX_UNDEFINED_FLAG: "Flag definitions must not be undefined; make a flag conditional with { ...(cond ? { name: def } : {}) }";
+					}
+		: unknown;
+
+/**
+ * `.flags()` input. TypeScript adds `missing?: undefined` to each branch of a conditional
+ * record; accepting it keeps inference from falling back to an open record.
+ */
+export type FlagsInput = { readonly [name: string]: FlagDef | undefined };
+
+/** Drops the `missing?: undefined` keys of a conditional record's branches. */
+export type DefinedFlags<F> = Extract<DefinedRecord<F>, FlagsDef>;
+
+type DefinedRecord<F> = false extends StrictNulls
+	? F
+	: F extends unknown
+		? undefined extends F[keyof F]
+			? {
+					[K in keyof F as [Exclude<F[K], undefined>] extends [never] ? never : K]: Exclude<
+						F[K],
+						undefined
+					>;
+				}
+			: F
+		: never;
+
+// `unknown` when nothing is wrong: an empty `{}` left in `F & Errors` makes every call relate
+// its record to the intersection, which measurably slows checking.
+type DropEmpty<M> = NonEmpty<{ [K in keyof M as unknown extends M[K] ? never : K]: M[K] }>;
+type NonEmpty<M> = keyof M extends never ? unknown : M;

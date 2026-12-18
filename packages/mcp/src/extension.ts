@@ -1,42 +1,39 @@
-import {
-	type AnyCrust,
-	type CommandDefinition,
-	type CommandShape,
-	defineCommand,
-	defineExtension,
-	defineExtensionId,
-	type ExtensionFactory,
-	type ExtensionId,
-} from "@crustjs/core";
+import { isCompiledExecutable } from "@crustjs/utils/artifacts";
+import { shellQuote } from "@crustjs/utils/process";
+import type { StandardJSONSchema } from "@crustjs/utils/schema";
+import { runCommand, declareResult, defineCommand, defineExtension } from "crustjs";
+import type { CommandDefinition, CommandShape, ExtensionFactory, NoKeys } from "crustjs";
 
-import { createMcpServer, serveStdio } from "./server.ts";
-import { MCP_COMMAND_NAME, type McpToolsOptions } from "./tools.ts";
+import { serveFromSnapshot } from "./server.ts";
+import { MCP_COMMAND_NAME } from "./tools.ts";
+import type { McpToolAnnotations, McpToolsOptions } from "./tools.ts";
 
-export const MCP: ExtensionId = defineExtensionId("crust:mcp");
+declare module "crustjs" {
+	interface CommandExtras {
+		/**
+		 * Read only by `mcp()`: `false` keeps the command and everything under it out of the MCP
+		 * tools; an object's hints become the tool's `annotations`.
+		 */
+		mcp?: false | McpToolAnnotations | undefined;
+	}
+}
 
 export const MCP_CLIENTS = ["claude", "cursor", "vscode"] as const;
 export type McpClient = (typeof MCP_CLIENTS)[number];
 
 export interface McpExtensionOptions extends McpToolsOptions {
-	/**
-	 * Returns the completed application to serve. Called when `mcp` runs, not
-	 * when the Extension is installed, so it may return the variable the
-	 * `.extend()` result is being assigned to: `mcpExtension({ app: (): AnyCrust => app })`.
-	 * The return annotation keeps TypeScript from seeing a self-referential initializer.
-	 */
-	readonly app: () => AnyCrust;
-	/** Explicit client launch, including `mcp`; use for Deno source entries or custom runtime setup. */
-	readonly launch?: McpLaunch;
+	/** Explicit client launch, including `mcp`; use for custom runtime setup. */
+	readonly launch?: McpLaunch | undefined;
 }
 
 /** How an MCP client starts this CLI: the executable plus all arguments, including `mcp`. */
 export interface McpLaunch {
 	readonly command: string;
-	readonly args: readonly string[];
+	readonly args: ReadonlyArray<string>;
 }
 
 /**
- * Compiled executables (`bun build --compile`, `deno compile`) are their own
+ * Compiled executables (`bun build --compile`, Node SEA) are their own
  * launcher; source files and Node bundles relaunch through the runtime running
  * them, with runtime options before the entry path.
  */
@@ -44,32 +41,16 @@ export function resolveLaunch(
 	execPath: string,
 	entry: string | undefined,
 	compiled: boolean,
-	execArgv: readonly string[] = [],
+	execArgv: ReadonlyArray<string> = [],
 ): McpLaunch {
 	return compiled || entry === undefined
 		? { command: execPath, args: [MCP_COMMAND_NAME] }
 		: { command: execPath, args: [...execArgv, entry, MCP_COMMAND_NAME] };
 }
 
-type StandaloneGlobals = {
-	Deno?: { build?: { standalone?: boolean } };
-};
-
-/** Bun serves a compiled entry from `/$bunfs/` (POSIX) or `<drive>:/~BUN/` (Windows); Deno flags standalone builds. */
-function isCompiledExecutable(entry: string | undefined): boolean {
-	// SAFETY: the global is optional and every access is optional-chained.
-	const { Deno } = globalThis as StandaloneGlobals;
-	return (
-		entry?.startsWith("/$bunfs/") === true ||
-		(entry !== undefined && /^[A-Za-z]:[\\/]~BUN[\\/]/.test(entry)) ||
-		Deno?.build?.standalone === true
-	);
-}
-
 /** Launch identity of the current process. */
 export function currentLaunch(): McpLaunch {
-	const entry = process.argv[1];
-	return resolveLaunch(process.execPath, entry, isCompiledExecutable(entry), process.execArgv);
+	return resolveLaunch(process.execPath, process.argv[1], isCompiledExecutable(), process.execArgv);
 }
 
 /**
@@ -83,12 +64,6 @@ export function renderClientConfig(client: McpClient, name: string, launch: McpL
 	return JSON.stringify(config, null, 2);
 }
 
-function shellQuote(token: string): string {
-	return /^[A-Za-z0-9_./:=@%+-]+$/.test(token)
-		? token
-		: `'${token.replaceAll("'", String.raw`'\''`)}'`;
-}
-
 /** `claude mcp add <name> -- <command> <args…>` registers the server without editing config files by hand. */
 export function renderClaudeAddCommand(name: string, launch: McpLaunch): string {
 	return ["claude", "mcp", "add", name, "--", launch.command, ...launch.args]
@@ -98,8 +73,16 @@ export function renderClaudeAddCommand(name: string, launch: McpLaunch): string 
 
 const CLIENT_FLAG_DESCRIPTION = "Client whose configuration format to print";
 
+const TEXT_JSON_SCHEMA = { type: "string" };
+
+/**
+ * `mcp config` returns the snippet it prints, so `--json` prints it once, as a JSON string. A
+ * declaration, not a validator: TypeScript checks that the action returns text.
+ */
+const textOutput: StandardJSONSchema<string> = /* @__PURE__ */ declareResult(TEXT_JSON_SCHEMA);
+
 /** Flags of `mcp config`. */
-export type McpConfigFlags = {
+type McpConfigFlags = {
 	readonly client: {
 		readonly type: "string";
 		readonly choices: typeof MCP_CLIENTS;
@@ -116,53 +99,72 @@ export type McpConfigFlags = {
 export type McpCommandDefinition = CommandDefinition<
 	typeof MCP_COMMAND_NAME,
 	readonly [],
-	CommandShape<[], {}, { config: CommandShape<[], McpConfigFlags, {}, void, {}> }, void, {}>
+	CommandShape<
+		[],
+		NoKeys,
+		{ config: CommandShape<[], McpConfigFlags, NoKeys, string, NoKeys> },
+		void,
+		NoKeys
+	>
 >;
 
 /**
  * Adds `mcp`, which serves the application's commands as MCP tools over stdio,
- * and `mcp config`, which prints a client configuration snippet.
+ * and `mcp config`, which prints a client configuration snippet. Owns the `mcp`
+ * key on command metadata.
  */
-export const mcpExtension: ExtensionFactory<
-	[options: McpExtensionOptions],
-	{},
+export const mcp: ExtensionFactory<
+	[options?: McpExtensionOptions],
+	NoKeys,
 	[],
-	[],
+	NoKeys,
 	readonly [McpCommandDefinition]
-> = defineExtension(MCP).factory((extension, options) =>
-	extension.add(
-		defineCommand(
-			MCP_COMMAND_NAME,
-			{ description: "Serve this CLI's commands as MCP tools over stdio" },
-			(command) =>
-				command
-					.add(
-						defineCommand(
-							"config",
-							{ description: "Print the MCP client configuration for this CLI" },
-							(sub) =>
-								sub
-									.flags({
-										name: "client",
-										type: "string",
-										choices: MCP_CLIENTS,
-										default: "claude",
-										description: CLIENT_FLAG_DESCRIPTION,
-									})
-									.action((context) => {
-										const name = context.rootCommand.meta.name;
-										const launch = options.launch ?? currentLaunch();
-										const client = context.flags.client;
-										context.stdout(renderClientConfig(client, name, launch));
-										if (client === "claude") {
-											context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
-										}
-									}),
-						),
-					)
-					.action(async () => {
-						await serveStdio(await createMcpServer(options.app(), options));
-					}),
-		),
-	),
-);
+> = /* @__PURE__ */ (() =>
+	defineExtension("crust:mcp")
+		.owns({ commands: { mcp: true } })
+		.factory((extension, options = {}) =>
+			extension.add(
+				defineCommand(
+					MCP_COMMAND_NAME,
+					{ description: "Serve this CLI's commands as MCP tools over stdio", mcp: false },
+					(command) =>
+						command
+							.add(
+								defineCommand(
+									"config",
+									{ description: "Print the MCP client configuration for this CLI" },
+									(sub) =>
+										sub
+											.flags({
+												client: {
+													type: "string",
+													choices: MCP_CLIENTS,
+													default: "claude",
+													description: CLIENT_FLAG_DESCRIPTION,
+												},
+											})
+											.result(textOutput)
+											.action((context) => {
+												const name = context.rootCommand.meta.name;
+												const launch = options.launch ?? currentLaunch();
+												const client = context.flags.client;
+												const config = renderClientConfig(client, name, launch);
+												if (client === "claude") {
+													context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
+												}
+												return config;
+											})
+											.print((config) => config),
+								),
+							)
+							.action(async (context) => {
+								await serveFromSnapshot(
+									context.rootCommand,
+									(path, input, runOptions) => runCommand(context, path, input, runOptions),
+									options,
+									context.signal,
+								);
+							}),
+				),
+			),
+		))();

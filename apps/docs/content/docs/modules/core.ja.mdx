@@ -1,0 +1,119 @@
+---
+title: "コア"
+---
+
+`crustjs` は、コマンドの定義、argv のルーティングと検証、Context の構築、拡張の適用、Command Action の実行を担います。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+このパッケージは Bun 1.4+ と Node 24+ に対応しています。
+
+## クイックサンプル [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#quick
+</include>
+
+ルートのアクションは、`verbose` が true のときに `hello!` を出力します。`wave` コマンドは、このアプリ内だけで使うリーフコマンドです。再利用できる定義を作るには [`defineCommand()`](/ja/docs/api/crust#definecommandname-config-recipe) を使いましょう。型付きのプログラム的な呼び出し、構造化された入力、出力のキャプチャ、失敗時の挙動については [`run()`](/ja/docs/api/crust#runapp-path-input-options) を参照してください。
+
+## Contextが所有するフラグ [#context-owned-flags]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/core.ts#context
+</include>
+
+Contextは、自身のセットアップに必要なフラグを所有できます。これらのフラグは、`.provide()` を呼び出すコマンド、そのインラインの `.command()` 子コマンド、および `.use()` でそのContextを宣言する再利用可能なコマンドで解析されます。詳しくは[Contextが所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
+
+## ランタイムエクスポート [#runtime-exports]
+
+パッケージルートのランタイムエクスポートは、[API の概要](/ja/docs/api#runtime-api)にすべて掲載されています。
+
+## 型 [#types]
+
+ルートバレルは、アプリケーションで使用するコマンド、Context、拡張機能、入力、スナップショット、エラーの各型をエクスポートしています。各型のフィールドと制約については、[型](/ja/docs/api/types)を参照してください。
+
+| 型                                                                  | リファレンス                                                                                         |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ArgDef` / `FlagDef`                                                | [`ArgDef`](/ja/docs/api/types#argdef) と [`FlagDef`](/ja/docs/api/types#flagdef)                     |
+| `ContextBag` / `ContextBuilder` / `ContextFactory` / `ContextSetup` | [Context の型](/ja/docs/api/types#context-types)                                                     |
+| `Extension` / `ExtensionBuilder` / `ExtensionFactory`               | [拡張機能の型](/ja/docs/api/types#extension-types)                                                   |
+| `CommandSnapshot` / `ArgSnapshot` / `FlagSnapshot`                  | [コマンドスナップショット](/ja/docs/api/types#command-snapshots)                                     |
+| `ArgExtras` / `FlagExtras` / `ValueFlagExtras` / `CommandExtras`    | [独自の定義キー](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras)          |
+| `BuildFile` / `BuildArtifacts` (拡張機能のビルドフック)             | [`BuildFile`](/ja/docs/api/types#buildfile) と [`BuildArtifacts`](/ja/docs/api/types#buildartifacts) |
+| `BuildReport`                                                       | [`BuildReport`](/ja/docs/api/types#buildreport)                                                      |
+| `RootMetaKey`                                                       | [`RootMetaKey`](/ja/docs/api/types#rootmetakey)                                                      |
+| `MergeFlags`                                                        | [`MergeFlags`](/ja/docs/api/types#mergeflags)                                                        |
+| `MergeContext`                                                      | [`MergeContext`](/ja/docs/api/types#contextmap-and-mergecontext)                                     |
+| `InvocationIO` / `OutputStream` / `InputStream` / `OutputSink`      | [呼び出し時の I/O](/ja/docs/api/types#invocation-io)                                                 |
+| `InvocationOptions` / `ExecuteOptions`                              | [呼び出し時の I/O](/ja/docs/api/types#invocation-io)                                                 |
+
+サポート対象のエクスポートの完全な一覧は、[ルートバレル](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/index.ts)で確認できます。
+
+## Tooling サブパス [#tooling-subpath]
+
+コマンドの作成と実行にはパッケージルートを使用します。`crustjs/tooling` は、Command Snapshots、ドキュメントツリー、[セクションフィルタリング](/ja/docs/guide/extensions#section-consumers)やフォーマットを通じてコマンドを検査するインテグレーションや、コア の変換ルールを再利用するインテグレーションを構築する際に使用します。このサブパスは、ファーストパーティのツールと足並みをそろえて更新されます。
+
+```ts
+import { snapshot } from "crustjs";
+import { buildCommandDocumentation, visibleSectionsFor } from "crustjs/tooling";
+
+const root = await snapshot(app);
+const documentation = buildCommandDocumentation(root);
+const visible = visibleSectionsFor(root, "acme:web-docs");
+```
+
+各ドキュメントエントリは、基になる Command Snapshot を `snapshot` として公開します。また、ドキュメント化された各 フラグ は、`multiple` および `count` の フラグ に対して `repeatable: true` を設定します。完全な子ドキュメントを構築せずに、コマンドの子の名前とメタデータだけが必要な場合は `listedChildren()` を使用してください。
+
+| Export                                                                             | 役割                                                                              |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `BUILD_OUT_DIR_ENV` / `SNAPSHOT_PATH_ENV`                                          | ファーストパーティのサブプロセスプロトコル用の環境変数名                          |
+| `builtEntryName(context)`                                                          | 再利用可能なアーティファクトを持つエントリの bin 名。該当しない場合は `undefined` |
+| `buildCommandDocumentation()`                                                      | Command Snapshot から renderer 向けのドキュメントツリーを構築                     |
+| `formatDescription()`                                                              | 説明をアノテーション付きで整形                                                    |
+| `walkCommandDocumentation()`                                                       | ドキュメントツリー内のすべてのコマンドを、親とともに深さ優先で列挙                |
+| `sharedInheritedFlags()`                                                           | 指定した 2 つ以上のコマンドが、同一の定義で共通して継承する フラグ                |
+| `listedChildren()`                                                                 | コマンドの一覧表示される子と、その `meta` およびグループ見出し                    |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | 拡張機能またはその id を基準にコマンドとセクションを絞り込み                      |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | ドキュメントモデルの型                                                            |
+| `CommandSnapshot`                                                                  | ルートエクスポートと同じ型。ツール専用のインポート向け                            |
+| `parseValue()`                                                                     | 宣言された値 1 つを、argv を使わずにテキストから変換                              |
+| `checkNumber()`                                                                    | 数値が `integer` 型および `min`/`max` を満たすかをチェック                        |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | コマンドのフラットな JSON 入力を JSON Schema として記述                           |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | フラットな JSON 入力を構造化された `run()` 入力に分割                             |
+| `commandInputFields()` / `CommandInputFields`                                      | この分割に使う、コマンドの引数名と `url` フィールドを列挙                         |
+| `standardJsonSchema()`                                                             | Standard Schema の入力型または出力型を JSON Schema に変換                         |
+
+拡張機能の [ビルドフック](/ja/docs/modules/crust#extension-artifacts) が生成したファイルを読み込むときは、元の action コンテキストを渡して `builtEntryName(context)` を使用してください。これが識別するのは、フックがファイルを書き出した検証済みの Bun runtime パッケージ内で最初に `execute()` に渡されたアプリであり、bundle 内の同名のアプリすべてではありません。そのエントリとその定義は、ビルドから起動まで変更しないでください。ソース実行、Node ターゲット、バイナリ、バンドラープラグインや `--no-validate` を使ったビルド、およびその他のアプリでは `undefined` が返されます。
+
+エクスポートの全一覧は [tooling エントリポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) を参照してください。
+
+<Callout type="warn">
+  `crust build` は、スナップショットを準備するためにソースエントリを実行する際、`SNAPSHOT_PATH_ENV`
+  と `BUILD_OUT_DIR_ENV` を設定します。 CLI 内でこれらを設定しないでください。
+</Callout>
+
+### argv を使わずに 1 つの値を変換する [#one-value-without-argv]
+
+`parseValue(def, text, subject)` は、フラグの `env` 変数のテキストと同じ方法で、宣言された 1 つの値をテキストから変換し、`{ value }` に解決されます。`multiple` 定義では `delimiter` でテキストが分割され、各テキストは `choices` を通った後、`parse` または組み込みの型変換で処理されます。値を持たないテキスト (`undefined`、空のブール値、または分割しても 1 つも項目にならないテキスト) には `default` が使われます。その後 `required` がチェックされ、定義の Standard Schema が実行されます。
+
+- `def` は、`type: "count"` または `"exclusive"` 以外のフラグ定義です。`default`、`parse`、`schema` およびキーは、`defineFlag()` と同じように型チェックされます。CLI をソースから実行している場合、空の `delimiter` は `DEFINITION` で拒否されます。`env`、`requires` およびフラグの綴りは読み取られず、チェックもされません。テキストは自分で用意してください。
+- スキーマには、[フラグのスキーマと同じもの](/ja/docs/guide/values-and-validation#what-the-schema-receives)が渡されます。
+- `path` のテキストまたはデフォルト値は、`subject` がどのファイルを指していても、先頭の `~` を展開したうえで作業ディレクトリを基準に解決されます。
+- `subject` は、エラーメッセージで値を指す名前です (例：`Expected a number for ${subject}.`) 。無効なテキストは `PARSE` で拒否されます。必須の値がない場合やスキーマが問題を報告した場合は `VALIDATION` で拒否され、問題のパスは値からの相対パスになります。組み込みのメッセージにはテキスト自体は含まれません。`parse` 関数のメッセージと原因、スキーマの問題メッセージとパス、スキーマがスローしたエラーはそのまま渡されるため、シークレットのエラーをログに記録する前に自分で伏せ字にしてください。
+- 値はレコードに包んで返されるため、`then` プロパティを持つ `parse` の結果も await されず、そのまま返されます。
+
+### コマンド入力を JSON として扱う [#command-input-as-json]
+
+`commandInputSchema(command, path)` は、コマンドの引数とフラグを 1 つのフラットな JSON Schema オブジェクトとして記述します。拡張機能が宣言したフラグ (`--help`、`--json`、`--input` など) と非表示のフラグは除外されますが、Context が所有するフラグは残ります。引数とフラグの名前が重複している場合はエラーをスローします。
+
+組み込み型は、対応する JSON Schema の型にマッピングされます (`string`、`min`/`max` から `minimum`/`maximum` を設定した `number` と `integer`、`count` には `{ type: "integer", minimum: 0 }`、`boolean`、`variadic`/`multiple` には `array`、`url` には `format: "uri"` 付きの `string`、`json` には `{}`、`choices` には `enum`、`exclusive` グループには `oneOf`、および `deprecated: true`) 。Standard Schema の定義は、宣言されたトークン型と互換性がある場合 (`type: "json"` では任意の形状) はその入力 JSON Schema を使用し、互換性がない場合は宣言されたトークン型にフォールバックします。
+
+`parseCommandInput(command, values)` は、フラットな JSON オブジェクトを構造化された `run()` の入力 (`args` と `flags`) に分割し直します。その際、`url` の文字列を `URL` インスタンスに変換し (`commandInputFields(command)` を参照) 、`undefined` のエントリはスキップします。また、拡張機能のフラグ、その他の JSON 以外の値、無効な URL は `PARSE` で拒否します。値に含まれるゲッターがスローしたエラーは、そのままスローされます。
+
+### Standard Schema から JSON Schema を生成する [#json-schema-from-a-standard-schema]
+
+`standardJsonSchema(schema, "input" | "output")` は、Standard Schema が持つ [Standard JSON Schema](https://standardschema.dev/json-schema) コンバーター (`~standard.jsonSchema`。Zod 4.2+ と ArkType 2.1.28+ には組み込み済みです。Valibot のスキーマは `@valibot/to-json-schema` の `toStandardJsonSchema()` で、Effect のスキーマは `@crustjs/effect` の [`standardSchema()`](/ja/docs/modules/effect#schemas) でラップしてください) を使い、そのスキーマの draft 2020-12 形式の JSON Schema を返します。コンバーターが存在しない場合、コンバーターが例外をスローした場合、または結果が JSON Schema オブジェクトでない場合は `undefined` を返します。Command Snapshots では、この関数を使って `outputSchema` と `inputSchema` の値を設定しています。

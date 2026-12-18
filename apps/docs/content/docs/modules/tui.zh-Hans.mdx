@@ -1,0 +1,94 @@
+---
+title: "TUI"
+---
+
+`@crustjs/tui` 是一个轻量且与渲染器无关的适配器，负责管控终端访问、创建 OpenTUI 渲染器，并让命令 action 保持运行，直到渲染器被销毁。
+
+<Callout type="warn" title="仅支持 Bun">
+  `@crustjs/tui` 需要 Bun 1.4 或更高版本。与其他 Crust 库不同，它不支持 Node.js，因为 OpenTUI 通过
+  FFI 调用原生 Zig 库。
+</Callout>
+
+## 安装 [#install]
+
+这些包可以用任意包管理器安装，但应用本身仍需在 Bun 上运行。请安装适配器和 OpenTUI core：
+
+```npm
+npm install @crustjs/tui @opentui/core
+```
+
+然后再添加一个框架渲染器。[Core](#core) 则两者都不需要。
+
+```npm title="Solid"
+npm install @opentui/solid solid-js
+```
+
+```npm title="React"
+npm install @opentui/react react
+```
+
+## `runTui(mount, config?)` [#runtuimount-config]
+
+`mount` 接收 OpenTUI 渲染器，且可以是异步函数；`config` 为 OpenTUI 的 `CliRendererConfig` 再加上 `signal`。请参阅下方的[示例](#solid)以及[类型声明](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)。
+
+`runTui()` 要求所配置的 (或进程自身的) stdin 和 stdout 均为 TTY。若终端作用域设置了 `interactive: false` (包括 `--json` 和以编程方式调用的 `run()`) ，即使流为 TTY 也无法挂载。无论哪种情况，都会在创建渲染器之前抛出 `NonInteractiveError` (由 `@crustjs/tui` 导出) 。可通过 `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"` 或 `error.code === "NON_INTERACTIVE"` ([`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 MCP 会输出该值) 来识别此错误。
+
+渲染器默认使用 `screenMode: "alternate-screen"`、`consoleMode: "disabled"` 和 `exitOnCtrlC: true`；若显式配置了这些值，则以配置为准。调用 `renderer.destroy()` 即可退出 (在 Solid/React 中通过 `useRenderer()` 获取渲染器) ——`runTui()` 会在渲染器销毁且终端恢复之后才 resolve，因此命令随后可以立即写入 stdout。若挂载出错或输出流出错，渲染器会被销毁，promise 也会被 reject。
+
+在默认的 `exitOnCtrlC: true` 下，按下 Ctrl+C 会销毁渲染器，并以 `AbortError` reject (Crust 的 `execute()` 会将其映射为退出码 130) 。如需自行处理取消操作，请设置 `exitOnCtrlC: false`。
+
+传入 action 的 `signal`，这样在外部取消 (例如 `SIGTERM`) 时，就会销毁渲染器、恢复终端，并以 `signal.reason` reject：
+
+```ts
+new Crust("app").action(({ signal }) => runTui(mount, { signal }));
+```
+
+### Solid [#solid]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { render } from "@opentui/solid";
+
+new Crust("app").action(() => runTui((r) => render(() => <App />, r)));
+```
+
+### React [#react]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { createRoot } from "@opentui/react";
+
+new Crust("app").action(() => runTui((r) => createRoot(r).render(<App />)));
+```
+
+### core [#core]
+
+```ts
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { TextRenderable } from "@opentui/core";
+
+new Crust("app").action(() =>
+  runTui((r) => {
+    r.root.add(new TextRenderable(r, { content: "Hello" }));
+  }),
+);
+```
+
+## 编译 [#compiling]
+
+```json title="package.json"
+{
+  "bin": { "app": "src/cli.tsx" },
+  "crust": {
+    "artifact": "binary",
+    "bunPlugins": ["@opentui/solid/bun-plugin"]
+  }
+}
+```
+
+入口即 [`bin`](/zh-Hans/docs/modules/crust#commands-and-entries-bin) 的值。Solid 在编译时需要用到 OpenTUI 的 JSX 转换，因此请在 [`crust.bunPlugins`](/zh-Hans/docs/guide/build-and-distribution#add-bun-bundler-plugins) 中添加 `@opentui/solid/bun-plugin`；`bunfig.toml` 中的预加载仅作用于 `bun run` 和构建验证，对编译无效。React 和 core 应用直接运行 `crust build` 即可编译。
+
+在 Linux 上编译时，需要同时安装 glibc 和 musl 版本的 OpenTUI 原生包 (`bun install --libc "*"`) 。交叉编译则需要安装所有平台的 OpenTUI 原生包 (`bun install --os "*" --cpu "*" --libc "*"`) 。

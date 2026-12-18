@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/style",
-	"version": "0.3.6",
-	"description": "Terminal styling, colors, hyperlinks, and ANSI-aware text layout",
+	"version": "0.7.0",
+	"description": "Terminal styling, colors, and hyperlinks",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -25,6 +25,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
@@ -45,11 +46,10 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"typescript": "^7.0.0"
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -58,7 +58,6 @@
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

@@ -1,0 +1,184 @@
+---
+title: 错误处理
+description: 报告失败、清理资源以及处理取消操作。
+---
+
+抛出一个能指明解决办法的 `Error`。在 CLI 入口点，`execute()` 会将错误消息写入 stderr，并将退出状态设为 1：
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/error-handling-cli.ts
+</include>
+
+```sh
+$ bun cli.ts
+Error: Could not connect to api.example.com. Check your network connection.
+# exit 1
+```
+
+`execute()` 会解析为退出码，而不会重新抛出错误。在测试或以编程方式调用时，请使用 [`run()`](#handle-errors-in-code) 检查失败情况，而不将其渲染出来。
+
+- 不要仅为了打印错误而捕获它：这会让 Crust 无法感知失败，还可能导致退出状态停留在 0。
+- 不要调用 `process.exit()`：它会在清理工作完成前就终止进程。
+
+## 让 Crust 负责校验 [#let-crust-validate]
+
+直接声明必填值和可选值范围，无需在 Command Action 中手动检查：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#validation</include>
+
+```sh
+$ greet
+Error: Missing required flag "--name"
+$ greet --name Linus
+Error: Invalid value for --name. Expected one of: Ada, Grace
+```
+
+两者都会在 action 运行之前以状态码 2 (即[用法错误](#exit-status)对应的状态码) 退出。这些声明还会用于生成帮助文本和推断类型。如需了解自定义解析和 schema，请参阅[值与校验](/zh-Hans/docs/guide/values-and-validation)。
+
+## 在任意位置抛出错误 [#fail-from-anywhere]
+
+你可以在 action、await 的辅助函数或 Context 初始化过程中抛出错误。Crust 依然会释放已构建的 [Context](/zh-Hans/docs/guide/contexts)：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#cleanup</include>
+
+```sh
+$ deploy
+Error: Deployment service is unavailable. Try again later.
+Closed database
+# exit 1
+```
+
+由上下文管理的资源无需在 action 层面编写 `try`/`finally`。如果资源释放也失败，Crust 会追加 `Cleanup failed: …`，同时不会掩盖原始错误。有关生命周期的详细信息，请参阅[错误传播](/zh-Hans/docs/api/errors#propagation-boundaries)。
+
+## 定义错误类 [#define-error-classes]
+
+如果同一种错误会在多处抛出，或者测试代码和调用方需要识别它，就为它定义一个类：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
+
+```sh
+$ app
+Error: No app.config.json found. Run `app init` to create one.
+# exit 1
+```
+
+- 在 [`run()` 结果](#handle-errors-in-code)、测试和 [`onError` 钩子](#customize-error-output)中，请使用 `instanceof` 识别错误，切勿依据消息文本判断。
+- 将底层错误作为 `{ cause }` 传入，即可保留下来用于[调试](#print-stack-traces)。Crust 只会渲染错误消息。
+- Crust 只检查 `AbortError` ([取消](#cancellation)) 和取值为 `1` 到 `255` 的整数 `exitCode` ([退出状态](#exit-status)) 。使用 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior) 或 MCP 时，请为错误指定一个形如标识符的 `code` (例如 `NOT_FOUND`) ，以便智能体据此执行不同的处理分支。
+
+## 退出状态 [#exit-status]
+
+`execute()` 会为每次调用确定一个退出码，以该退出码作为 resolve 的结果，并在结束时一次性将 `process.exitCode` 设为该值：
+
+| 状态          | 触发条件                                                                                                                                      |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`           | action 已完成，或某个扩展处理了此次调用 (例如 `--help`)                                                                                       |
+| `n`           | action 设置了 `exitCode(n)`，或某个 [`onResult` 决策](/zh-Hans/docs/api/types#resultdecision)提供了 `exitCode: n`，且调用已完成               |
+| `1`           | action、钩子或清理阶段抛出了异常，或写入 stdout 失败 (`app > /dev/full`) ；如果抛出的值带有 `1`–`255` 范围内的整数 `exitCode`，则改用该值退出 |
+| `2`           | 用法错误：代码为 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 的 [`CrustError`](/zh-Hans/docs/api/errors#codes)                               |
+| `130` / `143` | 运行被 Ctrl+C 或 `SIGTERM` [取消](#cancellation)，无论 action 执行了什么                                                                      |
+| `141`         | stdout 的读取端已关闭，例如 `app \| head -1`：运行被[取消](#cancellation)，无论 action 执行了什么                                             |
+
+action 和结果决策的退出码请使用 `0` 到 `255` 之间的整数。其他值会抛出 `RangeError`，否则只保留低字节的 shell 会把 `256` 报告为成功。计数应作为数据返回，否定结果则使用固定状态，例如 `1`。
+
+若要像 `grep` 和 `diff` 那样报告结果而不视为失败，请在 action 的 context 中调用 `exitCode(n)`。action 会继续执行，并以最后一次调用为准；如需停止，请使用 `return` 或 `throw`：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#exit-code</include>
+
+```sh
+$ search b a b
+b
+$ search z a
+# exit 1
+$ search
+Error: Missing required argument "<pattern>"
+# exit 2
+```
+
+- 要为多个命令统一设置默认退出码，可以从 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)返回 `{ exitCode: n }`。action 显式设置的退出码优先，即使是 `0` 也不例外。
+- 要以自定义状态失败，可以抛出一个带有整数 `exitCode` 的错误，例如 `Object.assign(new Error("Container exited"), { exitCode: 137 })`。只有 `1` 到 `255` 之间的整数才会覆盖常规的失败状态。如果抛出值上的退出码无效，Crust 会直接忽略，以免掩盖原始错误。
+- 在 action 或钩子中设置 `process.exitCode` 不会生效，因为 `execute()` 会覆盖它。`onError` 钩子只会改变失败信息的输出方式，不会改变退出状态。
+- [`run()` 结果](#handle-errors-in-code)和 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 报告的 `exitCode` 是一致的。只要退出码不为 0，[MCP](/zh-Hans/docs/modules/mcp#results) 工具调用就会被视为工具错误 (`isError`) ，即使调用已经完成也是如此。
+
+## 自定义错误输出 [#customize-error-output]
+
+如需更改失败信息的呈现方式，请编写一个带有 [`onError`](/zh-Hans/docs/api/types#extensionhooks) 钩子的扩展，并让该钩子返回负责打印失败信息的函数。每个钩子都会先拿到失败信息，因此可以在任何内容打印之前为其补充内容，例如一条建议；之后，由第一个返回函数的钩子所返回的那个函数负责打印，取代默认的 `Error:` 行。退出状态保持不变。如果选中了某个[渲染器的 `error`](/zh-Hans/docs/guide/extensions#renderers) (例如 `--json` 下 `json()` 的 `error`) ，则由它代替该函数打印失败信息，与 `.extend()` 的调用顺序无关。
+
+### 打印堆栈跟踪 [#print-stack-traces]
+
+Crust 默认只打印错误消息。如果调试时需要查看堆栈和 `cause` 链，可以添加一个 `--debug` flag，再添加一个 `onError` 钩子，依次打印该错误及其每一层 `cause` 的堆栈：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#debug</include>
+
+```sh
+$ app --debug
+ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+    at loadConfig (cli.ts:…)
+    …
+Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
+    at async loadConfig (cli.ts:…)
+    …
+# exit 1
+```
+
+- 该钩子只打印堆栈，不打印错误的其他字段：失败请求的请求头等字段中可能含有令牌。如果 `cause` 链存在循环，每个错误只会打印一次。
+- Crust 会在取消操作时跳过 `onError`，因此即使使用了 `--debug`，按 Ctrl+C 也不会有任何输出。
+- 如果命令行在路由或解析阶段就失败了 (例如包含未知的 flag) ，`--debug` 同样会打印该失败的堆栈：此时 `onError` 会在 `input.flags` 中看到可恢复的 argv flag，不包含环境变量值或默认值。其自身的 `flags` 仍限定在自身作用域内。
+- 使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，无论 `.extend()` 的顺序如何，都会打印 JSON 错误行而非堆栈，路由或解析失败的命令行也不例外。
+
+## 静默输出 [#quiet-output]
+
+错误信息总会输出。如果想让用户屏蔽进度行等可选输出，可以在 [Context](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context) 上定义一个 `--quiet` flag，然后在通过 [`.use()`](/zh-Hans/docs/guide/contexts#use-from-a-reusable-command) 使用该 Context 的命令中检查它：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
+
+跳过哪些内容由各个命令自行决定；只有提供了 `quiet` 的命令 (及其内联子命令) 或声明了 `.use(quiet)` 的命令才接受 `--quiet`，扩展则会照常保留自身的输出。
+
+## 取消 [#cancellation]
+
+在 Crust 提示中按 Ctrl+C 或 Ctrl+D 会抛出 `AbortError`。`execute()` 不会打印错误，并返回退出码 130：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#cancellation</include>
+
+请把副作用放在提示之后，这样取消时就无需撤销任何操作。如果你想告诉用户哪些内容被中断了，请在被取消的操作中自行提示。Crust 会跳过 `onError` 和渲染器的 `error`，但仍会报告[清理失败](/zh-Hans/docs/api/errors#cancellation)。
+
+- 如需显式取消，请抛出 `new DOMException("Cancelled", "AbortError")`。
+- 在 `execute()` 期间首次按下 Ctrl+C 会中止 action 的 `signal`。请将它传给可取消的 API，例如 `fetch(url, { signal })`；忽略它的任务会继续运行。
+- 清理逻辑仍会执行。如果清理失败，会打印相应错误，退出码仍为 130。
+- `SIGTERM` (由 `docker stop`、Kubernetes、`timeout` 以及 CI 取消操作发送) 会以相同方式取消，并以 143 退出。
+- 当 stdout 的读取方断开时 (如 `app | head -1`) ，下一次写入 `stdout` 会抛出 `AbortError`、中止 `signal`，不打印任何内容，并以 141 退出。其他 stdout 写入失败会抛出错误并以 1 退出；stderr 写入失败则会被忽略。在 Windows 上，stdout 写入从不抛出错误，因此以上两种情况均不适用。
+- `signal.reason.cause` 会指明取消运行的原因：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。如果是调用方自己通过 `execute(app, { signal })` 触发的中止，则保留调用方给出的原因。
+- 按下 Ctrl+C 或收到 `SIGTERM` 后，`execute()` 会在清理完成时解析为 130 或 143，即使 action 忽略了 `signal` 也是如此。`execute()` 之后的代码仍会运行；如果你需要以某个状态码而非信号退出，请在 `execute()` 之后调用 `process.exit(code)`。
+
+有关调用方信号和重复信号的说明，请参阅 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)。
+
+## 在代码中处理错误 [#handle-errors-in-code]
+
+`run()` 会解析为失败结果，而不会渲染错误或修改 `process.exitCode`。以上文的 `configured` 应用为例：
+
+<include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
+
+该结果会保留原始错误；但如果释放过程也失败，则会返回一个同时包含这两个错误的 `SuppressedError`。
+
+如需断言渲染出的消息和退出码，请使用 `crustjs/testing` 中的 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior)。
+
+## 框架错误 [#framework-errors]
+
+Crust 会以 [`CrustError`](/zh-Hans/docs/api/errors) 的形式报告自身的失败，包括：未知命令、argv 语法错误、参数和 flag 的转换与校验失败、未通过 [`.result()`](/zh-Hans/docs/guide/values-and-validation#command-results) 的结果、缺失或无效的 [`crustjs/env`](/zh-Hans/docs/modules/env) 变量，以及命令或扩展定义中的错误。每个错误都带有一个 [`code`](/zh-Hans/docs/api/errors#codes)，例如 `PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND`。
+
+- 根据错误码而非消息文本进行分支判断：在确认 `error instanceof CrustError` 之后，`error.is("VALIDATION")` 还会收窄 `details` 的类型，例如 schema 问题及其 `flags.<name>` 路径。
+- `toJSON()` 返回 `{ code, message, details }` (`details` 不存在时为 `undefined`，`JSON.stringify()` 会将其省略) 。
+- 不要用 `CrustError` 来抛出你自己的失败：它的错误码描述的是 Crust 自身的失败。请抛出 `Error` 或[你自己的错误类](#define-error-classes)。
+
+### 错误信息绝不回显值 [#errors-never-echo-values]
+
+Crust 自身针对参数或 flag 值产生的错误，绝不会输出该值，无论是在消息、`details` 还是 `cause` 中。错误只会指明是哪个参数或 flag；如果值来自环境变量，还会注明该环境变量。这样，从环境中读取的密钥就不会出现在 CI 日志和智能体的对话记录中：
+
+```sh
+$ PORT=abc serve
+Error: Expected a number for --port (from $PORT).
+```
+
+Crust 无法匹配到参数或 flag 的令牌 (例如未知命令或多余的位置参数) 会原样回显，方便你发现拼写错误。你自己提供的文本则按原样输出：自定义 `parse` 抛出的错误和 Standard Schema 的问题消息中不能包含任何值，这一点需要你自己来保证。
+
+如需了解每个错误代码及其 `details`，以及失败会传播到哪里，请参阅[错误参考](/zh-Hans/docs/api/errors)。

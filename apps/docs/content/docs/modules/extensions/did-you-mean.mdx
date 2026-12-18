@@ -1,6 +1,6 @@
 ---
 title: Did You Mean
-description: Present command-not-found errors with typo suggestions.
+description: Suggest the command or flag a mistyped name meant.
 ---
 
 ## Usage
@@ -11,25 +11,39 @@ description: Present command-not-found errors with typo suggestions.
 
 ```sh
 $ my-cli deply
-Unknown command "deply". Did you mean "deploy"?
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit code: 2
 
-Available commands: deploy
-# exit code: 1
+$ my-cli deploy --forse
+Error: Unknown flag "--forse". Did you mean "--force"?
+# exit code: 2
 ```
 
-`didYouMean()` handles `COMMAND_NOT_FOUND` during `execute()` presentation. Suggestions use visible sibling command names and aliases, then print the canonical name.
+`didYouMean()` adds a suggestion to the message of a `COMMAND_NOT_FOUND` error in `execute()`. It suggests the visible sibling command closest to the typed name:
+
+- Candidates are visible command names and their aliases; the suggestion always prints the canonical name.
+- A candidate matches a non-empty word when it starts with the typed text or is within two edits. Prefix matches rank first, then fewer edits, then alphabetically.
+
+Without a match, the message has no `Did you mean` part.
+
+It also suggests a flag for an unknown flag (`PARSE` with `details.reason === "unknown-flag"`):
+
+- Candidates are visible long spellings the command accepts: flag names, aliases of two or more characters, members of an [exclusive group](/docs/guide/arguments-and-flags#one-of-several-flags), and `no-<name>` for a negatable flag (also matched through `no-<alias>`), using the same matching rules.
+- One-character flags such as `-x` are not suggested for.
+
+`didYouMean()` prints nothing itself: the error renders as any other, as Core's `Error:` line, as JSON under [`--json`](/docs/modules/extensions/json), or with the command's help under [`help({ onUnknownCommand: true })`](/docs/modules/extensions/help#options), whatever the `.extend()` order. The exit code stays 2.
 
 ## API
 
 ```ts
-new Crust("my-cli").extend(didYouMean({ mode: "help" }));
+import { didYouMean } from "crustjs/extensions";
+
+new Crust("my-cli").extend(didYouMean());
 ```
 
-<auto-type-table
-  path="../../../../../../packages/extensions/src/did-you-mean.ts"
-  name="DidYouMeanOptions"
-/>
+`didYouMean()` takes no options.
 
-`"error"` writes the message and available commands to stderr. `"help"` writes the message and parent help to stdout, while core keeps the nonzero exit code.
+## Limitations
 
-An action-bearing parent treats an unmatched token as a positional argument, so this Extension only suggests a command when routing produces `COMMAND_NOT_FOUND`. Programmatic `run()` returns the failed outcome without running presentation hooks.
+- A parent whose Command Action declares arguments treats an unknown word as an argument, so no `COMMAND_NOT_FOUND` occurs and nothing is suggested, unless the action declines the word with [`unknownCommand()`](/docs/api/errors#unknowncommandcommand-name).
+- [`run()`](/docs/api/crust#runapp-path-input-options) returns the failed outcome without presenting it.

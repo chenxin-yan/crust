@@ -1,0 +1,125 @@
+---
+title: テレメトリー
+description: 独自の送信関数を使って、呼び出しごとに使用状況イベントを1件ずつ送信します。
+---
+
+## 使い方 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry.ts#usage
+</include>
+
+`ACME_TELEMETRY=1` を設定すると、`acme deploy` はコマンドの終了後に次のイベントを `send` に渡します。
+
+```json
+{ "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
+```
+
+この拡張機能には独自のトランスポートも、モードのデフォルト値もありません。イベントの送信は `send` が担い、`"opt-in"` と `"opt-out"` のどちらにするかは自分で選択します。コマンドが実行されない限り何も出力しないため、テレメトリーの存在とその無効化の方法は、各自のドキュメントでユーザーに案内してください。
+
+## `telemetry` コマンド [#the-telemetry-command]
+
+`telemetry()` は、ユーザーが状態を確認し、自分のマシンに設定を一度だけ保存できるコマンドを追加します。引数なしで実行すると `status` として動作します。[`json()`](/ja/docs/modules/extensions/json) も拡張している `"opt-out"` アプリで、何も保存されていない状態から始めた場合は次のようになります:
+
+```sh
+$ acme telemetry
+Telemetry is on (the default). Turn it off with: acme telemetry disable
+
+$ acme telemetry disable
+Saved telemetry preference: off.
+
+$ acme telemetry
+Telemetry is off (saved preference). Turn it on with: acme telemetry enable
+
+$ ACME_TELEMETRY=1 acme telemetry
+Telemetry is on for this run because ACME_TELEMETRY is set.
+The saved preference is off.
+
+$ DO_NOT_TRACK=1 acme telemetry enable
+Saved telemetry preference: on.
+Telemetry stays off for this run because DO_NOT_TRACK is set.
+
+$ acme telemetry --json
+{"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
+```
+
+`enable` と `disable` は設定を保存し、変数がその設定を上書きしている場合は、今回の実行で実際に適用される内容を報告します。メッセージには変数名だけが示され、その値は表示されません。3つのコマンドはいずれも [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して状態を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は実行結果の `result` としてそれを受け取ります。また `json()` を使うと、`--json` は JSON のみを出力します。
+
+| フィールド  | 値                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `sending`   | 今回の実行でイベントが送信されるかどうか                                                                                       |
+| `decidedBy` | 以下の優先順で最初に決定した設定。`"do-not-track"`、`"env"`、`"saved"`、`"default"` のいずれか                                 |
+| `saved`     | 保存されている値 (`"on"` または `"off"`) 。ファイルを読み取れない場合は `"unreadable"`。何も保存されていない場合は存在しません |
+| `default`   | `"opt-out"` の場合は `"on"`、`"opt-in"` の場合は `"off"`                                                                       |
+
+ユーザーに書き込み権限のないディレクトリなどで保存に失敗した場合は、終了コード 1 で終了し、設定を保存できなかったことを伝えたうえで、ファイルを使わずに同じ効果を得られる変数 (`ACME_TELEMETRY=0`) を案内します。その際の出力が、設定が変更されたかのように示すことはありません。
+
+このコマンド自体が記録されることはありません。引数なし、または `status`、`enable`、`disable` を付けた呼び出しも、それらの `--help` も、それらの失敗も、どの設定であってもイベントを送信しないため、状態の確認やオプトアウトが記録されることはありません。
+
+コマンド名は `commandName` で指定します。すべてのメッセージには、設定したとおりの名前が表示されます。
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
+
+このコマンドは常にルートにインストールされ (パスではなく単一の名前) 、無効にすることはできません。コマンドツリーの型チェックを維持するには、文字列リテラルを渡してください。動的な `string` を渡すと、型が広がってしまいます。
+
+## 送信されるタイミング [#when-it-sends]
+
+以下の順に評価し、最初に判定が決まった設定が優先されます。
+
+| 設定                                                         | 効果                                                        | `decidedBy`      |
+| ------------------------------------------------------------ | ----------------------------------------------------------- | ---------------- |
+| `DO_NOT_TRACK` が空または `0` 以外の値に設定されている       | イベントを送信しない                                        | `"do-not-track"` |
+| `env` 変数が `0` または `false` (大文字・小文字は区別しない) | 設定されている実行ではイベントを送信しない                  | `"env"`          |
+| `env` 変数がそれ以外の空でない値                             | 設定されている実行では送信する                              | `"env"`          |
+| `enable` または `disable` で保存された設定                   | `on` のときは送信、`off` または読み取れない場合は送信しない | `"saved"`        |
+| `enabled`                                                    | `"opt-out"` は送信、`"opt-in"` は送信しない                 | `"default"`      |
+
+未設定または空の変数は判定に関与せず、次の行に進みます。変数によって保存済みの設定が変わることはありません。`ACME_TELEMETRY=1` を指定すると `acme telemetry disable` の実行後でもその実行に限り送信され、`ACME_TELEMETRY=0` を指定するとマシンの設定を変えずに CI ジョブでの送信を止められます。
+
+どちらの変数も呼び出しの完了時に `process.env` から読み取られるため、テストの [`env` オプション](/ja/docs/modules/testing#captureoptions) や [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) でも制御できます。テストランナーの検出は行わないため、テストスイートでは明示的にオプトアウトしてください。`DO_NOT_TRACK=1` を設定するか、`env` 変数を `0` に設定します。
+
+## 設定の保存場所 [#where-the-preference-is-kept]
+
+ルートコマンド名を冠した[設定ディレクトリ](/ja/docs/modules/store#storage-paths)内の `telemetry.json` (Linux と macOS では `$XDG_CONFIG_HOME/acme/telemetry.json` (デフォルト値は `~/.config/acme/telemetry.json`) 、Windows では `%APPDATA%\acme\telemetry.json`) に、`{"telemetry":"on"}` または `{"telemetry":"off"}` の形で保存されます。
+
+ファイルが読み取れない場合や無効な場合、環境変数で決まっていなければ送信は無効になります。ただし、コマンドが失敗することはありません。`status` はその状態を表示し、`enable` または `disable` はファイルを書き換えます。`"on"` または `"off"` が設定された `telemetry` キーがないファイルは無効とみなされます。それ以外のキーは無視され、次に `enable` または `disable` を実行したときに削除されます。
+
+## イベント [#the-event]
+
+| フィールド   | 値                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `command`    | ルートから実行されたコマンドまでのコマンド名 (例: `["acme", "deploy"]`)                              |
+| `outcome`    | `"completed"`、`"failed"`、`"handled"` のいずれか                                                    |
+| `durationMs` | 拡張機能の `setup` から `postRun` までの時間 (ミリ秒単位の整数) 。setup が実行されなかった場合は `0` |
+| `ci`         | `CI` に空文字、`0`、`false` (大文字・小文字を問わない) 以外の値が設定されているかどうか              |
+
+イベントに引数やフラグの値が含まれることはありません。`command` に含まれるのは定義したコマンド名だけで、ユーザーがその後に入力した内容は一切含まれません。
+
+## outcome の対象範囲 [#what-the-outcome-covers]
+
+- `completed`: Command Action が完了したか、アクションを持たないリーフコマンドが完了した場合。
+- `handled`: フラグハンドラー (`--help`、`--version`、`--llms`) または `noAction` フックによって呼び出しが終了した場合。
+- `failed`: 検証、`postRun` より前のフック、またはアクションで例外がスローされた場合 (Ctrl-C や `SIGTERM` によるキャンセルを含む) 。
+
+ルーティングや argv の構文エラー (不明なコマンドや不明なフラグなど) 、`telemetry` コマンド自体、プロセスの終了コードは報告されません。
+
+## 配信 [#delivery]
+
+`send` は `postRun` 内で実行され、実行時間は最大 1 秒に制限されます。1 秒を超えると、`send` の `signal` が `TimeoutError` で中断されます。タイムアウト時に実行中の処理を確実に止めるため、`signal` を `fetch` (または使用中のトランスポート) に渡してください。なお、この `signal` は `ctx.signal` とは別物です。`send` が例外をスローしたり、reject されたり、タイムアウトしたりしても無視されるため、結果や終了コードに影響することはありません。
+
+## コマンドの速度を落とさないために [#not-slowing-commands-down]
+
+送信を行う呼び出しは、`send` の完了を待ちます (最大 1 秒) 。ネットワーク通信をコマンドの実行経路から外すには、`send` ではイベントをプライベートなローカルファイルに追記するだけにして、すぐに処理を返します。
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/telemetry-queue.ts
+</include>
+
+キューに溜めたイベントを別のジョブで後からアップロードする場合は、アップロードの前にテレメトリーの状態 (`acme telemetry --json` または `run(["telemetry"])`) を改めて確認し、`sending` が `false` であればキュー内のイベントを破棄してください。
+
+## API [#api]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetryOptions"
+/>

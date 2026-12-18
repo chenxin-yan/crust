@@ -1,0 +1,50 @@
+---
+title: Performance
+description: Reduce startup time by deferring expensive setup and skipping unused work.
+---
+
+Each command should do only the work it needs. If `deploy` is the only command that uses a deployment client, running `my-cli status` shouldn't load the SDK or check deployment credentials.
+
+## Keep command definitions lightweight
+
+Crust can read a [command definition](/docs/guide/commands#split-across-files) to route a command, render help, or validate a build. Use the command recipe to describe arguments, flags, and behavior. Put work that needs real user data or external services in the action.
+
+For example, declare a `--region` flag when defining `deploy`. Fetch the list of live deployment targets only when the user runs it.
+
+## Load expensive dependencies on demand
+
+Use static imports by default. If a deployment SDK is slow to initialize and only `deploy` needs it, load the module that uses it inside the action:
+
+```ts
+import { Crust, execute } from "crustjs";
+import { help } from "crustjs/extensions";
+
+const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
+  command.action(async () => {
+    const { deploy } = await import("./deploy.ts");
+    await deploy();
+  }),
+);
+
+await execute(app);
+```
+
+Only the `deploy` action loads the SDK. You can check this by running `my-cli deploy --help` without credentials. A [dynamic import](/docs/guide/build-and-distribution#defer-work-until-a-command-runs) can reduce startup time even when the code still ships in the bundle.
+
+## Share setup with a Context
+
+When several commands need the same client, create it in a [Context](/docs/guide/contexts#setup-and-cleanup). Calling `.provide(api())` registers the provider. The first `await ctx.api` runs setup, and later reads in that invocation reuse the client.
+
+Keep the read close to where you need it. Reading `ctx.api` in an app-wide hook makes even commands that never use the client pay for setup.
+
+## Skip unused formatting
+
+A large table takes time to measure and align. Build it in [`.print()`](/docs/api/crust#printprinter), not in the action. With `--json`, the JSON Renderer gets the original rows and the action skips the table entirely:
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+## Measure what users run
+
+Time the [built CLI](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) directly. Running through `npm run` also measures the package manager. Measure the command you changed and a frequently used command before and after the change. Keep the runtime and inputs the same. Use a local fixture if network latency would hide the difference.
+
+For repeatable measurements, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

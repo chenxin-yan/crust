@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import type { UserConfig } from "vite-plus";
 
 // Settings every workspace package's vite.config.ts spreads. These tasks own
@@ -13,6 +15,8 @@ type RunTasks = NonNullable<NonNullable<UserConfig["run"]>["tasks"]>;
 /** tsdown options shared by every published library; packages add `entry`. */
 export const pack = {
 	fixedExtension: false,
+	// Keep shared-chunk export names readable: compiler errors print them (`import("…").Crust`, not `.H`).
+	outputOptions: { minifyInternalExports: false },
 	publint: "ci-only",
 	attw: {
 		enabled: "ci-only",
@@ -50,7 +54,10 @@ export const toolingTasks = {
 	},
 } satisfies RunTasks;
 
-/** Library packages build `dist` (and `.crust` for Crust-built CLIs); their tests also need their own build. */
+/**
+ * Library packages build `dist`; their tests also need their own build. A Crust-built CLI
+ * (`packages/crust`, `packages/create-crust`) stages `.crust` in a `stage:task` of its own.
+ */
 export const libraryTasks = {
 	...toolingTasks,
 	"build:task": {
@@ -59,7 +66,7 @@ export const libraryTasks = {
 		cache: {
 			env: ["CI"],
 			input: [...runtimeInput, "!dist/**", "!.crust/**"],
-			output: ["dist/**", ".crust/**"],
+			output: ["dist/**"],
 		},
 	},
 	"test:task": {
@@ -67,3 +74,26 @@ export const libraryTasks = {
 		dependsOn: ["build:task", upstreamBuild],
 	},
 } satisfies RunTasks;
+
+/**
+ * Environment of the tests that build and run Crust CLIs. A Node package runs with a V8 code cache
+ * in the user's cache directory; `NODE_DISABLE_COMPILE_CACHE` keeps those runs out of it. A test
+ * that starts a CLI with an environment of its own passes this variable on.
+ */
+export const testEnv = { NODE_DISABLE_COMPILE_CACHE: "1" };
+
+/**
+ * Test tags, declared by every project so a tagged file runs from the root (`pnpm test`) and
+ * from its package alike. A file opts in with a `@module-tag` comment, a suite with `tags`.
+ */
+export const testTags = [
+	{ name: "windows", description: "Also runs in the Windows CI job" },
+	{ name: "macos", description: "Also runs in the macOS CI job" },
+	{ name: "network", description: "Installs packages from a registry" },
+	{
+		name: "mise",
+		description:
+			"Runs the oldest supported Node.js or Bun through mise; skipped without mise outside CI",
+		skip: !process.env.CI && spawnSync("mise", ["--version"], { stdio: "ignore" }).status !== 0,
+	},
+];

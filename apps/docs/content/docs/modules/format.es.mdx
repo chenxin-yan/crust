@@ -1,0 +1,64 @@
+---
+title: Formato
+---
+
+`@crustjs/format` organiza el texto de la terminal en columnas visibles. Sus funciones devuelven cadenas: nunca escriben en la salida ni inspeccionan la terminal, y funcionan sin Crust y sin ninguna biblioteca de estilos.
+
+```sh
+npm install @crustjs/format
+```
+
+## Tablas [#tables]
+
+`table(rows, { columns, border? })` muestra las columnas seleccionadas en orden. Usa un nombre de campo para un valor escalar; su clave servirá de encabezado. Usa un callback si necesitas otro encabezado, un campo anidado, texto con estilo o un valor calculado. Los anchos se eligen dentro del callback:
+
+<include lang="ts">../../../examples/modules/format-table.ts</include>
+
+- Una columna es una clave o `{ header, value: (row) => cell, align? }`. El callback recibe el tipo de fila inferido, incluso con entradas readonly. Las celdas admiten cadenas, números, bigints, booleanos, `null` o `undefined`. Los valores nulos se muestran vacíos.
+- `align` puede ser `"left"` (predeterminado), `"right"` o `"center"`. Cada línea física de un encabezado o valor cuenta para el ancho de su columna. Las celdas más cortas dejan líneas en blanco junto a las más altas. Aunque el conjunto de datos esté vacío, se siguen mostrando los encabezados.
+- De forma predeterminada, las columnas se separan con dos espacios y las líneas no llevan relleno al final. Define `border: true` para obtener bordes con barras verticales y un separador bajo el encabezado. La tabla nunca fija un ancho máximo ni recorta datos por su cuenta.
+
+## Ancho y relleno [#width-and-padding]
+
+`stringWidth(text)` mide las columnas visibles en la terminal, sin contar las secuencias de escape ANSI. `padStart(text, width, fillChar?)`, `padEnd(...)` y `center(...)` rellenan una línea hasta ese ancho sin recortarla. Usa un carácter de relleno que ocupe una sola columna (por defecto, un espacio). Al centrar, si queda un espacio de más, se añade a la derecha.
+
+```ts
+import { padEnd, stringWidth } from "@crustjs/format";
+
+stringWidth("界"); // 2
+padEnd("界", 4); // "界  "
+```
+
+Bun usa `Bun.stringWidth` sin incluir la alternativa en JavaScript. Node usa el ancho de Asia oriental de Unicode (East Asian Width) y la segmentación por grafemas. Algunos clústeres poco comunes pueden medir un ancho distinto según el entorno de ejecución. Si necesitas las tabulaciones de la terminal, tendrás que expandirlas tú mismo.
+
+## Ajuste de líneas y truncamiento [#wrapping-and-truncation]
+
+- `wrap(text, width, { hard? })` ajusta el texto entre palabras y conserva los saltos de línea explícitos. Una palabra larga ocupa su propia línea. Establece `hard: true` para dividirla entre grafemas. Un grafema más ancho que la línea se mantiene entero, incluso con un ancho de uno.
+- `truncate(text, width, { ellipsis? })` recorta el final solo cuando hace falta. El marcador (por defecto, `…`) cuenta para el ancho. Usa `ellipsis: ""` para no mostrar ningún marcador. Si ni siquiera cabe el marcador, solo aparece la parte inicial que entra.
+
+Ambas funciones mantienen intactas las secuencias de escape y los grafemas. Los estilos SGR y los enlaces OSC 8 se cierran al final de cada línea y se reanudan en la siguiente, de modo que el relleno y las celdas contiguas quedan fuera de ellos.
+
+## Devolver datos desde un comando [#returning-data-from-a-command]
+
+Devuelve las filas desde la acción y construye la tabla en [`.print()`](/es/docs/api/crust#printprinter). La [extensión JSON](/es/docs/modules/extensions/json) recibe las filas originales con `--json`, sin necesidad de construir una tabla:
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+Usar una tubería no cambia el formato. Si los scripts esperan TSV, [escribe esa rama de forma explícita](/es/docs/guide/terminal-io#ask-about-the-terminal).
+
+## Filas como tuplas [#tuple-rows]
+
+Usa un callback `value` para seleccionar cada celda por su posición. Establece `border: true` para mostrar el separador del encabezado y los bordes de las columnas.
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```

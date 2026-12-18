@@ -1,0 +1,112 @@
+---
+title: "创建"
+---
+
+`@crustjs/create` 会将一个目录原样复制，并结合你的代码写入的文件来生成新项目，随后执行脚手架生成后的各项步骤。它不提供交互式提示或终端 UI。
+
+## 安装 [#install]
+
+```npm
+npm install @crustjs/create
+```
+
+再根据你的 create 工具的需要，搭配所需的 CLI 和提示库一起使用。
+
+## 快速示例 [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create.ts
+</include>
+
+`scaffold()` 返回的 Promise 会解析为 `ScaffoldResult` (`{ files }`) ，其中列出所有已写入文件的路径 (相对于目标目录) 。
+
+## 定位要复制的目录 [#locating-the-directory-to-copy]
+
+| `copy` 值                                       | 解析基准                        | 适用场景                                   |
+| ----------------------------------------------- | ------------------------------- | ------------------------------------------ |
+| `artifactPath("templates/base")`                | CLI 旁边的 `crust.include` 目录 | 随 `crust build` 构建的 CLI 一起分发的目录 |
+| `new URL("../templates/base", import.meta.url)` | 包含该调用的模块                | 以未打包形式发布的包中的目录               |
+| `"./templates/base"`                            | 用户的当前工作目录              | 命令运行所在项目中的目录                   |
+| `"/srv/templates/base"`                         | 即该文件系统路径本身            | 已由你自己的代码或配置解析好的位置         |
+
+使用 [`crust.include`](/zh-Hans/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) 分发该目录，并通过 [`artifactPath()`](/zh-Hans/docs/api/crust#artifactpathpath) 定位它：无论是在暂存目录树、npm 安装还是独立可执行文件中，它都能找到该目录。`import.meta.url` URL 以模块文件为基准，而一旦 CLI 被打包或编译，模块文件的位置就会改变。通过 `npx`、`bun x` 或全局安装运行时，生成器从缓存中执行，而工作目录是用户的项目，因此相对路径字符串会基于该项目解析。
+
+- 仅接受 `file:` URL，且 `copy` 必须指向一个目录。
+- 请使用 `pathToFileURL()` 转换已有的文件系统路径，不要手动拼接 `file://`。
+
+## 原样复制的文件 [#copied-files]
+
+该目录会被原样复制，包括每个文件的字节内容和权限位。其中的内容不会被读取或替换，因此可以存放二进制文件、可执行脚本以及任意语法的文件。
+
+```text
+templates/base/_gitignore   -> my-project/.gitignore
+templates/base/__tests__/   -> my-project/__tests__/
+```
+
+- 复制的文件名开头若有单个 `_`，会替换为 `.`；`__` 以及仅名为 `_` 或 `_.` 的文件保持不变。目录名始终不会被重命名。
+- 如果复制的目录中同时包含某个文件及其 `_` 形式 (例如 `.gitignore` 和 `_gitignore`) ，会抛出错误，并在错误信息中列出这两个文件名。
+- 复制的目录中的符号链接 (无论指向文件还是目录) 都会被跳过。
+- 如需叠加多个目录，可多次调用 `scaffold()` 并设置 `conflict: "overwrite"`。
+
+## 通过代码写入的文件 [#files-written-from-code]
+
+取决于用户回答的文件通过代码写入：`write` 将新项目中的路径映射到对应的文本内容。生成每个文件的代码都会经过 TypeScript 检查。
+
+<include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
+  ../../../examples/modules/create-files.ts
+</include>
+
+- `write` 在 `copy` 之后执行，因此对于同一路径，`write` 条目会覆盖复制过来的文件，同时保留该文件的权限位。
+- 键按原样写入，不会进行 `_` 重命名。键必须位于新项目内，且不能位于 `.git` 中。
+- 值为文本。二进制文件和可执行文件应放在被复制的目录中。
+- 对于以文字为主且包含大量替换内容的文件 (例如 README) ，可以用任意模板引擎渲染，再将生成的字符串传入 `write`。
+
+## `scaffold(options)` [#scaffoldoptions]
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="ScaffoldResult" />
+
+关于 `copy` 的解析方式，请参阅[定位要复制的目录](#locating-the-directory-to-copy)。调用时需要提供 `copy`、`write` 或两者兼有；两者都未指定的调用无法通过编译。
+
+| `conflict`       | 目标目录中已有文件时                       |
+| ---------------- | ------------------------------------------ |
+| `"abort"` (默认) | 在写入前抛出错误                           |
+| `"overwrite"`    | 替换冲突的文件，不影响目标目录中的其他文件 |
+| `"replace"`      | 删除除 `.git` 以外的所有内容，然后写入     |
+
+仅包含 `.git` 的目标目录视为空目录，因此先执行 `git init` 再生成脚手架时，无需设置 `conflict`。其他任何 `conflict` 值都会抛出错误。`"overwrite"` 会就地写入冲突文件，因此该文件必须是仅有一个链接的普通文件：硬链接文件、FIFO 或设备文件都会导致抛出错误。
+
+所有校验都会在删除或写入任何内容之前完成，即使设置了 `dryRun: true` 也是如此。校验内容包括：源文件是否可读、路径是否位于 `dest` 内且不在 `.git` 中、是否存在不区分大小写的冲突，以及冲突规则 (`"replace"` 还会拒绝相互重叠的 `copy`/`dest` 路径以及文件系统根目录) 。解析到 `dest` 之外、指向不存在的目标或指向 `.git` 内部的符号链接都会被拒绝 (`dest` 本身可以是符号链接) 。
+
+<Callout type="warn">
+  这些路径检查与文件系统写入并非原子操作。请确保所用目标目录中的各级目录不会被不受信任的进程
+  同时修改。
+</Callout>
+
+## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+```ts
+await runSteps(
+  [{ type: "install" }, { type: "git-init", commit: "Initial commit" }],
+  "./my-project",
+);
+```
+
+步骤按顺序运行，遇到第一个错误即停止。步骤命令失败时会抛出一个带有子进程 `exitCode` 的 `Error` (若因信号结束则为 `null`) ；当该值为 `1` 到 `255` 之间的整数时，它将设置 [CLI 的退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。若 `PATH` 中找不到包管理器或 `git`，则会抛出一个不带 `exitCode` 的普通 `Error`。`install` 和 `command` 子进程会输出到标准错误，以保持 stdout 干净 (例如供 `--json` 使用) 。相对路径形式的 `cwd` 基于当前工作目录解析，而 `command` 步骤的相对 `cwd` 则基于 `runSteps` 的 `cwd` 解析。在 Crust 命令中，请将 action 的 `stderr` 作为 `options.stderr` 传入，用于输出非致命警告。
+
+`options.signal` 默认为环境终端信号 (在 Crust 命令中即为本次调用的 `signal`) 。中止时，`install`、`git-init` 和 `command` 步骤会终止各自的子进程，以 `signal.reason` 拒绝，并跳过其余步骤 (`open-editor` 一旦启动便不再监听该信号) 。
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
+
+<auto-type-table path="../../../../../packages/create/src/types.ts" name="PostScaffoldStep" />
+
+如果 Git 未设置 `user.name` 或 `user.email`，`git-init` 仅在初始提交中为缺失的字段使用 `Crust` / `crust@scaffolded.project`，不会向仓库配置写入任何内容。
+
+## 实用工具 [#utilities]
+
+- `detectPackageManager(cwd?)` 返回 `cwd` 中锁文件所对应的 `PackageManager`；若无锁文件，则根据 `npm_config_user_agent` 判断；两者都没有时返回 `undefined`。`install` 步骤会回退到 npm。
+- `packageManagerFromUserAgent(userAgent)` 从 `npm_config_user_agent` 的值中读取包管理器。包管理器在运行脚本和 `create` 命令时会设置该值；若其中未指明任何包管理器，则返回 `null`。
+- `isInGitRepo(cwd?)` 判断该路径是否位于 Git 工作树内。
+
+完整的导出列表请参见[包入口文件](https://github.com/chenxin-yan/crust/blob/main/packages/create/src/index.ts)。

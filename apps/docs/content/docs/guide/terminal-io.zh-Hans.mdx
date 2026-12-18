@@ -1,0 +1,64 @@
+---
+title: 终端 I/O
+description: 写入文本和字节、读取 stdin，以及判断某个流是否为终端。
+---
+
+Command Action 会接收本次调用的 `stdin`、`stdout` 和 `stderr`。上下文设置和扩展钩子也会收到同样的流。这些流对应的是本次调用，而不是进程：在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 中以及在[测试](#test-it)中，它们并不是进程的流，其行为由测试的设置决定。
+
+数据写入 stdout，诊断信息写入 stderr，这样管道就只会收到数据。管道本身并不会请求 JSON：请配合 [JSON 扩展](/zh-Hans/docs/modules/extensions/json)使用 `app --json | jq`。
+
+在 `.action()` 中使用 `stdout()` 直接写入输出；如果没有渲染器接管，则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 呈现返回的数据。
+
+## 写入输出 [#write-output]
+
+`stdout(text)` 会写入 `text` 并附加一个换行符。`stdout.write(chunk)` 则原样写入文本或字节，不添加换行符。它适用于不按行组织的输出，例如以 NUL 字节分隔的名称、二进制文件，或子进程写出的不完整行：
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
+
+`stderr(text)` 和 `stderr.write(chunk)` 的用法相同。在非 Windows 系统上，如果 stdout 的读取方提前退出 (例如 `app | head -1`) ，下一次写入会以退出码 141 取消运行；其他 stdout 写入失败则以退出码 1 退出。参见[取消](/zh-Hans/docs/guide/error-handling#cancellation)。
+
+## 查询终端信息 [#ask-about-the-terminal]
+
+`stdout.isTTY` 表示 stdout 是否为终端，`stdout.columns` 给出终端宽度；如果没有宽度 (例如输出到管道或文件) ，则为 `undefined`。这样就可以给人看时打印[表格](/zh-Hans/docs/modules/format)，给脚本用时输出制表符分隔的值：
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
+
+`stderr` 和 `stdin` 也有 `isTTY`。在 `run()` 中，任何流都不是终端。
+
+## 读取 stdin [#read-stdin]
+
+`stdin.text()` 会在输入结束后，以 UTF-8 文本的形式返回剩余的全部输入。请遵循以下约定：`-` 或完全不指定文件都表示 stdin；如果 stdin 是终端且没有任何内容通过管道传入，应直接报错，而不是一直等待：
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stdin</include>
+
+`stdin.stream()` 会在输入到达时逐块提供 `Uint8Array` 字节，因此过滤器无需等输入结束就能开始写入：
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#stream</include>
+
+- 当调用被取消时 (例如在等待输入时按下 Ctrl+C) ，两种读取方式都会停止，并抛出该取消错误。
+- 每次读取都会从上一次停下的位置继续。提前退出 `for await` 循环时，剩余的输入会留给下一次读取。
+- 如果有其他读取方正在消费 stdin，读取会抛出错误。这包括尚未完成的先前读取 (比如在遍历 `stdin.stream()` 的 `for await` 循环中调用 `stdin.text()`) ，或其他正在监听进程 stdin 的代码。
+- 在 `run()` 下，`stdin` 只包含其 `stdin` 选项传入的内容，未传入时则为空：读取会得到空输入，而不会去等待进程的 stdin。
+
+## 分页显示长输出 [#page-long-output]
+
+Crust 没有内置分页器。在终端中，可将文本通过管道传给 `$PAGER` (默认为 `less`) ；在其他环境中则原样打印即可：
+
+<include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
+
+`LESS=FRX` 会让 `less` 在文本一屏就能显示完时立即退出，同时保留颜色，并在退出后将文本保留在屏幕上。传入本次调用的 `signal`，即可在运行被取消时停止分页器。
+
+## 测试 [#test-it]
+
+[`captureExecute()`](/zh-Hans/docs/modules/testing#captureexecuteapp-argv) 会将测试中设置的值提供给 action 的流：`stdin` 文本，以及 `isTTY` 和 `columns`，用于模拟在该宽度的终端中运行。
+
+```ts
+import { captureExecute } from "crustjs/testing";
+
+await captureExecute(app, ["-"], { stdin: "a\nb\n" });
+await captureExecute(app, [], { isTTY: true, columns: 40 });
+```
+
+带类型的 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也接受同样的 `stdin` 选项：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
+
+如需传入自定义的流，请向 `execute(app, { io })` 提供一个 `stdin` 异步可迭代对象，以及带有 `write(chunk)` 方法的 `stdout` 和 `stderr` 对象，`isTTY` 和 `columns` 则为可选项。详见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。

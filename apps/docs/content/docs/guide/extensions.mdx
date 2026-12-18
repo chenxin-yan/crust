@@ -13,15 +13,15 @@ Extensions add behavior across your CLI. Start with the built-ins for help, vers
 $ my-cli --version
 my-cli v0.2.0
 $ my-cli deply
-Unknown command "deply". Did you mean "deploy"?
-
-Available commands: deploy
-# exit 1
+Error: Unknown command "deply". Did you mean "deploy"?
+# exit 2
 ```
 
-`help()` adds `-h` and `--help` and shows help when this actionless root is invoked. Registration order matters: `noColor()` configures color before output hooks, and `version()` handles `--version` before `help()` can handle the invocation.
+- `help()` adds `-h` and `--help`, and shows help when an actionless command, like this root, runs.
+- `.extend()` order doesn't change flag-handler priority: the first flag on the command line wins (`--help --version` prints help, `--version --help` prints version).
+- `--no-color` applies to help output too.
 
-Call `.extend()` on the root builder, not inside a command recipe. See [built-in Extensions](/docs/modules/extensions) for the full list.
+Call `.extend()` on the root builder. See [built-in Extensions](/docs/modules/extensions) for the full list.
 
 ## Write your own
 
@@ -40,13 +40,11 @@ $ deploy --preview
 nothing changed
 ```
 
-Return `ctx.handled()` from `preRun` to stop before validation and the action. Calling it without returning it does not stop the invocation.
+`.handle(flag, run)` takes over the invocation when the user passes one of the Extension's own flags (skipping `defaults`, `preRun`, validation, and the action, and ending `run()` as `handled`). Invalid argv/env values don't block a handler, and a negated `false` value doesn't trigger it. Pass `{ eager: true }` to rank ahead of non-eager handlers, as `help()` and `version()` do (`deploy --preview --help` shows help). See [`ExtensionHandleOptions`](/docs/api/types#extensionhandleoptions) for full ranking rules.
 
-Give each Extension a namespaced id such as `acme:preview`. Registering the same id again replaces the earlier registration.
+### Configurable Extensions
 
-Builder methods other than `.factory()` return new frozen Extensions; there is no finalization step. Declare flags and Contexts before the hooks that read them. Collection methods append; setting a hook again replaces its callback.
-
-For configurable Extensions, chain `.factory()`:
+To accept options, chain `.factory()`:
 
 <include lang="ts" meta='title="banner.ts"'>
   ../../../examples/guide/extensions-factory.ts
@@ -54,11 +52,46 @@ For configurable Extensions, chain `.factory()`:
 
 Return a chain on the supplied Extension to keep its id. See [`ExtensionBuilder` and `ExtensionFactory`](/docs/api/types#extension-types) for the full contracts.
 
+### Ids and builders
+
+Every `defineExtension(id)` takes a non-empty, trimmed id (conventionally `<scope>:<name>`, such as `acme:preview`) used in errors, `handled` outcomes, snapshots, and [section consumers](#section-consumers). Pass the Extension variable itself (`only: [help]`, `outcome.by === help.id`) rather than a raw string so typos are caught at compile time.
+
+Builder methods other than `.factory()` return new frozen Extensions (no build step); declare flags and Contexts before hooks that read them. Register each id only once per app. To configure an Extension, pass the configured handle to [`.extend()`](/docs/api/crust#extendextensions) instead of registering both versions. See [`ExtensionBuilder`](/docs/api/types#extensionbuilder) and [`Extension`](/docs/api/types#extension).
+
 ## Owned flags and commands
 
-The preview flag above is available on every command. Set `recursive: false` on a flag definition to make it root-only.
+Use `.flags()` for a flag that belongs only to the root command, like `--version`. Use `.globalFlags()` for a flag that works on every command, like `--preview` above. Both take the same definitions as a command's `.flags()`. Scope follows the selected command, not the flag's position on the command line.
 
-An Extension can also install top-level commands:
+If a root-only flag needs a global flag, declare the global one first on the same Extension:
+
+```ts
+const format = defineExtension("app:format")
+  .globalFlags({ json: { type: "boolean" } })
+  .flags({ jq: { type: "string", requires: ["json"] } });
+```
+
+The reverse isn't valid: a global flag must work on commands where the root-only flag doesn't exist.
+
+Register the Extension before an inline `.command()` so its action can read global flags by name. A standalone `defineCommand()` doesn't know which app will install it. If its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) instead.
+
+Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
+
+In an Extension hook, `flags` follows **declarations, not names**. A root-only flag stays absent on a child even if the child declares a flag with the same name and type. Read `input.flags` instead when you want the selected command's value:
+
+<include lang="ts" meta='title="ports.ts"'>
+  ../../../examples/guide/extensions-input.ts
+</include>
+
+```sh
+$ tool --port 3000
+server: 3000
+$ tool serial --port 4
+serial: 4
+```
+
+Both ports are numbers, but only the root invocation configures the server. Add `--quiet` to either command to suppress the diagnostic. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
+
+An Extension can also install top-level commands, which work like `.add()` commands (including typed `run()` paths):
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-diagnostics.ts
@@ -69,25 +102,188 @@ $ my-cli doctor
 checking my-cli
 ```
 
-Contributed commands work like commands added with `.add()`, including typed `run()` paths. [`@crustjs/mcp`](/docs/modules/mcp) uses this pattern to install an `mcp` command that serves your commands as MCP tools.
+Contributed commands become [MCP tools](/docs/modules/mcp#tools) only when `include` names them, and flag/command name collisions are caught by [definition checks](/docs/api/crust#definition-checks). [`@crustjs/mcp`](/docs/modules/mcp) uses this pattern to install its `mcp` command.
+
+## Own a definition key
+
+A package can add its own optional key to argument, flag, or command definitions via module augmentation (`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`) and claim it with `.owns()`. [`crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
+
+```ts title="acme-hints/index.ts"
+import { defineExtension } from "crustjs";
+
+declare module "crustjs" {
+  interface FlagExtras {
+    /** Printed when the flag is left out. */
+    hint?: string;
+  }
+}
+
+export const hints = defineExtension("acme:hints")
+  .owns({ flags: { hint: true } })
+  .preRun(({ command, input, stderr }) => {
+    for (const [name, flag] of Object.entries(command.flags)) {
+      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
+    }
+  })
+  .factory((extension) => extension);
+```
+
+```ts title="cli.ts"
+import { Crust, execute } from "crustjs";
+import { hints } from "acme-hints";
+
+const app = new Crust("deploy")
+  .extend(hints())
+  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
+  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
+
+await execute(app);
+```
+
+```sh
+$ deploy
+--region: Pick the region closest to your users
+deploying to the default region
+```
+
+- Once imported, the key is typed across all definitions and passed unchanged onto snapshots, so your Extension reads `flag.hint` without casts.
+- Keep owned keys optional and read only by their owning Extension: an Extension may fill in missing values via [`bindText()` or `bindInput()`](#bind-values), never change how a given value parses or types.
+
+See [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) and [`.owns()`](/docs/api/types#extensionbuilder) for validators, shared ownership, and reserved-name rules.
 
 ## Hooks
 
-Use `preRun` for work before validation and the action, and `postRun` for work after the invocation settles:
+After routing and parsing, an invocation runs these hooks:
+
+```text
+setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
+                      └─ no handler and no action → validation → noAction
+```
 
 <include lang="ts" meta='title="hooks.ts" twoslash'>
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-- `preRun` follows `.extend()` order. Returning `ctx.handled()` skips later `preRun` hooks and the action.
-- `postRun` runs in reverse order, including after an Extension handles the invocation early or a failure once hooks start. Preparation, routing, and input-binding failures happen before hooks and skip it. Context cleanup runs afterwards.
-- `onError` handles terminal errors from `.execute()`; see [Error handling](/docs/guide/error-handling).
+| Hook        | Runs                                                                                                                        | Use it for                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `setup`     | Every invocation, in `.extend()` order; register cleanup with `ctx.defer()`                                                 | Process settings such as color or log level                                                  |
+| `.handle()` | When its flag is passed; ends the invocation as `handled`                                                                   | Flags that take over, like `--help`                                                          |
+| `noAction`  | No action and no handler (one per app), after validation (skipped for bare groups); ends `handled`                          | Fallbacks such as help for a command group                                                   |
+| `defaults`  | Before an action, in `.extend()` order, after `setup` and before `preRun`                                                   | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
+| `preRun`    | Before an action, in `.extend()` order, before validation; returned callbacks run after all checks                          | Login checks, deprecation warnings; prompts in returned callbacks                            |
+| `onResult`  | After an action's result passes validation, until the first decision                                                        | [Share a default exit code or fallback printer](#handle-command-results)                     |
+| `postRun`   | After every invocation that reached hooks, in reverse order                                                                 | Reporting or auditing the outcome                                                            |
+| `onError`   | `execute()` failures (including routing/argv syntax), in `.extend()` order; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
 
-Hook flags are **pre-validation values**, not schema outputs. Check values before using them. See [`ExtensionHooks`](/docs/api/types#extensionhooks) for the full lifecycle.
+`preRun` runs for Extension-contributed commands too (such as `help deploy`). To let one through a gate, check `command.extension` against the Extension's `id`:
+
+<include lang="ts" meta='title="require-login.ts"'>
+  ../../../examples/guide/extensions-gate.ts
+</include>
+
+A selected renderer's `error` outranks every printer returned by `onError`; otherwise the first returned printer wins. [Cancellation](/docs/api/errors#cancellation) skips both `onError` and `error`, but `postRun` still sees the failed outcome.
+
+<Callout type="warn">
+  Hook flags are **pre-validation values**, not schema outputs, and flag-owning Contexts are only
+  available after validation (`noAction`, `onResult`, `postRun`). Check values before using them.
+</Callout>
+
+See [`ExtensionHooks`](/docs/api/types#extensionhooks) and [invocation order](/docs/api/crust#invocation-order) for exact hook timing, `postRun` outcomes, and `.extend()` precedence.
+
+### Handle command results
+
+Use [`.print()`](/docs/api/crust#printprinter) for one command's typed result. When several commands share a convention, use `defineExtension(...).onResult()`. Each hook sees the original result as `unknown`. Treat it as read-only. Narrow it and return a [decision](/docs/api/types#resultdecision) for values you recognize, or `undefined` to let another Extension try.
+
+<include lang="ts" meta='title="check.ts"'>
+  ../../../examples/guide/extensions-result.ts
+</include>
+
+```sh
+$ check format
+Changes detected
+# exit 1
+$ check lint
+clean
+# exit 0
+$ check format --json
+"changed"
+# exit 1
+```
+
+**Put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, but `changes` comes first, so `text` never sees it. For `"clean"`, `changes` declines and `text` prints the value. If `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`. Decisions don't merge.
+
+Keep human formatting inside `print`. Only that callback gets the output streams. A command's own printer or a result renderer such as [`json()`](/docs/modules/extensions/json) replaces the fallback, not the exit code. Moving `json()` before `changes` won't change the output.
+
+Use `postRun` instead to observe outcomes even when another Extension handles the result.
+
+### Hook context
+
+Use `ctx.flags` for this Extension's flags and those of the Contexts it uses. To inspect the whole invocation, use [`ctx.input`](/docs/api/types#extensioninput):
+
+- `ctx.input.args` and `ctx.input.flags` are the selected command's bound values, before schema transforms. Narrow them before use.
+- `ctx.input.sources` reports [where each value came from](/docs/api/types#valuesource), including values supplied by other Extensions.
+
+When migrating hooks, move `ctx.args` and `ctx.sources` under `ctx.input`. Change `ctx.flags` to `ctx.input.flags` only for command-wide reads. Command Actions and Context setups keep their existing interfaces.
+
+Use `Object.hasOwn(ctx.flags, "port")` instead of `ctx.flags.hasOwnProperty("port")`: the scoped view has no prototype. A key can be present even when its value is `undefined`. `ctx.input.sources.flags.port === "argv"` tells you whether the user supplied the selected command's `--port`, which may belong to a child.
+
+See [`ExtensionContext`](/docs/api/types#extensioncontext) for command snapshots, I/O, and helpers for inspecting other commands.
+
+### Bind values
+
+Import `bindInput` or `bindText` from `crustjs` and pass the hook context. From `setup` or `preRun`, `bindInput(ctx, { args, flags })` binds structured values (like [`jsonInput()`](/docs/modules/extensions/json-input)), and `bindText(ctx, { args, flags })` binds raw text (like a prompt answer):
+
+```ts
+import { bindText, defineExtension } from "crustjs";
+
+defineExtension("acme:port").preRun((ctx) => {
+  if (ctx.input.sources.flags.port === undefined) bindText(ctx, { flags: { port: "8080" } });
+});
+```
+
+Explicit argv values always win; bound values replace `env` and defaults, report `"bound"` in `ctx.input.sources`, and never trigger a flag handler. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion rules.
+
+### Supply stored values
+
+Use the `.defaults()` hook to supply stored values from a config file, profile, or previous run. Call `bindDefaults(ctx, values)` inside the hook instead of returning the values. Supply optional `hints` for required inputs you couldn't fill:
+
+```ts
+import { bindDefaults, defineExtension } from "crustjs";
+
+const profile = defineExtension("acme:profile").defaults((ctx) => {
+  bindDefaults(ctx, {
+    flags: { region: "eu", replicas: 3 },
+    hints: { flags: { token: 'set "token" in ~/.acme/profile.json' } },
+  });
+});
+```
+
+The hook runs only before an action and fills only declared keys with no explicit, `env`, `run()`, or `setup`-bound value. Missing required values list `env` variables and `hints` together:
+
+```sh
+$ acme deploy
+Error: Missing required flag "--token". You can also:
+  - set environment variable ACME_TOKEN
+  - set "token" in ~/.acme/profile.json
+```
+
+See [`ExtensionDefaults`](/docs/api/types#extensiondefaults) for formatting and merging rules.
+
+### Renderers
+
+One Extension per app can control how action and Context output renders by returning a [`Renderer`](/docs/api/types#renderer) from `.renderer(select)` (or `undefined` to keep Core's default):
+
+<include lang="ts" meta='title="renderer.ts"'>
+  ../../../examples/guide/extensions-renderer.ts
+</include>
+
+Return `interactive: false` on a renderer to disable questions for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, not in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns false. Nested terminal scopes cannot lift that restriction. Omitting the field leaves the normal terminal checks in place.
+
+A renderer can intercept stdout/stderr chunks (`text`, `diag`), validated action results (`result`), async generator streams (`stream`, `event`), and `execute()` errors or cleanup failures (`error`, `cleanup`). An Extension's own `ctx.stdout` / `ctx.stderr` bypass the renderer, omitted members fall back to Core's defaults, and exit codes never change. A selected renderer's `error` outranks `onError` printers (and for routing/argv syntax errors, `select` runs after `onError` hooks with the parsed argv flags). A renderer with `result` replaces the command’s [`.print()`](/docs/api/crust#printprinter). Throwing from `result`, `stream`, or `event` fails the invocation. See [`Renderer`](/docs/api/types#renderer).
 
 ## Dependency injection
 
-Extensions can install [Contexts](/docs/guide/contexts) and use them from hooks:
+Extensions can install [Contexts](/docs/guide/contexts) application-wide with `.provide()` and consume Contexts in hooks with `.use()`:
 
 <include lang="ts" meta='title="cli.ts" twoslash'>
   ../../../examples/guide/extensions-providers.ts
@@ -99,11 +295,44 @@ ready
 outcome: completed
 ```
 
-`.provide()` installs Context instances across the command tree; `.use()` declares which factories the hooks need. An Extension that supplies and reads a Context needs both. To use an app-supplied Context instead, omit the Extension's `.provide()` and call `.provide(logger())` on the app before `.extend(logging)`.
+- Hooks read only Contexts declared with `.use()`; an Extension that both supplies and reads a Context chains both `.provide()` and `.use()`. To consume an app-supplied Context instead, omit `.provide()` on the Extension and call `.provide()` on the app before `.extend()`.
+- A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once, on the root.
 
-A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once on the root, not on every command.
+A provided Context's [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed by the root, its inline `.command()` children, and commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
 
-A flag-owning Context requires successful validation. Use it in the action, or in `postRun` after validation has succeeded—not after an Extension handled the invocation early and skipped validation.
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/guide/extensions-provider-flags.ts#use-site
+</include>
+
+```sh
+$ my-cli remove --yes
+removed
+$ my-cli list --yes
+Error: Unknown flag "--yes"
+```
+
+When the Extension's own hooks `.use()` the Context, every command parses its flags because hooks run on every command:
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/guide/extensions-provider-flags.ts#hooks
+</include>
+
+A flag-owning Context requires successful validation—read it in the action, in `onResult`, or in `postRun` after a `completed` outcome.
+
+### Use an Extension's Contexts from a command
+
+A [reusable command](/docs/guide/contexts#use-from-a-reusable-command) can pass an Extension, or its factory, to `.use()` to consume every Context that Extension provides without importing the Context factories:
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/guide/extensions-use.ts#use
+</include>
+
+```sh
+$ my-cli now
+12:00
+```
+
+Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript requires those Contexts where the command is added; at runtime, an app that doesn't extend the Extension throws a `DEFINITION` error (`missing-extension`) when the command prepares on first use or during `snapshot()`.
 
 ## Required root metadata
 
@@ -113,19 +342,11 @@ An Extension that needs `version` can require it with `defineExtension<"version"
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-TypeScript rejects `.extend(stamp)` unless the root declares `version`. Bun and Node builds (`bun build`, or `crust build` for those runtimes) skip this check, so run `tsc --noEmit` first. Deno-runtime `crust build` uses `deno compile`, which type-checks local modules by default.
-
-If a factory argument can supply the value instead, build the factory without a metadata requirement and annotate it with overloads. Only calls that omit the argument then require root metadata. The overloads are type-only, so handle a missing value at runtime:
-
-<include lang="ts" meta='title="metadata-optional.ts"'>
-  ../../../examples/guide/extensions-metadata-optional.ts
-</include>
-
-[`version()`](/docs/modules/extensions/version) uses this pattern.
+TypeScript rejects `.extend(stamp)` unless the root declares `version` (checked by `tsc` and [`crust build`](/docs/guide/build-and-distribution#build), not at runtime). See [`RootMetaKey`](/docs/api/types#rootmetakey) for how to keep the id literal when specifying metadata.
 
 ## Command sections
 
-Add documentation with `.sections()`. `command: []` targets the root; `command: ["deploy"]` would target a `deploy` command:
+Add documentation with `.sections()`. `command: []` targets the root; `command: ["deploy"]` targets a `deploy` subcommand:
 
 <include lang="ts" meta='title="sections.ts"'>
   ../../../examples/guide/extensions-sections.ts
@@ -138,30 +359,28 @@ Environment:
   Set DEPLOY_TOKEN before running.
 ```
 
-The callback receives a snapshot containing contributed commands and flags, but no Extension-contributed sections. See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontribution) for validation and audience rules.
+See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontribution) for evaluation timing, validation, and audience rules.
 
 ## Build hooks
 
-A build hook returns files; Crust writes them. This one saves the frozen Command Snapshot as JSON:
+A build hook returns files and Crust writes them. This one saves the frozen Command Snapshot as JSON:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-build.ts
 </include>
 
-During `crust build`:
+`crust build` lists each Extension that wrote files:
 
 ```text
-Preparing Command Snapshot for my-cli...
-  acme:manifest  1 file  acme-manifest/manifest.json
+Generated · my-cli
+─ acme:manifest  1 file
 ```
 
-Put files under an Extension-specific directory such as `acme-manifest/`. Loose files at the root of `.crust/artifacts/` are not copied into staged packages. Return file contents rather than writing into the build output yourself.
-
-Hooks run in registration order. Section callbacks refresh after each hook, so later hooks can see sections based on earlier artifacts. For example, register `skill()` before `man()` to list packaged skills in the man page. See [`ExtensionBuildContext`](/docs/api/types#extensionbuildcontext) and [`BuildFile`](/docs/api/types#buildfile) for output and path rules.
+Put files under an Extension-specific directory (such as `acme-manifest/`); loose top-level files aren't copied into staged packages. Hooks run in registration order against the same initial snapshot. See [`ExtensionBuildContext`](/docs/api/types#extensionbuildcontext) and [`BuildFile`](/docs/api/types#buildfile).
 
 ## Section consumers
 
-The built-in `help`, `man`, and `skill` Extensions render sections for different audiences. A custom generator can do the same with `visibleSectionsFor()`:
+The built-in `help`, `man`, `schema`, and `skills` Extensions render sections for different audiences. A custom generator can do the same with `visibleSectionsFor()` (or `sectionsFor()` for one command) from [`crustjs/tooling`](/docs/modules/core#tooling-subpath):
 
 <include lang="ts" meta='title="web-docs.ts" twoslash'>
   ../../../examples/guide/extensions-consumer.ts
@@ -181,6 +400,4 @@ Run preview first.
 ![preview](preview.png)
 ```
 
-`only: [webDocs]` keeps the Screenshots section out of other consumers, such as help. Use `except` to exclude consumers instead; both accept Extension values or ids.
-
-`visibleSectionsFor(snapshot, id)` selects visible commands and merges same-title sections for that consumer. For one command, use `sectionsFor(sections, id)`. Both come from [`@crustjs/core/tooling`](/docs/modules/core#tooling-subpath).
+`only: [webDocs]` keeps `Screenshots` out of other consumers (use `except` to exclude specific consumers), and `visibleSectionsFor(snapshot, webDocs)` merges same-title sections for that consumer. Both helpers and `only`/`except` also accept raw id strings for non-Extension consumers.

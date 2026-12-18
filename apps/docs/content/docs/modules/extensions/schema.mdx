@@ -1,0 +1,61 @@
+---
+title: Schema
+description: Describe commands as JSON Schema and Markdown for agents and tools.
+---
+
+`schema()` serves agents that discover commands on demand from a shell; [how agents use your CLI](/docs/guide/agents#how-agents-use-your-cli) shows where it fits beside skills and MCP.
+
+## Usage
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/schema.ts
+</include>
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]}},"required":["target"]},"output":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",…}}
+
+$ my-cli --llms
+# my-cli
+…
+```
+
+`schema()` adds a `schema [path...]` command and a root-only boolean `--llms` flag. An application with its own `schema` command renames this one with `commandName`, such as `schema({ commandName: "describe" })`; a literal name keeps the command tree typed, as in [`search()`](/docs/modules/extensions/search#search-task).
+
+## `schema [path...]`
+
+Prints one line of JSON describing the command at `path`, or the root command when `path` is omitted:
+
+- `input`: the JSON Schema of the command's arguments and flags as one flat object, from [`commandInputSchema()`](/docs/modules/core#tooling-subpath). This is the object [`jsonInput()`](/docs/modules/extensions/json-input)'s `--input` and the [MCP](/docs/modules/mcp) server accept.
+- `output`: the draft 2020-12 JSON Schema of the result, from the command's [`.result()`](/docs/api/crust#resultschema) schema. It is omitted when the command has no `.result()` or its schema cannot produce JSON Schema (see [`standardJsonSchema()`](/docs/modules/core#tooling-subpath)).
+
+Path segments are canonical command names or aliases, like routing; hidden commands resolve too. An unknown segment fails with a [`COMMAND_NOT_FOUND`](/docs/api/errors) error naming the path up to it, such as `Unknown command "remote ad".`; [`didYouMean()`](/docs/modules/extensions/did-you-mean) adds a suggestion to it as to any unknown command.
+
+The command also returns the object, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and under [`--json`](/docs/modules/extensions/json) the same line prints once on stdout, with nothing on stderr:
+
+```ts
+import { run } from "crustjs";
+
+const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
+```
+
+Standard Schema–backed arguments and flags are described by their schema's input JSON Schema when `run()` accepts that shape, and by their token type otherwise; see the [MCP input mapping](/docs/modules/mcp#tools).
+
+## `--llms`
+
+Prints a compact Markdown index of every visible command. With more than one command listed, it starts with the `Global flags` they all inherit with the same definition, such as `--help` and `--json`, listed once. Then each command gets:
+
+- a `## ` heading with its usage line, then its description and its `examples`;
+- its arguments and flags with their types, descriptions, environment variables, and defaults and choices (including defaults and choices a schema defines). A flag with a custom `valueName` shows it, such as `` `--memory <bytes>` ``. Flags are grouped under `Flags`, declared [`.group()`](/docs/api/crust#grouptitle-block) titles, and `Global flags`;
+- its [documentation sections](/docs/guide/extensions#section-consumers) as `### ` headings, a `literal` one's body as a fenced code block, except those with `except: [schema]` or an `only` list without `schema`.
+
+Hidden commands are left out. `--llms` takes over the invocation (skipping the action) and is not eager, so `--llms --help` prints help and `--llms --version` prints version. It is root-only, so `my-cli deploy --llms` is an unknown flag.
+
+`renderCommandIndex(root)` returns the same Markdown for a [Command Snapshot](/docs/api/types#commandsnapshot) without running the app, for example to write it to a file at build time. It includes the sections visible to `schema()`:
+
+```ts
+import { snapshot } from "crustjs";
+import { renderCommandIndex } from "crustjs/extensions";
+
+const markdown = await renderCommandIndex(await snapshot(app));
+```

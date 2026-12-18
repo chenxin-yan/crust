@@ -11,90 +11,187 @@ Framework definition, routing, parsing, and validation failures use `CrustError`
   ../../../examples/api/errors.ts#handle
 </include>
 
-`.is(code)` narrows `details` to that code's shape. `.withCause(cause)` sets `cause` and returns the error. `toJSON()` returns `code`, `message`, and `details`, and omits `cause`. The constructor's details argument is required for `COMMAND_NOT_FOUND` and `ENV`. See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/core/src/errors.ts) for the exact generic contract.
+- After `instanceof CrustError`, checking `code` or calling `.is(code)` narrows `details` to that code's shape.
+- `.withCause(cause)` sets `cause` and returns the error.
+- `toJSON()` returns `code`, `message`, and `details` (`CrustErrorJson`), and omits `cause`.
+- `new CrustError(code, message, details?)` requires `details` for `COMMAND_NOT_FOUND`, `ENV`, and `OUTPUT`.
+
+See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts) for the exact generic contract.
 
 ## Codes
 
-| Code                | Meaning                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DEFINITION`        | Malformed dynamic definition or collision, recipe, Extension, Context, or documentation-section failure |
-| `PARSE`             | Argv syntax, structured `run()` input binding, or built-in value parsing failed                         |
-| `VALIDATION`        | Required-value or Standard Schema validation failed                                                     |
-| `COMMAND_NOT_FOUND` | An unknown command under the [routing rules](/docs/guide/commands#unknown-commands)                     |
-| `ENV`               | [`@crustjs/env`](/docs/modules/env) variables were missing or invalid                                   |
+| Code                | Meaning                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `DEFINITION`        | Malformed definition or collision, recipe, Extension, Context, or documentation-section failure            |
+| `PARSE`             | Argv syntax, structured input binding (`run()`, `bindInput`, `bindText`), or built-in value parsing failed |
+| `VALIDATION`        | Required-value, exclusive-group, `requires`, or Standard Schema validation failed                          |
+| `COMMAND_NOT_FOUND` | An unknown command under the [routing rules](/docs/guide/commands#unknown-commands)                        |
+| `ENV`               | [`crustjs/env`](/docs/modules/env) variables were missing or invalid                                       |
+| `OUTPUT`            | A Command Action result failed its [`.result()`](/docs/api/crust#resultschema) schema                      |
 
-With `execute()`, an unmatched subcommand token becomes a positional argument if the parent has a Command Action; without an action, the parent reports `COMMAND_NOT_FOUND`. Typed `run()` returns `COMMAND_NOT_FOUND` for any unknown path segment.
+With `execute()`, a word that names no subcommand becomes an argument if the parent has a Command Action that declares arguments; otherwise the parent reports `COMMAND_NOT_FOUND`. Typed `run()` returns `COMMAND_NOT_FOUND` for any unknown path segment.
+
+## `unknownCommand(command, name)`
+
+Builds the `COMMAND_NOT_FOUND` error Crust raises for a word `name` that names no subcommand of `command`, so an action that takes any word can decline one and [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand. Pass the action's `command`; `details.commandPath` is the routed path when `command` comes from the running invocation, and `[command.meta.name]` otherwise.
+
+```ts
+import { unknownCommand } from "crustjs";
+
+app.args({ name: "script", type: "string", required: true }).action(({ args, command }) => {
+  if (!scripts.has(args.script)) throw unknownCommand(command, args.script);
+});
+```
+
+## `errorDetails`
+
+The registered symbol `Symbol.for("crustjs.error.details")`: an `Error` that is not a `CrustError` sets its structured details, as JSON data, under this key to offer them to a Renderer that presents errors as data, such as [`json()`](/docs/modules/extensions/json#behavior).
 
 ## Details
 
 ### `CrustErrorDetailsMap`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="CrustErrorDetailsMap" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="CrustErrorDetailsMap" />
 
 ### `DefinitionErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="DefinitionErrorDetails" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="DefinitionErrorDetails"
+/>
 
-Context failures set `reason`: `missing-context` for an unprovided Context, `context-cycle` for a dependency cycle, `flags-before-validation` when a flag-owning Context is pulled before validation, `context-during-disposal` when a never-built Context is pulled once cleanup has begun, and `context-after-disposal` for any pull after disposal.
+`reason` is typed as Core's known values ([`DefinitionErrorReason`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts)) but accepts any string, since other packages add their own. Common reasons (curated):
+
+| `reason`                                                                          | Raised when                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `empty-name`, `reserved-name`, `invalid-name`, `invalid-alias`, `alias-collision` | A command name or alias breaks the [naming rules](/docs/api/crust#command-names), a positional argument has an empty name, or an Extension `.owns()` `toJSON` or a field a snapshot sets itself                                                  |
+| `command-collision`, `flag-collision`                                             | Two commands or two flag spellings collide                                                                                                                                                                                                       |
+| `flag-shape-mismatch`                                                             | A subcommand reuses a flag spelling of an ancestor, but only one of them takes a value ([routing](/docs/guide/commands#how-a-command-line-is-routed))                                                                                            |
+| `empty-spelling`, `invalid-spelling`                                              | A flag name, alias, or `short` is empty, contains whitespace, or starts with `-`; or a name or alias contains `=`                                                                                                                                |
+| `integer-like-name`                                                               | A flag name is integer-like (`"0"`, `"10"`), which JavaScript records list before other keys                                                                                                                                                     |
+| `reserved-no-prefix`                                                              | A flag name or alias starts with `no-`, which is reserved for boolean negation                                                                                                                                                                   |
+| `invalid-flags`                                                                   | `.flags()` receives an `undefined` flag entry or a record whose prototype is not `Object.prototype` or `null` (such as one written with a literal `__proto__` key)                                                                               |
+| `missing-context`                                                                 | A Context is pulled or demanded but not provided                                                                                                                                                                                                 |
+| `missing-extension`                                                               | A command `.use()`s an Extension the app does not extend                                                                                                                                                                                         |
+| `foreign-handle`                                                                  | A value handed to the app as a Context or an Extension was defined by another copy of `crustjs`, such as a second installed version, or is not one at all                                                                                        |
+| `unowned-key`                                                                     | A definition sets a key Core does not read, such as a typo or a key a package adds, that no installed Extension [owns](/docs/guide/extensions#own-a-definition-key) on that surface                                                              |
+| `duplicate-id`                                                                    | [`.extend()`](/docs/api/crust#extendextensions) registers an Extension id more than once on the same app                                                                                                                                         |
+| `duplicate-owner`                                                                 | Two installed Extensions claim the same definition key on the same surface, unless both set `shared: true`                                                                                                                                       |
+| `invalid-owned-key`                                                               | An Extension's owned-key validator rejects a definition (such as `prompt` on a `count` flag or `complete` on a `boolean` flag)                                                                                                                   |
+| `context-cycle`                                                                   | Context dependencies form a cycle                                                                                                                                                                                                                |
+| `flags-before-validation`                                                         | A flag-owning Context is pulled before validation, such as in `preRun`                                                                                                                                                                           |
+| `context-flags-not-parsed`                                                        | A flag-owning Context is pulled on a command that does not parse its flags (declare it with `.use()`), or a same-name provider fulfilling a `.use()`, or a `provide` replacement, does not own exactly the flags of the Context it stands in for |
+| `context-during-disposal`                                                         | A never-built Context is pulled once cleanup has begun (already-built Contexts stay readable)                                                                                                                                                    |
+| `context-after-disposal`                                                          | Any Context is pulled after disposal                                                                                                                                                                                                             |
+| `duplicate-section`                                                               | A Context's section title matches a command section or another Context's section on the same command                                                                                                                                             |
+
+Reasons about names, spellings, collisions, sections, unowned keys, and definition-time same-name Context flag mismatches come from the [definition checks](/docs/api/crust#definition-checks) (source runs and `crust build` only). Runtime composition, `provide` replacement mismatches, and lifecycle errors (missing Contexts or Extensions, cycles, disposal misuse, and foreign handles) are always checked.
 
 ### `ParseErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="ParseErrorDetails" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="ParseErrorDetails" />
 
-`value` is retained for compatibility; Core no longer populates it.
+`reason` is typed as Core's known values (`ParseErrorReason`) but accepts any string, since other packages add their own.
+
+| `reason`           | Sets       | Raised when                                                                                                                |
+| ------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `unknown-flag`     | `flag`     | argv or `run()` input names an undeclared flag (`Unknown flag "--nope"`)                                                   |
+| `missing-value`    | `flag`     | A value-taking flag has no value (`Missing value for flag "--count"`)                                                      |
+| `unexpected-value` | `flag`     | A boolean or count flag is given a value with `=` (`Flag "--force" does not take a value; write --force, or leave it out`) |
+| `unknown-argument` | `argument` | `run()` input names an undeclared argument                                                                                 |
+| `positional-gap`   | `argument` | `run()` input supplies an argument after an omitted one                                                                    |
+
+A flag typed before a subcommand name that only that subcommand knows is `unknown-flag`, with a hint in the message: `Unknown flag "--force"; flags of subcommand "rm" go after its name`.
+
+Invalid values (type conversion, `min`/`max`, `choices`, `parse`) and negating a non-negatable boolean flag (`--no-force`) are `PARSE` errors without `details` (`--no-<name>` on a non-boolean flag is an `unknown-flag` `PARSE` error with `details`).
 
 ### `ValidationErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="ValidationErrorDetails" />
+<auto-type-table
+  path="../../../../../packages/crustjs/src/errors.ts"
+  name="ValidationErrorDetails"
+/>
 
-Every schema failure in one invocation is aggregated into one `VALIDATION` error. Issue paths are normalized under `args.<name>` or `flags.<name>`.
+Every schema failure in one invocation is aggregated into one `VALIDATION` error. Issue paths are normalized under `args.<name>` or `flags.<name>`. Missing required values, exclusive-group conflicts, `requires` failures, unexpected positionals, and a command with subcommands and no action run without one and without a `noAction` hook (`Missing command. Available: …`) report `VALIDATION` without `details`.
 
 ### `CommandNotFoundErrorDetails`
 
 <auto-type-table
-  path="../../../../../packages/core/src/errors.ts"
+  path="../../../../../packages/crustjs/src/errors.ts"
   name="CommandNotFoundErrorDetails"
 />
 
-`available` lists visible children only; `parentCommand` is a serializable snapshot.
+`available` lists visible children only. `parentCommand` is a snapshot for renderers and is omitted from `JSON.stringify(error)` and object enumeration, unless the details refuse the change, as frozen ones do. Both read only static child metadata, so a sibling whose recipe throws cannot shadow this error; reading a child's body from `parentCommand` materializes it.
 
 ### `EnvErrorDetails`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="EnvErrorDetails" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvErrorDetails" />
 
 ### `EnvIssue`
 
-<auto-type-table path="../../../../../packages/core/src/errors.ts" name="EnvIssue" />
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="EnvIssue" />
 
 One `ENV` error aggregates every missing or invalid variable of a `defineEnv()` Context. Its message, details, and `toJSON()` name variables and their declared expectations but never their values, and it carries no `cause`.
 
+### `OutputErrorDetails`
+
+<auto-type-table path="../../../../../packages/crustjs/src/errors.ts" name="OutputErrorDetails" />
+
+Every issue the `.result()` schema reports for one result is aggregated into one `OUTPUT` error. Issue paths are relative to the result, such as `items[0].id`, and are `""` for the result itself. An `OUTPUT` error is a bug in the command, not in its input.
+
 ## Propagation boundaries
 
-| Failure                                                          | `run()`                                | `execute()`                                   |
-| ---------------------------------------------------------------- | -------------------------------------- | --------------------------------------------- |
-| Authoring and attachment (`.flags()`, `.provide()`, `.add()`, …) | Throws at the builder call             | Throws at the builder call                    |
-| Preparation                                                      | `failed` outcome; no hooks run         | Rendered directly; exit `1`                   |
-| Routing, parsing                                                 | `failed` outcome; no hooks run         | Rendered via `onError`; exit `1`              |
-| `preRun`, validation, Context setup, Command Action              | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1`              |
-| Cancellation (`AbortError`)                                      | `failed` outcome                       | Offered to `onError`, else silent; exit `130` |
+| Failure                                                                                                                                                                     | `run()`                                | `execute()`                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Eager builder checks (direct inputs, sibling names/aliases)                                                                                                                 | Throws at the builder call             | Throws at the builder call                                                                                                                   |
+| Deferred recipe, inherited-flag, or Context-demand checks                                                                                                                   | `failed` outcome when encountered      | Rendered when encountered; exit `1`                                                                                                          |
+| Preparation                                                                                                                                                                 | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
+| Routing, argv syntax, typed `run()` input binding                                                                                                                           | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
+| Pre-action hooks (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()`, `onResult` and its printer, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's integer `exitCode` in 1–255) |
+| Cancellation (an `AbortError`, even when cleanup then fails)                                                                                                                | `failed` outcome                       | Skips `onError`; only cleanup failures render; exit `130` (`143` after `SIGTERM`, `141` after a closed stdout)                               |
 
-`snapshot()` rejects with preparation errors. Context setup and Command Action failures are not wrapped in `CrustError`.
+For when each definition check runs, see [Definition checks](/docs/api/crust#definition-checks).
 
-- After a lifecycle failure, every `postRun` hook still runs in reverse registration order, and constructed Contexts are disposed afterwards.
+After a lifecycle failure:
+
+- Context setup and Command Action failures are not wrapped in `CrustError`.
+- Every `postRun` hook still runs in reverse registration order; then constructed Contexts and cleanup deferred by Extension setups are disposed.
 - An invocation failure takes precedence over `postRun` failures. After a successful invocation, the first `postRun` failure escapes once the remaining hooks run.
 - When invocation and disposal both fail, the escaping error is a `SuppressedError`: `.error` is the disposal failure and `.suppressed` is the invocation failure.
 - `run()` returns the escaping error and all captured output, including cleanup output. It never calls `onError` or changes `process.exitCode`.
 
-`execute()` renders a failure once. Extension `onError` hooks are presentation only and cannot turn a failure into success: they run in registration order until one returns a truthy value. If none claims the failure, Core's renderer writes one `Error: message` line per underlying failure (each member of a `SuppressedError` chain or `AggregateError`). If cleanup fails after a failure was already rendered, Core writes `Cleanup failed: message` lines without calling `onError` again.
+### Rendering in `execute()`
 
-For `preRun`, validation, setup, and action failures, `onError` runs before `postRun` while Contexts are live. A `postRun` or disposal failure reaches `onError` after cleanup, when Context pulls reject. Routing and parse failures receive empty `args` and `flags` and no Contexts. See [error handling](/docs/guide/error-handling) for worked examples.
+Except for [cancellation](#cancellation), `execute()` renders a failure once:
+
+1. Every Extension `onError` hook runs, in registration order, so each sees the failure and may add to it. They are presentation only and cannot turn a failure into success.
+2. For a routing or argv syntax failure, Core then calls the [renderer selector](/docs/guide/extensions#renderers), when an Extension set one, with the context the hooks got, so what they set up, such as [`noColor()`](/docs/modules/extensions/no-color)'s color variables, applies to the renderer it builds.
+3. The selected [renderer's `error`](/docs/api/types#renderer) renders it, when the renderer has one.
+4. Otherwise the first function a hook returned prints it.
+5. Otherwise, or when the function or the renderer's `error` throws, Core writes one `Error: message` line per underlying failure (each member of a `SuppressedError` chain or `AggregateError`).
+
+Cleanup an `onError` hook registers with `ctx.defer()` runs after that, last registered first, also when printing threw; a cleanup that throws renders as a cleanup failure.
+
+If cleanup fails after a failure was already rendered, Core passes it to the [renderer's `cleanup`](/docs/api/types#renderer), or writes `Cleanup failed: message` lines without one. It never calls `onError` or the renderer's `error` again.
+
+When `onError` runs:
+
+- Extension `setup`, flag handler, `noAction`, `defaults`, and `preRun` failures, and validation, Context setup, action, `.result()`, `onResult`, and printer failures: before `postRun`, while Contexts are live.
+- `postRun` and disposal failures: after cleanup, when Context pulls reject.
+- Routing and argv syntax failures: with no Contexts, empty `input.args`, and in `input.flags` each flag the command line gave whose value converts, with source `argv`. The hook’s `flags` still follow its declarations; no environment value or default applies. A malformed token gives nothing, and flags end at `--` or the first passthrough word. `command` is the routed command, or after an unknown command the last command routing matched.
+
+Argv syntax failures are unknown flags, missing option values, a value given to a boolean or count flag, and negating a flag that is not negatable. An invalid argv or environment value (conversion, `min`/`max`, `choices`, `parse`) is also `PARSE`, but surfaces during validation: after flag handlers and `preRun`, with live Contexts, so a `--help` handler still runs first. See [error handling](/docs/guide/error-handling) for worked examples.
 
 ## Cancellation
 
-Any `Error` whose `name` is `"AbortError"`, including a `DOMException`, is cancellation.
+Any `Error` whose `name` is `"AbortError"`, including a `DOMException`, is cancellation, even if the invocation’s `signal` hasn’t aborted. Conversely, an unrelated error thrown after the signal aborts still renders normally.
 
-Every invocation carries a `signal`, shared by Context setups, Extension hooks, and the Command Action. It aborts when the caller aborts `execute({ signal })` or `run(path, input, { signal })`, or on the first Ctrl-C during `execute()`. Cancellation is cooperative: once the work settles, `postRun` hooks and Context disposal still run, and work that ignores the signal delays cleanup.
+Every invocation carries a `signal`, shared by Context setups, Extension hooks, and the Command Action. It aborts when the caller aborts `execute(app, { signal })` or `run(app, path, input, { signal })`, or, during `execute()`, on the first Ctrl-C or `SIGTERM` or when the reader of stdout goes away (`app | head -1`). For a signal or a closed stdout, the reason's `cause` names it: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. Cancellation is cooperative: once the work settles, `postRun` hooks and Context disposal still run, and work that ignores the signal delays cleanup. After Ctrl-C or `SIGTERM`, `execute()` then resolves `130` / `143` whatever the work did, and the process ends by that signal once the event loop drains (see [`execute()`](/docs/api/crust#executeapp-options)).
 
-When work throws the signal's reason, as `signal.throwIfAborted()` does, that error decides the exit path. Ctrl-C and a bare `controller.abort()` supply an `AbortError`, which exits `130` silently; a custom reason such as a `TimeoutError` renders and exits `1`. [`@crustjs/effect`](/docs/modules/effect) turns interruption into an `AbortError` regardless of the reason.
+When work throws the signal's reason, as `signal.throwIfAborted()` does, that error decides the exit path. Ctrl-C and a bare `controller.abort()` supply an `AbortError`, which exits `130` silently (`SIGTERM` exits `143`, a closed stdout `141`); a custom reason such as a `TimeoutError` renders and exits `1`. [`@crustjs/effect`](/docs/modules/effect) turns interruption into an `AbortError` regardless of the reason.
 
-If disposal fails after cancellation, the escaping error is a `SuppressedError` rather than cancellation, and `execute()` exits `1`.
+Cleanup that fails while cancellation unwinds wraps it in a `SuppressedError`. A `SuppressedError` whose `.suppressed` side is cancellation is still cancellation:
+
+- `execute()` exits `130`, `143` after `SIGTERM`, or `141` after a closed stdout.
+- `execute()` skips `onError` hooks and the renderer's `error` for both plain and wrapped cancellations.
+- Only cleanup failures render. Each goes to the renderer's `cleanup` when it has one. Otherwise a failed Context disposal renders as `Cleanup failed: message`, and a `SuppressedError` thrown by the action's own `await using` renders its disposal failure as `Error: message`.

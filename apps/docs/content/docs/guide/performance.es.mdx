@@ -1,0 +1,50 @@
+---
+title: Rendimiento
+description: Reduce el tiempo de arranque aplazando las configuraciones costosas y evitando el trabajo innecesario.
+---
+
+Cada comando debería hacer únicamente el trabajo que necesita. Si `deploy` es el único comando que usa un cliente de despliegue, al ejecutar `my-cli status` no se debería cargar el SDK ni comprobar las credenciales de despliegue.
+
+## Mantén ligeras las definiciones de comandos [#keep-command-definitions-lightweight]
+
+Crust puede leer una [definición de comando](/es/docs/guide/commands#split-across-files) para enrutar un comando, mostrar la ayuda o validar una compilación. Usa la receta del comando para describir los argumentos, los flags y el comportamiento. Deja para la acción el trabajo que requiera datos reales del usuario o servicios externos.
+
+Por ejemplo, declara un flag `--region` al definir `deploy`. Obtén la lista de destinos de despliegue activos solo cuando el usuario ejecute el comando.
+
+## Carga bajo demanda las dependencias costosas [#load-expensive-dependencies-on-demand]
+
+Usa importaciones estáticas de forma predeterminada. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
+
+```ts
+import { Crust, execute } from "crustjs";
+import { help } from "crustjs/extensions";
+
+const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
+  command.action(async () => {
+    const { deploy } = await import("./deploy.ts");
+    await deploy();
+  }),
+);
+
+await execute(app);
+```
+
+Solo la acción `deploy` carga el SDK. Puedes comprobarlo ejecutando `my-cli deploy --help` sin credenciales. Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) puede reducir el tiempo de arranque aunque el código siga incluido en el bundle.
+
+## Comparte la configuración con un Context [#share-setup-with-a-context]
+
+Cuando varios comandos necesitan el mismo cliente, créalo en un [Context](/es/docs/guide/contexts#setup-and-cleanup). Al llamar a `.provide(api())`, se registra el proveedor. El primer `await ctx.api` ejecuta la configuración y las lecturas posteriores en esa misma invocación reutilizan el cliente.
+
+Haz la lectura cerca de donde la necesites. Si lees `ctx.api` en un hook global de la app, hasta los comandos que nunca usan el cliente tendrán que pagar el coste de la configuración.
+
+## Omitir el formato que no se usa [#skip-unused-formatting]
+
+Medir y alinear una tabla grande lleva tiempo. Genérala en [`.print()`](/es/docs/api/crust#printprinter), no en la acción. Con `--json`, el renderizador JSON recibe las filas originales y la acción se salta la tabla por completo:
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+## Mide lo que ejecutan los usuarios [#measure-what-users-run]
+
+Mide directamente el tiempo de la [CLI compilada](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship). Si la ejecutas con `npm run`, también estarás midiendo el gestor de paquetes. Mide el comando que modificaste y algún comando de uso frecuente, antes y después del cambio. Mantén el mismo entorno de ejecución y las mismas entradas. Usa un fixture local si la latencia de red pudiera ocultar la diferencia.
+
+Para obtener mediciones reproducibles, consulta el [método de benchmark](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

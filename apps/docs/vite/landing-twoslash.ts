@@ -15,7 +15,7 @@ import gruvboxDarkHard from "shiki/themes/gruvbox-dark-hard.mjs";
 import gruvboxLightHard from "shiki/themes/gruvbox-light-hard.mjs";
 import type { Plugin } from "vite-plus";
 
-import { SNIPPET_SOURCES, type SnippetKey } from "../src/components/landing/snippets.ts";
+import { SNIPPET_SOURCES } from "../src/components/landing/snippets.ts";
 import { CODE_THEMES, twoslashHovers } from "../twoslash.ts";
 
 const MODULE_ID = "virtual:landing-twoslash";
@@ -28,7 +28,7 @@ export function landingTwoslash(): Plugin {
 		langs: [langTypescript, langJson],
 		engine: createJavaScriptRegexEngine(),
 	});
-	const twoslash = twoslashHovers(false);
+	const twoslash = twoslashHovers(false, false);
 
 	return {
 		name: "landing-twoslash",
@@ -36,14 +36,15 @@ export function landingTwoslash(): Plugin {
 			return id === MODULE_ID ? RESOLVED_ID : undefined;
 		},
 		async load(id) {
-			if (id !== RESOLVED_ID) return;
+			if (id !== RESOLVED_ID) {
+				return undefined;
+			}
 			const shiki = await highlighter;
-			const out: Partial<Record<SnippetKey, Root>> = {};
+			const out: Record<string, Root> = {};
 			for (const [key, { file, lang }] of Object.entries(SNIPPET_SOURCES)) {
 				const path = join(root, file);
 				this.addWatchFile(path); // editing a snippet invalidates this module
-				// SAFETY: `Object.entries` widens the key to string; SNIPPET_SOURCES has only SnippetKey keys.
-				out[key as SnippetKey] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
+				out[key] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
 					lang,
 					themes: CODE_THEMES,
 					defaultColor: false,

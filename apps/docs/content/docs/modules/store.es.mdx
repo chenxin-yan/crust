@@ -1,0 +1,184 @@
+---
+title: "Store"
+---
+
+`@crustjs/store` crea stores JSON tipados a partir de definiciones de campos. Es independiente: no inyecta valores en ningún Crust Context.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/store
+```
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts">../../../examples/modules/store.ts#store</include>
+
+Los tipos de campo, los valores predeterminados y `required` determinan el tipo del estado. `createStore()` resuelve `<dirPath>/<name>.json` una sola vez; `dirPath` debe ser una ruta absoluta (con letra de unidad o recurso compartido UNC en Windows), y `name` no puede contener separadores de ruta ni terminar en `.json`. Usa un store por archivo (por ejemplo, `config` y `auth`). Las definiciones de campo se fijan en el momento de la creación.
+
+Un store como este reemplaza el archivo completo en cada `write()`. Para modificar partes de un archivo compartido por varios procesos, pasa un [bloqueo](#locks): así el store también tendrá `update()` y `patch()`.
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="StoreOptions" />
+
+## Operaciones [#operations]
+
+| Método           | Comportamiento                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read()`         | Analiza, convierte tipos, combina los valores predeterminados que falten y valida en memoria. Devuelve solo los campos declarados. Nunca escribe. |
+| `safeRead()`     | Igual que `read()`, pero informa [`missing`, `valid` o `invalid`](#reading-without-throwing) en lugar de lanzar una excepción.                    |
+| `write(state)`   | Valida un estado completo, crea los directorios padre, reemplaza el archivo de forma atómica y lo devuelve.                                       |
+| `reset()`        | Elimina el archivo; la siguiente llamada a `read()` devuelve los valores predeterminados. Idempotente.                                            |
+| `update(fn)`     | Con un [bloqueo](#locks): lee y valida el estado actual, llama a `fn` con él, y valida y persiste el resultado.                                   |
+| `patch(partial)` | Con un [bloqueo](#locks): combina superficialmente las claves proporcionadas y luego valida y persiste.                                           |
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="Store" />
+
+- `read()` y las mutaciones convierten las cadenas numéricas y las cadenas booleanas `"true"`, `"1"`, `"false"` y `"0"`; cualquier otro texto no supera la validación. Los valores falsy persistidos se conservan.
+- Las mutaciones escriben JSON con sangría de tabulaciones y terminado en un salto de línea (o la salida personalizada de [`format`](#formats)). Al leer, se ignora el BOM UTF-8 inicial, si lo hay.
+- El JSON mal formado y las raíces que no son objetos se rechazan con `PARSE` (nunca se recurre a los valores predeterminados); `write()` reemplaza un archivo así.
+- Los archivos del store deben ser archivos regulares (o enlaces simbólicos a archivos regulares, salvo que se use un [bloqueo estricto](#strict-lock)) de menos de 16 MiB: la lectura de un archivo no regular o de más de 16 MiB se rechaza con `PATH` (sin leer más allá del límite). Una mutación cuya salida serializada supere los 16 MiB se rechaza con `VALIDATION` (un problema con `path: ""`) y deja el archivo intacto.
+- Las escrituras son atómicas (archivo temporal, vaciado, renombrado); en Unix se vacía el directorio padre tras el renombrado o `reset()` (`IO` si falla), y en Windows se reintentan durante hasta 2 segundos las lecturas y los renombrados bloqueados. En Unix, las escrituras conservan el propietario y el modo existentes (a menos que `access` establezca bits de modo).
+- `store.filePath` es la ruta absoluta del archivo.
+
+### Lectura sin lanzar excepciones [#reading-without-throwing]
+
+`read()` devuelve los valores predeterminados cuando no existe ningún archivo, por lo que no puede distinguir un archivo inexistente de uno vacío. `safeRead()` indica lo que ha encontrado:
+
+<include lang="ts">../../../examples/modules/store.ts#safe-read</include>
+
+| `status`    | Cuándo                                                                                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"missing"` | No existe nada en la ruta.                                                                                                                                                    |
+| `"valid"`   | Existe un archivo y `read()` lo acepta; `config` contiene el resultado.                                                                                                       |
+| `"invalid"` | Existe un archivo y `read()` lo rechaza, o no se puede leer la ruta (enlace simbólico roto, directorio, falta de permisos); `error` contiene el [`CrustStoreError`](#errors). |
+
+Un campo del núcleo con `required: true` debe estar presente en el archivo (no puede definir también `default`; su tipo excluye `undefined`, y si se omite en una mutación o se lee un archivo inexistente, la operación se rechaza con `VALIDATION`). Usa `safeRead()` para distinguir un archivo inexistente de uno no válido. Las claves no declaradas nunca invalidan un archivo.
+
+## Bloqueos [#locks]
+
+Un store sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo completo de forma atómica: prevalece la última escritura y el código de bloqueo no se incluye en los bundles. Para modificar partes de un archivo compartido de forma segura entre procesos, pasa un `lock` para habilitar `update()` y `patch()`:
+
+<include lang="ts">../../../examples/modules/store.ts#lock</include>
+
+| Bloqueo        | Para                                                                               |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `fileLock()`   | Archivos compartidos por varios procesos, como los de configuración.               |
+| `strictLock()` | Archivos privados que nunca deben perder una actualización, como las credenciales. |
+
+`lock` solo acepta `fileLock()` o `strictLock()` de la misma instancia de `@crustjs/store` (con cualquier otro valor, lanza `DEFINITION`).
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
+
+- `update()` se rechaza sin llamar a `fn` si el estado actual no es válido o falta un campo obligatorio; usa `write()` para inicializarlo o `patch()` para repararlo.
+- Las mutaciones conservan el orden existente de las claves (salvo las claves de tipo entero de JS, que se ordenan primero); `write()` con `pruneUnknown: true` no lee el archivo y escribe las claves en el orden de `state`.
+- `write()`, `update()`, `patch()` y `reset()` aceptan un último argumento opcional `{ signal }`. Si se aborta mientras la operación está en cola o esperando un bloqueo, se rechaza con `signal.reason` sin escribir nada; una vez obtenido el bloqueo, la mutación se ejecuta hasta el final.
+
+### Concurrencia [#concurrency]
+
+- En los stores con bloqueo, `write()`, `update()`, `patch()` y `reset()` sobre un mismo archivo se ejecutan de forma secuencial, en el orden de llamada, entre las instancias de store del mismo proceso (`read()` no se pone en cola y siempre ve un archivo completo). No esperes (con `await`) una mutación del mismo archivo dentro de un validador de campo o de un esquema.
+- Cada mutación mantiene un bloqueo junto al archivo (`<file>.lock`). Ambos tipos de bloqueo solo recuperan el bloqueo de un propietario que haya muerto de forma demostrable, nunca el de uno lento. La recuperación se serializa mediante `<file>.lock.recover`. En Linux, esto requiere la misma máquina, el mismo arranque y el mismo espacio de nombres de PID; en macOS y Windows, la misma plataforma y el mismo nombre de host.
+- Los procesos en espera fallan con `LOCK` al cabo de 40 segundos (configurable con `strictLock({ timeoutMs })`). Revisa `details.path`, `details.verdict`, `details.owner` y `details.manualStep`. Detén todos los escritores antes de cambiar de protocolo de bloqueo. Un escritor que toma bloqueos según su antigüedad puede robar un bloqueo activo.
+- Los stores sin bloqueo no adquieren ningún bloqueo ni esperan a ninguno, así que asigna el mismo bloqueo a todos los stores que accedan al mismo archivo. El bloqueo se basa en archivos de bloqueo (no en `flock`) y solo se ha probado en sistemas de archivos locales.
+
+### Bloqueo estricto [#strict-lock]
+
+`strictLock()` está pensado para archivos privados que nunca deben perder una actualización, como las credenciales. Añade comprobaciones de archivos y directorios al protocolo de bloqueo compartido.
+
+<include lang="ts">../../../examples/modules/store.ts#strict</include>
+
+- **Comprobaciones de enlaces simbólicos, directorios y archivos:** si un archivo de store es un enlace simbólico, todas las operaciones fallan con `PATH` (`details.reason: "symlink"`). En Unix, un directorio existente debe pertenecer al usuario actual y no tener permisos de escritura para el grupo ni para otros (`PATH`, `details.reason: "directory"`; los directorios que faltan se crean con `0700`), y un archivo de store existente que se vaya a leer debe pertenecer al usuario actual sin bits de permiso para el grupo ni para otros (`PATH`, `details.reason: "file"`, o `{ status: "invalid", error }` desde `safeRead()`; `reset()` y `write()` con `pruneUnknown: true` omiten la lectura y aun así lo eliminan o reemplazan; ejecuta `chmod 600` para corregir modos más permisivos). En Windows no hay comprobaciones de propietario ni de modo.
+- `strictLock()` implica `access: "private"`: combinarlo con otro `access` lanza `DEFINITION`, al igual que un `timeoutMs` que no sea un número finito `>= 0`. Todos los procesos que abran el archivo deben usar `strictLock()` o [`strictFile()`](#a-file-of-your-own) (`fileLock()`, `lockedFile()` y los stores sin bloqueo no mantienen las garantías estrictas).
+
+`withLock(path, fn, { signal, timeoutMs })` ejecuta `fn` bajo el mismo bloqueo estricto sobre `<path>.lock` sin crear un store (útil para tareas de varios pasos en una ruta independiente). `path` debe ser absoluta (`PATH`), y `timeoutMs` debe ser un número finito `>= 0` (`DEFINITION`). No es reentrante: no pases la ruta del archivo de un store estricto para luego modificar ese store dentro de `fn`.
+
+### Claves desconocidas [#unknown-keys]
+
+Las claves no declaradas en el archivo se omiten en `read()`. Los stores sin bloqueo escriben solo las claves declaradas (y reemplazan el archivo sin leerlo). En los stores con bloqueo, las claves desconocidas se conservan en disco de forma predeterminada (`pruneUnknown: false`) para que las versiones anteriores de la CLI u otras herramientas relacionadas no eliminen campos; pasa `pruneUnknown: true` para descartarlas en la siguiente mutación (y omitir las claves no declaradas que se pasen a las mutaciones). `reset()` siempre elimina el archivo.
+
+## Un archivo propio [#a-file-of-your-own]
+
+Para los módulos que gestionan por completo su propio formato de archivo y su validación (como `crustjs/config` y `@crustjs/auth`), `@crustjs/store/file` ofrece `lockedFile()` (basado en `fileLock()`) y `strictFile()` (basado en [`strictLock()`](#strict-lock) con `timeoutMs`), que comparten la misma nomenclatura, gestión de colas, bloqueo y escrituras atómicas, pero sin definiciones de campos.
+
+<include lang="ts">../../../examples/modules/store.ts#file</include>
+
+<auto-type-table path="../../../../../packages/store/src/file.ts" name="LockedFile" />
+
+## Formatos [#formats]
+
+Un archivo de store usa JSON de forma predeterminada. Pasa `format` para leer y escribir en otro formato con cualquier paquete de análisis (Crust no incluye ninguno):
+
+```ts
+import { configDir, createStore } from "@crustjs/store";
+import { parse, stringify } from "smol-toml";
+
+const store = createStore({
+  dirPath: configDir("my-cli"),
+  name: "config", // config.toml
+  fields: { theme: { type: "string", default: "light" } },
+  format: { extension: "toml", parse, stringify },
+});
+```
+
+- `extension` indica la extensión del archivo, sin punto inicial ni separadores de ruta. Los nombres de archivo que terminan en `.lock` o `.lock.recover` (sin distinguir mayúsculas de minúsculas, o en Windows con puntos o espacios finales o `:`) se rechazan con `PATH` porque entran en conflicto con los archivos de [bloqueo](#locks).
+- `parse` debe devolver un objeto (si lanza una excepción o devuelve algo que no es un objeto, se rechaza con `PARSE`). `stringify` recibe un `StoreFileObject` que contiene los campos establecidos y las [claves desconocidas](#unknown-keys) conservadas.
+- El [bloqueo](#locks) (`<name>.<extension>.lock`), el reemplazo atómico, el límite de 16 MiB, la conversión a texto y la validación funcionan igual que con JSON. Al reescribir mediante `stringify`, no se conservan los comentarios ni el formato personalizado.
+
+## Rutas de almacenamiento [#storage-paths]
+
+| Helper      | Linux y macOS          | Windows                      | Sobrescritura                               |
+| ----------- | ---------------------- | ---------------------------- | ------------------------------------------- |
+| `configDir` | `~/.config/<app>`      | `%APPDATA%\<app>`            | `XDG_CONFIG_HOME`; `APPDATA` en Windows     |
+| `dataDir`   | `~/.local/share/<app>` | `%LOCALAPPDATA%\<app>\Data`  | `XDG_DATA_HOME`; `LOCALAPPDATA` en Windows  |
+| `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`; `LOCALAPPDATA` en Windows |
+| `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`; `LOCALAPPDATA` en Windows |
+
+Elige según el uso: configuración del usuario, datos persistentes de la app, estado del entorno de ejecución o caché regenerable. El nombre de la app no puede contener separadores de ruta ni ser `.` o `..`. macOS usa rutas XDG. Los valores de sobrescritura relativos se ignoran y, si el directorio personal correspondiente (`HOME` / `USERPROFILE`) no es absoluto, los helpers lanzan `PATH`. Cada helper acepta un segundo argumento `PlatformEnv` para hacer pruebas deterministas.
+
+## Archivos secretos [#secret-files]
+
+```ts
+const auth = createStore({
+  dirPath: configDir("my-cli"),
+  name: "auth",
+  fields: { token: { type: "string" } },
+  lock: strictLock(),
+});
+
+const history = createStore({
+  dirPath: configDir("my-cli"),
+  name: "history",
+  fields: { lastQuery: { type: "string" } },
+  access: "private",
+});
+```
+
+En Unix, `access: "private"` escribe el archivo con el modo `0600` y crea los directorios padre que falten con `0700` (los directorios existentes conservan sus permisos; pasa `{ file, directory }` para usar bits personalizados). Con el valor predeterminado de `access`, los archivos nuevos usan la umask y los archivos existentes conservan su modo y su propietario (`strictLock()` siempre escribe como el usuario actual). Para credenciales, usa un [bloqueo estricto](#strict-lock), que implica `access: "private"` y valida los permisos de los directorios y archivos existentes.
+
+Windows usa ACL de directorio heredadas en lugar de bits de modo de Unix, así que allí un bloqueo estricto no comprueba ni el propietario ni los permisos: cifra los secretos sensibles en vez de fiarte solo de los permisos de archivo.
+
+## Validación [#validation]
+
+<include lang="ts">../../../examples/modules/store.ts#validate</include>
+
+<auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
+
+- Los callbacks `validate` del núcleo se ejecutan en la lectura y en la mutación, y lanzan una excepción para rechazar un valor; si devuelven `{ value }`, transforman el valor, pero solo en la mutación.
+- Un campo del núcleo sin `default` es opcional, salvo que esté marcado como [`required`](#reading-without-throwing).
+- Un campo con esquema delega la validación, la transformación, los valores predeterminados y la opcionalidad en su `schema` de Standard Schema v1, y no puede establecer además `default`, `required` ni `validate`. `read()` devuelve la salida del esquema sin escribir nada. Las salidas del esquema deben ser valores compatibles con JSON (las que no lo son, como `Date`, se rechazan en tiempo de compilación).
+- Un campo de cadena (escalar o array) puede establecer `choices`; una tupla literal restringe el tipo del campo, y un `default` que no esté en `choices` lanza `DEFINITION`.
+- Un campo sin procesar (`{ raw: true }`, sin otras claves) se lee como `unknown`, sin valores predeterminados, coerción ni validación; las mutaciones requieren valores que puedan serializarse y deserializarse en JSON sin cambios (`undefined` elimina la clave).
+- Las mutaciones vuelven a validar los valores transformados para garantizar que se lean de forma idéntica, y rechazan `undefined` explícito en los campos del núcleo con valor predeterminado y en los `required`, así como los valores que no pueden serializarse y deserializarse en JSON sin cambios (`NaN`, `Infinity`, `-0`, arrays dispersos, propiedades `undefined`, referencias circulares).
+
+## Errores [#errors]
+
+```ts
+try {
+  await store.read();
+} catch (error) {
+  if (error instanceof CrustStoreError && error.is("PARSE")) console.error(error.details.path);
+}
+```
+
+`CrustStoreError.code` puede ser `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION` o `LOCK`; `.is(code)` acota el tipo de `details`. `VALIDATION` incluye `details.path` y `details.issues` (una entrada por cada campo no válido, o `path: ""` cuando la salida serializada supera los 16 MiB). Los rechazos por bloqueo estricto devuelven `PATH` con `details.reason` establecido en `"symlink"`, `"directory"` o `"file"`; `LOCK` indica que se agotó el tiempo de espera del bloqueo.
+
+Store no ofrece cifrado, migraciones ni métodos síncronos. Los puntos de entrada del paquete, [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) y [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts), enumeran todas las exportaciones.

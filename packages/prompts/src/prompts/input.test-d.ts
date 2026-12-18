@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import { input } from "./input.ts";
-import type { Equal, Expect } from "./test-helpers.ts";
+import type { Equal, Expect } from "./type-equality.test-d.ts";
 
-// Compile-time regression checks; intentionally never invoked.
 async function _inputTypeInferenceTests() {
 	// Schema overload — resolves to the schema's transformed Output.
 	// Strict Equal so a regression to `any`/union cannot slip through.
@@ -17,7 +16,9 @@ async function _inputTypeInferenceTests() {
 	const name = await input({
 		message: "?",
 		validate: (v) => {
-			if (v.length === 0) throw new Error("required");
+			if (v.length === 0) {
+				throw new Error("required");
+			}
 		},
 	});
 	type _NameIsString = Expect<Equal<typeof name, string>>;

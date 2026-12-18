@@ -1,13 +1,5 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Types — Shared type definitions for @crustjs/prompts
-// ────────────────────────────────────────────────────────────────────────────
-
 import type { StyleFn } from "@crustjs/style";
 import type { StandardSchema } from "@crustjs/utils/schema";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Theme
-// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * Style slots for all prompt elements.
@@ -15,21 +7,10 @@ import type { StandardSchema } from "@crustjs/utils/schema";
  * Each slot is a `StyleFn` — a `(text: string) => string` function that
  * applies ANSI styling. The theme controls the visual appearance of every
  * prompt component.
- *
- * @example
- * ```ts
- * const theme: PromptTheme = {
- *   prefix: cyan,
- *   message: bold,
- *   placeholder: dim,
- *   // ...
- * };
- * ```
  */
 export interface PromptTheme {
 	/** Prefix glyph before the prompt message (e.g., "?" or "◆") */
 	readonly prefix: StyleFn;
-	/** The prompt message text */
 	readonly message: StyleFn;
 	/** Placeholder text shown when input is empty */
 	readonly placeholder: StyleFn;
@@ -55,10 +36,6 @@ export interface PromptTheme {
  */
 export type PartialPromptTheme = Partial<PromptTheme>;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Choices
-// ────────────────────────────────────────────────────────────────────────────
-
 /**
  * A choice item for select, multiselect, and filter prompts.
  *
@@ -66,22 +43,10 @@ export type PartialPromptTheme = Partial<PromptTheme>;
  * must itself be a `T`) or an object with explicit label, value, and
  * optional hint. Non-string `T` (e.g. `number`) therefore only admits
  * object choices; a literal union `T` only admits strings in that union.
- *
- * @example
- * ```ts
- * // String choices
- * const colors: Choice<string>[] = ["red", "green", "blue"];
- *
- * // Object choices with typed values
- * const ports: Choice<number>[] = [
- *   { label: "HTTP", value: 80 },
- *   { label: "HTTPS", value: 443, hint: "recommended" },
- * ];
- * ```
  */
 export type Choice<T> =
 	| (T & string)
-	| { readonly label: string; readonly value: T; readonly hint?: string };
+	| { readonly label: string; readonly value: T; readonly hint?: string | undefined };
 
 /**
  * Extract the value union from a choices tuple: a plain string choice is its
@@ -91,15 +56,21 @@ export type Choice<T> =
  * (e.g. `["dev", "prod"]` → `"dev" | "prod"`); a widened
  * `readonly string[]` stays `string`.
  */
-export type ChoiceValue<C extends readonly Choice<unknown>[]> = C[number] extends infer E
+export type ChoiceValue<C extends ReadonlyArray<Choice<unknown>>> = C[number] extends infer E
 	? E extends { readonly value: infer V }
 		? V
 		: E
 	: never;
 
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
+/**
+ * @internal Rejects a literal non-empty choices tuple. Fallback overloads use
+ * it so a `default` or `initial` outside literal choices fails instead of
+ * widening the result. Arrays have no explicit `"0"` property, so this
+ * structural constraint also accepts unresolved generic array types.
+ */
+export type NotChoiceTuple<C extends ReadonlyArray<unknown>> = {
+	readonly "0"?: C extends readonly [unknown, ...Array<unknown>] ? never : C[number];
+};
 
 /**
  * Validation function for prompt values.
@@ -110,15 +81,6 @@ export type ChoiceValue<C extends readonly Choice<unknown>[]> = C[number] extend
  *
  * This matches the throw-on-fail contract used by `@crustjs/store`'s
  * hand-written `FieldDef.validate` callbacks.
- *
- * @example
- * ```ts
- * const validateEmail: ValidateFn<string> = (value) => {
- *   if (!value.includes("@")) {
- *     throw new Error("Must be a valid email address");
- *   }
- * };
- * ```
  */
 export type ValidateFn<T> = (value: T) => void | Promise<void>;
 
@@ -130,11 +92,11 @@ export type SchemaOrValidate<Output> =
 	| {
 			/** Standard Schema that owns validation, transformation, defaults, and optionality. */
 			readonly schema: StandardSchema<unknown, Output>;
-			readonly validate?: never;
+			readonly validate?: undefined;
 	  }
 	| {
-			readonly schema?: never;
+			readonly schema?: undefined;
 			/** Throw-on-failure validation function. */
 			readonly validate: ValidateFn<string>;
 	  }
-	| { readonly schema?: never; readonly validate?: never };
+	| { readonly schema?: undefined; readonly validate?: undefined };

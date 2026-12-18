@@ -1,9 +1,13 @@
-import { type AnyCrust, Crust, defineCommand } from "@crustjs/core";
-import { describe, expect, it } from "vite-plus/test";
+import { parseJsonText } from "@crustjs/utils/json";
+import { execute, Crust, defineCommand } from "crustjs";
+import { json } from "crustjs/extensions";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { jsonObject } from "../tests/helpers.ts";
 import {
+	currentLaunch,
 	MCP_CLIENTS,
-	mcpExtension,
+	mcp,
 	renderClaudeAddCommand,
 	renderClientConfig,
 	resolveLaunch,
@@ -11,20 +15,23 @@ import {
 
 const app = new Crust("demo", { version: "2.0.0" })
 	.add(defineCommand("deploy", (c) => c.action(() => "deployed")))
-	.add(defineCommand("wipe", (c) => c.action(() => "gone")))
-	.extend(mcpExtension({ app: (): AnyCrust => app, exclude: [["wipe"]] }));
+	.add(defineCommand("wipe", { mcp: false }, (c) => c.action(() => "gone")))
+	.extend(mcp());
 
-async function capture(argv: string[]) {
-	const stdout: string[] = [];
-	const stderr: string[] = [];
-	const exitCode = await app.execute({
+async function capture(argv: Array<string>) {
+	const stdout: Array<string> = [];
+	const stderr: Array<string> = [];
+	const exitCode = await execute(app, {
 		argv,
-		io: { stdout: (text) => stdout.push(text), stderr: (text) => stderr.push(text) },
+		io: {
+			stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
+			stderr: { write: (chunk) => void stderr.push(String(chunk).replace(/\n$/, "")) },
+		},
 	});
 	return { exitCode, stdout, stderr };
 }
 
-describe("mcpExtension", () => {
+describe("mcp", () => {
 	it("prints parseable client JSON on stdout and Claude's one-liner on stderr", async () => {
 		const claude = await capture(["mcp", "config"]);
 		expect(claude.exitCode).toBe(0);
@@ -38,28 +45,67 @@ describe("mcpExtension", () => {
 		expect(claude.stderr).toEqual([expect.stringMatching(/^Or run: claude mcp add demo -- /)]);
 
 		const vscode = await capture(["mcp", "config", "--client", "vscode"]);
-		expect(Object.keys(JSON.parse(vscode.stdout.join("")))).toEqual(["servers"]);
+		expect(
+			Object.keys(jsonObject(parseJsonText(vscode.stdout.join("")), "the VS Code config")),
+		).toEqual(["servers"]);
 		expect(vscode.stderr).toEqual([]);
+	});
+
+	it("returns the client JSON, so --json prints it as one JSON string", async () => {
+		const withJson = new Crust("demo").extend(json(), mcp());
+		let stdout = "";
+		let stderr = "";
+		const exitCode = await execute(withJson, {
+			argv: ["mcp", "config", "--client", "vscode", "--json"],
+			io: {
+				stdout: { write: (chunk) => void (stdout += String(chunk)) },
+				stderr: { write: (chunk) => void (stderr += String(chunk)) },
+			},
+		});
+		expect(exitCode).toBe(0);
+		const printed = parseJsonText(stdout);
+		if (typeof printed !== "string") {
+			throw new Error("Expected --json to print one JSON string");
+		}
+		expect(parseJsonText(printed)).toHaveProperty("servers.demo.type", "stdio");
+		expect(stderr).toBe("");
 	});
 
 	it("uses an explicit launch for both client JSON and the Claude command", async () => {
 		const launch = {
-			command: "/usr/bin/deno",
-			args: ["run", "--allow-env=APP_MODE", "/proj/cli.ts", "mcp"],
+			command: "/usr/bin/node",
+			args: ["--env-file=/proj/.env", "/proj/cli.ts", "mcp"],
 		};
-		const custom = new Crust("custom").extend(
-			mcpExtension({ app: (): AnyCrust => custom, launch }),
-		);
-		const stdout: string[] = [];
-		const stderr: string[] = [];
+		const custom = new Crust("custom").extend(mcp({ launch }));
+		const stdout: Array<string> = [];
+		const stderr: Array<string> = [];
 		expect(
-			await custom.execute({
+			await execute(custom, {
 				argv: ["mcp", "config"],
-				io: { stdout: (text) => stdout.push(text), stderr: (text) => stderr.push(text) },
+				io: {
+					stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
+					stderr: { write: (chunk) => void stderr.push(String(chunk).replace(/\n$/, "")) },
+				},
 			}),
 		).toBe(0);
 		expect(stdout).toEqual([renderClientConfig("claude", "custom", launch)]);
 		expect(stderr).toEqual([`Or run: ${renderClaudeAddCommand("custom", launch)}`]);
+	});
+});
+
+describe("currentLaunch", () => {
+	it("launches a Node single executable application directly", () => {
+		const original = process.getBuiltinModule.bind(process);
+		const getBuiltinModule = vi
+			.spyOn(process, "getBuiltinModule")
+			.mockImplementation((id: string) =>
+				id === "node:sea" ? { isSea: () => true } : original(id),
+			);
+		try {
+			expect(currentLaunch()).toEqual({ command: process.execPath, args: ["mcp"] });
+		} finally {
+			getBuiltinModule.mockRestore();
+		}
 	});
 });
 

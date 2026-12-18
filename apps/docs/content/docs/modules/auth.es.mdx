@@ -1,0 +1,291 @@
+---
+title: "Autenticación"
+---
+
+`@crustjs/auth` permite iniciar sesión en una CLI con OAuth mediante PKCE en el navegador a través de loopback o mediante inicio de sesión con código de dispositivo, y guarda los tokens en un archivo privado cifrado con una clave del llavero del sistema operativo. `createAuth()` devuelve un cliente independiente (`login()`, `token()`, `status()`, `logout()`) basado en Web Crypto, `fetch` y [`@crustjs/store`](/es/docs/modules/store); consulta [Añadir autenticación](/es/docs/guide/login) para integrarlo en tus comandos. Los componentes de más bajo nivel se exportan desde `@crustjs/auth/oauth`.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/auth
+```
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts">../../../examples/modules/auth.ts#client</include>
+
+## El cliente [#the-client]
+
+`createAuth(options)` valida las opciones sin realizar E/S y devuelve un cliente inmutable cuyos métodos funcionan de forma independiente (así puedes pasar `auth.token` directamente).
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CreateAuthOptions" />
+
+- Declara `apiOrigins` en el código, nunca a partir del entorno; con `baseUrl`, tanto los tokens almacenados como los de `env` solo se devuelven para esos orígenes. `resource` (RFC 8707) se envía en el inicio de sesión y en la actualización, y nunca se deriva de `apiOrigins`.
+- Cuando `env` está definido y no está vacío, `token()` devuelve directamente su valor sin espacios iniciales ni finales, sin almacenarlo, actualizarlo ni revocarlo (aunque sigue comprobando `baseUrl` frente a `apiOrigins`).
+- Los tokens se cifran con una clave del llavero del sistema operativo y se guardan en `credentials.json`, dentro del directorio de estado de `app`; si no hay llavero, se guardan en texto sin cifrar y se invoca `onWarning` con `{ code: "plaintext-storage" }`, o se produce un error `CredentialKeyError` si `strict: true` (consulta [Cifrado y el llavero del sistema operativo](#encryption-and-the-os-keyring)).
+
+<include lang="ts">../../../examples/modules/auth.ts#storage</include>
+
+### Inicio de sesión [#signing-in]
+
+`auth.login(options)` descubre el servidor (almacenado en caché por proceso), ejecuta el flujo de navegador o de dispositivo y guarda los tokens. Con `flow: "auto"` (el valor predeterminado), elige un flujo según [Elegir un inicio de sesión](#choosing-a-login) y lanza `LoginRequiresInteractionError` cuando el resultado es `"refuse"`. Si un cierre de sesión u otro inicio de sesión se confirma mientras este espera, el inicio de sesión falla con `StaleCommitError` y no guarda nada.
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
+
+El cliente no imprime nada y nunca abre un navegador por su cuenta: muestra tú los avisos en `onUrl` y `onCode` (como en [Ejemplo rápido](#quick-example)).
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="BrowserLoginPrompt" />
+
+`open()` llama a [`openBrowser()`](#opening-the-browser), nunca lanza excepciones y se resuelve como `false` si no se pudo abrir ningún navegador, así que imprime siempre también la `url`.
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="DeviceLoginPrompt" />
+
+`message` es la cadena formateada de [`deviceCodeMessage()`](#device-login); el aviso nunca incluye el código de dispositivo. Si `onUrl` u `onCode` lanzan una excepción, o si se aborta `signal`, el inicio de sesión cierra el listener y no guarda nada.
+
+### El token, el estado y el cierre de sesión [#the-token-status-and-logout]
+
+<include lang="ts">../../../examples/modules/auth.ts#token</include>
+
+- `auth.token({ signal?, baseUrl?, onWarning? })` devuelve la variable `env` sin espacios iniciales ni finales cuando está definida y no está vacía (`source: "env"`, sin `refresh`); de lo contrario, devuelve el token del inicio de sesión almacenado (lo actualiza si caduca en menos de 30 segundos o lanza `LoginRequiredError` si no hay ninguna sesión iniciada). Con `baseUrl`, el token que devuelva, sea cual sea, debe coincidir con `apiOrigins` (`CredentialMismatchError` con `reason: "origin"`; la comprobación de `env` no lee ningún archivo ni llavero) y debe ser una URL absoluta (`OAuthConfigError` con `reason: "invalid-url"`).
+- `token.refresh({})` (o `token.refresh({ signal })`; el argumento de opciones es obligatorio) actualiza el token de un inicio de sesión almacenado para reintentar tras un 401, salvo que otro proceso ya lo haya actualizado.
+- `onWarning` se dispara con `{ code: "plaintext-storage" }` cuando una actualización escribe texto sin cifrar por no haber llavero disponible (`bearerAuth(auth.token)` no pasa ninguno; envuelve `auth.token` para proporcionarlo).
+- `auth.status()` informa de `source`, `expiresAt`, `scope` y `storage` (`kind` y `plaintextRecords`) sin hacer solicitudes de red, actualizaciones ni bloqueos (la búsqueda en el llavero tiene un límite de 5 segundos). Cuando `env` está definida y no está vacía, devuelve `{ source: "env" }` sin leer el archivo ni el llavero.
+- `auth.logout({ signal? })` elimina el inicio de sesión almacenado, revoca los tokens en el servidor y devuelve `{ local, remote }`, como se explica en [Inicio y cierre de sesión](#login-and-logout).
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthToken" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthStatus" />
+
+Con [`crustjs/openapi`](/es/docs/modules/openapi#authentication), pasa `bearerAuth(auth.token)` a `.auth()`. Ante un 401, el inicio de sesión almacenado se actualiza una vez y se reintenta la solicitud; un token de `env` nunca se actualiza.
+
+<include lang="ts">../../../examples/modules/auth.ts#openapi</include>
+
+### Perfiles [#profiles]
+
+Pasa `profiles` (aunque sea `{}`) a `createAuth()` para admitir varios inicios de sesión con nombre; sin esta opción, `profile` y `profiles` no existen en el cliente.
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfilesOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileLoginOptions" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileAuthStatus" />
+
+<include lang="ts">../../../examples/modules/auth.ts#profiles</include>
+
+- `auth.profile(name)` devuelve los métodos independientes `login`, `token`, `status` y `logout` para `name` (de 1 a 64 caracteres de `[A-Za-z0-9._-]`, sin empezar por `.` ni `-`; de lo contrario, `OAuthConfigError`). Si se pasa `undefined`, se usa el perfil actual, así que una flag opcional `--profile` se puede pasar tal cual.
+- `auth.login({ profile })` guarda el inicio de sesión con un nombre concreto o con el nombre que devuelve un callback posterior al inicio de sesión `(tokens) => name` (si el callback lanza un error, se cancela o devuelve un nombre no válido, no se guarda nada; los commits obsoletos siguen lanzando `StaleCommitError`).
+- Los métodos de nivel superior del cliente eligen el perfil actual en cada llamada: la variable `profiles.env` si está definida y no está vacía (debe ser distinta de `env`, sin distinguir mayúsculas de minúsculas); si no, el último perfil actual guardado; y, en su defecto, `"default"`. Cada inicio de sesión correcto convierte su perfil en el actual; `auth.profiles.use(name, { signal? })` cambia entre perfiles guardados (`LoginRequiredError` si no existe), y al cerrar la sesión del perfil actual se vuelve a `"default"`.
+- `auth.profiles.list()` enumera los perfiles guardados para este servidor e id de cliente (ordenados y marcando `current`) a partir únicamente del archivo, sin acceder a la red, al bloqueo ni al llavero. `status()` incluye `profile: { name, via }` (`"argument" | "env" | "current" | "default"`).
+- Cuando `env` está definida y no está vacía, sigue teniendo prioridad sobre todos los perfiles (`status()` devuelve `{ source: "env" }`). Todos los perfiles comparten la misma clave del llavero de la app, así que [reemplazar una clave perdida o que no coincide](#encryption-and-the-os-keyring) cierra los inicios de sesión cifrados de todos los perfiles.
+
+`bearerAuth(auth.token)` usa el perfil actual; puedes cambiarlo en cada ejecución con `profiles.env` (`ACME_PROFILE=work`) o con una flag `--profile` mediante [Autenticación que lee una flag](/es/docs/modules/openapi#auth-that-reads-a-flag).
+
+### Errores por código [#errors-by-code]
+
+Los errores de la biblioteca extienden `AuthError` con un `code` estable (`AuthErrorCode`); compara siempre por `code`, nunca por `message`. Los errores no capturados en tus propios callbacks `onUrl`, `onCode` o `profile` se propagan sin cambios. `createAuth()` lanza `OAuthConfigError` si las opciones no son válidas, y los errores de ruta o del sistema de archivos del almacén se exponen como `CrustStoreError` (`PATH` o `IO`).
+
+<include lang="ts">../../../examples/modules/auth.ts#errors</include>
+
+Consulta [Errores](#errors) para ver la tabla completa.
+
+## Componentes básicos [#building-blocks]
+
+`@crustjs/auth/oauth` exporta las funciones, clases de error y tipos subyacentes para configuraciones con varios servidores o flujos personalizados:
+
+<include lang="ts">../../../examples/modules/auth.ts#config</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#browser</include>
+
+<include lang="ts">../../../examples/modules/auth.ts#device</include>
+
+Guarda y actualiza los tokens con una [fuente de tokens](#storing-tokens).
+
+## Servidores [#servers]
+
+`defineServers({ servers, allowCustomIssuers? })` valida los servidores de autorización permitidos (decláralos en el código, no a partir de entradas recibidas en el entorno de ejecución), y `discover(config, issuer, { signal?, clientId?, fetch? })` obtiene los metadatos del servidor y los guarda en caché en memoria como un `AuthServer` inmutable.
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthServerOptions" />
+
+- Los emisores y los endpoints descubiertos deben ser URL `https` sin información de usuario ni fragmentos (los parámetros de consulta de los endpoints no pueden coincidir con los de la biblioteca). El descubrimiento consulta `/.well-known/oauth-authorization-server` y, si obtiene un 404, recurre a `<issuer>/.well-known/openid-configuration`; el `issuer` del documento debe coincidir exactamente y el servidor debe admitir PKCE `S256`.
+- Si pasas `clientId` a `discover()`, este sustituye al `clientId` declarado y se trata como cliente público: el `clientSecret` declarado solo se envía junto con el `clientId` declarado.
+
+### Quién ha iniciado sesión [#who-is-signed-in]
+
+`server.userinfoEndpoint` expone el `userinfo_endpoint` de OIDC descubierto (`undefined` si no existe). La biblioteca ignora `id_token`, así que consulta tú mismo `userinfoEndpoint` con `auth.token()` (sin `baseUrl`, ya que el emisor no está en `apiOrigins`).
+
+<include lang="ts">../../../examples/modules/auth.ts#userinfo</include>
+
+### Clientes públicos [#public-clients]
+
+Registra tu CLI como **cliente público** (sin autenticación de cliente) con URI de redirección de loopback. Un `clientSecret` incrustado en una CLI no es confidencial: configúralo solo si el servidor lo exige (se envía mediante HTTP Basic).
+
+### Varios servidores y confusión (mix-up) [#several-servers-and-mix-up]
+
+Con varios servidores, un servidor malicioso puede redirigir un código de autorización al cliente equivocado (RFC 9700 §4.4). Cada `AuthServer` aplica una `issPolicy` durante el inicio de sesión en el navegador:
+
+| Configuración                                                           | Inicio de sesión en el navegador                            |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Los metadatos del servidor indican que envía `iss`                      | `iss` es obligatorio y debe coincidir con el emisor         |
+| Un solo servidor en `servers` y sin `allowCustomIssuers`                | Se acepta que falte `iss`; si está presente, debe coincidir |
+| Varios servidores; este tiene su propio `redirectPath`                  | Se acepta que falte `iss`; si está presente, debe coincidir |
+| Varios servidores (o `allowCustomIssuers`); sin `iss` y sin ruta propia | Se rechaza con `OAuthConfigError` (`mix-up-unprotected`)    |
+
+<include lang="ts">../../../examples/modules/auth.ts#servers</include>
+
+Un `redirectPath` (por defecto, `/callback`) solo protege a un servidor si está registrado únicamente en ese servidor. Los emisores personalizados (`allowCustomIssuers`) deben enviar `iss`. Esto no afecta al inicio de sesión mediante dispositivo.
+
+### Servidores de desarrollo [#development-servers]
+
+El `http` sin cifrar se rechaza en todos los casos, salvo en el callback de loopback. Para un servidor local, establece `allowInsecureLoopback: true` en el código:
+
+<include lang="ts">../../../examples/modules/auth.ts#dev</include>
+
+El emisor debe ser `http://127.0.0.1:<port>` o `http://[::1]:<port>` (nunca `localhost`), y todos los endpoints y las URL de verificación deben compartir ese mismo origen.
+
+## Inicio de sesión en el navegador [#browser-login]
+
+`createAuthorizationSession(server, options?)` valida las opciones y la política contra ataques de mix-up, genera nuevos valores de `state` de 256 bits y PKCE `S256`, y vincula un listener de loopback (`http://127.0.0.1:<port>/callback` de forma predeterminada, con `hosts` alternativos opcionales y `ports` fijos). Puedes imprimir `session.url` sin riesgo; nunca imprimas URL de callback, códigos, tokens ni `deviceCode`.
+
+<auto-type-table
+  path="../../../../../packages/auth/src/types.ts"
+  name="AuthorizationSessionOptions"
+/>
+
+`session.wait(onCallback, { timeoutMs?, signal?, page? })` espera el callback `GET` correspondiente (con un tiempo de espera predeterminado de 5 minutos), valida `state` e `iss`, ejecuta `onCallback({ code })` una sola vez (normalmente `client.exchangeCode(session, code)`), sirve la página de resultado y cierra el listener. Pasa `page` para personalizar el HTML a partir de `{ outcome, errorCode? }` (si lanza una excepción, se usa la página predeterminada). Llama siempre a `session.close()` en un bloque `finally`.
+
+## Inicio de sesión en el dispositivo [#device-login]
+
+`startDeviceFlow(server, { scope?, resource?, signal?, fetch? })` inicia un flujo RFC 8628 (se rechaza con `OAuthConfigError` `unsupported` si el servidor no admite la concesión de dispositivo) y devuelve `{ userCode, verificationUri, verificationUriComplete?, expiresAt, poll }`.
+
+- `deviceCodeMessage({ app, userCode, verificationUri })` da formato a la cadena de instrucciones saneada predeterminada (URL, host, código, advertencia contra phishing) y la devuelve, pero no la imprime. Muestra siempre `userCode` y `verificationUri`, aunque también abras `verificationUriComplete`.
+- Llama a `flow.poll({ signal? })` una sola vez; respeta el intervalo del servidor (mínimo 5 segundos, con espera progresiva ante `slow_down` y errores de red) hasta que se apruebe o caduque (`OAuthError` `expired_token`).
+
+## Elegir el modo de inicio de sesión [#choosing-a-login]
+
+`detectLoginMode({ device?, noBrowser?, env?, platform?, stdin?, stdout?, stderr? })` devuelve `"browser"`, `"device"` o `"refuse"` (se aplica la primera fila que coincida):
+
+| Condición                                                                                            | Modo        |
+| ---------------------------------------------------------------------------------------------------- | ----------- |
+| `device` o `noBrowser` (el usuario pasó `--device` o `--no-browser`), incluso en CI                  | `"device"`  |
+| `CI` tiene cualquier valor que no sea vacío, `0` o `false` (sin distinguir mayúsculas de minúsculas) | `"refuse"`  |
+| Sin terminal: stdin no es una TTY, o no lo son ni stdout ni stderr                                   | `"refuse"`  |
+| Hay terminal, pero en una sesión SSH o en Linux sin pantalla                                         | `"device"`  |
+| En cualquier otro caso                                                                               | `"browser"` |
+
+Con `flow: "auto"`, `auth.login()` lanza `LoginRequiresInteractionError` cuando el resultado es `"refuse"`. `detectLoginMode()` no comprueba si el servidor admite el inicio de sesión por dispositivo; de eso se encarga `startDeviceFlow()`.
+
+## Abrir el navegador [#opening-the-browser]
+
+`openBrowser(url, { allowInsecureLoopbackOrigin? })` usa el mismo lanzador del sistema sin shell que [`openUrl()`](/es/docs/modules/prompts#opening-a-url) en `@crustjs/prompts`: se resuelve con `true` si consigue abrirlo y con `false` en caso contrario (nunca lanza excepciones). A diferencia de `openUrl()`, solo admite URL `https` sin información de usuario ni caracteres de control (y también `http` simple si se activa la opción `allowInsecureLoopbackOrigin`); muestra siempre la URL igualmente.
+
+## Cliente de tokens [#token-client]
+
+`createTokenClient(server, { fetch? })` envía solicitudes `POST` de formulario sin seguir redirecciones (tiempo de espera de 30 s, 10 s para `revoke()`, límite de respuesta de 1 MiB) y valida las respuestas de tokens `Bearer` (descarta `id_token` y los campos desconocidos):
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenClient" />
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSet" />
+
+`exchangeCode(session, code)` se ejecuta una sola vez por sesión, sin reintentos. `JSON.stringify()` y `util.inspect()` ocultan los valores de los tokens en `TokenSet`, en los resultados de `TokenSource` y en `AuthToken` (las copias superficiales y las cadenas sin procesar no están protegidas).
+
+## Almacenamiento de tokens [#storing-tokens]
+
+`credentialStore({ app, name?, lockTimeoutMs?, keyring? })` configura el archivo de credenciales, y `createTokenSource({ config, identity, store, skewMs?, fetch? })` gestiona un inicio de sesión dentro de él (no hay E/S de disco ni de red hasta que se invoca). Internamente, `createAuth()` usa `credentialStore({ app, keyring: { strict } })` y una fuente de tokens por perfil.
+
+<include lang="ts">../../../examples/modules/auth.ts#credentials</include>
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSource" />
+
+- **El archivo** es `credentials.json`, ubicado en el directorio de estado de la app (`$XDG_STATE_HOME/<app>`, `~/.local/state/<app>` o `%LOCALAPPDATA%\<app>\State` en Windows). En POSIX, los archivos tienen permisos `0600` y los directorios creados, `0700`; los directorios con permisos de escritura para el grupo o para todos, los archivos existentes con permisos para el grupo u otros (usa `chmod 600` para corregirlo), los propietarios ajenos y los enlaces simbólicos provocan un error `UnsafeStorageError` (salvo `resetCredentials()` sin `key`, que elimina un archivo expuesto sin leerlo). En Windows, se confía en las ACL del directorio del usuario y se siguen rechazando los enlaces simbólicos.
+- **La identidad** vincula cada inicio de sesión a `issuer`, `clientId`, `profile` (valor predeterminado: `"default"`) y `apiOrigins`, declarados en el código. Si no coinciden, o si una `baseUrl` queda fuera de `apiOrigins`, se lanza `CredentialMismatchError` antes de realizar cualquier solicitud.
+- **`get()`** actualiza el token cuando faltan menos de `skewMs` para que caduque (30 s de forma predeterminada), conserva el alcance, `resource` y los tokens de actualización no rotados, y evita actualizaciones simultáneas duplicadas tanto dentro del proceso como entre procesos.
+- **`forceRefresh({ ifGeneration })`** actualiza el token para reintentar tras un 401, salvo que `generation` ya haya avanzado en otro proceso.
+
+### Cifrado y el llavero del sistema operativo [#encryption-and-the-os-keyring]
+
+Con `keyring` (siempre habilitado por `createAuth()`), los tokens de acceso y de actualización se cifran con AES-256-GCM mediante una clave de 256 bits por aplicación almacenada en el llavero del sistema operativo (`Bun.secrets` en Bun, o la dependencia par opcional [`@napi-rs/keyring`](https://www.npmjs.com/package/@napi-rs/keyring) en Node; Secret Service en Linux; plazo máximo de 5 segundos). Los metadatos del inicio de sesión (identidad, perfil, orígenes de la API, alcance, recurso, caducidad) siguen siendo legibles en `credentials.json`.
+
+- **Sin llavero:** si no hay ningún llavero disponible y el archivo no tiene registrada ninguna clave, las escrituras guardan texto sin cifrar y llaman a `onWarning({ code: "plaintext-storage" })`, o fallan con `CredentialKeyError` (`unavailable`) cuando `strict: true`. Si falla la escritura de una clave, nunca se recurre al texto sin cifrar y, una vez que un archivo registra una clave, ya no vuelve a aceptar escrituras sin cifrar. Los inicios de sesión existentes sin cifrar se cifran en su siguiente inicio de sesión o actualización (`plaintextRecords` en `store.status()`).
+- **Un entorno de ejecución por CLI:** en Linux y Windows, `Bun.secrets` y `@napi-rs/keyring` usan entradas nativas distintas (cambiar de entorno de ejecución provoca `key-other-keyring`); en macOS ambos comparten el mismo elemento del Llavero, por lo que puede pedirse permiso o producirse un fallo en modo no interactivo. En Node, añade `@napi-rs/keyring` a `dependencies` e inclúyelo en [`crust.external`](/es/docs/guide/build-and-distribution#keep-dependencies-external) al empaquetar con `crust build`.
+
+Cuando no se puede usar la clave de un inicio de sesión cifrado, las lecturas y actualizaciones no escriben nada:
+
+| El llavero del sistema operativo                                                           | Error                                      | Qué debe hacer el usuario                                                                          |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Está bloqueado, deniega el acceso, no responde en 5 segundos o tiene una entrada no válida | `CredentialKeyError` (`unreadable`)        | Desbloquear el llavero y volver a intentarlo                                                       |
+| No tiene clave                                                                             | `LoginRequiredError` (`key-missing`)       | Volver a iniciar sesión                                                                            |
+| Tiene una clave distinta de la registrada en el archivo                                    | `LoginRequiredError` (`key-mismatch`)      | Volver a iniciar sesión                                                                            |
+| Pertenece al otro entorno de ejecución y no contiene la clave del archivo                  | `LoginRequiredError` (`key-other-keyring`) | Ejecutar la CLI con el entorno de ejecución con el que se inició sesión, o volver a iniciar sesión |
+
+Una clave ilegible nunca se reemplaza. Ante `key-missing` o `key-mismatch`, el siguiente inicio de sesión reutiliza o crea una clave y descarta los inicios de sesión cifrados de todos los perfiles (`ticket.commit()` lo indica con `discarded`; los inicios de sesión sin cifrar se conservan). `store.status()` inspecciona el archivo y el llavero sin escribir nada:
+
+<auto-type-table path="../../../../../packages/auth/src/types.ts" name="CredentialStoreStatus" />
+
+### Inicio y cierre de sesión [#login-and-logout]
+
+`beginLogin()` abre un inicio de sesión antes del flujo y `ticket.commit(tokens, { resource? })` lo guarda; falla con `StaleCommitError` si, mientras tanto, se confirmó otro inicio de sesión, cierre de sesión o restablecimiento (un inicio de sesión abierto a la vez en el mismo proceso lanza `LoginInProgressError`). Llama a `ticket.cancel()` en `finally`.
+
+`logout()` elimina el registro local y después revoca los tokens en el servidor (tiempo de espera de 10s; un fallo es un resultado, no un error):
+
+| `local`     | `remote`        | Significado                                                                                                             |
+| ----------- | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `"deleted"` | `"revoked"`     | Sesión cerrada y el servidor revocó el token                                                                            |
+| `"deleted"` | `"unsupported"` | Sesión cerrada; el servidor no tiene endpoint de revocación                                                             |
+| `"deleted"` | `"failed"`      | Sesión cerrada; el servidor rechazó la solicitud o falló (por ejemplo, con un 503): puede que el token siga funcionando |
+| `"deleted"` | `"unknown"`     | Sesión cerrada; se envió la solicitud, pero no hubo respuesta (por tiempo de espera agotado o cancelación)              |
+| `"deleted"` | `"skipped"`     | Sesión cerrada; no había ningún token legible de esta identidad o ninguna clave para descifrarlo                        |
+| `"absent"`  | `"skipped"`     | No había ningún inicio de sesión que eliminar, o la sesión ya estaba cerrada                                            |
+| `"failed"`  | `"skipped"`     | No se pudo escribir el archivo: la sesión sigue iniciada y no se envió nada                                             |
+
+### Cuando el resultado de una actualización es incierto [#when-a-refresh-is-uncertain]
+
+Antes de llamar al servidor, una actualización escribe una marca en el archivo para que las llamadas concurrentes esperen a que se libere el bloqueo. Solo borran la marca un rechazo con uno de los seis códigos de error de token de RFC 6749 §5.2 (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`) en una respuesta HTTP 400 (o `invalid_client` en una 401) o un fallo de conexión en el `fetch` predeterminado antes del envío (`invalid_grant` lanza `LoginRequiredError`; los demás códigos, `OAuthError`, y los errores de conexión, `RefreshFailedError`). Cualquier otro resultado (incluido un 400 con otro código, un 5xx, un tiempo de espera agotado, un error de red de un `fetch` personalizado o un fallo inesperado) mantiene la marca, de modo que las llamadas posteriores lanzan `RefreshOutcomeUnknownError` hasta que el usuario vuelva a iniciar sesión o cierre la sesión. Una actualización fallida nunca elimina el inicio de sesión.
+
+### Un archivo dañado [#a-corrupt-file]
+
+Un JSON no válido, una estructura dañada o un archivo de una versión más reciente de la CLI lanzan `CredentialStoreCorruptError` y nunca se reparan automáticamente; llama a `store.resetCredentials()` para borrar el archivo, o a `resetCredentials({ key })` para restablecer una sola entrada dañada (`error.key`).
+
+Si, bajo una clave que tu CLI no usa, hay un valor que JSON no puede volver a escribir (como `1e400`), el archivo se sigue leyendo sin problemas, pero todas las escrituras fallan con `CredentialStoreCorruptError`, cuyo mensaje indica el nombre de la clave. Elimina esa clave del archivo; los inicios de sesión se conservan.
+
+### Bloqueos [#locks]
+
+Los archivos de credenciales usan los [bloqueos estrictos de `@crustjs/store`](/es/docs/modules/store#strict-lock) en todas las mutaciones (el valor predeterminado de `lockTimeoutMs` es de 40 segundos). Si no se puede obtener un bloqueo, las llamadas lanzan `LockTimeoutError` (el propietario sigue en ejecución) o `LockRecoveryRequiredError` (no se puede verificar el propietario, por ejemplo, porque está en otro host o contenedor). Ambos errores incluyen `path`, `owner` y `manualStep`.
+
+## Una fuente de tokens y bearerAuth() [#a-token-source-and-bearerauth]
+
+`createAuth().token` funciona directamente con `bearerAuth()`. Si usas un `TokenSource` manual, devuelve un resolver que reenvíe `baseUrl` y conecte `refresh` con `forceRefresh({ ...options, ifGeneration })`:
+
+<include lang="ts">../../../examples/modules/auth.ts#blocks-openapi</include>
+
+## Errores [#errors]
+
+Todos los errores de la biblioteca extienden `AuthError` con un `code` estable. Compara por `code` o por clase, nunca por `message`. Las clases se exportan desde `@crustjs/auth/oauth`; la raíz exporta `AuthError` y `AuthErrorCode`.
+
+| Error                           | `code`                       | Cuándo                                                                                                                                                                                                                                                          |
+| ------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OAuthError`                    | El código del protocolo      | El servidor devolvió un error de OAuth (`access_denied`, `invalid_grant`, …) o una respuesta no válida (`invalid_response`); un código desconocido se convierte en `unknown`                                                                                    |
+| `OAuthConfigError`              | `oauth-config`               | Se rechazó un valor de configuración, de opción o del servidor; `reason` indica cuál                                                                                                                                                                            |
+| `HttpError`                     | `http`                       | Una respuesta sin error de OAuth, incluida cualquier 3xx; `status` contiene el código                                                                                                                                                                           |
+| `IssuerMismatchError`           | `issuer-mismatch`            | Los metadatos o una respuesta indicaban otro emisor, o les faltaba un `iss` obligatorio (`reason`)                                                                                                                                                              |
+| `TimeoutError`                  | `timeout`                    | Se agotó el tiempo de una solicitud o de la espera del navegador                                                                                                                                                                                                |
+| `AbortError`                    | `abort`                      | Se abortó tu `signal`                                                                                                                                                                                                                                           |
+| `ResponseTooLargeError`         | `response-too-large`         | El cuerpo de una respuesta superaba 1 MiB                                                                                                                                                                                                                       |
+| `NetworkError`                  | `network`                    | No se pudo enviar la solicitud o leer su respuesta (DNS, conexión, TLS, un stream roto); el error subyacente se descarta                                                                                                                                        |
+| `LoginRequiresInteractionError` | `login-requires-interaction` | `auth.login()` (o tu código) no detectó a ninguna persona frente a una terminal: `detectLoginMode()` devolvió `"refuse"`                                                                                                                                        |
+| `LoginRequiredError`            | `login-required`             | No hay inicio de sesión, o se cerró la sesión, caducó sin token de actualización, fue rechazado (`invalid-grant`), se restableció durante una actualización o su clave ya no está en el llavero (`key-missing`, `key-mismatch`, `key-other-keyring`) (`reason`) |
+| `CredentialMismatchError`       | `credential-mismatch`        | El inicio de sesión guardado corresponde a otro emisor, cliente, perfil u origen de API (`reason`), o el `baseUrl` del token `env` no figura en `apiOrigins`; no se envió nada                                                                                  |
+| `RefreshFailedError`            | `refresh-failed`             | Una actualización falló antes de que se pudiera rotar nada; inténtalo de nuevo                                                                                                                                                                                  |
+| `RefreshOutcomeUnknownError`    | `refresh-outcome-unknown`    | Es posible que una actualización anterior haya rotado el token; vuelve a iniciar sesión                                                                                                                                                                         |
+| `LoginInProgressError`          | `login-in-progress`          | Se llamó a `beginLogin()` mientras había otro inicio de sesión de la misma credencial abierto en el proceso                                                                                                                                                     |
+| `StaleCommitError`              | `stale-commit`               | Un inicio de sesión, cierre de sesión o restablecimiento se confirmó después de `beginLogin()`; no se guardó nada                                                                                                                                               |
+| `CredentialStoreCorruptError`   | `credential-store-corrupt`   | No se puede leer el archivo de credenciales ni alguno de sus inicios de sesión (`key`), o una clave que tu CLI no usa contiene un valor que JSON no puede volver a escribir                                                                                     |
+| `CredentialKeyError`            | `credential-key`             | No se puede leer la clave del llavero del sistema operativo (`unreadable`), o no se puede guardar un inicio de sesión sin llavero en modo `strict` o tras un fallo al escribir la clave (`unavailable`)                                                         |
+| `UnsafeStorageError`            | `unsafe-storage`             | El directorio o archivo de credenciales es accesible para otros usuarios o es un enlace simbólico                                                                                                                                                               |
+| `LockTimeoutError`              | `lock-timeout`               | Un proceso en ejecución mantuvo un bloqueo de credenciales más allá de `lockTimeoutMs`                                                                                                                                                                          |
+| `LockRecoveryRequiredError`     | `lock-recovery-required`     | Un bloqueo de credenciales requiere el paso manual indicado en `manualStep`                                                                                                                                                                                     |
+
+Los errores nunca incluyen `error_description` ni `error_uri` del servidor, cuerpos de respuesta, URL ni el contenido de archivos dañados. Los demás fallos del sistema de archivos o del directorio de estado se notifican como `CrustStoreError` (`IO` o `PATH`).
+
+## Cancelación [#cancellation]
+
+Todos los métodos asíncronos que realizan E/S de red o de archivos aceptan `{ signal }` (excepto `status()` y `profiles.list()`, que no reciben argumentos) y se rechazan con `AbortError` cuando se cancelan; propaga el `ctx.signal` de un comando de Crust. Las mutaciones se pueden cancelar hasta su primera escritura (incluso mientras esperan un bloqueo); una vez que comienza una escritura (una marca de actualización, la confirmación de un inicio de sesión, la eliminación de un cierre de sesión o un restablecimiento), se ejecuta hasta el final (cancelar después de la eliminación de un cierre de sesión solo anula la revocación remota y notifica `remote: "unknown"`).

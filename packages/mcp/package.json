@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/mcp",
-	"version": "0.1.4",
+	"version": "0.5.1",
 	"description": "Serve a Crust CLI as MCP tools over stdio",
 	"type": "module",
 	"sideEffects": false,
@@ -23,6 +23,7 @@
 		"bun"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
@@ -44,16 +45,16 @@
 	},
 	"dependencies": {
 		"@crustjs/utils": "workspace:^",
-		"@modelcontextprotocol/sdk": "^1.32.1"
+		"@modelcontextprotocol/server": "^2.4.0"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
-		"@crustjs/core": "workspace:*",
+		"@modelcontextprotocol/client": "catalog:",
+		"crustjs": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "workspace:^",
-		"typescript": "^7.0.0"
+		"crustjs": "workspace:^",
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -62,7 +63,6 @@
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

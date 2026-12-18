@@ -1,11 +1,13 @@
-import { Crust, CrustError, defineContext } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
-import { Cause, Context, Effect, Exit, Layer } from "effect";
+import { execute, run as runApp, Crust, CrustError, defineContext } from "crustjs";
+import { captureExecute } from "crustjs/testing";
+import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
 import { CrustDefinitionError } from "./errors.ts";
 import { handler, service } from "./handler.ts";
-import { type LayerValue, layer } from "./layer.ts";
+import { layer } from "./layer.ts";
+import type { LayerValue } from "./layer.ts";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => string }>()("test/Db") {}
 class Cache extends Context.Service<Cache, { readonly get: (key: string) => string }>()(
@@ -13,7 +15,7 @@ class Cache extends Context.Service<Cache, { readonly get: (key: string) => stri
 ) {}
 
 function resource<Self, Shape>(
-	log: string[],
+	log: Array<string>,
 	key: Context.Key<Self, Shape>,
 	label: string,
 	shape: Shape,
@@ -35,9 +37,19 @@ function resource<Self, Shape>(
 	);
 }
 
+/** A "db" layer whose finalizer records the Exit it is handed. */
+function exitRecordingDb() {
+	const exits: Array<Exit.Exit<unknown, unknown>> = [];
+	const db = layer(
+		"db",
+		resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
+	);
+	return { exits, db };
+}
+
 describe("handler with layer", () => {
 	it("builds every layer on the path at handler start and releases them in reverse order after success", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const db = layer("db", resource(log, Db, "db", { query: (sql) => `rows(${sql})` }));
 		const cache = layer("cache", resource(log, Cache, "cache", { get: (key) => key }));
 		const app = new Crust("cli")
@@ -55,7 +67,7 @@ describe("handler with layer", () => {
 				}),
 			);
 
-		const outcome = await app.run([], { args: { table: "users" } });
+		const outcome = await runApp(app, [], { args: { table: "users" } });
 
 		expect(outcome.status).toBe("completed");
 		expect(outcome.status === "completed" && outcome.result).toBe("rows(select * from users)");
@@ -63,16 +75,9 @@ describe("handler with layer", () => {
 	});
 
 	it("hands the program's Exit to finalizers", async () => {
-		const exits: Exit.Exit<unknown, unknown>[] = [];
-		const db = layer(
-			"db",
-			resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
-		);
+		const { exits, db } = exitRecordingDb();
 		const run = (program: Effect.Effect<unknown, unknown, Db>) =>
-			new Crust("cli")
-				.provide(db())
-				.action(handler(() => program))
-				.run([]);
+			runApp(new Crust("cli").provide(db()).action(handler(() => program)), []);
 		const boom = new Error("boom");
 
 		await run(Effect.map(Db, () => "ok"));
@@ -80,42 +85,33 @@ describe("handler with layer", () => {
 		await run(Effect.flatMap(Db, () => Effect.interrupt));
 
 		expect(exits).toHaveLength(3);
-		const [success, failure, interruption] = exits as [
-			Exit.Exit<unknown, unknown>,
-			Exit.Exit<unknown, unknown>,
-			Exit.Exit<unknown, unknown>,
-		];
+		const [success, failure, interruption] = exits;
+		if (success === undefined || failure === undefined || interruption === undefined) {
+			throw new Error("Expected three exits");
+		}
 		expect(Exit.isSuccess(success) && success.value).toBe("ok");
 		expect(Exit.isFailure(failure) && Cause.squash(failure.cause)).toBe(boom);
 		expect(Exit.isFailure(interruption) && Cause.hasInterruptsOnly(interruption.cause)).toBe(true);
 	});
 
 	it("closes already-built layers with a failure Exit when a sibling layer fails to build", async () => {
-		const exits: Exit.Exit<unknown, unknown>[] = [];
-		const db = layer(
-			"db",
-			resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
-		);
+		const { exits, db } = exitRecordingDb();
 		const broken = new Error("cache is down");
 		const cache = layer("cache", Layer.effect(Cache, Effect.die(broken)));
 		const app = new Crust("cli")
 			.provide(db(), cache())
 			.action(handler(() => Effect.map(Db, () => "unreachable")));
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "failed" && outcome.error).toBe(broken);
-		const [exit] = exits as [Exit.Exit<unknown, unknown>];
 		expect(exits).toHaveLength(1);
+		const exit = defined(exits[0], "an exit");
 		expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(broken);
 	});
 
 	it("treats a synchronous throw from the program factory as the program's failure", async () => {
-		const exits: Exit.Exit<unknown, unknown>[] = [];
-		const db = layer(
-			"db",
-			resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
-		);
+		const { exits, db } = exitRecordingDb();
 		const boom = new Error("boom before any Effect");
 		const app = new Crust("cli").provide(db()).action(
 			handler((): Effect.Effect<never, never, Db> => {
@@ -123,11 +119,11 @@ describe("handler with layer", () => {
 			}),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "failed" && outcome.error).toBe(boom);
-		const [exit] = exits as [Exit.Exit<unknown, unknown>];
 		expect(exits).toHaveLength(1);
+		const exit = defined(exits[0], "an exit");
 		expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(boom);
 	});
 
@@ -150,7 +146,7 @@ describe("handler with layer", () => {
 			}),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("cfg:cfg");
 		expect(configBuilt).toBe(1);
@@ -163,13 +159,13 @@ describe("handler with layer", () => {
 		});
 		const app = new Crust("other").provide(shared()).action(handler(() => Effect.succeed("plain")));
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("plain");
 	});
 
 	it("skips a layer shadowed by a descendant plain Context, keeping the plain Context lazy", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const shared = layer("shared", resource(log, Db, "layer", { query: (sql) => sql }));
 		let plainBuilds = 0;
 		const plain = defineContext("shared").setup(() => {
@@ -182,7 +178,7 @@ describe("handler with layer", () => {
 				child.provide(plain()).action(handler(() => Effect.succeed("ok"))),
 			);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("ok");
 		expect(plainBuilds).toBe(0);
@@ -190,7 +186,7 @@ describe("handler with layer", () => {
 	});
 
 	it("builds only the effective layer when a descendant layer shadows an ancestor, in provider order", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const ancestor = layer("shared", resource(log, Db, "ancestor", { query: () => "ancestor" }));
 		const second = layer("second", resource(log, Db, "second", { query: () => "second" }));
 		const descendant = layer(
@@ -205,7 +201,7 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		// The later effective provider wins service conflicts, as Core's last same-name provider does.
 		expect(outcome.status === "completed" && outcome.result).toBe("descendant");
@@ -218,9 +214,9 @@ describe("handler with layer", () => {
 	});
 
 	it("provides a descendant same-factory layer .of() double without building the live layer", async () => {
-		const log: string[] = [];
+		const log: Array<string> = [];
 		const db = layer("db", resource(log, Db, "live", { query: () => "live" }));
-		// SAFETY: LayerValue's brand is type-only; a built Context is the runtime value.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- LayerValue's brand is type-only; a built Context is the runtime value
 		const double = Context.make(Db, { query: () => "double" }) as LayerValue<Db>;
 		const app = new Crust("cli").provide(db()).command("child", (child) =>
 			child.provide(db.of(double)).action(
@@ -230,7 +226,7 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 
 		expect(outcome.status === "completed" && outcome.result).toBe("double");
 		expect(log).toEqual([]);
@@ -240,6 +236,7 @@ describe("handler with layer", () => {
 		const config = defineContext("config").setup(() => ({ limit: 3 }));
 		const app = new Crust("cli").action(
 			handler(() =>
+				// @ts-expect-error -- no config on the path; the runtime check backs the type.
 				service(config).pipe(
 					Effect.map(() => "unreachable"),
 					Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
@@ -247,12 +244,15 @@ describe("handler with layer", () => {
 			),
 		);
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
 		expect(outcome.status).toBe("completed");
 		const caught = outcome.status === "completed" ? outcome.result : undefined;
 		expect(caught).toBeInstanceOf(CrustDefinitionError);
-		const { cause, details } = caught as CrustDefinitionError;
+		if (!(caught instanceof CrustDefinitionError)) {
+			throw new Error("Expected a CrustDefinitionError");
+		}
+		const { cause, details } = caught;
 		expect(cause).toBeInstanceOf(CrustError);
 		expect(details).toEqual({ subject: "context", name: "config", reason: "missing-context" });
 	});
@@ -266,16 +266,15 @@ describe("handler with layer", () => {
 				builds++;
 				return compatible ? { port: 80 } : { label: "wrong" };
 			});
-			const app = new Crust("cli")
-				.provide(actual())
-				.action(
-					handler(() =>
-						service(expected).pipe(
-							Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
-						),
+			const app = new Crust("cli").provide(actual()).action(
+				handler(() =>
+					// @ts-expect-error -- ctx.config is another value type; the runtime check backs it.
+					service(expected).pipe(
+						Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
 					),
-				);
-			const outcome = await app.run([]);
+				),
+			);
+			const outcome = await runApp(app, []);
 			expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 			expect(builds).toBe(0);
 		},
@@ -288,20 +287,17 @@ describe("handler with layer", () => {
 			builds++;
 			return { label: "replacement" };
 		});
-		const app = new Crust("cli")
-			.provide(expected())
-			.command("child", (child) =>
-				child
-					.provide(replacement())
-					.action(
-						handler(() =>
-							service(expected).pipe(
-								Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
-							),
-						),
+		const app = new Crust("cli").provide(expected()).command("child", (child) =>
+			child.provide(replacement()).action(
+				handler(() =>
+					// @ts-expect-error -- the descendant's config is another value type; the runtime check backs it.
+					service(expected).pipe(
+						Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
 					),
-			);
-		const outcome = await app.run(["child"]);
+				),
+			),
+		);
+		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 		expect(builds).toBe(0);
 
@@ -312,7 +308,7 @@ describe("handler with layer", () => {
 				}),
 			),
 		);
-		const resolved = await effective.run(["child"]);
+		const resolved = await runApp(effective, ["child"]);
 		expect(resolved.status === "completed" && resolved.result).toBe("replacement");
 		expect(builds).toBe(1);
 	});
@@ -326,19 +322,45 @@ describe("handler with layer", () => {
 				}),
 			),
 		);
-		const outcome = await app.run(["child"]);
+		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBe(123);
 	});
 
-	it("lets a plain action read a layer value with Context.get", async () => {
-		const db = layer("db", Layer.succeed(Db, { query: (sql) => `rows(${sql})` }));
-		const app = new Crust("cli").provide(db()).action(async ({ ctx }) => {
+	it("releases a Context pulled while a layer acquires before the layer itself", async () => {
+		const log: Array<string> = [];
+		let pullPlain: (() => void) | undefined;
+		const plain = defineContext("plain").setup(({ defer }) => {
+			defer(() => {
+				log.push("release plain");
+			});
+			return "plain";
+		});
+		const db = layer(
+			"db",
+			Layer.effect(
+				Db,
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						log.push("acquire db");
+						pullPlain?.();
+						return { query: (sql: string) => sql };
+					}),
+					() =>
+						Effect.sync(() => {
+							log.push("release db");
+						}),
+				),
+			),
+		);
+		const app = new Crust("cli").provide(plain(), db()).action(async ({ ctx }) => {
+			pullPlain = () => void ctx.plain;
 			return Context.get(await ctx.db, Db).query("select 1");
 		});
 
-		const outcome = await app.run([]);
+		const outcome = await runApp(app, []);
 
-		expect(outcome.status === "completed" && outcome.result).toBe("rows(select 1)");
+		expect(outcome.status === "completed" && outcome.result).toBe("select 1");
+		expect(log).toEqual(["acquire db", "release plain", "release db"]);
 	});
 });
 
@@ -367,14 +389,19 @@ describe("handler under execute()", () => {
 		expect(captured.stderr).toContain("db release failed");
 	});
 
+	it("names a message-less tagged error by its tag", async () => {
+		class NotFound extends Data.TaggedError("NotFound") {}
+		const app = new Crust("cli").action(handler(() => Effect.fail(new NotFound())));
+
+		const captured = await captureExecute(app, []);
+
+		expect(captured).toMatchObject({ exitCode: 1, stderr: "Error: NotFound\n" });
+	});
+
 	it.each([new DOMException("Caller cancelled.", "AbortError"), new Error("deadline exceeded")])(
 		"interrupts the program and finalizers regardless of the caller's abort reason: %s",
 		async (reason) => {
-			const exits: Exit.Exit<unknown, unknown>[] = [];
-			const db = layer(
-				"db",
-				resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit)),
-			);
+			const { exits, db } = exitRecordingDb();
 			const controller = new AbortController();
 			const started = Promise.withResolvers<void>();
 			const app = new Crust("cli").provide(db()).action(
@@ -384,13 +411,16 @@ describe("handler under execute()", () => {
 					return yield* Effect.never;
 				}),
 			);
-			const stderr: string[] = [];
+			const stderr: Array<string> = [];
 			// Direct execute() (captureExecute has no signal option) sets process.exitCode; restore it.
 			const previousExitCode = process.exitCode;
 			try {
-				const exitCode = app.execute({
+				const exitCode = execute(app, {
 					argv: [],
-					io: { stdout() {}, stderr: (text) => stderr.push(text) },
+					io: {
+						stdout: { write() {} },
+						stderr: { write: (chunk) => void stderr.push(String(chunk)) },
+					},
 					signal: controller.signal,
 				});
 
@@ -403,14 +433,15 @@ describe("handler under execute()", () => {
 			}
 			expect(stderr).toEqual([]);
 			expect(exits).toHaveLength(1);
-			expect(Exit.isFailure(exits[0]!) && Cause.hasInterruptsOnly(exits[0].cause)).toBe(true);
+			const exit = defined(exits[0], "an exit");
+			expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		},
 	);
 
 	it.each(["separate", "composed"])(
 		"interrupts acquisition and releases acquired resources in %s Layers",
 		async (arrangement) => {
-			const exits: Exit.Exit<unknown, unknown>[] = [];
+			const exits: Array<Exit.Exit<unknown, unknown>> = [];
 			const db = resource([], Db, "db", { query: (sql) => sql }, (exit) => exits.push(exit));
 			const acquiring = Promise.withResolvers<void>();
 			const cache = Layer.effect(
@@ -425,18 +456,24 @@ describe("handler under execute()", () => {
 					? [layer("both", Layer.merge(db, cache))()]
 					: [layer("db", db)(), layer("cache", cache)()];
 			const controller = new AbortController();
-			const outcome = new Crust("cli")
-				.provide(...providers)
-				.action(handler(() => Effect.succeed("unreachable")))
-				.run([], {}, { signal: controller.signal });
+			const outcome = runApp(
+				new Crust("cli").provide(...providers).action(handler(() => Effect.succeed("unreachable"))),
+				[],
+				{},
+				{ signal: controller.signal },
+			);
 
 			await acquiring.promise;
 			controller.abort(new DOMException("Caller cancelled.", "AbortError"));
 
 			const result = await outcome;
-			expect(result.status === "failed" && (result.error as Error).name).toBe("AbortError");
+			if (result.status !== "failed" || !(result.error instanceof Error)) {
+				throw new Error(`Expected a failure with an Error, got ${result.status}`);
+			}
+			expect(result.error.name).toBe("AbortError");
 			expect(exits).toHaveLength(1);
-			expect(Exit.isFailure(exits[0]!) && Cause.hasInterruptsOnly(exits[0].cause)).toBe(true);
+			const exit = defined(exits[0], "an exit");
+			expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 		},
 	);
 });

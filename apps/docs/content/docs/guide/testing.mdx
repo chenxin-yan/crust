@@ -3,13 +3,15 @@ title: Testing
 description: Test command results, terminal behavior, and prompts.
 ---
 
-Use `run()` for values and errors, `captureExecute()` for what a terminal user sees, and `runInteractive()` for prompts.
+Pick the helper that matches what you assert:
 
-```npm
-npm install -D @crustjs/testing
-```
+| Helper             | Input                    | Checks                                                 |
+| ------------------ | ------------------------ | ------------------------------------------------------ |
+| `run()`            | A typed path and input   | The action's typed result or error                     |
+| `captureExecute()` | Argv, as a user types it | What a terminal user sees, and the exit code           |
+| `runInteractive()` | Argv, as a user types it | Prompts answered on a fake terminal, and the exit code |
 
-`@crustjs/testing` requires `@crustjs/core` as a peer. `runInteractive()` lives in `@crustjs/testing/interactive` and also needs `@crustjs/prompts`; install it if your project does not already use it.
+All three ship with `crustjs`. Import `run` from `crustjs`, `captureExecute` from `crustjs/testing` and `runInteractive` from `crustjs/testing/interactive`.
 
 ## Inspect values and errors
 
@@ -17,18 +19,47 @@ npm install -D @crustjs/testing
   ../../../examples/guide/testing.ts#run
 </include>
 
-`run()` answers whether a Command Action completed, was handled early by an Extension, or failed, and captures its result, error, `stdout`, and `stderr`. Its `RunOutcome` type is a union on `status`: narrow to `"completed"` before reading the typed `result`. Use it for tests and embedding; see the [full `run()` contract](/docs/api/crust#runpath-input-options).
+`run()` reports whether a Command Action completed, was handled early by an Extension, or failed, with its result, error, `stdout`, and `stderr`.
 
-When many tests target one subcommand, bind it once with [`app.at(path)`](/docs/api/crust#atpath) and call `handle.run(input?, options?)` with the same typed input and outcome.
+- Its `RunOutcome` type is a union on `status`: narrow to `"completed"` before reading the typed `result`.
+- When many tests target one subcommand, bind it once with [`at(app, path)`](/docs/api/crust#atapp-path) and call `handle.run(input?, options?)`, with the same typed input and outcome.
+
+See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 ## Capture terminal behavior
 
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
-`captureExecute()` answers what `execute()` would print and which exit code it would set. It includes Extension error rendering and restores the prior process exit state after the test; see the [`captureExecute()` reference](/docs/modules/testing#captureexecuteapp-argv).
+`captureExecute()` runs argv through `execute()` and resolves to `{ stdout, stderr, exitCode }`: what a user would see and the exit code the shell would get, including Extension error rendering. `stdout` and `stderr` are exactly what was written, so a line printed with `stdout(text)` ends in a newline, as in `run()`'s outcome. It restores the prior process exit state afterwards. Its `stdin`, `isTTY`, and `columns` options set what the action reads from [`stdin`](/docs/guide/terminal-io) and whether its output is a terminal; see the [`captureExecute()` reference](/docs/modules/testing#captureexecuteapp-argv).
+
+<Callout type="warn">
+  Patching `process.stdout.write` doesn't capture Crust's output. Use `captureExecute()`, or pass
+  `io` to `execute()`.
+</Callout>
 
 ## Drive prompts
 
+The example below uses `input` from the standalone [`@crustjs/prompts`](/docs/modules/prompts#install) package. To test one prompt without an app, use [`renderPrompt()`](/docs/modules/testing#custom-prompts) from `@crustjs/prompts/testing`.
+
 <include lang="ts">../../../examples/guide/testing.ts#interactive</include>
 
-`runInteractive()` answers what a user sees while a built-in prompt reads fake terminal input. `screen()` contains prompt, progress, and `stderr` output, while `stdout` remains available from `run()`; see the [`runInteractive()` reference](/docs/modules/testing#runinteractiveapp-path-input).
+`runInteractive()` runs argv through `execute()` on a fake terminal and returns a handle that types into it.
+
+- `screen()` contains prompt, progress, and `stderr` output. The action's `stdout` is captured apart, as a pipe: read it with the handle's `stdout()` method.
+- `keys()` takes named keys and `ctrl+<letter>`; a misspelled name is a compile error. `resize(columns, rows)` resizes the terminal, and `cancel()` cancels the run as Ctrl-C does.
+- `await session.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
+- Prompts show even when `CI` is set, so the test passes on CI runners as well.
+
+## Isolate the environment
+
+<include lang="ts">../../../examples/guide/testing.ts#env</include>
+
+The `env` and `cwd` options on `captureExecute()` and `runInteractive()` temporarily replace `process.env` and the working directory for the run, then restore them: `{}` is an empty environment, and `{ ...process.env, NAME: "value" }` overrides one variable. To redirect config and state directories into a temp folder, see [Storage paths](/docs/modules/store#storage-paths). For a typed `run()`, wrap the call in `withEnv(env, fn)`.
+
+Because `process.env` and `cwd` are process-wide, run tests that override them sequentially; concurrent overrides throw.
+
+To swap Contexts with test doubles in `captureExecute()` or `runInteractive()`, pass `provide: [myContext.of(fake)]`. See [`CaptureOptions`](/docs/modules/testing#captureoptions).
+
+`captureExecute()` and `runInteractive()` strip ANSI escape codes unless `raw: true` is passed. `run()` returns styled text as written; see [Styled output](/docs/modules/testing#styled-output).
+
+See the [`crustjs/testing` reference](/docs/modules/testing).

@@ -1,0 +1,386 @@
+---
+title: 引数とフラグ
+description: 型付きの位置引数と名前付きのコマンド入力を選び、定義します。
+---
+
+コマンドの操作対象には位置引数を、操作の方法にはフラグを使いましょう。
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/inputs.ts
+</include>
+
+```sh
+$ convert report.md --format markdown
+Converting report.md as markdown
+```
+
+Command Action は、両方の値をそれぞれの定義で指定した名前で受け取ります。
+
+## 引数 [#arguments]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-defaults.ts
+</include>
+
+```sh
+$ convert report.md
+report.md -> json
+$ convert report.md yaml draft
+report.md -> yaml (draft)
+$ convert
+Error: Missing required argument "<input>"
+```
+
+位置引数の値は、定義の順に割り当てられます。各定義は次のいずれかです。
+
+| 定義             | 値を省略した場合              | action 内での型       |
+| ---------------- | ----------------------------- | --------------------- |
+| `required: true` | action の実行前にエラーになる | `string`              |
+| `default: value` | デフォルト値                  | `string`              |
+| どちらもなし     | `undefined`                   | `string \| undefined` |
+
+省略可能な引数の後に必須の引数を置くことはできません。そうすると、省略可能な引数を省略できなくなるためです。このような定義は TypeScript で型エラーになります。
+
+すべてのオプションについては [`ArgDef`](/ja/docs/api/types#argdef) を参照してください。
+
+### 可変長引数 [#variadic-arguments]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-variadic.ts
+</include>
+
+```sh
+$ copy dist a.ts b.ts
+2 files to /home/me/project/dist
+```
+
+最後の引数に `variadic: true` を指定すると、任意の個数の値を配列として受け取れます。`type: "path"` を指定すると、各値は作業ディレクトリを基準に解決されます。
+
+### 選択肢 [#choices]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-choices.ts
+</include>
+
+```sh
+$ run python
+Error: Invalid value for <runtime>. Expected one of: bun, node
+```
+
+`choices` を指定すると、値の型はその選択肢の文字列ユニオン型になります (この例では、引数が必須ではなくデフォルト値も設定されていないため、`undefined` も含まれます) 。それ以外の値を渡すと、actionが実行される前にエラーになります。
+
+### `--` 以降の単語 [#words-after---]
+
+```sh
+$ convert -- -report.md yaml
+-report.md -> yaml
+$ convert -- report.md yaml draft extra
+Error: Unexpected positional argument: "extra"
+```
+
+`--` より後ろの語は、フラグとして解釈されることはありません。ほかの位置引数の値と同じように引数に割り当てられるので、`--` を使えば `-` で始まる値も渡せます。どの引数にも当てはまらない語は、`--` の前後を問わず使用法エラー (終了コード `2`) になります。
+
+### ラッパーコマンド [#wrapper-commands]
+
+単語を別のプログラムに引き渡すコマンドでは、それらを受け取るリスト引数を宣言します。どの単語を収集するかは `variadic` で指定します。
+
+| `variadic`          | 収集する内容                                  | 例                                                           |
+| ------------------- | --------------------------------------------- | ------------------------------------------------------------ |
+| `true`              | 残りの位置引数の値                            | `cp <files...>`                                              |
+| `"afterDoubleDash"` | `--` より後の単語のみ                         | `npm run <script> -- <args...>`、`kubectl exec <pod> -- ...` |
+| `"passthrough"`     | 最初の位置引数以降のすべての単語 (入力どおり) | `docker run <image> <command...>`、`pnpm run <script> ...`   |
+
+1つのコマンドで選べるのは後ろの2つのうち多くとも一方だけです。別のプログラムに渡す単語は、`--` の後に続くか、最初の位置引数から始まるかのどちらかになります。
+
+#### `--` 以降のみ [#only-after---]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-after-double-dash.ts
+</include>
+
+```sh
+$ run build core cli -- --watch
+build in core, cli: --watch
+```
+
+`variadic: "afterDoubleDash"` を指定すると、その引数は `--` より後の語だけを受け取ります。`run <task> [packages...] -- <args...>` のように、`--` より前の引数と後の引数をそれぞれ別の処理に渡したい場合に使います。
+
+- この引数は最後に置く必要があります。直前には `variadic: true` の引数を置けます。
+- 他の引数は `--` より前の語からのみ値を受け取るため、直前にある可変長引数は `--` で止まります。
+- `run build` では `args.extra` は undefined になり、`run build --` では `[]` が渡されます。どちらの場合も同じように転送したいなら `args.extra ?? []` を使ってください。
+- デフォルト値は `--` がない場合にのみ適用されます。デフォルト値のない必須引数には、`--` の後に少なくとも 1 つの語が必要です。
+- ヘルプでは `[options]` の後に `[-- <extra>...]` として表示されます (`run <task> [packages...] [options] [-- <extra>...]`) 。必須の場合は `-- <extra>...` と表示されます。シェル補完では、`--` の後でのみ値の候補が表示されます。
+- [`run()`](/ja/docs/api/crust#runapp-path-input-options)、[`--input`](/ja/docs/modules/extensions/json-input)、MCP では、名前を指定して配列として渡します。
+
+#### 最初の位置引数から [#from-the-first-positional]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-passthrough.ts
+</include>
+
+```sh
+$ run --rm alpine ls -la --color
+alpine (--rm): ls -la --color
+$ run alpine sh -c 'echo $HOME' --rm
+alpine: sh -c echo $HOME --rm
+```
+
+`variadic: "passthrough"` を使うと、ユーザーが入力したとおりの単語を `--` なしでそのまま別のプログラムに渡せます。
+
+- コマンドがフラグを読み取るのは、最初の位置引数より前の部分だけです。それ以降の単語は、フラグや後に続く `--` も含めてすべてそのまま保持されます。そのため、`alpine` の後にある `--rm` はラップされたコマンドに渡され、`--help` も同様です。最初の位置引数より前にある `--` は、これまでどおりフラグの終わりを示します。
+- この引数は最後に置く必要があります。それより前の引数が先頭から位置引数の値を受け取り、残りはすべてこの引数が受け取ります。
+- ヘルプでは、すべての引数の前に `[options]` が表示されます (例：`run [options] <image> [command...]`) 。シェル補完では、最初の位置引数より後のフラグは候補に表示されません。
+- [`run()`](/ja/docs/api/crust#runapp-path-input-options)、`--input`、MCP では、この引数を名前で指定し、配列として渡します。
+
+どのサブコマンドにも該当しない単語をプラグインやスクリプトに引き渡したい場合は、ルートのactionに `"passthrough"` 引数を指定してください。詳しくは[不明なコマンド](/ja/docs/guide/commands#unknown-commands)を参照してください。
+
+{/* TODO: https://github.com/oven-sh/bun/issues/13984 の修正がリリースされたら削除。packages/crustjs/src/command/execute-invocation.ts 内の対応する TODO を参照。 */}
+
+<Callout type="warn">
+  現在、Bun はスクリプトの実行時に先頭の `--` を取り除いてしまいます
+  ([oven-sh/bun#13984](https://github.com/oven-sh/bun/issues/13984)) 。そのため、`bun src/cli.ts --
+  --watch` は `--watch` として渡されます。Node.js
+  とスタンドアロンバイナリではこの問題は起きません。Bun で実行する場合は `-- --`
+  と記述してください。
+</Callout>
+
+## フラグ [#flags]
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
+  ../../../examples/guide/flags.ts
+</include>
+
+```sh
+$ serve --color --port 3000
+color=true port=3000
+$ serve
+color=undefined port=undefined
+$ serve --port nope
+Error: Expected a number for --port.
+```
+
+`.flags()` は、`--` プレフィックスを除いたフラグ名をキーとするレコードを 1 つ受け取ります。`"dry-run"` のように識別子として使えない名前は引用符で囲み、`flags["dry-run"]` のように参照します。`required`、`default`、`env` のいずれも指定されていないフラグは、省略されると `undefined` になります。
+
+- 値を取るフラグは、常に値を 1 つ受け取ります (`--color[=when]` のような形式には対応していないため、代わりに `choices` と `default` を組み合わせてください) 。ヘルプに表示されるプレースホルダーは `valueName` で変更できます (例: `--memory <bytes>`) 。
+- 不正な argv (未知のフラグや `serve --port --help` など) は、`setup`、フラグハンドラー、`preRun` が実行される前にエラーになります。ただし `onError` フックはこのエラーを受け取るため、[`help()`](/ja/docs/modules/extensions/help) を使っている場合は、その行に `-h` または `--help` フラグがあればヘルプが表示されます (終了コードは `2` のままです) 。不正な値はその後の検証の段階でエラーになるため、`serve --port nope --help` でもヘルプが表示され、終了コード `0` で終了します。
+
+命名と表記に関するルールの詳細は、[`FlagDef`](/ja/docs/api/types#flagdef) と [`.flags()`](/ja/docs/api/crust#flagsflags) を参照してください。
+
+### 必須の値とデフォルト値 [#required-and-defaulted-values]
+
+<include lang="ts" meta="title=&#x22;src/publish.ts&#x22; twoslash">
+  ../../../examples/guide/flags-required.ts
+</include>
+
+```sh
+$ publish --token example
+publishing to npm
+$ publish
+Error: Missing required flag "--token"
+$ echo $?
+2
+```
+
+`default` は、上の `registry` のように省略された値を補います。`required: true` を指定すると、値がない場合は action の実行前にエラーになります。いずれの場合も、action 内ではその値が必ず存在するものとして扱えます。
+
+値が足りないときに代わりにターミナルで入力を求めるには、`prompt` に質問を指定し、`crustjs/extensions/prompts` の [`prompts()`](/ja/docs/modules/extensions/prompts) 拡張機能を追加します。
+
+<include lang="ts" meta="title=&#x22;src/create.ts&#x22;">
+  ../../../examples/guide/flags-prompt.ts
+</include>
+
+```sh
+$ create
+✓ Project name my-app
+✓ Template vue
+created my-app from vue
+$ create < /dev/null
+Error: Missing required argument "<name>"
+```
+
+コマンドラインまたは `env` で指定された値については入力を求められず、デフォルト値はあらかじめ選択された状態になります。CI やパイプなどターミナルがない環境では何も尋ねられず、コマンド自体のエラーがそのまま適用されます。
+
+### エイリアスと否定 [#aliases-and-negation]
+
+<include lang="ts" meta="title=&#x22;src/serve.ts&#x22;">
+  ../../../examples/guide/flags-aliases.ts
+</include>
+
+```sh
+$ serve --colour
+color=true
+$ serve -c
+color=true
+$ serve --no-colour
+color=false
+$ serve --color=false
+Error: Flag "--color" does not take a value; write --color or --no-color
+```
+
+- `short` は1文字 (1コードポイント) のエイリアスを、`aliases` は長いエイリアスを設定します。どの表記で指定しても、値はフラグのキーに書き込まれます。
+- ブール型のフラグは指定するだけで `true` になり、値は受け取りません。`--color=false` はヒント付きでエラーになります。
+- `--no-<name>` と `--no-<alias>` が使えるのは、`default: true` のフラグ (これでオフにします) か、`negatable: true` のフラグ ([環境変数](#environment-variables)を上書きする場合など) だけです。ヘルプに表示されるのは `default: true` のフラグの場合のみです。
+
+受け付けられるすべての表記については、[`.flags()` の仕様](/ja/docs/api/crust#flagsflags)を参照してください。
+
+### 数値と回数 [#numbers-and-counts]
+
+<include lang="ts" meta="title=&#x22;src/serve.ts&#x22; twoslash">
+  ../../../examples/guide/flags-numbers.ts
+</include>
+
+```sh
+$ serve --port 8080 -vv
+port=8080 ratio=0.5 verbose=2
+$ serve --port 0
+Error: Expected an integer from 1 to 65535 for --port.
+$ serve --ratio 0x1
+Error: Expected a number for --ratio.
+```
+
+- `type: "number"` は `-1.5` や `2e3` のような有限の10進数を読み取ります。16進数、`Infinity`、前後の空白は使えません。
+- `type: "integer"` は、先頭にマイナス記号を付けられる数字を読み取ります。範囲は ±9007199254740991 までで、これは JavaScript の数値で正確に表せる最大の整数です。これを超える値は丸められず、範囲外であることを示すエラーになります。
+- `min` と `max` は `number` または `integer` の範囲 (境界値を含む) を指定します。argv、環境変数、型付きの `run()` 入力で渡されたすべての値がチェックされますが、`default` はチェックされません。引数にも指定できます。
+- `type: "count"` はフラグの出現回数を数えます。`-vvv` は `3` になり、フラグを省略すると `0` になります。型は `number` です。値、否定形、`env` はいずれも指定できません。
+
+### 繰り返し指定する値 [#repeated-values]
+
+<include lang="ts" meta="title=&#x22;src/serve-values.ts&#x22; twoslash">
+  ../../../examples/guide/flags-values.ts
+</include>
+
+```sh
+$ serve --target linux -t darwin
+targets=linux,darwin runtime=bun tag=undefined
+```
+
+`multiple: true` を指定すると、同じフラグを複数回指定できます。指定するたびに値が 1 つずつ、指定した順に追加されます。フラグを省略した場合は、デフォルト値または `env` バインディングがない限り `undefined` になります。
+
+値ごとにフラグを繰り返し指定するか、[`delimiter`](#delimiters) を設定してください。たとえば `--target linux darwin` では、`darwin` は 2 つ目のターゲットではなく位置引数として扱われます。
+
+### フラグの選択肢 [#flag-choices]
+
+`choices` を使うと、上の `runtime` のように、フラグに指定できる値を決まった文字列のいずれかに限定できます。
+
+```sh
+$ serve --runtime node
+targets=undefined runtime=node tag=undefined
+$ serve --runtime python
+Error: Invalid value for --runtime. Expected one of: bun, node
+$ echo $?
+2
+```
+
+### 環境変数 [#environment-variables]
+
+<include lang="ts" meta="title=&#x22;src/publish.ts&#x22;">
+  ../../../examples/guide/flags-env.ts
+</include>
+
+```sh
+$ PUBLISH_TOKEN=example publish
+publishing to npm tags=undefined
+$ PUBLISH_TOKEN=example PUBLISH_REGISTRY=github publish --registry jsr
+publishing to jsr tags=undefined
+$ PUBLISH_TOKEN=example npm_config_registry=github publish
+publishing to github tags=undefined
+```
+
+`env` を指定すると、argv でフラグが省略されたときに、環境変数 (またはリスト内で最初に設定されている変数) からそのフラグの値を読み取ります。位置引数には `env` はありません。
+
+- **優先順位と検証:** argv &gt; env &gt; `default` の順です。環境変数の値でも `required` を満たせるほか、argv と同じ変換とスキーマが適用されます。ブール値には `true`/`1`/`yes`/`on` と `false`/`0`/`no`/`off` を指定できます (空の場合は未設定として扱われます) 。無効な環境変数の値は `default` にフォールバックせずエラーになりますが、`--help` の実行は妨げません。
+- **プログラムからの呼び出しと設定ファイル:** [`run()`](/ja/docs/api/crust#runapp-path-input-options) も `process.env` を読み取ります。テストを分離するには [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) を使用してください。設定ファイルからも値を読み取る場合 (優先順位は env と `default` の間) は、[`crustjs/config`](/ja/docs/modules/config) を使用します。
+- **シークレット:** argv はシェル履歴やプロセス一覧に残ってしまうため、シークレットには `env`、stdin、またはプロンプトを使用してください。[`nextSteps`](/ja/docs/modules/extensions/next-steps) の入力にもシークレットを含めないでください。
+
+生成されるドキュメントやエッジケースについては、[`FlagDef`](/ja/docs/api/types#flagdef) を参照してください。
+
+#### 区切り文字 [#delimiters]
+
+`delimiter` は、`multiple: true` のフラグに argv で渡された各文字列値と、そのフラグに対応する環境変数のテキストを、個別の値に分割します。指定しない場合は、フラグを指定するたびに渡される値と環境変数全体が、それぞれ 1 つの値として扱われます。
+
+```sh
+$ PUBLISH_TOKEN=example PUBLISH_TAGS=latest,,beta publish
+publishing to npm tags=latest,beta
+$ PUBLISH_TOKEN=example publish --tag latest,beta --tag next
+publishing to npm tags=latest,beta,next
+```
+
+- `multiple: true` と空でない区切り文字の指定が必要です。空のセグメントは除外されます。
+- argv (`--tag ""`) または構造化入力 (`[]`) で空のリストを渡した場合は、`env` や `default` よりも優先されます (ただし、必須のフラグはエラーになります) 。一方、セグメントが 1 つも残らない環境変数は未設定として扱われます。詳しくは [`FlagDef`](/ja/docs/api/types#flagdef) を参照してください。
+
+### `-` で始まる値 [#values-that-start-with--]
+
+```sh
+$ serve --tag=-nightly
+targets=undefined runtime=bun tag=-nightly
+$ serve --tag -nightly
+Error: Missing value for flag "--tag"; to pass a value starting with "-", write --tag=<value>
+```
+
+ダッシュで始まるフラグの値は、`=` でつなげて指定します (ただし、`integer` または `number` フラグに負の数を渡す場合は例外で、`head -n -5` は `-5` として読み取られます) 。位置引数の場合は、`seek -- -5` のように `--` の後ろに渡します ([`--` の後の単語](#words-after---)を参照) 。[`variadic: "afterDoubleDash"`](#only-after---) 引数より前にある引数は `--` 以降を一切読み取らないため、ダッシュで始まる値はフラグ経由で渡してください。
+
+短いフラグに直接つなげた値は、文字の後ろにある部分すべて (`=` を含む) になります。たとえば `-t=vue` は `--template` に `=vue` を渡します。この値が受け付けられなかった場合は、エラーメッセージで `-t vue` または `--template=vue` が提案されます：
+
+```sh
+$ app -t=vue
+Error: Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.
+$ app -D=1
+Error: Flag "-D" does not take a value.
+```
+
+### 複数のフラグから1つを指定する [#one-of-several-flags]
+
+<include lang="ts" meta="title=&#x22;src/deploy.ts&#x22; twoslash">
+  ../../../examples/guide/flags-groups.ts
+</include>
+
+```sh
+$ deploy --org-id acme
+deploying to acme
+$ deploy --all --org-id acme
+Error: Flags "--all" and "--org-id" cannot be used together
+$ deploy
+Error: Missing one of the required flags "--org-id", "--all". You can also set environment variable DEPLOY_ORG_ID
+$ DEPLOY_ORG_ID=acme deploy --all
+deploying to every org
+```
+
+`type: "exclusive"` は、相互に排他的なフラグを 1 つのキーの下にまとめて宣言します。usage には `(--org-id <string> | --all)` と表示されます。
+
+- **値:** グループのキーには `{ flag, value }`(ブール メンバーの場合は `{ flag }`)が格納されます。省略され、かつ `required: true` でない場合は `undefined` になります。そのため、`flag` で `switch` すると `value` の型が絞り込まれます。型付きの `run()`、`--input`、MCP も、グループのキーの下に同じ形で値を受け取ります。
+- **優先順位:** グループ単位では argv が `env` より優先されます(たとえば `--all` は `DEPLOY_ORG_ID` より優先されます)。一方、同じレベルで 2 つのメンバーが指定された場合は終了コード `2` で失敗します(ブール メンバーの `env` に false を表す語が設定されている場合は未設定として扱われ、無効な ブール の語は競合ではなくパースエラーとして報告されます)。メンバーの制約と名前空間のルールについては [`FlagDef`](/ja/docs/api/types#flagdef) を参照してください。
+
+`requires` には、あるフラグが指定されたときに一緒に必要となる、同じレコード内のフラグを列挙します(argv、`env`、型付き入力のいずれかで指定された場合が対象です。`default`、`false` の ブール、`delimiter` を指定した `--tags ""` のような繰り返し可能なフラグの空リストは対象外です)。上の例では、`--json` を付けずに `--jq` を指定すると 使用法エラーになります。排他グループを必須にした場合は、そのいずれかのメンバーが指定されていれば条件を満たします。[ルート専用の拡張機能フラグ](/ja/docs/guide/extensions#owned-flags-and-commands)では、同じ拡張機能で先に宣言されたグローバルフラグを必須にすることもできます。
+
+### 非表示および非推奨のフラグ [#hidden-and-deprecated-flags]
+
+`hidden: true` を指定すると、フラグは引き続き機能しますが、ヘルプ、man ページ、補完、生成されるスキル、検索、コマンド入力スキーマには表示されなくなります。非表示のコマンドが表示されないのと同じ箇所です。フラグ、またはコマンドの設定に `deprecated: "Use --memory instead."` を指定すると、コマンドラインでそれが使われたときに stderr に警告が 1 回出力され、ヘルプにもその旨が示されます。
+
+```sh
+$ deploy --all --kernel-memory 1g
+Warning: flag "--kernel-memory" is deprecated. Use --memory instead.
+deploying to every org
+```
+
+この2つは互いに独立しています。上の `--kernel-memory` のように、非推奨のフラグを一覧に表示しないようにするには、両方を設定してください。環境から渡された値や、型付きの `run()` 入力から渡された値に対しては、警告は表示されません。
+
+### 複数のコマンドでの再利用 [#reuse-across-commands]
+
+<include lang="ts" meta="title=&#x22;src/tools.ts&#x22;">
+  ../../../examples/guide/flags-reuse.ts
+</include>
+
+```sh
+$ tools print --format yaml
+print as yaml
+$ tools inspect
+inspect as json
+```
+
+`defineFlag()` を使うと、1 つの定義を複数のコマンドで共有できます。この定義を解析させたいコマンドごとに、任意のキーで定義を登録してください。キー名がそのままフラグ名になるため、`{ format }` と書けば `--format` が定義されます。
+
+## 検証 [#validation]
+
+組み込みの型は、上記の `number` フラグのような一般的な値に対応しています。カスタムパーサーや Standard Schema については、[値と検証](/ja/docs/guide/values-and-validation)を参照してください。
+
+スキーマを指定した `json` フラグは、構造化された値を受け取ります。`body: { type: "json", schema: User }` は `--body '{"name":"ada"}'` を JSON としてパースし、その結果を `User` で検証します。スキーマの JSON Schema が `--input`、`schema` コマンド、MCP ツールにおけるフラグの形として使われるため、エージェントはオブジェクトを送信することになります。詳しくは[スキーマが受け取る値](/ja/docs/guide/values-and-validation#what-the-schema-receives)を参照してください。

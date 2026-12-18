@@ -6,10 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { detectPackageManager } from "./detect.ts";
 
-// ────────────────────────────────────────────────────────────────────────────
-// detectPackageManager()
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("detectPackageManager", () => {
 	let tempDir: string;
 
@@ -43,7 +39,7 @@ describe("detectPackageManager", () => {
 		expect(detectPackageManager(tempDir)).toBe("bun");
 	});
 
-	it("defaults to npm when no signals are present", () => {
-		expect(detectPackageManager(tempDir)).toBe("npm");
+	it("returns undefined when no signals are present", () => {
+		expect(detectPackageManager(tempDir)).toBeUndefined();
 	});
 });

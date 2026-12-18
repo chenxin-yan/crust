@@ -1,0 +1,213 @@
+---
+title: 为智能体构建 CLI
+description: 打造一个编程智能体和脚本无需猜测就能驱动的 CLI。
+---
+
+智能体运行你的 CLI 就像运行脚本：传入 argv，读取 stdout 和 stderr，再检查退出码。它没有可用于交互提示的 TTY，读取的每个 token 都有成本。与其让它干等或瞎猜，不如为它提供有文档说明的输入输出结构、自我描述能力，以及醒目的失败报错。
+
+如需借助编程智能体来**编写**你的 CLI，请参阅 [AI 智能体设置](/zh-Hans/docs/agent-setup)。
+
+下面每一项都是按需启用的扩展或命令声明。在根构建器上注册面向智能体的扩展，顺序不限：
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/agents.ts#app
+</include>
+
+下文用到的命令位于 [`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)。
+
+## 智能体如何使用你的 CLI [#how-agents-use-your-cli]
+
+智能体要么在 shell 中运行命令 (argv、`--input`、`--json`、退出码) ，要么将命令作为 [MCP](#mcp) 工具调用。在 shell 中，智能体通过 `--help`、`--llms` 和 `schema <path>` 发现命令，也可以提前从已安装的 [skill](#skills) 中获知命令。
+
+| 路径          | 适用场景                                                       |
+| ------------- | -------------------------------------------------------------- |
+| Shell         | 任何编程智能体，因为每个智能体都有 shell；也是其他路径的基础   |
+| Shell + skill | 能加载 skills 的智能体；有了 skill，就无需再调用命令来发现命令 |
+| MCP           | 直接调用工具、而不运行 shell 的客户端                          |
+
+Skills 和 MCP 各只需添加一个 `.extend()`。所有路径读取的都是同一份命令快照，因此命令只需声明一次，即可在所有路径中使用。
+
+## 结构化输入 [#structured-input]
+
+[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 会添加 `--input` 选项：所有参数和 flag 都以一个 JSON 对象传入，可以直接内联，也可以来自文件 (`@path`) 或 stdin (`-`) 。无需给 argv 词元加引号，也不用操心它们的顺序：
+
+```sh
+$ my-cli deploy --input '{"target":"staging","release":"v2"}'
+Deploying v2 to staging
+```
+
+- 该对象的转换与校验方式与 argv 完全相同。
+- argv 上给出的参数和 flag 优先于该对象中的键。
+- 它只保存命令自身的值：`--json`、`--help` 等扩展 flag 仍保留在 argv 上。
+- 它的结构与 `schema` 的描述一致，也正是 [MCP](#mcp) 服务器所接受的结构。
+
+本身带有结构的值 (例如请求体) 应定义为[带 schema 的 `json` flag](/zh-Hans/docs/guide/arguments-and-flags#validation)：在 argv 上写作 `--body '{"name":"ada"}'`，在 `--input` 和 MCP 工具调用中是一个对象，并在 `schema` 中加以描述。
+
+## JSON 输出 [#json-output]
+
+从 `.action()` 返回数据，并用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出给人看的内容。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将 action 的返回值以单行 JSON 形式输出到 stdout；已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior)。实时进度 (例如 `deploy` 的 `Deploying` 行) 应通过 `stderr()` 或加载动画输出，并允许调用方用 [`--quiet` flag](/zh-Hans/docs/guide/error-handling#quiet-output)跳过：
+
+```sh
+$ my-cli deploy staging --json
+Deploying latest to staging                              # stderr
+{"target":"staging","release":"latest","dryRun":false}   # stdout
+Next steps:                                              # stderr, see below
+  Watch the rollout:
+    my-cli status staging
+```
+
+- 失败时会向 stderr 输出一行 JSON：[`CrustError`](/zh-Hans/docs/api/errors) 输出其 `toJSON()` 的结果，其他错误则输出 `{ "message" }`；若错误的 `code` 是类似标识符的字符串，也会一并附上。请为你的错误设置 `code` (例如 `NOT_FOUND`) ，这样智能体就能据此进行分支判断，而不必依赖错误消息。
+- 遇到未知命令时，会输出 `COMMAND_NOT_FOUND` JSON，并列出该层级下可用的命令。
+- 命令被取消时不会输出 JSON 失败信息。参见 [`json()` 的限制](/zh-Hans/docs/modules/extensions/json#limitations)。
+- 退出码保持不变，因此智能体仍会优先检查退出码。错误消息应能指导用户采取行动；参见[错误处理](/zh-Hans/docs/guide/error-handling)。
+
+## 输出 schema 与端到端类型 [#output-schemas-and-end-to-end-types]
+
+使用 [`.result(schema)`](/zh-Hans/docs/guide/values-and-validation#command-results) 声明结果的结构：
+
+<include lang="ts" meta="title=&#x22;deploy.ts&#x22;">
+  ../../../examples/guide/agents.ts#deploy
+</include>
+
+只需一次声明，即可同时实现：
+
+- **类型：** TypeScript 会检查 action 的返回值，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将 `outcome.result` 的类型推断为该 schema 的输出类型。
+- **校验：** 运行时若结构不匹配，会以 `OUTPUT` 错误码失败，而不会输出结构错误的结果。
+- **文档：** 如果 schema 库能够生成 JSON Schema，该 schema 会同步到 `schema`、MCP 和 skills 中。
+
+## 流式输出 [#streaming]
+
+将 action 写成[异步生成器](/zh-Hans/docs/guide/commands#stream-events)，即可以数据形式报告进度：每次 `yield` 都是一个事件，`return` 的值则是结果。
+
+<include lang="ts">../../../examples/guide/agents.ts#status</include>
+
+用户只能看到 action 写入的内容。使用 `--json` 时，[`json()` 会在 stdout 上流式输出 NDJSON](/zh-Hans/docs/modules/extensions/json#generator-actions)，最后以一行结果或错误收尾。显式调用 `stdout()` 输出的文本会改为写入 stderr：
+
+```sh
+$ my-cli status prod --json
+build: done                                               # stderr
+{"type":"event","data":{"step":"build"}}                  # stdout
+ship: done                                                # stderr
+{"type":"event","data":{"step":"ship"}}                   # stdout
+{"type":"result","data":{"target":"prod","healthy":true}} # stdout
+```
+
+调用被取消时，流会直接结束，不会输出最后那一行 (参见 [`json()` 的局限](/zh-Hans/docs/modules/extensions/json#limitations)) 。请检查退出状态，不要等待这一行。
+
+同样的事件也会传递给 `run()` 的 `onEvent` 回调。在 MCP 下，如果客户端请求了进度，每次 yield 都会发送一条[进度通知](/zh-Hans/docs/modules/mcp#progress)：通知中携带一个计数，字符串事件则作为通知的消息。
+
+## 发现 [#discovery]
+
+智能体通过 CLI 输出的自身信息来了解它。请为命令、参数和 flag 编写 `description`：下面列出的每种途径都会读取这些描述。
+
+| 途径                                                                            | 适用场景                                                                                                  |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 来自 [`help()`](/zh-Hans/docs/modules/extensions/help) 的 `--help`              | 查看单个命令，人和智能体均适用                                                                            |
+| 来自 [`schema()`](/zh-Hans/docs/modules/extensions/schema) 的 `--llms`          | 以紧凑的 Markdown 呈现整个 CLI，并包含文档章节；适合作为智能体的第一次调用                                |
+| 来自 [`schema()`](/zh-Hans/docs/modules/extensions/schema) 的 `schema <path>`   | 获取单个命令的 `input` 和 `output` JSON Schema，适用于构建 `--input` 或解析 `--json` 之前，或用于代码生成 |
+| 来自 [`search()`](/zh-Hans/docs/modules/extensions/search) 的 `search "<task>"` | 根据任务的文字描述，找出最匹配的五个命令；适用于 `--llms` 输出超出智能体上下文容量的情况                  |
+| [Skills](#skills)                                                               | 提供相同的信息，但预先安装到智能体的 skill 目录中；智能体仍需运行 CLI                                     |
+| [MCP](#mcp)                                                                     | 为通过工具调用而非 shell 的客户端提供工具，输入 schema 保持一致，并在 MCP 支持的情况下提供输出 schema     |
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]},…},"required":["target"]},"output":{…}}
+```
+
+`json()`、`jsonInput()` 和 `search()` 会在根帮助信息中添加“JSON output”、“JSON input”和“Find a command”这几个部分。如需说明你自己的约定 (例如退出码和环境变量) ，可以使用[文档章节](/zh-Hans/docs/guide/commands#documentation-sections)。
+
+## 试运行 [#dry-run]
+
+支持预览的命令会声明自己的 `dry-run` flag，并在请求[确认](#confirmation)之前返回预览结果 (如上文中的 `deploy`) ，因此试运行绝不会弹出确认提示。不支持该 flag 的命令会将 `--dry-run` 视为未知参数而直接拒绝，不会真的执行。
+
+```sh
+$ my-cli deploy prod --dry-run
+Would deploy latest to prod
+```
+
+## 确认 [#confirmation]
+
+在执行难以撤销的更改前先征求确认，又不会让智能体卡住。使用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 时，命令先调用 `.use(confirmation)`，再 await `ctx.confirm` 拿到确认函数，然后在更改前传入一条消息并 await 其结果，就像 `deploy` 对 `prod` 的处理那样。
+
+| 调用方                                       | 结果                                   |
+| -------------------------------------------- | -------------------------------------- |
+| `--yes`，或在 `--input` 中设置 `"yes": true` | 直接视为已确认                         |
+| 在终端前操作的用户                           | 弹出是/否提示；选择“否”则失败          |
+| 无 TTY，或设置了 `CI`                        | 失败并抛出 `ConfirmationRequiredError` |
+
+在可复用命令中，只有调用了 `.use(confirmation)` 的命令才接受 `--yes`。关于 `--yes` 的作用范围和 `CI` 检测，请参阅 [`confirmation()` 行为](/zh-Hans/docs/modules/extensions/confirmation#behavior)。
+
+```sh
+$ my-cli deploy prod < /dev/null
+Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
+$ my-cli deploy prod --yes
+Deploying latest to prod
+```
+
+## 后续步骤 [#next-steps]
+
+告诉智能体下一步该运行什么。借助 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps)：
+
+- 成功时，使用了 `.use(nextSteps)` 的命令会等待 `ctx.nextSteps`，并传入命令定义调用 `.add(command, input, description)`，就像上文的 `deploy` 那样。
+- 失败时，`nextSteps({ onError })` 会针对你用 `instanceof` 识别出的错误返回恢复命令。
+
+这些步骤会以可直接运行的命令行形式输出到 stderr：
+
+```sh
+$ my-cli deploy staging
+Deploying latest to staging
+Next steps:
+  Watch the rollout:
+    my-cli status staging
+```
+
+## 没有 TTY 时的交互式提示 [#prompts-without-a-tty]
+
+交互式提示会一直等待回答，而智能体无法给出回答。请确保每个交互式提示都能通过命令行作答，否则就直接失败：
+
+<include lang="ts">../../../examples/guide/agents.ts#prompts</include>
+
+- `--name` 会提供 `initial`，从而跳过交互式提示，但仍会执行校验。
+- 交互式提示的 `default` 只会向人类用户建议 `demo`。如果缺少 `--name` 且没有 TTY，交互式提示会以 [`NonInteractiveError`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 拒绝。
+- 即使没有 TTY，`--region` 的标志默认值也同样生效：
+
+```sh
+$ my-cli init < /dev/null
+Error: Prompts require an interactive terminal (TTY).
+$ my-cli init --name demo < /dev/null
+Created demo in us-east-1
+```
+
+Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没有 TTY 或处于 `CI` 环境时，交互式提示和 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 会直接失败。具体规则请参阅[非交互式环境](/zh-Hans/docs/modules/prompts#non-interactive-environments)。
+
+## MCP [#mcp]
+
+[`@crustjs/mcp`](/zh-Hans/docs/modules/mcp) 通过 `<cli> mcp` 将应用的命令作为 MCP 工具对外提供：
+
+- **Schema 与进度：** 每个工具都会复用命令的 `--input` schema、`.result()` schema 以及生成器事件 (作为进度通知) ；绑定了 `env` 的 flag 仍为可选，这样密钥就可以从服务器配置中获取。
+- **按命令控制：** 使用 [`mcp` 键](/zh-Hans/docs/modules/mcp#the-mcp-key)可以隐藏命令 (`mcp: false`) ，或附加 `readOnlyHint` 等工具注解；扩展命令默认不包含在内，除非已在 `include` 中列出。
+
+详情请参阅 [`@crustjs/mcp` 参考文档](/zh-Hans/docs/modules/mcp)。
+
+## Skills [#skills]
+
+[`crustjs/skills`](/zh-Hans/docs/modules/skills) 会在构建时根据你的命令生成智能体 skill (skill) ，并附带输出 schema，同时添加一个 `skills` 命令，用于将 skill 安装到各智能体的 skill 目录中。它的 flag 可以预先回答所有交互提示，因此智能体或安装脚本都能直接完成安装：`my-cli skills install --agent claude-code --skill my-cli --scope project`。如果这些链接由包管理器管理，可以改用 [`skillFiles()`](/zh-Hans/docs/modules/skills#ship-skill-files-only)，它只构建 skill，不添加命令。
+
+## `api` 命令 [#the-api-command]
+
+对于基于 HTTP API 的 CLI，[`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 会根据你的 OpenAPI 文档生成带输入和输出 schema 的类型化命令，并添加一个 `gh api` 风格的 `api` 命令，用于离线查看规范和发送原始请求；它还支持通过 `api preview <command>` 预览变更操作，而不会实际发送请求。注册 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`api` 会向 stdout 输出结构化 JSON，并在错误详情中附带 HTTP `status`。详见 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi)。
+
+## 身份验证 [#authentication]
+
+智能体和 CI 任务无法通过浏览器完成登录。使用 [`@crustjs/auth`](/zh-Hans/docs/modules/auth) 时，可在 `createAuth()` 中配置令牌环境变量 (例如 `env: "ACME_TOKEN"`) 以及可选的配置文件变量，让非交互式调用方无需提示即可完成身份验证；同时公开 `auth.status()`，方便智能体查看当前生效的凭据。请参阅[添加身份验证](/zh-Hans/docs/guide/login)。
+
+## 检查清单 [#checklist]
+
+- 为每个命令、参数和标志编写 `description`。
+- 返回结构化数据并声明 `.result()`，让结果带有类型、便于发现；若声明的是校验型 schema，结果还会经过校验。
+- 注册 [`json()`](/zh-Hans/docs/modules/extensions/json)、[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 和 [`schema()`](/zh-Hans/docs/modules/extensions/schema) (大型 CLI 还应注册 [`search()`](/zh-Hans/docs/modules/extensions/search)) 。
+- 让长时间运行的命令产出事件，并将 `signal` 传给异步任务，以便取消时能及时完成清理。
+- 为可预览的命令支持 `--dry-run`，并在预览之后用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 为破坏性操作加一道确认。
+- 编写能指导用户如何处理的错误消息，并通过 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 附上恢复命令。
+- 确保每个交互式提示都能通过标志 (`initial`) 给出答案。
+- 可按需添加 [MCP](#mcp)、[skills](#skills) 或 [`api` 命令](#the-api-command)；对不应由智能体在无人值守时运行的命令，设置 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key)；密钥应通过 `env` 绑定传递，而不是通过工具参数传递。

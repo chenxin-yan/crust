@@ -1,0 +1,94 @@
+---
+title: "TUI"
+---
+
+`@crustjs/tui` es un adaptador ligero e independiente del renderizador que controla el acceso a la terminal, crea un renderizador de OpenTUI y mantiene activa la acción de un comando hasta que se destruye el renderizador.
+
+<Callout type="warn" title="Solo para Bun">
+  `@crustjs/tui` requiere Bun 1.4 o posterior. A diferencia de las demás bibliotecas de Crust, no es
+  compatible con Node.js, ya que OpenTUI usa una biblioteca nativa de Zig a través de FFI.
+</Callout>
+
+## Instalación [#install]
+
+Puedes instalar los paquetes con cualquier gestor de paquetes, aunque la aplicación sigue necesitando ejecutarse en Bun. Instala el adaptador y el núcleo de OpenTUI:
+
+```npm
+npm install @crustjs/tui @opentui/core
+```
+
+Después, añade un renderizador de framework. [Núcleo](#core) no necesita ninguno de los dos.
+
+```npm title="Solid"
+npm install @opentui/solid solid-js
+```
+
+```npm title="React"
+npm install @opentui/react react
+```
+
+## `runTui(mount, config?)` [#runtuimount-config]
+
+`mount` recibe el renderizador de OpenTUI y puede ser asíncrono; `config` es el `CliRendererConfig` de OpenTUI más `signal`. Consulta los [ejemplos](#solid) más abajo y la [declaración](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
+
+`runTui()` requiere que tanto la stdin como la stdout configuradas (o las del proceso) sean TTY. Un ámbito de terminal con `interactive: false`, lo que incluye `--json` y `run()` programático, también impide el montaje incluso con streams TTY. En cualquiera de los dos casos, lanza `NonInteractiveError` (exportado desde `@crustjs/tui`) antes de crear un renderizador. Puedes detectarlo con `error instanceof NonInteractiveError`, `error.name === "NonInteractiveError"` o `error.code === "NON_INTERACTIVE"` (que es lo que imprimen [`--json`](/es/docs/modules/extensions/json#behavior) y MCP).
+
+De forma predeterminada, el renderizador usa `screenMode: "alternate-screen"`, `consoleMode: "disabled"` y `exitOnCtrlC: true`; los valores que indiques explícitamente en la configuración tienen prioridad. Llama a `renderer.destroy()` para salir (mediante `useRenderer()` en Solid/React): `runTui()` se resuelve una vez destruido el renderizador y restaurada la terminal, así que el comando puede escribir en stdout justo después. Los errores al montar o en el stream de salida destruyen el renderizador y rechazan la promesa.
+
+Con el valor predeterminado `exitOnCtrlC: true`, Ctrl+C destruye el renderizador y rechaza con un `AbortError` (que `execute()` de Crust asigna al código de salida 130). Establece `exitOnCtrlC: false` para gestionar la cancelación por tu cuenta.
+
+Pasa el `signal` de la acción para que una cancelación externa (como `SIGTERM`) destruya el renderizador, restaure la terminal y rechace con `signal.reason`:
+
+```ts
+new Crust("app").action(({ signal }) => runTui(mount, { signal }));
+```
+
+### Solid [#solid]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { render } from "@opentui/solid";
+
+new Crust("app").action(() => runTui((r) => render(() => <App />, r)));
+```
+
+### React [#react]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { createRoot } from "@opentui/react";
+
+new Crust("app").action(() => runTui((r) => createRoot(r).render(<App />)));
+```
+
+### Núcleo [#core]
+
+```ts
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { TextRenderable } from "@opentui/core";
+
+new Crust("app").action(() =>
+  runTui((r) => {
+    r.root.add(new TextRenderable(r, { content: "Hello" }));
+  }),
+);
+```
+
+## Compilación [#compiling]
+
+```json title="package.json"
+{
+  "bin": { "app": "src/cli.tsx" },
+  "crust": {
+    "artifact": "binary",
+    "bunPlugins": ["@opentui/solid/bun-plugin"]
+  }
+}
+```
+
+La entrada es el valor de [`bin`](/es/docs/modules/crust#commands-and-entries-bin). Solid necesita la transformación JSX de OpenTUI en tiempo de compilación, así que añade `@opentui/solid/bun-plugin` a [`crust.bunPlugins`](/es/docs/guide/build-and-distribution#add-bun-bundler-plugins); la precarga de `bunfig.toml` cubre `bun run` y la validación de la compilación, pero no la compilación en sí. Las apps de React y núcleo se compilan con un simple `crust build`.
+
+En Linux, para compilar se necesitan los paquetes nativos de OpenTUI tanto para glibc como para musl (`bun install --libc "*"`). Para la compilación cruzada, hay que tener instalado el paquete nativo de OpenTUI de cada plataforma (`bun install --os "*" --cpu "*" --libc "*"`).

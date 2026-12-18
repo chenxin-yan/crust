@@ -1,6 +1,12 @@
-import { Crust, defineCommand } from "@crustjs/core";
+import type { JsonObject } from "@crustjs/utils/json";
+import { snapshot as snapshotApp, Crust, defineCommand } from "crustjs";
+import type { CommandSnapshot } from "crustjs";
+import { completion } from "crustjs/completion";
+import { confirmation, help, json, jsonInput, schema } from "crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
+import { defined } from "../tests/helpers.ts";
+import { mcp } from "./extension.ts";
 import { toolsFromSnapshot } from "./tools.ts";
 
 const noop = () => {};
@@ -9,9 +15,30 @@ const passthrough = {
 	"~standard": { version: 1 as const, vendor: "test", validate: (value: unknown) => ({ value }) },
 };
 
+/** Standard Schema whose output converts to `jsonSchema`. */
+function jsonSchemaOutput(jsonSchema: JsonObject) {
+	return {
+		"~standard": {
+			...passthrough["~standard"],
+			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
+		},
+	};
+}
+
+const metadataOnly = (command: CommandSnapshot): CommandSnapshot =>
+	new Proxy(command, {
+		get(target, key) {
+			if (key !== "meta") {
+				throw new Error(`read ${String(key)} of ${target.meta.name}`);
+			}
+			return target.meta;
+		},
+	});
+
 describe("toolsFromSnapshot", () => {
-	it("names tools by canonical path, skipping hidden, actionless, excluded, and mcp commands", async () => {
+	it("names tools by canonical path, skipping hidden, actionless, and mcp: false commands", async () => {
 		const app = new Crust("fixture", { description: "Fixture app" })
+			.extend(mcp())
 			.add(
 				defineCommand("deploy", { description: "Deploy", aliases: ["d"] }, (c) => c.action(noop)),
 			)
@@ -20,7 +47,7 @@ describe("toolsFromSnapshot", () => {
 					c
 						.add(defineCommand("leaf", (sub) => sub.action(noop)))
 						.add(
-							defineCommand("dangerous", (sub) =>
+							defineCommand("dangerous", { mcp: false }, (sub) =>
 								sub.action(noop).add(defineCommand("nested", (n) => n.action(noop))),
 							),
 						),
@@ -30,9 +57,8 @@ describe("toolsFromSnapshot", () => {
 				defineCommand("secret", { hidden: true }, (c) =>
 					c.action(noop).add(defineCommand("child", (sub) => sub.action(noop))),
 				),
-			)
-			.add(defineCommand("mcp", (c) => c.action(noop)));
-		const tools = toolsFromSnapshot(await app.snapshot(), { exclude: [["group", "dangerous"]] });
+			);
+		const tools = toolsFromSnapshot(await snapshotApp(app));
 		expect(tools.map((tool) => [tool.name, tool.path])).toEqual([
 			["deploy", ["deploy"]],
 			["group_leaf", ["group", "leaf"]],
@@ -40,165 +66,144 @@ describe("toolsFromSnapshot", () => {
 		expect(tools[0]?.description).toBe("Deploy");
 	});
 
+	it("ends a deprecated command's description with its marker", async () => {
+		const app = new Crust("cli").add(
+			defineCommand("deploy", { description: "Deploy", deprecated: "Use ship." }, (c) =>
+				c.action(noop),
+			),
+		);
+		const [tool] = toolsFromSnapshot(await snapshotApp(app));
+		expect(tool?.description).toBe("Deploy [deprecated: Use ship.]");
+	});
+
+	it("passes a command's mcp hints through as the tool's annotations", async () => {
+		const app = new Crust("cli")
+			.extend(mcp())
+			.add(defineCommand("status", { mcp: { readOnlyHint: true } }, (c) => c.action(noop)))
+			.add(
+				defineCommand(
+					"reset",
+					{ mcp: { title: "Reset", destructiveHint: true, idempotentHint: true } },
+					(c) => c.action(noop),
+				),
+			)
+			.add(defineCommand("plain", (c) => c.action(noop)));
+		const tools = toolsFromSnapshot(await snapshotApp(app));
+		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([
+			["status", { readOnlyHint: true }],
+			["reset", { title: "Reset", destructiveHint: true, idempotentHint: true }],
+			["plain", undefined],
+		]);
+		expect(tools[2]).not.toHaveProperty("annotations");
+	});
+
+	it("rejects include paths that are not canonical command paths, listing each", async () => {
+		const app = new Crust("cli")
+			.add(defineCommand("deploy", { aliases: ["d"] }, (c) => c.action(noop)))
+			.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)));
+		const snapshot = await snapshotApp(app);
+		expect(() => toolsFromSnapshot(snapshot, { include: [["dpeloy"], ["d"], ["deploy"]] })).toThrow(
+			'Unknown MCP include paths "dpeloy", "d"; include takes canonical command paths',
+		);
+		// [""] is not the root path [].
+		expect(() => toolsFromSnapshot(snapshot, { include: [[""]] })).toThrow(
+			"Unknown MCP include paths",
+		);
+		// A hidden command is still a real command.
+		expect(toolsFromSnapshot(snapshot, { include: [["secret"]] }).map((tool) => tool.name)).toEqual(
+			["deploy"],
+		);
+	});
+
+	it("reads only the metadata of a hidden or mcp: false command", async () => {
+		const snapshot = await snapshotApp(
+			new Crust("cli")
+				.extend(mcp())
+				.add(defineCommand("deploy", (c) => c.action(noop)))
+				.add(defineCommand("secret", { hidden: true }, (c) => c.action(noop)))
+				.add(defineCommand("local", { mcp: false }, (c) => c.action(noop))),
+		);
+		const { secret, local, ...rest } = snapshot.subCommands;
+		const guarded = {
+			...snapshot,
+			subCommands: {
+				...rest,
+				secret: metadataOnly(defined(secret, "the secret command")),
+				local: metadataOnly(defined(local, "the local command")),
+			},
+		};
+		expect(toolsFromSnapshot(guarded).map((tool) => tool.name)).toEqual(["deploy"]);
+		expect(toolsFromSnapshot(guarded, { include: [["deploy"]] })).toHaveLength(1);
+		expect(() => toolsFromSnapshot(guarded, { include: [["deploy", "x"], ["nope"]] })).toThrow(
+			'Unknown MCP include paths "deploy x", "nope"',
+		);
+	});
+
+	it("serves Extension commands only when included, and never Extension flags", async () => {
+		const app = new Crust("cli", { description: "CLI", version: "1.0.0" })
+			.extend(help(), jsonInput(), json(), completion(), schema())
+			.extend(mcp())
+			.add(defineCommand("work", (c) => c.flags({ fast: { type: "boolean" } }).action(noop)));
+		const snapshot = await snapshotApp(app);
+		const tools = toolsFromSnapshot(snapshot);
+		expect(tools.map((tool) => tool.name)).toEqual(["work"]);
+		expect(Object.keys(defined(tools[0], "the work tool").inputSchema.properties)).toEqual([
+			"fast",
+		]);
+		expect(
+			toolsFromSnapshot(snapshot, { include: [["schema"], ["mcp"], ["mcp", "config"]] }).map(
+				(tool) => tool.name,
+			),
+		).toEqual(["work", "schema"]);
+		expect(() => toolsFromSnapshot(snapshot, { include: [["skills"]] })).toThrow(
+			'Unknown MCP include paths "skills"; include takes canonical command paths',
+		);
+	});
+
 	it("exposes the root under its own name only when it has an action", async () => {
 		const actionless = new Crust("cli").add(defineCommand("run", (c) => c.action(noop)));
-		expect(toolsFromSnapshot(await actionless.snapshot()).map((t) => t.name)).toEqual(["run"]);
+		expect(toolsFromSnapshot(await snapshotApp(actionless)).map((t) => t.name)).toEqual(["run"]);
 
 		const rooted = new Crust("cli").action(noop);
-		const [root] = toolsFromSnapshot(await rooted.snapshot());
+		const [root] = toolsFromSnapshot(await snapshotApp(rooted));
 		expect(root).toMatchObject({ name: "cli", path: [] });
 	});
 
-	it("maps snapshot definitions onto JSON Schema", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("send", (c) =>
-				c
-					.args(
-						{ name: "target", type: "string", required: true, description: "Where" },
-						{ name: "level", type: "string", choices: ["low", "high"], default: "low" },
-						{ name: "files", type: "path", variadic: true },
-					)
-					.flags(
-						{ name: "count", type: "number", required: true, default: 1 },
-						{ name: "dry-run", type: "boolean" },
-						{ name: "origin", type: "url", multiple: true },
-						{ name: "payload", type: "json", description: "Any JSON" },
-						{ name: "port", type: "string", parse: Number },
-						{ name: "mode", type: "string", schema: passthrough },
-					)
-					.action(noop),
-			),
-		);
-		const [tool] = toolsFromSnapshot(await app.snapshot());
-		expect(tool?.inputSchema).toEqual({
-			type: "object",
-			properties: {
-				target: { type: "string", description: "Where" },
-				level: { type: "string", enum: ["low", "high"], default: "low" },
-				files: { type: "array", items: { type: "string" } },
-				count: { type: "number", default: 1 },
-				"dry-run": { type: "boolean" },
-				origin: { type: "array", items: { type: "string", format: "uri" } },
-				payload: { description: "Any JSON" },
-				port: { type: "string" },
-				mode: { type: "string" },
-				raw: {
-					type: "array",
-					items: { type: "string" },
-					description: "Passthrough values, as if written after `--`",
-				},
-			},
-			required: ["target"],
-		});
-		expect(tool?.urlFields).toEqual(["origin"]);
-		expect(tool?.argNames).toEqual(["target", "level", "files"]);
-	});
+	it("reads the root's mcp key as any command's", async () => {
+		const hinted = new Crust("cli", { mcp: { readOnlyHint: true } }).extend(mcp()).action(noop);
+		const [root] = toolsFromSnapshot(await snapshotApp(hinted));
+		expect(root).toMatchObject({ name: "cli", annotations: { readOnlyHint: true } });
 
-	it("omits unserializable defaults and detaches serializable defaults for discovery", async () => {
-		const cycle = { self: {} };
-		cycle.self = cycle;
-		const throwing = {
-			get value() {
-				throw new Error("default getter");
-			},
-		};
-		const ordinary = { value: 1 };
-		const app = new Crust("cli")
-			.flags(
-				{ name: "cycle", type: "json", default: cycle },
-				{ name: "bigint", type: "json", default: 1n, required: true },
-				{ name: "throwing", type: "json", default: throwing },
-				{ name: "ordinary", type: "json", default: ordinary },
-				{ name: "url", type: "url", default: new URL("https://example.com/") },
-			)
-			.action(noop);
-		const tools = toolsFromSnapshot(await app.snapshot());
-		const properties = tools[0]!.inputSchema.properties;
-		for (const name of ["cycle", "bigint", "throwing"]) {
-			expect(properties[name]).not.toHaveProperty("default");
-		}
-		expect(tools[0]!.inputSchema.required).toBeUndefined();
-		expect(properties.ordinary?.default).toEqual(ordinary);
-		expect(properties.ordinary?.default).not.toBe(ordinary);
-		expect(properties.url?.default).toBe("https://example.com/");
-		expect(() => JSON.stringify(tools)).not.toThrow();
-	});
-
-	it("omits defaults containing non-finite numbers, which JSON would publish as null", async () => {
-		const app = new Crust("cli")
-			.flags(
-				{ name: "limit", type: "number", default: Infinity },
-				{ name: "bounds", type: "number", multiple: true, default: [0, -Infinity] },
-				{ name: "config", type: "json", default: { ratio: Number.NaN } },
-			)
-			.action(noop);
-		const properties = toolsFromSnapshot(await app.snapshot())[0]!.inputSchema.properties;
-		for (const name of ["limit", "bounds", "config"]) {
-			expect(properties[name]).not.toHaveProperty("default");
-		}
-	});
-
-	it("maps schema and custom-parse definitions by token type; only declared required is required", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("check", (c) =>
-				c
-					.args({ name: "id", schema: passthrough })
-					.flags(
-						{ name: "mode", type: "string", schema: passthrough },
-						{ name: "on", type: "boolean", schema: passthrough },
-						{ name: "port", type: "string", parse: Number },
-						{ name: "level", type: "string", parse: Number, required: true },
-					)
-					.action(noop),
-			),
-		);
-		const [tool] = toolsFromSnapshot(await app.snapshot());
-		expect(tool?.inputSchema.properties).toMatchObject({
-			id: { type: "string" },
-			mode: { type: "string" },
-			on: { type: "boolean" },
-			port: { type: "string" },
-			level: { type: "string" },
-		});
-		// Schema-owned requiredness is invisible; a custom parser's `required` is declared and kept.
-		expect(tool?.inputSchema.required).toEqual(["level"]);
-	});
-
-	it("accepts prototype-named definitions as own properties", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("probe", (c) =>
-				c
-					.args({ name: "__proto__", type: "string" })
-					.flags(
-						{ name: "constructor", type: "string" },
-						{ name: "hasOwnProperty", type: "boolean" },
-					)
-					.action(noop),
-			),
-		);
-		const [tool] = toolsFromSnapshot(await app.snapshot());
-		const properties = tool!.inputSchema.properties;
-		expect(Object.hasOwn(properties, "__proto__")).toBe(true);
-		expect(Object.getPrototypeOf(properties)).toBeNull();
-		expect(properties["constructor"]).toEqual({ type: "string" });
-		expect(properties["hasOwnProperty"]).toEqual({ type: "boolean" });
-		expect(tool!.argNames).toEqual(["__proto__"]);
+		// As on any command, `false` covers everything under it.
+		const excluded = new Crust("cli", { mcp: false })
+			.extend(mcp())
+			.action(noop)
+			.add(defineCommand("run", (c) => c.action(noop)));
+		expect(toolsFromSnapshot(await snapshotApp(excluded))).toEqual([]);
 	});
 
 	it("rejects tool-name collisions after filtering, naming both paths", async () => {
 		const colliding = new Crust("cli")
 			.add(defineCommand("a_b", (c) => c.action(noop)))
 			.add(defineCommand("a", (c) => c.add(defineCommand("b", (sub) => sub.action(noop)))));
-		const collidingSnapshot = await colliding.snapshot();
+		const collidingSnapshot = await snapshotApp(colliding);
 		expect(() => toolsFromSnapshot(collidingSnapshot)).toThrow(
 			'Commands "a_b" and "a b" both become MCP tool "a_b"',
 		);
-		expect(toolsFromSnapshot(collidingSnapshot, { exclude: [["a"]] })).toHaveLength(1);
+		const kept = new Crust("cli")
+			.extend(mcp())
+			.add(defineCommand("a_b", (c) => c.action(noop)))
+			.add(
+				defineCommand("a", { mcp: false }, (c) =>
+					c.add(defineCommand("b", (sub) => sub.action(noop))),
+				),
+			);
+		expect(toolsFromSnapshot(await snapshotApp(kept))).toHaveLength(1);
 
 		const rootClash = new Crust("cli")
 			.action(noop)
 			.add(defineCommand("cli", (c) => c.action(noop)));
-		const rootClashSnapshot = await rootClash.snapshot();
+		const rootClashSnapshot = await snapshotApp(rootClash);
 		expect(() => toolsFromSnapshot(rootClashSnapshot)).toThrow(
 			'Commands "<root>" and "cli" both become MCP tool "cli"',
 		);
@@ -206,29 +211,103 @@ describe("toolsFromSnapshot", () => {
 
 	it("rejects names outside the MCP tool-name character set", async () => {
 		const app = new Crust("cli").add(defineCommand("do:it", (c) => c.action(noop)));
-		const appSnapshot = await app.snapshot();
+		const appSnapshot = await snapshotApp(app);
 		expect(() => toolsFromSnapshot(appSnapshot)).toThrow(
 			'Command "do:it" would become MCP tool "do:it"',
 		);
 	});
 
-	it("rejects an arg and flag sharing a name, or a definition named raw", async () => {
+	it("lists confirmation()'s yes input only on tools whose command uses confirmation", async () => {
+		const app = new Crust("fixture")
+			.extend(confirmation())
+			.add(defineCommand("drop", (c) => c.use(confirmation).action(noop)))
+			.add(defineCommand("list", (c) => c.action(noop)));
+		const properties = Object.fromEntries(
+			toolsFromSnapshot(await snapshotApp(app)).map(({ name, inputSchema }) => [
+				name,
+				Object.keys(inputSchema.properties),
+			]),
+		);
+		expect(properties).toEqual({ drop: ["yes"], list: [] });
+	});
+
+	it("advertises output schemas in the shape structuredContent takes", async () => {
+		const DIALECT = "https://json-schema.org/draft/2020-12/schema";
+		const node = { type: "object", properties: { name: { type: "string" } } };
+		const app = new Crust("cli")
+			.command("user", (c) =>
+				c.result(jsonSchemaOutput({ $schema: DIALECT, ...node })).action(() => ({})),
+			)
+			.command("count", (c) =>
+				c.result(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 1),
+			)
+			.command("tree", (c) =>
+				c
+					.result(
+						jsonSchemaOutput({
+							type: "array",
+							items: { $ref: "#/$defs/Node" },
+							$defs: { Node: node },
+						}),
+					)
+					.action(() => []),
+			)
+			.command("maybe", (c) =>
+				c.result(jsonSchemaOutput({ anyOf: [node, { type: "null" }] })).action(() => null),
+			)
+			.command("loop", (c) =>
+				c.result(jsonSchemaOutput({ type: "array", items: { $ref: "#" } })).action(() => []),
+			)
+			.command("pointer", (c) =>
+				c
+					.result(
+						jsonSchemaOutput({
+							type: "array",
+							prefixItems: [{ type: "string" }],
+							items: { $ref: "#/prefixItems/0" },
+						}),
+					)
+					.action(() => []),
+			)
+			.command("plain", (c) => c.result(passthrough).action(() => 1));
+		const outputs = Object.fromEntries(
+			toolsFromSnapshot(await snapshotApp(app)).map((tool) => [tool.name, tool.outputSchema]),
+		);
+		expect(outputs).toEqual({
+			user: { $schema: DIALECT, ...node },
+			count: {
+				$schema: DIALECT,
+				type: "object",
+				properties: { result: { type: "number" } },
+				required: ["result"],
+			},
+			tree: {
+				type: "object",
+				properties: { result: { type: "array", items: { $ref: "#/$defs/Node" } } },
+				required: ["result"],
+				$defs: { Node: node },
+			},
+			// Results may be objects or not, so structuredContent may or may not be wrapped.
+			maybe: undefined,
+			// `#` and `#/prefixItems/0` would resolve against the wrapper.
+			loop: undefined,
+			pointer: undefined,
+			plain: undefined,
+		});
+	});
+
+	it("rejects a command whose flat input would declare a name twice", async () => {
 		const shared = new Crust("cli").add(
 			defineCommand("x", (c) =>
 				c
 					.args({ name: "name", type: "string" })
-					.flags({ name: "name", type: "string" })
+					.flags({ name: { type: "string" } })
 					.action(noop),
 			),
 		);
-		const sharedSnapshot = await shared.snapshot();
+		const sharedSnapshot = await snapshotApp(shared);
 		expect(() => toolsFromSnapshot(sharedSnapshot)).toThrow(
 			'Command "x" declares "name" more than once',
 		);
-		const raw = new Crust("cli").add(
-			defineCommand("y", (c) => c.flags({ name: "raw", type: "string" }).action(noop)),
-		);
-		const rawSnapshot = await raw.snapshot();
-		expect(() => toolsFromSnapshot(rawSnapshot)).toThrow('declares "raw" more than once');
 	});
 });

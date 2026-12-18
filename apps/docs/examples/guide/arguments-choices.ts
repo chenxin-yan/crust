@@ -1,4 +1,4 @@
-import { Crust } from "@crustjs/core";
+import { execute, Crust } from "crustjs";
 
 const run = new Crust("run")
 	// [!code highlight]
@@ -9,4 +9,4 @@ const run = new Crust("run")
 		stdout(`runtime: ${runtime}`);
 	});
 
-await run.execute();
+await execute(run);

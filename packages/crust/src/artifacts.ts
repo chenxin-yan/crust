@@ -3,13 +3,15 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	readFileSync,
 	readdirSync,
 	realpathSync,
 	statSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { isWithin } from "@crustjs/utils/path";
+import { isSameEntry, isWithin, walkPath } from "@crustjs/utils/path";
+import type { PathEntry } from "@crustjs/utils/path";
 
 /**
  * `crust.include` directories normalized to cwd-relative POSIX names. They are
@@ -17,12 +19,32 @@ import { isWithin } from "@crustjs/utils/path";
  */
 export function collectIncludeDirs(
 	cwd: string,
-	stageDir: string,
-	include: readonly string[],
-	artifactNames: readonly string[],
-): string[] {
+	outputDirs: ReadonlyArray<string>,
+	include: ReadonlyArray<string>,
+	artifactNames: ReadonlyArray<string>,
+): Array<string> {
+	if (include.length === 0) {
+		return [];
+	}
+	const realCwd = realpathSync(cwd);
+	// A link to `.crust.lock` before its stage exists would copy the stage into itself.
+	const protectedDirs = outputDirs.flatMap((outputDir) => {
+		const dirs: Array<string> = [];
+		for (
+			let path = outputDir;
+			path !== cwd && path !== realCwd && (isWithin(cwd, path) || isWithin(realCwd, path));
+			path = dirname(path)
+		) {
+			dirs.push(path);
+		}
+		return dirs;
+	});
+	const protectedEntries = protectedDirs.flatMap((outputDir) => {
+		const id = walkPath(outputDir, false).reached;
+		return id === undefined ? [] : [{ outputDir, id }];
+	});
 	const names = [...artifactNames];
-	const includeDirs: string[] = [];
+	const includeDirs: Array<string> = [];
 	for (const entry of include) {
 		const dir = resolve(cwd, entry);
 		const name = relative(cwd, dir);
@@ -39,11 +61,14 @@ export function collectIncludeDirs(
 		// The lexical check above passes a symlink to anywhere, and the staged copy
 		// dereferences every symlink it meets, so the directory and everything
 		// reachable inside it must really live inside the project too.
-		assertResolvesInsideProject(cwd, entry, dir);
-		// The build wipes stageDir first, and copying a directory into itself fails midway.
-		if (isWithin(stageDir, dir) || isWithin(dir, stageDir)) {
+		assertResolvesInsideProject(cwd, entry, dir, realCwd, protectedEntries);
+		// The build replaces its output, and copying a directory into itself fails midway.
+		const output = outputDirs.find(
+			(outputDir) => isWithin(outputDir, dir) || isWithin(dir, outputDir),
+		);
+		if (output !== undefined) {
 			throw new Error(
-				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${stageDir}, which crust build replaces.`,
+				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces.`,
 			);
 		}
 		// Staged names are compared case-folded: on a case-insensitive destination
@@ -74,35 +99,93 @@ export function collectIncludeDirs(
 }
 
 /**
- * Walks `dir` the way the dereferencing copy will (through symlinked
- * directories) and rejects any path whose real location leaves the project.
+ * Names a template ships on purpose that `npm pack`/`npm publish` drop from
+ * every directory of a package whatever its `files` says, in any letter case.
+ * A dropped `.gitignore` or `.npmignore` also acts as ignore rules for its own
+ * directory. The rest of npm's ignore list (`.DS_Store`, `*.orig`, …) is junk
+ * nobody means to publish, so it stays silently dropped.
  */
-function assertResolvesInsideProject(cwd: string, entry: string, dir: string): void {
-	const realCwd = realpathSync(cwd);
+const NPM_DROPPED_NAME = /^\.(?:gitignore|npmignore|npmrc)$/i;
+
+/**
+ * Walks `dir` the way the dereferencing copy will (through symlinked
+ * directories) and rejects any path whose real location leaves the project
+ * or that resolves through one of `protectedEntries`, and any
+ * {@link NPM_DROPPED_NAME} name.
+ */
+function assertResolvesInsideProject(
+	cwd: string,
+	entry: string,
+	dir: string,
+	realCwd: string,
+	protectedEntries: ReadonlyArray<{ outputDir: string; id: PathEntry }>,
+): void {
 	const seen = new Set<string>();
-	const walk = (path: string): void => {
-		const real = realpathSync(path);
+	const npmDropped: Array<string> = [];
+	// `parentReal` is the real path of the directory holding `path`, undefined for the root.
+	const walk = (path: string, parentReal: string | undefined): void => {
+		const stat = lstatSync(path, { bigint: true });
+		// Below a checked parent, an entry that is not a link stays inside the project and leads
+		// into a protected directory only by being one, so only the root and links pay for
+		// resolving their whole path.
+		const fromRoot = parentReal === undefined || stat.isSymbolicLink();
+		const real = fromRoot ? realpathSync(path) : join(parentReal, basename(path));
 		if (!isWithin(realCwd, real)) {
 			throw new Error(
 				`package.json crust.include entry ${JSON.stringify(entry)} resolves outside the project root: ${relative(cwd, path)} -> ${real}`,
 			);
 		}
+		const reached = fromRoot
+			? walkPath(path, true).visited
+			: [
+					{
+						dev: stat.dev,
+						ino: stat.ino,
+						// Without a file ID the path names the entry, spelled as the walk spells it.
+						path: stat.ino === 0n ? realpathSync.native(path) : real,
+					},
+				];
+		const output = protectedEntries.find(({ id }) =>
+			reached.some((visited) => isSameEntry(visited, id)),
+		)?.outputDir;
+		if (output !== undefined) {
+			throw new Error(
+				`package.json crust.include entry ${JSON.stringify(entry)} overlaps the build output directory ${output}, which crust build replaces: ${relative(cwd, path)} -> ${real}`,
+			);
+		}
+		if (NPM_DROPPED_NAME.test(basename(path))) {
+			npmDropped.push(relative(cwd, path));
+		}
 		// A symlink back to an ancestor would otherwise recurse forever.
-		if (seen.has(real) || !statSync(path).isDirectory()) return;
+		if (seen.has(real) || !(stat.isSymbolicLink() ? statSync(path) : stat).isDirectory()) {
+			return;
+		}
 		seen.add(real);
-		for (const child of readdirSync(path)) walk(join(path, child));
+		for (const child of readdirSync(path)) {
+			walk(join(path, child), real);
+		}
 	};
-	walk(dir);
+	walk(dir, undefined);
+	if (npmDropped.length > 0) {
+		const listed = npmDropped
+			.toSorted()
+			.map((path) => `\n  ${path}`)
+			.join("");
+		throw new Error(
+			`package.json crust.include entry ${JSON.stringify(entry)} contains files npm leaves out of published packages:${listed}\n  Rename each (e.g. .gitignore -> _gitignore) and restore the name when your CLI copies it; scaffold() from @crustjs/create turns a leading _ on a file name into a dot.`,
+		);
+	}
 }
 
 export type ArtifactOwner = { command: string; directory: boolean; path: string };
 
 /**
  * Copies one entry's Extension build hook output into the shared artifact
- * directory. Identically spelled directories merge; case-only directory aliases
- * and a file or file/directory mismatch at a path
- * another entry already produced is an error, so no entry's hooks can replace
- * another's output. `owners` tracks case-folded POSIX-relative paths across
+ * directory. Identically spelled directories merge, and so does a file another
+ * entry already wrote at the same path with the same bytes (one API's data shared
+ * by several bins); case-only aliases, a file with other bytes and a file/directory
+ * mismatch at a path another entry already produced are an error, so no entry's
+ * hooks can replace another's output. `owners` tracks case-folded POSIX-relative paths across
  * entries, including directories so file/ancestor conflicts are portable.
  */
 export function mergeEntryArtifacts(
@@ -125,6 +208,14 @@ export function mergeEntryArtifacts(
 			const owner = owners.get(key);
 			const existing = lstatSync(destination, { throwIfNoEntry: false });
 			if (
+				dirent.isFile() &&
+				owner?.path === relativePath &&
+				existing?.isFile() === true &&
+				readFileSync(source).equals(readFileSync(destination))
+			) {
+				continue;
+			}
+			if (
 				(owner && !(dirent.isDirectory() && owner.directory && owner.path === relativePath)) ||
 				(existing && !(dirent.isDirectory() && existing.isDirectory()))
 			) {
@@ -132,7 +223,9 @@ export function mergeEntryArtifacts(
 					`Build artifact "${relativePath}" is written by both bin ${JSON.stringify(owner?.command ?? "an earlier bin")} and ${JSON.stringify(command)}.\n  Extension build hooks of different commands must write distinct paths under ${artifactDir}.`,
 				);
 			}
-			if (!owner) owners.set(key, { command, directory: dirent.isDirectory(), path: relativePath });
+			if (!owner) {
+				owners.set(key, { command, directory: dirent.isDirectory(), path: relativePath });
+			}
 			if (dirent.isDirectory()) {
 				mkdirSync(destination, { recursive: true });
 				merge(relativePath);
@@ -143,7 +236,9 @@ export function mergeEntryArtifacts(
 		}
 	};
 	const root = lstatSync(entryOutDir, { throwIfNoEntry: false });
-	if (root === undefined) return;
+	if (root === undefined) {
+		return;
+	}
 	if (!root.isDirectory()) {
 		throw new Error(
 			`Build artifact directory for bin ${JSON.stringify(command)} must be a directory, not a symlink or other file type: ${entryOutDir}`,
@@ -152,7 +247,7 @@ export function mergeEntryArtifacts(
 	merge("");
 }
 
-type CollectedArtifacts = { names: string[]; manPages: string[] };
+type CollectedArtifacts = { names: Array<string>; manPages: Array<string> };
 
 export function collectArtifacts(artifactOutDir: string | undefined): CollectedArtifacts {
 	if (!artifactOutDir || !existsSync(artifactOutDir)) {
@@ -164,7 +259,7 @@ export function collectArtifacts(artifactOutDir: string | undefined): CollectedA
 	const names = readdirSync(artifactOutDir, { withFileTypes: true })
 		.filter((entry) => entry.isDirectory())
 		.map((entry) => entry.name)
-		.sort();
+		.toSorted();
 	// Staged packages generate their own bin/ (resolver + platform binaries); a
 	// hook artifact named bin (in any case, for case-insensitive destinations)
 	// would merge into it and could overwrite them.
@@ -178,7 +273,7 @@ export function collectArtifacts(artifactOutDir: string | undefined): CollectedA
 		? readdirSync(join(artifactOutDir, "man"), { withFileTypes: true })
 				.filter((entry) => entry.isFile())
 				.map((entry) => entry.name)
-				.sort()
+				.toSorted()
 		: [];
 
 	return { names, manPages };

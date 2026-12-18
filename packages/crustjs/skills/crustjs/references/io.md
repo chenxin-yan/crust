@@ -1,0 +1,16 @@
+# Separate data from presentation
+
+## Pick the stdout contract
+
+Use `stdout()` in `.action()` to write directly, and `.print()` after the action to present returned data when no renderer takes over. Bare results never print. Return text from the printer for a line, or use its `stdout.write(chunk)` for exact framing. Send live diagnostics with the action's `stderr()`. Direct process and console writes bypass invocation capture.
+
+- For machine output install `json()` from `crustjs/extensions`. Under `--json`, the renderer skips the printer and moves action and Context stdout writes to stderr. Return JSON data, converting dates to strings and avoiding class instances, cycles and non-finite numbers. An ordinary `undefined` result prints no JSON.
+- Piping alone never selects JSON. In `.print((rows, { stdout }) => …)`, check `stdout.isTTY` to choose a table for terminals and TSV for pipes. Declare `@crustjs/format` directly for table layout and `@crustjs/style` for appearance if used. Bind styles to the actual writer.
+- Add `.result(schema)` before the action when its result needs a checked contract. The printer and programmatic caller receive the transformed value; rejection is an `OUTPUT` failure. Use `.result(declareResult<T>())` for compile-time checking only.
+- For incremental data, use an async generator action. `execute()` streams without retaining events. `run()` and `runCommand()` capture them, so use them for bounded calls. `postRun` receives no event history. Yield events and return the final result. Under `--json` read newline-delimited event records and a final result or in-stream error. A failure before the action starts goes to stderr instead. Cancellation can end a stream without a final record.
+
+## Respect the input and exit boundaries
+
+Check `stdin.isTTY` before waiting for piped data. Use `await stdin.text()` for bounded input or iterate `stdin.stream()` for chunks. Give stdin one consumer: `--input -` already reads it. Forward `signal` to pending work and let cancellation unwind cleanup.
+
+Throw an actionable error for failure; don't also print it. Add a stable `code` for machine consumers. For a successful computation with a nonzero status (for example, differences found), use the action's `exitCode(n)` and return the result. Action and result decision codes must be integers from 0 to 255; thrown errors can override the failure status with 1 to 255. `execute()` owns process status. Check text, pipe and JSON modes separately, including a failed invocation with clean stdout.

@@ -1,6 +1,6 @@
 # @crustjs/prompts
 
-Interactive input, password, confirm, select, and filter prompts for the terminal
+Interactive terminal prompts — input, password, confirm, select, multiselect, filter, multifilter, and editor
 
 ## Install
 

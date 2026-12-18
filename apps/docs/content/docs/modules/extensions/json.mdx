@@ -1,0 +1,101 @@
+---
+title: JSON
+description: Print a command's result as machine-readable JSON.
+---
+
+## Usage
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../../examples/modules/extensions/json.ts
+</include>
+
+```sh
+$ my-cli deploy api --json
+Deploying...                      # stderr
+{"id":"dep_42","service":"api"}   # stdout
+```
+
+`json()` adds a global boolean `--json` flag. Without it, `my-cli deploy` asks for the service on an interactive terminal. Questions must wait until after renderer selection: [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is false during `setup` even without the flag.
+
+`json()` also adds a "JSON output" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
+
+## Behavior
+
+With `--json`, Crust never asks questions, even on a terminal. Supply required values and explicitly confirm operations that need `--yes`. This restriction applies to `@crustjs/prompts` and [`runTui()`](/docs/modules/tui) from `@crustjs/tui`, not to child processes or unrelated prompt libraries.
+
+- **Before the action:** `my-cli deploy --json` skips the declarative question. A missing required argument or flag fails validation with exit code 2, a JSON error on stderr and empty stdout.
+- **Inside the action:** a direct call such as `await input({ message: "Which service?" })` rejects with `NonInteractiveError` if no answer was supplied. If uncaught, it exits 1 with code `NON_INTERACTIVE`.
+
+With `--json`, stdout carries only JSON: the command's result, or NDJSON for streaming commands. Pipes and files always get clean data.
+
+- The Command Action's return value is printed to stdout as one line of JSON. An action that returns `undefined` prints nothing.
+- A failure is written to stderr as one line of JSON instead of the `Error:` line. A [`CrustError`](/docs/api/errors) prints its `toJSON()` (`{ "code", "message", "details"? }`); other `Error` values print `{ "message" }` (falling back to `error.name` when empty), an identifier-like `code` if present, and `details` when the error sets them under the `errorDetails` key (such as [`crustjs/openapi`](/docs/modules/openapi#json-output)'s `ApiResponseError`); non-`Error` values print `{ "message": String(value) }`. A plain `details` property is not printed, so no field of another library's error, which may hold a credential, reaches the output. `errorDetails` is the registered symbol `Symbol.for("crustjs.error.details")`:
+
+  ```ts
+  import { errorDetails } from "crustjs";
+
+  class QuotaError extends Error {
+    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+  }
+  ```
+
+- What the action and Contexts write to `stderr`, spinners, and progress go to stderr as they're written.
+- Cleanup that fails after a failure was already written, such as a Context whose disposal throws, or while a cancellation unwinds, is written to stderr as one more line per failed cleanup, `{"type":"cleanup","error":…}`, with the same error JSON. It goes to stderr even for a [generator action](#generator-actions), so stdout keeps exactly one final line.
+- Exit codes are unchanged.
+
+### Text printed with `stdout()`
+
+With `--json`, the JSON Renderer takes the result instead of running [`.print()`](/docs/api/crust#printprinter). Explicit `stdout()` or `stdout.write()` calls in actions and Contexts go to stderr as they happen, with or without a [`.result()`](/docs/api/crust#resultschema) schema. Extension hooks write directly to their own streams, so `--help` still goes to stdout.
+
+Return the data and put human formatting in the printer. This command skips the entire table under `--json`:
+
+<include lang="ts" meta='title="users.ts"'>
+  ../../../../examples/modules/extensions/json-output.ts#users
+</include>
+
+```sh
+$ my-cli users --json
+[{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
+```
+
+Write progress and instructions that must appear while the command runs (for example a login URL) with `stderr()` or a spinner. They're always live:
+
+<include lang="ts" meta='title="login.ts"'>
+  ../../../../examples/modules/extensions/json-output.ts#login
+</include>
+
+The result must be JSON data: finite numbers, strings, booleans, `null`, and plain arrays and objects of them. An object property holding `undefined` is left out, as `JSON.stringify` leaves it out, so an optional field such as `z.string().optional()` may be `undefined`. A result JSON cannot represent exactly, such as a `BigInt`, a cycle, a function, `-0`, an `undefined` array element, or a class instance like `Date` or `Map`, fails the command with exit code 1 and an error naming where it sits and the problem, such as `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` Convert such values before returning them, for example `date.toISOString()`.
+
+Official text-producing commands such as [`help`](/docs/modules/extensions/help), [`completion`](/docs/modules/completion), and [`mcp config`](/docs/modules/mcp) return their text and use `.print()` for display, so `--json` prints a single JSON string on stdout.
+
+## Generator actions
+
+An [async generator action](/docs/guide/commands#stream-events) streams newline-delimited JSON (NDJSON) on stdout instead, so a consumer reads one channel line by line:
+
+```sh
+$ tool sync --json
+{"type":"event","data":{"file":"a.txt"}}   # written as the action yields
+{"type":"event","data":{"file":"b.txt"}}
+{"type":"result","data":{"synced":2}}
+```
+
+- Each yielded value prints as `{"type":"event","data":…}` as soon as it is yielded.
+- The stream ends with exactly one `{"type":"result","data":…}` line for the `return` value, even when it is `undefined` (the line then has no `data`), or, if the command fails after the action started, one `{"type":"error","error":…}` line with the same error JSON as above. That failure is not also written to stderr.
+- Events and the result must be JSON data, as above; one that is not, including a yielded `undefined`, fails the command with an error line. Only an `undefined` result is allowed.
+- The printer handles only the final return in text mode. Under `--json`, it never runs.
+- A failure before the action started, such as a validation error, prints stderr JSON as for any other action. A failure after the result line, such as a Context cleanup failure, also goes to stderr, so stdout never has two final lines.
+
+## Under `run()`
+
+Pass `{ flags: { json: true } }` to [`run()`](/docs/api/crust#runapp-path-input-options):
+
+- `outcome.stdout` holds the JSON result. For a generator action, it holds the event lines and the result line, but no error line.
+- A failure is not rendered; read it from `outcome.error`.
+- Explicit action and Context writes to `stdout` are captured in `outcome.stderr`.
+
+## Limitations
+
+- `json()` sets the invocation's [renderer](/docs/guide/extensions#renderers). An application can have only one, so `json()` can't be combined with another Extension that sets `.renderer()`.
+- Pre-binding `PARSE` and `COMMAND_NOT_FOUND` errors still print JSON on stderr when the command line gives `--json` as a flag, not after `--` or as a passthrough argument (including [`didYouMean()`](/docs/modules/extensions/did-you-mean) suggestions when installed).
+- Under `--json`, the JSON error prints in place of a failure another Extension's `onError` hook would print, whatever the `.extend()` order: `--json --help --regoin` prints the JSON error, not help.
+- A cancelled invocation (exit code 130, 143 after `SIGTERM`, or 141 after a closed stdout) is not rendered, so its stream also ends without a final line.

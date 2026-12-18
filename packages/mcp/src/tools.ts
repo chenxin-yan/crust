@@ -1,21 +1,35 @@
-import type { ArgSnapshot, CommandSnapshot, FlagSnapshot, ValueType } from "@crustjs/core";
-import { isListed } from "@crustjs/core/tooling";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import type { CommandSnapshot } from "crustjs";
+import { commandInputSchema, formatDescription, isListed } from "crustjs/tooling";
+import type { CommandInputPropertySchema, CommandInputSchema } from "crustjs/tooling";
 
 /** JSON Schema fragment for one tool input property. */
-export interface McpPropertySchema {
-	readonly type?: "string" | "number" | "boolean" | "array";
-	readonly description?: string;
-	readonly format?: "uri";
-	readonly enum?: readonly string[];
-	readonly items?: McpPropertySchema;
-	readonly default?: unknown;
-}
+export type McpPropertySchema = CommandInputPropertySchema;
 
 /** JSON Schema object accepted by `tools/list` as a tool's `inputSchema`. */
-export interface McpToolInputSchema {
+export type McpToolInputSchema = CommandInputSchema;
+
+/** JSON Schema object accepted by `tools/list` as a tool's `outputSchema`. */
+export interface McpToolOutputSchema {
 	readonly type: "object";
-	readonly properties: Readonly<Record<string, McpPropertySchema>>;
-	readonly required?: readonly string[];
+	readonly [keyword: string]: JsonValue;
+}
+
+/**
+ * A command's MCP tool annotations, named as in the MCP specification's `ToolAnnotations`.
+ * Every field is a hint for the client, not a guarantee.
+ */
+export interface McpToolAnnotations {
+	/** Human-readable title of the tool. */
+	readonly title?: string | undefined;
+	/** The tool does not modify its environment. The specification's default is `false`. */
+	readonly readOnlyHint?: boolean | undefined;
+	/** The tool may destroy or overwrite data; meaningful only when not read-only. Default `true`. */
+	readonly destructiveHint?: boolean | undefined;
+	/** Repeating a call with the same arguments has no further effect; meaningful only when not read-only. Default `false`. */
+	readonly idempotentHint?: boolean | undefined;
+	/** The tool reaches outside entities, such as the web, rather than a closed domain. Default `true`. */
+	readonly openWorldHint?: boolean | undefined;
 }
 
 /** One command exposed as an MCP tool. */
@@ -24,139 +38,156 @@ export interface McpTool {
 	readonly name: string;
 	readonly description?: string;
 	readonly inputSchema: McpToolInputSchema;
-	/** Canonical command path for `app.run()`; `[]` is the root. */
-	readonly path: readonly string[];
-	/** Arg and flag names declared as `type: "url"`; the server turns their strings into `URL`s. */
-	readonly urlFields: readonly string[];
-	/** Arg names, so the server can split the flat tool input back into `args` and `flags`. */
-	readonly argNames: readonly string[];
+	/** The command's `.result()` result in the shape of its `structuredContent`; see {@link toolsFromSnapshot}. */
+	readonly outputSchema?: McpToolOutputSchema;
+	/** The command's `mcp` hints. */
+	readonly annotations?: McpToolAnnotations;
+	/** Canonical command path for `run()`; `[]` is the root. */
+	readonly path: ReadonlyArray<string>;
 }
+
+type ListedTool = Omit<McpTool, "path">;
+
+/** A read-only result while it is being built. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 export interface McpToolsOptions {
-	/** Canonical command paths to leave out, including everything under them. */
-	readonly exclude?: readonly (readonly string[])[];
+	/**
+	 * Canonical paths of Extension commands (e.g. `["schema"]`) to serve as tools,
+	 * including everything under them; an unknown path or alias throws. A command
+	 * with `mcp: false` stays out, and so does everything under it.
+	 */
+	readonly include?: ReadonlyArray<ReadonlyArray<string>> | undefined;
 }
 
-/** Name of the command `mcpExtension` contributes; never exposed as a tool. */
+/** Name of the command `mcp()` contributes; it sets `mcp: false`, so it is never a tool. */
 export const MCP_COMMAND_NAME = "mcp";
-/** Passthrough values land here and reach the action as `rawArgs`. */
-export const RAW_PROPERTY = "raw";
 
-/** MCP specification 2025-11-25, "Tool Names". */
+/** MCP specification 2026-07-28, "Tool Names". */
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
-function valueSchema(
-	type: ValueType | undefined,
-	choices: readonly string[] | undefined,
-): McpPropertySchema {
-	if (choices) return { type: "string", enum: [...choices] };
-	switch (type) {
-		case "json":
-			return {};
-		case "url":
-			return { type: "string", format: "uri" };
-		case "number":
-			return { type: "number" };
-		case "boolean":
-			return { type: "boolean" };
-		case "string":
-		case "path":
-		// Only schema-backed args omit `type`; schema flags and custom `parse` are
-		// indistinguishable from core definitions and map by their token type.
-		case undefined:
-			return { type: "string" };
-	}
-}
-
-function propertySchema(def: ArgSnapshot | FlagSnapshot, list: boolean): McpPropertySchema {
-	const value = valueSchema(def.type, def.choices);
-	const schema: McpPropertySchema = list ? { type: "array", items: value } : value;
-	let defaultValue: unknown;
-	if (def.default !== undefined) {
-		try {
-			defaultValue = JSON.parse(
-				JSON.stringify(def.default, (_key, entry) => {
-					// JSON would publish a non-finite number as `null`, misstating the default.
-					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
-						throw new TypeError("Non-finite number");
-					}
-					return entry;
-				}),
-			);
-		} catch {
-			// Advisory metadata must not break discovery; run() still owns the actual default.
-		}
-	}
-	return {
-		...schema,
-		...(def.description === undefined ? {} : { description: def.description }),
-		...(defaultValue === undefined ? {} : { default: defaultValue }),
-	};
-}
-
-function formatPath(path: readonly string[]): string {
+function formatPath(path: ReadonlyArray<string>): string {
 	return path.length === 0 ? "<root>" : path.join(" ");
 }
 
-type ToolInput = Pick<McpTool, "inputSchema" | "urlFields" | "argNames">;
+// JSON keys are injective; join("\0") maps [""] onto the root's [].
+function pathKey(path: ReadonlyArray<string>): string {
+	return JSON.stringify(path);
+}
 
-function toolInput(command: CommandSnapshot, path: readonly string[]): ToolInput {
-	// Null prototype: core allows definitions named `constructor` or `__proto__`,
-	// which `in` and plain assignment would confuse with Object.prototype.
-	const properties: Record<string, McpPropertySchema> = Object.create(null);
-	const required: string[] = [];
-	const urlFields: string[] = [];
-	const claim = (name: string, def: ArgSnapshot | FlagSnapshot, list: boolean) => {
-		if (Object.hasOwn(properties, name) || name === RAW_PROPERTY) {
-			throw new Error(
-				`Command "${formatPath(path)}" declares "${name}" more than once across args, flags, and "${RAW_PROPERTY}"; MCP tool input is one flat object`,
-			);
-		}
-		properties[name] = propertySchema(def, list);
-		if (def.required === true && def.default === undefined) required.push(name);
-		if (def.type === "url") urlFields.push(name);
-	};
-	for (const arg of command.args) claim(arg.name, arg, arg.variadic === true);
-	for (const [name, flag] of Object.entries(command.flags)) {
-		claim(name, flag, flag.multiple === true);
+/**
+ * Whether every reference still resolves once the schema is nested under
+ * `properties.result`: only `#/$defs/…` `$ref`s, which follow the hoisted
+ * `$defs`, and no other `$` keyword (`$id`, `$anchor`, `$dynamicRef`, …).
+ */
+function survivesWrapping(value: unknown): boolean {
+	if (typeof value !== "object" || value === null) {
+		return true;
 	}
-	properties[RAW_PROPERTY] = {
-		type: "array",
-		items: { type: "string" },
-		description: "Passthrough values, as if written after `--`",
-	};
-	return {
-		inputSchema:
-			required.length === 0
-				? { type: "object", properties }
-				: { type: "object", properties, required },
-		urlFields,
-		argNames: command.args.map((arg) => arg.name),
-	};
+	return Object.entries(value).every(([key, entry]) =>
+		key === "$ref"
+			? typeof entry === "string" && entry.startsWith("#/$defs/")
+			: (!key.startsWith("$") || key === "$comment") && survivesWrapping(entry),
+	);
+}
+
+/** A command's output JSON Schema as MCP `outputSchema`; see {@link toolsFromSnapshot}. */
+function toolOutputSchema(
+	schema: Readonly<JsonObject> | undefined,
+): McpToolOutputSchema | undefined {
+	if (schema === undefined) {
+		return undefined;
+	}
+	if (schema.type === "object") {
+		return { ...schema, type: "object" };
+	}
+	const types: Array<unknown> = [schema.type].flat();
+	if (schema.type === undefined || types.includes("object")) {
+		return undefined;
+	}
+	// `$schema` and `$defs` belong at the root, where `#/$defs/…` references resolve.
+	const { $schema, $defs, ...result } = schema;
+	if (!survivesWrapping(result) || !survivesWrapping($defs)) {
+		return undefined;
+	}
+	const wrapped: Writable<McpToolOutputSchema> =
+		$schema === undefined ? { type: "object" } : { $schema, type: "object" };
+	wrapped.properties = { result };
+	wrapped.required = ["result"];
+	if ($defs !== undefined) {
+		wrapped.$defs = $defs;
+	}
+	return wrapped;
 }
 
 /**
  * Enumerate the MCP tools a Command Snapshot exposes.
  *
- * Skips hidden commands and their subtrees, commands without a Command Action,
- * the `mcp` command, and `exclude` paths with their subtrees. The root is a tool
- * only when it has an action. Tool names join the canonical path with `_`
+ * Skips hidden commands, commands with `mcp: false`, and the subtrees of both,
+ * as well as commands without a Command Action (the `mcp` command sets
+ * `mcp: false`). Commands an Extension contributed (`completion`, `schema`,
+ * `skills`, …; see `CommandSnapshot.extension`) are skipped too, unless an
+ * `include` path selects them or an ancestor. The root is a tool only when it has an action. Tool names join the canonical path with `_`
  * (the root uses its own name), which is not injective: `a b_c` and `a_b c`
  * collide, and this throws naming both paths rather than renaming either.
- * Also throws when a name violates the MCP tool-name character set.
+ * Also throws when a name violates the MCP tool-name character set, or when an
+ * `include` path is not a canonical command path. A command's `mcp` hints
+ * become the tool's `annotations`.
+ *
+ * A command whose snapshot has an `outputSchema` (from `.result()`) gets an MCP
+ * `outputSchema` describing its `structuredContent`: object schemas as
+ * themselves, schemas that exclude objects (e.g. `number`, `array`) wrapped as
+ * `{ result }` (with `$schema` and `$defs` kept at the root). Schemas that may
+ * or may not describe an object (no top-level `type`, e.g. `anyOf`, or a `type`
+ * list including `"object"`), or that wrapping would break (a `$ref` outside
+ * `#/$defs/`, or another `$` keyword such as `$id`), are not advertised.
  */
 export function toolsFromSnapshot(
 	snapshot: CommandSnapshot,
 	options: McpToolsOptions = {},
-): readonly McpTool[] {
-	const excluded = new Set((options.exclude ?? []).map((path) => path.join("\0")));
-	excluded.add(MCP_COMMAND_NAME);
-	const tools: McpTool[] = [];
-	const owners = new Map<string, readonly string[]>();
+): ReadonlyArray<McpTool> {
+	return toolEntriesFromSnapshot(snapshot, options).map(([tool]) => tool);
+}
 
-	const visit = (command: CommandSnapshot, path: readonly string[]) => {
-		if (!isListed(command) || excluded.has(path.join("\0"))) return;
-		if (command.hasAction) {
+/** A tool with the snapshot of the command it runs. */
+export type ToolEntry = readonly [McpTool, CommandSnapshot];
+
+/** {@link toolsFromSnapshot}, each tool paired with the snapshot of its command. */
+export function toolEntriesFromSnapshot(
+	snapshot: CommandSnapshot,
+	options: McpToolsOptions,
+): Array<ToolEntry> {
+	// Each path is followed on the whole tree, not the pruned one below: one under a hidden or
+	// `mcp: false` parent is valid. Reading past metadata would materialize unrelated recipes.
+	const known = (path: ReadonlyArray<string>): boolean => {
+		let command = snapshot;
+		for (const name of path) {
+			const sub = Object.hasOwn(command.subCommands, name) ? command.subCommands[name] : undefined;
+			if (sub === undefined) {
+				return false;
+			}
+			command = sub;
+		}
+		return true;
+	};
+	const unknown = (options.include ?? []).filter((path) => !known(path));
+	if (unknown.length > 0) {
+		throw new Error(
+			`Unknown MCP include paths ${unknown.map((path) => `"${formatPath(path)}"`).join(", ")}; include takes canonical command paths`,
+		);
+	}
+	const included = new Set((options.include ?? []).map(pathKey));
+	const entries: Array<ToolEntry> = [];
+	const owners = new Map<string, ReadonlyArray<string>>();
+
+	const visit = (command: CommandSnapshot, path: ReadonlyArray<string>, opted: boolean) => {
+		const { mcp } = command.meta;
+		if (!isListed(command) || mcp === false) {
+			return;
+		}
+		opted ||= included.has(pathKey(path));
+		// Extension commands manage the CLI itself, not the application's work.
+		if (command.hasAction && (command.extension === undefined || opted)) {
 			const name = path.length === 0 ? command.meta.name : path.join("_");
 			if (!TOOL_NAME_PATTERN.test(name)) {
 				throw new Error(
@@ -166,21 +197,28 @@ export function toolsFromSnapshot(
 			const owner = owners.get(name);
 			if (owner) {
 				throw new Error(
-					`Commands "${formatPath(owner)}" and "${formatPath(path)}" both become MCP tool "${name}"; rename one or exclude it`,
+					`Commands "${formatPath(owner)}" and "${formatPath(path)}" both become MCP tool "${name}"; rename one or set mcp: false on it`,
 				);
 			}
 			owners.set(name, path);
-			tools.push({
-				name,
-				...(command.meta.description === undefined
-					? {}
-					: { description: command.meta.description }),
-				...toolInput(command, path),
-				path,
-			});
+			const outputSchema = toolOutputSchema(command.outputSchema);
+			const { description, deprecated } = command.meta;
+			const text = formatDescription({ description, deprecated });
+			const inputSchema = commandInputSchema(command, path);
+			const listed: Writable<ListedTool> =
+				text === "" ? { name, inputSchema } : { name, description: text, inputSchema };
+			if (outputSchema !== undefined) {
+				listed.outputSchema = outputSchema;
+			}
+			if (mcp !== undefined) {
+				listed.annotations = mcp;
+			}
+			entries.push([{ ...listed, path }, command]);
 		}
-		for (const [name, sub] of Object.entries(command.subCommands)) visit(sub, [...path, name]);
+		for (const [name, sub] of Object.entries(command.subCommands)) {
+			visit(sub, [...path, name], opted);
+		}
 	};
-	visit(snapshot, []);
-	return tools;
+	visit(snapshot, [], false);
+	return entries;
 }

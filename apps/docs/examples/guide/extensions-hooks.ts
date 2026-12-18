@@ -1,10 +1,8 @@
-import { Crust, defineExtension, defineExtensionId } from "@crustjs/core";
+import { run, Crust, defineExtension } from "crustjs";
 
-export const outcomes = defineExtension(defineExtensionId("acme:outcomes"))
-	.flags({ name: "skip", type: "boolean" })
-	.preRun((ctx) => {
-		if (ctx.flags.skip === true) return ctx.handled(); // [!code highlight]
-	})
+export const outcomes = defineExtension("acme:outcomes")
+	.flags({ skip: { type: "boolean" } })
+	.handle("skip", () => {}) // [!code highlight]
 	// [!code highlight:2]
 	.postRun((ctx, outcome) => {
 		ctx.stdout(`outcome: ${outcome.status}`);
@@ -12,11 +10,11 @@ export const outcomes = defineExtension(defineExtensionId("acme:outcomes"))
 	});
 
 const completed = new Crust("app").extend(outcomes).action(() => {});
-console.log((await completed.run([])).stdout); // => "outcome: completed"
-console.log((await completed.run([], { flags: { skip: true } })).stdout);
-// => "outcome: handled"
+console.log((await run(completed, [])).stdout); // => "outcome: completed\n"
+console.log((await run(completed, [], { flags: { skip: true } })).stdout);
+// => "outcome: handled\n"
 
 const failed = new Crust("app").extend(outcomes).action(() => {
 	throw new Error("boom");
 });
-console.log((await failed.run([])).stdout); // => "outcome: failed"
+console.log((await run(failed, [])).stdout); // => "outcome: failed\n"

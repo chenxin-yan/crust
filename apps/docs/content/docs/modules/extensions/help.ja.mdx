@@ -1,0 +1,100 @@
+---
+title: ヘルプ
+description: すべてのコマンドにヘルプ出力を追加します。
+---
+
+## 使い方 [#usage]
+
+`--help` と `-h` を使えるようにするには `help()` を使用します。`help [command...]` も追加したい場合は、`crustjs/extensions` から `helpCommand` をインポートし、`help({ command: helpCommand })` を渡します。これで、`my-cli help db migrate` は `my-cli db migrate --help` と同じ内容を出力します。
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/help.ts
+</include>
+
+```sh
+$ my-cli --help
+my-cli - My CLI
+
+Usage:
+  my-cli [options]
+
+Core commands:
+  deploy     Deploy the app
+
+Additional commands:
+  doctor     Check the setup
+  help       Show help for a command
+
+Global options:
+  -h, --help                   Show help
+
+$ my-cli help deploy
+my-cli deploy - Deploy the app
+
+Usage:
+  my-cli deploy [options]
+
+Examples:
+  my-cli deploy --memory 512M
+
+Options:
+  --memory <bytes>             Memory limit
+
+Global options:
+  -h, --help                   Show help
+```
+
+どちらのバリアントもグローバルな `--help` フラグと `-h` フラグを追加し、選択されたコマンドに Command Action がない場合、入力チェックを通過した時点でヘルプを表示します。つまり、`my-cli --level bogus` は引き続き使用法エラーになります。グループ名の後に何も入力されていない場合はこれらのチェックが省略されるため、必須フラグが未設定でも `my-cli` だけでヘルプが表示されます。`-h` は常にヘルプを意味し、アプリがこれを別のフラグに割り当てることはできません。
+
+## オプション [#options]
+
+| オプション         | 型        | デフォルト値 | 説明                                                                                                   |
+| ------------------ | --------- | ------------ | ------------------------------------------------------------------------------------------------------ |
+| `onUnknownCommand` | `boolean` | `false`      | 不明なコマンドが指定された場合に、エラー、空行、その単語を受け取ったコマンドのヘルプを順に出力します。 |
+
+`onUnknownCommand` を有効にすると、これら3つはすべて stderr 向けのスタイルで stderr に出力され、終了コードは `2` のままです。
+
+```sh
+$ my-cli db migrat
+Error: Unknown command "migrat". Did you mean "migrate"?
+
+my-cli db - Manage the database
+...
+```
+
+この候補は、[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) がインストールされている場合に表示されます。[`--json`](/ja/docs/modules/extensions/json) を指定している場合は、代わりに JSON 形式のエラーが出力されます。
+
+`help()` は `help` コマンドをバンドルに含めません。サブコマンドのないアプリでは、ルートコマンドの最初の引数を横取りしてしまうためです。`help` の後に不明なコマンドを指定すると、通常どおり `Unknown command` エラーになります。また、このコマンドは出力したテキストを戻り値として返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) ではそのテキストを実行結果の `result` として受け取れます。[`--json`](/ja/docs/modules/extensions/json) を指定した場合は、1 つの JSON 文字列として出力されます。`--help` とは異なり、`help` コマンドは [`preRun` フック](/ja/docs/guide/extensions#hooks)を実行します。
+
+## 動作 [#behavior]
+
+- `--help` は eager な[ハンドラー](/ja/docs/guide/extensions#write-your-own)です。`deploy --preview --help` のように、eager でないすべてのフラグハンドラーより優先されます。`--help` と `--version` が両方指定された場合は、先に指定されたほうが優先されます。
+- ヘルプは打ち間違えたフラグより優先されます。コマンドラインの解析に失敗し、かつ `-h` または `--help` がフラグとして指定されている場合(`-vh` のように宣言済みの短縮形をまとめて指定した場合も含みます。ただし `--` の後やパススルー引数として指定した場合は除きます)、エラーの代わりにルーティング先コマンドのヘルプが表示され、終了コードは `2` のままです。たとえば `my-cli deploy --memry 1 --help` は `deploy` のヘルプを表示しますが、不明なコマンドはエラーのままです。[`--json`](/ja/docs/modules/extensions/json) 指定時は、代わりに JSON 形式のエラーが表示されます。
+- アクションがない場合のフォールバックは、どのフラグハンドラーも処理を引き継がなかったときにのみ実行されます。そのため、アクションを持たないルートでも `my-cli --version` はバージョンを表示します。
+- 表示順は、使用法の行、コマンドの `examples`、コマンド自身のエイリアス、続いてコマンド、引数、オプションです。サブコマンドは `defineCommand()` のメタデータに基づき、エイリアスとともに一覧表示されます。その際レシピは実行されないため、レシピが例外をスローするコマンドも表示されます。非表示のコマンドはルーティング可能なままですが、一覧には表示されません。
+- [`.group()`](/ja/docs/guide/commands#group-commands-and-flags-in-help) ブロックで登録されたコマンドとフラグは、そのタイトルの下にコードの記述順で表示されます。グループに属さないコマンドは、その後の「Additional commands」(グループがない場合は「Commands」)の下に表示されます。フラグは、まずコマンド自身のグループに属さないフラグが「オプション」の下に表示され、次にフラググループ、最後に「Global options」が続きます。「Global options」には、コマンド自身が宣言していないフラグ(Context のフラグや、`--help` のようなグローバルな拡張フラグ)が表示されます。`--version` のようなルート専用の拡張フラグは、ルートの「オプション」の下に表示されます。
+- 値を受け取るフラグは、フラグ名の後に `valueName`、指定がなければ型を表示します(例:`--memory <bytes>` や `-p, --port <number>`)。ブール型とカウント型のフラグには何も表示されません。繰り返し指定できるフラグ(`multiple` または `type: "count"`)は末尾に `...` が付きます。選択肢、デフォルト値、環境変数は説明の後に表示され、[スキーマ](/ja/docs/guide/values-and-validation)で定義されたものも含まれます。必須の引数は使用法の行に `<name>` の形で表示され、必須のフラグは末尾に `[required]` が付きます。スキーマによって値の省略が拒否されるフラグも同様です。
+- 出力先が幅を報告する場合、説明はその幅で折り返されます。ラベルの横に残る列が 16 未満の場合は、ラベルの下に表示されます。
+- ヘルプは出力ストリームごとに [`@crustjs/style`](/ja/docs/modules/style#color-control) の色ルールに従います。説明、例、セクション本文内のスタイリングも対象です。
+
+## セクションのコンシューマー [#section-consumer]
+
+```ts
+const documentedApp = new Crust("my-cli", {
+  sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
+});
+```
+
+セクションの `only` または `except` リストに `help` を指定すると、そのセクションをヘルプ出力に含めたり、ヘルプ出力から除外したりできます。詳しくは[セクションコンシューマー](/ja/docs/guide/extensions#section-consumers)を参照してください。
+
+## `renderHelp` [#renderhelp]
+
+```ts
+import { snapshot } from "crustjs";
+import { renderHelp } from "crustjs/extensions";
+
+const text = await renderHelp(await snapshot(app));
+// => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
+```
+
+`renderHelp(command, path?, options?)` は、アプリを実行せずに Command Snapshot をレンダリングし、ヘルプテキストで解決されます。`path` は出力に表示されるコマンドパスで、デフォルト値は `[meta.name]` です。`options.output` はテキストの書き込み先となるストリーム (`process.stderr` など) です。テキストの出力先がターミナルかどうかは、`process.stdout` の `isTTY` ではなくこのストリームの `isTTY` で判定され、値が `true` の場合のみターミナルとみなされます。説明文は `options.columns` の幅で折り返されます。指定がなければストリームの `columns` の幅で折り返され、どちらもなければ折り返されません。[カラー関連の環境変数](/ja/docs/modules/style#color-control)は引き続き適用されます。

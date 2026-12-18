@@ -1,0 +1,150 @@
+---
+title: "MCP"
+---
+
+`@crustjs/mcp` は、コマンドを [MCP](https://modelcontextprotocol.io) ツールとして公開します。各ツールの JSON Schema は、パースやヘルプの元になっているのと同じ定義から生成されます。また、ツール呼び出しはどれも `run()` と同じようにコマンドを実行するため、コマンドごとのつなぎ込みコードは必要ありません。
+
+MCP は、シェルを実行する代わりにツールを呼び出すクライアント向けの仕組みです。シェルやスキルと比べたときの位置づけについては、[エージェントによる CLI の使い方](/ja/docs/guide/agents#how-agents-use-your-cli)を参照してください。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/mcp
+```
+
+このパッケージは `crustjs` をピア依存関係として持ち、MCP TypeScript SDK である `@modelcontextprotocol/server` に依存しています。サポートしているトランスポートは stdio のみです。
+
+サーバーは MCP プロトコルのリビジョン 2026-07-28 で通信します。`initialize` ハンドシェイクで接続を開始するクライアントには、そのクライアントが要求するリビジョン (2025-11-25 以前) で応答します。使用するリビジョンは最初のやり取りで決まるため、設定は不要です。
+
+## `mcp(options?)` [#mcpoptions]
+
+<include lang="ts">../../../examples/modules/mcp.ts#extension</include>
+
+`mcp()` は 2 つのコマンドを提供します。
+
+- `<cli> mcp` は、クライアントが切断するまで stdio 経由でアプリケーションを提供します。プロセスが最初に SIGINT または SIGTERM を受け取ると、クライアントが stdin を開いたままであっても、切断時と同じようにサーバーを終了します。stdout はプロトコルフレームの送信に使われるため、Command Action はそれ以外の内容を stdout に書き込みません。コマンドの出力は、代わりに呼び出しごとにキャプチャされます。
+- `<cli> mcp config [--client claude|cursor|vscode]` は、クライアント設定のスニペットを stdout に出力します。`--client` のデフォルト値は `claude` で、この場合は `claude mcp add` のワンライナーも stderr に出力されます。スニペットは戻り値としても返されるため、[`json()`](/ja/docs/modules/extensions/json) と組み合わせると、`--json` で 1 つの JSON 文字列として出力できます。
+
+`mcp` は、`.extend()` を呼び出す位置に関係なく、自身がインストールされたアプリケーションを提供します。そのため、`.extend(mcp())` より後に追加したコマンドもツールになります。`mcp.id` は拡張機能の識別子です。
+
+<auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
+
+### クライアントの設定 [#client-configuration]
+
+`mcp config` は、実行中のプロセスをもとに起動コマンドを決定します。
+
+- コンパイル済みの実行ファイル (`bun build --compile` または Node の single executable application) は、`args: ["mcp"]` を指定して自身を起動します。
+- Node や Bun のソースエントリ、または Node のバンドルは、`process.execPath` で再起動し、エントリパスの前に `process.execArgv` を渡します。
+- Claude Code、Claude Desktop、Cursor は `mcpServers` を読み取り、VS Code の `.vscode/mcp.json` は `servers` を読み取ります。
+
+この起動コマンドを上書きするには、`launch: { command, args }` を設定します。たとえば、インスペクターやウォッチモードなど開発時専用のフラグを外したい場合に便利です。`args` には `mcp` を含める必要があります。作業ディレクトリや `NODE_OPTIONS` などの環境は引き継がれないため、絶対パスを使用し、クライアントの環境は別途設定してください。フラグの [`env` フォールバック](#tools)はサーバーの環境を読み取るため、クライアントの `env` 設定で指定できます。
+
+```json
+{
+  "mcpServers": {
+    "my-cli": { "type": "stdio", "command": "/usr/local/bin/my-cli", "args": ["mcp"] }
+  }
+}
+```
+
+```text
+Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
+```
+
+クライアントの設定ファイルには何も書き込まれません。スニペットを貼り付けるか、ワンライナーのコマンドを実行してください。
+
+## ツール [#tools]
+
+コマンドは、次の条件をすべて満たすとツールになります。
+
+- Command Action を持っている(そのため、ルートは Command Action を持つ場合にのみツールになります)
+- 表示されている:`hidden` ではなく、非表示のコマンドの配下にもない
+- `mcp: false` を設定しておらず、これを設定したコマンドの配下にもない(`mcp` コマンドはこれを設定しています)
+- 拡張機能が追加したコマンド(`completion`、`schema`、`skills install`、[`crustjs/openapi`](/ja/docs/modules/openapi) の `api` や `api preview` など。なお、[`crustjs/openapi` が生成するコマンド](/ja/docs/modules/openapi#generated-commands)はアプリケーションのコマンドとして扱われます)ではなく、アプリケーション自身のコマンドである。ただし、`include` パスでそのコマンド自体、またはその上位のコマンドが選択されている場合は例外です
+
+`include` パスはすべて正規のコマンドパスでなければなりません。非表示のコマンドも指定できます。パスのスペルミスやエイリアスを指定するとエラーがスローされ、不明なパスがそれぞれ一覧表示されます。`mcp: false` は `include` より優先されるため、`mcp` がツールになることはありません。
+
+### `mcp` キー [#the-mcp-key]
+
+`mcp()` はコマンドメタデータの `mcp` キーを管理します。これは `defineCommand()`、インラインの `.command()`、ルートの `new Crust(name, { mcp })` のいずれでも同じです：
+
+<include lang="ts">../../../examples/modules/mcp.ts#key</include>
+
+- `mcp: false` を指定すると、そのコマンドとその配下のすべてがツールから除外されます。エージェントに無人で実行させるべきでないコマンドや、ブラウザでのサインインなど人の操作が必要なコマンドに使います。[`crustjs/openapi`](/ja/docs/modules/openapi#overrides) が生成するコマンドでは、オーバーライドでこのキーを指定します。
+- オブジェクトを指定すると、ツールの[アノテーション](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)を仕様どおりの名前で保持します：`title`、`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`。これらはヒントとしてそのままクライアントに渡されます。クライアントは安全性の判断にこれらを頼ってはいけません。
+- プロジェクト内のいずれかのファイルが `@crustjs/mcp` をインポートすると、このキーが型に含まれます。`mcp()` をインストールしていないアプリケーションでこのキーを設定したコマンドは、ソースからの実行時と `crust build` の両方で `DEFINITION` エラー (`unowned-key`) になります。アプリケーションを `createMcpServer()` で提供する場合も同様なので、そこでも `mcp()` をインストールしてください。
+- ルートで `false` を指定するとすべてのコマンドが対象となり、サーバーはツールを一つも公開しません。ヒントはルートツールのアノテーションになります。
+
+ツール名は、正規のコマンドパスを `_` で連結したものです (`deploy api` は `deploy_api` になります) 。ルートは自身の名前を使い、エイリアスがツールになることはありません。次の場合、ツール一覧の構築時に該当するパスを示して例外がスローされます：
+
+- 2つのコマンドが同じ名前に対応する場合 (`a_b` と `a b`、またはルートとそれと同名のサブコマンドなど)
+- 名前が MCP のツール名ルール (`A-Z a-z 0-9 _ - .` からなる1〜128文字) に違反する場合
+
+各ツールの `inputSchema` と引数のパースは、Core の [`commandInputSchema()` と `parseCommandInput()`](/ja/docs/modules/core#command-input-as-json) に基づきます。拡張機能のフラグ (`--help`、`--json`、`--input` など) は `PARSE` エラーとして拒否され、Context が管理するフラグ ([`confirmation()`](/ja/docs/modules/extensions/confirmation) の `--yes` など) はそのまま残り、`env` フォールバックはサーバーの環境変数を読み取ります。非推奨のコマンドでは、ツールの説明の末尾に `[deprecated: <message>]` が付きます。
+
+## 検出 [#discovery]
+
+`tools/list` は、対象となるコマンドごとに 1 つずつツールを返します。各ツールには、それぞれ固有の名前、スキーマ、アノテーションが含まれます。クライアントはカタログを検索したり、必要なときにスキーマを読み込んだり、ツールごとに承認ルールを適用したりできます。ツールを実行するには、そのツール名を指定して `tools/call` を呼び出します。
+
+## 結果 [#results]
+
+ツールの結果は、実行の結果によって決まります。
+
+- 素の JSON (有限の数値、文字列、真偽値、`null`、配列、およびそれらからなるプレーンオブジェクト) である `completed` の結果は、`structuredContent` と、整形済みの生の JSON を含むテキストブロックとして返されます。値が `undefined` のオブジェクトプロパティは、`JSON.stringify` と同様に省略されます。`structuredContent` では、どのプロトコルリビジョンでも配列とプリミティブは `{ "result": value }` としてラップされます (テキストブロックには整形済みの生の JSON がそのまま入ります) 。
+- それ以外の `completed` の結果 (`undefined`、`Date`、`Map`、クラスインスタンス、`BigInt`、`NaN`、循環参照) と、すべての `handled` の結果では、キャプチャされた stdout がテキストとして返されます。
+- `failed` の結果では `isError` が設定されます。内容は、`CrustError` または識別子形式の文字列 `code` を持つエラーの場合は ([`--json`](/ja/docs/modules/extensions/json#behavior) の出力と同様に) `<code>: <message>`、その他のエラーの場合は `<name>: <message>` です。無効な URL や JSON データでない値など、`run()` の入力に変換できない引数も、同様に `PARSE` で失敗します。
+- [0 以外の終了コード](/ja/docs/guide/error-handling#exit-status)で終わった `completed` の結果でも `isError` が設定されます。この場合、上記のコンテンツは `structuredContent` も含めて変わりません。MCP 仕様ではこうしたビジネスロジック上の失敗をツール実行エラーとして扱うため、エージェント は呼び出しが成功しなかったことを把握できます。
+
+結果にかかわらず、キャプチャされた stderr が空でなければ、もう 1 つのテキストブロックとして後に続きます。これにより、警告や [`nextSteps()`](/ja/docs/modules/extensions/next-steps) の `Next steps:` ブロック (失敗時は復旧手順を含む) がクライアントに届きます。このブロックは `structuredContent` にも `isError` にも影響しません。
+
+不明なツール名はプロトコルエラー (`InvalidParams`) になります。非表示のコマンドや `mcp: false` のコマンドも、同じくこの形で扱われます。
+
+### 出力スキーマ [#output-schema]
+
+[`.result()`](/ja/docs/api/crust#resultschema) のスキーマを JSON Schema に変換できるコマンドは、そのスキーマをツールの `outputSchema` として公開します。このスキーマは `structuredContent` の形状と一致します。オブジェクトスキーマ (`type: "object"`) はそのまま公開され、オブジェクト以外であることが確定しているスキーマ (`array` や `number` など) は `{ type: "object", properties: { result }, required: ["result"] }` でラップされます。オブジェクトかどうかが確定しないスキーマや、安全にラップできない非オブジェクトスキーマ (ルートの自己参照など) の場合、`outputSchema` は省略されます。
+
+MCP では、`outputSchema` を持つツールは `structuredContent` を返す必要があります。こうしたツールの呼び出しが `structuredContent` なしで終了した場合 (`handled` の結果や、JSON 以外の結果など) は、`isError` が設定され、JSON の結果がないことを示すテキストコンテンツブロックが別途、キャプチャされた stdout/stderr ブロックより前に追加されます。終了コードが 0 以外の場合など、すでに `isError` が設定されている結果はそのまま返されます。
+
+## 進捗 [#progress]
+
+`tools/call` リクエストに `_meta.progressToken` が含まれている場合、[非同期ジェネレーターのアクション](/ja/docs/guide/commands#stream-events)が値を yield するたびに、そのトークンに対する `notifications/progress` が送信されます。
+
+- `progress` はその時点までのイベント数です (1、2、…) 。
+- 文字列のイベントはその `message` になります。それ以外のイベントでは `message` は送信されません。
+- 送信に失敗した通知は破棄されるだけで、呼び出し自体は失敗しません。
+
+トークンがない場合、通知は送信されません。いずれの場合も、ツールの結果はアクションの戻り値になります。
+
+## ヘッドレスプリミティブ [#headless-primitives]
+
+<include lang="ts">../../../examples/modules/mcp.ts#headless</include>
+
+CLI 以外でサーバーを提供する場合、`serveStdio(app, options?)` はクライアントが切断するまで stdio 経由でサーバーを提供します。一方、`createMcpServer(app, options?)` は SDK の `Server` を返すため、カスタムトランスポートに接続できます (テストなどで利用できます。直接接続した場合は MCP 2025-11-25 以前のプロトコルで通信します) 。どちらも `include` を受け取り、ツール一覧が無効な場合は reject します。
+
+- サーバーはルートコマンドの名前と `version` (未指定の場合は `DEFAULT_SERVER_VERSION`、つまり `"0.0.0"`) を使用します。
+- 各ツール呼び出しでは、出力キャプチャを分離した状態で `run(app, path, input, { signal })` を実行し、プログレストークンがある場合はジェネレーターのイベントを [progress](#progress) として転送します。
+- クライアントがキャンセルした場合は該当する呼び出しのみが中断され、切断した場合は実行中のすべての呼び出しが中断されます。
+- `toolResultFromOutcome(outcome)` は、`outputSchema` のチェックを省いて [Results](#results) で説明している変換を実行します。
+
+<Callout type="warn">
+  stdio 経由の場合、プロセスの stdout はプロトコルフレームが占有します。呼び出しの `stdout` /
+  `stderr` に書き込まれた出力は呼び出しごとにキャプチャされますが、`console.log` や
+  `process.stdout.write` を直接呼び出すと プロトコルのストリームが壊れてしまいます。`mcp`
+  配下で実行されるコードではこれらを使わないか、stderr に書き込んでください。
+</Callout>
+
+プロトコルフレームはプロセスの stdin にも届きますが、ツール呼び出しが stdin を読み取ることはありません。コマンドは [`run()`](/ja/docs/api/crust#runapp-path-input-options) の場合と同様に、空の `stdin` でツールとして実行されます。そのため、[`crustjs/openapi`](/ja/docs/modules/openapi) の `--body -` のように stdin 全体を読み取る `-` 値は、何も入力を受け取りません。
+
+<auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpToolsOptions" />
+
+## `toolsFromSnapshot(snapshot, options?)` [#toolsfromsnapshotsnapshot-options]
+
+<include lang="ts">../../../examples/modules/mcp.ts#manifest</include>
+
+サーバーを介さずにツール定義を提供するテストやツール向けの、純粋なマニフェストです。`await snapshot(app)` を渡してください。これにより拡張機能のコマンドとフラグが識別されるため、`include` で拡張機能のコマンドを指定でき、ツールの入力からは拡張機能のフラグが除外されます。各エントリには、ツールの `name`、`description`、`inputSchema`、`outputSchema`、`annotations`(該当する場合)と、`run()` で使用する正規の `path` が含まれます。
+
+<auto-type-table path="../../../../../packages/mcp/src/tools.ts" name="McpTool" />
+
+## その他のエクスポート [#other-exports]
+
+[`mcp config`](#client-configuration) の出力をプログラムから生成するためのヘルパー (`currentLaunch()`、`resolveLaunch()`、`renderClientConfig()`、`renderClaudeAddCommand()`、`MCP_CLIENTS`) と、すべての型 (`McpClient`、`McpLaunch`、スキーマ型) は、[パッケージのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts)からエクスポートされています。

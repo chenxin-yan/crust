@@ -1,12 +1,8 @@
-import { Crust, defineExtension, defineExtensionId } from "@crustjs/core";
+import { execute, Crust, defineExtension } from "crustjs";
 
-export const preview = defineExtension(defineExtensionId("acme:preview"))
-	.flags({ name: "preview", type: "boolean", description: "Show the plan" })
-	.preRun((ctx) => {
-		if (ctx.flags.preview !== true) return;
-		ctx.stdout("nothing changed");
-		return ctx.handled(); // [!code highlight]
-	});
+export const preview = defineExtension("acme:preview")
+	.globalFlags({ preview: { type: "boolean", description: "Show the plan" } })
+	.handle("preview", (ctx) => ctx.stdout("nothing changed")); // [!code highlight]
 
 const app = new Crust("deploy").extend(preview).action(({ stdout }) => stdout("deployed"));
-await app.execute();
+await execute(app);

@@ -1,27 +1,25 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
-import type { BuildReport, InvocationIO } from "@crustjs/core";
-import { bold, cyan, dim, green } from "@crustjs/style";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { padEnd, padStart } from "@crustjs/format";
+import { dim } from "@crustjs/style";
+import { isJsonObject } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
+import type { BuildReport } from "crustjs";
 
+import type { ArtifactKind } from "./artifact-kinds.ts";
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
-import { binaryFilename, generateLauncher } from "./launcher.ts";
+import { formatDuration, formatSize, stepLine } from "./build-output.ts";
+import { binaryFilename, generateLauncher, LAUNCHER_NODE_RANGE } from "./launcher.ts";
+import { isNewNpmPackageName } from "./metadata.ts";
 import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 
-/** Project-relative directory that `crust build` owns: wiped per build, read by `crust publish`. */
+/** Project-relative directory that `crust build` owns: replaced per build, read by `crust publish`. */
 export const CRUST_DIR = ".crust";
 
-/**
- * What one build distributes: a runtime `package` (a root-only JavaScript
- * bundle that needs the runtime installed) or standalone `binary` executables
- * in platform packages behind a Node launcher.
- */
-export const ARTIFACT_KINDS = ["package", "binary"] as const;
-export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
-
 const MAX_PACKAGE_NAME_LENGTH = 214;
+
 const METADATA_KEYS = [
 	"description",
 	"license",
@@ -43,23 +41,23 @@ type PublishPackageMetadata = {
 	name: string;
 	version: string;
 	type?: "module";
-	files?: string[];
+	files?: Array<string>;
 	/** npm man field: paths to man pages, e.g. `./man/mycli.1` */
-	man?: string[];
+	man?: Array<string>;
 	bin?: Record<string, string>;
 	// Optional npm metadata, copied from the user's package.json without interpretation.
 } & { [K in (typeof METADATA_KEYS)[number]]?: JsonValue };
 
 type RootPublishPackageJson = PublishPackageMetadata & {
 	/** The `crust.external` packages, with the user's ranges; absent when there are none. */
-	dependencies?: Record<string, string>;
+	dependencies?: Record<string, string> | undefined;
 	/** Absent for a root-only package: npm treats `{}` and a missing field alike, but the manifest stays honest. */
 	optionalDependencies?: Record<string, string>;
 	/** The user's `exports`, carried only when present and every target is staged; see `validateStagedExports`. */
-	exports?: JsonValue;
+	exports?: JsonValue | undefined;
 	/** The user's peer contract for what `exports` references (types, re-exports); see `validatePeerDependencies`. */
-	peerDependencies?: Record<string, string>;
-	peerDependenciesMeta?: JsonObject;
+	peerDependencies?: Record<string, string> | undefined;
+	peerDependenciesMeta?: JsonObject | undefined;
 	os?: never;
 	cpu?: never;
 	libc?: never;
@@ -77,7 +75,7 @@ type PlatformPublishPackageJson = PublishPackageMetadata & {
 export type IdentifiedPackageJson = JsonObject & { name: string; version: string };
 
 /** Top-level directories and `man/` pages staged into the root package's `files`/`man` fields. */
-type StagingOptions = { artifactDirs: readonly string[]; manPages: readonly string[] };
+type StagingOptions = { artifactDirs: ReadonlyArray<string>; manPages: ReadonlyArray<string> };
 
 type DistributionMetadata = {
 	rootPackageName: string;
@@ -123,7 +121,9 @@ export type DistributionManifest = {
 		name: string;
 		dir: string;
 		/** Installed command names; each is `bin/<command>.js` in the root package. */
-		bins: string[];
+		bins: Array<string>;
+		/** Runtime packages only: the files in `bin/` that its launchers run from ({@link BundleOutput}). */
+		beside?: Array<string>;
 	};
 	packages: Array<{
 		target: string;
@@ -135,7 +135,7 @@ export type DistributionManifest = {
 		/** Command name to the platform binary path inside the package. */
 		bins: Record<string, string>;
 	}>;
-	publishOrder: string[];
+	publishOrder: Array<string>;
 	/** Extension build hook output per command; absent when `--no-validate` skipped the hooks. */
 	build?: Record<string, BuildReport>;
 };
@@ -148,8 +148,10 @@ export function validatePackageIdentity(
 	if (!isJsonObject(value)) {
 		throw new Error(`${source} must contain a JSON object.`);
 	}
-	if (typeof value.name !== "string" || value.name.trim() === "") {
-		throw new Error(`${source} name field must be a non-empty string.`);
+	if (typeof value.name !== "string" || !isNewNpmPackageName(value.name)) {
+		throw new Error(
+			`${source} name field must be an npm package name, such as "my-cli" or "@scope/my-cli", not ${JSON.stringify(value.name)}.`,
+		);
 	}
 	if (typeof value.version !== "string" || value.version.trim() === "") {
 		throw new Error(`${source} version field must be a non-empty string.`);
@@ -173,7 +175,7 @@ function getPackagePathSegment(packageName: string): string {
 }
 
 function platformBinMap(
-	commands: readonly string[],
+	commands: ReadonlyArray<string>,
 	target: DistributionTarget,
 ): Record<string, string> {
 	return Object.fromEntries(
@@ -183,30 +185,39 @@ function platformBinMap(
 
 function buildDistributionRootPackageJson(
 	metadata: DistributionMetadata,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
 	{ artifactDirs, manPages }: StagingOptions,
 ): RootPublishPackageJson {
-	const rootPackageJson: RootPublishPackageJson = {
-		...metadata.rootPackageJson,
-		name: metadata.rootPackageName,
-		version: metadata.version,
-		type: "module",
-		files: ["bin", ...artifactDirs],
-		bin: Object.fromEntries(commands.map((command) => [command, `bin/${command}.js`])),
-		dependencies: metadata.dependencies,
-		...(targets.length > 0
-			? {
-					optionalDependencies: Object.fromEntries(
-						targets.map((target) => [target.packageName, metadata.version]),
-					),
-				}
-			: {}),
-		...(manPages.length > 0 ? { man: manPages.map((page) => `./man/${page}`) } : {}),
-		exports: metadata.exports,
-		peerDependencies: metadata.peerDependencies,
-		peerDependenciesMeta: metadata.peerDependenciesMeta,
-	};
+	// Assigned in written order: a key the project's metadata has keeps its place, new keys follow.
+	const rootPackageJson: RootPublishPackageJson = { ...metadata.rootPackageJson };
+	// Library exports keep the project's range: their consumers import them on their own Node.
+	if (targets.length > 0) {
+		const { engines } = metadata.rootPackageJson;
+		const projectEngines = isJsonObject(engines) ? engines : {};
+		if (metadata.exports === undefined || projectEngines.node === undefined) {
+			rootPackageJson.engines = { ...projectEngines, node: LAUNCHER_NODE_RANGE };
+		}
+	}
+	rootPackageJson.name = metadata.rootPackageName;
+	rootPackageJson.version = metadata.version;
+	rootPackageJson.type = "module";
+	rootPackageJson.files = ["bin", ...artifactDirs];
+	rootPackageJson.bin = Object.fromEntries(
+		commands.map((command) => [command, `bin/${command}.js`]),
+	);
+	rootPackageJson.dependencies = metadata.dependencies;
+	if (targets.length > 0) {
+		rootPackageJson.optionalDependencies = Object.fromEntries(
+			targets.map((target) => [target.packageName, metadata.version]),
+		);
+	}
+	if (manPages.length > 0) {
+		rootPackageJson.man = manPages.map((page) => `./man/${page}`);
+	}
+	rootPackageJson.exports = metadata.exports;
+	rootPackageJson.peerDependencies = metadata.peerDependencies;
+	rootPackageJson.peerDependenciesMeta = metadata.peerDependenciesMeta;
 
 	return rootPackageJson;
 }
@@ -232,6 +243,12 @@ function hasNodeInvalidSegment(target: string): boolean {
 		});
 }
 
+const fail = (detail: string): never => {
+	throw new Error(
+		`package.json exports ${detail}\n  crust build stages only bin/, Extension artifacts, and crust.include directories into the root package; point exports at a crust.include directory or remove the field.`,
+	);
+};
+
 /**
  * Checks a package.json `exports` map against the staged root package: every
  * target must be a `./`-relative path to a file that staging copied there (a
@@ -245,13 +262,10 @@ function validateStagedExports(
 	rootDir: string,
 	sourceType: JsonValue | undefined,
 ): void {
-	const fail = (detail: string): never => {
-		throw new Error(
-			`package.json exports ${detail}\n  crust build stages only bin/, Extension artifacts, and crust.include directories into the root package; point exports at a crust.include directory or remove the field.`,
-		);
-	};
 	const checkTarget = (target: JsonValue, at: string): void => {
-		if (target === null) return;
+		if (target === null) {
+			return;
+		}
 		if (isString(target)) {
 			const staged = resolve(rootDir, target);
 			if (!target.startsWith("./") || !isWithin(rootDir, staged)) {
@@ -287,7 +301,9 @@ function validateStagedExports(
 			return;
 		}
 		if (!isJsonObject(target)) {
-			fail(`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`);
+			return fail(
+				`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`,
+			);
 		}
 		for (const [condition, value] of Object.entries(target)) {
 			if (condition.startsWith(".")) {
@@ -349,7 +365,9 @@ function validatePeerDependencies(
 		assertPublishableRange(range, `package.json peerDependencies[${JSON.stringify(name)}]`);
 		ranges[name] = range;
 	}
-	if (peerDependenciesMeta === undefined) return { peerDependencies: ranges };
+	if (peerDependenciesMeta === undefined) {
+		return { peerDependencies: ranges };
+	}
 	if (!isJsonObject(peerDependenciesMeta)) {
 		throw new Error("package.json peerDependenciesMeta must be an object keyed by peer name.");
 	}
@@ -363,21 +381,27 @@ function validatePeerDependencies(
 	return { peerDependencies: ranges, peerDependenciesMeta };
 }
 
+/**
+ * A platform package holds the binary for the root package's launcher and is not installed on its
+ * own, so it declares no `bin`: the root provides the commands. (A `bin` of the same name in an
+ * optional package npm skips also makes npm 10 drop the root's command.)
+ */
 function buildDistributionPlatformPackageJson(
 	metadata: DistributionMetadata,
-	commands: readonly string[],
 	target: DistributionTarget,
 ): PlatformPublishPackageJson {
-	return {
+	const platformPackageJson: PlatformPublishPackageJson = {
 		...metadata.rootPackageJson,
 		name: target.packageName,
 		version: metadata.version,
 		files: ["bin"],
-		bin: platformBinMap(commands, target),
 		os: [target.os],
 		cpu: [target.cpu],
-		...(target.libc ? { libc: [target.libc] } : {}),
 	};
+	if (target.libc) {
+		platformPackageJson.libc = [target.libc];
+	}
+	return platformPackageJson;
 }
 
 function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadata {
@@ -391,6 +415,13 @@ function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadat
 		if (value !== undefined) {
 			metadata[key] = value;
 		}
+	}
+	// pnpm writes `publishConfig.bin` over `bin` when it packs. Each staged `bin` is generated:
+	// the project's override would replace the root's launchers and give a platform package a command.
+	const { publishConfig } = metadata;
+	if (isJsonObject(publishConfig)) {
+		const { bin: _bin, ...kept } = publishConfig;
+		metadata.publishConfig = kept;
 	}
 
 	return metadata;
@@ -407,12 +438,9 @@ function validatePackageNameLength(packageName: string): void {
 /** `crust.external` ranges, already validated by `planBuild`; re-asserted for their type. */
 function externalDependencies(
 	pkgJson: IdentifiedPackageJson,
-	external: readonly string[],
+	external: ReadonlyArray<string>,
 ): Record<string, string> {
-	const dependencies =
-		pkgJson.dependencies !== undefined && isJsonObject(pkgJson.dependencies)
-			? pkgJson.dependencies
-			: {};
+	const dependencies = isJsonObject(pkgJson.dependencies) ? pkgJson.dependencies : {};
 	return Object.fromEntries(
 		external.map((name) => {
 			const range = dependencies[name];
@@ -424,21 +452,30 @@ function externalDependencies(
 
 function resolveDistributionMetadata(
 	pkgJson: IdentifiedPackageJson,
-	external: readonly string[],
+	external: ReadonlyArray<string>,
 ): DistributionMetadata {
 	validatePackageNameLength(pkgJson.name);
 
-	return {
+	const metadata: DistributionMetadata = {
 		rootPackageName: pkgJson.name,
 		version: pkgJson.version,
 		rootPackageJson: pickRootMetadata(pkgJson),
 		sourceType: pkgJson.type,
-		...(pkgJson.exports !== undefined ? { exports: pkgJson.exports } : {}),
-		...(pkgJson.peerDependencies !== undefined
-			? validatePeerDependencies(pkgJson.peerDependencies, pkgJson.peerDependenciesMeta)
-			: {}),
-		...(external.length > 0 ? { dependencies: externalDependencies(pkgJson, external) } : {}),
 	};
+	// Node resolves `exports: null` like an absent field, so it publishes no library.
+	if (pkgJson.exports !== undefined && pkgJson.exports !== null) {
+		metadata.exports = pkgJson.exports;
+	}
+	if (pkgJson.peerDependencies !== undefined) {
+		Object.assign(
+			metadata,
+			validatePeerDependencies(pkgJson.peerDependencies, pkgJson.peerDependenciesMeta),
+		);
+	}
+	if (external.length > 0) {
+		metadata.dependencies = externalDependencies(pkgJson, external);
+	}
+	return metadata;
 }
 
 function resolveDistributionTarget<T extends string>(
@@ -451,7 +488,7 @@ function resolveDistributionTarget<T extends string>(
 	const packageName = derivePlatformPackageName(rootPackageName, info.alias);
 	validatePackageNameLength(packageName);
 
-	return {
+	const distributionTarget: DistributionTarget<T> = {
 		target,
 		platformKey: info.platformKey,
 		targetAlias: info.alias,
@@ -460,11 +497,14 @@ function resolveDistributionTarget<T extends string>(
 		packageDir: resolve(stageDir, info.alias),
 		os: info.os,
 		cpu: info.cpu,
-		...(info.libc ? { libc: info.libc } : {}),
 	};
+	if (info.libc) {
+		distributionTarget.libc = info.libc;
+	}
+	return distributionTarget;
 }
 
-function writeJson<T>(path: string, value: T): void {
+function writeJson(path: string, value: unknown): void {
 	writeFileSync(path, `${JSON.stringify(value, null, "\t")}\n`);
 }
 
@@ -475,11 +515,13 @@ function copyRootReadme(cwd: string, rootDir: string): void {
 	}
 }
 
-function copyLicense(cwd: string, packageDirs: readonly string[]): void {
+function copyLicense(cwd: string, packageDirs: ReadonlyArray<string>): void {
 	const licenseName = ["LICENSE", "LICENSE.md", "LICENCE", "LICENCE.md"].find((name) =>
 		existsSync(join(cwd, name)),
 	);
-	if (!licenseName) return;
+	if (!licenseName) {
+		return;
+	}
 	const licensePath = join(cwd, licenseName);
 
 	for (const packageDir of packageDirs) {
@@ -491,10 +533,11 @@ function writeDistributionManifest(
 	stageDir: string,
 	metadata: DistributionMetadata,
 	identity: Pick<DistributionManifest, "runtime" | "artifact" | "embeddedRuntimeVersion">,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
+	beside: Array<string>,
 	build: Record<string, BuildReport> | undefined,
-): string {
+): void {
 	const manifest: DistributionManifest = {
 		version: metadata.version,
 		...identity,
@@ -503,29 +546,38 @@ function writeDistributionManifest(
 			dir: "root",
 			bins: [...commands],
 		},
-		packages: targets.map((target) => ({
-			target: target.targetAlias,
-			name: target.packageName,
-			dir: target.targetAlias,
-			os: target.os,
-			cpu: target.cpu,
-			...(target.libc ? { libc: target.libc } : {}),
-			bins: platformBinMap(commands, target),
-		})),
+		packages: targets.map((target) => {
+			const pkg: Omit<DistributionManifest["packages"][number], "bins"> = {
+				target: target.targetAlias,
+				name: target.packageName,
+				dir: target.targetAlias,
+				os: target.os,
+				cpu: target.cpu,
+			};
+			if (target.libc) {
+				pkg.libc = target.libc;
+			}
+			return { ...pkg, bins: platformBinMap(commands, target) };
+		}),
 		publishOrder: [...targets.map((target) => target.targetAlias), "root"],
-		...(build ? { build } : {}),
 	};
+	if (identity.artifact === "package") {
+		manifest.root.beside = beside;
+	}
+	if (build) {
+		manifest.build = build;
+	}
 
-	const manifestPath = join(stageDir, "manifest.json");
-	writeJson(manifestPath, manifest);
-	return manifestPath;
+	writeJson(join(stageDir, "manifest.json"), manifest);
 }
 
-/** `pkg` without `engines.node`, dropping `engines` once nothing else is left. */
-function omitNodeEngine(pkg: PublishPackageMetadata): PublishPackageMetadata {
+/** `pkg` without `engines[runtime]`, dropping `engines` once nothing else is left. */
+function omitEngine(pkg: PublishPackageMetadata, runtime: BuildRuntime): PublishPackageMetadata {
 	const { engines, ...rest } = pkg;
-	if (engines === undefined || !isJsonObject(engines) || engines.node === undefined) return pkg;
-	const others = Object.entries(engines).filter(([runtime]) => runtime !== "node");
+	if (!isJsonObject(engines) || engines[runtime] === undefined) {
+		return pkg;
+	}
+	const others = Object.entries(engines).filter(([key]) => key !== runtime);
 	return others.length > 0 ? { ...rest, engines: Object.fromEntries(others) } : rest;
 }
 
@@ -534,12 +586,12 @@ function stageDistributionPackages(
 	stageDir: string,
 	metadata: DistributionMetadata,
 	platformMetadata: DistributionMetadata,
-	commands: readonly string[],
-	targets: readonly DistributionTarget[],
+	commands: ReadonlyArray<string>,
+	targets: ReadonlyArray<DistributionTarget>,
 	options: StagingOptions,
 ): void {
-	// No wipe here: the build command clears stageDir before Extension hooks fill
-	// stageDir/artifacts, which this function reads.
+	// No wipe here: the build command stages into a fresh directory, where Extension
+	// hooks already filled stageDir/artifacts, which this function reads.
 	const rootDir = join(stageDir, "root");
 	const rootBinDir = join(rootDir, "bin");
 	mkdirSync(rootBinDir, { recursive: true });
@@ -554,7 +606,7 @@ function stageDistributionPackages(
 		mkdirSync(join(target.packageDir, "bin"), { recursive: true });
 		writeJson(
 			join(target.packageDir, "package.json"),
-			buildDistributionPlatformPackageJson(platformMetadata, commands, target),
+			buildDistributionPlatformPackageJson(platformMetadata, target),
 		);
 	}
 
@@ -564,7 +616,7 @@ function stageDistributionPackages(
 export type DistributeBuildPlan = {
 	cwd: string;
 	/** Validated package.json `bin` entries, in declaration order; never empty. */
-	entries: readonly BinEntry[];
+	entries: ReadonlyArray<BinEntry>;
 	stageDir: string;
 	/** Application runtime recorded in `manifest.json`. */
 	runtime: BuildRuntime;
@@ -573,9 +625,9 @@ export type DistributeBuildPlan = {
 	outDir: string;
 	userPackageJson: IdentifiedPackageJson;
 	/** Validated `crust.include` entries; directories staged like Extension artifacts. */
-	include: readonly string[];
+	include: ReadonlyArray<string>;
 	/** Validated `crust.external` names, shipped as root `dependencies`; empty for binaries. */
-	external: readonly string[];
+	external: ReadonlyArray<string>;
 };
 
 /**
@@ -588,14 +640,14 @@ export type DistributeBuildPlan = {
 export type Distribution<T extends string> =
 	| {
 			table: TargetTable<T>;
-			targets: readonly T[];
+			targets: ReadonlyArray<T>;
 			/** Version the selected compiler embeds; recorded in `manifest.json`. */
 			embeddedRuntimeVersion: string;
 			execute: (entryPath: string, outfilePath: string, target: T) => Promise<void>;
 	  }
 	| {
 			table?: undefined;
-			execute: (entryPath: string, outfilePath: string) => Promise<void>;
+			execute: (entryPath: string, outfilePath: string) => Promise<BundleOutput | void>;
 	  };
 
 /**
@@ -610,6 +662,18 @@ export type BuildArtifact =
 	| { kind: "executable"; path: string; command: string; target: string }
 	| { kind: "bundle"; path: string; command: string };
 
+/** Where `crust build` and `crust publish` report progress, one line at a time. */
+/**
+ * What a runtime package's `execute` reports of a command: what its line adds, such as
+ * `code cache on`, and the files beside its launcher that belong to it.
+ */
+export type BundleOutput = { said?: string; beside?: ReadonlyArray<string> };
+
+export interface LineIO {
+	readonly stdout: (line: string) => void;
+	readonly stderr: (line: string) => void;
+}
+
 /**
  * Stages the npm tree in `plan.stageDir`. `build` is each command's Extension
  * build hook report, recorded in `manifest.json`; omit it when the hooks did not run.
@@ -618,19 +682,21 @@ export type BuildArtifact =
 export async function runDistributeBuild<T extends string>(
 	plan: DistributeBuildPlan,
 	distribution: Distribution<T>,
-	io: InvocationIO,
+	io: LineIO,
 	build?: Record<string, BuildReport>,
-): Promise<BuildArtifact[]> {
+): Promise<Array<BuildArtifact>> {
 	const sourceMetadata = resolveDistributionMetadata(plan.userPackageJson, plan.external);
 	const commands = plan.entries.map((entry) => entry.command);
 	const table = distribution.table;
-	// A Node binary embeds the Node that engines.node was checked against; its
-	// users need only the launcher's Node. The root keeps engines.node for the
-	// consumers of a staged library `exports`, which run on their own Node.
-	const platformMetadata =
-		plan.runtime === "node" && table
-			? { ...sourceMetadata, rootPackageJson: omitNodeEngine(sourceMetadata.rootPackageJson) }
-			: sourceMetadata;
+	// A binary embeds the runtime that engines[runtime] was checked against; its
+	// users need only the launcher's Node. The root keeps the project's engines for
+	// the consumers of a staged library `exports`, which run on their own runtime.
+	const platformMetadata = table
+		? {
+				...sourceMetadata,
+				rootPackageJson: omitEngine(sourceMetadata.rootPackageJson, plan.runtime),
+			}
+		: sourceMetadata;
 	const metadata = sourceMetadata.exports === undefined ? platformMetadata : sourceMetadata;
 	const distributionTargets = table
 		? distribution.targets.map((target) =>
@@ -638,15 +704,15 @@ export async function runDistributeBuild<T extends string>(
 			)
 		: [];
 
-	io.stdout(
-		table
-			? `Staging ${bold(`${distributionTargets.length}`)} distribution target(s) in ${dim(plan.stageDir)}...`
-			: `Staging a root-only npm package in ${dim(plan.stageDir)}...`,
-	);
-
 	const artifactOutDir = plan.validate ? plan.outDir : undefined;
 	const artifacts = collectArtifacts(artifactOutDir);
-	const includeDirs = collectIncludeDirs(plan.cwd, plan.stageDir, plan.include, artifacts.names);
+	// The build stages outside .crust/ and then replaces it, so both are output directories.
+	const includeDirs = collectIncludeDirs(
+		plan.cwd,
+		[plan.stageDir, resolve(plan.cwd, CRUST_DIR)],
+		plan.include,
+		artifacts.names,
+	);
 	stageDistributionPackages(
 		plan.cwd,
 		plan.stageDir,
@@ -661,7 +727,7 @@ export async function runDistributeBuild<T extends string>(
 	);
 
 	const rootDir = join(plan.stageDir, "root");
-	const produced: BuildArtifact[] = [
+	const produced: Array<BuildArtifact> = [
 		{ kind: "package-json", path: join(rootDir, "package.json") },
 		...distributionTargets.map((targetPackage): BuildArtifact => ({
 			kind: "package-json",
@@ -687,7 +753,7 @@ export async function runDistributeBuild<T extends string>(
 	for (const { name, sourceDir, dereference } of copies) {
 		const options = { recursive: true, dereference, verbatimSymlinks: !dereference };
 		cpSync(sourceDir, join(rootDir, name), options);
-		// resolveArtifactDir (core) computes `<root>/<name>` from a Node bundle but
+		// artifactPath (core) computes `<root>/<name>` from a Node bundle but
 		// `dirname(process.execPath)/<name>` from a compiled binary, which is a
 		// platform package's bin dir — the root package is unreachable from there,
 		// so each platform package ships its own copy of the artifacts.
@@ -702,23 +768,44 @@ export async function runDistributeBuild<T extends string>(
 	}
 
 	const rootBinDir = join(rootDir, "bin");
+	// As the path will be once the stage replaces .crust/, from the project.
+	const shown = (path: string) => join(CRUST_DIR, relative(plan.stageDir, path));
+	const binaryPath = (target: (typeof distributionTargets)[number], command: string) =>
+		join(target.packageDir, "bin", binaryFilename(command, target));
+	// Every binary's line ends at one column: the widest alias and path are known before the first.
+	const aliasWidth = Math.max(0, ...distributionTargets.map((target) => target.targetAlias.length));
+	const pathWidth = Math.max(
+		0,
+		...distributionTargets.flatMap((target) =>
+			plan.entries.map(({ command }) => shown(binaryPath(target, command)).length),
+		),
+	);
+	// Recorded so `crust publish` can check that each launcher's files are staged.
+	const beside: Array<string> = [];
 	if (table) {
 		for (const { command } of plan.entries) {
 			const launcherPath = join(rootBinDir, `${command}.js`);
-			writeFileSync(launcherPath, generateLauncher(command, distributionTargets), {
-				mode: 0o755,
-			});
+			writeFileSync(
+				launcherPath,
+				generateLauncher(command, metadata.version, distributionTargets),
+				{
+					mode: 0o755,
+				},
+			);
 			produced.push({ kind: "launcher", path: launcherPath, command });
 		}
 		for (const targetPackage of distributionTargets) {
 			for (const { command, entryPath } of plan.entries) {
-				const outfilePath = join(
-					targetPackage.packageDir,
-					"bin",
-					binaryFilename(command, targetPackage),
-				);
-				io.stdout(`  ${cyan("→")} ${bold(targetPackage.targetAlias)}: ${dim(outfilePath)}`);
+				const outfilePath = binaryPath(targetPackage, command);
+				const started = performance.now();
 				await distribution.execute(entryPath, outfilePath, targetPackage.target);
+				io.stdout(
+					stepLine(
+						"Compile",
+						`${padEnd(targetPackage.targetAlias, aliasWidth)}  ${padEnd(shown(outfilePath), pathWidth)}`,
+						`${padStart(formatSize(statSync(outfilePath).size), 8)}  ${padStart(formatDuration(performance.now() - started), 6)}`,
+					),
+				);
 				produced.push({
 					kind: "executable",
 					path: outfilePath,
@@ -730,15 +817,29 @@ export async function runDistributeBuild<T extends string>(
 	} else {
 		for (const { command, entryPath } of plan.entries) {
 			const rootBinPath = join(rootBinDir, `${command}.js`);
-			io.stdout(`  ${cyan("→")} ${bold("root")}: ${dim(rootBinPath)}`);
-			await distribution.execute(entryPath, rootBinPath);
+			const started = performance.now();
+			const output = await distribution.execute(entryPath, rootBinPath);
+			beside.push(...(output?.beside ?? []));
+			const said = output?.said;
+			// A launcher's bundle sits beside it, so the command weighs both.
+			const bytes = [`${command}.js`, ...(output?.beside ?? [])].reduce(
+				(sum, file) => sum + statSync(join(rootBinDir, file)).size,
+				0,
+			);
+			io.stdout(
+				stepLine(
+					"Bundle",
+					`${shown(rootBinPath)}${said ? dim(` · ${said}`) : ""}`,
+					`${formatSize(bytes)}  ${formatDuration(performance.now() - started)}`,
+				),
+			);
 			produced.push({ kind: "bundle", path: rootBinPath, command });
 		}
 	}
 
 	// Written last: `crust publish` treats manifest.json as proof of a complete
 	// build, so a failed compile must not leave one behind.
-	const manifestPath = writeDistributionManifest(
+	writeDistributionManifest(
 		plan.stageDir,
 		metadata,
 		table
@@ -750,15 +851,8 @@ export async function runDistributeBuild<T extends string>(
 			: { runtime: plan.runtime, artifact: "package" },
 		commands,
 		distributionTargets,
+		beside,
 		build,
 	);
-	io.stdout(
-		`\n${green("✓")} Staged ${bold(`${distributionTargets.length + 1}`)} npm package(s) successfully:`,
-	);
-	io.stdout(`  ${rootDir}`);
-	for (const targetPackage of distributionTargets) {
-		io.stdout(`  ${targetPackage.packageDir}`);
-	}
-	io.stdout(`\n${dim("Manifest:")} ${manifestPath}`);
 	return produced;
 }

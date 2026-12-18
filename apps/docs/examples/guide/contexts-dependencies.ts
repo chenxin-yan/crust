@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { execute, Crust, defineContext } from "crustjs";
 
 const config = defineContext("config").setup(() => ({ region: "eu" }));
 const api = defineContext("api")
@@ -15,4 +15,4 @@ const app = new Crust("app").provide(config(), api()).command("regions", (comman
 	}),
 );
 
-await app.execute();
+await execute(app);

@@ -1,0 +1,38 @@
+{
+  "title": "CrustJS - TypeScript CLIフレームワーク",
+  "siteName": "CrustJS CLIフレームワーク",
+  "description": "TypeScriptでコマンドを一度定義するだけ。人にもエージェントにも使える、型付きの構造化CLIを届けよう。",
+  "roadmap": "ロードマップ",
+  "modules": "モジュール",
+  "showcase": {
+    "heading": "Crustの動作を見る",
+    "runtime": "実行環境",
+    "terminal": "ターミナル",
+    "features": {
+      "typed": {
+        "tab": "型付き入力",
+        "title": "引数とフラグの定義から型を推論"
+      },
+      "schema": {
+        "tab": "入力検証",
+        "title": "アクションの実行前に入力をチェック"
+      },
+      "json": {
+        "tab": "JSONとスキーマ",
+        "title": "エージェントによる入力の確認と結果の読み取りに対応"
+      },
+      "contexts": {
+        "tab": "コンテキスト",
+        "title": "必要に応じてリソースを開き、後処理は自動で"
+      },
+      "help-and-skills": {
+        "tab": "ヘルプとスキル",
+        "title": "同じコマンドからヘルプとエージェント用スキルを生成"
+      },
+      "build": {
+        "tab": "ビルド",
+        "title": "単体で動作するバイナリとエージェント用スキルをパッケージ化"
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { execute, Crust, defineContext } from "crustjs";
 
 const api = defineContext("api").setup(() => ({
 	get: (path: string) => `https://api.example.com${path}`,
@@ -12,4 +12,4 @@ const status = new Crust("status")
 		stdout(client.get("/status"));
 	});
 
-await status.execute();
+await execute(status);

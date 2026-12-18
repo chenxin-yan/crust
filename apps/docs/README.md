@@ -8,13 +8,42 @@ pnpm run dev
 
 ## Source-derived references
 
-- Use `<auto-type-table path="…" name="…" />` for object shapes, pointing from the MDX page to the owning declaration. Do not commit generator caches or `.source` output.
+- Use `<auto-type-table path="…" name="…" />` for object shapes, pointing from the MDX page to the owning declaration. Do not commit generator caches.
 - Property tables can omit readonly modifiers, unions, overloads and generic constraints. Label signature sketches as summaries and link owning source files for exact contracts. Source links track `main`; installed declarations describe released versions.
 - Keep behavior, computed defaults and rationale authored; `@default` is documentation, not runtime verification. Label curated export summaries as curated.
-- A package's `package.json` `description` is its only description. Package pages (`modules/<slug>.mdx` or `modules/<slug>/index.mdx`) take it as their frontmatter `description`, and `<PackageTable group="…" />` on the modules overview renders it (`package-pages.ts`); package READMEs and the root README table repeat it verbatim, checked by `scripts/package-descriptions.test.ts`.
-- Keep complete, high-risk examples in `examples/` and embed them with `<include lang="ts">…</include>` so the docs TypeScript project checks them. Partial sketches can remain MDX fences.
+- A package's `package.json` `description` is its only description. Package READMEs and the root README table repeat it verbatim, checked by `scripts/package-descriptions.test.ts`. Only list installable packages there.
+- Register module pages by their URL slug in `src/lib/packages.ts`: package manifests go in `PACKAGES` (`core` → `crustjs`, `crust` → `@crustjs/cli`); a `crustjs/<slug>` subpath gets a description in `MODULES` and shares the framework version. Omit the frontmatter `description` on these pages. The registry feeds page descriptions, the homepage and `<PackageTable group="…" />` on the modules overview (`package-pages.ts`).
+- Keep complete, high-risk examples in `examples/` and embed them with `<include lang="ts">…</include>` so the docs TypeScript project checks them. Embed part of a file with `file.ts#name` and `//#region name` / `//#endregion` markers. Partial sketches can remain MDX fences.
+- When you add, remove or reorder a page, update its folder's `meta.json` and the cross-links to it.
+
+## Translations
+
+English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit only the unsuffixed MDX, sidebar metadata, English JSX and `src/messages/en/`. CI rejects changes to localized MDX, non-English message files, `src/_gt/` and `gt-lock.json` outside the automated release PR. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
+
+The GT TanStack Start integration uses `<T>` for JSX and `useGT()` for attributes and conditional text in the landing hero. The Vite plugin loads the translated `src/_gt/[locale].json` files. English renders directly from the source. Run `pnpm exec gt validate` from `apps/docs` to check inline source messages offline. The existing `{-$lang}` routes handle URL prefixes, so the router integration disables GT's automatic rewrite. Fumadocs uses GT's locale and switch handler for its language menu.
+
+Keep the CI key out of the dev server environment: GT's Vite plugin exposes `GT_API_KEY` to the browser during development.
+
+Prerendered English pages stay unprefixed. For live HTML requests to `/` or `/docs/...` without a locale, GT checks the locale cookie and then `Accept-Language`. If it selects another supported language, the server issues a temporary, non-cacheable redirect to its prefixed URL before loading the page. Explicit locale paths and Markdown downloads do not negotiate.
+
+The [release workflow](../../.github/workflows/release.yml) runs General Translation (GT) when Changesets creates or refreshes the release PR on `main`. Docs-only changes update a pending release or wait for the next one. Only release preparation needs `GT_PROJECT_ID` and `GT_API_KEY` and spends GT credits. It restores literal CLI examples, checks translated headings and removes translations of deleted pages and message files.
+
+### Before merging a release PR
+
+1. Wait for the **Release** run covering the latest English changes on `main` to finish. Check that the release branch contains those changes. If GT failed, fix the source or GT issue and rerun the failed job. Do not merge the previous release commit while a refresh is pending or failed.
+2. Review the generated files alongside the package versions. On the latest release PR commit, select [**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow) if prompted. Wait for **CI passed**, including **Docs build**, on that commit. The earlier checks on English copies do not validate the generated translations.
+
+Make corrections in English or GT, not on the release branch. For GT-only corrections, set the Actions repository variable `CRUST_GT_FORCE_DOWNLOAD` to `true` before refreshing the release PR. Leave it set until that release merges, then remove it. This downloads corrected translations even when the English source matches `gt-lock.json`; it does not force retranslation.
+
+### Checking English changes
+
+Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without uploading. The English catalog is generated from sidebar labels and package descriptions; do not edit `src/messages/en/catalog.json`.
+
+Local checks use the checked-in translations. A new English message key can cause missing-key errors in `src/lib/i18n.ts`, and old localized MDX can reference deleted examples or types. To check the English source in isolation, run the **Check English sources before translation** step from [CI](../../.github/workflows/ci.yml) in `apps/docs` in a **disposable checkout** before the validation commands below. It overwrites translated files. Release PR and pre-publish checks use the generated translations instead.
 
 ## Validation
+
+The docs build checks internal documentation links and heading fragments against the prerendered HTML with `bun check-links.mjs`.
 
 Run the existing docs gates from the repository root (also run by CI for docs and package changes):
 
@@ -22,6 +51,6 @@ Run the existing docs gates from the repository root (also run by CI for docs an
 pnpm exec vp run --fail-if-no-match --filter ./apps/docs check:types:task
 pnpm run lint apps/docs
 pnpm run format apps/docs
-pnpm --dir apps/docs exec vp test run
+pnpm --dir apps/docs run test --run
 pnpm run build:docs
 ```

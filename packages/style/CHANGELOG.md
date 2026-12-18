@@ -1,5 +1,104 @@
 # @crustjs/style
 
+## 0.7.0
+
+### Minor Changes
+
+- [#948](https://github.com/chenxin-yan/crust/pull/948) [`da237d0`](https://github.com/chenxin-yan/crust/commit/da237d058ce62bb1aa81f23b331ccaffbdb342b4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Compose styles left to right with `pipe`. Replace `style.bold.red` with `pipe(red, bold)` to preserve nesting. `createStyle({ output })` now returns a composer: use `paint(red)` or `paint(red, bold)` instead of methods. The `style` singleton, `createPlainStyle`, instance and chain types, and raw ANSI pairs are removed.
+  
+  Use `fg(color)(text)`, `bg(color)(text)` and `link(url, options)(text)`. Stored pipes follow stdout and the environment at call time. Configured composers bind built-in styles, including nested pipes, to settings captured at creation.
+
+- [#947](https://github.com/chenxin-yan/crust/pull/947) [`e45893e`](https://github.com/chenxin-yan/crust/commit/e45893efc43ca98791e0dd9a4d93b6f7ba26f67b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking for Style users:** install `@crustjs/format` and move imports of `stringWidth`, `padStart`, `padEnd`, `center`, and `table` there. Replace `table(headers, rows, options)` with `table(rows, { columns })`. Use scalar keys or `{ header, value: (row) => cell, align? }` columns and set `border: true` to keep pipe borders. Crust's terminal consumers now depend directly on Format for layout.
+
+### Patch Changes
+
+- [#951](https://github.com/chenxin-yan/crust/pull/951) [`e488b6a`](https://github.com/chenxin-yan/crust/commit/e488b6ae632bfd5a986847ce6afe067f2a258bf3) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Ship authoring skills and their references with the packages they teach. Run `npx skills sync --dry-run` to preview the skills from installed dependencies, then `npx skills sync` to link them into a project. No install hook or runtime dependency is required.
+
+- [#940](https://github.com/chenxin-yan/crust/pull/940) [`6a477a0`](https://github.com/chenxin-yan/crust/commit/6a477a0fbfa231709c57cc4c0fe5a563c4049f59) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - - Core checks every branch of a typed run input for unknown keys. A failed injected stdin close now reports a cleanup error and turns success into exit code 1.
+  - With `--json` and `.output()`, fallback text on stderr is limited to 64 KiB of complete writes, with a truncation notice.
+  - Bash completion recognizes bundled switches ending in a value-taking short. OpenAPI pagination stops on a repeated URL, method and request init, even across intervening pages.
+  - Node binary builds recover interrupted extractions one at a time, retain the lock if cleanup fails, and identify the file blocking interrupted recovery.
+  - `fileLock()` and `lockedFile()` no longer take locks by age. They recover only verifiably dead owners and fail with `LOCK` after 40 seconds. Stop all old writers before upgrading; old lock records cannot prove ownership.
+  - Node terminal widths use Unicode East Asian Width instead of approximate block ranges. Bun bundles use the native width function and omit the JavaScript fallback.
+  - Testing helpers reject unrelated captures during an environment or working-directory override. Awaiting captures inside `withEnv()` still works.
+
+## 0.6.1
+
+### Patch Changes
+
+- [#913](https://github.com/chenxin-yan/crust/pull/913) [`7b2f4f4`](https://github.com/chenxin-yan/crust/commit/7b2f4f466af97401c0bc89744635e456d348b15f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Parse hex colors once per input and reuse the ANSI sequences in saved `fg()` and `bg()` chains while the color depth stays the same.
+
+- [#914](https://github.com/chenxin-yan/crust/pull/914) [`86ef5b8`](https://github.com/chenxin-yan/crust/commit/86ef5b839023bb9d2116bef50eddfc8856525bb4) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Skip color depth detection when applying named styles such as `style.bold.cyan()`. The default `style` still checks the terminal on each call.
+
+- [#912](https://github.com/chenxin-yan/crust/pull/912) [`0e2dd7f`](https://github.com/chenxin-yan/crust/commit/0e2dd7f7825e7836c1503d59c985ed17078bbc91) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Importing `link` on its own no longer bundles the style chain engine, color depth detection, or CSS color names.
+
+## 0.6.0
+
+### Minor Changes
+
+- [#868](https://github.com/chenxin-yan/crust/pull/868) [`918c9dd`](https://github.com/chenxin-yan/crust/commit/918c9dd0bf0ba496541febb523cc24a01f699c23) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `createStyle` and `createPlainStyle` take `output`, the stream the text is written to: `createPlainStyle({ output: process.stderr })`. `overrides.isTTY` is removed; write `output: { isTTY }` instead. A stream is a terminal only when its `isTTY` is `true`; without `output`, `process.stdout` still decides.
+
+### Patch Changes
+
+- [#791](https://github.com/chenxin-yan/crust/pull/791) [`93537dc`](https://github.com/chenxin-yan/crust/commit/93537dc988166c029c3b421099021d499a0f0561) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A bundle that uses `createPlainStyle()` or the bare color helpers (`red`, `bold`, …) without `createStyle()` or `link()` no longer includes color depth detection or the hyperlink escape sequence, about 0.2 KB gzip less, as in a CLI built with `help()`.
+
+## 0.5.0
+
+### Minor Changes
+
+- [#772](https://github.com/chenxin-yan/crust/pull/772) [`ccc10ed`](https://github.com/chenxin-yan/crust/commit/ccc10edc33656c42e946fe0b6ecf504c16c45b58) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Behavior change:** `StyleInstance.trueColorEnabled` is removed. Read `style.colorDepth === "truecolor"`, which is what it returned.
+
+- [#711](https://github.com/chenxin-yan/crust/pull/711) [`eacd0df`](https://github.com/chenxin-yan/crust/commit/eacd0df0077cff9607dff4e1b3fecfd6f3b92bf6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `table(headers, rows, { border: false })` prints aligned columns without the `|` borders and the separator row: columns are separated by two spaces and lines carry no trailing spaces, as `docker ps` prints them.
+
+### Patch Changes
+
+- [#739](https://github.com/chenxin-yan/crust/pull/739) [`442bb7a`](https://github.com/chenxin-yan/crust/commit/442bb7a5111e29e57278b2fa37853cf7112c78c0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Optional options and definition keys accept an explicit `undefined` under `exactOptionalPropertyTypes`, so a value that may be absent, such as an optional flag's, can be passed on as it is: `{ env: flags.env }` instead of `...(flags.env ? { env: flags.env } : {})`. This covers the options of exported functions, constructors and builder methods, argument, flag and command definitions with the keys packages add to them, and configuration types. Without the option nothing changes. `updateNotifier()` also accepts a `latestVersion` that may be `undefined` when no `registryUrl` is given.
+
+- [#764](https://github.com/chenxin-yan/crust/pull/764) [`9a872e7`](https://github.com/chenxin-yan/crust/commit/9a872e72e5377ed9a690e9a3be204a9a5e05070d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `--help` starts faster, and is styled and wrapped for the stream it is written to.
+  
+  - `help()` styles its output for the invocation's `stdout` instead of `process.stdout`: `--help`, the `help` command, and the help `didYouMean({ mode: "help" })` prints. Help captured through `execute({ io })` or `captureExecute()` is plain unless that stream reports a terminal or `FORCE_COLOR` or `--color` forces colors. `renderHelp()` names no stream and still follows `process.stdout`.
+  - On a narrow terminal, a description with fewer than 16 columns left beside its label goes on the lines below the label. Descriptions used to wrap to at least 20 columns however little room was left. Text still breaks only at spaces, so a label or a word wider than the terminal overflows it.
+  - Outside Windows, Core no longer loads `node:tty`, and `node:net` with it, to learn that a pipe or a file is not a terminal, nor on Linux for `/dev/null`: one `fstat` answers it. This runs whenever something reads `stdout.isTTY` or `stdout.columns`, as help does.
+  - A built CLI no longer bundles the chainable `style` object for help, `@crustjs/style` builds its Unicode property patterns the first time it measures a string that is not printable ASCII, and a parent's help lists children that have only metadata in one pass.
+  
+  **Behavior change:** the styling a description, an example, or a section body carries now follows the rules of help's own styling, from `help()` and from `renderHelp()`. On a terminal with `NO_COLOR` or `--no-color`, their colors go and their bold, underline, and hyperlinks stay; a description's own colors used to stay, and a section body used to lose everything. Where no ANSI goes (a pipe or file, `TERM=dumb`, `FORCE_COLOR=0`), help prints none; a description's or an example's styling used to stay.
+
+## 0.4.1
+
+### Patch Changes
+
+- [#663](https://github.com/chenxin-yan/crust/pull/663) [`c1b50a9`](https://github.com/chenxin-yan/crust/commit/c1b50a9d39086fc76820c290df0fb3a6c6f65e2d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `@crustjs/style` treats `TERM=dumb` as no ANSI support, like Node's `tty` color detection.
+  
+  **Behavior change:** on a terminal with `TERM=dumb`, modifiers (`bold`, links) are no longer emitted, and `COLORTERM=truecolor` no longer turns colors on. `FORCE_COLOR` still forces escape codes.
+
+- [#662](https://github.com/chenxin-yan/crust/pull/662) [`08ede40`](https://github.com/chenxin-yan/crust/commit/08ede40377c4749f73e5c4dd8130321b17b8890a) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - The optional `typescript` peer dependency now accepts TypeScript 5.9 and later (`>=5.9.0`) instead of only 7.x, so `npm install` no longer fails with `ERESOLVE` in projects on TypeScript 5.9 or 6. Before TypeScript 7, a one-character emoji `short` flag is rejected, and on 5.9 a `@crustjs/store` field's `validate` callback needs an explicit parameter type.
+
+## 0.4.0
+
+### Minor Changes
+
+- [#589](https://github.com/chenxin-yan/crust/pull/589) [`db2f5b3`](https://github.com/chenxin-yan/crust/commit/db2f5b391ccbcc6750e98e9219511ecf0820baf6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Add `createPlainStyle()`: plain style functions (`bold`, `red`, …) with fixed settings. It takes the same options as `createStyle()` and gives the same output, without chaining, `open`/`close`, or `fg`/`bg`, so importing it does not bundle the chain engine. Pass `overrides: { isTTY }` to decide color for a stream other than stdout. Its return type, `PlainStyle`, is exported.
+  
+  The default themes of `@crustjs/prompts` and `@crustjs/progress` use it to decide color from their own output stream, so apps that use prompts or spinners no longer bundle the chain engine. Output is unchanged.
+
+- [#584](https://github.com/chenxin-yan/crust/pull/584) [`bc85878`](https://github.com/chenxin-yan/crust/commit/bc858780958074fad17424509e5a4190e5e7d468) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** bare color and modifier exports (`bold`, `red`, `bgYellow`, …) are now plain functions. `bold.red` on a bare export no longer chains; use `style.bold.red`, or nest calls (`bold(red(text))`). Bare exports also no longer carry `open`/`close`; read them from `style.bold`. Calling a bare export, directly or as a tagged template, works as before and follows the same `NO_COLOR`, `FORCE_COLOR`, and TTY rules. Their new `PlainStyleFn` type is exported.
+  
+  Importing a bare export no longer bundles the chain engine, color parsing, or CSS color names, so apps that use `help()` ship smaller bundles. Chaining on `style` and `createStyle()` instances is unchanged.
+
+### Patch Changes
+
+- [#539](https://github.com/chenxin-yan/crust/pull/539) [`ce12aed`](https://github.com/chenxin-yan/crust/commit/ce12aed7a34275c49b54340d1995378afedfa2a6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Remove the `engines.deno` declaration; Deno is no longer supported.
+
+- [#592](https://github.com/chenxin-yan/crust/pull/592) [`4208178`](https://github.com/chenxin-yan/crust/commit/420817832f065c875e836b86deac832f84d86828) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Spinners and progress indicators without a `sink` or ambient terminal output now write standard error through the same writer as `@crustjs/core`'s default `stderr`, so inside a Command Action they stay in order with the action's `stderr()` lines and restore the cursor even when the process exits right away. Their default colors now follow only their own output, so creating a spinner no longer touches `process.stdout`, and `@crustjs/style` no longer reads `process.stdout` when `overrides.isTTY` is given.
+  
+  **Behavior change:** on macOS and Linux the default output is written synchronously to file descriptor 2, so replacing `process.stderr.write` no longer captures it. Pass a `sink` or use `withTerminalIO()` to capture spinner output.
+
+- [#513](https://github.com/chenxin-yan/crust/pull/513) [`6ef96cd`](https://github.com/chenxin-yan/crust/commit/6ef96cdc8349991ca77360e906f6ae56863cc38b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Create the `Intl.Segmenter` used by the Node `stringWidth()` fallback on first non-ASCII measurement instead of at import, and measure ANSI-styled ASCII without grapheme segmentation.
+
+- [#529](https://github.com/chenxin-yan/crust/pull/529) [`f49de57`](https://github.com/chenxin-yan/crust/commit/f49de57eb0d77220617792669fb185f1e20e656d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Importing `@crustjs/style` is cheaper: chain methods and `fg`/`bg` now live on one shared prototype instead of being defined on every chain function. Chaining and `AnsiPair` behavior are unchanged; `open`/`close` remain own properties of each chain.
+
+- [#530](https://github.com/chenxin-yan/crust/pull/530) [`6ce95ed`](https://github.com/chenxin-yan/crust/commit/6ce95edb85095d8e8c3ab27fed8226d320fc3d82) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `@crustjs/style` now tree-shakes: the default instance, its named color helpers, and the code tables are side-effect-free to bundlers, so importing only `stringWidth`, `padEnd`, or `table` no longer bundles the color engine (`stringWidth` alone: ~12 KB → ~2 KB minified).
+
 ## 0.3.6
 
 ### Patch Changes

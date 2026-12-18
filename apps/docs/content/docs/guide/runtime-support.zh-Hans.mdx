@@ -1,0 +1,49 @@
+---
+title: 运行时支持
+description: 在 Bun 和 Node.js 上运行同一个 CLI，并了解两者的差异。
+---
+
+Crust 的命令 API 同时支持 Bun 和 Node.js。入口文件保持不变，只需更换运行它的命令即可。
+
+## 运行同一个 CLI [#run-the-same-cli]
+
+[安装 Crust](/zh-Hans/docs/quick-start#manual-setup) 后，将以下内容保存为 `src/cli.ts`：
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/quick-start/manual.ts
+</include>
+
+| 运行时  | 库的最低版本要求 | 运行 TypeScript 示例     |
+| ------- | ---------------- | ------------------------ |
+| Bun     | 1.4+             | `bun run src/cli.ts Ada` |
+| Node.js | 24+              | `node src/cli.ts Ada`    |
+
+两者的输出均为：
+
+```text
+Hello, Ada!
+```
+
+类型检查需要 TypeScript 5.9 或更高版本。
+
+Node.js 会剥离类型，直接运行 TypeScript 文件。为此，你需要：
+
+- 在 `package.json` 中设置 `"type": "module"`。
+- 只使用可擦除的 TypeScript 语法，即不使用枚举或参数属性。具体限制请参阅 [Node 的类型剥离](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping)。
+
+## 为你的项目选择运行时 [#choose-a-runtime-for-your-project]
+
+```sh
+npx create-crust@latest my-cli --runtime node
+```
+
+- `--runtime` 用于选择运行时，它决定生成的 `dev` 脚本、TypeScript 设置以及目标运行时。
+- 构建产物是另一项独立选择 (`--artifact`) ，四种运行时/产物组合均可正常使用。可选值及默认值请参阅 [`create-crust` 选项](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)。
+
+构建和发布脚本请参阅[包设置](/zh-Hans/docs/guide/build-and-distribution#set-up-packagejson)。
+
+**运行时并不由包管理器决定。** 无论是 Bun 项目还是 Node.js 项目，都可以使用 npm、pnpm、Yarn 或 Bun 来安装依赖。
+
+## 构建与运行相互独立 [#build-separately-from-running]
+
+运行 Node.js 源代码或执行 `crust build` 时，你无需安装 Bun：通过 npm 安装的 `crust` 二进制文件自带 Bun (为 arm64 主机自身的 Bun 二进制目标构建时除外；参见[安装 `@crustjs/cli`](/zh-Hans/docs/modules/crust#install)) 。无论你交付的是运行时包还是独立二进制文件，也无论发布到 npm 还是其他渠道，都与你所用的运行时无关；参见[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。

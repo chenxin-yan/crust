@@ -1,0 +1,212 @@
+---
+title: "プロンプト"
+---
+
+`@crustjs/prompts` は、ターミナルプロンプト、`$EDITOR` ヘルパー、URL ランチャー、共有テーマ、注入可能なターミナル IO、カスタムプロンプト用のヘルパーをエクスポートします。プロンプトの UI はデフォルトで stderr に出力されます。Crust コマンドで不足している値を自動で入力してもらうには、`crustjs/extensions/prompts` の [`prompts()` 拡張機能](/ja/docs/modules/extensions/prompts)を使用してください。
+
+## インストール [#install]
+
+```npm
+npm install @crustjs/prompts
+```
+
+TypeScript は任意のピア依存関係です。
+
+## 簡単な例 [#quick-example]
+
+<include lang="ts">../../../examples/modules/prompts.ts#builtins</include>
+
+組み込みプロンプトは、送信された値を返します。`input()` と `password()` には、Standard Schema v1 の `schema` か、エラーをスローして検証する `validate` コールバックも指定できます。ただし、両方を同時に指定することはできません。
+
+```text
+┃ Project name?
+  crust-app│
+✓ Project name? crust-app
+```
+
+## IO の注入 [#injecting-io]
+
+<include lang="ts">../../../examples/modules/prompts.ts#io</include>
+
+各プロンプトは、省略可能な第 2 引数として `TerminalIO` を受け取ります。この引数では、`input`、`output`、`signal` をそれぞれ任意で指定できます。IO は、明示的に渡された IO、アンビエントな `withTerminalIO()` の IO、`process.stdin` と `process.stderr` の順に解決されます。Crust コマンド内では、アンビエントな `signal` はそのコマンド呼び出しのものになります。そのため、`SIGTERM`、Ctrl-C、または `execute(app, { signal })` の中断によって、待機中のプロンプトは自動的にキャンセルされます。
+
+アンビエントな `withTerminalIO()` のスコープは、`@crustjs/progress` と共有されます。
+
+## プロンプト [#prompts]
+
+プロンプト関数は `(options, io?)` を受け取ります。`input()`、`password()`、`editor()` では `options` を省略できます。選択肢プロンプトは選択肢の値のリテラル型を保持し、プレーンな文字列または `{ label, value }` オブジェクトを受け付けます (文字列以外の値には `{ label, value }` を使う必要があります) 。
+
+先行入力されたキーはバッファリングされ、同じ入力ストリーム上の後続のプロンプトに渡されます (たとえば `my-app⏎n⏎` を貼り付けると 2 つのプロンプトに続けて回答できます。また、Ctrl+C や Ctrl+D は、そのキー入力が対象とするプロンプトをキャンセルします) 。
+
+### `input(options?, io?)` [#inputoptions-io]
+
+```ts
+const name = await input({ message: "Name?", default: "anonymous" });
+```
+
+1行のテキスト入力です。カーソルによる編集、プレースホルダーテキスト、デフォルト値、バリデーションに対応しています。
+
+<auto-type-table path="../../../../../packages/prompts/src/prompts/input.ts" name="InputOptions" />
+
+### `password(options?, io?)` [#passwordoptions-io]
+
+```ts
+const token = await password({ message: "Token?", mask: "*" });
+```
+
+パスワード入力では、入力中のテキストがマスクされ、送信後は固定長のマスクが表示されます。デフォルトのマスク文字は `*` です。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/password.ts"
+  name="PasswordOptions"
+/>
+
+### `confirm(options, io?)` [#confirmoptions-io]
+
+```ts
+const proceed = await confirm({ message: "Continue?", default: false });
+```
+
+Confirm はブール値を返します。Left、Right、Tab キーで値を切り替え、`y` または `h` で true、`n` または `l` で false を選択し、Enter で確定します。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/confirm.ts"
+  name="ConfirmOptions"
+/>
+
+### `select(options, io?)` [#selectoptions-io]
+
+```ts
+const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
+```
+
+Select は選択肢の値を1つ返します。オブジェクト型のデフォルト値は参照で照合されるため、`choices` で使用したものと同じオブジェクトを渡してください。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/select.ts"
+  name="SelectOptions"
+/>
+
+### `multiselect(options, io?)` [#multiselectoptions-io]
+
+```ts
+const tools = await multiselect({ message: "Tools?", choices: ["lint", "test"], max: 2 });
+```
+
+Multiselect は、選択された値を選択肢の並び順で返します。`required` を指定すると未選択のまま送信できなくなり、`max` を指定すると全選択の切り替えと選択の反転が制限されます。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multiselect.ts"
+  name="MultiselectOptions"
+/>
+
+### `filter(options, io?)` [#filteroptions-io]
+
+```ts
+const language = await filter({ message: "Language?", choices: ["TypeScript", "Rust"] });
+```
+
+Filter は入力テキストをあいまい検索し、ハイライトされている選択肢を 1 つ返します。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/filter.ts"
+  name="FilterOptions"
+/>
+
+### `multifilter(options, io?)` [#multifilteroptions-io]
+
+```ts
+const features = await multifilter({ message: "Features?", choices: ["lint", "test"] });
+```
+
+Multifilter は、あいまい検索と複数選択を組み合わせたプロンプトです。選択された値は、元の選択肢の順序で返されます。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/multifilter.ts"
+  name="MultifilterOptions"
+/>
+
+### `editor(options?, io?)` [#editoroptions-io]
+
+```ts
+const body = await editor({ content: "## Summary\n", filename: "issue.md" });
+```
+
+Editor は、`content` を初期内容とした一時ファイルを `$VISUAL` または `$EDITOR` で開き、エディターの終了後にそのファイルのテキストを返します。Git と同様にシェル経由で起動され (そのため `code --wait` も使えます。POSIX では単一のコマンドに限ります) 、stdin と stderr を使用するため、リダイレクトされた stdout が汚れることはありません。`filename` にはパスではなく、ファイル名のみを指定してください。一時ファイルは終了後に削除されます。
+
+- `canPrompt()` が false の場合は `NonInteractiveError` で reject します。また、`filename` がパスである場合、どちらのエディター変数も設定されていない場合、エディターが 0 以外の終了コードで終了した場合にも reject します。
+- 解決された `signal` が中断されると、エディターを停止し、`signal.reason` で reject します。
+
+<auto-type-table
+  path="../../../../../packages/prompts/src/prompts/editor.ts"
+  name="EditorOptions"
+/>
+
+## URLを開く [#opening-a-url]
+
+```ts
+const url = "https://example.com/login";
+if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
+```
+
+`openUrl(url)` は、`http` または `https` の URL を、シェルを介さずにシステムのランチャー (macOS では `open`、Linux では `xdg-open`、Windows では `rundll32 url.dll,FileProtocolHandler`) で開きます。そのため、`&` も URL の一部としてそのまま扱われます。ランチャーが起動した場合は `true`、それ以外の場合は `false` で解決され、例外をスローすることはありません。URL も必ずあわせて出力してください。`@crustjs/auth/oauth` の [`openBrowser()`](/ja/docs/modules/auth#opening-the-browser) も同じランチャーを使用しますが、URL のルールがより厳格です。
+
+## 検証 [#validation]
+
+```text
+┃ Project name?
+  │
+  Name is required
+```
+
+`validate` コールバックは、例外をスローすることで入力を拒否し、そのメッセージをインラインで表示します。Standard Schema は生の文字列をパースして変換後の出力型を返し、最初の issue のメッセージを表示します。
+
+非同期のバリデーターやスキーマにも対応しています。`initial` で省略されるのは対話のみで、検証は省略されません。テキストプロンプトでは `schema` または `validate` で検証され、`multiselect()` と `multifilter()` では `required`、`min`、`max` が適用されます。
+
+## テーマ [#themes]
+
+<include lang="ts">../../../examples/modules/prompts.ts#theme</include>
+
+プロンプトの `theme` オプションには部分的なテーマを渡せます。指定しなかったスロットにはデフォルトが適用されます。テーマを共有するには、同じオブジェクトを各プロンプトに渡します。ただし、`editor()` はテーマを受け取りません。カスタムプロンプトではテーマを `runPrompt()` に渡し、解決済みのテーマを `render` で受け取ります。各テーマスロットはスタイル関数です。
+
+<auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
+
+デフォルトのテーマスロットは、プロンプトの出力ストリーム(注入しない場合は stderr)に応じて色を決定し、[`@crustjs/style` のカラー制御](/ja/docs/modules/style#color-control)で説明している `NO_COLOR` と `FORCE_COLOR` のルールを適用します。カスタムテーマ関数は指定したとおりに実行されます。素のスタイルとエクスポートされた `defaultTheme` は stdout を判定に使います。スタイルをプロンプトのストリームに結び付けるには、`createStyle({ output })` を使用してください。
+
+## 非対話型環境 [#non-interactive-environments]
+
+```text
+# input({ message: "Name?", initial: "ci-user" }) on a non-TTY
+ci-user
+
+# input({ message: "Name?", default: "ci-user" }) on a non-TTY
+NonInteractiveError: Prompts require an interactive terminal (TTY).
+```
+
+- 指定済みの回答は `initial` として渡してください。プロンプトの `default` は、ユーザーが受け入れるか変更するための回答候補を示すだけで、同意を与えるものではありません。
+- `io` またはそれを囲む `withTerminalIO` スコープで `interactive: false` を指定すると、ターミナルストリームを明示的に渡した場合でもプロンプトは表示されなくなります。[JSON レンダラー](/ja/docs/modules/extensions/json) は `--json` でこの制限を利用しています。
+- プロンプトが表示されるのは `canPrompt(io?)` が true の場合のみです。つまり、入力と出力の両方が TTY で、かつ `CI` が未設定または false (`""`、`"0"`、`"false"`) であることが条件です。ただし、`io` または [`withTerminalIO()`](#injecting-io) で入力が注入された場合 ([`runInteractive()`](/ja/docs/modules/testing#runinteractiveapp-argv) のように) はこの限りではありません。
+- `canPrompt()` が false で `initial` の回答がない場合、`default` が指定されていても、プロンプトは `NonInteractiveError` (`code: "NON_INTERACTIVE"`) で reject されます。
+- Ctrl+C や Ctrl+D が押された場合、または入力ストリームが終了・クローズされた場合は、キャンセル行 (`✗ ...`) が表示され、`AbortError` という名前の `DOMException` で reject されます (Return など、EOF より前に届いたキーは先に処理されます。入力エラーが発生した場合は、そのエラーで即座に reject されます) 。`signal` が中断されると、ターミナルが元の状態に戻り、`signal.reason` で reject されます (すでに中断済みの場合は即座に reject されます) 。
+
+アプリケーションで無人実行時のフォールバックが必要な場合は、`canPrompt(io?)` を使って明示的に切り替えてください。破壊的な操作では、[`confirmation()` 拡張機能](/ja/docs/modules/extensions/confirmation) と同様に、明示的な同意を必須にしてください。
+
+```ts
+const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", "node"] }) : "bun");
+```
+
+## カスタムプロンプト [#custom-prompts]
+
+<include lang="ts">../../../examples/modules/prompts.ts#custom</include>
+
+`runPrompt()` は、レンダリング、入力、送信、キャンセル (Ctrl+C、Ctrl+D、入力の終了、および解決された `signal`) 、リサイズ時の再描画、テーマのマージを担います。`(options, io?)` を受け取って `io` を `runPrompt()` に渡すようにしておくと、呼び出し側やテストからストリームを注入できます。オプションの `renderSubmitted` と `renderCancelled` で最終状態を描画できます。指定しない場合は、最後のフレームがそのまま画面に残ります。
+
+- 1つの入力ストリームまたは出力ストリームを同時に使えるプロンプトは1つだけです。
+- `render`、`handleKey`、`renderSubmitted`、`renderCancelled`、または出力の書き込みで発生したエラーは、クリーンアップ処理で各復元ステップを試みた後に reject されます。キャンセル時のフレーム描画やターミナルの復元でも例外が発生した場合、プロンプトは `SuppressedError` で reject されます (`error`：最初のクリーンアップエラー、`suppressed`：元のキャンセル理由またはエラー。`suppressed` が `AbortError` の場合でも、Crust コマンドは `130` で終了します) 。
+- `handleTextEdit()` はカーソル編集機能を提供し、処理しないキーに対しては `null` を返します。ルートからは、あいまい検索、リストのレンダリング、フォーマット、グリフ用のヘルパーもエクスポートされています。詳しくは [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts) を参照してください。
+
+### カスタムプロンプトのテスト [#testing-custom-prompts]
+
+上の例のように、`@crustjs/prompts/testing` の `renderPrompt(prompt, options)` を使うと、1つのプロンプトを疑似ターミナル上で実行できます。フレームワークに依存する必要はありません。
+
+`type()` と `keys()` は入力を送信し、`screen()` は ANSI コードを除去した最新のフレーム (80桁で折り返し) を返します。`answer` は送信後に確定します。より低レベルなテストには、疑似ターミナルのストリームを提供する `createPromptIO()` と、キーを入力シーケンスに変換する `encodeKey()` を使えます。同じエントリーからは、型 `Key`、`NamedKey`、`PromptTestIO`、`RenderedPrompt` もエクスポートされています。

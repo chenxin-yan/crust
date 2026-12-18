@@ -9,20 +9,18 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { type BuildReport, defineExtensionId } from "@crustjs/core";
 import type { JsonValue } from "@crustjs/utils/json";
+import type { BuildReport } from "crustjs";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import {
-	type DistributeBuildPlan,
-	type Distribution,
-	type DistributionManifest,
-	type IdentifiedPackageJson,
-	runDistributeBuild,
-} from "./distribute.ts";
-import { BUN_TARGETS, type BunTarget, NODE_TARGETS, type NodeTarget } from "./targets.ts";
+import { readJsonObject } from "../tests/helpers.ts";
+import { runDistributeBuild, validatePackageIdentity } from "./distribute.ts";
+import type { DistributeBuildPlan, Distribution, IdentifiedPackageJson } from "./distribute.ts";
+import { readPublishManifest } from "./publish.ts";
+import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
+import type { BunTarget, NodeTarget } from "./targets.ts";
 
 const io = { stdout: () => {}, stderr: () => {} };
 
@@ -50,7 +48,7 @@ const fakeExecutor = async (_entryPath: string, outfilePath: string) => {
 };
 
 function bunDistribution(
-	targets: BunTarget[] = ["bun-darwin-arm64"],
+	targets: Array<BunTarget> = ["bun-darwin-arm64"],
 	execute: (
 		entryPath: string,
 		outfilePath: string,
@@ -62,9 +60,12 @@ function bunDistribution(
 
 const rootOnlyDistribution: Distribution<never> = { execute: fakeExecutor };
 
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
+const failAdminLinux = async (entryPath: string, outfilePath: string, target: BunTarget) => {
+	if (target === "bun-linux-x64" && entryPath.endsWith("admin.ts")) {
+		throw new Error("compile failed");
+	}
+	await fakeExecutor(entryPath, outfilePath);
+};
 
 describe("runDistributeBuild", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-distribute-"));
@@ -80,16 +81,17 @@ describe("runDistributeBuild", () => {
 
 	it("stages manifests, package metadata, resolver, licenses, and fake binary outputs", async () => {
 		const packageJson = {
-			$schema: "./node_modules/@crustjs/crust/schema/package.json",
+			$schema: "./node_modules/@crustjs/cli/schema/package.json",
 			name: "@scope/test-package-cli",
 			version: "0.1.0",
 			description: "CLI tooling",
 			crust: { runtime: "bun" },
 			bin: { "test-cli": "src/cli.ts" },
-			publishConfig: { access: "public" },
+			// pnpm promotes `publishConfig.bin` into the packed manifest; the staged `bin` is generated.
+			publishConfig: { access: "public", bin: { "test-cli": "dist/cli.js" } },
 		};
 		const plan = createPlan(tmpDir, packageJson);
-		const outputs: string[] = [];
+		const outputs: Array<string> = [];
 
 		await runDistributeBuild(
 			plan,
@@ -103,7 +105,7 @@ describe("runDistributeBuild", () => {
 			io,
 		);
 
-		const manifest = readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"));
+		const manifest = readJsonObject(join(plan.stageDir, "manifest.json"));
 		expect(manifest).toMatchObject({
 			runtime: "bun",
 			artifact: "binary",
@@ -136,19 +138,14 @@ describe("runDistributeBuild", () => {
 
 		// glibc and musl packages share os/cpu; `libc` is what lets npm skip the wrong one.
 		const platformPackage = (dir: string) =>
-			readJson<{
-				os: string[];
-				cpu: string[];
-				libc?: string[];
-				bin: Record<string, string>;
-				publishConfig?: Record<string, string>;
-			}>(join(plan.stageDir, dir, "package.json"));
+			readJsonObject(join(plan.stageDir, dir, "package.json"));
 		expect(platformPackage("linux-x64")).toMatchObject({
 			os: ["linux"],
 			cpu: ["x64"],
 			libc: ["glibc"],
-			bin: { "test-cli": "bin/test-cli-bun-linux-x64" },
 		});
+		// The root package provides the command: a platform package is not installed on its own.
+		expect(platformPackage("linux-x64")).not.toHaveProperty("bin");
 		expect(platformPackage("linux-x64-musl")).toMatchObject({
 			os: ["linux"],
 			cpu: ["x64"],
@@ -162,12 +159,7 @@ describe("runDistributeBuild", () => {
 		expect(platformPackage("linux-x64")).not.toHaveProperty("$schema");
 		expect(platformPackage("linux-x64")).not.toHaveProperty("crust");
 
-		const rootPackage = readJson<{
-			files: string[];
-			bin: Record<string, string>;
-			optionalDependencies: Record<string, string>;
-			publishConfig?: Record<string, string>;
-		}>(join(plan.stageDir, "root", "package.json"));
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage.publishConfig).toEqual({ access: "public" });
 		expect(rootPackage).not.toHaveProperty("$schema");
 		expect(rootPackage).not.toHaveProperty("crust");
@@ -179,17 +171,15 @@ describe("runDistributeBuild", () => {
 		});
 		const resolver = readFileSync(join(plan.stageDir, "root", "bin", "test-cli.js"), "utf8");
 		expect(resolver).toContain('const NAME = "test-cli";');
+		// The version optionalDependencies pins, which the launcher requires of a platform package.
+		expect(resolver).toContain('const VERSION = "0.1.0";');
 		expect(resolver).toContain('"packagePathSegment": "test-package-cli-linux-x64"');
 		expect(resolver).toContain('"binaryFilename": "test-cli-bun-linux-x64"');
 		expect(resolver).toContain("Unsupported platform:");
 		expect(resolver).toContain('"linux-x64-musl": {');
-		expect(resolver).toContain("glibcVersionRuntime");
 		expect(resolver).toContain("Supported platforms: linux-x64, linux-x64-musl, windows-arm64");
 		expect(resolver).toContain("Missing platform package");
 		expect(resolver).toContain("optional dependencies are enabled");
-		expect(resolver).toContain('child.on("error"');
-		expect(resolver).toContain("process.kill(process.pid, signal)");
-		expect(resolver).toContain("process.exit(code ?? 0)");
 		expect(readFileSync(join(plan.stageDir, "root", "LICENSE"), "utf8")).toBe("test license\n");
 		expect(outputs).toEqual([
 			join(plan.stageDir, "linux-x64", "bin", "test-cli-bun-linux-x64"),
@@ -247,11 +237,7 @@ describe("runDistributeBuild", () => {
 				"bun-windows-x64",
 			],
 		]);
-		expect(
-			readJson<{ bin: Record<string, string>; optionalDependencies: Record<string, string> }>(
-				join(plan.stageDir, "root", "package.json"),
-			),
-		).toMatchObject({
+		expect(readJsonObject(join(plan.stageDir, "root", "package.json"))).toMatchObject({
 			bin: { greet: "bin/greet.js", admin: "bin/admin.js" },
 			// One platform package per target, never per command.
 			optionalDependencies: {
@@ -260,13 +246,12 @@ describe("runDistributeBuild", () => {
 			},
 		});
 		expect(
-			readJson<{ bin: Record<string, string> }>(join(plan.stageDir, "windows-x64", "package.json"))
-				.bin,
+			readPublishManifest(plan.stageDir).packages.find((pkg) => pkg.dir === "windows-x64")?.bins,
 		).toEqual({ greet: "bin/greet-bun-windows-x64.exe", admin: "bin/admin-bun-windows-x64.exe" });
 		expect(readFileSync(join(plan.stageDir, "root", "bin", "admin.js"), "utf8")).toContain(
 			'"binaryFilename": "admin-bun-linux-x64"',
 		);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"))).toMatchObject({
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).toMatchObject({
 			root: { bins: ["greet", "admin"] },
 			packages: [
 				expect.objectContaining({
@@ -289,17 +274,35 @@ describe("runDistributeBuild", () => {
 		expect(readFileSync(join(nodePlan.stageDir, "root", "bin", "admin.js"), "utf8")).toBe(
 			"fake binary\n",
 		);
-		const rootOnlyManifest = readJson<DistributionManifest>(
-			join(nodePlan.stageDir, "manifest.json"),
-		);
+		const rootOnlyManifest = readJsonObject(join(nodePlan.stageDir, "manifest.json"));
 		expect(rootOnlyManifest).toMatchObject({
 			runtime: "bun",
 			artifact: "package",
-			root: { bins: ["greet", "admin"] },
+			root: { bins: ["greet", "admin"], beside: [] },
 			packages: [],
 		});
 		// A runtime package embeds no runtime, so no compiler version is recorded as one.
 		expect(rootOnlyManifest).not.toHaveProperty("embeddedRuntimeVersion");
+
+		// The files a launcher runs from are recorded, for `crust publish` to check.
+		const launcherPlan = { ...plan, stageDir: join(tmpDir, ".launcher-stage") };
+		await runDistributeBuild(
+			launcherPlan,
+			{
+				execute: async (entryPath, outfilePath) => {
+					await fakeExecutor(entryPath, outfilePath);
+					if (!outfilePath.endsWith("greet.js")) {
+						return undefined;
+					}
+					writeFileSync(join(outfilePath, "..", "_greet.js"), "bundle\n");
+					return { said: "code cache on", beside: ["_greet.js"] };
+				},
+			},
+			io,
+		);
+		expect(readJsonObject(join(launcherPlan.stageDir, "manifest.json"))).toMatchObject({
+			root: { bins: ["greet", "admin"], beside: ["_greet.js"] },
+		});
 	});
 
 	it("stages a root-only package whose bin is the executor output", async () => {
@@ -308,12 +311,12 @@ describe("runDistributeBuild", () => {
 			{
 				name: "@scope/node-cli",
 				version: "0.3.0",
-				dependencies: { "@crustjs/core": "^1.0.0" },
+				dependencies: { crustjs: "^1.0.0" },
 				bin: { "node-cli": "src/cli.ts" },
 			},
 			{ entries: [{ command: "node-cli", entryPath: join(tmpDir, "src", "cli.ts") }] },
 		);
-		const outputs: string[] = [];
+		const outputs: Array<string> = [];
 
 		await runDistributeBuild(
 			plan,
@@ -329,13 +332,7 @@ describe("runDistributeBuild", () => {
 		const rootBin = join(plan.stageDir, "root", "bin", "node-cli.js");
 		expect(outputs).toEqual([rootBin]);
 		expect(readFileSync(rootBin, "utf8")).toBe("fake binary\n");
-		const rootPackage = readJson<{
-			name: string;
-			files: string[];
-			bin: Record<string, string>;
-			optionalDependencies?: Record<string, string>;
-			dependencies?: Record<string, string>;
-		}>(join(plan.stageDir, "root", "package.json"));
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage).toMatchObject({
 			name: "@scope/node-cli",
 			version: "0.3.0",
@@ -345,11 +342,10 @@ describe("runDistributeBuild", () => {
 		});
 		expect(rootPackage).not.toHaveProperty("optionalDependencies");
 		expect(rootPackage).not.toHaveProperty("dependencies");
-		expect(
-			readJson<{ packages: unknown[]; publishOrder: string[] }>(
-				join(plan.stageDir, "manifest.json"),
-			),
-		).toMatchObject({ packages: [], publishOrder: ["root"] });
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).toMatchObject({
+			packages: [],
+			publishOrder: ["root"],
+		});
 		expect(readFileSync(join(plan.stageDir, "root", "LICENSE"), "utf8")).toBe("test license\n");
 	});
 
@@ -360,7 +356,7 @@ describe("runDistributeBuild", () => {
 				name: "@scope/node-cli",
 				version: "0.3.0",
 				dependencies: {
-					"@crustjs/core": "^1.0.0",
+					crustjs: "^1.0.0",
 					"better-sqlite3": "^12.0.0",
 					typescript: "7.0.2",
 					// Registry, alias, hosted, and remote tarball specs install anywhere.
@@ -389,9 +385,7 @@ describe("runDistributeBuild", () => {
 
 		await runDistributeBuild(plan, rootOnlyDistribution, io);
 
-		const { dependencies } = readJson<{ dependencies?: Record<string, string> }>(
-			join(plan.stageDir, "root", "package.json"),
-		);
+		const { dependencies } = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(dependencies).toEqual({
 			typescript: "7.0.2",
 			"better-sqlite3": "^12.0.0",
@@ -441,12 +435,6 @@ describe("runDistributeBuild", () => {
 				],
 			},
 		);
-		const failAdminLinux = async (entryPath: string, outfilePath: string, target: BunTarget) => {
-			if (target === "bun-linux-x64" && entryPath.endsWith("admin.ts")) {
-				throw new Error("compile failed");
-			}
-			await fakeExecutor(entryPath, outfilePath);
-		};
 		await expect(
 			runDistributeBuild(
 				plan,
@@ -465,20 +453,16 @@ describe("runDistributeBuild", () => {
 		const plan = createPlan(tmpDir, { name: "my-cli", version: "0.1.0" });
 		const build = {
 			"test-cli": {
-				extensions: [{ id: defineExtensionId("crust:man"), files: ["man/test-cli.1"] }],
+				extensions: [{ id: "crust:man", files: ["man/test-cli.1"] }],
 			},
 		} satisfies Record<string, BuildReport>;
 
 		await runDistributeBuild({ ...plan, validate: true }, bunDistribution(), io, build);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json")).build).toEqual(
-			build,
-		);
+		expect(readJsonObject(join(plan.stageDir, "manifest.json")).build).toEqual(build);
 
 		// --no-validate: hooks skipped, so the manifest must not claim they ran.
 		await runDistributeBuild(plan, bunDistribution(), io, undefined);
-		expect(readJson<DistributionManifest>(join(plan.stageDir, "manifest.json"))).not.toHaveProperty(
-			"build",
-		);
+		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).not.toHaveProperty("build");
 	});
 
 	it("stages Extension artifact directories into root and platform packages without wiping them", async () => {
@@ -494,9 +478,7 @@ describe("runDistributeBuild", () => {
 
 		await runDistributeBuild(plan, bunDistribution(), io);
 
-		const rootPackage = readJson<{ files: string[]; man: string[] }>(
-			join(plan.stageDir, "root", "package.json"),
-		);
+		const rootPackage = readJsonObject(join(plan.stageDir, "root", "package.json"));
 		expect(rootPackage.files).toEqual(["bin", "man", "skills"]);
 		expect(rootPackage.man).toEqual(["./man/x.1"]);
 		expect(readFileSync(join(plan.stageDir, "root", "man", "x.1"), "utf8")).toBe(".Dd generated\n");
@@ -539,7 +521,7 @@ describe("runDistributeBuild", () => {
 			{ validate: true },
 		);
 		mkdirSync(join(plan.outDir, "Bin"), { recursive: true });
-		const compiled: string[] = [];
+		const compiled: Array<string> = [];
 		const execute = async (_entryPath: string, outfilePath: string) => {
 			compiled.push(outfilePath);
 		};
@@ -561,9 +543,12 @@ describe("runDistributeBuild", () => {
 
 		const bunPlan = createPlan(tmpDir, packageJson, { validate: true, include });
 		await runDistributeBuild(bunPlan, bunDistribution(), io);
-		expect(
-			readJson<{ files: string[] }>(join(bunPlan.stageDir, "root", "package.json")).files,
-		).toEqual(["bin", "skills", "templates", "assets"]);
+		expect(readJsonObject(join(bunPlan.stageDir, "root", "package.json")).files).toEqual([
+			"bin",
+			"skills",
+			"templates",
+			"assets",
+		]);
 		expect(
 			readFileSync(join(bunPlan.stageDir, "root", "templates", "base", "README.md"), "utf8"),
 		).toBe("template\n");
@@ -577,9 +562,11 @@ describe("runDistributeBuild", () => {
 			include,
 		});
 		await runDistributeBuild(nodePlan, rootOnlyDistribution, io);
-		expect(
-			readJson<{ files: string[] }>(join(nodePlan.stageDir, "root", "package.json")).files,
-		).toEqual(["bin", "templates", "assets"]);
+		expect(readJsonObject(join(nodePlan.stageDir, "root", "package.json")).files).toEqual([
+			"bin",
+			"templates",
+			"assets",
+		]);
 		expect(existsSync(join(nodePlan.stageDir, "root", "assets", "logo.txt"))).toBe(true);
 		expect(existsSync(join(nodePlan.stageDir, "darwin-arm64"))).toBe(false);
 	});
@@ -601,7 +588,7 @@ describe("runDistributeBuild", () => {
 		symlinkSync(join(tmpDir, "templates", "deep"), join(tmpDir, "hop", "real", "via"), "dir");
 		mkdirSync(join(tmpDir, "hopper"));
 		symlinkSync(join(tmpDir, "hop", "real"), join(tmpDir, "hopper", "link"), "dir");
-		const stage = (include: string[], validate = false, stageDir = join(tmpDir, ".crust")) =>
+		const stage = (include: Array<string>, validate = false, stageDir = join(tmpDir, ".crust")) =>
 			runDistributeBuild(
 				createPlan(
 					tmpDir,
@@ -634,6 +621,118 @@ describe("runDistributeBuild", () => {
 		await expect(stage(["skills/sub"], true)).rejects.toThrow('overlaps "skills"');
 	});
 
+	it("rejects a crust.include symlink into the previous or the new build output", async () => {
+		// The previous release, which the build replaces once the new stage is complete.
+		mkdirSync(join(tmpDir, ".crust", "root", "bin"), { recursive: true });
+		writeFileSync(join(tmpDir, ".crust", "root", "bin", "old.js"), "previous release\n");
+		mkdirSync(join(tmpDir, "linked-dir"));
+		symlinkSync(join(tmpDir, ".crust"), join(tmpDir, "linked-dir", "previous"), "dir");
+		mkdirSync(join(tmpDir, "linked-file"));
+		symlinkSync(
+			join(tmpDir, ".crust", "root", "bin", "old.js"),
+			join(tmpDir, "linked-file", "old.js"),
+			"file",
+		);
+		mkdirSync(join(tmpDir, "linked-stage"));
+		symlinkSync(join(tmpDir, ".crust.lock"), join(tmpDir, "linked-stage", "lock"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		for (const include of ["linked-dir", "linked-file", "linked-stage"]) {
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir, include: [include] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				`package.json crust.include entry ${JSON.stringify(include)} overlaps the build output directory`,
+			);
+		}
+		expect(existsSync(join(stageDir, "root"))).toBe(false);
+	});
+
+	it("rejects a crust.include symlink to the lock on a first build, before the stage exists", async () => {
+		// What build has made by then without --validate: the lock, and no .crust/ or stage yet.
+		mkdirSync(join(tmpDir, ".crust.lock"));
+		mkdirSync(join(tmpDir, "assets"));
+		symlinkSync(join("..", ".crust.lock"), join(tmpDir, "assets", "link"), "dir");
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		const plan = createPlan(
+			tmpDir,
+			{ name: "include-cli", version: "0.1.0" },
+			{ stageDir, include: ["assets"] },
+		);
+		await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+			'package.json crust.include entry "assets" overlaps the build output directory',
+		);
+	});
+
+	it.skipIf(!caseInsensitive(tmpdir()))(
+		"rejects a crust.include symlink to another spelling of .crust/",
+		async () => {
+			mkdirSync(join(tmpDir, ".crust", "root"), { recursive: true });
+			mkdirSync(join(tmpDir, "assets"));
+			symlinkSync(join("..", ".CRUST"), join(tmpDir, "assets", "previous"), "dir");
+			const plan = createPlan(
+				tmpDir,
+				{ name: "include-cli", version: "0.1.0" },
+				{ stageDir: join(tmpDir, ".crust.lock", "stage"), include: ["assets"] },
+			);
+			await expect(runDistributeBuild(plan, bunDistribution(), io)).rejects.toThrow(
+				'package.json crust.include entry "assets" overlaps the build output directory',
+			);
+		},
+	);
+
+	it("rejects crust.include files that npm leaves out of published packages", async () => {
+		const base = join(tmpDir, "templates", "base");
+		mkdirSync(base, { recursive: true });
+		// npm matches the three names ignoring case on every OS. The junk it also drops
+		// (.DS_Store, a swap file, *.orig) is not the author's to rename.
+		const dropped = [".gitignore", ".npmrc", ".NPMIGNORE"];
+		for (const name of [
+			...dropped,
+			"_gitignore",
+			".env",
+			".DS_Store",
+			".README.md.swp",
+			"merge.orig",
+		]) {
+			writeFileSync(join(base, name), "\n");
+		}
+		const compiled: Array<string> = [];
+		const execute = async (_entryPath: string, outfilePath: string) => {
+			compiled.push(outfilePath);
+		};
+		const plan = createPlan(
+			tmpDir,
+			{ name: "include-cli", version: "0.1.0" },
+			{ include: ["templates"] },
+		);
+
+		const error = await runDistributeBuild(plan, bunDistribution(undefined, execute), io).then(
+			() => undefined,
+			(error_: unknown) => error_,
+		);
+		expect(error).toBeInstanceOf(Error);
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		const listed = error.message
+			.split("\n")
+			.filter((line) => line.startsWith("  templates"))
+			.map((line) => line.trim().replaceAll("\\", "/"))
+			.toSorted();
+		expect(listed).toEqual(dropped.map((name) => `templates/base/${name}`).toSorted());
+		expect(error.message).toContain("_gitignore");
+		expect(compiled).toEqual([]);
+
+		for (const name of dropped) {
+			rmSync(join(base, name));
+		}
+		await runDistributeBuild(plan, bunDistribution(), io);
+		expect(existsSync(join(plan.stageDir, "root", "templates", "base", "_gitignore"))).toBe(true);
+	});
+
 	// Directory pairs live under different parents (or are created with recursive
 	// mkdir) so the fixture is the same on case-sensitive and case-insensitive hosts.
 	it("rejects case-only crust.include collisions before compiling", async () => {
@@ -646,11 +745,11 @@ describe("runDistributeBuild", () => {
 		writeFileSync(join(tmpDir, "Assets", "config.json"), "include\n");
 		mkdirSync(join(tmpDir, "Skills", "sub"), { recursive: true });
 		mkdirSync(join(tmpDir, "Bin"), { recursive: true });
-		const compiled: string[] = [];
+		const compiled: Array<string> = [];
 		const execute = async (_entryPath: string, outfilePath: string) => {
 			compiled.push(outfilePath);
 		};
-		const stage = (include: string[], validate = false) =>
+		const stage = (include: Array<string>, validate = false) =>
 			runDistributeBuild(
 				createPlan(tmpDir, { name: "include-cli", version: "0.1.0" }, { validate, include }),
 				bunDistribution(undefined, execute),
@@ -729,7 +828,9 @@ describe("runDistributeBuild", () => {
 				target: "bun-windows-x64",
 			},
 		]);
-		for (const { path } of artifacts) expect(existsSync(path), path).toBe(true);
+		for (const { path } of artifacts) {
+			expect(existsSync(path), path).toBe(true);
+		}
 
 		const nodePlan = createPlan(
 			tmpDir,
@@ -752,27 +853,24 @@ describe("runDistributeBuild", () => {
 		writeFileSync(join(tmpDir, "dist", "index.d.ts"), "export declare const build: number;\n");
 		const stageDir = join(tmpDir, ".crust");
 		const stage = (exports: JsonValue | undefined, include = ["dist"]) => {
-			// The build command wipes the stage before each build; do the same so no earlier copy lingers.
+			// The build command stages into an empty directory; do the same so no earlier copy lingers.
 			rmSync(stageDir, { recursive: true, force: true });
+			const packageJson: IdentifiedPackageJson = {
+				name: "lib-cli",
+				version: "0.1.0",
+				type: "module",
+			};
+			if (exports !== undefined) {
+				packageJson.exports = exports;
+			}
 			return runDistributeBuild(
-				createPlan(
-					tmpDir,
-					{
-						name: "lib-cli",
-						version: "0.1.0",
-						type: "module",
-						...(exports === undefined ? {} : { exports }),
-					},
-					{ include },
-				),
+				createPlan(tmpDir, packageJson, { include }),
 				bunDistribution(),
 				io,
 			);
 		};
-		const rootPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "root", "package.json"));
-		const platformPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "darwin-arm64", "package.json"));
+		const rootPackage = () => readJsonObject(join(stageDir, "root", "package.json"));
+		const platformPackage = () => readJsonObject(join(stageDir, "darwin-arm64", "package.json"));
 
 		// Without exports the staged manifests are exactly what they were before.
 		await stage(undefined);
@@ -833,21 +931,19 @@ describe("runDistributeBuild", () => {
 				io,
 			);
 		};
-		const rootPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "root", "package.json"));
-		const platformPackage = () =>
-			readJson<Record<string, JsonValue>>(join(stageDir, "darwin-arm64", "package.json"));
+		const rootPackage = () => readJsonObject(join(stageDir, "root", "package.json"));
+		const platformPackage = () => readJsonObject(join(stageDir, "darwin-arm64", "package.json"));
 
 		await stage({
-			peerDependencies: { "@crustjs/core": "^0.3.5" },
-			peerDependenciesMeta: { "@crustjs/core": { optional: true } },
+			peerDependencies: { crustjs: "^0.3.5" },
+			peerDependenciesMeta: { crustjs: { optional: true } },
 		});
-		expect(rootPackage().peerDependencies).toEqual({ "@crustjs/core": "^0.3.5" });
-		expect(rootPackage().peerDependenciesMeta).toEqual({ "@crustjs/core": { optional: true } });
+		expect(rootPackage().peerDependencies).toEqual({ crustjs: "^0.3.5" });
+		expect(rootPackage().peerDependenciesMeta).toEqual({ crustjs: { optional: true } });
 		expect(platformPackage()).not.toHaveProperty("peerDependencies");
 		expect(platformPackage()).not.toHaveProperty("peerDependenciesMeta");
 
-		await stage({ peerDependencies: { "@crustjs/core": "^0.3.5" } });
+		await stage({ peerDependencies: { crustjs: "^0.3.5" } });
 		expect(rootPackage()).not.toHaveProperty("peerDependenciesMeta");
 
 		for (const range of ["user/repo.tgz", "npm/cli#release.tar"]) {
@@ -860,21 +956,21 @@ describe("runDistributeBuild", () => {
 			"workspace:^",
 			"catalog:",
 			"catalog:peers",
-			"file:../core",
-			"link:../core",
-			"portal:../core",
-			"../core",
-			"core.tar.gz",
+			"file:../crustjs",
+			"link:../crustjs",
+			"portal:../crustjs",
+			"../crustjs",
+			"crustjs.tar.gz",
 		]) {
-			await expect(stage({ peerDependencies: { "@crustjs/core": range } })).rejects.toThrow(
-				`peerDependencies["@crustjs/core"] must be a publishable range, not ${JSON.stringify(range)}`,
+			await expect(stage({ peerDependencies: { crustjs: range } })).rejects.toThrow(
+				`peerDependencies["crustjs"] must be a publishable range, not ${JSON.stringify(range)}`,
 			);
 			expect(existsSync(join(stageDir, "manifest.json"))).toBe(false);
 		}
-		await expect(stage({ peerDependencies: ["@crustjs/core"] })).rejects.toThrow(
+		await expect(stage({ peerDependencies: ["crustjs"] })).rejects.toThrow(
 			"peerDependencies must be an object",
 		);
-		await expect(stage({ peerDependencies: { "@crustjs/core": 1 } })).rejects.toThrow(
+		await expect(stage({ peerDependencies: { crustjs: 1 } })).rejects.toThrow(
 			"must be a publishable range",
 		);
 		await expect(
@@ -885,7 +981,7 @@ describe("runDistributeBuild", () => {
 		).rejects.toThrow("peerDependenciesMeta must be an object");
 	});
 
-	it("keeps engines.node off node binary packages unless the root carries library exports", async () => {
+	it("gives binary roots the launcher's engines.node and keeps it off platform packages", async () => {
 		mkdirSync(join(tmpDir, "dist"), { recursive: true });
 		writeFileSync(join(tmpDir, "dist", "index.js"), "export const build = 1;\n");
 		const stageDir = join(tmpDir, ".crust");
@@ -911,14 +1007,19 @@ describe("runDistributeBuild", () => {
 				io,
 			);
 		};
-		const staged = (dir: string) =>
-			readJson<Record<string, JsonValue>>(join(stageDir, dir, "package.json"));
+		const staged = (dir: string) => readJsonObject(join(stageDir, dir, "package.json"));
 
-		// engines.node constrained the builder Node that every binary embeds; users need only the launcher's Node.
+		// engines.node constrained the builder Node that every binary embeds; users need only the
+		// launcher's Node, which needs execve.
 		const engines = { node: ">=20", bun: ">=1.4.0" };
 		const source = { engines, description: "CLI", license: "MIT" };
 		await stage(source);
-		for (const dir of ["root", "linux-x64", "windows-x64"]) {
+		expect(staged("root")).toMatchObject({
+			engines: { bun: ">=1.4.0", node: ">=24" },
+			description: "CLI",
+			license: "MIT",
+		});
+		for (const dir of ["linux-x64", "windows-x64"]) {
 			expect(staged(dir)).toMatchObject({
 				engines: { bun: ">=1.4.0" },
 				description: "CLI",
@@ -928,22 +1029,98 @@ describe("runDistributeBuild", () => {
 		}
 		expect(engines).toEqual({ node: ">=20", bun: ">=1.4.0" });
 		await stage({ engines: { node: ">=20" } });
-		for (const dir of ["root", "linux-x64"]) expect(staged(dir)).not.toHaveProperty("engines");
+		expect(staged("root").engines).toEqual({ node: ">=24" });
+		expect(staged("linux-x64")).not.toHaveProperty("engines");
 
 		// A library's consumers import the staged exports on their own Node, so the root keeps its range.
 		await stage({ ...source, exports: { ".": "./dist/index.js" } });
 		expect(staged("root").engines).toEqual(engines);
 		expect(staged("linux-x64").engines).toEqual({ bun: ">=1.4.0" });
+		// Without a project range, the root still needs the launcher's Node.
+		await stage({ engines: { bun: ">=1.4.0" }, exports: { ".": "./dist/index.js" } });
+		expect(staged("root").engines).toEqual({ bun: ">=1.4.0", node: ">=24" });
+		// Node resolves `exports: null` like no exports, so the root is still binary-only.
+		await stage({ ...source, exports: null });
+		expect(staged("root").engines).toEqual({ bun: ">=1.4.0", node: ">=24" });
+		expect(staged("root")).not.toHaveProperty("exports");
 
-		// Node runtime packages and other runtimes' binaries keep engines as written.
+		// Node runtime packages keep engines as written.
 		await stage(source, "node", { execute: fakeExecutor });
 		expect(staged("root").engines).toEqual(engines);
-		rmSync(stageDir, { recursive: true, force: true });
-		await runDistributeBuild(
-			createPlan(tmpDir, { name: "node-cli", version: "0.1.0", ...source }),
-			bunDistribution(["bun-linux-x64"]),
-			io,
-		);
-		for (const dir of ["root", "linux-x64"]) expect(staged(dir).engines).toEqual(engines);
+		// A Bun binary embeds Bun, so neither its root nor its platform packages ask users for one.
+		const stageBun = (fields: Record<string, JsonValue>) => {
+			rmSync(stageDir, { recursive: true, force: true });
+			return runDistributeBuild(
+				createPlan(tmpDir, { name: "node-cli", version: "0.1.0", ...source, ...fields }),
+				bunDistribution(["bun-linux-x64"]),
+				io,
+			);
+		};
+		await stageBun({});
+		expect(staged("root").engines).toEqual({ node: ">=24" });
+		expect(staged("linux-x64").engines).toEqual({ node: ">=20" });
+		await stageBun({ engines: { bun: ">=1.4.0" } });
+		expect(staged("linux-x64")).not.toHaveProperty("engines");
+	});
+});
+
+/** Whether `dir`'s volume ignores letter case, as macOS and Windows volumes usually do. */
+function caseInsensitive(dir: string): boolean {
+	const probe = mkdtempSync(join(dir, "crust-case-"));
+	try {
+		return existsSync(join(dir, basename(probe).toUpperCase()));
+	} finally {
+		rmSync(probe, { recursive: true });
+	}
+}
+
+describe("validatePackageIdentity", () => {
+	// The rules of validate-npm-package-name for a new package, which npm applies on publish.
+	it("accepts the names npm accepts for a new package", () => {
+		for (const name of [
+			"my-cli",
+			"my.cli",
+			"my_cli",
+			"1up",
+			"@acme/tool",
+			"@acme/_tool",
+			"ws",
+			"undici",
+			"bun",
+			"@a.b/c",
+		]) {
+			expect(() =>
+				validatePackageIdentity({ name, version: "1.0.0" }, "package.json"),
+			).not.toThrow();
+		}
+	});
+
+	it("rejects the names npm refuses for a new package", () => {
+		for (const name of [
+			"",
+			"@acme",
+			"@acme/",
+			"@acme/.tool",
+			"../../evil",
+			"a/b",
+			".tool",
+			"_tool",
+			"-tool",
+			" tool",
+			"Tool",
+			"my~cli",
+			"my cli",
+			"node_modules",
+			"favicon.ico",
+			"http",
+			"x".repeat(215),
+			// A JSON string may escape a lone surrogate, which encodeURIComponent throws on.
+			"A\ud800",
+			"a\ud800",
+		]) {
+			expect(() => validatePackageIdentity({ name, version: "1.0.0" }, "package.json")).toThrow(
+				"package.json name field must be an npm package name",
+			);
+		}
 	});
 });

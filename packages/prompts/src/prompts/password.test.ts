@@ -6,11 +6,7 @@ import { z } from "zod";
 
 import { createPromptIO, renderPrompt } from "../testing.ts";
 import { password } from "./password.ts";
-import { tick, waitForScreen } from "./test-helpers.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Masked rendering
-// ────────────────────────────────────────────────────────────────────────────
+import { tick } from "./test-helpers.ts";
 
 describe("password — masked rendering", () => {
 	it("renders one mask character per code point", async () => {
@@ -32,12 +28,9 @@ describe("password — masked rendering", () => {
 		const prompt = renderPrompt(password, { message: "Password?", mask: "●" });
 
 		await tick();
-		prompt.type("x");
-		await tick();
-		prompt.type("y");
+		prompt.type("xy");
 		await tick();
 
-		// Custom mask character should appear in output
 		expect(prompt.screen()).toContain("●");
 
 		prompt.keys("return");
@@ -45,10 +38,6 @@ describe("password — masked rendering", () => {
 		expect(result).toBe("xy");
 	});
 });
-
-// ────────────────────────────────────────────────────────────────────────────
-// No message
-// ────────────────────────────────────────────────────────────────────────────
 
 describe("password — no message", () => {
 	it("renders default message before and after submission", async () => {
@@ -58,12 +47,7 @@ describe("password — no message", () => {
 		expect(prompt.screen()).toContain("Enter a password");
 		expect(prompt.screen()).not.toContain("undefined");
 
-		prompt.type("s");
-		await tick();
-		prompt.type("e");
-		await tick();
-		prompt.type("c");
-		await tick();
+		prompt.type("sec");
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -73,12 +57,7 @@ describe("password — no message", () => {
 	});
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Secrecy — raw value never appears in rendered output
-// ────────────────────────────────────────────────────────────────────────────
-//
-// Inspect every write, not just the final fake screen: a later masked repaint
-// must not hide a transient leak. Validator messages here contain no secret.
+// Check every write: a masked repaint can hide a transient leak.
 
 describe("password — secrecy", () => {
 	// None occurs in prompt chrome, validation messages, or emitted ANSI controls.
@@ -89,9 +68,10 @@ describe("password — secrecy", () => {
 		let transcript = "";
 		const output = Object.assign(
 			new Writable({
-				write(chunk, _encoding, callback) {
-					transcript += chunk.toString();
-					harness.io.output.write(chunk);
+				write(chunk: Buffer | string, _encoding, callback) {
+					const text = chunk.toString();
+					transcript += text;
+					harness.io.output.write(text);
 					callback();
 				},
 			}),
@@ -145,8 +125,7 @@ describe("password — secrecy", () => {
 			prompt.assertSecretAbsent();
 		}
 		prompt.keys("return");
-		// Schema validation is async; a fixed tick races the error render on slow runners.
-		await waitForScreen(prompt, "too short");
+		await tick();
 
 		expect(prompt.screen()).toContain("too short");
 		prompt.assertSecretAbsent();

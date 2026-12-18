@@ -1,0 +1,357 @@
+---
+title: Compilación y distribución
+description: Configura, compila, prueba y publica tu CLI.
+---
+
+`crust build` convierte tu punto de entrada de TypeScript en uno de estos dos artefactos:
+
+- un **paquete para el entorno de ejecución**: JavaScript para el entorno de ejecución que el usuario tenga instalado;
+- **ejecutables independientes**: uno por plataforma, con el entorno de ejecución integrado.
+
+Los ejemplos siguientes usan el comando `my-cli` de [Inicio rápido](/es/docs/quick-start).
+
+**Compilar no te obliga a usar npm.** [`crust publish`](#publish-with-crust-publish) se encarga de npm; [otros canales](#custom-distribution), como las descargas de las versiones publicadas, Homebrew o Scoop, usan directamente los binarios compilados. Para ejecutar un binario directamente no hace falta Node.js ni Bun; solo el lanzador de npm generado necesita Node.js.
+
+## Configura `package.json` [#set-up-packagejson]
+
+Los proyectos generados con la plantilla ya vienen configurados. Si tienes un proyecto existente, instala la herramienta:
+
+```npm
+npm install -D @crustjs/cli
+```
+
+Añade estos campos a tu `package.json` sin quitar tus dependencias:
+
+```json title="package.json"
+{
+  "name": "my-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "my-cli": "src/cli.ts" },
+  "crust": {
+    "runtime": "bun",
+    "artifact": "binary",
+    "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64", "bun-windows-x64"]
+  },
+  "scripts": {
+    "build": "crust build",
+    "start": "node .crust/root/bin/my-cli.js",
+    "release": "crust build && crust publish"
+  }
+}
+```
+
+- **`bin`:** la clave debe coincidir con tu comando raíz, `new Crust("my-cli")`.
+- **`private`:** evita que se publique el proyecto fuente. Crust genera paquetes publicables independientes en `.crust/`.
+- **`crust.runtime`:** `bun` o `node` (se infiere [si se omite](/es/docs/modules/crust#packagejson-configuration)).
+- **`crust.artifact`:** obligatorio (`"package"` o `"binary"`), independiente del entorno de ejecución. `--artifact` lo sobrescribe para una sola compilación.
+- **`crust.targets`:** plataformas para las que se publica una versión binaria; omítelo en los paquetes que dependen de un entorno de ejecución.
+
+| Entorno de ejecución | `"artifact": "package"`                                        | `"artifact": "binary"`                                         |
+| -------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
+| `bun`                | JavaScript orientado a Bun; los usuarios necesitan Bun         | Ejecutable independiente por plataforma, con Bun integrado     |
+| `node`               | JavaScript orientado a Node.js; los usuarios necesitan Node.js | Ejecutable independiente por plataforma, con Node.js integrado |
+
+El binario `crust` que se instala con npm incluye su propio Bun, así que no necesitas instalar Bun por separado (salvo al compilar el destino binario de Bun para el propio host arm64). Los binarios de Node.js también necesitan `tsdown`, `@tsdown/exe` y un `node` que cumpla los requisitos en el `PATH`. Consulta los [requisitos de instalación](/es/docs/modules/crust#install) y las [versiones del entorno de ejecución](/es/docs/guide/runtime-support#run-the-same-cli).
+
+## Compilación [#build]
+
+```sh
+npm run build
+```
+
+La compilación comprueba los tipos del proyecto con `tsc --noEmit` sobre el `tsconfig.json` raíz (`--no-typecheck` omite esta comprobación; los flags que van después de `--` se reenvían a `tsc`) y, a continuación, prepara los paquetes en `.crust/`. Si la compilación falla, se conserva el `.crust/` anterior. Añade `.crust/` y `.crust.lock/` a `.gitignore`.
+
+```text
+.crust/
+├── manifest.json                       # package paths and publish order
+├── root/                               # root package for npm distribution
+│   ├── package.json
+│   └── bin/my-cli.js                    # npm launcher (binaries) or bundle (package)
+└── linux-x64/                          # binary builds only
+    ├── package.json
+    └── bin/my-cli-bun-linux-x64         # standalone executable
+```
+
+Consulta [Salida de compilación](/es/docs/modules/crust#build-output) y [Opciones de `crust build`](/es/docs/modules/crust#crust-build-options) para ver todos los flags y campos del manifiesto generado.
+
+### Elige las plataformas de destino de la versión [#choose-release-targets]
+
+Indica en [`crust.targets`](/es/docs/modules/crust#supported-targets) las plataformas en las que se distribuye una versión binaria; si no lo haces, `crust build` solo prepara el destino de esta máquina y `crust publish` se niega a publicar binarios.
+
+```sh
+# Override targets for one build (Bun example)
+npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
+# Only this machine, for a quick local build on Linux x64
+npm run build -- --target bun-linux-x64
+```
+
+Consulta [Destinos compatibles](/es/docs/modules/crust#supported-targets) para ver todos los nombres de destino de Bun, Node.js y Alpine musl.
+
+### Versión del entorno de ejecución del binario [#binary-runtime-version]
+
+Cada binario incorpora la versión del entorno de ejecución del compilador que lo genera:
+
+- **Bun:** el primer `bun` que haya en `PATH`; si no hay ninguno, el Bun incluido en el ejecutable `crust`.
+- **Node.js:** el `node` que haya en `PATH`.
+
+La compilación la muestra en la línea `Compiler` y registra `embeddedRuntimeVersion` en `.crust/manifest.json`. Si `package.json` declara `engines.bun` o `engines.node`, ese compilador debe cumplir el rango indicado; de lo contrario, la compilación falla antes de la fase de preparación.
+
+<Callout>
+  Crust nunca instala ni actualiza un compilador, ni siquiera cuando `engines` indica una versión
+  exacta. Fíjala con tu gestor de versiones o en tu CI. Los paquetes de entorno de ejecución no
+  incorporan ningún entorno de ejecución; su `engines` solo indica a los usuarios lo que necesitan.
+</Callout>
+
+### Inicio de binarios de Bun [#bun-binary-startup]
+
+Los binarios de Bun se precompilan a [bytecode](https://bun.com/docs/compiler/bytecode) de forma predeterminada, así que se inician sin tener que analizar JavaScript. Usa `--no-bytecode` para desactivarlo. En los destinos de compilación cruzada, el bytecode requiere Bun 1.4.1 o posterior. `--bytecode` se rechaza para Node.js y es opcional para los [paquetes del entorno de ejecución de Bun](#bun-package-bytecode).
+
+### Aplaza el trabajo hasta que se ejecute un comando [#defer-work-until-a-command-runs]
+
+Las importaciones estáticas se ejecutan al arrancar, igual que cuando se ejecuta desde el código fuente. Si solo una acción necesita una dependencia costosa, usa `await import()` dentro de esa acción. Por ejemplo, una acción `deploy` puede cargar su implementación con `const { deploy } = await import("./deploy.ts")` antes de llamarla. Ni los demás comandos ni `--help` la inicializarán. El código incluido en el bundle se sigue distribuyendo en el mismo archivo; para dejar un paquete fuera del bundle, consulta [Mantener las dependencias externas](#keep-dependencies-external).
+
+Crust construye la definición de un comando cuando el enrutamiento o las herramientas la necesitan. El árbol `Commands` de la compilación muestra dónde encontró la instantánea cada definición, no cuándo se cargan sus dependencias. Las importaciones condicionales pueden resolverse en archivos distintos en la instantánea de Bun y en el entorno de ejecución de destino.
+
+```text
+Commands · my-cli
+┌ deploy       src/commands/deploy.ts
+├ logs         src/commands/logs.ts
+└ db           src/commands/db.ts
+  ├ migrate    src/commands/db/migrate.ts
+  └ seed       src/commands/db/seed.ts
+```
+
+### Inicio de paquetes de Node.js [#nodejs-package-startup]
+
+Los paquetes para el entorno de ejecución Node.js envuelven cada bundle con un pequeño lanzador (`bin/<command>.js` que ejecuta `bin/_<command>.js`) respaldado por una [caché de código de V8](https://nodejs.org/api/vm.html#scriptcreatecacheddata), que se guarda en el directorio de caché del usuario tras dos ejecuciones y permite omitir la compilación del script en los inicios posteriores. Todos los comandos de un bundle comparten una misma caché. Al cambiar de comando, se reutiliza el código compilado sin escribir un archivo nuevo. Las funciones que no se ejecutaron en la segunda ejecución se siguen compilando bajo demanda.
+
+La primera carga de caché que se escribe cada día (UTC) inicia una limpieza de los archivos modificados por última vez hace más de 30 días. Leer una caché ya generada no actualiza su fecha de modificación.
+
+El lanzador resuelve las llamadas dinámicas a `import()` de forma relativa al comando instalado, incluidas las llamadas con atributos de importación. La línea `Bundle` indica si la caché de código está activada o por qué se conservó el bundle sin modificar (por ejemplo, importaciones estáticas de `crust.external`, exportaciones del punto de entrada o referencias a `eval` o `Function` que pueden generar código). Para las importaciones en código generado indirectamente en tiempo de ejecución, el lanzador usa el cargador de VM predeterminado de Node, que puede emitir una advertencia de funcionalidad experimental. Establece `"crust": { "codeCache": false }` para distribuir siempre el bundle sin modificar, o define `NODE_DISABLE_COMPILE_CACHE=1` en tiempo de ejecución para omitir la caché.
+
+### Bytecode de paquetes de Bun [#bun-package-bytecode]
+
+Activa la precompilación a bytecode para los paquetes del entorno de ejecución Bun con `--bytecode` (o `bytecode: true` en `build()`). Cada comando incluye un pequeño lanzador junto a los archivos de bytecode (`_<command>.bytecode.js.jsc`) y de respaldo ESM (`_<command>.esm.js`).
+
+El lanzador carga el bytecode cuando la versión y la revisión de Bun del usuario coinciden con las del compilador que lo generó; si no, recurre al bundle ESM. Los bundles que no pueden ejecutarse dentro de una función envolvente (por ejemplo, los que tienen importaciones estáticas externas o integradas) se quedan como bundles normales; la línea `Bundle` indica el motivo.
+
+### Elige qué artefacto distribuir [#choose-an-artifact-to-ship]
+
+Consulta [Rendimiento](/es/docs/guide/performance) para ver cómo reducir el trabajo de arranque y medir la CLI compilada.
+
+Un binario instalado desde el paquete npm raíz se ejecuta a través del lanzador de Node.js (`root/bin/my-cli.js`), que busca el paquete de plataforma correspondiente (omitiendo cualquiera cuyo `package.json` indique un paquete o una versión distintos de los fijados) y se reemplaza a sí mismo por el binario (lo que añade unos 20 ms de arranque de Node.js en Linux x64).
+
+| Situación                                                                             | Qué distribuir                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Los usuarios instalan desde npm; tu CLI no necesita API exclusivas de Bun             | Un paquete con entorno de ejecución Node.js (`"runtime": "node", "artifact": "package"`). No hay ningún binario de plataforma que lanzar. El [lanzador con caché de código](#nodejs-package-startup) se ejecuta en el mismo proceso de Node.js. |
+| Los usuarios quieren un binario                                                       | [Descargas de versiones](#release-downloads) o [Homebrew, Scoop y otros instaladores](#homebrew-scoop-and-other-installers): sin lanzador y sin Node.js.                                                                                        |
+| Tu CLI necesita el entorno de ejecución de Bun y puede que los usuarios no tengan Bun | Binarios a través del paquete npm raíz. Los usuarios solo necesitan Node.js `>=24` y asumen el coste de arranque del lanzador.                                                                                                                  |
+
+Si una CLI se instala como dependencia de un proyecto, también es mejor distribuirla como paquete de entorno de ejecución, para que las rutas que registra (como el [enlace de skill](/es/docs/modules/skills#link-lifecycle-and-ownership) de un proyecto) apunten al propio paquete y no a un paquete de plataforma específico del sistema operativo. Consulta [Paquetes de plataforma y el lanzador de npm](/es/docs/modules/crust#platform-packages-and-the-npm-launcher) para ver cómo funcionan juntos el paquete raíz y los paquetes de plataforma.
+
+### Binarios de Node.js [#nodejs-binaries]
+
+Crust compila binarios de Node.js con el [soporte de ejecutables de tsdown](https://tsdown.dev/options/exe) (aplicaciones ejecutables únicas de Node.js), usando las devDependencies `tsdown` y `@tsdown/exe` del propio proyecto en las versiones exactas que requiere `crust build` (`create-crust` añade ambas en los proyectos de binarios de Node.js).
+
+- **Máquina de compilación:** necesita en el `PATH` un `node` que cumpla los requisitos (Node.js 26+ con tsdown 0.23, conforme a `engines.node`). `crust build` usa su Bun integrado para el empaquetado inicial; la función programática `build()` en Node.js necesita `bun` en el `PATH`. Para los destinos multiplataforma se descarga y se guarda en caché el archivo oficial de Node.js correspondiente. Consulta los [requisitos de instalación](/es/docs/modules/crust#install).
+- **Tus usuarios:** no necesitan Node.js para ejecutar el binario. Todas las dependencias que no sean módulos integrados deben poder empaquetarse: no se admiten complementos nativos, importaciones dinámicas calculadas, `crust.bunPlugins` ni `crust.external`.
+- **Firma en macOS:** los ejecutables de macOS solo se firman cuando se compilan en macOS; si los compilas desde otra plataforma, fírmalos tú mismo antes de ejecutarlos en Apple silicon.
+- **Caché de inicio:** las compilaciones para la plataforma del host que usan un binario oficial de nodejs.org y no tienen `NODE_OPTIONS` definido incorporan automáticamente una [caché de código de V8](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support).
+
+## Ejecución local [#run-locally]
+
+Antes de publicar, ejecuta la entrada preparada que vas a distribuir:
+
+```sh
+# npm's launcher route (binaries) or bundle (Node.js package):
+npm run start -- --help
+node .crust/root/bin/my-cli.js --help
+
+# Direct executable for a Linux x64 Bun binary; no installed JS runtime:
+./.crust/linux-x64/bin/my-cli-bun-linux-x64 --help
+```
+
+- Inicia directamente un paquete para el entorno de ejecución Bun con `bun .crust/root/bin/my-cli.js`.
+- Para hacer pruebas con `npm link`, crea el enlace desde `.crust/root` y no desde la raíz del proyecto.
+
+## Publicar con `crust publish` [#publish-with-crust-publish]
+
+Usa un nombre de paquete que te pertenezca y una versión nueva. Si es un paquete público con ámbito (scoped), añade `"publishConfig": { "access": "public" }` a `package.json` antes de compilar.
+
+```sh
+npm run release -- --dry-run
+# Publish order: ... -> root
+
+npm login
+npm run release
+```
+
+- `--dry-run` valida los metadatos preparados y muestra el plan sin conectarse a npm.
+- Los paquetes de plataforma se publican antes que el paquete raíz, y al volver a ejecutar el comando se omiten las versiones ya publicadas, así que las publicaciones fallidas se reanudan de forma segura.
+- Una publicación real no se inicia mientras la configuración `dry-run` propia de npm esté activada (`npm_config_dry_run` o `dry-run` en un `.npmrc`); desactívala o pasa `--dry-run`.
+- Publica los destinos de Linux y macOS desde Linux o macOS para que los permisos de ejecución se conserven en el tarball.
+
+Los usuarios instalan solo el paquete raíz (`npm install -g my-cli`). Consulta las [opciones de `crust publish`](/es/docs/modules/crust#crust-publish-options) para ver las reglas de validación, `--tag` y `--registry`.
+
+### Publicación desde CI [#publishing-from-ci]
+
+Para la [publicación de confianza](https://docs.npmjs.com/trusted-publishers) con GitHub Actions, configura un publicador de confianza en npm para **el paquete raíz y cada paquete de plataforma**, concede al job de publicación los permisos `contents: read` e `id-token: write` y ejecuta `npm run release` sin `npm login`.
+
+Como `npm` se ejecuta dentro del directorio de cada paquete preparado, no lee el `.npmrc` del proyecto. Cuando haga falta, pasa un archivo de credenciales de forma explícita (y mantenlo fuera del control de versiones):
+
+```sh
+NPM_CONFIG_USERCONFIG="$PWD/.npmrc" npm run release
+```
+
+## Distribución personalizada [#custom-distribution]
+
+Para binarios independientes, distribuye el contenido de `.crust/<platform>/bin/`: el ejecutable de cada comando **y los directorios de datos que lo acompañan**. No hace falta ningún lanzador ni manifiesto de npm.
+
+### Descargas de versiones [#release-downloads]
+
+Compila y empaqueta el directorio `bin/` de una plataforma (ejemplo con Bun en Linux x64):
+
+```sh
+npm run build -- --artifact binary --target bun-linux-x64
+tar -czf my-cli-linux-x64.tar.gz -C .crust/linux-x64/bin .
+sha256sum my-cli-linux-x64.tar.gz
+```
+
+Sube un archivo comprimido por plataforma junto con su suma de comprobación (por ejemplo, a GitHub Releases). Los usuarios lo descomprimen y ejecutan el binario directamente, sin necesidad de Node.js ni Bun. Conserva los permisos de ejecución, mantén los directorios incluidos junto al ejecutable y firma los binarios de cada plataforma antes de comprimirlos.
+
+### Homebrew, Scoop y otros instaladores [#homebrew-scoop-and-other-installers]
+
+Estos canales usan los mismos archivos comprimidos de la versión:
+
+1. Aloja un archivo comprimido y su suma de comprobación para cada plataforma compatible.
+2. Escribe una [fórmula de Homebrew](https://docs.brew.sh/Formula-Cookbook) o un [manifiesto de Scoop](https://github.com/ScoopInstaller/Scoop/wiki/App-Manifests) que descargue el archivo comprimido correspondiente y verifique su suma de comprobación.
+3. Instala el ejecutable junto a sus directorios de datos y exponlo mediante el mecanismo de enlaces o shims del instalador; nunca separes el ejecutable de sus directorios de datos.
+
+Los paquetes que dependen de un entorno de ejecución también se pueden empaquetar en archivos comprimidos, siempre que mantengas `.crust/root/` intacto y los usuarios tengan instalado el entorno de ejecución necesario. Copia los resultados que quieras conservar antes de que la siguiente compilación reemplace `.crust/`.
+
+## Personaliza la compilación [#customize-the-build]
+
+### Distribuye directorios adicionales con `crust.include` [#ship-extra-directories-with-crustinclude]
+
+```json title="package.json (partial)"
+{
+  "crust": { "include": ["templates"] }
+}
+```
+
+Lee los directorios incluidos con [`artifactPath("templates")`](/es/docs/api/crust#artifactpathpath) de `crustjs`: resuelve la copia distribuida en las compilaciones preparadas, las instalaciones de npm y los binarios independientes, y `templates/` en tu proyecto cuando se ejecuta desde el código fuente.
+
+Guarda los dotfiles que npm elimina (`.gitignore`, `.npmignore`, `.npmrc`) con un guion bajo delante, como `_gitignore`, y restáuralos al copiarlos ([`scaffold()`](/es/docs/modules/create#copied-files) lo hace automáticamente). Consulta las [reglas de `crust.include`](/es/docs/modules/crust#packagejson-configuration) y los [artefactos de extensiones](/es/docs/modules/crust#extension-artifacts).
+
+### Mantener las dependencias externas [#keep-dependencies-external]
+
+Los paquetes del entorno de ejecución incluyen todas las dependencias en el bundle de forma predeterminada. `crust.external` excluye del bundle los paquetes indicados y copia sus rangos de versiones en las `dependencies` del paquete raíz preparado:
+
+```json title="package.json (partial)"
+{
+  "dependencies": { "better-sqlite3": "^12.0.0", "typescript": "7.0.2" },
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "external": ["better-sqlite3", "typescript"]
+  }
+}
+```
+
+Úsalo para complementos nativos (`better-sqlite3`), paquetes que se ejecutan o se leen desde el disco (el `tsc` de `typescript`) o dependencias grandes que prefieras instalar en lugar de incluir en el bundle. Carga las dependencias externas opcionales de forma dinámica con `await import("pkg")` o `require("pkg")` para que no sean necesarias al arrancar. Asignar `"binary"` a `crust.artifact` junto con `crust.external` produce un error. Si sobrescribes la compilación de un paquete con `--artifact binary`, se ignora la lista y esas dependencias se incluyen en el bundle; consulta las [reglas de `crust.external`](/es/docs/modules/crust#packagejson-configuration).
+
+### Leer `name` y `version` desde `package.json` [#read-name-and-version-from-packagejson]
+
+Si tu código fuente se ejecuta en Bun, importa solo los campos que uses para que el bundler no incluya todo tu `package.json`:
+
+```ts title="src/cli.ts (partial)"
+import { name, version } from "../package.json" with { type: "json" };
+```
+
+Node.js solo les da a los módulos JSON una exportación predeterminada, así que el código fuente que se ejecuta directamente con `node` necesita `import pkg from "../package.json" with { type: "json" }` (lo que incrusta el archivo completo).
+
+### Variables de entorno [#environment-variables]
+
+Guarda los secretos en variables del entorno de ejecución; usa `PUBLIC_*` solo para valores que se puedan incrustar de forma segura:
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/build.ts
+</include>
+
+```dotenv title=".env.production"
+PUBLIC_API_ORIGIN=https://api.example.com
+```
+
+Pasa archivos de entorno con `--env-file` (puedes usarlo varias veces):
+
+```sh
+npm run build -- --env-file .env.production
+node .crust/root/bin/my-cli.js origin
+# https://api.example.com
+
+API_TOKEN=your-token node .crust/root/bin/my-cli.js
+# Deploying
+```
+
+- **Orígenes:** el entorno de la compilación (incluido el `.env` que carga Bun) tiene prioridad sobre los valores de `--env-file`; los archivos env posteriores tienen prioridad sobre los anteriores.
+- **Variables `PUBLIC_*` sin definir y demás variables:** no se incrustan, sino que se leen del entorno de ejecución. Usa una [constante en tiempo de compilación](#build-time-constants) para los valores que siempre deban quedar incrustados.
+
+<Callout type="warn">
+  Toda variable `PUBLIC_*` definida en tiempo de compilación se incrusta en la salida, y cualquiera
+  que tenga el binario o el bundle puede leerla.
+</Callout>
+
+### Constantes en tiempo de compilación [#build-time-constants]
+
+`define` sustituye una expresión por una constante tanto en la salida compilada como en la [preparación de la compilación](/es/docs/modules/crust#extension-artifacts), para que las skills generadas, las páginas de manual y la salida en el entorno de ejecución coincidan:
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/build-define.ts
+</include>
+
+```sh
+npm run build -- --define process.env.APP_RELEASE=1.2.3
+node .crust/root/bin/my-cli.js --version
+# my-cli v1.2.3
+grep version .crust/root/skills/my-cli/SKILL.md
+#   version: "1.2.3"
+```
+
+```json title="package.json (partial)"
+{
+  "crust": { "define": { "process.env.APP_CHANNEL": "stable" } }
+}
+```
+
+- Escribe las lecturas como `process.env.NAME ?? "fallback"` con notación de puntos (nunca desestructuradas) para que la ejecución desde el código fuente y la comprobación de tipos funcionen sin declaraciones adicionales.
+- `--define` siempre pasa cadenas y sobrescribe `crust.define` clave por clave; `crust.define` y el `define` programático también aceptan números, booleanos y `null` para las claves que no sean `process.env.*`.
+- A diferencia de `PUBLIC_*`, una constante definida siempre se reemplaza y no se puede sobrescribir en tiempo de ejecución. Cualquiera con acceso a la salida puede leer los valores.
+
+Consulta las [reglas de `crust.define`](/es/docs/modules/crust#packagejson-configuration) para ver las claves reservadas y los casos límite.
+
+### Añadir plugins del bundler de Bun [#add-bun-bundler-plugins]
+
+```json title="package.json (partial)"
+{
+  "crust": { "bunPlugins": ["@opentui/solid/bun-plugin"] }
+}
+```
+
+Los plugins se aplican a los binarios de Bun y a los paquetes para los entornos de ejecución de Bun y Node.js, pero no a la preparación de la compilación; los binarios de Node.js los rechazan. Si las importaciones del punto de entrada necesitan la misma transformación durante la preparación, registra también un plugin del entorno de ejecución en `preload` de `bunfig.toml`. Consulta la [configuración de plugins](/es/docs/modules/crust#packagejson-configuration) y la [configuración de la TUI](/es/docs/modules/tui).
+
+### Compilaciones mediante programación [#programmatic-builds]
+
+```ts title="scripts/build.ts"
+import { build } from "@crustjs/cli";
+
+const result = await build({
+  artifact: "binary", // overrides crust.artifact
+  onLog: (line) => console.log(line),
+});
+
+console.log(result.stageDir); // <cwd>/.crust
+```
+
+`build()` usa la misma configuración que la CLI, devuelve las rutas de los artefactos y los informes de las extensiones, y lanza una excepción si algo falla. Ejecútalo con Bun, o con Node.js y `bun` en el `PATH`; los binarios de Node.js también necesitan un `node` con una versión compatible en el `PATH`. Consulta los [tipos de opciones y de resultado](/es/docs/modules/crust#programmatic-api).

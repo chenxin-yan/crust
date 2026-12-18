@@ -1,3 +1,7 @@
+/**
+ * @module-tag network
+ * @module-tag mise
+ */
 import { spawn } from "node:child_process";
 import {
 	appendFileSync,
@@ -16,37 +20,54 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { parseJsonText } from "@crustjs/utils/json";
+import { isWithin } from "@crustjs/utils/path";
+import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hostTarget, seaNodeBinDir } from "../../crust/tests/helpers.ts";
-import { isWithin } from "../../utils/src/path.ts";
-import { which } from "../../utils/src/process.ts";
+import {
+	floorRuntime,
+	hostTarget,
+	seaNodeBinDir,
+	workspaceClosure,
+} from "../../crust/tests/helpers.ts";
+import { defined, jsonArray, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const repoRoot = realpathSync(resolve(import.meta.dirname, "../../.."));
-const enabled = process.env.CREATE_CRUST_INSTALLED_SMOKE === "1";
-const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
-describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => {
-	it("packs, installs, scaffolds, builds through the root shim, and runs", async () => {
-		if (process.platform !== "linux") throw new Error("This opt-in smoke requires Linux.");
-		const target = hostTarget()?.replace(/^bun-/, "");
-		if (!target) throw new Error("Unsupported host for installed-tool smoke.");
-		for (const tool of ["node", "npm", "bun", "deno", "git", "pnpm", "tar", "xz"]) {
-			if (!which(tool)) throw new Error(`${tool} is required on PATH.`);
+/** The `.bin` shim for `name`, after checking that it resolves to `pkg`'s bin file. */
+function shim(dir: string, name: string, pkg: string) {
+	const path = join(dir, "node_modules/.bin", name);
+	expect(realpathSync(path)).toBe(
+		realpathSync(join(dir, "node_modules", pkg, "bin", `${name}.js`)),
+	);
+	return path;
+}
+
+describe("installed create-crust and crust (Linux/npm)", () => {
+	it("packs, installs, scaffolds, builds through the root shim, and runs", async (context) => {
+		context.skip(process.platform !== "linux", "The installed-tool smoke runs on Linux only.");
+		const bunTarget = hostTarget();
+		// Also this machine's Node target name: this smoke runs on glibc Linux only.
+		const target = bunTarget?.replace(/^bun-/, "");
+		if (!bunTarget || !target) {
+			throw new Error("Unsupported host for installed-tool smoke.");
+		}
+		for (const tool of ["node", "npm", "bun", "git", "pnpm", "tar", "xz"]) {
+			if (!which(tool)) {
+				throw new Error(`${tool} is required on PATH.`);
+			}
 		}
 		const seaNodeDir = seaNodeBinDir();
 		if (seaNodeDir === null) {
-			throw new Error("Set CRUST_TEST_SEA_NODE to a Node >=26 for the Node binary build.");
+			throw new Error("The node on PATH must be >=26 for the Node binary build.");
 		}
-		// A Node that runs crust but is outside tsdown's engines (e.g. 24.0.0).
-		const legacyNode = process.env.CRUST_TEST_LEGACY_NODE;
-		if (!legacyNode) {
-			throw new Error(
-				"Set CRUST_TEST_LEGACY_NODE to a Node outside tsdown's engines, e.g. 24.0.0.",
-			);
-		}
+		// The oldest Node that runs crust: the floor, 24.0.0.
+		const legacyNode = floorRuntime("node");
 		const base = realpathSync(process.env.RUNNER_TEMP ?? tmpdir());
-		if (isWithin(repoRoot, base)) throw new Error("Fixture base must be outside the workspace.");
+		if (isWithin(repoRoot, base)) {
+			throw new Error("Fixture base must be outside the workspace.");
+		}
 		const root = mkdtempSync(join(base, "create-crust-installed-"));
 		const consumer = join(root, "tool consumer");
 		const project = join(consumer, "installed-cli");
@@ -57,7 +78,9 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 		}
 		const env = { ...process.env };
 		for (const key of Object.keys(env)) {
-			if (/^(NODE_|BUN_|CRUST_INTERNAL_|npm_config_)/i.test(key)) delete env[key];
+			if (/^(NODE_|BUN_|CRUST_INTERNAL_|npm_config_)/i.test(key)) {
+				delete env[key];
+			}
 		}
 		Object.assign(env, {
 			PATH: (process.env.PATH ?? "")
@@ -84,7 +107,7 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 		// Leave headroom before the test's deadline to reap children and preserve diagnostics.
 		const deadline = Date.now() + 240_000;
 		async function run(
-			command: string[],
+			command: Array<string>,
 			cwd: string,
 			expectedExit = 0,
 			timeout = 30_000,
@@ -93,7 +116,7 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 			const started = Date.now();
 			const label = `command: ${JSON.stringify(command)}\ncwd: ${cwd}`;
 			appendFileSync(join(diagnostics, "commands.log"), `${label}\n`);
-			const child = spawn(command[0]!, command.slice(1), {
+			const child = spawn(defined(command[0], "a command to run"), command.slice(1), {
 				cwd,
 				env: { ...env, PATH: path },
 				detached: true,
@@ -113,7 +136,9 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 					try {
 						process.kill(-child.pid, "SIGKILL");
 					} catch (error) {
-						if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+						if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+							throw error;
+						}
 					}
 				}
 			};
@@ -131,7 +156,9 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 				});
 				const output = `exit: ${exit}; timeout: ${timedOut}; duration: ${Date.now() - started}ms\nstdout:\n${stdout}\nstderr:\n${stderr}\n`;
 				appendFileSync(join(diagnostics, "commands.log"), `${output}\n`);
-				if (timedOut || exit !== expectedExit) throw new Error(`${label}\n${output}`);
+				if (timedOut || exit !== expectedExit) {
+					throw new Error(`${label}\n${output}`);
+				}
 				return { stdout, stderr };
 			} finally {
 				clearTimeout(timer);
@@ -141,54 +168,73 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 
 		let passed = false;
 		try {
-			for (const tool of ["node", "npm", "bun"]) await run([tool, "--version"], consumer);
-			const stage = join(repoRoot, "packages/crust/.crust");
-			const manifest = readJson(join(stage, "manifest.json"));
-			const stagedRoot = readJson(join(stage, "root/package.json"));
-			// Host-only staging hides npm's handling of incompatible optional packages and their bins.
-			if (!manifest.packages.some((pkg: { os: string }) => pkg.os !== process.platform)) {
-				throw new Error("Build crust with all targets first; host-only staging is insufficient.");
+			for (const tool of ["node", "npm", "bun"]) {
+				await run([tool, "--version"], consumer);
 			}
-			// Platform packages plus the Node binary backend, both optional.
-			expect(stagedRoot.optionalDependencies).toEqual({
-				...Object.fromEntries(
-					manifest.packages.map((pkg: { name: string }) => [pkg.name, stagedRoot.version]),
+			const stage = join(repoRoot, "packages/crust/.crust");
+			const manifest = readJsonObject(join(stage, "manifest.json"));
+			const stagedPackages = jsonArray(manifest, "packages").map((pkg) => jsonObject(pkg));
+			const stagedRoot = readJsonObject(join(stage, "root/package.json"));
+			// A one-target stage hides npm's handling of incompatible optional packages and their bins.
+			if (!stagedPackages.some((pkg) => pkg.os !== process.platform)) {
+				throw new Error(
+					"Build crust with `crust build` first, which stages every target in its crust.targets; a one-target stage is insufficient.",
+				);
+			}
+			expect(stagedRoot.optionalDependencies).toEqual(
+				Object.fromEntries(
+					stagedPackages.map((pkg) => [jsonString(pkg, "name"), stagedRoot.version]),
 				),
-				...readJson(join(repoRoot, "packages/crust/package.json")).optionalDependencies,
-			});
+			);
+			// The Node binary backend is the project's to install: a staged manifest that named
+			// tsdown, even as an optional peer, would constrain or break installs that never use it.
+			for (const dir of [
+				jsonString(manifest, "root", "dir"),
+				...stagedPackages.map((pkg) => jsonString(pkg, "dir")),
+			]) {
+				expect(readFileSync(join(stage, dir, "package.json"), "utf8")).not.toContain("tsdown");
+			}
+			const crustDevDependencies = jsonObject(
+				readJsonObject(join(repoRoot, "packages/crust/package.json")),
+				"devDependencies",
+			);
+			const backend = {
+				tsdown: jsonString(crustDevDependencies, "tsdown"),
+				"@tsdown/exe": jsonString(crustDevDependencies, "@tsdown/exe"),
+			};
 			expect(stagedRoot).not.toHaveProperty("dependencies");
-			const host = manifest.packages.find((pkg: { target: string }) => pkg.target === target);
-			if (!host) throw new Error(`Build crust for ${target} before running this test.`);
+			const host = stagedPackages.find((pkg) => pkg.target === target);
+			if (!host) {
+				throw new Error(`Build crust for ${target} before running this test.`);
+			}
+			const hostName = jsonString(host, "name");
 			const specs: Record<string, string> = {};
 			const versions: Record<string, string> = {};
 			// Read-only input: pack staged tools, never workspace source manifests.
 			for (const dir of [
 				join(repoRoot, "packages/create-crust/.crust/root"),
 				join(stage, "root"),
-				join(stage, host.dir),
+				join(stage, jsonString(host, "dir")),
 			]) {
-				const pkg = readJson(join(dir, "package.json"));
+				const pkg = readJsonObject(join(dir, "package.json"));
 				const result = await run(
 					["npm", "pack", dir, "--ignore-scripts", "--json", "--pack-destination", packs],
 					consumer,
 					0,
 					60_000,
 				);
-				const [packed] = JSON.parse(result.stdout);
-				specs[pkg.name] = pathToFileURL(join(packs, packed.filename)).href;
-				versions[pkg.name] = pkg.version;
+				const packedName = jsonString(pkg, "name");
+				const [packed] = jsonArray(parseJsonText(result.stdout));
+				specs[packedName] = pathToFileURL(join(packs, jsonString(packed, "filename"))).href;
+				versions[packedName] = jsonString(pkg, "version");
 			}
-			// utils has no root entry; any subpath output proves it is built.
-			for (const [name, builtOutput] of [
-				["core", "dist/index.js"],
-				["extensions", "dist/index.js"],
-				["style", "dist/index.js"],
-				["store", "dist/index.js"],
-				["utils", "dist/terminal.js"],
-			] as const) {
-				const dir = join(repoRoot, "packages", name);
-				if (!existsSync(join(dir, builtOutput))) throw new Error(`Build ${name} first.`);
-				const pkg = readJson(join(dir, "package.json"));
+			// The scaffolded project's runtime dependencies, packed from their local builds.
+			const runtimePackages = workspaceClosure(["crustjs"]);
+			for (const { name, dir } of runtimePackages) {
+				if (!existsSync(join(dir, "dist"))) {
+					throw new Error(`Build ${name} first.`);
+				}
+				const pkg = readJsonObject(join(dir, "package.json"));
 				// pnpm rewrites workspace ranges; disabling lifecycle scripts avoids source-tree writes.
 				const result = await run(
 					["pnpm", "pack", "--ignore-scripts", "--json", "--pack-destination", packs],
@@ -196,9 +242,13 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 					0,
 					60_000,
 				);
-				specs[pkg.name] = pathToFileURL(JSON.parse(result.stdout).filename).href;
-				versions[pkg.name] = pkg.version;
+				const packedName = jsonString(pkg, "name");
+				specs[packedName] = pathToFileURL(
+					jsonString(parseJsonText(result.stdout), "filename"),
+				).href;
+				versions[packedName] = jsonString(pkg, "version");
 			}
+			const packedSpec = (name: string) => defined(specs[name], `a packed tarball of ${name}`);
 			async function install(dir: string) {
 				await run(
 					["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"],
@@ -207,28 +257,21 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 					120_000,
 				);
 			}
-			function assertInstalled(dir: string, names: string[]) {
+			function assertInstalled(dir: string, names: Array<string>) {
 				const modules = realpathSync(join(dir, "node_modules"));
-				const lock = readJson(join(dir, "package-lock.json"));
+				const lock = readJsonObject(join(dir, "package-lock.json"));
 				for (const name of names) {
 					const installed = realpathSync(join(modules, name));
 					expect(isWithin(modules, installed)).toBe(true);
-					const pkg = readJson(join(installed, "package.json"));
+					const pkg = readJsonObject(join(installed, "package.json"));
 					expect(pkg.name).toBe(name);
 					expect(pkg.version).toBe(versions[name]);
-					const resolved = lock.packages[`node_modules/${name}`].resolved;
+					const resolved = jsonString(lock, "packages", `node_modules/${name}`, "resolved");
 					expect(resolved.startsWith("file:")).toBe(true);
 					expect(realpathSync(resolve(dir, resolved.slice(5)))).toBe(
-						realpathSync(fileURLToPath(specs[name]!)),
+						realpathSync(fileURLToPath(packedSpec(name))),
 					);
 				}
-			}
-			function shim(dir: string, name: string, pkg: string) {
-				const path = join(dir, "node_modules/.bin", name);
-				expect(realpathSync(path)).toBe(
-					realpathSync(join(dir, "node_modules", pkg, "bin", `${name}.js`)),
-				);
-				return path;
 			}
 			writeFileSync(
 				join(consumer, "package.json"),
@@ -257,37 +300,31 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 			}
 			const scaffold = await run([create, project, ...scaffoldArgs], consumer);
 			expect(scaffold.stdout).toContain("Created installed-cli!");
-			const pkg = readJson(join(project, "package.json"));
-			expect(pkg.crust.runtime).toBe("bun");
+			const pkg = readJsonObject(join(project, "package.json"));
+			expect(jsonObject(pkg, "crust").runtime).toBe("bun");
 			expect(pkg.bin).toEqual({ "installed-cli": "src/cli.ts" });
-			expect(pkg.scripts.build).toBe("crust build");
-			for (const name of ["core", "extensions"]) {
-				expect(pkg.dependencies[`@crustjs/${name}`]).toBe(`^${versions[`@crustjs/${name}`]}`);
+			expect(jsonObject(pkg, "scripts").build).toBe("crust build");
+			const dependencies = jsonObject(pkg, "dependencies");
+			const devDependencies = jsonObject(pkg, "devDependencies");
+			expect(dependencies).toEqual({ crustjs: `^${versions.crustjs}` });
+			expect(devDependencies["@crustjs/cli"]).toBe(`^${versions["@crustjs/cli"]}`);
+			devDependencies["@crustjs/cli"] = packedSpec("@crustjs/cli");
+			for (const { name } of runtimePackages) {
+				(name in dependencies ? dependencies : devDependencies)[name] = packedSpec(name);
 			}
-			expect(pkg.devDependencies["@crustjs/crust"]).toBe(`^${versions["@crustjs/crust"]}`);
-			for (const name of ["core", "extensions"])
-				pkg.dependencies[`@crustjs/${name}`] = specs[`@crustjs/${name}`];
-			for (const name of ["crust", "style", "store", "utils"])
-				pkg.devDependencies[`@crustjs/${name}`] = specs[`@crustjs/${name}`];
 			// Explicit unpublished host provision, not a test of registry optional-dependency selection.
 			// Keep it optional/transitive so a direct platform bin cannot shadow the root shim.
-			pkg.overrides = { [host.name]: specs[host.name] };
+			pkg.overrides = { [hostName]: packedSpec(hostName) };
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
 			await install(project);
 			assertInstalled(project, [
-				"@crustjs/core",
-				"@crustjs/extensions",
-				"@crustjs/style",
-				"@crustjs/store",
-				"@crustjs/utils",
-				"@crustjs/crust",
-				host.name,
+				...runtimePackages.map(({ name }) => name),
+				"@crustjs/cli",
+				hostName,
 			]);
-			expect(existsSync(join(project, "node_modules/@crustjs/crust/schema/package.json"))).toBe(
-				true,
-			);
-			const crust = shim(project, "crust", "@crustjs/crust");
-			const binary = join(project, "node_modules", host.name, host.bins.crust);
+			expect(existsSync(join(project, jsonString(pkg, "$schema")))).toBe(true);
+			const crust = shim(project, "crust", "@crustjs/cli");
+			const binary = join(project, "node_modules", hostName, jsonString(host, "bins", "crust"));
 			await run([crust, "--help"], project);
 			renameSync(binary, `${binary}.hidden`);
 			try {
@@ -298,15 +335,20 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 			}
 			await run([crust, "--help"], project);
 			expect(existsSync(join(project, ".crust"))).toBe(false);
-			await run([crust, "build", "--target", "host"], project, 0, 120_000);
-			const built = readJson(join(project, ".crust/manifest.json"));
-			expect(built.root.bins).toEqual(["installed-cli"]);
+			await run([crust, "build", "--target", bunTarget], project, 0, 120_000);
+			const built = readJsonObject(join(project, ".crust/manifest.json"));
+			expect(jsonObject(built, "root").bins).toEqual(["installed-cli"]);
 			expect(built.packages).toHaveLength(1);
-			expect(built.packages[0].target).toBe(target);
-			expect(built.build["installed-cli"]).toBeDefined();
+			expect(jsonObject(built, "packages", 0).target).toBe(target);
+			expect(jsonObject(built, "build")["installed-cli"]).toBeDefined();
 			expect(
 				existsSync(
-					join(project, ".crust", built.packages[0].dir, built.packages[0].bins["installed-cli"]),
+					join(
+						project,
+						".crust",
+						jsonString(built, "packages", 0, "dir"),
+						jsonString(built, "packages", 0, "bins", "installed-cli"),
+					),
 				),
 			).toBe(true);
 			const launcher = join(project, ".crust/root/bin/installed-cli.js");
@@ -320,24 +362,24 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 			}
 			const help = await run([launcher, "--help"], project);
 			expect(help.stdout).toContain("installed-cli");
-			const invalid = await run([launcher, "--not-a-real-flag"], project, 1);
+			const invalid = await run([launcher, "--not-a-real-flag"], project, 2);
 			expect(invalid.stderr).toContain("--not-a-real-flag");
 
 			// Without bun on PATH the installed crust compiles with its embedded Bun,
 			// and binaries record that Bun's version.
 			const nodeOnly = join(root, "node-only");
 			mkdirSync(nodeOnly);
-			symlinkSync(realpathSync(which("node")!), join(nodeOnly, "node"));
+			symlinkSync(realpathSync(defined(which("node"), "node on PATH")), join(nodeOnly, "node"));
 			const bunVersion = (await run(["bun", "--version"], consumer)).stdout.trim();
 			const embedded = await run(
-				[crust, "build", "--target", "host"],
+				[crust, "build", "--target", bunTarget],
 				project,
 				0,
 				120_000,
 				nodeOnly,
 			);
-			expect(embedded.stdout).toContain(`Compiler: bun ${bunVersion} (${binary})`);
-			expect(readJson(join(project, ".crust/manifest.json"))).toMatchObject({
+			expect(embedded.stdout).toContain(`✓ Compiler     bun ${bunVersion} (${binary})`);
+			expect(readJsonObject(join(project, ".crust/manifest.json"))).toMatchObject({
 				runtime: "bun",
 				artifact: "binary",
 				embeddedRuntimeVersion: bunVersion,
@@ -352,8 +394,8 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 				120_000,
 				nodeOnly,
 			);
-			expect(runtimePackage.stdout).toContain("Artifact: package");
-			const packaged = readJson(join(project, ".crust/manifest.json"));
+			expect(runtimePackage.stdout).toContain("· bun package");
+			const packaged = readJsonObject(join(project, ".crust/manifest.json"));
 			expect(packaged).toMatchObject({ runtime: "bun", artifact: "package", packages: [] });
 			expect(packaged).not.toHaveProperty("embeddedRuntimeVersion");
 			expect(readFileSync(launcher, "utf8").startsWith("#!/usr/bin/env bun\n")).toBe(true);
@@ -361,153 +403,104 @@ describe.skipIf(!enabled)("installed create-crust and crust (Linux/npm)", () => 
 			expect(underBun.stdout.trim()).toBe("Hello, Ada!");
 			await run([launcher, "Ada"], project, 127, 30_000, nodeOnly);
 
-			// Node standalone binaries: the installed crust runs the tsdown it was
-			// installed with under the Node on PATH, here the only tool besides tar and
-			// xz (which unpack the cached Node download); no global tsdown or NODE_PATH.
+			// Node standalone binaries: the installed crust runs the project's own tsdown
+			// under the Node on PATH, here the only tool besides tar and xz (which unpack
+			// the cached Node download); no global tsdown or NODE_PATH.
 			const seaNode = join(root, "sea-node");
 			mkdirSync(seaNode);
 			symlinkSync(realpathSync(join(seaNodeDir, "node")), join(seaNode, "node"));
 			const seaPath = [
 				seaNode,
-				...new Set(["tar", "xz"].map((tool) => dirname(realpathSync(which(tool)!)))),
+				...new Set(
+					["tar", "xz"].map((tool) =>
+						dirname(realpathSync(defined(which(tool), `${tool} on PATH`))),
+					),
+				),
 			].join(delimiter);
 			const seaVersion = (await run(["node", "--version"], consumer, 0, 30_000, seaPath)).stdout
 				.trim()
 				.replace(/^v/, "");
-			pkg.crust = { ...pkg.crust, runtime: "node", artifact: "binary" };
+			pkg.crust = { ...jsonObject(pkg, "crust"), runtime: "node", artifact: "binary" };
+			Object.assign(jsonObject(pkg, "devDependencies"), backend);
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
+			await install(project);
+			// Fixture-only red/green probe: without the project's tsdown the build says what to
+			// install before it replaces the stage.
+			const tsdown = join(project, "node_modules/tsdown");
+			writeFileSync(join(project, ".crust/kept.txt"), "kept\n");
+			renameSync(tsdown, `${tsdown}.hidden`);
+			try {
+				const red = await run([crust, "build", "--target", target], project, 1, 60_000, seaPath);
+				expect(red.stderr).toContain(
+					"tsdown, which builds node standalone binaries, is not installed in",
+				);
+				expect(red.stderr).toContain(
+					`Install both as devDependencies: tsdown@${backend.tsdown} @tsdown/exe@${backend["@tsdown/exe"]}.`,
+				);
+			} finally {
+				renameSync(`${tsdown}.hidden`, tsdown);
+			}
+			expect(readFileSync(join(project, ".crust/kept.txt"), "utf8")).toBe("kept\n");
 			const nodeBinary = await run(
-				[crust, "build", "--target", "host"],
+				[crust, "build", "--target", target],
 				project,
 				0,
 				180_000,
 				seaPath,
 			);
 			expect(nodeBinary.stdout).toContain(
-				`Compiler: node ${seaVersion} (${join(seaNode, "node")})`,
+				`✓ Compiler     node ${seaVersion} (${join(seaNode, "node")})`,
 			);
-			const nodeManifest = readJson(join(project, ".crust/manifest.json"));
+			const nodeManifest = readJsonObject(join(project, ".crust/manifest.json"));
 			expect(nodeManifest).toMatchObject({
 				runtime: "node",
 				artifact: "binary",
 				embeddedRuntimeVersion: seaVersion,
 				packages: [{ target, bins: { "installed-cli": `bin/installed-cli-${target}` } }],
 			});
-			expect(nodeManifest.build["installed-cli"]).toBeDefined();
+			expect(jsonObject(nodeManifest, "build")["installed-cli"]).toBeDefined();
 			const nodeExecutable = join(project, ".crust", target, `bin/installed-cli-${target}`);
 			const emptyPath = join(root, "empty-path");
 			mkdirSync(emptyPath);
 			const standalone = await run([nodeExecutable, "Ada"], root, 0, 30_000, emptyPath);
 			expect(standalone.stdout.trim()).toBe("Hello, Ada!");
 
-			// An engine-strict install under a Node outside tsdown's engines skips the
-			// optional backend instead of failing; every other build still works, and
-			// a Node binary build reports the missing backend before staging.
+			// The installed crust, and the launcher it builds, run on the oldest supported Node.
 			const legacy = join(root, "legacy-node");
 			mkdirSync(legacy);
 			symlinkSync(realpathSync(legacyNode), join(legacy, "node"));
 			const legacyPath = [legacy, env.PATH].join(delimiter);
-			rmSync(join(project, "node_modules"), { recursive: true });
-			rmSync(join(project, "package-lock.json"));
-			pkg.crust = { ...pkg.crust, runtime: "bun", artifact: "binary" };
+			pkg.crust = { ...jsonObject(pkg, "crust"), runtime: "bun", artifact: "binary" };
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
 			await run(["node", "--version"], project, 0, 30_000, legacyPath);
-			// The same npm, run by the legacy node: a version-manager npm wrapper may pick its own node.
-			const npmCli = (
-				await run(["npm", "exec", "--", "node", "-p", "process.env.npm_execpath"], project)
-			).stdout.trim();
-			await run(
-				[
-					join(legacy, "node"),
-					npmCli,
-					"install",
-					"--engine-strict",
-					"--ignore-scripts",
-					"--no-audit",
-					"--no-fund",
-				],
-				project,
-				0,
-				120_000,
-				legacyPath,
-			);
-			expect(existsSync(join(project, "node_modules/@crustjs/crust/package.json"))).toBe(true);
-			for (const backend of ["tsdown", "@tsdown/exe"]) {
-				expect(existsSync(join(project, "node_modules", backend))).toBe(false);
-			}
-			await run([crust, "build", "--target", "host"], project, 0, 120_000, legacyPath);
-			expect(readJson(join(project, ".crust/manifest.json"))).toMatchObject({
+			await run([crust, "build", "--target", bunTarget], project, 0, 120_000, legacyPath);
+			expect(readJsonObject(join(project, ".crust/manifest.json"))).toMatchObject({
 				runtime: "bun",
 				artifact: "binary",
 			});
 			const legacyRun = await run([launcher, "Ada"], project, 0, 30_000, legacyPath);
 			expect(legacyRun.stdout.trim()).toBe("Hello, Ada!");
-			writeFileSync(join(project, ".crust/kept.txt"), "kept\n");
-			pkg.crust = { ...pkg.crust, runtime: "node", artifact: "binary" };
-			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
-			const missing = await run(
-				[crust, "build", "--target", "host"],
-				project,
-				1,
-				60_000,
-				legacyPath,
-			);
-			expect(missing.stderr).toContain(
-				"tsdown, which builds node standalone binaries, is not installed with crust",
-			);
-			expect(missing.stderr).toContain(
-				"Reinstall @crustjs/crust with optional dependencies enabled",
-			);
-			expect(readFileSync(join(project, ".crust/kept.txt"), "utf8")).toBe("kept\n");
-
-			// The installed crust also builds an experimental Deno runtime package:
-			// deno on PATH bundles it and the embedded Bun prepares the snapshot.
-			const nodeAndDeno = join(root, "node-and-deno");
-			mkdirSync(nodeAndDeno);
-			for (const tool of ["node", "deno"]) {
-				symlinkSync(realpathSync(which(tool)!), join(nodeAndDeno, tool));
-			}
-			writeFileSync(
-				join(project, "package.json"),
-				`${JSON.stringify({ ...pkg, crust: { ...pkg.crust, runtime: "deno" } }, null, "\t")}\n`,
-			);
-			const denoVersion = /^deno (\S+)/.exec(
-				(await run(["deno", "--version"], consumer)).stdout,
-			)![1];
-			const denoPackage = await run(
-				[crust, "build", "--artifact", "package"],
-				project,
-				0,
-				120_000,
-				nodeAndDeno,
-			);
-			expect(denoPackage.stdout).toContain("Runtime: deno (from package.json)");
-			expect(denoPackage.stdout).toContain(`Compiler: deno ${denoVersion}`);
-			expect(denoPackage.stderr).toContain("Deno runtime packages are experimental");
-			const denoManifest = readJson(join(project, ".crust/manifest.json"));
-			expect(denoManifest).toMatchObject({ runtime: "deno", artifact: "package", packages: [] });
-			expect(denoManifest).not.toHaveProperty("embeddedRuntimeVersion");
-			expect(denoManifest.build["installed-cli"]).toBeDefined();
-			expect(readFileSync(launcher, "utf8").startsWith("#!")).toBe(false);
-			const underDeno = await run(["deno", "run", "--no-prompt", launcher, "Ada"], project);
-			expect(underDeno.stdout.trim()).toBe("Hello, Ada!");
 			passed = true;
 		} finally {
-			if (passed) rmSync(root, { recursive: true, force: true });
-			else {
+			if (passed) {
+				rmSync(root, { recursive: true, force: true });
+			} else {
 				for (const [label, dir] of [
 					["consumer", consumer],
 					["project", project],
 				] as const) {
 					for (const file of ["package.json", "package-lock.json", ".crust/manifest.json"]) {
-						if (existsSync(join(dir, file)))
+						if (existsSync(join(dir, file))) {
 							copyFileSync(
 								join(dir, file),
 								join(diagnostics, `${label}-${file.replaceAll("/", "-")}`),
 							);
+						}
 					}
 				}
-				console.error(`Installed-tool smoke failed; fixture and command logs retained at ${root}`);
+				process.stderr.write(
+					`Installed-tool smoke failed; fixture and command logs retained at ${root}\n`,
+				);
 			}
 		}
 	}, 300_000);

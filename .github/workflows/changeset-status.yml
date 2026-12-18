@@ -1,7 +1,8 @@
 name: Changeset Status
 
 on:
-  pull_request_target:
+  # The comment job needs a token that can write to a fork's pull request; no job runs the pull request's code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
 
 permissions: {}
 

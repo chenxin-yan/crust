@@ -1,3 +1,5 @@
+import type home from "@/messages/en/home.json";
+
 import type { SnippetKey } from "./snippets";
 
 /**
@@ -16,28 +18,23 @@ const err = (text: string): Line => ({ kind: "err", text });
 export type Runtime = { key: string; label: string; run: (file: string) => string };
 
 // Each runtime executes the TypeScript source directly; the output is identical.
-export const RUNTIMES: readonly Runtime[] = [
+export const RUNTIMES: ReadonlyArray<Runtime> = [
 	{ key: "bun", label: "Bun", run: (file) => `bun run ${file}` },
 	{ key: "node", label: "Node.js", run: (file) => `node ${file}` },
-	{ key: "deno", label: "Deno", run: (file) => `deno run -A ${file}` },
 ];
 
 export type Feature = {
-	key: string;
-	tab: string;
-	title: string;
+	key: keyof typeof home.showcase.features;
 	/** Snippet shown in the code panel while this tab is active, and its header slots. */
 	code: SnippetKey;
 	file: string;
 	lang: string;
-	output: readonly Line[];
+	output: ReadonlyArray<Line>;
 };
 
-export const FEATURES: readonly Feature[] = [
+export const FEATURES: ReadonlyArray<Feature> = [
 	{
 		key: "typed",
-		tab: "Typed inputs",
-		title: "Typed inputs, end to end",
 		code: "typed",
 		file: "convert.ts",
 		lang: "TypeScript",
@@ -51,8 +48,6 @@ export const FEATURES: readonly Feature[] = [
 	},
 	{
 		key: "schema",
-		tab: "Validation",
-		title: "Validate with any Standard Schema",
 		code: "schema",
 		file: "serve.ts",
 		lang: "TypeScript",
@@ -66,73 +61,31 @@ export const FEATURES: readonly Feature[] = [
 		],
 	},
 	{
+		key: "json",
+		code: "json",
+		file: "cli.ts",
+		lang: "TypeScript",
+		output: [
+			run("cli.ts", "schema deploy | jq -c .input.required"),
+			out('["env"]'),
+			out(""),
+			run("cli.ts", "deploy prod --json"),
+			out('{"env":"prod","status":"live"}'),
+		],
+	},
+	{
 		key: "contexts",
-		tab: "Contexts",
-		title: "Inject dependencies; clean up even on failure",
 		code: "contexts",
-		file: "work.ts",
+		file: "query.ts",
 		lang: "TypeScript",
-		output: [
-			run("work.ts", "query"),
-			out("db opened"),
-			out("select 1: ok"),
-			out("db closed"),
-			out(""),
-			run("work.ts", "fail"),
-			out("db opened"),
-			out("db closed"),
-			out(""),
-			err("Error: query failed"),
-		],
+		output: [run("query.ts"), out("db opened"), out("select 1: ok"), out("db closed")],
 	},
 	{
-		key: "extension",
-		tab: "Extensions",
-		title: "Add flags and hooks with your own extension",
-		code: "extension",
-		file: "deploy.ts",
-		lang: "TypeScript",
-		output: [
-			run("deploy.ts"),
-			out("deployed"),
-			out(""),
-			run("deploy.ts", "--preview"),
-			out("nothing changed"),
-		],
-	},
-	{
-		key: "testing",
-		tab: "Testing",
-		title: "Test in-process, assert on the result",
-		code: "testing",
-		file: "cli.test.ts",
-		lang: "TypeScript",
-		output: [run("cli.test.ts"), out("1"), out('Error: Unknown command "unknown".')],
-	},
-	{
-		key: "build",
-		tab: "Build",
-		title: "Build once; ship binaries and an npm package",
-		code: "build",
-		file: "package.json",
-		lang: "JSON",
-		output: [
-			cmd("crust build --target bun-linux-x64"),
-			out(".crust/"),
-			out("├── manifest.json"),
-			out("├── root/bin/my-cli.js"),
-			out("└── linux-x64/bin/my-cli-bun-linux-x64"),
-		],
-	},
-	{
-		key: "help",
-		tab: "Help",
-		title: "Help for humans",
+		key: "help-and-skills",
 		code: "app",
 		file: "src/cli.ts",
 		lang: "TypeScript",
 		output: [
-			cmd("crust build  # stages the skill help lists"),
 			run("src/cli.ts", "--help"),
 			out("my-cli - Manage deployments"),
 			out(""),
@@ -141,35 +94,23 @@ export const FEATURES: readonly Feature[] = [
 			out(""),
 			out("Commands:"),
 			out("  deploy     Deploy the app"),
-			out("  skills (skill) Manage agent skill installations (shorthand for `install`)"),
-			out(""),
-			out("Options:"),
-			out("  -h, --help                   Show help"),
-			out(""),
-			out("Agent skills:"),
-			out("  my-cli — Manage deployments"),
-			out("    Source: .crust/root/skills/my-cli"),
+			out("  skills     Manage agent skill installations"),
+			out("…"),
 		],
 	},
 	{
-		key: "skills",
-		tab: "Skills",
-		title: "Skills for agents",
-		code: "app",
-		file: "src/cli.ts",
-		lang: "TypeScript",
+		key: "build",
+		code: "build",
+		file: "package.json",
+		lang: "JSON",
 		output: [
 			cmd("crust build"),
-			out(".crust/artifacts/skills/my-cli/"),
-			out("├── SKILL.md"),
-			out("└── commands/"),
-			out("    ├── my-cli.md"),
-			out("    ├── deploy.md"),
-			out("    ├── skills.md"),
-			out("    └── skills/"),
-			out("        ├── install.md"),
-			out("        ├── repair.md"),
-			out("        └── uninstall.md"),
+			out("…"),
+			out("Generated · my-cli"),
+			out("─ crust:skills  7 files"),
+			out("…"),
+			cmd(".crust/linux-x64/bin/my-cli-bun-linux-x64 deploy"),
+			out("Deployed"),
 		],
 	},
 ];

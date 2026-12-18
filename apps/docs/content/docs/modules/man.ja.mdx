@@ -1,0 +1,107 @@
+---
+title: "Man"
+---
+
+`crustjs/man` は、コマンド定義から mdoc(7) 形式のマニュアルページをコマンドごとに 1 つずつ生成します。生成は、`man()` 拡張機能を通じて `crust build` の実行時に行うことも、独自のスクリプトから行うこともできます。
+
+## インストール [#install]
+
+```npm
+npm install crustjs
+```
+
+## `man(options?)` [#manoptions]
+
+```ts
+import { Crust } from "crustjs";
+import { man } from "crustjs/man";
+
+const app = new Crust("my-cli")
+  .extend(man())
+  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+```
+
+```text
+.crust/artifacts/man/my-cli.1
+.crust/artifacts/man/my-cli-remote.1
+.crust/artifacts/man/my-cli-remote-add.1
+```
+
+`man()` は [ビルドフック](/ja/docs/modules/crust#extension-artifacts) を登録するだけで、実行時には何も書き込みません。`crust build` の実行中、このフックは表示対象のコマンドごとに `man/<name>.<section>` というページを返します。ビルドはこれを書き出してステージングされたパッケージにコピーし、ルートパッケージの `man` フィールドに列挙したうえで、`crust:man` の成果物として記録します。
+
+- ページ名は、コマンドのフルパスを `-` で連結したものになります。`git-commit(1)` が `git commit` のマニュアルであるのと同じ要領です。たとえば `my-cli remote add` のページは `my-cli-remote-add.1` となり、`man my-cli-remote-add` で読めます。ルートページの名前はルートコマンド名になります。なお、ルートコマンドは [`crust build` によって、インストールされるコマンドと一致することが求められます](/ja/docs/modules/crust#commands-and-entries-bin)。
+- 非表示のコマンドと、その配下のすべてのコマンドにはページが作成されません。
+- ページ名が英字・数字・`.`・`_`・`-` 以外の文字を含む場合、英字または数字で始まらない場合、コマンドを表していない場合、または `a-b` と `a b` のように 2 つのコマンドのページ名が重複する場合、ビルドは失敗します。
+- セクションとファイル名を変更するには、`man({ section: 5 })` を渡します。
+
+<auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
+
+## `writeManPage(options)` [#writemanpageoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { writeManPage } from "crustjs/man";
+
+const root = await snapshot(app);
+await writeManPage({ root, outfile: "man/my-cli.1" });
+// Writes man/my-cli.1
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/write-man-page.ts"
+  name="WriteManPageOptions"
+/>
+
+`writeManPage()` は Command Snapshot の1ページ (`path` でコマンドを指定しない限りルートのページ) をレンダリングし、親ディレクトリを作成したうえでファイルに書き出します。パッケージスクリプトなど、`crust build` を使わない独自のパイプラインで利用できます：
+
+```json title="package.json"
+{
+  "scripts": { "generate:man": "bun run scripts/generate-man.ts" },
+  "files": ["dist", "man"],
+  "man": ["./man/my-cli.1"]
+}
+```
+
+```sh
+npm run generate:man
+man -l man/my-cli.1
+mandoc -T lint -W warning man/my-cli.1
+```
+
+この例では、`scripts/generate-man.ts` がアプリをインポートし、上記のように `writeManPage()` を呼び出します。ページのインストールは npm の `man` フィールドで行われます。
+
+## `renderManPageMdoc(options)` [#rendermanpagemdocoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { renderManPageMdoc } from "crustjs/man";
+
+const root = await snapshot(app);
+const source = renderManPageMdoc({ root });
+console.log(source.startsWith(".Dd ")); // => true
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/mdoc.ts"
+  name="RenderManPageMdocOptions"
+/>
+
+`renderManPageMdoc()` は、ファイルを書き出さずに 1 ページ分の mdoc テキストを返します。デフォルトではルートのページを返し、`path: ["remote", "add"]` を指定した場合はそのコマンドのページを返します。受け取るのは実行中の定義ではなく Command Snapshot です。表示対象のコマンドに該当しないパスを指定すると、エラーをスローします。
+
+## ページの内容 [#page-contents]
+
+各ページには、そのコマンドについて次の内容が記載されます：名前、概要、説明 (非推奨の通知があればそれも含む) 、`SUBCOMMANDS` (直下にある表示対象の子コマンド) 、`OPTIONS` (継承されたものも含めた、実際に有効なフラグ) 、`ARGUMENTS`、コマンドの `examples` から生成される `EXAMPLES`、そして親コマンドと各子コマンドのページを名前順に挙げる `SEE ALSO`。
+
+- [`.group()`](/ja/docs/api/crust#grouptitle-block) に属するコマンドとフラグは、そのタイトルを持つ `.Ss` の下に一覧表示されます。グループ化されたコマンドが先に並び、残りは `.Ss Additional commands` の下に続きます。グループ化されていないフラグ (継承されたものを含む) は、サブセクションなしで先頭に並びます。
+- 値を取るフラグは、`valueName` またはその型を `Ar` 引数として表示します。繰り返し指定できるフラグ (`multiple` または `type: "count"`) には、末尾に `...` が付きます。
+- コマンドの[ドキュメントセクション](/ja/docs/guide/commands#documentation-sections)は、`SEE ALSO` の前にそれぞれ独立した `.Sh` として、タイトルを大文字にして配置されます (`Files` は `.Sh FILES` としてレンダリングされます) 。同じタイトルのセクションは、最初に現れた位置にまとめられます。`literal` セクションの本文は、`EXAMPLES` と同様にリテラル表示 (`.Bd -literal -offset indent`) としてレンダリングされます。まとめられたセクションは、いずれかの部分がリテラルであればリテラルになります。
+- 説明、使用方法の行、セクション本文はプレーンテキストとして扱われ、roff の構文がそのまま表示されるよう自動的にエスケープされます (バックスラッシュ、および行頭の `.` や `'`) 。マクロ行上のテキスト (コマンド名や引数名、`.group()` のタイトル、フラグの表記、`valueName`、`date`) でも、バックスラッシュがエスケープされ、改行はスペースに置き換えられます。
+- `date` が指定されていない場合、`.Dd` には、`SOURCE_DATE_EPOCH` が設定されていればその値を UTC で、設定されていなければ現在のローカル日付を使用します。形式は mdoc が想定する英語の `Month D, YYYY` です。
+
+```ts
+new Crust("my-cli", {
+  sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
+});
+```
+
+マニュアルページにのみセクションを含めるには `only: [man]` を、マニュアルページから除外するには `except: [man]` を使います (`man.id` を文字列で表すと `"crust:man"` になります) 。

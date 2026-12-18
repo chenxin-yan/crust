@@ -1,7 +1,7 @@
 {
 	"name": "create-crust",
-	"version": "0.5.6",
-	"description": "Scaffold a new Crust CLI project for Bun, Node.js, or Deno",
+	"version": "0.12.0",
+	"description": "Scaffold a new Crust CLI project for Bun or Node.js",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -35,32 +35,28 @@
 		]
 	},
 	"bin": {
-		"create-crust": "src/index.ts"
+		"create-crust": "src/cli.ts"
 	},
 	"scripts": {
-		"build": "vp run build:task",
-		"dev": "pnpm run build && bun src/index.ts",
+		"stage": "vp run stage:task",
+		"dev": "pnpm run stage && bun src/cli.ts",
 		"release": "crust publish",
 		"check:types": "vp run check:types:task",
-		"test": "vp run test:task",
-		"test:smoke": "vp test tests/cli.smoke.test.ts"
+		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/core": "workspace:^",
-		"@crustjs/create": "workspace:^",
-		"@crustjs/progress": "workspace:^",
-		"@crustjs/prompts": "workspace:^",
-		"eta": "^4.6.0"
+		"@crustjs/cli": "workspace:*",
+		"@crustjs/create": "workspace:*",
+		"@crustjs/progress": "workspace:*",
+		"@crustjs/prompts": "workspace:*",
+		"@crustjs/utils": "workspace:*",
+		"crustjs": "workspace:*"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
-		"@crustjs/crust": "workspace:*",
-		"@crustjs/extensions": "workspace:*",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

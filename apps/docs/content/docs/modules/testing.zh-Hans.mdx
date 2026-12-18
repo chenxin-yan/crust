@@ -1,0 +1,87 @@
+---
+title: 测试
+---
+
+`crustjs/testing` 通过 `execute()` 在进程内运行应用的命令行，其结果解析为 `{ stdout, stderr, exitCode }` (argv 无法与命令的结果类型绑定) 。如需编写带类型的 action 测试，请使用 Core 的 [`run(app, path, input)`](/zh-Hans/docs/api/crust#runapp-path-input-options)；如何选择合适的辅助函数，请参阅[测试指南](/zh-Hans/docs/guide/testing)。
+
+## 安装 [#install]
+
+```npm
+npm install crustjs
+```
+
+## `captureExecute(app, argv)` [#captureexecuteapp-argv]
+
+<include lang="ts">../../../examples/modules/testing.ts#execute</include>
+
+`captureExecute()` 在进程内通过 `execute()` 运行 `argv`，返回的 Promise 会解析为包含 `stdout`、`stderr` 和 `exitCode` 的结果，且不会改动 `process.exitCode`。可用它来测试解析器错误、渲染出的失败信息、扩展的 `onError` 输出以及退出码。传入的应用定义与传给 `execute(app)` 的相同即可。
+
+`stdout` 和 `stderr` 原样保存写入的内容，并按 UTF-8 解码：`stdout(text)` 会写入 `text` 和一个换行符，因此单行错误应与 `"Error: …\n"` 进行比较。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/capture.ts"
+  name="CapturedExecute"
+/>
+
+可选的第三个参数接受 [`CaptureOptions`](#captureoptions) 以及流选项 (`stdin`、`isTTY`、`columns`) 。即使设置了 `isTTY: true`，提示也不会向用户询问，因为没有可读取的按键 ([`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 为 `false`) ；如需测试提示，请使用 [`runInteractive()`](#runinteractiveapp-argv)。
+
+```ts
+await captureExecute(app, ["-"], { stdin: "a\nb\n" });
+await captureExecute(app, [], { isTTY: true, columns: 120 });
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/index.ts"
+  name="CaptureExecuteOptions"
+/>
+
+## `runInteractive(app, argv)` [#runinteractiveapp-argv]
+
+从 `crustjs/testing/interactive` 导入。`runInteractive(app, argv, options?)` 会在一个模拟的 80×24 终端上通过 `execute()` 运行 `argv`，并返回一个用于操控该运行的句柄。选项接受 [`CaptureOptions`](#captureoptions)。
+
+<include lang="ts">../../../examples/modules/testing.ts#interactive</include>
+
+- 提示、进度和 `stderr` 会绘制在终端上 (`screen()`) ，而 `stdout` 则作为管道单独捕获 (`stdout()` 和 `done.stdout`) 。`done.stderr` 保存运行期间写入 stderr 的内容，不含提示帧。
+- `waitFor()` 会轮询屏幕，默认超时为 5000 毫秒，超时后会取消运行。请在预期的提示出现后再调用 `type()` 或 `keys()`，然后 await `done`。
+- `keys()` 接受命名按键 (`"return"`、`"up"`、`"space"`、`"escape"`……) 以及 `ctrl+<letter>`；使用其他任何名称都会导致编译错误。
+- `cancel()` 会中止运行，并将 `signal.reason.cause` 设为 `"SIGINT"`，使响应 [`signal`](/zh-Hans/docs/guide/error-handling#cancellation) 的任务以退出码 `130` 结束。
+
+action 的 `stdin` 就是该终端，并且即使设置了 `CI`，它也会被视为交互式终端，因此回答 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 提示的测试在 CI 运行器上同样能通过。如需测试管道输入的 stdin 和 `--input -`，请使用 `captureExecute()` 的 `stdin` 选项。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/interactive.ts"
+  name="InteractiveRun"
+/>
+
+## `CaptureOptions` [#captureoptions]
+
+`captureExecute()` 和 `runInteractive()` 共用的选项：
+
+<include lang="ts">../../../examples/modules/testing.ts#env</include>
+
+通过 `provide` 传入 Context 替身 (例如 [`.of()`](/zh-Hans/docs/guide/contexts#replace-a-context-in-tests)) ，即可在本次运行中替换同名 Context，无需使用应用工厂：
+
+```ts
+await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
+```
+
+由于 `process.env` 和 `cwd` 作用于整个进程，覆盖设置不能与其他无关的运行同时进行，即使那次运行本身没有设置覆盖也不行。只要捕获操作没有设置自己的覆盖，你仍然可以在 `withEnv()` 内 await 它们。发生冲突的调用会失败 (返回 rejected 的 Promise；对于 `runInteractive()` 则同步抛出异常) 。请按顺序依次运行这些测试。对于 `runInteractive()`，覆盖会一直生效，直到 `done` 完成 (settle) 为止。因此，如果测试可能提前失败，请在 `afterEach` 中调用 `cancel()` 并 await `done`。如需在测试中重定向配置目录和状态目录，请参阅[存储路径](/zh-Hans/docs/modules/store#storage-paths)。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/testing/capture.ts"
+  name="CaptureOptions"
+/>
+
+## `withEnv(env, fn)` [#withenvenv-fn]
+
+`withEnv()` 会像 `env` 选项那样，先将 `process.env` 替换为 `env`，再运行 `fn`，最终 resolve 为 `fn` 的结果并保留其类型。因此，`crustjs` 中的 `run()` 仍能保持路径、输入和结果的类型信息：
+
+<include lang="ts">../../../examples/modules/testing.ts#with-env</include>
+
+## 带样式的输出 [#styled-output]
+
+`run()` 返回应用写出的原始内容，包括转义码：[`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 会根据测试进程的 stdout 和环境变量决定是否输出颜色。如需纯文本，可在测试的 setup 文件 (Bun 的 `preload`、Vitest 的 `setupFiles`) 中设置 `process.env.FORCE_COLOR = "0"`，或者改用会去除转义码的 `captureExecute()` 和 `runInteractive()`。setup 文件在 `bun test --parallel` 下同样有效。在彩色终端中，即使命令行设置了 `FORCE_COLOR=0`，该命令仍会为其 worker 设置 `FORCE_COLOR=1`。如需对转义码进行断言，请在测试中设置 `FORCE_COLOR=1`，使用辅助函数时还需传入 `raw: true`。
+
+## 自定义提示 [#custom-prompts]
+
+如需脱离应用单独测试某个提示，请从 `@crustjs/prompts/testing` 导入 [`renderPrompt()`](/zh-Hans/docs/modules/prompts#testing-custom-prompts)、`createPromptIO()` 和 `encodeKey()`。整体应用测试仍使用 `crustjs/testing/interactive` 中的 `runInteractive()`、`InteractiveRun` 和 `InteractiveKey`。

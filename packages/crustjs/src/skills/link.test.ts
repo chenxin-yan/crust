@@ -1,0 +1,23 @@
+import { isAbsolute, join, resolve } from "node:path";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { isOwnedSkillLink, skillLinkTarget } from "./link.ts";
+
+describe("skill links", () => {
+	it("uses relative project targets and absolute global targets", () => {
+		const root = resolve("link-test");
+		const sourceDir = join(root, "package", "skills", "demo");
+		const parent = join(root, "project", ".agents", "skills");
+
+		expect(isAbsolute(skillLinkTarget(sourceDir, parent, "project"))).toBe(false);
+		expect(skillLinkTarget(sourceDir, parent, "global")).toBe(sourceDir);
+	});
+
+	it("recognizes only targets ending in skills/<name> as owned", () => {
+		expect(isOwnedSkillLink("../../package/skills/demo", "demo")).toBe(true);
+		expect(isOwnedSkillLink(String.raw`C:\pkg\skills\demo`, "demo")).toBe(true);
+		expect(isOwnedSkillLink("../../package/not-skills/demo", "demo")).toBe(false);
+		expect(isOwnedSkillLink("../../package/skills/other", "demo")).toBe(false);
+	});
+});

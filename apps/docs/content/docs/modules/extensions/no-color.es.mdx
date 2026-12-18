@@ -1,0 +1,38 @@
+---
+title: Sin color
+description: Controla el color de la terminal con un flag global de Extension.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/no-color.ts
+</include>
+
+```sh
+$ my-cli --no-color
+FORCE_COLOR=unset NO_COLOR=1
+```
+
+`noColor()` añade un flag booleano global `color` sin valor predeterminado, declarado como `negatable`, de modo que acepta tanto `--color` como `--no-color`. La ayuda muestra `--color` y su descripción menciona `--no-color`.
+
+## Comportamiento [#behavior]
+
+```sh
+my-cli --color           # FORCE_COLOR=3; NO_COLOR is cleared
+my-cli --no-color        # NO_COLOR=1; FORCE_COLOR is cleared
+my-cli deploy --no-color # the flag is global
+```
+
+- Los valores anteriores se restauran cuando termina el comando. Los procesos hijos iniciados mientras tanto heredan los nuevos valores.
+- Las variables se establecen antes de que se ejecute cualquier manejador de flag, por lo que `--help --no-color` imprime la ayuda sin color, sea cual sea el orden de `.extend()`.
+- Un fallo que termina la ejecución antes de ese momento, como un comando o flag desconocido, o uno que se produce después de restaurar los valores anteriores, se sigue imprimiendo según el flag indicado en la línea de comandos. Esto incluye la ayuda que [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options) imprime tras un comando desconocido.
+- Cuando no está presente ninguno de los dos flags, el entorno no cambia y la [detección de color de `@crustjs/style`](/es/docs/modules/style#color-control) se aplica como de costumbre.
+
+<Callout title="Ejecuciones programáticas superpuestas">
+  El entorno es global para todo el proceso. Las llamadas superpuestas a
+  [`run()`](/es/docs/api/crust#runapp-path-input-options) pueden compartir una dirección (todas con
+  `--color` o todas con `--no-color`); los valores anteriores se restauran cuando termina la última.
+  Si se inicia una ejecución con el flag opuesto mientras otra está en curso, falla con un
+  `CrustError` de tipo `DEFINITION`.
+</Callout>

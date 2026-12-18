@@ -1,9 +1,3 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Types — Mode, options, and shared type definitions
-// ────────────────────────────────────────────────────────────────────────────
-
-import type { AnsiPair, StyleMethodName } from "./ansi-codes.ts";
-import type { HyperlinkOptions } from "./hyperlinks.ts";
 import type { NamedColor } from "./named-color-values.ts";
 
 /** Completion hints for supported non-named color strings. */
@@ -29,30 +23,18 @@ export type ColorString = NamedColor | ColorSyntaxHint | (string & {});
 export type ColorInput = ColorString | readonly [r: number, g: number, b: number];
 
 /**
- * Color emission mode for a style instance.
+ * Color emission mode for configured styles.
  *
  * - `"auto"` — Read the environment on resolution: colors are emitted
- *   when stdout is a TTY and `NO_COLOR` is not set (or is empty);
- *   non-color modifiers (bold, italic, etc.) follow TTY only and are
- *   **not** affected by `NO_COLOR`. `FORCE_COLOR`, when set, decides
+ *   when the selected output (`process.stdout` when omitted) is a TTY, `TERM` is not `dumb`, and `NO_COLOR` is not
+ *   set (or is empty); non-color modifiers (bold, italic, etc.) follow
+ *   TTY and `TERM=dumb` only and are **not** affected by `NO_COLOR`. `FORCE_COLOR`, when set, decides
  *   unconditionally for both (the all-ANSI switch).
  * - `"always"` — Always emit ANSI codes regardless of terminal detection.
  * - `"never"` — Suppress every form of ANSI (colors, modifiers,
  *   hyperlinks); functions return plain text.
  *
- * The default `style` facade and top-level helpers always run in
- * `"auto"` mode — to influence them globally, set the standard
- * environment variables (`NO_COLOR`, `FORCE_COLOR`). The facade and helpers,
- * including stored sub-chains, re-resolve capabilities on every call.
- *
- * @example
- * ```ts
- * createStyle({ mode: "never" }).bold("text");  // "text" (no ANSI)
- *
- * process.env.NO_COLOR = "1";
- * style.red("text");                            // "text" (color off)
- * style.bold("text");                           // "\x1b[1mtext\x1b[22m"
- * ```
+ * Named styles, dynamic colors, links and `pipe` use live `"auto"` settings.
  */
 export type ColorMode = "auto" | "always" | "never";
 
@@ -66,21 +48,16 @@ export type ColorMode = "auto" | "always" | "never";
  *   color set.
  * - `"none"` — Color emission is disabled. {@link fg} / {@link bg} return the
  *   input text unchanged.
- *
- * Exposed on {@link StyleInstance} as `colorDepth` for introspection.
  */
 export type ColorDepth = "truecolor" | "256" | "16" | "none";
 
 /**
- * Capability inputs for deterministic testing.
+ * Environment inputs that replace `process.env` reads field by field.
  *
- * When provided, these override the runtime environment checks.
- * This allows tests to simulate different terminal environments
- * without modifying `process.env` or `process.stdout`.
+ * Each key present replaces its `process.env` read; omitted keys still read the real
+ * value. Use it to simulate terminal environments in tests.
  */
 export interface CapabilityOverrides {
-	/** Override `process.stdout.isTTY`. */
-	readonly isTTY?: boolean;
 	/** Override `process.env.NO_COLOR`. Non-empty values disable color. */
 	readonly noColor?: string | undefined;
 	/**
@@ -97,164 +74,45 @@ export interface CapabilityOverrides {
 }
 
 /**
- * Configuration options for creating a style instance.
- *
- * @example
- * ```ts
- * const style = createStyle({ mode: "always" });
- * ```
+ * Settings resolved once by `createStyle`.
  */
 export interface StyleOptions {
 	/**
 	 * Color emission mode.
 	 * @default "auto"
 	 */
-	readonly mode?: ColorMode;
-	/** Capability overrides for deterministic testing. */
-	readonly overrides?: CapabilityOverrides;
+	readonly mode?: ColorMode | undefined;
+	/**
+	 * The stream the styled text is written to, such as `process.stderr` or an invocation's
+	 * `stderr`: in `"auto"` mode it decides instead of `process.stdout`, and is a terminal only
+	 * when its `isTTY` is `true` (a Node.js stream that is no terminal reports `undefined`).
+	 */
+	readonly output?:
+		| { readonly isTTY?: boolean | undefined; write?(text: string): void }
+		| undefined;
+	/** Per-field environment inputs: each key present replaces its `process.env` read, and omitted keys still read the real value. */
+	readonly overrides?: CapabilityOverrides | undefined;
 }
 
 /** Input accepted by style functions. Nullish values become an empty string; others are stringified. */
 export type StyleInput = { toString(): string } | null | undefined;
 
-/**
- * A style function that applies an ANSI style pair to text,
- * respecting the configured color mode.
- */
+/** A text transform accepted by composers and theme slots. */
 export type StyleFn = (text: string) => string;
 
-/**
- * Shared style method surface used by style instances and chainable style
- * functions.
- */
-export type StyleMethodMap = {
-	readonly [K in StyleMethodName]: ChainableStyleFn;
-};
-
-/**
- * A callable style function that also exposes all style methods for
- * chaining and the underlying {@link AnsiPair} (`open` / `close`) for
- * manual hot-path composition (chalk/ansis parity).
- *
- * Every chainable is simultaneously a function, a chain root, and an
- * ANSI pair. Chains compose `open` left-to-right and `close` right-to-left.
- *
- * On the default runtime facade, stored chainables such as `style.bold.red`
- * re-resolve terminal capabilities when called.
- *
- * To pass a style around as a value, pass the chainable itself — it is
- * already a `(text: string) => string` function (see {@link StyleFn}).
- *
- * @example
- * ```ts
- * import { style } from "@crustjs/style";
- *
- * // Direct call
- * style.bold.red("error");
- *
- * // Style as a value — chainables are plain functions
- * const paint: StyleFn = style.bold.red;
- * paint("error");
- *
- * // Manual composition in a hot loop (mode-unaware — static codes)
- * const { open, close } = style.bold;
- * out.write(open + chunk + close);
- * ```
- */
-export interface ChainableStyleFn extends StyleMethodMap, AnsiPair {
+/** A callable style, also usable as a tagged template or a {@link StyleFn}. */
+export interface PlainStyleFn {
 	/**
-	 * Apply the chain to a string. `null` / `undefined` return `""`;
+	 * Apply the style to a string. `null` / `undefined` return `""`;
 	 * other non-string inputs are stringified via `String(value)`.
 	 */
 	(text: StyleInput): string;
 	/**
-	 * Apply the chain to a tagged template literal. Interpolated values
-	 * are coerced via `String(...)`; nested chain calls inside `${...}`
-	 * work because each inner chainable emits its own ANSI sequences,
+	 * Apply the style to a tagged template literal. Interpolated values
+	 * are coerced via `String(...)`; nested style calls inside `${...}`
+	 * work because each inner style emits its own ANSI sequences,
 	 * and the outer style is re-opened after any inner close code that
 	 * matches the outer close.
-	 *
-	 * @example
-	 * ```ts
-	 * style.bold.red`Build ${style.cyan`./dist`} in ${ms}ms`;
-	 * ```
 	 */
-	(strings: TemplateStringsArray, ...values: unknown[]): string;
-	/**
-	 * Append a depth-aware foreground color to the chain. The resulting
-	 * chainable can be called or chained further like any other.
-	 *
-	 * @example
-	 * ```ts
-	 * style.bold.fg("#ff8800")("warning");
-	 * style.fg("rebeccapurple").italic`accent ${value}`;
-	 * ```
-	 */
-	fg(input: ColorInput): ChainableStyleFn;
-	/**
-	 * Append a depth-aware background color to the chain. Mirrors
-	 * {@link ChainableStyleFn.fg}.
-	 */
-	bg(input: ColorInput): ChainableStyleFn;
-}
-
-/**
- * A configured style instance with mode-aware styling functions.
- *
- * In `"never"` mode, all functions return plain text without ANSI codes.
- * In `"always"` mode, ANSI codes are always emitted.
- * In `"auto"` mode, behavior depends on terminal capability detection.
- */
-export interface StyleInstance extends StyleMethodMap {
-	/** Whether any ANSI styling will be emitted by this instance. */
-	readonly enabled: boolean;
-
-	/** Whether ANSI color codes will be emitted by this instance. */
-	readonly colorsEnabled: boolean;
-
-	/** Whether truecolor (24-bit) sequences will be emitted by this instance. */
-	readonly trueColorEnabled: boolean;
-
-	/**
-	 * The resolved color depth tier this instance will emit through
-	 * {@link fg} / {@link bg}. Equivalent to {@link trueColorEnabled} when
-	 * `"truecolor"`; `"none"` indicates color emission is disabled.
-	 */
-	readonly colorDepth: ColorDepth;
-
-	/** Wrap text in an OSC 8 hyperlink when link styling is enabled. */
-	readonly link: (text: string, url: string, options?: HyperlinkOptions) => string;
-
-	// ── Dynamic colors ──
-
-	/**
-	 * Apply a foreground color to text from a hex string, named CSS color,
-	 * `rgb()` string, or `[r, g, b]` tuple. Output is rendered at the instance's
-	 * current {@link StyleInstance.colorDepth}.
-	 *
-	 * Two call shapes:
-	 * - `fg(text, input)` — direct application, returns the styled string.
-	 * - `fg(input)` — returns a {@link ChainableStyleFn} pre-bound with the
-	 *   color, ready to be called or chained further.
-	 *
-	 * @example
-	 * ```ts
-	 * style.fg("warning", "#ff8800");           // direct
-	 * style.fg("#ff8800").bold("warning");      // chain root
-	 * ```
-	 */
-	readonly fg: {
-		(input: ColorInput): ChainableStyleFn;
-		(text: string, input: ColorInput): string;
-	};
-
-	/**
-	 * Apply a background color to text. Mirrors {@link StyleInstance.fg} —
-	 * supports both `bg(text, input)` direct application and `bg(input)`
-	 * chain-root forms.
-	 */
-	readonly bg: {
-		(input: ColorInput): ChainableStyleFn;
-		(text: string, input: ColorInput): string;
-	};
+	(strings: TemplateStringsArray, ...values: Array<unknown>): string;
 }

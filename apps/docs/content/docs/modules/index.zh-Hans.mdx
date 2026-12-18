@@ -1,0 +1,40 @@
+---
+title: "概览"
+description: 面向 CLI 应用的框架导入、构建工具、集成及独立库。
+---
+
+## 框架与构建 CLI [#framework-and-build-cli]
+
+`crustjs` 只需安装一次。如果要[构建和发布](/zh-Hans/docs/guide/build-and-distribution)你的 CLI，请将 `@crustjs/cli` 添加为开发依赖。
+
+```npm
+npm install crustjs
+npm install -D @crustjs/cli
+```
+
+这两个包与[项目初始化工具](/zh-Hans/docs/quick-start) (`create-crust`) 共用同一版本号，并统一发布。
+
+<PackageTable group="spine" />
+
+## 框架模块 [#framework-modules]
+
+这些模块可直接从 `crustjs` 导入，无需额外安装任何包。例如：
+
+```ts
+import { Crust } from "crustjs";
+import { help, json } from "crustjs/extensions";
+```
+
+<PackageTable group="module" />
+
+## 集成 [#integrations]
+
+这些包需要单独安装。它们依赖 `crustjs` 作为对等依赖 (peer dependency) ，且各自独立发布版本。
+
+<PackageTable group="integration" />
+
+## 独立库 [#standalone-libraries]
+
+这些包无需 `crustjs` 即可使用，且各自独立发布版本。凡是你直接导入的库，都要单独声明为依赖，即使框架本身已经依赖了它。
+
+<PackageTable group="standalone" />

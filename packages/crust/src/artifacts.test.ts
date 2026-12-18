@@ -1,18 +1,92 @@
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import type { PathLike, StatSyncOptions } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { type ArtifactOwner, mergeEntryArtifacts } from "./artifacts.ts";
+import { collectIncludeDirs, mergeEntryArtifacts } from "./artifacts.ts";
+import type { ArtifactOwner } from "./artifacts.ts";
+
+// Counts the lstat and realpath calls a crust.include check makes, and fakes lstat's results.
+vi.mock("node:fs", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs")>();
+	return {
+		...fs,
+		lstatSync: vi.fn(fs.lstatSync),
+		realpathSync: Object.assign(vi.fn(fs.realpathSync), { native: fs.realpathSync.native }),
+	};
+});
+
+describe("collectIncludeDirs", () => {
+	const tmpDir = mkdtempSync(join(tmpdir(), "crust-include-dirs-"));
+	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
+	// `@crustjs/utils/path` reads the built-in through `process.getBuiltinModule`, which `vi.mock` does not reach.
+	const realLstatSync = process.getBuiltinModule("node:fs").lstatSync;
+	const builtinLstat = vi.spyOn(process.getBuiltinModule("node:fs"), "lstatSync");
+	// What a filesystem without file IDs reports: zero for every entry.
+	const zeroIds = (path: PathLike, options?: StatSyncOptions) => {
+		const stats = realLstatSync(path, options);
+		return stats && Object.assign(stats, { ino: 0n });
+	};
+
+	it("checks each entry of a crust.include directory once, not each component of its path", () => {
+		const stageDir = join(tmpDir, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		mkdirSync(join(tmpDir, ".crust"));
+		let entries = 1;
+		for (let dir = 0; dir < 10; dir++) {
+			mkdirSync(join(tmpDir, "assets", `${dir}`), { recursive: true });
+			entries++;
+			for (let file = 0; file < 10; file++) {
+				writeFileSync(join(tmpDir, "assets", `${dir}`, `${file}.txt`), "x\n");
+				entries++;
+			}
+		}
+		vi.mocked(lstatSync).mockClear();
+		builtinLstat.mockClear();
+		vi.mocked(realpathSync).mockClear();
+
+		expect(collectIncludeDirs(tmpDir, [stageDir, join(tmpDir, ".crust")], ["assets"], [])).toEqual([
+			"assets",
+		]);
+		// Resolving every entry's path from / against each output directory made a large include slow.
+		expect(vi.mocked(lstatSync).mock.calls.length + builtinLstat.mock.calls.length).toBeLessThan(
+			entries * 2,
+		);
+		// Each realpath walks the whole path again; an entry below a resolved directory extends its path.
+		expect(vi.mocked(realpathSync).mock.calls.length).toBeLessThan(entries);
+	});
+
+	it("rejects a link to the project, which holds .crust, on a filesystem without file IDs", () => {
+		const project = mkdtempSync(join(tmpDir, "zero-ids-"));
+		const stageDir = join(project, ".crust.lock", "stage");
+		mkdirSync(stageDir, { recursive: true });
+		mkdirSync(join(project, ".crust"));
+		mkdirSync(join(project, "assets"));
+		symlinkSync("..", join(project, "assets", "project"), "dir");
+		vi.mocked(lstatSync).mockImplementation(zeroIds);
+		builtinLstat.mockImplementation(zeroIds);
+		try {
+			expect(() =>
+				collectIncludeDirs(project, [stageDir, join(project, ".crust")], ["assets"], []),
+			).toThrow('package.json crust.include entry "assets" overlaps the build output directory');
+		} finally {
+			vi.mocked(lstatSync).mockReset();
+			builtinLstat.mockReset();
+		}
+	});
+});
 
 describe("mergeEntryArtifacts", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-merge-artifacts-"));
@@ -43,12 +117,6 @@ describe("mergeEntryArtifacts", () => {
 		expect(readFileSync(join(artifactDir, "skills", "admin", "SKILL.md"), "utf8")).toBe(
 			"admin skill\n",
 		);
-		expect(owners.get("man")).toEqual({ command: "greet", directory: true, path: "man" });
-		expect(owners.get("man/admin.1")).toEqual({
-			command: "admin",
-			directory: false,
-			path: "man/admin.1",
-		});
 	});
 
 	it("rejects a file two entries both write, naming both commands", () => {
@@ -62,6 +130,19 @@ describe("mergeEntryArtifacts", () => {
 			'Build artifact "man/greet.1" is written by both bin "greet" and "admin".',
 		);
 		expect(readFileSync(join(artifactDir, "man", "greet.1"), "utf8")).toBe("x\n");
+	});
+
+	it("merges a file several entries write with the same bytes, as one API's data shared by bins", () => {
+		for (const bin of ["greet", "admin", "third"]) {
+			write(`${bin}/openapi/index.json`, "{}\n");
+		}
+		const owners = new Map<string, ArtifactOwner>();
+
+		for (const bin of ["greet", "admin", "third"]) {
+			mergeEntryArtifacts(join(tmpDir, bin), artifactDir, bin, owners);
+		}
+
+		expect(readFileSync(join(artifactDir, "openapi", "index.json"), "utf8")).toBe("{}\n");
 	});
 
 	it("rejects a directory in one entry that is a file in another", () => {
@@ -82,16 +163,10 @@ describe("mergeEntryArtifacts", () => {
 		);
 	});
 
-	it.each(["directory"])("rejects unexpected %s links without copying outside contents", (kind) => {
+	it("rejects unexpected directory links without copying outside contents", () => {
 		write("outside/sentinel", "outside bytes");
 		mkdirSync(join(tmpDir, "entry", "assets"), { recursive: true });
-		const target =
-			kind === "file" ? "outside/sentinel" : kind === "directory" ? "outside" : "missing";
-		symlinkSync(
-			join(tmpDir, target),
-			join(tmpDir, "entry", "assets", "link"),
-			kind === "directory" ? "dir" : "file",
-		);
+		symlinkSync(join(tmpDir, "outside"), join(tmpDir, "entry", "assets", "link"), "dir");
 		expect(() =>
 			mergeEntryArtifacts(join(tmpDir, "entry"), artifactDir, "legacy", new Map()),
 		).toThrow(/regular files|symlink/);

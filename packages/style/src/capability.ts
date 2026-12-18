@@ -1,12 +1,4 @@
-// ────────────────────────────────────────────────────────────────────────────
-// Capability — Terminal color support detection
-// ────────────────────────────────────────────────────────────────────────────
-
-import type { CapabilityOverrides, ColorDepth, ColorMode } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Internal helpers
-// ────────────────────────────────────────────────────────────────────────────
+import type { CapabilityOverrides, ColorDepth, StyleOptions } from "./types.ts";
 
 function read<Key extends keyof CapabilityOverrides>(
 	overrides: CapabilityOverrides | undefined,
@@ -16,17 +8,22 @@ function read<Key extends keyof CapabilityOverrides>(
 	return overrides !== undefined && key in overrides ? overrides[key] : environment;
 }
 
-function readTTY(overrides: CapabilityOverrides | undefined): boolean {
-	return read(overrides, "isTTY", process.stdout?.isTTY) ?? false;
-}
-
-function readForceColor(overrides: CapabilityOverrides | undefined): string | undefined {
-	return read(overrides, "forceColor", process.env.FORCE_COLOR);
+// A given output answers without touching `process.stdout`, which creating costs startup time.
+function readTTY(options: StyleOptions | undefined): boolean {
+	const output = options?.output;
+	// oxlint-disable-next-line crust/no-process-is-tty -- the read `output` replaces; style depends on no package.
+	return (output ? output.isTTY : process.stdout?.isTTY) === true;
 }
 
 /** `FORCE_COLOR=0` / `FORCE_COLOR=false` mean "force off"; any other value forces on. */
 function forceColorDisables(forceColor: string): boolean {
 	return forceColor === "0" || forceColor === "false";
+}
+
+// terminfo's `dumb` terminal has no color or attribute capabilities; Node's `getColorDepth` and
+// supports-color also let it override `COLORTERM`. Case-insensitive like the other `TERM` checks.
+function isDumbTerm(term: string | undefined): boolean {
+	return term?.toLowerCase() === "dumb";
 }
 
 function isTrueColorTerm(term: string): boolean {
@@ -55,132 +52,77 @@ function detectDepth(
 	if (detectsTruecolor(colorTerm, term)) {
 		return "truecolor";
 	}
-	if (term !== undefined && term.toLowerCase().includes("256color")) {
+	if (term?.toLowerCase().includes("256color")) {
 		return "256";
 	}
 	return "16";
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Public API
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Resolve the color depth a terminal can emit.
- *
- * Resolution rules:
- * - `"never"` → `"none"`.
- * - `"always"` → `"truecolor"`.
- * - `"auto"`:
- *   1. `FORCE_COLOR` set → decides unconditionally (overrides TTY and
- *      `NO_COLOR`, chalk convention): `0` / `false` → `"none"`; `1` →
- *      `"16"`; `2` → `"256"`; `3` → `"truecolor"`; any other value
- *      (including empty) → forced on at the `COLORTERM` / `TERM`
- *      detected depth.
- *   2. Not a TTY OR `NO_COLOR` set non-empty → `"none"`.
- *   3. `COLORTERM` is `"truecolor"` or `"24bit"` (case-insensitive) →
- *      `"truecolor"`.
- *   4. `TERM` ends with `-direct` OR contains `truecolor` / `24bit` →
- *      `"truecolor"`.
- *   5. `TERM === "dumb"` → `"none"`.
- *   6. `TERM` contains `256color` → `"256"`.
- *   7. Any other TTY value → `"16"`.
- *
- * Detection follows the ecosystem `FORCE_COLOR` / `NO_COLOR` / `COLORTERM`
- * / `TERM` conventions; no bespoke environment variables are introduced.
- *
- * @param mode - The color emission mode.
- * @param overrides - Optional overrides for deterministic testing.
- * @returns The resolved {@link ColorDepth} tier.
- *
- * @example
- * ```ts
- * resolveColorDepth("always"); // "truecolor"
- * resolveColorDepth("never"); // "none"
- * resolveColorDepth("auto", {
- *   isTTY: true,
- *   noColor: undefined,
- *   colorTerm: "truecolor",
- * }); // "truecolor"
- * resolveColorDepth("auto", {
- *   isTTY: true,
- *   noColor: undefined,
- *   colorTerm: undefined,
- *   term: "xterm-256color",
- * }); // "256"
- * ```
- */
-export function resolveColorDepth(mode: ColorMode, overrides?: CapabilityOverrides): ColorDepth {
-	if (mode === "never") {
-		return "none";
-	}
-
-	if (mode === "always") {
-		return "truecolor";
-	}
-
-	// auto mode
-	const colorTerm = read(overrides, "colorTerm", process.env.COLORTERM);
-	const term = read(overrides, "term", process.env.TERM);
-
-	const forceColor = readForceColor(overrides);
-	if (forceColor !== undefined) {
-		if (forceColorDisables(forceColor)) {
-			return "none";
-		}
-		if (forceColor === "1") return "16";
-		if (forceColor === "2") return "256";
-		if (forceColor === "3") return "truecolor";
-		return detectDepth(colorTerm, term);
-	}
-
-	const isTTY = readTTY(overrides);
-	if (!isTTY) {
-		return "none";
-	}
-
-	const noColor = read(overrides, "noColor", process.env.NO_COLOR);
-	if (noColor !== undefined && noColor !== "") {
-		return "none";
-	}
-
-	// Case-insensitive to match `isTrueColorTerm` and the `256color` check
-	// inside `detectDepth`: `TERM=DUMB` / `TERM=Dumb` should also disable
-	// color. Truecolor detection wins over `dumb` (matches prior behavior).
-	if (term !== undefined && term.toLowerCase() === "dumb" && !detectsTruecolor(colorTerm, term)) {
-		return "none";
-	}
-
-	return detectDepth(colorTerm, term);
+interface AnsiSettings {
+	readonly modifiers: boolean;
+	readonly forceColor: string | undefined;
+	readonly term: string | undefined;
 }
 
-/**
- * Resolve whether non-color ANSI modifiers should be emitted.
- *
- * In `"auto"` mode, modifiers are enabled when stdout is a TTY, but are
- * **not** affected by `NO_COLOR` (which only controls color output).
- * `FORCE_COLOR`, when set, decides unconditionally — it is the all-ANSI
- * switch, while `NO_COLOR` is the colors-only switch.
- *
- * @internal Exported only for use by {@link createStyle}; not part of the
- * public surface of `@crustjs/style`.
- */
-export function resolveModifierCapability(
-	mode: ColorMode,
+export interface Capabilities extends AnsiSettings {
+	readonly colors: boolean;
+	readonly colorTerm: string | undefined;
+}
+
+/** Modifiers and links follow FORCE_COLOR and the output, but ignore NO_COLOR. */
+function ansiSettings(options?: StyleOptions): AnsiSettings {
+	const overrides = options?.overrides;
+	const forceColor =
+		options?.mode === "always"
+			? "3"
+			: options?.mode === "never"
+				? "0"
+				: read(overrides, "forceColor", process.env.FORCE_COLOR);
+	const term = read(overrides, "term", process.env.TERM);
+	const modifiers =
+		forceColor === undefined
+			? readTTY(options) && !isDumbTerm(term)
+			: !forceColorDisables(forceColor);
+	return { modifiers, forceColor, term };
+}
+
+export function resolveModifierCapability(options?: StyleOptions): boolean {
+	return ansiSettings(options).modifiers;
+}
+
+export function resolveColorCapability(
+	{ modifiers, forceColor }: AnsiSettings = ansiSettings(),
 	overrides?: CapabilityOverrides,
 ): boolean {
-	if (mode === "always") {
-		return true;
-	}
+	return (
+		modifiers && (forceColor !== undefined || !read(overrides, "noColor", process.env.NO_COLOR))
+	);
+}
 
-	if (mode === "never") {
-		return false;
-	}
+// Capture the depth inputs here, but leave depth detection to fg/bg so named styles drop it.
+export function resolveCapabilities(options?: StyleOptions): Capabilities {
+	const settings = ansiSettings(options);
+	return {
+		...settings,
+		colors: resolveColorCapability(settings, options?.overrides),
+		colorTerm: read(options?.overrides, "colorTerm", process.env.COLORTERM),
+	};
+}
 
-	const forceColor = readForceColor(overrides);
-	if (forceColor !== undefined) {
-		return !forceColorDisables(forceColor);
+export function resolveColorDepth(
+	{ colors, forceColor, colorTerm, term }: Capabilities = resolveCapabilities(),
+): ColorDepth {
+	if (!colors) {
+		return "none";
 	}
-
-	return readTTY(overrides);
+	if (forceColor === "1") {
+		return "16";
+	}
+	if (forceColor === "2") {
+		return "256";
+	}
+	if (forceColor === "3") {
+		return "truecolor";
+	}
+	return detectDepth(colorTerm, term);
 }

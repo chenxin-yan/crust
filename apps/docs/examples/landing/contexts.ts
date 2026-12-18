@@ -1,7 +1,7 @@
-import { Crust, defineContext } from "@crustjs/core";
+import { execute, Crust, defineContext } from "crustjs";
 
 const db = defineContext("db").setup(
-	({ stdout, defer }) => {
+	({ defer, stdout }) => {
 		stdout("db opened");
 		// [!code highlight]
 		defer(() => stdout("db closed"));
@@ -9,20 +9,12 @@ const db = defineContext("db").setup(
 	},
 );
 
-const work = new Crust("work")
+const app = new Crust("query")
 	// [!code highlight]
 	.provide(db())
-	.command("query", (command) =>
-		command.action(async ({ ctx, stdout }) => {
-			stdout((await ctx.db).query("select 1"));
-			//                ^?
-		}),
-	)
-	.command("fail", (command) =>
-		command.action(async ({ ctx }) => {
-			await ctx.db;
-			throw new Error("query failed");
-		}),
-	);
+	.action(async ({ ctx, stdout }) => {
+		stdout((await ctx.db).query("select 1"));
+		//                ^?
+	});
 
-await work.execute();
+await execute(app);

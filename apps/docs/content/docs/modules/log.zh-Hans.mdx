@@ -1,0 +1,79 @@
+---
+title: "日志"
+---
+
+`@crustjs/log` 会将结构化诊断信息发送到 **sink**，即每次接收一个事件的函数。供人阅读时选用 `text()`，交给日志处理器时选用 `jsonLines()`，也可以传入你自己的函数。这两个内置 sink 都不会把命令结果写入 stdout。这个包也可以脱离 Crust 单独使用。
+
+```npm
+npm install @crustjs/log
+```
+
+<include lang="ts">../../../examples/modules/log.ts#quick</include>
+
+```text
+• Server started  host: localhost · port: 3000
+▲ Retrying request
+│  method   POST
+│  path     /v1/deploys
+│  attempt  2
+```
+
+## `createLogger(options)` [#createloggeroptions]
+
+<auto-type-table path="../../../../../packages/log/src/logger.ts" name="LoggerOptions" />
+
+调用 `debug`、`info`、`warn` 或 `error` 时，传入一条消息字符串和可选字段。低于 `level` 的事件会被 logger 直接跳过，既不读取字段，也不调用 sink。默认级别为 `info`；设为 `silent` 则跳过所有事件。`error` 只记录一条诊断信息，既不会抛出所记录的错误，也不会设置退出码。
+
+`child(fields)` 返回一个与原 logger 共用 sink 和阈值的新 logger。字段按浅合并处理：依次为 logger 的默认字段、子 logger 的字段、事件自身的字段。后出现的值会覆盖先前的值，但不会影响父 logger。
+
+自定义 `LogSink` 会收到一个只读的 `LogEvent`。若省略 `fields`，其值为空对象。`Error` 对象等值会原样传给 sink。如需将事件同时发送到两个目标，请在你自己的 sink 中分别调用这两个 sink 函数。
+
+<include lang="ts">../../../examples/modules/log.ts#custom</include>
+
+## 内置 sink [#built-in-sinks]
+
+两种 sink 默认都输出到 stderr。如需使用其他写入器，可传入 `{ output }`，该写入器需提供 `write(text: string)`，并可选提供 `isTTY` 和 `columns`。每个事件对应一次以换行符结尾的写入。写入器的缓冲、生命周期和错误均由调用方负责。若输出到进程的 stderr，则会在每个事件前后清除并重绘实时[进度](/zh-Hans/docs/modules/progress)。
+
+### `text(options?)` [#textoptions]
+
+在终端中，符号用于标示级别：暗色的 `·` 表示 debug，青色的 `•` 表示 info，黄色的 `▲` 表示警告，红色的 `✗` 加粗体消息表示错误。一到两个标量字段如果放得下，会与消息显示在同一行，其他字段则在消息下方对齐。终端较窄时，内边距会减少，续行会自动换行。无法获取宽度时，默认为 80 列。
+
+[Style](/zh-Hans/docs/modules/style) 会读取所选输出的能力。`NO_COLOR` 不会改变布局；`FORCE_COLOR` 遵循与其他样式相同的规则。重定向 stderr 时，每个事件输出一行，而不是 JSON：
+
+```text
+info   Server started  host: localhost · port: 3000
+warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
+```
+
+### `jsonLines(options?)` [#jsonlinesoptions]
+
+<include lang="ts">../../../examples/modules/log.ts#machine</include>
+
+```json
+{ "level": "info", "message": "Listening", "fields": { "service": "api", "port": 3000 } }
+```
+
+每个事件都是一个不带样式的独立 JSON 对象。用户键统一放在 `fields` 下。如果读取方**只**接受 JSON Lines，请为该 sink 单独提供一个写入器。sink 无法控制共用 stderr 的其他写入器。
+
+### 字段安全 [#field-safety]
+
+两个 sink 都会对消息、键和值中的控制字符与行分隔符进行转义。它们会遍历数组和普通对象，但不会调用序列化钩子。请勿在字段和错误消息中放入机密信息，因为两个 sink 都不会对任意数据进行脱敏。
+
+| 字段值                                                           | 内置渲染结果                                                                          |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Error                                                            | 文本中输出消息；JSON 中仅包含 `name` 和 `message`，不包含 cause、堆栈或其他额外属性。 |
+| Bigint 或非有限数值                                              | 以字符串形式输出十进制数字、`NaN`、`Infinity` 或 `-Infinity`                          |
+| `undefined`、函数、symbol、非普通对象或带有 `toJSON` 的对象      | `[Unsupported]`                                                                       |
+| 循环引用                                                         | `[Circular]`                                                                          |
+| 会抛出异常的 getter                                              | `[Unreadable]`                                                                        |
+| 嵌套超过 32 层的子树，或超出单个字段 10,000 个嵌套条目上限的子树 | `[Limit]`                                                                             |
+
+## 与 Crust 配合使用 [#use-with-crust]
+
+在应用的 [Context](/zh-Hans/docs/guide/contexts) 中统一管理详细程度 flag。将 `text()` 绑定到本次调用的 `stderr`，这样捕获和自定义 IO 都能收到诊断信息。沿用第一个示例中的 `createLogger` 和 `text` 导入。
+
+<include lang="ts">../../../examples/modules/log.ts#context</include>
+
+[`json()` Renderer](/zh-Hans/docs/modules/extensions/json) 负责为命令结果处理 `--json`，logger 不会读取该 flag。通过捕获可以分别查看两个通道的输出：
+
+<include lang="ts">../../../examples/modules/log.ts#capture</include>

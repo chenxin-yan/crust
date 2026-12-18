@@ -1,0 +1,62 @@
+---
+title: Próximos pasos
+description: Sugiere comandos adicionales cuando un comando se ejecuta correctamente o falla.
+---
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/next-steps.ts
+</include>
+
+```sh
+$ my-cli deploy prod
+Deployed to prod
+Next steps:
+  Follow the logs:
+    my-cli logs --env prod
+
+$ MY_CLI_TOKEN= my-cli deploy prod
+Error: Not logged in.
+Next steps:
+  Log in:
+    my-cli login --sso
+```
+
+`nextSteps(options?)` proporciona un [Context](/es/docs/guide/contexts) llamado `nextSteps`. Un comando lo declara con [`.use(nextSteps)`](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command) y luego, desde su acción, espera `ctx.nextSteps` y llama a su método `.add(definition, input?, description?)`:
+
+- `definition`: la [definición de comando](/es/docs/api/crust#definecommandname-config-recipe) que se quiere sugerir, como `logs`. El paso imprime la ruta en la que la aplicación lo registró, incluidos los comandos anidados.
+- `input`: argumentos y flags con la misma forma en que los recibe [`run()`](/es/docs/api/crust#runapp-path-input-options), tipados a partir de los argumentos y flags de la definición, como `{ args: { env: "prod" }, flags: { force: true } }`. Una definición de tipo `AnyCommandDefinition` no tiene argumentos ni flags de los que obtener el tipo, por lo que no admite entrada.
+- `description`: para qué sirve el paso; se imprime encima de su línea de comandos.
+
+`.add(text, description?)` sugiere una línea de comandos que no corresponde a ninguno de los comandos de la aplicación, como `cd my-app` o `pnpm install`. Se imprime tal cual, sin comillas ni comprobaciones.
+
+`options.onError(error)` devuelve pasos de recuperación para una invocación fallida, o `undefined` si no hay ninguno:
+
+- Cada paso es un objeto `{ command, input?, description? }` cuyo `command` es una definición, o un objeto `{ command, description? }` cuyo `command` es un paso de texto.
+- Su `input` no se tipa a partir de la definición, pero se comprueba al imprimir el bloque, igual que el de cualquier otro paso.
+- `onError` recibe el valor lanzado tal cual: tendrás que identificarlo tú mismo, por ejemplo con `instanceof`.
+
+La app debe llamar a `.extend(nextSteps())` para que un comando pueda usarlo: de lo contrario, TypeScript rechaza el `.add()` y, al preparar la app, se lanza un error `DEFINITION` (`missing-extension`).
+
+## Comportamiento [#behavior]
+
+Cuando la invocación termina o falla, `nextSteps()` imprime un bloque `Next steps:` en stderr como texto plano, incluso con [`json()`](/es/docs/modules/extensions/json).
+
+- En caso de fallo, primero aparecen los pasos de `onError` y después los pasos que la acción añadió antes de fallar. En `execute()`, el bloque aparece después del mensaje de error.
+- No se imprime nada si no hay pasos o si un controlador de flag o un hook `noAction` se encargó de la invocación.
+- Con [`run()`](/es/docs/api/crust#runapp-path-input-options), el bloque se captura en `outcome.stderr`.
+
+### Líneas de comandos [#command-lines]
+
+Cada paso se representa como un argv entrecomillado para shell (primero los flags y luego los argumentos posicionales en el orden en que se declararon), y se inserta `--` cuando hace falta para separar subcomandos, argumentos posicionales con prefijo `-` o argumentos [`"afterDoubleDash"`](/es/docs/guide/arguments-and-flags#only-after---).
+
+### Pasos omitidos [#skipped-steps]
+
+Cada definición se busca en la aplicación por identidad: una copia creada con [`.as()`](/es/docs/api/crust#definecommandname-config-recipe) es una definición distinta, y si una misma definición se añade más de una vez, se muestra su ruta menos profunda. Cualquier comando no registrado, entrada no representable u `onError` que lance una excepción se omite y se deja una nota `nextSteps():` en stderr, sin que esto afecte al código de salida ni al resultado de la invocación.
+
+## Limitaciones [#limitations]
+
+- Los pasos se imprimen tras los fallos en hooks, en la validación, en la configuración del Context o en la acción. Los fallos de enrutamiento (un comando desconocido), los errores de sintaxis de argv (falta el valor de un flag) y las entradas tipadas no válidas de `run()` fallan antes, así que en esos casos no se imprime ningún paso; [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) se encarga de los comandos desconocidos.
+- Un valor `false` en un flag booleano no negable no tiene forma de escribirse en la línea de comandos, así que se omite; si el flag tiene un enlace `env` o es `required`, lo que se omite es el paso. Define el flag con `negatable: true` para imprimir `--no-<name>`.
+- El comando raíz no tiene definición, así que no puede ser un paso.

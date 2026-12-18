@@ -1,0 +1,57 @@
+---
+title: 搜索
+description: 为使用大型 CLI 的智能体查找与任务匹配的命令。
+---
+
+`--llms` 会列出所有可见命令。但当 CLI 拥有数百个命令时 (例如根据 OpenAPI 规范生成的 CLI) ，这份列表就会超出智能体的上下文容量。`search()` 会添加一个命令，只返回与任务匹配的少数几个命令。
+
+## 用法 [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/search.ts#usage
+</include>
+
+```sh
+$ my-cli search "rotate an api key"
+my-cli keys rotate  Rotate an API key
+my-cli keys         Manage API keys
+my-cli keys list    List API keys
+
+$ my-cli search rotate an api key --json
+[{"command":"my-cli keys rotate","description":"Rotate an API key","hasAction":true},{"command":"my-cli keys","description":"Manage API keys","hasAction":false},{"command":"my-cli keys list","description":"List API keys","hasAction":true}]
+```
+
+## `search <task...>` [#search-task]
+
+根据任务中的词语为所有可见命令排序，输出最多五个匹配结果，按匹配度从高到低排列，每行一个。这些词语加不加引号均可。每个匹配结果包含：
+
+- `command`：不含参数的命令行，例如 `my-cli keys rotate`；
+- `description`：命令的描述 (如果有) ；
+- `hasAction`：若命令仅用于归组子命令，则为 `false`。
+
+索引涵盖所有可见命令，包括分组命令以及由 Extensions 提供的命令，例如 `search` 本身。隐藏命令及其下的所有内容均不在索引范围内。如果任务没有匹配到任何命令，则输出 `No command matches "<task>".` 并返回 `[]`；两种情况下退出码均为 0。
+
+该命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 并返回匹配结果，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会以运行结果中的 `result` 获得这些匹配项；配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 只输出 JSON 数组：
+
+<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
+
+`search()` 还会在根命令的文档 (帮助、`--llms`、man 手册页以及生成的 skills；参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)) 中添加一个“Find a command”章节 (`my-cli search "<task>"`) 。如果应用已有自己的 `search` 命令，可以通过 `commandName` 重命名该命令，该章节也会随之更新：
+
+```ts
+new Crust("my-cli").extend(search({ commandName: "find" }));
+// $ my-cli find "rotate an api key"
+```
+
+传入字符串字面量，才能让 `run(app, ["find"], …)` 保持类型检查；若传入动态的 `string`，命令树的类型就会被放宽。
+
+## 构建后的 CLI [#built-clis]
+
+[`crust build`](/zh-Hans/docs/modules/crust) 会为每个经过验证、扩展了 `search()` 且未使用任何打包器插件的 Bun 运行时包入口附带一份搜索目录。只有搜索命令会读取它，因此查找命令时无需构建所有命令定义。请确保命令定义在不同环境中保持静态：该目录反映的是构建时可见的命令。目录中包含可搜索的文本以及每个命令是否带有 action，但不包含默认值、schema、文档章节或查询。
+
+该目录会占用这些包中的 `search/` 目录。请移走所有与之重叠的 `crust.include` 条目 (包括 `search/data` 这类嵌套路径) ，并相应更新其 `artifactPath()` 调用。
+
+请确保第一个传给 `execute()` 的应用在构建和启动之间保持不变。对于 Node 目标、独立二进制文件、使用打包器插件或 `--no-validate` 的构建、直接从源码运行，以及同一进程中的其他应用，则会改为搜索实时命令树。
+
+## 排序 [#ranking]
+
+匹配不区分大小写 (会拆分 camelCase 和标点符号) 。命令名称/别名的权重高于描述，描述的权重又高于参数和可见的非扩展 flag (每一类中依次按完全匹配、单数形式匹配、前缀匹配计分) 。越少见的词项权重越高；分数相同时，按命令树中的顺序排列。

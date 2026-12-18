@@ -1,9 +1,10 @@
 {
-	"extends": "../packages/config/tsconfig.base.json",
+	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
 		"declaration": false,
 		"isolatedDeclarations": false,
-		"allowJs": true
+		"allowJs": true,
+		"types": ["bun"]
 	},
 	"include": [".", "../vite.config.ts", "../vite.shared.ts", "../packages/*/vite.config.ts"]
 }

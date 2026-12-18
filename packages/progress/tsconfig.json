@@ -1,4 +1,6 @@
 {
-	"extends": "@crustjs/config/tsconfig.base.json",
-	"include": ["src", "tests"]
+	"extends": "../../tsconfig.base.json",
+	"include": ["src", "tests"],
+	// Only the PTY driver needs Bun's types (tests/fixtures/tsconfig.json).
+	"exclude": ["tests/fixtures/run-in-terminal.ts"]
 }

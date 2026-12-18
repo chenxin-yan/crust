@@ -1,0 +1,42 @@
+---
+title: "Descripción general"
+description: Referencia de la API pública admitida de crustjs.
+---
+
+En estas páginas se documenta la API raíz de `crustjs`. Para la instalación y una guía de inicio rápido, consulta el [módulo Core](/es/docs/modules/core).
+
+## API del entorno de ejecución [#runtime-api]
+
+| Export                                                                                       | Descripción                                                                                                                                             |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Crust`](/es/docs/api/crust)                                                                | Construye una definición de aplicación inmutable                                                                                                        |
+| [`execute(app, options?)`](/es/docs/api/crust#executeapp-options)                            | Ejecuta la CLI con argv, renderiza los errores y establece el código de salida del proceso                                                              |
+| [`snapshot(app)`](/es/docs/api/crust#snapshotapp)                                            | Inspecciona el árbol de comandos completo sin ejecutar actions                                                                                          |
+| [`run(app, path, input?, options?)`](/es/docs/api/crust#runapp-path-input-options)           | Invoca un comando con entrada tipada y captura su resultado                                                                                             |
+| [`at(app, path)`](/es/docs/api/crust#atapp-path)                                             | Vincula una ruta de comando para llamarlo repetidamente con `handle.run()`                                                                              |
+| [`runCommand(context, path, input?, options?)`](/es/docs/api/types#command-action-context)   | Invoca otro comando desde una action                                                                                                                    |
+| [`bindInput(ctx, input)`](/es/docs/guide/extensions#bind-values)                             | Vincula entrada estructurada en un hook de Extension                                                                                                    |
+| [`bindText(ctx, input, options?)`](/es/docs/guide/extensions#bind-values)                    | Analiza texto y lo vincula como entrada de línea de comandos                                                                                            |
+| [`bindDefaults(ctx, values)`](/es/docs/guide/extensions#supply-stored-values)                | Proporciona valores almacenados durante un hook `.defaults()`                                                                                           |
+| [`defineCommand(name, config?, recipe)`](/es/docs/api/crust#definecommandname-config-recipe) | Define un comando reutilizable, inerte y con nombre, para usarlo con `.add()`                                                                           |
+| [`defineContext(name)`](/es/docs/api/types#contextbuilder)                                   | Inicia una definición fluida de Context; `.setup()` devuelve su factory                                                                                 |
+| [`defineExtension(id)`](/es/docs/api/types#extensionbuilder)                                 | Inicia una definición fluida e inmutable de Extension para toda la aplicación                                                                           |
+| [`defineExtension<MetaKeys>(id)`](/es/docs/guide/extensions#required-root-metadata)          | Inicia una Extension que requiere claves de metadatos raíz                                                                                              |
+| [`defineFlag(definition)`](/es/docs/api/types#defineflag-and-definearg)                      | Define un flag reutilizable y conserva su definición literal                                                                                            |
+| [`defineArg(name, definition)`](/es/docs/api/types#defineflag-and-definearg)                 | Define un argumento posicional con nombre                                                                                                               |
+| [`declareResult<T>(jsonSchema?)`](/es/docs/api/crust#declareresulttjsonschema)               | Declara el tipo `.result()` de un comando (y un JSON Schema opcional) sin validarlo en el entorno de ejecución                                          |
+| [`CrustError`](/es/docs/api/errors)                                                          | Error estructurado del framework con códigos estables y detalles tipados                                                                                |
+| [`unknownCommand(command, name)`](/es/docs/api/errors#unknowncommandcommand-name)            | El error `COMMAND_NOT_FOUND` que Crust lanza cuando una palabra no corresponde a ningún subcomando; permite que una action rechace esa palabra          |
+| [`errorDetails`](/es/docs/api/errors#errordetails)                                           | La clave con la que un `Error` expone sus detalles estructurados a un Renderer, como `json()`                                                           |
+| [`artifactPath(path)`](/es/docs/api/crust#artifactpathpath)                                  | Ruta absoluta de un artefacto o directorio `crust.include` en el entorno de ejecución                                                                   |
+| `contextSources`                                                                             | Clave de símbolo de un `ContextBag` que enumera los Contexts a partir de los que se construyó; hook adaptador para integraciones como `@crustjs/effect` |
+
+## Tipos [#types]
+
+Consulta [Tipos](/es/docs/api/types) para ver las definiciones de comandos, los Command Snapshots, los contextos de Command Action, los Contexts, las Extensions y los tipos de detalle de errores. Las intersecciones de utilidad son [`MergeFlags`](/es/docs/api/types#mergeflags) y [`MergeContext`](/es/docs/api/types#contextmap-and-mergecontext).
+
+<Callout type="warn">
+  Las utilidades para el tiempo de compilación y de renderizado están en `crustjs/tooling`, no en la
+  raíz del paquete. Evolucionan a la par de las herramientas propias. Consulta el [subpath de
+  tooling](/es/docs/modules/core#tooling-subpath).
+</Callout>

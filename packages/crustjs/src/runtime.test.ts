@@ -1,0 +1,178 @@
+import { parseJsonText } from "@crustjs/utils/json";
+import { describe, expect, it } from "vite-plus/test";
+
+import { unwrap } from "../tests/helpers.ts";
+import { run } from "./command/run-invocation.ts";
+import { snapshot, Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
+import type { AnyCrust } from "./index.ts";
+
+describe("runtime structured invocation", () => {
+	it("checks choices and number ranges", async () => {
+		const app = new Crust("run").flags({
+			tag: { type: "string", multiple: true, choices: ["ok"] },
+			port: { type: "integer", min: 1 },
+		});
+		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+		await expect(unwrap(run(app, [], { flags: { tag: ["wrong"] } }))).rejects.toThrow(
+			"Expected one of: ok",
+		);
+		await expect(unwrap(run(app, [], { flags: { port: 0 } }))).rejects.toThrow(
+			"Expected an integer of at least 1 for --port.",
+		);
+	});
+
+	it("preserves URL identity, copies JSON, and rejects wrong value kinds", async () => {
+		const app = new Crust("values")
+			.flags({
+				endpoint: { type: "url" },
+				config: { type: "json" },
+				configs: { type: "json", multiple: true },
+			})
+			.action(({ flags }) => flags);
+		const endpoint = new URL("https://example.com");
+		const config = { nested: [true, null, 3] };
+		const result = await run(app, [], { flags: { endpoint, config } });
+		expect(result).toMatchObject({ status: "completed", result: { endpoint, config } });
+		if (result.status !== "completed") {
+			throw new Error(`Expected a completed run, got ${result.status}`);
+		}
+		expect(result.result.endpoint).toBe(endpoint);
+		expect(result.result.config).toEqual(config);
+		expect(result.result.config).not.toBe(config);
+		await expect(
+			unwrap(
+				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+				run(app, [], { flags: { endpoint: "https://example.com" } }),
+			),
+		).rejects.toThrow("Expected a URL for --endpoint.");
+		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+		await expect(unwrap(run(app, [], { flags: { config: [endpoint] } }))).rejects.toThrow(
+			"Expected a JSON value for --config.",
+		);
+		// Without a schema, as with one, JSON data excludes NaN and nested class instances.
+		await expect(unwrap(run(app, [], { flags: { config: Number.NaN } }))).rejects.toThrow(
+			"Expected a JSON value for --config.",
+		);
+		await expect(
+			unwrap(
+				// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+				run(app, [], { flags: { config: { nested: endpoint } } }),
+			),
+		).rejects.toThrow("Expected a JSON value for --config.");
+		// oxlint-disable-next-line no-sparse-arrays -- a hole in an occurrence array is under test.
+		await expect(unwrap(run(app, [], { flags: { configs: [,] } }))).rejects.toThrow(
+			"Expected a JSON value for --configs.",
+		);
+	});
+
+	it("copies a JSON value nested 50,000 levels deep", async () => {
+		const depth = 50_000;
+		const data = parseJsonText(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+		const app = new Crust("deep")
+			.flags({ data: { type: "json" } })
+			.action(({ flags }) => flags.data);
+
+		const outcome = await unwrap(run(app, [], { flags: { data } }));
+		if (outcome.status !== "completed") {
+			throw new Error(`Expected a completed run, got ${outcome.status}`);
+		}
+		let copy: unknown = outcome.result;
+		let given: unknown = data;
+		let levels = 0;
+		// Walked level by level, since a recursive comparison would overflow the stack too.
+		while (Array.isArray(copy) && Array.isArray(given) && copy !== given) {
+			levels += 1;
+			copy = copy[0];
+			given = given[0];
+		}
+		expect([levels, copy, given]).toEqual([depth, undefined, undefined]);
+	});
+
+	it("passes on an error a JSON value's getter throws, a TypeError included", async () => {
+		const app = new Crust("getter").flags({ data: { type: "json" } }).action(() => {});
+		const unreadable = new TypeError("unreadable");
+		const data = {
+			get n(): number {
+				throw unreadable;
+			},
+		};
+
+		const outcome = await run(app, [], { flags: { data } });
+		expect(outcome.status === "failed" && outcome.error).toBe(unreadable);
+	});
+
+	it("validates required values and schemas before a noAction hook", async () => {
+		let schemas = 0;
+		const app = new Crust("handled")
+			.args({ name: "file", type: "string", required: true })
+			.flags({
+				config: {
+					type: "string",
+					schema: {
+						"~standard": {
+							version: 1,
+							vendor: "test",
+							validate: () => {
+								schemas++;
+								return { value: "parsed" };
+							},
+						},
+					},
+				},
+			})
+			.extend(defineExtension("handled").noAction(() => {}));
+		const erased: AnyCrust = app;
+		expect(await run(erased, [], {})).toMatchObject({
+			status: "failed",
+			error: { code: "VALIDATION", message: 'Missing required argument "<file>"' },
+		});
+		expect(schemas).toBe(0);
+		expect(await run(erased, [], { args: { file: "a" }, flags: { config: "c" } })).toMatchObject({
+			status: "handled",
+			by: "handled",
+		});
+		expect(schemas).toBe(1);
+		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+		await expect(unwrap(run(app, [], { flags: { config: 3 } }))).rejects.toThrow(
+			"Expected a string for --config.",
+		);
+	});
+});
+
+describe("local metadata boundaries", () => {
+	it("checks metadata at consumption without narrowing independent inputs", async () => {
+		const title = "Notes" as string;
+		const audience: [string, ...Array<string>] = ["help"];
+		const config = { sections: [{ title, body: "text", only: audience }] };
+		const app = new Crust("cli", config).flags({ verbose: { type: "boolean" } });
+		audience.push("man");
+		expect((await snapshot(app)).meta.sections?.[0]?.only?.map(String)).toEqual(["help"]);
+		const child = defineCommand("child", { aliases: ["c", "c"] }, (b) => b);
+		expect((await snapshot(new Crust("cli").add(child))).subCommands.child?.meta.aliases).toEqual([
+			"c",
+			"c",
+		]);
+	});
+});
+
+it("checks command relations at each actual destination and keeps Context setup lazy", async () => {
+	let setups = 0;
+	const owner = defineContext("owner")
+		.flags({ token: { type: "string" } })
+		.setup(() => ++setups);
+	const definition = defineCommand("child", (command) =>
+		command.flags({ token: { type: "number" } }),
+	);
+	const definitions = [definition];
+	expect(() => new Crust("first").add(...definitions)).not.toThrow();
+	// The definition does not use owner, so its own token flag does not collide with owner's.
+	const unrelated = new Crust("second").provide(owner()).add(...definitions);
+	await expect(snapshot(unrelated)).resolves.toBeDefined();
+	const demand = defineCommand("demand", (command) => command.use(owner));
+	// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
+	const missing = new Crust("missing").add(demand);
+	await expect(snapshot(missing)).rejects.toThrow("owner");
+	const app = new Crust("present").provide(owner()).add(demand);
+	await snapshot(app);
+	expect(setups).toBe(0);
+});

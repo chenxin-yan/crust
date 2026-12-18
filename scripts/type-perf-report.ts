@@ -1,78 +1,162 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
-const scalingSizes = [10, 100, 200] as const;
-type FixtureApi = "context-config" | "fluent";
+import type { Measurement, ReportArea } from "./perf-report.ts";
+
+const fixtures = [
+	{ name: "10", size: 10, wideAdd: false, wideContexts: false, wideExtensions: false },
+	{ name: "100", size: 100, wideAdd: false, wideContexts: false, wideExtensions: false },
+	{ name: "200", size: 200, wideAdd: false, wideContexts: false, wideExtensions: false },
+	{ name: "400", size: 400, wideAdd: false, wideContexts: false, wideExtensions: false },
+	// Core used to hit TS2589 at ~44 definitions in one `.add(...)` call.
+	{ name: "50 in one .add()", size: 50, wideAdd: true, wideContexts: false, wideExtensions: false },
+	// Core used to hit TS2589 at ~46 Contexts in one `.provide()`, `.extend()` or `.use()` call.
+	{
+		name: "60 Contexts in one call",
+		size: 10,
+		wideAdd: false,
+		wideContexts: true,
+		wideExtensions: false,
+	},
+	// Core used to hit TS2589 at ~45 Extensions in one `.extend()` call.
+	{
+		name: "60 Extensions in one call",
+		size: 10,
+		wideAdd: false,
+		wideContexts: false,
+		wideExtensions: true,
+	},
+] as const;
+type FixtureName = (typeof fixtures)[number]["name"];
+
+type Invocation = "functions" | "methods";
 
 export interface TypePerfReport {
+	invocation?: Invocation;
 	typescriptVersion: string;
-	fixtureApi: FixtureApi;
-	instantiations: Record<(typeof scalingSizes)[number], number>;
+	/** Of every fixture; `error` is the first TypeScript error code of one the base could not compile. */
+	instantiations: Partial<Record<FixtureName, number | { error: string }>>;
+	/** Check time in seconds of each fixture that compiled. */
+	checkSeconds: Partial<Record<FixtureName, number>>;
 }
+
+// A cost that grows quadratically with commands can keep instantiations flat (e.g. relating
+// every inferred builder to a structural constraint), so the report also compares how check
+// time scales. Absolute times vary by runner; the 400/200 ratio of one run mostly cancels that.
+const scalingFixtures = ["200", "400"] as const satisfies ReadonlyArray<FixtureName>;
+// Single-run ratios moved about ±3% locally (tsc 7.0.2). A quadratic builder regression moved
+// the ratio from 2.3× to 3.1× (+34%) while instantiations stayed within 0.1%, which is why
+// `perf-report.ts` counts a rise of 20% as a change.
 
 export function parseExtendedDiagnostics(output: string): number {
 	const value = output.match(/^Instantiations:\s+(\d+)$/m)?.[1];
-	if (value === undefined)
+	if (value === undefined) {
 		throw new Error("Missing instantiations in TypeScript extended diagnostics");
+	}
 	return Number(value);
 }
 
-const number = new Intl.NumberFormat("en-US");
-const signed = (value: number) =>
-	`${value > 0 ? "+" : value < 0 ? "−" : "±"}${number.format(Math.abs(value))}`;
-const percentage = (base: number, head: number) =>
-	base === 0
-		? "n/a"
-		: `${head > base ? "+" : head < base ? "−" : "±"}${Math.abs(((head - base) / base) * 100).toFixed(1)}%`;
+export function parseCheckSeconds(output: string): number {
+	const value = output.match(/^Check time:\s+([\d.]+)s$/m)?.[1];
+	if (value === undefined) {
+		throw new Error("Missing check time in TypeScript extended diagnostics");
+	}
+	return Number(value);
+}
 
-export function formatComparison(base: TypePerfReport, head: TypePerfReport): string {
+function checkTimeScaling(report: TypePerfReport): number | undefined {
+	const [small, large] = scalingFixtures.map((name) => report.checkSeconds[name]);
+	return small && large ? large / small : undefined;
+}
+
+/** The area `perf-report.ts` renders: each fixture's instantiations, and the check-time scaling. */
+export function comparisonArea(base: TypePerfReport, head: TypePerfReport): ReportArea {
 	if (base.typescriptVersion !== head.typescriptVersion) {
 		throw new Error(
 			`TypeScript versions differ: ${base.typescriptVersion} → ${head.typescriptVersion}`,
 		);
 	}
-	return [
-		"| Top-level commands | Base instantiations | PR merge instantiations | Δ |",
-		"|---:|---:|---:|---:|",
-		...scalingSizes.map((size) => {
-			const before = base.instantiations[size];
-			const after = head.instantiations[size];
-			const warn = after > before * 1.1 ? " ⚠️" : "";
-			return `| ${size}${warn} | ${number.format(before)} | ${number.format(after)} | ${signed(after - before)} (${percentage(before, after)}) |`;
-		}),
-		"",
-		`TypeScript ${head.typescriptVersion} · \`--checkers 1\` · ⚠️ marks increases above the repository's advisory 10% threshold.`,
-		...(base.fixtureApi === head.fixtureApi
-			? []
-			: [
-					"",
-					`API transition (${base.fixtureApi} → ${head.fixtureApi}): fixtures use equivalent workloads with each API's context and extension syntax, not identical source.`,
-				]),
-	].join("\n");
+	const baseFailures: Array<string> = [];
+	const rows = fixtures.map(({ name }): Measurement => {
+		const before = base.instantiations[name];
+		const after = head.instantiations[name];
+		if (typeof after !== "number") {
+			throw new Error(`PR merge fixture ${name} failed to compile: ${after?.error}`);
+		}
+		if (typeof before !== "number") {
+			baseFailures.push(`\`${name}\` (${before?.error})`);
+		}
+		return {
+			name: `Instantiations · ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
+			unit: "count",
+			base: typeof before === "number" ? before : undefined,
+			pr: after,
+		};
+	});
+	const [baseScaling, headScaling] = [base, head].map(checkTimeScaling);
+	if (headScaling !== undefined) {
+		rows.push({
+			name: `Check time · ${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands`,
+			unit: "ratio",
+			base: baseScaling,
+			pr: headScaling,
+		});
+	}
+	return {
+		title: "Type checking",
+		notes: [
+			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. The ratio compares check time as the command count doubles.`,
+			...(base.invocation === "methods"
+				? ["Base uses `app.run()` and `app.at()` for the same six typed calls."]
+				: []),
+			...(baseFailures.length === 0
+				? []
+				: [`Failed to compile on base: ${baseFailures.join(", ")}.`]),
+		],
+		rows,
+	};
 }
+
+const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
+
+const context = (index: number, setup: string, use?: string) =>
+	`defineContext("context-${index}").flags({ "context-${index}-token": contextFlag${index} })${use ? `.use(${use})` : ""}.setup(${setup})`;
+
+const valueContext = (name: string, value: number) =>
+	`defineContext("${name}").setup(() => ${value})`;
 
 /**
  * Generate a deterministic downstream app with `size` top-level sibling commands.
  * Each command has three chained flags and two chained args. Context count is
  * max(3, ceil(size / 10)); every tenth command also owns one nested subcommand.
- * The context-config dialect supports comparisons across the fluent-Context API transition.
+ * The app adds commands one `.add()` at a time, or all in one call when `wideAdd`
+ * is set, then makes five literal typed `run(app, path, { args, flags })` calls
+ * and one `at(app, path)` call. `wideContexts` adds 60 Contexts passed in one call each
+ * to the app's `.provide()`, a command's `.use()`, and an Extension's `.provide()`
+ * that a second app `.extend()`s. `wideExtensions` adds 60 Extensions, each with a flag,
+ * a provided Context and a command, that another app passes to one `.extend()` call.
  */
-export function generateConsumerSource(size: number, fixtureApi: FixtureApi = "fluent"): string {
-	if (!Number.isInteger(size) || size < 1) throw new Error("size must be a positive integer");
+export function generateConsumerSource(
+	size: number,
+	wideAdd = false,
+	wideContexts = false,
+	wideExtensions = false,
+	invocation: Invocation = "functions",
+): string {
+	if (!Number.isInteger(size) || size < 1) {
+		throw new Error("size must be a positive integer");
+	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
+	const methods = invocation === "methods";
 	const lines = [
-		'import { Crust, defineCommand, defineContext, defineExtension, defineExtensionId, defineFlag } from "@crustjs/core";',
+		`import { ${methods ? "Crust" : "at, Crust, run"}, defineCommand, defineContext, defineExtension, defineFlag } from "crustjs";`,
 		"",
 	];
 
-	const context = (index: number, setup: string, use?: string) =>
-		fixtureApi === "fluent"
-			? `defineContext("context-${index}").flags(contextFlag${index})${use ? `.use(${use})` : ""}.setup(${setup})`
-			: `defineContext("context-${index}", { flags: [contextFlag${index}]${use ? `, use: [${use}]` : ""} }, ${setup})`;
 	for (let index = 0; index < contextCount; index++) {
 		lines.push(
-			`const contextFlag${index} = defineFlag("context-${index}-token", { type: "string", aliases: ["ctx-${index}-token"] });`,
+			`const contextFlag${index} = defineFlag({ type: "string", aliases: ["ctx-${index}-token"] });`,
 			`const context${index} = ${
 				index === 0
 					? context(index, `({ flags }) => ({ value: flags["context-${index}-token"] ?? "" })`)
@@ -86,22 +170,49 @@ export function generateConsumerSource(size: number, fixtureApi: FixtureApi = "f
 	}
 	lines.push("");
 
+	const wide = Array.from({ length: wideContexts ? 60 : 0 }, (_, index) => `wide${index}`);
+	const wideInstances = wide.map((name) => `${name}()`).join(", ");
+	if (wideContexts) {
+		for (const [index, name] of wide.entries()) {
+			lines.push(`const ${name} = ${valueContext(`wide-${index}`, index)};`);
+		}
+		lines.push(
+			`const wideCommand = defineCommand("wide-command", (command) => command.use(${wide.join(", ")}).action(async ({ ctx }) => { void await ctx["wide-59"]; }));`,
+			`const wideExtension = defineExtension("type-perf-wide-extension").provide(${wideInstances});`,
+			'export const wideApp = new Crust("type-perf-wide").extend(wideExtension).action(async ({ ctx }) => { void await ctx["wide-59"]; });',
+			"",
+		);
+	}
+
+	if (wideExtensions) {
+		const extensions = Array.from({ length: 60 }, (_, index) => `wideExtension${index}`);
+		for (const [index, name] of extensions.entries()) {
+			lines.push(
+				`const ${name} = defineExtension("type-perf-wide-extension-${index}").globalFlags(${flag(`wide-extension-${index}`, 'type: "boolean"')}).provide(${valueContext(`wide-extension-${index}`, index)}()).add(defineCommand("wide-extension-command-${index}", (command) => command));`,
+			);
+		}
+		lines.push(
+			`export const wideExtensionsApp = new Crust("type-perf-wide-extensions").extend(${extensions.join(", ")}).action(async ({ ctx, flags }) => { void flags["wide-extension-59"]; void await ctx["wide-extension-59"]; });`,
+			"",
+		);
+	}
+
 	for (let index = 0; index < size; index++) {
 		const contextIndex = index % contextCount;
 		lines.push(
 			`const command${index} = defineCommand("command-${index}", { aliases: ["cmd-${index}", "c-${index}"] }, (command) =>`,
 			"\tcommand",
 			`\t\t.use(context${contextIndex})`,
-			`\t\t.flags({ name: "command-${index}-verbose", type: "boolean", short: "v", aliases: ["verbose-${index}"] })`,
-			`\t\t.flags({ name: "command-${index}-output", type: "string", short: "o", aliases: ["output-${index}"] })`,
-			`\t\t.flags({ name: "command-${index}-force", type: "boolean", short: "f", aliases: ["force-${index}"] })`,
+			`\t\t.flags(${flag(`command-${index}-verbose`, `type: "boolean", short: "v", aliases: ["verbose-${index}"]`)})`,
+			`\t\t.flags(${flag(`command-${index}-output`, `type: "string", short: "o", aliases: ["output-${index}"]`)})`,
+			`\t\t.flags(${flag(`command-${index}-force`, `type: "boolean", short: "f", aliases: ["force-${index}"]`)})`,
 			`\t\t.args({ name: "source-${index}", type: "string", required: true })`,
 			`\t\t.args({ name: "destination-${index}", type: "string" })`,
 		);
 		if (index % 10 === 0) {
 			lines.push(
 				`\t\t.add(defineCommand("nested-${index}", { aliases: ["n-${index}"] }, (nested) =>`,
-				`\t\t\tnested.use(context${contextIndex}).flags({ name: "nested-${index}-mode", type: "string", short: "m", aliases: ["mode-${index}"] }).action(async ({ flags, ctx }) => { void flags["nested-${index}-mode"]; void await ctx["context-${contextIndex}"]; }),`,
+				`\t\t\tnested.use(context${contextIndex}).flags(${flag(`nested-${index}-mode`, `type: "string", short: "m", aliases: ["mode-${index}"]`)}).action(async ({ flags, ctx }) => { void flags["nested-${index}-mode"]; void await ctx["context-${contextIndex}"]; }),`,
 				"\t\t))",
 			);
 		}
@@ -112,44 +223,46 @@ export function generateConsumerSource(size: number, fixtureApi: FixtureApi = "f
 		);
 	}
 
-	const extensionCommand =
-		'defineCommand("extension-command", { aliases: ["ext"] }, (command) => command.flags({ name: "extension-mode", type: "string" }).action(() => ({ source: "extension" as const })))';
+	const extensionCommand = `defineCommand("extension-command", { aliases: ["ext"] }, (command) => command.flags(${flag("extension-mode", 'type: "string"')}).action(() => ({ source: "extension" as const })))`;
 	lines.push(
-		'const extension = defineExtension(defineExtensionId("type-perf-extension"))',
-		'\t.flags({ name: "extension-trace", type: "boolean" })',
+		'const extension = defineExtension("type-perf-extension")',
+		`\t.flags(${flag("extension-trace", 'type: "boolean"')})`,
 		`\t.add(${extensionCommand});`,
-	);
-	lines.push(
 		"",
 		'export const app = new Crust("type-perf-consumer", { description: "Synthetic type-performance fixture" })',
-		'\t.flags({ name: "root-verbose", type: "boolean", short: "v", aliases: ["verbose"] })',
-		'\t.flags({ name: "root-config", type: "string", short: "c", aliases: ["config"] })',
+		`\t.flags(${flag("root-verbose", 'type: "boolean", short: "v", aliases: ["verbose"]')})`,
+		`\t.flags(${flag("root-config", 'type: "string", short: "c", aliases: ["config"]')})`,
 		`\t.provide(${Array.from({ length: contextCount }, (_, index) => `context${index}()`).join(", ")})`,
 		"\t.extend(extension)",
 	);
-	for (let index = 0; index < size; index++) lines.push(`\t.add(command${index})`);
+	if (wideContexts) {
+		lines.push(`\t.provide(${wideInstances})`, "\t.add(wideCommand)");
+	}
+	const commands = Array.from({ length: size }, (_, index) => `command${index}`);
+	if (wideAdd) {
+		lines.push(`\t.add(${commands.join(", ")})`);
+	} else {
+		for (const command of commands) {
+			lines.push(`\t.add(${command})`);
+		}
+	}
 	lines.push("\t.action(() => {});", "");
+	for (let call = 0; call < 5; call++) {
+		const index = Math.floor((call * size) / 5);
+		lines.push(
+			`void ${methods ? "app.run(" : "run(app, "}["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
+		);
+	}
+	lines.push(`void ${methods ? "app.at(" : "at(app, "}["cmd-0", "n-0"]);`, "");
 	return lines.join("\n");
 }
 
-export function generateConsumerFixture(
-	outputDir: string,
-	rootDir: string,
-	size: number,
-	fixtureApi: FixtureApi = "fluent",
-): void {
-	const fixtureDir = resolve(outputDir);
-	const root = resolve(rootDir);
+function prepareConsumer(fixtureDir: string, root: string): void {
 	mkdirSync(join(fixtureDir, "node_modules/@crustjs"), { recursive: true });
 	// core's declarations import @crustjs/utils/*; without it they degrade to `any`.
-	for (const name of ["core", "utils"]) {
-		symlinkSync(
-			join(root, "packages", name),
-			join(fixtureDir, `node_modules/@crustjs/${name}`),
-			"dir",
-		);
-	}
-	writeFileSync(join(fixtureDir, "consumer.ts"), generateConsumerSource(size, fixtureApi));
+	const framework = existsSync(join(root, "packages/crustjs/package.json")) ? "crustjs" : "core";
+	symlinkSync(join(root, "packages", framework), join(fixtureDir, "node_modules/crustjs"), "dir");
+	symlinkSync(join(root, "packages/utils"), join(fixtureDir, "node_modules/@crustjs/utils"), "dir");
 	writeFileSync(
 		join(fixtureDir, "tsconfig.json"),
 		`${JSON.stringify(
@@ -171,7 +284,7 @@ export function generateConsumerFixture(
 	);
 }
 
-function run(command: string[], cwd: string): string {
+function run(command: Array<string>, cwd: string): string {
 	const result = Bun.spawnSync(command, {
 		cwd,
 		stdout: "pipe",
@@ -185,79 +298,85 @@ function run(command: string[], cwd: string): string {
 	return result.stdout.toString().trim();
 }
 
-function parseTypePerfReport(content: string): TypePerfReport {
-	// SAFETY: self-produced by measure()
-	return JSON.parse(content) as TypePerfReport;
-}
-
-function measure(outputPath: string, rootDir = "."): void {
+/** The fixtures' cost against the built core of the checkout at `rootDir`. */
+function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	const root = resolve(rootDir);
-	// Probe the built target API before compilation, never retry a failed fixture.
-	const fixtureApi = run(
-		[
-			process.execPath,
-			"--eval",
-			`import { defineContext } from ${JSON.stringify(join(root, "packages/core/dist/index.js"))};
-let api = "context-config";
-// The config-era defineContext(name) throws reading its missing config.
-try { if (typeof defineContext("type-perf-probe").setup === "function") api = "fluent"; } catch {}
-console.log(api);`,
-		],
-		root,
-	);
-	if (fixtureApi !== "fluent" && fixtureApi !== "context-config") {
-		throw new Error(`Unexpected fixture API: ${fixtureApi}`);
-	}
 	// Both trees use the harness's compiler, even when their lockfiles differ.
 	const tsc = resolve(import.meta.dir, "../node_modules/.bin/tsc");
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
-	const instantiations: TypePerfReport["instantiations"] = { 10: 0, 100: 0, 200: 0 };
+	const instantiations: TypePerfReport["instantiations"] = {};
+	const checkSeconds: TypePerfReport["checkSeconds"] = {};
+	let invocation: Invocation = "functions";
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
-		for (const size of scalingSizes) {
-			const fixtureDir = join(fixtureRoot, String(size));
-			generateConsumerFixture(fixtureDir, root, size, fixtureApi);
-			const diagnostics = run(
-				[
-					tsc,
-					"--noEmit",
-					"--incremental",
-					"false",
-					"--checkers",
-					"1",
-					"--extendedDiagnostics",
-					"-p",
-					fixtureDir,
-				],
-				root,
+		prepareConsumer(fixtureRoot, root);
+		const consumer = join(fixtureRoot, "consumer.ts");
+		// Probe declarations with the same compiler and module resolution as the measured app.
+		const supports = (source: string) => {
+			writeFileSync(consumer, source);
+			return (
+				Bun.spawnSync([tsc, "-p", fixtureRoot], { cwd: root, stdout: "pipe", stderr: "pipe" })
+					.exitCode === 0
 			);
-			// Failure on either tree invalidates the comparison, including API incompatibility.
-			instantiations[size] = parseExtendedDiagnostics(diagnostics);
+		};
+		if (
+			allowCompileErrors &&
+			!supports('import { at, run } from "crustjs"; void at; void run;') &&
+			supports(
+				'import { Crust } from "crustjs"; const app = new Crust("probe"); void app.at; void app.run;',
+			)
+		) {
+			invocation = "methods";
+		}
+		for (const { name, size, wideAdd, wideContexts, wideExtensions } of fixtures) {
+			writeFileSync(
+				consumer,
+				generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, invocation),
+			);
+			let diagnostics: string;
+			try {
+				diagnostics = run(
+					[
+						tsc,
+						"--noEmit",
+						"--incremental",
+						"false",
+						"--checkers",
+						"1",
+						"--extendedDiagnostics",
+						"-p",
+						fixtureRoot,
+					],
+					root,
+				);
+			} catch (error) {
+				// A failing PR merge invalidates the comparison; an older base may predate a fixed limit.
+				const code = allowCompileErrors ? String(error).match(/error (TS\d+):/)?.[1] : undefined;
+				if (code === undefined) {
+					throw error;
+				}
+				instantiations[name] = { error: code };
+				continue;
+			}
+			instantiations[name] = parseExtendedDiagnostics(diagnostics);
+			checkSeconds[name] = parseCheckSeconds(diagnostics);
 		}
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	const report: TypePerfReport = { typescriptVersion: version, fixtureApi, instantiations };
-	mkdirSync(dirname(resolve(outputPath)), { recursive: true });
-	writeFileSync(resolve(outputPath), `${JSON.stringify(report, null, 2)}\n`);
+	return { typescriptVersion: version, invocation, instantiations, checkSeconds };
 }
 
 if (import.meta.main) {
-	const [mode, ...args] = process.argv.slice(2);
+	const [mode, base, head, ...rest] = process.argv.slice(2);
 	try {
-		if (mode === "measure" && args[0]) {
-			measure(args[0], args[1]);
-		} else if (mode === "compare" && args.length === 2) {
-			const reports = args.map((path) => parseTypePerfReport(readFileSync(path, "utf8")));
-			const base = reports[0];
-			const head = reports[1];
-			if (!base || !head) throw new Error("compare requires base and head reports");
-			console.log(formatComparison(base, head));
-		} else {
+		if (mode !== "compare" || base === undefined || head === undefined || rest.length > 0) {
 			throw new Error(
-				"usage: bun scripts/type-perf-report.ts measure <output.json> [rootDir] | compare <base.json> <head.json>",
+				"usage: bun scripts/type-perf-report.ts compare <base checkout> <head checkout>",
 			);
 		}
+		// A base that cannot compile a newer fixture is reported; the head must compile them all.
+		console.log(JSON.stringify(comparisonArea(measure(base, true), measure(head, false)), null, 2));
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exit(1);

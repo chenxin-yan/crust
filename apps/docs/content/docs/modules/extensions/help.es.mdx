@@ -1,0 +1,100 @@
+---
+title: Ayuda
+description: Añade una salida de ayuda a todos los comandos.
+---
+
+## Uso [#usage]
+
+Usa `help()` para `--help` y `-h`. Para añadir `help [command...]`, importa `helpCommand` desde `crustjs/extensions` y pasa `help({ command: helpCommand })`. Así, `my-cli help db migrate` imprime lo mismo que `my-cli db migrate --help`.
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/help.ts
+</include>
+
+```sh
+$ my-cli --help
+my-cli - My CLI
+
+Usage:
+  my-cli [options]
+
+Core commands:
+  deploy     Deploy the app
+
+Additional commands:
+  doctor     Check the setup
+  help       Show help for a command
+
+Global options:
+  -h, --help                   Show help
+
+$ my-cli help deploy
+my-cli deploy - Deploy the app
+
+Usage:
+  my-cli deploy [options]
+
+Examples:
+  my-cli deploy --memory 512M
+
+Options:
+  --memory <bytes>             Memory limit
+
+Global options:
+  -h, --help                   Show help
+```
+
+Ambas variantes añaden el flag global `--help` y `-h`, y muestran la ayuda cuando el comando seleccionado no tiene una Command Action, siempre que se superen las comprobaciones de entrada: `my-cli --level bogus` sigue siendo un error de uso. Un grupo sin nada escrito después de su nombre se salta esas comprobaciones, así que `my-cli` por sí solo muestra la ayuda aunque falte un flag obligatorio. `-h` siempre significa ayuda; una app no puede asignárselo a otro flag.
+
+## Opciones [#options]
+
+| Opción             | Tipo      | Valor predeterminado | Descripción                                                                                                           |
+| ------------------ | --------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `onUnknownCommand` | `boolean` | `false`              | Ante un comando desconocido, muestra el error, una línea en blanco y la ayuda del comando al que se pasó esa palabra. |
+
+Con `onUnknownCommand`, las tres salidas van a stderr, con el estilo propio de stderr, y el código de salida sigue siendo `2`:
+
+```sh
+$ my-cli db migrat
+Error: Unknown command "migrat". Did you mean "migrate"?
+
+my-cli db - Manage the database
+...
+```
+
+La sugerencia la proporciona [`didYouMean()`](/es/docs/modules/extensions/did-you-mean), si está instalado. Con [`--json`](/es/docs/modules/extensions/json), se imprime en su lugar el error en formato JSON.
+
+`help()` deja el comando `help` fuera del bundle: en una app sin subcomandos, ocuparía el lugar del primer argumento del comando raíz. Si después de `help` se indica un comando desconocido, se produce el error habitual `Unknown command`. El comando también devuelve el texto que imprime, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe en la propiedad `result` del resultado y [`--json`](/es/docs/modules/extensions/json) lo imprime como una única cadena JSON. A diferencia de `--help`, el comando `help` ejecuta los [hooks `preRun`](/es/docs/guide/extensions#hooks).
+
+## Comportamiento [#behavior]
+
+- `--help` es un [handler](/es/docs/guide/extensions#write-your-own) ansioso: tiene prioridad sobre cualquier handler de flag no ansioso, como en `deploy --preview --help`. Entre `--help` y `--version`, gana el flag que aparezca primero.
+- La ayuda tiene prioridad sobre un flag mal escrito: cuando la línea de comandos no se puede analizar e incluye `-h` o `--help` como flag, también dentro de un grupo de flags cortos declarados como `-vh` (no después de `--` ni como argumento de paso), se imprime la ayuda del comando enrutado en lugar del error, y el código de salida sigue siendo `2`. `my-cli deploy --memry 1 --help` imprime la ayuda de `deploy`; un comando desconocido sigue siendo un error. Con [`--json`](/es/docs/modules/extensions/json), se imprime en su lugar el error en JSON.
+- La alternativa sin acción solo se ejecuta cuando ningún handler de flag ha tomado el control, así que `my-cli --version` sigue imprimiendo la versión en una raíz sin acción.
+- Orden: la línea de uso, los `examples` del comando, sus propios alias y, después, comandos, argumentos y opciones. Los subcomandos se enumeran con sus alias, a partir de los metadatos de `defineCommand()`, sin ejecutar sus recetas: un comando cuya receta lanza una excepción sigue apareciendo. Los comandos ocultos siguen siendo enrutables, pero no se enumeran.
+- Los comandos y flags registrados en un bloque [`.group()`](/es/docs/guide/commands#group-commands-and-flags-in-help) se enumeran bajo su título, en el orden del código. Los comandos sin grupo aparecen a continuación bajo &quot;Additional commands&quot; (&quot;Commands&quot; cuando no hay grupos). Primero van los flags propios del comando sin grupo bajo &quot;Opciones&quot;, luego los grupos de flags y después &quot;Global opciones&quot;: los flags que el comando no declara por sí mismo, como los de un Context o un flag global de una Extension como `--help`. Un flag de Extension exclusivo de la raíz, como `--version`, aparece bajo las &quot;Opciones&quot; de la raíz.
+- Un flag que recibe un valor muestra su `valueName` (o, si no lo tiene, su tipo) después de sus variantes de escritura, como `--memory <bytes>` o `-p, --port <number>`; los flags booleanos y de conteo no muestran ninguno. Un flag que puede repetirse (`multiple` o `type: "count"`) termina en `...`. Las opciones posibles, los valores predeterminados y las variables de entorno aparecen después de la descripción, incluidos los que define un [schema](/es/docs/guide/values-and-validation); un argumento obligatorio aparece como `<name>` en la línea de uso y un flag obligatorio termina en `[required]`, incluido aquel cuyo schema rechaza un valor ausente.
+- Cuando la salida indica un ancho, las descripciones se ajustan a él y pasan debajo de las etiquetas si quedan menos de 16 columnas a su lado.
+- La ayuda sigue las reglas de color de [`@crustjs/style`](/es/docs/modules/style#color-control) para su stream de salida, incluido el estilo en descripciones, ejemplos y cuerpos de sección.
+
+## Consumidor de sección [#section-consumer]
+
+```ts
+const documentedApp = new Crust("my-cli", {
+  sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
+});
+```
+
+Añade `help` a la lista `only` o `except` de una sección para incluirla en la salida de la ayuda o excluirla de ella. Consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers).
+
+## `renderHelp` [#renderhelp]
+
+```ts
+import { snapshot } from "crustjs";
+import { renderHelp } from "crustjs/extensions";
+
+const text = await renderHelp(await snapshot(app));
+// => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
+```
+
+`renderHelp(command, path?, options?)` renderiza un Command Snapshot sin ejecutar la app y se resuelve con el texto de ayuda. `path` es la ruta del comando que se muestra en la salida y su valor predeterminado es `[meta.name]`. `options.output` es el stream en el que se escribe el texto, como `process.stderr`: su `isTTY` determina si el texto va a una terminal, en lugar del de `process.stdout`, y solo cuenta `true`. Las descripciones se ajustan a `options.columns`; si no se indica, a las `columns` del stream, y si tampoco existen, no se ajustan. Las [variables de entorno de color](/es/docs/modules/style#color-control) siguen aplicándose.

@@ -24,16 +24,18 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		// Exact hover types a reader should learn, keyed by snippet then hovered token. Not every
 		// selection is listed; count parity below keeps the rest honest.
 		const EXPECTED_HOVERS = {
-			"examples/landing/greet.ts": { args: "args: Simplify<{ name: string; }>", flags: "flags: { help: boolean | undefined; shout: boolean | undefined; }" },
+			"examples/landing/greet.ts": { args: "args: { name: string; }", flags: "flags: { help: boolean | undefined; llms: boolean | undefined; shout: boolean | undefined; }" },
 			"examples/landing/inputs.ts": { to: "to: string" },
+			"../../examples/landing/size.ts": { file: "file: string" },
 			"../../../examples/guide/arguments-defaults.ts": { format: "const format: string", label: "const label: string | undefined" },
 			"../../../examples/guide/arguments-variadic.ts": { files: "const files: string[]" },
 			"../../../examples/guide/arguments-choices.ts": { runtime: 'const runtime: "bun" | "node" | undefined' },
-			"../../../examples/guide/flags-values.ts": { flags: 'flags: { runtime: "bun" | "node"; tag: string | undefined; target: string[] | undefined; }' },
-			"../../../examples/guide/testing.ts#run": { outcome: "const outcome: RunOutcome<number>", result: "result: number" },
+			"../../../examples/guide/flags-values.ts": { flags: 'flags: { target: string[] | undefined; runtime: "bun" | "node"; tag: string | undefined; }' },
+			"../../../examples/guide/testing.ts#run": { outcome: "const outcome: RunOutcome<number, undefined>", result: "result: number" },
 			"../../../examples/guide/contexts-dependencies.ts": { config: "config: Promise<{ region: string; }>" },
 			"../../../examples/guide/extensions-consumer.ts": { sections: "sections: readonly CommandSection[]" },
 			"../../../examples/modules/env.ts#quick-example": { DATABASE_URL: "const DATABASE_URL: URL" },
+			"../../../examples/modules/config.ts#quick-example": { where: 'const where: "eu" | "us"' },
 			"../../../examples/modules/effect-env.ts#env-example": { PORT: "const PORT: number" },
 		};
 
@@ -77,13 +79,14 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		}
 
 		// Landing: the same transformers and trimming as vite/landing-twoslash.ts.
-		const landing = [transformerNotationHighlight(), ...twoslashHovers(false)];
+		const landing = [transformerNotationHighlight(), ...twoslashHovers(false, false)];
 		for (const { file, lang } of Object.values(SNIPPET_SOURCES)) {
 			const source = readFileSync(file, "utf8").trimEnd();
 			const hast = highlighter.codeToHast(source, {
 				lang, themes: CODE_THEMES, defaultColor: false, transformers: landing,
 			});
 			checkRendered(file, source, "", hast);
+			assert.ok(!walk(hast).some(node => /twoslash-popup-docs/.test(node.properties?.class ?? "")), file + ": JSDoc in hover");
 		}
 
 		// Expand each <include> with Fumadocs' own remark-include, so regions and dedent match the page.
@@ -91,8 +94,10 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		let plain = 0;
 		let annotated = 0;
 		const pages = [
+			"content/docs/index.mdx",
 			...readdirSync("content/docs/guide").filter(file => file.endsWith(".mdx")).map(file => "content/docs/guide/" + file),
 			"content/docs/modules/env.mdx",
+			"content/docs/modules/config.mdx",
 			"content/docs/modules/effect.mdx",
 		];
 		for (const page of pages) {

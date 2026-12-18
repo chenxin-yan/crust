@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,64 +8,23 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
+import type { ReportArea } from "./perf-report.ts";
 
 const testRoot = join(tmpdir(), `package-size-report-${process.pid}`);
-const fixtureRoot = join(testRoot, "fixture");
-const fakeBin = join(testRoot, "bin");
-const installArgs = join(testRoot, "install-args.json");
 const reportScript = join(import.meta.dirname, "package-size-report.mjs");
 
-// Fake npm: `pack` reports the optional `x-unpacked` field of the cwd package
-// (2 when absent) so tests can assert dependency accounting. `install` lays
-// out the manifests in FAKE_NPM_TREE (relative path -> manifest) when set, so
-// a test can shape a nested/hoisted node_modules tree.
-const fakeNpm = `#!/usr/bin/env bun
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const args = process.argv.slice(2);
-if (args[0] === "pack") {
-	if (process.env.FAKE_NPM_ERROR) {
-		console.log(JSON.stringify({ error: { code: process.env.FAKE_NPM_ERROR } }));
-		process.exit(1);
-	}
-	const spec = args.slice(1).find((arg) => !arg.startsWith("--"));
-	const unpackedSize = spec ? 2 : (JSON.parse(readFileSync("package.json", "utf8"))["x-unpacked"] ?? 2);
-	console.log(JSON.stringify([{ version: "1.0.0", size: 1, unpackedSize }]));
-} else if (args[0] === "install") {
-	writeFileSync(process.env.NPM_ARGS_FILE, JSON.stringify(args));
-	const { dependencies } = JSON.parse(readFileSync("package.json", "utf8"));
-	// These fixtures represent releases with incompatible peer requirements.
-	if (Object.keys(dependencies).length > 1) {
-		console.error("ERESOLVE: conflicting peer dependencies");
-		process.exit(1);
-	}
-	const [[name, version]] = Object.entries(dependencies);
-	if (version !== "1.0.0") {
-		console.error("Expected the version measured by npm pack");
-		process.exit(1);
-	}
-	const tree = process.env.FAKE_NPM_TREE
-		? JSON.parse(process.env.FAKE_NPM_TREE)
-		: { [join("node_modules", name, "package.json")]: { name, version, exports: {} } };
-	for (const [path, manifest] of Object.entries(tree)) {
-		mkdirSync(join(process.cwd(), path, ".."), { recursive: true });
-		writeFileSync(join(process.cwd(), path), JSON.stringify(manifest));
-	}
-}
-`;
-
-// The package.json fields the report reads, plus the fake npm's `x-unpacked`.
-type Manifest = {
-	name: string;
-	exports?: Record<string, { import: string }>;
-	dependencies?: Record<string, string>;
-	peerDependencies?: Record<string, string>;
-	"x-unpacked"?: number;
-};
-
-function writePackage(root: string, dir: string, manifest: Manifest) {
+function writePackage(
+	root: string,
+	dir: string,
+	manifest: {
+		name: string;
+		exports?: Record<string, { bun?: string; import: string }>;
+		bin?: string;
+		peerDependencies?: Record<string, string>;
+	},
+) {
 	const pkgDir = join(root, "packages", dir);
-	mkdirSync(pkgDir, { recursive: true });
+	mkdirSync(join(pkgDir, "dist"), { recursive: true });
 	writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ exports: {}, ...manifest }));
 	return pkgDir;
 }
@@ -78,11 +37,11 @@ function writeFakeCore(root: string, pad: number) {
 		exports: { ".": { import: "./dist/index.js" }, "./tooling": { import: "./dist/tooling.js" } },
 	});
 	const padding = JSON.stringify(Array.from({ length: pad }, (_, i) => i * 7919));
-	mkdirSync(join(pkgDir, "dist"));
 	writeFileSync(
 		join(pkgDir, "dist", "index.js"),
-		`export class Crust { flags() { return this; } action() { return this; } async execute() {} }
+		`export class Crust { flags() { return this; } provide() { return this; } action() { return this; } async execute() {} }
 export const defineFlag = (name, spec) => ({ name, ...spec });
+export const defineContext = () => ({ setup: (setup) => setup });
 export class CrustError extends Error { hint = ${padding}; }
 `,
 	);
@@ -92,147 +51,163 @@ export class CrustError extends Error { hint = ${padding}; }
 	);
 }
 
-beforeEach(() => {
-	rmSync(testRoot, { recursive: true, force: true });
-	mkdirSync(fakeBin, { recursive: true });
-	writePackage(fixtureRoot, "fixture", { name: "@fixture/package" });
-	const npm = join(fakeBin, "npm");
-	writeFileSync(npm, fakeNpm);
-	chmodSync(npm, 0o755);
-});
+// Give each export the same implementation on both sides of a move.
+function writeLibrary(root: string, name: string, entries: Record<string, string>) {
+	const pkgDir = writePackage(root, name.replace("@crustjs/", ""), {
+		name,
+		...(name === "@crustjs/extensions" && { peerDependencies: { "@crustjs/core": "*" } }),
+		...((name === "@crustjs/crust" || name === "@crustjs/cli") && { bin: "./cli.js" }),
+		exports: Object.fromEntries(
+			Object.keys(entries).map((path, i) => [path, { import: `./dist/${i}.js` }]),
+		),
+	});
+	Object.values(entries).forEach((symbols, i) => {
+		const source = symbols
+			.split(" ")
+			.map((symbol) => `export const ${symbol} = () => "${symbol}";`);
+		writeFileSync(join(pkgDir, "dist", `${i}.js`), source.join("\n"));
+	});
+}
+
+async function compare(base: string, head: string): Promise<ReportArea> {
+	const result = await runBoundedProcess("bun", [reportScript, "compare", base, head], {
+		timeout: 8000,
+	});
+	expect(result.stderr).toBe("");
+	expect(result.exitCode).toBe(0);
+	const area: ReportArea = JSON.parse(result.stdout);
+	return area;
+}
+
+beforeEach(() => rmSync(testRoot, { recursive: true, force: true }));
 
 afterEach(reapBoundedProcesses);
 
 afterAll(() => rmSync(testRoot, { recursive: true, force: true }));
 
-function run(cmd: string[], errorCode?: string, tree?: Record<string, Manifest>) {
-	return runBoundedProcess("bun", [reportScript, ...cmd], {
-		env: {
-			...process.env,
-			PATH: `${fakeBin}:${process.env.PATH}`,
-			NPM_ARGS_FILE: installArgs,
-			...(errorCode ? { FAKE_NPM_ERROR: errorCode } : {}),
-			...(tree ? { FAKE_NPM_TREE: JSON.stringify(tree) } : {}),
-		},
-		timeout: 4_000,
-	});
-}
-
-async function runJson(cmd: string[]) {
-	const result = await run(cmd);
-	expect(result.stderr).toBe("");
-	expect(result.exitCode).toBe(0);
-	return JSON.parse(result.stdout);
-}
-
-describe("sizes", () => {
-	it("counts the workspace dependency graph once and excludes peers", async () => {
-		writePackage(fixtureRoot, "a", {
-			name: "@fixture/a",
-			"x-unpacked": 100,
-			dependencies: { "@fixture/b": "workspace:^", "@fixture/d": "workspace:*" },
-			peerDependencies: { "@fixture/c": "workspace:*" },
-		});
-		writePackage(fixtureRoot, "b", {
-			name: "@fixture/b",
-			"x-unpacked": 10,
-			dependencies: { "@fixture/d": "workspace:^" },
-		});
-		writePackage(fixtureRoot, "c", { name: "@fixture/c", "x-unpacked": 1000 });
-		writePackage(fixtureRoot, "d", { name: "@fixture/d", "x-unpacked": 1 });
-
-		const sizes = await runJson(["sizes", fixtureRoot]);
-		expect(sizes["@fixture/a"]).toEqual({
-			entries: {},
-			consumers: {},
-			tarball: 1,
-			unpacked: 100,
-			footprint: 111,
-		});
-		expect(sizes["@fixture/b"].footprint).toBe(11);
-		expect(sizes["@fixture/c"].footprint).toBe(1000);
-	});
-
-	it("bundles consumer fixtures against the given root's artifacts", async () => {
-		const otherRoot = join(testRoot, "other");
-		writeFakeCore(fixtureRoot, 1);
-		writeFakeCore(otherRoot, 2000);
-
-		const sizes = await runJson(["sizes", fixtureRoot]);
-		const small = sizes["@crustjs/core"].consumers;
-		const large = (await runJson(["sizes", otherRoot]))["@crustjs/core"].consumers;
-		expect(Object.keys(small).sort()).toEqual(["cli", "error-only", "tooling-docs"]);
-		for (const fixture of ["error-only", "tooling-docs"]) {
-			expect(small[fixture]).toBeGreaterThan(0);
-			expect(large[fixture]).toBeGreaterThan(small[fixture] + 1000);
-		}
-		expect(sizes["@fixture/package"].consumers).toEqual({});
-	});
-});
-
-describe("sizes-published", () => {
-	it("only treats npm E404 responses as unpublished", async () => {
-		const notFound = await run(["sizes-published", fixtureRoot], "E404");
-		expect(notFound.exitCode).toBe(0);
-		expect(JSON.parse(notFound.stdout)).toEqual({});
-		expect((await run(["sizes-published", fixtureRoot], "E503")).exitCode).not.toBe(0);
-	});
-
-	it("disables lifecycle scripts when installing published packages", async () => {
-		expect((await run(["sizes-published", fixtureRoot])).exitCode).toBe(0);
-		expect(JSON.parse(readFileSync(installArgs, "utf8"))).toContain("--ignore-scripts");
-	});
-
-	it("counts a nested and a hoisted copy of one dependency as separate installed bytes", async () => {
-		const manifest = (name: string, unpacked: number, dependencies?: Record<string, string>) => ({
-			name,
-			exports: {},
-			"x-unpacked": unpacked,
-			...(dependencies ? { dependencies } : {}),
-		});
-		// package -> b, d@1 (hoisted); b -> d@2 (nested under b). All four are installed.
-		const result = await run(["sizes-published", fixtureRoot], undefined, {
-			"node_modules/@fixture/package/package.json": manifest("@fixture/package", 100, {
-				"@fixture/b": "^1.0.0",
-				"@fixture/d": "^1.0.0",
-			}),
-			"node_modules/@fixture/b/package.json": manifest("@fixture/b", 10, {
-				"@fixture/d": "^2.0.0",
-			}),
-			"node_modules/@fixture/b/node_modules/@fixture/d/package.json": manifest("@fixture/d", 2),
-			"node_modules/@fixture/d/package.json": manifest("@fixture/d", 1),
-		});
-		expect(result.stderr).toBe("");
-		expect(JSON.parse(result.stdout)["@fixture/package"].footprint).toBe(113);
-	});
-});
-
 describe("compare", () => {
-	it("reports consumer bundles and runtime footprint next to the old rows", async () => {
-		// base.json from a ref predating consumers/footprint still compares.
-		const base = join(testRoot, "base.json");
-		const head = join(testRoot, "head.json");
-		writeFileSync(
-			base,
-			JSON.stringify({ "@x/core": { entries: { ".": 1024 }, tarball: 1, unpacked: 2048 } }),
+	it("matches migrated entries and consumers, including the split harness and layout imports", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		const framework = {
+			".": "Crust CrustError defineFlag defineContext execute",
+			"./tooling": "buildCommandDocumentation",
+			"./completion": "completion",
+			"./config": "defineConfig",
+			"./env": "defineEnv",
+			"./extensions": "help version telemetry",
+			"./extensions/prompts": "prompts",
+			"./man": "man",
+			"./openapi": "defineApi",
+			"./skills": "skills writeSkills",
+			"./testing": "captureExecute",
+			"./testing/interactive": "runInteractive",
+		};
+		const harness = "createPromptIO encodeKey renderPrompt";
+		const cli = { ".": "build", "./metadata": "NODE_BINARY_BACKEND" };
+		writeLibrary(base, "@crustjs/core", {
+			".": framework["."],
+			"./tooling": framework["./tooling"],
+		});
+		for (const name of ["completion", "config", "env", "man", "openapi", "skills"] as const) {
+			writeLibrary(base, `@crustjs/${name}`, { ".": framework[`./${name}`] });
+		}
+		writeLibrary(base, "@crustjs/extensions", {
+			".": framework["./extensions"],
+			"./prompts": framework["./extensions/prompts"],
+		});
+		writeLibrary(base, "@crustjs/testing", {
+			".": "captureExecute",
+			"./interactive": `runInteractive ${harness}`,
+		});
+		writeLibrary(base, "@crustjs/crust", cli);
+		writeLibrary(base, "@crustjs/style", { ".": "stringWidth" });
+		writeLibrary(head, "crustjs", framework);
+		writeLibrary(head, "@crustjs/cli", cli);
+		writeLibrary(head, "@crustjs/style", { ".": "style" });
+		writeLibrary(head, "@crustjs/format", { ".": "stringWidth" });
+		writeLibrary(head, "@crustjs/prompts", { "./testing": harness });
+
+		const { rows } = await compare(base, head);
+		const consumers = rows.filter(({ name }) => name.endsWith(" fixture"));
+		for (const name of [
+			...Object.keys(framework).map((path) => `crustjs${path.slice(1)}`),
+			"@crustjs/cli",
+			"@crustjs/cli/metadata",
+			"@crustjs/format",
+			"@crustjs/prompts/testing",
+		]) {
+			const entry = rows.find((row) => row.name === `\`${name}\``);
+			expect(entry?.pr, name).toBeTypeOf("number");
+			const split = name === "@crustjs/format" || name === "@crustjs/prompts/testing";
+			expect(entry?.base !== undefined, name).toBe(!split);
+			expect(
+				consumers.some((row) => row.name.startsWith(`\`${name}\` `)),
+				name,
+			).toBe(true);
+		}
+		expect(consumers.map((row) => row.name)).toEqual(
+			expect.arrayContaining([
+				"`crustjs/testing` capture with app fixture",
+				"`crustjs/testing/interactive` run-interactive with app fixture",
+				"`crustjs/skills` writeSkills with app fixture",
+			]),
 		);
-		writeFileSync(
-			head,
-			JSON.stringify({
-				"@x/core": {
-					entries: { ".": 1024 },
-					consumers: { cli: 512 },
-					tarball: 1,
-					unpacked: 2048,
-					footprint: 4096,
-				},
+		for (const row of consumers) {
+			expect(row.base, row.name).toBe(row.pr);
+		}
+		expect(rows.every((row) => row.pr !== undefined)).toBe(true);
+	});
+
+	it("follows the prompt harness even when it moves before the framework", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		const harness = "createPromptIO encodeKey renderPrompt";
+		writeFakeCore(base, 1);
+		writeFakeCore(head, 1);
+		writeLibrary(base, "@crustjs/testing", { "./interactive": `runInteractive ${harness}` });
+		writeLibrary(head, "@crustjs/testing", { "./interactive": "runInteractive" });
+		writeLibrary(head, "@crustjs/prompts", { "./testing": harness });
+
+		const { rows } = await compare(base, head);
+		const sized = expect.any(Number);
+		expect(rows).toContainEqual(
+			expect.objectContaining({
+				name: "`@crustjs/prompts/testing` prompt-io fixture",
+				base: sized,
+				pr: sized,
 			}),
 		);
-		const result = await run(["compare", base, head]);
-		expect(result.exitCode).toBe(0);
-		const table = result.stdout;
-		expect(table).toContain("### Consumer bundles (minified + gzip)");
-		expect(table).toContain("| `@x/core` cli | — | 0.50 KB | new |");
-		expect(table).toContain("| `@x/core` | 0.00 KB | 2.00 KB | ±0 | 4.00 KB | new |");
+	});
+
+	it("bundles each checkout's own artifacts and lists every entry point and fixture either has", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		writeFakeCore(base, 1);
+		writeFakeCore(head, 2000);
+		// An entry point the head no longer has.
+		const gone = writePackage(base, "gone", {
+			name: "@fixture/gone",
+			exports: { ".": { bun: "./dist/bun.js", import: "./dist/index.js" } },
+		});
+		// Only the entry a Bun consumer resolves can be bundled.
+		writeFileSync(join(gone, "dist", "bun.js"), "export const gone = 1;\n");
+
+		const area = await compare(base, head);
+		const sized = expect.any(Number);
+		expect(area).toMatchObject({
+			title: "Bundle size",
+			rows: [
+				{ name: "`@crustjs/core`", base: sized, pr: sized },
+				{ name: "`@crustjs/core/tooling`", base: sized, pr: sized },
+				{ name: "`@fixture/gone`", base: sized },
+				{ name: "`@crustjs/core` cli fixture", base: sized, pr: sized },
+				{ name: "`@crustjs/core` context fixture", base: sized, pr: sized },
+				{ name: "`@crustjs/core` error-only fixture", base: sized, pr: sized },
+				{ name: "`@crustjs/core` tooling-docs fixture", base: sized, pr: sized },
+			],
+		});
+		// Six rows have both sizes, the one only the base has does not; the head's padding is
+		// in the head's bundles alone.
+		const paired = area.rows.filter((row) => row.base !== undefined && row.pr !== undefined);
+		expect(paired).toHaveLength(6);
+		expect(paired.filter(({ base: before = 0, pr = 0 }) => pr > before + 1000)).toHaveLength(4);
 	});
 });

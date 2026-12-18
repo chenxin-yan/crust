@@ -1,0 +1,107 @@
+---
+title: "Man"
+---
+
+`crustjs/man` genera páginas de manual mdoc(7) a partir de las definiciones de tus comandos, una por comando, ya sea durante `crust build` mediante la extensión `man()` o desde tu propio script.
+
+## Instalación [#install]
+
+```npm
+npm install crustjs
+```
+
+## `man(options?)` [#manoptions]
+
+```ts
+import { Crust } from "crustjs";
+import { man } from "crustjs/man";
+
+const app = new Crust("my-cli")
+  .extend(man())
+  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+```
+
+```text
+.crust/artifacts/man/my-cli.1
+.crust/artifacts/man/my-cli-remote.1
+.crust/artifacts/man/my-cli-remote-add.1
+```
+
+`man()` solo registra un [hook de compilación](/es/docs/modules/crust#extension-artifacts); no escribe nada en tiempo de ejecución. Durante `crust build`, el hook devuelve una página por cada comando visible, `man/<name>.<section>`, que la compilación escribe, copia en los paquetes preparados, incluye en el campo `man` del paquete raíz y registra como artefactos de `crust:man`.
+
+- Cada página toma su nombre de la ruta completa de su comando unida con `-`, igual que `git-commit(1)` documenta `git commit`: `my-cli remote add` genera `my-cli-remote-add.1`, que se consulta con `man my-cli-remote-add`. La página raíz toma el nombre del comando raíz, que [`crust build` exige que coincida con el comando instalado](/es/docs/modules/crust#commands-and-entries-bin).
+- Los comandos ocultos, y todo lo que cuelga de ellos, no generan página.
+- La compilación falla cuando el nombre de una página no está formado por letras, dígitos, `.`, `_` y `-`, empezando por una letra o un dígito, y nombrando el comando, o cuando dos comandos generan el mismo nombre de página, como `a-b` y `a b`.
+- Pasa `man({ section: 5 })` para cambiar la sección y el nombre del archivo.
+
+<auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
+
+## `writeManPage(options)` [#writemanpageoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { writeManPage } from "crustjs/man";
+
+const root = await snapshot(app);
+await writeManPage({ root, outfile: "man/my-cli.1" });
+// Writes man/my-cli.1
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/write-man-page.ts"
+  name="WriteManPageOptions"
+/>
+
+`writeManPage()` genera una página de un Command Snapshot (la de la raíz, salvo que `path` indique un comando), crea los directorios padre y la escribe en disco. Úsalo en un pipeline personalizado fuera de `crust build`, como un script del paquete:
+
+```json title="package.json"
+{
+  "scripts": { "generate:man": "bun run scripts/generate-man.ts" },
+  "files": ["dist", "man"],
+  "man": ["./man/my-cli.1"]
+}
+```
+
+```sh
+npm run generate:man
+man -l man/my-cli.1
+mandoc -T lint -W warning man/my-cli.1
+```
+
+Aquí, `scripts/generate-man.ts` importa tu app y llama a `writeManPage()` como se muestra arriba; el campo `man` de npm se encarga de instalar la página.
+
+## `renderManPageMdoc(options)` [#rendermanpagemdocoptions]
+
+```ts
+import { snapshot } from "crustjs";
+import { renderManPageMdoc } from "crustjs/man";
+
+const root = await snapshot(app);
+const source = renderManPageMdoc({ root });
+console.log(source.startsWith(".Dd ")); // => true
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/man/mdoc.ts"
+  name="RenderManPageMdocOptions"
+/>
+
+`renderManPageMdoc()` devuelve el texto mdoc de una sola página sin escribir ningún archivo: el de la raíz o, con `path: ["remote", "add"]`, el de ese comando. Recibe una Command Snapshot, no una definición en vivo, y lanza un error si la ruta no corresponde a ningún comando visible.
+
+## Contenido de la página [#page-contents]
+
+Cada página documenta su comando: nombre, sinopsis, descripción (con su aviso de obsolescencia, si lo hay), `SUBCOMMANDS` (hijos visibles directos), `OPTIONS` (sus flags efectivos, incluidos los heredados), `ARGUMENTS`, `EXAMPLES` a partir de los `examples` del comando, y `SEE ALSO`, que nombra la página del padre y la de cada hijo, ordenadas por nombre.
+
+- Los comandos y flags de un [`.group()`](/es/docs/api/crust#grouptitle-block) se enumeran bajo un `.Ss` con su título. Los comandos agrupados van primero y el resto aparece a continuación bajo `.Ss Additional commands`; los flags sin agrupar, incluidos los heredados, van primero, sin subsección.
+- Un flag que recibe un valor muestra su `valueName`, o su tipo, como argumento `Ar`. Un flag que puede repetirse (`multiple`, o `type: "count"`) termina en `...`.
+- Las [secciones de documentación](/es/docs/guide/commands#documentation-sections) del comando aparecen cada una como un `.Sh` propio, antes de `SEE ALSO`, con los títulos en mayúsculas (`Files` se renderiza como `.Sh FILES`). Las secciones con el mismo título se fusionan en la posición de la primera. El cuerpo de una sección `literal` se renderiza como un bloque literal (`.Bd -literal -offset indent`), igual que `EXAMPLES`; una sección fusionada es literal si lo es alguna de sus partes.
+- Las descripciones, las líneas de uso y los cuerpos de las secciones se tratan como texto plano y se escapan automáticamente (barras invertidas y `.` o `'` iniciales) para que la sintaxis roff se muestre literalmente; en el texto de una línea de macro (nombres de comandos y argumentos, títulos de `.group()`, grafías de flags, `valueName`, `date`) también se escapan las barras invertidas y los saltos de línea se sustituyen por espacios.
+- Sin `date`, `.Dd` usa `SOURCE_DATE_EPOCH` en UTC si está definido y, si no, la fecha local actual, en el formato inglés `Month D, YYYY` que espera mdoc.
+
+```ts
+new Crust("my-cli", {
+  sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
+});
+```
+
+Usa `only: [man]` para incluir una sección solo en las páginas de manual, o `except: [man]` para excluirla de ellas (`man.id`, `"crust:man"`, es su equivalente en forma de cadena).

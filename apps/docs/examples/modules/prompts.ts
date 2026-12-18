@@ -1,21 +1,16 @@
-import {
-	confirm,
-	createPrompts,
-	input,
-	multiselect,
-	select,
-	withTerminalIO,
-} from "@crustjs/prompts";
-import { cyan, magenta } from "@crustjs/style";
+import { confirm, input, multiselect, select, withTerminalIO } from "@crustjs/prompts";
+import type { PartialPromptTheme } from "@crustjs/prompts";
 
 //#region builtins
 const name = await input({
 	message: "Project name?",
 	validate(value) {
-		if (!value.trim()) throw new Error("Name is required");
+		if (!value.trim()) {
+			throw new Error("Name is required");
+		}
 	},
 });
-const runtime = await select({ message: "Runtime?", choices: ["bun", "node", "deno"] });
+const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
 const features = await multiselect({
 	message: "Features?",
 	choices: ["lint", "test", "release"],
@@ -26,20 +21,25 @@ console.log({ features, proceed });
 //#endregion
 
 //#region io
-declare const io: PromptIO;
+declare const io: TerminalIO;
 await withTerminalIO(io, () => input({ message: "Name?" }));
 //#endregion
 
 //#region theme
-const prompts = createPrompts({ theme: { prefix: magenta, success: cyan } });
-await prompts.input({ message: "Name?", initial: "Ada" });
+import { bold, createStyle, cyan, magenta } from "@crustjs/style";
+
+const paint = createStyle({ output: process.stderr });
+const theme: PartialPromptTheme = { prefix: paint(magenta), success: paint(bold, cyan) };
+await input({ message: "Name?", theme });
+await confirm({ message: "Continue?", theme });
 //#endregion
 
 //#region custom
-import { type PromptIO, runPrompt, submit } from "@crustjs/prompts";
+import { runPrompt, submit } from "@crustjs/prompts";
+import type { TerminalIO } from "@crustjs/prompts";
 import { renderPrompt } from "@crustjs/prompts/testing";
 
-function counter(options: { message: string }, promptIO?: PromptIO) {
+function counter(options: { message: string }, promptIO?: TerminalIO) {
 	return runPrompt(
 		{
 			initialState: 0,

@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/utils",
-	"version": "0.2.2",
+	"version": "0.6.0",
 	"description": "Internal shared utilities for Crust packages",
 	"type": "module",
 	"sideEffects": false,
@@ -27,33 +27,49 @@
 			"types": "./dist/error.d.ts",
 			"import": "./dist/error.js"
 		},
+		"./installed-command-name": {
+			"types": "./dist/installed-command-name.d.ts",
+			"import": "./dist/installed-command-name.js"
+		},
 		"./json": {
 			"types": "./dist/json.d.ts",
 			"import": "./dist/json.js"
+		},
+		"./markdown": {
+			"types": "./dist/markdown.d.ts",
+			"import": "./dist/markdown.js"
+		},
+		"./package-manager": {
+			"types": "./dist/package-manager.d.ts",
+			"import": "./dist/package-manager.js"
 		},
 		"./path": {
 			"types": "./dist/path.d.ts",
 			"import": "./dist/path.js"
 		},
-		"./primitive": {
-			"types": "./dist/primitive.d.ts",
-			"import": "./dist/primitive.js"
-		},
 		"./process": {
 			"types": "./dist/process.d.ts",
 			"import": "./dist/process.js"
 		},
-		"./source": {
-			"types": "./dist/source.d.ts",
-			"import": "./dist/source.js"
+		"./search": {
+			"types": "./dist/search.d.ts",
+			"import": "./dist/search.js"
 		},
 		"./schema": {
 			"types": "./dist/schema.d.ts",
 			"import": "./dist/schema.js"
 		},
+		"./signals": {
+			"types": "./dist/signals.d.ts",
+			"import": "./dist/signals.js"
+		},
 		"./terminal": {
 			"types": "./dist/terminal.d.ts",
 			"import": "./dist/terminal.js"
+		},
+		"./url": {
+			"types": "./dist/url.d.ts",
+			"import": "./dist/url.js"
 		}
 	},
 	"publishConfig": {
@@ -68,12 +84,11 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
+		"@standard-schema/spec": "^1.1.0",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

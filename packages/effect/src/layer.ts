@@ -1,5 +1,7 @@
-import { type AnyContextFactory, type ContextFactory, defineContext } from "@crustjs/core";
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { defineContext } from "crustjs";
+import type { AnyContextFactory, ContextFactory } from "crustjs";
+import type { Context } from "effect";
+import { Effect, Exit, Layer, Scope } from "effect";
 
 import { unwrapExit } from "./errors.ts";
 
@@ -17,7 +19,8 @@ export const layerFactories: WeakSet<AnyContextFactory> = new WeakSet();
  * branch on success versus failure/interruption (commit versus rollback).
  */
 export const actionExits: WeakMap<
-	Context.Context<any>,
+	// Context is contravariant in its services, so `never` accepts every instantiation.
+	Context.Context<never>,
 	Exit.Exit<unknown, unknown>
 > = new WeakMap();
 
@@ -34,6 +37,7 @@ export function layer<Name extends string, ROut, E>(
 	const factory = defineContext(name).setup(
 		async ({ defer, signal }): Promise<LayerValue<ROut>> => {
 			const scope = Scope.makeUnsafe();
+			// oxlint-disable-next-line eslint/prefer-const -- Cleanup is registered before building; if the build throws, the finalizer must see `undefined`, not an uninitialized `const`.
 			let built: Context.Context<ROut> | undefined;
 			// Registered before building so a partially built layer still releases.
 			// Exit.void covers Contexts pulled without a handler() having run.
@@ -43,7 +47,7 @@ export function layer<Name extends string, ROut, E>(
 			built = unwrapExit(
 				await Effect.runPromiseExit(Layer.buildWithScope(live, scope), { signal }),
 			);
-			// SAFETY: the brand exists only at the type level to mark handler-provided services.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `LayerBrand` exists only at the type level, to mark handler-provided services; no run-time value carries it, so only an assertion can apply it.
 			return built as LayerValue<ROut>;
 		},
 	);

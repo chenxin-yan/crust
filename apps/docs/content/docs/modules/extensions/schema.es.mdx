@@ -1,0 +1,61 @@
+---
+title: Esquema
+description: Describe comandos como JSON Schema y Markdown para agentes y herramientas.
+---
+
+`schema()` está pensado para agentes que descubren comandos bajo demanda desde una shell. En [cómo usan los agentes tu CLI](/es/docs/guide/agents#how-agents-use-your-cli) verás dónde encaja junto a las skills y MCP.
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../../examples/modules/extensions/schema.ts
+</include>
+
+```sh
+$ my-cli schema deploy
+{"input":{"type":"object","properties":{"target":{"type":"string","enum":["staging","prod"]}},"required":["target"]},"output":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",…}}
+
+$ my-cli --llms
+# my-cli
+…
+```
+
+`schema()` añade un comando `schema [path...]` y un flag booleano `--llms` exclusivo de la raíz. Si una aplicación ya tiene su propio comando `schema`, puede renombrar este con `commandName`, por ejemplo `schema({ commandName: "describe" })`; con un nombre literal, el árbol de comandos conserva el tipado, como en [`search()`](/es/docs/modules/extensions/search#search-task).
+
+## `schema [path...]` [#schema-path]
+
+Imprime una línea de JSON que describe el comando en `path`, o el comando raíz si se omite `path`:
+
+- `input`: el JSON Schema de los argumentos y flags del comando como un único objeto plano, generado por [`commandInputSchema()`](/es/docs/modules/core#tooling-subpath). Es el objeto que aceptan el `--input` de [`jsonInput()`](/es/docs/modules/extensions/json-input) y el servidor [MCP](/es/docs/modules/mcp).
+- `output`: el JSON Schema (draft 2020-12) del resultado, generado a partir del esquema [`.result()`](/es/docs/api/crust#resultschema) del comando. Se omite si el comando no tiene `.result()` o si su esquema no puede generar JSON Schema (consulta [`standardJsonSchema()`](/es/docs/modules/core#tooling-subpath)).
+
+Los segmentos de la ruta son nombres canónicos de comandos o alias, igual que en el enrutamiento; los comandos ocultos también se resuelven. Un segmento desconocido provoca un error [`COMMAND_NOT_FOUND`](/es/docs/api/errors) que indica la ruta hasta ese segmento, por ejemplo `Unknown command "remote ad".`; [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) le añade una sugerencia, igual que a cualquier comando desconocido.
+
+El comando también devuelve el objeto, por lo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` del resultado y, con [`--json`](/es/docs/modules/extensions/json), la misma línea se imprime una sola vez en stdout, sin nada en stderr:
+
+```ts
+import { run } from "crustjs";
+
+const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
+```
+
+Los argumentos y flags basados en Standard Schema se describen mediante el JSON Schema de entrada de su esquema cuando `run()` acepta esa forma y, si no, mediante su tipo de token; consulta el [mapeo de entrada de MCP](/es/docs/modules/mcp#tools).
+
+## `--llms` [#--llms]
+
+Imprime un índice compacto en Markdown de todos los comandos visibles. Cuando hay más de un comando, empieza con los `Global flags` que todos heredan con la misma definición, como `--help` y `--json`, que se listan una sola vez. Después, cada comando incluye:
+
+- un encabezado `## ` con su línea de uso, seguido de su descripción y sus `examples`;
+- sus argumentos y flags con sus tipos, descripciones, variables de entorno, valores predeterminados y opciones (incluidos los valores predeterminados y las opciones que define un esquema). Si un flag tiene un `valueName` personalizado, se muestra, por ejemplo `` `--memory <bytes>` ``. Los flags se agrupan bajo `Flags`, los títulos declarados con [`.group()`](/es/docs/api/crust#grouptitle-block) y `Global flags`;
+- sus [secciones de documentación](/es/docs/guide/extensions#section-consumers) como encabezados `### `, con el cuerpo de las secciones `literal` como bloque de código delimitado, salvo las que tienen `except: [schema]` o una lista `only` sin `schema`.
+
+Los comandos ocultos se omiten. `--llms` toma el control de la invocación (sin ejecutar la acción) y no es eager, así que `--llms --help` imprime la ayuda y `--llms --version` imprime la versión. Solo funciona en la raíz, por lo que `my-cli deploy --llms` es un flag desconocido.
+
+`renderCommandIndex(root)` devuelve el mismo Markdown para un [Command Snapshot](/es/docs/api/types#commandsnapshot) sin ejecutar la aplicación, por ejemplo, para escribirlo en un archivo durante la compilación. Incluye las secciones visibles para `schema()`:
+
+```ts
+import { snapshot } from "crustjs";
+import { renderCommandIndex } from "crustjs/extensions";
+
+const markdown = await renderCommandIndex(await snapshot(app));
+```

@@ -1,0 +1,64 @@
+---
+title: 格式化
+---
+
+`@crustjs/format` 按可见列宽排版终端文本。它的函数只返回字符串，既不写入输出，也不检测终端，无需 Crust 或任何样式库即可使用。
+
+```sh
+npm install @crustjs/format
+```
+
+## 表格 [#tables]
+
+`table(rows, { columns, border? })` 会按顺序渲染所选的列。对于标量值，直接使用字段名，该键即作为表头。如需自定义表头、嵌套字段、带样式的文本或计算值，请使用回调，并在回调中自行确定宽度：
+
+<include lang="ts">../../../examples/modules/format-table.ts</include>
+
+- 列可以是一个键，也可以是 `{ header, value: (row) => cell, align? }`。回调会接收推断出的行类型，对只读输入同样适用。单元格可接受字符串、数字、bigint、布尔值、`null` 或 `undefined`。空值 (nullish) 显示为空白。
+- `align` 可取 `"left"` (默认) 、`"right"` 或 `"center"`。表头或值中的每个物理行都会参与计算所在列的宽度。较矮的单元格会在较高的单元格旁留出空行。即使数据集为空，表头也照常渲染。
+- 默认情况下，列之间以两个空格分隔，行末不会填充多余空格。设置 `border: true` 可启用竖线边框，并在表头下方添加分隔线。表格本身不会设定最大宽度，也不会截断数据。
+
+## 宽度与填充 [#width-and-padding]
+
+`stringWidth(text)` 用于测量文本在终端中实际可见的列数，会忽略 ANSI 转义序列。`padStart(text, width, fillChar?)`、`padEnd(...)` 和 `center(...)` 会将一行文本填充到该宽度，但不会截短文本。填充字符应只占一列宽 (默认为空格) 。居中时，如果剩余空格数为奇数，多出的一个空格会放在右侧。
+
+```ts
+import { padEnd, stringWidth } from "@crustjs/format";
+
+stringWidth("界"); // 2
+padEnd("界", 4); // "界  "
+```
+
+Bun 直接使用 `Bun.stringWidth`，不会打包 JavaScript 回退实现。Node 则基于 Unicode 东亚宽度 (East Asian Width) 和字素簇分割来计算。对于不常见的字素簇，不同运行时的测量结果可能不一致。如需按终端制表位对齐，请自行将制表符展开。
+
+## 换行与截断 [#wrapping-and-truncation]
+
+- `wrap(text, width, { hard? })` 在单词之间换行，并保留原有的显式换行符。过长的单词会单独占一行；设置 `hard: true` 则会在字素之间将其拆开。比一行还宽的字素会保持完整，即使宽度为 1 也不例外。
+- `truncate(text, width, { ellipsis? })` 仅在必要时截掉末尾内容。省略标记 (默认为 `…`) 也计入宽度。使用 `ellipsis: ""` 可不显示标记。如果连标记本身都放不下，则只显示其能容纳的开头部分。
+
+这两个函数都会保持转义序列和字素完整。SGR 样式和 OSC 8 链接会在行尾闭合，并在下一行继续生效，因此填充内容和相邻单元格不会被包含在内。
+
+## 从命令返回数据 [#returning-data-from-a-command]
+
+在 action 中返回行数据，并在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格。在 `--json` 模式下，[JSON 扩展](/zh-Hans/docs/modules/extensions/json)会直接拿到原始行数据，无需构建表格：
+
+<include lang="ts">../../../examples/modules/format.ts</include>
+
+使用管道并不会改变输出格式。如果脚本需要 TSV，请[显式编写这一分支](/zh-Hans/docs/guide/terminal-io#ask-about-the-terminal)。
+
+## 元组行 [#tuple-rows]
+
+通过 `value` 回调按位置选取各个单元格。设置 `border: true` 即可绘制表头分隔线和列边框。
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```

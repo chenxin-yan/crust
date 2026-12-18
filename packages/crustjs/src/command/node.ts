@@ -1,0 +1,445 @@
+import type { AnyContextFactory, AnyContextInstance } from "../api/context.ts";
+import type { ExtensionData } from "../api/extension.ts";
+import { CrustError } from "../errors.ts";
+import type { OutputSchema } from "../parsing/schema.ts";
+import {
+	flagSpellings,
+	isFlagNegatable,
+	flagTakesValue,
+	normalizeFlag,
+} from "../parsing/spellings.ts";
+import type { FlagSpelling } from "../parsing/spellings.ts";
+import type { ArgsDef, Awaitable, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { CommandGroup } from "./snapshot.ts";
+
+export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
+
+/** Runtime-erased Command Action; typed builders and run() own the specific result contract. */
+// oxlint-disable-next-line quality/no-unknown-returns -- One node type stores actions for every command; an action can return any value, including a promise or an async generator, and only the typed builder retains its result type.
+export type CommandAction = (ctx: CrustCommandContext) => unknown;
+
+export type CommandPrinter<
+	Result = unknown,
+	A extends ArgsDef = ArgsDef,
+	F extends FlagsDef = FlagsDef,
+> = (
+	result: Result,
+	context: Pick<CrustCommandContext<A, F>, "args" | "flags" | "stdout" | "rootCommand">,
+) => Awaitable<string | void>;
+
+/**
+ * An Extension registered with `.extend()`, and how many root `contexts` existed at its
+ * registration: its providers replace those and yield to later ones.
+ */
+export interface ExtensionRegistration {
+	readonly extension: ExtensionData;
+	readonly position: number;
+}
+
+export interface CommandContext {
+	instance: AnyContextInstance;
+	/** The Extension whose `.provide()` supplied it; a command's `.use()` of that Extension declares it. */
+	extension?: string;
+}
+
+/**
+ * Internal representation of a single node in the command tree.
+ *
+ * Built by the `Crust` builder class; not part of the public API.
+ * Each node carries its own local flags, the pre-computed effective
+ * (Context-owned + local merged) flags, positional args, subcommands,
+ * extensions, and the Command Action.
+ */
+export interface CommandNode {
+	/** Command metadata (name, description, usage) */
+	meta: CommandMeta;
+	/** Flags defined directly on this command via `.flags()` */
+	localFlags: FlagsDef;
+	/** Flags owned by the Contexts in {@link flagContexts}, plus Extension flags once prepared */
+	ownedFlags: FlagsDef;
+	/**
+	 * The flag-owning Contexts whose owned flags this command parses, by name, with the flag names
+	 * installed for each: provided here, inherited by an inline `.command()` child, declared with `.use()`
+	 * (with their dependencies), or used by an Extension hook. Never mutated; changes assign a new map.
+	 */
+	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>;
+	/** Context-owned and local flags merged for parsing */
+	effectiveFlags: FlagsDef;
+	/** Prepared nodes only: the Extension declaring each Extension flag in {@link effectiveFlags}. */
+	extensionFlags?: ReadonlyMap<string, string>;
+	/** Prepared root only: its root-only Extension flags, which documentation lists as its own. */
+	rootOnlyFlags?: ReadonlySet<string> | undefined;
+	/** Prepared nodes only: the Extension that contributed this command or its top-level ancestor. */
+	extension?: string | undefined;
+	/**
+	 * Prepared nodes only: adds the Extensions' sections to the tree, if a built CLI left that
+	 * for the first read of a command's documentation. One function for the whole tree.
+	 */
+	applySections?: (() => void) | undefined;
+	/** Cached canonical/short/alias table for the effective flags. */
+	flagSpellings: Map<string, FlagSpelling>;
+	args: ArgsDef;
+	/**
+	 * Children of a materialized or prepared node, keyed by name: a lazy record whose
+	 * children build on first read. Empty on builder nodes; read those through {@link childEntriesOf}.
+	 */
+	subCommands: Record<string, CommandNode>;
+	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared when the node is materialized or prepared. */
+	addedChildren?: AddedChild | undefined;
+	/** Contexts available to this command in provide order (construction order is pull-driven). */
+	contexts: Array<CommandContext>;
+	/** Contexts `.provide()`d on this command itself; preparation installs their sections here. */
+	providedContexts: ReadonlyArray<AnyContextInstance>;
+	/** Declared command demands; validated when recipes are materialized. */
+	demands: ReadonlyArray<AnyContextInstance | AnyContextFactory>;
+	/**
+	 * The factories inline `.command()` ancestors declared before this command: it parses their
+	 * flags too, so preparation checks them against this command's providers.
+	 */
+	inheritedDemands: ReadonlyArray<AnyContextFactory>;
+	/** Ids of Extensions this command uses for their Contexts; preparation checks the app extends each. */
+	usedExtensions: ReadonlyArray<string>;
+	/** Extensions registered via `.extend()`, in registration order (root builder only) */
+	extensions: Array<ExtensionRegistration>;
+	run?: CommandAction | undefined;
+	print?: CommandPrinter;
+	/** Schema from `.result()` that validates and transforms the action result, or only declares its type */
+	outputSchema?: OutputSchema;
+	/** Documentation headings from `.group()`, in code order */
+	groups?: ReadonlyArray<CommandGroup>;
+}
+
+/**
+ * Creates a new `CommandNode` with all fields initialized to defaults.
+ *
+ * @param name - The command name.
+ * @returns A fresh `CommandNode` with empty flags, no args, no subcommands,
+ *          no extensions, and no action.
+ */
+export function createCommandNode(name: string): CommandNode {
+	return {
+		meta: { name },
+		localFlags: {},
+		ownedFlags: {},
+		flagContexts: new Map(),
+		effectiveFlags: {},
+		flagSpellings: new Map(),
+		args: [],
+		subCommands: {},
+		contexts: [],
+		providedContexts: [],
+		demands: [],
+		inheritedDemands: [],
+		usedExtensions: [],
+		extensions: [],
+		run: undefined,
+	};
+}
+
+function ownerSuffix(by: string | undefined): string {
+	return by === undefined ? "" : ` of ${by}`;
+}
+
+/** Who declares the existing flag `name` on `node`, for collision messages; `undefined` for the command. */
+function existingFlagOwner(node: CommandNode, name: string): string | undefined {
+	const group = node.flagSpellings.get(name)?.group;
+	if (group !== undefined) {
+		return `exclusive group "${group}"${ownerSuffix(existingFlagOwner(node, group))}`;
+	}
+	if (Object.hasOwn(node.localFlags, name)) {
+		return undefined;
+	}
+	for (const [context, flags] of node.flagContexts) {
+		if (flags.includes(name)) {
+			return `Context "${context}"`;
+		}
+	}
+	const extension = node.extensionFlags?.get(name);
+	return extension === undefined ? "a Context" : `Extension "${extension}"`;
+}
+
+/**
+ * Register one effective flag and its source-owned state with a single collision policy.
+ * `owner` names a Context that owns the flag, for the collision message.
+ */
+export function registerFlag(
+	node: CommandNode,
+	name: string,
+	def: FlagDef,
+	source: "local" | "owned",
+	owner?: string,
+): void {
+	def = normalizeFlag(name, def);
+
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		// A group's name is no spelling, so effective flag names are checked too.
+		const existingName = flagSpellings(name, def)
+			.map((spelling) =>
+				Object.hasOwn(node.effectiveFlags, spelling)
+					? spelling
+					: node.flagSpellings.get(spelling)?.canonicalName,
+			)
+			.find((existing) => existing !== undefined);
+		if (existingName !== undefined) {
+			const extension = node.extensionFlags?.get(name);
+			const newOwner =
+				source === "local"
+					? undefined
+					: (owner ?? (extension === undefined ? "a Context" : `Extension "${extension}"`));
+			throw new CrustError(
+				"DEFINITION",
+				`Flag "${name}"${ownerSuffix(newOwner)} collides with existing flag "${existingName}"${ownerSuffix(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
+				{ subject: "flag", name, reason: "flag-collision" },
+			);
+		}
+	}
+
+	(source === "local" ? node.localFlags : node.ownedFlags)[name] = def;
+	node.effectiveFlags[name] = def;
+	if (def.flags) {
+		for (const [member, memberDef] of Object.entries(def.flags)) {
+			registerSpellings(node, member, memberDef, name);
+		}
+	} else {
+		registerSpellings(node, name, def);
+	}
+}
+
+function registerSpellings(node: CommandNode, name: string, def: FlagDef, group?: string): void {
+	const entry = {
+		canonicalName: name,
+		def,
+		negatable: isFlagNegatable(def),
+		...(group !== undefined && { group }),
+	} as const;
+	node.flagSpellings.set(name, { ...entry, kind: "canonical" });
+	if (def.short !== undefined) {
+		node.flagSpellings.set(def.short, { ...entry, kind: "short" });
+	}
+	for (const alias of def.aliases ?? []) {
+		node.flagSpellings.set(alias, { ...entry, kind: "alias" });
+	}
+}
+
+function describeTakesValue(takesValue: boolean): string {
+	return takesValue ? "takes a value" : "takes no value";
+}
+
+/** Each flag spelling a command or its ancestors parse: whether it takes a value, and the nearest command path that parses it. */
+export type FlagShapes = ReadonlyMap<
+	string,
+	{ readonly takesValue: boolean; readonly path: string }
+>;
+
+/**
+ * Routing splits a flag typed before a subcommand name the way the command it was typed after
+ * reads it, and hands it to the subcommand: a spelling reused below must take a value at both
+ * levels or at neither. Returns the shapes `node`'s subcommands are checked against.
+ */
+export function checkReusedFlagShapes(
+	node: CommandNode,
+	path: string,
+	ancestors: FlagShapes,
+): FlagShapes {
+	const shapes = new Map(ancestors);
+	for (const [spelling, { canonicalName, def }] of node.flagSpellings) {
+		const takesValue = flagTakesValue(def);
+		const ancestor = ancestors.get(spelling);
+		if (ancestor && ancestor.takesValue !== takesValue) {
+			const flag = Array.from(spelling).length === 1 ? `-${spelling}` : `--${spelling}`;
+			throw new CrustError(
+				"DEFINITION",
+				`Flag "${flag}" ${describeTakesValue(takesValue)} on command "${path}" but ${describeTakesValue(ancestor.takesValue)} on "${ancestor.path}"; a subcommand may reuse a parent's flag spelling only if both take a value or neither does`,
+				{ subject: "flag", name: canonicalName, reason: "flag-shape-mismatch" },
+			);
+		}
+		shapes.set(spelling, { takesValue, path });
+	}
+	return shapes;
+}
+
+/** Copy the flag registry so `registerFlag` on the copy leaves `node` untouched. */
+export function cloneFlagRegistry(
+	node: CommandNode,
+): Pick<CommandNode, "localFlags" | "ownedFlags" | "effectiveFlags" | "flagSpellings"> {
+	return {
+		localFlags: { ...node.localFlags },
+		ownedFlags: { ...node.ownedFlags },
+		effectiveFlags: { ...node.effectiveFlags },
+		// Entries are immutable and already point at the effective definition
+		// (see FlagSpelling), so only the Map container needs its own copy.
+		flagSpellings: new Map(node.flagSpellings),
+	};
+}
+
+/**
+ * A persistent list cell: `.add()` prepends one per child instead of copying the
+ * whole record, which made long `.add()` chains quadratic. Builders sharing a tail
+ * stay independent because cells are never mutated.
+ */
+export interface AddedChild extends ChildEntry {
+	readonly next: AddedChild | undefined;
+	/** Lets preparation materialize a root child against a parent carrying Extension providers. */
+	readonly definition: AnyCommandDefinition;
+	/** The builder node at `.add()` time: `.provide()` stays positional. */
+	readonly parent: CommandNode;
+}
+
+/**
+ * A child known by name and metadata before its node exists. `.add()` records
+ * definitions this way so recipes run only when an invocation, snapshot, or
+ * documentation pass first needs that command.
+ */
+export interface ChildEntry {
+	readonly name: string;
+	readonly meta: CommandMeta;
+	/** Materializes the child once; a throwing recipe throws again on the next call. */
+	readonly resolve: () => CommandNode;
+	/** The definition `.add()` or an Extension contributed the child from. */
+	readonly definition?: AnyCommandDefinition | undefined;
+}
+
+/** The node's children in insertion order, without materializing pending ones. */
+export function childEntriesOf(node: CommandNode): Array<ChildEntry> {
+	const subCommands = node.subCommands;
+	const definitions = lazyChildren.get(subCommands)?.definitions;
+	const entries: Array<ChildEntry> = [...childMetaOf(subCommands)].map(([name, meta, resolve]) => ({
+		name,
+		meta,
+		resolve,
+		definition: definitions?.get(name),
+	}));
+	entries.push(...addedChildrenOf(node));
+	return entries;
+}
+
+/** The node's `.add()` cells in insertion order. */
+export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
+	const newestFirst: Array<AddedChild> = [];
+	for (let cell = node.addedChildren; cell; cell = cell.next) {
+		newestFirst.push(cell);
+	}
+	return newestFirst.toReversed();
+}
+
+/** A lazy child record's children by name, kept beside the record (see {@link lazyChildRecord}). */
+interface LazyChildren {
+	readonly pending: ReadonlyMap<string, { meta: CommandMeta; resolve: () => CommandNode }>;
+	readonly built: ReadonlyMap<string, CommandNode>;
+	readonly definitions: ReadonlyMap<string, AnyCommandDefinition>;
+}
+
+const lazyChildren = new WeakMap<object, LazyChildren>();
+
+/**
+ * A frozen children record whose nodes are built on first property access, so an
+ * invocation prepares only the commands it routes through. Whole-tree readers
+ * (`Object.entries`, spread, snapshots) still see and build every child.
+ */
+export function lazyChildRecord(
+	entries: Iterable<ChildEntry>,
+	build: (entry: ChildEntry) => CommandNode,
+): Record<string, CommandNode> {
+	const record: Record<string, CommandNode> = {};
+	const pending = new Map<string, { meta: CommandMeta; resolve: () => CommandNode }>();
+	const built = new Map<string, CommandNode>();
+	const definitions = new Map<string, AnyCommandDefinition>();
+	for (const entry of entries) {
+		if (entry.definition) {
+			definitions.set(entry.name, entry.definition);
+		}
+		const resolve = (): CommandNode => {
+			let child = built.get(entry.name);
+			if (!child) {
+				built.set(entry.name, (child = build(entry)));
+			}
+			return child;
+		};
+		Object.defineProperty(record, entry.name, { enumerable: true, get: resolve });
+		pending.set(entry.name, { meta: entry.meta, resolve });
+	}
+	lazyChildren.set(record, { pending, built, definitions });
+	return Object.freeze(record);
+}
+
+/**
+ * Canonical names from `root` through the command added from `definition` (by identity),
+ * shallowest first, then in insertion order; `undefined` when no command was added from it.
+ * Builds the children of every level it searches.
+ */
+export function commandPathOf(
+	root: CommandNode,
+	definition: AnyCommandDefinition,
+): readonly [string, ...Array<string>] | undefined {
+	let level: Array<{ node: CommandNode; path: readonly [string, ...Array<string>] }> = [
+		{ node: root, path: [root.meta.name] },
+	];
+	while (level.length > 0) {
+		for (const { node, path } of level) {
+			for (const [name, candidate] of lazyChildren.get(node.subCommands)?.definitions ?? []) {
+				if (candidate === definition) {
+					return Object.freeze([...path, name]);
+				}
+			}
+		}
+		// childEntriesOf keeps insertion order; Object.entries would put integer-like names first.
+		level = level.flatMap(({ node, path }) =>
+			childEntriesOf(node).map((entry) => ({
+				node: entry.resolve(),
+				path: [...path, entry.name],
+			})),
+		);
+	}
+	return undefined;
+}
+
+/**
+ * Child metadata by name, read without building children when the record is lazy, with the
+ * function that builds (or returns) each child. Yielded on demand, so a search can stop early.
+ */
+export function* childMetaOf(
+	subCommands: Record<string, CommandNode>,
+): Generator<
+	readonly [name: string, meta: CommandMeta, resolve: () => CommandNode],
+	void,
+	undefined
+> {
+	const lazy = lazyChildren.get(subCommands);
+	if (lazy) {
+		for (const [name, { meta, resolve }] of lazy.pending) {
+			yield [name, meta, resolve];
+		}
+		return;
+	}
+	for (const [name, child] of Object.entries(subCommands)) {
+		yield [name, child.meta, () => child];
+	}
+}
+
+/** Whether the record has a child, without listing them: routing asks at every step. */
+export function hasChildren(subCommands: Record<string, CommandNode>): boolean {
+	const lazy = lazyChildren.get(subCommands);
+	return lazy ? lazy.pending.size > 0 : Object.keys(subCommands).length > 0;
+}
+
+/** The named child if it is already built, else `undefined`; never builds it. */
+export function builtChildOf(
+	subCommands: Record<string, CommandNode>,
+	name: string,
+): CommandNode | undefined {
+	const built = lazyChildren.get(subCommands)?.built;
+	return built ? built.get(name) : subCommands[name];
+}
+
+/** The node's children if every one is already built, else `undefined`; never builds one. */
+export function builtChildrenOf(node: CommandNode): Array<CommandNode> | undefined {
+	if (node.addedChildren) {
+		return undefined;
+	}
+	const lazy = lazyChildren.get(node.subCommands);
+	if (!lazy) {
+		return Object.values(node.subCommands);
+	}
+	return lazy.built.size === lazy.pending.size ? [...lazy.built.values()] : undefined;
+}

@@ -1,17 +1,26 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
-import type * as React from "react";
+import { useSetLocale } from "gt-tanstack-start";
+import type { ReactNode } from "react";
 
+import { uiMessages } from "@/lib/i18n";
+import { useLocale } from "@/lib/layout.shared";
+import { i18n } from "@/lib/locales";
 import { buildSiteJsonLd, siteConfig } from "@/lib/seo";
 
 import appCss from "@/styles/app.css?url";
 
 const siteScripts = buildSiteJsonLd();
+const locales = i18n.languages.map((locale) => ({
+	locale,
+	name: new Intl.DisplayNames(locale, { type: "language" }).of(locale) ?? locale,
+}));
 
 export const Route = createRootRoute({
 	head: () => ({
 		meta: [
 			{
+				// oxlint-disable-next-line unicorn/text-encoding-identifier-case -- HTML's `<meta charset>` takes `utf-8`, not the Node spelling.
 				charSet: "utf-8",
 			},
 			{
@@ -51,14 +60,26 @@ function RootComponent() {
 	);
 }
 
-function RootDocument({ children }: { children: React.ReactNode }) {
+function RootDocument({ children }: { children: ReactNode }) {
+	const locale = useLocale();
+	const setLocale = useSetLocale();
+
 	return (
-		<html lang="en" suppressHydrationWarning>
+		<html lang={locale} suppressHydrationWarning>
 			<head>
 				<HeadContent />
 			</head>
 			<body className="flex flex-col min-h-screen">
-				<RootProvider>{children}</RootProvider>
+				<RootProvider
+					i18n={{
+						locale,
+						locales,
+						translations: uiMessages[locale],
+						onLocaleChange: setLocale,
+					}}
+				>
+					{children}
+				</RootProvider>
 				<Scripts />
 			</body>
 		</html>

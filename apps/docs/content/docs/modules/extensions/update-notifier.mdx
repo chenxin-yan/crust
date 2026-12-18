@@ -1,6 +1,6 @@
 ---
 title: Update Notifier
-description: Check npm's latest dist-tag for a newer version after a command succeeds.
+description: Check for a newer version after a command succeeds.
 ---
 
 ## Usage
@@ -20,18 +20,43 @@ When the registry reports version `2.0.0`, the action writes `Done` to stdout an
 ╰──────────────────────────────────────╯
 ```
 
-The hook checks only after a completed Command Action. Network, registry, cache, and response failures do not change a successful outcome.
+The hook checks only after a completed invocation, and awaits the check before the invocation ends. Network, registry, cache, and response failures do not change a successful outcome. A notice for the same latest version is shown once while the cache remembers it.
+
+## When checks are skipped
+
+The hook skips the check entirely (no cache read, no network request, no notice) when:
+
+- `CI` is set to anything other than an empty string, `0`, or `false` in any letter case
+- `NO_UPDATE_NOTIFIER` is set to any non-empty value, so users can opt out
+- the invocation's `stderr` is not a terminal, for example when stderr is redirected to a file or pipe, under `run()`, or under `captureExecute()` without `isTTY: true`
 
 ## API
 
 <auto-type-table
-  path="../../../../../../packages/extensions/src/update-notifier.ts"
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierOptions"
 />
 
-The current version must come from `currentVersion` or root metadata. If neither exists, the hook throws `DEFINITION` before network or cache work.
+- Without a string `currentVersion`, `.extend()` is a type error unless the root declares `version`.
+- The notice appears when the latest version is newer by SemVer precedence.
 
-The network timeout does not bound cache operations or the whole hook. Version comparison follows SemVer precedence, and notices for the same latest version are suppressed across sequential cached invocations.
+## Latest version
+
+By default the hook reads the `latest` dist-tag from the npm registry at `registryUrl`. `latestVersion` replaces that lookup, for a custom registry or a non-npm source such as GitHub releases:
+
+```ts
+updateNotifier({
+  packageName: "my-cli",
+  latestVersion: async (signal) => {
+    const response = await fetch("https://api.github.com/repos/acme/my-cli/releases/latest", {
+      signal,
+    });
+    return response.ok ? ((await response.json()) as { tag_name: string }).tag_name : undefined;
+  },
+});
+```
+
+A failed check (returning `undefined`/empty, timing out, or throwing) shows no notice and waits for the cache interval before checking again. `registryUrl` and `latestVersion` are mutually exclusive (passing both is a type error).
 
 ## Update command
 
@@ -42,7 +67,7 @@ updateNotifier({
 });
 ```
 
-A string displays a fixed command. A resolver receives `{ packageName, packageManager }`, while a scope creates the standard command for npm, pnpm, Yarn, or Bun. Resolvers and package-manager detection run only when a notice is shown.
+`{ scope: "global" | "local" }` formats the standard install command for the detected package manager (npm, pnpm, Yarn, or Bun; Yarn global uses `npm install -g <package>@latest`). Or pass a fixed string or a resolver:
 
 ```ts
 updateNotifier({
@@ -50,8 +75,6 @@ updateNotifier({
   updateCommand: ({ packageName, packageManager }) => `${packageManager} run update-${packageName}`,
 });
 ```
-
-Package-manager detection checks `npm_config_user_agent`, then `npm_execpath`, then the runtime executable name, and defaults to npm. Yarn global updates use `npm install -g <package>@latest`.
 
 ## Cache
 
@@ -62,10 +85,10 @@ updateNotifier({
 });
 ```
 
-The default adapter stores state under the package's platform state directory. Set `cache: false` to skip all cache reads and writes.
+The default adapter stores state in `update-notifier.json` under the package's [state directory](/docs/modules/store#storage-paths), keyed by version source (switching `registryUrl` or switching between the registry and `latestVersion` invalidates cached state). An unreadable cache counts as empty; set `cache: false` to disable caching.
 
 <auto-type-table
-  path="../../../../../../packages/extensions/src/update-notifier.ts"
+  path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierCacheConfig"
 />
 
@@ -73,4 +96,4 @@ The default adapter stores state under the package's platform state directory. S
   ../../../../examples/modules/extensions/update-notifier-cache.ts
 </include>
 
-A custom adapter reads `UpdateNotifierState | null | undefined` and writes `UpdateNotifierState`. Adapter failures are treated as soft failures.
+A custom adapter reads `UpdateNotifierState | null | undefined` and writes `UpdateNotifierState`. A failing `read()` counts as an empty cache, and `write()` failures are ignored.

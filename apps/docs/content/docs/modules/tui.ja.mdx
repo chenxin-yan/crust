@@ -1,0 +1,94 @@
+---
+title: "TUI"
+---
+
+`@crustjs/tui` は、ターミナルへのアクセスを制御し、OpenTUI レンダラーを作成し、レンダラーが破棄されるまでコマンドアクションを維持する、レンダラー非依存の小さなアダプターです。
+
+<Callout type="warn" title="Bun 専用">
+  `@crustjs/tui` には Bun 1.4 以降が必要です。OpenTUI は FFI 経由でネイティブの Zig
+  ライブラリを使用するため、他の Crust ライブラリとは異なり Node.js には対応していません。
+</Callout>
+
+## インストール [#install]
+
+パッケージはどのパッケージマネージャーでもインストールできますが、アプリケーション自体は Bun で実行する必要があります。アダプターと OpenTUI のコアをインストールします：
+
+```npm
+npm install @crustjs/tui @opentui/core
+```
+
+次に、フレームワーク用のレンダラーを1つ追加します。[コア](#core) の場合はどちらも不要です。
+
+```npm title="Solid"
+npm install @opentui/solid solid-js
+```
+
+```npm title="React"
+npm install @opentui/react react
+```
+
+## `runTui(mount, config?)` [#runtuimount-config]
+
+`mount` は OpenTUI のレンダラーを受け取り、非同期関数にすることもできます。`config` は OpenTUI の `CliRendererConfig` に `signal` を加えたものです。下記の[例](#solid)と[宣言](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)を参照してください。
+
+`runTui()` を使うには、設定された (またはプロセスの) stdin と stdout の両方が TTY である必要があります。また、`--json` やプログラムからの `run()` など、`interactive: false` のターミナルスコープでは、TTY ストリームであってもマウントできません。いずれの場合も、レンダラーを作成する前に `NonInteractiveError` (`@crustjs/tui` からエクスポート) をスローします。このエラーは `error instanceof NonInteractiveError`、`error.name === "NonInteractiveError"`、または `error.code === "NON_INTERACTIVE"` ([`--json`](/ja/docs/modules/extensions/json#behavior) と MCP が出力する値) で判定できます。
+
+レンダラーのデフォルト値は `screenMode: "alternate-screen"`、`consoleMode: "disabled"`、`exitOnCtrlC: true` ですが、明示的に指定した設定値が優先されます。終了するには `renderer.destroy()` を呼び出します (Solid/React では `useRenderer()` 経由) 。`runTui()` はレンダラーが破棄されてターミナルが復元された後に解決されるため、コマンドはその直後から stdout に書き込めます。マウント時や出力ストリームでエラーが発生した場合は、レンダラーが破棄され、Promise が reject されます。
+
+デフォルトの `exitOnCtrlC: true` のままだと、Ctrl+C を押すとレンダラーが破棄され、`AbortError` で reject されます (Crust の `execute()` はこれを終了コード 130 にマッピングします) 。キャンセルを独自に処理したい場合は、`exitOnCtrlC: false` を設定してください。
+
+アクションの `signal` を渡すと、外部からキャンセルされた場合 (`SIGTERM` など) にレンダラーが破棄され、ターミナルが復元されたうえで、`signal.reason` で reject されます。
+
+```ts
+new Crust("app").action(({ signal }) => runTui(mount, { signal }));
+```
+
+### Solid [#solid]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { render } from "@opentui/solid";
+
+new Crust("app").action(() => runTui((r) => render(() => <App />, r)));
+```
+
+### React [#react]
+
+```tsx
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { createRoot } from "@opentui/react";
+
+new Crust("app").action(() => runTui((r) => createRoot(r).render(<App />)));
+```
+
+### コア [#core]
+
+```ts
+import { Crust } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { TextRenderable } from "@opentui/core";
+
+new Crust("app").action(() =>
+  runTui((r) => {
+    r.root.add(new TextRenderable(r, { content: "Hello" }));
+  }),
+);
+```
+
+## コンパイル [#compiling]
+
+```json title="package.json"
+{
+  "bin": { "app": "src/cli.tsx" },
+  "crust": {
+    "artifact": "binary",
+    "bunPlugins": ["@opentui/solid/bun-plugin"]
+  }
+}
+```
+
+エントリーは [`bin`](/ja/docs/modules/crust#commands-and-entries-bin) の値です。Solid ではコンパイル時に OpenTUI の JSX 変換が必要なため、[`crust.bunPlugins`](/ja/docs/guide/build-and-distribution#add-bun-bundler-plugins) に `@opentui/solid/bun-plugin` を追加してください。`bunfig.toml` のプリロードが効くのは `bun run` とビルドの検証だけで、コンパイルには効きません。React アプリや コア アプリは、通常の `crust build` だけでコンパイルできます。
+
+Linux でコンパイルするには、glibc 版と musl 版の両方の OpenTUI ネイティブパッケージが必要です (`bun install --libc "*"`) 。クロスコンパイルする場合は、すべてのプラットフォーム向けの OpenTUI ネイティブパッケージをインストールしておく必要があります (`bun install --os "*" --cpu "*" --libc "*"`) 。

@@ -1,0 +1,61 @@
+---
+title: 添加身份验证
+description: 借助 @crustjs/auth，在终端中通过浏览器或设备码让用户登录。
+---
+
+CLI 要代表用户调用 API，就需要拿到用户的令牌。[`@crustjs/auth`](/zh-Hans/docs/modules/auth) 为你提供一个客户端，它负责用户登录 (桌面端通过浏览器，其他环境则使用设备码) ，将登录状态保存在私有文件中，并把令牌提供给你的 API 调用。
+
+## 开始之前 [#before-you-start]
+
+请在授权服务器上将你的 CLI 注册为**公共客户端**，并将重定向 URI 设为 `http://127.0.0.1/callback` (端口不限) ；如果要使用设备授权，也请一并启用。切勿随 CLI 分发客户端密钥：打包进 CLI 的密钥，任何用户都能读取。
+
+## 命令 [#the-commands]
+
+<include lang="ts" meta="title=&#x22;auth.ts&#x22;">
+  ../../../examples/guide/login.ts
+</include>
+
+在 `acme` 上注册这些命令后，就可以在不输出令牌的情况下，查看 CLI 将使用哪个凭据：
+
+```sh
+$ acme login
+$ acme status
+Signed in (login)
+$ ACME_TOKEN=example acme status
+Signed in (env)
+```
+
+它们的作用：
+
+1. `createAuth()` 会预先校验设置，不涉及任何网络或文件 I/O。`apiOrigins` 用于限制哪些主机可以接收令牌 (包括已存储的登录信息和 `ACME_TOKEN`) ；请在代码中声明这些主机。
+2. `flow` 用于选择登录模式：`--device` 强制使用 `"device"`，`--web` 强制使用 `"browser"`；而 `"auto"` 在桌面环境下选择浏览器，在 SSH 或无头 Linux 环境下选择设备码，在 CI 中或没有 TTY 时则会失败并抛出 `AuthError` (`"login-requires-interaction"`) 。请参阅[选择登录方式](/zh-Hans/docs/modules/auth#choosing-a-login)。
+3. **浏览器：** `onUrl` 会打印登录 URL，并调用 `open()` 启动系统浏览器；登录过程会等待回调，完成后释放所占用的回环端口。
+4. **设备码：** `onCode` 会打印验证说明 (`message`) ，并等待用户批准。
+5. 令牌保存在应用状态目录下的 `credentials.json` 中 (在 Unix 上权限为 `0600`) ，并使用操作系统密钥环中的密钥加密。如果没有密钥环，令牌将以明文形式存储 (`onWarning` 会提醒用户；也可以设置 `strict: true` 拒绝存储) 。请参阅[加密与操作系统密钥环](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
+6. 传入命令的 `signal` 后，按下 Ctrl-C 即可取消正在进行的登录或登出。
+
+客户端本身不会输出任何内容；请将提示和通知写入 stderr，以免干扰 `--json` 输出和管道。
+
+## 使用令牌 [#using-the-token]
+
+在 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#authentication) 句柄上调用 `.auth(bearerAuth(auth.token))`，即可为每次调用提供令牌：若设置了 `ACME_TOKEN`，则优先使用 (适用于 CI 和智能体) ；否则使用已存储的登录信息，该令牌会在过期前自动刷新，收到 401 后也会再自动刷新一次。在 OpenAPI 之外，可直接调用 `auth.token({ signal, baseUrl })`。若没有令牌，它会抛出 `AuthError` (`code` 为 `"login-required"`) 。可通过 `AuthError` 和 `err.code` 来识别 `@crustjs/auth` 的失败情况。
+
+`auth.status()` 会离线报告令牌的来源，无需发起网络请求。`auth.logout()` 会删除已存储的登录信息，并在服务器端将其撤销，然后报告这两项操作的结果。
+
+## 多个账户 [#several-accounts]
+
+如需支持多个登录身份 (例如工作账户和个人账户) ，请将 `profiles: { env: "ACME_PROFILE" }` 传给 `createAuth()`：
+
+- 使用 `auth.profile(flags.profile)` 登录、读取令牌或退出指定的配置文件；也可以使用 `auth.login({ profile: async (tokens) => … })`，根据已登录的账户为配置文件命名。
+- 使用 `auth.profiles.use()` 和 `auth.profiles.list()` 切换或查看已保存的配置文件。
+- 每次运行时，可通过 `ACME_PROFILE=work` 或 `--profile` 标志选择配置文件 (参见[读取标志的认证](/zh-Hans/docs/modules/openapi#auth-that-reads-a-flag)) 。
+
+如需了解配置文件的完整行为，请参阅[配置文件](/zh-Hans/docs/modules/auth#profiles)。
+
+## 多个服务器 [#more-than-one-server]
+
+`createAuth()` 只能通过一个服务器登录。如需通过多个服务器登录，请自行组合 `@crustjs/auth/oauth` 中的[构建模块](/zh-Hans/docs/modules/auth#building-blocks)：每个服务器都必须发送 `iss` 响应参数，或拥有各自的 `redirectPath`，否则浏览器登录流程将拒绝启动。[多个服务器与混淆攻击](/zh-Hans/docs/modules/auth#several-servers-and-mix-up)一节说明了其中的原因，以及如何声明这些服务器。
+
+## 使用本地服务器进行测试 [#testing-against-a-local-server]
+
+如果使用本地开发服务器，请设置 `allowInsecureLoopback: true`，并使用 `http://127.0.0.1:9000` 这类签发者 (issuer) 。详见[开发服务器](/zh-Hans/docs/modules/auth#development-servers)。

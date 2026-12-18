@@ -1,8 +1,9 @@
 {
-	"name": "@crustjs/crust",
-	"version": "0.5.6",
+	"name": "@crustjs/cli",
+	"version": "0.12.0",
 	"description": "CLI to build and publish Crust apps as npm packages or standalone binaries",
 	"type": "module",
+	"sideEffects": false,
 	"license": "MIT",
 	"author": "chenxin-yan",
 	"repository": {
@@ -29,10 +30,24 @@
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
+		},
+		"./metadata": {
+			"types": "./dist/metadata.d.ts",
+			"import": "./dist/metadata.js"
 		}
 	},
 	"crust": {
 		"artifact": "binary",
+		"targets": [
+			"bun-linux-x64",
+			"bun-linux-arm64",
+			"bun-linux-x64-musl",
+			"bun-linux-arm64-musl",
+			"bun-darwin-x64",
+			"bun-darwin-arm64",
+			"bun-windows-x64",
+			"bun-windows-arm64"
+		],
 		"include": [
 			"schema",
 			"dist"
@@ -43,6 +58,7 @@
 	},
 	"scripts": {
 		"build": "vp run build:task",
+		"stage": "vp run stage:task",
 		"release": "bun src/cli.ts publish",
 		"dev": "bun src/cli.ts",
 		"start": "bun .crust/root/bin/crust.js",
@@ -50,25 +66,24 @@
 		"test": "vp run test:task"
 	},
 	"dependencies": {
-		"@crustjs/core": "workspace:^",
-		"@crustjs/extensions": "workspace:^",
-		"@crustjs/style": "workspace:^"
-	},
-	"optionalDependencies": {
-		"@tsdown/exe": "0.23.1",
-		"tsdown": "0.23.1"
+		"@crustjs/format": "workspace:*",
+		"@crustjs/style": "workspace:*",
+		"@crustjs/utils": "workspace:*",
+		"acorn": "^8.19.0",
+		"validate-npm-package-name": "^7.0.2",
+		"verkit": "^0.5.0"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "^0.5.0"
+		"crustjs": "^0.12.0",
+		"typescript": ">=5.9.0"
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",
-		"@crustjs/config": "workspace:*",
-		"@crustjs/testing": "workspace:*",
-		"@crustjs/utils": "workspace:*",
-		"@types/semver": "^7.8.0",
+		"@tsdown/exe": "0.23.8",
+		"@types/validate-npm-package-name": "^4.0.2",
+		"crustjs": "workspace:*",
 		"publint": "^0.3.25",
-		"semver": "^7.8.5",
+		"tsdown": "0.23.8",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

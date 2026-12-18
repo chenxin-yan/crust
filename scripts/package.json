@@ -8,8 +8,19 @@
 		"test": "vp run test:task"
 	},
 	"devDependencies": {
-		"@crustjs/core": "workspace:*",
-		"@crustjs/crust": "workspace:*",
+		"@crustjs/auth": "workspace:*",
+		"@crustjs/cli": "workspace:*",
+		"@crustjs/create": "workspace:*",
+		"@crustjs/effect": "workspace:*",
+		"@crustjs/format": "workspace:*",
+		"@crustjs/log": "workspace:*",
+		"@crustjs/mcp": "workspace:*",
+		"@crustjs/progress": "workspace:*",
+		"@crustjs/prompts": "workspace:*",
+		"@crustjs/store": "workspace:*",
+		"@crustjs/style": "workspace:*",
+		"@crustjs/utils": "workspace:*",
+		"crustjs": "workspace:*",
 		"vite-plus": "catalog:"
 	}
 }

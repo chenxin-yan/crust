@@ -1,5 +1,9 @@
+/**
+ * @module-tag windows
+ * @module-tag macos
+ */
 // Host artifact acceptance: public build -> npm pack -> npm install -> execute
-// for the Node package, Bun binary, and Deno binary modes, on this host only
+// for the Node package and Bun binary modes, on this host only
 // (no cross-target builds), so it runs natively on Linux, macOS, and Windows.
 // Each app is a real Crust command with a bundled application dependency and a
 // crust.include asset, built from published-style installed dependencies, and
@@ -10,70 +14,61 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
-import { Crust } from "@crustjs/core";
-import { captureExecute } from "@crustjs/testing";
-import { which } from "@crustjs/utils/process";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import type { ArtifactKind } from "../src/artifact-kinds.ts";
 import { buildCommand } from "../src/commands/build.ts";
-import type { ArtifactKind, DistributionManifest } from "../src/distribute.ts";
+import { readPublishManifest } from "../src/publish.ts";
 import type { BuildRuntime } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
-import { hostDenoTarget, hostTarget } from "./helpers.ts";
+import {
+	defined,
+	hostTarget,
+	lastLine,
+	packageVersion,
+	readJsonObject,
+	requireTool,
+	workspaceClosure,
+} from "./helpers.ts";
 
 // Shared by every mode: dispatch (required arg + flag), a bare-specifier
 // dependency that exists only in the source project, and a shipped asset.
-// getBuiltinModule instead of node: imports, which \`deno compile\` only
-// type-checks with @types/node installed; global process keeps Bun's
-// PUBLIC_* inlining (it rewrites only the global \`process.env.X\`).
-const ENTRY = `import { Crust, resolveArtifactDir } from "@crustjs/core";
+// Global process keeps Bun's PUBLIC_* inlining (it rewrites only the global
+// \`process.env.X\`).
+const ENTRY = `import { readFileSync } from "node:fs";
+import { Crust, execute, artifactPath } from "crustjs";
 import { punctuation } from "fixture-punctuation";
 
-const { readFileSync } = process.getBuiltinModule("node:fs");
-const { join } = process.getBuiltinModule("node:path");
-const deno = (globalThis as { Deno?: { version: { deno: string } } }).Deno;
-const runtime = deno
-	? "deno " + deno.version.deno
-	: process.versions.bun
-		? "bun " + process.versions.bun
-		: "node " + process.versions.node;
-await new Crust("greet", { version: "0.1.0" })
+const runtime = process.versions.bun
+	? "bun " + process.versions.bun
+	: "node " + process.versions.node;
+await execute(new Crust("greet", { version: "0.1.0" })
 	.args({ name: "name", type: "string", required: true })
-	.flags({ name: "shout", type: "boolean" })
+	.flags({ shout: { type: "boolean" } })
 	.action(({ args, flags, stdout }) => {
 		const greeting = "hello " + args.name + punctuation;
 		stdout(JSON.stringify({
 			greeting: flags.shout ? greeting.toUpperCase() : greeting,
 			runtime,
-			asset: readFileSync(join(resolveArtifactDir("assets"), "greeting.txt"), "utf8").trim(),
+			asset: readFileSync(artifactPath("assets/greeting.txt"), "utf8").trim(),
 			publicMessage: process.env.PUBLIC_MESSAGE ?? null,
 			secretMessage: process.env.SECRET_MESSAGE ?? null,
 		}));
-	})
-	.execute();
+	}));
 `;
 
-const originalCwd = process.cwd;
 // Created in beforeAll, not at collection, so a filtered-out run creates nothing.
 // Real path: macOS tmpdir is a symlink; Windows may report an 8.3 short name.
 let root = "";
 let libPacks = "";
 let elsewhere = "";
 let coreVersion = "";
-/** Packed tarballs: `@crustjs/core`, `@crustjs/utils`, and `fixture-punctuation`. */
+/** Packed tarballs of the framework, its runtime dependencies and `fixture-punctuation`. */
 const tarballs: Record<string, string> = {};
 
-function readJson<T>(path: string): T {
-	return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
-function requireTool(name: string): string {
-	const path = which(name);
-	if (!path) throw new Error(`${name} is required for host artifact acceptance.`);
-	return path;
-}
-
-async function run(command: string, args: readonly string[], cwd: string, timeout = 60_000) {
+async function run(command: string, args: ReadonlyArray<string>, cwd: string, timeout = 60_000) {
 	const result = await runBoundedProcess(command, args, { cwd, timeout });
 	expect(result.exitCode, `${command} ${args.join(" ")}\n${result.stderr}`).toBe(0);
 	return result;
@@ -91,7 +86,7 @@ async function npmPack(dir: string, destination: string): Promise<string> {
 		["pack", dir, "--pack-destination", destination],
 		dir,
 	);
-	return join(destination, packed.stdout.trim().split("\n").at(-1)!);
+	return join(destination, lastLine(packed.stdout));
 }
 
 async function npmInstall(dir: string, dependencies: Record<string, string>): Promise<void> {
@@ -112,7 +107,7 @@ async function npmInstall(dir: string, dependencies: Record<string, string>): Pr
 async function buildProject(
 	mode: string,
 	crust: { runtime: BuildRuntime; artifact: ArtifactKind },
-	argv: readonly string[],
+	argv: ReadonlyArray<string>,
 	files: Record<string, string> = {},
 ) {
 	const project = join(root, mode, "project");
@@ -120,14 +115,16 @@ async function buildProject(
 	mkdirSync(join(project, "assets"));
 	writeFileSync(join(project, "assets", "greeting.txt"), "hello from assets\n");
 	writeFileSync(join(project, "src", "greet.ts"), ENTRY);
-	for (const [name, content] of Object.entries(files)) writeFileSync(join(project, name), content);
+	for (const [name, content] of Object.entries(files)) {
+		writeFileSync(join(project, name), content);
+	}
 	await npmInstall(
 		project,
 		Object.fromEntries(
 			Object.entries(tarballs).map(([name, path]) => [name, fileSpec(project, path)]),
 		),
 	);
-	// As if installed from the registry: Deno checks these ranges against node_modules.
+	// As if installed from the registry.
 	writeFileSync(
 		join(project, "package.json"),
 		JSON.stringify({
@@ -136,30 +133,41 @@ async function buildProject(
 			type: "module",
 			bin: { greet: "src/greet.ts" },
 			crust: { include: ["assets"], ...crust },
-			dependencies: { "@crustjs/core": `^${coreVersion}`, "fixture-punctuation": "^1.0.0" },
+			dependencies: { crustjs: `^${coreVersion}`, "fixture-punctuation": "^1.0.0" },
 		}),
 	);
-	process.cwd = () => project;
+	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 	let result: Awaited<ReturnType<typeof captureExecute>>;
 	try {
-		result = await captureExecute(new Crust("test").add(buildCommand), ["build", ...argv]);
+		result = await captureExecute(new Crust("test").add(buildCommand), [
+			"build",
+			"--no-typecheck",
+			...argv,
+		]);
 	} finally {
-		process.cwd = originalCwd;
+		cwd.mockRestore();
 	}
 	expect(result.exitCode, result.stderr).toBe(0);
-	const manifest = readJson<DistributionManifest>(join(project, ".crust", "manifest.json"));
+	const manifest = readPublishManifest(join(project, ".crust"));
 	return { project, stdout: result.stdout, manifest };
 }
 
 /** Packs every staged package, installs them into a fresh consumer with npm, and deletes the project. */
-async function installStaged(mode: string, project: string, manifest: DistributionManifest) {
+async function installStaged(
+	mode: string,
+	project: string,
+	manifest: ReturnType<typeof readPublishManifest>,
+) {
 	const packs = join(root, mode, "packs");
 	const consumer = join(root, mode, "consumer");
 	mkdirSync(consumer);
 	const dependencies: Record<string, string> = {};
 	for (const dir of ["root", ...manifest.packages.map((pkg) => pkg.dir)]) {
 		const staged = join(project, ".crust", dir);
-		const { name } = readJson<{ name: string }>(join(staged, "package.json"));
+		const { name } = readJsonObject(join(staged, "package.json"));
+		if (typeof name !== "string") {
+			throw new Error(`${staged} names no package`);
+		}
 		dependencies[name] = fileSpec(consumer, await npmPack(staged, packs));
 	}
 	await npmInstall(consumer, dependencies);
@@ -169,7 +177,7 @@ async function installStaged(mode: string, project: string, manifest: Distributi
 }
 
 /** Runs the command from the unrelated cwd and returns its parsed JSON output. */
-async function greet(command: string, args: readonly string[]) {
+async function greet(command: string, args: ReadonlyArray<string>) {
 	const result = await runBoundedProcess(command, [...args, "world", "--shout"], {
 		cwd: elsewhere,
 		timeout: 60_000,
@@ -179,18 +187,19 @@ async function greet(command: string, args: readonly string[]) {
 }
 
 /** Core's dispatch error path inside the shipped bundle. */
-async function expectUnknownFlag(command: string, args: readonly string[]) {
+async function expectUnknownFlag(command: string, args: ReadonlyArray<string>) {
 	const result = await runBoundedProcess(command, [...args, "--definitely-not-a-flag"], {
 		cwd: elsewhere,
 		timeout: 60_000,
 	});
-	expect(result.exitCode).toBe(1);
+	expect(result.exitCode).toBe(2);
 	expect(result.stderr).toContain("Unknown flag");
 }
 
 async function toolVersion(command: string, pattern: RegExp): Promise<string> {
 	const { stdout } = await run(requireTool(command), ["--version"], root, 10_000);
-	return pattern.exec(stdout)![1]!;
+	const match = defined(pattern.exec(stdout), `a version in what ${command} --version printed`);
+	return defined(match[1], `a version group in ${pattern}`);
 }
 
 afterEach(reapBoundedProcesses);
@@ -205,19 +214,19 @@ describe("host artifact acceptance", () => {
 		elsewhere = join(root, "elsewhere");
 		mkdirSync(elsewhere, { recursive: true });
 		mkdirSync(libPacks);
-		for (const name of ["core", "utils"]) {
-			const dir = resolve(import.meta.dirname, "..", "..", name);
+		for (const { name, dir } of workspaceClosure(["crustjs"])) {
 			// Fail, not skip: CI must build the workspace dists before this suite.
 			statSync(join(dir, "dist"));
-			if (name === "core")
-				coreVersion = readJson<{ version: string }>(join(dir, "package.json")).version;
+			if (name === "crustjs") {
+				coreVersion = packageVersion(dir);
+			}
 			// pnpm rewrites workspace ranges as on publish.
 			const packed = await run(
 				requireTool("pnpm"),
 				["pack", "--ignore-scripts", "--pack-destination", libPacks],
 				dir,
 			);
-			tarballs[`@crustjs/${name}`] = resolve(libPacks, packed.stdout.trim().split("\n").at(-1)!);
+			tarballs[name] = resolve(libPacks, lastLine(packed.stdout));
 		}
 		const dependency = join(root, "fixture-punctuation");
 		mkdirSync(dependency);
@@ -236,8 +245,10 @@ describe("host artifact acceptance", () => {
 
 	afterAll(async () => {
 		await reapBoundedProcesses();
-		process.cwd = originalCwd;
-		if (root) rmSync(root, { recursive: true, force: true });
+		if (root) {
+			// Windows can briefly retain a lock on a just-exited executable.
+			rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+		}
 	});
 
 	it("Node package: installed CLI runs under Node with PUBLIC_* env-file values only", async () => {
@@ -248,8 +259,7 @@ describe("host artifact acceptance", () => {
 			["--env-file", ".env.build"],
 			{ ".env.build": "PUBLIC_MESSAGE=hello-from-build\nSECRET_MESSAGE=private\n" },
 		);
-		expect(stdout).toContain("Runtime: node (from package.json)");
-		expect(stdout).toContain("Artifact: package");
+		expect(stdout).toContain("· node package");
 		expect(manifest).toMatchObject({
 			runtime: "node",
 			artifact: "package",
@@ -258,7 +268,7 @@ describe("host artifact acceptance", () => {
 		});
 		expect(manifest).not.toHaveProperty("embeddedRuntimeVersion");
 		const stagedRoot = join(project, ".crust", "root");
-		const stagedPackageJson = readJson<object>(join(stagedRoot, "package.json"));
+		const stagedPackageJson = readJsonObject(join(stagedRoot, "package.json"));
 		expect(stagedPackageJson).toMatchObject({
 			bin: { greet: "bin/greet.js" },
 			files: ["bin", "assets"],
@@ -267,9 +277,20 @@ describe("host artifact acceptance", () => {
 		const bundlePath = join(stagedRoot, "bin", "greet.js");
 		const bundle = readFileSync(bundlePath, "utf8");
 		expect(bundle.startsWith("#!/usr/bin/env node\n")).toBe(true);
-		if (process.platform !== "win32") expect(statSync(bundlePath).mode & 0o111).not.toBe(0);
-		// The marker is inlined as a literal, not read from the environment.
-		expect(bundle).not.toContain("process.env.CRUST_INTERNAL_BUILD");
+		// Windows records no execute permission.
+		expect((statSync(bundlePath).mode & 0o111) !== 0).toBe(process.platform !== "win32");
+		// The marker is folded at build time, not looked up when the CLI runs.
+		expect(bundle).not.toContain("__CRUST_BUILT__");
+		// Definition checks ran when the build took its snapshot and are compiled out of the bundle.
+		for (const message of [
+			"collides with existing flag",
+			"is already registered on this command",
+			'must not start with "no-"',
+			"must be one character",
+			"may reuse a parent's flag spelling",
+		]) {
+			expect(bundle).not.toContain(message);
+		}
 		expect(bundle).not.toContain("SECRET_MESSAGE=private");
 
 		const nodeVersion = await toolVersion("node", /^v(\S+)/);
@@ -297,76 +318,58 @@ describe("host artifact acceptance", () => {
 		});
 	}, 180_000);
 
-	// Direct native binary and root launcher: `.bin` may select the platform
-	// binary itself (both packages are direct dependencies), bypassing the resolver.
-	for (const mode of [
-		{
-			name: "Bun binary",
-			dir: "bun-binary",
+	// The installed binary, started on its own and through the root launcher.
+	it("Bun binary: installed native binary and root launcher run with the embedded runtime", async () => {
+		const node = requireTool("node");
+		const runtimeVersion = await toolVersion("bun", /^(\S+)/);
+		const target = hostTarget();
+		if (!target) {
+			throw new Error(`Unsupported bun host: ${process.platform}-${process.arch}`);
+		}
+		const { project, stdout, manifest } = await buildProject(
+			"bun-binary",
+			{ runtime: "bun", artifact: "binary" },
+			[],
+		);
+		expect(stdout).toContain("· bun binary");
+		const platform = defined(manifest.packages[0], "a staged platform package");
+		expect(manifest).toMatchObject({
 			runtime: "bun",
-			target: hostTarget,
-			version: () => toolVersion("bun", /^(\S+)/),
-		},
-		{
-			name: "Deno binary",
-			dir: "deno-binary",
-			runtime: "deno",
-			target: hostDenoTarget,
-			version: () => toolVersion("deno", /^deno (\S+)/),
-		},
-	] as const) {
-		it(`${mode.name}: installed native binary and root launcher run with the embedded runtime`, async () => {
-			const node = requireTool("node");
-			const runtimeVersion = await mode.version();
-			const target = mode.target();
-			if (!target)
-				throw new Error(`Unsupported ${mode.runtime} host: ${process.platform}-${process.arch}`);
-			const { project, stdout, manifest } = await buildProject(
-				mode.dir,
-				{ runtime: mode.runtime, artifact: "binary" },
-				["--target", "host"],
-			);
-			expect(stdout).toContain(`Runtime: ${mode.runtime}`);
-			expect(stdout).toContain("Artifact: binary");
-			const [platform] = manifest.packages;
-			expect(manifest).toMatchObject({
-				runtime: mode.runtime,
-				artifact: "binary",
-				embeddedRuntimeVersion: runtimeVersion,
-				publishOrder: [platform!.dir, "root"],
-			});
-			expect(manifest.packages).toHaveLength(1);
-			const expected = {
-				greeting: "HELLO WORLD!",
-				runtime: `${mode.runtime} ${runtimeVersion}`,
-				asset: "hello from assets",
-				publicMessage: null,
-				secretMessage: null,
-			};
-			// In place, as a project's `start` script runs it: the launcher finds the sibling stage.
-			expect(await greet(node, [join(project, ".crust", "root", "bin", "greet.js")])).toEqual(
-				expected,
-			);
+			artifact: "binary",
+			embeddedRuntimeVersion: runtimeVersion,
+			publishOrder: [platform.dir, "root"],
+		});
+		expect(manifest.packages).toHaveLength(1);
+		const expected = {
+			greeting: "HELLO WORLD!",
+			runtime: `bun ${runtimeVersion}`,
+			asset: "hello from assets",
+			publicMessage: null,
+			secretMessage: null,
+		};
+		// In place, as a project's `start` script runs it: the launcher finds the sibling stage.
+		expect(await greet(node, [join(project, ".crust", "root", "bin", "greet.js")])).toEqual(
+			expected,
+		);
 
-			const consumer = await installStaged(mode.dir, project, manifest);
-			const platformDir = join(consumer, "node_modules", platform!.name);
-			const platformBin = readJson<{ bin: Record<string, string> }>(
-				join(platformDir, "package.json"),
-			).bin.greet!;
-			expect(platformBin).toBe(`bin/greet-${target}${process.platform === "win32" ? ".exe" : ""}`);
-			const binary = join(platformDir, platformBin);
-			const launcher = join(
-				consumer,
-				"node_modules",
-				"@crust-fixture",
-				mode.dir,
-				"bin",
-				"greet.js",
-			);
-			expect(await greet(binary, [])).toEqual(expected);
-			expect(await greet(node, [launcher])).toEqual(expected);
-			await expectUnknownFlag(binary, []);
-			await expectUnknownFlag(node, [launcher]);
-		}, 240_000);
-	}
+		const consumer = await installStaged("bun-binary", project, manifest);
+		const platformDir = join(consumer, "node_modules", platform.name);
+		// The platform package provides no command: only the root's launcher is on PATH.
+		expect(readJsonObject(join(platformDir, "package.json"))).not.toHaveProperty("bin");
+		const platformBin = defined(platform.bins.greet, "the platform package's greet binary");
+		expect(platformBin).toBe(`bin/greet-${target}${process.platform === "win32" ? ".exe" : ""}`);
+		const binary = join(platformDir, platformBin);
+		const launcher = join(
+			consumer,
+			"node_modules",
+			"@crust-fixture",
+			"bun-binary",
+			"bin",
+			"greet.js",
+		);
+		expect(await greet(binary, [])).toEqual(expected);
+		expect(await greet(node, [launcher])).toEqual(expected);
+		await expectUnknownFlag(binary, []);
+		await expectUnknownFlag(node, [launcher]);
+	}, 240_000);
 });

@@ -1,9 +1,12 @@
-import { Crust } from "@crustjs/core";
-import { help, version } from "@crustjs/extensions";
+import { Crust } from "crustjs";
+import { help, version } from "crustjs/extensions";
 
 import pkg from "../package.json" with { type: "json" };
 
-const app = new Crust("my-cli", { description: "A CLI built with Crust", version: pkg.version })
+export const app = new Crust("my-cli", {
+	description: pkg.description,
+	version: pkg.version,
+})
 	.extend(version(), help())
 	.args({
 		name: "name",
@@ -12,11 +15,12 @@ const app = new Crust("my-cli", { description: "A CLI built with Crust", version
 		default: "world",
 	})
 	.flags({
-		name: "greet",
-		type: "string",
-		description: "Greeting to use",
-		default: "Hello",
-		short: "g",
+		greet: {
+			type: "string",
+			description: "Greeting to use",
+			default: "Hello",
+			short: "g",
+		},
 	})
 	.action(({ args, flags, stdout }) => {
 		stdout(`${flags.greet}, ${args.name}!`);
@@ -24,8 +28,6 @@ const app = new Crust("my-cli", { description: "A CLI built with Crust", version
 	// [!code ++:5]
 	.command("build", (command) =>
 		command
-			.flags({ name: "minify", type: "boolean", description: "Minify output" })
+			.flags({ minify: { type: "boolean", description: "Minify output" } })
 			.action(({ flags, stdout }) => stdout(`minify: ${flags.minify ?? false}`)),
 	);
-
-await app.execute();

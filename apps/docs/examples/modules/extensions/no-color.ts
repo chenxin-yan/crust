@@ -1,5 +1,5 @@
-import { Crust } from "@crustjs/core";
-import { noColor } from "@crustjs/extensions";
+import { execute, Crust } from "crustjs";
+import { noColor } from "crustjs/extensions";
 
 const app = new Crust("my-cli")
 	.extend(noColor())
@@ -9,4 +9,4 @@ const app = new Crust("my-cli")
 		),
 	);
 
-await app.execute();
+await execute(app);

@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/effect",
-	"version": "0.2.3",
-	"description": "Effect.ts v4 adapter for Crust Command Actions, Contexts, and errors",
+	"version": "0.6.3",
+	"description": "Effect.ts v4 adapter for Crust Command Actions, Contexts, schemas, and errors",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -25,6 +25,7 @@
 		"typescript"
 	],
 	"files": [
+		"skills",
 		"dist"
 	],
 	"exports": {
@@ -45,17 +46,14 @@
 		"postpack": "rm -f LICENSE"
 	},
 	"devDependencies": {
-		"@crustjs/config": "workspace:*",
-		"@crustjs/core": "workspace:*",
-		"@crustjs/env": "workspace:*",
-		"@crustjs/testing": "workspace:*",
+		"crustjs": "workspace:*",
 		"effect": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"peerDependencies": {
-		"@crustjs/core": "workspace:^",
-		"effect": "^4.0.0",
-		"typescript": "^7.0.0"
+		"crustjs": "workspace:^",
+		"effect": "^4.0.6",
+		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
 		"typescript": {
@@ -64,7 +62,6 @@
 	},
 	"engines": {
 		"bun": ">=1.4.0",
-		"node": ">=24",
-		"deno": ">=2.8"
+		"node": ">=24"
 	}
 }

@@ -1,17 +1,9 @@
-// ────────────────────────────────────────────────────────────────────────────
-// @crustjs/style
-// ────────────────────────────────────────────────────────────────────────────
-
-// ANSI codes
-export type { AnsiPair } from "./ansi-codes.ts";
-// Block helpers
-export type { ColumnAlignment, TableOptions } from "./table.ts";
-export { table } from "./table.ts";
-export { createStyle, style } from "./create-style.ts";
+export { createStyle, pipe } from "./create-style.ts";
+export { bg, fg } from "./color.ts";
+export { link } from "./hyperlinks.ts";
 export type { HyperlinkOptions } from "./hyperlinks.ts";
 export type { NamedColor } from "./named-color-values.ts";
 export {
-	bg,
 	// Background
 	bgBlack,
 	bgBlue,
@@ -43,13 +35,11 @@ export {
 	brightYellow,
 	cyan,
 	dim,
-	fg,
 	gray,
 	green,
 	hidden,
 	inverse,
 	italic,
-	link,
 	magenta,
 	red,
 	strikethrough,
@@ -57,19 +47,14 @@ export {
 	white,
 	yellow,
 } from "./runtime-exports.ts";
-// Text utilities
-export { stringWidth } from "./string-width.ts";
-export { center, padEnd, padStart } from "./pad.ts";
-// Capability detection
 export type {
 	CapabilityOverrides,
-	ChainableStyleFn,
 	ColorDepth,
 	ColorInput,
 	ColorMode,
 	ColorString,
+	PlainStyleFn,
 	StyleFn,
 	StyleInput,
-	StyleInstance,
 	StyleOptions,
 } from "./types.ts";

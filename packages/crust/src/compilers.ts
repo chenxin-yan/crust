@@ -1,10 +1,11 @@
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
-import { type RunProcessResult, runProcess, which } from "@crustjs/utils/process";
-import satisfies from "semver/functions/satisfies.js";
-import validVersion from "semver/functions/valid.js";
-import validRange from "semver/ranges/valid.js";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import { runProcess, which } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
+import { isValidRange, normalize as validVersion, satisfies } from "verkit";
 
-import { BUN_TARGETS, type BuildRuntime, type BunTarget, hostTarget } from "./targets.ts";
+import { BUN_TARGETS, hostTarget } from "./targets.ts";
+import type { BuildRuntime, BunTarget } from "./targets.ts";
 
 export type BuildRunner = {
 	command: string;
@@ -69,7 +70,7 @@ export function resolveBunBuildRunner(
  * true` is never Bun's compiled-in default, so it is never the self-copy target.
  * arm64 spellings with the suffix resolve to the plain aarch64 base instead.
  */
-export function bunBaselineAlias(target: BunTarget): string | null {
+function bunBaselineAlias(target: BunTarget): string | null {
 	return BUN_TARGETS.info[target].cpu === "x64" ? `${target}-baseline` : null;
 }
 
@@ -93,7 +94,7 @@ export function bunCompileTarget(
  * fallback and no `-baseline` alias can stand in for it (arm64 hosts).
  */
 export function assertTargetsBuildableWithoutBun(
-	targets: readonly BunTarget[],
+	targets: ReadonlyArray<BunTarget>,
 	runner: BuildRunner,
 	host = hostTarget(BUN_TARGETS),
 ): void {
@@ -113,17 +114,6 @@ export function assertTargetsBuildableWithoutBun(
 	);
 }
 
-/** The external `deno` on PATH; Deno has no embedded fallback. */
-export function resolveDenoBuildRunner(): BuildRunner {
-	const denoPath = which("deno");
-	if (!denoPath) {
-		throw new Error(
-			"Deno is required for the deno runtime but was not found on PATH.\n  Install Deno from https://deno.com/ and try again.",
-		);
-	}
-	return { command: denoPath, env: { ...process.env } };
-}
-
 /** The external `node` on PATH, which runs tsdown's executable builder; there is no embedded fallback. */
 export function resolveNodeBuildRunner(): BuildRunner {
 	const nodePath = which("node");
@@ -135,11 +125,7 @@ export function resolveNodeBuildRunner(): BuildRunner {
 	return { command: nodePath, env: { ...process.env } };
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Binary compiler versions
-// ────────────────────────────────────────────────────────────────────────────
-
-const RUNTIME_LABELS = { bun: "Bun", deno: "Deno", node: "Node" } as const;
+const RUNTIME_LABELS = { bun: "Bun", node: "Node" } as const;
 
 /** The compiler selected once for a build and the runtime version it embeds. */
 export type BuildCompiler = {
@@ -152,8 +138,8 @@ const COMPILER_VERSION_TIMEOUT_MS = 30_000;
 
 /**
  * Runtime version reported by the runner itself (`<command> --version`), never
- * the runtime hosting this process: `bun` prints `1.4.2`, `deno` prints
- * `deno 2.9.6 (…)`, `node` prints `v24.21.0`. Under the `BUN_BE_BUN` fallback
+ * the runtime hosting this process: `bun` prints `1.4.2`, `node` prints
+ * `v24.21.0`. Under the `BUN_BE_BUN` fallback
  * this is the embedded Bun, which is the compiler. `cwd` must be the directory
  * compilation runs in: a version-manager shim picks its runtime from it. A
  * probe still running after {@link COMPILER_VERSION_TIMEOUT_MS} is killed and
@@ -168,11 +154,10 @@ export async function readCompilerVersion(
 		env: runner.env,
 		cwd,
 		stdio: "collect",
-		timeout: COMPILER_VERSION_TIMEOUT_MS,
+		timeoutMs: COMPILER_VERSION_TIMEOUT_MS,
 	});
 	const stdout = result.stdout.trim();
-	const reported = runtime === "deno" ? /^deno (\S+)/.exec(stdout)?.[1] : stdout;
-	const version = result.exitCode === 0 && reported !== undefined ? validVersion(reported) : null;
+	const version = result.exitCode === 0 ? validVersion(stdout) : null;
 	if (version === null) {
 		const output = processOutput(result);
 		throw new Error(
@@ -182,8 +167,83 @@ export async function readCompilerVersion(
 	return version;
 }
 
+/**
+ * The value of `expression`, as a string, evaluated by `runner` with `-e` after `flags`; `value`
+ * is undefined unless the process exits 0 having written it. The value goes to a file of its own,
+ * not to stdout, where a project's `bunfig.toml` preload may print.
+ */
+export async function evaluateWithRunner(
+	runner: BuildRunner,
+	expression: string,
+	options: {
+		cwd?: string | undefined;
+		env?: NodeJS.ProcessEnv;
+		flags?: ReadonlyArray<string>;
+	} = {},
+): Promise<RunProcessResult & { value: string | undefined }> {
+	const { mkdtemp, readFile, rm } = process.getBuiltinModule("node:fs/promises");
+	const pathModule = process.getBuiltinModule("node:path");
+	const dir = await mkdtemp(
+		pathModule.join(process.getBuiltinModule("node:os").tmpdir(), "crust-evaluate-"),
+	);
+	const file = pathModule.join(dir, "value");
+	try {
+		const result = await runProcess(
+			runner.command,
+			[
+				...(options.flags ?? []),
+				"-e",
+				`require("node:fs").writeFileSync(process.env.CRUST_INTERNAL_VALUE_FILE, String(${expression}))`,
+			],
+			{
+				env: { ...(options.env ?? runner.env), CRUST_INTERNAL_VALUE_FILE: file },
+				cwd: options.cwd,
+				stdio: "collect",
+				timeoutMs: COMPILER_VERSION_TIMEOUT_MS,
+			},
+		);
+		const value =
+			result.exitCode === 0 ? await readFile(file, "utf8").catch(() => undefined) : undefined;
+		return { ...result, value };
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+/**
+ * Those of `specifiers` that the building Bun, run in `cwd` as for {@link readCompilerVersion},
+ * loads as built-in modules. Bun lists fewer than it loads (no `node:test`), and two of its
+ * answers differ for some names (`isBuiltin("node:ws")` though no `node:ws` loads;
+ * `Bun.resolveSync` accepts `bun:wrap`, `process.getBuiltinModule` does not): a name counts only
+ * when `process.getBuiltinModule` returns it and `Bun.resolveSync` names no file.
+ */
+export async function readBunBuiltins(
+	runner: BuildRunner,
+	cwd: string,
+	specifiers: ReadonlyArray<string>,
+): Promise<ReadonlySet<string>> {
+	const result = await evaluateWithRunner(
+		runner,
+		`JSON.stringify(JSON.parse(process.env.CRUST_INTERNAL_SPECIFIERS).filter((name) => { try { return process.getBuiltinModule(name) !== undefined && !require("node:path").isAbsolute(Bun.resolveSync(name, process.cwd())); } catch { return false; } }))`,
+		{ cwd, env: { ...runner.env, CRUST_INTERNAL_SPECIFIERS: JSON.stringify(specifiers) } },
+	);
+	let names: JsonValue = null;
+	try {
+		names = parseJsonText(result.value ?? "");
+	} catch {
+		// Reported below with the output.
+	}
+	if (!isStringArray(names)) {
+		const output = processOutput(result);
+		throw new Error(
+			`Could not read the built-in modules of ${runner.command} (exit ${result.exitCode})${output ? `:\n${output}` : "."}`,
+		);
+	}
+	return new Set(names);
+}
+
 export function isVersionRange(value: JsonValue): value is string {
-	return typeof value === "string" && validRange(value) !== null;
+	return typeof value === "string" && isValidRange(value);
 }
 
 /**
@@ -196,12 +256,16 @@ export function assertCompilerSatisfiesEngines(
 	userPackageJson: JsonObject,
 ): void {
 	const { engines } = userPackageJson;
-	if (engines === undefined) return;
+	if (engines === undefined) {
+		return;
+	}
 	if (!isJsonObject(engines)) {
 		throw new Error("package.json engines must be an object of runtime version ranges.");
 	}
 	const constraint = engines[compiler.runtime];
-	if (constraint === undefined) return;
+	if (constraint === undefined) {
+		return;
+	}
 	const field = `package.json engines.${compiler.runtime}`;
 	if (!isVersionRange(constraint)) {
 		throw new Error(
@@ -219,52 +283,21 @@ export function assertCompilerSatisfiesEngines(
 }
 
 /**
- * Select the binary compiler once for a build: the Bun runner (external bun
- * first, then the embedded fallback) or the external deno. Returns its actual
- * version, read in the project directory `cwd`, after validating it against
- * `engines`. Pass `runner` and the same `cwd` on to the `exec*`/`buildEntrypoint`
+ * Select the Bun binary compiler once for a build: external bun first, then
+ * the embedded fallback. Returns its actual version, read in the project
+ * directory `cwd`, after validating it against `engines`. Pass `runner` and the same `cwd` on to the `exec*`/`buildEntrypoint`
  * helpers so every step uses this same compiler.
  */
 export async function resolveBinaryCompiler(
-	runtime: "bun" | "deno",
 	userPackageJson: JsonObject,
 	cwd: string,
 ): Promise<BuildCompiler> {
-	const runner = runtime === "bun" ? resolveBunBuildRunner() : resolveDenoBuildRunner();
-	const compiler = { runtime, runner, version: await readCompilerVersion(runtime, runner, cwd) };
+	const runner = resolveBunBuildRunner();
+	const compiler: BuildCompiler = {
+		runtime: "bun",
+		runner,
+		version: await readCompilerVersion("bun", runner, cwd),
+	};
 	assertCompilerSatisfiesEngines(compiler, userPackageJson);
 	return compiler;
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Deno runtime packages (native `deno bundle`)
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Oldest `deno` accepted to bundle a Deno runtime package. Deno 2.4 resolves a
- * package.json project's npm dependencies from the registry instead of its
- * installed node_modules, so it can bundle a different Crust than the project
- * installed. Tested on Linux x64 with Deno 2.5.0 through 2.9.6.
- */
-export const DENO_PACKAGE_MIN_VERSION = "2.5.0";
-
-/**
- * Select the external deno that bundles a Deno runtime package, reading its
- * version in the project directory `cwd`. Call it before staging is replaced.
- * A runtime package embeds no Deno, so `engines.deno` stays a consumer
- * requirement and is not checked against this bundler.
- */
-export async function resolveDenoPackageBundler(
-	cwd: string,
-	runner: BuildRunner = resolveDenoBuildRunner(),
-): Promise<BuildCompiler> {
-	const version = await readCompilerVersion("deno", runner, cwd);
-	if (!satisfies(version, `>=${DENO_PACKAGE_MIN_VERSION}`, { includePrerelease: true })) {
-		throw new Error(
-			`Deno ${version} (${runner.command}) cannot bundle a Deno runtime package; deno ${DENO_PACKAGE_MIN_VERSION} or newer is required.\n` +
-				"  Older deno bundle resolves package.json dependencies from the npm registry instead of the installed node_modules.\n" +
-				"  crust does not install or upgrade Deno; put a newer deno first on PATH (e.g. with your version manager).",
-		);
-	}
-	return { runtime: "deno", runner, version };
 }

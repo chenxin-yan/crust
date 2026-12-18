@@ -5,20 +5,24 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
 
-import { type BuildReport, defineExtensionId, type InvocationIO } from "@crustjs/core";
-import { BUILD_OUT_DIR_ENV, type CommandSnapshot, SNAPSHOT_PATH_ENV } from "@crustjs/core/tooling";
 import { yellow } from "@crustjs/style";
 import { isErrnoException } from "@crustjs/utils/error";
-import { isJsonObject, type JsonObject, type JsonValue } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
+import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
-import { killProcessTree } from "@crustjs/utils/process";
+import { bindToProcessLifetime, killProcessTree } from "@crustjs/utils/process";
+import type { BuildReport } from "crustjs";
+import { BUILD_OUT_DIR_ENV, SNAPSHOT_PATH_ENV } from "crustjs/tooling";
+import type { CommandSnapshot } from "crustjs/tooling";
 
-import { toBunEnvFileArgs } from "./bundle.ts";
-import { type BuildRunner, resolveBunBuildRunner } from "./compilers.ts";
+import { toBunDefineArgs, toBunEnvFileArgs, withDefineEnvironment } from "./bundle.ts";
+import { resolveBunBuildRunner } from "./compilers.ts";
+import type { BuildRunner } from "./compilers.ts";
+import type { LineIO } from "./distribute.ts";
 
 const SNAPSHOT_TIMEOUT_MS = 30_000;
-const SNAPSHOT_FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 function isBuildReport(value: JsonValue): value is JsonObject & BuildReport {
 	return (
@@ -28,6 +32,8 @@ function isBuildReport(value: JsonValue): value is JsonObject & BuildReport {
 			(extension: JsonValue): extension is JsonObject & BuildReport["extensions"][number] =>
 				isJsonObject(extension) &&
 				typeof extension.id === "string" &&
+				extension.id !== "" &&
+				extension.id === extension.id.trim() &&
 				Array.isArray(extension.files) &&
 				extension.files.every((file: JsonValue): file is string => typeof file === "string"),
 		)
@@ -44,33 +50,46 @@ function isCommandSnapshot(value: JsonValue): value is JsonObject & CommandSnaps
 	);
 }
 
+/** The command at `path` below the root, and the file `defineCommand()` was called in for it. */
+export type CommandSource = { path: Array<string>; file: string };
+
+/** What the entry's Core recorded; none from a Core that predates it. */
+async function readCommandSources(snapshotDir: string): Promise<Array<CommandSource>> {
+	let parsed: JsonValue;
+	try {
+		parsed = parseJsonText(await readFile(join(snapshotDir, "command-sources.json"), "utf8"));
+	} catch {
+		return [];
+	}
+	const listed: ReadonlyArray<JsonValue> = Array.isArray(parsed) ? parsed : [];
+	return listed.flatMap((source) =>
+		isJsonObject(source) && isStringArray(source.path) && typeof source.file === "string"
+			? [
+					{
+						path: source.path,
+						// A stack names a file by path under Bun and by URL under Node.
+						file: source.file.startsWith("file://") ? fileURLToPath(source.file) : source.file,
+					},
+				]
+			: [],
+	);
+}
+
 /**
- * Prepare a CLI entry's Command Snapshot in the user's project context.
- *
- * The entry runs as a subprocess with `CRUST_INTERNAL_SNAPSHOT_PATH` pointing
- * to a temporary file. `.execute()` validates and writes the command graph and
- * adjacent Build Report, then exits before any following entrypoint code can run.
- *
- * Runs with the same bun as compilation (`resolveBunBuildRunner`, or the
- * pinned Bun `runner`): bun on PATH, or a compiled standalone crust executable
- * as `BUN_BE_BUN=1`, so arbitrary `.ts` entries run without a separate `bun`
- * install.
- *
- * After `timeoutMs`, the entry's POSIX process group or live Windows process
- * tree is killed and preparation fails, even if a descendant still holds stderr.
- * On POSIX, SIGINT, SIGTERM, SIGHUP, SIGQUIT or a synchronous exit of this
- * process also kills the entry's group, and whatever remains of the group is
- * killed once preparation settles.
+ * Run the source entry with the build's Bun and defines, without __CRUST_BUILT__.
+ * The snapshot protocol exits before user code after execute() runs. Bound the process
+ * group's lifetime even if descendants keep stderr open.
  */
 export async function buildEntrypoint(
 	entryPath: string,
 	outDir: string,
-	envFiles: readonly string[],
-	io: InvocationIO,
+	envFiles: ReadonlyArray<string>,
+	define: Readonly<Record<string, string>>,
+	io: LineIO,
 	cwd: string,
 	runner: BuildRunner = resolveBunBuildRunner(),
 	timeoutMs = SNAPSHOT_TIMEOUT_MS,
-): Promise<{ snapshot: CommandSnapshot; build: BuildReport }> {
+): Promise<{ snapshot: CommandSnapshot; build: BuildReport; sources: Array<CommandSource> }> {
 	const absoluteEntry = resolve(entryPath);
 	const snapshotDir = await mkdtemp(join(tmpdir(), "crust-snapshot-"));
 	const snapshotPath = join(snapshotDir, "command.json");
@@ -78,9 +97,10 @@ export async function buildEntrypoint(
 
 	try {
 		const detached = process.platform !== "win32";
-		const proc = spawn(runner.command, [...toBunEnvFileArgs(envFiles), absoluteEntry], {
+		const args = [...toBunEnvFileArgs(envFiles), ...toBunDefineArgs(define), absoluteEntry];
+		const proc = spawn(runner.command, args, {
 			env: {
-				...runner.env,
+				...withDefineEnvironment(runner.env, define),
 				[SNAPSHOT_PATH_ENV]: snapshotPath,
 				[BUILD_OUT_DIR_ENV]: resolve(outDir),
 			},
@@ -96,8 +116,8 @@ export async function buildEntrypoint(
 				let failure = new Error(message);
 				try {
 					killProcessTree(proc);
-				} catch (cause) {
-					failure = new Error(`${message}\n  Process-tree cleanup failed.`, { cause });
+				} catch (error) {
+					failure = new Error(`${message}\n  Process-tree cleanup failed.`, { cause: error });
 				}
 				// A descendant holding the inherited stderr pipe must not keep "close" pending.
 				proc.stderr.destroy();
@@ -107,19 +127,10 @@ export async function buildEntrypoint(
 		const timer = setTimeout(
 			() =>
 				stop(
-					`Command Snapshot preparation timed out after ${timeoutMs / 1_000}s.\n  An Extension build hook may be hanging. Use --no-validate to skip entry preparation and build hooks.`,
+					`Command Snapshot preparation timed out after ${timeoutMs / 1000}s.\n  An Extension build hook may be hanging. Use --no-validate to skip entry preparation and build hooks.`,
 				),
 			timeoutMs,
 		);
-		// The detached group no longer receives terminal signals, so the entry stops with this
-		// process. Like Core's SIGINT handling, re-raise only when no other listener owns the signal.
-		// SIGKILL and native crashes cannot be observed and still orphan the entry.
-		const onSignal = (signal: NodeJS.Signals): void => {
-			removeLifetimeListeners();
-			stop(`Command Snapshot preparation was interrupted by ${signal}.`);
-			if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
-		};
-		// Also runs on synchronous exits (process.exit, uncaught errors), which skip the awaited cleanup.
 		const killRemainingGroup = (): void => {
 			try {
 				killProcessTree(proc);
@@ -127,22 +138,22 @@ export async function buildEntrypoint(
 				// Best effort: the preparation outcome (or the exiting process) takes precedence.
 			}
 		};
-		const removeLifetimeListeners = (): void => {
-			for (const signal of SNAPSHOT_FORWARDED_SIGNALS) process.removeListener(signal, onSignal);
-			process.removeListener("exit", killRemainingGroup);
-		};
-		if (detached) {
-			for (const signal of SNAPSHOT_FORWARDED_SIGNALS) process.prependListener(signal, onSignal);
-			process.on("exit", killRemainingGroup);
-		}
-		const [rawStderr, [exitCode]] = await Promise.race([
+		const release = detached
+			? bindToProcessLifetime({
+					onSignal: (signal) => stop(`Command Snapshot preparation was interrupted by ${signal}.`),
+					onExit: killRemainingGroup,
+				})
+			: () => {};
+		const [rawStderr] = await Promise.race([
 			Promise.all([text(proc.stderr), once(proc, "close")]),
 			stopped,
 		]).finally(() => {
 			clearTimeout(timer);
-			removeLifetimeListeners();
+			release();
 			// Workers the entry left behind in its detached group would escape terminal signals.
-			if (detached) killRemainingGroup();
+			if (detached) {
+				killRemainingGroup();
+			}
 		});
 		const stderr = rawStderr.trim();
 
@@ -154,7 +165,7 @@ export async function buildEntrypoint(
 			);
 		}
 
-		if (exitCode !== 0) {
+		if (proc.exitCode !== 0) {
 			// stderr contains the raw error message from the snapshot subprocess
 			throw new Error(stderr || "Command Snapshot preparation failed");
 		}
@@ -178,7 +189,7 @@ export async function buildEntrypoint(
 		} catch (error) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				throw new Error(
-					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await app.execute() and uses a compatible @crustjs/core version.`,
+					`Entry exited without producing a Command Snapshot.\n  Ensure ${absoluteEntry} calls await execute(app) and uses a compatible crustjs version.`,
 					{ cause: error },
 				);
 			}
@@ -187,14 +198,14 @@ export async function buildEntrypoint(
 		let snapshot: CommandSnapshot;
 		try {
 			// Written by the application's Core, like the Build Report below.
-			const parsed: JsonValue = JSON.parse(serialized);
+			const parsed = parseJsonText(serialized);
 			if (!isCommandSnapshot(parsed)) {
 				throw new Error("Expected a root command with a string meta.name.");
 			}
 			snapshot = parsed;
 		} catch (error) {
 			throw new Error(
-				`Entry produced an invalid Command Snapshot.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version.`,
+				`Entry produced an invalid Command Snapshot.\n  Ensure ${absoluteEntry} uses a compatible crustjs version.`,
 				{ cause: error },
 			);
 		}
@@ -205,7 +216,7 @@ export async function buildEntrypoint(
 		} catch (error) {
 			if (isErrnoException(error) && error.code === "ENOENT") {
 				throw new Error(
-					`Entry produced a Command Snapshot without a Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version.`,
+					`Entry produced a Command Snapshot without a Build Report.\n  Ensure ${absoluteEntry} uses a compatible crustjs version.`,
 					{ cause: error },
 				);
 			}
@@ -213,12 +224,11 @@ export async function buildEntrypoint(
 		}
 		try {
 			// The subprocess uses the application's Core, which may have a different report contract.
-			const build: JsonValue = JSON.parse(serializedBuild);
+			const build = parseJsonText(serializedBuild);
 			if (!isBuildReport(build)) {
-				throw new Error("Expected extensions with string ids and files arrays.");
+				throw new Error("Expected extensions with non-empty, trimmed string ids and files arrays.");
 			}
 			for (const extension of build.extensions) {
-				defineExtensionId(extension.id);
 				for (const file of extension.files) {
 					// Reports use Core's normalized POSIX-relative paths, not arbitrary entry side effects.
 					const path = resolve(outDir, file);
@@ -238,10 +248,10 @@ export async function buildEntrypoint(
 					}
 				}
 			}
-			return { snapshot, build };
+			return { snapshot, build, sources: await readCommandSources(snapshotDir) };
 		} catch (error) {
 			throw new Error(
-				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible @crustjs/core version; upgrade Core, @crustjs/crust, and build-hook Extensions together to the pure-return build API.`,
+				`Entry produced an invalid Build Report.\n  Ensure ${absoluteEntry} uses a compatible crustjs version; upgrade crustjs, @crustjs/cli, and build-hook Extensions together.`,
 				{ cause: error },
 			);
 		}

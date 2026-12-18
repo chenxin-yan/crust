@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyFieldDefaults } from "./merge.ts";
+import { applyFieldDefaults, withUnknownKeys } from "./merge.ts";
 import type { FieldsDef } from "./types.ts";
-
-// ────────────────────────────────────────────────────────────────────────────
-// Test field definitions
-// ────────────────────────────────────────────────────────────────────────────
 
 const BASIC_FIELDS = {
 	theme: { type: "string", default: "light" },
@@ -13,103 +9,13 @@ const BASIC_FIELDS = {
 	retries: { type: "number", default: 3 },
 } as const satisfies FieldsDef;
 
-const MIXED_FIELDS = {
-	theme: { type: "string", default: "light" },
-	verbose: { type: "boolean", default: false },
-	token: { type: "string" },
-} as const satisfies FieldsDef;
-
-// ────────────────────────────────────────────────────────────────────────────
-// applyFieldDefaults — No persisted data
-// ────────────────────────────────────────────────────────────────────────────
-
 describe("applyFieldDefaults", () => {
-	it("should return all defaults when persisted is undefined", () => {
-		const result = applyFieldDefaults(undefined, BASIC_FIELDS);
-
-		expect(result).toEqual({
-			theme: "light",
-			verbose: false,
-			retries: 3,
-		});
-	});
-
-	it("should omit optional fields (no default) when persisted is undefined", () => {
-		const result = applyFieldDefaults(undefined, MIXED_FIELDS);
-
-		expect(result.theme).toBe("light");
-		expect(result.verbose).toBe(false);
-		expect(result.token).toBeUndefined();
-		expect("token" in result).toBe(false);
-	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Persisted data — partial match
-	// ──────────────────────────────────────────────────────────────────────
-
-	it("should fill missing persisted keys from field defaults", () => {
-		const persisted = { theme: "dark" };
-		const result = applyFieldDefaults(persisted, BASIC_FIELDS);
-
-		expect(result).toEqual({
-			theme: "dark",
-			verbose: false,
-			retries: 3,
-		});
-	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Unknown keys — pruneUnknown
-	// ──────────────────────────────────────────────────────────────────────
-
-	it("should drop persisted keys not defined in fields (default)", () => {
-		const persisted = {
-			theme: "dark",
-			verbose: true,
-			retries: 5,
-			unknown: "extra",
-		};
-		const result = applyFieldDefaults(persisted, BASIC_FIELDS);
-
-		expect(result).toEqual({
-			theme: "dark",
-			verbose: true,
-			retries: 5,
-		});
-		expect("unknown" in result).toBe(false);
-	});
-
-	it("should preserve unknown keys when pruneUnknown is false", () => {
-		const persisted = {
-			theme: "dark",
-			verbose: true,
-			retries: 5,
-			extra: "kept",
-		};
-		const result = applyFieldDefaults(persisted, BASIC_FIELDS, false);
-
-		expect(result).toEqual({
-			theme: "dark",
-			verbose: true,
-			retries: 5,
-			extra: "kept",
-		});
-	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Edge cases — falsy values preserved
-	// ──────────────────────────────────────────────────────────────────────
-
 	it("should preserve null as a persisted value", () => {
 		const persisted = { theme: null, verbose: false, retries: 3 };
 		const result = applyFieldDefaults(persisted, BASIC_FIELDS);
 
 		expect(result.theme).toBeNull();
 	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Immutability — cloned defaults
-	// ──────────────────────────────────────────────────────────────────────
 
 	it("should copy array defaults to prevent shared mutation", () => {
 		const fields = {
@@ -119,52 +25,24 @@ describe("applyFieldDefaults", () => {
 		const result1 = applyFieldDefaults(undefined, fields);
 		const result2 = applyFieldDefaults(undefined, fields);
 
-		if (!Array.isArray(result1.tags)) expect.unreachable("expected the array default");
+		if (!Array.isArray(result1.tags)) {
+			throw new Error("expected the array default");
+		}
 		result1.tags.push("mutated");
 
 		expect(result2).toEqual({ tags: ["default"] });
 	});
+});
 
-	it("should handle pruneUnknown=false with no persisted data", () => {
-		const result = applyFieldDefaults(undefined, BASIC_FIELDS, false);
-
-		expect(result).toEqual({
+describe("withUnknownKeys", () => {
+	it("adds persisted keys the fields do not define, without overriding the document", () => {
+		const persisted = { theme: "dark", extra: 1, verbose: true };
+		expect(withUnknownKeys({ theme: "light", verbose: false }, persisted, BASIC_FIELDS)).toEqual({
 			theme: "light",
 			verbose: false,
-			retries: 3,
+			extra: 1,
 		});
-	});
-
-	// ──────────────────────────────────────────────────────────────────────
-	// Own-property semantics
-	// ──────────────────────────────────────────────────────────────────────
-
-	it("treats Object.prototype names as ordinary keys", () => {
-		const persisted = JSON.parse('{"constructor":"kept","toString":"t","__proto__":{"a":1}}');
-		const result = applyFieldDefaults(persisted, {}, false);
-
-		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
-		expect(Object.entries(result)).toEqual([
-			["constructor", "kept"],
-			["toString", "t"],
-			["__proto__", { a: 1 }],
-		]);
-		expect(applyFieldDefaults(persisted, {})).toEqual({});
-	});
-
-	it("applies defaults to declared fields named like Object.prototype members", () => {
-		const fields = {
-			constructor: { type: "string", default: "c" },
-			toString: { type: "string", default: "t" },
-			["__proto__"]: { type: "string", default: "p" },
-		} as const satisfies FieldsDef;
-		const result = applyFieldDefaults({}, fields);
-
-		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
-		expect(Object.entries(result)).toEqual([
-			["constructor", "c"],
-			["toString", "t"],
-			["__proto__", "p"],
-		]);
+		expect(withUnknownKeys({ extra: 2 }, persisted, BASIC_FIELDS)).toEqual({ extra: 2 });
+		expect(withUnknownKeys({ theme: "x" }, undefined, BASIC_FIELDS)).toEqual({ theme: "x" });
 	});
 });

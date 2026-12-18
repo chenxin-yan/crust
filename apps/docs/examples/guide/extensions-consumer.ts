@@ -1,15 +1,13 @@
-import { Crust, defineCommand, defineExtension, defineExtensionId } from "@crustjs/core";
-import { visibleSectionsFor } from "@crustjs/core/tooling";
+import { execute, Crust, defineCommand, defineExtension } from "crustjs";
+import { visibleSectionsFor } from "crustjs/tooling";
 
-const WEB_DOCS = defineExtensionId("acme:web-docs");
-
-export const webDocs = defineExtension(WEB_DOCS).build(({ snapshot }) => {
+export const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => {
 	// [!code highlight]
-	const lines = visibleSectionsFor(snapshot, WEB_DOCS).flatMap(({ path, sections }) => [
-		//                                                             ^?
-		//                                                                   ^?
+	const lines = visibleSectionsFor(snapshot, webDocs).flatMap(({ path, sections }) => [
+		//                                                            ^?
+		//                                                                  ^?
 		`# ${[snapshot.meta.name, ...path].join(" ")}`,
-		...sections.map((s) => `## ${s.title}\n${s.body}`),
+		...sections.map((s) => `## ${s.title}\n\n${s.body}`),
 	]);
 	return [{ path: "web-docs/docs.md", content: lines.join("\n\n") }];
 });
@@ -27,4 +25,4 @@ const deploy = defineCommand(
 );
 
 const app = new Crust("my-cli").add(deploy).extend(webDocs);
-await app.execute();
+await execute(app);

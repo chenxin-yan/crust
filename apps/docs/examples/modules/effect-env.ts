@@ -1,7 +1,7 @@
 //#region env-example
-import { Crust } from "@crustjs/core";
 import { handler, service } from "@crustjs/effect";
-import { defineEnv } from "@crustjs/env";
+import { Crust } from "crustjs";
+import { defineEnv } from "crustjs/env";
 import { Effect } from "effect";
 
 const env = defineEnv("env", {

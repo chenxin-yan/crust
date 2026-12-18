@@ -1,6 +1,13 @@
+/**
+ * @module-tag windows
+ * @module-tag macos
+ * @module-tag network
+ * @module-tag mise
+ */
 import {
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -11,91 +18,58 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { BuildOptions } from "@crustjs/crust";
+import type { BuildOptions } from "@crustjs/cli";
+import { isJsonObject } from "@crustjs/utils/json";
+import { which } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { BUN_TARGETS, hostTarget, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
-import { type RunProcessResult, which } from "../../utils/src/process.ts";
+import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
+import { defined, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
-type Runtime = "bun" | "node" | "deno";
+type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
 
 const builtCliPath = resolve(import.meta.dirname, "..", ".crust", "root", "bin", "create-crust.js");
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
-const smokeRoot = join(process.env.RUNNER_TEMP ?? tmpdir(), "create-crust-smoke");
+// A directory of this run's own: two runs on one machine would otherwise write over each other.
+const smokeRoot = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "create-crust-smoke-"));
 const localPackageDir = join(smokeRoot, "local-packages");
-const smokeEnabled = process.env.CREATE_CRUST_SMOKE === "1";
-// Resolved path so Windows spawns deno.exe without a shell; also the presence probe.
-const denoPath = which("deno");
-// Deno is optional locally but mandatory in CI, where a missing binary must fail loudly.
-const denoSkipReason =
-	denoPath === null && !process.env.CI
-		? "deno is not on PATH; skipping the Deno smoke case (set CI=1 to make it mandatory)"
-		: null;
 
-const localDependencyPackages = [
-	{
-		// Runtime dependency of core; has no dist/index.js, any subpath output works.
-		name: "@crustjs/utils",
-		dir: "utils",
-		requiredBuildOutput: "dist/terminal.js",
-	},
-	{
-		name: "@crustjs/style",
-		dir: "style",
-		requiredBuildOutput: "dist/index.js",
-	},
-	{
-		name: "@crustjs/core",
-		dir: "core",
-		requiredBuildOutput: "dist/index.js",
-	},
-	{
-		name: "@crustjs/extensions",
-		dir: "extensions",
-		requiredBuildOutput: "dist/index.js",
-	},
-	{
-		// The 0.2.0 cohort is unpublished until release; link the workspace
-		// package so the scaffolded project's devDependency resolves. Linked
-		// (not packed): the published layout is the staged `.crust/root`, while
-		// the workspace package's bin is its source, which the smoke runs with
-		// Bun by path.
-		name: "@crustjs/crust",
-		dir: "crust",
-	},
-] as const;
+// The scaffolded project's runtime dependencies, packed from their local builds.
+const packedPackages = workspaceClosure(["crustjs"]);
+// Linked, not packed: the published layout is the staged `.crust/root`, while the workspace
+// package's bin is its source, which the smoke runs with Bun by path.
+const linkedCrustDir = join(repoRoot, "packages", "crust");
 
 let localSpecs: Record<string, string> = {};
+// Generated projects run on the oldest Node that core's engines allow, first on PATH.
+let floorNodeDir = "";
 // Every command is killed by this deadline, set below the running hook or case timeout.
 let commandDeadline = 0;
 // A failed case leaves the workspace behind for the CI failure artifact.
 let keepSmokeRoot = false;
 
 /** Windows: spawn `cmd /c npm …` so npm resolves (`.cmd` shims need a shell). */
-function npmArgv(args: string[]): string[] {
+function npmArgv(args: Array<string>): Array<string> {
 	if (process.platform === "win32") {
 		return ["cmd", "/c", "npm", ...args];
 	}
 	return ["npm", ...args];
 }
 
-function denoArgv(args: string[]): string[] {
-	if (denoPath === null) {
-		throw new Error("deno is required on PATH for the Deno smoke case but was not found.");
-	}
-	return [denoPath, ...args];
-}
-
 function run(
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	env?: Record<string, string>,
 ): Promise<RunProcessResult> {
-	return runBoundedProcess(command[0]!, command.slice(1), {
+	return runBoundedProcess(defined(command[0], "a command to run"), command.slice(1), {
 		cwd,
 		env: {
 			...process.env,
+			PATH: `${floorNodeDir}${delimiter}${process.env.PATH}`,
 			...env,
 		},
 		timeout: Math.max(1, commandDeadline - Date.now()),
@@ -104,7 +78,7 @@ function run(
 
 function formatFailure(
 	label: string,
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	result: RunProcessResult,
 ): string {
@@ -120,7 +94,7 @@ function formatFailure(
 
 function assertSuccess(
 	label: string,
-	command: string[],
+	command: Array<string>,
 	cwd: string,
 	result: RunProcessResult,
 ): void {
@@ -130,33 +104,29 @@ function assertSuccess(
 }
 
 /** The linked workspace crust's bin is its Bun source entry, so run it with Bun. */
-function crustBuildArgv(projectDir: string, artifact: Artifact): string[] {
-	const crustCli = join(projectDir, "node_modules", "@crustjs", "crust", "src", "cli.ts");
-	// Host-only target avoids cross-compile downloads (flaky on Windows CI for Linux Bun artifacts).
-	return [
-		which("bun")!,
-		crustCli,
-		"build",
-		...(artifact === "package" ? [] : ["--target", "host"]),
-	];
+function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
+	const crustCli = join(projectDir, "node_modules", "@crustjs/cli", "src", "cli.ts");
+	if (artifact === "package") {
+		return [defined(which("bun"), "bun on PATH"), crustCli, "build"];
+	}
+	// The scaffold lists every target; this machine's alone avoids cross-compile
+	// downloads (flaky on Windows CI for Linux Bun artifacts).
+	const target = runtime === "bun" ? hostTarget(BUN_TARGETS) : hostTarget(NODE_TARGETS);
+	if (!target) {
+		throw new Error(`No ${runtime} target matches this machine.`);
+	}
+	return [defined(which("bun"), "bun on PATH"), crustCli, "build", "--target", target];
 }
 
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 	mkdirSync(localPackageDir, { recursive: true });
 	const specs: Record<string, string> = {};
+	specs["@crustjs/cli"] = `file:${linkedCrustDir.replaceAll("\\", "/")}`;
 
-	for (const pkg of localDependencyPackages) {
-		const packageDir = join(repoRoot, "packages", pkg.dir);
-		if (!("requiredBuildOutput" in pkg)) {
-			specs[pkg.name] = `file:${packageDir.replaceAll("\\", "/")}`;
-			continue;
-		}
-
-		const requiredBuildOutput = join(packageDir, pkg.requiredBuildOutput);
-		if (!existsSync(requiredBuildOutput)) {
-			throw new Error(
-				`Built package output not found at ${requiredBuildOutput}. Run the package build before test:smoke.`,
-			);
+	for (const pkg of packedPackages) {
+		const packageDir = pkg.dir;
+		if (!existsSync(join(packageDir, "dist"))) {
+			throw new Error(`${pkg.name} has no dist. Run the package build first.`);
 		}
 
 		const before = new Set(readdirSync(localPackageDir));
@@ -184,16 +154,20 @@ async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 	return specs;
 }
 
-function useLocalDependencyPackages(projectDir: string, specs: Record<string, string>): void {
+function linkLocalDependencyPackages(projectDir: string, specs: Record<string, string>): void {
 	const packageJsonPath = join(projectDir, "package.json");
-	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+	const packageJson = readJsonObject(packageJsonPath);
 
 	packageJson.devDependencies ??= {};
+	const devDependencies = jsonObject(packageJson, "devDependencies");
+	const dependencies = isJsonObject(packageJson.dependencies)
+		? packageJson.dependencies
+		: undefined;
 	for (const [name, spec] of Object.entries(specs)) {
-		if (packageJson.dependencies?.[name] !== undefined) {
-			packageJson.dependencies[name] = spec;
+		if (dependencies?.[name] !== undefined) {
+			dependencies[name] = spec;
 		} else {
-			packageJson.devDependencies[name] = spec;
+			devDependencies[name] = spec;
 		}
 	}
 
@@ -202,25 +176,27 @@ function useLocalDependencyPackages(projectDir: string, specs: Record<string, st
 
 /**
  * Adds a second `bin` entry to a scaffolded project: `src/admin.ts` is the
- * template entry with its root command renamed to `<name>-admin`, so the
- * build has two commands with distinct names, entries, and actions.
+ * template's app with its root command renamed to `<name>-admin`, executed under
+ * the entry's shebang, so the build has two commands with distinct names, entries,
+ * and actions.
  */
 function addSecondEntry(projectDir: string, name: string): string {
 	const command = `${name}-admin`;
 	const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
+	const app = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
 	writeFileSync(
 		join(projectDir, "src", "admin.ts"),
-		cli.replace(`new Crust(${JSON.stringify(name)}`, `new Crust(${JSON.stringify(command)}`),
+		`${cli.slice(0, cli.indexOf("\n") + 1)}${app.replace(`new Crust(${JSON.stringify(name)}`, `new Crust(${JSON.stringify(command)}`)}\nimport { execute } from "crustjs";\nawait execute(app);\n`,
 	);
 	const packageJsonPath = join(projectDir, "package.json");
-	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
-	packageJson.bin[command] = "src/admin.ts";
+	const packageJson = readJsonObject(packageJsonPath);
+	jsonObject(packageJson, "bin")[command] = "src/admin.ts";
 	writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, "\t")}\n`);
 	return command;
 }
 
 /** A `node_modules/.bin` command the way a shell runs it: the `.cmd` shim through cmd.exe on Windows. */
-function shimArgv(binDir: string, command: string, args: string[]): string[] {
+function shimArgv(binDir: string, command: string, args: Array<string>): Array<string> {
 	return process.platform === "win32"
 		? ["cmd", "/c", join(binDir, `${command}.cmd`), ...args]
 		: [join(binDir, command), ...args];
@@ -237,7 +213,7 @@ async function linkAndRunCommands(
 	label: string,
 	packageDir: string,
 	consumerDir: string,
-	commands: readonly string[],
+	commands: ReadonlyArray<string>,
 ): Promise<void> {
 	mkdirSync(consumerDir, { recursive: true });
 	writeFileSync(
@@ -253,7 +229,7 @@ async function linkAndRunCommands(
 	const registerCommand = npmArgv(["link", ...linkFlags]);
 	const register = await run(registerCommand, packageDir, npmEnv);
 	assertSuccess(`${label} npm link (register)`, registerCommand, packageDir, register);
-	const { name } = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+	const name = jsonString(readJsonObject(join(packageDir, "package.json")), "name");
 	const linkCommand = npmArgv(["link", name, ...linkFlags]);
 	const link = await run(linkCommand, consumerDir, npmEnv);
 	assertSuccess(`${label} npm link ${name}`, linkCommand, consumerDir, link);
@@ -276,7 +252,7 @@ async function linkAndRunCommands(
 async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void> {
 	const sampleDir = join(smokeRoot, `smoke-${runtime}-${artifact}`);
 	const scaffoldCommand = [
-		which("bun")!,
+		defined(which("bun"), "bun on PATH"),
 		builtCliPath,
 		sampleDir,
 		"--runtime",
@@ -295,82 +271,86 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	expect(existsSync(join(sampleDir, "package.json"))).toBe(true);
 	expect(existsSync(join(sampleDir, "tsconfig.json"))).toBe(true);
 	expect(existsSync(join(sampleDir, "src", "cli.ts"))).toBe(true);
+	expect(existsSync(join(sampleDir, "src", "app.test.ts"))).toBe(true);
 	expect(existsSync(join(sampleDir, "README.md"))).toBe(true);
 
 	const name = basename(sampleDir);
 	const commands = [name, addSecondEntry(sampleDir, name)];
-	useLocalDependencyPackages(sampleDir, localSpecs);
-	// npm installs every runtime's project, including Deno's. create-crust itself
-	// runs `deno install` for Deno projects, but `deno install` treats the smoke's
-	// `file:` tarball specs as directory links (it symlinks the .tgz path), so the
-	// install step is test infrastructure here; `deno check` and `deno compile`
-	// then consume the npm-populated node_modules as Deno's default BYONM layout.
+	linkLocalDependencyPackages(sampleDir, localSpecs);
 	// Audit/funding lookups hit registry endpoints the smoke test does not need;
 	// when they degrade, npm blocks on them and the test times out.
 	const installCommand = npmArgv(["install", "--no-audit", "--no-fund"]);
+	// A Node binary project installs and compiles with a Node the floor is too old for: it
+	// lists tsdown, which needs >=26 to build executables and crashes the floor's npm (<11.6).
+	const seaNodeDir = runtime === "node" && artifact === "binary" ? seaNodeBinDir() : null;
+	const seaEnv = seaNodeDir
+		? { PATH: `${seaNodeDir}${delimiter}${floorNodeDir}${delimiter}${process.env.PATH}` }
+		: {};
 	const install = await run(installCommand, sampleDir, {
 		BUN_BE_BUN: "1",
 		npm_config_user_agent: "npm/10.0.0 node/v22.0.0",
+		...seaEnv,
 	});
 	assertSuccess("generated project install", installCommand, sampleDir, install);
 	expect(existsSync(join(sampleDir, "node_modules"))).toBe(true);
 	// The local utils tarball, not the unrelated registry 0.0.x shape (which has no
 	// dist/ subpath files), must satisfy core's runtime dependency.
 	const installedUtilsDir = join(sampleDir, "node_modules", "@crustjs", "utils");
-	expect(JSON.parse(readFileSync(join(installedUtilsDir, "package.json"), "utf8")).version).toBe(
-		JSON.parse(readFileSync(join(repoRoot, "packages", "utils", "package.json"), "utf8")).version,
+	expect(readJsonObject(join(installedUtilsDir, "package.json")).version).toBe(
+		readJsonObject(join(repoRoot, "packages", "utils", "package.json")).version,
 	);
 	expect(existsSync(join(installedUtilsDir, "dist", "terminal.js"))).toBe(true);
 	expect(existsSync(join(sampleDir, "package-lock.json"))).toBe(true);
 
 	// Run the template's own check:types script the way its users do.
-	const checkTypesCommand =
-		runtime === "deno" ? denoArgv(["task", "check:types"]) : npmArgv(["run", "check:types"]);
+	const checkTypesCommand = npmArgv(["run", "check:types"]);
 	const checkTypes = await run(checkTypesCommand, sampleDir);
 	assertSuccess("generated project type-check", checkTypesCommand, sampleDir, checkTypes);
 
-	const buildCommand = crustBuildArgv(sampleDir, artifact);
+	// Run the template's own test script the way its users do.
+	const testCommand = npmArgv(["run", "test"]);
+	const test = await run(testCommand, sampleDir);
+	assertSuccess("generated project test", testCommand, sampleDir, test);
+
+	const buildCommand = crustBuildArgv(sampleDir, runtime, artifact);
 
 	// GitHub-hosted Windows: project is often on D: while default TEMP/cache are on C:;
 	// Bun compile can fail extracting toolchains across volumes (oven-sh/bun#28327).
 	const buildTmpDir = join(sampleDir, ".smoke-tmp");
 	const buildBunCache = join(sampleDir, ".smoke-bun-cache");
+	const buildEnv: Record<string, string> = {};
 	if (process.platform === "win32") {
 		mkdirSync(buildTmpDir, { recursive: true });
 		mkdirSync(buildBunCache, { recursive: true });
+		buildEnv.TEMP = buildTmpDir;
+		buildEnv.TMP = buildTmpDir;
+		buildEnv.BUN_INSTALL_CACHE_DIR = buildBunCache;
 	}
-	const buildExtraEnv: Record<string, string> | undefined =
-		process.platform === "win32"
-			? {
-					TEMP: buildTmpDir,
-					TMP: buildTmpDir,
-					BUN_INSTALL_CACHE_DIR: buildBunCache,
-				}
-			: undefined;
 
-	const nodeCompiler = process.env.CRUST_TEST_SEA_NODE;
-	const build = await run(buildCommand, sampleDir, {
-		...buildExtraEnv,
-		...(runtime === "node" && artifact === "binary" && nodeCompiler
-			? { PATH: `${dirname(nodeCompiler)}${delimiter}${process.env.PATH}` }
-			: {}),
-	});
+	const build = await run(buildCommand, sampleDir, { ...buildEnv, ...seaEnv });
 	assertSuccess("generated project build", buildCommand, sampleDir, build);
+	expect(build.stdout).toContain("✓ Type check   typescript");
 
 	const crustDir = join(sampleDir, ".crust");
 	for (const command of commands) {
 		expect(existsSync(join(crustDir, "root", "bin", `${command}.js`))).toBe(true);
 	}
-	const manifest = JSON.parse(readFileSync(join(crustDir, "manifest.json"), "utf8"));
+	const manifest = readJsonObject(join(crustDir, "manifest.json"));
 	expect(manifest).toMatchObject({ runtime, artifact });
-	expect(manifest.root.bins).toEqual(commands);
+	expect(jsonObject(manifest, "root").bins).toEqual(commands);
 	if (artifact === "binary") {
-		// `--target host` stages exactly one platform package, holding every command's binary.
+		// One `--target` stages exactly one platform package, holding every command's binary.
 		expect(manifest.packages).toHaveLength(1);
-		expect(Object.keys(manifest.packages[0].bins)).toEqual(commands);
+		expect(Object.keys(jsonObject(manifest, "packages", 0, "bins"))).toEqual(commands);
 		for (const command of commands) {
 			expect(
-				existsSync(join(crustDir, manifest.packages[0].dir, manifest.packages[0].bins[command])),
+				existsSync(
+					join(
+						crustDir,
+						jsonString(manifest, "packages", 0, "dir"),
+						jsonString(manifest, "packages", 0, "bins", command),
+					),
+				),
 			).toBe(true);
 		}
 	} else {
@@ -379,13 +359,10 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	}
 
 	// Run the template's own `start` script the way its users do, so the
-	// launcher is exercised under the template's runtime (bun/node/deno) and the
+	// launcher is exercised under the template's runtime (bun/node) and the
 	// script's project-name path is verified. `--silent` drops npm's script banner,
 	// which would otherwise satisfy the `name` assertion by itself.
-	const startCommand =
-		runtime === "deno"
-			? denoArgv(["task", "start", "--help"])
-			: npmArgv(["run", "--silent", "start", "--", "--help"]);
+	const startCommand = npmArgv(["run", "--silent", "start", "--", "--help"]);
 	const start = await run(startCommand, sampleDir);
 	assertSuccess("generated project start", startCommand, sampleDir, start);
 	expect(start.stdout).toContain(name);
@@ -395,22 +372,12 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	// the staged launcher/bundle. Both consumers live under a path with spaces.
 	const linkRoot = join(smokeRoot, "link consumers", `${runtime}-${artifact}`);
 	await linkAndRunCommands("source link", sampleDir, join(linkRoot, "source"), commands);
-	if (runtime === "deno" && artifact === "package") {
-		// Deno packages deliberately have no shebang: npm link is not their runner.
-		for (const command of commands) {
-			const argv = denoArgv(["run", "-A", join(crustDir, "root", "bin", `${command}.js`), "Ada"]);
-			const result = await run(argv, smokeRoot);
-			assertSuccess("Deno package action", argv, smokeRoot, result);
-			expect(result.stdout.trim()).toBe("Hello, Ada!");
-		}
-	} else {
-		await linkAndRunCommands(
-			"staged link",
-			join(crustDir, "root"),
-			join(linkRoot, "staged"),
-			commands,
-		);
-	}
+	await linkAndRunCommands(
+		"staged link",
+		join(crustDir, "root"),
+		join(linkRoot, "staged"),
+		commands,
+	);
 }
 
 function smokeCase(runtime: Runtime, artifact: Artifact): () => Promise<void> {
@@ -430,36 +397,33 @@ afterEach(reapBoundedProcesses);
 
 afterAll(async () => {
 	await reapBoundedProcesses();
-	if (smokeEnabled && !keepSmokeRoot) {
+	if (!keepSmokeRoot) {
 		// Windows can briefly retain a lock on a just-exited executable.
 		rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 	}
 });
 
-describe.skipIf(!smokeEnabled)("create-crust smoke test", () => {
+describe("create-crust smoke test", () => {
+	// The hook's timeout covers mise downloading the floor Node on first use.
 	beforeAll(async () => {
-		rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-		mkdirSync(smokeRoot, { recursive: true });
+		floorNodeDir = dirname(floorRuntime("node"));
 
 		if (!existsSync(builtCliPath)) {
 			throw new Error(
-				`Built CLI not found at ${builtCliPath}. Run the package build before test:smoke.`,
+				`Built CLI not found at ${builtCliPath}. Stage the CLI before tests (e.g. pnpm run stage in this package or pnpm run test).`,
 			);
 		}
-		if (denoSkipReason !== null) {
-			console.warn(denoSkipReason);
-		}
 
-		// Below the 10s default hook timeout.
-		commandDeadline = Date.now() + 9_000;
+		commandDeadline = Date.now() + 9000;
 		localSpecs = await packLocalDependencyPackages();
-	});
+	}, 300_000);
 
 	// Generous timeouts: each case installs from the registry and compiles a
-	// binary; `deno compile` also downloads a denort runtime on a cold cache.
-	for (const runtime of ["bun", "node", "deno"] as const) {
+	// binary.
+	for (const runtime of ["bun", "node"] as const) {
 		for (const artifact of ["package", "binary"] as const) {
-			it.skipIf(runtime === "deno" && denoSkipReason !== null)(
+			// oxlint-disable-next-line vitest/expect-expect -- `smokeCase` returns the asserting test body.
+			it(
 				`${runtime} ${artifact}: scaffolds, installs, type-checks, builds, and runs`,
 				smokeCase(runtime, artifact),
 				300_000,

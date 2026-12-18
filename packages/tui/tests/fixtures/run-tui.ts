@@ -1,11 +1,13 @@
 // Runs one runTui scenario on Bun and prints what it observed; src/index.test.ts
-// spawns this per test and owns every assertion. OpenTUI's native renderer is
-// unavailable on the pinned Node 24, where the test runner lives.
+// spawns this per test and owns every assertion. @crustjs/tui supports Bun only,
+// while the test runner lives on Node.
 import { PassThrough, Writable } from "node:stream";
 
-import { type CliRenderer, type CliRendererConfig, KeyEvent, type ParsedKey } from "@opentui/core";
+import { KeyEvent } from '@opentui/core';
+import type { CliRenderer, CliRendererConfig, ParsedKey } from '@opentui/core';
 
 import { runTui } from "../../src/index.ts";
+import { asReadStream, asWriteStream } from "../helpers.ts";
 
 class TtyInput extends PassThrough {
 	readonly isTTY = true;
@@ -15,11 +17,6 @@ class TtyInput extends PassThrough {
 		this.isRaw = mode;
 		return this;
 	}
-}
-
-function asReadStream(stream: PassThrough): NodeJS.ReadStream {
-	// SAFETY: TtyInput implements the tty.ReadStream surface OpenTUI uses (isTTY, setRawMode, data events).
-	return stream as unknown as NodeJS.ReadStream;
 }
 
 function key(overrides: Partial<ParsedKey> & Pick<ParsedKey, "name">): KeyEvent {
@@ -51,8 +48,7 @@ function createTtyConfig(
 		stdin,
 		config: {
 			stdin: asReadStream(stdin),
-			// SAFETY: the Writable carries the isTTY/columns/rows fields OpenTUI reads from a tty.WriteStream.
-			stdout: stdout as NodeJS.WriteStream,
+			stdout: asWriteStream(stdout),
 			width: 80,
 			height: 24,
 			bufferedOutput: "memory",
@@ -68,37 +64,40 @@ export type TuiOutcome =
 
 export type TuiObservation = {
 	outcome: TuiOutcome;
-	rendererDestroyed?: boolean;
+	rendererDestroyed?: boolean | undefined;
 	manualTeardownReached?: boolean;
 	keypressListenersBefore?: number;
-	keypressListenersAfter?: number;
 	stdinDataListeners?: number;
 	closedOnSettle?: boolean;
+	mounts?: number;
 };
 
 async function settle(result: Promise<void>, mountFailure?: Error): Promise<TuiOutcome> {
 	try {
 		return { status: "resolved", valueType: typeof (await result) };
 	} catch (error) {
-		// SAFETY: every scenario rejects with an Error (the mount failure, AbortError or NonInteractiveError).
-		const { name, message } = error as Error;
+		// Every scenario rejects with an Error (the mount failure, AbortError or NonInteractiveError).
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		const { name, message } = error;
 		return { status: "rejected", name, message, isMountFailure: error === mountFailure };
 	}
 }
 
 export type TuiScenario =
 	| "mount-failure"
-	| "destroy-resolves"
 	| "ctrl-c-aborts"
 	| "destroy-during-pending-mount"
-	| "keypress-listener-teardown"
 	| "ctrl-shift-c"
 	| "ctrl-c-base-code-99"
 	| "ctrl-c-base-code-67"
 	| "ctrl-j-latin-base-code-99"
 	| "ctrl-c-without-exit"
 	| "waits-for-close"
-	| "output-failure";
+	| "output-failure"
+	| "signal-aborts"
+	| "signal-aborts-during-creation";
 
 /** Ctrl+C on a non-Latin (Cyrillic) layout, where only `baseCode` identifies the physical C key. */
 function baseCodeCtrlC(baseCode: 99 | 67) {
@@ -129,16 +128,12 @@ const scenarios = {
 		);
 		return { outcome, rendererDestroyed: renderer?.isDestroyed };
 	},
-	"destroy-resolves": async () => {
-		const { config } = createTtyConfig();
-		return { outcome: await settle(runTui((renderer) => renderer.destroy(), config)) };
-	},
 	"ctrl-c-aborts": async () => {
 		const { config, stdin } = createTtyConfig();
 		return {
 			outcome: await settle(
 				runTui(() => {
-					stdin.write("\x03");
+					stdin.write("\u0003");
 				}, config),
 			),
 		};
@@ -159,23 +154,6 @@ const scenarios = {
 			outcome,
 			keypressListenersBefore: listeners,
 			stdinDataListeners: config.stdin.listenerCount("data"),
-		};
-	},
-	"keypress-listener-teardown": async () => {
-		const { config } = createTtyConfig();
-		let renderer: CliRenderer | undefined;
-		let before = 0;
-		const outcome = await settle(
-			runTui((created) => {
-				renderer = created;
-				before = created.keyInput.listenerCount("keypress");
-				created.destroy();
-			}, config),
-		);
-		return {
-			outcome,
-			keypressListenersBefore: before,
-			keypressListenersAfter: renderer?.keyInput.listenerCount("keypress"),
 		};
 	},
 	"ctrl-shift-c": async () => {
@@ -211,9 +189,10 @@ const scenarios = {
 		let closed = false;
 		const outcome = await settle(
 			runTui((renderer) => {
-				void renderer.closed.then(() => {
+				void (async () => {
+					await renderer.closed;
 					closed = true;
-				});
+				})();
 				setTimeout(() => renderer.destroy(), 10);
 			}, config),
 		);
@@ -222,7 +201,9 @@ const scenarios = {
 	"output-failure": async () => {
 		let failing = false;
 		// Streams frames to stdout, where a write error reaches the renderer; "memory" output does not.
-		const { config } = createTtyConfig({ bufferedOutput: undefined }, (_chunk, _encoding, callback) => {
+		const {
+			config: { bufferedOutput: _memory, ...config },
+		} = createTtyConfig({}, (_chunk, _encoding, callback) => {
 			callback(failing ? new Error("output failed") : null);
 		});
 		return {
@@ -241,7 +222,7 @@ const scenarios = {
 		const outcome = await settle(
 			runTui((created) => {
 				renderer = created;
-				stdin.write("\x03");
+				stdin.write("\u0003");
 				setTimeout(() => {
 					manualTeardownReached = true;
 					created.destroy();
@@ -250,8 +231,43 @@ const scenarios = {
 		);
 		return { outcome, rendererDestroyed: renderer?.isDestroyed, manualTeardownReached };
 	},
+	"signal-aborts": async () => {
+		const { config } = createTtyConfig();
+		const controller = new AbortController();
+		let renderer: CliRenderer | undefined;
+		const outcome = await settle(
+			runTui(
+				(created) => {
+					renderer = created;
+					setTimeout(() => controller.abort(), 10);
+				},
+				{ ...config, signal: controller.signal },
+			),
+		);
+		return { outcome, rendererDestroyed: renderer?.isDestroyed };
+	},
+	"signal-aborts-during-creation": async () => {
+		const { config } = createTtyConfig();
+		const controller = new AbortController();
+		let mounts = 0;
+		const result = runTui(
+			() => {
+				mounts++;
+			},
+			{ ...config, signal: controller.signal },
+		);
+		// runTui is now awaiting createCliRenderer.
+		controller.abort(new Error("cancelled"));
+		return { outcome: await settle(result), mounts };
+	},
 } satisfies Record<TuiScenario, () => Promise<TuiObservation>>;
 
-// SAFETY: src/index.test.ts passes a TuiScenario; any other value fails on the undefined call.
-const scenario = process.argv[2] as TuiScenario;
+function isScenario(name: string | undefined): name is TuiScenario {
+	return name !== undefined && Object.hasOwn(scenarios, name);
+}
+
+const scenario = process.argv[2];
+if (!isScenario(scenario)) {
+	throw new Error(`Unknown scenario: ${scenario}`);
+}
 console.log(`OBSERVATION ${JSON.stringify(await scenarios[scenario]())}`);

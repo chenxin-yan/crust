@@ -1,0 +1,155 @@
+---
+title: Autocompletado
+---
+
+`crustjs/completion` genera scripts de autocompletado con tabulador para bash, zsh, fish y PowerShell a partir de las definiciones de tus comandos, y se encarga de la clave `complete`, que proporciona valores dinámicos a un argumento o flag.
+
+## Instalación [#install]
+
+```npm
+npm install crustjs
+```
+
+## Uso [#usage]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion.ts
+</include>
+
+`completion()` añade un comando raíz `completion <shell>` y un hook de compilación. Los scripts generados incluyen los comandos, flags y opciones, así que la shell puede completarlos sin ejecutar la CLI. Solo los argumentos o flags con una [función `complete`](#live-values), o con [opciones que los scripts no pueden incluir](#value-candidates), ejecutan la CLI cuando el usuario pulsa Tab.
+
+## Configuración rápida del shell [#quick-shell-setup]
+
+```sh
+# Bash, in ~/.bashrc
+source <(my-cli completion bash)
+
+# Zsh, after compinit in ~/.zshrc
+source <(my-cli completion zsh)
+
+# Fish, in ~/.config/fish/config.fish
+status --is-interactive; and my-cli completion fish | source
+```
+
+```powershell
+# PowerShell, in $PROFILE
+my-cli completion powershell | Out-String | Invoke-Expression
+```
+
+Aquí, `my-cli` es el ejecutable de la aplicación instalada. Carga con `source` solo la salida de una CLI de confianza y usa un único método de carga por shell. `my-cli completion --help` muestra estas líneas con el nombre de tu CLI en una sección `Setup`, para que los usuarios las encuentren sin tener que consultar la documentación. La sección es [`literal`](/es/docs/api/types#commandsectioninput), así que la página de manual y las skills generadas también muestran las líneas tal cual están escritas.
+
+Los shells nuevos generan el autocompletado a partir de la CLI instalada al iniciarse. Después de actualizar la CLI, abre un shell nuevo para actualizar las definiciones.
+
+## Valores dinámicos [#live-values]
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/modules/completion-complete.ts
+</include>
+
+```sh
+$ my-cli checkout re<Tab>
+$ my-cli checkout release
+```
+
+`complete: (typed) => string[] | Promise<string[]>` en un argumento, o en un flag que recibe un valor, proporciona sus candidatos cuando el usuario pulsa Tab. Recibe la palabra que se está completando, que puede estar vacía; el shell conserva los valores que empiezan por ella. Sus valores sustituyen a los `choices` de la definición y al autocompletado de archivos.
+
+- El script generado ejecuta `my-cli __complete`, un comando oculto que añade `completion()` y que llama a la función e imprime un valor por línea. Se omite cualquier valor que contenga un salto de línea o una tabulación.
+- Un flag obligatorio que otra extensión añade a todos los comandos también se aplica a `__complete`, por lo que el autocompletado no ofrece valores hasta que se indique ese flag. Asigna a ese flag un [`env`](/es/docs/guide/arguments-and-flags#environment-variables) para que el shell pueda proporcionarlo.
+- Bash, zsh y PowerShell escapan para el shell los valores insertados; bash pasa la palabra tal como se escribió, mientras que zsh la pasa sin comillas.
+- Los errores y la salida por stderr no se muestran en la terminal; si la función falla, no ofrece nada.
+- La clave existe en todos los archivos de un proyecto que importe `crustjs/completion`, pero solo en argumentos y en flags que reciben valores. Los flags `boolean` y `count`, así como el propio grupo `exclusive`, rechazan `complete` en tiempo de compilación y en las comprobaciones de definición con `invalid-owned-key`; en cambio, un miembro de un grupo exclusivo que recibe un valor sí lo acepta. Sin `completion()` en `.extend()`, una clave `complete` es un error `DEFINITION` (`unowned-key`), tanto desde el código fuente como en `crust build`. Consulta [Asumir la propiedad de una clave de definición](/es/docs/guide/extensions#own-a-definition-key).
+- `complete` nunca cambia cómo se analiza un valor: el comando sigue validando lo que escribe el usuario.
+
+## API [#api]
+
+```ts
+import { snapshot } from "crustjs";
+
+const root = await snapshot(app);
+const bash = await renderBashCompletion(root);
+const zsh = await renderZshCompletion(root);
+const fish = await renderFishCompletion(root);
+const powershell = await renderPowerShellCompletion(root);
+```
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/completion/index.ts"
+  name="CompletionOptions"
+/>
+
+Los renderizadores reciben un Command Snapshot raíz y una anulación opcional `{ version }`, y devuelven el texto del script. Un script con valores dinámicos, o con opciones que los scripts no pueden contener, llama al comando `__complete` de la app, por lo que solo funciona en una app que tenga `completion()` instalado.
+
+- **Versión obligatoria.** Los scripts incrustan una versión tomada de la opción `version` o de los metadatos raíz. Sin una opción `version` de tipo string, `.extend(completion())` da un error de tipos, a menos que la raíz declare `version`, como hace [`version()`](/es/docs/modules/extensions/version). Los llamadores sin tipado que no proporcionen ninguna de las dos reciben un error `DEFINITION` al renderizar un script.
+- **`<shell>`** acepta `bash`, `zsh`, `fish` o `powershell`; cualquier otro valor falla por no ser válido.
+- **`commandName`** cambia el nombre del comando aportado y el de la sugerencia de regeneración en los encabezados de los scripts; los renderizadores independientes siempre usan `completion`. Pasa un literal de string para que `run()` siga comprobando los tipos de las rutas de comandos y de los flags: si `commandName` tiene el tipo `string`, el árbol de comandos queda sin comprobar.
+- **Nombre del ejecutable.** Cada script completa el nombre del comando raíz, que debe coincidir con el comando instalado según exige [`crust build`](/es/docs/modules/crust#commands-and-entries-bin), por lo que debe seguir la regla de nombres de comandos que se indica allí.
+
+## Valores candidatos [#value-candidates]
+
+```ts
+command.flags({
+  target: {
+    type: "string",
+    choices: ["browser", "bun", "node"],
+  },
+});
+// my-cli build --target <Tab> offers browser, bun, and node
+```
+
+Los esquemas `choices` de tipo string y `enum` de tipo string se convierten en candidatos. Las opciones simples se escriben directamente en los scripts; las opciones con espacios o caracteres especiales (como `"free tier"`) se completan dinámicamente a través de la CLI, como una función [`complete`](#live-values), y se entrecomillan para el shell. Los valores `path` y `string` sin restricciones usan el autocompletado de archivos donde se admite, pero los valores `url` y `json` no. PowerShell ofrece nombres de archivo siempre que un valor no tenga candidatos.
+
+Los flags booleanos y `count` no consumen ningún valor. Se omiten los flags ocultos, los comandos ocultos y sus descendientes.
+
+Una forma corta puede ser cualquier carácter que Core acepte, como `-.` de ripgrep; cada script la entrecomilla para su shell. Bash y Fish reconocen una forma corta que recibe un valor al final de un grupo de formas cortas: en `-qo out`, si `-q` es un interruptor y `-o` recibe un valor, `out` es su valor, no un subcomando.
+
+Después de `--`, no se ofrecen flags ni subcomandos, y las palabras posteriores siguen ocupando posiciones de argumentos, tal como las analiza Core. Los valores de un argumento [`variadic: "afterDoubleDash"`](/es/docs/guide/arguments-and-flags#only-after---) se ofrecen solo después de `--`, y los de los demás argumentos, solo antes. Un comando con un argumento [`variadic: "passthrough"`](/es/docs/guide/arguments-and-flags#from-the-first-positional) no ofrece flags después de su primer argumento posicional. Zsh completa argumentos solo en comandos sin subcomandos.
+
+Bash completa la parte de un valor que sigue a un `=` o `:` que contenga, como `node:22`.
+
+## Configuración con gestor de paquetes y configuración avanzada [#package-manager-and-advanced-setup]
+
+```sh
+$ my-cli completion bash --output-dir completions/
+$ ls -1 completions
+_my-cli
+my-cli
+my-cli.fish
+my-cli.ps1
+```
+
+Con `--output-dir`, el argumento obligatorio `<shell>` sigue seleccionando una invocación válida, pero el comando escribe los cuatro archivos. El directorio es un valor [`path`](/es/docs/guide/values-and-validation): relativo al directorio de trabajo y con `~` expandido. Se conservan los demás archivos de ese directorio y cada archivo generado se reemplaza por uno nuevo, de modo que, si ya existe un enlace con ese nombre, se sustituye en lugar de escribirse a través de él; el archivo reemplazado conserva sus permisos.
+
+Sin `--output-dir`, el comando también devuelve el script que imprime, así que [`--json`](/es/docs/modules/extensions/json) lo imprime como una única cadena JSON en lugar de dejar stdout vacío; con `--output-dir` no devuelve nada.
+
+### Artefactos de compilación [#build-artifacts]
+
+```text
+.crust/artifacts/completions/my-cli
+.crust/artifacts/completions/_my-cli
+.crust/artifacts/completions/my-cli.fish
+.crust/artifacts/completions/my-cli.ps1
+```
+
+El hook de compilación genera estos cuatro archivos. En los paquetes validados para el entorno de ejecución Bun sin plugins de bundler, `completion <shell>` lee el script incluido y `--output-dir` copia los cuatro. Si falta algún script, se vuelve a generar. Los demás destinos y las aplicaciones independientes se generan en vivo: Node y los plugins pueden resolver definiciones de comandos distintas de las de la instantánea de Bun. Mantén estables entre la compilación y el arranque la primera aplicación que se pase a `execute()` y sus definiciones. Si seleccionas esa aplicación en tiempo de ejecución, usa `--no-validate` para generarlos en vivo (esto también omite las comprobaciones de definiciones y los hooks de compilación). El comando oculto `__complete` siempre resuelve los valores dinámicos en el momento de la invocación.
+
+### Archivos guardados y carga automática [#saved-files-and-autoload]
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+my-cli completion bash > "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/my-cli"
+```
+
+Al guardar los archivos, no es necesario ejecutar el generador cada vez que se inicia el shell. Para que el archivo de Bash se cargue automáticamente, [bash-completion debe estar instalado e inicializado](https://github.com/scop/bash-completion#installation).
+
+En Zsh, guarda el archivo como `_my-cli` en un directorio incluido en `$fpath`, desde donde `compinit`, del [sistema de autocompletado](https://zsh.sourceforge.io/Doc/Release/Completion-System.html), lo carga automáticamente:
+
+```sh
+mkdir -p ~/.zsh/completions
+my-cli completion zsh > ~/.zsh/completions/_my-cli
+# in ~/.zshrc, before compinit or framework initialization:
+fpath=(~/.zsh/completions $fpath)
+```
+
+También puedes cargar el archivo guardado con `source` después de `compinit`.
+
+PowerShell no tiene un directorio de carga automática: carga un `my-cli.ps1` guardado con dot-sourcing desde `$PROFILE`. Cuando la CLI cambie, vuelve a generar o reemplaza los archivos guardados.

@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext } from "@crustjs/core";
+import { execute, Crust, defineCommand, defineContext } from "crustjs";
 
 const api = defineContext("api").setup(() => ({
 	get: (path: string) => `https://api.example.com${path}`,
@@ -14,7 +14,13 @@ const health = defineCommand("health", (command) =>
 
 const app = new Crust("app").provide(api()).add(health);
 
-await app.execute();
+await execute(app);
+//#endregion
+
+//#region group
+const tools = defineCommand("tools", (command) => command.add(health));
+
+new Crust("app").provide(api()).add(tools);
 //#endregion
 
 // Checked but not rendered: the guide states this order is a type error.
@@ -22,4 +28,9 @@ function misordered() {
 	// @ts-expect-error `health` was added before `api` was provided on this path
 	return new Crust("app").add(health).provide(api());
 }
-void misordered;
+function unprovided() {
+	// @ts-expect-error `tools` forwards the `api` demand of `health`, and nothing provides it
+	return new Crust("app").add(tools);
+}
+
+export { misordered, unprovided };

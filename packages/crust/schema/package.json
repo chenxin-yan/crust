@@ -1,7 +1,7 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
 	"title": "package.json with a Crust build configuration",
-	"description": "package.json schema for CLIs built with Crust. Point \"$schema\" at ./node_modules/@crustjs/crust/schema/package.json to get completion for the \"crust\" block alongside the standard package.json fields.",
+	"description": "package.json schema for CLIs built with Crust. Point \"$schema\" at ./node_modules/@crustjs/cli/schema/package.json to get completion for the \"crust\" block alongside the standard package.json fields.",
 	"type": "object",
 	"allOf": [
 		{
@@ -15,16 +15,15 @@
 			"additionalProperties": false,
 			"properties": {
 				"runtime": {
-					"description": "Runtime the CLI is built for. Without it: deno.json/deno.jsonc selects deno; @types/node without @types/bun selects node; otherwise bun.",
+					"description": "Runtime the CLI is built for. Without it: @types/node without @types/bun selects node; otherwise bun.",
 					"type": "string",
 					"enum": [
 						"bun",
-						"deno",
 						"node"
 					]
 				},
 				"artifact": {
-					"description": "What `crust build` distributes; the --artifact flag overrides it. `package`: a root-only runtime package whose commands are JavaScript bundles run by the consumer's installed runtime (bun, node, or experimental deno, bundled with deno bundle; Deno consumers choose permissions with deno run / deno install). `binary`: standalone executables in per-platform npm packages behind a Node launcher (bun, deno, or node; node binaries are built by tsdown with a node on PATH that meets its executable requirements, Node 26 or later for the bundled tsdown 0.23).",
+					"description": "What `crust build` distributes; the --artifact flag overrides it. `package`: a root-only runtime package whose commands are JavaScript bundles run by the consumer's installed runtime (bun or node). `binary`: standalone executables in per-platform npm packages behind a Node launcher (bun or node; node binaries are built by the project's tsdown with a node on PATH that meets its executable requirements, Node 26 or later for tsdown 0.23).",
 					"type": "string",
 					"enum": [
 						"package",
@@ -32,15 +31,31 @@
 					]
 				},
 				"targets": {
-					"description": "Canonical compiler targets `crust build` stages for binaries when no --target flag is passed, or `host` for the building machine (e.g. bun-linux-x64, x86_64-unknown-linux-gnu, or linux-x64 for node); without it every target of the compiler is staged. Rejected for runtime packages.",
+					"description": "Canonical compiler targets of a binary release: Bun names for the bun runtime (bun-linux-x64, …), Node names for node (linux-x64, …). `crust build` stages them when no --target flag is passed, and `crust publish` requires every one; without the list, `crust build` stages only the building machine's target and `crust publish` of binaries fails. Rejected for runtime packages.",
 					"type": "array",
 					"minItems": 1,
 					"items": {
-						"type": "string"
+						"type": "string",
+						"enum": [
+							"bun-linux-x64",
+							"bun-linux-arm64",
+							"bun-linux-x64-musl",
+							"bun-linux-arm64-musl",
+							"bun-darwin-x64",
+							"bun-darwin-arm64",
+							"bun-windows-x64",
+							"bun-windows-arm64",
+							"linux-x64",
+							"linux-arm64",
+							"darwin-x64",
+							"darwin-arm64",
+							"win-x64",
+							"win-arm64"
+						]
 					}
 				},
 				"bunPlugins": {
-					"description": "Bun bundler plugin modules applied to Bun binaries and runtime packages (bun or node), in order: bare names resolve from node_modules, paths from the project root; each must default-export the plugin. Rejected for Deno and for node binaries.",
+					"description": "Bun bundler plugin modules applied to Bun binaries and runtime packages (bun or node), in order: bare names resolve from node_modules, paths from the project root; each must default-export the plugin. Rejected for node binaries.",
 					"type": "array",
 					"items": {
 						"type": "string"
@@ -54,11 +69,33 @@
 					}
 				},
 				"external": {
-					"description": "Packages left out of a node or bun runtime package's bundle and shipped as `dependencies` of the staged root package with their package.json `dependencies` range, e.g. native addons, packages the CLI reads files from or runs, or very large dependencies. Each must be a `dependencies` key with a publishable range (no workspace:, catalog:, file:, link:, portal:, local paths, or local tarballs); @crustjs/* packages and npm aliases of them are rejected. Rejected for binaries and for Deno.",
+					"description": "Packages left out of a node or bun runtime package's bundle and shipped as `dependencies` of the staged root package with their package.json `dependencies` range, e.g. native addons, packages the CLI reads files from or runs, or very large dependencies. Each must be a `dependencies` key with a publishable range (no workspace:, catalog:, file:, link:, portal:, local paths, or local tarballs); crustjs, @crustjs/* packages, and npm aliases of them are rejected. Rejected for binaries.",
 					"type": "array",
 					"uniqueItems": true,
 					"items": {
 						"type": "string"
+					}
+				},
+				"codeCache": {
+					"description": "Run a Node runtime package's bundle as a vm.Script with a V8 code cache kept in the user's cache directory, so runs after the first two skip compiling it. Default true. The build turns it off for a command, and says why, when the bundle cannot run as a script (an import() Bun leaves in place, a static import of a crust.external package, an export from the entry). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
+					"type": "boolean",
+					"default": true
+				},
+				"define": {
+					"description": "Build-time constants. Each key is an expression to replace, an identifier or a dotted path such as process.env.APP_RELEASE; each value is the constant that replaces it in the built output and in the entry while `crust build` prepares its Command Snapshot, whatever the environment holds. `--define KEY=VALUE` overrides a key. A process.env.NAME value is a string, since the build also sets it as that variable. process.env.PUBLIC_* and process.env.CRUST_INTERNAL_* keys, __CRUST_BUILT__ and __CRUST_ENTRY__ are rejected.",
+					"type": "object",
+					"patternProperties": {
+						"^process\\.env\\.([^.]+)$": {
+							"type": "string"
+						}
+					},
+					"additionalProperties": {
+						"type": [
+							"string",
+							"number",
+							"boolean",
+							"null"
+						]
 					}
 				}
 			}

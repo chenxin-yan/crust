@@ -3,16 +3,21 @@ title: Build and distribution
 description: Configure, build, test, and publish your CLI.
 ---
 
-`crust build` turns your TypeScript entry into a **runtime package** (JavaScript for the user's installed runtime) or **standalone executables** (with the runtime embedded). The examples below use the `my-cli` command from [Quick Start](/docs/quick-start).
+`crust build` turns your TypeScript entry into one of two artifacts:
 
-**Building does not commit you to npm.** Distribute the same binaries through npm, release downloads, Homebrew, Scoop, or your own installer. Running a binary directly needs no separately installed Node.js, Bun, or Deno. Node.js is required only by the generated npm launcher. [`crust publish`](#publish-with-crust-publish) handles npm; [other channels](#custom-distribution) use the built files with your own release tooling.
+- a **runtime package**: JavaScript for the runtime the user has installed;
+- **standalone executables**: one per platform, with the runtime embedded.
+
+The examples below use the `my-cli` command from [Quick start](/docs/quick-start).
+
+**Building does not commit you to npm.** [`crust publish`](#publish-with-crust-publish) handles npm; [other channels](#custom-distribution) such as release downloads, Homebrew, or Scoop use the built binaries directly. Running a binary directly needs no Node.js or Bun; only the generated npm launcher needs Node.js.
 
 ## Set up `package.json`
 
-Scaffolded projects already have the build tooling and scripts. For an existing project, install the tool:
+Scaffolded projects are already set up. For an existing project, install the tool:
 
 ```npm
-npm install -D @crustjs/crust
+npm install -D @crustjs/cli
 ```
 
 Merge these fields into your `package.json`, keeping your dependencies:
@@ -24,139 +29,158 @@ Merge these fields into your `package.json`, keeping your dependencies:
   "private": true,
   "type": "module",
   "bin": { "my-cli": "src/cli.ts" },
-  "crust": { "runtime": "bun", "artifact": "binary" },
+  "crust": {
+    "runtime": "bun",
+    "artifact": "binary",
+    "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64", "bun-windows-x64"]
+  },
   "scripts": {
     "build": "crust build",
     "start": "node .crust/root/bin/my-cli.js",
-    "release": "crust publish"
+    "release": "crust build && crust publish"
   }
 }
 ```
 
-The `bin` key must match your root command: `new Crust("my-cli")`. `"private": true` prevents accidentally publishing the source project; Crust generates separate publishable packages in `.crust/`.
+- **`bin`:** the key must match your root command, `new Crust("my-cli")`.
+- **`private`:** keeps the source project from being published. Crust generates separate publishable packages in `.crust/`.
+- **`crust.runtime`:** `bun` or `node` (inferred [when omitted](/docs/modules/crust#packagejson-configuration)).
+- **`crust.artifact`:** required (`"package"` or `"binary"`), independent of runtime. `--artifact` overrides it for one build.
+- **`crust.targets`:** platforms a binary release ships; leave out for runtime packages.
 
-`crust.runtime` is the runtime your CLI runs on; [without it](/docs/modules/crust#packagejson-configuration) Crust infers one. `crust.artifact` is required and chooses what the build distributes, independently of the runtime:
+| Runtime | `"artifact": "package"`                         | `"artifact": "binary"`                                    |
+| ------- | ----------------------------------------------- | --------------------------------------------------------- |
+| `bun`   | Bun-targeted JavaScript; users need Bun         | Standalone executable per platform, with Bun embedded     |
+| `node`  | Node.js-targeted JavaScript; users need Node.js | Standalone executable per platform, with Node.js embedded |
 
-| Runtime | `"artifact": "package"`                                                                      | `"artifact": "binary"`                                    |
-| ------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `bun`   | Bun-targeted JavaScript; users need Bun                                                      | Standalone executable per platform, with Bun embedded     |
-| `node`  | Node.js-targeted JavaScript; users need Node.js                                              | Standalone executable per platform, with Node.js embedded |
-| `deno`  | [Experimental](#deno-runtime-packages-experimental) Deno-bundled JavaScript; users need Deno | Standalone executable per platform, with Deno embedded    |
-
-Crust stages npm metadata for either artifact kind, even if you never publish to npm. Binary builds include a Node.js launcher for npm distribution; direct binary distribution does not use it. Runtime packages contain no embedded runtime: for example, Bun packages use `#!/usr/bin/env bun`, whether installed by npm or Bun. `--artifact package` or `--artifact binary` overrides `crust.artifact` for one build.
-
-The commands below assume Node.js and Bun are installed; Deno builds also need `deno` on `PATH`, and Node.js binaries need a `node` on `PATH` that [tsdown can build executables with](#nodejs-binaries). See [tooling requirements](/docs/modules/crust#install) and [runtime versions](/docs/guide/runtime-support#run-the-same-cli).
+The npm-installed `crust` binary embeds its own Bun, so you don't need a separate Bun install (except when building an arm64 host's own Bun binary target). Node.js binaries also need `tsdown`, `@tsdown/exe`, and a qualifying `node` on `PATH`. See [install requirements](/docs/modules/crust#install) and [runtime versions](/docs/guide/runtime-support#run-the-same-cli).
 
 ## Build
 
-For a quick local binary build, compile only for your machine:
-
 ```sh
-npm run build -- --target host
+npm run build
 ```
 
-Runtime packages have no targets: run `npm run build` without `--target`.
-
-Builds replace `.crust/`; add it to `.gitignore`. On Linux x64 with Bun binaries selected, the output looks like this:
+The build type-checks the project with `tsc --noEmit` on the root `tsconfig.json` (`--no-typecheck` skips it; flags after `--` forward to `tsc`), then stages packages in `.crust/`. A failed build keeps the previous `.crust/`. Add `.crust/` and `.crust.lock/` to `.gitignore`.
 
 ```text
 .crust/
 ├── manifest.json                       # package paths and publish order
 ├── root/                               # root package for npm distribution
 │   ├── package.json
-│   └── bin/my-cli.js                    # npm launcher; needs Node.js
-└── linux-x64/
+│   └── bin/my-cli.js                    # npm launcher (binaries) or bundle (package)
+└── linux-x64/                          # binary builds only
     ├── package.json
     └── bin/my-cli-bun-linux-x64         # standalone executable
 ```
 
-Runtime packages omit the platform directories; `root/bin/my-cli.js` is the bundle itself. [Generated manifests](/docs/modules/crust#staged-packagejson-files) describe which metadata and files are shipped.
+See [Build output](/docs/modules/crust#build-output) and [`crust build` options](/docs/modules/crust#crust-build-options) for every flag and generated manifest field.
 
 ### Choose release targets
 
-```sh
-# Build all supported targets, or the subset in crust.targets
-npm run build
+List the platforms a binary release ships in [`crust.targets`](/docs/modules/crust#supported-targets); without it, `crust build` stages only this machine's target, and `crust publish` refuses to publish binaries.
 
-# Override the subset for this build (Bun example)
+```sh
+# Override targets for one build (Bun example)
 npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
+# Only this machine, for a quick local build on Linux x64
+npm run build -- --target bun-linux-x64
 ```
 
-Publish every platform you intend to support—not just `host`. Set [`crust.targets`](/docs/modules/crust#packagejson-configuration) to keep a release subset in configuration. See [supported targets](/docs/modules/crust#supported-targets), including musl targets and prerequisites for Alpine Linux.
+See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node.js, and Alpine musl target names.
 
 ### Binary runtime version
 
-Every binary embeds the version of the compiler that builds it: the first `bun` on `PATH`, else the Bun inside the `crust` executable; for Deno, `deno` on `PATH`; for Node.js, `node` on `PATH`. The build prints it as `Compiler:` and records it as `embeddedRuntimeVersion` in `.crust/manifest.json`, for cross-platform targets too.
+Every binary embeds the runtime version of the compiler that builds it:
 
-When `package.json` declares `engines.bun`, `engines.deno`, or `engines.node`, that compiler must satisfy the semver range, or the build fails before replacing `.crust/`. A compiler whose `--version` does not exit within 30 seconds fails the build the same way, with cleanup targeting its POSIX process group or live Windows process tree. Descendants that leave the POSIX group or outlive their parent on Windows can escape cleanup. An exact version is a requirement, not a download request: Crust never installs or upgrades a compiler, so pin one with your version manager or CI. Runtime packages embed no runtime; their `engines` only describes what users need.
+- **Bun:** the first `bun` on `PATH`, else the Bun inside the `crust` executable.
+- **Node.js:** the `node` on `PATH`.
 
-When the calling process runs under Deno, POSIX process-group cleanup requires unrestricted `--allow-run`. With an executable-scoped grant such as `--allow-run=bun`, timeout cleanup still terminates the direct child but reports the group-cleanup failure; descendants may survive.
+The build prints it on the `Compiler` line and records `embeddedRuntimeVersion` in `.crust/manifest.json`. If `package.json` declares `engines.bun` or `engines.node`, that compiler must satisfy the range or the build fails before staging.
+
+<Callout>
+  Crust never installs or upgrades a compiler, even for an exact `engines` version. Pin one with
+  your version manager or CI. Runtime packages embed no runtime; their `engines` only tells users
+  what they need.
+</Callout>
+
+### Bun binary startup
+
+Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecode) by default so they start without parsing JavaScript. Pass `--no-bytecode` to opt out. Cross-compiled targets require Bun 1.4.1+ for bytecode. `--bytecode` is rejected for Node.js, and opt-in for [Bun runtime packages](#bun-package-bytecode).
+
+### Defer work until a command runs
+
+Static imports run at startup, just as they do from source. If only one action needs a costly dependency, use `await import()` inside that action. For example, a `deploy` action can load its implementation with `const { deploy } = await import("./deploy.ts")` before calling it. Other commands and `--help` won't initialize it. Bundled code still ships in the same file; to leave a package out of the bundle, see [Keep dependencies external](#keep-dependencies-external).
+
+Crust builds a command's definition when routing or tooling needs it. The build's `Commands` tree shows where the snapshot found each definition, not when its dependencies load. Conditional imports can resolve to different files in the Bun snapshot and the target runtime.
+
+```text
+Commands · my-cli
+┌ deploy       src/commands/deploy.ts
+├ logs         src/commands/logs.ts
+└ db           src/commands/db.ts
+  ├ migrate    src/commands/db/migrate.ts
+  └ seed       src/commands/db/seed.ts
+```
+
+### Node.js package startup
+
+Node.js runtime packages wrap each bundle with a small launcher (`bin/<command>.js` running `bin/_<command>.js`) backed by a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) stored in the user's cache directory after two runs, skipping script compilation on subsequent startups. All commands in a bundle share one cache. Switching commands reuses compiled code without writing a new file. Functions the second run did not exercise still compile on demand.
+
+The first cache payload written each UTC day triggers a cleanup of files last modified more than 30 days ago. Reading a warm cache does not update its modification time.
+
+The launcher resolves dynamic `import()` calls relative to the installed command, including calls with import attributes. The `Bundle` line reports whether the code cache is on or why the plain bundle was kept (for example, static `crust.external` imports, entry exports, or references to `eval` or `Function` that can generate code). For imports in code generated indirectly at runtime, the launcher uses Node’s default VM loader, which may emit an experimental warning. Set `"crust": { "codeCache": false }` to always ship the plain bundle, or set `NODE_DISABLE_COMPILE_CACHE=1` at runtime to bypass the cache.
+
+### Bun package bytecode
+
+Opt into bytecode precompilation for Bun runtime packages with `--bytecode` (or `bytecode: true` in `build()`). Each command ships a small launcher alongside bytecode (`_<command>.bytecode.js.jsc`) and ESM fallback (`_<command>.esm.js`) files.
+
+The launcher loads bytecode when the user's Bun version and revision match the compiler that built it, and falls back to the ESM bundle otherwise. Bundles that cannot run inside a wrapper function (such as those with static external or built-in imports) stay as plain bundles; the `Bundle` line reports why.
+
+### Choose an artifact to ship
+
+See [Performance](/docs/guide/performance) for ways to reduce startup work and measure the built CLI.
+
+A binary installed from the root npm package runs through the Node.js launcher (`root/bin/my-cli.js`), which finds the matching platform package (skipping any whose `package.json` names a different package or version than pinned) and replaces itself with the binary (adding ~20 ms of Node.js startup on Linux x64).
+
+| Situation                                               | Ship                                                                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Users install from npm; your CLI needs no Bun-only APIs | A Node.js runtime package (`"runtime": "node", "artifact": "package"`). No platform binary to launch. The [code cache launcher](#nodejs-package-startup) runs in the same Node.js process. |
+| Users want a binary                                     | [Release downloads](#release-downloads) or [Homebrew, Scoop, and other installers](#homebrew-scoop-and-other-installers): no launcher, no Node.js.                                         |
+| Your CLI needs Bun's runtime and users may not have Bun | Binaries through the root npm package. Users need only Node.js `>=24` and accept the launcher's startup cost.                                                                              |
+
+A CLI installed as a project dependency is also best shipped as a runtime package so paths it records (such as a project's [skill link](/docs/modules/skills#link-lifecycle-and-ownership)) point to the package itself rather than an OS-specific platform package. See [Platform packages and the npm launcher](/docs/modules/crust#platform-packages-and-the-npm-launcher) for how the root and platform packages work together.
 
 ### Node.js binaries
 
-Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications). `@crustjs/crust` ships `tsdown` and `@tsdown/exe` as optional dependencies, so no global tsdown is needed. Package managers skip them when optional dependencies are disabled or the Node.js running the install is outside tsdown's engines, instead of failing the install; other builds do not need them, and a Node.js binary build then reports the missing backend before replacing `.crust/`. It never falls back to a project's own tsdown of another version: only the versions `@crustjs/crust` pins are used. Reinstall `@crustjs/crust` with optional dependencies enabled under a Node.js that meets tsdown's engines, such as the one you build with. The `node` on `PATH` runs the build and is embedded, so it must satisfy both your `engines.node` and the installed tsdown's own requirements: its package engines and its executable builder's minimum. With the bundled tsdown 0.23 that means Node.js 26 or later. Crust reads both requirements from tsdown and reports which one fails, before replacing `.crust/`.
+Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications), using the project's own `tsdown` and `@tsdown/exe` devDependencies at the exact versions `crust build` asks for (`create-crust` adds both for Node.js binary projects).
 
-These are build requirements, not your users' requirements: `engines.node` can keep your own range (for example `>=24`) as long as the build machine's Node.js satisfies it. Binary packages do not repeat `engines.node`, since running the executable needs no Node.js; the npm launcher keeps its usual Node.js requirement. A root package that also publishes library `exports` keeps `engines.node`, because consumers import that code on their own Node.js.
-
-Every command is its own single-entry executable. Bun first bundles it for Node.js exactly like a Node.js runtime package, so `import.meta.main` and `require.main === module` stay true only in the command's own entry (ESM or CommonJS) and env files embed the same `PUBLIC_*` values; tsdown then turns that bundle into the executable. Bun is therefore required even with `--no-validate`, checked before replacing `.crust/`. Application dependencies are bundled into it; a build fails if an import other than a Node.js built-in would be left for the runtime to resolve. Native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
-
-For each target, tsdown downloads the official Node.js archive of exactly that version once, verifies its checksum, unpacks it, and caches it. Crust does this for every target before replacing `.crust/`, so a failed download or a missing unpacking tool keeps the previous build. Archives are unpacked with the host's `tar`, except Windows targets on non-Windows hosts, which need `unzip`; GNU tar, as on most Linux hosts, also needs `xz` for Linux targets. On Windows, put the native ZIP-capable `tar` before Git Bash's GNU tar on `PATH` (for example, use PowerShell with the standard Windows path). Cached targets need none of these tools. macOS executables are only code-signed when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
+- **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with tsdown 0.23, matching `engines.node`). `crust build` uses its embedded Bun for initial bundling; programmatic `build()` under Node.js needs `bun` on `PATH`. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
+- **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
+- **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
+- **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) automatically.
 
 ## Run locally
 
-Choose the entry you intend to distribute:
+Run the staged entry you intend to distribute before publishing:
 
 ```sh
-# npm's launcher route; requires Node.js:
+# npm's launcher route (binaries) or bundle (Node.js package):
 npm run start -- --help
-# Equivalent with the configuration above:
 node .crust/root/bin/my-cli.js --help
 
-# Direct executable for the Linux x64 Bun example above; no installed JS runtime:
+# Direct executable for a Linux x64 Bun binary; no installed JS runtime:
 ./.crust/linux-x64/bin/my-cli-bun-linux-x64 --help
 ```
 
-The direct executable's name depends on your command and target; Windows executables end in `.exe`.
-
-Run the staged entry before publishing. Binary launchers find their executables in the sibling platform directories; a runtime package's bundle runs directly, so start a Bun package with `bun .crust/root/bin/my-cli.js`, or a Deno package with `deno run --allow-read=.crust/root .crust/root/bin/my-cli.js` plus the permissions your CLI needs.
-
-To test through `npm link`, link from `.crust/root`. Linking from the project root runs the source entry instead.
-
-## Deno runtime packages (experimental)
-
-With `"crust": { "runtime": "deno", "artifact": "package" }`, `crust build` bundles each command with Deno's native `deno bundle`, which Deno itself marks experimental. The package embeds no runtime: users need Deno and run it through Deno's npm support, not through Node.js.
-
-To build, you need:
-
-- `deno` 2.5.0 or newer on `PATH`. Crust reads its version in the project directory and fails before replacing `.crust/` if it is older, because older `deno bundle` resolves `package.json` dependencies from the registry instead of your installed `node_modules`. Crust never installs or upgrades Deno. It prints the bundler as `Compiler:` but records no `embeddedRuntimeVersion`, and `engines.deno` stays a requirement for your users.
-- Your dependencies installed as Deno resolves them: `package.json` with its `node_modules`, `deno.json` `imports`, or both. `deno bundle` applies your Deno configuration itself; for example, `"nodeModulesDir": "none"` resolves npm packages from Deno's cache and registry instead of `node_modules`.
-- Imports that also resolve under Bun: build preparation runs your entry under Bun (`bun` on `PATH`, else the Bun inside the `crust` executable), as it does for Deno binaries. Entry imports must resolve there too, so map `deno.json` `imports` to the same names as the `node_modules` packages, or build with `--no-validate`, which also skips Extension artifacts.
-- `@crustjs/core` from the same release as `@crustjs/crust`, or newer. The bundle includes your installed core, and older releases do not recognize Crust's Deno package marker: their packages need `--allow-env` and obey build-only snapshot variables.
-- Network access on a cold Deno cache: `deno bundle` downloads its bundler once.
-
-`--minify`, `--env-file`, `crust.bunPlugins`, `crust.external`, `--target`, and `crust.targets` are rejected. Load configuration at runtime instead, for example with `deno run --env-file`.
-
-Each command becomes `bin/<command>.js`, with no shebang and no permission flags. The declared command retains its `import.meta.main` behavior, so it can guard its `execute()` call; imported dependencies are not main modules. After publishing, users run a command by package and bin name, and grant the permissions it needs:
-
-```sh
-# The bin named after the package can be omitted: deno run npm:my-cli
-deno run --allow-read --allow-env=NO_COLOR,FORCE_COLOR,COLORTERM,TERM npm:my-cli@0.1.0/my-cli --help
-
-# Install globally with the same grants
-deno install -g --allow-read --allow-env=NO_COLOR,FORCE_COLOR,COLORTERM,TERM -n my-cli npm:my-cli@0.1.0/my-cli
-my-cli --help
-```
-
-Crust never adds `-A` or any other grant: permissions belong to your users and depend on your CLI. Reading files shipped with `crust.include` or Extension artifacts through `resolveArtifactDir()` needs read access to the installed package, which is inside Deno's npm cache for `deno run npm:`; for `deno install -g` it is in that cache or, on newer Deno versions, in the install root. Terminal styling such as `help()` reads `NO_COLOR`, `FORCE_COLOR`, `COLORTERM`, and `TERM`, so it needs `--allow-env` for those names. Finished packages never read Crust's internal build variables, so they add no environment permission of their own.
-
-The package is not a Node.js package: `npm install -g` installs a bin that Node.js cannot run, and `npx` is not supported. Building, packing, and running through `deno run npm:` and `deno install -g` from a local registry has been tested on Linux x64 with Deno 2.5.0, 2.6.0, 2.7.0, 2.8.0, and 2.9.6. Code that only works on another runtime, dependencies `deno bundle` cannot inline, and dynamic imports it cannot follow are not made portable.
+- Start a Bun runtime package directly with `bun .crust/root/bin/my-cli.js`.
+- To test via `npm link`, link from `.crust/root` rather than the project root.
 
 ## Publish with `crust publish`
 
-Use a package name you own and a new version, then build your release targets:
+Use a package name you own and a new version. For a scoped public package, add `"publishConfig": { "access": "public" }` to `package.json` before building.
 
 ```sh
-npm run build
 npm run release -- --dry-run
 # Publish order: ... -> root
 
@@ -164,44 +188,30 @@ npm login
 npm run release
 ```
 
-The dry run validates staged metadata and prints the plan **without contacting the registry**. Real publishing uses npm, uploads platform packages before the root, and stops on failure. Rerun to resume: existing `name@version` pairs are skipped, not overwritten or re-tagged.
+- `--dry-run` validates staged metadata and prints the plan without contacting npm.
+- Platform packages publish before the root, and rerunning skips already-published versions so failed releases resume safely.
+- A real publish refuses to start while npm's own `dry-run` setting is on (`npm_config_dry_run` or `dry-run` in an `.npmrc`); unset it, or pass `--dry-run`.
+- Publish Linux and macOS targets from Linux or macOS so executable permissions are preserved in the tarball.
 
-For a scoped public package, add `"publishConfig": { "access": "public" }` to your project's `package.json` before building. Users install only the root package:
-
-```sh
-npm install -g my-cli
-my-cli --help
-```
-
-For binaries, the package manager selects the matching platform dependency. See the [npm installation caveat](/docs/modules/crust#npm-installation-caveat) for an affected npm version and a verified alternative.
+Users install only the root package (`npm install -g my-cli`). See [`crust publish` options](/docs/modules/crust#crust-publish-options) for validation rules, `--tag`, and `--registry`.
 
 ### Publishing from CI
 
-For GitHub Actions [trusted publishing](https://docs.npmjs.com/trusted-publishers), configure a trusted publisher on npm for **the root and every platform package**, then give the release job:
+For GitHub Actions [trusted publishing](https://docs.npmjs.com/trusted-publishers), configure a trusted publisher on npm for **the root and every platform package**, give the release job `contents: read` and `id-token: write`, and run `npm run release` without `npm login`.
 
-```yaml title="Workflow permissions"
-permissions:
-  contents: read
-  id-token: write
-```
-
-After installing dependencies and building the release targets, run `npm run release`; do not run `npm login` in CI.
-
-npm runs inside each staged package, so it does not read the project's `.npmrc`. If you use a credentials file instead, select it explicitly:
+Because `npm` runs inside each staged package directory, it does not read the project's `.npmrc`. Pass a credentials file explicitly when needed (keeping it out of version control):
 
 ```sh
 NPM_CONFIG_USERCONFIG="$PWD/.npmrc" npm run release
 ```
 
-Keep credentials out of version control. Use `--registry` or `--tag` through the release script as needed; see [publish options and registry precedence](/docs/modules/crust#crust-publish-options).
-
 ## Custom distribution
 
-For standalone binaries, distribute the contents of `.crust/<platform>/bin/`: the executable for each command **and its adjacent data directories**. You do not need the npm root launcher or npm manifests to run these files. Users need a compatible OS, architecture and system libraries, plus any external tools your own application calls—not a separate JavaScript runtime.
+For standalone binaries, ship the contents of `.crust/<platform>/bin/`: each command's executable **and its adjacent data directories**. No npm launcher or manifest is needed.
 
 ### Release downloads
 
-With `crust.runtime` set to `"bun"`, build and archive a Linux x64/glibc release:
+Build and archive a platform's `bin/` directory (Linux x64 Bun example):
 
 ```sh
 npm run build -- --artifact binary --target bun-linux-x64
@@ -209,28 +219,17 @@ tar -czf my-cli-linux-x64.tar.gz -C .crust/linux-x64/bin .
 sha256sum my-cli-linux-x64.tar.gz
 ```
 
-Upload the archive and its checksum to your release host, such as GitHub Releases. Create a separate archive for each supported platform; include your license and any other required distribution files. Users verify the checksum, extract the matching archive, and run the executable directly:
-
-```sh
-mkdir my-cli
-tar -xzf my-cli-linux-x64.tar.gz -C my-cli
-./my-cli/my-cli-bun-linux-x64 --help
-```
-
-The same approach works for Node.js and Deno binaries using their [target names](/docs/modules/crust#supported-targets) and generated filenames. Preserve executable permissions, keep shipped directories next to the executable, and apply any required platform signing before creating the archive.
+Upload one archive per platform with its checksum (for example, to GitHub Releases). Users extract and run the executable directly without Node.js or Bun. Preserve executable permissions, keep shipped directories next to the executable, and sign binaries per platform before archiving.
 
 ### Homebrew, Scoop, and other installers
 
-These channels use the same release archives; they do not need Crust's npm resolver:
+These channels use the same release archives:
 
-1. Build and host an archive for each platform you support.
-2. Create a [Homebrew formula](https://docs.brew.sh/Formula-Cookbook) or [Scoop manifest](https://github.com/ScoopInstaller/Scoop/wiki/App-Manifests) that selects the matching archive and verifies its checksum.
-3. Install the executable and its adjacent data directories together, then expose the command using the installer's link or shim mechanism. Do not move the executable away from its data directories.
-4. Test the installed command from an unrelated working directory, including commands that read shipped assets.
+1. Host an archive and checksum for each platform you support.
+2. Write a [Homebrew formula](https://docs.brew.sh/Formula-Cookbook) or [Scoop manifest](https://github.com/ScoopInstaller/Scoop/wiki/App-Manifests) that downloads the matching archive and verifies its checksum.
+3. Install the executable alongside its adjacent data directories and expose it via the installer's link or shim mechanism—never move the executable away from its data directories.
 
-The installer supplies platform selection instead of the npm launcher, so **running the installed binary does not require Node.js**. Crust does not generate formulas/manifests or publish to these channels; maintain them with your own release tooling. You can offer npm and direct-binary installation for the same build.
-
-Runtime packages can also be archived, but must retain the contents/layout of `.crust/root/` and still require their selected runtime. Copy or archive any output before the next build replaces `.crust/`.
+Runtime packages can be archived too, provided you keep `.crust/root/` intact and users have the required runtime installed. Copy outputs you want to keep before the next build replaces `.crust/`.
 
 ## Customize the build
 
@@ -242,13 +241,13 @@ Runtime packages can also be archived, but must retain the contents/layout of `.
 }
 ```
 
-Create `templates/` in your project, then build. Read the shipped copy with `resolveArtifactDir("templates")` from `@crustjs/core`, rather than a path relative to the working directory. It works from the staged tree, an npm install, or a standalone executable. See [artifact paths](/docs/api/crust#resolveartifactdirname).
+Read included directories with [`artifactPath("templates")`](/docs/api/crust#artifactpathpath) from `crustjs`—it resolves the shipped copy in staged builds, npm installs, and standalone binaries, and `templates/` in your project when running from source.
 
-Extensions such as `man()`, `skill()`, and `completion()` generate their own directories during build preparation. That step runs entry-module top-level code, but not Command Actions. `--no-validate` skips preparation **and those Extension artifacts**; see [Extension artifacts](/docs/modules/crust#extension-artifacts).
+Store dotfiles npm strips (`.gitignore`, `.npmignore`, `.npmrc`) with a leading underscore such as `_gitignore` and restore them when copying ([`scaffold()`](/docs/modules/create#copied-files) does this automatically). See [`crust.include` rules](/docs/modules/crust#packagejson-configuration) and [Extension artifacts](/docs/modules/crust#extension-artifacts).
 
 ### Keep dependencies external
 
-Runtime packages bundle every dependency by default. `crust.external` keeps the named packages out of the bundle and also ships them: they become `dependencies` of the staged root package, with their ranges from your `dependencies`, so npm installs them beside the bundle.
+Runtime packages bundle every dependency by default. `crust.external` leaves named packages out of the bundle and copies their ranges into the staged root package's `dependencies`:
 
 ```json title="package.json (partial)"
 {
@@ -261,24 +260,21 @@ Runtime packages bundle every dependency by default. `crust.external` keeps the 
 }
 ```
 
-Use it for packages the CLI imports, runs, or reads files from at runtime:
+Use it for native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle. Load optional externals dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup. Setting `crust.artifact` to `"binary"` alongside `crust.external` is an error. Overriding a package build with `--artifact binary` ignores the list and bundles those dependencies instead; see [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
-- native addons such as `better-sqlite3`, whose compiled binary cannot be bundled;
-- packages the CLI spawns or reads files from, such as resolving `typescript/package.json` and running its `tsc`; these need not be imported at all;
-- very large dependencies you would rather install than bundle.
+### Read `name` and `version` from `package.json`
 
-`crust.external` applies to Node and Bun runtime packages only; binaries and Deno reject it. Each entry must be a `dependencies` key with a publishable range, and `@crustjs/*` packages must stay bundled; see [`package.json` configuration](/docs/modules/crust#packagejson-configuration) for the rules and [staged `package.json` files](/docs/modules/crust#staged-packagejson-files) for the output.
+When your source runs on Bun, import only the fields you use so the bundler doesn't embed your entire `package.json`:
 
-Validation executes each entry under Bun before bundling, with dependencies resolved from your project, so externals must be installed when you build. An entry that does not run a Crust app from `@crustjs/core` has no Command Snapshot and needs `--no-validate`.
+```ts title="src/cli.ts (partial)"
+import { name, version } from "../package.json" with { type: "json" };
+```
 
-Limits:
-
-- A named ESM import of a CommonJS external, such as `import { open } from "some-cjs-package"`, may fail on Node.js. Use the default import (`import pkg from "some-cjs-package"`) or `require()`.
-- A third-party package that depends on `@crustjs/core` should stay bundled; as an external it would load its own copy of core.
+Node.js gives JSON modules only a default export, so source run directly with `node` needs `import pkg from "../package.json" with { type: "json" }` (which embeds the whole file).
 
 ### Environment variables
 
-Keep secrets in runtime variables; use `PUBLIC_*` only for values safe to embed. Env files apply to Bun and Node.js builds of either artifact. This entry reads one of each:
+Keep secrets in runtime variables; use `PUBLIC_*` only for values safe to embed:
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/build.ts
@@ -288,7 +284,7 @@ Keep secrets in runtime variables; use `PUBLIC_*` only for values safe to embed.
 PUBLIC_API_ORIGIN=https://api.example.com
 ```
 
-For Bun or Node.js builds (here Bun binaries behind the Node launcher):
+Pass env files with `--env-file` (repeatable):
 
 ```sh
 npm run build -- --env-file .env.production
@@ -299,12 +295,41 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
+- **Sources:** the build's environment (including `.env` loaded by Bun) overrides `--env-file` values; later env files override earlier ones.
+- **Unset `PUBLIC_*` and other variables:** not embedded; read from the runtime environment instead. Use a [build-time constant](#build-time-constants) for values that must always be baked in.
+
 <Callout type="warn">
-  Only `PUBLIC_*` variables are embedded from env files; anyone with the output can read them. Deno
-  builds reject `--env-file`—supply their configuration at runtime instead.
+  Every `PUBLIC_*` variable set at build time is embedded in the output and readable by anyone with
+  the binary or bundle.
 </Callout>
 
-Bun executables also load `.env` from their working directory at startup, but do not load that directory's `bunfig.toml`.
+### Build-time constants
+
+`define` replaces an expression with a constant across both the compiled output and [build preparation](/docs/modules/crust#extension-artifacts), so generated skills, man pages, and runtime output agree:
+
+<include lang="ts" meta='title="src/cli.ts"'>
+  ../../../examples/guide/build-define.ts
+</include>
+
+```sh
+npm run build -- --define process.env.APP_RELEASE=1.2.3
+node .crust/root/bin/my-cli.js --version
+# my-cli v1.2.3
+grep version .crust/root/skills/my-cli/SKILL.md
+#   version: "1.2.3"
+```
+
+```json title="package.json (partial)"
+{
+  "crust": { "define": { "process.env.APP_CHANNEL": "stable" } }
+}
+```
+
+- Write reads as `process.env.NAME ?? "fallback"` in dotted form (never destructured) so running from source and type checking work without extra declarations.
+- `--define` always passes strings and overrides `crust.define` per key; `crust.define` and programmatic `define` also accept numbers, booleans, and `null` for non-`process.env.*` keys.
+- Unlike `PUBLIC_*`, a defined constant is always replaced and cannot be overridden at runtime. Values are readable by anyone with the output.
+
+See [`crust.define` rules](/docs/modules/crust#packagejson-configuration) for reserved keys and edge cases.
 
 ### Add Bun bundler plugins
 
@@ -314,12 +339,12 @@ Bun executables also load `.env` from their working directory at startup, but do
 }
 ```
 
-Plugins apply to Bun binaries and to Bun and Node.js runtime packages, not build preparation; Deno builds and Node.js binaries reject them. If entry imports need the same transform during preparation, register a runtime plugin in `bunfig.toml` `preload` too. See [plugin configuration](/docs/modules/crust#packagejson-configuration) and the [TUI setup](/docs/modules/tui).
+Plugins apply to Bun binaries and to Bun and Node.js runtime packages, not to build preparation; Node.js binaries reject them. If entry imports need the same transform during preparation, also register a runtime plugin in `bunfig.toml` `preload`. See [plugin configuration](/docs/modules/crust#packagejson-configuration) and the [TUI setup](/docs/modules/tui).
 
 ### Programmatic builds
 
 ```ts title="scripts/build.ts"
-import { build } from "@crustjs/crust";
+import { build } from "@crustjs/cli";
 
 const result = await build({
   artifact: "binary", // overrides crust.artifact
@@ -329,4 +354,4 @@ const result = await build({
 console.log(result.stageDir); // <cwd>/.crust
 ```
 
-Run with Bun, or with Node.js and `bun` on `PATH`; Node.js binaries also need a qualifying `node` on `PATH`. `build()` uses the same configuration as the CLI and returns artifact paths and Extension reports; it throws on failure. See the [options and result types](/docs/modules/crust#programmatic-api).
+`build()` uses the same configuration as the CLI, returns artifact paths and Extension reports, and throws on failure. Run it with Bun, or with Node.js and `bun` on `PATH`; Node.js binaries also need a qualifying `node` on `PATH`. See the [options and result types](/docs/modules/crust#programmatic-api).

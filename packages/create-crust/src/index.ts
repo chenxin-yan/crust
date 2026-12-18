@@ -1,122 +1,224 @@
-#!/usr/bin/env node
+import type { BuildOptions } from "@crustjs/cli";
+import {
+	BUN_TARGET_NAMES,
+	isNewNpmPackageName,
+	NODE_BINARY_BACKEND,
+	NODE_TARGET_NAMES,
+} from "@crustjs/cli/metadata";
+import type { PackageManager } from "@crustjs/create";
+import {
+	INSTALLED_COMMAND_NAME_RULE,
+	isInstalledCommandName,
+} from "@crustjs/utils/installed-command-name";
+import type { JsonObject } from "@crustjs/utils/json";
+import { resolveUserPath } from "@crustjs/utils/path";
+import { shellQuote } from "@crustjs/utils/process";
+import { Crust, artifactPath } from "crustjs";
+import { didYouMean, help, nextSteps, version } from "crustjs/extensions";
 
-import { existsSync, readdirSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-
-import { Crust, resolveArtifactDir } from "@crustjs/core";
-import { INSTALLED_COMMAND_NAME_RULE, isInstalledCommandName } from "@crustjs/core/tooling";
-import { detectPackageManager, isInGitRepo, runSteps, scaffold } from "@crustjs/create";
-import type { BuildOptions } from "@crustjs/crust";
-import { spinner } from "@crustjs/progress";
-import { confirm, input, select } from "@crustjs/prompts";
-import { Eta } from "eta/core";
-
-import corePkg from "../../core/package.json" with { type: "json" };
-import crustPkg from "../../crust/package.json" with { type: "json" };
-import extensionsPkg from "../../extensions/package.json" with { type: "json" };
+// The source bin runs on Node, which gives JSON modules no named exports.
 import pkg from "../package.json" with { type: "json" };
 
-type Runtime = "bun" | "node" | "deno";
+type Runtime = "bun" | "node";
+type Artifact = NonNullable<BuildOptions["artifact"]>;
 
-// `tsLib`/`tsTypes` are spliced into tsconfig arrays, so they carry their own JSON quoting.
-// Deno reads the project tsconfig and a supplied `lib` replaces its default `deno.window`,
-// which would drop `Deno`, `console`, and `process` from `deno check`.
-// `shebang` heads src/cli.ts: package.json `bin` points at the source, so a linked
-// command must start the project's runtime itself. The runtime's package.json
-// differences live in templates/base/package.json.
-const RUNTIMES = {
-	bun: { shebang: "#!/usr/bin/env bun", tsLib: '"ESNext"', tsTypes: '"bun"' },
-	node: { shebang: "#!/usr/bin/env node", tsLib: '"ESNext"', tsTypes: '"node"' },
-	deno: { shebang: "#!/usr/bin/env -S deno run -A", tsLib: '"ESNext", "deno.window"', tsTypes: "" },
-} satisfies Record<Runtime, { shebang: string; tsLib: string; tsTypes: string }>;
+/** `templates` is a crust.include directory staged next to this bundle. */
+function readTemplate(path: string): string {
+	return process
+		.getBuiltinModule("node:fs")
+		.readFileSync(artifactPath(`templates/${path}`), "utf8");
+}
 
-// `eta/core` renders template strings only: no file loading or includes. Templates
-// are trusted package code, not sandboxed. Generated files are never HTML, so output
-// is raw, and whitespace is trimmed only where a tag asks for it (`-%>`).
-const eta = new Eta({ autoEscape: false, autoTrim: false });
+function json(value: unknown): string {
+	return `${JSON.stringify(value, null, "\t")}\n`;
+}
 
-// ────────────────────────────────────────────────────────────────────────────
-// Validation
-// ────────────────────────────────────────────────────────────────────────────
+/**
+ * The files `templates/base` cannot hold as they are. The bundle inlines the release targets
+ * from `@crustjs/cli/metadata`. `crustjs`, `@crustjs/cli` and `create-crust` share a version.
+ */
+function projectFiles(
+	name: string,
+	runtime: Runtime,
+	artifact: Artifact,
+	packageManager: PackageManager,
+) {
+	const crust: JsonObject = { runtime, artifact };
+	if (artifact === "binary") {
+		// A binary release ships exactly crust.targets; users trim the list to their platforms.
+		crust.targets = [...{ bun: BUN_TARGET_NAMES, node: NODE_TARGET_NAMES }[runtime]];
+	}
+	const manifest: JsonObject = {
+		$schema: "./node_modules/@crustjs/cli/schema/package.json",
+		name,
+		version: "0.0.0",
+		// `crust publish` publishes `.crust/`; refuse a stray `npm publish` of the build input.
+		private: true,
+		type: "module",
+		description: "A CLI built with Crust",
+		crust,
+		bin: { [name]: "src/cli.ts" },
+		scripts: {
+			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
+			build: "crust build",
+			release: "crust build && crust publish",
+			// A binary's launcher is a Node script that runs the binary built for this machine.
+			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
+			// Early Node 24 releases' default pattern skips .ts files.
+			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
+			"check:types": "tsc --noEmit",
+		},
+	};
+	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
+	// create-crust's engines hold Core's floor; tests/cli.test.ts keeps the two equal.
+	manifest.engines = { [runtime]: pkg.engines[runtime] };
+	manifest.dependencies = { crustjs: `^${pkg.version}` };
+	const devDependencies: JsonObject = {
+		"@crustjs/cli": `^${pkg.version}`,
+		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
+		[`@types/${runtime}`]: pkg.engines[runtime].replace(">=", "^"),
+		typescript: "^7.0.2",
+	};
+	if (runtime === "node" && artifact === "binary") {
+		// Crust builds Node binaries with the project's own tsdown, at the versions it pins.
+		devDependencies["@tsdown/exe"] = NODE_BINARY_BACKEND["@tsdown/exe"];
+		devDependencies.tsdown = NODE_BINARY_BACKEND.tsdown;
+	}
+	manifest.devDependencies = devDependencies;
+	const tsconfig = {
+		compilerOptions: {
+			lib: ["ESNext"],
+			types: [runtime],
+			target: "ESNext",
+			// Node runs the source as written, with the types stripped: tsc has to resolve imports and
+			// reject syntax as Node does. Bun resolves like a bundler and compiles any TypeScript.
+			...(runtime === "node"
+				? { module: "NodeNext", moduleResolution: "NodeNext", erasableSyntaxOnly: true }
+				: { module: "Preserve", moduleResolution: "bundler" }),
+			moduleDetection: "force",
+			allowImportingTsExtensions: true,
+			verbatimModuleSyntax: true,
+			noEmit: true,
+			strict: true,
+			skipLibCheck: true,
+			noFallthroughCasesInSwitch: true,
+			noUncheckedIndexedAccess: true,
+		},
+		include: ["src"],
+	};
+	const readme = new Map([
+		["name", name],
+		["runtime", runtime],
+		["artifact", artifact],
+		["run", `${packageManager} run`],
+		["install", `${packageManager} install`],
+	]);
+	return {
+		"package.json": json(manifest),
+		"tsconfig.json": json(tsconfig),
+		// The template only substitutes values: `<%~ it.name %>` and the like, with no logic.
+		"README.md": readTemplate("README.md").replaceAll(
+			/<%~ it\.(\w+) %>/g,
+			(tag, key: string) => readme.get(key) ?? tag,
+		),
+		"src/app.ts": readTemplate("base/src/app.ts").replace(
+			'new Crust("my-cli"',
+			`new Crust(${JSON.stringify(name)}`,
+		),
+		// package.json `bin` points at the source, so a linked command starts the runtime itself.
+		"src/cli.ts": readTemplate("base/src/cli.ts").replace(
+			"#!/usr/bin/env node",
+			`#!/usr/bin/env ${runtime}`,
+		),
+	};
+}
 
 // The resolved basename is spliced into package.json (`name`, `bin` key, `start`
 // script path) and a quoted TS string, whatever its origin: positional argument,
-// prompt, or the cwd. This is interpolation safety, not full npm-name validation.
+// prompt, or the cwd. It must be a safe command name and the npm name `crust build` accepts.
 function validateProjectName(name: string): void {
 	if (!isInstalledCommandName(name)) {
 		throw new Error(
 			`Project name ${JSON.stringify(name)} is not safe for the generated project.\n  The directory basename becomes the package and command name: use ${INSTALLED_COMMAND_NAME_RULE}.`,
 		);
 	}
+	if (!isNewNpmPackageName(name)) {
+		const lowercase = name.toLowerCase();
+		const suggestion = isNewNpmPackageName(lowercase) ? lowercase : "my-cli";
+		throw new Error(
+			`Project name ${JSON.stringify(name)} is not a name npm accepts for a new package.\n  The directory basename becomes the npm package name: try ${JSON.stringify(suggestion)}.`,
+		);
+	}
 }
 
-// The prompt accepts a directory path, so parent segments only need to be
-// path-safe; the basename must also pass the project-name check.
-const INVALID_PATH_CHARS = /[<>:"|?*\\]/;
+// The prompt accepts a directory path like the positional; only its basename is checked.
 function validateProjectDirectory(path: string): void {
 	if (!path) {
 		throw new Error("Project directory cannot be empty");
 	}
-	if (INVALID_PATH_CHARS.test(path)) {
-		throw new Error(`Project directory contains invalid characters: ${path}`);
-	}
-	validateProjectName(basename(resolve(path)));
+	validateProjectName(process.getBuiltinModule("node:path").basename(resolveUserPath(path)));
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Command definition
-// ────────────────────────────────────────────────────────────────────────────
-
-const app = new Crust("create-crust", { description: pkg.description })
-	.flags(
-		{
-			name: "runtime",
+export const app = new Crust("create-crust", {
+	description: pkg.description,
+	version: pkg.version,
+})
+	.extend(version(), didYouMean(), nextSteps(), help())
+	.flags({
+		runtime: {
 			type: "string",
-			choices: ["bun", "node", "deno"],
-			description: 'Runtime to develop and build for ("bun", "node", or "deno")',
+			choices: ["bun", "node"],
+			description: 'Runtime to develop and build for ("bun" or "node")',
 		},
-		{
-			name: "artifact",
+		artifact: {
 			type: "string",
 			choices: ["package", "binary"],
 			description: "Build output: runtime package or standalone binary",
 		},
-		{
-			name: "install",
+		install: {
 			type: "boolean",
-			description: "Install dependencies after scaffolding",
+			negatable: true,
+			description: "Install dependencies after scaffolding (--no-install to skip)",
 		},
-		{
-			name: "git",
+		git: {
 			type: "boolean",
-			description: "Initialize a git repository after scaffolding",
+			negatable: true,
+			description: "Initialize a git repository after scaffolding (--no-git to skip)",
 		},
-		{
-			name: "overwrite",
+		overwrite: {
 			type: "boolean",
-			description: "Overwrite the destination directory if it already exists",
+			negatable: true,
+			description:
+				"Overwrite the destination directory if it already exists (--no-overwrite to abort)",
 		},
-	)
+	})
 	.args({
 		name: "directory",
-		type: "string",
+		type: "path",
 		description: "Project directory to scaffold into",
 	})
-	.action(async ({ args, flags }) => {
-		// ── Collect all prompts before any file operations ──────────────
-		// This ensures a mid-prompt Ctrl+C won't leave partially scaffolded files.
+	.action(async ({ args, ctx, flags, stdout, stderr }) => {
+		// Loaded here, not at the top, so --help and --version do not load them.
+		const { canPrompt, confirm, input, select } = await import("@crustjs/prompts");
+		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
+			await import("@crustjs/create");
+		const { spinner } = await import("@crustjs/progress");
+		const { existsSync, readdirSync, statSync } = process.getBuiltinModule("node:fs");
+		const pathModule = process.getBuiltinModule("node:path");
 
-		const targetDir =
+		// Prompt first so Ctrl+C leaves no partial scaffold.
+
+		const resolvedDir =
 			args.directory ??
-			(await input({
-				message: "Project directory",
-				default: "my-cli",
-				validate: validateProjectDirectory,
-			}));
-
-		const resolvedDir = resolve(process.cwd(), targetDir);
+			resolveUserPath(
+				await input({
+					message: "Project directory",
+					default: "my-cli",
+					validate: validateProjectDirectory,
+				}),
+			);
 		const isCwd = resolvedDir === process.cwd();
-		const name = basename(resolvedDir);
+		const name = pathModule.basename(resolvedDir);
 		validateProjectName(name);
 
 		// Ask before writing into an existing destination. The cwd always exists,
@@ -127,16 +229,23 @@ const app = new Crust("create-crust", { description: pkg.description })
 			: existsSync(resolvedDir);
 		let overwrite = false;
 		if (needsOverwriteConfirm) {
-			overwrite = await confirm({
-				message: isCwd
-					? "Current directory is not empty. Overwrite conflicting files?"
-					: `Directory "${name}" already exists. Overwrite?`,
-				default: false,
-				initial: flags.overwrite,
-			});
+			const ask = flags.overwrite === undefined && canPrompt();
+			overwrite = ask
+				? await confirm({
+						message: isCwd
+							? "Current directory is not empty. Overwrite conflicting files?"
+							: `Directory "${name}" already exists. Overwrite?`,
+						default: false,
+					})
+				: (flags.overwrite ?? false);
 			if (!overwrite) {
-				console.log("Aborted.");
-				return;
+				if (ask) {
+					stdout("Aborted.");
+					return;
+				}
+				throw new Error(
+					`${isCwd ? "The current directory is not empty" : `Directory "${name}" already exists`}. Pass --overwrite to write into it.`,
+				);
 			}
 		}
 
@@ -153,16 +262,12 @@ const app = new Crust("create-crust", { description: pkg.description })
 					value: "node",
 					hint: "Node.js APIs and ecosystem",
 				},
-				{
-					label: "Deno",
-					value: "deno",
-					hint: "Deno APIs and permission model",
-				},
 			],
 			default: "bun",
 			initial: flags.runtime,
 		});
-		const artifact = await select<NonNullable<BuildOptions["artifact"]>>({
+		const defaultArtifact = runtime === "node" ? "package" : "binary";
+		const artifact = await select<Artifact>({
 			message: "Build output",
 			choices: [
 				{
@@ -173,14 +278,11 @@ const app = new Crust("create-crust", { description: pkg.description })
 				{
 					label: "Runtime package",
 					value: "package",
-					hint:
-						runtime === "deno"
-							? "Requires Deno installed; experimental bundling"
-							: "JavaScript bundle; requires the selected runtime installed",
+					hint: "JavaScript bundle; requires the selected runtime installed",
 				},
 			],
-			default: runtime === "node" ? "package" : "binary",
-			initial: flags.artifact,
+			default: defaultArtifact,
+			initial: flags.artifact ?? (canPrompt() ? undefined : defaultArtifact),
 		});
 		const installDeps = await confirm({
 			message: "Install dependencies?",
@@ -192,8 +294,8 @@ const app = new Crust("create-crust", { description: pkg.description })
 		// in a directory scaffold has not created yet, so probe the nearest
 		// existing ancestor (resolvedDir itself for "." or overwrite).
 		let gitCheckDir = resolvedDir;
-		while (!existsSync(gitCheckDir) && dirname(gitCheckDir) !== gitCheckDir) {
-			gitCheckDir = dirname(gitCheckDir);
+		while (!existsSync(gitCheckDir) && pathModule.dirname(gitCheckDir) !== gitCheckDir) {
+			gitCheckDir = pathModule.dirname(gitCheckDir);
 		}
 		const alreadyInRepo = isInGitRepo(gitCheckDir);
 		const initGit = alreadyInRepo
@@ -204,63 +306,59 @@ const app = new Crust("create-crust", { description: pkg.description })
 					initial: flags.git,
 				});
 
-		// ── Execute all file operations after prompts are done ──────────
-
-		const packageManager = runtime === "deno" ? "deno" : detectPackageManager(resolvedDir);
-		// The bundle inlines the sibling package.json imports, so scaffolded projects
-		// pin the Crust versions from the build that produced create-crust.
-		const context = {
-			name,
-			runtime,
-			artifact,
-			run: packageManager === "deno" ? "deno task" : `${packageManager} run`,
-			install: `${packageManager} install`,
-			...RUNTIMES[runtime],
-			coreVersion: corePkg.version,
-			extensionsVersion: extensionsPkg.version,
-			crustVersion: crustPkg.version,
-		};
+		// Run by path, no package manager is named: use the one that comes with the runtime.
+		const packageManager = detectPackageManager(resolvedDir) ?? (runtime === "bun" ? "bun" : "npm");
+		// Read at the write, not before the prompts, which a file may arrive during. A file at the
+		// destination is scaffold()'s to refuse, with its own message.
+		const heldFiles =
+			statSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() === true &&
+			readdirSync(resolvedDir).length > 0;
 		// Scaffolding produces no console output, so it is safe inside a spinner.
 		await spinner({
 			message: "Scaffolding project...",
 			task: () =>
 				scaffold({
-					// `templates` is a crust.include directory staged next to this bundle.
-					template: join(resolveArtifactDir("templates"), "base"),
+					copy: artifactPath("templates/base"),
 					dest: resolvedDir,
-					context,
-					render: (source, data) => eta.renderString(source, data),
+					write: projectFiles(name, runtime, artifact, packageManager),
 					conflict: overwrite ? "overwrite" : "abort",
 				}),
 		});
 
 		if (installDeps) {
-			// The generic install step only detects npm-style package managers and falls
-			// back to npm, which a Deno-only machine lacks; Deno installs package.json
-			// dependencies itself.
-			await runSteps(
-				[runtime === "deno" ? { type: "command", cmd: "deno install" } : { type: "install" }],
-				resolvedDir,
-			);
+			await runSteps([{ type: "install", packageManager }], resolvedDir, { stderr });
 		}
 
 		if (initGit) {
 			await spinner({
 				message: "Initializing git repository...",
-				task: () => runSteps([{ type: "git-init", commit: "chore: initial commit" }], resolvedDir),
+				task: () =>
+					// Files that were there before are the user's to commit, not the scaffold's.
+					runSteps(
+						[
+							heldFiles
+								? { type: "git-init" }
+								: { type: "git-init", commit: "chore: initial commit" },
+						],
+						resolvedDir,
+						{ stderr },
+					),
 			});
 		}
 
-		console.log(`\nCreated ${name}!\n`);
-		console.log("Next steps:");
+		stdout(`\nCreated ${name}!`);
+		const steps = await ctx.nextSteps;
 		if (!isCwd) {
-			const cdTarget =
-				isAbsolute(targetDir) || targetDir.startsWith(".") ? targetDir : `./${targetDir}`;
-			console.log(`  cd ${cdTarget}`);
+			const fromCwd = pathModule.relative(process.cwd(), resolvedDir);
+			const outsideCwd = pathModule.isAbsolute(fromCwd) || fromCwd.startsWith("..");
+			const target = outsideCwd ? resolvedDir : `./${fromCwd}`;
+			// cmd.exe has no single quotes; a Windows path cannot contain a double quote.
+			const word = process.platform === "win32" ? `"${target}"` : shellQuote(target);
+			steps.add(`cd ${word}`);
 		}
-		if (!installDeps) console.log(`  ${context.install}`);
-		console.log(`  ${context.run} dev`);
-		console.log(`  ${context.run} build`);
+		if (!installDeps) {
+			steps.add(`${packageManager} install`);
+		}
+		steps.add(`${packageManager} run dev`);
+		steps.add(`${packageManager} run build`);
 	});
-
-await app.execute();

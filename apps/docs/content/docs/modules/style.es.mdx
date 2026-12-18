@@ -1,0 +1,76 @@
+---
+title: "Estilo"
+---
+
+Un estilo es una función que recibe texto y devuelve texto. Puedes llamarlo directamente, pasarlo a un tema o combinarlo con otros estilos. `@crustjs/style` funciona sin Core y nunca escribe en ningún stream.
+
+## Instalación [#install]
+
+```npm
+npm install @crustjs/style
+```
+
+## Ejemplo rápido [#quick-example]
+
+<include lang="ts">../../../examples/modules/style.ts#styling</include>
+
+Usa una importación de espacio de nombres como la de arriba o importa solo los nombres que necesites. En ambos casos, un empaquetador puede descartar los estilos que no uses, incluido el analizador de colores CSS si solo usas estilos con nombre.
+
+## Estilos [#styling]
+
+```ts
+import { bold, green, pipe } from "@crustjs/style";
+
+const success = pipe(bold, green);
+console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
+```
+
+Los modificadores son `bold`, `dim`, `italic`, `underline`, `inverse`, `hidden` y `strikethrough`. El paquete también exporta los 16 colores de primer plano estándar (con `gray` para el negro brillante) y 16 colores de fondo (con `bgBrightBlack`).
+
+Los estilos integrados admiten plantillas etiquetadas, convierten a cadena las entradas que no sean `null` ni `undefined` y devuelven `""` para `null`, `undefined` o cadenas vacías.
+
+## Combinar estilos [#combining-styles]
+
+`pipe(...styles)` aplica funciones de izquierda a derecha: `pipe(bold, green)(text)` equivale a `green(bold(text))`. Puedes reutilizar un pipe dentro de otro o pasarlo a un slot del tema. Cada paso puede ser cualquier `StyleFn` (`(text: string) => string`), incluida una función escrita por ti.
+
+Un estilo se reabre tras un código de cierre interno que coincida con él: en `red(blue("a") + "b")`, la `b` sigue en rojo.
+
+## Colores dinámicos [#dynamic-colors]
+
+```ts
+import { bg, fg } from "@crustjs/style";
+
+const ocean = fg("rgb(0, 128, 255)");
+const coral = bg([255, 127, 80]);
+console.log(ocean("Sea"), coral(" Reef "), fg("rebeccapurple")("Sky"));
+```
+
+`fg(color)` y `bg(color)` aceptan cadenas hexadecimales de 3 o 6 dígitos, cadenas `rgb()`, tuplas `[r, g, b]` y nombres de colores CSS. Se adaptan a terminales con truecolor, 256 colores o 16 colores. Las entradas no válidas lanzan `TypeError` al crear el estilo, incluso si el estilizado está desactivado.
+
+## Control del color [#color-control]
+
+De forma predeterminada, los estilos y los pipes almacenados comprueban stdout y el entorno cada vez que los llamas. Para dirigir la salida a otro stream o fijar la configuración, usa `createStyle(options)`. Esta función lee la configuración una sola vez y devuelve un compositor con el mismo orden de argumentos que `pipe`:
+
+<include lang="ts">../../../examples/modules/style.ts#control</include>
+
+`paint(red)` vincula un solo estilo. `paint(pipe(bold, red))` vincula ambos estilos integrados, igual que `paint(bold, red)`. Un compositor explícito vuelve a vincular los estilos integrados anidados, incluso los que ya están vinculados a otra salida. Las funciones personalizadas se ejecutan tal como están escritas: `paint((text) => red(text))` sigue llamando al `red` predeterminado, que comprueba stdout.
+
+`mode: "always"` activa todas las secuencias ANSI con profundidad truecolor. `mode: "never"` desactiva todas las secuencias ANSI. En el modo predeterminado `"auto"`, `output` sustituye a stdout para detectar la terminal y `overrides` sustituye valores concretos del entorno:
+
+- `FORCE_COLOR=0` o `FORCE_COLOR=false` desactiva todas las secuencias ANSI.
+- Cualquier otro valor de `FORCE_COLOR` (incluido `""`) fuerza ANSI y tiene prioridad sobre `NO_COLOR`, `TERM=dumb` y la detección de TTY. Los niveles `1`, `2` y `3` seleccionan 16 colores, 256 colores y truecolor; con otros valores, la profundidad se detecta a partir de `COLORTERM` y `TERM`.
+- Sin `FORCE_COLOR`, solo `output.isTTY === true` activa ANSI, y `TERM=dumb` lo desactiva. Un `NO_COLOR` no vacío desactiva solo los colores, no los modificadores ni los hipervínculos.
+
+## Hipervínculos (OSC 8) [#hyperlinks-osc-8]
+
+`link(url, options?)` crea un estilo para una etiqueta visible; por ejemplo, `link("https://crustjs.com", { id: "docs" })("Crust")`. Un `id` opcional agrupa segmentos relacionados. Las URL deben estar en ASCII imprimible y sin espacios, y los ID deben estar en ASCII imprimible y no contener `:` ni `;`. Las entradas no válidas lanzan un `TypeError` aunque los enlaces estén desactivados.
+
+Para tablas, ajuste de línea, truncamiento, relleno y ancho visible, usa [`@crustjs/format`](/es/docs/modules/format).
+
+## Referencia [#reference]
+
+El [punto de entrada del paquete](https://github.com/chenxin-yan/crust/blob/main/packages/style/src/index.ts) recoge todas las exportaciones, incluidas `ColorMode` y `ColorDepth`.
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="StyleOptions" />
+
+<auto-type-table path="../../../../../packages/style/src/types.ts" name="CapabilityOverrides" />
