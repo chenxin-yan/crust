@@ -17,12 +17,12 @@
     }
   },
   "options": {
-    "experimentalLocalizeStaticUrls": true,
+    "localizeStaticUrls": true,
     "headingIds": {
       "format": "fumadocs",
       "mode": "generate"
     },
-    "experimentalHideDefaultLocale": true,
+    "hideDefaultLocale": true,
     "excludeStaticUrls": ["/llms.txt*", "/llms-full.txt*"]
   }
 }

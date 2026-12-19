@@ -78,6 +78,7 @@ export function bindText(
 	if (state) {
 		state.parsed = bindStructuredInput(state.command, state.parsed, input, true);
 	}
+	return undefined;
 }
 
 async function validateAndBind(context: ExtensionContext, input: BindTextInput): Promise<void> {

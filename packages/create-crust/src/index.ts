@@ -86,7 +86,7 @@ function projectFiles(
 		"@crustjs/cli": `^${pkg.version}`,
 		// The runtime's types for the oldest major `engines` allows, not for whichever is newest.
 		[`@types/${runtime}`]: pkg.engines[runtime].replace(">=", "^"),
-		typescript: "^7.0.2",
+		typescript: "^7.1.2",
 	};
 	if (runtime === "node" && artifact === "binary") {
 		// Crust builds Node binaries with the project's own tsdown, at the versions it pins.

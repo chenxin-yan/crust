@@ -57,7 +57,7 @@
 		}
 	},
 	"devDependencies": {
-		"@opentui/core": "^0.9.15",
+		"@opentui/core": "^0.9.19",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

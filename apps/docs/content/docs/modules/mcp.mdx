@@ -97,7 +97,7 @@ The outcome of the run decides the tool result:
 
 Whatever the outcome, non-empty captured stderr follows as one more text block, so warnings and [`nextSteps()`](/docs/modules/extensions/next-steps)' `Next steps:` block (recovery steps included on failure) reach the client. It changes neither `structuredContent` nor `isError`.
 
-Unknown tool names are protocol errors (`InvalidParams`), which is also how hidden and `mcp: false` commands present.
+Unknown tool names, hidden commands, and `mcp: false` commands all return the same protocol error (`InvalidParams`, `-32602`). The MCP server also returns this error when the request parameters do not match the protocol schema.
 
 ### Output schema
 

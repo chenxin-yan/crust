@@ -1841,7 +1841,8 @@ describe("the api client", () => {
 				"/v1/created": "/v1/result",
 			}[request.url ?? ""];
 			if (location === undefined) {
-				return record(request, response);
+				record(request, response);
+				return;
 			}
 			response.writeHead(request.url === "/v1/created" ? 303 : 302, { location }).end();
 		});

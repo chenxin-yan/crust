@@ -76,7 +76,8 @@ import type { OutputStream } from "crustjs";
 async function page(text: string, stdout: OutputStream, signal: AbortSignal): Promise<void> {
 	const pager = process.env.PAGER ?? "less";
 	if (!stdout.isTTY || pager === "" || pager === "cat") {
-		return stdout.write(text);
+		stdout.write(text);
+		return;
 	}
 	const child = spawn(pager, {
 		shell: true,

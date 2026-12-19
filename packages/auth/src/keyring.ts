@@ -231,7 +231,8 @@ function socketAnswers(path: string, timeoutMs: number): Promise<boolean> {
 					return;
 				}
 				if (!received.subarray(0, end).toString("latin1").startsWith("OK ")) {
-					return done(false);
+					done(false);
+					return;
 				}
 				authenticated = true;
 				received = received.subarray(end + 2);
@@ -425,16 +426,19 @@ export function fileKeys(
 		lockKeyInit(async () => {
 			const found = await read(signal);
 			if (found.state === "found") {
-				return outcome.resolve(found.fileKey);
+				outcome.resolve(found.fileKey);
+				return;
 			}
 			if (found.state !== "absent") {
-				return outcome.reject(
+				outcome.reject(
 					new CredentialKeyError(found.state === "invalid" ? "unreadable" : "unavailable"),
 				);
+				return;
 			}
 			// The last moment a cancelled call writes nothing.
 			if (signal?.aborted) {
-				return outcome.reject(new AbortError());
+				outcome.reject(new AbortError());
+				return;
 			}
 			const bytes = crypto.getRandomValues(new Uint8Array(32));
 			const value = JSON.stringify({

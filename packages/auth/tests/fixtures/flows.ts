@@ -97,7 +97,7 @@ const as = await listen((request, response) => {
 					interval: 5,
 				});
 			default:
-				response.writeHead(404).end();
+				return response.writeHead(404).end();
 		}
 	})();
 });
@@ -166,7 +166,6 @@ const failure = (error: unknown) => ({
 	socket.write(`GET /callback HTTP/1.1\r\nHost: ${new URL(aborted.redirectUri).host}\r\n`);
 	const socketClosed = new Promise((resolve) => { socket.once("close", () => resolve(true)); });
 	const controller = new AbortController();
-	// oxlint-disable-next-line unicorn/prefer-top-level-await -- the abort below must land while this is pending.
 	const pending = aborted.wait(async () => "x", { signal: controller.signal }).catch(failure);
 	controller.abort();
 	report.close = {

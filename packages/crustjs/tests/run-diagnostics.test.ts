@@ -41,7 +41,7 @@ void run(app, [], { flags: { mode: broad } });
 		);
 		const result = spawnSync(tscBin, ["-p", fixture], { timeout: 60_000 });
 		const output = result.stdout.toString() + result.stderr.toString();
-		expect(result.status).toBe(1);
+		expect(result.status, output).toBe(2);
 		// An @ts-expect-error would also swallow TS2589, hiding the regression.
 		expect(output.match(/error TS\d+/g)).toEqual(["error TS2322"]);
 	} finally {

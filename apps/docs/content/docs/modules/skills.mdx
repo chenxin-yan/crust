@@ -111,7 +111,9 @@ A link is Crust-owned when its textual target ends in `skills/<name>`; shared an
 
 ## Supported agents
 
-Universal targets, such as codex, cline, and pi, read the shared folders (`.agents/skills` / `~/.agents/skills`) at both scopes and never need a link of their own. Additional targets, such as claude-code, use an agent-specific location in at least one scope (cursor, for example, shares `.agents/skills` only at project scope). An agent without a global directory, such as eve, is available only at project scope; naming it at global scope is an error.
+Universal targets, such as codex, pi, and zencoder, read the shared folders (`.agents/skills` / `~/.agents/skills`) at both scopes and never need a link of their own. Additional targets, such as claude-code, use an agent-specific location in at least one scope (cursor and goose share `.agents/skills` only at project scope). An agent without a global directory, such as eve, is available only at project scope; naming it at global scope is an error.
+
+If you installed a Goose project skill before it switched to the shared folder, `skills uninstall` can leave an old link behind. Check `readlink .goose/skills/my-cli` from the project root. If it points to `../../.agents/skills/my-cli`, remove only the old link with `unlink .goose/skills/my-cli`. Replace `my-cli` with the skill name. Leave other targets and real directories alone.
 
 An additional agent is detected when the folder containing its global skills directory exists, such as `~/.claude` for `~/.claude/skills`. Project folders, the home directory itself, and the shared `~/.agents` do not count.
 

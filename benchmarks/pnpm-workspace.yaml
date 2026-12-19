@@ -1,4 +1,2 @@
 # Its own workspace root: competitor dependencies stay out of the repository lockfile.
 packages: []
-minimumReleaseAgeExclude:
-  - incur@0.12.1
