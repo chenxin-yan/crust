@@ -96,9 +96,6 @@ jobs:
             tags: --tags-filter windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # Only Linux runs installed-tools.smoke.test.ts, which installs the staged crust for every target.
-    env:
-      CRUST_HOST_TARGET_ONLY: ${{ matrix.label != 'Linux' && '1' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,8 +115,7 @@ jobs:
           echo "DBUS_SESSION_BUS_ADDRESS=$address" >> "$GITHUB_ENV"
           echo -n ci | DBUS_SESSION_BUS_ADDRESS=$address gnome-keyring-daemon --unlock --components=secrets --daemonize
 
-      # Compiling crust for another platform downloads that platform's Bun, and Bun does not retry
-      # a dropped download. Only Linux compiles every target; the other hosts download nothing.
+      # Linux runs the integration tests that cross-compile fixture CLIs with Bun.
       - name: Read the Bun version
         if: runner.os == 'Linux'
         id: bun

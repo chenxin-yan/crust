@@ -53,7 +53,7 @@ Merge these fields into your `package.json`, keeping your dependencies:
 | `bun`   | Bun-targeted JavaScript; users need Bun         | Standalone executable per platform, with Bun embedded     |
 | `node`  | Node.js-targeted JavaScript; users need Node.js | Standalone executable per platform, with Node.js embedded |
 
-The npm-installed `crust` binary embeds its own Bun, so you don't need a separate Bun install (except when building an arm64 host's own Bun binary target). Node.js binaries also need `tsdown`, `@tsdown/exe`, and a qualifying `node` on `PATH`. See [install requirements](/docs/modules/crust#install) and [runtime versions](/docs/guide/runtime-support#run-the-same-cli).
+The `crust` command runs on Node.js 24+. Install Bun on the build machine and put `bun` on `PATH` for all four combinations. This is a build requirement, not a new runtime dependency for your users. Node.js binaries also need `tsdown`, `@tsdown/exe`, and a qualifying `node` on `PATH`. See [install requirements](/docs/modules/crust#install) and [runtime versions](/docs/guide/runtime-support#run-the-same-cli).
 
 ## Build
 
@@ -93,7 +93,7 @@ See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node
 
 Every binary embeds the runtime version of the compiler that builds it:
 
-- **Bun:** the first `bun` on `PATH`, else the Bun inside the `crust` executable.
+- **Bun:** the first `bun` on `PATH`.
 - **Node.js:** the `node` on `PATH`.
 
 The build prints it on the `Compiler` line and records `embeddedRuntimeVersion` in `.crust/manifest.json`. If `package.json` declares `engines.bun` or `engines.node`, that compiler must satisfy the range or the build fails before staging.
@@ -163,7 +163,7 @@ A CLI installed as a project dependency is also best shipped as a runtime packag
 
 Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications), using the project's own `tsdown` and `@tsdown/exe` devDependencies at the exact versions `crust build` asks for (`create-crust` adds both for Node.js binary projects).
 
-- **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with tsdown 0.23, matching `engines.node`). `crust build` uses its embedded Bun for initial bundling; programmatic `build()` under Node.js needs `bun` on `PATH`. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
+- **Build machine:** needs a qualifying `node` on `PATH` (Node.js 26+ with tsdown 0.23, matching `engines.node`). Both `crust build` and `build()` use `bun` on `PATH` for initial bundling. Cross-platform targets download and cache the matching official Node.js archive. See [install requirements](/docs/modules/crust#install).
 - **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
 - **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
 - **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) automatically.
@@ -242,6 +242,8 @@ Users install only the root package (`npm install -g my-cli`). See [`crust publi
 ### Publishing from CI
 
 For GitHub Actions [trusted publishing](https://docs.npmjs.com/trusted-publishers), configure a trusted publisher on npm for **the root and every platform package**, give the release job `contents: read` and `id-token: write`, and run `npm run release` without `npm login`.
+
+The Node.js CLI does not read npm settings from `.env`. Export them in your shell or CI, or pass `--registry` explicitly. Use `crust publish --dry-run` for a preview; don't rely on `npm_config_dry_run` in a dotenv file to prevent an upload.
 
 Because `npm` runs inside each staged package directory, it does not read the project's `.npmrc`. Pass a credentials file explicitly when needed (keeping it out of version control):
 
@@ -339,7 +341,7 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **Sources:** the build's environment (including `.env` loaded by Bun) overrides `--env-file` values; later env files override earlier ones.
+- **Sources:** exported environment variables override `--env-file` values; later files override earlier ones. The Node.js CLI does not preload `.env`. To use both files, pass `--env-file .env --env-file .env.production`. Without explicit files, Bun subprocesses use Bun’s default dotenv loading.
 - **Unset `PUBLIC_*` and other variables:** not embedded; read from the runtime environment instead. Use a [build-time constant](#build-time-constants) for values that must always be baked in.
 
 <Callout type="warn">
@@ -398,4 +400,4 @@ const result = await build({
 console.log(result.stageDir); // <cwd>/.crust
 ```
 
-`build()` uses the same configuration as the CLI, returns artifact paths and Extension reports, and throws on failure. Run it with Bun, or with Node.js and `bun` on `PATH`; Node.js binaries also need a qualifying `node` on `PATH`. See the [options and result types](/docs/modules/crust#programmatic-api).
+`build()` uses the same configuration as the CLI, returns artifact paths and Extension reports, and throws on failure. Run it under Node.js or Bun with `bun` on `PATH`. Node.js binaries also need a qualifying `node` on `PATH`. See the [options and result types](/docs/modules/crust#programmatic-api).

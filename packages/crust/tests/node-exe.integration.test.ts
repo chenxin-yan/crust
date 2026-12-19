@@ -4,6 +4,7 @@
  */
 import { spawnSync } from "node:child_process";
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -306,9 +307,10 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 		it("provisions every target before staging, keeping the previous stage without an unpacking tool", async () => {
 			// A cold tsdown cache forces a real download and unpack of the host
 			// target's Node. Linux: tar without xz, as observed on a real host;
-			// elsewhere no tar at all, only the selected node.
+			// elsewhere no tar at all. Don't expose other tools from Bun's directory.
 			const cache = mkdtempSync(join(root, "tsdown-cache-"));
 			const tools = mkdtempSync(join(root, "tools-"));
+			copyFileSync(requireTool("bun"), join(tools, `bun${exe}`));
 			const missingTool = process.platform === "linux" ? "xz" : "tar";
 			if (process.platform === "linux") {
 				symlinkSync(realpathSync(requireTool("tar")), join(tools, "tar"));

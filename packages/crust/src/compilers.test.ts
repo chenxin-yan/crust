@@ -1,44 +1,22 @@
 import { spawnSync } from "node:child_process";
 
-import { which } from "@crustjs/utils/process";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { parseJsonObject, requireTool } from "../tests/helpers.ts";
-import {
-	assertCompilerSatisfiesEngines,
-	assertTargetsBuildableWithoutBun,
-	bunCompileTarget,
-	resolveBunBuildRunner,
-} from "./compilers.ts";
+import { requireTool } from "../tests/helpers.ts";
+import { assertCompilerSatisfiesEngines, resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildCompiler } from "./compilers.ts";
-import { BUN_TARGETS } from "./targets.ts";
 
-afterEach(() => {
-	vi.unstubAllEnvs();
-});
-
-describe("resolveBunBuildRunner", () => {
-	it("prefers bun on PATH and falls back to this executable as bun", () => {
-		const bun = requireTool("bun");
-		expect(resolveBunBuildRunner().command).toBe(bun);
-		// Only a Bun process can stand in for bun, so observe the fallback inside real Bun with no PATH.
-		const helpers = JSON.stringify(new URL("./compilers.ts", import.meta.url).href);
-		const probe = spawnSync(
-			bun,
-			[
-				"--eval",
-				`import { resolveBunBuildRunner } from ${helpers};
-const runner = resolveBunBuildRunner();
-console.log(JSON.stringify({ command: runner.command, execPath: process.execPath, bunBeBun: runner.env.BUN_BE_BUN }));`,
-			],
-			{ env: { ...process.env, PATH: "" }, encoding: "utf8", timeout: 10_000 },
-		);
-		expect(probe.stderr).toBe("");
-		expect(probe.status).toBe(0);
-		const fallback = parseJsonObject(probe.stdout);
-		expect(fallback.command).toBe(fallback.execPath);
-		expect(fallback.bunBeBun).toBe("1");
-	});
+it("requires bun on PATH even when the build itself runs under Bun", () => {
+	const bun = requireTool("bun");
+	expect(resolveBunBuildRunner().command).toBe(bun);
+	const helpers = JSON.stringify(new URL("./compilers.ts", import.meta.url).href);
+	const probe = spawnSync(
+		bun,
+		["--eval", `import { resolveBunBuildRunner } from ${helpers}; resolveBunBuildRunner();`],
+		{ env: { ...process.env, PATH: "" }, encoding: "utf8", timeout: 10_000 },
+	);
+	expect(probe.status).toBe(1);
+	expect(probe.stderr).toContain("bun was not found on PATH");
 });
 
 describe("assertCompilerSatisfiesEngines", () => {
@@ -76,80 +54,5 @@ describe("assertCompilerSatisfiesEngines", () => {
 		expect(check({ engines: "bun 1.4.2" })).toThrow(
 			"package.json engines must be an object of runtime version ranges.",
 		);
-	});
-});
-
-const fallbackRunner = { command: process.execPath, env: { BUN_BE_BUN: "1" } };
-const realBunRunner = { command: "/usr/local/bin/bun", env: {} };
-
-describe("bunCompileTarget", () => {
-	it("substitutes the -baseline alias only for the self-copy target under the fallback runner, never for a real bun", () => {
-		expect(bunCompileTarget("bun-linux-x64", fallbackRunner, "bun-linux-x64")).toBe(
-			"bun-linux-x64-baseline",
-		);
-		expect(bunCompileTarget("bun-windows-x64", fallbackRunner, "bun-windows-x64")).toBe(
-			"bun-windows-x64-baseline",
-		);
-		expect(bunCompileTarget("bun-darwin-arm64", fallbackRunner, "bun-linux-x64")).toBe(
-			"bun-darwin-arm64",
-		);
-		expect(bunCompileTarget("bun-linux-x64", fallbackRunner, null)).toBe("bun-linux-x64");
-		expect(bunCompileTarget("bun-linux-x64", realBunRunner, "bun-linux-x64")).toBe("bun-linux-x64");
-	});
-});
-
-describe("assertTargetsBuildableWithoutBun", () => {
-	it("refuses the self-copying target and lists the remaining targets under the fallback runner", () => {
-		expect(() =>
-			assertTargetsBuildableWithoutBun(BUN_TARGETS.targets, fallbackRunner, "bun-darwin-arm64"),
-		).toThrow(
-			"Cannot build bun-darwin-arm64 without a separate bun executable on PATH.\n" +
-				"  Bun reuses the running crust executable as the base for its own platform, which yields a binary that crashes on start.\n" +
-				"  Install Bun (https://bun.sh), or pass --target with the other targets (e.g. --target bun-linux-x64 --target bun-linux-arm64 --target bun-linux-x64-musl --target bun-linux-arm64-musl --target bun-darwin-x64 --target bun-windows-x64 --target bun-windows-arm64).",
-		);
-		expect(() =>
-			assertTargetsBuildableWithoutBun(
-				["bun-linux-arm64-musl"],
-				fallbackRunner,
-				"bun-linux-arm64-musl",
-			),
-		).toThrow("Install Bun (https://bun.sh), or build a different target.");
-	});
-
-	it("keeps every other target buildable under the fallback runner", () => {
-		expect(() =>
-			assertTargetsBuildableWithoutBun(
-				["bun-linux-x64", "bun-darwin-x64", "bun-windows-arm64"],
-				fallbackRunner,
-				"bun-darwin-arm64",
-			),
-		).not.toThrow();
-		expect(() =>
-			assertTargetsBuildableWithoutBun(BUN_TARGETS.targets, fallbackRunner, null),
-		).not.toThrow();
-	});
-
-	it("allows an x64 self-copy target under the fallback runner because its -baseline alias is downloaded clean", () => {
-		for (const host of [
-			"bun-linux-x64",
-			"bun-linux-x64-musl",
-			"bun-darwin-x64",
-			"bun-windows-x64",
-		] as const) {
-			expect(() =>
-				assertTargetsBuildableWithoutBun(BUN_TARGETS.targets, fallbackRunner, host),
-			).not.toThrow();
-		}
-	});
-
-	it("judges the selected runner rather than looking up bun on PATH", () => {
-		expect(which("bun")).not.toBeNull();
-		expect(() =>
-			assertTargetsBuildableWithoutBun(["bun-darwin-arm64"], fallbackRunner, "bun-darwin-arm64"),
-		).toThrow("Cannot build bun-darwin-arm64 without a separate bun executable on PATH.");
-		vi.stubEnv("PATH", "");
-		expect(() =>
-			assertTargetsBuildableWithoutBun(["bun-darwin-arm64"], realBunRunner, "bun-darwin-arm64"),
-		).not.toThrow();
 	});
 });

@@ -14,10 +14,10 @@ import { floorRuntime, miseRuntime, requireHostTarget, withPathPrefix } from "./
 it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "crust-compiler-"));
 	const target = requireHostTarget();
-	const cli = join(import.meta.dirname, "../src/cli.ts");
+	const cli = join(import.meta.dirname, "../.crust/root/bin/crust.js");
 	const miseBun = miseRuntime("bun", "1.5.0");
 	const compile = (bun: string, ...flags: Array<string>) =>
-		spawnSync(miseBun, [cli, "build", "--no-typecheck", "--no-validate", ...flags], {
+		spawnSync(process.execPath, [cli, "build", "--no-typecheck", "--no-validate", ...flags], {
 			cwd,
 			env: { ...process.env, PATH: `${dirname(bun)}${delimiter}${process.env.PATH}` },
 			encoding: "utf8",

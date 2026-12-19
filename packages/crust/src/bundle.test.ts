@@ -775,7 +775,7 @@ describe("define", () => {
 		}
 	}
 
-	it("folds Windows variable names case-insensitively and preserves BUN_BE_BUN=1", () => {
+	it("folds Windows variable names case-insensitively", () => {
 		expect(
 			withDefineEnvironment(
 				{ app_release: "old", KEEP: "1" },
@@ -791,13 +791,6 @@ describe("define", () => {
 				"linux",
 			),
 		).toEqual({ app_release: "old", KEEP: "1", APP_RELEASE: "1.2.3" });
-
-		expect(
-			withDefineEnvironment({ BUN_BE_BUN: "1" }, { "process.env.BUN_BE_BUN": '"0"' }, "linux"),
-		).toEqual({ BUN_BE_BUN: "1" });
-		expect(
-			withDefineEnvironment({ BUN_BE_BUN: "1" }, { "process.env.bun_be_bun": '"0"' }, "win32"),
-		).toEqual({ BUN_BE_BUN: "1" });
 	});
 });
 

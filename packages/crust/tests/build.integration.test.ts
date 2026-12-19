@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { execute, Crust } from "crustjs";
+import { Crust } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -212,19 +212,26 @@ await execute(new Crust("collision-cli")
 	);
 
 	it.skipIf(hostTarget() === null)(
-		"applies --env-file to validation and embeds PUBLIC_ constants only",
-		async () => {
+		"the staged CLI gives exported values precedence over --env-file without preloading .env",
+		async ({ onTestFinished }) => {
 			const host = requireHostTarget();
-			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
+			const dotenv = join(tmpDir, ".env");
+			writeFileSync(dotenv, "PUBLIC_MESSAGE=implicit\nPUBLIC_IMPLICIT=implicit\n");
+			onTestFinished(() => rmSync(dotenv, { force: true }));
 			writeFileSync(
 				join(tmpDir, "src", "env-cli.ts"),
 				`#!/usr/bin/env bun
 import { Crust, execute } from ${JSON.stringify(corePath)};
-if (process.env.CRUST_INTERNAL_SNAPSHOT_PATH && !process.env.REQUIRED_BUILD_VAR) {
-  throw new Error("Missing REQUIRED_BUILD_VAR");
+if (process.env.CRUST_INTERNAL_SNAPSHOT_PATH && (
+  !process.env.REQUIRED_BUILD_VAR || process.env.PUBLIC_MESSAGE !== "hello-from-build" ||
+  process.env.PUBLIC_PARENT !== "exported" || process.env.PUBLIC_IMPLICIT !== undefined
+)) {
+  throw new Error("Unexpected snapshot environment");
 }
 const app = new Crust("env-cli").action(() => console.log(JSON.stringify({
   publicValue: process.env.PUBLIC_MESSAGE,
+  parent: process.env.PUBLIC_PARENT,
+  implicit: process.env.PUBLIC_IMPLICIT ?? null,
   secretValue: process.env.SECRET_TOKEN ?? null,
 })));
 await execute(app);
@@ -234,15 +241,37 @@ await execute(app);
 				join(tmpDir, ".env.build"),
 				[
 					"REQUIRED_BUILD_VAR=1",
+					"PUBLIC_PARENT=file",
 					"PUBLIC_MESSAGE=hello-from-build",
 					"SECRET_TOKEN=super-secret",
 				].join("\n"),
 			);
 			writePackageJson(tmpDir, { ...basePackageJson, bin: { "env-cli": "src/env-cli.ts" } });
 
-			await execute(new Crust("test").add(buildCommand), {
-				argv: ["build", "--no-typecheck", "--env-file", ".env.build"],
-			});
+			const env = {
+				...process.env,
+				// Bun skips .env.local under the test runner's NODE_ENV=test.
+				NODE_ENV: "production",
+				PUBLIC_PARENT: "exported",
+				PUBLIC_IMPLICIT: undefined,
+				PUBLIC_MESSAGE: undefined,
+			};
+			const compile = () =>
+				runBoundedProcess(
+					process.execPath,
+					[
+						join(import.meta.dirname, "../.crust/root/bin/crust.js"),
+						"build",
+						"--no-typecheck",
+						"--env-file",
+						".env.build",
+					],
+					{ cwd: tmpDir, env, timeout: 15_000 },
+				);
+			const built = await compile();
+			expect(built.exitCode, built.stderr).toBe(0);
+			// Don't let runtime dotenv loading hide what was embedded.
+			rmSync(dotenv);
 
 			const outPath = stagedBunBinary(tmpDir, "env-cli", host);
 			expect(existsSync(outPath)).toBe(true);
@@ -256,6 +285,37 @@ await execute(app);
 			expect(exitCode).toBe(0);
 			expect(JSON.parse(stdout.trim())).toEqual({
 				publicValue: "hello-from-build",
+				parent: "exported",
+				implicit: null,
+				secretValue: null,
+			});
+
+			// The Node code-cache build uses Bun.build, not the CLI bundler.
+			const local = join(tmpDir, ".env.local");
+			writeFileSync(local, "PUBLIC_IMPLICIT=local-only\n");
+			onTestFinished(() => rmSync(local, { force: true }));
+			writePackageJson(tmpDir, {
+				...basePackageJson,
+				crust: { runtime: "node", artifact: "package" },
+				bin: { "env-cli": "src/env-cli.ts" },
+			});
+			const cached = await compile();
+			expect(cached.exitCode, cached.stderr).toBe(0);
+			expect(cached.stdout).toContain("code cache on");
+			const node = await runBoundedProcess(
+				process.execPath,
+				[join(tmpDir, ".crust/root/bin/env-cli.js")],
+				{
+					cwd: tmpDir,
+					env: { PUBLIC_IMPLICIT: "runtime" },
+					timeout: 4000,
+				},
+			);
+			expect(node.exitCode, node.stderr).toBe(0);
+			expect(JSON.parse(node.stdout)).toEqual({
+				publicValue: "hello-from-build",
+				parent: "exported",
+				implicit: "runtime",
 				secretValue: null,
 			});
 		},
@@ -450,34 +510,12 @@ describe.skipIf(hostTarget() === null)(
 		// A cwd whose bunfig preload cannot resolve: Bun standalones that autoload
 		// bunfig.toml die here with `preload not found` before any user code runs.
 		const preloadCwd = join(tmpDir, "unresolvable-preload");
-		// Crust's own staged host binary, in the crust package's .crust/, which its build
-		// task also owns and the installed-tool smoke packs.
-		const crustBinary = stagedBunBinary(crustPackageDir, "crust", requireHostTarget());
+		const cli = join(crustPackageDir, ".crust", "root", "bin", "crust.js");
 
-		beforeAll(async () => {
+		beforeAll(() => {
 			mkdirSync(preloadCwd, { recursive: true });
 			writeFileSync(join(preloadCwd, "bunfig.toml"), 'preload = ["@opentui/solid/preload"]\n');
 			writeFileSync(join(preloadCwd, ".env"), "PUBLIC_MESSAGE=from-cwd-env\n");
-
-			// The build task stages every target, host included. Restaging only the host here
-			// would replace that stage while other test files read it.
-			if (existsSync(crustBinary)) {
-				return;
-			}
-			const cwd = vi.spyOn(process, "cwd").mockReturnValue(crustPackageDir);
-			try {
-				const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
-					"build",
-					"--target",
-					requireHostTarget(),
-					"--no-validate",
-				]);
-				if (exitCode !== 0) {
-					throw new Error(stderr);
-				}
-			} finally {
-				cwd.mockRestore();
-			}
 		});
 
 		afterAll(() => {
@@ -538,8 +576,8 @@ await execute(new Crust("preload-cli").action(() => {}));
 			});
 
 			const { exitCode, stderr } = await runBoundedProcess(
-				crustBinary,
-				["build", "--no-typecheck"],
+				requireTool("node"),
+				[cli, "build", "--no-typecheck"],
 				{
 					cwd: projectDir,
 					timeout: 4000,

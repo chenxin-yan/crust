@@ -108,11 +108,16 @@ describe("runDistributeBuild", () => {
 			);
 		}
 		const run = (...args: Array<string>) =>
-			spawnSync("bun", [join(import.meta.dirname, "cli.ts"), ...args], {
-				cwd: tmpDir,
-				encoding: "utf8",
-				timeout: 15_000,
-			});
+			spawnSync(
+				process.execPath,
+				[join(import.meta.dirname, "../.crust/root/bin/crust.js"), ...args],
+				{
+					cwd: tmpDir,
+					env: { ...process.env, PATH: "" },
+					encoding: "utf8",
+					timeout: 15_000,
+				},
+			);
 		const combine = (...dirs: Array<string>) => run("combine", ...dirs);
 		const result = combine(...targets.toReversed());
 		expect(result.status, result.stderr).toBe(0);

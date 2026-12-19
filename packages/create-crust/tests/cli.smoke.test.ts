@@ -20,7 +20,6 @@ import { pathToFileURL } from "node:url";
 
 import type { BuildOptions } from "@crustjs/cli";
 import { isJsonObject } from "@crustjs/utils/json";
-import { which } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -40,9 +39,8 @@ const localPackageDir = join(smokeRoot, "local-packages");
 
 // The scaffolded project's runtime dependencies, packed from their local builds.
 const packedPackages = workspaceClosure(["crustjs"]);
-// Linked, not packed: the published layout is the staged `.crust/root`, while the workspace
-// package's bin is its source, which the smoke runs with Bun by path.
-const linkedCrustDir = join(repoRoot, "packages", "crust");
+// Use the same Node package layout that npm installs, not the workspace's TypeScript entry.
+const linkedCrustDir = join(repoRoot, "packages", "crust", ".crust", "root");
 
 let localSpecs: Record<string, string> = {};
 // Generated projects run on the oldest Node that core's engines allow, first on PATH.
@@ -103,11 +101,10 @@ function assertSuccess(
 	}
 }
 
-/** The linked workspace crust's bin is its Bun source entry, so run it with Bun. */
 function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
-	const crustCli = join(projectDir, "node_modules", "@crustjs/cli", "src", "cli.ts");
+	const crustCli = join(projectDir, "node_modules", "@crustjs/cli", "bin", "crust.js");
 	if (artifact === "package") {
-		return [defined(which("bun"), "bun on PATH"), crustCli, "build"];
+		return ["node", crustCli, "build"];
 	}
 	// The scaffold lists every target; this machine's alone avoids cross-compile
 	// downloads (flaky on Windows CI for Linux Bun artifacts).
@@ -115,7 +112,7 @@ function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact
 	if (!target) {
 		throw new Error(`No ${runtime} target matches this machine.`);
 	}
-	return [defined(which("bun"), "bun on PATH"), crustCli, "build", "--target", target];
+	return ["node", crustCli, "build", "--target", target];
 }
 
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
@@ -252,7 +249,7 @@ async function linkAndRunCommands(
 async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void> {
 	const sampleDir = join(smokeRoot, `smoke-${runtime}-${artifact}`);
 	const scaffoldCommand = [
-		defined(which("bun"), "bun on PATH"),
+		"node",
 		builtCliPath,
 		sampleDir,
 		"--runtime",
@@ -263,7 +260,6 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 		"--no-git",
 	];
 	const scaffold = await run(scaffoldCommand, smokeRoot, {
-		BUN_BE_BUN: "1",
 		npm_config_user_agent: "npm/10.0.0 node/v22.0.0",
 	});
 
@@ -287,7 +283,6 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 		? { PATH: `${seaNodeDir}${delimiter}${floorNodeDir}${delimiter}${process.env.PATH}` }
 		: {};
 	const install = await run(installCommand, sampleDir, {
-		BUN_BE_BUN: "1",
 		npm_config_user_agent: "npm/10.0.0 node/v22.0.0",
 		...seaEnv,
 	});

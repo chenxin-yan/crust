@@ -41,7 +41,7 @@ export function lastLine(stdout: string): string {
 }
 
 /** The object `text` is as JSON, such as what a fixture printed. */
-export function parseJsonObject(text: string): JsonObject {
+function parseJsonObject(text: string): JsonObject {
 	const value = parseJsonText(text);
 	if (!isJsonObject(value)) {
 		throw new Error(`Expected a JSON object, not ${text}`);

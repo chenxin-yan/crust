@@ -4,8 +4,7 @@ import { runProcess, which } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { isValidRange, normalize as validVersion, satisfies } from "verkit";
 
-import { BUN_TARGETS, hostTarget } from "./targets.ts";
-import type { BuildRuntime, BunTarget } from "./targets.ts";
+import type { BuildRuntime } from "./targets.ts";
 
 export type BuildRunner = {
 	command: string;
@@ -17,104 +16,18 @@ export function processOutput({ stdout, stderr }: RunProcessResult): string {
 	return [stderr.trim(), stdout.trim()].filter(Boolean).join("\n");
 }
 
-/**
- * Resolve the safest executable to run `bun build`.
- *
- * Prefer the real Bun binary when it is available on PATH, because invoking
- * standalone compilation from inside a compiled Crust executable can trigger
- * Bun runtime bugs on some host/target combinations.
- *
- * Fall back to the current executable with `BUN_BE_BUN=1` so packaged Crust
- * binaries still work in environments without a separate Bun install. Only a
- * Bun process can stand in for bun: the library `build()` may run under Node,
- * where the fallback would spawn node with Bun flags, so that case is an error.
- */
-export function resolveBunBuildRunner(
-	runningUnderBun: boolean = process.versions.bun !== undefined,
-): BuildRunner {
+/** Every build uses the project's Bun on PATH, even for Node output. */
+export function resolveBunBuildRunner(): BuildRunner {
 	const bunPath = which("bun");
-	if (bunPath) {
-		return {
-			command: bunPath,
-			env: { ...process.env },
-		};
-	}
-	if (!runningUnderBun) {
+	if (!bunPath) {
 		throw new Error(
-			"bun was not found on PATH.\n  crust build compiles with the Bun bundler and prepares Command Snapshots with bun; install Bun (https://bun.sh) or run the build under bun.",
+			"bun was not found on PATH.\n  crust build requires Bun for bundling and Command Snapshots, including Node.js builds. Install Bun (https://bun.sh) and put it on PATH.",
 		);
 	}
-
-	return {
-		command: process.execPath,
-		env: {
-			...process.env,
-			BUN_BE_BUN: "1",
-		},
-	};
+	return { command: bunPath, env: { ...process.env } };
 }
 
-// Bun compiles its compiled-in default target — the host os/arch/libc with
-// `baseline: false` (src/options_types/compile_target.rs, `CompileTarget::default`
-// / `is_default`) — by copying the running executable onto itself; every other
-// target is downloaded clean. Inside a standalone Crust that base already
-// carries a bundle and the result segfaults on start, so the host target needs
-// either a real `bun` or the `-baseline` alias below.
-
-/**
- * Bun's `-baseline` spelling of an x64 target, or null for arm64.
- *
- * Bun 1.4 ships one x64 build, so the alias yields the same executable (Bun
- * 1.4.2 downloads a `bun-<target>-baseline-v1.4.2` base that is byte-identical
- * to the plain one; checked for linux-x64-musl and darwin-x64), but `baseline:
- * true` is never Bun's compiled-in default, so it is never the self-copy target.
- * arm64 spellings with the suffix resolve to the plain aarch64 base instead.
- */
-function bunBaselineAlias(target: BunTarget): string | null {
-	return BUN_TARGETS.info[target].cpu === "x64" ? `${target}-baseline` : null;
-}
-
-/**
- * Target string passed to Bun: the `-baseline` alias when the `BUN_BE_BUN`
- * fallback runner would otherwise compile `target` by copying itself.
- */
-export function bunCompileTarget(
-	target: BunTarget,
-	runner: BuildRunner,
-	host = hostTarget(BUN_TARGETS),
-): string {
-	if (target !== host || runner.env.BUN_BE_BUN !== "1") {
-		return target;
-	}
-	return bunBaselineAlias(target) ?? target;
-}
-
-/**
- * Refuse the host target when the selected `runner` is the `BUN_BE_BUN`
- * fallback and no `-baseline` alias can stand in for it (arm64 hosts).
- */
-export function assertTargetsBuildableWithoutBun(
-	targets: ReadonlyArray<BunTarget>,
-	runner: BuildRunner,
-	host = hostTarget(BUN_TARGETS),
-): void {
-	const externalBun = runner.env.BUN_BE_BUN !== "1";
-	if (host === null || !targets.includes(host) || bunBaselineAlias(host) !== null || externalBun) {
-		return;
-	}
-	const others = targets.filter((target) => target !== host);
-	const alternative =
-		others.length > 0
-			? `pass --target with the other targets (e.g. ${others.map((target) => `--target ${target}`).join(" ")})`
-			: "build a different target";
-	throw new Error(
-		`Cannot build ${host} without a separate bun executable on PATH.\n` +
-			"  Bun reuses the running crust executable as the base for its own platform, which yields a binary that crashes on start.\n" +
-			`  Install Bun (https://bun.sh), or ${alternative}.`,
-	);
-}
-
-/** The external `node` on PATH, which runs tsdown's executable builder; there is no embedded fallback. */
+/** The external `node` on PATH runs tsdown's executable builder. */
 export function resolveNodeBuildRunner(): BuildRunner {
 	const nodePath = which("node");
 	if (!nodePath) {
@@ -139,9 +52,8 @@ const COMPILER_VERSION_TIMEOUT_MS = 30_000;
 /**
  * Runtime version reported by the runner itself (`<command> --version`), never
  * the runtime hosting this process: `bun` prints `1.4.2`, `node` prints
- * `v24.21.0`. Under the `BUN_BE_BUN` fallback
- * this is the embedded Bun, which is the compiler. `cwd` must be the directory
- * compilation runs in: a version-manager shim picks its runtime from it. A
+ * `v24.21.0`. Use the compilation directory as `cwd` so version-manager
+ * shims select the same runtime for the probe and the build. A
  * probe still running after {@link COMPILER_VERSION_TIMEOUT_MS} is killed and
  * fails the build, before `.crust/` is replaced.
  */
@@ -282,17 +194,12 @@ export function assertCompilerSatisfiesEngines(
 	}
 }
 
-/**
- * Select the Bun binary compiler once for a build: external bun first, then
- * the embedded fallback. Returns its actual version, read in the project
- * directory `cwd`, after validating it against `engines`. Pass `runner` and the same `cwd` on to the `exec*`/`buildEntrypoint`
- * helpers so every step uses this same compiler.
- */
+/** Check the Bun selected for this build against the project's engines. */
 export async function resolveBinaryCompiler(
 	userPackageJson: JsonObject,
 	cwd: string,
+	runner: BuildRunner,
 ): Promise<BuildCompiler> {
-	const runner = resolveBunBuildRunner();
 	const compiler: BuildCompiler = {
 		runtime: "bun",
 		runner,
