@@ -4,6 +4,12 @@ packages:
   - packages/*
   - scripts
 
+# Running a check must not install dependencies or rewrite the lockfile.
+verifyDepsBeforeRun: error
+disallowWorkspaceCycles: true
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+
 catalog:
   "@modelcontextprotocol/client": ^2.6.0
   # The docs examples type-check against @crustjs/effect, so both must resolve one copy.
