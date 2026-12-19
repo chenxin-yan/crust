@@ -36,7 +36,7 @@ The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 
 Prompt functions accept `(options, io?)`, and `input()`, `password()`, and `editor()` allow omitting `options`. Choice prompts preserve literal choice value types and accept plain strings or `{ label, value }` objects (non-string values must use `{ label, value }`).
 
-Keys typed ahead are buffered for subsequent prompts on the same input (so pasting `my-app⏎n⏎` answers two prompts in a row, and Ctrl+C or Ctrl+D cancels the prompt it targets).
+Keys typed ahead are buffered for subsequent prompts on the same input (so pasting `my-app⏎n⏎` answers two prompts in a row, and Ctrl+C or Ctrl+D cancels the prompt it targets). If a prompt is cancelled, it discards the rest of the paste so a later question cannot use those answers.
 
 ### `input(options?, io?)`
 
@@ -187,7 +187,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 - `interactive: false` on `io` or an enclosing `withTerminalIO` scope rules out prompting, even with explicitly supplied terminal streams. The [JSON renderer](/docs/modules/extensions/json) uses this restriction for `--json`.
 - A prompt renders only when `canPrompt(io?)` is true: both input and output are TTYs, and `CI` is unset or false (`""`, `"0"`, `"false"`) unless input was injected via `io` or [`withTerminalIO()`](#injecting-io) (as [`runInteractive()`](/docs/modules/testing#runinteractiveapp-argv) does).
 - When `canPrompt()` is false and there is no `initial` answer, the prompt rejects with `NonInteractiveError` (`code: "NON_INTERACTIVE"`), even with a `default`.
-- Ctrl+C, Ctrl+D, or an ended/closed input stream draws a cancelled line (`✗ ...`) and rejects with a `DOMException` named `AbortError` (keys delivered before EOF, such as Return, still process first; an input error rejects immediately with that error). An aborted `signal` restores the terminal and rejects with `signal.reason` (or rejects immediately if already aborted).
+- Ctrl+C, Ctrl+D, or an ended/closed input stream draws a cancelled line (`✗ ...`) and rejects with a `DOMException` named `AbortError` (keys delivered before EOF, such as Return, still process first; an input error rejects immediately with that error). If `signal` aborts during setup, the first render, or input, the prompt restores the terminal and rejects with `signal.reason`. An already aborted signal rejects before drawing.
 
 If your application needs an unattended fallback, choose it explicitly with `canPrompt(io?)`. For destructive actions, require explicit consent as the [`confirmation()` Extension](/docs/modules/extensions/confirmation) does.
 
