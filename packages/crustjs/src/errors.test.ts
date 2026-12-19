@@ -41,7 +41,6 @@ describe("CrustError details", () => {
 		});
 
 		expect(new CrustError("COMMAND_NOT_FOUND", "Unknown command.", frozen).details).toBe(frozen);
-		expect(Object.keys(frozen)).toContain("parentCommand");
 	});
 
 	it("still builds the error when the details refuse the change", async () => {

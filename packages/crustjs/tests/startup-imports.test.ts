@@ -13,13 +13,13 @@ beforeAll(ensureDist);
 
 describe("crustjs startup imports", () => {
 	// oxlint-disable-next-line vitest/expect-expect -- `importBudget` asserts.
-	it("imports no Node built-in and no package other than @crustjs/utils", () => {
-		importBudget({ name: "crustjs", entry, allow: ["@crustjs/utils/"] });
-	});
-
-	// Loading `node:util` costs milliseconds on Bun; argv tokenizing is Crust's own.
-	// oxlint-disable-next-line vitest/expect-expect -- `importBudget` asserts.
-	it("never loads node:util", () => {
-		importBudget({ name: "crustjs", entry, absent: ['"node:util"'] });
+	it("limits startup imports to @crustjs/utils and excludes node:util", () => {
+		importBudget({
+			name: "crustjs",
+			entry,
+			allow: ["@crustjs/utils/"],
+			// Loading `node:util` costs milliseconds on Bun; argv tokenizing is Crust's own.
+			absent: ['"node:util"'],
+		});
 	});
 });

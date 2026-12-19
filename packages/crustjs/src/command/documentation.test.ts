@@ -12,7 +12,6 @@ import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
 import {
 	buildCommandDocumentation,
-	formatDefault,
 	formatDescription,
 	listedChildren,
 	sharedInheritedFlags,
@@ -26,8 +25,6 @@ async function docs(app: AnyCrust) {
 
 describe("formatDescription", () => {
 	it("formats descriptions, defaults, and choices", () => {
-		expect(formatDefault(["json", "text"])).toBe("json, text");
-		expect(formatDefault("json")).toBe('"json"');
 		expect(
 			formatDescription({
 				description: "Output",
@@ -62,10 +59,8 @@ describe("formatDescription", () => {
 	});
 });
 
-const listedOrHiddenLeaf = (name: string, hidden?: true) =>
+const leaf = (name: string, hidden?: true) =>
 	defineCommand(name, hidden ? { hidden } : {}, (command) => command.action(() => {}));
-
-const leaf = (name: string) => defineCommand(name, (c) => c.action(() => {}));
 
 describe("buildCommandDocumentation", () => {
 	it("builds usage and arg tokens", async () => {
@@ -161,13 +156,9 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("adds <command> to the usage only when a child is listed", async () => {
-		const onlyHidden = await docs(
-			new Crust("app").add(listedOrHiddenLeaf("a", true), listedOrHiddenLeaf("b", true)),
-		);
+		const onlyHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b", true)));
 		expect(onlyHidden.usage).toBe("app");
-		const listedAfterHidden = await docs(
-			new Crust("app").add(listedOrHiddenLeaf("a", true), listedOrHiddenLeaf("b")),
-		);
+		const listedAfterHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b")));
 		expect(listedAfterHidden.usage).toBe("app <command>");
 	});
 
@@ -206,7 +197,6 @@ describe("buildCommandDocumentation", () => {
 		const json = JSON.stringify(model);
 
 		expect(json).not.toContain("secret");
-		expect(Object.keys(model)).not.toContain("snapshot");
 		expect({ ...model }).not.toHaveProperty("snapshot");
 		expect(model.snapshot).toBe(root);
 	});

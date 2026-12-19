@@ -57,8 +57,6 @@ function _widenedArgumentName(name: string) {
 }
 
 function _checkedCommandNames(name: string) {
-	const _plain: string = name;
-	new Crust(name);
 	defineCommand(name, (command) => command);
 	defineCommand(name, { aliases: ["alternate"] }, (command) => command);
 	const app = new Crust(name)
@@ -168,7 +166,6 @@ function _sectionShapesStayTyped() {
 function _overlappingFlagContributions(
 	flag: { type: "string" } | { type: "string"; aliases: readonly ["m"] },
 ) {
-	new Crust("cli").flags({ mode: flag });
 	defineCommand("child", (command) => command.flags({ mode: flag }));
 	const checked = new Crust("cli").flags({ mode: flag });
 	checked.flags({ next: { type: "boolean" } });
@@ -194,9 +191,6 @@ function _contextBoundaries(name: string, openFlags: FlagsDef) {
 	const _auth = defineContext(name)
 		.flags({ token: { type: "string" } })
 		.setup(({ flags }) => flags.token);
-	const _checked = defineContext("auth")
-		.flags(openFlags)
-		.setup(() => 1);
 }
 
 function _providedContextCollections(instances: ReadonlyArray<ContextInstance>) {
@@ -236,9 +230,18 @@ function _commandCompositionBoundary(definitions: ReadonlyArray<ReturnType<typeo
 }
 
 function _contextProofCannotBeForged() {
-	// @ts-expect-error -- handwritten instances have no owned private definition
-	new Crust("cli").provide({ name: "fake", ownedFlags: {}, use: [], setup: () => 1 });
-	const instance = defineContext("real").setup(() => 1)();
+	const factory = defineContext("real").setup(() => 1);
+	const instance = factory();
+	const fake = {
+		name: "real",
+		factory,
+		ownedFlags: {},
+		sections: [],
+		use: [],
+		setup: () => 1,
+	} as const;
+	// @ts-expect-error -- a handwritten instance lacks the private definition
+	new Crust("cli").provide(fake);
 	// @ts-expect-error -- public renaming cannot contradict the retained defining instance
 	new Crust("cli").provide({ ...instance, name: "fake" });
 	new Crust("cli")
@@ -468,10 +471,8 @@ function _infiniteNames(
 	branded: string & { readonly brand: unique symbol },
 ) {
 	new Crust("app").flags({ [name]: { type: "string", required: true } });
-	defineArg(numeric, { type: "string", required: true });
 	new Crust(blank);
 	defineCommand(name, (c) => c);
-	defineContext(name).setup(() => 1);
 	new Crust("app").flags({ [mixed]: { type: "string" } });
 	new Crust("app").flags({ [branded]: { type: "string" } });
 	const flag = defineFlag({ type: "string", required: true });
@@ -510,7 +511,6 @@ function _finiteAndConditionalNames(name: `mode-${"a" | "b"}`) {
 	const arg = defineArg(name, { type: "string", required: true });
 	const command = defineCommand(name, (c) => c);
 	const provider = defineContext(name).setup(() => 1);
-	new Crust("app").flags({ [name]: flag });
 	void run(new Crust("app").flags({ [name]: flag }), []);
 	void run(new Crust("app").args(arg), []);
 	void run(new Crust("app").add(command), [name]);
@@ -614,7 +614,6 @@ function _templateSpellingEntryPoints(
 ) {
 	new Crust("app").flags({ [name]: { type: "string" } });
 	new Crust("app").args({ name: numeric, type: "string" });
-	new Crust("app").command(name, (c) => c);
 	defineArg(branded, { type: "string" });
 	defineFlag({ type: "string", aliases: [name] });
 	defineCommand("safe", { aliases: [name] }, (c) => c);

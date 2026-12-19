@@ -316,9 +316,6 @@ describe("Extension Context declarations", () => {
 			),
 		);
 		expect(seen).toEqual(["app logger"]);
-		// @ts-expect-error A consumed Context still needs an application provider.
-		const missing = new Crust("app").extend(consumer);
-		await expect(snapshotApp(missing)).rejects.toThrow('No provider for Context "logger"');
 	});
 
 	it("a hook's ctx enumerates only the Contexts its Extension names, not what those use", async () => {

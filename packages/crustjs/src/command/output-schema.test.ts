@@ -110,7 +110,6 @@ describe(".result()", () => {
 
 		const outcome = await run(app, []);
 
-		expect(outcome).toMatchObject({ status: "completed" });
 		expect(outcome.status === "completed" && outcome.result).toBe(result);
 		const snapshot = await snapshotApp(app);
 		expect(snapshot.outputSchema).toEqual(jsonSchema);
@@ -150,28 +149,12 @@ describe(".result()", () => {
 		expect(outcome).toMatchObject({ status: "completed", result: undefined });
 	});
 
-	it("fails with a TypeError for a validate that is present but not a function", async () => {
-		const malformed = malformedSchema(false);
-
-		const outcome = await run(
-			new Crust("cli").result(malformed).action(() => 1),
-			[],
-		);
-
-		expect(outcome.status).toBe("failed");
-		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
-	});
-
-	it("fails with a TypeError for a validate that is an object with a call method", async () => {
-		const malformed = malformedSchema({ call: () => ({ value: 7 }) });
-
-		const outcome = await run(
-			new Crust("cli").result(malformed).action(() => 1),
-			[],
-		);
-
-		expect(outcome.status).toBe("failed");
-		expect(outcome.status === "failed" && outcome.error).toBeInstanceOf(TypeError);
+	it.each([
+		["false", malformedSchema(false)],
+		["an object with a call method", malformedSchema({ call: () => ({ value: 7 }) })],
+	] as const)("fails with a TypeError when validate is %s", async (_label, malformed) => {
+		const app = new Crust("cli").result(malformed).action(() => 1);
+		expect(await run(app, [])).toMatchObject({ status: "failed", error: expect.any(TypeError) });
 	});
 
 	it("calls a validate that returns neither value nor issues", async () => {
@@ -215,7 +198,8 @@ describe(".result()", () => {
 			standard: reads.standard - before.standard,
 			validate: reads.validate - before.validate,
 		}).toEqual({ standard: 1, validate: 1 });
-		expect(receivers).toEqual([props]);
+		expect(receivers).toHaveLength(1);
+		expect(receivers[0]).toBe(props);
 	});
 
 	it("fails with OUTPUT when the schema rejects the result", async () => {
@@ -224,7 +208,6 @@ describe(".result()", () => {
 
 		const outcome = await run(app, []);
 
-		expect(outcome.status).toBe("failed");
 		const error = outcome.status === "failed" ? outcome.error : undefined;
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({

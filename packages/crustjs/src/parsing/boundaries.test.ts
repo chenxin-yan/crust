@@ -13,6 +13,7 @@ it("binds prototype-named canonical flags and aliases identically through both f
 			flags: { [name]: { type: "string", aliases: ["alias"] } },
 		});
 		const structured = parseStructured(command, { flags: { [name]: "value" } });
+		expect(structured.flags).toEqual({ [name]: "value" });
 		expect(parseArgs(command, [`--${name}`, "value"]).flags).toEqual(structured.flags);
 		expect(parseArgs(command, ["--alias", "value"]).flags).toEqual(structured.flags);
 		const aliasCommand = makeNode({

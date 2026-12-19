@@ -32,7 +32,6 @@ describe("command definitions", () => {
 			return command.flags({ output: { type: "string" } });
 		});
 
-		expect(configured).toBe(0);
 		const app = new Crust("cli").add(definition, definition.as("compile"));
 
 		expect(configured).toBe(0);
@@ -159,7 +158,8 @@ describe("command definitions", () => {
 		);
 		// Without `.use(db)`, the recipe does not parse db's flags, so nothing collides.
 		const free = defineCommand("sub", (cmd) => cmd.provide(cache()));
-		await expect(snapshotApp(new Crust("cli").provide(db()).add(free))).resolves.toBeDefined();
+		const snapshot = await snapshotApp(new Crust("cli").provide(db()).add(free));
+		expect(snapshot.subCommands.sub?.flags.conn?.type).toBe("number");
 	});
 
 	it("names the exclusive group of a member a later flag collides with", () => {
@@ -284,7 +284,6 @@ describe("command definitions", () => {
 			thrown = error;
 		}
 		parentOfNotFound(thrown);
-		expect(configured).toEqual([]);
 		// Nor does printing the error: the snapshot is not among its details' own keys.
 		expect(JSON.stringify(outcome.error)).not.toContain("subCommands");
 		expect(configured).toEqual([]);

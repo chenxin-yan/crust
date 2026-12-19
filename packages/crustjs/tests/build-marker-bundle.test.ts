@@ -39,6 +39,19 @@ const ERROR_ENTRY_SOURCE = `import { CrustError } from ${JSON.stringify(join(cor
 console.log(new CrustError("PARSE", "x").code);
 `;
 
+// Identify the Context resolver and availability check by their diagnostics.
+const CONTEXT_TEXTS = [
+	"cannot be constructed during invocation cleanup",
+	"No provider for Context",
+];
+
+// Identify Extension cleanup, command parsing and section resolution by their diagnostics.
+const EXTENSION_TEXTS = [
+	"Extension cleanup can only be registered",
+	"A command path starts with the root command",
+	"Unknown section target",
+];
+
 beforeAll(ensureDist);
 
 function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
@@ -91,6 +104,7 @@ describe("finished Bun/Node bundle with the build marker", () => {
 				"build-report.json",
 				"omit the key instead",
 				"must return the group builder it received",
+				...EXTENSION_TEXTS,
 			],
 		});
 
@@ -142,7 +156,12 @@ for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { ar
 	});
 
 	it("keeps the snapshot protocol when bundled without the marker", () => {
-		const { path } = bundleBudget({ name: "unmarked", source: ENTRY_SOURCE, target: "bun" });
+		const { path } = bundleBudget({
+			name: "unmarked",
+			source: ENTRY_SOURCE,
+			target: "bun",
+			absent: CONTEXT_TEXTS,
+		});
 		const snapshotPath = join(dirname(path), "unmarked-snapshot.json");
 		const { stdout, stderr, exitCode } = runWithSnapshotEnv(path, snapshotPath);
 		expect(stderr).toBe("");
@@ -156,23 +175,6 @@ for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { ar
 });
 
 describe("bundle of a program and what Core does with Contexts", () => {
-	// Text only that code has: the resolver's error for a Context first read during cleanup, and
-	// the availability check's for a Context nothing provides.
-	const CONTEXT_TEXTS = [
-		"cannot be constructed during invocation cleanup",
-		"No provider for Context",
-	];
-
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
-	it("leaves it out when the program defines no Context", () => {
-		bundleBudget({
-			name: "no-context",
-			source: ENTRY_SOURCE,
-			target: "bun",
-			absent: CONTEXT_TEXTS,
-		});
-	});
-
 	it("keeps it, and it resolves, when the program defines a Context", () => {
 		const { path } = bundleBudget({
 			name: "context",
@@ -187,25 +189,6 @@ describe("bundle of a program and what Core does with Contexts", () => {
 });
 
 describe("bundle of a program and what Core does with Extensions", () => {
-	// Text only that code has: `defer` in an `onError` hook, `parseCommandArgv` on an Extension
-	// context, and a built CLI's stop for an Extension section that names no command.
-	const EXTENSION_TEXTS = [
-		"Extension cleanup can only be registered",
-		"A command path starts with the root command",
-		"Unknown section target",
-	];
-
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
-	it("leaves it out when the program extends nothing", () => {
-		bundleBudget({
-			name: "no-extension",
-			source: ENTRY_SOURCE,
-			target: "bun",
-			define: { __CRUST_BUILT__: "true" },
-			absent: EXTENSION_TEXTS,
-		});
-	});
-
 	it("keeps observing hooks without the structured parser or definition checks", () => {
 		const { path } = bundleBudget({
 			name: "marked-extension",

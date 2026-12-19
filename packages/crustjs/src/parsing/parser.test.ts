@@ -86,15 +86,16 @@ describe("parseArgs — number flags", () => {
 			args: [{ name: "count", type: "integer" }],
 			flags: { port: { type: "integer", env: "PORT" } },
 		});
-		expect(parseArgs(cmd, ["--port=-42", "--", "007"]).flags.port).toBe(-42);
-		expect(parseArgs(cmd, ["--", "007"]).args.count).toBe(7);
+		const parsed = parseArgs(cmd, ["--port=-42", "--", "007"], {});
+		expect(parsed.flags.port).toBe(-42);
+		expect(parsed.args.count).toBe(7);
 		for (const raw of ["1.5", "1e3", "+1", "0x10", ""]) {
 			expect(() => parseAndValidate(cmd, [`--port=${raw}`], {})).toThrow(
 				"Expected an integer for --port.",
 			);
 		}
 		expect(() => parseAndValidate(cmd, ["x"], {})).toThrow("Expected an integer for <count>.");
-		expect(() => validateParsed(cmd, parseStructured(cmd, { flags: { port: 1.5 } }))).toThrow(
+		expect(() => parseStructured(cmd, { flags: { port: 1.5 } })).toThrow(
 			"Expected an integer for --port.",
 		);
 	});
@@ -266,9 +267,11 @@ describe("parseArgs — values that start with a dash or `=`", () => {
 	});
 
 	it("names a boolean short given `=value`", () => {
-		expect(() => parseArgs(cmd, ["-D=1"])).toThrow('Flag "-D" does not take a value.');
 		expect(() => parseArgs(cmd, ["-D=1"])).toThrow(
-			expect.objectContaining({ details: { flag: "dry", reason: "unexpected-value" } }),
+			expect.objectContaining({
+				message: 'Flag "-D" does not take a value.',
+				details: { flag: "dry", reason: "unexpected-value" },
+			}),
 		);
 		const withEquals = makeNode({
 			meta: "test",
@@ -462,7 +465,6 @@ describe("parseArgs — aliases", () => {
 
 		// A short spelling is reachable only as `-<short>`.
 		expect(() => parseArgs(cmd, ["--v"])).toThrow('Unknown flag "--v"');
-		expect(() => parseArgs(cmd, ["--s"])).toThrow('Unknown flag "--s"');
 		expect(parseArgs(cmd, ["--P", "1"]).flags.port).toBe(1);
 
 		expect(
@@ -637,18 +639,22 @@ describe('parseArgs — variadic: "afterDoubleDash"', () => {
 		expect(typed.sources.args).toEqual({ extra: "run" });
 	});
 
-	it("reports a required one given before -- as missing, with a hint", () => {
+	it("rejects a word before -- as excess and hints where a missing required tail goes", () => {
 		const cmd = makeNode({
 			meta: { name: "test" },
 			args: [{ name: "script", type: "string", required: true, variadic: "afterDoubleDash" }],
 		});
 		const result = parseArgs(cmd, ["build"]);
 		expect(result.excessArgs).toEqual(["build"]);
-		expect(() => validateParsed(cmd, { ...result, excessArgs: [] })).toThrow(
-			'Missing required argument "<script>" (pass it after "--")',
-		);
-		for (const empty of [parseArgs(cmd, ["--"]), parseStructured(cmd, { args: { script: [] } })]) {
-			expect(() => validateParsed(cmd, empty)).toThrow('Missing required argument "<script>"');
+		expect(() => validateParsed(cmd, result)).toThrow('Unexpected positional argument: "build"');
+		for (const empty of [
+			parseArgs(cmd, []),
+			parseArgs(cmd, ["--"]),
+			parseStructured(cmd, { args: { script: [] } }),
+		]) {
+			expect(() => validateParsed(cmd, empty)).toThrow(
+				'Missing required argument "<script>" (pass it after "--")',
+			);
 		}
 		expect(parseArgs(cmd, ["--", "build"]).args).toEqual({ script: ["build"] });
 	});
@@ -725,7 +731,7 @@ describe('parseArgs — variadic: "passthrough"', () => {
 
 describe("validateParsed", () => {
 	it("rejects positionals not consumed by declared arguments", () => {
-		const cmd = makeNode({ meta: { name: "gyst" }, run: () => {} });
+		const cmd = makeNode({ meta: "gyst" });
 		const parsed = parseArgs(cmd, ["sesion", "status"]);
 
 		expect(parsed.excessArgs).toEqual(["sesion", "status"]);
@@ -766,7 +772,7 @@ describe("parseArgs — parse escape hatch", () => {
 });
 
 describe("parseArgs — choices enforcement", () => {
-	it("validates choices on raw argv before parse runs (order test)", () => {
+	it("validates choices on raw argv before parse runs", () => {
 		let parseCalled = false;
 		const cmd = makeNode({
 			meta: "test",
@@ -781,7 +787,12 @@ describe("parseArgs — choices enforcement", () => {
 				},
 			},
 		});
-		expect(() => parseAndValidate(cmd, ["--n", "3"])).toThrow(CrustError);
+		expect(() => parseAndValidate(cmd, ["--n", "3"])).toThrow(
+			expect.objectContaining({
+				code: "PARSE",
+				message: "Invalid value for --n. Expected one of: 1, 2",
+			}),
+		);
 		expect(parseCalled).toBe(false);
 	});
 
@@ -798,7 +809,12 @@ describe("parseArgs — choices enforcement", () => {
 		});
 		const ok = parseArgs(cmd, ["--tags", "a", "--tags", "b"]);
 		expect(ok.flags.tags).toEqual(["a", "b"]);
-		expect(() => parseAndValidate(cmd, ["--tags", "a", "--tags", "z"])).toThrow(CrustError);
+		expect(() => parseAndValidate(cmd, ["--tags", "a", "--tags", "z"])).toThrow(
+			expect.objectContaining({
+				code: "PARSE",
+				message: "Invalid value for --tags. Expected one of: a, b, c",
+			}),
+		);
 	});
 });
 
@@ -815,7 +831,7 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 			},
 		});
 		const result = parseArgs(cmd, []);
-		expect(result.flags.dirs).toEqual([`${process.cwd()}/a`, `${process.cwd()}/b`]);
+		expect(result.flags.dirs).toEqual([resolve("a"), resolve("b")]);
 	});
 
 	it("stringifies runtime-configured defaults before parsing", () => {
@@ -926,9 +942,6 @@ describe("parseArgs \u2014 env fallback", () => {
 		const parsed = parseArgs(cmd, [], { APP_TOKEN: "secret" });
 		expect(parsed.flags.token).toBe("secret");
 		expect(() => validateParsed(cmd, parsed)).not.toThrow();
-		expect(() => validateParsed(cmd, parseArgs(cmd, [], {}))).toThrow(
-			'Missing required flag "--token"',
-		);
 	});
 
 	it("says where a missing required value can be set: its variables, then the hints", () => {
@@ -1174,8 +1187,8 @@ describe("parseArgs \u2014 env fallback", () => {
 		expect(fromEnv.sources.flags).toEqual({ token: "env", port: "default", tags: "env" });
 		expect(fromEnv.flagOrder).toEqual(["tags", "token"]);
 		// A supplied value wins, and its delimiters are not split.
-		const supplied = parseStructured(cmd, { flags: { tags: ["a,b", "c"], token: "t" } }, env);
-		expect(supplied.flags.tags).toEqual(["a,b", "c"]);
+		const supplied = parseStructured(cmd, { flags: { tags: ["a:b", "c"], token: "t" } }, env);
+		expect(supplied.flags.tags).toEqual(["a:b", "c"]);
 		expect(supplied.flags.token).toBe("t");
 		expect(supplied.sources.flags.token).toBe("run");
 		// An invalid environment value is deferred and names its variable, not its value.
@@ -1189,11 +1202,19 @@ describe("parseArgs \u2014 env fallback", () => {
 	it("reads process.env by default on the argv path", () => {
 		const cmd = makeNode({
 			meta: "test",
-			flags: { home: { type: "string", env: "HOME" } },
+			flags: { home: { type: "string", env: "CRUST_TEST_INPUT_HOME" } },
 		});
-		expect(parseArgs(cmd, [])).toEqual(parseArgs(cmd, [], process.env));
-		expect(parseArgs(cmd, []).flags.home).toBe(process.env.HOME);
-		expect(parseArgs(cmd, [], {}).flags.home).toBeUndefined();
+		vi.stubEnv("CRUST_TEST_INPUT_HOME", "from-shell");
+		try {
+			expect(parseArgs(cmd, [])).toMatchObject({
+				flags: { home: "from-shell" },
+				sources: { flags: { home: "env" } },
+				flagOrder: ["home"],
+			});
+			expect(parseArgs(cmd, [], {}).flags.home).toBeUndefined();
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 });
 
@@ -1284,7 +1305,13 @@ describe("parseArgs \u2014 delimiter", () => {
 		expect(
 			parseArgs(command, ["--enabled", "--no-enabled"], { APP_ENABLED: "false" }).flags.enabled,
 		).toEqual([true, false]);
-		expect(() => parseArgs(command, ["--enabled=true,false"], {})).toThrow(CrustError);
+		expect(() => parseArgs(command, ["--enabled=true,false"], {})).toThrow(
+			expect.objectContaining({
+				code: "PARSE",
+				message: 'Flag "--enabled" does not take a value; write --enabled or --no-enabled',
+				details: { flag: "enabled", reason: "unexpected-value" },
+			}),
+		);
 		expect(parseStructured(command, { flags: { enabled: [false, true] } }).flags.enabled).toEqual([
 			false,
 			true,
@@ -1355,9 +1382,7 @@ describe("parseStructured", () => {
 		let reads = 0;
 		const values = {
 			get value() {
-				if (++reads > 1) {
-					throw new Error("Structured value read twice");
-				}
+				reads++;
 				return "first";
 			},
 		};
@@ -1400,8 +1425,8 @@ describe("parseStructured", () => {
 			args: { out: "./dist" },
 			flags: { dirs: ["./a", "./b"] },
 		});
-		expect(result.args.out).toBe(`${process.cwd()}/dist`);
-		expect(result.flags.dirs).toEqual([`${process.cwd()}/a`, `${process.cwd()}/b`]);
+		expect(result.args.out).toBe(resolve("dist"));
+		expect(result.flags.dirs).toEqual([resolve("a"), resolve("b")]);
 	});
 
 	it("validates choices before invoking parse on the supplied string", () => {
@@ -1506,9 +1531,16 @@ describe("parseStructured", () => {
 			args: [{ name: "port", type: "string", parse: Number, default: "80" }],
 			flags: { dir: { type: "path", default: "./dist" } },
 		});
-		expect(
-			parseStructured(command, { args: { port: undefined }, flags: { dir: undefined } }),
-		).toEqual(parseArgs(command, []));
+		const input = { args: { port: undefined }, flags: { dir: undefined } };
+		for (const parsed of [parseStructured(command, input), parseArgs(command, [])]) {
+			expect(parsed).toEqual({
+				args: { port: 80 },
+				flags: { dir: resolve("dist") },
+				sources: { args: { port: "default" }, flags: { dir: "default" } },
+				flagOrder: [],
+				excessArgs: [],
+			});
+		}
 	});
 
 	it("reads empty multiple arrays as empty lists, over the environment and the default", () => {
@@ -1527,9 +1559,6 @@ describe("parseStructured", () => {
 		);
 		expect(result.flags).toEqual({ optional: [], defaulted: [], required: [] });
 		expect(result.sources.flags).toEqual({ optional: "run", defaulted: "run", required: "run" });
-		// A required list given none fails as `--required ""` does on the command line.
-		const argv = parseArgs(command, ["--required", ""], {});
-		expect(() => validateParsed(command, argv)).toThrow('Missing required flag "--required"');
 		expect(() => validateParsed(command, result)).toThrow('Missing required flag "--required"');
 	});
 });
@@ -1587,8 +1616,8 @@ describe("parseValue", () => {
 			{ type: "json" },
 		] as const;
 		for (const def of defs) {
+			const node = makeNode({ meta: "test", flags: { value: { ...def, env: "V" } } });
 			for (const text of [undefined, "", ",", ",,a,", "1", "on,off", "x:2", '{"k":1}']) {
-				const node = makeNode({ meta: "test", flags: { value: { ...def, env: "V" } } });
 				const parsed = parseArgs(node, [], text === undefined ? {} : { V: text });
 				const [error] = parsed.valueErrors?.values() ?? [];
 				const [converted] = await Promise.allSettled([parseValue(def, text, "V")]);

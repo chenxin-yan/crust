@@ -20,7 +20,7 @@ function check(nodeArgs: Array<string> = []) {
 }
 
 it(
-	"keeps src/agents.generated.ts in sync with the installed skills package",
+	"keeps src/skills/agents.generated.ts in sync with the installed skills package",
 	() => {
 		const result = check();
 		expect(result.status, result.stderr || result.error?.message).toBe(0);

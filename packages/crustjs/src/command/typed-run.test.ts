@@ -152,6 +152,7 @@ describe("typed programmatic invocation", () => {
 
 		it("fill omitted flags from process.env, after supplied values and before defaults", async () => {
 			vi.stubEnv("CRUST_TEST_TOKEN", "s3cret");
+			vi.stubEnv("CRUST_TEST_PORT", undefined);
 			// `token` is optional in typed input: its variable may supply it.
 			expect(await run(app, [], {})).toMatchObject({
 				status: "completed",
@@ -230,7 +231,7 @@ describe("typed programmatic invocation", () => {
 			})
 			.add(defineCommand("visible", (command) => command.action(() => {})));
 		// A JavaScript caller can pass a sparse array; a hole is no command name.
-		const sparse: Array<string> = Array.from<string>({ length: 0 });
+		const sparse: Array<string> = [];
 		sparse.length = 1;
 		// @ts-expect-error -- deliberately exercise an untyped path.
 		const outcome = await run(app, sparse);

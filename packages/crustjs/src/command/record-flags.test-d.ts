@@ -7,9 +7,6 @@ import type { IsUnion } from "../validation/shared.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 
-// Compile-time checks for the record form of `.flags()`; never invoked.
-// Each `@ts-expect-error` sits on the line of the literal that carries the error.
-
 function _inference() {
 	const format = defineFlag({ type: "string", choices: ["json", "yaml"], default: "json" });
 	const deploy = defineCommand("deploy", (command) =>
@@ -50,7 +47,6 @@ function _inference() {
 		});
 }
 
-// §5: the removed named form is rejected per property and per extra argument.
 function _namedFormIsRejected() {
 	new Crust("cli").flags({
 		// @ts-expect-error -- a string is not a flag definition
@@ -64,7 +60,6 @@ function _namedFormIsRejected() {
 	defineFlag("out", { type: "string" });
 }
 
-// §5/§6: object-literal limits TypeScript cannot report.
 function _spreads(dynamic: Record<string, FlagDef>) {
 	// Literal keys beside a dynamic spread are still checked.
 	new Crust("cli").flags({
@@ -74,7 +69,7 @@ function _spreads(dynamic: Record<string, FlagDef>) {
 	});
 	// A dynamic record is checked at runtime and stays an open view.
 	new Crust("cli").flags(dynamic).action(({ flags }) => {
-		type _any = Expect<Equal<(typeof flags)["anything"], typeof flags.other>>;
+		type _dynamic = Expect<Equal<(typeof flags)["anything"], unknown>>;
 	});
 }
 

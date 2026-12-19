@@ -6,21 +6,16 @@ import type { FlagsDef } from "../types.ts";
 import { parseArgs } from "./parser.ts";
 
 const flags = {
-	quiet: { type: "boolean", short: "q", aliases: ["silent"] },
-	config: { type: "string", short: "c", aliases: ["config-file"] },
-	verbose: { type: "boolean", aliases: ["chatty"] },
+	quiet: { type: "boolean", short: "q" },
+	config: { type: "string", short: "c" },
 } satisfies FlagsDef;
 
 describe("flag spelling table", () => {
 	it("drives parsing and routing for equals values and short bundles", () => {
 		const root = createCommandNode("app");
-		for (const [name, def] of Object.entries(flags)) {
-			registerFlag(root, name, def, "local");
-		}
-		// Routing only forwards pre-subcommand flags the child can parse, so the
-		// child carries the same flags (as Context propagation would).
 		const run = createCommandNode("run");
 		for (const [name, def] of Object.entries(flags)) {
+			registerFlag(root, name, def, "local");
 			registerFlag(run, name, def, "owned");
 		}
 		root.subCommands.run = run;

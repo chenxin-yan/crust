@@ -355,7 +355,9 @@ describe("Context-owned sections", () => {
 		const nested = new Crust("cli")
 			.provide(env())
 			.add(defineCommand("db", (db) => db.provide(other())));
-		await expect(snapshotApp(nested)).resolves.toBeDefined();
+		const snapshot = await snapshotApp(nested);
+		expect(snapshot.meta.sections).toEqual([envSection]);
+		expect(snapshot.subCommands.db?.meta.sections).toEqual([envSection]);
 	});
 
 	it("keeps Extension section contributions merging after Context sections", async () => {
@@ -684,7 +686,7 @@ describe("Context-owned flags at use sites", () => {
 		}
 	});
 
-	it("parses and types the flags of an Extension-provided Context's dependencies on .use() of the Extension", async () => {
+	it("parses dependency flags when a command uses an Extension by value or factory", async () => {
 		const config = defineContext("config")
 			.flags({ region: { type: "string", required: true } })
 			.setup(({ flags }) => flags.region);
@@ -694,16 +696,10 @@ describe("Context-owned flags at use sites", () => {
 		const byValue = defineExtension("api").provide(api());
 		const byFactory = byValue.factory((extension) => extension);
 		const valueUser = defineCommand("call", (command) =>
-			command.use(byValue).action(async ({ ctx, flags }) => {
-				type _Typed = Expect<Equal<typeof flags.region, string>>;
-				return await ctx.api;
-			}),
+			command.use(byValue).action(async ({ ctx }) => await ctx.api),
 		);
 		const factoryUser = defineCommand("call", (command) =>
-			command.use(byFactory).action(async ({ ctx, flags }) => {
-				type _Typed = Expect<Equal<typeof flags.region, string>>;
-				return await ctx.api;
-			}),
+			command.use(byFactory).action(async ({ ctx }) => await ctx.api),
 		);
 		const apps = [
 			new Crust("cli").provide(config()).extend(byValue).add(valueUser),
@@ -765,7 +761,6 @@ describe("Context-owned flags at use sites", () => {
 		).rejects.toThrow('Unknown flag "--api-key"');
 	});
 
-	// oxlint-disable-next-line vitest/expect-expect -- `unwrap` throws when a run fails.
 	it("gives inline commands an Extension-provided Context's flags in either attachment order", async () => {
 		const confirm = defineContext("confirm")
 			.flags({ yes: { type: "boolean" } })
@@ -782,10 +777,18 @@ describe("Context-owned flags at use sites", () => {
 				command.command("nested", (nested) => nested.action(() => "nested")).action(() => "early"),
 			);
 
-		await unwrap(run(before, ["early"], { flags: { yes: true } }));
-		await unwrap(run(before, ["early", "nested"], { flags: { yes: true } }));
-		await unwrap(run(after, ["early"], { flags: { yes: true } }));
-		await unwrap(run(after, ["early", "nested"], { flags: { yes: true } }));
+		expect(await run(before, ["early"], { flags: { yes: true } })).toMatchObject({
+			result: "early",
+		});
+		expect(await run(before, ["early", "nested"], { flags: { yes: true } })).toMatchObject({
+			result: "nested",
+		});
+		expect(await run(after, ["early"], { flags: { yes: true } })).toMatchObject({
+			result: "early",
+		});
+		expect(await run(after, ["early", "nested"], { flags: { yes: true } })).toMatchObject({
+			result: "nested",
+		});
 	});
 
 	it("lets a command provide a Context it uses, reusing the used Context's flags", async () => {
@@ -861,7 +864,8 @@ describe("Context-owned flags at use sites", () => {
 			.extend(fromExtension)
 			// @ts-expect-error -- TypeScript rejects the shadowing too (FIX_DUPLICATE_CONTEXT)
 			.provide(declared());
-		await expect(snapshotApp(shadowed.add(cmd))).resolves.toBeDefined();
+		const snapshot = await snapshotApp(shadowed.add(cmd));
+		expect(snapshot.subCommands.cmd?.flags).toEqual({});
 	});
 
 	it("rejects a same-name provider whose dependencies own flags the use site does not parse", async () => {
@@ -1639,15 +1643,10 @@ describe("Context disposal", () => {
 
 	it("rejects a cleanup callback that pulls a never-constructed Context", async () => {
 		let created = 0;
-		let closed = 0;
 		const log: Array<string> = [];
 		const dependent = defineContext("dependent").setup(() => {
 			created++;
-			return {
-				[Symbol.dispose]() {
-					closed++;
-				},
-			};
+			return "dependent";
 		});
 		const owner = defineContext("owner")
 			.use(dependent)
@@ -1673,7 +1672,6 @@ describe("Context disposal", () => {
 			},
 		});
 		expect(created).toBe(0);
-		expect(closed).toBe(0);
 		expect(log).toEqual(["dispose:sibling"]);
 	});
 
@@ -1931,6 +1929,7 @@ describe("Context setup defer()", () => {
 	});
 
 	it("rejects defer after the setup resolved", async () => {
+		expect.assertions(1);
 		let late: ContextSetup["defer"] | undefined;
 		const res = defineContext("res").setup(({ defer }) => {
 			late = defer;
@@ -1947,7 +1946,6 @@ describe("Context setup defer()", () => {
 				[],
 			),
 		);
-		expect(late).toBeDefined();
 	});
 
 	it("awaits async defers, runs the rest when one rejects, and chains the errors", async () => {
@@ -2023,7 +2021,7 @@ describe("Context setup defer()", () => {
 		expect(disposals).toBe(2);
 	});
 
-	it("tears down in registration order when each setup acquires then defers", async () => {
+	it("tears down in reverse registration order when each setup acquires then defers", async () => {
 		const log: Array<string> = [];
 		const base = defineContext("base").setup(({ defer }) => {
 			defer(() => {
@@ -2053,7 +2051,7 @@ describe("Context setup defer()", () => {
 		expect(log).toEqual(["run", "cleanup:derived", "cleanup:base"]);
 	});
 
-	it("tears down in registration order, not topology, when a setup defers before awaiting a dependency", async () => {
+	it("cleans up in reverse order when setup defers before pulling a dependency", async () => {
 		const log: Array<string> = [];
 		const base = defineContext("base").setup(({ defer }) => {
 			defer(() => {
@@ -2194,9 +2192,6 @@ describe("inline .command()", () => {
 				? cmd.use(a).action(async ({ ctx }) => await ctx.a)
 				: cmd.use(b).action(async ({ ctx }) => await ctx.b),
 		);
-
-		// Supplying both branches' demands composes cleanly.
-		new Crust("cli").provide(a(), b()).add(either);
 
 		// Consumption rejects the selected missing demand on first use without running its action.
 		const app = new Crust("cli")

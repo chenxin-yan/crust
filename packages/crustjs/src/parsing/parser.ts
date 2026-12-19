@@ -322,9 +322,7 @@ export function coerceFlagValue(
 			throw error;
 		}
 	};
-	return Array.isArray(parsed.value)
-		? parsed.value.map((value, i) => coerce(value, i))
-		: coerce(parsed.value);
+	return Array.isArray(parsed.value) ? parsed.value.map(coerce) : coerce(parsed.value);
 }
 
 /** An exclusive group's value from its member's: `{ flag, value }`, or `{ flag }` for a boolean. */
@@ -559,8 +557,8 @@ function settableIn(
 function validateRequiredFlags<F extends FlagsDef>(
 	flagsDef: F,
 	resolvedFlags: RawParsedFlags<F>,
-	hints?: MissingHints,
-	sources?: Readonly<Record<string, ValueSource>>,
+	hints: MissingHints | undefined,
+	sources: Readonly<Record<string, ValueSource>>,
 ): void {
 	for (const [name, def] of flagEntries(flagsDef)) {
 		if (def.required === true && def.default === undefined) {
@@ -577,7 +575,7 @@ function validateRequiredFlags<F extends FlagsDef>(
 						? `Missing required flag "--${names[0]}"`
 						: `Missing one of the required flags ${quoteFlags(names)}`) +
 						// A supplied empty list: neither the variable nor a stored value applies to it.
-						(sources?.[name] === undefined ? settableIn(variables, hints, "flags", name) : ""),
+						(sources[name] === undefined ? settableIn(variables, hints, "flags", name) : ""),
 				);
 			}
 		}
@@ -635,8 +633,8 @@ function validateRequires(
 function validateRequiredArgs<A extends ArgsDef>(
 	argsDef: A,
 	resolvedArgs: RawParsedArgs<A>,
-	hints?: MissingHints,
-	sources?: Readonly<Record<string, ValueSource>>,
+	hints: MissingHints | undefined,
+	sources: Readonly<Record<string, ValueSource>>,
 ): void {
 	for (const def of argsDef) {
 		if (def.required !== true || def.default !== undefined) {
@@ -653,7 +651,7 @@ function validateRequiredArgs<A extends ArgsDef>(
 			throw new CrustError(
 				"VALIDATION",
 				// A supplied empty list: a stored value does not apply to an argument that was given.
-				`Missing required argument "<${def.name}>"${hint}${sources?.[def.name] === undefined ? settableIn(undefined, hints, "args", def.name) : ""}`,
+				`Missing required argument "<${def.name}>"${hint}${sources[def.name] === undefined ? settableIn(undefined, hints, "args", def.name) : ""}`,
 			);
 		}
 	}
@@ -1183,7 +1181,7 @@ export async function parseValue<const D extends Exclude<FlagDef, { type: "count
 		first === undefined
 			? resolveDefault(def, subject)
 			: def.multiple
-				? occurrences.map((raw, index) => coerce(raw, index))
+				? occurrences.map(coerce)
 				: coerce(first);
 	if (value === undefined && def.required === true && def.default === undefined) {
 		throw new CrustError("VALIDATION", `Missing required ${subject}`);

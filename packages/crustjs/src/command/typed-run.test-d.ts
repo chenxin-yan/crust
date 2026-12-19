@@ -292,15 +292,13 @@ function _typecheckPreservesCommandAliasesAndPreParseInputTypes() {
 		// @ts-expect-error -- a count is given as a number
 		flags: { mode: "dev", verbose: true },
 	};
-	function _typecheckRunInput() {
-		// @ts-expect-error -- the structural JSON overload does not bypass required arguments
-		void run(app, ["release-now", "deploy"] as const, { flags: { mode: "dev" } });
-		void run(app, ["release-now", "deploy"], {
-			args: { target: "prod" },
-			// @ts-expect-error -- the structural JSON overload preserves non-JSON literal contracts
-			flags: { mode: "staging" },
-		});
-	}
+	// @ts-expect-error -- the structural JSON overload does not bypass required arguments
+	void run(app, ["release-now", "deploy"] as const, { flags: { mode: "dev" } });
+	void run(app, ["release-now", "deploy"], {
+		args: { target: "prod" },
+		// @ts-expect-error -- the structural JSON overload preserves non-JSON literal contracts
+		flags: { mode: "staging" },
+	});
 }
 
 function _typecheckWidensPathsPastThe15LevelDepthCapInsteadOfFailingTheChecker() {

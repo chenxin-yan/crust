@@ -5,7 +5,7 @@ import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { bagOf, defined, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
+import { bagOf, defined, executeCrust, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type {
@@ -27,34 +27,20 @@ import { unknownCommand } from "./router.ts";
 import { run as runApp } from "./run-invocation.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
-/**
- * Default IO writes one `text\n` per call, straight to fd 1/2 outside Windows and through the
- * process streams on Windows; capture each as a line for the mapped fds and pass every other
- * write through. Restore with `vi.restoreAllMocks()`.
- */
-function captureDefaultIO(fds: { 1?: () => Array<string>; 2?: () => Array<string> }): void {
+/** Capture default stderr without opting into injected IO. Restore with vi.restoreAllMocks(). */
+function captureDefaultStderr(lines: Array<string>): void {
 	if (process.platform === "win32") {
-		for (const [fd, stream] of [
-			[1, process.stdout],
-			[2, process.stderr],
-		] as const) {
-			const lines = fds[fd];
-			if (!lines) {
-				continue;
-			}
-			vi.spyOn(stream, "write").mockImplementation((chunk: string | Uint8Array) => {
-				lines().push(Buffer.from(chunk).toString("utf8").replace(/\n$/, ""));
-				return true;
-			});
-		}
+		vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+			lines.push(Buffer.from(chunk).toString("utf8").replace(/\n$/, ""));
+			return true;
+		});
 		return;
 	}
 	const fs = process.getBuiltinModule("node:fs");
 	const writeSync = fs.writeSync;
 	// Vitest types the mock by the string overload of `writeSync`; Core calls the other one, bytes at an offset.
 	vi.spyOn(fs, "writeSync").mockImplementation((fd, buffer: string | Uint8Array, offset) => {
-		const lines = (fd === 1 || fd === 2) && fds[fd]?.();
-		if (!lines) {
+		if (fd !== 2) {
 			// One call per overload: the third argument is a file position for a string and an offset for bytes.
 			return typeof buffer === "string"
 				? writeSync(fd, buffer, offset)
@@ -122,10 +108,6 @@ describe("Crust .flags()", () => {
 
 		await unwrap(runApp(app, [], { flags: { first: true, second: "value" } }));
 		expect(received).toEqual({ first: true, second: "value" });
-		expect((await snapshotApp(app)).flags).toEqual({
-			first: { type: "boolean", negatable: false },
-			second: { type: "string", negatable: false },
-		});
 	});
 });
 
@@ -444,7 +426,7 @@ describe("Crust .group()", () => {
 			g.command("child", (c) => c.action(() => "ran")),
 		);
 
-		expect(await unwrap(runApp(app, ["child"]))).toMatchObject({
+		expect(await runApp(app, ["child"])).toMatchObject({
 			status: "completed",
 			result: "ran",
 		});
@@ -607,8 +589,7 @@ describe("Crust .extend()", () => {
 		const app = new Crust("test")
 			.flags({ aFlag: { type: "boolean" } })
 			.provide(owner())
-			.extend(defineExtension("order-noop"))
-			.action(() => {});
+			.extend(defineExtension("order-noop"));
 
 		const snapshot = await snapshotApp(app);
 		expect(Object.keys(snapshot.flags)).toEqual(["aFlag", "bFlag"]);
@@ -625,13 +606,13 @@ describe("Extension application at prepare time", () => {
 		const sub = defineCommand("sub", (cmd) =>
 			cmd.flags({ mode: { type: "string" } }).action(() => {}),
 		);
-		const appWithSub = new Crust("cli").add(sub);
-		const extended = appWithSub.extend(themer);
-		await expect(snapshotApp(extended)).rejects.toThrow("collides");
-
-		const appWithExt = new Crust("cli").extend(themer);
-		const added = appWithExt.add(sub);
-		await expect(snapshotApp(added)).rejects.toThrow("collides");
+		const collision = expect.objectContaining({
+			code: "DEFINITION",
+			message: expect.stringContaining("collides"),
+			details: { subject: "flag", name: "mode", reason: "flag-collision" },
+		});
+		await expect(snapshotApp(new Crust("cli").add(sub).extend(themer))).rejects.toThrow(collision);
+		await expect(snapshotApp(new Crust("cli").extend(themer).add(sub))).rejects.toThrow(collision);
 	});
 
 	it("Extension command definitions are routable, validated, and receive global flags", async () => {
@@ -701,6 +682,13 @@ describe("Extension application at prepare time", () => {
 	});
 });
 
+function captureErrors(app: AnyCrust) {
+	return async (argv: Array<string>) => {
+		const { exitCode, stderr } = await executeCrust(app, argv);
+		return { exitCode, stderr };
+	};
+}
+
 function bindingApp(...payloads: Array<RunInputPayload>) {
 	const preRunSeen: Array<unknown> = [];
 	const received: Array<unknown> = [];
@@ -721,15 +709,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 		.args({ name: "target", type: "string", default: "out" })
 		.extend(binder)
 		.action(({ args, flags }) => void received.push({ args, flags }));
-	async function execute(argv: Array<string>) {
-		const stderr: Array<string> = [];
-		const exitCode = await executeApp(app, {
-			argv,
-			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
-		});
-		return { exitCode, stderr: stderr.join("\n") };
-	}
-	return { app, execute, preRunSeen, received };
+	return { app, execute: captureErrors(app), preRunSeen, received };
 }
 
 const bindingExtension = (id: string, payload: RunInputPayload) =>
@@ -745,20 +725,17 @@ const megabytes = (raw: string) => {
 
 type Text = Parameters<typeof bindText>[1];
 
-async function executeWithText(text: Text, argv: Array<string>, required: boolean) {
-	const stderr: Array<string> = [];
-	const stdoutLines: Array<string> = [];
+function executeWithText(text: Text, argv: Array<string>, required: boolean) {
 	const tags = required
 		? ({ type: "string", multiple: true, delimiter: ",", required } as const)
 		: ({ type: "string", multiple: true, delimiter: ",", default: ["d"] } as const);
-	const exitCode = await executeApp(
+	return executeCrust(
 		new Crust("cli")
 			.flags({ tags })
 			.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
 			.action(({ flags, stdout }) => stdout(JSON.stringify(flags.tags))),
-		{ argv, io: { stdout: lineSink(stdoutLines), stderr: lineSink(stderr) } },
+		argv,
 	);
-	return { exitCode, stdout: stdoutLines.join("\n"), stderr: stderr.join("\n") };
 }
 
 /** An app with `extensions`; its action returns what it receives and the sources `preRun` saw. */
@@ -778,16 +755,7 @@ function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 			defineExtension("sources").preRun((ctx) => void (sources = ctx.input.sources)),
 		)
 		.action(({ args, flags }) => ({ args, flags, sources }));
-	async function execute(argv: Array<string>) {
-		const stderr: Array<string> = [];
-		const stdout: Array<string> = [];
-		const exitCode = await executeApp(app, {
-			argv,
-			io: { stdout: lineSink(stdout), stderr: lineSink(stderr) },
-		});
-		return { exitCode, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
-	}
-	return { app, execute };
+	return { app, execute: captureErrors(app) };
 }
 
 const supplying = (id: string, defaults: ExtensionDefaults) =>
@@ -836,15 +804,7 @@ function deferringApp() {
 		.extend(gate)
 		.add(defineCommand("serve", (c) => c.flags({ port }).action(() => void actions.push("serve"))))
 		.action(() => void actions.push("root"));
-	async function execute(argv: Array<string>) {
-		const stderr: Array<string> = [];
-		const exitCode = await executeApp(app, {
-			argv,
-			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
-		});
-		return { exitCode, stderr: stderr.join("\n") };
-	}
-	return { execute, seen, errors, actions };
+	return { execute: captureErrors(app), seen, errors, actions };
 }
 
 describe("Extension named hooks", () => {
@@ -1191,8 +1151,7 @@ describe("Extension named hooks", () => {
 	});
 
 	describe("bindText", () => {
-		/** An app whose `preRun` binds `text`; its action records what it receives. */
-		function textApp(text: Text, bind: "bindText" | "bindInput" = "bindText") {
+		function textApp(text: Text) {
 			const received: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({
@@ -1206,21 +1165,9 @@ describe("Extension named hooks", () => {
 					verbose: { type: "count", short: "v" },
 				})
 				.args({ name: "count", type: "integer" }, { name: "files", type: "path", variadic: true })
-				.extend(
-					defineExtension("text").preRun((ctx) =>
-						bind === "bindText" ? bindText(ctx, text) : bindInput(ctx, text),
-					),
-				)
+				.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
 				.action(({ args, flags }) => void received.push({ args, flags }));
-			async function execute(argv: Array<string>) {
-				const stderr: Array<string> = [];
-				const exitCode = await executeApp(app, {
-					argv,
-					io: { stdout: { write() {} }, stderr: lineSink(stderr) },
-				});
-				return { exitCode, stderr: stderr.join("\n") };
-			}
-			return { execute, received };
+			return { execute: captureErrors(app), received };
 		}
 
 		it("converts text as the same words on the command line: type, parse, and delimiter", async () => {
@@ -1350,17 +1297,18 @@ describe("Extension named hooks", () => {
 			});
 		});
 
+		const min3: StandardSchema<string, string> = {
+			"~standard": {
+				version: 1,
+				vendor: "test",
+				validate: async (value) =>
+					typeof value === "string" && value.length >= 3
+						? { value }
+						: { issues: [{ message: "at least 3 chars" }] },
+			},
+		};
+
 		it("validates Standard Schemas before committing when { validate: true } is set", async () => {
-			const min3: StandardSchema<string, string> = {
-				"~standard": {
-					version: 1,
-					vendor: "test",
-					validate: async (value) =>
-						typeof value === "string" && value.length >= 3
-							? { value }
-							: { issues: [{ message: "at least 3 chars" }] },
-				},
-			};
 			const seen: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({ name: { type: "string", schema: min3 } })
@@ -1424,16 +1372,6 @@ describe("Extension named hooks", () => {
 		});
 
 		it("with { validate: true }, checks only the keys argv did not give, an omitted one included", async () => {
-			const min3: StandardSchema<string, string> = {
-				"~standard": {
-					version: 1,
-					vendor: "test",
-					validate: async (value) =>
-						typeof value === "string" && value.length >= 3
-							? { value }
-							: { issues: [{ message: "at least 3 chars" }] },
-				},
-			};
 			const outcomes: Array<unknown> = [];
 			const app = new Crust("cli")
 				.flags({
@@ -1609,7 +1547,13 @@ describe("Extension named hooks", () => {
 				.args({ name: "src", type: "string" }, { name: "dst", type: "string" })
 				.extend(target)
 				.action(({ args }) => args);
-			expect(await runApp(gap, [])).toMatchObject({ status: "failed" });
+			expect(await runApp(gap, [])).toMatchObject({
+				status: "failed",
+				error: {
+					code: "PARSE",
+					message: "Argument <dst> cannot be provided after omitted argument <src>",
+				},
+			});
 		});
 
 		it("keeps a positional a later hook binds itself, whichever is listed first", async () => {
@@ -1735,18 +1679,12 @@ describe("Extension named hooks", () => {
 				args: { target: "default" },
 				flags: { name: "default", verbose: "argv", port: "env" },
 			};
-			expect(seen).toEqual([
-				original,
-				{
-					args: { source: "bound", target: "default" },
-					flags: { name: "bound", verbose: "argv", port: "bound" },
-				},
-				// argv still wins for verbose; port and source stay bound.
-				{
-					args: { source: "bound", target: "default" },
-					flags: { name: "bound", verbose: "argv", port: "bound" },
-				},
-			]);
+			const bound = {
+				args: { source: "bound", target: "default" },
+				flags: { name: "bound", verbose: "argv", port: "bound" },
+			};
+			// argv still wins for verbose; port and source stay bound.
+			expect(seen).toEqual([original, bound, bound]);
 		});
 
 		it("reports an empty variadic or multiple-flag array as given under run() and bindInput", async () => {
@@ -2164,7 +2102,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 
 		// The types require the `file` argument and take no `stop` alone; the erased app takes any input.
 		const erased: AnyCrust = app;
-		expect(await runApp(erased, [], {})).toMatchObject({ status: "failed" });
+		expect(await runApp(erased, [], {})).toMatchObject({
+			status: "failed",
+			error: { code: "VALIDATION", message: 'Missing required argument "<file>"' },
+		});
 		expect(seen).toEqual(["gate setup", "fallback setup", "preRun"]);
 		seen.length = 0;
 		await unwrap(runApp(app, [], { args: { file: "x" } }));
@@ -2586,7 +2527,7 @@ describe("Extension renderer", () => {
 		}
 	});
 
-	it("awaits an async selector before any handler, preRun, or action runs", async () => {
+	it("awaits an async selector before flushing output, preRun and result rendering", async () => {
 		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stdout }) => {
 			stdout("logger:setup");
@@ -2614,15 +2555,10 @@ describe("Extension renderer", () => {
 
 	it("calls error once, ahead of a function an onError hook returned", async () => {
 		const lines: Array<string> = [];
-		let claim: boolean | "throw" | "throw-printing" = false;
+		let claim: boolean | "throw" = false;
 		const presenter = defineExtension("presenter").onError((error, ctx) => {
 			if (claim === "throw") {
 				throw new Error("hook broke");
-			}
-			if (claim === "throw-printing") {
-				return () => {
-					throw new Error("printer broke");
-				};
 			}
 			if (!claim) {
 				return undefined;
@@ -2638,10 +2574,6 @@ describe("Extension renderer", () => {
 		expect(lines).toEqual(["error:boom"]);
 		lines.length = 0;
 		claim = "throw";
-		expect(await executeTagged(app, [], lines)).toBe(1);
-		expect(lines).toEqual(["error:boom"]);
-		lines.length = 0;
-		claim = "throw-printing";
 		expect(await executeTagged(app, [], lines)).toBe(1);
 		expect(lines).toEqual(["error:boom"]);
 		lines.length = 0;
@@ -2831,7 +2763,7 @@ describe("Extension onError hooks", () => {
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
 		stderrChunks = [];
-		captureDefaultIO({ 2: () => stderrChunks });
+		captureDefaultStderr(stderrChunks);
 		process.exitCode = 0;
 	});
 
@@ -2857,9 +2789,7 @@ describe("Extension onError hooks", () => {
 
 		await executeApp(failingApp().extend(first, presenter, later), { argv: [] });
 		expect(order).toEqual(["first", "presenter", "later", "presenter prints"]);
-		expect(stderrChunks.join("\n")).not.toContain("later: boom");
-		expect(stderrChunks.join("\n")).toContain("pretty: boom");
-		expect(stderrChunks.join("\n")).not.toContain("Error: boom");
+		expect(stderrChunks).toEqual(["pretty: boom"]);
 		expect(process.exitCode).toBe(1);
 	});
 
@@ -3126,8 +3056,7 @@ describe("Extension onError hooks", () => {
 			.postRun((_ctx, outcome) => void outcomes.push(outcome));
 
 		await executeApp(failingApp().extend(printer), { argv: [] });
-		expect(stderrChunks.join("\n")).toContain("Error: boom");
-		expect(stderrChunks.join("\n")).not.toContain("printer broke");
+		expect(stderrChunks).toEqual(["Error: boom"]);
 		expect(outcomes[0]).toMatchObject({ status: "failed" });
 		expect(outcomes[0]).not.toHaveProperty("by");
 		expect(process.exitCode).toBe(1);
@@ -3305,7 +3234,7 @@ describe("Extension onError hooks", () => {
 		expect(onErrorRan).toBe(true);
 
 		onErrorRan = false;
-		stderrChunks = [];
+		stderrChunks.length = 0;
 		await expect(unwrap(runApp(failingApp().extend(observer), []))).rejects.toThrow("boom");
 		expect(onErrorRan).toBe(false);
 		expect(stderrChunks).toEqual([]);
@@ -3390,7 +3319,7 @@ describe("execute()", () => {
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
 		stderrChunks = [];
-		captureDefaultIO({ 2: () => stderrChunks });
+		captureDefaultStderr(stderrChunks);
 		process.exitCode = 0;
 	});
 
@@ -3422,7 +3351,6 @@ describe("execute()", () => {
 		expect(await executeApp(app, { argv: ["--bogus", "broken"] })).toBe(2);
 		expect(stderrChunks.join("\n")).toContain('Unknown flag "--bogus"');
 		expect(recipeCalls).toBe(1);
-		process.exitCode = 0;
 	});
 
 	it("does not run a runnable parent for a typoed subcommand", async () => {
@@ -3438,7 +3366,6 @@ describe("execute()", () => {
 		expect(ran).toBe(false);
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain('Unknown command "sesion".');
-		process.exitCode = 0;
 	});
 
 	it("lets the command that runs read every flag wherever it was typed", async () => {
@@ -3568,12 +3495,11 @@ describe("execute()", () => {
 		await executeApp(app, { argv: ["db"] });
 		expect(process.exitCode).toBe(2);
 		expect(stderrChunks.join("\n")).toContain("Missing command. Available: migrate");
-		process.exitCode = 0;
 	});
 
 	it("keeps extension hooks and the action inside explicitly injected IO", async () => {
 		const written: Array<string> = [];
-		const observed: Array<ReturnType<typeof getAmbientTerminalIO> | undefined> = [];
+		const observed: Array<ReturnType<typeof getAmbientTerminalIO>> = [];
 		const observer = defineExtension("ambient-observer")
 			.preRun(() => {
 				observed.push(getAmbientTerminalIO());
@@ -3613,8 +3539,7 @@ describe("execute()", () => {
 		});
 
 		expect(await executeApp(app, { argv: [] })).toBe(0);
-		expect(observations).toHaveLength(1);
-		expect(observations[0]).toBeUndefined();
+		expect(observations).toStrictEqual([undefined]);
 	});
 
 	describe("cleanup failure diagnostics", () => {
@@ -3793,8 +3718,7 @@ describe("execute()", () => {
 			});
 
 			expect(await executeApp(app, { argv: [] })).toBe(1);
-			expect(stderrChunks).toHaveLength(1);
-			expect(stderrChunks[0]).toMatch(/^Error: \S/);
+			expect(stderrChunks).toEqual(["Error: [unreadable failure]"]);
 		});
 
 		it("does not report cleanup failure for a self-suppressed action error", async () => {

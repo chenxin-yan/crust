@@ -6,7 +6,7 @@ import type { AnyCrust } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
 describe("captured run outcomes", () => {
-	it("captures quietly, preserving callback payloads and result", async () => {
+	it("captures blank lines and the result without writing to the process", async () => {
 		// Default output writes to fd 1/2, or through the process streams on Windows.
 		const writeSync = vi.spyOn(process.getBuiltinModule("node:fs"), "writeSync");
 		const streamWrites =
@@ -55,10 +55,7 @@ describe("captured run outcomes", () => {
 				stdout: "partial\n",
 				stderr: "",
 			});
-			if (result.status !== "failed") {
-				throw new Error(`Expected a failed run, got ${result.status}`);
-			}
-			expect(result.error).toBe(error);
+			expect(result.status === "failed" && result.error).toBe(error);
 		},
 	);
 	it("records before forwarding a throwing sink", async () => {
@@ -170,13 +167,15 @@ it("captures cancellation and postRun diagnostics with original error identity",
 			stdout("partial");
 			throw error;
 		});
-	expect(await run(app, [])).toEqual({
+	const outcome = await run(app, []);
+	expect(outcome).toEqual({
 		status: "failed",
 		error,
 		exitCode: 130,
 		stdout: "partial\n",
 		stderr: "failed\n",
 	});
+	expect(outcome.status === "failed" && outcome.error).toBe(error);
 });
 
 it("isolates nested and concurrent invocation terminal bridges", async () => {
@@ -234,23 +233,24 @@ it("preserves explicit terminal streams without claiming to capture their writes
 it("resolves conditional inline providers once for the action and postRun", async () => {
 	for (const selected of [true, false]) {
 		let setups = 0;
-		const db = defineContext("db").setup(() => {
+		const expected = selected ? "child" : "root";
+		const observed: Array<string> = [];
+		const db = defineContext("db").setup((_, value: string) => {
 			setups++;
-			return "text";
+			return value;
 		});
 		const hook = defineExtension("demand")
 			.use(db)
 			.postRun(async ({ ctx }) => {
-				expect(await ctx.db).toBe("text");
+				observed.push(await ctx.db);
 			});
 		const app = new Crust("app")
-			.provide(db())
+			.provide(db("root"))
 			.extend(hook)
-			.command("child", (c) =>
-				(selected ? c.provide(db()) : c).action(async ({ ctx }) => await ctx.db),
-			);
+			.command("child", (c) => (selected ? c.provide(db("child")) : c).action(({ ctx }) => ctx.db));
 		expect(setups).toBe(0);
-		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: "text" });
+		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: expected });
+		expect(observed).toEqual([expected]);
 		expect(setups).toBe(1);
 	}
 });

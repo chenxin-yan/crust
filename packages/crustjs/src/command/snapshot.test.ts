@@ -54,8 +54,16 @@ function buildTree() {
 	return root;
 }
 
-const snapshotWithFlags = (flags: FlagsDef) =>
-	snapshotApp(new Crust("cli").flags(flags).command("ls", (cmd) => cmd.action(() => {})));
+async function snapshotWithFlags(flags: FlagsDef) {
+	const app = new Crust("cli")
+		.flags(flags)
+		.command("ls", (cmd) => cmd.action(({ rootCommand }) => rootCommand));
+	const outcome = await run(app, ["ls"]);
+	if (outcome.status !== "completed") {
+		throw new Error("Expected the ls action to return the root snapshot");
+	}
+	return outcome.result;
+}
 
 describe("snapshotCommand", () => {
 	it("gives its records no prototype, so a name like `constructor` reads nothing inherited", async () => {
@@ -74,11 +82,11 @@ describe("snapshotCommand", () => {
 		for (const snapshot of snapshots) {
 			expect(snapshot.subCommands.constructor).toBeUndefined();
 			expect(snapshot.flags.constructor).toBeUndefined();
-			expect(Object.values(snapshot.subCommands)[0]?.flags[inherited]).toBeUndefined();
+			const child = defined(Object.values(snapshot.subCommands)[0], "a child snapshot");
+			expect(child.flags[inherited]).toBeUndefined();
 		}
-		expect(
-			defined(snapshots[1], "a second snapshot").flags.level?.flags?.constructor,
-		).toBeUndefined();
+		const level = defined(snapshots[1]?.flags.level?.flags, "the exclusive group's members");
+		expect(level.constructor).toBeUndefined();
 	});
 
 	it("projects the input JSON Schema of schema-backed args and flags, not the schema", async () => {
@@ -207,7 +215,11 @@ describe("snapshotCommand", () => {
 		expect("parse" in defined(clone.args[0], "a first argument")).toBe(false);
 	});
 
-	it("owns frozen env names and the delimiter without exposing environment values", () => {
+	it("keeps env names and the delimiter without leaking values", ({ onTestFinished }) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		vi.stubEnv("HOME", "private-home-sentinel");
 		const root = createCommandNode("cli");
 		registerFlag(root, "token", { type: "string", env: "HOME", required: true }, "local");
 		const env: [string, string] = ["CLI_TAGS", "TAGS"];
@@ -223,9 +235,7 @@ describe("snapshotCommand", () => {
 		});
 		expect(snapshot.flags.tags).toMatchObject({ env: ["CLI_TAGS", "TAGS"], delimiter: "," });
 		expect(Object.isFrozen(snapshot.flags.tags?.env)).toBe(true);
-		// HOME is set in every test environment; the snapshot must not leak it.
-		expect(process.env.HOME).toBeTruthy();
-		expect(JSON.stringify(snapshot)).not.toContain(JSON.stringify(process.env.HOME));
+		expect(JSON.stringify(snapshot)).not.toContain("private-home-sentinel");
 	});
 
 	it("projects hidden, deprecated, and an exclusive group's members", async () => {
@@ -295,9 +305,9 @@ describe("snapshotCommand", () => {
 		expect(Object.isFrozen(snapshot.meta)).toBe(true);
 		expect(Object.isFrozen(snapshot.args)).toBe(true);
 		expect(Object.isFrozen(snapshot.flags)).toBe(true);
-		expect(Object.isFrozen(snapshot.flags.verbose)).toBe(true);
+		expect(Object.isFrozen(defined(snapshot.flags.verbose, "the verbose flag"))).toBe(true);
 		expect(Object.isFrozen(snapshot.subCommands)).toBe(true);
-		expect(Object.isFrozen(snapshot.subCommands.build)).toBe(true);
+		expect(Object.isFrozen(defined(snapshot.subCommands.build, "the build command"))).toBe(true);
 	});
 });
 
@@ -640,6 +650,7 @@ describe("command metadata sections", () => {
 		await run(app, ["build"]);
 		await run(app, ["build"]);
 
+		expect(seen).toHaveLength(2);
 		for (const root of seen) {
 			expect(root.meta.sections?.map(({ title }) => title)).toEqual(["Root guide", "Root extra"]);
 			expect(root.subCommands.build?.meta.sections).toEqual([{ title: "Build extra", body: "y" }]);

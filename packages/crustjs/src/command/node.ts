@@ -52,7 +52,6 @@ export interface CommandContext {
  * extensions, and the Command Action.
  */
 export interface CommandNode {
-	/** Command metadata (name, description, usage) */
 	meta: CommandMeta;
 	/** Flags defined directly on this command via `.flags()` */
 	localFlags: FlagsDef;

@@ -8,15 +8,13 @@ import { defineFlag } from "../api/flags.ts";
 import { Crust, defineCommand } from "./crust.ts";
 import { run, at } from "./run-invocation.ts";
 
-// Compile-time regression checks; intentionally never invoked.
-// rejects conditional calls that would silently erase rest-parameter inference
 function _typecheckRejectsVariadicMethodsOnConditionalBuilderUnion(condition: boolean) {
 	const text = defineContext("db").setup(() => "text");
 	const other = defineContext("other").setup(() => 1);
 	const c = new Crust("cli");
 
 	// @ts-expect-error -- .provide() rejects failed input inference on a builder union
-	void (condition ? c.provide(text()) : c).provide(text());
+	void (condition ? c.provide(text()) : c).provide(other());
 	// @ts-expect-error -- union of distinct builders is not callable via .flags()
 	void (condition ? c.provide(text()) : c).flags({ verbose: { type: "boolean" } });
 
@@ -65,7 +63,7 @@ function _typecheckRejectsExplicitTypeArgumentsOnStateMethods() {
 	const app = new Crust("cli").flags({ verbose: { type: "boolean" } });
 	const child = defineCommand("child", (command) => command);
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
-	void app.flags<readonly [{ name: "force"; type: "boolean" }]>({ force: { type: "boolean" } });
+	void app.flags<{ force: { type: "boolean" } }>({ force: { type: "boolean" } });
 	// @ts-expect-error -- FIX_EXPLICIT_TYPE_ARGUMENTS
 	void app.args<[{ name: "target"; type: "string" }]>({ name: "target", type: "string" });
 	void app.action<void>(() => {});

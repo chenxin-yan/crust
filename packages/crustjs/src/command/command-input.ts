@@ -178,7 +178,7 @@ function propertySchema(
 			defaultValue = parseJsonText(
 				JSON.stringify(def.default, (_key, entry: unknown) => {
 					// JSON would publish a non-finite number as `null`, misstating the default.
-					if (entry === Infinity || entry === -Infinity || Number.isNaN(entry)) {
+					if (typeof entry === "number" && !Number.isFinite(entry)) {
 						throw new TypeError("Non-finite number");
 					}
 					return entry;
@@ -314,10 +314,6 @@ export function commandInputFields(command: CommandSnapshot): CommandInputFields
 	};
 }
 
-function isString(value: JsonValue): value is string {
-	return typeof value === "string";
-}
-
 /** A group's `{ flag, value }`, with a `url` member's string as a `URL`. */
 function groupInput(
 	members: Readonly<Record<string, FlagSnapshot>>,
@@ -379,7 +375,7 @@ export function parseCommandInput(
 			throw new CrustError("PARSE", `Expected a JSON value for "${name}"`);
 		}
 		const label = isArg ? `<${name}>` : `--${name}`;
-		const toUrl = (item: JsonValue) => (isString(item) ? coerceUrl(item, label) : item);
+		const toUrl = (item: JsonValue) => (typeof item === "string" ? coerceUrl(item, label) : item);
 		const members = isArg ? undefined : command.flags[name]?.flags;
 		(isArg ? args : flags)[name] = urlFields.includes(name)
 			? Array.isArray(given)

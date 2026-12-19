@@ -89,7 +89,6 @@ await execute(new Crust("pipe-cli")
 `,
 			);
 			expect(status).toBe(0);
-			expect(stdout.indexOf("B")).toBe(LINE_LENGTH + 1);
 			expect(stdout).toBe(`${"x".repeat(LINE_LENGTH)}\nB\n`);
 		},
 	);
@@ -128,15 +127,8 @@ writeSync(1, JSON.stringify(touched));
 	);
 
 	it("delivers output larger than the pipe buffer to a piped parent", () => {
-		const {
-			stdout,
-			stderr,
-			status: exitCode,
-		} = spawnSync(executable("bun"), ["--input-type=module", "--eval", LARGE_SOURCE], {
-			encoding: "utf8",
-			timeout: 5000,
-		});
-		expect(exitCode).toBe(0);
+		const { stdout, stderr, status } = run("bun", LARGE_SOURCE);
+		expect(status).toBe(0);
 		expect(stdout).toBe(`${"x".repeat(LINE_LENGTH)}\n`);
 		expect(stderr).toBe(`${"y".repeat(LINE_LENGTH)}\n`);
 	});
@@ -157,8 +149,6 @@ await execute(new Crust("pipe-cli")
 `,
 				);
 				expect(status).toBe(0);
-				expect(stdout.length).toBe(LINE_LENGTH + 1);
-				expect(stderr.length).toBe(LINE_LENGTH + 1);
 				expect(stdout).toBe(`${"x".repeat(LINE_LENGTH)}\n`);
 				expect(stderr).toBe(`${"y".repeat(LINE_LENGTH)}\n`);
 			},

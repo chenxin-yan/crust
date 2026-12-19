@@ -1,14 +1,12 @@
+import type { JsonValue } from "@crustjs/utils/json";
+
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { CommandInputPropertySchema } from "./command-input.ts";
 
-declare const property: CommandInputPropertySchema;
-
-// Compile-time regression checks; intentionally never invoked.
-// a json flag publishes its schema's JSON Schema, so `type` and `enum` hold any JSON Schema value
-function _typecheckPropertySchemaHoldsAnyJsonSchemaType() {
-	if (property.type === "object" || property.type === "null" || property.type === "integer") {
-		return;
-	}
-	const _types: ReadonlyArray<string> | undefined =
-		typeof property.type === "string" ? [property.type] : property.type;
-	const _values: ReadonlyArray<unknown> | undefined = property.enum;
-}
+type TypeName = "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
+type _Type = Expect<
+	Equal<CommandInputPropertySchema["type"], TypeName | ReadonlyArray<TypeName> | undefined>
+>;
+type _Enum = Expect<
+	Equal<CommandInputPropertySchema["enum"], ReadonlyArray<JsonValue> | undefined>
+>;

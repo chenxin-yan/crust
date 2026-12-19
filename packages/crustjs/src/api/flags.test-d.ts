@@ -122,9 +122,7 @@ function _ownedEnvList() {
 }
 
 function _attachments(flags: FlagsDef, args: ArgsDef, aliases: Array<string>, cond: boolean) {
-	new Crust("cli").flags(flags);
 	new Crust("cli").flags(cond ? { a: { type: "boolean" } } : { b: { type: "boolean" } });
-	new Crust("cli").args(...args);
 	new Crust("cli").flags({ a: { type: "boolean", aliases } });
 	new Crust("cli").args({ name: "a", type: "string", parse: (_raw): unknown => 1 });
 	const open = new Crust("cli").flags(flags);
@@ -172,7 +170,6 @@ function _remainingLocalProofs(
 
 function _mixedCheckedNamespaces(
 	aliases: Array<string>,
-	cond: boolean,
 	maybe: { name: "maybe"; type: "string"; variadic?: true },
 ) {
 	const app = new Crust("cli").flags({

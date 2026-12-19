@@ -126,14 +126,13 @@ describe("runCommand", () => {
 			]),
 			[],
 		);
-		expect(outcome.status).toBe("completed");
-		const [thrown, invalid, unknown] = outcome.status === "completed" ? outcome.result : [];
-		expect(thrown).toMatchObject({ status: "failed", error: new Error("broken"), exitCode: 1 });
-		expect(invalid).toMatchObject({ status: "failed", error: { code: "VALIDATION" }, exitCode: 2 });
-		expect(unknown).toMatchObject({
-			status: "failed",
-			error: { code: "COMMAND_NOT_FOUND" },
-			exitCode: 2,
+		expect(outcome).toMatchObject({
+			status: "completed",
+			result: [
+				{ status: "failed", error: new Error("broken"), exitCode: 1 },
+				{ status: "failed", error: { code: "VALIDATION" }, exitCode: 2 },
+				{ status: "failed", error: { code: "COMMAND_NOT_FOUND" }, exitCode: 2 },
+			],
 		});
 	});
 

@@ -1,13 +1,6 @@
 import type { Equal, Expect } from "../tests/helpers.ts";
 import type { InferArgs as PublicInferArgs, InferFlags as PublicInferFlags } from "./index.ts";
-import type {
-	ArgDef,
-	ArgsDef,
-	ExecuteOptions,
-	InferArgValue,
-	InferArgs,
-	InferFlags,
-} from "./types.ts";
+import type { ArgsDef, ExecuteOptions, InferArgs, InferFlags, NoKeys } from "./types.ts";
 
 // The package exports the inference helpers.
 type _publicFlags = Expect<
@@ -120,57 +113,46 @@ type _publicArgs = Expect<
 }
 
 {
-	// Freeze the pre-accumulator algorithm as an equivalence oracle at the public seam.
-	type LegacyDuplicates<
-		A extends ReadonlyArray<ArgDef>,
-		Seen extends string = never,
-	> = A extends readonly [infer H extends ArgDef, ...infer T extends ReadonlyArray<ArgDef>]
-		? (H["name"] & Seen) | LegacyDuplicates<T, Seen | H["name"]>
-		: never;
-	type LegacyDuplicateArgs<A extends ReadonlyArray<ArgDef>> = A extends readonly [
-		infer H extends ArgDef,
-		...infer T extends ReadonlyArray<ArgDef>,
-	]
-		? { [K in H["name"]]: InferArgValue<H> } & LegacyDuplicateArgs<T>
-		: {};
-	type LegacyTuple<A extends ReadonlyArray<ArgDef>> = number extends A["length"]
-		? {}
-		: [LegacyDuplicates<A>] extends [never]
-			? { [D in A[number] as D["name"]]: InferArgValue<D> }
-			: LegacyDuplicateArgs<A>;
-	type LegacyArgs<A> =
-		A extends ReadonlyArray<ArgDef>
-			? { [K in keyof LegacyTuple<A>]: LegacyTuple<A>[K] }
-			: Record<string, never>;
 	type Text = { name: "x"; type: "string"; required: true };
 	type Number = { name: "x"; type: "number"; required: true };
 	type Other = { name: "y"; type: "boolean" };
 	type Open = { name: string; type: "string" };
 	type UnionName = { name: "x" | "y"; type: "number" };
-	type Matrix = [
-		readonly [],
-		readonly [Text],
-		readonly [Text, Other],
-		readonly [Text, Text],
-		readonly [Text, Number],
-		readonly [Text, Other, Number, Other],
-		readonly [Text] | readonly [Other],
-		readonly [Text, Number] | readonly [Other],
-		readonly [Text | Other, Number],
-		readonly [UnionName, Text],
-		readonly [Open, Text],
-		readonly [never],
-		readonly [Text, never, Number],
-		never,
-		ReadonlyArray<ArgDef>,
-		readonly [Text, ...Array<Other>],
-		readonly [Text, Number, ...Array<Other>],
-		readonly [Text, Other?],
-	];
-	type Results = { [K in keyof Matrix]: Equal<InferArgs<Matrix[K]>, LegacyArgs<Matrix[K]>> };
-	type _equivalent = Expect<Equal<Results[number], true>>;
-	// Explicit incompatible duplicates stay impossible rather than becoming a scalar union.
-	type _duplicate = Expect<Equal<InferArgs<readonly [Text, Number]>, { x: never }>>;
+	type X = { x: string };
+	type Y = { y: boolean | undefined };
+	type Conflict = { x: never };
+
+	type HasNoKeys<A extends ArgsDef> = Equal<InferArgs<A>, NoKeys>;
+	type _empty = Expect<HasNoKeys<readonly []>>;
+	type _single = Expect<Equal<InferArgs<readonly [Text]>, X>>;
+	type _pair = Expect<
+		Equal<InferArgs<readonly [Text, Other]>, { x: string; y: boolean | undefined }>
+	>;
+	type _same = Expect<Equal<InferArgs<readonly [Text, Text]>, X>>;
+	// Incompatible duplicates stay impossible rather than becoming a scalar union.
+	type _duplicate = Expect<Equal<InferArgs<readonly [Text, Number]>, Conflict>>;
+	type _repeated = Expect<
+		Equal<InferArgs<readonly [Text, Other, Number, Other]>, { x: never; y: boolean | undefined }>
+	>;
+	type _union = Expect<Equal<InferArgs<readonly [Text] | readonly [Other]>, X | Y>>;
+	type _unionWithConflict = Expect<
+		Equal<InferArgs<readonly [Text, Number] | readonly [Other]>, Conflict | Y>
+	>;
+	type _unionElement = Expect<
+		Equal<InferArgs<readonly [Text | Other, Number]>, { x: never; y: string | boolean | undefined }>
+	>;
+	type _unionName = Expect<
+		Equal<InferArgs<readonly [UnionName, Text]>, { x: never; y: number | undefined }>
+	>;
+	type _open = Expect<
+		Equal<InferArgs<readonly [Open, Text]>, { [name: string]: string | undefined; x: string }>
+	>;
+	type _neverElement = Expect<HasNoKeys<readonly [never]>>;
+	type _neverBetween = Expect<Equal<InferArgs<readonly [Text, never, Number]>, Conflict>>;
+	type _never = Expect<Equal<InferArgs<never>, never>>;
+	type _rest = Expect<HasNoKeys<readonly [Text, ...Array<Other>]>>;
+	type _restWithConflict = Expect<HasNoKeys<readonly [Text, Number, ...Array<Other>]>>;
+	type _optionalTail = Expect<Equal<InferArgs<readonly [Text, Other?]>, Record<string, never>>>;
 }
 
 {
