@@ -250,21 +250,25 @@ await execute(app);
 
 			const env = {
 				...process.env,
+				// Bun skips .env.local under the test runner's NODE_ENV=test.
+				NODE_ENV: "production",
 				PUBLIC_PARENT: "exported",
 				PUBLIC_IMPLICIT: undefined,
 				PUBLIC_MESSAGE: undefined,
 			};
-			const built = await runBoundedProcess(
-				process.execPath,
-				[
-					join(import.meta.dirname, "../.crust/root/bin/crust.js"),
-					"build",
-					"--no-typecheck",
-					"--env-file",
-					".env.build",
-				],
-				{ cwd: tmpDir, env, timeout: 15_000 },
-			);
+			const compile = () =>
+				runBoundedProcess(
+					process.execPath,
+					[
+						join(import.meta.dirname, "../.crust/root/bin/crust.js"),
+						"build",
+						"--no-typecheck",
+						"--env-file",
+						".env.build",
+					],
+					{ cwd: tmpDir, env, timeout: 15_000 },
+				);
+			const built = await compile();
 			expect(built.exitCode, built.stderr).toBe(0);
 			// Don't let runtime dotenv loading hide what was embedded.
 			rmSync(dotenv);
@@ -283,6 +287,35 @@ await execute(app);
 				publicValue: "hello-from-build",
 				parent: "exported",
 				implicit: null,
+				secretValue: null,
+			});
+
+			// The Node code-cache build uses Bun.build, not the CLI bundler.
+			const local = join(tmpDir, ".env.local");
+			writeFileSync(local, "PUBLIC_IMPLICIT=local-only\n");
+			onTestFinished(() => rmSync(local, { force: true }));
+			writePackageJson(tmpDir, {
+				...basePackageJson,
+				crust: { runtime: "node", artifact: "package" },
+				bin: { "env-cli": "src/env-cli.ts" },
+			});
+			const cached = await compile();
+			expect(cached.exitCode, cached.stderr).toBe(0);
+			expect(cached.stdout).toContain("code cache on");
+			const node = await runBoundedProcess(
+				process.execPath,
+				[join(tmpDir, ".crust/root/bin/env-cli.js")],
+				{
+					cwd: tmpDir,
+					env: { PUBLIC_IMPLICIT: "runtime" },
+					timeout: 4000,
+				},
+			);
+			expect(node.exitCode, node.stderr).toBe(0);
+			expect(JSON.parse(node.stdout)).toEqual({
+				publicValue: "hello-from-build",
+				parent: "exported",
+				implicit: "runtime",
 				secretValue: null,
 			});
 		},
