@@ -48,12 +48,10 @@
 		"crust": "src/cli.ts"
 	},
 	"scripts": {
-		"build": "vp run build:task",
-		"stage": "vp run stage:task",
+		"build": "vp run dist",
 		"release": "node src/cli.ts publish",
 		"dev": "node src/cli.ts",
 		"start": "node .crust/root/bin/crust.js",
-		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"
 	},
 	"dependencies": {

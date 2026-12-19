@@ -2,10 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
-import { ensureDist } from "./helpers.ts";
 
 // Only source entries should respond to the snapshot protocol.
 
@@ -51,8 +50,6 @@ const EXTENSION_TEXTS = [
 	"A command path starts with the root command",
 	"Unknown section target",
 ];
-
-beforeAll(ensureDist);
 
 function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 	const result = spawnSync("bun", [bundlePath], {

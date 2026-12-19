@@ -4,7 +4,6 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"
 	},
 	"devDependencies": {

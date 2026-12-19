@@ -36,9 +36,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "vp run build:task",
+		"build": "vp run dist",
 		"dev": "vp pack --watch",
-		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"
 	},
 	"dependencies": {

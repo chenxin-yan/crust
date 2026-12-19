@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 // Install tarballs outside the workspace so symlinks cannot mask missing peers.
 
 const repoRoot = resolve(import.meta.dirname, "../../../..");
-const frameworkPkg = resolve(import.meta.dirname, "../..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const CONSUMER = `import { Crust } from "crustjs";
@@ -141,16 +140,6 @@ function run(file: string, args: Array<string>, cwd: string) {
 }
 
 beforeAll(() => {
-	// Mirrors core's declaration-emission fallback: never rebuild an existing dist
-	// (sibling tests import it in parallel); build only on a fresh checkout.
-	if (!existsSync(join(frameworkPkg, "dist/index.d.ts"))) {
-		const build = spawnSync("bun", ["run", "build"], { cwd: frameworkPkg, timeout: 120_000 });
-		if (build.status !== 0) {
-			throw new Error(
-				`testing build failed:\n${build.stdout.toString()}\n${build.stderr.toString()}`,
-			);
-		}
-	}
 	workRoot = mkdtempSync(join(tmpdir(), "crust-testing-packed-"));
 	mkdirSync(join(workRoot, "packs"));
 	for (const name of framework) {

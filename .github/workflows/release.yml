@@ -126,10 +126,8 @@ jobs:
       # Build and lifecycle hooks run without publishing credentials or restored caches.
       - name: Build and pack packages
         run: |
-          pnpm exec vp run --no-cache --fail-if-no-match --filter './packages/*' build:task
-          # crust and create-crust publish their staged .crust/; build:task above built what staging reads.
-          pnpm exec vp run --no-cache --ignore-depends-on --fail-if-no-match --filter './packages/*' stage:task
-          pnpm run packages:pack "$RUNNER_TEMP/release-pack"
+          pnpm exec vp run --no-cache build
+          bun scripts/publish-packages.mjs --pack-dir "$RUNNER_TEMP/release-pack"
 
       - name: Upload release tarballs
         id: tarballs
@@ -203,7 +201,7 @@ jobs:
         id: tags
         uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          script: pnpm run changeset git-tag
+          script: pnpm exec changeset git-tag
 
   # What this release changes since the last one, as a comment on the release pull request.
   release-pr-report:
@@ -243,7 +241,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build docs
-        run: pnpm run build:docs
+        run: pnpm -C apps/docs build
 
       - name: Deploy docs to Cloudflare Workers
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

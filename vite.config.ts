@@ -250,7 +250,8 @@ export default defineConfig({
 	},
 	run: {
 		tasks: {
-			"check:task": {
+			static: {
+				dependsOn: ["build:pkgs"],
 				command: "vp check",
 				cache: { input: runtimeInput, output: [] },
 			},

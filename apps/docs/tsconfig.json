@@ -1,5 +1,6 @@
 {
   "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["dist"],
   "compilerOptions": {
     "strict": true,
     "esModuleInterop": true,

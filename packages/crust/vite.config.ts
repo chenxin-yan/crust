@@ -1,16 +1,9 @@
 import { defineConfig } from "vite-plus";
 
-import {
-	libraryTasks,
-	pack,
-	runtimeInput,
-	testEnv,
-	testTags,
-	upstreamBuild,
-} from "../../vite.shared.ts";
+import { libraryTasks, pack, runtimeInput, testEnv, testTags } from "../../vite.shared.ts";
 
 // The programmatic `build()` library. The `crust` executable itself is staged
-// by `crust build` (`stage:task` below), which ships this `dist/` via
+// by `crust build` (`stage` below), which ships this `dist/` via
 // `crust.include` and carries `exports` into the generated root package.
 export default defineConfig({
 	test: { tags: testTags, env: testEnv },
@@ -45,11 +38,10 @@ export default defineConfig({
 	run: {
 		tasks: {
 			...libraryTasks,
-			"stage:task": {
+			stage: {
 				command: "node src/cli.ts build",
-				dependsOn: ["build:task", upstreamBuild],
+				dependsOn: ["dist"],
 				cache: {
-					env: ["CI"],
 					input: [...runtimeInput, "dist/**", "!.crust/**"],
 					output: [".crust/**"],
 				},
@@ -57,7 +49,7 @@ export default defineConfig({
 			// The integration tests exercise the staged CLI and its library exports.
 			"test:task": {
 				...libraryTasks["test:task"],
-				dependsOn: ["stage:task", upstreamBuild],
+				dependsOn: ["stage"],
 			},
 		},
 	},

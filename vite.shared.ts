@@ -2,13 +2,8 @@ import { spawnSync } from "node:child_process";
 
 import type { UserConfig } from "vite-plus";
 
-// Settings every workspace package's vite.config.ts spreads. These tasks own
-// the actual build, test and type-check commands; a package whose command
-// differs overrides the task in its own vite.config.ts. Task names carry
-// a `:task` suffix because a name cannot be both a package.json script and a
-// vite.config.ts task; the `build`, `test` and `check:types` scripts are
-// aliases that run `vp run <name>:task`, so they also get each task's
-// dependencies and cache settings.
+// Vite Task and package.json share a namespace. Use the :task suffix only
+// where a package script has the same name, e.g. test → test:task.
 
 type RunTasks = NonNullable<NonNullable<UserConfig["run"]>["tasks"]>;
 
@@ -27,7 +22,7 @@ export const pack = {
 
 /** Builds each workspace package this package depends on first. */
 export const upstreamBuild = {
-	task: "build:task",
+	task: "dist",
 	from: ["dependencies", "devDependencies"],
 } satisfies { task: string; from: Array<"dependencies" | "devDependencies"> };
 
@@ -39,7 +34,7 @@ export const runtimeInput = [
 
 /** Type check and test after the workspace packages they import are built. */
 export const toolingTasks = {
-	"check:types:task": {
+	typecheck: {
 		command: "tsc --noEmit",
 		dependsOn: [upstreamBuild],
 		cache: {
@@ -56,11 +51,12 @@ export const toolingTasks = {
 
 /**
  * Library packages build `dist`; their tests also need their own build. A Crust-built CLI
- * (`packages/crust`, `packages/create-crust`) stages `.crust` in a `stage:task` of its own.
+ * runs `stage` to produce `.crust/`. The root build runs all `dist` tasks first,
+ * so it can skip those prerequisites when it runs `stage`.
  */
 export const libraryTasks = {
 	...toolingTasks,
-	"build:task": {
+	dist: {
 		command: "vp pack",
 		dependsOn: [upstreamBuild],
 		cache: {
@@ -71,7 +67,7 @@ export const libraryTasks = {
 	},
 	"test:task": {
 		...toolingTasks["test:task"],
-		dependsOn: ["build:task", upstreamBuild],
+		dependsOn: ["dist"],
 	},
 } satisfies RunTasks;
 

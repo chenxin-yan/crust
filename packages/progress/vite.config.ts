@@ -8,8 +8,8 @@ export default defineConfig({
 	run: {
 		tasks: {
 			...libraryTasks,
-			"check:types:task": {
-				...libraryTasks["check:types:task"],
+			typecheck: {
+				...libraryTasks.typecheck,
 				command: "tsc --noEmit && tsc --noEmit -p tests/fixtures/tsconfig.json",
 			},
 		},
