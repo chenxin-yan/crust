@@ -119,10 +119,7 @@ async function packLocalDependencyPackages(): Promise<Record<string, string>> {
 			"--dir",
 			packageDir,
 		];
-		// Pack in the workspace's development environment. Only consumers use the Node floor.
-		const pack = await run(packCommand, repoRoot, {
-			PATH: defined(process.env.PATH, "the workspace PATH"),
-		});
+		const pack = await run(packCommand, repoRoot);
 		assertSuccess(`pack ${pkg.name}`, packCommand, repoRoot, pack);
 
 		const tarballs = readdirSync(localPackageDir).filter(
