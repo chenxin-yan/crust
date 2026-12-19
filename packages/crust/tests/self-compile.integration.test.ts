@@ -79,9 +79,10 @@ await execute(new Crust("hello").action(({ stdout }) => stdout("hello from the f
 				"--no-typecheck",
 				"--target",
 				target,
-				...(aot ? ["--aot", "--trim"] : []),
+				...(aot ? ["--aot"] : ["--no-trim"]),
 			]);
 			expect(selfBuild).toContain(aot ? "AOT" : "bytecode");
+			expect(selfBuild.includes(" · trim")).toBe(aot);
 			const cli = join(
 				cwd,
 				".crust",

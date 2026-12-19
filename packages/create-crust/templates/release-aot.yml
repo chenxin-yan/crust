@@ -40,9 +40,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-      - run: bun run build --aot --trim --target "$TARGET"
-        env:
-          TARGET: ${{ matrix.target }}
+      - run: bun run build --aot
       - run: bun run start --help
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

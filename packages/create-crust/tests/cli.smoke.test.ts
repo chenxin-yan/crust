@@ -23,7 +23,6 @@ import { isJsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { BUN_TARGETS, hostTarget, NODE_TARGETS } from "../../crust/src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
 import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
 import { defined, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
@@ -99,20 +98,6 @@ function assertSuccess(
 	if (result.exitCode !== 0) {
 		throw new Error(formatFailure(label, command, cwd, result));
 	}
-}
-
-function crustBuildArgv(projectDir: string, runtime: Runtime, artifact: Artifact): Array<string> {
-	const crustCli = join(projectDir, "node_modules", "@crustjs/cli", "bin", "crust.js");
-	if (artifact === "package") {
-		return ["node", crustCli, "build"];
-	}
-	// The scaffold lists every target; this machine's alone avoids cross-compile
-	// downloads (flaky on Windows CI for Linux Bun artifacts).
-	const target = runtime === "bun" ? hostTarget(BUN_TARGETS) : hostTarget(NODE_TARGETS);
-	if (!target) {
-		throw new Error(`No ${runtime} target matches this machine.`);
-	}
-	return ["node", crustCli, "build", "--target", target];
 }
 
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
@@ -307,7 +292,7 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	const test = await run(testCommand, sampleDir);
 	assertSuccess("generated project test", testCommand, sampleDir, test);
 
-	const buildCommand = crustBuildArgv(sampleDir, runtime, artifact);
+	const buildCommand = npmArgv(["run", "build"]);
 
 	// GitHub-hosted Windows: project is often on D: while default TEMP/cache are on C:;
 	// Bun compile can fail extracting toolchains across volumes (oven-sh/bun#28327).
@@ -334,7 +319,7 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	expect(manifest).toMatchObject({ runtime, artifact });
 	expect(jsonObject(manifest, "root").bins).toEqual(commands);
 	if (artifact === "binary") {
-		// One `--target` stages exactly one platform package, holding every command's binary.
+		// The generated build must stage only the host even with a full release target list.
 		expect(manifest.packages).toHaveLength(1);
 		expect(Object.keys(jsonObject(manifest, "packages", 0, "bins"))).toEqual(commands);
 		for (const command of commands) {

@@ -24,7 +24,7 @@ export const buildCommand = defineCommand(
 					type: "string",
 					multiple: true,
 					description:
-						"Canonical compiler target(s) for binaries; repeatable. Omit to stage package.json crust.targets, or this machine's target",
+						"Binary targets (repeatable), or --target host alone for this machine. Overrides package.json crust.targets",
 					short: "t",
 				},
 				"env-file": {
@@ -77,7 +77,7 @@ export const buildCommand = defineCommand(
 					type: "boolean",
 					negatable: true,
 					description:
-						"Remove Bun CLI tools and, with --aot, unused APIs from Bun binaries (experimental, Bun 1.5+)",
+						"Remove Bun CLI tools and, with --aot, unused APIs (experimental; on by default for Bun 1.5+ binaries; --no-trim to skip)",
 				},
 				bytecode: {
 					type: "boolean",

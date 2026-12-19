@@ -72,7 +72,7 @@ const quickStartTsconfigs = Array.from(
 );
 
 // Checks what the scaffolder interpolates, not the template's static content.
-const expectManifest = (text: string, runtime: string, artifact: string) => {
+const expectManifest = (text: string, runtime: string, artifact: string, aot = false) => {
 	const name = "my-cli";
 	const pkg = jsonObject(parseJsonText(text));
 	expect(text).toBe(`${JSON.stringify(pkg, null, "\t")}\n`);
@@ -84,8 +84,8 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 		bin: { [name]: "src/cli.ts" },
 		scripts: {
 			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
-			build: "crust build",
-			release: "crust build && crust publish",
+			build: artifact === "binary" ? "crust build --target host" : "crust build",
+			release: "crust publish",
 			// A binary's Node launcher runs the binary built for this machine.
 			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
 			test: { bun: "bun test", node: 'node --test "src/**/*.test.ts"' }[runtime],
@@ -96,6 +96,9 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 		},
 		engines: { [runtime]: jsonString(frameworkPackage, "engines", runtime) },
 	});
+	expect(jsonObject(pkg, "scripts")["build:release"]).toBe(
+		artifact === "package" ? undefined : aot ? "crust build --target host" : "crust build",
+	);
 	expect(pkg.dependencies).toEqual({ crustjs: `^${frameworkPackage.version}` });
 	// Only a Node binary needs the backend Crust builds it with, at the versions Crust pins.
 	const { tsdown, "@tsdown/exe": tsdownExe } = crustPackage.devDependencies;
@@ -108,6 +111,9 @@ const expectManifest = (text: string, runtime: string, artifact: string) => {
 	const crust: JsonObject = { runtime, artifact };
 	if (artifact === "binary") {
 		crust.targets = [...targets];
+	}
+	if (aot) {
+		crust.aot = true;
 	}
 	expect(pkg.crust).toEqual(crust);
 };
@@ -306,6 +312,68 @@ describe("create-crust CLI", () => {
 			},
 		);
 	}
+
+	it.each(["--aot", "--no-aot"])("scaffolds Bun binaries with %s", async (flag) => {
+		const dir = join(makeTempRoot("create-crust-mode"), "my-cli");
+		const result = await runCreateCrust([
+			dir,
+			"--runtime",
+			"bun",
+			flag,
+			"--no-install",
+			"--no-git",
+		]);
+		expect(result.exitCode, result.stderr).toBe(0);
+		expectManifest(
+			readFileSync(join(dir, "package.json"), "utf8"),
+			"bun",
+			"binary",
+			flag === "--aot",
+		);
+	});
+
+	it.each([
+		["node", "binary"],
+		["node", "package"],
+		["bun", "package"],
+	])("rejects --aot before writing a %s %s", async (runtime, artifact) => {
+		const dir = join(makeTempRoot("create-crust-mode"), "my-cli");
+		const result = await runCreateCrust([
+			dir,
+			"--runtime",
+			runtime,
+			"--artifact",
+			artifact,
+			"--aot",
+			"--no-install",
+			"--no-git",
+		]);
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("--aot requires");
+		expect(existsSync(dir)).toBe(false);
+	});
+
+	it("offers Bytecode and experimental AOT for Bun binaries", async () => {
+		const dir = join(makeTempRoot("create-crust-mode"), "my-cli");
+		const { argv } = process;
+		process.argv = [argv[0] ?? "", join(packageRoot, "src", "cli.ts")];
+		try {
+			const terminal = runInteractive(app, [dir, "--no-install", "--no-git"]);
+			await terminal.waitFor(/Runtime/);
+			expect(terminal.screen()).not.toContain("recommended");
+			terminal.keys("enter");
+			await terminal.waitFor(/Build output/);
+			terminal.keys("enter");
+			await terminal.waitFor(/Compilation mode/);
+			expect(terminal.screen()).toContain("Bytecode");
+			expect(terminal.screen()).toContain("AOT (experimental)");
+			terminal.keys("down", "enter");
+			expect((await terminal.done).exitCode).toBe(0);
+		} finally {
+			process.argv = argv;
+		}
+		expectManifest(readFileSync(join(dir, "package.json"), "utf8"), "bun", "binary", true);
+	});
 
 	it("rejects an unknown --runtime before writing anything", async () => {
 		const projectDir = join(makeTempRoot("create-crust-unknown-runtime"), "my-cli");

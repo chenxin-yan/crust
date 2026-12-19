@@ -435,7 +435,7 @@ function validatePackageNameLength(packageName: string): void {
 	}
 }
 
-/** `crust.external` ranges, already validated by `planBuild`; re-asserted for their type. */
+/** `crust.external` ranges, already validated by `planRelease`; re-asserted for their type. */
 function externalDependencies(
 	pkgJson: IdentifiedPackageJson,
 	external: ReadonlyArray<string>,

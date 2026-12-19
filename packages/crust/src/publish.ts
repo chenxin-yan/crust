@@ -205,7 +205,7 @@ export function assertStageMatchesProject(projectDir: string, manifest: PublishM
 	if (manifest.runtime === "node") {
 		assertStagedTargets(NODE_TARGETS, configured, staged);
 	} else {
-		assertStagedTargets(BUN_TARGETS, configured, staged);
+		assertStagedTargets(BUN_TARGETS, configured, staged, config.aot);
 	}
 }
 
@@ -214,19 +214,22 @@ function assertStagedTargets<T extends string>(
 	table: TargetTable<T>,
 	configured: ReadonlyArray<string> | undefined,
 	staged: ReadonlySet<string>,
+	aot = false,
 ): void {
+	const rebuild = aot
+		? "Run `crust build --target host` on each target host, then assemble the stages with `crust combine <stages...>`."
+		: "Run `crust build` to stage exactly the targets in crust.targets.";
 	if (!configured) {
 		throw new Error(
 			`A binary release ships the targets in package.json crust.targets, which is missing.\n` +
-				`  List your release targets in package.json crust.targets and run \`crust build\`. Valid ${table.runtime} targets: ${table.targets.join(", ")}`,
+				`  List your release targets in package.json crust.targets. Valid ${table.runtime} targets: ${table.targets.join(", ")}\n  ${rebuild}`,
 		);
 	}
 	const listed = resolveTargets(table, configured);
 	const missing = listed.filter((target) => !staged.has(table.info[target].alias));
 	if (missing.length > 0) {
 		throw new Error(
-			`Stage is incomplete: .crust/ holds ${[...staged].join(", ")}, but package.json crust.targets also lists ${missing.join(", ")}.\n` +
-				`  Run \`crust build\`, which stages every target in crust.targets.`,
+			`Stage is incomplete: .crust/ holds ${[...staged].join(", ")}, but package.json crust.targets also lists ${missing.join(", ")}.\n  ${rebuild}`,
 		);
 	}
 	// Staged with --target, or before the target left crust.targets.
@@ -234,8 +237,7 @@ function assertStagedTargets<T extends string>(
 	const unlisted = [...staged].filter((alias) => !aliases.has(alias));
 	if (unlisted.length > 0) {
 		throw new Error(
-			`Stage is stale: .crust/ holds ${unlisted.join(", ")}, which package.json crust.targets does not list.\n` +
-				`  Run \`crust build\`, which stages exactly the targets in crust.targets.`,
+			`Stage is stale: .crust/ holds ${unlisted.join(", ")}, which package.json crust.targets does not list.\n  ${rebuild}`,
 		);
 	}
 }

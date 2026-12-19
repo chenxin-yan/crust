@@ -104,12 +104,11 @@
 					"default": false
 				},
 				"trim": {
-					"description": "Remove Bun CLI tools and, with AOT, unused APIs. Experimental, Bun 1.5+ binaries only.",
+					"description": "Remove Bun CLI tools and, with AOT, unused APIs. Experimental. Defaults to true for Bun 1.5+ binaries only. Set false to opt out.",
 					"type": [
 						"boolean",
 						"object"
 					],
-					"default": false,
 					"additionalProperties": false,
 					"properties": {
 						"allow": {
