@@ -229,6 +229,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Fumadocs reads each page’s last modification date from Git for the sitemap.
+          fetch-depth: 0
 
       - name: Setup runtimes
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0

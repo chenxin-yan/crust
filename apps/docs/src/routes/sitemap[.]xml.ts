@@ -22,8 +22,6 @@ export const Route = createFileRoute("/sitemap.xml")({
 					...i18n.languages.map(
 						(lang) => `  <url>
     <loc>${escapeXml(absoluteUrl(localizedPath("/", lang)))}</loc>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
   </url>`,
 					),
 					// All docs pages
@@ -34,8 +32,6 @@ export const Route = createFileRoute("/sitemap.xml")({
 							: "";
 						return `  <url>
     <loc>${escapeXml(absoluteUrl(page.url))}</loc>${lastmod}
-    <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
   </url>`;
 					}),
 				];

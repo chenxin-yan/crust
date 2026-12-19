@@ -43,7 +43,7 @@ Local checks use the checked-in translations. A new English message key can caus
 
 ## Validation
 
-The docs build checks internal documentation links and heading fragments against the prerendered HTML with `bun check-links.mjs`.
+The docs build checks links and heading fragments with `bun check-links.mjs` and page titles, canonical URLs, language alternates and social previews with `bun check-metadata.mjs`. Both read the prerendered HTML. The release checkout needs full Git history for per-page sitemap dates.
 
 Run the existing docs gates from the repository root (also run by CI for docs and package changes):
 

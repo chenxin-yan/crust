@@ -23,6 +23,6 @@
       "mode": "generate"
     },
     "experimentalHideDefaultLocale": true,
-    "excludeStaticUrls": ["/llms.txt", "/llms-full.txt"]
+    "excludeStaticUrls": ["/llms.txt*", "/llms-full.txt*"]
   }
 }

@@ -69,7 +69,7 @@ vi.mock("../src/lib/collections", () => ({
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
-const { docsLlms, source } = await import("../src/lib/source");
+const { docsLlms, serveDocsText, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
 it("checks rendered pages and fragments with or without a trailing slash", async () => {
@@ -138,15 +138,23 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 });
 
 it("links only the individual Markdown routes from /llms.txt", async () => {
-	const index = await docsLlms.serve("/llms.txt");
-	assert.isDefined(index);
+	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# ${uiMessages.es.docs}\n`);
+	expect(text).toContain(`# CrustJS ${uiMessages.es.docs}\n`);
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
-	const pages = source.getPages().map((page) => `${page.url}.md`);
+	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();
 	pages.sort();
 	expect(links).toEqual(pages);
+});
+
+it.each(["/llms.txt", "/llms-full.txt"])("limits %s to the requested language", async (file) => {
+	const get = (lang: string) => serveDocsText(new Request(absoluteUrl(`${file}?lang=${lang}`)));
+	const text = await (await get("ja")).text();
+	expect(text).toContain(absoluteUrl("/ja/docs/quick-start"));
+	expect(text).not.toContain(absoluteUrl("/docs/quick-start"));
+	expect((await get("unknown")).status).toBe(400);
+	expect((await get("")).status).toBe(400);
 });
 
 it("serves each page's Markdown at the `${url}.md` the page actions link", async () => {

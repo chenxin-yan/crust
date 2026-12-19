@@ -13,7 +13,7 @@ export const siteConfig = {
 	siteUrl: "https://crustjs.com",
 	titleTemplate: () => homeMessages.en.title,
 	defaultDescription: "A TypeScript CLI framework with composable modules for humans and agents.",
-	twitterCard: "summary" as const,
+	twitterCard: "summary_large_image" as const,
 	githubUrl: "https://github.com/chenxin-yan/crust",
 	npmUrl: "https://www.npmjs.com/package/crustjs",
 	discordUrl: "https://discord.gg/sQF8hdN6Ht",
@@ -38,6 +38,7 @@ export function buildPageMeta({
 	const resolvedTitle = title ? `${title} | ${home.siteName}` : home.title;
 	const resolvedDescription = description ?? home.description;
 	const resolvedCanonical = canonical ? absoluteUrl(canonical) : undefined;
+	const image = absoluteUrl("/social.png");
 	const meta: HeadMeta = [
 		{ title: resolvedTitle },
 		{ name: "description", content: resolvedDescription },
@@ -46,10 +47,16 @@ export function buildPageMeta({
 		{ property: "og:site_name", content: home.siteName },
 		{ property: "og:title", content: resolvedTitle },
 		{ property: "og:description", content: resolvedDescription },
+		{ property: "og:image", content: image },
+		{ property: "og:image:width", content: "1200" },
+		{ property: "og:image:height", content: "630" },
+		{ property: "og:image:alt", content: home.siteName },
 		// Twitter
 		{ name: "twitter:card", content: siteConfig.twitterCard },
 		{ name: "twitter:title", content: resolvedTitle },
 		{ name: "twitter:description", content: resolvedDescription },
+		{ name: "twitter:image", content: image },
+		{ name: "twitter:image:alt", content: home.siteName },
 	];
 
 	const links: Array<{ rel: string; href: string; hrefLang?: string }> = [];
@@ -78,7 +85,7 @@ export function buildSiteJsonLd(): Array<HeadScript> {
 				"@type": "Organization",
 				name: siteConfig.name,
 				url: siteConfig.siteUrl,
-				logo: absoluteUrl("/favicon-96x96.png"),
+				logo: absoluteUrl("/web-app-manifest-512x512.png"),
 				sameAs: [siteConfig.githubUrl, siteConfig.npmUrl, siteConfig.discordUrl],
 			}),
 		},
