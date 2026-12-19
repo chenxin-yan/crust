@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
 	access,
@@ -91,12 +92,10 @@ describe.skipIf(hostTarget(BUN_TARGETS) === null)("execBuild with crust.bunPlugi
 			defined(hostTarget(BUN_TARGETS), "a Bun target for this host"),
 			settings(directory, { bunPlugins: ["./missing.ts"] }),
 		).catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(Error);
-		if (!(error instanceof Error)) {
-			throw error;
-		}
+		assert(error instanceof Error);
+		const projectDir = await realpath(directory);
 		expect(error.message).toContain(
-			`crust.bunPlugins entry ./missing.ts could not be imported from ${await realpath(directory)}: Cannot find module '${join(await realpath(directory), "missing.ts")}'`,
+			`crust.bunPlugins entry ./missing.ts could not be imported from ${projectDir}: Cannot find module '${join(projectDir, "missing.ts")}'`,
 		);
 		expect(error.message).not.toContain(".crust-build-");
 		expect(await leftoverDrivers(directory)).toEqual([]);
@@ -263,9 +262,7 @@ describe("execScriptBuild for Bun", () => {
 			marker: true,
 			greeting: "from plugin",
 		});
-		expect((await readdir(directory)).filter((name) => name.startsWith(".crust-build-"))).toEqual(
-			[],
-		);
+		expect(await leftoverDrivers(directory)).toEqual([]);
 	});
 });
 

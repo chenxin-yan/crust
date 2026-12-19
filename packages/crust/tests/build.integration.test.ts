@@ -17,6 +17,8 @@ import type { BunTarget } from "../src/targets.ts";
 import { reapBoundedProcesses, runBoundedProcess } from "./bounded-process.ts";
 import { defined, hostTarget, readJsonObject, requireHostTarget, requireTool } from "./helpers.ts";
 
+const corePath = fileURLToPath(import.meta.resolve("crustjs"));
+
 /** Staged platform binary for a Bun target: `.crust/<alias>/bin/<command>-<target>`. */
 function stagedBunBinary(projectDir: string, command: string, target: BunTarget): string {
 	const info = BUN_TARGETS.info[target];
@@ -36,9 +38,21 @@ function writePackageJson(projectDir: string, pkg: JsonValue): void {
 // Runs after each describe's own afterEach and before its afterAll fixture removal.
 afterEach(reapBoundedProcesses);
 
+/** An entry for the command `name`, whose build hook writes a skill and a man page of that name. */
+const hookEntry = (name: string) =>
+	`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};
+const hook = defineExtension("hook").build(() => [
+  { path: "skills/${name}/SKILL.md", content: "${name}" },
+  { path: "man/${name}.1", content: "${name}" },
+]);
+await execute(new Crust("${name}").extend(hook).action(({ stdout }) => {
+  if (typeof __CRUST_ENTRY__ !== "undefined") throw Error("Unexpected package entry in a standalone binary");
+  stdout("running ${name}");
+}));
+`;
+
 describe("crust build integration — staged targets", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-integration-"));
-	const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 	const basePackageJson = {
 		name: "test-build-cli",
 		version: "0.1.0",
@@ -46,10 +60,8 @@ describe("crust build integration — staged targets", () => {
 	};
 
 	beforeAll(() => {
-		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
 
-		// Create a trivial CLI entry file
 		writeFileSync(
 			join(tmpDir, "src", "cli.ts"),
 			`#!/usr/bin/env bun
@@ -90,19 +102,6 @@ console.log("hello from crust build test");
 		expect(stdout).toContain("✓ Compile");
 		expect(stdout).toContain("Staged");
 	});
-
-	/** An entry for the command `name`, whose build hook writes a skill and a man page of that name. */
-	const hookEntry = (name: string) =>
-		`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};
-const hook = defineExtension("hook").build(() => [
-  { path: "skills/${name}/SKILL.md", content: "${name}" },
-  { path: "man/${name}.1", content: "${name}" },
-]);
-await execute(new Crust("${name}").extend(hook).action(({ stdout }) => {
-  if (typeof __CRUST_ENTRY__ !== "undefined") throw Error("Unexpected package entry in a standalone binary");
-  stdout("running ${name}");
-}));
-`;
 
 	it.skipIf(hostTarget() === null || which("node") === null)(
 		"builds two bin entries into their own launchers and binaries with merged artifacts",
@@ -274,8 +273,6 @@ await execute(app);
 			rmSync(dotenv);
 
 			const outPath = stagedBunBinary(tmpDir, "env-cli", host);
-			expect(existsSync(outPath)).toBe(true);
-
 			const { exitCode, stdout } = await runBoundedProcess(outPath, [], {
 				cwd: tmpDir,
 				env: {},
@@ -419,7 +416,6 @@ await execute(new Crust("dir-cli").action(() => console.log(import.meta.dirname)
 
 describe.skipIf(hostTarget() === null)("crust build integration — crust.bunPlugins", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-plugin-"));
-	const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 	const packageJson = {
 		name: "marker-cli",
 		version: "0.1.0",
@@ -470,16 +466,13 @@ await execute(new Crust("marker-cli").action(() => console.log(JSON.stringify({
 	});
 
 	it("compiles through the plugin with the same env-file and PUBLIC_ semantics", async () => {
-		writePackageJson(tmpDir, packageJson);
 		const { exitCode, stderr, stdout } = await captureExecute(new Crust("test").add(buildCommand), [
 			"build",
 			"--no-typecheck",
 			"--env-file",
 			".env.build",
 		]);
-		if (exitCode !== 0) {
-			throw new Error(stderr);
-		}
+		expect(exitCode, stderr).toBe(0);
 		expect(stdout).toContain("Staged");
 		expect(existsSync(join(tmpDir, ".env.build"))).toBe(true);
 		expect(readdirSync(tmpDir).filter((name) => name.startsWith(".crust-build-"))).toEqual([]);
@@ -506,7 +499,6 @@ describe.skipIf(hostTarget() === null)(
 	() => {
 		const tmpDir = mkdtempSync(join(tmpdir(), "crust-build-autoload-"));
 		const crustPackageDir = resolve(import.meta.dirname, "..");
-		const corePath = fileURLToPath(import.meta.resolve("crustjs"));
 		// A cwd whose bunfig preload cannot resolve: Bun standalones that autoload
 		// bunfig.toml die here with `preload not found` before any user code runs.
 		const preloadCwd = join(tmpDir, "unresolvable-preload");
@@ -542,9 +534,7 @@ describe.skipIf(hostTarget() === null)(
 				"--no-typecheck",
 			]);
 			cwd.mockRestore();
-			if (exitCode !== 0) {
-				throw new Error(stderr);
-			}
+			expect(exitCode, stderr).toBe(0);
 
 			const outPath = stagedBunBinary(projectDir, "env-cli", requireHostTarget());
 			const run = await runBoundedProcess(outPath, [], {

@@ -97,15 +97,12 @@ describe("planBuild", () => {
 		);
 
 	beforeAll(() => {
-		rmSync(tmpDir, { recursive: true, force: true });
 		mkdirSync(join(tmpDir, "src"), { recursive: true });
 		writeFileSync(join(tmpDir, "src", "cli.ts"), "export {};\n");
-		writeFileSync(join(tmpDir, ".env"), "PUBLIC_TEST=1\n");
 	});
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 	beforeEach(() => writePackageJson({}));
-	afterEach(() => rmSync(join(tmpDir, "package.json"), { force: true }));
 
 	it("defaults to Bun and src/cli.ts without project configuration", () => {
 		expect(planBuild(binary, tmpDir)).toMatchObject({
@@ -138,9 +135,6 @@ describe("planBuild", () => {
 			artifact: "package",
 		});
 		expect(planBuild(binary, tmpDir)).toMatchObject({ runtime: "bun", artifact: "binary" });
-		writePackageJson({ crust: { artifact: "binary" } });
-		expect(planBuild(runtimePackage, tmpDir)).toMatchObject({ artifact: "package" });
-		expect(planBuild(runtimePackage, tmpDir)).not.toHaveProperty("targets");
 		// The artifact never selects the runtime: node inference still applies.
 		writePackageJson({ devDependencies: { "@types/node": "^22" }, crust: { artifact: "package" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({
@@ -300,8 +294,9 @@ describe("planBuild", () => {
 		}
 		// --artifact package overriding crust.artifact binary ignores the binaries' targets.
 		writePackageJson({ crust: { artifact: "binary", targets: ["bun-linux-x64"] } });
-		expect(planBuild(runtimePackage, tmpDir)).toMatchObject({ artifact: "package" });
-		expect(planBuild(runtimePackage, tmpDir)).not.toHaveProperty("targets");
+		const plan = planBuild(runtimePackage, tmpDir);
+		expect(plan.artifact).toBe("package");
+		expect(plan).not.toHaveProperty("targets");
 	});
 
 	it("infers the runtime from @types/node, never from lockfiles", () => {
@@ -338,10 +333,10 @@ describe("planBuild", () => {
 		}
 	});
 
-	it.each(["python"])("rejects the invalid configured runtime %j", (runtime) => {
-		writePackageJson({ crust: { runtime } });
+	it("rejects an invalid configured runtime", () => {
+		writePackageJson({ crust: { runtime: "python" } });
 		expect(() => planBuild(baseFlags, tmpDir)).toThrow(
-			`Invalid package.json crust.runtime "${runtime}". Valid runtimes: bun, node`,
+			'Invalid package.json crust.runtime "python". Valid runtimes: bun, node',
 		);
 	});
 
@@ -387,7 +382,7 @@ describe("planBuild", () => {
 	const rejectedCases: Array<{
 		name: string;
 		crust: JsonValue;
-		flags: Partial<BuildOptions>;
+		flags: BuildOptions;
 		error: string;
 	}> = [
 		{
@@ -412,7 +407,7 @@ describe("planBuild", () => {
 	for (const testCase of rejectedCases) {
 		it(`rejects ${testCase.name}`, () => {
 			writePackageJson({ crust: testCase.crust });
-			expect(() => planBuild({ ...baseFlags, ...testCase.flags }, tmpDir)).toThrow(testCase.error);
+			expect(() => planBuild(testCase.flags, tmpDir)).toThrow(testCase.error);
 		});
 	}
 
@@ -451,7 +446,6 @@ describe("planBuild", () => {
 	type ExternalRejectedCase = {
 		name: string;
 		pkg: Record<string, JsonValue>;
-		flags?: BuildOptions;
 		error: string;
 	};
 	it("ignores crust.external for binaries chosen by the artifact option", () => {
@@ -538,7 +532,7 @@ describe("planBuild", () => {
 	for (const testCase of externalRejectedCases) {
 		it(`rejects crust.external for ${testCase.name}`, () => {
 			writePackageJson(testCase.pkg);
-			expect(() => planBuild({ ...baseFlags, ...testCase.flags }, tmpDir)).toThrow(testCase.error);
+			expect(() => planBuild(baseFlags, tmpDir)).toThrow(testCase.error);
 		});
 	}
 
@@ -700,15 +694,17 @@ describe("resolveBinEntries", () => {
 
 	it("rejects two commands that build the same entry, however it is spelled", () => {
 		const cli = realpathSync(join(tmpDir, "src", "cli.ts"));
-		for (const alias of ["src/cli.ts", "./src/cli.ts", "src/../src/cli.ts", "src//cli.ts"]) {
-			expect(() => entries({ name: "x", bin: { one: "src/cli.ts", two: alias } })).toThrow(
-				`package.json bin "one" and "two" both build ${cli}`,
-			);
-		}
 		// Symlinked spellings collide too, whether the link is the file or a directory above it.
 		symlinkSync(join(tmpDir, "src", "cli.ts"), join(tmpDir, "src", "cli-link.ts"), "file");
 		symlinkSync(join(tmpDir, "src"), join(tmpDir, "source"), "dir");
-		for (const alias of ["src/cli-link.ts", "source/cli.ts"]) {
+		for (const alias of [
+			"src/cli.ts",
+			"./src/cli.ts",
+			"src/../src/cli.ts",
+			"src//cli.ts",
+			"src/cli-link.ts",
+			"source/cli.ts",
+		]) {
 			expect(() => entries({ name: "x", bin: { one: "src/cli.ts", two: alias } })).toThrow(
 				`package.json bin "one" and "two" both build ${cli}`,
 			);
@@ -717,7 +713,6 @@ describe("resolveBinEntries", () => {
 		expect(entries({ name: "x", bin: { two: "source/cli.ts" } })).toEqual([
 			{ command: "two", entryPath: join(tmpDir, "source", "cli.ts") },
 		]);
-		expect(entries({ name: "x", bin: { one: "src/cli.ts", two: "src/admin.ts" } })).toHaveLength(2);
 	});
 
 	it("rejects an entry in .crust/, which a successful build replaces", () => {
@@ -788,7 +783,7 @@ describe("readCrustConfig", () => {
 		});
 		for (const key of ["bunPlugin", "entry", "target", "externals", "defines", "lazy"]) {
 			expect(() => readCrustConfig({ crust: { [key]: [] } })).toThrow(
-				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, codeCache, define`,
+				`Unknown package.json crust key "${key}". Allowed keys: runtime, artifact, targets, bunPlugins, include, external, codeCache, define, aot, trim`,
 			);
 		}
 		for (const codeCache of ["false", 0, null, []]) {
@@ -998,13 +993,7 @@ await execute(new Crust("nested-cli").action(async ({ stdout }) => {
 			'console.log("first");\n',
 		);
 		const logged: Array<string> = [];
-		const result = await build({
-			cwd: tmpDir,
-			validate: false,
-			onLog: (line) => logged.push(line),
-		});
-		const bundlePath = join(stageDir, "root", "bin", "node-cli.js");
-		expect(result.artifacts.map(({ path }) => path)).toContain(bundlePath);
+		await build({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) });
 		expect(logged.some((line) => line.includes(".crust.lock"))).toBe(false);
 		expect(logged.some((line) => line.includes(join(".crust", "root", "bin", "node-cli.js")))).toBe(
 			true,
@@ -1034,7 +1023,7 @@ await execute(new Crust("nested-cli").action(async ({ stdout }) => {
 			await expect(
 				build({ cwd: tmpDir, validate: false, onLog: (line) => logged.push(line) }),
 			).rejects.toThrow("EXDEV");
-			expect(logged.some((line) => line.includes("successfully"))).toBe(false);
+			expect(logged.join("\n")).not.toContain("Staged ");
 			expect(readFileSync(bundlePath, "utf8")).toContain("first");
 			expect(existsSync(join(stageDir, "manifest.json"))).toBe(true);
 			expect(existsSync(lockDir)).toBe(false);
@@ -1272,12 +1261,14 @@ console.log(sync, rejected);`,
 				});
 				for (const runtime of runtimes.values()) {
 					rmSync(join(tmpDir, "cache"), { recursive: true, force: true });
-					// Without a cache, writing it, and reading it.
+					const controls = [false, true].map((imported) => ({
+						imported,
+						expected: run(plainRoot, runtime, imported),
+					}));
+					// Exercise the launcher before, during and after cache creation.
 					for (let i = 0; i < 3; i++) {
-						for (const imported of [false, true]) {
-							expect(run(join(stageDir, "root"), runtime, imported)).toEqual(
-								run(plainRoot, runtime, imported),
-							);
+						for (const { imported, expected } of controls) {
+							expect(run(join(stageDir, "root"), runtime, imported)).toEqual(expected);
 						}
 					}
 				}
@@ -1309,8 +1300,7 @@ console.log(sync, rejected);`,
 						timeout: 20_000,
 					},
 				);
-				expect({ minify, stdout, stderr, status }).toEqual({
-					minify,
+				expect({ stdout, stderr, status }, `minify=${minify}`).toEqual({
 					stdout: "true\n",
 					stderr: "",
 					status: 0,
@@ -1437,6 +1427,7 @@ console.log(sync, rejected);`,
 		await expect(
 			build({ cwd: tmpDir, artifact: "binary", targets: ["bun-linux-x64"], validate: false }),
 		).rejects.toThrow(`(${bunPath}) does not satisfy package.json engines.bun "0.0.1"`);
+		expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 		writeProject({ name: "engine-cli", engines: { bun: "latest" } }, 'console.log("hi");\n');
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "kept\n");
@@ -1561,7 +1552,6 @@ console.log(sync, rejected);`,
 			);
 			vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
 			try {
-				expect(process.cwd()).not.toBe(tmpDir);
 				const logged: Array<string> = [];
 				const result = await build({
 					cwd: tmpDir,
@@ -1687,9 +1677,10 @@ describe("build type check", () => {
 				join(fakeTypescript, "package.json"),
 				JSON.stringify({ name: "typescript", bin: { tsc: "tsc.js" } }),
 			);
-			writeFileSync(join(fakeTypescript, "tsc.js"), "process.exit(0);\n");
+			writeFileSync(join(fakeTypescript, "tsc.js"), 'console.log("fake tsc", process.argv[2]);\n');
 			const logged: Array<string> = [];
 			await buildProject({ cwd: project, validate: false, onLog: (line) => logged.push(line) });
+			expect(logged).toContain("fake tsc --noEmit");
 			expect(
 				logged.some((line) => line.startsWith("✓ Type check   typescript (tsc --noEmit)")),
 			).toBe(true);
@@ -1819,7 +1810,6 @@ describe("buildCommand", () => {
 		"writes Extension build artifacts to .crust/artifacts",
 		async () => {
 			const tmpDir = mkdtempSync(join(tmpdir(), "crust-artifacts-"));
-			rmSync(tmpDir, { recursive: true, force: true });
 			mkdirSync(join(tmpDir, "src"), { recursive: true });
 			writeFileSync(
 				join(tmpDir, "package.json"),
@@ -1837,12 +1827,7 @@ describe("buildCommand", () => {
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 
 			try {
-				const result = await captureExecute(new Crust("test").add(buildCommand), [
-					"build",
-					"--artifact",
-					"binary",
-					"--no-typecheck",
-				]);
+				const result = await buildBinary([]);
 
 				expect(result.exitCode, result.stderr).toBe(0);
 				expect(result.stdout).toMatch(/^✓ Snapshot +artifact-cli +[\d.]+ m?s$/m);

@@ -37,7 +37,7 @@ function expectTexts(
 	).toEqual([]);
 }
 
-export type BundleBudget = {
+type BundleBudget = {
 	name: string;
 	/** The program to bundle, as source text. */
 	source: string;
@@ -52,7 +52,7 @@ export type BundleBudget = {
 	present?: ReadonlyArray<string>;
 };
 
-export type Bundle = { path: string; text: string };
+type Bundle = { path: string; text: string };
 
 /**
  * Bundles a program minified with `bun build` and checks its text. Call it inside a test: the
@@ -98,7 +98,7 @@ process.getBuiltinModule = (id) => {
 const moduleName = (name: string) =>
 	isBuiltin(name) && !name.startsWith("node:") ? `node:${name}` : name;
 
-export type StartupBudget = {
+type StartupBudget = {
 	name: string;
 	/** The CLI's source; built beside it, so the externals resolve from the package's node_modules. */
 	entry: string;
@@ -114,7 +114,7 @@ type StartupRun = {
 	doesNotLoad?: ReadonlyArray<string>;
 };
 
-export type StartupCli = {
+type StartupCli = {
 	expectRun: (
 		args: ReadonlyArray<string>,
 		expected?: StartupRun,
@@ -207,7 +207,7 @@ visit(process.env.ENTRY);
 process.stdout.write(JSON.stringify(modules));
 `;
 
-export type ImportGraph = {
+type ImportGraph = {
 	/** Each module reachable from the entry, by absolute path, and what it imports. */
 	modules: Map<string, ReadonlyArray<{ kind: string; path: string }>>;
 	/** The modules (absolute paths) and packages `from` imports through static imports, or also through import(). */
@@ -264,7 +264,7 @@ export function importGraph(entry: string): ImportGraph {
 	};
 }
 
-export type ImportBudget = {
+type ImportBudget = {
 	name: string;
 	entry: string;
 	/** Prefixes of every package or built-in the entry may import at startup. */

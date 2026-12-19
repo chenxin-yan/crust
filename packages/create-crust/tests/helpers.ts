@@ -3,14 +3,6 @@ import { readFileSync } from "node:fs";
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
-/** The value, or an error that names what was missing. */
-export function defined<T>(value: T | null | undefined, what: string): T {
-	if (value === null || value === undefined) {
-		throw new Error(`Expected ${what}`);
-	}
-	return value;
-}
-
 type JsonPath = Array<string | number>;
 
 /** Follows object keys and array indexes into a JSON document; a step that is not there ends at `undefined`. */

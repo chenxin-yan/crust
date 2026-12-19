@@ -217,7 +217,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 			"cli.ts":
 				'import { Crust, execute } from "crustjs";\nimport { named } from "./named.ts";\nawait execute(new Crust("pluginapp", {}).add(named));\n',
 		});
-		await build({ cwd: dir, typecheck: false, onLog: () => {} });
+		await build({ cwd: dir, typecheck: false });
 		expect(
 			runBundle("node", join(dir, ".crust", "root", "bin", "pluginapp.js"), "rewritten"),
 		).toMatchObject({ status: 0, stdout: "hi\n" });
@@ -237,7 +237,7 @@ describe.skipIf(bun === null || node === null)("command modules", () => {
 ${kind === "man" ? 'import { man } from "crustjs/man";' : ""}
 await execute(new Crust("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}));`,
 			});
-			await build({ cwd: dir, typecheck: false, onLog: () => {} });
+			await build({ cwd: dir, typecheck: false });
 			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
 			expect(text.includes("WeakRef")).toBe(false);
 		},
@@ -266,7 +266,7 @@ await execute(new Crust("ship", {version: "1.0.0"})
 
 		const root = join(dir, ".crust", "root");
 		const bin = join(root, "bin", "ship.js");
-		const options = { cwd: dir, typecheck: false, onLog: () => {} };
+		const options = { cwd: dir, typecheck: false };
 		await build(options);
 		const staged = join(root, "completions", "ship");
 		const original = readFileSync(staged, "utf8");
@@ -313,7 +313,7 @@ await execute(new Crust("${name}").extend(search({commandName: "find"}))
 				]),
 			),
 		});
-		const options = { cwd: dir, typecheck: false, onLog: () => {} };
+		const options = { cwd: dir, typecheck: false };
 		for (const validate of [true, false]) {
 			await build({ ...options, validate });
 			for (const name of ["ship", "admin"]) {
@@ -342,7 +342,7 @@ await execute(new Crust("${name}").extend(search({commandName: "find"}))
 			"setup.ts": 'console.log("setup");\nexport const label = "ran ";\n',
 			"heavy.ts": 'console.log("heavy");\nexport const value = "deploy";\n',
 		});
-		await build({ cwd: dir, typecheck: false, onLog: () => {} });
+		await build({ cwd: dir, typecheck: false });
 		const bin = join(dir, ".crust", "root", "bin", "probe.js");
 		expect(runBundle("node", bin)).toMatchObject({ status: 0, stdout: "setup\nroot\n" });
 		expect(runBundle("node", bin, "deploy")).toMatchObject({

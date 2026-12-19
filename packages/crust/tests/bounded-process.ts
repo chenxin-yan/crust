@@ -14,7 +14,7 @@ import { errorCode } from "@crustjs/utils/json";
 import { getWindowsShimCommand, killProcessTree } from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
 
-export type BoundedProcessOptions = {
+type BoundedProcessOptions = {
 	cwd?: string | undefined;
 	env?: NodeJS.ProcessEnv;
 	/** Milliseconds before process-tree cleanup; Windows requires a live parent. */

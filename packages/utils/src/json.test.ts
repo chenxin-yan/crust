@@ -20,12 +20,8 @@ describe("parseJsonValue", () => {
 
 		const copy = parseJsonValue(value);
 
-		expect(copy).toEqual({ prompt: "enabled", nested: [{ b: 1 }] });
-		if (!isJsonObject(copy)) {
-			throw new Error("Expected the copy to be an object");
-		}
-		expect(Object.keys(copy)).toEqual(["prompt", "nested"]);
-		expect(JSON.stringify(copy)).toBe(JSON.stringify(value));
+		expect(copy).toStrictEqual({ prompt: "enabled", nested: [{ b: 1 }] });
+		expect(JSON.stringify(copy)).toBe('{"prompt":"enabled","nested":[{"b":1}]}');
 	});
 
 	it.each([
@@ -100,7 +96,9 @@ describe("stringifyJsonValue", () => {
 		const value = { a: [1, "x", null], b: undefined };
 
 		expect(stringifyJsonValue(value).text).toBe('{"a":[1,"x",null]}');
-		expect(stringifyJsonValue(value, 2).text).toBe(JSON.stringify(value, undefined, 2));
+		expect(stringifyJsonValue(value, 2).text).toBe(
+			'{\n  "a": [\n    1,\n    "x",\n    null\n  ]\n}',
+		);
 	});
 
 	it("returns the copy its text was written from, reading each property once", () => {

@@ -10,12 +10,11 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
 import { parseJsonText } from "@crustjs/utils/json";
-import type { JsonObject } from "@crustjs/utils/json";
 import type { RunProcessResult } from "@crustjs/utils/process";
 import { withEnv } from "crustjs/testing";
 import { runInteractive } from "crustjs/testing/interactive";
@@ -71,7 +70,6 @@ const quickStartTsconfigs = Array.from(
 	([, text = ""]) => jsonObject(parseJsonText(text)),
 );
 
-// Checks what the scaffolder interpolates, not the template's static content.
 const expectManifest = (text: string, runtime: string, artifact: string, aot = false) => {
 	const name = "my-cli";
 	const pkg = jsonObject(parseJsonText(text));
@@ -106,16 +104,14 @@ const expectManifest = (text: string, runtime: string, artifact: string, aot = f
 	expect([devDependencies.tsdown, devDependencies["@tsdown/exe"]]).toEqual(
 		runtime === "node" && artifact === "binary" ? [tsdown, tsdownExe] : [undefined, undefined],
 	);
-	// A binary release ships exactly crust.targets: every target of the runtime until trimmed.
 	const targets = runtime === "bun" ? BUN_TARGET_NAMES : NODE_TARGET_NAMES;
-	const crust: JsonObject = { runtime, artifact };
-	if (artifact === "binary") {
-		crust.targets = [...targets];
-	}
-	if (aot) {
-		crust.aot = true;
-	}
-	expect(pkg.crust).toEqual(crust);
+	expect(pkg.crust).toEqual(
+		artifact === "package"
+			? { runtime, artifact }
+			: aot
+				? { runtime, artifact, targets, aot: true }
+				: { runtime, artifact, targets },
+	);
 };
 
 async function scaffoldWithGitInto(heldFiles: Array<string>): Promise<string> {
@@ -194,7 +190,7 @@ describe("create-crust CLI", () => {
 			expect(appSource).toContain('import pkg from "../package.json" with { type: "json" };');
 			const test = readFileSync(join(projectDir, "src", "app.test.ts"), "utf8");
 			expect(test).toContain("captureExecute(app,");
-			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf8");
+			const gitignore = readFileSync(join(projectDir, ".gitignore"), "utf8").split(/\r?\n/);
 			expect(gitignore).toContain("node_modules");
 			expect(gitignore).toContain(".crust");
 			const readme = readFileSync(join(projectDir, "README.md"), "utf8");
@@ -575,7 +571,7 @@ describe("create-crust CLI", () => {
 		expect(result.stderr).not.toContain("Error:");
 		expect(existsSync(join(tempRoot, "src", "cli.ts"))).toBe(true);
 		const pkg = readJsonObject(join(tempRoot, "package.json"));
-		expect(pkg.name).toBe(basename(tempRoot));
+		expect(pkg.name).toBe("dot-cli");
 	}, 30_000);
 
 	it('scaffolds into an empty current directory given "." without prompting', async () => {
@@ -589,7 +585,8 @@ describe("create-crust CLI", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stderr).not.toContain("Error:");
 		expect(existsSync(join(tempRoot, "package.json"))).toBe(true);
-		expect(result.stdout).not.toContain("  cd ");
+		expect(result.stderr).toContain("Next steps:\n  npm install\n");
+		expect(result.stderr).not.toContain("  cd ");
 	}, 30_000);
 
 	// Windows always double-quotes the target and joins it with a backslash.
@@ -627,7 +624,7 @@ describe("create-crust CLI", () => {
 		const projectDir = join(repoRoot, "missing-parent", "inside-repo-cli");
 		mkdirSync(repoRoot, { recursive: true });
 
-		const gitInit = await runBoundedProcess("git", ["init"], { cwd: repoRoot, timeout: 10_000 });
+		const gitInit = await git(repoRoot, "init");
 		expect(gitInit.exitCode).toBe(0);
 
 		const result = await runCreateCrust([projectDir, "--runtime", "bun", "--no-install", "--git"]);
@@ -640,10 +637,7 @@ describe("create-crust CLI", () => {
 	it("initializes git for a destination with missing parents outside any repository", async () => {
 		const tempRoot = makeTempRoot("create-crust-git-outside");
 		const projectDir = join(tempRoot, "missing-parent", "outside-repo-cli");
-		const probe = await runBoundedProcess("git", ["rev-parse", "--is-inside-work-tree"], {
-			cwd: tempRoot,
-			timeout: 10_000,
-		});
+		const probe = await git(tempRoot, "rev-parse", "--is-inside-work-tree");
 		expect(probe.exitCode, "temp directory must be outside any Git repository").not.toBe(0);
 
 		const result = await runCreateCrust([projectDir, "--runtime", "bun", "--no-install", "--git"]);

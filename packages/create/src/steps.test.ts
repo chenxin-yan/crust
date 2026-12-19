@@ -12,10 +12,11 @@ const activeTimers = () => process.getActiveResourcesInfo().filter((r) => r === 
 describe("runSteps", () => {
 	afterEach(() => vi.unstubAllEnvs());
 
-	it("reports a missing editor through the stderr option", async () => {
+	it("reports a missing editor through stderr and leaves no timer behind", async () => {
 		const cwd = mkdtempSync(join(tmpdir(), "crust-create-steps-"));
 		vi.stubEnv("EDITOR", "crust-missing-editor");
 		const warnings: Array<string> = [];
+		const before = activeTimers();
 		try {
 			await runSteps([{ type: "open-editor" }], cwd, {
 				stderr: (text) => warnings.push(text),
@@ -26,17 +27,6 @@ describe("runSteps", () => {
 		expect(warnings).toEqual([
 			expect.stringMatching(/^Warning: could not open editor "crust-missing-editor"/),
 		]);
-	});
-
-	it("leaves no timer behind once the editor exits", async () => {
-		const cwd = mkdtempSync(join(tmpdir(), "crust-create-steps-"));
-		vi.stubEnv("EDITOR", "crust-missing-editor");
-		const before = activeTimers();
-		try {
-			await runSteps([{ type: "open-editor" }], cwd, { stderr: () => {} });
-		} finally {
-			rmSync(cwd, { recursive: true, force: true });
-		}
 		// A pending timer would hold the process open after the scaffolder is done.
 		expect(activeTimers()).toBe(before);
 	});

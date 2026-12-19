@@ -29,9 +29,7 @@ async function stageSampleCli() {
 	mkdirSync(join(sampleDir, "src"), { recursive: true });
 	writeFileSync(
 		join(sampleDir, "src", "cli.ts"),
-		`const args = process.argv.slice(2);
-console.log(args.join(" ") || "resolver-ok");
-`,
+		'console.log(process.argv.slice(2).join(" "));\n',
 	);
 	writeFileSync(
 		join(sampleDir, "package.json"),

@@ -22,6 +22,7 @@ import {
 describe("isWithin", () => {
 	it("distinguishes descendants from sibling paths with the same prefix", () => {
 		const parent = join("tmp", "skills");
+		expect(isWithin(parent, parent)).toBe(true);
 		expect(isWithin(parent, join(parent, "authored"))).toBe(true);
 		expect(isWithin(parent, join("tmp", "skills-backup"))).toBe(false);
 	});
@@ -42,7 +43,9 @@ describe("resolveUserPath", () => {
 	it("expands a leading ~ before a forward slash or the platform separator", () => {
 		expect(resolveUserPath("~")).toBe(homedir());
 		expect(resolveUserPath("~/a")).toBe(join(homedir(), "a"));
-		expect(resolveUserPath(`~${sep}a`)).toBe(join(homedir(), "a"));
+		expect(resolveUserPath(String.raw`~\a`)).toBe(
+			process.platform === "win32" ? join(homedir(), "a") : join(process.cwd(), String.raw`~\a`),
+		);
 	});
 
 	it("keeps ~user and an inner ~ literal", () => {

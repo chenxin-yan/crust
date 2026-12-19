@@ -40,8 +40,8 @@ export function lastLine(stdout: string): string {
 	return line;
 }
 
-/** The object `text` is as JSON, such as what a fixture printed. */
-function parseJsonObject(text: string): JsonObject {
+export function readJsonObject(path: string): JsonObject {
+	const text = readFileSync(path, "utf8");
 	const value = parseJsonText(text);
 	if (!isJsonObject(value)) {
 		throw new Error(`Expected a JSON object, not ${text}`);
@@ -49,12 +49,6 @@ function parseJsonObject(text: string): JsonObject {
 	return value;
 }
 
-/** The object a JSON file holds, such as a staged `package.json`. */
-export function readJsonObject(path: string): JsonObject {
-	return parseJsonObject(readFileSync(path, "utf8"));
-}
-
-/** The PIDs a fixture recorded as a JSON array. */
 export function parsePids(text: string): ReadonlyArray<number> {
 	const pids = parseJsonText(text);
 	if (!isJsonArray(pids) || !pids.every((pid) => typeof pid === "number")) {

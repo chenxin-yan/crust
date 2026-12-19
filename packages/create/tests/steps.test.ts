@@ -33,13 +33,9 @@ describe("runSteps", () => {
 
 			expect(existsSync(join(tempDir, ".git"))).toBe(true);
 
-			// Verify the commit exists with the correct message
-			const result = spawnSync("git", ["log", "--oneline", "-1", "--format=%s"], {
-				cwd: tempDir,
-				timeout: 10_000,
-			});
+			const result = git("log", "-1", "--format=%s");
 			expect(result.status).toBe(0);
-			expect(result.stdout.toString().trim()).toBe("Initial commit");
+			expect(result.stdout.trim()).toBe("Initial commit");
 		});
 
 		describe("without a configured git identity", () => {
@@ -94,45 +90,25 @@ describe("runSteps", () => {
 
 			expect(existsSync(join(tempDir, ".git"))).toBe(true);
 
-			const result = spawnSync("git", ["log", "--oneline"], {
-				cwd: tempDir,
-				timeout: 10_000,
-			});
-			// git log should fail or show nothing when there are no commits
-			expect(result.status).not.toBe(0);
+			expect(git("log", "--oneline").status).not.toBe(0);
 		});
 	});
 
 	describe("install step", () => {
-		it.skipIf(process.platform === "win32")(
-			"runs the detected package manager install command",
-			async () => {
-				writeFileSync(join(tempDir, "pnpm-lock.yaml"), "");
-				const binDir = join(tempDir, "bin");
-				mkdirSync(binDir);
-				writeFileSync(join(binDir, "pnpm"), '#!/bin/sh\nprintf "%s\\n" "$@" > install-ran\n', {
-					mode: 0o755,
-				});
-				vi.stubEnv("PATH", binDir);
-				await runSteps([{ type: "install" }], tempDir);
-				expect(readFileSync(join(tempDir, "install-ran"), "utf8")).toBe("install\n");
-			},
-		);
-
-		it.skipIf(process.platform === "win32")(
-			"runs the given package manager over a detected one",
-			async () => {
-				writeFileSync(join(tempDir, "bun.lock"), "");
-				const binDir = join(tempDir, "bin");
-				mkdirSync(binDir);
-				writeFileSync(join(binDir, "pnpm"), '#!/bin/sh\nprintf "%s\\n" "$@" > install-ran\n', {
-					mode: 0o755,
-				});
-				vi.stubEnv("PATH", binDir);
-				await runSteps([{ type: "install", packageManager: "pnpm" }], tempDir);
-				expect(readFileSync(join(tempDir, "install-ran"), "utf8")).toBe("install\n");
-			},
-		);
+		it.skipIf(process.platform === "win32").each([
+			{ lockfile: "pnpm-lock.yaml", step: { type: "install" } },
+			{ lockfile: "bun.lock", step: { type: "install", packageManager: "pnpm" } },
+		] as const)("runs pnpm install for $step with $lockfile", async ({ lockfile, step }) => {
+			writeFileSync(join(tempDir, lockfile), "");
+			const binDir = join(tempDir, "bin");
+			mkdirSync(binDir);
+			writeFileSync(join(binDir, "pnpm"), '#!/bin/sh\nprintf "%s\\n" "$@" > install-ran\n', {
+				mode: 0o755,
+			});
+			vi.stubEnv("PATH", binDir);
+			await runSteps([step], tempDir);
+			expect(readFileSync(join(tempDir, "install-ran"), "utf8")).toBe("install\n");
+		});
 
 		it("reports when the detected package manager is unavailable", async () => {
 			writeFileSync(join(tempDir, "pnpm-lock.yaml"), "");
@@ -150,7 +126,6 @@ describe("runSteps", () => {
 
 			await runSteps([{ type: "command", cmd: "echo test > file.txt", cwd: "subdir" }], tempDir);
 
-			// File should be in subDir, not tempDir
 			expect(existsSync(join(subDir, "file.txt"))).toBe(true);
 			expect(existsSync(join(tempDir, "file.txt"))).toBe(false);
 		});

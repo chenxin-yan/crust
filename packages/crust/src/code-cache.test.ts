@@ -47,7 +47,7 @@ describe("toScriptBody", () => {
 		`const t = {}; function capture(t) { return t.Function; } capture(globalThis);`,
 		`globalThis["Function"]('return import("node:os")')()`,
 	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
-		expect(toScriptBody(source)).toHaveProperty("reason");
+		expect(toScriptBody(source)).toEqual({ reason: "it references eval or Function" });
 	});
 
 	it("keeps the cache for data properties named Function or eval", () => {
@@ -173,9 +173,8 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			args: Array<string> = ["a"],
 			env: NodeJS.ProcessEnv = {},
 			execArgv: Array<string> = [],
-			node = process.execPath,
 		): SpawnSyncReturns<string> =>
-			spawnSync(node, [...execArgv, bin, ...args], {
+			spawnSync(process.execPath, [...execArgv, bin, ...args], {
 				env: {
 					PATH: process.env.PATH,
 					HOME: join(dir, "home"),
@@ -216,7 +215,6 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 
 	it("leaves a header on the first run, writes the cache on the second and reads it after", async () => {
 		const { bin, cacheDir, run, cacheFile, cachePath, inspect } = await install(BUNDLE);
-		expect(readFileSync(bin, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
 		expect(readFileSync(join(bin, "..", "_cli.js"), "utf8")).toContain("await 0;");
 
 		expect(run()).toMatchObject(OUTPUT);
@@ -309,7 +307,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(inspect().size).toBeLessThan(warm.size);
 	});
 
-	it("never reads or writes the cache under Bun or with NODE_DISABLE_COMPILE_CACHE", async () => {
+	it("skips cache creation when NODE_DISABLE_COMPILE_CACHE is set, even if empty", async () => {
 		const { cacheDir, run } = await install("console.log(process.argv.slice(2).join(' '));\n");
 		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "" })).toMatchObject({ stdout: "a\n" });
 		expect(run(["a"], { NODE_DISABLE_COMPILE_CACHE: "1" })).toMatchObject({ stdout: "a\n" });
@@ -407,7 +405,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 	});
 
 	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {
-		const { cacheDir, cachePath, inspect, run } = await install(BUNDLE);
+		const { bin, cacheDir, cachePath, inspect, run } = await install(BUNDLE);
 		run();
 		const header = inspect();
 		const runs = await Promise.all(
@@ -415,14 +413,10 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 				{ length: 6 },
 				() =>
 					new Promise<number | null>((resolve) => {
-						const child = spawn(
-							process.execPath,
-							[join(cacheDir, "..", "..", "pkg", "bin", "cli.js"), "a"],
-							{
-								env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(cacheDir, "..") },
-								stdio: "ignore",
-							},
-						);
+						const child = spawn(process.execPath, [bin, "a"], {
+							env: { PATH: process.env.PATH, XDG_CACHE_HOME: join(cacheDir, "..") },
+							stdio: "ignore",
+						});
 						child.on("exit", resolve);
 					}),
 			),

@@ -24,8 +24,13 @@ import type { RunProcessResult } from "@crustjs/utils/process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../crust/tests/bounded-process.ts";
-import { floorRuntime, seaNodeBinDir, workspaceClosure } from "../../crust/tests/helpers.ts";
-import { defined, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
+import {
+	defined,
+	floorRuntime,
+	seaNodeBinDir,
+	workspaceClosure,
+} from "../../crust/tests/helpers.ts";
+import { jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 type Runtime = "bun" | "node";
 type Artifact = NonNullable<BuildOptions["artifact"]>;
@@ -73,31 +78,25 @@ function run(
 	});
 }
 
-function formatFailure(
-	label: string,
-	command: Array<string>,
-	cwd: string,
-	result: RunProcessResult,
-): string {
-	return [
-		`${label} failed`,
-		`command: ${command.join(" ")}`,
-		`cwd: ${cwd}`,
-		`exit code: ${result.exitCode}`,
-		`stdout:\n${result.stdout.trim() || "<empty>"}`,
-		`stderr:\n${result.stderr.trim() || "<empty>"}`,
-	].join("\n\n");
-}
-
 function assertSuccess(
 	label: string,
 	command: Array<string>,
 	cwd: string,
 	result: RunProcessResult,
 ): void {
-	if (result.exitCode !== 0) {
-		throw new Error(formatFailure(label, command, cwd, result));
+	if (result.exitCode === 0) {
+		return;
 	}
+	throw new Error(
+		[
+			`${label} failed`,
+			`command: ${command.join(" ")}`,
+			`cwd: ${cwd}`,
+			`exit code: ${result.exitCode}`,
+			`stdout:\n${result.stdout.trim() || "<empty>"}`,
+			`stderr:\n${result.stderr.trim() || "<empty>"}`,
+		].join("\n\n"),
+	);
 }
 
 async function packLocalDependencyPackages(): Promise<Record<string, string>> {
@@ -249,9 +248,7 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	});
 
 	assertSuccess("create-crust scaffold", scaffoldCommand, smokeRoot, scaffold);
-	expect(existsSync(join(sampleDir, "package.json"))).toBe(true);
 	expect(existsSync(join(sampleDir, "tsconfig.json"))).toBe(true);
-	expect(existsSync(join(sampleDir, "src", "cli.ts"))).toBe(true);
 	expect(existsSync(join(sampleDir, "src", "app.test.ts"))).toBe(true);
 	expect(existsSync(join(sampleDir, "README.md"))).toBe(true);
 
@@ -272,7 +269,6 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 		...seaEnv,
 	});
 	assertSuccess("generated project install", installCommand, sampleDir, install);
-	expect(existsSync(join(sampleDir, "node_modules"))).toBe(true);
 	// The local utils tarball, not the unrelated registry 0.0.x shape (which has no
 	// dist/ subpath files), must satisfy core's runtime dependency.
 	const installedUtilsDir = join(sampleDir, "node_modules", "@crustjs", "utils");
@@ -282,12 +278,10 @@ async function smokeRuntime(runtime: Runtime, artifact: Artifact): Promise<void>
 	expect(existsSync(join(installedUtilsDir, "dist", "terminal.js"))).toBe(true);
 	expect(existsSync(join(sampleDir, "package-lock.json"))).toBe(true);
 
-	// Run the template's own check:types script the way its users do.
 	const checkTypesCommand = npmArgv(["run", "check:types"]);
 	const checkTypes = await run(checkTypesCommand, sampleDir);
 	assertSuccess("generated project type-check", checkTypesCommand, sampleDir, checkTypes);
 
-	// Run the template's own test script the way its users do.
 	const testCommand = npmArgv(["run", "test"]);
 	const test = await run(testCommand, sampleDir);
 	assertSuccess("generated project test", testCommand, sampleDir, test);

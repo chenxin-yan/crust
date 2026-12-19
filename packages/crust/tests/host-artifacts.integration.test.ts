@@ -62,7 +62,6 @@ await execute(new Crust("greet", { version: "0.1.0" })
 // Created in beforeAll, not at collection, so a filtered-out run creates nothing.
 // Real path: macOS tmpdir is a symlink; Windows may report an 8.3 short name.
 let root = "";
-let libPacks = "";
 let elsewhere = "";
 let coreVersion = "";
 /** Packed tarballs of the framework, its runtime dependencies and `fixture-punctuation`. */
@@ -210,7 +209,7 @@ describe("host artifact acceptance", () => {
 			realpathSync.native(tmpdir()),
 			`crust-host-artifacts-${randomBytes(6).toString("hex")}`,
 		);
-		libPacks = join(root, "lib-packs");
+		const libPacks = join(root, "lib-packs");
 		elsewhere = join(root, "elsewhere");
 		mkdirSync(elsewhere, { recursive: true });
 		mkdirSync(libPacks);
@@ -257,7 +256,10 @@ describe("host artifact acceptance", () => {
 			"node-package",
 			{ runtime: "node", artifact: "package" },
 			["--env-file", ".env.build"],
-			{ ".env.build": "PUBLIC_MESSAGE=hello-from-build\nSECRET_MESSAGE=private\n" },
+			{
+				".env.build":
+					"PUBLIC_MESSAGE=hello-from-build\nSECRET_MESSAGE=fixture-only-do-not-inline\n",
+			},
 		);
 		expect(stdout).toContain("· node package");
 		expect(manifest).toMatchObject({
@@ -275,7 +277,10 @@ describe("host artifact acceptance", () => {
 		});
 		expect(stagedPackageJson).not.toHaveProperty("dependencies");
 		const bundlePath = join(stagedRoot, "bin", "greet.js");
-		const bundle = readFileSync(bundlePath, "utf8");
+		// With a code cache, greet.js launches the application bundle beside it.
+		const bundle = ["greet.js", ...(manifest.root.beside ?? [])]
+			.map((file) => readFileSync(join(stagedRoot, "bin", file), "utf8"))
+			.join("\n");
 		expect(bundle.startsWith("#!/usr/bin/env node\n")).toBe(true);
 		// Windows records no execute permission.
 		expect((statSync(bundlePath).mode & 0o111) !== 0).toBe(process.platform !== "win32");
@@ -291,7 +296,7 @@ describe("host artifact acceptance", () => {
 		]) {
 			expect(bundle).not.toContain(message);
 		}
-		expect(bundle).not.toContain("SECRET_MESSAGE=private");
+		expect(bundle).not.toContain("fixture-only-do-not-inline");
 
 		const nodeVersion = await toolVersion("node", /^v(\S+)/);
 		const consumer = await installStaged("node-package", project, manifest);
