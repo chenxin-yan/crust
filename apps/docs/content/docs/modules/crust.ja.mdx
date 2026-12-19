@@ -15,7 +15,7 @@ npm install -D @crustjs/cli
 - `@crustjs/cli` は単一の Node.js パッケージとして提供されます。`crust` コマンドには Node.js 24 以降が必要です。プラットフォーム固有のバイナリがインストールされることはなく、Bun も同梱されていません。
 - `crust build` と [`build()`](#programmatic-api) ライブラリでは、Node.js を含む**すべての**ターゲットで、`PATH` 上に [Bun](https://bun.com/docs/installation) 1.4 以降が必要です。ローカル環境と各 CI ビルドジョブに Bun をインストールしてください。AOT とトリミングには Bun 1.5 以降が必要です。
 - `crust combine` と `crust publish` には Bun は不要です。公開には npm を使用します。
-- [Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)をビルドするには、プロジェクトの devDependencies に `tsdown` と `@tsdown/exe` (ビルドが要求するバージョンと完全に一致するもの) が入っていること、さらに `PATH` 上に `node` があることが必要です。`@crustjs/cli` をインストールしてもこれらはインストールされません。また、他のビルドでこれらが読み込まれることはありません。
+- [Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)をビルドするには、プロジェクトの devDependencies に `tsdown` と `@tsdown/exe` (ビルドが要求するバージョンと完全に一致するもの) が入っていること、さらに `PATH` 上に `node` があることが必要です。`@crustjs/cli` をインストールしてもこれらはインストールされません。また、他のビルドでこれらが読み込まれることはありません。CLI をアップグレードした際に `crust build` がバージョンの不一致を報告した場合は、両方のパッケージをまとめて更新してください。
 - `crustjs` はピア依存関係なので、`BuildReport` は 拡張 が参照するものと同じ型になります。
 - `typescript` (5.9 以降) はピア依存関係です。`crust build` はプロジェクト自身の `tsc --noEmit` で型チェックを行うため、`typescript` がない場合、またはプロジェクトのルートに `tsconfig.json` がない場合は、`--no-typecheck` を指定しない限りビルドに失敗します。
 

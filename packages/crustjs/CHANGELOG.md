@@ -1,5 +1,11 @@
 # crustjs
 
+## 0.14.0
+
+### Patch Changes
+
+- [#1021](https://github.com/chenxin-yan/crust/pull/1021) [`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Follow the `skills@1.11.0` registry. Goose now uses the shared `.agents/skills` folder for project installs, and Zencoder uses it for both project and global installs. For an existing Goose project, remove the old `.goose/skills/<name>` symlink only if it points to the shared `.agents/skills/<name>` entry.
+
 ## 0.13.0
 
 ### Patch Changes

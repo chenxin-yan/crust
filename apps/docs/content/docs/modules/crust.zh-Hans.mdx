@@ -15,7 +15,7 @@ npm install -D @crustjs/cli
 - `@crustjs/cli` 以单个 Node.js 包的形式发布。`crust` 命令需要 Node.js 24 或更高版本。它不会安装平台二进制文件，也不会内置 Bun。
 - 无论构建哪个目标平台 (包括 Node.js) ，`crust build` 和 [`build()`](#programmatic-api) 库都需要 `PATH` 中有 [Bun](https://bun.com/docs/installation) 1.4 或更高版本，这一点适用于**所有**目标平台。请在本地以及每个 CI 构建任务中安装 Bun。AOT 和裁剪功能需要 Bun 1.5 或更高版本。
 - `crust combine` 和 `crust publish` 不需要 Bun，发布使用的是 npm。
-- [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)要求项目的 devDependencies 中包含 `tsdown` 和 `@tsdown/exe`，且版本须与构建要求的版本完全一致，同时 `PATH` 中需要有 `node`。安装 `@crustjs/cli` 并不会安装它们，其他构建也不会加载它们。
+- [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)要求项目的 devDependencies 中包含 `tsdown` 和 `@tsdown/exe`，且版本须与构建要求的版本完全一致，同时 `PATH` 中需要有 `node`。安装 `@crustjs/cli` 并不会安装它们，其他构建也不会加载它们。升级 CLI 时，如果 `crust build` 提示版本不匹配，请同时更新这两个包。
 - `crustjs` 是对等依赖，因此 `BuildReport` 与你的扩展所看到的是同一类型。
 - `typescript` (5.9 或更高版本) 是对等依赖：`crust build` 会使用项目自身的 `tsc --noEmit` 对项目进行类型检查；如果缺少 `typescript`，或项目根目录中没有 `tsconfig.json`，构建就会失败，除非你传入 `--no-typecheck`。
 

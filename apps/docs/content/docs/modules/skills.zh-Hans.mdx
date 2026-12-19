@@ -111,7 +111,9 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 ## 支持的代理 [#supported-agents]
 
-通用目标 (如 codex、cline 和 pi) 在两种作用域下都会读取共享文件夹 (`.agents/skills` / `~/.agents/skills`) ，因此无需单独创建链接。附加目标 (如 claude-code) 至少在一种作用域下使用该代理专属的位置 (例如，cursor 仅在项目作用域下共享 `.agents/skills`) 。没有全局目录的代理 (如 eve) 仅在项目作用域下可用；在全局作用域下指定它会报错。
+通用目标 (如 codex、pi 和 zencoder) 在两种作用域下都会读取共享文件夹 (`.agents/skills` / `~/.agents/skills`) ，因此无需单独创建链接。附加目标 (如 claude-code) 至少在一种作用域下使用该代理专属的位置 (cursor 和 goose 仅在项目作用域下共享 `.agents/skills`) 。没有全局目录的代理 (如 eve) 仅在项目作用域下可用；在全局作用域下指定它会报错。
+
+如果你在 Goose 改用共享文件夹之前安装过 Goose 项目 skill，`skills uninstall` 可能会遗留一个旧链接。请在项目根目录下运行 `readlink .goose/skills/my-cli` 进行检查。如果它指向 `../../.agents/skills/my-cli`，只需用 `unlink .goose/skills/my-cli` 删除这个旧链接即可。请将 `my-cli` 替换为你的 skill 名称。其他目标和真实目录请勿改动。
 
 只要附加代理的全局技能目录所在的文件夹存在，就会检测到该代理，例如 `~/.claude/skills` 对应的 `~/.claude`。项目文件夹、主目录本身以及共享的 `~/.agents` 均不计入。
 

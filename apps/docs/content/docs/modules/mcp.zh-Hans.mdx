@@ -97,7 +97,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 无论结果如何，只要捕获到的 stderr 不为空，就会作为额外的文本块附加在最后，从而让警告信息以及 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 的 `Next steps:` 块 (失败时包含恢复步骤) 传达给客户端。它既不影响 `structuredContent`，也不影响 `isError`。
 
-未知的工具名称属于协议错误 (`InvalidParams`) ，隐藏命令和 `mcp: false` 命令也会这样呈现。
+未知的工具名称、隐藏命令以及 `mcp: false` 命令都会返回同一个协议错误 (`InvalidParams`，`-32602`) 。如果请求参数与协议 schema 不符，MCP 服务器也会返回此错误。
 
 ### 输出 schema [#output-schema]
 

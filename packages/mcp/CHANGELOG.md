@@ -1,5 +1,13 @@
 # @crustjs/mcp
 
+## 0.5.3
+
+### Patch Changes
+
+- [#1021](https://github.com/chenxin-yan/crust/pull/1021) [`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Update the MCP server SDK to 2.6.0. Requests with invalid protocol parameters now return `InvalidParams` (`-32602`) instead of an internal error.
+- Updated dependencies [[`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0)]:
+  - crustjs@0.14.0
+
 ## 0.5.2
 
 ### Patch Changes
