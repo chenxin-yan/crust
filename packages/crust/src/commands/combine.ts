@@ -2,7 +2,7 @@ import { defineCommand } from "crustjs";
 
 export const combineCommand = defineCommand(
 	"combine",
-	{ description: "Combine binary stages from separate runners into .crust/" },
+	{ description: "Combine Bun or Node.js binary stages from separate runners into .crust/" },
 	(command) =>
 		command
 			.args({

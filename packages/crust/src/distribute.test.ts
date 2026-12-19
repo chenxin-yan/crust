@@ -80,6 +80,54 @@ describe("runDistributeBuild", () => {
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
+	const run = (...args: Array<string>) =>
+		spawnSync(
+			process.execPath,
+			[join(import.meta.dirname, "../.crust/root/bin/crust.js"), ...args],
+			{
+				cwd: tmpDir,
+				env: { ...process.env, PATH: "" },
+				encoding: "utf8",
+				timeout: 15_000,
+			},
+		);
+
+	it("assembles Node stages in release order without reapplying compiler options", async () => {
+		const targets: Array<NodeTarget> = ["win-x64", "linux-x64"];
+		const project = {
+			name: "test-cli",
+			version: "1.0.0",
+			// Runners can override compiler defaults with --no-trim. Assembly has no such flag.
+			crust: { runtime: "node", artifact: "binary", targets, trim: true },
+		};
+		writeFileSync(join(tmpDir, "package.json"), JSON.stringify(project));
+		for (const target of targets) {
+			await runDistributeBuild(
+				createPlan(tmpDir, project, { runtime: "node", stageDir: join(tmpDir, target) }),
+				{
+					table: NODE_TARGETS,
+					targets: [target],
+					embeddedRuntimeVersion: "26.10.0",
+					execute: fakeExecutor,
+				},
+				io,
+			);
+		}
+		const combined = run("combine", ...targets.toReversed());
+		expect(combined.status, combined.stderr).toBe(0);
+		const stage = join(tmpDir, ".crust");
+		expect(readPublishManifest(stage)).toMatchObject({
+			runtime: "node",
+			embeddedRuntimeVersion: "26.10.0",
+			publishOrder: ["windows-x64", "linux-x64", "root"],
+		});
+		const launcher = readFileSync(join(stage, "root/bin/test-cli.js"), "utf8");
+		expect(launcher).toContain("test-cli-win-x64.exe");
+		expect(launcher).toContain("test-cli-linux-x64");
+		const preview = run("publish", "--dry-run");
+		expect(preview.status, preview.stderr).toBe(0);
+	}, 30_000);
+
 	it("combines runner stages into one publishable release without replacing it on errors", async () => {
 		const targets: Array<BunTarget> = ["bun-linux-x64", "bun-darwin-arm64"];
 		const project = {
@@ -107,17 +155,6 @@ describe("runDistributeBuild", () => {
 				io,
 			);
 		}
-		const run = (...args: Array<string>) =>
-			spawnSync(
-				process.execPath,
-				[join(import.meta.dirname, "../.crust/root/bin/crust.js"), ...args],
-				{
-					cwd: tmpDir,
-					env: { ...process.env, PATH: "" },
-					encoding: "utf8",
-					timeout: 15_000,
-				},
-			);
 		const combine = (...dirs: Array<string>) => run("combine", ...dirs);
 		const result = combine(...targets.toReversed());
 		expect(result.status, result.stderr).toBe(0);

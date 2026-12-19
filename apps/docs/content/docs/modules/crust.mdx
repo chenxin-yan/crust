@@ -66,7 +66,7 @@ Command names, entry files, runtime, default targets, Bun bundler plugins, extra
 
 ### `crust combine <stages...>`
 
-Combine binary stages into `.crust/` without recompiling. Pass directories containing `manifest.json`, relative to the working directory or absolute. Run from the project checkout with the original bin entries and `crust.targets`. Keep inputs separate from the destination.
+Combine stages from one Bun or Node.js binary release into `.crust/` without recompiling. The command uses the release targets, not the compiler options used to build each stage. Runtime packages cannot be combined. Pass directories containing `manifest.json`, relative to the working directory or absolute. Run from the project checkout with the original bin entries and `crust.targets`. Keep inputs separate from the destination.
 
 Use only trusted stages from the same revision. Each configured target must appear exactly once. The runtime and embedded version, commands, build reports, shared root files, Extension artifacts and package metadata must agree. Each platform package must match the root’s `publishConfig` and contain the same asset directories beside its binaries. Stages containing symbolic links are rejected. Crust retains each platform package, regenerates launchers and optional dependencies in target order, and replaces the previous stage only after validation. It does not publish. See [multi-runner builds](/docs/guide/build-and-distribution#combine-binary-builds).
 

@@ -188,7 +188,21 @@ node .crust/root/bin/my-cli.js --help
 
 ## Combine binary builds
 
-When a release needs several hosts (for example, AOT on Linux x64 and Apple silicon), check out the same revision and install the same compiler version on each runner. List the release targets in `crust.targets`. Run `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64.
+Use `crust combine` when separate jobs build or test different targets of the same Bun or Node.js binary release. Skip this step if one build already stages every target, or if you ship a runtime package.
+
+For example, a Node.js CLI can split its Linux release across two runners. List the full release in `package.json`:
+
+```json
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "binary",
+    "targets": ["linux-x64", "linux-arm64"]
+  }
+}
+```
+
+Check out the same revision and use the same compiler version on each runner. Run `npx crust build --target linux-x64` in one job and `npx crust build --target linux-arm64` in the other. A job can build more than one target, but each target must appear exactly once across the inputs.
 
 Keep generated files identical across runners. For example, if you use `man()`, set the same [`SOURCE_DATE_EPOCH`](/docs/modules/man) before every build so the manual pages use the release commit's date instead of each runner's local date:
 
@@ -196,15 +210,19 @@ Keep generated files identical across runners. For example, if you use `man()`, 
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
 ```
 
-Transfer each complete `.crust/` tree to its own directory on the publishing runner. From the same project checkout, run:
+Transfer the contents of each `.crust/` directory to `stages/x64/` and `stages/arm64/` respectively. Each directory must contain its own `manifest.json`. From the same project checkout on the publishing runner, run:
 
 ```sh
-npx crust combine stages/linux stages/mac
+npx crust combine stages/x64 stages/arm64
 npx crust publish --dry-run
 npx crust publish
 ```
 
-Use [`crust combine`](/docs/modules/crust#crust-combine-stages) only with trusted artifacts. It checks consistency, not the origin or contents of executables. Don't use a release script that rebuilds before publishing: that would replace the combined stage.
+The [combine command](/docs/modules/crust#crust-combine-stages) regenerates the launchers and npm metadata for the full target list without recompiling. Use it only with trusted artifacts. It checks consistency, not the origin or contents of executables. Don't use a release script that rebuilds before publishing: that would replace the combined stage.
+
+### Bun AOT example for GitHub Actions
+
+The same workflow works for Bun binaries, with or without AOT. AOT requires each target to be built on a matching host. For example, run `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64. The combine step stays the same.
 
 For Bun binary projects, `create-crust` includes the following GitHub Actions example as `.github/workflows/release-aot.yml.example`. Match `crust.targets` to the matrix (here, `bun-linux-x64` and `bun-darwin-arm64`), commit a `bun.lock` from `bun install`, and remove the `.example` suffix. The workflow uses Bun as its package manager; adapt the install and run steps if you use another.
 

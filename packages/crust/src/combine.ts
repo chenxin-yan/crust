@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { isWithin } from "@crustjs/utils/path";
 
-import { planBuild, withStage } from "./build.ts";
+import { planRelease, withStage } from "./build.ts";
 import { CRUST_DIR, resolveDistributionTarget, writeJson } from "./distribute.ts";
 import { generateLauncher } from "./launcher.ts";
 import {
@@ -114,8 +114,7 @@ function readStage(dir: string, output: string) {
 /** Assemble already compiled targets in project order. Inputs are absolute paths to staged trees. */
 export async function combine(cwd: string, stages: ReadonlyArray<string>) {
 	return withStage(cwd, async (staging, commit) => {
-		// AOT limits compilation to the host, not the set of targets we can assemble.
-		const plan = planBuild({ artifact: "binary", aot: false }, cwd);
+		const plan = planRelease({ artifact: "binary" }, cwd);
 		if (plan.artifact !== "binary") {
 			throw new Error("Only binary stages can be combined.");
 		}

@@ -634,12 +634,12 @@ type CommonBuildPlan = DistributeBuildPlan & {
  * The publishable `.crust/` tree: a root-only runtime package, or a root
  * launcher package plus one platform package per binary target.
  */
-type BuildPlan = CommonBuildPlan &
-	(
-		| { runtime: "bun"; artifact: "binary"; targets: Array<BunTarget> }
-		| { runtime: "node"; artifact: "binary"; targets: Array<NodeTarget> }
-		| { runtime: BuildRuntime; artifact: "package" }
-	);
+type ReleaseLayout =
+	| { runtime: "bun"; artifact: "binary"; targets: Array<BunTarget> }
+	| { runtime: "node"; artifact: "binary"; targets: Array<NodeTarget> }
+	| { runtime: BuildRuntime; artifact: "package" };
+
+type BuildPlan = CommonBuildPlan & ReleaseLayout;
 
 /** `option` (the `artifact` build option or `--artifact`) > package.json `crust.artifact`; no default. */
 function resolveArtifact(option: ArtifactKind | undefined, config: CrustConfig): ArtifactKind {
@@ -660,17 +660,14 @@ function resolveArtifact(option: ArtifactKind | undefined, config: CrustConfig):
 	return artifact;
 }
 
-export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
+/** Resolve the project and output layout without inspecting the host compiler or build flags. */
+export function planRelease(options: Pick<PlanOptions, "artifact" | "targets">, cwd: string) {
 	const userPackageJson = readUserPackageJson(cwd);
 	const config = readCrustConfig(userPackageJson);
 	const { runtime, source: runtimeSource } = resolveBuildRuntime(userPackageJson, config);
 	const artifact = resolveArtifact(options.artifact, config);
 	const entries = resolveBinEntries(cwd, userPackageJson);
 	validatePackageIdentity(userPackageJson, "package.json");
-	const envFiles = resolveEnvFilePaths(cwd, options.envFiles);
-	const define = resolveDefine(options.define, config);
-	const bunPlugins = config.bunPlugins ?? [];
-	const external = config.external ?? [];
 
 	if (artifact === "package" && options.targets?.length) {
 		throw new Error(
@@ -684,6 +681,37 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			'package.json crust.targets is not supported for runtime packages (artifact package).\n  A runtime package is one portable JavaScript bundle; remove crust.targets or set "artifact": "binary".',
 		);
 	}
+	const external = config.external ?? [];
+	validateExternal(external, userPackageJson, config.artifact);
+
+	const targetInputs = options.targets?.length ? options.targets : config.targets;
+	let layout: ReleaseLayout;
+	if (artifact === "package") {
+		layout = { runtime, artifact };
+	} else if (runtime === "bun") {
+		layout = { runtime, artifact, targets: resolveTargets(BUN_TARGETS, targetInputs) };
+	} else {
+		layout = { runtime, artifact, targets: resolveTargets(NODE_TARGETS, targetInputs) };
+	}
+	return {
+		...layout,
+		cwd,
+		userPackageJson,
+		config,
+		runtimeSource,
+		entries,
+		stageDir: resolve(cwd, CRUST_DIR),
+		include: config.include ?? [],
+		external: artifact === "package" ? external : [],
+	};
+}
+
+export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
+	const { config, ...release } = planRelease(options, cwd);
+	const { runtime, artifact } = release;
+	const envFiles = resolveEnvFilePaths(cwd, options.envFiles);
+	const define = resolveDefine(options.define, config);
+	const bunPlugins = config.bunPlugins ?? [];
 	const aot = options.aot ?? config.aot ?? false;
 	// Only the selected compiler can decide the default. An explicit request must not be ignored.
 	const trim = options.trim ?? config.trim;
@@ -705,48 +733,28 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 			"package.json crust.bunPlugins is not supported for node standalone binaries.\n  Remove crust.bunPlugins, or use artifact package or the bun runtime.",
 		);
 	}
-	validateExternal(external, userPackageJson, config.artifact);
+	if (
+		aot &&
+		release.artifact === "binary" &&
+		(release.targets.length !== 1 || release.targets[0] !== hostTarget(BUN_TARGETS))
+	) {
+		throw new Error(
+			"--aot only supports the host target. Build each target on its own runner or use --no-aot.",
+		);
+	}
 
-	const stageDir = resolve(cwd, CRUST_DIR);
-	const common = {
-		cwd,
-		userPackageJson,
-		runtimeSource,
-		entries,
+	return {
+		...release,
 		envFiles,
 		define,
 		bunPlugins,
-		include: config.include ?? [],
-		external: artifact === "package" ? external : [],
-		outDir: join(stageDir, "artifacts"),
-		stageDir,
+		outDir: join(release.stageDir, "artifacts"),
 		validate: options.validate ?? true,
 		minify: options.minify ?? true,
 		aot,
 		trim,
 		bytecode: runtime === "bun" && !aot && (options.bytecode ?? artifact === "binary"),
 		codeCache: runtime === "node" && artifact === "package" && (config.codeCache ?? true),
-	};
-
-	if (artifact === "package") {
-		return { ...common, runtime, artifact };
-	}
-	// No names means this machine's target; a release stages crust.targets (`crust publish` checks).
-	const targetInputs = options.targets?.length ? options.targets : config.targets;
-	if (runtime === "bun") {
-		const targets = resolveTargets(BUN_TARGETS, targetInputs);
-		if (aot && (targets.length !== 1 || targets[0] !== hostTarget(BUN_TARGETS))) {
-			throw new Error(
-				"--aot only supports the host target. Build each target on its own runner or use --no-aot.",
-			);
-		}
-		return { ...common, runtime, artifact, targets };
-	}
-	return {
-		...common,
-		runtime,
-		artifact,
-		targets: resolveTargets(NODE_TARGETS, targetInputs),
 	};
 }
 
