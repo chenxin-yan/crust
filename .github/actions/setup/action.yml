@@ -6,6 +6,9 @@ runs:
   steps:
     - name: Setup runtimes
       uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      with:
+        # The default cache key does not include idiomatic pins in package.json.
+        cache_key: "{{default}}-${{ hashFiles('package.json') }}"
 
     - name: Locate the pnpm store
       id: pnpm-store
