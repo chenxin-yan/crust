@@ -6,45 +6,38 @@ title: "Crust CLI"
 
 ## Instalación [#install]
 
+`@crustjs/cli` requiere `crustjs` como dependencia de pares (peer dependency). Instala el framework como dependencia de la aplicación y las herramientas de compilación como dependencias de desarrollo:
+
 ```npm
-npm install -D @crustjs/cli
+npm install crustjs
+npm install -D @crustjs/cli typescript
 ```
 
 Estos son requisitos de la máquina de compilación, no de los usuarios que ejecutan tus binarios:
 
-- `@crustjs/cli` se distribuye como un único paquete de Node.js. El comando `crust` necesita Node.js 24 o posterior. No instala ningún binario de plataforma ni incluye Bun en el bundle.
-- `crust build` y la biblioteca [`build()`](#programmatic-api) necesitan [Bun](https://bun.com/docs/installation) 1.4 o posterior en el `PATH` para **todos** los destinos, incluido Node.js. Instálalo en local y en cada job de compilación de CI. AOT y el trimming requieren Bun 1.5 o posterior.
-- `crust combine` y `crust publish` no necesitan Bun. La publicación se hace con npm.
-- Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) necesitan `tsdown` y `@tsdown/exe` en las devDependencies del proyecto, en las versiones exactas que pide la compilación, además de `node` en el `PATH`. Instalar `@crustjs/cli` no los instala, y las demás compilaciones nunca los cargan.
-- `crustjs` es una dependencia peer, así que `BuildReport` es el mismo tipo que ven tus extensiones.
-- `typescript` (5.9 o posterior) es una dependencia peer: `crust build` comprueba los tipos con el `tsc --noEmit` del propio proyecto y falla si no está instalado o si no hay un `tsconfig.json` en la raíz del proyecto, salvo que pases `--no-typecheck`.
+- **Entorno de ejecución:** `@crustjs/cli` se distribuye como un único paquete de Node.js. `crust` requiere Node.js 24+ y no instala ningún binario específico de plataforma ni incluye Bun en el bundle.
+- **Bun en el `PATH`:** `crust build` y [`build()`](#programmatic-api) requieren [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH` para **todos** los destinos, incluido Node.js (tanto en local como en cada trabajo de compilación de CI). AOT y el recorte (trimming) requieren Bun 1.5+.
+- **Combinar y publicar:** `crust combine` y `crust publish` no requieren Bun. Para publicar se usa `npm` del `PATH`.
+- **[Binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries):** Usa Node.js 26+ en el `PATH` e instala `tsdown` y `@tsdown/exe` como dependencias de desarrollo en las versiones exactas que solicita `crust build`. La CLI no las instala por ti. Si al actualizar la CLI se notifica una discrepancia de versiones, actualiza ambas a la vez.
+- **TypeScript:** `crust build` ejecuta la versión de TypeScript del propio proyecto (5.9+) mediante `tsc --noEmit`. Si falta `typescript` o no hay un `tsconfig.json` en la raíz, la compilación falla, salvo que pases `--no-typecheck`.
+
+## Ejemplo rápido [#quick-example]
+
+En un [proyecto configurado](/es/docs/guide/build-and-distribution#set-up-packagejson), compila un binario independiente para esta máquina:
+
+```sh
+npx crust build --artifact binary --target host
+```
+
+La compilación coloca el lanzador de npm en `.crust/root/bin/` y el ejecutable en el [paquete de plataforma](#platform-packages-and-the-npm-launcher). Por ejemplo, una compilación de `my-cli` para Linux x64 (glibc) con Bun genera `.crust/linux-x64/bin/my-cli-bun-linux-x64`.
 
 ## Comandos [#commands]
 
-```sh
-crust build --artifact binary --target bun-linux-x64
-# crust build  my-cli 1.0.0 · bun binary (default runtime) · 1 target
-#
-# ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
-# ✓ Compiler     bun 1.4.2 (/usr/local/bin/bun) · bytecode                  8 ms
-# ✓ Snapshot     my-cli                                                    65 ms
-# ✓ Compile      linux-x64  .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
-#
-# Commands · my-cli
-# ┌ build       src/commands/build.ts
-# └ completion  crust:completion
-#
-# Generated · my-cli
-# ┌ crust:completion  4 files
-# └ crust:man         3 files
-#
-# ✓ Staged 2 packages in .crust/ (root, linux-x64) · 0.7 s
-```
-
 - [`crust build`](/es/docs/guide/build-and-distribution#build) comprueba los tipos y valida tu CLI, y prepara en `.crust/` los paquetes para el entorno de ejecución o los binarios independientes, junto con los metadatos de empaquetado de npm.
+- [`crust combine`](#crust-combine-stages) fusiona en una sola área de preparación las compilaciones de binarios generadas en distintos runners, sin publicarlas.
 - [`crust publish`](/es/docs/guide/build-and-distribution#publish-with-crust-publish) publica los paquetes de npm preparados. Las descargas de versiones, Homebrew y otros [canales personalizados](/es/docs/guide/build-and-distribution#custom-distribution) usan directamente los binarios compilados.
 - `crust completion <shell>` imprime un [script de autocompletado con tabulador](/es/docs/modules/completion#quick-shell-setup), y `crust skills install` enlaza la [skill](/es/docs/modules/skills) que enseña estos comandos a un agente de programación. El paquete también incluye páginas man.
-- Con `--json`, cualquier comando imprime su resultado como [una sola línea de JSON](/es/docs/modules/extensions/json#behavior) en stdout y envía el progreso a stderr. `crust build --json` imprime `{ "stageDir", "artifacts", "reports" }` (`reports` se omite con `--no-validate`), que es el valor al que se resuelve [`build()`](#programmatic-api).
+- Con `--json`, el progreso se envía a stderr. Los comandos que devuelven un resultado lo imprimen como [una sola línea de JSON](/es/docs/modules/extensions/json#behavior) en stdout. `crust build --json` imprime `{ "stageDir", "artifacts", "reports" }` (`reports` se omite con `--no-validate`), que es el valor al que se resuelve [`build()`](#programmatic-api).
 
 ### Opciones de `crust build` [#crust-build-options]
 
@@ -66,9 +59,16 @@ Los nombres de comandos, los archivos de entrada, el entorno de ejecución, los 
 
 ### `crust combine <stages...>` [#crust-combine-stages]
 
-Combina en `.crust/` las etapas de una versión binaria de Bun o Node.js sin volver a compilar. El comando usa los destinos de la versión, no las opciones del compilador con las que se compiló cada etapa. Los paquetes para entorno de ejecución no se pueden combinar. Pasa directorios que contengan `manifest.json`, con rutas relativas al directorio de trabajo o absolutas. Ejecútalo desde la copia local del proyecto, con las entradas bin originales y `crust.targets`. Mantén las entradas separadas del destino.
+Combina las áreas de preparación binarias de distintos runners en `.crust/` sin recompilar (los paquetes para entorno de ejecución no se pueden combinar). Pasa directorios de áreas de preparación que contengan `manifest.json` (con rutas relativas al directorio de trabajo o absolutas), ejecuta el comando desde el checkout del proyecto con las entradas `bin` y `crust.targets` originales, y mantén los directorios de entrada separados de `.crust/`.
 
-Usa solo etapas de confianza de la misma revisión. Cada destino configurado debe aparecer exactamente una vez. El entorno de ejecución y la versión integrada, los comandos, los informes de compilación, los archivos raíz compartidos, los artefactos de extensiones y los metadatos del paquete deben coincidir. Cada paquete de plataforma debe coincidir con el `publishConfig` de la raíz y contener los mismos directorios de recursos junto a sus binarios. Se rechazan las etapas que contengan enlaces simbólicos. Crust conserva cada paquete de plataforma, regenera los lanzadores y las dependencias opcionales en el orden de los destinos y reemplaza la etapa anterior solo después de la validación. No publica nada. Consulta [compilaciones con varios runners](/es/docs/guide/build-and-distribution#combine-binary-builds).
+**Usa solo áreas de preparación de confianza y de la misma revisión.** `crust combine` comprueba la coherencia, pero no el origen ni el contenido de los ejecutables. Antes de reemplazar `.crust/`, verifica que:
+
+- Cada destino de `crust.targets` aparece una sola vez entre las áreas de preparación de entrada.
+- El entorno de ejecución, `embeddedRuntimeVersion`, los comandos, los informes de compilación, los archivos raíz compartidos, los artefactos de extensiones y los metadatos del paquete coinciden en todas las áreas de preparación.
+- Cada paquete de plataforma coincide con el `publishConfig` de la raíz y contiene los mismos directorios de recursos junto a sus binarios.
+- Ninguna área de preparación contiene enlaces simbólicos.
+
+Crust conserva cada paquete de plataforma, regenera los lanzadores y `optionalDependencies` en el orden de los destinos, reemplaza el `.crust/` anterior solo tras la validación y no publica nada. Consulta [compilaciones con varios runners](/es/docs/guide/build-and-distribution#combine-binary-builds).
 
 ### Opciones de `crust publish` [#crust-publish-options]
 
@@ -78,23 +78,23 @@ crust publish --dry-run
 #   → linux-x64: npm publish
 ```
 
-| Opción       | Tipo    | Valor predeterminado | Descripción                                                 |
-| ------------ | ------- | -------------------- | ----------------------------------------------------------- |
-| `--tag`      | string  | ninguno              | Sobrescribe el dist-tag de npm que se pasa a npm publish    |
-| `--dry-run`  | boolean | `false`              | Muestra el orden de publicación y los comandos sin publicar |
-| `--registry` | string  | ninguno              | Sobrescribe el registro que se pasa a npm publish           |
+| Opción       | Tipo     | Valor predeterminado | Descripción                                                 |
+| ------------ | -------- | -------------------- | ----------------------------------------------------------- |
+| `--tag`      | cadena   | ninguno              | Sobrescribe el dist-tag de npm que se pasa a npm publish    |
+| `--dry-run`  | booleano | `false`              | Muestra el orden de publicación y los comandos sin publicar |
+| `--registry` | cadena   | ninguno              | Sobrescribe el registro que se pasa a npm publish           |
 
-`crust publish` lee `.crust/manifest.json` y verifica que exista y coincida con `package.json` (`name`, `version`, `crust.artifact` si está definido y, en el caso de los binarios, el conjunto exacto de destinos de `crust.targets`). Falla si el staging no existe, está desactualizado o está incompleto. Los binarios requieren que `crust.targets` esté definido. La publicación usa el `npm` del `PATH`, que admite la [publicación de confianza](https://docs.npmjs.com/trusted-publishers) desde CI.
+`crust publish` publica los paquetes preparados con el `npm` del `PATH` (incluida la [publicación de confianza](https://docs.npmjs.com/trusted-publishers) desde CI):
 
-- Para cada paquete preparado, comprueba `name@version` con `npm view` y ejecuta `npm publish` solo si esa versión no existe. Las versiones existentes se omiten y nunca se vuelven a etiquetar, así que, si vuelves a ejecutarlo tras un fallo, el proceso se reanuda. `--dry-run` no se conecta a la red.
-- Antes de la primera subida, lee una vez la configuración `dry-run` de npm (`npm config get dry-run`, definida por `npm_config_dry_run` o por un `.npmrc`), y vuelve a leerla en cada directorio de paquete preparado que vaya a subir y que tenga su propio `.npmrc`, ya que npm se ejecuta allí. Si está activada en alguno de ellos, `npm publish` no subiría nada y aun así terminaría correctamente, por lo que `crust publish` se detiene sin publicar. Desactiva esa configuración o previsualiza con `crust publish --dry-run`.
-- Antes de publicar nada, verifica el manifiesto, que los nombres de los paquetes sean únicos, que cada directorio de paquete se resuelva dentro de la raíz de staging y que el lanzador o bundle de cada comando, los archivos desde los que se ejecuta el lanzador de un paquete de entorno de ejecución (su caché de código o compilación de bytecode) y cada binario de plataforma sean archivos normales dentro de su paquete.
-- Cuando stdin es un TTY, npm conserva el control del terminal para que se pueda completar la autenticación por navegador u OTP, y lo que imprime va a stderr: stdout solo contiene las líneas propias de `crust publish`, y nada en absoluto con `--json`.
-- npm lee `publishConfig.access` de cada `package.json` preparado, que se copia de tu proyecto. Los paquetes públicos con scope necesitan `"publishConfig": { "access": "public" }`. Consulta [Publicar desde CI](/es/docs/guide/build-and-distribution#publishing-from-ci) para configurar las credenciales.
+- **Verificación del área de preparación:** comprueba que `.crust/manifest.json` exista y coincida con `package.json` (`name`, `version`, `crust.artifact` si está definido y, en el caso de los binarios, el conjunto exacto de `crust.targets`; los binarios requieren `crust.targets`). Si el área de preparación no existe, está desactualizada o está incompleta, el comando falla antes de la subida.
+- **Comprobaciones de seguridad previas a la subida:** rechaza paquetes no válidos o duplicados, archivos que faltan, rutas fuera de su paquete y la configuración `dry-run` propia de npm (desactívala o usa `crust publish --dry-run` para previsualizar).
+- **Publicación reanudable:** comprueba `name@version` con `npm view` y ejecuta `npm publish` solo si esa versión no existe. Las versiones ya publicadas se omiten y nunca se vuelven a etiquetar, así que volver a ejecutarlo reanuda el proceso de forma segura. `--dry-run` no se conecta a la red.
+- **Terminal y salida:** cuando stdin es un TTY, npm conserva el control del terminal para la autenticación por navegador u OTP y escribe en stderr. Stdout solo contiene las líneas propias de `crust publish`, y nada en absoluto con `--json`.
+- **Acceso y credenciales:** npm lee `publishConfig.access` de cada `package.json` preparado (que se copia de tu proyecto). Los paquetes públicos con scope necesitan `"publishConfig": { "access": "public" }`. Consulta [Publicar desde CI](/es/docs/guide/build-and-distribution#publishing-from-ci) para configurar las credenciales.
 
 <Callout type="warn">
   La consulta de versión aplica a `npm view` la configuración de registro de `publishConfig` del
-  staging con la precedencia de npm 10.6+, en la que los flags de la CLI sobrescriben
+  área de preparación con la precedencia de npm 10.6+, en la que los flags de la CLI sobrescriben
   `publishConfig`. npm 9 da prioridad a `publishConfig`, así que un `--registry` en conflicto puede
   hacer que la consulta y la subida usen registros distintos. Evita esa combinación o actualiza npm.
 </Callout>
@@ -118,22 +118,24 @@ crust publish --dry-run
 
 1. Valida `bin`, el bloque `crust` y sus opciones, con los mismos errores que muestra la CLI.
 2. Comprueba los tipos del proyecto con su propio `tsc --noEmit`, más `tscArgs`, salvo que `typecheck` sea `false`. El error incluye la salida de `tsc`.
-3. Selecciona el compilador y lo valida frente a `engines` (binarios) y los requisitos de tsdown (binarios de Node.js). Los destinos de binarios de Node.js se descargan y descomprimen en este paso. Las compilaciones simultáneas esperan hasta dos minutos por el mismo destino. Si una compilación local se interrumpe mientras lo descomprime, la siguiente descarta el binario parcial antes de reintentar. Si la propia recuperación se interrumpió, detén todas las compilaciones que comparten esa caché antes de eliminar el archivo `.crust-lock.recover` indicado. No toques el bloqueo principal para que la siguiente compilación pueda completar la recuperación.
+3. Comprueba las versiones del compilador frente a `engines` para los binarios y frente a los requisitos de tsdown para los binarios de Node.js. Descarga y descomprime los destinos de Node.js que falten.
 4. Prepara cada paquete en una carpeta temporal, escribe `manifest.json` al final y sustituye `.crust/` por ella solo si todo ha salido bien. Si la compilación falla, se conserva el `.crust/` anterior.
 
 - No muestra nada salvo que se proporcione `onLog`, lanza una excepción si falla y omite `reports` cuando `validate` es `false`.
 - `BuildReport` es el tipo de `crustjs`, reexportado.
 
 <Callout type="warn">
-  Las compilaciones, combinaciones y publicaciones simultáneas del mismo directorio de proyecto se
-  rechazan mediante un directorio `.crust.lock` junto a `.crust/`: `crust publish` lo retiene desde
-  que lee lo preparado hasta su última llamada a npm, de modo que ninguna compilación ni combinación
-  sustituye `.crust/` a mitad de una publicación. `crust publish --dry-run` no adquiere ningún
-  bloqueo. Si se interrumpe alguna de estas operaciones, elimina `.crust.lock` cuando no haya
-  ninguno de estos comandos en curso (antes, mueve `.crust.lock/previous` de vuelta a `.crust/` si
-  falta `.crust/`). El bloqueo no protege a otros lectores, así que usa los artefactos preparados
-  antes de volver a compilar.
+  Las compilaciones, combinaciones y publicaciones simultáneas en el mismo proyecto se rechazan mediante `.crust.lock` junto a
+  `.crust/`. `crust publish` retiene el bloqueo desde que lee lo preparado hasta su última llamada a npm
+  (`--dry-run` no adquiere ningún bloqueo). Los lectores externos no están protegidos, así que usa los artefactos preparados antes de
+  volver a compilar.
+
+Si se interrumpe alguna operación, espera a que no haya ningún comando `crust` en curso, mueve `.crust.lock/previous` de vuelta a
+`.crust/` si falta `.crust/` y elimina `.crust.lock`.
+
 </Callout>
+
+Si una descarga de Node.js informa de una recuperación interrumpida, detén todas las compilaciones que comparten esa caché. Elimina solo el archivo `.crust-lock.recover` indicado. No toques el bloqueo principal para que la siguiente compilación pueda completar la recuperación.
 
 ### `@crustjs/cli/metadata` [#crustjsclimetadata]
 
@@ -181,7 +183,11 @@ Los manifiestos preparados se generan en lugar de copiarse:
 | `exports`, `peerDependencies`, `peerDependenciesMeta` | Se conservan solo en la raíz, sujetos a las reglas siguientes                                                                       |
 | `private`, scripts del código fuente, `$schema`       | Se omiten                                                                                                                           |
 
-¹ En las compilaciones binarias, los paquetes de plataforma omiten el motor del entorno de ejecución integrado (`engines.bun` para binarios de Bun, `engines.node` para binarios de Node.js), ya que restringía al compilador y no a los usuarios. En el paquete raíz sin `exports`, se omite `engines.bun` para los binarios de Bun y `engines.node` se establece en `>=24` para el lanzador de npm. Una raíz con `exports` conserva tus `engines` (y añade `engines.node: ">=24"` si falta). Las demás claves de `engines` se copian.
+¹ Cómo se copia `engines` en las compilaciones binarias:
+
+- **Paquetes de plataforma:** omiten el motor del entorno de ejecución integrado (`engines.bun` para binarios de Bun, `engines.node` para binarios de Node.js), ya que restringía al compilador y no a los usuarios.
+- **Raíz sin `exports`:** omite `engines.bun` para los binarios de Bun y establece `engines.node` en `>=24` para el lanzador de npm.
+- **Raíz con `exports`:** conserva tus `engines` y añade `engines.node: ">=24"` si falta. Las demás claves de `engines` se copian tal cual.
 
 `publishConfig.bin` se excluye: cada `bin` preparado se genera, y pnpm lo sobrescribiría al empaquetar.
 
@@ -195,7 +201,12 @@ Para distribuir una biblioteca junto con la CLI:
 
 ## Destinos compatibles [#supported-targets]
 
-Los destinos se aplican a los binarios. Usa `--target host` por sí solo (o `targets: ["host"]` en `build()`) para compilar para esta máquina, aunque hayas indicado varios destinos de publicación. En `crust.targets` usa solo los nombres canónicos que aparecen a continuación, nunca `host`. `--target` tiene prioridad sobre `crust.targets`; si no se indica ninguno, solo se compila el destino de esta máquina (su sistema operativo, arquitectura y biblioteca C de Linux). Para publicar binarios con `crust publish` se necesita `crust.targets`. Los paquetes de entorno de ejecución no admiten ni `--target` ni `crust.targets`.
+Los destinos solo se aplican a las compilaciones de binarios:
+
+- **Solo esta máquina:** pasa `--target host` por sí solo (o `targets: ["host"]` en `build()`), aunque `crust.targets` incluya varias plataformas.
+- **Lista de publicación:** en `crust.targets` usa solo los nombres canónicos que aparecen a continuación, nunca `host`. Para publicar binarios con `crust publish` se necesita `crust.targets`.
+- **Prioridad:** `--target` tiene prioridad sobre `crust.targets`. Si no se indica ninguno, `crust build` prepara solo el destino de esta máquina (su sistema operativo, arquitectura y biblioteca C de Linux).
+- **Paquetes de entorno de ejecución:** no admiten `--target`, y `"artifact": "package"` no admite `crust.targets`. Una sobrescritura puntual con `--artifact package` ignora los destinos configurados.
 
 | Destino de Bun                               | Destino de Node.js           | Alias de plataforma                  |
 | -------------------------------------------- | ---------------------------- | ------------------------------------ |
@@ -204,11 +215,11 @@ Los destinos se aplican a los binarios. Usa `--target host` por sí solo (o `tar
 | `bun-darwin-x64`, `bun-darwin-arm64`         | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
 | `bun-windows-x64`, `bun-windows-arm64`       | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
 
-Los destinos de Node.js usan los nombres de versión oficiales de Node.js. Las compilaciones multiplataforma descargan el archivo oficial de Node.js de la misma versión para ese destino; consulta [Binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) para conocer los requisitos de compilación y la firma en macOS.
+Cada destino de Node.js, incluido el de esta máquina, usa el archivo oficial de Node.js de la versión que hay en `PATH`. Consulta [Binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) para conocer las descargas, los requisitos de compilación y la firma en macOS.
 
 ### Paquetes de plataforma y el lanzador de npm [#platform-packages-and-the-npm-launcher]
 
-Cada paquete de plataforma contiene un `bin/<command>-<target>` (`.exe` en Windows) por comando, con directorios de artefactos adyacentes, y no declara ningún `bin` propio. Los usuarios instalan el paquete raíz; su lanzador de Node.js solo admite los destinos compilados y localiza el paquete de plataforma correspondiente buscando en el `node_modules` de la raíz, junto a la raíz, en el árbol preparado `.crust/` y en los `node_modules` de los directorios superiores (nunca en las carpetas globales de Node.js, como `~/.node_modules`). Ejecuta la primera copia cuyo `package.json` coincida con el nombre esperado y con la versión exacta de la raíz (así, una coincidencia anidada tiene prioridad sobre una elevada, pero una copia anidada de otra versión cede ante una coincidencia elevada). En POSIX se reemplaza a sí mismo mediante `process.execve` (requiere Node.js `>=24`; ejecuta directamente el binario de la plataforma para conservar las señales ignoradas heredadas, por ejemplo al usar `nohup`); en Windows lanza el binario y le reenvía las señales de terminación. Consulta [elegir un artefacto para distribuir](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
+Cada paquete de plataforma contiene `bin/<command>-<target>` (`.exe` en Windows) y sus artefactos adyacentes. Instala el paquete raíz: su lanzador de Node.js localiza el paquete de plataforma con el nombre esperado y la versión exacta. Nunca busca en las carpetas globales de Node. En POSIX, ejecuta directamente el binario si necesitas conservar las señales ignoradas, por ejemplo al usar `nohup`. Consulta [Elegir un artefacto para distribuir](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship).
 
 ### Linux con glibc y musl [#linux-glibc-and-musl]
 
@@ -229,10 +240,11 @@ Los destinos de Linux estándar usan glibc; Alpine necesita los destinos `-musl`
 
 Cada clave de `bin` es el nombre de un comando instalado y cada valor es la entrada de TypeScript que se compila para él. Cada entrada se convierte en `bin/<command>.js` en el paquete raíz y, en el caso de los binarios, en un binario `<command>-<target>` en cada paquete de plataforma. Si `bin` es una cadena, define un único comando con el nombre del paquete sin ámbito; sin `bin`, la compilación compila `src/cli.ts` con ese nombre.
 
-- Las entradas deben ser rutas relativas a archivos existentes dentro del proyecto. La pertenencia al proyecto se comprueba de forma léxica; los enlaces simbólicos pueden apuntar a otro lugar. Se rechaza cualquier entrada en `.crust/`, ya sea por su ruta, mediante un enlace simbólico u otra forma de escribir el directorio, así como cualquier entrada a la que se llegue a través de un enlace simbólico dentro de `.crust/`, porque una compilación correcta reemplaza ese directorio. Dos comandos no pueden compartir la misma entrada (se comparan por su ruta real).
-- Los nombres de comando usan letras, dígitos, `.`, `_` y `-`, y empiezan por una letra o un dígito. No pueden diferenciarse solo en mayúsculas y minúsculas.
-- Una compilación validada exige que el comando raíz de cada entrada se llame como su clave, por ejemplo, `new Crust("my-cli-admin")` para `"my-cli-admin": "src/admin.ts"`. `--no-validate` omite esta comprobación.
-- `npm link` ejecuta directamente la entrada de origen, por lo que necesita el shebang del entorno de ejecución (`#!/usr/bin/env bun` o `#!/usr/bin/env node`). Las plantillas de `create-crust` ya lo incluyen. `crust build` se rige por `crust.runtime` diga lo que diga esa línea, y muestra una advertencia cuando ambos indican entornos de ejecución distintos. Si quieres probar la distribución compilada, enlaza `.crust/root`.
+- **Rutas de entrada:** deben ser rutas relativas a archivos existentes dentro del proyecto (la pertenencia al proyecto se comprueba de forma léxica; los enlaces simbólicos pueden apuntar a otro lugar). Dos comandos no pueden compartir la misma entrada (se comparan por su ruta real).
+- **Sin entradas en `.crust/`:** se rechaza cualquier entrada en `.crust/` (ya sea por su ruta, mediante un enlace simbólico u otra forma de escribirlo) o a la que se llegue a través de un enlace simbólico dentro de `.crust/`, porque una compilación correcta reemplaza `.crust/`.
+- **Nombres de comando:** usan letras, dígitos, `.`, `_` y `-`, y empiezan por una letra o un dígito. Los nombres no pueden diferenciarse solo en mayúsculas y minúsculas.
+- **Nombres del comando raíz:** una compilación validada exige que el comando raíz de cada entrada coincida con su clave, por ejemplo, `new Crust("my-cli-admin")` para `"my-cli-admin": "src/admin.ts"`. `--no-validate` omite esta comprobación.
+- **Shebang para `npm link`:** `npm link` ejecuta directamente la entrada de origen, por lo que necesita el shebang del entorno de ejecución (`#!/usr/bin/env bun` o `#!/usr/bin/env node`), que las plantillas de `create-crust` ya incluyen. `crust build` se rige por `crust.runtime` en cualquier caso y muestra una advertencia si el shebang indica otro entorno de ejecución. Si quieres probar la distribución compilada, enlaza `.crust/root`.
 
 ## Configuración de `package.json` [#packagejson-configuration]
 
@@ -264,20 +276,24 @@ Cada clave de `bin` es el nombre de un comando instalado y cada valor es la entr
 | `crust.codeCache`  | `true` (valor predeterminado) o `false`. Un paquete de entorno de ejecución de Node ejecuta cada bundle desde un lanzador con una caché de código V8 en el directorio de caché del usuario; cuando el bundle no puede ejecutarse como script, la compilación distribuye el bundle tal cual e indica el motivo. Consulta [Inicio de paquetes de Node.js](/es/docs/guide/build-and-distribution#nodejs-package-startup).                                                                                            |
 | `crust.define`     | [Constantes de compilación](/es/docs/guide/build-and-distribution#build-time-constants): cada clave es una expresión que se reemplaza, como `process.env.APP_RELEASE`, y cada valor es la cadena, número, booleano o `null` que la sustituye en la salida y en la preparación de la compilación. `--define` sobrescribe una clave.                                                                                                                                                                                |
 
-Reglas de `crust.include`:
+### `crust.include` [#crustinclude]
 
 - Las entradas deben ser directorios existentes dentro del proyecto. Los enlaces simbólicos se copian desreferenciados y deben resolverse dentro del proyecto, fuera de `.crust` y `.crust.lock`, para que un enlace no pueda copiar la compilación anterior en la siguiente.
 - Una entrada no puede llamarse `bin`, estar dentro de `.crust` ni reutilizar el nombre de un directorio de artefactos de una extensión. Los nombres se comparan sin distinguir mayúsculas de minúsculas (`Bin`, `Assets` frente a `assets`), porque se confunden entre sí en los sistemas de archivos que no distinguen mayúsculas de minúsculas.
 - Si una entrada contiene un `.gitignore`, `.npmignore` o `.npmrc`, con cualquier combinación de mayúsculas y minúsculas, la compilación falla: npm excluye estos nombres de todos los paquetes publicados, en cualquier directorio. Cámbiales el nombre (`_gitignore`) y restaura el original cuando tu CLI los copie; [`scaffold()`](/es/docs/modules/create#copied-files) convierte en `.` el `_` inicial del nombre de un archivo.
 
-Reglas de `crust.external`, que se comprueban antes de preparar nada:
+### `crust.external` [#crustexternal]
+
+Se comprueba lo siguiente antes de preparar nada:
 
 - Cada entrada aparece una sola vez y debe ser una clave de `dependencies`. Se rechaza un paquete que solo esté en `devDependencies`, `optionalDependencies` o `peerDependencies`, al igual que las subrutas y los comodines.
 - Su rango debe ser publicable, según las mismas reglas que los [rangos de peer](#staged-packagejson-files).
 - Los paquetes `crustjs` y `@crustjs/*`, así como sus alias de npm (como `npm:crustjs@^0.9.0`), no pueden ser externos. Mantén una sola copia del framework en el bundle.
 - Una lista vacía no tiene ningún efecto.
 
-Reglas de `crust.define`, que se comprueban antes de preparar nada y que también se aplican a `--define` y a la opción de compilación `define`:
+### `crust.define` [#crustdefine]
+
+Se comprueban antes de preparar nada y también se aplican a `--define` y a la opción de compilación `define`:
 
 - Una clave es un identificador o una ruta de identificadores separados por puntos, como `process.env.APP_RELEASE`, `import.meta.env.MODE` o `__DEV__`.
 - Se rechazan las claves `process.env.PUBLIC_*`: si hay una variable `PUBLIC_*` definida, el bundler la incrusta con prioridad sobre la constante, por lo que el resultado podría diferir del de la preparación de la compilación. Las claves `process.env.CRUST_INTERNAL_*` están reservadas, al igual que `__CRUST_BUILT__`, `__CRUST_ENTRY__`, `process`, `process.env` y `__proto__`.

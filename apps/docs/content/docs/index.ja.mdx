@@ -3,17 +3,15 @@ title: 概要
 description: Crust で、人間にもエージェントにも使いやすい TypeScript CLI を構築しましょう。コマンドは一度定義するだけで、Bun でも Node.js でも実行できます。
 ---
 
-## Crustとは？ [#what-is-crust]
+## Crust とは？ [#what-is-crust]
 
-Crustは、**人間とエージェントのための、組み合わせ可能なモジュールを備えたTypeScript製CLIフレームワーク**です。BunとNode.jsで動作し、Bunとのネイティブ統合も備えています。デフォルト設定は[Command Line Interface Guidelines](https://clig.dev)に示された最新のベストプラクティスに沿っているため、Crustで作ったCLIは、普段使い慣れているツールと同じ感覚で、ユーザーの期待どおりに動作します。
+Crust は、Bun と Node.js でコマンドラインツールを構築するための TypeScript フレームワークです。コマンド、引数、フラグをコードで定義するだけで、Crust がコマンドラインを解析して action へルーティングし、action が受け取る値の型を推論します。
 
 ## なぜ Crust なのか？ [#why-crust]
 
-最小限の引数パーサーは柔軟ですが、CLI のそれ以外の部分は自分で組み立てなければなりません。全部入りのフレームワークは構造がしっかりしている反面、不要な規約や機能まで抱え込むことになりがちです。Crust が目指すのは、その中間のちょうどいいバランスです。パースとルーティングを備えた型付きのコマンドモデルを中心に、CLI の成長に合わせてオプションのモジュールを追加できます。
+同じコマンド定義から、ヘルプ、シェル補完、マニュアルページ、エージェントスキルを生成できます。action からデータを返せば、人向けのフォーマットは一度定義するだけで済み、スクリプトやエージェントはその結果を JSON として読み取れます。
 
-コマンドの定義は一度だけで済みます。引数とフラグの定義がそのままパースと型推論に使われ、同じ定義からモジュールがヘルプ、シェル補完、マニュアルページ、エージェントスキルを生成します。用途ごとに CLI の説明を別々に管理する必要はありません。
-
-`crustjs` パッケージにはすべての[フレームワークモジュール](/ja/docs/modules#framework-modules)が含まれており、サードパーティのランタイム依存関係はありません。スタイリングやプロンプトなどのスタンドアロンライブラリは、フレームワークなしでも単体で使えます。
+`crustjs` を一度インストールすれば、`crustjs/extensions` などの[フレームワークのインポート](/ja/docs/modules#framework-modules)が使えます。ビルドの準備ができたら、`@crustjs/cli` を別途インストールしてください。スタイリングやプロンプトなどの[スタンドアロンライブラリ](/ja/docs/modules#standalone-libraries)は、フレームワークなしでも単体で使えます。
 
 コーディングエージェントを使っている場合は、プロジェクト内のパッケージに合わせたガイダンスを用意して、[エージェントをセットアップ](/ja/docs/agent-setup)しましょう。
 
@@ -60,7 +58,7 @@ $ bun run src/cli.ts message.txt --json
   href="/ja/docs/modules"
 />
 
-  <Card title="API リファレンス" description="すべての API シグネチャと型" href="/ja/docs/api" />
+  <Card title="API リファレンス" description="コアのメソッド、型、エラー" href="/ja/docs/api" />
 </Cards>
 
 <CommunityLinks />

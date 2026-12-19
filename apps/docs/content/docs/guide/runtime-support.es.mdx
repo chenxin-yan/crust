@@ -24,12 +24,22 @@ En ambos casos, la salida es:
 Hello, Ada!
 ```
 
-La comprobación de tipos requiere TypeScript 5.9 o posterior.
+La comprobación de tipos requiere TypeScript 5.9 o posterior. Estas funciones opcionales necesitan herramientas más recientes:
+
+- [AOT y recorte en Bun](/es/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation): Bun 1.5+.
+- [Compilación de binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries): Node.js 26+.
+- [Tipado del cliente OpenAPI con inspex](/es/docs/modules/openapi#typed-client): TypeScript 7.1+ y Node.js 26+.
 
 Node.js ejecuta el archivo TypeScript directamente, eliminando sus tipos. Para ello:
 
 - Establece `"type": "module"` en `package.json`.
 - Usa solo sintaxis de TypeScript borrable: nada de enums ni propiedades de parámetro. Consulta [la eliminación de tipos de Node](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping) para conocer sus limitaciones.
+
+Diferencias entre entornos de ejecución que debes tener en cuenta si te diriges a ambos:
+
+- **Archivos `.env`:** Bun carga los archivos `.env` automáticamente; Node.js no.
+- **Importaciones de JSON:** usa [importaciones de JSON portables](/es/docs/guide/build-and-distribution#read-name-and-version-from-packagejson).
+- **APIs del entorno de ejecución:** evita las APIs exclusivas de Bun, como [`@crustjs/tui`](/es/docs/modules/tui).
 
 ## Elige un entorno de ejecución para tu proyecto [#choose-a-runtime-for-your-project]
 
@@ -46,4 +56,4 @@ Consulta la [configuración del paquete](/es/docs/guide/build-and-distribution#s
 
 ## Compilar y ejecutar por separado [#build-separately-from-running]
 
-No necesitas Bun para ejecutar código fuente de Node.js ni una CLI de Node.js ya compilada. El [comando `crust`](/es/docs/modules/crust#install) se ejecuta en Node.js, pero `crust build` usa el `bun` disponible en `PATH` para preparar las Command Snapshots y empaquetar el código, incluso para destinos de Node.js. Distribuyas un paquete de entorno de ejecución o binarios independientes —y publiques en npm o en otro canal—, eso no depende de tu entorno de ejecución; consulta [Compilación y distribución](/es/docs/guide/build-and-distribution).
+Para ejecutar código fuente de Node.js o una CLI de Node.js ya compilada no se necesita Bun, pero para compilarla sí: `crust` se ejecuta en Node.js y usa el `bun` del `PATH` para cada destino. Consulta los [requisitos de compilación](/es/docs/modules/crust#install) y cómo [elegir un artefacto](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship).

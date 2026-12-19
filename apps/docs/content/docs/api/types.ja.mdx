@@ -3,13 +3,13 @@ title: "型"
 description: 公開コマンド定義、スナップショット、Command Action コンテキスト、Context、および拡張。
 ---
 
-このページで紹介する型はすべて、`crustjs` から型としてエクスポートされています。表は各型を宣言している元の定義から生成されており、一部のジェネリック制約やオーバーロードは省略されています。正確な仕様については、各セクションのソースリンクを参照してください。ほとんどのアプリケーションでは、これらの型を明示的に記述する必要はありません。`.args()`、`.flags()`、`.provide()`、`.action()` が型を推論してくれます。
+ほとんどのアプリケーションでは、型推論に任せておけば十分です。明示的な型注釈が必要な場合は、これらの型を `crustjs` からインポートしてください。表には宣言の概要をまとめています。正確なジェネリック制約やオーバーロードについては、ソースリンクを参照してください。
 
 ## 定義の型 [#definition-types]
 
 [`types.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/types.ts) で宣言されています。
 
-定義に存在しないプロパティ (たとえばスペルミスした `requried` など) は、定義を記述するすべての場所でコンパイルエラー (`FIX_UNKNOWN_PROPERTY`) になります。対象となるのは `.flags()`、`.args()`、`defineFlag()`、`defineArg()`、Context や 拡張 の `.flags()`、拡張 の `.globalFlags()`、そしてコマンドの config です。値が設定された未知のプロパティが TypeScript のチェックをすり抜けた場合、インストール済みの 拡張 がそのキーを所有していない限り、実行時 (ソースからの実行時および `crust build` 内) に `DEFINITION` (`unowned-key`) エラーで失敗します。
+スペルミスした `requried` のような未知のプロパティは、TypeScript によって拒否されます。値が設定されたプロパティが TypeScript のチェックをすり抜けた場合、インストール済みの拡張機能がそのキーを所有していない限り、[定義チェック](/ja/docs/api/crust#definition-checks)で `DEFINITION` (`unowned-key`) エラーとなり失敗します。
 
 ### `ValueType` [#valuetype]
 
@@ -40,13 +40,7 @@ const args = [
 
 デフォルト値のない必須のコア可変長引数は、空でないタプルに解決されます。スカラーの `default` を持つ可変長引数が省略された場合は、`[default]` に解決されます。`parse` は要素ごとに 1 回実行されます。
 
-`variadic` は `VariadicMode` 型で、引数がどのワードを収集するかを指定します。
-
-| 値                  | 収集対象                                                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `true`              | 残りの位置引数の値 (`--` 以降のワードを含む)                                                                               |
-| `"afterDoubleDash"` | `--` 以降のワードのみ (clap の `Arg::last` と同様) 。他の引数には `--` より前のワードだけが割り当てられます                |
-| `"passthrough"`     | コマンドの最初の位置引数以降のすべてのワード (入力されたまま) 。コマンドがフラグを読み取るのは、その位置引数より前だけです |
+`VariadicMode` (`true`、`"afterDoubleDash"`、`"passthrough"`) の選び方については、[ラッパーコマンド](/ja/docs/guide/arguments-and-flags#wrapper-commands)を参照してください。
 
 ```ts
 const args = [
@@ -56,21 +50,34 @@ const args = [
 ] as const satisfies ArgsDef;
 ```
 
-ここで `packages` は常に `string[]` ですが、`extra` は `string[] | undefined` です。`--` がない場合、`extra` は `undefined` となり、[ソース](#valuesource)を持ちません。`--` だけを指定すると、ソース `argv` で `[]` が渡されます。また、`run()` で `extra: []` を指定すると、ソース `run` で `[]` が渡されます。どちらの空配列でもデフォルト値は適用されません。他のモード (`true` と `"passthrough"`) では、デフォルト値がなく省略された場合に `[]` になります。
+ここで `packages` は常に `string[]` です。`extra` の[ソース](#valuesource)によって、省略と明示的な空リストを区別できます。
+
+| 入力                   | `extra`     | ソース |
+| ---------------------- | ----------- | ------ |
+| `--` なし              | `undefined` | なし   |
+| `--` のみ              | `[]`        | `argv` |
+| `run()` で `extra: []` | `[]`        | `run`  |
+
+明示的な空リストではデフォルト値は適用されません。他のモード (`true` と `"passthrough"`) では、デフォルト値がなく省略された場合に `[]` になります。
 
 引数リストの順序は、`.args()` の呼び出しをまたいで TypeScript がチェックします。ランタイムでのチェックは行われません。
 
-- `"afterDoubleDash"` または `"passthrough"` の引数は最後に置きます (`FIX_LAST_ARGUMENT_POSITION`) 。
-- `variadic: true` の引数は、最後に置くか、末尾の `"afterDoubleDash"` 引数の直前に置きます (`FIX_VARIADIC_POSITION`) 。
-- 省略可能な引数の後に必須の引数を置くことはできません (`FIX_REQUIRED_AFTER_OPTIONAL`) 。ただし `"afterDoubleDash"` 引数は例外で、こちらは `--` の後に続きます。`default` を持つ引数は省略可能とみなされ、スキーマが `undefined` を受け付けるスキーマベースの引数も同様です。`z.coerce.number()` のように入力が `unknown` のスキーマは、どちらにも該当しません。このような引数はエラーとして検出されず、その後に必須の引数を置くこともできます。
+- `"afterDoubleDash"` または `"passthrough"` の引数は最後に置きます。
+- `variadic: true` の引数は、最後に置くか、末尾の `"afterDoubleDash"` 引数の直前に置きます。
+- 省略可能な引数の後に必須の引数を置くことはできません。ただし、`"afterDoubleDash"` で `--` の後に続く場合は例外です。
+- デフォルト値を持つ引数、または `undefined` を受け付けるスキーマを持つ引数は省略可能になります。`z.coerce.number()` のようにスキーマの入力が `unknown` の場合、このチェックでは必須とも省略可能ともみなされません。
 
-型付きの `run()` 入力、`--input`、MCP では、どのモードも名前を指定して配列として渡します。`--` の前後を問わず、どの引数にも受け取られない単語は使用法エラーになります。詳しくは[ラッパーコマンド](/ja/docs/guide/arguments-and-flags#wrapper-commands)を参照してください。
+型付きの `run()` 入力、`--input`、MCP では、どのモードも名前を指定して配列として渡します。`--` の前後を問わず、どの引数にも受け取られない単語は使用法エラーになります。
 
-スキーマベースの引数は、`name`、省略可能な `description` と `variadic`、そして Standard Schema を持ちます。このスキーマが受け取るのは、スカラーの場合は `string | undefined`、`"afterDoubleDash"` の場合は `string[] | undefined`、その他の可変長モードの場合は `string[]` です。型変換、デフォルト値、必須かどうか、選択肢、検証はスキーマが担うため、`type`、`required`、`default`、`choices`、`parse` は使用できません。スキーマの出力型はそのまま Command Action に渡されます。値が渡されたときにその値を受け付けられない入力型のスキーマ (`z.coerce.number()` ではなく `z.number()` など) は、TypeScript によって拒否されます。
+#### スキーマ引数 [#schema-arguments]
+
+`type`、`required`、`default`、`choices`、`parse` の代わりに `schema` を使用します。`name` はそのまま残し、必要に応じて `description` と `variadic` も指定できます。
 
 ```ts
 const args = [{ name: "port", schema: z.coerce.number().int().min(1) }] as const satisfies ArgsDef;
 ```
+
+スキーマは[生の入力](/ja/docs/guide/values-and-validation#what-the-schema-receives)を受け付ける必要があります。たとえば、スカラーはテキストとして渡されるため、ここで `z.number()` を指定すると TypeScript によって拒否されます。action はスキーマの出力を受け取ります。
 
 ### `FlagDef` [#flagdef]
 
@@ -89,19 +96,36 @@ const flags = {
 } satisfies FlagsDef;
 ```
 
-boolean フラグは値を取りません。`--color=false` は `PARSE` エラーになります。`--no-<name>` と `--no-<alias>` は `default: true` または `negatable: true` のフラグにのみ存在し、ヘルプ、man ページ、補完、生成された skills では `default: true` の場合にのみ表示されます。それ以外の型に `negatable` を指定するとコンパイルエラーになります。
+#### スイッチとカウント [#switches-and-counts]
 
-`type: "count"` は出現回数を数えます。`-vvv` は `3`、フラグを省略した場合は `0` で、型は `number` です。値、否定、`default`、`required`、`multiple`、`env`、`valueName` は取りません (指定できるのは `description`、`short`、`aliases`、`hidden`、`deprecated`、`requires` などのメタデータのみです) 。
+- **真偽値:** `--color=false` は `PARSE` エラーになります。代わりに `--no-color` を使ってください。`negatable: true` または `default: true` を指定すると、名前と長いエイリアスで否定形が使えます。生成されるドキュメントと補完に否定形が表示されるのは、`default: true` の場合だけです。`negatable` を指定できるのは真偽値だけです。
+- **カウント:** `-vvv` は `3` になり、省略すると `0` になります。型は `number` です。カウントには値、否定形、`default`、`required`、`multiple`、`env`、`valueName` のいずれも指定できません。
 
-`valueName` は、値を取るフラグについて、ヘルプ、man ページ、skills、`--llms` インデックスに表示する値の名前を指定します。`valueName: "bytes"` なら `--memory <bytes>`、指定しなければ型名を使って `--memory <string>` となります。値を取らないフラグ (`boolean`、`count`、排他グループのキー) に指定するとコンパイルエラーになります。
+#### 環境変数と複数値 [#environment-and-repeated-values]
 
-`env` には変数名を 1 つ、または変数名のリストを指定します (リストの場合、最初に設定されている変数が使われます) 。env が参照されるのは、フラグに値がない場合、つまり argv に出現しない場合か、構造化された [`run()`](/ja/docs/api/crust#runapp-path-input-options) の入力で省略された場合のみです。指定された値は env より優先され、env は `default` より優先されます。env の値には argv トークンと同じ変換が適用され、`required` も満たします。boolean の場合、空の変数は未設定として扱われます。変数は `process.env` から読み取られ、MCP ツール呼び出しではサーバー側の `process.env` が使われます。ヘルプ、man ページ、生成された skills には `[env: NAME]` が表示され、値そのものは表示されません。
+`env` には名前を1つ、またはリストで指定できます。`process.env` で最初に設定されている変数が優先されます。MCP ではサーバーの環境変数が使われます。ヘルプ、man ページ、スキルには変数名のみが記載され、値は表示されません。
 
-`delimiter` は、argv で指定された文字列と環境変数のテキストを同じように分割します。`multiple: true` が必要で、空のセグメントは除外されます。そのため `--tags ""` は `[]` になります (フラグが required の場合を除く) 。一方、セグメントが 1 つも残らない変数は未設定として扱われます。boolean の argv スイッチは分割されません。
+| 入力                                                                               | 使用される値                                       |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------- |
+| argv または [`run()`](/ja/docs/api/crust#runapp-path-input-options) でフラグを指定 | 指定された値                                       |
+| フラグを省略し、変数が設定されている                                               | argv のトークンとして変換され、`required` を満たす |
+| どちらも指定されていない                                                           | 宣言されたデフォルト値 (ある場合)                  |
 
-`hidden: true` を指定すると、フラグは通常どおり解析されますが、ヘルプ、man ページ、補完、生成された skills、検索、コマンド入力スキーマには表示されません。`deprecated: "message"` を指定すると、コマンドラインでそのフラグが指定されたときに stderr に `Warning: flag "--name" is deprecated. message` が一度だけ出力され、ヘルプには `[deprecated: message]` が追加されます。コマンド入力スキーマでは `deprecated: true` としてマークされます。`requires: ["json"]` には、そのフラグを指定したときに併せて指定されている必要がある、同じレコード内のフラグ名を指定します。ルート専用の拡張機能フラグでは、同じ拡張機能で先に宣言されたグローバルフラグも指定できます。それ以外の名前を指定するとコンパイルエラーになります。詳しくは[非表示および非推奨のフラグ](/ja/docs/guide/arguments-and-flags#hidden-and-deprecated-flags)を参照してください。
+真偽値の変数が空の場合は、未設定として扱われます。`multiple: true` の場合、`delimiter` は文字列フラグの各指定値と環境変数のテキストを分割し、空のセグメントを除外します。真偽値のスイッチは分割されません。
 
-`type: "exclusive"` は、相互に排他的なフラグを 1 つのエントリとしてまとめて宣言します。`flags` にはメンバーを指定します。メンバーはそれぞれ独自の表記を持つ単一値のコアフラグで、`default`、`required`、`negatable`、`requires` は持てません。`required: true` を指定すると、いずれか 1 つのメンバーの指定が必須になります。このエントリにそれ以外のキーはありません。値は、指定されたメンバーに応じた `{ flag, value }` (boolean メンバーの場合は `{ flag }`) または `undefined` で、型付きの `run()` 入力も同じ形になります。詳しくは[複数のフラグから 1 つを選ぶ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)を参照してください。
+`--tags ""` は空のリストを指定します (required の場合は無効) 。分割後にセグメントが1つも残らない環境変数のテキストは、未設定として扱われます。
+
+#### ヘルプと表示 [#help-and-visibility]
+
+- `valueName: "bytes"` を指定すると、ヘルプ、man ページ、スキル、`--llms` で `--memory <string>` ではなく `--memory <bytes>` と表示されます。真偽値フラグ、カウントフラグ、排他グループのキーでは `valueName` を指定できません。
+- `hidden: true` を指定すると、フラグは引き続き使用できますが、ヘルプ、man ページ、補完、スキル、検索、コマンドの入力スキーマには表示されなくなります。
+- `deprecated: "message"` を指定すると、argv でそのフラグが渡されたときに stderr へ一度だけ警告が出力されます。ヘルプには `[deprecated: message]` が付加され、入力スキーマには `deprecated: true` が設定されます。詳しくは[非表示および非推奨のフラグ](/ja/docs/guide/arguments-and-flags#hidden-and-deprecated-flags)を参照してください。
+
+#### 関連するフラグ [#related-flags]
+
+`requires: ["json"]` には、同じレコード内のフラグ名を指定します。ルート専用の拡張機能フラグでは、同じ拡張機能で先に宣言されたグローバルフラグも必須として指定できます。デフォルト値、`false` の真偽値、空のリストの場合、この要件は適用されません。排他グループに対する要件は、そのグループのいずれかのメンバーが指定されていれば満たされます。
+
+[複数のフラグから 1 つを選ぶ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)には、`type: "exclusive"` を指定します。選択を必須にするには `required: true` を追加します。
 
 ```ts
 const flags = {
@@ -113,12 +137,14 @@ const flags = {
   jq: { type: "string", requires: ["json"] },
   json: { type: "boolean" },
 } satisfies FlagsDef;
-// flags.scope: { flag: "org-id"; value: string } | { flag: "all" }
+// In the action, flags.scope is { flag: "org-id"; value: string } | { flag: "all" }
 ```
 
-スキーマベースのフラグでは、`type: "string" | "boolean"` は値トークンが後に続くかどうかを宣言するためだけに設定します。このほかに指定するのは `schema` と、構文フィールドの `description`、`short`、`aliases`、`multiple`、`env`、`delimiter`、および (boolean のみ) `negatable` です。スキーマは生の `string | undefined` または `boolean | undefined` を受け取ります。`multiple: true` の場合は、フラグが指定されていれば配列を、省略されていれば `undefined` を受け取ります。引数の場合と同様に、入力型が指定済みの値を受け付けられないスキーマは TypeScript によって拒否されます。
+排他グループで指定できるのは `type`、`flags`、および任意の `required` のみです。メンバーはそれぞれ独自の表記を持つ単一値のコアフラグで、`default`、`required`、`negatable`、`requires` は持てません。型付きの `run()` 入力では、action と同じタグ付きの値を使います。任意のグループを省略した場合は `undefined` になります。
 
-`type: "json"` を指定したスキーマベースのフラグは、値トークンを 1 つ受け取り (`multiple` や `delimiter` は使用不可) 、それを JSON として解析します。スキーマは解析済みの `JsonValue | undefined` を受け取り、構造化入力 (`run()`、`--input`、MCP) では JSON 値そのものが渡されます。JSON データでない値は `PARSE` エラーになります。入力型は JSON データを受け付ける必要があります。型付きの `run()` 入力にはその入力型が使われ、スキーマの入力 JSON Schema がそのフラグのコマンド入力プロパティになります。
+#### スキーマフラグ [#schema-flags]
+
+フラグの `type` は、Crust がコマンドラインをどう読み取るかを決めます。指定された値をスキーマが受け付けるかどうかは、TypeScript によってチェックされます。
 
 ```ts
 const flags = {
@@ -127,6 +153,16 @@ const flags = {
   body: { type: "json", schema: z.object({ name: z.string() }) },
 } satisfies FlagsDef;
 ```
+
+| 型          | 指定時にスキーマが受け取る入力                                |
+| ----------- | ------------------------------------------------------------- |
+| `"string"`  | 生のテキスト                                                  |
+| `"boolean"` | 真偽値 (値トークンなし)                                       |
+| `"json"`    | 解析済みの JSON。`run()`、`--input`、MCP では JSON 値そのもの |
+
+フラグを省略すると `undefined` が渡されます。文字列フラグと真偽値フラグは `multiple` (指定時にスキーマが配列を受け取ります)、`env`、および `multiple` と併用する `delimiter` をサポートします。どちらも `description`、`short`、`aliases` を受け付けますが、`negatable` を受け付けるのは真偽値フラグのみです。
+
+JSON フラグは値トークンを 1 つ受け取り、`multiple` や `delimiter` は使用できません。JSON でない入力は `PARSE` エラーになります。スキーマの入力型によって型付きの `run()` 値が決まり、スキーマの入力 JSON Schema がツールに対するフラグの説明になります。
 
 ### `defineFlag` と `defineArg` [#defineflag-and-definearg]
 
@@ -172,15 +208,25 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras` [#argextras-flagextras-valueflagextras-and-commandextras]
 
-引数定義、フラグ定義、値を受け取るフラグ定義、およびコマンドメタデータ (ルートの [`RootCommandMeta`](/ja/docs/api/crust#constructor) を含む) が継承する空のインターフェースです。`ArgSnapshot`、`FlagSnapshot`、`CommandSnapshot.meta` も同様にこれらを継承します。`ValueFlagExtras` は値を受け取るフラグ (boolean 以外のコアフラグ、スキーマの string/json フラグ、boolean 以外の exclusive メンバー) にのみ適用され、`boolean`、`count`、`exclusive` フラグにこれらのキーを指定するとコンパイル時にエラーになります。パッケージはモジュール拡張 (`declare module "crustjs" { interface FlagExtras { hint?: string } }`) でオプションのキーを追加し、そのパッケージの 拡張 が [`.owns()`](#extensionbuilder) でそのキーを宣言します。コアはこうしたキーを読み取らず、変更を加えずにそのままスナップショットへ渡します。詳しくは[定義キーを所有する](/ja/docs/guide/extensions#own-a-definition-key)を参照してください。
+[モジュール拡張](/ja/docs/guide/extensions#own-a-definition-key)を使うと、定義に任意のプロパティを追加できます。キーは、それを読み取る拡張機能で [`.owns()`](#extensionbuilder) を使って登録してください。
+
+| インターフェース  | キーを指定できる場所                                                               |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `ArgExtras`       | 引数                                                                               |
+| `FlagExtras`      | フラグ                                                                             |
+| `ValueFlagExtras` | 値を取るフラグ (スキーマ文字列フラグ、JSON フラグ、真偽値以外の排他メンバーを含む) |
+| `CommandExtras`   | コマンドのメタデータ ([ルートメタデータ](/ja/docs/api/crust#constructor)を含む)    |
+
+真偽値フラグ、カウントフラグ、および排他グループ自体に値専用のキーを指定すると、TypeScript がエラーにします。Crust は追加の値を変更せずに `ArgSnapshot`、`FlagSnapshot`、`CommandSnapshot.meta` へ渡します。
 
 ### `CommandSectionInput` [#commandsectioninput]
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="CommandSectionInput" />
 
-プレーンテキストのセクションです。必要に応じて `only` または `except` (併用不可) を指定し、空でない `SectionConsumer` のリストに対象を絞り込めます。`SectionConsumer` は 拡張、または `help`、`man`、`skills` の各 拡張 ファクトリのように、`.id` で id を公開している任意の値です。拡張 以外のコンシューマーを対象にする場合は、id 文字列も指定できます。`SectionAudience` は `only` / `except` の部分のみを表す型です。`literal: true` を指定すると、本文は整形済みの行として扱われます。help は本文をすべて1行ずつそのまま出力し、man ページはリテラル表示として、Markdown レンダラーはフェンス付きコードブロックとして出力します。そのため、どのレンダラーでも本文が再整形されることはありません。
+セクションを使うと、コマンドのドキュメントにプレーンテキストを追加できます。たとえば、エージェント向けの指示をヘルプに表示しないようにするには、次のようにします。
 
 ```ts
+import type { CommandSectionInput } from "crustjs";
 import { help } from "crustjs/extensions";
 
 const sections = [
@@ -189,11 +235,20 @@ const sections = [
 ] satisfies CommandSectionInput[];
 ```
 
-レンダラーは、まずセクションを対象読者ごとに絞り込み、次に大文字と小文字を区別してタイトルが完全に一致するエントリーをマージし、本文を改行でつなげます。`CommandSection` はスナップショットの `meta.sections` に格納される検証済みの形式で、コンシューマーは 拡張 の ID に解決済みです。`only` または `except` の型は `readonly string[]` です。入力の空でないリストはコンシューマーごとに 1 つの ID に変換され、型付けされていない入力から渡された空のリストはそのまま保持されます。
+- **対象:** `only` と `except` のどちらか一方を設定します。両方を同時に設定することはできません。どちらも空でない `SectionConsumer` 値のリストを受け取ります。値には、拡張機能、`id` を持つオブジェクトまたはファクトリー、あるいは id 文字列を指定できます。この部分のみを表す型が `SectionAudience` です。
+- **書式:** `literal: true` を指定すると、テキストを再折り返しせずに改行をそのまま保持します。man ページではリテラル表示、Markdown ではフェンス付きコードブロックとして出力されます。
+- **結合:** レンダラーは対象に基づいてフィルタリングしたあと、タイトルが一致するもの(大文字と小文字を区別)を結合し、各本文の間に改行を挿入します。
 
-## Command Snapshots [#command-snapshots]
+スナップショットは、検証済みの `CommandSection` エントリを `meta.sections` に格納します。コンシューマーは id(`readonly string[]`)に変換されます。型付けされていない入力で空のリストが渡された場合は、空のまま保持されます。
 
-Command Snapshots は、コマンドツリーを凍結したシリアライズ可能な記述です。パッケージが [`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、または `CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加したキーは、値が変更されずにそのまま引き継がれるため、シリアライズできるかどうかはそれらの値次第です。Command Action、パーサー、スキーマ、Context 関数は含まれません。コマンドの `.result()` スキーマは `output: true` とその JSON Schema である `outputSchema` としてのみ表され、スキーマベースの arg や フラグ のスキーマは、その入力 JSON Schema である `inputSchema` としてのみ表されます。各 JSON Schema は、スキーマから JSON Schema を生成できる場合にのみ含まれます。スナップショットは Command Action、拡張 のフック、および `COMMAND_NOT_FOUND` の詳細に渡されます。[`snapshot.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts) で宣言されています。
+## Command Snapshot [#command-snapshots]
+
+Command Snapshot は、action、パーサー、実行可能なスキーマ、Context 関数を除いた形でコマンドツリーを記述したものです。action、拡張機能のフック、`COMMAND_NOT_FOUND` の詳細情報には、この凍結済みスナップショットが渡されます。
+
+- 結果を宣言すると `output: true` が設定されます。変換可能なスキーマがある場合は、結果には `outputSchema`、引数とフラグには `inputSchema` が提供されます。
+- [追加キー](#argextras-flagextras-valueflagextras-and-commandextras)の値はそのまま保持されます。スナップショットを保存する予定がある場合は、シリアライズ可能な値を使用してください。
+
+詳しくは[ソースの宣言](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/snapshot.ts)を参照してください。
 
 ### `CommandSnapshot` [#commandsnapshot]
 
@@ -220,7 +275,9 @@ Command Action、拡張 のフック、`COMMAND_NOT_FOUND` の詳細から取得
   name="FlagSnapshot"
 />
 
-`required` は、パーサーが実際に適用する必須かどうかを表します。定義に `default` がある場合、このフィールドは存在しません。スキーマに基づく引数やフラグでは、スキーマが値の欠落を拒否する場合に `true` になります。非同期で検証を行うスキーマは任意として表示されます。`URL` のデフォルト値は文字列に変換されます。`env` には変数名 (複数の場合もあります) が記録され、値そのものは記録されません。オブジェクト型の JSON のデフォルト値はコピーではなく共有参照です。変更不可として扱ってください。
+- `required` は、デフォルト値がある場合は存在しません。スキーマに基づく入力では、スキーマが値の欠落を拒否する場合に true になります。非同期スキーマは任意として表示されます。
+- `env` には変数名が記録され、値そのものは記録されません。
+- URL のデフォルト値は文字列に変換されます。オブジェクト型の JSON のデフォルト値は共有参照です。変更不可として扱ってください。
 
 ## 型付き呼び出し [#typed-invocation]
 
@@ -232,7 +289,7 @@ Command Action、拡張 のフック、`COMMAND_NOT_FOUND` の詳細から取得
 | `CommandPath<Tree>`                  | ルートパス `[]` を含む、ツリー内の有効なすべてのパス                                                             |
 | `CommandShape` / `CommandShapeAt`    | パスで選択されるコマンドの引数、フラグ、サブツリー、結果、イベントの型                                           |
 | `RunInput<Shape>`                    | 構造化された `args` / `flags` 入力。シェイプにないセクションは省略されます                                       |
-| `InputArgs` / `InputFlags`           | `RunInput` で使われるパース前の入力値の型                                                                        |
+| `InputArgs` / `InputFlags`           | `RunInput` で使われる解析前の入力値の型                                                                          |
 | `RunInputArguments` / `RunArguments` | 必須項目がない場合に `input` を省略可能にする引数タプル                                                          |
 | `CommandHandle<Shape>`               | `at()` が返す、パスに紐づいた呼び出しハンドル。読み取り専用の `path` と `run()` を持ちます                       |
 | `ShapeRunOutcome<Shape>`             | コマンドシェイプの `RunOutcome`。結果とイベントの型を含みます                                                    |
@@ -245,9 +302,20 @@ type Path = CommandPath<(typeof app)["_types"]["tree"]>; // e.g. readonly [] | r
 type GreetInput = RunInput<CommandShapeAt<(typeof app)["_types"]["shape"], readonly ["greet"]>>;
 ```
 
-`Crust._types` は、アプリケーションで推論されたフラグ、引数、Context、ツリー、形状、ルートメタデータ (`rootMeta`) を表す型専用のビューで、ランタイムでの値は持ちません。`AnyCrust` には定義用のメソッドがありません。検査や `execute()`、真に動的な `run()` 呼び出しに使ってください。
+`Crust._types` は、アプリケーションで推論されたフラグ、引数、Context、ツリー、シェイプ、ルートメタデータ (`rootMeta`) を表す型専用のビューで、ランタイムでの値は持ちません。`AnyCrust` には定義用のメソッドがありません。検査や `execute()`、真に動的な `run()` 呼び出しに使ってください。
 
-JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジェクト、配列を受け付けます。`Date`、`bigint`、関数は対象外です。ランタイムでは、スキーマの有無にかかわらず、`NaN`、循環参照、オブジェクト内にネストされた `URL` など、JSON データでない値は `PARSE` エラーになります。値の中のゲッターがエラーを投げた場合は、そのエラーがそのまま投げられます。渡された JSON はバインド時にコピーされます。フックが参照するのはこのコピーで、スキーマで変換しない限り、アクションもこのコピーを受け取ります。`url` 入力は `URL` を受け付けます。`multiple` フラグや可変長引数は readonly を含む任意の配列を受け取り、必須の場合は少なくとも 1 つの値が必要です。`readonly Template[]` のようにランタイムで構築された `choices` リストでは、入力の型はリストの要素型になります。ランタイムでしか判明しないコマンドエイリアスは型付きパスになりません。コマンド名を使ってください。
+### 入力値 [#input-values]
+
+| 定義                    | `run()` に渡すもの                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| `json`                  | JSON プリミティブ、配列、JSON 互換オブジェクト。`Date`、`bigint`、関数は渡せません。 |
+| `url`                   | `URL` インスタンス                                                                   |
+| `multiple` または可変長 | 配列 (readonly 配列も可) 。必須の場合は要素を 1 つ以上指定してください。             |
+| 動的な `choices`        | リストの要素型の値 (例：`readonly Template[]` の場合は `Template`)                   |
+
+ランタイムにしか判明しないエイリアスには、コマンド名を使用してください。こうしたエイリアスは型付きパスに含まれません。
+
+Crust は、フックに渡す前に JSON入力をコピーします。スキーマで変換しない限り、action が受け取るのはそのコピーです。スキーマを使用しても、`NaN`、循環参照、ネストされた `URL` は `PARSE` エラーになります。getter がスローしたエラーはそのまま伝播します。
 
 ### `RunOutcome<Result, Events>` [#runoutcomeresult-events]
 
@@ -295,7 +363,9 @@ JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジ�
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationOptions" />
 
-`run(app, path, input?, options?)` および `handle.run(input?, options?)` の最後に指定する、省略可能な引数です。
+`run(app, path, input?, options?)` および `handle.run(input?, options?)` の最後に指定する、省略可能な引数です。`provide` を使うと、1 回の呼び出しに限って Context を置き換えられます。
+
+新しい名前を追加しても、推論される型やフラグは増えません。フラグを持たない Context は、ランタイムで問題なく読み取れます。コマンドがその Context のフラグをまだ解析していない場合、読み取りは `context-flags-not-parsed` で失敗します。テストダブルに置き換える前に、[Context を宣言してください](/ja/docs/api/crust#usefactories)。
 
 ### `ExecuteOptions` [#executeoptions]
 
@@ -312,9 +382,25 @@ JSON 入力は、JSON プリミティブ、構造的に JSON 互換のオブジ�
   name="CrustCommandContext"
 />
 
-`ctx` は、コマンドパス上で利用可能な Context を保持する遅延評価の `ContextBag` です。`rootCommand` はルートのスナップショットで、拡張 による追加分も含みます。`exitCode(n)` は `0` から `255` までの整数を受け取り、action の完了時に使われる終了コードを設定します。設定後も action の処理は続行され、複数回呼び出した場合は最後の呼び出しが有効になります。また、例外がスローされた場合はそちらが優先されます ([終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照) 。
+- `ctx` を使うと、コマンドパス上の Context に遅延評価でアクセスできます。
+- `rootCommand` はルートのスナップショットで、拡張機能 による追加分も含みます。
+- `exitCode(n)` は、action を止めずに[終了ステータス](/ja/docs/guide/error-handling#exit-status)を設定します。`0` から `255` までの整数を渡してください。action が例外をスローしない限り、最後の呼び出しが有効になります。
 
-`runCommand` は `crustjs` からインポートし、元の action コンテキストを第 1 引数として渡してください。コンテキストのコピーや、別にインストールされた コア のコンテキストを渡すと、失敗の結果が返されます。`runCommand(context, path, input?, options?)` は、[`run()`](/ja/docs/api/crust#runapp-path-input-options) と同様に同じアプリケーション内のコマンドを実行し、例外をスローすることなく [`RunOutcome`](#runoutcomeresult-events) に解決されます。これは独自の Context、拡張 フック、キャプチャされた出力を持つ新しい呼び出しであるため、呼び出し元の `provide` による置き換えは適用されません。`options.signal` を指定しない限り、呼び出し元の呼び出しと一緒にキャンセルされます。また、`options.stdin` を指定しない限り、`stdin` は空になります。コマンドはそれを含むアプリケーションより先に定義されるため、型付けはされません (パスは `string[]` で、入力は実行時までチェックされません) 。拡張 のコマンドでは、これを `rootCommand` と組み合わせることで、アプリのコマンドを検索して実行できます。
+### `runCommand(context, path, input?, options?)` [#runcommandcontext-path-input-options]
+
+action から別のコマンドを呼び出します。**元の action のコンテキスト**を渡してください。コピーや、別にインストールされた Crust のコンテキストは使えません。どちらを渡しても失敗の結果が返ります。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/run-command.ts
+</include>
+
+`service` を実行すると `Ready` が出力されます。これは、ルートが `service status` からキャプチャした出力を転送するためです。
+
+`runCommand()` は、失敗した場合も含めて [`RunOutcome`](#runoutcomeresult-events) に解決されます。[`run()`](/ja/docs/api/crust#runapp-path-input-options) とは異なり、パスと入力のチェックはランタイムでのみ行われます。コマンドを探すには `rootCommand` を使用してください。
+
+- **新規の呼び出し:** 呼び出されたコマンドは、独自の Context、フック、キャプチャした出力を持ちます。呼び出し元の `provide` による置き換えは適用されません。
+- **入力:** `options.stdin` を指定しない限り、stdin は空になります。
+- **キャンセル:** `options.signal` を指定しない限り、呼び出し元のキャンセルが適用されます。
 
 ## コンテキストの型 [#context-types]
 
@@ -346,7 +432,10 @@ app.provide(config()); // runs setup lazily in each invocation
 app.provide(config.of({ region: "us" })); // precomputed value, e.g. a test double
 ```
 
-`.of(value)` は、依存関係を持たず、ファクトリーが所有するフラグとセクションを保持したインスタンスを作成します。このインスタンスは、ファクトリー自身のインスタンス (`ReturnType<typeof config>`) を使える場所ならどこにでも代入でき、何も要求しません。Context を `.use()` するコマンドに必要なのは Context そのものだけで、実際のセットアップが読み取るものは必要ありません。コマンドの `ctx` には `.use()` で指定した Context しか含まれないため、そうした依存関係を読み取るには名前で指定するしかなく、指定した時点でそれを要求することになります。それを取得する呼び出しでは毎回、`value` が破棄可能であれば破棄されます ([テストで Context を置き換える](/ja/docs/guide/contexts#replace-a-context-in-tests)を参照) 。
+[テストダブル](/ja/docs/guide/contexts#replace-a-context-in-tests)には `.of(value)` を使います。ファクトリーのフラグとセクションは保持したまま、セットアップとその依存関係をスキップします。このインスタンスは、`ReturnType<typeof config>` を含め、元のインスタンスを使える場所ならどこにでも代入できます。
+
+- 元の依存関係のいずれかを必要とするコマンドは、それを `.use()` で指定する必要があります。
+- `value` が破棄可能な値であれば、それを読み取る呼び出しのたびに破棄されます。
 
 ### `ContextSetup` と `ContextBag` [#contextsetup-and-contextbag]
 
@@ -368,7 +457,12 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 ### `ContextMap` と `MergeContext` [#contextmap-and-mergecontext]
 
-`ContextMap` は、`.provide()` によって推論される Context レジストリの上限型です。利用側で定義する型にインデックスシグネチャは必要ありません。`MergeContext<A, B>` は `A & B` です。`AnyContextFactory` は任意の Context ファクトリーを、`AnyContextInstance` は任意の Context インスタンスを受け付けます。`ExtensionFactory` に `readonly AnyContextInstance[]` という型注釈を付けると、提供する Context を限定しないままにできます。これらはすべてのファクトリーとインスタンスに共通する部分を表すもので、特定のオプションやフラグの組み合わせを表すものではありません。`AnyContextFactory` はオプションと値の型が不明なため、呼び出すことも `.of(value)` でダブルを作ることもできませんが、`contextName` は利用できます。
+| 型                   | 用途                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ContextMap`         | `.provide()` によって推論されるレジストリを表します。独自の型にインデックスシグネチャは不要です。                                                         |
+| `MergeContext<A, B>` | 交差型 `A & B`                                                                                                                                            |
+| `AnyContextFactory`  | 値やオプションがわからなくても、ファクトリーの `contextName` を調べられます。呼び出しや `.of()` の使用はできません。                                      |
+| `AnyContextInstance` | 任意のインスタンスを受け付けます。`ExtensionFactory` の型注釈で `readonly AnyContextInstance[]` を使うと、提供される Context を限定しないままにできます。 |
 
 ### `UseSource` と `UsedContexts` [#usesource-and-usedcontexts]
 
@@ -387,19 +481,32 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 `defineExtension(id)` はイミュータブルな fluent 定義を開始します。`defineExtension<MetaKeys>(id)` の場合は、さらに[ルートメタデータが必須になります](#rootmetakey)。`.factory()` 以外のすべてのメソッドは新しい凍結済みハンドルを返し、どのハンドルも `.extend()` に渡せる `Extension` です。最後にビルドするステップはありません。
 
-- コレクション系のメソッドは、呼び出すたびに追加されていきます。`.use()` はフックが利用する Context を宣言し、それらが所有するフラグはすべてのコマンドでパースされます。`.provide()` はチェーン内の位置に関係なく、Context インスタンスをアプリケーション全体にインストールします。ただし、フックから参照できるのは `.use()` でも宣言した場合のみで、そのフラグがパースされるのはルート、その直下のインライン子コマンド、およびそれらを `.use()` するコマンドだけです。`.flags(record)` はルート専用のフラグを、`.globalFlags(record)` はすべてのコマンドに適用されるフラグを所有します。どちらも通常の `FlagDef` レコードを受け付けます。同じ表記を両方のスコープに含めることはできません。`.add()` はルートに `defineCommand()` の定義を追加します。
+- コレクション系のメソッドは、呼び出すたびに追加されていきます。`.add()` はルートにコマンドを追加します。`.flags(record)` はルート専用のフラグを、`.globalFlags(record)` はすべてのコマンドに適用されるフラグを宣言します。同じ表記を両方のスコープに含めることはできません。
+- `.provide()` は Context をアプリケーション全体にインストールします。フックが参照できるのは `.use()` で宣言した Context のみです。どのコマンドがそれらのフラグをパースするかについては、[依存性注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。
 - ライフサイクル系のセッターは、以前のコールバックを置き換えます。`.setup()`、`.renderer()`、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()`、`.onError()` は[フック](#extensionhooks)を設定します。`.handle(flag, run, options)` は所有する 1 つのフラグの[ハンドラー](#extensionhandleoptions)を設定します。`.sections(snapshot)` は[セクションへの寄与](#extensionsectioncontribution)を返します。`.build(ctx)` は、ビルドツールが書き出す [`BuildArtifacts`](#buildartifacts) を返します。
 - 各コールバックの型は、チェーン内でそれより前に行われた宣言によって決まります。
 - [定義チェック](/ja/docs/api/crust#definition-checks)により、フラグの表記はメソッドの実行時に、追加されたコマンド名はアプリの準備時に、それぞれ衝突がないか検査されます。
-- `.owns(...keys)` または `.owns({ args?, flags?, commands? })` は、パッケージが [`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras`](#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加するキーのうち、この拡張が所有するものを宣言します。呼び出すたびに追加されます。オブジェクト形式では各キーの適用先を特定のサーフェスに限定でき、バリデーターのコールバックまたは `{ validate?, shared?: true }` を指定できます。`toJSON`、`inputSchema`、`extension`、`inherited` は `DEFINITION` エラー (`reserved-name`) で拒否されます。2 つの拡張が同じサーフェスで同じキーの所有を主張した場合、両方が `shared: true` を設定していない限り `duplicate-owner` で失敗します。また、インストール済みのどの拡張もそのサーフェスで所有していないキーを定義で設定すると、準備時に `unowned-key` で失敗します。これらの検査はすべて定義チェックの中で行われます。
+- `.owns(...keys)` または `.owns({ args?, flags?, commands? })` は[カスタム定義キー](#argextras-flagextras-valueflagextras-and-commandextras)を宣言します。オブジェクト形式では各キーの適用先を特定の定義に限定できます。ルールには `true`、バリデーター、または `{ validate?, shared?: true }` を指定します。同じサーフェスで同じキーを所有するすべての所有者が、共有を明示的に有効にする必要があります。
+- [定義チェック](/ja/docs/api/crust#definition-checks)は、予約名 (`toJSON`、`inputSchema`、`extension`、`inherited`)、所有者の重複、所有者のいないキーを拒否します。
+
+`OwnedKeyValidator` は、ソースからの実行時と `crust build` の実行中に同期的に実行されます。定義を拒否するには、`DEFINITION` の [`CrustError`](/ja/docs/api/errors) をスローしてください。Crust はバリデーターが返す Promise を待機しません。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="OwnedKeyCheckContext"
+/>
 
 `.factory(define)` は [`ExtensionFactory`](#extensionfactory) を返します。
 
 ### `ExtensionFactory` [#extensionfactory]
 
-ハンドルの `id` を持つ、呼び出し可能な `(...args) => Extension` です。`.factory((extension, ...args) => ...)` は、コールバックのパラメーターのうちハンドルより後のもの (省略可能なものやデフォルト値を持つものを含む) を保持し、フラグ、依存関係、プロバイダー、コマンドを推論します。`define` は同じ id を持つ拡張を返す必要があります。通常は、受け取ったハンドルにメソッドをチェーンしたものを返します。id が一致しない場合、呼び出しは `DEFINITION` エラー (`factory-id-mismatch`) をスローします。
+ファクトリーはハンドルの `id` を持ちます。引数は `.factory((extension, ...args) => ...)` における `extension` 以降の引数と一致し、省略可能なパラメーターやデフォルト値が設定されたパラメーターも含まれます。フラグ、依存関係、プロバイダー、コマンドは TypeScript によって推論されます。
 
-公開するファクトリーに型注釈を付ける場合は、型付きで正確に呼び出せるようにリテラルタプルを保持してください。また、ファクトリーがルートメタデータを必要とする場合は、そのメタデータキーも保持してください。一部の呼び出しでのみメタデータが必要な場合は、オーバーロードを使ってファクトリーに型注釈を付けます。詳しくは[必須のルートメタデータ](/ja/docs/guide/extensions#required-root-metadata)を参照してください。[拡張の作成](/ja/docs/guide/extensions#write-your-own)もあわせて参照してください。
+同じ id を持つ拡張機能を返してください。通常は、ハンドルのメソッドをチェーンして作成します。異なる id を返すと `DEFINITION` エラー (`factory-id-mismatch`) が発生します。
+
+ファクトリーを公開する場合は、型付きで呼び出せるようにリテラルタプルを維持してください。一部の呼び出しでのみ[ルートメタデータが必要](/ja/docs/guide/extensions#required-root-metadata)な場合は、オーバーロードを宣言します。
+
+<include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
 
 ### `Extension` [#extension]
 
@@ -409,7 +516,9 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 ### `RootMetaKey` [#rootmetakey]
 
-`keyof RootCommandMeta`：`defineExtension<MetaKeys>(id)` が第 1 型引数として受け取るキーです。`MetaKeys` を指定しない場合、TypeScript はリテラルの id を推論します。[重複 id チェック](/ja/docs/api/crust#extendextensions)をコンパイル時にも有効にしておくには、`defineExtension<"version", "acme:preview">("acme:preview")` のように両方の型引数を指定してください。必須キーは、フック、`build`、`sections` に渡されるルートのスナップショットでオプショナルではなくなります。また、`.extend()` はルートがそれらのキーを指定しているかをコンパイル時にチェックします。詳しくは[必須のルートメタデータ](/ja/docs/guide/extensions#required-root-metadata)を参照してください。
+[ルートメタデータ](/ja/docs/guide/extensions#required-root-metadata)を必須にするには、`defineExtension<MetaKeys>(id)` を使用します。`RootMetaKey` は `keyof RootCommandMeta` です。TypeScript は `.extend()` の時点でキーをチェックし、フック、`build`、`sections` に渡されるルートスナップショットでそれらのキーを必須にします。
+
+コンパイル時の[重複 id チェック](/ja/docs/api/crust#extendextensions)を維持するには、`defineExtension<"version", "acme:preview">("acme:preview")` のように両方の型引数を指定してください。`MetaKeys` だけを指定すると、id の型が広がってしまいます。
 
 ### `ExtensionFlagsDef` [#extensionflagsdef]
 
@@ -449,11 +558,11 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 - `bindInput(ctx, input)` は、`run()` と同じ変換で構造化された値をバインドします。
 - `bindText(ctx, input)` は、argv と同じ方法でテキストを変換します。第 3 引数に `{ validate: true }` を渡して await すると、確定する前に、渡された値をそれぞれのスキーマで検証します。バインドが拒否された場合、入力は変更されません。
 
-どちらのヘルパーも、後続のフックと action から参照される値とそのソースを更新します。argv で明示的に指定された値が優先されます。また、どちらのヘルパーも、実行されるフラグハンドラーは変更しません。ルーティングエラーや argv の構文エラーが発生した後はバインドする入力がないため、どちらも何も行いません。詳しくは[値をバインドする](/ja/docs/guide/extensions#bind-values)を参照してください。
+どちらのヘルパーも、後続のフックと action から参照される値とそのソースを更新します。コマンドラインで指定された値が優先されます。バインドされたキーは、型付きの `run()` 入力、環境変数の値、デフォルト値を置き換えます。また、どちらのヘルパーも、実行されるフラグハンドラーは変更しません。ルーティングエラーや argv の構文エラーが発生した後はバインドする入力がないため、どちらも何も行いません。詳しくは[値をバインドする](/ja/docs/guide/extensions#bind-values)を参照してください。
 
 ### `ValueSource` [#valuesource]
 
-`"argv" | "run" | "env" | "bound" | "default"`：引数またはフラグの現在の値がどこから来たかを示します。[`input.sources`](#extensioninput) がリアルタイムに報告します (キーは引数名と正規のフラグ名で、どのソースからも値が与えられなかった場合はキー自体が存在しません) 。ルーティングエラーまたは argv の構文エラーの後に呼ばれる `onError` では、`input.args` は空になり、`input.sources.flags` はコマンドラインで指定され、かつ値の変換に成功した各フラグについて `argv` を報告します。
+[`input.sources`](#extensioninput) は、引数名または正規のフラグ名をキーとして、現在の値のソースを追跡します。どのソースからも値が与えられなかった場合、キー自体が存在しません。ルーティングエラーや argv の構文エラーについては、[`onError` で読み取れる内容](/ja/docs/api/errors#rendering-in-execute)を参照してください。
 
 | ソース    | 意味                                                                                                   |
 | --------- | ------------------------------------------------------------------------------------------------------ |
@@ -472,9 +581,9 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 ライフサイクル全体の流れについては[呼び出し順序](/ja/docs/api/crust#invocation-order)を、失敗時にフックが実行されるタイミングについては[伝播の境界](/ja/docs/api/errors#propagation-boundaries)を参照してください。
 
-- `renderer` と `noAction` を設定できるのは、1 つのアプリケーションにつき 1 つの拡張までです (`duplicate-renderer`、`duplicate-no-action`) 。`noAction` がない場合、サブコマンドを持ち action を持たないコマンドは `VALIDATION` (`Missing command. Available: …`) で失敗し、action を持たないリーフコマンドは `undefined` で完了します。
+- `renderer` と `noAction` を設定できるのは、1 つのアプリケーションにつき 1 つの拡張機能までです (`duplicate-renderer`、`duplicate-no-action`) 。`noAction` がない場合、サブコマンドを持ち action を持たないコマンドは `VALIDATION` (`Missing command. Available: …`) で失敗し、action を持たないリーフコマンドは `undefined` で完了します。
 - `setup`、`renderer`、フラグハンドラー、`defaults`、`preRun` は検証より前に実行されます。そのため、これらの `ctx` にはフラグを所有する Context が含まれません (取得しようとすると reject されます) 。また、不正な argv や環境変数の値は、検証が行われるまで `undefined` として読み取られます。
-- [`onResult(result, ctx)`](/ja/docs/guide/extensions#handle-command-results) は、action の検証済みの最終値を `unknown` 型として受け取るとともに、`stdin`、`stdout`、`stderr` を持たない読み取り専用の [`ExtensionContext`](#extensioncontext) を受け取ります。Crust は、いずれかのフックが [`ResultDecision`](#resultdecision) を返すまで、`.extend()` で登録された順に各フックを await します。次のフックに処理を渡すには `undefined` を返します。結果は読み取り専用として扱ってください。Crust は検証済みの値をコピーではなく参照で渡すため、変更を加えると、`run()` が呼び出し元に保証している型が崩れるおそれがあります。
+- [`onResult(result, ctx)`](/ja/docs/guide/extensions#handle-command-results) は、検証済みの値を `unknown` 型として受け取るとともに、入出力を持たない読み取り専用のコンテキストを受け取ります。結果も読み取り専用として扱ってください。変更を加えると、`run()` が保証している型が崩れるおそれがあります。`.extend()` で登録された順で最初に返された [`ResultDecision`](#resultdecision) が採用されます。処理を見送るには `undefined` を返します。
 - `postRun` は、フックまで到達したすべての呼び出しで実行されます (準備、ルーティング、argv 構文、型付き `run()` の入力バインディングの段階で失敗した場合は実行されません) 。Context は `postRun` が完了するまで有効です。
 
 ### `ResultDecision` [#resultdecision]
@@ -484,7 +593,9 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 - `exitCode`: `0` から `255` までの整数です。action が独自のコードを設定した場合でもチェックされます。action が明示的に設定したコードは、たとえ `0` であっても優先されます。どちらも指定されていない場合、正常に完了した呼び出しは `0` で終了します。ゼロ以外のコードを指定しても、完了した action が失敗扱いになることはありません。
 - `print`: `{ stdout, stderr }` を受け取るフォールバックの出力関数です。これらのストリームに書き込んだうえで、標準出力に追加で 1 行出力する文字列を返すか、何も返さないかを選べます。Crust がこれを await するのは、選択された[レンダラー](#renderer)とコマンドの [`.print()`](/ja/docs/api/crust#printprinter) のどちらも結果を処理しない場合に限られます。
 
-Crust は、欠けているフィールドを後続のフックの値で補うことはありません。どちらのコールバックも結果を置き換えません。いずれかで例外がスローされるか Promise が reject されると、呼び出しは失敗します。非同期ジェネレーターの場合、`onResult` に渡されるのは最終的な戻り値のみで、yield された値は渡されません。`undefined` を返す action でもフックは実行されますが、action のないコマンド、処理済みのフラグ、action の失敗、結果の検証の失敗の場合は実行されません。
+Crust が複数の決定をマージすることはありません。どちらのコールバックも結果を置き換えず、いずれかでエラーが発生すると呼び出しは失敗します。
+
+`onResult` が受け取るのは最終的な戻り値のみで (`undefined` であっても受け取ります)、個々の yield された値は受け取りません。action のないコマンド、処理済みのフラグ、action の失敗、結果の検証の失敗の場合は実行されません。
 
 ### `ExtensionDefaults` [#extensiondefaults]
 
@@ -493,9 +604,9 @@ Crust は、欠けているフィールドを後続のフックの値で補う�
   name="ExtensionDefaults"
 />
 
-これらの値は、[`.defaults()` フック](/ja/docs/guide/extensions#supply-stored-values)内で `crustjs` の `bindDefaults(ctx, values)` に渡します。引数名 (`args`) と正規のフラグ名 (`flags`) を使用してください。defaults フェーズの外で `bindDefaults` を呼び出すと `TypeError` がスローされます。フラグはすぐにバインドされますが、位置引数はすべての defaults フックが完了してからバインドされます。そのため、2 つの拡張が連続する引数を指定する場合でも、その順序は問いません。
+これらの値は、[`.defaults()` フック](/ja/docs/guide/extensions#supply-stored-values)内で `crustjs` の `bindDefaults(ctx, values)` に渡します。引数名 (`args`) と正規のフラグ名 (`flags`) を使用してください。defaults フェーズの外で `bindDefaults` を呼び出すと `TypeError` がスローされます。各キーについては、`.extend()` の順で最初に値を指定した `defaults` フックの値が採用されます。連続する位置引数は、異なるフックから指定する場合でも、その順序は問いません。
 
-`hints` は同じ名前を、フックで指定できなかった値を別の方法で提供する手順に対応付けます。`set "region" in acme.config.json` や `run "acme login"` のように、小文字で書いた手順を 1 つ、またはそのリストで指定します。Crust がこれらを表示するのは、必須の引数またはフラグが不足したままの場合の `VALIDATION` エラーのみで、フラグの `env` 変数に関する手順の後に表示されます。手順が 1 つの場合は `You can also` に続けて表示され、2 つ以上の場合は 1 行に 1 つずつ表示されます：
+`hints` を使用すると、不足している必須の値を指定する別の方法を提案できます。各名前を、小文字で書いた手順 1 つ、または手順のリストに対応付けます。Crust はこれらを `VALIDATION` エラー内で、`env` に関する手順の後に表示します。手順が複数ある場合は、1 行に 1 つずつ表示されます：
 
 ```text
 Missing required flag "--region". You can also:
@@ -503,13 +614,15 @@ Missing required flag "--region". You can also:
   - set "region" in acme.config.json
 ```
 
-すべての 拡張 からのヒントは、`.extend()` の順に保持されます。ヒントは値を提供せず、`ctx.input.sources` も変更しません。action のないコマンドでは `defaults` フックが実行されないため、エラーには変数のみが列挙されます。
+すべての 拡張機能 からのヒントは、`.extend()` の順に保持されます。ヒントは値を提供せず、`ctx.input.sources` も変更しません。action のないコマンドでは `defaults` フックが実行されないため、エラーには変数のみが列挙されます。
 
 ### `Renderer` [#renderer]
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-拡張 の [`.renderer()`](/ja/docs/guide/extensions#renderers) セレクターが返すオブジェクトです。拡張 の `ctx.stdout` と `ctx.stderr` はレンダラーを経由しません。セレクターが解決される前に action や Context が書き込んだ出力はバッファリングされ、選択されたレンダラーを通して出力されます。レンダラーの `error` は、`onError` フックが返した関数に代わって、キャンセルを除く `execute()` 内のすべての失敗 (ルーティングや argv の構文エラーも含む) を出力します。省略したオプションのメソッドには Core のデフォルト実装が使われ、終了コードは変わりません。
+拡張機能は、action や Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。選択が完了するまで、Crust はそれらの書き込みをバッファリングします。拡張機能自身の書き込みはレンダラーを経由しません。
+
+レンダラーの `error` は、ルーティングエラーや構文エラーの場合も含め、`onError` の出力関数よりも優先されます。[キャンセル](/ja/docs/api/errors#cancellation)の場合はどちらも実行されません。省略したメソッドにはコアのデフォルト実装が使われます。終了コードは変わりません。
 
 `result` を持つレンダラーは、コマンドの [`.print()`](/ja/docs/api/crust#printprinter) に代わって最終的な値を処理します。`result` がなくても、レンダラーは `text` を通じて出力関数の書き込みをインターセプトできます。
 
@@ -549,9 +662,15 @@ Missing required flag "--region". You can also:
   name="InvocationOutcome"
 />
 
-`postRun` は次のいずれかを受け取ります。`completed` の場合は、`run()` が返す `result` (コマンドが [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言している場合はその await 済みの出力、宣言していない場合は action の await 済みの戻り値、action を持たないコマンドでは `undefined`) が含まれます。`handled` の場合は、フラグハンドラーまたは `noAction` で呼び出しを終了させた 拡張機能 を示す `by` が含まれます。`failed` の場合は、スローされた値が含まれます。`failed` では、`by` は失敗を出力した関数を `onError` から返した 拡張機能 を示します。レンダラーの `error` または Core のデフォルトの処理が出力した場合、`by` は含まれません。
+`postRun` では、`status` で結果の型を絞り込みます。
 
-フックはイベント履歴を受け取りません。[非同期ジェネレーターの action](/ja/docs/guide/commands#stream-events) が yield した値を取得するには、`run()` または `runCommand()` が返す [`RunOutcome`](#runoutcomeresult-events) の `events` を使用してください。
+| ステータス  | 受け取る内容                                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `completed` | [`run()`](#runoutcomeresult-events) と同じ `result`(スキーマによる変換も適用済み)                                                            |
+| `handled`   | `by` は、フラグハンドラーまたは `noAction` によって呼び出しを終了させた拡張機能を示します                                                    |
+| `failed`    | スローされた値。`by` は、`onError` の出力関数を実行した拡張機能を示します。コアまたはレンダラーがエラーを出力した場合、`by` は存在しません。 |
+
+フックはイベント履歴を受け取りません。[非同期ジェネレーターアクション](/ja/docs/guide/commands#stream-events)の yield を取得するには、`run()` または `runCommand()` が返す [`RunOutcome`](#runoutcomeresult-events) の `events` を使用してください。
 
 ### `ExtensionSectionContribution` [#extensionsectioncontribution]
 
@@ -560,7 +679,10 @@ Missing required flag "--region". You can also:
   name="ExtensionSectionContribution"
 />
 
-`.sections(snapshot)` が返すエントリの 1 つです。セクションと、その追加先となる正規の `command` パス (ルートからの相対パス。`[]` はルートを表します) で構成されます。コントリビューションは、拡張の登録順に追加先の `meta.sections` へ追加されます。コールバックに渡されるスナップショットには、拡張が追加したセクションは含まれません。タイトルが空または複数行の場合、本文が空の場合、コマンドパスが存在しない場合は、[定義チェック](/ja/docs/api/crust#definition-checks)による `DEFINITION` エラーとなり、準備に失敗します。コールバックは、ソースから実行する場合は準備時に、ビルド済みの CLI ではコマンドのドキュメントが初めて読み込まれた時点で実行されます。
+`.sections(snapshot)` が返す各エントリは、セクションとその正規の `command` パスの組です。ルートには `[]` を使用します。コントリビューションは、登録順に `meta.sections` へ追加されます。
+
+- コールバックからは、拡張機能が追加したセクションは参照できません。コールバックは、ソースから実行する場合は準備時に、ビルド済みの CLI ではドキュメントが初めて読み込まれた時点で実行されます。
+- [定義チェック](/ja/docs/api/crust#definition-checks)は、空または複数行のタイトル、空の本文、存在しないパスを `DEFINITION` エラーとして拒否します。
 
 ### `ExtensionBuildContext` [#extensionbuildcontext]
 
@@ -569,7 +691,9 @@ Missing required flag "--region". You can also:
   name="ExtensionBuildContext"
 />
 
-ビルドフックは登録順に実行され、どのフックも、最初のフックが実行される前に取得された同一のスナップショットを受け取ります。そのため、セクションのコールバックで、ビルドフックが書き込むファイルを読み取ってはいけません。出力ディレクトリは用意されていないため、代わりにファイルを返してください。このフェーズでは、[`artifactPath(path)`](/ja/docs/api/crust#artifactpathpath) はエントリのビルド出力ディレクトリを指します。ただし、`crust.include` フォルダ配下のパスは例外で、プロジェクトから読み取られます。
+ファイルは書き込まずに返してください。フックは登録順に実行され、どのフックも同一の初期スナップショットを受け取ります。セクションのコールバックは、ビルドフックが書き込むファイルに依存してはいけません。
+
+ビルド中、[`artifactPath(path)`](/ja/docs/api/crust#artifactpathpath) はエントリの出力ディレクトリから読み取ります。ただし、`crust.include` フォルダは例外で、プロジェクトから読み取られます。
 
 ### `BuildFile` [#buildfile]
 

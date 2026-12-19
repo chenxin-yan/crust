@@ -54,7 +54,17 @@ npm install -D @crustjs/cli
 | `bun`  | 面向 Bun 的 JavaScript；用户需安装 Bun         | 每个平台各一个独立可执行文件，内嵌 Bun     |
 | `node` | 面向 Node.js 的 JavaScript；用户需安装 Node.js | 每个平台各一个独立可执行文件，内嵌 Node.js |
 
-`crust` 命令需在 Node.js 24+ 上运行。无论哪种组合，都需要在构建机器上安装 Bun，并确保 `bun` 位于 `PATH` 中。这只是构建时的要求，不会给你的用户增加新的运行时依赖。构建 Node.js 二进制文件还需要 `tsdown`、`@tsdown/exe`，以及 `PATH` 中符合版本要求的 `node`。请参阅[安装要求](/zh-Hans/docs/modules/crust#install)和[运行时版本](/zh-Hans/docs/guide/runtime-support#run-the-same-cli)。
+这四种构建都需要在构建机器上安装 Node.js 和 Bun。构建前请先查看[编译器要求](/zh-Hans/docs/modules/crust#install)。
+
+### 选择要发布的构建产物 [#choose-an-artifact-to-ship]
+
+| 场景                                              | 发布方式                                                                                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 用户从 npm 安装，且你的 CLI 不依赖 Bun 专有的 API | Node.js 运行时包 (`"runtime": "node", "artifact": "package"`) 。无需启动平台二进制文件。[代码缓存启动器](#nodejs-package-startup)在同一个 Node.js 进程中运行。 |
+| 用户需要二进制文件                                | [发布下载](#release-downloads)或 [Homebrew、Scoop 及其他安装器](#homebrew-scoop-and-other-installers)：无需启动器，也无需 Node.js。                            |
+| 你的 CLI 依赖 Bun 运行时，而用户可能未安装 Bun    | 通过根 npm 包分发二进制文件。用户只需安装 Node.js `>=24`，并接受启动器带来的启动开销。                                                                         |
+
+作为项目依赖安装的 CLI 也最好以运行时包的形式发布，这样它记录的路径 (例如项目的 [skill 链接](/zh-Hans/docs/modules/skills#link-lifecycle-and-ownership)) 会指向包本身，而不是某个特定操作系统的平台包。请参阅[平台包与 npm 启动器](/zh-Hans/docs/modules/crust#platform-packages-and-the-npm-launcher)，了解根包与平台包如何协同工作。
 
 ## 构建 [#build]
 
@@ -77,105 +87,6 @@ npm run build
 
 如需了解所有参数 (flag) 及生成的清单字段，请参阅[构建输出](/zh-Hans/docs/modules/crust#build-output)和[`crust build` 选项](/zh-Hans/docs/modules/crust#crust-build-options)。
 
-### 选择发布目标平台 [#choose-release-targets]
-
-在 [`crust.targets`](/zh-Hans/docs/modules/crust#supported-targets) 中列出二进制版本要支持的平台。如果未提供该列表，`crust build` 只会暂存当前机器的目标平台，`crust publish` 也会拒绝发布二进制文件。`create-crust` 会列出所选运行时支持的全部目标平台；请删除你不打算发布的平台。
-
-```sh
-# Local binary: only this machine, even if crust.targets lists multiple platforms
-npm run build
-# Release: all listed targets (Bun bytecode or Node.js)
-npm run build:release
-# Custom subset: call Crust directly instead of appending targets to --target host
-npx crust build --target bun-linux-x64 --target bun-darwin-arm64
-```
-
-对于 Bun 二进制文件，`create-crust` 提供 **Bytecode** 和 **AOT (experimental)** 两种选项。使用 `--aot` 或 `--no-aot` 即可跳过该交互式提示。启用 AOT 时，生成的两个构建脚本都会使用 `--target host`；发布多平台版本前，请先[合并各阶段的构建结果](#combine-binary-builds)。运行时包只需运行 `npm run build`，也没有 `build:release` 脚本。
-
-如需将生成的二进制项目改为运行时包，请将 `crust.artifact` 设为 `"package"`，并移除 `crust.targets` 和 `crust.aot` (如有) 。将 `scripts.build` 设为不带 `--target host` 的 `crust build`，移除 `scripts.build:release`，并在 `scripts.start` 中使用所选的运行时 (例如 `bun .crust/root/bin/my-cli.js`) 。
-
-所有 Bun、Node.js 和 Alpine musl 目标平台名称，请参阅[支持的目标平台](/zh-Hans/docs/modules/crust#supported-targets)。
-
-### 二进制文件的运行时版本 [#binary-runtime-version]
-
-每个二进制文件都会内嵌构建它的编译器的运行时版本：
-
-- **Bun：** 使用 `PATH` 中找到的第一个 `bun`。
-- **Node.js：** 使用 `PATH` 中的 `node`。
-
-构建时会在 `Compiler` 行输出该版本，并将其作为 `embeddedRuntimeVersion` 记录到 `.crust/manifest.json` 中。如果 `package.json` 声明了 `engines.bun` 或 `engines.node`，该编译器就必须满足其中的版本范围，否则构建会在暂存阶段之前失败。
-
-<Callout>
-  即使 `engines` 指定了精确版本，Crust 也不会安装或升级编译器。请通过 版本管理器或 CI
-  固定编译器版本。运行时包不内嵌任何运行时，其 `engines` 仅用于告知用户 所需的运行环境。
-</Callout>
-
-### Bun 二进制文件启动 [#bun-binary-startup]
-
-Bun 二进制文件默认会预编译为[字节码](https://bun.com/docs/compiler/bytecode)，因此启动时无需解析 JavaScript。如需关闭，请传入 `--no-bytecode`。交叉编译的目标平台需要 Bun 1.4.1+ 才能使用字节码。Node.js 不支持 `--bytecode` (使用会被拒绝) ，而 [Bun 运行时包](#bun-package-bytecode)则需手动启用。
-
-### 更小的 Bun 二进制文件与预先编译 [#smaller-bun-binaries-and-ahead-of-time-compilation]
-
-当所选编译器为 Bun 1.5 或更高版本时，Crust 默认会精简独立的 Bun 二进制文件。精简会移除 Bun 的 CLI 工具，但保留字节码、JIT 和运行时 API。较旧的 Bun 版本会保留完整的运行时；如果你显式要求精简，构建将会失败。Node.js 构建和运行时包不受影响。
-
-如需对单次构建关闭精简，请使用 `crust build --no-trim`；如需对整个项目关闭精简，请在 `package.json` 的 `crust` 章节中设置 `"trim": false`。如果你的二进制文件需要通过 `BUN_BE_BUN=1` 充当 Bun CLI，请同时关闭 AOT：`--no-aot --no-trim`。因为即使不精简，AOT 也可能省略 CLI。
-
-对于本机构建，可以尝试用 `--aot` 代替字节码。Bun 会将代码编译为机器码，即使使用了 `--no-typecheck`，也会执行自身的检查。如果你列出了多个发布目标平台，请使用 `crust build --aot --target host`。AOT 不支持交叉编译。
-
-Bun 将这两项功能都标记为实验性功能。AOT 需手动启用。启用 AOT 后，精简还会移除未使用的 API。即使未启用 AOT，结构化的 `crust.trim` 设置也可以强制移除 API。请实际运行构建出的可执行文件，尤其要测试动态加载代码的路径，并与未精简的构建对比体积和启动速度。详见[编译器选项](/zh-Hans/docs/modules/crust#crust-build-options)和 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)。
-
-### 将工作推迟到命令运行时 [#defer-work-until-a-command-runs]
-
-静态导入会在启动时执行，这一点与直接从源码运行时相同。如果只有某一个 action 需要开销较大的依赖，请在该 action 内部使用 `await import()`。例如，`deploy` action 可以先通过 `const { deploy } = await import("./deploy.ts")` 加载其实现，再进行调用。这样，其他命令和 `--help` 都不会初始化它。不过，被打包的代码仍会输出到同一个文件中；如需将某个包排除在打包产物之外，请参阅[将依赖保留为外部依赖](#keep-dependencies-external)。
-
-Crust 会在路由或工具需要时才构建命令的定义。构建产物中的 `Commands` 树显示的是快照在哪里找到了每个定义，而不是其依赖何时加载。条件导入在 Bun 快照和目标运行时中可能会解析到不同的文件。
-
-```text
-Commands · my-cli
-┌ deploy       src/commands/deploy.ts
-├ logs         src/commands/logs.ts
-└ db           src/commands/db.ts
-  ├ migrate    src/commands/db/migrate.ts
-  └ seed       src/commands/db/seed.ts
-```
-
-### Node.js 包启动 [#nodejs-package-startup]
-
-Node.js 运行时包会为每个打包产物包装一个小型启动器 (由 `bin/<command>.js` 运行 `bin/_<command>.js`) ，并以 [V8 代码缓存](https://nodejs.org/api/vm.html#scriptcreatecacheddata) 加速。该缓存在运行两次后存入用户的缓存目录，此后每次启动都会跳过脚本编译。同一打包产物中的所有命令共享一个缓存。切换命令时会直接复用已编译的代码，无需写入新文件。第二次运行时未执行到的函数仍会按需编译。
-
-每个 UTC 日首次写入缓存数据时，会触发清理，删除最后修改时间超过 30 天的文件。读取已预热的缓存不会更新其修改时间。
-
-启动器会以已安装的命令为基准解析动态 `import()` 调用，包括带有导入属性的调用。`Bundle` 行会显示代码缓存是否已启用，或说明保留普通打包产物的原因 (例如静态 `crust.external` 导入、入口导出，或引用了可生成代码的 `eval` 或 `Function`) 。对于运行时间接生成的代码中的导入，启动器会使用 Node 的默认 VM 加载器，可能会输出实验性警告。设置 `"crust": { "codeCache": false }` 可始终发布普通打包产物；也可在运行时设置 `NODE_DISABLE_COMPILE_CACHE=1` 来绕过缓存。
-
-### Bun 包字节码 [#bun-package-bytecode]
-
-使用 `--bytecode` (或在 `build()` 中设置 `bytecode: true`) ，即可为 Bun 运行时包启用字节码预编译。每个命令都会附带一个小型启动器，以及字节码文件 (`_<command>.bytecode.js.jsc`) 和 ESM 回退文件 (`_<command>.esm.js`) 。
-
-如果用户的 Bun 版本和修订号与构建该字节码的编译器一致，启动器会加载字节码；否则回退到 ESM 打包产物。无法在包装函数中运行的打包产物 (例如包含静态外部导入或内置模块导入的打包产物) 将保留为普通打包产物，并在 `Bundle` 行中说明原因。
-
-### 选择要发布的产物 [#choose-an-artifact-to-ship]
-
-请参阅[性能](/zh-Hans/docs/guide/performance)，了解如何减少启动开销以及如何测量构建后的 CLI。
-
-从根 npm 包安装的二进制文件会通过 Node.js 启动器 (`root/bin/my-cli.js`) 运行。启动器会找到匹配的平台包 (如果某个包的 `package.json` 中声明的包名或版本与锁定值不符，则跳过该包) ，然后用该二进制文件替换自身 (在 Linux x64 上会额外增加约 20 ms 的 Node.js 启动时间) 。
-
-| 场景                                              | 发布方式                                                                                                                                                       |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 用户从 npm 安装，且你的 CLI 不依赖 Bun 专有的 API | Node.js 运行时包 (`"runtime": "node", "artifact": "package"`) 。无需启动平台二进制文件。[代码缓存启动器](#nodejs-package-startup)在同一个 Node.js 进程中运行。 |
-| 用户需要二进制文件                                | [发布下载](#release-downloads)或 [Homebrew、Scoop 及其他安装器](#homebrew-scoop-and-other-installers)：无需启动器，也无需 Node.js。                            |
-| 你的 CLI 依赖 Bun 运行时，而用户可能未安装 Bun    | 通过根 npm 包分发二进制文件。用户只需安装 Node.js `>=24`，并接受启动器带来的启动开销。                                                                         |
-
-作为项目依赖安装的 CLI 也最好以运行时包的形式发布，这样它记录的路径 (例如项目的 [skill 链接](/zh-Hans/docs/modules/skills#link-lifecycle-and-ownership)) 会指向包本身，而不是某个特定操作系统的平台包。请参阅[平台包与 npm 启动器](/zh-Hans/docs/modules/crust#platform-packages-and-the-npm-launcher)，了解根包与平台包如何协同工作。
-
-### Node.js 二进制文件 [#nodejs-binaries]
-
-Crust 借助 [tsdown 的可执行文件支持](https://tsdown.dev/options/exe) (Node.js 单一可执行应用) 构建 Node.js 二进制文件，所用的是项目自身 devDependencies 中的 `tsdown` 和 `@tsdown/exe`，其版本须与 `crust build` 要求的版本完全一致 (对于 Node.js 二进制项目，`create-crust` 会同时添加这两个依赖) 。
-
-- **构建机器：** `PATH` 中需要有符合要求的 `node` (使用 tsdown 0.23 时需 Node.js 26+，与 `engines.node` 保持一致) 。`crust build` 和 `build()` 都使用 `PATH` 中的 `bun` 进行初始打包。构建跨平台目标平台时，会下载并缓存对应的官方 Node.js 压缩包。详见[安装要求](/zh-Hans/docs/modules/crust#install)。
-- **你的用户：** 运行可执行文件无需安装 Node.js。所有非内置依赖都必须可以打包：不支持原生插件、计算式导入、`crust.bunPlugins` 和 `crust.external`。
-- **macOS 签名：** 只有在 macOS 上构建的 macOS 可执行文件才会自动进行代码签名；交叉构建的可执行文件需要你自行签名，才能在 Apple 芯片上运行。
-- **启动缓存：** 针对主机目标平台构建时，如果使用的是 nodejs.org 官方二进制文件且未设置 `NODE_OPTIONS`，会自动嵌入 [V8 代码缓存](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support)。
-
 ## 本地运行 [#run-locally]
 
 发布前，请先运行你准备分发的暂存入口文件：
@@ -191,6 +102,79 @@ node .crust/root/bin/my-cli.js --help
 
 - 使用 `bun .crust/root/bin/my-cli.js` 直接启动 Bun 运行时包。
 - 如需通过 `npm link` 进行测试，请在 `.crust/root` 目录下执行链接，而不是在项目根目录下。
+
+## 选择发布目标平台 [#choose-release-targets]
+
+在 [`crust.targets`](/zh-Hans/docs/modules/crust#supported-targets) 中列出二进制版本要支持的平台。如果未提供该列表，`crust build` 只会为当前机器的目标平台生成暂存内容，`crust publish` 也会拒绝发布二进制文件。`create-crust` 会列出所选运行时支持的全部目标平台；请删除你不打算发布的平台。
+
+```sh
+# Local binary: only this machine, even if crust.targets lists multiple platforms
+npm run build
+# Release: all listed targets (Bun bytecode or Node.js)
+npm run build:release
+# Custom subset: call Crust directly instead of appending targets to --target host
+npx crust build --target bun-linux-x64 --target bun-darwin-arm64
+```
+
+- **Bun AOT：**`create-crust` 提供 **Bytecode** 和 **AOT (experimental)** 两种选项 (使用 `--aot` 或 `--no-aot` 即可跳过该交互式提示) 。启用 AOT 时，生成的两个构建脚本都会使用 `--target host`；发布多平台版本前，请先[合并暂存内容](#combine-binary-builds)。
+- **运行时包：**&#x53EA;需运行 `npm run build`，也没有 `build:release` 脚本。
+- **从二进制文件切换为运行时包：**&#x5C06; `crust.artifact` 设为 `"package"`，移除 `crust.targets` 和 `crust.aot`，将 `scripts.build` 设为 `crust build`，移除 `scripts.build:release`，并使用所选的运行时运行 `scripts.start` (例如 `bun .crust/root/bin/my-cli.js`) 。
+
+所有 Bun、Node.js 和 Alpine musl 目标平台名称，请参阅[支持的目标平台](/zh-Hans/docs/modules/crust#supported-targets)。
+
+### 二进制文件的运行时版本 [#binary-runtime-version]
+
+每个二进制文件都会内嵌构建它的编译器的运行时版本：
+
+- **Bun：** 使用 `PATH` 中找到的第一个 `bun`。
+- **Node.js：** 使用 `PATH` 中 `node` 的版本。即使目标平台就是宿主平台，二进制文件也会采用 nodejs.org 官方发布的该版本构建。
+
+构建时会在 `Compiler` 行输出该版本，并将其作为 `embeddedRuntimeVersion` 记录到 `.crust/manifest.json` 中。如果 `package.json` 声明了 `engines.bun` 或 `engines.node`，该编译器就必须满足其中的版本范围，否则构建会在暂存阶段之前失败。
+
+<Callout>
+  即使 `engines` 指定了精确版本，Crust 也不会安装或升级编译器。请通过 版本管理器或 CI
+  固定编译器版本。运行时包不内嵌任何运行时，其 `engines` 仅用于告知用户 所需的运行环境。
+</Callout>
+
+### Bun 二进制文件启动 [#bun-binary-startup]
+
+Bun 二进制文件默认会预编译为[字节码](https://bun.com/docs/compiler/bytecode)，因此启动时无需解析 JavaScript。如需关闭，请传入 `--no-bytecode`。如需使用字节码进行交叉编译，请使用 [Bun 1.4.1+](https://bun.com/blog/bun-v1.4.1#cross-compile-with-bytecode)。Node.js 不支持 `--bytecode` (使用会被拒绝) ，而 [Bun 运行时包](#bun-package-bytecode)则需手动启用。
+
+### 更小的 Bun 二进制文件与预先编译 [#smaller-bun-binaries-and-ahead-of-time-compilation]
+
+使用 Bun 1.5+ 时，Crust 默认会裁剪独立的 Bun 二进制文件，移除 Bun 的 CLI 工具，同时保留字节码、JIT 和运行时 API。较旧的 Bun 版本会保留完整的运行时 (若显式要求裁剪，则会失败) 。Node.js 构建和运行时包不受影响。
+
+- **禁用裁剪：** 单次构建可传入 `--no-trim`，也可在 `package.json` 的 `crust` 下设置 `"trim": false`。
+- **使用 `BUN_BE_BUN=1`：** 传入 `--no-aot --no-trim`，让二进制文件保留 Bun CLI (即使不裁剪，AOT 也可能将其省略) 。
+- **预先编译 (`--aot`) ：** 将宿主平台的二进制文件编译为机器码，而非字节码。AOT 不支持交叉编译；如果 `crust.targets` 列出了多个平台，请运行 `crust build --aot --target host`。即使使用了 `--no-typecheck`，Bun 仍可能输出它自己的 TypeScript 警告。
+
+这两项功能在 Bun 中均为实验性功能，且 AOT 需要手动启用。启用 AOT 后，裁剪还会移除未使用的 API；即使未启用 AOT，也可以通过结构化的 `crust.trim` 选项强制移除 API。请充分测试构建出的可执行文件 (尤其是动态代码加载) ，并与未裁剪的构建对比体积和启动速度。详见[编译器选项](/zh-Hans/docs/modules/crust#crust-build-options)和 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)。
+
+### 将工作推迟到命令运行时 [#defer-work-until-a-command-runs]
+
+[在 action 中使用动态导入](/zh-Hans/docs/guide/performance#load-expensive-dependencies-on-demand)可以推迟初始化，但相关代码仍会被打入打包产物中。若要将某个包排除在打包产物之外，请[将其设为外部依赖](#keep-dependencies-external)。
+
+### Node.js 包启动 [#nodejs-package-startup]
+
+Node.js 运行时包在运行两次后即可复用 [V8 代码缓存](https://nodejs.org/api/vm.html#scriptcreatecacheddata)。查看构建输出中的 `Bundle` 行，即可确认缓存是否已启用，或 Crust 为何保留了普通打包产物。
+
+- 缓存位置：`$XDG_CACHE_HOME/crust-code-cache` (默认为 `~/.cache/crust-code-cache`) ，Windows 上为 `%LOCALAPPDATA%\crust-code-cache\Cache`。
+- 如需在运行时绕过缓存，请设置 `NODE_DISABLE_COMPILE_CACHE=1`。如需发布普通打包产物，请在 `crust` 中设置 `"codeCache": false`。这样还能避免 Node 在动态生成的代码中遇到导入时发出实验性加载器警告。
+
+### Bun 包字节码 [#bun-package-bytecode]
+
+使用 `--bytecode` (或在 `build()` 中设置 `bytecode: true`) ，即可预编译 Bun 运行时包。发布时请将 `bin/<command>.js` 同目录下的所有文件一并发布，包括字节码和回退打包产物。
+
+如果用户的 Bun 版本和修订号与构建该字节码的编译器一致，启动器会加载字节码；否则回退到 ESM 打包产物。无法在包装函数中运行的打包产物 (例如包含静态外部导入或内置模块导入的打包产物) 将保留为普通打包产物，并在 `Bundle` 行中说明原因。
+
+### Node.js 二进制文件 [#nodejs-binaries]
+
+Crust 借助 [tsdown 的可执行文件支持](https://tsdown.dev/options/exe) (Node.js 单一可执行应用) 构建 Node.js 二进制文件，所用的是项目自身 devDependencies 中的 `tsdown` 和 `@tsdown/exe`，其版本须与 `crust build` 要求的版本完全一致 (对于 Node.js 二进制项目，`create-crust` 会同时添加这两个依赖) 。
+
+- **构建机器：** 使用 Node.js 26+ 搭配 tsdown 0.23，与 `engines.node` 保持一致。每个版本和目标平台 (包括主机平台) 首次构建时，都会下载并缓存官方 Node.js 压缩包。你需要能够访问网络，并安装 `tar` (使用 GNU tar 构建 Linux 目标平台时还需要 `xz`) ；在非 Windows 主机上构建 Windows 目标平台时则需要 `unzip`。详见[安装要求](/zh-Hans/docs/modules/crust#install)。
+- **你的用户：** 运行可执行文件无需安装 Node.js。所有非内置依赖都必须可以打包：不支持原生插件、计算式导入、`crust.bunPlugins` 和 `crust.external`。
+- **macOS 签名：** 只有在 macOS 上构建的 macOS 可执行文件才会自动进行代码签名；交叉构建的可执行文件需要你自行签名，才能在 Apple 芯片上运行。
+- **启动缓存：** 针对主机目标平台构建时，如果使用的是 nodejs.org 官方二进制文件且未设置 `NODE_OPTIONS`，会自动嵌入 [V8 代码缓存](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support)。
 
 ## 合并二进制构建 [#combine-binary-builds]
 
@@ -228,23 +212,28 @@ npx crust publish
 
 ### 适用于 GitHub Actions 的 Bun AOT 示例 [#bun-aot-example-for-github-actions]
 
-无论是否启用 AOT，同样的工作流都适用于 Bun 二进制文件。AOT 要求每个目标平台都在匹配的主机上构建。例如，在 Linux x64 上运行 `crust build --aot --target bun-linux-x64`，在 macOS arm64 上运行 `crust build --aot --target bun-darwin-arm64`。合并步骤保持不变。
+同样的合并流程也适用于 Bun 二进制文件，无论是否启用 AOT。由于 AOT 无法交叉编译，需要在匹配的主机上分别构建每个目标平台 (例如，在 Linux x64 上运行 `crust build --aot --target bun-linux-x64`，在 macOS arm64 上运行 `crust build --aot --target bun-darwin-arm64`) ，然后再合并各暂存内容。
 
-对于 Bun 二进制项目，`create-crust` 提供了以下 GitHub Actions 示例，文件名为 `.github/workflows/release-aot.yml.example`。让 `crust.targets` 与矩阵保持一致 (此处为 `bun-linux-x64` 和 `bun-darwin-arm64`) ，提交由 `bun install` 生成的 `bun.lock`，然后去掉 `.example` 后缀。该工作流使用 Bun 作为包管理器；如果你使用其他包管理器，请相应调整安装和运行步骤。
+`create-crust` 为 Bun 二进制项目提供了此工作流，文件为 `.github/workflows/release-aot.yml.example`：
 
-首次请手动运行，并且不要勾选 **Publish to npm**。这样无需 OIDC 令牌即可预览合并后的发布内容。暂存区中只应包含可以安全共享的文件，因为 CI 也会上传隐藏文件。
+1. 使 `crust.targets` 与矩阵保持一致 (下文为 `bun-linux-x64` 和 `bun-darwin-arm64`) ，提交由 `bun install` 生成的 `bun.lock`，并将该文件重命名，去掉 `.example` 后缀。如果你使用其他包管理器，请相应调整安装和运行步骤。
+2. 先在不勾选 **Publish to npm** 的情况下手动运行，这样无需 OIDC 令牌即可预览合并后的发布内容。暂存内容中只应包含可以安全共享的文件，因为 CI 也会上传隐藏文件。
 
-发布之前：
+启用 **Publish to npm** 之前：
 
-1. 将项目 `package.json` 中的 `repository.url` 设置为确切的 GitHub 仓库 URL (例如 `https://github.com/OWNER/REPO.git`) 。构建时会将其复制到每个包中。试运行不会检查 npm provenance。
-2. 创建一个名为 `npm` 的 GitHub 环境，将其[部署分支和标签](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)限制为经过审核的发布引用，并同样保护这些引用。仅靠分支保护无法阻止从其他分支手动触发运行。
-3. 为根包和**每个**平台包配置 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)，并要求使用此仓库、`release-aot.yml` 以及 `npm` 环境。需允许直接执行 `npm publish`；仅有运行 `npm stage publish` 的权限是不够的。
+1. 将 `package.json` 中的 `repository.url` 设置为准确的 GitHub 仓库 URL (例如 `https://github.com/OWNER/REPO.git`) 。构建时会将其复制到每个包中；试运行不会检查 npm 来源证明。
+2. 创建一个名为 `npm` 的 GitHub 环境。将其[部署分支和标签](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)限制为已审核的发布引用，并同时保护这些引用 (仅靠分支保护无法阻止从其他分支手动触发) 。
+3. 为根包以及**每个**平台包配置 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)，并要求使用此仓库、`release-aot.yml` 和 `npm` 环境。必须允许直接执行 `npm publish`；仅有运行 `npm stage publish` 的权限是不够的。
 
-只有发布任务会使用受保护的环境并获得 `id-token: write`。如果你选择了 **Publish to npm**，它会在预览成功后运行。
+只有 `publish` 作业会使用 `npm` 环境和 `id-token: write`。当你勾选 **Publish to npm** 时，它会在预览成功后运行。
 
-<include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
-  ../../../../../packages/create-crust/templates/release-aot.yml
-</include>
+<details>
+  <summary>查看完整的 GitHub Actions 工作流</summary>
+
+  <include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
+    ../../../../../packages/create-crust/templates/release-aot.yml
+  </include>
+</details>
 
 ## 使用 `crust publish` 发布 [#publish-with-crust-publish]
 
@@ -303,7 +292,7 @@ sha256sum my-cli-linux-x64.tar.gz
 2. 编写 [Homebrew formula](https://docs.brew.sh/Formula-Cookbook) 或 [Scoop manifest](https://github.com/ScoopInstaller/Scoop/wiki/App-Manifests)，用于下载对应的归档文件并验证其校验和。
 3. 将可执行文件与相邻的数据目录一并安装，再通过安装器的链接或 shim 机制对外暴露——切勿将可执行文件与其数据目录分开存放。
 
-运行时包同样可以归档，前提是 `.crust/root/` 保持完整，且用户已安装所需的运行时。下一次构建会替换 `.crust/`，因此请提前复制需要保留的输出。
+运行时包同样可以归档，前提是 `.crust/root/` 保持完整，且用户已安装所需的运行时以及所有[外部依赖](#keep-dependencies-external)。下一次构建会替换 `.crust/`，因此请提前复制需要保留的输出。
 
 ## 自定义构建 [#customize-the-build]
 
@@ -334,7 +323,9 @@ sha256sum my-cli-linux-x64.tar.gz
 }
 ```
 
-它适用于原生插件 (`better-sqlite3`) 、需要从磁盘启动或读取的包 (如 `typescript` 的 `tsc`) ，以及你宁愿安装也不想打包的大型依赖。可选的外部依赖可以通过 `await import("pkg")` 或 `require("pkg")` 动态加载，这样启动时就不必加载它们。在设置 `crust.external` 的同时将 `crust.artifact` 设为 `"binary"` 会报错。如果使用 `--artifact binary` 覆盖某个包的构建方式，该列表会被忽略，这些依赖将被打包进去；详见 [`crust.external` 规则](/zh-Hans/docs/modules/crust#packagejson-configuration)。
+- **适用场景：** 原生插件 (`better-sqlite3`) 、需要从磁盘启动或读取的包 (如 `typescript` 的 `tsc`) ，以及你宁愿安装也不想打包的大型依赖。
+- **可选的外部依赖：** 可以通过 `await import("pkg")` 或 `require("pkg")` 动态加载，这样启动时就不必加载它们。
+- **二进制构建：** 在设置 `crust.external` 的同时将 `crust.artifact` 设为 `"binary"` 会报错。如果使用 `--artifact binary` 覆盖某个包的构建方式，该列表会被忽略，这些依赖将被打包进去。详见 [`crust.external` 规则](/zh-Hans/docs/modules/crust#packagejson-configuration)。
 
 ### 从 `package.json` 读取 `name` 和 `version` [#read-name-and-version-from-packagejson]
 
@@ -369,8 +360,9 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **来源：** 已导出的环境变量会覆盖 `--env-file` 中的值；后指定的文件会覆盖先指定的。Node.js CLI 不会预加载 `.env`。如需同时使用这两个文件，请传入 `--env-file .env --env-file .env.production`。如果未显式指定文件，Bun 子进程会使用 Bun 默认的 dotenv 加载方式。
+- **构建时：** 已导出的环境变量会覆盖 `--env-file` 中的值，后指定的文件会覆盖先指定的。如需加载两个文件，请传入 `--env-file .env --env-file .env.production`。如果未显式指定文件，Bun 默认的 `.env` 加载机制仍然生效。这些文件中的 `PUBLIC_*` 值可能会被写入打包产物。
 - **未设置的 `PUBLIC_*` 变量及其他变量：** 不会被嵌入，而是在运行时从环境中读取。如果某些值必须始终内置，请使用[构建时常量](#build-time-constants)。
+- **运行时：** Bun 默认会从工作目录加载 `.env` 文件，独立二进制文件也不例外。Node.js 则不会自动加载这些文件。
 
 <Callout type="warn">
   构建时设置的所有 `PUBLIC_*` 变量都会嵌入到输出中，任何拿到 该二进制文件或打包产物的人都能读取。

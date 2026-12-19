@@ -2,11 +2,15 @@
 title: "日志"
 ---
 
-`@crustjs/log` 会将结构化诊断信息发送到 **sink**，即每次接收一个事件的函数。供人阅读时选用 `text()`，交给日志处理器时选用 `jsonLines()`，也可以传入你自己的函数。这两个内置 sink 都不会把命令结果写入 stdout。这个包也可以脱离 Crust 单独使用。
+`@crustjs/log` 会将结构化诊断信息发送到 **sink**，即每次接收一个事件的函数。供人阅读时选用 `text()`，交给日志处理器时选用 `jsonLines()`，也可以传入你自己的函数。这两个内置 sink 默认都会写入进程的 stderr。
+
+## 安装 [#install]
 
 ```npm
 npm install @crustjs/log
 ```
+
+## 快速示例 [#quick-example]
 
 <include lang="ts">../../../examples/modules/log.ts#quick</include>
 
@@ -32,11 +36,13 @@ npm install @crustjs/log
 
 ## 内置 sink [#built-in-sinks]
 
-两种 sink 默认都输出到 stderr。如需使用其他写入器，可传入 `{ output }`，该写入器需提供 `write(text: string)`，并可选提供 `isTTY` 和 `columns`。每个事件对应一次以换行符结尾的写入。写入器的缓冲、生命周期和错误均由调用方负责。若输出到进程的 stderr，则会在每个事件前后清除并重绘实时[进度](/zh-Hans/docs/modules/progress)。
+如需使用其他写入器，可传入 `{ output }`，该写入器需提供 `write(text: string)`，并可选提供 `isTTY` 和 `columns`。每个事件对应一次以换行符结尾的写入。写入器的缓冲、生命周期和错误均由调用方负责。若输出到进程的 stderr，则会在每个事件前后清除并重绘实时[进度](/zh-Hans/docs/modules/progress)。
 
 ### `text(options?)` [#textoptions]
 
-在终端中，符号用于标示级别：暗色的 `·` 表示 debug，青色的 `•` 表示 info，黄色的 `▲` 表示警告，红色的 `✗` 加粗体消息表示错误。一到两个标量字段如果放得下，会与消息显示在同一行，其他字段则在消息下方对齐。终端较窄时，内边距会减少，续行会自动换行。无法获取宽度时，默认为 80 列。
+debug 行显示为暗色 (`·`) 。info 使用青色的 `•`，警告使用黄色的 `▲`，错误则使用红色的 `✗`，并以粗体显示消息。
+
+一到两个标量字段如果放得下，会与消息显示在同一行，其他字段则在消息下方对齐。终端较窄时，内边距会减少，续行会自动换行。无法获取宽度时，默认为 80 列。
 
 [Style](/zh-Hans/docs/modules/style) 会读取所选输出的能力。`NO_COLOR` 不会改变布局；`FORCE_COLOR` 遵循与其他样式相同的规则。重定向 stderr 时，每个事件输出一行，而不是 JSON：
 

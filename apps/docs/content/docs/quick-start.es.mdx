@@ -7,6 +7,8 @@ import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
+Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa directamente a [Configuración manual](#manual-setup).
+
 ## Crea un nuevo proyecto [#create-a-new-project]
 
 <Steps>
@@ -18,7 +20,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    El inicializador te pide un entorno de ejecución (Bun o Node.js), una salida de compilación y si quieres instalar las dependencias e inicializar Git. Para binarios de Bun también te pide el **Compilation mode**: **Bytecode** (el valor predeterminado) o **AOT (experimental)**. AOT requiere Bun 1.5+ y un host de compilación compatible con cada destino de publicación. Pasa [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
+    Elige el entorno de ejecución que tengas instalado, selecciona una salida de compilación y acepta la instalación de dependencias. Para binarios de Bun, usa el valor predeterminado **Bytecode** a menos que necesites [AOT experimental](/es/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Si no estás dentro de un repositorio existente, también puedes inicializar Git. Consulta los [flags del inicializador](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -100,31 +102,23 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     # Hello, Ada!
     ```
 
-    `my-cli build` se enruta al subcomando; todo lo demás sigue llegando a la action raíz. El `.command()` en línea es ideal para comandos propios de la aplicación. Cambia a `defineCommand` y [divide el código en archivos](/es/docs/guide/commands#split-across-files) cuando un comando necesite su propio archivo o tenga que reutilizarse.
+    `my-cli build` ejecuta el subcomando, mientras que `my-cli Ada` sigue pasando un nombre a la acción raíz. Para los comandos que quieras reutilizar o [dividir en varios archivos](/es/docs/guide/commands#split-across-files), usa `defineCommand()`.
 
   </Step>
 
   <Step>
     ### Compílalo [#build-it]
 
-    Usa Node.js 24+ para ejecutar `crust` e instala [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH` para compilar, incluso en proyectos de Node.js. Consulta los [requisitos de compilación](/es/docs/modules/crust#install).
+    Para compilar necesitas Node.js 24+ y [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH`, incluso en proyectos de Node.js. Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) requieren Node.js 26+, y el AOT de Bun requiere Bun 1.5+.
 
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` prepara un paquete para entorno de ejecución o compila un binario solo para esta máquina (`crust build --target host`).
-    * `start` ejecuta la CLI compilada desde `.crust/root/bin/`.
-    * `build:release` (solo binarios) prepara todas las plataformas indicadas en `crust.targets` para las compilaciones de bytecode y de Node.js. Con AOT, ejecútalo en cada host compatible y [combina los resultados](/es/docs/guide/build-and-distribution#combine-binary-builds). Los proyectos de binarios de Bun incluyen un ejemplo inactivo de GitHub Actions.
-    * `release` ejecuta `crust publish` sin volver a compilar. Publica solo resultados completos preparados a partir de la revisión actual.
+    `build` prepara un paquete para entorno de ejecución o compila un binario para esta máquina. `start` ejecuta la CLI compilada desde `.crust/root/bin/`. Deberías ver `Hello, Ada!`.
 
-    npm es opcional: los binarios independientes incluyen su propio entorno de ejecución y también pueden distribuirse como [descargas de versiones o mediante Homebrew y otros instaladores](/es/docs/guide/build-and-distribution#custom-distribution), sin el lanzador de npm basado en Node. Los paquetes para entorno de ejecución siguen necesitando el entorno de ejecución elegido. Consulta [Compilación y distribución](/es/docs/guide/build-and-distribution) para ver los destinos y las estructuras de salida.
-
-    <Callout type="info">
-      Tanto `create-crust` como la CLI `crust` están hechos con Crust; consulta el
-      [repositorio](https://github.com/chenxin-yan/crust) para ver ejemplos reales.
-    </Callout>
+    Antes de publicar, sigue la guía [Compilación y distribución](/es/docs/guide/build-and-distribution#choose-release-targets) para preparar cada destino que vayas a distribuir. El script `release` generado publica **sin volver a compilar**.
 
   </Step>
 </Steps>

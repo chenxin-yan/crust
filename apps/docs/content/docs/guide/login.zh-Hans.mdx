@@ -3,19 +3,23 @@ title: 添加身份验证
 description: 借助 @crustjs/auth，在终端中通过浏览器或设备码让用户登录。
 ---
 
-CLI 要代表用户调用 API，就需要拿到用户的令牌。[`@crustjs/auth`](/zh-Hans/docs/modules/auth) 为你提供一个客户端，它负责用户登录 (桌面端通过浏览器，其他环境则使用设备码) ，将登录状态保存在私有文件中，并把令牌提供给你的 API 调用。
+使用 [`@crustjs/auth`](/zh-Hans/docs/modules/auth)，即可通过浏览器或设备码让用户登录，并将令牌提供给 API 调用。
 
 ## 开始之前 [#before-you-start]
 
-请在授权服务器上将你的 CLI 注册为**公共客户端**，并将重定向 URI 设为 `http://127.0.0.1/callback` (端口不限) ；如果要使用设备授权，也请一并启用。切勿随 CLI 分发客户端密钥：打包进 CLI 的密钥，任何用户都能读取。
+将你的 CLI 注册为**公共客户端**，并将重定向 URI 设为 `http://127.0.0.1/callback` (端口不限) 。如有需要，请启用设备授权模式。不要依赖随 CLI 一起打包的客户端密钥，因为所有用户都能读取它。
+
+安装 [`@crustjs/auth`](/zh-Hans/docs/modules/auth#install)。在 Node.js 上还需要安装 `@napi-rs/keyring`，否则新的登录信息可能会以明文形式存储。设置 `strict: true` 即可禁止明文存储。
+
+将示例中的签发方、客户端 ID、API 源和作用域替换为你的服务所对应的值。
 
 ## 命令 [#the-commands]
 
-<include lang="ts" meta="title=&#x22;auth.ts&#x22;">
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/login.ts
 </include>
 
-在 `acme` 上注册这些命令后，就可以在不输出令牌的情况下，查看 CLI 将使用哪个凭据：
+在不输出令牌的情况下，查看 `acme` 将使用哪个凭据：
 
 ```sh
 $ acme login
@@ -25,22 +29,20 @@ $ ACME_TOKEN=example acme status
 Signed in (env)
 ```
 
-它们的作用：
+各部分如何协同工作：
 
-1. `createAuth()` 会预先校验设置，不涉及任何网络或文件 I/O。`apiOrigins` 用于限制哪些主机可以接收令牌 (包括已存储的登录信息和 `ACME_TOKEN`) ；请在代码中声明这些主机。
-2. `flow` 用于选择登录模式：`--device` 强制使用 `"device"`，`--web` 强制使用 `"browser"`；而 `"auto"` 在桌面环境下选择浏览器，在 SSH 或无头 Linux 环境下选择设备码，在 CI 中或没有 TTY 时则会失败并抛出 `AuthError` (`"login-requires-interaction"`) 。请参阅[选择登录方式](/zh-Hans/docs/modules/auth#choosing-a-login)。
-3. **浏览器：** `onUrl` 会打印登录 URL，并调用 `open()` 启动系统浏览器；登录过程会等待回调，完成后释放所占用的回环端口。
-4. **设备码：** `onCode` 会打印验证说明 (`message`) ，并等待用户批准。
-5. 令牌保存在应用状态目录下的 `credentials.json` 中 (在 Unix 上权限为 `0600`) ，并使用操作系统密钥环中的密钥加密。如果没有密钥环，令牌将以明文形式存储 (`onWarning` 会提醒用户；也可以设置 `strict: true` 拒绝存储) 。请参阅[加密与操作系统密钥环](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
-6. 传入命令的 `signal` 后，按下 Ctrl-C 即可取消正在进行的登录或登出。
-
-客户端本身不会输出任何内容；请将提示和通知写入 stderr，以免干扰 `--json` 输出和管道。
+- **源检查：** 请在代码中声明受信任的 `apiOrigins`。传入 `baseUrl` 时，`auth.token()` 会先检查其源，再返回已存储的令牌或 `ACME_TOKEN`。未传入 `baseUrl` 时，不会进行源检查。
+- **登录流程：** `--device` 强制使用 `"device"`，`--web` 强制使用 `"browser"`；而 `"auto"` 在桌面环境下选择浏览器，在 SSH 或无头 Linux 环境下选择设备码，在 CI 中或没有 TTY 时则会失败并抛出 `AuthError` (`"login-requires-interaction"`) 。请参阅[选择登录方式](/zh-Hans/docs/modules/auth#choosing-a-login)。
+- **存储：** 令牌保存在应用状态目录下的 `credentials.json` 中 (在 Unix 上权限为 `0600`) 。如果操作系统密钥环可用，令牌将使用密钥环中的密钥加密；否则将以明文形式存储 (`onWarning` 会提醒用户；也可以设置 `strict: true` 拒绝存储) 。请参阅[加密与操作系统密钥环](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
+- **取消与输出：** 传入命令的 `signal` 后，按下 Ctrl-C 即可取消正在进行的登录或登出。客户端本身不会输出任何内容；请将提示和通知写入 stderr，以免干扰 `--json` 输出和管道。
 
 ## 使用令牌 [#using-the-token]
 
-在 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#authentication) 句柄上调用 `.auth(bearerAuth(auth.token))`，即可为每次调用提供令牌：若设置了 `ACME_TOKEN`，则优先使用 (适用于 CI 和智能体) ；否则使用已存储的登录信息，该令牌会在过期前自动刷新，收到 401 后也会再自动刷新一次。在 OpenAPI 之外，可直接调用 `auth.token({ signal, baseUrl })`。若没有令牌，它会抛出 `AuthError` (`code` 为 `"login-required"`) 。可通过 `AuthError` 和 `err.code` 来识别 `@crustjs/auth` 的失败情况。
+调用 `auth.token({ signal, baseUrl })`，并传入你要调用的 API 的 URL。如果设置了 `ACME_TOKEN` 且值非空，客户端会使用它，否则使用已存储的登录信息。已存储的令牌会在过期前自动刷新。如果没有可用的令牌，则会抛出 `AuthError`，错误代码为 `"login-required"`。
 
-`auth.status()` 会离线报告令牌的来源，无需发起网络请求。`auth.logout()` 会删除已存储的登录信息，并在服务器端将其撤销，然后报告这两项操作的结果。
+对于 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#authentication)，请使用 `api.auth(bearerAuth(auth.token))`。该适配器会传递 `baseUrl`，并且在收到 401 后可以使用刷新后的令牌重试一次。
+
+`auth.status()` 可离线使用。`auth.logout()` 会尝试删除已保存的登录信息，并在服务器端将其撤销。请检查[这两项结果](/zh-Hans/docs/modules/auth#login-and-logout)：本地删除后，令牌仍可能有效。登出不会清除 `ACME_TOKEN` 环境变量。
 
 ## 多个账户 [#several-accounts]
 
@@ -58,4 +60,4 @@ Signed in (env)
 
 ## 使用本地服务器进行测试 [#testing-against-a-local-server]
 
-如果使用本地开发服务器，请设置 `allowInsecureLoopback: true`，并使用 `http://127.0.0.1:9000` 这类签发者 (issuer) 。详见[开发服务器](/zh-Hans/docs/modules/auth#development-servers)。
+仅限 HTTP 开发环境：请设置 `allowInsecureLoopback: true`、`issuer: "http://127.0.0.1:9000"` 和 `apiOrigins: ["http://127.0.0.1:9000"]`。API 和登录端点须在同一个源 (包括端口) 上提供服务。详见[开发服务器](/zh-Hans/docs/modules/auth#development-servers)。

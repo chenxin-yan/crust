@@ -10,13 +10,15 @@ title: 补全
 npm install crustjs
 ```
 
-## 用法 [#usage]
+## 快速示例 [#quick-example]
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/modules/completion.ts
 </include>
 
-`completion()` 会添加一个 `completion <shell>` 根命令和一个构建钩子。生成的脚本中已包含命令、flag 和选项，因此 shell 无需运行 CLI 即可完成补全。只有带 [`complete` 函数](#live-values)的参数或 flag，或者带有[脚本无法容纳的选项](#value-candidates)的参数或 flag，才会在用户按下 Tab 键时运行 CLI。
+### 用法 [#usage]
+
+`completion()` 会添加一个 `completion <shell>` 根命令和一个构建钩子。生成的脚本中已包含命令、flag 和静态选项，因此 shell 无需运行 CLI 即可完成命令行补全。只有带 [`complete` 函数](#live-values)的参数或 flag，或者带有[脚本无法容纳的选项](#value-candidates)的参数或 flag，才会在按下 Tab 键时运行 CLI。
 
 ## Shell 快速配置 [#quick-shell-setup]
 
@@ -36,9 +38,9 @@ status --is-interactive; and my-cli completion fish | source
 my-cli completion powershell | Out-String | Invoke-Expression
 ```
 
-这里的 `my-cli` 是已安装的应用程序可执行文件。请只对你信任的 CLI 的输出执行 source，并且每个 shell 只使用一种加载方式。`my-cli completion --help` 会在 `Setup` 部分打印这些命令行，并在其中填入你的 CLI 名称，这样用户无需查阅文档也能找到它们。该部分属于 [`literal`](/zh-Hans/docs/api/types#commandsectioninput) 类型，因此 man 手册页和生成的 skills 也会原样显示这些命令行。
-
-新打开的 shell 会在启动时根据已安装的 CLI 生成补全。更新 CLI 后，请打开一个新的 shell 来刷新补全定义。
+- **信任与加载：** `my-cli` 是已安装的可执行文件。请只对你信任的 CLI 的输出执行 source，并且每个 shell 只使用一种加载方式。
+- **内置配置帮助：** `my-cli completion --help` 会在 [`literal`](/zh-Hans/docs/api/types#commandsectioninput) 类型的 `Setup` 章节中打印这些命令行，并在其中填入你的 CLI 名称，因此 man 手册页和生成的 skills 也会原样显示它们。
+- **刷新：** 新打开的 shell 会在启动时根据已安装的 CLI 生成命令行补全。更新 CLI 后，请打开一个新的 shell。
 
 ## 动态值 [#live-values]
 
@@ -51,19 +53,24 @@ $ my-cli checkout re<Tab>
 $ my-cli checkout release
 ```
 
-在参数或接受值的 flag 上设置 `complete: (typed) => string[] | Promise<string[]>`，即可在用户按下 Tab 时提供候选项。该函数接收正在补全的单词 (可能为空) ，shell 会保留以该单词开头的值。它返回的值会取代定义中的 `choices` 和文件补全。
+在参数或接收值的 flag 上设置 `complete: (typed) => string[] | Promise<string[]>`，即可在用户按下 Tab 键时提供候选项。该函数接收当前正在补全的单词 (可能为空) ；shell 只保留以该单词开头的值，并跳过定义中的 `choices` 和文件命令行补全。
 
-- 生成的脚本会运行 `my-cli __complete`。这是 `completion()` 添加的隐藏命令，它会调用该函数，并每行输出一个值。包含换行符或制表符的值会被忽略。
-- 如果另一个扩展为每个命令都添加了必填 flag，该 flag 对 `__complete` 同样生效，因此在提供该 flag 之前，补全不会给出任何值。请为此类 flag 设置 [`env`](/zh-Hans/docs/guide/arguments-and-flags#environment-variables)，以便 shell 自动提供它。
-- Bash、zsh 和 PowerShell 会对插入的值进行 shell 转义；bash 传入用户输入的原始单词，而 zsh 传入去除引号后的单词。
-- 错误信息和 stderr 输出不会显示在终端中；函数执行失败时不提供任何值。
-- 在导入了 `crustjs/completion` 的项目中，每个文件都可以使用该键，但仅限于参数和接受值的 flag。`boolean` 和 `count` flag 以及 `exclusive` 组本身不接受 `complete`，会在编译时和定义检查中报 `invalid-owned-key` 错误；互斥组中接受值的成员则可以使用它。如果 `.extend()` 中没有 `completion()`，`complete` 键会导致 `DEFINITION` 错误 (`unowned-key`) ，无论是从源码运行还是执行 `crust build` 时都是如此。参见[拥有定义键](/zh-Hans/docs/guide/extensions#own-a-definition-key)。
-- `complete` 绝不会改变值的解析方式：命令仍会校验用户输入的内容。
+- **隐藏的 `__complete` 命令：** 脚本会调用 `my-cli __complete`，由它运行该函数并每行输出一个值 (包含换行符或制表符的值会被跳过) 。错误和 stderr 不会显示在终端上；函数执行失败时不提供任何候选项。
+- **引号处理：** Bash、Zsh 和 PowerShell 会对插入的值按 shell 规则加引号转义。Bash 传入用户原样输入的单词；Zsh 传入去除引号后的单词。
+- **全局必需 flag：** 其他扩展添加到所有命令上的必需 flag 同样适用于 `__complete`，因此在设置该 flag 之前，命令行补全不会提供任何候选项。请为其设置 [`env`](/zh-Hans/docs/guide/arguments-and-flags#environment-variables) 回退值。
+- **允许的定义：** 导入 `crustjs/completion` 后，整个项目中的参数和接收值的 flag 都可以使用 `complete`，包括 `exclusive` 组中接收值的成员。`boolean` flag、`count` flag 以及 `exclusive` 组本身在编译时和定义检查中都会拒绝 `complete` (`invalid-owned-key`) 。
+- **注册与解析：** 如果未调用 `.extend(completion())` 就使用 `complete`，那么无论是从源码运行还是执行 `crust build`，都会报出 `DEFINITION` 错误 (`unowned-key`) (参见[拥有定义键](/zh-Hans/docs/guide/extensions#own-a-definition-key)) 。`complete` 绝不会改变值的解析或校验方式。
 
 ## API [#api]
 
 ```ts
 import { snapshot } from "crustjs";
+import {
+  renderBashCompletion,
+  renderFishCompletion,
+  renderPowerShellCompletion,
+  renderZshCompletion,
+} from "crustjs/completion";
 
 const root = await snapshot(app);
 const bash = await renderBashCompletion(root);
@@ -84,7 +91,7 @@ const powershell = await renderPowerShellCompletion(root);
 - **`commandName`** 用于重命名所提供的命令以及脚本头部中的重新生成提示；独立渲染器始终使用 `completion` 作为名称。请传入字符串字面量，以便 `run()` 继续对命令路径和 flag 进行类型检查：若 `commandName` 的类型为 `string`，命令树将不再受类型检查。
 - **可执行文件名称。** 每个脚本都会补全根命令名称，而 [`crust build` 要求该名称与已安装的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)，因此它必须遵循该处给出的命令命名规则。
 
-## 候选值 [#value-candidates]
+## 值候选项 [#value-candidates]
 
 ```ts
 command.flags({
@@ -96,17 +103,14 @@ command.flags({
 // my-cli build --target <Tab> offers browser, bun, and node
 ```
 
-字符串 `choices` 和字符串 `enum` 模式会成为候选项。简单的选项会直接写入脚本；包含空格或特殊字符的选项 (例如 `"free tier"`) 则会像 [`complete`](#live-values) 函数那样通过 CLI 动态补全，并按 shell 规则加上引号。在支持的环境中，`path` 和无约束的 `string` 值会使用文件补全，`url` 和 `json` 值则不会。在 PowerShell 中，只要某个值没有候选项，就会提供文件名。
+- **选项与枚举：** 字符串类型的 `choices` 和字符串类型的 `enum` schema 会作为候选项。简单的选项会直接内联到脚本中；包含空格或特殊字符的选项 (例如 `"free tier"`) 会像 [`complete`](#live-values) 一样通过 `__complete` 动态补全，并按各 shell 的规则加上引号。
+- **文件及其他类型：** `path` 和不受约束的 `string` 值在支持的情况下使用文件命令行补全；`url` 和 `json` 值则不会。当某个值没有候选项时，PowerShell 会回退为补全文件名。
+- **flag 与可见性：** `boolean` 和 `count` flag 不接受值。隐藏的 flag、隐藏命令及其所有子命令都不会出现在命令行补全中。
+- **短 flag：** Core 接受的任何短 flag (例如 `-.`) 都会按各 shell 的规则加上引号。Bash 和 Fish 能识别组合短 flag 末尾需要取值的短 flag：在 `-qo out` 中，如果 `-q` 是开关而 `-o` 需要取值，那么 `out` 就是 `-o` 的值，而不是子命令。
+- **参数与 `--`：** 在 `--` 之后，不再提供 flag 或子命令，但参数位置仍会按 Core 的解析方式继续填充。[`variadic: "afterDoubleDash"`](/zh-Hans/docs/guide/arguments-and-flags#only-after---) 的值只在 `--` 之后提供 (其他参数则只在它之前提供) 。使用 [`variadic: "passthrough"`](/zh-Hans/docs/guide/arguments-and-flags#from-the-first-positional) 的命令在第一个位置参数之后不再提供 flag。
+- **各 shell 的差异：** Zsh 只为没有子命令的命令补全参数。Bash 可以补全 `=` 或 `:` 之后的值 (例如 `node:22`) 。
 
-布尔型和 `count` 型 flag 不会消耗值。隐藏的 flag、隐藏的命令及其所有后代都会被省略。
-
-短选项可以是 Core 接受的任意字符，例如 ripgrep 的 `-.`；每个脚本都会按照各自 shell 的规则为其加上引号。Bash 和 Fish 能识别位于组合短选项末尾、需要取值的短选项：在 `-qo out` 中，如果 `-q` 是开关而 `-o` 需要取值，那么 `out` 就是 `-o` 的值，而不是子命令。
-
-在 `--` 之后，不再提供任何 flag 或子命令，后续的词会继续依次填充参数位置，与 Core 的解析方式一致。[`variadic: "afterDoubleDash"`](/zh-Hans/docs/guide/arguments-and-flags#only-after---) 参数的值只在 `--` 之后提供，其他参数的值则只在 `--` 之前提供。如果命令带有 [`variadic: "passthrough"`](/zh-Hans/docs/guide/arguments-and-flags#from-the-first-positional) 参数，则在其第一个位置参数之后不再提供 flag。Zsh 只为没有子命令的命令补全参数。
-
-当值中包含 `=` 或 `:` 时 (例如 `node:22`) ，Bash 会补全该符号之后的部分。
-
-## 包管理器与高级设置 [#package-manager-and-advanced-setup]
+## 包管理器与高级配置 [#package-manager-and-advanced-setup]
 
 ```sh
 $ my-cli completion bash --output-dir completions/
@@ -117,9 +121,9 @@ my-cli.fish
 my-cli.ps1
 ```
 
-使用 `--output-dir` 时，必需的 `<shell>` 参数仍用于确定有效的调用方式，但命令会写入全部四个文件。该目录是一个 [`path`](/zh-Hans/docs/guide/values-and-validation) 值：相对于当前工作目录解析，并会展开 `~`。命令会保留该目录中的无关文件，并以新建文件的方式替换每个生成的文件，因此同名的已有链接会被直接替换，而不会通过链接写入目标文件；被替换的文件会保留原有权限。
-
-不使用 `--output-dir` 时，命令还会返回其打印的脚本，因此 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将脚本作为单个 JSON 字符串打印，而不是让 stdout 为空；使用 `--output-dir` 时，命令不返回任何内容。
+- **`--output-dir`：** 仍需提供 `<shell>` 来校验调用是否合法，但该命令会写入全部四个文件，且不返回任何内容。该目录是一个 [`path`](/zh-Hans/docs/guide/values-and-validation) 值 (相对于工作目录解析，`~` 会被展开) 。
+- **安全替换：** 无关文件不会受到影响。每个生成的文件都会以新文件的形式替换原文件——若该路径上是符号链接，则直接替换链接本身，而不是写入其指向的文件——同时保留被替换文件的权限。
+- **Stdout 与 `--json`：** 未指定 `--output-dir` 时，该命令还会返回它所打印的脚本，因此 [`--json`](/zh-Hans/docs/modules/extensions/json) 会输出一个 JSON 字符串，而不是空的 stdout。
 
 ### 构建产物 [#build-artifacts]
 
@@ -130,7 +134,8 @@ my-cli.ps1
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-构建钩子会渲染这四个文件。对于已通过验证且未使用打包器插件的 Bun 运行时包，`completion <shell>` 会读取随包附带的脚本，`--output-dir` 则会复制全部四个文件。如果脚本缺失，会重新生成。其他目标和独立应用则采用实时渲染：Node 和插件解析出的命令定义可能与 Bun 快照不同。请确保第一个传给 `execute()` 的应用及其定义在构建和启动之间保持不变。如果你在运行时才选择该应用，请使用 `--no-validate` 进行实时渲染 (这同时会跳过定义检查和构建钩子) 。隐藏的 `__complete` 命令始终在调用时解析动态值。
+- **预构建与实时渲染：** 已通过验证且未使用打包器插件的 Bun 运行时包会复用已构建的脚本，并重新生成缺失的文件。其他构建则采用实时渲染。动态值始终来自正在运行的 CLI。
+- **保持定义稳定：** 请确保第一个传给 `execute()` 的应用及其定义在构建和启动之间保持不变。如果你在运行时才选择该应用，`--no-validate` 会强制进行实时渲染，但同时也会跳过定义检查和构建钩子。
 
 ### 已保存的文件与自动加载 [#saved-files-and-autoload]
 

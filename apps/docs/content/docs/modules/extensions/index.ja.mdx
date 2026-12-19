@@ -2,7 +2,7 @@
 title: 拡張
 ---
 
-`crustjs/extensions` は、公式の拡張に加えて、ヘルプと `--llms` インデックス用のスタンドアロンのレンダラーをエクスポートします。このうち、定義キーを持つものが 1 つあります。`crustjs/extensions/prompts` が提供する [`prompts()`](/ja/docs/modules/extensions/prompts) で、引数とフラグに `prompt` を追加し、`@crustjs/prompts` を使って入力を求めます。シェル補完には専用のサブパス [`crustjs/completion`](/ja/docs/modules/completion) が用意されています。
+以下の拡張は `crustjs/extensions` からインポートします。ただし、[`prompts()`](/ja/docs/modules/extensions/prompts) のみ `crustjs/extensions/prompts` からインポートします。シェル補完については、[`crustjs/completion`](/ja/docs/modules/completion) を参照してください。
 
 ## インストール [#install]
 
@@ -10,35 +10,43 @@ title: 拡張
 npm install crustjs
 ```
 
-## 使い方 [#usage]
+## 簡単な例 [#quick-example]
 
-<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+<include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
   ../../../../examples/modules/extensions/index.ts
 </include>
 
-拡張はルートビルダーに登録します。組み込みのフラグハンドラーとエラーレンダラー (`help()` や `json()` を含む) は登録順に依存しませんが、[フック](/ja/docs/guide/extensions#hooks)と[追加されるドキュメントセクション](/ja/docs/api/types#extensionsectioncontribution)は `.extend()` を呼び出した順序に従います。ただし、`postRun` フックだけは逆順に実行されます。型と命名に関する制約は、[拡張機能のコントラクト](/ja/docs/api/types#extension-types)で定められています。
+エントリーポイントで `app` を [`execute()`](/ja/docs/api/crust#executeapp-options) に渡します。
 
-コマンドの処理を引き継ぐフラグを追加する方法については、[`--preview` の実装方法](/ja/docs/guide/extensions#write-your-own)を参照してください。
+```sh
+$ my-cli --version
+my-cli v0.2.0
+```
+
+## 使い方 [#usage]
+
+拡張はルートビルダーに登録します。組み込みのフラグハンドラーとエラーレンダラーは、`.extend()` をどの順序で呼び出しても動作します。[フック](/ja/docs/guide/extensions#hooks)と[ドキュメントセクション](/ja/docs/api/types#extensionsectioncontribution)では順序が重要になります。独自の拡張を作成する方法については、[拡張](/ja/docs/guide/extensions)を参照してください。
 
 ## エクスポート [#exports]
 
-`crustjs/extensions` の 15 個のランタイムエクスポートすべてと、`crustjs/extensions/prompts` の `prompts()` です。[モジュールのエントリポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts)では、オプション、モデル、拡張機能の型もエクスポートしています。拡張機能を登録しても、起動時のコストはほとんど増えません。レンダラー、アップデートチェック、タイプミスの候補提示は、初回実行時に読み込まれます。
+[モジュールのエントリポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts)では、対応する型もエクスポートしています。
 
-| エクスポート                                                                       | 提供する機能                                                   |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [`help(options?)`](/ja/docs/modules/extensions/help)                               | 再帰的な `--help` / `-h` フラグとヘルプのレンダリング          |
-| [`renderHelp(command, path?, options?)`](/ja/docs/modules/extensions/help)         | Command Snapshot のヘルプテキストを解決                        |
-| [`version(value?, options?)`](/ja/docs/modules/extensions/version)                 | ルート専用の `--version` / `-v` フラグ (`-V` またはなし)       |
-| [`didYouMean()`](/ja/docs/modules/extensions/did-you-mean)                         | 不明なコマンドやフラグに対する候補の提示                       |
-| [`noColor()`](/ja/docs/modules/extensions/no-color)                                | 再帰的な `--color` / `--no-color` フラグ                       |
-| [`updateNotifier(options)`](/ja/docs/modules/extensions/update-notifier)           | アクション実行後の npm アップデート通知                        |
-| [`json()`](/ja/docs/modules/extensions/json)                                       | 結果を JSON で返す再帰的な `--json` フラグ                     |
-| [`jsonInput()`](/ja/docs/modules/extensions/json-input)                            | 引数を JSON で渡す再帰的な `--input` フラグ                    |
-| [`schema(options?)`](/ja/docs/modules/extensions/schema)                           | `schema` コマンドとルート専用の `--llms` フラグ                |
-| [`renderCommandIndex(root)`](/ja/docs/modules/extensions/schema#--llms)            | Command Snapshot の `--llms` Markdown を解決                   |
-| [`search(options?)`](/ja/docs/modules/extensions/search)                           | タスクに合ったコマンドを探す `search` コマンド                 |
-| [`confirmation()`](/ja/docs/modules/extensions/confirmation)                       | `confirm` Context：プロンプトまたは `--yes` / `-y`             |
-| [`ConfirmationRequiredError`](/ja/docs/modules/extensions/confirmation#behavior)   | 確認が必要なのに確認を求められない場合にスローされる           |
-| [`nextSteps(options?)`](/ja/docs/modules/extensions/next-steps)                    | `nextSteps` Context：次に実行するコマンドの提案                |
-| `crustjs/extensions/prompts` の [`prompts()`](/ja/docs/modules/extensions/prompts) | 不足している `prompt` の値をターミナルで尋ねる                 |
-| [`telemetry(options)`](/ja/docs/modules/extensions/telemetry)                      | `send` で実行ごとに 1 件のイベントを送信、`telemetry` コマンド |
+| エクスポート                                                                       | 提供する機能                                                         |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`help(options?)`](/ja/docs/modules/extensions/help)                               | グローバルな `--help` / `-h` フラグとヘルプのレンダリング            |
+| [`helpCommand`](/ja/docs/modules/extensions/help#options)                          | `help({ command: helpCommand })` に渡すと `help [command...]` を追加 |
+| [`renderHelp(command, path?, options?)`](/ja/docs/modules/extensions/help)         | Command Snapshot のヘルプテキストを解決                              |
+| [`version(value?, options?)`](/ja/docs/modules/extensions/version)                 | ルート専用の `--version` / `-v` フラグ (`-V` またはなし)             |
+| [`didYouMean()`](/ja/docs/modules/extensions/did-you-mean)                         | 不明なコマンドやフラグに対する候補の提示                             |
+| [`noColor()`](/ja/docs/modules/extensions/no-color)                                | グローバルな `--color` / `--no-color` フラグ                         |
+| [`updateNotifier(options)`](/ja/docs/modules/extensions/update-notifier)           | アクション実行後の npm アップデート通知                              |
+| [`json()`](/ja/docs/modules/extensions/json)                                       | 結果を JSON で返すグローバルな `--json` フラグ                       |
+| [`jsonInput()`](/ja/docs/modules/extensions/json-input)                            | 引数を JSON で渡すグローバルな `--input` フラグ                      |
+| [`schema(options?)`](/ja/docs/modules/extensions/schema)                           | `schema` コマンドとルート専用の `--llms` フラグ                      |
+| [`renderCommandIndex(root)`](/ja/docs/modules/extensions/schema#--llms)            | Command Snapshot の `--llms` Markdown を解決                         |
+| [`search(options?)`](/ja/docs/modules/extensions/search)                           | タスクに合ったコマンドを探す `search` コマンド                       |
+| [`confirmation()`](/ja/docs/modules/extensions/confirmation)                       | `confirm` Context：プロンプトまたは `--yes` / `-y`                   |
+| [`ConfirmationRequiredError`](/ja/docs/modules/extensions/confirmation#behavior)   | 確認が必要なのに確認を求められない場合にスローされる                 |
+| `crustjs/extensions/prompts` の [`prompts()`](/ja/docs/modules/extensions/prompts) | 不足している `prompt` の値をターミナルで尋ねる                       |
+| [`nextSteps(options?)`](/ja/docs/modules/extensions/next-steps)                    | `nextSteps` Context：次に実行するコマンドの提案                      |
+| [`telemetry(options)`](/ja/docs/modules/extensions/telemetry)                      | `send` で実行ごとに 1 件のイベントを送信、`telemetry` コマンド       |

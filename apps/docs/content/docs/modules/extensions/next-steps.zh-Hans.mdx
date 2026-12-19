@@ -23,21 +23,25 @@ Next steps:
     my-cli login --sso
 ```
 
-`nextSteps(options?)` 提供一个名为 `nextSteps` 的 [Context](/zh-Hans/docs/guide/contexts)。命令通过 [`.use(nextSteps)`](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 声明它，然后在其 action 中 await `ctx.nextSteps`，再调用它的 `.add(definition, input?, description?)`：
+`nextSteps(options?)` 提供名为 `nextSteps` 的 [Context](/zh-Hans/docs/guide/contexts)。在命令上通过 [`.use(nextSteps)`](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 声明它，在 action 中 await `ctx.nextSteps`，然后调用 `.add()`：
 
-- `definition`：要建议的[命令定义](/zh-Hans/docs/api/crust#definecommandname-config-recipe)，例如 `logs`。该步骤会打印应用程序挂载该命令的路径，嵌套命令也包括在内。
-- `input`：参数和 flag，形式与 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 接受的相同，其类型由定义中的参数和 flag 推导而来，例如 `{ args: { env: "prod" }, flags: { force: true } }`。类型为 `AnyCommandDefinition` 的定义没有可供推导类型的参数或 flag，因此不接受 input。
-- `description`：该步骤的用途，打印在对应命令行的上方。
+- `.add(definition, input?, description?)`：建议一个已注册到应用的命令 (包括嵌套路径) 。`input` 采用 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 的形式 (`{ args, flags }`) ，其类型由定义推导而来 (`AnyCommandDefinition` 不接受 input) 。`description` 打印在命令行的上方。
+- `.add(text, description?)`：建议任意外部命令行，例如 `cd my-app` 或 `pnpm install`。它会原样打印，既不加引号，也不做检查。
 
-`.add(text, description?)` 用于建议不属于应用程序自身命令的命令行，例如 `cd my-app` 或 `pnpm install`。它会原样打印，既不加引号，也不做检查。
+对于任何使用该 Context 的命令，应用都必须调用 `.extend(nextSteps())`；否则 TypeScript 会拒绝 `.add()` 调用，且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
 
-`options.onError(error)` 为失败的调用返回恢复步骤；如果没有，则返回 `undefined`：
+## 选项 [#options]
 
-- 每个步骤可以是一个 `{ command, input?, description? }` 对象，其 `command` 为命令定义；也可以是一个 `{ command, description? }` 对象，其 `command` 为文本步骤。
-- 其 `input` 的类型不会从定义推导，但在打印该块时，会和其他步骤的 input 一样接受检查。
-- `onError` 会原样接收抛出的值，需要你自行匹配，例如使用 `instanceof`。
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/next-steps.ts"
+  name="NextStepsOptions"
+/>
 
-如果有命令使用了它，应用必须调用 `.extend(nextSteps())`：否则 TypeScript 会拒绝 `.add()` 调用，且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
+`options.onError(error)` 为调用失败的情况返回恢复步骤；若没有可用的步骤，则返回 `undefined`：
+
+- 对于命令定义，返回 `{ command, input?, description? }`；对于纯文本命令，返回 `{ command, description? }`。
+- `input` 不会根据定义进行静态类型推断，但在输出该块时，会像其他步骤一样接受校验。
+- `error` 即抛出的原始值；需要你自行匹配 (例如使用 `instanceof`) 。
 
 ## 行为 [#behavior]
 

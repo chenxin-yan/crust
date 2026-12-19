@@ -2,7 +2,9 @@
 title: "配置"
 ---
 
-`crustjs/config` 让你只需定义一次 CLI 的设置，就能从配置文件中读取它们，并作为普通 flag 使用。命令可以用任意名称将某项设置作为 flag 接收；如果某次运行没有传入该 flag，其值就会取自配置文件，因此 action 可以直接从 `flags` 中读取最终值。`get`、`list` 和 `set` 可以在任何地方读取和保存设置，你还可以选择提供 `config` 命令，让用户也能执行同样的操作。
+如果设置来自文件，并且可以在命令行中覆盖，请使用 `crustjs/config`。action 会从 `flags` 中读取最终值。
+
+如果某个标志只需以环境变量作为后备，请使用 [`env`](/zh-Hans/docs/guide/arguments-and-flags#environment-variables)。如果值仅来自环境变量，请使用 [`defineEnv()`](/zh-Hans/docs/modules/env)。如果文件用于存放你自己的应用数据，请使用 [`@crustjs/store`](/zh-Hans/docs/modules/store)。
 
 ## 安装 [#install]
 
@@ -25,7 +27,7 @@ npm install crustjs
 
 ## 值的来源 [#where-a-value-comes-from]
 
-通过 `config.flag()` 定义的 flag，按以下顺序取第一个可用的值：
+通过 `config.flag()` 定义的 标志，按以下顺序取第一个可用的值：
 
 1. 命令行 (`--region`) ，或 [`--input`](/zh-Hans/docs/modules/extensions/json-input) 中、类型化 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 输入中对应的键；
 2. 对应的环境变量 (`$ACME_ORG`) ；
@@ -45,7 +47,11 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-每项设置都会独立解析：在 argv、`--input` 和 `env` 处理完之后，`config.extension` 只会通过 [`defaults` 钩子](/zh-Hans/docs/guide/extensions#supply-stored-values)填充仍未设置 (或仍为默认值) 的 flag。因此 `.extend()` 的调用顺序无关紧要——文件会在 `--input` 之后、[`prompts()`](/zh-Hans/docs/modules/extensions/prompts) 之前读取；`required` 会在读取文件之后再检查 (其[错误信息](#errors)会列出相应的变量和文件) ；而且只有当命令 action 运行时仍有未设置的配置 flag，才会读取文件 (因此 `--help` 不会读取任何文件) 。
+每项设置都会独立解析。[`--input`](/zh-Hans/docs/modules/extensions/json-input) 和环境变量中的值优先于文件。仅声明了默认值的 标志 仍可以从文件中取值。
+
+- 无论 `.extend()` 的调用顺序如何，文件都会在 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) 发出询问之前提供[存储的默认值](/zh-Hans/docs/guide/extensions#supply-stored-values)。
+- 如果某项必需的设置仍然缺失，其[错误信息](#errors)会列出相应的变量和文件。
+- 只有当 action 运行时仍有未设置的配置 标志，该扩展才会读取文件。`--help` 不会读取任何文件。
 
 ## 设置 [#settings]
 
@@ -70,8 +76,7 @@ deploying env-org to us
 | `user`    | 是       | 否             | 不能由仓库决定的内容，例如应用要运行的命令   |
 | `project` | 否       | 是             | 描述项目本身的内容，例如项目的入口文件或名称 |
 
-- 每个设置只能属于一个分组：如果同一个键出现在两个分组中，使用该配置的地方会产生编译错误 (`FIX_SETTING_IN_TWO_GROUPS`) 。
-- 分组需按名称逐一写出，这样 `flag()`、`get()` 和 `set()` 的每个键和值都会经过检查。使用允许任意名称的记录 (例如 `Record<string, ConfigSetting>`) 会产生编译错误 (`FIX_SETTING_NAMES_UNKNOWN`) 。
+- 每个设置只能在一个分组中声明。请使用字面量键，而不是 `Record<string, ConfigSetting>`，这样 TypeScript 才能检查 `flag()`、`get()` 和 `set()` 中的名称和值。
 - 只有被某个分组用到的文件才会存在。只包含 `user` 设置的配置永远不会查找项目文件，只包含 `project` 设置的配置也永远不会读取用户文件。
 - 如果某个设置出现在不允许包含它的文件中，该设置会被忽略，并输出一条警告，注明该键以及两个文件 (每次运行只输出一次) 。
 
@@ -89,18 +94,18 @@ deploying acme-corp to eu
 
 只有可以放心交由仓库决定的设置，才放进 `both` 或 `project`。凡是会作为命令运行的设置 (`pager`、`editor`、`browser`) ，以及任何决定数据或凭据发往何处的设置，都应保留在 `user` 中。密钥根本不该写进设置：请从环境变量或[登录](/zh-Hans/docs/modules/auth)中获取。
 
-`defineConfig()` 会复制这三个组，因此之后即使修改传给它的对象，也无法让其他文件持有某项设置。
-
 ## 文件 [#the-files]
 
-- 用户文件是 `configDir(name)` 中的 `config.json`。项目文件是 `<name>.config.json`，先在工作目录中查找，再依次向上逐级查找各父目录，直到根目录，取第一个找到的文件。即使链接的目标不存在，该链接也算作已找到，因此这样的链接不包含任何值；向它保存会被拒绝，而不会改为保存到父目录的文件中。
-- `files: { user, project }` 用于更改文件名 (不含扩展名) ：`files: { user: "settings", project: "acme" }` 会读取 `settings.json` 和 `acme.json`。每个名称都只能是单个文件名：如果名称为空或包含 `/` 或 `\` (默认项目名称 `<name>.config` 也在检查之列) ，`defineConfig()` 会抛出 `DEFINITION` `CrustError`。
-- 缺失的文件视为不包含任何值，读取时也不会创建文件。只有转换后为空的值——空列表 `[]`、`boolean` 的 `""`，或带分隔符的 `multiple` 设置中仅含分隔符的文本——才会回退到下一个文件或默认值；对于普通 `string`，`""` 会被保留，而对于 `number`/`integer` 则会被拒绝。非设置项的键 (例如 `"$schema"`) 会被忽略。
-- 文件通过 [`@crustjs/store`](/zh-Hans/docs/modules/store) 读取和保存 (首次需要读写文件时才加载) ，且必须是不超过 16 MiB 的普通文件。保存时会在锁文件 (`<file>.lock`) 的保护下以原子方式替换文件；读取时不加锁，且总能读到完整的文件。
+- **文件位置：** 用户文件是 `configDir(name)` 中的 `config.json`。项目文件是 `<name>.config.json`，即从工作目录逐级向上查找至根目录时找到的第一个文件。
+- **悬空符号链接：** 即使符号链接指向的目标不存在，它也算作已找到，因此它不包含任何值，向其保存时会直接拒绝，而不会改为写入上级目录中的文件。
+- **自定义名称：** `files: { user, project }` 用于更改文件名 (不含扩展名) ，例如 `files: { user: "settings", project: "acme" }` 会读取 `settings.json` 和 `acme.json`。每个名称都必须是单个文件名：如果名称为空或包含 `/` 或 `\` (包括默认值 `<name>.config`) ，`defineConfig()` 会抛出 `DEFINITION` `CrustError`。
+- **缺失文件和未知键：** 缺失的文件不包含任何值，读取时也不会创建文件。不属于设置项的键 (例如 `"$schema"`) 会被忽略。
+- **空值：** 只有转换后为空的值——空列表 `[]`、`boolean` 的 `""`，或分隔型 `multiple` 设置中仅含分隔符的文本——才会回退到下一个文件或默认值。对于普通 `string`，`""` 会被保留；对于 `number`/`integer`，则会被拒绝。
+- **存储和锁：** 文件通过 [`@crustjs/store`](/zh-Hans/docs/modules/store) 读取和保存，且必须是不超过 16 MiB 的常规文件。保存时会在锁文件 (`<file>.lock`) 的保护下以原子方式替换文件；读取时不加锁，且总能读到完整的文件。
 
 ### 格式 [#formats]
 
-默认格式为 JSON。`format` 会借助你自选的解析器包来读写其他格式，与 store 的 [`format`](/zh-Hans/docs/modules/store#formats) 做法相同；Crust 本身不内置任何解析器。其 `extension` 会用作这两个文件名的结尾：
+默认格式为 JSON。`format` 会借助你自选的解析器包来读写其他格式，与 存储 的 [`format`](/zh-Hans/docs/modules/store#formats) 做法相同；Crust 本身不内置任何解析器。其 `extension` 会用作这两个文件名的结尾：
 
 ```ts
 import { defineConfig } from "crustjs/config";
@@ -114,8 +119,9 @@ export const config = defineConfig({
 ```
 
 - `parse` 必须返回一个设置对象。
-- 文件中的文本值会按照与该设置的环境变量中相同文本的方式进行转换：对于数字设置，`"3"` 会变成 `3`；`"a,b"` 会按 `delimiter` 拆分；对于带 `parse` 的设置，则由它来解析。数字或布尔值会按其文本形式转换，`multiple` 设置的列表则逐项转换。因此，只能存放文本的 INI 文件用起来和 JSON 文件一样。
-- 保存时会通过 `stringify` 重写文件，其中的注释和格式都会丢失。
+- **文本值：**&#x6309;照与该设置的环境变量相同的方式进行转换：对于数字，`"3"` 会变成 `3`；`"a,b"` 会按 `delimiter` 拆分；对于带 `parse` 的设置，则由其解析器来解析。
+- **数字、布尔值和列表：**&#x6570;字和布尔值会按其文本形式转换，`multiple` 设置的列表则逐项转换。因此，像 INI 这样只能存放文本的格式用起来和 JSON 一样。
+- **重写：**&#x4FDD;存时会通过 `stringify` 重写文件，因此其中的注释和自定义格式都会丢失。
 
 ### 错误 [#errors]
 
@@ -131,10 +137,14 @@ Error: Missing required flag "--org". You can also:
   - set "org" in /home/me/.config/acme/config.json
 ```
 
-- 无法读取的文件会报错 `Cannot read config file: <path>` (退出码 2) ；无法解析或内容不是对象的文件会报错 `Malformed config file: <path>`。
-- 值转换失败时，报错会指明对应的设置项和文件 (退出码 2) 。内置转换从不回显该值；自定义 `parse` 的错误则按命令行中的方式显示。
-- 缺少 `required` 设置时会以退出码 2 失败，并在 `execute()`、`--json`、`run()` 和 MCP 中列出该设置对应的环境变量及可用的配置文件 (没有 action 的命令只列出环境变量) 。
-- 仅当命令所接受的配置 flag 未设置时才会读取文件；损坏的文件也只会导致其中可能包含的设置项读取失败 (因此格式错误的项目文件不会影响 `user` 设置) 。
+| 失败情形                 | 行为 (退出码 2)                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| 无法读取的文件           | 报错 `Cannot read config file: <path>`。                                                                      |
+| 语法无效或根节点不是对象 | 报错 `Malformed config file: <path>`。                                                                        |
+| 值转换失败               | 报错会指明对应的设置项和文件。内置转换从不回显该值；自定义 `parse` 的错误则按命令行中的方式显示。             |
+| 缺少 `required` 设置     | 在 `execute()`、`--json`、`run()` 和 MCP 中列出可用的环境变量及配置文件 (没有 action 的命令只列出环境变量) 。 |
+
+仅当命令所接受的配置 标志 未设置时才会读取文件。损坏的文件也只会导致其中可能包含的设置项读取失败，因此格式错误的项目文件不会影响 `user` 设置。
 
 ## 读取和保存设置 [#read-and-save-settings]
 
@@ -142,7 +152,8 @@ Error: Missing required flag "--org". You can also:
 
 - `await config.get(key)` 会依次从 `env`、项目文件、用户文件或 `default` 中解析设置；如果键未知，或某个 `required` 设置未赋值，则会抛出 `VALIDATION` 类型的 `CrustError` (并列出同样的来源) 。
 - `await config.list()` 会为每个设置返回 `{ key, value, source }`，其中 `source` 为 `{ kind: "env", name }`、`{ kind: "file", path }`、`{ kind: "default" }` 或 `{ kind: "unset" }`。
-- `await config.set(values)` 会保存到用户文件，`config.set(values, { project: true })` 则保存到最近的项目文件 (若不存在，则在工作目录中新建一个) ，二者均返回 `Promise<void>`。值需与文件类型一致 (对于 `parse` 设置，使用原始字符串) ，设为 `undefined` 则会移除该设置。键和值会按目标文件进行编译时检查；无效值或未知键会在写入前抛出 `VALIDATION` 类型的 `CrustError`。
+- `await config.set(values)` 会保存到用户文件。`await config.set(values, { project: true })` 会保存到最近的项目文件，若不存在，则在工作目录中新建一个。对于 `parse` 设置，请传入原始字符串；传入 `undefined` 则会移除该设置。
+- TypeScript 会按目标文件检查键和值。在运行时，`set()` 会在写入前进行检查：遇到未知键时抛出 `VALIDATION`，遇到无效值时抛出 `PARSE`。
 - 保存时会保留无关的键和文件权限模式，自动创建父目录，将同一配置上的并发调用串行执行，并使用存储锁 (参见[并发](/zh-Hans/docs/modules/store#concurrency)) 。如果用户文件是符号链接，且其目标文件的扩展名相同，则保存后仍为符号链接；而保存到作为符号链接的项目文件会被拒绝。
 - `get()` 和 `list()` 会将文件警告输出到 stderr，除非本次调用已经输出过这些警告。
 
@@ -188,7 +199,12 @@ Removed org from /home/me/.config/acme/config.json
 
 ## JSON Schema [#json-schema]
 
-`config.jsonSchema()` 返回用户 JSON 配置文件的 JSON Schema (draft 2020-12) ，`config.jsonSchema({ project: true })` 则返回项目文件的 JSON Schema：文件中可包含的每个设置各对应一个属性，形式与用户实际书写的一致 (`choices` 设置对应 `enum`，`multiple` 设置对应数组，`parse` 设置对应字符串，`min` 和 `max` 分别对应 `minimum` 和 `maximum`) ，另加 `"$schema"`，除此之外不含其他属性。将文件的 `"$schema"` 指向该 Schema，即可在编辑器中获得自动补全和校验。若要在 `crust build` 时生成该 Schema，只需添加一个简单的[构建扩展](/zh-Hans/docs/guide/extensions)：
+- `config.jsonSchema()` 返回用户 JSON 配置文件的 draft 2020-12 JSON Schema。
+- `config.jsonSchema({ project: true })` 返回项目文件的 schema。
+
+每个 schema 都包含 `"$schema"`，并为文件中可包含的每项设置各提供一个属性，不允许出现其他属性：`choices` 转换为 `enum`，`multiple` 转换为数组，`parse` 转换为字符串，`min`/`max` 转换为 `minimum`/`maximum`。
+
+将配置文件的 `"$schema"` 指向该 schema，即可在编辑器中获得自动补全和校验。如需在 `crust build` 时写入该 schema，请添加一个[构建扩展](/zh-Hans/docs/guide/extensions)：
 
 <include lang="ts">../../../examples/modules/config.ts#schema</include>
 

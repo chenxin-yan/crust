@@ -3,11 +3,13 @@ title: E/S de terminal
 description: Escribe texto y bytes, lee stdin y comprueba si un stream es una terminal.
 ---
 
-La Command Action recibe los `stdin`, `stdout` y `stderr` de la invocación. Las configuraciones de contexto y los hooks de las extensiones reciben esos mismos streams. Describen la invocación, no el proceso: con [`run()`](/es/docs/api/crust#runapp-path-input-options) y en las [pruebas](#test-it), no son los streams del proceso, sino que responden según lo que configure la prueba.
+Las acciones, las preparaciones del contexto y los hooks de las extensiones reciben los `stdin`, `stdout` y `stderr` de la invocación. Con [`run()`](/es/docs/api/crust#runapp-path-input-options) y en las [pruebas](#test-it), son los streams que proporciona quien hace la llamada, no los streams del proceso.
 
-Escribe los datos en stdout y los diagnósticos en stderr, de modo que una pipe reciba solo los datos. Una pipe no pide JSON: usa `app --json | jq` con la [extensión JSON](/es/docs/modules/extensions/json).
+Escribe los datos en la salida estándar y los diagnósticos en stderr, de modo que una pipe reciba solo los datos. Una pipe no pide JSON: usa `app --json | jq` con la [extensión JSON](/es/docs/modules/extensions/json).
 
-Usa `stdout()` en `.action()` para escribir la salida directamente, y [`.print()`](/es/docs/api/crust#printprinter) para presentar los datos devueltos cuando ningún renderer se encargue de ello.
+Escribe la salida directa con `stdout()`. Si el resultado lo necesitan tanto personas como scripts, devuelve los datos y dales formato en [`.print()`](/es/docs/api/crust#printprinter). `--json` omite el printer.
+
+Envía los diagnósticos a `stderr()` o a un [registrador](/es/docs/modules/log). Para tareas largas, usa [indicadores de progreso](/es/docs/modules/progress).
 
 ## Escribir la salida [#write-output]
 
@@ -19,11 +21,25 @@ Usa `stdout()` en `.action()` para escribir la salida directamente, y [`.print()
 
 ## Consultar el terminal [#ask-about-the-terminal]
 
-`stdout.isTTY` indica si stdout es un terminal, y `stdout.columns` devuelve su ancho, o `undefined` si no tiene, como ocurre con una tubería o un archivo. Imprime una [tabla](/es/docs/modules/format) si la salida es para una persona y valores separados por tabulaciones si es para un script:
+`stdout.isTTY` indica si la salida estándar es un terminal, y `stdout.columns` devuelve su ancho, o `undefined` si no tiene, como ocurre con una pipe o un archivo. Imprime una [tabla](/es/docs/modules/format) si la salida es para una persona y valores separados por tabulaciones si es para un script:
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
 
+En un terminal, `status` imprime una tabla. En una pipe, omite el encabezado y separa los campos con tabulaciones:
+
+```sh
+$ status
+name    state
+api     running
+worker  stopped
+$ status | cut -f1
+api
+worker
+```
+
 `stderr` y `stdin` también tienen `isTTY`. Dentro de `run()`, ningún stream es un terminal.
+
+Los estilos sin configurar consultan la salida estándar del proceso. Para que se ajusten al stream en el que escribes, usa [`createStyle({ output: stderr })`](/es/docs/modules/style#color-control) para los diagnósticos o `createStyle({ output: stdout })` para los resultados.
 
 ## Leer stdin [#read-stdin]
 
@@ -46,11 +62,11 @@ Crust no incluye un paginador. En una terminal, redirige el texto a `$PAGER` (`l
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 
-`LESS=FRX` hace que `less` se cierre de inmediato cuando el texto cabe en una sola pantalla, conserve los colores y deje el texto en pantalla al salir. Si pasas la `signal` de la invocación, el paginador se detiene cuando se cancela la ejecución.
+Si el usuario no ha definido ya `LESS`, el ejemplo establece `LESS=FRX`. Esto hace que `less` se cierre de inmediato cuando el texto cabe en una sola pantalla, conserve los colores y deje el texto en pantalla al salir. Si pasas la `signal` de la invocación, el paginador se detiene cuando se cancela la ejecución.
 
 ## Pruébalo [#test-it]
 
-[`captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv) proporciona a los streams de la acción lo que establezca la prueba: texto para `stdin`, e `isTTY` con `columns` para que se ejecute como si estuviera en una terminal de ese ancho.
+Pasa `stdin` a [`captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv) para simular una entrada canalizada. Usa `isTTY` y `columns` para simular una terminal:
 
 ```ts
 import { captureExecute } from "crustjs/testing";
@@ -61,4 +77,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 La versión tipada de [`run()`](/es/docs/api/crust#runapp-path-input-options) acepta la misma opción `stdin`: `run(app, ["sort"], {}, { stdin: "b\na\n" })`.
 
-Para usar tus propios streams, pasa a `execute(app, { io })` un iterable asíncrono `stdin` y objetos `stdout` y `stderr` con un método `write(chunk)`, además de `isTTY` y `columns`, que son opcionales. Consulta [`ExecuteOptions`](/es/docs/api/types#executeoptions).
+Para inyectar tus propios streams, usa [`execute(app, { io })`](/es/docs/api/types#executeoptions).

@@ -29,10 +29,10 @@ npm install @crustjs/create
 | `"./templates/base"`                            | El directorio de trabajo actual del usuario  | Un directorio del proyecto donde se ejecuta el comando         |
 | `"/srv/templates/base"`                         | Esa ruta exacta del sistema de archivos      | Una ubicación ya resuelta por tu propio código o configuración |
 
-Incluye el directorio con [`crust.include`](/es/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) y localízalo con [`artifactPath()`](/es/docs/api/crust#artifactpathpath), que lo encuentra tanto en el árbol preparado como en una instalación de npm o en un ejecutable independiente. Una URL basada en `import.meta.url` depende de la ubicación del archivo del módulo, que cambia en cuanto la CLI se empaqueta o se compila. `npx`, `bun x` y las instalaciones globales ejecutan el generador desde una caché, mientras que el directorio de trabajo es el proyecto del usuario, por lo que una cadena relativa se resuelve ahí.
-
-- Solo se aceptan URL `file:`, y `copy` debe apuntar a un directorio.
-- Para convertir una ruta existente del sistema de archivos, usa `pathToFileURL()` en lugar de concatenar `file://`.
+- **CLI compiladas (`crust build`):** Incluye el directorio con [`crust.include`](/es/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) y localízalo con [`artifactPath()`](/es/docs/api/crust#artifactpathpath). Funciona tanto en el árbol preparado como en una instalación de npm o en un ejecutable independiente.
+- **Paquetes sin empaquetar:** Una URL basada en `import.meta.url` depende de la ubicación del archivo del módulo, por lo que deja de funcionar en cuanto una CLI se empaqueta o se compila.
+- **Cadenas relativas:** `npx`, `bun x` y las instalaciones globales ejecutan el generador desde una caché, mientras que el directorio de trabajo sigue siendo el proyecto del usuario, por lo que las cadenas relativas se resuelven ahí.
+- **Reglas de URL:** Solo se aceptan URL `file:`, y `copy` debe apuntar a un directorio. Para convertir una ruta existente del sistema de archivos, usa `pathToFileURL()` en lugar de concatenar `file://`.
 
 ## Archivos copiados [#copied-files]
 
@@ -75,9 +75,9 @@ Consulta [Localizar el directorio que se copiará](#locating-the-directory-to-co
 | `"overwrite"`                    | Reemplaza los archivos en conflicto y no toca los demás archivos del destino |
 | `"replace"`                      | Elimina todo excepto `.git` y luego escribe                                  |
 
-Un destino que solo contiene `.git` se considera vacío, así que, si ejecutas `git init` antes de generar el proyecto, no necesitas `conflict`. Cualquier otro valor de `conflict` lanza un error. `"overwrite"` escribe el archivo en conflicto en su sitio, por lo que debe ser un archivo normal con un único enlace: un archivo con enlace duro, un FIFO o un dispositivo lanzan un error.
-
-Todas las validaciones se ejecutan antes de eliminar o escribir nada, incluso con `dryRun: true`: legibilidad del origen, que las rutas estén dentro de `dest` y fuera de `.git`, colisiones sin distinguir entre mayúsculas y minúsculas, y reglas de conflicto (`"replace"` también rechaza rutas `copy`/`dest` que se solapan y las raíces del sistema de archivos). Se rechazan los enlaces simbólicos que apuntan fuera de `dest`, a destinos inexistentes o dentro de `.git` (`dest` en sí puede ser un enlace simbólico).
+- **Comprobación de vacío y `"overwrite"`:** Un destino que solo contiene `.git` se considera vacío, así que, si ejecutas `git init` antes de generar el proyecto, no necesitas `conflict`. Cualquier otro valor de `conflict` lanza un error. `"overwrite"` escribe los archivos en conflicto en su sitio, por lo que cada uno debe ser un archivo normal con un único enlace (los enlaces duros, los FIFO y los dispositivos lanzan un error).
+- **Validación previa a la escritura:** Todas las comprobaciones se ejecutan antes de eliminar o escribir nada, incluso con `dryRun: true`: legibilidad del origen, que las rutas estén dentro de `dest` y fuera de `.git`, colisiones sin distinguir entre mayúsculas y minúsculas, y reglas de conflicto (`"replace"` también rechaza rutas `copy`/`dest` que se solapan y las raíces del sistema de archivos).
+- **Enlaces simbólicos:** Se rechazan los enlaces simbólicos que apuntan fuera de `dest`, a destinos inexistentes o dentro de `.git` (`dest` en sí puede ser un enlace simbólico).
 
 <Callout type="warn">
   Estas comprobaciones de rutas no son atómicas con respecto a las escrituras en el sistema de
@@ -94,9 +94,12 @@ await runSteps(
 );
 ```
 
-Los pasos se ejecutan en orden y se detienen en el primer error. Si falla el comando de un paso, se lanza un `Error` con el `exitCode` del proceso hijo (`null` cuando termina por una señal), que establece el [estado de salida de la CLI](/es/docs/guide/error-handling#exit-status) cuando es un entero de `1` a `255`; si el gestor de paquetes o `git` no están en `PATH`, se lanza un `Error` simple sin `exitCode`. Los procesos hijo de `install` y `command` escriben en la salida de error estándar para que stdout se mantenga limpio (p. ej., para `--json`). Un `cwd` relativo se resuelve respecto al directorio de trabajo, y el `cwd` relativo de un paso `command`, respecto al `cwd` de `runSteps`. Dentro de un comando de Crust, pasa el `stderr` de la acción como `options.stderr` para las advertencias no fatales.
+Los pasos se ejecutan en orden y se detienen en el primer error:
 
-`options.signal` usa como valor predeterminado la señal ambiental de la terminal (la `signal` de la invocación dentro de un comando de Crust). Al abortar, los pasos `install`, `git-init` y `command` terminan su proceso hijo, se rechazan con `signal.reason` y omiten los pasos restantes (`open-editor` no tiene en cuenta la señal una vez iniciado).
+- **Fallo del proceso:** Si falla el comando de un paso, se lanza un `Error` con el `exitCode` del proceso hijo (`null` cuando termina por una señal), que establece el [estado de salida de la CLI](/es/docs/guide/error-handling#exit-status) para enteros de `1` a `255`. Si el gestor de paquetes o `git` no están en `PATH`, se lanza un `Error` simple sin `exitCode`.
+- **Rutas:** Un `cwd` relativo se resuelve respecto al directorio de trabajo del proceso. El `cwd` relativo de un paso `command` se resuelve respecto al `cwd` de `runSteps()`.
+- **Enrutamiento de la salida:** Los procesos hijo de `install` y `command` escriben en la salida de error estándar para que stdout se mantenga limpio (por ejemplo, con `--json`). Dentro de un comando de Crust, pasa el `stderr` de la acción como `options.stderr` para las advertencias no fatales.
+- **Cancelación:** `options.signal` usa como valor predeterminado la señal ambiental de la terminal (la `signal` de la invocación dentro de un comando de Crust). Al abortar, `install`, `git-init` y `command` terminan su proceso hijo, se rechazan con `signal.reason` y omiten los pasos restantes (`open-editor` no tiene en cuenta la señal una vez iniciado).
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 

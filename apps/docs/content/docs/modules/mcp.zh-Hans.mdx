@@ -2,30 +2,41 @@
 title: "MCP"
 ---
 
-`@crustjs/mcp` 可将你的命令以 [MCP](https://modelcontextprotocol.io) 工具的形式提供。每个工具的 JSON Schema 都源自驱动参数解析和帮助信息的同一套定义，每次工具调用都会像 `run()` 一样运行命令，无需为每个命令单独编写胶水代码。
+`@crustjs/mcp` 可将你的命令以 [MCP](https://modelcontextprotocol.io) 工具的形式提供。每个工具都使用该命令的输入 schema，并像 `run()` 一样运行命令。
 
-MCP 面向的是通过调用工具 (而非运行 shell) 来工作的客户端；[代理如何使用你的 CLI](/zh-Hans/docs/guide/agents#how-agents-use-your-cli) 介绍了它与 shell 和技能 (skills) 之间的定位关系。
+请参阅[为智能体构建 CLI](/zh-Hans/docs/guide/agents#how-agents-use-your-cli)，了解如何在 MCP、shell 和 skills 之间进行选择。
 
 ## 安装 [#install]
 
+`@crustjs/mcp` 需要 `crustjs` 作为对等依赖 (peer dependency) 。请将两者一同安装为应用的依赖项：
+
 ```npm
-npm install @crustjs/mcp
+npm install crustjs @crustjs/mcp
 ```
 
-该包将 `crustjs` 作为 peer 依赖，并依赖 MCP TypeScript SDK `@modelcontextprotocol/server`。目前仅支持 stdio 传输方式。
+`mcp` 命令通过 stdio 提供服务。如需使用自定义传输方式，请使用 [`createMcpServer()`](#headless-primitives)。
 
-服务器采用 MCP 协议修订版 2026-07-28。如果客户端以 `initialize` 握手发起连接，服务器会按其请求的修订版 (2025-11-25 或更早版本) 提供服务；具体使用哪个版本由首次交互决定，无需任何配置。
+## 快速示例 [#quick-example]
+
+<include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+  ../../../examples/modules/mcp.ts#extension
+</include>
+
+在入口文件中将 `app` 传给 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)：
+
+- `my-cli mcp config` 会输出一段客户端配置片段。
+- `my-cli mcp` 通过 stdio 对外提供 `deploy` 命令。`wipe` 命令设置了 `mcp: false`，因此不会被包含在内。
 
 ## `mcp(options?)` [#mcpoptions]
-
-<include lang="ts">../../../examples/modules/mcp.ts#extension</include>
 
 `mcp()` 提供两个命令：
 
 - `<cli> mcp` 通过 stdio 对外提供应用服务，直到客户端断开连接为止。进程收到第一个 SIGINT 或 SIGTERM 时，会像客户端断开连接一样关闭服务器，即使客户端仍保持 stdin 打开。由于 stdout 用于传输协议帧，Command Action 不会向其写入任何其他内容；命令输出改为按每次调用单独捕获。
 - `<cli> mcp config [--client claude|cursor|vscode]` 会在 stdout 中输出客户端配置片段。`--client` 默认为 `claude`，此时还会在 stderr 中输出一条 `claude mcp add` 单行命令。该命令同时会返回这段配置片段，因此配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 会将其输出为单个 JSON 字符串。
 
-无论 `mcp` 在 `.extend()` 中处于什么位置，它都会为所安装到的应用提供服务：在 `.extend(mcp())` 之后添加的命令同样会成为工具。`mcp.id` 是该 Extension 的标识。
+无论 `mcp` 在 `.extend()` 中处于什么位置，它都会为所安装到的应用提供服务：在 `.extend(mcp())` 之后添加的命令同样会成为工具。`mcp.id` 是该 扩展 的标识。
+
+stdio 服务器采用 MCP 协议修订版 2026-07-28。如果客户端以 `initialize` 握手开始连接，则会获得其请求的修订版 (2025-11-25 或更早) ，无需任何配置。
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
@@ -36,8 +47,6 @@ npm install @crustjs/mcp
 - 已编译的可执行文件 (`bun build --compile` 或 Node 单文件可执行应用) 会以 `args: ["mcp"]` 启动自身。
 - Node 或 Bun 源码入口，或 Node 打包产物，会通过 `process.execPath` 重新启动，并将 `process.execArgv` 置于入口路径之前。
 - Claude Code、Claude Desktop 和 Cursor 读取 `mcpServers`；VS Code 的 `.vscode/mcp.json` 读取 `servers`。
-
-如需覆盖该命令，可设置 `launch: { command, args }`，例如去掉检查器、监视模式等仅用于开发的标志；`args` 中必须包含 `mcp`。工作目录和环境变量 (如 `NODE_OPTIONS`) 不会被保留：请使用绝对路径，并另行配置客户端的环境。标志的 [`env` 回退](#tools)读取的是服务器的环境，因此要通过客户端的 `env` 设置来配置。
 
 ```json
 {
@@ -53,14 +62,17 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 本工具不会改动客户端配置文件，只需粘贴代码片段或运行这条单行命令即可。
 
+- **覆盖启动命令：**&#x8BBE;置 `launch: { command, args }` (例如去掉检查器、监视模式等仅用于开发的标志) 。`args` 中必须包含 `mcp`。
+- **路径和环境：**&#x5DE5;作目录和环境变量 (如 `NODE_OPTIONS`) 不会被保留。请使用绝对路径，并在客户端的 `env` 设置中配置环境变量，标志的 [`env` 回退值](#tools)会读取这些变量。
+
 ## 工具 [#tools]
 
-满足以下条件的命令会成为工具：
+`tools/list` 会为每个符合条件的命令返回一个工具。使用 `tools/call` 并传入工具名称即可运行该工具。满足以下条件的命令会成为工具：
 
 - 拥有 Command Action (因此根命令仅在拥有 Command Action 时才会成为工具)
 - 可见：既不是 `hidden`，也不位于隐藏命令之下
 - 未设置 `mcp: false`，也不位于设置了该项的命令之下 (`mcp` 命令会设置该项)
-- 是应用程序自身的命令，而非由 Extension 提供的命令 (例如 `completion`、`schema`、`skills install`，或 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 的 `api` 和 `api preview`；而它的[生成命令](/zh-Hans/docs/modules/openapi#generated-commands)属于应用程序) ，除非某个 `include` 路径选中了该命令或其所在的上级命令
+- 属于应用程序自身，包括[生成的 OpenAPI 命令](/zh-Hans/docs/modules/openapi#generated-commands)。`completion`、`schema` 和 `api` 等扩展命令需要有 `include` 路径选中该命令或其上级命令。
 
 每个 `include` 路径都必须是规范的命令路径，隐藏命令同样计入。路径拼写错误或使用别名时会抛出错误，并列出所有未知路径。`mcp: false` 的优先级高于 `include`，因此 `mcp` 永远不会成为工具。
 
@@ -70,9 +82,9 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
-- `mcp: false` 会将该命令及其下的所有命令排除在工具之外。适用于不应由代理在无人值守时运行的命令，或需要人工参与的命令 (例如浏览器登录) 。对于由 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#overrides) 生成的命令，可在其覆盖配置中设置此键。
-- 对象形式用于存放工具的 [annotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)，沿用规范中的名称：`title`、`readOnlyHint`、`destructiveHint`、`idempotentHint` 和 `openWorldHint`。它们会作为提示原样传递给客户端；客户端不得依赖它们来保障安全。
-- 只要项目中任一文件导入了 `@crustjs/mcp`，类型中就会包含该键。如果某个命令在未安装 `mcp()` 的应用中设置了此键，则无论是从源码运行还是执行 `crust build`，都会因 `DEFINITION` 错误 (`unowned-key`) 而失败；通过 `createMcpServer()` 提供服务时同样如此，因此也需要在那里安装 `mcp()`。
+- `mcp: false` 会将该命令及其下的所有命令排除在工具之外。适用于不应由智能体在无人值守时运行的命令，或需要人工参与的命令 (例如浏览器登录) 。对于由 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#overrides) 生成的命令，可在其覆盖配置中设置此键。
+- 对象形式用于存放工具的 [注解](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)，沿用规范中的名称：`title`、`readOnlyHint`、`destructiveHint`、`idempotentHint` 和 `openWorldHint`。它们会作为提示原样传递给客户端；客户端不得依赖它们来保障安全。
+- 只要应用中有命令设置了 `mcp`，就需要在该应用上安装 `mcp()`——即使通过 `createMcpServer()` 提供服务也是如此。在项目中任意位置导入 `@crustjs/mcp` 都会将 `mcp` 添加到命令元数据类型中；如果在未安装 `mcp()` 的情况下设置此键，则无论是从源码运行还是执行 `crust build`，都会因 `DEFINITION` 错误 (`unowned-key`) 而失败。
 - 在根命令上，`false` 会作用于所有命令，因此服务器不会列出任何工具；提示则会成为根工具的注解。
 
 工具名称是以 `_` 连接的规范命令路径 (`deploy api` 变为 `deploy_api`) ；根命令使用其自身名称，别名不会成为工具。出现以下情况时，构建工具列表会抛出错误，并列出相关路径：
@@ -80,30 +92,43 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 - 两个命令映射到同一名称，例如 `a_b` 和 `a b`，或者根命令与同名的子命令
 - 名称不符合 MCP 工具命名规则：须为 1–128 个字符，且仅包含 `A-Z a-z 0-9 _ - .`
 
-每个工具的 `inputSchema` 和参数解析均来自 Core 的 [`commandInputSchema()` 和 `parseCommandInput()`](/zh-Hans/docs/modules/core#command-input-as-json)：Extension 标志 (例如 `--help`、`--json` 或 `--input`) 会作为 `PARSE` 错误被拒绝，Context 所属的标志 (例如 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 的 `--yes`) 会保留，`env` 回退值则读取服务器的环境变量。已弃用命令的工具描述会以 `[deprecated: <message>]` 结尾。
+每个工具的 `inputSchema` 和参数解析均来自 Core 的 [`commandInputSchema()` 和 `parseCommandInput()`](/zh-Hans/docs/modules/core#command-input-as-json)：
 
-## 发现 [#discovery]
-
-`tools/list` 会为每个符合条件的命令返回一个工具，每个工具都有各自的名称、schema 和注解。客户端可以搜索工具目录、按需加载 schema，并为单个工具设置审批规则。要运行某个工具，请调用 `tools/call` 并传入该工具的名称。
+- **扩展 标志** (例如 `--help`、`--json` 或 `--input`) 会作为 `PARSE` 错误被拒绝。
+- **Context 所属的标志** (例如 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 的 `--yes`) 会保留在 schema 中，`env` 回退值则读取服务器的环境变量。
+- **已弃用的命令**，其工具描述会以 `[deprecated: <message>]` 结尾。
 
 ## 结果 [#results]
 
-工具返回什么结果，取决于运行的结果：
+运行结果决定了工具返回的结果：
 
-- 如果 `completed` 结果是纯 JSON (有限数字、字符串、布尔值、`null`、数组，以及由这些值构成的普通对象) ，则会返回 `structuredContent`，外加一个包含原始格式化 JSON 的文本块。值为 `undefined` 的对象属性会被省略，与 `JSON.stringify` 的行为一致。在 `structuredContent` 中，无论使用哪个协议版本，数组和原始值都会被包装为 `{ "result": value }` (而文本块中仍是原始格式化 JSON) 。
-- 其他任何 `completed` 结果 (`undefined`、`Date`、`Map`、类实例、`BigInt`、`NaN`、循环引用) 以及所有 `handled` 结果，都会以文本形式返回捕获到的 stdout。
-- `failed` 结果会设置 `isError`：对于 `CrustError`，或 `code` 为类标识符字符串的错误 (与 [`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 的输出方式相同) ，内容为 `<code>: <message>`；对于其他错误，内容为 `<name>: <message>`。无法转换为 `run()` 输入的参数 (例如无效的 URL 或不是 JSON 数据的值) 也会以同样的方式失败，错误码为 `PARSE`。
-- 如果 `completed` 结果带有[非零退出码](/zh-Hans/docs/guide/error-handling#exit-status)，同样会设置 `isError`，上述内容 (包括 `structuredContent`) 则保持不变。MCP 规范将此类业务逻辑失败视为工具执行错误，这样代理就能知道该调用未成功。
+| 运行结果                                   | 工具结果                                                    | `isError`             |
+| ------------------------------------------ | ----------------------------------------------------------- | --------------------- |
+| `completed` 且返回纯 JSON 值               | `structuredContent`，外加格式化的 JSON 文本块               | 退出码非零时为 `true` |
+| `completed` 且返回非 JSON 值，或 `handled` | 以文本块形式返回捕获的 stdout                               | 退出码非零时为 `true` |
+| `failed` (或工具参数无法解析)              | 以文本块形式返回 `<code>: <message>` 或 `<name>: <message>` | `true`                |
 
-无论结果如何，只要捕获到的 stderr 不为空，就会作为额外的文本块附加在最后，从而让警告信息以及 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 的 `Next steps:` 块 (失败时包含恢复步骤) 传达给客户端。它既不影响 `structuredContent`，也不影响 `isError`。
-
-未知的工具名称属于协议错误 (`InvalidParams`) ，隐藏命令和 `mcp: false` 命令也会这样呈现。
+- **纯 JSON 值：**&#x6709;限数字、字符串、布尔值、`null`、数组，以及由这些值组成的普通对象。值为 `undefined` 的对象属性会被省略，与 `JSON.stringify` 的行为一致。在 `structuredContent` 中，数组和原始值会被包装为 `{ "result": value }`。
+- **非 JSON 结果：**`undefined`、`Date`、`Map`、类实例、`BigInt`、`NaN` 以及循环引用的值，会以文本形式返回捕获的 stdout，而不返回 `structuredContent`。
+- **失败格式：**`CrustError` 以及 `code` 形似标识符的错误使用 `<code>: <message>`，其他错误使用 `<name>: <message>`。输入转换失败 (例如无效的 URL 或非 JSON 数据) 使用 `PARSE`。
+- **非零退出码：**&#x5E26;有[非零退出码](/zh-Hans/docs/guide/error-handling#exit-status)的 `completed` 结果会保留其内容 (包括 `structuredContent`) 并设置 `isError`，因为 MCP 将业务逻辑失败视为工具执行错误。
+- **Stderr：**&#x65E0;论结果如何，捕获的 stderr 只要非空，都会作为额外的文本块附在末尾，用于传递警告以及 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 输出的 `Next steps:` (包括失败时的恢复步骤) 。它不会影响 `structuredContent` 或 `isError`。
+- **协议错误：**&#x672A;知的工具名称、隐藏命令、`mcp: false` 命令，以及参数与协议 schema 不匹配的请求，都会返回 `InvalidParams` (`-32602`) 。
 
 ### 输出 schema [#output-schema]
 
-如果某个命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 可以转换为 JSON Schema，该 schema 就会作为工具的 `outputSchema` 对外声明，其结构与 `structuredContent` 一致。对象 schema (`type: "object"`) 会原样声明；严格意义上的非对象 schema (如 `array` 或 `number`) 则会被包装为 `{ type: "object", properties: { result }, required: ["result"] }`。如果 schema 不确定是否为对象，或者是无法安全包装的非对象 schema (如根级自引用) ，则不会声明 `outputSchema`。
+使用可转换为 JSON Schema 的 schema 声明 [`.result()`](/zh-Hans/docs/api/crust#resultschema)，即可对外声明工具的 `outputSchema`，其结构与 `structuredContent` 保持一致：
 
-MCP 要求带有 `outputSchema` 的工具必须返回 `structuredContent`。如果此类工具的调用结束时没有返回 `structuredContent` (例如结果为 `handled`，或结果不是 JSON) ，则会设置 `isError`，并在所有捕获的 stdout/stderr 块之前额外插入一个文本内容块，说明缺少 JSON 结果。如果结果已经设置了 `isError` (例如退出码非零) ，则会原样返回。
+| `.result()` JSON Schema                               | 对外声明的 `outputSchema`                                                 |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `type: "object"`                                      | 原样声明                                                                  |
+| 严格的非对象类型 (例如 `array` 或 `number`)           | 包装为 `{ type: "object", properties: { result }, required: ["result"] }` |
+| 可能是也可能不是对象，或无法安全包装 (例如根级自引用) | 省略                                                                      |
+
+MCP 要求凡是声明了 `outputSchema` 的工具都必须返回 `structuredContent`：
+
+- 如果调用结束时没有 `structuredContent` (`handled` 结果或非 JSON 结果) ，服务器会设置 `isError`，并在所有捕获的 stdout 或 stderr 块之前插入一个文本块，说明缺少 JSON 结果。
+- 如果结果已设置 `isError` (例如退出码非零) ，则原样返回。
 
 ## 进度 [#progress]
 
@@ -119,7 +144,7 @@ MCP 要求带有 `outputSchema` 的工具必须返回 `structuredContent`。如�
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-如需在 CLI 之外提供服务，可使用 `serveStdio(app, options?)` 通过 stdio 提供服务，直到客户端断开连接；`createMcpServer(app, options?)` 则返回 SDK 的 `Server`，可连接到自定义传输层 (例如用于测试；直接连接时，它支持 MCP 2025-11-25 及更早版本的协议) 。两者都接受 `include`，并会在工具列表无效时 reject。
+如需在 CLI 之外提供服务，可使用 `serveStdio(app, options?)` 通过 stdio 提供服务，直到客户端断开连接。`createMcpServer(app, options?)` 返回 SDK 的 `Server`，用于连接到自定义传输层，例如测试环境 (直接连接时，它支持 MCP 2025-11-25 及更早版本的协议) 。两者都接受 `include`，并会在工具列表无效时 reject。
 
 - 服务器使用根命令的名称和 `version` (若未设置则使用 `DEFAULT_SERVER_VERSION`，即 `"0.0.0"`) 。
 - 每次工具调用都会运行 `run(app, path, input, { signal })`，并单独捕获其输出；若存在进度令牌，还会将生成器事件作为[进度](#progress)转发。

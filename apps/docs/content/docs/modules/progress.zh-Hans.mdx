@@ -2,7 +2,7 @@
 title: "进度"
 ---
 
-`@crustjs/progress` 默认将进度指示器写入 stderr。它支持作用于单个任务的加载动画 (spinner) 、命令式句柄、确定性进度、并发指示器组、主题、自定义注入输出，以及非 TTY 环境下的静态输出。
+`@crustjs/progress` 在 stderr 上显示加载动画和进度条。对于非交互式流，它会直接输出最终结果行，不显示动画。
 
 ## 安装 [#install]
 
@@ -26,15 +26,7 @@ npm install @crustjs/progress
 
 ### `spinner(options)` [#spinneroptions]
 
-```ts
-await spinner({ message: "Building", task: async () => build() });
-// success: ✓ Building
-// failure: ✗ Building
-```
-
-- `task` 可以返回一个值，也可以返回一个 promise；`spinner({ task })` 始终会 resolve 为其结果。
-- 任务失败时会打印 `✗ <message>`，然后以该任务的错误 reject。
-- 输出目标不是 TTY 时，只会打印最后一行 (参见[非交互式行为](#non-interactive-behavior)) 。
+`spinner({ task })` 会 resolve 为该任务的结果。任务失败时会打印 `✗ <message>`，然后以该任务的错误 reject。在[非交互式流](#non-interactive-behavior)上，只会显示最后一行。
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
@@ -60,7 +52,7 @@ handle.stop("success", "Deployed"); // ✓ Deployed
 
 ### 取消 [#cancellation]
 
-加载动画或进度指示器会跟随 `signal` 选项；若未提供，则跟随环境中的 `withTerminalIO()` 信号，在 Crust 命令内部即为本次调用的 `signal`。如果信号在指示器运行期间被中止，指示器会停止，并显示 `✗` 及当前消息；但如果同一轮中有 `stop()` 渲染了自己的最终行 (例如取消操作所触及的 `finally`，或 `spinner({ task })` 中失败的 `task`) ，则以该行为准。在中止之后才启动的指示器 (例如用于显示清理过程的指示器) 会忽略此次中止。
+传入 `signal` 即可取消指示器，也可以让它沿用 `withTerminalIO()` 或 Crust 调用提供的 signal。中止时，正在运行的指示器会显示 `✗` 和当前消息并停止，除非你的代码先将其停止 (例如在 `finally` 中) 。中止之后，你仍然可以启动指示器来执行清理。
 
 ### `progress(options)` [#progressoptions]
 
@@ -113,7 +105,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"` (默认值) | 恢复光标；若没有其他监听器，则重新触发 `SIGINT` (退出码 130) 。若 `SIGINT` 已由其他监听器接管 (如 Crust 的 `execute()`) ，则交由该监听器结束进程，并在下一轮以 `✗` 停止 |
 | `false`           | 不安装任何处理程序；请在你自己的清理逻辑中调用 `stop()`                                                                                                                 |
 
-在 Crust 命令中，借助调用的 `signal`，默认值开箱即用 (参见[取消](#cancellation)) 。由于即使注入了 `output`，`"exit"` 仍会挂载一个真实的进程 `SIGINT` 监听器，因此测试中建议使用 `sigint: false`。
+在 Crust 命令中，指示器会遵循本次调用的[取消信号](#cancellation)。在带有 TTY 的测试中，建议使用 `sigint: false`：即使注入了终端输出，`"exit"` 仍会挂载一个进程 `SIGINT` 监听器。
 
 ### 自定义加载动画帧 [#custom-spinner-frames]
 
@@ -127,23 +119,21 @@ spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 }
 
 <include lang="ts">../../../examples/modules/progress.ts#theme</include>
 
-`ProgressTheme` 包含 `spinner`、`message`、`success` 和 `error` 四个样式槽；每次调用时传入的 `theme` 覆盖项 (`PartialProgressTheme`) 会叠加在默认主题之上。
+`ProgressTheme` 包含 `spinner`、`message`、`success` 和 `error` 四个样式槽；单次调用时传入的 `theme` 覆盖项 (`PartialProgressTheme`) 会叠加在默认主题之上。
+
+默认主题槽根据 `output.isTTY` 决定是否着色，并遵循 [`@crustjs/style` 颜色控制](/zh-Hans/docs/modules/style#color-control)中的 `NO_COLOR` 和 `FORCE_COLOR` 规则。自定义主题函数则按传入时的原样运行。裸样式和导出的 `defaultTheme` 检查的是 stdout；如需将样式绑定到 加载动画 的输出流，请使用 `createStyle({ output })`。
 
 ## 输出流 [#output-stream]
 
 <include lang="ts">../../../examples/modules/progress.ts#output</include>
 
-输出将写入以下目标中第一个可用的：
-
-1. 单次调用传入的 `output` 选项；
-2. 当前环境中 `withTerminalIO()` 提供的输出；
-3. 标准错误。
+传入 `output` 可为单个指示器指定输出流。若未指定，则使用 `withTerminalIO()` 提供的输出，最后回退到 stderr。
 
 `withTerminalIO(io, fn)` 接受与 [`@crustjs/prompts`](/zh-Hans/docs/modules/prompts#injecting-io) 相同的可选参数 `{ input, output, signal }`，并与其共享环境作用域。
 
-标准错误与 Core 默认的 `stderr` 使用同一个写入器，因此 加载动画 能与 action 中 `stderr()` 输出的各行保持正确顺序。如需在测试中捕获输出，请注入 `output` 或使用 `withTerminalIO()`，不要去修补 `process.stderr.write`。
+在 Crust 命令中，指示器会使用本次调用的 stderr，因此 `run()` 和 `captureExecute()` 能够捕获其输出。在 Crust 之外，请通过 `output` 或 `withTerminalIO()` 进行测试，不要去修补 `process.stderr.write`。
 
-## 非交互模式下的行为 [#non-interactive-behavior]
+## 非交互式模式下的行为 [#non-interactive-behavior]
 
 ```text
 ✓ Deploying
@@ -151,5 +141,3 @@ spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 }
 ```
 
 非 TTY 输出只会得到最终的一行内容，不含任何动画或光标控制序列。最终消息仍由 `updateMessage()` 决定。
-
-默认主题槽根据 `output.isTTY` 决定是否着色，并遵循 [`@crustjs/style` 颜色控制](/zh-Hans/docs/modules/style#color-control)中的 `NO_COLOR` 和 `FORCE_COLOR` 规则。自定义主题函数则按传入时的原样运行。裸样式和导出的 `defaultTheme` 检查的是 stdout；如需将样式绑定到 加载动画 的输出流，请使用 `createStyle({ output })`。

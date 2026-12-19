@@ -4,19 +4,42 @@ title: フォーマット
 
 `@crustjs/format` は、ターミナルのテキストを表示上の列幅に合わせてレイアウトします。関数はいずれも文字列を返すだけで、出力の書き込みやターミナルの検査は一切行いません。Crust やスタイリングライブラリがなくても動作します。
 
-```sh
+## インストール [#install]
+
+```npm
 npm install @crustjs/format
 ```
 
-## テーブル [#tables]
-
-`table(rows, { columns, border? })` は、選択した列を指定した順序で描画します。スカラー値にはフィールド名を指定すると、そのキーが見出しになります。見出しを変えたい場合や、ネストしたフィールド、スタイル付きテキスト、計算値を表示したい場合はコールバックを使います。幅はコールバック内で決めてください:
+## 簡単な例 [#quick-example]
 
 <include lang="ts">../../../examples/modules/format-table.ts</include>
 
-- 列にはキー、または `{ header, value: (row) => cell, align? }` を指定します。コールバックは推論された行の型を受け取ります。これは読み取り専用の入力でも同様です。セルには文字列、数値、bigint、真偽値、`null`、`undefined` を指定できます。nullish な値は空欄として表示されます。
+## テーブル [#tables]
+
+`table(rows, { columns, border? })` は、指定した順序で列を描画します。
+
+- スカラー値にはフィールド名を指定します。そのキーが見出しになります。
+- 見出しを変えたい場合や、ネストしたフィールド、計算値、スタイリングには `{ header, value: (row) => cell, align? }` を使います。コールバックは推論された行の型を受け取ります。これは読み取り専用の入力でも同様です。
+- セルには文字列、数値、bigint、真偽値、`null`、`undefined` を指定できます。nullish な値は空欄として表示されます。
 - `align` は `"left"`(デフォルト値)、`"right"`、`"center"` のいずれかです。見出しや値に含まれる物理行はそれぞれ、その列の幅の計算に使われます。行数の少ないセルは、行数の多いセルに合わせて空行で埋められます。データセットが空でも、見出しは描画されます。
-- デフォルトでは、列は 2 つのスペースで区切られ、行末には余白が付きません。`border: true` を設定すると、パイプ記号の罫線と見出し下の区切り線が表示されます。テーブルが自動で最大幅を決めたり、データを切り詰めたりすることはありません。
+- デフォルトでは、列は 2 つのスペースで区切られ、行末にはパディングが付きません。`border: true` を設定すると、パイプ記号の罫線と見出し下の区切り線が表示されます。テーブルが自動で最大幅を決めたり、データを切り詰めたりすることはありません。
+
+### タプル形式の行 [#tuple-rows]
+
+`value` コールバックを使うと、各セルを位置で指定して取り出せます。
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```
 
 ## 幅とパディング [#width-and-padding]
 
@@ -29,7 +52,7 @@ stringWidth("界"); // 2
 padEnd("界", 4); // "界  "
 ```
 
-Bun では、JavaScript のフォールバックを同梱せずに `Bun.stringWidth` を使用します。Node では、Unicode の East Asian Width と書記素分割を使用します。まれな書記素クラスタは、ランタイムによって幅の計測結果が異なる場合があります。ターミナルのタブストップに合わせる必要がある場合は、タブを自前で展開してください。
+まれな書記素クラスタは、Bun と Node.js で占める幅が異なる場合があります。ターミナルのタブストップに合わせる必要がある場合は、タブを自前で展開してください。
 
 ## 折り返しと切り詰め [#wrapping-and-truncation]
 
@@ -45,20 +68,3 @@ action から行データを返し、テーブルは [`.print()`](/ja/docs/api/c
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 パイプしてもフォーマットは変わりません。スクリプト側で TSV を想定している場合は、[その分岐を明示的に書いてください](/ja/docs/guide/terminal-io#ask-about-the-terminal)。
-
-## タプル形式の行 [#tuple-rows]
-
-`value` コールバックを使うと、各セルを位置で指定して取り出せます。`border: true` を設定すると、見出しの区切り線と列の罫線が表示されます。
-
-```ts
-import { table } from "@crustjs/format";
-
-const rows = [["build", "ok"]] as const;
-table(rows, {
-  columns: [
-    { header: "Name", value: ([name]) => name },
-    { header: "State", value: ([, state]) => state },
-  ],
-  border: true,
-});
-```

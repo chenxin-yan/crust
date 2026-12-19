@@ -23,21 +23,25 @@ Next steps:
     my-cli login --sso
 ```
 
-`nextSteps(options?)` は `nextSteps` という名前の [Context](/ja/docs/guide/contexts) を提供します。コマンドは [`.use(nextSteps)`](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) でこれを宣言し、アクション内で `ctx.nextSteps` を await してから、その `.add(definition, input?, description?)` を呼び出します。
+`nextSteps(options?)` は `nextSteps` という [Context](/ja/docs/guide/contexts) を提供します。コマンドで [`.use(nextSteps)`](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) を使ってこれを宣言し、アクション内で `ctx.nextSteps` を await してから `.add()` を呼び出します。
 
-- `definition`: 提案する[コマンド定義](/ja/docs/api/crust#definecommandname-config-recipe)です (例: `logs`) 。ステップには、アプリケーションがそのコマンドを追加したパスが、ネストされたコマンドも含めて表示されます。
-- `input`: [`run()`](/ja/docs/api/crust#runapp-path-input-options) が受け取るのと同じ形式の引数とフラグです。型は定義の引数とフラグから付けられます (例: `{ args: { env: "prod" }, flags: { force: true } }`) 。`AnyCommandDefinition` 型の定義には型付けの元になる引数やフラグがないため、input は受け取りません。
-- `description`: そのステップの目的です。コマンドラインの上に表示されます。
+- `.add(definition, input?, description?)`: アプリに登録されたコマンドを提案します (ネストされたパスも含みます) 。`input` は [`run()`](/ja/docs/api/crust#runapp-path-input-options) と同じ形式 (`{ args, flags }`) で、型は定義から付けられます (`AnyCommandDefinition` は input を受け取りません) 。`description` はコマンドラインの上に表示されます。
+- `.add(text, description?)`: `cd my-app` や `pnpm install` のような任意の外部コマンドラインを提案します。クォートやチェックは行われず、書かれたとおりに表示されます。
 
-`.add(text, description?)` は、`cd my-app` や `pnpm install` のように、アプリケーションのコマンドではないコマンドラインを提案します。クォートやチェックは行われず、書かれたとおりに表示されます。
+この Context を使うコマンドがある場合、アプリで `.extend(nextSteps())` を呼び出す必要があります。呼び出さないと、TypeScript が `.add()` を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
 
-`options.onError(error)` は、失敗した呼び出しに対する復旧ステップを返します。ステップがない場合は `undefined` を返します。
+## オプション [#options]
 
-- 各ステップは、`command` が定義である `{ command, input?, description? }` オブジェクト、または `command` がテキストステップである `{ command, description? }` オブジェクトです。
-- この `input` は定義から型付けされませんが、ブロックの表示時には他のステップと同様にチェックされます。
-- `onError` はスローされた値をそのまま受け取ります。`instanceof` などを使って自分で判定してください。
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/next-steps.ts"
+  name="NextStepsOptions"
+/>
 
-これを使うコマンドがある場合、アプリで `.extend(nextSteps())` を実行する必要があります。実行しないと、TypeScript が `.add()` を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
+`options.onError(error)` は、失敗した呼び出しに対する復旧手順を返します。手順がない場合は `undefined` を返します。
+
+- コマンド定義の場合は `{ command, input?, description? }` を、プレーンテキストのコマンドの場合は `{ command, description? }` を返します。
+- `input` は定義から静的に型付けされませんが、ブロックの出力時に他のステップと同様に検証されます。
+- `error` はスローされた値がそのまま渡されます。判定は各自で行ってください (例: `instanceof` を使用) 。
 
 ## 動作 [#behavior]
 

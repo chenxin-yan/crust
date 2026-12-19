@@ -39,12 +39,16 @@ Haz la lectura cerca de donde la necesites. Si lees `ctx.api` en un hook global 
 
 ## Omitir el formato que no se usa [#skip-unused-formatting]
 
-Medir y alinear una tabla grande lleva tiempo. Genérala en [`.print()`](/es/docs/api/crust#printprinter), no en la acción. Con `--json`, el renderizador JSON recibe las filas originales y la acción se salta la tabla por completo:
+Medir y alinear una tabla grande lleva tiempo. Genérala en [`.print()`](/es/docs/api/crust#printprinter), no en la acción. Con `--json`, el renderizador JSON recibe las filas originales y Crust se salta el printer por completo:
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 ## Mide lo que ejecutan los usuarios [#measure-what-users-run]
 
-Mide directamente el tiempo de la [CLI compilada](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship). Si la ejecutas con `npm run`, también estarás midiendo el gestor de paquetes. Mide el comando que modificaste y algún comando de uso frecuente, antes y después del cambio. Mantén el mismo entorno de ejecución y las mismas entradas. Usa un fixture local si la latencia de red pudiera ocultar la diferencia.
+Mide directamente el tiempo de la [CLI compilada](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship). Si la ejecutas con `npm run`, también estarás midiendo el gestor de paquetes.
+
+- Mide tanto el comando que modificaste como algún comando de uso frecuente, antes y después del cambio.
+- Mantén el mismo entorno de ejecución y las mismas entradas en todas las ejecuciones.
+- Usa un fixture local cuando la latencia de red pueda ocultar las diferencias en el tiempo de arranque.
 
 Para obtener mediciones reproducibles, consulta el [método de benchmark](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

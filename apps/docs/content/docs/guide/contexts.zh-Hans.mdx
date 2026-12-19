@@ -26,7 +26,9 @@ https://api.example.com/status
 
 避免解构 `ctx` (例如 `const { db, api } = ctx`) ：读取属性会立即启动对应 Context 的初始化，即使你从未 `await` 它。
 
-请先提供 Context，再添加依赖它的命令。之后添加的子命令都会继承它。如果想接受工厂选项，同时保留类型推断，请为初始化的第二个参数添加类型注解；参见[可配置的 Context](/zh-Hans/docs/api/types#contextbuilder)。
+请先提供 Context，再添加依赖它的命令；之后添加的子命令都会继承它。
+
+如果想接受工厂选项，同时保留类型推断，请为初始化的第二个参数添加类型注解；参见[可配置的 Context](/zh-Hans/docs/api/types#contextbuilder)。
 
 ## 在可复用命令中使用 [#use-from-a-reusable-command]
 
@@ -53,7 +55,7 @@ https://api.example.com/health
 
 命令组不会解析这些 Context 的标志：标志仍然保留在调用 `.use()` 的命令上。
 
-如需使用某个 [Extension](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 提供的 Context，可将该 Extension 传给 `.use()`，而不必逐个传入各个工厂。
+如需使用某个 [扩展](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 提供的 Context，可将该 扩展 传给 `.use()`，而不必逐个传入各个工厂。
 
 ## 初始化与清理 [#setup-and-cleanup]
 
@@ -185,7 +187,7 @@ https://eu.api.example.com/regions
 
 命令本身保持不变，但 `database opened` 及其延迟执行的 `database closed` 都不会运行。`.of()` 提供的值无需真实初始化所需的任何依赖，凡是能使用真实实例的地方都能使用它，例如类型为 `ReturnType<typeof database>` 的参数。
 
-要在已组装好的应用上替换 Context，可以向 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 或[测试辅助函数](/zh-Hans/docs/modules/testing#captureoptions)传入 `provide`。它只在本次调用中替换同名 Context，无论该 Context 在何处提供：根级、某个 Extension，还是命令本身 (未被提供的 Context 仍会添加到运行时解析器中，但不会注册其标志) 。`.of()` 已根据 Context 推断出替身值的类型，因此该选项可接受任意 Context 实例：
+要在已组装好的应用上替换 Context，可以向 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 或[测试辅助函数](/zh-Hans/docs/modules/testing#captureoptions)传入 `provide`。它只在本次调用中替换匹配的 Context，无论该 Context 由应用、某个扩展还是命令本身提供。可使用 `.of()` 对测试替身进行类型检查：
 
 <include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
   ../../../examples/guide/contexts-doubles.ts#provide-option

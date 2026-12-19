@@ -7,6 +7,8 @@ import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
+CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存のプロジェクトがある場合は、[手動セットアップ](#manual-setup)に進んでください。
+
 ## 新しいプロジェクトを作成する [#create-a-new-project]
 
 <Steps>
@@ -18,7 +20,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    イニシャライザーが、ランタイム (Bun または Node.js) 、ビルド出力、依存関係のインストールと Git の初期化を行うかどうかを尋ねてきます。Bun のバイナリの場合は、**Compilation mode** として **Bytecode** (デフォルト) と **AOT (experimental)** のどちらを使うかも尋ねられます。AOT を使うには、Bun 1.5 以上と、リリースターゲットごとに対応するビルドホストが必要です。[フラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を渡せば、プロンプトを省略できます。
+    インストール済みのランタイムとビルド出力を選び、依存関係のインストールを承認します。Bun のバイナリの場合は、[実験的な AOT](/ja/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation) が必要でなければ、デフォルトの **Bytecode** を使ってください。既存のリポジトリの外で作成する場合は、Git の初期化も行えます。プロンプトを省略したい場合は、[イニシャライザーのフラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を参照してください。
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -100,31 +102,23 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     # Hello, Ada!
     ```
 
-    `my-cli build` はサブコマンドに振り分けられ、それ以外はこれまでどおりルートのアクションが処理します。インラインの `.command()` は、そのアプリ内だけで使うコマンドに向いています。コマンドを専用のファイルに分けたい場合や再利用したい場合は、`defineCommand` に切り替えて[ファイルを分割](/ja/docs/guide/commands#split-across-files)しましょう。
+    `my-cli build` はサブコマンドを実行します。`my-cli Ada` はこれまでどおり、ルートのアクションに名前を渡します。再利用したいコマンドや、[複数のファイルに分割](/ja/docs/guide/commands#split-across-files)したいコマンドには、`defineCommand()` を使いましょう。
 
   </Step>
 
   <Step>
     ### ビルドする [#build-it]
 
-    `crust` の実行には Node.js 24 以上が必要です。また、ビルドするには、Node.js プロジェクトであっても [Bun](https://bun.com/docs/installation) 1.4 以上をインストールし、`PATH` に通しておいてください。詳しくは[ビルド要件](/ja/docs/modules/crust#install)を参照してください。
+    ビルドするには、Node.js プロジェクトであっても、Node.js 24 以上と、`PATH` に通った [Bun](https://bun.com/docs/installation) 1.4 以上が必要です。[Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)には Node.js 26 以上が、Bun の AOT には Bun 1.5 以上が必要です。
 
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` は、ランタイムパッケージをステージングするか、このマシン専用のバイナリをビルドします (`crust build --target host`)。
-    * `start` は `.crust/root/bin/` からビルド済みの CLI を実行します。
-    * `build:release` (バイナリのみ) は、バイトコードビルドと Node.js ビルドの場合、`crust.targets` に列挙されたすべてのプラットフォーム向けにステージングします。AOT の場合は、対応する各ホスト上で実行してから[ステージを結合](/ja/docs/guide/build-and-distribution#combine-binary-builds)してください。Bun のバイナリプロジェクトには、無効化された状態の GitHub Actions のサンプルが含まれています。
-    * `release` は再ビルドせずに `crust publish` を実行します。公開するのは、現在のリビジョンから作成した完全なステージだけにしてください。
+    `build` は、ランタイムパッケージをステージングするか、このマシン向けのバイナリをビルドします。`start` は `.crust/root/bin/` からビルド済みの CLI を実行します。`Hello, Ada!` と表示されれば成功です。
 
-    npm は必須ではありません。スタンドアロンバイナリはランタイムを内蔵しているため、Node ベースの npm ランチャーを使わずに、[リリースのダウンロードや Homebrew などのインストーラー経由](/ja/docs/guide/build-and-distribution#custom-distribution)で配布することもできます。一方、ランタイムパッケージの実行には、選択したランタイムが必要です。ターゲットと出力レイアウトについては、[ビルドと配布](/ja/docs/guide/build-and-distribution)を参照してください。
-
-    <Callout type="info">
-      `create-crust` と `crust` CLI も Crust で作られています。実際の例は
-      [リポジトリ](https://github.com/chenxin-yan/crust)をご覧ください。
-    </Callout>
+    公開する前に、[ビルドと配布](/ja/docs/guide/build-and-distribution#choose-release-targets)の手順に従って、配布するすべてのターゲットをステージングしてください。生成された `release` スクリプトは**再ビルドせずに**公開します。
 
   </Step>
 </Steps>

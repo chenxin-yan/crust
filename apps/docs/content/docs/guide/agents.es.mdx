@@ -17,35 +17,29 @@ Los comandos que se usan a continuación están en [`examples/guide/agents.ts`](
 
 ## Cómo usan los agentes tu CLI [#how-agents-use-your-cli]
 
-Un agente ejecuta comandos desde una shell (argv, `--input`, `--json`, códigos de salida) o los invoca como herramientas [MCP](#mcp). Desde una shell, descubre los comandos con `--help`, `--llms` y `schema <path>`, o de antemano a partir de una [skill](#skills) instalada.
-
-| Vía           | Ideal para                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| Shell         | Cualquier agente de programación, ya que todos tienen una shell; es la base sobre la que se apoyan las demás |
-| Shell + skill | Agentes que cargan skills; la skill evita las llamadas de descubrimiento                                     |
-| MCP           | Clientes que invocan herramientas en lugar de ejecutar una shell                                             |
-
-Tanto las skills como MCP añaden un `.extend()` cada uno. Todas las vías leen la misma instantánea de comandos, así que un comando declarado una sola vez llega a todas ellas.
+Un agente puede ejecutar comandos en una shell o llamar a [herramientas MCP](#mcp). Los agentes de shell pueden [descubrir comandos](#discovery) sobre la marcha o cargar una [habilidad](#skills) de antemano. Las tres vías usan las mismas definiciones de comandos.
 
 ## Entrada estructurada [#structured-input]
 
-[`jsonInput()`](/es/docs/modules/extensions/json-input) añade `--input`: todos los argumentos y flags en un único objeto JSON, ya sea en línea, desde un archivo (`@path`) o desde stdin (`-`). Sin preocuparte por entrecomillar ni ordenar los tokens de argv:
+[`jsonInput()`](/es/docs/modules/extensions/json-input) añade `--input`. Pasa los argumentos y flags de un comando en un único objeto JSON, ya sea en línea, desde un archivo (`@path`) o desde stdin (`-`). Extracto:
 
 ```sh
 $ my-cli deploy --input '{"target":"staging","release":"v2"}'
-Deploying v2 to staging
+Deploying v2 to staging             # stderr
+# …
 ```
 
-- El objeto se convierte y se valida exactamente igual que argv.
-- Los argumentos y flags indicados en argv tienen prioridad sobre sus claves.
-- Contiene los valores propios del comando: los flags de las extensiones, como `--json` y `--help`, se quedan en argv.
-- Tiene la forma que describe `schema` y que acepta el servidor [MCP](#mcp).
+- Usa los tipos que muestra `schema`, igual que con [MCP](#mcp). Por ejemplo, para confirmar un despliegue, pasa `{"yes":true}`, no `{"yes":"true"}`.
+- Los argumentos y flags indicados en la línea de comandos tienen prioridad sobre las mismas claves en `--input`.
+- Pasa los flags de las extensiones, como `--json` y `--help`, en la línea de comandos.
 
 Un valor con estructura propia, como el cuerpo de una solicitud, es un [flag `json` con un esquema](/es/docs/guide/arguments-and-flags#validation): `--body '{"name":"ada"}'` en argv, un objeto en `--input` y en una llamada a una herramienta MCP, y se describe en `schema`.
 
 ## Salida JSON [#json-output]
 
-Devuelve los datos en `.action()` y usa [`.print()`](/es/docs/api/crust#printprinter) para la vista legible por personas. [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno de la action como una sola línea de JSON en stdout; consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso. Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quien invoque el comando lo omita con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
+Devuelve los datos en `.action()` y usa [`.print()`](/es/docs/api/crust#printprinter) para la vista legible por personas. [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno como una sola línea de JSON en stdout (consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso).
+
+Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quienes invoquen el comando lo omitan con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
 
 ```sh
 $ my-cli deploy staging --json
@@ -56,7 +50,7 @@ Next steps:                                              # stderr, see below
     my-cli status staging
 ```
 
-- Los fallos se convierten en una sola línea de JSON en stderr: el `toJSON()` de [`CrustError`](/es/docs/api/errors), o `{ "message" }` para cualquier otro error, con su `code` cuando es una cadena con formato de identificador. Asigna un `code` a tus errores, como `NOT_FOUND`, para que un agente pueda basar sus decisiones en él y no en el mensaje.
+- Los fallos imprimen [un error en JSON](/es/docs/modules/extensions/json#behavior) en stderr. Asigna a tus errores un `code` estable, como `NOT_FOUND`, para que un agente pueda basar sus decisiones en él en lugar de hacer el análisis sintáctico del mensaje.
 - Un comando desconocido imprime un JSON con `COMMAND_NOT_FOUND` y los comandos disponibles en ese nivel.
 - Un comando cancelado no imprime ningún fallo en JSON. Consulta las [limitaciones de `json()`](/es/docs/modules/extensions/json#limitations).
 - Los códigos de salida no cambian, así que un agente los sigue comprobando primero. Haz que los mensajes indiquen qué hacer; consulta [gestión de errores](/es/docs/guide/error-handling).
@@ -127,24 +121,25 @@ Would deploy latest to prod
 
 ## Confirmación [#confirmation]
 
-Pide confirmación antes de un cambio difícil de deshacer, sin bloquear a un agente. Con [`confirmation()`](/es/docs/modules/extensions/confirmation), un comando llama a `.use(confirmation)`, espera `ctx.confirm` para obtener la función y luego la espera con un mensaje antes del cambio, como hace `deploy` con `prod`.
+Usa [`confirmation()`](/es/docs/modules/extensions/confirmation) para cambios difíciles de deshacer. El ejemplo `deploy` pide confirmación después de la comprobación de simulación (ejecución de prueba) y antes de desplegar en producción.
 
 | Invocador                             | Resultado                             |
 | ------------------------------------- | ------------------------------------- |
 | `--yes`, o `"yes": true` en `--input` | Confirmado de antemano                |
 | Una persona en una terminal           | Prompt de sí/no; &quot;no&quot; falla |
-| Sin TTY, o con `CI` definido          | Falla con `ConfirmationRequiredError` |
+| Sin TTY, o al ejecutarse en CI        | Falla con `ConfirmationRequiredError` |
 
-En los comandos reutilizables, solo los que usan `.use(confirmation)` aceptan `--yes`. Consulta el [comportamiento de `confirmation()`](/es/docs/modules/extensions/confirmation#behavior) para saber más sobre el alcance de `--yes` y la detección de `CI`.
+La raíz y sus subcomandos en línea aceptan `--yes`. Los comandos reutilizables como `deploy` lo activan con `.use(confirmation)`. Consulta el [comportamiento de confirmación](/es/docs/modules/extensions/confirmation#behavior). Extracto:
 
 ```sh
 $ my-cli deploy prod < /dev/null
 Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
 $ my-cli deploy prod --yes
-Deploying latest to prod
+Deploying latest to prod           # stderr
+# …
 ```
 
-## Próximos pasos [#next-steps]
+## Sugerir el siguiente comando [#next-steps]
 
 Indícale al agente qué ejecutar a continuación. Con [`nextSteps()`](/es/docs/modules/extensions/next-steps):
 
@@ -189,17 +184,27 @@ Crust no detecta agentes ni añade un `--no-input` global: los prompts y [`confi
 
 Consulta la [referencia de `@crustjs/mcp`](/es/docs/modules/mcp) para más detalles.
 
-## Skills [#skills]
+## Habilidades [#skills]
 
-[`crustjs/skills`](/es/docs/modules/skills) genera, en tiempo de compilación, una skill para agentes a partir de tus comandos, con esquemas de salida, y añade un comando `skills` que la instala en los directorios de skills de los agentes. Sus flags responden a todos los prompts, así que un agente o un script de configuración puede instalarla: `my-cli skills install --agent claude-code --skill my-cli --scope project`. Si un gestor de paquetes se encarga de esos enlaces, [`skillFiles()`](/es/docs/modules/skills#ship-skill-files-only) genera la skill sin añadir ningún comando.
+[`crustjs/skills`](/es/docs/modules/skills) genera, en tiempo de compilación, una habilidad para agentes a partir de tus comandos, incluidos los esquemas de salida, y añade un comando `skills` para instalarla en los directorios de habilidades de los agentes.
+
+Todos los prompts se pueden responder mediante flags, así que un agente o un script de configuración puede instalarla sin intervención:
+
+```sh
+$ my-cli skills install --agent claude-code --skill my-cli --scope project
+```
+
+Si un gestor de paquetes se encarga de esos enlaces, usa [`skillFiles()`](/es/docs/modules/skills#ship-skill-files-only) para generar la habilidad sin añadir ningún comando.
 
 ## El comando `api` [#the-api-command]
 
-Para una CLI basada en una API HTTP, [`crustjs/openapi`](/es/docs/modules/openapi) genera comandos tipados con esquemas de entrada y salida a partir de tu documento OpenAPI, añade un comando `api` al estilo de `gh api` para inspeccionar la especificación sin conexión y hacer solicitudes directas, y admite `api preview <command>` para previsualizar mutaciones sin enviarlas. Con [`json()`](/es/docs/modules/extensions/json) registrado, `api` devuelve JSON estructurado por stdout e incluye el `status` HTTP en los detalles del error. Consulta [`crustjs/openapi`](/es/docs/modules/openapi).
+[`crustjs/openapi`](/es/docs/modules/openapi) genera comandos tipados a partir de un documento OpenAPI. Usa `api` para consultar la especificación sin conexión o enviar solicitudes sin procesar. Usa [`api preview`](/es/docs/modules/openapi#preview-a-request) para revisar una solicitud sin enviarla.
+
+Con [`json()`](/es/docs/modules/extensions/json), `api` devuelve JSON estructurado e incluye el `status` HTTP en los detalles del error.
 
 ## Autenticación [#authentication]
 
-Los agentes y los trabajos de CI no pueden completar un inicio de sesión en el navegador. Con [`@crustjs/auth`](/es/docs/modules/auth), configura en `createAuth()` una variable de entorno para el token (como `env: "ACME_TOKEN"`) y, opcionalmente, una variable de perfil, para que los procesos no interactivos se autentiquen sin mostrar ningún aviso. Además, expón `auth.status()` para que un agente pueda comprobar qué credencial está activa. Consulta [Añadir autenticación](/es/docs/guide/login).
+Para las ejecuciones no interactivas, configura `env: "ACME_TOKEN"` en [`createAuth()`](/es/docs/modules/auth). Para que quien invoque la herramienta pueda seleccionar una cuenta guardada, configura `profiles: { env: "ACME_PROFILE" }`. Además, expón `auth.status()` para que un agente pueda comprobar qué credencial está activa. Consulta [Añadir autenticación](/es/docs/guide/login).
 
 ## Lista de verificación [#checklist]
 

@@ -4,18 +4,18 @@ title: "Effect"
 
 `@crustjs/effect` 让你能够以 [Effect](https://effect.website) 程序的形式编写 Command Action 和 Context。路由、解析、渲染和清理工作仍由 Crust 负责。它只是一组辅助工具，而不是扩展，因此不会添加任何 flag、命令或钩子。
 
+## 安装 [#install]
+
+`@crustjs/effect` 需要 `crustjs` 和 `effect` (`^4.0.6`) 作为 peer dependency。请将它们安装为你应用的依赖项：
+
+```npm
+npm install crustjs @crustjs/effect effect@4
+```
+
 <Callout type="warn" title="仅保留一份 effect">
   `effect` 被设为 peer dependency，因为存在第二份副本会破坏服务标识。请确保你的应用 只解析到唯一一个
   `effect@4` 安装。
 </Callout>
-
-## 安装 [#install]
-
-```npm
-npm install @crustjs/effect effect@4
-```
-
-`crustjs` 和 `effect` (`^4.0.6`) 是必需的对等依赖，TypeScript 则是可选的对等依赖。
 
 ## 快速示例 [#quick-example]
 
@@ -41,8 +41,7 @@ npm install @crustjs/effect effect@4
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | 成功                             | action 以该值 resolve                                                                                                                   |
 | `Fail` 且携带带标签的 Crust 错误 | 重新抛出被包装的 `CrustError`；Core 会像 action 直接抛出该错误一样进行渲染                                                              |
-| `Fail` 且携带其他任何错误        | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误在 `1`–`255` 范围内的整数 `exitCode`)                                           |
-| `Die` (缺陷)                     | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误在 `1`–`255` 范围内的整数 `exitCode`)                                           |
+| 其他 `Fail` 或 `Die`             | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误在 `1`–`255` 范围内的整数 `exitCode`)                                           |
 | 中断                             | 重新抛出 `AbortError`；Core 以退出码 130 退出 (收到 `SIGTERM` 后为 143，stdout 关闭后为 141) ，且不产生任何输出，与取消提示时的行为相同 |
 
 程序和 Layer 构建会使用本次调用的 `signal` 运行，因此调用方取消、Ctrl-C 或 `SIGTERM` 都会中断它们。中断始终会转换为 `AbortError` (即使中止原因是自定义的也一样) ，并且 Layer 的终结器仍会执行。
@@ -64,7 +63,7 @@ npm install @crustjs/effect effect@4
 - 终结器会收到 handler 的 `Exit`，因此 `Effect.acquireRelease` 的释放逻辑可以在成功时提交，在失败或中断时回滚。
 - 不经由 `handler()` 拉取的 Layer 会以 `Exit.void` 关闭。
 
-<Callout title="未被遮蔽的 layer() 提供者会被立即构建">
+<Callout title="handler() 何时构建 Layer">
   `handler()` action 启动时，命令路径上的所有 `layer()` Context 都会被构建，无论
   程序是否用到。若某个 `layer()` 在子命令上被同名提供者替换，则不会被构建。普通 Context
   仍保持惰性构建。请只将 Layer 挂载到需要它们的命令上。
@@ -74,9 +73,10 @@ npm install @crustjs/effect effect@4
 
 <include lang="ts">../../../examples/modules/effect.ts#handler</include>
 
-`fn` 接收的输入与普通 action 相同，类型推断方式也相同。该 action 会解析为程序的成功值。
+`fn` 接收的输入与普通 action 相同，类型推断方式也相同。该 action 会 resolve 为程序的成功值。
 
-程序的依赖会根据 `ServicesOf<Input>` 进行检查，其中包括路径上各 `layer()` Context 提供的服务，以及 action 的 `ctx` 中供 `service()` 使用的每个 Context。依赖其他任何服务，或获取命令本身没有的 Context，都会导致编译错误。如果普通 Context 的 setup 返回的是 `Context.Context`，或者 `layer()` 没有字面量名称，则它不会提供任何服务。
+- 依赖会根据 `ServicesOf<Input>` 进行检查，其中包括命令路径上各 `layer()` Context 提供的服务，以及 `ctx` 中的每个 Context (供 `service()` 使用) 。
+- 依赖其他任何服务，或获取不在路径上的 Context，都会导致编译错误。如果普通 Context 的初始化返回的是 `Context.Context`，或者 `layer()` 没有字面量名称，则它不会提供任何服务。
 
 ## `service(factory)` [#servicefactory]
 
@@ -86,8 +86,8 @@ npm install @crustjs/effect effect@4
 
 - 它与 `ctx.<name>` 一样是惰性的，多次获取会共享同一次构建。
 - 它只能在 `handler()` 内部使用：其 Effect 依赖 `HandlerInput` 和 `ContextService<Name, Value>`，两者均已导出，可用于为可复用的程序添加类型注解。
-- 命令的 `ctx` 必须包含该名称的 Context，且值类型完全一致，并已在其路径上提供或使用；否则调用 `handler()` 时会产生编译错误。
-- 在 `.action()` 之外定义的 `handler()` 无法推断命令的 `ctx`，因此需要用它所使用的 Context 为其输入添加类型注解：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。如果将该 handler 传给缺少这些 Context 的命令，会产生编译错误。
+- 命令的 `ctx` 必须包含该名称的 Context，且值类型完全一致，并已在其路径上提供或使用；否则 `handler()` 会产生编译错误。
+- 若要在 `.action()` 之外定义 `handler()`，需要用它所使用的 Context 为其输入添加类型注解：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。如果将该 handler 传给缺少这些 Context 的命令，会产生编译错误。
 - 路径上实际生效的提供者必须来自**同一个工厂** (或其 `.of(...)` 测试替身) ；若来自名称相同的其他工厂，则会在运行时抛出 `CrustDefinitionError`。
 
 ## 环境变量 [#environment-variables]
@@ -98,9 +98,13 @@ npm install @crustjs/effect effect@4
   ../../../examples/modules/effect-env.ts#env-example
 </include>
 
-如需从错误中恢复，请捕获 `CrustEnvError` (`error.details.issues` 会列出缺失或无效的变量，[但不包含变量值](/zh-Hans/docs/modules/env#errors)) ；在测试中，可以用 `env.of(...)` 覆盖该 Context：
+如需从错误中恢复，请捕获 `CrustEnvError` (`error.details.issues` 会列出缺失或无效的变量，[但不包含变量值](/zh-Hans/docs/modules/env#errors)) ：
 
 <include lang="ts">../../../examples/modules/effect-env.ts#env-recovery</include>
+
+在测试中，可以用 `env.of(...)` 替换该 Context：
+
+<include lang="ts">../../../examples/modules/effect-env.ts#env-testing</include>
 
 如果你不通过 `service(env)`，而是直接读取 `ctx.env`，请用 `tryCrust(() => ctx.env)` 将其包裹起来，这样拒绝结果仍会是可捕获的带标签失败，而不会变成缺陷 (defect) 。
 
@@ -108,7 +112,7 @@ npm install @crustjs/effect effect@4
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` 会为 Effect schema 同时附加 Standard Schema 校验和 Standard JSON Schema 元数据，以便用于 [`.result()`](/zh-Hans/docs/api/crust#resultschema) 或参数/flag 的 [`schema`](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。请最后调用它 (之后再调用 `.annotate()` 会丢失这些接口) 。
+请最后调用 `standardSchema(schema, options?)`——它会为 [`.result()`](/zh-Hans/docs/api/crust#resultschema) 或参数/flag 的 [`schema`](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions) 附加 Standard Schema 和 Standard JSON Schema 接口，之后再调用 `.annotate()` 会丢失这些接口。
 
 - 校验会将原始输入 (或 `.result()` 的 `Encoded` 类型) 解码为 schema 的 `Type`。若 schema 解码时需要依赖服务，则会产生编译错误。
 - 单独使用 `Schema.toStandardSchemaV1(S)` 只做校验，不发布 JSON Schema；单独使用 `Schema.toStandardJSONSchemaV1(S)` 只发布 `.result()` 的 JSON Schema，不做运行时校验 (且要求是不含转换的恒等 schema) 。
@@ -121,7 +125,7 @@ npm install @crustjs/effect effect@4
 
 每个 [Core 错误代码](/zh-Hans/docs/api/errors#codes)都有对应的 `Data.TaggedError` 类：`CrustDefinitionError`、`CrustValidationError`、`CrustParseError`、`CrustCommandNotFoundError`、`CrustEnvError` 和 `CrustOutputError`。每个类都带有 `message`、类型化的 `details` 以及 `cause` (即原始的 `CrustError`) 。`CrustTaggedError` 是这些类的联合类型。
 
-- `fromCrustError(error)` 会将捕获到的 `CrustError` 包装为其 `code` 对应的类；如果某个代码没有对应的类 (例如应用通过扩充 `CrustErrorDetailsMap` 自行添加的代码) ，则直接抛出 `error` 本身。
-- `tryCrust(thunk)` 将同步或异步 thunk 提升为 Effect：抛出的 `CrustError` 会以其对应的带标签类失败，`AbortError` 会中断 fiber，其他任何情况 (包括没有对应类的代码所产生的 `CrustError`) 都视为缺陷 (defect) ，由 `handler()` 原样重新抛出。
+- `fromCrustError(error)` 会将捕获到的 `CrustError` 包装为其 `code` 对应的类。对于通过 `CrustErrorDetailsMap` 添加的自定义代码 (没有对应的带标签类) ，则原样重新抛出 `error`。
+- `tryCrust(thunk)` 将同步或异步 thunk 提升为 Effect：抛出的 `CrustError` 会以其对应的带标签类失败，`AbortError` 会中断 fiber，其他任何情况 (包括自定义代码没有对应带标签类的 `CrustError`) 都会成为缺陷 (defect) ，由 `handler()` 原样重新抛出。
 
 如果这些名称与 Effect 自身的名称冲突，可以使用 `import * as CrustEffect from "@crustjs/effect"`，以免它们进入你的模块作用域。

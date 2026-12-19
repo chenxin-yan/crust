@@ -24,12 +24,22 @@ Crust 的命令 API 同时支持 Bun 和 Node.js。入口文件保持不变，�
 Hello, Ada!
 ```
 
-类型检查需要 TypeScript 5.9 或更高版本。
+类型检查需要 TypeScript 5.9 或更高版本。以下可选功能需要更新版本的工具：
+
+- [Bun AOT 与裁剪](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)：Bun 1.5+。
+- [构建 Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)：Node.js 26+。
+- [使用 inspex 为 OpenAPI 客户端生成类型](/zh-Hans/docs/modules/openapi#typed-client)：TypeScript 7.1+ 和 Node.js 26+。
 
 Node.js 会剥离类型，直接运行 TypeScript 文件。为此，你需要：
 
 - 在 `package.json` 中设置 `"type": "module"`。
 - 只使用可擦除的 TypeScript 语法，即不使用枚举或参数属性。具体限制请参阅 [Node 的类型剥离](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping)。
+
+如果要同时支持这两种运行时，请注意以下差异：
+
+- **`.env` 文件：** Bun 会自动加载 `.env` 文件，Node.js 则不会。
+- **JSON 导入：** 请使用[可移植的 JSON 导入](/zh-Hans/docs/guide/build-and-distribution#read-name-and-version-from-packagejson)。
+- **运行时 API：** 避免使用 Bun 专有的 API，例如 [`@crustjs/tui`](/zh-Hans/docs/modules/tui)。
 
 ## 为你的项目选择运行时 [#choose-a-runtime-for-your-project]
 
@@ -44,6 +54,6 @@ npx create-crust@latest my-cli --runtime node
 
 **运行时并不由包管理器决定。** 无论是 Bun 项目还是 Node.js 项目，都可以使用 npm、pnpm、Yarn 或 Bun 来安装依赖。
 
-## 构建与运行相互独立 [#build-separately-from-running]
+## 构建与运行分开进行 [#build-separately-from-running]
 
-运行 Node.js 源代码或已构建的 Node.js CLI 时，你无需安装 Bun。[`crust` 命令](/zh-Hans/docs/modules/crust#install)可在 Node.js 上运行，但 `crust build` 会调用 `PATH` 中的 `bun` 来准备 Command Snapshot 并打包代码，即使目标平台是 Node.js 也不例外。无论你交付的是运行时包还是独立二进制文件，也无论发布到 npm 还是其他渠道，都与你所用的运行时无关；参见[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。
+运行 Node.js 源代码或已构建好的 Node.js CLI 无需 Bun，但构建时需要：`crust` 运行在 Node.js 上，并且无论哪个目标平台，都会调用 `PATH` 中的 `bun`。请参阅[构建要求](/zh-Hans/docs/modules/crust#install)和[选择构建产物](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)。

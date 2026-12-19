@@ -15,7 +15,7 @@ Deploying...                      # stderr
 {"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` añade un flag booleano global `--json`. Sin él, `my-cli deploy` pide el servicio en una terminal interactiva. Las preguntas deben esperar a que se haya seleccionado el renderer: [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) es false durante `setup`, incluso sin el flag.
+`json()` añade un flag booleano global `--json`. Sin él, `my-cli deploy` pide el servicio en una terminal interactiva.
 
 `json()` también añade una sección «JSON output» a la ayuda del comando raíz, a `--llms`, a la página man y a las skills generadas, para que un agente que lea la documentación de la CLI sepa qué imprime `--json`.
 
@@ -24,28 +24,44 @@ Deploying...                      # stderr
 Con `--json`, Crust nunca hace preguntas, ni siquiera en una terminal. Proporciona los valores obligatorios y confirma explícitamente las operaciones que requieren `--yes`. Esta restricción se aplica a `@crustjs/prompts` y a [`runTui()`](/es/docs/modules/tui) de `@crustjs/tui`, pero no a los procesos hijos ni a otras bibliotecas de prompts ajenas a Crust.
 
 - **Antes de la acción:** `my-cli deploy --json` omite la pregunta declarativa. Si falta un argumento o flag obligatorio, la validación falla con el código de salida 2, un error JSON en stderr y stdout vacío.
-
 - **Dentro de la acción:** una llamada directa como `await input({ message: "Which service?" })` se rechaza con `NonInteractiveError` si no se proporcionó ninguna respuesta. Si no se captura, el proceso termina con código de salida 1 y el código `NON_INTERACTIVE`.
 
-Con `--json`, stdout solo contiene JSON: el resultado del comando, o NDJSON en los comandos que emiten en streaming. Las tuberías y los archivos siempre reciben datos limpios.
+En una acción normal, Crust escribe en stdout una única línea de JSON con el valor de retorno, o nada si es `undefined`. El progreso, los spinners y los diagnósticos van a stderr. Las [acciones generadoras](#generator-actions) usan NDJSON. Los códigos de salida no cambian.
 
-- El valor de retorno de la Command Action se imprime en stdout como una única línea de JSON. Una acción que devuelve `undefined` no imprime nada.
+Si se produce un fallo, Crust escribe en stderr una única línea de JSON en lugar de la línea `Error:` habitual:
 
-- Si se produce un fallo, se escribe en stderr como una única línea de JSON en lugar de la línea `Error:`. Un [`CrustError`](/es/docs/api/errors) imprime su `toJSON()` (`{ "code", "message", "details"? }`); los demás valores `Error` imprimen `{ "message" }` (con `error.name` como alternativa si está vacío), un `code` con forma de identificador si existe, y `details` cuando el error los define bajo la clave `errorDetails` (como el `ApiResponseError` de [`crustjs/openapi`](/es/docs/modules/openapi#json-output)); los valores que no son `Error` imprimen `{ "message": String(value) }`. Una propiedad `details` normal no se imprime, de modo que ningún campo del error de otra biblioteca, que podría contener una credencial, llega a la salida. `errorDetails` es el símbolo registrado `Symbol.for("crustjs.error.details")`:
+| Valor lanzado                       | Campos JSON                                                                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [`CrustError`](/es/docs/api/errors) | `code`, `message` y `details` opcional de `toJSON()`                                                                                    |
+| Otro `Error`                        | `message` (o el nombre del error si está vacío), un `code` con forma de identificador si existe, y `details` opcional de `errorDetails` |
+| Otro valor                          | `message` con el valor `String(value)`                                                                                                  |
 
-  ```ts
-  import { errorDetails } from "crustjs";
+Una propiedad `details` normal en el error de otra biblioteca puede contener secretos, así que Crust la ignora. Para exponer detalles seguros, usa [`errorDetails`](/es/docs/api/errors#errordetails):
 
-  class QuotaError extends Error {
-    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
-  }
-  ```
+```ts
+import { errorDetails } from "crustjs";
 
-- Lo que la acción y los Contexts escriben en `stderr`, así como los spinners y el progreso, va a stderr a medida que se escribe.
+class QuotaError extends Error {
+  readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+}
+```
 
-- Si una limpieza falla después de que ya se haya escrito un fallo (por ejemplo, un Context cuya liberación lanza una excepción) o mientras se deshace una cancelación, se escribe en stderr una línea adicional por cada limpieza fallida, `{"type":"cleanup","error":…}`, con el mismo JSON de error. Va a stderr incluso en una [acción generadora](#generator-actions), para que stdout conserve exactamente una línea final.
+Si el cleanup falla después de que ya se haya informado de un error o durante una cancelación, stderr recibe una línea adicional `{"type":"cleanup","error":…}` por cada fallo de cleanup.
 
-- Los códigos de salida no cambian.
+### ¿Qué puedo devolver? [#what-can-i-return]
+
+Devuelve datos JSON: números finitos, cadenas, booleanos, `null`, y objetos y arrays simples formados por esos valores. Convierte primero las fechas y otras instancias de clase.
+
+| Resultado de la acción                     | Con `--json`                                          |
+| ------------------------------------------ | ----------------------------------------------------- |
+| `{ note: undefined }`                      | `{}` (la propiedad se omite)                          |
+| `[undefined]`                              | Código de salida `1`: `[0]: Not JSON data`            |
+| `{ createdAt: new Date(0) }`               | Código de salida `1`: `createdAt: Not a plain object` |
+| `{ createdAt: new Date(0).toISOString() }` | `{"createdAt":"1970-01-01T00:00:00.000Z"}`            |
+
+Crust rechaza los valores que no pueden convertirse a JSON y recuperarse sin cambios, incluidos los arrays dispersos, `BigInt`, `-0`, `NaN`, `Infinity`, funciones, símbolos y ciclos. El error indica la ruta que falla y el motivo.
+
+Los comandos oficiales que generan texto, como [`help`](/es/docs/modules/extensions/help), [`completion`](/es/docs/modules/completion) y [`mcp config`](/es/docs/modules/mcp), devuelven su texto y usan `.print()` para mostrarlo, así que `--json` imprime una única cadena JSON en stdout.
 
 ### Texto impreso con `stdout()` [#text-printed-with-stdout]
 
@@ -67,10 +83,6 @@ Escribe con `stderr()` o un spinner el progreso y las instrucciones que deben ap
 <include lang="ts" meta="title=&#x22;login.ts&#x22;">
   ../../../../examples/modules/extensions/json-output.ts#login
 </include>
-
-El resultado debe consistir en datos JSON: números finitos, cadenas, booleanos, `null`, y arrays y objetos simples formados por ellos. Una propiedad de objeto que contiene `undefined` se omite, igual que hace `JSON.stringify`, por lo que un campo opcional como `z.string().optional()` puede ser `undefined`. Si el resultado contiene algo que JSON no puede representar con exactitud, como un `BigInt`, un ciclo, una función, `-0`, un elemento de array `undefined` o una instancia de clase como `Date` o `Map`, el comando falla con el código de salida 1 y un error que indica dónde está y cuál es el problema, por ejemplo `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` Convierte esos valores antes de devolverlos, por ejemplo con `date.toISOString()`.
-
-Los comandos oficiales que generan texto, como [`help`](/es/docs/modules/extensions/help), [`completion`](/es/docs/modules/completion) y [`mcp config`](/es/docs/modules/mcp), devuelven su texto y usan `.print()` para mostrarlo, así que `--json` imprime una única cadena JSON en stdout.
 
 ## Acciones generadoras [#generator-actions]
 

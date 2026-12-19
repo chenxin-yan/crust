@@ -24,12 +24,22 @@ Crust のコマンド API は Bun と Node.js の両方で動作します。エ�
 Hello, Ada!
 ```
 
-型チェックには TypeScript 5.9 以降が必要です。
+型チェックには TypeScript 5.9 以降が必要です。次のオプション機能を使うには、より新しいバージョンのツールが必要です。
+
+- [Bun の AOT とトリミング](/ja/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation): Bun 1.5+
+- [Node.js バイナリのビルド](/ja/docs/guide/build-and-distribution#nodejs-binaries): Node.js 26+
+- [inspex による OpenAPI クライアントの型付け](/ja/docs/modules/openapi#typed-client): TypeScript 7.1+ および Node.js 26+
 
 Node.js は型を除去することで、TypeScript ファイルを直接実行します。そのためには、次の点を守ってください。
 
 - `package.json` で `"type": "module"` を設定します。
 - 消去可能な TypeScript 構文のみを使用します (enum やパラメータプロパティは使用できません) 。制限の詳細については、[Node の型ストリッピング](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping)を参照してください。
+
+両方のランタイムをターゲットにする場合は、次の違いに注意してください。
+
+- **`.env` ファイル:** Bun は `.env` ファイルを自動的に読み込みますが、Node.js は読み込みません。
+- **JSON のインポート:** [移植性のある JSON インポート](/ja/docs/guide/build-and-distribution#read-name-and-version-from-packagejson)を使用してください。
+- **ランタイム API:** [`@crustjs/tui`](/ja/docs/modules/tui) などの Bun 専用 API は使用しないでください。
 
 ## プロジェクトのランタイムを選択する [#choose-a-runtime-for-your-project]
 
@@ -44,6 +54,6 @@ npx create-crust@latest my-cli --runtime node
 
 **ランタイムはパッケージマネージャーでは決まりません。** npm、pnpm、Yarn、Bun のどれを使っても、Bun プロジェクトと Node.js プロジェクトのどちらの依存関係もインストールできます。
 
-## ビルドと実行は別々に考える [#build-separately-from-running]
+## ビルドと実行を分ける [#build-separately-from-running]
 
-Node.js のソースやビルド済みの Node.js CLI を実行するのに、Bun は必要ありません。[`crust` コマンド](/ja/docs/modules/crust#install)は Node.js 上で動作しますが、`crust build` は Node.js ターゲット向けであっても、Command Snapshot の準備とコードのバンドルに `PATH` 上の `bun` を使用します。ランタイムパッケージとスタンドアロンバイナリのどちらで配布するか、また npm と別のチャネルのどちらで公開するかは、使用するランタイムとは関係ありません。詳しくは[ビルドと配布](/ja/docs/guide/build-and-distribution)を参照してください。
+Node.js のソースやビルド済みの Node.js CLI を実行するだけなら、Bun は不要です。ただし、ビルドには Bun が必要です。`crust` は Node.js 上で動作し、どのターゲットでも `PATH` 上の `bun` を使用します。詳しくは[ビルド要件](/ja/docs/modules/crust#install)と[成果物の選び方](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship)を参照してください。

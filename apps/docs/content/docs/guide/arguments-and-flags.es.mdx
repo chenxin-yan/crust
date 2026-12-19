@@ -80,69 +80,6 @@ Error: Unexpected positional argument: "extra"
 
 Las palabras que van después de `--` nunca se interpretan como flags. Ocupan los argumentos igual que cualquier otro valor posicional, así que `--` permite pasar un valor que empiece por `-`. Una palabra que no corresponde a ningún argumento es un error de uso (código de salida `2`), tanto antes como después de `--`.
 
-### Comandos envoltorio [#wrapper-commands]
-
-Un comando que pasa palabras a otro programa declara un argumento de lista para recogerlas. `variadic` indica qué palabras recoge:
-
-| `variadic`          | Recoge                                                                     | Ejemplos                                                     |
-| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `true`              | Los valores posicionales restantes                                         | `cp <files...>`                                              |
-| `"afterDoubleDash"` | Solo las palabras que siguen a `--`                                        | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
-| `"passthrough"`     | Todas las palabras a partir del primer posicional, tal como se escribieron | `docker run <image> <command...>`, `pnpm run <script> ...`   |
-
-Un comando elige como máximo una de las dos últimas opciones: o las palabras del otro programa van después de `--`, o empiezan en el primer posicional.
-
-#### Solo después de `--` [#only-after---]
-
-<include lang="ts" meta="twoslash">
-  ../../../examples/guide/arguments-after-double-dash.ts
-</include>
-
-```sh
-$ run build core cli -- --watch
-build in core, cli: --watch
-```
-
-`variadic: "afterDoubleDash"` hace que un argumento tome solo las palabras que van después de `--`. Úsalo cuando los argumentos anteriores a `--` y los posteriores vayan destinados a consumidores distintos, como en `run <task> [packages...] -- <args...>`:
-
-- Debe ser el último argumento. Justo antes puede ir un argumento `variadic: true`.
-- Los demás argumentos solo toman las palabras anteriores a `--`, así que un argumento variádico situado antes se detiene en `--`.
-- Con `run build`, `args.extra` queda como undefined. `run build --` proporciona `[]`. Usa `args.extra ?? []` si quieres tratar ambos casos de la misma forma al reenviarlos.
-- El valor predeterminado solo se aplica cuando no aparece `--`. Un argumento obligatorio sin valor predeterminado necesita al menos una palabra después de `--`.
-- La ayuda lo muestra después de `[options]` como `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), o como `-- <extra>...` cuando es obligatorio. El autocompletado del shell solo ofrece sus valores después de `--`.
-- [`run()`](/es/docs/api/crust#runapp-path-input-options), [`--input`](/es/docs/modules/extensions/json-input) y MCP lo reciben por nombre, como un array.
-
-#### Desde el primer argumento posicional [#from-the-first-positional]
-
-<include lang="ts" meta="twoslash">
-  ../../../examples/guide/arguments-passthrough.ts
-</include>
-
-```sh
-$ run --rm alpine ls -la --color
-alpine (--rm): ls -la --color
-$ run alpine sh -c 'echo $HOME' --rm
-alpine: sh -c echo $HOME --rm
-```
-
-`variadic: "passthrough"` pasa al otro programa sus palabras tal como las escribió el usuario, sin `--`:
-
-- El comando solo lee sus flags antes de su primer argumento posicional. A partir de ahí se conservan todas las palabras, incluidos los flags y cualquier `--` posterior, así que `--rm` después de `alpine` pertenece al comando envuelto, igual que `--help`. Un `--` antes del primer argumento posicional sigue marcando el final de los flags.
-- Debe ser el último argumento. Los argumentos anteriores toman los primeros valores posicionales y este se queda con el resto.
-- La ayuda muestra `[options]` delante de cada argumento: `run [options] <image> [command...]`. El autocompletado del shell no sugiere flags después del primer argumento posicional.
-- [`run()`](/es/docs/api/crust#runapp-path-input-options), `--input` y MCP lo proporcionan por nombre, como un array.
-
-Para recurrir a plugins o scripts cuando una palabra no corresponda a ningún subcomando, asigna a la acción raíz un argumento `"passthrough"`; consulta [Comandos desconocidos](/es/docs/guide/commands#unknown-commands).
-
-{/* TODO: eliminar cuando se publique la corrección de https://github.com/oven-sh/bun/issues/13984; ver el TODO correspondiente en packages/crustjs/src/command/execute-invocation.ts. */}
-
-<Callout type="warn">
-  Actualmente, Bun descarta el `--` inicial al ejecutar un script
-  ([oven-sh/bun#13984](https://github.com/oven-sh/bun/issues/13984)), por lo que `bun src/cli.ts --
-  --watch` llega como `--watch`. Esto no afecta a Node.js ni a los binarios independientes. Con Bun,
-  escribe `-- --`.
-</Callout>
-
 ## Flags [#flags]
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
@@ -158,10 +95,12 @@ $ serve --port nope
 Error: Expected a number for --port.
 ```
 
-`.flags()` recibe un único registro cuyas claves son los nombres de los flags, sin el prefijo `--`. Pon entre comillas los nombres que no sean identificadores válidos, como `"dry-run"`, y accede a ellos como `flags["dry-run"]`. Los flags omitidos que no tengan `required`, `default` ni `env` valen `undefined`.
+`.flags()` recibe un registro cuyas claves son los nombres de los flags, sin `--`. Pon entre comillas los nombres que no sean identificadores válidos, como `"dry-run"`, y accede a ellos como `flags["dry-run"]`.
 
-- Los flags que aceptan valor siempre esperan exactamente un valor (no existe `--color[=when]`; usa `choices` con un `default` en su lugar). Personaliza el marcador de posición que aparece en la ayuda con `valueName`, por ejemplo, `--memory <bytes>`.
-- Un argv mal formado (como un flag desconocido o `serve --port --help`) falla antes de que se ejecuten `setup`, los manejadores de flags o `preRun`; los hooks `onError` lo siguen recibiendo, así que con [`help()`](/es/docs/modules/extensions/help) un flag `-h` o `--help` en esa línea muestra la ayuda, pero mantiene el código de salida `2`. Los valores no válidos fallan más tarde, durante la validación, por lo que `serve --port nope --help` sigue mostrando la ayuda y termina con `0`.
+Un flag opcional omitido vale `undefined`, a menos que un `default` o una variable de entorno le proporcione un valor, o que sea un [flag de conteo](#numbers-and-counts) (que empieza en `0`).
+
+- Los flags que aceptan valor siempre esperan exactamente un valor (no existe `--color[=when]`; usa `choices` con un `default` en su lugar). Personaliza el marcador de posición de la ayuda con `valueName`, por ejemplo, `--memory <bytes>`.
+- Con [`help()`](/es/docs/modules/extensions/help), un argv mal formado como `serve --port --help` muestra la ayuda y termina con `2`. Un valor no válido como `serve --port nope --help` muestra la ayuda y termina con `0`.
 
 Consulta [`FlagDef`](/es/docs/api/types#flagdef) y [`.flags()`](/es/docs/api/crust#flagsflags) para ver todas las reglas de nomenclatura y escritura.
 
@@ -238,9 +177,9 @@ Error: Expected a number for --ratio.
 ```
 
 - `type: "number"` lee un decimal finito, como `-1.5` o `2e3`: no admite hexadecimales, `Infinity` ni espacios alrededor.
-- `type: "integer"` lee dígitos con un signo menos inicial opcional, hasta ±9007199254740991, el mayor entero que un número de JavaScript puede representar con exactitud; uno mayor produce un error que lo indica, nunca un valor redondeado.
-- `min` y `max` acotan un `number` o un `integer`, ambos incluidos. Comprueban cada valor recibido en argv, en el entorno o en la entrada tipada de `run()`, pero no el `default`. Los argumentos también los admiten.
-- `type: "count"` cuenta las apariciones del flag: `-vvv` es `3`, y un flag omitido es `0`, con tipo `number`. No admite valor, negación ni `env`.
+- `type: "integer"` lee un entero seguro exacto (hasta `±9007199254740991`); los números mayores producen un error en lugar de redondearse.
+- `min` y `max` acotan un `number` o un `integer` (ambos incluidos) en argv, en el entorno y en la entrada tipada de `run()`, pero no el `default`. Los argumentos también los admiten.
+- `type: "count"` cuenta las apariciones: `-vvv` es `3`, y un flag omitido es `0` (`number`). No admite valor, negación ni `env`.
 
 ### Valores repetidos [#repeated-values]
 
@@ -253,7 +192,7 @@ $ serve --target linux -t darwin
 targets=linux,darwin runtime=bun tag=undefined
 ```
 
-`multiple: true` permite que un flag aparezca más de una vez; cada aparición añade un valor, en orden. Si se omite, su valor es `undefined`, salvo que tenga un valor predeterminado o un enlace a `env`.
+`multiple: true` permite que un flag aparezca más de una vez; cada aparición añade un valor, en orden. Si se omite, su valor es `undefined`, salvo que tenga un valor predeterminado o un valor procedente de `env`.
 
 Repite el flag para cada valor o define un [`delimiter`](#delimiters). En `--target linux darwin`, `darwin` es un argumento posicional, no otro target.
 
@@ -287,9 +226,9 @@ publishing to github tags=undefined
 
 `env` lee un flag desde una variable de entorno (o desde la primera variable definida de una lista) cuando argv no lo incluye. Los argumentos posicionales no admiten `env`.
 
-- **Precedencia y validación:** argv &gt; env &gt; `default`. Los valores de entorno satisfacen `required`, pasan por la misma conversión y los mismos esquemas que argv, y aceptan `true`/`1`/`yes`/`on` y `false`/`0`/`no`/`off` para los booleanos (un valor vacío se considera no definido). Los valores de entorno no válidos provocan un error en lugar de recurrir a `default`, sin bloquear `--help`.
-- **Llamadas programáticas y archivos de configuración:** [`run()`](/es/docs/api/crust#runapp-path-input-options) también lee `process.env`; usa [`withEnv()`](/es/docs/modules/testing#withenvenv-fn) para aislar las pruebas. Si quieres leer también desde archivos de configuración (entre env y `default`), usa [`crustjs/config`](/es/docs/modules/config).
-- **Secretos:** mejor usa `env`, stdin o un prompt en lugar de argv, que queda registrado en el historial del shell y en los listados de procesos. Tampoco incluyas secretos en la entrada de [`nextSteps`](/es/docs/modules/extensions/next-steps).
+- **Precedencia:** argv &gt; env &gt; `default`. Los valores de entorno satisfacen `required`, pasan por la misma conversión y los mismos esquemas que argv, y aceptan `true`/`1`/`yes`/`on` o `false`/`0`/`no`/`off` para los booleanos (un valor vacío se considera no definido). Un valor de entorno no válido provoca un error en lugar de recurrir a `default`, sin bloquear `--help`.
+- **Llamadas programáticas y archivos de configuración:** [`run()`](/es/docs/api/crust#runapp-path-input-options) también lee `process.env`; aísla las pruebas con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Para leer archivos de configuración entre env y `default`, usa [`crustjs/config`](/es/docs/modules/config).
+- **Secretos:** mejor usa `env`, stdin o una pregunta en lugar de argv, que queda registrado en el historial del shell y en los listados de procesos. Tampoco incluyas secretos en la entrada de [`nextSteps`](/es/docs/modules/extensions/next-steps).
 
 Consulta [`FlagDef`](/es/docs/api/types#flagdef) para ver la documentación generada y los casos límite.
 
@@ -316,15 +255,15 @@ $ serve --tag -nightly
 Error: Missing value for flag "--tag"; to pass a value starting with "-", write --tag=<value>
 ```
 
-Adjunta con `=` el valor de un flag que empiece por guion (salvo un número negativo para un flag `integer` o `number`, de modo que `head -n -5` lee `-5`). Si se trata de un argumento posicional, pásalo después de `--`, como en `seek -- -5` (consulta [Palabras después de `--`](#words-after---)). Los argumentos situados antes de un argumento [`variadic: "afterDoubleDash"`](#only-after---) no leen nada de lo que va después de `--`, así que, en su lugar, pásales los valores que empiecen por guion mediante un flag.
+Adjunta con `=` el valor de un flag que empiece por guion. Los números negativos para los flag `integer` y `number` son la excepción, de modo que `head -n -5` lee `-5`.
 
-El valor adjunto de un flag corto es todo lo que va después de la letra, `=` incluido: `-t=vue` pasa `=vue` a `--template` y, si se rechaza, el error sugiere `-t vue` o `--template=vue`:
+Si se trata de un argumento posicional que empieza por guion, pásalo después de `--` (consulta [Palabras después de `--`](#words-after---)), como en `seek -- -5`. Los argumentos situados antes de un argumento [`variadic: "afterDoubleDash"`](#only-after---) no leen nada de lo que va después de `--`, así que, en su lugar, pásales los valores que empiecen por guion mediante un flag.
+
+Un flag corto adjunta todo lo que va después de su letra, `=` incluido, de modo que `-t=vue` pasa `=vue` a `--template`:
 
 ```sh
 $ app -t=vue
 Error: Invalid value for --template. Expected one of: vue, react. Write -t vue or --template=vue.
-$ app -D=1
-Error: Flag "-D" does not take a value.
 ```
 
 ### Uno de varios flags [#one-of-several-flags]
@@ -346,14 +285,18 @@ deploying to every org
 
 `type: "exclusive"` declara flags mutuamente excluyentes bajo una misma clave; la línea de uso muestra `(--org-id <string> | --all)`.
 
-- **Valor:** la clave del grupo contiene `{ flag, value }` (o `{ flag }` para un miembro booleano), o `undefined` si se omite y no tiene `required: true`, de modo que un `switch` sobre `flag` acota el tipo de `value`. `run()` tipado, `--input` y MCP usan la misma forma bajo la clave del grupo.
-- **Precedencia:** argv tiene prioridad sobre `env` a nivel de grupo (por eso `--all` prevalece sobre `DEPLOY_ORG_ID`), mientras que dos miembros indicados en el mismo nivel fallan con el código de salida `2` (si el `env` de un miembro booleano contiene una palabra que equivale a falso, se considera no definido, y una palabra booleana no válida produce un error de análisis en lugar de un conflicto). Consulta [`FlagDef`](/es/docs/api/types#flagdef) para ver las restricciones de los miembros y las reglas de espacios de nombres.
+- **Valor:** la clave del grupo contiene `{ flag, value }` (o `{ flag }` para un miembro booleano), o `undefined` si se omite y es opcional, de modo que un `switch` sobre `flag` acota el tipo de `value`. `run()` tipado, `--input` y MCP usan la misma forma.
+- **Precedencia:** argv tiene prioridad sobre `env` para todo el grupo (`--all` prevalece sobre `DEPLOY_ORG_ID`). Dos miembros indicados en el mismo nivel fallan con el código de salida `2`.
+- **Miembros booleanos con env:** una palabra que equivale a falso se considera no definida; una palabra no válida produce un error de análisis en lugar de un conflicto. Consulta [`FlagDef`](/es/docs/api/types#flagdef) para ver las restricciones de los miembros y las reglas de espacios de nombres.
 
-`requires` enumera los flags del mismo registro que un flag necesita cuando se indica (desde argv, `env` o entrada tipada; no cuentan `default`, un booleano `false` ni la lista vacía de un flag repetible, como `--tags ""` con un `delimiter`): en el ejemplo anterior, `--jq` sin `--json` es un error de uso. Si se requiere un grupo exclusivo, basta con cualquiera de sus miembros. Un [flag de extensión exclusivo de la raíz](/es/docs/guide/extensions#owned-flags-and-commands) también puede requerir un flag global declarado previamente en la misma extensión.
+### Requerir otro flag [#require-another-flag]
+
+`requires` indica flags del mismo registro. En el ejemplo anterior, `--jq` sin `--json` es un error de uso. Si se requiere un grupo exclusivo, basta con cualquiera de sus miembros. Consulta [`FlagDef`](/es/docs/api/types#flagdef) para saber cuándo se considera que un flag se ha indicado.
 
 ### Flags ocultos y obsoletos [#hidden-and-deprecated-flags]
 
-`hidden: true` mantiene un flag en funcionamiento, pero lo excluye de la ayuda, las páginas man, el autocompletado, las skills generadas, la búsqueda y los esquemas de entrada de los comandos, es decir, de los mismos lugares que un comando oculto. `deprecated: "Use --memory instead."` en un flag, o en la configuración de un comando, muestra una única advertencia en stderr cuando se usa en la línea de comandos, y la ayuda lo marca:
+- `hidden: true` mantiene un flag en funcionamiento, pero lo excluye de la ayuda, las páginas man, el autocompletado, las skills generadas, la búsqueda y los esquemas de entrada de los comandos.
+- `deprecated: "Use --memory instead."` (en un flag o en la configuración de un comando) lo marca en la ayuda y muestra una única advertencia en stderr cuando se usa en argv:
 
 ```sh
 $ deploy --all --kernel-memory 1g
@@ -361,7 +304,7 @@ Warning: flag "--kernel-memory" is deprecated. Use --memory instead.
 deploying to every org
 ```
 
-Ambas opciones son independientes: activa las dos para que una flag obsoleta deje de aparecer en la lista, como `--kernel-memory` más arriba. Un valor que venga del entorno o de la entrada tipada de `run()` no genera ninguna advertencia.
+Ambas opciones son independientes: activa las dos para que una flag obsoleta deje de aparecer en la lista, como `--kernel-memory` más arriba. Los valores que vengan de `env` o de la entrada tipada de `run()` no generan ninguna advertencia.
 
 ### Reutilización entre comandos [#reuse-across-commands]
 
@@ -378,8 +321,69 @@ inspect as json
 
 `defineFlag()` crea una única definición para varios comandos. Asígnala a una clave en cada comando que deba interpretarla; la clave da nombre a la flag, así que `{ format }` define `--format`.
 
+## Comandos envoltorio [#wrapper-commands]
+
+Un comando que reenvía palabras a otro programa declara un argumento de lista para recogerlas. `variadic` elige qué palabras recoge:
+
+| `variadic`          | Recoge                                                                     | Ejemplos                                                     |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `true`              | Los valores posicionales restantes                                         | `cp <files...>`                                              |
+| `"afterDoubleDash"` | Solo las palabras que siguen a `--`                                        | `npm run <script> -- <args...>`, `kubectl exec <pod> -- ...` |
+| `"passthrough"`     | Todas las palabras a partir del primer posicional, tal como se escribieron | `docker run <image> <command...>`, `pnpm run <script> ...`   |
+
+Elige como máximo una de las dos últimas opciones: o las palabras del otro programa van después de `--`, o empiezan en el primer posicional.
+
+### Solo después de `--` [#only-after---]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-after-double-dash.ts
+</include>
+
+```sh
+$ run build core cli -- --watch
+build in core, cli: --watch
+```
+
+`variadic: "afterDoubleDash"` recoge solo las palabras que van después de `--`. Úsalo cuando las palabras anteriores y posteriores a `--` vayan destinadas a consumidores distintos, como en `run <task> [packages...] -- <args...>`:
+
+- Debe ser el último argumento; justo antes puede ir un argumento `variadic: true`.
+- Los argumentos previos solo toman las palabras anteriores a `--`, así que un argumento variádico situado antes se detiene en `--`.
+- Con `run build`, `args.extra` queda como `undefined`, mientras que `run build --` proporciona `[]`. Usa `args.extra ?? []` para tratar ambos casos de la misma forma al reenviarlos.
+- El valor predeterminado solo se aplica cuando no aparece `--`. Un argumento obligatorio sin valor predeterminado necesita al menos una palabra después de `--`.
+- La ayuda coloca la lista después de `[options]`: `run <task> [packages...] [options] [-- <extra>...]`. El autocompletado del shell solo ofrece sus valores después de `--`.
+
+### Desde el primer argumento posicional [#from-the-first-positional]
+
+<include lang="ts" meta="twoslash">
+  ../../../examples/guide/arguments-passthrough.ts
+</include>
+
+```sh
+$ run --rm alpine ls -la --color
+alpine (--rm): ls -la --color
+$ run alpine sh -c 'echo $HOME' --rm
+alpine: sh -c echo $HOME --rm
+```
+
+`variadic: "passthrough"` reenvía las palabras tal como se escribieron, sin `--`:
+
+- El comando solo lee sus propios flags antes del primer argumento posicional. A partir de ahí, todas las palabras se conservan tal cual, incluidos flags como `--rm`, `--help` y cualquier `--` posterior. Un `--` antes del primer argumento posicional sigue marcando el final de los flags.
+- Debe ser el último argumento. Los argumentos anteriores toman los primeros valores posicionales y este se queda con el resto.
+- La ayuda coloca `[options]` delante de cada argumento: `run [options] <image> [command...]`. El autocompletado del shell deja de sugerir flags después del primer argumento posicional.
+
+Para recurrir a plugins o scripts cuando una palabra no corresponda a ningún subcomando, asigna a la acción raíz un argumento `"passthrough"`; consulta [Comandos desconocidos](/es/docs/guide/commands#unknown-commands).
+
+{/* TODO: eliminar la solución provisional cuando se publique la corrección de https://github.com/oven-sh/bun/issues/13984. */}
+
+<Callout type="warn">
+  Actualmente, Bun descarta el `--` inicial al ejecutar un script
+  ([oven-sh/bun#13984](https://github.com/oven-sh/bun/issues/13984)), por lo que `bun src/cli.ts --
+  --watch` llega como `--watch`. Esto no afecta a Node.js ni a los binarios independientes. Con Bun,
+  escribe `-- --`.
+</Callout>
+
 ## Validación [#validation]
 
 Los tipos integrados cubren los valores habituales, como el flag `number` de arriba. Para parsers personalizados y Standard Schemas, consulta [Valores y validación](/es/docs/guide/values-and-validation).
 
-Un flag `json` con un esquema acepta un valor estructurado. `body: { type: "json", schema: User }` analiza `--body '{"name":"ada"}'` como JSON y valida el resultado con `User`. El JSON Schema del esquema pasa a definir la forma del flag en `--input`, en el comando `schema` y en las herramientas MCP, de modo que un agente envía un objeto. Consulta [qué recibe el esquema](/es/docs/guide/values-and-validation#what-the-schema-receives).
+Para un valor estructurado, combina `type: "json"` con un esquema: `body: { type: "json", schema: User }` analiza `--body '{"name":"ada"}'` como JSON y lo valida con `User`. Su JSON Schema describe el flag en `--input`, en `schema` y en las herramientas MCP, de modo que los agentes pasan un objeto. Consulta [qué recibe el esquema](/es/docs/guide/values-and-validation#what-the-schema-receives).

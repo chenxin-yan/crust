@@ -15,7 +15,7 @@ Deploying...                      # stderr
 {"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` 会添加一个全局的布尔值 `--json` 标志。不使用该标志时，`my-cli deploy` 会在交互式终端中询问要部署的服务。提问必须等到选定渲染器之后才能进行：即使没有使用该标志，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 在 `setup` 期间也为 false。
+`json()` 会添加一个全局的布尔值 `--json` 标志。不使用该标志时，`my-cli deploy` 会在交互式终端中询问要部署的服务。
 
 `json()` 还会在根命令的帮助信息、`--llms`、man 手册页以及生成的 skills 中添加“JSON 输出”章节，这样阅读 CLI 文档的智能体就能知道 `--json` 会输出什么内容。
 
@@ -26,25 +26,42 @@ Deploying...                      # stderr
 - **在 action 之前：** `my-cli deploy --json` 会跳过声明式的提问。缺少必需的参数或标志会导致校验失败，退出码为 2，stderr 输出 JSON 错误，stdout 为空。
 - **在 action 内部：** 如果没有提供答案，诸如 `await input({ message: "Which service?" })` 这样的直接调用会以 `NonInteractiveError` 拒绝。若未被捕获，则以退出码 1 退出，错误码为 `NON_INTERACTIVE`。
 
-使用 `--json` 时，stdout 只输出 JSON：命令的结果，或者流式命令的 NDJSON。这样管道和文件始终能拿到干净的数据。
+对于普通 action，Crust 会将返回值以一行 JSON 的形式写入 stdout；若返回 `undefined`，则不输出任何内容。进度信息、加载动画和诊断信息都会输出到 stderr。[生成器 action](#generator-actions) 使用 NDJSON。退出码保持不变。
 
-- Command Action 的返回值会以一行 JSON 的形式打印到 stdout。返回 `undefined` 的 action 不会打印任何内容。
+失败时，Crust 会向 stderr 写入一行 JSON，取代通常的 `Error:` 行：
 
-- 失败信息会以一行 JSON 的形式写入 stderr，取代 `Error:` 行。[`CrustError`](/zh-Hans/docs/api/errors) 会打印其 `toJSON()` (`{ "code", "message", "details"? }`) ；其他 `Error` 值会打印 `{ "message" }` (为空时回退到 `error.name`) ，如果存在类似标识符的 `code` 也会打印，若错误在 `errorDetails` 键下设置了 `details`，则同样打印 (例如 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#json-output) 的 `ApiResponseError`) ；非 `Error` 值会打印 `{ "message": String(value) }`。普通的 `details` 属性不会被打印，因此其他库错误中的任何字段 (可能包含凭据) 都不会出现在输出中。`errorDetails` 是已注册的 symbol `Symbol.for("crustjs.error.details")`：
+| 抛出的值                                 | JSON 字段                                                                                                  |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [`CrustError`](/zh-Hans/docs/api/errors) | 来自 `toJSON()` 的 `code`、`message` 以及可选的 `details`                                                  |
+| 其他 `Error`                             | `message` (为空时使用错误名称) 、类似标识符的 `code` (如果存在) ，以及来自 `errorDetails` 的可选 `details` |
+| 其他值                                   | `message`，值为 `String(value)`                                                                            |
 
-  ```ts
-  import { errorDetails } from "crustjs";
+其他库的错误上的普通 `details` 属性可能包含机密信息，因此 Crust 会忽略它。若要公开安全的详细信息，请使用 [`errorDetails`](/zh-Hans/docs/api/errors#errordetails)：
 
-  class QuotaError extends Error {
-    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
-  }
-  ```
+```ts
+import { errorDetails } from "crustjs";
 
-- action 和 Context 写入 `stderr` 的内容、加载动画以及进度信息，都会在写入时实时输出到 stderr。
+class QuotaError extends Error {
+  readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+}
+```
 
-- 如果在失败信息已写入之后清理又失败了 (例如某个 Context 在释放时抛出错误，或在取消操作的展开过程中出错) ，每个失败的清理都会向 stderr 额外写入一行 `{"type":"cleanup","error":…}`，其中的错误 JSON 格式与前述相同。即使是 [生成器 action](#generator-actions)，这些内容也会写入 stderr，确保 stdout 只保留唯一一行最终输出。
+如果在报告错误之后或在取消过程中清理失败，每次清理失败都会向 stderr 额外写入一行 `{"type":"cleanup","error":…}`。
 
-- 退出码保持不变。
+### 可以返回什么？ [#what-can-i-return]
+
+请返回 JSON 数据：有限数字、字符串、布尔值、`null`，以及由这些值组成的普通对象和数组。日期和其他类实例需先转换。
+
+| action 结果                                | 使用 `--json` 时                            |
+| ------------------------------------------ | ------------------------------------------- |
+| `{ note: undefined }`                      | `{}` (该属性会被省略)                       |
+| `[undefined]`                              | 退出码 `1`：`[0]: Not JSON data`            |
+| `{ createdAt: new Date(0) }`               | 退出码 `1`：`createdAt: Not a plain object` |
+| `{ createdAt: new Date(0).toISOString() }` | `{"createdAt":"1970-01-01T00:00:00.000Z"}`  |
+
+对于无法经 JSON 无损往返的值，Crust 会予以拒绝，包括稀疏数组、`BigInt`、`-0`、`NaN`、`Infinity`、函数、symbol 和循环引用。错误信息会指出出错的路径及原因。
+
+官方的文本输出命令，例如 [`help`](/zh-Hans/docs/modules/extensions/help)、[`completion`](/zh-Hans/docs/modules/completion) 和 [`mcp config`](/zh-Hans/docs/modules/mcp)，都会返回其文本并使用 `.print()` 进行显示，因此 `--json` 会在 stdout 上输出一个 JSON 字符串。
 
 ### 使用 `stdout()` 打印的文本 [#text-printed-with-stdout]
 
@@ -66,10 +83,6 @@ $ my-cli users --json
 <include lang="ts" meta="title=&#x22;login.ts&#x22;">
   ../../../../examples/modules/extensions/json-output.ts#login
 </include>
-
-结果必须是 JSON 数据：有限数字、字符串、布尔值、`null`，以及由它们组成的普通数组和对象。值为 `undefined` 的对象属性会被省略，这与 `JSON.stringify` 的处理方式一致，因此 `z.string().optional()` 这类可选字段可以是 `undefined`。如果结果无法用 JSON 精确表示，例如 `BigInt`、循环引用、函数、`-0`、数组中的 `undefined` 元素，或 `Date`、`Map` 等类实例，命令会以退出码 1 失败，并报错指出问题所在位置及原因，例如 `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).`。请在返回前先转换这类值，例如使用 `date.toISOString()`。
-
-官方的文本输出命令，例如 [`help`](/zh-Hans/docs/modules/extensions/help)、[`completion`](/zh-Hans/docs/modules/completion) 和 [`mcp config`](/zh-Hans/docs/modules/mcp)，都会返回其文本并使用 `.print()` 进行显示，因此 `--json` 会在 stdout 上输出一个 JSON 字符串。
 
 ## 生成器 action [#generator-actions]
 

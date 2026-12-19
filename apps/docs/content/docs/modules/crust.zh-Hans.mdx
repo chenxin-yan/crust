@@ -6,45 +6,38 @@ title: "Crust CLI"
 
 ## 安装 [#install]
 
+`@crustjs/cli` 需要 `crustjs` 作为对等依赖 (peer dependency) 。请将框架安装为应用依赖，将构建工具安装为开发依赖：
+
 ```npm
-npm install -D @crustjs/cli
+npm install crustjs
+npm install -D @crustjs/cli typescript
 ```
 
-以下是对构建机器的要求，而非对运行你的二进制文件的用户的要求：
+以下要求针对的是构建机器，而非运行你所生成二进制文件的用户：
 
-- `@crustjs/cli` 以单个 Node.js 包的形式发布。`crust` 命令需要 Node.js 24 或更高版本。它不会安装平台二进制文件，也不会内置 Bun。
-- 无论构建哪个目标平台 (包括 Node.js) ，`crust build` 和 [`build()`](#programmatic-api) 库都需要 `PATH` 中有 [Bun](https://bun.com/docs/installation) 1.4 或更高版本，这一点适用于**所有**目标平台。请在本地以及每个 CI 构建任务中安装 Bun。AOT 和裁剪功能需要 Bun 1.5 或更高版本。
-- `crust combine` 和 `crust publish` 不需要 Bun，发布使用的是 npm。
-- [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)要求项目的 devDependencies 中包含 `tsdown` 和 `@tsdown/exe`，且版本须与构建要求的版本完全一致，同时 `PATH` 中需要有 `node`。安装 `@crustjs/cli` 并不会安装它们，其他构建也不会加载它们。
-- `crustjs` 是对等依赖，因此 `BuildReport` 与你的扩展所看到的是同一类型。
-- `typescript` (5.9 或更高版本) 是对等依赖：`crust build` 会使用项目自身的 `tsc --noEmit` 对项目进行类型检查；如果缺少 `typescript`，或项目根目录中没有 `tsconfig.json`，构建就会失败，除非你传入 `--no-typecheck`。
+- **运行时：** `@crustjs/cli` 以单个 Node.js 包的形式发布。`crust` 需要 Node.js 24+，不会安装平台二进制文件，也不会捆绑 Bun。
+- **`PATH` 中的 Bun：** 无论构建哪个目标平台 (包括 Node.js) ，`crust build` 和 [`build()`](#programmatic-api) 都要求 `PATH` 中有 [Bun](https://bun.com/docs/installation) 1.4+ (本地和每个 CI 构建任务均需满足) 。AOT 和裁剪需要 Bun 1.5+。
+- **合并与发布：** `crust combine` 和 `crust publish` 不需要 Bun。发布时使用 `PATH` 中的 `npm`。
+- **[Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)：** 请确保 `PATH` 中有 Node.js 26+，并按 `crust build` 要求的确切版本将 `tsdown` 和 `@tsdown/exe` 安装为开发依赖。CLI 不会自动安装它们。如果升级 CLI 后提示版本不匹配，请同时更新这两个包。
+- **TypeScript：** `crust build` 会通过 `tsc --noEmit` 调用项目自身的 TypeScript (5.9+) 。如果缺少 `typescript` 或根目录下没有 `tsconfig.json`，构建将会失败，除非传入 `--no-typecheck`。
+
+## 快速示例 [#quick-example]
+
+在[已配置好的项目](/zh-Hans/docs/guide/build-and-distribution#set-up-packagejson)中，为当前机器构建一个独立的二进制文件：
+
+```sh
+npx crust build --artifact binary --target host
+```
+
+构建过程会将 npm 启动器暂存到 `.crust/root/bin/`，并将可执行文件暂存到[平台包](#platform-packages-and-the-npm-launcher)中。例如，在 Bun 上为 `my-cli` 执行 Linux x64 (glibc) 构建，会生成 `.crust/linux-x64/bin/my-cli-bun-linux-x64`。
 
 ## 命令 [#commands]
 
-```sh
-crust build --artifact binary --target bun-linux-x64
-# crust build  my-cli 1.0.0 · bun binary (default runtime) · 1 target
-#
-# ✓ Type check   typescript 7.0.2 (tsc --noEmit)                          134 ms
-# ✓ Compiler     bun 1.4.2 (/usr/local/bin/bun) · bytecode                  8 ms
-# ✓ Snapshot     my-cli                                                    65 ms
-# ✓ Compile      linux-x64  .crust/linux-x64/bin/my-cli-bun-linux-x64  111.2 MB  300 ms
-#
-# Commands · my-cli
-# ┌ build       src/commands/build.ts
-# └ completion  crust:completion
-#
-# Generated · my-cli
-# ┌ crust:completion  4 files
-# └ crust:man         3 files
-#
-# ✓ Staged 2 packages in .crust/ (root, linux-x64) · 0.7 s
-```
-
 - [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会对你的 CLI 进行类型检查和校验，并将运行时包或独立二进制文件连同 npm 打包元数据一起暂存到 `.crust/` 中。
+- [`crust combine`](#crust-combine-stages) 会将来自不同运行器的二进制构建合并为一份暂存内容，但不会发布。
 - [`crust publish`](/zh-Hans/docs/guide/build-and-distribution#publish-with-crust-publish) 会发布已暂存的 npm 包。Release 下载、Homebrew 以及其他[自定义渠道](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)则直接使用构建好的二进制文件。
 - `crust completion <shell>` 会输出 [Tab 补全脚本](/zh-Hans/docs/modules/completion#quick-shell-setup)，`crust skills install` 则会链接一个 [skill](/zh-Hans/docs/modules/skills)，让编程智能体学会使用这些命令。该包还附带 man 手册页。
-- 任何命令加上 `--json` 后，都会以[单行 JSON](/zh-Hans/docs/modules/extensions/json#behavior) 的形式将结果输出到 stdout，并将进度信息输出到 stderr。`crust build --json` 会输出 `{ "stageDir", "artifacts", "reports" }` (使用 `--no-validate` 时省略 `reports`) ，即 [`build()`](#programmatic-api) 解析后得到的值。
+- `--json` 会将进度信息输出到 stderr。有返回结果的命令会以[单行 JSON](/zh-Hans/docs/modules/extensions/json#behavior) 的形式将结果输出到 stdout。`crust build --json` 会输出 `{ "stageDir", "artifacts", "reports" }` (使用 `--no-validate` 时省略 `reports`) ，即 [`build()`](#programmatic-api) 解析后得到的值。
 
 ### `crust build` 选项 [#crust-build-options]
 
@@ -66,9 +59,16 @@ crust build --artifact binary --target bun-linux-x64
 
 ### `crust combine <stages...>` [#crust-combine-stages]
 
-将同一 Bun 或 Node.js 二进制发布版本的多个暂存内容合并到 `.crust/` 中，无需重新编译。该命令使用发布版本的目标平台，而非构建各暂存内容时所用的编译器选项。运行时包不支持合并。请传入包含 `manifest.json` 的目录，路径可以相对于工作目录，也可以是绝对路径。请在项目检出目录中运行此命令，并确保原始的 bin 条目和 `crust.targets` 保持不变。输入目录须与目标目录相互独立。
+将来自不同运行器的二进制暂存内容合并到 `.crust/` 中，无需重新编译 (运行时包无法合并) 。请传入包含 `manifest.json` 的暂存内容目录 (可以是相对于工作目录的路径或绝对路径) ，并在项目检出目录中运行，保持原有的 `bin` 条目和 `crust.targets` 不变，同时确保输入目录与 `.crust/` 相互独立。
 
-请仅使用来自同一修订版本的可信暂存内容。每个已配置的目标平台必须恰好出现一次。运行时及内嵌版本、命令、构建报告、共享的根文件、扩展构建产物以及包元数据必须保持一致。每个平台包必须与根包的 `publishConfig` 相匹配，并在其二进制文件旁包含相同的资源目录。包含符号链接的暂存内容会被拒绝。Crust 会保留每个平台包，按目标平台顺序重新生成启动器和可选依赖，并且仅在校验通过后才替换之前的暂存内容。该命令不会执行发布。请参阅[多运行器构建](/zh-Hans/docs/guide/build-and-distribution#combine-binary-builds)。
+**仅使用来自同一修订版本的可信暂存内容。** `crust combine` 只检查一致性，不检查可执行文件的来源或内容。在替换 `.crust/` 之前，它会验证：
+
+- `crust.targets` 中的每个目标平台在所有输入暂存内容中恰好出现一次。
+- 各暂存内容的运行时、`embeddedRuntimeVersion`、命令、构建报告、共享根文件、扩展构建产物以及包元数据均保持一致。
+- 每个平台包都与根目录的 `publishConfig` 相匹配，且其二进制文件旁包含相同的资源目录。
+- 所有暂存内容均不包含符号链接。
+
+Crust 会保留每个平台包，按目标平台顺序重新生成启动器和 `optionalDependencies`，仅在校验通过后才替换原有的 `.crust/`，且不会执行发布。参见[多运行器构建](/zh-Hans/docs/guide/build-and-distribution#combine-binary-builds)。
 
 ### `crust publish` 选项 [#crust-publish-options]
 
@@ -78,19 +78,19 @@ crust publish --dry-run
 #   → linux-x64: npm publish
 ```
 
-| 选项         | 类型    | 默认值  | 说明                                 |
-| ------------ | ------- | ------- | ------------------------------------ |
-| `--tag`      | string  | 无      | 覆盖传给 npm publish 的 npm dist-tag |
-| `--dry-run`  | boolean | `false` | 打印发布顺序和命令，但不实际发布     |
-| `--registry` | string  | 无      | 覆盖传给 npm publish 的 registry     |
+| 选项         | 类型   | 默认值  | 说明                                 |
+| ------------ | ------ | ------- | ------------------------------------ |
+| `--tag`      | 字符串 | 无      | 覆盖传给 npm publish 的 npm dist-tag |
+| `--dry-run`  | 布尔值 | `false` | 打印发布顺序和命令，但不实际发布     |
+| `--registry` | 字符串 | 无      | 覆盖传给 npm publish 的 registry     |
 
-`crust publish` 会读取 `.crust/manifest.json`，并验证该文件存在且与 `package.json` 一致 (包括 `name`、`version`、已设置的 `crust.artifact`，以及二进制文件在 `crust.targets` 中的完整目标集合) ；如果暂存内容缺失、过期或不完整，命令将失败。二进制文件必须设置 `crust.targets`。发布时使用 `PATH` 中的 `npm`，它支持在 CI 中进行[可信发布](https://docs.npmjs.com/trusted-publishers)。
+`crust publish` 使用 `PATH` 中的 `npm` 发布暂存的包 (包括在 CI 中进行[可信发布](https://docs.npmjs.com/trusted-publishers)) ：
 
-- 对于每个暂存的包，它会用 `npm view` 检查 `name@version`，仅在该版本不存在时才运行 `npm publish`。已存在的版本会被跳过，且不会重新打标签，因此失败后重新运行即可从中断处继续。`--dry-run` 全程离线。
-- 首次上传之前，它会读取一次 npm 自身的 `dry-run` 设置 (`npm config get dry-run`，由 `npm_config_dry_run` 或 `.npmrc` 设置) ；对于每个将要上传且有自己 `.npmrc` 的暂存包目录，还会在该目录中再读取一次，因为 npm 会在那里运行。只要其中任何一处开启了该设置，`npm publish` 就会什么都不上传却依然报告成功，因此 `crust publish` 会直接停止，不进行发布；请取消该设置，或改用 `crust publish --dry-run` 预览。
-- 在发布任何内容之前，它会验证清单、包名是否唯一、每个包目录是否都解析到暂存根目录内，以及每个命令的启动器或 bundle、运行时包启动器运行所需的文件 (其代码缓存或字节码构建产物) 和每个平台二进制文件是否都是位于其包内的普通文件。
-- 当 stdin 是 TTY 时，npm 会保留终端控制权，以便完成浏览器或 OTP 认证，其输出会写入 stderr：stdout 只包含 `crust publish` 自身的输出行，使用 `--json` 时则不输出任何内容。
-- npm 会从每个暂存的 `package.json` (复制自你的项目) 中读取 `publishConfig.access`。带作用域的公开包需要设置 `"publishConfig": { "access": "public" }`。有关凭据，请参阅[从 CI 发布](/zh-Hans/docs/guide/build-and-distribution#publishing-from-ci)。
+- **暂存内容验证：** 检查 `.crust/manifest.json` 是否存在且与 `package.json` 一致 (包括 `name`、`version`、已设置的 `crust.artifact`，以及二进制文件的完整 `crust.targets`；二进制文件必须设置 `crust.targets`) 。如果暂存内容缺失、过期或不完整，命令会在上传前失败。
+- **上传前安全检查：** 拒绝无效或重复的包、缺失的文件、位于其包外的路径，以及开启了 npm 自身 `dry-run` 设置的情况 (请取消该设置，或改用 `crust publish --dry-run` 预览) 。
+- **可恢复的发布：** 用 `npm view` 检查 `name@version`，仅在该版本不存在时才运行 `npm publish`。已发布的版本会被跳过，且不会重新打标签，因此重新运行即可安全地从中断处继续。`--dry-run` 全程离线。
+- **终端与输出：** 当 stdin 是 TTY 时，npm 会保留终端控制权，以便完成浏览器或 OTP 认证，并将输出写入 stderr。stdout 只包含 `crust publish` 自身的输出行，使用 `--json` 时则不输出任何内容。
+- **访问权限与凭据：** npm 会从每个暂存的 `package.json` (复制自你的项目) 中读取 `publishConfig.access`。带作用域的公开包需要设置 `"publishConfig": { "access": "public" }`。有关凭据，请参阅[从 CI 发布](/zh-Hans/docs/guide/build-and-distribution#publishing-from-ci)。
 
 <Callout type="warn">
   版本查询会按照 npm 10.6+ 的优先级规则，将暂存的 `publishConfig` registry 设置同样应用到 `npm
@@ -117,19 +117,24 @@ crust publish --dry-run
 
 1. 校验 `bin`、`crust` 配置块及其选项，报错信息与 CLI 输出的相同。
 2. 使用项目自身的 `tsc --noEmit` 加上 `tscArgs` 对项目进行类型检查，除非 `typecheck` 为 `false`。抛出的错误中包含 `tsc` 的输出。
-3. 选择编译器，并根据 `engines` (二进制文件) 和 tsdown 的要求 (Node.js 二进制文件) 进行检查。Node.js 二进制目标平台会在这一步下载并解压。针对同一目标平台的并发构建最多等待两分钟。如果本地构建在解压时意外终止，下一次构建会在重试前丢弃不完整的二进制文件。如果恢复过程本身被中断，请先停止共享该缓存的所有构建，再删除报错中提到的 `.crust-lock.recover` 文件。请勿删除主锁，以便下一次构建能够完成恢复。
+3. 根据 `engines` (二进制文件) 和 tsdown 的要求 (Node.js 二进制文件) 检查编译器版本。下载并解压缺失的 Node.js 目标平台。
 4. 在临时文件夹中暂存所有包，最后写入 `manifest.json`，并且仅在全部成功后才用它替换 `.crust/`。构建失败时会保留之前的 `.crust/`。
 
 - 除非提供了 `onLog`，否则不输出任何内容；失败时抛出异常；当 `validate` 为 `false` 时省略 `reports`。
 - `BuildReport` 是从 `crustjs` 重新导出的类型。
 
 <Callout type="warn">
-  对同一项目目录的并发构建、合并和发布会被 `.crust/` 旁边的 `.crust.lock` 目录拒绝：`crust publish`
-  从读取暂存内容起一直持有该锁，直到最后一次 npm 调用为止， 因此不会有构建或合并在发布中途替换
-  `.crust/`。`crust publish --dry-run` 不获取锁。如果 被中断，请在确认这些命令均未运行后删除
-  `.crust.lock` (如果 `.crust/` 不存在，请先将 `.crust.lock/previous` 移回 `.crust/`)
-  。该锁不会保护其他读取方，因此请在重新构建前 用完已暂存的构建产物。
+  同一项目中的并发构建、合并和发布会被 `.crust/` 旁边的 `.crust.lock` 拒绝。
+  `crust publish` 从读取暂存内容起一直持有该锁，直到最后一次 npm 调用为止
+  (`--dry-run` 不获取锁) 。该锁不会保护外部读取方，因此请在重新构建前
+  用完已暂存的构建产物。
+
+如果被中断，请等待所有 `crust` 命令结束运行；如果 `.crust/` 不存在，请将 `.crust.lock/previous` 移回
+`.crust/`，然后删除 `.crust.lock`。
+
 </Callout>
+
+如果 Node.js 下载时报告恢复过程被中断，请停止共享该缓存的所有构建。只删除报错中提到的 `.crust-lock.recover` 文件。请勿删除主锁，以便下一次构建能够完成恢复。
 
 ### `@crustjs/cli/metadata` [#crustjsclimetadata]
 
@@ -177,7 +182,11 @@ import {
 | `exports`、`peerDependencies`、`peerDependenciesMeta` | 仅在根包中保留，并遵循下方规则                                                                                                    |
 | `private`、源脚本、`$schema`                          | 省略                                                                                                                              |
 
-¹ 对于二进制构建，平台包会省略所嵌入 runtime 的引擎字段 (Bun 二进制为 `engines.bun`，Node.js 二进制为 `engines.node`) ，因为该字段约束的是编译器而非用户。对于没有 `exports` 的根包，Bun 二进制会省略 `engines.bun`，并为 npm 启动器将 `engines.node` 设为 `>=24`。带有 `exports` 的根包会保留你的 `engines` (若未设置则添加 `engines.node: ">=24"`) 。其他 `engines` 键会照常复制。
+¹ 二进制构建中 `engines` 的复制方式：
+
+- **平台包：** 省略所嵌入运行时的引擎字段 (Bun 二进制为 `engines.bun`，Node.js 二进制为 `engines.node`) ，因为该字段约束的是编译器而非用户。
+- **没有 `exports` 的根包：** Bun 二进制会省略 `engines.bun`，并为 npm 启动器将 `engines.node` 设为 `>=24`。
+- **带有 `exports` 的根包：** 保留你的 `engines`，若未设置则添加 `engines.node: ">=24"`。其他 `engines` 键会原样复制。
 
 `publishConfig.bin` 不会被保留：每个暂存的 `bin` 都是生成的，而 pnpm 在打包时会用这个覆盖值替换它。
 
@@ -185,13 +194,18 @@ import {
 
 如需随 CLI 一起发布库：
 
-- `exports` 目标必须是指向暂存文件的 `./` 路径：`crust.include` 文件、扩展产物或 `./package.json`。支持嵌套条件和 `null`；通配符、回退数组、不存在的文件，以及包含 `.`、`..`、`node_modules` 或空路径段的路径都会被拒绝。
+- `exports` 目标必须是指向暂存文件的 `./` 路径：`crust.include` 文件、扩展构建产物或 `./package.json`。支持嵌套条件和 `null`；通配符、回退数组、不存在的文件，以及包含 `.`、`..`、`node_modules` 或空路径段的路径都会被拒绝。
 - 包含的文件会原样复制，不做转换。CommonJS 源码包需要包含一个嵌套的 `package.json` (例如内容为 `{"type":"commonjs"}` 的 `dist/package.json`) ，或使用显式的 `.cjs`/`.d.cts` 扩展名。
 - `peerDependencies` 必须使用可发布的依赖说明符：`workspace:`、`catalog:`、`file:`、`link:` 和 `portal:` 说明符、本地路径以及本地 tarball 都会被拒绝。`peerDependenciesMeta` 中的条目必须对应已声明的 peer 依赖。
 
 ## 支持的目标平台 [#supported-targets]
 
-目标平台仅适用于二进制文件。如果只想为本机构建，请单独使用 `--target host` (或在 `build()` 中使用 `targets: ["host"]`) ，即使你已列出多个发布目标平台也不例外。`crust.targets` 中只能使用下列规范名称，不能使用 `host`。`--target` 会覆盖 `crust.targets`；如果两者都未指定，则只构建本机的目标平台 (即本机的操作系统、架构和 Linux C 库) 。对二进制文件执行 `crust publish` 时必须设置 `crust.targets`。运行时包不支持 `--target` 和 `crust.targets`，设置任一项都会报错。
+目标平台仅适用于二进制构建：
+
+- **仅限本机：** 单独传入 `--target host` (或在 `build()` 中使用 `targets: ["host"]`) ，即使 `crust.targets` 中列出了多个平台也不例外。
+- **发布列表：** `crust.targets` 中只能使用下列规范名称，不能使用 `host`。对二进制文件执行 `crust publish` 时必须设置 `crust.targets`。
+- **优先级：** `--target` 会覆盖 `crust.targets`。如果两者都未指定，`crust build` 只会暂存本机的目标平台 (即本机的操作系统、架构和 Linux C 库) 。
+- **运行时包：** 不支持 `--target`，且 `"artifact": "package"` 不支持 `crust.targets`。一次性的 `--artifact package` 覆盖配置会忽略已配置的目标平台。
 
 | Bun 目标平台                                 | Node.js 目标平台             | 平台别名                             |
 | -------------------------------------------- | ---------------------------- | ------------------------------------ |
@@ -200,11 +214,11 @@ import {
 | `bun-darwin-x64`, `bun-darwin-arm64`         | `darwin-x64`, `darwin-arm64` | `darwin-x64`, `darwin-arm64`         |
 | `bun-windows-x64`, `bun-windows-arm64`       | `win-x64`, `win-arm64`       | `windows-x64`, `windows-arm64`       |
 
-Node.js 目标平台沿用 Node.js 官方的发布名称。跨平台构建时，会下载对应目标平台、相同版本的 Node.js 官方压缩包；构建要求和 macOS 签名的相关说明，请参阅 [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)。
+每个 Node.js 目标平台 (包括本机) 都会使用与 `PATH` 中 Node.js 版本相同的官方压缩包。下载、构建要求和 macOS 签名的相关说明，请参阅 [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)。
 
 ### 平台包与 npm 启动器 [#platform-packages-and-the-npm-launcher]
 
-每个平台包都会为每个命令提供 `bin/<command>-<target>` (Windows 上为 `.exe`) 及其相邻的产物目录，但自身不声明任何 `bin`。用户只需安装根包；根包中的 Node.js 启动器仅支持已构建的目标，并会依次在根包的 `node_modules`、根包同级目录、暂存的 `.crust/` 目录树以及上级目录的 `node_modules` 中查找匹配的平台包 (不会查找 Node.js 的全局文件夹，如 `~/.node_modules`) 。启动器会运行第一个 `package.json` 与预期名称及根包确切版本均匹配的副本 (因此嵌套的匹配项优先于提升的匹配项，而版本不同的嵌套副本则让位于提升的匹配项) 。在 POSIX 上，启动器通过 `process.execve` 替换自身 (需要 Node.js `>=24`；如需保留继承的信号忽略设置，例如在 `nohup` 下运行，请直接运行平台二进制文件) ；在 Windows 上，启动器会派生该二进制文件的子进程并转发终止信号。参见[选择要发布的产物](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)。
+每个平台包都包含 `bin/<command>-<target>` (Windows 上为 `.exe`) 及其相邻的构建产物。请安装根包：根包中的 Node.js 启动器会查找名称与预期一致且版本完全匹配的平台包，但不会查找 Node 的全局文件夹。在 POSIX 上，如需保留信号忽略设置 (例如在 `nohup` 下运行) ，请直接运行该二进制文件。参见[选择要发布的构建产物](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)。
 
 ### Linux glibc 与 musl [#linux-glibc-and-musl]
 
@@ -225,10 +239,11 @@ Node.js 目标平台沿用 Node.js 官方的发布名称。跨平台构建时，
 
 `bin` 中的每个键都是一个安装后的命令名，每个值则是为该命令编译的 TypeScript 入口文件。每个入口文件都会在根包中生成 `bin/<command>.js`；如果构建的是二进制文件，还会在每个平台包中生成一个 `<command>-<target>` 二进制文件。如果 `bin` 是字符串，则只会生成一个命令，并以去掉作用域的包名命名；如果没有 `bin`，构建会以该名称编译 `src/cli.ts`。
 
-- 入口文件必须是指向项目内已有文件的相对路径。是否位于项目内按词法检查，因此符号链接可以指向其他位置。位于 `.crust/` 中的入口文件 (无论是通过路径、符号链接还是该目录的其他写法引用) ，以及通过 `.crust/` 内的符号链接访问到的入口文件，都会被拒绝，因为构建成功后会替换该目录。两个命令不能共用同一个入口文件 (按真实路径比较) 。
-- 命令名可使用字母、数字、`.`、`_` 和 `-`，且必须以字母或数字开头。命令名之间不能仅有大小写差异。
-- 经过验证的构建要求每个入口文件的根命令以其键命名，例如 `"my-cli-admin": "src/admin.ts"` 对应 `new Crust("my-cli-admin")`。使用 `--no-validate` 可跳过此检查。
-- `npm link` 会直接运行源入口文件，因此需要对应运行时的 shebang (`#!/usr/bin/env bun` 或 `#!/usr/bin/env node`) 。`create-crust` 模板已包含该行。无论该行写的是什么，`crust build` 都以 `crust.runtime` 为准，并在两者指定的运行时不一致时发出警告。如需测试构建后的发行版，请改为链接 `.crust/root`。
+- **入口路径：** 必须是指向项目内已有文件的相对路径 (是否位于项目内按词法检查，因此符号链接可以指向其他位置) 。两个命令不能共用同一个入口文件 (按真实路径比较) 。
+- **不允许 `.crust/` 中的入口：** 位于 `.crust/` 中的入口文件 (无论是通过路径、符号链接还是其他写法引用) ，或通过 `.crust/` 内的符号链接访问到的入口文件，都会被拒绝，因为构建成功后会替换 `.crust/`。
+- **命令名：** 可使用字母、数字、`.`、`_` 和 `-`，且必须以字母或数字开头。命令名之间不能仅有大小写差异。
+- **根命令名：** 经过验证的构建要求每个入口文件的根命令与其键一致，例如 `"my-cli-admin": "src/admin.ts"` 对应 `new Crust("my-cli-admin")`。使用 `--no-validate` 可跳过此检查。
+- **`npm link` shebang：** `npm link` 会直接运行源入口文件，因此需要对应运行时的 shebang (`#!/usr/bin/env bun` 或 `#!/usr/bin/env node`) ，`create-crust` 模板已包含该行。无论如何，`crust build` 都以 `crust.runtime` 为准；如果 shebang 指定的是其他运行时，则会发出警告。如需测试构建后的发行版，请改为链接 `.crust/root`。
 
 ## `package.json` 配置 [#packagejson-configuration]
 
@@ -260,20 +275,24 @@ Node.js 目标平台沿用 Node.js 官方的发布名称。跨平台构建时，
 | `crust.codeCache`  | `true` (默认) 或 `false`。Node 运行时包会通过启动器运行每个 bundle，并使用用户缓存目录中的 V8 代码缓存；若 bundle 无法作为脚本运行，构建会改为发布普通 bundle 并说明原因。参见 [Node.js 包启动](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup)。                                                          |
 | `crust.define`     | [构建时常量](/zh-Hans/docs/guide/build-and-distribution#build-time-constants)：每个键是要替换的表达式 (例如 `process.env.APP_RELEASE`) ，每个值则是在输出和构建准备阶段用来替换它的字符串、数字、布尔值或 `null`。`--define` 可覆盖单个键。                                                                                   |
 
-`crust.include` 规则：
+### `crust.include` [#crustinclude]
 
 - 条目必须是项目内已存在的目录。符号链接会在解引用后复制，且必须解析到项目内部、`.crust` 和 `.crust.lock` 之外，这样链接就无法把上一次构建复制到下一次构建中。
 - 条目不能命名为 `bin`，不能位于 `.crust` 内，也不能复用扩展的构建产物目录名。名称比较时忽略大小写 (`Bin`、`Assets` 与 `assets`) ，因为它们在不区分大小写的文件系统上会互为别名。
 - 条目中若存在 `.gitignore`、`.npmignore` 或 `.npmrc` (不论大小写) ，构建将失败：npm 发布包时会在所有目录中排除这些文件名。请将它们重命名 (如 `_gitignore`) ，并在你的 CLI 复制它们时恢复原名；[`scaffold()`](/zh-Hans/docs/modules/create#copied-files) 会将文件名开头的 `_` 恢复为 `.`。
 
-`crust.external` 的规则会在暂存任何内容之前进行检查：
+### `crust.external` [#crustexternal]
+
+在暂存任何内容之前进行检查：
 
 - 每个条目只能列出一次，且必须是 `dependencies` 中的键。仅出现在 `devDependencies`、`optionalDependencies` 或 `peerDependencies` 中的包会被拒绝，子路径和通配符同样会被拒绝。
 - 其版本范围必须可发布，规则与 [peer 范围](#staged-packagejson-files)相同。
 - `crustjs`、`@crustjs/*` 包及其 npm 别名 (例如 `npm:crustjs@^0.9.0`) 不能设为外部依赖。bundle 中应只保留一份框架副本。
 - 空列表不会产生任何效果。
 
-`crust.define` 的规则会在暂存任何内容之前进行检查，同样适用于 `--define` 和 `define` 构建选项：
+### `crust.define` [#crustdefine]
+
+以下规则会在暂存任何内容之前进行检查，同样适用于 `--define` 和 `define` 构建选项：
 
 - 键是一个标识符，或由点号连接的标识符路径，例如 `process.env.APP_RELEASE`、`import.meta.env.MODE` 或 `__DEV__`。
 - `process.env.PUBLIC_*` 键会被拒绝：如果设置了 `PUBLIC_*` 变量，打包器会优先嵌入该变量而非常量，因此输出可能与构建准备阶段不一致。`process.env.CRUST_INTERNAL_*` 键为保留键，`__CRUST_BUILT__`、`__CRUST_ENTRY__`、`process`、`process.env` 和 `__proto__` 同样是保留键。

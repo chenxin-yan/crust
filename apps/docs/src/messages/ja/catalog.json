@@ -9,6 +9,7 @@
     "openapi": "CLIでバージョンを固定したOpenAPI仕様から、コマンド、型付きクライアント、apiコマンドを生成",
     "skills": "CrustのコマンドからAIコーディングアシスタント用のエージェントスキルを生成・インストール",
     "testing": "出力のキャプチャと対話型ターミナルのシミュレーションに対応するCrust CLI用テストヘルパー",
+    "crust": "Crustアプリをnpmパッケージまたは単体で実行できるバイナリとしてビルド・公開するCLI",
     "style": "ターミナルのスタイル設定、色、ハイパーリンク",
     "format": "ANSIを考慮したターミナルの表示幅計算、余白、折り返し、省略、表",
     "log": "表示環境に応じたテキスト出力とJSON Lines出力に対応する構造化CLI診断",
@@ -19,8 +20,7 @@
     "store": "CLIの設定・データ・状態・キャッシュファイルを型付きJSONで永続化",
     "create": "プロジェクトジェネレーターを構築するためのヘッドレスなひな形生成エンジン",
     "effect": "Crust Command Actions、Contexts、スキーマ、エラー向けのEffect.ts v4アダプター",
-    "mcp": "Crust CLIをstdio経由でMCPツールとして提供",
-    "crust": "Crustアプリをnpmパッケージまたは単体で実行できるバイナリとしてビルド・公開するCLI"
+    "mcp": "Crust CLIをstdio経由でMCPツールとして提供"
   },
   "headings": {
     "API": "API",

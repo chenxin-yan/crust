@@ -18,7 +18,9 @@ $ my-cli deploy
 api → eu, 3 replicas, canary: false
 ```
 
-`prompts()` は、`prompt` の質問が設定されていて値がない引数やフラグについて、アクションの実行前にターミナルで1つずつ質問します。質問の種類は定義によって決まります:
+`prompts()` を使うと、actionの実行前に、不足している引数やフラグを質問できます。オプションはありません。質問を直接行うには、[`@crustjs/prompts`](/ja/docs/modules/prompts) を使ってください。
+
+質問の種類は定義によって決まります:
 
 | 定義                                                    | 質問                                                                                                                                                  |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,8 +29,21 @@ api → eu, 3 replicas, canary: false
 | `multiple: true` または `variadic` を指定した `choices` | 複数選択、[`multiselect()`](/ja/docs/modules/prompts#multiselectoptions-io)                                                                           |
 | その他                                                  | テキスト、[`input()`](/ja/docs/modules/prompts#inputoptions-io)。コマンドラインで入力した場合と同じく、`type` またはカスタムの `parse` で変換されます |
 
-- **質問するタイミング**: [`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が true のときの `execute()` 実行時のみ質問します ([`--json`](/ja/docs/modules/extensions/json) 指定時、型付きの `run()`、MCP、またはプロンプトを表示できるターミナルがない場合は質問せず、通常の値不足エラーになります) 。また、すべての Extension の [`preRun`](/ja/docs/guide/extensions#hooks) チェックを通過した後にのみ質問します。argv、環境変数、または別の Extension ([`--input`](/ja/docs/modules/extensions/json-input) や [`.defaults()`](/ja/docs/guide/extensions#supply-stored-values) など) から値が得られた場合、質問はスキップされます。`default` だけが設定された値は、デフォルトが選択された状態で質問されます。boolean フラグでは [`negatable: true`](/ja/docs/guide/arguments-and-flags#aliases-and-negation) を設定すると、`--no-<flag>` で `false` が設定され、質問がスキップされます。
-- **空の回答とバリデーション**: `default: ""` のない必須のテキストプロンプトでは、空の入力はその場で拒否されます (`A value is required`) 。必須のリストプロンプトでも、何も選ばない回答は拒否されます。デフォルトのない任意のテキストプロンプトは未設定のままですが、任意のリストで何も選ばなかった場合は `[]` が設定されます (デフォルトがあっても同様) 。無効なテキストを入力すると、パーサー自身のエラー (またはフィールドの Standard Schema のエラー) がその場で表示され、最初からやり直さずに修正できます。スキーマが受け付けない空の回答もこれに含まれます。選択式やはい/いいえの回答は再質問されず、スキーマが受け付けない場合はその `VALIDATION` エラーでコマンドが失敗します。
+## 動作 [#behavior]
+
+### 質問されるタイミング [#when-it-asks]
+
+`execute()` が質問するのは、すべての [`preRun` チェック](/ja/docs/guide/extensions#hooks)を通過した後で、かつ stderr が端末であり、[`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が true の場合に限られます。stderr がリダイレクトされている場合や、[`--json`](/ja/docs/modules/extensions/json)、型付きの `run()`、MCP を使用している場合は、値が不足しているときの通常のエラーが発生します。
+
+- argv、環境変数、[`--input`](/ja/docs/modules/extensions/json-input)、または[保存されたデフォルト値](/ja/docs/guide/extensions#supply-stored-values)から値が得られた場合、質問はスキップされます。一方、定義自体に指定された `default` は、質問の初期選択値として使われます。
+- 真偽値のフラグでは、[`negatable: true`](/ja/docs/guide/arguments-and-flags#aliases-and-negation) を設定しておくと、`--no-<flag>` でプロンプトを介さずに `false` を指定できます。
+- 位置引数が省略されると、それ以降の位置引数の質問はスキップされます。ただし、`--` の後に受け取るリストは例外です。
+
+### 回答と検証 [#answers-and-validation]
+
+必須のテキスト質問では、デフォルト値が `""` でない限り、空の回答は受け付けられません。デフォルト値のない任意のテキスト質問は未設定のままになります。リストの場合、何も選択しないと、必須の質問では無効となり、任意の質問ではデフォルト値があっても `[]` がバインドされます。
+
+無効なテキストが入力されると、パーサーまたはスキーマのエラーが表示され、ユーザーは入力し直すことができます。一方、選択や yes/no の回答がスキーマ検証に失敗した場合は、コマンドが `VALIDATION` で終了します。
 
 ```text
 ┃ Replicas
@@ -36,5 +51,10 @@ api → eu, 3 replicas, canary: false
   Expected a number for --replicas.
 ```
 
-- **サポートされていない定義と制限事項**: `count` フラグ、`exclusive` グループ (またはそのメンバー) 、`choices` のない繰り返し可能／可変長リストに `prompt` を設定すると、ソースからの実行時と `crust build` の両方で定義チェックに失敗し、`DEFINITION` エラー (`invalid-owned-key`) が発生します。省略された位置引数より後ろの位置引数にはプロンプトが表示されません (`--` の後に受け取るリストには引き続き表示されます) 。入力をマスクするプロンプトキーはないため、シークレットにはアクション内で [`password()`](/ja/docs/modules/prompts#passwordoptions-io) を使うか、`env` または stdin を使ってください。
-- **定義キーの所有権**: `crustjs/extensions/prompts` をインポートすると、プロジェクト全体に `prompt` キーが追加されます。`.extend()` で `prompts()` を使わずにこのキーを使うと、ソースからの実行時と `crust build` の両方で `DEFINITION` エラー (`unowned-key`) が発生します。詳しくは[定義キーを所有する](/ja/docs/guide/extensions#own-a-definition-key)を参照してください。
+## 制限事項 [#limitations]
+
+- シークレットには、action 内で [`password()`](/ja/docs/modules/prompts#passwordoptions-io)、`env`、または stdin を使用してください。`prompt` キーでは回答をマスクできません。
+- `count` フラグ、`exclusive` グループとそのメンバー、および `choices` が指定されていない繰り返し可能なリストや可変長リストでは、`prompt` を使用できません (`invalid-owned-key`) 。
+- `crustjs/extensions/prompts` をインポートすると、プロジェクト全体の TypeScript 定義にこのキーが追加されます。ただし、このキーを使用する各アプリでは、`.extend()` で `prompts()` を登録する必要もあります (`unowned-key`) 。
+
+無効なキーや所有されていないキーがあると、ソースからの実行時と `crust build` の実行時に `DEFINITION` エラーが発生します。詳しくは[定義キーを所有する](/ja/docs/guide/extensions#own-a-definition-key)を参照してください。

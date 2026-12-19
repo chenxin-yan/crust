@@ -1,8 +1,8 @@
 ---
-title: "Store"
+title: "Almacén"
 ---
 
-`@crustjs/store` crea stores JSON tipados a partir de definiciones de campos. Es independiente: no inyecta valores en ningún Crust Context.
+`@crustjs/store` lee y escribe archivos JSON tipados. Para configuraciones compartidas con los flags de la CLI, usa [`crustjs/config`](/es/docs/modules/config). Para inicios de sesión con OAuth, usa [`@crustjs/auth`](/es/docs/modules/auth).
 
 ## Instalación [#install]
 
@@ -14,9 +14,9 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#store</include>
 
-Los tipos de campo, los valores predeterminados y `required` determinan el tipo del estado. `createStore()` resuelve `<dirPath>/<name>.json` una sola vez; `dirPath` debe ser una ruta absoluta (con letra de unidad o recurso compartido UNC en Windows), y `name` no puede contener separadores de ruta ni terminar en `.json`. Usa un store por archivo (por ejemplo, `config` y `auth`). Las definiciones de campo se fijan en el momento de la creación.
+Los tipos de campo, los valores predeterminados y `required` determinan el tipo del estado. `createStore()` resuelve `<dirPath>/<name>.json` una sola vez; `dirPath` debe ser una ruta absoluta (con letra de unidad o recurso compartido UNC en Windows), y `name` no puede contener separadores de ruta ni terminar en `.json`.
 
-Un store como este reemplaza el archivo completo en cada `write()`. Para modificar partes de un archivo compartido por varios procesos, pasa un [bloqueo](#locks): así el store también tendrá `update()` y `patch()`.
+Un almacén como este reemplaza el archivo completo en cada `write()`. Para modificar partes de un archivo compartido por varios procesos, pasa un [bloqueo](#locks): así el almacén también tendrá `update()` y `patch()`.
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="StoreOptions" />
 
@@ -36,8 +36,9 @@ Un store como este reemplaza el archivo completo en cada `write()`. Para modific
 - `read()` y las mutaciones convierten las cadenas numéricas y las cadenas booleanas `"true"`, `"1"`, `"false"` y `"0"`; cualquier otro texto no supera la validación. Los valores falsy persistidos se conservan.
 - Las mutaciones escriben JSON con sangría de tabulaciones y terminado en un salto de línea (o la salida personalizada de [`format`](#formats)). Al leer, se ignora el BOM UTF-8 inicial, si lo hay.
 - El JSON mal formado y las raíces que no son objetos se rechazan con `PARSE` (nunca se recurre a los valores predeterminados); `write()` reemplaza un archivo así.
-- Los archivos del store deben ser archivos regulares (o enlaces simbólicos a archivos regulares, salvo que se use un [bloqueo estricto](#strict-lock)) de menos de 16 MiB: la lectura de un archivo no regular o de más de 16 MiB se rechaza con `PATH` (sin leer más allá del límite). Una mutación cuya salida serializada supere los 16 MiB se rechaza con `VALIDATION` (un problema con `path: ""`) y deja el archivo intacto.
-- Las escrituras son atómicas (archivo temporal, vaciado, renombrado); en Unix se vacía el directorio padre tras el renombrado o `reset()` (`IO` si falla), y en Windows se reintentan durante hasta 2 segundos las lecturas y los renombrados bloqueados. En Unix, las escrituras conservan el propietario y el modo existentes (a menos que `access` establezca bits de modo).
+- Los archivos del almacén deben ser archivos regulares (o enlaces simbólicos a archivos regulares, salvo que se use un [bloqueo estricto](#strict-lock)) de menos de 16 MiB. La lectura de un archivo no regular o de más de 16 MiB se rechaza con `PATH` sin leer más allá del límite.
+- Una mutación cuya salida serializada supere los 16 MiB se rechaza con `VALIDATION` (un problema con `path: ""`) y deja el archivo intacto.
+- Las escrituras reemplazan el archivo de forma atómica. En Unix, conservan el propietario y el modo existentes a menos que `access` establezca bits de modo.
 - `store.filePath` es la ruta absoluta del archivo.
 
 ### Lectura sin lanzar excepciones [#reading-without-throwing]
@@ -75,27 +76,37 @@ Un store sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo
 
 ### Concurrencia [#concurrency]
 
-- En los stores con bloqueo, `write()`, `update()`, `patch()` y `reset()` sobre un mismo archivo se ejecutan de forma secuencial, en el orden de llamada, entre las instancias de store del mismo proceso (`read()` no se pone en cola y siempre ve un archivo completo). No esperes (con `await`) una mutación del mismo archivo dentro de un validador de campo o de un esquema.
-- Cada mutación mantiene un bloqueo junto al archivo (`<file>.lock`). Ambos tipos de bloqueo solo recuperan el bloqueo de un propietario que haya muerto de forma demostrable, nunca el de uno lento. La recuperación se serializa mediante `<file>.lock.recover`. En Linux, esto requiere la misma máquina, el mismo arranque y el mismo espacio de nombres de PID; en macOS y Windows, la misma plataforma y el mismo nombre de host.
+- En los almacenes con bloqueo, `write()`, `update()`, `patch()` y `reset()` sobre un mismo archivo se ejecutan de forma secuencial, en el orden de llamada, entre las instancias de almacén del mismo proceso (`read()` no se pone en cola y siempre ve un archivo completo). No esperes (con `await`) una mutación del mismo archivo dentro de un validador de campo o de un schema.
+- Cada mutación bloquea `<file>.lock`. Ambos tipos de bloqueo solo recuperan un bloqueo si se sabe que su propietario ha muerto, nunca si simplemente es lento.
 - Los procesos en espera fallan con `LOCK` al cabo de 40 segundos (configurable con `strictLock({ timeoutMs })`). Revisa `details.path`, `details.verdict`, `details.owner` y `details.manualStep`. Detén todos los escritores antes de cambiar de protocolo de bloqueo. Un escritor que toma bloqueos según su antigüedad puede robar un bloqueo activo.
-- Los stores sin bloqueo no adquieren ningún bloqueo ni esperan a ninguno, así que asigna el mismo bloqueo a todos los stores que accedan al mismo archivo. El bloqueo se basa en archivos de bloqueo (no en `flock`) y solo se ha probado en sistemas de archivos locales.
+- Los almacenes sin bloqueo no adquieren ningún bloqueo ni esperan a ninguno, así que asigna el mismo bloqueo a todos los almacenes que accedan al mismo archivo. El bloqueo se basa en archivos de bloqueo (no en `flock`) y solo se ha probado en sistemas de archivos locales.
 
 ### Bloqueo estricto [#strict-lock]
 
-`strictLock()` está pensado para archivos privados que nunca deben perder una actualización, como las credenciales. Añade comprobaciones de archivos y directorios al protocolo de bloqueo compartido.
+`strictLock()` está pensado para archivos privados que nunca deben perder una actualización, como las credenciales. Añade comprobaciones de enlaces simbólicos, directorios y archivos al protocolo de bloqueo compartido y rechaza los destinos inseguros con `PATH` (`details.reason`):
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 
-- **Comprobaciones de enlaces simbólicos, directorios y archivos:** si un archivo de store es un enlace simbólico, todas las operaciones fallan con `PATH` (`details.reason: "symlink"`). En Unix, un directorio existente debe pertenecer al usuario actual y no tener permisos de escritura para el grupo ni para otros (`PATH`, `details.reason: "directory"`; los directorios que faltan se crean con `0700`), y un archivo de store existente que se vaya a leer debe pertenecer al usuario actual sin bits de permiso para el grupo ni para otros (`PATH`, `details.reason: "file"`, o `{ status: "invalid", error }` desde `safeRead()`; `reset()` y `write()` con `pruneUnknown: true` omiten la lectura y aun así lo eliminan o reemplazan; ejecuta `chmod 600` para corregir modos más permisivos). En Windows no hay comprobaciones de propietario ni de modo.
-- `strictLock()` implica `access: "private"`: combinarlo con otro `access` lanza `DEFINITION`, al igual que un `timeoutMs` que no sea un número finito `>= 0`. Todos los procesos que abran el archivo deben usar `strictLock()` o [`strictFile()`](#a-file-of-your-own) (`fileLock()`, `lockedFile()` y los stores sin bloqueo no mantienen las garantías estrictas).
+| `details.reason` | Se rechaza cuando                                                                                                                 | Recuperación                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"symlink"`      | El archivo del almacén es un enlace simbólico. Todas las operaciones lo rechazan.                                                 | Verifica el destino y usa un archivo regular.                                                                                                                           |
+| `"directory"`    | Unix: el directorio existente es un enlace simbólico, pertenece a otro usuario o tiene permisos de escritura de grupo o globales. | Usa un directorio real que sea tuyo y elimina los bits de escritura de grupo/otros (por ejemplo, `chmod go-w`). Los directorios que faltan se crean con el modo `0700`. |
+| `"file"`         | Unix: el archivo que se lee pertenece a otro usuario o permite el acceso del grupo o de otros.                                    | Si el archivo es tuyo, restringe el acceso con `chmod 600`.                                                                                                             |
 
-`withLock(path, fn, { signal, timeoutMs })` ejecuta `fn` bajo el mismo bloqueo estricto sobre `<path>.lock` sin crear un store (útil para tareas de varios pasos en una ruta independiente). `path` debe ser absoluta (`PATH`), y `timeoutMs` debe ser un número finito `>= 0` (`DEFINITION`). No es reentrante: no pases la ruta del archivo de un store estricto para luego modificar ese store dentro de `fn`.
+- `safeRead()` informa de estos rechazos como `{ status: "invalid", error }`. Windows omite las comprobaciones de propietario y modo, pero sigue rechazando los enlaces simbólicos al archivo del almacén.
+- `reset()` elimina el archivo y `write()` con `pruneUnknown: true` lo reemplaza. Ninguno lee el contenido anterior, así que ninguno comprueba el propietario ni el modo del archivo antiguo. Ambos siguen rechazando los enlaces simbólicos.
+- `strictLock()` implica `access: "private"`. Combinarlo con otro `access` genera `DEFINITION`, al igual que un `timeoutMs` que no sea un número finito `>= 0`.
+- Todos los procesos que abran el archivo deben usar `strictLock()` o [`strictFile()`](#a-file-of-your-own); `fileLock()`, `lockedFile()` y los almacenes sin bloqueo no mantienen las garantías estrictas.
+
+`withLock(path, fn, { signal, timeoutMs })` ejecuta `fn` bajo el mismo bloqueo estricto sobre `<path>.lock` sin crear un almacén (útil para trabajos de varios pasos sobre una ruta distinta). `path` debe ser absoluta (`PATH`) y `timeoutMs` debe ser un número finito `>= 0` (`DEFINITION`). No es reentrante: no pases la ruta del archivo de un almacén estricto y luego modifiques ese almacén dentro de `fn`.
 
 ### Claves desconocidas [#unknown-keys]
 
-Las claves no declaradas en el archivo se omiten en `read()`. Los stores sin bloqueo escriben solo las claves declaradas (y reemplazan el archivo sin leerlo). En los stores con bloqueo, las claves desconocidas se conservan en disco de forma predeterminada (`pruneUnknown: false`) para que las versiones anteriores de la CLI u otras herramientas relacionadas no eliminen campos; pasa `pruneUnknown: true` para descartarlas en la siguiente mutación (y omitir las claves no declaradas que se pasen a las mutaciones). `reset()` siempre elimina el archivo.
-
-Si al reescribir un valor JSON conservado este cambiara (por ejemplo, `1e400` pasaría a ser `null`), la mutación se rechaza con `VALIDATION` y el archivo queda intacto. Un `format` personalizado gestiona sus propios valores conservados.
+- **`read()`:** omite las claves no declaradas que encuentra en el archivo.
+- **Almacenes sin bloqueo:** escriben solo las claves declaradas y reemplazan el archivo sin leerlo antes.
+- **Almacenes con bloqueo:** conservan de forma predeterminada las claves desconocidas en el disco (`pruneUnknown: false`) para que las versiones anteriores de la CLI o las herramientas hermanas no eliminen campos. Pasa `pruneUnknown: true` para descartarlas en la siguiente mutación (y omitir las claves no declaradas que se pasen a las mutaciones).
+- **`reset()`:** siempre elimina el archivo.
+- **Valores que no admiten un ciclo de ida y vuelta:** si al reescribir un valor JSON conservado este cambiara (por ejemplo, si `1e400` pasara a ser `null`), la mutación se rechaza con `VALIDATION` y el archivo queda intacto. Un `format` personalizado gestiona sus propios valores conservados.
 
 ## Un archivo propio [#a-file-of-your-own]
 
@@ -134,29 +145,38 @@ const store = createStore({
 | `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`; `LOCALAPPDATA` en Windows |
 | `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`; `LOCALAPPDATA` en Windows |
 
-Elige según el uso: configuración del usuario, datos persistentes de la app, estado del entorno de ejecución o caché regenerable. El nombre de la app no puede contener separadores de ruta ni ser `.` o `..`. macOS usa rutas XDG. Los valores de sobrescritura relativos se ignoran y, si el directorio personal correspondiente (`HOME` / `USERPROFILE`) no es absoluto, los helpers lanzan `PATH`. Cada helper acepta un segundo argumento `PlatformEnv` para hacer pruebas deterministas.
+Elige un helper según el uso: configuración del usuario, datos persistentes de la app, estado del entorno de ejecución o caché regenerable.
+
+- **Nombres y plataformas:** El nombre de la app no puede contener separadores de ruta ni ser `.` o `..`. Se admiten Linux, macOS (rutas XDG) y Windows; en otras plataformas se lanza `PATH`.
+- **Sobrescrituras y directorio personal:** Los valores de sobrescritura relativos se ignoran. Si el directorio personal correspondiente (`HOME` o `USERPROFILE`) no es absoluto, el helper lanza `PATH`.
+- **Pruebas:** Cada helper acepta un segundo argumento `PlatformEnv` para hacer pruebas deterministas.
 
 ## Archivos secretos [#secret-files]
 
+Los permisos de archivo no cifran los datos. Para los tokens de OAuth, consulta las [opciones del llavero de Auth](/es/docs/modules/auth#encryption-and-the-os-keyring).
+
 ```ts
+import { createStore, stateDir, strictLock } from "@crustjs/store";
+
 const auth = createStore({
-  dirPath: configDir("my-cli"),
+  dirPath: stateDir("my-cli"),
   name: "auth",
   fields: { token: { type: "string" } },
   lock: strictLock(),
 });
 
 const history = createStore({
-  dirPath: configDir("my-cli"),
+  dirPath: stateDir("my-cli"),
   name: "history",
   fields: { lastQuery: { type: "string" } },
   access: "private",
 });
 ```
 
-En Unix, `access: "private"` escribe el archivo con el modo `0600` y crea los directorios padre que falten con `0700` (los directorios existentes conservan sus permisos; pasa `{ file, directory }` para usar bits personalizados). Con el valor predeterminado de `access`, los archivos nuevos usan la umask y los archivos existentes conservan su modo y su propietario (`strictLock()` siempre escribe como el usuario actual). Para credenciales, usa un [bloqueo estricto](#strict-lock), que implica `access: "private"` y valida los permisos de los directorios y archivos existentes.
-
-Windows usa ACL de directorio heredadas en lugar de bits de modo de Unix, así que allí un bloqueo estricto no comprueba ni el propietario ni los permisos: cifra los secretos sensibles en vez de fiarte solo de los permisos de archivo.
+- **`access: "private"` (Unix):** escribe el archivo con el modo `0600` y crea los directorios principales que falten con `0700` (los directorios existentes conservan sus permisos). Pasa `{ file, directory }` para usar bits de modo personalizados.
+- **`access` predeterminado (Unix):** usa la umask para los archivos nuevos y conserva el modo y el propietario de los archivos existentes (`strictLock()` siempre escribe como el usuario actual).
+- **Credenciales:** usa un [bloqueo estricto](#strict-lock), que implica `access: "private"` y comprueba los permisos de los directorios y archivos existentes.
+- **Windows:** se basa en las ACL heredadas de los directorios en lugar de en los bits de modo de Unix, por lo que allí un bloqueo estricto no comprueba ni el propietario ni los permisos. Cifra los secretos confidenciales en lugar de depender solo de los permisos de archivo.
 
 ## Validación [#validation]
 
@@ -181,6 +201,15 @@ try {
 }
 ```
 
-`CrustStoreError.code` puede ser `PATH`, `PARSE`, `IO`, `VALIDATION`, `DEFINITION` o `LOCK`; `.is(code)` acota el tipo de `details`. `VALIDATION` incluye `details.path` y `details.issues` (una entrada por cada campo no válido, o `path: ""` cuando la salida serializada supera los 16 MiB). Los rechazos por bloqueo estricto devuelven `PATH` con `details.reason` establecido en `"symlink"`, `"directory"` o `"file"`; `LOCK` indica que se agotó el tiempo de espera del bloqueo.
+`CrustStoreError.is(code)` acota el tipo de `error.details` para cada `CrustStoreError.code`:
+
+| Código       | Cuándo se produce                                                                                                                                                     | Campos clave de `details`                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `PATH`       | Ruta no válida o no admitida, archivo no regular, archivo de más de 16 MiB o rechazo por [bloqueo estricto](#strict-lock)                                             | `path`, `reason` opcional (`"symlink"`, `"directory"`, `"file"`) |
+| `PARSE`      | JSON mal formado o raíz que no es un objeto                                                                                                                           | `path`                                                           |
+| `IO`         | Error de lectura, escritura o eliminación en el sistema de archivos                                                                                                   | `path`, `operation`                                              |
+| `VALIDATION` | Valores de campo no válidos, falta un campo `required`, valor conservado que no se puede serializar y deserializar sin pérdidas o salida serializada de más de 16 MiB | `path`, `operation`, `issues` (`path: ""` cuando supera 16 MiB)  |
+| `DEFINITION` | Definición de campo no válida, `default` fuera de `choices`, combinación incompatible de `strictLock()` + `access` o `timeoutMs` no válido                            | `undefined`                                                      |
+| `LOCK`       | No se obtuvo el bloqueo antes del plazo límite                                                                                                                        | `path`, `verdict`, `owner`, `manualStep`                         |
 
 Store no ofrece cifrado, migraciones ni métodos síncronos. Los puntos de entrada del paquete, [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) y [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts), enumeran todas las exportaciones.

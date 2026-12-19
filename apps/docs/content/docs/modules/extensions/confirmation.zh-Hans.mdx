@@ -27,16 +27,18 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 ## 行为 [#behavior]
 
-Context 提供一个布尔类型的 `--yes` flag，简写为 `-y`，含义始终是“跳过询问”。调用了 `.use(confirmation)` 的命令接受该 flag，根命令及其内联的 `.command()` 子命令也同样接受；其他命令则会将其视为未知 flag 并拒绝。当命令调用 `ask(message)` 时：
+该 Context 提供一个布尔值 `--yes` 标志 (简写为 `-y`) ，其含义始终是“跳过询问”。使用了 `.use(confirmation)` 的命令可以接受该标志，根命令及其内联的 `.command()` 子命令也可以；其他命令则会将其视为未知标志并拒绝。
 
-- 如果传入了 `--yes` 或 `-y`，则不经询问直接通过；
-- 如果 [`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 为 true，则在 stderr 上显示内容为 `message` 的是/否提示，默认选“否”。选择“是”即通过；选择“否”则抛出 `Not confirmed: <message> Nothing was changed.` (退出码 1) 。按 Ctrl-C 或 Ctrl-D 会取消该命令 (退出码 130) ；
-- 否则，抛出导出的 `ConfirmationRequiredError` (`code`：`CONFIRMATION_REQUIRED`) ，即 `Confirmation required: <message> Pass --yes to confirm.` (退出码 1) 。这样一来，脚本、智能体或带有伪终端的 CI 任务既不会卡在提示上等待，也不会在未经确认的情况下执行成功。
+当命令调用 `ask(message)` 时：
 
-`--yes` 就是一个普通的 flag：
+- **使用 `--yes` 或 `-y` 时：** 不进行询问，直接 resolve。
+- **在交互式终端上 ([`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments)) ：** 在 stderr 上显示包含 `message` 的是/否交互式提示，默认值为“否”。选择“是”则 resolve；选择“否”则抛出 `Not confirmed: <message> Nothing was changed.` (退出码 `1`) 。按 Ctrl-C 或 Ctrl-D 会取消该命令 (退出码 `130`) 。
+- **其他情况：** 抛出导出项 `ConfirmationRequiredError` (`code`：`CONFIRMATION_REQUIRED`，消息：`Confirmation required: <message> Pass --yes to confirm.`，退出码 `1`) 。这样一来，脚本、智能体以及带有伪终端的 CI 任务既不会卡在交互式提示上，也不会在未经确认的情况下执行成功。
 
-- 在接受该 flag 的命令中，可以通过 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 传入它：`--input '{"yes":true}'`。
-- 只有接受该 flag 的命令，才会在 `--help`、[`schema`](/zh-Hans/docs/modules/extensions/schema) 以及 [MCP](/zh-Hans/docs/modules/mcp) 工具输入中列出它。
+在接受 `--yes` 的命令上，它与普通标志的行为一致：
+
+- 在接受该标志的命令中，可以通过 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 传入它：`--input '{"yes":true}'`。
+- 只有接受该标志的命令才会在 `--help`、[`schema`](/zh-Hans/docs/modules/extensions/schema) 和 [MCP](/zh-Hans/docs/modules/mcp) 工具输入中列出它。
 
 ## 限制 [#limitations]
 

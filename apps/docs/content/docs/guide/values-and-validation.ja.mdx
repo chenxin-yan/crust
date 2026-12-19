@@ -49,10 +49,10 @@ $ deploy
 timeout: 5000ms
 ```
 
-`parse` は生の文字列を受け取り、その戻り値の型がアクションの値の型になります。この例では `parseDuration` が `number` を返し、フラグは必須でもなくデフォルト値もないため、アクションが受け取る値は `number | undefined` になります。
+`parse` は生の文字列を受け取り、その戻り値の型がactionの値の型になります。この例では `parseDuration` が `number` を返し、フラグは必須でもなくデフォルト値もないため、actionが受け取る値は `number | undefined` になります。
 
 - `parse` を指定できるのは `type: "string"` の定義だけです。
-- `parse` は `choices` のチェック後に実行され、`multiple` や `variadic` では値ごとに 1 回ずつ実行されます。宣言された `default` に対しても実行されます。コマンドラインのパースに失敗した場合、[`onError` フック](/ja/docs/api/errors#rendering-in-execute)のために、フラグに渡された値がもう一度変換されることがあります。そのため、一度だけ実行したい副作用を `parse` に任せないでください。
+- `parse` は `choices` のチェック後に実行され、`multiple` や `variadic` では値ごとに 1 回ずつ実行されます。宣言された `default` に対しても実行されます。`parse` は同じ値に対して複数回実行されることがあるため、副作用を持たせないようにしてください。
 - 値を拒否するには例外をスローします。エラーは `Failed to parse --timeout: <message>` として報告されます。
 
 ## スキーマに基づく定義 [#schema-backed-definitions]
@@ -71,7 +71,9 @@ Error: Invalid input:
   - args.port: Too big: expected number to be <=65535
 ```
 
-[Standard Schema](https://standardschema.dev) に対応した任意のライブラリ (Zod、Valibot、ArkType) のスキーマを `schema` キーに指定します。Crust は生の入力をそのままスキーマに渡し、Command Action ではスキーマの出力型を受け取れるようにします。問題はすべて 1 つのメッセージにまとめて報告されます。スキーマが空の `issues` リストで失敗した場合は、該当する引数またはフラグに対して `Validation failed` として報告されます。
+[Standard Schema](https://standardschema.dev) に対応した任意のライブラリ (Zod、Valibot、ArkType) のスキーマを `schema` に指定します。Crust は生の入力を検証し、スキーマの出力型を action に渡します。
+
+問題はすべて 1 つのメッセージにまとめて出力されます。スキーマが空の `issues` リストで失敗した場合は、該当する引数またはフラグに対して `Validation failed` として報告されます。
 
 ### ルールはスキーマ側で定義する [#the-schema-owns-the-rules]
 
@@ -86,7 +88,7 @@ Error: Invalid input:
 | 許可する値           | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`           |
 | 範囲や形式           | `type: "integer"`, `min: 1`, `max: 65535` | `.int().min(1).max(65535)`     |
 
-ドキュメント生成ツール (ヘルプ、man ページ、スキル、`--llms`、MCP) は、値を渡さずにスキーマを試行することで、`enum`、`default`、必須かどうかをスキーマから読み取ります。そのため、スキーマの変換処理に副作用を持たせてはいけません。
+ライブラリが [JSON Schema](/ja/docs/modules/core#json-schema-from-a-standard-schema) で選択肢とデフォルト値を提供している場合、ヘルプなどのツールはそれらを表示します。Crust は `undefined` を検証して、値が必須かどうかを判定します。スキーマの変換処理には副作用を持たせないでください。
 
 `z.coerce.number()` は空の値 (`--port ""`) を `0` として、`0x10` を数値として受け付けますが、`type: "number"` ではどちらも拒否されます。空の値を拒否するには、`z.string().trim().min(1).pipe(z.coerce.number())` と記述してください。
 
@@ -102,39 +104,33 @@ TypeScript は、パーサーが渡す値をスキーマの入力型が受け付
 
 ### コンパイル時 [#at-compile-time]
 
-TypeScript は、非同期の `parse`、スキーマ引数に指定された `type`、およびパーサーが渡す値と入力型が一致しないスキーマをエラーにします。詳しくは [`.args()`](/ja/docs/api/crust#argsdefs) と [`.flags()`](/ja/docs/api/crust#flagsflags) を参照してください。
+TypeScript では `parse` が同期関数である必要があり、action の入力の型は自動的に推論されます。
 
-TypeScript はアクションに渡される値の型も推論します。`type` または `parse` の場合は変換後の型になり、`multiple` または `variadic` を指定した場合はその型の配列になります。`required` または `default` を設定していない場合、`variadic` が `true` または `"passthrough"` でない限り、値は `undefined` になる可能性もあります。スキーマの場合はスキーマの出力型になり、デフォルト値や省略可能かどうかはその型にすでに反映されています。
+- `type` または `parse` の場合、action には変換後の値が渡されます。入力が繰り返される場合は配列になります。省略可能な値は `undefined` になることがあります。デフォルト値と可変長モードについては、[引数](/ja/docs/api/types#argdef)と[フラグ](/ja/docs/api/types#flagdef)を参照してください。
+- `schema` の場合、action にはスキーマの出力が渡されます。
 
 ### 実行時 [#at-runtime]
 
-Crust は、Command Action の実行前に入力の変換と検証を行います。変換に失敗した場合、`parse` が例外をスローした場合、またはスキーマの検証で問題が見つかった場合は、エラーを出力し、終了コード `2` で終了します。このときアクションは実行されません。
+変換や `parse` の失敗では `PARSE`、スキーマの問題では `VALIDATION` になります。どちらの[エラー](/ja/docs/api/errors#codes)でも action は実行されず、終了コード `2` で終了します。
 
 ```sh
 $ wait --seconds soon
 Error: Expected a number for --seconds.
-$ echo $?
-2
+# PARSE, exit 2
 $ serve http
 Error: Invalid input:
   - args.port: Invalid input: expected number, received NaN
-$ echo $?
-2
+# VALIDATION, exit 2
 ```
-
-変換や `parse` の失敗には `PARSE` コード、スキーマの失敗には `VALIDATION` コードが使われます。詳しくは [`CrustError` のコード](/ja/docs/api/errors#codes)を参照してください。
 
 ## コマンドの結果 [#command-results]
 
-コマンドは `.result(schema)` で、アクションが返す値を宣言できます。スキーマには同じ Standard Schema ライブラリを使えます。これはデータを検証するだけで、出力はしません。表示するには、`.action()` の後に [`.print()`](/ja/docs/api/crust#printprinter) を追加してください。通常は `.action()` の前に宣言しますが、後から呼び出してもアクションの戻り値の型はチェックされます：
+actionの戻り値をチェックするには [`.result(schema)`](/ja/docs/api/crust#resultschema) を、表示するには [`.print()`](/ja/docs/api/crust#printprinter) を使います：
 
 <include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
   ../../../examples/guide/types-output.ts
 </include>
 
-- **コンパイル時：** アクションはスキーマの入力型を返す必要があります。この例で `{ id: "1" }` を返すと TypeScript エラーになります。
-- **実行時：** アクションの完了後、Crust が結果を検証します (アクションもサブコマンドもないコマンドの場合、結果は `undefined`) 。スキーマの出力が `run()` の型付きの `result` になるため、デフォルト値や変換も適用されます。`--help` のように Extension が処理する呼び出しには、検証対象の結果はありません。
-- **結果が拒否された場合：** `OUTPUT` コードで失敗します。`execute()` は `1` で終了し、`run()` は失敗した結果を返します。これはユーザーの入力ではなく、コマンド側のバグです。
-- **ツール連携：** スキーマが JSON Schema を生成できる場合、コマンドのスナップショットには出力が JSON Schema として `outputSchema` に含まれます。Zod 4.2 以降と ArkType 2.1.28 以降は対応済みです。Valibot では `@valibot/to-json-schema` の `toStandardJsonSchema()` が、Effect のスキーマでは `@crustjs/effect` の [`standardSchema()`](/ja/docs/modules/effect#schemas) が必要です。
+actionはスキーマの入力型を返します。`run()` は、デフォルト値や変換が適用された検証済みの出力を受け取ります。無効な出力はコマンド側のバグです。この場合、`execute()` は終了コード `1` で終了し、エラーコードは `OUTPUT` になります。
 
 実行時の検証を行わずに、コンパイル時の結果の型付け (必要に応じて JSON Schema の公開も) だけを行いたい場合は、[`declareResult<T>()`](/ja/docs/api/crust#declareresulttjsonschema) を `.result()` に渡してください。`.result()` を指定しない場合、結果は検証もスキーマ記述もされません。詳しくは [`.result()`](/ja/docs/api/crust#resultschema) を参照してください。

@@ -2,7 +2,7 @@
 title: "Progreso"
 ---
 
-`@crustjs/progress` escribe los indicadores de progreso en stderr de forma predeterminada. Admite spinners asociados a tareas, manejadores imperativos, progreso determinado, grupos de indicadores simultáneos, temas, salida inyectada y salida estática en entornos sin TTY.
+`@crustjs/progress` muestra spinners y barras de progreso en stderr. En un stream no interactivo, escribe las líneas finales sin animación.
 
 ## Instalación [#install]
 
@@ -26,15 +26,7 @@ Llama a `spinner({ task })` para obtener un indicador vinculado a una tarea. Lla
 
 ### `spinner(options)` [#spinneroptions]
 
-```ts
-await spinner({ message: "Building", task: async () => build() });
-// success: ✓ Building
-// failure: ✗ Building
-```
-
-- `task` puede devolver un valor o una promesa; `spinner({ task })` siempre se resuelve con su resultado.
-- Si la tarea falla, se imprime `✗ <message>` y, a continuación, la promesa se rechaza con el error de la tarea.
-- Si la salida no es una TTY, solo se imprime la línea final (consulta [Comportamiento no interactivo](#non-interactive-behavior)).
+`spinner({ task })` se resuelve con el resultado de la tarea. Si falla, imprime `✗ <message>` y la promesa se rechaza con el error de la tarea. En un [stream no interactivo](#non-interactive-behavior), solo aparece la línea final.
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
@@ -60,7 +52,7 @@ handle.stop("success", "Deployed"); // ✓ Deployed
 
 ### Cancelación [#cancellation]
 
-Un spinner o indicador de progreso respeta la opción `signal` o, en su defecto, la señal ambiental de `withTerminalIO()`, que dentro de un comando de Crust es la `signal` de la invocación. Si la señal se aborta mientras el indicador está en ejecución, el indicador se detiene con `✗` y su mensaje actual, salvo que un `stop()` en el mismo turno muestre su propia línea final (un `finally` al que llega la cancelación o la `task` fallida de `spinner({ task })`). Un indicador que se inicia después de la cancelación, por ejemplo para mostrar la limpieza, la ignora.
+Pasa `signal` para cancelar un indicador, o deja que use la señal de `withTerminalIO()` o de la invocación de Crust. Si se aborta, un indicador en ejecución se detiene con `✗` y su mensaje actual, salvo que tu código lo detenga antes, por ejemplo, en `finally`. Aun así, puedes iniciar un indicador para el cleanup después de la cancelación.
 
 ### `progress(options)` [#progressoptions]
 
@@ -111,9 +103,9 @@ const handle = spinner({ message: "Working", sigint: false });
 | `sigint`                        | Al recibir `SIGINT` mientras se ejecuta un indicador interactivo                                                                                                                                                                                                           |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `"exit"` (valor predeterminado) | Restaura el cursor y vuelve a emitir `SIGINT` cuando no queda ningún otro listener (código de salida 130). Si otro listener se encarga de `SIGINT`, como hace `execute()` de Crust, deja que sea este quien finalice el proceso y se detiene con `✗` en el siguiente ciclo |
-| `false`                         | No instala ningún handler; llama a `stop()` desde tu propia rutina de limpieza                                                                                                                                                                                             |
+| `false`                         | No instala ningún handler; llama a `stop()` desde tu propia rutina de cleanup                                                                                                                                                                                              |
 
-Dentro de un comando de Crust, el valor predeterminado funciona sin configuración adicional gracias al `signal` de la invocación (consulta [Cancelación](#cancellation)). Como `"exit"` registra un listener real de `SIGINT` en el proceso incluso con un `output` inyectado, en las pruebas es preferible usar `sigint: false`.
+Dentro de un comando de Crust, los indicadores siguen la [señal de cancelación](#cancellation) de la invocación. En pruebas con un TTY, es preferible usar `sigint: false`: `"exit"` registra un listener de `SIGINT` en el proceso incluso con una salida de terminal inyectada.
 
 ### Fotogramas personalizados del spinner [#custom-spinner-frames]
 
@@ -129,19 +121,17 @@ Los nombres predefinidos son `"dots"`, `"line"`, `"arc"` y `"bounce"`. Un array 
 
 Un `ProgressTheme` tiene las ranuras de estilo `spinner`, `message`, `success` y `error`; las sobrescrituras de `theme` por llamada (`PartialProgressTheme`) se aplican sobre los valores predeterminados.
 
+Las ranuras del tema predeterminado deciden el color en función de `output.isTTY` y aplican las reglas de `NO_COLOR` y `FORCE_COLOR` descritas en [control de color de `@crustjs/style`](/es/docs/modules/style#color-control). Las funciones de tema personalizadas se ejecutan tal cual se proporcionan. Los estilos sin tema y el `defaultTheme` exportado comprueban stdout; usa `createStyle({ output })` para vincular tus estilos al stream del spinner.
+
 ## Stream de salida [#output-stream]
 
 <include lang="ts">../../../examples/modules/progress.ts#output</include>
 
-La salida se envía al primero de estos destinos:
-
-1. la opción `output` de cada llamada;
-2. la salida ambiental de `withTerminalIO()`;
-3. el error estándar.
+Pasa `output` para elegir el stream de un solo indicador. Si no, se usa la salida de `withTerminalIO()` y, en su defecto, stderr.
 
 `withTerminalIO(io, fn)` acepta el mismo objeto opcional `{ input, output, signal }` que [`@crustjs/prompts`](/es/docs/modules/prompts#injecting-io) y comparte con él su ámbito ambiental.
 
-El error estándar usa el mismo escritor que el `stderr` predeterminado de Core, así que los spinners se mantienen en orden con las líneas de `stderr()` de una acción. Para capturar la salida en las pruebas, inyecta un `output` o usa `withTerminalIO()` en lugar de parchear `process.stderr.write`.
+En un comando de Crust, los indicadores usan el stderr de la invocación, así que `run()` y `captureExecute()` capturan su salida. Fuera de Crust, haz las pruebas con `output` o `withTerminalIO()` en lugar de parchear `process.stderr.write`.
 
 ## Comportamiento no interactivo [#non-interactive-behavior]
 
@@ -151,5 +141,3 @@ El error estándar usa el mismo escritor que el `stderr` predeterminado de Core,
 ```
 
 Una salida que no es TTY recibe una única línea final, sin animación ni secuencias de control del cursor. `updateMessage()` sigue determinando el mensaje final.
-
-Las ranuras del tema predeterminado deciden el color en función de `output.isTTY` y aplican las reglas de `NO_COLOR` y `FORCE_COLOR` descritas en [control de color de `@crustjs/style`](/es/docs/modules/style#color-control). Las funciones de tema personalizadas se ejecutan tal cual se proporcionan. Los estilos sin tema y el `defaultTheme` exportado comprueban stdout; usa `createStyle({ output })` para vincular tus estilos al stream del spinner.

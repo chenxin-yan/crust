@@ -5,8 +5,6 @@ description: 为每个命令添加帮助信息输出。
 
 ## 用法 [#usage]
 
-使用 `help()` 来提供 `--help` 和 `-h`。如果还想添加 `help [command...]`，请从 `crustjs/extensions` 导入 `helpCommand`，并传入 `help({ command: helpCommand })`。这样，`my-cli help db migrate` 的输出就会与 `my-cli db migrate --help` 相同。
-
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../../examples/modules/extensions/help.ts
 </include>
@@ -44,15 +42,18 @@ Global options:
   -h, --help                   Show help
 ```
 
-两种变体都会添加全局生效的 `--help` 和 `-h` flag：当所选命令没有 Command Action 时，它们会在输入检查通过后显示帮助信息，因此 `my-cli --level bogus` 仍会报用法错误。如果命令组名称后面没有输入任何内容，则会跳过这些检查，所以即使某个必需的 flag 未设置，单独运行 `my-cli` 也会显示帮助信息。`-h` 始终表示帮助，应用无法将其分配给其他 flag。
+`help()` 会占用 `-h`，并为每个命令添加 `--help`。在本示例中，`my-cli help deploy` 和 `my-cli deploy --help` 的输出相同。
 
 ## 选项 [#options]
 
-| 选项               | 类型      | 默认值  | 说明                                                                     |
-| ------------------ | --------- | ------- | ------------------------------------------------------------------------ |
-| `onUnknownCommand` | `boolean` | `false` | 遇到未知命令时，依次打印错误信息、一个空行，以及该词所属命令的帮助信息。 |
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/help.ts"
+  name="HelpOptions"
+/>
 
-启用 `onUnknownCommand` 后，这三部分都会输出到 stderr 并采用相应的样式，退出码仍为 `2`：
+传入 `command: helpCommand` 即可添加 `help [command...]`。与 `--help` 不同，该命令会运行 [`preRun` 钩子](/zh-Hans/docs/guide/extensions#hooks)。它会返回帮助文本，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其捕获为 `result`，而 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将其输出为单个 JSON 字符串。
+
+设置 `onUnknownCommand: true` 后，遇到未知命令错误时，会将父命令的帮助信息输出到 stderr，退出码仍为 `2`：
 
 ```sh
 $ my-cli db migrat
@@ -64,18 +65,39 @@ my-cli db - Manage the database
 
 如果安装了 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)，建议就由它提供。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，则改为输出 JSON 格式的错误。
 
-`help()` 不会将 `help` 命令打包进去：在没有子命令的应用中，它会占用根命令的第一个参数。`help` 后跟未知命令时，会报出常规的 `Unknown command` 错误。该命令还会返回其输出的文本，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将该文本作为执行结果的 `result` 返回，而 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将其输出为单个 JSON 字符串。与 `--help` 不同，`help` 命令会运行 [`preRun` 钩子](/zh-Hans/docs/guide/extensions#hooks)。
-
 ## 行为 [#behavior]
 
-- `--help` 是一个急切 (eager) [处理器](/zh-Hans/docs/guide/extensions#write-your-own)：它优先于所有非急切的 flag 处理器，例如 `deploy --preview --help`。`--help` 与 `--version` 同时出现时，先给出的 flag 生效。
-- 帮助优先于拼写错误的 flag：当命令行解析失败且以 flag 形式给出了 `-h` 或 `--help` 时 (包括在已声明短选项的组合中，例如 `-vh`；但不包括 `--` 之后或作为透传参数的情况) ，会打印所路由命令的帮助而非错误信息，退出码仍为 `2`。`my-cli deploy --memry 1 --help` 会打印 `deploy` 的帮助；未知命令仍会报错。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，则改为打印 JSON 错误。
-- 仅当没有 flag 处理器接管时才会运行无 action 回退，因此在没有 action 的根命令上，`my-cli --version` 仍会打印版本号。
-- 顺序：用法行、命令的 `examples`、命令自身的别名，然后是命令、参数和选项。子命令会连同其别名一起列出，信息取自 `defineCommand()` 元数据，不会运行其配方：即使某个命令的配方抛出异常，它也仍会显示。隐藏命令仍可路由，但不会被列出。
-- 在 [`.group()`](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help) 块中注册的命令和 flag 会按代码顺序列在该组标题下。未分组的命令随后列在“Additional commands”下 (没有分组时为“Commands”) 。命令自身未分组的 flag 最先列在“选项”下，然后是各 flag 分组，最后是“Global options”：即命令本身未声明的 flag，如 Context 的 flag，或 `--help` 这类全局的扩展 flag。仅属于根命令的扩展 flag (如 `--version`) 列在根命令的“选项”下。
-- 需要取值的 flag 会在其写法之后显示 `valueName`，若未设置则显示其类型，例如 `--memory <bytes>` 或 `-p, --port <number>`；布尔型和计数型 flag 不显示。可重复的 flag (`multiple` 或 `type: "count"`) 以 `...` 结尾。可选值、默认值和环境变量显示在描述之后，包括由 [schema](/zh-Hans/docs/guide/values-and-validation) 定义的内容；必填参数在用法行中显示为 `<name>`，必填 flag 以 `[required]` 结尾，其 schema 会拒绝缺失值的 flag 也是如此。
-- 当输出提供了宽度信息时，描述会按该宽度自动换行；如果标签旁剩余不足 16 列，描述会改为显示在标签下方。
-- 帮助输出会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和各章节正文中的样式。
+没有 action 的命令会在输入检查通过后显示帮助信息，除非有标志处理器接管。不带任何参数的命令组会跳过输入检查，因此即使缺少必需的标志，也会显示帮助信息。
+
+### 优先级与解析错误 [#precedence-and-parse-errors]
+
+`--help` 优先于 `--preview` 等非 eager [处理器](/zh-Hans/docs/guide/extensions#write-your-own)。`--help` 与 `--version` 同时出现时，以先出现的标志为准。
+
+以带有数值型 `--port` 标志的命令为例，对比如下：
+
+| 命令                       | 输出                                   | 退出码 | 原因                                   |
+| -------------------------- | -------------------------------------- | ------ | -------------------------------------- |
+| `serve --port nope`        | `Error: Expected a number for --port.` | `2`    | 值无效。                               |
+| `serve --port nope --help` | 帮助                                   | `0`    | 帮助先于值校验运行。                   |
+| `serve --port --help`      | 帮助                                   | `2`    | 处理器运行之前，解析器就已发现缺少值。 |
+
+未知标志与 `--help` 一起使用时，同样会打印帮助并以 `2` 退出。这一规则也适用于已声明短 flag 组合中的 `-h` (例如 `-vh`) ，但不适用于 `--` 之后或透传参数中的情况。未知命令仍会报错。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，若执行失败，将输出 JSON 错误而非帮助。
+
+### 布局与记法 [#layout-and-notation]
+
+| 帮助文本                     | 含义                                      |
+| ---------------------------- | ----------------------------------------- |
+| `<target>` 或 `[target]`     | 必需或可选的位置参数                      |
+| `--memory <bytes>`           | 由 `valueName` 命名的值；未设置时显示类型 |
+| `--port <number> [required]` | 必需的标志                                |
+| `--tag <string>...`          | 可重复的值                                |
+| `-v, --verbose...`           | 计数标志。与布尔值一样，它不接受值。      |
+
+- **章节顺序：**&#x7528;法、示例、别名、命令、参数、选项，最后是自定义章节。隐藏命令仍可路由，但不会显示。
+- **分组：**[`.group()`](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help) 中的命令和标志会按代码顺序显示在各自的分组标题下。未分组的命令随后列在“Additional commands”下 (没有分组时为“Commands”) 。
+- **选项标题：**&#x547D;令自身未分组的标志最先列在“Options”下，其后是标志分组，最后是“Global options” (Context 标志以及 `--help` 等全局扩展标志) 。仅限根命令的扩展标志 (如 `--version`) 列在根命令的“Options”下。
+- **注解：**&#x9009;项、默认值和环境变量显示在描述之后。帮助还会显示来自 [schema](/zh-Hans/docs/guide/values-and-validation) 的选项和默认值。如果 schema 拒绝缺失值，则该输入为必填项。
+- **换行与颜色：**&#x5F53;输出流提供宽度信息时，描述会按该宽度换行；如果标签旁剩余不足 16 列，描述会改为显示在标签下方。帮助会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和章节正文中的样式设置。
 
 ## 分区使用方 [#section-consumer]
 
@@ -97,4 +119,8 @@ const text = await renderHelp(await snapshot(app));
 // => "my-cli - My CLI\n\nUsage:\n  my-cli [options] ..."
 ```
 
-`renderHelp(command, path?, options?)` 会在不运行应用的情况下渲染 Command Snapshot，并解析为帮助文本。`path` 是输出中显示的命令路径，默认值为 `[meta.name]`。`options.output` 是文本写入的流，例如 `process.stderr`：文本是否输出到终端由它的 `isTTY` 决定 (而非 `process.stdout` 的) ，且只有值为 `true` 时才算。描述文本按 `options.columns` 换行；未设置时按流的 `columns` 换行；两者都没有则不换行。[颜色环境变量](/zh-Hans/docs/modules/style#color-control)依然适用。
+`renderHelp(command, path?, options?)` 会在不运行应用的情况下返回 Command Snapshot 的帮助文本。它不会写入任何流。
+
+- `path`：输出中显示的命令路径。默认值为 `[meta.name]`。
+- `options.output`：你打算写入的流，例如 `process.stderr`。终端样式设置由它的 `isTTY` 决定，而非 `process.stdout.isTTY`。[颜色环境变量](/zh-Hans/docs/modules/style#color-control)依然适用。
+- `options.columns`：描述文本的换行宽度。未设置时回退到 `options.output.columns`；两者都未设置则不换行。

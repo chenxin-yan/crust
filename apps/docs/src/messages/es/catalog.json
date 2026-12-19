@@ -9,6 +9,7 @@
     "openapi": "Comandos, un cliente tipado y un comando api a partir de una versión fija de la especificación OpenAPI de una CLI",
     "skills": "Genera e instala skills para asistentes de programación con IA a partir de comandos de Crust",
     "testing": "Utilidades de prueba para CLI de Crust con captura de salida y terminales interactivos simulados",
+    "crust": "CLI para compilar y publicar aplicaciones de Crust como paquetes npm o binarios independientes",
     "style": "Estilos, colores e hipervínculos para el terminal",
     "format": "Cálculo de anchura, relleno, ajuste de líneas, truncamiento y tablas para el terminal, teniendo en cuenta las secuencias ANSI",
     "log": "Diagnósticos estructurados de la CLI con salida en texto adaptable y JSON Lines",
@@ -19,8 +20,7 @@
     "store": "Persistencia tipada en JSON para archivos de configuración, datos, estado y caché de la CLI",
     "create": "Motor de creación de estructuras de proyectos sin interfaz para desarrollar generadores de proyectos",
     "effect": "Adaptador de Effect.ts v4 para Command Actions, contextos, esquemas y errores de Crust",
-    "mcp": "Expón los comandos de una CLI de Crust como herramientas MCP a través de stdio",
-    "crust": "CLI para compilar y publicar aplicaciones de Crust como paquetes npm o binarios independientes"
+    "mcp": "Expón los comandos de una CLI de Crust como herramientas MCP a través de stdio"
   },
   "headings": {
     "API": "API",

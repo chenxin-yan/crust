@@ -7,36 +7,53 @@ description: crustjs がエクスポートしている公開メソッド、型�
 
 ## ランタイム API [#runtime-api]
 
-| エクスポート                                                                                 | 説明                                                                                                                                    |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/ja/docs/api/crust)                                                                | イミュータブルなアプリケーション定義を構築します                                                                                        |
-| [`execute(app, options?)`](/ja/docs/api/crust#executeapp-options)                            | argv を使って CLI を実行し、エラーをレンダリングして、プロセスの終了コードを設定します                                                  |
-| [`snapshot(app)`](/ja/docs/api/crust#snapshotapp)                                            | action を実行せずに、コマンドツリー全体を確認します                                                                                     |
-| [`run(app, path, input?, options?)`](/ja/docs/api/crust#runapp-path-input-options)           | 型付きの入力でコマンドを呼び出し、その結果を取得します                                                                                  |
-| [`at(app, path)`](/ja/docs/api/crust#atapp-path)                                             | コマンドパスをバインドし、`handle.run()` で繰り返し呼び出せるようにします                                                               |
-| [`runCommand(context, path, input?, options?)`](/ja/docs/api/types#command-action-context)   | action から別のコマンドを呼び出します                                                                                                   |
-| [`bindInput(ctx, input)`](/ja/docs/guide/extensions#bind-values)                             | 拡張のフック内で構造化された入力をバインドします                                                                                        |
-| [`bindText(ctx, input, options?)`](/ja/docs/guide/extensions#bind-values)                    | テキストをコマンドライン入力として解析し、バインドします                                                                                |
-| [`bindDefaults(ctx, values)`](/ja/docs/guide/extensions#supply-stored-values)                | `.defaults()` フック内で保存済みの値を渡します                                                                                          |
-| [`defineCommand(name, config?, recipe)`](/ja/docs/api/crust#definecommandname-config-recipe) | `.add()` で使う、名前付きで不活性 (inert) な再利用可能なコマンド定義を作成します                                                        |
-| [`defineContext(name)`](/ja/docs/api/types#contextbuilder)                                   | フルエントな Context 定義を開始します。`.setup()` はそのファクトリを返します                                                            |
-| [`defineExtension(id)`](/ja/docs/api/types#extensionbuilder)                                 | アプリケーション全体に適用される、イミュータブルでフルエントな拡張の定義を開始します                                                    |
-| [`defineExtension<MetaKeys>(id)`](/ja/docs/guide/extensions#required-root-metadata)          | ルートメタデータのキーを必須とする拡張を開始します                                                                                      |
-| [`defineFlag(definition)`](/ja/docs/api/types#defineflag-and-definearg)                      | 再利用可能な flag を 1 つ定義します。リテラルの定義はそのまま保持されます                                                               |
-| [`defineArg(name, definition)`](/ja/docs/api/types#defineflag-and-definearg)                 | 名前付きの位置引数を 1 つ定義します                                                                                                     |
-| [`declareResult<T>(jsonSchema?)`](/ja/docs/api/crust#declareresulttjsonschema)               | ランタイムでの検証を行わずに、コマンドの `.result()` の型 (および任意で JSON Schema) を宣言します                                       |
-| [`CrustError`](/ja/docs/api/errors)                                                          | 安定したエラーコードと型付きの詳細情報を持つ、構造化されたフレームワークエラー                                                          |
-| [`unknownCommand(command, name)`](/ja/docs/api/errors#unknowncommandcommand-name)            | どのサブコマンド名にも該当しない単語に対して Crust が送出する `COMMAND_NOT_FOUND` エラー。action がその単語を受け付けない場合に使います |
-| [`errorDetails`](/ja/docs/api/errors#errordetails)                                           | `Error` が構造化された詳細情報を `json()` などの Renderer に渡すためのキー                                                              |
-| [`artifactPath(path)`](/ja/docs/api/crust#artifactpathpath)                                  | 実行時におけるアーティファクトまたは `crust.include` ディレクトリの絶対パス                                                             |
-| `contextSources`                                                                             | `ContextBag` の構築元となった Context の一覧を保持するシンボルキー。`@crustjs/effect` などの連携で使うアダプターフックです              |
+### コマンドを定義する [#define-commands]
+
+| エクスポート                                                                                 | 用途                                                                                                                          |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [`Crust`](/ja/docs/api/crust)                                                                | 型付きのコマンドツリーを構築する                                                                                              |
+| [`defineCommand(name, config?, recipe)`](/ja/docs/api/crust#definecommandname-config-recipe) | `.add()` で使える再利用可能なコマンドを定義する                                                                               |
+| [`defineArg(name, definition)`](/ja/docs/api/types#defineflag-and-definearg)                 | 名前付きの位置引数を定義する                                                                                                  |
+| [`defineFlag(definition)`](/ja/docs/api/types#defineflag-and-definearg)                      | 型を広げずに再利用可能なフラグを定義する                                                                                      |
+| [`declareResult<T>(jsonSchema?)`](/ja/docs/api/crust#declareresulttjsonschema)               | ランタイム検証を行わずに、結果の型と任意の JSON Schema を宣言する                                                             |
+| [`defineContext(name)`](/ja/docs/api/types#contextbuilder)                                   | Context とそのセットアップ関数を定義する                                                                                      |
+| [`defineExtension(id)`](/ja/docs/api/types#extensionbuilder)                                 | 拡張機能を定義する (必要に応じて[ルートメタデータを必須にする](/ja/docs/guide/extensions#required-root-metadata)こともできる) |
+
+### コマンドの実行と確認 [#run-and-inspect-commands]
+
+| エクスポート                                                                                             | 用途                                                                                   |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`execute(app, options?)`](/ja/docs/api/crust#executeapp-options)                                        | argv を使って CLI を実行し、エラーをレンダリングして、プロセスの終了コードを設定します |
+| [`run(app, path, input?, options?)`](/ja/docs/api/crust#runapp-path-input-options)                       | 型付きの入力でコマンドを呼び出し、その結果を取得します                                 |
+| [`at(app, path)`](/ja/docs/api/crust#atapp-path)                                                         | コマンドパスをバインドし、`handle.run()` で繰り返し呼び出せるようにします              |
+| [`runCommand(context, path, input?, options?)`](/ja/docs/api/types#runcommandcontext-path-input-options) | action から別のコマンドを呼び出します                                                  |
+| [`snapshot(app)`](/ja/docs/api/crust#snapshotapp)                                                        | action を実行せずに、コマンドツリー全体を確認します                                    |
+
+### フック内で入力をバインドする [#bind-input-in-hooks]
+
+| エクスポート                                                            | 用途                                                     |
+| ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| [`bindInput(ctx, input)`](/ja/docs/api/types#extensioncontext)          | 拡張機能のフック内で構造化された入力をバインドします     |
+| [`bindText(ctx, input, options?)`](/ja/docs/api/types#extensioncontext) | テキストをコマンドライン入力として解析し、バインドします |
+| [`bindDefaults(ctx, values)`](/ja/docs/api/types#extensiondefaults)     | `.defaults()` フック内で保存済みの値を渡します           |
+
+### エラーを報告する [#report-errors]
+
+| エクスポート                                                                      | 用途                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`CrustError`](/ja/docs/api/errors)                                               | 安定したエラーコードと型付きの詳細情報を持つフレームワークエラーを報告します |
+| [`unknownCommand(command, name)`](/ja/docs/api/errors#unknowncommandcommand-name) | action が処理できない単語に対して `COMMAND_NOT_FOUND` エラーを作成します     |
+| [`errorDetails`](/ja/docs/api/errors#errordetails)                                | 構造化されたエラーの詳細情報を `json()` などのレンダラーに公開します         |
+
+### ファイルと Context を特定する [#locate-files-and-contexts]
+
+| エクスポート                                                | 用途                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`artifactPath(path)`](/ja/docs/api/crust#artifactpathpath) | 同梱したファイルやディレクトリのパスを実行時に解決します           |
+| `contextSources`                                            | アダプターを作成するときに、`ContextBag` 内の Context を特定します |
 
 ## 型 [#types]
 
-コマンド定義、Command Snapshots、Command Action のコンテキスト、Contexts、拡張、エラー詳細の型については、[型](/ja/docs/api/types)を参照してください。ユーティリティの交差型には [`MergeFlags`](/ja/docs/api/types#mergeflags) と [`MergeContext`](/ja/docs/api/types#contextmap-and-mergecontext) があります。
+定義、推論される入力、action のコンテキスト、スナップショット、実行結果については、[型](/ja/docs/api/types)を参照してください。
 
-<Callout type="warn">
-  ビルド時およびレンダリング時に使うヘルパーは、パッケージのルートではなく `crustjs/tooling`
-  から提供されます。これらはファーストパーティのツールと 足並みをそろえて更新されます。詳しくは
-  [tooling サブパス](/ja/docs/modules/core#tooling-subpath)を参照してください。
-</Callout>
+ビルド用およびレンダリング用のヘルパーについては、[`crustjs/tooling`](/ja/docs/modules/core#tooling-subpath) を参照してください。

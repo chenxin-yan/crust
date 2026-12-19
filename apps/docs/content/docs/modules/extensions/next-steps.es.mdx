@@ -23,21 +23,25 @@ Next steps:
     my-cli login --sso
 ```
 
-`nextSteps(options?)` proporciona un [Context](/es/docs/guide/contexts) llamado `nextSteps`. Un comando lo declara con [`.use(nextSteps)`](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command) y luego, desde su acción, espera `ctx.nextSteps` y llama a su método `.add(definition, input?, description?)`:
+`nextSteps(options?)` proporciona el [Context](/es/docs/guide/contexts) `nextSteps`. Decláralo en un comando con [`.use(nextSteps)`](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command), espera `ctx.nextSteps` dentro de la acción y llama a `.add()`:
 
-- `definition`: la [definición de comando](/es/docs/api/crust#definecommandname-config-recipe) que se quiere sugerir, como `logs`. El paso imprime la ruta en la que la aplicación lo registró, incluidos los comandos anidados.
-- `input`: argumentos y flags con la misma forma en que los recibe [`run()`](/es/docs/api/crust#runapp-path-input-options), tipados a partir de los argumentos y flags de la definición, como `{ args: { env: "prod" }, flags: { force: true } }`. Una definición de tipo `AnyCommandDefinition` no tiene argumentos ni flags de los que obtener el tipo, por lo que no admite entrada.
-- `description`: para qué sirve el paso; se imprime encima de su línea de comandos.
+- `.add(definition, input?, description?)`: sugiere un comando registrado en la app (incluidos los comandos anidados). `input` usa la forma de [`run()`](/es/docs/api/crust#runapp-path-input-options) (`{ args, flags }`), tipada a partir de la definición (`AnyCommandDefinition` no admite entrada). `description` se imprime encima de la línea de comandos.
+- `.add(text, description?)`: sugiere cualquier línea de comandos externa, como `cd my-app` o `pnpm install`, que se imprime tal cual, sin comillas ni comprobaciones.
 
-`.add(text, description?)` sugiere una línea de comandos que no corresponde a ninguno de los comandos de la aplicación, como `cd my-app` o `pnpm install`. Se imprime tal cual, sin comillas ni comprobaciones.
+La app debe llamar a `.extend(nextSteps())` para cualquier comando que use el Context; de lo contrario, TypeScript rechaza `.add()` y, al preparar la app, se lanza un error `DEFINITION` (`missing-extension`).
 
-`options.onError(error)` devuelve pasos de recuperación para una invocación fallida, o `undefined` si no hay ninguno:
+## Opciones [#options]
 
-- Cada paso es un objeto `{ command, input?, description? }` cuyo `command` es una definición, o un objeto `{ command, description? }` cuyo `command` es un paso de texto.
-- Su `input` no se tipa a partir de la definición, pero se comprueba al imprimir el bloque, igual que el de cualquier otro paso.
-- `onError` recibe el valor lanzado tal cual: tendrás que identificarlo tú mismo, por ejemplo con `instanceof`.
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/next-steps.ts"
+  name="NextStepsOptions"
+/>
 
-La app debe llamar a `.extend(nextSteps())` para que un comando pueda usarlo: de lo contrario, TypeScript rechaza el `.add()` y, al preparar la app, se lanza un error `DEFINITION` (`missing-extension`).
+`options.onError(error)` devuelve los pasos de recuperación para una invocación fallida, o `undefined` si no hay ninguno:
+
+- Devuelve `{ command, input?, description? }` para una definición de comando, o `{ command, description? }` para un comando en texto plano.
+- `input` no se tipa estáticamente a partir de la definición, pero se valida al imprimirse el bloque, como cualquier otro paso.
+- `error` es el valor lanzado tal cual; tendrás que comprobarlo tú mismo (por ejemplo, con `instanceof`).
 
 ## Comportamiento [#behavior]
 

@@ -26,7 +26,7 @@ my-cli deploy --no-color # the flag is global
 
 - Los valores anteriores se restauran cuando termina el comando. Los procesos hijos iniciados mientras tanto heredan los nuevos valores.
 - Las variables se establecen antes de que se ejecute cualquier manejador de flag, por lo que `--help --no-color` imprime la ayuda sin color, sea cual sea el orden de `.extend()`.
-- Un fallo que termina la ejecución antes de ese momento, como un comando o flag desconocido, o uno que se produce después de restaurar los valores anteriores, se sigue imprimiendo según el flag indicado en la línea de comandos. Esto incluye la ayuda que [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options) imprime tras un comando desconocido.
+- Los errores usan el modo de color solicitado, incluidos los errores de uso y la ayuda que imprime [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options).
 - Cuando no está presente ninguno de los dos flags, el entorno no cambia y la [detección de color de `@crustjs/style`](/es/docs/modules/style#color-control) se aplica como de costumbre.
 
 <Callout title="Ejecuciones programáticas superpuestas">
