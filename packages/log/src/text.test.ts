@@ -1,5 +1,3 @@
-import { stripVTControlCharacters } from "node:util";
-
 import { stringWidth } from "@crustjs/format";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -45,15 +43,12 @@ it("uses live visible width, reduces padding and wraps without dropping grapheme
 	output.columns = 10;
 	log.info("1234567890", { a: "abcdefghij" });
 	log.warn("OK", { longlongkey: "👩‍💻表é👩‍💻abcdef" });
-	expect(writes.slice(0, 3)).toEqual([
+	expect(writes).toEqual([
 		"• OK  a: 表表表\n",
 		"• OK\n│  a  表表表\n",
 		"• 12345678\n  90\n│ a abcdef\n│   ghij\n",
+		"▲ OK\n│ lon 👩‍💻表\n│ glo é👩‍💻a\n│ ngk bcde\n│ ey  f\n",
 	]);
-	const last = writes.at(-1) ?? "";
-	expect(last.split("\n").every((line) => stringWidth(line) <= 10)).toBe(true);
-	expect(last.match(/👩‍💻/gu)).toHaveLength(2);
-	expect(last).toContain("é");
 });
 
 it.each([1, 5])("stacks keys and values when %i columns cannot hold both", (width) => {
@@ -76,13 +71,11 @@ it("binds color to the writer without letting environment switches choose the la
 	vi.stubEnv("NO_COLOR", "1");
 	const plain = capture(true);
 	plain.log.warn("warn", { x: {} });
-	expect(plain.writes[0]).not.toContain("\u001b[33m");
-	expect(plain.writes.map(stripVTControlCharacters)).toEqual(["▲ warn\n│  x  {}\n"]);
+	expect(plain.writes).toEqual(["▲ warn\n\u001b[2m│\u001b[22m  \u001b[2mx\u001b[22m  {}\n"]);
 	vi.stubEnv("FORCE_COLOR", "1");
 	const pipe = capture(false);
 	pipe.log.warn("warn");
-	expect(pipe.writes[0]).toContain("\u001b[33mwarn");
-	expect(pipe.writes.map(stripVTControlCharacters)).toEqual(["warn   warn\n"]);
+	expect(pipe.writes).toEqual(["\u001b[33mwarn \u001b[39m  warn\n"]);
 });
 
 it("writes one aligned pipe line, escaping controls in messages, keys and nested data", () => {

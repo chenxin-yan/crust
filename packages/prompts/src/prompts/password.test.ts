@@ -1,5 +1,4 @@
 import { Writable } from "node:stream";
-import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -83,7 +82,6 @@ describe("password — secrecy", () => {
 			assertSecretAbsent() {
 				for (const char of SECRET) {
 					expect(transcript).not.toContain(char);
-					expect(stripVTControlCharacters(transcript)).not.toContain(char);
 				}
 			},
 		};
@@ -130,7 +128,6 @@ describe("password — secrecy", () => {
 		expect(prompt.screen()).toContain("too short");
 		prompt.assertSecretAbsent();
 
-		// Resolve the prompt cleanly with a long-enough valid value.
 		for (let i = 0; i < SECRET.length; i++) {
 			prompt.keys("backspace");
 		}

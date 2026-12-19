@@ -14,7 +14,6 @@ describe("select — default value", () => {
 			default: "green",
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -32,7 +31,6 @@ describe("select — default value", () => {
 			default: defaultValue,
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		expect(await prompt.answer).toBe(defaultValue);
@@ -45,7 +43,6 @@ describe("select — default value", () => {
 			default: "yellow",
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -65,7 +62,6 @@ describe("select — navigation", () => {
 			default: defaultValue,
 		});
 
-		await tick();
 		prompt.keys(key, "return");
 
 		expect(await prompt.answer).toBe(expected);
@@ -97,7 +93,6 @@ describe("select — rendering", () => {
 			choices: ["apple", "banana", "cherry"],
 		});
 
-		await tick();
 		prompt.keys("down", "return");
 
 		await prompt.answer;
@@ -109,7 +104,6 @@ describe("select — cancel", () => {
 	it("draws the cancelled state with the message on Ctrl+C", async () => {
 		const prompt = renderPrompt(select, { message: "Pick a fruit", choices: ["apple", "banana"] });
 
-		await tick();
 		prompt.keys("ctrl+c");
 
 		await expect(prompt.answer).rejects.toMatchObject({ name: "AbortError" });
@@ -144,10 +138,10 @@ describe("select — viewport scrolling", () => {
 			maxVisible: 3,
 		});
 
-		await tick();
 		prompt.keys("down", "down", "down");
 		await tick();
 
+		expect(prompt.screen()).not.toContain("item-0");
 		expect(prompt.screen()).toContain("item-3");
 
 		prompt.keys("return");
@@ -163,11 +157,7 @@ describe("select — viewport scrolling", () => {
 		});
 
 		await tick();
-		// With only 3 items and maxVisible=10, no scroll indicators
-		// Count "..." occurrences — should not appear as a scroll indicator line
-		const lines = prompt.screen().split("\n");
-		const scrollLines = lines.filter((l) => l.trim() === "...");
-		expect(scrollLines.length).toBe(0);
+		expect(prompt.screen()).not.toContain("...");
 
 		prompt.keys("return");
 		await prompt.answer;
@@ -183,7 +173,7 @@ describe("select — no message", () => {
 		await tick();
 		expect(prompt.screen()).toContain("Pick an option");
 		expect(prompt.screen()).not.toContain("undefined");
-		expect(prompt.screen()).toContain("a");
+		expect(prompt.screen()).toContain("› a");
 
 		prompt.keys("return");
 		const result = await prompt.answer;

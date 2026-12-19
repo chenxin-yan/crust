@@ -106,14 +106,12 @@ export function handleTextEdit(
 		return { text, cursorPos: text.length };
 	}
 
-	// Printable character — insert at cursor position
 	if (isPrintableCodePoint(key.char) && !key.ctrl && !key.meta) {
 		const before = text.slice(0, cursorPos);
 		const after = text.slice(cursorPos);
 		return { text: before + key.char + after, cursorPos: cursorPos + key.char.length };
 	}
 
-	// Not a text-editing key
 	return null;
 }
 

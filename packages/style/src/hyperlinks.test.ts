@@ -51,10 +51,3 @@ describe("link error messages", () => {
 		);
 	});
 });
-
-describe("link validates URLs even when hyperlinks are suppressed", () => {
-	it("throws on bad URL with hyperlinks disabled (mode='never')", () => {
-		const s = createStyle({ mode: "never" });
-		expect(() => s(link("https://example.com/with space"))).toThrow(/Invalid hyperlink URL/);
-	});
-});

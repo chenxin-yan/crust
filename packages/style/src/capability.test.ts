@@ -82,23 +82,16 @@ describe("resolveColorDepth", () => {
 			],
 			["TERM=xterm-TRUECOLOR (case-insensitive)", "truecolor", { term: "xterm-TRUECOLOR" }],
 		])("TTY + %s → %j", (_label, depth, overrides) => {
-			expect(resolveColorDepth({ output: { isTTY: true }, overrides: { ...overrides } })).toBe(
-				depth,
-			);
+			expect(resolveColorDepth({ output: { isTTY: true }, overrides })).toBe(depth);
 		});
 
 		it("TERM=dumb wins over COLORTERM=truecolor and disables modifiers too", () => {
-			const dumb = { colorTerm: "truecolor", term: "dumb" };
-			expect(resolveColorDepth({ output: { isTTY: true }, overrides: { ...dumb } })).toBe("none");
-			expect(resolveModifierCapability({ output: { isTTY: true }, overrides: { ...dumb } })).toBe(
-				false,
-			);
-			expect(
-				resolveModifierCapability({
-					output: { isTTY: true },
-					overrides: { ...dumb, forceColor: "1" },
-				}),
-			).toBe(true);
+			const overrides = { colorTerm: "truecolor", term: "dumb" };
+			const output = { isTTY: true };
+			expect(resolveColorDepth({ output, overrides })).toBe("none");
+			expect(resolveModifierCapability({ output, overrides })).toBe(false);
+			const forced = { ...overrides, forceColor: "1" };
+			expect(resolveModifierCapability({ output, overrides: forced })).toBe(true);
 		});
 	});
 

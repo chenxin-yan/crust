@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { NonInteractiveError } from "../core/renderer.ts";
 import { createPromptIO, renderPrompt } from "../testing.ts";
 import { confirm } from "./confirm.ts";
-import type { ConfirmOptions } from "./confirm.ts";
 import { nonTTYIO, tick } from "./test-helpers.ts";
 
 describe("confirm — default value", () => {
@@ -13,7 +12,6 @@ describe("confirm — default value", () => {
 			default: false,
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -25,7 +23,6 @@ describe("confirm — toggle", () => {
 	it("left arrow toggles value", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
-		await tick();
 		prompt.keys("left", "return");
 
 		const result = await prompt.answer;
@@ -42,7 +39,6 @@ describe("confirm — custom labels", () => {
 			default: false,
 		});
 
-		await tick();
 		prompt.keys("y", "return");
 
 		await prompt.answer;
@@ -58,7 +54,6 @@ describe("confirm — rendering", () => {
 	it("renders submitted answer on confirm", async () => {
 		const prompt = renderPrompt(confirm, { message: "Continue?" });
 
-		await tick();
 		prompt.keys("n", "return");
 
 		await prompt.answer;
@@ -98,13 +93,9 @@ describe("confirm — no message", () => {
 	});
 });
 
-function nonTTY(options: ConfirmOptions): Promise<boolean> {
-	return confirm(options, nonTTYIO());
-}
-
 describe("confirm — non-TTY", () => {
 	it.each([true, false, undefined])("rejects with default %s", async (value) => {
-		await expect(nonTTY({ default: value })).rejects.toThrow(NonInteractiveError);
+		await expect(confirm({ default: value }, nonTTYIO())).rejects.toThrow(NonInteractiveError);
 	});
 
 	it("preserves an already aborted signal's reason", async () => {
@@ -114,6 +105,6 @@ describe("confirm — non-TTY", () => {
 	});
 
 	it("accepts an explicit no even when yes is preselected", async () => {
-		expect(await nonTTY({ initial: false, default: true })).toBe(false);
+		expect(await confirm({ initial: false, default: true }, nonTTYIO())).toBe(false);
 	});
 });

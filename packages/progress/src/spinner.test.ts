@@ -1,4 +1,4 @@
-import { setTimeout as tick } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as tick } from "node:timers/promises";
 
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -81,9 +81,7 @@ describe("spinner — terminal output", () => {
 			process.removeListener("SIGINT", hostListener);
 		}
 
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 
 		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
 		handle.stop("error", "Cancelled");
@@ -101,9 +99,7 @@ describe("spinner — terminal output", () => {
 		handle.start();
 
 		controller.abort();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 
 		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
 	});
@@ -116,9 +112,7 @@ describe("spinner — terminal output", () => {
 		controller.signal.addEventListener("abort", () => handle.stop("error", "Cancelled"));
 
 		controller.abort();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 
 		expect(writes).toEqual(["✗ Cancelled\n"]);
 	});
@@ -131,16 +125,12 @@ describe("spinner — terminal output", () => {
 		);
 		handle.start();
 		controller.abort();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 		expect(writes).toEqual(["✗ Working\n"]);
 
 		const cleanup = spinner({ message: "Cleaning up", output, signal: controller.signal });
 		cleanup.start();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 		cleanup.stop();
 		expect(writes).toEqual(["✗ Working\n", "✓ Cleaning up\n"]);
 	});
@@ -151,10 +141,9 @@ describe("spinner — terminal output", () => {
 
 		handle.start();
 		handle.stop("success");
-		const finalOutput = [...writes];
 		handle.stop("error");
 
-		expect(writes).toEqual(finalOutput);
+		expect(writes).toEqual(["✓ Working\n"]);
 	});
 
 	it("leaves SIGINT to the application when disabled", () => {
@@ -368,18 +357,6 @@ describe("spinner — default theme color", () => {
 	});
 });
 
-describe("spinner — task result", () => {
-	it("returns the task result on success", async () => {
-		const result = await spinner({
-			output,
-			message: "Loading...",
-			task: async () => 42,
-		});
-
-		expect(result).toBe(42);
-	});
-});
-
 describe("spinner — task error", () => {
 	it("cleans up when the task throws synchronously", async () => {
 		await expect(
@@ -393,8 +370,7 @@ describe("spinner — task error", () => {
 			}),
 		).rejects.toThrow("sync boom");
 
-		expect(writes.join("")).toContain("✗");
-		expect(writes.join("")).toContain("\u001B[?25h");
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Sync boom\n", "\u001B[?25h"]);
 		const outputAfterError = writes.join("");
 		await tick(200);
 		expect(writes.join("")).toBe(outputAfterError);
@@ -416,16 +392,17 @@ describe("spinner — task error", () => {
 });
 
 describe("spinner — animation", () => {
-	it("animates through frames during long-running task", async () => {
-		await spinner({
+	it("animates during a long-running task and returns its result", async () => {
+		const result = await spinner({
 			output,
 			message: "Working...",
 			task: async () => {
 				await tick(200);
-				return "ok";
+				return 42;
 			},
 		});
 
+		expect(result).toBe(42);
 		expect(writes.join("")).toContain("⠋");
 		expect(writes.join("")).toContain("⠙");
 	});
@@ -464,22 +441,15 @@ describe("spinner — message updates", () => {
 	});
 
 	it("ignores updateMessage calls after task completes", async () => {
-		let savedController: { updateMessage: (msg: string) => void } | undefined;
-
-		await spinner({
+		const controller = await spinner({
 			output,
 			message: "Running...",
-			task: async (controller) => {
-				savedController = controller;
-				return "ok";
-			},
+			task: async (handle) => handle,
 		});
 
-		const outputAfterComplete = writes.join("");
-		savedController?.updateMessage("Late update...");
-
-		expect(writes.join("")).toBe(outputAfterComplete);
-		expect(writes.join("")).not.toContain("Late update...");
+		const completed = [...writes];
+		controller.updateMessage("Late update...");
+		expect(writes).toEqual(completed);
 	});
 });
 

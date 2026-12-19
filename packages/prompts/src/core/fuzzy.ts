@@ -29,16 +29,9 @@ export interface FuzzyFilterResult<
 	readonly indices: ReadonlyArray<number>;
 }
 
-/** Bonus for consecutive matched characters */
 const CONSECUTIVE_BONUS = 5;
-
-/** Bonus for matching at the start of the string */
 const START_BONUS = 10;
-
-/** Bonus for matching at a word boundary (after space, hyphen, underscore, etc.) */
 const WORD_BOUNDARY_BONUS = 8;
-
-/** Base score per matched character */
 const MATCH_SCORE = 1;
 
 /**
@@ -74,7 +67,6 @@ function matchScore(
 	if (lowerIdx === prevMatchIdx + 1) {
 		score += CONSECUTIVE_BONUS;
 	}
-	// Start-of-string bonus
 	if (lowerIdx === 0) {
 		score += START_BONUS;
 	}
@@ -192,7 +184,6 @@ export function fuzzyFilter<
 		}
 	}
 
-	// Sort by score descending — higher scores first
 	results.sort((a, b) => b.score - a.score);
 
 	return results;

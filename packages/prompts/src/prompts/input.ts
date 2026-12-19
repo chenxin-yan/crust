@@ -48,8 +48,7 @@ function renderInput(
 
 	const effectivePlaceholder = placeholder ?? defaultValue;
 
-	// Default hint shown after header when value is empty and default exists
-	// (only when placeholder is explicitly set, to avoid redundancy)
+	// Without an explicit placeholder, the value line already shows the default.
 	const defaultHint =
 		defaultValue !== undefined && placeholder !== undefined && state.value === ""
 			? ` ${theme.hint(`(${defaultValue})`)}`

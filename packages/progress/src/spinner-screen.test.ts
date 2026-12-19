@@ -4,8 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { progress } from "./progress.ts";
 import { spinner } from "./spinner.ts";
 import type { TerminalOutput } from "./spinner.ts";
+import { logicalLines } from "./test-helpers.ts";
 
-/** A spinner drawing into an xterm screen, plus that screen's logical lines. */
 function setup(columns: number, reflowCursorLine: boolean, message: string) {
 	const terminal = new Terminal({
 		cols: columns,
@@ -29,21 +29,11 @@ function setup(columns: number, reflowCursorLine: boolean, message: string) {
 		new Promise<void>((resolve) => {
 			terminal.write("", resolve);
 		});
-	const row = (index: number) =>
-		terminal.buffer.active.getLine(index)?.translateToString(true) ?? "";
-	// Join rows the terminal wrapped, so each entry is one logical line.
-	const screen = () => {
-		let text = "";
-		for (let index = 0; index < terminal.buffer.active.length; index++) {
-			text += (terminal.buffer.active.getLine(index)?.isWrapped ? "" : "\n") + row(index);
-		}
-		return text.trim();
-	};
 	const dispose = () => {
 		handle.stop();
 		terminal.dispose();
 	};
-	return { terminal, handle, flush, row, screen, dispose };
+	return { terminal, handle, flush, dispose };
 }
 
 describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCursorLine) => {
@@ -54,7 +44,7 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 		[18, 9],
 	])("from %i to %i columns", (from, to) => {
 		it.each(["redraw", "stop"])("preserves preceding output on %s", async (action) => {
-			const { terminal, handle, flush, row, screen, dispose } = setup(
+			const { terminal, handle, flush, dispose } = setup(
 				from,
 				reflowCursorLine,
 				"abcdefghijklmnop",
@@ -63,7 +53,6 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 				terminal.write("above\r\n");
 				handle.start();
 				await flush();
-				const frame = row(1);
 				terminal.resize(to, 20);
 				if (action === "redraw") {
 					handle.updateMessage("short");
@@ -74,10 +63,12 @@ describe.each([false, true])("spinner resize (reflowCursorLine: %s)", (reflowCur
 
 				// A terminal that reflows the cursor's row wraps a frame wider than the narrower
 				// screen; only the cursor's row is erased, so the frame's head stays behind.
-				const staleHead = reflowCursorLine && to < from ? [frame.slice(0, to)] : [];
-				expect(screen()).toBe(
-					["above", ...staleHead, action === "redraw" ? "- short" : "✓ done"].join("\n"),
-				);
+				const staleHead = reflowCursorLine && to < from ? ["- abcdefghijklmnop".slice(0, to)] : [];
+				expect(logicalLines(terminal)).toEqual([
+					"above",
+					...staleHead,
+					action === "redraw" ? "- short" : "✓ done",
+				]);
 			} finally {
 				dispose();
 			}
@@ -216,7 +207,7 @@ describe.each([false, true])(
 			["a one-row message", "Building", "- Building"],
 			["a message cut to one row", "Downloading every file", "- Downloading ever…"],
 		])("keeps a line logged mid-spin with %s", async (_, message, frame) => {
-			const { terminal, handle, flush, screen, dispose } = setup(20, reflowCursorLine, message);
+			const { terminal, handle, flush, dispose } = setup(20, reflowCursorLine, message);
 			try {
 				handle.start();
 				terminal.write("downloaded\r\n");
@@ -225,7 +216,7 @@ describe.each([false, true])(
 				await flush();
 
 				// The log lands after the frame on the cursor's row; the next frame starts below it.
-				expect(screen()).toBe(`${frame}downloaded\n✓ done`);
+				expect(logicalLines(terminal)).toEqual([`${frame}downloaded`, "✓ done"]);
 			} finally {
 				dispose();
 			}

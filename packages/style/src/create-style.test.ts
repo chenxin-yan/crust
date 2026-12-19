@@ -18,6 +18,7 @@ import {
 const always = createStyle({ mode: "always" });
 const never = createStyle({ mode: "never" });
 const url = "https://crustjs.com";
+const boldRed = "\u001b[31m\u001b[1mx\u001b[22m\u001b[39m";
 const originalStdout = process.stdout.isTTY;
 const originalStderr = process.stderr.isTTY;
 
@@ -108,7 +109,7 @@ describe("createStyle", () => {
 		vi.stubEnv("NO_COLOR", "1");
 		expect(createStyle({ output })(error)("x")).toBe("\u001b[1mx\u001b[22m");
 		vi.stubEnv("NO_COLOR", "");
-		expect(createStyle({ output })(error)("x")).toBe(always(error)("x"));
+		expect(createStyle({ output })(error)("x")).toBe(boldRed);
 		vi.stubEnv("TERM", "dumb");
 		expect(createStyle({ output })(error)("x")).toBe("x");
 		vi.stubEnv("FORCE_COLOR", "1");
@@ -121,8 +122,8 @@ describe("createStyle", () => {
 		const fixed = always(pipe(bold, red));
 		const wrapped = pipe(fixed, (text) => green(text));
 		expect(never(wrapped)("x")).toBe("x");
-		expect(always(wrapped)("x")).toBe("\u001b[31m\u001b[1mx\u001b[22m\u001b[39m");
-		expect(wrapped("x")).toBe(fixed("x"));
+		expect(always(wrapped)("x")).toBe(boldRed);
+		expect(wrapped("x")).toBe(boldRed);
 	});
 
 	it("binds named styles and nested pipes from a second module instance", async () => {
@@ -132,7 +133,7 @@ describe("createStyle", () => {
 		vi.stubEnv("FORCE_COLOR", "3");
 		expect(never(other.red)("x")).toBe("x");
 		vi.stubEnv("FORCE_COLOR", "0");
-		expect(always(other.pipe(other.bold, other.red))("x")).toBe(always(bold, red)("x"));
+		expect(always(other.pipe(other.bold, other.red))("x")).toBe(boldRed);
 	});
 
 	it("snapshots tuple colors against later caller mutation", () => {

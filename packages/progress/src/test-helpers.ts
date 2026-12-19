@@ -1,8 +1,9 @@
+import type { Terminal } from "@xterm/headless";
 import { vi } from "vite-plus/test";
 
 import type { TerminalOutput } from "./spinner.ts";
 
-export interface FakeOutput {
+interface FakeOutput {
 	output: TerminalOutput;
 	writes: Array<string>;
 }
@@ -42,10 +43,12 @@ export function stubWriteSync(write: (fd: number, bytes: Buffer) => void, only?:
 	});
 }
 
-/** The value, or an error that names what was missing. */
-export function defined<T>(value: T | null | undefined, what: string): T {
-	if (value === null || value === undefined) {
-		throw new Error(`Expected ${what}`);
+/** Join soft-wrapped xterm rows before trimming the edges of the screen. */
+export function logicalLines(terminal: Terminal): Array<string> {
+	let text = "";
+	for (let index = 0; index < terminal.buffer.active.length; index++) {
+		const line = terminal.buffer.active.getLine(index);
+		text += (line?.isWrapped ? "" : "\n") + (line?.translateToString(true) ?? "");
 	}
-	return value;
+	return text.trim().split("\n");
 }

@@ -14,7 +14,6 @@ describe("filter — default value", () => {
 			default: "Rust",
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -29,7 +28,6 @@ describe("filter — typing filters the list", () => {
 			choices: ["TypeScript", "JavaScript", "Rust", "Python", "Go"],
 		});
 
-		await tick();
 		prompt.type("py");
 		await tick();
 
@@ -47,7 +45,6 @@ describe("filter — typing filters the list", () => {
 			choices: ["TypeScript", "JavaScript", "Rust"],
 		});
 
-		await tick();
 		prompt.type("zzz");
 		await tick();
 
@@ -66,10 +63,7 @@ describe("filter — navigation", () => {
 			choices: ["alpha", "beta", "gamma"],
 		});
 
-		await tick();
-		prompt.keys("up");
-		await tick();
-		prompt.keys("return");
+		prompt.keys("up", "return");
 
 		const result = await prompt.answer;
 		expect(result).toBe("gamma");
@@ -80,10 +74,9 @@ describe("filter — query editing", () => {
 	it("inserts typed text at the query cursor after moving left", async () => {
 		const prompt = renderPrompt(filter, {
 			message: "Search",
-			choices: ["abc", "xyz"],
+			choices: ["ac", "acb", "abc"],
 		});
 
-		await tick();
 		prompt.keys("a", "c", "left", "b", "return");
 
 		expect(await prompt.answer).toBe("abc");
@@ -111,7 +104,6 @@ describe("filter — rendering", () => {
 			choices: ["apple", "banana", "cherry"],
 		});
 
-		await tick();
 		prompt.keys("down", "return");
 
 		await prompt.answer;
@@ -141,10 +133,10 @@ describe("filter — viewport scrolling", () => {
 			maxVisible: 3,
 		});
 
-		await tick();
 		prompt.keys("down", "down", "down");
 		await tick();
 
+		expect(prompt.screen()).not.toContain("item-0");
 		expect(prompt.screen()).toContain("item-3");
 
 		prompt.keys("return");

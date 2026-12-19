@@ -6,16 +6,18 @@ import { which } from "@crustjs/utils/process";
 import { Terminal } from "@xterm/headless";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../src/test-helpers.ts";
+import { logicalLines } from "../src/test-helpers.ts";
 
 // The spinner animates on stderr while the task logs to stdout, both on one PTY.
 // Tests run on Node, which has no PTY, so a Bun fixture records the bytes and
 // xterm replays them into a screen.
-const bunPath = which("bun");
+const bun = which("bun");
 const fixtures = join(import.meta.dirname, "fixtures");
 
-async function screenAfter(columns: number, message: string): Promise<string> {
-	const bun = defined(bunPath, "bun on PATH");
+async function screenAfter(columns: number, message: string): Promise<Array<string>> {
+	if (bun === null) {
+		throw new Error("Expected bun on PATH");
+	}
 	const run = spawnSync(
 		bun,
 		[
@@ -44,13 +46,7 @@ async function screenAfter(columns: number, message: string): Promise<string> {
 		await new Promise<void>((resolve) => {
 			terminal.write(output, resolve);
 		});
-		// Join rows the terminal wrapped, so each entry is one logical line.
-		let screen = "";
-		for (let index = 0; index < terminal.buffer.active.length; index++) {
-			const line = terminal.buffer.active.getLine(index);
-			screen += (line?.isWrapped ? "" : "\n") + (line?.translateToString(true) ?? "");
-		}
-		return screen.trim();
+		return logicalLines(terminal);
 	} finally {
 		terminal.dispose();
 	}
@@ -63,7 +59,7 @@ describe("spinner in a pseudo-terminal", () => {
 	])("keeps a line the task logs mid-spin with %s", async (_, columns, message) => {
 		const screen = await screenAfter(columns, message);
 
-		expect(screen.split("\n")).toContainEqual(expect.stringMatching(/downloaded$/));
-		expect(screen.split("\n").at(-1)).toBe(`✓ ${message}`);
+		expect(screen).toContainEqual(expect.stringMatching(/downloaded$/));
+		expect(screen.at(-1)).toBe(`✓ ${message}`);
 	});
 });

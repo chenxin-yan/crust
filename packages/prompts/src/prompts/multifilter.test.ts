@@ -53,7 +53,6 @@ describe("multifilter — interactive", () => {
 			choices: ["alpha", "beta", "gamma"],
 		});
 
-		await tick();
 		prompt.keys("down", "space", "up", "space", "return");
 
 		const result = await prompt.answer;
@@ -70,7 +69,6 @@ describe("multifilter — interactive", () => {
 			],
 		});
 
-		await tick();
 		prompt.keys("down", "space");
 		await tick();
 
@@ -92,7 +90,7 @@ describe("multifilter — interactive", () => {
 		});
 
 		await tick();
-		expect(prompt.screen()).toContain("●");
+		expect(prompt.screen()).toContain("› ● c");
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -109,7 +107,6 @@ describe("multifilter — interactive", () => {
 			default: [undefined],
 		});
 
-		await tick();
 		prompt.keys("space", "return");
 
 		expect(await prompt.answer).toEqual([]);
@@ -122,7 +119,6 @@ describe("multifilter — interactive", () => {
 			required: true,
 		});
 
-		await tick();
 		prompt.keys("return");
 		await tick();
 
@@ -140,7 +136,6 @@ describe("multifilter — interactive", () => {
 			choices: ["alpha", "beta", "gamma"],
 		});
 
-		await tick();
 		prompt.keys("down", "down", "space");
 		prompt.type("alp");
 		await tick();

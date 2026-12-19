@@ -72,27 +72,6 @@ export function setupListPrompt<T, Answer extends T | ReadonlyArray<T>>(
 	};
 }
 
-/** Re-filter a list prompt after its query changes. */
-function refilter<
-	T,
-	S extends {
-		readonly query: string;
-		readonly choices: ReadonlyArray<{ readonly label: string; readonly value: T }>;
-	},
->(
-	state: S,
-	maxVisible: number,
-): S & {
-	readonly results: Array<FuzzyFilterResult<T>>;
-	readonly listCursor: number;
-	readonly scrollOffset: number;
-} {
-	const results = fuzzyFilter(state.query, state.choices);
-	const listCursor = 0;
-	const scrollOffset = calculateScrollOffset(listCursor, 0, results.length, maxVisible);
-	return { ...state, results, listCursor, scrollOffset };
-}
-
 /**
  * @internal Handle result navigation and query editing for filter prompts.
  * Returns `null` for keys it does not handle.
@@ -125,6 +104,14 @@ export function handleQueryListKey<
 		return null;
 	}
 	const next = { ...state, query: edit.text, cursorPos: edit.cursorPos };
-	// Re-filter only when the query text actually changed
-	return edit.text === state.query ? next : refilter(next, maxVisible);
+	if (edit.text === state.query) {
+		return next;
+	}
+	const results = fuzzyFilter(next.query, next.choices);
+	return {
+		...next,
+		results,
+		listCursor: 0,
+		scrollOffset: calculateScrollOffset(0, 0, results.length, maxVisible),
+	};
 }

@@ -134,8 +134,7 @@ function renderMultifilter<T>(
 
 	const lines: Array<string> = [formatPromptLine(prefix, msg, queryLine), theme.hint(HINT_LINE)];
 
-	const totalResults = state.results.length;
-	if (totalResults === 0 && state.query.length > 0) {
+	if (state.results.length === 0 && state.query.length > 0) {
 		lines.push(theme.hint("No matches"));
 		if (state.error) {
 			lines.push(theme.error(state.error));
@@ -219,13 +218,12 @@ export async function multifilter<T>(
 	}
 
 	const { choices, cursor, maxVisible, promptIO, scrollOffset, selected } = setup;
-	const results = fuzzyFilter("", choices);
 
 	const initialState: MultifilterState<T> = {
 		query: "",
 		cursorPos: 0,
 		choices,
-		results,
+		results: fuzzyFilter("", choices),
 		listCursor: cursor,
 		scrollOffset,
 		selected,

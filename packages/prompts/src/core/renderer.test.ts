@@ -42,6 +42,18 @@ async function suppressedRejection(promise: Promise<unknown>): Promise<Suppresse
 	return reason;
 }
 
+function inputWithoutIsRaw() {
+	const rawModes: Array<boolean> = [];
+	const input = Object.assign(new PassThrough(), {
+		isTTY: true,
+		setRawMode(mode: boolean) {
+			rawModes.push(mode);
+			return input;
+		},
+	});
+	return { input, rawModes };
+}
+
 const submitOnKey: PromptConfig<undefined, string> = {
 	render: () => "prompt",
 	handleKey: () => submit("done"),
@@ -194,15 +206,7 @@ describe("runPrompt", () => {
 	});
 
 	it("disables raw mode on a fake input without isRaw", async () => {
-		const rawModes: Array<boolean> = [];
-		const input = Object.assign(new PassThrough(), {
-			isTTY: true,
-			setRawMode(mode: boolean) {
-				rawModes.push(mode);
-				return input;
-			},
-		});
-
+		const { input, rawModes } = inputWithoutIsRaw();
 		const answer = runPrompt(submitOnKey, { input, output: recordingOutput().output });
 		input.write("x");
 
@@ -210,15 +214,8 @@ describe("runPrompt", () => {
 		expect(rawModes).toEqual([true, false]);
 	});
 
-	it("subscribes to resize only when the output can also unsubscribe", async () => {
-		const rawModes: Array<boolean> = [];
-		const input = Object.assign(new PassThrough(), {
-			isTTY: true,
-			setRawMode(mode: boolean) {
-				rawModes.push(mode);
-				return input;
-			},
-		});
+	it("does not remove a resize listener from an output without on()", async () => {
+		const { input, rawModes } = inputWithoutIsRaw();
 		const output = {
 			isTTY: true,
 			columns: 80,
@@ -237,13 +234,7 @@ describe("runPrompt", () => {
 
 	it("uses streams from withTerminalIO", async () => {
 		const harness = createPromptIO();
-		const config: PromptConfig<{ value: string }, string> = {
-			render: (state) => state.value,
-			handleKey: () => submit("done"),
-			initialState: { value: "prompt" },
-		};
-
-		const answer = withTerminalIO(harness.io, () => runPrompt(config));
+		const answer = withTerminalIO(harness.io, () => runPrompt(submitOnKey));
 		harness.type("x");
 
 		expect(await answer).toBe("done");
@@ -254,7 +245,9 @@ describe("runPrompt", () => {
 		const harness = createPromptIO();
 
 		const answer = runPrompt(submitOnKey, harness.io);
-		await expect(runPrompt(submitOnKey, harness.io)).rejects.toThrow("same input or output stream");
+		await expect(
+			runPrompt(submitOnKey, { input: harness.io.input, output: createPromptIO().io.output }),
+		).rejects.toThrow("same input or output stream");
 		harness.type("x");
 		await answer;
 	});
@@ -274,8 +267,9 @@ describe("runPrompt", () => {
 	it("rejects with NonInteractiveError when the output is not a TTY", async () => {
 		const io = { input: createPromptIO().io.input, output: recordingOutput(false).output };
 
-		await expect(runPrompt(submitOnKey, io)).rejects.toThrow(NonInteractiveError);
-		await expect(runPrompt(submitOnKey, io)).rejects.toMatchObject({ code: "NON_INTERACTIVE" });
+		const answer = runPrompt(submitOnKey, io);
+		await expect(answer).rejects.toThrow(NonInteractiveError);
+		await expect(answer).rejects.toMatchObject({ code: "NON_INTERACTIVE" });
 	});
 
 	it("defaults output to stderr, not stdout", () => {
@@ -287,9 +281,6 @@ describe("runPrompt", () => {
 		const recorded = recordingOutput();
 		const promise = runPrompt(submitOnKey, { input: harness.io.input, output: recorded.output });
 
-		await new Promise((r) => {
-			setTimeout(r, 10);
-		});
 		harness.keys("return");
 
 		await promise;
@@ -309,9 +300,6 @@ describe("runPrompt", () => {
 		expect(added).toHaveLength(1);
 		// Invoke directly — emitting a real "exit" would run the test runner's listeners.
 		added[0]?.(0);
-		await new Promise((r) => {
-			setTimeout(r, 0);
-		});
 		expect(recorded.raw.endsWith("\u001B[?25h")).toBe(true);
 		expect(harness.io.input.isRaw).toBe(false);
 		expect(new Set(process.listeners("exit"))).toEqual(previousHandlers);
@@ -388,10 +376,7 @@ describe("runPrompt", () => {
 		expect(harness.io.input.isRaw).toBe(false);
 
 		// Stream reservations were released: the same streams can host a new prompt.
-		const reuse = runPrompt(
-			{ ...config, render: () => "again", handleKey: () => submit("done") },
-			harness.io,
-		);
+		const reuse = runPrompt(submitOnKey, harness.io);
 		harness.type("a");
 		expect(await reuse).toBe("done");
 	});
@@ -443,24 +428,26 @@ describe("runPrompt", () => {
 		expect(after).toBe(before);
 	});
 
+	const linePrompt: PromptConfig<string, string> = {
+		render: (value) => `? ${value}`,
+		handleKey: (key, value) => (key.name === "return" ? submit(value) : value + key.char),
+		initialState: "",
+	};
+
 	it("keeps keys typed ahead in the same chunk for the next prompt", async () => {
 		const harness = createPromptIO();
-		const line: PromptConfig<string, string> = {
-			render: (value) => `? ${value}`,
-			handleKey: (key, value) => (key.name === "return" ? submit(value) : value + key.char),
-			initialState: "",
-		};
 
-		const first = runPrompt(line, harness.io);
+		const first = runPrompt(linePrompt, harness.io);
 		harness.type("one\rtwo\r");
 		expect(await first).toBe("one");
-		expect(await runPrompt(line, harness.io)).toBe("two");
+		expect(await runPrompt(linePrompt, harness.io)).toBe("two");
 	});
 
 	it("drops keys typed ahead of a cancelled prompt", async () => {
 		const harness = createPromptIO();
 		const first = runPrompt(submitOnKey, harness.io);
 		harness.type("\u0003x");
+		await expect(first).rejects.toBeInstanceOf(DOMException);
 		await expect(first).rejects.toMatchObject({ name: "AbortError" });
 
 		const second = runPrompt({ ...submitOnKey, handleKey: (key) => submit(key.name) }, harness.io);
@@ -471,16 +458,11 @@ describe("runPrompt", () => {
 
 	it("hands a Ctrl+D typed after a submit in the same chunk to the next prompt", async () => {
 		const harness = createPromptIO();
-		const line: PromptConfig<string, string> = {
-			render: (value) => `? ${value}`,
-			handleKey: (key, value) => (key.name === "return" ? submit(value) : value + key.char),
-			initialState: "",
-		};
 
-		const first = runPrompt(line, harness.io);
+		const first = runPrompt(linePrompt, harness.io);
 		harness.type("one\r\u0004");
 		expect(await first).toBe("one");
-		await expect(runPrompt(line, harness.io)).rejects.toMatchObject({ name: "AbortError" });
+		await expect(runPrompt(linePrompt, harness.io)).rejects.toMatchObject({ name: "AbortError" });
 	});
 
 	it("cancels the next prompt once when Ctrl+C and Ctrl+D follow a submit in the same chunk", async () => {
@@ -603,23 +585,6 @@ describe("runPrompt", () => {
 
 		await expect(promise).rejects.toThrow("stop");
 		expect(harness.screen()).toBe("✗ cancelled");
-	});
-
-	it("rejects with an AbortError DOMException on Ctrl+C", async () => {
-		const config: PromptConfig<{ value: string }, string> = {
-			render: (state) => state.value,
-			handleKey: (_key, state) => state,
-			initialState: { value: "" },
-		};
-
-		const harness = createPromptIO();
-		const promise = runPrompt(config, harness.io);
-		harness.keys("ctrl+c");
-
-		await expect(promise).rejects.toBeInstanceOf(DOMException);
-		await expect(promise).rejects.toMatchObject({
-			name: "AbortError",
-		});
 	});
 
 	it("restores the terminal and rejects with the reason when the scope's signal aborts", async () => {

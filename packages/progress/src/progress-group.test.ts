@@ -1,9 +1,12 @@
+import { getEventListeners } from "node:events";
+import { setImmediate as nextTurn, setTimeout as tick } from "node:timers/promises";
+
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 import { Terminal } from "@xterm/headless";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { progressGroup } from "./progress-group.ts";
-import { createFakeOutput, stubTerminalFds, stubWriteSync } from "./test-helpers.ts";
+import { createFakeOutput, logicalLines, stubTerminalFds, stubWriteSync } from "./test-helpers.ts";
 
 beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
 afterAll(() => vi.unstubAllEnvs());
@@ -32,13 +35,7 @@ function setup(columns = 40) {
 		await new Promise<void>((resolve) => {
 			terminal.write("", resolve);
 		});
-		// Join rows the terminal wrapped, so each entry is one logical line.
-		let text = "";
-		for (let index = 0; index < terminal.buffer.active.length; index++) {
-			const line = terminal.buffer.active.getLine(index);
-			text += (line?.isWrapped ? "" : "\n") + (line?.translateToString(true) ?? "");
-		}
-		return text.trim().split("\n");
+		return logicalLines(terminal);
 	};
 	return { terminal, group, screen };
 }
@@ -192,7 +189,7 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		b.start();
 		a.stop();
-		expect(writes.filter((text) => text === "\u001B[?25h")).toEqual([]);
+		expect(writes).not.toContain("\u001B[?25h");
 		b.stop();
 		expect(writes.filter((text) => text === "\u001B[?25l")).toHaveLength(1);
 		expect(writes.at(-1)).toBe("\u001B[?25h");
@@ -228,9 +225,7 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		b.start();
 		controller.abort();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 
 		expect(writes).toEqual(["✗ a (0/2)\n", "✗ b (0/2)\n"]);
 	});
@@ -245,9 +240,7 @@ describe("progressGroup on a terminal", () => {
 		a.start();
 		controller.abort();
 		cleanup.start();
-		await new Promise((resolve) => {
-			setImmediate(resolve);
-		});
+		await nextTurn();
 		cleanup.advance();
 		cleanup.stop();
 
@@ -274,9 +267,7 @@ describe("progressGroup on a terminal", () => {
 		expect(process.listeners("exit")).toEqual(previousExit);
 		expect(process.listeners("SIGINT")).toEqual(previousSigint);
 		const written = writes.length;
-		await new Promise((resolve) => {
-			setTimeout(resolve, 200);
-		});
+		await tick(200);
 		expect(writes).toHaveLength(written);
 	});
 
@@ -320,8 +311,6 @@ describe("progressGroup on a terminal", () => {
 		const writes: Array<string> = [];
 		let failNext = true;
 		const controller = new AbortController();
-		const addListener = vi.spyOn(controller.signal, "addEventListener");
-		const removeListener = vi.spyOn(controller.signal, "removeEventListener");
 		const outputError = new Error("output boom");
 		const group = progressGroup({
 			sigint: false,
@@ -343,7 +332,7 @@ describe("progressGroup on a terminal", () => {
 		const b = group.add({ total: 1, message: "second" });
 
 		expect(() => a.start()).toThrow(outputError);
-		expect(removeListener).toHaveBeenCalledTimes(addListener.mock.calls.length);
+		expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
 		const written = writes.length;
 		b.start();
 		b.stop();

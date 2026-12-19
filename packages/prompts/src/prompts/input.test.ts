@@ -20,7 +20,7 @@ describe("input — initial value", () => {
 });
 
 describe("input — interactive", () => {
-	it("renders default value as placeholder when no placeholder is set", async () => {
+	it("shows the default as the placeholder and submits it on empty input", async () => {
 		const prompt = renderPrompt(input, {
 			message: "Name?",
 			default: "World",
@@ -31,7 +31,7 @@ describe("input — interactive", () => {
 		expect(prompt.screen()).not.toContain("(World)");
 
 		prompt.keys("return");
-		await prompt.answer;
+		expect(await prompt.answer).toBe("World");
 	});
 
 	it("renders default hint when both placeholder and default are set", async () => {
@@ -47,19 +47,6 @@ describe("input — interactive", () => {
 
 		prompt.keys("return");
 		await prompt.answer;
-	});
-
-	it("uses default value when submitting empty input", async () => {
-		const prompt = renderPrompt(input, {
-			message: "Name?",
-			default: "DefaultName",
-		});
-
-		await tick();
-		prompt.keys("return");
-
-		const result = await prompt.answer;
-		expect(result).toBe("DefaultName");
 	});
 
 	it("submits typed value even when default is set", async () => {
@@ -221,7 +208,6 @@ describe("input — schema validation", () => {
 	});
 
 	it("falls back to 'Validation failed' when issue message is empty", async () => {
-		// Custom Standard Schema that returns an empty-message issue.
 		const emptyMessageSchema = {
 			"~standard": {
 				version: 1 as const,
