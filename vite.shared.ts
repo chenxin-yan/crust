@@ -26,10 +26,11 @@ export const upstreamBuild = {
 	from: ["dependencies", "devDependencies"],
 } satisfies { task: string; from: Array<"dependencies" | "devDependencies"> };
 
-/** `mise.toml` pins the Node and Bun every task runs on; file tracking cannot see that. */
+/** Include the workspace toolchain pins even when the task never reads them. */
 export const runtimeInput = [
 	{ auto: true },
 	{ pattern: "mise.toml", base: "workspace" },
+	{ pattern: "package.json", base: "workspace" },
 ] satisfies Array<{ auto: boolean } | { pattern: string; base: "workspace" }>;
 
 /** Type check and test after the workspace packages they import are built. */

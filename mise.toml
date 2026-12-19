@@ -1,7 +1,5 @@
 [settings]
-# pnpm comes from package.json#packageManager.
-idiomatic_version_file_enable_tools = ["pnpm"]
+idiomatic_version_file_enable_tools = ["node", "pnpm"]
 
 [tools]
 bun = "1.4.5"
-node = "26.15.1"
