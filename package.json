@@ -30,12 +30,5 @@
 		"typescript": "catalog:",
 		"vite-plus": "catalog:"
 	},
-	"devEngines": {
-		"runtime": {
-			"name": "node",
-			"version": "26.15.1",
-			"onFail": "error"
-		}
-	},
 	"packageManager": "pnpm@12.30.1"
 }
