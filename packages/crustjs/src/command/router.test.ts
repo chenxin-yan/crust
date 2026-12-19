@@ -7,41 +7,13 @@ import type { CommandNode } from "./node.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
 import { resolveCommand } from "./router.ts";
 
-function createRootWithSubcommands(): CommandNode {
-	const buildNode = createCommandNode("build");
-	buildNode.meta.description = "Build the project";
-	registerFlag(
-		buildNode,
-		"entry",
-		{ type: "string", description: "Entry file", default: "src/cli.ts" },
-		"local",
-	);
-	buildNode.run = () => {
-		/* noop */
-	};
-
-	const devNode = createCommandNode("dev");
-	devNode.meta.description = "Start dev server";
-	registerFlag(
-		devNode,
-		"port",
-		{ type: "number", description: "Port number", default: 3000 },
-		"local",
-	);
-	devNode.run = () => {
-		/* noop */
-	};
-
-	const root = createCommandNode("crust");
-	root.meta.description = "Crust CLI";
-	root.subCommands = { build: buildNode, dev: devNode };
-	return root;
-}
-
 describe("resolveCommand", () => {
 	describe("unknown subcommand errors", () => {
 		it.each(["buld", ""])("throws CrustError with structured details for %j", (input) => {
-			const root = createRootWithSubcommands(); // no run()
+			const root = makeNode({
+				meta: "crust",
+				subCommands: { build: makeChild("build"), dev: makeChild("dev") },
+			});
 
 			expect(() => resolveCommand(root, [input])).toThrow(
 				expect.objectContaining({
@@ -52,7 +24,7 @@ describe("resolveCommand", () => {
 						available: ["build", "dev"],
 						commandPath: ["crust"],
 						parentCommand: expect.objectContaining({
-							meta: expect.objectContaining({ name: root.meta.name }),
+							meta: expect.objectContaining({ name: "crust" }),
 							subCommands: expect.objectContaining({
 								build: expect.anything(),
 								dev: expect.anything(),
@@ -70,9 +42,7 @@ function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
 	if (aliases) {
 		node.meta.aliases = aliases;
 	}
-	node.run = () => {
-		/* noop */
-	};
+	node.run = () => {};
 	return node;
 }
 
@@ -91,10 +61,7 @@ describe("resolveCommand — aliases", () => {
 			}
 			// Untrusted argv: an inherited prototype member must not resolve as a subcommand node.
 			expect(caught).toBeInstanceOf(CrustError);
-			if (!(caught instanceof CrustError)) {
-				throw caught;
-			}
-			expect(caught.is("COMMAND_NOT_FOUND")).toBe(true);
+			expect(caught).toMatchObject({ code: "COMMAND_NOT_FOUND" });
 		}
 	});
 
@@ -105,7 +72,7 @@ describe("resolveCommand — aliases", () => {
 		const foo = makeChild("foo");
 		const bar = makeChild("bar", ["foo"]);
 		const root = createCommandNode("app");
-		root.subCommands = { foo, bar };
+		root.subCommands = { bar, foo };
 
 		const result = resolveCommand(root, ["foo"]);
 		expect(result.command).toBe(foo);
@@ -114,33 +81,23 @@ describe("resolveCommand — aliases", () => {
 });
 
 function makeContextOwnedRoot(): CommandNode {
-	// Context-owned flags reach descendants that use the Context (or inline
-	// children); the fixture mirrors that so routing's forwardability gate passes.
-	const owned: FlagsDef = {
-		"api-key": { type: "string", short: "k", aliases: ["token"] },
-	};
-	const service = makeNode({ meta: "service", flags: owned, run: () => {} });
-	const deploy = makeNode({ meta: "deploy", flags: owned, subCommands: { service } });
-	return makeNode({
-		meta: "app",
-		flags: owned,
-		subCommands: { deploy },
-	});
+	const deploy = makeNode({ meta: "deploy", subCommands: { service: makeChild("service") } });
+	const root = makeNode({ meta: "app", subCommands: { deploy } });
+	const key: FlagsDef[string] = { type: "string", short: "k" };
+	registerFlag(root, "api-key", key, "owned");
+	registerFlag(deploy, "api-key", key, "owned");
+	return root;
 }
 
 function makeRoot(): CommandNode {
-	// Propagating flags exist on the child too — routing only forwards
-	// flags the resolved command can actually parse.
 	const shared: FlagsDef = {
-		quiet: { type: "boolean", short: "q", description: "quiet" },
-		config: { type: "string", short: "c", aliases: ["conf"], description: "config file" },
+		quiet: { type: "boolean", short: "q" },
+		config: { type: "string", short: "c" },
 	};
 	const translate = makeNode({
 		meta: "translate",
 		flags: shared,
-		run() {
-			/* noop */
-		},
+		run() {},
 	});
 	return makeNode({
 		meta: "app",
@@ -169,8 +126,7 @@ describe("resolveCommand — known-flag skipping", () => {
 
 	it("routes past bundled known short booleans", () => {
 		const root = makeRoot();
-		// add a second short boolean for bundling (on both levels, like propagation)
-		const force: FlagsDef[string] = { type: "boolean", short: "f", description: "force" };
+		const force: FlagsDef[string] = { type: "boolean", short: "f" };
 		registerFlag(root, "force", force, "owned");
 		const translate = defined(root.subCommands.translate, "the translate command");
 		registerFlag(translate, "force", force, "owned");
@@ -191,9 +147,7 @@ describe("resolveCommand — known-flag skipping", () => {
 		const leaf = makeNode({
 			meta: "leaf",
 			flags: { quiet, deep },
-			run() {
-				/* noop */
-			},
+			run() {},
 		});
 		const mid = makeNode({
 			meta: "mid",
@@ -256,19 +210,17 @@ describe("resolveCommand — known-flag skipping", () => {
 			flags: { config: { type: "string", short: "c", description: "config" } },
 			subCommands: { mid },
 		});
-		for (const argv of [
-			["--force", "mid", "leaf"],
-			["--force=1", "mid", "leaf"],
-			["mid", "-f", "leaf"],
-			["--force", "--config=x", "mid", "leaf"],
-		]) {
+		for (const [argv, flag, spelling, path] of [
+			[["--force", "mid", "leaf"], "force", "--force", "mid leaf"],
+			[["--force=1", "mid", "leaf"], "force", "--force", "mid leaf"],
+			[["mid", "-f", "leaf"], "f", "-f", "leaf"],
+			[["--force", "--config=x", "mid", "leaf"], "force", "--force", "mid leaf"],
+		] as const) {
 			expect(() => resolveCommand(root, argv, true)).toThrow(
 				expect.objectContaining({
 					code: "PARSE",
-					message: expect.stringMatching(
-						/^Unknown flag "(--force|-f)"; flags of subcommand "(mid )?leaf" go after its name$/,
-					),
-					details: { flag: argv.includes("-f") ? "f" : "force", reason: "unknown-flag" },
+					message: `Unknown flag "${spelling}"; flags of subcommand "${path}" go after its name`,
+					details: { flag, reason: "unknown-flag" },
 				}),
 			);
 		}
@@ -303,14 +255,12 @@ describe("resolveCommand — known-flag skipping", () => {
 	});
 });
 
-const statusChild = () => makeNode({ meta: "status", run() {} });
-
 describe("resolveCommand — words that name no subcommand", () => {
 	it("is an argument of a command whose action declares arguments", () => {
 		const root = makeNode({
 			meta: "app",
 			args: [{ name: "file", type: "string" }],
-			subCommands: { status: statusChild() },
+			subCommands: { status: makeChild("status") },
 			run() {},
 		});
 		const result = resolveCommand(root, ["stauts"]);

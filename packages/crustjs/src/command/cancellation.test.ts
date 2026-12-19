@@ -9,10 +9,7 @@ const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
 /** Resolves once the action has started and is awaiting `ctx.signal`. */
 function awaitingSignal() {
-	let started!: () => void;
-	const ready = new Promise<void>((resolve) => {
-		started = resolve;
-	});
+	const { promise: ready, resolve: started } = Promise.withResolvers<void>();
 	const action = ({ signal }: { signal: AbortSignal }) =>
 		new Promise<never>((_, reject) => {
 			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
@@ -69,8 +66,13 @@ async function cancelUnderRenderer(withCleanup: boolean) {
 // Guard listener: without it Core would re-raise SIGINT into the test runner.
 const sigintGuard = () => {};
 
+// Invoke Core's listener directly: emitting a real signal would reach the test runner.
+function invokeSignalListener(name: "SIGINT" | "SIGTERM") {
+	defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
+}
+
 describe("invocation cancellation signal", () => {
-	let originalExitCode: number | string | null | undefined;
+	let originalExitCode: typeof process.exitCode;
 
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
@@ -152,8 +154,7 @@ describe("invocation cancellation signal", () => {
 		await started.promise;
 		expect(process.listenerCount("SIGTERM")).toBe(before + 1);
 		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
-		// Invoke Core's listener directly: emitting a real SIGTERM would reach the test runner.
-		defined(process.listeners("SIGTERM").at(-1), "a SIGTERM listener")("SIGTERM");
+		invokeSignalListener("SIGTERM");
 		released.resolve();
 
 		expect(await exitCode).toBe(130);
@@ -206,8 +207,7 @@ describe("invocation cancellation signal", () => {
 			);
 
 			await ready;
-			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
+			invokeSignalListener(name);
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
@@ -253,8 +253,7 @@ describe("invocation cancellation signal", () => {
 			);
 
 			await ready;
-			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
+			invokeSignalListener(name);
 
 			expect(await exitCode).toBe(code);
 			expect(process.exitCode).toBe(code);
@@ -440,8 +439,7 @@ describe("invocation cancellation signal", () => {
 
 			await ready;
 			expect(process.listenerCount(name)).toBe(before + 1);
-			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
+			invokeSignalListener(name);
 			cleanedUp.resolve();
 
 			expect(await exitCode).toBe(code);
@@ -491,8 +489,7 @@ describe("invocation cancellation signal", () => {
 			);
 
 			await started.promise;
-			// Invoke Core's listener directly: emitting a real signal would reach the test runner.
-			defined(process.listeners(name).at(-1), `a ${name} listener`)(name);
+			invokeSignalListener(name);
 			released.resolve();
 
 			expect(await exitCode).toBe(code);
@@ -514,7 +511,7 @@ describe("invocation cancellation signal", () => {
 
 		await invoke(app);
 
-		expect(seen?.[0]).toBe(seen?.[1]);
+		expect(seen?.[0]).toBe(defined(seen?.[1], "the action signal"));
 		expect(getTerminalSignal()).toBeUndefined();
 	});
 
@@ -579,8 +576,9 @@ describe("invocation cancellation signal", () => {
 
 		await execute(app, { argv: [], io: quiet });
 		expect(seen).toHaveLength(4);
-		for (const signal of seen) {
-			expect(signal).toBe(defined(seen[0], "a first signal"));
+		expect(seen[0]).toBeInstanceOf(AbortSignal);
+		for (const signal of seen.slice(1)) {
+			expect(signal).toBe(seen[0]);
 		}
 
 		seen.length = 0;

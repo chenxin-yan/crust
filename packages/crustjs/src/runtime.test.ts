@@ -32,7 +32,6 @@ describe("runtime structured invocation", () => {
 		const endpoint = new URL("https://example.com");
 		const config = { nested: [true, null, 3] };
 		const result = await run(app, [], { flags: { endpoint, config } });
-		expect(result).toMatchObject({ status: "completed", result: { endpoint, config } });
 		if (result.status !== "completed") {
 			throw new Error(`Expected a completed run, got ${result.status}`);
 		}
@@ -146,7 +145,7 @@ describe("local metadata boundaries", () => {
 		const config = { sections: [{ title, body: "text", only: audience }] };
 		const app = new Crust("cli", config).flags({ verbose: { type: "boolean" } });
 		audience.push("man");
-		expect((await snapshot(app)).meta.sections?.[0]?.only?.map(String)).toEqual(["help"]);
+		expect((await snapshot(app)).meta.sections?.[0]?.only).toEqual(["help"]);
 		const child = defineCommand("child", { aliases: ["c", "c"] }, (b) => b);
 		expect((await snapshot(new Crust("cli").add(child))).subCommands.child?.meta.aliases).toEqual([
 			"c",
@@ -164,10 +163,13 @@ it("checks command relations at each actual destination and keeps Context setup 
 		command.flags({ token: { type: "number" } }),
 	);
 	const definitions = [definition];
-	expect(() => new Crust("first").add(...definitions)).not.toThrow();
+	const first = await snapshot(new Crust("first").add(...definitions));
+	expect(first.subCommands.child?.flags.token?.type).toBe("number");
 	// The definition does not use owner, so its own token flag does not collide with owner's.
 	const unrelated = new Crust("second").provide(owner()).add(...definitions);
-	await expect(snapshot(unrelated)).resolves.toBeDefined();
+	const second = await snapshot(unrelated);
+	expect(second.flags.token?.type).toBe("string");
+	expect(second.subCommands.child?.flags.token?.type).toBe("number");
 	const demand = defineCommand("demand", (command) => command.use(owner));
 	// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
 	const missing = new Crust("missing").add(demand);

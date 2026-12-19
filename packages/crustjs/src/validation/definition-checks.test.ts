@@ -380,12 +380,9 @@ describe("definition checks", () => {
 		captured = undefined;
 	});
 
-	it.each(checkedRules.map(([reason, define]) => ({ reason, define })))(
-		"$reason is checked from source",
-		async ({ reason, define }) => {
-			expect(await definitionReason(define)).toBe(reason);
-		},
-	);
+	it.each(checkedRules)("%s is checked from source", async (reason, define) => {
+		expect(await definitionReason(define)).toBe(reason);
+	});
 
 	it("names a reused astral short with one dash when its shape differs", async () => {
 		const app = new Crust("cli")
@@ -425,19 +422,16 @@ describe("definition checks", () => {
 				scope: { type: "exclusive", flags: { member: hinted } },
 			})
 			.command("deploy", extraValues({ hint: "x" }), action);
-		await expect(snapshot(app)).resolves.toBeDefined();
+		await snapshot(app);
 		expect(calls).toEqual(["a:plain:", "b:plain:", "a:member:scope", "b:member:scope"]);
 	});
 
-	it.each(checkedRules.map(([reason, define]) => ({ reason, define })))(
-		"$reason is not checked in a built artifact",
-		async ({ reason, define }) => {
-			vi.stubGlobal("__CRUST_BUILT__", true);
-			// Without its check, a definition may fail in some other way; it never reports the rule.
-			const reported = await definitionReason(define).catch(() => undefined);
-			expect(reported).not.toBe(reason);
-		},
-	);
+	it.each(checkedRules)("%s is not checked in a built artifact", async (reason, define) => {
+		vi.stubGlobal("__CRUST_BUILT__", true);
+		// Without its check, a definition may fail in some other way; it never reports the rule.
+		const reported = await definitionReason(define).catch(() => undefined);
+		expect(reported).not.toBe(reason);
+	});
 });
 
 it("accepts a key an installed Extension owns", async () => {
@@ -446,7 +440,11 @@ it("accepts a key an installed Extension owns", async () => {
 		.args({ name: "b", ...hinted })
 		.command("deploy", extraValues({ hint: "x" }), action)
 		.extend(owner);
-	await expect(snapshot(app)).resolves.toBeDefined();
+	await expect(snapshot(app)).resolves.toMatchObject({
+		flags: { a: { hint: "x" } },
+		args: [{ name: "b", hint: "x" }],
+		subCommands: { deploy: { meta: { hint: "x" } } },
+	});
 });
 
 describe("rules TypeScript owns", () => {
@@ -509,7 +507,7 @@ describe("rules TypeScript owns", () => {
 				),
 		];
 		for (const define of typeOnly) {
-			expect(await definitionReason(define)).toBeUndefined();
+			expect(define).not.toThrow();
 		}
 
 		// A parser's Promise is its value: only the types require `parse` to be synchronous.
@@ -519,8 +517,8 @@ describe("rules TypeScript owns", () => {
 				// @ts-expect-error -- parse must be synchronous
 				a: { type: "string", parse: () => pending },
 			})
-			.action(({ flags }) => flags.a);
+			.action(({ flags }) => Object.is(flags.a, pending));
 		const outcome = await unwrap(run(app, [], { flags: { a: "x" } }));
-		expect(outcome).toMatchObject({ status: "completed", result: pending });
+		expect(outcome).toMatchObject({ status: "completed", result: true });
 	});
 });

@@ -142,18 +142,16 @@ describe("commandInputSchema", () => {
 			})
 			.action(noop);
 		const { properties } = commandInputSchema(await snapshotApp(app), []);
-		expect(properties.config?.default).toEqual({ keep: 1 });
+		expect(properties.config?.default).toStrictEqual({ keep: 1 });
 	});
 
-	it("maps schema and custom-parse definitions by token type; only declared required is required", async () => {
+	it("requires the parsed flag but not fields whose schema accepts omission", async () => {
 		const app = new Crust("cli").add(
 			defineCommand("check", (c) =>
 				c
 					.args({ name: "id", schema: passthrough })
 					.flags({
-						mode: { type: "string", schema: passthrough },
 						on: { type: "boolean", schema: passthrough },
-						port: { type: "string", parse: Number },
 						level: { type: "string", parse: Number, required: true },
 					})
 					.action(noop),
@@ -165,9 +163,7 @@ describe("commandInputSchema", () => {
 		);
 		expect(schema.properties).toMatchObject({
 			id: { type: "string" },
-			mode: { type: "string" },
 			on: { type: "boolean" },
-			port: { type: "string" },
 			level: { type: "string" },
 		});
 		// Schema-owned requiredness is invisible; a custom parser's `required` is declared and kept.
@@ -233,17 +229,15 @@ describe("commandInputSchema", () => {
 			})
 			.action(noop);
 		const { properties } = commandInputSchema(await snapshotApp(app), []);
-		expect(properties).toMatchObject({
+		expect(properties).toEqual({
 			ids: { type: "array", items: { type: "string" } },
 			port: { type: "string", description: "Port" },
 			any: { type: "string" },
 			when: { type: "string" },
 			ref: { type: "string" },
 			tags: { type: "array", items: { type: "string" } },
+			pair: { type: "array", items: { type: "string" } },
 		});
-		expect(properties.port).toEqual({ type: "string", description: "Port" });
-		expect(properties.ref).toEqual({ type: "string" });
-		expect(properties.pair).toEqual({ type: "array", items: { type: "string" } });
 	});
 
 	it("advertises a json flag's schema input JSON Schema, whatever its type", async () => {
@@ -411,7 +405,8 @@ describe("commandInputSchema", () => {
 			secret: { type: "string", hidden: true },
 			old: { type: "string", deprecated: "Use --new." },
 		});
-		const schema = commandInputSchema(await snapshotApp(app), []);
+		const snapshot = await snapshotApp(app);
+		const schema = commandInputSchema(snapshot, []);
 		expect(schema.properties).toEqual({
 			scope: {
 				oneOf: [
@@ -453,7 +448,7 @@ describe("commandInputSchema", () => {
 		// A member's variable may supply `target`.
 		expect(schema.required).toEqual(["scope"]);
 		expect(
-			parseCommandInput(await snapshotApp(app), {
+			parseCommandInput(snapshot, {
 				target: { flag: "host", value: "https://example.com/" },
 				scope: { flag: "all" },
 			}).flags,
@@ -463,7 +458,7 @@ describe("commandInputSchema", () => {
 		});
 		// Another key stays, so `run()` refuses it as it does for every member.
 		expect(
-			parseCommandInput(await snapshotApp(app), {
+			parseCommandInput(snapshot, {
 				target: { flag: "host", value: "https://example.com/", local: true },
 			}).flags,
 		).toEqual({ target: { flag: "host", value: new URL("https://example.com/"), local: true } });
@@ -532,6 +527,18 @@ describe("commandInputFields", () => {
 	});
 });
 
+function inputError(command: CommandSnapshot, values: Parameters<typeof parseCommandInput>[1]) {
+	try {
+		parseCommandInput(command, values);
+	} catch (error) {
+		if (error instanceof CrustError) {
+			return error;
+		}
+		throw error;
+	}
+	throw new Error("Expected a command input error");
+}
+
 describe("parseCommandInput", () => {
 	it("splits flat input into args and flags, building URLs", async () => {
 		const input = parseCommandInput(await sendSnapshot(), {
@@ -552,6 +559,7 @@ describe("parseCommandInput", () => {
 				payload: { nested: [1, null] },
 			},
 		});
+		expect(input.flags).not.toHaveProperty("skipped");
 		expect(Object.getPrototypeOf(input.args)).toBeNull();
 		expect(Object.getPrototypeOf(input.flags)).toBeNull();
 	});
@@ -567,16 +575,7 @@ describe("parseCommandInput", () => {
 		const go = await extendedSnapshot();
 		expect(parseCommandInput(go, { yes: true })).toEqual({ args: {}, flags: { yes: true } });
 		for (const name of ["input", "help"]) {
-			const error = (() => {
-				try {
-					parseCommandInput(go, { [name]: "-" });
-				} catch (error_) {
-					return error_;
-				}
-				return undefined;
-			})();
-			expect(error).toBeInstanceOf(CrustError);
-			expect(error).toMatchObject({
+			expect(inputError(go, { [name]: "-" })).toMatchObject({
 				code: "PARSE",
 				message: `Flag "--${name}" is not command input: set it on the command line`,
 				details: { flag: name, reason: "unknown-flag" },
@@ -621,7 +620,7 @@ describe("parseCommandInput", () => {
 		["a non-finite number", { count: Number.NaN }, 'Expected a JSON value for "count"'],
 	])("rejects %s with PARSE", async (_label, values, message) => {
 		const snapshot = await sendSnapshot();
-		expect(() => parseCommandInput(snapshot, values)).toThrow(new CrustError("PARSE", message));
+		expect(inputError(snapshot, values)).toMatchObject({ code: "PARSE", message });
 	});
 
 	it("passes on an error a value's getter throws, a TypeError included", async () => {
@@ -645,14 +644,7 @@ describe("parseCommandInput", () => {
 		const snapshot = await sendSnapshot();
 		for (const values of [{ home: "s3cr3t" }, { origin: ["https://a.example/", "s3cr3t"] }]) {
 			const name = Object.keys(values)[0];
-			const error = (() => {
-				try {
-					parseCommandInput(snapshot, values);
-				} catch (error_) {
-					return error_;
-				}
-				return undefined;
-			})();
+			const error = inputError(snapshot, values);
 			expect(error).toEqual(
 				new CrustError(
 					"PARSE",

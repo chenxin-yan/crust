@@ -13,8 +13,14 @@ const bunPath = which("bun");
 describe("argv errors across runtimes", () => {
 	it("match between Bun and Node", async () => {
 		const node = await argvErrors();
-		expect(node[0]).toContain('Unknown flag "-z"');
-		expect(node[1]).toContain('Unknown flag "-z"');
+		expect(node).toEqual([
+			expect.stringContaining('Unknown flag "-z"'),
+			expect.stringContaining('Unknown flag "-z"'),
+			expect.stringContaining('Unknown flag "-z"'),
+			"",
+			expect.stringContaining('Flag "--verbose" does not take a value'),
+			expect.stringContaining('Flag "--quiet" does not support negation ("--no-quiet")'),
+		]);
 
 		const result = spawnSync(
 			defined(bunPath, "bun on PATH"),

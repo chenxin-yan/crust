@@ -15,16 +15,14 @@ function _runOutcome(
 	const app = new Crust("app")
 		.flags({ mode: { type: "string", choices: ["safe", "fast"], required: true } })
 		.action(({ flags }) => flags.mode);
-	const valid: Promise<RunOutcome<"safe" | "fast">> = run(app, [], {
+	const _valid: Promise<RunOutcome<"safe" | "fast">> = run(app, [], {
 		flags: { mode: "safe" },
 	});
-	void valid;
-	const validUnion: Promise<RunOutcome<"safe" | "fast">> = run(
+	const _validUnion: Promise<RunOutcome<"safe" | "fast">> = run(
 		app,
 		[],
 		condition ? { flags: { mode: "safe" } } : { flags: { mode: "fast" } },
 	);
-	void validUnion;
 	const jsonApp = app.flags({ config: { type: "json" } });
 	void run(
 		jsonApp,
@@ -73,10 +71,9 @@ function _runOutcome(
 	// @ts-expect-error no such path
 	void run(app, ["missing"], { flags: { mode: "safe" } });
 	const erased: AnyCrust = app;
-	const unknownResult: Promise<RunOutcome<unknown>> = run(erased, [broad], {
+	const _unknownResult: Promise<RunOutcome<unknown>> = run(erased, [broad], {
 		flags: { mode: broad },
 	});
-	void unknownResult;
 	// @ts-expect-error erased inspection view is not authoring authority
 	erased.flags({ other: { type: "boolean" } });
 	const dynamicFlag = defineFlag({ type: "string" });

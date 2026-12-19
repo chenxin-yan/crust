@@ -3,12 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust, unwrap } from "../../tests/helpers.ts";
-import { run } from "../command/run-invocation.ts";
-
-type StandardInput = Parameters<StandardSchema["~standard"]["validate"]>[0];
-
 import { defineExtension } from "../api/extension.ts";
 import { Crust } from "../command/crust.ts";
+import { run } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
 
 /** Minimal hand-rolled Standard Schema (no vendor dependency). */
@@ -20,7 +17,7 @@ function schema<Input, Output>(
 			version: 1,
 			vendor: "crust-test",
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a Standard Schema states its input type and takes `unknown`; Core passes these the value their flag or argument parsed
-			validate: (value: StandardInput) => validate(value as Input),
+			validate: (value) => validate(value as Input),
 		},
 	};
 }
@@ -64,14 +61,11 @@ describe("Standard Schema on arg definitions", () => {
 
 	it("supports async schema validation", async () => {
 		let received: string | undefined;
-		const asyncUpper = schema<string | undefined, string>((raw) => ({
-			value: String(raw).toUpperCase(),
-		}));
 		const asyncSchema: StandardSchema<string | undefined, string> = {
 			"~standard": {
 				version: 1,
 				vendor: "crust-test",
-				validate: async (value: StandardInput) => asyncUpper["~standard"].validate(value),
+				validate: async (value) => ({ value: String(value).toUpperCase() }),
 			},
 		};
 
@@ -283,8 +277,8 @@ describe("schema interaction with Extensions", () => {
 
 		await unwrap(run(app, [], { flags: { port: "8080" } }));
 
-		expect(preRunSaw).toBe("8080"); // raw, pre-validation
-		expect(actionSaw).toBe(8080); // schema output
+		expect(preRunSaw).toBe("8080");
+		expect(actionSaw).toBe(8080);
 	});
 
 	it("a flag handler skips schema validation entirely", async () => {

@@ -2,13 +2,8 @@ import { isListed } from "../sections.ts";
 import type { CommandSection, DeclaredDefault, FlagEnv, VariadicMode } from "../types.ts";
 import type { ArgSnapshot, CommandSnapshot, FlagSnapshot } from "./snapshot.ts";
 
-function isNonFiniteNumber(value: DeclaredDefault): value is number {
-	return typeof value === "number" && !Number.isFinite(value);
-}
-
-/** Format a declared default value for command documentation. */
-export function formatDefault(value: DeclaredDefault): string {
-	if (isNonFiniteNumber(value)) {
+function formatDefault(value: DeclaredDefault): string {
+	if (typeof value === "number" && !Number.isFinite(value)) {
 		return String(value);
 	}
 	if (Array.isArray(value)) {

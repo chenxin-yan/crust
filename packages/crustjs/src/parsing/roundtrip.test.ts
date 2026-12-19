@@ -15,11 +15,8 @@ import { applySchemas } from "./schema.ts";
 import { isFlagNegatable } from "./spellings.ts";
 import { parseStructured } from "./structured.ts";
 
-// Maintainer-only property: structured `run()` input and its argv spelling bind to the same
-// values through the production router, parser, validation, and Standard Schemas. Everything
-// here is test-local; there is no public generator or binding API.
-
-const DEFAULT_SEED = 0x5e_ed;
+// Structured `run()` input and its argv spelling must bind to the same action values.
+const SEED = 0x5e_ed;
 /** Draws per case before a definition is reported as not encodable on argv. */
 const MAX_ENCODE_ATTEMPTS = 100;
 
@@ -55,7 +52,7 @@ async function bind(
 /** Argv binds against an empty environment so `env` flags fall back to `default` like structured input. */
 function bindArgv(root: CommandNode, argv: ReadonlyArray<string>): Promise<Attempt> {
 	return bind(() => {
-		const route = resolveCommand(root, [...argv]);
+		const route = resolveCommand(root, argv);
 		return { route, parsed: parseArgs(route.command, route.argv, {}) };
 	});
 }
@@ -88,9 +85,8 @@ async function checkCase(
 	root: CommandNode,
 	path: ReadonlyArray<string>,
 	{ input, argv }: RoundTripCase,
-	allowRejection: boolean,
 	context: string,
-): Promise<"accepted" | "rejected"> {
+): Promise<void> {
 	const fromStructured = await bindStructured(root, path, input);
 	const fromArgv = await bindArgv(root, argv);
 	const fail = (reason: string): never => {
@@ -112,18 +108,12 @@ async function checkCase(
 		if (!isDeepStrictEqual(fromStructured.bound, fromArgv.bound)) {
 			return fail("structured and argv binding diverged");
 		}
-		return "accepted";
+		return;
 	}
 	if (fromStructured.ok || fromArgv.ok) {
-		return fail("one path rejected input the other accepted");
+		fail("one path rejected input the other accepted");
 	}
-	if (!allowRejection) {
-		return fail("both paths rejected a generated case for built-in definitions");
-	}
-	if (fromStructured.error.code !== fromArgv.error.code) {
-		return fail("both paths rejected with different error codes");
-	}
-	return "rejected";
+	fail("both paths rejected a generated case for built-in definitions");
 }
 
 type Random = () => number;
@@ -202,7 +192,6 @@ function scalar(random: Random, def: ArgDef | FlagDef): Encoded {
 		const value = pick(random, def.choices);
 		return { value, token: value };
 	}
-	// Schema-backed args carry no `type`; their schema receives the raw string on both paths.
 	switch (def.type ?? "string") {
 		case "number":
 		case "integer": {
@@ -339,32 +328,15 @@ function generateCase(
 	return { input, argv };
 }
 
-interface RoundTripReport {
-	readonly seed: number;
-	readonly runs: number;
-	/** Cases both paths bound to deep-equal values. */
-	readonly accepted: number;
-	/** Cases both paths rejected with the same `CrustError` code; only possible with `parse`/`schema`. */
-	readonly rejected: number;
-}
-
-const isCustom = (def: ArgDef | FlagDef) => def.parse !== undefined || def.schema !== undefined;
-
-/**
- * Generate `runs` cases from the command's own definitions and bind each twice. Author `parse`
- * and schema callbacks run as validators and may reject the generated raw string; matching
- * `CrustError` codes count as `rejected` only for commands that declare them. Throws with the
- * seed and case on the first divergence, and when no case was accepted (no evidence).
- */
 async function roundTrip(
 	root: CommandNode,
 	path: ReadonlyArray<string>,
-	{ runs, seed = DEFAULT_SEED }: { runs: number; seed?: number },
-): Promise<RoundTripReport> {
-	// Resolves the path first, so an unknown path throws COMMAND_NOT_FOUND.
+	runs: number,
+): Promise<void> {
+	if (runs < 1) {
+		throw new Error("A round trip needs at least one case");
+	}
 	const { command } = resolveTypedPath(root, path);
-	const allowRejection =
-		command.args.some(isCustom) || Object.values(command.effectiveFlags).some(isCustom);
 	const reserved = new Set(
 		Object.entries(command.subCommands).flatMap(([name, child]) => [
 			name,
@@ -372,29 +344,15 @@ async function roundTrip(
 		]),
 	);
 
-	const random = mulberry32(seed);
-	let accepted = 0;
-	let rejected = 0;
+	const random = mulberry32(SEED);
 	for (let index = 0; index < runs; index++) {
-		const outcome = await checkCase(
+		await checkCase(
 			root,
 			path,
 			generateCase(random, command, path, reserved),
-			allowRejection,
-			`seed ${seed}, case ${index + 1} of ${runs}; reproduce with { seed: ${seed} }`,
-		);
-		if (outcome === "accepted") {
-			accepted++;
-		} else {
-			rejected++;
-		}
-	}
-	if (accepted === 0) {
-		throw new Error(
-			`every case was rejected by parse/schema callbacks (seed ${seed}, ${runs} runs); the property has no equivalence evidence`,
+			`seed ${SEED}, case ${index + 1} of ${runs}`,
 		);
 	}
-	return { seed, runs, accepted, rejected };
 }
 
 /** Every built-in shape the generator derives from a definition, behind an aliased subcommand. */
@@ -429,13 +387,8 @@ function fixture(): CommandNode {
 describe("structured/argv round trip", () => {
 	it("binds every generated built-in case identically, through the canonical name and an alias", async () => {
 		const root = fixture();
-		expect(await roundTrip(root, ["remote-add"], { runs: 300 })).toEqual({
-			seed: DEFAULT_SEED,
-			runs: 300,
-			accepted: 300,
-			rejected: 0,
-		});
-		expect(await roundTrip(root, ["ra"], { runs: 20 })).toMatchObject({ accepted: 20 });
+		await roundTrip(root, ["remote-add"], 300);
+		await roundTrip(root, ["ra"], 20);
 		expect(await bindArgv(root, ["ra", "origin", "1", "--level=info", "--flag"])).toMatchObject({
 			ok: true,
 			bound: { commandPath: ["git", "remote-add"] },
@@ -451,7 +404,16 @@ describe("structured/argv round trip", () => {
 		});
 		serve.meta.aliases = ["constructor"];
 		const root = makeNode({ meta: "cli", subCommands: { serve } });
-		expect(await roundTrip(root, ["serve"], { runs: 25 })).toMatchObject({ accepted: 25 });
-		expect(await roundTrip(root, ["constructor"], { runs: 25 })).toMatchObject({ accepted: 25 });
+		await roundTrip(root, ["serve"], 25);
+		await roundTrip(root, ["constructor"], 25);
+		const result = await bindArgv(root, ["constructor", "origin", "--hasOwnProperty=3"]);
+		if (!result.ok) {
+			throw result.error;
+		}
+		expect(result.bound).toStrictEqual({
+			commandPath: ["cli", "serve"],
+			args: { ["__proto__"]: "origin" },
+			flags: { hasOwnProperty: 3 },
+		});
 	});
 });

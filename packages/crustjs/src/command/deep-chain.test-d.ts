@@ -714,7 +714,7 @@ function _typecheckExtendsOpenRestExtensionTuple(
 		type _leadingFlag = Expect<Equal<typeof flags.f0, boolean | undefined>>;
 		// The rest's flags and Contexts are open: any name type-checks.
 		type _restFlag = Expect<Equal<typeof flags.f1, unknown>>;
-		void ctx.p1;
+		type _openContexts = Expect<Equal<string extends keyof typeof ctx ? true : false, true>>;
 	});
 	type _openTree = Expect<
 		Equal<string extends keyof (typeof app)["_types"]["tree"] ? true : false, true>

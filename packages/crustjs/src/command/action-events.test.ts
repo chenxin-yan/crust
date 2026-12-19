@@ -163,7 +163,6 @@ describe("async generator actions", () => {
 
 		const outcome = await run(app, []);
 
-		expect(outcome).toMatchObject({ status: "completed" });
 		expect(outcome.status === "completed" && outcome.result).toBe(iterable);
 		expect(outcome).not.toHaveProperty("events");
 	});

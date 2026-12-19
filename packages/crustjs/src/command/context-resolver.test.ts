@@ -60,9 +60,7 @@ describe("createContextResolver", () => {
 			// Spread invokes every getter without awaiting; before flag validation the
 			// getter returns a rejected promise that must arrive pre-handled.
 			const spread = { ...bag };
-			await new Promise((resolve) => {
-				setTimeout(resolve, 20);
-			});
+			await nextTimer();
 			expect(unhandled).toBeUndefined();
 			await expect(spread.gate).rejects.toMatchObject({
 				details: { reason: "flags-before-validation" },
@@ -127,7 +125,6 @@ describe("createContextResolver", () => {
 		await using disposal = new AsyncDisposableStack();
 		const bag = resolverFor([instance], disposal).bag([instance]);
 
-		expect(instance.factory).toBe(db);
 		expect(bag[contextSources]).toEqual([instance]);
 		expect(Object.isFrozen(bag[contextSources])).toBe(true);
 		expect(Object.keys(bag)).toEqual(["db"]);

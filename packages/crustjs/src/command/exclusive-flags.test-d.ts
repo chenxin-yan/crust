@@ -2,8 +2,6 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { Crust } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 
-// Compile-time checks for `type: "exclusive"` groups, `requires`, `hidden` and `deprecated`; never invoked.
-
 function _exclusiveValue() {
 	new Crust("cli")
 		.flags({

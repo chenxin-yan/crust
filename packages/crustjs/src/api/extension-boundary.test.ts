@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { lineSink, unwrap } from "../../tests/helpers.ts";
+import { executeCrust, unwrap } from "../../tests/helpers.ts";
 import { Crust, defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
-import { execute } from "../command/execute-invocation.ts";
 import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineContext } from "./context.ts";
@@ -104,7 +103,6 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 		// Nest the payload to avoid ordinary async return-value thenable assimilation.
 		.action(({ flags }) => ({ value: flags.value }));
 	const outcome = await run(app, [], { flags: { value: "input" } });
-	expect(outcome.status).toBe("completed");
 	if (outcome.status !== "completed") {
 		throw new Error(`Expected a completed run, got ${outcome.status}`);
 	}
@@ -122,15 +120,9 @@ const expectCollision = async (app: AnyCrust, name: string) => {
 		status: "failed",
 		error: expect.objectContaining(commandCollision(name)),
 	});
-	const stderr: Array<string> = [];
-	const originalExitCode = process.exitCode;
-	try {
-		const io = { stdout: { write() {} }, stderr: lineSink(stderr) };
-		expect(await execute(app, { argv: ["deploy"], io })).toBe(1);
-	} finally {
-		process.exitCode = originalExitCode ?? 0;
-	}
-	expect(stderr.join("\n")).toContain("collides with an existing command");
+	const { exitCode, stderr } = await executeCrust(app, ["deploy"]);
+	expect(exitCode).toBe(1);
+	expect(stderr).toContain("collides with an existing command");
 };
 
 it("rejects dynamically named Extension commands that collide with another root command at preparation", async () => {
@@ -288,7 +280,8 @@ it("checked Extensions validate earlier pending commands against new flags and p
 		await expect(snapshotApp(app)).rejects.toThrow("collides");
 		expect(recipes).toBe(1);
 		expect(setups).toBe(0);
-		await expect(snapshotApp(root)).resolves.toBeDefined();
+		const snapshot = await snapshotApp(root);
+		expect(snapshot.subCommands.parent?.subCommands.child?.flags.token?.type).toBe("boolean");
 		// The flags of Contexts hooks use are checked at runtime only, so this union type-checks.
 		await expect(snapshotApp(new Crust("app").extend(addition).extend(pending))).rejects.toThrow(
 			"collides",
@@ -340,7 +333,9 @@ it("keeps local flags off another Extension's commands", async () => {
 		},
 	});
 	const localExtension: Extension = local;
-	await expect(snapshotApp(root.extend(localExtension))).resolves.toBeDefined();
+	const snapshot = await snapshotApp(root.extend(localExtension));
+	expect(snapshot.flags.token?.type).toBe("string");
+	expect(snapshot.subCommands.child?.flags.token?.type).toBe("number");
 });
 
 it("keeps inherited provider flags below a later Context shadow", async () => {

@@ -300,7 +300,7 @@ function _declareResultDeclaresTheResultType() {
 	// @ts-expect-error -- the action's result does not match the declared type (FIX_OUTPUT)
 	new Crust("cli").result(declareResult<number>()).action(() => "four");
 	// @ts-expect-error -- a declaration validates nothing, so it is no flag schema
-	new Crust("cli").flags({ port: { schema: declareResult<number>() } });
+	new Crust("cli").flags({ port: { type: "json", schema: declareResult<number>() } });
 }
 
 function _declarationsWithoutTypesAcceptAnyReturn() {

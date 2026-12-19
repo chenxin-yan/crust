@@ -204,5 +204,7 @@ function _aRecipeThatOnlyThrowsKeepsEventsOnAFailedOutcome() {
 		throw new Error("never built");
 	});
 	const outcome = run(app, ["child"]);
-	type _failedEvents = Failed<typeof outcome>["events"];
+	type _failedEvents = Expect<
+		Equal<Failed<typeof outcome>["events"], ReadonlyArray<unknown> | undefined>
+	>;
 }

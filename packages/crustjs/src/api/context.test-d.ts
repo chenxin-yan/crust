@@ -557,7 +557,6 @@ function _typecheckOfValueStandsInForTheRealInstance() {
 		new Crust("cli").provide(config()).provide(instance);
 	make(engine());
 	make(engine.of({ url: "fake" }));
-	const _real: ReturnType<typeof engine.of> = engine.of({ url: "fake" });
 	// @ts-expect-error -- a real instance needs config, which an `.of()` slot does not promise
 	const _reverse: ReturnType<typeof engine.of> = engine();
 

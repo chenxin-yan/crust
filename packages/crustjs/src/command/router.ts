@@ -191,7 +191,6 @@ export function resolveCommand(
 	while (offset < argv.length) {
 		const subCommands = current.subCommands;
 		if (!hasChildren(subCommands)) {
-			// No subcommands defined — argv goes to the parser
 			break;
 		}
 

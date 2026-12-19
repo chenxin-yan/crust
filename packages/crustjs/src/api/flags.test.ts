@@ -38,10 +38,12 @@ describe("defineFlag(def)", () => {
 		expect(Object.isFrozen(format)).toBe(true);
 		expect(Object.isFrozen(format.choices)).toBe(true);
 
-		const app = new Crust("cli").flags({ format, output: format });
+		const app = new Crust("cli").flags({ format, output: format }).action(({ flags }) => flags);
 		expect(Object.keys((await snapshot(app)).flags)).toEqual(["format", "output"]);
-		const outcome = await unwrap(run(app, [], { flags: { output: "yaml" } }));
-		expect(outcome.status).toBe("completed");
+		expect(await run(app, [], { flags: { output: "yaml" } })).toMatchObject({
+			status: "completed",
+			result: { format: "json", output: "yaml" },
+		});
 	});
 
 	it("checks the definition eagerly without a name", () => {

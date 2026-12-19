@@ -10,7 +10,7 @@ import type {
 	RunInputPayload,
 	NoKeys,
 } from "../types.ts";
-import type { IsStaticTuple } from "../validation/shared.ts";
+import type { IsStaticTuple, KeysOfAnyBranch } from "../validation/shared.ts";
 
 export declare const commandProviders: unique symbol;
 declare const commandEvents: unique symbol;
@@ -285,8 +285,6 @@ export type RunArguments<Shape extends CommandShape> = readonly [
 	options?: InvocationOptions<ShapeEvent<Shape>>,
 ];
 
-type KeysOf<T> = T extends unknown ? keyof T : never;
-
 // Distribute before collecting keys: keyof a union hides keys unique to one branch.
 // Dynamic keys are checked at runtime; undefined values count as omitted.
 type ExtraRunKeys<Actual, Known> = Actual extends unknown
@@ -314,7 +312,7 @@ type ClosedRunInput<Shape extends CommandShape, Input> = Input extends unknown
 			[K in keyof Input as K extends ("args" | "flags") & keyof RunInput<Shape> ? K : never]:
 				| UnknownRunKeys<
 						NonNullable<Input[K]>,
-						KeysOf<NonNullable<RunInput<Shape>[K & keyof RunInput<Shape>]>>
+						KeysOfAnyBranch<NonNullable<RunInput<Shape>[K & keyof RunInput<Shape>]>>
 				  >
 				// An optional section may hold `undefined`, which `RunInput` accepts.
 				| undefined;
