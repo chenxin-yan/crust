@@ -968,7 +968,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		description += dim(plan.aot ? " · AOT" : " · bytecode");
 	}
 	if (plan.trim) {
-		description += dim(plan.aot ? " · trim" : " · trim (tools only)");
+		description += dim(!plan.aot && plan.trim === true ? " · trim (tools only)" : " · trim");
 	}
 	return {
 		snapshotRunner: compiler.runner,
