@@ -17,6 +17,8 @@ Activate mise in your shell, or prefix the commands below with `mise exec --`. m
 pnpm install
 ```
 
+Run `pnpm install` again after switching branches if dependencies changed. Scripts stop on a stale install instead of updating it. When resolving dependencies, pnpm requires releases to be at least 24 hours old.
+
 ## Development
 
 - `packages/` — published packages

@@ -169,7 +169,7 @@ jobs:
           path: ${{ runner.temp }}/release-pack
 
       - name: Publish packages
-        # Call Bun directly: `pnpm run` installs missing dependencies, with lifecycle scripts, first.
+        # Call Bun directly: this job deliberately has no installed dependencies.
         run: bun scripts/publish-packages.mjs --publish-dir "$RUNNER_TEMP/release-pack"
 
   finalize:
