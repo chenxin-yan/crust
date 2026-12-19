@@ -43,7 +43,7 @@ Local checks use the checked-in translations. A new English message key can caus
 
 ## Search
 
-The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. Building the index on the first query instead can exceed Cloudflare Worker limits.
+The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. A missing index would force the Worker to build it on demand, which can exceed Cloudflare’s resource limits. The build fails if any index is missing or empty.
 
 ## Validation
 

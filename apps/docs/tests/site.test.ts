@@ -82,11 +82,15 @@ const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/inde
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
-it("checks links, fragments, canonical URLs and titles in prerendered pages", async () => {
+it("checks prerendered links, fragments, canonical URLs, titles and search indexes", async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "crust-links-"));
 	try {
 		const root = join(cwd, "dist/client");
 		await mkdir(join(root, "docs"), { recursive: true });
+		await mkdir(join(root, "api/search"), { recursive: true });
+		for (const locale of [gt.defaultLocale, ...gt.locales]) {
+			await writeFile(join(root, "api/search", `${locale}.json`), "{}");
+		}
 		const head = (path: string, title: string) =>
 			`<head><title>${title}</title><link rel="canonical" href="${absoluteUrl(path)}"></head>`;
 		await writeFile(
@@ -122,6 +126,11 @@ it("checks links, fragments, canonical URLs and titles in prerendered pages", as
 			home + '<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>',
 		);
 		expect(valid.status, valid.stderr).toBe(0);
+
+		await rm(join(root, "api/search/es.json"));
+		const missing = await check(home);
+		expect(missing.status).toBe(1);
+		expect(missing.stderr).toContain("/api/search/es.json");
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
 	}
