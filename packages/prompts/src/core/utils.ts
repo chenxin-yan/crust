@@ -148,24 +148,13 @@ export function validateSelection(
 	return null;
 }
 
-/**
- * A normalized choice item with explicit label, value, and optional hint.
- * This is the internal representation used by select, multiselect, and filter prompts.
- */
 export interface NormalizedChoice<T> {
 	readonly label: string;
 	readonly value: T;
 	readonly hint?: string | undefined;
 }
 
-/**
- * Normalize an array of choices into a consistent `{ label, value, hint? }` format.
- *
- * String choices are converted to `{ label: str, value: str }`.
- * Object choices are passed through as-is.
- *
- * @returns Array of normalized choice objects
- */
+/** Use a string as both label and value; preserve object choices by reference. */
 export function normalizeChoices<T>(choices: ReadonlyArray<Choice<T>>): Array<NormalizedChoice<T>> {
 	return choices.map((choice) => {
 		if (typeof choice === "string") {

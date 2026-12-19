@@ -9,7 +9,7 @@ const ansi256 = createStyle({ overrides: { forceColor: "2" } });
 describe("fg", () => {
 	it("rejects unsupported CSS functional notation", () => {
 		for (const input of ["hsl(0, 100%, 50%)", "lab(50% 30 -20)", "color-mix(in srgb, red, blue)"]) {
-			expect(() => always(fg(input))("x")).toThrow(TypeError);
+			expect(() => fg(input)).toThrow(TypeError);
 		}
 	});
 
@@ -20,19 +20,19 @@ describe("fg", () => {
 
 	it("rejects mixed rgb() separators", () => {
 		for (const input of ["rgb(1, 2 3)", "rgb(1 2, 3)"]) {
-			expect(() => always(fg(input))("x")).toThrow(TypeError);
+			expect(() => fg(input)).toThrow(TypeError);
 		}
 	});
 
 	it("rejects legacy packed, object, alpha, and 8-digit inputs", () => {
 		for (const input of [0xff_00_00, { r: 255, g: 0, b: 0 }, [255, 0, 0, 128], "#ff000080"]) {
 			// @ts-expect-error — legacy inputs are intentionally unsupported.
-			expect(() => always(fg(input))("x")).toThrow(TypeError);
+			expect(() => fg(input)).toThrow(TypeError);
 		}
 	});
 
-	it("throws TypeError with quoted input embedded in message", () => {
-		expect(() => always(fg("bogus"))("x")).toThrow('Invalid color input: "bogus"');
+	it("quotes the invalid color at style creation", () => {
+		expect(() => fg("bogus")).toThrow('Invalid color input: "bogus"');
 	});
 });
 
@@ -48,12 +48,12 @@ describe("edge cases", () => {
 	});
 
 	it("rejects out-of-range rgb() channels", () => {
-		expect(() => always(fg("rgb(300, 0, 0)"))("x")).toThrow(TypeError);
-		expect(() => always(fg("rgb(0 0 256)"))("x")).toThrow(TypeError);
+		expect(() => fg("rgb(300, 0, 0)")).toThrow(TypeError);
+		expect(() => fg("rgb(0 0 256)")).toThrow(TypeError);
 	});
 
 	it("rejects 4-digit hex", () => {
-		expect(() => always(fg("#f00a"))("x")).toThrow(TypeError);
+		expect(() => fg("#f00a")).toThrow(TypeError);
 	});
 });
 
@@ -66,10 +66,7 @@ describe("fg — depth fallback", () => {
 	});
 
 	it('depth="16" covers the standard 16-color palette mapping', () => {
-		const cases: ReadonlyArray<{
-			input: string;
-			param: number;
-		}> = [
+		const cases = [
 			{ input: "#000000", param: 30 }, // black
 			{ input: "#800000", param: 31 }, // dark red
 			{ input: "#008000", param: 32 }, // dark green
@@ -96,15 +93,13 @@ describe("fg — depth fallback", () => {
 		expect(never(fg([0, 128, 255]))("hello")).toBe("hello");
 		expect(never(fg("rebeccapurple"))("hello")).toBe("hello");
 	});
-
-	it("empty text + invalid color still throws at every depth", () => {
-		for (const paint of [always, ansi256, ansi16, never]) {
-			expect(() => paint(fg("definitely-not-a-color"))("")).toThrow("Invalid color input");
-		}
-	});
 });
 
-describe("bg — depth fallback", () => {
+describe("bg", () => {
+	it("rejects invalid colors before binding or rendering", () => {
+		expect(() => bg("definitely-not-a-color")).toThrow("Invalid color input");
+	});
+
 	it('depth="256" emits ansi-256 background (38; → 48; swap)', () => {
 		expect(ansi256(bg("#00ff88"))("hello")).toBe("\u001b[48;5;48mhello\u001b[49m");
 	});

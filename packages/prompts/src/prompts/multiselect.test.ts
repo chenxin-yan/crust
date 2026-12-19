@@ -15,7 +15,6 @@ describe("multiselect — default value", () => {
 			default: ["mushrooms"],
 		});
 
-		await tick();
 		prompt.keys("space", "return");
 
 		expect(await prompt.answer).toEqual([]);
@@ -28,7 +27,6 @@ describe("multiselect — default value", () => {
 			default: ["cheese", "nonexistent"],
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		const result = await prompt.answer;
@@ -46,7 +44,6 @@ describe("multiselect — navigation", () => {
 			choices: ["a", "b", "c"],
 		});
 
-		await tick();
 		prompt.keys(...keys, "space", "return");
 
 		expect(await prompt.answer).toEqual(expected);
@@ -71,7 +68,6 @@ describe("multiselect — toggle all / invert", () => {
 			...options,
 		});
 
-		await tick();
 		prompt.keys(...keys, "return");
 
 		expect(await prompt.answer).toEqual(expected);
@@ -91,7 +87,6 @@ describe("multiselect — validation", () => {
 			};
 			const prompt = renderPrompt(multiselect, options);
 
-			await tick();
 			prompt.type(" ");
 			await tick();
 			prompt.keys("return");
@@ -111,7 +106,6 @@ describe("multiselect — validation", () => {
 			min: 2,
 		});
 
-		await tick();
 		prompt.keys("space", "return");
 		await tick();
 
@@ -131,7 +125,6 @@ describe("multiselect — validation", () => {
 			default: ["a", "b"],
 		});
 
-		await tick();
 		prompt.keys("return");
 		await tick();
 
@@ -150,7 +143,6 @@ describe("multiselect — validation", () => {
 			required: true,
 		});
 
-		await tick();
 		prompt.keys("return");
 		await tick();
 		expect(prompt.screen()).toContain("At least one item must be selected");
@@ -174,7 +166,6 @@ describe("multiselect — rendering", () => {
 			default: ["cheese", "mushrooms"],
 		});
 
-		await tick();
 		prompt.keys("return");
 
 		await prompt.answer;
@@ -207,7 +198,7 @@ describe("multiselect — no message", () => {
 		await tick();
 		expect(prompt.screen()).toContain("Pick one or more");
 		expect(prompt.screen()).not.toContain("undefined");
-		expect(prompt.screen()).toContain("a");
+		expect(prompt.screen()).toContain("› ○ a");
 
 		prompt.keys("space", "return");
 

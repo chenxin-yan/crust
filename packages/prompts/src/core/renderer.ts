@@ -151,15 +151,7 @@ function isResizable(output: TerminalOutput): output is ResizableOutput {
 	);
 }
 
-/**
- * Count the number of physical terminal lines a string occupies,
- * accounting for line wrapping based on terminal column width.
- *
- * Each logical line (split by `\n`) may wrap across multiple physical
- * lines when its visible width exceeds the terminal columns.
- *
- * @returns Number of physical lines the content occupies
- */
+/** Count terminal rows, including wraps within each newline-delimited line. */
 function physicalLineCount(content: string, columns: number): number {
 	let count = 0;
 	for (const line of content.split("\n")) {
@@ -228,9 +220,6 @@ export function canPrompt(io?: TerminalIO): boolean {
 	return !isCI() || (input !== undefined && input !== process.stdin);
 }
 
-/**
- * Check if a handleKey result is a submit action.
- */
 function isSubmit<S, T>(result: HandleKeyResult<S, T>): result is SubmitResult<T> {
 	return typeof result === "object" && result !== null && SUBMIT in result;
 }
@@ -252,7 +241,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			reject(signal.reason);
 			return;
 		}
-		// Guard against concurrent prompts sharing an input or output stream.
 		if (activeInputs.has(stdin) || activeOutputs.has(output)) {
 			reject(
 				new Error(
@@ -340,11 +328,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		// Serialize pasted keystrokes so asynchronous handlers cannot race.
 		let processing: Promise<unknown> = Promise.resolve();
 
-		// Debounce rendering: when multiple keypresses arrive in the same
-		// event-loop tick (e.g., pasting text), we defer rendering with
-		// setTimeout(0) so only a single render fires after all state
-		// updates are applied.  Normal single keystrokes are unaffected —
-		// they still produce one render with no perceptible delay.
+		// Coalesce a paste into one frame after this tick's key handlers have updated state.
 		let renderPending: ReturnType<typeof setTimeout> | null = null;
 
 		function scheduleRender(): void {
@@ -478,7 +462,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 					if (renderSubmitted) {
 						renderFrame(renderSubmitted(state, value, theme));
 					}
-					// Write newline to move past the prompt
 					output.write("\n");
 					cleanup();
 					if (unhandled.length > 0) {

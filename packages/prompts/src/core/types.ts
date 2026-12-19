@@ -37,7 +37,7 @@ export interface PromptTheme {
 export type PartialPromptTheme = Partial<PromptTheme>;
 
 /**
- * A choice item for select, multiselect, and filter prompts.
+ * A choice item for list prompts.
  *
  * Accepts either a plain string (where `label === value`, so the string
  * must itself be a `T`) or an object with explicit label, value, and
@@ -78,9 +78,6 @@ export type NotChoiceTuple<C extends ReadonlyArray<unknown>> = {
  * Throw an `Error` to reject the input — the error's `message` is rendered
  * inline below the prompt. Return `void` (or `Promise<void>`) when the value
  * is valid. May be synchronous or asynchronous.
- *
- * This matches the throw-on-fail contract used by `@crustjs/store`'s
- * hand-written `FieldDef.validate` callbacks.
  */
 export type ValidateFn<T> = (value: T) => void | Promise<void>;
 

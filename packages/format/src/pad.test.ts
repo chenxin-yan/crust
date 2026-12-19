@@ -1,36 +1,29 @@
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
 import { center, padEnd, padStart } from "./pad.ts";
 
-describe.each([
+it.each([
 	["padStart", padStart],
 	["padEnd", padEnd],
 	["center", center],
-])("%s", (_name, pad) => {
-	it("returns text unchanged when already at target width", () => {
-		expect(pad("hello", 5)).toBe("hello");
-	});
+])("%s leaves text at or beyond the target width unchanged", (_name, pad) => {
+	expect(pad("hello", 5)).toBe("hello");
+	expect(pad("hello", 4)).toBe("hello");
 });
 
-describe("padStart", () => {
-	it("pads with custom fill character", () => {
-		expect(padStart("hi", 5, ".")).toBe("...hi");
-	});
+it("padStart pads with a custom fill character", () => {
+	expect(padStart("hi", 5, ".")).toBe("...hi");
 });
 
-describe("center", () => {
-	it("puts extra character on the right for odd padding", () => {
-		expect(center("hi", 7)).toBe("  hi   ");
-	});
+it("center puts the extra character on the right for odd padding", () => {
+	expect(center("hi", 7)).toBe("  hi   ");
 });
 
-describe("styled text", () => {
-	it.each([
-		["padStart", padStart, 5, "   ", ""],
-		["padEnd", padEnd, 5, "", "   "],
-		["center", center, 6, "  ", "  "],
-	])("%s pads based on visible width, ignoring ANSI", (_name, pad, width, before, after) => {
-		const styled = "\u001b[1mhi\u001b[22m";
-		expect(pad(styled, width)).toBe(`${before}${styled}${after}`);
-	});
+it.each([
+	["padStart", padStart, 5, "   ", ""],
+	["padEnd", padEnd, 5, "", "   "],
+	["center", center, 6, "  ", "  "],
+])("%s pads based on visible width, ignoring ANSI", (_name, pad, width, before, after) => {
+	const styled = "\u001b[1mhi\u001b[22m";
+	expect(pad(styled, width)).toBe(`${before}${styled}${after}`);
 });

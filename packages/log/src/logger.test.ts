@@ -14,19 +14,20 @@ it("checks the inherited threshold before inspecting any fields", () => {
 	expect(sink).not.toHaveBeenCalled();
 });
 
-it.each(["debug", "info", "warn", "error", "silent"] as const)("filters at %s", (level) => {
+it.each([
+	{ level: "debug", expected: ["debug", "info", "warn", "error"] },
+	{ level: "info", expected: ["info", "warn", "error"] },
+	{ level: "warn", expected: ["warn", "error"] },
+	{ level: "error", expected: ["error"] },
+	{ level: "silent", expected: [] },
+] as const)("filters at $level", ({ level, expected }) => {
 	const events: Array<LogEvent> = [];
 	const log = createLogger({ sink: (event) => events.push(event), level });
-	const levels = ["debug", "info", "warn", "error"] as const;
-	for (const method of levels) {
+	for (const method of ["debug", "info", "warn", "error"] as const) {
 		log[method]("event");
 	}
 	expect(events).toEqual(
-		levels.slice([...levels, "silent"].indexOf(level)).map((severity) => ({
-			level: severity,
-			message: "event",
-			fields: {},
-		})),
+		expected.map((severity) => ({ level: severity, message: "event", fields: {} })),
 	);
 });
 

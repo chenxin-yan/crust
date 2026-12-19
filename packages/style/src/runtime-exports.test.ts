@@ -30,7 +30,8 @@ it.each([
 
 		expect(bold(42)).toBe(ansi ? "\u001b[1m42\u001b[22m" : "42");
 		expect(red`count: ${42}`).toBe(colors ? "\u001b[31mcount: 42\u001b[39m" : "count: 42");
-		expect(error("failed")).toBe(bold(red("failed")));
+		const failed = colors ? "\u001b[31mfailed\u001b[39m" : "failed";
+		expect(error("failed")).toBe(ansi ? `\u001b[1m${failed}\u001b[22m` : failed);
 		for (const style of [bold, red, error, createStyle()(error)]) {
 			expect(style(null)).toBe("");
 			expect(style(undefined)).toBe("");

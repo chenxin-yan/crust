@@ -1,5 +1,5 @@
 import { createSpinnerHandle } from "./spinner.ts";
-import type { SpinnerHandle, SpinnerHandleOptions, SpinnerOutcome } from "./spinner.ts";
+import type { SpinnerHandleOptions, SpinnerOutcome } from "./spinner.ts";
 
 export interface ProgressOptions extends SpinnerHandleOptions {
 	/** Total number of units of work. */
@@ -29,7 +29,7 @@ export function progress(options: ProgressOptions): ProgressHandle {
 	let current = 0;
 	let message = options.message;
 
-	const handle: SpinnerHandle = createSpinnerHandle(options, () => ` (${current}/${total})`);
+	const handle = createSpinnerHandle(options, () => ` (${current}/${total})`);
 
 	return {
 		start: handle.start,

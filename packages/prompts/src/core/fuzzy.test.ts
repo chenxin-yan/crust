@@ -37,7 +37,6 @@ describe("fuzzyMatch", () => {
 	});
 
 	it("word boundary bonus increases score", () => {
-		// "c" matching after a separator should score higher than mid-word
 		const wordBoundary = fuzzyMatch("c", "foo-config");
 		const midWord = fuzzyMatch("c", "abcdef");
 		expect(wordBoundary.match).toBe(true);
@@ -81,18 +80,15 @@ describe("fuzzyMatch", () => {
 });
 
 describe("fuzzyFilter", () => {
-	const items = [
-		{ label: "TypeScript", value: "ts" },
-		{ label: "JavaScript", value: "js" },
-		{ label: "Rust", value: "rs" },
-		{ label: "Python", value: "py" },
-		{ label: "Go", value: "go" },
-	];
-
 	it("empty query returns all items", () => {
+		const items = [
+			{ label: "Rust", value: "rs" },
+			{ label: "Go", value: "go" },
+		];
 		const results = fuzzyFilter("", items);
-		expect(results.length).toBe(items.length);
-		for (const r of results) {
+		expect(results).toHaveLength(items.length);
+		for (const [index, r] of results.entries()) {
+			expect(r.item).toBe(items[index]);
 			expect(r.score).toBe(0);
 			expect(r.indices).toEqual([]);
 		}

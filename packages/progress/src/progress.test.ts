@@ -47,8 +47,6 @@ describe("progress — determinate", () => {
 		progress.advance(2);
 		progress.stop("error", "Upload failed");
 
-		const text = writes.join("");
-		expect(text).toContain("✗");
-		expect(text).toContain("Upload failed (2/5)");
+		expect(writes.join("")).toContain("✗ Upload failed (2/5)");
 	});
 });

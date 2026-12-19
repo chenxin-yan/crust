@@ -90,10 +90,8 @@ function createHandleKey<T>(
 			const newSelected = new Set(state.selected);
 			if (newSelected.has(state.cursor)) {
 				newSelected.delete(state.cursor);
-			} else {
-				if (max === undefined || newSelected.size < max) {
-					newSelected.add(state.cursor);
-				}
+			} else if (max === undefined || newSelected.size < max) {
+				newSelected.add(state.cursor);
 			}
 			return { ...state, selected: newSelected, error: null };
 		}
@@ -101,11 +99,8 @@ function createHandleKey<T>(
 		if (key.name === "a" && !key.ctrl && !key.meta) {
 			// With `max`, a capped selection counts as "all" so the next press clears it.
 			const allSelected = state.selected.size >= Math.min(totalItems, max ?? totalItems);
-			let newSelected: Set<number>;
-			if (allSelected) {
-				newSelected = new Set<number>();
-			} else {
-				newSelected = new Set<number>();
+			const newSelected = new Set<number>();
+			if (!allSelected) {
 				for (let i = 0; i < totalItems; i++) {
 					if (max !== undefined && newSelected.size >= max) {
 						break;

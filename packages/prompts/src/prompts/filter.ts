@@ -79,9 +79,7 @@ function renderFilter<T>(
 
 	const lines: Array<string> = [formatPromptLine(prefix, msg, queryLine)];
 
-	const totalResults = state.results.length;
-
-	if (totalResults === 0 && state.query.length > 0) {
+	if (state.results.length === 0 && state.query.length > 0) {
 		lines.push(theme.hint("No matches"));
 		return lines.join("\n");
 	}

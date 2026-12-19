@@ -6,7 +6,7 @@ import { withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TuiObservation, TuiOutcome, TuiScenario } from "../tests/fixtures/run-tui.ts";
-import { asReadStream, asWriteStream, defined } from "../tests/helpers.ts";
+import { asReadStream, asWriteStream } from "../tests/helpers.ts";
 import { NonInteractiveError, runTui } from "./index.ts";
 
 const fixture = fileURLToPath(new URL("../tests/fixtures/run-tui.ts", import.meta.url));
@@ -57,8 +57,10 @@ function observe(scenario: TuiScenario): TuiObservation {
 	const result = spawnSync("bun", [fixture, scenario], { encoding: "utf8", timeout: 10_000 });
 	expect(result.status, result.stderr).toBe(0);
 	const observation = result.stdout.match(/^OBSERVATION (.+)$/m)?.[1];
-	expect(observation, result.stdout).toBeDefined();
-	const observed: unknown = JSON.parse(defined(observation, "an OBSERVATION line"));
+	if (observation === undefined) {
+		throw new Error(`Expected an OBSERVATION line, got:\n${result.stdout}`);
+	}
+	const observed: unknown = JSON.parse(observation);
 	if (!isObservation(observed)) {
 		throw new Error(`Expected a TuiObservation, got ${observation}`);
 	}
