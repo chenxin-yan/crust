@@ -51,14 +51,14 @@ it("restores indented CLI examples without changing GT's heading IDs on repeated
 	expect(await finalizePage(source, expected, "test.es.mdx")).toBe(expected);
 });
 
-it.each(["## Uso", "### Uso [#usage]", "## Uso [#other]", "Sin título"])(
-	"rejects broken translated headings: %s",
-	async (translated) => {
-		await expect(finalizePage("## Usage", translated, "test.es.mdx")).rejects.toThrow(
-			"test.es.mdx",
-		);
-	},
-);
+it.each([
+	["## Uso", "test.es.mdx: expected h2 #usage, found h2 #uso"],
+	["### Uso [#usage]", "test.es.mdx: expected h2 #usage, found h3 #usage"],
+	["## Uso [#other]", "test.es.mdx: expected h2 #usage, found h2 #other"],
+	["Sin título", "test.es.mdx, found 0"],
+])("rejects broken translated headings: %s", async (translated, diagnostic) => {
+	await expect(finalizePage("## Usage", translated, "test.es.mdx")).rejects.toThrow(diagnostic);
+});
 
 it("checks nested MDX headings but ignores heading-like comments in examples", async () => {
 	const source = "<Step>\n### Install\n</Step>\n\n```sh\n# Output\n```";

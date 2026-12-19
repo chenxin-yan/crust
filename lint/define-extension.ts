@@ -77,11 +77,11 @@ export function importedBinding(
 	name: string,
 ): { readonly module: Module; readonly name: string } | undefined {
 	for (const statement of module.program.body) {
-		const binding =
-			statement.type === "ImportDeclaration"
-				? statement.specifiers.find((specifier) => specifier.local.name === name)
-				: undefined;
-		if (statement.type === "ImportDeclaration" && binding !== undefined) {
+		if (statement.type !== "ImportDeclaration") {
+			continue;
+		}
+		const binding = statement.specifiers.find((specifier) => specifier.local.name === name);
+		if (binding !== undefined) {
 			const from =
 				binding.type === "ImportNamespaceSpecifier"
 					? undefined
@@ -149,12 +149,11 @@ export function defineExtensionArguments(module: Module): Array<ESTree.Node> {
 	const names = defineExtensionNames(module.program);
 	const ids: Array<ESTree.Node> = [];
 	for (const node of nodes(module.program)) {
-		const id = node.type === "CallExpression" ? node.arguments[0] : undefined;
-		if (
-			node.type === "CallExpression" &&
-			id !== undefined &&
-			isDefineExtension(node.callee, names)
-		) {
+		if (node.type !== "CallExpression") {
+			continue;
+		}
+		const id = node.arguments[0];
+		if (id !== undefined && isDefineExtension(node.callee, names)) {
 			ids.push(id);
 		}
 	}

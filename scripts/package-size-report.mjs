@@ -25,10 +25,8 @@ import { cliFixture } from "./cli-fixture.mjs";
 /**
  * @typedef {object} PackageManifest
  * @property {string} name
- * @property {string} [version]
  * @property {boolean} [private]
  * @property {Record<string, unknown>} [exports]
- * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [peerDependencies]
  */
 

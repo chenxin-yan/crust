@@ -63,9 +63,10 @@ it("the landing command greets by name and exposes its inputs through help and s
 
 it("the docs overview command prints the file size as text or JSON without extra output", async () => {
 	const cli = fileURLToPath(new URL("../examples/landing/size.ts", import.meta.url));
-	const bytes = (await readFile(cli)).length;
+	const file = import.meta.filename;
+	const bytes = (await readFile(file)).length;
 	for (const args of [[], ["--json"]]) {
-		const result = spawnSync("bun", [cli, cli, ...args], { encoding: "utf8", timeout: 5000 });
+		const result = spawnSync("bun", [cli, file, ...args], { encoding: "utf8", timeout: 5000 });
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toBe(args.length ? JSON.stringify({ bytes }) + "\n" : `${bytes} bytes\n`);
@@ -221,7 +222,10 @@ it("commands guide alias example expands only a first word that is an alias", ()
 		status: 0,
 		stdout: "checking out #12\n",
 	});
-	expect(runGuideExample("commands-aliases.ts", ["pr", "co", "12"])).toMatchObject({ status: 2 });
+	expect(runGuideExample("commands-aliases.ts", ["pr", "co", "12"])).toMatchObject({
+		status: 2,
+		stderr: 'Error: Unknown command "co".\n',
+	});
 });
 
 it.each([

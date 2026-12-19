@@ -18,14 +18,11 @@ function Lines({ lines, runtime }: { lines: ReadonlyArray<Line>; runtime: Runtim
 	return (
 		<pre className="fn-showcase-lines">
 			{lines.map((line, index) => {
-				const prompt = line.kind === "run" || line.kind === "cmd";
+				const kind = line.kind === "run" ? "cmd" : line.kind;
 				const text =
 					line.kind === "run" ? `${runtime.run(line.file)} ${line.args}`.trimEnd() : line.text;
 				return (
-					<span
-						key={index}
-						className={`fn-showcase-line ${prompt ? "fn-showcase-line-cmd" : `fn-showcase-line-${line.kind}`}`}
-					>
+					<span key={index} className={`fn-showcase-line fn-showcase-line-${kind}`}>
 						{text || " "}
 					</span>
 				);
@@ -55,9 +52,7 @@ export default function Showcase({ messages }: { messages: typeof home.showcase 
 			const distance = bounds.height - viewport;
 			const progress = distance > 0 ? Math.min(1, Math.max(0, -bounds.top / distance)) : 1;
 			// The rule is vertical beside the panels and horizontal when it becomes a bar; CSS reads the variable.
-			if (rule.current) {
-				rule.current.style.setProperty("--fn-showcase-progress", String(progress));
-			}
+			rule.current?.style.setProperty("--fn-showcase-progress", String(progress));
 			// Active: the panel whose centre is nearest the viewport centre.
 			let nearest = 0;
 			let best = Number.POSITIVE_INFINITY;
@@ -94,11 +89,9 @@ export default function Showcase({ messages }: { messages: typeof home.showcase 
 
 	return (
 		<section ref={section} className="fn-showcase" aria-labelledby="fn-showcase-eyebrow">
-			{/* `.fn-eyebrow` is the landing page's section label, shared with Modules. */}
 			<p id="fn-showcase-eyebrow" className="fn-eyebrow fn-showcase-eyebrow">
 				{messages.heading}
 			</p>
-			{/* Pinned aside: the label column stays at eye level while the panels pass. */}
 			<aside className="fn-showcase-head">
 				<div ref={rule} className="fn-showcase-rule" aria-hidden="true" />
 				{/* Keyed so a change fades the new name in instead of snapping. */}

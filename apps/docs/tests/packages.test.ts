@@ -172,8 +172,9 @@ describe("remarkPackageTable", () => {
 	});
 
 	it("keeps other nodes and rejects an unknown group", () => {
-		const paragraph: Content = { type: "paragraph", children: [] };
-		expect(expand([paragraph])).toEqual([paragraph]);
+		expect(expand([{ type: "paragraph", children: [] }])).toEqual([
+			{ type: "paragraph", children: [] },
+		]);
 		expect(() => expand([packageTable("core")])).toThrow(
 			'index.mdx from <PackageTable>: unknown group "core"',
 		);

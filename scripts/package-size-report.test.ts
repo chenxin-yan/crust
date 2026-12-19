@@ -204,10 +204,17 @@ describe("compare", () => {
 				{ name: "`@crustjs/core` tooling-docs fixture", base: sized, pr: sized },
 			],
 		});
-		// Six rows have both sizes, the one only the base has does not; the head's padding is
-		// in the head's bundles alone.
-		const paired = area.rows.filter((row) => row.base !== undefined && row.pr !== undefined);
-		expect(paired).toHaveLength(6);
-		expect(paired.filter(({ base: before = 0, pr = 0 }) => pr > before + 1000)).toHaveLength(4);
+		expect(area.rows[2]).not.toHaveProperty("pr");
+		// Only CrustError and the tooling helper retain the head's padding.
+		expect(
+			area.rows
+				.filter(({ base: before = 0, pr = 0 }) => pr > before + 1000)
+				.map(({ name }) => name),
+		).toEqual([
+			"`@crustjs/core`",
+			"`@crustjs/core/tooling`",
+			"`@crustjs/core` error-only fixture",
+			"`@crustjs/core` tooling-docs fixture",
+		]);
 	});
 });

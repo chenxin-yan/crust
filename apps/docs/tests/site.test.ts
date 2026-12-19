@@ -139,13 +139,13 @@ it.each([gt.defaultLocale, ...gt.locales])(
 );
 
 it("sitemap lists each Fumadocs page once, including the docs index", async () => {
-	expect(source.getPage([])?.url).toBe("/docs");
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TanStack types `handlers` as a map or a factory of handlers that take a request context; this route declares a map whose GET takes none.
 	const handlers = sitemap.options.server?.handlers as { GET: () => Promise<Response> };
 	const response = await handlers.GET();
 	const xml = await response.text();
 	const locations = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
 	expect(response.headers.get("Content-Type")).toBe("application/xml");
+	expect(locations).toContain("https://crustjs.com/docs");
 	expect(locations).toEqual([
 		absoluteUrl("/"),
 		...gt.locales.map((locale) => absoluteUrl(`/${locale}`)),
@@ -183,7 +183,7 @@ it("serves each page's Markdown at the `${url}.md` the page actions link", async
 });
 
 it("landing module list links every module page", () => {
-	const linked = MODULES.flatMap((m) => (m.doc ? [m.doc] : []));
+	const linked = MODULES.map((m) => m.doc);
 	const pages = source
 		.getPages("en")
 		.filter((page) => page.slugs.length === 2 && page.slugs[0] === "modules")
@@ -236,7 +236,7 @@ it("landing scaffold tabs match the Quick start `npm` fence and share its group"
 		"utf8",
 	);
 	const landingGroup = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landingSource)?.[1];
-	expect(landingGroup).toBeDefined();
+	expect(landingGroup).toBe(remarkNpmOptions.persist.id);
 	expect(landingSource).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
 	expect(attribute(tabs, "groupId")).toBe(landingGroup);
 	const commands = Object.fromEntries(

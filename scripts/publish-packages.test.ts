@@ -36,14 +36,19 @@ function writeArchive(
 	execFileSync("tar", ["-czf", file, "-C", source, "package"]);
 }
 
+const publisher = join(import.meta.dirname, "publish-packages.mjs");
+
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "crust-publisher-test-"));
+});
+
+function setupUpload() {
 	artifacts = join(root, "artifacts");
 	mkdirSync(artifacts);
 	mkdirSync(join(root, "bin"));
 	script = join(root, "publish-packages.mjs");
 	// Upload must work without workspace source, staging trees, or node_modules.
-	copyFileSync(join(import.meta.dirname, "publish-packages.mjs"), script);
+	copyFileSync(publisher, script);
 	writeFileSync(join(root, "registry.json"), "[]");
 	writeFileSync(join(root, "calls.jsonl"), "");
 	const packages = names.map((name, index) => {
@@ -94,7 +99,7 @@ if (args[0] === "config") {
 `,
 	);
 	chmodSync(npm, 0o755);
-});
+}
 
 afterEach(async () => {
 	await reapBoundedProcesses();
@@ -137,6 +142,8 @@ function calls(): Array<Array<string>> {
 }
 
 describe("repository release upload", () => {
+	beforeEach(setupUpload);
+
 	it("preflights the full cohort, resumes partial uploads, and succeeds when nothing remains", async () => {
 		const first = await run({ FAIL_PACKAGE: "@fixture/platform-b" });
 		expect(first.exitCode).not.toBe(0);
@@ -295,15 +302,26 @@ const writeJson = (path: string, manifest: PackageManifest) => {
 	writeFileSync(path, JSON.stringify(manifest));
 };
 
+function preparePack(publishSource = "") {
+	const workspace = join(root, "workspace");
+	const pack = join(root, "pack");
+	const entry = join(workspace, "scripts", "publish-packages.mjs");
+	mkdirSync(join(workspace, "scripts"), { recursive: true });
+	copyFileSync(publisher, entry);
+	mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
+	writeFileSync(join(workspace, "packages", "crust", "src", "publish.ts"), publishSource);
+	writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+	return {
+		workspace,
+		pack,
+		runPack: () =>
+			runBoundedProcess("bun", [entry, "--pack-dir", pack], { cwd: workspace, timeout: 4000 }),
+	};
+}
+
 describe("repository release pack", () => {
 	it("packs public pnpm workspace packages in dependency order with lifecycle LICENSE files", async () => {
-		const workspace = join(root, "workspace");
-		const pack = join(root, "pack");
-		mkdirSync(join(workspace, "scripts"), { recursive: true });
-		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
-		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
-		writeFileSync(join(workspace, "packages", "crust", "src", "publish.ts"), "");
-		writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		const { workspace, pack, runPack } = preparePack();
 		writeFileSync(join(workspace, "LICENSE"), "fixture license");
 		writeJson(join(workspace, "package.json"), { name: "fixture-root", private: true });
 		const scripts = { prepack: "cp ../../LICENSE LICENSE", postpack: "rm -f LICENSE" };
@@ -329,11 +347,7 @@ describe("repository release pack", () => {
 			timeout: 4000,
 		});
 		expect(install.exitCode, install.stderr).toBe(0);
-		const result = await runBoundedProcess(
-			"bun",
-			[join(workspace, "scripts", "publish-packages.mjs"), "--pack-dir", pack],
-			{ cwd: workspace, timeout: 4000 },
-		);
+		const result = await runPack();
 		expect(result.exitCode, result.stderr).toBe(0);
 		expect(JSON.parse(readFileSync(join(pack, "packages.json"), "utf8"))).toEqual([
 			{ name: "@fixture/lib", version: "1.0.0", file: "0.tgz" },
@@ -357,17 +371,11 @@ describe("repository release pack", () => {
 	});
 
 	it("refuses a binary stage that lacks a crust.targets target, as crust publish does", async () => {
-		const workspace = join(root, "partial");
-		const cli = join(workspace, "packages", "cli");
-		mkdirSync(join(workspace, "scripts"), { recursive: true });
-		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
-		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
 		// The real stage checks; the staged packages are not read, so only those checks can reject the stage.
-		writeFileSync(
-			join(workspace, "packages", "crust", "src", "publish.ts"),
+		const { workspace, runPack } = preparePack(
 			`export { assertStageMatchesProject, readPublishManifest } from ${JSON.stringify(join(import.meta.dirname, "..", "packages", "crust", "src", "publish.ts"))};\nexport const validatePublishManifest = () => [];\n`,
 		);
-		writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		const cli = join(workspace, "packages", "cli");
 		mkdirSync(join(cli, ".crust"), { recursive: true });
 		writeFileSync(
 			join(cli, "package.json"),
@@ -399,41 +407,20 @@ describe("repository release pack", () => {
 				publishOrder: ["linux-x64", "root"],
 			}),
 		);
-		const result = await runBoundedProcess(
-			"bun",
-			[
-				join(workspace, "scripts", "publish-packages.mjs"),
-				"--pack-dir",
-				join(root, "partial-pack"),
-			],
-			{ cwd: workspace, timeout: 4000 },
-		);
+		const result = await runPack();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("Stage is incomplete");
 		expect(result.stderr).toContain("bun-darwin-arm64");
 	});
 
 	it("refuses a manifest whose private field is not a boolean, instead of skipping its package", async () => {
-		const workspace = join(root, "malformed");
-		mkdirSync(join(workspace, "scripts"), { recursive: true });
-		copyFileSync(script, join(workspace, "scripts", "publish-packages.mjs"));
-		mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
-		writeFileSync(join(workspace, "packages", "crust", "src", "publish.ts"), "");
-		writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		const { workspace, runPack } = preparePack();
 		mkdirSync(join(workspace, "packages", "lib"));
 		writeFileSync(
 			join(workspace, "packages", "lib", "package.json"),
 			JSON.stringify({ name: "@fixture/lib", version: "1.0.0", private: "false" }),
 		);
-		const result = await runBoundedProcess(
-			"bun",
-			[
-				join(workspace, "scripts", "publish-packages.mjs"),
-				"--pack-dir",
-				join(root, "malformed-pack"),
-			],
-			{ cwd: workspace, timeout: 4000 },
-		);
+		const result = await runPack();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("a boolean private field");
 	});

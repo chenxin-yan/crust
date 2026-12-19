@@ -589,7 +589,7 @@ function startup(checks = modes) {
 	return tables;
 }
 
-const signed = (value, digits = 1) => `${value < 0 ? "" : "+"}${value.toFixed(digits)}`;
+const signed = (value) => `${value < 0 ? "" : "+"}${ms(value)}`;
 
 function startupReport(tables) {
 	return tables
@@ -620,8 +620,6 @@ function size() {
 		const code = readFileSync(join(shipped, "node", `${library.id}.mjs`));
 		return {
 			label: label(library),
-			tree: library.tree,
-			kind: "plain",
 			minified: code.length,
 			gzip: gzipSync(code).length,
 		};
