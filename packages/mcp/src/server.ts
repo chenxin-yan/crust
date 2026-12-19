@@ -151,15 +151,11 @@ async function callCommandTool(
 }
 
 /** Prepares the tools once; each call of the result builds a new server for them. */
-async function serverFactory(
-	snapshot: CommandSnapshot,
-	run: RunCommand,
-	options: McpToolsOptions,
-	// oxlint-disable-next-line typescript/no-deprecated -- Low-level `Server` registers raw JSON Schema tool handlers directly instead of `McpServer`'s Zod wrapper.
-): Promise<() => Server> {
+async function serverFactory(snapshot: CommandSnapshot, run: RunCommand, options: McpToolsOptions) {
 	const entries = toolEntriesFromSnapshot(snapshot, options);
 	const tools = entries.map(([tool]) => listedTool(tool));
 	const byName = new Map(entries.map((entry) => [entry[0].name, entry]));
+	// oxlint-disable-next-line typescript/no-deprecated -- Low-level `Server` registers raw JSON Schema tool handlers directly instead of `McpServer`'s Zod wrapper.
 	const { ProtocolError, ProtocolErrorCode, Server } = await import("@modelcontextprotocol/server");
 	return () => {
 		const server = new Server(

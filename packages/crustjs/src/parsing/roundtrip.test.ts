@@ -106,7 +106,7 @@ async function checkCase(
 	if (fromStructured.ok && fromArgv.ok) {
 		// Native deep equality compares URLs by value and tolerates cyclic schema output.
 		if (!isDeepStrictEqual(fromStructured.bound, fromArgv.bound)) {
-			return fail("structured and argv binding diverged");
+			fail("structured and argv binding diverged");
 		}
 		return;
 	}

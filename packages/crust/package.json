@@ -60,7 +60,7 @@
 		"@crustjs/format": "workspace:*",
 		"@crustjs/style": "workspace:*",
 		"@crustjs/utils": "workspace:*",
-		"acorn": "^8.19.0",
+		"acorn": "^8.19.2",
 		"validate-npm-package-name": "^7.0.2",
 		"verkit": "^0.5.0"
 	},
@@ -70,11 +70,11 @@
 	},
 	"devDependencies": {
 		"@arethetypeswrong/core": "^0.18.5",
-		"@tsdown/exe": "0.23.8",
+		"@tsdown/exe": "0.23.10",
 		"@types/validate-npm-package-name": "^4.0.2",
 		"crustjs": "workspace:*",
 		"publint": "^0.3.25",
-		"tsdown": "0.23.8",
+		"tsdown": "0.23.10",
 		"vite-plus": "catalog:"
 	},
 	"engines": {

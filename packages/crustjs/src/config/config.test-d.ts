@@ -24,7 +24,6 @@ const config = defineConfig({
 });
 
 // get(): each value as the setting's flag would have it.
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- compile-only: the body is type-checked, never run.
 void (async () => {
 	type _Values = Expect<
 		Equal<

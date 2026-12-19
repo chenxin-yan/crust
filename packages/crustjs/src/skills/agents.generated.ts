@@ -1,4 +1,4 @@
-// Generated from the agent registry of skills@1.10.1 (https://github.com/vercel-labs/skills).
+// Generated from the agent registry of skills@1.11.0 (https://github.com/vercel-labs/skills).
 // skills is MIT licensed: Copyright (c) 2026 Vercel, Inc.
 // Do not edit; regenerate with `pnpm --filter crustjs run generate:agents`.
 
@@ -132,7 +132,7 @@ export const AGENTS = {
 	fx: ["fx", ".agents/skills", ".agents/skills"],
 	"gemini-cli": ["Gemini CLI", ".agents/skills", ".gemini/skills"],
 	"github-copilot": ["GitHub Copilot", ".agents/skills", ".copilot/skills"],
-	goose: ["Goose", ".goose/skills", ".config/goose/skills", "XDG_CONFIG_HOME", "goose/skills"],
+	goose: ["Goose", ".agents/skills", ".config/goose/skills", "XDG_CONFIG_HOME", "goose/skills"],
 	grok: ["Grok Build", ".grok/skills", ".grok/skills", "GROK_HOME", "skills"],
 	"hermes-agent": ["Hermes Agent", ".hermes/skills", ".hermes/skills", "HERMES_HOME", "skills"],
 	"iflow-cli": ["iFlow CLI", ".iflow/skills", ".iflow/skills"],
@@ -183,6 +183,6 @@ export const AGENTS = {
 	windsurf: ["Windsurf", ".windsurf/skills", ".codeium/windsurf/skills"],
 	zcode: ["ZCode", ".zcode/skills", ".zcode/skills"],
 	zed: ["Zed", ".agents/skills", ".agents/skills"],
-	zencoder: ["Zencoder", ".zencoder/skills", ".zencoder/skills"],
+	zencoder: ["Zencoder", ".agents/skills", ".agents/skills"],
 	zenflow: ["Zenflow", ".zencoder/skills", ".zencoder/skills"],
 } as const;

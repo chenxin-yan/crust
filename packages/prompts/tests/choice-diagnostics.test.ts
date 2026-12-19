@@ -40,7 +40,7 @@ void multifilter({ choices: FEATURES, initial: ["bogus"] });
 		);
 		const result = spawnSync(tscBin, ["-p", fixture], { timeout: 60_000 });
 		const output = result.stdout.toString() + result.stderr.toString();
-		expect(result.status).toBe(1);
+		expect(result.status, output).toBe(2);
 		expect(output.match(/input\.ts\(\d+,\d+\)/g)).toEqual([
 			"input.ts(3,34)",
 			"input.ts(4,34)",

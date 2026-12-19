@@ -5,12 +5,12 @@ packages:
   - scripts
 
 catalog:
-  "@modelcontextprotocol/client": ^2.4.0
+  "@modelcontextprotocol/client": ^2.6.0
   # The docs examples type-check against @crustjs/effect, so both must resolve one copy.
   effect: 4.2.1
-  typescript: ^7.0.2
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  typescript: ^7.1.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
   zod: ^4.6.7
 
 overrides:
@@ -21,21 +21,3 @@ overrides:
 allowBuilds:
   esbuild: false
   workerd: false
-
-minimumReleaseAgeExclude:
-  - "@generaltranslation/api@12.0.0-samsara.23"
-  - "@generaltranslation/auth@12.0.0-samsara.23"
-  - "@generaltranslation/format@12.0.0-samsara.23"
-  - "@generaltranslation/icu@12.0.0-samsara.23"
-  - "@generaltranslation/python-extractor@12.0.0-samsara.23"
-  - "@generaltranslation/supported-locales@12.0.0-samsara.23"
-  - "@generaltranslation/svelte-extractor@12.0.0-samsara.23"
-  - "@generaltranslation/vue-extractor@12.0.0-samsara.23"
-  - generaltranslation@12.0.0-samsara.23
-  - gt-remark@12.0.0-samsara.23
-  - gt@12.0.0-samsara.23
-  - "@generaltranslation/compiler@12.0.0-samsara.23"
-  - "@generaltranslation/react-core@12.0.0-samsara.23"
-  - gt-i18n@12.0.0-samsara.23
-  - gt-react@12.0.0-samsara.23
-  - gt-tanstack-start@12.0.0-samsara.23

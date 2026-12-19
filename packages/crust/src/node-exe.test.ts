@@ -75,7 +75,7 @@ const nodeCompiler = (version: string): BuildCompiler => ({
 describe("Node binary compiler", () => {
 	const nodePath = which("node");
 	const pins = crustPackage.devDependencies;
-	const backend = { version: "0.23.8", engines: "^22.18.0 || ^24.11.0 || >=26.0.0" };
+	const backend = { version: "0.23.10", engines: "^22.18.0 || ^24.11.0 || >=26.0.0" };
 	// A loadable stand-in for a tsdown or @tsdown/exe package at `version`.
 	const fakePackage = async (at: string, name: string, version: string) => {
 		await mkdir(at, { recursive: true });
@@ -171,7 +171,7 @@ exports.resolveNodeBinary = async () => {
 		expect(() =>
 			assertNodeExeBackendSupports(nodeCompiler("25.9.0"), { ...backend, seaMinVersion: "25.7.0" }),
 		).toThrow(
-			'Node 25.9.0 (/opt/node/bin/node) is not supported by tsdown 0.23.8, which builds node standalone binaries: its package requires Node "^22.18.0 || ^24.11.0 || >=26.0.0".\n' +
+			'Node 25.9.0 (/opt/node/bin/node) is not supported by tsdown 0.23.10, which builds node standalone binaries: its package requires Node "^22.18.0 || ^24.11.0 || >=26.0.0".\n' +
 				"  Binaries embed the selected node's version; crust does not install or upgrade it.\n" +
 				"  Put a supported node first on PATH (e.g. with your version manager).",
 		);
@@ -181,7 +181,7 @@ exports.resolveNodeBinary = async () => {
 				seaMinVersion: "25.7.0",
 			}),
 		).toThrow(
-			"Node 24.21.0 (/opt/node/bin/node) cannot build standalone executables: tsdown 0.23.8's executable builder requires Node 25.7.0 or later.",
+			"Node 24.21.0 (/opt/node/bin/node) cannot build standalone executables: tsdown 0.23.10's executable builder requires Node 25.7.0 or later.",
 		);
 		expect(() => assertNodeExeBackendSupports(nodeCompiler("24.21.0"), backend)).not.toThrow();
 		expect(() =>
@@ -199,7 +199,7 @@ exports.resolveNodeBinary = async () => {
 			const project = resolve(import.meta.dirname, "..");
 			const compiler = { ...nodeCompiler("24.21.0"), runner: resolveNodeBuildRunner() };
 			await expect(resolveNodeExeBackend(compiler, project)).rejects.toThrow(
-				`Node 24.21.0 (${nodePath}) cannot build standalone executables: tsdown 0.23.8's executable builder requires Node 25.7.0 or later.`,
+				`Node 24.21.0 (${nodePath}) cannot build standalone executables: tsdown 0.23.10's executable builder requires Node 25.7.0 or later.`,
 			);
 			await expect(
 				resolveNodeExeBackend({ ...compiler, version: "25.9.0" }, project),

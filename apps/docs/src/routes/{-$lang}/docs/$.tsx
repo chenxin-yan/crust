@@ -27,13 +27,15 @@ import { i18n } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
 
+const pages = docs.client();
+
 export const Route = createFileRoute("/{-$lang}/docs/$")({
 	component: Page,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
 	loader: async ({ params: { lang, _splat: splat } }) => {
 		const slugs = splat?.split("/") ?? [];
 		const data = await serverLoader({ data: { lang, slugs } });
-		await docs.getPage(data.path)?.preload();
+		await pages.getPage(data.path)?.preload();
 		return data;
 	},
 	head: ({ loaderData }) => {
@@ -88,7 +90,7 @@ function Content({
 	path: string;
 	meta: { title: string; description?: string };
 }) {
-	const page = docs.getPage(path);
+	const page = pages.getPage(path);
 	if (!page) {
 		throw new Error(`unknown page: ${path}`);
 	}

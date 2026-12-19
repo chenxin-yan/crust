@@ -243,11 +243,11 @@ function hasNodeInvalidSegment(target: string): boolean {
 		});
 }
 
-const fail = (detail: string): never => {
+function fail(detail: string): never {
 	throw new Error(
 		`package.json exports ${detail}\n  crust build stages only bin/, Extension artifacts, and crust.include directories into the root package; point exports at a crust.include directory or remove the field.`,
 	);
-};
+}
 
 /**
  * Checks a package.json `exports` map against the staged root package: every
@@ -301,9 +301,7 @@ function validateStagedExports(
 			return;
 		}
 		if (!isJsonObject(target)) {
-			return fail(
-				`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`,
-			);
+			fail(`${at} must be a path, null, or a conditions object, not ${JSON.stringify(target)}.`);
 		}
 		for (const [condition, value] of Object.entries(target)) {
 			if (condition.startsWith(".")) {

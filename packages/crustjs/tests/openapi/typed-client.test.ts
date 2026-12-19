@@ -1,9 +1,8 @@
 /**
  * @module-tag network
  */
-// The typed client end to end: the fixture installs inspex and TypeScript 7.1 (its own dev
-// dependencies; the repository keeps its TypeScript), whose content mapper registers
-// acme.openapi.jsonc in `Specs`, so `call()` is typed with no import and no type argument.
+// The inspex content mapper registers acme.openapi.jsonc in `Specs`, so `call()` is typed
+// with no import and no type argument.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const framework = resolve(import.meta.dirname, "../..");
 const fixture = join(import.meta.dirname, "fixtures", "typed-client");
-// The repository's TypeScript, which runs no content mapper.
-const repoTsc = join(framework, "node_modules", "typescript", "bin", "tsc");
+const tsc = join("node_modules", "typescript", "bin", "tsc");
 
 let project = "";
 
@@ -58,7 +56,6 @@ describe("call() typed by the inspex content mapper", () => {
 	});
 
 	it("types ids, inputs and results, and reports each wrong use where it is", () => {
-		const tsc = join("node_modules", "typescript", "bin", "tsc");
 		const result = run(process.execPath, [tsc, "--noEmit", "--runExternalCode"]);
 		const lines = readFileSync(join(project, "src", "errors.ts"), "utf8").split("\n");
 		const marked = lines.flatMap((line, index) =>
@@ -78,8 +75,8 @@ describe("call() typed by the inspex content mapper", () => {
 		expect(result.stdout).not.toContain("TS2589");
 	}, 120_000);
 
-	it("compiles the calls untyped on the repository's TypeScript, where results are unknown", () => {
-		const untyped = run(process.execPath, [repoTsc, "--noEmit", "-p", "."]);
+	it("compiles calls without a content mapper but leaves their results unknown", () => {
+		const untyped = run(process.execPath, [tsc, "--noEmit", "-p", "tsconfig.untyped.json"]);
 
 		// Calls compile; only reading a result field needs the mapper.
 		expect(errors(untyped.stdout)).toEqual([

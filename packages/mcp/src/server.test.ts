@@ -160,9 +160,11 @@ describe("createMcpServer", () => {
 		);
 		const client = await connect(app);
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes null arguments, as a client that ignores the schema does; the SDK's types forbid null.
-		await expect(client.callTool({ name: "probe", arguments: null as never })).rejects.toThrow(
-			"Invalid tools/call request",
-		);
+		const call = client.callTool({ name: "probe", arguments: null as never });
+		await expect(call).rejects.toMatchObject({
+			code: -32_602,
+			message: expect.stringContaining("Invalid tools/call request"),
+		});
 		expect(ran).toBe(false);
 	});
 

@@ -45,7 +45,7 @@
 	},
 	"dependencies": {
 		"@crustjs/utils": "workspace:^",
-		"@modelcontextprotocol/server": "^2.4.0"
+		"@modelcontextprotocol/server": "^2.6.0"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "catalog:",
