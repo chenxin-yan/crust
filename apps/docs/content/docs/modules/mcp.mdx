@@ -8,11 +8,13 @@ MCP serves clients that call tools instead of running a shell; [how agents use y
 
 ## Install
 
+`@crustjs/mcp` requires `crustjs` as a peer. Install both as dependencies of your app:
+
 ```npm
-npm install @crustjs/mcp
+npm install crustjs @crustjs/mcp
 ```
 
-Install `crustjs` as a peer dependency. The `mcp` command serves over stdio. For a custom transport, use [`createMcpServer()`](#headless-primitives).
+The `mcp` command serves over stdio. For a custom transport, use [`createMcpServer()`](#headless-primitives).
 
 The stdio server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake is served the revision it asks for, 2025-11-25 or earlier; the opening exchange decides, with nothing to configure.
 

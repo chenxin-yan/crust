@@ -140,7 +140,7 @@ Requests must stay on `baseUrl`'s origin (scheme, host, and port); cross-origin 
 
 ### Preview a request
 
-`api preview` prints the exact request a generated command or `api <path>` would send without executing side effects:
+`api preview` shows the request for a generated command or `api <path>` without sending it:
 
 ```sh
 $ my-cli api preview users delete -- 42             # generated command: its args/flags go after --
@@ -155,9 +155,10 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 ```
 
 - Prints the request as JSON and returns `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` is `"json"`, `"bytes"`, or `"none"`.
-- Validates the request without reading files or stdin, fetching credentials, setting up Contexts, confirming, or sending anything. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
+- Preview validates the request but skips `.auth()` and `.onConfirm()`. For a generated command, it parses the target’s arguments and flags without running that command’s hooks or setting up its Contexts. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
 - Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`. Other headers, query parameters, and body fields appear as given.
-- Extension setup hooks (such as `--input` from [`jsonInput()`](/docs/modules/extensions/json-input)) do not run during preview. For a `/` path target, `--body` is inline only—a leading `@` (a file) or a bare `-` (stdin) is refused so a caller such as an MCP client cannot read host files or stdin. `--paginate` previews only the first page and fails when no pagination is configured.
+- For a request path, `--body` accepts inline text only. It rejects `@file` and `-` instead of reading a file or stdin. `--paginate` previews only the first page and fails when pagination is not configured.
+- Extension hooks still run for `api preview` itself. With [`jsonInput()`](/docs/modules/extensions/json-input), `--input @file` reads a file and `--input -` reads stdin.
 - Request paths start with `/`, so `my-cli api /preview` still requests `/preview`.
 
 ### Output and errors
