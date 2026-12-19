@@ -10,15 +10,22 @@ Import the Extensions below from `crustjs/extensions`, except [`prompts()`](/doc
 npm install crustjs
 ```
 
-## Usage
+## Quick example
 
-<include lang="ts" meta='title="cli.ts"'>
+<include lang="ts" meta='title="src/app.ts"'>
   ../../../../examples/modules/extensions/index.ts
 </include>
 
-Register Extensions on the root builder. Built-in flag handlers and error renderers work in any `.extend()` order. Order matters for [hooks](/docs/guide/extensions#hooks) and [documentation sections](/docs/api/types#extensionsectioncontribution).
+Pass `app` to [`execute()`](/docs/api/crust#executeapp-options) in your entry point:
 
-To add a flag that takes over the command, see [how to implement `--preview`](/docs/guide/extensions#write-your-own).
+```sh
+$ my-cli --version
+my-cli v0.2.0
+```
+
+## Usage
+
+Register Extensions on the root builder. Built-in flag handlers and error renderers work in any `.extend()` order. Order matters for [hooks](/docs/guide/extensions#hooks) and [documentation sections](/docs/api/types#extensionsectioncontribution). See [Extensions](/docs/guide/extensions) to write your own.
 
 ## Exports
 

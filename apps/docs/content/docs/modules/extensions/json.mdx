@@ -48,6 +48,21 @@ class QuotaError extends Error {
 
 If cleanup fails after an error was reported or during cancellation, stderr gets an additional `{"type":"cleanup","error":…}` line for each cleanup failure.
 
+### What can I return?
+
+Return JSON data: finite numbers, strings, booleans, `null`, and plain objects and arrays of those values. Convert dates and other class instances first.
+
+| Action result                              | With `--json`                              |
+| ------------------------------------------ | ------------------------------------------ |
+| `{ note: undefined }`                      | `{}` (the property is omitted)             |
+| `[undefined]`                              | Exit `1`: `[0]: Not JSON data`             |
+| `{ createdAt: new Date(0) }`               | Exit `1`: `createdAt: Not a plain object`  |
+| `{ createdAt: new Date(0).toISOString() }` | `{"createdAt":"1970-01-01T00:00:00.000Z"}` |
+
+Crust rejects values that cannot round-trip through JSON, including sparse arrays, `BigInt`, `-0`, `NaN`, `Infinity`, functions, symbols, and cycles. The error identifies the failing path and reason.
+
+Official text-producing commands such as [`help`](/docs/modules/extensions/help), [`completion`](/docs/modules/completion), and [`mcp config`](/docs/modules/mcp) return their text and use `.print()` for display, so `--json` prints one JSON string on stdout.
+
 ### Text printed with `stdout()`
 
 With `--json`, the JSON Renderer takes the result instead of running [`.print()`](/docs/api/crust#printprinter). Explicit `stdout()` or `stdout.write()` calls in actions and Contexts go to stderr as they happen, with or without a [`.result()`](/docs/api/crust#resultschema) schema. Extension hooks write directly to their own streams, so `--help` still goes to stdout.
@@ -63,15 +78,11 @@ $ my-cli users --json
 [{"id":1,"name":"Ada"},{"id":2,"name":"Linus"}]   # stdout; nothing on stderr
 ```
 
-Write progress and instructions that must appear while the command runs (for example a login URL) with `stderr()` or a spinner. They're always live:
+Write progress and instructions that must appear while the command runs (for example a login URL) with `stderr()` or a spinner. They are always live:
 
 <include lang="ts" meta='title="login.ts"'>
   ../../../../examples/modules/extensions/json-output.ts#login
 </include>
-
-The result must be JSON data: finite numbers, strings, booleans, `null`, and plain arrays and objects of them. An object property holding `undefined` is left out, as `JSON.stringify` leaves it out, so an optional field such as `z.string().optional()` may be `undefined`. A result JSON cannot represent exactly, such as a `BigInt`, a cycle, a function, `-0`, an `undefined` array element, or a class instance like `Date` or `Map`, fails the command with exit code 1 and an error naming where it sits and the problem, such as `--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` Convert such values before returning them, for example `date.toISOString()`.
-
-Official text-producing commands such as [`help`](/docs/modules/extensions/help), [`completion`](/docs/modules/completion), and [`mcp config`](/docs/modules/mcp) return their text and use `.print()` for display, so `--json` prints a single JSON string on stdout.
 
 ## Generator actions
 

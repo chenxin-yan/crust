@@ -2,11 +2,7 @@
 title: "Skills"
 ---
 
-To help a coding agent **run your CLI**, generate a skill from your commands. To help it **write your CLI**, see [AI agent setup](/docs/agent-setup).
-
-- Use [`skills()`](#enable-discovery-and-installation) to ship skills and let users install them.
-- Use [`skillFiles()`](#ship-skill-files-only) if a package manager handles installation.
-- Use [`writeSkills()`](#packaged-skills-workflow) to generate files without `crust build`.
+Use `crustjs/skills` to teach agents how to **run your CLI**. To help an agent **write your CLI**, see [AI agent setup](/docs/agent-setup).
 
 ## Install
 
@@ -14,15 +10,23 @@ To help a coding agent **run your CLI**, generate a skill from your commands. To
 npm install crustjs
 ```
 
+## Quick example
+
+<include lang="ts" meta='title="src/app.ts"'>
+  ../../../examples/modules/skills.ts#extension
+</include>
+
+Pass `app` to [`execute()`](/docs/api/crust#executeapp-options) in your entry point, then run [`crust build`](/docs/guide/build-and-distribution#build). It packages generated and authored skills under `skills/`. Root help lists their locations or shows a note if you haven't built yet.
+
+| Goal                                 | Use                                              |
+| ------------------------------------ | ------------------------------------------------ |
+| Let users install the skills         | [`skills()`](#enable-discovery-and-installation) |
+| Let another tool manage the links    | [`skillFiles()`](#ship-skill-files-only)         |
+| Generate files without `crust build` | [`writeSkills()`](#packaged-skills-workflow)     |
+
 ## Enable discovery and installation
 
-<include lang="ts">../../../examples/modules/skills.ts#extension</include>
-
-The Extension registers `my-cli skills` with `install`, `uninstall`, and `repair` subcommands. Bare `my-cli skills` links nothing: like [any command group](/docs/guide/commands#how-a-command-line-is-routed), it prints its help when [`help()`](/docs/modules/extensions/help) is registered, and otherwise fails with `Missing command. Available: install, uninstall, repair` and exit code `2`.
-
-- `commandName` replaces the default command name. Pass it as a string literal so `run()` keeps type-checking command paths and flags; a `commandName` typed as `string` leaves the command tree unchecked.
-- A command name that collides with an app command fails with a `DEFINITION` error when the app prepares.
-- Run [`crust build`](/docs/guide/build-and-distribution#build) before using the commands. It packages generated and authored skills under `skills/`. Root help lists the packaged skills and their locations, or shows a note if you haven't built yet.
+`skills()` adds three subcommands. Running `my-cli skills` alone makes no changes. It shows help with [`help()`](/docs/modules/extensions/help) installed, otherwise it exits `2` with `Missing command. Available: install, uninstall, repair`.
 
 ```sh
 my-cli skills install
@@ -43,9 +47,19 @@ Without a terminal or with [`--json`](/docs/modules/extensions/json), an unanswe
 
 With `--all` or `--agent`, a conflicting directory is skipped with a warning. Unknown names and combining `--all` with `--agent` or `--skill` are usage errors.
 
-- **Install is additive.** It always links the shared folder, then the selected agents, and never removes links. Interactively, it asks which skills (when more than one is packaged) and which agents, then confirms each overwrite before writing any links. Cancelling a question leaves all selected skills untouched. A new conflict that appears during installation is skipped with a warning. The agent prompt lists only agents that need their own link at that scope, those [detected](#supported-agents) and those already holding one of the skills, and is skipped when there are none. `--all` links the shared folder and all of them.
-- **Uninstall removes selected links.** It lists the skills linked at the chosen scope, with nothing preselected, and removes the shared link and every owned agent link of the selected ones. `--all` or `--skill` skips the prompt.
+### Install, uninstall, and repair
+
+- **Install** links the shared folder, then the selected agents. It never removes links.
+- **Uninstall** removes the shared link and every owned agent link for the selected skills. The prompt lists linked skills with none preselected. Use `--all` or `--skill` to skip it.
 - **Repair** points the shared link to this copy, then fixes owned agent links. It prompts only for scope, when neither `--scope` nor `defaultScope` is set.
+
+Interactive installation asks which skills to install when there are several. It lists [detected agents](#supported-agents) and those already holding a packaged skill, but only if they need their own links. With none, it skips the question. `--all` selects all eligible agents.
+
+Crust confirms overwrites before writing links. Cancelling leaves all selected skills untouched. New conflicts during installation are skipped with a warning.
+
+### Options
+
+Rename the command with `commandName`. A literal name keeps `run()` paths and flags type-checked; a dynamic `string` does not. A name collision fails with `DEFINITION` when the app prepares.
 
 <auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
@@ -66,31 +80,46 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
          ~/.claude/skills/my-cli -> /home/me/.agents/skills/my-cli
 ```
 
-Only the shared link in `.agents/skills` points at the packaged skill. An agent with its own skills folder at that scope gets a link to the shared link; an agent that reads `.agents/skills` needs nothing else. This is the layout `npx skills` writes. If the shared link cannot be made (a directory the skill does not own, left in place), no agent link is made for that skill at that scope. Project links are relative and global links are absolute.
+The shared link in `.agents/skills` points to the packaged skill. Agents either read that folder directly or link to it. If Crust cannot create the shared link, it skips the agent links for that skill and scope.
 
-For a [runtime package](/docs/guide/build-and-distribution#choose-an-artifact-to-ship), a project link follows `node_modules/<package>/skills/<name>` across upgrades when that package resolves to the running CLI. Otherwise Crust uses the CLI’s own artifact path.
+As with `npx skills`, project links are relative and global links are absolute.
+
+For a [runtime package](/docs/guide/build-and-distribution#choose-an-artifact-to-ship), a project link follows `node_modules/<package>/skills/<name>` across upgrades when that package resolves to the running CLI. Otherwise Crust uses the CLI's own artifact path.
 
 Before committing a project link, check `readlink .agents/skills/my-cli`. Commit it only if every checkout has that path after install. Leave out links to versioned stores or platform-specific binaries.
 
-Before each Command Action, an installed CLI checks only the shared link of each scope (or `defaultScope` when set), unless `autoUpdate: false`. Agent links point at the shared link, which does not move, so they are not inspected:
+### Repair broken links
 
-- It re-links a Crust-owned shared link whose target no longer exists, silently, and never creates one that was not installed. A repair that fails prints one line and does not stop the command.
-- Anything else is left alone and nothing is printed: a working link, even one that leads to another installed copy of the CLI, and a directory or foreign link at the shared path. Which copy should own a link cannot be told reliably across npm, version managers, and other installs, so links move only when broken or when you run `skills repair` or `skills install`.
-- Running from source (`bun run`, `node`) skips the check, so trying a checkout never moves an installed CLI's links to its build. Run `skills repair` there to relink deliberately.
+Before each action, an installed CLI checks shared links at both scopes, or only `defaultScope` if set. Use `autoUpdate: false` to disable this check.
 
-To migrate existing links, run `my-cli skills repair --scope project` from the project's CLI. It replaces owned links into a versioned store even while they still work, and routes direct agent links through the shared link. `skills install` does the same for the shared link and the agents you select.
+- Crust silently repairs broken links it owns. A failed repair prints a warning but does not stop the command.
+- It never creates a missing installation or redirects a working link, even one pointing at another copy of the CLI.
+- Source runs skip automatic repair.
 
-A link is Crust-owned when its textual target ends in `skills/<name>`; shared and agent links both do. Real directories and foreign links conflict unless low-level installation gets `force: true`, or `force` listing their exact paths. Interactive approval applies only to the path named in the question. `force` never replaces an entry that lies inside the `sourceDir` being installed, or whose removal would remove the source or a symlink its path resolves through, such as OpenClaw's project folder `skills/<name>` when the source is that folder: installation throws instead.
+To migrate working links, run `my-cli skills repair --scope project` from the project's CLI. This also routes direct agent links through the shared link. `skills install` updates only the shared link and selected agents.
+
+### Overwrite conflicts
+
+Crust owns links whose target text ends in `skills/<name>`. Real directories and foreign links require confirmation for each path or a low-level `force` option (`true` or a list of exact paths).
+
+Even with `force`, installation refuses to replace anything inside `sourceDir` or remove the source or a symlink it depends on.
 
 ## Supported agents
 
-Universal targets, such as codex, pi, and zencoder, read the shared folders (`.agents/skills` / `~/.agents/skills`) at both scopes and never need a link of their own. Additional targets, such as claude-code, use an agent-specific location in at least one scope (cursor and goose share `.agents/skills` only at project scope). An agent without a global directory, such as eve, is available only at project scope; naming it at global scope is an error.
+| Agent                           | Link behavior                                |
+| ------------------------------- | -------------------------------------------- |
+| Universal (codex, pi, zencoder) | Reads the shared folder at both scopes       |
+| Additional (claude-code)        | Needs its own link at one or both scopes     |
+| cursor, goose                   | Uses the shared folder only at project scope |
+| Project-only (eve)              | Global scope is an error                     |
 
 If you installed a Goose project skill before it switched to the shared folder, `skills uninstall` can leave an old link behind. Check `readlink .goose/skills/my-cli` from the project root. If it points to `../../.agents/skills/my-cli`, remove only the old link with `unlink .goose/skills/my-cli`. Replace `my-cli` with the skill name. Leave other targets and real directories alone.
 
 An additional agent is detected when the folder containing its global skills directory exists, such as `~/.claude` for `~/.claude/skills`. Project folders, the home directory itself, and the shared `~/.agents` do not count.
 
-[`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) lists every supported target, its directories, and any environment variable that overrides its global directory (such as `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME`). Non-blank values are trimmed, relative values resolve against the working directory, and detection follows the overridden directory. Every agent uses the POSIX directories listed in that file on every platform.
+See the [agent directory list](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) for supported ids, paths, and overrides such as `CLAUDE_CONFIG_DIR`. All platforms use the listed POSIX directories.
+
+Detection uses the overridden path. Blank overrides are ignored. Other values are trimmed and relative paths resolve from the working directory.
 
 When the working directory is the home directory, project scope becomes global scope. Result objects include the effective scope.
 
@@ -132,11 +161,11 @@ Each result lists one entry per agent with its effective `scope` and status. Fil
 
 ## Packaged skills workflow
 
-To generate files outside `crust build`, pass the `app` from [the first example](#enable-discovery-and-installation) to `writeSkills()`. Its `skills` subcommands appear in the output too. **Use a dedicated output directory:** each call replaces it.
+To generate files outside `crust build`, pass the `app` from [the quick example](#quick-example) to `writeSkills()`. Its `skills` subcommands appear in the output too. **Use a dedicated output directory:** each call replaces it.
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` generates one skill directory from `app` (a `SKILL.md` plus one file per command under `commands/`) and copies any authored `extras`. When there is more than one runnable command, a flag they all inherit with the same definition, such as `--help` or `--json`, is documented once, under "Global Flags" in `SKILL.md`, and each command's file links there.
+`writeSkills()` generates a `SKILL.md` and one file per command under `commands/`, then copies authored `extras`. When several runnable commands all inherit the same flag, each links to the shared definition under "Global Flags" in `SKILL.md`.
 
 - `outDir` must be named `skills`. Returned paths are relative to it. Crust rejects paths that overlap `extras` or would remove the working directory, including through symlinks.
 - Relative `outDir` and `extras` paths resolve against the working directory.

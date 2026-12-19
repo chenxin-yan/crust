@@ -7,7 +7,9 @@ Actions, Context setups, and Extension hooks receive `stdin`, `stdout`, and `std
 
 Write data on stdout and diagnostics on stderr, so a pipe receives only the data. A pipe doesn't request JSON: use `app --json | jq` with the [JSON Extension](/docs/modules/extensions/json).
 
-Use `stdout()` for direct output. For a result that both people and scripts consume, return the data and format it in [`.print()`](/docs/api/crust#printprinter), for example with a [table](/docs/modules/format#tables). `--json` skips the printer. Send diagnostics to `stderr()` or a [logger](/docs/modules/log) and use [progress indicators](/docs/modules/progress) for long tasks.
+Write direct output with `stdout()`. If both people and scripts need the result, return the data and format it in [`.print()`](/docs/api/crust#printprinter). `--json` skips the printer.
+
+Send diagnostics to `stderr()` or a [logger](/docs/modules/log). Use [progress indicators](/docs/modules/progress) for long tasks.
 
 ## Write output
 
@@ -23,9 +25,21 @@ Use `stdout()` for direct output. For a result that both people and scripts cons
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
 
+On a terminal, `status` prints a table. In a pipe, it omits the header and separates fields with tabs:
+
+```sh
+$ status
+name    state
+api     running
+worker  stopped
+$ status | cut -f1
+api
+worker
+```
+
 `stderr` and `stdin` have `isTTY` too. Under `run()`, no stream is a terminal.
 
-Bare styles check the process’s stdout. To match the stream you’re writing to, use [`createStyle({ output: stderr })`](/docs/modules/style#color-control) for diagnostics or `createStyle({ output: stdout })` for results.
+Bare styles check the process's stdout. To match the stream you're writing to, use [`createStyle({ output: stderr })`](/docs/modules/style#color-control) for diagnostics or `createStyle({ output: stdout })` for results.
 
 ## Read stdin
 
@@ -52,7 +66,7 @@ Unless the user already set `LESS`, the example sets `LESS=FRX`. This makes `les
 
 ## Test it
 
-[`captureExecute()`](/docs/modules/testing#captureexecuteapp-argv) gives the action's streams what a test sets: `stdin` text, and `isTTY` with `columns` to run as if in a terminal of that width.
+Pass `stdin` to [`captureExecute()`](/docs/modules/testing#captureexecuteapp-argv) to simulate piped input. Use `isTTY` and `columns` to simulate a terminal:
 
 ```ts
 import { captureExecute } from "crustjs/testing";
@@ -63,4 +77,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 Typed [`run()`](/docs/api/crust#runapp-path-input-options) takes the same `stdin` option: `run(app, ["sort"], {}, { stdin: "b\na\n" })`.
 
-To pass your own streams, give `execute(app, { io })` a `stdin` async iterable and `stdout` and `stderr` objects with a `write(chunk)` method, and optional `isTTY` and `columns`. See [`ExecuteOptions`](/docs/api/types#executeoptions).
+To inject your own streams, use [`execute(app, { io })`](/docs/api/types#executeoptions).

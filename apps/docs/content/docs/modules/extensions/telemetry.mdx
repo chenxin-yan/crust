@@ -15,11 +15,26 @@ With `ACME_TELEMETRY=1`, `acme deploy` passes this event to `send` after the com
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-This Extension has no transport of its own and no default mode: your `send` delivers the event, and you choose `"opt-in"` or `"opt-out"`. It prints nothing unless its command runs; tell your users about telemetry and how to turn it off in your own docs.
+This Extension has no transport of its own and no default mode: your `send` function delivers the event, and you choose `"opt-in"` or `"opt-out"`. It prints nothing unless its command runs, so tell users about telemetry and how to turn it off in your own docs.
 
-## The `telemetry` command
+## Options
 
-`telemetry()` adds a command through which a user sees the state and saves a preference on their machine, once. Bare, it is `status`. For an `"opt-out"` app that also extends [`json()`](/docs/modules/extensions/json), starting with nothing saved:
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetryOptions"
+/>
+
+Rename the built-in command with `commandName`; every message updates to match:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
+
+The command is always installed at the root (a single name, not a path) and cannot be disabled. Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
+
+## Behavior
+
+### The `telemetry` command
+
+`telemetry()` adds a command for checking status and saving a machine-wide preference. With no subcommand, it runs `status`. For an `"opt-out"` app that also registers [`json()`](/docs/modules/extensions/json), starting with nothing saved:
 
 ```sh
 $ acme telemetry
@@ -43,7 +58,9 @@ $ acme telemetry --json
 {"sending":true,"decidedBy":"saved","saved":"on","default":"on"}
 ```
 
-`enable` and `disable` save the preference, then report what holds for this run when a variable overrides it. Messages name a variable, never its value. All three declare an [`.result()`](/docs/api/crust#resultschema) schema and return the state, so [`run()`](/docs/api/crust#runapp-path-input-options) gets it as the outcome's `result`, and with `json()` `--json` prints only the JSON:
+`enable` and `disable` save the preference, then report what applies to this run if an environment variable overrides it. Messages name the variable, never its value.
+
+All three subcommands declare a [`.result()`](/docs/api/crust#resultschema) schema and return the status object, so [`run()`](/docs/api/crust#runapp-path-input-options) receives it in `outcome.result` and `--json` prints only the JSON:
 
 | Field       | Value                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------- |
@@ -52,17 +69,10 @@ $ acme telemetry --json
 | `saved`     | `"on"` or `"off"` as saved, `"unreadable"` when the file cannot be read; absent when nothing is saved    |
 | `default`   | `"on"` under `"opt-out"`, `"off"` under `"opt-in"`                                                       |
 
-A save that fails, such as in a directory the user cannot write to, exits with code 1, says the preference could not be saved, and names the variable that does the same without a file (`ACME_TELEMETRY=0`). Nothing it printed claims a change.
+- **Save errors:** if saving fails (for example in an unwritable directory), the command exits with code `1`, reports the failure, and names the env var alternative (such as `ACME_TELEMETRY=0`). Nothing printed claims the preference changed.
+- **Self-exclusion:** the `telemetry` command never reports itself—including bare calls, `status`, `enable`, `disable`, `--help`, and failures—so checking status or opting out is never recorded.
 
-The command never reports itself: its invocations, bare or with `status`, `enable` or `disable`, their `--help`, and their failures, send no event under any setting, so neither checking nor opting out is recorded.
-
-Name the command with `commandName`; every message spells it as configured:
-
-<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
-
-The command is always installed at the root (a single name, not a path) and cannot be disabled. Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
-
-## When it sends
+### When it sends
 
 The first setting in this order that decides wins:
 
@@ -74,17 +84,17 @@ The first setting in this order that decides wins:
 | The preference saved by `enable` or `disable`          | Sends when `on`; no event when `off` or unreadable | `"saved"`        |
 | `enabled`                                              | `"opt-out"` sends; `"opt-in"` sends no event       | `"default"`      |
 
-An unset or empty variable decides nothing and falls through to the next row. The variables never change what is saved: `ACME_TELEMETRY=1` sends for that run even after `acme telemetry disable`, and `ACME_TELEMETRY=0` keeps a CI job quiet without touching the machine's preference.
+An unset or empty variable falls through to the next row. Environment variables never modify the saved file: `ACME_TELEMETRY=1` sends for one run even after `acme telemetry disable`, and `ACME_TELEMETRY=0` keeps CI quiet without changing the machine's preference.
 
-Both variables are read from `process.env` when the invocation settles, so a test's [`env` option](/docs/modules/testing#captureoptions) or [`withEnv()`](/docs/modules/testing#withenvenv-fn) controls them too. There is no test-runner detection, so a test suite opts out explicitly: set `DO_NOT_TRACK=1` or the `env` variable to `0`.
+Both variables are read from `process.env` when the invocation settles, so a test's [`env` option](/docs/modules/testing#captureoptions) or [`withEnv()`](/docs/modules/testing#withenvenv-fn) controls them too. There is no automatic test-runner detection; opt out explicitly in tests with `DO_NOT_TRACK=1` or your `env` variable set to `0`.
 
-## Where the preference is kept
+### Where the preference is kept
 
-In `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json`, on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), storing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
+The preference is stored in `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json` on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), containing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
 
-An unreadable or invalid file disables sending when no environment variable decides, without failing commands. `status` reports it, and `enable` or `disable` rewrites it. A file is invalid without a `telemetry` key set to `"on"` or `"off"`; any other key in it is ignored, and dropped by the next `enable` or `disable`.
+An unreadable or invalid file disables sending whenever no environment variable decides, without failing commands. `status` reports `"unreadable"`, and `enable` or `disable` rewrites the file. A file without `"telemetry"` set to `"on"` or `"off"` is invalid; extra keys are ignored and dropped on the next write.
 
-## The event
+### The event
 
 | Field        | Value                                                                                        |
 | ------------ | -------------------------------------------------------------------------------------------- |
@@ -93,19 +103,19 @@ An unreadable or invalid file disables sending when no environment variable deci
 | `durationMs` | Whole milliseconds from the Extension's `setup` to its `postRun`; `0` if its setup never ran |
 | `ci`         | Whether `CI` is set to anything other than empty, `0`, or `false` (any letter case)          |
 
-The event never contains argument or flag values: `command` holds only the names you defined, never what the user typed after them.
+The event never includes argument or flag values: `command` contains only the names you defined, never user input.
 
-## What the outcome covers
+### What the outcome covers
 
 - `completed`: the Command Action finished, or an actionless leaf command completed.
 - `handled`: a flag handler (`--help`, `--version`, `--llms`) or a `noAction` hook ended the invocation.
 - `failed`: validation, a hook before `postRun`, or the action threw (including cancellation with Ctrl-C or `SIGTERM`).
 
-Routing and argv syntax errors (such as unknown commands or unknown flags), the `telemetry` command itself, and process exit codes are not reported.
+Routing and argv syntax errors (unknown commands or flags), the `telemetry` command itself, and process exit codes are not reported.
 
-## Delivery
+### Delivery
 
-Crust waits up to one second for `send`, then aborts its `signal` with a `TimeoutError`. Pass the signal to `fetch` or your transport to stop work on timeout. Delivery failures never change the command’s outcome or exit code.
+Crust waits up to one second for `send`, then aborts its `signal` with a `TimeoutError`. Pass `signal` to `fetch` or your transport so work stops on timeout. Delivery failures never change the command's outcome or exit code.
 
 ## Not slowing commands down
 
@@ -116,10 +126,3 @@ To avoid waiting for the network, append events to a private file and upload the
 </include>
 
 Before uploading, check `sending` again with `run(app, ["telemetry"])` or, if the CLI uses [`json()`](/docs/modules/extensions/json), `acme telemetry --json`. Discard queued events if `sending` is `false`.
-
-## API
-
-<auto-type-table
-  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
-  name="TelemetryOptions"
-/>

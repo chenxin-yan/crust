@@ -2,7 +2,7 @@
 title: "Prompts"
 ---
 
-`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. To ask a Crust command's missing values for you, use the [`prompts()` Extension](/docs/modules/extensions/prompts) from `crustjs/extensions/prompts`.
+Use `@crustjs/prompts` to ask questions directly. Prompts write to stderr by default. To ask for missing arguments and flags automatically, use the [`prompts()` Extension](/docs/modules/extensions/prompts).
 
 ## Install
 
@@ -66,11 +66,7 @@ Confirm returns a boolean. Left, Right, and Tab toggle the value; `y` and `h` se
 
 ### `select(options, io?)`
 
-```ts
-const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
-```
-
-Select returns one choice value. Object-valued defaults match by reference, so pass the same object used in `choices`.
+`select()` returns one choice value. For an object-valued default, pass the same object as in `choices`: matching uses reference equality.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/select.ts"
@@ -124,7 +120,7 @@ const body = await editor({ content: "## Summary\n", filename: "issue.md" });
 
 `editor()` opens `$VISUAL` or `$EDITOR` on a temporary file seeded with `content`. It returns the edited text and removes the file. Use a bare `filename`, not a path. The editor command can include arguments such as `code --wait`; on POSIX it must be a single command.
 
-Injected `io` controls whether the editor can open and when it stops. The editor itself always uses the process’s stdin and stderr, leaving stdout free for results.
+Injected `io` controls whether the editor can open and when it stops. The editor itself always uses the process's stdin and stderr, leaving stdout free for results.
 
 - Rejects with `NonInteractiveError` when `canPrompt()` is false, and rejects if `filename` is a path, neither editor variable is set, or the editor exits non-zero.
 - When the resolved `signal` aborts, stops the editor and rejects with `signal.reason`.
@@ -163,11 +159,11 @@ Pass a partial theme as a prompt's `theme` option; unset slots keep the default.
 
 <auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
 
-Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the prompt’s stream.
+Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the prompt's stream.
 
 ## Non-interactive environments
 
-On a non-interactive terminal:
+On a non-interactive stream, `initial` supplies an answer. A `default` alone does not:
 
 ```ts
 const name = await input({ message: "Name?", initial: "ci-user" });
@@ -193,7 +189,9 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 
 <include lang="ts">../../../examples/modules/prompts.ts#io</include>
 
-Each prompt accepts an optional second `TerminalIO` argument with optional `input`, `output`, and `signal`. Resolution order is explicit IO, ambient `withTerminalIO()` IO, then `process.stdin` and `process.stderr`. Inside a Crust command the ambient `signal` is the invocation's, so `SIGTERM`, Ctrl-C, or an aborted `execute(app, { signal })` cancels a waiting prompt automatically.
+Pass `input`, `output`, and `signal` in the second argument (`TerminalIO`). Explicit values override `withTerminalIO()` settings. Streams default to `process.stdin` and `process.stderr`.
+
+Inside a Crust command, the invocation supplies `signal`. Ctrl+C, `SIGTERM`, or an aborted `execute(app, { signal })` cancels a waiting prompt.
 
 The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 

@@ -10,13 +10,15 @@ title: Completion
 npm install crustjs
 ```
 
-## Usage
+## Quick example
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/modules/completion.ts
 </include>
 
-`completion()` adds a `completion <shell>` root command and a build hook. The generated scripts contain the commands, flags, and choices, so the shell completes them without running the CLI. Only an argument or flag with a [`complete` function](#live-values), or with [choices the scripts cannot hold](#value-candidates), runs the CLI when the user presses Tab.
+### Usage
+
+`completion()` adds a `completion <shell>` root command and a build hook. The generated scripts contain commands, flags, and static choices, so the shell completes them without running the CLI. Only an argument or flag with a [`complete` function](#live-values), or with [choices the scripts cannot hold](#value-candidates), runs the CLI on Tab.
 
 ## Quick shell setup
 
@@ -36,9 +38,9 @@ status --is-interactive; and my-cli completion fish | source
 my-cli completion powershell | Out-String | Invoke-Expression
 ```
 
-Here, `my-cli` is the installed application executable. Source output only from a CLI you trust, and use one loading method per shell. `my-cli completion --help` prints these lines with your CLI's name in a `Setup` section, so users find them without the docs. The section is [`literal`](/docs/api/types#commandsectioninput), so a man page and generated skills show the lines as written too.
-
-New shells generate completion from the installed CLI at startup. Open a new shell after updating the CLI to refresh the definitions.
+- **Trust and loading:** `my-cli` is the installed executable. Source output only from a CLI you trust, and use one loading method per shell.
+- **Built-in setup help:** `my-cli completion --help` prints these lines with your CLI's name in a [`literal`](/docs/api/types#commandsectioninput) `Setup` section, so man pages and generated skills show them verbatim too.
+- **Refreshing:** new shells generate completion from the installed CLI at startup. Open a new shell after updating the CLI.
 
 ## Live values
 
@@ -51,14 +53,13 @@ $ my-cli checkout re<Tab>
 $ my-cli checkout release
 ```
 
-`complete: (typed) => string[] | Promise<string[]>` on an argument, or on a flag that takes a value, supplies its candidates when the user presses Tab. It receives the word being completed, possibly empty; the shell keeps the values that start with it. Its values replace the definition's `choices` and file completion.
+`complete: (typed) => string[] | Promise<string[]>` on an argument or value-taking flag supplies candidates when the user presses Tab. It receives the word being completed (possibly empty); the shell keeps values starting with it and skips the definition's `choices` and file completion.
 
-- The generated script runs `my-cli __complete`, a hidden command `completion()` adds, which calls the function and prints one value per line. A value containing a line break or a tab is left out.
-- A required flag that another Extension adds to every command applies to `__complete` too, so completion offers no values until that flag is given. Give such a flag an [`env`](/docs/guide/arguments-and-flags#environment-variables) so the shell can supply it.
-- Bash, zsh, and PowerShell shell-quote inserted values; bash passes the raw typed word while zsh passes it unquoted.
-- Errors and output on stderr stay off the terminal; a failing function offers nothing.
-- The key exists in every file of a project that imports `crustjs/completion`, on arguments and value-taking flags only. `boolean` and `count` flags, and an `exclusive` group itself, reject `complete` at compile time and in definition checks with `invalid-owned-key`; a value-taking member of an exclusive group accepts it. Without `completion()` in `.extend()`, a `complete` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
-- `complete` never changes how a value parses: the command still validates what the user types.
+- **Hidden `__complete` command:** the script calls `my-cli __complete`, which runs the function and prints one value per line (values with line breaks or tabs are skipped). Errors and stderr stay off the terminal; a failing function offers nothing.
+- **Quoting:** Bash, Zsh, and PowerShell shell-quote inserted values. Bash passes the raw typed word; Zsh passes it unquoted.
+- **Global required flags:** a required flag added to every command by another Extension also applies to `__complete`, so completion offers nothing until that flag is set. Give it an [`env`](/docs/guide/arguments-and-flags#environment-variables) fallback.
+- **Allowed definitions:** importing `crustjs/completion` adds `complete` project-wide on arguments and value-taking flags, including value-taking members of an `exclusive` group. `boolean` flags, `count` flags, and `exclusive` groups themselves reject `complete` at compile time and in definition checks (`invalid-owned-key`).
+- **Registration and parsing:** using `complete` without `.extend(completion())` fails with a `DEFINITION` error (`unowned-key`) from source and in `crust build` (see [Own a definition key](/docs/guide/extensions#own-a-definition-key)). `complete` never changes how a value parses or validates.
 
 ## API
 
@@ -102,15 +103,12 @@ command.flags({
 // my-cli build --target <Tab> offers browser, bun, and node
 ```
 
-String `choices` and string `enum` schemas become candidates. Simple choices are written directly into the scripts; choices with spaces or special characters (such as `"free tier"`) are completed dynamically through the CLI like a [`complete`](#live-values) function and shell-quoted. `path` and unconstrained `string` values use file completion where supported, while `url` and `json` values do not. PowerShell offers file names wherever a value has no candidates.
-
-Boolean and `count` flags do not consume a value. Hidden flags, hidden commands, and their descendants are omitted.
-
-A short may be any character Core accepts, such as ripgrep's `-.`; each script quotes it for its shell. Bash and Fish recognize a value-taking short at the end of a bundle: in `-qo out`, if `-q` is a switch and `-o` takes a value, `out` is its value, not a subcommand.
-
-After `--`, no flags or subcommands are offered, and later words keep filling argument slots, as Core parses them. A [`variadic: "afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) argument's values are offered only after `--`, and the other arguments' only before it. A command with a [`variadic: "passthrough"`](/docs/guide/arguments-and-flags#from-the-first-positional) argument offers no flags after its first positional. Zsh completes arguments only for commands without subcommands.
-
-Bash completes a value past a `=` or `:` it holds, such as `node:22`.
+- **Choices and enums:** string `choices` and string `enum` schemas become candidates. Simple choices are inlined in the scripts; choices with spaces or special characters (such as `"free tier"`) complete dynamically through `__complete` like [`complete`](#live-values) and are shell-quoted.
+- **Files and other types:** `path` and unconstrained `string` values use file completion where supported; `url` and `json` values do not. PowerShell falls back to file names whenever a value has no candidates.
+- **Flags and visibility:** `boolean` and `count` flags take no value. Hidden flags, hidden commands, and their descendants are omitted.
+- **Short flags:** any short Core accepts (such as `-.`) is quoted for each shell. Bash and Fish recognize a value-taking short at the end of a bundle: in `-qo out`, if `-q` is a switch and `-o` takes a value, `out` is its value, not a subcommand.
+- **Arguments and `--`:** after `--`, no flags or subcommands are offered while argument slots keep filling as Core parses them. [`variadic: "afterDoubleDash"`](/docs/guide/arguments-and-flags#only-after---) values are offered only after `--` (other arguments only before it). Commands with [`variadic: "passthrough"`](/docs/guide/arguments-and-flags#from-the-first-positional) stop offering flags after their first positional.
+- **Shell specifics:** Zsh completes arguments only for commands without subcommands. Bash completes values past `=` or `:` (such as `node:22`).
 
 ## Package-manager and advanced setup
 
@@ -123,9 +121,9 @@ my-cli.fish
 my-cli.ps1
 ```
 
-With `--output-dir`, the required `<shell>` still selects a valid invocation, but the command writes all four files. The directory is a [`path`](/docs/guide/values-and-validation) value: relative to the working directory, with `~` expanded. It preserves unrelated files in that directory and replaces each generated file as a new file, so an existing link at that name is replaced, not written through; a replaced file keeps its permissions.
-
-Without `--output-dir`, the command also returns the script it prints, so [`--json`](/docs/modules/extensions/json) prints it as one JSON string instead of an empty stdout; with `--output-dir` it returns nothing.
+- **`--output-dir`:** `<shell>` is still required to validate the invocation, but the command writes all four files and returns nothing. The directory is a [`path`](/docs/guide/values-and-validation) value (relative to the working directory, `~` expanded).
+- **Safe replacement:** unrelated files stay untouched. Each generated file is replaced as a new file—replacing any symlink at that path rather than writing through it—while keeping a replaced file's permissions.
+- **Stdout and `--json`:** without `--output-dir`, the command also returns the script it prints, so [`--json`](/docs/modules/extensions/json) prints one JSON string instead of empty stdout.
 
 ### Build artifacts
 
@@ -136,7 +134,8 @@ Without `--output-dir`, the command also returns the script it prints, so [`--js
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-Validated Bun runtime packages without bundler plugins reuse the built scripts and regenerate missing files. Other builds render live. Keep the first app passed to `execute()` and its definitions stable between build and launch. If you select the app at runtime, `--no-validate` forces live rendering but also skips definition checks and build hooks. Live values always come from the running CLI.
+- **Prebuilt vs live:** validated Bun runtime packages without bundler plugins reuse the built scripts and regenerate missing files. Other builds render live. Live values always come from the running CLI.
+- **Stable definitions:** keep the first app passed to `execute()` and its definitions the same between build and launch. If you select the app at runtime, `--no-validate` forces live rendering, but also skips definition checks and build hooks.
 
 ### Saved files and autoload
 

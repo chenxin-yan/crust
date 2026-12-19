@@ -2,7 +2,7 @@
 title: "Core"
 ---
 
-`crustjs` defines commands, routes and validates argv, constructs Contexts, applies Extensions, and runs Command Actions.
+Use `crustjs` to define commands, parse input, and run actions. Start with [Quick start](/docs/quick-start) to set up a project or see the [API reference](/docs/api) for methods and types.
 
 ## Install
 
@@ -18,7 +18,14 @@ The package supports Bun 1.4+ and Node 24+.
   ../../../examples/modules/core.ts#quick
 </include>
 
-Run `node src/cli.ts -v` to print `hello!` or `node src/cli.ts wave` to print `o/`. Use [`defineCommand()`](/docs/api/crust#definecommandname-config-recipe) to reuse a subcommand.
+```sh
+$ node src/cli.ts -v
+hello!
+$ node src/cli.ts wave
+o/
+```
+
+Use [`defineCommand()`](/docs/api/crust#definecommandname-config-recipe) to reuse a subcommand.
 
 ## Context-owned flags
 
@@ -70,7 +77,7 @@ Selected tooling exports:
 | `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
 | `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
 
-If your Extension reads [build artifacts](/docs/modules/crust#extension-artifacts), call `builtEntryName(context)` with the original action context. It returns the entry name only for the first app passed to `execute()` in a validated Bun runtime package built without bundler plugins and with generated files. Otherwise it returns `undefined`.
+If your Extension reads [build artifacts](/docs/modules/crust#extension-artifacts), call `builtEntryName(context)` with the original action context. It identifies the first app passed to `execute()` in a validated Bun runtime package built without bundler plugins. It returns `undefined` for other apps or builds and when no files were generated.
 
 The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/tooling.ts) is the full export list.
 
@@ -81,21 +88,47 @@ The [tooling entry point](https://github.com/chenxin-yan/crust/blob/main/package
 
 ### One value without argv
 
-`parseValue(def, text, subject)` applies the same rules as a flag’s `env` fallback and resolves to `{ value }`. A `multiple` definition's `delimiter` splits the text; each text goes through `choices`, then `parse` or built-in coercion. Text that holds no value (`undefined`, an empty boolean, or text that splits into no occurrences) takes the `default`. Then `required` is checked and the definition's Standard Schema runs.
+Use `parseValue(def, text, subject)` to convert text without parsing a command line. It resolves to `{ value }` using the same rules as a [flag's environment fallback](/docs/guide/arguments-and-flags#environment-variables).
 
-- `def` is a flag definition other than `type: "count"` or `"exclusive"`. Its `default`, `parse`, `schema` and keys are type-checked as `defineFlag()` checks them; an empty `delimiter` rejects with `DEFINITION` when the CLI runs from source. `env`, `requires` and the flag's spellings are not read or checked: choose the text yourself.
-- A schema receives [what a flag's schema does](/docs/guide/values-and-validation#what-the-schema-receives).
-- A `path` text or default resolves against the working directory, with a leading `~` expanded, whatever file `subject` names.
-- `subject` is what an error calls the value: `Expected a number for ${subject}.` Invalid text rejects with `PARSE`; a missing required value or a schema's issues reject with `VALIDATION`, the issue paths relative to the value. Built-in messages do not repeat the text. A `parse` function's message and cause, a schema's issue messages and paths, and an error a schema throws are passed on as written, so redact them yourself before logging a secret's error.
+```ts
+import { parseValue } from "crustjs/tooling";
+
+const { value } = await parseValue({ type: "integer", min: 1 }, "3000", "port");
+// value is 3000
+```
+
+- **Definition:** use any flag except `count` or `exclusive`. TypeScript checks it like `defineFlag()`. Choose the text yourself: `env`, `requires`, and spellings are ignored.
+- **Conversion:** for `multiple`, a `delimiter` splits the text. Each value goes through `choices`, then `parse` or built-in conversion. An empty delimiter causes `DEFINITION` in source runs.
+- **Missing values:** `undefined`, an empty boolean, or no segments after splitting use the default. Crust then checks `required` and runs the [schema](/docs/guide/values-and-validation#what-the-schema-receives).
+- **Paths:** both text and defaults resolve from the working directory and expand a leading `~`. The `subject` labels errors, not a base directory.
+
+Invalid text fails with `PARSE`. Missing required values and schema issues fail with `VALIDATION`, with issue paths relative to the value.
+
+**Redact errors before logging secrets.** Built-in messages omit the text, but custom parsers and schemas can expose it in messages, causes, paths, or thrown errors.
 
 ### Command input as JSON
 
 `commandInputSchema(command, path)` describes a command's arguments and flags as one flat JSON Schema object, excluding Extension-declared flags (such as `--help`, `--json`, or `--input`) and hidden flags while keeping Context-owned flags. It throws if an argument and a flag share a name.
 
-Built-in types map to their JSON Schema equivalents (`string`, `number` and `integer` with `minimum`/`maximum` from `min`/`max`, `{ type: "integer", minimum: 0 }` for `count`, `boolean`, `array` for `variadic`/`multiple`, `string` with `format: "uri"` for `url`, `{}` for `json`, `enum` for `choices`, `oneOf` for `exclusive` groups, and `deprecated: true`). Standard Schema definitions use their input JSON Schema when compatible with the declared token type (or any shape for `type: "json"`); otherwise they fall back to the declared token type.
+| Definition             | JSON Schema                                                  |
+| ---------------------- | ------------------------------------------------------------ |
+| `string`, `boolean`    | Same type                                                    |
+| `number`, `integer`    | Same type, with `minimum` and `maximum` from `min` and `max` |
+| `count`                | Integer with `minimum: 0`                                    |
+| `variadic`, `multiple` | Array                                                        |
+| `url`                  | String with `format: "uri"`                                  |
+| `json`                 | `{}`                                                         |
+| `choices`, `exclusive` | `enum` and `oneOf`, respectively                             |
+| Deprecated flag        | `deprecated: true`                                           |
+
+A Standard Schema supplies the input schema if it matches the token type, or for any shape with `type: "json"`. Otherwise the declared type applies.
 
 `parseCommandInput(command, values)` splits a flat JSON object back into structured `run()` input (`args` and `flags`), converting `url` strings into `URL` instances (see `commandInputFields(command)`), skipping `undefined` entries, and rejecting Extension flags, other non-JSON values, or invalid URLs with `PARSE`. An error a getter in a value throws is passed on as thrown.
 
 ### JSON Schema from a Standard Schema
 
-`standardJsonSchema(schema, "input" | "output")` returns the draft 2020-12 JSON Schema of a Standard Schema via its [Standard JSON Schema](https://standardschema.dev/json-schema) converter (`~standard.jsonSchema`, built into Zod 4.2+ and ArkType 2.1.28+; wrap Valibot schemas with `toStandardJsonSchema()` from `@valibot/to-json-schema`, and Effect schemas with [`standardSchema()`](/docs/modules/effect#schemas) from `@crustjs/effect`). It returns `undefined` when no converter exists, the converter throws, or the result is not a JSON Schema object. Command Snapshots use it to populate `outputSchema` and `inputSchema`.
+`standardJsonSchema(schema, "input" | "output")` calls the [Standard JSON Schema](https://standardschema.dev/json-schema) converter for draft 2020-12. Snapshots use the result for `inputSchema` and `outputSchema`. A missing converter, a thrown error, or a non-object result gives `undefined`.
+
+- Zod 4.2+ and ArkType 2.1.28+ include a converter.
+- For Valibot, use `toStandardJsonSchema()` from `@valibot/to-json-schema`.
+- For Effect, use [`standardSchema()`](/docs/modules/effect#schemas) from `@crustjs/effect`.

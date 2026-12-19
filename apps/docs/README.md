@@ -6,6 +6,21 @@ Documentation site for the Crust CLI framework, built with [Fumadocs](https://fu
 pnpm run dev
 ```
 
+## Page structure
+
+| Page                                       | Start with                                     | Then cover                                                |
+| ------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------- |
+| Module (including the Extensions overview) | Purpose, `## Install`, `## Quick example`      | Main operations, options, failures, advanced uses         |
+| Individual Extension                       | `## Usage`: import, registration, CLI result   | `## Options` if configurable, behavior, errors and limits |
+| Core API                                   | Public signature or type name and what it does | Example where helpful, inputs, result, failure cases      |
+| Guide                                      | The reader's goal                              | Steps in task order. Link to the reference for options.   |
+
+Index pages help readers choose. Omit sections that don't apply. Keep shared rules in one place and preserve linked heading IDs.
+
+- Show the smallest working example and its result. Label partial transcripts.
+- Use sentence case and one idea per paragraph. Use bullets for independent rules and tables for comparisons.
+- Put prerequisites and safety warnings before the step they affect. Keep recovery instructions visible outside collapsed property tables.
+
 ## Source-derived references
 
 - Use `<auto-type-table path="…" name="…" />` for object shapes, pointing from the MDX page to the owning declaration. Do not commit generator caches.

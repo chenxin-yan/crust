@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { pageLocale } from "../src/lib/locales";
 import { removeOrphanedMessages } from "../translation-catalog";
 import { finalizePage, removeOrphanedPages } from "../translation-mdx";
 
@@ -119,10 +120,14 @@ it("typechecks skill blocks and module quick examples as standalone TypeScript",
 	try {
 		const files: Array<string> = [];
 		// A complete example file can type-check even if its displayed region omits an import.
-		for (const path of globSync("content/docs/modules/*.mdx", { cwd: docs })) {
+		for (const path of globSync("content/docs/modules/**/*.mdx", { cwd: docs })) {
+			if (pageLocale(path) !== "en") {
+				continue;
+			}
 			const page = readFileSync(join(docs, path), "utf8");
-			const quick = page.match(
-				/## Quick example\s+<include lang="ts"[^>]*>\s*\S*\/examples\/([\w/-]+)\.ts#([\w-]+)/,
+			const opening = page.split(/^## (?:Quick example|Usage)$/m, 2)[1]?.split(/^## /m, 1)[0];
+			const quick = opening?.match(
+				/<include lang="ts"[^>]*>\s*\S*\/examples\/([\w/-]+)\.ts#([\w-]+)/,
 			);
 			if (quick) {
 				const [, source, region] = quick;

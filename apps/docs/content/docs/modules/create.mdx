@@ -29,10 +29,10 @@ Pair it with any CLI and prompt libraries needed by your create tool.
 | `"./templates/base"`                            | The user's current working directory         | A directory in the project where the command runs             |
 | `"/srv/templates/base"`                         | That exact filesystem path                   | A location already resolved by your own code or configuration |
 
-Ship the directory with [`crust.include`](/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) and locate it with [`artifactPath()`](/docs/api/crust#artifactpathpath): it finds it from the staged tree, an npm install, or a standalone executable. An `import.meta.url` URL follows the module file, which moves once the CLI is bundled or compiled. `npx`, `bun x`, and global installs run the generator from a cache while the working directory is the user's project, so a relative string resolves there.
-
-- Only `file:` URLs are accepted, and `copy` must name a directory.
-- Convert an existing filesystem path with `pathToFileURL()` rather than concatenating `file://`.
+- **Built CLIs (`crust build`):** Ship the directory with [`crust.include`](/docs/guide/build-and-distribution#ship-extra-directories-with-crustinclude) and locate it with [`artifactPath()`](/docs/api/crust#artifactpathpath). It works from the staged tree, an npm install, and a standalone executable.
+- **Unbundled packages:** An `import.meta.url` URL follows the module file, so it breaks once a CLI is bundled or compiled.
+- **Relative strings:** `npx`, `bun x`, and global installs run the generator from a cache while the working directory stays in the user's project, so relative strings resolve there.
+- **URL rules:** Only `file:` URLs are accepted, and `copy` must name a directory. Convert an existing filesystem path with `pathToFileURL()` rather than concatenating `file://`.
 
 ## Copied files
 
@@ -74,9 +74,9 @@ See [Locating the directory to copy](#locating-the-directory-to-copy) for how `c
 | `"overwrite"`       | Replaces conflicting files and leaves unrelated destination files alone |
 | `"replace"`         | Deletes everything but `.git`, then writes                              |
 
-A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes a conflicting file in place, so it must be a regular file with a single link: a hard-linked file, a FIFO, or a device throws.
-
-All validation runs before anything is deleted or written, including under `dryRun: true`: source readability, path containment inside `dest` and outside `.git`, case-insensitive collisions, and conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots). Symlinks resolving outside `dest`, to missing targets, or into `.git` are rejected (`dest` itself may be a symlink).
+- **Empty check and `"overwrite"`:** A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes conflicting files in place, so each must be a regular file with a single link (hard links, FIFOs, and devices throw).
+- **Pre-write validation:** All checks run before anything is deleted or written, including under `dryRun: true`: source readability, containment inside `dest` and outside `.git`, case-insensitive collisions, and conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots).
+- **Symlinks:** Symlinks resolving outside `dest`, to missing targets, or into `.git` are rejected (`dest` itself may be a symlink).
 
 <Callout type="warn">
   These path checks are not atomic with filesystem writes. Use a destination whose directories
@@ -92,9 +92,12 @@ await runSteps(
 );
 ```
 
-Steps run in order and stop at the first error. A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), which sets the [CLI's exit status](/docs/guide/error-handling#exit-status) when it is an integer from `1` to `255`; when the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`. `install` and `command` children write to standard error so stdout stays clean (e.g. for `--json`). A relative `cwd` resolves against the working directory, and a `command` step's relative `cwd` against `runSteps`'s `cwd`. Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
+Steps run in order and stop at the first error:
 
-`options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` steps terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
+- **Process failure:** A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), setting the [CLI's exit status](/docs/guide/error-handling#exit-status) for integers `1` to `255`. If the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`.
+- **Paths:** A relative `cwd` resolves against the process working directory. A `command` step's relative `cwd` resolves against `runSteps()`'s `cwd`.
+- **Output routing:** `install` and `command` children write to standard error so stdout stays clean (for example, with `--json`). Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
+- **Cancellation:** `options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 

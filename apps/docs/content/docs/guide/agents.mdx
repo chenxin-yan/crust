@@ -21,14 +21,12 @@ An agent can run commands in a shell or call [MCP tools](#mcp). Shell agents can
 
 ## Structured input
 
-[`jsonInput()`](/docs/modules/extensions/json-input) adds `--input`. Pass the command’s arguments and flags as one JSON object, inline, from a file (`@path`), or from stdin (`-`):
+[`jsonInput()`](/docs/modules/extensions/json-input) adds `--input`. Pass a command's arguments and flags as one JSON object, inline, from a file (`@path`), or from stdin (`-`). Excerpt:
 
 ```sh
 $ my-cli deploy --input '{"target":"staging","release":"v2"}'
 Deploying v2 to staging             # stderr
-Next steps:
-  Watch the rollout:
-    my-cli status staging
+# …
 ```
 
 - Use the types shown by `schema`, just as for [MCP](#mcp). For example, to confirm a deployment, pass `{"yes":true}`, not `{"yes":"true"}`.
@@ -39,7 +37,9 @@ A value with structure of its own, such as a request body, is a [`json` flag wit
 
 ## JSON output
 
-Return data from `.action()` and use [`.print()`](/docs/api/crust#printprinter) for the human view. [`json()`](/docs/modules/extensions/json) adds `--json`, which prints the action's return value as one line of JSON on stdout; see its [contract](/docs/modules/extensions/json#behavior) for printed text. Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let a caller skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
+Return data from `.action()` and use [`.print()`](/docs/api/crust#printprinter) for the human view. [`json()`](/docs/modules/extensions/json) adds `--json`, printing the return value as one line of JSON on stdout (see its [contract](/docs/modules/extensions/json#behavior) for printed text).
+
+Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let callers skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
 
 ```sh
 $ my-cli deploy staging --json
@@ -121,7 +121,7 @@ Would deploy latest to prod
 
 ## Confirmation
 
-Ask before a change that is hard to undo. With [`confirmation()`](/docs/modules/extensions/confirmation), `deploy` calls `.use(confirmation)`, then `const ask = await ctx.confirm` and `await ask(message)` before deploying to production.
+Use [`confirmation()`](/docs/modules/extensions/confirmation) for changes that are hard to undo. The `deploy` example asks for confirmation after the dry-run check and before deploying to production.
 
 | Caller                                 | Result                                 |
 | -------------------------------------- | -------------------------------------- |
@@ -129,19 +129,17 @@ Ask before a change that is hard to undo. With [`confirmation()`](/docs/modules/
 | A person on a terminal                 | Yes/no prompt; "no" fails              |
 | No TTY, or running in CI               | Fails with `ConfirmationRequiredError` |
 
-The root and its inline subcommands accept `--yes`. Reusable commands like `deploy` opt in with `.use(confirmation)`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior).
+The root and its inline subcommands accept `--yes`. Reusable commands like `deploy` opt in with `.use(confirmation)`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior). Excerpt:
 
 ```sh
 $ my-cli deploy prod < /dev/null
 Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
 $ my-cli deploy prod --yes
 Deploying latest to prod           # stderr
-Next steps:
-  Watch the rollout:
-    my-cli status prod
+# …
 ```
 
-## Next steps
+## Suggest the next command [#next-steps]
 
 Tell the agent what to run next. With [`nextSteps()`](/docs/modules/extensions/next-steps):
 
@@ -165,7 +163,7 @@ A prompt waits for an answer an agent can't give. Make every prompt answerable f
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
 - `--name` supplies `initial`, which skips the prompt but still runs validation.
-- The prompt's `default` suggests `demo` only to a human. If `--name` is missing and there’s no TTY, the prompt rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments).
+- The prompt's `default` suggests `demo` only to a human. If `--name` is missing and there's no TTY, the prompt rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments).
 - The flag default for `--region` applies even without a TTY:
 
 ```sh
@@ -188,11 +186,21 @@ See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
 
 ## Skills
 
-[`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`. When a package manager owns those links, [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) builds the skill and adds no command.
+[`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, including output schemas, and adds a `skills` command to install it into agents' skill directories.
+
+Every prompt is answerable via flags, so an agent or setup script can install unattended:
+
+```sh
+$ my-cli skills install --agent claude-code --skill my-cli --scope project
+```
+
+When a package manager owns those links, use [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) to build the skill without adding a command.
 
 ## The `api` command
 
-For a CLI backed by an HTTP API, [`crustjs/openapi`](/docs/modules/openapi) generates typed commands with input and output schemas from your OpenAPI document, adds a `gh api`-style `api` command for offline spec inspection and raw requests, and supports `api preview <command>` to preview mutations without sending them. With [`json()`](/docs/modules/extensions/json) registered, `api` outputs structured JSON on stdout and includes the HTTP `status` in error details. See [`crustjs/openapi`](/docs/modules/openapi).
+[`crustjs/openapi`](/docs/modules/openapi) generates typed commands from an OpenAPI document. Use `api` to inspect the spec offline or send raw requests. Use [`api preview`](/docs/modules/openapi#preview-a-request) to inspect a request without sending it.
+
+With [`json()`](/docs/modules/extensions/json), `api` returns structured JSON and includes the HTTP `status` in error details.
 
 ## Authentication
 

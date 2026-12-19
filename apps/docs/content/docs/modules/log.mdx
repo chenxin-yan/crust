@@ -40,7 +40,9 @@ Pass `{ output }` to use a writer with `write(text: string)` and optional `isTTY
 
 ### `text(options?)`
 
-On a terminal the symbol marks the level: `·` and a dimmed line for debug, cyan `•` for info, yellow `▲` for warnings and red `✗` with a bold message for errors. One or two scalar fields stay inline if they fit. Other fields align below the message. Narrow terminals get less padding and wrapped continuations. Width defaults to 80 columns when unavailable.
+Debug lines are dim (`·`). Info uses a cyan `•`, warnings a yellow `▲`, and errors a red `✗` with a bold message.
+
+One or two scalar fields stay inline if they fit. Other fields align below the message. Narrow terminals get less padding and wrapped continuations. Width defaults to 80 columns when unavailable.
 
 [Style](/docs/modules/style) reads the selected output's capabilities. `NO_COLOR` doesn't change the layout; `FORCE_COLOR` follows the same rules as other styles. Redirecting stderr produces one line per event, not JSON:
 

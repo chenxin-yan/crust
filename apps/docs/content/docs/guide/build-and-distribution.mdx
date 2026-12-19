@@ -87,9 +87,25 @@ The build type-checks the project with `tsc --noEmit` on the root `tsconfig.json
 
 See [Build output](/docs/modules/crust#build-output) and [`crust build` options](/docs/modules/crust#crust-build-options) for every flag and generated manifest field.
 
-### Choose release targets
+## Run locally
 
-List the platforms a binary release ships in [`crust.targets`](/docs/modules/crust#supported-targets). Without a list, `crust build` stages only this machine’s target and `crust publish` refuses to publish binaries. `create-crust` lists every supported target for the selected runtime; remove platforms you don’t ship.
+Run the staged entry you intend to distribute before publishing:
+
+```sh
+# npm's launcher route (binaries) or bundle (Node.js package):
+npm run start -- --help
+node .crust/root/bin/my-cli.js --help
+
+# Direct executable for a Linux x64 Bun binary; no installed JS runtime:
+./.crust/linux-x64/bin/my-cli-bun-linux-x64 --help
+```
+
+- Start a Bun runtime package directly with `bun .crust/root/bin/my-cli.js`.
+- To test via `npm link`, link from `.crust/root` rather than the project root.
+
+## Choose release targets
+
+List the platforms a binary release ships in [`crust.targets`](/docs/modules/crust#supported-targets). Without a list, `crust build` stages only this machine's target and `crust publish` refuses to publish binaries. `create-crust` lists every supported target for the selected runtime; remove platforms you don't ship.
 
 ```sh
 # Local binary: only this machine, even if crust.targets lists multiple platforms
@@ -100,9 +116,9 @@ npm run build:release
 npx crust build --target bun-linux-x64 --target bun-darwin-arm64
 ```
 
-For Bun binaries, `create-crust` offers **Bytecode** or **AOT (experimental)**. Use `--aot` or `--no-aot` to skip that prompt. With AOT, both generated build scripts use `--target host`; [combine the stages](#combine-binary-builds) before publishing a multi-platform release. Runtime packages need only `npm run build` and have no `build:release` script.
-
-To switch a generated binary project to a runtime package, set `crust.artifact` to `"package"` and remove `crust.targets` and `crust.aot` if present. Set `scripts.build` to `crust build` without `--target host`, remove `scripts.build:release`, and use the selected runtime in `scripts.start` (for example, `bun .crust/root/bin/my-cli.js`).
+- **Bun AOT:** `create-crust` offers **Bytecode** or **AOT (experimental)** (`--aot` or `--no-aot` skips the prompt). With AOT, both generated build scripts use `--target host`; [combine the stages](#combine-binary-builds) before publishing a multi-platform release.
+- **Runtime packages:** need only `npm run build` and have no `build:release` script.
+- **Switching from binaries to a runtime package:** set `crust.artifact` to `"package"`, remove `crust.targets` and `crust.aot`, set `scripts.build` to `crust build`, remove `scripts.build:release`, and run `scripts.start` with the selected runtime (for example, `bun .crust/root/bin/my-cli.js`).
 
 See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node.js, and Alpine musl target names.
 
@@ -127,13 +143,13 @@ Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecod
 
 ### Smaller Bun binaries and ahead-of-time compilation
 
-Crust trims standalone Bun binaries by default when the selected compiler is Bun 1.5 or newer. This removes Bun's CLI tools but keeps bytecode, the JIT and runtime APIs. Older Bun versions keep the full runtime unless you explicitly request trimming, in which case the build fails. Node.js builds and runtime packages are unchanged.
+With Bun 1.5+, Crust trims standalone Bun binaries by default, removing Bun's CLI tools while keeping bytecode, the JIT, and runtime APIs. Older Bun versions keep the full runtime (explicitly requesting trimming fails). Node.js builds and runtime packages are unchanged.
 
-Use `crust build --no-trim` for one build or set `"trim": false` in the `crust` section of `package.json` to opt out for the project. If your binary needs to act as the Bun CLI with `BUN_BE_BUN=1`, keep AOT off too: `--no-aot --no-trim`. AOT can omit the CLI even without trimming.
+- **Opt out of trimming:** pass `--no-trim` for one build, or set `"trim": false` in `package.json` under `crust`.
+- **Using `BUN_BE_BUN=1`:** pass `--no-aot --no-trim` so the binary keeps the Bun CLI (AOT can omit it even without trimming).
+- **Ahead-of-time compilation (`--aot`):** compiles a host binary to machine code instead of bytecode. AOT cannot cross-compile; when `crust.targets` lists multiple platforms, run `crust build --aot --target host`. Bun may emit its own TypeScript warnings even with `--no-typecheck`.
 
-For a host build, try `--aot` instead of bytecode. Bun compiles to machine code and may emit its own TypeScript warnings even with `--no-typecheck`. If you list several release targets, use `crust build --aot --target host`. AOT cannot cross-compile.
-
-Bun labels both features experimental. AOT is opt-in. When enabled, trimming also removes unused APIs. Structured `crust.trim` settings can force removal of APIs even without AOT. Exercise the built executable, especially paths that load code dynamically, and compare size and startup with an untrimmed build. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
+Both features are experimental in Bun, and AOT is opt-in. With AOT enabled, trimming also removes unused APIs; structured `crust.trim` options can force API removal even without AOT. Exercise the built executable—especially dynamic code loading—and compare size and startup against an untrimmed build. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
 
 ### Defer work until a command runs
 
@@ -141,10 +157,10 @@ A [dynamic import inside an action](/docs/guide/performance#load-expensive-depen
 
 ### Node.js package startup
 
-Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build’s `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
+Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
 
 - Cache location: `$XDG_CACHE_HOME/crust-code-cache` (default `~/.cache/crust-code-cache`) or `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows.
-- To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node’s experimental loader warning for imports in dynamically generated code.
+- To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node's experimental loader warning for imports in dynamically generated code.
 
 ### Bun package bytecode
 
@@ -160,22 +176,6 @@ Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.
 - **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
 - **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
 - **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) automatically.
-
-## Run locally
-
-Run the staged entry you intend to distribute before publishing:
-
-```sh
-# npm's launcher route (binaries) or bundle (Node.js package):
-npm run start -- --help
-node .crust/root/bin/my-cli.js --help
-
-# Direct executable for a Linux x64 Bun binary; no installed JS runtime:
-./.crust/linux-x64/bin/my-cli-bun-linux-x64 --help
-```
-
-- Start a Bun runtime package directly with `bun .crust/root/bin/my-cli.js`.
-- To test via `npm link`, link from `.crust/root` rather than the project root.
 
 ## Combine binary builds
 
@@ -213,23 +213,29 @@ The [combine command](/docs/modules/crust#crust-combine-stages) regenerates the 
 
 ### Bun AOT example for GitHub Actions
 
-The same workflow works for Bun binaries, with or without AOT. AOT requires each target to be built on a matching host. For example, run `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64. The combine step stays the same.
+The same combine flow works for Bun binaries, with or without AOT. Because AOT cannot cross-compile, build each target on a matching host (for example, `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64), then combine the stages.
 
-For Bun binary projects, `create-crust` includes the following GitHub Actions example as `.github/workflows/release-aot.yml.example`. Match `crust.targets` to the matrix (here, `bun-linux-x64` and `bun-darwin-arm64`), commit a `bun.lock` from `bun install`, and remove the `.example` suffix. The workflow uses Bun as its package manager; adapt the install and run steps if you use another.
+`create-crust` ships this workflow as `.github/workflows/release-aot.yml.example` for Bun binary projects:
 
-Run it manually with **Publish to npm** unchecked first. This previews the combined release without an OIDC token. Only include files safe to share in the stage: CI uploads hidden files too.
+1. Match `crust.targets` to the matrix (`bun-linux-x64` and `bun-darwin-arm64` below), commit a `bun.lock` from `bun install`, and rename the file to drop `.example`. Adapt the install and run steps if you use another package manager.
+2. Run it manually with **Publish to npm** unchecked first to preview the combined release without an OIDC token. Only include files safe to share in the stage: CI uploads hidden files too.
 
-Before publishing:
+Before enabling **Publish to npm**:
 
-1. Set `repository.url` in the project's `package.json` to the exact GitHub repository URL (for example, `https://github.com/OWNER/REPO.git`). The build copies it to each package. A dry run does not check npm provenance.
-2. Create a GitHub environment named `npm`. Restrict its [deployment branches and tags](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags) to reviewed release refs. Protect those refs too. Branch protection alone doesn't stop a manual dispatch from another branch.
-3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the root and **each** platform package. Require this repository, `release-aot.yml` and the `npm` environment. Allow direct `npm publish`; permission to run `npm stage publish` alone is insufficient.
+1. Set `repository.url` in `package.json` to the exact GitHub repository URL (for example, `https://github.com/OWNER/REPO.git`). The build copies it to each package; a dry run does not check npm provenance.
+2. Create a GitHub environment named `npm`. Restrict its [deployment branches and tags](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags) to reviewed release refs and protect those refs too (branch protection alone does not stop a manual dispatch from another branch).
+3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the root and **each** platform package, requiring this repository, `release-aot.yml`, and the `npm` environment. Allow direct `npm publish`; permission to run `npm stage publish` alone is insufficient.
 
-Only the publish job uses the protected environment and gets `id-token: write`. It runs after a successful preview when you select **Publish to npm**.
+Only the `publish` job uses the `npm` environment and `id-token: write`. It runs after a successful preview when you select **Publish to npm**.
+
+<details>
+<summary>Show the complete GitHub Actions workflow</summary>
 
 <include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
   ../../../../../packages/create-crust/templates/release-aot.yml
 </include>
+
+</details>
 
 ## Publish with `crust publish`
 
@@ -319,7 +325,9 @@ Runtime packages bundle every dependency by default. `crust.external` leaves nam
 }
 ```
 
-Use it for native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle. Load optional externals dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup. Setting `crust.artifact` to `"binary"` alongside `crust.external` is an error. Overriding a package build with `--artifact binary` ignores the list and bundles those dependencies instead; see [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
+- **When to use it:** native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle.
+- **Optional externals:** load them dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup.
+- **Binary builds:** setting `crust.artifact` to `"binary"` alongside `crust.external` is an error. Overriding a package build with `--artifact binary` ignores the list and bundles those dependencies instead. See [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
 ### Read `name` and `version` from `package.json`
 
@@ -354,7 +362,7 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **At build time:** exported variables override `--env-file` values, and later files override earlier ones. To load two files, pass `--env-file .env --env-file .env.production`. Without explicit files, Bun’s default `.env` loading still applies. `PUBLIC_*` values from those files can end up in the bundle.
+- **At build time:** exported variables override `--env-file` values, and later files override earlier ones. To load two files, pass `--env-file .env --env-file .env.production`. Without explicit files, Bun's default `.env` loading still applies. `PUBLIC_*` values from those files can end up in the bundle.
 - **Unset `PUBLIC_*` and other variables:** not embedded; read from the runtime environment instead. Use a [build-time constant](#build-time-constants) for values that must always be baked in.
 - **At runtime:** Bun loads `.env` files from the working directory by default, including in standalone binaries. Node.js does not automatically load them.
 

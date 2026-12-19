@@ -130,13 +130,22 @@ my-cli api /users --paginate                       # every page, one JSON line e
 
 Repeated `-F` keys fail with `PARSE` in a JSON body (use `--body` for arrays/objects), but repeat in query strings (`?tag=a&tag=b`).
 
-#### `--paginate`
+#### Paginate raw requests [#--paginate]
 
-Calls `paginate(response)` with a cloned response after each 2xx page until it returns `undefined`. A returned request without `init` reuses the prior method, headers, and body. Each page prints as one NDJSON line (`my-cli api /users --paginate | jq -s`); non-UTF-8 pages, revisiting any earlier URL with the same method and `init` object, or missing `paginate` config fail with exit code 1.
+Configure `paginate(response)` in `defineApi()` to enable `--paginate` (without it, `--paginate` fails with exit code 1):
+
+- After each 2xx page, Crust passes a cloned `Response` to `paginate(response)` and stops when it returns `undefined`.
+- If the returned request omits `init`, it reuses the prior method, headers, and body.
+- By default each page prints as one NDJSON line (`my-cli api /users --paginate | jq -s`). For `--json`, see [JSON output](#json-output).
+- Non-UTF-8 pages, or revisiting an earlier URL with the same method and `init` object, fail with exit code 1.
 
 ### Origins and credentials
 
-Requests must stay on `baseUrl`'s origin (scheme, host, and port); cross-origin paths fail with `PARSE` before sending (`..` segments may leave `baseUrl`'s path prefix as long as the origin matches). Only redirects and `--paginate` next pages may leave the origin (restricted to `http:`/`https:`), and cross-origin hops strip `Authorization`, `Cookie`, `Proxy-Authorization` (the headers `fetch()` itself drops), and any header name returned by [`.auth()`](#authfn) (even if passed via `-H`). No other header name is guessed: return custom credential headers such as `X-Api-Key` from `.auth()` so they never leave the origin; one given only with `-H` follows redirects as with `fetch()`.
+Return custom credential headers such as `X-Api-Key` from [`.auth()`](#authfn). A custom header supplied only with `-H` can follow a redirect to another origin.
+
+- **Initial requests** must stay on `baseUrl`'s origin (scheme, host, and port). Cross-origin paths fail with `PARSE` before sending (`..` segments may leave `baseUrl`'s path prefix if the origin matches).
+- **Redirects and `--paginate` next pages** are the only hops allowed to leave the origin, and only to `http:` or `https:` URLs.
+- **Cross-origin hops** strip `Authorization`, `Cookie`, `Proxy-Authorization` (the headers `fetch()` itself drops), and every header name returned by `.auth()`—even if passed via `-H`. Crust never guesses other credential header names.
 
 ### Preview a request
 
@@ -155,11 +164,11 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 ```
 
 - Prints the request as JSON and returns `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` is `"json"`, `"bytes"`, or `"none"`.
-- Preview validates the request but skips `.auth()` and `.onConfirm()`. For a generated command, it parses the target’s arguments and flags without running that command’s hooks or setting up its Contexts. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
-- Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`. Other headers, query parameters, and body fields appear as given.
+- Validates the request but skips `.auth()` and `.onConfirm()`. For a generated command, it parses the target's arguments and flags without running that command's hooks or setting up its Contexts. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
+- Redacts only `Authorization`, `Proxy-Authorization`, and `Cookie` as `<redacted>`. Other headers, query parameters, and body fields appear as given.
 - For a request path, `--body` accepts inline text only. It rejects `@file` and `-` instead of reading a file or stdin. `--paginate` previews only the first page and fails when pagination is not configured.
-- Extension hooks still run for `api preview` itself. With [`jsonInput()`](/docs/modules/extensions/json-input), `--input @file` reads a file and `--input -` reads stdin.
-- Request paths start with `/`, so `my-cli api /preview` still requests `/preview`.
+- Runs Extension hooks for `api preview` itself. With [`jsonInput()`](/docs/modules/extensions/json-input), `--input @file` reads a file and `--input -` reads stdin.
+- Treats paths starting with `/` as request paths, so `my-cli api /preview` still requests `/preview`.
 
 ### Output and errors
 
@@ -199,7 +208,7 @@ By default every non-deprecated operation becomes a command (excluded or skipped
 
 <include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
 
-For unattended agents over MCP, restrict mutating operations with [`mcp: false`](/docs/modules/mcp#the-mcp-key) (e.g. `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`) and optionally expose only `include: [["api", "preview"]]` so agents can dry-run requests without unrestricted `api` access.
+For unattended agents over MCP, hide mutating operations with [`mcp: false`](/docs/modules/mcp#the-mcp-key): `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. To let agents dry-run requests without unrestricted `api` access, pass `include: [["api", "preview"]]` to `mcp()`.
 
 ### Command inputs
 
@@ -226,11 +235,11 @@ Numeric enums stay plain `number`/`integer`, and `minimum`/`maximum` are left to
 
 ### The request
 
-Generated commands send requests through the client (inheriting base URL, auth, redirects, and 401 retry):
+Generated commands send requests through the client, inheriting `baseUrl`, `.auth()`, redirect handling, and 401 retry. Before sending:
 
-- Body field flags merge over `--request-body`, and required body fields and flag-typed fields are validated before sending (`VALIDATION` error on mismatch; empty optional bodies are omitted).
-- [`bind`](#overrides) runs once per request for matching inputs (omitting those inputs from the CLI).
-- [`confirm`](#confirmation) runs after validation and before sending.
+1. [`bind`](#overrides) computes values once per request for matching inputs (those inputs are omitted from the CLI).
+2. Body field flags merge over `--request-body`, and required or flag-typed body fields are validated (`VALIDATION` error on mismatch; empty optional bodies are omitted).
+3. [`confirm`](#confirmation) runs after validation, so invalid requests never prompt.
 
 ### Output
 
@@ -243,19 +252,34 @@ Every generated command declares [`.result()`](/docs/api/crust#resultschema), pr
 | Non-UTF-8 2xx                      | Fails (use `api <path>` for binary downloads)       |
 | Non-2xx or unexpected non-JSON 2xx | `ApiResponseError` (exit code 1)                    |
 
-Crust advertises an output schema when all 2xx responses share one JSON schema. An override’s `outputSchema` takes precedence and is required to advertise a schema when you use `unwrap`.
+Crust advertises an output schema when all 2xx responses share one JSON schema. An override's `outputSchema` takes precedence and is required to advertise a schema when you use `unwrap`.
 
 ### Confirmation
 
-When an override sets `confirm`, the command invokes `.onConfirm(ctx, message)` before sending: `void` or `true` proceeds; `false` (failing with `<operationId>: not confirmed: <message> Nothing was sent.`) or throwing aborts without sending. `crustjs/openapi` never prompts on its own—pair `.use(confirmation)` with [`confirmation()`](/docs/modules/extensions/confirmation) to add `--yes`. Operations with `confirm` but no `.onConfirm()` are omitted and fail [`crust build`](#what-crust-build-checks); if a built file-spec CLI's handle later loses `.onConfirm()`, the command stays listed and running it fails with `<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`
+Set `confirm` in an override and register a handler with `.onConfirm((ctx, message) => …)`. OpenAPI never prompts on its own. To support `--yes`, pair `.use(confirmation)` with [`confirmation()`](/docs/modules/extensions/confirmation).
 
-### `--paginate`
+After validation and before sending, Crust calls your handler:
 
-Crust adds `--paginate` when you configure `paginate` on the API or operation and the result schema describes an array (not a tuple). It also adds the flag when you configure pagination and use `unwrap` without an `outputSchema`:
+| Handler outcome  | Behavior                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `void` or `true` | Sends the request                                                                   |
+| `false`          | Fails without sending (`<operationId>: not confirmed: <message> Nothing was sent.`) |
+| Throws           | Aborts without sending and rethrows the error                                       |
+
+Missing `.onConfirm()` handlers fail differently depending on how the CLI runs:
+
+- **From source and in [`crust build`](#what-crust-build-checks):** operations with `confirm` but no `.onConfirm()` are omitted and fail the build.
+- **In a built file-spec CLI:** if the handle later loses `.onConfirm()`, the command stays listed and running it fails without sending (`<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`).
+
+### Paginate generated commands [#--paginate-1]
+
+Configure `paginate` on `defineApi()` or in an operation override to add `--paginate`. Crust adds the flag when the result schema is an array (not a tuple), or when you use `unwrap` without an `outputSchema`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-Repeating a request with the same URL, method, and `init` object fails the command, even for public operations. Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
+- **Concatenated pages:** unlike `api <path> --paginate`, generated commands concatenate every page's array into one returned array so a single output schema applies.
+- **Cycle detection:** repeating an earlier URL with the same method and `init` object fails the command, even for public operations.
+- **Non-array operations:** setting `paginate` in an override on a non-array or tuple fails `crust build`. When Crust does not add `--paginate`, a spec parameter named `paginate` remains a normal flag.
 
 ### Collisions and left-out operations
 
@@ -274,11 +298,11 @@ Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
   name="OperationOverride"
 />
 
-- In `.each()`, omitting a field or returning `undefined` uses the default. In `.override()`, `undefined` leaves `.each()`'s value in place and falls back to the default only when `.each()` also omits it. Setting a defined value in `.override()` replaces `.each()`'s field whole (e.g. `bind: {}` clears rule bindings).
-- `.each()` must be synchronous and pure; unknown parameter names in its `flagName`, `bind`, or `positional` are ignored, whereas unknown names in `.override()` fail `crust build`.
-- `.override()` entries may also set `expect: { method, path }` so `crust build` fails if the operation moves.
-- `positional` takes parameter names only (never body fields); required positionals must precede optional ones, and a list parameter must be last. `flagName` and `bind` accept parameter and top-level body field names (`bind` may be async and receives `ctx`).
-- Extra keys from installed packages (such as [`@crustjs/mcp`](/docs/modules/mcp#the-mcp-key)'s `mcp`) are copied onto generated command metadata (use JSON data so built CLIs persist them).
+- **Defaults and merging:** in `.each()`, omitting a field or returning `undefined` keeps the default. In `.override()`, `undefined` leaves `.each()`'s value in place (falling back to the default if `.each()` also omits it), while a defined value replaces `.each()`'s field whole (for example, `bind: {}` clears rule bindings).
+- **Validation:** `.each()` must be synchronous and pure. Unknown parameter names in `.each()`'s `flagName`, `bind`, or `positional` are ignored; unknown names in `.override()` fail `crust build`.
+- **Stale specs:** `.override()` entries may set `expect: { method, path }` so `crust build` fails if the operation moves.
+- **Input placement:** `positional` takes parameter names only (never body fields); required positionals must precede optional ones, and a list parameter must be last. `flagName` and `bind` accept parameter and top-level body field names (`bind` may be async and receives `ctx`).
+- **Package keys:** extra keys from installed packages (such as [`@crustjs/mcp`](/docs/modules/mcp#the-mcp-key)'s `mcp`) are copied onto generated command metadata. Use JSON data so built CLIs persist them.
 
 ## What `crust build` checks
 
@@ -306,7 +330,7 @@ Use [`snapshot(app)`](/docs/api/crust#snapshotapp) in tests to review CLI change
 - Merges path-item `parameters` into operations (operation parameters win; `Accept`, `Content-Type`, and `Authorization` headers are ignored per OpenAPI).
 - Prefers JSON media types (`application/json`, `application/*+json`) for bodies/responses and falls back to document-level `security`.
 - Kebab-cases spec names (`deleteWebhook` -> `delete-webhook`, `notification_url` -> `notification-url`). Deprecated operations are excluded from generated commands unless an override sets `exclude: false`.
-- Generated commands cannot represent non-`simple`/non-scalar path params, non-`form` query or non-`simple` header params (or non-scalar/non-scalar-array shapes), `content` or cookie params, or non-JSON request bodies. Optional unsupported inputs are omitted; required ones skip the operation.
+- Generated commands accept only `simple` scalar path parameters, `form` query or `simple` header parameters (scalar or scalar-array shapes), and JSON request bodies. Other parameter styles or shapes, `content` or cookie parameters, and non-JSON bodies are omitted when optional and skip the operation when required.
 
 Each operation passed to [`.each()`](#overrides) is an `Operation`:
 
@@ -331,7 +355,10 @@ Each `Operation["params"][number]` has this shape:
 
 ### `call(operationId, input?)`
 
-Calls an operation by `operationId` with `{ path?, query?, header?, body? }`, delegating to [`fetch()`](#fetchpath-init) (`security: []` sets `auth: false`). Path/query/header parameters serialize scalars, scalar arrays, and scalar objects per OpenAPI `explode` (cookies are never sent; empty, `.`, and `..` path segments are rejected). JSON bodies set `Content-Type` and JSON 2xx responses set `Accept` unless overridden.
+Calls an operation by `operationId` with `{ path?, query?, header?, body? }` via [`fetch()`](#fetchpath-init). Operations with `security: []` set `auth: false`.
+
+- Path, query, and header parameters serialize scalars, scalar arrays, and scalar objects per OpenAPI `explode`. Cookies are never sent, and empty, `.`, or `..` path segments are rejected.
+- JSON bodies set `Content-Type` and JSON 2xx responses set `Accept` unless overridden.
 
 | Response                                                | Result                                                                           |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -341,7 +368,7 @@ Calls an operation by `operationId` with `{ path?, query?, header?, body? }`, de
 | Other 2xx non-JSON                                      | Unread `Response`                                                                |
 | Non-2xx                                                 | Rejects with `ApiResponseError` (`code: "API_RESPONSE"`, `status`, `headers`)    |
 
-Invalid or unserializable inputs (missing required fields, unknown params, unsafe paths, non-JSON bodies, unsupported param styles, `content` params, required cookies) fail with `VALIDATION` before sending. `call()` does not paginate; use `fetch()` or `api <path> --paginate`.
+Invalid or unserializable inputs (missing required fields, unknown parameters, unsafe paths, non-JSON bodies, unsupported parameter styles, `content` parameters, or required cookies) fail with `VALIDATION` before sending. `call()` does not paginate; use `fetch()` or `api <path> --paginate`.
 
 ### `fetch(path, init?)`
 
@@ -410,7 +437,14 @@ user.nickname;
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="AuthAttempt" />
 
-A `401` response is retried once using `retry(response, { signal })` when `auth` returned an `AuthAttempt` with `retry` (`bearerAuth()` attaches it when the credential has `refresh`), the request carried a client-added auth header, the body is replayable, and the invocation is neither a retry nor cancelled. The refreshed attempt replaces the previous one for the rest of the invocation; `403` and `5xx` are never retried.
+A `401` response retries once via `retry(response, { signal })` when all of the following hold:
+
+- `.auth()` returned an `AuthAttempt` with `retry` (`bearerAuth()` attaches one when the credential has `refresh`).
+- The request carried `.auth()`'s headers without any request override.
+- The request body is replayable.
+- The invocation is neither already retrying nor cancelled.
+
+The refreshed attempt replaces the previous one for the rest of the invocation. `403` and `5xx` responses are never retried.
 
 ## Bring your own request logic
 

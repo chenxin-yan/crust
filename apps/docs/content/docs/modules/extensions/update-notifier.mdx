@@ -20,29 +20,20 @@ When the registry reports version `2.0.0`, the action writes `Done` to stdout an
 ╰──────────────────────────────────────╯
 ```
 
-The command waits for the check after a completed invocation. When the cache is stale, the version lookup can take up to `timeoutMs` (default: 5 seconds). This limit does not cover cache operations. A failed check does not fail the command. The same version is announced only once while cached.
+After a completed command, `updateNotifier()` checks for a newer SemVer release and prints a boxed notice to stderr so piped stdout stays clean.
 
-## When checks are skipped
-
-The hook skips the check entirely (no cache read, no network request, no notice) when:
-
-- `CI` is set to anything other than an empty string, `0`, or `false` in any letter case
-- `NO_UPDATE_NOTIFIER` is set to any non-empty value, so users can opt out
-- the invocation's `stderr` is not a terminal, for example when stderr is redirected to a file or pipe, under `run()`, or under `captureExecute()` without `isTTY: true`
-
-## API
+## Options
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierOptions"
 />
 
-- Without a string `currentVersion`, `.extend()` is a type error unless the root declares `version`.
-- The notice appears when the latest version is newer by SemVer precedence.
+Without a string `currentVersion`, `.extend()` is a type error unless the root command declares `version`.
 
-## Latest version
+### Latest version
 
-By default the hook reads the `latest` dist-tag from the npm registry at `registryUrl`. `latestVersion` replaces that lookup, for a custom registry or a non-npm source such as GitHub releases:
+By default the hook reads the `latest` dist-tag from the npm registry at `registryUrl`. Provide `latestVersion` instead to check a custom registry or a non-npm source such as GitHub releases:
 
 ```ts
 updateNotifier({
@@ -56,18 +47,11 @@ updateNotifier({
 });
 ```
 
-A failed check (returning `undefined`/empty, timing out, or throwing) shows no notice and waits for the cache interval before checking again. `registryUrl` and `latestVersion` are mutually exclusive (passing both is a type error).
+A failed check (returning `undefined` or an empty string, timing out, or throwing) shows no notice and waits for the cache interval before checking again. `registryUrl` and `latestVersion` are mutually exclusive (passing both is a type error).
 
-## Update command
+### Update command
 
-```ts
-updateNotifier({
-  packageName: "my-cli",
-  updateCommand: { scope: "global" },
-});
-```
-
-`{ scope: "global" | "local" }` formats the standard install command for the detected package manager (npm, pnpm, Yarn, or Bun; Yarn global uses `npm install -g <package>@latest`). Or pass a fixed string or a resolver:
+`{ scope: "global" | "local" }` formats the standard install command for the detected package manager (npm, pnpm, Yarn, or Bun; Yarn global uses `npm install -g <package>@latest`). You can also pass a fixed string or a resolver function:
 
 ```ts
 updateNotifier({
@@ -76,7 +60,7 @@ updateNotifier({
 });
 ```
 
-## Cache
+### Cache
 
 ```ts
 updateNotifier({
@@ -97,3 +81,16 @@ The default adapter stores state in `update-notifier.json` under the package's [
 </include>
 
 A custom adapter reads `UpdateNotifierState | null | undefined` and writes `UpdateNotifierState`. A failing `read()` counts as an empty cache, and `write()` failures are ignored.
+
+## Behavior
+
+- **Timing and timeout:** the command waits for the check after a completed invocation. When the cache is stale, the version lookup can take up to `timeoutMs` (default: 5 seconds); this limit does not cover cache operations. A failed check never fails the command.
+- **Deduplication:** the notice appears only when the latest version is newer by SemVer precedence, and the same version is announced only once while cached.
+
+### When checks are skipped
+
+Crust skips the cache, network request, and notice if:
+
+- `CI` is set to anything other than an empty string, `0`, or `false` (any letter case);
+- `NO_UPDATE_NOTIFIER` is set to any non-empty value;
+- `stderr` is not a terminal (for example redirected to a file or pipe, under `run()`, or under `captureExecute()` without `isTTY: true`).

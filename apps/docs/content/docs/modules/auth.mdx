@@ -16,7 +16,11 @@ Without a keyring, new logins can be stored **in plaintext**. Set `strict: true`
 
 ## Quick example
 
+Replace the example URLs, client ID, and scope with your service's values.
+
 <include lang="ts">../../../examples/modules/auth.ts#client</include>
+
+On an interactive desktop, `login()` calls `onUrl` to start browser sign-in. In an interactive SSH session it calls `onCode` to show device instructions. See [Choosing a login](#choosing-a-login) for CI and non-interactive runs.
 
 ## The client
 
@@ -26,7 +30,7 @@ Without a keyring, new logins can be stored **in plaintext**. Set `strict: true`
 
 - Declare `apiOrigins` in code, never from the environment; with `baseUrl`, both stored and `env` tokens are only returned for those origins. `resource` (RFC 8707) is sent on login and refresh and is never derived from `apiOrigins`.
 - When `env` is set and not blank, `token()` returns its trimmed value directly without storing, refreshing, or revoking it (still checking `baseUrl` against `apiOrigins`).
-- `credentials.json` lives in the app’s [state directory](/docs/modules/store#storage-paths). With `strict: true`, an unavailable keyring causes `CredentialKeyError`.
+- `credentials.json` lives in the app's [state directory](/docs/modules/store#storage-paths). With `strict: true`, an unavailable keyring causes `CredentialKeyError`.
 
 <include lang="ts">../../../examples/modules/auth.ts#storage</include>
 
@@ -64,11 +68,12 @@ With `flow: "auto"`, `auth.login()` throws `LoginRequiresInteractionError` on `"
 
 <include lang="ts">../../../examples/modules/auth.ts#token</include>
 
-- `auth.token({ signal?, baseUrl?, onWarning? })` returns the trimmed `env` variable when set and not blank (`source: "env"`, no `refresh`), or else the stored login's token (refreshing if it expires within 30 seconds, or throwing `LoginRequiredError` if signed out). With `baseUrl`, whichever token it returns must match `apiOrigins` (`CredentialMismatchError` with `reason: "origin"`; an `env` check reads no file or keyring) and must be an absolute URL (`OAuthConfigError` with `reason: "invalid-url"`).
-- After a 401, `await token.refresh?.({ signal })` refreshes a stored token unless another process already did. Pass `{}` if you have no signal.
-- `onWarning` fires with `{ code: "plaintext-storage" }` when a refresh writes plaintext for want of a keyring (`bearerAuth(auth.token)` passes none; wrap `auth.token` to supply one).
-- `auth.status()` reports `source`, `expiresAt`, `scope`, and `storage` (`kind` and `plaintextRecords`) without network requests, refreshes, or locks (keyring lookup has a 5-second deadline). When `env` is set and not blank, it returns `{ source: "env" }` without reading the file or keyring.
-- `auth.logout({ signal? })` attempts local deletion and server revocation, and returns `{ local, remote }` as in [Login and logout](#login-and-logout).
+- **`auth.token({ signal?, baseUrl?, onWarning? })`:** Returns the trimmed `env` variable when set and not blank (`source: "env"`, no `refresh`). Otherwise returns the stored login's token, refreshing if it expires within 30 seconds or throwing `LoginRequiredError` if signed out.
+- **`baseUrl` validation:** Must be an absolute URL (`OAuthConfigError`, `reason: "invalid-url"`) and match `apiOrigins` (`CredentialMismatchError`, `reason: "origin"`). Checking an `env` token reads no file or keyring.
+- **401 retry:** After a 401, call `await token.refresh?.({ signal })` (pass `{}` if you have no signal) to refresh a stored token unless another process already did.
+- **`onWarning`:** Fires with `{ code: "plaintext-storage" }` when a refresh writes plaintext for want of a keyring (`bearerAuth(auth.token)` passes none; wrap `auth.token` to supply one).
+- **`auth.status()`:** Reports `source`, `expiresAt`, `scope`, and `storage` (`kind` and `plaintextRecords`) without network requests, refreshes, or locks (keyring lookup has a 5-second deadline). When `env` is set and not blank, returns `{ source: "env" }` without reading the file or keyring.
+- **`auth.logout({ signal? })`:** Attempts local deletion and server revocation, returning `{ local, remote }` as in [Login and logout](#login-and-logout).
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="AuthToken" />
 
@@ -88,11 +93,17 @@ Pass `profiles` (even `{}`) to `createAuth()` to support multiple named logins; 
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="ProfileAuthStatus" />
 
+<details>
+<summary>Show the login, list, and switch commands for multiple profiles</summary>
+
 <include lang="ts">../../../examples/modules/auth.ts#profiles</include>
+
+</details>
 
 - `auth.profile(name)` returns detached `login`, `token`, `status`, and `logout` methods for `name` (1–64 chars of `[A-Za-z0-9._-]`, not starting with `.` or `-`, else `OAuthConfigError`). Passing `undefined` targets the current profile, so an optional `--profile` flag passes straight through.
 - `auth.login({ profile })` stores the login under a given name or under the name returned by a post-sign-in callback `(tokens) => name` (if the callback throws, aborts, or returns an invalid name, nothing is stored; stale commits still throw `StaleCommitError`).
-- The client's top-level methods pick the current profile per call: the `profiles.env` variable when set and not blank (must differ from `env`, case-insensitively), else the remembered current profile, else `"default"`. Every successful login makes its profile current; `auth.profiles.use(name, { signal? })` switches between stored profiles (`LoginRequiredError` if missing), and logging out of the current profile reverts to `"default"`.
+- **Current profile:** Top-level client methods pick the profile per call: the `profiles.env` variable when set and not blank (must differ from `env`, case-insensitively), else the remembered current profile, else `"default"`.
+- **Switching and logout:** Every successful login makes its profile current. `auth.profiles.use(name, { signal? })` switches between stored profiles (`LoginRequiredError` if missing), and logging out of the current profile reverts to `"default"`.
 - `auth.profiles.list()` lists stored profiles for this server and client id (sorted, marking `current`) from the file alone—no network, lock, or keyring access. `status()` includes `profile: { name, via }` (`"argument" | "env" | "current" | "default"`).
 - When `env` is set and not blank, it still wins over every profile (`status()` returns `{ source: "env" }`). All profiles share the app's single keyring key, so [replacing a lost or mismatched key](#encryption-and-the-os-keyring) signs out encrypted logins across every profile.
 
@@ -158,7 +169,7 @@ Plain `http` is refused everywhere except the loopback callback. For a local ser
 
 <include lang="ts">../../../examples/modules/auth.ts#dev</include>
 
-Use `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`. All endpoints, verification URLs, and `apiOrigins` must share the HTTP issuer’s origin, including its port.
+Use `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`. All endpoints, verification URLs, and `apiOrigins` must share the HTTP issuer's origin, including its port.
 
 ### Browser login
 
@@ -169,7 +180,9 @@ Use `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`. All end
   name="AuthorizationSessionOptions"
 />
 
-`session.wait(onCallback, { timeoutMs?, signal?, page? })` waits (5-minute default timeout) for the matching `GET` callback, validates `state` and `iss`, runs `onCallback({ code })` once (typically `client.exchangeCode(session, code)`), serves the result page, and closes the listener. Pass `page` to customize the HTML from `{ outcome, errorCode? }` (throws fall back to the default page). Always call `session.close()` in a `finally` block.
+`session.wait(onCallback, { timeoutMs?, signal?, page? })` waits for the matching `GET` callback (5-minute default timeout), validates `state` and `iss`, runs `onCallback({ code })` once (typically `client.exchangeCode(session, code)`), serves the result page, and closes the listener. Always call `session.close()` in a `finally` block.
+
+Pass `page` to customize the result HTML from `{ outcome, errorCode? }`; if `page` throws, the default page is served.
 
 ### Device login
 
@@ -200,7 +213,8 @@ Use `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`. All end
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="TokenSource" />
 
-- **The file** is `credentials.json` in the app's state directory (`$XDG_STATE_HOME/<app>`, `~/.local/state/<app>`, or `%LOCALAPPDATA%\<app>\State` on Windows). On POSIX, files are `0600` and created directories `0700`; group/world-writable directories, existing files with group/other permissions (`chmod 600` to fix), foreign owners, and symlinks fail with `UnsafeStorageError` (except `resetCredentials()` without `key`, which deletes an exposed file without reading it). Windows relies on user directory ACLs and still refuses symlinks.
+- **Location:** `credentials.json` lives in the app's state directory (`$XDG_STATE_HOME/<app>`, `~/.local/state/<app>`, or `%LOCALAPPDATA%\<app>\State` on Windows).
+- **Permissions and safety:** On POSIX, files are `0600` and created directories `0700`. Group/world-writable directories, existing files with group/other permissions (`chmod 600` to fix), foreign owners, and symlinks fail with `UnsafeStorageError`—except `resetCredentials()` without `key`, which deletes an exposed file without reading it. Windows relies on user directory ACLs and still refuses symlinks.
 - **The identity** binds each login to `issuer`, `clientId`, `profile` (default `"default"`), and `apiOrigins` declared in code. Mismatches—or a `baseUrl` outside `apiOrigins`—throw `CredentialMismatchError` before any request.
 - **`get()`** refreshes within `skewMs` (30s default), preserving scope, `resource`, and unrotated refresh tokens, deduplicating concurrent refreshes in-process and across processes.
 - **`forceRefresh({ ifGeneration })`** refreshes for a 401 retry unless `generation` already advanced in another process.
@@ -209,7 +223,8 @@ Use `http://127.0.0.1:<port>` or `http://[::1]:<port>`, not `localhost`. All end
 
 With `keyring` (always enabled by `createAuth()`), access and refresh tokens are encrypted with AES-256-GCM under a per-app 256-bit key in the OS keyring (`Bun.secrets` on Bun, or the optional peer [`@napi-rs/keyring`](https://www.npmjs.com/package/@napi-rs/keyring) on Node; Secret Service on Linux; 5-second deadline). Login metadata (identity, profile, API origins, scope, resource, expiry) stays readable in `credentials.json`.
 
-- **No keyring:** If no keyring is available and the file has not recorded a key, writes store plaintext and call `onWarning({ code: "plaintext-storage" })`, or fail with `CredentialKeyError` (`unavailable`) when `strict: true`. Failed key writes never fall back to plaintext, and once a file records a key it never accepts plaintext writes again. Existing plaintext logins encrypt on their next login or refresh (`plaintextRecords` in `store.status()`).
+- **No keyring:** If no keyring is available and the file has not recorded a key, writes store plaintext and call `onWarning({ code: "plaintext-storage" })`, or fail with `CredentialKeyError` (`unavailable`) when `strict: true`.
+- **No silent downgrade:** Failed key writes never fall back to plaintext, and once a file records a key it never accepts plaintext writes again. Existing plaintext logins encrypt on their next login or refresh (`plaintextRecords` in `store.status()`).
 - **One runtime per CLI:** On Linux and Windows, `Bun.secrets` and `@napi-rs/keyring` use different native entries (switching runtimes triggers `key-other-keyring`); on macOS both share the Keychain item, which may prompt for permission or fail non-interactively.
 
 When an encrypted login's key cannot be used, reads and refreshes write nothing:
@@ -249,13 +264,20 @@ A definite refusal with `invalid_grant` raises `LoginRequiredError`. See [Errors
 
 #### A corrupt file
 
-Invalid JSON, corrupt structure, or a file from a newer CLI version throws `CredentialStoreCorruptError` and is never auto-repaired; call `store.resetCredentials()` to wipe the file, or `resetCredentials({ key })` to reset a single corrupt entry (`error.key`).
+Crust never repairs a `CredentialStoreCorruptError` automatically. Choose the least destructive option:
 
-If a write fails because an unrelated key cannot be saved as JSON, remove only the key named by the error to keep the logins.
+- **Newer file version:** update the CLI.
+- **Unwritable extra keys:** remove only the keys named in the error and retry.
+- **One corrupt login:** only if `error.key !== undefined`, call `store.resetCredentials({ key: error.key })` and sign in again.
+
+**Omitting `key` or passing `undefined` deletes the entire credentials file.** Use `store.resetCredentials()` only if you intend to discard every login.
 
 #### Locks
 
-Credentials files use [`@crustjs/store`'s strict locks](/docs/modules/store#strict-lock) around all mutations (`lockTimeoutMs` defaults to 40 seconds). If a lock cannot be acquired, calls throw `LockTimeoutError` (owner still running) or `LockRecoveryRequiredError` (unverifiable owner, such as another host or container), both carrying `path`, `owner`, and `manualStep`.
+Credential writes use [strict locks](/docs/modules/store#strict-lock). The default `lockTimeoutMs` is 40 seconds. Check `path`, `owner`, and `manualStep` on either error:
+
+- **`LockTimeoutError`:** The lock owner is still running.
+- **`LockRecoveryRequiredError`:** The owner cannot be verified (for example, another host or container).
 
 ### A token source and bearerAuth()
 
@@ -294,4 +316,6 @@ Errors never include server `error_description`, `error_uri`, response bodies, U
 
 ## Cancellation
 
-Every async method performing network or file I/O accepts `{ signal }` (except `status()` and `profiles.list()`, which take no arguments) and rejects with `AbortError` when aborted—pass a Crust command's `ctx.signal` down. Mutations can be cancelled until their first write (including while waiting for a lock); once a write starts—a refresh mark, login commit, logout deletion, or reset—it runs to completion (aborting after a logout deletion only cancels remote revocation, reporting `remote: "unknown"`).
+- **Signal support:** Every async method performing network or file I/O accepts `{ signal }` (except `status()` and `profiles.list()`, which take no arguments) and rejects with `AbortError` when aborted. Pass a Crust command's `ctx.signal` down.
+- **Before vs. after first write:** Mutations can be cancelled until their first write, including while waiting for a lock. Once a write starts—a refresh mark, login commit, logout deletion, or reset—it runs to completion.
+- **Aborting `logout()`:** Aborting after local deletion cancels only remote revocation, reporting `remote: "unknown"`.

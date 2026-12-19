@@ -29,16 +29,12 @@ $ ACME_TOKEN=example acme status
 Signed in (env)
 ```
 
-What they do:
+How the pieces fit:
 
-1. Declare trusted `apiOrigins` in code. When you pass `baseUrl`, the client checks its origin before returning a stored token or `ACME_TOKEN`. Without `baseUrl` there is no origin check.
-2. `flow` picks the login mode: `--device` forces `"device"`, `--web` forces `"browser"`, and `"auto"` picks browser on a desktop, device code over SSH or headless Linux, or fails with `AuthError` (`"login-requires-interaction"`) in CI or without a TTY. See [Choosing a login](/docs/modules/auth#choosing-a-login).
-3. **Browser:** `onUrl` prints the sign-in URL and calls `open()` to launch the system browser; the login waits for the callback and frees its loopback port afterwards.
-4. **Device code:** `onCode` prints the verification instructions (`message`) and waits for approval.
-5. Tokens are saved to `credentials.json` (`0600` on Unix) in the app's state directory, encrypted with a key in the OS keyring. Without a keyring they are stored unencrypted (`onWarning` alerts the user, or set `strict: true` to refuse). See [Encryption and the OS keyring](/docs/modules/auth#encryption-and-the-os-keyring).
-6. Passing the command's `signal` cancels an in-progress login or logout on Ctrl-C.
-
-The client prints nothing itself; write prompts and notices to stderr so `--json` output and pipes stay clean.
+- **Origin checks:** declare trusted `apiOrigins` in code. When you pass `baseUrl`, `auth.token()` checks its origin before returning a stored token or `ACME_TOKEN`. Without `baseUrl`, there is no origin check.
+- **Login flow:** `--device` forces `"device"`, `--web` forces `"browser"`, and `"auto"` picks browser on a desktop, device code over SSH or headless Linux, or fails with `AuthError` (`"login-requires-interaction"`) in CI or without a TTY. See [Choosing a login](/docs/modules/auth#choosing-a-login).
+- **Storage:** tokens are saved to `credentials.json` (`0600` on Unix) in the app's state directory. When an OS keyring is available, they are encrypted with a key from the keyring; otherwise they are stored in plaintext (`onWarning` alerts the user, or set `strict: true` to refuse). See [Encryption and the OS keyring](/docs/modules/auth#encryption-and-the-os-keyring).
+- **Cancellation and output:** pass the command's `signal` so Ctrl-C cancels an in-progress login or logout. The client prints nothing itself; write prompts and notices to stderr so `--json` output and pipes stay clean.
 
 ## Using the token
 

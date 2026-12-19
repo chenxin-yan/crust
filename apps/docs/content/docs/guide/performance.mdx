@@ -45,6 +45,10 @@ A large table takes time to measure and align. Build it in [`.print()`](/docs/ap
 
 ## Measure what users run
 
-Time the [built CLI](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) directly. Running through `npm run` also measures the package manager. Measure the command you changed and a frequently used command before and after the change. Keep the runtime and inputs the same. Use a local fixture if network latency would hide the difference.
+Time the [built CLI](/docs/guide/build-and-distribution#choose-an-artifact-to-ship) directly. Running through `npm run` also measures the package manager.
+
+- Measure both the command you changed and a frequently used command, before and after the change.
+- Keep the runtime and inputs the same across runs.
+- Use a local fixture when network latency would hide startup differences.
 
 For repeatable measurements, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

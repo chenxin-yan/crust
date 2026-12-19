@@ -96,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - To set a default across commands, return `{ exitCode: n }` from an [`onResult` hook](/docs/guide/extensions#handle-command-results). An action's explicit code wins, even `0`.
-- To fail with a status of your own, throw an error with an integer `exitCode`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Only integers from `1` to `255` override the normal failure status. Crust ignores invalid codes on thrown values so they never hide the original error.
+- To fail with a custom status, throw an error with an integer `exitCode` in `1`–`255`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Invalid codes on thrown values are ignored so they never hide the original error.
 - Setting `process.exitCode` in an action or hook has no effect: `execute()` overwrites it. `onError` hooks change how a failure prints, never its status.
 - [`run()` outcomes](#handle-errors-in-code) and [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) report the same `exitCode`. An [MCP](/docs/modules/mcp#results) tool call whose exit code is not 0 is a tool error (`isError`), a completed one included.
 
@@ -144,13 +144,11 @@ Ctrl+C or Ctrl+D in a Crust prompt raises an `AbortError`. `execute()` prints no
 
 Keep side effects after prompts so cancelling leaves nothing to undo. If you want to tell the user what was interrupted, do it in the operation that was cancelled. Crust skips `onError` and the renderer's `error`, but still reports [cleanup failures](/docs/api/errors#cancellation).
 
-- To cancel explicitly, throw `new DOMException("Cancelled", "AbortError")`.
-- The first Ctrl+C during `execute()` aborts the action's `signal`. Pass it to cancellable APIs such as `fetch(url, { signal })`; work that ignores it keeps running.
-- Cleanup still runs. If it fails, its failure prints and the exit code stays 130.
-- `SIGTERM`, sent by `docker stop`, Kubernetes, `timeout`, and CI cancellation, cancels the same way and exits 143.
-- When the reader of stdout goes away (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits 141. Other stdout write failures throw and exit 1; stderr write failures are ignored. On Windows, stdout writes never throw, so neither applies.
-- `signal.reason.cause` names what cancelled the run: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute(app, { signal })` abort keeps the caller's reason.
-- After Ctrl+C or `SIGTERM`, `execute()` resolves to 130 or 143 once cleanup finishes, even if the action ignored `signal`. Code after `execute()` still runs. By default on macOS and Linux, Crust [re-raises the signal on exit](/docs/api/errors#cancellation).
+- **Signals:** the first Ctrl+C or `SIGTERM` (from `docker stop`, Kubernetes, `timeout`, or CI) aborts the action's `signal` and exits `130` or `143`. Pass `signal` to cancellable APIs such as `fetch(url, { signal })`; work that ignores it keeps running.
+- **Closed stdout pipe (`SIGPIPE`):** when a downstream reader exits (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits `141`. Other stdout write failures throw and exit `1`; stderr write failures are ignored. On Windows, stdout writes never throw.
+- **Cancellation cause:** `signal.reason.cause` is `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute(app, { signal })` abort keeps the caller's reason.
+- **Manual cancellation:** throw `new DOMException("Cancelled", "AbortError")`.
+- **Cleanup and exit:** cleanup still runs; if it fails, its error prints while the exit status stays the cancellation code (`130`, `143`, or `141`). After Ctrl+C or `SIGTERM`, `execute()` resolves once cleanup finishes (even if the action ignored `signal`), so code after `execute()` still runs. By default on macOS and Linux, Crust [re-raises the signal on exit](/docs/api/errors#cancellation).
 
 See [`execute()`](/docs/api/crust#executeapp-options) for caller signals and repeated signals.
 
@@ -181,6 +179,7 @@ $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
 
-Tokens Crust cannot match to an argument or flag, such as an unknown command or an extra positional argument, are echoed so a typo is visible. Text you supply is printed as written: errors thrown by a custom `parse` and Standard Schema issue messages are yours to keep free of values.
+- **Unmatched tokens:** unknown commands and extra positional arguments are echoed so typos stay visible.
+- **Your own messages:** errors thrown by a custom `parse` and Standard Schema issue messages print as written, so keep secrets out of them yourself.
 
 See the [errors reference](/docs/api/errors) for every code, its `details`, and where failures propagate.

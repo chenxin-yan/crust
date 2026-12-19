@@ -23,21 +23,25 @@ Next steps:
     my-cli login --sso
 ```
 
-`nextSteps(options?)` provides a [Context](/docs/guide/contexts) named `nextSteps`. A command declares it with [`.use(nextSteps)`](/docs/guide/extensions#use-an-extensions-contexts-from-a-command), then, from its action, awaits `ctx.nextSteps` and calls `.add(definition, input?, description?)` on it:
+`nextSteps(options?)` provides the `nextSteps` [Context](/docs/guide/contexts). Declare it on a command with [`.use(nextSteps)`](/docs/guide/extensions#use-an-extensions-contexts-from-a-command), await `ctx.nextSteps` inside the action, and call `.add()`:
 
-- `definition`: the [command definition](/docs/api/crust#definecommandname-config-recipe) to suggest, such as `logs`. The step prints the path the application added it at, nested commands included.
-- `input`: arguments and flags in the shape [`run()`](/docs/api/crust#runapp-path-input-options) takes them, typed from the definition's arguments and flags, such as `{ args: { env: "prod" }, flags: { force: true } }`. A definition typed `AnyCommandDefinition` has no arguments or flags to type it from, so it takes no input.
-- `description`: what the step is for, printed above its command line.
+- `.add(definition, input?, description?)`: suggests a command registered on the app (nested paths included). `input` uses the [`run()`](/docs/api/crust#runapp-path-input-options) shape (`{ args, flags }`), typed from the definition (`AnyCommandDefinition` takes no input). `description` prints above the command line.
+- `.add(text, description?)`: suggests any external command line such as `cd my-app` or `pnpm install`, printed as written without quoting or checks.
 
-`.add(text, description?)` suggests a command line that is not one of the application's commands, such as `cd my-app` or `pnpm install`. It is printed as written, without quoting or checks.
+The app must call `.extend(nextSteps())` for any command that uses the Context; otherwise TypeScript rejects `.add()`, and preparing the app throws a `DEFINITION` error (`missing-extension`).
+
+## Options
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/next-steps.ts"
+  name="NextStepsOptions"
+/>
 
 `options.onError(error)` returns recovery steps for a failed invocation, or `undefined` for none:
 
-- Each step is a `{ command, input?, description? }` object whose `command` is a definition, or a `{ command, description? }` object whose `command` is a text step.
-- Its `input` is not typed from the definition, but it is checked when the block is printed like any other step's.
-- `onError` receives the thrown value as-is: match it yourself, for example with `instanceof`.
-
-The app must `.extend(nextSteps())` for a command that uses it: TypeScript rejects the `.add()` otherwise, and preparing the app throws a `DEFINITION` error (`missing-extension`).
+- Return `{ command, input?, description? }` for a command definition, or `{ command, description? }` for a plain-text command.
+- `input` is not statically typed from the definition, but is validated when the block prints like any other step.
+- `error` is the thrown value as-is; match it yourself (for example with `instanceof`).
 
 ## Behavior
 

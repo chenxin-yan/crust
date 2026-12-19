@@ -1,9 +1,11 @@
 import { globSync, readFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
+import { getTableOfContents } from "fumadocs-core/content/toc";
 import { pageSchema } from "fumadocs-core/source/schema";
+import remarkMdx from "remark-mdx";
 import { VFile } from "vfile";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -183,6 +185,25 @@ describe("remarkPackageTable", () => {
 
 const validate = (path: string, data: unknown) =>
 	packagePageSchema({ path })["~standard"].validate(data);
+
+it("keeps the opening sections consistent across English reference pages", async () => {
+	const paths = globSync(["*.mdx", "extensions/*.mdx"], { cwd: modulesDir });
+	for (const path of paths) {
+		if (pageLocale(path) !== "en" || path === "index.mdx") {
+			continue;
+		}
+		const { content } = frontmatter(readFileSync(join(modulesDir, path), "utf8"));
+		const headings = await getTableOfContents(content, [remarkMdx]);
+		const sections = headings.filter(({ depth }) => depth === 2).map(({ title }) => title);
+		let opening = ["Install", "Quick example"];
+		if (dirname(path) === "extensions" && basename(path) !== "index.mdx") {
+			opening = sections.includes("Options")
+				? ["Usage", "Options", "Behavior"]
+				: ["Usage", "Behavior"];
+		}
+		expect(sections.slice(0, opening.length), path).toEqual(opening);
+	}
+});
 
 describe("module page frontmatter", () => {
 	const pages = globSync(["*.mdx", "*/index*.mdx"], { cwd: modulesDir });

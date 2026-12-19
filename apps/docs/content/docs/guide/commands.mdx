@@ -30,7 +30,7 @@ Add subcommands in either way, or mix both in one app:
 
 ## Grow in one file
 
-In `.command(name, config?, recipe)`, the `recipe` is a function that defines the subcommand’s flags and action. The optional `config` is the same metadata `defineCommand()` takes, such as the `description` help lists. Call `.command()` inside the recipe to nest another level.
+In `.command(name, config?, recipe)`, `recipe` defines the subcommand's flags and action. The optional `config` takes the same metadata as `defineCommand()`, such as `description`. Call `.command()` inside `recipe` to nest another level.
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../../examples/guide/commands.ts
@@ -104,34 +104,26 @@ Crust reads a command line from the left to choose the command that runs:
 
 ## Group commands and flags in help
 
-Lead a command's help with `examples`, and list commands or flags under headings with `.group(title, block)`. Whatever the block registers belongs to the group: `g.add()` and `g.command()` make a command group, `g.flags()` a flag group. The first call decides, and calling the other kind is a compile error; blocks do not nest.
+Add `examples` to a command's config and group commands or flags under headings with `.group(title, block)`. Use `g.add()` or `g.command()` for a command group, or `g.flags()` for a flag group. Each block holds one kind (mixing is a compile error) and blocks do not nest.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/commands-groups.ts
 </include>
 
+Excerpts from `--help`:
+
 ```sh
 $ my-cli --help
-my-cli
-
-Usage:
-  my-cli <command> [options]
-
+# …
 Core commands:
   deploy     Deploy a release
 
 Additional commands:
   doctor     Check the setup
-
-Global options:
-  -h, --help                   Show help
+# …
 
 $ my-cli deploy --help
-my-cli deploy - Deploy a release
-
-Usage:
-  my-cli deploy [options]
-
+# …
 Examples:
   my-cli deploy --memory 512M
 
@@ -140,9 +132,7 @@ Options:
 
 Resources:
   --memory <bytes>             Memory limit
-
-Global options:
-  -h, --help                   Show help
+# …
 ```
 
 - Groups affect documentation only (routing, parsing, and types are unchanged), and the parent decides the group so one definition can appear under different headings.
@@ -186,7 +176,9 @@ Exit codes:
 
 `run()` resolves to an outcome with captured `stdout` and `stderr`, plus `status` (`"completed"`, `"handled"`, or `"failed"`). Check `outcome.status` to handle failures (like above) or narrow before reading `outcome.result`.
 
-Unlike `execute(app)`, it never renders errors or sets `process.exitCode`. Flags the input omits fall back to their `env` variables in `process.env`, as on the command line; a test isolates a call from the caller's shell with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runapp-path-input-options) for input rules and [Testing](/docs/guide/testing) for tests.
+Unlike `execute(app)`, `run()` never renders errors or sets `process.exitCode`.
+
+Omitted flags still fall back to their `env` variables in `process.env`; isolate tests with [`withEnv()`](/docs/modules/testing#withenvenv-fn). See the [`run()` reference](/docs/api/crust#runapp-path-input-options) for input rules and [Testing](/docs/guide/testing) for test helpers.
 
 ## Stream events
 
@@ -211,7 +203,7 @@ $ echo $?
 
 `tool` from [Grow in one file](#grow-in-one-file) has subcommands but no action of its own, so an unknown name fails with exit code `2`, the [usage error](/docs/guide/error-handling#exit-status) status. A parent whose `.action()` declares no arguments fails the same way.
 
-If the parent's `.action()` declares arguments, matching subcommands still win, and other words become its [arguments](/docs/guide/arguments-and-flags#arguments). The action can still decline a word: `throw unknownCommand(command, name)` (from `crustjs`, with the action's `command`) raises the same `COMMAND_NOT_FOUND` error Crust raises, so [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand.
+If the parent's `.action()` declares arguments, matching subcommands still win, and other words become its [arguments](/docs/guide/arguments-and-flags#arguments). To decline a word from the action, `throw unknownCommand(command, name)` (from `crustjs`, passing the action's `command`). It raises Crust's `COMMAND_NOT_FOUND` error so [`didYouMean()`](/docs/modules/extensions/did-you-mean) still suggests a subcommand.
 
 ### Plugins and scripts
 

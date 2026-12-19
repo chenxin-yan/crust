@@ -10,13 +10,17 @@ title: Format
 npm install @crustjs/format
 ```
 
-## Tables
-
-`table(rows, { columns, border? })` renders the selected columns in order. Use a field name for a scalar value and its key as the heading. Use a callback for a different heading, a nested field, styled text, or a computed value. Choose widths inside the callback:
+## Quick example
 
 <include lang="ts">../../../examples/modules/format-table.ts</include>
 
-- A column is a key or `{ header, value: (row) => cell, align? }`. The callback receives the inferred row type, including for readonly inputs. Cells accept strings, numbers, bigints, booleans, `null`, or `undefined`. Nullish values appear empty.
+## Tables
+
+`table(rows, { columns, border? })` renders columns in the order you give them.
+
+- Use a field name for a scalar value. Its key becomes the heading.
+- Use `{ header, value: (row) => cell, align? }` for a custom heading, nested field, computed value, or styling. The callback receives the inferred row type, even for readonly inputs.
+- Cells accept strings, numbers, bigints, booleans, `null`, or `undefined`. Nullish values appear empty.
 - `align` is `"left"` (default), `"right"`, or `"center"`. Each physical line of a header or value contributes to its column's width. Shorter cells leave blank lines beside taller ones. An empty dataset still renders the headers.
 - By default, two spaces separate columns and lines have no trailing padding. Set `border: true` for pipe borders and a separator under the header. The table never chooses a maximum width or clips data on its own.
 

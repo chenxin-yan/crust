@@ -2,7 +2,7 @@
 title: Testing
 ---
 
-`crustjs/testing` runs an app's command line in-process through `execute()` and resolves to `{ stdout, stderr, exitCode }` (argv cannot be tied to a command's result type). For typed action tests, use Core's [`run(app, path, input)`](/docs/api/crust#runapp-path-input-options); see the [Testing guide](/docs/guide/testing) for choosing between helpers.
+Use `crustjs/testing` to capture command output and exit codes or drive interactive prompts. For typed action results, use [`run()`](/docs/api/crust#runapp-path-input-options). See [Testing](/docs/guide/testing) to choose a helper.
 
 ## Install
 
@@ -10,25 +10,22 @@ title: Testing
 npm install crustjs
 ```
 
-## `captureExecute(app, argv)`
+## Quick example
 
 <include lang="ts">../../../examples/modules/testing.ts#execute</include>
 
-`captureExecute()` runs `argv` through `execute()` in-process and resolves to `stdout`, `stderr`, and `exitCode`, leaving `process.exitCode` as it was. Use it for parser errors, rendered failures, Extension `onError` output, and exit codes. Pass the same application definition you would pass to `execute(app)`.
+## `captureExecute(app, argv)`
 
-`stdout` and `stderr` hold exactly what was written, decoded as UTF-8: `stdout(text)` writes `text` and a newline, so a one-line error compares as `"Error: …\n"`.
+Run the same app you pass to `execute()` to check parser errors, Extension error output, and exit codes. The helper restores `process.exitCode` after the run.
+
+It returns `stdout` and `stderr` as UTF-8 text, including trailing newlines, and the numeric `exitCode`.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/capture.ts"
   name="CapturedExecute"
 />
 
-An optional third argument accepts [`CaptureOptions`](#captureoptions) plus stream options (`stdin`, `isTTY`, `columns`). Even with `isTTY: true`, prompts do not ask because there are no keys to read ([`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is `false`); test prompts with [`runInteractive()`](#runinteractiveapp-argv).
-
-```ts
-await captureExecute(app, ["-"], { stdin: "a\nb\n" });
-await captureExecute(app, [], { isTTY: true, columns: 120 });
-```
+The optional third argument adds `stdin`, `isTTY`, and `columns` to [`CaptureOptions`](#captureoptions). Even with `isTTY: true`, there are no keys to read, so [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is false. Use [`runInteractive()`](#runinteractiveapp-argv) to answer prompts.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/index.ts"
@@ -37,7 +34,7 @@ await captureExecute(app, [], { isTTY: true, columns: 120 });
 
 ## `runInteractive(app, argv)`
 
-Import from `crustjs/testing/interactive`. `runInteractive(app, argv, options?)` runs `argv` through `execute()` on a fake 80×24 terminal and returns a handle to drive it. The options accept [`CaptureOptions`](#captureoptions).
+Import `runInteractive` from `crustjs/testing/interactive`. `runInteractive(app, argv, options?)` runs `execute()` on a simulated 80×24 terminal. It accepts [`CaptureOptions`](#captureoptions) and returns a handle. For example, if `greet` prompts for a name:
 
 <include lang="ts">../../../examples/modules/testing.ts#interactive</include>
 
@@ -65,7 +62,11 @@ Pass `provide` with Context doubles (such as [`.of()`](/docs/guide/contexts#repl
 await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
 ```
 
-Because `process.env` and `cwd` are process-wide, an override cannot overlap an unrelated run, even one without overrides. You can still await captures inside `withEnv()` if they don't set their own overrides. A conflicting call fails (rejecting, or throwing synchronously for `runInteractive()`). Run these tests sequentially. For `runInteractive()`, the override stays active until `done` settles, so call `cancel()` and await `done` in `afterEach` if a test can fail early. See [Isolate the environment](/docs/guide/testing#isolate-the-environment) to keep writes out of your home directory.
+**Run tests that override `env` or `cwd` sequentially.** Both settings affect the whole process. Even an unrelated run without overrides can conflict. The call rejects, or throws synchronously for `runInteractive()`.
+
+- Inside `withEnv()`, await captures without their own overrides.
+- An interactive override lasts until `done` settles. If a test can fail early, call `cancel()` and await `done` in `afterEach`.
+- [Isolate the environment](/docs/guide/testing#isolate-the-environment) to keep writes out of your home directory.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/capture.ts"
@@ -80,7 +81,14 @@ Because `process.env` and `cwd` are process-wide, an override cannot overlap an 
 
 ## Styled output
 
-`run()` returns what the app wrote, escape codes included: [`@crustjs/style`](/docs/modules/style#color-control) decides from the test process's stdout and environment. For plain text, set `process.env.FORCE_COLOR = "0"` in a test setup file (Bun's `preload`, Vitest's `setupFiles`), or use `captureExecute()` and `runInteractive()`, which strip escape codes. A setup file also works under `bun test --parallel`, which gives its workers `FORCE_COLOR=1` on a color terminal even when the command line sets `FORCE_COLOR=0`. To assert on escape codes, set `FORCE_COLOR=1` in the test and, with the helpers, pass `raw: true`.
+| Helper                                 | Plain text          | ANSI escape codes                        |
+| -------------------------------------- | ------------------- | ---------------------------------------- |
+| `captureExecute()`, `runInteractive()` | Default             | Set `FORCE_COLOR=1` and pass `raw: true` |
+| `run()`                                | Set `FORCE_COLOR=0` | Set `FORCE_COLOR=1`                      |
+
+`run()` captures text as written. [`@crustjs/style`](/docs/modules/style#color-control) checks the test process's stdout and environment.
+
+Under `bun test --parallel`, workers on a color terminal can get `FORCE_COLOR=1` despite a shell override. Set `process.env.FORCE_COLOR = "0"` in a setup file (Bun's `preload` or Vitest's `setupFiles`) for consistent plain text.
 
 ## Custom prompts
 

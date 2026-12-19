@@ -19,34 +19,39 @@ $ echo '{"target":"prod"}' | my-cli deploy --input -
 
 `jsonInput()` adds a global string `--input` flag. Without the flag, nothing changes.
 
-- It adds a "JSON input" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--input` takes.
-- `--input` values take precedence over stored defaults. Every `preRun` check sees them, regardless of `.extend()` order.
-- It is read even when a flag handler such as `--help` takes over: `--input - --help` waits for stdin to end before printing help. An invalid `--input` is a usage error, so with `--help` [help wins](/docs/modules/extensions/help#behavior): it prints help and exits `2`.
+It also adds a "JSON input" section to the root command's help, `--llms`, man page, and generated skills so agents know what `--input` accepts.
 
 ## Behavior
 
-The value of `--input` is one of:
+### Sources and shape
+
+Pass `--input` as one of:
 
 - inline JSON;
-- `@path`, which reads the file at `path`: relative to the working directory, with a leading `~` as the home directory;
-- `-`, which reads all of stdin.
+- `@path` to read a file (relative to the working directory, with `~` expanded);
+- `-` to read all of stdin.
 
-Use a flat object keyed by argument and flag names. Context flags such as `yes` from [`confirmation()`](/docs/modules/extensions/confirmation) are valid keys. Pass Extension flags such as `--json` or `--help` on the command line. Variadic arguments and `multiple` flags take arrays; `url` values take strings.
+The value must be one flat JSON object keyed by argument and flag names. Context flags such as `yes` from [`confirmation()`](/docs/modules/extensions/confirmation) are valid keys; pass Extension flags such as `--json` or `--help` on the command line instead. Variadic arguments and `multiple` flags take arrays; `url` values take strings.
 
-With [`schema()`](/docs/modules/extensions/schema), run `my-cli schema deploy` to see the input shape for `deploy`. [MCP](/docs/modules/mcp) uses the same shape.
+With [`schema()`](/docs/modules/extensions/schema), run `my-cli schema deploy` to inspect the expected shape. [MCP](/docs/modules/mcp) uses the same shape.
 
-The object is bound with [`bindInput(ctx, input)`](/docs/api/types#extensioncontext), so values are converted and validated exactly as typed `run()` input:
+### Precedence and timing
 
-- Arguments and flags given on argv win over the same keys, even when equal to the default: `my-cli deploy staging --input @deploy.json` deploys `staging` whatever the file says. Overridden JSON values are dropped before conversion, so an invalid one does not fail.
-- Every other key replaces the environment value or default. Keys are replaced whole; objects are not merged.
+`jsonInput()` binds values in `setup` via [`bindInput(ctx, input)`](/docs/api/types#extensioncontext), so every `preRun` check sees them regardless of `.extend()` order, and values convert and validate like typed `run()` input:
 
-Under [`run()`](/docs/api/crust#runapp-path-input-options), pass the JSON text as the `input` flag, for example `{ args: { target: "dev" }, flags: { input: '{"target":"prod"}' } }`. Nothing came from argv, so its keys replace the typed input.
+- **Argv wins:** arguments and flags passed on the command line win over matching JSON keys, even when equal to the default (`my-cli deploy staging --input @deploy.json` deploys `staging`). Overridden JSON keys are dropped before conversion, so an invalid overridden value does not fail.
+- **Replaces env and defaults:** every other JSON key takes precedence over stored defaults, environment variables, and declared defaults, replacing values whole (objects are not merged).
+- **Flag handlers:** `--input` is read even when a flag handler such as `--help` takes over (`--input - --help` waits for stdin to end). Invalid `--input` is a usage error, so with `--help`, [help wins](/docs/modules/extensions/help#behavior): it prints help and exits `2`.
+- **Under [`run()`](/docs/api/crust#runapp-path-input-options):** pass the JSON text in `flags.input`, e.g. `{ args: { target: "dev" }, flags: { input: '{"target":"prod"}' } }`. Because nothing came from argv, `--input` keys replace the typed input.
 
 ## Errors
 
-Each fails the command with a `PARSE` [`CrustError`](/docs/api/errors) before validation and the action run:
+These errors stop the command before validation or the action, with a `PARSE` [`CrustError`](/docs/api/errors):
 
-- invalid JSON, a value that is not a JSON object, a file that cannot be read, or a command whose input cannot be one flat object because an argument and a flag share a name: a message starting with `--input:`. Invalid JSON names its source (`--input: invalid inline JSON.`, `--input: invalid JSON in "input.json".`, or `--input: invalid JSON from stdin.`) but not the parser's reason, which can quote the input;
-- an unknown key or a value of the wrong type: the same error typed `run()` input reports, such as `Unknown flag "--nope"` or `Expected a boolean for --force.`;
-- an Extension flag such as `json`: `Flag "--json" is not command input: set it on the command line`;
-- an invalid value, such as a bad `url`: the same error argv reports, such as `Invalid URL for --origin.`, which never includes the value.
+| Problem                                         | Error message                                                                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invalid JSON                                    | `--input: invalid inline JSON.`, `--input: invalid JSON in "input.json".`, or `--input: invalid JSON from stdin.` (omits the parser reason, which can quote the input) |
+| Non-object JSON, unreadable file, or name clash | Message starting with `--input:` (a name clash happens when an argument and a flag share a name, so one flat object would be ambiguous)                                |
+| Unknown key or wrong type                       | Same error as typed `run()` input, e.g. `Unknown flag "--nope"` or `Expected a boolean for --force.`                                                                   |
+| Extension flag key (such as `json`)             | `Flag "--json" is not command input: set it on the command line`                                                                                                       |
+| Invalid value (such as a bad `url`)             | Same error as argv, e.g. `Invalid URL for --origin.` (never includes the value)                                                                                        |

@@ -10,41 +10,57 @@ Use `runTui()` to mount a full-screen [OpenTUI](https://github.com/anomalyco/ope
 
 ## Install
 
-Any package manager can install the packages; the application still has to run on Bun. Install the adapter and OpenTUI core:
+Install the adapter and OpenTUI core:
 
 ```npm
 npm install @crustjs/tui @opentui/core
 ```
 
-For the Crust command examples below, also [install `crustjs`](/docs/modules/core#install). Choose one framework renderer, or use [OpenTUI core](#core) alone.
+The command examples also use [`crustjs`](/docs/modules/core#install). No framework renderer is required for the first example.
+
+## Quick example
+
+Run `bun run src/cli.ts` in a terminal. The app displays `Hello` until you press Ctrl+C.
+
+```ts title="src/cli.ts"
+import { Crust, execute } from "crustjs";
+import { runTui } from "@crustjs/tui";
+import { TextRenderable } from "@opentui/core";
+
+const app = new Crust("app").action(({ signal }) =>
+  runTui(
+    (r) => {
+      r.root.add(new TextRenderable(r, { content: "Hello" }));
+    },
+    { signal },
+  ),
+);
+
+await execute(app);
+```
+
+## `runTui(mount, config?)`
+
+`mount` receives the OpenTUI renderer and may be async. `config` accepts OpenTUI's `CliRendererConfig` plus `signal`. See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
+
+`runTui()` requires terminal stdin and stdout and an interactive invocation. With redirected streams, [`--json`](/docs/modules/extensions/json), or typed `run()`, it throws `NonInteractiveError` before mounting. Check `error.code === "NON_INTERACTIVE"` to handle both TUI and [prompt](/docs/modules/prompts#non-interactive-environments) failures.
+
+### Core
+
+The defaults are `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`. Pass `config` to override them.
+
+- **Quit:** call `renderer.destroy()` (via `useRenderer()` in Solid or React). Once `runTui()` resolves, the terminal is restored and the command can write to stdout again.
+- **Ctrl+C:** by default the renderer closes and `runTui()` rejects with `AbortError` (exit `130` under `execute()`). Set `exitOnCtrlC: false` to handle it yourself.
+- **Cancellation:** pass the action's `signal` as above. An abort closes the renderer, restores the terminal, and rejects with `signal.reason`.
+- **Mount or output failure:** the renderer closes and the promise rejects.
+
+### Solid
 
 ```npm title="Solid"
 npm install @opentui/solid solid-js
 ```
 
-```npm title="React"
-npm install @opentui/react react
-```
-
-## `runTui(mount, config?)`
-
-`mount` receives the OpenTUI renderer and may be async; `config` is OpenTUI's `CliRendererConfig` plus `signal`. See the [examples](#solid) below and the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
-
-`runTui()` requires terminal stdin and stdout and an interactive invocation. With redirected streams, [`--json`](/docs/modules/extensions/json), or typed `run()`, it throws `NonInteractiveError` before mounting. Check `error.code === "NON_INTERACTIVE"` to handle both TUI and [prompt](/docs/modules/prompts#non-interactive-environments) failures.
-
-The renderer defaults to `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`; explicit config values win. Call `renderer.destroy()` to quit (via `useRenderer()` in Solid/React)—`runTui()` resolves after the renderer is destroyed and the terminal is restored, so the command can write to stdout immediately afterward. Mounting or output stream errors destroy the renderer and reject the promise.
-
-With the default `exitOnCtrlC: true`, Ctrl+C destroys the renderer and rejects with an `AbortError` (which Crust `execute()` maps to exit code 130). Set `exitOnCtrlC: false` to handle cancellation yourself.
-
-Pass the action's `signal` so external cancellation (such as `SIGTERM`) destroys the renderer, restores the terminal, and rejects with `signal.reason`:
-
-```ts
-new Crust("app").action(({ signal }) => runTui(mount, { signal }));
-```
-
-### Solid
-
-Set `"jsx": "preserve"` and `"jsxImportSource": "@opentui/solid"` in `tsconfig.json` under `compilerOptions`. For [Solid’s JSX transform](https://github.com/anomalyco/opentui/tree/main/packages/solid#usage) during `bun run` and build validation, add:
+Set `"jsx": "preserve"` and `"jsxImportSource": "@opentui/solid"` in `tsconfig.json` under `compilerOptions`. For [Solid's JSX transform](https://github.com/anomalyco/opentui/tree/main/packages/solid#usage) during `bun run` and build validation, add:
 
 ```toml title="bunfig.toml"
 preload = ["@opentui/solid/preload"]
@@ -64,6 +80,10 @@ await execute(app);
 
 ### React
 
+```npm title="React"
+npm install @opentui/react react
+```
+
 Set `"jsx": "react-jsx"` and `"jsxImportSource": "@opentui/react"` in `tsconfig.json` under `compilerOptions`.
 
 ```tsx title="src/cli.tsx"
@@ -73,25 +93,6 @@ import { createRoot } from "@opentui/react";
 
 const app = new Crust("app").action(({ signal }) =>
   runTui((r) => createRoot(r).render(<text>Hello</text>), { signal }),
-);
-
-await execute(app);
-```
-
-### Core
-
-```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
-import { TextRenderable } from "@opentui/core";
-
-const app = new Crust("app").action(({ signal }) =>
-  runTui(
-    (r) => {
-      r.root.add(new TextRenderable(r, { content: "Hello" }));
-    },
-    { signal },
-  ),
 );
 
 await execute(app);

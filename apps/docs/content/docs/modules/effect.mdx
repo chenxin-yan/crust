@@ -4,18 +4,18 @@ title: "Effect"
 
 `@crustjs/effect` lets you write Command Actions and Contexts as [Effect](https://effect.website) programs. Crust still routes, parses, renders, and cleans up. It is a set of helpers, not an Extension, so it adds no flags, commands, or hooks.
 
+## Install
+
+`@crustjs/effect` requires `crustjs` and `effect` (`^4.0.6`) as peers. Install them as dependencies of your app:
+
+```npm
+npm install crustjs @crustjs/effect effect@4
+```
+
 <Callout type="warn" title="Single copy of effect">
   `effect` is a peer dependency because a second copy breaks service identity. Make sure your app
   resolves one `effect@4` install.
 </Callout>
-
-## Install
-
-```npm
-npm install @crustjs/effect effect@4
-```
-
-`crustjs` and `effect` (`^4.0.6`) are required peers.
 
 ## Quick example
 
@@ -75,7 +75,8 @@ Each invocation builds the Layer in a fresh `Scope`, closed with the other Conte
 
 `fn` receives the same input as a plain action, with the same inference. The action resolves with the program's success value.
 
-The program's requirements are checked against `ServicesOf<Input>`: the services of the `layer()` Contexts on the path, and each Context in the action's `ctx`, for `service()`. Requiring any other service, or pulling a Context the command does not have, is a compile error. A plain Context whose setup returns a `Context.Context`, or a `layer()` without a literal name, provides nothing.
+- Requirements are checked against `ServicesOf<Input>`: the services from `layer()` Contexts on the command path, plus each Context in `ctx` (for `service()`).
+- Requiring any other service, or pulling a Context not on the path, is a compile error. A plain Context whose setup returns a `Context.Context`, or a `layer()` without a literal name, provides no services.
 
 ## `service(factory)`
 
@@ -85,8 +86,8 @@ Pulls a plain Crust Context inside a `handler()` program, typed by the factory's
 
 - It is lazy like `ctx.<name>`, and repeated pulls share one build.
 - It works only inside `handler()`: its Effect requires `HandlerInput` and `ContextService<Name, Value>`, both exported for annotating reusable programs.
-- The command's `ctx` must hold a Context of that name and exactly that value type, provided or used on its path; otherwise the `handler()` call is a compile error.
-- A `handler()` defined outside `.action()` cannot infer the command's `ctx`, so annotate its input with the Contexts it uses: `handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`. Passing that handler to a command without those Contexts is a compile error.
+- The command's `ctx` must hold a Context of that name and exact value type, provided or used on its path; otherwise `handler()` is a compile error.
+- To define a `handler()` outside `.action()`, annotate its input with the Contexts it uses: `handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`. Passing that handler to a command without those Contexts is a compile error.
 - The effective provider on the path must come from the **same factory** (or its `.of(...)` test double); a different factory with the same name fails with a `CrustDefinitionError` at runtime.
 
 ## Environment variables
@@ -111,7 +112,7 @@ If you read `ctx.env` directly instead of `service(env)`, wrap it in `tryCrust((
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` attaches both Standard Schema validation and Standard JSON Schema metadata to an Effect schema for [`.result()`](/docs/api/crust#resultschema) or argument/flag [`schema`](/docs/guide/values-and-validation#schema-backed-definitions). Call it last (a later `.annotate()` drops those interfaces).
+Call `standardSchema(schema, options?)` last—a later `.annotate()` drops the Standard Schema and Standard JSON Schema interfaces it attaches for [`.result()`](/docs/api/crust#resultschema) or argument/flag [`schema`](/docs/guide/values-and-validation#schema-backed-definitions).
 
 - Validation decodes raw input (or `.result()`'s `Encoded` type) into the schema's `Type`. Schemas that require a service to decode are a compile error.
 - Using `Schema.toStandardSchemaV1(S)` alone validates without publishing JSON Schema; `Schema.toStandardJSONSchemaV1(S)` alone publishes `.result()` JSON Schema without runtime validation (and requires an identity schema with no transform).
@@ -124,7 +125,7 @@ If you read `ctx.env` directly instead of `service(env)`, wrap it in `tryCrust((
 
 Each [Core error code](/docs/api/errors#codes) has a `Data.TaggedError` class: `CrustDefinitionError`, `CrustValidationError`, `CrustParseError`, `CrustCommandNotFoundError`, `CrustEnvError`, and `CrustOutputError`. Each carries `message`, typed `details`, and `cause` (the original `CrustError`). `CrustTaggedError` is their union.
 
-- `fromCrustError(error)` wraps a caught `CrustError` in the class for its `code`, and throws `error` itself for a code with no class, one an application adds by augmenting `CrustErrorDetailsMap`.
-- `tryCrust(thunk)` lifts a sync or async thunk into an Effect: a thrown `CrustError` fails with its tagged class, an `AbortError` interrupts the fiber, and anything else, including a `CrustError` of a code with no class, is a defect, which `handler()` rethrows unchanged.
+- `fromCrustError(error)` wraps a caught `CrustError` in the class for its `code`. For a custom code added via `CrustErrorDetailsMap` (which has no tagged class), it rethrows `error` unchanged.
+- `tryCrust(thunk)` lifts a sync or async thunk into an Effect: a thrown `CrustError` fails with its tagged class, an `AbortError` interrupts the fiber, and anything else (including a `CrustError` with a custom code that has no tagged class) becomes a defect that `handler()` rethrows unchanged.
 
 `import * as CrustEffect from "@crustjs/effect"` keeps these names out of your module scope if they clash with Effect's own.

@@ -2,9 +2,9 @@
 title: "MCP"
 ---
 
-`@crustjs/mcp` serves your commands as [MCP](https://modelcontextprotocol.io) tools. Each tool's JSON Schema comes from the same definitions that drive parsing and help, and every tool call runs the command as `run()` does, with no per-command glue.
+`@crustjs/mcp` exposes your commands as [MCP](https://modelcontextprotocol.io) tools. Each tool uses the command's input schema and runs the command as `run()` does.
 
-MCP serves clients that call tools instead of running a shell; [how agents use your CLI](/docs/guide/agents#how-agents-use-your-cli) shows where it fits beside the shell and skills.
+See [Building CLIs for agents](/docs/guide/agents#how-agents-use-your-cli) to choose between MCP, a shell, and skills.
 
 ## Install
 
@@ -16,11 +16,18 @@ npm install crustjs @crustjs/mcp
 
 The `mcp` command serves over stdio. For a custom transport, use [`createMcpServer()`](#headless-primitives).
 
-The stdio server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake is served the revision it asks for, 2025-11-25 or earlier; the opening exchange decides, with nothing to configure.
+## Quick example
+
+<include lang="ts" meta='title="src/app.ts"'>
+  ../../../examples/modules/mcp.ts#extension
+</include>
+
+Pass `app` to [`execute()`](/docs/api/crust#executeapp-options) in your entry point:
+
+- `my-cli mcp config` prints a client configuration snippet.
+- `my-cli mcp` serves `deploy` over stdio. The `wipe` command is excluded by `mcp: false`.
 
 ## `mcp(options?)`
-
-<include lang="ts">../../../examples/modules/mcp.ts#extension</include>
 
 `mcp()` owns two commands:
 
@@ -28,6 +35,8 @@ The stdio server speaks MCP protocol revision 2026-07-28. A client that opens wi
 - `<cli> mcp config [--client claude|cursor|vscode]` prints the client configuration snippet on stdout. `--client` defaults to `claude`, which also prints a `claude mcp add` one-liner on stderr. It returns the snippet too, so with [`json()`](/docs/modules/extensions/json), `--json` prints it as one JSON string.
 
 `mcp` serves the application it is installed on regardless of `.extend()` position: commands added after `.extend(mcp())` become tools too. `mcp.id` is the Extension identity.
+
+The stdio server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake receives the revision it asks for (2025-11-25 or earlier), with nothing to configure.
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
@@ -38,8 +47,6 @@ The stdio server speaks MCP protocol revision 2026-07-28. A client that opens wi
 - A compiled executable (`bun build --compile` or a Node single executable application) launches itself with `args: ["mcp"]`.
 - A Node or Bun source entry, or a Node bundle, relaunches through `process.execPath`, with `process.execArgv` before the entry path.
 - Claude Code, Claude Desktop, and Cursor read `mcpServers`; VS Code's `.vscode/mcp.json` reads `servers`.
-
-Set `launch: { command, args }` to override it, for example to drop development-only flags such as inspectors or watch mode; `args` must include `mcp`. The working directory and environment, such as `NODE_OPTIONS`, are not preserved: use absolute paths and configure the client's environment separately. Flag [`env` fallbacks](#tools) read the server's environment, so the client's `env` setting configures them.
 
 ```json
 {
@@ -54,6 +61,9 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 ```
 
 Nothing is written into client configuration files; paste the snippet or run the one-liner.
+
+- **Override the launch command:** set `launch: { command, args }` (for example, to drop development-only flags such as inspectors or watch mode). `args` must include `mcp`.
+- **Paths and environment:** working directory and environment variables (such as `NODE_OPTIONS`) are not preserved. Use absolute paths and configure environment variables in the client's `env` setting, which flag [`env` fallbacks](#tools) read.
 
 ## Tools
 
@@ -74,7 +84,7 @@ Every `include` path must be a canonical command path; hidden commands count. A 
 
 - `mcp: false` keeps the command, and everything under it, out of the tools. Use it for commands an agent should not run unattended, or that need a person, such as a browser sign-in. A command [`crustjs/openapi`](/docs/modules/openapi#overrides) generates takes the key in its override.
 - An object holds the tool's [annotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), under the specification's names: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. They are passed to the client as they are, as hints; a client must not rely on them for safety.
-- The key is in the types once any file of the project imports `@crustjs/mcp`. A command that sets it in an application that does not install `mcp()` fails with a `DEFINITION` error (`unowned-key`) from source and in `crust build`, also when the application is served with `createMcpServer()`: install `mcp()` there too.
+- Install `mcp()` on any application whose commands set `mcp`—even when serving it with `createMcpServer()`. Importing `@crustjs/mcp` anywhere in the project adds `mcp` to the command metadata types, and setting it without `mcp()` fails with a `DEFINITION` error (`unowned-key`) from source and in `crust build`.
 - On the root, `false` covers every command, so the server lists no tools, and hints become the root tool's annotations.
 
 The tool name is the canonical command path joined with `_` (`deploy api` becomes `deploy_api`); the root uses its own name, and aliases never become tools. Building the tool list throws, naming the paths, when:
@@ -82,26 +92,43 @@ The tool name is the canonical command path joined with `_` (`deploy api` become
 - two commands map to one name, such as `a_b` and `a b`, or the root and a subcommand named after it
 - a name breaks the MCP tool-name rule: 1–128 characters of `A-Z a-z 0-9 _ - .`
 
-Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSchema()` and `parseCommandInput()`](/docs/modules/core#command-input-as-json): Extension flags (such as `--help`, `--json`, or `--input`) are rejected as `PARSE` errors, Context-owned flags (such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes`) stay, and `env` fallbacks read the server's environment. A deprecated command's tool description ends with `[deprecated: <message>]`.
+Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSchema()` and `parseCommandInput()`](/docs/modules/core#command-input-as-json):
+
+- **Extension flags** (such as `--help`, `--json`, or `--input`) are rejected as `PARSE` errors.
+- **Context-owned flags** (such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes`) stay in the schema, and `env` fallbacks read the server's environment.
+- **Deprecated commands** end their tool description with `[deprecated: <message>]`.
 
 ## Results
 
-The outcome of the run decides the tool result:
+The run outcome determines the tool result:
 
-- A `completed` result that is plain JSON (finite numbers, strings, booleans, `null`, arrays, and plain objects of those) is returned as `structuredContent` plus a text block holding the raw pretty-printed JSON. An object property holding `undefined` is left out, as `JSON.stringify` does. In `structuredContent`, arrays and primitives are wrapped as `{ "result": value }`.
-- Any other `completed` result (`undefined`, `Date`, `Map`, class instances, `BigInt`, `NaN`, cycles) and every `handled` outcome return the captured stdout as text.
-- A `failed` outcome sets `isError` with `<code>: <message>` for a `CrustError` or an error with an identifier-like string `code` (as [`--json`](/docs/modules/extensions/json#behavior) prints it), `<name>: <message>` for other errors. Arguments that cannot become `run()` input, such as an invalid URL or a value that is not JSON data, fail the same way with `PARSE`.
-- A `completed` outcome with a [non-zero exit code](/docs/guide/error-handling#exit-status) also sets `isError`, with the content above unchanged, `structuredContent` included. The MCP specification counts such business-logic failures as tool execution errors, so the agent sees that the call did not succeed.
+| Run outcome                                   | Tool result                                                | `isError`                       |
+| --------------------------------------------- | ---------------------------------------------------------- | ------------------------------- |
+| `completed` with plain JSON value             | `structuredContent` plus pretty-printed JSON text block    | `true` if exit code is non-zero |
+| `completed` with non-JSON value, or `handled` | Captured stdout as a text block                            | `true` if exit code is non-zero |
+| `failed` (or unparseable tool arguments)      | `<code>: <message>` or `<name>: <message>` as a text block | `true`                          |
 
-Whatever the outcome, non-empty captured stderr follows as one more text block, so warnings and [`nextSteps()`](/docs/modules/extensions/next-steps)' `Next steps:` block (recovery steps included on failure) reach the client. It changes neither `structuredContent` nor `isError`.
-
-Unknown tool names, hidden commands, and `mcp: false` commands all return the same protocol error (`InvalidParams`, `-32602`). The MCP server also returns this error when the request parameters do not match the protocol schema.
+- **Plain JSON values:** finite numbers, strings, booleans, `null`, arrays, and plain objects of those. Object properties with value `undefined` are omitted, as in `JSON.stringify`. In `structuredContent`, arrays and primitives are wrapped as `{ "result": value }`.
+- **Non-JSON results:** `undefined`, `Date`, `Map`, class instances, `BigInt`, `NaN`, and cyclic values return captured stdout as text instead of `structuredContent`.
+- **Failure formatting:** `CrustError` and errors with an identifier-like `code` use `<code>: <message>`. Other errors use `<name>: <message>`. Input conversion failures, such as invalid URLs or non-JSON data, use `PARSE`.
+- **Non-zero exit codes:** a `completed` outcome with a [non-zero exit code](/docs/guide/error-handling#exit-status) keeps its content (`structuredContent` included) and sets `isError`, because MCP treats business-logic failures as tool execution errors.
+- **Stderr:** regardless of outcome, non-empty captured stderr follows as one more text block, delivering warnings and [`nextSteps()`](/docs/modules/extensions/next-steps)' `Next steps:` (including recovery steps on failure). It does not change `structuredContent` or `isError`.
+- **Protocol errors:** unknown tool names, hidden commands, `mcp: false` commands, and requests whose parameters do not match the protocol schema all return `InvalidParams` (`-32602`).
 
 ### Output schema
 
-A command whose [`.result()`](/docs/api/crust#resultschema) schema converts to JSON Schema advertises it as the tool's `outputSchema`, matching the shape of `structuredContent`. Object schemas (`type: "object"`) are advertised as-is, and strictly non-object schemas (such as `array` or `number`) are wrapped as `{ type: "object", properties: { result }, required: ["result"] }`. Schemas that may or may not be objects, or non-object schemas that cannot be safely wrapped (such as root self-references), omit `outputSchema`.
+Declare [`.result()`](/docs/api/crust#resultschema) with a schema that converts to JSON Schema to advertise a tool's `outputSchema`, matching the shape of `structuredContent`:
 
-MCP requires `structuredContent` from a tool with an `outputSchema`. When such a tool's call ends without `structuredContent` (a `handled` outcome, or a non-JSON result), `isError` is set and a separate text content block noting the missing JSON result is prepended before any captured stdout/stderr blocks. A result that already sets `isError`, such as one with a non-zero exit code, is returned as it is.
+| `.result()` JSON Schema                                                                 | Advertised `outputSchema`                                                     |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `type: "object"`                                                                        | Advertised as-is                                                              |
+| Strictly non-object (such as `array` or `number`)                                       | Wrapped as `{ type: "object", properties: { result }, required: ["result"] }` |
+| May or may not be an object, or cannot be safely wrapped (such as root self-references) | Omitted                                                                       |
+
+MCP requires `structuredContent` from any tool that advertises `outputSchema`:
+
+- If the call ends without `structuredContent` (a `handled` outcome or a non-JSON result), the server sets `isError` and prepends a text block noting the missing JSON result before any captured stdout or stderr blocks.
+- If the result already sets `isError` (such as a non-zero exit code), it is returned as-is.
 
 ## Progress
 
@@ -117,7 +144,7 @@ Without a token, no notifications are sent. Either way, the tool result is the a
 
 <include lang="ts">../../../examples/modules/mcp.ts#headless</include>
 
-For serving outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects, while `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport (for example in tests; connected directly, it speaks MCP 2025-11-25 and earlier). Both take `include` and reject if the tool list is invalid.
+To serve outside a CLI, `serveStdio(app, options?)` serves over stdio until the client disconnects. `createMcpServer(app, options?)` returns the SDK's `Server` to connect to a custom transport such as tests (connected directly, it speaks MCP 2025-11-25 and earlier). Both accept `include` and reject if the tool list is invalid.
 
 - The server uses the root command's name and `version` (or `DEFAULT_SERVER_VERSION`, `"0.0.0"`).
 - Each tool call runs `run(app, path, input, { signal })` with isolated output capture and forwards generator events as [progress](#progress) when a progress token is present.

@@ -21,21 +21,14 @@ $ my-cli search rotate an api key --json
 [{"command":"my-cli keys rotate","description":"Rotate an API key","hasAction":true},{"command":"my-cli keys","description":"Manage API keys","hasAction":false},{"command":"my-cli keys list","description":"List API keys","hasAction":true}]
 ```
 
-## `search <task...>`
+## Options
 
-Ranks every visible command against the words of the task and prints up to five matches, best first, one per line. The words may be quoted or not. Each match has:
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/search.ts"
+  name="SearchOptions"
+/>
 
-- `command`: the command line without its arguments, such as `my-cli keys rotate`;
-- `description`: the command's description, when it has one;
-- `hasAction`: `false` for a command that only groups subcommands.
-
-The index covers every visible command, including group commands and commands Extensions contribute, such as `search` itself. Hidden commands, and everything under them, are left out. A task that matches nothing prints `No command matches "<task>".` and returns `[]`; the exit code is 0 either way.
-
-The command declares an [`.result()`](/docs/api/crust#resultschema) schema and returns the matches, so [`run()`](/docs/api/crust#runapp-path-input-options) gets them as the outcome's `result`, and with [`json()`](/docs/modules/extensions/json) `--json` prints only the JSON array:
-
-<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
-
-`search()` also contributes a "Find a command" section (`my-cli search "<task>"`) to the root command's documentation (help, `--llms`, man pages, and generated skills; see [section consumers](/docs/guide/extensions#section-consumers)). An application with its own `search` command can rename it with `commandName`, and the section updates to match:
+If your CLI already has a `search` command, rename this one with `commandName`; the root "Find a command" documentation section updates to match:
 
 ```ts
 new Crust("my-cli").extend(search({ commandName: "find" }));
@@ -44,12 +37,32 @@ new Crust("my-cli").extend(search({ commandName: "find" }));
 
 Pass a string literal to keep `run(app, ["find"], …)` type-checked; a dynamic `string` widens the command tree.
 
-## Built CLIs
+## Behavior
 
-For validated Bun runtime packages without bundler plugins, [`crust build`](/docs/modules/crust#extension-artifacts) indexes the visible commands at build time. Keep the first app passed to `execute()` and its commands the same at launch. Other apps, builds and source runs search the live command tree.
+### `search <task...>`
+
+Ranks every visible command against the task words (quoted or unquoted) and prints up to five matches, best first, one per line. Each match contains:
+
+- `command`: the command line without its arguments, such as `my-cli keys rotate`;
+- `description`: the command's description, when it has one;
+- `hasAction`: `false` for a command that only groups subcommands.
+
+The index covers every visible command, including group commands and commands contributed by Extensions (such as `search` itself). Hidden commands and everything under them are omitted. A task with no matches prints `No command matches "<task>".` and returns `[]`, with exit code `0`.
+
+The command declares a [`.result()`](/docs/api/crust#resultschema) schema and returns the matches, so [`run()`](/docs/api/crust#runapp-path-input-options) receives them in `outcome.result`, and with [`json()`](/docs/modules/extensions/json), `--json` prints only the JSON array:
+
+<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
+
+`search()` also adds a "Find a command" section (`my-cli search "<task>"`) to the root command's help, `--llms`, man pages, and generated skills (see [section consumers](/docs/guide/extensions#section-consumers)).
+
+### Ranking
+
+- Matching is case-insensitive and splits camelCase and punctuation.
+- Command names and aliases outweigh descriptions, which outweigh arguments and visible non-extension flags. Within each field, exact matches rank ahead of singular matches, then prefix matches.
+- Rarer terms score higher, and ties break in command-tree order.
+
+### Built CLIs
+
+For validated Bun runtime packages without bundler plugins, [`crust build`](/docs/modules/crust#extension-artifacts) indexes visible commands at build time. Keep the first app passed to `execute()` and its commands the same at launch. Other apps, builds, and source runs search the live command tree.
 
 The catalog reserves `search/` in those packages. Move any overlapping `crust.include` entries (including `search/data`) and update their `artifactPath()` calls.
-
-## Ranking
-
-Matching is case-insensitive (splitting camelCase and punctuation), weights command names/aliases over descriptions over arguments and visible non-extension flags (scoring exact, singular, then prefix matches within each), favors rarer terms, and breaks ties in command-tree order.

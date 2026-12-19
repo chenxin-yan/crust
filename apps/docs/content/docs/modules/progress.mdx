@@ -26,15 +26,7 @@ Call `spinner({ task })` for a task-scoped indicator. Call `spinner()` without `
 
 ### `spinner(options)`
 
-```ts
-await spinner({ message: "Building", task: async () => build() });
-// success: ✓ Building
-// failure: ✗ Building
-```
-
-- `task` may return a value or a promise; `spinner({ task })` always resolves to its result.
-- A failed task prints `✗ <message>`, then rejects with the task error.
-- A non-TTY output prints only the final line (see [Non-interactive behavior](#non-interactive-behavior)).
+`spinner({ task })` resolves to the task's result. On failure it prints `✗ <message>` and rejects with the task error. On a [non-interactive stream](#non-interactive-behavior), only the final line appears.
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
@@ -113,7 +105,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"` (default) | Restores the cursor and re-raises `SIGINT` when no other listener remains (exit 130). When another listener owns `SIGINT`, as Crust's `execute()` does, leaves ending the process to that owner and stops with `✗` on the next turn |
 | `false`            | Installs no handler; call `stop()` from your own cleanup                                                                                                                                                                            |
 
-Inside a Crust command, indicators follow the invocation’s [cancellation signal](#cancellation). For tests with a TTY, prefer `sigint: false`: `"exit"` installs a process `SIGINT` listener even for an injected terminal output.
+Inside a Crust command, indicators follow the invocation's [cancellation signal](#cancellation). For tests with a TTY, prefer `sigint: false`: `"exit"` installs a process `SIGINT` listener even for an injected terminal output.
 
 ### Custom spinner frames
 
@@ -129,19 +121,17 @@ Built-in names are `"dots"`, `"line"`, `"arc"`, and `"bounce"`. A custom frame a
 
 A `ProgressTheme` has `spinner`, `message`, `success`, and `error` style slots; per-call `theme` overrides (`PartialProgressTheme`) layer on top of the defaults.
 
+Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the spinner's stream.
+
 ## Output stream
 
 <include lang="ts">../../../examples/modules/progress.ts#output</include>
 
-Output goes to the first of:
-
-1. the per-call `output` option;
-2. the ambient `withTerminalIO()` output;
-3. standard error.
+Pass `output` to choose a stream for one indicator. Otherwise it uses the `withTerminalIO()` output, then stderr.
 
 `withTerminalIO(io, fn)` takes the same optional `{ input, output, signal }` as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope.
 
-In a Crust command, indicators use the invocation’s stderr, so `run()` and `captureExecute()` capture their output. Outside Crust, test with `output` or `withTerminalIO()` instead of patching `process.stderr.write`.
+In a Crust command, indicators use the invocation's stderr, so `run()` and `captureExecute()` capture their output. Outside Crust, test with `output` or `withTerminalIO()` instead of patching `process.stderr.write`.
 
 ## Non-interactive behavior
 
@@ -151,5 +141,3 @@ In a Crust command, indicators use the invocation’s stderr, so `run()` and `ca
 ```
 
 A non-TTY output gets one final line with no animation or cursor-control sequences. `updateMessage()` still determines the final message.
-
-Default theme slots decide color from `output.isTTY`, applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the spinner’s stream.

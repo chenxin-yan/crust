@@ -18,7 +18,9 @@ $ my-cli deploy
 api → eu, 3 replicas, canary: false
 ```
 
-`prompts()` asks on a terminal for each argument and flag that has a `prompt` question and no value, before the action runs. The question's kind comes from the definition:
+Use `prompts()` to ask for missing arguments and flags before the action runs. It takes no options. To ask a question directly, use [`@crustjs/prompts`](/docs/modules/prompts).
+
+The definition determines the question:
 
 | Definition                                    | Question                                                                                                                               |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,7 +29,9 @@ api → eu, 3 replicas, canary: false
 | `choices` with `multiple: true` or `variadic` | Several of them, [`multiselect()`](/docs/modules/prompts#multiselectoptions-io)                                                        |
 | Anything else                                 | Text, [`input()`](/docs/modules/prompts#inputoptions-io), converted as the same word on the command line: its `type` or custom `parse` |
 
-## When it asks
+## Behavior
+
+### When it asks
 
 `execute()` asks after all [`preRun` checks](/docs/guide/extensions#hooks) pass, and only if stderr is a terminal and [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is true. With redirected stderr, [`--json`](/docs/modules/extensions/json), typed `run()`, or MCP, normal missing-value errors apply.
 
@@ -35,7 +39,7 @@ api → eu, 3 replicas, canary: false
 - For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` supplies `false` without a prompt.
 - After an omitted positional, later positionals skip their questions, except a list taken after `--`.
 
-## Answers and validation
+### Answers and validation
 
 A required text question rejects an empty answer unless its default is `""`. An optional text question without a default stays unset. For lists, an empty selection is invalid when required and binds `[]` when optional, even with a default.
 

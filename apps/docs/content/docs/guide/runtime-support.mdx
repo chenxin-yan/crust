@@ -35,7 +35,11 @@ Node.js runs the TypeScript file directly by stripping its types. For that:
 - Set `"type": "module"` in `package.json`.
 - Use erasable TypeScript syntax only: no enums or parameter properties. See [Node's type stripping](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping) for its limits.
 
-Bun loads `.env` files by default; Node.js does not. If you support both runtimes, use [portable JSON imports](/docs/guide/build-and-distribution#read-name-and-version-from-packagejson) and avoid Bun-only APIs such as [`@crustjs/tui`](/docs/modules/tui).
+Runtime differences to keep in mind when targeting both:
+
+- **`.env` files:** Bun loads `.env` files automatically; Node.js does not.
+- **JSON imports:** use [portable JSON imports](/docs/guide/build-and-distribution#read-name-and-version-from-packagejson).
+- **Runtime APIs:** avoid Bun-only APIs such as [`@crustjs/tui`](/docs/modules/tui).
 
 ## Choose a runtime for your project
 
