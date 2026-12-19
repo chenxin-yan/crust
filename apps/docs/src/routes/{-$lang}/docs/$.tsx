@@ -40,15 +40,11 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
 		if (!loaderData) {
 			return {};
 		}
-		const { meta: pageMeta, links: pageLinks } = buildPageMeta({
+		return buildPageMeta({
 			title: loaderData.documentTitle,
 			description: loaderData.meta.description,
 			canonical: loaderData.url,
 		});
-		return {
-			meta: pageMeta,
-			links: pageLinks,
-		};
 	},
 });
 

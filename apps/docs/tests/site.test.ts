@@ -18,6 +18,7 @@ import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
+import { i18n, localizedPath } from "../src/lib/locales";
 import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
@@ -95,6 +96,62 @@ it("checks rendered pages and fragments with or without a trailing slash", async
 		expect(broken.stderr).toContain("/ → /ja/docs/missing");
 		const valid = await check('<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>');
 		expect(valid.status, valid.stderr).toBe(0);
+	} finally {
+		await rm(cwd, { recursive: true, force: true });
+	}
+});
+
+it("rejects broken metadata in prerendered HTML", { timeout: 30_000 }, async () => {
+	const cwd = await mkdtemp(join(tmpdir(), "crust-metadata-"));
+	try {
+		const root = join(cwd, "dist/client");
+		const image = absoluteUrl("/social.png");
+		function head(path: string, title: string) {
+			const url = absoluteUrl(path);
+			const alternates = i18n.languages.map(
+				(lang) =>
+					`<link rel="alternate" hreflang="${lang}" href="${absoluteUrl(localizedPath(path, lang))}">`,
+			);
+			return `<head><title>${title}</title><meta name="description" content="A CLI framework">
+				<link rel="canonical" href="${url}">${alternates.join("")}
+				<meta property="og:url" content="${url}"><meta property="og:image" content="${image}">
+				<meta name="twitter:image" content="${image}"></head>`;
+		}
+		// Titles can match across locales, but not across pages in the same locale.
+		for (const locale of i18n.languages) {
+			for (const path of ["/", "/docs"]) {
+				const url = localizedPath(path, locale);
+				const dir = join(root, url);
+				await mkdir(dir, { recursive: true });
+				await writeFile(join(dir, "index.html"), head(url, path === "/" ? "Home" : "Docs"));
+			}
+		}
+		await writeFile(join(root, "social.png"), "");
+		const script = fileURLToPath(new URL("../check-metadata.mjs", import.meta.url));
+		const check = () => spawnSync("bun", [script], { cwd, encoding: "utf8", timeout: 5000 });
+		const valid = check();
+		expect(valid.status, valid.stderr).toBe(0);
+
+		const docs = head("/docs", "Docs");
+		for (const [html, diagnostic] of [
+			[head("/docs", "Home"), "share the title"],
+			[docs.replace("<head>", "<head><title>Extra</title>"), "expected one title"],
+			[
+				docs.replace("<head>", '<head><meta name="description" content="Extra">'),
+				"duplicate description",
+			],
+			[docs.replace('rel="canonical"', 'rel="other"'), "wrong canonical"],
+			[docs.replace('hreflang="ja"', 'hreflang="xx"'), "wrong hreflang for ja"],
+			[docs.replace('hreflang="ja"', 'hreflang="en"'), "duplicate hreflang"],
+			[docs.replace('property="og:image"', 'name="og:image"'), "missing og:image"],
+			[docs.replace("A CLI framework", " "), "missing title or description"],
+			[docs.replaceAll(image, absoluteUrl("/docs")), "missing /docs"],
+		] as const) {
+			await writeFile(join(root, "docs/index.html"), html);
+			const result = check();
+			expect(result.status, diagnostic).toBe(1);
+			expect(result.stderr).toContain(diagnostic);
+		}
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
 	}

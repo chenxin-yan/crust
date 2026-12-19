@@ -27,7 +27,7 @@ export const Route = createRootRoute({
 				name: "viewport",
 				content: "width=device-width, initial-scale=1",
 			},
-			{ title: siteConfig.titleTemplate() },
+			{ title: siteConfig.defaultTitle },
 			{ name: "description", content: siteConfig.defaultDescription },
 		],
 		scripts: siteScripts,

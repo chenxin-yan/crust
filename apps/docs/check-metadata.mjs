@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { globSync, readFileSync, statSync } from "node:fs";
 
 import { i18n, localeFromPath, localizedPath } from "./src/lib/locales.ts";
 import { absoluteUrl } from "./src/lib/seo.ts";
@@ -17,6 +17,12 @@ for (const [path, file] of pages) {
 	const canonical = [];
 	const alternates = new Map();
 	const meta = new Map();
+	const capture = (key) => ({
+		element(el) {
+			assert.ok(!meta.has(key), `${path}: duplicate ${key}`);
+			meta.set(key, el.getAttribute("content"));
+		},
+	});
 	let title = "";
 	let titleCount = 0;
 	new globalThis.HTMLRewriter()
@@ -41,20 +47,17 @@ for (const [path, file] of pages) {
 				}
 			},
 		})
-		.on("head meta", {
-			element(el) {
-				const name = el.getAttribute("property") ?? el.getAttribute("name");
-				if (["description", "og:url", "og:image", "twitter:image"].includes(name)) {
-					assert.ok(!meta.has(name), `${path}: duplicate ${name}`);
-					meta.set(name, el.getAttribute("content"));
-				}
-			},
-		})
+		.on('head meta[name="description"]', capture("description"))
+		.on('head meta[property="og:url"]', capture("og:url"))
+		.on('head meta[property="og:image"]', capture("og:image"))
+		.on('head meta[name="twitter:image"]', capture("twitter:image"))
 		.transform(readFileSync(`dist/client/${file}`, "utf8"));
 
 	assert.equal(titleCount, 1, `${path}: expected one title`);
-
-	assert.ok(title.trim() && meta.get("description"), `${path}: missing title or description`);
+	assert.ok(
+		title.trim() && meta.get("description")?.trim(),
+		`${path}: missing title or description`,
+	);
 	const key = `${localeFromPath(path)}: ${title}`;
 	assert.ok(!titles.has(key), `${path} and ${titles.get(key)} share the title ${title}`);
 	titles.set(key, path);
@@ -68,6 +71,9 @@ for (const [path, file] of pages) {
 	assert.ok(meta.get("og:image"), `${path}: missing og:image`);
 	const image = new URL(meta.get("og:image"));
 	assert.equal(image.href, absoluteUrl(image.pathname), `${path}: expected a local preview image`);
-	assert.ok(existsSync(`dist/client${image.pathname}`), `${path}: missing ${image.pathname}`);
+	assert.ok(
+		statSync(`dist/client${image.pathname}`, { throwIfNoEntry: false })?.isFile(),
+		`${path}: missing ${image.pathname}`,
+	);
 	assert.equal(meta.get("twitter:image"), image.href, `${path}: wrong twitter:image`);
 }
