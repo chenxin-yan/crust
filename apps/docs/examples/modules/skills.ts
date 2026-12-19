@@ -1,5 +1,6 @@
 //#region extension
 import { Crust, defineCommand } from "crustjs";
+import { help } from "crustjs/extensions";
 import { skills } from "crustjs/skills";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
@@ -8,7 +9,7 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 
 export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.add(deploy)
-	.extend(skills());
+	.extend(help(), skills());
 //#endregion
 
 //#region files

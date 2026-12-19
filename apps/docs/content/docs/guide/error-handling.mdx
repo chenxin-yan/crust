@@ -150,7 +150,7 @@ Keep side effects after prompts so cancelling leaves nothing to undo. If you wan
 - **Manual cancellation:** throw `new DOMException("Cancelled", "AbortError")`.
 - **Cleanup and exit:** cleanup still runs; if it fails, its error prints while the exit status stays the cancellation code (`130`, `143`, or `141`). After Ctrl+C or `SIGTERM`, `execute()` resolves once cleanup finishes (even if the action ignored `signal`), so code after `execute()` still runs. By default on macOS and Linux, Crust [re-raises the signal on exit](/docs/api/errors#cancellation).
 
-See [`execute()`](/docs/api/crust#executeapp-options) for caller signals and repeated signals.
+See [`execute()`](/docs/api/crust#cancellation-and-repeated-signals) for caller signals and repeated signals.
 
 ## Handle errors in code
 

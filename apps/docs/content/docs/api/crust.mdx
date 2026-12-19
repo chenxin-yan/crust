@@ -308,7 +308,7 @@ Registers one or more reusable `CommandDefinition` values as separate child comm
 
 ## `.command(name, config?, recipe)`
 
-Defines a short inline child command, equivalent to `.add(defineCommand(name, config?, recipe))`. Use `defineCommand()` for commands in separate files or reused commands.
+Defines a child command inline. The recipe inherits the Contexts and Context-owned flags available on the parent at this point.
 
 ```ts
 const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
@@ -320,7 +320,8 @@ const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
 ```
 
 - **Config and nesting:** `config` takes the same [`CommandConfig`](#definecommandname-config-recipe) as `defineCommand()` (description, aliases, `hidden`, `deprecated`, usage, examples, and sections). `.command()` works on the root and inside another command's recipe, so subcommands can nest inline.
-- **Inherited Contexts and flags:** The recipe sees Contexts and Context-owned flags available before the call (inside a recipe, those the parent declared with `.use()` or `.provide()`), so `ctx` and `flags` are typed without `.use()`. Contexts provided after `.command()` are not visible to it.
+- **Inheritance:** A parent's earlier `.use()` and `.provide()` calls determine the child's typed `ctx` and `flags`. Later providers do not reach it.
+- **Moving to a separate file:** A reusable `defineCommand("up", …)` does not inherit `logging` through `.add()`. Start its recipe with [`command.use(logging)`](#usefactories) to keep `ctx.logging` and `up --verbose`.
 
 ## `.group(title, block)`
 
@@ -417,7 +418,12 @@ Runs an application in the terminal, parsing `process.argv.slice(2)` (or `option
 - **Custom I/O:** Pass `options.io` to redirect output or supply stdin; omitted streams keep process defaults. Injected stderr also receives prompt and progress output; injected stdin does not answer prompts.
 - **Stream types:** Pass an [`OutputSink`](/docs/api/types#outputsink) per output stream and an async iterable of text or bytes for stdin. Crust closes unfinished iterables but leaves Node.js readable streams open and paused. See [`ExecuteOptions`](/docs/api/types#executeoptions) for stream errors and cleanup.
 - **Events and Contexts:** `options.onEvent` receives each yielded event live (awaited before resuming); use a renderer to print events. `options.provide` replaces same-name Contexts for this invocation with the same flag-matching check as `run()`.
-- **Signals:** Ctrl-C and `SIGTERM` abort the invocation and resolve to `130` or `143` after cleanup. With `options.io`, Crust sets the exit code without re-raising the signal. See [cancellation](/docs/api/errors#cancellation).
+
+### Cancellation and repeated signals
+
+Pass `options.signal` to [cancel an invocation](/docs/api/errors#cancellation) from code. Ctrl+C (`SIGINT`) or `SIGTERM` aborts the invocation and `execute()` resolves to `130` or `143` after cleanup. With `options.io`, Crust sets the exit code without re-raising that first signal.
+
+Crust ignores further `SIGINT` or `SIGTERM` signals for 50 ms after the first to avoid acting twice on a forwarded signal. After that, a second signal can terminate the process before cleanup finishes unless another listener handles it.
 
 ### Invocation order
 
