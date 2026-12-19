@@ -41,6 +41,10 @@ Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without up
 
 Local checks use the checked-in translations. A new English message key can cause missing-key errors in `src/lib/i18n.ts`, and old localized MDX can reference deleted examples or types. To check the English source in isolation, run the **Check English sources before translation** step from [CI](../../.github/workflows/ci.yml) in `apps/docs` in a **disposable checkout** before the validation commands below. It overwrites translated files. Release PR and pre-publish checks use the generated translations instead.
 
+## Search
+
+The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. A missing index would force the Worker to build it on demand, which can exceed Cloudflare’s resource limits. The build fails if any index is missing or empty.
+
 ## Validation
 
 The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.

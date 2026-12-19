@@ -2,6 +2,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { useSetLocale } from "gt-tanstack-start";
 import type { ReactNode } from "react";
+import { lazy } from "react";
 
 import { uiMessages } from "@/lib/i18n";
 import { useLocale } from "@/lib/layout.shared";
@@ -10,6 +11,7 @@ import { buildSiteJsonLd, siteConfig } from "@/lib/seo";
 
 import appCss from "@/styles/app.css?url";
 
+const SearchDialog = lazy(() => import("@/components/search-dialog"));
 const siteScripts = buildSiteJsonLd();
 const locales = i18n.languages.map((locale) => ({
 	locale,
@@ -70,6 +72,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 			</head>
 			<body className="flex flex-col min-h-screen">
 				<RootProvider
+					search={{ SearchDialog, preload: false }}
 					i18n={{
 						locale,
 						locales,
