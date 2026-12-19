@@ -97,7 +97,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 結果にかかわらず、キャプチャされた stderr が空でなければ、もう 1 つのテキストブロックとして後に続きます。これにより、警告や [`nextSteps()`](/ja/docs/modules/extensions/next-steps) の `Next steps:` ブロック (失敗時は復旧手順を含む) がクライアントに届きます。このブロックは `structuredContent` にも `isError` にも影響しません。
 
-不明なツール名はプロトコルエラー (`InvalidParams`) になります。非表示のコマンドや `mcp: false` のコマンドも、同じくこの形で扱われます。
+不明なツール名、非表示のコマンド、`mcp: false` のコマンドは、いずれも同じプロトコルエラー (`InvalidParams`、`-32602`) を返します。リクエストパラメーターがプロトコルのスキーマと一致しない場合も、MCP サーバーは同じエラーを返します。
 
 ### 出力スキーマ [#output-schema]
 

@@ -15,7 +15,7 @@ Estos son requisitos de la máquina de compilación, no de los usuarios que ejec
 - `@crustjs/cli` se distribuye como un único paquete de Node.js. El comando `crust` necesita Node.js 24 o posterior. No instala ningún binario de plataforma ni incluye Bun en el bundle.
 - `crust build` y la biblioteca [`build()`](#programmatic-api) necesitan [Bun](https://bun.com/docs/installation) 1.4 o posterior en el `PATH` para **todos** los destinos, incluido Node.js. Instálalo en local y en cada job de compilación de CI. AOT y el trimming requieren Bun 1.5 o posterior.
 - `crust combine` y `crust publish` no necesitan Bun. La publicación se hace con npm.
-- Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) necesitan `tsdown` y `@tsdown/exe` en las devDependencies del proyecto, en las versiones exactas que pide la compilación, además de `node` en el `PATH`. Instalar `@crustjs/cli` no los instala, y las demás compilaciones nunca los cargan.
+- Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) necesitan `tsdown` y `@tsdown/exe` en las devDependencies del proyecto, en las versiones exactas que pide la compilación, además de `node` en el `PATH`. Instalar `@crustjs/cli` no los instala, y las demás compilaciones nunca los cargan. Si al actualizar la CLI `crust build` informa de que las versiones no coinciden, actualiza ambos paquetes a la vez.
 - `crustjs` es una dependencia peer, así que `BuildReport` es el mismo tipo que ven tus extensiones.
 - `typescript` (5.9 o posterior) es una dependencia peer: `crust build` comprueba los tipos con el `tsc --noEmit` del propio proyecto y falla si no está instalado o si no hay un `tsconfig.json` en la raíz del proyecto, salvo que pases `--no-typecheck`.
 

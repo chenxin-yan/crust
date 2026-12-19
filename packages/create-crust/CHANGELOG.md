@@ -1,5 +1,14 @@
 # create-crust
 
+## 0.14.0
+
+### Patch Changes
+
+- [#1021](https://github.com/chenxin-yan/crust/pull/1021) [`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking for Node.js binary builds:** The CLI now requires `tsdown` and `@tsdown/exe` 0.23.10. Update both dev dependencies together. New projects use TypeScript 7.1.2 or later in the 7.x series and pin both build packages when targeting Node.js binaries.
+- Updated dependencies [[`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0), [`232f55e`](https://github.com/chenxin-yan/crust/commit/232f55ecdecccb2c9cf8180ba6935467151d26e0)]:
+  - @crustjs/cli@0.14.0
+  - crustjs@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

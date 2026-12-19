@@ -111,7 +111,9 @@ Un enlace es propiedad de Crust cuando su destino textual termina en `skills/<na
 
 ## Agentes compatibles [#supported-agents]
 
-Los destinos universales, como codex, cline y pi, leen las carpetas compartidas (`.agents/skills` / `~/.agents/skills`) en ambos ámbitos y nunca necesitan un enlace propio. Los destinos adicionales, como claude-code, usan una ubicación propia del agente en al menos un ámbito (cursor, por ejemplo, solo comparte `.agents/skills` en el ámbito de proyecto). Un agente sin directorio global, como eve, solo está disponible en el ámbito de proyecto; especificarlo en el ámbito global produce un error.
+Los destinos universales, como codex, pi y zencoder, leen las carpetas compartidas (`.agents/skills` / `~/.agents/skills`) en ambos ámbitos y nunca necesitan un enlace propio. Los destinos adicionales, como claude-code, usan una ubicación propia del agente en al menos un ámbito (cursor y goose solo comparten `.agents/skills` en el ámbito de proyecto). Un agente sin directorio global, como eve, solo está disponible en el ámbito de proyecto; especificarlo en el ámbito global produce un error.
+
+Si instalaste una habilidad de proyecto de Goose antes de que pasara a usar la carpeta compartida, es posible que `skills uninstall` deje atrás un enlace antiguo. Compruébalo ejecutando `readlink .goose/skills/my-cli` desde la raíz del proyecto. Si apunta a `../../.agents/skills/my-cli`, elimina solo el enlace antiguo con `unlink .goose/skills/my-cli`. Sustituye `my-cli` por el nombre de la habilidad. No toques los demás destinos ni los directorios reales.
 
 Un agente adicional se detecta cuando existe la carpeta que contiene su directorio global de skills, como `~/.claude` para `~/.claude/skills`. No cuentan las carpetas de proyecto, el propio directorio personal ni la carpeta compartida `~/.agents`.
 
