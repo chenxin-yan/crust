@@ -86,7 +86,7 @@ interface Child {
 	process: ChildProcessWithoutNullStreams;
 	/** Resolves when the child prints `line`. */
 	printed(line: string): Promise<void>;
-	/** Resolves with the exit code; rejects with stderr when it is not 0. */
+	/** Rejects with stderr on an unsuccessful exit. */
 	exited(): Promise<void>;
 }
 

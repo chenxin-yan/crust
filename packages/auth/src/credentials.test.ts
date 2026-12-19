@@ -130,7 +130,7 @@ describe("credentials file", () => {
 			writeFileSync(join(w.dir, "update-notifier.json"), "{}", { mode: 0o644 });
 			await login(w.source());
 			expect(mode(w.file)).toBe(0o600);
-			expect((await w.source().get()).value).toBeTypeOf("string");
+			expect((await w.source().get()).value).toBe("AT2");
 		},
 	);
 
@@ -186,7 +186,7 @@ describe("credentials file", () => {
 		await w.store.resetCredentials();
 		expect(readdirSync(w.dir).filter((name) => name.includes("credentials.json"))).toEqual([]);
 		await login(source);
-		expect(w.document().storeId).toEqual(expect.any(String));
+		expect(w.secret(source.key)).toEqual({ accessToken: "AT1", refreshToken: "RT1" });
 	});
 
 	it("says a file of a newer version needs an update, and never resets it", async () => {
@@ -375,14 +375,9 @@ describe("credentials file", () => {
 		);
 		await Promise.all(sources.map((source) => login(source)));
 		const { records } = w.document();
-		expect(
-			sources.every(({ key }) => {
-				const stored = records[key];
-				return (
-					isJsonObject(stored) && isJsonObject(stored.secret) && stored.secret.accessToken === "AT1"
-				);
-			}),
-		).toBe(true);
+		for (const { key } of sources) {
+			expect(records[key]).toMatchObject({ secret: { accessToken: "AT1" } });
+		}
 	}, 60_000);
 
 	it("prints a committed credential and its access token as redacted", async () => {
@@ -422,12 +417,11 @@ describe("identity lock", () => {
 		const error = await source.get().catch((error_: unknown) => error_);
 		await held.release();
 		expect(error).toBeInstanceOf(LockTimeoutError);
-		if (!(error instanceof LockTimeoutError)) {
-			throw error;
-		}
-		expect(error.path).toMatch(/credentials\.[\w-]+\.lock$/);
-		expect(error.owner).toMatchObject({ pid: process.pid, platform: process.platform });
-		expect(error.manualStep).toContain("Stop every process");
+		expect(error).toMatchObject({
+			path: expect.stringMatching(/credentials\.[\w-]+\.lock$/),
+			owner: { pid: process.pid, platform: process.platform },
+			manualStep: expect.stringContaining("Stop every process"),
+		});
 		expect(w.tokenRequests()).toHaveLength(0);
 	});
 

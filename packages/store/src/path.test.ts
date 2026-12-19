@@ -93,12 +93,8 @@ describe("configDir", () => {
 
 	describe("Windows", () => {
 		it("should use APPDATA when set", () => {
-			const env = win32Env({
-				APPDATA: String.raw`C:\Users\testuser\AppData\Roaming`,
-			});
-			expect(configDir("my-cli", env)).toBe(
-				join(String.raw`C:\Users\testuser\AppData\Roaming`, "my-cli"),
-			);
+			const env = win32Env({ APPDATA: String.raw`D:\Profiles\Roaming` });
+			expect(configDir("my-cli", env)).toBe(join(String.raw`D:\Profiles\Roaming`, "my-cli"));
 		});
 
 		it("should fall back to ~/AppData/Roaming when APPDATA is not set", () => {
@@ -149,12 +145,8 @@ describe("configDir", () => {
 describe("dataDir", () => {
 	describe("Windows", () => {
 		it("should use LOCALAPPDATA with Data bucket when set", () => {
-			const env = win32Env({
-				LOCALAPPDATA: String.raw`C:\Users\testuser\AppData\Local`,
-			});
-			expect(dataDir("my-cli", env)).toBe(
-				join(String.raw`C:\Users\testuser\AppData\Local`, "my-cli", "Data"),
-			);
+			const env = win32Env({ LOCALAPPDATA: String.raw`D:\Profiles\Local` });
+			expect(dataDir("my-cli", env)).toBe(join(String.raw`D:\Profiles\Local`, "my-cli", "Data"));
 		});
 	});
 });
@@ -208,7 +200,7 @@ describe("resolveStorePath", () => {
 
 	describe("name parameter", () => {
 		it("should reject name ending with .json", () => {
-			expect(() => resolveStorePath("/home/user/.config/my-cli", "auth.json")).toThrow(
+			expect(() => resolveStorePath(import.meta.dirname, "auth.json")).toThrow(
 				expect.objectContaining(pathError(".json")),
 			);
 		});

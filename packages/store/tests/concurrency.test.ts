@@ -52,7 +52,7 @@ const store = createStore({
 await store.patch({ n: 1 });
 `;
 
-function runChild(script: string, id: string): Promise<string> {
+function runChild(script: string, id: string): Promise<void> {
 	return new Promise((resolvePromise, reject) => {
 		const child = spawn("bun", [script, workDir, id], { timeout: 60_000 });
 		let stderr = "";
@@ -62,7 +62,7 @@ function runChild(script: string, id: string): Promise<string> {
 		child.once("error", reject);
 		child.once("close", (code) => {
 			if (code === 0) {
-				resolvePromise(id);
+				resolvePromise();
 			} else {
 				reject(new Error(`child ${id} exited ${code}:\n${stderr}`));
 			}

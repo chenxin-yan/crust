@@ -143,11 +143,7 @@ describe("bearer tokens for the API", () => {
 	it("refreshes once on a 401 and replays the request; a second 401 is returned", async () => {
 		const w = world();
 		await login(w.source(), { expiresAt: undefined });
-		const calls = stubApi(({ authorization }) =>
-			authorization === "Bearer AT1" || authorization === "Bearer AT2"
-				? unauthorized()
-				: new Response("{}"),
-		);
+		const calls = stubApi(unauthorized);
 		const statuses: Array<number> = [];
 		await withApi(w, async (api) => {
 			statuses.push((await api.fetch("/me")).status);
@@ -214,10 +210,9 @@ describe("bearer tokens for the API", () => {
 		});
 		await login(w.source(), { expiresAt: undefined });
 		const calls = stubApi(unauthorized);
-		const error = await withApi(w, getMe, {
-			signal: controller.signal,
-		}).catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(AbortError);
+		await expect(withApi(w, getMe, { signal: controller.signal })).rejects.toBeInstanceOf(
+			AbortError,
+		);
 		expect(calls).toHaveLength(1);
 	});
 

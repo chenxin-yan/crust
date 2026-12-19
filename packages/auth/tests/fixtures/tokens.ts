@@ -148,17 +148,11 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-if (mode === "refresh") {
+if (mode === "refresh" || mode === "force") {
 	const { source } = sourceFor(requiredIssuer());
 	try {
-		console.log((await source.get()).value);
-	} catch (error) {
-		console.log(codeOf(error) ?? String(error));
-	}
-} else if (mode === "force") {
-	const { source } = sourceFor(requiredIssuer());
-	try {
-		console.log((await source.forceRefresh()).value);
+		const token = mode === "force" ? await source.forceRefresh() : await source.get();
+		console.log(token.value);
 	} catch (error) {
 		console.log(codeOf(error) ?? String(error));
 	}
@@ -216,11 +210,12 @@ if (mode === "refresh") {
 		console.log(code === undefined ? String(error) : `${code}:${reasonOf(error)}`);
 	}
 } else if (mode === "use") {
+	const issuer = requiredIssuer();
 	const auth = createAuth({
 		app,
-		issuer: requiredIssuer(),
+		issuer,
 		clientId: "cli",
-		apiOrigins: [requiredIssuer()],
+		apiOrigins: [issuer],
 		allowInsecureLoopback: true,
 		profiles: {},
 	});
@@ -291,8 +286,8 @@ if (mode === "refresh") {
 	const result = outcome.status === "completed" ? outcome.result : outcome.status;
 	const api = { result, seen, tokenPosts };
 
-	// The server is gone, so the runtime's own fetch fails to connect: nothing was sent.
-	await commit(Date.now() - 1);
+	const expired = await commit(Date.now() - 1);
+	// Close both servers before the runtime's own fetch so nothing can be sent.
 	await shutDown(as.server, as.port);
 	await shutDown(offsite.server, offsite.port);
 	// Records what the runtime's fetch threw, so an unexpected outcome explains itself.
@@ -337,7 +332,10 @@ if (mode === "refresh") {
 		JSON.stringify({
 			api,
 			refused,
-			markCleared: !isJsonObject(record) || record.refreshInProgress === undefined,
+			markCleared:
+				isJsonObject(record) &&
+				record.generation === expired.generation &&
+				record.refreshInProgress === undefined,
 			diagnostic,
 		}),
 	);

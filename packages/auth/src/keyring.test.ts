@@ -60,7 +60,7 @@ const reopen = (w: ReturnType<typeof world>, keyring?: CredentialStoreOptions["k
 
 const gate = () => {
 	const { promise, resolve } = Promise.withResolvers<void>();
-	return { wait: promise, open: () => resolve() };
+	return { wait: promise, open: resolve };
 };
 
 /**
@@ -165,9 +165,9 @@ describe("the file key", () => {
 			await login(w.source({ identity: { ...w.identity, profile: `p${round}` } }));
 			await w.source({ identity: { ...w.identity, profile: `p${round}` } }).logout();
 		}
-		// A restarted process reads the key again; it writes nothing either.
+		// Each one-second token is within the default skew, including on the 35th get after restart.
 		await expect(w.source({ store: reopen(w, {}) }).get()).resolves.toMatchObject({
-			value: expect.stringMatching(/^AT/),
+			value: "AT36",
 		});
 		expect(keyring.writes()).toBe(1);
 		expect(
@@ -227,7 +227,7 @@ describe("the file key", () => {
 		expect(w.document().encryption.keyId).toBe(keyring.entry(w.app).keyId);
 	});
 
-	it("a store that saw no key re-reads under the lock and reuses the key another created", async () => {
+	it("a store that previously saw no key reuses the key another store created", async () => {
 		const keyring = fakeKeyring();
 		const w = world();
 		const late = reopen(w, {});
@@ -414,7 +414,7 @@ describe("a key that can't be used", () => {
 		await expect(w.source({ store }).get()).resolves.toMatchObject({ value: "AT_NEW" });
 	});
 
-	it("a file with a key never takes plaintext: without a keyring, reads and logins fail closed", async () => {
+	it("a file with a key refuses plaintext logins when the keyring is unavailable", async () => {
 		const keyring = fakeKeyring();
 		const w = world();
 		await login(w.source({ identity: { ...w.identity, profile: "work" } }));
@@ -802,7 +802,6 @@ describe("an empty keyring entry", () => {
 describe("cancellation", () => {
 	it("an abort during a login's keyring read stops waiting and never writes a key", async () => {
 		const keyring = fakeKeyring();
-		keyrings.deadlineMs = 5000;
 		const held = gate();
 		keyring.state.readGate = held.wait;
 		const w = world();

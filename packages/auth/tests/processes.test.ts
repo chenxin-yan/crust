@@ -33,8 +33,6 @@ afterEach(() => {
 	}
 });
 
-const gate = () => Promise.withResolvers<void>();
-
 /**
  * A loopback authorization server and API. The token endpoint answers after `delayMs`, or
  * once `release()` is called while it is held (`hold()`); `/api/me` answers 401 to `AT1`.
@@ -91,15 +89,15 @@ async function authorizationServer(
 		apiSeen,
 		/** Holds token responses until the returned function is called. */
 		holdTokens() {
-			const held = gate();
+			const held = Promise.withResolvers<void>();
 			tokenGate = held.promise;
-			return () => held.resolve();
+			return held.resolve;
 		},
 		/** Holds API responses until the returned function is called. */
 		holdApi() {
-			const held = gate();
+			const held = Promise.withResolvers<void>();
 			apiGate = held.promise;
-			return () => held.resolve();
+			return held.resolve;
 		},
 	};
 }

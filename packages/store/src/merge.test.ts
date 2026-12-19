@@ -6,12 +6,11 @@ import type { FieldsDef } from "./types.ts";
 const BASIC_FIELDS = {
 	theme: { type: "string", default: "light" },
 	verbose: { type: "boolean", default: false },
-	retries: { type: "number", default: 3 },
 } as const satisfies FieldsDef;
 
 describe("applyFieldDefaults", () => {
 	it("should preserve null as a persisted value", () => {
-		const persisted = { theme: null, verbose: false, retries: 3 };
+		const persisted = { theme: null };
 		const result = applyFieldDefaults(persisted, BASIC_FIELDS);
 
 		expect(result.theme).toBeNull();

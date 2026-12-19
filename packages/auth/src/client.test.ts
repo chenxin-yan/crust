@@ -154,7 +154,6 @@ function setup(
 	routes: (issuer: string) => Record<string, Route> = () => ({}),
 	options: {
 		name?: string;
-		scope?: string;
 		ports?: Array<number>;
 		resource?: string | Array<string>;
 		env?: string;
@@ -334,33 +333,19 @@ describe("login() in a browser", () => {
 		expect(openBrowser).not.toHaveBeenCalled();
 	});
 
-	it("open() opens exactly the session URL", async () => {
+	it.each([true, false])("open() sends the session URL and reports %s", async (opened) => {
 		const { auth } = setup();
 		const play = browser();
+		openBrowser.mockResolvedValueOnce(opened);
 		await auth.login({
 			onUrl: async (prompt) => {
-				await prompt.open();
+				expect(await prompt.open()).toBe(opened);
 				play.onUrl(prompt);
 			},
 			onCode: noCode,
 		});
 		expect(openBrowser).toHaveBeenCalledTimes(1);
 		expect(defined(openBrowser.mock.calls[0], "a call to openBrowser")[0]).toBe(play.prompt().url);
-	});
-
-	it("open() reports whether a browser was launched", async () => {
-		const { auth } = setup();
-		const play = browser();
-		const opened: Array<boolean> = [];
-		openBrowser.mockResolvedValueOnce(false);
-		await auth.login({
-			onUrl: async (prompt) => {
-				opened.push(await prompt.open());
-				play.onUrl(prompt);
-			},
-			onCode: noCode,
-		});
-		expect(opened).toEqual([false]);
 	});
 
 	it("sends resource in the authorization URL and the code exchange", async () => {
@@ -375,7 +360,7 @@ describe("login() in a browser", () => {
 
 	it("passes the scope override, the fixed port and the result page", async () => {
 		const port = await freePort();
-		const { auth } = setup(undefined, { scope: "read", ports: [port] });
+		const { auth } = setup(undefined, { ports: [port] });
 		const play = browser();
 		await auth.login({
 			scope: "write",
@@ -712,15 +697,30 @@ async function signedIn(...args: Parameters<typeof setup>) {
 	return world;
 }
 
+function expiringLogin(issuer: string) {
+	let issued = 0;
+	return {
+		[`${issuer}/token`]: () => {
+			issued += 1;
+			return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
+		},
+	};
+}
+
+function holdLoginLock({ app, issuer, fetch }: ReturnType<typeof setup>) {
+	const store = credentialStore({ app });
+	const { key } = createTokenSource({
+		config: defineServers({ servers: [{ issuer, clientId: "cli" }] }),
+		identity: { issuer, clientId: "cli", apiOrigins: [API] },
+		store,
+		fetch,
+	});
+	return holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
+}
+
 describe("the stored login", () => {
 	it("token() returns it, refreshes it when it is about to expire, and checks the API origin", async () => {
-		let issued = 0;
-		const { auth, tokenRequests } = await signedIn((issuer) => ({
-			[`${issuer}/token`]: () => {
-				issued += 1;
-				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
-			},
-		}));
+		const { auth, tokenRequests } = await signedIn(expiringLogin);
 		const { token } = auth;
 		const first = await token({ baseUrl: `${API}/v1` });
 		expect(first).toMatchObject({ value: "AT2", source: "login" });
@@ -734,20 +734,7 @@ describe("the stored login", () => {
 
 	it("records the login's resource, and a refresh sends it as a token source would", async () => {
 		const resource = ["https://api.example.com", "urn:example:api"];
-		let issued = 0;
-		const { auth, dir, tokenRequests } = await signedIn(
-			(issuer) => ({
-				[`${issuer}/token`]: () => {
-					issued += 1;
-					return json({
-						...TOKEN,
-						access_token: `AT${issued}`,
-						expires_in: issued === 1 ? 1 : 3600,
-					});
-				},
-			}),
-			{ resource },
-		);
+		const { auth, dir, tokenRequests } = await signedIn(expiringLogin, { resource });
 		const { records } = readCredentialsFile(join(dir, "credentials.json"));
 		expect(
 			Object.values(records).map((record) => (isJsonObject(record) ? record.resource : undefined)),
@@ -924,22 +911,14 @@ describe("the stored login", () => {
 		},
 	);
 
-	it("status() reports the three sources without a request or waiting for a lock", async () => {
-		const { auth, app, issuer, fetch, requests } = setup();
+	it("status() reports no login or a stored login without a request or lock wait", async () => {
+		const world = setup();
+		const { auth, requests } = world;
 		expect(await auth.status()).toEqual({ source: "none", storage: noLogins });
 		await auth.login({ onUrl: browser().onUrl, onCode: noCode });
 		const before = requests.length;
 		// Another process of the app holds the login's lock.
-		const store = credentialStore({ app });
-		const other = createTokenSource({
-			config: defineServers({ servers: [{ issuer, clientId: "cli" }] }),
-			identity: { issuer, clientId: "cli", apiOrigins: [API] },
-			store,
-			fetch,
-		});
-		const lock = await holdLock((fn) =>
-			credentialStoreInternals(store).lockIdentity(other.key, fn),
-		);
+		const lock = await holdLoginLock(world);
 		expect(await auth.status()).toEqual({
 			source: "login",
 			expiresAt: expect.any(Number),
@@ -976,6 +955,7 @@ describe("the stored login", () => {
 	it("a logout while a login runs is not undone, even when there was no login to delete", async () => {
 		const { auth } = setup();
 		const play = browser();
+		const onWarning = vi.fn();
 		let loggedOut: unknown;
 		const error = await rejection(
 			auth.login({
@@ -984,10 +964,12 @@ describe("the stored login", () => {
 					play.onUrl(prompt);
 				},
 				onCode: noCode,
+				onWarning,
 			}),
 		);
 		expect(loggedOut).toEqual({ local: "absent", remote: "skipped" });
 		expect(error).toBeInstanceOf(StaleCommitError);
+		expect(onWarning).not.toHaveBeenCalled();
 		expect(await auth.status()).toEqual({ source: "none", storage: noLogins });
 	});
 });
@@ -1034,13 +1016,7 @@ describe("storage", () => {
 	});
 
 	it("without a keyring, tells the onWarning of the token() call whose refresh stored the login", async () => {
-		let issued = 0;
-		const { auth } = await signedIn((issuer) => ({
-			[`${issuer}/token`]: () => {
-				issued += 1;
-				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
-			},
-		}));
+		const { auth } = await signedIn(expiringLogin);
 		const warnings: Array<AuthWarning> = [];
 		const token = await auth.token({ onWarning: (warning) => warnings.push(warning) });
 		expect(token.value).toBe("AT2");
@@ -1053,22 +1029,10 @@ describe("storage", () => {
 	});
 
 	it("without a keyring, a shared refresh tells every call still waiting for it, not one that left", async () => {
-		let issued = 0;
-		const { auth, app, issuer, fetch } = await signedIn((serverIssuer) => ({
-			[`${serverIssuer}/token`]: () => {
-				issued += 1;
-				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
-			},
-		}));
+		const world = await signedIn(expiringLogin);
+		const { auth } = world;
 		// The login's lock is held until all three calls wait for the same refresh.
-		const store = credentialStore({ app });
-		const { key } = createTokenSource({
-			config: defineServers({ servers: [{ issuer, clientId: "cli" }] }),
-			identity: { issuer, clientId: "cli", apiOrigins: [API] },
-			store,
-			fetch,
-		});
-		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
+		const lock = await holdLoginLock(world);
 		const joined: Array<AuthWarning> = [];
 		const left: Array<AuthWarning> = [];
 		const leaving = new AbortController();
@@ -1119,22 +1083,10 @@ describe("storage", () => {
 	});
 
 	it("without a keyring, a throwing onWarning fails only its own call of a shared refresh", async () => {
-		let issued = 0;
-		const { auth, app, issuer, fetch, tokenRequests } = await signedIn((serverIssuer) => ({
-			[`${serverIssuer}/token`]: () => {
-				issued += 1;
-				return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
-			},
-		}));
+		const world = await signedIn(expiringLogin);
+		const { auth, tokenRequests } = world;
 		// The login's lock is held until both calls wait for the same refresh.
-		const store = credentialStore({ app });
-		const { key } = createTokenSource({
-			config: defineServers({ servers: [{ issuer, clientId: "cli" }] }),
-			identity: { issuer, clientId: "cli", apiOrigins: [API] },
-			store,
-			fetch,
-		});
-		const lock = await holdLock((fn) => credentialStoreInternals(store).lockIdentity(key, fn));
+		const lock = await holdLoginLock(world);
 		const broken = new Error("broken output");
 		const warnings: Array<AuthWarning> = [];
 		const thrower = auth.token({
@@ -1150,25 +1102,6 @@ describe("storage", () => {
 		expect((await other).value).toBe("AT2");
 		expect(warnings).toEqual([{ code: "plaintext-storage" }]);
 		expect(tokenRequests()).toHaveLength(2);
-	});
-
-	it("without a keyring, a login that is stale stores nothing and reports no plaintext write", async () => {
-		const { auth } = setup();
-		const play = browser();
-		const warnings: Array<AuthWarning> = [];
-		const error = await rejection(
-			auth.login({
-				onUrl: async (prompt) => {
-					await auth.logout();
-					play.onUrl(prompt);
-				},
-				onCode: noCode,
-				onWarning: (warning) => warnings.push(warning),
-			}),
-		);
-		expect(error).toBeInstanceOf(StaleCommitError);
-		expect(warnings).toEqual([]);
-		expect(await auth.status()).toEqual({ source: "none", storage: noLogins });
 	});
 
 	it("strict refuses to store a login without a keyring, with a typed key error", async () => {
@@ -1189,25 +1122,19 @@ describe("storage", () => {
  * The credentials file after a login, a refresh and a logout by a client without profiles, over
  * `existing` file text. Random ids are numbered by first appearance; the rest is byte for byte.
  */
-async function goldenFiles(existing?: string): Promise<Array<string>> {
+async function goldenFiles(existing: string): Promise<Array<string>> {
 	const temp = tempApp();
 	roots.push(temp.root);
 	vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 0, 1) });
 	const issuer = "https://golden.example";
-	let issued = 0;
 	const { fetch } = fakeFetch({
 		[wellKnown(issuer)]: () => json(metadataFor(issuer)),
-		[`${issuer}/token`]: () => {
-			issued += 1;
-			return json({ ...TOKEN, access_token: `AT${issued}`, expires_in: issued === 1 ? 1 : 3600 });
-		},
+		...expiringLogin(issuer),
 		[`${issuer}/revoke`]: () => new Response(null, { status: 200 }),
 	});
 	const auth = createAuth({ app: temp.app, issuer, clientId: "cli", apiOrigins: [API], fetch });
-	if (existing !== undefined) {
-		mkdirSync(temp.dir, { recursive: true, mode: 0o700 });
-		writeFileSync(join(temp.dir, "credentials.json"), existing, { mode: 0o600 });
-	}
+	mkdirSync(temp.dir, { recursive: true, mode: 0o700 });
+	writeFileSync(join(temp.dir, "credentials.json"), existing, { mode: 0o600 });
 	const ids = new Map<string, string>();
 	const file = () =>
 		readFileSync(join(temp.dir, "credentials.json"), "utf8").replaceAll(
@@ -1614,7 +1541,6 @@ describe("profiles", () => {
 
 	it("pick the current profile: argument, then the env variable, then use(), then default", async () => {
 		const { auth, signIn } = profiled({ profilesEnv: "ACME_PROFILE" });
-		vi.stubEnv("ACME_PROFILE", "");
 		const via = async (client: Pick<typeof auth, "status"> = auth) =>
 			(await client.status()).profile;
 		expect(await via()).toEqual({ name: "default", via: "default" });
@@ -1741,7 +1667,6 @@ describe("profiles", () => {
 
 	it("a login makes its profile the current one, in the write that stores it", async () => {
 		const { auth, signIn, chosen } = profiled({ profilesEnv: "ACME_PROFILE" });
-		vi.stubEnv("ACME_PROFILE", "");
 		const current = async () => (await auth.status()).profile;
 		await signIn(auth.profile("work"));
 		expect(await current()).toEqual({ name: "work", via: "current" });

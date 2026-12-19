@@ -134,7 +134,6 @@ afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
-/** The object a lock record's text holds. */
 function parseRecord(text: string): JsonObject {
 	const record = parseJsonText(text);
 	if (!isJsonObject(record)) {
@@ -570,6 +569,7 @@ describe("withLock", () => {
 				readFailures.set(lockPath, 1);
 			});
 
+			expect(readFailures.get(lockPath)).toBe(0);
 			expect(existsSync(lockPath)).toBe(false);
 		});
 
@@ -645,11 +645,7 @@ describe("withLock", () => {
 				const reason = new Error("stop");
 				const controller = new AbortController();
 				duringLstat.set(dir, () => controller.abort(reason));
-				try {
-					expect(await lockError({ signal: controller.signal })).toBe(reason);
-				} finally {
-					duringLstat.clear();
-				}
+				expect(await lockError({ signal: controller.signal })).toBe(reason);
 				expect(await readdir(dir)).toEqual([]);
 			},
 		);

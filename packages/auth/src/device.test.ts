@@ -1,9 +1,10 @@
 import type { JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined, json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
+import { configReason, defined, json, setupServer, uniqueIssuer } from "../tests/helpers.ts";
+import type { Metadata } from "../tests/helpers.ts";
 import { startDeviceFlow } from "./device.ts";
-import { AbortError, OAuthConfigError, OAuthError } from "./errors.ts";
+import { AbortError, OAuthError } from "./errors.ts";
 
 const DEVICE = {
 	device_code: "SENTINEL_DEVICE",
@@ -35,13 +36,13 @@ interface DeviceResponse {
 async function deviceSetup(
 	device: DeviceResponse,
 	script: Array<() => Response | Promise<Response>> = [],
-	options: Parameters<typeof setupServer>[0] = {},
+	metadata: Metadata = {},
 ) {
 	const issuer = uniqueIssuer();
 	const pollTimes: Array<number> = [];
 	const setup = await setupServer({
-		...options,
-		server: { issuer, ...options.server },
+		metadata,
+		server: { issuer },
 		routes: {
 			[`${issuer}/device`]: () => json(device),
 			[`${issuer}/token`]: () => {
@@ -155,7 +156,6 @@ describe("startDeviceFlow", () => {
 		// The wall clock passes the deadline while no timer runs; the 5 s wait then fires first.
 		vi.setSystemTime(9000);
 		await vi.advanceTimersByTimeAsync(1000);
-		expect(pollTimes).toEqual([]);
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(await result).toMatchObject({ code: "expired_token" });
 		expect(pollTimes).toEqual([]);
@@ -199,7 +199,9 @@ describe("startDeviceFlow", () => {
 		).rejects.toBeInstanceOf(AbortError);
 		expect(requests.length).toBe(before);
 		const flow = await start();
+		const afterStart = requests.length;
 		await expect(flow.poll({ signal: AbortSignal.abort() })).rejects.toBeInstanceOf(AbortError);
+		expect(requests).toHaveLength(afterStart);
 	});
 
 	it("never polls before a long interval and floors a short one at 5 s", async () => {
@@ -217,10 +219,7 @@ describe("startDeviceFlow", () => {
 			success,
 		]);
 		const flow = await start();
-		const result = flow.poll().catch((error: unknown) => error);
-		await vi.advanceTimersByTimeAsync(299_000);
-		await vi.advanceTimersByTimeAsync(1000);
-		expect(await result).toMatchObject({ code: "expired_token" });
+		expect(await settle(flow.poll(), 300_000)).toMatchObject({ code: "expired_token" });
 		expect(pollTimes).toEqual([]);
 	});
 
@@ -255,7 +254,7 @@ describe("startDeviceFlow", () => {
 		["verification_uri_complete", "http://evil.example/?c=1"],
 	])("rejects %s %s before display", async (name, value) => {
 		const { start } = await deviceSetup({ ...DEVICE, [name]: value });
-		await expect(start()).rejects.toBeInstanceOf(Error);
+		expect(await configReason(start())).toBe("invalid-url");
 	});
 
 	it.each([
@@ -324,16 +323,10 @@ describe("startDeviceFlow", () => {
 	});
 
 	it("refuses a server that does not offer the device grant", async () => {
-		const listed = await deviceSetup(DEVICE, [], {
-			metadata: { grant_types_supported: ["authorization_code"] },
-		});
-		const error = await listed.start().catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(OAuthConfigError);
-		expect(error).toMatchObject({ reason: "unsupported" });
-		const missing = await deviceSetup(DEVICE, [], {
-			metadata: { device_authorization_endpoint: undefined },
-		});
-		await expect(missing.start()).rejects.toMatchObject({ reason: "unsupported" });
+		const listed = await deviceSetup(DEVICE, [], { grant_types_supported: ["authorization_code"] });
+		expect(await configReason(listed.start())).toBe("unsupported");
+		const missing = await deviceSetup(DEVICE, [], { device_authorization_endpoint: undefined });
+		expect(await configReason(missing.start())).toBe("unsupported");
 	});
 
 	it("refuses a second poll() on the same flow", async () => {
@@ -341,6 +334,6 @@ describe("startDeviceFlow", () => {
 		const flow = await start();
 		const first = flow.poll();
 		await expect(flow.poll()).rejects.toMatchObject({ reason: "already-used" });
-		await settle(first, 6000);
+		expect(await settle(first, 6000)).toMatchObject({ accessToken: "AT" });
 	});
 });

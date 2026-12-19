@@ -90,7 +90,7 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 	});
 }
 
-export interface FakeFetch {
+interface FakeFetch {
 	fetch: Fetch;
 	requests: Array<RecordedRequest>;
 }
@@ -163,7 +163,7 @@ export async function setupServer(
 		others?: Array<AuthServerOptions>;
 		allowCustomIssuers?: boolean;
 	} = {},
-): Promise<{ server: AuthServer; fetch: Fetch; requests: Array<RecordedRequest>; issuer: string }> {
+): Promise<{ server: AuthServer; fetch: Fetch; requests: Array<RecordedRequest> }> {
 	const issuer = options.server?.issuer ?? uniqueIssuer();
 	const fake = fakeFetch({
 		[wellKnown(issuer)]: () => json(metadataFor(issuer, options.metadata)),
@@ -174,7 +174,7 @@ export async function setupServer(
 		allowCustomIssuers: options.allowCustomIssuers,
 	});
 	const server = await discover(config, issuer, { fetch: fake.fetch });
-	return { server, fetch: fake.fetch, requests: fake.requests, issuer };
+	return { server, ...fake };
 }
 
 export interface RawResponse {
@@ -281,7 +281,7 @@ export function restoreTerminal(): void {
 	});
 }
 
-export interface TempApp {
+interface TempApp {
 	app: string;
 	root: string;
 	/** Where `credentials.json` goes. */
@@ -334,7 +334,7 @@ export function loginTokens(fields: Partial<TokenSet> = {}): TokenSet {
 }
 
 /** `credentials.json` as stored, typed where the tests read into it. */
-export interface CredentialsFile extends JsonObject {
+interface CredentialsFile extends JsonObject {
 	storeId: string;
 	encryption: { kind: string; keyId?: string; keyring?: string };
 	/** Raw records by credential key. */
@@ -369,8 +369,8 @@ export function readCredentialsFile(file: string): CredentialsFile {
 }
 
 /** The raw record of `key` in a document the store read; throws when there is none. */
-export function rawRecord(document: CredentialsDocument | undefined, key: string): JsonObject {
-	const raw = defined(document, "a credentials document").records[key];
+export function rawRecord(document: CredentialsDocument, key: string): JsonObject {
+	const raw = document.records[key];
 	if (!isJsonObject(raw)) {
 		throw new Error(`Expected a record of ${key}`);
 	}
@@ -406,7 +406,6 @@ export function tokenWorld(
 		token?: Handler;
 		routes?: Record<string, Handler>;
 		metadata?: Metadata;
-		identity?: Partial<CredentialIdentity>;
 		lockTimeoutMs?: number;
 		keyring?: CredentialStoreOptions["keyring"];
 	} = {},
@@ -428,7 +427,6 @@ export function tokenWorld(
 		issuer,
 		clientId: "cli",
 		apiOrigins: ["https://api.example.com"],
-		...options.identity,
 	};
 	const source = (overrides: Partial<TokenSourceOptions> = {}) =>
 		createTokenSource({ config, identity, store, fetch: fake.fetch, ...overrides });
@@ -476,7 +474,7 @@ export async function login(
 }
 
 /** The file key as a keyring entry stores it. */
-export interface KeyringEntry {
+interface KeyringEntry {
 	keyId: string;
 	key: string;
 }
@@ -490,8 +488,7 @@ export function keyringEntry(value: string): KeyringEntry {
 	return { keyId: entry.keyId, key: entry.key };
 }
 
-export interface FakeKeyring {
-	backend: KeyringBackend;
+interface FakeKeyring {
 	/** Stored values by `<service>\0<name>`. */
 	entries: Map<string, string>;
 	calls: Array<{ op: "get" | "set"; service: string; name: string }>;
@@ -539,7 +536,6 @@ export function fakeKeyring(kind: KeyringKind = "bun-secrets"): FakeKeyring {
 	};
 	vi.spyOn(keyrings, "load").mockResolvedValue(backend);
 	return {
-		backend,
 		entries,
 		calls,
 		state,

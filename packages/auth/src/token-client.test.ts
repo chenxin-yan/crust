@@ -2,6 +2,7 @@
  * @module-tag windows
  * @module-tag macos
  */
+import { createHash } from "node:crypto";
 import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -17,7 +18,6 @@ import {
 	ResponseTooLargeError,
 	TimeoutError,
 } from "./errors.ts";
-import { pkceChallenge } from "./pkce.ts";
 import { createAuthorizationSession } from "./session.ts";
 import { createTokenClient } from "./token-client.ts";
 import type { AuthorizationSession } from "./types.ts";
@@ -66,6 +66,8 @@ describe("createTokenClient", () => {
 		const request = defined(tokenRequests()[0], "a token request");
 		expect(request.method).toBe("POST");
 		expect(request.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
+		expect(request.headers.has("authorization")).toBe(false);
+		expect(request.body.get("client_id")).toBe("cli");
 		expect([...request.body.keys()].toSorted()).toEqual([
 			"client_id",
 			"code",
@@ -79,9 +81,10 @@ describe("createTokenClient", () => {
 		// Byte-identical redirect_uri in both requests, on the listener's port.
 		expect(request.body.get("redirect_uri")).toBe(url.searchParams.get("redirect_uri"));
 		expect(request.body.get("redirect_uri")).toBe(session.redirectUri);
-		expect(
-			await pkceChallenge(defined(request.body.get("code_verifier"), "a code_verifier parameter")),
-		).toBe(url.searchParams.get("code_challenge"));
+		const verifier = defined(request.body.get("code_verifier"), "a code_verifier parameter");
+		expect(url.searchParams.get("code_challenge")).toBe(
+			createHash("sha256").update(verifier).digest("base64url"),
+		);
 	});
 
 	it("sends one exchange per session and never retries", async () => {
@@ -96,15 +99,13 @@ describe("createTokenClient", () => {
 	});
 
 	it("posts to the endpoint URL exactly as configured, never adding a query", async () => {
-		const { session, client, requests, server } = await tokenSetup(() => json(bearer), {
+		const { session, client, requests } = await tokenSetup(() => json(bearer), {
 			metadata: { token_endpoint: "https://tokens.example/token?tenant=t" },
 			routes: { "https://tokens.example/token": () => json(bearer) },
 		});
 		await client.exchangeCode(session, "SECRET_CODE");
 		const request = defined(requests.at(-1), "a token request");
-		expect(request.url).toBe(server.tokenEndpoint);
-		expect(new URL(request.url).search).toBe("?tenant=t");
-		expect(request.url).not.toContain("SECRET_CODE");
+		expect(request.url).toBe("https://tokens.example/token?tenant=t");
 		// Every body field the client sends is a name refused in endpoint queries, so a
 		// body field can never duplicate an endpoint query parameter.
 		for (const name of request.body.keys()) {
@@ -112,11 +113,8 @@ describe("createTokenClient", () => {
 		}
 	});
 
-	it.each([
-		[{ ...bearer, token_type: "bearer" }, "AT"],
-		[{ ...bearer, token_type: "BEARER" }, "AT"],
-	])("accepts token_type %j", async (body) => {
-		const { session, client } = await tokenSetup(() => json(body));
+	it.each(["bearer", "BEARER"])("accepts token_type %s", async (tokenType) => {
+		const { session, client } = await tokenSetup(() => json({ ...bearer, token_type: tokenType }));
 		expect((await client.exchangeCode(session, "C")).tokenType).toBe("Bearer");
 	});
 
@@ -141,7 +139,6 @@ describe("createTokenClient", () => {
 	});
 
 	it("drops id_token and unknown fields; a missing expires_in stays unknown", async () => {
-		vi.useFakeTimers({ now: 1_000_000, toFake: ["Date"] });
 		const { session, client } = await tokenSetup(() =>
 			json({ access_token: "AT", token_type: "Bearer", id_token: "SENTINEL_IDT", foo: "bar" }),
 		);
@@ -354,15 +351,6 @@ describe("createTokenClient", () => {
 		}
 	});
 
-	it("sends only client_id for a public client", async () => {
-		const { session, client, tokenRequests } = await tokenSetup(() => json(bearer));
-		await client.exchangeCode(session, "C");
-		const request = defined(tokenRequests()[0], "a token request");
-		expect(request.headers.has("authorization")).toBe(false);
-		expect(request.body.get("client_id")).toBe("cli");
-		expect(request.body.has("client_secret")).toBe(false);
-	});
-
 	it("refuses a session from another server or not from createAuthorizationSession", async () => {
 		const first = await tokenSetup(() => json(bearer));
 		const second = await tokenSetup(() => json(bearer));
@@ -414,13 +402,12 @@ describe("createTokenClient", () => {
 	});
 
 	it("rejects pre-aborted exchange, refresh and revoke calls without a request", async () => {
-		const { session, client, tokenRequests, requests } = await tokenSetup(() => json(bearer));
+		const { session, client, requests } = await tokenSetup(() => json(bearer));
 		const before = requests.length;
 		const signal = AbortSignal.abort();
 		await expect(client.exchangeCode(session, "C", { signal })).rejects.toBeInstanceOf(AbortError);
 		await expect(client.refresh("RT", { signal })).rejects.toBeInstanceOf(AbortError);
 		await expect(client.revoke("RT", { signal })).rejects.toBeInstanceOf(AbortError);
 		expect(requests.length).toBe(before);
-		expect(tokenRequests()).toHaveLength(0);
 	});
 });
