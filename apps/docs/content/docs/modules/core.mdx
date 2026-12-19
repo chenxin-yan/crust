@@ -53,23 +53,22 @@ Each documentation entry exposes its underlying Command Snapshot as `snapshot`, 
 
 Selected tooling exports:
 
-| Export | Role |
-| ------ | ---- |
-
-| `buildCommandDocumentation()` | Builds a renderer-ready documentation tree from a Command Snapshot |
-| `formatDescription()` | Formats a description with its annotations |
-| `walkCommandDocumentation()` | Every command in a documentation tree with its parent, depth first |
-| `sharedInheritedFlags()` | The flags two or more given commands all inherit with one definition |
-| `listedChildren()` | A command's listed children with their `meta` and group heading |
-| `isListed()` / `sectionsFor()` / `visibleSectionsFor()` | Filters commands and sections for an Extension or its id |
-| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types |
-| `CommandSnapshot` | Same type as the root export, for tooling-only imports |
-| `parseValue()` | Converts one declared value from its text, without argv |
-| `checkNumber()` | Checks a number against an `integer` type and `min`/`max` |
-| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema` | Describes a command's flat JSON input as JSON Schema |
-| `parseCommandInput()` / `RunInputPayload` / `RunInputValue` | Splits flat JSON input into structured `run()` input |
-| `commandInputFields()` / `CommandInputFields` | Lists a command's arg names and `url` fields for that split |
-| `standardJsonSchema()` | Converts a Standard Schema's input or output type to JSON Schema |
+| Export                                                                             | Role                                                                 |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `buildCommandDocumentation()`                                                      | Builds a renderer-ready documentation tree from a Command Snapshot   |
+| `formatDescription()`                                                              | Formats a description with its annotations                           |
+| `walkCommandDocumentation()`                                                       | Every command in a documentation tree with its parent, depth first   |
+| `sharedInheritedFlags()`                                                           | The flags two or more given commands all inherit with one definition |
+| `listedChildren()`                                                                 | A command's listed children with their `meta` and group heading      |
+| `isListed()` / `sectionsFor()` / `visibleSectionsFor()`                            | Filters commands and sections for an Extension or its id             |
+| `CommandDocumentation` / `DocumentationArg` / `DocumentationFlag` / `UsageSegment` | Documentation model types                                            |
+| `CommandSnapshot`                                                                  | Same type as the root export, for tooling-only imports               |
+| `parseValue()`                                                                     | Converts one declared value from its text, without argv              |
+| `checkNumber()`                                                                    | Checks a number against an `integer` type and `min`/`max`            |
+| `commandInputSchema()` / `CommandInputSchema` / `CommandInputPropertySchema`       | Describes a command's flat JSON input as JSON Schema                 |
+| `parseCommandInput()` / `RunInputPayload` / `RunInputValue`                        | Splits flat JSON input into structured `run()` input                 |
+| `commandInputFields()` / `CommandInputFields`                                      | Lists a command's arg names and `url` fields for that split          |
+| `standardJsonSchema()`                                                             | Converts a Standard Schema's input or output type to JSON Schema     |
 
 If your Extension reads [build artifacts](/docs/modules/crust#extension-artifacts), call `builtEntryName(context)` with the original action context. It returns the entry name only for the first app passed to `execute()` in a validated Bun runtime package built without bundler plugins and with generated files. Otherwise it returns `undefined`.
 
