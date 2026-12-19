@@ -578,7 +578,7 @@ export type BuildOptions = {
 	 * Overrides package.json `crust.aot`. Default: false.
 	 */
 	aot?: boolean | undefined;
-	/** Remove Bun CLI tools and, with AOT, unused APIs (experimental, Bun 1.5+). Overrides `crust.trim`. */
+	/** Remove Bun CLI tools and, with AOT, unused APIs. Defaults on for Bun 1.5+ binaries (experimental). Overrides `crust.trim`. */
 	trim?: BunTrim | undefined;
 	/**
 	 * Precompile Bun output to bytecode for faster startup. Default: true for non-AOT Bun binaries, false
@@ -625,7 +625,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	minify: boolean;
 	bytecode: boolean;
 	aot: boolean;
-	trim: BunTrim;
+	trim: BunTrim | undefined;
 	/** Run a Node package bundle with a V8 code cache (`crust.codeCache`). */
 	codeCache: boolean;
 };
@@ -685,7 +685,8 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		);
 	}
 	const aot = options.aot ?? config.aot ?? false;
-	const trim = options.trim ?? config.trim ?? false;
+	// Only the selected compiler can decide the default. An explicit request must not be ignored.
+	const trim = options.trim ?? config.trim;
 	if ((aot || trim) && (runtime !== "bun" || artifact !== "binary")) {
 		throw new Error(
 			"--aot and --trim are only supported for Bun binaries. Use --no-aot and --no-trim to override package.json.",
@@ -946,7 +947,9 @@ async function selectCompilers(
 		plan.cwd,
 		runner,
 	);
-	if ((plan.aot || plan.trim) && !satisfies(compiler.version, ">=1.5.0")) {
+	const supportsAotAndTrim = satisfies(compiler.version, ">=1.5.0");
+	const trim = plan.trim ?? supportsAotAndTrim;
+	if ((plan.aot || trim) && !supportsAotAndTrim) {
 		throw new Error(
 			`--aot and --trim require Bun >=1.5.0. Found Bun ${compiler.version} (${compiler.runner.command}). Put a newer bun first on PATH.`,
 		);
@@ -955,9 +958,10 @@ async function selectCompilers(
 	if (plan.aot || plan.bytecode) {
 		description += dim(plan.aot ? " · AOT" : " · bytecode");
 	}
-	if (plan.trim) {
-		description += dim(!plan.aot && plan.trim === true ? " · trim (tools only)" : " · trim");
+	if (trim) {
+		description += dim(!plan.aot && trim === true ? " · trim (tools only)" : " · trim");
 	}
+	const settings = { ...forEntry(), trim };
 	return {
 		compiler: description,
 		stage: (prepared) =>
@@ -968,7 +972,7 @@ async function selectCompilers(
 					targets: plan.targets,
 					embeddedRuntimeVersion: compiler.version,
 					execute: (entry, outfile, target) =>
-						execBuild(entry, outfile, target, forEntry(), compiler.runner, io.stderr),
+						execBuild(entry, outfile, target, settings, compiler.runner, io.stderr),
 				},
 				io,
 				prepared?.reports,

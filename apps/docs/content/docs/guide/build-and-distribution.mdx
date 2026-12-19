@@ -110,11 +110,13 @@ Bun binaries are precompiled to [bytecode](https://bun.com/docs/compiler/bytecod
 
 ### Smaller Bun binaries and ahead-of-time compilation
 
-With Bun 1.5 or newer, try `crust build --artifact binary --trim` to remove the embedded Bun CLI tools while keeping bytecode, the JIT and the runtime APIs. If your binary must act as the Bun CLI with `BUN_BE_BUN=1`, use `--no-aot --no-trim`. AOT can omit the CLI even without trimming.
+Crust trims standalone Bun binaries by default when the selected compiler is Bun 1.5 or newer. This removes Bun's CLI tools but keeps bytecode, the JIT and runtime APIs. Older Bun versions keep the full runtime unless you explicitly request trimming, in which case the build fails. Node.js builds and runtime packages are unchanged.
+
+Use `crust build --no-trim` for one build or set `"trim": false` in the `crust` section of `package.json` to opt out for the project. If your binary needs to act as the Bun CLI with `BUN_BE_BUN=1`, keep AOT off too: `--no-aot --no-trim`. AOT can omit the CLI even without trimming.
 
 For a host build, try `--aot` instead of bytecode. Bun compiles to machine code and runs its own checks even with `--no-typecheck`. If you list several release targets, pass just the current machine's canonical `--target`. AOT cannot cross-compile.
 
-Both options are experimental and off by default. With AOT, `--trim` also removes unused APIs. Structured `crust.trim` settings can force removal of APIs even without AOT. Exercise the built executable, especially paths that load code dynamically, and measure size and startup against the default before switching. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
+Bun labels both features experimental. AOT is opt-in. When enabled, trimming also removes unused APIs. Structured `crust.trim` settings can force removal of APIs even without AOT. Exercise the built executable, especially paths that load code dynamically, and compare size and startup with an untrimmed build. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
 
 ### Defer work until a command runs
 

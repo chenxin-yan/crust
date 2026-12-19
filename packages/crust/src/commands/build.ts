@@ -77,7 +77,7 @@ export const buildCommand = defineCommand(
 					type: "boolean",
 					negatable: true,
 					description:
-						"Remove Bun CLI tools and, with --aot, unused APIs from Bun binaries (experimental, Bun 1.5+)",
+						"Remove Bun CLI tools and, with --aot, unused APIs (experimental; on by default for Bun 1.5+ binaries; --no-trim to skip)",
 				},
 				bytecode: {
 					type: "boolean",

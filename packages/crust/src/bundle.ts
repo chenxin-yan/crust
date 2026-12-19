@@ -259,7 +259,7 @@ export type BundleSettings = {
 	 */
 	bytecode?: boolean;
 	aot?: boolean;
-	trim?: BunTrim;
+	trim?: BunTrim | undefined;
 	/** Bun bundler plugin specifiers; when present the build runs through the generated `Bun.build` driver. */
 	bunPlugins: ReadonlyArray<string>;
 	/** Package names left as bare imports (`crust.external`); runtime packages only. */
