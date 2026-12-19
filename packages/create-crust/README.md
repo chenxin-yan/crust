@@ -35,12 +35,6 @@ The defaults below are preselected at the prompt. Without an interactive termina
 
 Installation, the next steps, and the generated README use the package manager detected from the destination's lockfiles, then the one running `create-crust`; run by path, they use the selected runtime's: bun for Bun, npm for Node.js. Node.js binaries have extra build requirements; see [Build and distribution](https://crustjs.com/docs/guide/build-and-distribution#nodejs-binaries).
 
-## Generated scripts
-
-- `build` stages one runtime package or a binary for the current machine (`--target host`).
-- `build:release` is for binaries only. It stages all `crust.targets` for bytecode and Node.js binaries. For AOT, run it on each target host and [combine the stages](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).
-- `release` publishes the existing stage without rebuilding. Stage the current revision and preview with `npx crust publish --dry-run` first.
-
 ## Documentation
 
-Full docs: [crustjs.com/docs/quick-start](https://crustjs.com/docs/quick-start)
+[Quick start](https://crustjs.com/docs/quick-start) · [Build and distribution](https://crustjs.com/docs/guide/build-and-distribution)

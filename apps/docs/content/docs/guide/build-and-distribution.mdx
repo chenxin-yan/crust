@@ -92,6 +92,8 @@ npx crust build --target bun-linux-x64 --target bun-darwin-arm64
 
 For Bun binaries, `create-crust` offers **Bytecode** or **AOT (experimental)**. Use `--aot` or `--no-aot` to skip that prompt. With AOT, both generated build scripts use `--target host`; [combine the stages](#combine-binary-builds) before publishing a multi-platform release. Runtime packages need only `npm run build` and have no `build:release` script.
 
+To switch a generated binary project to a runtime package, set `crust.artifact` to `"package"` and remove `crust.targets` and `crust.aot` if present. Set `scripts.build` to `crust build` without `--target host`, remove `scripts.build:release`, and use the selected runtime in `scripts.start` (for example, `bun .crust/root/bin/my-cli.js`).
+
 See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node.js, and Alpine musl target names.
 
 ### Binary runtime version

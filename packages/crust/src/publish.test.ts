@@ -237,18 +237,22 @@ describe("publish manifest validation", () => {
 
 		writeProject({ targets: ["bun-linux-x64", "bun-windows-x64", "bun-darwin-arm64"] });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
-			"Stage is incomplete: .crust/ holds linux-x64, darwin-arm64, but package.json crust.targets also lists bun-windows-x64.\n  Run `crust build`, which stages every target in crust.targets.",
+			"Stage is incomplete: .crust/ holds linux-x64, darwin-arm64, but package.json crust.targets also lists bun-windows-x64.\n  Run `crust build` to stage exactly the targets in crust.targets.",
 		);
-		writeProject({ targets: ["bun-darwin-arm64", "bun-linux-x64"] });
+		writeProject({ aot: true, targets: ["bun-linux-x64", "bun-windows-x64", "bun-darwin-arm64"] });
+		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
+			"Run `crust build --target host` on each target host, then assemble the stages with `crust combine <stages...>`.",
+		);
+		writeProject({ aot: true, targets: ["bun-darwin-arm64", "bun-linux-x64"] });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).not.toThrow();
 		// A target staged before it left crust.targets would still be published.
 		writeProject({ targets: ["bun-linux-x64"] });
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
-			"Stage is stale: .crust/ holds darwin-arm64, which package.json crust.targets does not list.\n  Run `crust build`, which stages exactly the targets in crust.targets.",
+			"Stage is stale: .crust/ holds darwin-arm64, which package.json crust.targets does not list.\n  Run `crust build` to stage exactly the targets in crust.targets.",
 		);
 		writeProject();
 		expect(() => assertStageMatchesProject(projectDir, manifest)).toThrow(
-			"A binary release ships the targets in package.json crust.targets, which is missing.\n  List your release targets in package.json crust.targets and run `crust build`. Valid Bun targets: bun-linux-x64, bun-linux-arm64, bun-linux-x64-musl, bun-linux-arm64-musl, bun-darwin-x64, bun-darwin-arm64, bun-windows-x64, bun-windows-arm64",
+			"A binary release ships the targets in package.json crust.targets, which is missing.\n  List your release targets in package.json crust.targets. Valid Bun targets: bun-linux-x64, bun-linux-arm64, bun-linux-x64-musl, bun-linux-arm64-musl, bun-darwin-x64, bun-darwin-arm64, bun-windows-x64, bun-windows-arm64",
 		);
 		const nodeManifest: DistributionManifest = {
 			...manifest,

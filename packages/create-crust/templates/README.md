@@ -3,7 +3,6 @@
 A CLI built with [Crust](https://crustjs.com).
 
 Runtime: **<%~ it.runtime %>**. Build output: **<%~ it.artifact %>**.
-Change `crust.runtime` and `crust.artifact` in `package.json` to change these choices.
 
 ## Development
 
@@ -36,6 +35,14 @@ Install dependencies if you skipped installation or just cloned the project:
 
 - `package`: a JavaScript bundle in `.crust/root/` that requires the selected runtime installed.
 - `binary`: a standalone executable for this machine. `crust.targets` in `package.json` lists the platforms a release ships. Remove any you do not ship.
+
+To switch from a binary to a runtime package, update `package.json`:
+
+- Set `crust.artifact` to `"package"` and remove `crust.targets` and `crust.aot` if present.
+- Set `scripts.build` to `crust build` and remove `scripts.build:release`.
+- Set `scripts.start` to `<%~ it.runtime %> .crust/root/bin/<%~ it.name %>.js`.
+
+After switching, use `<%~ it.run %> build` to stage the release. Skip the binary staging steps below.
 
 The `crust` command runs on Node.js 24+. Install [Bun](https://bun.com/docs/installation) <%~ it.bunVersion %> on `PATH` locally and in CI for all builds, including Node.js targets. Node binaries additionally need Node 26+ and the `tsdown` and `@tsdown/exe` devDependencies, at the exact versions `@crustjs/cli` asks for. Crust does not install or upgrade compilers. See [compiler requirements](https://crustjs.com/docs/guide/build-and-distribution#binary-runtime-version).
 
