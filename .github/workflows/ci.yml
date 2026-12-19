@@ -67,15 +67,8 @@ jobs:
             if [[ "$dir" != src/messages/en ]]; then cp src/messages/en/*.json "$dir/"; fi
           done
 
-      # `check` prebuilds every library, which can hide missing type-check prerequisites.
-      - name: Type check
-        run: pnpm run check:types
-
-      - name: Format and lint
-        run: pnpm run check
-
-      - name: Unused files, exports, and dependencies
-        run: pnpm run knip
+      - name: Check types, formatting, lint, unused code and inline translations
+        run: pnpm check
 
   test:
     name: Test (${{ matrix.label }})
@@ -165,7 +158,7 @@ jobs:
       - *english-docs
 
       - name: Build docs
-        run: pnpm run build:docs
+        run: pnpm -C apps/docs build
 
   # The one check to require on main. A job skipped because one it needs failed counts as
   # passing for a required check, so this one always runs and fails unless all of them succeeded.

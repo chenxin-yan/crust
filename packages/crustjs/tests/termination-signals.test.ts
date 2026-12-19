@@ -2,16 +2,14 @@ import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
 import { which } from "@crustjs/utils/process";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { defined, ensureDist } from "./helpers.ts";
+import { defined } from "./helpers.ts";
 
 // Real signals end the process on their default action, so they are sent inside a child.
 const corePkg = resolve(import.meta.dirname, "..");
 const bunPath = which("bun");
 const runtimes = ["bun", ...(which("node") ? ["node"] : [])];
-
-beforeAll(ensureDist);
 
 // The action sends SIGNAL to itself, and again SECOND_AFTER ms after the abort when set; a
 // comma-separated SIGNAL runs execute() once per signal. IGNORE completes the action despite the

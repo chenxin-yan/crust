@@ -8,6 +8,11 @@ export default defineConfig({
 	run: {
 		tasks: {
 			...libraryTasks,
+			// The pipe test runs a spinner inside a built Core action. Core itself depends on Progress.
+			"test:task": {
+				...libraryTasks["test:task"],
+				dependsOn: ["build:task", "crustjs#build:task"],
+			},
 			"check:types:task": {
 				...libraryTasks["check:types:task"],
 				command: "tsc --noEmit && tsc --noEmit -p tests/fixtures/tsconfig.json",

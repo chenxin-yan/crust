@@ -1,11 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { beforeAll, describe, expect, it } from "vite-plus/test";
-
-import { ensureDist } from "./helpers.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 // Inferred builder types must be nameable without private dist chunks (TS2742).
 
@@ -195,9 +193,6 @@ export const sameDemands: typeof extended = base.extend(extension);
 let fixtureDir: string;
 
 beforeAll(() => {
-	// Declaration emission must be checked against dist, where types live in a private chunk.
-	ensureDist();
-
 	fixtureDir = mkdtempSync(join(tmpdir(), "crust-dts-consumer-"));
 	// Consume like a real dependency (package.json exports map in effect),
 	// mirroring link:/node_modules resolution.
@@ -258,6 +253,8 @@ beforeAll(() => {
 		}),
 	);
 });
+
+afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
 const LOOSE_SOURCE = `import { Crust, defineContext, defineExtension, defineFlag, run } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";

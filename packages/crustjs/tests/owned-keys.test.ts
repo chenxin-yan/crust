@@ -5,8 +5,6 @@ import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
-import { ensureDist } from "./helpers.ts";
-
 // A stand-in package owns a key on arguments, flags, and commands through `declare module
 // "crustjs"`, against the shipped declarations, where the interfaces live in a chunk.
 
@@ -145,7 +143,6 @@ new Crust("acme").flags({
 let fixtureDir: string;
 
 beforeAll(() => {
-	ensureDist();
 	fixtureDir = mkdtempSync(join(tmpdir(), "crust-owned-keys-"));
 	mkdirSync(join(fixtureDir, "node_modules"), { recursive: true });
 	symlinkSync(corePkg, join(fixtureDir, "node_modules/crustjs"));

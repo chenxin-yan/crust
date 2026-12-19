@@ -68,7 +68,6 @@ describe.each(["bun", "node"] as const)("packed format on %s", (target) => {
 		]);
 	});
 
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it.each(["stringWidth", "wrap", "truncate", "table"])(
 		"ships only %s and its dependencies",
 		(name) => {

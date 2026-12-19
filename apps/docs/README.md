@@ -45,12 +45,10 @@ Local checks use the checked-in translations. A new English message key can caus
 
 The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.
 
-Run the existing docs gates from the repository root (also run by CI for docs and package changes):
+Run these checks from the repository root. `pnpm check` includes the docs type check and `gt validate`.
 
 ```sh
-pnpm exec vp run --fail-if-no-match --filter ./apps/docs check:types:task
-pnpm run lint apps/docs
-pnpm run format apps/docs
-pnpm --dir apps/docs run test --run
-pnpm run build:docs
+pnpm check
+pnpm -C apps/docs test --run
+pnpm -C apps/docs build
 ```

@@ -1,6 +1,6 @@
 import { configDefaults, defineConfig } from "vite-plus";
 
-import { libraryTasks, testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { runtimeInput, testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 
 // `crust build` stages this CLI; there is no library to pack, so no `build:task`.
 export default defineConfig({
@@ -14,14 +14,14 @@ export default defineConfig({
 		tasks: {
 			...toolingTasks,
 			"stage:task": {
-				...libraryTasks["build:task"],
 				command: "crust build",
-				cache: { ...libraryTasks["build:task"].cache, output: [".crust/**"] },
+				dependsOn: [upstreamBuild],
+				cache: { input: [...runtimeInput, "!.crust/**"], output: [".crust/**"] },
 			},
 			// The tests run the staged create-crust; installed-tools.smoke.test.ts installs the staged crust.
 			"test:task": {
 				...toolingTasks["test:task"],
-				dependsOn: ["stage:task", upstreamBuild, { task: "stage:task", from: ["dependencies"] }],
+				dependsOn: ["stage:task", { task: "stage:task", from: ["dependencies"] }],
 			},
 		},
 	},

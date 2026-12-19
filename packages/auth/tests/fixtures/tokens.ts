@@ -18,14 +18,14 @@
 //   retry and a cross-origin redirect through crustjs/openapi. Prints one JSON report.
 import { once } from "node:events";
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { connect } from 'node:net';
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { connect } from "node:net";
 
-import { run, Crust, defineCommand } from "crustjs";
 import { isJsonObject } from "@crustjs/utils/json";
-import { bearerAuth, defineApi } from 'crustjs/openapi';
-import type { BearerCredential } from 'crustjs/openapi';
+import { run, Crust, defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
+import type { BearerCredential } from "crustjs/openapi";
 
 import { createAuth } from "../../src/client.ts";
 import { credentialStoreInternals } from "../../src/credentials.ts";
@@ -44,7 +44,9 @@ const [
 	deadlineMs,
 ] = process.argv.slice(2);
 
-if (deadlineMs) {keyrings.deadlineMs = Number(deadlineMs);}
+if (deadlineMs) {
+	keyrings.deadlineMs = Number(deadlineMs);
+}
 if (keyringFile) {
 	keyrings.load = async () => ({
 		kind: "bun-secrets",
@@ -63,7 +65,9 @@ if (keyringFile) {
 				renameSync(`${keyringFile}.late.tmp`, `${keyringFile}.late`);
 				await new Promise(() => {});
 			}
-			await new Promise((resolve) => { setTimeout(resolve, Number(writeDelay)); });
+			await new Promise((resolve) => {
+				setTimeout(resolve, Number(writeDelay));
+			});
 			writeFileSync(keyringFile, value);
 		},
 	});
@@ -111,13 +115,17 @@ async function listen(handler: (request: IncomingMessage, response: ServerRespon
 /** Closes `server` and proves its port now refuses a TCP connect. */
 async function shutDown(server: ReturnType<typeof createServer>, port: number) {
 	server.closeAllConnections();
-	await new Promise((resolve) => { server.close(resolve); });
+	await new Promise((resolve) => {
+		server.close(resolve);
+	});
 	const socket = connect(port, "127.0.0.1");
 	try {
 		await once(socket, "connect");
 		throw new Error(`port ${port} still accepts connections after close`);
 	} catch (error) {
-		if (codeOf(error) !== "ECONNREFUSED") {throw error;}
+		if (codeOf(error) !== "ECONNREFUSED") {
+			throw error;
+		}
 	} finally {
 		socket.destroy();
 	}
@@ -270,18 +278,16 @@ if (mode === "refresh" || mode === "force") {
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: `${as.origin}/api`,
 	}).auth(bearer(source));
-	const cli = new Crust("acme")
-		.extend(acme.extension)
-		.add(
-			defineCommand("call", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => {
-					const api = await ctx.api;
-					const me = (await api.fetch("/me")).status;
-					const moved = await (await api.fetch("/moved")).json();
-					return { me, moved };
-				}),
-			),
-		);
+	const cli = new Crust("acme").extend(acme.extension).add(
+		defineCommand("call", {}, (command) =>
+			command.use(acme.client).action(async ({ ctx }) => {
+				const api = await ctx.api;
+				const me = (await api.fetch("/me")).status;
+				const moved = await (await api.fetch("/moved")).json();
+				return { me, moved };
+			}),
+		),
+	);
 	const outcome = await run(cli, ["call"]);
 	const result = outcome.status === "completed" ? outcome.result : outcome.status;
 	const api = { result, seen, tokenPosts };
@@ -296,19 +302,16 @@ if (mode === "refresh" || mode === "force") {
 	const fetchStatuses: Array<number> = [];
 	const postsBefore = tokenPosts;
 	const started = Date.now();
-	globalThis.fetch = Object.assign(
-		async (...args: Parameters<typeof fetch>) => {
-			try {
-				const response = await runtimeFetch(...args);
-				fetchStatuses.push(response.status);
-				return response;
-			} catch (error) {
-				fetchErrors.push(error);
-				throw error;
-			}
-		},
-		runtimeFetch,
-	);
+	globalThis.fetch = Object.assign(async (...args: Parameters<typeof fetch>) => {
+		try {
+			const response = await runtimeFetch(...args);
+			fetchStatuses.push(response.status);
+			return response;
+		} catch (error) {
+			fetchErrors.push(error);
+			throw error;
+		}
+	}, runtimeFetch);
 	const refused = await source.get().catch(codeOf);
 	const document = await credentialStoreInternals(store).read();
 	const record = document?.records[source.key];

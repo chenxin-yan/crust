@@ -8,7 +8,6 @@ const core = resolve(import.meta.dirname, "../../dist/index.js");
 const extensions = resolve(import.meta.dirname, "../../dist/extensions/index.js");
 const promptsEntry = resolve(import.meta.dirname, "../../dist/extensions/prompts.js");
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("keeps the optional help command out of a --help-only CLI", () => {
 	bundleBudget({
 		name: "help()",
@@ -24,7 +23,6 @@ await execute(new Crust("acme").extend(help()));`,
 
 // The shipped artifact: `prompts()` imports the prompts it asks with from the `@crustjs/prompts`
 // root, which must leave out the ones it never asks with, such as `editor()`.
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles a CLI with prompts() without editor()", () => {
 	bundleBudget({
 		name: "prompts()",

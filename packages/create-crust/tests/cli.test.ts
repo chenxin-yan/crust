@@ -139,7 +139,7 @@ describe("create-crust CLI", () => {
 	beforeAll(() => {
 		if (!existsSync(builtCliPath)) {
 			throw new Error(
-				`Built CLI not found at ${builtCliPath}. Stage the CLI before tests (e.g. pnpm run stage in this package or pnpm run test).`,
+				`Built CLI not found at ${builtCliPath}. Run pnpm test in this package to stage the CLI before testing.`,
 			);
 		}
 	});

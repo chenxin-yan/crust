@@ -52,7 +52,6 @@ describe.each(["bun", "node"] as const)("shipped styles (%s)", (target) => {
 		expect(gzipSync(text).length).toBeLessThan(gzip);
 	});
 
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("bundles link without color parsing or depth detection", () => {
 		bundleBudget({
 			name: "link",

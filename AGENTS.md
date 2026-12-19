@@ -47,8 +47,8 @@ Resolve once at the public boundary, pass absolute paths inward and document the
 
 ## Tests
 
-- One file: `pnpm exec vp test run <file>` from its package. Rebuild stale `dist/` or staged `.crust/` first; direct runs skip prerequisites.
-- Type tests (`*.test-d.ts`): `pnpm run check:types`, not `vp test`.
+- One file: `pnpm test --run <file>` from its package. `pnpm exec vp test run <file>` skips prerequisites; use it only with current `dist/` and `.crust/` outputs.
+- Type tests (`*.test-d.ts`): `pnpm check:types` from the package or root, not `vp test`.
 - Tests run on Node. Spawn `bun` with an explicit timeout for Bun-only behavior.
 - Pin host state the test relies on (umask, `TMPDIR`, `TERM`).
 - Tag platform, registry and runtime-version tests with `@module-tag` (see `testTags` in `vite.shared.ts`) instead of CI file lists or env switches.

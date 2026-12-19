@@ -2,13 +2,8 @@ import { spawnSync } from "node:child_process";
 
 import type { UserConfig } from "vite-plus";
 
-// Settings every workspace package's vite.config.ts spreads. These tasks own
-// the actual build, test and type-check commands; a package whose command
-// differs overrides the task in its own vite.config.ts. Task names carry
-// a `:task` suffix because a name cannot be both a package.json script and a
-// vite.config.ts task; the `build`, `test` and `check:types` scripts are
-// aliases that run `vp run <name>:task`, so they also get each task's
-// dependencies and cache settings.
+// Commands people run live in package.json. The :task suffix keeps their Vite Task
+// definitions distinct and lets the root select a task across workspaces.
 
 type RunTasks = NonNullable<NonNullable<UserConfig["run"]>["tasks"]>;
 
@@ -56,7 +51,8 @@ export const toolingTasks = {
 
 /**
  * Library packages build `dist`; their tests also need their own build. A Crust-built CLI
- * (`packages/crust`, `packages/create-crust`) stages `.crust` in a `stage:task` of its own.
+ * runs `stage:task` to produce `.crust/`. The root build runs all library builds
+ * first, so it can skip those prerequisites when it stages both CLIs.
  */
 export const libraryTasks = {
 	...toolingTasks,
@@ -71,7 +67,7 @@ export const libraryTasks = {
 	},
 	"test:task": {
 		...toolingTasks["test:task"],
-		dependsOn: ["build:task", upstreamBuild],
+		dependsOn: ["build:task"],
 	},
 } satisfies RunTasks;
 

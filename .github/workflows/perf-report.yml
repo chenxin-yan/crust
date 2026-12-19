@@ -21,8 +21,7 @@ on:
       - "benchmarks/tsconfig.json"
       - ".github/actions/setup/**"
       - ".github/workflows/perf-report.yml"
-  # From release.yml: no `pull_request` workflow starts on the release pull request, which
-  # GITHUB_TOKEN creates.
+  # Generate the release report without waiting for approval of the bot-created PR's workflows.
   workflow_call:
     inputs:
       pr:
