@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 
 import type { UserConfig } from "vite-plus";
 
-// Vite Task and package.json share a namespace. Use the :task suffix only
-// where a package script has the same name, e.g. test → test:task.
+// Commands people run live in package.json. The :task suffix keeps their Vite Task
+// definitions distinct and lets the root select a task across workspaces.
 
 type RunTasks = NonNullable<NonNullable<UserConfig["run"]>["tasks"]>;
 
@@ -22,7 +22,7 @@ export const pack = {
 
 /** Builds each workspace package this package depends on first. */
 export const upstreamBuild = {
-	task: "dist",
+	task: "build:task",
 	from: ["dependencies", "devDependencies"],
 } satisfies { task: string; from: Array<"dependencies" | "devDependencies"> };
 
@@ -34,7 +34,7 @@ export const runtimeInput = [
 
 /** Type check and test after the workspace packages they import are built. */
 export const toolingTasks = {
-	typecheck: {
+	"check:types:task": {
 		command: "tsc --noEmit",
 		dependsOn: [upstreamBuild],
 		cache: {
@@ -51,12 +51,12 @@ export const toolingTasks = {
 
 /**
  * Library packages build `dist`; their tests also need their own build. A Crust-built CLI
- * runs `stage` to produce `.crust/`. The root build runs all `dist` tasks first,
- * so it can skip those prerequisites when it runs `stage`.
+ * runs `stage:task` to produce `.crust/`. The root build runs all library builds
+ * first, so it can skip those prerequisites when it stages both CLIs.
  */
 export const libraryTasks = {
 	...toolingTasks,
-	dist: {
+	"build:task": {
 		command: "vp pack",
 		dependsOn: [upstreamBuild],
 		cache: {
@@ -67,7 +67,7 @@ export const libraryTasks = {
 	},
 	"test:task": {
 		...toolingTasks["test:task"],
-		dependsOn: ["dist"],
+		dependsOn: ["build:task"],
 	},
 } satisfies RunTasks;
 

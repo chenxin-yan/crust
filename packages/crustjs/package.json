@@ -81,8 +81,9 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "vp run dist",
+		"build": "vp run build:task",
 		"dev": "vp pack --watch",
+		"check:types": "vp run check:types:task",
 		"test": "vp run test:task",
 		"generate:agents": "node scripts/generate-agents.ts"
 	},

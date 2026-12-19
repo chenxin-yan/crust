@@ -7,6 +7,7 @@
     "dev": "vp run dev:task",
     "build": "vp run build:task",
     "preview": "vp preview",
+    "check:types": "vp run check:types:task",
     "test": "vp run test:task",
     "translate": "node translation-sync.ts",
     "deploy": "pnpm run build && wrangler deploy",

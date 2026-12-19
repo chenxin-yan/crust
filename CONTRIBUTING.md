@@ -28,30 +28,32 @@ Run these commands from the repository root:
 
 ```sh
 pnpm check               # Check types, formatting, lint, unused code and inline translations
-pnpm check:fix           # Apply formatting and safe lint fixes
+pnpm check:fix           # Apply formatting and safe lint fixes, then rerun check
 pnpm test --run          # Build packages, stage both CLIs and run every test project once
 pnpm build               # Build libraries and stage the crust and create-crust CLIs
 pnpm dev                 # Start the docs site
 pnpm -C apps/docs build  # Build the site and check the prerendered pages
 ```
 
-`pnpm check` runs each workspace's compiler checks before building all libraries for type-aware linting. This catches missing prerequisites that a full build could hide. Use `pnpm check:fix` to apply fixes, optionally to specific paths (for example, `pnpm check:fix packages/style`). It does not remove unused exports or translate content.
+`pnpm check` runs each workspace's compiler checks before building all libraries for type-aware linting. This catches missing prerequisites that a full build could hide. `pnpm check:fix packages/style` limits edits to that directory, then rechecks the whole workspace. It does not remove unused exports or translate content.
 
 A lint rule of our own is one file in `lint/rules/` with its `RuleTester` test beside it, added to the plugin in [`lint/index.ts`](lint/index.ts). The root [`vite.config.ts`](vite.config.ts) is the only place that turns it on, in the `overrides` entry for the files it applies to. The rule's JSDoc and its report message are its documentation.
 
 ### Focused runs
 
-Use the package test script even for one file after a fresh install. It builds the package and its dependencies first. `pnpm vpr` is shorthand for `pnpm exec vp run`.
+Use `pnpm run` to list commands. `check:<subject>` runs a focused check. `lint` and `format` each have a matching `:fix` command. Use the package test script even for one file after a fresh install: it builds the prerequisites first.
 
 ```sh
+pnpm check:types                    # TypeScript across all workspaces
+pnpm --filter crustjs check:types   # TypeScript for one package
+pnpm check:deps                     # Knip: unused files, exports and dependencies
+pnpm lint packages/style
+pnpm format:fix packages/style
 pnpm -C packages/style test --run tests/bundle.test.ts
-pnpm vpr crustjs#typecheck     # Compiler checks for one package
-pnpm vpr -r typecheck          # Compiler checks for all workspaces
-pnpm vpr @crustjs/cli#stage    # Stage one CLI in .crust/
-pnpm exec knip                 # Unused files, exports and dependencies
+pnpm -C packages/crust run stage    # Stage one CLI in .crust/
 ```
 
-[Vite Task](vite.shared.ts) caches library builds (`dist`), CLI staging (`stage`), compiler checks (`typecheck`) and the root `static` task (`vp check`). Tests, fixes and the docs build run fresh. Use `pnpm vpr --dry-run -vv @crustjs/style#test` to inspect prerequisites and cache hits. Replace `--dry-run -vv` with `--no-cache` to rebuild and rerun. Cache hits restore saved files but can leave extra files in `dist/` or `.crust/`.
+Put contributor commands in `package.json` and their prerequisites and caching in `vite.config.ts`. The `:task` suffix distinguishes a [Vite Task](vite.shared.ts) definition from its script. Library builds, CLI staging, compiler checks and the root `check:task` (`vp check`) are cached. Tests, fixes and the docs build run fresh. Use `pnpm exec vp run --dry-run -vv @crustjs/style#test:task` to inspect prerequisites and cache hits. Replace `--dry-run -vv` with `--no-cache` to rebuild and rerun. Cache hits restore saved files but can leave extra files in `dist/` or `.crust/`.
 
 For a quick rerun from the package directory, `pnpm exec vp test run <file>` skips prerequisites. Use it only when the built files are current. At the root, `pnpm test` runs every project in one Vitest run. Use `pnpm test --run --project crust-scripts` to select one project. A path filter like `scripts/` can match another project's files.
 
@@ -73,7 +75,7 @@ A test that needs a tool which may be missing locally skips itself (`skipIf`, or
 Open PRs against `main` and keep each change focused.
 
 - Follow existing TypeScript/ESM conventions; let Oxlint and Oxfmt handle style. Use `pnpm check:fix` to apply fixes.
-- Add or update tests for changed behavior. Unit tests import from `vite-plus/test` (Vitest) in colocated `*.test.ts` files; type tests use `*.test-d.ts` and run through `pnpm check`. Integration tests belong in the package's `tests/` directory.
+- Add or update tests for changed behavior. Unit tests import from `vite-plus/test` (Vitest) in colocated `*.test.ts` files; type tests use `*.test-d.ts` and run through `pnpm check:types`. Integration tests belong in the package's `tests/` directory.
 - Update documentation when public behavior or APIs change.
 - Run `pnpm check` and relevant tests before submitting.
 - Explain what changed, why, and how you tested it in the PR description.

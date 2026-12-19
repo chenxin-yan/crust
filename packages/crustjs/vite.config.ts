@@ -25,8 +25,8 @@ export default defineConfig({
 		tasks: {
 			...libraryTasks,
 			// Builder typing must also hold for a consumer who turns `strictFunctionTypes` off.
-			typecheck: {
-				...libraryTasks.typecheck,
+			"check:types:task": {
+				...libraryTasks["check:types:task"],
 				command: "tsc --noEmit && tsc --noEmit -p tsconfig.no-strict-function-types.json",
 			},
 		},

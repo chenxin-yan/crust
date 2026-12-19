@@ -40,9 +40,10 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "vp run dist",
+		"build": "vp run build:task",
 		"dev": "vp pack --watch",
 		"generate:width": "node scripts/generate-width.ts",
+		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"
 	},
 	"devDependencies": {
