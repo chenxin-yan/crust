@@ -3,6 +3,7 @@ import { llms, loader } from "fumadocs-core/source";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
 import { catalogs, i18n } from "@/lib/locales";
+import { absoluteUrl, siteConfig } from "@/lib/seo";
 
 const content = docs.toFumadocsSource();
 // Share sidebar structure while translating only folder names and separators.
@@ -40,7 +41,21 @@ export const source = loader({
 export const docsLlms = llms(source, {
 	// Sidebar roots are navigation sections, not separately routed llms-full.txt downloads.
 	section: () => false,
-	renderPage: async (page) => `# ${page.data.title} (${page.url})
+	renderName(node) {
+		const name = typeof node.name === "string" ? node.name : "";
+		return node.type === "root" || !node.type ? `${siteConfig.name} ${name}` : name;
+	},
+	renderUrl: (node) => absoluteUrl(node.url),
+	renderPage: async (page) => `# ${page.data.title} (${absoluteUrl(page.url)})
 
 ${await page.data.getText("processed")}`,
 });
+
+export async function serveDocsText(request: Request) {
+	const { pathname, searchParams } = new URL(request.url);
+	const lang = searchParams.get("lang");
+	if (lang !== null && !i18n.languages.some((locale) => locale === lang)) {
+		return new Response("Unsupported language", { status: 400 });
+	}
+	return (await docsLlms.serve(pathname, lang ?? undefined)) ?? new Response(null, { status: 404 });
+}

@@ -69,15 +69,22 @@ vi.mock("../src/lib/collections", () => ({
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
-const { docsLlms, source } = await import("../src/lib/source");
+const { docsLlms, serveDocsText, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
-it("checks rendered pages and fragments with or without a trailing slash", async () => {
+it("checks links, fragments, canonical URLs and titles in prerendered pages", async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "crust-links-"));
 	try {
 		const root = join(cwd, "dist/client");
 		await mkdir(join(root, "docs"), { recursive: true });
-		await writeFile(join(root, "docs/index.html"), '<h1 id="intro">Intro</h1>');
+		const head = (path: string, title: string) =>
+			`<head><title>${title}</title><link rel="canonical" href="${absoluteUrl(path)}"></head>`;
+		await writeFile(
+			join(root, "docs/index.html"),
+			head("/docs", "Docs") + '<h1 id="intro">Intro</h1>',
+		);
+		await mkdir(join(root, "ja"));
+		await writeFile(join(root, "ja/index.html"), head("/ja", "Home"));
 		const check = async (html: string) => {
 			await writeFile(join(root, "index.html"), html);
 			return spawnSync("bun", [fileURLToPath(new URL("../check-links.mjs", import.meta.url))], {
@@ -86,14 +93,24 @@ it("checks rendered pages and fragments with or without a trailing slash", async
 				timeout: 5000,
 			});
 		};
+		const home = head("/", "Home");
 		const broken = await check(
-			'<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a><a href="/ja/docs/missing">日本語</a>',
+			home +
+				'<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a><a href="/ja/docs/missing">日本語</a>',
 		);
 		expect(broken.status).toBe(1);
 		expect(broken.stderr).toContain("/ → /docs/missing");
 		expect(broken.stderr).toContain("/ → /docs#old");
 		expect(broken.stderr).toContain("/ → /ja/docs/missing");
-		const valid = await check('<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>');
+		const wrongUrl = await check(head("/docs", "Home"));
+		expect(wrongUrl.status).toBe(1);
+		expect(wrongUrl.stderr).toContain("wrong canonical");
+		const duplicate = await check(head("/", "Docs"));
+		expect(duplicate.status).toBe(1);
+		expect(duplicate.stderr).toContain("share the title");
+		const valid = await check(
+			home + '<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>',
+		);
 		expect(valid.status, valid.stderr).toBe(0);
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
@@ -138,15 +155,23 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 });
 
 it("links only the individual Markdown routes from /llms.txt", async () => {
-	const index = await docsLlms.serve("/llms.txt");
-	assert.isDefined(index);
+	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# ${uiMessages.es.docs}\n`);
+	expect(text).toContain(`# CrustJS ${uiMessages.es.docs}\n`);
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
-	const pages = source.getPages().map((page) => `${page.url}.md`);
+	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();
 	pages.sort();
 	expect(links).toEqual(pages);
+});
+
+it.each(["/llms.txt", "/llms-full.txt"])("limits %s to the requested language", async (file) => {
+	const get = (lang: string) => serveDocsText(new Request(absoluteUrl(`${file}?lang=${lang}`)));
+	const text = await (await get("ja")).text();
+	expect(text).toContain(absoluteUrl("/ja/docs/quick-start"));
+	expect(text).not.toContain(absoluteUrl("/docs/quick-start"));
+	expect((await get("unknown")).status).toBe(400);
+	expect((await get("")).status).toBe(400);
 });
 
 it("serves each page's Markdown at the `${url}.md` the page actions link", async () => {

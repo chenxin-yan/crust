@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, useLocation } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { Link } from "fumadocs-core/link";
+import { findPath } from "fumadocs-core/page-tree";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import { TypeTable } from "fumadocs-ui/components/type-table";
@@ -39,15 +40,11 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
 		if (!loaderData) {
 			return {};
 		}
-		const { meta: pageMeta, links: pageLinks } = buildPageMeta({
-			title: loaderData.meta.title,
+		return buildPageMeta({
+			title: loaderData.documentTitle,
 			description: loaderData.meta.description,
 			canonical: loaderData.url,
 		});
-		return {
-			meta: pageMeta,
-			links: pageLinks,
-		};
 	},
 });
 
@@ -63,14 +60,22 @@ const serverLoader = createServerFn({
 			throw notFound();
 		}
 
+		const tree = source.getPageTree(locale);
+		// A nested index represents its folder, so qualify it with the enclosing section.
+		const section = findPath(tree.children, (node) => node.type === "page" && node.url === page.url)
+			?.filter((node) => node.type === "folder" && (node.root || node.index?.url !== page.url))
+			.at(-1)?.name;
+		const { title } = page.data;
 		return {
+			documentTitle:
+				typeof section === "string" && section !== title ? `${title} – ${section}` : title,
 			url: page.url,
 			path: page.path,
 			meta: {
-				title: page.data.title,
+				title,
 				description: page.data.description,
 			},
-			pageTree: await source.serializePageTree(source.getPageTree(locale)),
+			pageTree: await source.serializePageTree(tree),
 		};
 	});
 

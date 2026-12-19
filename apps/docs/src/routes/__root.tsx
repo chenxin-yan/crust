@@ -27,7 +27,7 @@ export const Route = createRootRoute({
 				name: "viewport",
 				content: "width=device-width, initial-scale=1",
 			},
-			{ title: siteConfig.titleTemplate() },
+			{ title: siteConfig.defaultTitle },
 			{ name: "description", content: siteConfig.defaultDescription },
 		],
 		scripts: siteScripts,
@@ -39,7 +39,6 @@ export const Route = createRootRoute({
 				href: "/favicon-96x96.png",
 				sizes: "96x96",
 			},
-			{ rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
 			{ rel: "shortcut icon", href: "/favicon.ico" },
 			{
 				rel: "apple-touch-icon",
