@@ -219,7 +219,7 @@ export async function multiselect<T>(
 	const initialState: MultiselectState<T> = {
 		cursor,
 		choices,
-		selected: new Set(selected),
+		selected,
 		scrollOffset,
 		error: null,
 	};

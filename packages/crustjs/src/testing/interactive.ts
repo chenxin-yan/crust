@@ -132,11 +132,6 @@ export function runInteractive(
 			const deadline = Date.now() + timeoutMs;
 			while (!matcher.test(harness.screen())) {
 				if (exitCode !== undefined) {
-					// All writes land before settlement; re-test once in case the
-					// loop condition ran before the final frame was written.
-					if (matcher.test(harness.screen())) {
-						return;
-					}
 					throw new Error(
 						`waitFor(${matcher}) never matched; the application already exited with code ${exitCode}. Screen:\n${harness.screen()}`,
 					);

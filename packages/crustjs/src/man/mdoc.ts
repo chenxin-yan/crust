@@ -46,16 +46,6 @@ function flagLabel(flag: DocumentationFlag): string {
 	const value = flag.valueName === undefined ? "" : ` ${flag.valueName}`;
 	return flag.spellings.join(", ") + value + repeats(flag);
 }
-/** Entries by `.group()` heading, in first-seen order; ungrouped ones under `undefined`. */
-function byHeading<T extends { readonly heading?: string | undefined }>(
-	entries: ReadonlyArray<T>,
-): Map<string | undefined, Array<T>> {
-	const groups = new Map<string | undefined, Array<T>>();
-	for (const entry of entries) {
-		groups.set(entry.heading, [...(groups.get(entry.heading) ?? []), entry]);
-	}
-	return groups;
-}
 function commandLabel(command: CommandDocumentation): string {
 	return command.aliases.length === 0
 		? command.name
@@ -145,7 +135,7 @@ export function renderCommandPage(
 	// Each child has its own page; this one lists only the immediate children.
 	if (command.children.length > 0) {
 		lines.push(".Sh SUBCOMMANDS");
-		const groups = byHeading(command.children);
+		const groups = Map.groupBy(command.children, (child) => child.heading);
 		for (const [heading, children] of groups) {
 			if (heading !== undefined || groups.size > 1) {
 				lines.push(`.Ss ${macroArgument(heading ?? "Additional commands")}`);
@@ -169,7 +159,10 @@ export function renderCommandPage(
 	if (command.flags.length > 0) {
 		lines.push(".Sh OPTIONS");
 		// Ungrouped flags, own and inherited, open the section without a heading.
-		const flagGroups = new Map([[undefined, []], ...byHeading(command.flags)]);
+		const flagGroups = new Map([
+			[undefined, []],
+			...Map.groupBy(command.flags, (flag) => flag.heading),
+		]);
 		for (const [heading, flags] of flagGroups) {
 			if (flags.length === 0) {
 				continue;

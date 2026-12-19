@@ -794,19 +794,18 @@ describe("define", () => {
 	});
 });
 
-const compileArgs = (bytecode?: boolean) =>
+const compileArgs = (bytecode: boolean) =>
 	createBunCompileArgs("/cli.ts", "/out", "bun-linux-x64", {
 		minify: false,
 		envFiles: [],
 		define: {},
-		bytecode: bytecode ?? false,
+		bytecode,
 	});
 
 describe("createBunCompileArgs", () => {
 	it("adds ESM bytecode only when asked", () => {
 		// ESM: bytecode otherwise defaults to CommonJS, which rejects top-level await.
 		expect(compileArgs(true)).toEqual(expect.arrayContaining(["--bytecode", "--format=esm"]));
-		expect(compileArgs()).not.toContain("--bytecode");
 		expect(compileArgs(false)).not.toContain("--bytecode");
 	});
 });

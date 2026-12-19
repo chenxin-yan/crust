@@ -89,9 +89,9 @@ export const posFixture: CompletionCommand = {
 	name: "mycli",
 	flags: [],
 	args: [
-		{ name: "src", type: "string", required: true, variadic: false, valueCompletion: "files" },
-		{ name: "endpoint", type: "string", required: true, variadic: false, valueCompletion: "none" },
-		{ name: "payload", type: "string", required: true, variadic: false, valueCompletion: "none" },
+		{ name: "src", type: "string", variadic: false, valueCompletion: "files" },
+		{ name: "endpoint", type: "string", variadic: false, valueCompletion: "none" },
+		{ name: "payload", type: "string", variadic: false, valueCompletion: "none" },
 	],
 	subCommands: [],
 };

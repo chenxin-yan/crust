@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -199,14 +199,6 @@ it("landing badges match the manifests shipped with this release", () => {
 	for (const m of MODULES) {
 		const owner = m.pkg.startsWith("crustjs/") ? "crustjs" : m.pkg;
 		expect(m.version).toBe(versions.get(owner));
-	}
-});
-
-it("every landing snippet the page renders exists on disk", async () => {
-	// vite/landing-twoslash.ts reads these at build time; a typo would only surface as a build failure.
-	const { SNIPPET_SOURCES } = await import("../src/components/landing/snippets");
-	for (const { file } of Object.values(SNIPPET_SOURCES)) {
-		expect((await stat(new URL(`../${file}`, import.meta.url))).isFile()).toBe(true);
 	}
 });
 

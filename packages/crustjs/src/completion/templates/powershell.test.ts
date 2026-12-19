@@ -40,7 +40,6 @@ const completeFixture: CompletionCommand = {
 				{
 					name: "service",
 					type: "string",
-					required: true,
 					variadic: false,
 					complete: "mycli deploy service",
 				},
@@ -62,12 +61,11 @@ const passthroughFixture: CompletionCommand = {
 				{ name: "name", spellings: ["--name"], type: "string", takesValue: true },
 			],
 			args: [
-				{ name: "image", type: "string", required: true, variadic: false, choices: ["img"] },
-				{ name: "command", type: "string", required: false, variadic: false, choices: ["cmd"] },
+				{ name: "image", type: "string", variadic: false, choices: ["img"] },
+				{ name: "command", type: "string", variadic: false, choices: ["cmd"] },
 				{
 					name: "tail",
 					type: "string",
-					required: false,
 					variadic: "passthrough",
 					choices: ["tail"],
 				},

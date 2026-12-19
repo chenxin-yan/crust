@@ -1,23 +1,29 @@
 #!/usr/bin/env node
 
-import { execute } from "crustjs";
+import { Crust, execute } from "crustjs";
+import { completion } from "crustjs/completion";
+import { didYouMean, help, json, updateNotifier, version } from "crustjs/extensions";
+import { man } from "crustjs/man";
+import { skills } from "crustjs/skills";
 
-import { crustBase } from "./app.ts";
+import pkg from "../package.json" with { type: "json" };
 import { buildCommand } from "./commands/build.ts";
 import { combineCommand } from "./commands/combine.ts";
 import { publishCommand } from "./commands/publish.ts";
 
-/**
- * The root `crust` CLI command.
- *
- * Built entirely with `crustjs`.
- * When invoked without a subcommand, displays help listing available commands.
- *
- * Subcommands:
- * - `crust build` - Build your CLI for Bun or Node into staged npm packages
- * - `crust combine` - Combine binary stages built on separate runners
- * - `crust publish` - Publish staged npm packages in manifest order
- */
-const crustApp = crustBase.add(buildCommand, combineCommand, publishCommand);
+const { description, name, version: currentVersion } = pkg;
+
+const crustApp = new Crust("crust", { description })
+	.extend(
+		version(currentVersion),
+		updateNotifier({ currentVersion, packageName: name }),
+		didYouMean(),
+		json(),
+		completion({ version: currentVersion }),
+		man(),
+		skills(),
+		help({ onUnknownCommand: true }),
+	)
+	.add(buildCommand, combineCommand, publishCommand);
 
 await execute(crustApp);

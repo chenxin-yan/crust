@@ -111,9 +111,8 @@ function walkArg(def: DocumentationArg, node: CommandDocumentation): CompletionA
 	assertSafeIdentifier(def.name, "arg name");
 	const description = normaliseDescription(def.description);
 	const live = completeAddress(node, def.name, def.choices);
-	const common: Pick<CompletionArg, "name" | "required" | "variadic" | "description"> = {
+	const common: Pick<CompletionArg, "name" | "variadic" | "description"> = {
 		name: def.name,
-		required: def.required,
 		variadic: def.variadic,
 	};
 	if (description !== undefined) {

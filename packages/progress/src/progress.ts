@@ -7,7 +7,7 @@ export interface ProgressOptions extends SpinnerHandleOptions {
 }
 
 export interface ProgressHandle {
-	/** Begin rendering at `(0/total)`. */
+	/** Begin rendering at the current count. */
 	start: () => void;
 	/** Advance by `amount` units and repaint, optionally with a new message. Before `start()`, this mutates the count without repainting. */
 	advance: (amount?: number, message?: string) => void;
@@ -40,8 +40,6 @@ export function progress(options: ProgressOptions): ProgressHandle {
 			}
 			handle.updateMessage(message);
 		},
-		stop(outcome: SpinnerOutcome = "success", finalMessage?: string) {
-			handle.stop(outcome, finalMessage);
-		},
+		stop: handle.stop,
 	};
 }

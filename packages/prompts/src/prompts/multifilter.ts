@@ -228,7 +228,7 @@ export async function multifilter<T>(
 		results,
 		listCursor: cursor,
 		scrollOffset,
-		selected: new Set(selected),
+		selected,
 		error: null,
 	};
 

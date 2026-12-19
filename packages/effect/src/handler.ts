@@ -88,11 +88,10 @@ export function handler<Input extends ActionInput, Out>(
 		const builds = effectiveProviders(ctx)
 			.filter(({ factory }) => layerFactories.has(factory))
 			.map(({ name }) => readContext<Context.Context<unknown>>(ctx, name));
-		// Builds and fn(input) run inside the Effect so a failed sibling build or a
-		// synchronous throw still yields a failure Exit for the layers that did build.
+		// A failed build must not race a sibling still acquiring, even on interruption.
+		const settledBuilds = Promise.allSettled(builds);
 		const program = Effect.gen(function* () {
-			// allSettled: a failing build must not race a sibling still acquiring.
-			const settled = yield* Effect.promise(() => Promise.allSettled(builds));
+			const settled = yield* Effect.promise(() => settledBuilds);
 			const built = settled.flatMap((result) =>
 				result.status === "fulfilled" ? [result.value] : [],
 			);
@@ -108,7 +107,7 @@ export function handler<Input extends ActionInput, Out>(
 		});
 		const exit = await Effect.runPromiseExit(program, { signal: input.signal });
 		// Set Exits after the run: an interrupted fiber never reaches `built`, but the builds still finish.
-		for (const result of await Promise.allSettled(builds)) {
+		for (const result of await settledBuilds) {
 			if (result.status === "fulfilled") {
 				actionExits.set(result.value, exit);
 			}
