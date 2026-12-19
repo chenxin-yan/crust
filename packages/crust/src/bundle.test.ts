@@ -802,7 +802,12 @@ describe("define", () => {
 });
 
 const compileArgs = (bytecode?: boolean) =>
-	createBunCompileArgs("/cli.ts", "/out", false, "bun-linux-x64", [], bytecode);
+	createBunCompileArgs("/cli.ts", "/out", "bun-linux-x64", {
+		minify: false,
+		envFiles: [],
+		define: {},
+		bytecode: bytecode ?? false,
+	});
 
 describe("createBunCompileArgs", () => {
 	it("adds ESM bytecode only when asked", () => {

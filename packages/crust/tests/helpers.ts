@@ -136,6 +136,10 @@ export function floorRuntime(runtime: "node" | "bun"): string {
 		throw new Error(`crustjs engines.${runtime} is not a ">=" range`);
 	}
 	const version = [...range.slice(2).split("."), "0", "0"].slice(0, 3).join(".");
+	return miseRuntime(runtime, version);
+}
+
+export function miseRuntime(runtime: "node" | "bun", version: string): string {
 	const found = spawnSync(
 		"mise",
 		["exec", `${runtime}@${version}`, "--", runtime, "-e", "console.log(process.execPath)"],

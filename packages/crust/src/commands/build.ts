@@ -67,13 +67,25 @@ export const buildCommand = defineCommand(
 					description: "Minify the output",
 					default: true,
 				},
+				aot: {
+					type: "boolean",
+					negatable: true,
+					description:
+						"Compile a host Bun binary to machine code instead of bytecode (experimental, Bun 1.5+)",
+				},
+				trim: {
+					type: "boolean",
+					negatable: true,
+					description:
+						"Remove Bun CLI tools and, with --aot, unused APIs from Bun binaries (experimental, Bun 1.5+)",
+				},
 				bytecode: {
 					type: "boolean",
 					// No default: other builds must distinguish an explicit --bytecode (error)
 					// from the implicit bun-binary default (true, applied by `build`).
 					negatable: true,
 					description:
-						"Precompile bun output to bytecode for faster startup (default for bun binaries; opt-in for bun packages; unsupported for node; --no-bytecode to skip)",
+						"Precompile bun output to bytecode for faster startup (default for non-AOT bun binaries; opt-in for bun packages; unsupported for node; --no-bytecode to skip)",
 				},
 			})
 			.args({
@@ -92,6 +104,8 @@ export const buildCommand = defineCommand(
 					envFiles: flags["env-file"],
 					define: Object.fromEntries(flags.define ?? []),
 					minify: flags.minify,
+					aot: flags.aot,
+					trim: flags.trim,
 					bytecode: flags.bytecode,
 					validate: flags.validate,
 					typecheck: flags.typecheck,

@@ -97,6 +97,43 @@
 							"null"
 						]
 					}
+				},
+				"aot": {
+					"description": "Compile to machine code instead of bytecode. Experimental, Bun 1.5+ host binaries only.",
+					"type": "boolean",
+					"default": false
+				},
+				"trim": {
+					"description": "Remove Bun CLI tools and, with AOT, unused APIs. Experimental, Bun 1.5+ binaries only.",
+					"type": [
+						"boolean",
+						"object"
+					],
+					"default": false,
+					"additionalProperties": false,
+					"properties": {
+						"allow": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"remove": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"locales": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"log": {
+							"type": "boolean"
+						}
+					}
 				}
 			}
 		}
