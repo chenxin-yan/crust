@@ -2,10 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
-import { ensureDist } from "./helpers.ts";
 
 // Only source entries should respond to the snapshot protocol.
 
@@ -52,8 +51,6 @@ const EXTENSION_TEXTS = [
 	"Unknown section target",
 ];
 
-beforeAll(ensureDist);
-
 function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 	const result = spawnSync("bun", [bundlePath], {
 		env: { ...process.env, CRUST_INTERNAL_SNAPSHOT_PATH: snapshotPath },
@@ -64,7 +61,6 @@ function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 }
 
 describe("a bundle that imports only CrustError", () => {
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("drops the values other modules create as they load", () => {
 		bundleBudget({
 			name: "CrustError only",
@@ -78,7 +74,6 @@ describe("a bundle that imports only CrustError", () => {
 });
 
 describe("programmatic consumers without a terminal entry", () => {
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it.each(["run(app, [])", "snapshot(app)"])("drops terminal execution for %s", (call) => {
 		bundleBudget({
 			name: call,

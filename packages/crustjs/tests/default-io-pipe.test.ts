@@ -6,9 +6,9 @@ import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 
 import { which } from "@crustjs/utils/process";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { defined, ensureDist } from "./helpers.ts";
+import { defined } from "./helpers.ts";
 
 // Probing process.stdout first matters: Bun switches fd 1 to non-blocking on access.
 
@@ -21,8 +21,6 @@ const bunPath = which("bun");
 function executable(runtime: string): string {
 	return runtime === "bun" ? defined(bunPath, "bun on PATH") : runtime;
 }
-
-beforeAll(ensureDist);
 
 const importCore = (entry: string) =>
 	`import { Crust, execute } from ${JSON.stringify(join(corePkg, entry))};\n`;

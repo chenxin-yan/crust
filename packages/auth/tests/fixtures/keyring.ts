@@ -17,7 +17,9 @@ if (mode === undefined || appArg === undefined) {
 }
 // A const of its own: the functions below are hoisted above the check that narrows `appArg`.
 const app = appArg;
-if (deadlineMs !== undefined) {keyrings.deadlineMs = Number(deadlineMs);}
+if (deadlineMs !== undefined) {
+	keyrings.deadlineMs = Number(deadlineMs);
+}
 const issuer = "https://as.example";
 const warnings: Array<AuthWarning> = [];
 
@@ -81,14 +83,13 @@ if (mode === "login") {
 		report({ outcome: `${codeOf(error)}:${reasonOf(error)}` });
 	}
 } else if (mode === "delete") {
-	const bun = (
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
-		globalThis as {
-			Bun?: { secrets?: { delete(options: { service: string; name: string }): Promise<boolean> } };
-		}
-	).Bun;
-	if (bun?.secrets) {
-		await bun.secrets.delete({ service: app, name: "credentials-key" });
+	interface BunSecrets {
+		delete(options: { service: string; name: string }): Promise<boolean>;
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node's types declare no `Bun` global; this describes the optional one Bun provides.
+	const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets;
+	if (secrets) {
+		await secrets.delete({ service: app, name: "credentials-key" });
 	} else {
 		const { AsyncEntry } = await import("@napi-rs/keyring");
 		await new AsyncEntry(app, "credentials-key", {

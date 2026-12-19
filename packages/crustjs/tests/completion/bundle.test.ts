@@ -8,7 +8,6 @@ import { bundleBudget } from "../../../crust/tests/perf-budget.ts";
 const importing = (name: string) =>
 	`import { ${name} } from ${JSON.stringify(resolve(import.meta.dirname, "../../dist/completion/index.js"))};\nconsole.log(${name});\n`;
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles one shell's renderer without the other shells' templates", () => {
 	bundleBudget({
 		name: "renderBashCompletion",
@@ -19,7 +18,6 @@ it("bundles one shell's renderer without the other shells' templates", () => {
 	});
 });
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("leaves the build hook out of a Crust-built bundle", () => {
 	bundleBudget({
 		name: "completion",

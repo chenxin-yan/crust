@@ -9,12 +9,13 @@ const auth = createAuth({
 	apiOrigins: ["https://api.example.com"],
 });
 
-await execute(new Crust("acme")
-	.add(
+await execute(
+	new Crust("acme").add(
 		defineCommand("ping", (command) => command.action(({ stdout }) => stdout("pong"))),
 		defineCommand("token", (command) =>
 			command.action(async ({ stdout }) => {
 				await auth.token().catch((error: unknown) => stdout(String(error)));
 			}),
 		),
-	));
+	),
+);

@@ -4,8 +4,6 @@ import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { ensureDist } from "./helpers.ts";
-
 // Contexts carry their own copy of Core’s runtime.
 
 const corePkg = resolve(import.meta.dirname, "..");
@@ -13,7 +11,6 @@ const corePkg = resolve(import.meta.dirname, "..");
 let copyDir: string;
 
 beforeAll(() => {
-	ensureDist();
 	// Under the package, so the copy resolves Core's own dependencies.
 	copyDir = mkdtempSync(join(corePkg, "node_modules", ".second-copy-"));
 	cpSync(join(corePkg, "dist"), join(copyDir, "dist"), { recursive: true });

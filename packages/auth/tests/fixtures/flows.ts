@@ -3,10 +3,11 @@
 // Bun's node:http close and timeout behavior is not assumed to match Node's.
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { connect } from 'node:net';
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { connect } from "node:net";
 
+import { listenLoopback } from "../../src/loopback.ts";
 import {
 	createAuthorizationSession,
 	createTokenClient,
@@ -14,7 +15,6 @@ import {
 	discover,
 	startDeviceFlow,
 } from "../../src/oauth.ts";
-import { listenLoopback } from "../../src/loopback.ts";
 import { codeOf, portOf } from "./shared.ts";
 
 function listen(handler: (request: IncomingMessage, response: ServerResponse) => void) {
@@ -25,7 +25,9 @@ function listen(handler: (request: IncomingMessage, response: ServerResponse) =>
 
 async function readBody(request: IncomingMessage): Promise<URLSearchParams> {
 	let body = "";
-	for await (const chunk of request) {body += chunk;}
+	for await (const chunk of request) {
+		body += chunk;
+	}
 	return new URLSearchParams(body);
 }
 
@@ -67,7 +69,11 @@ const as = await listen((request, response) => {
 				const code = `code-${challenges.size}`;
 				challenges.set(code, url.searchParams.get("code_challenge") ?? "");
 				const target = new URL(url.searchParams.get("redirect_uri") ?? "");
-				target.search = new URLSearchParams({ code, state: url.searchParams.get("state") ?? "", iss: issuer }).toString();
+				target.search = new URLSearchParams({
+					code,
+					state: url.searchParams.get("state") ?? "",
+					iss: issuer,
+				}).toString();
 				response.writeHead(302, { location: target.href }).end();
 				return;
 			}
@@ -80,9 +86,15 @@ const as = await listen((request, response) => {
 						? sendJson(response, 200, { access_token: "DEVICE_AT", token_type: "Bearer" })
 						: sendJson(response, 400, { error: step });
 				}
-				const challenge = createHash("sha256").update(body.get("code_verifier") ?? "").digest("base64url");
+				const challenge = createHash("sha256")
+					.update(body.get("code_verifier") ?? "")
+					.digest("base64url");
 				return challenge === challenges.get(body.get("code") ?? "")
-					? sendJson(response, 200, { access_token: "BROWSER_AT", token_type: "Bearer", expires_in: 60 })
+					? sendJson(response, 200, {
+							access_token: "BROWSER_AT",
+							token_type: "Bearer",
+							expires_in: 60,
+						})
 					: sendJson(response, 400, { error: "invalid_grant" });
 			}
 			case "/redirect-token":
@@ -106,8 +118,18 @@ issuer = `http://127.0.0.1:${portOf(as)}`;
 const config = defineServers({
 	servers: [
 		{ issuer, clientId: "cli", allowInsecureLoopback: true },
-		{ issuer: `${issuer}/redirecting`, clientId: "cli", allowInsecureLoopback: true, redirectPath: "/r/callback" },
-		{ issuer: `${issuer}/moved`, clientId: "cli", allowInsecureLoopback: true, redirectPath: "/m/callback" },
+		{
+			issuer: `${issuer}/redirecting`,
+			clientId: "cli",
+			allowInsecureLoopback: true,
+			redirectPath: "/r/callback",
+		},
+		{
+			issuer: `${issuer}/moved`,
+			clientId: "cli",
+			allowInsecureLoopback: true,
+			redirectPath: "/m/callback",
+		},
 	],
 });
 /** One section per flow, each printed as it is. */
@@ -164,7 +186,9 @@ const failure = (error: unknown) => ({
 	socket.on("error", () => {});
 	await once(socket, "connect");
 	socket.write(`GET /callback HTTP/1.1\r\nHost: ${new URL(aborted.redirectUri).host}\r\n`);
-	const socketClosed = new Promise((resolve) => { socket.once("close", () => resolve(true)); });
+	const socketClosed = new Promise((resolve) => {
+		socket.once("close", () => resolve(true));
+	});
 	const controller = new AbortController();
 	const pending = aborted.wait(async () => "x", { signal: controller.signal }).catch(failure);
 	controller.abort();
@@ -173,7 +197,12 @@ const failure = (error: unknown) => ({
 		timeoutClosed: await refused(Number(new URL(timed.redirectUri).port)),
 		abort: await pending,
 		abortClosed: await refused(Number(new URL(aborted.redirectUri).port)),
-		keepAliveDestroyed: await Promise.race([socketClosed, new Promise((resolve) => { setTimeout(() => resolve(false), 2000); })]),
+		keepAliveDestroyed: await Promise.race([
+			socketClosed,
+			new Promise((resolve) => {
+				setTimeout(() => resolve(false), 2000);
+			}),
+		]),
 	};
 }
 
@@ -185,8 +214,12 @@ const failure = (error: unknown) => ({
 	await once(socket, "connect");
 	const started = Date.now();
 	const closed = await Promise.race([
-		new Promise((resolve) => { socket.once("close", () => resolve(true)); }),
-		new Promise((resolve) => { setTimeout(() => resolve(false), 5000); }),
+		new Promise((resolve) => {
+			socket.once("close", () => resolve(true));
+		}),
+		new Promise((resolve) => {
+			setTimeout(() => resolve(false), 5000);
+		}),
 	]);
 	listener.close();
 	report.idle = { closed, ms: Date.now() - started };
@@ -208,8 +241,14 @@ const failure = (error: unknown) => ({
 	const realSetTimeout = globalThis.setTimeout;
 	const pollWaits: Array<number> = [];
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The stand-in takes the one call shape the device flow makes; `typeof setTimeout` also declares overloads and `__promisify__`.
-	globalThis.setTimeout = ((handler: (...handlerArgs: Array<unknown>) => void, ms?: number, ...args: Array<unknown>) => {
-		if (ms !== 5000 && ms !== 10_000) {return realSetTimeout(handler, ms, ...args);}
+	globalThis.setTimeout = ((
+		handler: (...handlerArgs: Array<unknown>) => void,
+		ms?: number,
+		...args: Array<unknown>
+	) => {
+		if (ms !== 5000 && ms !== 10_000) {
+			return realSetTimeout(handler, ms, ...args);
+		}
 		pollWaits.push(ms);
 		return realSetTimeout(handler, ms / 1000, ...args);
 	}) as typeof setTimeout;

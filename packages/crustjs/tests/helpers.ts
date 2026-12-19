@@ -1,7 +1,3 @@
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
-
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 
@@ -113,31 +109,6 @@ export function makeNode<
 	}
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fixture copies config.args and config.flags into the returned node above, which its type does not record
 	return node as CommandNode & { args: A; effectiveFlags: F };
-}
-
-/**
- * Build the utils and core dist that smoke tests consume, when missing. Never
- * rebuild an existing dist: sibling packages' tests import it in parallel, and a
- * rebuild races them. In `pnpm run test`, core's test:task depends on its
- * build:task; this fallback only serves a direct `vp test` on a fresh checkout.
- */
-export function ensureDist(): void {
-	const corePkg = resolve(import.meta.dirname, "..");
-	// Core dist imports utils dist, so both must exist.
-	for (const [pkg, marker] of [
-		[resolve(corePkg, "../utils"), "dist/artifacts.js"],
-		[corePkg, "dist/index.d.ts"],
-	] as const) {
-		if (existsSync(join(pkg, marker))) {
-			continue;
-		}
-		const build = spawnSync("bun", ["run", "build"], { cwd: pkg, timeout: 120_000 });
-		if (build.status !== 0) {
-			throw new Error(
-				`${pkg} build failed:\n${build.stdout.toString()}\n${build.stderr.toString()}`,
-			);
-		}
-	}
 }
 
 /** An `execute()` output sink collecting each write without one final newline, as the line `stdout(text)` wrote. */

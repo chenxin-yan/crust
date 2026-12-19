@@ -1,4 +1,4 @@
-// Compile-time contracts, enforced by check:types (not vp test).
+// Compile-time contracts, enforced by tsc (not vp test).
 
 import { bearerAuth } from "crustjs/openapi";
 import type { ApiAuth } from "crustjs/openapi";

@@ -3,8 +3,8 @@
 // while the test runner lives on Node.
 import { PassThrough, Writable } from "node:stream";
 
-import { KeyEvent } from '@opentui/core';
-import type { CliRenderer, CliRendererConfig, ParsedKey } from '@opentui/core';
+import { KeyEvent } from "@opentui/core";
+import type { CliRenderer, CliRendererConfig, ParsedKey } from "@opentui/core";
 
 import { runTui } from "../../src/index.ts";
 import { asReadStream, asWriteStream } from "../helpers.ts";
@@ -39,10 +39,7 @@ function createTtyConfig(
 	write: Writable["_write"] = (_chunk, _encoding, callback) => callback(),
 ) {
 	const stdin = new TtyInput();
-	const stdout = Object.assign(
-		new Writable({ write }),
-		{ isTTY: true, columns: 80, rows: 24 },
-	);
+	const stdout = Object.assign(new Writable({ write }), { isTTY: true, columns: 80, rows: 24 });
 
 	return {
 		stdin,

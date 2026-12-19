@@ -6,7 +6,6 @@ import { bundleBudget } from "./perf-budget.ts";
 
 // The shipped artifact: a scaffolder that reads the target names and the tsdown pins, and checks
 // a package name, must not carry the build pipeline of the root entry.
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles @crustjs/cli/metadata without the build pipeline", () => {
 	bundleBudget({
 		name: "@crustjs/cli/metadata",

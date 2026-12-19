@@ -6,7 +6,7 @@
 // leaks in. The child records every environment variable `skills` reads; each one is then set to
 // a sentinel directory in another child, and an agent whose global directory moves under it gets
 // that variable as its override. Any other effect fails the generation.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
@@ -144,21 +144,6 @@ function posixRelative(dir: string, root: string): string | undefined {
 		.join("/");
 }
 
-/** `id` as an object key: bare when it is an identifier, quoted otherwise. */
-function key(id: string): string {
-	return /^[A-Za-z_$][\w$]*$/.test(id) ? id : JSON.stringify(id);
-}
-
-// The formatter's layout (100 columns, a tab counting 2): a longer row gets one value per line.
-function formatRow(id: string, row: ReadonlyArray<string | null>): string {
-	const values = row.map((value) => JSON.stringify(value));
-	const line = `\t${key(id)}: [${values.join(", ")}],`;
-	if (line.length + 1 <= 100) {
-		return line;
-	}
-	return `\t${key(id)}: [\n${values.map((value) => `\t\t${value},\n`).join("")}\t],`;
-}
-
 async function generate(): Promise<{ version: string; source: string }> {
 	const baseline = await runSnapshot();
 	const variables = baseline.reads.filter((name) => name !== "HOME" && name !== "USERPROFILE");
@@ -253,11 +238,14 @@ ${entries.map(({ id }) => `\t${JSON.stringify(id)},`).join("\n")}
  * Agent id: [label, project skills dir, global skills dir under the home directory or \`null\`],
  * then, when an environment variable relocates the global skills dir, [variable, path under it].
  */
-export const AGENTS = {
-${entries.map(({ id, row }) => formatRow(id, row)).join("\n")}
-} as const;
+export const AGENTS = ${JSON.stringify(Object.fromEntries(entries.map(({ id, row }) => [id, row])))} as const;
 `;
-	return { version: baseline.version, source };
+	const formatted = execFileSync(
+		process.execPath,
+		[fileURLToPath(import.meta.resolve("vite-plus/bin")), "fmt", "--stdin-filepath", OUTPUT],
+		{ cwd: import.meta.dirname, input: source, encoding: "utf8", timeout: 30_000 },
+	);
+	return { version: baseline.version, source: formatted };
 }
 
 if (process.argv[2] === SNAPSHOT_FLAG) {

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "benchmarks/**"
+      - ".github/actions/setup/**"
       - ".github/workflows/benchmark-fixtures.yml"
 
 concurrency:
@@ -14,7 +15,7 @@ permissions: {}
 
 jobs:
   fixtures:
-    # Bot-created release PRs cannot use GITHUB_TOKEN to start this workflow.
+    # The release PR versions packages and translations, not benchmark fixtures.
     if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -27,15 +28,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup runtimes
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-        with:
-          install_args: bun node pnpm
+      - uses: $/.github/actions/setup
 
       - name: Build Crust
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build:pkgs
+        run: pnpm run build:pkgs
 
       # Every fixture must build, type-check and print the same output. One short timed round
       # exercises the startup section; its numbers are not the published ones.
