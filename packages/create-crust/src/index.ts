@@ -41,6 +41,7 @@ function projectFiles(
 	name: string,
 	runtime: Runtime,
 	artifact: Artifact,
+	aot: boolean,
 	packageManager: PackageManager,
 ) {
 	const crust: JsonObject = { runtime, artifact };
@@ -48,6 +49,14 @@ function projectFiles(
 		// A binary release ships exactly crust.targets; users trim the list to their platforms.
 		crust.targets = [...{ bun: BUN_TARGET_NAMES, node: NODE_TARGET_NAMES }[runtime]];
 	}
+	if (aot) {
+		crust.aot = true;
+	}
+	const hostBuild = "crust build --target host";
+	const builds =
+		artifact === "binary"
+			? { build: hostBuild, "build:release": aot ? hostBuild : "crust build" }
+			: { build: "crust build" };
 	const manifest: JsonObject = {
 		$schema: "./node_modules/@crustjs/cli/schema/package.json",
 		name,
@@ -60,8 +69,8 @@ function projectFiles(
 		bin: { [name]: "src/cli.ts" },
 		scripts: {
 			dev: { bun: "bun run src/cli.ts", node: "node src/cli.ts" }[runtime],
-			build: "crust build",
-			release: "crust build && crust publish",
+			...builds,
+			release: "crust publish",
 			// A binary's launcher is a Node script that runs the binary built for this machine.
 			start: `${artifact === "binary" ? "node" : runtime} .crust/root/bin/${name}.js`,
 			// Early Node 24 releases' default pattern skips .ts files.
@@ -106,11 +115,25 @@ function projectFiles(
 		},
 		include: ["src"],
 	};
+	const run = `${packageManager} run`;
+	const bunBinary = runtime === "bun" && artifact === "binary";
+	let stage = `Run \`${run} build\` to stage the runtime package.`;
+	if (artifact === "binary") {
+		stage = aot
+			? `For AOT (experimental), run \`${run} build:release\` on each target host. Transfer the stages to one runner and run \`npx crust combine stages/*\` before publishing.`
+			: `Run \`${run} build:release\` to stage every target in \`crust.targets\`.`;
+	}
+	if (bunBinary) {
+		stage +=
+			"\n\nFor AOT releases, see `.github/workflows/release-aot.yml.example`. Match `crust.targets` to its matrix, commit `bun.lock`, then remove the `.example` suffix. Preview without publishing first. Before publishing, restrict the `npm` environment to release refs and require it in each npm trusted publisher. [Release setup](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).";
+	}
 	const readme = new Map([
 		["name", name],
 		["runtime", runtime],
 		["artifact", artifact],
-		["run", `${packageManager} run`],
+		["run", run],
+		["stage", stage],
+		["bunVersion", aot ? "1.5+" : "1.4+"],
 		["install", `${packageManager} install`],
 	]);
 	const files = {
@@ -131,9 +154,7 @@ function projectFiles(
 			`#!/usr/bin/env ${runtime}`,
 		),
 	};
-	if (runtime === "bun" && artifact === "binary") {
-		files["README.md"] +=
-			"\nFor host-only AOT releases, see `.github/workflows/release-aot.yml.example`. Match `crust.targets` to its matrix, commit `bun.lock`, then remove the `.example` suffix. Preview without publishing first. Before publishing, restrict the `npm` environment to release refs and require it in each npm trusted publisher. [Release setup](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).\n";
+	if (bunBinary) {
 		// Opt in by renaming: scaffolding must not install a live publishing workflow.
 		return {
 			...files,
@@ -184,6 +205,12 @@ export const app = new Crust("create-crust", {
 			type: "string",
 			choices: ["package", "binary"],
 			description: "Build output: runtime package or standalone binary",
+		},
+		aot: {
+			type: "boolean",
+			negatable: true,
+			description:
+				"Use experimental AOT for Bun standalone binaries (Bun 1.5+; --no-aot for bytecode)",
 		},
 		install: {
 			type: "boolean",
@@ -263,7 +290,7 @@ export const app = new Crust("create-crust", {
 			message: "Runtime",
 			choices: [
 				{
-					label: "Bun (recommended)",
+					label: "Bun",
 					value: "bun",
 					hint: "Bun APIs and TypeScript execution",
 				},
@@ -294,6 +321,20 @@ export const app = new Crust("create-crust", {
 			default: defaultArtifact,
 			initial: flags.artifact ?? (canPrompt() ? undefined : defaultArtifact),
 		});
+		let aot = false;
+		if (runtime === "bun" && artifact === "binary") {
+			aot = await select<boolean>({
+				message: "Compilation mode",
+				choices: [
+					{ label: "Bytecode", value: false, hint: "Supports cross-compilation" },
+					{ label: "AOT (experimental)", value: true, hint: "Bun 1.5+; build on each target host" },
+				],
+				default: false,
+				initial: flags.aot ?? (canPrompt() ? undefined : false),
+			});
+		} else if (flags.aot) {
+			throw new Error("--aot requires --runtime bun and --artifact binary.");
+		}
 		const installDeps = await confirm({
 			message: "Install dependencies?",
 			default: true,
@@ -330,7 +371,7 @@ export const app = new Crust("create-crust", {
 				scaffold({
 					copy: artifactPath("templates/base"),
 					dest: resolvedDir,
-					write: projectFiles(name, runtime, artifact, packageManager),
+					write: projectFiles(name, runtime, artifact, aot, packageManager),
 					conflict: overwrite ? "overwrite" : "abort",
 				}),
 		});

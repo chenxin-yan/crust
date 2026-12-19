@@ -286,7 +286,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			const pkg = readJsonObject(join(project, "package.json"));
 			expect(jsonObject(pkg, "crust").runtime).toBe("bun");
 			expect(pkg.bin).toEqual({ "installed-cli": "src/cli.ts" });
-			expect(jsonObject(pkg, "scripts").build).toBe("crust build");
+			expect(jsonObject(pkg, "scripts").build).toBe("crust build --target host");
 			const dependencies = jsonObject(pkg, "dependencies");
 			const devDependencies = jsonObject(pkg, "devDependencies");
 			expect(dependencies).toEqual({ crustjs: `^${versions.crustjs}` });

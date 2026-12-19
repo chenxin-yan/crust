@@ -18,7 +18,7 @@ npx create-crust@latest my-cli
 cd my-cli
 ```
 
-The initializer asks for a runtime (Bun or Node.js), a build output, and whether to install dependencies and initialize Git. Pass [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip the prompts.
+The initializer asks for a runtime (Bun or Node.js), a build output, and whether to install dependencies and initialize Git. For Bun binaries it also asks for **Compilation mode**: **Bytecode** (the default) or **AOT (experimental)**. AOT requires Bun 1.5+ and a matching build host for each release target. Pass [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip the prompts.
 
 <Files>
   <Folder name="my-cli" defaultOpen>
@@ -105,9 +105,10 @@ npm run build
 npm run start Ada
 ```
 
-- `build` runs `crust build`, which stages your selected artifact and npm packaging metadata in `.crust/`. A binary is built for every platform in `crust.targets`, which lists every target of the runtime until you trim it.
+- `build` stages a runtime package or builds a binary for this machine only (`crust build --target host`).
 - `start` runs the built CLI from `.crust/root/bin/`.
-- `release` runs `crust build && crust publish` to build and publish the staged packages to npm. Bun binary projects also include an optional [multi-runner AOT workflow](/docs/guide/build-and-distribution#combine-binary-builds).
+- `build:release` (binaries only) stages all platforms listed in `crust.targets` for bytecode and Node.js builds. For AOT, run it on each matching host and [combine the stages](/docs/guide/build-and-distribution#combine-binary-builds). Bun binary projects include an inactive GitHub Actions example.
+- `release` runs `crust publish` without rebuilding. Only publish a complete stage from the current revision.
 
 npm is optional: standalone binaries embed their runtime and can also ship as [release downloads or through Homebrew and other installers](/docs/guide/build-and-distribution#custom-distribution), without the Node-based npm launcher. Runtime packages still require their selected runtime. See [Build and distribution](/docs/guide/build-and-distribution) for targets and output layouts.
 

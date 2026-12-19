@@ -35,9 +35,10 @@ Merge these fields into your `package.json`, keeping your dependencies:
     "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64", "bun-windows-x64"]
   },
   "scripts": {
-    "build": "crust build",
+    "build": "crust build --target host",
+    "build:release": "crust build",
     "start": "node .crust/root/bin/my-cli.js",
-    "release": "crust build && crust publish"
+    "release": "crust publish"
   }
 }
 ```
@@ -78,14 +79,18 @@ See [Build output](/docs/modules/crust#build-output) and [`crust build` options]
 
 ### Choose release targets
 
-List the platforms a binary release ships in [`crust.targets`](/docs/modules/crust#supported-targets); without it, `crust build` stages only this machine's target, and `crust publish` refuses to publish binaries.
+List the platforms a binary release ships in [`crust.targets`](/docs/modules/crust#supported-targets). Without a list, `crust build` stages only this machine’s target and `crust publish` refuses to publish binaries. `create-crust` lists every supported target for the selected runtime; remove platforms you don’t ship.
 
 ```sh
-# Override targets for one build (Bun example)
-npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
-# Only this machine, even if crust.targets lists multiple platforms
-npx crust build --target host
+# Local binary: only this machine, even if crust.targets lists multiple platforms
+npm run build
+# Release: all listed targets (Bun bytecode or Node.js)
+npm run build:release
+# Custom subset: call Crust directly instead of appending targets to --target host
+npx crust build --target bun-linux-x64 --target bun-darwin-arm64
 ```
+
+For Bun binaries, `create-crust` offers **Bytecode** or **AOT (experimental)**. Use `--aot` or `--no-aot` to skip that prompt. With AOT, both generated build scripts use `--target host`; [combine the stages](#combine-binary-builds) before publishing a multi-platform release. Runtime packages need only `npm run build` and have no `build:release` script.
 
 See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node.js, and Alpine musl target names.
 
@@ -244,6 +249,8 @@ Only the publish job uses the protected environment and gets `id-token: write`. 
 
 Use a package name you own and a new version. For a scoped public package, add `"publishConfig": { "access": "public" }` to `package.json` before building.
 
+The generated `release` script publishes **without rebuilding**. First stage the current revision with `npm run build` for a runtime package, `npm run build:release` for a cross-compiled release, or `crust combine` for separate runners. Stop if staging fails: the previous stage can still be present.
+
 ```sh
 npm run release -- --dry-run
 # Publish order: ... -> root
@@ -280,7 +287,7 @@ For standalone binaries, ship the contents of `.crust/<platform>/bin/`: each com
 Build and archive a platform's `bin/` directory (Linux x64 Bun example):
 
 ```sh
-npm run build -- --artifact binary --target bun-linux-x64
+npx crust build --artifact binary --target bun-linux-x64
 tar -czf my-cli-linux-x64.tar.gz -C .crust/linux-x64/bin .
 sha256sum my-cli-linux-x64.tar.gz
 ```
