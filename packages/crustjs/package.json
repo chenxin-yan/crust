@@ -85,8 +85,6 @@
 		"dev": "vp pack --watch",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task",
-		"prepack": "cp ../../LICENSE LICENSE",
-		"postpack": "rm -f LICENSE",
 		"generate:agents": "node scripts/generate-agents.ts"
 	},
 	"dependencies": {

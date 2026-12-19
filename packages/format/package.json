@@ -44,9 +44,7 @@
 		"dev": "vp pack --watch",
 		"generate:width": "node scripts/generate-width.ts",
 		"check:types": "vp run check:types:task",
-		"test": "vp run test:task",
-		"prepack": "cp ../../LICENSE LICENSE",
-		"postpack": "rm -f LICENSE"
+		"test": "vp run test:task"
 	},
 	"devDependencies": {
 		"vite-plus": "catalog:"

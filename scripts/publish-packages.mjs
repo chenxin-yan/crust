@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // @ts-check
 
-import { glob, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const ROOT_DIR = resolve(import.meta.dir, "..");
@@ -65,94 +65,61 @@ function isWorkspacePackageJson(value) {
 }
 
 async function loadWorkspacePackages() {
-	const workspace = Bun.YAML.parse(await readFile(join(ROOT_DIR, "pnpm-workspace.yaml"), "utf8"));
-	const patterns =
-		typeof workspace === "object" && workspace !== null && "packages" in workspace
-			? workspace.packages
-			: undefined;
-	if (
-		!Array.isArray(patterns) ||
-		patterns.length === 0 ||
-		!patterns.every((pattern) => typeof pattern === "string" && pattern !== "")
-	) {
-		throw new Error("pnpm-workspace.yaml must list workspace package patterns.");
+	const { stdout } = await runCommand([
+		"pnpm",
+		"-r",
+		"list",
+		"--depth",
+		"-1",
+		"--no-sort",
+		"--json",
+	]);
+	/** @type {unknown} */
+	const projects = JSON.parse(stdout);
+	if (!Array.isArray(projects)) {
+		throw new Error("Expected a pnpm workspace list.");
 	}
 	/** @type {WorkspacePackage[]} */
 	const packages = [];
-	for await (const file of glob(
-		patterns.map((pattern) => `${pattern}/package.json`),
-		{ cwd: ROOT_DIR },
-	)) {
-		const packageJson = await readJson(join(ROOT_DIR, file));
-		// Only `true` skips a package; a `private` that is not a boolean fails the check below.
-		if (
-			typeof packageJson === "object" &&
-			packageJson !== null &&
-			"private" in packageJson &&
-			packageJson.private === true
-		) {
+	for (const project of projects) {
+		if (typeof project?.path !== "string") {
+			throw new Error("Missing workspace path.");
+		}
+		/** @type {string} */
+		const dir = project.path;
+		const file = join(dir, "package.json");
+		// pnpm coerces `private` to a boolean. Only a literal true may exclude a package.
+		const pkg = await readJson(file);
+		if (typeof pkg === "object" && pkg !== null && "private" in pkg && pkg.private === true) {
 			continue;
 		}
-		if (!isWorkspacePackageJson(packageJson)) {
+		if (!isWorkspacePackageJson(pkg)) {
 			throw new Error(
 				`${file} must have string name and version fields, a boolean private field if any, and string maps for scripts and dependencies.`,
 			);
 		}
-		packages.push({ ...packageJson, dir: join(ROOT_DIR, dirname(file)) });
+		packages.push({ ...pkg, dir });
 	}
-	return packages;
-}
 
-/**
- * @param {WorkspacePackage[]} packages
- * @returns {WorkspacePackage[]}
- */
-function sortPackagesForPublish(packages) {
-	/** @type {Map<string, Set<string>>} */
-	const dependents = new Map();
-	/** @type {Map<string, number>} */
-	const indegree = new Map();
-	for (const pkg of packages) {
-		dependents.set(pkg.name, new Set());
-		indegree.set(pkg.name, 0);
+	// pnpm's workspace order includes devDependencies and can miss semver peers.
+	// Publish only after the dependencies consumers install, including peers.
+	const pending = new Map(packages.map((pkg) => [pkg.name, pkg]));
+	if (pending.size !== packages.length) {
+		throw new Error("Duplicate public workspace package.");
 	}
-	for (const pkg of packages) {
-		const dependencies = {
-			...pkg.dependencies,
-			...pkg.optionalDependencies,
-			...pkg.peerDependencies,
-		};
-		for (const dependency of Object.keys(dependencies)) {
-			const dependencyDependents = dependents.get(dependency);
-			if (dependencyDependents) {
-				dependencyDependents.add(pkg.name);
-				indegree.set(pkg.name, (indegree.get(pkg.name) ?? 0) + 1);
-			}
+	const ordered = [];
+	while (pending.size > 0) {
+		const next = pending.values().find((pkg) => {
+			const deps = { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies };
+			return !Object.keys(deps).some((name) => pending.has(name));
+		});
+		if (!next) {
+			throw new Error(`Publish dependency cycle: cannot order ${[...pending.keys()].join(", ")}.`);
 		}
+		pending.delete(next.name);
+		ordered.push(next);
 	}
-	const queue = packages
-		.filter((pkg) => indegree.get(pkg.name) === 0)
-		.map((pkg) => pkg.name)
-		.toSorted();
-	const orderedNames = [];
-	for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
-		orderedNames.push(current);
-		for (const dependent of dependents.get(current) ?? []) {
-			const remaining = (indegree.get(dependent) ?? 0) - 1;
-			indegree.set(dependent, remaining);
-			if (remaining === 0) {
-				queue.push(dependent);
-				queue.sort();
-			}
-		}
-	}
-	if (orderedNames.length !== packages.length) {
-		throw new Error(
-			"Unable to determine publish order due to a dependency cycle or duplicate package name.",
-		);
-	}
-	const packagesByName = new Map(packages.map((pkg) => [pkg.name, pkg]));
-	return orderedNames.flatMap((name) => packagesByName.get(name) ?? []);
+	return ordered;
 }
 
 /**
@@ -184,7 +151,7 @@ async function packPackages(directory) {
 		await import("../packages/crust/src/publish.ts");
 	/** @type {PackageEntry[]} */
 	const inventory = [];
-	for (const pkg of sortPackagesForPublish(await loadWorkspacePackages())) {
+	for (const pkg of await loadWorkspacePackages()) {
 		/** @type {Array<{ path: string; packageJson: { name: string; version: string } }>} */
 		let entries = [{ path: pkg.dir, packageJson: pkg }];
 		if (pkg.scripts?.release) {
@@ -197,7 +164,7 @@ async function packPackages(directory) {
 			const { name, version } = entry.packageJson;
 			const file = `${inventory.length}.tgz`;
 			console.log(`Packing ${name}@${version}`);
-			// pnpm rewrites workspace/catalog ranges; prepack hooks include LICENSE files.
+			// pnpm rewrites workspace/catalog ranges and includes the workspace LICENSE.
 			await runCommand(["pnpm", "pack", "--out", join(directory, file)], entry.path);
 			inventory.push({ name, version, file });
 		}
