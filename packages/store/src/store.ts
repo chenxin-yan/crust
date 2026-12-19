@@ -349,7 +349,8 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 	async function runFieldValidators(
 		mutableState: StoreFileObject,
 		operation: StoreValidationErrorDetails["operation"],
-	): Promise<{ readonly config: Config }> {
+		arrange?: (normalized: StoreFileObject) => StoreFileObject,
+	): Promise<{ readonly config: Config; readonly output: StoreFileObject }> {
 		const issues: Array<StoreValidatorIssue> = [];
 
 		for (const [key, def] of Object.entries(fields)) {
@@ -441,15 +442,17 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 			}
 		}
 
+		const output = arrange === undefined ? mutableState : arrange(mutableState);
 		if (operation !== "read") {
-			issues.push(...jsonInstabilityIssues(mutableState));
+			// JSON must also preserve unknown keys restored from disk. Custom formats own those values.
+			issues.push(...jsonInstabilityIssues(format === undefined ? output : mutableState));
 		}
 
 		if (issues.length > 0) {
 			throw validationError(filePath, operation, issues);
 		}
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The declared fields were normalized and checked using their definitions; optional fields may be absent, and schema fields use the schema's successful output. TypeScript cannot infer that mapped config from the runtime loop.
-		return { config: mutableState as Config };
+		return { config: mutableState as Config, output };
 	}
 
 	function readPersisted(): Promise<StoreFileObject | undefined> {
@@ -496,8 +499,7 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 				? Object.fromEntries(Object.entries(config).filter(([key]) => Object.hasOwn(fields, key)))
 				: config,
 		);
-		const { config: validated } = await runFieldValidators(normalized, operation);
-		const output = arrange === undefined ? normalized : arrange(normalized);
+		const { config: validated, output } = await runFieldValidators(normalized, operation, arrange);
 		// An unset field is not in the file: a format need not skip `undefined` as JSON does.
 		const document = Object.fromEntries(
 			Object.entries(output).filter(([, value]) => value !== undefined),
