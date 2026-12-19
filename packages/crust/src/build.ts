@@ -550,12 +550,12 @@ export type BuildOptions = {
 	 */
 	artifact?: ArtifactKind | undefined;
 	/**
-	 * Canonical compiler targets. Overrides package.json `crust.targets`; omit
-	 * both to stage this machine's target only.
+	 * Canonical compiler targets or `["host"]` for just this machine. Overrides
+	 * package.json `crust.targets`; omit both to build for the host.
 	 * Rejected for runtime packages. Known names are completion hints only; any
 	 * string is checked at build time.
 	 */
-	targets?: ReadonlyArray<BunTarget | NodeTarget | (string & {})> | undefined;
+	targets?: ReadonlyArray<"host" | BunTarget | NodeTarget | (string & {})> | undefined;
 	/**
 	 * Env files, resolved against `cwd`, that the entry runs with while its Command Snapshot
 	 * is prepared and whose `PUBLIC_*` values are inlined into the output. `PUBLIC_*`
@@ -684,7 +684,14 @@ export function planRelease(options: Pick<PlanOptions, "artifact" | "targets">, 
 	const external = config.external ?? [];
 	validateExternal(external, userPackageJson, config.artifact);
 
-	const targetInputs = options.targets?.length ? options.targets : config.targets;
+	let targetInputs = options.targets?.length ? options.targets : config.targets;
+	// Only a build can select the current machine; a release must name fixed platforms.
+	if (options.targets?.includes("host")) {
+		if (options.targets.length !== 1) {
+			throw new Error("Use --target host alone or list explicit compiler targets.");
+		}
+		targetInputs = undefined;
+	}
 	let layout: ReleaseLayout;
 	if (artifact === "package") {
 		layout = { runtime, artifact };
@@ -739,7 +746,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		(release.targets.length !== 1 || release.targets[0] !== hostTarget(BUN_TARGETS))
 	) {
 		throw new Error(
-			"--aot only supports the host target. Build each target on its own runner or use --no-aot.",
+			"--aot only supports the host target. Use --target host on each runner or use --no-aot.",
 		);
 	}
 

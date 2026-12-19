@@ -250,6 +250,35 @@ describe("planBuild", () => {
 		},
 	);
 
+	it.skipIf(host === null || hostTarget(NODE_TARGETS) === null)(
+		"resolves the host override per runtime without changing the release targets",
+		() => {
+			writePackageJson({
+				crust: { runtime: "bun", artifact: "binary", aot: true, targets: [...BUN_TARGETS.targets] },
+			});
+			expect(planBuild({ targets: ["host"] }, tmpDir)).toMatchObject({ targets: [host] });
+			expect(() => planBuild({}, tmpDir)).toThrow(/--aot only supports the host/);
+			writePackageJson({
+				crust: { runtime: "node", artifact: "binary", targets: [...NODE_TARGETS.targets] },
+			});
+			expect(planBuild({ targets: ["host"] }, tmpDir)).toMatchObject({
+				targets: [hostTarget(NODE_TARGETS)],
+			});
+			expect(planBuild({}, tmpDir)).toMatchObject({ targets: [...NODE_TARGETS.targets] });
+		},
+	);
+
+	it("reserves host for a single build override, never a release target", () => {
+		writePackageJson({ crust: { artifact: "binary", targets: ["host"] } });
+		expect(() => planBuild({}, tmpDir)).toThrow('Unknown target "host"');
+		expect(() => planBuild({ targets: ["host", "bun-linux-x64"] }, tmpDir)).toThrow(
+			/--target host.*alone/,
+		);
+		expect(() => planBuild({ ...runtimePackage, targets: ["host"] }, tmpDir)).toThrow(
+			/--target cannot be used/,
+		);
+	});
+
 	it("stages package.json crust.targets unless --target is passed", () => {
 		writePackageJson({ crust: { targets: ["bun-linux-x64", "bun-darwin-arm64"] } });
 		expect(planBuild(binary, tmpDir)).toMatchObject({

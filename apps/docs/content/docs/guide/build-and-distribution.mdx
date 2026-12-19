@@ -83,8 +83,8 @@ List the platforms a binary release ships in [`crust.targets`](/docs/modules/cru
 ```sh
 # Override targets for one build (Bun example)
 npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
-# Only this machine, for a quick local build on Linux x64
-npm run build -- --target bun-linux-x64
+# Only this machine, even if crust.targets lists multiple platforms
+npx crust build --target host
 ```
 
 See [Supported targets](/docs/modules/crust#supported-targets) for all Bun, Node.js, and Alpine musl target names.
@@ -114,7 +114,7 @@ Crust trims standalone Bun binaries by default when the selected compiler is Bun
 
 Use `crust build --no-trim` for one build or set `"trim": false` in the `crust` section of `package.json` to opt out for the project. If your binary needs to act as the Bun CLI with `BUN_BE_BUN=1`, keep AOT off too: `--no-aot --no-trim`. AOT can omit the CLI even without trimming.
 
-For a host build, try `--aot` instead of bytecode. Bun compiles to machine code and runs its own checks even with `--no-typecheck`. If you list several release targets, pass just the current machine's canonical `--target`. AOT cannot cross-compile.
+For a host build, try `--aot` instead of bytecode. Bun compiles to machine code and runs its own checks even with `--no-typecheck`. If you list several release targets, use `crust build --aot --target host`. AOT cannot cross-compile.
 
 Bun labels both features experimental. AOT is opt-in. When enabled, trimming also removes unused APIs. Structured `crust.trim` settings can force removal of APIs even without AOT. Exercise the built executable, especially paths that load code dynamically, and compare size and startup with an untrimmed build. See [compiler options](/docs/modules/crust#crust-build-options) and [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility).
 

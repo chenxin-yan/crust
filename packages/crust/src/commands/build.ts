@@ -24,7 +24,7 @@ export const buildCommand = defineCommand(
 					type: "string",
 					multiple: true,
 					description:
-						"Canonical compiler target(s) for binaries; repeatable. Omit to stage package.json crust.targets, or this machine's target",
+						"Binary targets (repeatable), or --target host alone for this machine. Overrides package.json crust.targets",
 					short: "t",
 				},
 				"env-file": {
