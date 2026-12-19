@@ -1,29 +1,27 @@
 //#region quick
-import { run, Crust } from "crustjs";
+import { Crust, execute } from "crustjs";
 
 const app = new Crust("hello")
 	.flags({ verbose: { type: "boolean", short: "v" } })
 	.action(({ flags, stdout }) => stdout(flags.verbose ? "hello!" : "hello"))
 	.command("wave", (command) => command.action(({ stdout }) => stdout("o/")));
 
-const outcome = await run(app, [], { flags: { verbose: true } });
-console.log(outcome.stdout); // => hello!
+await execute(app);
 //#endregion
 
 //#region context
-import { Crust as ContextApp, defineContext, defineFlag } from "crustjs";
+import { Crust as ContextApp, defineContext, run } from "crustjs";
 
-const apiKey = defineFlag({ type: "string", required: true });
 const api = defineContext("api")
-	.flags({ "api-key": apiKey })
-	.setup(({ flags }) => ({
-		apiKey: flags["api-key"],
-	}));
+	.flags({ region: { type: "string", default: "us" } })
+	.setup(({ flags }) => ({ region: flags.region }));
 
 const contextApp = new ContextApp("my-cli")
 	.provide(api())
-	.action(async ({ ctx, stdout }) => stdout((await ctx.api).apiKey));
+	.action(async ({ ctx }) => (await ctx.api).region);
 
-const contextOutcome = await run(contextApp, [], { flags: { "api-key": "secret" } });
-console.log(contextOutcome.stdout); // => secret
+const outcome = await run(contextApp, [], { flags: { region: "eu" } });
+if (outcome.status === "completed") {
+	console.log(outcome.result); // eu
+}
 //#endregion

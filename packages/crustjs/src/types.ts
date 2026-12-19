@@ -99,7 +99,7 @@ export interface InvocationOptions<Event = unknown> {
 	/**
 	 * Context instances that replace the same-name Contexts for this invocation, such as test
 	 * doubles from `factory.of(value)`, wherever they are provided: the root, an Extension, or a
-	 * command. A name nothing provides is ignored.
+	 * command. A new name is available at runtime only; it adds no flags or inferred types.
 	 */
 	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }

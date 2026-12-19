@@ -12,9 +12,9 @@ MCP serves clients that call tools instead of running a shell; [how agents use y
 npm install @crustjs/mcp
 ```
 
-The package has a peer dependency on `crustjs` and depends on `@modelcontextprotocol/server`, the MCP TypeScript SDK. Only the stdio transport is supported.
+Install `crustjs` as a peer dependency. The `mcp` command serves over stdio. For a custom transport, use [`createMcpServer()`](#headless-primitives).
 
-The server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake is served the revision it asks for, 2025-11-25 or earlier; the opening exchange decides, with nothing to configure.
+The stdio server speaks MCP protocol revision 2026-07-28. A client that opens with the `initialize` handshake is served the revision it asks for, 2025-11-25 or earlier; the opening exchange decides, with nothing to configure.
 
 ## `mcp(options?)`
 
@@ -55,12 +55,12 @@ Nothing is written into client configuration files; paste the snippet or run the
 
 ## Tools
 
-A command becomes a tool when it:
+`tools/list` returns one tool per eligible command. Use `tools/call` with its name to run it. A command becomes a tool when it:
 
 - has a Command Action (so the root is a tool only when it has one)
 - is visible: not `hidden`, nor under a hidden command
 - does not set `mcp: false`, nor sits under a command that does (the `mcp` command sets it)
-- is the application's own command, not one an Extension contributed (such as `completion`, `schema`, `skills install`, or [`crustjs/openapi`](/docs/modules/openapi)'s `api` and `api preview`; its [generated commands](/docs/modules/openapi#generated-commands) are the application's), unless an `include` path selects it or a command it is under
+- belongs to the application, including [generated OpenAPI commands](/docs/modules/openapi#generated-commands). Extension commands such as `completion`, `schema`, and `api` require an `include` path selecting them or an ancestor.
 
 Every `include` path must be a canonical command path; hidden commands count. A misspelled path or an alias throws, listing each unknown path. `mcp: false` wins over `include`, so `mcp` is never a tool.
 
@@ -82,15 +82,11 @@ The tool name is the canonical command path joined with `_` (`deploy api` become
 
 Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSchema()` and `parseCommandInput()`](/docs/modules/core#command-input-as-json): Extension flags (such as `--help`, `--json`, or `--input`) are rejected as `PARSE` errors, Context-owned flags (such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes`) stay, and `env` fallbacks read the server's environment. A deprecated command's tool description ends with `[deprecated: <message>]`.
 
-## Discovery
-
-`tools/list` returns one tool per eligible command, each with its own name, schemas and annotations. Clients can search the catalog, load schemas on demand and apply approval rules to individual tools. Use `tools/call` with the tool's name to run it.
-
 ## Results
 
 The outcome of the run decides the tool result:
 
-- A `completed` result that is plain JSON (finite numbers, strings, booleans, `null`, arrays, and plain objects of those) is returned as `structuredContent` plus a text block holding the raw pretty-printed JSON. An object property holding `undefined` is left out, as `JSON.stringify` does. In `structuredContent`, arrays and primitives are wrapped as `{ "result": value }` under every protocol revision (while the text block contains the raw pretty-printed JSON).
+- A `completed` result that is plain JSON (finite numbers, strings, booleans, `null`, arrays, and plain objects of those) is returned as `structuredContent` plus a text block holding the raw pretty-printed JSON. An object property holding `undefined` is left out, as `JSON.stringify` does. In `structuredContent`, arrays and primitives are wrapped as `{ "result": value }`.
 - Any other `completed` result (`undefined`, `Date`, `Map`, class instances, `BigInt`, `NaN`, cycles) and every `handled` outcome return the captured stdout as text.
 - A `failed` outcome sets `isError` with `<code>: <message>` for a `CrustError` or an error with an identifier-like string `code` (as [`--json`](/docs/modules/extensions/json#behavior) prints it), `<name>: <message>` for other errors. Arguments that cannot become `run()` input, such as an invalid URL or a value that is not JSON data, fail the same way with `PARSE`.
 - A `completed` outcome with a [non-zero exit code](/docs/guide/error-handling#exit-status) also sets `isError`, with the content above unchanged, `structuredContent` included. The MCP specification counts such business-logic failures as tool execution errors, so the agent sees that the call did not succeed.

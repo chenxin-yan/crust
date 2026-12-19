@@ -18,7 +18,7 @@ Error: Could not connect to api.example.com. Check your network connection.
 `execute()` resolves to the exit code rather than rethrowing the error. For tests and programmatic callers, use [`run()`](#handle-errors-in-code) to inspect failures without rendering them.
 
 - Don't catch an error just to print it: that hides the failure from Crust and can leave the exit status at 0.
-- Don't call `process.exit()`: it stops the process before cleanup can finish.
+- Don't call `process.exit()` in an action or hook: it stops the process before cleanup can finish.
 
 ## Let Crust validate
 
@@ -102,7 +102,9 @@ Error: Missing required argument "<pattern>"
 
 ## Customize error output
 
-To change how failures are presented, write an Extension with an [`onError`](/docs/api/types#extensionhooks) hook that returns the function that prints the failure. Every hook sees the failure first, so one can add to it, such as a suggestion, before anything prints; then the function the first of them returned prints in place of the default `Error:` line. The exit status doesn't change. A selected [renderer's `error`](/docs/guide/extensions#renderers), such as `json()`'s under `--json`, prints the failure in place of that function, whatever the `.extend()` order.
+Use an [`onError` hook](/docs/api/types#extensionhooks) to add information to an error. For example, [`didYouMean()`](/docs/modules/extensions/did-you-mean) appends a suggestion to `error.message` and returns nothing. The selected renderer can then include the suggestion.
+
+Return a printer only to replace the default `Error:` line. Read the error inside that printer so it sees changes from every hook. The first printer wins unless a [renderer](/docs/guide/extensions#renderers) supplies `error`, as `json()` does under `--json`. Neither changes the exit status.
 
 ### Print stack traces
 
@@ -123,7 +125,7 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 - The hook prints only stacks, not other fields of the errors: a field such as a failed request's headers can hold a token. A `cause` cycle prints each error once.
 - Crust skips `onError` for cancellations, so Ctrl+C stays silent even with `--debug`.
-- `--debug` on a command line that fails to route or parse, such as one with an unknown flag, prints that failure's stack too: `onError` then sees recoverable argv flags in `input.flags`, without environment values or defaults. Its own `flags` remain scoped.
+- `--debug` also prints a stack for an unknown flag or command. See [which inputs `onError` can read](/docs/api/errors#rendering-in-execute).
 - Under [`--json`](/docs/modules/extensions/json), the JSON error line prints instead of the stack, whatever the `.extend()` order, also on a line that fails to route or parse.
 
 ## Quiet output
@@ -148,7 +150,7 @@ Keep side effects after prompts so cancelling leaves nothing to undo. If you wan
 - `SIGTERM`, sent by `docker stop`, Kubernetes, `timeout`, and CI cancellation, cancels the same way and exits 143.
 - When the reader of stdout goes away (as in `app | head -1`), the next `stdout` write throws an `AbortError`, aborts `signal`, prints nothing, and exits 141. Other stdout write failures throw and exit 1; stderr write failures are ignored. On Windows, stdout writes never throw, so neither applies.
 - `signal.reason.cause` names what cancelled the run: `"SIGINT"`, `"SIGTERM"`, or `"SIGPIPE"`. A caller's own `execute(app, { signal })` abort keeps the caller's reason.
-- After Ctrl+C or `SIGTERM`, `execute()` resolves to 130 or 143 once cleanup finishes, even if the action ignored `signal`. Code after `execute()` still runs; call `process.exit(code)` after `execute()` if you need to exit with a status code instead of the signal.
+- After Ctrl+C or `SIGTERM`, `execute()` resolves to 130 or 143 once cleanup finishes, even if the action ignored `signal`. Code after `execute()` still runs. By default on macOS and Linux, Crust [re-raises the signal on exit](/docs/api/errors#cancellation).
 
 See [`execute()`](/docs/api/crust#executeapp-options) for caller signals and repeated signals.
 

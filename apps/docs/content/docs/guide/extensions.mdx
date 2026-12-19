@@ -40,7 +40,7 @@ $ deploy --preview
 nothing changed
 ```
 
-`.handle(flag, run)` takes over the invocation when the user passes one of the Extension's own flags (skipping `defaults`, `preRun`, validation, and the action, and ending `run()` as `handled`). Invalid argv/env values don't block a handler, and a negated `false` value doesn't trigger it. Pass `{ eager: true }` to rank ahead of non-eager handlers, as `help()` and `version()` do (`deploy --preview --help` shows help). See [`ExtensionHandleOptions`](/docs/api/types#extensionhandleoptions) for full ranking rules.
+`.handle(flag, run)` takes over the invocation when the user passes one of the Extension's own flags (skipping `defaults`, `preRun`, validation, and the action, and ending `run()` as `handled`). Invalid values of other flags don't block a handler. An invalid or negated value of the handled flag doesn't trigger it. Pass `{ eager: true }` to rank ahead of non-eager handlers, as `help()` and `version()` do (`deploy --preview --help` shows help). See [`ExtensionHandleOptions`](/docs/api/types#extensionhandleoptions) for full ranking rules.
 
 ### Configurable Extensions
 
@@ -168,9 +168,9 @@ setup → renderer → handle → defaults → preRun → validation → action 
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `setup`     | Every invocation, in `.extend()` order; register cleanup with `ctx.defer()`                                                 | Process settings such as color or log level                                                  |
 | `.handle()` | When its flag is passed; ends the invocation as `handled`                                                                   | Flags that take over, like `--help`                                                          |
-| `noAction`  | No action and no handler (one per app), after validation (skipped for bare groups); ends `handled`                          | Fallbacks such as help for a command group                                                   |
+| `noAction`  | No action and no handler (one per app), after validation; bare groups skip validation, not the hook                         | Fallbacks such as help for a command group                                                   |
 | `defaults`  | Before an action, in `.extend()` order, after `setup` and before `preRun`                                                   | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
-| `preRun`    | Before an action, in `.extend()` order, before validation; returned callbacks run after all checks                          | Login checks, deprecation warnings; prompts in returned callbacks                            |
+| `preRun`    | In `.extend()` order before an action. Returned callbacks run after all `preRun` hooks, still before validation.            | Login checks, deprecation warnings; prompts in returned callbacks                            |
 | `onResult`  | After an action's result passes validation, until the first decision                                                        | [Share a default exit code or fallback printer](#handle-command-results)                     |
 | `postRun`   | After every invocation that reached hooks, in reverse order                                                                 | Reporting or auditing the outcome                                                            |
 | `onError`   | `execute()` failures (including routing/argv syntax), in `.extend()` order; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
@@ -223,9 +223,7 @@ Use `ctx.flags` for this Extension's flags and those of the Contexts it uses. To
 - `ctx.input.args` and `ctx.input.flags` are the selected command's bound values, before schema transforms. Narrow them before use.
 - `ctx.input.sources` reports [where each value came from](/docs/api/types#valuesource), including values supplied by other Extensions.
 
-When migrating hooks, move `ctx.args` and `ctx.sources` under `ctx.input`. Change `ctx.flags` to `ctx.input.flags` only for command-wide reads. Command Actions and Context setups keep their existing interfaces.
-
-Use `Object.hasOwn(ctx.flags, "port")` instead of `ctx.flags.hasOwnProperty("port")`: the scoped view has no prototype. A key can be present even when its value is `undefined`. `ctx.input.sources.flags.port === "argv"` tells you whether the user supplied the selected command's `--port`, which may belong to a child.
+A key can be present even when its value is `undefined`. Check `ctx.input.sources.flags.port === "argv"` to see whether the user supplied the routed command’s `--port`.
 
 See [`ExtensionContext`](/docs/api/types#extensioncontext) for command snapshots, I/O, and helpers for inspecting other commands.
 
@@ -241,7 +239,7 @@ defineExtension("acme:port").preRun((ctx) => {
 });
 ```
 
-Explicit argv values always win; bound values replace `env` and defaults, report `"bound"` in `ctx.input.sources`, and never trigger a flag handler. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion rules.
+Explicit argv values always win; bound values replace typed `run()` input, `env` values, and defaults, report `"bound"` in `ctx.input.sources`, and never trigger a flag handler. See [`ExtensionContext`](/docs/api/types#extensioncontext) for conversion rules.
 
 ### Supply stored values
 
@@ -258,7 +256,9 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-The hook runs only before an action and fills only declared keys with no explicit, `env`, `run()`, or `setup`-bound value. Missing required values list `env` variables and `hints` together:
+Before an action, `defaults` fills only declared keys not already supplied by argv, `env`, typed `run()` input, or `setup`. If multiple hooks supply the same key, the first in `.extend()` order wins.
+
+For a required `token` flag with `env: "ACME_TOKEN"`, the error lists both the variable and the hint:
 
 ```sh
 $ acme deploy
@@ -277,9 +277,9 @@ One Extension per app can control how action and Context output renders by retur
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-Return `interactive: false` on a renderer to disable questions for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, not in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns false. Nested terminal scopes cannot lift that restriction. Omitting the field leaves the normal terminal checks in place.
+Return `interactive: false` on a renderer to disable questions for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, not in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns false. Omitting the field leaves the normal terminal checks in place.
 
-A renderer can intercept stdout/stderr chunks (`text`, `diag`), validated action results (`result`), async generator streams (`stream`, `event`), and `execute()` errors or cleanup failures (`error`, `cleanup`). An Extension's own `ctx.stdout` / `ctx.stderr` bypass the renderer, omitted members fall back to Core's defaults, and exit codes never change. A selected renderer's `error` outranks `onError` printers (and for routing/argv syntax errors, `select` runs after `onError` hooks with the parsed argv flags). A renderer with `result` replaces the command’s [`.print()`](/docs/api/crust#printprinter). Throwing from `result`, `stream`, or `event` fails the invocation. See [`Renderer`](/docs/api/types#renderer).
+A [Renderer](/docs/api/types#renderer) can intercept output, results, events, errors, and cleanup failures. Its `result` replaces [`.print()`](/docs/api/crust#printprinter) and its `error` takes precedence over `onError` printers. Extension writes to `ctx.stdout` and `ctx.stderr` bypass the renderer.
 
 ## Dependency injection
 
@@ -316,8 +316,6 @@ When the Extension's own hooks `.use()` the Context, every command parses its fl
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-provider-flags.ts#hooks
 </include>
-
-A flag-owning Context requires successful validation—read it in the action, in `onResult`, or in `postRun` after a `completed` outcome.
 
 ### Use an Extension's Contexts from a command
 

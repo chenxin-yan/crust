@@ -15,7 +15,7 @@ Deploying...                      # stderr
 {"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` adds a global boolean `--json` flag. Without it, `my-cli deploy` asks for the service on an interactive terminal. Questions must wait until after renderer selection: [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is false during `setup` even without the flag.
+`json()` adds a global boolean `--json` flag. Without it, `my-cli deploy` asks for the service on an interactive terminal.
 
 `json()` also adds a "JSON output" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--json` prints.
 
@@ -26,22 +26,27 @@ With `--json`, Crust never asks questions, even on a terminal. Supply required v
 - **Before the action:** `my-cli deploy --json` skips the declarative question. A missing required argument or flag fails validation with exit code 2, a JSON error on stderr and empty stdout.
 - **Inside the action:** a direct call such as `await input({ message: "Which service?" })` rejects with `NonInteractiveError` if no answer was supplied. If uncaught, it exits 1 with code `NON_INTERACTIVE`.
 
-With `--json`, stdout carries only JSON: the command's result, or NDJSON for streaming commands. Pipes and files always get clean data.
+For a regular action, Crust writes one line of JSON to stdout for the return value, or nothing for `undefined`. Progress, spinners, and diagnostics go to stderr. [Generator actions](#generator-actions) use NDJSON. Exit codes do not change.
 
-- The Command Action's return value is printed to stdout as one line of JSON. An action that returns `undefined` prints nothing.
-- A failure is written to stderr as one line of JSON instead of the `Error:` line. A [`CrustError`](/docs/api/errors) prints its `toJSON()` (`{ "code", "message", "details"? }`); other `Error` values print `{ "message" }` (falling back to `error.name` when empty), an identifier-like `code` if present, and `details` when the error sets them under the `errorDetails` key (such as [`crustjs/openapi`](/docs/modules/openapi#json-output)'s `ApiResponseError`); non-`Error` values print `{ "message": String(value) }`. A plain `details` property is not printed, so no field of another library's error, which may hold a credential, reaches the output. `errorDetails` is the registered symbol `Symbol.for("crustjs.error.details")`:
+On failure, Crust writes one JSON line to stderr instead of the usual `Error:` line:
 
-  ```ts
-  import { errorDetails } from "crustjs";
+| Thrown value                     | JSON fields                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [`CrustError`](/docs/api/errors) | `code`, `message`, and optional `details` from `toJSON()`                                                                |
+| Other `Error`                    | `message` (or the error name if empty), an identifier-like `code` if present, and optional `details` from `errorDetails` |
+| Other value                      | `message` set to `String(value)`                                                                                         |
 
-  class QuotaError extends Error {
-    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
-  }
-  ```
+A plain `details` property on another library's error may contain secrets. Crust ignores it. To expose safe details, use [`errorDetails`](/docs/api/errors#errordetails):
 
-- What the action and Contexts write to `stderr`, spinners, and progress go to stderr as they're written.
-- Cleanup that fails after a failure was already written, such as a Context whose disposal throws, or while a cancellation unwinds, is written to stderr as one more line per failed cleanup, `{"type":"cleanup","error":…}`, with the same error JSON. It goes to stderr even for a [generator action](#generator-actions), so stdout keeps exactly one final line.
-- Exit codes are unchanged.
+```ts
+import { errorDetails } from "crustjs";
+
+class QuotaError extends Error {
+  readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+}
+```
+
+If cleanup fails after an error was reported or during cancellation, stderr gets an additional `{"type":"cleanup","error":…}` line for each cleanup failure.
 
 ### Text printed with `stdout()`
 

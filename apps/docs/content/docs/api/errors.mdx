@@ -112,7 +112,7 @@ Invalid values (type conversion, `min`/`max`, `choices`, `parse`) and negating a
   name="ValidationErrorDetails"
 />
 
-Every schema failure in one invocation is aggregated into one `VALIDATION` error. Issue paths are normalized under `args.<name>` or `flags.<name>`. Missing required values, exclusive-group conflicts, `requires` failures, unexpected positionals, and a command with subcommands and no action run without one and without a `noAction` hook (`Missing command. Available: …`) report `VALIDATION` without `details`.
+Every schema failure in one invocation is aggregated into one `VALIDATION` error. Issue paths are normalized under `args.<name>` or `flags.<name>`. Missing required values, exclusive-group conflicts, `requires` failures, unexpected positionals, and running a group without a subcommand when no Extension provides `noAction` (`Missing command. Available: …`) report `VALIDATION` without `details`.
 
 ### `CommandNotFoundErrorDetails`
 
@@ -121,7 +121,7 @@ Every schema failure in one invocation is aggregated into one `VALIDATION` error
   name="CommandNotFoundErrorDetails"
 />
 
-`available` lists visible children only. `parentCommand` is a snapshot for renderers and is omitted from `JSON.stringify(error)` and object enumeration, unless the details refuse the change, as frozen ones do. Both read only static child metadata, so a sibling whose recipe throws cannot shadow this error; reading a child's body from `parentCommand` materializes it.
+`available` lists visible children only. `parentCommand` gives renderers the parent snapshot. Crust normally makes it non-enumerable, so object spreads and `JSON.stringify()` omit it.
 
 ### `EnvErrorDetails`
 
@@ -144,7 +144,7 @@ Every issue the `.result()` schema reports for one result is aggregated into one
 | Failure                                                                                                                                                                     | `run()`                                | `execute()`                                                                                                                                  |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Eager builder checks (direct inputs, sibling names/aliases)                                                                                                                 | Throws at the builder call             | Throws at the builder call                                                                                                                   |
-| Deferred recipe, inherited-flag, or Context-demand checks                                                                                                                   | `failed` outcome when encountered      | Rendered when encountered; exit `1`                                                                                                          |
+| Deferred recipe, inherited-flag, or Context-demand checks                                                                                                                   | `failed` outcome when encountered      | Rendered via `onError`; exit `1`                                                                                                             |
 | Preparation                                                                                                                                                                 | `failed` outcome; no hooks run         | Rendered directly; exit `1`                                                                                                                  |
 | Routing, argv syntax, typed `run()` input binding                                                                                                                           | `failed` outcome; no hooks run         | Rendered via `onError`; exit `2`                                                                                                             |
 | Pre-action hooks (including `bindInput`, `bindText`, and `defaults` values), validation, Context setup, Command Action, `.result()`, `onResult` and its printer, `.print()` | `failed` outcome after `postRun` hooks | Rendered via `onError`; exit `1` (`2` for a `PARSE`, `VALIDATION`, or `COMMAND_NOT_FOUND` error, or the error's integer `exitCode` in 1–255) |

@@ -20,7 +20,7 @@ When the registry reports version `2.0.0`, the action writes `Done` to stdout an
 ╰──────────────────────────────────────╯
 ```
 
-The hook checks only after a completed invocation, and awaits the check before the invocation ends. Network, registry, cache, and response failures do not change a successful outcome. A notice for the same latest version is shown once while the cache remembers it.
+The command waits for the check after a completed invocation. When the cache is stale, the version lookup can take up to `timeoutMs` (default: 5 seconds). This limit does not cover cache operations. A failed check does not fail the command. The same version is announced only once while cached.
 
 ## When checks are skipped
 

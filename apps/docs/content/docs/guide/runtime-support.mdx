@@ -24,12 +24,18 @@ Both print:
 Hello, Ada!
 ```
 
-Type checking requires TypeScript 5.9 or later.
+Type checking requires TypeScript 5.9 or later. These optional features need newer tools:
+
+- [Bun AOT and trimming](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation): Bun 1.5+.
+- [Building Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries): Node.js 26+.
+- [OpenAPI client typing with inspex](/docs/modules/openapi#typed-client): TypeScript 7.1+ and Node.js 26+.
 
 Node.js runs the TypeScript file directly by stripping its types. For that:
 
 - Set `"type": "module"` in `package.json`.
 - Use erasable TypeScript syntax only: no enums or parameter properties. See [Node's type stripping](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping) for its limits.
+
+Bun loads `.env` files by default; Node.js does not. If you support both runtimes, use [portable JSON imports](/docs/guide/build-and-distribution#read-name-and-version-from-packagejson) and avoid Bun-only APIs such as [`@crustjs/tui`](/docs/modules/tui).
 
 ## Choose a runtime for your project
 
@@ -46,4 +52,4 @@ See [package setup](/docs/guide/build-and-distribution#set-up-packagejson) for t
 
 ## Build separately from running
 
-You don't need Bun to run Node.js source or a built Node.js CLI. The [`crust` command](/docs/modules/crust#install) runs on Node.js, but `crust build` uses `bun` on `PATH` to prepare Command Snapshots and bundle code, even for Node.js targets. Whether you ship a runtime package or standalone binaries—and whether you publish to npm or another channel—is independent of your runtime; see [Build and distribution](/docs/guide/build-and-distribution).
+Running Node.js source or a built Node.js CLI does not require Bun. Building one does: `crust` runs on Node.js and uses `bun` on `PATH` for every target. See [build requirements](/docs/modules/crust#install) and [choose an artifact](/docs/guide/build-and-distribution#choose-an-artifact-to-ship).

@@ -3,19 +3,23 @@ title: Adding authentication
 description: Sign users in from a terminal with a browser or a device code, using @crustjs/auth.
 ---
 
-A CLI that calls an API on the user's behalf needs their token. [`@crustjs/auth`](/docs/modules/auth) gives you one client that signs the user in (a browser on a desktop, a device code anywhere else), keeps the login in a private file, and hands the token to your API calls.
+Use [`@crustjs/auth`](/docs/modules/auth) to sign users in with a browser or device code and supply tokens to API calls.
 
 ## Before you start
 
-Register your CLI with your authorization server as a **public client**, with redirect URI `http://127.0.0.1/callback` (any port) and, if you use it, the device grant. Do not ship a client secret: one bundled in a CLI is readable by every user.
+Register your CLI as a **public client** with the redirect URI `http://127.0.0.1/callback` (any port). Enable the device grant if you need it. Do not rely on a bundled client secret: every user can read it.
+
+Install [`@crustjs/auth`](/docs/modules/auth#install). On Node.js, install `@napi-rs/keyring` too, or a new login can be stored in plaintext. Set `strict: true` to refuse plaintext storage.
+
+Replace the sample issuer, client ID, API origin, and scope with the values for your service.
 
 ## The commands
 
-<include lang="ts" meta='title="auth.ts"'>
+<include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/login.ts
 </include>
 
-With these commands registered on `acme`, check which credential the CLI will use without printing the token:
+Check which credential `acme` will use without printing the token:
 
 ```sh
 $ acme login
@@ -27,7 +31,7 @@ Signed in (env)
 
 What they do:
 
-1. `createAuth()` validates settings up front with no network or file I/O. `apiOrigins` restricts which hosts receive a token—both the stored login and `ACME_TOKEN`; declare them in code.
+1. Declare trusted `apiOrigins` in code. When you pass `baseUrl`, the client checks its origin before returning a stored token or `ACME_TOKEN`. Without `baseUrl` there is no origin check.
 2. `flow` picks the login mode: `--device` forces `"device"`, `--web` forces `"browser"`, and `"auto"` picks browser on a desktop, device code over SSH or headless Linux, or fails with `AuthError` (`"login-requires-interaction"`) in CI or without a TTY. See [Choosing a login](/docs/modules/auth#choosing-a-login).
 3. **Browser:** `onUrl` prints the sign-in URL and calls `open()` to launch the system browser; the login waits for the callback and frees its loopback port afterwards.
 4. **Device code:** `onCode` prints the verification instructions (`message`) and waits for approval.
@@ -38,9 +42,11 @@ The client prints nothing itself; write prompts and notices to stderr so `--json
 
 ## Using the token
 
-`.auth(bearerAuth(auth.token))` on a [`crustjs/openapi`](/docs/modules/openapi#authentication) handle supplies the token for each invocation: `ACME_TOKEN` when set (for CI and agents), otherwise the stored login, refreshed automatically before expiry and once after a 401. Outside OpenAPI, call `auth.token({ signal, baseUrl })` directly. With no token, it throws an `AuthError` (`code` `"login-required"`). Match `@crustjs/auth` failures via `AuthError` and `err.code`.
+Call `auth.token({ signal, baseUrl })` with the URL of the API you intend to call. The client uses `ACME_TOKEN` when set and nonblank, otherwise the stored login. It refreshes stored tokens before expiry. Without a token it throws `AuthError` with code `"login-required"`.
 
-`auth.status()` reports where the token comes from offline without making a network request. `auth.logout()` deletes the stored login, revokes it at the server, and reports both outcomes.
+For [`crustjs/openapi`](/docs/modules/openapi#authentication), use `api.auth(bearerAuth(auth.token))`. The adapter passes `baseUrl` and can retry once after a 401 with a refreshed token.
+
+`auth.status()` works offline. `auth.logout()` tries to delete the saved login and revoke it on the server. Check [both results](/docs/modules/auth#login-and-logout): a token can still work after local deletion. Logging out does not unset `ACME_TOKEN`.
 
 ## Several accounts
 
@@ -58,4 +64,4 @@ See [Profiles](/docs/modules/auth#profiles) for full profile behavior.
 
 ## Testing against a local server
 
-For a local development server, set `allowInsecureLoopback: true` and use an issuer such as `http://127.0.0.1:9000`. See [Development servers](/docs/modules/auth#development-servers).
+For HTTP development only, set `allowInsecureLoopback: true`, `issuer: "http://127.0.0.1:9000"` and `apiOrigins: ["http://127.0.0.1:9000"]`. Serve the API and login endpoints on that same origin, including the port. See [Development servers](/docs/modules/auth#development-servers).

@@ -46,11 +46,9 @@ Pass a string literal to keep `run(app, ["find"], …)` type-checked; a dynamic 
 
 ## Built CLIs
 
-[`crust build`](/docs/modules/crust) ships a search catalog for each validated Bun runtime package entry that extends `search()` and uses no bundler plugins. Only the search command reads it, so finding a command doesn't have to build every command definition. Keep definitions static across environments: the catalog reflects the visible commands at build time. It contains searchable text and whether each command has an action, not defaults, schemas, documentation sections, or queries.
+For validated Bun runtime packages without bundler plugins, [`crust build`](/docs/modules/crust#extension-artifacts) indexes the visible commands at build time. Keep the first app passed to `execute()` and its commands the same at launch. Other apps, builds and source runs search the live command tree.
 
-The catalog reserves the `search/` directory in those packages. Move any overlapping `crust.include` entries (including nested paths such as `search/data`) and update their `artifactPath()` calls.
-
-Keep the first app passed to `execute()` stable between build and launch. Node targets, standalone binaries, builds with bundler plugins or `--no-validate`, source runs and separate apps in the same process search the live command tree instead.
+The catalog reserves `search/` in those packages. Move any overlapping `crust.include` entries (including `search/data`) and update their `artifactPath()` calls.
 
 ## Ranking
 

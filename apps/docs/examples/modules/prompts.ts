@@ -1,7 +1,6 @@
-import { confirm, input, multiselect, select, withTerminalIO } from "@crustjs/prompts";
-import type { PartialPromptTheme } from "@crustjs/prompts";
-
 //#region builtins
+import { confirm, input, multiselect, select } from "@crustjs/prompts";
+
 const name = await input({
 	message: "Project name?",
 	validate(value) {
@@ -21,11 +20,12 @@ console.log({ features, proceed });
 //#endregion
 
 //#region io
-declare const io: TerminalIO;
-await withTerminalIO(io, () => input({ message: "Name?" }));
+const answer = await input({ message: "Name?" }, { input: process.stdin, output: process.stderr });
+console.log(answer);
 //#endregion
 
 //#region theme
+import type { PartialPromptTheme } from "@crustjs/prompts";
 import { bold, createStyle, cyan, magenta } from "@crustjs/style";
 
 const paint = createStyle({ output: process.stderr });

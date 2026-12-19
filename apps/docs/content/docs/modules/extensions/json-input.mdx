@@ -20,7 +20,7 @@ $ echo '{"target":"prod"}' | my-cli deploy --input -
 `jsonInput()` adds a global string `--input` flag. Without the flag, nothing changes.
 
 - It adds a "JSON input" section to the root command's help, `--llms`, man page, and generated skills, so an agent reading the CLI's documentation knows what `--input` takes.
-- `--input` is read and bound in `setup`, before any flag handler, `defaults`, or `preRun`, so its values win over stored ones and every `preRun` check sees them, whatever the `.extend()` order.
+- `--input` values take precedence over stored defaults. Every `preRun` check sees them, regardless of `.extend()` order.
 - It is read even when a flag handler such as `--help` takes over: `--input - --help` waits for stdin to end before printing help. An invalid `--input` is a usage error, so with `--help` [help wins](/docs/modules/extensions/help#behavior): it prints help and exits `2`.
 
 ## Behavior
@@ -31,7 +31,9 @@ The value of `--input` is one of:
 - `@path`, which reads the file at `path`: relative to the working directory, with a leading `~` as the home directory;
 - `-`, which reads all of stdin.
 
-It must be a JSON object keyed by the routed command's argument and flag names. Flags an Extension declares, such as `--json` or `--help`, are not part of it; pass them on argv. This is the flat shape [`commandInputSchema()`](/docs/modules/core#tooling-subpath) describes and the [MCP](/docs/modules/mcp) server accepts. Variadic arguments and `multiple` flags take arrays, and `url` values take strings.
+Use a flat object keyed by argument and flag names. Context flags such as `yes` from [`confirmation()`](/docs/modules/extensions/confirmation) are valid keys. Pass Extension flags such as `--json` or `--help` on the command line. Variadic arguments and `multiple` flags take arrays; `url` values take strings.
+
+With [`schema()`](/docs/modules/extensions/schema), run `my-cli schema deploy` to see the input shape for `deploy`. [MCP](/docs/modules/mcp) uses the same shape.
 
 The object is bound with [`bindInput(ctx, input)`](/docs/api/types#extensioncontext), so values are converted and validated exactly as typed `run()` input:
 

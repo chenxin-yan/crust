@@ -4,7 +4,9 @@ title: Format
 
 `@crustjs/format` lays out terminal text in visible columns. Its functions return strings. They never write output or inspect the terminal, and work without Crust or a styling library.
 
-```sh
+## Install
+
+```npm
 npm install @crustjs/format
 ```
 
@@ -18,6 +20,23 @@ npm install @crustjs/format
 - `align` is `"left"` (default), `"right"`, or `"center"`. Each physical line of a header or value contributes to its column's width. Shorter cells leave blank lines beside taller ones. An empty dataset still renders the headers.
 - By default, two spaces separate columns and lines have no trailing padding. Set `border: true` for pipe borders and a separator under the header. The table never chooses a maximum width or clips data on its own.
 
+### Tuple rows
+
+Use a `value` callback to select each cell by position.
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```
+
 ## Width and padding
 
 `stringWidth(text)` measures visible terminal columns, ignoring ANSI escapes. `padStart(text, width, fillChar?)`, `padEnd(...)`, and `center(...)` pad a line to that width without shortening it. Use a single-column fill character (default: space). When centering, an odd extra space goes on the right.
@@ -29,7 +48,7 @@ stringWidth("界"); // 2
 padEnd("界", 4); // "界  "
 ```
 
-Bun uses `Bun.stringWidth` without shipping the JavaScript fallback. Node uses Unicode East Asian Width and grapheme segmentation. Uncommon clusters may measure differently across runtimes. Expand tabs yourself if you need terminal tab stops.
+Uncommon character clusters can occupy different widths on Bun and Node.js. Expand tabs yourself if you need terminal tab stops.
 
 ## Wrapping and truncation
 
@@ -45,20 +64,3 @@ Return the rows from the action and build the table in [`.print()`](/docs/api/cr
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 A pipe does not change the format. If scripts expect TSV, [write that branch explicitly](/docs/guide/terminal-io#ask-about-the-terminal).
-
-## Tuple rows
-
-Use a `value` callback to select each cell by position. Set `border: true` to draw the header separator and column borders.
-
-```ts
-import { table } from "@crustjs/format";
-
-const rows = [["build", "ok"]] as const;
-table(rows, {
-  columns: [
-    { header: "Name", value: ([name]) => name },
-    { header: "State", value: ([, state]) => state },
-  ],
-  border: true,
-});
-```

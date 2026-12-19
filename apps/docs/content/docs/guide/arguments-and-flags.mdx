@@ -109,8 +109,7 @@ build in core, cli: --watch
 - The other arguments fill only from words before `--`, so a variadic before it stops at `--`.
 - `run build` leaves `args.extra` undefined. `run build --` supplies `[]`. Use `args.extra ?? []` if you want to forward both the same way.
 - A default applies only when `--` is absent. A required argument without a default needs at least one word after `--`.
-- Help shows it after `[options]` as `[-- <extra>...]` (`run <task> [packages...] [options] [-- <extra>...]`), or `-- <extra>...` when required. Shell completion offers its values only after `--`.
-- [`run()`](/docs/api/crust#runapp-path-input-options), [`--input`](/docs/modules/extensions/json-input), and MCP supply it by name, as an array.
+- Help places the list after `[options]`: `run <task> [packages...] [options] [-- <extra>...]`. Shell completion offers its values only after `--`.
 
 #### From the first positional
 
@@ -130,11 +129,10 @@ alpine: sh -c echo $HOME --rm
 - The command reads its flags only before its first positional. From there on every word is kept, flags and a later `--` included, so `--rm` after `alpine` belongs to the wrapped command, and so does `--help`. A `--` before the first positional still ends flags.
 - It must be the last argument. The arguments before it take the first positional values; it takes the rest.
 - Help shows `[options]` before every argument: `run [options] <image> [command...]`. Shell completion offers no flags after the first positional.
-- [`run()`](/docs/api/crust#runapp-path-input-options), `--input`, and MCP supply it by name, as an array.
 
 To fall back to plugins or scripts for words that name no subcommand, give the root action a `"passthrough"` argument; see [Unknown commands](/docs/guide/commands#unknown-commands).
 
-{/* TODO: remove once https://github.com/oven-sh/bun/issues/13984 ships; see the matching TODO in packages/crustjs/src/command/execute-invocation.ts. */}
+{/* TODO: remove the workaround once https://github.com/oven-sh/bun/issues/13984 ships. */}
 
 <Callout type="warn">
   Bun currently drops a leading `--` when it runs a script
@@ -157,10 +155,10 @@ $ serve --port nope
 Error: Expected a number for --port.
 ```
 
-`.flags()` takes one record keyed by flag name, without the `--` prefix. Quote non-identifier names such as `"dry-run"` and read them as `flags["dry-run"]`. Omitted flags without `required`, `default`, or `env` are `undefined`.
+`.flags()` takes one record keyed by flag name, without the `--` prefix. Quote non-identifier names such as `"dry-run"` and read them as `flags["dry-run"]`. An omitted optional flag usually gives `undefined`. A default or environment variable can supply a value, and a [count flag](#numbers-and-counts) starts at `0`.
 
 - Value-taking flags always expect one value (no `--color[=when]`; use `choices` with a `default` instead). Customize the placeholder shown in help with `valueName`, e.g. `--memory <bytes>`.
-- Malformed argv (such as an unknown flag or `serve --port --help`) fails before `setup`, flag handlers, or `preRun` run; `onError` hooks still see it, so with [`help()`](/docs/modules/extensions/help) a `-h` or `--help` flag on that line prints help while keeping exit code `2`. Invalid values fail later during validation, so `serve --port nope --help` still prints help and exits `0`.
+- With [`help()`](/docs/modules/extensions/help), malformed argv such as `serve --port --help` prints help but exits `2`. An invalid value such as `serve --port nope --help` still prints help and exits `0`.
 
 See [`FlagDef`](/docs/api/types#flagdef) and [`.flags()`](/docs/api/crust#flagsflags) for all naming and spelling rules.
 
@@ -252,7 +250,7 @@ $ serve --target linux -t darwin
 targets=linux,darwin runtime=bun tag=undefined
 ```
 
-`multiple: true` lets a flag occur more than once; each occurrence adds one value, in order. Omitted, it is `undefined` unless it has a default or `env` binding.
+`multiple: true` lets a flag occur more than once; each occurrence adds one value, in order. Omitted, it is `undefined` unless it has a default or a value from `env`.
 
 Repeat the flag for every value, or set a [`delimiter`](#delimiters). In `--target linux darwin`, `darwin` is a positional argument, not another target.
 
@@ -348,7 +346,9 @@ deploying to every org
 - **Value:** the group's key holds `{ flag, value }` (or `{ flag }` for a boolean member), or `undefined` when omitted and not `required: true`, so a `switch` on `flag` narrows `value`. Typed `run()`, `--input`, and MCP take the same shape under the group's key.
 - **Precedence:** argv beats `env` at the group level (so `--all` wins over `DEPLOY_ORG_ID`), while two members given at the same level fail with exit code `2` (a boolean member's `env` set to a false word counts as unset, and an invalid boolean word reports a parse error rather than a conflict). See [`FlagDef`](/docs/api/types#flagdef) for member constraints and namespace rules.
 
-`requires` lists flags of the same record that a flag needs when given (from argv, `env`, or typed input, not `default`, not a `false` boolean, and not a repeatable flag's empty list such as `--tags ""` with a `delimiter`): above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members. A [root-only Extension flag](/docs/guide/extensions#owned-flags-and-commands) can also require a global flag declared earlier on the same Extension.
+### Require another flag
+
+`requires` names flags in the same record. In the example above, `--jq` without `--json` is a usage error. Requiring an exclusive group accepts any of its members. See [`FlagDef`](/docs/api/types#flagdef) for when a flag counts as supplied.
 
 ### Hidden and deprecated flags
 

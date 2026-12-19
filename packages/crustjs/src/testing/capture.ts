@@ -32,7 +32,8 @@ export interface CaptureOptions {
 	raw?: boolean | undefined;
 	/**
 	 * Context instances that replace the same-name Contexts for the run, such as test doubles
-	 * from `factory.of(value)`, wherever they are provided. A name nothing provides is ignored.
+	 * from `factory.of(value)`, wherever they are provided. A new name is available
+	 * at runtime only; it adds no flags or inferred types.
 	 */
 	provide?: ReadonlyArray<AnyContextInstance> | undefined;
 }

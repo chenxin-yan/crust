@@ -105,17 +105,17 @@ Routing and argv syntax errors (such as unknown commands or unknown flags), the 
 
 ## Delivery
 
-`send` runs inside `postRun` and is bounded to at most 1 second, after which its `signal` aborts with a `TimeoutError`. Pass `signal` to `fetch` (or your transport) so in-flight work stops on timeout; it is separate from `ctx.signal`. A `send` that throws, rejects, or times out is ignored and never changes the outcome or exit code.
+Crust waits up to one second for `send`, then aborts its `signal` with a `TimeoutError`. Pass the signal to `fetch` or your transport to stop work on timeout. Delivery failures never change the command’s outcome or exit code.
 
 ## Not slowing commands down
 
-Invocations that send wait for `send` (up to 1 second). To keep network calls off the command's path, have `send` append the event to a private local file and return:
+To avoid waiting for the network, append events to a private file and upload them later. This example uses `stateDir` from [`@crustjs/store`](/docs/modules/store#install); install it as a direct dependency.
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../../examples/modules/extensions/telemetry-queue.ts
 </include>
 
-If a separate job uploads queued events later, re-check telemetry status (`acme telemetry --json` or `run(["telemetry"])`) before uploading and discard queued events if `sending` is `false`.
+Before uploading, check `sending` again with `run(app, ["telemetry"])` or, if the CLI uses [`json()`](/docs/modules/extensions/json), `acme telemetry --json`. Discard queued events if `sending` is `false`.
 
 ## API
 

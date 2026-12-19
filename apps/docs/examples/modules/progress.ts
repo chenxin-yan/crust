@@ -1,7 +1,6 @@
-import { progress, progressGroup, spinner, withTerminalIO } from "@crustjs/progress";
-import type { TerminalOutput } from "@crustjs/progress";
-
 //#region spinner
+import { spinner } from "@crustjs/progress";
+
 await spinner({
 	message: "Building",
 	task: async ({ updateMessage }) => {
@@ -11,6 +10,8 @@ await spinner({
 //#endregion
 
 //#region progress
+import { progress } from "@crustjs/progress";
+
 const bar = progress({ total: 2, message: "Files" });
 bar.start();
 bar.advance(1);
@@ -19,6 +20,8 @@ bar.stop("success", "Files complete");
 //#endregion
 
 //#region group
+import { progressGroup } from "@crustjs/progress";
+
 const group = progressGroup();
 const layers = ["a3ed95caeb02", "6c33745f49b4"].map((id) => group.add({ total: 3, message: id }));
 for (const layer of layers) {
@@ -34,10 +37,15 @@ layers[1]?.stop("error", "6c33745f49b4: Pull failed");
 import { bold, createStyle, cyan } from "@crustjs/style";
 
 const paint = createStyle({ output: process.stderr });
-spinner({ message: "Working", theme: { spinner: paint(bold, cyan) } });
+const handle = spinner({ message: "Working", theme: { spinner: paint(bold, cyan) } });
+handle.start();
+handle.stop("success");
 //#endregion
 
 //#region output
+import { withTerminalIO } from "@crustjs/progress";
+import type { TerminalOutput } from "@crustjs/progress";
+
 const transcript: Array<string> = [];
 const output: TerminalOutput = { isTTY: false, write: (text) => transcript.push(text) };
 await withTerminalIO({ output }, () => spinner({ message: "Deploying", task: async () => {} }));

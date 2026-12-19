@@ -571,7 +571,7 @@ function _typecheckOfValueStandsInForTheRealInstance() {
 	void run(app, ["list"], {}, { provide: [engine.of({ url: "double" })] });
 	// @ts-expect-error -- `.of()` types the double's value by its Context
 	void run(app, ["list"], {}, { provide: [engine.of({ url: 1 })] });
-	// A name nothing provides is ignored at runtime.
+	// Additional Contexts are accepted without changing the action’s inferred types.
 	void run(app, ["list"], {}, { provide: [config.of({ url: "x" })] });
 	// @ts-expect-error -- only a Context instance replaces one
 	void run(app, ["list"], {}, { provide: [{ name: "engine" }] });

@@ -5,15 +5,13 @@ description: Build a TypeScript CLI for humans and agents with Crust. Define com
 
 ## What is Crust?
 
-Crust is **a TypeScript CLI framework with composable modules for humans and agents**. It runs on Bun and Node.js, with native Bun integrations. Its defaults follow the modern best practices in the [Command Line Interface Guidelines](https://clig.dev), so a CLI built with Crust behaves the way people expect from the tools they already use.
+Crust is a TypeScript framework for building command-line tools on Bun and Node.js. Define commands, arguments, and flags in code. Crust parses the command line, routes it to an action, and infers the types your action receives.
 
 ## Why Crust?
 
-A minimal argument parser gives you flexibility, but leaves you to assemble the rest of your CLI. A batteries-included framework provides more structure, but can bring conventions and features you don't need. Crust aims for the sweet spot: a typed command model with parsing and routing built in, plus optional modules you add as your CLI grows.
+Use the same command definitions to generate help, shell completions, manual pages, and agent skills. Return data from an action and format it once for people, while scripts and agents read the result as JSON.
 
-Define a command once: its arguments and flags drive parsing and type inference, while modules generate help, shell completion, manual pages, and agent skills from the same definitions. You don't maintain a separate description of your CLI for each audience.
-
-The `crustjs` package includes all [framework modules](/docs/modules#framework-modules) and has no third-party runtime dependencies. Standalone libraries such as styling and prompts also work without the framework.
+Install `crustjs` once for [framework imports](/docs/modules#framework-modules) such as `crustjs/extensions`. Install `@crustjs/cli` separately when you’re ready to build. The [standalone libraries](/docs/modules#standalone-libraries), including styling and prompts, also work without the framework.
 
 Using a coding agent? [Set up your agent](/docs/agent-setup) with guidance for the packages in your project.
 
@@ -61,7 +59,7 @@ $ bun run src/cli.ts message.txt --json
     description="Explore the composable module ecosystem"
     href="/docs/modules"
   />
-  <Card title="API Reference" description="Full API signatures and types" href="/docs/api" />
+  <Card title="API Reference" description="Core methods, types, and errors" href="/docs/api" />
 </Cards>
 
 <CommunityLinks />

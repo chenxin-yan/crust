@@ -45,7 +45,7 @@ Replace `baseUrl` with your server's URL to run `bun run cli.ts users get usr_42
 
 `defineApi()` returns a frozen handle:
 
-- `acme.extension`: registers the `api` command (with [`api preview`](#preview-a-request)) and provides the `api` Context. Always uses the fixed Extension id `"crust:openapi"`, so a `Crust` app can register at most one `defineApi().extension`.
+- `acme.extension`: registers the `api` command (with [`api preview`](#preview-a-request)) and provides the `api` Context. An app can register only one `defineApi().extension` (id `crust:openapi`).
 - `acme.client`: the `api` [Context](/docs/guide/contexts), declared with `.use(acme.client)` and read via `await ctx.api`. Each `.auth()` call creates a new `client`.
 - `acme.commands`: the [generated commands](#generated-commands) to pass to `.add()`.
 
@@ -76,7 +76,7 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
 - From source, the file is read once on first use (`acme.commands`, `crust build`, `api --list`, `api --spec`, or `call()`). Direct `fetch()` and `api <path>` calls never read it.
-- [`crust build`](/docs/guide/build-and-distribution) emits data files into `<id>/` (`id` defaults to `"openapi"`) beside the build output so operations lazy-load per command group. The build checks names and collisions across the full spec. At runtime, the index selects the operation IDs to plan, even when groups share one data file. Ship that `<id>/` directory alongside standalone executables. Inline object specs are bundled in memory and emit no files.
+- [`crust build`](/docs/modules/crust#extension-artifacts) writes data for file-based specs to `<id>/` (default `openapi/`). Ship that directory alongside standalone executables. Inline specs are bundled and need no extra files.
 - Keep validation enabled for file specs. [`--no-validate`](/docs/modules/crust#extension-artifacts) skips the build hook that writes the data. The build can succeed but the installed CLI cannot load its generated commands without those files.
 - Remote URLs, path strings, loader functions, or non-`http:`/`https:` `baseUrl` values throw a `DEFINITION` [`CrustError`](/docs/api/errors).
 
@@ -90,16 +90,6 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 | [Overrides](#overrides) (`name`, `confirm`, `bind`, `unwrap`) | Applied                                       | Not applied (`api /users/42 -X DELETE` does not confirm)                                                            |
 | [MCP](/docs/modules/mcp#tools) tools                          | Included by default                           | Only when `include` names them (`["api", "preview"]` for preview alone; `["api"]` for both `api` and `api preview`) |
 
-By default every non-deprecated operation becomes a command (excluded or skipped operations remain reachable via `api <path>`). Narrow the surface with `.each()`:
-
-<include lang="ts">../../../examples/modules/openapi.ts#curated</include>
-
-<include lang="ts">../../../examples/modules/openapi.ts#read-only</include>
-
-<include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
-
-For unattended agents over MCP, restrict mutating operations with [`mcp: false`](/docs/modules/mcp#the-mcp-key) (e.g. `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`) and optionally expose only `include: [["api", "preview"]]` so agents can dry-run requests without unrestricted `api` access.
-
 ## The `api` command
 
 `acme.extension` contributes `api` for browsing the spec and sending authenticated requests below `baseUrl`.
@@ -110,7 +100,7 @@ For unattended agents over MCP, restrict mutating operations with [`mcp: false`]
 $ my-cli api --list
 GET /users listUsers List users
 $ my-cli api --spec listUsers
-{"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}
+{"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}  # abbreviated
 ```
 
 - `--list` prints `METHOD path operationId summary` per operation (or a JSON array under `--json`). When `acme.commands` is added, skipped operations are marked `[unavailable: <code>]` (`unavailable` under `--json`).
@@ -164,8 +154,9 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
-- Returns `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` is `"json"`, `"bytes"`, or `"none"`) and uses `.print()` for the human view. `--json` prints only the preview object. Built from the same plan as the request (with the same `VALIDATION` errors), without reading body files or stdin, resolving bound values, or fetching credentials.
-- Skips `.auth()`, Context setup, `.onConfirm()`, `bind`, and network calls. Bound inputs (including [`crustjs/config`](/docs/modules/config) settings bound via `bind`) remain `{name}` placeholders listed in `bound`. Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`; other headers (even one named like an `.auth()` header), query parameters, and body fields are shown as given.
+- Prints the request as JSON and returns `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` is `"json"`, `"bytes"`, or `"none"`.
+- Validates the request without reading files or stdin, fetching credentials, setting up Contexts, confirming, or sending anything. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
+- Only `Authorization`, `Proxy-Authorization`, and `Cookie` headers show as `<redacted>`. Other headers, query parameters, and body fields appear as given.
 - Extension setup hooks (such as `--input` from [`jsonInput()`](/docs/modules/extensions/json-input)) do not run during preview. For a `/` path target, `--body` is inline only—a leading `@` (a file) or a bare `-` (stdin) is refused so a caller such as an MCP client cannot read host files or stdin. `--paginate` previews only the first page and fails when no pagination is configured.
 - Request paths start with `/`, so `my-cli api /preview` still requests `/preview`.
 
@@ -197,6 +188,20 @@ $ my-cli api /users/9 --json
 
 `acme.commands` builds one command per eligible operation plus your `.add()` commands. They behave like ordinary commands across help, completion, [`schema()`](/docs/modules/extensions/schema), [skills](/docs/modules/skills), and [MCP](/docs/modules/mcp), and require `acme.extension` and any `.use()` sources on the app.
 
+### Choose operations
+
+By default every non-deprecated operation becomes a command (excluded or skipped operations remain reachable via `api <path>`). Narrow the surface with `.each()`:
+
+<include lang="ts">../../../examples/modules/openapi.ts#curated</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#read-only</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
+
+For unattended agents over MCP, restrict mutating operations with [`mcp: false`](/docs/modules/mcp#the-mcp-key) (e.g. `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`) and optionally expose only `include: [["api", "preview"]]` so agents can dry-run requests without unrestricted `api` access.
+
+### Command inputs
+
 ```sh
 $ acme users --help                        # group from tag "Users"
 $ acme users get 42                        # GET /users/42
@@ -204,17 +209,17 @@ $ acme users list-users --role admin --limit 5 --tag a --tag b
 $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 ```
 
-| From the operation                                       | Generated command                                                                                                                      |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| First tag                                                | Kebab-case group (untagged -> root); tag `description` becomes the group's description                                                 |
-| `operationId`                                            | Kebab-case command name, stripping a leading `<group>-`                                                                                |
-| `summary`                                                | Command description                                                                                                                    |
-| Path parameters                                          | Required positional arguments in template order                                                                                        |
-| Query and header parameters                              | Typed flags (`integer`, `number`, negatable `boolean`, or `string`; string enums become `choices`; scalar arrays become repeatable)    |
-| Top-level scalar, enum, or scalar-array JSON body fields | Optional typed flags (omitted if a parameter already uses the name; still accepted via `--request-body`)                               |
-| JSON request body                                        | `--request-body` JSON flag (use [`jsonInput()`](/docs/modules/extensions/json-input)'s `--input @file` or `--input -` for files/stdin) |
-| `security: []`                                           | Public request (skips `.auth()`, including paginated pages)                                                                            |
-| 2xx JSON response schema                                 | Published [output schema](#output)                                                                                                     |
+| From the operation                                       | Generated command                                                                                                                                                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| First tag                                                | Kebab-case group (untagged -> root); tag `description` becomes the group's description                                                                                                           |
+| `operationId`                                            | Kebab-case command name, stripping a leading `<group>-`                                                                                                                                          |
+| `summary`                                                | Command description                                                                                                                                                                              |
+| Path parameters                                          | Required positional arguments in template order                                                                                                                                                  |
+| Query and header parameters                              | Typed flags (`integer`, `number`, negatable `boolean`, or `string`; string enums become `choices`; scalar arrays become repeatable)                                                              |
+| Top-level scalar, enum, or scalar-array JSON body fields | Optional typed flags (omitted if a parameter already uses the name; still accepted via `--request-body`)                                                                                         |
+| JSON request body                                        | `--request-body` takes JSON. With [`jsonInput()`](/docs/modules/extensions/json-input), `--input @file` or `--input -` expects a command input object such as `{"request-body":{"name":"Ada"}}`. |
+| `security: []`                                           | Public request (skips `.auth()`, including paginated pages)                                                                                                                                      |
+| 2xx JSON response schema                                 | Published [output schema](#output)                                                                                                                                                               |
 
 Numeric enums stay plain `number`/`integer`, and `minimum`/`maximum` are left to the API.
 
@@ -237,7 +242,7 @@ Every generated command declares [`.result()`](/docs/api/crust#resultschema), pr
 | Non-UTF-8 2xx                      | Fails (use `api <path>` for binary downloads)       |
 | Non-2xx or unexpected non-JSON 2xx | `ApiResponseError` (exit code 1)                    |
 
-An output JSON Schema is advertised when all 2xx responses share one JSON schema (or via an override's `outputSchema` when `unwrap` is used).
+Crust advertises an output schema when all 2xx responses share one JSON schema. An override’s `outputSchema` takes precedence and is required to advertise a schema when you use `unwrap`.
 
 ### Confirmation
 
@@ -245,11 +250,11 @@ When an override sets `confirm`, the command invokes `.onConfirm(ctx, message)` 
 
 ### `--paginate`
 
-Added automatically when `paginate` applies (override or `defineApi`) and the post-`unwrap` result is an array (not a tuple) or unknown:
+Crust adds `--paginate` when you configure `paginate` on the API or operation and the result schema describes an array (not a tuple). It also adds the flag when you configure pagination and use `unwrap` without an `outputSchema`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-A repeated URL, method and `init` object stops pagination even on public operations. Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
+Repeating a request with the same URL, method, and `init` object fails the command, even for public operations. Unlike `api <path> --paginate`, generated commands concatenate every page's array into a single returned array so one output schema applies. Setting `paginate` in an override on a non-array or tuple fails `crust build`. When `--paginate` is not added, a spec parameter named `paginate` remains a normal flag.
 
 ### Collisions and left-out operations
 
@@ -278,8 +283,8 @@ Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
 
 When an app registers `acme.extension` and reads `acme.commands`, `crust build` checks generated commands and overrides (apps using only `api` without `acme.commands` skip these checks):
 
+- **Unsupported document** (`unsupported-version`): convert the spec to OpenAPI 3.0 or 3.1. An operation override cannot fix it.
 - **Fails the build until resolved** (via override, `.onConfirm()`, `.add()`, or `exclude: true`):
-  - Non-OpenAPI 3.0/3.1 document (`unsupported-version`)
   - Command, group, or flag collisions (`command-collision`, `flag-collision`)
   - Invalid command, group, argument, or flag names (`unusable-name`, `unflaggable-name`) or invalid `positional` ordering (`positional-order`)
   - Unknown or stale `.override()` entries/parameters (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
@@ -309,7 +314,7 @@ Each operation passed to [`.each()`](#overrides) is an `Operation`:
   name="Operation"
 />
 
-Each entry in `Operation["params"]` has this shape (`Param` is not exported standalone from `crustjs/openapi`):
+Each `Operation["params"][number]` has this shape:
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/operations.ts" name="Param" />
 
@@ -317,7 +322,7 @@ Each entry in `Operation["params"]` has this shape (`Param` is not exported stan
 
 `acme.client` provides `call()` and `fetch()`, both bound to `baseUrl` and [`.auth()`](#authfn). Take `client` from the handle whose `extension` the app registers (or an earlier handle after the same `.auth()`).
 
-`ApiClient<Operations>` types a client whose `auth` reads no Contexts; helpers accepting any handle's client stay generic in `Operations`:
+`ApiClient<Operations>` describes a client whose `auth` reads no Contexts. To accept clients with different authentication dependencies, keep the helper generic in the second parameter, `AuthDeps`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#helper</include>
 
@@ -325,7 +330,7 @@ Each entry in `Operation["params"]` has this shape (`Param` is not exported stan
 
 ### `call(operationId, input?)`
 
-Calls an operation by `operationId` with `{ path?, query?, header?, body? }`, delegating to [`fetch()`](#fetchpath-init) (`security: []` sets `auth: false`). Path/query/header parameters serialize scalars, scalar arrays, and scalar objects per OpenAPI `explode` (cookies are never sent; empty/`. `/`..` path segments are rejected). JSON bodies set `Content-Type` and JSON 2xx responses set `Accept` unless overridden.
+Calls an operation by `operationId` with `{ path?, query?, header?, body? }`, delegating to [`fetch()`](#fetchpath-init) (`security: []` sets `auth: false`). Path/query/header parameters serialize scalars, scalar arrays, and scalar objects per OpenAPI `explode` (cookies are never sent; empty, `.`, and `..` path segments are rejected). JSON bodies set `Content-Type` and JSON 2xx responses set `Accept` unless overridden.
 
 | Response                                                | Result                                                                           |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -398,7 +403,7 @@ user.nickname;
 
 ## Authentication
 
-`bearerAuth(resolve)` adapts a token resolver—such as `@crustjs/auth`'s [`auth.token`](/docs/modules/auth#the-token-status-and-logout)—for [`.auth()`](#authfn):
+`bearerAuth(resolve)` adapts a resolver such as [`auth.token`](/docs/modules/auth#the-token-status-and-logout) for [`.auth()`](#authfn). The resolver receives `{ signal, baseUrl, ctx }` and returns `{ value, refresh? }` or a promise of it. Omit `refresh` for a fixed token from a flag or environment variable.
 
 <include lang="ts">../../../examples/modules/auth.ts#openapi</include>
 
@@ -417,4 +422,4 @@ Pass a custom `fetch` to `defineApi()` for retries (e.g. `429`), logging, or pro
 
 ## Out of scope
 
-`crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), template endpoint paths, or send form-encoded/multipart bodies from generated commands (use `api <path> --body`, or exclude the operation and write a custom command using `call()`/`fetch()`).
+`crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), or template endpoint paths. Generated commands send JSON bodies. For other text formats, use `api <path> --body … -H "Content-Type: …"`. For binary or multipart bodies, write a custom command with [`fetch()`](#fetchpath-init).

@@ -65,7 +65,7 @@ Pass `provide` with Context doubles (such as [`.of()`](/docs/guide/contexts#repl
 await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
 ```
 
-Because `process.env` and `cwd` are process-wide, an override cannot overlap an unrelated run, even one without overrides. You can still await captures inside `withEnv()` if they don't set their own overrides. A conflicting call fails (rejecting, or throwing synchronously for `runInteractive()`). Run these tests sequentially. For `runInteractive()`, the override stays active until `done` settles, so call `cancel()` and await `done` in `afterEach` if a test can fail early. To redirect config and state directories in tests, see [Storage paths](/docs/modules/store#storage-paths).
+Because `process.env` and `cwd` are process-wide, an override cannot overlap an unrelated run, even one without overrides. You can still await captures inside `withEnv()` if they don't set their own overrides. A conflicting call fails (rejecting, or throwing synchronously for `runInteractive()`). Run these tests sequentially. For `runInteractive()`, the override stays active until `done` settles, so call `cancel()` and await `done` in `afterEach` if a test can fail early. See [Isolate the environment](/docs/guide/testing#isolate-the-environment) to keep writes out of your home directory.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/capture.ts"

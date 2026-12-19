@@ -2,7 +2,7 @@
 title: "Progress"
 ---
 
-`@crustjs/progress` writes progress indicators to stderr by default. It supports task-scoped spinners, imperative handles, determinate progress, groups of concurrent indicators, themes, injected output, and static non-TTY output.
+`@crustjs/progress` shows spinners and progress bars on stderr. On a non-interactive stream, it writes final lines without animation.
 
 ## Install
 
@@ -60,7 +60,7 @@ handle.stop("success", "Deployed"); // ✓ Deployed
 
 ### Cancellation
 
-A spinner or progress indicator follows the `signal` option, else the ambient `withTerminalIO()` signal, which inside a Crust command is the invocation's `signal`. When it aborts while the indicator runs, the indicator stops with `✗` and its current message, unless a `stop()` in the same turn renders its own final line (a `finally` that the cancellation reaches, or the failed `task` of `spinner({ task })`). An indicator started after the abort, for example to show cleanup, ignores it.
+Pass `signal` to cancel an indicator, or let it use the signal from `withTerminalIO()` or the Crust invocation. On abort, a running indicator stops with `✗` and its current message unless your code stops it first, for example in `finally`. You can still start an indicator for cleanup after the abort.
 
 ### `progress(options)`
 
@@ -113,7 +113,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"` (default) | Restores the cursor and re-raises `SIGINT` when no other listener remains (exit 130). When another listener owns `SIGINT`, as Crust's `execute()` does, leaves ending the process to that owner and stops with `✗` on the next turn |
 | `false`            | Installs no handler; call `stop()` from your own cleanup                                                                                                                                                                            |
 
-Inside a Crust command the default works out of the box via the invocation's `signal` (see [Cancellation](#cancellation)). Because `"exit"` attaches a real process `SIGINT` listener even with an injected `output`, prefer `sigint: false` in tests.
+Inside a Crust command, indicators follow the invocation’s [cancellation signal](#cancellation). For tests with a TTY, prefer `sigint: false`: `"exit"` installs a process `SIGINT` listener even for an injected terminal output.
 
 ### Custom spinner frames
 
@@ -141,7 +141,7 @@ Output goes to the first of:
 
 `withTerminalIO(io, fn)` takes the same optional `{ input, output, signal }` as [`@crustjs/prompts`](/docs/modules/prompts#injecting-io) and shares its ambient scope.
 
-Standard error uses the same writer as Core's default `stderr`, keeping spinners ordered with an action's `stderr()` lines. To capture output in tests, inject an `output` or use `withTerminalIO()` instead of patching `process.stderr.write`.
+In a Crust command, indicators use the invocation’s stderr, so `run()` and `captureExecute()` capture their output. Outside Crust, test with `output` or `withTerminalIO()` instead of patching `process.stderr.write`.
 
 ## Non-interactive behavior
 

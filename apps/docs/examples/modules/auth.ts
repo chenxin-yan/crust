@@ -1,21 +1,6 @@
-import { AuthError, createAuth } from "@crustjs/auth";
-import {
-	createAuthorizationSession,
-	createTokenClient,
-	createTokenSource,
-	credentialStore,
-	defineServers,
-	deviceCodeMessage,
-	discover,
-	openBrowser,
-	startDeviceFlow,
-} from "@crustjs/auth/oauth";
-import type { AccessToken } from "@crustjs/auth/oauth";
-import { defineCommand } from "crustjs";
-import { bearerAuth, defineApi } from "crustjs/openapi";
-import type { BearerCredential } from "crustjs/openapi";
-
 //#region client
+import { createAuth } from "@crustjs/auth";
+
 const auth = createAuth({
 	app: "acme",
 	issuer: "https://login.acme.example",
@@ -33,6 +18,23 @@ await auth.login({
 	onCode: ({ message }) => console.error(message),
 });
 //#endregion
+
+import { AuthError } from "@crustjs/auth";
+import {
+	createAuthorizationSession,
+	createTokenClient,
+	createTokenSource,
+	credentialStore,
+	defineServers,
+	deviceCodeMessage,
+	discover,
+	openBrowser,
+	startDeviceFlow,
+} from "@crustjs/auth/oauth";
+import type { AccessToken } from "@crustjs/auth/oauth";
+import { defineCommand } from "crustjs";
+import { bearerAuth, defineApi } from "crustjs/openapi";
+import type { BearerCredential } from "crustjs/openapi";
 
 //#region storage
 await auth.login({

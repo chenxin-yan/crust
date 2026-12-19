@@ -89,31 +89,50 @@ const shared = [
 	["store", "SKILL", "modules/store", "lock"],
 ] as const;
 
+function exampleRegion(source: string, region: string): string {
+	const example = readFileSync(join(docs, `examples/${source}.ts`), "utf8");
+	const body = example.split(`//#region ${region}\n`)[1]?.split("//#endregion")[0];
+	if (!body) {
+		throw new Error(`Missing example: ${source}.ts#${region}`);
+	}
+	return body;
+}
+
 it("keeps the skills' embedded recipes in sync with the checked docs examples", () => {
 	for (const [pkg, page, source, ...regions] of shared) {
 		const name = pkg === "crustjs" ? pkg : `crust-${pkg}`;
 		const skill = readFileSync(join(repo, `packages/${pkg}/skills/${name}/${page}.md`), "utf8");
-		const example = readFileSync(join(docs, `examples/${source}.ts`), "utf8");
 		for (const region of regions) {
 			// Imports can be shared across regions in docs. Each skill has its own standalone imports.
-			const body = example
-				.split(`//#region ${region}\n`)[1]
-				?.split("//#endregion")[0]
-				?.replaceAll(/^import .+;\n|^.*\[!code .+\n/gm, "")
+			const body = exampleRegion(source, region)
+				.replaceAll(/^import .+;\n|^.*\[!code .+\n/gm, "")
 				.trim();
-			if (!body) {
-				throw new Error(`Missing example: ${source}.ts#${region}`);
-			}
+			expect(body, `${source}.ts#${region}`).not.toBe("");
 			expect(skill, `${name}: ${source}.ts#${region}`).toContain(body);
 		}
 	}
 });
 
-it("typechecks each published TypeScript block as a standalone module", () => {
+it("typechecks skill blocks and module quick examples as standalone TypeScript", () => {
 	// Resolve dependencies from the documentation project, not the package that owns a skill.
 	const dir = mkdtempSync(join(docs, "node_modules/.authoring-"));
 	try {
 		const files: Array<string> = [];
+		// A complete example file can type-check even if its displayed region omits an import.
+		for (const path of globSync("content/docs/modules/*.mdx", { cwd: docs })) {
+			const page = readFileSync(join(docs, path), "utf8");
+			const quick = page.match(
+				/## Quick example\s+<include lang="ts"[^>]*>\s*\S*\/examples\/([\w/-]+)\.ts#([\w-]+)/,
+			);
+			if (quick) {
+				const [, source, region] = quick;
+				const file = join(dir, `${source.replaceAll("/", "-")}.ts`);
+				writeFileSync(file, exampleRegion(source, region));
+				files.push(file);
+			}
+		}
+		expect(files.length).toBeGreaterThan(0);
+		const quickCount = files.length;
 		for (const path of globSync("packages/*/skills/**/*.md", { cwd: repo })) {
 			const source = readFileSync(join(repo, path), "utf8");
 			for (const [index, match] of [...source.matchAll(/^```ts\n([\s\S]*?)^```/gm)].entries()) {
@@ -122,7 +141,7 @@ it("typechecks each published TypeScript block as a standalone module", () => {
 				files.push(file);
 			}
 		}
-		expect(files.length).toBeGreaterThan(0);
+		expect(files.length).toBeGreaterThan(quickCount);
 		const result = spawnSync(
 			process.execPath,
 			[

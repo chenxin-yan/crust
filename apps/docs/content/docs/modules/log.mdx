@@ -2,11 +2,15 @@
 title: "Log"
 ---
 
-`@crustjs/log` sends structured diagnostics to a **sink**, a function that receives one event at a time. Choose `text()` for people, `jsonLines()` for a log processor, or supply your own function. Neither built-in writes command results to stdout. You can use the package without Crust.
+`@crustjs/log` sends structured diagnostics to a **sink**, a function that receives one event at a time. Choose `text()` for people, `jsonLines()` for a log processor, or supply your own function. Both built-in sinks write to process stderr by default.
+
+## Install
 
 ```npm
 npm install @crustjs/log
 ```
+
+## Quick example
 
 <include lang="ts">../../../examples/modules/log.ts#quick</include>
 
@@ -32,11 +36,11 @@ A custom `LogSink` receives a readonly `LogEvent`. Its `fields` is an empty obje
 
 ## Built-in sinks
 
-Both sinks default to stderr. Pass `{ output }` to use a writer with `write(text: string)` and optional `isTTY` and `columns`. Each event is one newline-terminated write. The caller owns the writer's buffering, lifetime and errors. Process stderr clears and redraws live [progress](/docs/modules/progress) around each event.
+Pass `{ output }` to use a writer with `write(text: string)` and optional `isTTY` and `columns`. Each event is one newline-terminated write. The caller owns the writer's buffering, lifetime and errors. Process stderr clears and redraws live [progress](/docs/modules/progress) around each event.
 
 ### `text(options?)`
 
-On a terminal the symbol marks the level: dim `·` for debug, cyan `•` for info, yellow `▲` for warnings and red `✗` with a bold message for errors. One or two scalar fields stay inline if they fit. Other fields align below the message. Narrow terminals get less padding and wrapped continuations. Width defaults to 80 columns when unavailable.
+On a terminal the symbol marks the level: `·` and a dimmed line for debug, cyan `•` for info, yellow `▲` for warnings and red `✗` with a bold message for errors. One or two scalar fields stay inline if they fit. Other fields align below the message. Narrow terminals get less padding and wrapped continuations. Width defaults to 80 columns when unavailable.
 
 [Style](/docs/modules/style) reads the selected output's capabilities. `NO_COLOR` doesn't change the layout; `FORCE_COLOR` follows the same rules as other styles. Redirecting stderr produces one line per event, not JSON:
 

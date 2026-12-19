@@ -64,6 +64,12 @@ $ my-cli checkout release
 
 ```ts
 import { snapshot } from "crustjs";
+import {
+  renderBashCompletion,
+  renderFishCompletion,
+  renderPowerShellCompletion,
+  renderZshCompletion,
+} from "crustjs/completion";
 
 const root = await snapshot(app);
 const bash = await renderBashCompletion(root);
@@ -130,7 +136,7 @@ Without `--output-dir`, the command also returns the script it prints, so [`--js
 .crust/artifacts/completions/my-cli.ps1
 ```
 
-The build hook renders these four files. For validated Bun runtime packages without bundler plugins, `completion <shell>` reads the shipped script and `--output-dir` copies all four. A missing script is regenerated. Other targets and separate apps render live: Node and plugins can resolve different command definitions than the Bun snapshot. Keep the first app passed to `execute()` and its definitions stable between build and launch. If you select that app at runtime, use `--no-validate` to render live (this also skips definition checks and build hooks). The hidden `__complete` command always resolves live values at invocation time.
+Validated Bun runtime packages without bundler plugins reuse the built scripts and regenerate missing files. Other builds render live. Keep the first app passed to `execute()` and its definitions stable between build and launch. If you select the app at runtime, `--no-validate` forces live rendering but also skips definition checks and build hooks. Live values always come from the running CLI.
 
 ### Saved files and autoload
 

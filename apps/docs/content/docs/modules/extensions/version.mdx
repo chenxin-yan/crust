@@ -14,7 +14,7 @@ $ my-cli --version
 my-cli v1.2.3
 ```
 
-`version()` owns the root-only `--version` flag and its short `-v`. It prints to stdout instead of running the Command Action. Subcommands reject it wherever it is typed, since the command that runs reads every flag: `my-cli deploy --version` and `my-cli --version deploy` are both an unknown flag. A subcommand may give `-v` its own meaning, such as `--verbose`, as long as it takes no value: `my-cli -v deploy` then passes it to `deploy`.
+`version()` adds `--version` and `-v` to the root. It prints the version to stdout instead of running the action. Both `my-cli deploy --version` and `my-cli --version deploy` fail because `deploy` does not accept `--version`. A subcommand can reuse `-v` for a flag that takes no value, such as `--verbose`.
 
 ## API
 
