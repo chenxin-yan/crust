@@ -188,6 +188,12 @@ node .crust/root/bin/my-cli.js --help
 
 When a release needs several hosts (for example, AOT on Linux x64 and Apple silicon), check out the same revision and install the same compiler version on each runner. List the release targets in `crust.targets`. Run `crust build --aot --target bun-linux-x64` on Linux x64 and `crust build --aot --target bun-darwin-arm64` on macOS arm64.
 
+Keep generated files identical across runners. For example, if you use `man()`, set the same [`SOURCE_DATE_EPOCH`](/docs/modules/man) before every build so the manual pages use the release commit's date instead of each runner's local date:
+
+```sh
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+```
+
 Transfer each complete `.crust/` tree to its own directory on the publishing runner. From the same project checkout, run:
 
 ```sh
