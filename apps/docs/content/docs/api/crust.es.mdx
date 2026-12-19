@@ -11,20 +11,17 @@ Las sobrecargas exactas y las restricciones genéricas están en [`command/crust
 
 ### `defineCommand(name, config?, recipe)` [#definecommandname-config-recipe]
 
+Crea una `CommandDefinition` inmutable y reutilizable con un nombre, una configuración estática y una receta. Regístrala en una aplicación con [`.add()`](#adddefinitions).
+
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#define
 </include>
 
-`defineCommand()` devuelve un `CommandDefinition` congelado: un nombre, una configuración estática y una receta. Regístralo en una aplicación con [`.add()`](#adddefinitions).
-
-- La receta recibe un `CommandDefinitionBuilder`, la variante de `Crust` que solo permite configurar.
-- Para guardar o pasar definiciones sin leer sus tipos, usa `AnyCommandDefinition`: cualquier definición es asignable a él, sean cuales sean su nombre, sus alias, su entrada o sus dependencias de Context.
-- Ni `defineCommand()` ni `.add()` ejecutan la receta. Cada adición se materializa de forma independiente la primera vez que la usa una invocación, una instantánea o una pasada de documentación.
-- La ayuda y las sugerencias ante errores tipográficos solo leen la configuración, nunca la receta.
-- Si la materialización tiene éxito, se guarda en caché; una receta que lanza un error puede volver a ejecutarse en un intento posterior. No dependas de los efectos secundarios de la receta.
-- `.use(logging)` declara que se necesita una fábrica de Context; `.provide(logging())` proporciona una instancia. El `ctx` de una definición reutilizable contiene los Contexts que declara con [`.use()`](#usefactories) o que proporciona, no los Contexts que usa su setup.
-- Una definición necesita los Contexts que declara con `.use()`, además de los que necesitan los comandos que añade con `.add()` o `.command()` y que ella misma no proporciona. TypeScript comprueba estas dependencias en el lugar donde se añade la definición; la raíz informa de las que nadie proporciona. En el entorno de ejecución, se comprueban cuando la receta se materializa, frente a los proveedores del lugar donde se añadió.
-- `definition.as(name)` devuelve la misma definición con otro nombre, de modo que una definición puede añadirse dos veces. La copia no tiene alias, ya que estos hacen referencia a la original.
+- **Builder:** La receta recibe un `CommandDefinitionBuilder`, la variante de `Crust` que solo permite configurar. Usa `AnyCommandDefinition` para pasar definiciones sin depender de sus tipos concretos.
+- **Primer uso:** Ni `defineCommand()` ni `.add()` ejecutan la receta. Puede desencadenarla una invocación, una instantánea o una herramienta de documentación. La ayuda y las sugerencias ante errores tipográficos solo leen la configuración. Evita que las recetas tengan efectos secundarios: una receta que falla puede volver a ejecutarse.
+- **Contexts:** `.use(logging)` solicita una factory; `.provide(logging())` suministra una instancia. El comando solo ve los Contexts que solicita o proporciona, no sus dependencias.
+- **Requisitos:** Una definición también necesita los Contexts que requieren sus hijos, salvo que los proporcione ella misma. TypeScript comprueba estos requisitos en el punto donde añades la definición. Crust los contrasta con los proveedores disponibles al construir el comando.
+- **Cambio de nombre:** `definition.as(name)` devuelve una copia sin alias, de modo que puedes registrar la misma definición dos veces.
 
 <auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
@@ -48,20 +45,24 @@ Las dos últimas columnas indican el motivo de `DEFINITION`.
 
 ## Constructor [#constructor]
 
+Crea una aplicación `Crust` raíz con un nombre y metadatos raíz opcionales.
+
 ```ts
 new Crust(name, meta?)
 ```
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#root
+</include>
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/command/crust.ts"
   name="RootCommandMeta"
 />
 
-Los metadatos son opcionales, a menos que una extensión instalada [los requiera](/es/docs/guide/extensions#required-root-metadata); `.extend()` comprueba ese requisito en tiempo de compilación. TypeScript rechaza cualquier otra clave en la raíz, salvo las que añaden los paquetes mediante [`CommandExtras`](/es/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras), como [`mcp`](/es/docs/modules/mcp#the-mcp-key), que la raíz acepta igual que cualquier otro comando. `version` se expone en la instantánea de la raíz. Los alias, `hidden` y `deprecated` solo se aplican a los subcomandos, así que no forman parte de los metadatos de la raíz.
-
-<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
-  ../../../examples/api/crust.ts#root
-</include>
+- **Metadatos opcionales:** Los metadatos son opcionales, salvo que una extensión instalada [los requiera](/es/docs/guide/extensions#required-root-metadata). `.extend()` comprueba ese requisito en tiempo de compilación.
+- **Claves permitidas:** `version` se expone en la instantánea raíz. Los alias, `hidden` y `deprecated` solo se aplican a los subcomandos, no a la raíz.
+- **Claves de extensiones:** TypeScript rechaza las claves raíz desconocidas, salvo las que los paquetes añaden mediante [`CommandExtras`](/es/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras), como [`mcp`](/es/docs/modules/mcp#the-mcp-key).
 
 ## Semántica del encadenamiento [#chaining-semantics]
 
@@ -71,15 +72,15 @@ Los metadatos son opcionales, a menos que una extensión instalada [los requiera
 
 TypeScript comprueba lo que puede inferir. Core comprueba las definiciones ya ensambladas:
 
-- **TypeScript** comprueba tipos y estructura: claves desconocidas, `default`/`choices` literales, orden de argumentos y posición de `variadic`, tipos de entrada de esquemas, `parse` síncrono, dependencias de Context, metadatos raíz obligatorios, vinculaciones `env`, `delimiter` con `multiple` y el alcance de audiencia de las secciones. [`crust build`](/es/docs/guide/build-and-distribution#build) ejecuta primero `tsc --noEmit`; las claves desconocidas que se le escapan a TypeScript se detectan en tiempo de ejecución como `unowned-key`.
+- **TypeScript** comprueba tipos y estructura: claves desconocidas, `default`/`choices` literales, orden de argumentos y posición de `variadic`, tipos de entrada de schemas, `parse` síncrono, dependencias de Context, metadatos raíz obligatorios, vinculaciones `env`, `delimiter` con `multiple` y el alcance de audiencia de las secciones. [`crust build`](/es/docs/guide/build-and-distribution#build) ejecuta primero `tsc --noEmit`; las claves desconocidas que se le escapan a TypeScript se detectan en tiempo de ejecución como `unowned-key`.
 - **Core** comprueba nombres, variantes, colisiones (flags, alias, comandos hermanos o de extensiones, secciones, `renderer`/`noAction` duplicados), flags de Context con el mismo nombre que no coinciden, discrepancias en la forma del valor de flags entre ancestros y subcomandos, y claves de definición sin propietario, y lanza errores [`DEFINITION`](/es/docs/api/errors).
-- Las comprobaciones de definiciones en tiempo de ejecución se ejecutan desde el código fuente (`bun`, `node`, tests) y durante la validación de [`crust build`](/es/docs/modules/crust) (`--no-validate` las omite), y no se incluyen en los artefactos compilados. Si empaquetas una CLI con otro bundler, las comprobaciones quedan fuera cuando el bundler define `__CRUST_BUILT__` como `true`, tal como hace `crust build` (`--define __CRUST_BUILT__=true` para `bun build`, `--define:__CRUST_BUILT__=true` para esbuild); no hay ninguna variable de entorno que las desactive. Mantén las definiciones estáticas en todos los entornos y valida tú mismo los nombres o flags que se obtengan en tiempo de ejecución.
+- Las comprobaciones de definiciones se ejecutan desde el código fuente y durante la validación de [`crust build`](/es/docs/modules/crust). `--no-validate` las omite. Los artefactos compilados no incluyen estas comprobaciones, así que mantén las definiciones estáticas y valida tú mismo los nombres o flags que obtengas en tiempo de ejecución.
 
-| Comprobación                                                                                                                                                                    | Cuándo                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Entradas directas del builder, nombres y alias hermanos, ids de extensión duplicados                                                                                            | En la llamada al builder                                           |
-| Validación de recetas, colisiones de flags heredados, variantes de flags reutilizadas, requisitos de Context de las definiciones añadidas, claves de definición sin propietario | Cuando el comando se usa por primera vez                           |
-| Colisiones de flags y comandos de extensiones, Contexts que faltan para `.use()` o `.provide()` de una extensión                                                                | Cuando la app se prepara: primera ejecución, `snapshot()` o `at()` |
+| Comprobación                                                                                                                                                                  | Cuándo                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Entradas directas del builder, nombres y alias hermanos, ids de extensión duplicados                                                                                          | En la llamada al builder                                           |
+| Validación de recetas, colisiones de flags heredados, variantes de flags reutilizadas, demandas de Context de las definiciones añadidas, claves de definición sin propietario | Cuando el comando se usa por primera vez                           |
+| Colisiones de flags y comandos de extensiones, Contexts que faltan para `.use()` o `.provide()` de una extensión                                                              | Cuando la app se prepara: primera ejecución, `snapshot()` o `at()` |
 
 Usa `await snapshot(app)` para validar el árbol completo sin ejecutar Command Actions.
 
@@ -90,7 +91,7 @@ const names = ["build", "deploy"];
 const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
 ```
 
-`.flags()`, `.args()`, `.add()`, `.command()`, [`run()`](#runapp-path-input-options) y [`at()`](#atapp-path) infieren sus argumentos de tipo a partir del builder. Pasar argumentos de tipo explícitos, como `.add<readonly [typeof deploy]>(deploy)` o `run<["deploy"]>(app, …)`, provoca un error de compilación (`FIX_EXPLICIT_TYPE_ARGUMENTS`). Para referirte al tipo de resultado de una ruta, escribe `ShapeRunOutcome<CommandShapeAt<(typeof app)["_types"]["shape"], ["deploy"]>>` en lugar de `Awaited<ReturnType<typeof run<["deploy"]>>>` (consulta [tipos de invocación tipada](/es/docs/api/types#typed-invocation)).
+Deja que `.flags()`, `.args()`, `.add()`, `.command()`, [`run()`](#runapp-path-input-options) y [`at()`](#atapp-path) infieran sus tipos a partir del builder. Los argumentos de tipo explícitos provocan un error de compilación. Para referirte al tipo de resultado de un comando, consulta [Invocación tipada](/es/docs/api/types#typed-invocation).
 
 ### Cadenas condicionales [#conditional-chains]
 
@@ -116,7 +117,7 @@ prod ? c.provide(db(), cache()) : c.provide(cache());
 
 ## `.args(...defs)` [#argsdefs]
 
-Define los argumentos posicionales en el orden de la llamada. Las definiciones se obtienen de `defineArg(name, def)` o de literales en línea; consulta [`ArgDef`](/es/docs/api/types#argdef).
+Define los argumentos posicionales en el orden de la llamada a partir de `defineArg(name, def)` o de literales [`ArgDef`](/es/docs/api/types#argdef) en línea.
 
 ```ts
 const copy = new Crust("copy").args(
@@ -125,11 +126,12 @@ const copy = new Crust("copy").args(
 );
 ```
 
-TypeScript comprueba, en todas las llamadas, que los nombres sean únicos, que las funciones `parse` personalizadas sean síncronas y que los argumentos sigan las [reglas de orden](/es/docs/api/types#argdef). Un argumento respaldado por un esquema recibe la [entrada sin procesar](/es/docs/guide/values-and-validation#what-the-schema-receives). Su esquema se encarga de la conversión de tipos, los valores predeterminados, la obligatoriedad y la validación, así que no puede definir además `type`, `default`, `required`, `choices` ni `parse`.
+- **Comprobaciones en tiempo de compilación:** En todas las llamadas, TypeScript comprueba que los nombres sean únicos, que las funciones `parse` personalizadas sean síncronas y que los argumentos sigan las [reglas de orden](/es/docs/api/types#argdef).
+- **Argumentos respaldados por un schema:** El schema recibe la [entrada sin procesar](/es/docs/guide/values-and-validation#what-the-schema-receives) y se encarga de la conversión de tipos, los valores predeterminados, la obligatoriedad y la validación. No puede definir además `type`, `default`, `required`, `choices` ni `parse`.
 
 ## `.flags(flags)` [#flagsflags]
 
-Define los flags locales de este comando a partir de un único registro: cada clave es el nombre de un flag sin el prefijo `--`, y cada valor es su [`FlagDef`](/es/docs/api/types#flagdef), escrito en línea o creado con [`defineFlag(def)`](/es/docs/api/types#defineflag-and-definearg). Escribe entre comillas los nombres que no sean identificadores y accede a ellos de la misma forma: `flags["dry-run"]`.
+Define los flags propios de este comando a partir de un único registro cuyas claves son los nombres de los flags (sin `--`). Cada valor es un [`FlagDef`](/es/docs/api/types#flagdef) definido en línea o el resultado de [`defineFlag(def)`](/es/docs/api/types#defineflag-and-definearg).
 
 ```ts
 const serve = new Crust("serve").flags({
@@ -140,38 +142,42 @@ const serve = new Crust("serve").flags({
 });
 ```
 
-`.flags()` acepta exactamente un registro por llamada; vuelve a llamarlo para añadir más flags.
+`.flags()` recibe un registro por llamada; vuelve a llamarlo para añadir más flags. Pon entre comillas los nombres que no sean identificadores y accede a ellos de la misma forma: `flags["dry-run"]`.
 
-- Solo las claves de cadena propias y enumerables son flags; TypeScript rechaza las claves de tipo símbolo y las claves numéricas sin comillas, así que escribe `"1.5"` en lugar de `1.5`. Los nombres con forma de entero (`"0"`, o dígitos sin cero inicial como `"2"`) se rechazan sea cual sea su longitud, porque JavaScript enumera primero las claves de índice de array y eso reordenaría la ayuda. Un registro cuyo prototipo no sea `Object.prototype` ni `null`, como uno escrito con una clave literal `__proto__`, lanza un error `DEFINITION`.
-- Una clave escrita después de un spread (`{ ...shared, out }`) reemplaza sin avisar la flag del spread con el mismo nombre. Añade los conjuntos compartidos en su propia llamada a `.flags()`: las colisiones entre llamadas sí se comprueban.
-- Los nombres largos, los alias y las variantes `short` no deben coincidir con otras flags visibles en el comando. También cuentan la clave de un [grupo exclusivo](/es/docs/guide/arguments-and-flags#one-of-several-flags) y las variantes de sus miembros.
-- Los nombres, alias y `short` se escriben sin guiones: ninguno puede estar vacío, contener espacios en blanco ni empezar por `-`. Los nombres y alias tampoco pueden contener `=`, porque `--name=value` se divide por ahí. Una variante que incumpla estas reglas lanza un error `DEFINITION`, con `reason: "empty-spelling"` si está vacía e `"invalid-spelling"` en los demás casos.
-- Los nombres y alias de un solo carácter aceptan uno o dos guiones: `aliases: ["P"]` acepta `-P` y `--P`. La documentación generada muestra ambos.
-- Una flag booleana con `default: true` o `negatable: true` acepta `--no-<spelling>` para el nombre y para cada alias largo; cualquier otra flag lo rechaza con un error `PARSE`. La documentación generada muestra las negaciones solo para `default: true`. Los nombres y alias que empiezan por `no-` están reservados.
-- Las flags respaldadas por un esquema siguen indicando `type: "string" | "boolean"` para declarar si les sigue un token de valor; el esquema recibe el valor sin procesar, incluido `undefined` cuando se omite. Con `type: "json"`, el token se analiza primero como JSON y el esquema recibe el valor ya analizado.
-- Las flags declaradas aquí no llegan a los subcomandos. Para compartir flags con los descendientes, asígnalas a un [Context](/es/docs/guide/contexts) y pásalo con `.provide()`.
+- **Claves válidas:** Solo las claves de tipo cadena propias y enumerables son flags. TypeScript rechaza las claves de tipo symbol y las claves numéricas sin comillas (escribe `"1.5"`, no `1.5`). Los nombres con forma de entero (`"0"`, o dígitos sin cero inicial como `"2"`) se rechazan sea cual sea su longitud, porque JavaScript enumera primero las claves de índice de array y eso alteraría el orden de la ayuda.
+- **Prototipo del registro:** Un registro cuyo prototipo no sea `Object.prototype` ni `null`, como uno escrito con una clave `__proto__` literal, lanza un error `DEFINITION`.
+- **Conjuntos compartidos:** Una clave escrita después de un spread de objeto (`{ ...shared, out }`) reemplaza sin avisar la flag del spread. Añade los conjuntos de flags compartidos en llamadas `.flags()` separadas para que se comprueben las colisiones.
+- **Colisiones:** Los nombres largos, los alias y las variantes `short` no deben coincidir con ninguna otra flag visible en el comando, incluidas la clave y las variantes de los miembros de un [grupo exclusivo](/es/docs/guide/arguments-and-flags#one-of-several-flags).
+- **Reglas de variantes:** Escribe los nombres, alias y `short` sin guiones. Ninguno puede estar vacío, contener espacios en blanco ni empezar por `-`; además, los nombres y alias no pueden contener `=`, que separa `--name=value`. Si se incumplen estas reglas, se lanza `DEFINITION` (`empty-spelling` o `invalid-spelling`).
+- **Variantes de un carácter:** Los nombres y alias de un solo carácter aceptan uno o dos guiones: `aliases: ["P"]` acepta `-P` y `--P`. La documentación generada muestra ambas formas.
+- **Negación:** Los nombres y alias que empiezan por `no-` están reservados. Consulta [`FlagDef`](/es/docs/api/types#flagdef) para la negación, las entradas de schema y los valores JSON.
+- **Ámbito:** Las flags locales no llegan a los subcomandos. Para compartir flags con los descendientes, adjúntalas a un [Context](/es/docs/guide/contexts) y llama a `.provide()`.
 
 ## `.use(...factories)` [#usefactories]
 
-Solo para recetas. Declara las fábricas de Context que consume una definición reutilizable, sin proporcionar instancias.
+Solo para recetas. Declara las factories de Context (o extensiones) que consume una definición reutilizable, sin proporcionar instancias.
 
-- Requiere al menos una fábrica; las llamadas repetidas se acumulan.
-- `ctx` contiene los Contexts nombrados. Para leer un Context que usa su setup, nómbralo también, lo que implica exigirlo.
-- Las exigencias y sus dependencias transitivas se comprueban cuando la definición se materializa, no en `.add()`.
-- El comando analiza los flags que poseen estos Contexts y, de forma transitiva, los de los Contexts que usa su setup. Lo mismo ocurre con los hijos `.command()` en línea añadidos después de la llamada. El tipo de flags del builder los incluye.
-- Si el Context resuelto con ese nombre proviene de otra fábrica con el mismo nombre, ese proveedor debe poseer exactamente los flags declarados: los mismos nombres con definiciones iguales, donde una función `parse` o un esquema debe ser el mismo objeto. Los Contexts que usa su setup solo pueden poseer flags que el comando analice. De lo contrario, la preparación lanza `DEFINITION` (`context-flags-not-parsed`); cambia el Context declarado o proporciona la misma fábrica.
-- Un doble `.of()` analiza los mismos flags que su fábrica. Un comando también puede aplicar `.provide()` a un Context que utilice; ambos comparten sus flags. Consulta [Flags que posee un Context](/es/docs/guide/contexts#flags-owned-by-a-context).
+```ts
+const deploy = defineCommand("deploy", (command) =>
+  command.use(logging, auth).action(async ({ ctx }) => {
+    (await ctx.logging).debug((await ctx.auth).user);
+  }),
+);
+```
 
-Una extensión, o una fábrica de extensión, también cuenta como lista de fábricas: `.use(time)` declara todos los Contexts que proporciona `time()`, con las mismas comprobaciones en tiempo de compilación, y analiza sus flags.
-
-- La app debe extender esa extensión (identificada por su id); de lo contrario, la preparación lanza `DEFINITION` (`missing-extension`).
-- Cuando la definición se materializa, también se comprueba que los Contexts que proporciona un valor de extensión estén proporcionados (un valor `.of()` no exige dependencias). Los de una fábrica solo se conocen en cada llamada, así que solo se comprueba su id.
-
-Consulta [Usar los Contexts de una extensión desde un comando](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
+- **Acumulación:** Requiere al menos una factory; las llamadas repetidas se acumulan.
+- **Contexts visibles:** `ctx` contiene solo los Contexts indicados. Para leer un Context que usa su inicialización, decláralo también en `.use()`.
+- **Comprobaciones diferidas:** Las demandas y sus dependencias transitivas se comprueban cuando se materializa la definición, no en `.add()`.
+- **Flags analizados:** El comando y los hijos `.command()` en línea que se añadan después de `.use()` analizan los flags que pertenecen a estos Contexts y a sus dependencias de inicialización transitivas. El tipo de flags del builder los incluye.
+- **Proveedores con el mismo nombre:** Si el Context lo proporciona otra factory con el mismo nombre, esta debe tener exactamente los mismos nombres de flag y definiciones equivalentes (con la misma función `parse` o el mismo objeto schema). Los Contexts que use su inicialización solo pueden tener flags que el comando analice.
+- **Flags que no coinciden:** La preparación lanza `DEFINITION` (`context-flags-not-parsed`) cuando un proveedor con el mismo nombre no coincide. Cambia el Context declarado o proporciona la misma factory.
+- **Dobles y proveedores locales:** Un doble `.of()` analiza los mismos flags que su factory. Un comando también puede proporcionar con `.provide()` un Context que utilice y compartir así sus flags. Consulta [Flags que pertenecen a un Context](/es/docs/guide/contexts#flags-owned-by-a-context).
+- **Extensiones en `.use()`:** Al pasar una extensión o una factory de extensión (como `.use(time)`), se declaran todos los Contexts que proporciona, con las mismas comprobaciones en tiempo de compilación y el mismo análisis sintáctico de flags. La app debe extender esa extensión por id; de lo contrario, la preparación lanza `DEFINITION` (`missing-extension`).
+- **Valor de extensión frente a factory:** Al materializar, también se comprueba que los Contexts que proporciona un valor de extensión estén proporcionados (`.of()` no demanda dependencias); los Contexts de una factory se conocen en cada llamada, por lo que solo se comprueba su id. Consulta [Usar los Contexts de una extensión desde un comando](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 
 ## `.provide(...instances)` [#provideinstances]
 
-Adjunta instancias de Context creadas al invocar fábricas `defineContext()`. El Context está disponible para este comando y para los descendientes que se añadan **después** de esta llamada, y se construye de forma diferida la primera vez que se lee su propiedad `ctx`.
+Adjunta instancias de Context creadas a partir de factories `defineContext()` a este comando y a los descendientes que se añadan **después** de esta llamada. Cada Context se construye de forma diferida la primera vez que se lee su propiedad `ctx`.
 
 ```ts
 const database = defineContext("database").setup((_input, options: { url: string }) => ({
@@ -184,26 +190,26 @@ const app = new Crust("my-cli")
   .action(async ({ ctx }) => (await ctx.database).url);
 ```
 
-- Las flags declaradas con `.flags()` de un Context se instalan en este comando y en los hijos `.command()` en línea que se añadan después. El tipo de flags del builder las incluye. Una definición reutilizable solo las analiza si declara el Context con [`.use()`](#usefactories); los demás comandos las rechazan como desconocidas. Consulta [Flags que pertenecen a un Context](/es/docs/guide/contexts#flags-owned-by-a-context).
-- Sus `.sections()` documentan solo el comando que lo proporciona, después de las secciones propias de ese comando. Los títulos duplicados lanzan `DEFINITION` (`duplicate-section`) durante la preparación, no en `.provide()`. Consulta [Documentación que pertenece a un Context](/es/docs/guide/contexts#documentation-owned-by-a-context).
-- Dentro de una misma llamada, las dependencias pueden aparecer en cualquier orden; entre llamadas distintas, los proveedores deben ir antes que sus consumidores.
-- TypeScript comprueba los nombres y las dependencias, mientras que las [comprobaciones de definición](#definition-checks) detectan las colisiones entre flags propias. Las comprobaciones de composición en tiempo de ejecución rechazan los proveedores declarados que faltan con un error `DEFINITION`, sin ejecutar el setup. Al obtener un Context también se comprueban los proveedores que faltan, los ciclos de dependencias y el uso indebido del ciclo de vida.
-- Un comando puede ocultar un Context heredado. Después de `.action()`, un reemplazo local debe cumplir el tipo de valor que recibió esa action.
+- **Flags propias:** El tipo de flags del builder incluye las [flags que proporciona el Context](/es/docs/guide/contexts#flags-owned-by-a-context). Los hijos en línea que se añadan después las heredan; los comandos reutilizables las habilitan con [`.use()`](#usefactories).
+- **Secciones propias:** Las `.sections()` del Context documentan solo el comando que lo proporciona, después de sus propias secciones. Los títulos duplicados lanzan `DEFINITION` (`duplicate-section`) durante la preparación, no en `.provide()`. Consulta [Documentación que pertenece a un Context](/es/docs/guide/contexts#documentation-owned-by-a-context).
+- **Orden de dependencias:** Dentro de una misma llamada, las dependencias pueden aparecer en cualquier orden. Entre llamadas distintas, los proveedores deben ir antes que sus consumidores.
+- **Validación y errores:** TypeScript comprueba los nombres y las dependencias; las [comprobaciones de definición](#definition-checks) detectan las colisiones entre flags propias. La composición en tiempo de ejecución rechaza los proveedores declarados que faltan con `DEFINITION`, sin ejecutar la inicialización; al obtener un Context también se comprueban los proveedores que faltan, los ciclos y el uso indebido del ciclo de vida.
+- **Ocultación:** Un comando puede ocultar un Context heredado. Después de `.action()`, un reemplazo local debe cumplir el tipo de valor que recibió esa acción.
 
-### Ciclo de vida del Context [#context-lifecycle]
+### Ciclo de vida de Context [#context-lifecycle]
 
-- La limpieza registrada con `defer(cleanup)` del setup, y los valores devueltos que implementan `Symbol.dispose` o `Symbol.asyncDispose`, se ejecutan en orden inverso al de registro después de los hooks `postRun`, incluso cuando la action lanza una excepción.
-- Llama a `defer` justo después de adquirir cada recurso para que se libere aunque el setup falle más adelante. Llamar a `defer` una vez finalizado el setup lanza un error `DEFINITION`.
-- Un disposable devuelto se libera automáticamente. No lo cierres también con `defer`, con `await using` ni en la action, y no lo conserves después de la invocación.
-- Un valor proporcionado mediante `factory.of(value)` se libera en cada invocación que lo obtiene. Para invocaciones repetidas, usa un fake sin disposer.
-- Espera (con `await`) las dependencias durante el setup, antes de registrar un callback de `defer` que las necesite, para que sigan activas cuando ese callback se ejecute.
-- El setup recibe el `signal` de la invocación. Pásalo a inicializaciones cancelables como `fetch(url, { signal })`; no lo reutilices para tareas de cleanup que deban completarse.
+- **Orden de liberación:** El cleanup registrado con `defer(cleanup)` y los valores devueltos que implementan `Symbol.dispose` o `Symbol.asyncDispose` se ejecutan en orden inverso al de registro después de los hooks `postRun`, incluso cuando la acción lanza una excepción.
+- **Registra pronto:** Llama a `defer` justo después de adquirir cada recurso para que, si la inicialización falla más adelante, el recurso se libere igualmente. Llamar a `defer` una vez finalizada la inicialización lanza `DEFINITION`.
+- **Liberación automática:** Los valores desechables devueltos se liberan automáticamente. No los cierres además con `defer`, `await using` ni en la acción, y no los conserves más allá de la invocación.
+- **Dobles de prueba:** Un valor de `factory.of(value)` se libera en cada invocación que lo obtiene. Si vas a reutilizarlo entre ejecuciones, usa un doble sin función de liberación.
+- **Dependencias:** Espera (`await`) las dependencias durante la inicialización antes de registrar un callback de `defer` que las necesite, para que sigan activas mientras ese callback se ejecuta.
+- **Cancelación:** La inicialización recibe la `signal` de la invocación. Pásala a inicializaciones cancelables como `fetch(url, { signal })`, pero no a tareas de cleanup que deban completarse.
 
 Consulta [Contexts](/es/docs/guide/contexts) para ver ejemplos prácticos.
 
 ## `.extend(...extensions)` [#extendextensions]
 
-Solo en la raíz. Registra [extensiones](/es/docs/guide/extensions) para toda la aplicación, en el orden en que se registran. Las extensiones deben crearse con `defineExtension()`.
+Solo en la raíz. Registra [extensiones](/es/docs/guide/extensions) de alcance global en la aplicación, creadas con `defineExtension()`, en el orden en que se registran.
 
 ```ts
 import { help, version } from "crustjs/extensions";
@@ -211,17 +217,18 @@ import { help, version } from "crustjs/extensions";
 const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- Registra cada id de extensión una sola vez por app, ya sea en una sola llamada o en varias. TypeScript rechaza los ids literales duplicados conocidos. Tras una expansión condicional de tuplas, rastrea los ids comunes a todas las ramas que pueden tener éxito. Como parte de las [comprobaciones de definición](#definition-checks), `.extend()` lanza un error `DEFINITION` (`duplicate-id`) ante duplicados, incluso en listas dinámicas.
-- Registra las extensiones antes de `.action()` para que la action vea sus tipos de flag. La app aplica las contribuciones al prepararse, así que es entonces cuando aparecen las colisiones de flags o comandos y los Contexts que falten.
-- Los comandos cuyos nombres solo se conocen en el entorno de ejecución tienen resultados `unknown` en las llamadas tipadas a `run()`. Añadirlos no cambia los tipos de resultado de los comandos registrados previamente.
-- Las extensiones se aplican a todos los comandos, tanto si se añadieron antes como después de `.extend()`. Los comandos de las extensiones se construyen la primera vez que se usan, igual que las definiciones añadidas.
-- Los Contexts que proporciona una extensión llegan a todos los comandos. Entre un `.provide()` en la raíz y un Context del mismo nombre proporcionado por una extensión, prevalece la llamada posterior, tal como infieren los tipos; el `.provide()` propio de un comando siempre prevalece.
-- Las flags que pertenecen a esos Contexts las analizan la raíz, sus hijos `.command()` en línea y los comandos que hacen `.use()` del Context o de la extensión, antes de las flags propias del comando. Las flags de un Context al que los hooks de la extensión hacen `.use()` las analizan todos los comandos.
-- El `.flags()` de una extensión registra flags solo en la raíz. Su `.globalFlags()` las registra en todos los comandos, incluida la raíz. Un comando no puede sobrescribir una flag global.
+- **Ids únicos:** Registra cada id de extensión una sola vez por app, ya sea en una sola llamada o repartido entre varias. TypeScript rechaza los ids literales duplicados conocidos (y rastrea los ids compartidos por todas las ramas posteriores de una expansión de tupla condicional).
+- **Comprobación de duplicados:** Como parte de las [comprobaciones de definición](#definition-checks), `.extend()` lanza `DEFINITION` (`duplicate-id`) ante ids duplicados, incluso en listas dinámicas.
+- **Orden de llamadas:** Registra las extensiones antes de `.action()` para que la acción vea sus tipos de flag. Las contribuciones se aplican durante la preparación, que es cuando aparecen las colisiones de flags, las colisiones de comandos y los Contexts que faltan.
+- **Alcance:** Las extensiones se aplican a todos los comandos, tanto si se añaden antes como después de `.extend()`. Los comandos de una extensión se compilan la primera vez que se usan, igual que las definiciones añadidas.
+- **Nombres de comandos dinámicos:** Los comandos que una extensión añade con nombres desconocidos para TypeScript tienen resultados `unknown` en las llamadas tipadas a `run()`, sin que cambien los tipos de resultado de los comandos registrados previamente.
+- **Precedencia de Context:** Los Contexts que aportan las extensiones llegan a todos los comandos. Entre un `.provide()` en la raíz y un Context de extensión con el mismo nombre, prevalece la llamada posterior, en consonancia con los tipos inferidos; el `.provide()` propio de un comando siempre prevalece.
+- **Flags de Context:** Crust los analiza antes que los flags propios del comando. Consulta [Inyección de dependencias](/es/docs/guide/extensions#dependency-injection) para saber qué comandos los aceptan.
+- **Flags de extensión:** `.flags()` registra flags solo en la raíz. `.globalFlags()` registra flags en todos los comandos, incluida la raíz; los comandos no pueden sobrescribir los flags globales.
 
 ## `.result(schema)` [#resultschema]
 
-Declara el resultado del comando mediante un [Standard Schema](https://standardschema.dev). No lo imprime. Usa [`.print()`](#printprinter) para presentar el resultado.
+Declara el tipo de resultado del comando y su validación mediante un [Standard Schema](https://standardschema.dev). No imprime el resultado; para dar formato a la salida, usa [`.print()`](#printprinter).
 
 ```ts
 const whoami = new Crust("whoami")
@@ -229,17 +236,17 @@ const whoami = new Crust("whoami")
   .action(() => ({ id: 1, name: "ada" }));
 ```
 
-- Si se llama antes de `.action()`, TypeScript exige que la action devuelva el tipo de entrada del esquema, o una promesa de este; una action que sea un generador asíncrono debe devolverlo con `return`. Si se llama después de `.action()`, TypeScript comprueba el tipo de retorno resuelto (awaited) que se infiere de la action frente a la entrada del esquema.
-- Cuando la action se resuelve, Crust valida su resultado; la salida resuelta (awaited) del esquema pasa a ser el `result`, tipado en `run()`.
-- Si el resultado se rechaza, la invocación falla con un error [`OUTPUT`](/es/docs/api/errors#outputerrordetails), con código de salida `1` en `execute()`.
-- Un comando sin action y sin subcomandos pasa `undefined` al esquema, cuya salida se convierte en el resultado. Una invocación `handled` (en la que un manejador de flag o `noAction` tomó el control) no tiene ningún resultado que validar.
-- Un `.result()` posterior reemplaza el esquema. Sin `.result()`, los resultados no se validan.
-- Una declaración [Standard Typed](https://standardschema.dev) (sin método `validate`, como la que genera [`declareResult<T>()`](#declareresulttjsonschema)) comprueba el tipo de retorno de la action en tiempo de compilación, sin validarlo ni transformarlo en tiempo de ejecución. Los tipos de entrada y salida deben coincidir, y un comando sin action tipa `result` como `unknown`; las declaraciones no se aceptan como `schema` de argumentos ni de flags.
-- El [`CommandSnapshot`](/es/docs/api/types#commandsnapshot) del comando tiene `output: true` y, cuando el esquema puede generarlo, su JSON Schema de salida en `outputSchema` (consulta [`standardJsonSchema()`](/es/docs/modules/core#tooling-subpath)).
+- **Comprobación de tipos:** Antes de `.action()`, TypeScript exige que la acción devuelva el tipo de entrada del schema (o una promesa de ese tipo; un generador asíncrono debe devolverlo con `return`). Después de `.action()`, TypeScript comprueba el valor que devuelve la acción, una vez resuelto con await, frente a la entrada del schema.
+- **Valor devuelto:** Cuando la acción se resuelve, Crust valida su valor devuelto; la salida resuelta del schema pasa a ser `result` en las llamadas tipadas a `run()`.
+- **Errores:** Si el resultado se rechaza, la invocación falla con [`OUTPUT`](/es/docs/api/errors#outputerrordetails) (código de salida `1` con `execute()`).
+- **Sin acción o gestionada:** Un comando sin acción ni subcomandos pasa `undefined` al schema, cuya salida pasa a ser `result`. Una invocación `handled` (handler de flag o `noAction`) no tiene ningún resultado que validar.
+- **Reemplazo:** Un `.result()` posterior reemplaza el schema. Sin `.result()`, los resultados no se validan.
+- **Declaraciones solo de tipo:** Una declaración [Standard Typed](https://standardschema.dev) (sin método `validate`, como [`declareResult<T>()`](#declareresulttjsonschema)) comprueba el tipo devuelto por la acción en tiempo de compilación, sin validación ni transformación en tiempo de ejecución. Los tipos de entrada y salida deben coincidir, un comando sin acción tipa `result` como `unknown` y las declaraciones no se admiten como `schema` de argumentos o flags.
+- **Instantáneas:** [`CommandSnapshot`](/es/docs/api/types#commandsnapshot) establece `output: true` y, cuando el schema lo admite, expone el JSON Schema de salida en `outputSchema` (consulta [`standardJsonSchema()`](/es/docs/modules/core#tooling-subpath)).
 
 ### `declareResult<T>(jsonSchema?)` [#declareresulttjsonschema]
 
-Crea una declaración para `.result()`: el resultado tiene el tipo `T`, que TypeScript contrasta con el valor con el que finaliza la action, y no se valida nada en tiempo de ejecución. Si se proporciona un JSON Schema draft 2020-12, el comando lo publica como su esquema de salida.
+Crea una declaración solo de tipos para `.result()`: TypeScript contrasta el valor que devuelve la acción con `T`, sin validación en tiempo de ejecución. Opcionalmente, puedes pasar un JSON Schema draft 2020-12 para publicarlo como schema de salida del comando.
 
 ```ts
 interface Report {
@@ -253,9 +260,7 @@ const report = new Crust("report")
 
 ## `.action(action)` [#actionaction]
 
-Define la Command Acción. Se ejecuta después de la validación, salvo que el manejador de flag de una extensión haya tomado el control (consulta el [orden de invocación](#invocation-order)). Su valor de retorno, una vez resuelto con await, se convierte en el `result` de las llamadas tipadas a `run()`, salvo que [`.result()`](#resultschema) lo declare. Un `.action()` posterior reemplaza tanto la acción como su tipo de resultado.
-
-Una acción `async function*` [emite eventos en stream](/es/docs/guide/commands#stream-events): cada valor producido con yield se entrega en tiempo real al [`event` del renderer](/es/docs/api/types#renderer) seleccionado y a la opción `onEvent` del llamador, y `run()` y `runCommand()` lo acumulan en los `events` del resultado; el valor de `return` del generador es el resultado. Crust nunca imprime eventos. Una acción que devuelve una promesa nunca emite en stream: con `async () => watch()`, el generador es el resultado y nunca se consume. Para reenviarlo, usa `return yield* watch();`.
+Define la Command Action. Se ejecuta después de la validación, salvo que el handler de un flag de una extensión tome el control (consulta el [orden de invocación](#invocation-order)).
 
 ```ts
 const greet = new Crust("greet")
@@ -263,13 +268,16 @@ const greet = new Crust("greet")
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
 
-La acción recibe `args` y `flags` tipados, el contenedor diferido `ctx`, una `signal` de cancelación, las instantáneas resueltas de `command` y `rootCommand`, `stdin` y `stdout` / `stderr`, que son los medios con los que la acción imprime: `stdout(text)` escribe una línea, `stdout.write(chunk)` escribe texto o bytes tal cual, e `isTTY` y `columns` describen el stream (consulta [E/S de terminal](/es/docs/guide/terminal-io)). `runCommand(context, path, input?, options?)` ejecuta otro comando de la app igual que [`run()`](#runapp-path-input-options), como una invocación nueva que se cancela junto con esta. Consulta [`CrustCommandContext`](/es/docs/api/types#crustcommandcontexta-f-ctx).
-
-Pasa `signal` a `fetch`, a los temporizadores o a los procesos hijo; consulta [cancelación](/es/docs/api/errors#cancellation) para saber cuándo se aborta y cómo se determina la ruta de salida.
+- **Valor de retorno:** El valor de retorno resuelto de la acción se convierte en `result` en las llamadas tipadas a `run()`, salvo que [`.result()`](#resultschema) lo declare. Un `.action()` posterior reemplaza tanto la acción como su tipo de resultado.
+- **Contexto de la acción:** Proporciona `args` y `flags` tipados, Contexts diferidos en `ctx`, una `signal` de cancelación, instantáneas de `command` y `rootCommand`, y [streams de terminal](/es/docs/guide/terminal-io) (`stdin`, `stdout`, `stderr`). Consulta [`CrustCommandContext`](/es/docs/api/types#crustcommandcontexta-f-ctx).
+- **Eventos en streaming:** Un [generador asíncrono](/es/docs/guide/commands#stream-events) envía cada yield al `event` del renderer seleccionado y, después, a `options.onEvent`. `run()` y `runCommand()` los recopilan en `outcome.events`. El valor de retorno del generador se convierte en `result`. Usa [`json()`](/es/docs/modules/extensions/json#generator-actions) para imprimir los eventos como NDJSON.
+- **Devolver un generador:** Una función `async` que devuelve una promesa nunca hace streaming (`async () => watch()` devuelve el generador como `result` sin consumirlo). Para reenviar un subgenerador, usa `return yield* watch();`.
+- **Invocaciones anidadas:** Importa [`runCommand`](/es/docs/api/types#runcommandcontext-path-input-options) desde `crustjs` y pásale el contexto de la acción original. De forma predeterminada, comparte la cancelación, pero no las instancias de Context.
+- **Cancelación:** Pasa `signal` a `fetch`, a los temporizadores o a los procesos hijo. Consulta [cancelación](/es/docs/api/errors#cancellation) para saber cuándo se aborta y cómo se decide la ruta de salida.
 
 ## `.print(printer)` [#printprinter]
 
-Usa `stdout()` en `.action()` para escribir la salida directamente y `.print()` para presentar los datos devueltos cuando ningún renderer toma el control.
+Da formato al resultado que devuelve un comando para mostrarlo de forma legible cuando ningún renderer se encarga de ello. Si prefieres escribir la salida directamente, usa `stdout()` en `.action()`.
 
 ```ts
 const whoami = new Crust("whoami")
@@ -278,20 +286,20 @@ const whoami = new Crust("whoami")
   .print(({ id, role }) => `${id}: ${role}`);
 ```
 
-- Llama a `.print()` después de `.action()` y de cualquier [`.result()`](#resultschema). El schema es opcional. Aquí el printer recibe el rol con su valor predeterminado ya aplicado y escribe `1: member`. Un valor devuelto sin más, aunque sea una cadena, nunca se imprime por sí solo.
-- El printer recibe el resultado final (incluido `undefined` si se devuelve) y `{ args, flags, stdout, rootCommand }`. Devuelve una cadena para escribirla seguida de un salto de línea, o usa `stdout(text)` o `stdout.write(chunk)` sin devolver nada. Una cadena devuelta se escribe después de cualquier escritura explícita. Envía los diagnósticos desde la acción mediante `stderr`.
-- Crust espera a que termine el printer antes de `postRun`. Si se lanza un error o se rechaza una promesa, la invocación falla. El printer de un generador recibe su valor de retorno final, no cada evento. No se ejecuta ningún printer si la acción no llegó a ejecutarse o si falló la validación.
-- Un [renderizador](/es/docs/api/types#renderer) con un método `result` **reemplaza** al printer. Por ejemplo, [`--json`](/es/docs/modules/extensions/json) omite por completo el formato. Un renderer solo de texto sigue interceptando las escrituras del printer. Un pipe por sí solo no cambia el formato.
-- [`run()`](#runapp-path-input-options) captura la misma salida en `outcome.stdout`. El printer nunca reemplaza `outcome.result`.
+- **Ubicación:** Llama a `.print()` después de `.action()` y de cualquier [`.result()`](#resultschema) (el schema es opcional). Aquí el printer ve el `role` con valor predeterminado y escribe `1: member`. Los valores devueltos tal cual, incluso las cadenas, nunca se imprimen por sí solos.
+- **Firma y salida:** Recibe el resultado final (incluido `undefined`) y `{ args, flags, stdout, rootCommand }`. Devuelve una cadena para escribirla con un salto de línea, o llama a `stdout(text)` / `stdout.write(chunk)` y no devuelvas nada; una cadena devuelta se escribe después de cualquier escritura explícita. Envía los diagnósticos desde la acción mediante `stderr`.
+- **Momento de ejecución y errores:** Crust espera al printer antes de `postRun`. Si se lanza un error o se rechaza una promesa, la invocación falla. En las acciones generadoras, el printer ve el valor final de `return`, no cada evento. No se ejecuta ningún printer si la acción no llegó a ejecutarse o si la validación falló.
+- **Precedencia del renderizador:** Un [renderizador](/es/docs/api/types#renderer) con un método `result` sustituye al printer (por ejemplo, [`--json`](/es/docs/modules/extensions/json) omite el formato). Un renderer solo de texto sigue interceptando las escrituras del printer. Redirigir únicamente la salida estándar mediante una tubería no cambia el formato.
+- **Ejecuciones programáticas:** [`run()`](#runapp-path-input-options) captura la salida del printer en `outcome.stdout` sin reemplazar `outcome.result`.
 
 ## `.add(...definitions)` [#adddefinitions]
 
-Registra definiciones con los nombres que traen consigo y pospone sus recetas hasta el primer uso. Cada adición se materializa como un nuevo comando hijo. Consulta el [ejemplo raíz](#constructor), que añade `deploy` dos veces con `.as()`.
+Registra uno o más valores `CommandDefinition` reutilizables como comandos hijo independientes con sus nombres definidos. Consulta el [ejemplo raíz](#constructor), que añade `deploy` dos veces con `.as()`.
 
-- Los nombres y alias de comandos hermanos no pueden coincidir; `.add()` los comprueba de inmediato sin ejecutar las recetas.
-- La validación de recetas, las colisiones de flags heredadas y las comprobaciones de demandas de Context se posponen hasta la materialización.
-- Una definición puede, a su vez, añadir definiciones; las anidadas acceden a los Contexts heredados declarándolos con `.use()`. Un grupo sin action no necesita declararlos también con `.use()`: traslada sus demandas al punto donde se añade, sin analizar las flags de esos Contexts.
-- Un comando añadido acepta las flags de los Contexts que declara con `.use()`, pero no las demás flags que pertenecen a Contexts en la ruta de su padre ni las flags locales del padre.
+- **Colisiones de nombres:** Los nombres y alias de comandos hermanos no pueden coincidir. `.add()` los comprueba de inmediato sin ejecutar las recetas.
+- **Comprobaciones diferidas:** Crust comprueba la receta, las flags heredadas y los Contexts requeridos en el primer uso.
+- **Definiciones anidadas:** Una definición puede añadir definiciones hijas. Los hijos anidados acceden a los Contexts heredados declarándolos con `.use()`. Un grupo sin acción no necesita declararlos con `.use()`: traslada sus demandas al punto donde se añade, sin analizar las flags de esos Contexts.
+- **Visibilidad de flags:** Un comando añadido acepta las flags de los Contexts que declara con `.use()`, pero no las demás flags que pertenecen a Contexts en la ruta de su padre ni las flags locales del padre.
 
 <Callout type="info">
   Un `.provide()` posterior no afecta a una definición ya añadida. Registra los proveedores de una
@@ -300,7 +308,7 @@ Registra definiciones con los nombres que traen consigo y pospone sus recetas ha
 
 ## `.command(name, config?, recipe)` [#commandname-config-recipe]
 
-Define un comando hijo como `.add(defineCommand(name, config?, recipe))`, pensado para comandos breves en línea. `config` acepta el mismo [`CommandConfig`](#definecommandname-config-recipe) que `defineCommand()`: descripción, alias, `hidden`, `deprecated`, uso, ejemplos y secciones. Funciona tanto en la raíz como dentro de la receta de otro comando, así que los subcomandos pueden anidarse en línea. Usa `defineCommand()` para comandos que estén en archivos separados o que se reutilicen.
+Define un comando hijo en línea. La receta hereda los Contexts y los flags que pertenecen a un Context disponibles en el padre en ese punto.
 
 ```ts
 const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
@@ -311,11 +319,13 @@ const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
 );
 ```
 
-La receta ve los Contexts y los flags que pertenecen a un Context disponibles antes de la llamada, así que su `ctx` está tipado sin necesidad de `.use()` y el comando analiza los flags de esos Contexts; el tipo `flags` de su action los incluye. Dentro de una receta, se trata de los Contexts que el padre declaró con `.use()` o `.provide()`. Los Contexts proporcionados después de `.command()` no son visibles para ella.
+- **Configuración y anidamiento:** `config` acepta el mismo [`CommandConfig`](#definecommandname-config-recipe) que `defineCommand()` (descripción, alias, `hidden`, `deprecated`, uso, ejemplos y secciones). `.command()` funciona tanto en la raíz como dentro de la receta de otro comando, así que los subcomandos pueden anidarse en línea.
+- **Herencia:** Las llamadas anteriores a `.use()` y `.provide()` del padre determinan el tipo de `ctx` y `flags` del hijo. Los proveedores declarados después no le llegan.
+- **Mover a un archivo separado:** Un `defineCommand("up", …)` reutilizable no hereda `logging` a través de `.add()`. Empieza su receta con [`command.use(logging)`](#usefactories) para conservar `ctx.logging` y `up --verbose`.
 
 ## `.group(title, block)` [#grouptitle-block]
 
-Agrupa bajo `title`, en la ayuda y en las páginas man, los comandos o flags que registra un bloque; el índice `--llms` solo muestra los grupos de flags, y las skills no muestran ninguno de los dos. El bloque recibe un handle con `add()`, `command()` y `flags()`, que funcionan igual que los métodos homónimos del builder; la primera llamada determina el tipo y, a partir de ahí, usar el otro tipo provoca un error de compilación. Devuelve el handle que devuelva la última llamada.
+Agrupa los comandos o flags registrados dentro de `block` bajo `title` en la documentación generada.
 
 ```ts
 const app = new Crust("my-cli")
@@ -325,14 +335,15 @@ const app = new Crust("my-cli")
   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-- Un grupo solo cambia la documentación, nunca el enrutamiento, el análisis ni los tipos. La instantánea lo registra en [`CommandSnapshot.groups`](/es/docs/api/types#commandsnapshot).
-- Los bloques no se anidan. Dos grupos con el mismo título aparecen como uno solo, en la posición del primero.
-- Solo se pueden agrupar los flags propios del comando: los flags de Context y los de extensiones globales aparecen en &quot;Global options&quot;, y un flag de extensión exclusivo de la raíz (`--version`), en &quot;Options&quot; de la raíz.
-- Consulta [Agrupar comandos y flags en la ayuda](/es/docs/guide/commands#group-commands-and-flags-in-help) para ver el orden que sigue la ayuda.
+- **Manejador del bloque:** El bloque recibe un manejador con `add()`, `command()` y `flags()`, equivalentes a los métodos del builder. La primera llamada define el tipo del grupo (comandos o flags); mezclar tipos produce un error de compilación. Devuelve el manejador de la última llamada.
+- **Dónde aparecen los grupos:** La ayuda y las páginas man muestran tanto los grupos de comandos como los de flags. `--llms` solo muestra los grupos de flags, y las skills no muestran ninguno. Consulta [Agrupar comandos y flags en la ayuda](/es/docs/guide/commands#group-commands-and-flags-in-help).
+- **Solo documentación:** Un grupo nunca modifica el enrutamiento, el análisis sintáctico ni los tipos. Las instantáneas lo registran en [`CommandSnapshot.groups`](/es/docs/api/types#commandsnapshot).
+- **Anidamiento y duplicados:** Los bloques no se pueden anidar. Si dos grupos tienen el mismo título, se fusionan en la posición del primero.
+- **Alcance:** Solo se pueden agrupar los flags propios del comando. Los flags de Context y de las extensiones globales aparecen en &quot;Opciones globales&quot;, y los flags de extensiones exclusivos de la raíz (`--version`), en &quot;Opciones&quot; de la raíz.
 
 ## `snapshot(app)` [#snapshotapp]
 
-Se resuelve en un [`CommandSnapshot`](/es/docs/api/types#commandsnapshot) inmutable para herramientas como generadores de documentación y de compilación. Materializa todas las recetas de comandos pendientes y las contribuciones de las extensiones, y valida el árbol completo (incluidos los flags heredados, las demandas de Context y las secciones de documentación) sin llamar a las Command Actions. Úsalo para detectar errores de definición diferidos antes de aceptar invocaciones; la promesa se rechaza si la validación falla.
+Devuelve una promesa que se resuelve en un [`CommandSnapshot`](/es/docs/api/types#commandsnapshot) inmutable para herramientas como generadores de documentación y de compilación, sin invocar las Command Actions.
 
 ```ts
 import { snapshot } from "crustjs";
@@ -340,88 +351,110 @@ import { snapshot } from "crustjs";
 const root = await snapshot(app);
 ```
 
-Durante `crust build`, todos los hooks de compilación reciben la instantánea que se toma antes de que se ejecute el primero.
+- **Validación completa:** materializa todas las recetas de comandos pendientes y las contribuciones de extensiones, y valida el árbol completo (flags heredados, demandas de Context y secciones de documentación). Se rechaza si la validación no se supera.
+- **Hooks de compilación:** durante `crust build`, cada hook de compilación recibe la instantánea tomada antes de que se ejecute el primer hook.
 
 ## `run(app, path, input?, options?)` [#runapp-path-input-options]
 
-Importa `run` desde `crustjs` para invocar un comando con una ruta tipada y una entrada estructurada, y capturar su salida. Una app que solo llama a `execute(app)` no incluye el ejecutor programático.
+Invoca un comando de forma programática con una ruta tipada y una entrada estructurada, y captura su salida sin modificar `process.exitCode`. Importa `run` desde `crustjs`.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#run
 </include>
 
-Los editores autocompletan los nombres de comandos, los nombres de argumentos y flags, y el tipo de resultado de la acción. Reglas de entrada:
+Los editores autocompletan los nombres de comandos, los nombres de argumentos y flags, y el tipo de resultado de la acción.
 
-- Los valores se vinculan directamente con las definiciones sin generar argv y luego pasan por los parsers, los schemas, los Contexts y la acción. Los parsers y schemas personalizados siguen recibiendo su entrada sin procesar, normalmente cadenas.
-- Los argumentos posicionales proporcionados deben formar un prefijo, salvo un argumento `"afterDoubleDash"`, que puede proporcionarse de forma independiente. `undefined` significa omitido. Un array vacío para un argumento variádico o un flag `multiple` cuenta como una lista vacía proporcionada: no se aplican ni el valor predeterminado ni el entorno, y si es obligatorio falla con `Missing required argument` o `Missing required flag`, igual que `--tags ""` en argv.
-- Si la entrada omite un flag, se usa su variable `env` y, en su defecto, su valor predeterminado; un valor proporcionado siempre tiene prioridad. Las variables provienen de `process.env`, así que `run()` resuelve igual que la terminal; envuelve la llamada en [`withEnv()`](/es/docs/modules/testing#withenvenv-fn) para que el resultado de una prueba no dependa del shell de quien la ejecuta. Un valor de entorno no válido falla igual que en argv, indicando el nombre de la variable pero no su valor. TypeScript permite que la entrada omita un flag `required` que tenga un vínculo `env`.
-- TypeScript rechaza claves desconocidas de argumentos, flags y de nivel superior, incluidas las de cada rama de una unión en la entrada, `args` o `flags`. Las claves con valor `undefined` cuentan como omitidas. En tiempo de ejecución, las claves desconocidas de argumentos o flags devuelven un resultado fallido antes de que se ejecute la acción.
-- El comando se selecciona únicamente por la ruta. Los segmentos de ruta desconocidos devuelven un fallo `COMMAND_NOT_FOUND`, incluso cuando el padre más cercano tiene una acción.
-- Para rutas y entradas realmente dinámicas, usa una vista `AnyCrust`; se resuelve como `RunOutcome<unknown, readonly unknown[] | undefined>`, ya que cualquier comando puede emitir eventos en stream.
+### Elegir el comando y pasar la entrada [#choose-the-command-and-pass-input]
 
-Tras el cleanup, `run()` se resuelve en un [`RunOutcome`](/es/docs/api/types#runoutcomeresult-events), con la salida capturada, el `exitCode` con el que terminaría `execute()` y un estado `completed`, `handled` o `failed`.
+- **Ruta del comando:** solo `path` selecciona el comando. Los segmentos de ruta desconocidos devuelven un fallo `COMMAND_NOT_FOUND`, incluso cuando el padre más cercano tiene una acción.
+- **Vinculación directa:** los valores se vinculan directamente con las definiciones sin generar argv y luego pasan por los parsers, los schemas, los Contexts y la acción. Los parsers y schemas personalizados siguen recibiendo la entrada sin procesar (normalmente cadenas).
+- **Argumentos posicionales:** los argumentos posicionales proporcionados deben formar un prefijo, salvo un argumento `"afterDoubleDash"`, que puede proporcionarse de forma independiente. `undefined` equivale a omitido.
+- **Listas vacías:** pasar `[]` a un argumento variádico o a una flag `multiple` cuenta como proporcionar una lista vacía: no se aplican los valores predeterminados ni las variables de entorno, y si el argumento o la flag es obligatorio, falla con `Missing required argument` o `Missing required flag` (como `--tags ""` en argv).
+- **Valores de respaldo de las flags y `env`:** si se omite una flag, se usa su variable `env` de `process.env` y, en su defecto, su valor predeterminado; un valor proporcionado siempre tiene prioridad. Un valor de entorno no válido falla igual que en argv, con el nombre de la variable pero sin mostrar su valor.
+- **Flags obligatorias con `env`:** TypeScript permite omitir una flag `required` que tenga una vinculación `env`. Envuelve las pruebas en [`withEnv()`](/es/docs/modules/testing#withenvenv-fn) para que los resultados no dependan del shell de quien las ejecuta.
+- **Claves desconocidas:** TypeScript rechaza las claves desconocidas de argumentos, de flags y de nivel superior (también entre ramas de uniones); las claves con valor `undefined` cuentan como omitidas. En el entorno de ejecución, las claves desconocidas de argumentos o flags devuelven un resultado `failed` antes de que se ejecute la acción.
+- **Entrada dinámica:** usa `AnyCrust` para rutas y entradas que solo se conocen en el entorno de ejecución. El resultado es `RunOutcome<unknown, readonly unknown[] | undefined>` porque cualquier comando puede emitir eventos por stream.
 
-- `run()` nunca muestra errores, ni llama a `onError`, ni modifica `process.exitCode`. Las comprobaciones inmediatas de definición lanzan una excepción en la llamada al builder; los errores de definición diferidos que aparecen durante `run()` producen un resultado `failed`.
-- La salida capturada es exactamente lo que se escribió, decodificado como UTF-8: `stdout("a")` seguido de `stdout("b")` captura `"a\nb\n"`. `stdout` y `stderr` se capturan por separado, por lo que no se conserva su orden relativo. Ninguno es una terminal: `isTTY` es `false` y `columns` es `undefined`.
-- La salida predeterminada de `@crustjs/prompts` y `@crustjs/progress` se captura en `stderr`. Las escrituras directas a `console` o `process`, los subprocesos y los archivos no se capturan.
-- `options.stdout` / `options.stderr` también reciben cada escritura en directo, tal como se hizo: `stdout(text)` llega como `text` más un salto de línea, y los bytes como un `Uint8Array`. `options.onEvent` recibe en directo cada evento que emite una acción generadora asíncrona, con el mismo tipo que los `events` del resultado; si devuelve una promesa, la acción la espera. `options.signal` cancela la invocación. `options.provide` acepta instancias de Context, como dobles de prueba `.of()`, que sustituyen a los Contexts con el mismo nombre solo para esta invocación, dondequiera que se proporcionen (la raíz, una extensión o un comando): `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })`. Un sustituto debe tener los mismos flags que el Context al que reemplaza, como ocurre con un doble `.of()` de la misma factory; cualquier otro produce un error `DEFINITION`. Una instancia cuyo nombre no proporciona nadie se añade igualmente al resolver del entorno de ejecución (para que sea accesible en `ctx` en tiempo de ejecución), sin registrar los flags que tenga. `run()` nunca instala un manejador de `SIGINT` ni de `SIGTERM`.
-- `options.stdin` acepta texto o bytes para que la acción los lea desde `stdin`: `run(app, ["sort"], {}, { stdin: "b\na\n" })`. Sin esta opción, `stdin` está vacío, así que una lectura se resuelve sin entrada en lugar de esperar al stdin del proceso. En ambos casos, `stdin.isTTY` es `false`.
-- La preparación se almacena en caché por builder y la comparten las llamadas posteriores a `run()`, `execute()` y `snapshot()` sobre él. Los comandos pendientes se materializan a medida que se necesitan; `snapshot()` recorre el árbol completo.
+### Leer el resultado [#read-the-outcome]
 
-Para interactuar con la terminal en las pruebas, usa `execute()` o [`runInteractive`](/es/docs/modules/testing#runinteractiveapp-argv).
+- **Valor devuelto:** Se resuelve tras el cleanup en un [`RunOutcome`](/es/docs/api/types#runoutcomeresult-events) con `status` (`completed`, `handled` o `failed`), la salida capturada y el `exitCode` con el que terminaría `execute()`.
+- **Fallos:** `run()` nunca muestra errores, ni llama a `onError`, ni modifica `process.exitCode`. Las comprobaciones inmediatas de definición lanzan una excepción en la llamada al builder; los errores de definición diferidos que aparecen durante `run()` producen un resultado `failed`.
+
+### Capturar la salida y los eventos [#capture-output-and-events]
+
+- **Streams capturados:** `outcome.stdout` y `outcome.stderr` contienen todo lo que se escribe, decodificado como UTF-8 (`stdout("a")` seguido de `stdout("b")` captura `"a\nb\n"`). Los streams se capturan por separado, así que no se conserva el orden relativo entre ellos. Ninguno es una terminal (`isTTY` es `false` y `columns` es `undefined`).
+- **Alcance de la captura:** De forma predeterminada, la salida de `@crustjs/prompts` y `@crustjs/progress` va a `stderr`. No se capturan las escrituras directas en `console` o `process`, los subprocesos ni las escrituras en archivos.
+- **Callbacks en vivo:** `options.stdout` y `options.stderr` reciben las escrituras en tiempo real, incluidos los saltos de línea y los fragmentos `Uint8Array`. `options.onEvent` recibe cada evento tipado, y la acción espera a que el callback termine antes de continuar.
+
+### Proporcionar stdin, cancelación y dobles de prueba [#supply-stdin-cancellation-and-test-doubles]
+
+- **Stdin:** `options.stdin` pasa texto o bytes a la acción (`run(app, ["sort"], {}, { stdin: "b\na\n" })`). Sin esta opción, `stdin` está vacío, así que las lecturas se resuelven sin entrada en lugar de quedarse esperando el stdin del proceso. `stdin.isTTY` siempre es `false`.
+- **Cancelación:** pasa `options.signal` para cancelar una ejecución. `run()` no instala manejadores de señales.
+- **Dobles de prueba:** pasa `options.provide` para sustituir Contexts solo en esa invocación: `run(app, ["ps"], {}, { provide: [engine.of(fakeEngine)] })` (consulta [Contexts](/es/docs/guide/contexts)). Los reemplazos deben definir los mismos flags que el Context original; de lo contrario, la ejecución falla con `DEFINITION`.
+- **Pruebas interactivas:** para interactuar con la terminal en las pruebas, usa `execute()` o [`runInteractive`](/es/docs/modules/testing#runinteractiveapp-argv).
 
 ## `at(app, path)` [#atapp-path]
 
-Importa `at` desde `crustjs` para vincular una ruta de comando tipada a un `CommandHandle` reutilizable. `handle.run(input?, options?)` acepta exactamente lo mismo que `run()` recibe después de la ruta.
+Vincula una ruta de comando tipada a un `CommandHandle` reutilizable. `handle.run(input?, options?)` acepta los mismos argumentos que `run()` después de la ruta. Importa `at` desde `crustjs`.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#at
 </include>
 
-`at()` valida la ruta de inmediato y lanza `COMMAND_NOT_FOUND` con los mismos detalles que una llamada fallida a `run()`. Esto puede materializar comandos pendientes y lanzar errores de definición diferidos. Se aceptan alias, y `handle.path` conserva la ruta tal como la escribió quien hizo la llamada. `at(app, [])` vincula la raíz. Cada handle pertenece al builder del que se obtuvo, así que obtenlo de la aplicación ya terminada.
+- **Validación inmediata:** `at()` valida la ruta en el acto y lanza `COMMAND_NOT_FOUND` con los mismos detalles que un `run()` fallido. Al materializar los comandos pendientes también pueden lanzarse errores de definición diferidos.
+- **Alias y raíz:** Se aceptan alias, y `handle.path` conserva la forma en que los escribió quien hace la llamada. `at(app, [])` vincula la raíz.
+- **Pertenencia al builder:** Un manejador pertenece al builder del que se obtuvo, así que obtenlo de la aplicación ya completa.
 
 ## `execute(app, options?)` [#executeapp-options]
 
-Importa `execute` desde `crustjs` para ejecutar una aplicación en el terminal. Analiza `process.argv.slice(2)` (u `options.argv`), renderiza los fallos y se resuelve con el código de salida. Consulta [`ExecuteOptions`](/es/docs/api/types#executeoptions).
+Ejecuta una aplicación en la terminal: realiza el análisis sintáctico de `process.argv.slice(2)` (o de `options.argv`), renderiza los fallos y se resuelve con el código de salida. Importa `execute` desde `crustjs`. Consulta [`ExecuteOptions`](/es/docs/api/types#executeoptions).
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#execute
 </include>
 
-- El código de salida es `0` si tiene éxito, o el código explícito que la acción indique con `exitCode(n)`, o un valor predeterminado de [`onResult`](/es/docs/api/types#resultdecision); `1` si falla, o el `exitCode` entero del valor lanzado, entre `1` y `255`; `2` para un error `PARSE`, `VALIDATION` o `COMMAND_NOT_FOUND`; `130` para una cancelación (`143` si la canceló `SIGTERM`, `141` si el lector de stdout desapareció). Consulta [estado de salida](/es/docs/guide/error-handling#exit-status).
-- `execute()` establece `process.exitCode` una sola vez, cuando termina la invocación, y no lee de ahí el código de salida: cualquier valor que asigne una acción o un hook se sobrescribe.
-- Un fallo se renderiza una sola vez, mediante los hooks `onError` de la extensión y después el [`error` del renderer](/es/docs/api/types#renderer) seleccionado; si no, con la función que devolvió un hook; y si no, con el renderizado predeterminado de Core. La [cancelación](/es/docs/api/errors#cancellation) omite tanto `onError` como el `error` del renderer. Solo se renderizan los fallos de cleanup. Consulta [límites de propagación](/es/docs/api/errors#propagation-boundaries).
-- En macOS y Linux, cada escritura en el stdout o stderr predeterminado se hace de forma síncrona en el descriptor de archivo 1 o 2, por lo que llega completa incluso si la acción llama a `process.exit()` justo después, y parchear `process.stdout.write` no la captura. En Windows, la salida predeterminada pasa por `process.stdout` / `process.stderr`.
-- En macOS y Linux, una escritura fallida en el stdout predeterminado lanza una excepción desde `stdout(text)` y `stdout.write(chunk)`. Cuando el lector desaparece (`app | head -1`, `EPIPE`), lanza un `AbortError` cuyo `cause` es `"SIGPIPE"` y aborta con él el `signal` de la invocación. El código de salida es `141` independientemente de lo que hiciera la acción. No se vuelve a emitir ninguna señal: Node.js y Bun ignoran `SIGPIPE`. Cualquier otro error, como `ENOSPC` de `app > /dev/full`, se lanza tal cual y hace fallar la ejecución con el código de salida `1`. Una escritura fallida en el stderr predeterminado se ignora.
-- `options.io` reemplaza los streams del proceso, por ejemplo en pruebas: `stdout` y `stderr` aceptan un [`OutputSink`](/es/docs/api/types#outputsink) que recibe cada escritura y puede indicar `isTTY` y `columns`, y `stdin` acepta un iterable asíncrono de texto o bytes, como un stream legible de Node.js. Un iterable que la acción no leyó hasta el final se cierra cuando termina la invocación (se llama a su `return()`), igual que al salir de un bucle `for await`; un stream legible de Node.js se deja abierto y en pausa. Un cierre fallido notifica un error de cleanup y convierte una salida correcta en `1`. La cancelación no espera a que termine un cierre pendiente. Los que se omitan siguen siendo los del proceso. El `stderr` inyectado también recibe la salida predeterminada de prompts y de progreso, pero no proporciona entrada para los prompts. Con `io` establecido, aunque sea solo para `stdin`, una señal de cancelación solo establece el código de salida y nunca se vuelve a emitir, de modo que un host en el mismo proceso sigue ejecutándose. Esto incluye las señales recibidas mientras un trabajo síncrono bloqueaba el bucle de eventos.
-- `options.onEvent` recibe en tiempo real cada evento que produce una acción de tipo generador asíncrono; la acción espera a la promesa que devuelve. Los eventos nunca se imprimen.
-- `options.provide` reemplaza los Contexts de la app con el mismo nombre para esta invocación, con la misma comprobación de coincidencia de flags que `run()`.
+- **Estado de salida:** `execute()` establece `process.exitCode` una sola vez al final y sobrescribe cualquier valor que haya asignado una acción o un hook. Consulta la [tabla de códigos de salida](/es/docs/guide/error-handling#exit-status).
+- **Errores:** Crust [renderiza cada fallo una sola vez](/es/docs/api/errors#rendering-in-execute). Si se cancela la ejecución, solo se renderizan los fallos de cleanup.
+- **I/O personalizada:** Pasa `options.io` para redirigir la salida o proporcionar stdin; los streams que omitas conservan los valores predeterminados del proceso. El stderr inyectado también recibe la salida de las preguntas y del progreso; el stdin inyectado no responde a las preguntas.
+- **Tipos de stream:** Pasa un [`OutputSink`](/es/docs/api/types#outputsink) por cada stream de salida y un iterable asíncrono de texto o bytes para stdin. Crust cierra los iterables sin terminar, pero deja abiertos y en pausa los streams legibles de Node.js. Consulta [`ExecuteOptions`](/es/docs/api/types#executeoptions) para conocer los errores de stream y el cleanup.
+- **Eventos y Contexts:** `options.onEvent` recibe cada evento emitido en tiempo real (y se espera a que termine antes de continuar); usa un renderer para imprimir los eventos. `options.provide` reemplaza en esta invocación los Contexts que tengan el mismo nombre, con la misma comprobación de coincidencia de flags que `run()`.
 
-Ctrl-C (`SIGINT`) y `SIGTERM` abortan el `signal` de la invocación con un `AbortError` (`cause: "SIGINT"` o `"SIGTERM"`). Cuando terminan los hooks `postRun` y el cleanup de los Contexts, `execute()` se resuelve con `130` (`SIGINT`) o `143` (`SIGTERM`), y Core vuelve a emitir la señal al salir (salvo en Windows, con `options.io` o si hay otro listener de señales instalado). Una segunda señal después de la ráfaga inicial fuerza la salida inmediata, a menos que otro listener controle la señal. Consulta [cancelación](/es/docs/api/errors#cancellation).
+### Cancelación y señales repetidas [#cancellation-and-repeated-signals]
+
+Pasa `options.signal` para [cancelar una invocación](/es/docs/api/errors#cancellation) desde el código. Ctrl+C (`SIGINT`) o `SIGTERM` interrumpen la invocación y `execute()` se resuelve con `130` o `143` tras el cleanup. Con `options.io`, Crust establece el código de salida sin volver a emitir esa primera señal.
+
+Crust ignora las señales `SIGINT` o `SIGTERM` posteriores durante los 50 ms siguientes a la primera para no actuar dos veces ante una señal reenviada. Pasado ese tiempo, una segunda señal puede terminar el proceso antes de que finalice el cleanup, a menos que otro listener la gestione.
 
 ### Orden de invocación [#invocation-order]
 
-`execute(app)` y `run()` siguen la misma secuencia. Los fallos de enrutamiento o de análisis omiten los pasos 4 a 12; con `execute()`, Core sigue eligiendo el renderer para ese fallo, después de los hooks `onError` (consulta [renderizado en `execute()`](/es/docs/api/errors#rendering-in-execute)).
+`execute(app)` y `run()` siguen la misma secuencia. Los fallos de enrutamiento o de análisis omiten los pasos 4 a 12; con `execute()`, Core sigue eligiendo el renderer para ese fallo después de los hooks `onError` (consulta [renderizado en `execute()`](/es/docs/api/errors#rendering-in-execute)).
 
-1. Preparar la aplicación: aplicar las extensiones, los flags y las secciones, y aplazar los comandos pendientes hasta que se necesiten.
-2. Enrutar la ruta del comando y materializar los comandos pendientes según se necesiten.
-3. Analizar argv (`execute()`) o vincular la entrada estructurada (`run()`).
-4. Ejecutar los hooks `setup` de las extensiones en orden de registro y, después, elegir el [renderer](/es/docs/guide/extensions#renderers) para la salida de la acción y del Context.
-5. Si el usuario pasó un flag con un manejador de extensión, ejecutar el manejador seleccionado (primero los manejadores eager y luego el del flag indicado en primer lugar) y terminar la invocación con un resultado `handled`. En caso contrario, si el comando enrutado no tiene Command Action: si tiene un hook `noAction` o subcomandos, ejecutar los pasos 7 y 8 (se omiten en un comando con subcomandos cuando `execute()` no recibió nada después de su ruta), luego ejecutar `noAction` y terminar como `handled`, o bien fallar con `Missing command. Available: …` (`VALIDATION`) si no hay hook `noAction`. Un comando hoja sin acción y sin `noAction` omite el paso 6, ejecuta los pasos 7 y 8, valida `undefined` con [`.result()`](#resultschema) (si existe) y termina con `{ status: "completed", result }`.
-6. Ejecutar los hooks `defaults` de las extensiones en orden de registro y vincular los valores que aportan y que la ejecución no incluyó; luego, los hooks `preRun` en orden de registro y, por último, las funciones que devolvieron esos hooks `preRun`. Solo se ejecutan antes de una Command Action.
-7. Comprobar los valores obligatorios y la estructura posicional.
-8. Aplicar los Standard Schemas y agregar sus incidencias.
-9. Construir los Contexts a medida que se solicitan por primera vez.
-10. Ejecutar la Command Action, validar su resultado con el schema de [`.result()`](#resultschema), si tiene uno que valide, y ofrecerlo a los [hooks `onResult`](/es/docs/guide/extensions#handle-command-results) en orden de registro hasta que uno devuelva una decisión. Presentar el resultado con el `result` del renderer o, si no existe, con el [printer](#printprinter) del comando o, en su defecto, con el `print` de la decisión, si lo hay. Si la acción es un generador asíncrono, primero se ejecuta hasta su `return`; Core llama al `stream` del renderer antes del primer evento y entrega cada evento que produce al `event` del renderer y después a `options.onEvent` antes de reanudarla.
-11. Ejecutar los hooks `postRun` de las extensiones en orden inverso de registro, pasándoles el resultado.
-12. Ejecutar el cleanup aplazado, incluido el que aplazaron los setups de las extensiones, y liberar los Contexts en orden inverso de registro.
+1. Prepara la aplicación: aplica las extensiones, los flags y las secciones, y aplaza los comandos pendientes hasta que se necesiten.
+2. Resuelve la ruta del comando y materializa los comandos pendientes según sea necesario.
+3. Analiza argv (`execute()`) o vincula la entrada estructurada (`run()`).
+4. Ejecuta los hooks `setup` de las extensiones en orden de registro y, después, elige el [renderer](/es/docs/guide/extensions#renderers) para la salida de la acción y de Context.
+5. Si gana un handler de flag, lo ejecuta y termina como `handled`. De lo contrario, para un comando sin acción:
+   - Con un hook `noAction`, valida la entrada (pasos 7 y 8), luego ejecuta el hook y termina como `handled`. Un grupo vacío con `execute()` omite la validación.
+   - Un grupo sin ese hook falla con `Missing command. Available: …` (`VALIDATION`) tras las mismas comprobaciones de entrada.
+   - Una hoja sin ese hook omite el paso 6, ejecuta los pasos 7 y 8, valida `undefined` con [`.result()`](#resultschema) si existe y finaliza con el resultado.
+6. Ejecuta los hooks `defaults` de las extensiones en orden de registro y vincula los valores que aportan y que la ejecución no incluyó; después, los hooks `preRun` en orden de registro y, por último, las funciones que devolvieron los hooks `preRun`. Solo se ejecutan antes de una Command Action.
+7. Comprueba los valores obligatorios y la estructura posicional.
+8. Aplica los Standard Schemas y agrupa sus problemas.
+9. Construye los Contexts a medida que se solicitan por primera vez.
+10. Ejecuta la Command Action y gestiona su resultado:
+    - **Streaming (`async function*`):** Core llama a `stream` del renderer antes del primer evento, pasa cada evento emitido a `event` del renderer y luego a `options.onEvent` antes de reanudar, y espera el `return` del generador.
+    - **Validación del resultado:** valida el valor devuelto con el schema de [`.result()`](#resultschema) si tiene un método `validate` y, después, lo ofrece a los [hooks `onResult`](/es/docs/guide/extensions#handle-command-results) en orden de registro hasta que uno devuelva una decisión.
+    - **Presentación:** renderiza el resultado con `result` del renderer; si no, con el [printer](#printprinter) del comando; si no, con `print` de la decisión, si existe.
+11. Ejecuta los hooks `postRun` de las extensiones en orden inverso de registro con el resultado final.
+12. Ejecuta el cleanup aplazado, incluido el que aplazaron las inicializaciones de las extensiones, y libera los Contexts en orden inverso de registro.
 
-Aunque se produzca un fallo en los pasos 4 a 10, se ejecutan igualmente los pasos 11 y 12. El orden de `.extend()` nunca cambia qué manejador se ejecuta; consulta [Hooks](/es/docs/guide/extensions#hooks).
+Un fallo en los pasos 4 a 10 no impide que se ejecuten los pasos 11 y 12. El orden de `.extend()` nunca cambia qué handler se ejecuta; consulta [Hooks](/es/docs/guide/extensions#hooks).
+
+La preparación (paso 1) se almacena en caché por builder y la reutilizan las llamadas posteriores a `run()`, `execute()` y `snapshot()` sobre él. Los comandos pendientes se materializan según sea necesario; `snapshot()` recorre el árbol completo.
 
 <Callout type="warn">
   `.action()` define el comportamiento. `run()` es el punto de entrada programático y `execute(app)`
-  es el punto de entrada desde la terminal. Las definiciones de comandos no exponen ninguno de los
-  dos.
+  es el punto de entrada de terminal. Las definiciones de comandos no exponen ninguno de los dos.
 </Callout>
 
 ## `artifactPath(path)` [#artifactpathpath]
@@ -432,9 +465,9 @@ Devuelve la ruta absoluta de un archivo o directorio distribuido con la CLI en e
   ../../../examples/api/crust.ts#artifact
 </include>
 
-- `path` empieza por el nombre de un directorio de nivel superior y puede continuar por debajo de él, como `"skills"` o `"templates/base"`. Si se pasa una ruta absoluta, un segmento vacío, `.` o `..`, o un segmento que empiece por una unidad como `D:`, se lanza una excepción.
-- No se comprueba la existencia de nada, así que es quien llama quien debe informar de que falta un archivo o directorio.
-- Desde el código fuente, lanza una excepción cuando ningún `package.json` contiene el punto de entrada.
+- **Formato de la ruta:** empieza por el nombre de un directorio de nivel superior y, opcionalmente, subrutas, como `"skills"` o `"templates/base"`. Las rutas absolutas, los segmentos vacíos, `.` o `..`, y los segmentos con prefijo de unidad como `D:` lanzan una excepción.
+- **Sin verificaciones:** no se comprueba nada en el disco, así que es quien llama quien debe informar de que falta un archivo o directorio.
+- **Desde el código fuente:** lanza una excepción cuando ningún `package.json` contiene el punto de entrada.
 
 Las rutas de artefactos no dependen de npm ni de su lanzador. Para la [distribución directa de binarios](/es/docs/guide/build-and-distribution#custom-distribution), mantén estos directorios junto al ejecutable al archivarlo o instalarlo; si copias solo el ejecutable, sus datos se quedan por el camino. Los paquetes para un entorno de ejecución usan una estructura distinta, que se muestra a continuación.
 

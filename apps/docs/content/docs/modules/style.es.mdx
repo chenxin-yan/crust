@@ -14,16 +14,9 @@ npm install @crustjs/style
 
 <include lang="ts">../../../examples/modules/style.ts#styling</include>
 
-Usa una importación de espacio de nombres como la de arriba o importa solo los nombres que necesites. En ambos casos, un empaquetador puede descartar los estilos que no uses, incluido el analizador de colores CSS si solo usas estilos con nombre.
+Importa el espacio de nombres como arriba o solo los estilos que uses. En ambos casos, el empaquetador puede descartar los estilos que no uses.
 
-## Estilos [#styling]
-
-```ts
-import { bold, green, pipe } from "@crustjs/style";
-
-const success = pipe(bold, green);
-console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
-```
+## Aplicación de estilos [#styling]
 
 Los modificadores son `bold`, `dim`, `italic`, `underline`, `inverse`, `hidden` y `strikethrough`. El paquete también exporta los 16 colores de primer plano estándar (con `gray` para el negro brillante) y 16 colores de fondo (con `bgBrightBlack`).
 

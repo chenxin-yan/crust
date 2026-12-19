@@ -49,10 +49,10 @@ $ deploy
 timeout: 5000ms
 ```
 
-`parse` 接收原始字符串，其返回类型即为 action 中该值的类型。此处 `parseDuration` 返回 `number`，且该 flag 既非必需，也未设置默认值，因此 action 接收到的是 `number | undefined`。
+`parse` 接收原始字符串，其返回类型即为 action 中该值的类型。此处 `parseDuration` 返回 `number`，且该标志既非必需，也未设置默认值，因此 action 接收到的是 `number | undefined`。
 
 - 只有 `type: "string"` 的定义才接受 `parse`。
-- 它在 `choices` 校验之后运行；对于 `multiple` 和 `variadic`，会对每个值分别运行一次；声明的 `default` 也会经过它处理。命令行解析失败时，flag 已提供的值可能会为 [`onError` 钩子](/zh-Hans/docs/api/errors#rendering-in-execute)再次转换，因此不要依赖 `parse` 来执行只应发生一次的副作用。
+- 它在 `choices` 校验之后运行；对于 `multiple` 和 `variadic`，会对每个值分别运行一次；声明的 `default` 也会经过它处理。`parse` 可能会对同一个值运行多次，因此请确保它没有副作用。
 - 要拒绝某个值，直接抛出错误即可；该错误会报告为 `Failed to parse --timeout: <message>`。
 
 ## 基于 Schema 的定义 [#schema-backed-definitions]
@@ -71,7 +71,9 @@ Error: Invalid input:
   - args.port: Too big: expected number to be <=65535
 ```
 
-在 `schema` 键中放入任意 [Standard Schema](https://standardschema.dev) 库 (Zod、Valibot、ArkType) 的 schema。Crust 会把原始输入交给该 schema，并将 schema 的输出类型提供给 Command Action。所有问题会汇总到一条消息中报告；如果 schema 校验失败但 `issues` 列表为空，则会在对应的参数或 flag 处报告为 `Validation failed`。
+在 `schema` 中放入任意 [Standard Schema](https://standardschema.dev) 库 (Zod、Valibot、ArkType) 的 schema。Crust 会校验原始输入，并将 schema 的输出类型传给 action。
+
+所有问题会汇总到一条消息中输出。如果 schema 校验失败但 `issues` 列表为空，Crust 会在对应的参数或标志处报告 `Validation failed`。
 
 ### 规则由 schema 负责 [#the-schema-owns-the-rules]
 
@@ -86,7 +88,7 @@ schema 定义不能同时设置 `parse`、`choices`、`default` 或 `required`�
 | 允许的值   | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`             |
 | 范围或结构 | `type: "integer"`、`min: 1`、`max: 65535` | `.int().min(1).max(65535)`       |
 
-文档工具 (帮助信息、man 手册页、skills、`--llms`、MCP) 会向 schema 传入缺失值进行探测，从而读回 `enum`、默认值以及是否必填，因此 schema 转换不能有副作用。
+如果库以 [JSON Schema](/zh-Hans/docs/modules/core#json-schema-from-a-standard-schema) 形式提供了选项和默认值，帮助信息及其他工具就会将其显示出来。为判断值是否必填，Crust 会用 `undefined` 进行校验。请确保 schema 转换没有副作用。
 
 `z.coerce.number()` 会把空值 (`--port ""`) 读作 `0`，也会把 `0x10` 当作数字，而 `type: "number"` 会拒绝这些值。如需拒绝空值，请写成 `z.string().trim().min(1).pipe(z.coerce.number())`。
 
@@ -102,39 +104,33 @@ TypeScript 会检查 schema 的输入类型能否接受解析器提供的值。�
 
 ### 编译时 [#at-compile-time]
 
-TypeScript 会拒绝以下情况：异步的 `parse`、在 schema 参数上设置的 `type`，以及输入类型与解析器所提供的值不匹配的 schema；参见 [`.args()`](/zh-Hans/docs/api/crust#argsdefs) 和 [`.flags()`](/zh-Hans/docs/api/crust#flagsflags)。
+TypeScript 要求 `parse` 为同步函数，并会推断 action 的输入类型：
 
-TypeScript 还会推断 action 接收到的值的类型。对于 `type` 或 `parse`，该类型为转换后的类型；若设置了 `multiple` 或 `variadic`，则为该类型的数组。如果未设置 `required` 或 `default`，该值还可能为 `undefined`，除非 `variadic` 为 `true` 或 `"passthrough"`。对于 schema，该类型为 schema 的输出类型，其中已体现了 schema 的默认值和可选性。
+- 对于 `type` 或 `parse`，action 接收转换后的值；若输入重复出现，则接收一个数组。可选值可能为 `undefined`；有关默认值和可变参数模式，请参阅[参数](/zh-Hans/docs/api/types#argdef)和 [flag](/zh-Hans/docs/api/types#flagdef)。
+- 对于 `schema`，action 接收该 schema 的输出。
 
 ### 运行时 [#at-runtime]
 
-Crust 会在 Command Action 执行前转换并校验输入。如果转换失败、`parse` 抛出异常或出现 schema 问题，Crust 会打印错误信息，以退出码 `2` 退出，并跳过 action：
+类型转换失败或 `parse` 失败会产生 `PARSE` 错误码；schema 问题会产生 `VALIDATION` 错误码。这两种[错误](/zh-Hans/docs/api/errors#codes)都会跳过 action，并以退出码 `2` 退出：
 
 ```sh
 $ wait --seconds soon
 Error: Expected a number for --seconds.
-$ echo $?
-2
+# PARSE, exit 2
 $ serve http
 Error: Invalid input:
   - args.port: Invalid input: expected number, received NaN
-$ echo $?
-2
+# VALIDATION, exit 2
 ```
-
-类型转换失败和 `parse` 失败使用 `PARSE` 错误码；schema 校验失败使用 `VALIDATION` 错误码。详见 [`CrustError` 错误码](/zh-Hans/docs/api/errors#codes)。
 
 ## 命令结果 [#command-results]
 
-命令可以通过 `.result(schema)` 声明其 action 的返回值，所用的 Standard Schema 库与前文相同。这只会校验数据，不会将其打印出来。如需显示，请在 `.action()` 之后添加 [`.print()`](/zh-Hans/docs/api/crust#printprinter)。通常在 `.action()` 之前声明 (在其之后调用也同样会检查 action 的返回类型) ：
+使用 [`.result(schema)`](/zh-Hans/docs/api/crust#resultschema) 校验 action 的返回值，并使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 将其显示出来：
 
 <include lang="ts" meta="title=&#x22;whoami.ts&#x22; twoslash">
   ../../../examples/guide/types-output.ts
 </include>
 
-- **编译时：** action 必须返回该 schema 的输入类型。在此处返回 `{ id: "1" }` 会产生 TypeScript 错误。
-- **运行时：** action 完成后，Crust 会校验其结果 (对于既没有 action 也没有子命令的命令，结果为 `undefined`) 。schema 的输出会成为 `run()` 中带类型的 `result`，因此默认值和转换都会生效。由扩展处理的调用 (例如 `--help`) 不产生结果，也就无需校验。
-- **结果未通过校验时：** 以 `OUTPUT` 错误码失败：`execute()` 以退出码 `1` 退出，`run()` 返回失败的结果。这属于命令本身的缺陷，而非用户输入有误。
-- **工具支持：** 如果 schema 能够生成 JSON Schema，命令快照会在 `outputSchema` 中以 JSON Schema 形式包含输出。Zod 4.2+ 和 ArkType 2.1.28+ 均支持；Valibot 需要使用 `@valibot/to-json-schema` 中的 `toStandardJsonSchema()`，Effect schema 则需要使用 `@crustjs/effect` 中的 [`standardSchema()`](/zh-Hans/docs/modules/effect#schemas)。
+action 返回该 schema 的输入类型。`run()` 接收的是校验后的输出，默认值和转换均已生效。输出无效属于命令本身的缺陷：`execute()` 会以退出码 `1` 退出，错误码为 `OUTPUT`。
 
 如果只需要编译时的结果类型 (以及可选的 JSON Schema 发布) ，而不需要运行时校验，可以将 [`declareResult<T>()`](/zh-Hans/docs/api/crust#declareresulttjsonschema) 传给 `.result()`。未调用 `.result()` 时，结果既不会被校验，也不会被描述。参见 [`.result()`](/zh-Hans/docs/api/crust#resultschema)。

@@ -27,16 +27,18 @@ Sin `.extend(confirmation())` en la app, TypeScript rechaza `.add()` (o `.use(co
 
 ## Comportamiento [#behavior]
 
-El Context incluye una flag booleana `--yes`, o `-y` en su forma abreviada. Siempre significa «omitir la pregunta». La aceptan los comandos que usan `.use(confirmation)`, así como la raíz y sus hijos `.command()` en línea; los demás comandos la rechazan como flag desconocida. Cuando el comando llama a `ask(message)`:
+El Context incluye un flag booleano `--yes` (`-y` en su forma abreviada), que siempre significa «omitir la pregunta». Los comandos que usan `.use(confirmation)` lo aceptan, al igual que la raíz y sus comandos hijos definidos en línea con `.command()`; los demás comandos lo rechazan como flag desconocido.
 
-- con `--yes` o `-y`, se resuelve sin preguntar;
-- cuando [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) es verdadero, muestra en stderr una pregunta de sí/no con `message`, con No como valor predeterminado. Sí resuelve; No lanza `Not confirmed: <message> Nothing was changed.` (código de salida 1). Ctrl-C o Ctrl-D cancelan el comando (código de salida 130);
-- en caso contrario, lanza el `ConfirmationRequiredError` exportado (`code`: `CONFIRMATION_REQUIRED`), `Confirmation required: <message> Pass --yes to confirm.` (código de salida 1), de modo que un script, un agente o un trabajo de CI con un pseudoterminal nunca se queda esperando una respuesta ni se completa sin confirmación.
+Cuando un comando llama a `ask(message)`:
 
-`--yes` es una flag normal:
+- **Con `--yes` o `-y`:** se resuelve de inmediato sin preguntar.
+- **En una terminal interactiva ([`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments)):** muestra una pregunta de sí/no con `message` en stderr, con No como valor predeterminado. Si se responde Sí, se resuelve; si se responde No, lanza `Not confirmed: <message> Nothing was changed.` (código de salida `1`). Ctrl-C o Ctrl-D cancelan el comando (código de salida `130`).
+- **En cualquier otro caso:** lanza el `ConfirmationRequiredError` exportado (`code`: `CONFIRMATION_REQUIRED`, mensaje: `Confirmation required: <message> Pass --yes to confirm.`, código de salida `1`). Los scripts, los agentes y los trabajos de CI con una pseudoterminal nunca se quedan bloqueados en una pregunta ni se completan sin confirmación.
 
-- [`jsonInput()`](/es/docs/modules/extensions/json-input) puede proporcionarla donde se acepte: `--input '{"yes":true}'`.
-- Solo los comandos que la aceptan la muestran en `--help`, en [`schema`](/es/docs/modules/extensions/schema) y en las entradas de herramientas de [MCP](/es/docs/modules/mcp).
+`--yes` se comporta como un flag normal en los comandos que lo aceptan:
+
+- [`jsonInput()`](/es/docs/modules/extensions/json-input) puede proporcionarlo donde se acepte: `--input '{"yes":true}'`.
+- Solo los comandos que lo aceptan lo muestran en `--help`, en [`schema`](/es/docs/modules/extensions/schema) y en las entradas de las herramientas de [MCP](/es/docs/modules/mcp).
 
 ## Limitaciones [#limitations]
 

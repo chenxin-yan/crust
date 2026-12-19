@@ -17,11 +17,11 @@ Hello!
 ```
 
 <Callout>
-  请使用 action 的 `stdout(text)` 和 `stderr(text)` 输出内容，不要使用 `console.log` 或
-  `process.stdout.write`。只有通过这两个方法输出的内容才能被
+  请使用 action 的 `stdout(text)` 和 `stderr(text)`，不要使用 `console.log` 或
+  `process.stdout.write`。Crust 会让这些写入与其自身的消息保持正确顺序，并在
   [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)
-  和[测试](/zh-Hans/docs/guide/testing)捕获，并与 Crust 自身的输出 (例如渲染后的错误信息)
-  保持正确顺序。[终端 I/O](/zh-Hans/docs/guide/terminal-io) 介绍了原始写入、stdin 以及如何检测终端。
+  和[测试](/zh-Hans/docs/guide/testing)中捕获它们。有关原始写入、stdin 和终端检测，请参阅 [终端
+  I/O](/zh-Hans/docs/guide/terminal-io)。
 </Callout>
 
 添加子命令有以下两种方式，也可以在同一个应用中混合使用：
@@ -29,18 +29,9 @@ Hello!
 - **`.command()` 内联：**&#x9002;用于小型 CLI，或仅供本应用使用的简短子命令。
 - **`defineCommand()` + `.add()`：**&#x9002;用于独立的命令文件或可复用的定义。
 
-## 命令行的路由方式 [#how-a-command-line-is-routed]
-
-Crust 从左到右读取命令行，据此选择要运行的命令：
-
-- **子命令名称决定命令。** `tool build` 会运行 `build`。子命令的名称或别名始终优先。
-- **flag 归属于实际运行的命令。** 父级已知的 flag 可以写在子命令名称之前或之后 (`tool -c prod build` 与 `tool build -c prod` 完全等价) ；只有子命令认识的 flag 必须写在子命令名称之后。子命令可以沿用父级 flag 的同名写法，但前提是两者要么都接受值，要么都不接受值 (由[定义检查](/zh-Hans/docs/api/crust#definition-checks)强制约束) 。
-- **命令的 action 即其默认行为。** 单独运行 `tool` 时，如果根命令定义了 `.action()`，就会执行它。不对应任何子命令的词，如果 action 声明了[参数](/zh-Hans/docs/guide/arguments-and-flags#arguments)，就会作为参数传入；如果没有声明任何参数，则会被视为[未知命令](#unknown-commands)。
-- **命令组会显示帮助。** 安装了 [`help()`](/zh-Hans/docs/modules/extensions/help) 时，单独运行 `tool` 会打印帮助信息并以 `0` 退出，即使有必需的 flag 未设置也是如此；未安装 `help()` 时，则会报错 `Missing command. Available: build` (退出码 `2`) 。命令组名称之后输入的任何内容都会先经过校验。
-
 ## 在单个文件中扩展 [#grow-in-one-file]
 
-`.command(name, config?, callback)` 会就地定义子命令的 flag 和 action。可选的 `config` 与 `defineCommand()` 接收的元数据相同，例如帮助信息中列出的 `description`。在回调中再调用 `.command()`，即可继续嵌套一层。
+在 `.command(name, config?, recipe)` 中，`recipe` 定义子命令的 flag 和 action。可选的 `config` 接收与 `defineCommand()` 相同的元数据，例如 `description`。在 `recipe` 中再调用 `.command()`，即可继续嵌套一层。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -94,7 +85,7 @@ src/
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    `.add()` 会返回一个新的定义。将这个新定义传给 `execute()`，CLI 才会包含添加的命令。
+    `.add()` 会返回一个新的构建器。将它传给 `execute()`，即可包含添加的命令。
 
     ```sh
     $ my-cli greet Ada
@@ -104,36 +95,38 @@ src/
   </Step>
 </Steps>
 
+## 命令行的路由方式 [#how-a-command-line-is-routed]
+
+Crust 从左到右读取命令行，据此选择要运行的命令：
+
+- **子命令名称决定命令。** `tool build` 会运行 `build`。子命令的名称或别名始终优先。
+- **flag 归属于实际运行的命令。** 父级的 `.flags()` 不会被子命令继承。如果只有 `build` 声明了 `-c`，请使用 `tool build -c prod`。若想让 `tool -c prod build` 同样生效，两个命令都必须接受 `-c`，并且在它是否接受值这一点上保持一致。
+- **显式共享 flag。** 如果多个命令需要同一项设置，请使用 [Context](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)；如果要作用于所有命令，请使用扩展的 [`.globalFlags()`](/zh-Hans/docs/guide/extensions#owned-flags-and-commands)。
+- **命令的 action 即其默认行为。** 单独运行 `tool` 时，如果根命令定义了 `.action()`，就会执行它。不对应任何子命令的词，如果 action 声明了[参数](/zh-Hans/docs/guide/arguments-and-flags#arguments)，就会作为参数传入；如果没有声明任何参数，则会被视为[未知命令](#unknown-commands)。
+- **命令组会显示帮助。** 安装了 [`help()`](/zh-Hans/docs/modules/extensions/help) 时，单独运行 `tool` 会打印帮助信息并以 `0` 退出，即使有必需的 flag 未设置也是如此；未安装 `help()` 时，则会报错 `Missing command. Available: build` (退出码 `2`) 。`tool --bogus` 这类无效输入仍会报错。
+
 ## 在帮助中对命令和 flag 分组 [#group-commands-and-flags-in-help]
 
-命令帮助可以用 `examples` 开头，并通过 `.group(title, block)` 将命令或 flag 归到各个标题下。block 中注册的所有内容都属于该分组：`g.add()` 和 `g.command()` 构成命令分组，`g.flags()` 构成 flag 分组。分组类型由第一次调用决定，再调用另一类方法会导致编译错误；block 不支持嵌套。
+在命令的配置中添加 `examples`，并通过 `.group(title, block)` 将命令或 flag 归到各个标题下。使用 `g.add()` 或 `g.command()` 构成命令分组，使用 `g.flags()` 构成 flag 分组。每个 block 只能包含一种类型 (混用会导致编译错误) ，且 block 不支持嵌套。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-groups.ts
 </include>
 
+`--help` 输出节选：
+
 ```sh
 $ my-cli --help
-my-cli
-
-Usage:
-  my-cli <command> [options]
-
+# …
 Core commands:
   deploy     Deploy a release
 
 Additional commands:
   doctor     Check the setup
-
-Global options:
-  -h, --help                   Show help
+# …
 
 $ my-cli deploy --help
-my-cli deploy - Deploy a release
-
-Usage:
-  my-cli deploy [options]
-
+# …
 Examples:
   my-cli deploy --memory 512M
 
@@ -142,9 +135,7 @@ Options:
 
 Resources:
   --memory <bytes>             Memory limit
-
-Global options:
-  -h, --help                   Show help
+# …
 ```
 
 - 分组仅影响文档 (路由、解析和类型均不受影响) ，且分组由父级决定，因此同一个定义可以出现在不同的标题下。
@@ -188,7 +179,9 @@ Exit codes:
 
 `run()` 会解析为一个结果对象，其中包含捕获到的 `stdout` 和 `stderr`，以及 `status` (`"completed"`、`"handled"` 或 `"failed"`) 。可以检查 `outcome.status` 来处理失败情况 (如上例所示) ，或在读取 `outcome.result` 之前先收窄类型。
 
-与 `execute(app)` 不同，它不会渲染错误，也不会设置 `process.exitCode`。输入中未提供的 flag 会回退到 `process.env` 中对应的 `env` 变量，这与命令行中的行为一致；在测试中，可以使用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 将调用与调用方的 shell 环境隔离开。输入规则请参阅 [`run()` 参考](/zh-Hans/docs/api/crust#runapp-path-input-options)，测试相关内容请参阅[测试](/zh-Hans/docs/guide/testing)。
+与 `execute(app)` 不同，`run()` 不会渲染错误，也不会设置 `process.exitCode`。
+
+未提供的 flag 仍会回退到 `process.env` 中对应的 `env` 变量；可以使用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 隔离测试。输入规则请参阅 [`run()` 参考](/zh-Hans/docs/api/crust#runapp-path-input-options)，测试辅助工具请参阅[测试](/zh-Hans/docs/guide/testing)。
 
 ## 流式事件 [#stream-events]
 
@@ -198,11 +191,9 @@ Exit codes:
   ../../../examples/guide/commands-stream.ts
 </include>
 
-事件是给程序用的：Crust 从不打印它们。实时消息请使用 `stdout(text)` 或 `stderr(text)` 输出，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。
+在文本模式下，实时消息请使用 `stdout()` 或 `stderr()` 输出，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。即使 action 失败，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也会收集事件。[`--json`](/zh-Hans/docs/modules/extensions/json#generator-actions) 会将事件以 NDJSON 格式流式输出。
 
-- **投递与结果：** 每个事件会实时发送给所选[渲染器](/zh-Hans/docs/guide/extensions#renderers)的 `event`，再发送给 `options.onEvent`，并在每个 `yield` 处暂停，直到两者都处理完毕。`execute()` 不会保留任何事件历史，即使存在 `postRun` 钩子也是如此。`run()` 会把所有 yield 出的事件收集到 `outcome.events` 中 (类型根据 yield 推断) ，即使命令在流式输出中途失败也不例外。
-- **取消与错误：** 中止 `signal`，或者渲染器的 `stream`、渲染器的 `event` 或 `onEvent` 抛出异常，都会关闭生成器 (并执行其 `finally` 块) ，导致本次调用失败。若希望更快停止，可将 `signal` 传给两次 yield 之间执行的工作。有关清理和错误包装的详细信息，请参阅[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)和 [`Renderer`](/zh-Hans/docs/api/types#renderer)。
-- **仅限直接返回的生成器：** 只有当 action 直接返回异步生成器 (例如 `async function*`) 时，才会进行流式输出；如需转发另一个生成器，请使用 `return yield* watch()`。如果从普通的 `async` 函数返回生成器，该生成器会被当作结果处理。
+请直接返回异步生成器，而不是返回解析为生成器的 promise。可将 `signal` 传给两次 yield 之间执行的工作，以便在取消时将其停止。有关投递和清理的详细信息，请参阅 [`.action()`](/zh-Hans/docs/api/crust#actionaction)。
 
 ## 未知命令 [#unknown-commands]
 
@@ -215,7 +206,7 @@ $ echo $?
 
 [在单个文件中扩展](#grow-in-one-file)中的 `tool` 有子命令，但自身没有 action，因此遇到未知名称时会以退出码 `2` 失败，即[用法错误](/zh-Hans/docs/guide/error-handling#exit-status)状态。如果父命令的 `.action()` 未声明任何参数，也会以同样的方式失败。
 
-如果父命令的 `.action()` 声明了参数，匹配的子命令仍然优先，其余的词则作为它的[参数](/zh-Hans/docs/guide/arguments-and-flags#arguments)。action 仍然可以拒绝某个词：`throw unknownCommand(command, name)` (从 `crustjs` 导入，并传入 action 的 `command`) 会抛出与 Crust 自身相同的 `COMMAND_NOT_FOUND` 错误，因此 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 依然能给出子命令建议。
+如果父命令的 `.action()` 声明了参数，匹配的子命令仍然优先，其余的词则作为它的[参数](/zh-Hans/docs/guide/arguments-and-flags#arguments)。如果不想让 action 接收某个词，可以 `throw unknownCommand(command, name)` (从 `crustjs` 导入，并传入 action 的 `command`)。它会抛出 Crust 的 `COMMAND_NOT_FOUND` 错误，因此 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 依然能给出子命令建议。
 
 ### 插件和脚本 [#plugins-and-scripts]
 

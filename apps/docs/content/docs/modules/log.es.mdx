@@ -2,11 +2,15 @@
 title: "Log"
 ---
 
-`@crustjs/log` envía diagnósticos estructurados a un **sink**, una función que recibe los eventos de uno en uno. Elige `text()` si el destinatario es una persona, `jsonLines()` si es un procesador de logs, o usa tu propia función. Ninguna de las opciones integradas escribe en stdout los resultados de los comandos. Puedes usar el paquete sin Crust.
+`@crustjs/log` envía diagnósticos estructurados a un **sink**, una función que recibe los eventos de uno en uno. Elige `text()` si el destinatario es una persona, `jsonLines()` si es un procesador de logs, o usa tu propia función. De forma predeterminada, ambos sinks integrados escriben en el stderr del proceso.
+
+## Instalación [#install]
 
 ```npm
 npm install @crustjs/log
 ```
+
+## Ejemplo rápido [#quick-example]
 
 <include lang="ts">../../../examples/modules/log.ts#quick</include>
 
@@ -32,11 +36,13 @@ Un `LogSink` personalizado recibe un `LogEvent` de solo lectura. Si se omite, su
 
 ## Sinks integrados [#built-in-sinks]
 
-Ambos sinks escriben en stderr de forma predeterminada. Pasa `{ output }` para usar un escritor con `write(text: string)` y, opcionalmente, `isTTY` y `columns`. Cada evento se emite en una sola escritura terminada en salto de línea. El código que realiza la llamada se encarga del almacenamiento en búfer, el ciclo de vida y los errores del escritor. Con el stderr del proceso, el [progreso](/es/docs/modules/progress) en vivo se borra y se vuelve a dibujar alrededor de cada evento.
+Pasa `{ output }` para usar un escritor con `write(text: string)` y, opcionalmente, `isTTY` y `columns`. Cada evento se emite en una sola escritura terminada en salto de línea. El código que realiza la llamada se encarga del almacenamiento en búfer, el ciclo de vida y los errores del escritor. Con el stderr del proceso, el [progreso](/es/docs/modules/progress) en vivo se borra y se vuelve a dibujar alrededor de cada evento.
 
 ### `text(options?)` [#textoptions]
 
-En una terminal, el símbolo indica el nivel: `·` atenuado para debug, `•` cian para info, `▲` amarillo para advertencias y `✗` rojo con el mensaje en negrita para errores. Uno o dos campos escalares se mantienen en la misma línea si caben. Los demás campos se alinean debajo del mensaje. En las terminales estrechas se usa menos relleno y las líneas de continuación se ajustan. Si no se puede determinar el ancho, se usa un valor predeterminado de 80 columnas.
+Las líneas de debug se muestran atenuadas (`·`). Info usa un `•` cian, las advertencias un `▲` amarillo y los errores un `✗` rojo con el mensaje en negrita.
+
+Uno o dos campos escalares se mantienen en la misma línea si caben. Los demás campos se alinean debajo del mensaje. En las terminales estrechas se usa menos relleno y las líneas de continuación se ajustan. Si no se puede determinar el ancho, se usa un valor predeterminado de 80 columnas.
 
 [Style](/es/docs/modules/style) lee las capacidades de la salida seleccionada. `NO_COLOR` no cambia el diseño; `FORCE_COLOR` sigue las mismas reglas que los demás estilos. Si se redirige stderr, se genera una línea por evento, no JSON:
 

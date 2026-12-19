@@ -20,18 +20,29 @@ $ my-cli --llms
 …
 ```
 
-`schema()` は `schema [path...]` コマンドと、ルートのみで使えるブール型の `--llms` フラグを追加します。独自の `schema` コマンドを持つアプリケーションでは、`schema({ commandName: "describe" })` のように `commandName` でこのコマンドの名前を変更できます。[`search()`](/ja/docs/modules/extensions/search#search-task) と同様に、名前をリテラルで指定すれば、コマンドツリーの型付けは維持されます。
+`schema()` は `schema [path...]` コマンドと、ルートのみで使えるブール型の `--llms` フラグを追加します。
 
-## `schema [path...]` [#schema-path]
+## オプション [#options]
 
-`path` で指定したコマンド (`path` を省略した場合はルートコマンド) を説明する JSON を 1 行出力します。
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/schema.ts"
+  name="SchemaOptions"
+/>
 
-- `input`: コマンドの引数とフラグを 1 つのフラットなオブジェクトにまとめた JSON Schema で、[`commandInputSchema()`](/ja/docs/modules/core#tooling-subpath) によって生成されます。[`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input` や [MCP](/ja/docs/modules/mcp) サーバーが受け付けるのは、このオブジェクトです。
-- `output`: 結果を表す draft 2020-12 の JSON Schema で、コマンドの [`.result()`](/ja/docs/api/crust#resultschema) スキーマから生成されます。コマンドに `.result()` がない場合や、そのスキーマから JSON Schema を生成できない場合は省略されます ([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照) 。
+CLI にすでに `schema` コマンドがある場合は、`schema({ commandName: "describe" })` のように `commandName` でこのコマンドの名前を変更できます。[`search()`](/ja/docs/modules/extensions/search#options) と同様に、文字列リテラルを渡せば、コマンドツリーの型チェックは維持されます。
 
-パスの各セグメントには、ルーティングと同様に正規のコマンド名またはエイリアスを指定します。非表示のコマンドも解決対象です。不明なセグメントがあると、そのセグメントまでのパスを含む [`COMMAND_NOT_FOUND`](/ja/docs/api/errors) エラー (例: `Unknown command "remote ad".`) で失敗します。[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) は、ほかの不明なコマンドの場合と同じく、このエラーにも候補を追加します。
+## 動作 [#behavior]
 
-このコマンドはオブジェクトも返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) では実行結果の `result` として受け取れます。また、[`--json`](/ja/docs/modules/extensions/json) 指定時は同じ行が stdout に 1 回だけ出力され、stderr には何も出力されません。
+### `schema [path...]` [#schema-path]
+
+`path` で指定したコマンド (`path` を省略した場合はルートコマンド) を説明する JSON を 1 行で出力します。
+
+- `input`: コマンドの引数とフラグを 1 つのフラットなオブジェクトにまとめた JSON Schema です。[`commandInputSchema()`](/ja/docs/modules/core#tooling-subpath) によって生成されます。[`jsonInput()`](/ja/docs/modules/extensions/json-input) の `--input` や [MCP](/ja/docs/modules/mcp) が受け付ける形式と同じです。
+- `output`: 結果を表す draft 2020-12 の JSON Schema です。コマンドの [`.result()`](/ja/docs/api/crust#resultschema) スキーマから生成されます。コマンドに `.result()` がない場合や、そのスキーマから JSON Schema を生成できない場合は省略されます ([`standardJsonSchema()`](/ja/docs/modules/core#tooling-subpath) を参照) 。
+
+パスの各セグメントは、正式なコマンド名またはエイリアスと照合されます (非表示のコマンドも対象です) 。不明なセグメントがあると、そのセグメントまでのパスを示す [`COMMAND_NOT_FOUND`](/ja/docs/api/errors) エラーで失敗します (例: `Unknown command "remote ad".`) 。[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) をインストールしている場合は、候補も提示されます。
+
+このコマンドはオブジェクトを返り値としても返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを `result` として受け取ります。また [`--json`](/ja/docs/modules/extensions/json) を指定した場合は、同じ行が標準出力に 1 回だけ出力され、stderr には何も出力されません。
 
 ```ts
 import { run } from "crustjs";
@@ -39,19 +50,18 @@ import { run } from "crustjs";
 const outcome = await run(app, ["schema"], { args: { path: ["deploy"] } });
 ```
 
-Standard Schema ベースの引数とフラグは、`run()` がその形式を受け付ける場合はスキーマの入力 JSON Schema で、それ以外の場合はトークン型で記述されます。詳しくは [MCP の入力マッピング](/ja/docs/modules/mcp#tools)を参照してください。
+Standard Schema に基づく引数とフラグは、`run()` がその形式を受け付ける場合はスキーマの入力 JSON Schema を、それ以外の場合はトークンの型を使用します。詳しくは [MCP の入力マッピング](/ja/docs/modules/mcp#tools)を参照してください。
 
-## `--llms` [#--llms]
+### `--llms` [#--llms]
 
-表示対象のすべてのコマンドについて、コンパクトな Markdown 形式のインデックスを出力します。複数のコマンドが一覧に含まれる場合は、まず `--help` や `--json` など、すべてのコマンドが同じ定義で継承する `Global flags` を一度だけ列挙します。続いて、各コマンドについて次の内容を出力します。
+表示対象のすべてのコマンドについて、コンパクトな Markdown インデックスを出力します (非表示のコマンドは除外されます) 。
 
-- 使用方法の行を含む `## ` 見出しと、その説明および `examples`
-- 引数とフラグ、およびそれぞれの型、説明、環境変数、デフォルト値と選択肢 (スキーマで定義されたデフォルト値と選択肢を含む) 。カスタムの `valueName` を持つフラグでは、`` `--memory <bytes>` `` のようにその値が表示されます。フラグは `Flags`、宣言された [`.group()`](/ja/docs/api/crust#grouptitle-block) のタイトル、`Global flags` の各グループに分けて表示されます
-- `### ` 見出しとして出力される[ドキュメントセクション](/ja/docs/guide/extensions#section-consumers)。`literal` セクションの本文はフェンス付きコードブロックとして出力されます。ただし、`except: [schema]` を持つもの、または `schema` を含まない `only` リストを持つものは除きます
+- **共有フラグ:** 複数のコマンドが一覧に含まれる場合、定義が同一の継承された共有フラグ (`--help` や `--json` など) は、先頭の `Global flags` の下にまとめて一度だけ表示されます。
+- **コマンドの詳細:** 各コマンドには `## ` 見出しが付き、使用方法の行、説明、`examples` が記載されます。続いて引数とフラグ (型、説明、環境変数、デフォルト値、スキーマで定義されたものを含む選択肢、`` `--memory <bytes>` `` のようなカスタムの `valueName`) が、`Flags`、宣言された [`.group()`](/ja/docs/api/crust#grouptitle-block) のタイトル、`Global flags` ごとにグループ化されて表示されます。
+- **セクション:** [ドキュメントセクション](/ja/docs/guide/extensions#section-consumers) は `### ` 見出しとして表示されます (`literal` の本文はフェンス付きコードブロックで表示) 。ただし、`except: [schema]` を指定したセクションや、`schema` を含まない `only` リストを持つセクションは除外されます。
+- **フラグの優先順位:** `--llms` はルート専用で (`my-cli deploy --llms` は不明なフラグとして扱われます) 、action を実行せずにその呼び出しの処理を引き受けます。即時実行 (eager) ではないため、`--llms --help` ではヘルプが、`--llms --version` ではバージョンが出力されます。
 
-非表示のコマンドは含まれません。`--llms` は呼び出しを引き継ぎ (action は実行されません) 、eager ではないため、`--llms --help` ではヘルプが、`--llms --version` ではバージョンが出力されます。ルートでのみ使用できるため、`my-cli deploy --llms` は不明なフラグとして扱われます。
-
-`renderCommandIndex(root)` は、アプリを実行せずに [Command Snapshot](/ja/docs/api/types#commandsnapshot) から同じ Markdown を返します。ビルド時にファイルへ書き出す場合などに便利です。出力には `schema()` から参照できるセクションが含まれます。
+### `renderCommandIndex` [#rendercommandindex]
 
 ```ts
 import { snapshot } from "crustjs";
@@ -59,3 +69,5 @@ import { renderCommandIndex } from "crustjs/extensions";
 
 const markdown = await renderCommandIndex(await snapshot(app));
 ```
+
+`renderCommandIndex(root)` は、アプリを実行せずに [Command Snapshot](/ja/docs/api/types#commandsnapshot) から `--llms` と同じ Markdown を返します。ビルド時にファイルへ書き出す場合などに便利です。出力には `schema()` から参照できるセクションが含まれます。

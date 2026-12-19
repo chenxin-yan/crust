@@ -14,16 +14,9 @@ npm install @crustjs/style
 
 <include lang="ts">../../../examples/modules/style.ts#styling</include>
 
-上記のように名前空間インポートを使っても、必要な名前だけをインポートしてもかまいません。どちらの方法でも、未使用のスタイルはバンドラーによって除去されます。名前付きスタイルだけを使う場合は、CSS カラーパーサーも除去されます。
+上記のように名前空間をインポートしても、使用するスタイルだけをインポートしてもかまいません。どちらの方法でも、未使用のスタイルはバンドラーによって除去されます。
 
 ## スタイリング [#styling]
-
-```ts
-import { bold, green, pipe } from "@crustjs/style";
-
-const success = pipe(bold, green);
-console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
-```
 
 修飾子には `bold`、`dim`、`italic`、`underline`、`inverse`、`hidden`、`strikethrough` があります。また、このパッケージは標準の 16 色の前景色 (明るい黒には `gray` を使用) と 16 色の背景色 (明るい黒には `bgBrightBlack` を使用) もエクスポートしています。
 

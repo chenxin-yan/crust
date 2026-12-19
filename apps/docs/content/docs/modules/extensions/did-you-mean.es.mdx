@@ -19,29 +19,14 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 # exit code: 2
 ```
 
-`didYouMean()` añade una sugerencia al mensaje de un error `COMMAND_NOT_FOUND` en `execute()`. Sugiere el comando hermano visible más parecido al nombre escrito:
+`didYouMean()` no admite opciones. Añade una sugerencia con la coincidencia más parecida a los errores `COMMAND_NOT_FOUND` y a los errores `PARSE` por flag desconocido en `execute()`.
 
-- Los candidatos son los nombres de comandos visibles y sus alias; la sugerencia siempre muestra el nombre canónico.
-- Un candidato coincide con una palabra no vacía cuando empieza por el texto escrito o está a dos ediciones o menos. Las coincidencias por prefijo tienen prioridad; después, las que requieren menos ediciones y, por último, se ordenan alfabéticamente.
+## Comportamiento [#behavior]
 
-Si no hay coincidencia, el mensaje no incluye la parte `Did you mean`.
-
-También sugiere un flag cuando se usa uno desconocido (`PARSE` con `details.reason === "unknown-flag"`):
-
-- Los candidatos son las formas largas visibles que acepta el comando: nombres de flags, alias de dos o más caracteres, miembros de un [grupo exclusivo](/es/docs/guide/arguments-and-flags#one-of-several-flags) y `no-<name>` para un flag negable (que también coincide mediante `no-<alias>`), con las mismas reglas de coincidencia.
-- No se hacen sugerencias para flags de un solo carácter como `-x`.
-
-`didYouMean()` no imprime nada por sí mismo: el error se muestra como cualquier otro, ya sea como la línea `Error:` de Core, como JSON con [`--json`](/es/docs/modules/extensions/json) o junto con la ayuda del comando con [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options), sea cual sea el orden de `.extend()`. El código de salida sigue siendo 2.
-
-## API [#api]
-
-```ts
-import { didYouMean } from "crustjs/extensions";
-
-new Crust("my-cli").extend(didYouMean());
-```
-
-`didYouMean()` no acepta opciones.
+- **Comandos desconocidos (`COMMAND_NOT_FOUND`):** busca entre los nombres y alias visibles de los comandos hermanos e imprime el nombre canónico de la coincidencia más cercana.
+- **Flags desconocidos (`PARSE` con `details.reason === "unknown-flag"`):** busca entre las variantes largas visibles que acepta el comando: nombres de flags, alias de dos o más caracteres, miembros de un [grupo exclusivo](/es/docs/guide/arguments-and-flags#one-of-several-flags) y `no-<name>` para los flags negables (que también coinciden mediante `no-<alias>`). Los flags de un solo carácter, como `-x`, no reciben sugerencias.
+- **Reglas de coincidencia:** un candidato coincide con una palabra no vacía si empieza por el texto escrito o está a dos ediciones o menos de distancia. Primero van las coincidencias por prefijo, luego las que requieren menos ediciones y, por último, se ordenan alfabéticamente. Si no hay ninguna coincidencia, no se añade la parte `Did you mean`.
+- **Renderizado:** `didYouMean()` no imprime nada por sí mismo. El error enriquecido se renderiza como de costumbre (como la línea `Error:` de Core, como JSON con [`--json`](/es/docs/modules/extensions/json) o junto con la ayuda si se usa [`help({ onUnknownCommand: true })`](/es/docs/modules/extensions/help#options)), sea cual sea el orden de `.extend()`. El código de salida sigue siendo `2`.
 
 ## Limitaciones [#limitations]
 

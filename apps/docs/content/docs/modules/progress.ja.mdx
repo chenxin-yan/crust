@@ -2,7 +2,7 @@
 title: "プログレス"
 ---
 
-`@crustjs/progress` は、デフォルトで進行状況インジケーターを stderr に出力します。タスク単位のスピナー、命令的に操作できるハンドル、進捗率が確定したプログレス表示、複数インジケーターの並行表示 (グループ) 、テーマ、出力先の注入、非 TTY 環境での静的出力に対応しています。
+`@crustjs/progress` は、スピナーとプログレスバーを stderr に表示します。非対話型のストリームでは、アニメーションを使わずに最終的な行だけを出力します。
 
 ## インストール [#install]
 
@@ -26,15 +26,7 @@ npm install @crustjs/progress
 
 ### `spinner(options)` [#spinneroptions]
 
-```ts
-await spinner({ message: "Building", task: async () => build() });
-// success: ✓ Building
-// failure: ✗ Building
-```
-
-- `task` は値と Promise のどちらを返してもかまいません。`spinner({ task })` は常にその結果で解決されます。
-- タスクが失敗した場合は `✗ <message>` を出力したうえで、そのタスクのエラーで reject されます。
-- 出力先が TTY でない場合は、最終行のみが出力されます ([非対話環境での動作](#non-interactive-behavior)を参照) 。
+`spinner({ task })` はタスクの結果で解決されます。失敗した場合は `✗ <message>` を出力したうえで、そのタスクのエラーで reject されます。[非対話型のストリーム](#non-interactive-behavior)では、最終行のみが表示されます。
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 
@@ -60,7 +52,7 @@ handle.stop("success", "Deployed"); // ✓ Deployed
 
 ### キャンセル [#cancellation]
 
-スピナーや進行状況インジケーターは `signal` オプションに従い、指定がない場合は外側の `withTerminalIO()` のシグナルに従います。Crust コマンド内では、これは呼び出し時の `signal` です。インジケーターの実行中にシグナルが中断されると、インジケーターは `✗` と現在のメッセージを表示して停止します。ただし、同じターン内の `stop()` が独自の最終行を描画する場合 (キャンセルが到達する `finally` や、`spinner({ task })` で失敗した `task` など) は除きます。中断後に開始されたインジケーター (クリーンアップの表示用など) は、この中断を無視します。
+インジケーターをキャンセルするには `signal` を渡します。渡さない場合は、`withTerminalIO()` または Crust の呼び出しのシグナルが使われます。中断されると、実行中のインジケーターは `✗` と現在のメッセージを表示して停止します。ただし、`finally` などでコード側が先にインジケーターを停止した場合は除きます。中断後でも、クリーンアップのためにインジケーターを開始できます。
 
 ### `progress(options)` [#progressoptions]
 
@@ -113,7 +105,7 @@ const handle = spinner({ message: "Working", sigint: false });
 | `"exit"`(デフォルト値) | カーソルを復元し、他のリスナーが残っていなければ `SIGINT` を再送出します(終了コード 130)。Crust の `execute()` のように別のリスナーが `SIGINT` を管理している場合は、プロセスの終了処理をそのリスナーに任せ、次のティックで `✗` を表示して停止します |
 | `false`                | ハンドラーを登録しません。独自のクリーンアップ処理から `stop()` を呼び出してください                                                                                                                                                                 |
 
-Crust のコマンド内では、呼び出し時の `signal` によってデフォルト値のまま追加設定なしで動作します([Cancellation](#cancellation) を参照)。`"exit"` は `output` を注入した場合でも実際のプロセスに `SIGINT` リスナーを登録するため、テストでは `sigint: false` の使用をおすすめします。
+Crust のコマンド内では、インジケーターは呼び出し時の[キャンセルシグナル](#cancellation)に従います。TTY を使うテストでは `sigint: false` の使用をおすすめします。`"exit"` はターミナル出力を注入した場合でもプロセスに `SIGINT` リスナーを登録するためです。
 
 ### カスタムスピナーのフレーム [#custom-spinner-frames]
 
@@ -127,23 +119,21 @@ spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 }
 
 <include lang="ts">../../../examples/modules/progress.ts#theme</include>
 
-`ProgressTheme` には `spinner`、`message`、`success`、`error` のスタイルスロットがあります。呼び出しごとに `theme` で指定した上書き設定 (`PartialProgressTheme`) は、デフォルト設定の上に重ねて適用されます。
+`ProgressTheme` には `spinner`、`message`、`success`、`error` のスタイルスロットがあります。呼び出しごとに指定する `theme` のオーバーライド (`PartialProgressTheme`) は、デフォルトのテーマの上に重ねて適用されます。
+
+デフォルトのテーマスロットは `output.isTTY` に基づいて色を決定し、[`@crustjs/style` のカラー制御](/ja/docs/modules/style#color-control)にある `NO_COLOR` と `FORCE_COLOR` のルールを適用します。カスタムテーマ関数は指定されたとおりに実行されます。素のスタイルとエクスポートされた `defaultTheme` は stdout を参照します。スタイルをスピナーのストリームに紐付けるには、`createStyle({ output })` を使用してください。
 
 ## 出力ストリーム [#output-stream]
 
 <include lang="ts">../../../examples/modules/progress.ts#output</include>
 
-出力先は、次のうち最初に該当するものになります。
-
-1. 呼び出しごとに指定する `output` オプション
-2. アンビエントな `withTerminalIO()` の出力
-3. 標準エラー出力
+インジケーターごとに出力先のストリームを選ぶには、`output` を渡します。指定しない場合は `withTerminalIO()` の出力が使われ、それもなければ stderr に出力されます。
 
 `withTerminalIO(io, fn)` は、[`@crustjs/prompts`](/ja/docs/modules/prompts#injecting-io) と同じ省略可能な `{ input, output, signal }` を受け取り、そのアンビエントスコープを共有します。
 
-標準エラー出力には Core のデフォルトの `stderr` と同じライターが使われるため、スピナーとアクションの `stderr()` の行が正しい順序で出力されます。テストで出力をキャプチャする場合は、`process.stderr.write` にパッチを当てるのではなく、`output` を注入するか `withTerminalIO()` を使用してください。
+Crust のコマンド内では、インジケーターはその呼び出しの stderr を使うため、`run()` や `captureExecute()` でその出力をキャプチャできます。Crust の外でテストする場合は、`process.stderr.write` にパッチを当てるのではなく、`output` または `withTerminalIO()` を使用してください。
 
-## 非対話モードでの動作 [#non-interactive-behavior]
+## 非対話型での動作 [#non-interactive-behavior]
 
 ```text
 ✓ Deploying
@@ -151,5 +141,3 @@ spinner({ message: "Working", spinner: { frames: ["⊶", "⊷"], interval: 150 }
 ```
 
 TTY 以外の出力には、アニメーションやカーソル制御シーケンスを含まない最終行が 1 行だけ出力されます。この場合も、最終メッセージは `updateMessage()` によって決まります。
-
-デフォルトのテーマスロットは `output.isTTY` に基づいて色を決定し、[`@crustjs/style` のカラー制御](/ja/docs/modules/style#color-control)にある `NO_COLOR` と `FORCE_COLOR` のルールを適用します。カスタムテーマ関数は指定されたとおりに実行されます。素のスタイルとエクスポートされた `defaultTheme` は stdout を参照します。スタイルをスピナーのストリームに紐付けるには、`createStyle({ output })` を使用してください。

@@ -19,29 +19,14 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 # exit code: 2
 ```
 
-`didYouMean()` は、`execute()` で発生した `COMMAND_NOT_FOUND` エラーのメッセージに候補を追加します。入力された名前に最も近い、表示対象の兄弟コマンドを提案します。
+`didYouMean()` はオプションを取りません。`execute()` で発生した `COMMAND_NOT_FOUND` エラーと、不明なフラグによる `PARSE` エラーに、最も近い候補の提案を追加します。
 
-- 候補となるのは、表示対象のコマンド名とそのエイリアスです。提案には常に正式名が表示されます。
-- 入力が空でない場合、入力されたテキストで始まる候補、または編集距離が 2 以内の候補が一致とみなされます。順位は前方一致が最優先で、次に編集回数の少ないもの、最後にアルファベット順となります。
+## 動作 [#behavior]
 
-一致する候補がない場合、メッセージに `Did you mean` の部分は含まれません。
-
-不明なフラグ (`details.reason === "unknown-flag"` の `PARSE`) に対しても、フラグを提案します。
-
-- 候補となるのは、そのコマンドが受け付ける表示対象の長い形式の表記です。具体的には、フラグ名、2 文字以上のエイリアス、[排他グループ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)のメンバー、否定可能なフラグの `no-<name>` (`no-<alias>` でも一致) が対象で、一致ルールはコマンドの場合と同じです。
-- `-x` のような 1 文字のフラグは提案の対象外です。
-
-`didYouMean()` 自体は何も出力しません。エラーは他のエラーと同様に表示されます。つまり、Core の `Error:` 行として、[`--json`](/ja/docs/modules/extensions/json) 指定時は JSON として、[`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) 指定時はコマンドのヘルプとともに表示されます。これは `.extend()` の順序に関係ありません。終了コードは 2 のままです。
-
-## API [#api]
-
-```ts
-import { didYouMean } from "crustjs/extensions";
-
-new Crust("my-cli").extend(didYouMean());
-```
-
-`didYouMean()` にはオプションはありません。
+- **不明なコマンド (`COMMAND_NOT_FOUND`) :** 表示対象の兄弟コマンドの名前とエイリアスを検索し、最も近い候補の正式名を出力します。
+- **不明なフラグ (`details.reason === "unknown-flag"` を伴う `PARSE`) :** コマンドが受け付ける表示対象のロング表記を検索します。対象は、フラグ名、2文字以上のエイリアス、[排他グループ](/ja/docs/guide/arguments-and-flags#one-of-several-flags)のメンバー、否定可能なフラグの `no-<name>` (`no-<alias>` でも一致) です。`-x` のような1文字のフラグには候補は表示されません。
+- **一致ルール:** 空でない入力に対し、入力されたテキストで始まる候補、または2回以内の編集で一致する候補がマッチします。前方一致が最優先で、次に編集回数の少ないもの、最後にアルファベット順で並びます。一致する候補がない場合、`Did you mean` の部分は追加されません。
+- **表示:** `didYouMean()` 自体は何も出力しません。情報が追加されたエラーは、`.extend()` の順序に関係なく通常どおり表示されます。つまり、コアの `Error:` 行として、[`--json`](/ja/docs/modules/extensions/json) 指定時は JSON として、[`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) 指定時はヘルプ付きで表示されます。終了コードは `2` のままです。
 
 ## 制限事項 [#limitations]
 

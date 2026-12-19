@@ -14,9 +14,11 @@ $ my-cli --version
 my-cli v1.2.3
 ```
 
-`version()` 负责仅限根命令使用的 `--version` 标志及其短形式 `-v`。它会直接输出到 stdout，而不会运行 Command Action。无论在什么位置输入，子命令都会拒绝该标志，因为实际运行的命令会读取所有标志：`my-cli deploy --version` 和 `my-cli --version deploy` 都会被视为未知标志。子命令可以为 `-v` 赋予自己的含义 (例如 `--verbose`) ，只要它不接受值即可：此时 `my-cli -v deploy` 会将其传递给 `deploy`。
+`version(value?, options?)` 会为根命令添加 `--version` 和 `-v`，并将版本号输出到 stdout，而不会运行 action。
 
-## API [#api]
+## 选项 [#options]
+
+可以将可选的 `value` 作为第一个参数传入，直接指定版本；也可以省略该参数，改为读取根命令的 `version` 元数据：
 
 ```ts
 version();
@@ -24,25 +26,29 @@ version("1.2.3");
 version(() => process.env.APP_VERSION ?? "dev");
 ```
 
-- 如果未提供显式值，`version()` 要求根级 `version` 元数据；省略该元数据会导致类型错误。即使值的类型为 `string | undefined`，仍然需要该元数据，详见 [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey)。
-- 如果值是函数，则会在处理该标志时调用它。
-- 显式值只影响版本标志，不会为补全、skills 或其他 Extensions 设置根级元数据。
-
-```ts
-version("1.2.3", { format: "plain" });
-// $ my-cli --version
-// 1.2.3
-```
-
-`--version` 本身是固定的；`short` 只会改变短选项的写法：
-
-```ts
-version("1.2.3", { short: "V" });
-// $ my-cli -V
-// my-cli v1.2.3
-```
+- 如果未显式提供 `value` (或其值的类型为 `string | undefined`) ，则必须提供根 `version` 元数据，省略会导致类型错误 (参见 [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey)) 。
+- 函数形式的 `value` 仅在处理版本标志时才会执行。
+- 显式提供的 `value` 仅作用于版本标志，不会为命令行补全、skills 或其他扩展设置根元数据。
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/version.ts"
   name="VersionOptions"
 />
+
+```ts
+version("1.2.3", { format: "plain" });
+// $ my-cli --version
+// 1.2.3
+
+version("1.2.3", { short: "V" });
+// $ my-cli -V
+// my-cli v1.2.3
+```
+
+`--version` 本身是固定的；`short` 只用于更改其短别名 (`"v"`、`"V"` 或 `false`) 。
+
+## 行为 [#behavior]
+
+- **仅限根命令：** `my-cli deploy --version` 和 `my-cli --version deploy` 都会失败，因为 `deploy` 不接受 `--version`。
+- **子命令复用 `-v`：** 子命令可以将 `-v` 复用于不带值的标志，例如 `--verbose`。如果根命令本身需要使用 `-v`，请设置 `short: false` (或 `short: "V"`) 。
+- **即时处理器：** 与 `--help` 一样，`--version` 也是即时处理器，即使 argv 或 env 中有其他标志的值无效，它仍会打印版本号。如果同时出现 `--help` 和 `--version`，则以先出现的标志为准。

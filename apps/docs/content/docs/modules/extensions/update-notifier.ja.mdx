@@ -20,29 +20,20 @@ description: コマンドの実行に成功したら、新しいバージョン�
 ╰──────────────────────────────────────╯
 ```
 
-このフックは、呼び出しが完了した後にのみチェックを行い、呼び出しが終了する前にそのチェックの完了を待ちます。ネットワーク、レジストリ、キャッシュ、レスポンスのいずれかでエラーが発生しても、成功した結果が覆ることはありません。同じ最新バージョンに関する通知は、キャッシュに記録されている間は1回しか表示されません。
+コマンドの完了後、`updateNotifier()` は新しい SemVer リリースがあるかをチェックし、枠付きの通知を stderr に出力します。そのため、パイプ先の stdout に余計な出力が混ざることはありません。
 
-## チェックがスキップされる場合 [#when-checks-are-skipped]
-
-次のいずれかに該当する場合、フックはチェックを完全にスキップします (キャッシュの読み込み、ネットワークリクエスト、通知はいずれも行いません) 。
-
-- `CI` に空文字列、`0`、`false` (大文字・小文字を問わない) 以外の値が設定されている
-- `NO_UPDATE_NOTIFIER` に空でない値が設定されている (ユーザーがオプトアウトするための設定)
-- 呼び出し時の `stderr` が端末ではない (例：stderr がファイルやパイプにリダイレクトされている場合、`run()` 経由で実行されている場合、`isTTY: true` を指定せずに `captureExecute()` 経由で実行されている場合)
-
-## API [#api]
+## オプション [#options]
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierOptions"
 />
 
-- `currentVersion` に文字列を指定しない場合、ルートで `version` を宣言していなければ `.extend()` は型エラーになります。
-- 通知は、SemVer の優先順位で比較して最新バージョンのほうが新しい場合に表示されます。
+`currentVersion` に文字列を指定しない場合、ルートコマンドで `version` を宣言していなければ `.extend()` は型エラーになります。
 
-## 最新バージョン [#latest-version]
+### 最新バージョン [#latest-version]
 
-デフォルトでは、フックは `registryUrl` の npm レジストリから `latest` dist-tag を読み取ります。カスタムレジストリや、GitHub Releases などの npm 以外のソースを使う場合は、`latestVersion` でこの参照処理を置き換えられます。
+デフォルトでは、フックは `registryUrl` の npm レジストリから `latest` dist-tag を読み取ります。カスタムレジストリや、GitHub Releases などの npm 以外のソースを確認する場合は、代わりに `latestVersion` を指定します。
 
 ```ts
 updateNotifier({
@@ -56,18 +47,11 @@ updateNotifier({
 });
 ```
 
-チェックに失敗した場合 (`undefined`や空の値を返す、タイムアウトする、例外をスローするなど) は通知を表示せず、キャッシュ間隔が経過するまで次のチェックを行いません。`registryUrl`と`latestVersion`は同時に指定できません (両方を渡すと型エラーになります) 。
+チェックに失敗した場合 (`undefined`や空の文字列を返す、タイムアウトする、例外をスローするなど) は通知を表示せず、キャッシュ間隔が経過するまで次のチェックを行いません。`registryUrl`と`latestVersion`は同時に指定できません (両方を渡すと型エラーになります) 。
 
-## 更新コマンド [#update-command]
+### 更新コマンド [#update-command]
 
-```ts
-updateNotifier({
-  packageName: "my-cli",
-  updateCommand: { scope: "global" },
-});
-```
-
-`{ scope: "global" | "local" }` を指定すると、検出されたパッケージマネージャー (npm、pnpm、Yarn、Bun) に合った標準のインストールコマンドが生成されます (Yarn でグローバルインストールする場合は `npm install -g <package>@latest` を使用します) 。固定の文字列やリゾルバーを渡すこともできます：
+`{ scope: "global" | "local" }` を指定すると、検出されたパッケージマネージャー (npm、pnpm、Yarn、Bun) に合った標準のインストールコマンドが生成されます (Yarn でグローバルインストールする場合は `npm install -g <package>@latest` を使用します) 。固定の文字列やリゾルバー関数を渡すこともできます：
 
 ```ts
 updateNotifier({
@@ -76,7 +60,7 @@ updateNotifier({
 });
 ```
 
-## キャッシュ [#cache]
+### キャッシュ [#cache]
 
 ```ts
 updateNotifier({
@@ -97,3 +81,16 @@ updateNotifier({
 </include>
 
 カスタムアダプターは `UpdateNotifierState | null | undefined` を読み取り、`UpdateNotifierState` を書き込みます。`read()` が失敗した場合は空のキャッシュとして扱われ、`write()` の失敗は無視されます。
+
+## 動作 [#behavior]
+
+- **タイミングとタイムアウト:** コマンドの呼び出しが完了すると、コマンドはチェックの完了を待ちます。キャッシュが古い場合、バージョンの確認には最大 `timeoutMs` (デフォルト値: 5 秒) かかることがあります。この制限時間にキャッシュ操作は含まれません。チェックに失敗しても、コマンドが失敗することはありません。
+- **重複排除:** 通知は、SemVer の優先順位で最新バージョンのほうが新しい場合にのみ表示されます。また、キャッシュが有効な間は、同じバージョンの通知は一度しか表示されません。
+
+### チェックがスキップされる場合 [#when-checks-are-skipped]
+
+次のいずれかに該当する場合、Crust はキャッシュの読み込み、ネットワークリクエスト、通知をいずれも行いません。
+
+- `CI` に空文字列、`0`、`false` (大文字・小文字を問わない) 以外の値が設定されている
+- `NO_UPDATE_NOTIFIER` に空でない値が設定されている
+- `stderr` が端末ではない (例：ファイルやパイプにリダイレクトされている場合、`run()` 経由で実行されている場合、`isTTY: true` を指定せずに `captureExecute()` 経由で実行されている場合)

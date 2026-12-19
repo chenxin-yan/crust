@@ -26,7 +26,9 @@ https://api.example.com/status
 
 `ctx` の分割代入 (`const { db, api } = ctx` など) は避けてください。プロパティを読み取った時点で、`await` していなくてもその Context の セットアップ が始まってしまいます。
 
-Context を必要とするコマンドを追加する前に、Context を提供してください。後から追加された子孫にも継承されます。型推論を維持したままファクトリーのオプションを受け取るには、セットアップ の第2引数に型注釈を付けてください。詳しくは[設定可能な Context](/ja/docs/api/types#contextbuilder) を参照してください。
+Context を必要とするコマンドを追加する前に、Context を提供してください。その後に追加された子孫にも継承されます。
+
+型推論を維持したままファクトリーのオプションを受け取るには、セットアップ の第2引数に型注釈を付けてください。詳しくは[設定可能な Context](/ja/docs/api/types#contextbuilder) を参照してください。
 
 ## 再利用可能なコマンドから使う [#use-from-a-reusable-command]
 
@@ -53,7 +55,7 @@ https://api.example.com/health
 
 グループは Context のフラグを解析しません。フラグは、その Context を `.use()` するコマンドに残ります。
 
-[Extension](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) が提供する Context を使うには、個々のファクトリーではなく Extension を `.use()` に渡します。
+[拡張機能](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) が提供する Context を使うには、個々のファクトリーではなく 拡張機能 を `.use()` に渡します。
 
 ## セットアップとクリーンアップ [#setup-and-cleanup]
 
@@ -186,7 +188,7 @@ https://eu.api.example.com/regions
 
 コマンド自体は変わりませんが、`database opened` も、遅延実行される `database closed` も実行されません。`.of()` の値は本来のセットアップが依存するものを一切必要とせず、`ReturnType<typeof database>` 型のパラメーターなど、本物のインスタンスを使える場所ならどこでも使えます。
 
-組み立て済みのアプリで Context を差し替えるには、[`run()`](/ja/docs/api/crust#runapp-path-input-options) または[テストヘルパー](/ja/docs/modules/testing#captureoptions)に `provide` を渡します。同名の Context が、ルート、Extension、コマンド自身のどこで提供されていても、その呼び出しに限って置き換えられます(提供されていない Context も、フラグは登録されずにランタイムのリゾルバーへ追加されます)。`.of()` はダブルの値を対応する Context で型付けするので、このオプションには任意の Context インスタンスを渡せます:
+組み立て済みのアプリで Context を差し替えるには、[`run()`](/ja/docs/api/crust#runapp-path-input-options) または[テストヘルパー](/ja/docs/modules/testing#captureoptions)に `provide` を渡します。一致する Context は、アプリ、拡張機能、コマンドのどれが提供していても、その呼び出しに限って置き換えられます。テストダブルの型チェックには `.of()` を使いましょう:
 
 <include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
   ../../../examples/guide/contexts-doubles.ts#provide-option
@@ -194,7 +196,7 @@ https://eu.api.example.com/regions
 
 <Callout type="warn">
   `.of()`
-  で渡した破棄可能なオブジェクトでも、それを読み取る呼び出しのたびに破棄されます。繰り返し実行するテストでは、
+  で渡した破棄可能な値でも、それを読み取る呼び出しのたびに破棄されます。繰り返し実行するテストでは、
   シンプルなフェイクを使いましょう。
 </Callout>
 

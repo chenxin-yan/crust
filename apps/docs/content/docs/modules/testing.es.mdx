@@ -2,7 +2,7 @@
 title: Pruebas
 ---
 
-`crustjs/testing` ejecuta la línea de comandos de una app dentro del mismo proceso mediante `execute()` y se resuelve en `{ stdout, stderr, exitCode }` (argv no se puede vincular al tipo de resultado de un comando). Para pruebas tipadas de acciones, usa [`run(app, path, input)`](/es/docs/api/crust#runapp-path-input-options) de Core; consulta la [guía de pruebas](/es/docs/guide/testing) para saber qué helper elegir.
+Usa `crustjs/testing` para capturar la salida y los códigos de salida de los comandos, o para controlar prompts interactivos. Para obtener resultados tipados de una acción, usa [`run()`](/es/docs/api/crust#runapp-path-input-options). Consulta [Pruebas](/es/docs/guide/testing) para elegir el helper adecuado.
 
 ## Instalación [#install]
 
@@ -10,25 +10,22 @@ title: Pruebas
 npm install crustjs
 ```
 
-## `captureExecute(app, argv)` [#captureexecuteapp-argv]
+## Ejemplo rápido [#quick-example]
 
 <include lang="ts">../../../examples/modules/testing.ts#execute</include>
 
-`captureExecute()` ejecuta `argv` mediante `execute()` dentro del mismo proceso y se resuelve con `stdout`, `stderr` y `exitCode`, sin modificar `process.exitCode`. Úsalo para errores del parser, fallos renderizados, la salida de `onError` de una extensión y códigos de salida. Pasa la misma definición de aplicación que le pasarías a `execute(app)`.
+## `captureExecute(app, argv)` [#captureexecuteapp-argv]
 
-`stdout` y `stderr` contienen exactamente lo que se escribió, decodificado como UTF-8: `stdout(text)` escribe `text` seguido de un salto de línea, así que un error de una sola línea se compara como `"Error: …\n"`.
+Ejecuta la misma app que pasas a `execute()` para comprobar los errores del parser, la salida de errores de las extensiones y los códigos de salida. El helper restaura `process.exitCode` al terminar la ejecución.
+
+Devuelve `stdout` y `stderr` como texto UTF-8, con los saltos de línea finales incluidos, y el `exitCode` numérico.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/capture.ts"
   name="CapturedExecute"
 />
 
-Un tercer argumento opcional acepta [`CaptureOptions`](#captureoptions) además de opciones de stream (`stdin`, `isTTY`, `columns`). Incluso con `isTTY: true`, los prompts no piden nada porque no hay teclas que leer ([`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) es `false`); para probar los prompts, usa [`runInteractive()`](#runinteractiveapp-argv).
-
-```ts
-await captureExecute(app, ["-"], { stdin: "a\nb\n" });
-await captureExecute(app, [], { isTTY: true, columns: 120 });
-```
+El tercer argumento, opcional, añade `stdin`, `isTTY` y `columns` a [`CaptureOptions`](#captureoptions). Aunque indiques `isTTY: true`, no hay teclas que leer, por lo que [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) devuelve `false`. Para responder a los prompts, usa [`runInteractive()`](#runinteractiveapp-argv).
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/index.ts"
@@ -37,7 +34,7 @@ await captureExecute(app, [], { isTTY: true, columns: 120 });
 
 ## `runInteractive(app, argv)` [#runinteractiveapp-argv]
 
-Impórtalo desde `crustjs/testing/interactive`. `runInteractive(app, argv, options?)` ejecuta `argv` mediante `execute()` en un terminal simulado de 80×24 y devuelve un manejador para controlarlo. Las opciones aceptan [`CaptureOptions`](#captureoptions).
+Importa `runInteractive` desde `crustjs/testing/interactive`. `runInteractive(app, argv, options?)` ejecuta `execute()` en un terminal simulado de 80×24. Acepta [`CaptureOptions`](#captureoptions) y devuelve un manejador. Por ejemplo, si `greet` pide un nombre:
 
 <include lang="ts">../../../examples/modules/testing.ts#interactive</include>
 
@@ -65,7 +62,11 @@ Pasa `provide` con dobles de Context (como [`.of()`](/es/docs/guide/contexts#rep
 await captureExecute(app, ["ps"], { provide: [engine.of(fakeEngine)] });
 ```
 
-Como `process.env` y `cwd` afectan a todo el proceso, una anulación no puede solaparse con una ejecución no relacionada, aunque esta no tenga anulaciones. Aun así, puedes esperar capturas dentro de `withEnv()` siempre que no definan sus propias anulaciones. Una llamada en conflicto falla (se rechaza o, en el caso de `runInteractive()`, lanza una excepción de forma síncrona). Ejecuta estas pruebas de forma secuencial. En `runInteractive()`, la anulación sigue activa hasta que `done` se resuelve, así que llama a `cancel()` y espera a `done` en `afterEach` si una prueba puede fallar antes de tiempo. Para redirigir los directorios de configuración y de estado en las pruebas, consulta [Rutas de almacenamiento](/es/docs/modules/store#storage-paths).
+**Ejecuta de forma secuencial las pruebas que anulen `env` o `cwd`.** Ambos ajustes afectan a todo el proceso. Incluso una ejecución no relacionada y sin anulaciones puede entrar en conflicto. La llamada se rechaza o, en el caso de `runInteractive()`, lanza una excepción de forma síncrona.
+
+- Dentro de `withEnv()`, espera capturas que no definan sus propias anulaciones.
+- Una anulación interactiva dura hasta que `done` se resuelve. Si una prueba puede fallar antes de tiempo, llama a `cancel()` y espera a `done` en `afterEach`.
+- [Aísla el entorno](/es/docs/guide/testing#isolate-the-environment) para que no se escriba nada en tu directorio personal.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/testing/capture.ts"
@@ -80,7 +81,14 @@ Como `process.env` y `cwd` afectan a todo el proceso, una anulación no puede so
 
 ## Salida con estilo [#styled-output]
 
-`run()` devuelve lo que escribió la app, con los códigos de escape incluidos: [`@crustjs/style`](/es/docs/modules/style#color-control) decide en función de la stdout y del entorno del proceso de pruebas. Para obtener texto plano, establece `process.env.FORCE_COLOR = "0"` en un archivo de configuración de pruebas (`preload` en Bun, `setupFiles` en Vitest) o usa `captureExecute()` y `runInteractive()`, que eliminan los códigos de escape. Un archivo de configuración también funciona con `bun test --parallel`, que asigna `FORCE_COLOR=1` a sus workers en una terminal con color aunque la línea de comandos establezca `FORCE_COLOR=0`. Para comprobar los códigos de escape con aserciones, establece `FORCE_COLOR=1` en la prueba y, si usas los helpers, pasa `raw: true`.
+| Helper                                 | Texto sin formato         | Códigos de escape ANSI                       |
+| -------------------------------------- | ------------------------- | -------------------------------------------- |
+| `captureExecute()`, `runInteractive()` | Predeterminado            | Establece `FORCE_COLOR=1` y pasa `raw: true` |
+| `run()`                                | Establece `FORCE_COLOR=0` | Establece `FORCE_COLOR=1`                    |
+
+`run()` captura el texto tal cual se escribe. [`@crustjs/style`](/es/docs/modules/style#color-control) consulta la salida estándar y el entorno del proceso de pruebas.
+
+Con `bun test --parallel`, los workers de una terminal con soporte de color pueden recibir `FORCE_COLOR=1` aunque la shell lo sobrescriba. Establece `process.env.FORCE_COLOR = "0"` en un archivo de inicialización (`preload` de Bun o `setupFiles` de Vitest) para obtener siempre texto sin formato.
 
 ## Prompts personalizados [#custom-prompts]
 

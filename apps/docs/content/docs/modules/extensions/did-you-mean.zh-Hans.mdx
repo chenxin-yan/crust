@@ -19,29 +19,14 @@ Error: Unknown flag "--forse". Did you mean "--force"?
 # exit code: 2
 ```
 
-`didYouMean()` 会在 `execute()` 抛出 `COMMAND_NOT_FOUND` 错误时，在错误消息中附上建议。它会推荐与输入名称最接近的可见同级命令：
+`didYouMean()` 不接受任何选项。它会在 `execute()` 中为 `COMMAND_NOT_FOUND` 错误以及未知 flag 引发的 `PARSE` 错误附上最接近的匹配建议。
 
-- 候选项为可见的命令名称及其别名；建议中始终显示规范名称。
-- 对于非空单词，若候选项以输入的文本开头，或与输入相差不超过两次编辑，即视为匹配。排序时前缀匹配优先，其次是编辑次数较少的，最后按字母顺序排列。
+## 行为 [#behavior]
 
-如果没有匹配项，消息中就不会出现 `Did you mean` 部分。
-
-遇到未知 flag (`PARSE` 且 `details.reason === "unknown-flag"`) 时，它同样会推荐一个 flag：
-
-- 候选项为该命令接受的可见长格式写法：flag 名称、两个及以上字符的别名、[互斥组](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)的成员，以及可取反 flag 的 `no-<name>` (也可通过 `no-<alias>` 匹配) ，匹配规则同上。
-- 不会为 `-x` 这类单字符 flag 提供建议。
-
-`didYouMean()` 本身不输出任何内容：无论 `.extend()` 的顺序如何，该错误都会像其他错误一样呈现，即显示为 Core 的 `Error:` 行、在 [`--json`](/zh-Hans/docs/modules/extensions/json) 下显示为 JSON，或在 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 下连同该命令的帮助信息一起显示。退出码仍为 2。
-
-## API [#api]
-
-```ts
-import { didYouMean } from "crustjs/extensions";
-
-new Crust("my-cli").extend(didYouMean());
-```
-
-`didYouMean()` 不接受任何选项。
+- **未知命令 (`COMMAND_NOT_FOUND`) ：** 在可见的同级命令名称和别名中查找，并打印最接近项的规范名称。
+- **未知 flag (`PARSE` 且 `details.reason === "unknown-flag"`) ：** 在该命令接受的可见长书写形式中查找，包括 flag 名称、两个及以上字符的别名、[互斥组](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)的成员，以及可取反 flag 的 `no-<name>` (也可通过 `no-<alias>` 匹配) 。像 `-x` 这样的单字符 flag 不会给出建议。
+- **匹配规则：** 对于非空单词，如果候选项以输入的文本开头，或与其相差不超过两次编辑，即视为匹配。前缀匹配排在最前，其次按编辑次数从少到多排列，最后按字母顺序排列。若没有匹配项，则不会添加 `Did you mean` 部分。
+- **渲染：** `didYouMean()` 本身不打印任何内容。增强后的错误照常渲染：作为 Core 的 `Error:` 行输出，在 [`--json`](/zh-Hans/docs/modules/extensions/json) 下以 JSON 形式输出，或在 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 下附带帮助信息输出，且不受 `.extend()` 调用顺序的影响。退出码仍为 `2`。
 
 ## 限制 [#limitations]
 

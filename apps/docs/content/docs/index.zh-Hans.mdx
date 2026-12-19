@@ -3,17 +3,15 @@ title: 概览
 description: 使用 Crust 构建同时面向人类和智能体的 TypeScript CLI。命令只需定义一次，即可在 Bun 或 Node.js 上运行。
 ---
 
-## 什么是 Crust？ [#what-is-crust]
+## Crust 是什么？ [#what-is-crust]
 
-Crust 是**一个面向人类和智能体、由可组合模块构成的 TypeScript CLI 框架**。它支持在 Bun 和 Node.js 上运行，并提供原生 Bun 集成。其默认设置遵循 [Command Line Interface Guidelines](https://clig.dev) 中的现代最佳实践，因此用 Crust 构建的 CLI，用起来就和人们平时熟悉的工具一样，符合预期。
+Crust 是一个 TypeScript 框架，用于在 Bun 和 Node.js 上构建命令行工具。你只需在代码中定义命令、参数和 flag，Crust 就会解析命令行，将其路由到对应的 action，并推断出 action 接收的参数类型。
 
 ## 为什么选择 Crust？ [#why-crust]
 
-极简的参数解析器足够灵活，但 CLI 的其余部分得靠你自己拼装。开箱即用的全功能框架结构更完善，却可能带来你并不需要的约定和功能。Crust 力求恰到好处：提供内置解析和路由的类型化命令模型，并配有可选模块，随着 CLI 的发展按需添加。
+同一份命令定义即可生成帮助信息、shell 命令行补全、手册页和智能体 skills。在 action 中返回数据，只需格式化一次即可呈现给用户，脚本和智能体则以 JSON 形式读取结果。
 
-命令只需定义一次：其参数和标志既用于解析，也用于类型推断；各模块还会基于同一份定义生成帮助信息、shell 补全、手册页和智能体技能。你无需为不同的受众分别维护一份 CLI 描述。
-
-`crustjs` 包含所有[框架模块](/zh-Hans/docs/modules#framework-modules)，且没有任何第三方运行时依赖。样式、提示等独立库也可以脱离框架单独使用。
+只需安装一次 `crustjs`，即可使用 `crustjs/extensions` 等[框架导入](/zh-Hans/docs/modules#framework-modules)。准备构建时，再单独安装 `@crustjs/cli`。[独立库](/zh-Hans/docs/modules#standalone-libraries) (包括样式设置和交互式提示) 也可以脱离框架单独使用。
 
 正在使用编程智能体？[配置你的智能体](/zh-Hans/docs/agent-setup)，让它了解你项目中所用包的使用指南。
 
@@ -48,11 +46,11 @@ $ bun run src/cli.ts message.txt --json
 <Cards>
   <Card title="快速入门" description="搭建并运行你的第一个 CLI" href="/zh-Hans/docs/quick-start" />
 
-<Card title="指南" description="了解如何定义命令、参数、标志等" href="/zh-Hans/docs/guide" />
+<Card title="指南" description="了解如何定义命令、参数、flag等" href="/zh-Hans/docs/guide" />
 
 <Card title="模块" description="探索可组合的模块生态" href="/zh-Hans/docs/modules" />
 
-  <Card title="API 参考" description="完整的 API 签名与类型" href="/zh-Hans/docs/api" />
+  <Card title="API 参考" description="Core 方法、类型与错误" href="/zh-Hans/docs/api" />
 </Cards>
 
 <CommunityLinks />

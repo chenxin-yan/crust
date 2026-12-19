@@ -4,19 +4,19 @@ title: "Effect"
 
 `@crustjs/effect` を使うと、Command Action や Context を [Effect](https://effect.website) プログラムとして記述できます。ルーティング、パース、レンダリング、クリーンアップは引き続き Crust が担います。これは Extension ではなくヘルパー群なので、フラグ、コマンド、フックは一切追加されません。
 
+## インストール [#install]
+
+`@crustjs/effect` には、peer dependency として `crustjs` と `effect` (`^4.0.6`) が必要です。これらをアプリの依存関係としてインストールしてください。
+
+```npm
+npm install crustjs @crustjs/effect effect@4
+```
+
 <Callout type="warn" title="effect は 1 つだけにする">
   `effect` は peer dependency です。コピーが 2
   つあるとサービスの同一性が損なわれるためです。アプリが `effect@4` を 1
   つのインストールだけに解決するようにしてください。
 </Callout>
-
-## インストール [#install]
-
-```npm
-npm install @crustjs/effect effect@4
-```
-
-`crustjs` と `effect` (`^4.0.6`) は必須の peer 依存関係です。TypeScript は任意の peer 依存関係です。
 
 ## クイック例 [#quick-example]
 
@@ -42,8 +42,7 @@ npm install @crustjs/effect effect@4
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 成功                               | actionはその値で解決されます                                                                                                                                           |
 | タグ付き Crust エラーによる `Fail` | ラップされた `CrustError` が再スローされます。Core はaction自体がそれをスローした場合と同じように表示します                                                            |
-| その他のエラーによる `Fail`        | そのまま再スローされ、通常のスローされたエラーと同じように表示されます(終了コード 1、または `1`–`255` の範囲の整数の `exitCode`)                                       |
-| `Die`(欠陥)                        | そのまま再スローされ、通常のスローされたエラーと同じように表示されます(終了コード 1、または `1`–`255` の範囲の整数の `exitCode`)                                       |
+| その他の `Fail` または `Die`       | そのまま再スローされ、通常のスローされたエラーと同じように表示されます(終了コード 1、または `1`–`255` の範囲の整数の `exitCode`)                                       |
 | 中断                               | `AbortError` が再スローされます。Core はプロンプトのキャンセル時と同様に、何も出力せずに終了コード 130 で終了します(`SIGTERM` の後は 143、stdout が閉じられた後は 141) |
 
 プログラムと Layer のビルドは呼び出し時の `signal` を使って実行されるため、呼び出し側からのキャンセル、Ctrl-C、`SIGTERM` のいずれでも中断されます。中断は(カスタムの中断理由を指定した場合でも)常に `AbortError` になり、その場合も Layer のファイナライザーは実行されます。
@@ -65,7 +64,7 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 - ファイナライザーはハンドラーの `Exit` を受け取ります。そのため、`Effect.acquireRelease` のリリース処理で、成功時にはコミットし、失敗時や中断時にはロールバックできます。
 - `handler()` を介さずに取得された Layer は、`Exit.void` でクローズされます。
 
-<Callout title="シャドウされていない layer() プロバイダーは即時にビルドされます">
+<Callout title="handler() が Layer をビルドするタイミング">
   `handler()` のactionが開始されると、コマンドパス上のすべての `layer()` Context
   が、プログラムで使われるかどうかに
   関係なくビルドされます。ただし、子孫コマンドの同名プロバイダーで置き換えられた `layer()` は
@@ -79,7 +78,8 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 
 `fn` は通常の action と同じ入力を受け取り、型推論も同様に働きます。action はプログラムの成功値で解決されます。
 
-プログラムの要件は `ServicesOf<Input>` に照らしてチェックされます。対象となるのは、パス上にある `layer()` Context のサービスと、`service()` 用に action の `ctx` に含まれる各 Context です。それ以外のサービスを要求したり、コマンドが持たない Context を取得しようとしたりすると、コンパイルエラーになります。setup が `Context.Context` を返す通常の Context や、リテラルの名前を持たない `layer()` は、何も提供しません。
+- 要件は `ServicesOf<Input>` に照らしてチェックされます。対象となるのは、コマンドパス上にある `layer()` Context のサービスと、`ctx` に含まれる各 Context (`service()` 用) です。
+- それ以外のサービスを要求したり、パス上にない Context を取得しようとしたりすると、コンパイルエラーになります。セットアップで `Context.Context` を返す通常の Context や、リテラルの名前を持たない `layer()` は、サービスを何も提供しません。
 
 ## `service(factory)` [#servicefactory]
 
@@ -89,8 +89,8 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 
 - `ctx.<name>` と同様に遅延評価され、複数回取得しても同じビルド結果が共有されます。
 - `handler()` の内部でのみ動作します。その Effect は `HandlerInput` と `ContextService<Name, Value>` を必要とします。どちらも、再利用可能なプログラムに型注釈を付けられるようエクスポートされています。
-- コマンドの `ctx` は、その名前でまったく同じ値の型を持つ Context を保持している必要があります。この Context はパス上で提供または使用されていなければならず、そうでない場合は `handler()` の呼び出しがコンパイルエラーになります。
-- `.action()` の外で定義された `handler()` はコマンドの `ctx` を推論できないため、使用する Context を入力の型注釈として指定してください：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。このハンドラーを、それらの Context を持たないコマンドに渡すとコンパイルエラーになります。
+- コマンドの `ctx` は、その名前でまったく同じ値の型を持つ Context を保持している必要があります。この Context はパス上で提供または使用されていなければならず、そうでない場合は `handler()` がコンパイルエラーになります。
+- `.action()` の外で `handler()` を定義するには、使用する Context を入力の型注釈として指定してください：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。このハンドラーを、それらの Context を持たないコマンドに渡すとコンパイルエラーになります。
 - パス上で有効なプロバイダーは、**同じファクトリ** (またはその `.of(...)` テストダブル) によるものでなければなりません。名前が同じでもファクトリが異なる場合は、ランタイムで `CrustDefinitionError` が発生して失敗します。
 
 ## 環境変数 [#environment-variables]
@@ -101,9 +101,13 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
   ../../../examples/modules/effect-env.ts#env-example
 </include>
 
-エラーから回復するには `CrustEnvError` を捕捉します (`error.details.issues` には、欠落している変数や無効な変数が[値を含まない形で](/ja/docs/modules/env#errors)列挙されます) 。テストでは、`env.of(...)` で Context をオーバーライドできます：
+エラーから回復するには `CrustEnvError` を捕捉します (`error.details.issues` には、欠落している変数や無効な変数が[値を含まない形で](/ja/docs/modules/env#errors)列挙されます) ：
 
 <include lang="ts">../../../examples/modules/effect-env.ts#env-recovery</include>
+
+テストでは、`env.of(...)` で Context を置き換えます：
+
+<include lang="ts">../../../examples/modules/effect-env.ts#env-testing</include>
 
 `service(env)` を使わずに `ctx.env` を直接読み込む場合は、`tryCrust(() => ctx.env)` でラップしてください。これにより、拒否が欠陥 (defect) ではなく、捕捉可能なタグ付きの失敗として扱われます。
 
@@ -111,7 +115,7 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 
 <include lang="ts">../../../examples/modules/effect.ts#schemas</include>
 
-`standardSchema(schema, options?)` は、Effect スキーマに Standard Schema の検証と Standard JSON Schema のメタデータの両方を付与し、[`.result()`](/ja/docs/api/crust#resultschema) や引数/フラグの [`schema`](/ja/docs/guide/values-and-validation#schema-backed-definitions) で使えるようにします。必ず最後に呼び出してください (後から `.annotate()` を呼ぶと、これらのインターフェースが失われます) 。
+`standardSchema(schema, options?)` は必ず最後に呼び出してください。後から `.annotate()` を呼ぶと、[`.result()`](/ja/docs/api/crust#resultschema) や引数/フラグの [`schema`](/ja/docs/guide/values-and-validation#schema-backed-definitions) 用にこの関数が付与する Standard Schema と Standard JSON Schema のインターフェースが失われます。
 
 - 検証では、生の入力 (または `.result()` の `Encoded` 型) をスキーマの `Type` にデコードします。デコードにサービスを必要とするスキーマはコンパイルエラーになります。
 - `Schema.toStandardSchemaV1(S)` だけを使った場合、JSON Schema は公開されず、検証のみが行われます。`Schema.toStandardJSONSchemaV1(S)` だけを使った場合、ランタイムでの検証は行われず、`.result()` の JSON Schema のみが公開されます (この場合、変換を含まない恒等スキーマである必要があります) 。
@@ -124,7 +128,7 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 
 各 [Core エラーコード](/ja/docs/api/errors#codes) には、それぞれ対応する `Data.TaggedError` クラスがあります：`CrustDefinitionError`、`CrustValidationError`、`CrustParseError`、`CrustCommandNotFoundError`、`CrustEnvError`、`CrustOutputError` です。いずれも `message`、型付きの `details`、`cause` (元の `CrustError`) を持ちます。`CrustTaggedError` はこれらのユニオン型です。
 
-- `fromCrustError(error)` は、捕捉した `CrustError` をその `code` に対応するクラスでラップします。対応するクラスがないコード (アプリケーションが `CrustErrorDetailsMap` を拡張して追加したものなど) の場合は、`error` 自体をスローします。
-- `tryCrust(thunk)` は、同期または非同期の thunk を Effect に変換します。スローされた `CrustError` は対応するタグ付きクラスで失敗し、`AbortError` はファイバーを中断します。それ以外 (対応するクラスがないコードの `CrustError` を含む) はすべて 欠陥 として扱われ、`handler()` がそのまま再スローします。
+- `fromCrustError(error)` は、捕捉した `CrustError` をその `code` に対応するクラスでラップします。`CrustErrorDetailsMap` を通じて追加されたカスタムコード (タグ付きクラスを持たないもの) の場合は、`error` をそのまま再スローします。
+- `tryCrust(thunk)` は、同期または非同期の thunk を Effect に変換します。スローされた `CrustError` は対応するタグ付きクラスで失敗し、`AbortError` はファイバーを中断します。それ以外 (タグ付きクラスを持たないカスタムコードの `CrustError` を含む) はすべて欠陥となり、`handler()` がそのまま再スローします。
 
 これらの名前が Effect 自体の名前と衝突する場合は、`import * as CrustEffect from "@crustjs/effect"` と記述すれば、モジュールスコープに取り込まずに済みます。

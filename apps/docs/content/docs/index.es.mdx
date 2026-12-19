@@ -5,15 +5,13 @@ description: Crea una CLI en TypeScript para personas y agentes con Crust. Defin
 
 ## ¿Qué es Crust? [#what-is-crust]
 
-Crust es **un framework de CLI para TypeScript con módulos componibles, pensado para personas y agentes**. Funciona en Bun y Node.js, con integraciones nativas para Bun. Sus valores predeterminados siguen las buenas prácticas modernas de las [Command Line Interface Guidelines](https://clig.dev), así que una CLI creada con Crust se comporta tal como la gente espera de las herramientas que ya usa.
+Crust es un framework de TypeScript para crear herramientas de línea de comandos en Bun y Node.js. Define comandos, argumentos y flags directamente en el código. Crust analiza la línea de comandos, la dirige a una acción e infiere los tipos que recibe tu acción.
 
 ## ¿Por qué Crust? [#why-crust]
 
-Un analizador de argumentos minimalista te da flexibilidad, pero te deja a ti el trabajo de montar el resto de tu CLI. Un framework con todo incluido aporta más estructura, pero puede traer convenciones y funciones que no necesitas. Crust busca el punto justo: un modelo de comandos tipado con análisis y enrutamiento integrados, además de módulos opcionales que puedes ir añadiendo a medida que tu CLI crece.
+Usa las mismas definiciones de comandos para generar la ayuda, el autocompletado del shell, las páginas de manual y las skills para agentes. Devuelve datos desde una acción y dales formato una sola vez para las personas, mientras que los scripts y los agentes leen el resultado como JSON.
 
-Define cada comando una sola vez: sus argumentos y flags determinan el análisis y la inferencia de tipos, mientras que los módulos generan la ayuda, el autocompletado del shell, las páginas de manual y las skills para agentes a partir de esas mismas definiciones. No tienes que mantener una descripción distinta de tu CLI para cada público.
-
-El paquete `crustjs` incluye todos los [módulos del framework](/es/docs/modules#framework-modules) y no tiene dependencias de terceros en el entorno de ejecución. Las bibliotecas independientes, como las de estilos y prompts, también funcionan sin el framework.
+Instala `crustjs` una sola vez para las [importaciones del framework](/es/docs/modules#framework-modules), como `crustjs/extensions`. Instala `@crustjs/cli` por separado cuando estés listo para compilar. Las [bibliotecas independientes](/es/docs/modules#standalone-libraries), como las de estilos y prompts, también funcionan sin el framework.
 
 ¿Usas un agente de programación? [Configura tu agente](/es/docs/agent-setup) con indicaciones para los paquetes de tu proyecto.
 
@@ -60,7 +58,7 @@ $ bun run src/cli.ts message.txt --json
   href="/es/docs/modules"
 />
 
-  <Card title="Referencia de la API" description="Firmas y tipos completos de la API" href="/es/docs/api" />
+  <Card title="Referencia de la API" description="Métodos, tipos y errores de Core" href="/es/docs/api" />
 </Cards>
 
 <CommunityLinks />

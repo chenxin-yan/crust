@@ -43,13 +43,13 @@ Sustituye `baseUrl` por la URL de tu servidor para ejecutar `bun run cli.ts user
   ../../../examples/modules/openapi.ts#cli
 </include>
 
-`defineApi()` devuelve un handle congelado:
+`defineApi()` devuelve un manejador congelado:
 
-- `acme.extension`: registra el comando `api` (con [`api preview`](#preview-a-request)) y proporciona el Context `api`. Siempre usa el id de extensión fijo `"crust:openapi"`, por lo que una app `Crust` puede registrar como máximo una `defineApi().extension`.
+- `acme.extension`: registra el comando `api` (con [`api preview`](#preview-a-request)) y proporciona el Context `api`. Una app solo puede registrar una `defineApi().extension` (id `crust:openapi`).
 - `acme.client`: el [Context](/es/docs/guide/contexts) `api`, declarado con `.use(acme.client)` y leído mediante `await ctx.api`. Cada llamada a `.auth()` crea un nuevo `client`.
 - `acme.commands`: los [comandos generados](#generated-commands) que se pasan a `.add()`.
 
-Los métodos encadenados devuelven un nuevo handle congelado sin modificar los anteriores:
+Los métodos encadenados devuelven un nuevo manejador congelado sin modificar los anteriores:
 
 | Método                                   | Efecto                                                                                                                                                 | Llamada repetida                                                                 |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -60,7 +60,7 @@ Los métodos encadenados devuelven un nuevo handle congelado sin modificar los a
 | `.override({ [operationId]: override })` | Sobrescrituras por operación que reemplazan los campos de `.each()`                                                                                    | Se añade; las entradas repetidas para el mismo `operationId` fusionan sus campos |
 | `.add(group, ...definitions)`            | Añade comandos personalizados a una ruta de grupo (`"users"`, `"dns records"` o `""` para la raíz) y crea el grupo si ninguna operación se asigna a él | Se añade                                                                         |
 
-Obtén `acme.extension` y `acme.commands` del mismo handle y añade `acme.commands` completo (usa `exclude` para omitir operaciones); si mezclas handles, se produce un error `DEFINITION`.
+Obtén `acme.extension` y `acme.commands` del mismo manejador y añade `acme.commands` completo (usa `exclude` para omitir operaciones); si mezclas manejadores, se produce un error `DEFINITION`.
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/openapi/define-api.ts"
@@ -76,7 +76,7 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
 - Al ejecutar desde el código fuente, el archivo se lee una sola vez, la primera vez que se usa (`acme.commands`, `crust build`, `api --list`, `api --spec` o `call()`). Las llamadas directas a `fetch()` y `api <path>` nunca lo leen.
-- [`crust build`](/es/docs/guide/build-and-distribution) genera archivos de datos en `<id>/` (el valor predeterminado de `id` es `"openapi"`) junto a la salida de compilación, para que las operaciones se carguen de forma diferida por grupo de comandos. La compilación comprueba los nombres y las colisiones en toda la especificación. En tiempo de ejecución, el índice selecciona los ID de operación que se van a planificar, incluso cuando varios grupos comparten un mismo archivo de datos. Distribuye ese directorio `<id>/` junto con los ejecutables independientes. Las especificaciones definidas como objetos en línea se incluyen en el bundle en memoria y no generan archivos.
+- [`crust build`](/es/docs/modules/crust#extension-artifacts) escribe los datos de las especificaciones en archivo en `<id>/` (valor predeterminado: `openapi/`). Distribuye ese directorio junto con los ejecutables independientes. Las especificaciones en línea se incluyen en el bundle y no necesitan archivos adicionales.
 - Mantén la validación activada para las especificaciones en archivo. [`--no-validate`](/es/docs/modules/crust#extension-artifacts) omite el hook de compilación que escribe los datos. La compilación puede completarse correctamente, pero la CLI instalada no podrá cargar los comandos generados sin esos archivos.
 - Las URL remotas, las cadenas de ruta, las funciones de carga o los valores de `baseUrl` que no sean `http:`/`https:` lanzan un [`CrustError`](/es/docs/api/errors) de tipo `DEFINITION`.
 
@@ -86,19 +86,9 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 | ------------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Para                                                               | Operaciones que tu CLI expone por nombre          | Cualquier endpoint sin comando, además de explorar la especificación sin conexión                                 |
 | Entrada                                                            | Argumentos y flags tipados, validados de antemano | Ruta, campos `-F` y `--body`                                                                                      |
-| Salida                                                             | El [esquema de salida](#output) de la operación   | Cuerpo de respuesta sin procesar                                                                                  |
+| Salida                                                             | El [schema de salida](#output) de la operación    | Cuerpo de respuesta sin procesar                                                                                  |
 | [Sobrescrituras](#overrides) (`name`, `confirm`, `bind`, `unwrap`) | Se aplican                                        | No se aplican (`api /users/42 -X DELETE` no pide confirmación)                                                    |
 | Herramientas de [MCP](/es/docs/modules/mcp#tools)                  | Incluidas de forma predeterminada                 | Solo cuando `include` las menciona (`["api", "preview"]` solo para preview; `["api"]` para `api` y `api preview`) |
-
-De forma predeterminada, cada operación no obsoleta se convierte en un comando (las operaciones excluidas u omitidas siguen siendo accesibles mediante `api <path>`). Acota la superficie con `.each()`:
-
-<include lang="ts">../../../examples/modules/openapi.ts#curated</include>
-
-<include lang="ts">../../../examples/modules/openapi.ts#read-only</include>
-
-<include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
-
-Para agentes que funcionan sin supervisión a través de MCP, restringe las operaciones que modifican datos con [`mcp: false`](/es/docs/modules/mcp#the-mcp-key) (p. ej., `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`) y, opcionalmente, expón solo `include: [["api", "preview"]]` para que los agentes puedan simular solicitudes sin tener acceso ilimitado a `api`.
 
 ## El comando `api` [#the-api-command]
 
@@ -110,7 +100,7 @@ Para agentes que funcionan sin supervisión a través de MCP, restringe las oper
 $ my-cli api --list
 GET /users listUsers List users
 $ my-cli api --spec listUsers
-{"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}
+{"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}  # abbreviated
 ```
 
 - `--list` imprime `METHOD path operationId summary` por cada operación (o un array JSON con `--json`). Cuando se añade `acme.commands`, las operaciones omitidas se marcan como `[unavailable: <code>]` (`unavailable` con `--json`).
@@ -140,17 +130,26 @@ my-cli api /users --paginate                       # every page, one JSON line e
 
 Las claves `-F` repetidas fallan con `PARSE` en un cuerpo JSON (usa `--body` para arrays u objetos), pero se repiten en las cadenas de consulta (`?tag=a&tag=b`).
 
-#### `--paginate` [#--paginate]
+#### Paginar solicitudes sin procesar [#--paginate]
 
-Llama a `paginate(response)` con un clon de la respuesta después de cada página 2xx hasta que devuelva `undefined`. Si devuelve una solicitud sin `init`, se reutilizan el método, los encabezados y el cuerpo anteriores. Cada página se imprime como una línea NDJSON (`my-cli api /users --paginate | jq -s`). Las páginas que no están en UTF-8, volver a visitar una URL anterior con el mismo método y el mismo objeto `init`, o que falte la configuración de `paginate` provocan un error con código de salida 1.
+Configura `paginate(response)` en `defineApi()` para habilitar `--paginate` (si no lo haces, `--paginate` falla con el código de salida 1):
+
+- Después de cada página 2xx, Crust pasa un `Response` clonado a `paginate(response)` y se detiene cuando esta devuelve `undefined`.
+- Si la solicitud devuelta omite `init`, se reutilizan el método, los encabezados y el cuerpo anteriores.
+- De forma predeterminada, cada página se imprime como una línea NDJSON (`my-cli api /users --paginate | jq -s`). Para `--json`, consulta [Salida JSON](#json-output).
+- Las páginas que no están en UTF-8 y las visitas repetidas a una URL anterior con el mismo método y el mismo objeto `init` fallan con el código de salida 1.
 
 ### Orígenes y credenciales [#origins-and-credentials]
 
-Las solicitudes deben permanecer en el origen de `baseUrl` (esquema, host y puerto); las rutas de otro origen fallan con `PARSE` antes del envío (los segmentos `..` pueden salirse del prefijo de ruta de `baseUrl` siempre que el origen coincida). Solo las redirecciones y las páginas siguientes de `--paginate` pueden salir del origen (limitadas a `http:`/`https:`), y los saltos entre orígenes distintos eliminan `Authorization`, `Cookie`, `Proxy-Authorization` (los encabezados que el propio `fetch()` descarta) y cualquier nombre de encabezado que devuelva [`.auth()`](#authfn) (aunque se pase mediante `-H`). No se deduce ningún otro nombre de encabezado: devuelve desde `.auth()` los encabezados de credenciales personalizados, como `X-Api-Key`, para que nunca salgan del origen; si uno se indica solo con `-H`, sigue las redirecciones igual que con `fetch()`.
+Devuelve desde [`.auth()`](#authfn) los encabezados de credenciales personalizados, como `X-Api-Key`. Un encabezado personalizado proporcionado solo con `-H` puede seguir una redirección a otro origen.
+
+- **Las solicitudes iniciales** deben permanecer en el origen de `baseUrl` (esquema, host y puerto). Las rutas de origen cruzado fallan con `PARSE` antes de enviarse (los segmentos `..` pueden salir del prefijo de ruta de `baseUrl` si el origen coincide).
+- **Las redirecciones y las páginas siguientes de `--paginate`** son los únicos saltos que pueden salir del origen, y solo hacia URL `http:` o `https:`.
+- **Los saltos de origen cruzado** eliminan `Authorization`, `Cookie` y `Proxy-Authorization` (los encabezados que el propio `fetch()` descarta), así como todos los nombres de encabezado que devuelve `.auth()`, aunque se pasen mediante `-H`. Crust nunca intenta adivinar otros nombres de encabezados de credenciales.
 
 ### Vista previa de una solicitud [#preview-a-request]
 
-`api preview` muestra la solicitud exacta que enviaría un comando generado o `api <path>`, sin ejecutar efectos secundarios:
+`api preview` muestra la solicitud de un comando generado o de `api <path>` sin enviarla:
 
 ```sh
 $ my-cli api preview users delete -- 42             # generated command: its args/flags go after --
@@ -164,10 +163,12 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
-- Devuelve `{ method, url, headers, bodyKind, body, bound? }` (`bodyKind` es `"json"`, `"bytes"` o `"none"`) y usa `.print()` para la vista legible. `--json` imprime solo el objeto de vista previa. Se construye a partir del mismo plan que la solicitud (con los mismos errores de `VALIDATION`), sin leer archivos de cuerpo ni stdin, resolver valores vinculados ni obtener credenciales.
-- Omite `.auth()`, la configuración de Context, `.onConfirm()`, `bind` y las llamadas de red. Las entradas vinculadas (incluidos los ajustes de [`crustjs/config`](/es/docs/modules/config) vinculados mediante `bind`) se mantienen como marcadores `{name}` enumerados en `bound`. Solo los encabezados `Authorization`, `Proxy-Authorization` y `Cookie` se muestran como `<redacted>`; los demás encabezados (incluso uno que se llame igual que un encabezado de `.auth()`), los parámetros de consulta y los campos del cuerpo se muestran tal cual.
-- Los hooks de configuración de la extensión (como `--input` de [`jsonInput()`](/es/docs/modules/extensions/json-input)) no se ejecutan durante la vista previa. Para un destino de ruta `/`, `--body` solo admite contenido en línea: se rechaza un `@` inicial (un archivo) o un `-` aislado (stdin) para que un llamador, como un cliente MCP, no pueda leer archivos del host ni stdin. `--paginate` solo muestra la vista previa de la primera página y falla si no hay paginación configurada.
-- Las rutas de solicitud empiezan por `/`, así que `my-cli api /preview` sigue solicitando `/preview`.
+- Muestra la solicitud como JSON y devuelve `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` es `"json"`, `"bytes"` o `"none"`.
+- Valida la solicitud, pero omite `.auth()` y `.onConfirm()`. Para un comando generado, analiza los argumentos y flags del destino sin ejecutar los hooks de ese comando ni configurar sus Contexts. Las entradas proporcionadas por `bind` se mantienen como marcadores `{name}` enumerados en `bound`.
+- Solo oculta `Authorization`, `Proxy-Authorization` y `Cookie` como `<redacted>`. Los demás encabezados, los parámetros de consulta y los campos del cuerpo se muestran tal cual.
+- Para una ruta de solicitud, `--body` solo admite texto en línea. Rechaza `@file` y `-` en lugar de leer un archivo o stdin. `--paginate` solo muestra la vista previa de la primera página y falla si no hay paginación configurada.
+- Ejecuta los hooks de la extensión para el propio `api preview`. Con [`jsonInput()`](/es/docs/modules/extensions/json-input), `--input @file` lee un archivo y `--input -` lee stdin.
+- Trata las rutas que empiezan por `/` como rutas de solicitud, así que `my-cli api /preview` sigue solicitando `/preview`.
 
 ### Salida y errores [#output-and-errors]
 
@@ -197,6 +198,20 @@ $ my-cli api /users/9 --json
 
 `acme.commands` crea un comando por cada operación elegible, además de los comandos que añadas con `.add()`. Se comportan como cualquier otro comando en la ayuda, el autocompletado, [`schema()`](/es/docs/modules/extensions/schema), las [skills](/es/docs/modules/skills) y [MCP](/es/docs/modules/mcp), y requieren que la app tenga registrados `acme.extension` y todas las fuentes de `.use()`.
 
+### Elegir operaciones [#choose-operations]
+
+De forma predeterminada, cada operación no obsoleta se convierte en un comando (las operaciones excluidas u omitidas siguen siendo accesibles mediante `api <path>`). Acota la superficie con `.each()`:
+
+<include lang="ts">../../../examples/modules/openapi.ts#curated</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#read-only</include>
+
+<include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
+
+Para agentes que funcionan sin supervisión a través de MCP, oculta las operaciones que modifican datos con [`mcp: false`](/es/docs/modules/mcp#the-mcp-key): `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. Para que los agentes puedan simular solicitudes sin tener acceso ilimitado a `api`, pasa `include: [["api", "preview"]]` a `mcp()`.
+
+### Entradas de los comandos [#command-inputs]
+
 ```sh
 $ acme users --help                        # group from tag "Users"
 $ acme users get 42                        # GET /users/42
@@ -204,27 +219,27 @@ $ acme users list-users --role admin --limit 5 --tag a --tag b
 $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 ```
 
-| De la operación                                                           | Comando generado                                                                                                                                               |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Primera etiqueta                                                          | Grupo en kebab-case (sin etiqueta -&gt; raíz); la `description` de la etiqueta se convierte en la descripción del grupo                                        |
-| `operationId`                                                             | Nombre del comando en kebab-case, sin el prefijo `<group>-` inicial                                                                                            |
-| `summary`                                                                 | Descripción del comando                                                                                                                                        |
-| Parámetros de ruta                                                        | Argumentos posicionales obligatorios, en el orden de la plantilla                                                                                              |
-| Parámetros de consulta y de encabezado                                    | Flags tipados (`integer`, `number`, `boolean` negable o `string`; los enums de cadena se convierten en `choices`; los arrays escalares pasan a ser repetibles) |
-| Campos escalares, enum o arrays escalares de primer nivel del cuerpo JSON | Flags tipados opcionales (se omiten si un parámetro ya usa ese nombre; se siguen aceptando mediante `--request-body`)                                          |
-| Cuerpo JSON de la solicitud                                               | Flag JSON `--request-body` (usa `--input @file` o `--input -` de [`jsonInput()`](/es/docs/modules/extensions/json-input) para archivos/stdin)                  |
-| `security: []`                                                            | Solicitud pública (omite `.auth()`, también en las páginas paginadas)                                                                                          |
-| Esquema de respuesta JSON 2xx                                             | [Esquema de salida](#output) publicado                                                                                                                         |
+| De la operación                                                           | Comando generado                                                                                                                                                                                          |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primera etiqueta                                                          | Grupo en kebab-case (sin etiqueta -&gt; raíz); la `description` de la etiqueta se convierte en la descripción del grupo                                                                                   |
+| `operationId`                                                             | Nombre del comando en kebab-case, sin el prefijo `<group>-` inicial                                                                                                                                       |
+| `summary`                                                                 | Descripción del comando                                                                                                                                                                                   |
+| Parámetros de ruta                                                        | Argumentos posicionales obligatorios, en el orden de la plantilla                                                                                                                                         |
+| Parámetros de consulta y de encabezado                                    | Flags tipados (`integer`, `number`, `boolean` negable o `string`; los enums de cadena se convierten en `choices`; los arrays escalares pasan a ser repetibles)                                            |
+| Campos escalares, enum o arrays escalares de primer nivel del cuerpo JSON | Flags tipados opcionales (se omiten si un parámetro ya usa ese nombre; se siguen aceptando mediante `--request-body`)                                                                                     |
+| Cuerpo JSON de la solicitud                                               | `--request-body` recibe JSON. Con [`jsonInput()`](/es/docs/modules/extensions/json-input), `--input @file` o `--input -` espera un objeto de entrada del comando, como `{"request-body":{"name":"Ada"}}`. |
+| `security: []`                                                            | Solicitud pública (omite `.auth()`, también en las páginas paginadas)                                                                                                                                     |
+| Schema de respuesta JSON 2xx                                              | [Schema de salida](#output) publicado                                                                                                                                                                     |
 
 Los enums numéricos se mantienen como `number`/`integer` simples, y `minimum`/`maximum` se dejan en manos de la API.
 
 ### La solicitud [#the-request]
 
-Los comandos generados envían las solicitudes a través del cliente, del que heredan la URL base, la autenticación, las redirecciones y el reintento ante un 401:
+Los comandos generados envían las solicitudes a través del cliente y heredan `baseUrl`, `.auth()`, la gestión de redirecciones y el reintento ante errores 401. Antes del envío:
 
-- Las flags de campos del cuerpo se combinan sobre `--request-body`. Antes del envío se validan los campos obligatorios del cuerpo y los campos cuyo tipo definen las flags (si no coinciden, se produce un error `VALIDATION`; los cuerpos opcionales vacíos se omiten).
-- [`bind`](#overrides) se ejecuta una vez por solicitud para las entradas que coinciden (y esas entradas dejan de aparecer en la CLI).
-- [`confirm`](#confirmation) se ejecuta después de la validación y antes del envío.
+1. [`bind`](#overrides) calcula los valores una vez por solicitud para las entradas coincidentes (esas entradas no aparecen en la CLI).
+2. Los flags de los campos del cuerpo se combinan con `--request-body` y tienen prioridad sobre este. Además, se validan los campos del cuerpo obligatorios o con tipo de flag (error `VALIDATION` si no coinciden; los cuerpos opcionales vacíos se omiten).
+3. [`confirm`](#confirmation) se ejecuta después de la validación, así que las solicitudes no válidas nunca llegan a mostrar la pregunta.
 
 ### Salida [#output]
 
@@ -237,19 +252,34 @@ Cada comando generado declara [`.result()`](/es/docs/api/crust#resultschema), im
 | 2xx no UTF-8                                     | Error (usa `api <path>` para descargas binarias)                |
 | Respuesta no 2xx o 2xx inesperada que no es JSON | `ApiResponseError` (código de salida 1)                         |
 
-Se expone un JSON Schema de salida cuando todas las respuestas 2xx comparten un mismo esquema JSON (o mediante el `outputSchema` de una sobrescritura cuando se usa `unwrap`).
+Crust expone un schema de salida cuando todas las respuestas 2xx comparten un mismo schema JSON. El `outputSchema` de una sobrescritura tiene prioridad y es obligatorio para exponer un schema cuando usas `unwrap`.
 
 ### Confirmación [#confirmation]
 
-Cuando una sobrescritura establece `confirm`, el comando invoca `.onConfirm(ctx, message)` antes de enviar: si devuelve `void` o `true`, continúa; si devuelve `false` (y falla con `<operationId>: not confirmed: <message> Nothing was sent.`) o lanza una excepción, se cancela sin enviar nada. `crustjs/openapi` nunca pide confirmación por sí solo: combina `.use(confirmation)` con [`confirmation()`](/es/docs/modules/extensions/confirmation) para añadir `--yes`. Las operaciones con `confirm` pero sin `.onConfirm()` se omiten y hacen fallar [`crust build`](#what-crust-build-checks). Si, más adelante, el handle de una CLI de file-spec ya compilada pierde `.onConfirm()`, el comando sigue apareciendo en la lista, pero al ejecutarlo falla con `<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`
+Define `confirm` en una sobrescritura y registra un handler con `.onConfirm((ctx, message) => …)`. OpenAPI nunca pide confirmación por sí solo. Para admitir `--yes`, combina `.use(confirmation)` con [`confirmation()`](/es/docs/modules/extensions/confirmation).
 
-### `--paginate` [#--paginate-1]
+Tras la validación y antes del envío, Crust llama a tu handler:
 
-Se añade automáticamente cuando se aplica `paginate` (mediante una sobrescritura o `defineApi`) y el resultado tras `unwrap` es un array (no una tupla) o de tipo desconocido:
+| Resultado del handler | Comportamiento                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `void` o `true`       | Envía la solicitud                                                                  |
+| `false`               | Falla sin enviar nada (`<operationId>: not confirmed: <message> Nothing was sent.`) |
+| Lanza un error        | Se interrumpe sin enviar nada y vuelve a lanzar el error                            |
+
+Si falta el handler `.onConfirm()`, el fallo varía según cómo se ejecute la CLI:
+
+- **Desde el código fuente y en [`crust build`](#what-crust-build-checks):** las operaciones con `confirm` pero sin `.onConfirm()` se omiten y hacen fallar la compilación.
+- **En una CLI compilada con especificación de archivo:** si más adelante el manejador pierde `.onConfirm()`, el comando sigue apareciendo en la lista, pero al ejecutarlo falla sin enviar nada (`<operationId>: not confirmed: <message> The handle has no .onConfirm() handler. Nothing was sent.`).
+
+### Paginar comandos generados [#--paginate-1]
+
+Configura `paginate` en `defineApi()` o en una sobrescritura de operación para añadir `--paginate`. Crust añade el flag cuando el schema del resultado es un array (no una tupla) o cuando usas `unwrap` sin un `outputSchema`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#unwrap</include>
 
-Si se repiten la URL, el método y el objeto `init`, la paginación se detiene, incluso en operaciones públicas. A diferencia de `api <path> --paginate`, los comandos generados concatenan los arrays de todas las páginas en un único array, de modo que se aplica un solo esquema de salida. Si se configura `paginate` en una sobrescritura sobre algo que no es un array, o sobre una tupla, `crust build` falla. Cuando no se añade `--paginate`, un parámetro de la especificación llamado `paginate` sigue siendo un flag normal.
+- **Páginas concatenadas:** a diferencia de `api <path> --paginate`, los comandos generados concatenan el array de cada página en un único array devuelto, de modo que se aplica un solo schema de salida.
+- **Detección de ciclos:** si se repite una URL anterior con el mismo método y el mismo objeto `init`, el comando falla, incluso en operaciones públicas.
+- **Operaciones que no devuelven arrays:** si configuras `paginate` en una sobrescritura de una operación que no devuelve un array, o que devuelve una tupla, `crust build` falla. Cuando Crust no añade `--paginate`, un parámetro de la especificación llamado `paginate` sigue siendo un flag normal.
 
 ### Colisiones y operaciones excluidas [#collisions-and-left-out-operations]
 
@@ -261,25 +291,25 @@ Las operaciones que entran en conflicto con otra operación, con un comando `.ad
 
 ## Sobrescrituras [#overrides]
 
-Forma compartida por `.each(op)` y `.override({ [operationId]: … })`:
+Forma compartida para `.each(op)` y `.override({ [operationId]: … })`:
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/openapi/overrides.ts"
   name="OperationOverride"
 />
 
-- En `.each()`, si se omite un campo o se devuelve `undefined`, se usa el valor predeterminado. En `.override()`, `undefined` mantiene el valor de `.each()` y solo recurre al valor predeterminado cuando `.each()` también lo omite. Si se asigna un valor definido en `.override()`, este reemplaza por completo el campo de `.each()` (p. ej., `bind: {}` elimina los enlaces de reglas).
-- `.each()` debe ser síncrono y puro; los nombres de parámetros desconocidos en su `flagName`, `bind` o `positional` se ignoran, mientras que los nombres desconocidos en `.override()` hacen que `crust build` falle.
-- Las entradas de `.override()` también pueden definir `expect: { method, path }` para que `crust build` falle si la operación cambia de lugar.
-- `positional` solo acepta nombres de parámetros (nunca campos del cuerpo); los posicionales obligatorios deben ir antes que los opcionales, y un parámetro de lista debe ir al final. `flagName` y `bind` aceptan nombres de parámetros y de campos de primer nivel del cuerpo (`bind` puede ser asíncrono y recibe `ctx`).
-- Las claves adicionales de los paquetes instalados (como `mcp` de [`@crustjs/mcp`](/es/docs/modules/mcp#the-mcp-key)) se copian en los metadatos de los comandos generados (usa datos JSON para que las CLI compiladas las conserven).
+- **Valores predeterminados y combinación:** en `.each()`, si se omite un campo o se devuelve `undefined`, se conserva el valor predeterminado. En `.override()`, `undefined` mantiene el valor de `.each()` (o el valor predeterminado si `.each()` también lo omite), mientras que un valor definido reemplaza por completo el campo de `.each()` (por ejemplo, `bind: {}` elimina las vinculaciones de reglas).
+- **Validación:** `.each()` debe ser síncrono y puro. Los nombres de parámetros desconocidos en `flagName`, `bind` o `positional` de `.each()` se ignoran; los nombres desconocidos en `.override()` hacen que `crust build` falle.
+- **Especificaciones desactualizadas:** las entradas de `.override()` pueden definir `expect: { method, path }` para que `crust build` falle si la operación cambia de ubicación.
+- **Ubicación de la entrada:** `positional` solo acepta nombres de parámetros (nunca campos del cuerpo); los posicionales obligatorios deben ir antes que los opcionales, y un parámetro de lista debe ir al final. `flagName` y `bind` aceptan nombres de parámetros y de campos de nivel superior del cuerpo (`bind` puede ser asíncrono y recibe `ctx`).
+- **Claves de paquetes:** las claves adicionales de los paquetes instalados (como `mcp` de [`@crustjs/mcp`](/es/docs/modules/mcp#the-mcp-key)) se copian en los metadatos del comando generado. Usa datos JSON para que las CLI compiladas las conserven.
 
 ## Qué comprueba `crust build` [#what-crust-build-checks]
 
 Cuando una app registra `acme.extension` y lee `acme.commands`, `crust build` comprueba los comandos generados y las sobrescrituras (las apps que solo usan `api` sin `acme.commands` no pasan por estas comprobaciones):
 
+- **Documento no compatible** (`unsupported-version`): convierte la especificación a OpenAPI 3.0 o 3.1. Una sobrescritura de operación no puede solucionarlo.
 - **La compilación falla hasta que se resuelvan** (mediante una sobrescritura, `.onConfirm()`, `.add()` o `exclude: true`):
-  - Documento que no es OpenAPI 3.0/3.1 (`unsupported-version`)
   - Colisiones de comandos, grupos o flags (`command-collision`, `flag-collision`)
   - Nombres no válidos de comandos, grupos, argumentos o flags (`unusable-name`, `unflaggable-name`) u orden no válido de `positional` (`positional-order`)
   - Entradas o parámetros de `.override()` desconocidos u obsoletos (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
@@ -296,11 +326,11 @@ Usa [`snapshot(app)`](/es/docs/api/crust#snapshotapp) en los tests para revisar 
 
 ## Cómo se lee la especificación [#how-the-spec-is-read]
 
-- Resuelve las `$ref` locales (path items, parámetros, cuerpos, respuestas, esquemas de nivel superior) y normaliza los esquemas de OpenAPI 3.0 a JSON Schema 2020-12 sin modificar el documento.
+- Resuelve las `$ref` locales (path items, parámetros, cuerpos, respuestas, schemas de nivel superior) y normaliza los schemas de OpenAPI 3.0 a JSON Schema 2020-12 sin modificar el documento.
 - Incorpora los `parameters` del path item a las operaciones (prevalecen los parámetros de la operación; los encabezados `Accept`, `Content-Type` y `Authorization` se ignoran, tal como indica OpenAPI).
 - Da preferencia a los tipos de medio JSON (`application/json`, `application/*+json`) para cuerpos/respuestas y, en su defecto, usa la `security` definida a nivel de documento.
 - Convierte los nombres de la especificación a kebab-case (`deleteWebhook` -&gt; `delete-webhook`, `notification_url` -&gt; `notification-url`). Las operaciones obsoletas se excluyen de los comandos generados, salvo que una sobrescritura establezca `exclude: false`.
-- Los comandos generados no pueden representar parámetros de ruta que no sean `simple` o no escalares, parámetros de consulta que no sean `form` ni parámetros de encabezado que no sean `simple` (ni formas que no sean escalares o arrays de escalares), parámetros `content` o de cookie, ni cuerpos de solicitud que no sean JSON. Las entradas opcionales no admitidas se omiten; si alguna obligatoria no se admite, se omite la operación.
+- Los comandos generados solo aceptan parámetros de ruta escalares `simple`, parámetros de consulta `form` o parámetros de encabezado `simple` (con formas escalares o de arrays de escalares) y cuerpos de solicitud JSON. Los demás estilos o formas de parámetros, los parámetros `content` o de cookie y los cuerpos que no sean JSON se omiten si son opcionales y, si son obligatorios, hacen que se omita la operación.
 
 Cada operación que se pasa a [`.each()`](#overrides) es una `Operation`:
 
@@ -309,15 +339,15 @@ Cada operación que se pasa a [`.each()`](#overrides) es una `Operation`:
   name="Operation"
 />
 
-Cada entrada de `Operation["params"]` tiene esta forma (`Param` no se exporta por separado desde `crustjs/openapi`):
+Cada `Operation["params"][number]` tiene esta forma:
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/operations.ts" name="Param" />
 
 ## El cliente de la API [#the-api-client]
 
-`acme.client` proporciona `call()` y `fetch()`, ambos vinculados a `baseUrl` y a [`.auth()`](#authfn). Toma `client` del handle cuya `extension` registra la app (o de un handle anterior que use el mismo `.auth()`).
+`acme.client` proporciona `call()` y `fetch()`, ambos vinculados a `baseUrl` y a [`.auth()`](#authfn). Toma `client` del manejador cuya `extension` registra la app (o de un manejador anterior que use el mismo `.auth()`).
 
-`ApiClient<Operations>` tipa un cliente cuyo `auth` no lee ningún Context; los helpers que aceptan el cliente de cualquier handle siguen siendo genéricos en `Operations`:
+`ApiClient<Operations>` describe un cliente cuyo `auth` no lee ningún Context. Para aceptar clientes con distintas dependencias de autenticación, mantén el helper genérico en el segundo parámetro, `AuthDeps`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#helper</include>
 
@@ -325,7 +355,10 @@ Cada entrada de `Operation["params"]` tiene esta forma (`Param` no se exporta po
 
 ### `call(operationId, input?)` [#calloperationid-input]
 
-Llama a una operación por su `operationId` con `{ path?, query?, header?, body? }` y delega en [`fetch()`](#fetchpath-init) (`security: []` establece `auth: false`). Los parámetros de ruta, consulta y encabezado serializan escalares, arrays de escalares y objetos de escalares según el `explode` de OpenAPI (las cookies nunca se envían; se rechazan los segmentos de ruta vacíos, `. ` o `..`). Los cuerpos JSON establecen `Content-Type` y las respuestas JSON 2xx establecen `Accept`, salvo que se sobrescriban.
+Llama a una operación por su `operationId` con `{ path?, query?, header?, body? }` mediante [`fetch()`](#fetchpath-init). Las operaciones con `security: []` establecen `auth: false`.
+
+- Los parámetros de ruta, consulta y encabezado serializan escalares, arrays de escalares y objetos de escalares según el `explode` de OpenAPI. Las cookies nunca se envían y se rechazan los segmentos de ruta vacíos, `.` o `..`.
+- Los cuerpos JSON establecen `Content-Type` y las respuestas JSON 2xx establecen `Accept`, salvo que se sobrescriban.
 
 | Respuesta                                              | Resultado                                                                                                |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -335,7 +368,7 @@ Llama a una operación por su `operationId` con `{ path?, query?, header?, body?
 | Otra 2xx no JSON                                       | `Response` sin leer                                                                                      |
 | No 2xx                                                 | Se rechaza con `ApiResponseError` (`code: "API_RESPONSE"`, `status`, `headers`)                          |
 
-Las entradas no válidas o no serializables (faltan campos obligatorios, parámetros desconocidos, rutas no seguras, cuerpos no JSON, estilos de parámetro no admitidos, parámetros `content`, cookies obligatorias) fallan con `VALIDATION` antes del envío. `call()` no pagina; usa `fetch()` o `api <path> --paginate`.
+Las entradas no válidas o no serializables (faltan campos obligatorios, parámetros desconocidos, rutas no seguras, cuerpos no JSON, estilos de parámetro no admitidos, parámetros `content` o cookies obligatorias) fallan con `VALIDATION` antes del envío. `call()` no pagina; usa `fetch()` o `api <path> --paginate`.
 
 ### `fetch(path, init?)` [#fetchpath-init]
 
@@ -398,13 +431,20 @@ user.nickname;
 
 ## Autenticación [#authentication]
 
-`bearerAuth(resolve)` adapta un resolvedor de tokens —como [`auth.token`](/es/docs/modules/auth#the-token-status-and-logout) de `@crustjs/auth`— para usarlo con [`.auth()`](#authfn):
+`bearerAuth(resolve)` adapta un resolvedor como [`auth.token`](/es/docs/modules/auth#the-token-status-and-logout) para usarlo con [`.auth()`](#authfn). El resolvedor recibe `{ signal, baseUrl, ctx }` y devuelve `{ value, refresh? }` o una promesa que se resuelve en ese objeto. Omite `refresh` si usas un token fijo procedente de un flag o de una variable de entorno.
 
 <include lang="ts">../../../examples/modules/auth.ts#openapi</include>
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="AuthAttempt" />
 
-Una respuesta `401` se reintenta una sola vez mediante `retry(response, { signal })` si se cumplen estas condiciones: `auth` devolvió un `AuthAttempt` con `retry` (`bearerAuth()` lo añade cuando la credencial tiene `refresh`), la solicitud llevaba un encabezado de autenticación añadido por el cliente, el cuerpo se puede reenviar y la invocación no es un reintento ni se ha cancelado. El intento renovado sustituye al anterior durante el resto de la invocación; las respuestas `403` y `5xx` nunca se reintentan.
+Una respuesta `401` se reintenta una sola vez mediante `retry(response, { signal })` si se cumplen todas estas condiciones:
+
+- `.auth()` devolvió un `AuthAttempt` con `retry` (`bearerAuth()` lo añade cuando la credencial tiene `refresh`).
+- La solicitud incluía los encabezados de `.auth()` sin ninguna sobrescritura en la propia solicitud.
+- El cuerpo de la solicitud se puede volver a enviar.
+- La invocación no está ya en un reintento ni se ha cancelado.
+
+El intento actualizado sustituye al anterior durante el resto de la invocación. Las respuestas `403` y `5xx` nunca se reintentan.
 
 ## Usa tu propia lógica de solicitudes [#bring-your-own-request-logic]
 
@@ -417,4 +457,4 @@ Pasa un `fetch` personalizado a `defineApi()` para gestionar reintentos (p. ej.,
 
 ## Fuera del alcance [#out-of-scope]
 
-`crustjs/openapi` no genera comandos a partir de una especificación en vivo, no filtra la salida (`--jq`), no admite plantillas en las rutas de los endpoints ni envía cuerpos codificados como formulario o multipart desde los comandos generados (usa `api <path> --body`, o excluye la operación y escribe un comando personalizado con `call()`/`fetch()`).
+`crustjs/openapi` no genera comandos a partir de una especificación en vivo, no filtra la salida (`--jq`) ni admite plantillas en las rutas de los endpoints. Los comandos generados envían cuerpos JSON. Para otros formatos de texto, usa `api <path> --body … -H "Content-Type: …"`. Para cuerpos binarios o multipart, escribe un comando personalizado con [`fetch()`](#fetchpath-init).

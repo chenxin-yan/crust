@@ -14,16 +14,9 @@ npm install @crustjs/style
 
 <include lang="ts">../../../examples/modules/style.ts#styling</include>
 
-你可以像上面那样使用命名空间导入，也可以只导入所需的名称。这两种方式都能让打包工具剔除未使用的样式；如果只用到命名样式，CSS 颜色解析器也会一并被剔除。
+你可以像上面那样导入命名空间，也可以只导入用到的样式。这两种方式都能让打包工具剔除未使用的样式。
 
-## 样式 [#styling]
-
-```ts
-import { bold, green, pipe } from "@crustjs/style";
-
-const success = pipe(bold, green);
-console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
-```
+## 样式设置 [#styling]
 
 修饰符包括 `bold`、`dim`、`italic`、`underline`、`inverse`、`hidden` 和 `strikethrough`。该包还导出了标准的 16 种前景色 (亮黑色用 `gray` 表示) 和 16 种背景色 (亮黑色用 `bgBrightBlack` 表示) 。
 

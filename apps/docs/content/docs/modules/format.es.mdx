@@ -2,21 +2,44 @@
 title: Formato
 ---
 
-`@crustjs/format` organiza el texto de la terminal en columnas visibles. Sus funciones devuelven cadenas: nunca escriben en la salida ni inspeccionan la terminal, y funcionan sin Crust y sin ninguna biblioteca de estilos.
+`@crustjs/format` organiza el texto de la terminal en columnas visibles. Sus funciones devuelven cadenas: nunca escriben en la salida ni inspeccionan la terminal, y funcionan sin Crust y sin ninguna biblioteca de aplicación de estilos.
 
-```sh
+## Instalación [#install]
+
+```npm
 npm install @crustjs/format
 ```
 
-## Tablas [#tables]
-
-`table(rows, { columns, border? })` muestra las columnas seleccionadas en orden. Usa un nombre de campo para un valor escalar; su clave servirá de encabezado. Usa un callback si necesitas otro encabezado, un campo anidado, texto con estilo o un valor calculado. Los anchos se eligen dentro del callback:
+## Ejemplo rápido [#quick-example]
 
 <include lang="ts">../../../examples/modules/format-table.ts</include>
 
-- Una columna es una clave o `{ header, value: (row) => cell, align? }`. El callback recibe el tipo de fila inferido, incluso con entradas readonly. Las celdas admiten cadenas, números, bigints, booleanos, `null` o `undefined`. Los valores nulos se muestran vacíos.
+## Tablas [#tables]
+
+`table(rows, { columns, border? })` muestra las columnas en el orden que indiques.
+
+- Usa un nombre de campo para un valor escalar. Su clave servirá de encabezado.
+- Usa `{ header, value: (row) => cell, align? }` para un encabezado personalizado, un campo anidado, un valor calculado o la aplicación de estilos. El callback recibe el tipo de fila inferido, incluso con entradas readonly.
+- Las celdas admiten cadenas, números, bigints, booleanos, `null` o `undefined`. Los valores nulos se muestran vacíos.
 - `align` puede ser `"left"` (predeterminado), `"right"` o `"center"`. Cada línea física de un encabezado o valor cuenta para el ancho de su columna. Las celdas más cortas dejan líneas en blanco junto a las más altas. Aunque el conjunto de datos esté vacío, se siguen mostrando los encabezados.
 - De forma predeterminada, las columnas se separan con dos espacios y las líneas no llevan relleno al final. Define `border: true` para obtener bordes con barras verticales y un separador bajo el encabezado. La tabla nunca fija un ancho máximo ni recorta datos por su cuenta.
+
+### Filas como tuplas [#tuple-rows]
+
+Usa un callback `value` para seleccionar cada celda por su posición.
+
+```ts
+import { table } from "@crustjs/format";
+
+const rows = [["build", "ok"]] as const;
+table(rows, {
+  columns: [
+    { header: "Name", value: ([name]) => name },
+    { header: "State", value: ([, state]) => state },
+  ],
+  border: true,
+});
+```
 
 ## Ancho y relleno [#width-and-padding]
 
@@ -29,7 +52,7 @@ stringWidth("界"); // 2
 padEnd("界", 4); // "界  "
 ```
 
-Bun usa `Bun.stringWidth` sin incluir la alternativa en JavaScript. Node usa el ancho de Asia oriental de Unicode (East Asian Width) y la segmentación por grafemas. Algunos clústeres poco comunes pueden medir un ancho distinto según el entorno de ejecución. Si necesitas las tabulaciones de la terminal, tendrás que expandirlas tú mismo.
+Algunos clústeres de caracteres poco comunes pueden ocupar un ancho distinto en Bun y en Node.js. Si necesitas las tabulaciones de la terminal, tendrás que expandirlas tú mismo.
 
 ## Ajuste de líneas y truncamiento [#wrapping-and-truncation]
 
@@ -45,20 +68,3 @@ Devuelve las filas desde la acción y construye la tabla en [`.print()`](/es/doc
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 Usar una tubería no cambia el formato. Si los scripts esperan TSV, [escribe esa rama de forma explícita](/es/docs/guide/terminal-io#ask-about-the-terminal).
-
-## Filas como tuplas [#tuple-rows]
-
-Usa un callback `value` para seleccionar cada celda por su posición. Establece `border: true` para mostrar el separador del encabezado y los bordes de las columnas.
-
-```ts
-import { table } from "@crustjs/format";
-
-const rows = [["build", "ok"]] as const;
-table(rows, {
-  columns: [
-    { header: "Name", value: ([name]) => name },
-    { header: "State", value: ([, state]) => state },
-  ],
-  border: true,
-});
-```

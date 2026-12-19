@@ -15,37 +15,31 @@ description: コーディングエージェントやスクリプトが推測に�
 
 以下で使用するコマンドは[`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)にあります。
 
-## エージェントによる CLI の使われ方 [#how-agents-use-your-cli]
+## エージェントがCLIを利用する仕組み [#how-agents-use-your-cli]
 
-エージェントは、シェルからコマンドを実行する (argv、`--input`、`--json`、終了コード) か、[MCP](#mcp) ツールとして呼び出します。シェルから使う場合は、`--help`、`--llms`、`schema <path>` でコマンドを調べるか、インストール済みの [スキル](#skills) から事前に把握します。
-
-| 経路            | 適した用途                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| シェル          | あらゆるコーディングエージェント (どのエージェントもシェルを備えているため) 。ほかの経路の土台になります |
-| シェル + スキル | スキルを読み込むエージェント。スキルがあればコマンドを調べる呼び出しが不要になります                     |
-| MCP             | シェルを実行せず、ツールを呼び出すクライアント                                                           |
-
-スキルと MCP は、それぞれ `.extend()` を 1 つ追加するだけで対応できます。どの経路も同じコマンドスナップショットを参照するため、コマンドを一度宣言すればすべての経路から利用できます。
+エージェントは、シェルでコマンドを実行することも、[MCPツール](#mcp)を呼び出すこともできます。シェルで動作するエージェントは、必要に応じて[コマンドを検出](#discovery)することも、事前に[スキル](#skills)を読み込んでおくこともできます。これら3つの方法は、いずれも同じコマンド定義を使用します。
 
 ## 構造化入力 [#structured-input]
 
-[`jsonInput()`](/ja/docs/modules/extensions/json-input) は `--input` を追加します。すべての引数とフラグを 1 つの JSON オブジェクトにまとめ、インライン、ファイル (`@path`)、標準入力 (`-`) のいずれかから渡せます。argv トークンのクォートや順序を気にする必要はありません。
+[`jsonInput()`](/ja/docs/modules/extensions/json-input) は `--input` を追加します。コマンドの引数とフラグを 1 つの JSON オブジェクトにまとめ、インライン、ファイル (`@path`)、標準入力 (`-`) のいずれかから渡せます。抜粋:
 
 ```sh
 $ my-cli deploy --input '{"target":"staging","release":"v2"}'
-Deploying v2 to staging
+Deploying v2 to staging             # stderr
+# …
 ```
 
-- このオブジェクトは argv とまったく同じように変換・検証されます。
-- argv で指定した引数とフラグは、オブジェクトのキーより優先されます。
-- オブジェクトに入るのはコマンド自身の値です。`--json` や `--help` などの Extension のフラグは argv に残ります。
-- オブジェクトの形は、`schema` が記述し [MCP](#mcp) サーバーが受け付ける形と同じです。
+- [MCP](#mcp) と同様に、`schema` が示す型を使用します。たとえばデプロイを確定するには、`{"yes":"true"}` ではなく `{"yes":true}` を渡します。
+- コマンドラインで指定した引数とフラグは、`--input` 内の同じキーより優先されます。
+- `--json` や `--help` などの拡張機能のフラグは、コマンドラインで渡します。
 
 リクエストボディのように独自の構造を持つ値は、[スキーマ付きの `json` フラグ](/ja/docs/guide/arguments-and-flags#validation)として扱います。argv では `--body '{"name":"ada"}'` のように指定し、`--input` や MCP ツール呼び出しではオブジェクトとして渡します。また、`schema` にも記述されます。
 
 ## JSON output [#json-output]
 
-データは `.action()` から返し、人が読むための表示には [`.print()`](/ja/docs/api/crust#printprinter) を使います。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、actionの戻り値が 1 行の JSON として stdout に出力されます。表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください。`deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
+データは `.action()` から返し、人が読むための表示には [`.print()`](/ja/docs/api/crust#printprinter) を使います。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、戻り値が 1 行の JSON として stdout に出力されます (表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください) 。
+
+`deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
 
 ```sh
 $ my-cli deploy staging --json
@@ -56,7 +50,7 @@ Next steps:                                              # stderr, see below
     my-cli status staging
 ```
 
-- 失敗は stderr に 1 行の JSON として出力されます。[`CrustError`](/ja/docs/api/errors) の場合は `toJSON()` の結果、それ以外のエラーの場合は `{ "message" }` となり、`code` が識別子のような文字列であればそれも含まれます。エラーには `NOT_FOUND` のような `code` を付けておきましょう。そうすれば、エージェントはメッセージではなくコードで分岐できます。
+- 失敗すると stderr に [JSON エラー](/ja/docs/modules/extensions/json#behavior)が出力されます。エラーには `NOT_FOUND` のような安定した `code` を付けておきましょう。そうすれば、エージェントはメッセージを解析するのではなくコードで分岐できます。
 - 不明なコマンドの場合は、その階層で利用可能なコマンドの一覧を含む `COMMAND_NOT_FOUND` の JSON が出力されます。
 - キャンセルされたコマンドは、失敗の JSON を出力しません。[`json()` の制限事項](/ja/docs/modules/extensions/json#limitations)を参照してください。
 - 終了コードは変わらないため、エージェントはこれまでどおり最初に終了コードを確認します。メッセージは対処方法がわかる内容にしましょう。詳しくは[エラー処理](/ja/docs/guide/error-handling)を参照してください。
@@ -127,24 +121,25 @@ Would deploy latest to prod
 
 ## 確認 [#confirmation]
 
-元に戻しにくい変更の前に、エージェントの処理を止めることなく確認を求めます。[`confirmation()`](/ja/docs/modules/extensions/confirmation) を使う場合、コマンドは `.use(confirmation)` を呼び出し、`ctx.confirm` を await して関数を取得し、変更の前にその関数にメッセージを渡して await します。`deploy` コマンドが `prod` に対して行っている処理がその例です。
+元に戻しにくい変更には [`confirmation()`](/ja/docs/modules/extensions/confirmation) を使います。`deploy` の例では、ドライランによるチェックの後、本番環境へデプロイする前に確認を求めます。
 
 | 呼び出し元                                   | 結果                                                   |
 | -------------------------------------------- | ------------------------------------------------------ |
 | `--yes`、または `--input` 内の `"yes": true` | 事前に確認済みとして扱われる                           |
 | ターミナル上のユーザー                       | Yes/no のプロンプトを表示。&quot;no&quot; を選ぶと失敗 |
-| TTY がない、または `CI` が設定されている     | `ConfirmationRequiredError` で失敗                     |
+| TTY がない、または CI で実行されている       | `ConfirmationRequiredError` で失敗                     |
 
-再利用可能なコマンドの場合、`--yes` を受け付けるのは `.use(confirmation)` を使うコマンドだけです。`--yes` のスコープと `CI` の検出については、[`confirmation()` の動作](/ja/docs/modules/extensions/confirmation#behavior)を参照してください。
+ルートとそのインラインのサブコマンドは `--yes` を受け付けます。`deploy` のような再利用可能なコマンドでは、`.use(confirmation)` でオプトインします。[confirmation の動作](/ja/docs/modules/extensions/confirmation#behavior)を参照してください。抜粋:
 
 ```sh
 $ my-cli deploy prod < /dev/null
 Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
 $ my-cli deploy prod --yes
-Deploying latest to prod
+Deploying latest to prod           # stderr
+# …
 ```
 
-## 次のステップ [#next-steps]
+## 次のコマンドを提案する [#next-steps]
 
 次に何を実行すればよいかをエージェントに伝えましょう。[`nextSteps()`](/ja/docs/modules/extensions/next-steps) を使うと、次のことができます。
 
@@ -191,15 +186,25 @@ Crust はエージェントの検出や、グローバルな `--no-input` の追
 
 ## スキル [#skills]
 
-[`crustjs/skills`](/ja/docs/modules/skills) は、ビルド時にコマンド定義から出力スキーマ付きのエージェント用スキルを生成し、それをエージェントのスキルディレクトリにインストールする `skills` コマンドを追加します。すべてのプロンプトにはフラグで回答できるため、エージェントやセットアップスクリプトからもインストールできます：`my-cli skills install --agent claude-code --skill my-cli --scope project`。これらのリンクをパッケージマネージャーで管理する場合は、[`skillFiles()`](/ja/docs/modules/skills#ship-skill-files-only) を使えば、コマンドを追加せずにスキルだけをビルドできます。
+[`crustjs/skills`](/ja/docs/modules/skills) は、ビルド時にコマンド定義から出力スキーマ付きのエージェント用スキルを生成し、それをエージェントのスキルディレクトリにインストールする `skills` コマンドを追加します。
+
+すべてのプロンプトにはフラグで回答できるため、エージェントやセットアップスクリプトから無人でインストールできます：
+
+```sh
+$ my-cli skills install --agent claude-code --skill my-cli --scope project
+```
+
+これらのリンクをパッケージマネージャーで管理する場合は、[`skillFiles()`](/ja/docs/modules/skills#ship-skill-files-only) を使えば、コマンドを追加せずにスキルだけをビルドできます。
 
 ## `api` コマンド [#the-api-command]
 
-HTTP API をバックエンドとする CLI では、[`crustjs/openapi`](/ja/docs/modules/openapi) が OpenAPI ドキュメントから入力・出力スキーマ付きの型付きコマンドを生成し、オフラインでの仕様確認や生のリクエスト送信に使える `gh api` 風の `api` コマンドを追加します。また、`api preview <command>` を使えば、変更を実際に送信せずにプレビューできます。[`json()`](/ja/docs/modules/extensions/json) を登録すると、`api` は構造化された JSON を stdout に出力し、エラー詳細に HTTP の `status` を含めます。詳しくは [`crustjs/openapi`](/ja/docs/modules/openapi) を参照してください。
+[`crustjs/openapi`](/ja/docs/modules/openapi) は、OpenAPI ドキュメントから型付きのコマンドを生成します。`api` を使うと、仕様をオフラインで確認したり、生のリクエストを送信したりできます。リクエストを送信せずに内容を確認したい場合は、[`api preview`](/ja/docs/modules/openapi#preview-a-request) を使います。
+
+[`json()`](/ja/docs/modules/extensions/json) を使うと、`api` は構造化された JSON を返し、エラーの詳細に HTTP の `status` も含めます。
 
 ## 認証 [#authentication]
 
-エージェントや CI ジョブは、ブラウザでのログインを完了できません。[`@crustjs/auth`](/ja/docs/modules/auth) を使う場合は、`createAuth()` でトークン用の環境変数 (`env: "ACME_TOKEN"` など) と、必要に応じてプロファイル用の変数を設定しましょう。これにより、非対話型の呼び出し元もプロンプトを表示せずに認証できます。また、`auth.status()` を公開しておけば、どの認証情報が有効になっているかをエージェントが確認できます。詳しくは[認証の追加](/ja/docs/guide/login)をご覧ください。
+非対話型で実行する場合は、[`createAuth()`](/ja/docs/modules/auth) で `env: "ACME_TOKEN"` を設定しましょう。呼び出し元が保存済みのアカウントを選択できるようにするには、`profiles: { env: "ACME_PROFILE" }` を設定します。また、`auth.status()` を公開しておけば、どの認証情報が有効になっているかをエージェントが確認できます。詳しくは[認証の追加](/ja/docs/guide/login)をご覧ください。
 
 ## チェックリスト [#checklist]
 

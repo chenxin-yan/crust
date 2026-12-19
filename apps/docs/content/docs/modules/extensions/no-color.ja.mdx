@@ -26,7 +26,7 @@ my-cli deploy --no-color # the flag is global
 
 - 以前の値は、コマンドの終了後に復元されます。その間に起動された子プロセスには新しい値が引き継がれます。
 - 変数はどのフラグハンドラーよりも先に設定されるため、`.extend()` の順序にかかわらず、`--help --no-color` は色なしでヘルプを出力します。
-- それより前に実行が終了する失敗(不明なコマンドやフラグなど)や、以前の値が復元された後に発生する失敗も、コマンドラインで指定されたフラグに従って出力されます。不明なコマンドの後に [`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) が出力するヘルプも同様です。
+- エラーは、使用法エラーや [`help({ onUnknownCommand: true })`](/ja/docs/modules/extensions/help#options) が出力するヘルプも含め、指定された色モードで出力されます。
 - どちらのフラグも指定されていない場合、環境は変更されず、通常どおり [`@crustjs/style` の色検出](/ja/docs/modules/style#color-control)が適用されます。
 
 <Callout title="プログラムによる実行の重複">

@@ -3,11 +3,13 @@ title: ターミナル I/O
 description: テキストやバイトの書き込み、stdin の読み取り、ストリームがターミナルかどうかの判定を行います。
 ---
 
-Command Action は、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。Context のセットアップや拡張機能のフックも同じストリームを受け取ります。これらのストリームが表すのはプロセスではなく呼び出しです。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、プロセスのストリームとは別物になり、テスト側で用意した内容に応じて振る舞います。
+action、Context のセットアップ、拡張機能のフックは、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、これらはプロセスのストリームではなく、呼び出し側が渡したストリームになります。
 
-データは stdout に、診断メッセージは stderr に書き込みましょう。そうすれば、パイプにはデータだけが渡ります。パイプにつないだからといって JSON 出力になるわけではありません。JSON が必要な場合は、[JSON 拡張機能](/ja/docs/modules/extensions/json)を使って `app --json | jq` のように実行してください。
+データは 標準出力 に、診断メッセージは stderr に書き込みましょう。そうすれば、パイプにはデータだけが渡ります。パイプにつないだからといって JSON 出力になるわけではありません。JSON が必要な場合は、[JSON 拡張機能](/ja/docs/modules/extensions/json)を使って `app --json | jq` のように実行してください。
 
-出力を直接書き込むには `.action()` 内で `stdout()` を使います。レンダラーが処理を引き継がない場合に返されたデータを表示するには、[`.print()`](/ja/docs/api/crust#printprinter) を使います。
+出力を直接書き込むには `stdout()` を使います。結果を人とスクリプトの両方が利用する場合は、データを返して [`.print()`](/ja/docs/api/crust#printprinter) で整形しましょう。`--json` を指定すると出力関数はスキップされます。
+
+診断メッセージは `stderr()` または[ロガー](/ja/docs/modules/log)に送りましょう。時間のかかる処理には[進行状況インジケーター](/ja/docs/modules/progress)を使います。
 
 ## 出力を書き込む [#write-output]
 
@@ -19,11 +21,25 @@ Command Action は、その呼び出しの `stdin`、`stdout`、`stderr` を受�
 
 ## ターミナルかどうかを確認する [#ask-about-the-terminal]
 
-`stdout.isTTY` は stdout がターミナルかどうかを示し、`stdout.columns` はその幅を返します。パイプやファイルのように幅を持たない場合は `undefined` になります。人が読む場合は[表](/ja/docs/modules/format)を、スクリプトに渡す場合はタブ区切りの値を出力しましょう。
+`stdout.isTTY` は 標準出力 がターミナルかどうかを示し、`stdout.columns` はその幅を返します。パイプやファイルのように幅を持たない場合は `undefined` になります。人が読む場合は[表](/ja/docs/modules/format)を、スクリプトに渡す場合はタブ区切りの値を出力しましょう。
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
 
+ターミナルでは、`status` は表を出力します。パイプに渡すと見出しを省き、フィールドをタブで区切って出力します。
+
+```sh
+$ status
+name    state
+api     running
+worker  stopped
+$ status | cut -f1
+api
+worker
+```
+
 `stderr` と `stdin` にも `isTTY` があります。`run()` の中では、どのストリームもターミナルとして扱われません。
+
+何も指定しないスタイルは、プロセスの標準出力を確認します。書き込み先のストリームに合わせるには、診断メッセージには [`createStyle({ output: stderr })`](/ja/docs/modules/style#color-control) を、結果には `createStyle({ output: stdout })` を使いましょう。
 
 ## stdin を読み取る [#read-stdin]
 
@@ -46,11 +62,11 @@ Crust にはページャーが組み込まれていません。ターミナル�
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 
-`LESS=FRX` を指定すると、テキストが1画面に収まる場合は `less` がすぐに終了し、色も保持され、終了後もテキストが画面に残ります。呼び出しの `signal` を渡しておけば、実行がキャンセルされたときにページャーも停止します。
+ユーザーが `LESS` をまだ設定していない場合、この例では `LESS=FRX` を設定します。これにより、テキストが1画面に収まる場合は `less` がすぐに終了し、色も保持され、終了後もテキストが画面に残ります。呼び出しの `signal` を渡しておけば、実行がキャンセルされたときにページャーも停止します。
 
 ## テストする [#test-it]
 
-[`captureExecute()`](/ja/docs/modules/testing#captureexecuteapp-argv) を使うと、テストで設定した値がアクションのストリームに渡されます。設定できるのは、`stdin` のテキストと、指定した幅のターミナルで実行しているように動作させるための `isTTY` および `columns` です。
+パイプ経由の入力をシミュレートするには、[`captureExecute()`](/ja/docs/modules/testing#captureexecuteapp-argv) に `stdin` を渡します。ターミナルをシミュレートするには、`isTTY` と `columns` を使います：
 
 ```ts
 import { captureExecute } from "crustjs/testing";
@@ -61,4 +77,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 型付きの [`run()`](/ja/docs/api/crust#runapp-path-input-options) でも、同じ `stdin` オプションを使えます：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
 
-独自のストリームを渡すには、`execute(app, { io })` に、非同期イテラブルの `stdin` と、`write(chunk)` メソッドを持つ `stdout` および `stderr` オブジェクトを渡します。必要に応じて `isTTY` と `columns` も指定できます。詳しくは [`ExecuteOptions`](/ja/docs/api/types#executeoptions) を参照してください。
+独自のストリームを注入するには、[`execute(app, { io })`](/ja/docs/api/types#executeoptions) を使います。

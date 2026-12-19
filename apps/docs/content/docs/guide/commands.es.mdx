@@ -17,12 +17,11 @@ Hello!
 ```
 
 <Callout>
-  Para imprimir, usa `stdout(text)` y `stderr(text)` de la acción, no `console.log` ni
-  `process.stdout.write`. Solo esa salida la capturan
-  [`run()`](/es/docs/api/crust#runapp-path-input-options) y las [pruebas](/es/docs/guide/testing), y
-  se mantiene en orden con la salida de Crust, como los errores renderizados. [E/S de
-  terminal](/es/docs/guide/terminal-io) explica las escrituras directas, stdin y cómo comprobar si
-  hay una terminal.
+  Usa `stdout(text)` y `stderr(text)` de la acción en lugar de `console.log` o
+  `process.stdout.write`. Crust mantiene el orden entre estas escrituras y sus propios mensajes, y
+  las captura en [`run()`](/es/docs/api/crust#runapp-path-input-options) y en las
+  [pruebas](/es/docs/guide/testing). Consulta [E/S de terminal](/es/docs/guide/terminal-io) para ver
+  las escrituras directas, stdin y la detección de terminal.
 </Callout>
 
 Puedes añadir subcomandos de cualquiera de las dos formas, o combinar ambas en una misma app:
@@ -30,18 +29,9 @@ Puedes añadir subcomandos de cualquiera de las dos formas, o combinar ambas en 
 - **`.command()` en línea:** CLI pequeñas o subcomandos cortos que solo usa esta app.
 - **`defineCommand()` + `.add()`:** archivos de comandos separados o definiciones reutilizables.
 
-## Cómo se enruta una línea de comandos [#how-a-command-line-is-routed]
-
-Crust lee una línea de comandos de izquierda a derecha para elegir el comando que se ejecuta:
-
-- **Los nombres de subcomandos determinan el comando.** `tool build` ejecuta `build`. El nombre o alias de un subcomando siempre tiene prioridad.
-- **Los flags pertenecen al comando que se ejecuta.** Los flags que conoce el nivel padre pueden aparecer antes o después del nombre del subcomando (`tool -c prod build` y `tool build -c prod` son equivalentes); un flag que solo conoce el subcomando debe ir después de su nombre. Un subcomando solo puede reutilizar el nombre de un flag del padre si ambos aceptan un valor o ninguno lo hace (lo garantizan las [comprobaciones de definición](/es/docs/api/crust#definition-checks)).
-- **La acción de un comando es su comportamiento predeterminado.** `tool` por sí solo ejecuta el `.action()` de la raíz, si lo tiene. Las palabras que no corresponden a ningún subcomando se convierten en [argumentos](/es/docs/guide/arguments-and-flags#arguments) de la acción si esta los declara, o en un [comando desconocido](#unknown-commands) si no declara ninguno.
-- **Un grupo muestra su ayuda.** Con [`help()`](/es/docs/modules/extensions/help) instalado, `tool` por sí solo imprime su ayuda y termina con `0`, aunque falte un flag obligatorio; sin `help()`, falla con `Missing command. Available: build` (código de salida `2`). Todo lo que se escriba después del nombre de un grupo se valida primero.
-
 ## Crecer en un solo archivo [#grow-in-one-file]
 
-`.command(name, config?, callback)` define en el mismo lugar las flags y la acción de un subcomando. El `config` opcional admite los mismos metadatos que recibe `defineCommand()`, como la `description` que muestra la ayuda. Llama a `.command()` dentro del callback para anidar otro nivel.
+En `.command(name, config?, recipe)`, `recipe` define las flags y la acción del subcomando. El `config` opcional admite los mismos metadatos que `defineCommand()`, como `description`. Llama a `.command()` dentro de `recipe` para anidar otro nivel.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -95,7 +85,7 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    `.add()` devuelve una nueva definición. Pasa esa definición a `execute()` para que la CLI incluya los comandos añadidos.
+    `.add()` devuelve un nuevo builder. Pásalo a `execute()` para incluir los comandos añadidos.
 
     ```sh
     $ my-cli greet Ada
@@ -105,36 +95,38 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
   </Step>
 </Steps>
 
+## Cómo se enruta una línea de comandos [#how-a-command-line-is-routed]
+
+Crust lee una línea de comandos de izquierda a derecha para elegir el comando que se ejecuta:
+
+- **Los nombres de subcomandos determinan el comando.** `tool build` ejecuta `build`. El nombre o alias de un subcomando siempre tiene prioridad.
+- **Los flags pertenecen al comando que se ejecuta.** Los `.flags()` de un padre no se heredan. Si solo `build` declara `-c`, usa `tool build -c prod`. Para que `tool -c prod build` también funcione, ambos comandos deben aceptar `-c` y coincidir en que recibe un valor.
+- **Comparte flags de forma explícita.** Usa un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) para los comandos que necesiten la misma configuración, o el [`.globalFlags()`](/es/docs/guide/extensions#owned-flags-and-commands) de una extensión para todos los comandos.
+- **La acción de un comando es su comportamiento predeterminado.** `tool` por sí solo ejecuta el `.action()` de la raíz, si lo tiene. Las palabras que no corresponden a ningún subcomando se convierten en [argumentos](/es/docs/guide/arguments-and-flags#arguments) de la acción si esta los declara, o en un [comando desconocido](#unknown-commands) si no declara ninguno.
+- **Un grupo muestra su ayuda.** Con [`help()`](/es/docs/modules/extensions/help) instalado, `tool` por sí solo imprime su ayuda y termina con `0`, aunque falte un flag obligatorio; sin `help()`, falla con `Missing command. Available: build` (código de salida `2`). Una entrada no válida, como `tool --bogus`, sigue fallando.
+
 ## Agrupar comandos y flags en la ayuda [#group-commands-and-flags-in-help]
 
-Abre la ayuda de un comando con `examples` y organiza los comandos o flags bajo encabezados con `.group(title, block)`. Todo lo que registre el bloque pertenece al grupo: `g.add()` y `g.command()` crean un grupo de comandos, y `g.flags()`, un grupo de flags. La primera llamada determina el tipo, y llamar a uno del otro tipo produce un error de compilación; los bloques no se pueden anidar.
+Añade `examples` a la configuración de un comando y organiza los comandos o flags bajo encabezados con `.group(title, block)`. Usa `g.add()` o `g.command()` para un grupo de comandos, o `g.flags()` para un grupo de flags. Cada bloque contiene un solo tipo (mezclarlos produce un error de compilación) y los bloques no se pueden anidar.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-groups.ts
 </include>
 
+Fragmentos de `--help`:
+
 ```sh
 $ my-cli --help
-my-cli
-
-Usage:
-  my-cli <command> [options]
-
+# …
 Core commands:
   deploy     Deploy a release
 
 Additional commands:
   doctor     Check the setup
-
-Global options:
-  -h, --help                   Show help
+# …
 
 $ my-cli deploy --help
-my-cli deploy - Deploy a release
-
-Usage:
-  my-cli deploy [options]
-
+# …
 Examples:
   my-cli deploy --memory 512M
 
@@ -143,9 +135,7 @@ Options:
 
 Resources:
   --memory <bytes>             Memory limit
-
-Global options:
-  -h, --help                   Show help
+# …
 ```
 
 - Los grupos solo afectan a la documentación (el enrutamiento, el análisis y los tipos no cambian), y es el elemento padre quien decide el grupo, de modo que una misma definición puede aparecer bajo distintos encabezados.
@@ -189,7 +179,9 @@ Exit codes:
 
 `run()` se resuelve en un resultado que incluye la salida capturada en `stdout` y `stderr`, además de `status` (`"completed"`, `"handled"` o `"failed"`). Comprueba `outcome.status` para gestionar los fallos (como en el ejemplo anterior) o para acotar el tipo antes de leer `outcome.result`.
 
-A diferencia de `execute(app)`, nunca muestra errores ni establece `process.exitCode`. Los flags que no aparecen en la entrada toman el valor de sus variables `env` en `process.env`, igual que en la línea de comandos. En una prueba, puedes aislar una llamada de la shell del llamador con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Consulta la [referencia de `run()`](/es/docs/api/crust#runapp-path-input-options) para conocer las reglas de entrada y [Pruebas](/es/docs/guide/testing) para saber más sobre las pruebas.
+A diferencia de `execute(app)`, `run()` nunca muestra errores ni establece `process.exitCode`.
+
+Los flags omitidos siguen tomando el valor de sus variables `env` en `process.env`; aísla las pruebas con [`withEnv()`](/es/docs/modules/testing#withenvenv-fn). Consulta la [referencia de `run()`](/es/docs/api/crust#runapp-path-input-options) para conocer las reglas de entrada y [Pruebas](/es/docs/guide/testing) para conocer las utilidades de prueba.
 
 ## Eventos de stream [#stream-events]
 
@@ -199,11 +191,9 @@ Para informar del progreso a los programas mientras se ejecuta un comando, escri
   ../../../examples/guide/commands-stream.ts
 </include>
 
-Los eventos están pensados para los programas: Crust nunca los imprime. Usa `stdout(text)` o `stderr(text)` para los mensajes en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final.
+En modo texto, usa `stdout()` o `stderr()` para los mensajes en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final. [`run()`](/es/docs/api/crust#runapp-path-input-options) recopila los eventos aunque la acción falle. [`--json`](/es/docs/modules/extensions/json#generator-actions) los transmite como NDJSON.
 
-- **Entrega y resultado:** cada evento se envía en tiempo real al `event` del [renderer](/es/docs/guide/extensions#renderers) seleccionado y después a `options.onEvent`, y la ejecución se detiene en cada `yield` hasta que ambos terminan. `execute()` no conserva ningún historial de eventos, ni siquiera con hooks `postRun`. `run()` recopila todos los eventos emitidos en `outcome.events` (tipados a partir de los yields), incluso si el comando falla a mitad del stream.
-- **Cancelación y errores:** abortar `signal` (o que el `stream` del renderer, el `event` del renderer u `onEvent` lancen una excepción) cierra el generador (ejecutando sus bloques `finally`) y hace que la invocación falle. Pasa `signal` al trabajo que se realiza entre yields para detenerlo antes. Consulta [límites de propagación](/es/docs/api/errors#propagation-boundaries) y [`Renderer`](/es/docs/api/types#renderer) para ver los detalles sobre la limpieza y el encapsulamiento de errores.
-- **Solo generadores directos:** una acción solo hace streaming cuando devuelve directamente un generador asíncrono (como `async function*`); para reenviar otro generador, usa `return yield* watch()`. Si se devuelve uno desde una función `async` normal, el generador se trata como el resultado.
+Devuelve directamente un generador asíncrono, no una promesa de uno. Pasa `signal` al trabajo que se realiza entre yields para que la cancelación pueda detenerlo. Consulta [`.action()`](/es/docs/api/crust#actionaction) para ver los detalles sobre la entrega y el cleanup.
 
 ## Comandos desconocidos [#unknown-commands]
 
@@ -216,7 +206,7 @@ $ echo $?
 
 `tool`, de [Crecer en un solo archivo](#grow-in-one-file), tiene subcomandos pero no tiene acción propia, así que un nombre desconocido falla con el código de salida `2`, el estado de [error de uso](/es/docs/guide/error-handling#exit-status). Un comando padre cuyo `.action()` no declara argumentos falla de la misma forma.
 
-Si el `.action()` del padre declara argumentos, los subcomandos que coinciden siguen teniendo prioridad y las demás palabras pasan a ser sus [argumentos](/es/docs/guide/arguments-and-flags#arguments). Aun así, la acción puede rechazar una palabra: `throw unknownCommand(command, name)` (de `crustjs`, con el `command` de la acción) lanza el mismo error `COMMAND_NOT_FOUND` que lanza Crust, de modo que [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) sigue sugiriendo un subcomando.
+Si el `.action()` del padre declara argumentos, los subcomandos que coinciden siguen teniendo prioridad y las demás palabras pasan a ser sus [argumentos](/es/docs/guide/arguments-and-flags#arguments). Para que la acción rechace una palabra, usa `throw unknownCommand(command, name)` (de `crustjs`, pasándole el `command` de la acción). Así se lanza el error `COMMAND_NOT_FOUND` de Crust, de modo que [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) sigue sugiriendo un subcomando.
 
 ### Plugins y scripts [#plugins-and-scripts]
 

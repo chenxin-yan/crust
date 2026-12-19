@@ -30,7 +30,7 @@ Consulta el [contrato completo de `run()`](/es/docs/api/crust#runapp-path-input-
 
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
-`captureExecute()` pasa argv por `execute()` y se resuelve en `{ stdout, stderr, exitCode }`: lo que vería un usuario y el código de salida que recibiría la shell, incluida la presentación de errores de las extensiones. `stdout` y `stderr` son exactamente lo que se escribió, así que una línea impresa con `stdout(text)` termina con un salto de línea, igual que en el resultado de `run()`. Al terminar, restaura el estado de salida anterior del proceso. Sus opciones `stdin`, `isTTY` y `columns` determinan lo que la acción lee de [`stdin`](/es/docs/guide/terminal-io) y si su salida se trata como un terminal; consulta la [referencia de `captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv).
+Usa [`captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv) para comprobar el texto y el código de salida que recibe quien hace la llamada, incluidos los errores que presentan las extensiones. Ten en cuenta el salto de línea final que añade `stdout(text)`.
 
 <Callout type="warn">
   Parchear `process.stdout.write` no captura la salida de Crust. Usa `captureExecute()` o pasa `io`
@@ -45,16 +45,15 @@ El siguiente ejemplo usa `input` del paquete independiente [`@crustjs/prompts`](
 
 `runInteractive()` ejecuta argv mediante `execute()` en una terminal simulada y devuelve un manejador que escribe en ella.
 
-- `screen()` contiene la salida de los prompts, del progreso y de `stderr`. El `stdout` de la acción se captura aparte, como una tubería: léelo con el método `stdout()` del manejador.
-- `keys()` acepta teclas con nombre y `ctrl+<letter>`; un nombre mal escrito produce un error de compilación. `resize(columns, rows)` cambia el tamaño de la terminal y `cancel()` cancela la ejecución igual que Ctrl-C.
-- `await session.done` devuelve `{ stdout, stderr, exitCode }`, igual que `captureExecute()`. Nunca se rechaza: un fallo se refleja en su error renderizado y su código de salida.
-- Los prompts se muestran incluso cuando `CI` está definido, así que la prueba también pasa en los runners de CI.
+Lee los prompts, el progreso y stderr desde `screen()`. La salida estándar de la acción se captura aparte. Espera a `session.done` para obtener la salida final y el código de salida, incluso si algo falla. Consulta los [controles interactivos](/es/docs/modules/testing#runinteractiveapp-argv).
 
 ## Aislar el entorno [#isolate-the-environment]
 
 <include lang="ts">../../../examples/guide/testing.ts#env</include>
 
-Las opciones `env` y `cwd` de `captureExecute()` y `runInteractive()` reemplazan temporalmente `process.env` y el directorio de trabajo durante la ejecución y después los restauran: `{}` es un entorno vacío, y `{ ...process.env, NAME: "value" }` sobrescribe una sola variable. Para redirigir los directorios de configuración y de estado a una carpeta temporal, consulta [Rutas de almacenamiento](/es/docs/modules/store#storage-paths). Para un `run()` tipado, envuelve la llamada en `withEnv(env, fn)`.
+`captureExecute()` y `runInteractive()` reemplazan temporalmente `process.env` y el directorio de trabajo por `env` y `cwd`, y después los restauran. Usa `{ ...process.env, NAME: "value" }` para sobrescribir una sola variable. Para un `run()` tipado, usa `withEnv(env, fn)`.
+
+**Protege tus propios archivos.** Un `env` vacío no aísla el directorio personal. Para probar escrituras, haz que `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` y `XDG_CACHE_HOME` (`APPDATA` y `LOCALAPPDATA` en Windows) apunten a rutas absolutas dentro de un directorio temporal. En Bun no basta con cambiar solo `HOME`. Consulta [Rutas de almacenamiento](/es/docs/modules/store#storage-paths).
 
 Como `process.env` y `cwd` afectan a todo el proceso, ejecuta de forma secuencial las pruebas que los sobrescriban; si se sobrescriben de forma concurrente, se lanza un error.
 

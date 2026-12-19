@@ -21,21 +21,14 @@ $ my-cli search rotate an api key --json
 [{"command":"my-cli keys rotate","description":"Rotate an API key","hasAction":true},{"command":"my-cli keys","description":"Manage API keys","hasAction":false},{"command":"my-cli keys list","description":"List API keys","hasAction":true}]
 ```
 
-## `search <task...>` [#search-task]
+## オプション [#options]
 
-表示されているすべてのコマンドをタスクの単語と照合してランク付けし、一致したものを関連度の高い順に最大5件、1行に1件ずつ出力します。単語は引用符で囲んでも囲まなくてもかまいません。各一致には次の項目があります。
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/search.ts"
+  name="SearchOptions"
+/>
 
-- `command`: 引数を除いたコマンドライン (例: `my-cli keys rotate`)
-- `description`: コマンドの説明 (ある場合)
-- `hasAction`: サブコマンドをまとめるだけのコマンドの場合は `false`
-
-インデックスの対象は、グループコマンドや拡張が追加するコマンド (`search` 自体など) を含む、表示されているすべてのコマンドです。非表示のコマンドとその配下はすべて除外されます。タスクに何も一致しない場合は `No command matches "<task>".` を出力して `[]` を返します。どちらの場合も終了コードは 0 です。
-
-このコマンドは [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して一致を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを実行結果の `result` として受け取ります。また [`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は JSON 配列のみを出力します。
-
-<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
-
-`search()` は、ルートコマンドのドキュメント (ヘルプ、`--llms`、man ページ、生成される skills。[セクションの利用先](/ja/docs/guide/extensions#section-consumers)を参照) に「Find a command」セクション (`my-cli search "<task>"`) も追加します。独自の `search` コマンドを持つアプリケーションでは `commandName` で名前を変更でき、セクションもそれに合わせて更新されます。
+CLI にすでに `search` コマンドがある場合は、`commandName` でこのコマンドの名前を変更してください。ルートの「Find a command」ドキュメントセクションもそれに合わせて更新されます。
 
 ```ts
 new Crust("my-cli").extend(search({ commandName: "find" }));
@@ -44,14 +37,32 @@ new Crust("my-cli").extend(search({ commandName: "find" }));
 
 `run(app, ["find"], …)` の型チェックを効かせるには、文字列リテラルを渡してください。動的な `string` を渡すと、コマンドツリーの型が広がってしまいます。
 
-## ビルド済みCLI [#built-clis]
+## 動作 [#behavior]
 
-[`crust build`](/ja/docs/modules/crust) は、`search()` を拡張し、バンドラープラグインを使用していない検証済みの Bun ランタイム向けパッケージエントリごとに、検索カタログを同梱します。このカタログを読み込むのは search コマンドだけなので、コマンドを探すためにすべてのコマンド定義を構築する必要はありません。カタログにはビルド時点で表示されているコマンドが反映されるため、定義は環境によって変えず、静的に保ってください。カタログに含まれるのは検索対象のテキストと、各コマンドに action があるかどうかだけです。デフォルト値、スキーマ、ドキュメントのセクション、クエリは含まれません。
+### `search <task...>` [#search-task]
 
-カタログは、これらのパッケージ内の `search/` ディレクトリを予約します。重複する `crust.include` エントリ(`search/data` のようなネストされたパスも含む)は別の場所に移動し、対応する `artifactPath()` の呼び出しも更新してください。
+表示対象のコマンドをすべてタスクの単語 (引用符の有無は問いません) と照合してランク付けし、一致したものを関連度の高い順に最大5件、1行に1件ずつ出力します。各一致には次の項目があります。
 
-最初に `execute()` に渡すアプリは、ビルド時と起動時で変えないでください。Node ターゲット、スタンドアロンバイナリ、バンドラープラグインや `--no-validate` を使ったビルド、ソースからの実行、同じプロセス内の別アプリの場合は、カタログを使わずにライブのコマンドツリーを検索します。
+- `command`: 引数を除いたコマンドライン (例: `my-cli keys rotate`)
+- `description`: コマンドの説明 (ある場合)
+- `hasAction`: サブコマンドをまとめるだけのコマンドの場合は `false`
 
-## ランキング [#ranking]
+インデックスの対象は、グループコマンドや拡張が追加するコマンド (`search` 自体など) を含む、すべての表示対象のコマンドです。非表示のコマンドとその配下はすべて除外されます。タスクに何も一致しない場合は `No command matches "<task>".` を出力して `[]` を返し、終了コードは `0` になります。
 
-マッチングでは大文字と小文字を区別せず (camelCase や句読点で語を分割します) 、コマンド名・エイリアスを説明より、説明を引数や表示される拡張機能以外のフラグより重視します (それぞれの中では完全一致、単数形一致、前方一致の順にスコアを付けます) 。また、出現頻度の低い語を優先し、同点の場合はコマンドツリー内の順序で決まります。
+このコマンドは [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して一致を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを `outcome.result` で受け取ります。また [`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は JSON 配列のみを出力します。
+
+<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
+
+`search()` は、ルートコマンドのヘルプ、`--llms`、man ページ、生成されるスキルに「Find a command」セクション (`my-cli search "<task>"`) も追加します ([セクションコンシューマー](/ja/docs/guide/extensions#section-consumers)を参照)。
+
+### ランキング [#ranking]
+
+- マッチングでは大文字と小文字を区別せず、camelCase や句読点の位置で語を分割します。
+- コマンド名とエイリアスは説明文より優先され、説明文は引数や表示対象の拡張機能以外のフラグより優先されます。各フィールド内では、完全一致が単数形での一致より上位になり、その次に前方一致が続きます。
+- 出現頻度の低い語ほどスコアが高くなり、同点の場合はコマンドツリー内の順序で決まります。
+
+### ビルド済みCLI [#built-clis]
+
+バンドラープラグインを使用しない検証済みのBunランタイムパッケージでは、[`crust build`](/ja/docs/modules/crust#extension-artifacts) がビルド時に表示対象のコマンドをインデックス化します。`execute()` に最初に渡すアプリとそのコマンドは、起動時にも変更しないでください。それ以外のアプリ、ビルド、ソースからの実行では、実行時のコマンドツリーを検索します。
+
+これらのパッケージでは、カタログが `search/` を予約しています。重複する `crust.include` のエントリ (`search/data` を含む) は別の場所に移動し、対応する `artifactPath()` の呼び出しも更新してください。

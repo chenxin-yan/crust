@@ -11,10 +11,10 @@ description: CrustError 错误码、结构化详情及错误边界行为。
   ../../../examples/api/errors.ts#handle
 </include>
 
-- 通过 `instanceof CrustError` 判断后，检查 `code` 或调用 `.is(code)` 会将 `details` 收窄为该错误码对应的结构。
-- `.withCause(cause)` 会设置 `cause` 并返回该错误本身。
-- `toJSON()` 返回 `code`、`message` 和 `details` (`CrustErrorJson`) ，但不包含 `cause`。
-- 使用 `new CrustError(code, message, details?)` 创建 `COMMAND_NOT_FOUND`、`ENV` 和 `OUTPUT` 错误时，必须提供 `details`。
+- **类型收窄：** 通过 `instanceof CrustError` 判断后，检查 `code` 或调用 `.is(code)` 会将 `details` 收窄为该错误码对应的结构。
+- **错误原因：** `.withCause(cause)` 会设置 `cause` 并返回该错误本身。
+- **序列化：** `toJSON()` 返回 `code`、`message` 和 `details` (`CrustErrorJson`) ，但不包含 `cause`。
+- **构造函数：** 使用 `new CrustError(code, message, details?)` 创建 `COMMAND_NOT_FOUND`、`ENV` 和 `OUTPUT` 错误时，必须提供 `details`。
 
 具体的泛型约定请参阅[声明](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/errors.ts)。
 
@@ -33,7 +33,7 @@ description: CrustError 错误码、结构化详情及错误边界行为。
 
 ## `unknownCommand(command, name)` [#unknowncommandcommand-name]
 
-构建 Crust 在单词 `name` 不对应 `command` 的任何子命令时抛出的 `COMMAND_NOT_FOUND` 错误。借助它，接受任意单词的 action 可以拒绝某个单词，而 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 依然能给出子命令建议。请传入该 action 的 `command`；若 `command` 来自当前运行的调用，`details.commandPath` 为路由路径，否则为 `[command.meta.name]`。
+构建 Crust 在 `name` 不对应 `command` 的任何子命令时抛出的 `COMMAND_NOT_FOUND` 错误。当接受任意单词的 action 需要拒绝某个单词时，可以使用它，这样 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 依然能给出子命令建议。
 
 ```ts
 import { unknownCommand } from "crustjs";
@@ -43,9 +43,19 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 });
 ```
 
+- **命令路径：** 请传入该 action 的 `command`。若 `command` 来自当前运行的调用，`details.commandPath` 为路由路径，否则为 `[command.meta.name]`。
+
 ## `errorDetails` [#errordetails]
 
-已注册的 Symbol `Symbol.for("crustjs.error.details")`：不属于 `CrustError` 的 `Error` 可以在此键下以 JSON 数据形式设置其结构化详情，以便提供给以数据形式呈现错误的渲染器，例如 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior)。
+已注册的 Symbol `Symbol.for("crustjs.error.details")`。在非 `CrustError` 的 `Error` 上设置此键，即可附加可安全序列化为 JSON 的结构化详情，供以数据形式呈现错误的渲染器使用，例如 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior)。
+
+```ts
+import { errorDetails } from "crustjs";
+
+class ApiError extends Error {
+  readonly [errorDetails] = { status: 503 };
+}
+```
 
 ## 详情 [#details]
 
@@ -64,28 +74,29 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 | `reason`                                                                          | 触发时机                                                                                                                                                                           |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `empty-name`, `reserved-name`, `invalid-name`, `invalid-alias`, `alias-collision` | 命令名称或别名违反了[命名规则](/zh-Hans/docs/api/crust#command-names)、位置参数名称为空，或者 Extension 通过 `.owns()` 声明了 `toJSON` 或快照自身会设置的字段                      |
-| `command-collision`, `flag-collision`                                             | 两个命令或两个 flag 拼写发生冲突                                                                                                                                                   |
-| `flag-shape-mismatch`                                                             | 子命令复用了祖先命令的 flag 拼写，但两者中只有一个接受值 ([路由](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed))                                                       |
-| `empty-spelling`, `invalid-spelling`                                              | flag 名称、别名或 `short` 为空、包含空白字符或以 `-` 开头；或者名称或别名包含 `=`                                                                                                  |
-| `integer-like-name`                                                               | flag 名称形如整数 (`"0"`、`"10"`) ，而 JavaScript 记录会将这类键排在其他键之前                                                                                                     |
-| `reserved-no-prefix`                                                              | flag 名称或别名以 `no-` 开头，该前缀保留用于布尔取反                                                                                                                               |
-| `invalid-flags`                                                                   | `.flags()` 收到了值为 `undefined` 的 flag 条目，或原型既不是 `Object.prototype` 也不是 `null` 的记录 (例如使用字面量 `__proto__` 键编写的记录)                                     |
+| `empty-name`, `reserved-name`, `invalid-name`, `invalid-alias`, `alias-collision` | 命令名称或别名违反了[命名规则](/zh-Hans/docs/api/crust#command-names)、位置参数名称为空，或者 扩展 通过 `.owns()` 声明了 `toJSON` 或快照自身会设置的字段                           |
+| `command-collision`, `flag-collision`                                             | 两个命令或两个 标志 拼写发生冲突                                                                                                                                                   |
+| `flag-shape-mismatch`                                                             | 子命令复用了祖先命令的 标志 拼写，但两者中只有一个接受值 ([路由](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed))                                                       |
+| `empty-spelling`, `invalid-spelling`                                              | 标志 名称、别名或 `short` 为空、包含空白字符或以 `-` 开头；或者名称或别名包含 `=`                                                                                                  |
+| `integer-like-name`                                                               | 标志 名称形如整数 (`"0"`、`"10"`) ，而 JavaScript 记录会将这类键排在其他键之前                                                                                                     |
+| `reserved-no-prefix`                                                              | 标志 名称或别名以 `no-` 开头，该前缀保留用于布尔取反                                                                                                                               |
+| `invalid-flags`                                                                   | `.flags()` 收到了值为 `undefined` 的 标志 条目，或原型既不是 `Object.prototype` 也不是 `null` 的记录 (例如使用字面量 `__proto__` 键编写的记录)                                     |
 | `missing-context`                                                                 | 拉取或要求了某个 Context，但未提供该 Context                                                                                                                                       |
-| `missing-extension`                                                               | 命令通过 `.use()` 使用了应用未扩展的 Extension                                                                                                                                     |
-| `foreign-handle`                                                                  | 作为 Context 或 Extension 传给应用的值由另一份 `crustjs` 副本 (例如安装的第二个版本) 定义，或者根本不是 Context 或 Extension                                                       |
-| `unowned-key`                                                                     | 定义中设置了 Core 不读取的键 (例如拼写错误或某个包添加的键) ，且没有任何已安装的 Extension 在该层面上[拥有](/zh-Hans/docs/guide/extensions#own-a-definition-key)该键               |
-| `duplicate-id`                                                                    | [`.extend()`](/zh-Hans/docs/api/crust#extendextensions) 在同一应用上多次注册了同一个 Extension id                                                                                  |
-| `duplicate-owner`                                                                 | 两个已安装的 Extension 在同一层面上声明拥有同一个定义键，除非两者都设置了 `shared: true`                                                                                           |
-| `invalid-owned-key`                                                               | Extension 的自有键校验器拒绝了某个定义 (例如 `count` flag 上的 `prompt`，或 `boolean` flag 上的 `complete`)                                                                        |
+| `missing-extension`                                                               | 命令通过 `.use()` 使用了应用未扩展的 扩展                                                                                                                                          |
+| `foreign-handle`                                                                  | 作为 Context 或 扩展 传给应用的值由另一份 `crustjs` 副本 (例如安装的第二个版本) 定义，或者根本不是 Context 或 扩展                                                                 |
+| `unowned-key`                                                                     | 定义中设置了 Core 不读取的键 (例如拼写错误或某个包添加的键) ，且没有任何已安装的 扩展 在该层面上[拥有](/zh-Hans/docs/guide/extensions#own-a-definition-key)该键                    |
+| `duplicate-id`                                                                    | [`.extend()`](/zh-Hans/docs/api/crust#extendextensions) 在同一应用上多次注册了同一个 扩展 id                                                                                       |
+| `duplicate-owner`                                                                 | 两个已安装的 扩展 在同一层面上声明拥有同一个定义键，除非两者都设置了 `shared: true`                                                                                                |
+| `invalid-owned-key`                                                               | 扩展 的自有键校验器拒绝了某个定义 (例如 `count` 标志 上的 `prompt`，或 `boolean` 标志 上的 `complete`)                                                                             |
 | `context-cycle`                                                                   | Context 依赖形成了循环                                                                                                                                                             |
-| `flags-before-validation`                                                         | 在校验之前 (例如在 `preRun` 中) 拉取了拥有 flag 的 Context                                                                                                                         |
-| `context-flags-not-parsed`                                                        | 在不解析其 flag 的命令上拉取了拥有 flag 的 Context (请使用 `.use()` 声明) ，或者满足 `.use()` 的同名提供者或 `provide` 替换项所拥有的 flag 与其所替代的 Context 的 flag 不完全一致 |
+| `flags-before-validation`                                                         | 在校验之前 (例如在 `preRun` 中) 拉取了拥有 标志 的 Context                                                                                                                         |
+| `context-flags-not-parsed`                                                        | 在不解析其 标志 的命令上拉取了拥有 标志 的 Context (请使用 `.use()` 声明) ，或者满足 `.use()` 的同名提供者或 `provide` 替换项所拥有的 标志 与其所替代的 Context 的 标志 不完全一致 |
 | `context-during-disposal`                                                         | 清理开始后拉取了从未构建过的 Context (已构建的 Context 仍可读取)                                                                                                                   |
 | `context-after-disposal`                                                          | 释放之后拉取了任意 Context                                                                                                                                                         |
-| `duplicate-section`                                                               | 某个 Context 的分区标题与同一命令上的命令分区或另一个 Context 的分区重复                                                                                                           |
+| `duplicate-section`                                                               | 某个 Context 的章节标题与同一命令上的命令章节或另一个 Context 的章节重复                                                                                                           |
 
-与名称、拼写、冲突、分区、无主键以及定义时同名 Context flag 不匹配相关的原因均来自[定义检查](/zh-Hans/docs/api/crust#definition-checks) (仅在源码运行和执行 `crust build` 时进行) 。运行时组合、`provide` 替换项不匹配以及生命周期错误 (缺少 Context 或 Extension、循环依赖、释放误用以及外部句柄) 则始终会进行检查。
+- **定义检查 (仅在源码运行和执行 `crust build` 时进行)：** 名称、拼写、冲突、章节、无主键以及定义时同名 Context 标志 不匹配等问题由[定义检查](/zh-Hans/docs/api/crust#definition-checks)负责检测。
+- **始终检查：** 运行时组合、`provide` 替换项不匹配以及生命周期错误 (缺少 Context 或 扩展、循环依赖、释放误用以及外部句柄) 在构建产物中同样会进行检查。
 
 ### `ParseErrorDetails` [#parseerrordetails]
 
@@ -112,7 +123,8 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
   name="ValidationErrorDetails"
 />
 
-单次调用中的所有 schema 校验失败都会汇总为一个 `VALIDATION` 错误。问题路径统一规范为 `args.<name>` 或 `flags.<name>` 形式。以下情况会报告不带 `details` 的 `VALIDATION` 错误：缺少必填值、互斥组冲突、`requires` 校验失败、出现意外的位置参数，以及某个命令包含子命令但没有 action，运行时既未指定子命令、也没有 `noAction` 钩子 (`Missing command. Available: …`) 。
+- **Schema 问题：** 单次调用中的所有 schema 校验失败都会汇总为一个 `VALIDATION` 错误，问题路径统一规范为 `args.<name>` 或 `flags.<name>` 形式。
+- **不带 `details`：** 以下情况会报告不带 `details` 的 `VALIDATION` 错误：缺少必填值、互斥组冲突、`requires` 校验失败、出现意外的位置参数，以及在没有任何扩展提供 `noAction` 的情况下运行命令组却未指定子命令 (`Missing command. Available: …`) 。
 
 ### `CommandNotFoundErrorDetails` [#commandnotfounderrordetails]
 
@@ -121,7 +133,7 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
   name="CommandNotFoundErrorDetails"
 />
 
-`available` 仅列出可见的子命令。`parentCommand` 是供渲染器使用的快照，不会出现在 `JSON.stringify(error)` 的结果中，也不会被对象枚举，除非 details 拒绝此修改 (例如已冻结的 details) 。两者都只读取静态的子命令元数据，因此即使某个同级命令的 recipe 抛出异常，也不会掩盖此错误；但通过 `parentCommand` 读取子命令的主体时，会将其实例化。
+`available` 仅列出可见的子命令。`parentCommand` 为渲染器提供父命令的快照。Crust 通常会将其设为不可枚举，因此对象展开和 `JSON.stringify()` 都不会包含它。
 
 ### `EnvErrorDetails` [#enverrordetails]
 
@@ -144,7 +156,7 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 | 失败                                                                                                                                                   | `run()`                                   | `execute()`                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | 构建器的即时检查 (直接输入、同级名称/别名)                                                                                                             | 在调用构建器时抛出                        | 在调用构建器时抛出                                                                                                                      |
-| 延迟的 recipe、继承 flag 或 Context 需求检查                                                                                                           | 遇到时返回 `failed` 结果                  | 遇到时渲染；退出码 `1`                                                                                                                  |
+| 延迟的 recipe、继承 标志 或 Context 需求检查                                                                                                           | 遇到时返回 `failed` 结果                  | 通过 `onError` 渲染；退出码 `1`                                                                                                         |
 | 准备阶段                                                                                                                                               | `failed` 结果；不运行任何钩子             | 直接渲染；退出码 `1`                                                                                                                    |
 | 路由、argv 语法、类型化的 `run()` 输入绑定                                                                                                             | `failed` 结果；不运行任何钩子             | 通过 `onError` 渲染；退出码 `2`                                                                                                         |
 | action 之前的钩子 (包括 `bindInput`、`bindText` 和 `defaults` 值) 、校验、Context 设置、Command Action、`.result()`、`onResult` 及其输出器、`.print()` | 在 `postRun` 钩子运行后返回 `failed` 结果 | 通过 `onError` 渲染；退出码 `1` (`PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误为 `2`，或使用该错误在 1–255 范围内的整数 `exitCode`) |
@@ -154,44 +166,61 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 发生生命周期失败后：
 
-- Context 设置和 Command Action 的失败不会被包装为 `CrustError`。
-- 所有 `postRun` 钩子仍会按注册顺序的逆序运行；随后释放已构建的 Context，以及由 Extension 设置延迟执行的清理操作。
-- 调用失败优先于 `postRun` 失败。若调用成功，则会在其余钩子运行完毕后抛出第一个 `postRun` 失败。
-- 若调用和释放均失败，抛出的错误为 `SuppressedError`：`.error` 为释放失败，`.suppressed` 为调用失败。
-- `run()` 会返回抛出的错误以及捕获的全部输出 (包括清理输出) 。它不会调用 `onError`，也不会更改 `process.exitCode`。
+- **未包装的错误：** Context 设置和 Command Action 的失败不会被包装为 `CrustError`。
+- **清理顺序：** 所有 `postRun` 钩子仍会按注册顺序的逆序运行；随后释放已构建的 Context，以及由 扩展 设置延迟执行的清理操作。
+- **错误优先级：** 调用失败优先于 `postRun` 失败。若调用成功，则会在其余钩子运行完毕后抛出第一个 `postRun` 失败。
+- **释放失败：** 若调用和释放均失败，抛出的错误为 `SuppressedError`：`.error` 为释放失败，`.suppressed` 为调用失败。
+- **编程式运行：** `run()` 会返回抛出的错误以及捕获的全部输出 (包括清理输出) 。它不会调用 `onError`，也不会更改 `process.exitCode`。
 
 ### 在 `execute()` 中渲染 [#rendering-in-execute]
 
-除[取消](#cancellation)外，`execute()` 对每次失败只渲染一次：
+除[取消](#cancellation)外，`execute()` 只会渲染一次失败：
 
-1. 所有 Extension 的 `onError` 钩子按注册顺序依次运行，因此每个钩子都能看到该失败，并可对其进行补充。钩子仅负责呈现，无法将失败转为成功。
-2. 对于路由或 argv 语法失败，如果某个 Extension 设置了[渲染器选择器](/zh-Hans/docs/guide/extensions#renderers)，Core 随后会以钩子所获得的同一上下文调用它，因此钩子设置的内容 (例如 [`noColor()`](/zh-Hans/docs/modules/extensions/no-color) 的颜色变量) 会作用于它构建的渲染器。
-3. 如果所选渲染器提供了 [`error`](/zh-Hans/docs/api/types#renderer)，则由它负责渲染。
-4. 否则，由钩子返回的第一个函数负责打印。
-5. 如果上述都不满足，或者该函数或渲染器的 `error` 抛出异常，Core 会为每个底层失败 (`SuppressedError` 链或 `AggregateError` 中的每个成员) 各写入一行 `Error: message`。
+1. 每个扩展的 `onError` 钩子按注册顺序运行，因此每个钩子都能看到该失败，并可为其补充信息。钩子仅用于展示，无法将失败转为成功。
+2. 对于路由或 argv 语法失败，Core 随后会传入钩子上下文，调用[渲染器选择器](/zh-Hans/docs/guide/extensions#renderers) (如已设置) ，这样 [`noColor()`](/zh-Hans/docs/modules/extensions/no-color) 的颜色变量等初始化设置就会作用于它所构建的渲染器。
+3. 如果所选渲染器定义了 [`error`](/zh-Hans/docs/api/types#renderer)，则由它渲染该失败。
+4. 否则，由 `onError` 钩子返回的第一个函数负责打印。
+5. 否则 (或渲染器的 `error` 或钩子函数抛出异常时) ，Core 会为每个底层失败 (`SuppressedError` 链或 `AggregateError` 中的每个成员) 各写入一行 `Error: message`。
 
-之后，`onError` 钩子通过 `ctx.defer()` 注册的清理操作会按“后注册先执行”的顺序运行，即使打印时抛出了异常也照常运行；抛出异常的清理操作会被渲染为清理失败。
+- **延迟执行的 `onError` 清理：** 在 `onError` 中通过 `ctx.defer()` 注册的清理会在渲染之后按后进先出的顺序运行，即使打印时抛出异常也不例外。抛出异常的清理会被渲染为清理失败。
+- **后续的清理失败：** 如果失败已渲染之后清理又出错，Core 会将其交给[渲染器的 `cleanup`](/zh-Hans/docs/api/types#renderer)；若未定义该方法，则写入 `Cleanup failed: message` 行。它不会再次调用 `onError` 或渲染器的 `error`。
 
-如果失败已经渲染后清理又出错，Core 会将其交给[渲染器的 `cleanup`](/zh-Hans/docs/api/types#renderer)；若渲染器没有该方法，则写入 `Cleanup failed: message` 行。Core 绝不会再次调用 `onError` 或渲染器的 `error`。
+#### `onError` 何时运行 [#when-onerror-runs]
 
-`onError` 的运行时机：
+- **在 `postRun` 之前 (Context 仍处于活动状态) ：** 扩展 `setup`、标志 处理器、`noAction`、`defaults` 和 `preRun` 失败；校验、Context 设置、action、`.result()`、`onResult` 和输出器失败。
+- **在清理之后 (Context 已关闭) ：** `postRun` 和释放失败。此时获取 Context 会被拒绝。
+- **路由和 argv 语法失败 (无 Context) ：** `input.args` 为空，`command` 为路由到的命令 (遇到未知命令时则为最后匹配到的命令) ，`input.flags` 包含所有值能成功转换的命令行标志 (来源为 `argv`) 。
+- **恢复的 标志：** 发生路由和 argv 语法失败时，每个钩子的 `flags` 仍遵循其声明，但不会回退到环境变量或默认值。格式错误的令牌不产生任何结果，且 标志 恢复会在遇到 `--` 或第一个透传词时停止。
 
-- Extension `setup`、flag 处理器、`noAction`、`defaults` 和 `preRun` 失败，以及校验、Context 设置、action、`.result()`、`onResult` 和输出器失败：在 `postRun` 之前、Context 仍处于活动状态时运行。
-- `postRun` 和释放失败：在清理之后、Context 拉取被拒绝时运行。
-- 路由和 argv 语法失败：此时没有 Context，`input.args` 为空，`input.flags` 中仅包含命令行给出且值可成功转换的 flag，其来源为 `argv`。钩子的 `flags` 仍遵循其声明；不应用任何环境变量值或默认值。格式错误的 token 不产生任何值，flag 解析在 `--` 或第一个透传词处结束。`command` 为路由到的命令；若遇到未知命令，则为路由最后匹配到的命令。
+#### Argv 语法错误与无效值 [#argv-syntax-vs-invalid-values]
 
-argv 语法失败包括：未知 flag、缺少选项值、给布尔或计数 flag 传了值，以及对不可取反的 flag 进行取反。无效的 argv 或环境变量值 (转换、`min`/`max`、`choices`、`parse`) 同样属于 `PARSE`，但要到校验阶段才会出现：即在 flag 处理器和 `preRun` 之后、Context 处于活动状态时，因此 `--help` 处理器仍会先运行。完整示例请参阅[错误处理](/zh-Hans/docs/guide/error-handling)。
+- **Argv 语法错误：** 未知 标志、缺少选项值、为布尔值或计数 标志 传入了值，以及对不可取反的 标志 进行取反。
+- **无效值：** argv 或环境变量值在转换、`min`/`max`、`choices` 和 `parse` 环节出现的失败同样使用代码 `PARSE`，但要到校验阶段才会暴露 (即 标志 处理器和 `preRun` 执行之后，此时 Context 已处于活动状态) ，因此 `--help` 仍会优先运行。完整示例请参阅[错误处理](/zh-Hans/docs/guide/error-handling)。
 
 ## 取消 [#cancellation]
 
 任何 `name` 为 `"AbortError"` 的 `Error` (包括 `DOMException`) 都视为取消，即使该调用的 `signal` 尚未中止。反之，在信号中止后抛出的无关错误仍会正常渲染。
 
-每次调用都带有一个 `signal`，由 Context 设置、Extension 钩子和 Command Action 共享。当调用方中止 `execute(app, { signal })` 或 `run(app, path, input, { signal })` 时，该信号会中止；在 `execute()` 期间，首次按下 Ctrl-C、收到 `SIGTERM`，或 stdout 的读取方退出时 (`app | head -1`) ，它也会中止。若由信号或 stdout 关闭触发，中止原因的 `cause` 会标明来源：`"SIGINT"`、`"SIGTERM"` 或 `"SIGPIPE"`。取消是协作式的：工作结束后，`postRun` 钩子和 Context 释放仍会执行，而忽略该信号的工作会拖延清理。在 Ctrl-C 或 `SIGTERM` 之后，无论工作结果如何，`execute()` 都会解析为 `130` / `143`，并在事件循环清空后，以该信号结束进程 (参见 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)) 。
+### 哪些情况会中止信号 [#what-aborts-the-signal]
 
-当工作抛出信号的中止原因时 (`signal.throwIfAborted()` 就是如此) ，由该错误决定退出路径。Ctrl-C 和不带参数的 `controller.abort()` 会提供 `AbortError`，以 `130` 静默退出 (`SIGTERM` 以 `143` 退出，stdout 关闭则以 `141` 退出) ；自定义原因 (如 `TimeoutError`) 会被渲染输出，并以 `1` 退出。[`@crustjs/effect`](/zh-Hans/docs/modules/effect) 无论原因如何，都会将中断转换为 `AbortError`。
+每次调用都会携带一个 `signal`，由 Context 设置、扩展钩子和 Command Action 共享。
 
-如果清理在取消回溯过程中失败，会将取消包装进 `SuppressedError`。`.suppressed` 一侧为取消的 `SuppressedError` 仍视为取消：
+| 触发条件                                            | 中止原因                               | `execute()` 退出码     |
+| --------------------------------------------------- | -------------------------------------- | ---------------------- |
+| 调用方中止 `options.signal`                         | 调用方给出的原因 (默认为 `AbortError`) | 取决于 action 如何响应 |
+| 在 `execute()` 期间首次按下 Ctrl-C                  | `AbortError`，带有 `cause: "SIGINT"`   | `130`                  |
+| 在 `execute()` 期间收到 `SIGTERM`                   | `AbortError`，带有 `cause: "SIGTERM"`  | `143`                  |
+| 在 Linux 或 macOS 上向已关闭的 stdout pipe 写入数据 | `AbortError`，带有 `cause: "SIGPIPE"`  | `141`                  |
 
-- `execute()` 以 `130` 退出；`SIGTERM` 之后以 `143` 退出；stdout 关闭之后以 `141` 退出。
-- 无论是普通取消还是被包装的取消，`execute()` 都会跳过 `onError` 钩子和渲染器的 `error`。
-- 只渲染清理失败。若渲染器提供了 `cleanup`，每个清理失败都交由它处理；否则，Context 释放失败会渲染为 `Cleanup failed: message`，而由 action 自身的 `await using` 抛出的 `SuppressedError` 会将其中的释放失败渲染为 `Error: message`。
+当执行中的代码抛出信号的中止原因时 (`signal.throwIfAborted()` 就是这样做的) ，该错误将决定退出方式：`AbortError` 会静默退出，而 `TimeoutError` 等自定义原因则会输出错误信息并以 `1` 退出。无论原因是什么，[`@crustjs/effect`](/zh-Hans/docs/modules/effect) 都会将中断转换为 `AbortError`。
+
+### 清理与进程退出 [#cleanup-and-process-exit]
+
+- **清理：** 取消是协作式的。忽略 `signal` 的任务会推迟 `postRun` 的执行和 Context 的释放。
+- **进程信号退出：** 按下 Ctrl-C 或收到 `SIGTERM` 后，无论任务实际做了什么，`execute()` 都会解析为 `130` 或 `143`。事件循环清空后，进程会因该信号而终止 (`options.io` 等例外情况请参阅 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)) 。
+
+### 取消期间的清理失败 [#cleanup-failures-during-cancellation]
+
+如果清理过程将取消包装在 `SuppressedError` 中，退出码仍由该取消决定。Crust 会跳过 `onError` 和渲染器的 `error` 方法。
+
+此时只会渲染清理失败。如果渲染器提供了 `cleanup`，则由它处理这些失败；否则，Context 释放失败时会打印 `Cleanup failed: message`，而 action 自身的 `await using` 释放失败时会打印 `Error: message`。

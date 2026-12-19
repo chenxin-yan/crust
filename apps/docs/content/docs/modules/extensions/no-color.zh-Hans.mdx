@@ -26,7 +26,7 @@ my-cli deploy --no-color # the flag is global
 
 - 命令结束后，之前的值会被恢复。在此期间启动的子进程会继承新值。
 - 这些变量会在任何 标志 处理程序运行之前设置，因此无论 `.extend()` 的顺序如何，`--help --no-color` 都会输出不带颜色的帮助信息。
-- 如果失败在此之前就终止了运行 (例如未知命令或未知 标志) ，或者发生在之前的值恢复之后，输出仍会遵循命令行中指定的 标志，包括 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 在遇到未知命令后输出的帮助信息。
+- 错误输出同样遵循所请求的颜色模式，包括用法错误以及 [`help({ onUnknownCommand: true })`](/zh-Hans/docs/modules/extensions/help#options) 输出的帮助信息。
 - 如果两个 标志 都未指定，环境保持不变，[`@crustjs/style` 颜色检测](/zh-Hans/docs/modules/style#color-control)照常生效。
 
 <Callout title="重叠的程序化运行">

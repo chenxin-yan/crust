@@ -10,16 +10,20 @@ title: "Man"
 npm install crustjs
 ```
 
-## `man(options?)` [#manoptions]
+## 快速示例 [#quick-example]
 
-```ts
-import { Crust } from "crustjs";
+```ts title="src/cli.ts"
+import { Crust, execute } from "crustjs";
 import { man } from "crustjs/man";
 
 const app = new Crust("my-cli")
   .extend(man())
   .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+
+await execute(app);
 ```
+
+运行 `crust build` 会为每个可见命令生成一个页面：
 
 ```text
 .crust/artifacts/man/my-cli.1
@@ -27,12 +31,14 @@ const app = new Crust("my-cli")
 .crust/artifacts/man/my-cli-remote-add.1
 ```
 
-`man()` 只会注册一个[构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts)，运行时不会写入任何内容。执行 `crust build` 时，该钩子会为每个可见命令返回一个页面 `man/<name>.<section>`。构建过程会写入这些页面，将其复制到暂存的包中，在根包的 `man` 字段中列出，并记录为 `crust:man` 的产物。
+## `man(options?)` [#manoptions]
 
-- 页面名称由命令的完整路径以 `-` 连接而成，就像 `git-commit(1)` 是 `git commit` 的文档一样：`my-cli remote add` 对应 `my-cli-remote-add.1`，可通过 `man my-cli-remote-add` 查看。根页面以根命令命名，而 [`crust build` 要求根命令与安装后的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)。
-- 隐藏命令及其下的所有命令都不会生成页面。
-- 如果页面名称不是由字母、数字、`.`、`_` 和 `-` 组成且以字母或数字开头，构建会失败并指出对应的命令；如果两个命令得到相同的页面名称 (例如 `a-b` 和 `a b`) ，构建也会失败。
-- 传入 `man({ section: 5 })` 可更改章节号和文件名。
+`man()` 只会注册一个[构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts)，在运行时不会写入任何内容。执行 `crust build` 时，它会为每个可见命令生成 `man/<name>.<section>`，将这些页面复制到暂存的包中，在根包的 `man` 字段中列出它们，并记录在 `crust:man` 下。
+
+- **页面命名：** 使用以 `-` 连接的完整命令路径，正如 `git-commit(1)` 对应的是 `git commit` 的文档：`my-cli remote add` 对应 `my-cli-remote-add.1`，可通过 `man my-cli-remote-add` 查看。根页面使用根命令名称，[`crust build` 要求该名称与已安装的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)。
+- **隐藏命令：** 隐藏命令及其下的所有命令都不会生成页面。
+- **名称校验：** 如果页面名称不是以字母或数字开头、仅由字母、数字、`.`、`_` 和 `-` 组成，构建会失败 (并指出对应的命令) ；如果两个命令生成了相同的页面名称 (例如 `a-b` 和 `a b`) ，构建同样会失败。
+- **章节：** 传入 `man({ section: 5 })` 可更改章节和文件后缀。
 
 <auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
 
@@ -64,7 +70,8 @@ await writeManPage({ root, outfile: "man/my-cli.1" });
 
 ```sh
 npm run generate:man
-man -l man/my-cli.1
+man -l man/my-cli.1   # Linux with man-db
+man ./man/my-cli.1    # macOS
 mandoc -T lint -W warning man/my-cli.1
 ```
 
@@ -90,13 +97,13 @@ console.log(source.startsWith(".Dd ")); // => true
 
 ## 页面内容 [#page-contents]
 
-每个页面记录对应命令的以下内容：名称、概要、描述 (如有弃用说明，也一并包含) 、`SUBCOMMANDS` (直接可见的子命令) 、`OPTIONS` (实际生效的标志，包括继承的标志) 、`ARGUMENTS`、取自命令 `examples` 的 `EXAMPLES`，以及 `SEE ALSO`——按名称顺序列出父命令和各子命令的页面。
+每个页面记录对应命令的以下内容：名称、概要、描述 (如有弃用说明，也一并包含) 、`SUBCOMMANDS` (直接可见的子命令) 、`OPTIONS` (实际生效的标志，包括继承的标志) 、`ARGUMENTS`、取自命令 `examples` 的 `EXAMPLES`，以及 `SEE ALSO` (按名称顺序列出父命令和子命令的页面) 。
 
-- [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 中的命令和标志会列在以该分组标题命名的 `.Ss` 下。已分组的命令排在前面，其余命令列在 `.Ss Additional commands` 下；未分组的标志 (包括继承的标志) 排在最前，不归入任何小节。
-- 接受值的标志会将其 `valueName` 或类型显示为 `Ar` 参数。可重复的标志 (`multiple` 或 `type: "count"`) 以 `...` 结尾。
-- 命令的[文档章节](/zh-Hans/docs/guide/commands#documentation-sections)各自作为独立的 `.Sh` 出现在 `SEE ALSO` 之前，标题转为大写 (`Files` 渲染为 `.Sh FILES`) 。同名章节会在首次出现的位置合并。`literal` 章节的正文会像 `EXAMPLES` 一样按原样显示 (`.Bd -literal -offset indent`) ；合并后的章节只要有任一部分是 literal，整体即按 literal 处理。
-- 描述、用法行和章节正文均视为纯文本并自动转义 (反斜杠以及行首的 `.` 或 `'`) ，使 roff 语法按原样显示；宏行上的文本 (命令名和参数名、`.group()` 标题、标志写法、`valueName`、`date`) 同样会转义反斜杠，并将换行替换为空格。
-- 未设置 `date` 时，`.Dd` 会优先使用 `SOURCE_DATE_EPOCH` (若已设置，按 UTC 计算) ，否则使用当前本地日期，格式为 mdoc 要求的英文 `Month D, YYYY` 形式。
+- **分组**：[`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 中的命令和标志会列在以该分组标题命名的 `.Ss` 下。已分组的命令排在前面，其后是 `.Ss Additional commands`；未分组的标志 (包括继承的标志) 排在最前，不归入任何小节。
+- **标志值**：接受值的标志会将其 `valueName` (或类型) 显示为 `Ar` 参数。可重复的标志 (`multiple` 或 `type: "count"`) 以 `...` 结尾。
+- **自定义章节**：[文档章节](/zh-Hans/docs/guide/commands#documentation-sections)各自作为独立的 `.Sh` 出现在 `SEE ALSO` 之前，标题转为大写 (`Files` 渲染为 `.Sh FILES`) 。同名章节会在首次出现的位置合并；`literal` 章节渲染为 `.Bd -literal -offset indent` (与 `EXAMPLES` 相同) ，合并后的章节只要有任一部分是 literal，整体即按 literal 处理。
+- **纯文本**：描述、用法和章节正文均按纯文本渲染，即使其中包含 roff 语法也是如此。
+- **日期**：未设置 `date` 时，`.Dd` 会优先使用 `SOURCE_DATE_EPOCH` (若已设置，按 UTC 计算) ，否则使用当前本地日期，格式为 mdoc 要求的英文 `Month D, YYYY` 形式。
 
 ```ts
 new Crust("my-cli", {
@@ -104,4 +111,4 @@ new Crust("my-cli", {
 });
 ```
 
-使用 `only: [man]` 可让某个部分仅出现在手册页中，使用 `except: [man]` 则可在手册页中省略该部分 (`man.id` 的等效字符串形式为 `"crust:man"`) 。
+使用 `only: [man]` 可让某个章节仅出现在手册页中，使用 `except: [man]` 则可在手册页中省略该章节 (`man.id` 的等效字符串形式为 `"crust:man"`) 。

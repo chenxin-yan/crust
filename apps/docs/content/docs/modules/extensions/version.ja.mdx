@@ -14,9 +14,11 @@ $ my-cli --version
 my-cli v1.2.3
 ```
 
-`version()` は、ルート専用の `--version` フラグとその短縮形 `-v` を管理します。このフラグが指定されると、Command Action は実行されず、バージョンが stdout に出力されます。実行されるコマンドがすべてのフラグを読み取るため、サブコマンドではどの位置に入力してもこのフラグは拒否されます。つまり、`my-cli deploy --version` も `my-cli --version deploy` も、不明なフラグとして扱われます。サブコマンドでは、値を取らないフラグであれば、`-v` に `--verbose` などの独自の意味を持たせることができます。その場合、`my-cli -v deploy` と入力すると `-v` は `deploy` に渡されます。
+`version(value?, options?)` は、ルートコマンドに `--version` と `-v` を追加し、action を実行する代わりにバージョンを標準出力に出力します。
 
-## API [#api]
+## オプション [#options]
+
+第1引数に任意の `value` を渡すと、バージョンを直接指定できます。省略した場合は、ルートコマンドの `version` メタデータが読み込まれます。
 
 ```ts
 version();
@@ -24,25 +26,29 @@ version("1.2.3");
 version(() => process.env.APP_VERSION ?? "dev");
 ```
 
-- 値を明示的に指定しない場合、`version()` にはルートの `version` メタデータが必要です。省略すると型エラーになります。[`RootMetaKey`](/ja/docs/api/types#rootmetakey) で説明しているとおり、`string | undefined` 型の値を渡した場合も、このメタデータは必要です。
-- 値に関数を指定した場合、その関数はフラグの処理時に呼び出されます。
-- 明示的に指定した値が影響するのはバージョンフラグだけです。補完、skills、その他の拡張で使われるルートメタデータは設定されません。
-
-```ts
-version("1.2.3", { format: "plain" });
-// $ my-cli --version
-// 1.2.3
-```
-
-`--version` 自体は固定で、`short` で変わるのは短縮形の表記だけです。
-
-```ts
-version("1.2.3", { short: "V" });
-// $ my-cli -V
-// my-cli v1.2.3
-```
+- 明示的な `value` がない場合 (または値の型が `string | undefined` の場合) 、ルートの `version` メタデータは必須となり、省略すると型エラーになります ([`RootMetaKey`](/ja/docs/api/types#rootmetakey) を参照) 。
+- 関数として指定した `value` は、バージョンフラグが処理されたときにのみ実行されます。
+- 明示的な `value` はバージョンフラグにのみ適用されます。補完、スキル、その他の拡張で使われるルートメタデータは設定されません。
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/version.ts"
   name="VersionOptions"
 />
+
+```ts
+version("1.2.3", { format: "plain" });
+// $ my-cli --version
+// 1.2.3
+
+version("1.2.3", { short: "V" });
+// $ my-cli -V
+// my-cli v1.2.3
+```
+
+`--version` 自体は固定です。`short` で変更できるのは短縮エイリアス (`"v"`、`"V"`、または `false`) だけです。
+
+## 動作 [#behavior]
+
+- **ルートのみ：** `deploy` は `--version` を受け付けないため、`my-cli deploy --version` と `my-cli --version deploy` はどちらも失敗します。
+- **サブコマンドでの `-v` の再利用：** サブコマンドでは、`--verbose` のような値を取らないフラグに `-v` を再利用できます。ルートコマンド自体で `-v` を使う必要がある場合は、`short: false` (または `short: "V"`) を設定してください。
+- **優先実行ハンドラー：** `--help` と同様に、`--version` は優先実行ハンドラーです。argv や env で別のフラグに無効な値が指定されていても、バージョンを表示します。`--help` と `--version` の両方が指定された場合は、先に指定されたほうが優先されます。

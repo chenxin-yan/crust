@@ -27,16 +27,18 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 ## 動作 [#behavior]
 
-Context は真偽値の `--yes` フラグ (短縮形は `-y`) を持ちます。この フラグ は常に「確認をスキップする」ことを意味します。`.use(confirmation)` を使うコマンドはこの フラグ を受け付けます。ルートと、そのインラインの `.command()` 子コマンドも同様です。それ以外のコマンドは、不明な フラグ として拒否します。コマンドが `ask(message)` を呼び出すと、次のように動作します。
+Context は真偽値の `--yes` フラグ (短縮形は `-y`) を持ち、このフラグは常に「確認をスキップする」ことを意味します。`.use(confirmation)` を使用するコマンドはこのフラグを受け付けます。ルートとそのインラインの `.command()` 子コマンドも同様です。それ以外のコマンドでは、不明なフラグとして拒否されます。
 
-- `--yes` または `-y` が指定されている場合は、確認せずに解決します。
-- [`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が true の場合は、`message` を含む yes/no プロンプトを stderr に表示します (デフォルト値は No) 。Yes を選ぶと解決し、No を選ぶと `Not confirmed: <message> Nothing was changed.` をスローします (終了コード 1) 。Ctrl-C または Ctrl-D を押すとコマンドはキャンセルされます (終了コード 130) 。
-- それ以外の場合は、エクスポートされた `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`) として `Confirmation required: <message> Pass --yes to confirm.` をスローします (終了コード 1) 。これにより、スクリプトや agent、疑似端末を持つ CI ジョブが、プロンプトで待ち続けることも、確認なしに成功することもありません。
+コマンドが `ask(message)` を呼び出したときの動作は次のとおりです。
 
-`--yes` は通常の フラグ です。
+- **`--yes` または `-y` を指定した場合:** 確認せずに即座に解決します。
+- **対話型ターミナルの場合 ([`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments)) :** `message` を含む yes/no プロンプトを stderr に表示します。デフォルト値は No です。Yes を選ぶと解決し、No を選ぶと `Not confirmed: <message> Nothing was changed.` をスローします (終了コード `1`) 。Ctrl-C または Ctrl-D を押すとコマンドはキャンセルされます (終了コード `130`) 。
+- **それ以外の場合:** エクスポートされた `ConfirmationRequiredError` をスローします (`code`: `CONFIRMATION_REQUIRED`、メッセージ: `Confirmation required: <message> Pass --yes to confirm.`、終了コード `1`) 。そのため、スクリプトやエージェント、疑似ターミナルを持つ CI ジョブがプロンプトで止まったままになることも、確認なしに成功してしまうこともありません。
 
-- [`jsonInput()`](/ja/docs/modules/extensions/json-input) を使えば、この フラグ を受け付ける場所で値を渡せます (例：`--input '{"yes":true}'`) 。
-- `--help`、[`schema`](/ja/docs/modules/extensions/schema)、[MCP](/ja/docs/modules/mcp) のツール入力にこの フラグ が表示されるのは、これを受け付けるコマンドだけです。
+`--yes` を受け付けるコマンドでは、このフラグは通常のフラグと同じように動作します。
+
+- 受け付けられる場合は、[`jsonInput()`](/ja/docs/modules/extensions/json-input) でも指定できます: `--input '{"yes":true}'`。
+- `--help`、[`schema`](/ja/docs/modules/extensions/schema)、[MCP](/ja/docs/modules/mcp) ツールの入力にこのフラグが表示されるのは、これを受け付けるコマンドだけです。
 
 ## 制限事項 [#limitations]
 

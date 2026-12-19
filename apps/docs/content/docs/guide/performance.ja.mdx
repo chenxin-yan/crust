@@ -39,12 +39,16 @@ SDK を読み込むのは `deploy` のアクションだけです。これは、
 
 ## 使わないフォーマット処理をスキップする [#skip-unused-formatting]
 
-大きなテーブルは、サイズの計測や位置揃えに時間がかかります。テーブルはアクション内ではなく、[`.print()`](/ja/docs/api/crust#printprinter) 内で組み立てましょう。`--json` を指定した場合は JSON Renderer に元の行データが渡され、アクションはテーブルの作成を丸ごとスキップします。
+大きなテーブルは、サイズの計測や位置揃えに時間がかかります。テーブルはアクション内ではなく、[`.print()`](/ja/docs/api/crust#printprinter) 内で組み立てましょう。`--json` を指定した場合は JSON Renderer に元の行データが渡され、Crust は出力関数の実行を丸ごとスキップします。
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 ## ユーザーが実際に実行するものを計測する [#measure-what-users-run]
 
-[ビルド済みの CLI](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship) を直接計測しましょう。`npm run` 経由で実行すると、パッケージマネージャーの処理時間まで含まれてしまいます。変更したコマンドと、よく使われるコマンドについて、変更前後の実行時間を計測してください。ランタイムと入力は揃えておきます。ネットワークの遅延で差が埋もれてしまう場合は、ローカルのフィクスチャを使いましょう。
+[ビルド済みの CLI](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship) を直接計測しましょう。`npm run` 経由で実行すると、パッケージマネージャーの処理時間まで含まれてしまいます。
+
+- 変更したコマンドと、よく使われるコマンドの両方について、変更前後の実行時間を計測してください。
+- 各実行でランタイムと入力は揃えておきます。
+- ネットワークの遅延で起動時間の差が埋もれてしまう場合は、ローカルのフィクスチャを使いましょう。
 
 再現性のある計測方法については、[ベンチマークの手法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)を参照してください。

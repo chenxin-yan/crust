@@ -9,6 +9,7 @@
     "openapi": "根据 CLI 锁定版本的 OpenAPI 规范生成命令、带类型的客户端和 api 命令",
     "skills": "根据 Crust 命令为 AI 编程助手生成并安装智能体技能",
     "testing": "用于 Crust CLI 的测试辅助工具，支持输出捕获和模拟交互式终端",
+    "crust": "用于将 Crust 应用构建并发布为 npm 包或独立二进制文件的 CLI",
     "style": "终端样式、颜色和超链接",
     "format": "可识别 ANSI 转义序列的终端宽度计算、填充、换行、截断和表格处理",
     "log": "结构化 CLI 诊断，支持自适应文本和 JSON Lines 输出",
@@ -19,8 +20,7 @@
     "store": "为 CLI 配置、数据、状态和缓存文件提供带类型的 JSON 持久化存储",
     "create": "用于构建项目生成器的无界面脚手架引擎",
     "effect": "适用于 Crust 命令操作、上下文、模式定义和错误的 Effect.ts v4 适配器",
-    "mcp": "通过 stdio 将 Crust CLI 作为 MCP 工具对外提供",
-    "crust": "用于将 Crust 应用构建并发布为 npm 包或独立二进制文件的 CLI"
+    "mcp": "通过 stdio 将 Crust CLI 作为 MCP 工具对外提供"
   },
   "headings": {
     "API": "API",

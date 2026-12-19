@@ -3,19 +3,23 @@ title: 認証を追加する
 description: "@crustjs/auth を使い、ブラウザまたはデバイスコードでターミナルからユーザーをサインインさせます。"
 ---
 
-ユーザーに代わって API を呼び出す CLI には、そのユーザーのトークンが必要です。[`@crustjs/auth`](/ja/docs/modules/auth) を使えば、ユーザーのサインイン (デスクトップではブラウザ、それ以外の環境ではデバイスコード) 、ログイン情報のプライベートファイルへの保存、API 呼び出しへのトークンの受け渡しまでを、1 つのクライアントでまとめて行えます。
+[`@crustjs/auth`](/ja/docs/modules/auth) を使えば、ブラウザまたはデバイスコードでユーザーをサインインさせ、API 呼び出しにトークンを渡せます。
 
 ## 始める前に [#before-you-start]
 
-CLI を認可サーバーに**パブリッククライアント**として登録し、リダイレクト URI に `http://127.0.0.1/callback` (ポートは任意) を設定してください。デバイスグラントを使う場合は、あわせて有効にします。クライアントシークレットは CLI に含めないでください。CLI に同梱したシークレットは、どのユーザーからも読み取れてしまいます。
+CLI を **public client** として登録し、リダイレクト URI に `http://127.0.0.1/callback` (ポートは任意) を指定してください。必要であれば、デバイスグラントも有効にします。クライアントシークレットをバンドルに含めて使うことは避けてください。どのユーザーでも読み取れてしまいます。
+
+[`@crustjs/auth`](/ja/docs/modules/auth#install) をインストールします。Node.js では `@napi-rs/keyring` もあわせてインストールしてください。インストールしていない場合、新しいログインが平文で保存されることがあります。平文での保存を禁止するには、`strict: true` を設定します。
+
+サンプルの issuer、クライアント ID、API オリジン、スコープは、ご利用のサービスの値に置き換えてください。
 
 ## コマンド [#the-commands]
 
-<include lang="ts" meta="title=&#x22;auth.ts&#x22;">
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/login.ts
 </include>
 
-これらのコマンドを `acme` に登録したら、トークンを表示させずに、CLI がどの認証情報を使用するかを確認できます。
+トークンを表示させずに、`acme` がどの認証情報を使用するかを確認します:
 
 ```sh
 $ acme login
@@ -25,22 +29,20 @@ $ ACME_TOKEN=example acme status
 Signed in (env)
 ```
 
-各処理の内容:
+各要素の関係:
 
-1. `createAuth()` は、ネットワークやファイルの I/O を一切行わずに、最初に設定を検証します。`apiOrigins` は、トークン(保存済みのログイン情報と `ACME_TOKEN` の両方)の送信先ホストを制限します。これはコード内で宣言してください。
-2. `flow` はログインモードを選択します。`--device` を指定すると `"device"`、`--web` を指定すると `"browser"` に固定されます。`"auto"` の場合は、デスクトップではブラウザ、SSH 経由やヘッドレスの Linux ではデバイスコードを選択し、CI や TTY のない環境では `AuthError`(`"login-requires-interaction"`)で失敗します。詳しくは [ログイン方法の選択](/ja/docs/modules/auth#choosing-a-login) を参照してください。
-3. **ブラウザ:** `onUrl` はサインイン URL を表示し、`open()` を呼び出してシステムのブラウザを起動します。ログイン処理はコールバックを待機し、完了後にループバックポートを解放します。
-4. **デバイスコード:** `onCode` は認証手順(`message`)を表示し、承認を待ちます。
-5. トークンはアプリの状態ディレクトリ内の `credentials.json`(Unix では `0600`)に保存され、OS キーリング内のキーで暗号化されます。キーリングがない場合は暗号化されずに保存されます(`onWarning` でユーザーに警告するか、`strict: true` を設定して保存を拒否できます)。詳しくは [暗号化と OS キーリング](/ja/docs/modules/auth#encryption-and-the-os-keyring) を参照してください。
-6. コマンドの `signal` を渡すと、Ctrl-C で進行中のログインやログアウトをキャンセルできます。
-
-クライアント自体は何も出力しません。`--json` の出力やパイプを汚さないよう、プロンプトや通知は stderr に書き出してください。
+- **オリジンのチェック:** 信頼する `apiOrigins` はコード内で宣言してください。`baseUrl` を渡すと、`auth.token()` は保存済みのトークンや `ACME_TOKEN` を返す前にそのオリジンをチェックします。`baseUrl` を渡さない場合、オリジンのチェックは行われません。
+- **ログインフロー:** `--device` を指定すると `"device"`、`--web` を指定すると `"browser"` に固定されます。`"auto"` の場合は、デスクトップではブラウザ、SSH 経由やヘッドレスの Linux ではデバイスコードを選択し、CI や TTY のない環境では `AuthError`(`"login-requires-interaction"`)で失敗します。詳しくは [ログイン方法の選択](/ja/docs/modules/auth#choosing-a-login) を参照してください。
+- **保存:** トークンはアプリの状態ディレクトリ内の `credentials.json`(Unix では `0600`)に保存されます。OS キーリングが利用できる場合はキーリングのキーで暗号化され、利用できない場合は平文で保存されます(`onWarning` でユーザーに警告するか、`strict: true` を設定して保存を拒否できます)。詳しくは [暗号化と OS キーリング](/ja/docs/modules/auth#encryption-and-the-os-keyring) を参照してください。
+- **キャンセルと出力:** コマンドの `signal` を渡すと、Ctrl-C で進行中のログインやログアウトをキャンセルできます。クライアント自体は何も出力しません。`--json` の出力やパイプを汚さないよう、プロンプトや通知は stderr に書き出してください。
 
 ## トークンの使用 [#using-the-token]
 
-[`crustjs/openapi`](/ja/docs/modules/openapi#authentication) のハンドルで `.auth(bearerAuth(auth.token))` を使うと、呼び出しのたびにトークンが渡されます。`ACME_TOKEN` が設定されていればそれが使われ (CI やエージェント向け) 、設定されていなければ保存済みのログイン情報が使われます。保存済みのログイン情報は、有効期限が切れる前と、401 が返ってきたときに 1 回だけ自動で更新されます。OpenAPI 以外で使う場合は、`auth.token({ signal, baseUrl })` を直接呼び出してください。トークンがないときは `AuthError` (`code` は `"login-required"`) がスローされます。`@crustjs/auth` のエラーは、`AuthError` と `err.code` で判別できます。
+呼び出す API の URL を指定して `auth.token({ signal, baseUrl })` を呼び出します。クライアントは、`ACME_TOKEN` が設定されていて空でなければそれを使用し、それ以外の場合は保存済みログイン情報を使用します。保存されているトークンは、有効期限が切れる前にリフレッシュされます。トークンがない場合は、コード `"login-required"` を持つ `AuthError` をスローします。
 
-`auth.status()` は、ネットワークリクエストを送らずに、オフラインでトークンの取得元を返します。`auth.logout()` は保存済みのログイン情報を削除し、サーバー側でも失効させたうえで、両方の結果を返します。
+[`crustjs/openapi`](/ja/docs/modules/openapi#authentication) では、`api.auth(bearerAuth(auth.token))` を使用します。アダプターは `baseUrl` を渡し、401 が返された場合は、リフレッシュしたトークンで 1 回だけ再試行できます。
+
+`auth.status()` はオフラインで動作します。`auth.logout()` は、保存済みログイン情報を削除し、サーバー側でも失効させようとします。[両方の結果](/ja/docs/modules/auth#login-and-logout)を確認してください。ローカルで削除した後も、トークンが有効なままの場合があります。ログアウトしても `ACME_TOKEN` は解除されません。
 
 ## 複数のアカウント [#several-accounts]
 
@@ -58,4 +60,4 @@ Signed in (env)
 
 ## ローカルサーバーでのテスト [#testing-against-a-local-server]
 
-ローカルの開発サーバーを使う場合は、`allowInsecureLoopback: true` を設定し、`http://127.0.0.1:9000` のような発行者 (issuer) を指定してください。詳しくは「[開発サーバー](/ja/docs/modules/auth#development-servers)」をご覧ください。
+HTTP での開発時に限り、`allowInsecureLoopback: true`、`issuer: "http://127.0.0.1:9000"`、`apiOrigins: ["http://127.0.0.1:9000"]` を設定してください。API とログインのエンドポイントは、ポートも含めて同じオリジンで提供してください。詳しくは「[開発サーバー](/ja/docs/modules/auth#development-servers)」をご覧ください。

@@ -30,7 +30,7 @@ description: actionの結果の検証、ターミナル出力のキャプチャ�
 
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
-`captureExecute()` は argv を `execute()` に渡して実行し、`{ stdout, stderr, exitCode }` を返す Promise として解決されます。これには、ユーザーに表示される内容とシェルが受け取る終了コードが含まれ、Extension によるエラー表示も反映されます。`stdout` と `stderr` は書き込まれた内容そのままなので、`stdout(text)` で出力した行は、`run()` の結果と同じく末尾が改行になります。実行後は、実行前のプロセスの終了状態を復元します。`stdin`、`isTTY`、`columns` オプションを使うと、action が [`stdin`](/ja/docs/guide/terminal-io) から読み取る内容と、出力先がターミナルかどうかを設定できます。詳しくは [`captureExecute()` リファレンス](/ja/docs/modules/testing#captureexecuteapp-argv)を参照してください。
+[`captureExecute()`](/ja/docs/modules/testing#captureexecuteapp-argv) を使うと、呼び出し元が受け取るテキストと終了コードを確認できます。拡張によって表示されるエラーも含まれます。`stdout(text)` で出力した行は末尾が改行になる点に注意してください。
 
 <Callout type="warn">
   `process.stdout.write` にパッチを当てても、Crust の出力はキャプチャできません。`captureExecute()`
@@ -45,16 +45,15 @@ description: actionの結果の検証、ターミナル出力のキャプチャ�
 
 `runInteractive()` は、疑似ターミナル上で argv を `execute()` に渡して実行し、そのターミナルに入力を送るためのハンドルを返します。
 
-- `screen()` には、プロンプト、進行状況、`stderr` の出力が含まれます。action の `stdout` はパイプとして別途キャプチャされるので、ハンドルの `stdout()` メソッドで読み取ってください。
-- `keys()` は名前付きキーと `ctrl+<letter>` を受け取ります。キー名のスペルを間違えるとコンパイルエラーになります。`resize(columns, rows)` はターミナルのサイズを変更し、`cancel()` は Ctrl-C と同じように実行をキャンセルします。
-- `await session.done` は、`captureExecute()` と同様に `{ stdout, stderr, exitCode }` を返します。これが reject されることはなく、失敗した場合はレンダリングされたエラーと終了コードが結果として返ります。
-- `CI` が設定されていてもプロンプトは表示されるため、CI ランナー上でもテストは成功します。
+プロンプト、進行状況、stderr は `screen()` から読み取ります。action の標準出力は別途キャプチャされます。`session.done` を await すると、失敗した場合でも最終的な出力と終了コードを取得できます。詳しくは[インタラクティブ操作](/ja/docs/modules/testing#runinteractiveapp-argv)を参照してください。
 
 ## 環境を分離する [#isolate-the-environment]
 
 <include lang="ts">../../../examples/guide/testing.ts#env</include>
 
-`captureExecute()` と `runInteractive()` の `env` オプションと `cwd` オプションは、実行中だけ `process.env` と作業ディレクトリを一時的に置き換え、終了後に元に戻します。`{}` は空の環境を表し、`{ ...process.env, NAME: "value" }` は変数を1つだけ上書きします。設定ディレクトリや状態ディレクトリを一時フォルダにリダイレクトする方法については、[ストレージパス](/ja/docs/modules/store#storage-paths)を参照してください。型付きの `run()` では、呼び出しを `withEnv(env, fn)` でラップします。
+`captureExecute()` と `runInteractive()` は、`process.env` と作業ディレクトリを `env` と `cwd` で一時的に置き換え、終了後に元に戻します。変数を1つだけ上書きするには `{ ...process.env, NAME: "value" }` を使います。型付きの `run()` では、`withEnv(env, fn)` を使います。
+
+**自分のファイルを保護してください。** 空の `env` を指定してもホームディレクトリは分離されません。書き込みをテストするには、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_STATE_HOME`、`XDG_CACHE_HOME` (Windows では `APPDATA` と `LOCALAPPDATA`) を一時ディレクトリ内の絶対パスに向けてください。Bun では `HOME` を変更するだけでは不十分です。[ストレージパス](/ja/docs/modules/store#storage-paths)を参照してください。
 
 `process.env` と `cwd` はプロセス全体で共有されるため、これらを上書きするテストは順番に実行してください。同時に上書きするとエラーがスローされます。
 

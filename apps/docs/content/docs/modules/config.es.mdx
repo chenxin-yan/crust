@@ -2,7 +2,9 @@
 title: "Configuración"
 ---
 
-`crustjs/config` define una sola vez la configuración de una CLI y la lee de archivos de configuración como flags normales. Un comando recibe un ajuste como flag con el nombre que quiera y, si una ejecución no indica esa flag, su valor se toma de los archivos, así que la acción lee el valor final de `flags`. `get`, `list` y `set` leen y guardan ajustes desde cualquier parte, y un comando `config` opcional permite a los usuarios hacer lo mismo.
+Usa `crustjs/config` para los ajustes que provienen de archivos y que se pueden sobrescribir desde la línea de comandos. La acción obtiene el valor final de `flags`.
+
+Para un flag cuya única alternativa es una variable de entorno, usa [`env`](/es/docs/guide/arguments-and-flags#environment-variables). Para valores que solo vienen del entorno, usa [`defineEnv()`](/es/docs/modules/env). Para archivos que guardan los datos de tu propia aplicación, usa [`@crustjs/store`](/es/docs/modules/store).
 
 ## Instalación [#install]
 
@@ -29,8 +31,8 @@ Un flag de `config.flag()` toma el primer valor disponible de entre los siguient
 
 1. la línea de comandos (`--region`), o su clave en [`--input`](/es/docs/modules/extensions/json-input) o en la entrada tipada de [`run()`](/es/docs/api/crust#runapp-path-input-options);
 2. su variable de entorno (`$ACME_ORG`);
-3. el archivo del proyecto, `acme.config.json` (el más cercano, buscando hacia arriba desde el directorio de trabajo), para una configuración en `project` o `both`;
-4. el archivo del usuario, `config.json`, en el [directorio de configuración](/es/docs/modules/store#storage-paths) de la app (`~/.config/acme` en Linux y macOS, `%APPDATA%\acme` en Windows), para una configuración en `user` o `both`;
+3. el archivo del proyecto, `acme.config.json` (el más cercano, buscando hacia arriba desde el directorio de trabajo), para un ajuste en `project` o `both`;
+4. el archivo del usuario, `config.json`, en el [directorio de configuración](/es/docs/modules/store#storage-paths) de la app (`~/.config/acme` en Linux y macOS, `%APPDATA%\acme` en Windows), para un ajuste en `user` o `both`;
 5. su `default`.
 
 ```sh
@@ -45,7 +47,11 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-Cada ajuste se resuelve de forma independiente: `config.extension` solo rellena los flags que quedan sin definir (o con su valor predeterminado) después de argv, `--input` y `env` mediante el [hook `defaults`](/es/docs/guide/extensions#supply-stored-values). Por eso, el orden de `.extend()` no importa: los archivos se leen después de `--input` y antes de [`prompts()`](/es/docs/modules/extensions/prompts), `required` se comprueba después de los archivos (su [error](#errors) indica la variable y los archivos), y los archivos solo se leen cuando se ejecuta la Command Action de un comando con un flag de configuración sin definir (así que `--help` no lee nada).
+Cada ajuste se resuelve de forma independiente. Los valores de [`--input`](/es/docs/modules/extensions/json-input) y del entorno tienen prioridad sobre los archivos. Un flag que solo tiene un valor predeterminado declarado puede tomar igualmente su valor de un archivo.
+
+- Los archivos aportan [valores predeterminados almacenados](/es/docs/guide/extensions#supply-stored-values) antes de que [`prompts()`](/es/docs/modules/extensions/prompts) pregunte, sin importar el orden de `.extend()`.
+- Si todavía falta un ajuste obligatorio, el [error](#errors) indica su variable y sus archivos.
+- La extensión solo lee archivos para las acciones con flags de configuración sin definir. `--help` no lee ninguno.
 
 ## Configuraciones [#settings]
 
@@ -70,8 +76,7 @@ El grupo al que pertenece un ajuste indica qué archivo puede contenerlo:
 | `user`    | Sí                  | No                    | Lo que un repositorio no debe decidir, como un comando que ejecuta la app        |
 | `project` | No                  | Sí                    | Lo que describe el propio proyecto, como su archivo de entrada o su nombre       |
 
-- Un ajuste pertenece a un solo grupo: si su clave aparece en dos, se produce un error de compilación allí donde se usa la configuración (`FIX_SETTING_IN_TWO_GROUPS`).
-- Cada grupo se define con sus nombres explícitos, de modo que se comprueban todas las claves y valores de `flag()`, `get()` y `set()`. Un registro con nombres arbitrarios, como `Record<string, ConfigSetting>`, produce un error de compilación (`FIX_SETTING_NAMES_UNKNOWN`).
+- Declara cada ajuste en un único grupo. Usa claves literales en lugar de `Record<string, ConfigSetting>` para que TypeScript pueda comprobar los nombres y valores en `flag()`, `get()` y `set()`.
 - Un archivo solo existe si algún grupo lo nombra. Una configuración que solo tiene ajustes `user` nunca busca un archivo del proyecto, y una que solo tiene ajustes `project` nunca lee el archivo del usuario.
 - Si un ajuste aparece en un archivo que no puede contenerlo, se ignora y se muestra una advertencia con la clave y ambos archivos (una sola vez por ejecución).
 
@@ -87,20 +92,20 @@ Warning: /home/me/repo/acme.config.json sets "pager", which only /home/me/.confi
 deploying acme-corp to eu
 ```
 
-Pon en `both` o `project` solo lo que un repositorio pueda elegir sin riesgo. Deja en `user` todo lo que se ejecute como comando (`pager`, `editor`, `browser`) y todo lo que indique adónde se envían los datos o las credenciales. Los secretos no deben ir en la configuración en ningún caso: obtenlos del entorno o de un [inicio de sesión](/es/docs/modules/auth).
-
-`defineConfig()` copia los tres grupos, así que modificar después los objetos que se le pasaron no permite que otro archivo contenga un ajuste.
+Pon en `both` o `project` solo lo que un repositorio pueda elegir sin riesgo. Deja en `user` todo lo que se ejecute como comando (`pager`, `editor`, `browser`) y todo lo que indique adónde se envían los datos o las credenciales. Los secretos no deben ir en los ajustes en ningún caso: obtenlos del entorno o de un [inicio de sesión](/es/docs/modules/auth).
 
 ## Los archivos [#the-files]
 
-- El archivo del usuario es `config.json` en `configDir(name)`. El archivo del proyecto es `<name>.config.json`: se usa el primero que se encuentre en el directorio de trabajo y, después, en cada directorio superior hasta la raíz. Un enlace cuenta como encontrado aunque su destino no exista, por lo que ese enlace no contiene valores, y cualquier intento de guardar en él se rechaza en lugar de guardarse en el archivo de un directorio superior.
-- `files: { user, project }` cambia los nombres sin su extensión: `files: { user: "settings", project: "acme" }` lee `settings.json` y `acme.json`. Cada nombre corresponde a un único nombre de archivo: `defineConfig()` lanza un `CrustError` de tipo `DEFINITION` si un nombre está vacío o contiene `/` o `\`, incluido el nombre de proyecto predeterminado `<name>.config`.
-- Un archivo que no existe no contiene valores, y la lectura no crea nada. Solo los valores que se convierten en ningún valor (una lista vacía `[]`, `""` para un `boolean` o un texto formado solo por delimitadores para un ajuste `multiple` delimitado) pasan al siguiente archivo o al valor predeterminado; `""` se conserva en un `string` simple y se rechaza en `number`/`integer`. Las claves que no son ajustes, como `"$schema"`, se ignoran.
-- Los archivos se leen y se guardan mediante [`@crustjs/store`](/es/docs/modules/store) (que se carga la primera vez que se necesita un archivo), que exige un archivo normal de hasta 16 MiB. Al guardar, el archivo se reemplaza de forma atómica con un archivo de bloqueo (`<file>.lock`); las lecturas no usan ningún bloqueo y siempre ven el archivo completo.
+- **Ubicación de los archivos:** El archivo de usuario es `config.json` en `configDir(name)`. El archivo de proyecto es `<name>.config.json`, el primero que se encuentre al subir desde el directorio de trabajo hasta la raíz.
+- **Enlaces simbólicos rotos:** Un enlace simbólico se considera encontrado aunque su destino no exista, por lo que no contiene valores y no se permite guardar en él, en lugar de escribir en el archivo de un directorio superior.
+- **Nombres personalizados:** `files: { user, project }` cambia los nombres sin su extensión (`files: { user: "settings", project: "acme" }` lee `settings.json` y `acme.json`). Cada uno debe ser un único nombre de archivo: `defineConfig()` lanza un `CrustError` de tipo `DEFINITION` si el nombre está vacío o contiene `/` o `\`, incluido el valor predeterminado `<name>.config`.
+- **Archivos inexistentes y claves desconocidas:** Un archivo inexistente no contiene valores, y la lectura no crea nada. Las claves que no son ajustes (como `"$schema"`) se ignoran.
+- **Valores vacíos:** Solo los valores que se convierten en ningún valor (una lista vacía `[]`, `""` para un `boolean` o texto formado solo por delimitadores para un ajuste `multiple` delimitado) pasan al siguiente archivo o al valor predeterminado. `""` se conserva para un `string` simple y se rechaza para `number`/`integer`.
+- **Almacenamiento y bloqueos:** Los archivos se leen y guardan mediante [`@crustjs/store`](/es/docs/modules/store), que exige un archivo normal de hasta 16 MiB. Al guardar, el archivo se reemplaza de forma atómica con un archivo de bloqueo (`<file>.lock`); las lecturas no usan bloqueo y siempre ven un archivo completo.
 
 ### Formatos [#formats]
 
-JSON es el formato predeterminado. `format` lee y escribe otro formato con el paquete de análisis que elijas, igual que el [`format`](/es/docs/modules/store#formats) de un almacén; Crust no incluye ningún analizador propio. Su `extension` se añade al final del nombre de ambos archivos:
+JSON es el formato predeterminado. `format` lee y escribe otro formato con el paquete de parser que elijas, igual que el [`format`](/es/docs/modules/store#formats) de un almacén; Crust no incluye ningún parser propio. Su `extension` se añade al final del nombre de ambos archivos:
 
 ```ts
 import { defineConfig } from "crustjs/config";
@@ -114,8 +119,9 @@ export const config = defineConfig({
 ```
 
 - `parse` debe devolver un objeto de ajustes.
-- Un valor de texto de un archivo se convierte igual que ese mismo texto en la variable de entorno del ajuste: `"3"` en un ajuste numérico pasa a ser `3`, `"a,b"` se divide según un `delimiter` y un ajuste con `parse` lo analiza. Un número o un booleano se convierte como su texto, y una lista de un ajuste `multiple`, elemento a elemento. Así, un archivo INI, que solo contiene texto, funciona igual que uno JSON.
-- Al guardar, el archivo se reescribe mediante `stringify`, por lo que se pierden sus comentarios y su formato.
+- **Valores de texto:** Se convierten igual que la variable de entorno del ajuste: `"3"` en un ajuste numérico pasa a ser `3`, `"a,b"` se divide según un `delimiter` y un ajuste con `parse` ejecuta su parser.
+- **Números, booleanos y listas:** Los números y los booleanos se convierten como su texto, y una lista de un ajuste `multiple` se convierte elemento a elemento, así que los formatos que solo contienen texto, como INI, funcionan igual que JSON.
+- **Reescritura:** Al guardar, el archivo se reescribe mediante `stringify`, por lo que se pierden sus comentarios y su formato personalizado.
 
 ### Errores [#errors]
 
@@ -131,18 +137,23 @@ Error: Missing required flag "--org". You can also:
   - set "org" in /home/me/.config/acme/config.json
 ```
 
-- Si un archivo no se puede leer, se produce el error `Cannot read config file: <path>` (código de salida 2); si no se puede analizar o no es un objeto, se produce el error `Malformed config file: <path>`.
-- Si la conversión de un valor falla, el error indica el ajuste y el archivo (código de salida 2). Las conversiones integradas nunca muestran el valor; los errores de `parse` personalizados se muestran igual que en la línea de comandos.
-- Si falta un ajuste `required`, se produce un error con código de salida 2 que enumera sus variables de entorno y los archivos de configuración aplicables en `execute()`, `--json`, `run()` y MCP (los comandos sin acción solo enumeran las variables).
-- Los archivos solo se leen para los flags de configuración sin definir que acepta un comando, y un archivo dañado solo hace fallar la lectura de los ajustes que pueda contener (por ejemplo, un archivo de proyecto mal formado no bloquea un ajuste `user`).
+| Fallo                                         | Comportamiento (código de salida 2)                                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Archivo ilegible                              | Falla con `Cannot read config file: <path>`.                                                                                                                                          |
+| Sintaxis no válida o raíz que no es un objeto | Falla con `Malformed config file: <path>`.                                                                                                                                            |
+| Falla la conversión de un valor               | Indica el ajuste y el archivo. Las conversiones integradas nunca muestran el valor; los errores de `parse` personalizados se muestran igual que en la línea de comandos.              |
+| Falta un ajuste `required`                    | Enumera las variables de entorno y los archivos de configuración aplicables en `execute()`, `--json`, `run()` y MCP (los comandos sin acción solo enumeran las variables de entorno). |
 
-## Leer y guardar configuraciones [#read-and-save-settings]
+Los archivos solo se leen para los flags de configuración sin definir que acepta un comando. Un archivo dañado solo hace fallar la lectura de los ajustes que pueda contener, por lo que un archivo de proyecto mal formado no bloquea un ajuste `user`.
+
+## Leer y guardar ajustes [#read-and-save-settings]
 
 <include lang="ts">../../../examples/modules/config.ts#get-set</include>
 
-- `await config.get(key)` resuelve una configuración a partir de `env`, el archivo del proyecto, el archivo del usuario o `default`, y lanza un `CrustError` de tipo `VALIDATION` si la clave es desconocida o si una configuración `required` no tiene valor (indicando las mismas fuentes).
-- `await config.list()` devuelve `{ key, value, source }` para cada configuración, donde `source` es `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }` o `{ kind: "unset" }`.
-- `await config.set(values)` guarda en el archivo del usuario y `config.set(values, { project: true })` guarda en el archivo de proyecto más cercano (o crea uno en el directorio de trabajo); ambos devuelven `Promise<void>`. Los valores deben coincidir con los tipos del archivo (la cadena sin procesar en el caso de una configuración `parse`), y `undefined` elimina una configuración. Las claves y los valores se comprueban en tiempo de compilación según el archivo de destino, y los valores no válidos o las claves desconocidas lanzan un `CrustError` de tipo `VALIDATION` antes de escribir.
+- `await config.get(key)` resuelve un ajuste a partir de `env`, el archivo del proyecto, el archivo del usuario o `default`, y lanza un `CrustError` de tipo `VALIDATION` si la clave es desconocida o si un ajuste `required` no tiene valor (indicando las mismas fuentes).
+- `await config.list()` devuelve `{ key, value, source }` para cada ajuste, donde `source` es `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }` o `{ kind: "unset" }`.
+- `await config.set(values)` guarda en el archivo del usuario. `await config.set(values, { project: true })` guarda en el archivo de proyecto más cercano o crea uno en el directorio de trabajo. Para un ajuste `parse`, pasa la cadena sin procesar; para eliminar un ajuste, pasa `undefined`.
+- TypeScript comprueba las claves y los valores según el archivo de destino. En tiempo de ejecución, `set()` rechaza una clave desconocida con `VALIDATION` y un valor no válido con `PARSE` antes de escribir.
 - Al guardar se conservan las claves no relacionadas y el modo del archivo, se crean los directorios superiores, se serializan las llamadas simultáneas sobre la misma configuración y se usa el bloqueo del almacén (consulta [Concurrencia](/es/docs/modules/store#concurrency)). Si el archivo de usuario es un enlace simbólico, lo sigue siendo siempre que su destino tenga la misma extensión; no se permite guardar en un archivo de proyecto que sea un enlace simbólico.
 - `get()` y `list()` muestran las advertencias de archivo en stderr, salvo que la invocación actual ya las haya mostrado.
 
@@ -188,7 +199,12 @@ Para admitir un flag `-C <dir>` que cambie la ubicación donde se buscan los arc
 
 ## JSON Schema [#json-schema]
 
-`config.jsonSchema()` devuelve el JSON Schema (draft 2020-12) del archivo de configuración JSON del usuario, y `config.jsonSchema({ project: true })`, el del archivo del proyecto: una propiedad por cada ajuste que pueda contener el archivo, tal como lo escribe el usuario (un ajuste `choices` es un `enum`; uno `multiple`, un array; uno `parse`, una cadena; `min` y `max` pasan a ser `minimum` y `maximum`), además de `"$schema"`, y ninguna otra propiedad. Haz que el `"$schema"` de un archivo apunte a él para tener autocompletado y validación en los editores. Para generarlo al ejecutar `crust build`, añade una pequeña [extensión de compilación](/es/docs/guide/extensions):
+- `config.jsonSchema()` devuelve el JSON Schema (draft 2020-12) del archivo de configuración JSON del usuario.
+- `config.jsonSchema({ project: true })` devuelve el schema del archivo del proyecto.
+
+Cada schema incluye `"$schema"` y una propiedad por cada ajuste que pueda contener el archivo, y no admite otras propiedades: `choices` pasa a ser `enum`, `multiple` pasa a ser un array, `parse` pasa a ser una cadena y `min`/`max` pasan a ser `minimum`/`maximum`.
+
+Haz que el `"$schema"` de un archivo de configuración apunte al schema para tener autocompletado y validaciones en el editor. Para generarlo durante `crust build`, añade una [extensión de compilación](/es/docs/guide/extensions):
 
 <include lang="ts">../../../examples/modules/config.ts#schema</include>
 

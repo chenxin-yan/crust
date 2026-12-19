@@ -14,9 +14,11 @@ $ my-cli --version
 my-cli v1.2.3
 ```
 
-`version()` gestiona la flag `--version`, exclusiva del comando raíz, y su forma corta `-v`. Imprime en stdout en lugar de ejecutar la Command Action. Los subcomandos la rechazan en cualquier posición en que se escriba, ya que el comando que se ejecuta lee todas las flags: tanto `my-cli deploy --version` como `my-cli --version deploy` se tratan como una flag desconocida. Un subcomando puede darle a `-v` un significado propio, como `--verbose`, siempre que no reciba ningún valor: en ese caso, `my-cli -v deploy` se la pasa a `deploy`.
+`version(value?, options?)` añade `--version` y `-v` al comando raíz e imprime la versión en la salida estándar en lugar de ejecutar la acción.
 
-## API [#api]
+## Opciones [#options]
+
+Pasa un `value` opcional como primer argumento para indicar la versión directamente, u omítelo para usar los metadatos `version` del comando raíz:
 
 ```ts
 version();
@@ -24,25 +26,29 @@ version("1.2.3");
 version(() => process.env.APP_VERSION ?? "dev");
 ```
 
-- Sin un valor explícito, `version()` requiere los metadatos `version` en la raíz; omitirlos produce un error de tipo. Un valor de tipo `string | undefined` también requiere esos metadatos, como se describe en [`RootMetaKey`](/es/docs/api/types#rootmetakey).
-- Si el valor es una función, se invoca cuando se procesa el flag.
-- Un valor explícito solo afecta al flag de versión. No establece metadatos en la raíz para el autocompletado, las skills ni otras Extensions.
-
-```ts
-version("1.2.3", { format: "plain" });
-// $ my-cli --version
-// 1.2.3
-```
-
-`--version` en sí no cambia; `short` solo modifica la forma abreviada:
-
-```ts
-version("1.2.3", { short: "V" });
-// $ my-cli -V
-// my-cli v1.2.3
-```
+- Sin un `value` explícito (o con un valor de tipo `string | undefined`), los metadatos `version` de la raíz son obligatorios; omitirlos produce un error de tipos (consulta [`RootMetaKey`](/es/docs/api/types#rootmetakey)).
+- Si `value` es una función, solo se ejecuta cuando se procesa el flag de versión.
+- Un `value` explícito solo se aplica al flag de versión; no establece los metadatos de la raíz para el autocompletado, las skills ni otras extensiones.
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/version.ts"
   name="VersionOptions"
 />
+
+```ts
+version("1.2.3", { format: "plain" });
+// $ my-cli --version
+// 1.2.3
+
+version("1.2.3", { short: "V" });
+// $ my-cli -V
+// my-cli v1.2.3
+```
+
+`--version` en sí no cambia; `short` solo modifica el alias corto (`"v"`, `"V"` o `false`).
+
+## Comportamiento [#behavior]
+
+- **Solo en la raíz:** tanto `my-cli deploy --version` como `my-cli --version deploy` fallan porque `deploy` no acepta `--version`.
+- **Reutilización de `-v` en subcomandos:** un subcomando puede reutilizar `-v` para un flag que no recibe ningún valor, como `--verbose`. Configura `short: false` (o `short: "V"`) si el propio comando raíz necesita `-v`.
+- **Handler inmediato:** al igual que `--help`, `--version` es un handler inmediato y muestra la versión aunque otro flag tenga un valor no válido en argv o env. Si se usan `--help` y `--version` a la vez, prevalece el que aparezca primero.

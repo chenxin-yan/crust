@@ -20,29 +20,20 @@ Cuando el registro informa de la versión `2.0.0`, la action escribe `Done` en s
 ╰──────────────────────────────────────╯
 ```
 
-El hook solo realiza la comprobación cuando una invocación se ha completado, y espera a que termine antes de que la invocación finalice. Los fallos de red, del registro, de la caché o de la respuesta no alteran un resultado satisfactorio. El aviso sobre una misma versión más reciente se muestra una sola vez mientras la caché la recuerde.
+Tras completarse un comando, `updateNotifier()` comprueba si hay una versión SemVer más reciente e imprime un aviso enmarcado en stderr, así que la salida de stdout redirigida por una tubería se mantiene limpia.
 
-## Cuándo se omiten las comprobaciones [#when-checks-are-skipped]
-
-El hook omite la comprobación por completo (sin lectura de caché, sin solicitud de red y sin aviso) cuando:
-
-- `CI` tiene cualquier valor distinto de una cadena vacía, `0` o `false`, sin distinguir entre mayúsculas y minúsculas
-- `NO_UPDATE_NOTIFIER` tiene cualquier valor no vacío, para que los usuarios puedan desactivar la comprobación
-- el `stderr` de la invocación no es una terminal; por ejemplo, cuando stderr se redirige a un archivo o a una tubería, al ejecutarse con `run()` o con `captureExecute()` sin `isTTY: true`
-
-## API [#api]
+## Opciones [#options]
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/update-notifier.ts"
   name="UpdateNotifierOptions"
 />
 
-- Si no se proporciona un `currentVersion` de tipo string, `.extend()` produce un error de tipos, a menos que la raíz declare `version`.
-- El aviso aparece cuando la última versión es más reciente según la precedencia de SemVer.
+Si no se proporciona un `currentVersion` de tipo cadena, `.extend()` produce un error de tipos, a menos que el comando raíz declare `version`.
 
-## Última versión [#latest-version]
+### Última versión [#latest-version]
 
-De forma predeterminada, el hook lee la dist-tag `latest` del registro de npm en `registryUrl`. `latestVersion` sustituye esa consulta, ya sea para usar un registro personalizado o una fuente ajena a npm, como las releases de GitHub:
+De forma predeterminada, el hook lee la dist-tag `latest` del registro de npm en `registryUrl`. Si quieres consultar un registro personalizado o una fuente ajena a npm, como las releases de GitHub, proporciona `latestVersion` en su lugar:
 
 ```ts
 updateNotifier({
@@ -56,16 +47,9 @@ updateNotifier({
 });
 ```
 
-Si una comprobación falla (porque devuelve `undefined`/vacío, se agota el tiempo de espera o lanza un error), no se muestra ningún aviso y se espera al intervalo de caché antes de volver a comprobar. `registryUrl` y `latestVersion` son mutuamente excluyentes (pasar ambos produce un error de tipos).
+Si una comprobación falla (porque devuelve `undefined` o una cadena vacía, se agota el tiempo de espera o lanza un error), no se muestra ningún aviso y se espera al intervalo de caché antes de volver a comprobar. `registryUrl` y `latestVersion` son mutuamente excluyentes (pasar ambos produce un error de tipos).
 
-## Comando update [#update-command]
-
-```ts
-updateNotifier({
-  packageName: "my-cli",
-  updateCommand: { scope: "global" },
-});
-```
+### Comando update [#update-command]
 
 `{ scope: "global" | "local" }` genera el comando de instalación estándar para el gestor de paquetes detectado (npm, pnpm, Yarn o Bun; con Yarn, la instalación global usa `npm install -g <package>@latest`). También puedes pasar una cadena fija o una función de resolución:
 
@@ -76,7 +60,7 @@ updateNotifier({
 });
 ```
 
-## Caché [#cache]
+### Caché [#cache]
 
 ```ts
 updateNotifier({
@@ -97,3 +81,16 @@ El adaptador predeterminado guarda el estado en `update-notifier.json` dentro de
 </include>
 
 Un adaptador personalizado lee `UpdateNotifierState | null | undefined` y escribe `UpdateNotifierState`. Si `read()` falla, la caché se considera vacía, y los errores de `write()` se ignoran.
+
+## Comportamiento [#behavior]
+
+- **Tiempo y límite de espera:** el comando espera a la comprobación después de una invocación completada. Si la caché está desactualizada, la consulta de la versión puede tardar hasta `timeoutMs` (valor predeterminado: 5 segundos); este límite no incluye las operaciones de caché. Si la comprobación falla, el comando no falla por ello.
+- **Deduplicación:** el aviso solo aparece cuando la última versión es más reciente según la precedencia de SemVer, y cada versión se anuncia una sola vez mientras permanezca en caché.
+
+### Cuándo se omiten las comprobaciones [#when-checks-are-skipped]
+
+Crust omite la lectura de caché, la solicitud de red y el aviso si:
+
+- `CI` tiene cualquier valor distinto de una cadena vacía, `0` o `false` (sin distinguir entre mayúsculas y minúsculas);
+- `NO_UPDATE_NOTIFIER` tiene cualquier valor no vacío;
+- `stderr` no es una terminal (por ejemplo, cuando se redirige a un archivo o a una tubería, al ejecutarse con `run()` o con `captureExecute()` sin `isTTY: true`).

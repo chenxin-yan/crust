@@ -17,35 +17,29 @@ description: 打造一个编程智能体和脚本无需猜测就能驱动的 CLI
 
 ## 智能体如何使用你的 CLI [#how-agents-use-your-cli]
 
-智能体要么在 shell 中运行命令 (argv、`--input`、`--json`、退出码) ，要么将命令作为 [MCP](#mcp) 工具调用。在 shell 中，智能体通过 `--help`、`--llms` 和 `schema <path>` 发现命令，也可以提前从已安装的 [skill](#skills) 中获知命令。
-
-| 路径          | 适用场景                                                       |
-| ------------- | -------------------------------------------------------------- |
-| Shell         | 任何编程智能体，因为每个智能体都有 shell；也是其他路径的基础   |
-| Shell + skill | 能加载 skills 的智能体；有了 skill，就无需再调用命令来发现命令 |
-| MCP           | 直接调用工具、而不运行 shell 的客户端                          |
-
-Skills 和 MCP 各只需添加一个 `.extend()`。所有路径读取的都是同一份命令快照，因此命令只需声明一次，即可在所有路径中使用。
+智能体可以在 shell 中运行命令，也可以调用 [MCP 工具](#mcp)。基于 shell 的智能体既可以按需[发现命令](#discovery)，也可以预先加载 [skill](#skills)。这三种方式共用同一套命令定义。
 
 ## 结构化输入 [#structured-input]
 
-[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 会添加 `--input` 选项：所有参数和 flag 都以一个 JSON 对象传入，可以直接内联，也可以来自文件 (`@path`) 或 stdin (`-`) 。无需给 argv 词元加引号，也不用操心它们的顺序：
+[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 会添加 `--input` 选项。命令的参数和 标志 可以合成一个 JSON 对象传入，可以直接内联，也可以来自文件 (`@path`) 或 stdin (`-`) 。节选：
 
 ```sh
 $ my-cli deploy --input '{"target":"staging","release":"v2"}'
-Deploying v2 to staging
+Deploying v2 to staging             # stderr
+# …
 ```
 
-- 该对象的转换与校验方式与 argv 完全相同。
-- argv 上给出的参数和 flag 优先于该对象中的键。
-- 它只保存命令自身的值：`--json`、`--help` 等扩展 flag 仍保留在 argv 上。
-- 它的结构与 `schema` 的描述一致，也正是 [MCP](#mcp) 服务器所接受的结构。
+- 使用 `schema` 所示的类型，与 [MCP](#mcp) 一致。例如，要确认部署，应传入 `{"yes":true}`，而不是 `{"yes":"true"}`。
+- 命令行上给出的参数和 标志 优先于 `--input` 中的同名键。
+- `--json`、`--help` 等扩展 标志 需在命令行上传入。
 
-本身带有结构的值 (例如请求体) 应定义为[带 schema 的 `json` flag](/zh-Hans/docs/guide/arguments-and-flags#validation)：在 argv 上写作 `--body '{"name":"ada"}'`，在 `--input` 和 MCP 工具调用中是一个对象，并在 `schema` 中加以描述。
+本身带有结构的值 (例如请求体) 应定义为[带 schema 的 `json` 标志](/zh-Hans/docs/guide/arguments-and-flags#validation)：在 argv 上写作 `--body '{"name":"ada"}'`，在 `--input` 和 MCP 工具调用中是一个对象，并在 `schema` 中加以描述。
 
 ## JSON 输出 [#json-output]
 
-从 `.action()` 返回数据，并用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出给人看的内容。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将 action 的返回值以单行 JSON 形式输出到 stdout；已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior)。实时进度 (例如 `deploy` 的 `Deploying` 行) 应通过 `stderr()` 或加载动画输出，并允许调用方用 [`--quiet` flag](/zh-Hans/docs/guide/error-handling#quiet-output)跳过：
+从 `.action()` 返回数据，并用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出给人看的内容。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将返回值以单行 JSON 形式输出到 stdout (已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior))。
+
+实时进度 (例如 `deploy` 的 `Deploying` 行) 应通过 `stderr()` 或加载动画输出，并允许调用方用 [`--quiet` 标志](/zh-Hans/docs/guide/error-handling#quiet-output)跳过：
 
 ```sh
 $ my-cli deploy staging --json
@@ -56,7 +50,7 @@ Next steps:                                              # stderr, see below
     my-cli status staging
 ```
 
-- 失败时会向 stderr 输出一行 JSON：[`CrustError`](/zh-Hans/docs/api/errors) 输出其 `toJSON()` 的结果，其他错误则输出 `{ "message" }`；若错误的 `code` 是类似标识符的字符串，也会一并附上。请为你的错误设置 `code` (例如 `NOT_FOUND`) ，这样智能体就能据此进行分支判断，而不必依赖错误消息。
+- 失败时会向 stderr 输出[一条 JSON 错误](/zh-Hans/docs/modules/extensions/json#behavior)。请为你的错误设置稳定的 `code` (例如 `NOT_FOUND`) ，这样智能体就能据此进行分支判断，而不必解析错误消息。
 - 遇到未知命令时，会输出 `COMMAND_NOT_FOUND` JSON，并列出该层级下可用的命令。
 - 命令被取消时不会输出 JSON 失败信息。参见 [`json()` 的限制](/zh-Hans/docs/modules/extensions/json#limitations)。
 - 退出码保持不变，因此智能体仍会优先检查退出码。错误消息应能指导用户采取行动；参见[错误处理](/zh-Hans/docs/guide/error-handling)。
@@ -127,24 +121,25 @@ Would deploy latest to prod
 
 ## 确认 [#confirmation]
 
-在执行难以撤销的更改前先征求确认，又不会让智能体卡住。使用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 时，命令先调用 `.use(confirmation)`，再 await `ctx.confirm` 拿到确认函数，然后在更改前传入一条消息并 await 其结果，就像 `deploy` 对 `prod` 的处理那样。
+对于难以撤销的更改，请使用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation)。`deploy` 示例会在完成试运行检查之后、部署到生产环境之前征求确认。
 
-| 调用方                                       | 结果                                   |
-| -------------------------------------------- | -------------------------------------- |
-| `--yes`，或在 `--input` 中设置 `"yes": true` | 直接视为已确认                         |
-| 在终端前操作的用户                           | 弹出是/否提示；选择“否”则失败          |
-| 无 TTY，或设置了 `CI`                        | 失败并抛出 `ConfirmationRequiredError` |
+| 调用方                                       | 结果                                          |
+| -------------------------------------------- | --------------------------------------------- |
+| `--yes`，或在 `--input` 中设置 `"yes": true` | 直接视为已确认                                |
+| 在终端前操作的用户                           | 弹出是/否交互式提示；选择&quot;否&quot;则失败 |
+| 无 TTY，或在 CI 中运行                       | 失败并抛出 `ConfirmationRequiredError`        |
 
-在可复用命令中，只有调用了 `.use(confirmation)` 的命令才接受 `--yes`。关于 `--yes` 的作用范围和 `CI` 检测，请参阅 [`confirmation()` 行为](/zh-Hans/docs/modules/extensions/confirmation#behavior)。
+根命令及其内联子命令接受 `--yes`。像 `deploy` 这样的可复用命令需通过 `.use(confirmation)` 显式启用。请参阅 [confirmation 行为](/zh-Hans/docs/modules/extensions/confirmation#behavior)。摘录：
 
 ```sh
 $ my-cli deploy prod < /dev/null
 Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
 $ my-cli deploy prod --yes
-Deploying latest to prod
+Deploying latest to prod           # stderr
+# …
 ```
 
-## 后续步骤 [#next-steps]
+## 建议下一条命令 [#next-steps]
 
 告诉智能体下一步该运行什么。借助 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps)：
 
@@ -191,15 +186,25 @@ Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没
 
 ## Skills [#skills]
 
-[`crustjs/skills`](/zh-Hans/docs/modules/skills) 会在构建时根据你的命令生成智能体 skill (skill) ，并附带输出 schema，同时添加一个 `skills` 命令，用于将 skill 安装到各智能体的 skill 目录中。它的 flag 可以预先回答所有交互提示，因此智能体或安装脚本都能直接完成安装：`my-cli skills install --agent claude-code --skill my-cli --scope project`。如果这些链接由包管理器管理，可以改用 [`skillFiles()`](/zh-Hans/docs/modules/skills#ship-skill-files-only)，它只构建 skill，不添加命令。
+[`crustjs/skills`](/zh-Hans/docs/modules/skills) 会在构建时根据你的命令生成智能体 skill (skill) ，包括输出 schema，同时添加一个 `skills` 命令，用于将 skill 安装到各智能体的 skill 目录中。
+
+所有交互式提示都可以通过 flag 预先回答，因此智能体或安装脚本无需人工干预即可完成安装：
+
+```sh
+$ my-cli skills install --agent claude-code --skill my-cli --scope project
+```
+
+如果这些链接由包管理器管理，可以改用 [`skillFiles()`](/zh-Hans/docs/modules/skills#ship-skill-files-only) 构建 skill，无需添加命令。
 
 ## `api` 命令 [#the-api-command]
 
-对于基于 HTTP API 的 CLI，[`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 会根据你的 OpenAPI 文档生成带输入和输出 schema 的类型化命令，并添加一个 `gh api` 风格的 `api` 命令，用于离线查看规范和发送原始请求；它还支持通过 `api preview <command>` 预览变更操作，而不会实际发送请求。注册 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`api` 会向 stdout 输出结构化 JSON，并在错误详情中附带 HTTP `status`。详见 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi)。
+[`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 可根据 OpenAPI 文档生成带类型的命令。`api` 可用于离线查看规范或发送原始请求。如需在不实际发送的情况下查看请求内容，请使用 [`api preview`](/zh-Hans/docs/modules/openapi#preview-a-request)。
+
+配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`api` 会返回结构化 JSON，并在错误详情中附带 HTTP `status`。
 
 ## 身份验证 [#authentication]
 
-智能体和 CI 任务无法通过浏览器完成登录。使用 [`@crustjs/auth`](/zh-Hans/docs/modules/auth) 时，可在 `createAuth()` 中配置令牌环境变量 (例如 `env: "ACME_TOKEN"`) 以及可选的配置文件变量，让非交互式调用方无需提示即可完成身份验证；同时公开 `auth.status()`，方便智能体查看当前生效的凭据。请参阅[添加身份验证](/zh-Hans/docs/guide/login)。
+对于非交互式运行，请在 [`createAuth()`](/zh-Hans/docs/modules/auth) 中设置 `env: "ACME_TOKEN"`。如需让调用方选择已保存的账号，请设置 `profiles: { env: "ACME_PROFILE" }`。同时公开 `auth.status()`，方便智能体查看当前生效的凭据。请参阅[添加身份验证](/zh-Hans/docs/guide/login)。
 
 ## 检查清单 [#checklist]
 

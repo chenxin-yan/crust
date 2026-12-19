@@ -3,11 +3,13 @@ title: 终端 I/O
 description: 写入文本和字节、读取 stdin，以及判断某个流是否为终端。
 ---
 
-Command Action 会接收本次调用的 `stdin`、`stdout` 和 `stderr`。上下文设置和扩展钩子也会收到同样的流。这些流对应的是本次调用，而不是进程：在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 中以及在[测试](#test-it)中，它们并不是进程的流，其行为由测试的设置决定。
+action、Context 设置和扩展钩子会接收本次调用的 `stdin`、`stdout` 和 `stderr`。在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 中以及在[测试](#test-it)中，这些是调用方提供的流，而不是进程的流。
 
 数据写入 stdout，诊断信息写入 stderr，这样管道就只会收到数据。管道本身并不会请求 JSON：请配合 [JSON 扩展](/zh-Hans/docs/modules/extensions/json)使用 `app --json | jq`。
 
-在 `.action()` 中使用 `stdout()` 直接写入输出；如果没有渲染器接管，则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 呈现返回的数据。
+使用 `stdout()` 直接写入输出。如果人和脚本都要用到结果，请返回数据，并在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中进行格式化。`--json` 会跳过输出器。
+
+诊断信息请发送到 `stderr()` 或 [logger](/zh-Hans/docs/modules/log)。耗时较长的任务请使用[进度指示器](/zh-Hans/docs/modules/progress)。
 
 ## 写入输出 [#write-output]
 
@@ -23,7 +25,21 @@ Command Action 会接收本次调用的 `stdin`、`stdout` 和 `stderr`。上下
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#terminal</include>
 
+在终端中，`status` 会打印表格；输出到管道时，则省略请求头，并用制表符分隔各字段：
+
+```sh
+$ status
+name    state
+api     running
+worker  stopped
+$ status | cut -f1
+api
+worker
+```
+
 `stderr` 和 `stdin` 也有 `isTTY`。在 `run()` 中，任何流都不是终端。
+
+直接使用的样式检查的是进程的 stdout。若要与实际写入的流保持一致，诊断信息请使用 [`createStyle({ output: stderr })`](/zh-Hans/docs/modules/style#color-control)，结果输出请使用 `createStyle({ output: stdout })`。
 
 ## 读取 stdin [#read-stdin]
 
@@ -46,11 +62,11 @@ Crust 没有内置分页器。在终端中，可将文本通过管道传给 `$PA
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 
-`LESS=FRX` 会让 `less` 在文本一屏就能显示完时立即退出，同时保留颜色，并在退出后将文本保留在屏幕上。传入本次调用的 `signal`，即可在运行被取消时停止分页器。
+如果用户尚未设置 `LESS`，示例会将其设为 `LESS=FRX`。这会让 `less` 在文本一屏就能显示完时立即退出，同时保留颜色，并在退出后将文本保留在屏幕上。传入本次调用的 `signal`，即可在运行被取消时停止分页器。
 
 ## 测试 [#test-it]
 
-[`captureExecute()`](/zh-Hans/docs/modules/testing#captureexecuteapp-argv) 会将测试中设置的值提供给 action 的流：`stdin` 文本，以及 `isTTY` 和 `columns`，用于模拟在该宽度的终端中运行。
+向 [`captureExecute()`](/zh-Hans/docs/modules/testing#captureexecuteapp-argv) 传入 `stdin`，即可模拟通过管道传入的输入。使用 `isTTY` 和 `columns` 可模拟终端环境：
 
 ```ts
 import { captureExecute } from "crustjs/testing";
@@ -61,4 +77,4 @@ await captureExecute(app, [], { isTTY: true, columns: 40 });
 
 带类型的 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也接受同样的 `stdin` 选项：`run(app, ["sort"], {}, { stdin: "b\na\n" })`。
 
-如需传入自定义的流，请向 `execute(app, { io })` 提供一个 `stdin` 异步可迭代对象，以及带有 `write(chunk)` 方法的 `stdout` 和 `stderr` 对象，`isTTY` 和 `columns` 则为可选项。详见 [`ExecuteOptions`](/zh-Hans/docs/api/types#executeoptions)。
+如需注入自定义的流，请使用 [`execute(app, { io })`](/zh-Hans/docs/api/types#executeoptions)。

@@ -1,12 +1,8 @@
 ---
-title: "技能"
+title: "skills"
 ---
 
-`crustjs/skills` 会根据 Command Snapshot 生成代理技能。构建产物随 CLI 一同发布，用户安装 CLI 时再链接到各代理的目录中。
-
-安装好的技能可以让代理省去用于发现命令的调用，但代理仍会在自己的 shell 中运行你的 CLI。[代理如何使用你的 CLI](/zh-Hans/docs/guide/agents#how-agents-use-your-cli) 介绍了技能与按需发现、MCP 各自的定位。
-
-如果想让编程代理帮你编写 Crust 应用，请参阅 [AI 代理设置](/zh-Hans/docs/agent-setup)。
+使用 `crustjs/skills` 教智能体如何**运行你的 CLI**。如果想让智能体帮你**编写你的 CLI**，请参阅 [AI 智能体设置](/zh-Hans/docs/agent-setup)。
 
 ## 安装 [#install]
 
@@ -14,42 +10,23 @@ title: "技能"
 npm install crustjs
 ```
 
-## 打包技能工作流 [#packaged-skills-workflow]
+## 快速示例 [#quick-example]
 
-<include lang="ts">../../../examples/modules/skills.ts#write</include>
+<include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
+  ../../../examples/modules/skills.ts#extension
+</include>
 
-`writeSkills()` 会根据 `app` 生成一个技能目录 (包含一个 `SKILL.md`，以及 `commands/` 下每个命令各一个文件) ，并复制所有自行编写的 `extras`。当可运行的命令不止一个时，所有命令都以相同定义继承的标志 (例如 `--help` 或 `--json`) 只会在 `SKILL.md` 的“Global Flags”章节记录一次，各命令的文件会链接到该处。
+在入口文件中将 `app` 传给 [`execute()`](/zh-Hans/docs/api/crust#executeapp-options)，然后运行 [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build)。该命令会将自动生成的和手动编写的 skills 打包到 `skills/` 目录下。根命令的帮助信息会列出它们的位置；如果尚未构建，则会显示一条提示。
 
-- `outDir` 必须是一个名为 `skills` 的专用目录：每次调用时它都会被整体替换。返回的路径均相对于该目录。如果替换 `outDir` 会删除工作目录或某个 `extras` 目录，或删除这两类路径所经由的符号链接，又或者 `outDir` 位于某个 `extras` 目录内，则该 `outDir` 会被拒绝。检查时会跟随这些路径中任意位置的符号链接。
-- 相对路径形式的 `outDir` 和 `extras` 会基于工作目录进行解析。
-- 如果自行编写的技能与生成的技能同名，则会替换生成的技能。
-- 自行编写的 `SKILL.md` 必须以单行的普通 YAML 值或带引号的 YAML 值提供 `name` 和 `description`；块标量 (`|`、`>-`) 会被拒绝。
-- 如果可运行命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 能转换为 JSON Schema，该命令就会获得一个 `Output` 章节，其中以单行形式列出该 JSON Schema，且不含 `$schema` 键。
-
-### 生成的文件名 [#generated-file-names]
-
-命令文件名会去除首尾空白并转换为小写：每个命令渲染为 `<name>.md`，每个嵌套组对应一个 `<name>` 目录。如果某个名称无法在各文件系统间通用，或在转换为小写并经 Unicode 规范化后发生冲突，生成过程会在替换输出之前失败。
-
-<auto-type-table
-  path="../../../../../packages/crustjs/src/skills/build.ts"
-  name="WriteSkillsOptions"
-/>
-
-如果已有准备好的 Command Snapshot，请使用 `writeSkillsFromSnapshot()`。只有在至少提供了一个自定义附加项时，才能省略 `app`。
+| 目标                          | 使用                                             |
+| ----------------------------- | ------------------------------------------------ |
+| 让用户安装 skills             | [`skills()`](#enable-discovery-and-installation) |
+| 交由其他工具管理链接          | [`skillFiles()`](#ship-skill-files-only)         |
+| 不借助 `crust build` 生成文件 | [`writeSkills()`](#packaged-skills-workflow)     |
 
 ## 启用发现与安装 [#enable-discovery-and-installation]
 
-<include lang="ts">../../../examples/modules/skills.ts#extension</include>
-
-该 Extension 会注册 `my-cli skills` 命令，并提供 `install`、`uninstall` 和 `repair` 子命令。单独运行 `my-cli skills` 不会链接任何内容：与[任何命令组](/zh-Hans/docs/guide/commands#how-a-command-line-is-routed)一样，如果注册了 [`help()`](/zh-Hans/docs/modules/extensions/help)，它会打印帮助信息；否则会报错 `Missing command. Available: install, uninstall, repair` 并以退出码 `2` 退出。
-
-- `commandName` 会替换默认的命令名称。请以字符串字面量的形式传入，这样 `run()` 才能继续对命令路径和标志进行类型检查；如果 `commandName` 的类型是 `string`，命令树将不再受检查。
-- 如果命令名称与应用中的某个命令冲突，应用在准备阶段会抛出 `DEFINITION` 错误。
-- 它会在根命令的文档 (如帮助信息和 man 手册页) 中添加一个 `Agent skills` 章节，列出每个已打包的技能及其源目录。它使用了 `except: [skills]`，因此生成的技能中不会包含该章节。在 `crust build` 期间，该章节会列出构建钩子即将写入的技能，只显示名称和描述，不含源目录。这样无论 `.extend()` 的调用顺序如何，man 手册页都会列出这些技能，且不会带有构建机器上的路径。
-
-在 `crust build` 期间，该 Extension 的构建钩子会将生成的技能和手写的技能渲染到 `skills/` 下，并记录为归属于 `crust:skills` 的构建产物。由 `crust build` 生成的捆绑包不会注册该钩子，因此随之发布的 CLI 不包含渲染器。运行时，这些命令会从 [`artifactPath("skills")`](/zh-Hans/docs/api/crust#artifactpathpath) 读取技能，所以使用前请先运行 `crust build`；在此之前，帮助信息只会显示一条提示，而不会报错。
-
-该章节中的源路径会在打印帮助信息时解析；如果技能位于工作目录内，则显示为相对于工作目录的路径。
+`skills()` 会添加三个子命令。单独运行 `my-cli skills` 不会做任何更改。如果安装了 [`help()`](/zh-Hans/docs/modules/extensions/help)，它会显示帮助信息；否则会报错 `Missing command. Available: install, uninstall, repair` 并以退出码 `2` 退出。
 
 ```sh
 my-cli skills install
@@ -62,25 +39,37 @@ my-cli skills repair
 
 `--scope` 接受 `project` 或 `global`。使用 `--all` 时，作用域依次取自 `--scope`、`defaultScope`，最后回退为 `global`；不使用该参数时，若两项设置均未提供，交互式运行会提示选择。
 
-在没有终端或使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，任何未回答的提示都会[直接失败，而不是采用其预选项](/zh-Hans/docs/modules/prompts#non-interactive-environments)。每个标志都会替代对应的提示：`--skill <name>` (可重复) 跳过技能提示，`--agent <id>` (可重复，仅限 `install`) 跳过代理提示，`--scope` 跳过作用域提示。代理 id 列于[支持的代理](#supported-agents)中；在该作用域下会读取共享文件夹的代理同样可以使用，无需单独链接。使用 `--all` 或 `--agent` 时，不归该技能所有的目录会被跳过并给出警告，而不是请求确认。指定未知的代理或技能，或将 `--all` 与 `--agent` 或 `--skill` 同时使用，均属于用法错误。
+在没有终端或使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，未回答的交互式提示会[直接失败](/zh-Hans/docs/modules/prompts#non-interactive-environments)。如需跳过交互式提示，请使用 `--all` 或指定以下参数：
 
-- **安装只增不减。** 它总是先链接共享文件夹，再链接所选代理，且从不删除链接。在交互模式下，它会询问要安装哪些技能 (打包了多个技能时) 以及哪些代理，然后在写入任何链接之前逐一确认每项覆盖。若取消任一问题，所选技能都不会有任何改动。安装过程中新出现的冲突会被跳过并给出警告。代理提示仅列出在该作用域下需要单独链接的代理，即[检测到的](#supported-agents)代理以及已持有其中某个技能的代理；若没有此类代理，则跳过该提示。`--all` 会链接共享文件夹及上述所有代理。
-- **卸载会移除所选链接。** 它会列出在所选作用域下已链接的技能 (默认不预选任何项) ，并移除所选技能的共享链接及其拥有的全部代理链接。`--all` 或 `--skill` 会跳过该提示。
-- **修复**会将共享链接重新指向当前副本，再将每个未指向该副本的自有代理链接重新指向它。当 `--scope` 和 `defaultScope` 均未设置时，它会提示选择作用域；除此之外会跳过技能、代理和覆盖提示。
+- `--skill <name>` (可重复) 用于选择 skills。
+- `--agent <id>` (可重复，仅限 install) 用于选择[智能体](#supported-agents)。会读取共享文件夹的智能体无需单独链接。
+- `--scope` 用于选择安装作用域。
+
+使用 `--all` 或 `--agent` 时，存在冲突的目录会被跳过并给出警告。指定未知名称，或将 `--all` 与 `--agent` 或 `--skill` 同时使用，均属于用法错误。
+
+### 安装、卸载和修复 [#install-uninstall-and-repair]
+
+- **安装**会先链接共享文件夹，再链接所选的智能体。它不会删除任何链接。
+- **卸载**会移除所选 skills 的共享链接及其拥有的所有智能体链接。交互式提示会列出已链接的 skills，默认不预选任何一项。使用 `--all` 或 `--skill` 可跳过该提示。
+- **修复**会将共享链接指向当前副本，然后修复其拥有的智能体链接。仅当 `--scope` 和 `defaultScope` 均未设置时，才会提示选择作用域。
+
+存在多个 skills 时，交互式安装会询问要安装哪些。它会列出[检测到的智能体](#supported-agents)以及已有打包 skill 的智能体，但仅限需要单独链接的智能体。如果没有这样的智能体，则跳过此问题。`--all` 会选择所有符合条件的智能体。
+
+Crust 会在写入链接前确认是否覆盖。若取消，所有所选 skills 均保持不变。安装过程中出现的新冲突会被跳过，并显示警告。
+
+### 选项 [#options]
+
+使用 `commandName` 重命名命令。使用字面量名称时，`run()` 的路径和标志仍会受到类型检查；使用动态 `string` 则不会。如果名称发生冲突，应用在准备阶段会抛出 `DEFINITION` 错误。
 
 <auto-type-table path="../../../../../packages/crustjs/src/skills/types.ts" name="SkillsOptions" />
 
-## 仅发布技能文件 [#ship-skill-files-only]
+## 仅分发 skill 文件 [#ship-skill-files-only]
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` 只添加 `skills()` 的构建钩子，除此之外什么都不做：`crust build` 会把生成的技能和自行编写的 `extras` 写入 `skills/` 目录，但 CLI 不会获得 `skills` 命令，不会在执行命令前修复链接，也不会有 `Agent skills` 章节。`crust build` 生成的捆绑包既不包含渲染器，也不包含管理链接的代码。
+`skillFiles()` 打包的文件与 `skills()` 相同，但不会添加命令、修复链接，也不会添加帮助章节。如果链接由包管理器 (例如搭配 Home Manager 的 Nix) 管理，请使用它。
 
-如果指向代理目录的链接由 CLI 以外的工具负责管理，就应选用它，例如包管理器会根据自己安装的文件链接 `skills/<name>` (比如搭配 Home Manager 的 Nix) 。如果改用 `skills()`，CLI 会提议在这些位置写入链接，并在执行命令前修复它们。
-
-- 它接受 [`skills()`](#enable-discovery-and-installation) 的 `extras`、`name`、`description` 和 `generated` 选项，含义与之相同。
-- 这些文件与 `skills()` 写入的文件相同，都是归属于 `crust:skills`、随 CLI 一同发布的[构建产物](/zh-Hans/docs/modules/crust#extension-artifacts)。生成的技能描述的是应用程序自身的命令，因此其中不会列出 `skills` 命令。
-- `skillFiles` 的 id 为 `skills`：`only: [skillFiles]` 会将[命令章节](#command-sections)限定为技能渲染器。两者只能注册其一：后注册的会整体替换先注册的。因此，在 `skillFiles()` 之后注册 `skills()` 会忽略传给 `skillFiles()` 的选项；而在 `skills()` 之后注册 `skillFiles()` 则会移除该命令、链接修复和帮助章节。
+它接受相同的 `extras`、`name`、`description` 和 `generated` 选项。`skills()` 和 `skillFiles()` 只能注册其中一个：两者共用同一个扩展 id，同时注册会触发[重复 id 错误](/zh-Hans/docs/api/crust#extendextensions)。两者选择的[命令章节](#command-sections)也相同。
 
 ## 链接的生命周期与归属 [#link-lifecycle-and-ownership]
 
@@ -91,31 +80,46 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
          ~/.claude/skills/my-cli -> /home/me/.agents/skills/my-cli
 ```
 
-只有 `.agents/skills` 中的共享链接指向打包的技能。在该作用域下拥有自己技能文件夹的代理会获得一个指向该共享链接的链接；读取 `.agents/skills` 的代理则无需其他操作。这正是 `npx skills` 生成的布局。如果无法创建共享链接 (例如该位置已有一个不属于该技能的目录，会保持原样) ，则不会在该作用域为该技能创建任何代理链接。项目链接使用相对路径，全局链接使用绝对路径。
+`.agents/skills` 中的共享链接指向打包好的 skill。智能体可以直接读取该文件夹，也可以链接到它。如果 Crust 无法创建共享链接，就会跳过该 skill 在该作用域下的智能体链接。
 
-对于[运行时包](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)，项目链接在升级后仍会跟随 `node_modules/<package>/skills/<name>`，即使 pnpm 或 Bun 替换了包的符号链接也是如此。Crust 会在工作目录及其父目录中查找提升安装的依赖。只有当该包及其技能解析到的目录与正在运行的 CLI 相同时，才会使用该路径。全局 CLI 绝不会仅因名称相同就借用另一个副本的技能。
+与 `npx skills` 一样，项目链接使用相对路径，全局链接使用绝对路径。
 
-如果随源码发布的 CLI 在其 `package.json` 的 `files` 中列出了 `.crust/root/skills`，也可以使用这种布局；链接会保留该子路径。否则，检出副本的构建、二进制文件以及不匹配的安装都会使用 CLI 自身的构建产物路径。
+对于[运行时包](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)，如果该包解析到的就是正在运行的 CLI，项目链接在升级后仍会跟随 `node_modules/<package>/skills/<name>`。否则，Crust 会使用 CLI 自身的构建产物路径。
 
 提交项目链接前，请先用 `readlink .agents/skills/my-cli` 查看。只有当每个检出副本在安装后都有该路径时才提交。指向带版本号的存储或特定平台二进制文件的链接不要提交。
 
-除非设置了 `autoUpdate: false`，否则已安装的 CLI 在每次执行 Command Action 之前，只会检查各作用域 (若设置了 `defaultScope`，则只检查该作用域) 的共享链接。代理链接指向的是位置固定的共享链接，因此不会被检查：
+### 修复失效的链接 [#repair-broken-links]
 
-- 如果 Crust 所有的共享链接的目标已不存在，CLI 会静默地重新链接，但绝不会创建原本未安装的链接。修复失败时会输出一行信息，但不会中止命令。
-- 其他情况一律保持原样，也不会输出任何内容：包括正常工作的链接 (即使它指向 CLI 的另一个已安装副本) ，以及位于共享路径上的目录或外部链接。由于在 npm、版本管理器和其他安装方式之间无法可靠判断哪个副本应拥有某个链接，因此只有在链接损坏，或你运行 `skills repair` 或 `skills install` 时，链接才会变动。
-- 从源码运行 (`bun run`、`node`) 时会跳过检查，因此试用某个检出副本时，已安装 CLI 的链接绝不会被改指向它的构建产物。如需主动重新链接，请在该处运行 `skills repair`。
+每次执行 action 之前，已安装的 CLI 都会检查两个作用域中的共享链接；如果设置了 `defaultScope`，则只检查该作用域。设置 `autoUpdate: false` 即可禁用此检查。
 
-要迁移现有链接，请使用项目的 CLI 运行 `my-cli skills repair --scope project`。它会替换指向带版本号存储的自有链接 (即使这些链接仍可正常工作) ，并让直接的代理链接改为经由共享链接。`skills install` 会对共享链接和你选择的代理执行同样的操作。
+- Crust 会静默修复由它管理的失效链接。修复失败时会打印一条警告，但不会中止命令。
+- 它绝不会创建缺失的安装，也不会重定向仍然有效的链接，即使该链接指向 CLI 的另一个副本。
+- 从源码运行时不会自动修复。
 
-当链接的文本目标以 `skills/<name>` 结尾时，它就是 Crust 所有的链接；共享链接和代理链接都符合这一点。真实目录和外部链接会产生冲突，除非底层安装传入了 `force: true`，或在 `force` 中列出了它们的确切路径。交互式确认仅适用于询问中提到的那个路径。`force` 绝不会替换位于正在安装的 `sourceDir` 内的条目，也不会替换删除后会连带移除源目录或其路径解析所经过的符号链接的条目，例如当源就是 OpenClaw 的项目文件夹 `skills/<name>` 时：此时安装会直接抛出错误。
+如需迁移仍然有效的链接，请在项目的 CLI 中运行 `my-cli skills repair --scope project`。该命令还会让直接指向智能体的链接改为经由共享链接。`skills install` 只会更新共享链接和所选的智能体。
 
-## 支持的代理 [#supported-agents]
+### 覆盖冲突 [#overwrite-conflicts]
 
-通用目标 (如 codex、cline 和 pi) 在两种作用域下都会读取共享文件夹 (`.agents/skills` / `~/.agents/skills`) ，因此无需单独创建链接。附加目标 (如 claude-code) 至少在一种作用域下使用该代理专属的位置 (例如，cursor 仅在项目作用域下共享 `.agents/skills`) 。没有全局目录的代理 (如 eve) 仅在项目作用域下可用；在全局作用域下指定它会报错。
+如果链接的目标文本以 `skills/<name>` 结尾，则该链接归 Crust 所有。对于真实目录和外部链接，需要逐个路径确认，或使用底层的 `force` 选项 (`true` 或精确路径列表) 。
 
-只要附加代理的全局技能目录所在的文件夹存在，就会检测到该代理，例如 `~/.claude/skills` 对应的 `~/.claude`。项目文件夹、主目录本身以及共享的 `~/.agents` 均不计入。
+即使使用了 `force`，安装过程也不会替换 `sourceDir` 中的任何内容，也不会删除源目录或其所依赖的符号链接。
 
-[`agents.generated.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) 列出了所有支持的目标及其目录，以及可覆盖其全局目录的环境变量 (例如 `CLAUDE_CONFIG_DIR` 或 `XDG_CONFIG_HOME`) 。非空值会去除首尾空白，相对路径会基于工作目录解析，检测则以覆盖后的目录为准。在所有平台上，每个代理都使用该文件中列出的 POSIX 目录。
+## 支持的智能体 [#supported-agents]
+
+| 智能体                     | 链接行为                           |
+| -------------------------- | ---------------------------------- |
+| 通用 (codex、pi、zencoder) | 在两种作用域下都读取共享文件夹     |
+| 附加 (claude-code)         | 在一种或两种作用域下需要单独的链接 |
+| cursor、goose              | 仅在项目作用域下使用共享文件夹     |
+| 仅限项目 (eve)             | 在全局作用域下使用会报错           |
+
+如果你在 Goose 改用共享文件夹之前安装过 Goose 项目 skill，`skills uninstall` 可能会遗留一个旧链接。请在项目根目录下运行 `readlink .goose/skills/my-cli` 进行检查。如果它指向 `../../.agents/skills/my-cli`，只需用 `unlink .goose/skills/my-cli` 删除这个旧链接即可。请将 `my-cli` 替换为你的 skill 名称。其他目标和真实目录请勿改动。
+
+只要附加智能体的全局 skills 目录所在的文件夹存在，就会检测到该智能体，例如 `~/.claude/skills` 对应的 `~/.claude`。项目文件夹、主目录本身以及共享的 `~/.agents` 均不计入。
+
+请参阅[智能体目录列表](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts)，了解支持的 id、路径以及 `CLAUDE_CONFIG_DIR` 等覆盖项。所有平台都使用其中列出的 POSIX 目录。
+
+检测以覆盖后的路径为准。空白的覆盖值会被忽略。其他值会去除首尾空白，相对路径会基于工作目录解析。
 
 当工作目录就是主目录时，项目作用域即等同于全局作用域。结果对象中包含实际生效的作用域。
 
@@ -155,13 +159,36 @@ await uninstallSkill({ name: "my-cli" });
 
 `detectInstalledAgents()` 和 `getUniversalAgents()` 用于获取代理目录。[模块入口](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts)列出了所有导出的类型。
 
+## 打包 skills 工作流 [#packaged-skills-workflow]
+
+如需在 `crust build` 之外生成文件，请将[快速示例](#quick-example)中的 `app` 传给 `writeSkills()`。其 `skills` 子命令也会出现在输出中。**请使用专用的输出目录：** 每次调用都会替换该目录。
+
+<include lang="ts">../../../examples/modules/skills.ts#write</include>
+
+`writeSkills()` 会生成一个 `SKILL.md`，以及 `commands/` 下每个命令各一个文件，然后复制自行编写的 `extras`。当多个可运行命令都继承同一个标志时，各命令都会链接到 `SKILL.md` 中“Global Flags”下的共享定义。
+
+- `outDir` 必须命名为 `skills`。返回的路径均相对于该目录。如果路径与 `extras` 重叠，或会删除工作目录 (包括经由符号链接的情况) ，Crust 会拒绝该路径。
+- 相对路径形式的 `outDir` 和 `extras` 会基于工作目录进行解析。
+- 如果自行编写的 skill 与生成的 skill 同名，则会替换生成的 skill。
+- 自行编写的 `SKILL.md` 必须以单行的普通 YAML 值或带引号的 YAML 值提供 `name` 和 `description`；块标量 (`|`、`>-`) 会被拒绝。
+- 如果可运行命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 能转换为 JSON Schema，该命令就会获得一个 `Output` 章节，其中以单行形式列出该 JSON Schema，且不含 `$schema` 键。
+
+### 生成的文件名 [#generated-file-names]
+
+命令文件名会去除首尾空白并转换为小写：每个命令渲染为 `<name>.md`，每个嵌套组对应一个 `<name>` 目录。如果某个名称无法在各文件系统间通用，或在转换为小写并经 Unicode 规范化后发生冲突，生成过程会在替换输出之前失败。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/skills/build.ts"
+  name="WriteSkillsOptions"
+/>
+
+如果已有准备好的 Command Snapshot，请使用 `writeSkillsFromSnapshot()`。只有在至少提供了一个自定义附加项时，才能省略 `app`。
+
 ## 命令章节 [#command-sections]
 
 <include lang="ts">../../../examples/modules/skills.ts#sections</include>
 
-`commands/` 下的每个命令文件会依次渲染该命令的描述、弃用提示和别名，随后将自定义命令元数据 `sections` 渲染为 `## Title` 块。对于可运行的命令，接下来会渲染 `## Usage`、`## Examples`、`## Arguments`、`## Flags` 和 `## Output` (存在输出 JSON Schema 时) ，最后是 `## Subcommands` 和导航。不可运行的分组命令则省略 Usage、Arguments、Flags 和 Output，只保留 `## Examples` (如有) 、`## Subcommands` 和导航。
-
-带有 `valueName` 的标志会以其最后一种写法显示，例如 `` `--memory <bytes>` ``；必需的参数/标志也包括 schema 会拒绝缺失值的参数/标志。在 `only` 中传入 `skills` 工厂，即可将某个章节限定为仅由技能渲染器处理。`literal` 章节的正文会渲染为围栏代码块 (围栏使用的反引号比正文中的更多) ；标题完全相同的章节会共用一个标题并合并正文，只要其中任一章节为 `literal`，合并后的内容就会渲染为代码块。受众规则请参阅 [`CommandSectionInput`](/zh-Hans/docs/api/types#commandsectioninput)。
+为命令添加 `sections`，即可在其 skill 文件中加入说明。设置 `only: [skills]` 可让某个章节不在其他渲染器中显示。标题相同的章节会共用一个标题；只要其中任一章节为 `literal`，合并后的正文就会渲染为代码块。请参阅 [`CommandSectionInput`](/zh-Hans/docs/api/types#commandsectioninput)。
 
 ## 名称验证 [#name-validation]
 
@@ -180,6 +207,6 @@ import { loadPackagedSkills } from "crustjs/skills";
 const skills = loadPackagedSkills();
 ```
 
-`loadPackagedSkills()` 会读取 CLI 自带的技能 (或你传入的目录中的技能) ，校验每个 `SKILL.md` 的名称以及描述是否非空，并跳过不含 `SKILL.md` 的目录。
+`loadPackagedSkills()` 会读取随附的 skills，或你提供的目录。每个 `SKILL.md` 的名称必须与其所在目录一致，且描述不能为空。不含 `SKILL.md` 的目录会被跳过。
 
 `SkillConflictError` (`code`：`SKILL_CONFLICT`) 表示安装冲突，`SkillSourceConflictError` (`SKILL_SOURCE_CONFLICT`) 表示编写的技能名称重复，而 `SkillSourceUnavailableError` (`SKILL_SOURCE_UNAVAILABLE`) 表示根目录缺失或为空，即 CLI 尚未构建。[`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 MCP 会输出该 `code`。

@@ -15,7 +15,7 @@ Deploying...                      # stderr
 {"id":"dep_42","service":"api"}   # stdout
 ```
 
-`json()` は、グローバルな真偽値の `--json` フラグを追加します。このフラグを指定しない場合、`my-cli deploy` は対話型ターミナル上でサービスを尋ねます。質問は、レンダラーが選択されるまで待つ必要があります。フラグを指定していなくても、`setup` 中は [`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) が false になるためです。
+`json()` は、グローバルな真偽値の `--json` フラグを追加します。このフラグを指定しない場合、`my-cli deploy` は対話型ターミナル上でサービスを尋ねます。
 
 また、`json()` はルートコマンドのヘルプ、`--llms`、man ページ、生成されるスキルにも「JSON output」セクションを追加します。これにより、CLI のドキュメントを読んだエージェントは、`--json` で何が出力されるかを把握できます。
 
@@ -26,25 +26,42 @@ Deploying...                      # stderr
 - **action の実行前:** `my-cli deploy --json` は宣言的な質問をスキップします。必須の引数やフラグが不足している場合は検証に失敗し、終了コード 2 で終了します。このとき stderr には JSON エラーが出力され、stdout は空になります。
 - **action の実行中:** `await input({ message: "Which service?" })` のような直接呼び出しは、回答が指定されていない場合 `NonInteractiveError` で reject されます。キャッチされなかった場合は、コード `NON_INTERACTIVE` とともに終了コード 1 で終了します。
 
-`--json` を指定すると、stdout には JSON のみが出力されます。出力されるのはコマンドの結果、またはストリーミングコマンドの場合は NDJSON です。そのため、パイプやファイルには常にクリーンなデータが渡されます。
+通常の action の場合、Crust は戻り値を 1 行の JSON として stdout に書き込みます。`undefined` の場合は何も出力しません。progress、スピナー、診断情報は stderr に出力されます。[ジェネレーターアクション](#generator-actions)は NDJSON を使用します。終了コードは変わりません。
 
-- Command Action の戻り値は、1 行の JSON として stdout に出力されます。`undefined` を返す action は何も出力しません。
+失敗時は、通常の `Error:` 行の代わりに 1 行の JSON が stderr に書き込まれます。
 
-- 失敗時は、`Error:` 行の代わりに 1 行の JSON が stderr に書き込まれます。[`CrustError`](/ja/docs/api/errors) の場合はその `toJSON()` (`{ "code", "message", "details"? }`) が出力されます。その他の `Error` 値の場合は、`{ "message" }` (空の場合は `error.name` にフォールバック) 、識別子形式の `code` (存在する場合) 、そしてエラーが `errorDetails` キーで設定している場合は `details` が出力されます ([`crustjs/openapi`](/ja/docs/modules/openapi#json-output) の `ApiResponseError` など) 。`Error` 以外の値の場合は `{ "message": String(value) }` が出力されます。通常の `details` プロパティは出力されないため、他のライブラリのエラーが持つフィールド (認証情報を含む可能性があります) が出力に含まれることはありません。`errorDetails` は登録済みシンボル `Symbol.for("crustjs.error.details")` です。
+| スローされた値                      | JSON フィールド                                                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [`CrustError`](/ja/docs/api/errors) | `toJSON()` から得られる `code`、`message`、および省略可能な `details`                                                      |
+| その他の `Error`                    | `message` (空の場合はエラー名)、識別子形式の `code` (存在する場合)、および `errorDetails` から得られる省略可能な `details` |
+| その他の値                          | `String(value)` が設定された `message`                                                                                     |
 
-  ```ts
-  import { errorDetails } from "crustjs";
+他のライブラリのエラーが持つ通常の `details` プロパティには、機密情報が含まれている可能性があります。そのため Crust はこれを無視します。安全な詳細情報を公開するには、[`errorDetails`](/ja/docs/api/errors#errordetails) を使用してください。
 
-  class QuotaError extends Error {
-    readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
-  }
-  ```
+```ts
+import { errorDetails } from "crustjs";
 
-- action や Context が `stderr` に書き込む内容、スピナー、progress は、書き込まれた時点でそのまま stderr に出力されます。
+class QuotaError extends Error {
+  readonly [errorDetails] = { limit: 3 }; // --json: {"message":"…","details":{"limit":3}}
+}
+```
 
-- 失敗がすでに書き込まれた後にクリーンアップが失敗した場合 (破棄時に例外を投げる Context など) や、キャンセルの巻き戻し中にクリーンアップが失敗した場合は、失敗したクリーンアップごとに `{"type":"cleanup","error":…}` という 1 行が、同じ形式のエラー JSON とともに stderr に書き込まれます。[ジェネレーターaction](#generator-actions)でも stderr に出力されるため、stdout の最終行は必ず 1 行だけになります。
+エラーが報告された後、またはキャンセル中にクリーンアップが失敗した場合は、失敗したクリーンアップごとに `{"type":"cleanup","error":…}` という 1 行が stderr に追加で書き込まれます。
 
-- 終了コードは変わりません。
+### 何を返せますか? [#what-can-i-return]
+
+JSON データを返してください。つまり、有限の数値、文字列、真偽値、`null`、およびそれらの値からなるプレーンなオブジェクトと配列です。日付やその他のクラスインスタンスは事前に変換してください。
+
+| action の結果                              | `--json` 指定時                                 |
+| ------------------------------------------ | ----------------------------------------------- |
+| `{ note: undefined }`                      | `{}`(プロパティは省略されます)                  |
+| `[undefined]`                              | 終了コード `1`: `[0]: Not JSON data`            |
+| `{ createdAt: new Date(0) }`               | 終了コード `1`: `createdAt: Not a plain object` |
+| `{ createdAt: new Date(0).toISOString() }` | `{"createdAt":"1970-01-01T00:00:00.000Z"}`      |
+
+Crust は、疎な配列、`BigInt`、`-0`、`NaN`、`Infinity`、関数、シンボル、循環参照など、JSON を介して元どおりに復元できない値を拒否します。エラーには、失敗したパスとその理由が示されます。
+
+[`help`](/ja/docs/modules/extensions/help)、[`completion`](/ja/docs/modules/completion)、[`mcp config`](/ja/docs/modules/mcp) など、テキストを生成する公式コマンドはテキストを返し、表示には `.print()` を使用します。そのため `--json` を指定すると、stdout に JSON 文字列が 1 つ出力されます。
 
 ### `stdout()` で出力されたテキスト [#text-printed-with-stdout]
 
@@ -66,10 +83,6 @@ progressや指示など、コマンドの実行中に表示する必要がある
 <include lang="ts" meta="title=&#x22;login.ts&#x22;">
   ../../../../examples/modules/extensions/json-output.ts#login
 </include>
-
-結果は JSON データである必要があります。つまり、有限の数値、文字列、真偽値、`null`、およびそれらからなるプレーンな配列とオブジェクトです。値が `undefined` のオブジェクトプロパティは、`JSON.stringify` と同様に省略されます。そのため、`z.string().optional()` のような省略可能なフィールドは `undefined` でもかまいません。`BigInt`、循環参照、関数、`-0`、`undefined` の配列要素、`Date` や `Map` のようなクラスインスタンスなど、JSON で正確に表現できない値が結果に含まれる場合、コマンドは終了コード 1 で失敗し、`--json: the command result is not JSON data (items[3].createdAt: Not a plain object).` のように、問題の箇所と内容を示すエラーが表示されます。こうした値は、`date.toISOString()` のように、返す前に変換してください。
-
-[`help`](/ja/docs/modules/extensions/help)、[`completion`](/ja/docs/modules/completion)、[`mcp config`](/ja/docs/modules/mcp) など、テキストを生成する公式コマンドはテキストを返し、表示には `.print()` を使用します。そのため `--json` を指定すると、stdout に JSON 文字列が 1 つ出力されます。
 
 ## ジェネレーターaction [#generator-actions]
 

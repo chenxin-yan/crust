@@ -21,21 +21,14 @@ $ my-cli search rotate an api key --json
 [{"command":"my-cli keys rotate","description":"Rotate an API key","hasAction":true},{"command":"my-cli keys","description":"Manage API keys","hasAction":false},{"command":"my-cli keys list","description":"List API keys","hasAction":true}]
 ```
 
-## `search <task...>` [#search-task]
+## Opciones [#options]
 
-Clasifica cada comando visible según las palabras de la tarea e imprime hasta cinco coincidencias, de mejor a peor, una por línea. Las palabras pueden ir entre comillas o no. Cada coincidencia incluye:
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/search.ts"
+  name="SearchOptions"
+/>
 
-- `command`: la línea de comando sin sus argumentos, como `my-cli keys rotate`;
-- `description`: la descripción del comando, si la tiene;
-- `hasAction`: `false` si el comando solo agrupa subcomandos.
-
-El índice abarca todos los comandos visibles, incluidos los comandos de grupo y los que aportan las extensiones, como el propio `search`. Los comandos ocultos, y todo lo que dependa de ellos, quedan excluidos. Si una tarea no coincide con nada, se imprime `No command matches "<task>".` y se devuelve `[]`; en ambos casos, el código de salida es 0.
-
-El comando declara un esquema [`.result()`](/es/docs/api/crust#resultschema) y devuelve las coincidencias, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) las recibe en el campo `result` de su resultado y, con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array JSON:
-
-<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
-
-`search()` también añade una sección &quot;Find a command&quot; (`my-cli search "<task>"`) a la documentación del comando raíz (ayuda, `--llms`, páginas man y skills generadas; consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers)). Si una aplicación ya tiene su propio comando `search`, puede cambiarle el nombre con `commandName`, y la sección se actualiza en consecuencia:
+Si tu CLI ya tiene un comando `search`, cambia el nombre de este con `commandName`; la sección de documentación &quot;Find a command&quot; del comando raíz se actualiza en consecuencia:
 
 ```ts
 new Crust("my-cli").extend(search({ commandName: "find" }));
@@ -44,14 +37,32 @@ new Crust("my-cli").extend(search({ commandName: "find" }));
 
 Pasa un literal de cadena para que `run(app, ["find"], …)` mantenga la comprobación de tipos; un `string` dinámico amplía el árbol de comandos.
 
-## CLI compiladas [#built-clis]
+## Comportamiento [#behavior]
 
-[`crust build`](/es/docs/modules/crust) incluye un catálogo de búsqueda para cada entrada de paquete validada del entorno de ejecución Bun que extienda `search()` y no use plugins del bundler. Solo lo lee el comando de búsqueda, así que encontrar un comando no obliga a construir todas las definiciones de comandos. Mantén las definiciones estáticas entre entornos: el catálogo refleja los comandos visibles en el momento de la compilación. Contiene el texto en el que se puede buscar e indica si cada comando tiene una acción, pero no incluye valores predeterminados, esquemas, secciones de documentación ni consultas.
+### `search <task...>` [#search-task]
 
-El catálogo reserva el directorio `search/` en esos paquetes. Mueve cualquier entrada de `crust.include` que se solape con él (incluidas rutas anidadas como `search/data`) y actualiza sus llamadas a `artifactPath()`.
+Clasifica cada comando visible según las palabras de la tarea (entre comillas o no) e imprime hasta cinco coincidencias, de mejor a peor, una por línea. Cada coincidencia incluye:
 
-La primera app que se pase a `execute()` debe ser la misma en la compilación y en el lanzamiento. Los destinos de Node, los binarios independientes, las compilaciones con plugins del bundler o con `--no-validate`, las ejecuciones desde el código fuente y las apps separadas dentro del mismo proceso buscan, en cambio, en el árbol de comandos en vivo.
+- `command`: la línea de comando sin sus argumentos, como `my-cli keys rotate`;
+- `description`: la descripción del comando, si la tiene;
+- `hasAction`: `false` si el comando solo agrupa subcomandos.
 
-## Clasificación [#ranking]
+El índice abarca todos los comandos visibles, incluidos los comandos de grupo y los que aportan las extensiones (como el propio `search`). Los comandos ocultos y todo lo que dependa de ellos quedan excluidos. Si una tarea no tiene coincidencias, se imprime `No command matches "<task>".` y se devuelve `[]`, con el código de salida `0`.
 
-La búsqueda no distingue entre mayúsculas y minúsculas (separa camelCase y signos de puntuación), da más peso a los nombres y alias de comandos que a las descripciones, y a estas más que a los argumentos y los flags visibles que no son de extensiones (dentro de cada grupo, puntúa primero las coincidencias exactas, luego las de singular y después las de prefijo), favorece los términos menos frecuentes y resuelve los empates según el orden del árbol de comandos.
+El comando declara un schema [`.result()`](/es/docs/api/crust#resultschema) y devuelve las coincidencias, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) las recibe en `outcome.result` y, con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array JSON:
+
+<include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
+
+`search()` también añade una sección &quot;Find a command&quot; (`my-cli search "<task>"`) a la ayuda del comando raíz, a `--llms`, a las páginas man y a las skills generadas (consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers)).
+
+### Clasificación [#ranking]
+
+- La búsqueda de coincidencias no distingue entre mayúsculas y minúsculas, y separa las palabras en camelCase y por signos de puntuación.
+- Los nombres de comandos y sus alias pesan más que las descripciones, que a su vez pesan más que los argumentos y los flag visibles que no pertenecen a extensiones. Dentro de cada campo, las coincidencias exactas se sitúan por delante de las coincidencias en singular, seguidas de las coincidencias por prefijo.
+- Los términos menos frecuentes obtienen una puntuación más alta, y los empates se resuelven según el orden del árbol de comandos.
+
+### CLI compiladas [#built-clis]
+
+En los paquetes para entorno de ejecución de Bun validados que no usan plugins de bundler, [`crust build`](/es/docs/modules/crust#extension-artifacts) indexa los comandos visibles durante la compilación. Al iniciar, la primera app que se pasa a `execute()` y sus comandos deben ser los mismos. Las demás apps, compilaciones y ejecuciones desde el código fuente buscan en el árbol de comandos en vivo.
+
+El catálogo reserva `search/` en esos paquetes. Mueve las entradas de `crust.include` que se solapen (incluida `search/data`) y actualiza sus llamadas a `artifactPath()`.

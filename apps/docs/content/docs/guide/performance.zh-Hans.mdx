@@ -39,12 +39,16 @@ await execute(app);
 
 ## 跳过用不到的格式化 [#skip-unused-formatting]
 
-大型表格的测量和对齐都很耗时。请在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格，而不是在 action 中。使用 `--json` 时，JSON Renderer 会直接拿到原始行数据，该 action 则会完全跳过表格：
+大型表格的测量和对齐都很耗时。请在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中构建表格，而不是在 action 中。使用 `--json` 时，JSON Renderer 会直接拿到原始行数据，Crust 则会完全跳过输出器：
 
 <include lang="ts">../../../examples/modules/format.ts</include>
 
 ## 测量用户实际运行的命令 [#measure-what-users-run]
 
-直接对[构建后的 CLI](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship) 计时。通过 `npm run` 运行会把包管理器的耗时也算进去。在改动前后，分别测量你修改的命令和一个常用命令，并保持运行时和输入不变。如果网络延迟会掩盖差异，请改用本地测试数据。
+直接对[构建后的 CLI](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship) 计时。通过 `npm run` 运行会把包管理器的耗时也算进去。
+
+- 在改动前后，分别测量你修改的命令和一个常用命令。
+- 在各次运行中保持运行时和输入不变。
+- 如果网络延迟会掩盖启动耗时的差异，请改用本地测试数据。
 
 如需获得可复现的测量结果，请参阅[基准测试方法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)。

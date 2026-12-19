@@ -1,8 +1,8 @@
 ---
-title: "Store"
+title: "存储"
 ---
 
-`@crustjs/store` 可根据字段定义创建带类型的 JSON 存储。它可独立使用，不会向 Crust Context 注入任何值。
+`@crustjs/store` 用于读写带类型的 JSON 文件。如果设置需要与 CLI flag 共享，请使用 [`crustjs/config`](/zh-Hans/docs/modules/config)；如需 OAuth 登录，请使用 [`@crustjs/auth`](/zh-Hans/docs/modules/auth)。
 
 ## 安装 [#install]
 
@@ -14,7 +14,7 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#store</include>
 
-字段类型、默认值和 `required` 共同决定状态类型。`createStore()` 只会解析一次 `<dirPath>/<name>.json`；`dirPath` 必须是绝对路径 (在 Windows 上需带盘符或 UNC 共享路径) ，且 `name` 不能包含路径分隔符，也不能以 `.json` 结尾。每个文件对应一个存储 (例如 `config` 和 `auth`) 。字段定义会在创建时生成快照。
+字段类型、默认值和 `required` 共同决定状态类型。`createStore()` 只会解析一次 `<dirPath>/<name>.json`；`dirPath` 必须是绝对路径 (在 Windows 上需带盘符或 UNC 共享路径) ，且 `name` 不能包含路径分隔符，也不能以 `.json` 结尾。
 
 像这样的存储每次调用 `write()` 都会覆盖整个文件。如果要修改由多个进程共享的文件的部分内容，请传入一个 [锁](#locks)，这样存储还会额外提供 `update()` 和 `patch()`。
 
@@ -36,8 +36,9 @@ npm install @crustjs/store
 - `read()` 和变更操作会强制转换数字字符串，以及布尔字符串 `"true"`、`"1"`、`"false"` 和 `"0"`；其他文本无法通过校验。已持久化的假值会保留。
 - 变更操作写入的是以制表符缩进、以换行符结尾的 JSON (或自定义 [`format`](#formats) 的输出) 。读取时会忽略开头的 UTF-8 BOM。
 - 若 JSON 格式错误或根节点不是对象，则以 `PARSE` 拒绝 (绝不回退到默认值) ；`write()` 会覆盖此类文件。
-- 存储文件必须是小于 16 MiB 的普通文件 (也可以是指向普通文件的符号链接，但使用[严格锁](#strict-lock)时除外) ：读取非普通文件或大于 16 MiB 的文件会以 `PATH` 拒绝 (不会读取超出限制的部分) 。若变更操作序列化后的输出超过 16 MiB，则以 `VALIDATION` 拒绝 (附带一个 `path: ""` 的问题) ，且文件保持不变。
-- 写入是原子操作 (写入临时文件、刷新、重命名) 。在 Unix 上，重命名或 `reset()` 后会刷新父目录 (失败时返回 `IO`) ；在 Windows 上，读取或重命名遇到文件繁忙时最多重试 2 秒。在 Unix 上，写入会保留现有的所有者和权限模式 (除非 `access` 设置了模式位) 。
+- 存储文件必须是小于 16 MiB 的普通文件 (也可以是指向普通文件的符号链接，但使用[严格锁定](#strict-lock)时除外) 。读取非普通文件或大于 16 MiB 的文件会以 `PATH` 拒绝，且不会读取超出限制的部分。
+- 若变更操作序列化后的输出超过 16 MiB，则以 `VALIDATION` 拒绝 (附带一个 `path: ""` 的问题) ，且文件保持不变。
+- 写入会以原子方式替换文件。在 Unix 上，写入会保留现有的所有者和权限模式，除非 `access` 设置了模式位。
 - `store.filePath` 是该文件的绝对路径。
 
 ### 不抛出异常的读取 [#reading-without-throwing]
@@ -75,27 +76,37 @@ npm install @crustjs/store
 
 ### 并发 [#concurrency]
 
-- 在加锁的存储上，同一进程内不同存储实例对同一文件调用的 `write()`、`update()`、`patch()` 和 `reset()` 会按调用顺序依次执行 (`read()` 不参与排队，且始终能读取到完整的文件) 。不要在字段校验器或 schema 中 await 对同一文件的修改操作。
-- 每次修改都会在文件旁持有一个锁 (`<file>.lock`) 。两种锁都只会回收可证实已失效的持有者，而不会回收仅仅是运行较慢的持有者。回收过程通过 `<file>.lock.recover` 串行执行。在 Linux 上，这要求处于同一台机器、同一次启动和同一 PID 命名空间；在 macOS 和 Windows 上，则要求平台和主机名均相同。
+- 在加锁的存储上，同一进程内不同存储实例对同一文件调用的 `write()`、`update()`、`patch()` 和 `reset()` 会按调用顺序依次执行 (`read()` 不参与排队，且始终能读取到完整的文件) 。不要在字段校验器或 schema 中 await 对同一文件的变更操作。
+- 每次变更都会锁定 `<file>.lock`。两种锁都只会在确知持有者已失效时才回收锁，而不会仅因持有者运行较慢就回收。
 - 等待者在 40 秒后会以 `LOCK` 失败 (可通过 `strictLock({ timeoutMs })` 配置) 。请检查 `details.path`、`details.verdict`、`details.owner` 和 `details.manualStep`。更改锁协议前，请先停止所有写入者。按锁存在时长来获取锁的写入者，可能会抢占仍然有效的锁。
 - 未加锁的存储既不获取锁，也不等待锁，因此请为访问同一文件的所有存储配置相同的锁。锁机制基于锁文件 (而非 `flock`) 实现，且仅在本地文件系统上经过测试。
 
-### 严格锁 [#strict-lock]
+### 严格锁定 [#strict-lock]
 
-`strictLock()` 适用于绝不能丢失任何更新的私有文件，例如凭据。它在共享锁定协议的基础上增加了文件和目录检查。
+`strictLock()` 适用于绝不能丢失任何更新的私有文件，例如凭据。它在共享锁定协议的基础上增加了符号链接、目录和文件检查，遇到不安全的目标时会以 `PATH` 错误拒绝 (原因见 `details.reason`) ：
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 
-- **符号链接、目录和文件检查：**&#x82E5;存储文件是符号链接，所有操作都会失败并返回 `PATH` (`details.reason: "symlink"`) 。在 Unix 上，已存在的目录必须归当前用户所有，且组用户和其他用户不可写 (`PATH`，`details.reason: "directory"`；缺失的目录会以 `0700` 权限创建) ；读取已存在的存储文件时，该文件必须归当前用户所有，且不能设置任何组或其他用户的权限位 (`PATH`，`details.reason: "file"`，或 `safeRead()` 返回的 `{ status: "invalid", error }`；`reset()` 以及带 `pruneUnknown: true` 的 `write()` 会跳过读取，仍可删除/替换该文件；如权限过宽，可运行 `chmod 600` 修复) 。Windows 上不进行所有者/权限模式检查。
-- `strictLock()` 隐含 `access: "private"`：若与其他 `access` 值同时使用，会抛出 `DEFINITION`；`timeoutMs` 不是 `>= 0` 的有限数字时同样如此。所有打开该文件的进程都必须使用 `strictLock()` 或 [`strictFile()`](#a-file-of-your-own) (`fileLock()`、`lockedFile()` 以及未加锁的存储无法提供严格保证) 。
+| `details.reason` | 拒绝条件                                                      | 解决方法                                                                                                        |
+| ---------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `"symlink"`      | 存储文件是符号链接。所有操作都会拒绝该文件。                  | 核实目标目录，并改用普通文件。                                                                                  |
+| `"directory"`    | Unix：现有目录是符号链接、属于其他用户，或对组/所有用户可写。 | 使用你自己拥有的真实目录，并移除组和其他用户的写权限位 (例如 `chmod go-w`) 。不存在的目录会以 `0700` 权限创建。 |
+| `"file"`         | Unix：正在读取的文件属于其他用户，或允许组或其他用户访问。    | 如果文件归你所有，使用 `chmod 600` 限制访问权限。                                                               |
 
-`withLock(path, fn, { signal, timeoutMs })` 会在 `<path>.lock` 上以相同的严格锁运行 `fn`，但不会创建存储 (适用于在单独路径上执行多步操作) 。`path` 必须是绝对路径 (`PATH`) ，`timeoutMs` 必须是 `>= 0` 的有限数字 (`DEFINITION`) 。该函数不可重入——不要传入严格存储自身的文件路径后又在 `fn` 中修改该存储。
+- `safeRead()` 会将这些拒绝情况报告为 `{ status: "invalid", error }`。Windows 会跳过所有者和权限模式检查，但仍会拒绝作为符号链接的存储文件。
+- `reset()` 会删除文件，而带 `pruneUnknown: true` 的 `write()` 会替换文件。两者都不读取旧内容，因此都不会检查旧文件的所有者或权限模式，但仍会拒绝符号链接。
+- `strictLock()` 隐含 `access: "private"`。将其与其他 `access` 值同时使用会抛出 `DEFINITION`；`timeoutMs` 不是 `>= 0` 的有限数字时同样如此。
+- 所有打开该文件的进程都必须使用 `strictLock()` 或 [`strictFile()`](#a-file-of-your-own)；`fileLock()`、`lockedFile()` 和未加锁的存储都无法提供严格保证。
+
+`withLock(path, fn, { signal, timeoutMs })` 会在 `<path>.lock` 上持有相同的严格锁定来运行 `fn`，但不会创建存储 (适合在单独路径上执行多步骤操作) 。`path` 必须是绝对路径 (否则抛出 `PATH`) ，`timeoutMs` 必须是 `>= 0` 的有限数字 (否则抛出 `DEFINITION`) 。该函数不可重入——不要传入严格存储自身的文件路径，再在 `fn` 中修改该存储。
 
 ### 未知键 [#unknown-keys]
 
-文件中未声明的键不会出现在 `read()` 的结果中。未加锁的存储只写入已声明的键 (直接替换文件，不先读取) 。对于加锁的存储，未知键默认会保留在磁盘上 (`pruneUnknown: false`) ，以免旧版 CLI 或同级工具把这些字段删掉；传入 `pruneUnknown: true` 则会在下一次变更时删除它们 (同时忽略传给变更操作的未声明键) 。`reset()` 始终会删除该文件。
-
-如果重写某个保留的 JSON 值会导致其改变 (例如 `1e400` 会变成 `null`) ，变更操作会以 `VALIDATION` 错误拒绝执行，文件保持不变。自定义 `format` 会自行处理其保留的值。
+- **`read()`：** 忽略文件中未声明的键。
+- **未加锁的存储：** 仅写入已声明的键，直接替换文件，不会事先读取。
+- **加锁的存储：** 默认在磁盘上保留未知键 (`pruneUnknown: false`) ，以免旧版 CLI 或同类工具删除这些字段。传入 `pruneUnknown: true` 可在下一次变更时丢弃这些键 (同时忽略传给变更操作的未声明键) 。
+- **`reset()`：** 始终删除文件。
+- **无法无损往返的值：** 如果重写某个保留的 JSON 值会改变其内容 (例如 `1e400` 变为 `null`) ，该变更会以 `VALIDATION` 错误被拒绝，文件保持不变。自定义 `format` 会自行处理其保留的值。
 
 ## 自有文件 [#a-file-of-your-own]
 
@@ -134,29 +145,38 @@ const store = createStore({
 | `stateDir`  | `~/.local/state/<app>` | `%LOCALAPPDATA%\<app>\State` | `XDG_STATE_HOME`；Windows 上为 `LOCALAPPDATA` |
 | `cacheDir`  | `~/.cache/<app>`       | `%LOCALAPPDATA%\<app>\Cache` | `XDG_CACHE_HOME`；Windows 上为 `LOCALAPPDATA` |
 
-按用途选用：用户配置、需持久保存的应用数据、运行时状态，或可重新生成的缓存。应用名称不能包含路径分隔符，也不能是 `.` 或 `..`。macOS 同样使用 XDG 路径。覆盖值若为相对路径则会被忽略；如果所需的主目录 (`HOME` / `USERPROFILE`) 不是绝对路径，这些辅助函数会抛出 `PATH`。每个辅助函数都可接受 `PlatformEnv` 作为第二个参数，便于编写结果确定的测试。
+按用途选用辅助函数：用户配置、需持久保存的应用数据、运行时状态，或可重新生成的缓存。
+
+- **名称与平台：** 应用名称不能包含路径分隔符，也不能是 `.` 或 `..`。支持 Linux、macOS (使用 XDG 路径) 和 Windows；其他平台会抛出 `PATH`。
+- **覆盖值与主目录：** 覆盖值若为相对路径则会被忽略。如果所需的主目录 (`HOME` 或 `USERPROFILE`) 不是绝对路径，辅助函数会抛出 `PATH`。
+- **测试：** 每个辅助函数都可接受 `PlatformEnv` 作为第二个参数，便于编写结果确定的测试。
 
 ## 机密文件 [#secret-files]
 
+文件权限并不会加密数据。如需保护 OAuth 令牌，请参阅 [Auth 模块的密钥环选项](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
+
 ```ts
+import { createStore, stateDir, strictLock } from "@crustjs/store";
+
 const auth = createStore({
-  dirPath: configDir("my-cli"),
+  dirPath: stateDir("my-cli"),
   name: "auth",
   fields: { token: { type: "string" } },
   lock: strictLock(),
 });
 
 const history = createStore({
-  dirPath: configDir("my-cli"),
+  dirPath: stateDir("my-cli"),
   name: "history",
   fields: { lastQuery: { type: "string" } },
   access: "private",
 });
 ```
 
-在 Unix 上，`access: "private"` 会以 `0600` 权限模式写入文件，并以 `0700` 创建缺失的父目录 (已有目录保留原有权限；如需自定义权限位，请传入 `{ file, directory }`) 。默认的 `access` 会对新文件应用 umask，并保留已有文件的权限模式和所有者 (`strictLock()` 始终以当前用户身份写入) 。存储凭据时，请使用[严格锁](#strict-lock)，它隐含 `access: "private"`，并会校验已有目录和文件的权限。
-
-Windows 使用继承的目录 ACL，而非 Unix 权限位，因此在 Windows 上，严格锁不会检查所有者或权限。请对敏感机密进行加密，不要仅依赖文件权限。
+- **`access: "private"` (Unix) ：** 以 `0600` 模式写入文件，并以 `0700` 模式创建缺失的父目录 (已存在的目录保留原有权限) 。如需自定义模式位，可传入 `{ file, directory }`。
+- **默认的 `access` (Unix) ：** 新文件使用 umask，已有文件则保留其原有模式和所有者 (`strictLock()` 始终以当前用户身份写入) 。
+- **凭据：** 请使用[严格锁定](#strict-lock)，它隐含 `access: "private"`，并会检查已有目录和文件的权限。
+- **Windows：** 依赖继承的目录 ACL，而非 Unix 模式位，因此在该平台上，严格锁定不会检查所有者或权限。对于敏感机密，请进行加密，而不要仅依赖文件权限。
 
 ## 校验 [#validation]
 
@@ -181,6 +201,15 @@ try {
 }
 ```
 
-`CrustStoreError.code` 的取值为 `PATH`、`PARSE`、`IO`、`VALIDATION`、`DEFINITION` 或 `LOCK`；`.is(code)` 可收窄 `details` 的类型。`VALIDATION` 错误包含 `details.path` 和 `details.issues` (每个无效字段对应一项；若序列化输出超过 16 MiB，则为 `path: ""`) 。严格锁拒绝操作时会报告 `PATH`，并将 `details.reason` 设为 `"symlink"`、`"directory"` 或 `"file"`；`LOCK` 表示获取锁超时。
+`CrustStoreError.is(code)` 会针对每个 `CrustStoreError.code` 收窄 `error.details` 的类型：
 
-Store 不支持加密、迁移，也不提供同步方法。所有导出项均列于包入口 [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) 和 [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts) 中。
+| 代码         | 触发情形                                                                                              | 主要 `details` 字段                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `PATH`       | 路径无效或不受支持、不是普通文件、文件超过 16 MiB，或被 [strict-lock](#strict-lock) 拒绝              | `path`，可选的 `reason` (`"symlink"`、`"directory"`、`"file"`) |
+| `PARSE`      | JSON 格式错误或根节点不是对象                                                                         | `path`                                                         |
+| `IO`         | 文件系统读取、写入或删除失败                                                                          | `path`、`operation`                                            |
+| `VALIDATION` | 字段值无效、缺少 `required` 字段、保留值无法往返转换，或序列化输出超过 16 MiB                         | `path`、`operation`、`issues` (超过 16 MiB 时为 `path: ""`)    |
+| `DEFINITION` | 字段定义无效、`default` 不在 `choices` 范围内、`strictLock()` 与 `access` 不兼容，或 `timeoutMs` 无效 | `undefined`                                                    |
+| `LOCK`       | 未能在截止时间前获取锁                                                                                | `path`、`verdict`、`owner`、`manualStep`                       |
+
+存储不支持加密、迁移，也不提供同步方法。所有导出项均列在包入口 [`@crustjs/store`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/index.ts) 和 [`@crustjs/store/file`](https://github.com/chenxin-yan/crust/blob/main/packages/store/src/file.ts) 中。

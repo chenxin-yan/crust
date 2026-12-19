@@ -18,7 +18,7 @@ Error: Could not connect to api.example.com. Check your network connection.
 `execute()` se resuelve con el código de salida en lugar de volver a lanzar el error. En las pruebas y las llamadas programáticas, usa [`run()`](#handle-errors-in-code) para inspeccionar los fallos sin mostrarlos.
 
 - No captures un error solo para imprimirlo: así Crust no se entera del fallo y el estado de salida puede quedarse en 0.
-- No llames a `process.exit()`: detiene el proceso antes de que pueda terminar la limpieza.
+- No llames a `process.exit()` en una acción o un hook: detiene el proceso antes de que pueda terminar el cleanup.
 
 ## Deja que Crust se encargue de validar [#let-crust-validate]
 
@@ -96,13 +96,15 @@ Error: Missing required argument "<pattern>"
 ```
 
 - Para establecer un valor predeterminado común a todos los comandos, devuelve `{ exitCode: n }` desde un [hook `onResult`](/es/docs/guide/extensions#handle-command-results). El código explícito de una acción tiene prioridad, incluso si es `0`.
-- Para fallar con un estado propio, lanza un error con un `exitCode` entero, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Solo los enteros del `1` al `255` sobrescriben el estado de fallo normal. Crust ignora los códigos no válidos de los valores lanzados para que nunca oculten el error original.
+- Para fallar con un estado personalizado, lanza un error con un `exitCode` entero entre `1` y `255`, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Los códigos no válidos de los valores lanzados se ignoran para que nunca oculten el error original.
 - Establecer `process.exitCode` en una acción o un hook no tiene ningún efecto: `execute()` lo sobrescribe. Los hooks `onError` cambian cómo se muestra un fallo, pero nunca su estado.
 - Los [resultados de `run()`](#handle-errors-in-code) y [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) informan del mismo `exitCode`. Una llamada a una herramienta [MCP](/es/docs/modules/mcp#results) cuyo código de salida no sea 0 se considera un error de herramienta (`isError`), aunque se haya completado.
 
 ## Personalizar la salida de errores [#customize-error-output]
 
-Para cambiar cómo se muestran los fallos, escribe una Extension con un hook [`onError`](/es/docs/api/types#extensionhooks) que devuelva la función que imprime el fallo. Todos los hooks reciben primero el fallo, así que cualquiera de ellos puede añadirle algo, como una sugerencia, antes de que se imprima nada; después, la función que devolvió el primero de ellos imprime el fallo en lugar de la línea `Error:` predeterminada. El estado de salida no cambia. Si hay un [`error` del renderizador](/es/docs/guide/extensions#renderers) seleccionado, como el de `json()` con `--json`, es este el que imprime el fallo en lugar de esa función, sea cual sea el orden de `.extend()`.
+Usa un [hook `onError`](/es/docs/api/types#extensionhooks) para añadir información a un error. Por ejemplo, [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) añade una sugerencia a `error.message` y no devuelve nada. Así, el renderizador seleccionado puede incluir la sugerencia.
+
+Devuelve un printer solo si quieres reemplazar la línea `Error:` predeterminada. Lee el error dentro de ese printer para que refleje los cambios de todos los hooks. Prevalece el primer printer, salvo que un [renderizador](/es/docs/guide/extensions#renderers) proporcione `error`, como hace `json()` con `--json`. Ninguno de los dos cambia el estado de salida.
 
 ### Mostrar trazas de pila [#print-stack-traces]
 
@@ -123,7 +125,7 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 - El hook imprime solo las pilas, no otros campos de los errores: un campo como las cabeceras de una solicitud fallida puede contener un token. Si hay un ciclo de `cause`, cada error se imprime una sola vez.
 - Crust omite `onError` en las cancelaciones, así que Ctrl+C no muestra nada incluso con `--debug`.
-- Si se usa `--debug` en una línea de comandos que no se puede enrutar ni analizar, por ejemplo, una con un flag desconocido, también se imprime la pila de ese fallo: en ese caso, `onError` recibe en `input.flags` los flags de argv que se pudieron recuperar, sin valores de entorno ni valores predeterminados. Sus propios `flags` siguen limitados a su ámbito.
+- `--debug` también imprime la pila cuando hay un flag o un comando desconocido. Consulta [qué entradas puede leer `onError`](/es/docs/api/errors#rendering-in-execute).
 - Con [`--json`](/es/docs/modules/extensions/json), se imprime la línea de error JSON en lugar de la pila, sea cual sea el orden de `.extend()`, incluso en una línea que no se puede enrutar ni analizar.
 
 ## Salida silenciosa [#quiet-output]
@@ -142,15 +144,13 @@ Pulsar Ctrl+C o Ctrl+D en un prompt de Crust lanza un `AbortError`. `execute()` 
 
 Deja los efectos secundarios para después de los prompts; así, al cancelar no quedará nada que deshacer. Si quieres indicarle al usuario qué se ha interrumpido, hazlo en la operación que se canceló. Crust omite `onError` y el `error` del renderizador, pero sigue informando de los [fallos de cleanup](/es/docs/api/errors#cancellation).
 
-- Para cancelar de forma explícita, lanza `new DOMException("Cancelled", "AbortError")`.
-- El primer Ctrl+C durante `execute()` aborta la `signal` de la acción. Pásala a las API cancelables, como `fetch(url, { signal })`; el trabajo que la ignore seguirá ejecutándose.
-- El cleanup se ejecuta igualmente. Si falla, se imprime el error y el código de salida sigue siendo 130.
-- `SIGTERM`, que envían `docker stop`, Kubernetes, `timeout` y la cancelación de CI, cancela de la misma manera y sale con 143.
-- Cuando el lector de salida estándar desaparece (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con 141. Otros fallos de escritura en salida estándar lanzan un error y salen con 1; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en salida estándar nunca lanzan errores, así que no se da ninguno de los dos casos.
-- `signal.reason.cause` indica qué canceló la ejecución: `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute(app, { signal })`, se conserva su motivo.
-- Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve con 130 o 143 en cuanto termina el cleanup, aunque la acción haya ignorado `signal`. El código posterior a `execute()` se sigue ejecutando; llama a `process.exit(code)` después de `execute()` si necesitas salir con un código de estado en lugar de con la señal.
+- **Señales:** el primer Ctrl+C o `SIGTERM` (de `docker stop`, Kubernetes, `timeout` o CI) aborta la `signal` de la acción y sale con `130` o `143`. Pasa `signal` a las API cancelables, como `fetch(url, { signal })`; el trabajo que la ignore seguirá ejecutándose.
+- **Pipe de salida estándar cerrado (`SIGPIPE`):** cuando un lector posterior termina (como en `app | head -1`), la siguiente escritura en `stdout` lanza un `AbortError`, aborta `signal`, no imprime nada y sale con `141`. Otros fallos de escritura en salida estándar lanzan un error y salen con `1`; los fallos de escritura en stderr se ignoran. En Windows, las escrituras en salida estándar nunca lanzan errores.
+- **Causa de la cancelación:** `signal.reason.cause` es `"SIGINT"`, `"SIGTERM"` o `"SIGPIPE"`. Si es el propio llamador quien aborta mediante `execute(app, { signal })`, se conserva su motivo.
+- **Cancelación manual:** lanza `new DOMException("Cancelled", "AbortError")`.
+- **Cleanup y salida:** el cleanup se ejecuta igualmente; si falla, se imprime su error, pero el estado de salida sigue siendo el código de cancelación (`130`, `143` o `141`). Después de Ctrl+C o `SIGTERM`, `execute()` se resuelve en cuanto termina el cleanup (aunque la acción haya ignorado `signal`), así que el código posterior a `execute()` se sigue ejecutando. De forma predeterminada, en macOS y Linux, Crust [vuelve a emitir la señal al salir](/es/docs/api/errors#cancellation).
 
-Consulta [`execute()`](/es/docs/api/crust#executeapp-options) para obtener más información sobre las señales del llamador y las señales repetidas.
+Consulta [`execute()`](/es/docs/api/crust#cancellation-and-repeated-signals) para obtener más información sobre las señales del llamador y las señales repetidas.
 
 ## Gestionar errores en el código [#handle-errors-in-code]
 
@@ -179,6 +179,7 @@ $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
 
-Los tokens que Crust no puede asociar a un argumento o flag, como un comando desconocido o un argumento posicional de más, se muestran tal cual para que cualquier errata quede a la vista. El texto que proporcionas se imprime tal como lo escribes: eres tú quien debe asegurarse de que los errores que lance un `parse` personalizado y los mensajes de incidencias de Standard Schema no incluyan valores.
+- **Tokens sin correspondencia:** los comandos desconocidos y los argumentos posicionales de más se muestran tal cual para que cualquier errata quede a la vista.
+- **Tus propios mensajes:** los errores que lance un `parse` personalizado y los mensajes de incidencias de Standard Schema se imprimen tal como están escritos, así que eres tú quien debe asegurarse de que no incluyan secretos.
 
 Consulta la [referencia de errores](/es/docs/api/errors) para ver todos los códigos, sus `details` y dónde se propagan los fallos.

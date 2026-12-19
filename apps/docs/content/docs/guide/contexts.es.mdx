@@ -26,7 +26,9 @@ https://api.example.com/status
 
 Evita desestructurar `ctx` (por ejemplo, `const { db, api } = ctx`): leer una propiedad inicia de inmediato la inicialización de ese Context, aunque nunca le hagas `await`.
 
-Proporciona un Context antes de añadir los comandos que lo necesiten. Los descendientes que se añadan más adelante lo heredan. Para aceptar opciones en la factory sin perder la inferencia, anota el segundo parámetro de la inicialización; consulta [Contexts configurables](/es/docs/api/types#contextbuilder).
+Proporciona un Context antes de añadir los comandos que lo necesiten; los descendientes que se añadan más adelante lo heredan.
+
+Para aceptar opciones en la factory sin perder la inferencia, anota el segundo parámetro de la inicialización; consulta [Contexts configurables](/es/docs/api/types#contextbuilder).
 
 ## Uso desde un comando reutilizable [#use-from-a-reusable-command]
 
@@ -186,7 +188,7 @@ Proporciona todas las dependencias. El orden dentro de una misma llamada a `.pro
 
 El comando no cambia, pero no se ejecutan ni `database opened` ni su `database closed` diferido. Un valor de `.of()` no necesita ninguna de las dependencias de la inicialización real y encaja en cualquier lugar donde lo haría la instancia real, como un parámetro de tipo `ReturnType<typeof database>`.
 
-Para sustituir un Context en una app ya ensamblada, pasa `provide` a [`run()`](/es/docs/api/crust#runapp-path-input-options) o a los [helpers de pruebas](/es/docs/modules/testing#captureoptions). Reemplaza el Context del mismo nombre solo durante esa invocación, se proporcione donde se proporcione: en la raíz, en una extensión o en el propio comando (un Context no proporcionado se sigue añadiendo al resolutor del entorno de ejecución, aunque sin registrar sus flags). `.of()` ya tipa el valor del doble según su Context, así que la opción acepta cualquier instancia de Context:
+Para sustituir un Context en una app ensamblada, pasa `provide` a [`run()`](/es/docs/api/crust#runapp-path-input-options) o a los [helpers de pruebas](/es/docs/modules/testing#captureoptions). Reemplaza el Context correspondiente solo durante esa invocación, ya lo proporcione la app, una extensión o el comando. Usa `.of()` para comprobar el tipo del doble de prueba:
 
 <include lang="ts" meta="title=&#x22;work.test.ts&#x22;">
   ../../../examples/guide/contexts-doubles.ts#provide-option

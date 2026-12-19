@@ -7,6 +7,8 @@ import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
+请使用 Bun 1.4+ 或 Node.js 24+ 运行你的 CLI。已经有项目了？直接跳到[手动设置](#manual-setup)。
+
 ## 创建新项目 [#create-a-new-project]
 
 <Steps>
@@ -18,7 +20,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    初始化程序会询问你要使用的运行时 (Bun 或 Node.js) 、构建产物类型，以及是否安装依赖并初始化 Git。对于 Bun 二进制文件，它还会询问**编译模式**：**Bytecode** (默认值) 或 **AOT (experimental)**。AOT 需要 Bun 1.5+，且每个发布目标平台都需要在对应的主机上构建。传入相应的 [flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) 即可跳过这些提示。
+    选择你已安装的运行时，选择构建产物类型，并同意安装依赖。对于 Bun 二进制文件，除非你需要[实验性的 AOT](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)，否则请使用默认的 **Bytecode**。如果不在现有仓库中，你还可以顺便初始化 Git。如需跳过交互式提示，请参阅[初始化程序的 flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)。
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -100,31 +102,23 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     # Hello, Ada!
     ```
 
-    `my-cli build` 会被路由到子命令，其他输入则仍由根命令的 action 处理。内联 `.command()` 适合仅在应用内部使用的命令；如果某个命令需要独立成文件或需要复用，请改用 `defineCommand` 并[拆分文件](/zh-Hans/docs/guide/commands#split-across-files)。
+    `my-cli build` 会运行子命令，而 `my-cli Ada` 仍会将名字传给根命令的 action。如果命令需要复用或[拆分到多个文件](/zh-Hans/docs/guide/commands#split-across-files)，请使用 `defineCommand()`。
 
   </Step>
 
   <Step>
     ### 构建 [#build-it]
 
-    请使用 Node.js 24+ 运行 `crust`，并安装 [Bun](https://bun.com/docs/installation) 1.4+ (需位于 `PATH` 中) 用于构建，即使是 Node.js 项目也不例外。详见[构建要求](/zh-Hans/docs/modules/crust#install)。
+    构建需要 Node.js 24+，且 `PATH` 中需有 [Bun](https://bun.com/docs/installation) 1.4+，即使是 Node.js 项目也不例外。[Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)需要 Node.js 26+，Bun AOT 则需要 Bun 1.5+。
 
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` 会暂存运行时包，或仅为当前机器构建二进制文件 (`crust build --target host`) 。
-    * `start` 会从 `.crust/root/bin/` 运行构建好的 CLI。
-    * `build:release` (仅限二进制文件) 会针对 bytecode 和 Node.js 构建，暂存 `crust.targets` 中列出的所有平台。对于 AOT，请在每个对应的主机上分别运行，然后[合并暂存结果](/zh-Hans/docs/guide/build-and-distribution#combine-binary-builds)。Bun 二进制项目附带一个未启用的 GitHub Actions 示例。
-    * `release` 会运行 `crust publish`，但不会重新构建。请只发布基于当前修订版本的完整暂存结果。
+    `build` 会暂存运行时包，或为当前机器构建二进制文件。`start` 会从 `.crust/root/bin/` 运行构建好的 CLI。你应该会看到 `Hello, Ada!`。
 
-    npm 并非必需：独立二进制文件已内嵌运行时，也可以通过[发布页下载、Homebrew 或其他安装器](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)分发，无需依赖基于 Node 的 npm 启动器。而运行时包仍需依赖所选的运行时。有关目标平台和输出结构的详细信息，请参阅[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。
-
-    <Callout type="info">
-      `create-crust` 和 `crust` CLI 本身就是用 Crust 构建的，可前往其
-      [仓库](https://github.com/chenxin-yan/crust)查看可运行的示例。
-    </Callout>
+    发布前，请按照[构建与分发](/zh-Hans/docs/guide/build-and-distribution#choose-release-targets)暂存你要发布的每个目标平台。生成的 `release` 脚本会直接发布，**不会重新构建**。
 
   </Step>
 </Steps>
