@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
+import type { RunProcessResult } from "@crustjs/utils/process";
 
 import { NODE_BUILTIN_FILTER } from "./code-cache.ts";
 import { processOutput, readBunBuiltins, resolveBunBuildRunner } from "./compilers.ts";
@@ -199,8 +200,11 @@ if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
 }
-if (options.build.compile?.trim?.log) {
-	for (const log of result.logs) console.error(log.message);
+if (options.build.compile) {
+	for (const log of result.logs) {
+		if (log.level === "warn") console.error(log);
+		else if (options.build.compile.trim?.log) console.error(log.message);
+	}
 }
 if (options.startupImports) {
 	const meta = typeof result.metafile === "string" ? JSON.parse(result.metafile) : result.metafile;
@@ -263,7 +267,7 @@ async function runBunPluginDriver(
 	metafile?: string,
 	nodeBuiltins?: string,
 	startupImports?: BunPluginDriverOptions["startupImports"],
-): Promise<string> {
+): Promise<RunProcessResult> {
 	const driverPath = join(cwd, `.crust-build-${randomBytes(6).toString("hex")}.ts`);
 	await writeFile(
 		driverPath,
@@ -329,6 +333,7 @@ export async function execBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	log?: (message: string) => void,
 ): Promise<void> {
+	let result: RunProcessResult;
 	if (settings.bunPlugins.length > 0 || typeof settings.trim === "object") {
 		const build: BunPluginDriverBuild = {
 			entrypoints: [entryPath],
@@ -353,14 +358,16 @@ export async function execBuild(
 			build.bytecode = true;
 			build.format = "esm";
 		}
-		const output = await runBunPluginDriver(build, outfilePath, settings, runner);
-		if (output && typeof settings.trim === "object" && settings.trim.log) {
-			log?.(output);
-		}
-		return;
+		result = await runBunPluginDriver(build, outfilePath, settings, runner);
+	} else {
+		const args = createBunCompileArgs(entryPath, outfilePath, target, settings);
+		result = await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 	}
-	const args = createBunCompileArgs(entryPath, outfilePath, target, settings);
-	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
+	// Bun prints progress on stdout, but a successful build can still warn about runtime failures.
+	const diagnostics = result.stderr.trim();
+	if (diagnostics) {
+		log?.(diagnostics);
+	}
 }
 
 export function createBunCompileArgs(
@@ -584,17 +591,17 @@ export async function runBuildProcess(
 	outfilePath: string,
 	cwd: string,
 	define: Readonly<Record<string, string>> = {},
-): Promise<string> {
+): Promise<RunProcessResult> {
 	const result = await runProcess(runner.command, args, {
 		env: withDefineEnvironment(runner.env, define),
 		cwd,
 		stdio: "collect",
 	});
-	const output = processOutput(result);
 	if (result.exitCode !== 0) {
+		const output = processOutput(result);
 		throw new Error(`Build failed for ${outfilePath}${output ? `:\n${output}` : ""}`);
 	}
-	return output;
+	return result;
 }
 
 /**

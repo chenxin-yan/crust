@@ -23,7 +23,12 @@ it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading
 		});
 	try {
 		mkdirSync(join(cwd, "src"));
-		writeFileSync(join(cwd, "src/cli.ts"), "console.log(process.env.CRUST_TEST_DOTENV);");
+		writeFileSync(
+			join(cwd, "src/cli.ts"),
+			`const file = process.argv[2];
+if (file) await import(file);
+console.log(process.env.CRUST_TEST_DOTENV);`,
+		);
 		writeFileSync(
 			join(cwd, "package.json"),
 			JSON.stringify({
@@ -32,7 +37,7 @@ it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading
 				crust: {
 					artifact: "binary",
 					aot: true,
-					trim: { allow: ["color"], locales: ["en"], log: true },
+					trim: { allow: ["color"], locales: ["en"] },
 				},
 			}),
 		);
@@ -45,10 +50,18 @@ it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading
 			"bin",
 			`probe-${target}${process.platform === "win32" ? ".exe" : ""}`,
 		);
-		for (const flags of [[], ["--aot", "--trim"], ["--no-aot", "--trim"]]) {
+		for (const [flags, mode] of [
+			[[], "AOT"],
+			[["--aot", "--trim"], "AOT"],
+			[["--no-aot", "--trim"], "trim (tools only)"],
+			[["--no-aot"], "bytecode · trim"],
+		] as const) {
 			const result = compile(miseBun, ...flags);
 			expect(result.status, result.stderr).toBe(0);
-			expect(result.stdout).toContain(flags.includes("--no-aot") ? "trim (tools only)" : "AOT");
+			expect(result.stdout).toContain(mode);
+			expect(result.stdout.includes("tools only")).toBe(mode === "trim (tools only)");
+			expect(result.stderr.includes("TS100064")).toBe(mode === "AOT");
+			expect(result.stderr).not.toContain("compile.trim:");
 			writeFileSync(join(cwd, ".env"), "CRUST_TEST_DOTENV=runtime\n");
 			const run = spawnSync(exe, [], { cwd, encoding: "utf8", timeout: 5000 });
 			expect(run.stdout.trim(), run.stderr).toBe("runtime");

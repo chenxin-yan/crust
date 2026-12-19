@@ -7,7 +7,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { cp } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { isWithin } from "@crustjs/utils/path";
@@ -24,13 +24,34 @@ import { BUN_TARGETS, NODE_TARGETS } from "./targets.ts";
 import type { TargetTable } from "./targets.ts";
 
 /** Never follow runner-provided links when copying, rewriting or chmod'ing the release. */
-function checkTree(dir: string): void {
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const path = join(dir, entry.name);
+function* tree(dir: string, base = ""): Generator<string> {
+	for (const entry of readdirSync(join(dir, base), { withFileTypes: true })) {
+		const file = join(base, entry.name);
 		if (entry.isDirectory()) {
-			checkTree(path);
-		} else if (!entry.isFile()) {
-			throw new Error(`Expected a regular file or directory in the stage: ${path}`);
+			yield file + sep;
+			yield* tree(dir, file);
+		} else if (entry.isFile()) {
+			yield file;
+		} else {
+			throw new Error(`Expected a regular file or directory in the stage: ${join(dir, file)}`);
+		}
+	}
+}
+
+function checkCopies(
+	source: string,
+	expected: Set<string>,
+	dest: string,
+	actual: Set<string>,
+): void {
+	for (const file of new Set([...expected, ...actual])) {
+		if (
+			!expected.has(file) ||
+			!actual.has(file) ||
+			(!file.endsWith(sep) &&
+				!readFileSync(join(source, file)).equals(readFileSync(join(dest, file))))
+		) {
+			throw new Error(`Mismatched shared files: ${file} differs between ${source} and ${dest}.`);
 		}
 	}
 }
@@ -40,7 +61,7 @@ function readStage(dir: string, output: string) {
 	if (isWithin(output, path) || isWithin(path, output)) {
 		throw new Error(`Input stage must be separate from ${output}: ${dir}`);
 	}
-	checkTree(path);
+	const files = [...tree(path)];
 	const manifest = readPublishManifest(path);
 	if (
 		manifest.artifact !== "binary" ||
@@ -56,15 +77,37 @@ function readStage(dir: string, output: string) {
 	}
 	// The launchers and their optional dependencies are the only target-specific root files.
 	const { optionalDependencies: _platforms, ...metadata } = root.packageJson;
-	const shared = readdirSync(root.path, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
-		.map((entry) => relative(root.path, join(entry.parentPath, entry.name)))
-		.filter(
+	const launchers = new Set(manifest.root.bins.map((bin) => join("root", "bin", `${bin}.js`)));
+	const shared = new Set(
+		files.filter(
 			(file) =>
-				file !== "package.json" &&
-				!manifest.root.bins.some((bin) => file === join("bin", `${bin}.js`)),
-		)
-		.toSorted();
+				file.startsWith(`artifacts${sep}`) ||
+				(file.startsWith(`root${sep}`) &&
+					file !== join("root", "package.json") &&
+					!launchers.has(file)),
+		),
+	);
+	// Assets are directories. Top-level files here are metadata or executables, not copies.
+	const assets = (base: string) => {
+		const paths = new Set<string>();
+		for (const file of files) {
+			if (!file.startsWith(base + sep)) {
+				continue;
+			}
+			const asset = file.slice(base.length + 1);
+			if (asset.includes(sep) && !(base === "root" && asset.startsWith(`bin${sep}`))) {
+				paths.add(asset);
+			}
+		}
+		return paths;
+	};
+	const expected = assets("root");
+	for (const pkg of packages.slice(0, -1)) {
+		if (!isDeepStrictEqual(pkg.packageJson.publishConfig, root.packageJson.publishConfig)) {
+			throw new Error(`Platform publishConfig does not match the root in ${pkg.path}.`);
+		}
+		checkCopies(root.path, expected, join(pkg.path, "bin"), assets(join(pkg.dir, "bin")));
+	}
 	return { path, manifest, root: root.path, metadata, shared };
 }
 
@@ -100,17 +143,14 @@ export async function combine(cwd: string, stages: ReadonlyArray<string>) {
 			if (
 				!isDeepStrictEqual(current.root.bins, commands) ||
 				!isDeepStrictEqual(current.build, manifest.build) ||
-				!isDeepStrictEqual(input.metadata, first.metadata) ||
-				!isDeepStrictEqual(input.shared, first.shared) ||
-				(input !== first &&
-					input.shared.some(
-						(file) =>
-							!readFileSync(join(first.root, file)).equals(readFileSync(join(input.root, file))),
-					))
+				!isDeepStrictEqual(input.metadata, first.metadata)
 			) {
 				throw new Error(
 					`Incompatible commands, metadata or shared files in ${input.path}. Build all targets from the same revision.`,
 				);
+			}
+			if (input !== first) {
+				checkCopies(first.path, first.shared, input.path, input.shared);
 			}
 			for (const pkg of current.packages) {
 				const target = targets.find((item) => item.targetAlias === pkg.target);

@@ -85,13 +85,24 @@ describe("runDistributeBuild", () => {
 		const project = {
 			name: "@scope/test-cli",
 			version: "1.0.0",
-			crust: { artifact: "binary", aot: true, targets },
+			crust: { artifact: "binary", aot: true, targets, include: ["data"] },
 		};
 		writeFileSync(join(tmpDir, "package.json"), JSON.stringify(project));
+		mkdirSync(join(tmpDir, "data"));
+		writeFileSync(join(tmpDir, "data/payload"), "shared");
 		for (const target of targets) {
 			const stageDir = join(tmpDir, target);
+			const outDir = join(stageDir, "artifacts");
+			mkdirSync(join(outDir, "man"), { recursive: true });
+			writeFileSync(join(outDir, "man/test-cli.1"), "manual");
+			writeFileSync(join(outDir, "summary.txt"), "success");
 			await runDistributeBuild(
-				createPlan(tmpDir, project, { stageDir }),
+				createPlan(tmpDir, project, {
+					stageDir,
+					outDir,
+					validate: true,
+					include: project.crust.include,
+				}),
 				bunDistribution([target]),
 				io,
 			);
@@ -121,6 +132,27 @@ describe("runDistributeBuild", () => {
 		expect(dryRun.status, dryRun.stderr).toBe(0);
 		expect(combine(...targets, ...targets).stderr).toMatch(/duplicate/i);
 		expect(combine("bun-linux-x64").stderr).toMatch(/incomplete/i);
+		const platform = join(tmpDir, "bun-linux-x64/linux-x64");
+		const payload = join(platform, "bin/data/payload");
+		rmSync(payload);
+		expect.soft(combine(...targets).stderr).toContain(join("data", "payload"));
+		writeFileSync(payload, "shared");
+		const manual = join(platform, "bin/man/test-cli.1");
+		writeFileSync(manual, "changed");
+		expect.soft(combine(...targets).stderr).toContain(join("man", "test-cli.1"));
+		writeFileSync(manual, "manual");
+		const metadata = join(platform, "package.json");
+		const original = readJsonObject(metadata);
+		writeFileSync(
+			metadata,
+			JSON.stringify({ ...original, publishConfig: { registry: "https://other.invalid/" } }),
+		);
+		expect.soft(combine(...targets).stderr).toContain("publishConfig");
+		writeFileSync(metadata, JSON.stringify(original));
+		const report = join(tmpDir, "bun-linux-x64/artifacts/summary.txt");
+		writeFileSync(report, "different");
+		expect.soft(combine(...targets).stderr).toContain("summary.txt");
+		writeFileSync(report, "success");
 		const shared = join(tmpDir, "bun-linux-x64/root/README.md");
 		writeFileSync(shared, "different release");
 		expect(combine(...targets).stderr).toContain("shared files");
