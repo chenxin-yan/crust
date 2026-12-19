@@ -378,9 +378,11 @@ export async function execBuild(
 		result = await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 	}
 	// Bun prints progress on stdout, but a successful build can still warn about runtime failures.
-	const diagnostics = result.stderr.trim();
-	if (diagnostics) {
-		log?.(diagnostics);
+	const diagnostics = result.stderr.trimEnd();
+	if (log && diagnostics) {
+		for (const line of diagnostics.split(/\r?\n/)) {
+			log(line);
+		}
 	}
 }
 
