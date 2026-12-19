@@ -298,6 +298,11 @@ describe("create-crust CLI", () => {
 				expect(readme).toContain(`Build output: **${artifact}**`);
 				expect(readme).not.toContain("<%");
 				expect(readme).toContain("npm is optional");
+				const matrix = join(projectDir, ".github/workflows/release-aot.yml.example");
+				const bunBinary = runtime === "bun" && artifact === "binary";
+				expect(existsSync(matrix)).toBe(bunBinary);
+				expect(readme.includes("release-aot.yml.example")).toBe(bunBinary);
+				expect(existsSync(join(projectDir, ".github/workflows/release-aot.yml"))).toBe(false);
 			},
 		);
 	}
