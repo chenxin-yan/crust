@@ -294,7 +294,9 @@ export async function execNodeBinaryBuild(
 				useCodeCache,
 			}),
 		);
-		const output = await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd);
+		const output = processOutput(
+			await runBuildProcess(compiler.runner, [scriptPath], outfilePath, cwd),
+		);
 		const produced = await readdir(exeDir);
 		const [executable, ...others] = produced;
 		if (executable === undefined || others.length > 0) {
