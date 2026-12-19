@@ -13,9 +13,9 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as Char123LangChar125IndexRouteImport } from './routes/{-$lang}/index'
 import { Route as Char123LangChar125DocsDotmdRouteImport } from './routes/{-$lang}/docs[.]md'
+import { Route as ApiSearchChar123localeChar125DotjsonRouteImport } from './routes/api/search/{$locale}[.]json'
 import { Route as Char123LangChar125DocsSplatRouteImport } from './routes/{-$lang}/docs/$'
 import { Route as Char123LangChar125DocsChar123Char125DotmdRouteImport } from './routes/{-$lang}/docs/{$}[.]md'
 
@@ -39,11 +39,6 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSearchRoute = ApiSearchRouteImport.update({
-  id: '/api/search',
-  path: '/api/search',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const Char123LangChar125IndexRoute = Char123LangChar125IndexRouteImport.update({
   id: '/{-$lang}/',
   path: '/{-$lang}/',
@@ -53,6 +48,12 @@ const Char123LangChar125DocsDotmdRoute =
   Char123LangChar125DocsDotmdRouteImport.update({
     id: '/{-$lang}/docs.md',
     path: '/{-$lang}/docs.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiSearchChar123localeChar125DotjsonRoute =
+  ApiSearchChar123localeChar125DotjsonRouteImport.update({
+    id: '/api/search/{$locale}.json',
+    path: '/api/search/{$locale}.json',
     getParentRoute: () => rootRouteImport,
   } as any)
 const Char123LangChar125DocsSplatRoute =
@@ -73,9 +74,9 @@ export interface FileRoutesByFullPath {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/search': typeof ApiSearchRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
+  '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
   '/{-$lang}/docs/{$}.md': typeof Char123LangChar125DocsChar123Char125DotmdRoute
 }
@@ -84,9 +85,9 @@ export interface FileRoutesByTo {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/search': typeof ApiSearchRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}': typeof Char123LangChar125IndexRoute
+  '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
   '/{-$lang}/docs/{$}.md': typeof Char123LangChar125DocsChar123Char125DotmdRoute
 }
@@ -96,9 +97,9 @@ export interface FileRoutesById {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/search': typeof ApiSearchRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
+  '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
   '/{-$lang}/docs/{$}.md': typeof Char123LangChar125DocsChar123Char125DotmdRoute
 }
@@ -109,9 +110,9 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
-    | '/api/search'
     | '/{-$lang}/docs.md'
     | '/{-$lang}/'
+    | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
     | '/{-$lang}/docs/{$}.md'
   fileRoutesByTo: FileRoutesByTo
@@ -120,9 +121,9 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
-    | '/api/search'
     | '/{-$lang}/docs.md'
     | '/{-$lang}'
+    | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
     | '/{-$lang}/docs/{$}.md'
   id:
@@ -131,9 +132,9 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
-    | '/api/search'
     | '/{-$lang}/docs.md'
     | '/{-$lang}/'
+    | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
     | '/{-$lang}/docs/{$}.md'
   fileRoutesById: FileRoutesById
@@ -143,9 +144,9 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
-  ApiSearchRoute: typeof ApiSearchRoute
   Char123LangChar125DocsDotmdRoute: typeof Char123LangChar125DocsDotmdRoute
   Char123LangChar125IndexRoute: typeof Char123LangChar125IndexRoute
+  ApiSearchChar123localeChar125DotjsonRoute: typeof ApiSearchChar123localeChar125DotjsonRoute
   Char123LangChar125DocsSplatRoute: typeof Char123LangChar125DocsSplatRoute
   Char123LangChar125DocsChar123Char125DotmdRoute: typeof Char123LangChar125DocsChar123Char125DotmdRoute
 }
@@ -180,13 +181,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/search': {
-      id: '/api/search'
-      path: '/api/search'
-      fullPath: '/api/search'
-      preLoaderRoute: typeof ApiSearchRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/{-$lang}/': {
       id: '/{-$lang}/'
       path: '/{-$lang}'
@@ -199,6 +193,13 @@ declare module '@tanstack/react-router' {
       path: '/{-$lang}/docs.md'
       fullPath: '/{-$lang}/docs.md'
       preLoaderRoute: typeof Char123LangChar125DocsDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/search/{$locale}.json': {
+      id: '/api/search/{$locale}.json'
+      path: '/api/search/{$locale}.json'
+      fullPath: '/api/search/{$locale}.json'
+      preLoaderRoute: typeof ApiSearchChar123localeChar125DotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/{-$lang}/docs/$': {
@@ -223,9 +224,10 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
-  ApiSearchRoute: ApiSearchRoute,
   Char123LangChar125DocsDotmdRoute: Char123LangChar125DocsDotmdRoute,
   Char123LangChar125IndexRoute: Char123LangChar125IndexRoute,
+  ApiSearchChar123localeChar125DotjsonRoute:
+    ApiSearchChar123localeChar125DotjsonRoute,
   Char123LangChar125DocsSplatRoute: Char123LangChar125DocsSplatRoute,
   Char123LangChar125DocsChar123Char125DotmdRoute:
     Char123LangChar125DocsChar123Char125DotmdRoute,

@@ -22,6 +22,10 @@ type Catalog = {
 };
 export const catalogs: Record<Exclude<Locale, "en">, Catalog> = { ja, es, "zh-Hans": zhHans };
 
+export function searchIndexPath(locale: Locale) {
+	return `/api/search/${locale}.json`;
+}
+
 export function localeFromPath(path: string): Locale {
 	return i18n.languages.find((lang) => path === `/${lang}` || path.startsWith(`/${lang}/`)) ?? "en";
 }
