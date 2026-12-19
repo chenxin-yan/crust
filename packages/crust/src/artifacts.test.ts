@@ -120,7 +120,6 @@ describe("mergeEntryArtifacts", () => {
 	});
 
 	it("rejects a file two entries both write, naming both commands", () => {
-		write("greet/completions/_shared");
 		write("greet/man/greet.1");
 		write("admin/man/greet.1", "overwrite attempt\n");
 		const owners = new Map<string, ArtifactOwner>();
@@ -133,12 +132,9 @@ describe("mergeEntryArtifacts", () => {
 	});
 
 	it("merges a file several entries write with the same bytes, as one API's data shared by bins", () => {
+		const owners = new Map<string, ArtifactOwner>();
 		for (const bin of ["greet", "admin", "third"]) {
 			write(`${bin}/openapi/index.json`, "{}\n");
-		}
-		const owners = new Map<string, ArtifactOwner>();
-
-		for (const bin of ["greet", "admin", "third"]) {
 			mergeEntryArtifacts(join(tmpDir, bin), artifactDir, bin, owners);
 		}
 

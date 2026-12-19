@@ -26,12 +26,14 @@ import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+	defined,
 	floorRuntime,
 	hostTarget,
+	requireTool,
 	seaNodeBinDir,
 	workspaceClosure,
 } from "../../crust/tests/helpers.ts";
-import { defined, jsonArray, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
+import { jsonArray, jsonObject, jsonString, readJsonObject } from "./helpers.ts";
 
 const repoRoot = realpathSync(resolve(import.meta.dirname, "../../.."));
 
@@ -302,7 +304,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			const crust = shim(project, "crust", "@crustjs/cli");
 			const nodeOnly = join(root, "node-only");
 			mkdirSync(nodeOnly);
-			symlinkSync(realpathSync(defined(which("node"), "node on PATH")), join(nodeOnly, "node"));
+			symlinkSync(realpathSync(requireTool("node")), join(nodeOnly, "node"));
 			await run([crust, "--help"], project, 0, 30_000, nodeOnly);
 			const missing = await run(
 				[crust, "build", "--target", bunTarget],
@@ -321,7 +323,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				(await run(["bun", "--version"], project)).stdout.trim(),
 			);
 			expect(jsonObject(built, "packages", 0).target).toBe(target);
-			expect(jsonObject(built, "build")["installed-cli"]).toBeDefined();
+			expect(built.build).toEqual({ "installed-cli": { extensions: [] } });
 			expect(
 				existsSync(
 					join(
@@ -368,20 +370,16 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 			const seaNode = join(root, "sea-node");
 			mkdirSync(seaNode);
 			symlinkSync(realpathSync(join(seaNodeDir, "node")), join(seaNode, "node"));
-			symlinkSync(realpathSync(defined(which("bun"), "bun on PATH")), join(seaNode, "bun"));
+			symlinkSync(realpathSync(requireTool("bun")), join(seaNode, "bun"));
 			const seaPath = [
 				seaNode,
-				...new Set(
-					["tar", "xz"].map((tool) =>
-						dirname(realpathSync(defined(which(tool), `${tool} on PATH`))),
-					),
-				),
+				...new Set(["tar", "xz"].map((tool) => dirname(realpathSync(requireTool(tool))))),
 			].join(delimiter);
 			const seaVersion = (await run(["node", "--version"], consumer, 0, 30_000, seaPath)).stdout
 				.trim()
 				.replace(/^v/, "");
 			pkg.crust = { ...jsonObject(pkg, "crust"), runtime: "node", artifact: "binary" };
-			Object.assign(jsonObject(pkg, "devDependencies"), backend);
+			Object.assign(devDependencies, backend);
 			writeFileSync(join(project, "package.json"), `${JSON.stringify(pkg, null, "\t")}\n`);
 			await install(project);
 			// Fixture-only red/green probe: without the project's tsdown the build says what to
@@ -418,7 +416,7 @@ describe("installed create-crust and crust (Linux/npm)", () => {
 				embeddedRuntimeVersion: seaVersion,
 				packages: [{ target, bins: { "installed-cli": `bin/installed-cli-${target}` } }],
 			});
-			expect(jsonObject(nodeManifest, "build")["installed-cli"]).toBeDefined();
+			expect(nodeManifest.build).toEqual({ "installed-cli": { extensions: [] } });
 			const nodeExecutable = join(project, ".crust", target, `bin/installed-cli-${target}`);
 			const emptyPath = join(root, "empty-path");
 			mkdirSync(emptyPath);

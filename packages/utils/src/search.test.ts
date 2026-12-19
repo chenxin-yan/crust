@@ -48,7 +48,7 @@ describe("createSearchIndex", () => {
 
 	it("matches every name, prefixes and camelCase words", () => {
 		expect(search("tail")).toEqual(["logs"]);
-		expect(search("rot")[0]).toBe("keys rotate");
+		expect(search("rot")).toEqual(["keys rotate"]);
 		expect(search("dry run")).toEqual(["deploy"]);
 	});
 

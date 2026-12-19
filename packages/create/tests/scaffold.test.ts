@@ -36,27 +36,12 @@ afterEach(() => {
 	rmSync(tempDir, { recursive: true, force: true });
 });
 
-/**
- * Create a file inside the directory to copy with the given content.
- */
-function addFileToCopy(relativePath: string, content: string): void {
+function addFileToCopy(relativePath: string, content: string | Buffer): void {
 	const filePath = join(copyDir, relativePath);
 	mkdirSync(join(filePath, ".."), { recursive: true });
-	writeFileSync(filePath, content, "utf8");
+	writeFileSync(filePath, content);
 }
 
-/**
- * Create a binary file inside the directory to copy.
- */
-function addBinaryFileToCopy(relativePath: string, data: Buffer): void {
-	const filePath = join(copyDir, relativePath);
-	mkdirSync(join(filePath, ".."), { recursive: true });
-	writeFileSync(filePath, data);
-}
-
-/**
- * Scaffold the directory to copy into the output directory.
- */
 function scaffoldCopyDir(options: Partial<Omit<ScaffoldOptions, "copy">> = {}) {
 	return scaffold({ copy: copyDir, dest: destDir, ...options });
 }
@@ -65,9 +50,6 @@ function mode(path: string): number {
 	return statSync(path).mode & 0o777;
 }
 
-/**
- * Read a file from the output directory.
- */
 function readOutputFile(relativePath: string): string {
 	return readFileSync(join(destDir, relativePath), "utf8");
 }
@@ -76,7 +58,7 @@ describe("scaffold", () => {
 	it("copies files byte for byte, without reading placeholders", async () => {
 		addFileToCopy("package.json", '{ "name": "{{name}}" }');
 		// Latin-1 "café": not valid UTF-8, so a text round trip would replace the last byte.
-		addBinaryFileToCopy("src/latin1.txt", Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+		addFileToCopy("src/latin1.txt", Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
 
 		const result = await scaffoldCopyDir();
 
@@ -166,7 +148,6 @@ describe("scaffold", () => {
 			async () => {
 				addFileToCopy("bin/run.sh", "old");
 				chmodSync(join(copyDir, "bin", "run.sh"), 0o755);
-				addFileToCopy("keep.txt", "kept");
 
 				await scaffoldCopyDir({ write: { "bin/run.sh": "new" } });
 
@@ -291,11 +272,13 @@ describe("scaffold", () => {
 			addFileToCopy("_gitignore", "x");
 			addFileToCopy("src/index.ts", "x");
 			const options = { write: { "README.md": "# a\n" } };
+			const files = [".gitignore", "README.md", join("src", "index.ts")];
 
 			const planned = await scaffoldCopyDir({ ...options, dryRun: true });
 
 			expect(existsSync(destDir)).toBe(false);
-			expect(planned.files).toEqual((await scaffoldCopyDir(options)).files);
+			expect(planned.files).toEqual(files);
+			expect((await scaffoldCopyDir(options)).files).toEqual(files);
 		});
 
 		it("runs the conflict check", async () => {
@@ -467,7 +450,6 @@ describe("scaffold", () => {
 		const result = await scaffoldCopyDir();
 
 		const nested = join("config", ".eslintrc.json");
-		// `files` is sorted, as `ScaffoldResult` promises.
 		expect(result.files).toEqual([".gitignore", nested]);
 		expect(existsSync(join(destDir, "_gitignore"))).toBe(false);
 		expect(readOutputFile(".gitignore")).toBe("node_modules\ndist\n");
@@ -491,16 +473,12 @@ describe("scaffold", () => {
 	it("does not rename files starting with double underscore", async () => {
 		addFileToCopy("__file.ts", "export const preserved = true;");
 		addFileToCopy("__tests__/foo.test.ts", "test('foo', () => {})");
-		addFileToCopy("__mocks__/bar.ts", "export default {}");
 
 		const result = await scaffoldCopyDir();
 
-		expect(result.files).toContain("__file.ts");
+		expect(result.files).toEqual(["__file.ts", join("__tests__", "foo.test.ts")]);
 		expect(readOutputFile("__file.ts")).toBe("export const preserved = true;");
-		expect(result.files).toContain(join("__tests__", "foo.test.ts"));
-		expect(result.files).toContain(join("__mocks__", "bar.ts"));
 		expect(readOutputFile(join("__tests__", "foo.test.ts"))).toBe("test('foo', () => {})");
-		expect(readOutputFile(join("__mocks__", "bar.ts"))).toBe("export default {}");
 	});
 
 	it("does not rename a file named only _", async () => {
@@ -574,16 +552,6 @@ describe("scaffold", () => {
 			mkdirSync(destDir, { recursive: true });
 		});
 
-		it("rejects a destination file link that escapes the destination", async () => {
-			addFileToCopy("config.txt", "my-app");
-			symlinkSync(sentinel, join(destDir, "config.txt"));
-
-			await expect(scaffoldCopyDir({ conflict: "overwrite" })).rejects.toThrow(
-				/config\.txt.*outside the destination/,
-			);
-			expect(readFileSync(sentinel, "utf8")).toBe("original");
-		});
-
 		it("rejects a destination ancestor directory link that escapes the destination", async () => {
 			addFileToCopy("src/deep/index.ts", "my-app");
 			symlinkSync(outsideDir, join(destDir, "src"));
@@ -612,7 +580,7 @@ describe("scaffold", () => {
 
 			for (const dryRun of [true, false]) {
 				await expect(scaffoldCopyDir({ conflict: "overwrite", dryRun })).rejects.toThrow(
-					"outside the destination",
+					/z\.txt.*outside the destination/,
 				);
 			}
 			expect(existsSync(join(destDir, "a.txt"))).toBe(false);

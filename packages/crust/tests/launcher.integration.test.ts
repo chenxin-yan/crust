@@ -17,10 +17,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { resolveDistributionTarget } from "../src/distribute.ts";
 import type { DistributionTarget } from "../src/distribute.ts";
 import { binaryFilename, generateLauncher } from "../src/launcher.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
-import type { TargetInfo } from "../src/targets.ts";
 import { isRunning } from "./bounded-process.ts";
 import { defined, requireHostTarget } from "./helpers.ts";
 
@@ -91,15 +91,20 @@ afterEach(() => {
 	tmpDir = undefined;
 });
 
+function writeLauncher(root: string, target: DistributionTarget): string {
+	mkdirSync(join(root, "bin"), { recursive: true });
+	const path = join(root, "bin", "app.js");
+	writeFileSync(path, generateLauncher("app", APP_VERSION, [target]));
+	return path;
+}
+
 /** Stages `root/bin/app.js` beside the host platform package in a fresh tmpDir, as `crust build` lays out `.crust/`. */
 function stageLauncher(binarySource = `#!${process.execPath}\n${CHILD_SOURCE}`): string {
 	const dir = mkdtempSync(join(tmpdir(), "crust-launcher-test-"));
 	tmpDir = dir;
 	const target = hostDistributionTarget(dir);
-	mkdirSync(join(dir, "root", "bin"), { recursive: true });
+	const launcherPath = writeLauncher(join(dir, "root"), target);
 	mkdirSync(join(dir, target.targetAlias, "bin"), { recursive: true });
-	const launcherPath = join(dir, "root", "bin", "app.js");
-	writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
 	writePlatformManifest(join(dir, target.targetAlias), target, APP_VERSION);
 	const binaryPath = join(dir, target.targetAlias, "bin", binaryFilename("app", target));
 	writeFileSync(binaryPath, binarySource);
@@ -331,9 +336,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const rootPackage = join(dir, "node_modules", "app");
 		writeBinary(join(dir, "node_modules", target.packageName), target, "hoisted");
 		writeBinary(join(rootPackage, "node_modules", target.packageName), target, "nested");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -352,9 +355,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		// node_modules/parent/node_modules/app, and its platform package at the top.
 		const rootPackage = join(dir, "node_modules", "parent", "node_modules", "app");
 		writeBinary(join(dir, "node_modules", target.packageName), target, "hoisted");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -373,9 +374,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const home = join(dir, "home");
 		writeBinary(join(home, ".node_modules", target.packageName), target, "global");
 		const rootPackage = join(dir, "project", "node_modules", "app");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -394,9 +393,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const stage = join(dir, ".crust");
 		writeBinary(join(dir, "node_modules", target.packageName), target, "installed");
 		writeBinary(join(stage, target.targetAlias), target, "staged");
-		mkdirSync(join(stage, "root", "bin"), { recursive: true });
-		const launcherPath = join(stage, "root", "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(join(stage, "root"), target);
 
 		const { stdout, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -414,9 +411,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const rootPackage = join(parentModules, "app");
 		writeBinary(join(parentModules, target.packageName), target, "other version", "0.9.0");
 		writeBinary(join(dir, "node_modules", target.packageName), target, "this version");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -440,9 +435,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 			JSON.stringify({ name: "other-package", version: APP_VERSION }),
 		);
 		writeBinary(join(dir, "node_modules", target.packageName), target, "this package");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -460,9 +453,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 		const rootPackage = join(dir, "node_modules", "app");
 		writeBinary(join(rootPackage, "node_modules", target.packageName), target, "nested", "0.9.0");
 		writeBinary(join(dir, "node_modules", target.packageName), target, "hoisted", "2.0.0");
-		mkdirSync(join(rootPackage, "bin"), { recursive: true });
-		const launcherPath = join(rootPackage, "bin", "app.js");
-		writeFileSync(launcherPath, generateLauncher("app", APP_VERSION, [target]));
+		const launcherPath = writeLauncher(rootPackage, target);
 
 		const { stdout, stderr, status } = spawnSync(process.execPath, [launcherPath], {
 			encoding: "utf8",
@@ -478,22 +469,7 @@ describe.skipIf(process.platform === "win32")("generated npm launcher platform p
 
 /** The host's target as the launcher sees it, with the platform package named `app-<alias>`. */
 function hostDistributionTarget(dir: string): DistributionTarget {
-	const bunTarget = requireHostTarget();
-	const info: TargetInfo = BUN_TARGETS.info[bunTarget];
-	const target: DistributionTarget = {
-		target: bunTarget,
-		platformKey: info.platformKey,
-		targetAlias: info.alias,
-		packageName: `app-${info.alias}`,
-		packagePathSegment: `app-${info.alias}`,
-		packageDir: join(dir, info.alias),
-		os: info.os,
-		cpu: info.cpu,
-	};
-	if (info.libc) {
-		target.libc = info.libc;
-	}
-	return target;
+	return resolveDistributionTarget(BUN_TARGETS, dir, "app", requireHostTarget());
 }
 
 function writePlatformManifest(packageDir: string, target: DistributionTarget, version: string) {

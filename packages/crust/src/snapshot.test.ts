@@ -101,9 +101,9 @@ describe("buildEntrypoint", () => {
 		const outDir = join(result.directory, "dist");
 
 		expect(result.snapshot.meta.name).toBe("fixture");
-		expect(result.build.extensions).toHaveLength(1);
-		expect(String(result.build.extensions[0]?.id)).toBe("artifact");
-		expect(result.build.extensions[0]?.files).toEqual(["artifact.txt", "assets/bytes.bin"]);
+		expect(result.build.extensions).toMatchObject([
+			{ id: "artifact", files: ["artifact.txt", "assets/bytes.bin"] },
+		]);
 		expect(await readFile(join(outDir, "artifact.txt"), "utf8")).toBe("built");
 		expect(new Uint8Array(await readFile(join(outDir, "assets/bytes.bin")))).toEqual(
 			new Uint8Array([0, 255, 128, 10]),
@@ -277,44 +277,24 @@ describe("buildEntrypoint", () => {
 			await vi.waitFor(() => expect(cleaned.filter(isRunning)).toEqual([]), { timeout: 5000 });
 		}, 20_000);
 
-		/** Prepares an entry that leaves a worker (holding no inherited pipe) in its group, then asserts the worker dies. */
-		async function expectWorkerReaped(
-			body: string,
-			settle: (prepared: Promise<unknown>) => Promise<void>,
-		) {
-			const directory = await mkdtemp(join(tmpdir(), "crust-entry-worker-test-"));
-			tempDirs.push(directory);
-			const entry = join(directory, "cli.ts");
-			const pidFile = join(directory, "pids.json");
-			await writeFile(
-				entry,
-				`import { spawn } from "node:child_process";\n` +
-					`import { writeFileSync } from "node:fs";\n` +
-					`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
-					`const worker = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"], { stdio: "ignore" });\n` +
-					`worker.unref();\n` +
-					`writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify([worker.pid]));\n` +
-					body,
-			);
-
-			await settle(buildEntrypoint(entry, join(directory, "dist"), [], {}, io, directory));
-			const recorded = parsePids(await readFile(pidFile, "utf8"));
-			pids.push(...recorded);
-			expect(recorded).toHaveLength(1);
-			await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
-		}
-
 		it.skipIf(process.platform === "win32")(
 			"kills a worker left in the entry group after a successful preparation",
 			async () => {
-				await expectWorkerReaped(
-					`await execute(new Crust("fixture").action(() => {}));\n`,
-					async (prepared) => {
-						expect(await prepared).toMatchObject({
-							snapshot: { meta: { name: "fixture" } },
-						});
-					},
+				const { directory, snapshot } = await prepare(
+					(project) =>
+						`import { spawn } from "node:child_process";\n` +
+						`import { writeFileSync } from "node:fs";\n` +
+						`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
+						`const worker = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"], { stdio: "ignore" });\n` +
+						`worker.unref();\n` +
+						`writeFileSync(${JSON.stringify(join(project, "pids.json"))}, JSON.stringify([worker.pid]));\n` +
+						`await execute(new Crust("fixture").action(() => {}));\n`,
 				);
+				expect(snapshot.meta.name).toBe("fixture");
+				const recorded = parsePids(await readFile(join(directory, "pids.json"), "utf8"));
+				pids.push(...recorded);
+				expect(recorded).toHaveLength(1);
+				await vi.waitFor(() => expect(recorded.filter(isRunning)).toEqual([]), { timeout: 5000 });
 			},
 			20_000,
 		);

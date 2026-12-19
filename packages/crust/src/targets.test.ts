@@ -18,16 +18,14 @@ describe("resolveTargets", () => {
 
 	it("rejects every short alias with canonical-name guidance and a did-you-mean hint", () => {
 		for (const target of BUN_TARGETS.targets) {
-			const alias = BUN_TARGETS.info[target].alias;
+			const alias = target.slice("bun-".length);
 			expect(() => resolveTargets(BUN_TARGETS, [alias])).toThrow(
-				`Unknown target "${alias}". Targets must use canonical Bun names. Did you mean "${target}"?`,
+				`Unknown target "${alias}". Targets must use canonical Bun names. Did you mean "${target}"?\n  Valid targets: bun-linux-x64`,
 			);
-			expect(() => resolveTargets(BUN_TARGETS, [alias])).toThrow(/Valid targets: bun-linux-x64/);
 		}
 	});
 
-	it("rejects no target names when the table has no target for this machine", () => {
-		// A table with no entries for this platform reproduces the unsupported-host case deterministically.
+	it("rejects an implicit target on an unsupported host", () => {
 		const empty: TargetTable<never> = { runtime: "Bun", targets: [], info: {} };
 		expect(() => resolveTargets(empty, undefined)).toThrow(
 			/No Bun target matches this machine \(\w+-\w+(-musl)?\)/,

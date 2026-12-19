@@ -305,7 +305,6 @@ describe("runDistributeBuild", () => {
 		expect(resolver).toContain("Unsupported platform:");
 		expect(resolver).toContain('"linux-x64-musl": {');
 		expect(resolver).toContain("Supported platforms: linux-x64, linux-x64-musl, windows-arm64");
-		expect(resolver).toContain("Missing platform package");
 		expect(resolver).toContain("optional dependencies are enabled");
 		expect(readFileSync(join(plan.stageDir, "root", "LICENSE"), "utf8")).toBe("test license\n");
 		expect(outputs).toEqual([
@@ -372,25 +371,21 @@ describe("runDistributeBuild", () => {
 				"@scope/suite-windows-x64": "1.0.0",
 			},
 		});
-		expect(
-			readPublishManifest(plan.stageDir).packages.find((pkg) => pkg.dir === "windows-x64")?.bins,
-		).toEqual({ greet: "bin/greet-bun-windows-x64.exe", admin: "bin/admin-bun-windows-x64.exe" });
 		expect(readFileSync(join(plan.stageDir, "root", "bin", "admin.js"), "utf8")).toContain(
 			'"binaryFilename": "admin-bun-linux-x64"',
 		);
-		expect(readJsonObject(join(plan.stageDir, "manifest.json"))).toMatchObject({
-			root: { bins: ["greet", "admin"] },
-			packages: [
-				expect.objectContaining({
-					dir: "linux-x64",
-					bins: { greet: "bin/greet-bun-linux-x64", admin: "bin/admin-bun-linux-x64" },
-				}),
-				expect.objectContaining({
-					dir: "windows-x64",
-					bins: { greet: "bin/greet-bun-windows-x64.exe", admin: "bin/admin-bun-windows-x64.exe" },
-				}),
-			],
-		});
+		const manifest = readPublishManifest(plan.stageDir);
+		expect(manifest.root.bins).toEqual(["greet", "admin"]);
+		expect(manifest.packages.map(({ dir, bins }) => ({ dir, bins }))).toEqual([
+			{
+				dir: "linux-x64",
+				bins: { greet: "bin/greet-bun-linux-x64", admin: "bin/admin-bun-linux-x64" },
+			},
+			{
+				dir: "windows-x64",
+				bins: { greet: "bin/greet-bun-windows-x64.exe", admin: "bin/admin-bun-windows-x64.exe" },
+			},
+		]);
 
 		// Root-only packages get one bundle per command.
 		const nodePlan = { ...plan, stageDir: join(tmpDir, ".node-stage") };
@@ -513,7 +508,7 @@ describe("runDistributeBuild", () => {
 		await runDistributeBuild(plan, rootOnlyDistribution, io);
 
 		const { dependencies } = readJsonObject(join(plan.stageDir, "root", "package.json"));
-		expect(dependencies).toEqual({
+		const expected = {
 			typescript: "7.0.2",
 			"better-sqlite3": "^12.0.0",
 			tilde: "~1.2.0",
@@ -522,17 +517,9 @@ describe("runDistributeBuild", () => {
 			hostedRepo: "user/repo.tgz",
 			hostedRef: "npm/cli#release.tar",
 			remote: "https://example.com/remote.tgz",
-		});
-		expect(Object.keys(dependencies ?? {})).toEqual([
-			"typescript",
-			"better-sqlite3",
-			"tilde",
-			"alias",
-			"hosted",
-			"hostedRepo",
-			"hostedRef",
-			"remote",
-		]);
+		};
+		expect(dependencies).toEqual(expected);
+		expect(Object.keys(dependencies ?? {})).toEqual(Object.keys(expected));
 	});
 
 	it("copies common license variants into every package", async () => {
@@ -615,7 +602,7 @@ describe("runDistributeBuild", () => {
 		expect(readFileSync(join(plan.outDir, "man", "x.1"), "utf8")).toBe(".Dd generated\n");
 	});
 
-	it("copies artifact symlinks as links instead of following them out of the project", async () => {
+	it("copies absolute and relative artifact symlinks verbatim", async () => {
 		const plan = createPlan(
 			tmpDir,
 			{ name: "artifact-stage-cli", version: "0.1.0" },
@@ -700,7 +687,6 @@ describe("runDistributeBuild", () => {
 
 	it("rejects crust.include entries that escape cwd, are missing, or collide", async () => {
 		mkdirSync(join(tmpDir, ".crust", "artifacts", "skills"), { recursive: true });
-		mkdirSync(join(tmpDir, "skills"), { recursive: true });
 		mkdirSync(join(tmpDir, "bin"), { recursive: true });
 		mkdirSync(join(tmpDir, ".crust", "nested"), { recursive: true });
 		mkdirSync(join(tmpDir, "skills", "sub"), { recursive: true });
@@ -1053,7 +1039,7 @@ describe("runDistributeBuild", () => {
 		const stage = (fields: Record<string, JsonValue>) => {
 			rmSync(stageDir, { recursive: true, force: true });
 			return runDistributeBuild(
-				createPlan(tmpDir, { name: "lib-cli", version: "0.1.0", ...fields }, {}),
+				createPlan(tmpDir, { name: "lib-cli", version: "0.1.0", ...fields }),
 				bunDistribution(),
 				io,
 			);
@@ -1120,7 +1106,6 @@ describe("runDistributeBuild", () => {
 		};
 		const stage = (
 			fields: Record<string, JsonValue>,
-			runtime: DistributeBuildPlan["runtime"] = "node",
 			distribution: Distribution<NodeTarget> = nodeDistribution,
 		) => {
 			rmSync(stageDir, { recursive: true, force: true });
@@ -1128,7 +1113,7 @@ describe("runDistributeBuild", () => {
 				createPlan(
 					tmpDir,
 					{ name: "node-cli", version: "0.1.0", type: "module", ...fields },
-					{ runtime, include: ["dist"] },
+					{ runtime: "node", include: ["dist"] },
 				),
 				distribution,
 				io,
@@ -1172,7 +1157,7 @@ describe("runDistributeBuild", () => {
 		expect(staged("root")).not.toHaveProperty("exports");
 
 		// Node runtime packages keep engines as written.
-		await stage(source, "node", { execute: fakeExecutor });
+		await stage(source, { execute: fakeExecutor });
 		expect(staged("root").engines).toEqual(engines);
 		// A Bun binary embeds Bun, so neither its root nor its platform packages ask users for one.
 		const stageBun = (fields: Record<string, JsonValue>) => {

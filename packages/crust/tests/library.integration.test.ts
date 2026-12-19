@@ -96,14 +96,12 @@ describe("carried CommonJS exports", () => {
 		};
 		writeFileSync(join(project, "package.json"), JSON.stringify(pkg));
 		const consume = 'import lib from "commonjs-cli"; console.log(lib.value);';
-		const before = await runBoundedProcess(
-			requireTool("node"),
-			["--input-type=module", "-e", consume],
-			{
-				cwd: project,
+		const importLibrary = (cwd: string) =>
+			runBoundedProcess(requireTool("node"), ["--input-type=module", "-e", consume], {
+				cwd,
 				timeout: 4000,
-			},
-		);
+			});
+		const before = await importLibrary(project);
 		expect(before.exitCode, before.stderr).toBe(0);
 		expect(before.stdout.trim()).toBe("1");
 
@@ -124,14 +122,7 @@ describe("carried CommonJS exports", () => {
 		writeFileSync(join(project, "dist", "package.json"), JSON.stringify({ type: "commonjs" }));
 		await build({ cwd: project, validate: false, typecheck: false });
 		const staged = join(project, ".crust", "root");
-		const after = await runBoundedProcess(
-			requireTool("node"),
-			["--input-type=module", "-e", consume],
-			{
-				cwd: staged,
-				timeout: 4000,
-			},
-		);
+		const after = await importLibrary(staged);
 		expect(after.exitCode, after.stderr).toBe(0);
 		expect(after.stdout).toBe(before.stdout);
 		const cli = await runBoundedProcess(requireTool("node"), ["bin/commonjs-cli.js"], {
@@ -149,14 +140,7 @@ describe("carried CommonJS exports", () => {
 			JSON.stringify({ ...pkg, exports: "./dist/index.cjs" }),
 		);
 		await build({ cwd: project, validate: false, typecheck: false });
-		const explicit = await runBoundedProcess(
-			requireTool("node"),
-			["--input-type=module", "-e", consume],
-			{
-				cwd: staged,
-				timeout: 4000,
-			},
-		);
+		const explicit = await importLibrary(staged);
 		expect(explicit.exitCode, explicit.stderr).toBe(0);
 		expect(explicit.stdout).toBe(before.stdout);
 	});

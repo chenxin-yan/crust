@@ -127,6 +127,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 	const bin = join(tmpDir, ".crust", "root", "bin");
 	const shipped = ["_pre.bytecode.js", "_pre.bytecode.js.jsc", "_pre.esm.js"];
 
+	const forceEsmFallback = () => {
+		const path = join(bin, "pre.js");
+		const launcher = readFileSync(path, "utf8");
+		const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
+		expect(launcher).toMatch(identity);
+		writeFileSync(path, launcher.replace(identity, '"0.0.0+0"'));
+	};
+
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
 	/** Builds the files in `src/` and returns what the Bundle line says about bytecode. */
@@ -209,7 +217,6 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(runAll(bin)).toEqual(plain);
 			expect(run(bin, ["where"]).stdout).toBe("_pre.bytecode.js\n");
 
-			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
 			const bytecodeSource = readFileSync(join(bin, "_pre.bytecode.js"));
 
 			// A damaged or missing .jsc file: Bun parses the bytecode build's source instead.
@@ -230,9 +237,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			writeFileSync(join(bin, "_pre.bytecode.js"), bytecodeSource);
 
 			// Any other Bun runs the ESM form.
-			const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
-			expect(launcher).toMatch(identity);
-			writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+			forceEsmFallback();
 			expect(run(bin, ["where"]).stdout).toBe("_pre.esm.js\n");
 			expect(runAll(bin)).toEqual(plain);
 		} finally {
@@ -260,7 +265,6 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		);
 		vi.stubEnv("PATH", `${shimDir}:${process.env.PATH}`);
 		try {
-			expect(process.cwd().startsWith(realpathSync(tmpDir))).toBe(false);
 			const where =
 				'console.log(/_pre\\.\\w+\\.js/.exec(new Error().stack ?? "")?.[0] ?? "pre.js");\n';
 			expect(await buildProject({ "cli.ts": where }, { bytecode: true, validate: false })).toEqual([
@@ -313,8 +317,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			expect(await buildProject(files, { bytecode: true, validate: false })).toEqual([
 				"bytecode on",
 			]);
-			const buns = runtimeBuns();
-			for (const runtime of buns) {
+			for (const runtime of runtimeBuns()) {
 				// The bytecode form on the Bun that compiled it, the ESM form on any other.
 				const form = runtime === bun ? "_pre.bytecode.js" : "_pre.esm.js";
 				expect(run(bin, [], runtime)).toEqual({
@@ -325,10 +328,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				expect(asImported.stdout).not.toContain("ran as main");
 				expect(asImported).toEqual(imported(plainDir, runtime));
 			}
-			const launcher = readFileSync(join(bin, "pre.js"), "utf8");
-			const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
-			expect(launcher).toMatch(identity);
-			writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+			forceEsmFallback();
 			expect(run(bin, [])).toEqual({ ...plain, stderr: "_pre.esm.js\n" });
 		} finally {
 			rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -346,8 +346,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"bytecode on",
 			]);
 			for (const runtime of runtimeBuns()) {
-				expect({ minify, ...run(bin, [], runtime) }).toEqual({
-					minify,
+				expect(run(bin, [], runtime), `${runtime}, minify=${minify}`).toEqual({
 					stdout: "true\n",
 					stderr: "",
 					status: 0,
@@ -363,10 +362,7 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"if (process.env.PRE_SLOW === import.meta.dir) await new Promise((resolve) => setTimeout(resolve, 200));\nconsole.log(import.meta.url);\n",
 		};
 		expect(await buildProject(files, { bytecode: true, validate: false })).toEqual(["bytecode on"]);
-		const launcher = readFileSync(join(bin, "pre.js"), "utf8");
-		const identity = /"\d+\.\d+\.\d+[^"+]*\+[0-9a-f]+"/;
-		expect(launcher).toMatch(identity);
-		writeFileSync(join(bin, "pre.js"), launcher.replace(identity, '"0.0.0+0"'));
+		forceEsmFallback();
 		// Two packages; the second's path has a space and a %, and is also reached through a bin link.
 		const a = join(`${tmpDir}-a`, "bin");
 		const b = join(`${tmpDir}-b %25`, "bin");
@@ -488,17 +484,15 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				"globalThis.initialized = true;\nexport const id = 6;\n",
 			);
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir, [], runtime).stdout).toBe(
-					'{"required":6,"loaded":true,"initialized":true}\n',
-				);
-				expect(run(bytecodeDir, [], runtime)).toEqual(run(plainDir, [], runtime));
+				const plain = run(plainDir, [], runtime);
+				expect(plain.stdout).toBe('{"required":6,"loaded":true,"initialized":true}\n');
+				expect(run(bytecodeDir, [], runtime)).toEqual(plain);
 			}
 			rmSync(join(installed, "node_modules", "side"), { recursive: true });
 			for (const runtime of runtimeBuns()) {
-				expect(run(plainDir, [], runtime).stdout).toBe(
-					'{"required":false,"loaded":false,"initialized":false}\n',
-				);
-				expect(run(bytecodeDir, [], runtime)).toEqual(run(plainDir, [], runtime));
+				const plain = run(plainDir, [], runtime);
+				expect(plain.stdout).toBe('{"required":false,"loaded":false,"initialized":false}\n');
+				expect(run(bytecodeDir, [], runtime)).toEqual(plain);
 			}
 		} finally {
 			rmSync(installed, { recursive: true, force: true });

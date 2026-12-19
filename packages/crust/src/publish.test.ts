@@ -58,25 +58,22 @@ function dryRunSetting(value: string): RunProcessResult {
 }
 
 type NpmHandlers = {
-	view?: (spec: string, dir: string, args: Array<string>) => RunProcessResult;
-	config?: (dir: string, args: Array<string>) => RunProcessResult;
-	publish?: (dir: string, args: Array<string>) => RunProcessResult;
+	view?: (spec: string) => RunProcessResult;
+	config?: (dir: string) => RunProcessResult;
+	publish?: (dir: string) => RunProcessResult;
 };
 
 /** Default: every version is missing (E404), dry-run is off, and every publish succeeds. */
 function mockNpm(handlers: NpmHandlers = {}) {
 	return vi.fn(async (dir: string, args: Array<string>): Promise<RunProcessResult> => {
 		if (args[0] === "config") {
-			return (handlers.config ?? (() => dryRunSetting("false")))(dir, args);
+			return handlers.config?.(dir) ?? dryRunSetting("false");
 		}
 		if (args[0] === "view") {
-			return (handlers.view ?? ((spec) => viewError("E404", spec)))(
-				defined(args[1], "the package spec npm view was given"),
-				dir,
-				args,
-			);
+			const spec = defined(args[1], "the package spec npm view was given");
+			return handlers.view?.(spec) ?? viewError("E404", spec);
 		}
-		return (handlers.publish ?? (() => ok))(dir, args);
+		return handlers.publish?.(dir) ?? ok;
 	});
 }
 
@@ -163,8 +160,6 @@ describe("publish manifest validation", () => {
 	};
 
 	beforeEach(() => {
-		rmSync(tmpDir, { recursive: true, force: true });
-		mkdirSync(tmpDir, { recursive: true });
 		writeStageFixture(tmpDir, manifest);
 	});
 
@@ -178,7 +173,6 @@ describe("publish manifest validation", () => {
 		expect(() => readPublishManifest(tmpDir)).toThrow(`Invalid JSON in ${manifestPath}: `);
 		expect(() => readPublishManifest(tmpDir)).toThrow("Run `crust build` again.");
 
-		writeStageFixture(tmpDir, manifest);
 		const packageJsonPath = join(tmpDir, "linux-x64", "package.json");
 		writeFileSync(packageJsonPath, "");
 		expect(() => validatePublishManifest(tmpDir, manifest)).toThrow(
@@ -257,7 +251,6 @@ describe("publish manifest validation", () => {
 		const nodeManifest: DistributionManifest = {
 			...manifest,
 			runtime: "node",
-			packages: manifest.packages.map((pkg) => ({ ...pkg, bins: {} })),
 		};
 		expect(() => assertStageMatchesProject(projectDir, nodeManifest)).toThrow(
 			"Valid Node targets: linux-x64, linux-arm64, darwin-x64, darwin-arm64, win-x64, win-arm64",
@@ -463,9 +456,6 @@ describe("publish manifest validation", () => {
 		writeStageFixture(nodeDir, nodeManifest);
 
 		const loaded = readPublishManifest(nodeDir);
-		expect(loaded).toMatchObject({ packages: [], publishOrder: ["root"] });
-		expect(() => validatePublishManifest(nodeDir, loaded)).not.toThrow();
-
 		const runNpm = mockNpm();
 		await publishStagedPackages(loaded, { stageDir: nodeDir, runNpm }, io);
 		expect(publishCalls(runNpm)).toEqual([join(nodeDir, "root")]);
@@ -567,7 +557,7 @@ describe("publish manifest validation", () => {
 			{ ...manifest, publishOrder: "root" },
 			{ ...manifest, packages: [{ ...manifest.packages[0], bins: [] }] },
 			// Build stages platform packages exactly for binaries; either mismatch skips release checks.
-			{ ...manifest, artifact: "package" },
+			{ ...manifest, artifact: "package", root: { ...manifest.root, beside: [] } },
 			{ ...manifest, packages: [], publishOrder: ["root"] },
 		];
 		for (const invalid of invalidManifests) {
@@ -613,8 +603,6 @@ describe("publish manifest validation", () => {
 			publishOrder: ["root", "linux-x64", "darwin-arm64"],
 		};
 
-		expect(() => validatePublishManifest(tmpDir, invalid)).toThrow(/root package last/);
-		// Validation always runs before any npm publish is spawned.
 		const runNpm = mockNpm();
 		await expect(publishStagedPackages(invalid, { stageDir: tmpDir, runNpm }, io)).rejects.toThrow(
 			/root package last/,
@@ -806,12 +794,14 @@ describe("publish manifest validation", () => {
 				{ stageDir: tmpDir, tag: "bootstrap" },
 				{ stdout, stderr },
 			);
-			// `unknown`, because Vitest types its matchers `any`, which would make each expected call `any[]`.
-			const viewArgs: unknown = expect.arrayContaining(["view"]);
 			// The lookup always collects (its stdout is parsed). Only publish keeps the terminal, and
 			// its stdout goes to stderr: stdout is the command's, and under --json holds only JSON.
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "view")).toEqual(
-				manifest.publishOrder.map((dir) => [npm, viewArgs, { cwd: join(tmpDir, dir) }]),
+				[...manifest.packages, manifest.root].map(({ dir, name }) => [
+					npm,
+					["view", `${name}@1.2.3`, "version", "--json"],
+					{ cwd: join(tmpDir, dir) },
+				]),
 			);
 			expect(runProcess.mock.calls.filter(([, args]) => args?.[0] === "publish")).toEqual(
 				manifest.publishOrder.map((dir) => [

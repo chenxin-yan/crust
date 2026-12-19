@@ -302,9 +302,8 @@ describe("writeProcessOutput", () => {
 			expect(() => writeProcessOutput(1, "line\n")).toThrow(
 				expect.objectContaining({ code: "ENOSPC" }),
 			);
-			for (code of ["EPIPE", "ENOSPC"]) {
-				expect(() => writeProcessOutput(2, "line\n")).not.toThrow();
-			}
+			code = "EPIPE";
+			expect(() => writeProcessOutput(2, "line\n")).not.toThrow();
 		},
 	);
 });

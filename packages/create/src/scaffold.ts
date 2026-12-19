@@ -208,11 +208,12 @@ export async function scaffold(options: ScaffoldOptions): Promise<ScaffoldResult
 	// filesystem.
 	const folded = new Map<string, string>();
 	for (const [relPath, { source, text }] of plan) {
-		const other = folded.get(relPath.toLowerCase());
+		const lower = relPath.toLowerCase();
+		const other = folded.get(lower);
 		if (other !== undefined) {
 			throw new Error(`"${other}" and "${relPath}" differ only in letter case.`);
 		}
-		folded.set(relPath.toLowerCase(), relPath);
+		folded.set(lower, relPath);
 		if (source !== undefined && text === undefined) {
 			accessSync(source, constants.R_OK);
 		}

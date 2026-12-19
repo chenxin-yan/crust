@@ -70,10 +70,13 @@ describe("getWindowsShimCommand", () => {
 		});
 	});
 
-	it("caret-escapes spaces in the resolved shim path", () => {
-		const invocation = getWindowsShimCommand(String.raw`C:\bad tools\bun.cmd`, [], false, "win32");
-		expect(invocation?.args[3]).toBe(String.raw`"C:\bad^ tools\bun.cmd"`);
-	});
+	it.each([String.raw`C:\bad tools\bun.cmd`, "C:/bad tools/bun.cmd"])(
+		"caret-escapes spaces in the resolved shim path %s",
+		(path) => {
+			const invocation = getWindowsShimCommand(path, [], false, "win32");
+			expect(invocation?.args[3]).toBe(String.raw`"C:\bad^ tools\bun.cmd"`);
+		},
+	);
 
 	it("rejects unsafe shell characters before selecting a command shim", () => {
 		expect(() =>
@@ -89,7 +92,6 @@ describe("getWindowsShimCommand", () => {
 				`Windows command shim argument 1 ${JSON.stringify(value)}`,
 			);
 		}
-		expect(() => getWindowsShimCommand("C:/bad tools/bun.cmd", [], false, "win32")).not.toThrow();
 	});
 });
 

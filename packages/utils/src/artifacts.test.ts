@@ -109,7 +109,7 @@ describe("artifactPath", () => {
 		expect(artifactPath("skills")).toBe(resolve(import.meta.dirname, "..", "skills"));
 	});
 
-	it("resolves .crust/root under the nearest package root of argv[1] when running from source", async () => {
+	it("uses the nearest source package root or the current snapshot output", async () => {
 		await writeFile(join(tmpDir, "package.json"), "{}");
 		await mkdir(join(tmpDir, "src"));
 		process.argv[1] = join(tmpDir, "src", "cli.ts");
@@ -120,6 +120,10 @@ describe("artifactPath", () => {
 		for (const path of ["templates/base/a.txt", String.raw`templates\base\a.txt`]) {
 			expect(artifactPath(path)).toBe(join(tmpDir, ".crust", "root", "templates", "base", "a.txt"));
 		}
+
+		// .crust/root holds the previous build; sections must read what earlier hooks wrote.
+		vi.stubEnv(BUILD_OUT_DIR_ENV, join(tmpDir, ".crust", "artifacts"));
+		expect(artifactPath("skills")).toBe(join(tmpDir, ".crust", "artifacts", "skills"));
 	});
 
 	it("resolves .crust/root under argv[1] itself when it is a package directory (`node .`)", async () => {
@@ -142,16 +146,6 @@ describe("artifactPath", () => {
 		process.argv[1] = join(consumer, "node_modules", ".bin", "cli");
 		await symlink(join(source, "src", "cli.ts"), process.argv[1], "file");
 		expect(artifactPath("templates")).toBe(join(source, ".crust", "root", "templates"));
-	});
-
-	it("resolves the build output directory while crust build prepares the snapshot", async () => {
-		// .crust/root holds the previous build; sections must read what earlier hooks wrote.
-		await writeFile(join(tmpDir, "package.json"), "{}");
-		await mkdir(join(tmpDir, "src"));
-		process.argv[1] = join(tmpDir, "src", "cli.ts");
-		await writeFile(process.argv[1], "");
-		vi.stubEnv(BUILD_OUT_DIR_ENV, join(tmpDir, ".crust", "artifacts"));
-		expect(artifactPath("skills")).toBe(join(tmpDir, ".crust", "artifacts", "skills"));
 	});
 
 	it("resolves a path under a crust.include folder to that folder in the project from source", async () => {
