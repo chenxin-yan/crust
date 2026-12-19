@@ -4,8 +4,9 @@ import { didYouMean, help, json, updateNotifier, version } from "crustjs/extensi
 import { man } from "crustjs/man";
 import { skills } from "crustjs/skills";
 
-// Named imports, so the build embeds these fields and not the whole package.json.
-import { description, name, version as currentVersion } from "../package.json";
+import pkg from "../package.json" with { type: "json" };
+
+const { description, name, version: currentVersion } = pkg;
 
 /** The completed root builder and Extensions for the `crust` CLI. */
 export const crustBase = new Crust("crust", { description }).extend(

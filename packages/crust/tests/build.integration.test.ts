@@ -450,34 +450,12 @@ describe.skipIf(hostTarget() === null)(
 		// A cwd whose bunfig preload cannot resolve: Bun standalones that autoload
 		// bunfig.toml die here with `preload not found` before any user code runs.
 		const preloadCwd = join(tmpDir, "unresolvable-preload");
-		// Crust's own staged host binary, in the crust package's .crust/, which its build
-		// task also owns and the installed-tool smoke packs.
-		const crustBinary = stagedBunBinary(crustPackageDir, "crust", requireHostTarget());
+		const cli = join(crustPackageDir, ".crust", "root", "bin", "crust.js");
 
-		beforeAll(async () => {
+		beforeAll(() => {
 			mkdirSync(preloadCwd, { recursive: true });
 			writeFileSync(join(preloadCwd, "bunfig.toml"), 'preload = ["@opentui/solid/preload"]\n');
 			writeFileSync(join(preloadCwd, ".env"), "PUBLIC_MESSAGE=from-cwd-env\n");
-
-			// The build task stages every target, host included. Restaging only the host here
-			// would replace that stage while other test files read it.
-			if (existsSync(crustBinary)) {
-				return;
-			}
-			const cwd = vi.spyOn(process, "cwd").mockReturnValue(crustPackageDir);
-			try {
-				const { exitCode, stderr } = await captureExecute(new Crust("test").add(buildCommand), [
-					"build",
-					"--target",
-					requireHostTarget(),
-					"--no-validate",
-				]);
-				if (exitCode !== 0) {
-					throw new Error(stderr);
-				}
-			} finally {
-				cwd.mockRestore();
-			}
 		});
 
 		afterAll(() => {
@@ -538,8 +516,8 @@ await execute(new Crust("preload-cli").action(() => {}));
 			});
 
 			const { exitCode, stderr } = await runBoundedProcess(
-				crustBinary,
-				["build", "--no-typecheck"],
+				requireTool("node"),
+				[cli, "build", "--no-typecheck"],
 				{
 					cwd: projectDir,
 					timeout: 4000,

@@ -37,17 +37,8 @@
 		}
 	},
 	"crust": {
-		"artifact": "binary",
-		"targets": [
-			"bun-linux-x64",
-			"bun-linux-arm64",
-			"bun-linux-x64-musl",
-			"bun-linux-arm64-musl",
-			"bun-darwin-x64",
-			"bun-darwin-arm64",
-			"bun-windows-x64",
-			"bun-windows-arm64"
-		],
+		"runtime": "node",
+		"artifact": "package",
 		"include": [
 			"schema",
 			"dist"
@@ -59,9 +50,9 @@
 	"scripts": {
 		"build": "vp run build:task",
 		"stage": "vp run stage:task",
-		"release": "bun src/cli.ts publish",
-		"dev": "bun src/cli.ts",
-		"start": "bun .crust/root/bin/crust.js",
+		"release": "node src/cli.ts publish",
+		"dev": "node src/cli.ts",
+		"start": "node .crust/root/bin/crust.js",
 		"check:types": "vp run check:types:task",
 		"test": "vp run test:task"
 	},
@@ -87,6 +78,7 @@
 		"vite-plus": "catalog:"
 	},
 	"engines": {
-		"bun": ">=1.4.0"
+		"bun": ">=1.4.0",
+		"node": ">=24"
 	}
 }

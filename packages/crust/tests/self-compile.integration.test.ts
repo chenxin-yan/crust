@@ -14,20 +14,21 @@ import { delimiter, dirname, join } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import pkg from "../package.json";
 import { BUN_TARGETS } from "../src/targets.ts";
 import { linkFramework, miseRuntime, requireHostTarget } from "./helpers.ts";
 
-it("builds a typed CLI using AOT Crust with Bun and bytecode Crust without it", () => {
+it("builds a typed CLI with experimental AOT and bytecode builds of Crust using external Bun", () => {
 	const bun = miseRuntime("bun", "1.5.0");
 	const path = `${dirname(bun)}${delimiter}${process.env.PATH}`;
 	const target = requireHostTarget();
 	const root = join(import.meta.dirname, "..");
 	const cwd = mkdtempSync(join(tmpdir(), "crust-self-build-"));
 	const fixture = join(cwd, "fixture");
-	const run = (dir: string, command: string, args: Array<string>, search = path) => {
+	const run = (dir: string, command: string, args: Array<string>) => {
 		const result = spawnSync(command, args, {
 			cwd: dir,
-			env: { ...process.env, PATH: search, NO_UPDATE_NOTIFIER: "1" },
+			env: { ...process.env, PATH: path, NO_UPDATE_NOTIFIER: "1" },
 			encoding: "utf8",
 			timeout: 60_000,
 		});
@@ -35,8 +36,15 @@ it("builds a typed CLI using AOT Crust with Bun and bytecode Crust without it", 
 		return result.stdout;
 	};
 	try {
-		// Stage in isolation: the regular stage belongs to the installer and release tests.
-		for (const file of ["package.json", "dist", "schema"]) {
+		// Only this fixture targets Bun binaries. Production ships a Node package.
+		writeFileSync(
+			join(cwd, "package.json"),
+			JSON.stringify({
+				...pkg,
+				crust: { ...pkg.crust, runtime: "bun", artifact: "binary" },
+			}),
+		);
+		for (const file of pkg.crust.include) {
 			cpSync(join(root, file), join(cwd, file), { recursive: true });
 		}
 		symlinkSync(join(root, "src"), join(cwd, "src"), "junction");
@@ -81,7 +89,7 @@ await execute(new Crust("hello").action(({ stdout }) => stdout("hello from the f
 				"bin",
 				`crust-${target}${process.platform === "win32" ? ".exe" : ""}`,
 			);
-			const output = run(fixture, cli, ["build"], aot ? path : "");
+			const output = run(fixture, cli, ["build"]);
 			expect(output).toContain("Type check");
 			expect(output).toContain("Snapshot");
 			expect(run(fixture, bun, [".crust/root/bin/hello.js"]).trim()).toBe("hello from the fixture");

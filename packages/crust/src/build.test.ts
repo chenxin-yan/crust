@@ -1416,7 +1416,7 @@ console.log(sync, rejected);`,
 		).rejects.toThrow('package.json engines.bun is not a valid semver range: "latest"');
 		expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 
-		// Under Node there is no embedded Bun to fall back to: a missing bun fails before staging too.
+		// A missing compiler must not replace the previous stage.
 		writeProject({ name: "engine-cli" }, 'console.log("hi");\n');
 		mkdirSync(stageDir);
 		writeFileSync(join(stageDir, "kept.txt"), "kept\n");
@@ -1438,7 +1438,7 @@ console.log(sync, rejected);`,
 		"selects and validates the node binary compiler and tsdown's requirements before staging",
 		async () => {
 			const nodePath = requireTool("node");
-			const bunDir = dirname(requireTool("bun"));
+			const bun = requireTool("bun");
 			const nodeBinary = {
 				cwd: tmpDir,
 				artifact: "binary",
@@ -1484,7 +1484,9 @@ console.log(sync, rejected);`,
 				);
 				expect(existsSync(join(stageDir, "kept.txt"))).toBe(true);
 
-				vi.stubEnv("PATH", "");
+				rmSync(join(shimDir, "node"));
+				symlinkSync(bun, join(shimDir, "bun"));
+				vi.stubEnv("PATH", shimDir);
 				await expect(build(nodeBinary)).rejects.toThrow(
 					"Node is required for node standalone binaries but was not found on PATH.",
 				);
@@ -1495,7 +1497,7 @@ console.log(sync, rejected);`,
 			expect(existsSync(join(stageDir, "manifest.json"))).toBe(false);
 
 			// Node runtime packages need neither tsdown's node nor tsdown: Bun bundles them.
-			vi.stubEnv("PATH", bunDir);
+			vi.stubEnv("PATH", dirname(bun));
 			await expect(
 				build({ cwd: tmpDir, artifact: "package", validate: false }),
 			).resolves.toHaveProperty("stageDir", stageDir);

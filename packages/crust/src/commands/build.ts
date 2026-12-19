@@ -10,7 +10,7 @@ import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
  */
 export const buildCommand = defineCommand(
 	"build",
-	{ description: "Build your CLI for Bun or Node" },
+	{ description: "Build your CLI for Bun or Node (requires bun on PATH)" },
 	(command) =>
 		command
 			.flags({

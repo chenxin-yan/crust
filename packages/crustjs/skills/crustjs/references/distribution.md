@@ -2,7 +2,7 @@
 
 ## Choose what runs on the user's machine
 
-Keep `crustjs` as the framework and `@crustjs/cli` as the local build tool. For operating flags, consult the installed `crust` command's help. Configure the project in `package.json`:
+Keep `crustjs` as the framework and `@crustjs/cli` as the local build tool. The CLI runs on Node.js. Check that `bun` is on `PATH` before building, even for Node.js targets. For operating flags, consult the installed `crust` command's help. Configure the project in `package.json`:
 
 - Map each `bin` key to its executable source entry. The key must match the corresponding `new Crust(name)`. Keep definitions deterministic: preparation needs to discover the same commands as a normal run. Move network calls, credential reads and costly action-only imports into the action or lazy Context setup.
 - Choose `crust.runtime` for the actual runtime (Node or Bun). Set `crust.artifact` to `"package"` when users supply it, or `"binary"` to embed it. Declare release `crust.targets` for binaries. Use `crust.external` only for runtime packages that need dependencies installed separately, such as native addons. Keep the framework bundled.

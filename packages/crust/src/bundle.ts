@@ -8,12 +8,7 @@ import type { JsonValue } from "@crustjs/utils/json";
 import { runProcess } from "@crustjs/utils/process";
 
 import { NODE_BUILTIN_FILTER } from "./code-cache.ts";
-import {
-	bunCompileTarget,
-	processOutput,
-	readBunBuiltins,
-	resolveBunBuildRunner,
-} from "./compilers.ts";
+import { processOutput, readBunBuiltins, resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 import type { BunTarget } from "./targets.ts";
@@ -43,26 +38,18 @@ export const DEFINE_ENV_KEY = /^process\.env\.([^.]+)$/;
  * Snapshot is prepared, and an env file's `$NAME` expands from it in both steps.
  *
  * On Windows (`win32`), drops any differently-cased host entry for the same variable so the
- * child process cannot read the stale host value; preserves `BUN_BE_BUN=1` when `baseEnv`
- * runs a standalone `crust` binary as Bun.
+ * child process cannot read the stale host value.
  */
 export function withDefineEnvironment(
 	baseEnv: Readonly<NodeJS.ProcessEnv>,
 	define: Readonly<Record<string, string>>,
 	platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-	const preserveBunBeBun = baseEnv.BUN_BE_BUN === "1";
 	const env = { ...baseEnv };
 	for (const [key, literal] of Object.entries(define)) {
 		const name = DEFINE_ENV_KEY.exec(key)?.[1];
 		const value = name === undefined ? undefined : parseJsonText(literal);
 		if (name === undefined || typeof value !== "string") {
-			continue;
-		}
-		if (
-			preserveBunBeBun &&
-			(platform === "win32" ? name.toLowerCase() === "bun_be_bun" : name === "BUN_BE_BUN")
-		) {
 			continue;
 		}
 		if (platform === "win32") {
@@ -342,7 +329,6 @@ export async function execBuild(
 	runner: BuildRunner = resolveBunBuildRunner(),
 	log?: (message: string) => void,
 ): Promise<void> {
-	const compileTarget = bunCompileTarget(target, runner);
 	if (settings.bunPlugins.length > 0 || typeof settings.trim === "object") {
 		const build: BunPluginDriverBuild = {
 			entrypoints: [entryPath],
@@ -350,7 +336,7 @@ export async function execBuild(
 			env: "PUBLIC_*",
 			target: "bun",
 			compile: {
-				target: compileTarget,
+				target,
 				outfile: outfilePath,
 				autoloadBunfig: false,
 			},
@@ -373,7 +359,7 @@ export async function execBuild(
 		}
 		return;
 	}
-	const args = createBunCompileArgs(entryPath, outfilePath, compileTarget, settings);
+	const args = createBunCompileArgs(entryPath, outfilePath, target, settings);
 	await runBuildProcess(runner, args, outfilePath, settings.cwd, settings.define);
 }
 

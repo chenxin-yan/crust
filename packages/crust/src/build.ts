@@ -34,12 +34,7 @@ import { installBytecodeLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BunTrim } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
-import {
-	assertTargetsBuildableWithoutBun,
-	processOutput,
-	resolveBinaryCompiler,
-	resolveBunBuildRunner,
-} from "./compilers.ts";
+import { processOutput, resolveBinaryCompiler, resolveBunBuildRunner } from "./compilers.ts";
 import type { BuildCompiler, BuildRunner } from "./compilers.ts";
 import {
 	CRUST_DIR,
@@ -755,8 +750,6 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 }
 
 type SelectedCompilers = {
-	/** Bun runner for Command Snapshots. */
-	snapshotRunner: BuildRunner;
 	/** The compiler a binary embeds, as its step line names it; a runtime package embeds none. */
 	compiler?: string;
 	stage: (prepared: PreparedEntries | undefined) => Promise<Array<BuildArtifact>>;
@@ -872,23 +865,24 @@ function entryDefines(plan: BuildPlan, command: string | undefined) {
 }
 
 /**
- * Selects every compiler the build uses, once, before anything is staged, so a
- * missing tool or an engines mismatch fails before any work. Binaries use
+ * Selects the binary compiler before staging. Binaries use
  * the selected compiler's own version (`resolveBinaryCompiler`, or
  * `resolveNodeBinaryCompiler` with tsdown's requirements for node, whose
  * targets' embedded Node binaries are also provisioned here); runtime
  * packages are bundled by Bun and embed no runtime, so engines stay a consumer
  * requirement there and are not checked against the bundler.
  */
-async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCompilers> {
+async function selectCompilers(
+	plan: BuildPlan,
+	io: LineIO,
+	runner: BuildRunner,
+): Promise<SelectedCompilers> {
 	const forEntry = (command?: string): BuildPlan => ({
 		...plan,
 		define: entryDefines(plan, command),
 	});
 	if (plan.artifact === "package") {
-		const runner = resolveBunBuildRunner();
 		return {
-			snapshotRunner: runner,
 			stage: (prepared) =>
 				runDistributeBuild(
 					plan,
@@ -911,10 +905,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		const compiler = await resolveNodeBinaryCompiler(plan.userPackageJson, plan.cwd);
 		// Downloads and unpacks each target's Node now, so a missing tar/xz/unzip keeps the stage.
 		const useCodeCache = await provisionNodeExeTargets(plan.targets, plan.cwd, compiler);
-		// Bun bundles every command before tsdown, even without Command Snapshots.
-		const bunRunner = resolveBunBuildRunner();
 		return {
-			snapshotRunner: bunRunner,
 			compiler: `${compilerName(compiler)}${dim(` · code cache ${formatCodeCache(useCodeCache)}`)}`,
 			stage: async (prepared) => {
 				// The Bun bundle does not depend on the target: build it once per command.
@@ -928,13 +919,7 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 						let bundle = bundles.get(entry);
 						if (bundle === undefined) {
 							bundle = join(bundleDir, `${bundles.size}.mjs`);
-							await execScriptBuild(
-								"node",
-								resolve(plan.cwd, entry),
-								bundle,
-								forEntry(),
-								bunRunner,
-							);
+							await execScriptBuild("node", resolve(plan.cwd, entry), bundle, forEntry(), runner);
 							bundles.set(entry, bundle);
 						}
 						await execNodeBinaryBuild(
@@ -956,13 +941,16 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 			},
 		};
 	}
-	const compiler: BuildCompiler = await resolveBinaryCompiler(plan.userPackageJson, plan.cwd);
+	const compiler: BuildCompiler = await resolveBinaryCompiler(
+		plan.userPackageJson,
+		plan.cwd,
+		runner,
+	);
 	if ((plan.aot || plan.trim) && !satisfies(compiler.version, ">=1.5.0")) {
 		throw new Error(
 			`--aot and --trim require Bun >=1.5.0. Found Bun ${compiler.version} (${compiler.runner.command}). Put a newer bun first on PATH.`,
 		);
 	}
-	assertTargetsBuildableWithoutBun(plan.targets, compiler.runner);
 	let description = compilerName(compiler);
 	if (plan.aot || plan.bytecode) {
 		description += dim(plan.aot ? " · AOT" : " · bytecode");
@@ -971,7 +959,6 @@ async function selectCompilers(plan: BuildPlan, io: LineIO): Promise<SelectedCom
 		description += dim(plan.aot ? " · trim" : " · trim (tools only)");
 	}
 	return {
-		snapshotRunner: compiler.runner,
 		compiler: description,
 		stage: (prepared) =>
 			runDistributeBuild(
@@ -1064,6 +1051,7 @@ const lines = (text: string) => (text.trim() ? text.trimEnd().split(/\r?\n/) : [
  */
 async function typecheckProject(
 	cwd: string,
+	runner: BuildRunner,
 	io: LineIO,
 	extra: ReadonlyArray<string>,
 ): Promise<string> {
@@ -1095,7 +1083,6 @@ async function typecheckProject(
 	const version =
 		isJsonObject(manifest) && typeof manifest.version === "string" ? ` ${manifest.version}` : "";
 	// bin/tsc is a JavaScript launcher (TypeScript 7's starts its native compiler).
-	const runner = resolveBunBuildRunner();
 	const result = await runProcess(runner.command, [tsc, ...args], {
 		env: runner.env,
 		cwd,
@@ -1201,9 +1188,8 @@ export async function withStage<T>(
  * come from `bin`; the runtime, artifact, Bun plugins, extra directories,
  * external dependencies, and `define` constants from package.json `crust`. The
  * project's own `tsc --noEmit` runs first unless `typecheck` is false. The type check,
- * bundling, and Command Snapshots run in bun subprocesses (bun on PATH, or the
- * running Bun executable), so this works under Node as well when Bun is installed; Node
- * binaries need a node on PATH that the project's tsdown can build executables with.
+ * bundling, and Command Snapshots use the first `bun` on PATH, even when called under Bun.
+ * Node binaries also need a node on PATH that the project's tsdown can build executables with.
  *
  * Throws on any failure, leaving the previous `.crust/` stage untouched: the
  * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the
@@ -1253,10 +1239,11 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 				);
 			}
 		}
+		const runner = resolveBunBuildRunner();
 		const tscArgs = options.tscArgs ?? [];
 		if (options.typecheck ?? true) {
 			const started = performance.now();
-			const checked = await typecheckProject(cwd, io, tscArgs);
+			const checked = await typecheckProject(cwd, runner, io, tscArgs);
 			io.stdout(stepLine("Type check", checked, formatDuration(performance.now() - started)));
 		} else if (tscArgs.length > 0) {
 			throw new Error(
@@ -1264,16 +1251,14 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			);
 		}
 		const selecting = performance.now();
-		const compilers = await selectCompilers(plan, io);
+		const compilers = await selectCompilers(plan, io, runner);
 		if (compilers.compiler !== undefined) {
 			io.stdout(
 				stepLine("Compiler", compilers.compiler, formatDuration(performance.now() - selecting)),
 			);
 		}
 		// validate: false skips the snapshots (and so the name check and hooks), not the bin validation above.
-		const prepared = plan.validate
-			? await prepareEntries(plan, io, compilers.snapshotRunner)
-			: undefined;
+		const prepared = plan.validate ? await prepareEntries(plan, io, runner) : undefined;
 		const reports = prepared?.reports;
 		const artifacts = await compilers.stage(prepared);
 		commit();
