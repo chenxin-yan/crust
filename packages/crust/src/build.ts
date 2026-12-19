@@ -1119,7 +1119,7 @@ async function typecheckProject(
 }
 
 /**
- * Takes `.crust.lock` in the real project directory `project`, which `crust build` holds while
+ * Takes `.crust.lock` in the real project directory `project`, which `crust build` or `crust combine` holds while
  * it stages and replaces `.crust/`, and `crust publish` (not a dry run) while it reads and
  * uploads it. Returns the lock directory; throws when another process holds it.
  */
@@ -1140,12 +1140,56 @@ export function lockProject(project: string): string {
 				? `\n  It holds the previous build: move ${previous} back to ${stageDir} first.`
 				: "";
 		throw new Error(
-			`crust build or crust publish is already using ${project}, or an interrupted build or publish left its lock.\n` +
-				`  Remove ${lockDir} only after confirming no build or publish is running.${restore}`,
+			`crust build, crust combine or crust publish is already using ${project}, or an interrupted command left its lock.\n` +
+				`  Remove ${lockDir} only after confirming no build, combine or publish is running.${restore}`,
 			{ cause: error },
 		);
 	}
 	return lockDir;
+}
+
+/** Keep the previous stage until a complete replacement is ready, even across a failed rename. */
+export async function withStage<T>(
+	cwd: string,
+	run: (staging: string, commit: () => void) => Promise<T>,
+): Promise<T> {
+	const lockDir = lockProject(realpathSync(cwd));
+	// Set when the lock holds the only copy of the previous build.
+	let keepLock = false;
+	try {
+		const staging = join(lockDir, "stage");
+		const stageDir = join(cwd, CRUST_DIR);
+		return await run(staging, () => {
+			// The previous stage is moved aside, not deleted, so a failed swap can put it back.
+			const previous = join(lockDir, "previous");
+			const hadStage = existsSync(stageDir);
+			if (hadStage) {
+				renameSync(stageDir, previous);
+			}
+			try {
+				renameSync(staging, stageDir);
+			} catch (error) {
+				if (!hadStage) {
+					throw error;
+				}
+				try {
+					renameSync(previous, stageDir);
+				} catch {
+					keepLock = true;
+					throw new Error(
+						`Could not replace ${stageDir}, nor restore the previous build, which is kept in ${previous}.\n` +
+							`  Move it back to ${stageDir}, then remove ${lockDir}.`,
+						{ cause: error },
+					);
+				}
+				throw error;
+			}
+		});
+	} finally {
+		if (!keepLock) {
+			rmSync(lockDir, { recursive: true, force: true });
+		}
+	}
 }
 
 /**
@@ -1170,11 +1214,7 @@ export function lockProject(project: string): string {
  */
 export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 	const cwd = resolve(options.cwd ?? process.cwd());
-	const lockDir = lockProject(realpathSync(cwd));
-	// Set when the lock holds the only copy of the previous build.
-	let keepLock = false;
-	try {
-		const staging = join(lockDir, "stage");
+	return withStage(cwd, async (staging, commit) => {
 		const planned = planBuild(options, cwd);
 		const stageDir = planned.stageDir;
 		const plan: BuildPlan = { ...planned, stageDir: staging, outDir: join(staging, "artifacts") };
@@ -1236,30 +1276,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			: undefined;
 		const reports = prepared?.reports;
 		const artifacts = await compilers.stage(prepared);
-		// The previous stage is moved aside, not deleted, so a failed swap can put it back.
-		const previous = join(lockDir, "previous");
-		const hadStage = existsSync(stageDir);
-		if (hadStage) {
-			renameSync(stageDir, previous);
-		}
-		try {
-			renameSync(staging, stageDir);
-		} catch (error) {
-			if (!hadStage) {
-				throw error;
-			}
-			try {
-				renameSync(previous, stageDir);
-			} catch {
-				keepLock = true;
-				throw new Error(
-					`Could not replace ${stageDir}, nor restore the previous build, which is kept in ${previous}.\n` +
-						`  Move it back to ${stageDir}, then remove ${lockDir}.`,
-					{ cause: error },
-				);
-			}
-			throw error;
-		}
+		commit();
 		// Printed only once the new tree is .crust/, so a failed swap never follows a success line.
 		const packageDirs = artifacts
 			.filter(({ kind }) => kind === "package-json")
@@ -1284,9 +1301,5 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
 			result.reports = reports;
 		}
 		return result;
-	} finally {
-		if (!keepLock) {
-			rmSync(lockDir, { recursive: true, force: true });
-		}
-	}
+	});
 }

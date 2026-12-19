@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -78,6 +79,90 @@ describe("runDistributeBuild", () => {
 	});
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+	it("combines runner stages into one publishable release without replacing it on errors", async () => {
+		const targets: Array<BunTarget> = ["bun-linux-x64", "bun-darwin-arm64"];
+		const project = {
+			name: "@scope/test-cli",
+			version: "1.0.0",
+			crust: { artifact: "binary", aot: true, targets, include: ["data"] },
+		};
+		writeFileSync(join(tmpDir, "package.json"), JSON.stringify(project));
+		mkdirSync(join(tmpDir, "data"));
+		writeFileSync(join(tmpDir, "data/payload"), "shared");
+		for (const target of targets) {
+			const stageDir = join(tmpDir, target);
+			const outDir = join(stageDir, "artifacts");
+			mkdirSync(join(outDir, "man"), { recursive: true });
+			writeFileSync(join(outDir, "man/test-cli.1"), "manual");
+			writeFileSync(join(outDir, "summary.txt"), "success");
+			await runDistributeBuild(
+				createPlan(tmpDir, project, {
+					stageDir,
+					outDir,
+					validate: true,
+					include: project.crust.include,
+				}),
+				bunDistribution([target]),
+				io,
+			);
+		}
+		const run = (...args: Array<string>) =>
+			spawnSync("bun", [join(import.meta.dirname, "cli.ts"), ...args], {
+				cwd: tmpDir,
+				encoding: "utf8",
+				timeout: 15_000,
+			});
+		const combine = (...dirs: Array<string>) => run("combine", ...dirs);
+		const result = combine(...targets.toReversed());
+		expect(result.status, result.stderr).toBe(0);
+		const stage = join(tmpDir, ".crust");
+		const manifest = readPublishManifest(stage);
+		expect(manifest.publishOrder).toEqual(["linux-x64", "darwin-arm64", "root"]);
+		const launcher = readFileSync(join(stage, "root/bin/test-cli.js"), "utf8");
+		for (const target of targets) {
+			expect(launcher).toContain(`test-cli-${target}`);
+		}
+		const dryRun = run("publish", "--dry-run");
+		expect(dryRun.status, dryRun.stderr).toBe(0);
+		expect(combine(...targets, ...targets).stderr).toMatch(/duplicate/i);
+		expect(combine("bun-linux-x64").stderr).toMatch(/incomplete/i);
+		const platform = join(tmpDir, "bun-linux-x64/linux-x64");
+		const payload = join(platform, "bin/data/payload");
+		rmSync(payload);
+		expect.soft(combine(...targets).stderr).toContain(join("data", "payload"));
+		writeFileSync(payload, "shared");
+		const manual = join(platform, "bin/man/test-cli.1");
+		writeFileSync(manual, "changed");
+		expect.soft(combine(...targets).stderr).toContain(join("man", "test-cli.1"));
+		writeFileSync(manual, "manual");
+		const metadata = join(platform, "package.json");
+		const original = readJsonObject(metadata);
+		writeFileSync(
+			metadata,
+			JSON.stringify({ ...original, publishConfig: { registry: "https://other.invalid/" } }),
+		);
+		expect.soft(combine(...targets).stderr).toContain("publishConfig");
+		writeFileSync(metadata, JSON.stringify(original));
+		const report = join(tmpDir, "bun-linux-x64/artifacts/summary.txt");
+		writeFileSync(report, "different");
+		expect.soft(combine(...targets).stderr).toContain("summary.txt");
+		writeFileSync(report, "success");
+		const shared = join(tmpDir, "bun-linux-x64/root/README.md");
+		writeFileSync(shared, "different release");
+		expect(combine(...targets).stderr).toContain("shared files");
+		rmSync(shared);
+		symlinkSync(join(tmpDir, "src"), shared, "junction");
+		expect(combine(...targets).stderr).toContain("regular file");
+		rmSync(shared);
+		const path = join(tmpDir, "bun-linux-x64/manifest.json");
+		writeFileSync(
+			path,
+			JSON.stringify({ ...readJsonObject(path), embeddedRuntimeVersion: "1.5.1" }),
+		);
+		expect(combine(...targets).stderr).toMatch(/runtime version/i);
+		expect(readPublishManifest(stage)).toEqual(manifest);
+	}, 30_000);
 
 	it("stages manifests, package metadata, resolver, licenses, and fake binary outputs", async () => {
 		const packageJson = {
