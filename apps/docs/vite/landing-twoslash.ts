@@ -43,7 +43,7 @@ export function landingTwoslash(): Plugin {
 			const out: Record<string, Root> = {};
 			for (const [key, { file, lang }] of Object.entries(SNIPPET_SOURCES)) {
 				const path = join(root, file);
-				this.addWatchFile(path); // editing a snippet invalidates this module
+				this.addWatchFile(path);
 				out[key] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
 					lang,
 					themes: CODE_THEMES,

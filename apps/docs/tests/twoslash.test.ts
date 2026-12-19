@@ -48,12 +48,14 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		const codeText = node => node.type === "text" ? node.value : node.tagName === "PopupContent" ? "" : children(node).map(codeText).join("");
 		const authoredHighlights = (source, meta) =>
 			[...source.matchAll(/\[!code highlight(?::(\d+))?\]/g)].reduce((sum, [, lines = "1"]) => sum + Number(lines), 0) +
-			[...(meta.match(/\{([\d,-]+)\}/)?.[1].split(",") ?? [])].reduce((sum, range) => {
+			(meta.match(/\{([\d,-]+)\}/)?.[1].split(",") ?? []).reduce((sum, range) => {
 				const [start, end = start] = range.split("-").map(Number);
 				return sum + end - start + 1;
 			}, 0);
 
+		const checked = new Set();
 		function checkRendered(key, source, meta, hast) {
+			checked.add(key);
 			const nodes = walk(hast);
 			const highlighted = nodes.filter(node => /\bline\b/.test(node.properties?.class ?? "") && /\bhighlighted\b/.test(node.properties.class));
 			assert.equal(highlighted.length, authoredHighlights(source, meta), key + ": highlighted lines");
@@ -90,7 +92,6 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		}
 
 		// Expand each <include> with Fumadocs' own remark-include, so regions and dedent match the page.
-		const checked = new Set();
 		let plain = 0;
 		let annotated = 0;
 		const pages = [
@@ -117,11 +118,10 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 				const popups = checkRendered(specifier, include.value, meta, hast);
 				if (meta.split(/\s+/).includes("twoslash")) assert.ok(popups > 0, specifier + ": twoslash meta without a selection");
 				popups ? annotated++ : plain++;
-				checked.add(specifier);
 			}
 		}
 		assert.ok(plain > 0 && annotated > 0, "both plain and annotated includes are rendered");
-		for (const key of Object.keys(EXPECTED_HOVERS)) if (!key.startsWith("examples/")) assert.ok(checked.has(key), key + " is not included by a checked page");
+		for (const key of Object.keys(EXPECTED_HOVERS)) assert.ok(checked.has(key), key + " was not rendered");
 		highlighter.dispose();
 	`,
 		],

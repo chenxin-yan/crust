@@ -25,7 +25,6 @@ export const RUNTIMES: ReadonlyArray<Runtime> = [
 
 export type Feature = {
 	key: keyof typeof home.showcase.features;
-	/** Snippet shown in the code panel while this tab is active, and its header slots. */
 	code: SnippetKey;
 	file: string;
 	lang: string;

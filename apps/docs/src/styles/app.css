@@ -103,7 +103,6 @@ code.shiki {
 	outline-offset: 2px;
 }
 
-/* Code block container styling */
 pre:has(> code.shiki) {
 	border: 1px solid var(--color-fd-border);
 }

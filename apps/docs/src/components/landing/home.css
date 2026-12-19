@@ -9,7 +9,6 @@
 	--fn-border: #d8d0c6;
 	--fn-glow-opacity: 0.04;
 	--fn-grain-opacity: 0.004;
-	--fn-string-color: #a85e00;
 	--fn-btn-primary-text: #ffffff;
 }
 
@@ -24,7 +23,6 @@
 	--fn-border: #2a2220;
 	--fn-glow-opacity: 0.06;
 	--fn-grain-opacity: 0.008;
-	--fn-string-color: #d4a868;
 	--fn-btn-primary-text: #0c0806;
 }
 
@@ -197,7 +195,6 @@
 	color: var(--fn-primary);
 }
 
-/* Code block */
 .fn-code {
 	background: var(--fn-surface);
 	border: 1px solid var(--fn-border);
@@ -274,7 +271,6 @@
 	color: var(--shiki-dark) !important;
 }
 
-/* Buttons */
 .fn-btn-primary {
 	background: var(--fn-molten);
 	color: var(--fn-btn-primary-text);
@@ -316,7 +312,6 @@
 	border-color: var(--fn-dim);
 }
 
-/* Accent dot */
 .fn-dot {
 	width: 6px;
 	height: 6px;
@@ -332,7 +327,6 @@
 	font-weight: 600;
 }
 
-/* Module row */
 .fn-module-row {
 	display: flex;
 	justify-content: space-between;
@@ -360,7 +354,6 @@
 	font-size: 14px;
 }
 
-/* Version badge */
 .fn-badge-version {
 	font-size: 10px;
 	color: var(--fn-molten);
@@ -371,7 +364,6 @@
 	letter-spacing: 0.5px;
 }
 
-/* Hero layout */
 .fn-hero-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
@@ -402,7 +394,6 @@
 	color: var(--fn-primary);
 }
 
-/* Hero section */
 .fn-hero-section {
 	padding: 80px 40px 48px;
 	max-width: 1100px;
@@ -427,7 +418,6 @@
 	gap: 12px;
 }
 
-/* Footer */
 .fn-footer {
 	padding: 20px 40px;
 	border-top: 1px solid var(--fn-border);

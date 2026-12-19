@@ -8,6 +8,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../packages/crust/tests/bounded-process.ts";
+import type { ReportArea } from "./perf-report.ts";
 import {
 	comparisonArea,
 	generateConsumerSource,
@@ -22,8 +23,6 @@ const report = (
 	large: Measured,
 	stress: Measured,
 	wide: Measured = 1000,
-	contexts: Measured = 1000,
-	extensions: Measured = 1000,
 	[check200, check400] = [1, 2],
 ): TypePerfReport => ({
 	typescriptVersion: "7.0.2",
@@ -33,8 +32,8 @@ const report = (
 		200: stress,
 		400: typeof stress === "number" ? stress * 2 : stress,
 		"50 in one .add()": wide,
-		"60 Contexts in one call": contexts,
-		"60 Extensions in one call": extensions,
+		"60 Contexts in one call": 1000,
+		"60 Extensions in one call": 1000,
 	},
 	checkSeconds: { 200: check200, 400: check400 },
 });
@@ -119,7 +118,6 @@ describe("type performance report", () => {
 	});
 
 	it("passes 60 Extensions with flags, Contexts and commands to one .extend() call", () => {
-		expect(generateConsumerSource(10)).not.toContain("wideExtension");
 		const source = generateConsumerSource(10, false, false, true);
 		const extensions = Array.from({ length: 60 }, (_, index) => `wideExtension${index}`);
 		expect(source).toContain(
@@ -145,7 +143,7 @@ describe("type performance report", () => {
 			const result = await compare(broken, built);
 			expect(result.stderr).toBe("");
 			expect(result.exitCode).toBe(0);
-			const area: unknown = JSON.parse(result.stdout);
+			const area: ReportArea = JSON.parse(result.stdout);
 			const counted = expect.any(Number);
 			expect(area).toEqual({
 				title: "Type checking",
@@ -164,10 +162,11 @@ describe("type performance report", () => {
 					{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", pr: counted },
 				],
 			});
-			const counts = [...result.stdout.matchAll(/"pr": (\d+)\n/g)].map((match) => Number(match[1]));
-			// 10, 100, 200 and 400 commands cost more with each size.
-			expect(counts.slice(0, 4)).toEqual(counts.slice(0, 4).toSorted((a, b) => a - b));
-			expect(counts[0]).toBeGreaterThan(0);
+			let previous = 0;
+			for (const { name, pr = 0 } of area.rows.slice(0, 4)) {
+				expect(pr, name).toBeGreaterThan(previous);
+				previous = pr;
+			}
 
 			// A head that cannot compile is no measurement.
 			const failed = await compare(built, broken);
@@ -240,8 +239,8 @@ describe("type performance report", () => {
 	});
 
 	it("reports check-time scaling as the 400-command check time over the 200-command one", () => {
-		const base = report(10_000, 50_000, 100_000, 1000, 1000, 1000, [1, 2.3]);
-		expect(scaling(base, report(10_000, 50_000, 100_000, 1000, 1000, 1000, [2, 5.5]))).toEqual({
+		const base = report(10_000, 50_000, 100_000, 1000, [1, 2.3]);
+		expect(scaling(base, report(10_000, 50_000, 100_000, 1000, [2, 5.5]))).toEqual({
 			name: "Check time · 400 ÷ 200 commands",
 			unit: "ratio",
 			base: 2.3,

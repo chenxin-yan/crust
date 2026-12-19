@@ -78,7 +78,6 @@ function FurnaceHome() {
 	return (
 		<HomeLayout {...baseOptions(locale)}>
 			<div className="furnace-home">
-				{/* Hero */}
 				<section className="fn-hero-section">
 					<a
 						href={roadmapUrl}
@@ -99,7 +98,6 @@ function FurnaceHome() {
 					</a>
 
 					<div className="fn-hero-grid">
-						{/* Left — text content */}
 						<div>
 							<h1 className="fn-condensed fn-hero-title">
 								<T>Build CLIs agents can use.</T>
@@ -118,7 +116,6 @@ function FurnaceHome() {
 								{messages.description}
 							</p>
 
-							{/* Install — pick a package manager, click the command to copy */}
 							<Tabs
 								className="fn-install"
 								groupId={PACKAGE_MANAGER_GROUP_ID}
@@ -180,7 +177,6 @@ function FurnaceHome() {
 							</div>
 						</div>
 
-						{/* Right — code sample */}
 						<div className="fn-code">
 							<div className="fn-code-header">
 								<span>src/cli.ts</span>
@@ -193,10 +189,8 @@ function FurnaceHome() {
 					</div>
 				</section>
 
-				{/* Showcase: real code and real output, driven by scroll */}
 				<Showcase messages={messages.showcase} />
 
-				{/* Modules */}
 				<section className="fn-content-section">
 					<h2 className="fn-eyebrow">{messages.modules}</h2>
 
@@ -228,7 +222,6 @@ function FurnaceHome() {
 					))}
 				</section>
 
-				{/* Footer */}
 				<footer className="fn-footer">
 					<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
 						<span className="fn-dot" />

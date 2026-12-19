@@ -46,31 +46,21 @@ for (const [name, text] of Object.entries(modules)) {
 }
 const filename = join(dir, "extension.ts");
 
-/** `packages/crustjs/src/extensions/did-you-mean.ts` before Extensions shared nothing but Core, its id passed to `define`. */
+/** The three cross-Extension calls from the former did-you-mean error handler. */
 function didYouMean(define: string): string {
-	return `import { CrustError, defineExtension } from "crustjs";
-
+	return `import { defineExtension } from "crustjs";
 import { renderHelpFor } from "./help.ts";
 import { jsonRequested } from "./json.ts";
 import { withTypedColorFlag } from "./no-color.ts";
 
-export const didYouMean = ${define}("crust:did-you-mean").factory((extension, options = {}) => {
-	const mode = options.mode ?? "error";
-	return extension.onError(async (error, context) => {
-		if (error.is("COMMAND_NOT_FOUND")) {
-			const { reportUnknownCommand, suggestCommand } = await import("./did-you-mean-report.ts");
-			if (jsonRequested(context)) {
-				suggestCommand(error);
-				return undefined;
-			}
-			return () =>
-				reportUnknownCommand(error, context, mode, (command, path) =>
-					withTypedColorFlag(context, () => renderHelpFor(context.stdout, command, path)),
-				);
-		}
-		return undefined;
-	});
-});`;
+export const didYouMean = ${define}("crust:did-you-mean").factory((extension) =>
+	extension.onError((_error, context) => {
+		if (jsonRequested(context)) return undefined;
+		return () => withTypedColorFlag(context, () =>
+			renderHelpFor(context.stdout, context.command, context.commandPath),
+		);
+	}),
+);`;
 }
 
 tester.run("no-other-extension-import", noOtherExtensionImport, {

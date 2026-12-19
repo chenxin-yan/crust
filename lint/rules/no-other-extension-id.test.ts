@@ -56,22 +56,13 @@ tester.run("no-other-extension-id", noOtherExtensionId, {
 		"const extension = defineExtension(`crust:config:${name}` as const);",
 		"const sections = [{ only: [help] }];",
 		'const scheme = "https://crust.dev";',
+		"const example = `source <(${run} bash)`;",
 	],
 	invalid: [
 		{
 			// `packages/crustjs/src/completion/index.ts` before sections named their consumer by value.
 			name: "completion naming the help Extension's id",
-			code: `const withCommands = extension.add(completionCommand, completeCommand).sections((snapshot) => {
-	const run = \`\${snapshot.meta.name} \${subcommandName}\`;
-	return [
-		{
-			command: [subcommandName],
-			title: "Setup",
-			only: ["crust:help"],
-			body: [\`source <(\${run} bash)\`].join("\\n"),
-		},
-	];
-});`,
+			code: 'extension.sections(() => [{ only: ["crust:help"] }]);',
 			errors: [
 				{
 					message:
