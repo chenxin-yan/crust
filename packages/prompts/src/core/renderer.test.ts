@@ -643,6 +643,29 @@ describe("runPrompt", () => {
 		expect(await next).toBe("done");
 	});
 
+	it("honors cancellation during the first render before accepting input", async () => {
+		const harness = createPromptIO();
+		const controller = new AbortController();
+		const reason = new Error("stop");
+		const prompt = runPrompt(
+			{
+				...submitOnKey,
+				render() {
+					controller.abort(reason);
+					return "prompt";
+				},
+			},
+			{ ...harness.io, signal: controller.signal },
+		);
+		harness.keys("return");
+		await expect(prompt).rejects.toBe(reason);
+		expect(harness.io.input.isRaw).toBe(false);
+
+		const next = runPrompt(submitOnKey, harness.io);
+		harness.keys("return");
+		expect(await next).toBe("done");
+	});
+
 	it("rejects without drawing when an explicit signal already aborted", async () => {
 		const harness = createPromptIO();
 		const reason = new Error("deadline");
