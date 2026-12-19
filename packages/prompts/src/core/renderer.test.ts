@@ -643,36 +643,37 @@ describe("runPrompt", () => {
 		expect(await next).toBe("done");
 	});
 
-	it("honors cancellation during the first render before accepting input", async () => {
+	it.each([
+		["before setup", "prompt"],
+		["during the first render", "prompt\nsecond"],
+	] as const)("discards pasted answers when cancelled %s", async (when, screen) => {
 		const harness = createPromptIO();
+		const first = runPrompt(submitOnKey, harness.io);
+		harness.type("\rstale\r");
+		expect(await first).toBe("done");
+
 		const controller = new AbortController();
 		const reason = new Error("stop");
+		if (when === "before setup") {
+			controller.abort(reason);
+		}
 		const prompt = runPrompt(
 			{
 				...submitOnKey,
 				render() {
 					controller.abort(reason);
-					return "prompt";
+					return "second";
 				},
 			},
 			{ ...harness.io, signal: controller.signal },
 		);
-		harness.keys("return");
 		await expect(prompt).rejects.toBe(reason);
 		expect(harness.io.input.isRaw).toBe(false);
+		expect(harness.screen()).toBe(screen);
 
-		const next = runPrompt(submitOnKey, harness.io);
-		harness.keys("return");
-		expect(await next).toBe("done");
-	});
-
-	it("rejects without drawing when an explicit signal already aborted", async () => {
-		const harness = createPromptIO();
-		const reason = new Error("deadline");
-		const promise = runPrompt(submitOnKey, { ...harness.io, signal: AbortSignal.abort(reason) });
-
-		await expect(promise).rejects.toBe(reason);
-		expect(harness.screen()).toBe("");
+		const next = runPrompt({ ...submitOnKey, handleKey: (key) => submit(key.char) }, harness.io);
+		harness.type("y");
+		expect(await next).toBe("y");
 	});
 
 	it("erases every wrapped row of a frame wider than the terminal", async () => {

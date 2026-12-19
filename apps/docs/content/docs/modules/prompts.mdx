@@ -36,7 +36,7 @@ The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 
 Prompt functions accept `(options, io?)`, and `input()`, `password()`, and `editor()` allow omitting `options`. Choice prompts preserve literal choice value types and accept plain strings or `{ label, value }` objects (non-string values must use `{ label, value }`).
 
-Keys typed ahead are buffered for subsequent prompts on the same input (so pasting `my-app⏎n⏎` answers two prompts in a row, and Ctrl+C or Ctrl+D cancels the prompt it targets).
+Keys typed ahead are buffered for subsequent prompts on the same input (so pasting `my-app⏎n⏎` answers two prompts in a row, and Ctrl+C or Ctrl+D cancels the prompt it targets). If a prompt is cancelled, it discards the rest of the paste so a later question cannot use those answers.
 
 ### `input(options?, io?)`
 

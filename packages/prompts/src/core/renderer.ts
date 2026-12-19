@@ -248,6 +248,7 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 
 	return new Promise<T>((resolve, reject) => {
 		if (signal?.aborted) {
+			typedAhead.delete(stdin);
 			reject(signal.reason);
 			return;
 		}
@@ -266,6 +267,9 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 		}
 		activeInputs.add(stdin);
 		activeOutputs.add(output);
+		// Claim the previous paste before setup can fail or abort. Only a submit passes keys on.
+		const ahead = typedAhead.get(stdin) ?? [];
+		typedAhead.delete(stdin);
 
 		let state = initialState;
 		let prevContent = "";
@@ -514,8 +518,6 @@ export function runPrompt<S, T>(config: PromptConfig<S, T>, io?: TerminalIO): Pr
 			}
 			signal?.addEventListener("abort", onAbort, { once: true });
 
-			const ahead = typedAhead.get(stdin) ?? [];
-			typedAhead.delete(stdin);
 			for (const [ch, key] of ahead) {
 				onKeypress(ch, key);
 			}
