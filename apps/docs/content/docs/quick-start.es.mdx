@@ -18,7 +18,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    El inicializador te pide un entorno de ejecución (Bun o Node.js), una salida de compilación y si quieres instalar las dependencias e inicializar Git. Pasa [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
+    El inicializador te pide un entorno de ejecución (Bun o Node.js), una salida de compilación y si quieres instalar las dependencias e inicializar Git. Para binarios de Bun también te pide el **Compilation mode**: **Bytecode** (el valor predeterminado) o **AOT (experimental)**. AOT requiere Bun 1.5+ y un host de compilación compatible con cada destino de publicación. Pasa [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -107,16 +107,19 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   <Step>
     ### Compílalo [#build-it]
 
+    Usa Node.js 24+ para ejecutar `crust` e instala [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH` para compilar, incluso en proyectos de Node.js. Consulta los [requisitos de compilación](/es/docs/modules/crust#install).
+
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` ejecuta `crust build`, que prepara en `.crust/` el artefacto elegido y los metadatos de empaquetado de npm. Se compila un binario para cada plataforma de `crust.targets`, que incluye todos los destinos del entorno de ejecución hasta que la acotes.
+    * `build` prepara un paquete para entorno de ejecución o compila un binario solo para esta máquina (`crust build --target host`).
     * `start` ejecuta la CLI compilada desde `.crust/root/bin/`.
-    * `release` ejecuta `crust build && crust publish` para compilar los paquetes preparados y publicarlos en npm.
+    * `build:release` (solo binarios) prepara todas las plataformas indicadas en `crust.targets` para las compilaciones de bytecode y de Node.js. Con AOT, ejecútalo en cada host compatible y [combina los resultados](/es/docs/guide/build-and-distribution#combine-binary-builds). Los proyectos de binarios de Bun incluyen un ejemplo inactivo de GitHub Actions.
+    * `release` ejecuta `crust publish` sin volver a compilar. Publica solo resultados completos preparados a partir de la revisión actual.
 
-    npm es opcional: los binarios independientes incluyen su propio entorno de ejecución y también pueden distribuirse como [descargas de versiones o mediante Homebrew y otros instaladores](/es/docs/guide/build-and-distribution#custom-distribution), sin el lanzador de npm basado en Node. Los paquetes de entorno de ejecución siguen necesitando el entorno de ejecución elegido. Consulta [Compilación y distribución](/es/docs/guide/build-and-distribution) para ver los destinos y las estructuras de salida.
+    npm es opcional: los binarios independientes incluyen su propio entorno de ejecución y también pueden distribuirse como [descargas de versiones o mediante Homebrew y otros instaladores](/es/docs/guide/build-and-distribution#custom-distribution), sin el lanzador de npm basado en Node. Los paquetes para entorno de ejecución siguen necesitando el entorno de ejecución elegido. Consulta [Compilación y distribución](/es/docs/guide/build-and-distribution) para ver los destinos y las estructuras de salida.
 
     <Callout type="info">
       Tanto `create-crust` como la CLI `crust` están hechos con Crust; consulta el

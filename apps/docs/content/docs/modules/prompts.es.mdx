@@ -36,7 +36,7 @@ El ámbito de contexto de `withTerminalIO()` se comparte con `@crustjs/progress`
 
 Las funciones de prompt aceptan `(options, io?)`, y `input()`, `password()` y `editor()` permiten omitir `options`. Los prompts de selección conservan los tipos literales de los valores de las opciones y aceptan cadenas simples u objetos `{ label, value }` (los valores que no sean cadenas deben usar `{ label, value }`).
 
-Las teclas que se escriben por adelantado se almacenan en un búfer para los siguientes prompts de la misma entrada (así, al pegar `my-app⏎n⏎` se responden dos prompts seguidos, y Ctrl+C o Ctrl+D cancelan el prompt al que van dirigidas).
+Las teclas que se escriben por adelantado se almacenan en un búfer para los siguientes prompts de la misma entrada (así, al pegar `my-app⏎n⏎` se responden dos prompts seguidos, y Ctrl+C o Ctrl+D cancelan el prompt al que van dirigidas). Si se cancela un prompt, se descarta el resto del texto pegado para que una pregunta posterior no pueda usar esas respuestas.
 
 ### `input(options?, io?)` [#inputoptions-io]
 
@@ -187,7 +187,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 - `interactive: false` en `io` o en un ámbito `withTerminalIO` envolvente impide mostrar prompts, incluso si se proporcionan streams de terminal explícitamente. El [renderer JSON](/es/docs/modules/extensions/json) usa esta restricción para `--json`.
 - Un prompt solo se muestra cuando `canPrompt(io?)` es verdadero: tanto la entrada como la salida son TTY, y `CI` no está definida o es falsa (`""`, `"0"`, `"false"`), salvo que la entrada se haya inyectado mediante `io` o [`withTerminalIO()`](#injecting-io) (como hace [`runInteractive()`](/es/docs/modules/testing#runinteractiveapp-argv)).
 - Cuando `canPrompt()` es falso y no hay una respuesta `initial`, el prompt se rechaza con `NonInteractiveError` (`code: "NON_INTERACTIVE"`), aunque tenga un `default`.
-- Ctrl+C, Ctrl+D o un stream de entrada finalizado o cerrado muestran una línea de cancelación (`✗ ...`) y el prompt se rechaza con una `DOMException` llamada `AbortError` (las teclas recibidas antes del EOF, como Return, se procesan igualmente primero; si se produce un error de entrada, se rechaza de inmediato con ese error). Una `signal` abortada restaura la terminal y rechaza con `signal.reason` (o rechaza de inmediato si ya estaba abortada).
+- Ctrl+C, Ctrl+D o un stream de entrada finalizado o cerrado muestran una línea de cancelación (`✗ ...`) y el prompt se rechaza con una `DOMException` llamada `AbortError` (las teclas recibidas antes del EOF, como Return, se procesan igualmente primero; si se produce un error de entrada, se rechaza de inmediato con ese error). Si `signal` se aborta durante la inicialización, el primer renderizado o la entrada, el prompt restaura la terminal y se rechaza con `signal.reason`. Si la señal ya estaba abortada, el prompt se rechaza antes de dibujarse.
 
 Si tu aplicación necesita una alternativa para ejecuciones desatendidas, elígela explícitamente con `canPrompt(io?)`. Para acciones destructivas, exige un consentimiento explícito, como hace la [extensión `confirmation()`](/es/docs/modules/extensions/confirmation).
 

@@ -1,6 +1,6 @@
 {
 	"name": "crustjs",
-	"version": "0.12.0",
+	"version": "0.13.0",
 	"description": "Define, parse, route, and run type-safe CLI commands with Contexts and Extensions",
 	"type": "module",
 	"sideEffects": false,

@@ -1,5 +1,11 @@
 # @crustjs/store
 
+## 0.8.2
+
+### Patch Changes
+
+- [#1010](https://github.com/chenxin-yan/crust/pull/1010) [`840cf99`](https://github.com/chenxin-yan/crust/commit/840cf99d6aeabc025caa74389f7ce36251e0a273) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Locked JSON stores now reject `write()`, `patch()`, and `update()` with `VALIDATION` instead of silently changing a retained unknown value such as `1e400` to `null`.
+
 ## 0.8.1
 
 ### Patch Changes

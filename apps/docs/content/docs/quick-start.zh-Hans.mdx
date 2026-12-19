@@ -18,7 +18,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    初始化程序会询问你要使用的运行时 (Bun 或 Node.js) 、构建产物类型，以及是否安装依赖并初始化 Git。传入相应的 [flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) 即可跳过这些提示。
+    初始化程序会询问你要使用的运行时 (Bun 或 Node.js) 、构建产物类型，以及是否安装依赖并初始化 Git。对于 Bun 二进制文件，它还会询问**编译模式**：**Bytecode** (默认值) 或 **AOT (experimental)**。AOT 需要 Bun 1.5+，且每个发布目标平台都需要在对应的主机上构建。传入相应的 [flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) 即可跳过这些提示。
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -107,14 +107,17 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   <Step>
     ### 构建 [#build-it]
 
+    请使用 Node.js 24+ 运行 `crust`，并安装 [Bun](https://bun.com/docs/installation) 1.4+ (需位于 `PATH` 中) 用于构建，即使是 Node.js 项目也不例外。详见[构建要求](/zh-Hans/docs/modules/crust#install)。
+
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` 会运行 `crust build`，将你选择的产物和 npm 打包元数据暂存到 `.crust/` 中。`crust.targets` 中列出的每个平台都会构建一个二进制文件；除非你自行删减，该列表默认包含当前运行时支持的所有目标。
+    * `build` 会暂存运行时包，或仅为当前机器构建二进制文件 (`crust build --target host`) 。
     * `start` 会从 `.crust/root/bin/` 运行构建好的 CLI。
-    * `release` 会运行 `crust build && crust publish`，构建暂存的包并发布到 npm。
+    * `build:release` (仅限二进制文件) 会针对 bytecode 和 Node.js 构建，暂存 `crust.targets` 中列出的所有平台。对于 AOT，请在每个对应的主机上分别运行，然后[合并暂存结果](/zh-Hans/docs/guide/build-and-distribution#combine-binary-builds)。Bun 二进制项目附带一个未启用的 GitHub Actions 示例。
+    * `release` 会运行 `crust publish`，但不会重新构建。请只发布基于当前修订版本的完整暂存结果。
 
     npm 并非必需：独立二进制文件已内嵌运行时，也可以通过[发布页下载、Homebrew 或其他安装器](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)分发，无需依赖基于 Node 的 npm 启动器。而运行时包仍需依赖所选的运行时。有关目标平台和输出结构的详细信息，请参阅[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。
 

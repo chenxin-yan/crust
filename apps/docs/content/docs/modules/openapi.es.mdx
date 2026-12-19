@@ -276,7 +276,7 @@ Forma compartida por `.each(op)` y `.override({ [operationId]: … })`:
 
 ## Qué comprueba `crust build` [#what-crust-build-checks]
 
-Cuando una app registra `acme.extension` y lee `acme.commands`, `crust build` valida la especificación y las sobrescrituras (las apps que solo usan `api` sin `acme.commands` no pasan por estas comprobaciones):
+Cuando una app registra `acme.extension` y lee `acme.commands`, `crust build` comprueba los comandos generados y las sobrescrituras (las apps que solo usan `api` sin `acme.commands` no pasan por estas comprobaciones):
 
 - **La compilación falla hasta que se resuelvan** (mediante una sobrescritura, `.onConfirm()`, `.add()` o `exclude: true`):
   - Documento que no es OpenAPI 3.0/3.1 (`unsupported-version`)
@@ -360,15 +360,11 @@ Resuelve `path` igual que `api <path>` y devuelve `Response`, aplicando las [reg
 
 ## Cliente tipado [#typed-client]
 
-<Callout type="warn">
-  Experimental: el cliente tipado requiere TypeScript 7.1, que está en beta.
-</Callout>
-
-`call()` y las sobrescrituras pueden tiparse directamente a partir de `<name>.openapi.jsonc` con [inspex](https://github.com/chenxin-yan/inspex) (sin generación de código; requiere TypeScript 7.1 beta y Node.js 26+ en el `PATH`):
+[inspex](https://github.com/chenxin-yan/inspex) 0.2 o posterior tipa `call()` y las sobrescrituras directamente a partir de `<name>.openapi.jsonc`, sin necesidad de generar código. Requiere TypeScript 7.1 o posterior y Node.js 26+ en el `PATH`.
 
 1. Instala las dependencias de desarrollo:
    ```npm
-   npm install --save-dev inspex typescript@beta
+   npm install --save-dev inspex typescript@7
    ```
 2. Guarda la especificación como `<name>.openapi.jsonc` dentro de los archivos que incluye tu `tsconfig.json` y registra el mapper en el nivel superior de `tsconfig.json`:
    ```jsonc title="tsconfig.json"
@@ -379,13 +375,12 @@ Resuelve `path` igual que `api <path>` y devuelve `Response`, aplicando las [reg
      "contentMappers": [
        {
          "package": "inspex",
-         "extensions": [".openapi.jsonc"],
          "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
        },
      ],
    }
    ```
-3. Pasa `--runExternalCode` a `tsc` (`tsc --noEmit --runExternalCode`, o `crust build -- --runExternalCode` si usas [`crust build`](/es/docs/guide/build-and-distribution#build)).
+3. Pasa `--runExternalCode` a `tsc` (`tsc --noEmit --runExternalCode`, o `crust build -- --runExternalCode` si usas [`crust build`](/es/docs/guide/build-and-distribution#build)). Sin este permiso, TypeScript 7.1 muestra el error `TS18068`. Consulta la [configuración del editor](https://github.com/chenxin-yan/inspex#editors).
 
 ```ts
 const user = await api.call("getUser", { path: { id: "me" } }); // { id: string; name: string }
@@ -397,8 +392,9 @@ user.nickname;
 //   ~~~~~~~~ Property 'nickname' does not exist on type '{ id: string; name: string; }'
 ```
 
-- Tipa las entradas y los resultados de `call()` (solo en tiempo de compilación: las respuestas no se validan en tiempo de ejecución), así como los operationIds y los nombres de parámetros y del cuerpo de `.override()` / `.each()`.
-- Si hay varias especificaciones registradas, asigna a `id` el mismo valor que `<name>` (que también es el directorio de salida de `crust build`). Si el mapper no se está ejecutando (o si hay varias especificaciones y falta `id`), `call()` y las sobrescrituras pasan a usar cadenas sin tipar, que [`crust build`](#what-crust-build-checks) sigue comprobando igualmente. Consulta el README de inspex para saber cómo activarlo en el editor y conocer sus limitaciones.
+- Cada especificación incluida se registra con `<name>` sin necesidad de importarla. Usa nombres únicos en todos los directorios. Con una sola especificación, Crust la infiere. Si hay varias especificaciones, asigna al `id` de `defineApi` el mismo valor que `<name>` (que también es el directorio de salida de `crust build`). Si no hay un registro que coincida, `call()` acepta IDs como cadenas y devuelve `Promise<unknown>`.
+- El mapper tipa las entradas y los resultados de `call()`, los IDs de operación en `.each()` y `.override()`, y los nombres de parámetros y del cuerpo en `.override()`. No valida las respuestas en tiempo de ejecución.
+- La comprobación de tipos no es una validación de OpenAPI. Las referencias sin resolver y los IDs de operación duplicados pueden pasar `tsc`. Usa un validador de OpenAPI si quieres que hagan fallar la CI. [`crust build` comprueba los comandos generados y las sobrescrituras](#what-crust-build-checks).
 
 ## Autenticación [#authentication]
 

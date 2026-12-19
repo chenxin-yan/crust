@@ -46,4 +46,4 @@ npx create-crust@latest my-cli --runtime node
 
 ## 构建与运行相互独立 [#build-separately-from-running]
 
-运行 Node.js 源代码或执行 `crust build` 时，你无需安装 Bun：通过 npm 安装的 `crust` 二进制文件自带 Bun (为 arm64 主机自身的 Bun 二进制目标构建时除外；参见[安装 `@crustjs/cli`](/zh-Hans/docs/modules/crust#install)) 。无论你交付的是运行时包还是独立二进制文件，也无论发布到 npm 还是其他渠道，都与你所用的运行时无关；参见[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。
+运行 Node.js 源代码或已构建的 Node.js CLI 时，你无需安装 Bun。[`crust` 命令](/zh-Hans/docs/modules/crust#install)可在 Node.js 上运行，但 `crust build` 会调用 `PATH` 中的 `bun` 来准备 Command Snapshot 并打包代码，即使目标平台是 Node.js 也不例外。无论你交付的是运行时包还是独立二进制文件，也无论发布到 npm 还是其他渠道，都与你所用的运行时无关；参见[构建与分发](/zh-Hans/docs/guide/build-and-distribution)。

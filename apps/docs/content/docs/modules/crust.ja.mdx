@@ -12,11 +12,11 @@ npm install -D @crustjs/cli
 
 以下はビルドマシンの要件であり、バイナリを実行するユーザー側の要件ではありません。
 
-- `crust` コマンドは Node 上で動作します。Bun を組み込んだスタンドアロン実行ファイルを起動する Node ランチャーなので、Bun を別途インストールする必要はありません。
-- 例外：arm64 ホストでホスト自身の Bun バイナリターゲットをビルドする場合は、`PATH` 上に `bun` が必要です (それ以外のターゲットは `--target` を使えば `bun` なしでビルドできます) 。
+- `@crustjs/cli` は単一の Node.js パッケージとして提供されます。`crust` コマンドには Node.js 24 以降が必要です。プラットフォーム固有のバイナリがインストールされることはなく、Bun も同梱されていません。
+- `crust build` と [`build()`](#programmatic-api) ライブラリでは、Node.js を含む**すべての**ターゲットで、`PATH` 上に [Bun](https://bun.com/docs/installation) 1.4 以降が必要です。ローカル環境と各 CI ビルドジョブに Bun をインストールしてください。AOT とトリミングには Bun 1.5 以降が必要です。
+- `crust combine` と `crust publish` には Bun は不要です。公開には npm を使用します。
 - [Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)をビルドするには、プロジェクトの devDependencies に `tsdown` と `@tsdown/exe` (ビルドが要求するバージョンと完全に一致するもの) が入っていること、さらに `PATH` 上に `node` があることが必要です。`@crustjs/cli` をインストールしてもこれらはインストールされません。また、他のビルドでこれらが読み込まれることはありません。
-- [`build()`](#programmatic-api) ライブラリは、スクリプトを Bun で実行しない限り、`PATH` 上に `bun` が必要です。
-- `crustjs` はピア依存関係なので、`BuildReport` は Extensions が参照するものと同じ型になります。
+- `crustjs` はピア依存関係なので、`BuildReport` は 拡張 が参照するものと同じ型になります。
 - `typescript` (5.9 以降) はピア依存関係です。`crust build` はプロジェクト自身の `tsc --noEmit` で型チェックを行うため、`typescript` がない場合、またはプロジェクトのルートに `tsconfig.json` がない場合は、`--no-typecheck` を指定しない限りビルドに失敗します。
 
 ## コマンド [#commands]
@@ -48,19 +48,27 @@ crust build --artifact binary --target bun-linux-x64
 
 ### `crust build` のオプション [#crust-build-options]
 
-| オプション                      | 型                      | デフォルト           | 説明                                                                                                                                                                                                                                                                                                             |
-| ------------------------------- | ----------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--artifact`                    | `package`, `binary`     | なし                 | アーティファクトの種類 (ランタイムパッケージまたはスタンドアロンバイナリ) 。`crust.artifact` を上書きし、パッケージの場合は `crust.targets` を、バイナリの場合は `crust.external` を無視します。どちらか一方の指定が必須です                                                                                     |
-| `-t, --target`                  | 文字列、複数指定可      | なし                 | バイナリ用の正規コンパイラターゲット。省略すると `crust.targets`、またはこのマシンのターゲットがステージされます。ランタイムパッケージでは指定できません                                                                                                                                                         |
-| `--env-file`                    | パス、複数指定可        | なし                 | ビルド準備時に読み込む env ファイル。ファイル内の [`PUBLIC_*` の値](/ja/docs/guide/build-and-distribution#environment-variables)は、ビルド自体の環境で設定された値と同様に出力に埋め込まれます。パスは作業ディレクトリからの相対パスで指定します                                                                 |
-| `--define`                      | `KEY=VALUE`、複数指定可 | なし                 | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。出力およびビルド準備において、式 `KEY` を文字列 `VALUE` に置き換えます。キーごとに `crust.define` を上書きします                                                                                                                     |
-| `--validate`, `--no-validate`   | 真偽値                  | `true`               | コンパイル前にコマンド定義を具体化し、[定義チェック](/ja/docs/api/crust#definition-checks)を実行します。ビルドされたアーティファクトにはこれらのチェックは含まれません。`--no-validate` を指定すると Extension のビルドフックもスキップされます                                                                  |
-| `--typecheck`, `--no-typecheck` | 真偽値                  | `true`               | 他のビルド処理より先に、ルートの `tsconfig.json` に対してプロジェクト自身の `tsc --noEmit` を実行します。型エラーがある場合、または `typescript` やルートの `tsconfig.json` が見つからない場合はビルドが失敗します                                                                                               |
-| `-- <tsc-args>...`              | 文字列                  | なし                 | `--` の後に指定する、この `tsc` への引数 (例：`crust build -- --runExternalCode`) 。`--no-typecheck` とは併用できません                                                                                                                                                                                          |
-| `--minify`, `--no-minify`       | 真偽値                  | `true`               | 出力を圧縮します                                                                                                                                                                                                                                                                                                 |
-| `--bytecode`, `--no-bytecode`   | 真偽値                  | Bun バイナリではオン | 起動を高速化するため、Bun バイナリを[バイトコード](/ja/docs/guide/build-and-distribution#bun-binary-startup)に事前コンパイルします。[Bun ランタイムパッケージ](/ja/docs/guide/build-and-distribution#bun-package-bytecode)では明示的に有効化した場合のみ適用されます。Node.js では `--bytecode` は指定できません |
+| オプション                      | 型                      | デフォルト値                    | 説明                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | ----------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artifact`                    | `package`, `binary`     | なし                            | 成果物の種類 (ランタイムパッケージまたはスタンドアロンバイナリ) 。`crust.artifact` を上書きし、パッケージの場合は `crust.targets` を、バイナリの場合は `crust.external` を無視します。どちらか一方の指定が必須です                                                                                               |
+| `-t, --target`                  | 文字列、複数指定可      | なし                            | バイナリ用の正規ターゲット。このマシン向けにのみビルドする場合は `host` を単独で指定します。`crust.targets` を上書きします。                                                                                                                                                                                     |
+| `--env-file`                    | パス、複数指定可        | なし                            | ビルド準備時に読み込む env ファイル。ファイル内の [`PUBLIC_*` の値](/ja/docs/guide/build-and-distribution#environment-variables)は、ビルド自体の環境で設定された値と同様に出力に埋め込まれます。パスは作業ディレクトリからの相対パスで指定します                                                                 |
+| `--define`                      | `KEY=VALUE`、複数指定可 | なし                            | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。出力およびビルド準備において、式 `KEY` を文字列 `VALUE` に置き換えます。キーごとに `crust.define` を上書きします                                                                                                                     |
+| `--validate`, `--no-validate`   | 真偽値                  | `true`                          | コンパイル前にコマンド定義を具体化し、[定義チェック](/ja/docs/api/crust#definition-checks)を実行します。ビルドされた成果物にはこれらのチェックは含まれません。`--no-validate` を指定すると 拡張機能 のビルドフックもスキップされます                                                                             |
+| `--typecheck`, `--no-typecheck` | 真偽値                  | `true`                          | 他のビルド処理より先に、ルートの `tsconfig.json` に対してプロジェクト自身の `tsc --noEmit` を実行します。型エラーがある場合、または `typescript` やルートの `tsconfig.json` が見つからない場合はビルドが失敗します                                                                                               |
+| `-- <tsc-args>...`              | 文字列                  | なし                            | `--` の後に指定する、この `tsc` への引数 (例：`crust build -- --runExternalCode`) 。`--no-typecheck` とは併用できません                                                                                                                                                                                          |
+| `--minify`, `--no-minify`       | 真偽値                  | `true`                          | 出力を圧縮します                                                                                                                                                                                                                                                                                                 |
+| `--aot`, `--no-aot`             | 真偽値                  | `crust.aot` またはオフ          | ホスト向け Bun バイナリをバイトコードではなくマシンコードにコンパイルします。明示的な `--bytecode` とは併用できません。実験的機能で、Bun 1.5 以降が必要です。                                                                                                                                                    |
+| `--trim`, `--no-trim`           | 真偽値                  | Bun 1.5 以降のバイナリではオン  | Bun の CLI ツールを削除し、AOT 使用時は未使用のランタイム API も削除します。`crust.trim` の設定全体を上書きします。無効にするには `--no-trim` を使用します。実験的機能です。                                                                                                                                     |
+| `--bytecode`, `--no-bytecode`   | 真偽値                  | AOT 以外の Bun バイナリではオン | 起動を高速化するため、Bun バイナリを[バイトコード](/ja/docs/guide/build-and-distribution#bun-binary-startup)に事前コンパイルします。[Bun ランタイムパッケージ](/ja/docs/guide/build-and-distribution#bun-package-bytecode)では明示的に有効化した場合のみ適用されます。Node.js では `--bytecode` は指定できません |
 
-コマンド名、エントリファイル、ランタイム、デフォルトのターゲット、Bun バンドラープラグイン、追加ディレクトリ、外部依存関係はフラグでは指定できません。これらは `package.json` の [`bin`](#commands-and-entries-bin) と [`crust` ブロック](#packagejson-configuration)から読み取られます。
+コマンド名、エントリファイル、ランタイム、デフォルト値のターゲット、Bun バンドラープラグイン、追加ディレクトリ、外部依存関係はフラグでは指定できません。これらは `package.json` の [`bin`](#commands-and-entries-bin) と [`crust` ブロック](#packagejson-configuration)から読み取られます。
+
+### `crust combine <stages...>` [#crust-combine-stages]
+
+1 つの Bun または Node.js のバイナリリリースから得たステージを、再コンパイルせずに `.crust/` へ結合します。このコマンドが使用するのはリリースのターゲットであり、各ステージのビルドに使われたコンパイラオプションではありません。ランタイムパッケージは結合できません。`manifest.json` を含むディレクトリを、作業ディレクトリからの相対パスまたは絶対パスで指定してください。元の bin エントリと `crust.targets` を含むプロジェクトのチェックアウトから実行します。入力はコピー先とは別の場所に置いてください。
+
+同じリビジョンの信頼できるステージのみを使用してください。設定された各ターゲットは、それぞれ 1 回だけ含まれている必要があります。ランタイムと埋め込みバージョン、コマンド、ビルドレポート、共有ルートファイル、拡張機能の成果物、パッケージメタデータはすべて一致している必要があります。各プラットフォームパッケージはルートの `publishConfig` と一致し、バイナリと同じ階層に同一のアセットディレクトリを含んでいる必要があります。シンボリックリンクを含むステージは拒否されます。Crust は各プラットフォームパッケージを保持し、ランチャーとオプション依存関係をターゲット順に再生成し、検証が完了してから以前のステージを置き換えます。公開は行いません。詳しくは[マルチランナービルド](/ja/docs/guide/build-and-distribution#combine-binary-builds)を参照してください。
 
 ### `crust publish` のオプション [#crust-publish-options]
 
@@ -118,14 +126,15 @@ crust publish --dry-run
 - `BuildReport` は `crustjs` の型を再エクスポートしたものです。
 
 <Callout type="warn">
-  同じプロジェクトディレクトリに対する並行ビルドや並行パブリッシュは、`.crust/` と同じ階層にある
-  `.crust.lock` ディレクトリによって拒否されます。`crust publish` はステージの読み取りから最後の npm
-  呼び出しまでこのロックを保持するため、パブリッシュの途中でビルドが `.crust/`
+  同じプロジェクトディレクトリに対する並行ビルド、並行結合、並行パブリッシュは、`.crust/`
+  と同じ階層にある `.crust.lock` ディレクトリによって拒否されます。`crust publish`
+  はステージの読み取りから最後の npm
+  呼び出しまでこのロックを保持するため、パブリッシュの途中でビルドや結合が `.crust/`
   を置き換えることはありません。`crust publish --dry-run`
-  はロックを取得しません。ビルドまたはパブリッシュが中断された場合は、実行中のビルドやパブリッシュがないことを確認してから
+  はロックを取得しません。処理が中断された場合は、これらのコマンドがいずれも実行中でないことを確認してから
   `.crust.lock` を削除してください (`.crust/` が存在しない場合は、先に `.crust.lock/previous` を
   `.crust/` に戻してください)
-  。このロックはほかの読み取り処理を保護しないため、ステージングされたアーティファクトは再ビルドの前に使用してください。
+  。このロックはほかの読み取り処理を保護しないため、ステージングされた成果物は再ビルドの前に使用してください。
 </Callout>
 
 ### `@crustjs/cli/metadata` [#crustjsclimetadata]
@@ -188,7 +197,7 @@ CLI と一緒にライブラリも配布する場合:
 
 ## サポートされているターゲット [#supported-targets]
 
-ターゲットはバイナリに適用され、`--target` と `crust.targets` のどちらにも以下のターゲット名を指定できます。`--target` は `crust.targets` より優先されます。どちらも指定しない場合は、このマシンのターゲット (OS、アーキテクチャ、Linux の C ライブラリ) 向けにのみビルドされます。バイナリを `crust publish` するには `crust.targets` が必要です。ランタイムパッケージでは `--target` と `crust.targets` のどちらも指定できません。
+ターゲットはバイナリに適用されます。複数のリリースターゲットを指定している場合でも、このマシン向けにビルドするには `--target host` だけを指定します (`build()` では `targets: ["host"]`)。`crust.targets` には以下の正式名のみを使用し、`host` は指定しないでください。`--target` は `crust.targets` より優先されます。どちらも指定しない場合は、このマシンのターゲット (OS、アーキテクチャ、Linux の C ライブラリ) 向けにのみビルドされます。バイナリを `crust publish` するには `crust.targets` が必要です。ランタイムパッケージでは `--target` と `crust.targets` のどちらも指定できません。
 
 | Bun ターゲット                               | Node.js ターゲット           | プラットフォームエイリアス           |
 | -------------------------------------------- | ---------------------------- | ------------------------------------ |
@@ -253,16 +262,18 @@ Node.js ターゲットには Node.js 自体のリリース名を使用します
 | `crust.bunPlugins` | Bun ビルドと Node ランタイムパッケージに順番に適用される [Bun バンドラープラグイン](https://bun.com/docs/bundler/plugins)のモジュール。パッケージ名のみの場合は `node_modules` から、パスの場合はプロジェクトルートから解決されます。各モジュールはプラグインを default export する必要があります。Node バイナリでは使用できません。                                                                                                   |
 | `crust.include`    | プロジェクトルートからの相対パスで指定するディレクトリ。`crust build` が `.crust/root/` (`files` に記載) と各プラットフォームパッケージの `bin/` にコピーします。                                                                                                                                                                                                                                                                      |
 | `crust.external`   | Node または Bun のランタイムパッケージがバンドルから除外し、ステージングされたルートパッケージの `dependencies` として、`dependencies` のバージョン範囲とともにこの順序で同梱するパッケージ。[依存関係を外部に保つ](/ja/docs/guide/build-and-distribution#keep-dependencies-external)を参照してください。`"artifact": "binary"` と併用するとエラーになり、`--artifact binary` を渡した場合は無視されます。                             |
-| `crust.codeCache`  | `true` (デフォルト) または `false`。Node ランタイムパッケージは、ユーザーのキャッシュディレクトリにある V8 コードキャッシュを使うランチャーから各バンドルを実行します。バンドルをスクリプトとして実行できない場合、ビルドはプレーンなバンドルを同梱し、その理由を表示します。[Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)を参照してください。                                              |
+| `crust.aot`        | 真偽値。デフォルト値は `false` です。ホスト上で[事前コンパイル](/ja/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)を有効にします。                                                                                                                                                                                                                                                              |
+| `crust.trim`       | Bun 1.5 以降のバイナリではデフォルト値で有効、それ以外では無効です。`false` で無効化、`true` でサポートを必須にできるほか、[Bun のトリムオプション](https://bun.com/docs/compiler/size)を渡すこともできます。`allow` と `remove` は機能名の配列、`locales` はロケール名の配列で、`log: true` を指定するとコンパイラのトリムレポートを出力します。削除を強制すると、ランタイムでの呼び出しが動作しなくなる可能性があります。            |
+| `crust.codeCache`  | `true` (デフォルト値) または `false`。Node ランタイムパッケージは、ユーザーのキャッシュディレクトリにある V8 コードキャッシュを使うランチャーから各バンドルを実行します。バンドルをスクリプトとして実行できない場合、ビルドはプレーンなバンドルを同梱し、その理由を表示します。[Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)を参照してください。                                            |
 | `crust.define`     | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。各キーは `process.env.APP_RELEASE` のような置換対象の式で、各値は出力およびビルド準備時にそれを置き換える文字列、数値、真偽値、または `null` です。`--define` でキーを上書きできます。                                                                                                                                                                     |
 
 `crust.include` のルール：
 
-- エントリはプロジェクト内に実在するディレクトリである必要があります。シンボリックリンクは参照先の実体がコピーされ、リンク先はプロジェクト内かつ `.crust` と `.crust.lock` の外である必要があります。これにより、リンク経由で前回のビルドが次のビルドにコピーされるのを防ぎます。
-- エントリ名を `bin` にすること、`.crust` 内に置くこと、Extension のアーティファクトディレクトリ名を再利用することはできません。大文字・小文字を区別しないファイルシステムでは同じ名前として扱われるため、名前は大文字・小文字を無視して比較されます (`Bin`、`Assets` と `assets`) 。
-- エントリ内に `.gitignore`、`.npmignore`、`.npmrc` が (大文字・小文字を問わず) あるとビルドは失敗します。npm は、どのディレクトリにあってもこれらのファイルを公開パッケージから除外するためです。名前を変更しておき (`_gitignore`) 、CLI でコピーする際に元の名前に戻してください。[`scaffold()`](/ja/docs/modules/create#copied-files) は、ファイル名先頭の `_` を `.` に戻します。
+- エントリはプロジェクト内に存在するディレクトリである必要があります。シンボリックリンクは参照先の実体としてコピーされ、リンク先はプロジェクト内かつ `.crust` と `.crust.lock` の外にある必要があります。これにより、リンクを介して前回のビルドが次のビルドにコピーされるのを防ぎます。
+- エントリには `bin` という名前を付けられず、`.crust` の内部に置くことも、拡張機能の成果物ディレクトリ名を再利用することもできません。大文字・小文字を区別しないファイルシステムでは同じ名前として扱われるため、名前は大文字・小文字を区別せずに比較されます (`Bin`、`Assets` と `assets`) 。
+- エントリ内に `.gitignore`、`.npmignore`、`.npmrc` があると、大文字・小文字にかかわらずビルドが失敗します。npm は、どのディレクトリにあってもこれらの名前のファイルを公開パッケージから除外するためです。名前を変更し (`_gitignore`) 、CLI がコピーする際に元の名前に戻してください。[`scaffold()`](/ja/docs/modules/create#copied-files) は、ファイル名の先頭の `_` を `.` に戻します。
 
-`crust.external` のルール (ステージング前にチェックされます) ：
+`crust.external` のルールは以下のとおりです。これらはステージング前にチェックされます。
 
 - 各エントリは一度だけ記述し、`dependencies` のキーである必要があります。`devDependencies`、`optionalDependencies`、`peerDependencies` にしか含まれないパッケージは拒否されます。サブパスやワイルドカードも同様です。
 - バージョン範囲は、[peer の範囲](#staged-packagejson-files)と同じルールで公開可能なものである必要があります。

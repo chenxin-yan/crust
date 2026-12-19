@@ -35,9 +35,10 @@ Añade estos campos a tu `package.json` sin quitar tus dependencias:
     "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64", "bun-windows-x64"]
   },
   "scripts": {
-    "build": "crust build",
+    "build": "crust build --target host",
+    "build:release": "crust build",
     "start": "node .crust/root/bin/my-cli.js",
-    "release": "crust build && crust publish"
+    "release": "crust publish"
   }
 }
 ```
@@ -46,14 +47,14 @@ Añade estos campos a tu `package.json` sin quitar tus dependencias:
 - **`private`:** evita que se publique el proyecto fuente. Crust genera paquetes publicables independientes en `.crust/`.
 - **`crust.runtime`:** `bun` o `node` (se infiere [si se omite](/es/docs/modules/crust#packagejson-configuration)).
 - **`crust.artifact`:** obligatorio (`"package"` o `"binary"`), independiente del entorno de ejecución. `--artifact` lo sobrescribe para una sola compilación.
-- **`crust.targets`:** plataformas para las que se publica una versión binaria; omítelo en los paquetes que dependen de un entorno de ejecución.
+- **`crust.targets`:** plataformas para las que se publica una versión binaria; omítelo en los paquetes para entorno de ejecución.
 
 | Entorno de ejecución | `"artifact": "package"`                                        | `"artifact": "binary"`                                         |
 | -------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
 | `bun`                | JavaScript orientado a Bun; los usuarios necesitan Bun         | Ejecutable independiente por plataforma, con Bun integrado     |
 | `node`               | JavaScript orientado a Node.js; los usuarios necesitan Node.js | Ejecutable independiente por plataforma, con Node.js integrado |
 
-El binario `crust` que se instala con npm incluye su propio Bun, así que no necesitas instalar Bun por separado (salvo al compilar el destino binario de Bun para el propio host arm64). Los binarios de Node.js también necesitan `tsdown`, `@tsdown/exe` y un `node` que cumpla los requisitos en el `PATH`. Consulta los [requisitos de instalación](/es/docs/modules/crust#install) y las [versiones del entorno de ejecución](/es/docs/guide/runtime-support#run-the-same-cli).
+El comando `crust` se ejecuta en Node.js 24+. En las cuatro combinaciones, instala Bun en la máquina de compilación y añade `bun` al `PATH`. Se trata de un requisito de compilación, no de una nueva dependencia de entorno de ejecución para tus usuarios. Los binarios de Node.js también necesitan `tsdown`, `@tsdown/exe` y un `node` que cumpla los requisitos en el `PATH`. Consulta los [requisitos de instalación](/es/docs/modules/crust#install) y las [versiones del entorno de ejecución](/es/docs/guide/runtime-support#run-the-same-cli).
 
 ## Compilación [#build]
 
@@ -76,16 +77,22 @@ La compilación comprueba los tipos del proyecto con `tsc --noEmit` sobre el `ts
 
 Consulta [Salida de compilación](/es/docs/modules/crust#build-output) y [Opciones de `crust build`](/es/docs/modules/crust#crust-build-options) para ver todos los flags y campos del manifiesto generado.
 
-### Elige las plataformas de destino de la versión [#choose-release-targets]
+### Elige los destinos de la versión [#choose-release-targets]
 
-Indica en [`crust.targets`](/es/docs/modules/crust#supported-targets) las plataformas en las que se distribuye una versión binaria; si no lo haces, `crust build` solo prepara el destino de esta máquina y `crust publish` se niega a publicar binarios.
+Indica en [`crust.targets`](/es/docs/modules/crust#supported-targets) las plataformas para las que se distribuye una versión binaria. Si no hay una lista, `crust build` prepara solo el destino de esta máquina y `crust publish` no permite publicar binarios. `create-crust` incluye todos los destinos compatibles con el entorno de ejecución seleccionado; elimina las plataformas para las que no distribuyas.
 
 ```sh
-# Override targets for one build (Bun example)
-npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
-# Only this machine, for a quick local build on Linux x64
-npm run build -- --target bun-linux-x64
+# Local binary: only this machine, even if crust.targets lists multiple platforms
+npm run build
+# Release: all listed targets (Bun bytecode or Node.js)
+npm run build:release
+# Custom subset: call Crust directly instead of appending targets to --target host
+npx crust build --target bun-linux-x64 --target bun-darwin-arm64
 ```
+
+Para los binarios de Bun, `create-crust` ofrece **Bytecode** o **AOT (experimental)**. Usa `--aot` o `--no-aot` para omitir esa pregunta. Con AOT, los dos scripts de compilación generados usan `--target host`; [combina las etapas](#combine-binary-builds) antes de publicar una versión multiplataforma. Los paquetes para entorno de ejecución solo necesitan `npm run build` y no incluyen el script `build:release`.
+
+Para convertir un proyecto binario generado en un paquete para entorno de ejecución, establece `crust.artifact` en `"package"` y elimina `crust.targets` y `crust.aot` si existen. Establece `scripts.build` en `crust build` sin `--target host`, elimina `scripts.build:release` y usa el entorno de ejecución que hayas elegido en `scripts.start` (por ejemplo, `bun .crust/root/bin/my-cli.js`).
 
 Consulta [Destinos compatibles](/es/docs/modules/crust#supported-targets) para ver todos los nombres de destino de Bun, Node.js y Alpine musl.
 
@@ -93,20 +100,30 @@ Consulta [Destinos compatibles](/es/docs/modules/crust#supported-targets) para v
 
 Cada binario incorpora la versión del entorno de ejecución del compilador que lo genera:
 
-- **Bun:** el primer `bun` que haya en `PATH`; si no hay ninguno, el Bun incluido en el ejecutable `crust`.
+- **Bun:** el primer `bun` que haya en `PATH`.
 - **Node.js:** el `node` que haya en `PATH`.
 
 La compilación la muestra en la línea `Compiler` y registra `embeddedRuntimeVersion` en `.crust/manifest.json`. Si `package.json` declara `engines.bun` o `engines.node`, ese compilador debe cumplir el rango indicado; de lo contrario, la compilación falla antes de la fase de preparación.
 
 <Callout>
   Crust nunca instala ni actualiza un compilador, ni siquiera cuando `engines` indica una versión
-  exacta. Fíjala con tu gestor de versiones o en tu CI. Los paquetes de entorno de ejecución no
+  exacta. Fíjala con tu gestor de versiones o en tu CI. Los paquetes para entorno de ejecución no
   incorporan ningún entorno de ejecución; su `engines` solo indica a los usuarios lo que necesitan.
 </Callout>
 
 ### Inicio de binarios de Bun [#bun-binary-startup]
 
 Los binarios de Bun se precompilan a [bytecode](https://bun.com/docs/compiler/bytecode) de forma predeterminada, así que se inician sin tener que analizar JavaScript. Usa `--no-bytecode` para desactivarlo. En los destinos de compilación cruzada, el bytecode requiere Bun 1.4.1 o posterior. `--bytecode` se rechaza para Node.js y es opcional para los [paquetes del entorno de ejecución de Bun](#bun-package-bytecode).
+
+### Binarios de Bun más pequeños y compilación anticipada [#smaller-bun-binaries-and-ahead-of-time-compilation]
+
+Crust recorta de forma predeterminada los binarios independientes de Bun cuando el compilador seleccionado es Bun 1.5 o posterior. Esto elimina las herramientas de CLI de Bun, pero conserva el bytecode, el JIT y las API del entorno de ejecución. Las versiones anteriores de Bun mantienen el entorno de ejecución completo, salvo que solicites el recorte explícitamente, en cuyo caso la compilación falla. Las compilaciones de Node.js y los paquetes para entorno de ejecución no se ven afectados.
+
+Usa `crust build --no-trim` para una sola compilación o establece `"trim": false` en la sección `crust` de `package.json` para desactivarlo en todo el proyecto. Si tu binario necesita funcionar como la CLI de Bun con `BUN_BE_BUN=1`, desactiva también AOT: `--no-aot --no-trim`. AOT puede omitir la CLI incluso sin recorte.
+
+Para una compilación para el host, prueba `--aot` en lugar de bytecode. Bun compila a código máquina y ejecuta sus propias comprobaciones incluso con `--no-typecheck`. Si indicas varios destinos de lanzamiento, usa `crust build --aot --target host`. AOT no admite compilación cruzada.
+
+Bun considera experimentales ambas funciones. AOT se activa manualmente. Cuando está activado, el recorte también elimina las API que no se usan. La configuración estructurada de `crust.trim` puede forzar la eliminación de API incluso sin AOT. Prueba a fondo el ejecutable generado, sobre todo las rutas que cargan código de forma dinámica, y compara el tamaño y el tiempo de arranque con una compilación sin recortar. Consulta las [opciones del compilador](/es/docs/modules/crust#crust-build-options) y las [notas de compatibilidad de Bun](https://bun.com/docs/compiler/compatibility).
 
 ### Aplaza el trabajo hasta que se ejecute un comando [#defer-work-until-a-command-runs]
 
@@ -155,7 +172,7 @@ Si una CLI se instala como dependencia de un proyecto, también es mejor distrib
 
 Crust compila binarios de Node.js con el [soporte de ejecutables de tsdown](https://tsdown.dev/options/exe) (aplicaciones ejecutables únicas de Node.js), usando las devDependencies `tsdown` y `@tsdown/exe` del propio proyecto en las versiones exactas que requiere `crust build` (`create-crust` añade ambas en los proyectos de binarios de Node.js).
 
-- **Máquina de compilación:** necesita en el `PATH` un `node` que cumpla los requisitos (Node.js 26+ con tsdown 0.23, conforme a `engines.node`). `crust build` usa su Bun integrado para el empaquetado inicial; la función programática `build()` en Node.js necesita `bun` en el `PATH`. Para los destinos multiplataforma se descarga y se guarda en caché el archivo oficial de Node.js correspondiente. Consulta los [requisitos de instalación](/es/docs/modules/crust#install).
+- **Máquina de compilación:** necesita en el `PATH` un `node` que cumpla los requisitos (Node.js 26+ con tsdown 0.23, conforme a `engines.node`). Tanto `crust build` como `build()` usan el `bun` del `PATH` para el empaquetado inicial. Para los destinos multiplataforma se descarga y se guarda en caché el archivo oficial de Node.js correspondiente. Consulta los [requisitos de instalación](/es/docs/modules/crust#install).
 - **Tus usuarios:** no necesitan Node.js para ejecutar el binario. Todas las dependencias que no sean módulos integrados deben poder empaquetarse: no se admiten complementos nativos, importaciones dinámicas calculadas, `crust.bunPlugins` ni `crust.external`.
 - **Firma en macOS:** los ejecutables de macOS solo se firman cuando se compilan en macOS; si los compilas desde otra plataforma, fírmalos tú mismo antes de ejecutarlos en Apple silicon.
 - **Caché de inicio:** las compilaciones para la plataforma del host que usan un binario oficial de nodejs.org y no tienen `NODE_OPTIONS` definido incorporan automáticamente una [caché de código de V8](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support).
@@ -176,9 +193,65 @@ node .crust/root/bin/my-cli.js --help
 - Inicia directamente un paquete para el entorno de ejecución Bun con `bun .crust/root/bin/my-cli.js`.
 - Para hacer pruebas con `npm link`, crea el enlace desde `.crust/root` y no desde la raíz del proyecto.
 
+## Combinar compilaciones binarias [#combine-binary-builds]
+
+Usa `crust combine` cuando distintos jobs compilen o prueben diferentes destinos de una misma versión binaria de Bun o Node.js. Omite este paso si una sola compilación ya prepara todos los destinos o si distribuyes un paquete para entorno de ejecución.
+
+Por ejemplo, una CLI de Node.js puede repartir su versión para Linux entre dos runners. Declara la versión completa en `package.json`:
+
+```json
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "binary",
+    "targets": ["linux-x64", "linux-arm64"]
+  }
+}
+```
+
+Haz checkout de la misma revisión y usa la misma versión del compilador en cada runner. Ejecuta `npx crust build --target linux-x64` en un job y `npx crust build --target linux-arm64` en el otro. Un job puede compilar más de un destino, pero cada destino debe aparecer exactamente una vez entre todas las entradas.
+
+Mantén idénticos los archivos generados en todos los runners. Por ejemplo, si usas `man()`, define el mismo [`SOURCE_DATE_EPOCH`](/es/docs/modules/man) antes de cada compilación para que las páginas del manual usen la fecha del commit de la versión en lugar de la fecha local de cada runner:
+
+```sh
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+```
+
+Copia el contenido de cada directorio `.crust/` en `stages/x64/` y `stages/arm64/`, respectivamente. Cada directorio debe tener su propio `manifest.json`. Desde la misma copia local del proyecto en el runner de publicación, ejecuta:
+
+```sh
+npx crust combine stages/x64 stages/arm64
+npx crust publish --dry-run
+npx crust publish
+```
+
+El [comando combine](/es/docs/modules/crust#crust-combine-stages) regenera los lanzadores y los metadatos de npm para toda la lista de destinos sin volver a compilar. Úsalo solo con artefactos de confianza: verifica la coherencia, pero no el origen ni el contenido de los ejecutables. No uses un script de publicación que vuelva a compilar antes de publicar, porque reemplazaría la etapa combinada.
+
+### Ejemplo de Bun AOT para GitHub Actions [#bun-aot-example-for-github-actions]
+
+El mismo flujo de trabajo sirve para binarios de Bun, con o sin AOT. Con AOT, cada destino debe compilarse en un host equivalente. Por ejemplo, ejecuta `crust build --aot --target bun-linux-x64` en Linux x64 y `crust build --aot --target bun-darwin-arm64` en macOS arm64. El paso de combinación no cambia.
+
+Para proyectos de binarios de Bun, `create-crust` incluye el siguiente ejemplo de GitHub Actions como `.github/workflows/release-aot.yml.example`. Haz que `crust.targets` coincida con la matriz (aquí, `bun-linux-x64` y `bun-darwin-arm64`), haz commit de un `bun.lock` generado con `bun install` y elimina el sufijo `.example`. El flujo de trabajo usa Bun como gestor de paquetes; si usas otro, adapta los pasos de instalación y ejecución.
+
+Ejecútalo primero manualmente con **Publish to npm** desmarcado. Así obtienes una vista previa de la versión combinada sin necesidad de un token de OIDC. Incluye en el stage solo archivos que se puedan compartir de forma segura: la CI también sube los archivos ocultos.
+
+Antes de publicar:
+
+1. Establece en `repository.url` del `package.json` del proyecto la URL exacta del repositorio de GitHub (por ejemplo, `https://github.com/OWNER/REPO.git`). La compilación la copia en cada paquete. Una ejecución de prueba no verifica la procedencia de npm.
+2. Crea un entorno de GitHub llamado `npm`. Restringe sus [ramas y etiquetas de despliegue](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags) a refs de versión revisadas. Protege también esas refs. La protección de ramas por sí sola no impide un dispatch manual desde otra rama.
+3. Configura la [publicación de confianza de npm](https://docs.npmjs.com/trusted-publishers/) para el paquete raíz y para **cada** paquete de plataforma. Exige este repositorio, `release-aot.yml` y el entorno `npm`. Permite `npm publish` directo; no basta con tener permiso para ejecutar solo `npm stage publish`.
+
+Solo el job de publicación usa el entorno protegido y obtiene `id-token: write`. Se ejecuta tras una vista previa correcta si seleccionas **Publish to npm**.
+
+<include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
+  ../../../../../packages/create-crust/templates/release-aot.yml
+</include>
+
 ## Publicar con `crust publish` [#publish-with-crust-publish]
 
 Usa un nombre de paquete que te pertenezca y una versión nueva. Si es un paquete público con ámbito (scoped), añade `"publishConfig": { "access": "public" }` a `package.json` antes de compilar.
+
+El script `release` generado publica **sin volver a compilar**. Primero prepara la revisión actual con `npm run build` si es un paquete para entorno de ejecución, con `npm run build:release` si es una versión con compilación cruzada o con `crust combine` si usas runners separados. Si la preparación falla, detente: es posible que la preparación anterior siga ahí.
 
 ```sh
 npm run release -- --dry-run
@@ -199,6 +272,8 @@ Los usuarios instalan solo el paquete raíz (`npm install -g my-cli`). Consulta 
 
 Para la [publicación de confianza](https://docs.npmjs.com/trusted-publishers) con GitHub Actions, configura un publicador de confianza en npm para **el paquete raíz y cada paquete de plataforma**, concede al job de publicación los permisos `contents: read` e `id-token: write` y ejecuta `npm run release` sin `npm login`.
 
+La CLI de Node.js no lee la configuración de npm desde `.env`. Expórtala en tu shell o en CI, o pasa `--registry` de forma explícita. Usa `crust publish --dry-run` para obtener una vista previa; no dependas de `npm_config_dry_run` en un archivo dotenv para impedir la subida.
+
 Como `npm` se ejecuta dentro del directorio de cada paquete preparado, no lee el `.npmrc` del proyecto. Cuando haga falta, pasa un archivo de credenciales de forma explícita (y mantenlo fuera del control de versiones):
 
 ```sh
@@ -214,7 +289,7 @@ Para binarios independientes, distribuye el contenido de `.crust/<platform>/bin/
 Compila y empaqueta el directorio `bin/` de una plataforma (ejemplo con Bun en Linux x64):
 
 ```sh
-npm run build -- --artifact binary --target bun-linux-x64
+npx crust build --artifact binary --target bun-linux-x64
 tar -czf my-cli-linux-x64.tar.gz -C .crust/linux-x64/bin .
 sha256sum my-cli-linux-x64.tar.gz
 ```
@@ -295,7 +370,7 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **Orígenes:** el entorno de la compilación (incluido el `.env` que carga Bun) tiene prioridad sobre los valores de `--env-file`; los archivos env posteriores tienen prioridad sobre los anteriores.
+- **Orígenes:** las variables de entorno exportadas tienen prioridad sobre los valores de `--env-file`; los archivos posteriores tienen prioridad sobre los anteriores. La CLI de Node.js no precarga `.env`. Para usar ambos archivos, pasa `--env-file .env --env-file .env.production`. Si no se indican archivos explícitamente, los subprocesos de Bun usan la carga de dotenv predeterminada de Bun.
 - **Variables `PUBLIC_*` sin definir y demás variables:** no se incrustan, sino que se leen del entorno de ejecución. Usa una [constante en tiempo de compilación](#build-time-constants) para los valores que siempre deban quedar incrustados.
 
 <Callout type="warn">
@@ -354,4 +429,4 @@ const result = await build({
 console.log(result.stageDir); // <cwd>/.crust
 ```
 
-`build()` usa la misma configuración que la CLI, devuelve las rutas de los artefactos y los informes de las extensiones, y lanza una excepción si algo falla. Ejecútalo con Bun, o con Node.js y `bun` en el `PATH`; los binarios de Node.js también necesitan un `node` con una versión compatible en el `PATH`. Consulta los [tipos de opciones y de resultado](/es/docs/modules/crust#programmatic-api).
+`build()` usa la misma configuración que la CLI, devuelve las rutas de los artefactos y los informes de las extensiones, y lanza una excepción si algo falla. Ejecútalo con Node.js o con Bun, con `bun` en el `PATH`. Los binarios de Node.js también necesitan un `node` con una versión compatible en el `PATH`. Consulta los [tipos de opciones y de resultado](/es/docs/modules/crust#programmatic-api).

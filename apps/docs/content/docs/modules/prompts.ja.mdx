@@ -36,7 +36,7 @@ TypeScript は任意のピア依存関係です。
 
 プロンプト関数は `(options, io?)` を受け取ります。`input()`、`password()`、`editor()` では `options` を省略できます。選択肢プロンプトは選択肢の値のリテラル型を保持し、プレーンな文字列または `{ label, value }` オブジェクトを受け付けます (文字列以外の値には `{ label, value }` を使う必要があります) 。
 
-先行入力されたキーはバッファリングされ、同じ入力ストリーム上の後続のプロンプトに渡されます (たとえば `my-app⏎n⏎` を貼り付けると 2 つのプロンプトに続けて回答できます。また、Ctrl+C や Ctrl+D は、そのキー入力が対象とするプロンプトをキャンセルします) 。
+先行入力されたキーはバッファリングされ、同じ入力ストリーム上の後続のプロンプトに渡されます (たとえば `my-app⏎n⏎` を貼り付けると 2 つのプロンプトに続けて回答できます。また、Ctrl+C や Ctrl+D は、そのキー入力が対象とするプロンプトをキャンセルします) 。プロンプトがキャンセルされると、貼り付けた内容の残りは破棄されるため、後続の質問にその回答が使われることはありません。
 
 ### `input(options?, io?)` [#inputoptions-io]
 
@@ -187,7 +187,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 - `io` またはそれを囲む `withTerminalIO` スコープで `interactive: false` を指定すると、ターミナルストリームを明示的に渡した場合でもプロンプトは表示されなくなります。[JSON レンダラー](/ja/docs/modules/extensions/json) は `--json` でこの制限を利用しています。
 - プロンプトが表示されるのは `canPrompt(io?)` が true の場合のみです。つまり、入力と出力の両方が TTY で、かつ `CI` が未設定または false (`""`、`"0"`、`"false"`) であることが条件です。ただし、`io` または [`withTerminalIO()`](#injecting-io) で入力が注入された場合 ([`runInteractive()`](/ja/docs/modules/testing#runinteractiveapp-argv) のように) はこの限りではありません。
 - `canPrompt()` が false で `initial` の回答がない場合、`default` が指定されていても、プロンプトは `NonInteractiveError` (`code: "NON_INTERACTIVE"`) で reject されます。
-- Ctrl+C や Ctrl+D が押された場合、または入力ストリームが終了・クローズされた場合は、キャンセル行 (`✗ ...`) が表示され、`AbortError` という名前の `DOMException` で reject されます (Return など、EOF より前に届いたキーは先に処理されます。入力エラーが発生した場合は、そのエラーで即座に reject されます) 。`signal` が中断されると、ターミナルが元の状態に戻り、`signal.reason` で reject されます (すでに中断済みの場合は即座に reject されます) 。
+- Ctrl+C や Ctrl+D が押された場合、または入力ストリームが終了・クローズされた場合は、キャンセル行 (`✗ ...`) が表示され、`AbortError` という名前の `DOMException` で reject されます (Return など、EOF より前に届いたキーは先に処理されます。入力エラーが発生した場合は、そのエラーで即座に reject されます) 。セットアップ、初回描画、または入力の途中で `signal` が中断されると、プロンプトはターミナルを元の状態に戻し、`signal.reason` で reject されます。signal がすでに中断されている場合は、描画前に reject されます。
 
 アプリケーションで無人実行時のフォールバックが必要な場合は、`canPrompt(io?)` を使って明示的に切り替えてください。破壊的な操作では、[`confirmation()` 拡張機能](/ja/docs/modules/extensions/confirmation) と同様に、明示的な同意を必須にしてください。
 

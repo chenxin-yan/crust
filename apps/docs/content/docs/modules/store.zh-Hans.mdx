@@ -95,6 +95,8 @@ npm install @crustjs/store
 
 文件中未声明的键不会出现在 `read()` 的结果中。未加锁的存储只写入已声明的键 (直接替换文件，不先读取) 。对于加锁的存储，未知键默认会保留在磁盘上 (`pruneUnknown: false`) ，以免旧版 CLI 或同级工具把这些字段删掉；传入 `pruneUnknown: true` 则会在下一次变更时删除它们 (同时忽略传给变更操作的未声明键) 。`reset()` 始终会删除该文件。
 
+如果重写某个保留的 JSON 值会导致其改变 (例如 `1e400` 会变成 `null`) ，变更操作会以 `VALIDATION` 错误拒绝执行，文件保持不变。自定义 `format` 会自行处理其保留的值。
+
 ## 自有文件 [#a-file-of-your-own]
 
 对于自行掌控整个文件格式与校验逻辑的模块 (例如 `crustjs/config` 和 `@crustjs/auth`) ，`@crustjs/store/file` 提供了 `lockedFile()` (基于 `fileLock()`) 和 `strictFile()` (基于带 `timeoutMs` 的 [`strictLock()`](#strict-lock)) 。二者共享相同的命名、排队、加锁和原子写入机制，但无需定义字段。
