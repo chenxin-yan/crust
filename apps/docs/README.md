@@ -47,7 +47,7 @@ The build prerenders one Fumadocs index per language at `/api/search/<locale>.js
 
 ## Validation
 
-The docs build runs `bun check-search.mjs` against the generated indexes and `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.
+The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.
 
 Run the existing docs gates from the repository root (also run by CI for docs and package changes):
 

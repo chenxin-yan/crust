@@ -1,3 +1,4 @@
+import { createFromSource } from "fumadocs-core/search/server";
 import { llms, loader } from "fumadocs-core/source";
 
 import { docs } from "@/lib/collections";
@@ -36,6 +37,16 @@ export const source = loader({
 	source: content,
 	baseUrl: "/docs",
 });
+
+export function serveSearchIndex(locale: string) {
+	if (!i18n.languages.some((lang) => lang === locale)) {
+		return new Response(null, { status: 404 });
+	}
+	return createFromSource({
+		...source,
+		getPages: () => source.getPages(locale),
+	}).staticGET();
+}
 
 /** Serves `/llms.txt`, `/llms-full.txt` and each page's Markdown at `<page url>.md`. */
 export const docsLlms = llms(source, {

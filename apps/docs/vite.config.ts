@@ -74,7 +74,7 @@ export default defineConfig(({ mode }) => ({
 			...toolingTasks,
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
-				command: "vp build && bun check-links.mjs && bun check-search.mjs",
+				command: "vp build && bun check-links.mjs",
 				dependsOn: [upstreamBuild],
 				cache: false,
 			},

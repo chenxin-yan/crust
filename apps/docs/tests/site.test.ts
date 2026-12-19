@@ -8,16 +8,18 @@ import { fileURLToPath } from "node:url";
 import { getRequestUrl } from "@tanstack/react-start/server";
 import { remarkNpm } from "fumadocs-core/mdx-plugins";
 import { flattenTree } from "fumadocs-core/page-tree";
+import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { getLocale } from "gt-tanstack-start";
 import { VFile } from "vfile";
-import { assert, expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import gt from "../gt.config.json";
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
+import { localeFromPath } from "../src/lib/locales";
 import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
@@ -60,7 +62,15 @@ vi.mock("../src/lib/collections", () => ({
 				files: globSync(["**/*.mdx", "**/meta.json"], { cwd }).map((path) =>
 					path.endsWith(".json")
 						? { type: "meta", path, data: JSON.parse(readFileSync(join(cwd, path), "utf8")) }
-						: { type: "page", path, data: { title: path, getText: async () => `body of ${path}` } },
+						: {
+								type: "page",
+								path,
+								data: {
+									title: path,
+									structuredData: { headings: [], contents: [] },
+									getText: async () => `body of ${path}`,
+								},
+							},
 				),
 			};
 		},
@@ -69,7 +79,7 @@ vi.mock("../src/lib/collections", () => ({
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
-const { docsLlms, serveDocsText, source } = await import("../src/lib/source");
+const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
 it("checks links, fragments, canonical URLs and titles in prerendered pages", async () => {
@@ -135,6 +145,21 @@ it.each([gt.defaultLocale, ...gt.locales])(
 		linked.sort();
 		pages.sort();
 		expect(linked).toEqual(pages);
+	},
+);
+
+it.each([gt.defaultLocale, ...gt.locales])(
+	"the %s search index finds only its own Quick start page",
+	async (locale) => {
+		const response = await serveSearchIndex(locale);
+		const from = URL.createObjectURL(await response.blob());
+		onTestFinished(() => URL.revokeObjectURL(from));
+
+		// A client-side locale filter would hide an index containing every language.
+		const results = await staticClient({ from }).search("quick");
+		const prefix = locale === "en" ? "" : `/${locale}`;
+		expect(results.map(({ url }) => url)).toContain(`${prefix}/docs/quick-start`);
+		expect(results.every(({ url }) => localeFromPath(url) === locale)).toBe(true);
 	},
 );
 
