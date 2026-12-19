@@ -64,8 +64,6 @@ interface CompletionArgBase {
 	name: string;
 	/** Human-readable description, ANSI-stripped. */
 	description?: string;
-	/** `true` when the argument is required (per `ArgDef.required`). */
-	required: boolean;
 	/**
 	 * How the argument collects values (per `ArgDef.variadic`); `false` for one
 	 * value. Templates keep offering a variadic's candidates beyond its slot;

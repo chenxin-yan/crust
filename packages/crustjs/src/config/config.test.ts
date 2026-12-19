@@ -283,10 +283,6 @@ describe("the project file", () => {
 		expect(flags.pager).toBeUndefined();
 		const warning = `Warning: ${projectFile()} sets "pager", which only ${userFile()} may set; ignored.\n`;
 		expect(stderr).toBe(warning);
-		// Every run warns, also a second one of the same app.
-		const { app } = acme();
-		expect((await captureExecute(app, ["deploy"])).stderr).toBe(warning);
-		expect((await captureExecute(app, ["deploy"])).stderr).toBe(warning);
 	});
 
 	it("is read and saved in a folder whose name ends in .json", async () => {

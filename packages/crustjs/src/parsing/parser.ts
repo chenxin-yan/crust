@@ -64,8 +64,6 @@ export interface ArgvParseResult<
 	 * Extension flag handlers rank by it, so the first one on the command line wins.
 	 */
 	flagOrder: ReadonlyArray<string>;
-	/** Positional arguments supplied by argv or typed `run()` input; later bound input cannot skip one. */
-	suppliedArgs?: ReadonlySet<string>;
 	/** `ExtensionInput.sources`; {@link bindStructuredInput} keeps the values argv gave. */
 	sources: {
 		readonly args: Readonly<Record<string, ValueSource>>;
@@ -271,17 +269,10 @@ export function coerceToken(
 }
 
 /**
- * Run one definition's coercion. With `defer`, a `CrustError` is recorded and the
- * definition stays unset (not defaulted) so the invocation can still reach `preRun`.
+ * `defer` can rethrow a `CrustError` or record it and leave the value unset
+ * (not defaulted) so the invocation can still reach `preRun`.
  */
-function coerceOrDefer<T>(
-	coerce: () => T,
-	defer: DeferValueError | undefined,
-	label: string,
-): T | undefined {
-	if (!defer) {
-		return coerce();
-	}
+function coerceOrDefer<T>(coerce: () => T, defer: DeferValueError, label: string): T | undefined {
 	try {
 		return coerce();
 	} catch (error) {
@@ -513,14 +504,14 @@ function resolveFlags<F extends FlagsDef, V>(
 	flagsDef: F,
 	values: Readonly<Record<string, V | undefined>>,
 	coerce: (name: string, def: FlagDef, value: V) => ParsedFlagValue,
-	defer?: DeferValueError,
-	present?: Set<string>,
+	defer: DeferValueError,
+	present: Set<string>,
 ): RawParsedFlags<F> {
 	const resolved: Record<string, ParsedFlagValue> = {};
 	for (const [name, def] of flagEntries(flagsDef)) {
 		const parsedValue = Object.hasOwn(values, name) ? values[name] : undefined;
 		if (parsedValue !== undefined) {
-			present?.add(name);
+			present.add(name);
 			resolved[name] = coerceOrDefer(() => coerce(name, def, parsedValue), defer, `--${name}`);
 			continue;
 		}
@@ -1103,7 +1094,6 @@ export function parseArgs<A extends ArgsDef = ArgsDef, F extends FlagsDef = Flag
 		flags,
 		excessArgs: positionals.slice(consumed),
 		flagOrder: [...Object.keys(flagValues).filter((name) => present.has(name)), ...envFlags],
-		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources,
 		...(valueErrors.size > 0 && { valueErrors }),
 	};

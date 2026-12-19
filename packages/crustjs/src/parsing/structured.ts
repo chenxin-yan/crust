@@ -309,7 +309,6 @@ export function parseStructured<A extends ArgsDef = ArgsDef, F extends FlagsDef 
 		flags,
 		excessArgs: [],
 		flagOrder,
-		...(suppliedArgs.size > 0 && { suppliedArgs }),
 		sources: Object.freeze({
 			args: valueSources(
 				command.args.map((def) => [def.name, def] as const),
@@ -400,7 +399,8 @@ export function convertStructuredInput(
 	// Typed `run()` order over the merged positionals, kept ones included.
 	let omitted: string | undefined;
 	for (const { name, variadic } of command.args) {
-		if (!parsed.suppliedArgs?.has(name) && !Object.hasOwn(inputArgs, name)) {
+		const source = sources.args[name];
+		if ((source === undefined || source === "default") && !Object.hasOwn(inputArgs, name)) {
 			omitted = name;
 		} else if (omitted !== undefined && variadic !== "afterDoubleDash") {
 			throw positionalGap(name, omitted);
@@ -438,8 +438,6 @@ export function mergeConvertedInput(
 		// Spread, not assignment: an argument may be named `__proto__`.
 		args: { ...parsed.args, ...pickBound(structured.args, inputArgs) },
 		flags: { ...parsed.flags, ...pickBound(structured.flags, inputFlags) },
-		// A later binding must not take a bound positional for omitted.
-		suppliedArgs: new Set([...(parsed.suppliedArgs ?? []), ...(structured.suppliedArgs ?? [])]),
 		sources: Object.freeze({
 			args: reboundSources(sources.args, inputArgs, structured.sources.args),
 			flags: reboundSources(sources.flags, inputFlags, structured.sources.flags),

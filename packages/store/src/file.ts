@@ -2,6 +2,7 @@ import { isPlainObject } from "@crustjs/utils/json";
 
 import { advisoryRuntime, strictRuntime } from "./file-lock.ts";
 import type { LockOptions } from "./lock.ts";
+import { inFileOrder } from "./merge.ts";
 import { resolveStorePath } from "./path.ts";
 import { readJson, writeDocument } from "./persistence.ts";
 import type { WriteJsonOptions } from "./persistence.ts";
@@ -207,13 +208,7 @@ function openFile(options: LockedFileOptions, lock: FileLockRuntime): LockedFile
 					) {
 						return undefined;
 					}
-					// The file's keys it keeps in their order, then the new ones.
-					const document = Object.fromEntries(
-						Object.entries({ ...held, ...returned }).filter(([key]) =>
-							Object.hasOwn(returned, key),
-						),
-					);
-					return { document, checked: changed };
+					return { document: inFileOrder(returned, held), checked: changed };
 				},
 				signal,
 			),

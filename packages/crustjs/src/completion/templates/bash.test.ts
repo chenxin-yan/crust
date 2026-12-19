@@ -128,14 +128,12 @@ describe("renderBash · multi-positional choices", () => {
 					{
 						name: "first",
 						type: "string",
-						required: true,
 						variadic: false,
 						choices: ["alpha", "beta"],
 					},
 					{
 						name: "second",
 						type: "string",
-						required: true,
 						variadic: false,
 						choices: ["gamma", "delta"],
 					},
@@ -150,14 +148,12 @@ describe("renderBash · multi-positional choices", () => {
 					{
 						name: "mode",
 						type: "string",
-						required: true,
 						variadic: false,
 						choices: ["start", "stop"],
 					},
 					{
 						name: "items",
 						type: "string",
-						required: false,
 						variadic: true,
 						choices: ["a", "b", "c"],
 					},
@@ -501,7 +497,6 @@ describe("renderBash · complete functions", () => {
 					{
 						name: "service",
 						type: "string",
-						required: true,
 						variadic: false,
 						complete: "mycli deploy service",
 					},
@@ -614,7 +609,6 @@ describe("renderBash · values holding a Readline word break", () => {
 			{
 				name: "ref",
 				type: "string",
-				required: false,
 				variadic: false,
 				choices: ["origin:main", "origin:dev"],
 			},
@@ -695,8 +689,8 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 				name: "seek",
 				flags: [{ name: "watch", spellings: ["--watch"], type: "boolean", takesValue: false }],
 				args: [
-					{ name: "task", type: "string", required: true, variadic: false, choices: ["lint"] },
-					{ name: "pkgs", type: "string", required: false, variadic: true, choices: ["cli"] },
+					{ name: "task", type: "string", variadic: false, choices: ["lint"] },
+					{ name: "pkgs", type: "string", variadic: true, choices: ["cli"] },
 				],
 				subCommands: [],
 			},
@@ -704,12 +698,11 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 				name: "run",
 				flags: [{ name: "watch", spellings: ["--watch"], type: "boolean", takesValue: false }],
 				args: [
-					{ name: "task", type: "string", required: true, variadic: false, choices: ["lint"] },
-					{ name: "pkgs", type: "string", required: false, variadic: true, choices: ["cli"] },
+					{ name: "task", type: "string", variadic: false, choices: ["lint"] },
+					{ name: "pkgs", type: "string", variadic: true, choices: ["cli"] },
 					{
 						name: "extra",
 						type: "string",
-						required: false,
 						variadic: "afterDoubleDash",
 						choices: ["fix"],
 					},
@@ -720,11 +713,10 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 				name: "exec",
 				flags: [],
 				args: [
-					{ name: "pod", type: "string", required: true, variadic: false, choices: ["web"] },
+					{ name: "pod", type: "string", variadic: false, choices: ["web"] },
 					{
 						name: "cmd",
 						type: "string",
-						required: true,
 						variadic: "afterDoubleDash",
 						choices: ["ls"],
 					},
@@ -738,11 +730,10 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 					{ name: "name", spellings: ["--name"], type: "string", takesValue: true },
 				],
 				args: [
-					{ name: "image", type: "string", required: true, variadic: false, choices: ["alpine"] },
+					{ name: "image", type: "string", variadic: false, choices: ["alpine"] },
 					{
 						name: "command",
 						type: "string",
-						required: false,
 						variadic: "passthrough",
 						choices: ["sh"],
 					},
@@ -756,12 +747,11 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 					{ name: "name", spellings: ["--name"], type: "string", takesValue: true },
 				],
 				args: [
-					{ name: "image", type: "string", required: true, variadic: false, choices: ["img"] },
-					{ name: "command", type: "string", required: false, variadic: false, choices: ["cmd"] },
+					{ name: "image", type: "string", variadic: false, choices: ["img"] },
+					{ name: "command", type: "string", variadic: false, choices: ["cmd"] },
 					{
 						name: "tail",
 						type: "string",
-						required: false,
 						variadic: "passthrough",
 						choices: ["tail"],
 					},
@@ -775,7 +765,6 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 					{
 						name: "extra",
 						type: "string",
-						required: false,
 						variadic: "afterDoubleDash",
 						choices: ["fix"],
 					},

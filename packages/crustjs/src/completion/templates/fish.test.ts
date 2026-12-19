@@ -149,14 +149,12 @@ describe("renderFish", () => {
 						{
 							name: "first",
 							type: "string",
-							required: true,
 							variadic: false,
 							choices: ["alpha", "beta"],
 						},
 						{
 							name: "second",
 							type: "string",
-							required: true,
 							variadic: false,
 							choices: ["gamma", "delta"],
 						},
@@ -170,7 +168,6 @@ describe("renderFish", () => {
 						{
 							name: "items",
 							type: "string",
-							required: false,
 							variadic: true,
 							choices: ["a", "b"],
 						},
@@ -296,7 +293,6 @@ describe("renderFish · punctuation shorts and complete functions", () => {
 					{
 						name: "service",
 						type: "string",
-						required: true,
 						variadic: false,
 						complete: "mycli service",
 					},
@@ -321,7 +317,6 @@ const describeIfFish = fishAvailable ? describe : describe.skip;
 const slot = (name: string, choices: Array<string>): CompletionCommand["args"][number] => ({
 	name,
 	type: "string",
-	required: true,
 	variadic: false,
 	choices,
 });
@@ -488,7 +483,7 @@ describe('renderFish · "passthrough"', () => {
 			{
 				name: "mycli",
 				flags: [{ name: "rm", spellings: ["--rm", "--no-rm"], type: "boolean", takesValue: false }],
-				args: [{ name: "argv", type: "string", required: false, variadic: "passthrough" }],
+				args: [{ name: "argv", type: "string", variadic: "passthrough" }],
 				subCommands: [],
 			},
 			"mycli",
@@ -506,7 +501,6 @@ const choice = (
 ): CompletionCommand["args"][number] => ({
 	name,
 	type: "string",
-	required: false,
 	variadic,
 	choices,
 });

@@ -78,7 +78,7 @@ describe("walkCommand", () => {
 		});
 	});
 
-	it("captures positional args with required, variadic, type, and description", async () => {
+	it("captures positional arg names, types, descriptions and variadic markers", async () => {
 		const app = new Crust("mycli").args(
 			{ name: "input", type: "string", required: true, description: "Input file" },
 			{ name: "extra", type: "string", variadic: true },
@@ -89,11 +89,10 @@ describe("walkCommand", () => {
 			{
 				name: "input",
 				type: "string",
-				required: true,
 				variadic: false,
 				description: "Input file",
 			},
-			{ name: "extra", type: "string", required: false, variadic: true },
+			{ name: "extra", type: "string", variadic: true },
 		]);
 	});
 

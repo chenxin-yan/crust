@@ -522,7 +522,6 @@ describeIfZsh("renderZsh · choices holding a colon", () => {
 				{
 					name: "ref",
 					type: "string",
-					required: false,
 					variadic: false,
 					choices: ["origin:main", "origin:dev"],
 				},
@@ -571,7 +570,6 @@ describeIfZsh("renderZsh · complete functions", () => {
 						{
 							name: "service",
 							type: "string",
-							required: true,
 							variadic: false,
 							complete: "mycli deploy service",
 						},
