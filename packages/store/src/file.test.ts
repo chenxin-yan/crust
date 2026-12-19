@@ -257,7 +257,6 @@ console.log(updated, patched, readFileSync(file.filePath, "utf8"));`;
 		});
 		await writeFile(file.filePath, "x\n");
 		await file.update(() => ({ k: undefined, n: 2 }));
-		expect(Object.hasOwn(written, "k")).toBe(true);
 		expect(written).toStrictEqual({ k: undefined, n: 2 });
 		await file.update(() => ({ n: 2 }));
 		expect(Object.hasOwn(written, "k")).toBe(false);

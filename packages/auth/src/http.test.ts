@@ -31,57 +31,24 @@ describe("requestJson", () => {
 	});
 
 	it.each([
+		["own", () => ({ code: "ECONNREFUSED" }), true],
+		["cause's", () => ({ cause: { code: "ECONNREFUSED" } }), true],
+		["own non-string", () => ({ code: ["ECONNREFUSED"] }), false],
+		["cause's non-string", () => ({ cause: { code: ["ECONNREFUSED"] } }), false],
+		["throwing own", () => Object.defineProperty({}, "code", { get: throwing }), false],
 		[
-			"cause's code",
-			() => ({
-				cause: {
-					get code() {
-						return throwing();
-					},
-				},
-			}),
-		],
-		[
-			"own code",
-			() => ({
-				get code() {
-					return throwing();
-				},
-			}),
+			"throwing cause's",
+			() => ({ cause: Object.defineProperty({}, "code", { get: throwing }) }),
+			false,
 		],
 	])(
-		"turns a transport error whose %s throws into an unclassified NetworkError",
-		async (_name, fields) => {
+		"marks a connect failure unsent only for a string code: %s code",
+		async (_name, fields, unsent) => {
 			vi.stubGlobal("fetch", async () => {
 				throw Object.defineProperties(
 					new TypeError("fetch failed"),
 					Object.getOwnPropertyDescriptors(fields()),
 				);
-			});
-			const error = await requestJson(
-				globalThis.fetch,
-				"https://as.example/token",
-				{ method: "GET" },
-				{},
-			).catch((error_: unknown) => error_);
-			expect(error).toBeInstanceOf(NetworkError);
-			if (!(error instanceof NetworkError)) {
-				throw error;
-			}
-			expect(unsentRequests.has(error)).toBe(false);
-		},
-	);
-
-	it.each([
-		["own", (code: unknown) => ({ code }), true],
-		["cause's", (code: unknown) => ({ cause: { code } }), true],
-		["own non-string", () => ({ code: ["ECONNREFUSED"] }), false],
-		["cause's non-string", () => ({ cause: { code: ["ECONNREFUSED"] } }), false],
-	])(
-		"marks a connect failure unsent only for a string code: %s code",
-		async (_name, fields, unsent) => {
-			vi.stubGlobal("fetch", async () => {
-				throw Object.assign(new TypeError("fetch failed"), fields("ECONNREFUSED"));
 			});
 			const error = await requestJson(
 				globalThis.fetch,

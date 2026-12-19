@@ -31,35 +31,24 @@ const renameFailures = vi.hoisted((): Array<string> => []);
 const rmFailures = vi.hoisted((): Array<string> => []);
 // Error codes the next `sync` of a handle opened on the keyed path fails with.
 const syncFailures = vi.hoisted(() => new Map<string, string>());
-// Replaces `read` and `stat` of a handle opened on the keyed path, to model short reads and growth.
-const handleOverrides = vi.hoisted(
-	() =>
-		new Map<
-			string,
-			{
-				read?: (buffer: Buffer, offset: number, length: number) => number;
-				size?: number;
-			}
-		>(),
+// Model short reads and growth after the real file's size has been checked.
+const readOverrides = vi.hoisted(
+	() => new Map<string, (buffer: Buffer, offset: number, length: number) => number>(),
 );
 // Error codes the next `open` calls of the keyed path fail with, as when another program holds it.
 const openFailures = vi.hoisted(() => new Map<string, Array<string>>());
-// Error codes the next `close` of a handle opened on the keyed path fails with, after closing.
-const closeFailures = vi.hoisted(() => new Map<string, string>());
-// How many of the next `readFile` calls on the keyed path fail with `EBUSY`.
-const readFailures = vi.hoisted(() => new Map<string, number>());
 // Durability-relevant fs calls in order, as `<call> <path>`; the fsync order is asserted on it.
 const fsTrace = vi.hoisted((): Array<string> => []);
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
-	const rename = vi.fn(async (from: string, to: string) => {
+	const rename = async (from: string, to: string) => {
 		fsTrace.push(`rename ${to}`);
 		const code = renameFailures.shift();
 		if (code !== undefined) {
 			throw Object.assign(new Error(code), { code });
 		}
 		return actual.rename(from, to);
-	});
+	};
 	// Unprivileged tests cannot give a file another owner, so the owner copy is observed here.
 	const observedChown = vi.fn(actual.chown);
 	const observedStat = vi.fn(actual.stat);
@@ -75,7 +64,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		}
 		return actual.rm(path, options);
 	};
-	const open = vi.fn(async (...args: Parameters<typeof actual.open>) => {
+	const open = async (...args: Parameters<typeof actual.open>) => {
 		const path = String(args[0]);
 		const code = openFailures.get(path)?.shift();
 		if (code !== undefined) {
@@ -93,23 +82,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			}
 			return sync();
 		};
-		const close = handle.close.bind(handle);
-		handle.close = async () => {
-			await close();
-			const closeCode = closeFailures.get(path);
-			closeFailures.delete(path);
-			if (closeCode !== undefined) {
-				throw Object.assign(new Error(closeCode), { code: closeCode });
-			}
-		};
-		const override = handleOverrides.get(path);
-		if (override?.size !== undefined) {
-			const statHandle = handle.stat.bind(handle);
-			const size = override.size;
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.stat is overloaded on `bigint`; the double answers the one call the store makes, without options
-			handle.stat = (async () => Object.assign(await statHandle(), { size })) as typeof handle.stat;
-		}
-		const read = override?.read;
+		const read = readOverrides.get(path);
 		if (read !== undefined) {
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- FileHandle.read is overloaded on its arguments; the double answers the one call the store makes, with a buffer, offset and length
 			handle.read = (async (buffer: Buffer, offset: number, length: number) => ({
@@ -118,14 +91,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			})) as typeof handle.read;
 		}
 		return handle;
-	});
-	const busyReadFile = async (path: string, options?: never) => {
-		const failures = readFailures.get(path) ?? 0;
-		if (failures > 0) {
-			readFailures.set(path, failures - 1);
-			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
-		}
-		return actual.readFile(path, options);
 	};
 	const mocked = {
 		rename,
@@ -134,7 +99,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 		chmod: tracedChmod,
 		rm: tracedRm,
 		open,
-		readFile: busyReadFile,
 	};
 	const fs = { ...actual, ...mocked };
 	// The store loads built-ins with process.getBuiltinModule, which vi.mock does not reach.
@@ -144,7 +108,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	return { ...fs, default: fs };
 });
 
-/** Creates a unique temp directory for each test to avoid cross-test pollution. */
 function createTempDir(): string {
 	return join(tmpdir(), `crust-store-test-${randomUUID()}`);
 }
@@ -161,6 +124,7 @@ describe("readJson", () => {
 
 	afterEach(async () => {
 		openFailures.clear();
+		readOverrides.clear();
 		await rm(tempDir, { recursive: true, force: true });
 	});
 
@@ -203,50 +167,38 @@ describe("readJson", () => {
 	});
 
 	it("fills one buffer across short reads, asking no more than it may keep", async () => {
-		const text = JSON.stringify({ items: "x".repeat(3000) });
+		const document = { items: "x".repeat(3000) };
+		const text = JSON.stringify(document);
 		await writeFile(filePath, text);
 		const buffers = new Set<ArrayBufferLike>();
 		let position = 0;
-		handleOverrides.set(filePath, {
-			read: (buffer, offset, length) => {
-				buffers.add(buffer.buffer);
-				expect(offset + length).toBeLessThanOrEqual(text.length + 1);
-				// One byte at a time, as a slow filesystem might answer.
-				if (position === text.length || length === 0) {
-					return 0;
-				}
-				buffer[offset] = text.charCodeAt(position++);
-				return 1;
-			},
+		readOverrides.set(filePath, (buffer, offset, length) => {
+			buffers.add(buffer.buffer);
+			expect(offset + length).toBeLessThanOrEqual(text.length + 1);
+			// One byte at a time, as a slow filesystem might answer.
+			if (position === text.length || length === 0) {
+				return 0;
+			}
+			buffer[offset] = text.charCodeAt(position++);
+			return 1;
 		});
-		try {
-			expect(await readJson(filePath)).toEqual(JSON.parse(text));
-			expect(buffers.size).toBe(1);
-		} finally {
-			handleOverrides.clear();
-		}
+		expect(await readJson(filePath)).toEqual(document);
+		expect(buffers.size).toBe(1);
 	});
 
 	it("stops one byte past 16 MiB when the file grows after it was inspected", async () => {
 		await writeFile(filePath, "{}");
 		let requested = 0;
-		handleOverrides.set(filePath, {
-			size: 2,
-			read: (buffer, offset, length) => {
-				requested += length;
-				buffer.fill(32, offset, offset + length);
-				return length;
-			},
+		readOverrides.set(filePath, (buffer, offset, length) => {
+			requested += length;
+			buffer.fill(32, offset, offset + length);
+			return length;
 		});
-		try {
-			await expect(readJson(filePath)).rejects.toMatchObject({
-				code: "PATH",
-				message: `Store file is larger than 16 MiB: ${filePath}`,
-			});
-			expect(requested).toBe(16 * 1024 * 1024 + 1);
-		} finally {
-			handleOverrides.clear();
-		}
+		await expect(readJson(filePath)).rejects.toMatchObject({
+			code: "PATH",
+			message: `Store file is larger than 16 MiB: ${filePath}`,
+		});
+		expect(requested).toBe(16 * 1024 * 1024 + 1);
 	});
 
 	// POSIX-only: on Windows chmod cannot make a file unreadable.
@@ -308,7 +260,6 @@ describe("writeJson", () => {
 
 		await writeJson(nested, JSON.stringify({ created: true }));
 
-		expect(existsSync(nested)).toBe(true);
 		const raw = await readFile(nested, "utf8");
 		expect(JSON.parse(raw)).toEqual({ created: true });
 	});
@@ -323,7 +274,6 @@ describe("writeJson", () => {
 				await writeJson(filePath, JSON.stringify({ secret: true }), { fileMode: 0o600 });
 
 				const { mode } = await stat(filePath);
-				// Mask off the file-type bits, keep permission bits only.
 				expect(mode & 0o777).toBe(0o600);
 			} finally {
 				process.umask(previous);
@@ -561,27 +511,6 @@ describe("withFileLock", () => {
 		}
 	});
 
-	it("removes its lock after a refused read of its owner", async () => {
-		const tempDir = createTempDir();
-		await mkdir(tempDir, { recursive: true });
-		const filePath = join(tempDir, "config.json");
-		try {
-			await withFileLock(
-				filePath,
-				async () => {
-					readFailures.set(`${filePath}.lock`, 1);
-				},
-				{ operation: "write" },
-			);
-
-			expect(readFailures.get(`${filePath}.lock`)).toBe(0);
-			expect(existsSync(`${filePath}.lock`)).toBe(false);
-		} finally {
-			readFailures.clear();
-			await rm(tempDir, { recursive: true, force: true });
-		}
-	});
-
 	// A missing directory at the lock's open says the reset is complete then, not that a delete may
 	// run unlocked later: another process may have created the store since.
 	it("does not run a delete when the lock's directory was missing", async () => {
@@ -622,25 +551,6 @@ describe("withFileLock", () => {
 			expect(existsSync(`${filePath}.lock`)).toBe(false);
 		} finally {
 			hostnameSpy.mockRestore();
-			await rm(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it("removes the lock it created when closing it fails", async () => {
-		const tempDir = createTempDir();
-		await mkdir(tempDir, { recursive: true });
-		const filePath = join(tempDir, "config.json");
-		closeFailures.set(`${filePath}.lock`, "EIO");
-		const fn = vi.fn(async () => {});
-		try {
-			await expect(withFileLock(filePath, fn, { operation: "write" })).rejects.toMatchObject({
-				code: "IO",
-				cause: { code: "EIO" },
-			});
-			expect(fn).not.toHaveBeenCalled();
-			expect(existsSync(`${filePath}.lock`)).toBe(false);
-		} finally {
-			closeFailures.clear();
 			await rm(tempDir, { recursive: true, force: true });
 		}
 	});

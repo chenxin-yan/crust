@@ -131,10 +131,9 @@ describe.each(["node", "bun"])("on %s", (runtime) => {
 
 	it("with a keyring, creates the key once and reuses it in another process", (context) => {
 		context.skip(kind === "file", "This host has no keyring.");
-		expect(kind).toBe(runtime === "bun" ? "bun-secrets" : "napi-keyring");
 		expect(login.warnings).toEqual([]);
 		expect(login.status).toEqual({
-			kind,
+			kind: runtime === "bun" ? "bun-secrets" : "napi-keyring",
 			encryption: "aes-256-gcm",
 			keyReadable: true,
 			plaintextRecords: 0,

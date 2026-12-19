@@ -22,7 +22,7 @@ describe("createPkce", () => {
 		const challenge = await pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 		expect(challenge).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 		const { challenge: fresh } = await createPkce();
-		expect(fresh).not.toMatch(/[+/=]/);
+		expect(fresh).toMatch(/^[A-Za-z0-9_-]{43}$/);
 	});
 });
 

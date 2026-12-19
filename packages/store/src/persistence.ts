@@ -83,7 +83,6 @@ export async function readJson(
 	checkFile?: StoreFileCheck,
 ): Promise<StoreFileObject | undefined> {
 	const parse = format?.parse ?? JSON.parse;
-	const notRegular = () => notRegularFile(filePath);
 	// PATH, not PARSE: the file was not read, so nothing says it is corrupt and may be replaced.
 	const tooLarge = () =>
 		new CrustStoreError("PATH", `Store file is larger than 16 MiB: ${filePath}`, {
@@ -108,12 +107,11 @@ export async function readJson(
 			fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)),
 		);
 	} catch (error: unknown) {
-		// File not found is a normal case — nothing persisted yet
 		if (isErrnoException(error) && error.code === "ENOENT") {
 			return undefined;
 		}
 		if (isErrnoException(error) && error.code === "EISDIR") {
-			throw notRegular();
+			throw notRegularFile(filePath);
 		}
 		// Another user's 0600 file cannot be opened: its metadata says it is unsafe, not unreadable.
 		if (
@@ -133,7 +131,7 @@ export async function readJson(
 	try {
 		const stats = await handle.stat();
 		if (!stats.isFile()) {
-			throw notRegular();
+			throw notRegularFile(filePath);
 		}
 		checkFile?.(filePath, stats);
 		if (stats.size > MAX_FILE_BYTES) {
@@ -404,7 +402,8 @@ export async function writeJson(
 	}
 
 	try {
-		await commit(tempPath, filePath);
+		const { rename } = process.getBuiltinModule("node:fs/promises");
+		await whileBusy(() => rename(tempPath, filePath));
 	} catch (error: unknown) {
 		await rm(tempPath, { force: true }).catch(() => {});
 
@@ -513,12 +512,6 @@ async function whileBusy<T>(fn: () => Promise<T>): Promise<T> {
 		}
 		await process.getBuiltinModule("node:timers/promises").setTimeout(delay);
 	}
-}
-
-/** Renames `tempPath` over `filePath`. */
-async function commit(tempPath: string, filePath: string): Promise<void> {
-	const { rename } = process.getBuiltinModule("node:fs/promises");
-	return whileBusy(() => rename(tempPath, filePath));
 }
 
 /**

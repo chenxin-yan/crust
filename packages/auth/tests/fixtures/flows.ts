@@ -33,15 +33,15 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-const offsiteRequests: Array<string> = [];
-const offsite = await listen((request, response) => {
-	offsiteRequests.push(request.url ?? "");
+let offsiteRequests = 0;
+const offsite = await listen((_request, response) => {
+	offsiteRequests += 1;
 	sendJson(response, 200, { access_token: "STOLEN", token_type: "Bearer" });
 });
 const offsiteOrigin = `http://127.0.0.1:${portOf(offsite)}`;
 
 const challenges = new Map<string, string>();
-const devicePolls: Array<string> = [];
+let devicePolls = 0;
 const deviceScript = ["authorization_pending", "slow_down", "success"];
 let issuer = "";
 const as = await listen((request, response) => {
@@ -74,7 +74,7 @@ const as = await listen((request, response) => {
 			case "/token": {
 				const body = await readBody(request);
 				if (body.get("grant_type") === "urn:ietf:params:oauth:grant-type:device_code") {
-					devicePolls.push(String(Date.now()));
+					devicePolls += 1;
 					const step = deviceScript.shift();
 					return step === "success"
 						? sendJson(response, 200, { access_token: "DEVICE_AT", token_type: "Bearer" })
@@ -199,7 +199,7 @@ const failure = (error: unknown) => ({
 	const server = await discover(config, `${issuer}/redirecting`);
 	const client = createTokenClient(server);
 	const refresh = await client.refresh("RT").catch(failure);
-	report.redirect = { moved, refresh, offsiteRequests: offsiteRequests.length };
+	report.redirect = { moved, refresh, offsiteRequests };
 }
 
 // Device login: authorization_pending, then slow_down, then success. Only the polling waits
@@ -218,7 +218,12 @@ const failure = (error: unknown) => ({
 		const server = await discover(config, issuer);
 		const flow = await startDeviceFlow(server);
 		const tokens = await flow.poll();
-		report.device = { userCode: flow.userCode, accessToken: tokens.accessToken, polls: devicePolls.length, pollWaits };
+		report.device = {
+			userCode: flow.userCode,
+			accessToken: tokens.accessToken,
+			polls: devicePolls,
+			pollWaits,
+		};
 	} finally {
 		globalThis.setTimeout = realSetTimeout;
 	}

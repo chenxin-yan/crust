@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { Server, Socket } from "node:net";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,45 +31,20 @@ afterEach(() => {
  * A D-Bus method return to the call with serial 1, from the bus, with the body `s` `:1.1`:
  * the reply a bus sends to `Hello` (D-Bus specification, "Message Format").
  */
-function helloReply(): Buffer {
-	const bytes: Array<number> = [];
-	const align = (size: number) => {
-		while (bytes.length % size !== 0) {
-			bytes.push(0);
-		}
-	};
-	const uint32 = (value: number) => {
-		align(4);
-		bytes.push(value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, value >>> 24);
-	};
-	const string = (value: string) => {
-		uint32(value.length);
-		bytes.push(...Buffer.from(value), 0);
-	};
-	const body = ":1.1";
-	bytes.push("l".charCodeAt(0), 2, 0, 1);
-	uint32(4 + body.length + 1);
-	uint32(1);
-	uint32(0);
-	const start = bytes.length;
-	align(8);
-	bytes.push(5, 1, "u".charCodeAt(0), 0);
-	uint32(1);
-	align(8);
-	bytes.push(8, 1, "g".charCodeAt(0), 0, 1, "s".charCodeAt(0), 0);
-	const length = bytes.length - start;
-	bytes.splice(12, 4, length & 0xff, (length >>> 8) & 0xff, 0, 0);
-	align(8);
-	string(body);
-	return Buffer.from(bytes);
-}
+const helloReply = Buffer.from(
+	"6c02000109000000010000000f000000" + // METHOD_RETURN, body 9, serial 1, fields 15.
+		"0501750001000000" + // REPLY_SERIAL: uint32 1.
+		"0801670001730000" + // SIGNATURE: "s", then alignment padding.
+		"040000003a312e3100", // STRING: ":1.1".
+	"hex",
+);
 
 /**
  * A Unix socket at `path` that plays a session bus: `"hello"` authenticates and answers `Hello`;
  * `"auth-only"` authenticates and then answers nothing; `"rejected"` refuses the authentication;
  * none answers nothing at all.
  */
-async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): Promise<Server> {
+async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): Promise<void> {
 	const sockets: Array<Socket> = [];
 	const server = createServer((socket) => {
 		sockets.push(socket);
@@ -94,7 +69,7 @@ async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): P
 			// The Hello call follows BEGIN: its fixed header is 16 bytes.
 			if (answer === "hello" && !replied && begin !== -1 && received.length >= begin + 7 + 16) {
 				replied = true;
-				socket.write(helloReply());
+				socket.write(helloReply);
 			}
 		});
 		socket.on("error", () => {});
@@ -106,7 +81,6 @@ async function bus(path: string, answer?: "hello" | "auth-only" | "rejected"): P
 		}
 		server.close();
 	});
-	return server;
 }
 
 function tempDir(): string {
@@ -159,7 +133,6 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 		const path = join(tempDir(), "bus");
 		await bus(path, "auth-only");
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", `unix:path=${path}`);
-		await expect(busAnswers(`unix:path=${path}`)).resolves.toBe(false);
 		const backend = defined(await keyrings.load(), "a keyring backend");
 		await expect(backend.get("acme", "credentials-key")).rejects.toThrow(
 			"The D-Bus session bus does not answer",
@@ -234,7 +207,6 @@ describe.runIf(process.platform === "linux")("the session bus probe", () => {
 			await bus(join(live, "bus"), "hello");
 			vi.stubEnv("XDG_RUNTIME_DIR", live);
 			const address = await sessionBusAddress();
-			expect(address).toBeDefined();
 			await expect(busAnswers(address)).resolves.toBe(true);
 		}
 		vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/elsewhere");

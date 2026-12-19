@@ -12,7 +12,7 @@ import { discover } from "../src/discovery.ts";
 import { AbortError } from "../src/errors.ts";
 import { createAuthorizationSession } from "../src/session.ts";
 import { createTokenClient } from "../src/token-client.ts";
-import type { AuthorizationSession, AuthServerOptions } from "../src/types.ts";
+import type { AuthorizationSession } from "../src/types.ts";
 import { defined, fakeFetch, json, rawRequest, uniqueIssuer, wellKnown } from "./helpers.ts";
 import type { RecordedRequest } from "./helpers.ts";
 
@@ -26,11 +26,10 @@ afterEach(() => {
 });
 
 /** Honest server H and attacker A; H redirects only to the path registered with it. */
-function world() {
+function world(registeredPath: string) {
 	const honest = uniqueIssuer();
 	const attacker = uniqueIssuer();
 	const attackerTokenRequests: Array<RecordedRequest> = [];
-	let registeredPath = "/callback";
 	const fake = fakeFetch({
 		[wellKnown(honest)]: () =>
 			json({
@@ -64,38 +63,22 @@ function world() {
 		}).toString();
 		return rawRequest(session.redirectUri, `${redirect.pathname}${redirect.search}`);
 	};
-	return {
-		honest,
-		attacker,
-		fake,
-		attackerTokenRequests,
-		browse,
-		register(path: string) {
-			registeredPath = path;
-		},
-		config(servers: Partial<Record<"honest" | "attacker", Partial<AuthServerOptions>>>) {
-			return defineServers({
-				servers: Object.entries(servers).map(([name, server]) => ({
-					issuer: name === "honest" ? honest : attacker,
-					clientId: "cli",
-					...server,
-				})),
-			});
-		},
-	};
+	return { honest, attacker, fake, attackerTokenRequests, browse };
 }
 
 describe("mix-up defense", () => {
 	it("with distinct paths, the honest code never reaches the attacker", async () => {
-		const w = world();
-		const config = w.config({
-			honest: { redirectPath: "/honest/callback" },
-			attacker: { redirectPath: "/attacker/callback" },
+		const honestPath = "/honest/callback";
+		const w = world(honestPath);
+		const config = defineServers({
+			servers: [
+				{ issuer: w.honest, clientId: "cli", redirectPath: honestPath },
+				{ issuer: w.attacker, clientId: "cli", redirectPath: "/attacker/callback" },
+			],
 		});
 		const server = await discover(config, w.attacker, { fetch: w.fake.fetch });
 		const session = await createAuthorizationSession(server);
 		sessions.push(session);
-		w.register("/honest/callback");
 		const client = createTokenClient(server, { fetch: w.fake.fetch });
 		const onCallback = vi.fn(({ code }: { code: string }) => client.exchangeCode(session, code));
 		const controller = new AbortController();

@@ -41,11 +41,8 @@ afterEach(() => {
 const hasOpenssl = spawnSync("openssl", ["version"], { timeout: 10_000 }).status === 0;
 
 async function discoverWith(metadata: Metadata, issuer = uniqueIssuer()) {
-	const fake = fakeFetch({
-		[wellKnown(issuer)]: () => json({ ...metadataFor(issuer), ...metadata }),
-	});
-	const config = defineServers({ servers: [{ issuer, clientId: "cli" }] });
-	return discover(config, issuer, { fetch: fake.fetch });
+	const { server } = await setupServer({ server: { issuer }, metadata });
+	return server;
 }
 
 describe("discover", () => {
@@ -195,17 +192,13 @@ describe("discover", () => {
 	});
 
 	it("keeps endpoint queries exactly and allows cross-origin https endpoints", async () => {
-		const issuer = uniqueIssuer();
-		const server = await discoverWith(
-			{
-				authorization_endpoint: "https://login.vendor.example/authorize?tenant=t",
-				token_endpoint: "https://tokens.vendor.example/t?tenant=t",
-				device_authorization_endpoint: "https://tokens.vendor.example/device?tenant=t",
-				revocation_endpoint: "https://tokens.vendor.example/revoke?tenant=t",
-				userinfo_endpoint: "https://login.vendor.example/userinfo?tenant=t",
-			},
-			issuer,
-		);
+		const server = await discoverWith({
+			authorization_endpoint: "https://login.vendor.example/authorize?tenant=t",
+			token_endpoint: "https://tokens.vendor.example/t?tenant=t",
+			device_authorization_endpoint: "https://tokens.vendor.example/device?tenant=t",
+			revocation_endpoint: "https://tokens.vendor.example/revoke?tenant=t",
+			userinfo_endpoint: "https://login.vendor.example/userinfo?tenant=t",
+		});
 		expect(server.authorizationEndpoint).toBe("https://login.vendor.example/authorize?tenant=t");
 		expect(server.tokenEndpoint).toBe("https://tokens.vendor.example/t?tenant=t");
 		expect(server.deviceAuthorizationEndpoint).toBe(
@@ -360,7 +353,8 @@ describe("discover", () => {
 		const first = await discover(config, issuer, { fetch: fake.fetch, clientId: "cli" });
 		const second = await discover(config, issuer, { fetch: fake.fetch, clientId: "other" });
 		expect([first.clientId, second.clientId]).toEqual(["cli", "other"]);
-		expect(second.tokenEndpoint).toBe(first.tokenEndpoint);
+		expect(first.tokenEndpoint).toBe(`${issuer}/token`);
+		expect(second.tokenEndpoint).toBe(`${issuer}/token`);
 		expect(clientAuthentication(first, new URLSearchParams())).toHaveProperty("authorization");
 		const body = new URLSearchParams();
 		expect(clientAuthentication(second, body)).toEqual({});

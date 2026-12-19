@@ -59,8 +59,6 @@ function gate() {
 	return { wait: promise, open: resolve };
 }
 
-const record = (w: ReturnType<typeof world>, key: string) => w.document().records[key];
-
 /** `document` with the record of `key` replaced by a tombstone of `epoch`, as a logout leaves it. */
 function tombstoned(
 	document: CredentialsDocument | undefined,
@@ -343,7 +341,7 @@ describe("refresh", () => {
 			"urn:example:api",
 			"https://api.example.com/v2",
 		]);
-		expect(record(w, source.key)).toMatchObject({
+		expect(w.record(source.key)).toMatchObject({
 			scope: "read write",
 			resource: ["urn:example:api", "https://api.example.com/v2"],
 			identity: { apiOrigins: ["https://api.example.com"] },
@@ -379,7 +377,7 @@ describe("refresh", () => {
 		expect(w.requests).toHaveLength(0);
 	});
 
-	it("an API or issuer override from env meets the same checks as code, before any request", async () => {
+	it("rejects a foreign base URL or insecure loopback override before any request", async () => {
 		const w = world();
 		const tokens = w.source();
 		await login(tokens, { expiresAt: undefined });
@@ -459,7 +457,7 @@ describe("refresh", () => {
 		await login(source);
 		afterReset = () => login(w.source({ identity: { ...w.identity, profile: "work" } }));
 		await expect(source.get()).rejects.toMatchObject({ reason: "store-changed" });
-		expect(record(w, source.key)).toBeUndefined();
+		expect(w.document().records[source.key]).toBeUndefined();
 	});
 
 	it("a new login or a logout clears the mark", async () => {
@@ -474,7 +472,7 @@ describe("refresh", () => {
 		await login(source);
 		await expect(source.get()).rejects.toBeInstanceOf(RefreshOutcomeUnknownError);
 		await source.logout();
-		expect(record(w, source.key)).toEqual({
+		expect(w.record(source.key)).toEqual({
 			epoch: expect.any(String),
 			identity: expect.any(Object),
 			tombstone: true,
@@ -823,7 +821,7 @@ describe("login tickets", () => {
 		await w.store.resetCredentials();
 		await login(w.source({ identity: { ...w.identity, profile: "work" } }));
 		await expect(late.commit(loginTokens())).rejects.toBeInstanceOf(StaleCommitError);
-		expect(record(w, source.key)).toBeUndefined();
+		expect(w.document().records[source.key]).toBeUndefined();
 	});
 
 	it("a commit waiting for the lock writes nothing when cancelled or aborted", async () => {
@@ -845,7 +843,7 @@ describe("login tickets", () => {
 			}
 			await expect(commit).rejects.toBeInstanceOf(AbortError);
 			await lock.release();
-			expect(record(w, source.key)).toBeUndefined();
+			expect(w.document().records[source.key]).toBeUndefined();
 		}
 	});
 });
@@ -903,12 +901,7 @@ describe("lock-ordered lifecycle", () => {
 		const w = world();
 		await login(w.source());
 		await w.source().logout();
-		const restarted = createTokenSource({
-			config: w.config,
-			identity: w.identity,
-			store: credentialStore({ app: w.app }),
-			fetch: w.fetch,
-		});
+		const restarted = w.source({ store: credentialStore({ app: w.app }) });
 		await expect(restarted.get()).rejects.toMatchObject({ reason: "missing" });
 	});
 });

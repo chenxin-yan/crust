@@ -402,7 +402,6 @@ export function createStore<const F extends FieldsDef, L extends StoreLock | und
 				continue;
 			}
 
-			// Transform path: validator returned `{ value }`.
 			if (isFieldValueResult(result)) {
 				const transformed = result.value;
 

@@ -18,21 +18,8 @@ export function setDocumentValue(
 }
 
 /**
- * Applies field defaults to a persisted store object.
- *
- * For each field defined in `fields`:
- * - If `persisted` has the key as an own property, the persisted value is used.
- * - If the key is missing and the field has a `default`, the default is used.
- *   Defaults are deep-copied to prevent shared nested mutation.
- * - If the key is missing and no default exists, the field is omitted
- *   (typed as `T | undefined` in the output).
- *
- * Keys in `persisted` that are not defined in `fields` are left out; mutations
- * carry them over with {@link withUnknownKeys}.
- *
- * @param persisted - Parsed JSON from disk, or `undefined` if no file exists.
- * @param fields    - Store field definitions.
- * @returns A new object with field defaults applied.
+ * Reads only declared own keys. Clone defaults so callers cannot mutate the next read's values.
+ * Locked mutations can restore undeclared keys with {@link withUnknownKeys}.
  */
 export function applyFieldDefaults(
 	persisted: Readonly<StoreFileObject> | undefined,
@@ -46,7 +33,6 @@ export function applyFieldDefaults(
 		} else if (def.default !== undefined) {
 			setDocumentValue(result, key, structuredClone(def.default));
 		}
-		// else: no persisted value and no default → key not set (field is T | undefined)
 	}
 
 	return result;

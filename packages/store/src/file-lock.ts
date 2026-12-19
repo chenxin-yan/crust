@@ -43,9 +43,6 @@ function enqueue<T>(
 	});
 }
 
-type Write = FileLockRuntime["write"];
-type Remove = FileLockRuntime["remove"];
-
 /**
  * A lock's runtime from its `write` and `remove`, which hold the lock across processes: each is
  * queued here behind the earlier mutations of its file in the process.
@@ -54,8 +51,8 @@ function lockRuntime(
 	isPrivate: boolean,
 	beforeRead: FileLockRuntime["beforeRead"],
 	checkFile: FileLockRuntime["checkFile"],
-	write: Write,
-	remove: Remove,
+	write: FileLockRuntime["write"],
+	remove: FileLockRuntime["remove"],
 ): FileLockRuntime {
 	return {
 		private: isPrivate,

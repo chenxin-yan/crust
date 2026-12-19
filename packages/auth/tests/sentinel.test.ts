@@ -4,7 +4,7 @@
  */
 // Run both logins with sentinel secrets, including a hostile server that echoes
 // them back, and check every diagnostic sink. Network bodies sent on purpose are not sinks.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inspect } from "node:util";
 
@@ -115,7 +115,6 @@ afterEach(() => {
 	restoreTerminal();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
-	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 	for (const root of roots.splice(0)) {
 		rmSync(root, { recursive: true, force: true });
@@ -208,10 +207,7 @@ async function browserLogin(
 	const client = createTokenClient(server, { fetch: w.fake.fetch });
 	const result = session
 		.wait(({ code }) => client.exchangeCode(session, code))
-		.then(
-			(tokens) => record(tokens),
-			(error: unknown) => record(error),
-		);
+		.then(record, record);
 	const page = await rawRequest(
 		session.redirectUri,
 		callbackPath(
@@ -221,7 +217,6 @@ async function browserLogin(
 	);
 	sinks.push(page.body, JSON.stringify(page.headers));
 	await result;
-	return w;
 }
 
 async function deviceLogin(token: () => Response) {
@@ -230,10 +225,7 @@ async function deviceLogin(token: () => Response) {
 	const server = await discover(w.config, w.issuer, { fetch: w.fake.fetch });
 	const flow = await startDeviceFlow(server, { fetch: w.fake.fetch });
 	record(flow);
-	const result = flow.poll().then(
-		(tokens) => record(tokens),
-		(error: unknown) => record(error),
-	);
+	const result = flow.poll().then(record, record);
 	// Long enough for a poll that keeps failing to back off until the code expires.
 	await vi.advanceTimersByTimeAsync(700_000);
 	await result;
@@ -347,23 +339,16 @@ describe("secret sentinel gate", () => {
 
 /** A stored login of the sentinel tokens, refreshed and revoked by `respond`. */
 async function storedLogin(respond: () => Response) {
-	const w = tokenWorld({
-		token: (request) => {
-			captureSecretsFrom(request);
-			return respond();
-		},
-	});
+	const answer = (request: RecordedRequest) => {
+		captureSecretsFrom(request);
+		return respond();
+	};
+	const w = tokenWorld({ token: answer });
 	roots.push(w.root);
 	const revoking = fakeFetch({
 		[wellKnown(w.issuer)]: () => json(metadataFor(w.issuer)),
-		[`${w.issuer}/token`]: (request) => {
-			captureSecretsFrom(request);
-			return respond();
-		},
-		[`${w.issuer}/revoke`]: (request) => {
-			captureSecretsFrom(request);
-			return respond();
-		},
+		[`${w.issuer}/token`]: answer,
+		[`${w.issuer}/revoke`]: answer,
 	});
 	const source = w.source({ fetch: revoking.fetch });
 	record(
@@ -546,7 +531,6 @@ describe("secret sentinel gate: stored credentials", () => {
 		expect(locked).toBeInstanceOf(LockRecoveryRequiredError);
 		record(locked);
 		rmSync(lockPath);
-		mkdirSync(w.dir, { recursive: true });
 		writeFileSync(w.file, `{"version":1,"records":{"x":"${STATIC.refreshToken}`);
 		await source.get().then(record, record);
 		await source.logout().then(record, record);
