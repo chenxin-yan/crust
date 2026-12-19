@@ -1,5 +1,28 @@
 # @crustjs/crust
 
+## 0.13.0
+
+### Minor Changes
+
+- [#501](https://github.com/chenxin-yan/crust/pull/501) [`209fae8`](https://github.com/chenxin-yan/crust/commit/209fae8820b0a46ed4e3b9532ae9e8631e317062) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Standalone binaries built with Bun 1.5+ now trim the embedded Bun CLI tools by default. Use `--no-trim` or set `crust.trim` to `false` to keep them. Bun 1.4 builds, Node.js builds and runtime packages keep their defaults.
+  
+  Opt into host-only machine code with `--aot` instead of bytecode. With AOT, trimming also removes unused APIs. Bun considers both features experimental. Binaries that rely on `BUN_BE_BUN=1` should use `--no-aot --no-trim`.
+
+- [#1003](https://github.com/chenxin-yan/crust/pull/1003) [`5b70dbb`](https://github.com/chenxin-yan/crust/commit/5b70dbb3442572e1875c1a56944c64ba07bfb33e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `crust combine <stages...>` to assemble a Bun or Node.js binary release from separate runners before `crust publish`. The command validates the configured target set, rebuilds the launchers and replaces `.crust/` only after validation succeeds.
+
+- [#1007](https://github.com/chenxin-yan/crust/pull/1007) [`6846b9c`](https://github.com/chenxin-yan/crust/commit/6846b9c43d4f445642ca75779f284f31181fad63) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `crust build --target host` or `build({ targets: ["host"] })` to build a standalone executable for the current machine without changing the release platforms in `crust.targets`. If a stage is incomplete and `crust.aot` is enabled, `crust publish` now explains how to combine builds from matching hosts.
+
+- [#1006](https://github.com/chenxin-yan/crust/pull/1006) [`352e20c`](https://github.com/chenxin-yan/crust/commit/352e20c0c6d80368dc31d63dc03ae5b709eefa43) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** `@crustjs/cli` now ships as a single Node.js 24+ package instead of installing a platform binary with an embedded Bun compiler. Install Bun 1.4+ on `PATH` on developer machines and CI runners that call `crust build` or `build()`, including for Node.js targets. AOT and trimming require Bun 1.5+.
+  
+  The CLI no longer preloads `.env`. Export registry settings before publishing and use `crust publish --dry-run` to preview. Pass `--env-file .env` explicitly if you rely on it alongside other build env files.
+  
+  `crust combine` and `crust publish` do not require Bun. This change does not affect the runtime requirements of the applications you build.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - crustjs@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes

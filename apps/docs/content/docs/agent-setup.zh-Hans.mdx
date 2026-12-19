@@ -47,4 +47,6 @@ npx skills add chenxin-yan/crust --skill crust-prompts
 - **阅读单个页面：** 在页面 URL 后加上 `.md`，例如 <a href="/zh-Hans/docs/guide/commands.md">Markdown 格式的“命令”页面</a>。
 - **阅读全部内容：** <a href="/llms-full.txt">完整文档</a>将所有页面汇总在一个文件中。
 
+如果只想向智能体提供一种语言的内容，可以在任一文本文件的地址后加上 `?lang=en`、`?lang=ja`、`?lang=es` 或 `?lang=zh-Hans`。例如，<a href="/llms-full.txt?lang=en">下载英文文档</a>。
+
 部分智能体会遵守 `robots.txt`，因而不会抓取这些文件。此时可以改为分享 HTML 页面的 URL，或使用页面上的 **Copy Markdown**，再将文本粘贴给智能体。

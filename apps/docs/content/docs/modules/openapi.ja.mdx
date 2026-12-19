@@ -276,7 +276,7 @@ URL、メソッド、`init` オブジェクトが同じまま繰り返された�
 
 ## `crust build` がチェックする内容 [#what-crust-build-checks]
 
-アプリが `acme.extension` を登録して `acme.commands` を読み込む場合、`crust build` は仕様とオーバーライドを検証します (`acme.commands` を使わずに `api` のみを使うアプリでは、これらのチェックは行われません) 。
+アプリが `acme.extension` を登録して `acme.commands` を読み込む場合、`crust build` は生成されたコマンドとオーバーライドをチェックします (`acme.commands` を使わずに `api` のみを使うアプリでは、これらのチェックは行われません) 。
 
 - **解決するまでビルドが失敗するもの** (オーバーライド、`.onConfirm()`、`.add()`、または `exclude: true` で解決します) :
   - OpenAPI 3.0/3.1 以外のドキュメント (`unsupported-version`)
@@ -360,15 +360,11 @@ URL、メソッド、`init` オブジェクトが同じまま繰り返された�
 
 ## 型付きクライアント [#typed-client]
 
-<Callout type="warn">
-  実験的機能：型付きクライアントには、現在ベータ版の TypeScript 7.1 が必要です。
-</Callout>
-
-[inspex](https://github.com/chenxin-yan/inspex) を使うと、`call()` とオーバーライドに `<name>.openapi.jsonc` から直接型を付けられます (コード生成は不要です。TypeScript 7.1 ベータ版と、`PATH` 上にある Node.js 26 以降が必要です) 。
+[inspex](https://github.com/chenxin-yan/inspex) 0.2 以降を使うと、コード生成の手順なしで、`call()` とオーバーライドに `<name>.openapi.jsonc` から直接型を付けられます。TypeScript 7.1 以降と、`PATH` 上にある Node.js 26 以降が必要です。
 
 1. 開発用の依存関係をインストールします：
    ```npm
-   npm install --save-dev inspex typescript@beta
+   npm install --save-dev inspex typescript@7
    ```
 2. 仕様ファイルを `<name>.openapi.jsonc` という名前で `tsconfig.json` の include 対象に含まれる場所に保存し、`tsconfig.json` のトップレベルでマッパーを登録します：
    ```jsonc title="tsconfig.json"
@@ -379,13 +375,12 @@ URL、メソッド、`init` オブジェクトが同じまま繰り返された�
      "contentMappers": [
        {
          "package": "inspex",
-         "extensions": [".openapi.jsonc"],
          "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
        },
      ],
    }
    ```
-3. `tsc` に `--runExternalCode` を渡します (`tsc --noEmit --runExternalCode`、[`crust build`](/ja/docs/guide/build-and-distribution#build) を使う場合は `crust build -- --runExternalCode`) 。
+3. `tsc` に `--runExternalCode` を渡します (`tsc --noEmit --runExternalCode`、[`crust build`](/ja/docs/guide/build-and-distribution#build) を使う場合は `crust build -- --runExternalCode`) 。この許可がないと、TypeScript 7.1 は `TS18068` エラーを出します。[エディターのセットアップ](https://github.com/chenxin-yan/inspex#editors)も参照してください。
 
 ```ts
 const user = await api.call("getUser", { path: { id: "me" } }); // { id: string; name: string }
@@ -397,8 +392,9 @@ user.nickname;
 //   ~~~~~~~~ Property 'nickname' does not exist on type '{ id: string; name: string; }'
 ```
 
-- `call()` の入力と結果 (コンパイル時のみ。レスポンスはランタイムでは検証されません) 、および `.override()` / `.each()` の operationId とパラメーター名・ボディ名に型を付けます。
-- 複数の仕様を登録している場合は、`id` を `<name>` (`crust build` の出力ディレクトリ名でもあります) に合わせて設定してください。マッパーが実行されていない場合 (または複数の仕様があるのに `id` が指定されていない場合) 、`call()` とオーバーライドは型なしの文字列にフォールバックしますが、その場合も [`crust build`](#what-crust-build-checks) によるチェックは行われます。エディターでの有効化方法と制限事項については、inspex の README を参照してください。
+- 含まれる各仕様は、インポートなしで `<name>` という名前で登録されます。名前はディレクトリをまたいで一意にしてください。仕様が 1 つの場合は Crust が自動で推論します。複数の仕様がある場合は、`defineApi` の `id` を `<name>` (`crust build` の出力ディレクトリ名でもあります) に合わせて設定してください。一致する登録がない場合、`call()` は文字列の ID を受け付け、`Promise<unknown>` を返します。
+- マッパーは、`call()` の入力と結果、`.each()` と `.override()` のオペレーション ID、`.override()` のパラメーター名とボディ名に型を付けます。レスポンスをランタイムで検証することはありません。
+- 型チェックは OpenAPI の検証ではありません。未解決の参照や重複したオペレーション ID があっても `tsc` を通過する場合があります。これらで CI を失敗させたい場合は、OpenAPI バリデーターを使用してください。[`crust build` は生成されたコマンドとオーバーライドをチェックします](#what-crust-build-checks)。
 
 ## 認証 [#authentication]
 

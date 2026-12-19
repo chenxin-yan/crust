@@ -35,9 +35,10 @@ npm install -D @crustjs/cli
     "targets": ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-arm64", "bun-windows-x64"]
   },
   "scripts": {
-    "build": "crust build",
+    "build": "crust build --target host",
+    "build:release": "crust build",
     "start": "node .crust/root/bin/my-cli.js",
-    "release": "crust build && crust publish"
+    "release": "crust publish"
   }
 }
 ```
@@ -53,7 +54,7 @@ npm install -D @crustjs/cli
 | `bun`      | Bun 向けの JavaScript。ユーザー側に Bun が必要         | プラットフォームごとのスタンドアロン実行ファイル (Bun を内蔵)     |
 | `node`     | Node.js 向けの JavaScript。ユーザー側に Node.js が必要 | プラットフォームごとのスタンドアロン実行ファイル (Node.js を内蔵) |
 
-npm でインストールした `crust` バイナリには専用の Bun が組み込まれているため、Bun を別途インストールする必要はありません (arm64 ホスト自身向けの Bun バイナリターゲットをビルドする場合を除く) 。Node.js バイナリの場合は、さらに `tsdown`、`@tsdown/exe`、および要件を満たす `node` が `PATH` 上に必要です。詳しくは[インストール要件](/ja/docs/modules/crust#install)と[ランタイムのバージョン](/ja/docs/guide/runtime-support#run-the-same-cli)を参照してください。
+`crust` コマンドは Node.js 24 以上で動作します。4 つの組み合わせのいずれの場合も、ビルドマシンに Bun をインストールし、`bun` を `PATH` に追加してください。これはビルド時に必要なものであり、ユーザー側に新たなランタイム依存関係が加わるわけではありません。Node.js バイナリの場合は、さらに `tsdown`、`@tsdown/exe`、および要件を満たす `node` が `PATH` 上に必要です。詳しくは[インストール要件](/ja/docs/modules/crust#install)と[ランタイムのバージョン](/ja/docs/guide/runtime-support#run-the-same-cli)を参照してください。
 
 ## ビルド [#build]
 
@@ -76,24 +77,30 @@ npm run build
 
 各フラグや生成されるマニフェストのフィールドの詳細は、[ビルド出力](/ja/docs/modules/crust#build-output)と[`crust build` のオプション](/ja/docs/modules/crust#crust-build-options)を参照してください。
 
-### リリースターゲットの選択 [#choose-release-targets]
+### リリースターゲットを選ぶ [#choose-release-targets]
 
-バイナリリリースの配布先となるプラットフォームを [`crust.targets`](/ja/docs/modules/crust#supported-targets) に列挙します。指定しない場合、`crust build` は現在のマシンのターゲットのみをステージングし、`crust publish` はバイナリを公開しません。
+バイナリリリースで提供するプラットフォームを [`crust.targets`](/ja/docs/modules/crust#supported-targets) に列挙します。リストがない場合、`crust build` は現在のマシンのターゲットのみをステージングし、`crust publish` はバイナリを公開しません。`create-crust` は選択したランタイムでサポートされているすべてのターゲットを列挙するため、提供しないプラットフォームは削除してください。
 
 ```sh
-# Override targets for one build (Bun example)
-npm run build -- --target bun-linux-x64 --target bun-darwin-arm64
-# Only this machine, for a quick local build on Linux x64
-npm run build -- --target bun-linux-x64
+# Local binary: only this machine, even if crust.targets lists multiple platforms
+npm run build
+# Release: all listed targets (Bun bytecode or Node.js)
+npm run build:release
+# Custom subset: call Crust directly instead of appending targets to --target host
+npx crust build --target bun-linux-x64 --target bun-darwin-arm64
 ```
 
-Bun、Node.js、Alpine musl のターゲット名の一覧は、[サポートされているターゲット](/ja/docs/modules/crust#supported-targets)を参照してください。
+Bun バイナリの場合、`create-crust` では **Bytecode** または **AOT (experimental)** を選択できます。このプロンプトをスキップするには、`--aot` または `--no-aot` を指定します。AOT を選択すると、生成される 2 つのビルドスクリプトはどちらも `--target host` を使用します。マルチプラットフォーム向けのリリースを公開する前に、[ステージを結合](#combine-binary-builds)してください。ランタイムパッケージでは `npm run build` だけで済み、`build:release` スクリプトはありません。
+
+生成されたバイナリプロジェクトをランタイムパッケージに切り替えるには、`crust.artifact` を `"package"` に設定し、`crust.targets` と `crust.aot` があれば削除します。さらに、`scripts.build` を `--target host` なしの `crust build` に変更して `scripts.build:release` を削除し、`scripts.start` では選択したランタイムを使用します (例: `bun .crust/root/bin/my-cli.js`) 。
+
+Bun、Node.js、Alpine musl のすべてのターゲット名は、[サポートされているターゲット](/ja/docs/modules/crust#supported-targets)を参照してください。
 
 ### バイナリのランタイムバージョン [#binary-runtime-version]
 
 各バイナリには、それをビルドしたコンパイラのランタイムバージョンが埋め込まれます。
 
-- **Bun:** `PATH` 上で最初に見つかった `bun`。見つからない場合は `crust` 実行ファイルに内蔵された Bun。
+- **Bun:** `PATH` 上で最初に見つかった `bun`。
 - **Node.js:** `PATH` 上の `node`。
 
 このバージョンはビルド時に `Compiler` 行に表示され、`.crust/manifest.json` に `embeddedRuntimeVersion` として記録されます。`package.json` で `engines.bun` または `engines.node` が宣言されている場合、コンパイラのバージョンはその範囲を満たす必要があります。満たさない場合、ビルドはステージング前に失敗します。
@@ -108,6 +115,16 @@ Bun、Node.js、Alpine musl のターゲット名の一覧は、[サポートさ
 ### Bun バイナリの起動 [#bun-binary-startup]
 
 Bun バイナリはデフォルトで [バイトコード](https://bun.com/docs/compiler/bytecode) にプリコンパイルされるため、JavaScript を解析せずに起動できます。無効にするには `--no-bytecode` を指定してください。クロスコンパイルしたターゲットでバイトコードを使うには、Bun 1.4.1 以降が必要です。`--bytecode` は Node.js では使用できず、[Bun ランタイムパッケージ](#bun-package-bytecode) では明示的に指定した場合のみ有効になります。
+
+### Bun バイナリの小型化と事前コンパイル [#smaller-bun-binaries-and-ahead-of-time-compilation]
+
+選択したコンパイラが Bun 1.5 以降の場合、Crust はデフォルトでスタンドアロンの Bun バイナリをトリミングします。トリミングでは Bun の CLI ツールが削除されますが、バイトコード、JIT、ランタイム API は保持されます。それより古い Bun バージョンでは、デフォルトでランタイム全体が保持されます。トリミングを明示的に指定するとビルドが失敗します。Node.js のビルドとランタイムパッケージには影響しません。
+
+1 回のビルドだけ無効にするには `crust build --no-trim` を使用し、プロジェクト全体で無効にするには `package.json` の `crust` セクションで `"trim": false` を設定します。`BUN_BE_BUN=1` を指定してバイナリを Bun CLI として動作させる必要がある場合は、AOT もオフにしてください (`--no-aot --no-trim`) 。AOT では、トリミングしなくても CLI が省略されることがあります。
+
+ホスト向けのビルドでは、バイトコードの代わりに `--aot` を試してみてください。Bun はマシンコードにコンパイルし、`--no-typecheck` を指定していても独自のチェックを実行します。複数のリリースターゲットを指定している場合は、`crust build --aot --target host` を使用してください。AOT ではクロスコンパイルはできません。
+
+Bun はどちらの機能も実験的な機能と位置づけています。AOT はオプトイン方式です。AOT を有効にすると、トリミングによって未使用の API も削除されます。構造化された `crust.trim` 設定を使えば、AOT なしでも API を強制的に削除できます。ビルドした実行ファイルを実際に動かし、特にコードを動的に読み込む処理を確認したうえで、トリミングしていないビルドとサイズや起動時間を比較してください。詳しくは[コンパイラオプション](/ja/docs/modules/crust#crust-build-options)と[Bun の互換性に関する注意事項](https://bun.com/docs/compiler/compatibility)を参照してください。
 
 ### コマンドの実行時まで処理を遅延させる [#defer-work-until-a-command-runs]
 
@@ -156,7 +173,7 @@ UTC 基準で各日の最初にキャッシュペイロードが書き込まれ�
 
 Crust は [tsdown の実行ファイルサポート](https://tsdown.dev/options/exe) (Node.js の単一実行可能アプリケーション) を使って Node.js バイナリをビルドします。その際、プロジェクト自身の devDependencies にある `tsdown` と `@tsdown/exe` を、`crust build` が指定するバージョンそのままで使用します (Node.js バイナリプロジェクトでは、`create-crust` が両方を追加します) 。
 
-- **ビルドマシン:** 要件を満たす `node` が `PATH` 上に必要です (tsdown 0.23 では Node.js 26 以上で、`engines.node` に合致するもの) 。`crust build` は最初のバンドル処理に組み込みの Bun を使用します。Node.js 上でプログラムから `build()` を呼び出す場合は、`bun` が `PATH` 上に必要です。クロスプラットフォームのターゲットでは、対応する公式 Node.js アーカイブをダウンロードしてキャッシュします。詳しくは[インストール要件](/ja/docs/modules/crust#install)を参照してください。
+- **ビルドマシン:** 要件を満たす `node` が `PATH` 上に必要です (tsdown 0.23 では Node.js 26 以上で、`engines.node` に合致するもの) 。`crust build` と `build()` はどちらも、最初のバンドル処理に `PATH` 上の `bun` を使用します。クロスプラットフォームのターゲットでは、対応する公式 Node.js アーカイブをダウンロードしてキャッシュします。詳しくは[インストール要件](/ja/docs/modules/crust#install)を参照してください。
 - **ユーザー側:** 実行ファイルの実行に Node.js は不要です。組み込み以外の依存関係はすべてバンドル可能でなければなりません。ネイティブアドオン、動的に生成されるインポート、`crust.bunPlugins`、`crust.external` には対応していません。
 - **macOS の署名:** macOS 向け実行ファイルがコード署名されるのは、macOS 上でビルドした場合のみです。クロスビルドしたものは、Apple シリコン上で実行する前に各自で署名してください。
 - **起動キャッシュ:** `NODE_OPTIONS` を設定せずに、nodejs.org の公式バイナリを使ってホストターゲット向けにビルドすると、[V8 コードキャッシュ](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support)が自動的に埋め込まれます。
@@ -177,9 +194,65 @@ node .crust/root/bin/my-cli.js --help
 - Bun ランタイムパッケージは、`bun .crust/root/bin/my-cli.js` で直接起動できます。
 - `npm link` でテストする場合は、プロジェクトのルートではなく `.crust/root` からリンクしてください。
 
+## バイナリのビルドを結合する [#combine-binary-builds]
+
+同じ Bun または Node.js のバイナリリリースについて、異なるターゲットのビルドやテストを別々のジョブで行う場合は、`crust combine` を使用します。1 回のビルドですべてのターゲットをステージングできる場合や、ランタイムパッケージを配布する場合は、この手順は不要です。
+
+たとえば、Node.js の CLI では、Linux 向けのリリースを 2 つのランナーに分けて実行できます。まず、リリース全体を `package.json` に記載します。
+
+```json
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "binary",
+    "targets": ["linux-x64", "linux-arm64"]
+  }
+}
+```
+
+各ランナーで同じリビジョンをチェックアウトし、同じバージョンのコンパイラを使用してください。一方のジョブで `npx crust build --target linux-x64` を、もう一方のジョブで `npx crust build --target linux-arm64` を実行します。1つのジョブで複数のターゲットをビルドすることもできますが、各ターゲットは入力全体でちょうど1回だけ指定する必要があります。
+
+生成されるファイルは、すべてのランナーで同一になるようにしてください。たとえば `man()` を使用する場合は、マニュアルページに各ランナーのローカル日付ではなくリリースコミットの日付が使われるよう、毎回ビルドの前に同じ [`SOURCE_DATE_EPOCH`](/ja/docs/modules/man) を設定します：
+
+```sh
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+```
+
+各 `.crust/` ディレクトリの内容を、それぞれ `stages/x64/` と `stages/arm64/` に移します。各ディレクトリには、それぞれ専用の `manifest.json` が必要です。公開用ランナー上の同じプロジェクトのチェックアウトから、次のコマンドを実行します：
+
+```sh
+npx crust combine stages/x64 stages/arm64
+npx crust publish --dry-run
+npx crust publish
+```
+
+[combine コマンド](/ja/docs/modules/crust#crust-combine-stages)は、再コンパイルせずに、すべてのターゲットに対応するランチャーと npm メタデータを再生成します。信頼できる成果物に対してのみ使用してください。このコマンドがチェックするのは整合性だけで、実行ファイルのオリジンや内容は検証しません。公開前に再ビルドするリリーススクリプトは使用しないでください。結合済みのステージが置き換えられてしまいます。
+
+### GitHub Actions 向けの Bun AOT の例 [#bun-aot-example-for-github-actions]
+
+同じワークフローは、AOT の有無にかかわらず Bun バイナリでも使えます。AOT では、各ターゲットを対応するホスト上でビルドする必要があります。たとえば、Linux x64 では `crust build --aot --target bun-linux-x64` を、macOS arm64 では `crust build --aot --target bun-darwin-arm64` を実行します。結合ステップは変わりません。
+
+Bun バイナリプロジェクトの場合、`create-crust` には次の GitHub Actions の例が `.github/workflows/release-aot.yml.example` として含まれています。`crust.targets` をマトリックス (ここでは `bun-linux-x64` と `bun-darwin-arm64`) に合わせ、`bun install` で生成した `bun.lock` をコミットしてから、`.example` サフィックスを削除してください。このワークフローはパッケージマネージャーとして Bun を使用します。別のパッケージマネージャーを使う場合は、インストールと実行のステップを適宜変更してください。
+
+まずは **Publish to npm** のチェックを外した状態で手動実行してください。こうすると、OIDC トークンなしで結合済みリリースをプレビューできます。CI は隠しファイルもアップロードするため、ステージには共有しても問題のないファイルだけを含めてください。
+
+公開する前に:
+
+1. プロジェクトの `package.json` の `repository.url` に、GitHub リポジトリの正確な URL (例: `https://github.com/OWNER/REPO.git`) を設定します。この値はビルド時に各パッケージへコピーされます。ドライランでは npm の provenance はチェックされません。
+2. `npm` という名前の GitHub 環境を作成し、その[デプロイブランチとタグ](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)をレビュー済みのリリース ref に制限します。これらの ref も保護してください。ブランチ保護だけでは、別のブランチからの手動ディスパッチは防げません。
+3. ルートパッケージと**各**プラットフォームパッケージに対して [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) を設定します。このリポジトリ、`release-aot.yml`、`npm` 環境を必須条件にしてください。また、直接の `npm publish` を許可する必要があります。`npm stage publish` の実行権限だけでは不十分です。
+
+保護された環境を使用し、`id-token: write` が付与されるのは publish ジョブだけです。このジョブは、**Publish to npm** を選択した場合に、プレビューが成功した後で実行されます。
+
+<include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
+  ../../../../../packages/create-crust/templates/release-aot.yml
+</include>
+
 ## `crust publish` で公開する [#publish-with-crust-publish]
 
 自分が所有するパッケージ名と、新しいバージョン番号を指定してください。スコープ付きのパッケージを公開する場合は、ビルド前に `package.json` へ `"publishConfig": { "access": "public" }` を追加しておきましょう。
+
+生成された `release` スクリプトは、**再ビルドせずに**公開します。まず現在のリビジョンをステージングしてください。ランタイムパッケージなら `npm run build`、クロスコンパイルしたリリースなら `npm run build:release`、ランナーを個別に用意する場合は `crust combine` を使います。ステージングに失敗したら、そこで中止してください。前回ステージングした内容が残っている可能性があります。
 
 ```sh
 npm run release -- --dry-run
@@ -200,6 +273,8 @@ npm run release
 
 GitHub Actions の [trusted publishing](https://docs.npmjs.com/trusted-publishers) を利用する場合は、**ルートパッケージとすべてのプラットフォームパッケージ**について npm 上で trusted publisher を設定し、リリースジョブに `contents: read` と `id-token: write` の権限を付与したうえで、`npm login` を行わずに `npm run release` を実行してください。
 
+Node.js CLI は `.env` から npm の設定を読み込みません。シェルや CI で環境変数としてエクスポートするか、`--registry` を明示的に指定してください。プレビューには `crust publish --dry-run` を使用してください。アップロードを防ぐために dotenv ファイル内の `npm_config_dry_run` に頼るのは避けてください。
+
 `npm` はステージングされた各パッケージディレクトリ内で実行されるため、プロジェクトの `.npmrc` は読み込まれません。必要に応じて、認証情報ファイルを明示的に指定してください (このファイルはバージョン管理に含めないでください) 。
 
 ```sh
@@ -215,7 +290,7 @@ NPM_CONFIG_USERCONFIG="$PWD/.npmrc" npm run release
 各プラットフォームの `bin/` ディレクトリをビルドし、アーカイブします (Linux x64 の Bun の例) ：
 
 ```sh
-npm run build -- --artifact binary --target bun-linux-x64
+npx crust build --artifact binary --target bun-linux-x64
 tar -czf my-cli-linux-x64.tar.gz -C .crust/linux-x64/bin .
 sha256sum my-cli-linux-x64.tar.gz
 ```
@@ -296,7 +371,7 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **値の優先順位:** ビルド環境 (Bun が読み込む `.env` を含む) の値は `--env-file` の値より優先されます。また、複数の env ファイルを指定した場合は、後に指定したファイルが優先されます。
+- **値の優先順位:** エクスポートされた環境変数の値は `--env-file` の値より優先されます。また、複数のファイルを指定した場合は、後に指定したファイルが優先されます。Node.js の CLI は `.env` を事前に読み込みません。両方のファイルを使うには、`--env-file .env --env-file .env.production` を渡してください。ファイルを明示的に指定しない場合、Bun のサブプロセスでは Bun 標準の dotenv 読み込みが使われます。
 - **未設定の `PUBLIC_*` 変数とその他の変数:** 埋め込まれず、実行時にランタイム環境から読み取られます。常に埋め込む必要がある値には、[ビルド時定数](#build-time-constants)を使用してください。
 
 <Callout type="warn">
@@ -355,4 +430,4 @@ const result = await build({
 console.log(result.stageDir); // <cwd>/.crust
 ```
 
-`build()` は CLI と同じ設定を使用し、成果物のパスと Extension のレポートを返します。失敗した場合は例外をスローします。Bun で実行するか、`PATH` 上に `bun` がある環境の Node.js で実行してください。Node.js 向けのバイナリをビルドする場合は、要件を満たす `node` も `PATH` 上に必要です。詳しくは[オプションと結果の型](/ja/docs/modules/crust#programmatic-api)を参照してください。
+`build()` は CLI と同じ設定を使用し、成果物のパスと Extension のレポートを返します。失敗した場合は例外をスローします。`PATH` 上に `bun` がある環境で、Node.js または Bun から実行してください。Node.js 向けのバイナリをビルドする場合は、要件を満たす `node` も `PATH` 上に必要です。詳しくは[オプションと結果の型](/ja/docs/modules/crust#programmatic-api)を参照してください。

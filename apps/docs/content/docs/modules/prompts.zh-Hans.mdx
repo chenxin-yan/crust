@@ -32,11 +32,11 @@ TypeScript 是可选的 peer 依赖。
 
 环境中的 `withTerminalIO()` 作用域与 `@crustjs/progress` 共享。
 
-## 提示 [#prompts]
+## 交互式提示 [#prompts]
 
-提示函数接受 `(options, io?)` 参数，其中 `input()`、`password()` 和 `editor()` 可以省略 `options`。选择类提示会保留选项值的字面量类型，选项可以是普通字符串，也可以是 `{ label, value }` 对象 (非字符串值必须使用 `{ label, value }`) 。
+交互式提示函数接受 `(options, io?)` 参数，其中 `input()`、`password()` 和 `editor()` 可以省略 `options`。选择类交互式提示会保留选项值的字面量类型，选项可以是普通字符串，也可以是 `{ label, value }` 对象 (非字符串值必须使用 `{ label, value }`) 。
 
-提前键入的按键会被缓冲，留给同一输入源上的后续提示使用 (因此粘贴 `my-app⏎n⏎` 即可连续回答两个提示，而按下 Ctrl+C 或 Ctrl+D 则会取消其对应的提示) 。
+提前键入的按键会被缓冲，留给同一输入源上的后续交互式提示使用 (因此粘贴 `my-app⏎n⏎` 即可连续回答两个交互式提示，而按下 Ctrl+C 或 Ctrl+D 则会取消其对应的交互式提示) 。如果某个交互式提示被取消，它会丢弃粘贴内容中剩余的部分，以免后续问题误用这些答案。
 
 ### `input(options?, io?)` [#inputoptions-io]
 
@@ -187,7 +187,7 @@ NonInteractiveError: Prompts require an interactive terminal (TTY).
 - 在 `io` 或外层 `withTerminalIO` 作用域上设置 `interactive: false` 会禁止交互式提示，即使显式提供了终端流也是如此。[JSON 渲染器](/zh-Hans/docs/modules/extensions/json)正是利用这一限制来处理 `--json`。
 - 只有当 `canPrompt(io?)` 为 true 时才会渲染交互式提示：输入和输出都必须是 TTY，且 `CI` 未设置或为 false (`""`、`"0"`、`"false"`) ，除非输入是通过 `io` 或 [`withTerminalIO()`](#injecting-io) 注入的 ([`runInteractive()`](/zh-Hans/docs/modules/testing#runinteractiveapp-argv) 正是如此) 。
 - 当 `canPrompt()` 为 false 且没有 `initial` 答案时，即使设置了 `default`，交互式提示也会以 `NonInteractiveError` (`code: "NON_INTERACTIVE"`) 拒绝。
-- 按下 Ctrl+C、Ctrl+D，或输入流结束/关闭时，会绘制一行已取消的交互式提示 (`✗ ...`) ，并以名为 `AbortError` 的 `DOMException` 拒绝 (EOF 之前传入的按键，例如回车，仍会先被处理；输入出错时则立即以该错误拒绝) 。`signal` 被中止时，会恢复终端并以 `signal.reason` 拒绝 (如果已经处于中止状态，则立即拒绝) 。
+- 按下 Ctrl+C、Ctrl+D，或输入流结束/关闭时，会绘制一行已取消的交互式提示 (`✗ ...`) ，并以名为 `AbortError` 的 `DOMException` 拒绝 (EOF 之前传入的按键，例如回车，仍会先被处理；输入出错时则立即以该错误拒绝) 。如果 `signal` 在初始化、首次渲染或输入期间被中止，交互式提示会恢复终端并以 `signal.reason` 拒绝。如果 signal 已处于中止状态，则会在绘制之前直接拒绝。
 
 如果你的应用需要在无人值守时提供回退方案，请借助 `canPrompt(io?)` 显式做出选择。对于破坏性操作，请像 [`confirmation()` 扩展](/zh-Hans/docs/modules/extensions/confirmation)那样要求用户明确同意。
 

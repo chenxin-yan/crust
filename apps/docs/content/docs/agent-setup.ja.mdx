@@ -47,4 +47,6 @@ npx skills add chenxin-yan/crust --skill crust-prompts
 - **1ページだけ読む：** URLの末尾に `.md` を付けます (例：<a href="/ja/docs/guide/commands.md">コマンドのMarkdown版</a>) 。
 - **すべてを読む：** <a href="/llms-full.txt">完全版ドキュメント</a>には、全ページが1つのファイルにまとめられています。
 
+エージェントに1つの言語のドキュメントだけを渡したい場合は、いずれかのテキストファイルに `?lang=en`、`?lang=ja`、`?lang=es`、または `?lang=zh-Hans` を付けます。たとえば、<a href="/llms-full.txt?lang=en">英語版ドキュメントをダウンロード</a>できます。
+
 エージェントによっては `robots.txt` に従い、これらのファイルを取得しない場合があります。その場合は、HTMLページのURLを共有するか、ページ上の **Copy Markdown** でテキストをコピーしてエージェントに貼り付けてください。

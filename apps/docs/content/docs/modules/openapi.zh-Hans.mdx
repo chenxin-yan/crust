@@ -276,7 +276,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ## `crust build` 会检查哪些内容 [#what-crust-build-checks]
 
-当应用注册了 `acme.extension` 并读取 `acme.commands` 时，`crust build` 会校验规范和覆盖配置 (仅使用 `api` 而未使用 `acme.commands` 的应用会跳过这些检查) ：
+当应用注册了 `acme.extension` 并读取 `acme.commands` 时，`crust build` 会检查生成的命令和覆盖配置 (仅使用 `api` 而未使用 `acme.commands` 的应用会跳过这些检查) ：
 
 - **问题解决前构建将一直失败** (可通过覆盖配置、`.onConfirm()`、`.add()` 或 `exclude: true` 解决) ：
   - 非 OpenAPI 3.0/3.1 文档 (`unsupported-version`)
@@ -360,15 +360,11 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ## 类型化客户端 [#typed-client]
 
-<Callout type="warn">
-  实验性功能：类型化客户端需要 TypeScript 7.1，该版本目前仍处于 beta 阶段。
-</Callout>
-
-借助 [inspex](https://github.com/chenxin-yan/inspex)，可以直接根据 `<name>.openapi.jsonc` 为 `call()` 和覆盖配置生成类型 (无需代码生成；需要 TypeScript 7.1 beta，且 `PATH` 中需有 Node.js 26+) ：
+[inspex](https://github.com/chenxin-yan/inspex) 0.2 或更高版本可以直接根据 `<name>.openapi.jsonc` 为 `call()` 和覆盖配置生成类型，无需代码生成步骤。它需要 TypeScript 7.1 或更高版本，且 `PATH` 中需有 Node.js 26+。
 
 1. 安装开发依赖：
    ```npm
-   npm install --save-dev inspex typescript@beta
+   npm install --save-dev inspex typescript@7
    ```
 2. 将规范保存为 `<name>.openapi.jsonc`，并确保其位于 `tsconfig.json` 的 includes 范围内，然后在 `tsconfig.json` 的顶层注册映射器：
    ```jsonc title="tsconfig.json"
@@ -379,13 +375,12 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
      "contentMappers": [
        {
          "package": "inspex",
-         "extensions": [".openapi.jsonc"],
          "options": { "register": { "module": "crustjs/openapi", "interface": "Specs" } },
        },
      ],
    }
    ```
-3. 为 `tsc` 传入 `--runExternalCode` 参数 (`tsc --noEmit --runExternalCode`；如果使用 [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build)，则为 `crust build -- --runExternalCode`) 。
+3. 为 `tsc` 传入 `--runExternalCode` 参数 (`tsc --noEmit --runExternalCode`；如果使用 [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build)，则为 `crust build -- --runExternalCode`) 。如果未授予此权限，TypeScript 7.1 会报错 `TS18068`。请参阅[编辑器设置](https://github.com/chenxin-yan/inspex#editors)。
 
 ```ts
 const user = await api.call("getUser", { path: { id: "me" } }); // { id: string; name: string }
@@ -397,8 +392,9 @@ user.nickname;
 //   ~~~~~~~~ Property 'nickname' does not exist on type '{ id: string; name: string; }'
 ```
 
-- 为 `call()` 的输入/结果 (仅限编译时——不会在运行时校验响应) 以及 `.override()` / `.each()` 的 operationId 和参数/请求体名称提供类型。
-- 注册了多个规范时，请将 `id` 设为与 `<name>` 一致 (它同时也是 `crust build` 的输出目录) 。如果映射器未运行 (或注册了多个规范却未设置 `id`) ，`call()` 和覆盖配置会退化为无类型字符串，但仍会由 [`crust build`](#what-crust-build-checks) 进行检查。如何在编辑器中启用及相关限制，请参阅 inspex 的 README。
+- 每个被包含的规范都会以 `<name>` 注册，无需导入。请确保不同目录中的名称互不重复。只有一个规范时，Crust 会自动推断。注册了多个规范时，请将 `defineApi` 的 `id` 设为与 `<name>` 一致 (它同时也是 `crust build` 的输出目录) 。如果没有匹配的注册，`call()` 会接受字符串 ID 并返回 `Promise<unknown>`。
+- 映射器会为 `call()` 的输入和结果、`.each()` 与 `.override()` 中的操作 ID，以及 `.override()` 中的参数和请求体名称提供类型。它不会在运行时校验响应。
+- 类型检查并不等同于 OpenAPI 校验。未解析的引用和重复的操作 ID 仍可能通过 `tsc`。如果希望这些问题导致 CI 失败，请使用 OpenAPI 校验工具。[`crust build` 会检查生成的命令和覆盖配置](#what-crust-build-checks)。
 
 ## 身份验证 [#authentication]
 

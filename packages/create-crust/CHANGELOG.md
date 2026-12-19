@@ -1,5 +1,22 @@
 # create-crust
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1004](https://github.com/chenxin-yan/crust/pull/1004) [`967ed32`](https://github.com/chenxin-yan/crust/commit/967ed3251da46cebbee7a59fdee88948d5eb892b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Include an inactive GitHub Actions example for Bun binary projects. It builds AOT binaries on matching runners, combines the stages and previews publishing before an optional npm release.
+
+- [#1007](https://github.com/chenxin-yan/crust/pull/1007) [`6846b9c`](https://github.com/chenxin-yan/crust/commit/6846b9c43d4f445642ca75779f284f31181fad63) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - New projects separate local builds from publishing. `build` stages a runtime package or a binary for this machine. Binary projects also get `build:release` for the configured targets. `release` publishes the staged output without rebuilding.
+  
+  For Bun binaries, choose Bytecode or AOT (experimental, Bun 1.5+) at the prompt or pass `--no-aot` or `--aot`. AOT builds one target per host; use `crust combine` for a multi-platform release.
+
+### Patch Changes
+
+- Updated dependencies [[`209fae8`](https://github.com/chenxin-yan/crust/commit/209fae8820b0a46ed4e3b9532ae9e8631e317062), [`5b70dbb`](https://github.com/chenxin-yan/crust/commit/5b70dbb3442572e1875c1a56944c64ba07bfb33e), [`6846b9c`](https://github.com/chenxin-yan/crust/commit/6846b9c43d4f445642ca75779f284f31181fad63), [`352e20c`](https://github.com/chenxin-yan/crust/commit/352e20c0c6d80368dc31d63dc03ae5b709eefa43), [`46cdd1e`](https://github.com/chenxin-yan/crust/commit/46cdd1e91fce9351fce42181d85a50cc24308682)]:
+  - @crustjs/cli@0.13.0
+  - @crustjs/prompts@0.7.1
+  - crustjs@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

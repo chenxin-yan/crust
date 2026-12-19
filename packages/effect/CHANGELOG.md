@@ -1,5 +1,12 @@
 # @crustjs/effect
 
+## 0.6.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - crustjs@0.13.0
+
 ## 0.6.3
 
 ### Patch Changes

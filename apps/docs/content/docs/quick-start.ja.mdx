@@ -18,7 +18,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     cd my-cli
     ```
 
-    イニシャライザーが、ランタイム (Bun または Node.js) 、ビルド出力、依存関係のインストールと Git の初期化を行うかどうかを尋ねてきます。[フラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を渡せば、プロンプトを省略できます。
+    イニシャライザーが、ランタイム (Bun または Node.js) 、ビルド出力、依存関係のインストールと Git の初期化を行うかどうかを尋ねてきます。Bun のバイナリの場合は、**Compilation mode** として **Bytecode** (デフォルト) と **AOT (experimental)** のどちらを使うかも尋ねられます。AOT を使うには、Bun 1.5 以上と、リリースターゲットごとに対応するビルドホストが必要です。[フラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を渡せば、プロンプトを省略できます。
 
     <Files>
       <Folder name="my-cli" defaultOpen>
@@ -107,14 +107,17 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   <Step>
     ### ビルドする [#build-it]
 
+    `crust` の実行には Node.js 24 以上が必要です。また、ビルドするには、Node.js プロジェクトであっても [Bun](https://bun.com/docs/installation) 1.4 以上をインストールし、`PATH` に通しておいてください。詳しくは[ビルド要件](/ja/docs/modules/crust#install)を参照してください。
+
     ```npm
     npm run build
     npm run start Ada
     ```
 
-    * `build` は `crust build` を実行し、選択した成果物と npm パッケージング用のメタデータを `.crust/` にステージングします。バイナリは `crust.targets` に含まれるすべてのプラットフォーム向けにビルドされます。`crust.targets` には、絞り込まない限りそのランタイムのすべてのターゲットが列挙されています。
+    * `build` は、ランタイムパッケージをステージングするか、このマシン専用のバイナリをビルドします (`crust build --target host`)。
     * `start` は `.crust/root/bin/` からビルド済みの CLI を実行します。
-    * `release` は `crust build && crust publish` を実行し、ステージングされたパッケージをビルドして npm に公開します。
+    * `build:release` (バイナリのみ) は、バイトコードビルドと Node.js ビルドの場合、`crust.targets` に列挙されたすべてのプラットフォーム向けにステージングします。AOT の場合は、対応する各ホスト上で実行してから[ステージを結合](/ja/docs/guide/build-and-distribution#combine-binary-builds)してください。Bun のバイナリプロジェクトには、無効化された状態の GitHub Actions のサンプルが含まれています。
+    * `release` は再ビルドせずに `crust publish` を実行します。公開するのは、現在のリビジョンから作成した完全なステージだけにしてください。
 
     npm は必須ではありません。スタンドアロンバイナリはランタイムを内蔵しているため、Node ベースの npm ランチャーを使わずに、[リリースのダウンロードや Homebrew などのインストーラー経由](/ja/docs/guide/build-and-distribution#custom-distribution)で配布することもできます。一方、ランタイムパッケージの実行には、選択したランタイムが必要です。ターゲットと出力レイアウトについては、[ビルドと配布](/ja/docs/guide/build-and-distribution)を参照してください。
 

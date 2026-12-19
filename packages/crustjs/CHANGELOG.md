@@ -1,5 +1,13 @@
 # crustjs
 
+## 0.13.0
+
+### Patch Changes
+
+- Updated dependencies [[`46cdd1e`](https://github.com/chenxin-yan/crust/commit/46cdd1e91fce9351fce42181d85a50cc24308682), [`840cf99`](https://github.com/chenxin-yan/crust/commit/840cf99d6aeabc025caa74389f7ce36251e0a273)]:
+  - @crustjs/prompts@0.7.1
+  - @crustjs/store@0.8.2
+
 ## 0.12.0
 
 ### Minor Changes

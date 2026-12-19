@@ -95,6 +95,8 @@ Un store sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo
 
 Las claves no declaradas en el archivo se omiten en `read()`. Los stores sin bloqueo escriben solo las claves declaradas (y reemplazan el archivo sin leerlo). En los stores con bloqueo, las claves desconocidas se conservan en disco de forma predeterminada (`pruneUnknown: false`) para que las versiones anteriores de la CLI u otras herramientas relacionadas no eliminen campos; pasa `pruneUnknown: true` para descartarlas en la siguiente mutación (y omitir las claves no declaradas que se pasen a las mutaciones). `reset()` siempre elimina el archivo.
 
+Si al reescribir un valor JSON conservado este cambiara (por ejemplo, `1e400` pasaría a ser `null`), la mutación se rechaza con `VALIDATION` y el archivo queda intacto. Un `format` personalizado gestiona sus propios valores conservados.
+
 ## Un archivo propio [#a-file-of-your-own]
 
 Para los módulos que gestionan por completo su propio formato de archivo y su validación (como `crustjs/config` y `@crustjs/auth`), `@crustjs/store/file` ofrece `lockedFile()` (basado en `fileLock()`) y `strictFile()` (basado en [`strictLock()`](#strict-lock) con `timeoutMs`), que comparten la misma nomenclatura, gestión de colas, bloqueo y escrituras atómicas, pero sin definiciones de campos.
