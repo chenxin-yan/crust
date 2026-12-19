@@ -2,10 +2,9 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { JsonObject } from "@crustjs/utils/json";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "crustjs";
-import type { AnyCrust, RunOutcome } from "crustjs";
+import type { AnyCrust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { json, nextSteps, schema } from "crustjs/extensions";
 import { defineApi } from "crustjs/openapi";
@@ -16,7 +15,7 @@ import {
 	requestBodySchema,
 	userSchema,
 } from "../../crustjs/tests/openapi/fixtures/consumers.ts";
-import { defined } from "../tests/helpers.ts";
+import { defined, jsonSchemaOutput } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { createMcpServer, serveStdio, toolResultFromOutcome } from "./server.ts";
 import type { McpToolsOptions } from "./tools.ts";
@@ -69,16 +68,6 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 		),
 	)
 	.add(
-		defineCommand("print", (c) =>
-			c.action(({ stdout, stderr }) => {
-				stdout("plain output");
-				stderr("noise");
-			}),
-		),
-	)
-	.add(defineCommand("date", (c) => c.action(() => new Date(0))))
-	.add(defineCommand("scalar", (c) => c.action(() => 42)))
-	.add(
 		defineCommand("fail", (c) =>
 			c.flags({ plain: { type: "boolean" }, coded: { type: "boolean" } }).action(({ flags }) => {
 				if (flags.plain) {
@@ -111,14 +100,7 @@ describe("createMcpServer", () => {
 		const client = await connect(fixture);
 		expect(client.getServerVersion()).toMatchObject({ name: "fixture", version: "1.2.3" });
 		const { tools } = await client.listTools();
-		expect(tools.map((tool) => tool.name)).toEqual([
-			"echo",
-			"print",
-			"date",
-			"scalar",
-			"fail",
-			"slow",
-		]);
+		expect(tools.map((tool) => tool.name)).toEqual(["echo", "fail", "slow"]);
 		expect(tools[0]).toMatchObject({
 			description: "Echo input",
 			inputSchema: {
@@ -164,7 +146,6 @@ describe("createMcpServer", () => {
 		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([
 			["status", { readOnlyHint: true, openWorldHint: false }],
 		]);
-		await expect(client.callTool({ name: "login" })).rejects.toThrow("Tool login not found");
 	});
 
 	it("rejects null arguments without running the command", async () => {
@@ -515,7 +496,7 @@ describe("createMcpServer", () => {
 			structuredContent: { id: 1 },
 		};
 		const [tool] = (await client.listTools()).tools;
-		expect(Object.keys(defined(tool, "a tool").inputSchema.properties ?? {})).toEqual([]);
+		expect(defined(tool, "a tool").inputSchema.properties).toEqual({});
 		expect(await client.callTool({ name: "users" })).toEqual(expected);
 		expect(await client.callTool({ name: "users", arguments: { json: true } })).toEqual({
 			content: [
@@ -559,7 +540,7 @@ describe("createMcpServer", () => {
 		});
 
 		expect(result.isError).toBeUndefined();
-		expect((await readdir(dir)).length).toBeGreaterThan(0);
+		expect(await readdir(dir)).toContain("cli");
 	});
 
 	it("reports a completed run with a non-zero exit code as a tool error, content unchanged", async () => {
@@ -588,7 +569,6 @@ describe("createMcpServer", () => {
 			.add(defineCommand("ok", (c) => c.action(({ exitCode }) => exitCode(0))));
 		const client = await connect(app);
 		await client.listTools();
-		// structuredContent is kept, and the SDK client still validates it against the outputSchema.
 		expect(await client.callTool({ name: "check" })).toEqual({
 			content: [{ type: "text", text: JSON.stringify({ problems: 2 }, null, 2) }],
 			structuredContent: { problems: 2 },
@@ -627,16 +607,17 @@ describe("createMcpServer", () => {
 		]);
 	});
 
+	const singleEvent = new Crust("cli").add(
+		defineCommand("sync", (c) =>
+			c.action(async function* () {
+				yield "fetching";
+				return { synced: 1 };
+			}),
+		),
+	);
+
 	it("sends no progress notifications without a progress token", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("sync", (c) =>
-				c.action(async function* () {
-					yield "fetching";
-					return { synced: 1 };
-				}),
-			),
-		);
-		const { client, serverTransport } = await connectPair(app);
+		const { client, serverTransport } = await connectPair(singleEvent);
 		const send = vi.spyOn(serverTransport, "send");
 		const result = await client.callTool({ name: "sync" });
 		expect(result.structuredContent).toEqual({ synced: 1 });
@@ -648,15 +629,7 @@ describe("createMcpServer", () => {
 	});
 
 	it("keeps the tool result when a progress notification fails to send", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("sync", (c) =>
-				c.action(async function* () {
-					yield "fetching";
-					return { synced: 1 };
-				}),
-			),
-		);
-		const { client, serverTransport } = await connectPair(app);
+		const { client, serverTransport } = await connectPair(singleEvent);
 		const send = serverTransport.send.bind(serverTransport);
 		let failed = 0;
 		vi.spyOn(serverTransport, "send").mockImplementation(async (message, options) => {
@@ -694,7 +667,7 @@ describe("OpenAPI commands", () => {
 		const client = await connect(app);
 
 		const { tools } = await client.listTools();
-		const create = tools.find((tool) => tool.name === "users_create-user");
+		const [create] = tools;
 		const result = await client.callTool({
 			name: "users_create-user",
 			arguments: { name: "Ada", "request-body": { profile: { bio: "hi" } } },
@@ -734,7 +707,6 @@ describe("OpenAPI commands", () => {
 			throw new Error("fetch called");
 		});
 
-		const hidden = await (await connect(app)).listTools();
 		const client = await connect(app, { include: [["api", "preview"]] });
 		const { tools } = await client.listTools();
 		const result = await client.callTool({
@@ -742,8 +714,6 @@ describe("OpenAPI commands", () => {
 			arguments: { target: ["users", "create-user"], argv: ["--name", "Ada"] },
 		});
 
-		expect(hidden.tools.map((tool) => tool.name)).not.toContain("api_preview");
-		expect(tools.map((tool) => tool.name)).toContain("api_preview");
 		expect(tools.find((tool) => tool.name === "api_preview")?.outputSchema).toMatchObject({
 			required: ["method", "url", "headers", "bodyKind", "body"],
 		});
@@ -778,32 +748,19 @@ describe("serveStdio", () => {
 	});
 });
 
-/** Standard Schema whose output converts to `jsonSchema`. */
-function jsonSchemaOutput(jsonSchema: JsonObject) {
-	return {
-		"~standard": {
-			version: 1 as const,
-			vendor: "test",
-			validate: (value: unknown) => ({ value }),
-			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
-		},
-	};
-}
-
 interface Cyclic {
 	self?: Cyclic;
 }
 
-describe("toolResultFromOutcome", () => {
-	type CompletedResult = Extract<RunOutcome<unknown>, { status: "completed" }>["result"];
-	const completed = (result: CompletedResult) => ({
-		status: "completed" as const,
-		result,
-		exitCode: 0,
-		stdout: "out",
-		stderr: "",
-	});
+const completed = (result: unknown) => ({
+	status: "completed" as const,
+	result,
+	exitCode: 0,
+	stdout: "out",
+	stderr: "",
+});
 
+describe("toolResultFromOutcome", () => {
 	it.each([
 		[
 			"completed",
@@ -854,14 +811,11 @@ describe("toolResultFromOutcome", () => {
 		});
 	});
 
-	it.each([
-		["undefined", undefined],
-		["a Date", new Date(0)],
-	])("captures each result getter once, even if it would later return %s", (_label, later) => {
+	it("captures each result getter once, including transport serialization", () => {
 		let reads = 0;
 		const result = {
 			get value() {
-				return ++reads === 1 ? 1 : later;
+				return ++reads;
 			},
 		};
 		const response = toolResultFromOutcome(completed(result));

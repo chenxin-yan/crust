@@ -180,7 +180,7 @@ describe("noColor", () => {
 
 		expect(process.env.FORCE_COLOR).toBe("3");
 		expect(process.env.NO_COLOR).toBeUndefined();
-		expect(stdout).not.toContain("\u001b[36m");
-		expect(stdout).not.toContain("\u001b[33m");
+		expect(stdout).toContain("Usage:");
+		expect(stdout).not.toContain("\u001b[");
 	});
 });

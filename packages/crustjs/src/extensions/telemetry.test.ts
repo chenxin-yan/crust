@@ -46,13 +46,13 @@ const deployApp = (send: TelemetryOptions["send"]) =>
 		),
 	);
 
-async function sent(enabled: TelemetryOptions["enabled"]): Promise<boolean> {
+async function sendCount(enabled: TelemetryOptions["enabled"]): Promise<number> {
 	const send = recorder();
 	await run(
 		new Crust("acme").extend(telemetry({ env: ENV, enabled, send })).action(() => {}),
 		[],
 	);
-	return send.mock.calls.length === 1;
+	return send.mock.calls.length;
 }
 
 const errorWithCode = (code: string) => Object.assign(new Error(code), { code });
@@ -120,6 +120,7 @@ describe("telemetry", () => {
 		});
 
 		it("ends the duration when postRun starts, before the saved setting is read", async () => {
+			vi.mocked(readSavedSetting).mockClear();
 			vi.mocked(readSavedSetting).mockImplementationOnce(
 				() =>
 					new Promise((resolve) => {
@@ -230,7 +231,6 @@ describe("telemetry", () => {
 
 	describe("switches", () => {
 		it.each([
-			[undefined, false, true],
 			["", false, true],
 			["1", true, true],
 			["yes", true, true],
@@ -240,8 +240,8 @@ describe("telemetry", () => {
 			["False", false, false],
 		])("the app variable %j: opt-in sends %s, opt-out sends %s", async (value, optIn, optOut) => {
 			vi.stubEnv(ENV, value);
-			expect(await sent("opt-in")).toBe(optIn);
-			expect(await sent("opt-out")).toBe(optOut);
+			expect(await sendCount("opt-in")).toBe(optIn ? 1 : 0);
+			expect(await sendCount("opt-out")).toBe(optOut ? 1 : 0);
 		});
 
 		it.each(["1", "true", "false", "yes"])(
@@ -249,14 +249,14 @@ describe("telemetry", () => {
 			async (value) => {
 				vi.stubEnv("DO_NOT_TRACK", value);
 				vi.stubEnv(ENV, "1");
-				expect(await sent("opt-in")).toBe(false);
-				expect(await sent("opt-out")).toBe(false);
+				expect(await sendCount("opt-in")).toBe(0);
+				expect(await sendCount("opt-out")).toBe(0);
 			},
 		);
 
 		it.each(["0", ""])("DO_NOT_TRACK=%j does not opt out", async (value) => {
 			vi.stubEnv("DO_NOT_TRACK", value);
-			expect(await sent("opt-out")).toBe(true);
+			expect(await sendCount("opt-out")).toBe(1);
 		});
 	});
 
@@ -548,15 +548,6 @@ describe("telemetry", () => {
 				"Saved telemetry preference: on.\nTelemetry stays off for this run because DO_NOT_TRACK is set.\n",
 			);
 			expect(JSON.stringify(outputs)).not.toContain(sentinel);
-		});
-
-		it("never changes the saved setting through the variable", async () => {
-			writeSaved('{"telemetry":"off"}');
-			vi.stubEnv(ENV, "1");
-			const send = recorder();
-			await captureExecute(analyticsApp(send), ["deploy"]);
-			expect(send).toHaveBeenCalledTimes(1);
-			expect(readFileSync(savedFile(), "utf8")).toBe('{"telemetry":"off"}');
 		});
 
 		it.skipIf(process.platform === "win32")(

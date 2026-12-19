@@ -1,13 +1,9 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { run as runApp, Crust, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { telemetry } from "./telemetry.ts";
 
-type Expect<T extends true> = T;
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
 function _telemetryOptions() {
-	const send = async () => {};
 	new Crust("app").extend(telemetry({ env: "APP_TELEMETRY", enabled: "opt-in", send }));
 	new Crust("app").extend(
 		telemetry({
@@ -24,7 +20,7 @@ function _telemetryOptions() {
 	);
 	// @ts-expect-error The app chooses opt-in or opt-out; there is no default.
 	telemetry({ env: "APP_TELEMETRY", send });
-	// @ts-expect-error The environment variable is the user's only switch.
+	// @ts-expect-error The app must name its telemetry environment variable.
 	telemetry({ enabled: "opt-out", send });
 	// @ts-expect-error Only "opt-in" and "opt-out".
 	telemetry({ env: "APP_TELEMETRY", enabled: true, send });
@@ -88,19 +84,17 @@ function _telemetryLiteralCommand() {
 
 // A name only known at runtime cannot be keyed statically, so the tree stays open.
 function _telemetryDynamicCommand(commandName: string, options: { commandName?: "analytics" }) {
-	const app = host().extend(
-		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName }),
-	);
+	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName });
+	const app = host().extend(dynamic);
 	void runApp(app, [commandName]);
 	void runApp(app, ["deploy"], { flags: { force: true } });
 	// Its command list is Extension's open default, `ReadonlyArray<AnyCommandDefinition>`:
 	// erased definitions with a `string` name and no `.as()`.
-	const dynamic = telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, commandName });
 	type _DynamicCommands = Expect<Equal<typeof dynamic, Extension<NoKeys, [], NoKeys>>>;
 	// An optional literal may be absent at runtime, so the tree stays open too.
 	void runApp(
 		host().extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options })),
-		["telemetry"],
+		["anything"],
 	);
 	telemetry({
 		env: "ACME_TELEMETRY",

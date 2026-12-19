@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { snapshot, Crust } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
@@ -14,23 +14,16 @@ describe("version", () => {
 				ran = true;
 			});
 
+		const expected = { stdout: "app v1.2.3\n", stderr: "", exitCode: 0 };
 		for (const argv of [
 			["--port", "abc", "--version"],
 			["--version", "--port", "abc"],
 		]) {
-			expect(await captureExecute(app, argv), argv.join(" ")).toMatchObject({
-				stdout: "app v1.2.3\n",
-				stderr: "",
-				exitCode: 0,
-			});
+			expect(await captureExecute(app, argv), argv.join(" ")).toEqual(expected);
 		}
 
 		const env = { PORT: "abc" };
-		expect(await captureExecute(app, ["--version"], { env })).toMatchObject({
-			stdout: "app v1.2.3\n",
-			stderr: "",
-			exitCode: 0,
-		});
+		expect(await captureExecute(app, ["--version"], { env })).toEqual(expected);
 		const failed = await captureExecute(app, [], { env });
 		expect(failed.stderr).toContain("Expected a number for --port (from $PORT).");
 		expect(failed.exitCode).toBe(2);
@@ -38,18 +31,15 @@ describe("version", () => {
 	});
 
 	it("evaluates a version provider only when the root version flag is handled", async () => {
-		let calls = 0;
-		const extension = version(() => {
-			calls++;
-			return "2.0.0";
-		});
+		const provider = vi.fn(() => "2.0.0");
+		const extension = version(provider);
 		const app = new Crust("app").extend(extension).action(() => {});
 		expect(extension.id).toBe(version.id);
 		await snapshot(app);
 		await captureExecute(app, []);
-		expect(calls).toBe(0);
+		expect(provider).not.toHaveBeenCalled();
 		const { stdout } = await captureExecute(app, ["--version"]);
-		expect(calls).toBe(1);
+		expect(provider).toHaveBeenCalledTimes(1);
 		expect(stdout).toBe("app v2.0.0\n");
 	});
 

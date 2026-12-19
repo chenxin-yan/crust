@@ -1,9 +1,9 @@
 import { parseJsonText } from "@crustjs/utils/json";
-import { execute, Crust, defineCommand } from "crustjs";
+import { Crust } from "crustjs";
 import { json } from "crustjs/extensions";
+import { captureExecute } from "crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { jsonObject } from "../tests/helpers.ts";
 import {
 	currentLaunch,
 	MCP_CLIENTS,
@@ -13,55 +13,35 @@ import {
 	resolveLaunch,
 } from "./extension.ts";
 
-const app = new Crust("demo", { version: "2.0.0" })
-	.add(defineCommand("deploy", (c) => c.action(() => "deployed")))
-	.add(defineCommand("wipe", { mcp: false }, (c) => c.action(() => "gone")))
-	.extend(mcp());
-
-async function capture(argv: Array<string>) {
-	const stdout: Array<string> = [];
-	const stderr: Array<string> = [];
-	const exitCode = await execute(app, {
-		argv,
-		io: {
-			stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
-			stderr: { write: (chunk) => void stderr.push(String(chunk).replace(/\n$/, "")) },
-		},
-	});
-	return { exitCode, stdout, stderr };
-}
-
 describe("mcp", () => {
 	it("prints parseable client JSON on stdout and Claude's one-liner on stderr", async () => {
-		const claude = await capture(["mcp", "config"]);
+		const app = new Crust("demo").extend(mcp());
+		const claude = await captureExecute(app, ["mcp", "config"], { raw: true });
+		const entry = process.argv[1];
+		const demo = {
+			type: "stdio",
+			command: process.execPath,
+			args: entry === undefined ? ["mcp"] : [...process.execArgv, entry, "mcp"],
+		};
 		expect(claude.exitCode).toBe(0);
-		expect(claude.stdout).toEqual([
-			renderClientConfig(
-				"claude",
-				"demo",
-				resolveLaunch(process.execPath, process.argv[1], false, process.execArgv),
-			),
-		]);
-		expect(claude.stderr).toEqual([expect.stringMatching(/^Or run: claude mcp add demo -- /)]);
+		expect(claude.stdout).toBe(`${JSON.stringify({ mcpServers: { demo } }, null, 2)}\n`);
+		expect(claude.stderr).toMatch(/^Or run: claude mcp add demo -- .+\n$/);
 
-		const vscode = await capture(["mcp", "config", "--client", "vscode"]);
-		expect(
-			Object.keys(jsonObject(parseJsonText(vscode.stdout.join("")), "the VS Code config")),
-		).toEqual(["servers"]);
-		expect(vscode.stderr).toEqual([]);
+		const vscode = await captureExecute(app, ["mcp", "config", "--client", "vscode"], {
+			raw: true,
+		});
+		expect(vscode.exitCode).toBe(0);
+		expect(parseJsonText(vscode.stdout)).toEqual({ servers: { demo } });
+		expect(vscode.stderr).toBe("");
 	});
 
 	it("returns the client JSON, so --json prints it as one JSON string", async () => {
 		const withJson = new Crust("demo").extend(json(), mcp());
-		let stdout = "";
-		let stderr = "";
-		const exitCode = await execute(withJson, {
-			argv: ["mcp", "config", "--client", "vscode", "--json"],
-			io: {
-				stdout: { write: (chunk) => void (stdout += String(chunk)) },
-				stderr: { write: (chunk) => void (stderr += String(chunk)) },
-			},
-		});
+		const { exitCode, stdout, stderr } = await captureExecute(
+			withJson,
+			["mcp", "config", "--client", "vscode", "--json"],
+			{ raw: true },
+		);
 		expect(exitCode).toBe(0);
 		const printed = parseJsonText(stdout);
 		if (typeof printed !== "string") {
@@ -77,19 +57,15 @@ describe("mcp", () => {
 			args: ["--env-file=/proj/.env", "/proj/cli.ts", "mcp"],
 		};
 		const custom = new Crust("custom").extend(mcp({ launch }));
-		const stdout: Array<string> = [];
-		const stderr: Array<string> = [];
-		expect(
-			await execute(custom, {
-				argv: ["mcp", "config"],
-				io: {
-					stdout: { write: (chunk) => void stdout.push(String(chunk).replace(/\n$/, "")) },
-					stderr: { write: (chunk) => void stderr.push(String(chunk).replace(/\n$/, "")) },
-				},
-			}),
-		).toBe(0);
-		expect(stdout).toEqual([renderClientConfig("claude", "custom", launch)]);
-		expect(stderr).toEqual([`Or run: ${renderClaudeAddCommand("custom", launch)}`]);
+		const { exitCode, stdout, stderr } = await captureExecute(custom, ["mcp", "config"], {
+			raw: true,
+		});
+		expect(exitCode).toBe(0);
+		const config = { mcpServers: { custom: { type: "stdio", ...launch } } };
+		expect(stdout).toBe(`${JSON.stringify(config, null, 2)}\n`);
+		expect(stderr).toBe(
+			"Or run: claude mcp add custom -- /usr/bin/node --env-file=/proj/.env /proj/cli.ts mcp\n",
+		);
 	});
 });
 
@@ -141,12 +117,19 @@ describe("resolveLaunch", () => {
 describe("renderClientConfig", () => {
 	const launch = { command: "/usr/bin/bun", args: ["/proj/src/cli.ts", "mcp"] };
 
-	it.each([...MCP_CLIENTS])("renders %s", (client) => {
-		const parsed = JSON.parse(renderClientConfig(client, "demo", launch));
-		const entry = { type: "stdio", command: "/usr/bin/bun", args: ["/proj/src/cli.ts", "mcp"] };
-		expect(parsed).toEqual(
-			client === "vscode" ? { servers: { demo: entry } } : { mcpServers: { demo: entry } },
+	it("renders each client's configuration key", () => {
+		const configs = Object.fromEntries(
+			MCP_CLIENTS.map((client) => [
+				client,
+				parseJsonText(renderClientConfig(client, "demo", launch)),
+			]),
 		);
+		const demo = { type: "stdio", command: "/usr/bin/bun", args: ["/proj/src/cli.ts", "mcp"] };
+		expect(configs).toEqual({
+			claude: { mcpServers: { demo } },
+			cursor: { mcpServers: { demo } },
+			vscode: { servers: { demo } },
+		});
 	});
 
 	it("quotes shell-unsafe launch tokens in the claude one-liner", () => {

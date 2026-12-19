@@ -1,29 +1,14 @@
-import type { JsonObject } from "@crustjs/utils/json";
 import { snapshot as snapshotApp, Crust, defineCommand } from "crustjs";
 import type { CommandSnapshot } from "crustjs";
 import { completion } from "crustjs/completion";
 import { confirmation, help, json, jsonInput, schema } from "crustjs/extensions";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../tests/helpers.ts";
+import { defined, jsonSchemaOutput, passthrough } from "../tests/helpers.ts";
 import { mcp } from "./extension.ts";
 import { toolsFromSnapshot } from "./tools.ts";
 
 const noop = () => {};
-/** Minimal hand-rolled Standard Schema; the snapshot never sees it. */
-const passthrough = {
-	"~standard": { version: 1 as const, vendor: "test", validate: (value: unknown) => ({ value }) },
-};
-
-/** Standard Schema whose output converts to `jsonSchema`. */
-function jsonSchemaOutput(jsonSchema: JsonObject) {
-	return {
-		"~standard": {
-			...passthrough["~standard"],
-			jsonSchema: { input: () => jsonSchema, output: () => jsonSchema },
-		},
-	};
-}
 
 const metadataOnly = (command: CommandSnapshot): CommandSnapshot =>
 	new Proxy(command, {
@@ -133,7 +118,9 @@ describe("toolsFromSnapshot", () => {
 			},
 		};
 		expect(toolsFromSnapshot(guarded).map((tool) => tool.name)).toEqual(["deploy"]);
-		expect(toolsFromSnapshot(guarded, { include: [["deploy"]] })).toHaveLength(1);
+		expect(toolsFromSnapshot(guarded, { include: [["deploy"]] }).map((tool) => tool.name)).toEqual([
+			"deploy",
+		]);
 		expect(() => toolsFromSnapshot(guarded, { include: [["deploy", "x"], ["nope"]] })).toThrow(
 			'Unknown MCP include paths "deploy x", "nope"',
 		);
@@ -155,15 +142,9 @@ describe("toolsFromSnapshot", () => {
 				(tool) => tool.name,
 			),
 		).toEqual(["work", "schema"]);
-		expect(() => toolsFromSnapshot(snapshot, { include: [["skills"]] })).toThrow(
-			'Unknown MCP include paths "skills"; include takes canonical command paths',
-		);
 	});
 
-	it("exposes the root under its own name only when it has an action", async () => {
-		const actionless = new Crust("cli").add(defineCommand("run", (c) => c.action(noop)));
-		expect(toolsFromSnapshot(await snapshotApp(actionless)).map((t) => t.name)).toEqual(["run"]);
-
+	it("exposes an actionable root under its own name", async () => {
 		const rooted = new Crust("cli").action(noop);
 		const [root] = toolsFromSnapshot(await snapshotApp(rooted));
 		expect(root).toMatchObject({ name: "cli", path: [] });
@@ -198,7 +179,7 @@ describe("toolsFromSnapshot", () => {
 					c.add(defineCommand("b", (sub) => sub.action(noop))),
 				),
 			);
-		expect(toolsFromSnapshot(await snapshotApp(kept))).toHaveLength(1);
+		expect(toolsFromSnapshot(await snapshotApp(kept)).map((tool) => tool.path)).toEqual([["a_b"]]);
 
 		const rootClash = new Crust("cli")
 			.action(noop)

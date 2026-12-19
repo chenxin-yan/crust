@@ -104,10 +104,7 @@ describe("captureExecute", () => {
 	});
 
 	it("rejects a second run that replaces the environment while one is active", async () => {
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
 		const app = new Crust("test-cli").action(async ({ stdout }) => {
 			await gate;
 			stdout(String(process.env.CRUST_TEST_RUN));
@@ -125,10 +122,7 @@ describe("captureExecute", () => {
 	});
 
 	it("rejects a replacing run while another run is active", async () => {
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
 		const app = new Crust("test-cli").action(async () => {
 			await gate;
 		});
@@ -206,14 +200,9 @@ describe("captureExecute", () => {
 	it("restores the caller's exit code after overlapping failure and success captures", async () => {
 		process.exitCode = 7;
 
-		let releaseErrorRenderer!: () => void;
-		const errorRendererGate = new Promise<void>((resolve) => {
-			releaseErrorRenderer = resolve;
-		});
-		let releaseSuccess!: () => void;
-		const successGate = new Promise<void>((resolve) => {
-			releaseSuccess = resolve;
-		});
+		const { promise: errorRendererGate, resolve: releaseErrorRenderer } =
+			Promise.withResolvers<void>();
+		const { promise: successGate, resolve: releaseSuccess } = Promise.withResolvers<void>();
 
 		const delayedRenderer = defineExtension("delayed-renderer").onError(async () => {
 			await errorRendererGate;

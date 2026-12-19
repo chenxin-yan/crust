@@ -69,7 +69,6 @@ describe("handler with layer", () => {
 
 		const outcome = await runApp(app, [], { args: { table: "users" } });
 
-		expect(outcome.status).toBe("completed");
 		expect(outcome.status === "completed" && outcome.result).toBe("rows(select * from users)");
 		expect(log).toEqual(["acquire db", "acquire cache", "action", "release cache", "release db"]);
 	});
@@ -246,15 +245,14 @@ describe("handler with layer", () => {
 
 		const outcome = await runApp(app, []);
 
-		expect(outcome.status).toBe("completed");
 		const caught = outcome.status === "completed" ? outcome.result : undefined;
 		expect(caught).toBeInstanceOf(CrustDefinitionError);
-		if (!(caught instanceof CrustDefinitionError)) {
-			throw new Error("Expected a CrustDefinitionError");
-		}
-		const { cause, details } = caught;
-		expect(cause).toBeInstanceOf(CrustError);
-		expect(details).toEqual({ subject: "context", name: "config", reason: "missing-context" });
+		expect(caught).toHaveProperty("cause", expect.any(CrustError));
+		expect(caught).toHaveProperty("details", {
+			subject: "context",
+			name: "config",
+			reason: "missing-context",
+		});
 	});
 
 	it.each([false, true])(

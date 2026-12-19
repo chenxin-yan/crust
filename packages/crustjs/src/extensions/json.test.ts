@@ -1,6 +1,6 @@
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { StandardSchema } from "@crustjs/utils/schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
 import {
@@ -214,8 +214,10 @@ describe("json", () => {
 
 		expect(stdout).toBe("");
 		expect(exitCode).toBe(2);
-		expect(parseJsonText(stderr)).toMatchObject({ code: "VALIDATION" });
-		expect(messageOf(stderr)).toContain("target");
+		expect(parseJsonText(stderr)).toMatchObject({
+			code: "VALIDATION",
+			message: expect.stringContaining("target"),
+		});
 	});
 
 	it("renders any other Error as only its message, never reading other fields", async () => {
@@ -245,18 +247,15 @@ describe("json", () => {
 		});
 	});
 
-	it.each([["text that is not an identifier", "token abc123 expired"]])(
-		"leaves out a code that is %s",
-		async (_label, code) => {
-			const app = appReturning(() => {
-				throw Object.assign(new Error("failed"), { code });
-			});
+	it("leaves out a code that is not an identifier", async () => {
+		const app = appReturning(() => {
+			throw Object.assign(new Error("failed"), { code: "token abc123 expired" });
+		});
 
-			expect(await captureExecute(app, ["--json"])).toMatchObject({
-				stderr: 'working\n{"message":"failed"}\n',
-			});
-		},
-	);
+		expect(await captureExecute(app, ["--json"])).toMatchObject({
+			stderr: 'working\n{"message":"failed"}\n',
+		});
+	});
 
 	it("prints an unknown-command error's details through their own toJSON()", async () => {
 		const parent = await snapshot(
@@ -523,9 +522,17 @@ describe("json", () => {
 	});
 
 	it.each([
-		[["deploy", "--json", "--unknown"], { flag: "unknown", reason: "unknown-flag" }],
-		[["deploy", "--json", "--region"], { flag: "region", reason: "missing-value" }],
-	])("renders an argv syntax error in %j as JSON", async (argv, details) => {
+		[
+			["deploy", "--json", "--unknown"],
+			{ flag: "unknown", reason: "unknown-flag" },
+			'Unknown flag "--unknown"',
+		],
+		[
+			["deploy", "--json", "--region"],
+			{ flag: "region", reason: "missing-value" },
+			'Missing value for flag "--region"',
+		],
+	])("renders an argv syntax error in %j as JSON", async (argv, details, message) => {
 		const app = new Crust("app")
 			.extend(json())
 			.command("deploy", (cmd) => cmd.flags({ region: { type: "string" } }).action(() => {}));
@@ -533,7 +540,7 @@ describe("json", () => {
 		const { stdout, stderr, exitCode } = await captureExecute(app, argv);
 
 		expect(stdout).toBe("");
-		expect(JSON.parse(stderr)).toEqual({ code: "PARSE", message: expect.any(String), details });
+		expect(JSON.parse(stderr)).toEqual({ code: "PARSE", message, details });
 		expect(exitCode).toBe(2);
 	});
 
@@ -679,11 +686,12 @@ describe("json", () => {
 		});
 
 		it("does not retry a failed result write through the printer", async () => {
+			const print = vi.fn(() => "RESPONSE-BODY");
 			const app = new Crust("app")
 				.extend(json())
 				.result(anything)
 				.action(() => ({ ok: true }))
-				.print(() => "RESPONSE-BODY");
+				.print(print);
 			const stderr: Array<string> = [];
 			const previous = process.exitCode;
 			try {
@@ -703,7 +711,7 @@ describe("json", () => {
 			}
 
 			expect(stderr.join("")).toContain("stdout closed");
-			expect(stderr.join("")).not.toContain("RESPONSE-BODY");
+			expect(print).not.toHaveBeenCalled();
 		});
 
 		it("streams NDJSON and forwards explicit text to stderr", async () => {

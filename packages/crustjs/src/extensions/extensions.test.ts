@@ -1,13 +1,9 @@
-import { stripVTControlCharacters } from "node:util";
-
 import { describe, expect, it } from "vite-plus/test";
 
 import { Crust, defineExtension } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { version } from "./version.ts";
-
-const stripAnsi = stripVTControlCharacters;
 
 describe("built-in extensions", () => {
 	it("lets official help coexist with a user Extension named help", async () => {
@@ -19,7 +15,7 @@ describe("built-in extensions", () => {
 		const { stdout } = await captureExecute(app, []);
 
 		expect(userHelpRan).toBe(true);
-		expect(stripAnsi(stdout)).toContain("Usage:");
+		expect(stdout).toContain("Usage:");
 	});
 
 	it.each([
@@ -31,7 +27,7 @@ describe("built-in extensions", () => {
 			.command("build", (command) => command.action(() => {}));
 
 		expect((await captureExecute(app, ["--version"])).stdout).toBe("app v1.2.3\n");
-		expect(stripAnsi((await captureExecute(app, ["--help"])).stdout)).toContain("Usage:");
-		expect(stripAnsi((await captureExecute(app, [])).stdout)).toContain("Usage:");
+		expect((await captureExecute(app, ["--help"])).stdout).toContain("Usage:");
+		expect((await captureExecute(app, [])).stdout).toContain("Usage:");
 	});
 });

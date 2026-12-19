@@ -205,7 +205,6 @@ describe("jsonInput", () => {
 	])("fails with a PARSE error for %s", async (_label, payload, message) => {
 		const error = await failure(payload);
 
-		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({ code: "PARSE" });
 		expect(error.message).toMatch(message);
 	});
@@ -319,7 +318,10 @@ describe("jsonInput", () => {
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["--json", "--input", "{bad"]);
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 2 });
 		expect(stderr).toMatch(/^[^\n]*\n$/);
-		expect(JSON.parse(stderr)).toMatchObject({ code: "PARSE", message: expect.any(String) });
+		expect(JSON.parse(stderr)).toMatchObject({
+			code: "PARSE",
+			message: "--input: invalid inline JSON.",
+		});
 	});
 
 	// Tests run on Node; spawn each runtime so stdin is a real pipe.

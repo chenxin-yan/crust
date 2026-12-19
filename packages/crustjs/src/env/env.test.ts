@@ -204,12 +204,7 @@ describe("defineEnv", () => {
 			{ source },
 		);
 		expect(Object.hasOwn(value, "__proto__")).toBe(true);
-		expect(value).toEqual(
-			Object.defineProperty({ constructor: undefined }, "__proto__", {
-				value: 7,
-				enumerable: true,
-			}),
-		);
+		expect(value).toStrictEqual({ ["__proto__"]: 7, constructor: undefined });
 	});
 
 	it("skipValidation returns declared raw values without defaults or coercion", async () => {
@@ -219,7 +214,7 @@ describe("defineEnv", () => {
 				emptyStringAsUndefined: true,
 				source: { PORT: "not-a-number", TAGS: "", EXTRA: "x" },
 			}),
-		).resolves.toEqual({
+		).resolves.toStrictEqual({
 			DATABASE_URL: undefined,
 			PORT: "not-a-number",
 			LOG_LEVEL: undefined,
@@ -269,7 +264,7 @@ describe("defineEnv definitions", () => {
 		});
 		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections?.[0]?.body).toContain("[default: 3000]");
-		expect(snapshot.meta.sections?.[0]?.body).not.toContain("bad");
+		expect(snapshot.meta.sections?.[0]?.body).toContain("[choices: debug, info]");
 	});
 });
 

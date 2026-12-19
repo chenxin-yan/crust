@@ -1,6 +1,6 @@
 // Generated OpenAPI commands read a setting through `bind` and `config.get()`; the config knows
 // nothing about openapi.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,7 +102,6 @@ it("a generated command binds a setting from the project file, or from its varia
 });
 
 it("a generated command fails a missing setting before any request", async () => {
-	mkdirSync(join(root, "xdg"));
 	const urls = requests();
 	const { exitCode, stderr } = await captureExecute(app, ["zones", "list-zones"], withoutAccount());
 	expect(exitCode).toBe(2);
