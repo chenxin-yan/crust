@@ -243,6 +243,8 @@ Users install only the root package (`npm install -g my-cli`). See [`crust publi
 
 For GitHub Actions [trusted publishing](https://docs.npmjs.com/trusted-publishers), configure a trusted publisher on npm for **the root and every platform package**, give the release job `contents: read` and `id-token: write`, and run `npm run release` without `npm login`.
 
+The Node.js CLI does not read npm settings from `.env`. Export them in your shell or CI, or pass `--registry` explicitly. Use `crust publish --dry-run` for a preview; don't rely on `npm_config_dry_run` in a dotenv file to prevent an upload.
+
 Because `npm` runs inside each staged package directory, it does not read the project's `.npmrc`. Pass a credentials file explicitly when needed (keeping it out of version control):
 
 ```sh
@@ -339,7 +341,7 @@ API_TOKEN=your-token node .crust/root/bin/my-cli.js
 # Deploying
 ```
 
-- **Sources:** the build's environment (including `.env` loaded by Bun) overrides `--env-file` values; later env files override earlier ones.
+- **Sources:** exported environment variables override `--env-file` values; later files override earlier ones. The Node.js CLI does not preload `.env`. To use both files, pass `--env-file .env --env-file .env.production`. Without explicit files, Bun subprocesses use Bun’s default dotenv loading.
 - **Unset `PUBLIC_*` and other variables:** not embedded; read from the runtime environment instead. Use a [build-time constant](#build-time-constants) for values that must always be baked in.
 
 <Callout type="warn">

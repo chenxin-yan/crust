@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { execute, Crust } from "crustjs";
+import { Crust } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -212,19 +212,26 @@ await execute(new Crust("collision-cli")
 	);
 
 	it.skipIf(hostTarget() === null)(
-		"applies --env-file to validation and embeds PUBLIC_ constants only",
-		async () => {
+		"the staged CLI gives exported values precedence over --env-file without preloading .env",
+		async ({ onTestFinished }) => {
 			const host = requireHostTarget();
-			vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
+			const dotenv = join(tmpDir, ".env");
+			writeFileSync(dotenv, "PUBLIC_MESSAGE=implicit\nPUBLIC_IMPLICIT=implicit\n");
+			onTestFinished(() => rmSync(dotenv, { force: true }));
 			writeFileSync(
 				join(tmpDir, "src", "env-cli.ts"),
 				`#!/usr/bin/env bun
 import { Crust, execute } from ${JSON.stringify(corePath)};
-if (process.env.CRUST_INTERNAL_SNAPSHOT_PATH && !process.env.REQUIRED_BUILD_VAR) {
-  throw new Error("Missing REQUIRED_BUILD_VAR");
+if (process.env.CRUST_INTERNAL_SNAPSHOT_PATH && (
+  !process.env.REQUIRED_BUILD_VAR || process.env.PUBLIC_MESSAGE !== "hello-from-build" ||
+  process.env.PUBLIC_PARENT !== "exported" || process.env.PUBLIC_IMPLICIT !== undefined
+)) {
+  throw new Error("Unexpected snapshot environment");
 }
 const app = new Crust("env-cli").action(() => console.log(JSON.stringify({
   publicValue: process.env.PUBLIC_MESSAGE,
+  parent: process.env.PUBLIC_PARENT,
+  implicit: process.env.PUBLIC_IMPLICIT ?? null,
   secretValue: process.env.SECRET_TOKEN ?? null,
 })));
 await execute(app);
@@ -234,15 +241,33 @@ await execute(app);
 				join(tmpDir, ".env.build"),
 				[
 					"REQUIRED_BUILD_VAR=1",
+					"PUBLIC_PARENT=file",
 					"PUBLIC_MESSAGE=hello-from-build",
 					"SECRET_TOKEN=super-secret",
 				].join("\n"),
 			);
 			writePackageJson(tmpDir, { ...basePackageJson, bin: { "env-cli": "src/env-cli.ts" } });
 
-			await execute(new Crust("test").add(buildCommand), {
-				argv: ["build", "--no-typecheck", "--env-file", ".env.build"],
-			});
+			const env = {
+				...process.env,
+				PUBLIC_PARENT: "exported",
+				PUBLIC_IMPLICIT: undefined,
+				PUBLIC_MESSAGE: undefined,
+			};
+			const built = await runBoundedProcess(
+				process.execPath,
+				[
+					join(import.meta.dirname, "../.crust/root/bin/crust.js"),
+					"build",
+					"--no-typecheck",
+					"--env-file",
+					".env.build",
+				],
+				{ cwd: tmpDir, env, timeout: 15_000 },
+			);
+			expect(built.exitCode, built.stderr).toBe(0);
+			// Don't let runtime dotenv loading hide what was embedded.
+			rmSync(dotenv);
 
 			const outPath = stagedBunBinary(tmpDir, "env-cli", host);
 			expect(existsSync(outPath)).toBe(true);
@@ -256,6 +281,8 @@ await execute(app);
 			expect(exitCode).toBe(0);
 			expect(JSON.parse(stdout.trim())).toEqual({
 				publicValue: "hello-from-build",
+				parent: "exported",
+				implicit: null,
 				secretValue: null,
 			});
 		},
