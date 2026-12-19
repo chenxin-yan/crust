@@ -6,16 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { loadPackagedSkills, SkillSourceUnavailableError } from "./source.ts";
 
-// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
-// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
-const fs = process.getBuiltinModule("node:fs");
-const { readdirSync } = fs;
-const reversedReaddirSync = vi
-	.spyOn(fs, "readdirSync")
-	.mockImplementation((...args: Parameters<typeof readdirSync>) =>
-		readdirSync(...args).toReversed(),
-	);
-
 let tempRoot: string;
 
 beforeEach(async () => {
@@ -65,11 +55,24 @@ describe("packaged skill sources", () => {
 		expect(loadPackagedSkills(root)).toMatchObject([{ name: "demo" }]);
 	});
 
-	it("lists skills by name, whatever order the directory reads in", async () => {
+	it("lists skills by name regardless of read order", async ({ onTestFinished }) => {
 		const root = join(tempRoot, "skills");
 		for (const name of ["kilo", "delta", "zulu", "alpha", "mike", "bravo"]) {
 			await writeSkill(root, name);
 		}
+		// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
+		// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
+		const fs = process.getBuiltinModule("node:fs");
+		const { readdirSync } = fs;
+		const reversedReaddirSync = vi
+			.spyOn(fs, "readdirSync")
+			.mockImplementation((...args: Parameters<typeof readdirSync>) =>
+				readdirSync(...args).toReversed(),
+			);
+		onTestFinished(() => {
+			reversedReaddirSync.mockRestore();
+		});
+
 		expect(loadPackagedSkills(root).map((skill) => skill.name)).toEqual([
 			"alpha",
 			"bravo",

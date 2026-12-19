@@ -1,9 +1,9 @@
 import { inspect } from "node:util";
 import { runInNewContext } from "node:vm";
 
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { run, Crust, defineCommand } from "../index.ts";
 import { bearerAuth } from "./bearer-auth.ts";
 import { fetchNextPage } from "./client.ts";
@@ -183,24 +183,20 @@ describe("api client auth retry", () => {
 	it("keeps retry's own error when it throws with the 401 body locked", async () => {
 		stubFetch(unauthorized);
 		const failure = new Error("refresh failed");
-		const locked = vi.fn();
+		const retry = vi.fn(async (response: Response) => {
+			// Holds a reader, so the stream stays locked.
+			defined(response.body, "the 401 response's body").getReader();
+			throw failure;
+		});
 		await expect(
 			withApi(
-				() => ({
-					headers: { authorization: "Bearer AT1" },
-					retry: async (response) => {
-						// Holds a reader, so the stream stays locked.
-						defined(response.body, "the 401 response's body").getReader();
-						locked();
-						throw failure;
-					},
-				}),
+				() => ({ headers: { authorization: "Bearer AT1" }, retry }),
 				async (api) => {
 					await api.fetch("/me");
 				},
 			),
 		).rejects.toBe(failure);
-		expect(locked).toHaveBeenCalledTimes(1);
+		expect(retry).toHaveBeenCalledTimes(1);
 	});
 
 	it("returns the second 401 without a third request", async () => {
@@ -215,13 +211,18 @@ describe("api client auth retry", () => {
 	});
 
 	it("returns the 401 when retry returns undefined", async () => {
-		stubFetch(unauthorized);
+		const calls = stubFetch(unauthorized);
+		const retries: Array<string> = [];
 		await withApi(
-			() => attempts(["AT1"]),
+			() => attempts(["AT1"], retries),
 			async (api) => {
-				expect(await (await api.fetch("/me")).text()).toBe("expired");
+				const response = await api.fetch("/me");
+				expect(response.status).toBe(401);
+				expect(await response.text()).toBe("expired");
 			},
 		);
+		expect(retries).toEqual(["AT1"]);
+		expect(calls).toHaveLength(1);
 	});
 
 	it("never retries a 403, a 5xx, a stream body, the caller's own Authorization, or an off-origin 401", async () => {
@@ -279,10 +280,7 @@ describe("api client auth headers and bodies", () => {
 		const error = await withApi(auth, async (api) => {
 			await api.fetch("/me");
 		}).catch((error_: unknown) => error_);
-		expect(error).toBeInstanceOf(TypeError);
-		if (!(error instanceof TypeError)) {
-			throw error;
-		}
+		assert.instanceOf(error, TypeError);
 		expect(error.message).toBe("The auth header value is not valid");
 		expect(error.cause).toBeUndefined();
 		expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("SECRET_SENTINEL");

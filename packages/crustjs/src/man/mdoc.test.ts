@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { defined } from "../../tests/man/helpers.ts";
 import { help } from "../extensions/index.ts";
 import { snapshot as snapshotApp, Crust, defineCommand, defineExtension } from "../index.ts";
 import { man } from "./extension.ts";
@@ -29,13 +28,13 @@ describe("renderManPageMdoc", () => {
 								(subcommand) => subcommand.args({ name: "key", type: "string" }).action(() => {}),
 							),
 						)
-						.add(defineCommand("get", (subcommand) => subcommand.action(() => {})))
+						.add(leaf("get"))
 						.action(() => {}),
 			),
 		);
 		const root = await snapshotApp(app);
 
-		const config = renderManPageMdoc({ root, path: ["config"], date: "January 1, 2026" });
+		const config = renderManPageMdoc({ root, path: ["config"] });
 		expect(config).toContain(
 			".Dt DEMO_CONFIG 1\n.Os\n.Sh NAME\n.Nm demo-config\n.Nd Manage settings",
 		);
@@ -102,10 +101,7 @@ describe("renderManPageMdoc", () => {
 		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
-		expect(mdoc).toContain(".Sh NAME");
-		expect(mdoc).toContain(".Nm demo");
-		expect(mdoc).toContain(".Nd Demo CLI for tests.");
-		expect(mdoc).toContain(".Sh SYNOPSIS");
+		expect(mdoc).toContain(".Sh NAME\n.Nm demo\n.Nd Demo CLI for tests.\n.Sh SYNOPSIS");
 		expect(mdoc).toContain("demo <command>");
 		expect(mdoc).toContain(".Sh SUBCOMMANDS");
 		expect(mdoc).toContain(".It Nm ping");
@@ -172,11 +168,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("titles a .group() of commands when it is the only group", async () => {
-		const root = await snapshotApp(
-			new Crust("demo").group("Core", (g) =>
-				g.add(defineCommand("deploy", (cmd) => cmd.action(() => {}))),
-			),
-		);
+		const root = await snapshotApp(new Crust("demo").group("Core", (g) => g.add(leaf("deploy"))));
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh SUBCOMMANDS\n.Ss Core\n.Bl -tag -width 8n\n.It Nm deploy\n");
@@ -227,7 +219,7 @@ describe("renderManPageMdoc", () => {
 		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
-		expect(mdoc).toMatch(/\.Nd .*\\&\.config is read automatically\./);
+		expect(mdoc).toContain(".Nd \\&.config is read automatically.\n");
 		expect(mdoc).toContain(".Sh DESCRIPTION\n\\&.config is read automatically.");
 	});
 
@@ -258,13 +250,15 @@ describe("renderManPageMdoc", () => {
 		expect(mdoc).toContain(
 			".Sh EXTRA NOTES\n\\&.config is supported.\nMore details.\nExtension details.",
 		);
-		expect(mdoc.match(/^\.Sh EXTRA NOTES$/gm)).toHaveLength(1);
-		expect(mdoc.indexOf(".Sh EXTRA NOTES")).toBeGreaterThan(mdoc.indexOf(".Sh OPTIONS"));
-		// Extension-contributed section renders after authored ones, with roff escaping.
 		expect(mdoc).toContain(".Sh C:\\ePATHS\n\\&'quoted lines are escaped.");
-		expect(mdoc.indexOf(String.raw`.Sh C:\ePATHS`)).toBeGreaterThan(
-			mdoc.indexOf(".Sh EXTRA NOTES"),
-		);
+		expect(mdoc.match(/^\.Sh .*$/gm)).toEqual([
+			".Sh NAME",
+			".Sh SYNOPSIS",
+			".Sh DESCRIPTION",
+			".Sh OPTIONS",
+			".Sh EXTRA NOTES",
+			String.raw`.Sh C:\ePATHS`,
+		]);
 	});
 
 	it("renders a literal section's lines as a literal display, as completion's Setup is", async () => {
@@ -332,23 +326,12 @@ describe("renderManPageMdoc", () => {
 		expect(`${mdoc}${child}`).not.toMatch(/^\.Sh (COMMANDS|FLAGS|VALUE|DATE|ROOT|ARG)$/m);
 	});
 
-	it("uses explicit date for .Dd", async () => {
-		const app = new Crust("x").action(() => {});
-		const root = await snapshotApp(app);
-		const mdoc = renderManPageMdoc({
-			root,
-			date: "March 15, 2020",
-		});
-		expect(mdoc.startsWith(".Dd March 15, 2020\n")).toBe(true);
-	});
-
-	it("uses SOURCE_DATE_EPOCH when date omitted", async () => {
+	it("uses SOURCE_DATE_EPOCH for .Dd unless an explicit date overrides it", async () => {
 		vi.stubEnv("SOURCE_DATE_EPOCH", "86400");
 		try {
-			const app = new Crust("x").action(() => {});
-			const root = await snapshotApp(app);
-			const mdoc = renderManPageMdoc({ root });
-			expect(mdoc.startsWith(".Dd January 2, 1970\n")).toBe(true);
+			const root = await snapshotApp(new Crust("x").action(() => {}));
+			expect(renderManPageMdoc({ root })).toMatch(/^\.Dd January 2, 1970\n/);
+			expect(renderManPageMdoc({ root, date: "March 15, 2020" })).toMatch(/^\.Dd March 15, 2020\n/);
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -388,18 +371,10 @@ describe("renderManPageMdoc", () => {
 		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
-		expect(mdoc).toContain(".Sh SUBCOMMANDS");
-		// Aliases inline alongside the canonical name on the .It Nm line.
-		expect(mdoc).toContain(".It Nm issue (issues, i)");
-		// A command without aliases keeps the original (unparenthesised) form.
-		expect(mdoc).toContain(".It Nm version");
-		expect(mdoc).not.toContain(".It Nm version (");
-		// Column width must accommodate the longer label — sanity-check that
-		// the `.Bl -tag -width` directive uses a width >= the inline label.
-		const widthMatch = mdoc.match(/\.Bl -tag -width (\d+)n/);
-		expect(widthMatch).not.toBeNull();
-		const width = Number(widthMatch?.[1]);
-		expect(width).toBeGreaterThanOrEqual("issue (issues, i)".length);
+		expect(mdoc).toContain(".It Nm issue (issues, i)\n");
+		expect(mdoc).toContain(".It Nm version\n");
+		const width = mdoc.match(/\.Sh SUBCOMMANDS\n\.Bl -tag -width (\d+)n/)?.[1];
+		expect(Number(width)).toBeGreaterThanOrEqual("issue (issues, i)".length);
 	});
 
 	it("omits the SUBCOMMANDS section entirely when every subcommand is hidden", async () => {
@@ -419,17 +394,17 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders the flag `env` variable name after the description, never its value", async () => {
-		const app = new Crust("demo", { description: "Demo." })
-			.flags({ token: { type: "string", env: "HOME", description: "API token" } })
-			.action(() => {});
-
-		const root = await snapshotApp(app);
-		const mdoc = renderManPageMdoc({ root, section: 1 });
-
-		expect(mdoc).toContain("API token [env: HOME]");
-		// HOME is set in every test environment; the page must show the name only.
-		expect(process.env.HOME).toBeTruthy();
-		expect(mdoc).not.toContain(defined(process.env.HOME, "HOME"));
+		vi.stubEnv("CRUST_TEST_TOKEN", "must-not-appear");
+		try {
+			const app = new Crust("demo", { description: "Demo." })
+				.flags({ token: { type: "string", env: "CRUST_TEST_TOKEN", description: "API token" } })
+				.action(() => {});
+			const mdoc = renderManPageMdoc({ root: await snapshotApp(app) });
+			expect(mdoc).toContain("API token [env: CRUST_TEST_TOKEN]");
+			expect(mdoc).not.toContain("must-not-appear");
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("marks deprecated flags and subcommands, and leaves hidden flags out", async () => {
@@ -441,14 +416,15 @@ describe("renderManPageMdoc", () => {
 			.add(defineCommand("scan", { deprecated: "Use scout." }, (c) => c.action(() => {})))
 			.action(() => {});
 
-		const mdoc = renderManPageMdoc({ root: await snapshotApp(app), section: 1 });
+		const root = await snapshotApp(app);
+		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain("Old [deprecated: Use --new.]");
 		expect(mdoc).toContain("[deprecated: Use scout.]");
 		expect(mdoc).not.toContain("secret");
-		expect(
-			renderManPageMdoc({ root: await snapshotApp(app), path: ["scan"], section: 1 }),
-		).toContain(".Sh DESCRIPTION\nNo description provided. [deprecated: Use scout.]\n");
+		expect(renderManPageMdoc({ root, path: ["scan"], section: 1 })).toContain(
+			".Sh DESCRIPTION\nNo description provided. [deprecated: Use scout.]\n",
+		);
 	});
 
 	it("renders positional-arg `choices` in the ARGUMENTS section", async () => {
@@ -466,8 +442,7 @@ describe("renderManPageMdoc", () => {
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh ARGUMENTS");
-		expect(mdoc).toContain(".It Ar env");
-		expect(mdoc).toContain("Target environment [choices: dev, staging, prod]");
+		expect(mdoc).toContain(".It Ar env\nTarget environment [choices: dev, staging, prod]");
 	});
 
 	it('renders an "afterDoubleDash" argument after -- in SYNOPSIS and ARGUMENTS', async () => {

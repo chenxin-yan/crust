@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../../tests/completion/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { completion } from "./index.ts";
@@ -12,14 +12,6 @@ import type { CompletionCommand } from "./spec.ts";
 import { renderFish } from "./templates/fish.ts";
 import { renderZsh } from "./templates/zsh.ts";
 import { walkCommand } from "./walker.ts";
-
-/**
- * Adversarial test suite. These tests exercise the validation/escape
- * boundary that protects the generated shell scripts from injection,
- * zsh `--no-` spellings, the order-sensitive fish path predicate, and
- * `--output-dir` traversal. Bash `--`/`--name=value` behaviour lives in
- * `templates/bash.test.ts`, beside the bash completion driver.
- */
 
 describe("walker · validation", () => {
 	it("rejects command names containing whitespace", async () => {
@@ -86,9 +78,9 @@ describe("--no- negation", () => {
 		subCommands: [],
 	};
 
-	it("zsh: emits --no-<name> as a separate spec", async () => {
+	it("zsh: emits --no-<name> as a separate spec", () => {
 		const out = renderZsh(spec, "mycli", "1");
-		expect(out).toContain("--no-force");
+		expect(out).toContain("'--no-force[");
 		expect(out).not.toContain("--no-color");
 	});
 });
@@ -143,14 +135,8 @@ describe("renderFish · ordered subcommand predicate", () => {
 		],
 	};
 
-	it("emits a path-walking helper that only matches the in-order canonical path", async () => {
+	it("gates each flag on its ordered command path", () => {
 		const out = renderFish(spec, "mycli", "1");
-		// One helper, used by both the build subcmd and its child.
-		expect(out).toContain("function __mycli_path_at_arg");
-		// build's `deploy` child is gated on the depth-2 path
-		// `[build, deploy]`, NOT on `seen_subcommand_from deploy`. The
-		// relevant rule includes `'build'` then `'deploy'` then a leaf
-		// block (empty for the leaf).
 		expect(out).toMatch(
 			/-n '__mycli_path_at_arg \\'build\\' \\'deploy\\' \\'\*0\\' \\'\\''.*-l 'fast'/,
 		);

@@ -1,7 +1,7 @@
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import { PROBLEM_KINDS, buildProblems, lint, planCommands } from "./lint.ts";
+import { PROBLEM_KINDS, buildProblems, planCommands } from "./lint.ts";
 import type { LintInput } from "./lint.ts";
 import type { Diagnostic } from "./operations.ts";
 
@@ -23,7 +23,8 @@ const json = (schema: JsonValue, required = false) => ({
 
 const object = (properties: JsonObject) => ({ type: "object", properties });
 
-/** The input names of the operation `a` as planned. */
+const lint = (input: LintInput) => planCommands(input).diagnostics;
+
 const inputs = (input: LintInput) =>
 	planCommands(input)
 		.commands.find((command) => command.op.id === "a")
@@ -47,8 +48,8 @@ const fixtures: Record<Diagnostic["code"], Fixture> = {
 	"duplicate-operation-id": {
 		input: { spec: spec({ "/a": { get: op("same") }, "/b": { get: op("same") } }) },
 		expected: [
-			{ operationId: "same", path: "/a" },
-			{ operationId: "same", path: "/b" },
+			{ operationId: "same", path: "/a", message: expect.stringContaining("with GET /b") },
+			{ operationId: "same", path: "/b", message: expect.stringContaining("with GET /a") },
 		],
 	},
 	"no-success-response": {
@@ -404,7 +405,7 @@ describe("lint", () => {
 		);
 		expect(
 			lint({ spec: two, each: listName, override: { listB: { name: undefined } } }),
-		).toHaveLength(1);
+		).toMatchObject([{ code: "command-collision", operationId: "listB" }]);
 	});
 
 	it("uses flagName, positional and bind to rename, place and hide inputs", () => {
@@ -478,7 +479,10 @@ describe("lint", () => {
 						requestBody: json({
 							allOf: [
 								{ $ref: "#/components/schemas/Base", properties: { first: { type: "string" } } },
-								{ $ref: "#/components/schemas/Base", properties: { second: { type: "string" } } },
+								{
+									$ref: "#/components/schemas/Base",
+									properties: { second: { type: "string" }, extra: { type: "string" } },
+								},
 							],
 						}),
 					}),
@@ -488,7 +492,7 @@ describe("lint", () => {
 		);
 		// "second" repeats the query parameter, which keeps its input; the body field gets none.
 		expect(lint({ spec: twice })).toEqual([]);
-		expect(inputs({ spec: twice })).toEqual(["second", "request-body", "first", "id"]);
+		expect(inputs({ spec: twice })).toEqual(["second", "request-body", "first", "id", "extra"]);
 	});
 
 	it("gives a body field named body its own --body flag beside --request-body", () => {

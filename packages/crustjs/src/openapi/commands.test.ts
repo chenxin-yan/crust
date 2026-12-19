@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
-import { defined } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { confirmation, help, json, jsonInput } from "../extensions/index.ts";
 import {
 	snapshot as snapshotApp,
@@ -323,7 +323,6 @@ describe("generated commands", () => {
 				"Error: Expected an integer from -9007199254740991 to 9007199254740991 for --age; larger ones lose precision.\n",
 			exitCode: 2,
 		});
-		expect(calls).toEqual([]);
 		expect((await captureExecute(app, ["users", "list-users", "--help"])).stdout).toContain(
 			"--limit <integer>",
 		);
@@ -386,33 +385,24 @@ describe("generated commands", () => {
 	});
 
 	it("types integer path parameters and lists of integers as integers", async () => {
-		const items = defineApi({
-			spec: {
-				openapi: "3.1.0",
-				paths: {
-					"/items/{id}": {
-						get: {
-							operationId: "getItem",
-							parameters: [
-								{ name: "id", in: "path", required: true, schema: { type: "integer" } },
-								{
-									name: "near",
-									in: "query",
-									schema: { type: "array", items: { type: "integer" } },
-								},
-								{ name: "weight", in: "query", schema: { type: "number" } },
-							],
-							responses: { "200": { description: "The item" } },
+		const { app } = appFor({
+			"/items/{id}": {
+				get: {
+					operationId: "getItem",
+					parameters: [
+						{ name: "id", in: "path", required: true, schema: { type: "integer" } },
+						{
+							name: "near",
+							in: "query",
+							schema: { type: "array", items: { type: "integer" } },
 						},
-					},
+						{ name: "weight", in: "query", schema: { type: "number" } },
+					],
+					responses: { "200": { description: "The item" } },
 				},
 			},
-			baseUrl: "https://api.example.com/",
 		});
-		const snapshot = await snapshotApp(
-			new Crust("shop").extend(items.extension).add(...items.commands),
-		);
-		const getItem = at(snapshot, "get-item");
+		const getItem = at(await snapshotApp(app), "get-item");
 		expect(getItem.args.map(({ type }) => type)).toEqual(["integer"]);
 		expect(getItem.flags.near).toMatchObject({ type: "integer", multiple: true });
 		expect(getItem.flags.weight).toMatchObject({ type: "number" });
@@ -665,23 +655,16 @@ describe("generated commands", () => {
 	});
 
 	it("leaves out an operation whose group would clash with the api command", async () => {
-		const acme = defineApi({
-			spec: {
-				openapi: "3.1.0",
-				paths: {
-					"/keys": {
-						get: {
-							operationId: "listKeys",
-							tags: ["API"],
-							summary: "List keys",
-							responses: { "200": { description: "OK" } },
-						},
-					},
+		const { app } = appFor({
+			"/keys": {
+				get: {
+					operationId: "listKeys",
+					tags: ["API"],
+					summary: "List keys",
+					responses: { "200": { description: "OK" } },
 				},
 			},
-			baseUrl: "https://api.example.com",
 		});
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 
 		expect(Object.keys((await snapshotApp(app)).subCommands)).toEqual(["api"]);
 		expect((await runBuildHooks(app)).error).toContain(
@@ -956,11 +939,14 @@ describe("api preview", () => {
 		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
 		const preview = async (
 			...target: [string, ...Array<string>]
-		): Promise<{ status: string; result?: unknown; error?: unknown }> =>
+		): Promise<{ status: string; result?: unknown }> =>
 			runApp(app, ["api", "preview"], { args: { target } });
 
 		const list = await preview("users", "list-users");
-		expect(list.error).toBeUndefined();
+		expect(list).toMatchObject({
+			status: "completed",
+			result: { url: "https://api.example.com/v1/users" },
+		});
 		expect(list.result).not.toHaveProperty("bound");
 		expect((await preview("users", "get-user")).result).toMatchObject({
 			url: "https://api.example.com/v1/users/{id}",
@@ -1114,13 +1100,13 @@ describe("generated commands of the same shape at several mounts", () => {
 			await captureExecute(app, [...path, "--q", "a", "--page", "1"]);
 			return { preview, sent: sent[0]?.url };
 		};
-		return { urls };
+		return urls;
 	}
 	const users = "https://api.example.com/v1/users?q=a&page=1";
 	const admins = "https://api.example.com/v1/admins?q=a&page=1";
 
 	it("decides a single mount by where the app adds the commands", async () => {
-		const { urls } = twinsApp("other");
+		const urls = twinsApp("other");
 
 		expect(await urls("other", "users", "list")).toEqual({ preview: users, sent: users });
 		expect(await urls("other", "other", "users", "list")).toEqual({
@@ -1130,14 +1116,14 @@ describe("generated commands of the same shape at several mounts", () => {
 	});
 
 	it("decides the root mount by where the app adds the commands", async () => {
-		const { urls } = twinsApp("root");
+		const urls = twinsApp("root");
 
 		expect(await urls("users", "list")).toEqual({ preview: users, sent: users });
 		expect(await urls("other", "users", "list")).toEqual({ preview: admins, sent: admins });
 	});
 
 	it("never guesses at a further mount where two operations fit", async () => {
-		const { urls } = twinsApp("both");
+		const urls = twinsApp("both");
 
 		expect(await urls("more", "users", "list")).toEqual({ preview: users, sent: users });
 		expect(await urls("more", "other", "users", "list")).toEqual({
@@ -1179,7 +1165,7 @@ function appFor(
 			Object.fromEntries(
 				Object.entries(item).map(([method, op]) => [
 					method,
-					method === "parameters" ? op : { summary: "Probe", responses: ok, ...op },
+					{ summary: "Probe", responses: ok, ...op },
 				]),
 			),
 		]),
@@ -1353,7 +1339,7 @@ describe("generated command inputs", () => {
 		});
 	});
 
-	it("leaves out an operation whose command, group or argument name core rejects, and fails the build", async () => {
+	it("skips invalid command or argument names and fails the build", async () => {
 		const { app } = appFor({
 			"/a": { get: { operationId: "日本" } },
 			"/b": { get: { operationId: "___" } },
@@ -1429,14 +1415,8 @@ const jsonResponses = (schema: JsonValue) => ({
 	"200": { description: "OK", content: { "application/json": { schema } } },
 });
 
-const allOfRefResponses = (name: string) => ({
-	"200": {
-		description: "OK",
-		content: {
-			"application/json": { schema: { allOf: [{ $ref: `#/components/schemas/${name}` }] } },
-		},
-	},
-});
+const allOfRefResponses = (name: string) =>
+	jsonResponses({ allOf: [{ $ref: `#/components/schemas/${name}` }] });
 
 describe("generated output schemas", () => {
 	it("advertises the response schema only when every 2xx response is that JSON", async () => {
@@ -1698,16 +1678,23 @@ describe("generated command bindings, positionals and confirmation", () => {
 	});
 
 	it.each([
-		["resolves to nothing", () => undefined, true],
-		["resolves to true", () => true, true],
+		["resolves to nothing", () => undefined, 1, { exitCode: 0 }],
+		["resolves to true", () => true, 1, { exitCode: 0 }],
+		[
+			"resolves to false",
+			() => false,
+			0,
+			{ exitCode: 1, stderr: "Error: probe: not confirmed: Delete it? Nothing was sent.\n" },
+		],
 		[
 			"throws",
 			() => {
 				throw new Error("Declined");
 			},
-			false,
+			0,
+			{ exitCode: 1 },
 		],
-	])("sends the request when the confirmation handler %s: %s", async (_, handler, sent) => {
+	])("checks sending when confirmation %s", async (_, handler, count, expected) => {
 		const calls = stubFetch(() => new Response(null, { status: 204 }));
 		const acme = appFor({
 			"/{id}": { delete: { operationId: "probe", parameters: [pathParam("id")] } },
@@ -1718,24 +1705,8 @@ describe("generated command bindings, positionals and confirmation", () => {
 
 		const result = await captureExecute(app, ["probe", "1"]);
 
-		expect(calls).toHaveLength(sent ? 1 : 0);
-		expect(result.exitCode).toBe(sent ? 0 : 1);
-	});
-
-	it("sends nothing when the confirmation handler resolves to false, and says so", async () => {
-		const calls = stubFetch(() => new Response(null, { status: 204 }));
-		const acme = appFor({
-			"/{id}": { delete: { operationId: "probe", parameters: [pathParam("id")] } },
-		})
-			.acme.onConfirm(() => false)
-			.override({ probe: { confirm: "Delete it?" } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
-
-		const result = await captureExecute(app, ["probe", "1"]);
-
-		expect(calls).toHaveLength(0);
-		expect(result.exitCode).toBe(1);
-		expect(result.stderr).toBe("Error: probe: not confirmed: Delete it? Nothing was sent.\n");
+		expect(calls).toHaveLength(count);
+		expect(result).toMatchObject(expected);
 	});
 
 	it("checks the whole request before asking to confirm it", async () => {

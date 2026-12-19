@@ -2,7 +2,8 @@ import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined, jsonObject } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
+import { jsonObject } from "../../tests/openapi/helpers.ts";
 import { operations } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 

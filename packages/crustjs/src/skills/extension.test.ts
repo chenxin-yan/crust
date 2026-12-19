@@ -14,15 +14,14 @@ import { dirname, join, resolve } from "node:path";
 
 import { withTerminalIO } from "@crustjs/prompts";
 import { createPromptIO } from "@crustjs/prompts/testing";
-import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
+import { isStringArray } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bounded-process.ts";
-import { runBuildHooks } from "../../tests/build-hooks.ts";
-import { defined, stubAgentOverridesUnset, withCwd } from "../../tests/skills/fixtures.ts";
+import { defined, parseJsonObject } from "../../tests/helpers.ts";
+import { buildArtifacts, stubAgentOverridesUnset, withCwd } from "../../tests/skills/fixtures.ts";
 import { help, json, renderHelp } from "../extensions/index.ts";
 import { execute, snapshot as snapshotApp, Crust, defineExtension } from "../index.ts";
-import type { AnyCrust } from "../index.ts";
 import { man } from "../man/index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { skills } from "./extension.ts";
@@ -158,15 +157,6 @@ function executeWithPrompts(argv: Array<string>) {
 	return { harness, run };
 }
 
-/** Build hook output, keyed by artifact path with text content. */
-async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
-	const { files, error } = await runBuildHooks(app);
-	if (error !== undefined) {
-		throw new Error(error);
-	}
-	return files;
-}
-
 /** Blocks until the named prompt is on screen; earlier prompts drain buffered keys. */
 async function waitForPrompt(harness: ReturnType<typeof createPromptIO>, message: string) {
 	while (!harness.screen().replaceAll("\n", "").includes(message)) {
@@ -237,7 +227,7 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("generates command and authored skills together when extras are configured", async () => {
-		await writeSource("stale", "stale");
+		await writeSource("stale");
 		const authored = join(tempRoot, "authored", "guide");
 		await mkdir(authored, { recursive: true });
 		await writeFile(
@@ -266,7 +256,6 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("forwards generated skill overrides to the build", async () => {
-		await writeSource("stale", "stale");
 		const authored = join(tempRoot, "authored", "gyst");
 		await mkdir(authored, { recursive: true });
 		await writeFile(
@@ -347,7 +336,9 @@ describe("skills extension packaged directory", () => {
 
 			// The build hook still refuses the link with its own error.
 			await expect(buildArtifacts(app)).rejects.toThrow("path traversal rejected");
-			expect(body).not.toContain("stolen");
+			expect(body).toBe(
+				"Packaged skills could not be read. Run `demo skills install` for details.",
+			);
 		},
 	);
 
@@ -487,10 +478,7 @@ describe("skills extension packaged directory", () => {
 		await writeSource("guide");
 		await withCwd(tempRoot, () => execute(createApp(), { argv: ["skills", "install", "--all"] }));
 
-		const harness = createPromptIO();
-		const run = withCwd(tempRoot, () =>
-			withTerminalIO(harness.io, () => captureExecute(createApp(), ["skills", "uninstall"])),
-		);
+		const { harness, run } = executeWithPrompts(["skills", "uninstall"]);
 		await waitForPrompt(harness, "Select skills to uninstall");
 		// Nothing is preselected; pick "demo" (first choice) so only it is removed.
 		harness.keys("space", "enter");
@@ -498,14 +486,9 @@ describe("skills extension packaged directory", () => {
 
 		expect(captured.stdout).toContain('Removed "demo"');
 		// Every agent reading `.agents/skills` at project scope reports as the one shared line.
-		const sharedLine = captured.stdout
-			.split("\n")
-			.find((line) => line.endsWith(` → ${target("demo")}`));
-		expect(sharedLine).toBe(`  Shared → ${target("demo")}`);
-		const reportedDirs = captured.stdout
-			.split("\n")
-			.flatMap((line) => (line.includes(" → ") ? [line.split(" → ")[1]] : []));
-		expect(new Set(reportedDirs).size).toBe(reportedDirs.length);
+		expect(captured.stdout.split("\n").filter((line) => line.includes(" → "))).toEqual([
+			`  Shared → ${target("demo")}`,
+		]);
 		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 		expect(await linkTarget(target("guide"))).toBe(join(source, "guide"));
 	});
@@ -520,7 +503,7 @@ describe("skills extension packaged directory", () => {
 
 	it("normalizes home-directory scopes before repair and install grouping", async () => {
 		const source = await writeSource("demo");
-		const shared = join(tempRoot, ".agents", "skills", "demo");
+		const shared = target();
 		await mkdir(dirname(shared), { recursive: true });
 		await symlink(join(tempRoot, "missing", "skills", "demo"), shared);
 		const traeConflict = join(tempRoot, ".trae", "skills", "demo");
@@ -578,11 +561,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		});
 		expect(exitCode, stderr).toBe(0);
 		const resultLine = stdout.match(/^RESULT (.+)$/m)?.[1];
-		expect(resultLine, stdout).toBeDefined();
-		const result = parseJsonText(defined(resultLine, "a RESULT line in the output"));
-		if (!isJsonObject(result)) {
-			throw new Error(`Expected the RESULT line to hold a JSON object, got ${resultLine}`);
-		}
+		const result = parseJsonObject(defined(resultLine, `a RESULT line in ${stdout}`));
 		const { installErrors } = result;
 		if (!isStringArray(installErrors)) {
 			throw new Error(`Expected installErrors to be an array of strings in ${resultLine}`);
@@ -641,7 +620,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 	// The layout `npx skills` writes: the agent's link reaches this copy through `.agents/skills`.
 	it("treats a link that reaches this copy through another link as linked", async () => {
 		const source = await writeSource("demo", "current");
-		const shared = join(tempRoot, ".agents", "skills", "demo");
+		const shared = target();
 		await mkdir(dirname(shared), { recursive: true });
 		await symlink(join(source, "demo"), shared);
 		const installed = join(tempRoot, ".claude", "skills", "demo");
@@ -732,6 +711,10 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		await withCwd(tempRoot, () => execute(createApp(), { argv: [] }));
 		expect(await readlink(installed)).toBe(release);
+
+		await rm(release, { recursive: true });
+		await withCwd(tempRoot, () => execute(createApp(), { argv: [] }));
+		expect(await readlink(installed)).toBe(release);
 	});
 
 	it("skips repair when autoUpdate is false", async () => {
@@ -771,7 +754,6 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await writeSource("demo");
 		const installed = target();
 		await mkdir(installed, { recursive: true });
-		await writeFile(join(installed, "manual.md"), "keep\n");
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("TERM", "xterm");
@@ -998,7 +980,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		const captured = await executeWithoutPrompts(argv);
 
-		expect(captured.exitCode).not.toBe(0);
+		expect(captured.exitCode).toBe(2);
 		expect(captured.stderr).toContain(message);
 		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 	});

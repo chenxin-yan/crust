@@ -72,11 +72,7 @@ export function pointerKeys(ref: string): Array<string> | undefined {
 function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	let current = item;
 	const seen = new Set<string>();
-	for (
-		let ref = current.$ref;
-		typeof ref === "string" && ref.startsWith("#") && !seen.has(ref);
-		ref = current.$ref
-	) {
+	for (let ref = current.$ref; isLocalRef(ref) && !seen.has(ref); ref = current.$ref) {
 		seen.add(ref);
 		const target = refTarget(spec, ref);
 		if (!isJsonObject(target)) {
@@ -88,7 +84,7 @@ function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	return current;
 }
 
-export interface RawOperation {
+interface RawOperation {
 	readonly method: (typeof METHODS)[number];
 	readonly path: string;
 	readonly operation: JsonObject;

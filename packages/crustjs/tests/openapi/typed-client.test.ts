@@ -65,8 +65,9 @@ describe("call() typed by the inspex content mapper", () => {
 			line.includes("// error:") ? [`src/errors.ts(${index + 1})`] : [],
 		);
 
-		expect(errors(result.stdout).map((error) => error.replace(/: TS\d+$/, ""))).toEqual(marked);
-		expect(errors(result.stdout).map((error) => error.split(": ")[1])).toEqual([
+		const diagnostics = errors(result.stdout);
+		expect(diagnostics.map((error) => error.replace(/: TS\d+$/, ""))).toEqual(marked);
+		expect(diagnostics.map((error) => error.split(": ")[1])).toEqual([
 			// An unknown id is a readable argument error, not TS2589 (excessively deep).
 			"TS2345",
 			// "Did you mean 'expand'?"

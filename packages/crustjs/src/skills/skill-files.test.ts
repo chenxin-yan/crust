@@ -4,10 +4,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { runBuildHooks } from "../../tests/build-hooks.ts";
+import { buildArtifacts } from "../../tests/skills/fixtures.ts";
 import { renderHelp } from "../extensions/index.ts";
 import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
-import type { AnyCrust } from "../index.ts";
 import { skills } from "./extension.ts";
 import { skillFiles } from "./skill-files.ts";
 import type { SkillFilesOptions } from "./types.ts";
@@ -38,23 +37,15 @@ function host() {
 	);
 }
 
-/** Build hook output, keyed by artifact path with text content. */
-async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
-	const { files, error } = await runBuildHooks(app);
-	if (error !== undefined) {
-		throw new Error(error);
-	}
-	return files;
-}
-
-it.each<[string, () => SkillFilesOptions]>([
-	["the generated skill", () => ({})],
-	["authored skills alone", () => ({ generated: false, extras: [authored] })],
+it.each<[string, () => SkillFilesOptions, number]>([
+	["the generated skill", () => ({}), 3],
+	["authored skills alone", () => ({ generated: false, extras: [authored] }), 2],
 	[
 		"a renamed generated skill beside an authored one",
 		() => ({ name: "demo-reference", description: "Command reference", extras: [authored] }),
+		5,
 	],
-])("writes the files skills() writes for %s", async (_, options) => {
+])("writes the files skills() writes for %s", async (_, options, expectedCount) => {
 	const files = await buildArtifacts(host().extend(skillFiles(options())));
 	const fromSkills = await buildArtifacts(host().extend(skills(options())));
 
@@ -73,7 +64,7 @@ it.each<[string, () => SkillFilesOptions]>([
 				],
 	);
 	expect([...files]).toEqual(withoutSkillsCommand);
-	expect(files.size).toBeGreaterThan(0);
+	expect(files.size).toBe(expectedCount);
 });
 
 it.each([

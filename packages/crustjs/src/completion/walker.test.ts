@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../../tests/completion/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { snapshot, Crust, defineCommand } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { completion } from "./index.ts";
@@ -101,15 +101,11 @@ describe("walkCommand", () => {
 			.flags({ target: { type: "string", choices: ["browser", "bun", "node"] } })
 			.args({ name: "shell", type: "string", required: true, choices: ["bash", "zsh", "fish"] });
 		const spec = await walk(app);
-		expect(spec.flags.find((f) => f.name === "target")?.choices).toEqual([
-			"browser",
-			"bun",
-			"node",
-		]);
+		expect(spec.flags[0]).toMatchObject({ name: "target", choices: ["browser", "bun", "node"] });
 		expect(spec.args[0]?.choices).toEqual(["bash", "zsh", "fish"]);
 	});
 
-	it("filters hidden subcommands recursively and preserves aliases", async () => {
+	it("filters hidden subcommands and preserves visible aliases", async () => {
 		const app = new Crust("mycli").add(
 			defineCommand("secret", { hidden: true }, (command) => command),
 			defineCommand(
@@ -137,6 +133,7 @@ describe("walkCommand", () => {
 		const spec = await walk(app);
 		expect(spec.description).toBe("colored desc");
 		expect(spec.flags[0]?.description).toBe("verbose");
+		expect(spec.flags[1]?.name).toBe("empty");
 		expect(spec.flags[1]?.description).toBeUndefined();
 		expect(spec.args[0]?.description).toBe("input desc");
 		expect(spec.subCommands[0]?.description).toBe("red kid");
@@ -157,7 +154,6 @@ describe("walkCommand — url/path/json valueCompletion", () => {
 	});
 });
 
-/** A complete function that offers nothing. */
 const complete = () => [];
 
 describe("walkCommand — complete and punctuation shorts", () => {
@@ -168,9 +164,9 @@ describe("walkCommand — complete and punctuation shorts", () => {
 			.add(
 				defineCommand("deploy", (command) =>
 					command
-						.args({ name: "service", type: "string", choices: ["api server"], complete })
+						.args({ name: "service", type: "string", choices: ["api"], complete })
 						.flags({
-							region: { type: "string", choices: ["us east"], complete },
+							region: { type: "string", choices: ["us-east"], complete },
 							scope: { type: "exclusive", flags: { team: { type: "string", complete } } },
 							plain: { type: "string" },
 						})
@@ -183,7 +179,6 @@ describe("walkCommand — complete and punctuation shorts", () => {
 			"the deploy command",
 		);
 		expect(deploy.args[0]?.complete).toBe("mycli deploy service");
-		// The complete function replaces the choices, so a space in them does not stop the walk.
 		expect(deploy.args[0]?.choices).toBeUndefined();
 		expect(deploy.flags[0]?.choices).toBeUndefined();
 		expect(deploy.flags.map((flag) => [flag.name, flag.complete])).toEqual([
@@ -191,7 +186,11 @@ describe("walkCommand — complete and punctuation shorts", () => {
 			["team", "mycli deploy --team"],
 			["plain", undefined],
 		]);
-		expect(spec.flags.find((flag) => flag.name === "quiet")?.complete).toBeUndefined();
+		const quiet = defined(
+			spec.flags.find((flag) => flag.name === "quiet"),
+			"the quiet flag",
+		);
+		expect(quiet.complete).toBeUndefined();
 	});
 
 	it("accepts any short Core accepts, such as ripgrep's -.", async () => {

@@ -290,7 +290,6 @@ function emitRules(
 		}
 	});
 
-	// Recurse.
 	for (const sub of current.subCommands) {
 		emitRules(binName, ident, [...path, sub], sub, out);
 	}

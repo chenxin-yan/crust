@@ -1,3 +1,4 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { run, Crust, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { skills } from "./extension.ts";
@@ -9,12 +10,6 @@ function host() {
 	return new Crust("cli").add(deploy);
 }
 
-type Expect<T extends true> = T;
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
-// Compile-time regression checks; intentionally never invoked.
-// the default `skills` command keeps the host's command tree closed
 function _typecheckDefaultNameKeepsHostTreeClosed() {
 	const app = host().extend(skills());
 

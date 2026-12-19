@@ -1,13 +1,10 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
 import { run, Crust, defineCommand, defineContext } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
 import { bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
-
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-type Expect<T extends true> = T;
 
 interface User {
 	id: string;
@@ -178,7 +175,7 @@ function _typecheckRegisteredSpecById() {
 				const pong = await api.call("ping");
 				type _Pong = Expect<Equal<typeof pong, unknown>>;
 				await api.call("ping", {});
-				// @ts-expect-error -- no input for an operation that takes none
+				// @ts-expect-error -- ping declares no request body
 				await api.call("ping", { body: { unexpected: true } });
 				// @ts-expect-error -- not an input object
 				await api.call("ping", 1);
@@ -277,33 +274,12 @@ function _typecheckAddTakesWholeDefinitions() {
 }
 
 function _typecheckSpecShapes() {
-	defineApi({ spec: new URL("./acme.openapi.jsonc", import.meta.url), baseUrl });
 	defineApi({
 		spec: { openapi: "3.1.0", paths: { "/users": { get: { operationId: "listUsers" } } } },
 		baseUrl,
 	});
 	// What TypeScript infers for `import spec from "./acme.openapi.json"`: literal properties, no index signature.
-	const imported: {
-		openapi: string;
-		info: { title: string; version: string };
-		paths: {
-			"/users/{id}": {
-				get: {
-					operationId: string;
-					parameters: Array<{
-						name: string;
-						in: string;
-						required: boolean;
-						schema: { type: string };
-					}>;
-					responses: { "200": { description: string } };
-				};
-			};
-		};
-		tags: Array<{ name: string; description: string }>;
-		"x-count": number;
-		"x-none": null;
-	} = {
+	const imported = {
 		openapi: "3.1.0",
 		info: { title: "Acme", version: "1" },
 		paths: {
