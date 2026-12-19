@@ -3,13 +3,15 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { expect, it } from "vite-plus/test";
 
+import { build } from "../src/index.ts";
 import { BUN_TARGETS } from "../src/targets.ts";
-import { floorRuntime, miseRuntime, requireHostTarget } from "./helpers.ts";
+import { floorRuntime, miseRuntime, requireHostTarget, withPathPrefix } from "./helpers.ts";
 
-it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading", () => {
+it("selects Bun by PATH, compiles both ways and preserves runtime dotenv loading", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "crust-compiler-"));
 	const target = requireHostTarget();
 	const cli = join(import.meta.dirname, "../.crust/root/bin/crust.js");
@@ -41,6 +43,22 @@ console.log(process.env.CRUST_TEST_DOTENV);`,
 				},
 			}),
 		);
+		const warnings: Array<string> = [];
+		await withPathPrefix(dirname(miseBun), () =>
+			build({
+				cwd,
+				typecheck: false,
+				validate: false,
+				trim: false,
+				onLog(line, stream) {
+					if (stream === "stderr") {
+						warnings.push(stripVTControlCharacters(line));
+					}
+				},
+			}),
+		);
+		expect(warnings).toContainEqual(expect.stringMatching(/^warn: TS100064/));
+		expect(warnings).not.toContainEqual(expect.stringContaining("\n"));
 		const old = floorRuntime("bun");
 		expect(compile(old).stderr).toContain("require Bun >=1.5.0");
 		const exe = join(
@@ -58,7 +76,7 @@ console.log(process.env.CRUST_TEST_DOTENV);`,
 		] as const) {
 			const result = compile(miseBun, ...flags);
 			expect(result.status, result.stderr).toBe(0);
-			expect(result.stdout).toContain(mode);
+			expect(stripVTControlCharacters(result.stdout)).toContain(mode);
 			expect(result.stdout.includes("tools only")).toBe(mode === "trim (tools only)");
 			expect(result.stderr.includes("TS100064")).toBe(mode === "AOT");
 			expect(result.stderr).not.toContain("compile.trim:");
