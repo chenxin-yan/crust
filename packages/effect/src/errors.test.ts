@@ -117,19 +117,14 @@ describe("tagged errors", () => {
 	it("lets a CrustError of a code with no tagged class through unchanged", async () => {
 		const custom = new CrustError("TEST_AUGMENTED", "augmented");
 		expect(() => fromCrustError(custom)).toThrow(custom);
-		const exit = await Effect.runPromiseExit(
+		const exit = Effect.runPromiseExit(
 			tryCrust(() => {
 				throw custom;
 			}),
 		);
-		expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-		await expect(
-			runAndUnwrap(
-				tryCrust(() => {
-					throw custom;
-				}),
-			),
-		).rejects.toBe(custom);
+		const result = await exit;
+		expect(Exit.isFailure(result) && Cause.hasDies(result.cause)).toBe(true);
+		await expect(exit.then(unwrapExit)).rejects.toBe(custom);
 	});
 
 	it("treats a non-Crust throw as a defect", async () => {

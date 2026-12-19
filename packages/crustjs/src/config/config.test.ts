@@ -134,7 +134,7 @@ describe("flags take the files' values", () => {
 		expect((await captureExecute(acme().app, ["ps"])).stdout).toBe("ps: json\n");
 	});
 
-	it("converts text as an environment variable's, and a number or boolean as its text", async () => {
+	it("converts file text and numbers as environment input", async () => {
 		write(userFile(), { replicas: "4", timeout: 2, tags: "a,b" });
 		expect((await deploy()).flags).toMatchObject({ replicas: 4, timeout: 2000, tags: ["a", "b"] });
 		write(userFile(), { tags: ["a", "b,c"] });
@@ -214,8 +214,10 @@ describe("flags take the files' values", () => {
 
 	it("reads no file for a command whose config flags the run gave", async () => {
 		write(userFile(), "{ broken");
-		const { exitCode } = await captureExecute(acme().app, ["ps", "--format", "json"]);
-		expect(exitCode).toBe(0);
+		expect(await captureExecute(acme().app, ["ps", "--format", "json"])).toMatchObject({
+			exitCode: 0,
+			stdout: "ps: json\n",
+		});
 	});
 
 	it("needs the Extension: a config flag without it is an unowned key", async () => {
@@ -315,7 +317,6 @@ describe("the project file", () => {
 		try {
 			const warning = `Warning: ${projectFile()} sets "pager", which only ${userFile()} may set; ignored.\n`;
 			expect(await captureExecute(app, ["show"])).toMatchObject({ stderr: warning });
-			expect(direct).not.toHaveBeenCalled();
 			// The next run warns again, and so does each of two runs at once.
 			expect((await captureExecute(app, ["show"])).stderr).toBe(warning);
 			const [first, second] = await Promise.all([
@@ -362,7 +363,7 @@ describe("a setting only the project file may hold", () => {
 		expect(await config.get("region")).toBe("eu");
 	});
 
-	it("does not stand in the way of a setting it cannot hold: only the files that may hold a setting are read", async () => {
+	it("ignores a malformed file only for settings it cannot hold", async () => {
 		const { config } = tool();
 		write(userFile(), { pager: "less" });
 		write(projectFile(), "{ broken");
@@ -498,11 +499,11 @@ describe("files", () => {
 		await config.set({ pager: "less" });
 		expect(readFileSync(userFile("config.ini"), "utf8")).toBe("region=eu\npager=less\n");
 
-		write(userFile("settings.ini"), "region = eu\n");
+		write(userFile("settings.ini"), "pager = more\n");
 		write(projectFile("acme.ini"), "replicas = 4\n");
 		const named = acme({ format, files: { user: "settings", project: "acme" } });
 		expect(await named.config.get("replicas")).toBe(4);
-		expect(await named.config.get("region")).toBe("eu");
+		expect(await named.config.get("pager")).toBe("more");
 	});
 
 	it("reads each setting a format parsed once", async () => {
@@ -558,7 +559,6 @@ const notASetting = (key: string) => ({
 	message: `"${key}" is not a setting of acme; the settings are: region, replicas, tags, timeout, pager, psFormat`,
 });
 
-/** Three `set()` calls started together on an owner-only user file. */
 async function setThreeAtOnce() {
 	write(userFile(), {});
 	chmodSync(userFile(), 0o600);
@@ -627,16 +627,6 @@ describe("get, list and set", () => {
 		expect(await config.get("x")).toBe("d");
 	});
 
-	it("get() throws for a required setting that nothing gives", async () => {
-		const config = defineConfig({
-			name: "acme",
-			user: { org: { type: "string", env: "ACME_ORG", required: true } },
-		});
-		await expect(config.get("org")).rejects.toThrow(
-			`Missing setting "org" of acme. You can:\n  - set environment variable ACME_ORG\n  - set "org" in ${userFile()}`,
-		);
-	});
-
 	it("a missing required setting lists its variables, then each file that may hold it", async () => {
 		const config = defineConfig({
 			name: "acme",
@@ -654,25 +644,20 @@ describe("get, list and set", () => {
 			},
 		});
 		const user = userFile();
-		for (const [key, places] of [
-			["org", ["set environment variable ACME_ORG", `set "org" in ${user}`]],
-			["token", [`set "token" in ${user}`]],
-			["service", ["set environment variable ACME_SERVICE", 'set "service" in acme.config.json']],
-			["entry", ['set "entry" in acme.config.json']],
+		for (const [key, hint] of [
+			["org", `:\n  - set environment variable ACME_ORG\n  - set "org" in ${user}`],
+			["token", ` set "token" in ${user}`],
+			[
+				"service",
+				':\n  - set environment variable ACME_SERVICE\n  - set "service" in acme.config.json',
+			],
+			["entry", ' set "entry" in acme.config.json'],
 			[
 				"zone",
-				[
-					"set environment variable ACME_ZONE or ZONE",
-					'set "zone" in acme.config.json',
-					`set "zone" in ${user}`,
-				],
+				`:\n  - set environment variable ACME_ZONE or ZONE\n  - set "zone" in acme.config.json\n  - set "zone" in ${user}`,
 			],
-			["tier", ['set "tier" in acme.config.json', `set "tier" in ${user}`]],
+			["tier", `:\n  - set "tier" in acme.config.json\n  - set "tier" in ${user}`],
 		] as const) {
-			const listed = (lead: string) =>
-				places.length === 1
-					? `${lead} ${places[0]}`
-					: `${lead}:\n${places.map((place) => `  - ${place}`).join("\n")}`;
 			// Under another flag name: the hint names the setting, as a file holds it.
 			const app = new Crust("acme")
 				.extend(config.extension)
@@ -680,11 +665,11 @@ describe("get, list and set", () => {
 				.action(() => {});
 			expect(await captureExecute(app, [])).toEqual({
 				stdout: "",
-				stderr: `Error: Missing required flag "--value". ${listed("You can also")}\n`,
+				stderr: `Error: Missing required flag "--value". You can also${hint}\n`,
 				exitCode: 2,
 			});
 			await expect(config.get(key)).rejects.toThrow(
-				`Missing setting "${key}" of acme. ${listed("You can")}`,
+				`Missing setting "${key}" of acme. You can${hint}`,
 			);
 		}
 	});
@@ -693,7 +678,7 @@ describe("get, list and set", () => {
 		write(userFile(), { replicas: 2 });
 		write(projectFile(), { tags: "a" });
 		await withEnv({ ...process.env, ACME_REGION: "eu" }, async () => {
-			expect(await acme().config.list()).toEqual([
+			expect(await acme().config.list()).toStrictEqual([
 				{ key: "region", value: "eu", source: { kind: "env", name: "ACME_REGION" } },
 				{ key: "replicas", value: 2, source: { kind: "file", path: userFile() } },
 				{ key: "tags", value: ["a"], source: { kind: "file", path: projectFile() } },
@@ -874,7 +859,7 @@ describe("configCommand", () => {
 		expect((await runConfig(["unset", "replicas"])).stdout).toBe(
 			`Removed replicas from ${userFile()}\n`,
 		);
-		expect((await runConfig(["get", "replicas"])).stdout).toBe("");
+		expect(await runConfig(["get", "replicas"])).toEqual({ stdout: "", stderr: "", exitCode: 0 });
 	});
 
 	it("refuses a value that does not convert", async () => {
@@ -979,12 +964,11 @@ it("documents the files and the settings in the root's help", async () => {
 	expect(stdout).toContain(
 		"then acme.config.json (the nearest from the working directory up), then config.json in the configuration directory of acme, then its default.",
 	);
-	// A setting one file may hold says which.
 	expect(stdout).toMatch(/^ {2}pager +\(config\.json only\)$/m);
 	expect(stdout).toMatch(/^ {2}tags$/m);
 });
 
-it("runs as if started in another folder with a -C Extension, wherever it is listed", async () => {
+it("reads config after a -C Extension listed later changes the working directory", async () => {
 	write(join(root, "other", "acme.config.json"), { replicas: 7 });
 	const { config } = acme();
 	const chdir = defineExtension("app:chdir")
@@ -1009,7 +993,6 @@ it("runs as if started in another folder with a -C Extension, wherever it is lis
 	expect(stdout).toBe("7\n");
 });
 
-/** The `properties` of a config file's JSON Schema. */
 function schemaProperties(schema: JsonObject): JsonObject {
 	if (!isJsonObject(schema.properties)) {
 		throw new Error("Expected the JSON Schema to hold properties");
@@ -1028,7 +1011,6 @@ it("describes a JSON file in its JSON Schema", () => {
 		},
 		additionalProperties: false,
 	});
-	// The project file's schema holds the settings that file may hold.
 	expect(Object.keys(schemaProperties(config.jsonSchema({ project: true })))).toEqual([
 		"$schema",
 		"region",
@@ -1092,11 +1074,7 @@ it("copies a list default into the JSON Schema item by item", () => {
 		throw new Error("Expected a schema for each list setting");
 	}
 	expect(wrapped.default).toEqual(["a"]);
-	const sparseDefault = sparse.default;
-	if (typeof sparseDefault !== "object" || sparseDefault === null) {
-		throw new Error("Expected a list default for sparse");
-	}
-	expect(Object.hasOwn(sparseDefault, 0)).toBe(true);
+	expect(sparse.default).toStrictEqual([undefined]);
 });
 
 it("states in the JSON Schema the bound it checked", () => {

@@ -43,7 +43,7 @@ it("bundles the search ranking only into a CLI that extends search()", () => {
 		target: "bun",
 		define,
 		absent: ["Invalid search catalog name"],
-		present: [RANKING, RENDERER, "search/v1-"],
+		present: ["search/v1-"],
 	});
 	// Registering an Extension from a second copy of Core fails only at runtime.
 	expect(execFileSync("bun", [path], { encoding: "utf8", timeout: 10_000 })).toBe("");

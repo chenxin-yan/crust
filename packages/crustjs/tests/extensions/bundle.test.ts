@@ -37,6 +37,7 @@ await execute(new Crust("acme")
 `,
 		target: "node",
 		define: { __CRUST_BUILT__: "true" },
+		present: ["crust:prompts"],
 		absent: ["VISUAL"],
 	});
 });

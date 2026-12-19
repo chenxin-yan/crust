@@ -141,7 +141,12 @@ describe("search", () => {
 			/search.*crust build/i,
 		);
 		await writeFile(file, catalog);
-		expect(tasks.map((task) => searchCommands({ rootCommand: root }, task, "acme"))).toEqual(live);
+		const staged = {
+			get rootCommand(): never {
+				throw new Error("Staged search must not load the command tree");
+			},
+		};
+		expect(tasks.map((task) => searchCommands(staged, task, "acme"))).toEqual(live);
 	});
 
 	it("rejects a root that cannot safely name a catalog", async ({ onTestFinished }) => {

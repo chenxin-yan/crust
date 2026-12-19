@@ -22,8 +22,8 @@ function _nextStepsTypesInputFromTheDefinition() {
 			// @ts-expect-error `status` has no `--verbose` flag.
 			next.add(status, { args: { env: "prod" }, flags: { verbose: true } });
 
-			// @ts-expect-error `status` has no `--bogus` flag.
-			next.add(status, { flags: { bogus: true } });
+			// @ts-expect-error Supplying input requires args.env, even with a valid flag.
+			next.add(status, { flags: { watch: true } });
 
 			// An erased definition has no shape to check input against, so it takes none.
 			const erased: AnyCommandDefinition = status;

@@ -13,7 +13,7 @@ import { bindDefaults } from "../command/input-binding.ts";
 import { CrustError } from "../errors.ts";
 import { parseValue } from "../parsing/parser.ts";
 import type { FlagDef, FlagsDef, NoKeys, ValidatedInput } from "../types.ts";
-import type { LocalValueBrand } from "../validation/shared.ts";
+import type { KeysOfAnyBranch, LocalValueBrand } from "../validation/shared.ts";
 
 declare const settingKey: unique symbol;
 
@@ -47,13 +47,13 @@ export type ConfigSetting = Extract<
 /** Settings keyed by name: the key in the files and in `config.flag()`, `get()` and `set()`. */
 export type ConfigSettings = Record<string, ConfigSetting>;
 
-type AllKeys<T> = T extends unknown ? keyof T : never;
+type UnknownSettingKeys<D> = Exclude<keyof D, KeysOfAnyBranch<ConfigSetting>>;
 
 /** A property no setting has, which a generic record of settings would otherwise admit. */
-type KnownPropertiesBrand<D> = [Exclude<keyof D, AllKeys<ConfigSetting>>] extends [never]
+type KnownPropertiesBrand<D> = [UnknownSettingKeys<D>] extends [never]
 	? unknown
 	: {
-			readonly FIX_UNKNOWN_PROPERTY: `a setting has no property "${Exclude<keyof D, AllKeys<ConfigSetting>> & string}"`;
+			readonly FIX_UNKNOWN_PROPERTY: `a setting has no property "${UnknownSettingKeys<D> & string}"`;
 		};
 
 /** `$schema` is a file's pointer to its JSON Schema. */
@@ -563,8 +563,8 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 					const line = `Warning: ${path} sets "${key}", which only ${only} may set; ignored.`;
 					if (!warned.has(line)) {
 						warn(line);
+						warned.add(line);
 					}
-					warned.add(line);
 				}
 				read.push({ may, path, values });
 			} catch (error) {

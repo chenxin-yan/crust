@@ -22,16 +22,12 @@ export function resolveCommand(
 	let command = root;
 	const canonical: Array<string> = [];
 	for (const segment of path) {
-		const named = Object.hasOwn(command.subCommands, segment)
-			? command.subCommands[segment]
-			: undefined;
+		const { subCommands } = command;
+		const named = Object.hasOwn(subCommands, segment) ? subCommands[segment] : undefined;
 		const match = named
 			? ([segment, named] as const)
-			: Object.entries(command.subCommands).find(([, child]) =>
-					child.meta.aliases?.includes(segment),
-				);
+			: Object.entries(subCommands).find(([, child]) => child.meta.aliases?.includes(segment));
 		if (!match) {
-			const subCommands = command.subCommands;
 			throw new CrustError(
 				"COMMAND_NOT_FOUND",
 				`Unknown command "${[...canonical, segment].join(" ")}".`,

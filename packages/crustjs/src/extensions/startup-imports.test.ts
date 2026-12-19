@@ -32,13 +32,11 @@ describe("startup import graph", () => {
 	const root = graph.reach(entry, "startup");
 	const coreEntry = join(srcDir, "../index.ts");
 	const core = importGraph(coreEntry).reach(coreEntry, "startup");
-	/** The import() targets of the modules `root` loads. */
-	const dynamicImports = () =>
-		[...root].flatMap((file) =>
-			(graph.modules.get(file) ?? [])
-				.filter((edge) => edge.kind === "dynamic-import")
-				.map((edge) => edge.path),
-		);
+	const dynamicImports = [...root].flatMap((file) =>
+		(graph.modules.get(file) ?? [])
+			.filter((edge) => edge.kind === "dynamic-import")
+			.map((edge) => edge.path),
+	);
 
 	it("loads only crustjs and modules it loads itself when the package is imported", () => {
 		expect(root).toContain(join(srcDir, "../api/extension.ts"));
@@ -50,11 +48,11 @@ describe("startup import graph", () => {
 	it("imports what crustjs loads statically, never through import()", () => {
 		// A split build (`crust.external`) makes every import() target its own chunk, so one
 		// that Core also loads splits Core's modules into chunks that every command then loads.
-		expect(dynamicImports().filter((specifier) => core.has(specifier))).toEqual([]);
+		expect(dynamicImports.filter((specifier) => core.has(specifier))).toEqual([]);
 	});
 
 	it("keeps lazy modules from importing startup modules outside Core", () => {
-		const lazyEntries = dynamicImports().filter((specifier) => isAbsolute(specifier));
+		const lazyEntries = dynamicImports.filter((specifier) => isAbsolute(specifier));
 		expect(lazyEntries.length).toBeGreaterThan(0);
 		for (const lazy of lazyEntries) {
 			const reached = [...graph.reach(lazy, "startup")];
@@ -96,7 +94,7 @@ describe("search() at startup", () => {
 });
 
 describe("telemetry() at startup", () => {
-	it("loads the store only when neither variable decides or `telemetry` runs", async () => {
+	it("defers loading the store until neither variable decides", async () => {
 		const configHome = mkdtempSync(join(tmpdir(), "crust-telemetry-startup-"));
 		vi.stubEnv("XDG_CONFIG_HOME", configHome);
 		vi.stubEnv("APPDATA", configHome);

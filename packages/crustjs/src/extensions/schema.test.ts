@@ -1,4 +1,4 @@
-import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -134,25 +134,16 @@ describe("schema", () => {
 	it("describes the root command without a path", async () => {
 		const { stdout } = await captureExecute(buildCli(), ["schema"]);
 
-		const described = parseJsonText(stdout);
-		if (
-			!isJsonObject(described) ||
-			!isJsonObject(described.input) ||
-			!isJsonObject(described.input.properties)
-		) {
-			throw new Error(`Expected an input schema with properties: ${stdout}`);
-		}
-		expect(Object.keys(described)).toEqual(["input"]);
 		// Extension flags such as --help and --llms are no command input.
-		expect(Object.keys(described.input.properties)).toEqual([]);
+		expect(parseJsonText(stdout)).toEqual({ input: { type: "object", properties: {} } });
 	});
 
 	it("returns the schema as the run() result", async () => {
 		const outcome = await run(buildCli(), ["schema"], { args: { path: ["remote", "add"] } });
 
-		expect(outcome.status).toBe("completed");
-		expect(outcome.status === "completed" && outcome.result).toMatchObject({
-			input: { required: ["url"] },
+		expect(outcome).toMatchObject({
+			status: "completed",
+			result: { input: { required: ["url"] } },
 		});
 	});
 
@@ -177,7 +168,8 @@ describe("schema", () => {
 	});
 
 	it("--llms prints a Markdown index of every visible command", async () => {
-		const { stdout, stderr, exitCode } = await captureExecute(buildCli(), ["--llms"]);
+		const app = buildCli();
+		const { stdout, stderr, exitCode } = await captureExecute(app, ["--llms"]);
 
 		expect({ stderr, exitCode }).toEqual({ stderr: "", exitCode: 0 });
 		expect(stdout).toBe(
@@ -235,6 +227,7 @@ describe("schema", () => {
 				"",
 			].join("\n"),
 		);
+		expect(`${await renderCommandIndex(await snapshot(app))}\n`).toBe(stdout);
 	});
 
 	it("--llms labels a count flag as given more than once, as a multiple one", async () => {
@@ -383,13 +376,6 @@ describe("schema", () => {
 		const { stdout } = await captureExecute(app, ["--llms"]);
 		expect(stdout).toContain("## `mono run <task> [-- <extra>...]`");
 		expect(stdout).toContain("- `[-- <extra>...]` (string)");
-	});
-
-	it("renderCommandIndex() renders what --llms prints without running the app", async () => {
-		const app = buildCli();
-		const { stdout } = await captureExecute(app, ["--llms"]);
-
-		expect(`${await renderCommandIndex(await snapshot(app))}\n`).toBe(stdout);
 	});
 
 	it("takes another command name, leaving the app's own schema command alone", async () => {

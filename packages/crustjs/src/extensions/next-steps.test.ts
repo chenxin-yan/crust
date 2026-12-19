@@ -163,8 +163,12 @@ describe("nextSteps", () => {
 		const { stderr, exitCode } = await captureExecute(app, ["deploy"]);
 
 		expect(exitCode).toBe(2);
-		expect(stderr).toMatch(/^Error: .*\nNext steps:\n {2}app deploy staging\n$/);
-		expect(seen).toHaveLength(1);
+		expect(stderr).toBe(
+			'Error: Missing required argument "<env>"\nNext steps:\n  app deploy staging\n',
+		);
+		expect(seen).toMatchObject([
+			{ code: "VALIDATION", message: 'Missing required argument "<env>"' },
+		]);
 	});
 
 	it("suggests steps after a Context setup failure", async () => {
@@ -508,8 +512,9 @@ describe("nextSteps", () => {
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
 		const all = stderr.split("\n").slice(0, -1);
-		expect(all.slice(0, 1)).toEqual([
+		expect(all.slice(0, 2)).toEqual([
 			'nextSteps(): skipped "app run": argument value "-x" starts with "-" before "--"',
+			"Next steps:",
 		]);
 		const lines = all.slice(2);
 		expect(lines).toEqual([

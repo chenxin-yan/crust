@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
-import { which } from "@crustjs/utils/process";
+import { shellQuote, which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "./helpers.ts";
@@ -43,22 +43,12 @@ function splitRuns(stream: string): Array<Run> {
 	return runs;
 }
 
-function distinct(runs: ReadonlyArray<Run>): Map<string, Array<string>> {
-	const outputs = new Map<string, Array<string>>();
-	for (const { order, output } of runs) {
-		const orders = outputs.get(output) ?? [];
-		orders.push(order);
-		outputs.set(output, orders);
-	}
-	return outputs;
-}
-
-/** Each distinct output with one example order and how many orders produced it. */
-function summarize(outputs: Map<string, Array<string>>) {
-	return [...outputs].map(([output, orders]) => ({
+function summarize(runs: ReadonlyArray<Run>) {
+	return [...Map.groupBy(runs, (run) => run.output)].map(([output, group]) => ({
 		output,
-		count: orders.length,
-		example: orders[0],
+		count: group.length,
+		orders: new Set(group.map((run) => run.order)).size,
+		example: group[0]?.order,
 	}));
 }
 
@@ -75,7 +65,7 @@ function runPiped(argv: ReadonlyArray<string>) {
 
 function runTty(argv: ReadonlyArray<string>) {
 	const command = [defined(bunPath, "bun on PATH"), fixture, JSON.stringify(argv)]
-		.map((part) => `'${part.replaceAll("'", String.raw`'\''`)}'`)
+		.map(shellQuote)
 		.join(" ");
 	const result = spawnSync(defined(script, "script on PATH"), ["-qec", command, "/dev/null"], {
 		encoding: "utf8",
@@ -88,11 +78,9 @@ function runTty(argv: ReadonlyArray<string>) {
 	return splitRuns(result.stdout).filter((_, index) => index % 2 === 1);
 }
 
-/** The fixture's order count: a rotation and its reverse per extension in a run's order. */
-const orderCount = (runs: ReadonlyArray<Run>) =>
-	2 * defined(runs[0], "a run").order.split(",").length;
-const oneOutput = (count: number) => [
-	{ output: expect.any(String), count, example: expect.any(String) },
+// Eight rotations and their reversals, not sixteen copies of the same order.
+const oneOutput = [
+	{ output: expect.any(String), count: 16, orders: 16, example: expect.any(String) },
 ];
 
 // `gate`: whether the preRun gate runs, which it must exactly when the Command Action runs.
@@ -120,8 +108,8 @@ describe("Extension lifecycle is independent of .extend() order", () => {
 		"piped $argv",
 		({ argv, gate }) => {
 			const [stdout, stderr] = runPiped(argv);
-			expect(summarize(distinct(stdout))).toEqual(oneOutput(orderCount(stdout)));
-			expect(summarize(distinct(stderr))).toEqual(oneOutput(orderCount(stderr)));
+			expect(summarize(stdout)).toEqual(oneOutput);
+			expect(summarize(stderr)).toEqual(oneOutput);
 			expect(defined(stderr[0], "a stderr run").output.includes("[gate] checked")).toBe(gate);
 		},
 		120_000,
@@ -130,8 +118,7 @@ describe("Extension lifecycle is independent of .extend() order", () => {
 	it.skipIf(!script).each(ttyCases.map((argv) => ({ argv })))(
 		"TTY $argv",
 		({ argv }) => {
-			const runs = runTty(argv);
-			expect(summarize(distinct(runs))).toEqual(oneOutput(orderCount(runs)));
+			expect(summarize(runTty(argv))).toEqual(oneOutput);
 		},
 		120_000,
 	);

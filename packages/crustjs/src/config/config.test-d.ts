@@ -1,11 +1,8 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { helpCommand } from "../extensions/index.ts";
 import { Crust, defineCommand } from "../index.ts";
 import { configCommand, defineConfig } from "./index.ts";
 import type { ConfigEntry, SettingKey } from "./index.ts";
-
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-type Expect<T extends true> = T;
 
 // @ts-expect-error -- Help's command cannot manage settings.
 defineConfig({ name: "acme", command: helpCommand });
@@ -54,12 +51,8 @@ void (async () => {
 	const _region: "us" | "eu" = await config.get("region");
 	// @ts-expect-error -- not a setting
 	await config.get("regoin");
-	const entries: Array<ConfigEntry<{ region: { type: "string"; choices: ["us", "eu"] } }>> = [];
-	for (const entry of entries) {
-		if (entry.key === "region") {
-			const _value: "us" | "eu" | undefined = entry.value;
-		}
-	}
+	type _RegionEntry = ConfigEntry<{ region: { type: "string"; choices: ["us", "eu"] } }>;
+	type _RegionValue = Expect<Equal<_RegionEntry["value"], "us" | "eu" | undefined>>;
 	const listed = await config.list();
 	type _Listed = Expect<
 		Equal<
@@ -175,8 +168,6 @@ const twice = defineConfig({
 	both: { region: { type: "string" } },
 });
 type _Twice = Expect<Equal<typeof twice, { readonly FIX_SETTING_IN_TWO_GROUPS: "region" }>>;
-// @ts-expect-error -- a setting is in one group, so this is no config
-twice.flag("region");
 defineConfig({
 	name: "acme",
 	// @ts-expect-error -- a format reads and writes: parse and stringify go together

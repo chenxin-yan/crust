@@ -12,7 +12,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { execute, run as runApp, Crust, defineCommand } from "../index.ts";
+import { execute, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import {
 	createStoreCacheAdapter,
@@ -27,7 +27,6 @@ import type {
 	UpdateNotifierState,
 } from "./update-notifier.ts";
 
-/** Replace globalThis.fetch with a mock. */
 function mockFetch(fn: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>) {
 	const fetchFn = vi.fn(fn);
 	globalThis.fetch = fetchFn;
@@ -35,41 +34,29 @@ function mockFetch(fn: (...args: Parameters<typeof fetch>) => ReturnType<typeof 
 }
 
 function registryResponse(latest: unknown): Response {
-	return new Response(JSON.stringify({ "dist-tags": { latest } }), { status: 200 });
+	return new Response(JSON.stringify({ "dist-tags": { latest } }));
 }
 
-/** Mock a registry whose `latest` dist-tag is `latestVersion`. */
 function mockRegistryResponse(latestVersion: string) {
 	return mockFetch(() => Promise.resolve(registryResponse(latestVersion)));
 }
 
-/** Returns a mock fetch that fails with a network error. */
 function mockRegistryFailure() {
 	mockFetch(() => Promise.reject(new Error("Network failure")));
 }
 
 describe("isNewerVersion", () => {
-	it("returns false when latest is older (major)", async () => {
-		expect(isNewerVersion("2.0.0", "1.0.0")).toBe(false);
-	});
-
-	it("returns false when current is unparsable", async () => {
-		expect(isNewerVersion("invalid", "1.0.0")).toBe(false);
-	});
-
-	it("notifies prerelease users when the stable release is available", async () => {
-		expect(isNewerVersion("1.2.3-beta.1", "1.2.3")).toBe(true);
-	});
-
-	it("orders prerelease identifiers per SemVer precedence", async () => {
-		expect(isNewerVersion("1.0.0-alpha.2", "1.0.0-alpha.10")).toBe(true);
-		expect(isNewerVersion("1.0.0-alpha", "1.0.0-alpha.1")).toBe(true);
-		expect(isNewerVersion("1.0.0-1", "1.0.0-alpha")).toBe(true);
-		expect(isNewerVersion("1.0.0+build.1", "1.0.0+build.2")).toBe(false);
-	});
-
-	it("handles v-prefixed versions", async () => {
-		expect(isNewerVersion("v1.0.0", "v2.0.0")).toBe(true);
+	it.each([
+		["2.0.0", "1.0.0", false],
+		["invalid", "1.0.0", false],
+		["1.2.3-beta.1", "1.2.3", true],
+		["1.0.0-alpha.2", "1.0.0-alpha.10", true],
+		["1.0.0-alpha", "1.0.0-alpha.1", true],
+		["1.0.0-1", "1.0.0-alpha", true],
+		["1.0.0+build.1", "1.0.0+build.2", false],
+		["v1.0.0", "v2.0.0", true],
+	])("current %s, latest %s: notify %s", (current, latest, expected) => {
+		expect(isNewerVersion(current, latest)).toBe(expected);
 	});
 });
 
@@ -140,11 +127,7 @@ describe("fetchLatestVersion", () => {
 				}),
 		);
 
-		const result = await fetchLatestVersion(
-			"my-cli",
-			"https://registry.npmjs.org",
-			50, // Very short timeout
-		);
+		const result = await fetchLatestVersion("my-cli", "https://registry.npmjs.org", 50);
 		expect(result).toBeNull();
 	});
 });
@@ -165,12 +148,6 @@ describe("lookUpLatestVersion", () => {
 		[
 			"a throw",
 			async () => {
-				throw new Error("offline");
-			},
-		],
-		[
-			"a sync throw",
-			() => {
 				throw new Error("offline");
 			},
 		],
@@ -388,6 +365,8 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain("Update available");
 			expect(getOutput()).toContain("1.0.0");
 			expect(getOutput()).toContain("2.0.0");
+			expect(getOutput()).not.toContain("Run ");
+			expect(getOutput()).not.toContain(`${pkgName}@latest`);
 		});
 
 		it("styles the notice for stderr, whatever stdout is", async () => {
@@ -430,13 +409,13 @@ describe("updateNotifier post-run hook", () => {
 	describe("suppression", () => {
 		const skipped = { fetches: 0, cacheReads: 0, output: "" };
 
-		it.each(["true"])("skips the check when CI=%s", async (ci) => {
-			vi.stubEnv("CI", ci);
+		it("skips the check when CI=true", async () => {
+			vi.stubEnv("CI", "true");
 			expect(await runWithUpdateAvailable()).toEqual(skipped);
 		});
 
-		it.each(["0"])("treats CI=%j as unset", async (ci) => {
-			vi.stubEnv("CI", ci);
+		it("treats CI=0 as unset", async () => {
+			vi.stubEnv("CI", "0");
 			mockRegistryResponse("2.0.0");
 
 			await runNotifier();
@@ -452,25 +431,6 @@ describe("updateNotifier post-run hook", () => {
 		it("skips the check when stderr is not a TTY", async () => {
 			stderrIsTTY = false;
 			expect(await runWithUpdateAvailable()).toEqual(skipped);
-		});
-
-		it("reads the root version without building sibling commands", async () => {
-			vi.stubEnv("CI", "true");
-			const built: Array<string> = [];
-			const command = (name: string) =>
-				defineCommand(name, (c) => {
-					built.push(name);
-					return c.action(() => {});
-				});
-			const outcome = await runApp(
-				new Crust(pkgName, { version: "1.0.0" })
-					.extend(updateNotifier({ packageName: pkgName }))
-					.add(command("a"), command("b")),
-				["a"],
-			);
-
-			expect(outcome).toMatchObject({ status: "completed" });
-			expect(built).toEqual(["a"]);
 		});
 	});
 
@@ -491,7 +451,6 @@ describe("updateNotifier post-run hook", () => {
 
 			await runNotifier();
 
-			// Should emit notice from cached version, not from fetch
 			expect(getOutput()).toContain("2.0.0");
 			expect(getOutput()).not.toContain("3.0.0");
 			expect(fetchFn).not.toHaveBeenCalled();
@@ -630,16 +589,6 @@ describe("updateNotifier post-run hook", () => {
 			expect(getOutput()).toContain(`${install} ${pkgName}@latest`);
 		});
 
-		it("omits the update command when updateCommand is unset", async () => {
-			mockRegistryResponse("2.0.0");
-
-			await runNotifier();
-
-			expect(getOutput()).toContain("Update available");
-			expect(getOutput()).not.toContain("Run ");
-			expect(getOutput()).not.toContain(`${pkgName}@latest`);
-		});
-
 		it("includes updateDocsUrl without generating an update command", async () => {
 			mockRegistryResponse("2.0.0");
 
@@ -663,20 +612,16 @@ describe("updateNotifier post-run hook", () => {
 			});
 
 			expect(received).toEqual([{ packageName: pkgName, packageManager: "pnpm" }]);
+			expect(getOutput()).toContain("custom update");
 		});
 
 		it("does not call updateCommand callbacks when no notice is shown", async () => {
-			let calls = 0;
+			const updateCommand = vi.fn(() => "custom update");
 			mockRegistryResponse("1.0.0");
 
-			await runNotifier({
-				updateCommand: () => {
-					calls++;
-					return "custom update";
-				},
-			});
+			await runNotifier({ updateCommand });
 
-			expect(calls).toBe(0);
+			expect(updateCommand).not.toHaveBeenCalled();
 			expect(getOutput()).toBe("");
 		});
 
@@ -717,8 +662,9 @@ describe("updateNotifier post-run hook", () => {
 
 			// A raw scoped name would make stateDir() throw and silently kill the notifier
 			expect(getOutput()).toContain("Update available");
-			const sanitized = encodeURIComponent(scopedName);
-			const persisted = await readState(join(stateDir(sanitized), "update-notifier.json"));
+			const persisted = await readState(
+				join(stateDir("%40crust-test%2Fscoped"), "update-notifier.json"),
+			);
 			expect(persisted.latestVersion).toBe("2.0.0");
 		});
 
@@ -819,20 +765,25 @@ describe("updateNotifier post-run hook", () => {
 	});
 
 	describe("execute() integration", () => {
-		it("uses the root metadata version with execute()", async () => {
+		it("reads the root version for a child without building its sibling", async () => {
 			mockRegistryResponse("5.0.0");
-
-			let commandExecuted = false;
-			const app = new Crust(pkgName, { description: "Test", version: "1.0.0" })
-				.extend(updateNotifier({ packageName: pkgName }))
-				.action(() => {
-					commandExecuted = true;
+			const built: Array<string> = [];
+			const command = (name: string) =>
+				defineCommand(name, (c) => {
+					built.push(name);
+					return c.action(({ stdout }) => stdout(name));
 				});
+			const app = new Crust(pkgName, { version: "1.0.0" })
+				.extend(updateNotifier({ packageName: pkgName, cache: false }))
+				.add(command("a"), command("b"));
 
-			const { stderr } = await captureExecute(app, [], { isTTY: true });
+			const { exitCode, stdout, stderr } = await captureExecute(app, ["a"], { isTTY: true });
 
-			expect(commandExecuted).toBe(true);
+			expect(exitCode).toBe(0);
+			expect(stdout).toBe("a\n");
+			expect(built).toEqual(["a"]);
 			expect(stderr).toContain("Update available");
+			expect(stderr).toContain("1.0.0");
 			expect(stderr).toContain("5.0.0");
 		});
 

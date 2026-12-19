@@ -1,7 +1,6 @@
 import { input, runPrompt } from "@crustjs/prompts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// `runInteractive()` from `crustjs/testing/interactive` driving real prompts.
 import { Crust } from "../../src/index.ts";
 import { runInteractive } from "../../src/testing/interactive.ts";
 

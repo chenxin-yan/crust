@@ -53,7 +53,7 @@ async function answer(...keys: Array<Key>) {
 		await setTimeout(5);
 	}
 	harness.keys(...keys);
-	return { ...(await pending), screen: harness.screen() };
+	return pending;
 }
 
 describe("confirmation", () => {
@@ -116,8 +116,8 @@ describe("confirmation", () => {
 		}
 	});
 
-	it.each(["0"])("prompts on the process terminal when CI=%j", async (ci) => {
-		vi.stubEnv("CI", ci);
+	it("prompts on the process terminal when CI=0", async () => {
+		vi.stubEnv("CI", "0");
 		stubTerminalFds();
 		const { harness, stdin, stderr } = processTerminal();
 		vi.spyOn(process, "stdin", "get").mockReturnValue(stdin);
@@ -136,13 +136,11 @@ describe("confirmation", () => {
 
 	it("prompts on an injected terminal even under CI", async () => {
 		vi.stubEnv("CI", "true");
-		const { screen: _screen, ...result } = await answer("y", "enter");
-		expect(result).toEqual({ stdout: "dropped\n", stderr: "", exitCode: 0 });
+		expect(await answer("y", "enter")).toEqual({ stdout: "dropped\n", stderr: "", exitCode: 0 });
 	});
 
 	it("defaults to No and fails without changing anything when declined", async () => {
-		const { screen: _screen, ...result } = await answer("enter");
-		expect(result).toEqual({
+		expect(await answer("enter")).toEqual({
 			stdout: "",
 			stderr: "Error: Not confirmed: Drop the database? Nothing was changed.\n",
 			exitCode: 1,
@@ -150,8 +148,7 @@ describe("confirmation", () => {
 	});
 
 	it("treats Ctrl-C at the prompt as cancellation", async () => {
-		const { screen: _screen, ...result } = await answer("ctrl+c");
-		expect(result).toEqual({ stdout: "", stderr: "", exitCode: 130 });
+		expect(await answer("ctrl+c")).toEqual({ stdout: "", stderr: "", exitCode: 130 });
 	});
 
 	it("offers --yes only on commands that use confirmation", async () => {

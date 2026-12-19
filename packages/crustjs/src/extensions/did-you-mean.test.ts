@@ -75,17 +75,12 @@ describe("didYouMean", () => {
 	it("suggests the canonical name when the input matches an alias", async () => {
 		const app = new Crust("app")
 			.extend(didYouMean())
-			.add(defineCommand("issue", { aliases: ["issues", "i"] }, (cmd) => cmd.action(() => {})))
-			.add(defineCommand("version", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("issue", { aliases: ["i", "issues"] }, (cmd) => cmd.action(() => {})));
 
-		// "issuess" is closest to the alias "issues" (distance 1) than to
-		// "issue" (distance 2). The extension must report the canonical name
-		// regardless of which spelling triggered the match.
-		const { stderr, exitCode } = await captureExecute(app, ["issuess"]);
+		// Two edits from the alias, three from the canonical name.
+		const { stderr, exitCode } = await captureExecute(app, ["issuesss"]);
 
-		expect(stderr).toContain('Unknown command "issuess"');
-		expect(stderr).toContain('Did you mean "issue"?');
-		expect(stderr).not.toContain('Did you mean "issues"?');
+		expect(stderr).toBe('Error: Unknown command "issuesss". Did you mean "issue"?\n');
 		expect(exitCode).toBe(2);
 	});
 
@@ -105,43 +100,26 @@ describe("didYouMean", () => {
 	});
 
 	it("never suggests a `meta.hidden: true` command, even on a close match", async () => {
-		// `__complete` is the textbook hidden-command scenario: it's a
-		// real, invocable command but should not surface in user-facing
-		// error output. A close typo of it must not produce a suggestion.
 		const app = new Crust("app")
 			.extend(didYouMean())
 			.add(defineCommand("build", (cmd) => cmd.action(() => {})))
 			.add(defineCommand("__complete", { hidden: true }, (cmd) => cmd.action(() => {})));
 
-		// Typo distance(__complet -> __complete) = 1, well within the
-		// threshold. Distance(__complet -> build) is > 3, so without the
-		// hidden filter the only suggestion would be `__complete`.
 		const { stderr } = await captureExecute(app, ["__complet"]);
 
 		expect(stderr).toContain('Unknown command "__complet"');
 		expect(stderr).not.toContain("__complete");
 	});
 
-	it("leaves Core's error line as it is when no name is close", async () => {
-		const app = new Crust("app")
-			.extend(didYouMean())
-			.add(defineCommand("build", (cmd) => cmd.action(() => {})))
-			.add(defineCommand("__complete", { hidden: true }, (cmd) => cmd.action(() => {})));
-
-		expect((await captureExecute(app, ["zzzzz"])).stderr).toBe('Error: Unknown command "zzzzz".\n');
-	});
-
-	it("suggests only names within two edits", async () => {
+	it("suggests prefixes and names within two edits", async () => {
 		const app = new Crust("app")
 			.extend(didYouMean())
 			.add(defineCommand("add", (cmd) => cmd.action(() => {})))
 			.add(defineCommand("install", (cmd) => cmd.action(() => {})));
 
-		expect((await captureExecute(app, ["instal"])).stderr).toContain('Did you mean "install"?');
 		expect((await captureExecute(app, ["ins"])).stderr).toContain('Did you mean "install"?');
 		expect((await captureExecute(app, ["adz"])).stderr).toContain('Did you mean "add"?');
-		// Three edits from "add".
-		expect((await captureExecute(app, ["zzz"])).stderr).not.toContain("Did you mean");
+		expect((await captureExecute(app, ["zzz"])).stderr).toBe('Error: Unknown command "zzz".\n');
 	});
 
 	it("never suggests a command for an empty word", async () => {
@@ -269,9 +247,11 @@ describe("didYouMean", () => {
 		});
 
 		it("keeps the text report without --json", async () => {
-			const { stderr, stdout } = await captureExecute(app(), ["delpoy"]);
-
-			expect(`${stdout}${stderr}`).toContain('Unknown command "delpoy". Did you mean "deploy"?');
+			expect(await captureExecute(app(), ["delpoy"])).toEqual({
+				stdout: "",
+				stderr: 'Error: Unknown command "delpoy". Did you mean "deploy"?\n',
+				exitCode: 2,
+			});
 		});
 	});
 

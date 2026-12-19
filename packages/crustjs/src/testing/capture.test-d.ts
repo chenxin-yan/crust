@@ -1,10 +1,8 @@
+import type { Equal } from "../../tests/helpers.ts";
 import { run, Crust, defineContext } from "../index.ts";
 import { withEnv } from "./capture.ts";
 import { captureExecute } from "./index.ts";
 import { runInteractive } from "./interactive.ts";
-
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 async function _typecheckWithEnvKeepsTypedRun() {
 	const app = new Crust("acme").command("deploy", (command) =>

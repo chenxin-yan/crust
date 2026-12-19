@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { stripVTControlCharacters } from "node:util";
+import { stripVTControlCharacters as stripAnsi } from "node:util";
 
 import { parseJsonText } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -21,8 +21,6 @@ import { didYouMean } from "./did-you-mean.ts";
 import { help, helpCommand, renderHelp } from "./help.ts";
 import { json } from "./json.ts";
 import { noColor } from "./no-color.ts";
-
-const stripAnsi = stripVTControlCharacters;
 
 /** A Standard Schema for a string token: one of `values`, or `fallback` when missing; required without one. */
 function stringSchema(values?: ReadonlyArray<string>, fallback?: string) {
@@ -110,7 +108,6 @@ describe("help", () => {
 		const output = await renderHelp(await snapshotApp(command));
 		const plain = stripAnsi(output);
 
-		expect(output).toContain("\u001b[");
 		expect(plain).toContain("Usage:");
 		expect(plain).toContain("Commands:");
 		expect(plain).toContain("Arguments:");
@@ -126,7 +123,7 @@ describe("help", () => {
 		expect(usageLine).toContain("\u001b[32mapp\u001b["); // green path
 		expect(usageLine).toContain("\u001b[36m<command>\u001b["); // cyan placeholder
 		expect(usageLine).toContain("\u001b[36m[options]\u001b["); // cyan placeholder
-		expect(usageLine).toContain("[dir]"); // arg token present, yellow+dim
+		expect(usageLine).toContain("\u001b[2m\u001b[33m[dir]\u001b[");
 	});
 
 	it("renderHelp shows a value placeholder after value flags only, and ... after repeatable ones", async () => {
@@ -206,7 +203,7 @@ describe("help", () => {
 			)
 			.command("deploy", (cmd) => cmd.action(() => {}));
 		const helpFor = async (command: string) =>
-			stripAnsi((await captureExecute(app, [command, "--help"])).stdout);
+			(await captureExecute(app, [command, "--help"])).stdout;
 
 		for (const command of ["status", "deploy"]) {
 			const output = await helpFor(command);
@@ -230,7 +227,7 @@ describe("help", () => {
 
 		const bare = await captureExecute(app, []);
 		expect(bare.exitCode).toBe(0);
-		expect(stripAnsi(bare.stdout)).toContain("Commands:");
+		expect(bare.stdout).toContain("Commands:");
 
 		const invalid = await captureExecute(app, ["--token", "t", "--level", "bogus"]);
 		expect(invalid.exitCode).toBe(2);
@@ -257,15 +254,14 @@ describe("help", () => {
 
 		const { stdout, exitCode } = await captureExecute(app, ["--help"]);
 
-		const output = stripAnsi(stdout);
 		expect(exitCode).toBe(0);
-		expect(output).toMatch(/build \(b\)\s+Build it/);
-		expect(output).toMatch(/broken\s+Broken recipe/);
-		expect(output).not.toContain("secret");
+		expect(stdout).toMatch(/build \(b\)\s+Build it/);
+		expect(stdout).toMatch(/broken\s+Broken recipe/);
+		expect(stdout).not.toContain("secret");
 		expect(built).toEqual([]);
 	});
 
-	it("renders the current command's metadata sections after Options", async () => {
+	it("renders the current command's metadata sections after Global options", async () => {
 		const app = new Crust("app", {
 			sections: [{ title: "Root notes", body: "Root body" }],
 		})
@@ -292,13 +288,13 @@ describe("help", () => {
 		const rootOutput = stripAnsi(outcome.stdout);
 		expect(rootOutput).toContain("Root notes:\n  Root body");
 		expect(rootOutput).not.toContain("Build notes:");
-		expect(rootOutput.indexOf("Root notes:")).toBeGreaterThan(rootOutput.indexOf("Options:"));
+		expect(rootOutput).toMatch(/Global options:.*Root notes:/s);
 
-		const buildOutput = stripAnsi((await captureExecute(app, ["build", "--help"])).stdout);
+		const buildOutput = (await captureExecute(app, ["build", "--help"])).stdout;
 		expect(buildOutput).toContain("Build notes:\n  Authored body\n  Build body\n  Second line");
 		expect(buildOutput.match(/Build notes:/g)).toHaveLength(1);
 		expect(buildOutput).not.toContain("Root notes:");
-		expect(buildOutput.indexOf("Build notes:")).toBeGreaterThan(buildOutput.indexOf("Options:"));
+		expect(buildOutput).toMatch(/Global options:.*Build notes:/s);
 	});
 
 	it("help extension shows help instead of error when --help is used with missing required arg", async () => {
@@ -312,9 +308,8 @@ describe("help", () => {
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["create", "--help"]);
 
-		const output = stripAnsi(stdout);
-		expect(output).toContain("create");
-		expect(output).toContain("Usage:");
+		expect(stdout).toContain("create");
+		expect(stdout).toContain("Usage:");
 		expect(stderr).toBe("");
 		expect(exitCode).toBe(0);
 	});
@@ -342,7 +337,7 @@ describe("help", () => {
 		];
 		for (const argv of cases) {
 			const { stdout, stderr, exitCode } = await captureExecute(app, argv);
-			expect(stripAnsi(stdout), argv.join(" ")).toContain("Usage:");
+			expect(stdout, argv.join(" ")).toContain("Usage:");
 			expect(stderr).toBe("");
 			expect(exitCode).toBe(0);
 		}
@@ -350,7 +345,7 @@ describe("help", () => {
 		const env = { PORT: "abc" };
 		for (const argv of [["--help"], ["serve", "--help"]]) {
 			const { stdout, stderr, exitCode } = await captureExecute(app, argv, { env });
-			expect(stripAnsi(stdout), argv.join(" ")).toContain("Usage:");
+			expect(stdout, argv.join(" ")).toContain("Usage:");
 			expect(stderr).toBe("");
 			expect(exitCode).toBe(0);
 		}
@@ -369,8 +364,8 @@ describe("help", () => {
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["skill", "--help"]);
 
-		expect(stripAnsi(stdout)).toContain("Manage agent skills");
-		expect(stripAnsi(stdout)).toContain("--help");
+		expect(stdout).toContain("Manage agent skills");
+		expect(stdout).toContain("--help");
 		expect(stderr).toBe("");
 		expect(exitCode).toBe(0);
 	});
@@ -431,11 +426,12 @@ describe("help", () => {
 	});
 
 	it("renderHelp surfaces the `env` variable name after the description, never its value", async () => {
+		vi.stubEnv("APP_TOKEN", "private-token-value");
 		const command = new Crust("app")
 			.flags({
 				token: {
 					type: "string",
-					env: "HOME",
+					env: "APP_TOKEN",
 					default: "anon",
 					description: "API token",
 				},
@@ -443,10 +439,8 @@ describe("help", () => {
 			.action(() => {});
 		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
 		const tokenLine = plain.split("\n").find((l) => l.includes("--token"));
-		expect(tokenLine).toContain('API token [env: HOME] [default: "anon"]');
-		// HOME is set in every test environment; help must show the name only.
-		expect(process.env.HOME).toBeTruthy();
-		expect(plain).not.toContain(defined(process.env.HOME, "HOME"));
+		expect(tokenLine).toContain('API token [env: APP_TOKEN] [default: "anon"]');
+		expect(plain).not.toContain("private-token-value");
 	});
 
 	it("renderHelp reads no env or deprecated annotation from an Extension's argument field", async () => {
@@ -519,7 +513,7 @@ describe("help", () => {
 			.group("Resources", (g) => g.flags({ memory: { type: "string", description: "Memory" } }))
 			.flags({ verbose: { type: "boolean", description: "Verbose" } })
 			.action(() => {});
-		const plain = stripAnsi((await captureExecute(app, ["--help"])).stdout);
+		const plain = (await captureExecute(app, ["--help"])).stdout;
 		const headings = plain.split("\n").filter((line) => /^\S.*:$/.test(line));
 		expect(headings).toEqual([
 			"Usage:",
@@ -545,7 +539,7 @@ describe("help", () => {
 			expect(stripAnsi(await renderHelp(snapshot, undefined, options))).toContain(wrapped);
 		}
 		const { stdout } = await captureExecute(app, ["--help"], { isTTY: true, columns: 50 });
-		expect(stripAnsi(stdout)).toContain(wrapped);
+		expect(stdout).toContain(wrapped);
 	});
 
 	it("drops an Extension section's own colors under NO_COLOR", async () => {
@@ -636,7 +630,7 @@ describe("help", () => {
 			["deploy", "-h", "--forc"],
 		]) {
 			const { stdout, stderr, exitCode } = await captureExecute(app, argv);
-			expect(stripAnsi(stdout), argv.join(" ")).toContain("app deploy - Deploy");
+			expect(stdout, argv.join(" ")).toContain("app deploy - Deploy");
 			expect(stderr).toBe("");
 			expect(exitCode).toBe(2);
 		}
@@ -856,10 +850,10 @@ describe("help", () => {
 		const viaFlag = await captureExecute(app, ["db", "migrate", "--help"]);
 		expect(viaCommand.exitCode).toBe(0);
 		expect(viaCommand.stdout).toBe(viaFlag.stdout);
-		const root = stripAnsi((await captureExecute(app, ["help"])).stdout);
-		expect(root).toBe(stripAnsi((await captureExecute(app, ["--help"])).stdout));
+		const root = (await captureExecute(app, ["help"])).stdout;
+		expect(root).toBe((await captureExecute(app, ["--help"])).stdout);
 		expect(root).toMatch(/help\s+Show help for a command/);
-		expect(stripAnsi((await captureExecute(app, ["help", "--help"])).stdout)).toContain(
+		expect((await captureExecute(app, ["help", "--help"])).stdout).toContain(
 			"app help [command...] [options]",
 		);
 		const unknown = await captureExecute(app, ["help", "nope"]);

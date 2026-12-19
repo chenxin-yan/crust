@@ -40,7 +40,7 @@ afterAll(async () => {
 	await rm(tempDir, { recursive: true, force: true });
 });
 
-async function configOf(command: string, args: Array<string>) {
+function configOf(command: string, args: Array<string>) {
 	const {
 		stdout,
 		stderr,
@@ -122,7 +122,7 @@ async function roundTrip(launch: McpLaunch, protocolVersion: typeof LEGACY | typ
 
 describe("stdio serving through execute()", () => {
 	it("source mode: config points at the runtime plus entry, and the server round-trips", async () => {
-		const { launch, stderr } = await configOf("bun", [fixture]);
+		const { launch, stderr } = configOf("bun", [fixture]);
 		expect(launch).toEqual({ type: "stdio", command: bunExecPath, args: [fixture, "mcp"] });
 		expect(stderr).toBe(`Or run: claude mcp add demo -- ${bunExecPath} ${fixture} mcp\n`);
 		await roundTrip(launch, LEGACY);
@@ -130,7 +130,7 @@ describe("stdio serving through execute()", () => {
 	});
 
 	it("compiled mode: config points at the executable itself, and the server round-trips", async () => {
-		const { launch } = await configOf(compiled, []);
+		const { launch } = configOf(compiled, []);
 		expect(launch).toEqual({ type: "stdio", command: compiled, args: ["mcp"] });
 		await roundTrip(launch, LEGACY);
 		await roundTrip(launch, MODERN);

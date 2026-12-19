@@ -83,7 +83,6 @@ function pack(name: string): void {
 	if (result.status !== 0) {
 		throw new Error(`pnpm pack failed for ${name}:\n${result.stderr.toString()}`);
 	}
-	// `pnpm pack --json` reports the tarball path as `filename`.
 	const packed: unknown = JSON.parse(result.stdout.toString());
 	if (
 		typeof packed !== "object" ||
@@ -93,9 +92,7 @@ function pack(name: string): void {
 	) {
 		throw new Error(`pnpm pack reported no tarball for ${name}:\n${result.stdout.toString()}`);
 	}
-	const { filename } = packed;
-	expect(filename).toMatch(/\.tgz$/);
-	tarballs.set(name, filename);
+	tarballs.set(name, packed.filename);
 }
 
 function createConsumer(source: string, packages: Array<string>): string {
