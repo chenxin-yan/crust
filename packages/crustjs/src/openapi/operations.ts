@@ -247,20 +247,11 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 		return { operations: result, diagnostics };
 	}
 
-	// Each operation with the operations of its id, in the spec's order.
-	const byId = new Map<string, Array<Operation>>();
-	const withSameId = result.map((operation) => {
-		let sameId = byId.get(operation.id);
-		if (sameId === undefined) {
-			sameId = [];
-			byId.set(operation.id, sameId);
-		}
-		sameId.push(operation);
-		return { operation, sameId };
-	});
-	for (const { operation, sameId } of withSameId) {
+	const byId = Map.groupBy(result, (operation) => operation.id);
+	for (const operation of result) {
 		const { id, method, path } = operation;
-		const others = sameId.filter((other) => other.method !== method || other.path !== path);
+		const others =
+			byId.get(id)?.filter((other) => other.method !== method || other.path !== path) ?? [];
 		if (others.length === 0) {
 			continue;
 		}

@@ -6,16 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { loadBundleFiles } from "./bundle.ts";
 
-// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
-// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
-const fsPromises = process.getBuiltinModule("node:fs/promises");
-const { readdir } = fsPromises;
-const reversedReaddir = vi
-	.spyOn(fsPromises, "readdir")
-	.mockImplementation(async (...args: Parameters<typeof readdir>) =>
-		(await readdir(...args)).toReversed(),
-	);
-
 let tmpDir: string;
 
 beforeEach(async () => {
@@ -56,7 +46,7 @@ describe("loadBundleFiles", () => {
 		);
 
 		const { files } = await loadBundleFiles(dir);
-		const paths = files.map((f) => f.path).toSorted();
+		const paths = files.map((f) => f.path);
 		expect(paths).toContain("SKILL.md");
 		expect(paths).toContain("node_modules/left-pad/index.js");
 		expect(paths).toContain(".env.example");
@@ -65,7 +55,7 @@ describe("loadBundleFiles", () => {
 		expect(paths).toContain(".git/HEAD");
 	});
 
-	it("lists files in path order, each directory's entries sorted, whatever order the directory reads in", async () => {
+	it("sorts entries in each directory regardless of read order", async ({ onTestFinished }) => {
 		const dir = await writeBundle("---\nname: ordered\ndescription: Ordered files\n---\n");
 		await mkdir(join(dir, "docs", "zeta"), { recursive: true });
 		for (const file of [
@@ -78,6 +68,19 @@ describe("loadBundleFiles", () => {
 		]) {
 			await writeFile(join(dir, file), file);
 		}
+
+		// Node lists a directory sorted on POSIX; reversed, the order the code returns is its own.
+		// `vi.mock` would not reach it: the code gets the module with `process.getBuiltinModule`.
+		const fsPromises = process.getBuiltinModule("node:fs/promises");
+		const { readdir } = fsPromises;
+		const reversedReaddir = vi
+			.spyOn(fsPromises, "readdir")
+			.mockImplementation(async (...args: Parameters<typeof readdir>) =>
+				(await readdir(...args)).toReversed(),
+			);
+		onTestFinished(() => {
+			reversedReaddir.mockRestore();
+		});
 
 		const { files } = await loadBundleFiles(dir);
 		expect(files.map((f) => f.path)).toEqual([
@@ -102,8 +105,7 @@ describe("loadBundleFiles", () => {
 		await symlink(".", join(dir, "loop"));
 
 		const { files } = await loadBundleFiles(dir);
-		const paths = files.map((f) => f.path).toSorted();
-		expect(paths).toEqual(["SKILL.md"]);
+		expect(files.map((f) => f.path)).toEqual(["SKILL.md"]);
 	});
 
 	it("throws a clear error when SKILL.md is missing", async () => {

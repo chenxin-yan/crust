@@ -206,10 +206,9 @@ function commandInvocation(node: CommandDocumentation): string {
 function displayType(
 	type: DocumentationArg["type"] | DocumentationFlag["type"],
 ): BaseValueType | "integer" | "count" {
-	if (type === "integer" || type === "count") {
-		return type;
-	}
-	return type === "number" || type === "boolean" ? type : "string";
+	return type === "integer" || type === "count" || type === "number" || type === "boolean"
+		? type
+		: "string";
 }
 
 /**
@@ -232,14 +231,11 @@ function renderSkillMd(
 	allNodes: Array<CommandDocumentation>,
 	globalFlags: ReadonlyArray<DocumentationFlag>,
 ): string {
-	const lines: Array<string> = [];
-
-	// YAML frontmatter
-	lines.push(
+	const lines = [
 		"---",
 		`name: ${escapeYaml(meta.name)}`,
 		`description: ${escapeYaml(meta.description)}`,
-	);
+	];
 	if (meta.version !== undefined) {
 		lines.push(
 			"metadata:",
@@ -247,13 +243,7 @@ function renderSkillMd(
 			`  version: ${JSON.stringify(meta.version)}`,
 		);
 	}
-	lines.push(
-		"---",
-		"",
-
-		`# ${meta.name}`,
-		"",
-	);
+	lines.push("---", "", `# ${meta.name}`, "");
 	if (root.description) {
 		lines.push(root.description, "");
 	}
@@ -263,7 +253,6 @@ function renderSkillMd(
 		`You should use this skill when you need accurate help with ${markdownCodeSpan(meta.name)} commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
 		"",
 
-		// Agent workflow for navigating command documentation
 		"## How to Use This Skill",
 		"",
 		"1. You must find the command that best matches the user's task from the Command Reference below.",
@@ -274,7 +263,6 @@ function renderSkillMd(
 		"6. If a flag, argument, alias, or default is not documented there, you must say it is not documented instead of guessing.",
 		"",
 
-		// Lazy-load table for command docs
 		"## Command Reference",
 		"",
 		"You should use this table to locate the command file you need.",
@@ -294,7 +282,6 @@ function renderSkillMd(
 		);
 	}
 
-	// Root command details (if runnable)
 	if (root.hasAction) {
 		lines.push("## Usage", "");
 		const rootFile = commandFilePath(root);
@@ -312,12 +299,10 @@ function renderSkillMd(
  * documentation file paths.
  */
 function renderCommandReferenceTable(allNodes: Array<CommandDocumentation>): Array<string> {
-	const lines: Array<string> = [];
-
-	lines.push(
+	const lines = [
 		"| Command | Type | Description | Documentation |",
 		"| ------- | ---- | ----------- | ------------- |",
-	);
+	];
 
 	for (const node of allNodes) {
 		const invocation = commandInvocation(node);
@@ -462,12 +447,10 @@ function renderSubcommandLinks(node: CommandDocumentation, filePath: string): Ar
  * Renders a markdown table for positional arguments.
  */
 function renderArgsTable(args: ReadonlyArray<DocumentationArg>): Array<string> {
-	const lines: Array<string> = [];
-
-	lines.push(
+	const lines = [
 		"| Argument | Type | Required | Description |",
 		"| -------- | ---- | -------- | ----------- |",
-	);
+	];
 
 	for (const arg of args) {
 		const name = `${arg.variadic === "afterDoubleDash" ? "-- " : ""}${arg.name}${arg.variadic ? "..." : ""}`;
@@ -527,17 +510,14 @@ function renderNavigation(
 	node: CommandDocumentation,
 	parent: CommandDocumentation | undefined,
 ): Array<string> {
-	const lines: Array<string> = [];
+	const lines = ["---", ""];
 	const filePath = commandFilePath(node);
-
-	lines.push("---", "");
 
 	if (parent) {
 		const parentRelative = relativePath(filePath, commandFilePath(parent));
 		lines.push(`Parent: [${markdownCodeSpan(commandInvocation(parent))}](${parentRelative})`, "");
 	}
 
-	// Link to SKILL.md
 	const skillRelative = relativePath(filePath, SKILL_MD);
 	lines.push(`[Skill Overview](${skillRelative})`, "");
 

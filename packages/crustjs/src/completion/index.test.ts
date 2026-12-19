@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
-import { defined } from "../../tests/completion/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { help, json } from "../extensions/index.ts";
 import { snapshot as snapshotApp, execute, run, Crust, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
@@ -118,16 +118,6 @@ describe("completion", () => {
 
 		afterEach(async () => {
 			await rm(tmpDir, { recursive: true, force: true });
-		});
-
-		it("writes nothing to stdout in --output-dir mode", async () => {
-			const { stdout } = await captureExecute(buildCli(), [
-				"completion",
-				"fish",
-				"--output-dir",
-				tmpDir,
-			]);
-			expect(stdout).toBe("");
 		});
 
 		// POSIX-only: a symbolic link needs a privilege on Windows.
@@ -261,13 +251,17 @@ describe("completion build hook", () => {
 	it("pure renderers match build and runtime files byte-for-byte", async () => {
 		const tmpDir = await mkdtemp(join(tmpdir(), "crust-completion-build-"));
 		try {
-			const options: CompletionRenderOptions = { version: "1.2.3" };
+			const options: CompletionRenderOptions = { version: "4.5.6" };
 			const app = buildCli(options);
 			const snapshot = await snapshotApp(app);
 			// A shared options object can include an extension-only rename.
 			const shared: CompletionOptions = { ...options, commandName: "shell" };
 			const { files } = await runBuildHooks(app);
-			await execute(app, { argv: ["completion", "zsh", "--output-dir", tmpDir] });
+			expect(await captureExecute(app, ["completion", "zsh", "--output-dir", tmpDir])).toEqual({
+				stdout: "",
+				stderr: "",
+				exitCode: 0,
+			});
 
 			for (const [filename, render] of [
 				["mycli", renderBashCompletion],
@@ -276,6 +270,7 @@ describe("completion build hook", () => {
 				["mycli.ps1", renderPowerShellCompletion],
 			] as const) {
 				const script = await render(snapshot, shared);
+				expect(script).toContain("mycli v4.5.6 — regenerate with: mycli completion ");
 				expect(files.get(`completions/${filename}`)).toBe(script);
 				expect(script).toBe(await readFile(join(tmpDir, filename), "utf8"));
 			}
@@ -322,11 +317,13 @@ describe("complete", () => {
 				.args({
 					name: "service",
 					type: "string",
+					choices: ["api server"],
 					complete: async (typed) => [`${typed}-api`, `${typed}-web`],
 				})
 				.flags({
 					region: {
 						type: "string",
+						choices: ["us east"],
 						complete: (typed) => regions.filter((region) => region.startsWith(typed)),
 					},
 					scope: {
@@ -350,7 +347,7 @@ describe("complete", () => {
 
 	it("reads a missing word as empty, as a shell that drops an empty argument sends it", async () => {
 		const { stdout } = await captureExecute(app, ["__complete", "--", "mycli deploy --region"]);
-		expect(stdout).toBe(`${regions.join("\n")}\n`);
+		expect(stdout).toBe("us-east\nus-west\neu-central\n");
 	});
 
 	it("awaits an argument's values and reaches an exclusive group's member", async () => {

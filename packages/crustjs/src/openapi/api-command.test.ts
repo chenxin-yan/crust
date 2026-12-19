@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { artifactPath } from "@crustjs/utils/artifacts";
 import { parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { jsonObject, portOf } from "../../tests/openapi/helpers.ts";
@@ -162,12 +162,11 @@ describe("api --list and --spec", () => {
 		["--spec", "getUser", "--body", "{}"],
 	])("rejects api %s with a path or request flags as a usage error", async (...argv) => {
 		const calls = stubFetch();
-		const browse = argv[0].slice(2);
 		const { stdout, stderr, exitCode } = await captureExecute(buildApp(), ["api", ...argv]);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 2 });
 		expect(stderr).toContain(
-			`--${browse} sends no request: leave out the path, -X, -H, -F, --body and --paginate.`,
+			`${argv[0]} sends no request: leave out the path, -X, -H, -F, --body and --paginate.`,
 		);
 		expect(calls).toEqual([]);
 	});
@@ -510,20 +509,16 @@ describe("the spec", () => {
 
 	it("fails in a built CLI whose data directory is missing, naming it and the fix", async () => {
 		vi.stubGlobal("__CRUST_BUILT__", true);
-		try {
-			const dir = artifactPath("acme-not-built");
-			const { stderr, exitCode } = await captureExecute(
-				buildApp({ spec: pathToFileURL(writeSpec()), id: "acme-not-built" }),
-				["api", "--list"],
-			);
+		const dir = artifactPath("acme-not-built");
+		const { stderr, exitCode } = await captureExecute(
+			buildApp({ spec: pathToFileURL(writeSpec()), id: "acme-not-built" }),
+			["api", "--list"],
+		);
 
-			expect({ stderr, exitCode }).toEqual({
-				stderr: `Error: api: the OpenAPI data was not found at "${join(dir, "spec.json")}". Run \`crust build\` first, and ship its "acme-not-built" directory with the CLI.\n`,
-				exitCode: 1,
-			});
-		} finally {
-			vi.unstubAllGlobals();
-		}
+		expect({ stderr, exitCode }).toEqual({
+			stderr: `Error: api: the OpenAPI data was not found at "${join(dir, "spec.json")}". Run \`crust build\` first, and ship its "acme-not-built" directory with the CLI.\n`,
+			exitCode: 1,
+		});
 	});
 
 	it("is written by crust build as plain JSON to <id>/spec.json; an object spec writes nothing", async () => {
@@ -1020,7 +1015,7 @@ describe("api <path>", () => {
 	});
 
 	it("stops a pagination cycle before fetching the first page again", async () => {
-		const calls = stubFetch(() => new Response("{}"));
+		const calls = stubFetch();
 		const pages = [{ path: "/users?page=2" }, { path: "https://api.example.com/v1/users" }];
 		const app = buildApp({ paginate: () => pages.shift() });
 		const result = await captureExecute(app, ["api", "/users", "--paginate"]);
@@ -1139,12 +1134,7 @@ describe("api <path>", () => {
 		const { stdout, exitCode } = await captureExecute(app, ["api", "/notes?page=0", "--paginate"]);
 
 		expect(exitCode).toBe(0);
-		expect(
-			stdout
-				.split("\n")
-				.slice(0, -1)
-				.map((line) => parseJsonText(line)),
-		).toEqual(["first\nsecond", ""]);
+		expect(stdout).toBe('"first\\nsecond"\n""\n');
 	});
 
 	it("fails on a binary --paginate page instead of printing it decoded", async () => {
@@ -1227,12 +1217,8 @@ describe("api <path>", () => {
 				flags: { header: [header] },
 			});
 
-			expect(outcome.status).toBe("failed");
 			const error = outcome.status === "failed" ? outcome.error : undefined;
-			expect(error).toBeInstanceOf(CrustError);
-			if (!(error instanceof CrustError)) {
-				throw error;
-			}
+			assert.instanceOf(error, CrustError);
 			expect(error.cause).toBeUndefined();
 			expect(error.details).toEqual({ flag: "header" });
 			expect(JSON.stringify(error.toJSON())).not.toContain("s3cr3t");
@@ -1257,11 +1243,7 @@ describe("api <path>", () => {
 					flags: { header: ["Authorization: Bearer secret", "X-Api-Key: secret"] },
 				});
 
-				expect(outcome.status).toBe("failed");
-				expect(outcome.status === "failed" && outcome.error).toMatchObject({
-					code: "PARSE",
-					message,
-				});
+				expect(outcome).toMatchObject({ status: "failed", error: { code: "PARSE", message } });
 				expect(await captureExecute(app, ["api", path, "-H", "Authorization: x"])).toEqual({
 					stdout: "",
 					stderr: `Error: ${message}\n`,
@@ -1576,7 +1558,7 @@ describe("api with json()", () => {
 		const stderr: Array<string> = [];
 		const previous = process.exitCode;
 		try {
-			await execute(app, {
+			const exitCode = await execute(app, {
 				argv: ["api", "/users", "--paginate", "--json"],
 				io: {
 					stdout: { write: () => {} },
@@ -1584,6 +1566,7 @@ describe("api with json()", () => {
 				},
 				signal: controller.signal,
 			});
+			expect(exitCode).toBe(130);
 		} finally {
 			process.exitCode = previous;
 		}
@@ -1792,7 +1775,7 @@ describe("the api client", () => {
 		const result = await captureExecute(buildApp(), ["api", "/r/0"]);
 
 		expect(result).toEqual(expected);
-		expect(calls).toHaveLength(Math.min(total, 20) + 1);
+		expect(calls).toHaveLength(21);
 	});
 
 	it("rejects a redirect to a URL that is not http(s)", async () => {

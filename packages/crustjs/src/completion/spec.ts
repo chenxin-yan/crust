@@ -19,7 +19,7 @@ interface CompletionFlagBase {
 	 * negation, so templates tell negations apart by it.
 	 */
 	spellings: ReadonlyArray<string>;
-	/** Human-readable description, ANSI-stripped, ready to embed verbatim. */
+	/** ANSI-stripped text; the template still quotes it for its shell. */
 	description?: string;
 	/**
 	 * `true` when the flag is repeatable (`multiple: true` in `FlagDef`).
@@ -40,7 +40,6 @@ export type StringCompletion =
 	| { choices?: never; valueCompletion: "files" | "none" }
 	| { choices?: never; valueCompletion?: never };
 
-/** Description of a single named flag attached to a command. */
 export type CompletionFlag = CompletionFlagBase &
 	(
 		| {
@@ -58,7 +57,6 @@ export type CompletionFlag = CompletionFlagBase &
 		| ({ type: "string"; takesValue: true } & StringCompletion)
 	);
 
-/** Fields shared by every positional argument attached to a command. */
 interface CompletionArgBase {
 	/** Argument name (used as the key in the parsed result and in help). */
 	name: string;
@@ -79,7 +77,6 @@ interface CompletionArgBase {
 	complete?: string;
 }
 
-/** Description of a single positional argument attached to a command. */
 export type CompletionArg = CompletionArgBase &
 	(
 		| {
@@ -90,7 +87,6 @@ export type CompletionArg = CompletionArgBase &
 		| ({ type: "string" } & StringCompletion)
 	);
 
-/** Description of a single command node — recursive via `subCommands`. */
 export interface CompletionCommand {
 	/**
 	 * The canonical command name. The router records canonical names in
@@ -114,7 +110,6 @@ export interface CompletionCommand {
 	 * matching what the parser actually accepts at this level.
 	 */
 	flags: ReadonlyArray<CompletionFlag>;
-	/** Positional arguments declared on this command. */
 	args: ReadonlyArray<CompletionArg>;
 	/**
 	 * Visible subcommands. Nodes whose `meta.hidden === true` are omitted

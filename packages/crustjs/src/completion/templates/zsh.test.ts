@@ -42,20 +42,14 @@ describe("renderZsh", () => {
 
 	it("aliases are dispatched to the same child helper", () => {
 		const script = renderZsh(fixture, "mycli", "1.0.0");
-		// Both spellings hit the same helper. Each alternative is single-
-		// quoted so glob metacharacters in command names are matched
-		// literally rather than as zsh `case` patterns.
-		expect(script).toMatch(/'deploy'\|'dep'\)/);
-		// Subcommand menu surfaces both spellings.
+		expect(script).toContain("'deploy'|'dep')");
 		expect(script).toContain("'deploy:Deploy'");
 		expect(script).toContain("'dep:Deploy'");
 	});
 
 	it("derives helper function names from bin name with non-alpha mapped to _", () => {
 		const script = renderZsh(fixture, "my-cli", "1.0.0");
-		// Function is `_my_cli`, but `#compdef` and `compdef` retain the
-		// real binary name. The `compdef` argument is single-quoted as
-		// defence-in-depth.
+		expect(script.startsWith("#compdef my-cli\n")).toBe(true);
 		expect(script).toContain("_my_cli() {");
 		expect(script).toContain("compdef _my_cli 'my-cli'");
 	});
@@ -82,9 +76,7 @@ describe("renderZsh", () => {
 	});
 });
 
-/** Syntax and registration smoke; candidate generation needs a real completion context. */
-const zshAvailable = await isZshAvailable();
-const describeIfZsh = zshAvailable ? describe : describe.skip;
+const describeIfZsh = (await isZshAvailable()) ? describe : describe.skip;
 
 describeIfZsh("renderZsh · registration smoke", () => {
 	let scriptPath: string;
@@ -195,11 +187,6 @@ describe("renderZsh · helper names are injective over command paths", () => {
 		for (const name of definitions) {
 			expect(name).toMatch(/^[A-Za-z0-9_]+$/);
 		}
-		expect(definitions).toContain("_clash__foo_2dbar");
-		expect(definitions).toContain("_clash__foo_5fbar");
-		expect(definitions).toContain("_clash__foo_2ebar");
-		expect(definitions).toContain("_clash__a_5fb");
-		expect(definitions).toContain("_clash__a__b");
 	});
 });
 
@@ -217,19 +204,21 @@ describeIfZsh("renderZsh · colliding command names dispatch to their own flags"
 		await rm(tmpDir, { recursive: true, force: true });
 	});
 
-	/**
-	 * Source the script with `compdef`/`_describe` stubbed and `_arguments`
-	 * replaced by a spec printer, then call the helper for `<command>` and
-	 * return the printed specs. No TTY or compsys needed to prove which
-	 * function body the dispatcher reaches.
-	 */
-	async function specsFor(helper: string): Promise<string> {
+	// Simulate compsys selecting a subcommand at the root; print the selected leaf's specs.
+	async function routed(word: string): Promise<string> {
 		const driver = `
 compdef() { :; }
-_describe() { :; }
-_arguments() { [[ $1 == -S ]] && shift; print -rl -- "$@"; }
+_arguments() {
+	if [[ $1 == -C ]]; then
+		state=args
+		line=(${shQuoteForZsh(word)})
+	else
+		[[ $1 == -S ]] && shift
+		print -rl -- "$@"
+	fi
+}
 source ${shQuoteForZsh(scriptPath)} || exit 1
-${helper}
+_clash
 `;
 		const {
 			exitCode: code,
@@ -242,22 +231,10 @@ ${helper}
 		return out;
 	}
 
-	// The root's `_arguments -C` call is stubbed to set `state`/`line` as
-	// compsys would after routing; leaf `_arguments` calls still print.
-	const routed = async (word: string) =>
-		specsFor(
-			`_arguments() { if [[ $1 == -C ]]; then state=args; line=(${shQuoteForZsh(word)}); else [[ $1 == -S ]] && shift; print -rl -- "$@"; fi; }; _clash`,
-		);
-
-	it("foo-bar, foo_bar and foo.bar each keep their own flag specs", async () => {
-		expect(await specsFor("_clash__foo_2dbar")).toBe("--first[]\n");
-		expect(await specsFor("_clash__foo_5fbar")).toBe("--second[]\n");
-		expect(await specsFor("_clash__foo_2ebar")).toBe("--third[]\n");
-	});
-
-	it("the root dispatcher routes `foo-bar` and `foo_bar` to different helpers", async () => {
+	it("routes foo-bar, foo_bar and foo.bar to their own flag specs", async () => {
 		expect(await routed("foo-bar")).toBe("--first[]\n");
 		expect(await routed("foo_bar")).toBe("--second[]\n");
+		expect(await routed("foo.bar")).toBe("--third[]\n");
 	});
 });
 

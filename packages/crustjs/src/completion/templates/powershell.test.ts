@@ -86,7 +86,7 @@ describe("renderPowerShell", () => {
 		);
 	});
 
-	it("emits the tree with case-sensitive lists of spellings, choices and complete addresses", () => {
+	it("emits spelling lists, choices and complete addresses", () => {
 		const script = renderPowerShell(fixture, "mycli", "1.0.0");
 		expect(script).toContain("@{ Names = @('deploy', 'dep'); Desc = 'Deploy'; Node = @{");
 		expect(script).toContain(

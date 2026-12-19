@@ -8,7 +8,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
-import { defined } from "../../../tests/completion/helpers.ts";
+import { defined } from "../../../tests/helpers.ts";
 import { snapshot, Crust, defineCommand } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
@@ -101,12 +101,12 @@ describe("renderBash · behavioural subprocess tests", () => {
 		await rm(tmpDir, { recursive: true, force: true });
 	});
 
-	it("scenario 1 — top-level subcommand: `mycli <TAB>` lists build and deploy", async () => {
-		const completions = await runBashCompletion(scriptPath, "_mycli", ["mycli", ""]);
-		expect(completions).toContain("build");
-		expect(completions).toContain("deploy");
-		// Alias for deploy is also offered.
-		expect(completions).toContain("dep");
+	it("offers the root subcommands and alias", async () => {
+		expect(await runBashCompletion(scriptPath, "_mycli", ["mycli", ""])).toEqual([
+			"build",
+			"dep",
+			"deploy",
+		]);
 	});
 });
 
@@ -587,9 +587,13 @@ describe("renderBash · complete functions", () => {
 	});
 
 	it("offers nothing, silently, when the CLI cannot answer", async () => {
-		expect(
-			await runBashCompletion(scriptPath, "_mycli", ["mycli", "deploy", "--region", ""], tmpDir),
-		).toEqual([]);
+		const failing = join(tmpDir, "failing.bash");
+		await writeFile(
+			failing,
+			`exec 2>&1\nmycli() { echo failed >&2; return 1; }\nsource ${shQuote(scriptPath)}\n`,
+		);
+		const words = ["mycli", "deploy", "--region", ""];
+		expect(await runBashCompletion(failing, "_mycli", words)).toEqual([]);
 	});
 });
 
@@ -822,11 +826,7 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 		expect(await complete(["mycli", "build", ""])).toEqual(["deploy"]);
 		expect(await complete(["mycli", "build", "--"])).toEqual(["--out", "--target"]);
 		expect(await complete(["mycli", "build", "--", "--"])).toEqual([]);
-		const candidates = await complete(["mycli", "build", "--", ""]);
-		// Past the `--` terminator we return without setting COMPREPLY,
-		// so the candidate set is empty (filename completion happens via
-		// `complete -o default` at the bash level).
-		expect(candidates).toEqual([]);
+		expect(await complete(["mycli", "build", "--", ""])).toEqual([]);
 	});
 
 	it("after `--`, positionals keep filling argument slots but flags are never offered", async () => {
@@ -876,10 +876,6 @@ describe("renderBash · behavioural · -- and --name=value", () => {
 	});
 
 	it("after a free-form value flag, no subcommand candidates are offered", async () => {
-		// `--out` is a value-taking flag with no choices; the next word
-		// is a free-form value, not a subcommand.
-		expect(await complete(["mycli", "build", ""])).toEqual(["deploy"]);
-		const candidates = await complete(["mycli", "build", "--out", ""]);
-		expect(candidates).toEqual([]);
+		expect(await complete(["mycli", "build", "--out", ""])).toEqual([]);
 	});
 });

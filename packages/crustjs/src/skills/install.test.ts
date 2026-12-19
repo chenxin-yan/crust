@@ -43,12 +43,12 @@ async function createSource(name = "demo"): Promise<string> {
 	return sourceDir;
 }
 
-function outputDir(name = "demo"): string {
-	return join(tempRoot, ".claude", "skills", name);
+function outputDir(): string {
+	return join(tempRoot, ".claude", "skills", "demo");
 }
 
-function sharedDir(name = "demo"): string {
-	return join(tempRoot, ".agents", "skills", name);
+function sharedDir(): string {
+	return join(tempRoot, ".agents", "skills", "demo");
 }
 
 async function projectInstall(sourceDir: string, force?: boolean) {
@@ -88,6 +88,7 @@ describe("symlink-only skill installation", () => {
 		expect(await readlink(sharedDir())).toBe(join("..", "..", "package", "skills", "demo"));
 		expect(await readlink(outputDir())).toBe(join("..", "..", ".agents", "skills", "demo"));
 		expect(await readFile(join(outputDir(), "commands", "run.md"), "utf8")).toBe("run\n");
+		expect((await projectInstall(sourceDir)).agents[0]?.status).toBe("up-to-date");
 	});
 
 	it("overwrites only the conflicts at the paths force lists", async () => {
@@ -316,13 +317,6 @@ describe("symlink-only skill installation", () => {
 		expect(await readlink(outputDir())).toBe(join("..", "..", ".agents", "skills", "demo"));
 	});
 
-	it("leaves a healthy correct link up to date", async () => {
-		const sourceDir = await createSource();
-		await projectInstall(sourceDir);
-		const result = await projectInstall(sourceDir);
-		expect(result.agents[0]?.status).toBe("up-to-date");
-	});
-
 	it("repairs dangling and stale-target owned links", async () => {
 		const sourceDir = await createSource();
 		await mkdir(dirname(outputDir()), { recursive: true });
@@ -495,7 +489,7 @@ describe("symlink-only skill installation", () => {
 		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
 	});
 
-	it("unlinks owned healthy and dangling links but skips conflicts", async () => {
+	it("unlinks a dangling agent link but skips a conflicting directory", async () => {
 		const sourceDir = await createSource();
 		await projectInstall(sourceDir);
 		await rm(sourceDir, { recursive: true });
@@ -518,9 +512,10 @@ describe("symlink-only skill installation", () => {
 		const result = await withCwd(tempRoot, () =>
 			installSkill({ sourceDir, agents: ["codex", "opencode"], scope: "project" }),
 		);
-		expect(result.agents).toHaveLength(2);
-		expect(result.agents[0]?.outputDir).toBe(result.agents[1]?.outputDir);
-		expect(result.agents.map((entry) => entry.status)).toEqual(["installed", "installed"]);
+		expect(result.agents).toEqual([
+			{ agent: "codex", outputDir: sharedDir(), scope: "project", status: "installed" },
+			{ agent: "opencode", outputDir: sharedDir(), scope: "project", status: "installed" },
+		]);
 	});
 
 	it("requires valid SKILL.md frontmatter and the package skills/<name> layout", async () => {

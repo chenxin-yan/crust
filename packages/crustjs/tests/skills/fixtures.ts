@@ -2,6 +2,7 @@ import { vi } from "vite-plus/test";
 
 import type {
 	AnyCommandDefinition,
+	AnyCrust,
 	ArgDef,
 	CommandSectionInput,
 	CommandSnapshot,
@@ -9,13 +10,14 @@ import type {
 } from "../../src/index.ts";
 import { snapshot, Crust, defineCommand } from "../../src/index.ts";
 import { AGENTS } from "../../src/skills/agents.generated.ts";
+import { runBuildHooks } from "../build-hooks.ts";
 
-/** The value, or an error that names what was missing. */
-export function defined<T>(value: T | null | undefined, what: string): T {
-	if (value === null || value === undefined) {
-		throw new Error(`Expected ${what}`);
+export async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
+	const { files, error } = await runBuildHooks(app);
+	if (error !== undefined) {
+		throw new Error(error);
 	}
-	return value;
+	return files;
 }
 
 /** Unsets every variable that relocates an agent's global directory, so the host's do not leak in. */

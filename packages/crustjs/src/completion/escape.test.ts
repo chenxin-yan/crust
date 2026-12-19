@@ -73,8 +73,7 @@ describe("sanitizeFreeText", () => {
 		expect(sanitizeFreeText("a\tb")).toBe("a\tb");
 	});
 
-	it("replaces NUL, CR, LF, and other C0/C1 controls with a space", () => {
-		expect(sanitizeFreeText("a\nb")).toBe("a b");
+	it("replaces C0 controls other than tab, and DEL, with a space", () => {
 		expect(sanitizeFreeText("a\rb\nc")).toBe("a b c");
 		expect(sanitizeFreeText("a\0b")).toBe("a b");
 		expect(sanitizeFreeText("a\u001bb")).toBe("a b"); // ESC

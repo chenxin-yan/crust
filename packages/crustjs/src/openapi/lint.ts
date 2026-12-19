@@ -91,20 +91,6 @@ const UNFLAGGABLE = /^$|^(?:0|[1-9]\d*)$|^no-|^__proto__$|^-|[\s=]/;
 const UNUSABLE_COMMAND = /^$|[ \t\n\r\v\f]|^-|^__proto__$/;
 
 /**
- * Every problem with turning the spec's operations into commands: the model's diagnostics, then
- * each operation's that is not excluded, then command collisions and overrides of unknown
- * operations. Names are compared after {@link kebab}, so operationIds, tags and inputs that differ
- * only in case or separators collide. Each problem leaves its operation out.
- *
- * An input the mapping cannot offer (a parameter with an unsupported style, one described by
- * `content`, a cookie parameter, a non-JSON request body) is a problem only when the operation
- * cannot be called without it; an optional one just gets no flag.
- */
-export function lint(input: LintInput): Array<Diagnostic> {
-	return planCommands(input).diagnostics;
-}
-
-/**
  * The `crust build` error for the problems that need a decision ({@link PROBLEM_KINDS}), each with
  * its fix, or `undefined` when there is none.
  */
@@ -127,7 +113,7 @@ interface Plan {
 	commands: Array<CommandPlan>;
 }
 
-/** Plans the whole spec with diagnostics for {@link lint}, or just the IDs already checked at build time. */
+/** Plan the whole spec with diagnostics, or just the IDs already checked at build time. */
 export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>): Plan {
 	const { spec, override = {}, added = {} } = input;
 	const model = operations(spec, indexedIds);
@@ -421,14 +407,11 @@ export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>)
 		return { commands: placed, diagnostics };
 	}
 
-	const groups = new Set<string>();
 	const addedGroups = new Set<string>();
 	for (const group of Object.keys(added)) {
 		addGroup(addedGroups, group);
 	}
-	for (const group of addedGroups) {
-		groups.add(group);
-	}
+	const groups = new Set(addedGroups);
 	// A skipped operation becomes no command, so it clashes with nothing.
 	const skipped = new Set(
 		diagnostics.flatMap(({ code, operationId }) =>

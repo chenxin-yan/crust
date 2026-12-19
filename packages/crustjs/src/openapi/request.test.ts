@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
-import { defined } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { run, Crust, CrustError, defineCommand } from "../index.ts";
 import type { ApiClient } from "./client.ts";
 import { defineApi } from "./define-api.ts";
@@ -132,25 +132,18 @@ function request(id: string, input?: Parameters<typeof buildRequest>[1]) {
 	return { path, method: init.method, headers: Object.fromEntries(init.headers), body: init.body };
 }
 
-/** The error `buildRequest()` throws. */
 function failure(id: string, input?: Parameters<typeof buildRequest>[1]): Error {
 	try {
 		buildRequest(op(id), input);
 	} catch (error) {
-		if (!(error instanceof Error)) {
-			throw error;
-		}
+		assert.instanceOf(error, CrustError);
 		return error;
 	}
 	throw new Error("buildRequest did not throw");
 }
 
-/** The `Response` that `call()` returned unread. */
 function unread(value: unknown): Response {
-	// oxlint-disable-next-line @nkzw/no-instanceof -- `call()` returns the runtime's own `Response`, and `instanceof` is the only check that narrows `unknown` to it.
-	if (!(value instanceof Response)) {
-		throw new Error("Expected call() to return a Response");
-	}
+	assert.instanceOf(value, Response, "Expected call() to return a Response");
 	return value;
 }
 
@@ -195,8 +188,7 @@ describe("buildRequest", () => {
 		],
 		[
 			"getPost",
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes a nested object as a query value, which the input's type rejects.
-			{ path: { id: "1", slug: "s" }, query: { draft: { yes: { deep: true } } as never } },
+			{ path: { id: "1", slug: "s" }, query: { draft: { yes: { deep: true } } } },
 			'getPost: the query parameter "draft" must be a scalar, an array of scalars, or an object of scalars',
 		],
 		["createUser", {}, "createUser: missing the request body"],
@@ -205,7 +197,6 @@ describe("buildRequest", () => {
 	])("rejects %s with %j before any request", (id, input, message) => {
 		const error = failure(id, input);
 
-		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({ code: "VALIDATION", message });
 	});
 
@@ -239,7 +230,6 @@ describe("buildRequest", () => {
 		(value) => {
 			const error = failure("getPost", { path: { id: value, slug: "s" } });
 
-			expect(error).toBeInstanceOf(CrustError);
 			expect(error).toMatchObject({
 				code: "VALIDATION",
 				message: 'getPost: the path parameter "id" would make an empty, "." or ".." path segment',
@@ -253,7 +243,6 @@ describe("buildRequest", () => {
 			header: { "X-Trace": "SECRET_SENTINEL\nx" },
 		});
 
-		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "VALIDATION",
 			message: 'getPost: the header parameter "X-Trace" has characters HTTP does not allow',
@@ -282,7 +271,6 @@ describe("buildRequest", () => {
 	])("rejects a body that is %s before any request", (_, body) => {
 		const error = failure("createUser", { body });
 
-		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
 			code: "VALIDATION",
 			message: "createUser: the request body cannot be sent as JSON",
@@ -332,7 +320,6 @@ describe("call()", () => {
 		headers: Record<string, string>;
 		body?: string;
 	}> = [];
-	let respond: () => Response;
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		fetched.length = 0;
@@ -340,7 +327,6 @@ describe("call()", () => {
 
 	/** Runs `use` with the client of an app over `spec`, with fetch answering `response`. */
 	async function withClient<T>(response: () => Response, use: (api: ApiClient) => Promise<T>) {
-		respond = response;
 		vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
 			fetched.push({
 				url: url.href,
@@ -351,7 +337,7 @@ describe("call()", () => {
 						body: typeof init.body === "string" ? init.body : await new Response(init.body).text(),
 					}),
 			});
-			return respond();
+			return response();
 		});
 		const acme = defineApi({ spec, baseUrl: "https://api.example.com/v1" }).auth(() => ({
 			authorization: "Bearer secret",
@@ -495,14 +481,11 @@ describe("call()", () => {
 					.catch((error_: unknown) => error_),
 		);
 
-		expect(error).toBeInstanceOf(ApiResponseError);
+		assert.instanceOf(error, ApiResponseError);
 		expect(error).toMatchObject({
 			status: 404,
 			message: "GET /users/1/posts/s: HTTP 404 Not Found",
 		});
-		if (!(error instanceof ApiResponseError)) {
-			throw error;
-		}
 		expect(error.headers.get("retry-after")).toBe("7");
 	});
 
@@ -515,14 +498,11 @@ describe("call()", () => {
 			(api) => api.call("status").catch((error_: unknown) => error_),
 		);
 
-		expect(error).toBeInstanceOf(ApiResponseError);
+		assert.instanceOf(error, ApiResponseError);
 		expect(error).toMatchObject({
 			status: 200,
 			message: "GET /status: HTTP 200 answered application/json that is not valid JSON",
 		});
-		if (!(error instanceof ApiResponseError)) {
-			throw error;
-		}
 		// The parser's own error quotes the body.
 		expect(error.cause).toBeUndefined();
 		expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain("SECRET");
@@ -533,10 +513,12 @@ describe("call()", () => {
 			openapi: "3.1.0",
 			paths: { "/a": { get: { operationId: "same" } }, "/b": { get: { operationId: "same" } } },
 		};
-		const errors = await withClient(
-			() => Response.json({}),
-			async (api) => [await api.call("nope").catch((error: unknown) => error)],
-		);
+		await expect(
+			withClient(
+				() => Response.json({}),
+				(api) => api.call("nope"),
+			),
+		).rejects.toEqual(new Error('api: no operation "nope" in the OpenAPI document'));
 		const acme = defineApi({ spec: shared, baseUrl: "https://api.example.com" });
 		const outcome = await run(
 			new Crust("tool")
@@ -549,7 +531,6 @@ describe("call()", () => {
 			["call"],
 		);
 
-		expect(errors).toEqual([new Error('api: no operation "nope" in the OpenAPI document')]);
 		expect(outcome).toMatchObject({
 			status: "failed",
 			error: new Error('api: the operationId "same" is ambiguous (GET /a, GET /b)'),

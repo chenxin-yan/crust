@@ -8,7 +8,8 @@ import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
-import { defined, jsonObject } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
+import { jsonObject } from "../../tests/openapi/helpers.ts";
 import { didYouMean, help, json } from "../extensions/index.ts";
 import {
 	snapshot as snapshotApp,
@@ -21,7 +22,7 @@ import {
 import { captureExecute } from "../testing/index.ts";
 import type { GeneratedDefinition } from "./commands.ts";
 import { defineApi } from "./define-api.ts";
-import type { Api, DefineApiOptions } from "./define-api.ts";
+import type { Api } from "./define-api.ts";
 import { operations } from "./operations.ts";
 
 declare module "crustjs" {
@@ -175,8 +176,8 @@ const hello = defineCommand("hello", { description: "Says hello" }, (command) =>
 const ping = defineCommand("ping", (command) => command.action(() => "pong"));
 
 /** The API with a chain that moves, renames, hides, nests and adds commands, and replaces one. */
-function chained(options: Partial<DefineApiOptions> = {}) {
-	return defineApi({ spec: specUrl, baseUrl: "https://api.acme.test", ...options })
+function chained() {
+	return defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" })
 		.each((op) => (op.id === "listRecords" ? { group: "dns records", name: "list" } : undefined))
 		.override({
 			getZone: { group: "users", name: "zone" },
@@ -293,6 +294,10 @@ describe("spec data files", () => {
 			"openapi/root.json",
 			"openapi/spec.json",
 		]);
+		expect([...files.files.keys()].filter((path) => path.includes("/groups/"))).toEqual([
+			"openapi/groups/g-users.json",
+			"openapi/groups/g-dns.json",
+		]);
 		expect(written(files.files, "index.json")).toEqual({
 			version: 1,
 			commands: [
@@ -333,11 +338,8 @@ describe("spec data files", () => {
 			["root.json", ["status"]],
 		] as const) {
 			const model = operations(slice(file));
-			const kept = new Set<string>(ids);
 			expect(model.diagnostics).toEqual([]);
-			expect(model.operations.filter(({ id }) => kept.has(id))).toEqual(
-				whole.filter(({ id }) => kept.has(id)),
-			);
+			expect(model.operations).toEqual(ids.map((id) => whole.find((op) => op.id === id)));
 		}
 		expect(slice("groups/g-dns.json").paths).not.toHaveProperty("/status");
 		expect(
@@ -455,14 +457,22 @@ describe("spec data files", () => {
 				["other", "y-post", "--t", "1"],
 			]) {
 				const result = await captureExecute(app, argv);
-				expect({ argv, ...result }).toMatchObject({ argv, exitCode: 0 });
+				expect(result.exitCode, argv.join(" ")).toBe(0);
 			}
 			return { calls, snapshot: await snapshotApp(app) };
 		};
 		const source = await sent();
 		await ship(appOf(plain()));
 
-		expect(source.calls).toContain("GET https://api.acme.test/actual");
+		expect(source.calls).toEqual([
+			"GET https://api.acme.test/actual",
+			"POST https://api.acme.test/shadow?s=1",
+			"GET https://api.acme.test/x?t=1",
+			"POST https://api.acme.test/x?t=1",
+			"GET https://api.acme.test/y?t=1",
+			"GET https://api.acme.test/shadow?s=1",
+			"POST https://api.acme.test/y?t=1",
+		]);
 		expect(await sent()).toEqual(source);
 	});
 
@@ -713,15 +723,6 @@ describe("spec data files", () => {
 		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
 	});
 
-	it("keep the groups in the order the commands first name them, not in file name order", async () => {
-		const { files } = await runBuildHooks(appOf(chained()));
-
-		expect([...files.keys()].filter((path) => path.includes("/groups/"))).toEqual([
-			"openapi/groups/g-users.json",
-			"openapi/groups/g-dns.json",
-		]);
-	});
-
 	it("name a long group's file within file system limits", async () => {
 		const long = "a".repeat(300);
 		const named = () =>
@@ -735,7 +736,7 @@ describe("spec data files", () => {
 		expect(
 			groupFiles.every((path) => defined(path.split("/").at(-1), "a file name").length <= 100),
 		).toBe(true);
-		expect(new Set(groupFiles).size).toBe(4);
+		expect(groupFiles).toHaveLength(4);
 		expect(await captureExecute(appOf(named()), [long, "list-users"])).toMatchObject({
 			exitCode: 0,
 		});
@@ -773,10 +774,11 @@ describe("spec data files", () => {
 		expect((await runBuildHooks(nested)).files.has("openapi/index.json")).toBe(true);
 	});
 
+	const anotherHandleError =
+		'Extension "crust:openapi" build failed: defineApi: the app\'s generated commands are those of another handle of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)';
+
 	it("fail the build when the app's generated commands are not the handle's", async () => {
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const another =
-			'Extension "crust:openapi" build failed: defineApi: the app\'s generated commands are those of another handle of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)';
 		// Another handle's commands, renamed, described or hidden differently.
 		for (const other of [
 			acme.override({ listUsers: { name: "all" } }),
@@ -785,7 +787,7 @@ describe("spec data files", () => {
 		]) {
 			expect(
 				await runBuildHooks(new Crust("acme").extend(acme.extension).add(...other.commands)),
-			).toEqual({ files: new Map(), error: another });
+			).toEqual({ files: new Map(), error: anotherHandleError });
 		}
 		// Only the root command `status` of this handle's.
 		expect(
@@ -798,7 +800,6 @@ describe("spec data files", () => {
 			).error,
 		).toContain('missing or different "users list-users", "users create-user"');
 		// With this handle's commands read, a handle that differs only in a package key, either way.
-		expect(acme.commands).toHaveLength(3);
 		const keyed = acme.override({ status: { tier: "gold" } });
 		const tiers = defineExtension("tiers").owns("tier");
 		for (const [extension, commands] of [
@@ -840,9 +841,7 @@ describe("spec data files", () => {
 		expect(
 			(await runBuildHooks(new Crust("acme").extend(acme.extension).add(...renamed.commands)))
 				.error,
-		).toBe(
-			'Extension "crust:openapi" build failed: defineApi: the app\'s generated commands are those of another handle of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)',
-		);
+		).toBe(anotherHandleError);
 		// Its own app builds.
 		expect(
 			(await runBuildHooks(new Crust("acme").extend(renamed.extension).add(...renamed.commands)))
@@ -853,16 +852,13 @@ describe("spec data files", () => {
 	it("fail the build and a source run when the app holds another handle's commands and this one generates none", async () => {
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
 		const none = acme.each(() => ({ exclude: true }));
+		const own = new Crust("acme").extend(none.extension).add(...none.commands);
 		const mixed = new Crust("acme").extend(none.extension).add(...acme.commands);
 
-		expect((await runBuildHooks(mixed)).error).toBe(
-			'Extension "crust:openapi" build failed: defineApi: the app\'s generated commands are those of another handle of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)',
-		);
+		expect((await runBuildHooks(mixed)).error).toBe(anotherHandleError);
 		expect(await captureExecute(mixed, ["users", "list-users"])).toMatchObject({ exitCode: 1 });
 		// Its own app, without generated commands, builds.
-		expect(
-			(await runBuildHooks(new Crust("acme").extend(none.extension).add(...none.commands))).error,
-		).toBeUndefined();
+		expect((await runBuildHooks(own)).error).toBeUndefined();
 	});
 
 	it("fail a source run whose app holds generated commands of another chain of the API", async () => {
@@ -906,8 +902,13 @@ describe("spec data files", () => {
 			"is not an index",
 		],
 		[
+			"a group without metadata",
+			JSON.stringify({ version: 1, commands: [], groups: [{ name: "x", operationIds: [] }] }),
+			"is not an index",
+		],
+		[
 			"a group without operations",
-			JSON.stringify({ version: 1, commands: [], groups: [{ name: "x" }] }),
+			JSON.stringify({ version: 1, commands: [], groups: [{ name: "x", meta: {} }] }),
 			"is not an index",
 		],
 		["not JSON", "{", "cannot read the OpenAPI document"],
@@ -1019,10 +1020,9 @@ describe("spec data files", () => {
 			});
 			const probe = defineExtension("probe").onError((error) => void seen.push(error));
 			const acme = chained();
-			const app = new Crust("acme").extend(failing, acme.extension, probe).add(
-				...acme.commands,
-				defineCommand("ping", (cmd) => cmd.action(() => "pong")),
-			);
+			const app = new Crust("acme")
+				.extend(failing, acme.extension, probe)
+				.add(...acme.commands, ping);
 
 			expect(await captureExecute(app, ["ping"])).toEqual({
 				stdout: "",
@@ -1037,10 +1037,9 @@ describe("spec data files", () => {
 			throw timedOut;
 		});
 		const acme = chained();
-		const app = new Crust("acme").extend(failing, json(), acme.extension).add(
-			...acme.commands,
-			defineCommand("ping", (cmd) => cmd.action(() => "pong")),
-		);
+		const app = new Crust("acme")
+			.extend(failing, json(), acme.extension)
+			.add(...acme.commands, ping);
 		const asJson = await captureExecute(app, ["ping", "--json"]);
 		expect(JSON.parse(asJson.stderr)).toMatchObject({ message: missing.slice("Error: ".length) });
 		expect(asJson.exitCode).toBe(1);

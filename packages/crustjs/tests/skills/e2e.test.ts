@@ -122,7 +122,7 @@ await execute(new Crust("tool").extend(skills()).action(() => {}));`,
 		},
 	);
 
-	it("builds once and links directly to the packaged source", async () => {
+	it("builds, discovers and reads a packaged skill through an agent link", async () => {
 		tempRoot = await mkdtemp(join(tmpdir(), "crust-skills-e2e-"));
 		const app = new Crust("demo", { description: "Demo CLI" })
 			.action(() => {})

@@ -1,6 +1,7 @@
 import type { JsonObject } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
+import { extraKeys } from "../../tests/helpers.ts";
 import { makeCommand, snapshotFixture } from "../../tests/skills/fixtures.ts";
 import { confirmation, json, schema } from "../extensions/index.ts";
 import type { ArgDef, CommandSnapshot } from "../index.ts";
@@ -20,24 +21,13 @@ const baseMeta: SkillMeta = {
 	description: "A test CLI tool",
 };
 
-/**
- * Finds a rendered file by path from the result array.
- */
 function findFile(files: Array<RenderedFile>, path: string): RenderedFile | undefined {
 	return files.find((f) => f.path === path);
 }
 
-function hasTextContent(
-	file: RenderedFile | undefined,
-): file is RenderedFile & { content: string } {
-	return typeof file?.content === "string";
-}
-
 function expectTextContent(file: RenderedFile | undefined): string {
-	expect(file).toBeDefined();
-	expect(hasTextContent(file)).toBe(true);
-	if (!hasTextContent(file)) {
-		throw new Error("Expected rendered text content");
+	if (typeof file?.content !== "string") {
+		throw new Error(file ? `Expected text in ${file.path}` : "Expected a rendered file");
 	}
 	return file.content;
 }
@@ -48,15 +38,8 @@ async function render(
 	return renderSkill(await snapshotFixture(fixture), baseMeta);
 }
 
-/**
- * Builds a simple command snapshot from a makeCommand call for testing.
- */
-async function buildSimpleSnapshot(): Promise<CommandSnapshot> {
-	const cmd = makeCommand({
-		meta: { name: "test-cli", description: "A test CLI tool" },
-		run() {},
-	});
-	return await snapshotFixture(cmd);
+function buildSimpleSnapshot(): Promise<CommandSnapshot> {
+	return snapshotFixture({ meta: baseMeta, run() {} });
 }
 
 /** Standard Schema whose output converts to `jsonSchema`. */
@@ -79,8 +62,7 @@ describe("renderSkill", () => {
 			const files = renderSkill(snapshot, meta);
 			const skill = findFile(files, "SKILL.md");
 
-			expect(skill?.content).toContain("metadata:");
-			expect(skill?.content).toContain('  version: "1.2.3"');
+			expect(skill?.content).toContain('metadata:\n  version: "1.2.3"');
 		});
 
 		it("omits the metadata block when no version is provided", async () => {
@@ -99,22 +81,6 @@ describe("renderSkill", () => {
 
 			expect(skill?.content).toContain("## Usage");
 			expect(skill?.content).toContain("root command is directly executable");
-		});
-
-		it("omits usage section when root is not runnable", async () => {
-			const child = makeCommand({
-				meta: { name: "child" },
-				run() {},
-			});
-			const root = makeCommand({
-				meta: { name: "app", description: "App" },
-				subCommands: { child },
-			});
-
-			const files = await render(root);
-			const skill = findFile(files, "SKILL.md");
-
-			expect(skill?.content).not.toContain("root command is directly executable");
 		});
 
 		it("escapes YAML-special characters in description", async () => {
@@ -146,7 +112,6 @@ describe("renderSkill", () => {
 			const files = await render(root);
 			const skill = findFile(files, "SKILL.md");
 
-			expect(skill).toBeDefined();
 			expect(skill?.content).toContain("## Command Reference");
 			expect(skill?.content).toContain("| Command | Type | Description | Documentation |");
 			expect(skill?.content).toContain(
@@ -175,11 +140,8 @@ describe("renderSkill", () => {
 			const files = await render(hybrid);
 			const skill = findFile(files, "SKILL.md");
 
-			// hybrid is both runnable and has children
 			expect(skill?.content).toContain("| `hybrid` | runnable, group |");
-			// group has children but is not runnable
 			expect(skill?.content).toContain("| `hybrid group` | group |");
-			// leaf is runnable with no children
 			expect(skill?.content).toContain("| `hybrid group leaf` | runnable |");
 		});
 	});
@@ -206,7 +168,7 @@ describe("renderSkill", () => {
 						variadic: true,
 						description: "Extra files",
 					},
-				] as Array<ArgDef>,
+				],
 				run() {},
 			});
 
@@ -225,7 +187,7 @@ describe("renderSkill", () => {
 				args: [
 					{ name: "task", type: "string", required: true },
 					{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-				] as Array<ArgDef>,
+				],
 				run() {},
 			});
 			const files = await render(cmd);
@@ -234,22 +196,23 @@ describe("renderSkill", () => {
 			);
 		});
 
-		it("omits arguments and flags sections when neither is defined", async () => {
+		it("omits arguments, flags and parent navigation for a bare root", async () => {
 			const cmd = makeCommand({
 				meta: { name: "serve" },
 				run() {},
 			});
 
 			const files = await render(cmd);
-			const serve = findFile(files, "commands/serve.md");
+			const serve = expectTextContent(findFile(files, "commands/serve.md"));
 
-			expect(serve?.content).not.toContain("## Arguments");
-			expect(serve?.content).not.toContain("## Flags");
+			expect(serve).not.toContain("## Arguments");
+			expect(serve).not.toContain("## Flags");
+			expect(serve).not.toContain("Parent:");
 		});
 	});
 
 	describe("group command files", () => {
-		it("lists subcommands with links", async () => {
+		it("links every command from SKILL.md and each subcommand from its group", async () => {
 			const add = makeCommand({
 				meta: { name: "add", description: "Add a remote" },
 				run() {},
@@ -268,13 +231,22 @@ describe("renderSkill", () => {
 			});
 
 			const files = await render(root);
-			const remoteFile = findFile(files, "commands/remote.md");
+			const skill = expectTextContent(findFile(files, "SKILL.md"));
+			const paths = [
+				"commands/git.md",
+				"commands/remote.md",
+				"commands/remote/add.md",
+				"commands/remote/remove.md",
+			];
+			expect(files.map((file) => file.path)).toEqual(["SKILL.md", ...paths]);
+			for (const path of paths) {
+				expect(skill).toContain(`[${path}](${path})`);
+			}
 
-			expect(remoteFile?.content).toContain("## Subcommands");
-			expect(remoteFile?.content).toContain("[`add`]");
-			expect(remoteFile?.content).toContain("[`remove`]");
-			expect(remoteFile?.content).toContain("Add a remote");
-			expect(remoteFile?.content).toContain("Remove a remote");
+			const remoteFile = expectTextContent(findFile(files, "commands/remote.md"));
+			expect(remoteFile).toContain("## Subcommands");
+			expect(remoteFile).toContain("- [`add`](remote/add.md) - Add a remote");
+			expect(remoteFile).toContain("- [`remove`](remote/remove.md) - Remove a remote");
 		});
 
 		it("includes usage section when group is also runnable", async () => {
@@ -314,42 +286,15 @@ describe("renderSkill", () => {
 			});
 
 			const files = await render(parent);
+			const skill = expectTextContent(findFile(files, "SKILL.md"));
+			expect(skill).not.toContain("## Usage");
+			expect(skill).not.toContain("root command is directly executable");
 			const parentFile = findFile(files, "commands/parent.md");
 
 			expect(parentFile?.content).not.toContain("## Usage");
 			expect(parentFile?.content).not.toContain("## Arguments");
 			expect(parentFile?.content).not.toContain("## Flags");
 			expect(parentFile?.content).toContain("## Subcommands");
-		});
-	});
-
-	describe("link integrity", () => {
-		it("SKILL.md command reference lists all generated command files", async () => {
-			const add = makeCommand({
-				meta: { name: "add" },
-				run() {},
-			});
-			const remote = makeCommand({
-				meta: { name: "remote" },
-				subCommands: { add },
-			});
-			const root = makeCommand({
-				meta: { name: "git" },
-				subCommands: { remote },
-			});
-
-			const files = await render(root);
-			const skillContent = expectTextContent(findFile(files, "SKILL.md"));
-			const commandFiles = files.filter((f) => f.path.startsWith("commands/")).map((f) => f.path);
-			expect(commandFiles.toSorted()).toEqual([
-				"commands/git.md",
-				"commands/remote.md",
-				"commands/remote/add.md",
-			]);
-
-			for (const cmdPath of commandFiles) {
-				expect(skillContent).toContain(cmdPath);
-			}
 		});
 	});
 
@@ -375,7 +320,6 @@ describe("renderSkill", () => {
 			const files = await render(root);
 
 			const deepFile = findFile(files, "commands/level2/level3/deep.md");
-			expect(deepFile).toBeDefined();
 			expect(deepFile?.content).toContain("# `root level2 level3 deep`");
 			expect(deepFile?.content).toContain("Parent: [`root level2 level3`](../level3.md)");
 			expect(deepFile?.content).toContain("[Skill Overview](../../../SKILL.md)");
@@ -396,17 +340,10 @@ describe("renderSkill", () => {
 			const files = await render(cmd);
 			const testContent = expectTextContent(findFile(files, "commands/test.md"));
 
-			// Pipe should be escaped inside table cells
-			expect(testContent).toContain(String.raw`Use enable \| disable to toggle`);
-			// But the raw | should not appear unescaped in a table row
-			const tableRows = testContent
+			const rows = testContent
 				.split("\n")
-				.filter((l) => l.startsWith("| ") && l.includes("enable"));
-			for (const row of tableRows) {
-				// Count unescaped pipes — they should only be column separators
-				const cells = row.split(/(?<!\\)\|/).filter((c) => c.trim());
-				expect(cells.length).toBe(4); // Flag, Type, Required, Description
-			}
+				.filter((line) => line.startsWith("| ") && line.includes("enable"));
+			expect(rows).toEqual(["| `--mode` | string | No | Use enable \\| disable to toggle |"]);
 		});
 
 		it.each(["\n", "\r\n", "\r"])("flattens %j line breaks within table cells", async (eol) => {
@@ -441,18 +378,6 @@ describe("renderSkill", () => {
 
 			// Outside tables, the raw description is preserved as-is
 			expect(test?.content).toContain("Use `--flag` to enable | disable features");
-		});
-
-		it("root command file does not have parent navigation", async () => {
-			const cmd = makeCommand({
-				meta: { name: "app" },
-				run() {},
-			});
-
-			const files = await render(cmd);
-			const app = findFile(files, "commands/app.md");
-
-			expect(app?.content).not.toContain("Parent:");
 		});
 	});
 
@@ -710,8 +635,7 @@ describe("renderSkill", () => {
 			const arg = { name: "file", type: "string" as const, description: "The file" };
 			Object.assign(arg, owned);
 			const app = new Crust("app")
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `.owns()` takes only the field names this Extension's types declare; the two here are declared only at runtime.
-				.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
+				.extend(defineExtension("owner").owns(...extraKeys("env", "deprecated")))
 				.args(arg)
 				.action(() => {});
 			const files = renderSkill(await snapshotApp(app), baseMeta);

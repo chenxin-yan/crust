@@ -304,21 +304,21 @@ describe("writeSkills", () => {
 	});
 
 	it.each([
-		["../../../escaped", '"../../../escaped"'],
-		[String.raw`..\..\escaped`, String.raw`"..\..\escaped"`],
-		["..", '".."'],
-		["con", '"con"'],
-		["NUL.txt", '"NUL.txt"'],
-		["COM\u00b9", '"COM\u00b9"'],
-		["stream:name", '"stream:name"'],
-		["bad\u0001name", '"bad\u0001name"'],
-	])("rejects command name %s that is not one portable file segment", async (name, quoted) => {
+		"../../../escaped",
+		String.raw`..\..\escaped`,
+		"..",
+		"con",
+		"NUL.txt",
+		"COM\u00b9",
+		"stream:name",
+		"bad\u0001name",
+	])("rejects command name %s that is not one portable file segment", async (name) => {
 		const outDir = join(tempRoot, "out", "skills");
 		await mkdir(join(outDir, "previous"), { recursive: true });
 		const app = createApp().add(defineCommand(name, (command) => command.action(() => {})));
 
 		const result = writeSkills({ app, outDir, version: "1.0.0" });
-		await expect(result).rejects.toThrow(`Cannot generate skills for command name ${quoted}`);
+		await expect(result).rejects.toThrow(`Cannot generate skills for command name "${name}"`);
 		expect(await readdir(outDir)).toEqual(["previous"]);
 		expect((await readdir(tempRoot)).toSorted()).toEqual(["out"]);
 		expect(await readdir(join(tempRoot, "out"))).toEqual(["skills"]);

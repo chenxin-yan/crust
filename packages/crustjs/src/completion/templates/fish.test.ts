@@ -9,7 +9,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
-import { defined } from "../../../tests/completion/helpers.ts";
+import { defined } from "../../../tests/helpers.ts";
 import { snapshot, Crust } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
@@ -73,39 +73,42 @@ const fixture: CompletionCommand = {
 	],
 };
 
+const choice = (
+	name: string,
+	choices: Array<string>,
+	variadic: CompletionCommand["args"][number]["variadic"] = false,
+): CompletionCommand["args"][number] => ({
+	name,
+	type: "string",
+	variadic,
+	choices,
+});
+
 afterEach(reapBoundedProcesses);
 
 describe("renderFish", () => {
 	it("disables global file completion before emitting rules", () => {
 		const script = renderFish(fixture, "mycli", "1.0.0");
-		// Sole guard that url/json/non-path values don't fall back to
-		// filename completion. Bin name is single-quoted as defence-in-depth.
-		expect(script).toContain("complete -c 'mycli' -f");
+		expect(script.split("\n").find((line) => line.startsWith("complete -c "))).toBe(
+			"complete -c 'mycli' -f",
+		);
 	});
 
 	it("emits subcommand rules gated on __<ident>_path_at_arg at the top level", () => {
 		const script = renderFish(fixture, "mycli", "1.0.0");
-		// Top-level rules use the variadic zero offset before the root's
-		// child spellings, matching the path at any non-child positional.
-		expect(script).toContain(String.raw`-n '__mycli_path_at_arg \'*0\' \'build deploy dep\''`);
-		// Build / deploy / deploy-alias rules each carry their own `-a`.
-		expect(script).toMatch(/-f -a 'build' -d 'Build artifact'/);
-		expect(script).toMatch(/-f -a 'deploy' -d 'Deploy'/);
-		expect(script).toMatch(/-f -a 'dep' -d 'Deploy'/);
+		const gate = String.raw`-n '__mycli_path_at_arg \'<*0\' \'build deploy dep\''`;
+		expect(script).toContain(`${gate} -f -a 'build' -d 'Build artifact'`);
+		expect(script).toContain(`${gate} -f -a 'deploy' -d 'Deploy'`);
+		expect(script).toContain(`${gate} -f -a 'dep' -d 'Deploy'`);
 	});
 
 	it("emits choice flags as one rule per candidate", () => {
 		const script = renderFish(fixture, "mycli", "1.0.0");
-		// We deliberately emit one `complete` rule per candidate — fish
-		// accumulates them — so we never need to embed a multi-value
-		// list inside a single shell-token (which would force
-		// triple-nested fish quoting).
-		expect(script).toMatch(/-x -l 'target' -a 'browser'/);
-		expect(script).toMatch(/-x -l 'target' -a 'bun'/);
-		expect(script).toMatch(/-x -l 'target' -a 'node'/);
-		expect(script).toMatch(/-x -l 'platform' -a 'browser'/);
-		expect(script).toMatch(/-x -l 'platform' -a 'bun'/);
-		expect(script).toMatch(/-x -l 'platform' -a 'node'/);
+		for (const name of ["target", "platform"]) {
+			for (const value of ["browser", "bun", "node"]) {
+				expect(script).toContain(`-x -l '${name}' -a '${value}'`);
+			}
+		}
 	});
 
 	it("negates deeper subcommand candidates via the helper's leaf-block list", () => {
@@ -145,61 +148,32 @@ describe("renderFish", () => {
 				{
 					name: "two",
 					flags: [],
-					args: [
-						{
-							name: "first",
-							type: "string",
-							variadic: false,
-							choices: ["alpha", "beta"],
-						},
-						{
-							name: "second",
-							type: "string",
-							variadic: false,
-							choices: ["gamma", "delta"],
-						},
-					],
+					args: [choice("first", ["alpha", "beta"]), choice("second", ["gamma", "delta"])],
 					subCommands: [],
 				},
 				{
 					name: "vary",
 					flags: [],
-					args: [
-						{
-							name: "items",
-							type: "string",
-							variadic: true,
-							choices: ["a", "b"],
-						},
-					],
+					args: [choice("items", ["a", "b"], true)],
 					subCommands: [],
 				},
 			],
 		};
 		const script = renderFish(spec, "mp", "1.0.0");
 
-		// The per-arg-index helper is emitted exactly once.
-		expect(script).toContain("function __mp_path_at_arg");
-
-		// Slot 0 of `two` -> exact spec `0`; one rule per choice value.
-		expect(script).toContain(String.raw`-n '__mp_path_at_arg \'two\' \'0\' \'\''`);
-		expect(
-			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'two\' \'0\'`))
-				.length,
-		).toBe(2); // one rule per choice value
-
-		// Slot 1 of `two` -> exact spec `1`.
-		expect(
-			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'two\' \'1\'`))
-				.length,
-		).toBe(2);
-
-		// `vary`'s variadic arg lives at index 0 and is declared variadic
-		// -> spec is `*0` (matches every slot >= 0).
-		expect(
-			script.split("\n").filter((l) => l.includes(String.raw`__mp_path_at_arg \'vary\' \'*0\'`))
-				.length,
-		).toBe(2);
+		expect(script.match(/^function __mp_path_at_arg$/gm)).toHaveLength(1);
+		for (const [command, slot, expected] of [
+			["two", "0", ["alpha", "beta"]],
+			["two", "1", ["gamma", "delta"]],
+			["vary", "*0", ["a", "b"]],
+		] as const) {
+			const gate = String.raw`-n '__mp_path_at_arg \'${command}\' \'${slot}\' \'\''`;
+			const choices = script
+				.split("\n")
+				.filter((line) => line.includes(gate))
+				.map((line) => line.match(/ -a '([^']+)'/)?.[1]);
+			expect(choices, gate).toEqual(expected);
+		}
 	});
 
 	it("offers and routes every doc-model spelling, including one-character aliases", async () => {
@@ -311,15 +285,7 @@ describe("renderFish · punctuation shorts and complete functions", () => {
 	});
 });
 
-const fishAvailable = await isFishAvailable();
-const describeIfFish = fishAvailable ? describe : describe.skip;
-
-const slot = (name: string, choices: Array<string>): CompletionCommand["args"][number] => ({
-	name,
-	type: "string",
-	variadic: false,
-	choices,
-});
+const describeIfFish = (await isFishAvailable()) ? describe : describe.skip;
 
 describeIfFish("renderFish · subprocess completion", () => {
 	let scriptPath: string;
@@ -342,7 +308,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 			["mycli deploy ", ["prod"]],
 			["mycli build --target ", ["browser", "bun", "node"]],
 		] as const) {
-			expect(await fishComplete(scriptPath, line)).toEqual([...expected]);
+			expect(await fishComplete(scriptPath, line), line).toEqual(expected);
 		}
 	});
 
@@ -387,13 +353,13 @@ describeIfFish("renderFish · subprocess completion", () => {
 						{
 							name: "prod",
 							flags: [valueFlag, quietFlag, region],
-							args: [slot("first", ["alpha", "beta"]), slot("second", ["gamma", "delta"])],
+							args: [choice("first", ["alpha", "beta"]), choice("second", ["gamma", "delta"])],
 							subCommands: [],
 						},
 						{
 							name: "local",
 							flags: [valueFlag, quietFlag],
-							args: [slot("target", ["here"])],
+							args: [choice("target", ["here"])],
 							subCommands: [],
 						},
 						{
@@ -403,7 +369,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 								quietFlag,
 								{ name: "region", spellings: ["--region"], type: "boolean", takesValue: false },
 							],
-							args: [slot("target", ["there"])],
+							args: [choice("target", ["there"])],
 							subCommands: [],
 						},
 					],
@@ -441,7 +407,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 			["vcli -- ", []],
 		] as const) {
 			const candidates = await fishComplete(path, line);
-			expect({ line, candidates }).toEqual({ line, candidates: [...expected] });
+			expect(candidates, line).toEqual(expected);
 		}
 
 		// Core accepts one-character canonical names and aliases as both
@@ -467,11 +433,7 @@ describeIfFish("renderFish · subprocess completion", () => {
 				["vcli -xp dev deploy ", []],
 			] as const) {
 				const candidates = await fishComplete(variantPath, line);
-				expect.soft({ variant, line, candidates }).toEqual({
-					variant,
-					line,
-					candidates: [...expected],
-				});
+				expect.soft(candidates, `${variant}: ${line}`).toEqual(expected);
 			}
 		}
 	});
@@ -492,17 +454,6 @@ describe('renderFish · "passthrough"', () => {
 		expect(script).toContain(`-n '__mycli_path_at_arg \\'<0\\' \\'\\'' -l 'rm'`);
 		expect(script).toContain(`-n '__mycli_path_at_arg \\'<0\\' \\'\\'' -l 'no-rm'`);
 	});
-});
-
-const choice = (
-	name: string,
-	choices: Array<string>,
-	variadic: CompletionCommand["args"][number]["variadic"] = false,
-): CompletionCommand["args"][number] => ({
-	name,
-	type: "string",
-	variadic,
-	choices,
 });
 
 describeIfFish("renderFish · afterDoubleDash", () => {
@@ -586,7 +537,7 @@ describeIfFish("renderFish · afterDoubleDash", () => {
 				["mycli box - --r", []],
 			] as const) {
 				const candidates = await fishComplete(path, line);
-				expect({ line, candidates }).toEqual({ line, candidates: [...expected] });
+				expect(candidates, line).toEqual(expected);
 			}
 		} finally {
 			await rm(tmpDir, { recursive: true, force: true });
@@ -623,7 +574,6 @@ describe("renderFish — url/path/json value-flag handling", () => {
 	it("emits __fish_complete_path for path flags", () => {
 		const script = renderFish(valueTypeFixture, "mycli", "1.0.0");
 		const line = script.split("\n").find((l) => l.includes("-l 'out'"));
-		expect(line).toBeDefined();
 		expect(line).toContain("-a '(__fish_complete_path)'");
 		expect(line).toContain("-r");
 	});
@@ -640,13 +590,10 @@ describe("renderFish — url/path/json value-flag handling", () => {
 
 	it("emits a positional rule for path args; url/json positionals rely on the global -f suppression", () => {
 		const script = renderFish(posFixture, "mycli", "1.0.0");
-		// Path positional gets an explicit `(__fish_complete_path)` rule.
-		expect(script).toContain("-a '(__fish_complete_path)'");
-		// url/json positionals: no explicit rule — the global `-f` keeps
-		// file completion off, so suppression is implicit.
-		const pathRuleCount = script
-			.split("\n")
-			.filter((l) => l.includes("__fish_complete_path")).length;
-		expect(pathRuleCount).toBe(1);
+		const paths = script.split("\n").filter((line) => line.includes("__fish_complete_path"));
+		expect(paths).toHaveLength(1);
+		expect(paths[0]).toContain(
+			String.raw`-n '__mycli_path_at_arg \'0\' \'\'' -a '(__fish_complete_path)'`,
+		);
 	});
 });

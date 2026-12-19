@@ -1,3 +1,4 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
 import { run, Crust, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { completion } from "./index.ts";
@@ -9,11 +10,6 @@ function host() {
 	return new Crust("cli", { version: "1.0.0" }).add(deploy);
 }
 
-type Expect<T extends true> = T;
-type Equal<A, B> =
-	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
-// Compile-time regression checks; intentionally never invoked.
 // `complete` is typed on arguments and flags and never reaches the action's values
 function _typecheckCompleteKey() {
 	defineCommand("deploy", (command) =>

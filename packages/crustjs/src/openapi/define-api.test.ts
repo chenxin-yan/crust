@@ -7,7 +7,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
-import { defined } from "../../tests/openapi/helpers.ts";
+import { defined } from "../../tests/helpers.ts";
 import { confirmation } from "../extensions/index.ts";
 import { snapshot, run, Crust, defineCommand, defineContext } from "../index.ts";
 import type { CommandSnapshot } from "../index.ts";
@@ -82,9 +82,7 @@ describe("defineApi() chain", () => {
 
 	it("replaces .each(), appends .override() per top-level field, and defaults exclude to deprecated", async () => {
 		const base = defineApi({ spec, baseUrl: "https://api.example.com" });
-		const each = vi.fn(() => ({ name: "rule" }));
-
-		const replaced = base.each(() => ({ group: "people" })).each(each);
+		const replaced = base.each(() => ({ group: "people" })).each(() => ({ name: "rule" }));
 		const overridden = replaced
 			.override({ getUser: { name: "show", group: "accounts" } })
 			.override({ getUser: { group: undefined }, deleteUser: { exclude: false } });
@@ -92,7 +90,6 @@ describe("defineApi() chain", () => {
 		expect(await commandPaths(replaced)).toEqual(["users rule"]);
 		// The second entry's `group: undefined` drops the first's, so the default applies again.
 		expect(await commandPaths(overridden)).toEqual(["users rule", "users show"]);
-		expect(each).toHaveBeenCalled();
 	});
 });
 
@@ -500,25 +497,21 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 
 	it("puts the flags of the Contexts auth reads on the commands that use the client, and those .use()d after it on the generated commands only", async () => {
 		const { app } = profileApp();
-		const flagsOf = async (...path: Array<string>) =>
+		const tree = await snapshot(app);
+		const flagsOf = (...path: Array<string>) =>
 			Object.keys(
-				path.reduce(
-					(node, name) => defined(node.subCommands[name], `a subcommand "${name}"`),
-					await snapshot(app),
-				).flags,
+				path.reduce((node, name) => defined(node.subCommands[name], `a subcommand "${name}"`), tree)
+					.flags,
 			);
 
-		expect(await flagsOf("zones", "delete-zones")).toEqual(
-			expect.arrayContaining(["profile", "yes"]),
-		);
-		expect(await flagsOf("api")).toContain("profile");
-		expect(await flagsOf("zones", "whoami")).toContain("profile");
-		expect(await flagsOf("me")).toContain("profile");
+		expect(flagsOf("zones", "delete-zones")).toEqual(expect.arrayContaining(["profile", "yes"]));
 		for (const path of [["api"], ["zones", "whoami"], ["me"]]) {
-			expect(await flagsOf(...path), path.join(" ")).not.toContain("yes");
+			const flags = flagsOf(...path);
+			expect(flags, path.join(" ")).toContain("profile");
+			expect(flags, path.join(" ")).not.toContain("yes");
 		}
 		for (const path of [["hello"], ["api", "preview"]]) {
-			expect(await flagsOf(...path), path.join(" ")).not.toContain("profile");
+			expect(flagsOf(...path), path.join(" ")).not.toContain("profile");
 		}
 		expect((await captureExecute(app, ["hello", "--profile", "work"])).stderr).toContain(
 			'Unknown flag "--profile"',
