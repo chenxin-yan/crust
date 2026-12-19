@@ -133,7 +133,7 @@ function projectFiles(
 	};
 	if (runtime === "bun" && artifact === "binary") {
 		files["README.md"] +=
-			"\nFor host-only AOT releases, see `.github/workflows/release-aot.yml.example`. Match `crust.targets` to its matrix, commit `bun.lock`, then remove the `.example` suffix. Run it manually without publishing first. [Release setup](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).\n";
+			"\nFor host-only AOT releases, see `.github/workflows/release-aot.yml.example`. Match `crust.targets` to its matrix, commit `bun.lock`, then remove the `.example` suffix. Preview without publishing first. Before publishing, restrict the `npm` environment to release refs and require it in each npm trusted publisher. [Release setup](https://crustjs.com/docs/guide/build-and-distribution#combine-binary-builds).\n";
 		// Opt in by renaming: scaffolding must not install a live publishing workflow.
 		return {
 			...files,

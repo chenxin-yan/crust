@@ -206,7 +206,15 @@ Use [`crust combine`](/docs/modules/crust#crust-combine-stages) only with truste
 
 For Bun binary projects, `create-crust` includes the following GitHub Actions example as `.github/workflows/release-aot.yml.example`. Match `crust.targets` to the matrix (here, `bun-linux-x64` and `bun-darwin-arm64`), commit a `bun.lock` from `bun install`, and remove the `.example` suffix. The workflow uses Bun as its package manager; adapt the install and run steps if you use another.
 
-Run it manually from a trusted release revision with **Publish to npm** unchecked first. Before enabling publishing, configure [trusted publishing](#publishing-from-ci) for every package and protect the release branch. Only include files safe to share in the stage: CI uploads hidden files too.
+Run it manually with **Publish to npm** unchecked first. This previews the combined release without an OIDC token. Only include files safe to share in the stage: CI uploads hidden files too.
+
+Before publishing:
+
+1. Set `repository.url` in the project's `package.json` to the exact GitHub repository URL (for example, `https://github.com/OWNER/REPO.git`). The build copies it to each package. A dry run does not check npm provenance.
+2. Create a GitHub environment named `npm`. Restrict its [deployment branches and tags](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags) to reviewed release refs. Protect those refs too. Branch protection alone doesn't stop a manual dispatch from another branch.
+3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the root and **each** platform package. Require this repository, `release-aot.yml` and the `npm` environment. Allow direct `npm publish`; permission to run `npm stage publish` alone is insufficient.
+
+Only the publish job uses the protected environment and gets `id-token: write`. It runs after a successful preview when you select **Publish to npm**.
 
 <include lang="yaml" meta="title=&#x22;.github/workflows/release-aot.yml&#x22;">
   ../../../../../packages/create-crust/templates/release-aot.yml
