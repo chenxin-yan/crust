@@ -12,7 +12,6 @@ const entry = resolve(import.meta.dirname, "../dist/index.js");
 beforeAll(ensureDist);
 
 describe("crustjs startup imports", () => {
-	// oxlint-disable-next-line vitest/expect-expect -- `importBudget` asserts.
 	it("limits startup imports to @crustjs/utils and excludes node:util", () => {
 		importBudget({
 			name: "crustjs",

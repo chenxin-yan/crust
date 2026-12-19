@@ -64,7 +64,6 @@ function runWithSnapshotEnv(bundlePath: string, snapshotPath: string) {
 }
 
 describe("a bundle that imports only CrustError", () => {
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it("drops the values other modules create as they load", () => {
 		bundleBudget({
 			name: "CrustError only",
@@ -78,7 +77,6 @@ describe("a bundle that imports only CrustError", () => {
 });
 
 describe("programmatic consumers without a terminal entry", () => {
-	// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 	it.each(["run(app, [])", "snapshot(app)"])("drops terminal execution for %s", (call) => {
 		bundleBudget({
 			name: call,

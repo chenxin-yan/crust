@@ -9,7 +9,6 @@ const dist = (entry: string) => JSON.stringify(resolve(import.meta.dirname, "../
 // The shipped artifact: a caller that keeps a whole file declares no fields, so its CLI must not
 // carry the field engine (the transform check), the typed store's mutations (`readPersisted`), nor
 // a lock it did not import.
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles lockedFile without the typed store or the strict lock", () => {
 	bundleBudget({
 		name: "lockedFile",
@@ -19,7 +18,6 @@ it("bundles lockedFile without the typed store or the strict lock", () => {
 	});
 });
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles strictFile without the typed store", () => {
 	bundleBudget({
 		name: "strictFile",
@@ -29,7 +27,6 @@ it("bundles strictFile without the typed store", () => {
 	});
 });
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles a store with fileLock without the whole-file code", () => {
 	bundleBudget({
 		name: "createStore with fileLock",

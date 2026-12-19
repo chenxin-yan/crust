@@ -19,7 +19,6 @@ export default defineConfig({
 		sortPackageJson: false,
 		ignorePatterns: [
 			...sharedIgnorePatterns,
-			"**/tests/fixtures/",
 			// Written by `benchmarks/bench.mjs`.
 			"benchmarks/results.md",
 		],
@@ -174,6 +173,20 @@ export default defineConfig({
 			{
 				files: ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
 				rules: {
+					// The Vitest defaults plus the assertions in packages/crust/tests/perf-budget.ts.
+					"vitest/expect-expect": [
+						"error",
+						{
+							assertFunctionNames: [
+								"expect",
+								"expectTypeOf",
+								"assert",
+								"assertType",
+								"bundleBudget",
+								"importBudget",
+							],
+						},
+					],
 					// `importOriginal<typeof import("...")>()` is how `vi.mock` types the real module.
 					"typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
 					// `_tag` is Effect's discriminant and `__complete` the completion command's name.

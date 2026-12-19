@@ -4,7 +4,6 @@ import { it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 
-// oxlint-disable-next-line vitest/expect-expect -- `bundleBudget` asserts.
 it("bundles a prompt without dynamic colors, depth detection or hyperlinks", () => {
 	bundleBudget({
 		name: "input",
