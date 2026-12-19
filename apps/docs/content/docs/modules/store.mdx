@@ -95,6 +95,8 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 
 Undeclared keys in the file are omitted from `read()`. Unlocked stores write only declared keys (replacing the file without reading). On locked stores, unknown keys are preserved on disk by default (`pruneUnknown: false`) so older CLI versions or sibling tools don't strip fields; pass `pruneUnknown: true` to drop them on the next mutation (and omit undeclared keys passed to mutations). `reset()` always deletes the file.
 
+If rewriting a retained JSON value would change it (for example, `1e400` would become `null`), the mutation rejects with `VALIDATION` and leaves the file unchanged. A custom `format` handles its own retained values.
+
 ## A file of your own
 
 For modules that own their entire file format and validation (such as `crustjs/config` and `@crustjs/auth`), `@crustjs/store/file` provides `lockedFile()` (under `fileLock()`) and `strictFile()` (under [`strictLock()`](#strict-lock) with `timeoutMs`), sharing the same naming, queueing, locking, and atomic writes without field definitions.

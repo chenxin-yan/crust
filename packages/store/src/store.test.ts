@@ -1453,6 +1453,28 @@ describe("unknown persisted keys", () => {
 		expect(await newer.read()).toEqual({ name: "Grace", theme: "solarized" });
 	});
 
+	it.each(["write", "patch", "update"] as const)(
+		"%s refuses to change a retained JSON value on disk",
+		async (operation) => {
+			const store = createStore({
+				dirPath: tempDir,
+				name: "config",
+				fields: OLDER_FIELDS,
+				lock: fileLock(),
+			});
+			const text = '{ "name": "Ada", "big": 1e400 }';
+			await writeFile(store.filePath, text);
+
+			const next = { name: "Grace" };
+			const result = operation === "update" ? store.update(() => next) : store[operation](next);
+			await expect(result).rejects.toMatchObject({
+				code: "VALIDATION",
+				details: { operation, issues: [{ path: "big" }] },
+			});
+			expect(await readFile(store.filePath, "utf8")).toBe(text);
+		},
+	);
+
 	it("are dropped by the next mutation with pruneUnknown: true", async () => {
 		const filePath = join(tempDir, "config.json");
 		await writeFile(filePath, JSON.stringify({ name: "Ada", theme: "solarized" }));
