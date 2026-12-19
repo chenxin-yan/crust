@@ -30,7 +30,7 @@ See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
-`captureExecute()` runs argv through `execute()` and resolves to `{ stdout, stderr, exitCode }`: what a user would see and the exit code the shell would get, including Extension error rendering. `stdout` and `stderr` are exactly what was written, so a line printed with `stdout(text)` ends in a newline, as in `run()`'s outcome. It restores the prior process exit state afterwards. Its `stdin`, `isTTY`, and `columns` options set what the action reads from [`stdin`](/docs/guide/terminal-io) and whether its output is a terminal; see the [`captureExecute()` reference](/docs/modules/testing#captureexecuteapp-argv).
+Use [`captureExecute()`](/docs/modules/testing#captureexecuteapp-argv) to check the text and exit code a caller gets, including errors rendered by Extensions. Remember the trailing newline from `stdout(text)`.
 
 <Callout type="warn">
   Patching `process.stdout.write` doesn't capture Crust's output. Use `captureExecute()`, or pass
@@ -45,16 +45,15 @@ The example below uses `input` from the standalone [`@crustjs/prompts`](/docs/mo
 
 `runInteractive()` runs argv through `execute()` on a fake terminal and returns a handle that types into it.
 
-- `screen()` contains prompt, progress, and `stderr` output. The action's `stdout` is captured apart, as a pipe: read it with the handle's `stdout()` method.
-- `keys()` takes named keys and `ctrl+<letter>`; a misspelled name is a compile error. `resize(columns, rows)` resizes the terminal, and `cancel()` cancels the run as Ctrl-C does.
-- `await session.done` gives `{ stdout, stderr, exitCode }`, like `captureExecute()`. It never rejects: a failure is its rendered error and exit code.
-- Prompts show even when `CI` is set, so the test passes on CI runners as well.
+Read prompts, progress, and stderr from `screen()`. The action's stdout is captured separately. Await `session.done` for the final output and exit code, even on failure. See [interactive controls](/docs/modules/testing#runinteractiveapp-argv).
 
 ## Isolate the environment
 
 <include lang="ts">../../../examples/guide/testing.ts#env</include>
 
-The `env` and `cwd` options on `captureExecute()` and `runInteractive()` temporarily replace `process.env` and the working directory for the run, then restore them: `{}` is an empty environment, and `{ ...process.env, NAME: "value" }` overrides one variable. To redirect config and state directories into a temp folder, see [Storage paths](/docs/modules/store#storage-paths). For a typed `run()`, wrap the call in `withEnv(env, fn)`.
+`captureExecute()` and `runInteractive()` temporarily replace `process.env` and the working directory with `env` and `cwd`, then restore them. Use `{ ...process.env, NAME: "value" }` to override one variable. For a typed `run()`, use `withEnv(env, fn)`.
+
+**Protect your own files.** An empty `env` does not isolate the home directory. To test writes, point `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE_HOME` (`APPDATA` and `LOCALAPPDATA` on Windows) at absolute paths in a temporary directory. Changing `HOME` alone is not enough on Bun. See [Storage paths](/docs/modules/store#storage-paths).
 
 Because `process.env` and `cwd` are process-wide, run tests that override them sequentially; concurrent overrides throw.
 

@@ -27,15 +27,17 @@ Without `.extend(confirmation())` on the app, TypeScript rejects `.add()` (or `.
 
 ## Behavior
 
-The Context owns a boolean `--yes` flag, `-y` for short. It always means "skip the question". Commands that `.use(confirmation)` accept it, as do the root and its inline `.command()` children; other commands reject it as an unknown flag. When the command calls `ask(message)`:
+The Context owns a boolean `--yes` flag (`-y` for short), which always means "skip the question". Commands that `.use(confirmation)` accept it, as do the root and its inline `.command()` children; other commands reject it as an unknown flag.
 
-- with `--yes` or `-y`, it resolves without asking;
-- when [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is true, it shows a yes/no prompt with `message` on stderr, defaulting to No. Yes resolves; No throws `Not confirmed: <message> Nothing was changed.` (exit code 1). Ctrl-C or Ctrl-D cancels the command (exit code 130);
-- otherwise it throws the exported `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`), `Confirmation required: <message> Pass --yes to confirm.` (exit code 1), so a script, an agent, or a CI job with a pseudo-terminal never waits on a prompt and never succeeds unconfirmed.
+When a command calls `ask(message)`:
 
-`--yes` is a normal flag:
+- **With `--yes` or `-y`:** resolves immediately without asking.
+- **On an interactive terminal ([`canPrompt()`](/docs/modules/prompts#non-interactive-environments)):** shows a yes/no prompt with `message` on stderr, defaulting to No. Yes resolves; No throws `Not confirmed: <message> Nothing was changed.` (exit code `1`). Ctrl-C or Ctrl-D cancels the command (exit code `130`).
+- **Otherwise:** throws the exported `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`, message: `Confirmation required: <message> Pass --yes to confirm.`, exit code `1`). Scripts, agents, and CI jobs with a pseudo-terminal never hang on a prompt and never succeed unconfirmed.
 
-- [`jsonInput()`](/docs/modules/extensions/json-input) can supply it where it is accepted: `--input '{"yes":true}'`.
+`--yes` behaves like a normal flag on commands that accept it:
+
+- [`jsonInput()`](/docs/modules/extensions/json-input) can supply it where accepted: `--input '{"yes":true}'`.
 - Only commands that accept it list it in `--help`, [`schema`](/docs/modules/extensions/schema), and [MCP](/docs/modules/mcp) tool inputs.
 
 ## Limitations

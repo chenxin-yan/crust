@@ -17,35 +17,29 @@ The commands used below are in [`examples/guide/agents.ts`](https://github.com/c
 
 ## How agents use your CLI
 
-An agent either runs commands from a shell (argv, `--input`, `--json`, exit codes) or calls them as [MCP](#mcp) tools. From a shell, it discovers commands with `--help`, `--llms`, and `schema <path>`, or ahead of time from an installed [skill](#skills).
-
-| Path          | Fits                                                                              |
-| ------------- | --------------------------------------------------------------------------------- |
-| Shell         | Any coding agent, since every one has a shell; the foundation the others build on |
-| Shell + skill | Agents that load skills; the skill saves the discovery calls                      |
-| MCP           | Clients that call tools instead of running a shell                                |
-
-Skills and MCP each add one `.extend()`. Every path reads the same command snapshot, so a command declared once reaches all of them.
+An agent can run commands in a shell or call [MCP tools](#mcp). Shell agents can [discover commands](#discovery) on demand or load a [skill](#skills) ahead of time. All three paths use the same command definitions.
 
 ## Structured input
 
-[`jsonInput()`](/docs/modules/extensions/json-input) adds `--input`: every argument and flag as one JSON object, inline, from a file (`@path`), or from stdin (`-`). No quoting or ordering of argv tokens:
+[`jsonInput()`](/docs/modules/extensions/json-input) adds `--input`. Pass a command's arguments and flags as one JSON object, inline, from a file (`@path`), or from stdin (`-`). Excerpt:
 
 ```sh
 $ my-cli deploy --input '{"target":"staging","release":"v2"}'
-Deploying v2 to staging
+Deploying v2 to staging             # stderr
+# …
 ```
 
-- The object is converted and validated exactly like argv.
-- Arguments and flags given on argv win over its keys.
-- It holds the command's own values: Extension flags such as `--json` and `--help` stay on argv.
-- It has the shape `schema` describes and the [MCP](#mcp) server accepts.
+- Use the types shown by `schema`, just as for [MCP](#mcp). For example, to confirm a deployment, pass `{"yes":true}`, not `{"yes":"true"}`.
+- Arguments and flags given on the command line win over the same keys in `--input`.
+- Pass Extension flags such as `--json` and `--help` on the command line.
 
 A value with structure of its own, such as a request body, is a [`json` flag with a schema](/docs/guide/arguments-and-flags#validation): `--body '{"name":"ada"}'` on argv, an object in `--input` and in an MCP tool call, and described in `schema`.
 
 ## JSON output
 
-Return data from `.action()` and use [`.print()`](/docs/api/crust#printprinter) for the human view. [`json()`](/docs/modules/extensions/json) adds `--json`, which prints the action's return value as one line of JSON on stdout; see its [contract](/docs/modules/extensions/json#behavior) for printed text. Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let a caller skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
+Return data from `.action()` and use [`.print()`](/docs/api/crust#printprinter) for the human view. [`json()`](/docs/modules/extensions/json) adds `--json`, printing the return value as one line of JSON on stdout (see its [contract](/docs/modules/extensions/json#behavior) for printed text).
+
+Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spinner, and let callers skip it with a [`--quiet` flag](/docs/guide/error-handling#quiet-output):
 
 ```sh
 $ my-cli deploy staging --json
@@ -56,7 +50,7 @@ Next steps:                                              # stderr, see below
     my-cli status staging
 ```
 
-- Failures become one line of JSON on stderr: [`CrustError`](/docs/api/errors)'s `toJSON()`, or `{ "message" }` for any other error, with its `code` when it is an identifier-like string. Give your errors a `code`, such as `NOT_FOUND`, so an agent can branch on it instead of the message.
+- Failures print [a JSON error](/docs/modules/extensions/json#behavior) on stderr. Give your errors a stable `code`, such as `NOT_FOUND`, so an agent can branch on it instead of parsing the message.
 - An unknown command prints `COMMAND_NOT_FOUND` JSON with the commands available there.
 - A cancelled command prints no JSON failure. See [`json()` limitations](/docs/modules/extensions/json#limitations).
 - Exit codes don't change, so an agent still checks them first. Make messages actionable; see [error handling](/docs/guide/error-handling).
@@ -127,24 +121,25 @@ Would deploy latest to prod
 
 ## Confirmation
 
-Ask before a change that is hard to undo, without stalling an agent. With [`confirmation()`](/docs/modules/extensions/confirmation), a command calls `.use(confirmation)`, awaits `ctx.confirm` for the function, and awaits that with a message before the change, as `deploy` does for `prod`.
+Use [`confirmation()`](/docs/modules/extensions/confirmation) for changes that are hard to undo. The `deploy` example asks for confirmation after the dry-run check and before deploying to production.
 
 | Caller                                 | Result                                 |
 | -------------------------------------- | -------------------------------------- |
 | `--yes`, or `"yes": true` in `--input` | Confirmed up front                     |
 | A person on a terminal                 | Yes/no prompt; "no" fails              |
-| No TTY, or `CI` set                    | Fails with `ConfirmationRequiredError` |
+| No TTY, or running in CI               | Fails with `ConfirmationRequiredError` |
 
-On reusable commands, only those that `.use(confirmation)` accept `--yes`. See [`confirmation()` behavior](/docs/modules/extensions/confirmation#behavior) for `--yes` scoping and `CI` detection.
+The root and its inline subcommands accept `--yes`. Reusable commands like `deploy` opt in with `.use(confirmation)`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior). Excerpt:
 
 ```sh
 $ my-cli deploy prod < /dev/null
 Error: Confirmation required: Deploy latest to prod? Pass --yes to confirm.
 $ my-cli deploy prod --yes
-Deploying latest to prod
+Deploying latest to prod           # stderr
+# …
 ```
 
-## Next steps
+## Suggest the next command [#next-steps]
 
 Tell the agent what to run next. With [`nextSteps()`](/docs/modules/extensions/next-steps):
 
@@ -168,7 +163,7 @@ A prompt waits for an answer an agent can't give. Make every prompt answerable f
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
 - `--name` supplies `initial`, which skips the prompt but still runs validation.
-- The prompt's `default` suggests `demo` only to a human. If `--name` is missing and there’s no TTY, the prompt rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments).
+- The prompt's `default` suggests `demo` only to a human. If `--name` is missing and there's no TTY, the prompt rejects with [`NonInteractiveError`](/docs/modules/prompts#non-interactive-environments).
 - The flag default for `--region` applies even without a TTY:
 
 ```sh
@@ -191,15 +186,25 @@ See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
 
 ## Skills
 
-[`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, with output schemas, and adds a `skills` command that installs it into agents' skill directories. Its flags answer every prompt, so an agent or a set-up script can install it: `my-cli skills install --agent claude-code --skill my-cli --scope project`. When a package manager owns those links, [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) builds the skill and adds no command.
+[`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, including output schemas, and adds a `skills` command to install it into agents' skill directories.
+
+Every prompt is answerable via flags, so an agent or setup script can install unattended:
+
+```sh
+$ my-cli skills install --agent claude-code --skill my-cli --scope project
+```
+
+When a package manager owns those links, use [`skillFiles()`](/docs/modules/skills#ship-skill-files-only) to build the skill without adding a command.
 
 ## The `api` command
 
-For a CLI backed by an HTTP API, [`crustjs/openapi`](/docs/modules/openapi) generates typed commands with input and output schemas from your OpenAPI document, adds a `gh api`-style `api` command for offline spec inspection and raw requests, and supports `api preview <command>` to preview mutations without sending them. With [`json()`](/docs/modules/extensions/json) registered, `api` outputs structured JSON on stdout and includes the HTTP `status` in error details. See [`crustjs/openapi`](/docs/modules/openapi).
+[`crustjs/openapi`](/docs/modules/openapi) generates typed commands from an OpenAPI document. Use `api` to inspect the spec offline or send raw requests. Use [`api preview`](/docs/modules/openapi#preview-a-request) to inspect a request without sending it.
+
+With [`json()`](/docs/modules/extensions/json), `api` returns structured JSON and includes the HTTP `status` in error details.
 
 ## Authentication
 
-Agents and CI jobs can't complete a browser login. With [`@crustjs/auth`](/docs/modules/auth), configure a token environment variable (such as `env: "ACME_TOKEN"`) and optional profile variable on `createAuth()` so non-interactive callers authenticate without prompting, and expose `auth.status()` so an agent can check which credential is active. See [Adding authentication](/docs/guide/login).
+For non-interactive runs, set `env: "ACME_TOKEN"` on [`createAuth()`](/docs/modules/auth). To let callers select a saved account, set `profiles: { env: "ACME_PROFILE" }`. Expose `auth.status()` so an agent can check which credential is active. See [Adding authentication](/docs/guide/login).
 
 ## Checklist
 

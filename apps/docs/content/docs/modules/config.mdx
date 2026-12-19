@@ -2,7 +2,9 @@
 title: "Config"
 ---
 
-`crustjs/config` defines a CLI's settings once and reads them from config files into ordinary flags. A command takes a setting as a flag under any name, and when a run does not give that flag, its value comes from the files, so the action reads the final value from `flags`. `get`, `list` and `set` read and save settings from anywhere, and an optional `config` command lets users do the same.
+Use `crustjs/config` for settings that come from files and can be overridden on the command line. The action reads the final value from `flags`.
+
+For a flag with only an environment fallback, use [`env`](/docs/guide/arguments-and-flags#environment-variables). For environment-only values, use [`defineEnv()`](/docs/modules/env). For files that hold your own application data, use [`@crustjs/store`](/docs/modules/store).
 
 ## Install
 
@@ -45,7 +47,11 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-Each setting resolves independently: `config.extension` fills only flags left unset (or at their default) after argv, `--input`, and `env` via the [`defaults` hook](/docs/guide/extensions#supply-stored-values). So `.extend()` order does not matter—files are read after `--input` and before [`prompts()`](/docs/modules/extensions/prompts), `required` is checked after the files (its [error](#errors) lists the variable and the files), and files are read only when a command action runs with an unset config flag (so `--help` reads nothing).
+Each setting resolves independently. [`--input`](/docs/modules/extensions/json-input) and environment values take precedence over files. A flag with only a declared default can still take its value from a file.
+
+- Files supply [stored defaults](/docs/guide/extensions#supply-stored-values) before [`prompts()`](/docs/modules/extensions/prompts) asks, regardless of `.extend()` order.
+- If a required setting is still missing, the [error](#errors) lists its variable and files.
+- The Extension reads files only for actions with unset config flags. `--help` reads none.
 
 ## Settings
 
@@ -70,8 +76,7 @@ The group a setting is in says which file may hold it:
 | `user`    | Yes             | No               | What a repository must not choose, such as a command the app runs |
 | `project` | No              | Yes              | What describes the project itself, such as its entry file or name |
 
-- A setting is in one group: its key in two is a compile error where the config is used (`FIX_SETTING_IN_TWO_GROUPS`).
-- A group is written out by name, so every key and value of `flag()`, `get()` and `set()` is checked. A record of any names, such as `Record<string, ConfigSetting>`, is a compile error (`FIX_SETTING_NAMES_UNKNOWN`).
+- Declare each setting in exactly one group. Use literal keys rather than `Record<string, ConfigSetting>` so TypeScript can check names and values in `flag()`, `get()`, and `set()`.
 - A file exists only when a group names it. A config with only `user` settings never looks for a project file, and one with only `project` settings never reads the user's file.
 - A setting found in a file that may not hold it is ignored with a warning naming the key and both files (printed once per run).
 
@@ -89,14 +94,14 @@ deploying acme-corp to eu
 
 Put in `both` or `project` only what is safe for a repository to choose. Keep in `user` anything run as a command (`pager`, `editor`, `browser`) and anything that says where data or credentials are sent. Secrets do not belong in settings at all: take them from the environment or a [login](/docs/modules/auth).
 
-`defineConfig()` copies the three groups, so a change to the objects passed to it afterwards does not let another file hold a setting.
-
 ## The files
 
-- The user's file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found in the working directory, then in each parent up to the root. A link counts as found even when its target is missing, so such a link holds no values, and a save in it is refused rather than made in a parent's file.
-- `files: { user, project }` changes the names without their extension: `files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`. Each name is one file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one with `/` or `\`, the default project name `<name>.config` included.
-- A missing file holds no values, and reading creates nothing. Only values that convert to no value—an empty list `[]`, `""` for a `boolean`, or delimiter-only text for a delimited `multiple` setting—fall through to the next file or default; `""` is kept for a plain `string` and rejected for `number`/`integer`. Keys that are not settings, such as `"$schema"`, are ignored.
-- Files are read and saved through [`@crustjs/store`](/docs/modules/store) (loaded on first file need), enforcing a regular file up to 16 MiB. Saves replace the file atomically under a lock file (`<file>.lock`); reads take no lock and see a complete file.
+- **File locations:** The user file is `config.json` in `configDir(name)`. The project file is `<name>.config.json`, the first one found walking from the working directory up to the root.
+- **Dangling symlinks:** A symlink counts as found even when its target is missing, so it holds no values and saving to it is refused rather than writing to a parent's file.
+- **Custom names:** `files: { user, project }` changes the names without their extension (`files: { user: "settings", project: "acme" }` reads `settings.json` and `acme.json`). Each must be a single file name: `defineConfig()` throws a `DEFINITION` `CrustError` for an empty name or one containing `/` or `\`, including the default `<name>.config`.
+- **Missing files and unknown keys:** A missing file holds no values, and reading creates nothing. Keys that are not settings (such as `"$schema"`) are ignored.
+- **Empty values:** Only values that convert to no value—an empty list `[]`, `""` for a `boolean`, or delimiter-only text for a delimited `multiple` setting—fall through to the next file or default. `""` is kept for a plain `string` and rejected for `number`/`integer`.
+- **Storage and locks:** Files are read and saved through [`@crustjs/store`](/docs/modules/store), enforcing a regular file up to 16 MiB. Saves replace the file atomically under a lock file (`<file>.lock`); reads take no lock and see a complete file.
 
 ### Formats
 
@@ -114,8 +119,9 @@ export const config = defineConfig({
 ```
 
 - `parse` must return an object of settings.
-- A text value from a file is converted as the same text in the setting's environment variable: `"3"` for a number setting is `3`, `"a,b"` splits on a `delimiter`, and a `parse` setting parses it. A number or a boolean is converted as its text, and a list for a `multiple` setting item by item. So an INI file, which holds only text, works like JSON.
-- Saving rewrites the file through `stringify`: comments and formatting in it are lost.
+- **Text values:** Converted the same way as the setting's environment variable—`"3"` for a number becomes `3`, `"a,b"` splits on a `delimiter`, and a `parse` setting runs its parser.
+- **Numbers, booleans, and lists:** Numbers and booleans convert as their text, and a list for a `multiple` setting converts item by item—so text-only formats like INI work like JSON.
+- **Rewriting:** Saving rewrites the file through `stringify`, so comments and custom formatting are lost.
 
 ### Errors
 
@@ -131,10 +137,14 @@ Error: Missing required flag "--org". You can also:
   - set "org" in /home/me/.config/acme/config.json
 ```
 
-- An unreadable file fails with `Cannot read config file: <path>` (exit code 2); one that does not parse or is not an object fails with `Malformed config file: <path>`.
-- A value that fails conversion names the setting and file (exit code 2). Built-in conversions never echo the value; custom `parse` errors display as on the command line.
-- A missing `required` setting fails with exit code 2 and lists its environment variables and eligible config files across `execute()`, `--json`, `run()`, and MCP (actionless commands list only variables).
-- Files are read only for unset config flags a command takes, and a broken file only fails reads of settings it may hold (so a malformed project file does not block a `user` setting).
+| Failure                           | Behavior (exit code 2)                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unreadable file                   | Fails with `Cannot read config file: <path>`.                                                                                               |
+| Invalid syntax or non-object root | Fails with `Malformed config file: <path>`.                                                                                                 |
+| Value fails conversion            | Names the setting and file. Built-in conversions never echo the value; custom `parse` errors display as on the command line.                |
+| Missing `required` setting        | Lists eligible env variables and config files across `execute()`, `--json`, `run()`, and MCP (actionless commands list only env variables). |
+
+Files are read only for unset config flags a command takes. A broken file only fails reads of settings it may hold, so a malformed project file does not block a `user` setting.
 
 ## Read and save settings
 
@@ -142,7 +152,8 @@ Error: Missing required flag "--org". You can also:
 
 - `await config.get(key)` resolves a setting from `env`, project file, user file, or `default`, throwing a `VALIDATION` `CrustError` for an unknown key or an unset `required` setting (listing the same sources).
 - `await config.list()` returns `{ key, value, source }` for every setting, where `source` is `{ kind: "env", name }`, `{ kind: "file", path }`, `{ kind: "default" }`, or `{ kind: "unset" }`.
-- `await config.set(values)` saves to the user file and `config.set(values, { project: true })` saves to the nearest project file (or creates one in the working directory), returning `Promise<void>`. Values match file types (the raw string for a `parse` setting), and `undefined` removes a setting. Keys and values are compile-time checked per target file, and invalid values or unknown keys throw a `VALIDATION` `CrustError` before writing.
+- `await config.set(values)` saves to the user file. `await config.set(values, { project: true })` saves to the nearest project file or creates one in the working directory. Pass the raw string for a `parse` setting and `undefined` to remove a setting.
+- TypeScript checks keys and values for the target file. At runtime, `set()` rejects an unknown key with `VALIDATION` and an invalid value with `PARSE` before writing.
 - Saving preserves unrelated keys and file mode, creates parent directories, serializes concurrent calls on the same config, and uses the store lock (see [Concurrency](/docs/modules/store#concurrency)). A symlinked user file stays a symlink if its target shares the extension; saving to a symlinked project file is refused.
 - `get()` and `list()` print file warnings to stderr unless the current invocation already printed them.
 
@@ -188,7 +199,12 @@ To support a `-C <dir>` flag that changes where project files are discovered, re
 
 ## JSON Schema
 
-`config.jsonSchema()` returns the JSON Schema (draft 2020-12) of the user's JSON config file, and `config.jsonSchema({ project: true })` that of the project file: one property per setting the file may hold, as the user writes it (a `choices` setting is an `enum`, a `multiple` one an array, a `parse` one a string, `min` and `max` as `minimum` and `maximum`), plus `"$schema"`, and no other property. Point a file's `"$schema"` at it for completion and checks in editors. To write it at `crust build`, add a small [build Extension](/docs/guide/extensions):
+- `config.jsonSchema()` returns the draft 2020-12 JSON Schema for the user's JSON config file.
+- `config.jsonSchema({ project: true })` returns the schema for the project file.
+
+Each schema includes `"$schema"` and one property per setting the file may hold, disallowing other properties: `choices` becomes `enum`, `multiple` becomes an array, `parse` becomes a string, and `min`/`max` become `minimum`/`maximum`.
+
+Point a config file's `"$schema"` at the schema for editor completion and checks. To write it at `crust build`, add a [build Extension](/docs/guide/extensions):
 
 <include lang="ts">../../../examples/modules/config.ts#schema</include>
 

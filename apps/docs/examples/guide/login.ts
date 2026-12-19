@@ -1,6 +1,5 @@
 import { createAuth } from "@crustjs/auth";
-import { defineCommand } from "crustjs";
-import { bearerAuth, defineApi } from "crustjs/openapi";
+import { Crust, defineCommand, execute } from "crustjs";
 
 export const auth = createAuth({
 	app: "acme",
@@ -37,7 +36,15 @@ export const login = defineCommand("login", { description: "Sign in to Acme" }, 
 );
 
 export const logout = defineCommand("logout", { description: "Sign out of Acme" }, (command) =>
-	command.action(({ signal }) => auth.logout({ signal })),
+	command
+		.action(async ({ signal, exitCode }) => {
+			const result = await auth.logout({ signal });
+			if (result.local === "failed" || result.remote === "failed" || result.remote === "unknown") {
+				exitCode(1);
+			}
+			return result;
+		})
+		.print(({ local, remote }) => `Local login: ${local}. Server revocation: ${remote}.`),
 );
 
 export const status = defineCommand("status", { description: "Show the sign-in" }, (command) =>
@@ -47,7 +54,5 @@ export const status = defineCommand("status", { description: "Show the sign-in" 
 	}),
 );
 
-export const api = defineApi({
-	spec: new URL("./acme.openapi.jsonc", import.meta.url),
-	baseUrl: "https://api.acme.example",
-}).auth(bearerAuth(auth.token));
+const app = new Crust("acme").add(login, logout, status);
+await execute(app);

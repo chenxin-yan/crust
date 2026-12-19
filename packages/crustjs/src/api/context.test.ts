@@ -2364,7 +2364,7 @@ describe("Context replacements", () => {
 		});
 	});
 
-	it("replaces a Context a command or an Extension provides, and ignores a name nothing provides", async () => {
+	it("replaces command and Extension Contexts by name without affecting unrelated Contexts", async () => {
 		const local = defineContext("local").setup(() => "real");
 		const shared = defineContext("shared").setup(() => "real");
 		const unused = defineContext("unused").setup(() => "real");

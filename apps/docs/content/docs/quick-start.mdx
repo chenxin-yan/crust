@@ -7,6 +7,8 @@ import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
+Use Bun 1.4+ or Node.js 24+ to run your CLI. Already have a project? Skip to [Manual setup](#manual-setup).
+
 ## Create a new project
 
 <Steps>
@@ -18,7 +20,7 @@ npx create-crust@latest my-cli
 cd my-cli
 ```
 
-The initializer asks for a runtime (Bun or Node.js), a build output, and whether to install dependencies and initialize Git. For Bun binaries it also asks for **Compilation mode**: **Bytecode** (the default) or **AOT (experimental)**. AOT requires Bun 1.5+ and a matching build host for each release target. Pass [flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip the prompts.
+Choose the runtime you have installed, select a build output, and accept dependency installation. For Bun binaries, use the default **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Outside an existing repository, you can also initialize Git. See the [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip prompts.
 
 <Files>
   <Folder name="my-cli" defaultOpen>
@@ -92,30 +94,22 @@ npm run dev -- Ada
 # Hello, Ada!
 ```
 
-`my-cli build` routes to the subcommand; anything else still reaches the root action. Inline `.command()` suits app-local commands. Move to `defineCommand` and [split files](/docs/guide/commands#split-across-files) when a command needs its own file or reuse.
+`my-cli build` runs the subcommand. `my-cli Ada` still passes a name to the root action. For commands you want to reuse or [split across files](/docs/guide/commands#split-across-files), use `defineCommand()`.
 
 </Step>
 <Step>
 ### Build it
 
-Use Node.js 24+ to run `crust` and install [Bun](https://bun.com/docs/installation) 1.4+ on `PATH` to build, even for Node.js projects. See [build requirements](/docs/modules/crust#install).
+Building requires Node.js 24+ and [Bun](https://bun.com/docs/installation) 1.4+ on `PATH`, even for Node.js projects. [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need Node.js 26+, and Bun AOT needs Bun 1.5+.
 
 ```npm
 npm run build
 npm run start Ada
 ```
 
-- `build` stages a runtime package or builds a binary for this machine only (`crust build --target host`).
-- `start` runs the built CLI from `.crust/root/bin/`.
-- `build:release` (binaries only) stages all platforms listed in `crust.targets` for bytecode and Node.js builds. For AOT, run it on each matching host and [combine the stages](/docs/guide/build-and-distribution#combine-binary-builds). Bun binary projects include an inactive GitHub Actions example.
-- `release` runs `crust publish` without rebuilding. Only publish a complete stage from the current revision.
+`build` stages a runtime package or builds a binary for this machine. `start` runs the built CLI from `.crust/root/bin/`. You should see `Hello, Ada!`.
 
-npm is optional: standalone binaries embed their runtime and can also ship as [release downloads or through Homebrew and other installers](/docs/guide/build-and-distribution#custom-distribution), without the Node-based npm launcher. Runtime packages still require their selected runtime. See [Build and distribution](/docs/guide/build-and-distribution) for targets and output layouts.
-
-<Callout type="info">
-  `create-crust` and the `crust` CLI are themselves built with Crust; see the
-  [repository](https://github.com/chenxin-yan/crust) for working examples.
-</Callout>
+Before publishing, follow [Build and distribution](/docs/guide/build-and-distribution#choose-release-targets) to stage every target you ship. The generated `release` script publishes **without rebuilding**.
 
 </Step>
 </Steps>

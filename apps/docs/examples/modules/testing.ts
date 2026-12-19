@@ -1,6 +1,19 @@
+//#region execute
+import { Crust } from "crustjs";
+import { captureExecute } from "crustjs/testing";
+
+const cli = new Crust("my-cli").command("hello", (cmd) =>
+	cmd.action(({ stdout }) => stdout("Hello")),
+);
+
+const captured = await captureExecute(cli, ["unknown"]);
+console.log(captured.exitCode); // 2
+console.log(JSON.stringify(captured.stderr)); // "Error: Unknown command \"unknown\".\n"
+//#endregion
+
 import { input } from "@crustjs/prompts";
-import { Crust, run } from "crustjs";
-import { captureExecute, withEnv } from "crustjs/testing";
+import { run } from "crustjs";
+import { withEnv } from "crustjs/testing";
 import { runInteractive } from "crustjs/testing/interactive";
 
 const app = new Crust("my-cli")
@@ -15,12 +28,6 @@ const app = new Crust("my-cli")
 			.flags({ token: { type: "string", env: "MY_CLI_TOKEN" } })
 			.action(({ flags }) => flags.token),
 	);
-
-//#region execute
-const captured = await captureExecute(app, ["unknown"]);
-console.log(captured.exitCode); // 2
-console.log(JSON.stringify(captured.stderr)); // "Error: Unknown command \"unknown\".\n"
-//#endregion
 
 //#region env
 // Nothing from the shell: no MY_CLI_TOKEN, HOME, or XDG_CONFIG_HOME.

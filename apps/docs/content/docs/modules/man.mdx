@@ -10,16 +10,20 @@ title: "Man"
 npm install crustjs
 ```
 
-## `man(options?)`
+## Quick example
 
-```ts
-import { Crust } from "crustjs";
+```ts title="src/cli.ts"
+import { Crust, execute } from "crustjs";
 import { man } from "crustjs/man";
 
 const app = new Crust("my-cli")
   .extend(man())
   .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+
+await execute(app);
 ```
+
+Running `crust build` generates one page per visible command:
 
 ```text
 .crust/artifacts/man/my-cli.1
@@ -27,12 +31,14 @@ const app = new Crust("my-cli")
 .crust/artifacts/man/my-cli-remote-add.1
 ```
 
-`man()` only registers a [build hook](/docs/modules/crust#extension-artifacts); it writes nothing at runtime. During `crust build`, the hook returns a page for every visible command, `man/<name>.<section>`, which the build writes, copies into the staged packages, lists in the root package's `man` field, and records as artifacts of `crust:man`.
+## `man(options?)`
 
-- A page is named after its command's full path joined with `-`, as `git-commit(1)` documents `git commit`: `my-cli remote add` gets `my-cli-remote-add.1`, read with `man my-cli-remote-add`. The root page is named after the root command, which [`crust build` requires to match the installed command](/docs/modules/crust#commands-and-entries-bin).
-- Hidden commands, and everything under them, get no page.
-- The build fails when a page name is not letters, digits, `.`, `_`, and `-` starting with a letter or digit, naming the command, or when two commands get the same page name, such as `a-b` and `a b`.
-- Pass `man({ section: 5 })` to change the section and file name.
+`man()` only registers a [build hook](/docs/modules/crust#extension-artifacts); it writes nothing at runtime. During `crust build`, it emits `man/<name>.<section>` for every visible command, copies the pages into staged packages, lists them in the root package's `man` field, and records them under `crust:man`.
+
+- **Page naming:** full command path joined with `-`, as `git-commit(1)` documents `git commit`: `my-cli remote add` gets `my-cli-remote-add.1`, read with `man my-cli-remote-add`. The root page uses the root command name, which [`crust build` requires to match the installed command](/docs/modules/crust#commands-and-entries-bin).
+- **Hidden commands:** hidden commands and everything under them get no page.
+- **Name validation:** the build fails when a page name is not letters, digits, `.`, `_`, and `-` starting with a letter or digit (naming the command), or when two commands produce the same page name (such as `a-b` and `a b`).
+- **Section:** pass `man({ section: 5 })` to change the section and file suffix.
 
 <auto-type-table path="../../../../../packages/crustjs/src/man/extension.ts" name="ManOptions" />
 
@@ -64,7 +70,8 @@ await writeManPage({ root, outfile: "man/my-cli.1" });
 
 ```sh
 npm run generate:man
-man -l man/my-cli.1
+man -l man/my-cli.1   # Linux with man-db
+man ./man/my-cli.1    # macOS
 mandoc -T lint -W warning man/my-cli.1
 ```
 
@@ -90,13 +97,13 @@ console.log(source.startsWith(".Dd ")); // => true
 
 ## Page contents
 
-Each page documents its command: name, synopsis, description (with its deprecation notice, if any), `SUBCOMMANDS` (immediate visible children), `OPTIONS` (its effective flags, inherited ones included), `ARGUMENTS`, `EXAMPLES` from the command's `examples`, and `SEE ALSO`, which names the parent's page and each child's, in name order.
+Each page documents its command: name, synopsis, description (with its deprecation notice, if any), `SUBCOMMANDS` (immediate visible children), `OPTIONS` (its effective flags, inherited ones included), `ARGUMENTS`, `EXAMPLES` from the command's `examples`, and `SEE ALSO` (parent and child pages, in name order).
 
-- Commands and flags of a [`.group()`](/docs/api/crust#grouptitle-block) are listed under a `.Ss` with its title. Grouped commands come first and the rest follow under `.Ss Additional commands`; ungrouped flags, including inherited ones, come first, without a subsection.
-- A value-taking flag shows its `valueName`, or its type, as its `Ar` argument. A flag that can repeat (`multiple`, or `type: "count"`) ends with `...`.
-- The command's [documentation sections](/docs/guide/commands#documentation-sections) follow as their own `.Sh`, before `SEE ALSO`, with uppercased titles (`Files` renders as `.Sh FILES`). Same-title sections merge at their first position. A `literal` section's body renders as a literal display (`.Bd -literal -offset indent`), like `EXAMPLES`; a merged section is literal when any part is.
-- Descriptions, usage lines, and section bodies are treated as plain text and escaped automatically (backslashes and leading `.` or `'`) so roff syntax renders literally; text on a macro line (command and argument names, `.group()` titles, flag spellings, `valueName`, `date`) also escapes backslashes and replaces line breaks with spaces.
-- Without `date`, `.Dd` uses `SOURCE_DATE_EPOCH` in UTC when set, then the current local date, in the English `Month D, YYYY` form mdoc expects.
+- **Groups:** commands and flags from [`.group()`](/docs/api/crust#grouptitle-block) appear under a `.Ss` with its title. Grouped commands come first, followed by `.Ss Additional commands`; ungrouped flags (including inherited ones) come first, without a subsection.
+- **Flag values:** a value-taking flag shows its `valueName` (or type) as its `Ar` argument. Repeatable flags (`multiple` or `type: "count"`) end with `...`.
+- **Custom sections:** [documentation sections](/docs/guide/commands#documentation-sections) render as their own `.Sh` before `SEE ALSO`, with uppercased titles (`Files` renders as `.Sh FILES`). Same-title sections merge at their first position; a `literal` section renders as `.Bd -literal -offset indent` (like `EXAMPLES`), and a merged section is literal if any part is.
+- **Plain text:** descriptions, usage, and section bodies render as plain text, even when they contain roff syntax.
+- **Dates:** without `date`, `.Dd` uses `SOURCE_DATE_EPOCH` in UTC when set, otherwise the current local date, in the English `Month D, YYYY` form mdoc expects.
 
 ```ts
 new Crust("my-cli", {

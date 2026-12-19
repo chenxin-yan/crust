@@ -18,7 +18,9 @@ $ my-cli deploy
 api → eu, 3 replicas, canary: false
 ```
 
-`prompts()` asks on a terminal for each argument and flag that has a `prompt` question and no value, before the action runs. The question's kind comes from the definition:
+Use `prompts()` to ask for missing arguments and flags before the action runs. It takes no options. To ask a question directly, use [`@crustjs/prompts`](/docs/modules/prompts).
+
+The definition determines the question:
 
 | Definition                                    | Question                                                                                                                               |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,8 +29,21 @@ api → eu, 3 replicas, canary: false
 | `choices` with `multiple: true` or `variadic` | Several of them, [`multiselect()`](/docs/modules/prompts#multiselectoptions-io)                                                        |
 | Anything else                                 | Text, [`input()`](/docs/modules/prompts#inputoptions-io), converted as the same word on the command line: its `type` or custom `parse` |
 
-- **When it asks**: Only under `execute()` when [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is true (never with [`--json`](/docs/modules/extensions/json), under typed `run()`, MCP, or without a prompt-capable terminal, where normal missing-value errors apply), and only after every Extension's [`preRun`](/docs/guide/extensions#hooks) check passes. Values from argv, env, or another Extension (such as [`--input`](/docs/modules/extensions/json-input) or [`.defaults()`](/docs/guide/extensions#supply-stored-values)) are skipped; values with only a `default` are still prompted with the default preselected. For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` sets `false` and skips the prompt.
-- **Empty answers and validation**: Required text prompts without `default: ""` reject empty input inline (`A value is required`), and required list prompts reject empty picks; an optional text prompt without a default stays unset, while an empty pick on an optional list binds `[]` (even if it has a default). Invalid text shows the parser's own error—or the field's Standard Schema error—inline so the user can fix it without restarting; that includes an empty answer a schema refuses. A pick or a yes/no answer is not asked again: one its schema refuses fails the command with that `VALIDATION` error.
+## Behavior
+
+### When it asks
+
+`execute()` asks after all [`preRun` checks](/docs/guide/extensions#hooks) pass, and only if stderr is a terminal and [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) is true. With redirected stderr, [`--json`](/docs/modules/extensions/json), typed `run()`, or MCP, normal missing-value errors apply.
+
+- Values from argv, environment variables, [`--input`](/docs/modules/extensions/json-input), or [stored defaults](/docs/guide/extensions#supply-stored-values) skip the question. A definition's own `default` is preselected instead.
+- For boolean flags, set [`negatable: true`](/docs/guide/arguments-and-flags#aliases-and-negation) so `--no-<flag>` supplies `false` without a prompt.
+- After an omitted positional, later positionals skip their questions, except a list taken after `--`.
+
+### Answers and validation
+
+A required text question rejects an empty answer unless its default is `""`. An optional text question without a default stays unset. For lists, an empty selection is invalid when required and binds `[]` when optional, even with a default.
+
+Invalid text shows the parser or schema error so the user can try again. A selection or yes/no answer that fails schema validation ends the command with `VALIDATION` instead.
 
 ```text
 ┃ Replicas
@@ -36,5 +51,10 @@ api → eu, 3 replicas, canary: false
   Expected a number for --replicas.
 ```
 
-- **Unsupported definitions and gaps**: Setting `prompt` on a `count` flag, an `exclusive` group (or its members), or a repeatable/variadic list without `choices` fails definition checks with a `DEFINITION` error (`invalid-owned-key`) from source and in `crust build`. Positionals after an omitted positional are not prompted (a list taken after `--` still is). There is no masked prompt key—use [`password()`](/docs/modules/prompts#passwordoptions-io) in the action, `env`, or stdin for secrets.
-- **Definition key ownership**: Importing `crustjs/extensions/prompts` adds the `prompt` key project-wide; using it without `prompts()` in `.extend()` fails with a `DEFINITION` error (`unowned-key`), from source and in `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).
+## Limitations
+
+- For secrets, use [`password()`](/docs/modules/prompts#passwordoptions-io) in the action, `env`, or stdin. The `prompt` key cannot mask an answer.
+- `count` flags, `exclusive` groups and their members, and repeatable or variadic lists without `choices` do not support `prompt` (`invalid-owned-key`).
+- Importing `crustjs/extensions/prompts` adds the key to TypeScript definitions across the project. Each app using the key must also register `prompts()` with `.extend()` (`unowned-key`).
+
+Invalid or unowned keys cause a `DEFINITION` error in source runs and `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).

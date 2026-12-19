@@ -7,35 +7,53 @@ These pages cover the `crustjs` root API. For installation and a quick start, se
 
 ## Runtime API
 
-| Export                                                                                    | Description                                                                                                                     |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/docs/api/crust)                                                                | Build an immutable application definition                                                                                       |
-| [`execute(app, options?)`](/docs/api/crust#executeapp-options)                            | Run the CLI with argv, render errors, and set the process exit code                                                             |
-| [`snapshot(app)`](/docs/api/crust#snapshotapp)                                            | Inspect the full command tree without running actions                                                                           |
-| [`run(app, path, input?, options?)`](/docs/api/crust#runapp-path-input-options)           | Invoke a command with typed input and capture its outcome                                                                       |
-| [`at(app, path)`](/docs/api/crust#atapp-path)                                             | Bind a command path for repeated calls with `handle.run()`                                                                      |
-| [`runCommand(context, path, input?, options?)`](/docs/api/types#command-action-context)   | Invoke another command from an action                                                                                           |
-| [`bindInput(ctx, input)`](/docs/guide/extensions#bind-values)                             | Bind structured input in an Extension hook                                                                                      |
-| [`bindText(ctx, input, options?)`](/docs/guide/extensions#bind-values)                    | Parse and bind text as command-line input                                                                                       |
-| [`bindDefaults(ctx, values)`](/docs/guide/extensions#supply-stored-values)                | Supply stored values during a `.defaults()` hook                                                                                |
-| [`defineCommand(name, config?, recipe)`](/docs/api/crust#definecommandname-config-recipe) | Define a named, inert reusable command definition for `.add()`                                                                  |
-| [`defineContext(name)`](/docs/api/types#contextbuilder)                                   | Start a fluent Context definition; `.setup()` returns its factory                                                               |
-| [`defineExtension(id)`](/docs/api/types#extensionbuilder)                                 | Start an immutable fluent application-wide Extension definition                                                                 |
-| [`defineExtension<MetaKeys>(id)`](/docs/guide/extensions#required-root-metadata)          | Start an Extension that requires root metadata keys                                                                             |
-| [`defineFlag(definition)`](/docs/api/types#defineflag-and-definearg)                      | Define one reusable flag, preserving its literal definition                                                                     |
-| [`defineArg(name, definition)`](/docs/api/types#defineflag-and-definearg)                 | Define one named positional argument                                                                                            |
-| [`declareResult<T>(jsonSchema?)`](/docs/api/crust#declareresulttjsonschema)               | Declare a command's `.result()` type (and optional JSON Schema) without runtime validation                                      |
-| [`CrustError`](/docs/api/errors)                                                          | Structured framework error with stable codes and typed details                                                                  |
-| [`unknownCommand(command, name)`](/docs/api/errors#unknowncommandcommand-name)            | The `COMMAND_NOT_FOUND` error Crust raises for a word that names no subcommand, for an action to decline the word with          |
-| [`errorDetails`](/docs/api/errors#errordetails)                                           | The key under which an `Error` offers its structured details to a Renderer, such as `json()`                                    |
-| [`artifactPath(path)`](/docs/api/crust#artifactpathpath)                                  | Absolute path of an artifact or `crust.include` directory at runtime                                                            |
-| `contextSources`                                                                          | Symbol key on a `ContextBag` listing the Contexts it was built from; an adapter hook for integrations such as `@crustjs/effect` |
+### Define commands
+
+| Export                                                                                    | Use it to                                                                                                |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [`Crust`](/docs/api/crust)                                                                | Build a typed command tree                                                                               |
+| [`defineCommand(name, config?, recipe)`](/docs/api/crust#definecommandname-config-recipe) | Define a reusable command for `.add()`                                                                   |
+| [`defineArg(name, definition)`](/docs/api/types#defineflag-and-definearg)                 | Define a named positional argument                                                                       |
+| [`defineFlag(definition)`](/docs/api/types#defineflag-and-definearg)                      | Define a reusable flag without widening its type                                                         |
+| [`declareResult<T>(jsonSchema?)`](/docs/api/crust#declareresulttjsonschema)               | Declare a result type and optional JSON Schema without runtime validation                                |
+| [`defineContext(name)`](/docs/api/types#contextbuilder)                                   | Define a Context and its setup function                                                                  |
+| [`defineExtension(id)`](/docs/api/types#extensionbuilder)                                 | Define an Extension, optionally [requiring root metadata](/docs/guide/extensions#required-root-metadata) |
+
+### Run and inspect commands
+
+| Export                                                                                                | Use it to                                                           |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [`execute(app, options?)`](/docs/api/crust#executeapp-options)                                        | Run the CLI with argv, render errors, and set the process exit code |
+| [`run(app, path, input?, options?)`](/docs/api/crust#runapp-path-input-options)                       | Invoke a command with typed input and capture its outcome           |
+| [`at(app, path)`](/docs/api/crust#atapp-path)                                                         | Bind a command path for repeated calls with `handle.run()`          |
+| [`runCommand(context, path, input?, options?)`](/docs/api/types#runcommandcontext-path-input-options) | Invoke another command from an action                               |
+| [`snapshot(app)`](/docs/api/crust#snapshotapp)                                                        | Inspect the full command tree without running actions               |
+
+### Bind input in hooks
+
+| Export                                                               | Use it to                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------ |
+| [`bindInput(ctx, input)`](/docs/api/types#extensioncontext)          | Bind structured input in an Extension hook       |
+| [`bindText(ctx, input, options?)`](/docs/api/types#extensioncontext) | Parse and bind text as command-line input        |
+| [`bindDefaults(ctx, values)`](/docs/api/types#extensiondefaults)     | Supply stored values during a `.defaults()` hook |
+
+### Report errors
+
+| Export                                                                         | Use it to                                                              |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [`CrustError`](/docs/api/errors)                                               | Report a framework error with a stable code and typed details          |
+| [`unknownCommand(command, name)`](/docs/api/errors#unknowncommandcommand-name) | Create a `COMMAND_NOT_FOUND` error for a word the action cannot handle |
+| [`errorDetails`](/docs/api/errors#errordetails)                                | Expose structured error details to a renderer such as `json()`         |
+
+### Locate files and Contexts
+
+| Export                                                   | Use it to                                                       |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| [`artifactPath(path)`](/docs/api/crust#artifactpathpath) | Resolve a shipped file or directory at runtime                  |
+| `contextSources`                                         | Identify the Contexts in a `ContextBag` when writing an adapter |
 
 ## Types
 
-See [Types](/docs/api/types) for command definitions, Command Snapshots, Command Action contexts, Contexts, Extensions, and error detail types. The utility intersections are [`MergeFlags`](/docs/api/types#mergeflags) and [`MergeContext`](/docs/api/types#contextmap-and-mergecontext).
+See [Types](/docs/api/types) for definitions, inferred inputs, action contexts, snapshots, and outcomes.
 
-<Callout type="warn">
-  Build- and render-time helpers live at `crustjs/tooling`, not the package root. They move in
-  lockstep with first-party tooling. See the [tooling subpath](/docs/modules/core#tooling-subpath).
-</Callout>
+For build and rendering helpers, see [`crustjs/tooling`](/docs/modules/core#tooling-subpath).

@@ -52,7 +52,7 @@ timeout: 5000ms
 `parse` takes the raw string and its return type becomes the action value. Here `parseDuration` returns `number`, and the flag is neither required nor defaulted, so the action receives `number | undefined`.
 
 - Only `type: "string"` definitions accept `parse`.
-- It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too. When the command line fails to parse, a flag's supplied values may be converted again for [`onError` hooks](/docs/api/errors#rendering-in-execute), so don't rely on `parse` for a once-only side effect.
+- It runs after `choices` is checked, once per value for `multiple` and `variadic`, and on a declared `default` too. `parse` may run more than once for the same value, so keep it free of side effects.
 - To reject a value, throw; the error is reported as `Failed to parse --timeout: <message>`.
 
 ## Schema-backed definitions
@@ -71,7 +71,9 @@ Error: Invalid input:
   - args.port: Too big: expected number to be <=65535
 ```
 
-Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on the `schema` key. Crust hands the schema the raw input and gives the Command Action the schema's output type. Every issue is reported in one message; a schema that fails with an empty `issues` list is reported as `Validation failed` at that argument or flag.
+Put a schema from any [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType) on `schema`. Crust validates the raw input and passes the schema's output type to the action.
+
+All issues print in one message. If a schema fails with an empty `issues` list, Crust reports `Validation failed` for that argument or flag.
 
 ### The schema owns the rules
 
@@ -86,7 +88,7 @@ A schema definition cannot also set `parse`, `choices`, `default`, or `required`
 | Allowed values | `choices: ["a", "b"]`                     | `z.enum(["a", "b"])`              |
 | Range or shape | `type: "integer"`, `min: 1`, `max: 65535` | `.int().min(1).max(65535)`        |
 
-Documentation tools (help, man pages, skills, `--llms`, MCP) read `enum`, `default`, and requiredness back from the schema by probing it with a missing value, so schema transforms must not have side effects.
+Help and other tools show choices and defaults when the library supplies them in [JSON Schema](/docs/modules/core#json-schema-from-a-standard-schema). To check whether the value is required, Crust validates `undefined`. Keep schema transforms free of side effects.
 
 `z.coerce.number()` reads a blank value (`--port ""`) as `0`, and `0x10` as a number, where `type: "number"` rejects them. To reject blanks, write `z.string().trim().min(1).pipe(z.coerce.number())`.
 
@@ -102,39 +104,33 @@ TypeScript checks that the schema's input type accepts what the parser suppliesâ
 
 ### At compile time
 
-TypeScript rejects an async `parse`, a `type` on a schema argument, and any schema whose input type doesn't match the value the parser supplies; see [`.args()`](/docs/api/crust#argsdefs) and [`.flags()`](/docs/api/crust#flagsflags).
+TypeScript requires a synchronous `parse` and infers action inputs:
 
-TypeScript also infers the action value. For `type` or `parse`, it is the converted type, or an array of that type for `multiple` or `variadic`. Without `required` or `default`, the value can also be `undefined` unless `variadic` is `true` or `"passthrough"`. For a schema, it is the schema's output type, which already reflects its defaults and optionality.
+- For `type` or `parse`, the action gets the converted value, or an array for repeated inputs. Optional values can be `undefined`; see [arguments](/docs/api/types#argdef) and [flags](/docs/api/types#flagdef) for defaults and variadic modes.
+- For `schema`, the action gets the schema's output.
 
 ### At runtime
 
-Crust converts and validates input before the Command Action. A failed conversion, a thrown `parse`, or a schema issue prints an error, exits with `2`, and skips the action:
+A conversion or `parse` failure gives `PARSE`. A schema issue gives `VALIDATION`. Both [errors](/docs/api/errors#codes) skip the action and exit `2`:
 
 ```sh
 $ wait --seconds soon
 Error: Expected a number for --seconds.
-$ echo $?
-2
+# PARSE, exit 2
 $ serve http
 Error: Invalid input:
   - args.port: Invalid input: expected number, received NaN
-$ echo $?
-2
+# VALIDATION, exit 2
 ```
-
-Conversion and `parse` failures use the `PARSE` code; schema failures use `VALIDATION`. See [`CrustError` codes](/docs/api/errors#codes).
 
 ## Command results
 
-A command can declare what its action returns with `.result(schema)`, using the same Standard Schema libraries. This checks the data without printing it. To display it, add [`.print()`](/docs/api/crust#printprinter) after `.action()`. Usually declared before `.action()` (calling it after still checks the action's return type):
+Use [`.result(schema)`](/docs/api/crust#resultschema) to check the action's return value and [`.print()`](/docs/api/crust#printprinter) to display it:
 
 <include lang="ts" meta='title="whoami.ts" twoslash'>
   ../../../examples/guide/types-output.ts
 </include>
 
-- **Compile time:** the action must return the schema's input type. Returning `{ id: "1" }` here is a TypeScript error.
-- **Runtime:** after the action resolves, Crust validates the result (`undefined` for a command without an action or subcommands). The schema's output becomes the typed `result` of `run()`, so defaults and transforms apply. An invocation an Extension handles, such as `--help`, has no result to validate.
-- **Rejected results:** fail with the `OUTPUT` code: `execute()` exits `1` and `run()` returns a failed outcome. This is a bug in the command, not in the user's input.
-- **Tooling:** the command's snapshot carries the output as JSON Schema in `outputSchema` when the schema can produce it. Zod 4.2+ and ArkType 2.1.28+ can; Valibot needs `toStandardJsonSchema()` from `@valibot/to-json-schema`, and an Effect schema needs [`standardSchema()`](/docs/modules/effect#schemas) from `@crustjs/effect`.
+The action returns the schema's input type. `run()` receives the validated output, including defaults and transforms. Invalid output is a command bug: `execute()` exits `1` with `OUTPUT`.
 
 For compile-time result typing (and optional JSON Schema publication) without runtime validation, pass [`declareResult<T>()`](/docs/api/crust#declareresulttjsonschema) to `.result()`. Without `.result()`, results are neither validated nor described. See [`.result()`](/docs/api/crust#resultschema).

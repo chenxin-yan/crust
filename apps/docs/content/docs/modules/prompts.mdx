@@ -2,15 +2,13 @@
 title: "Prompts"
 ---
 
-`@crustjs/prompts` exports terminal prompts, an `$EDITOR` helper, a URL launcher, shared themes, injected terminal IO, and helpers for custom prompts. Prompt UI writes to stderr by default. To ask a Crust command's missing values for you, use the [`prompts()` Extension](/docs/modules/extensions/prompts) from `crustjs/extensions/prompts`.
+Use `@crustjs/prompts` to ask questions directly. Prompts write to stderr by default. To ask for missing arguments and flags automatically, use the [`prompts()` Extension](/docs/modules/extensions/prompts).
 
 ## Install
 
 ```npm
 npm install @crustjs/prompts
 ```
-
-TypeScript is an optional peer.
 
 ## Quick example
 
@@ -23,14 +21,6 @@ Built-in prompts return the submitted value. `input()` and `password()` also acc
   crust-app│
 ✓ Project name? crust-app
 ```
-
-## Injecting IO
-
-<include lang="ts">../../../examples/modules/prompts.ts#io</include>
-
-Each prompt accepts an optional second `TerminalIO` argument with optional `input`, `output`, and `signal`. Resolution order is explicit IO, ambient `withTerminalIO()` IO, then `process.stdin` and `process.stderr`. Inside a Crust command the ambient `signal` is the invocation's, so `SIGTERM`, Ctrl-C, or an aborted `execute(app, { signal })` cancels a waiting prompt automatically.
-
-The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 
 ## Prompts
 
@@ -76,11 +66,7 @@ Confirm returns a boolean. Left, Right, and Tab toggle the value; `y` and `h` se
 
 ### `select(options, io?)`
 
-```ts
-const runtime = await select({ message: "Runtime?", choices: ["bun", "node"] });
-```
-
-Select returns one choice value. Object-valued defaults match by reference, so pass the same object used in `choices`.
+`select()` returns one choice value. For an object-valued default, pass the same object as in `choices`: matching uses reference equality.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/select.ts"
@@ -93,7 +79,7 @@ Select returns one choice value. Object-valued defaults match by reference, so p
 const tools = await multiselect({ message: "Tools?", choices: ["lint", "test"], max: 2 });
 ```
 
-Multiselect returns selected values in choice order. `required` prevents an empty submission, and `max` limits toggle-all and invert operations.
+Multiselect returns values in choice order. Use `required` to prevent an empty submission and `min` and `max` to limit the count. Space, toggle-all (`a`), and invert (`i`) stop adding choices at `max`.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/multiselect.ts"
@@ -119,7 +105,7 @@ Filter fuzzy-matches typed text and returns one highlighted choice.
 const features = await multifilter({ message: "Features?", choices: ["lint", "test"] });
 ```
 
-Multifilter combines fuzzy matching with multi-selection and returns values in original choice order.
+Multifilter combines fuzzy matching with multi-selection and returns values in original choice order. Space toggles a choice instead of inserting a space in the query.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/multifilter.ts"
@@ -132,7 +118,9 @@ Multifilter combines fuzzy matching with multi-selection and returns values in o
 const body = await editor({ content: "## Summary\n", filename: "issue.md" });
 ```
 
-Editor opens `$VISUAL` or `$EDITOR` on a temporary file seeded with `content` and returns the file's text once the editor exits. It runs through the shell like Git (so `code --wait` works; a single command on POSIX) on stdin and stderr so redirected stdout stays clean. `filename` must be a bare file name, not a path, and the temporary file is removed afterwards.
+`editor()` opens `$VISUAL` or `$EDITOR` on a temporary file seeded with `content`. It returns the edited text and removes the file. Use a bare `filename`, not a path. The editor command can include arguments such as `code --wait`; on POSIX it must be a single command.
+
+Injected `io` controls whether the editor can open and when it stops. The editor itself always uses the process's stdin and stderr, leaving stdout free for results.
 
 - Rejects with `NonInteractiveError` when `canPrompt()` is false, and rejects if `filename` is a path, neither editor variable is set, or the editor exits non-zero.
 - When the resolved `signal` aborts, stops the editor and rejects with `signal.reason`.
@@ -171,29 +159,41 @@ Pass a partial theme as a prompt's `theme` option; unset slots keep the default.
 
 <auto-type-table path="../../../../../packages/prompts/src/core/types.ts" name="PromptTheme" />
 
-Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the prompt’s stream.
+Default theme slots decide color from the prompt's output stream (stderr unless injected), applying the `NO_COLOR` and `FORCE_COLOR` rules from [`@crustjs/style` color control](/docs/modules/style#color-control). Custom theme functions run as supplied. Bare styles and the exported `defaultTheme` check stdout; use `createStyle({ output })` to bind your styles to the prompt's stream.
 
 ## Non-interactive environments
 
-```text
-# input({ message: "Name?", initial: "ci-user" }) on a non-TTY
-ci-user
+On a non-interactive stream, `initial` supplies an answer. A `default` alone does not:
 
-# input({ message: "Name?", default: "ci-user" }) on a non-TTY
-NonInteractiveError: Prompts require an interactive terminal (TTY).
+```ts
+const name = await input({ message: "Name?", initial: "ci-user" });
+// name === "ci-user"; nothing is printed
+
+await input({ message: "Name?", default: "ci-user" });
+// Rejects with NonInteractiveError
 ```
 
 - Pass supplied answers as `initial`. A prompt `default` only suggests an answer for the user to accept or change. It never supplies consent.
-- `interactive: false` on `io` or an enclosing `withTerminalIO` scope rules out prompting, even with explicitly supplied terminal streams. The [JSON renderer](/docs/modules/extensions/json) uses this restriction for `--json`.
+- `interactive: false` on `io` or an enclosing `withTerminalIO` scope rules out prompting, even with explicitly supplied terminal streams. Both [typed `run()`](/docs/api/crust#runapp-path-input-options) and [`--json`](/docs/modules/extensions/json) disable prompting.
 - A prompt renders only when `canPrompt(io?)` is true: both input and output are TTYs, and `CI` is unset or false (`""`, `"0"`, `"false"`) unless input was injected via `io` or [`withTerminalIO()`](#injecting-io) (as [`runInteractive()`](/docs/modules/testing#runinteractiveapp-argv) does).
 - When `canPrompt()` is false and there is no `initial` answer, the prompt rejects with `NonInteractiveError` (`code: "NON_INTERACTIVE"`), even with a `default`.
-- Ctrl+C, Ctrl+D, or an ended/closed input stream draws a cancelled line (`✗ ...`) and rejects with a `DOMException` named `AbortError` (keys delivered before EOF, such as Return, still process first; an input error rejects immediately with that error). If `signal` aborts during setup, the first render, or input, the prompt restores the terminal and rejects with `signal.reason`. An already aborted signal rejects before drawing.
+- Ctrl+C, Ctrl+D, or the end of input cancels the prompt with `AbortError` unless a buffered answer completes it first. If `signal` aborts, the prompt restores the terminal and rejects with `signal.reason`.
 
 If your application needs an unattended fallback, choose it explicitly with `canPrompt(io?)`. For destructive actions, require explicit consent as the [`confirmation()` Extension](/docs/modules/extensions/confirmation) does.
 
 ```ts
 const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", "node"] }) : "bun");
 ```
+
+## Injecting IO
+
+<include lang="ts">../../../examples/modules/prompts.ts#io</include>
+
+Pass `input`, `output`, and `signal` in the second argument (`TerminalIO`). Explicit values override `withTerminalIO()` settings. Streams default to `process.stdin` and `process.stderr`.
+
+Inside a Crust command, the invocation supplies `signal`. Ctrl+C, `SIGTERM`, or an aborted `execute(app, { signal })` cancels a waiting prompt.
+
+The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 
 ## Custom prompts
 
@@ -202,7 +202,7 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 `runPrompt()` owns rendering, input, submission, cancellation (Ctrl+C, Ctrl+D, input end, and the resolved `signal`), resize redraws, and theme merging. Accept `(options, io?)` and forward `io` to `runPrompt()` so callers and tests can inject streams. Optional `renderSubmitted` and `renderCancelled` draw final states; without them the last frame stays on screen.
 
 - Only one prompt may use a given input or output stream at a time.
-- Errors from `render`, `handleKey`, `renderSubmitted`, `renderCancelled`, or output writes reject after cleanup attempts each restore step. If drawing the cancelled frame or restoring the terminal also throws, the prompt rejects with a `SuppressedError` (`error`: first cleanup error, `suppressed`: original cancellation reason or error—Crust commands still exit `130` if `suppressed` is an `AbortError`).
+- Rendering, key handling, and output errors reject after cleanup. If cleanup also fails, a `SuppressedError` carries the original failure in `suppressed` and the cleanup failure in `error`.
 - `handleTextEdit()` provides cursor editing and returns `null` for unhandled keys. The root also exports the fuzzy matching, list rendering, formatting, and glyph helpers; see [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
 ### Testing custom prompts

@@ -14,16 +14,9 @@ npm install @crustjs/style
 
 <include lang="ts">../../../examples/modules/style.ts#styling</include>
 
-Use a namespace import as above or import just the names you need. Both let a bundler drop unused styles, including the CSS color parser when you only use named styles.
+Import the namespace as above or just the styles you use. Both let the bundler drop unused styles.
 
 ## Styling
-
-```ts
-import { bold, green, pipe } from "@crustjs/style";
-
-const success = pipe(bold, green);
-console.log(bold("Build"), green`Done in ${42}ms`, success("OK"));
-```
 
 Modifiers are `bold`, `dim`, `italic`, `underline`, `inverse`, `hidden`, and `strikethrough`. The package also exports the standard 16 foreground colors (using `gray` for bright black) and 16 background colors (using `bgBrightBlack`).
 

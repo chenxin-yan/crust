@@ -1,5 +1,5 @@
 //#region quick-example
-import { run, Crust, CrustError } from "crustjs";
+import { Crust } from "crustjs";
 import { defineEnv } from "crustjs/env";
 
 const env = defineEnv("env", {
@@ -9,7 +9,7 @@ const env = defineEnv("env", {
 	TAGS: { type: "string", multiple: true, delimiter: "," },
 });
 
-const app = new Crust("app").provide(env()).command("serve", (cmd) =>
+export const app = new Crust("app").provide(env()).command("serve", (cmd) =>
 	cmd.action(async ({ ctx, stdout }) => {
 		const { DATABASE_URL, PORT } = await ctx.env;
 		//      ^?
@@ -27,6 +27,8 @@ const testEnv = defineEnv(
 //#endregion
 
 //#region errors
+import { CrustError, run } from "crustjs";
+
 const outcome = await run(app, ["serve"]);
 if (outcome.status === "failed" && outcome.error instanceof CrustError && outcome.error.is("ENV")) {
 	for (const { name, expected, received } of outcome.error.details.issues) {

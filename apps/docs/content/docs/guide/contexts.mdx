@@ -26,7 +26,9 @@ https://api.example.com/status
 
 Avoid destructuring `ctx` (such as `const { db, api } = ctx`): reading a property immediately starts that Context's setup, even if you never `await` it.
 
-Provide a Context before adding commands that need it. Later-added descendants inherit it. To accept factory options without losing inference, annotate setup's second parameter; see [configurable Contexts](/docs/api/types#contextbuilder).
+Provide a Context before adding commands that need it; descendants added afterward inherit it.
+
+To accept factory options without losing inference, annotate setup's second parameter; see [configurable Contexts](/docs/api/types#contextbuilder).
 
 ## Use from a reusable command
 
@@ -41,7 +43,7 @@ $ app health
 https://api.example.com/health
 ```
 
-`.use(api)` says “I need this Context”; `.provide(api())` supplies it. Add the command after providing its dependencies—reversing the order is a type error.
+`.use(api)` says "I need this Context"; `.provide(api())` supplies it. Add the command after providing its dependencies—reversing the order is a type error.
 
 A command reads the Contexts it names, and demands exactly those. To read one that `api`'s setup [uses](#contexts-that-use-other-contexts), name it too: `.use(api, config)`.
 
@@ -186,7 +188,7 @@ Provide every dependency. Order within one `.provide()` call does not matter. Se
 
 The command stays unchanged, but neither `database opened` nor its deferred `database closed` runs. An `.of()` value needs none of the real setup's dependencies, and it fits wherever the real instance does, such as a parameter typed `ReturnType<typeof database>`.
 
-To swap a Context on an app that is already assembled, pass `provide` to [`run()`](/docs/api/crust#runapp-path-input-options) or the [testing helpers](/docs/modules/testing#captureoptions). It replaces the same-name Context for that invocation only, wherever it is provided: at the root, by an Extension, or by a command itself (an unprovided Context is still added to the runtime resolver without registering its flags). `.of()` already types the double's value by its Context, so the option takes any Context instance:
+To swap a Context on an assembled app, pass `provide` to [`run()`](/docs/api/crust#runapp-path-input-options) or the [testing helpers](/docs/modules/testing#captureoptions). It replaces a matching Context for that invocation only, whether the app, an Extension, or the command provides it. Use `.of()` to type-check the test double:
 
 <include lang="ts" meta='title="work.test.ts"'>
   ../../../examples/guide/contexts-doubles.ts#provide-option

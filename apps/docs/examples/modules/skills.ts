@@ -1,5 +1,6 @@
 //#region extension
 import { Crust, defineCommand } from "crustjs";
+import { help } from "crustjs/extensions";
 import { skills } from "crustjs/skills";
 
 const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
@@ -8,7 +9,7 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" }, (comma
 
 export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.add(deploy)
-	.extend(skills());
+	.extend(help(), skills());
 //#endregion
 
 //#region files
@@ -22,22 +23,11 @@ export const filesApp = new FilesCrust("my-cli", {
 //#endregion
 
 //#region write
-import { Crust as WriteCrust, defineCommand as defineWriteCommand } from "crustjs";
-import { skills as writeSkillsExtension, writeSkills } from "crustjs/skills";
+import { writeSkills } from "crustjs/skills";
 
-const writeApp = new WriteCrust("my-cli", {
-	description: "Manage deployments",
-	version: "1.2.3",
-})
-	.add(
-		defineWriteCommand("deploy", { description: "Deploy the app" }, (command) =>
-			command.action(() => {}),
-		),
-	)
-	.extend(writeSkillsExtension());
 const files = await writeSkills({
-	app: writeApp,
-	outDir: ".crust/artifacts/skills",
+	app,
+	outDir: "dist/skills",
 	version: "1.2.3",
 });
 console.log(files);

@@ -38,10 +38,9 @@ export async function buildSkillFiles(
 
 /**
  * Adds only the build hook of `skills()`: `crust build` writes the generated skill and authored
- * `extras` under `skills/`, and the CLI gets no command, no link repair, and no help section. For
- * a CLI whose skill links something else owns, such as a package manager. It shares the id of
- * `skills()`, so `only: [skillFiles]` targets the skills renderer and the later of the two
- * registered replaces the other.
+ * `extras` under `skills/`, without adding a command, link repair, or a help section. Use it
+ * when another tool manages the links. It shares the id of `skills()`, so `only: [skillFiles]`
+ * targets the skills renderer. Registering both on one app is a duplicate id error.
  */
 export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> = /* @__PURE__ */ (() =>
 	defineExtension(SKILLS).factory((extension, options = {}) => {

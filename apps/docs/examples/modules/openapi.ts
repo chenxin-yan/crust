@@ -32,7 +32,7 @@ const acme = api
 	// Every generated command uses `confirmation`, which types `ctx` below.
 	.use(confirmation)
 	.onConfirm(async (ctx, message) => (await ctx.confirm)(message))
-	// A command per operation, in its first tag's group: `acme users get-user <id>`.
+	// A command per operation, in its first tag's group: `acme users get <id>`.
 	.each((op) => ({ name: op.id === "getUser" ? "get" : undefined }))
 	.override({
 		deleteUser: {
