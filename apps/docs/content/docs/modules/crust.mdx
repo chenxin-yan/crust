@@ -189,7 +189,7 @@ Staged manifests are generated rather than copied:
 - **Root without `exports`:** omits `engines.bun` for Bun binaries and sets `engines.node` to `>=24` for the npm launcher.
 - **Root with `exports`:** keeps your `engines`, adding `engines.node: ">=24"` if omitted. Other `engines` keys are copied as-is.
 
-`publishConfig.bin` is left out: each staged `bin` is generated, and pnpm would write the override over it when packing.
+Crust leaves out `publishConfig.bin`, `publishConfig.directory` and `publishConfig.linkDirectory`. Each staged package already has its own directory and generated binaries. This lets pnpm pack the stage directly without looking for another package inside it.
 
 `README.md` is copied into the root package and the license file into every package. Platform manifests carry `os`, `cpu`, and, on Linux, `libc`.
 
