@@ -179,7 +179,7 @@ Los manifiestos preparados se generan en lugar de copiarse:
 | Metadatos de npm                                      | Se copian `description`, `license`, `author`, `homepage`, `bugs`, `repository`, `keywords`, `publishConfig`, `funding` y `engines`¹ |
 | `bin`, `files`, `type`                                | Se generan para la salida; la raíz siempre usa `"type": "module"` y solo la raíz tiene un `bin`                                     |
 | `dependencies`, `devDependencies`                     | Se omiten, excepto los nombres de `crust.external`, que se copian con sus rangos; el compilador incluye todo lo demás en el bundle  |
-| `optionalDependencies`                                | Se generan para los paquetes binarios de plataforma; no aparecen en los paquetes de entorno de ejecución                            |
+| `optionalDependencies`                                | Se generan para los paquetes binarios de plataforma; no aparecen en los paquetes para entorno de ejecución                          |
 | `exports`, `peerDependencies`, `peerDependenciesMeta` | Se conservan solo en la raíz, sujetos a las reglas siguientes                                                                       |
 | `private`, scripts del código fuente, `$schema`       | Se omiten                                                                                                                           |
 
@@ -189,7 +189,7 @@ Los manifiestos preparados se generan en lugar de copiarse:
 - **Raíz sin `exports`:** omite `engines.bun` para los binarios de Bun y establece `engines.node` en `>=24` para el lanzador de npm.
 - **Raíz con `exports`:** conserva tus `engines` y añade `engines.node: ">=24"` si falta. Las demás claves de `engines` se copian tal cual.
 
-`publishConfig.bin` se excluye: cada `bin` preparado se genera, y pnpm lo sobrescribiría al empaquetar.
+Crust excluye `publishConfig.bin`, `publishConfig.directory` y `publishConfig.linkDirectory`. Cada paquete preparado ya tiene su propio directorio y sus binarios generados. Así, pnpm puede empaquetar el área de preparación directamente sin buscar otro paquete en su interior.
 
 `README.md` se copia en el paquete raíz y el archivo de licencia, en todos los paquetes. Los manifiestos de plataforma incluyen `os`, `cpu` y, en Linux, `libc`.
 

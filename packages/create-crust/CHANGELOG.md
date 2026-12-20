@@ -1,5 +1,13 @@
 # create-crust
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`ee6148c`](https://github.com/chenxin-yan/crust/commit/ee6148c0c95fa37684faea6b0e8c03f61cba5e68)]:
+  - @crustjs/cli@0.14.1
+  - crustjs@0.14.1
+
 ## 0.14.0
 
 ### Patch Changes

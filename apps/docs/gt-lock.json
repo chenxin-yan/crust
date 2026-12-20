@@ -1236,22 +1236,22 @@
     },
     {
       "fileId": "7a51f39c8589b7289ab32f34768f2d4857b03454ed61f836fc4cab22e8e1158d",
-      "versionId": "defa5b9fb190581de4882dd96aff8a496476d3fd37fa0cc5dab3c8ef2d961a40",
+      "versionId": "c473415903e3147666c72e7ec9384c48ec7705d7aadb766dbf35ea90e723a021",
       "translations": {
+        "zh-Hans": {
+          "updatedAt": "2026-12-20T21:16:53.952Z",
+          "fileName": "content/docs/modules/crust.zh-Hans.mdx",
+          "postProcessHash": "49caf309f056521b38844b5e3de7d4eba5ccdd8171dedd26ef58ab06e88bef58"
+        },
         "ja": {
-          "updatedAt": "2026-12-19T22:57:39.409Z",
+          "updatedAt": "2026-12-20T21:16:53.956Z",
           "fileName": "content/docs/modules/crust.ja.mdx",
-          "postProcessHash": "4f0f91b77b03315aedfcc7535213bebb8949393e5e96379c5ad095d4c33b247d"
+          "postProcessHash": "6e2168ea1d9ba17ed83b44a4472e20ddb2c052a3c4d377bdf00f925029f17553"
         },
         "es": {
-          "updatedAt": "2026-12-19T22:57:39.409Z",
+          "updatedAt": "2026-12-20T21:16:53.959Z",
           "fileName": "content/docs/modules/crust.es.mdx",
-          "postProcessHash": "3ea90cc100463e2d41d5a62e87d393c11724d74302f8f46c67513fb1a8a24156"
-        },
-        "zh-Hans": {
-          "updatedAt": "2026-12-19T22:57:39.410Z",
-          "fileName": "content/docs/modules/crust.zh-Hans.mdx",
-          "postProcessHash": "2dd924479ad7a8ca08f89e0a62d1461d57c9b539fedf10e147ce0f7f3d342beb"
+          "postProcessHash": "15f6c29290d6e19ceb0d1232600c1a506a25f6e5f52612348a3232e641456fed"
         }
       },
       "fileName": "content/docs/modules/crust.mdx"

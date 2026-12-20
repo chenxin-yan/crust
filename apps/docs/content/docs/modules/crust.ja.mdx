@@ -186,7 +186,7 @@ import {
 - **`exports` を持たないルート:** Bun バイナリの場合は `engines.bun` が省略され、npm ランチャー用に `engines.node` が `>=24` に設定されます。
 - **`exports` を持つルート:** 指定した `engines` がそのまま保持されます (未指定の場合は `engines.node: ">=24"` が追加されます) 。その他の `engines` キーはそのままコピーされます。
 
-`publishConfig.bin` は除外されます。ステージングされた各 `bin` は生成されたものであり、そのままにすると pnpm がパック時にオーバーライドで上書きしてしまうためです。
+Crust は `publishConfig.bin`、`publishConfig.directory`、`publishConfig.linkDirectory` を除外します。ステージングされた各パッケージには、すでに専用のディレクトリと生成済みのバイナリがあるためです。これにより、pnpm はステージ内で別のパッケージを探すことなく、ステージを直接パックできます。
 
 `README.md` はルートパッケージに、ライセンスファイルはすべてのパッケージにコピーされます。プラットフォームのマニフェストには `os`、`cpu`、さらに Linux の場合は `libc` が含まれます。
 

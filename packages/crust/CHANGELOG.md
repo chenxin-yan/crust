@@ -1,5 +1,11 @@
 # @crustjs/crust
 
+## 0.14.1
+
+### Patch Changes
+
+- [#1029](https://github.com/chenxin-yan/crust/pull/1029) [`ee6148c`](https://github.com/chenxin-yan/crust/commit/ee6148c0c95fa37684faea6b0e8c03f61cba5e68) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Omit `publishConfig.directory` and `publishConfig.linkDirectory` from staged manifests so pnpm can pack a CLI from `.crust/root` without looking for a second directory inside it.
+
 ## 0.14.0
 
 ### Minor Changes
