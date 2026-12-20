@@ -22,7 +22,7 @@ env:
 
 jobs:
   check:
-    name: Format, lint, and type check
+    name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
