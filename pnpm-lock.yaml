@@ -441,6 +441,8 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.11.1(@arethetypeswrong/core@0.18.5)(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.1.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.1.2)(vitest@5.1.2)(yaml@2.9.1)
+    linkDirectory: false
+    publishDirectory: .crust/root
 
   packages/crust:
     dependencies:
@@ -487,6 +489,8 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.11.1(@arethetypeswrong/core@0.18.5)(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.1.2)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.1.2)(vitest@5.1.2)(yaml@2.9.1)
+    linkDirectory: false
+    publishDirectory: .crust/root
 
   packages/crustjs:
     dependencies:

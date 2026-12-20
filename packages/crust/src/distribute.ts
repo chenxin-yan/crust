@@ -414,11 +414,16 @@ function pickRootMetadata(pkgJson: IdentifiedPackageJson): PublishPackageMetadat
 			metadata[key] = value;
 		}
 	}
-	// pnpm writes `publishConfig.bin` over `bin` when it packs. Each staged `bin` is generated:
-	// the project's override would replace the root's launchers and give a platform package a command.
+	// The stage already has its own bin and package directory. Applying the project's
+	// pnpm overrides again would replace the launchers or pack a nested directory.
 	const { publishConfig } = metadata;
 	if (isJsonObject(publishConfig)) {
-		const { bin: _bin, ...kept } = publishConfig;
+		const {
+			bin: _bin,
+			directory: _directory,
+			linkDirectory: _linkDirectory,
+			...kept
+		} = publishConfig;
 		metadata.publishConfig = kept;
 	}
 
