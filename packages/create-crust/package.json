@@ -25,7 +25,9 @@
 		"crust"
 	],
 	"publishConfig": {
-		"access": "public"
+		"access": "public",
+		"directory": ".crust/root",
+		"linkDirectory": false
 	},
 	"crust": {
 		"runtime": "node",

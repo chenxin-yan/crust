@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	copyFileSync,
-	existsSync,
+	globSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { isStringArray, parseJsonText } from "@crustjs/utils/json";
+import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -28,7 +29,7 @@ const names = ["@fixture/library", "@fixture/platform-a", "@fixture/platform-b",
 
 function writeArchive(
 	file: string,
-	manifest: { name: string; version: string; tag?: string; publishConfig?: { tag: string } },
+	manifest: { name: string; version: string; tag?: string; publishConfig?: { tag?: string } },
 ) {
 	const source = mkdtempSync(join(root, "archive-"));
 	mkdirSync(join(source, "package"));
@@ -44,19 +45,34 @@ beforeEach(() => {
 
 function setupUpload() {
 	artifacts = join(root, "artifacts");
-	mkdirSync(artifacts);
+	mkdirSync(join(artifacts, "packages"), { recursive: true });
 	mkdirSync(join(root, "bin"));
 	script = join(root, "publish-packages.mjs");
 	// Upload must work without workspace source, staging trees, or node_modules.
 	copyFileSync(publisher, script);
 	writeFileSync(join(root, "registry.json"), "[]");
 	writeFileSync(join(root, "calls.jsonl"), "");
-	const packages = names.map((name, index) => {
-		const file = `${index}.tgz`;
-		writeArchive(join(artifacts, file), { name, version: "1.0.0" });
-		return { name, version: "1.0.0", file };
+	const releases = names.map((name, index) => {
+		const path = `packages/${index}.tgz`;
+		const file = join(artifacts, path);
+		writeArchive(file, { name, version: "1.0.0" });
+		const integrity = "sha256-" + createHash("sha256").update(readFileSync(file)).digest("base64");
+		return {
+			kind: "publish",
+			name,
+			version: "1.0.0",
+			tag: "latest",
+			access: "public",
+			tarball: { path, integrity },
+		};
 	});
-	writeFileSync(join(artifacts, "packages.json"), JSON.stringify(packages));
+	writeFileSync(
+		join(artifacts, "publish-plan.json"),
+		JSON.stringify({
+			version: 1,
+			plan: [releases.slice(0, 1), releases.slice(1, 3), releases.slice(3)],
+		}),
+	);
 	const npm = join(root, "bin", "npm");
 	writeFileSync(
 		npm,
@@ -144,6 +160,33 @@ function calls(): Array<Array<string>> {
 describe("repository release upload", () => {
 	beforeEach(setupUpload);
 
+	it("accepts the installed Changesets pack format in the install-free upload job", async () => {
+		const repo = join(import.meta.dirname, "..");
+		const pkg = parseJsonText(readFileSync(join(repo, "packages/utils/package.json"), "utf8"));
+		if (!isJsonObject(pkg)) {
+			throw new Error("Expected the utils manifest");
+		}
+		const plan = join(root, "plan.json");
+		const release = {
+			name: pkg.name,
+			version: pkg.version,
+			kind: "publish",
+			access: "public",
+			tag: "latest",
+		};
+		writeFileSync(plan, JSON.stringify({ version: 1, plan: [[release]] }));
+		artifacts = join(root, "packed");
+		const pack = await runBoundedProcess(
+			"pnpm",
+			["exec", "changeset", "pack", "--from-publish-plan", plan, "--out-dir", artifacts],
+			{ cwd: repo, timeout: 15_000 },
+		);
+		expect(pack.exitCode, pack.stdout + pack.stderr).toBe(0);
+		const result = await run({}, ["--dry-run"]);
+		expect(result.exitCode, result.stderr).toBe(0);
+		expect(calls().map((args) => args[0])).toEqual(["config", "view"]);
+	}, 20_000);
+
 	it("preflights the full cohort, resumes partial uploads, and succeeds when nothing remains", async () => {
 		const first = await run({ FAIL_PACKAGE: "@fixture/platform-b" });
 		expect(first.exitCode).not.toBe(0);
@@ -169,8 +212,8 @@ describe("repository release upload", () => {
 		expect(retry.exitCode, retry.stderr).toBe(0);
 		const uploads = calls().filter((args) => args[0] === "publish");
 		expect(uploads.map((args) => args[1])).toEqual([
-			join(artifacts, "2.tgz"),
-			join(artifacts, "3.tgz"),
+			join(artifacts, "packages", "2.tgz"),
+			join(artifacts, "packages", "3.tgz"),
 		]);
 		for (const args of uploads) {
 			expect(args).toContain("--ignore-scripts");
@@ -233,7 +276,7 @@ describe("repository release upload", () => {
 			"npm's default tag",
 		],
 	])("rejects a tarball packing %s before any registry request", async (_, manifest, message) => {
-		writeArchive(join(artifacts, "3.tgz"), manifest);
+		writeArchive(join(artifacts, "packages", "3.tgz"), manifest);
 		const result = await run();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain(message);
@@ -250,7 +293,14 @@ describe("repository release upload", () => {
 			mkdirSync(join(source, dir));
 			writeFileSync(join(source, dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
 		}
-		execFileSync("tar", ["-czf", join(artifacts, "3.tgz"), "-C", source, "package", "other"]);
+		execFileSync("tar", [
+			"-czf",
+			join(artifacts, "packages", "3.tgz"),
+			"-C",
+			source,
+			"package",
+			"other",
+		]);
 		const result = await run();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("exactly one package/package.json");
@@ -258,7 +308,7 @@ describe("repository release upload", () => {
 	});
 
 	it("rejects an unreadable tarball before any registry request", async () => {
-		writeFileSync(join(artifacts, "3.tgz"), "@fixture/cli");
+		writeFileSync(join(artifacts, "packages", "3.tgz"), "@fixture/cli");
 		const result = await run();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("3.tgz");
@@ -266,205 +316,61 @@ describe("repository release upload", () => {
 	});
 
 	it("validates every artifact before any registry request", async () => {
-		rmSync(join(artifacts, "3.tgz"));
-		symlinkSync(join(artifacts, "0.tgz"), join(artifacts, "3.tgz"));
+		rmSync(join(artifacts, "packages", "3.tgz"));
+		symlinkSync(join(artifacts, "packages", "0.tgz"), join(artifacts, "packages", "3.tgz"));
 		const result = await run();
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("Release artifact must be a regular file");
 		expect(calls()).toEqual([]);
 	});
 
-	it("rejects escaped artifact paths and conflicting modes", async () => {
-		writeFileSync(
-			join(artifacts, "packages.json"),
-			JSON.stringify([{ name: "@fixture/library", version: "1.0.0", file: "../outside.tgz" }]),
-		);
-		const escaped = await run();
-		expect(escaped.exitCode).not.toBe(0);
-		expect(escaped.stderr).toContain("Invalid release inventory");
-		const conflicting = await run({}, ["--pack-dir", artifacts]);
-		expect(conflicting.exitCode).not.toBe(0);
-		expect(conflicting.stderr).toContain("Choose --pack-dir");
+	it("rejects a different tarball even when its name and version still match", async () => {
+		writeArchive(join(artifacts, "packages", "3.tgz"), {
+			name: "@fixture/cli",
+			version: "1.0.0",
+			publishConfig: {},
+		});
+		const result = await run();
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("Integrity mismatch");
+		expect(calls()).toEqual([]);
+	});
+
+	it("rejects paths outside the downloaded packages directory", async () => {
+		const path = join(artifacts, "publish-plan.json");
+		const plan = readFileSync(path, "utf8");
+		writeFileSync(path, plan.replace("packages/3.tgz", "packages/../outside.tgz"));
+		const result = await run();
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("Invalid release inventory");
 		expect(calls()).toEqual([]);
 	});
 });
 
-type PackageManifest = {
-	name: string;
-	version?: string;
-	private?: boolean;
-	dependencies?: Record<string, string>;
-	peerDependencies?: Record<string, string>;
-	devDependencies?: Record<string, string>;
-	files?: Array<string>;
-};
-
-const writeJson = (path: string, manifest: PackageManifest) => {
-	mkdirSync(join(path, ".."), { recursive: true });
-	writeFileSync(path, JSON.stringify(manifest));
-};
-
-function preparePack(publishSource = "") {
-	const workspace = join(root, "workspace");
-	const pack = join(root, "pack");
-	const entry = join(workspace, "scripts", "publish-packages.mjs");
-	mkdirSync(join(workspace, "scripts"), { recursive: true });
-	copyFileSync(publisher, entry);
-	mkdirSync(join(workspace, "packages", "crust", "src"), { recursive: true });
-	writeFileSync(join(workspace, "packages", "crust", "src", "publish.ts"), publishSource);
-	writeFileSync(join(workspace, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
-	return {
-		workspace,
-		pack,
-		runPack: () =>
-			runBoundedProcess("bun", [entry, "--pack-dir", pack], { cwd: workspace, timeout: 4000 }),
-	};
-}
-
 describe("repository release pack", () => {
-	it("packs public pnpm workspace packages in dependency order with the workspace LICENSE", async () => {
-		const { workspace, pack, runPack } = preparePack();
-		writeFileSync(join(workspace, "LICENSE"), "fixture license");
-		writeJson(join(workspace, "package.json"), { name: "fixture-root", private: true });
-		writeJson(join(workspace, "packages", "lib", "package.json"), {
-			name: "@fixture/lib",
-			version: "1.0.0",
-		});
-		writeJson(join(workspace, "packages", "app", "package.json"), {
-			name: "@fixture/app",
-			version: "1.0.0",
-			dependencies: { "@fixture/lib": "workspace:^" },
-			files: ["dist"],
-		});
-		writeJson(join(workspace, "packages", "private", "package.json"), {
-			name: "@fixture/private",
-			private: true,
-		});
-
-		// pnpm pack resolves workspace: ranges from the installed workspace.
-		const install = await runBoundedProcess("pnpm", ["install"], {
-			cwd: workspace,
-			timeout: 4000,
-		});
-		expect(install.exitCode, install.stderr).toBe(0);
-		const result = await runPack();
-		expect(result.exitCode, result.stderr).toBe(0);
-		expect(JSON.parse(readFileSync(join(pack, "packages.json"), "utf8"))).toEqual([
-			{ name: "@fixture/lib", version: "1.0.0", file: "0.tgz" },
-			{ name: "@fixture/app", version: "1.0.0", file: "1.tgz" },
-		]);
-		const extracted = join(root, "extracted");
-		mkdirSync(extracted);
-		const untar = await runBoundedProcess("tar", ["-xzf", join(pack, "1.tgz"), "-C", extracted], {
-			timeout: 4000,
-		});
-		expect(untar.exitCode).toBe(0);
-		expect(readFileSync(join(extracted, "package", "LICENSE"), "utf8")).toBe("fixture license");
-		expect(JSON.parse(readFileSync(join(extracted, "package", "package.json"), "utf8"))).toEqual({
-			name: "@fixture/app",
-			version: "1.0.0",
-			dependencies: { "@fixture/lib": "^1.0.0" },
-			files: ["dist"],
-		});
-		expect(existsSync(join(workspace, "packages", "app", "LICENSE"))).toBe(false);
-	});
-
-	it("publishes a peer first even if it has a devDependency on its consumer", async () => {
-		const { workspace, pack, runPack } = preparePack();
-		writeJson(join(workspace, "package.json"), { name: "fixture-root", private: true });
-		writeJson(join(workspace, "packages/app/package.json"), {
-			name: "@fixture/app",
-			version: "1.0.0",
-			peerDependencies: { "@fixture/lib": "^1.0.0" },
-		});
-		writeJson(join(workspace, "packages/lib/package.json"), {
-			name: "@fixture/lib",
-			version: "1.0.0",
-			devDependencies: { "@fixture/app": "workspace:*" },
-		});
-		const result = await runPack();
-		expect(result.exitCode, result.stderr).toBe(0);
-		expect(JSON.parse(readFileSync(join(pack, "packages.json"), "utf8"))).toEqual([
-			{ name: "@fixture/lib", version: "1.0.0", file: "0.tgz" },
-			{ name: "@fixture/app", version: "1.0.0", file: "1.tgz" },
-		]);
-	});
-
-	it.each([
-		{
-			problem: "duplicate names",
-			a: { name: "lib" },
-			b: { name: "lib" },
-			message: "Duplicate public workspace package",
-		},
-		{
-			problem: "a cycle",
-			a: { name: "a", dependencies: { b: "workspace:^" } },
-			b: { name: "b", dependencies: { a: "workspace:^" } },
-			message: "Publish dependency cycle:",
-		},
-	])("refuses $problem before writing the inventory", async ({ a, b, message }) => {
-		const { workspace, pack, runPack } = preparePack();
-		writeJson(join(workspace, "packages/a/package.json"), { ...a, version: "1.0.0" });
-		writeJson(join(workspace, "packages/b/package.json"), { ...b, version: "1.0.0" });
-		const result = await runPack();
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stderr).toContain(message);
-		expect(existsSync(join(pack, "packages.json"))).toBe(false);
-	});
-
-	it("refuses a binary stage that lacks a crust.targets target, as crust publish does", async () => {
-		// The real stage checks; the staged packages are not read, so only those checks can reject the stage.
-		const { workspace, runPack } = preparePack(
-			`export { assertStageMatchesProject, readPublishManifest } from ${JSON.stringify(join(import.meta.dirname, "..", "packages", "crust", "src", "publish.ts"))};\nexport const validatePublishManifest = () => [];\n`,
-		);
-		const cli = join(workspace, "packages", "cli");
-		mkdirSync(join(cli, ".crust"), { recursive: true });
-		writeFileSync(
-			join(cli, "package.json"),
-			JSON.stringify({
-				name: "@fixture/cli",
-				version: "1.0.0",
-				scripts: { release: "crust publish" },
-				crust: { artifact: "binary", targets: ["bun-linux-x64", "bun-darwin-arm64"] },
-			}),
-		);
-		// What `crust build --target bun-linux-x64` stages.
-		writeFileSync(
-			join(cli, ".crust", "manifest.json"),
-			JSON.stringify({
-				version: "1.0.0",
-				runtime: "bun",
-				artifact: "binary",
-				root: { name: "@fixture/cli", dir: "root", bins: ["cli"] },
-				packages: [
-					{
-						target: "linux-x64",
-						name: "@fixture/cli-linux-x64",
-						dir: "linux-x64",
-						os: "linux",
-						cpu: "x64",
-						bins: { cli: "bin/cli-bun-linux-x64" },
-					},
-				],
-				publishOrder: ["linux-x64", "root"],
-			}),
-		);
-		const result = await runPack();
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stderr).toContain("Stage is incomplete");
-		expect(result.stderr).toContain("bun-darwin-arm64");
-	});
-
-	it("refuses a manifest whose private field is not a boolean, instead of skipping its package", async () => {
-		const { workspace, runPack } = preparePack();
-		mkdirSync(join(workspace, "packages", "lib"));
-		writeFileSync(
-			join(workspace, "packages", "lib", "package.json"),
-			JSON.stringify({ name: "@fixture/lib", version: "1.0.0", private: "false" }),
-		);
-		const result = await runPack();
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stderr).toContain("a boolean private field");
+	it("uses one public package per workspace and stages each CLI at its publish directory", () => {
+		const repo = join(import.meta.dirname, "..");
+		const seen = new Set<string>();
+		for (const path of globSync("packages/*/package.json", { cwd: repo })) {
+			const pkg = parseJsonText(readFileSync(join(repo, path), "utf8"));
+			if (!isJsonObject(pkg) || typeof pkg.name !== "string") {
+				throw new Error(path);
+			}
+			if (pkg.private === true) {
+				continue;
+			}
+			expect([undefined, false], path).toContain(pkg.private);
+			expect(seen.has(pkg.name), path).toBe(false);
+			seen.add(pkg.name);
+			if (!pkg.crust) {
+				continue;
+			}
+			// Changesets packs one tarball per workspace. A binary stage would need platform packages too.
+			expect(pkg.crust, path).toMatchObject({ artifact: "package" });
+			expect(pkg.publishConfig, path).toMatchObject({
+				directory: ".crust/root",
+				linkDirectory: false,
+			});
+		}
 	});
 });

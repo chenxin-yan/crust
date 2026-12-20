@@ -1,26 +1,16 @@
 #!/usr/bin/env bun
 // @ts-check
 
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const ROOT_DIR = resolve(import.meta.dir, "..");
 const REGISTRY = "https://registry.npmjs.org";
 
-/**
- * @typedef {object} WorkspacePackage
- * @property {string} name
- * @property {string} version
- * @property {string} dir
- * @property {boolean} [private]
- * @property {Record<string, string>} [scripts]
- * @property {Record<string, string>} [dependencies]
- * @property {Record<string, string>} [optionalDependencies]
- * @property {Record<string, string>} [peerDependencies]
- */
-
-/** @typedef {{ name: string; version: string; file: string }} PackageEntry */
+// The credentialed job consumes the v1 plan from changesets/action/pack without installing dependencies.
+/** @typedef {{ name: string; version: string; tarball: { path: string; integrity: string } }} PackageEntry */
 
 /**
  * @param {string} path
@@ -28,98 +18,6 @@ const REGISTRY = "https://registry.npmjs.org";
  */
 async function readJson(path) {
 	return JSON.parse(await readFile(path, "utf8"));
-}
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, string>}
- */
-function isStringRecord(value) {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		!Array.isArray(value) &&
-		Object.values(value).every((entry) => typeof entry === "string")
-	);
-}
-
-/**
- * Checks the package.json fields packing reads; others pass through unchecked.
- * @param {unknown} value
- * @returns {value is Omit<WorkspacePackage, "dir">}
- */
-function isWorkspacePackageJson(value) {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		"name" in value &&
-		typeof value.name === "string" &&
-		"version" in value &&
-		typeof value.version === "string" &&
-		(!("private" in value) || typeof value.private === "boolean") &&
-		(!("scripts" in value) || isStringRecord(value.scripts)) &&
-		(!("dependencies" in value) || isStringRecord(value.dependencies)) &&
-		(!("optionalDependencies" in value) || isStringRecord(value.optionalDependencies)) &&
-		(!("peerDependencies" in value) || isStringRecord(value.peerDependencies))
-	);
-}
-
-async function loadWorkspacePackages() {
-	const { stdout } = await runCommand([
-		"pnpm",
-		"-r",
-		"list",
-		"--depth",
-		"-1",
-		"--no-sort",
-		"--json",
-	]);
-	/** @type {unknown} */
-	const projects = JSON.parse(stdout);
-	if (!Array.isArray(projects)) {
-		throw new Error("Expected a pnpm workspace list.");
-	}
-	/** @type {WorkspacePackage[]} */
-	const packages = [];
-	for (const project of projects) {
-		if (typeof project?.path !== "string") {
-			throw new Error("Missing workspace path.");
-		}
-		/** @type {string} */
-		const dir = project.path;
-		const file = join(dir, "package.json");
-		// pnpm coerces `private` to a boolean. Only a literal true may exclude a package.
-		const pkg = await readJson(file);
-		if (typeof pkg === "object" && pkg !== null && "private" in pkg && pkg.private === true) {
-			continue;
-		}
-		if (!isWorkspacePackageJson(pkg)) {
-			throw new Error(
-				`${file} must have string name and version fields, a boolean private field if any, and string maps for scripts and dependencies.`,
-			);
-		}
-		packages.push({ ...pkg, dir });
-	}
-
-	// pnpm's workspace order includes devDependencies and can miss semver peers.
-	// Publish only after the dependencies consumers install, including peers.
-	const pending = new Map(packages.map((pkg) => [pkg.name, pkg]));
-	if (pending.size !== packages.length) {
-		throw new Error("Duplicate public workspace package.");
-	}
-	const ordered = [];
-	while (pending.size > 0) {
-		const next = pending.values().find((pkg) => {
-			const deps = { ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies };
-			return !Object.keys(deps).some((name) => pending.has(name));
-		});
-		if (!next) {
-			throw new Error(`Publish dependency cycle: cannot order ${[...pending.keys()].join(", ")}.`);
-		}
-		pending.delete(next.name);
-		ordered.push(next);
-	}
-	return ordered;
 }
 
 /**
@@ -140,42 +38,6 @@ async function runCommand(args, cwd = ROOT_DIR, allowFailure = false) {
 	return { exitCode, stdout, stderr };
 }
 
-/** @param {string} directory */
-async function packPackages(directory) {
-	await mkdir(directory, { recursive: true });
-	if ((await readdir(directory)).length > 0) {
-		throw new Error(`Pack directory must be empty: ${directory}`);
-	}
-	// Only the unprivileged pack job loads workspace code and runs lifecycle hooks.
-	const { assertStageMatchesProject, readPublishManifest, validatePublishManifest } =
-		await import("../packages/crust/src/publish.ts");
-	/** @type {PackageEntry[]} */
-	const inventory = [];
-	for (const pkg of await loadWorkspacePackages()) {
-		/** @type {Array<{ path: string; packageJson: { name: string; version: string } }>} */
-		let entries = [{ path: pkg.dir, packageJson: pkg }];
-		if (pkg.scripts?.release) {
-			const stageDir = join(pkg.dir, ".crust");
-			const manifest = readPublishManifest(stageDir);
-			assertStageMatchesProject(pkg.dir, manifest);
-			entries = validatePublishManifest(stageDir, manifest);
-		}
-		for (const entry of entries) {
-			const { name, version } = entry.packageJson;
-			const file = `${inventory.length}.tgz`;
-			console.log(`Packing ${name}@${version}`);
-			// pnpm rewrites workspace/catalog ranges and includes the workspace LICENSE.
-			await runCommand(["pnpm", "pack", "--out", join(directory, file)], entry.path);
-			inventory.push({ name, version, file });
-		}
-	}
-	if (inventory.length === 0) {
-		throw new Error("No public packages found.");
-	}
-	// An incomplete pack must never leave an uploadable inventory.
-	await writeFile(join(directory, "packages.json"), `${JSON.stringify(inventory, null, 2)}\n`);
-}
-
 /**
  * @param {any} pkg
  * @returns {pkg is PackageEntry}
@@ -188,30 +50,50 @@ function isPackageEntry(pkg) {
 		/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/.test(pkg.name) &&
 		typeof pkg.version === "string" &&
 		/^\d+\.\d+\.\d+$/.test(pkg.version) &&
-		typeof pkg.file === "string" &&
-		/^\d+\.tgz$/.test(pkg.file)
+		pkg.kind === "publish" &&
+		pkg.access === "public" &&
+		pkg.tag === "latest" &&
+		typeof pkg.tarball?.path === "string" &&
+		/^packages\/[a-z0-9._-]+\.tgz$/.test(pkg.tarball.path) &&
+		typeof pkg.tarball.integrity === "string"
 	);
 }
 
 /** @param {string} directory */
 async function readInventory(directory) {
-	const packages = await readJson(join(directory, "packages.json"));
-	if (!Array.isArray(packages) || packages.length === 0 || !packages.every(isPackageEntry)) {
+	const plan = await readJson(join(directory, "publish-plan.json"));
+	if (
+		typeof plan !== "object" ||
+		plan === null ||
+		!("version" in plan) ||
+		plan.version !== 1 ||
+		!("plan" in plan) ||
+		!Array.isArray(plan.plan) ||
+		!plan.plan.every(Array.isArray)
+	) {
+		throw new Error("Invalid Changesets publish plan.");
+	}
+	/** @type {unknown[]} */
+	const entries = plan.plan.flat();
+	if (entries.length === 0 || !entries.every(isPackageEntry)) {
 		throw new Error(
-			"Invalid release inventory: expected named stable versions and local tarball filenames.",
+			"Invalid release inventory: expected public, stable releases with local tarballs.",
 		);
 	}
 	if (
-		new Set(packages.map((pkg) => pkg.name)).size !== packages.length ||
-		new Set(packages.map((pkg) => pkg.file)).size !== packages.length
+		new Set(entries.map((pkg) => pkg.name)).size !== entries.length ||
+		new Set(entries.map((pkg) => pkg.tarball.path)).size !== entries.length
 	) {
 		throw new Error("Duplicate package or tarball in release inventory.");
 	}
-	for (const pkg of packages) {
-		const file = join(directory, pkg.file);
-		// Basename-only paths plus lstat reject traversal, directories and symlinks.
+	if (!(await lstat(join(directory, "packages"))).isDirectory()) {
+		throw new Error("Expected a regular packages directory.");
+	}
+	for (const pkg of entries) {
+		const file = join(directory, pkg.tarball.path);
+		// The plan allows one filename under packages/. Reject links at both levels.
 		if (!(await lstat(file)).isFile()) {
-			throw new Error(`Release artifact must be a regular file: ${pkg.file}`);
+			throw new Error(`Release artifact must be a regular file: ${pkg.tarball.path}`);
 		}
 		// npm publishes the identity packed in the archive, so it must be the inventory's.
 		// npm drops each entry's first path component and reads the root package.json, so
@@ -226,7 +108,9 @@ async function readInventory(directory) {
 			);
 		});
 		if (manifests.length !== 1 || manifests[0] !== "package/package.json") {
-			throw new Error(`${pkg.file} must contain exactly one package/package.json manifest.`);
+			throw new Error(
+				`${pkg.tarball.path} must contain exactly one package/package.json manifest.`,
+			);
 		}
 		// Read to stdout, never extracted.
 		const { stdout } = await runCommand(["tar", "-xzOf", file, "package/package.json"]);
@@ -238,7 +122,7 @@ async function readInventory(directory) {
 			// Reported as a mismatch below.
 		}
 		if (packed?.name !== pkg.name || packed?.version !== pkg.version) {
-			throw new Error(`${pkg.file} does not contain ${pkg.name}@${pkg.version}.`);
+			throw new Error(`${pkg.tarball.path} does not contain ${pkg.name}@${pkg.version}.`);
 		}
 		// npm publishes under a manifest's own tag field before its configured tag.
 		if (packed.tag !== undefined || packed.publishConfig?.tag !== undefined) {
@@ -246,8 +130,14 @@ async function readInventory(directory) {
 				`${pkg.name} sets tag or publishConfig.tag; releases publish with npm's default tag.`,
 			);
 		}
+		const digest = createHash("sha256")
+			.update(await readFile(file))
+			.digest("base64");
+		if (pkg.tarball.integrity !== `sha256-${digest}`) {
+			throw new Error(`Integrity mismatch for ${pkg.tarball.path}.`);
+		}
 	}
-	return packages;
+	return entries;
 }
 
 // Only while no config sets tag does npm refuse to move latest below a higher
@@ -311,7 +201,7 @@ async function publishPackages(directory, dryRun) {
 		await runCommand([
 			"npm",
 			"publish",
-			join(directory, pkg.file),
+			join(directory, pkg.tarball.path),
 			"--ignore-scripts",
 			// An ambient dry-run setting would skip the upload and still exit 0.
 			"--dry-run=false",
@@ -330,16 +220,12 @@ async function publishPackages(directory, dryRun) {
 const { values } = parseArgs({
 	args: process.argv.slice(2),
 	options: {
-		"pack-dir": { type: "string" },
 		"publish-dir": { type: "string" },
 		"dry-run": { type: "boolean", default: false },
 	},
 });
-const { "pack-dir": packDir, "publish-dir": publishDir, "dry-run": dryRun } = values;
-if (packDir && !publishDir && !dryRun) {
-	await packPackages(resolve(packDir));
-} else if (publishDir && !packDir) {
-	await publishPackages(resolve(publishDir), dryRun);
-} else {
-	throw new Error("Choose --pack-dir <empty directory> or --publish-dir <directory> [--dry-run].");
+const { "publish-dir": publishDir, "dry-run": dryRun } = values;
+if (!publishDir) {
+	throw new Error("Expected --publish-dir <directory>.");
 }
+await publishPackages(resolve(publishDir), dryRun);
