@@ -301,16 +301,7 @@ export interface ChildEntry {
 
 /** The node's children in insertion order, without materializing pending ones. */
 export function childEntriesOf(node: CommandNode): Array<ChildEntry> {
-	const subCommands = node.subCommands;
-	const definitions = lazyChildren.get(subCommands)?.definitions;
-	const entries: Array<ChildEntry> = [...childMetaOf(subCommands)].map(([name, meta, resolve]) => ({
-		name,
-		meta,
-		resolve,
-		definition: definitions?.get(name),
-	}));
-	entries.push(...addedChildrenOf(node));
-	return entries;
+	return [...childMetaOf(node.subCommands), ...addedChildrenOf(node)];
 }
 
 /** The node's `.add()` cells in insertion order. */
@@ -324,9 +315,8 @@ export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
 
 /** A lazy child record's children by name, kept beside the record (see {@link lazyChildRecord}). */
 interface LazyChildren {
-	readonly pending: ReadonlyMap<string, { meta: CommandMeta; resolve: () => CommandNode }>;
+	readonly pending: ReadonlyMap<string, ChildEntry>;
 	readonly built: ReadonlyMap<string, CommandNode>;
-	readonly definitions: ReadonlyMap<string, AnyCommandDefinition>;
 }
 
 const lazyChildren = new WeakMap<object, LazyChildren>();
@@ -341,24 +331,21 @@ export function lazyChildRecord(
 	build: (entry: ChildEntry) => CommandNode,
 ): Record<string, CommandNode> {
 	const record: Record<string, CommandNode> = {};
-	const pending = new Map<string, { meta: CommandMeta; resolve: () => CommandNode }>();
+	const pending = new Map<string, ChildEntry>();
 	const built = new Map<string, CommandNode>();
-	const definitions = new Map<string, AnyCommandDefinition>();
 	for (const entry of entries) {
-		if (entry.definition) {
-			definitions.set(entry.name, entry.definition);
-		}
+		const { name, meta, definition } = entry;
 		const resolve = (): CommandNode => {
-			let child = built.get(entry.name);
+			let child = built.get(name);
 			if (!child) {
-				built.set(entry.name, (child = build(entry)));
+				built.set(name, (child = build(entry)));
 			}
 			return child;
 		};
-		Object.defineProperty(record, entry.name, { enumerable: true, get: resolve });
-		pending.set(entry.name, { meta: entry.meta, resolve });
+		Object.defineProperty(record, name, { enumerable: true, get: resolve });
+		pending.set(name, { name, meta, resolve, definition });
 	}
-	lazyChildren.set(record, { pending, built, definitions });
+	lazyChildren.set(record, { pending, built });
 	return Object.freeze(record);
 }
 
@@ -376,10 +363,9 @@ export function commandPathOf(
 	];
 	while (level.length > 0) {
 		for (const { node, path } of level) {
-			for (const [name, candidate] of lazyChildren.get(node.subCommands)?.definitions ?? []) {
-				if (candidate === definition) {
-					return Object.freeze([...path, name]);
-				}
+			const entry = lazyChildren.get(node.subCommands)?.pending.get(definition.name);
+			if (entry?.definition === definition) {
+				return Object.freeze([...path, entry.name]);
 			}
 		}
 		// childEntriesOf keeps insertion order; Object.entries would put integer-like names first.
@@ -393,27 +379,16 @@ export function commandPathOf(
 	return undefined;
 }
 
-/**
- * Child metadata by name, read without building children when the record is lazy, with the
- * function that builds (or returns) each child. Yielded on demand, so a search can stop early.
- */
-export function* childMetaOf(
-	subCommands: Record<string, CommandNode>,
-): Generator<
-	readonly [name: string, meta: CommandMeta, resolve: () => CommandNode],
-	void,
-	undefined
-> {
-	const lazy = lazyChildren.get(subCommands);
-	if (lazy) {
-		for (const [name, { meta, resolve }] of lazy.pending) {
-			yield [name, meta, resolve];
-		}
-		return;
-	}
-	for (const [name, child] of Object.entries(subCommands)) {
-		yield [name, child.meta, () => child];
-	}
+/** Read child metadata in insertion order without building any pending child. */
+export function childMetaOf(subCommands: Record<string, CommandNode>): Iterable<ChildEntry> {
+	return (
+		lazyChildren.get(subCommands)?.pending.values() ??
+		Object.entries(subCommands).map(([name, child]) => ({
+			name,
+			meta: child.meta,
+			resolve: () => child,
+		}))
+	);
 }
 
 /** Whether the record has a child, without listing them: routing asks at every step. */

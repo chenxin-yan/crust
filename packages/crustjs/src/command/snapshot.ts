@@ -532,7 +532,7 @@ export function createSnapshotProjector(
 		const subCommands: Record<string, CommandSnapshot> = {};
 		Object.setPrototypeOf(subCommands, null);
 		// childMetaOf does not build lazily prepared children.
-		for (const [name, meta, resolve] of childMetaOf(node.subCommands)) {
+		for (const { name, meta, resolve } of childMetaOf(node.subCommands)) {
 			let child: CommandSnapshot | undefined;
 			Object.defineProperty(subCommands, name, {
 				enumerable: true,
