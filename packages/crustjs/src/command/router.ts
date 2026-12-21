@@ -36,7 +36,7 @@ export function commandNotFound(
 
 /** A command with subcommands and no action, run without one and without a `noAction` hook to take it. */
 export function missingCommand(group: CommandNode): CrustError<"VALIDATION"> {
-	const available = [...childMetaOf(group.subCommands)].flatMap(([name, meta]) =>
+	const available = [...childMetaOf(group.subCommands)].flatMap(({ name, meta }) =>
 		meta.hidden ? [] : [name],
 	);
 	return new CrustError(
@@ -95,7 +95,7 @@ function findAliasMatch(
 	candidate: string,
 ): { canonicalName: string; node: CommandNode } | null {
 	// Metadata only: building every child to read its aliases would defeat lazy preparation.
-	for (const [name, meta, resolve] of childMetaOf(subCommands)) {
+	for (const { name, meta, resolve } of childMetaOf(subCommands)) {
 		if (meta.aliases?.includes(candidate)) {
 			return { canonicalName: name, node: resolve() };
 		}

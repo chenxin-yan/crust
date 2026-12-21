@@ -376,11 +376,8 @@ export function defineCommand<
 export function defineCommand(name: string, ...args: CommandArgs): CommandDefinition {
 	// Read here, with this call still on the stack, and only from source: a bundler folds the
 	// conditional, so a built CLI reads no stack.
-	return createCommandDefinition(
-		name,
-		args,
-		typeof __CRUST_BUILT__ === "undefined" ? definingFile() : undefined,
-	);
+	const source = typeof __CRUST_BUILT__ === "undefined" ? definingFile() : undefined;
+	return createCommandDefinition(name, args, source === undefined ? undefined : { source });
 }
 
 /**
@@ -422,7 +419,7 @@ function startsWithRecipe(
 function createCommandDefinition(
 	name: string,
 	args: CommandArgs,
-	source?: string,
+	origin?: { source: string } | { inline: true },
 ): CommandDefinition {
 	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
 		startsWithRecipe(args) ? [{}, args[0]] : args;
@@ -431,18 +428,14 @@ function createCommandDefinition(
 	}
 
 	const { sections, version: _rootVersion, ...metaRest } = config;
-	const meta: Omit<CommandMeta, "name"> = { ...metaRest };
+	const meta: Omit<CommandMeta, "name"> = metaRest;
 	if (config.aliases) {
 		meta.aliases = [...config.aliases];
 	}
 	if (sections) {
 		meta.sections = validateCommandSections(name, sections);
 	}
-	const internal: CommandDefinitionInternal =
-		typeof __CRUST_BUILT__ === "undefined" && source !== undefined
-			? { name, recipe, meta, source }
-			: { name, recipe, meta };
-	const { aliases: _aliases, ...renamedMeta } = meta;
+
 	// Aliases are a type-only phantom here; the overloads restate the configured ones.
 	const named = <const DefName extends string>(
 		defName: DefName,
@@ -454,12 +447,14 @@ function createCommandDefinition(
 				if (typeof __CRUST_BUILT__ === "undefined") {
 					checkChildCommandName(newName);
 				}
+				const { aliases: _aliases, ...renamedMeta } = definitionMeta;
 				return named(newName, renamedMeta);
 			},
 			[commandDefinitionInternal]: Object.freeze({
-				...internal,
 				name: defName,
+				recipe,
 				meta: definitionMeta,
+				...origin,
 			}),
 		});
 	};
@@ -994,12 +989,7 @@ export class Crust<
 	command(name: string, ...args: CommandArgs): AnyBuilder {
 		// Materialization seeds the child node from this node's contexts and owned flags, which
 		// the inline overloads' recipe types restate.
-		const definition = createCommandDefinition(name, args);
-		const internal = Object.freeze({
-			...definition[commandDefinitionInternal],
-			inline: true as const,
-		});
-		return this.addDefinitions([{ ...definition, [commandDefinitionInternal]: internal }]);
+		return this.addDefinitions([createCommandDefinition(name, args, { inline: true })]);
 	}
 
 	/**

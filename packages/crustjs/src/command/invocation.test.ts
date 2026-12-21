@@ -508,7 +508,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 	const db = defineCommand("db", { aliases: ["d"] }, (c) => c.add(migrate).action(() => {}));
 	const status = defineCommand("status", (c) => c.action(() => {}));
 	const doctor = defineCommand("doctor", (c) => c.action(() => {}));
-	const unmounted = defineCommand("unmounted", (c) => c.action(() => {}));
+	const unmounted = defineCommand("doctor", (c) => c.action(() => {}));
 	const tools = defineExtension("tools").add(doctor);
 
 	it("finds the canonical path of an added, nested, or Extension-contributed definition", async () => {
@@ -524,6 +524,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 			["app", "state"],
 			// `.as()` returns a different definition.
 			undefined,
+			// A name match is not a definition match.
 			undefined,
 		]);
 	});
