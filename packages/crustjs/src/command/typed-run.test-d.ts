@@ -201,6 +201,10 @@ function _typecheckPossibleAliases(condition: boolean, name: string) {
 	void run(closed, ["two"]);
 
 	type Open = Promise<RunOutcome<unknown, ReadonlyArray<unknown> | undefined>>;
+	const conditional = new Crust("cli").add(condition ? numeric : dynamic);
+	const maybeFixed = run(conditional, ["fixed"]);
+	type _maybeFixed = Expect<Equal<typeof maybeFixed, Open>>;
+
 	const extended = closed.extend(defineExtension("extra").add(dynamic));
 	const possible = run(extended, ["two"]);
 	type _possible = Expect<Equal<typeof possible, Open>>;
@@ -428,7 +432,9 @@ function _typecheckNarrowsSiblingsAddedByOneVariadicAddToTheirOwnShapes() {
 			.args({ name: "name", type: "string", required: true })
 			.action(({ args }) => ({ name: args.name })),
 	);
-	const list = defineCommand("list", (command) => command.action(() => ["origin"]));
+	const list = defineCommand("list", { aliases: ["ls"] }, (command) =>
+		command.action(() => ["origin"]),
+	);
 	const app = new Crust("cli").add(defineCommand("remote", (command) => command.add(add, list)));
 
 	type Shape = (typeof app)["_types"]["shape"];
@@ -437,6 +443,9 @@ function _typecheckNarrowsSiblingsAddedByOneVariadicAddToTheirOwnShapes() {
 	>;
 	type _listResult = Expect<
 		Equal<CommandShapeAt<Shape, readonly ["remote", "list"]>["result"], Array<string>>
+	>;
+	type _aliasResult = Expect<
+		Equal<CommandShapeAt<Shape, readonly ["remote", "ls"]>["result"], Array<string>>
 	>;
 }
 
