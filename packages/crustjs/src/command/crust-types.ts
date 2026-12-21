@@ -104,21 +104,6 @@ export type DepsOfBuilder<B> =
 		? Merged
 		: NoKeys;
 
-// Match only established spellings; open siblings must not replace a known shape.
-// Distribute over `D`: a variadic `.add(a, b)` passes the definition union, and a
-// non-distributive check would infer the union of every sibling's shape.
-type DefinitionEntryForSpelling<
-	D,
-	Spelling extends string,
-	CF extends FlagsDef | false,
-> = D extends unknown
-	? CommandDefinitionData<D> extends { readonly _shape?: infer Shape extends CommandShape }
-		? Spelling extends CommandDefinitionSpellings<D>
-			? EntryShape<Shape, CF>
-			: never
-		: never
-	: never;
-
 // Applies flags that reach a whole subtree (global Extension flags) to a shape and every
 // descendant. Local parent flags never inherit and stay out.
 type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
@@ -177,13 +162,16 @@ type DefinitionsTreeSlow<
 > =
 	string extends AttachedCommandSpellings<Ds>
 		? Record<string, CommandShape> & KnownDefinitionTree<Ds, CtxFlags>
-		: {
-				[K in CommandDefinitionSpellings<Ds[number]>]: DefinitionEntryForSpelling<
-					Ds[number],
-					K,
-					CtxFlags
-				>;
-			};
+		: DefinitionEntries<Ds[number], CtxFlags>;
+
+// Map each definition to its own name and aliases instead of searching every sibling per spelling.
+type DefinitionEntries<Defs, CF extends FlagsDef | false> = {
+	[D in Defs as CommandDefinitionSpellings<D>]: CommandDefinitionData<D> extends {
+		readonly _shape?: infer S extends CommandShape;
+	}
+		? EntryShape<S, CF>
+		: never;
+};
 
 // Accumulates in tail position so a long batch with a runtime-only name stays clear of TS2589.
 type KnownDefinitionTree<
@@ -197,12 +185,7 @@ type KnownDefinitionTree<
 			? KnownDefinitionTree<
 					T,
 					CF,
-					Acc &
-						(IsUnion<H> extends true
-							? NoKeys
-							: {
-									[K in CommandDefinitionSpellings<H>]: DefinitionEntryForSpelling<H, K, CF>;
-								})
+					Acc & (IsUnion<H> extends true ? NoKeys : DefinitionEntries<H, CF>)
 				>
 			: Acc;
 
