@@ -267,6 +267,14 @@ void run(app, ["help"]);
 // @ts-expect-error -- undefined does not register the config command
 void run(app, ["config"]);
 
+const prefix = new Crust("cli").args({ name: "source", type: "string", required: true });
+const optional: { name: "dir"; type: "string"; required: undefined } = {
+	name: "dir", type: "string", required: undefined,
+};
+prefix.args(optional);
+// @ts-expect-error -- undefined does not make dir required, so a required argument cannot follow it
+prefix.args(optional, { name: "target", type: "string", required: true });
+
 const enabled = new Crust("app").extend(
 	help({ command: helpCommand }),
 	defineConfig({ name: "app", command: configCommand }).extension,

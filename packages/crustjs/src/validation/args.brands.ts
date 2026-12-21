@@ -152,7 +152,8 @@ type ArgDefKeys = KeysOfAnyBranch<ArgDef>;
 // `true` when `ValidateArgs` would brand none of the new arguments. Each name must be closed
 // (a literal or a union such as `"dest" | "output"`) and disjoint from earlier names. Leave
 // variadic positions and uncertain requiredness (a default beside `required`, a `required`
-// that is not exactly `true`) to `ValidateArgs`. A check added there needs its field excluded here.
+// that is not exactly `true`) to `ValidateArgs`. Check `true` both ways: without strictNullChecks,
+// `undefined` extends `true`. A check added to `ValidateArgs` needs its field excluded here.
 type IsPlainTuple<
 	T extends ReadonlyArray<ArgDef>,
 	Seen extends string = never,
@@ -171,7 +172,9 @@ type IsPlainTuple<
 									? [H] extends [{ readonly required: true }]
 										? AfterOpt extends true
 											? false
-											: IsPlainTuple<R, Seen | H["name"]>
+											: true extends H["required"]
+												? IsPlainTuple<R, Seen | H["name"]>
+												: false
 										: false
 									: IsPlainTuple<R, Seen | H["name"], true>
 								: false
