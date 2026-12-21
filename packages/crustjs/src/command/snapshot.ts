@@ -524,11 +524,11 @@ export function createSnapshotProjector(
 				return snapshot;
 			}
 		}
-		const snapshot = projectLocal(node);
+		const snapshot = projectNode(node, projectChildren, authored);
 		projected.set(node, snapshot);
 		return snapshot;
 	};
-	const projectLocal = (node: CommandNode): CommandSnapshot => {
+	const projectChildren: ProjectChildren = (node) => {
 		const subCommands: Record<string, CommandSnapshot> = {};
 		Object.setPrototypeOf(subCommands, null);
 		// childMetaOf does not build lazily prepared children.
@@ -539,7 +539,7 @@ export function createSnapshotProjector(
 				get: () => (child ??= projectChild(node, name, meta, resolve)),
 			});
 		}
-		return projectNode(node, Object.freeze(subCommands), authored);
+		return Object.freeze(subCommands);
 	};
 	/**
 	 * A child that is not built yet is projected from its static metadata. Only
@@ -563,7 +563,10 @@ export function createSnapshotProjector(
 			const node = resolve();
 			const existing = projected.get(node);
 			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
-			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
+			full =
+				existing !== undefined && existing !== snapshot
+					? existing
+					: projectNode(node, projectChildren, authored);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
 				projected.set(node, snapshot);
@@ -683,9 +686,23 @@ function metaFields(
 	return fields as CommandMeta;
 }
 
+type ProjectChildren = (node: CommandNode) => CommandSnapshot["subCommands"];
+
+function defineLazyChildren(
+	snapshot: Omit<CommandSnapshot, "subCommands">,
+	node: CommandNode,
+	projectChildren: ProjectChildren,
+): asserts snapshot is CommandSnapshot {
+	let children: CommandSnapshot["subCommands"] | undefined;
+	Object.defineProperty(snapshot, "subCommands", {
+		enumerable: true,
+		get: () => (children ??= projectChildren(node)),
+	});
+}
+
 function projectNode(
 	node: CommandNode,
-	subCommands: Readonly<Record<string, CommandSnapshot>>,
+	subCommands: CommandSnapshot["subCommands"] | ProjectChildren,
 	authored = false,
 ): CommandSnapshot {
 	if (!authored) {
@@ -727,6 +744,10 @@ function projectNode(
 	}
 	if (node.groups) {
 		snapshot.groups = node.groups;
+	}
+	if (typeof subCommands === "function") {
+		defineLazyChildren(snapshot, node, subCommands);
+		return Object.freeze(snapshot);
 	}
 	// Assigned onto `snapshot`, not spread, so the lazy getters stay unread.
 	return Object.freeze(Object.assign(snapshot, { subCommands }));
