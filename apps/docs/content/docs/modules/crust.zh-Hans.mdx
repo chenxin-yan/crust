@@ -188,7 +188,7 @@ import {
 - **没有 `exports` 的根包：** Bun 二进制会省略 `engines.bun`，并为 npm 启动器将 `engines.node` 设为 `>=24`。
 - **带有 `exports` 的根包：** 保留你的 `engines`，若未设置则添加 `engines.node: ">=24"`。其他 `engines` 键会原样复制。
 
-`publishConfig.bin` 不会被保留：每个暂存的 `bin` 都是生成的，而 pnpm 在打包时会用这个覆盖值替换它。
+Crust 不会保留 `publishConfig.bin`、`publishConfig.directory` 和 `publishConfig.linkDirectory`，因为每个暂存的包都已有自己的目录和生成的二进制文件。这样 pnpm 就能直接打包暂存内容，而无需在其中查找其他包。
 
 `README.md` 会复制到根包中，许可证文件则会复制到每个包中。平台清单包含 `os`、`cpu`，在 Linux 上还包含 `libc`。
 
