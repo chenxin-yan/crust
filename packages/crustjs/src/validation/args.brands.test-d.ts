@@ -48,9 +48,9 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 
 {
 	// brands names duplicated across append calls
-	type Existing = readonly [{ name: "source"; type: "string" }];
+	type Existing = readonly [{ name: "source"; type: "string" }, { name: "target"; type: "string" }];
 	type Added = readonly [{ name: "source"; type: "string" }];
-	type Result = AppendArgsChecks<Existing, Added>;
+	type Result = AppendArgsErrors<Existing, Added>;
 	type _check = Expect<
 		Equal<Result[0]["FIX_DUPLICATE_ARG"], 'Argument name "source" is already defined'>
 	>;
@@ -140,6 +140,10 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 		? ([{ name: "x", type: "string", required: true }] as const)
 		: ([{ name: "y", type: "boolean" }] as const);
 	new Crust("cli").args(...valid);
+	new Crust("cli").args({ name: "source", type: "string", required: true }).args(...valid);
+	const optional = new Crust("cli").args({ name: "source", type: "string" });
+	// @ts-expect-error only one branch appends a required argument after an optional one
+	optional.args(...valid);
 }
 
 {
@@ -263,12 +267,9 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 	// A schema that accepts absence is optional; one that rejects it is required.
 	type Optional = { "~standard": { types?: { input: string | undefined; output: string } } };
 	type Required = { "~standard": { types?: { input: string; output: string } } };
-	type Schemas = ValidateArgs<
-		readonly [
-			{ name: "a"; schema: Optional & StandardSchema },
-			{ name: "b"; schema: Required & StandardSchema },
-		]
-	>;
+	type OptionalArg = { name: "a"; schema: Optional & StandardSchema };
+	type RequiredArg = { name: "b"; schema: Required & StandardSchema };
+	type Schemas = ValidateArgs<readonly [OptionalArg, RequiredArg]>;
 	type _schemas = Expect<Equal<Schemas[1]["FIX_REQUIRED_AFTER_OPTIONAL"], Message>>;
 	// An `unknown` input (`z.coerce.number()`) says nothing about absence, so it opens no gap.
 	type Coerced = { "~standard": { types?: { input: unknown; output: number } } };
@@ -291,11 +292,23 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 	type _ordered = Expect<Equal<ValidateArgs<Ordered>, Ordered>>;
 
 	// Across `.args()` calls
-	type Appended = AppendArgsChecks<
+	type Appended = AppendArgsErrors<
 		readonly [{ name: "source"; type: "string" }],
 		readonly [{ name: "target"; type: "string"; required: true }]
 	>;
 	type _appended = Expect<Equal<Appended[0]["FIX_REQUIRED_AFTER_OPTIONAL"], Message>>;
+	// A schema can open an optional gap or require a value without a `required` key.
+	// The intervening coercion does not close an earlier gap.
+	type AfterSchema = AppendArgsErrors<
+		readonly [OptionalArg, CoercedFirst[0]],
+		readonly [{ name: "src"; type: "string"; required: true }, { name: "dest"; type: "string" }]
+	>;
+	type _afterSchema = Expect<Equal<AfterSchema[0]["FIX_REQUIRED_AFTER_OPTIONAL"], Message>>;
+	type AddedSchema = AppendArgsErrors<
+		readonly [{ name: "src"; type: "string" }],
+		readonly [RequiredArg]
+	>;
+	type _addedSchema = Expect<Equal<AddedSchema[0]["FIX_REQUIRED_AFTER_OPTIONAL"], Message>>;
 }
 
 {
