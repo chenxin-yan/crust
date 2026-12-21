@@ -19,7 +19,7 @@ import type {
 } from "../types.ts";
 import type { KeysOfAnyBranch, Writable } from "../validation/shared.ts";
 import type { RootCommandMeta } from "./crust.ts";
-import { builtChildOf, builtChildrenOf, childMetaOf } from "./node.ts";
+import { builtChildOf, builtChildrenOf, childMetaOf, hasChildren } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 
 /**
@@ -524,10 +524,17 @@ export function createSnapshotProjector(
 				return snapshot;
 			}
 		}
-		const snapshot = projectNode(node, projectChildren, authored);
+		const snapshot = projectLocal(node);
 		projected.set(node, snapshot);
 		return snapshot;
 	};
+	// A leaf needs no getter: capturing projectChildren would keep the entire projection alive.
+	const projectLocal = (node: CommandNode): CommandSnapshot =>
+		projectNode(
+			node,
+			hasChildren(node.subCommands) ? projectChildren : projectChildren(node),
+			authored,
+		);
 	const projectChildren: ProjectChildren = (node) => {
 		const subCommands: Record<string, CommandSnapshot> = {};
 		Object.setPrototypeOf(subCommands, null);
@@ -563,10 +570,7 @@ export function createSnapshotProjector(
 			const node = resolve();
 			const existing = projected.get(node);
 			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
-			full =
-				existing !== undefined && existing !== snapshot
-					? existing
-					: projectNode(node, projectChildren, authored);
+			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
 				projected.set(node, snapshot);
