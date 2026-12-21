@@ -80,9 +80,12 @@ describe("snapshotCommand", () => {
 		// A `string` key reads the record; a literal one reads what TypeScript knows of `Object.prototype`.
 		const inherited: string = "toString";
 		for (const snapshot of snapshots) {
-			expect(snapshot.subCommands.constructor).toBeUndefined();
+			const children = snapshot.subCommands;
+			expect(snapshot.subCommands).toBe(children);
+			expect(Object.isFrozen(children)).toBe(true);
+			expect(children.constructor).toBeUndefined();
 			expect(snapshot.flags.constructor).toBeUndefined();
-			const child = defined(Object.values(snapshot.subCommands)[0], "a child snapshot");
+			const child = defined(Object.values(children)[0], "a child snapshot");
 			expect(child.flags[inherited]).toBeUndefined();
 		}
 		const level = defined(snapshots[1]?.flags.level?.flags, "the exclusive group's members");
