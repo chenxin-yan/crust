@@ -6,6 +6,7 @@ import type {
 	DefName,
 	HasClosedNames,
 	IsClosedName,
+	IsStaticTuple,
 	KeysOfAnyBranch,
 	LocalValueBrand,
 	UnknownKeysBrand,
@@ -138,7 +139,7 @@ export type AppendArgsChecks<A extends ArgsDef, NewA extends ArgsDef> = A extend
 
 /** Errors-only view of {@link AppendArgsChecks}: `unknown` when no element carries a `FIX_*` brand. */
 export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
-	PlainFirstArg<A, NewA>,
+	IsPlainAppend<A, NewA>,
 ] extends [true]
 	? unknown
 	: // A valid branch's `unknown` would absorb an invalid sibling's errors in a union, so the branches intersect.
@@ -148,12 +149,11 @@ export type AppendArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = [
 
 type ArgDefKeys = KeysOfAnyBranch<ArgDef>;
 
-// Several arguments appended to none: `true` when `ValidateArgs` would brand none of them. Beyond
-// what `PlainFirstArg` asks of one argument, each name must be closed (a literal, or a union of
-// literals such as `"dest" | "output"`) and share no member with a name before it, none
-// may be `variadic` (its position is checked), and no required argument may follow an optional
-// one. An argument that may be either (a default beside `required`, a `required` that is not
-// exactly `true`) is left to `ValidateArgs`. A check added there needs its field excluded here.
+// `true` when `ValidateArgs` would brand none of the new arguments. Each name must be closed
+// (a literal or a union such as `"dest" | "output"`) and disjoint from earlier names. Leave
+// variadic positions and uncertain requiredness (a default beside `required`, a `required`
+// that is not exactly `true`) to `ValidateArgs`. Check `true` both ways: without strictNullChecks,
+// `undefined` extends `true`. A check added to `ValidateArgs` needs its field excluded here.
 type IsPlainTuple<
 	T extends ReadonlyArray<ArgDef>,
 	Seen extends string = never,
@@ -172,7 +172,9 @@ type IsPlainTuple<
 									? [H] extends [{ readonly required: true }]
 										? AfterOpt extends true
 											? false
-											: IsPlainTuple<R, Seen | H["name"]>
+											: true extends H["required"]
+												? IsPlainTuple<R, Seen | H["name"]>
+												: false
 										: false
 									: IsPlainTuple<R, Seen | H["name"], true>
 								: false
@@ -189,19 +191,35 @@ type IsPlainTuple<
 // `ValidateArgs` would find nothing. The checked fields are tested against the definition's own
 // keys, not removed from the known ones: an augmented `ArgExtras` index signature would put them
 // back. `choices` has one check, against `default`.
-type PlainFirstArg<A extends ArgsDef, NewA extends ArgsDef> = A extends readonly []
-	? NewA extends readonly [infer D]
-		? KeysOfAnyBranch<D> extends infer K
-			? [K] extends [ArgDefKeys]
-				? [K & ("schema" | "parse")] extends [never]
-					? ["choices" | "default"] extends [K]
-						? false
-						: true
-					: false
+type IsPlainFirstArg<D> =
+	KeysOfAnyBranch<D> extends infer K
+		? [K] extends [ArgDefKeys]
+			? [K & ("schema" | "parse")] extends [never]
+				? ["choices" | "default"] extends [K]
+					? false
+					: true
 				: false
-			: never
+			: false
+		: never;
+
+// The prefix was already checked. For a fixed, unconditional tuple, only its last position,
+// names and optionality matter. Check for an optional gap only if a new argument mentions
+// `required`: `IsPlainTuple` sends schemas to the full check.
+type IsPlainAppend<A extends ArgsDef, NewA extends ArgsDef> = [A] extends [readonly []]
+	? NewA extends readonly [infer D]
+		? IsPlainFirstArg<D>
 		: IsPlainTuple<NewA>
-	: false;
+	: IsStaticTuple<A> extends true
+		? A extends readonly [...Array<unknown>, infer Last]
+			? "variadic" extends KeysOfAnyBranch<Last>
+				? false
+				: IsPlainTuple<
+						NewA,
+						ArgNames<A>,
+						"required" extends KeysOfAnyBranch<NewA[number]> ? HasOptionalArg<A> : false
+					>
+			: false
+		: false;
 
 type BranchArgsErrors<A extends ArgsDef, NewA extends ArgsDef> = NewA extends unknown
 	? (errors: OneArgsErrors<A, NewA>) => void
