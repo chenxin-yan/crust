@@ -1,16 +1,27 @@
 import { defineCommand, defineExtension } from "crustjs";
 import type { Extension, NoKeys } from "crustjs";
 
-type Stamp<MetaKeys extends "version"> = Extension<NoKeys, [], NoKeys, [], MetaKeys>;
+const id = "acme:stamp";
+type Stamp<MetaKeys extends "version"> = Extension<
+	NoKeys,
+	[],
+	NoKeys,
+	[],
+	MetaKeys,
+	NoKeys,
+	NoKeys,
+	typeof id,
+	"root"
+>;
 
 export interface StampFactory {
 	(version: string): Stamp<never>; // an explicit value needs no root metadata
 	(version?: string): Stamp<"version">; // an omitted value requires it
-	readonly id: string;
+	readonly id: typeof id;
 }
 
 // [!code highlight]
-export const stamp: StampFactory = defineExtension("acme:stamp", { scope: "root" }).factory(
+export const stamp: StampFactory = defineExtension(id, { scope: "root" }).factory(
 	(extension, version?: string) =>
 		extension.preRun((ctx) => {
 			// The overloads guarantee root `version` whenever `version` is omitted.
