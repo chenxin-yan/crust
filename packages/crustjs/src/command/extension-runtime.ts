@@ -2,6 +2,7 @@ import type { ContextMap } from "../api/context.ts";
 import type { ExtensionRuntime } from "../api/extension-keys.ts";
 import type { ExtensionData, ExtensionFlagsDef, ExtensionHandler } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { extensionHooks } from "./dispatch.ts";
 import { applyExtensionSections } from "./extensions-install.ts";
 import { renderFailure } from "./failure.ts";
@@ -37,6 +38,7 @@ function hasHook<K extends keyof Hooks>(
 
 /** The command extending this Extension and its depth on the matched path. */
 interface Placement {
+	readonly definition: AnyCommandDefinition | undefined;
 	readonly command: CommandNode;
 	readonly depth: number;
 }
@@ -44,7 +46,7 @@ interface Placement {
 /** Shared by a subtree until the next attachment, with hook lists in execution order. */
 export interface ExtensionPlan {
 	readonly extensions: ReadonlyArray<ExtensionData>;
-	readonly scopes: ReadonlyMap<ExtensionData, Placement>;
+	readonly scopes: ReadonlyMap<ExtensionData, Placement> | undefined;
 	readonly handlers: ReadonlyMap<string, BoundHandler>;
 	readonly noAction: WithHook<"noAction"> | undefined;
 	readonly renderer: WithHook<"renderer"> | undefined;
@@ -104,41 +106,49 @@ function checkExtensionCommandNames(
 
 /** The Extension runtime `defineExtension()` attaches to every Extension: see {@link ExtensionRuntime}. */
 export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) => {
-	const scopes = new Map(parent?.plan?.scopes);
-	const placement = { command: node, depth };
-	const extensions = parent?.plan ? [...parent.plan.extensions, ...local] : local;
-	for (const extension of local) {
-		if (typeof __CRUST_BUILT__ === "undefined" && parent) {
-			const { id } = extension;
-			if (extension.rootOnly || extension.hooks.renderer) {
-				throw new CrustError(
-					"DEFINITION",
-					`Extension "${id}" on "${node.meta.name}" must be registered at the application root`,
-					{
-						subject: "extension",
-						name: id,
-						reason: "root-only-extension",
-					},
-				);
+	// The root is implicit. Only a nested attachment needs a placement map.
+	let scopes: Map<ExtensionData, Placement> | undefined;
+	if (parent) {
+		scopes = new Map(parent.plan?.scopes);
+		const placement = {
+			command: node,
+			depth,
+			definition: parent.children.byName.get(node.meta.name)?.definition,
+		};
+		for (const extension of local) {
+			if (typeof __CRUST_BUILT__ === "undefined") {
+				const { id } = extension;
+				if (extension.rootOnly || extension.hooks.renderer) {
+					throw new CrustError(
+						"DEFINITION",
+						`Extension "${id}" on "${node.meta.name}" must be registered at the application root`,
+						{
+							subject: "extension",
+							name: id,
+							reason: "root-only-extension",
+						},
+					);
+				}
+				if (parent.plan?.extensions.some((ancestor) => ancestor.id === id)) {
+					throw new CrustError(
+						"DEFINITION",
+						`Extension id "${id}" is already registered on an ancestor of "${node.meta.name}"`,
+						{
+							subject: "extension",
+							name: id,
+							reason: "duplicate-id",
+						},
+					);
+				}
 			}
-			if (parent.plan?.extensions.some((ancestor) => ancestor.id === id)) {
-				throw new CrustError(
-					"DEFINITION",
-					`Extension id "${id}" is already registered on an ancestor of "${node.meta.name}"`,
-					{
-						subject: "extension",
-						name: id,
-						reason: "duplicate-id",
-					},
-				);
-			}
+			scopes.set(extension, placement);
 		}
-		scopes.set(extension, placement);
 	}
+	const extensions = parent?.plan ? [...parent.plan.extensions, ...local] : local;
 	// Only global flags cross an attachment boundary.
 	const extensionFlags = extensions.flatMap((extension) =>
 		Object.entries(
-			scopes.get(extension) === placement ? extension.flags : extension.globalFlags,
+			!scopes || scopes.get(extension)?.command === node ? extension.flags : extension.globalFlags,
 		).map(([name, def]) => ({
 			name,
 			def,
@@ -167,7 +177,11 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 	for (const extension of extensions) {
 		for (const [flag, handler] of Object.entries(extension.handlers)) {
 			const def = extension.flags[flag];
-			if (scopes.get(extension) !== placement && !Object.hasOwn(extension.globalFlags, flag)) {
+			if (
+				scopes &&
+				scopes.get(extension)?.command !== node &&
+				!Object.hasOwn(extension.globalFlags, flag)
+			) {
 				continue;
 			}
 			handlers.set(flag, {

@@ -7,6 +7,7 @@ import type {
 	ExtensionData,
 	ExtensionInput,
 	ExtensionSetupContext,
+	ExtensionScope,
 	ExtensionContext,
 	InvocationOutcome,
 	ParsedCommandArgv,
@@ -596,20 +597,29 @@ export function createHookContexts(
 	const cache = new Map<ExtensionData, ExtensionSetupContext>();
 	const create = <T extends object>(owner: ExtensionData, extra: T) => {
 		let flags: ReturnType<typeof ownedFlags> | undefined;
-		const placement = plan.scopes.get(owner);
+		const placement = plan.scopes?.get(owner);
 		const boundary = placement?.command ?? rootNode;
 		const depth = placement?.depth ?? 1;
-		const path = Object.freeze<[string, ...Array<string>]>([
-			commandPath[0],
-			...commandPath.slice(1, depth),
-		]);
+		let scope: ExtensionScope | undefined;
+		const attachment = () => {
+			if (!scope) {
+				const path = Object.freeze<[string, ...Array<string>]>([
+					commandPath[0],
+					...commandPath.slice(1, depth),
+				]);
+				scope = Object.freeze({
+					path,
+					get command() {
+						return snapshots.at(boundary, path);
+					},
+				});
+			}
+			return scope;
+		};
 		return Object.freeze({
-			scope: Object.freeze({
-				path,
-				get command() {
-					return snapshots.at(boundary, path);
-				},
-			}),
+			get scope() {
+				return attachment();
+			},
 			...extra,
 			argv,
 			get rootCommand() {
@@ -620,11 +630,17 @@ export function createHookContexts(
 			},
 			commandPath,
 			commandPathOf: (definition: AnyCommandDefinition) => {
+				if (placement?.definition === definition) {
+					return attachment().path;
+				}
 				const relative = commandPathOf(boundary, definition);
 				if (!relative || depth === 1) {
 					return relative;
 				}
-				return Object.freeze<[string, ...Array<string>]>([...path, ...relative.slice(1)]);
+				return Object.freeze<[string, ...Array<string>]>([
+					...attachment().path,
+					...relative.slice(1),
+				]);
 			},
 			parseCommandArgv: (target: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
 				parseCommandArgv(rootNode, target, commandArgv, snapshots.at),
@@ -642,7 +658,8 @@ export function createHookContexts(
 		plan,
 		entered: (owner) =>
 			!contexts.setupFailure ||
-			(plan.scopes.get(owner)?.depth ?? 1) <= (plan.scopes.get(contexts.setupFailure)?.depth ?? 1),
+			(plan.scopes?.get(owner)?.depth ?? 1) <=
+				(plan.scopes?.get(contexts.setupFailure)?.depth ?? 1),
 		resultContext: (owner) => create(owner, {}),
 		get(owner) {
 			let ctx = cache.get(owner);

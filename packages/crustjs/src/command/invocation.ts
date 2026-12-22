@@ -302,7 +302,7 @@ export function buildExtensionTree(definition: AnyCommandDefinition): PreparedIn
 					depth + 1,
 					prepared,
 					tree,
-					contributor ?? contributedBy?.get(entry.name),
+					contributedBy?.get(entry.name) ?? contributor,
 					flagShapes,
 				),
 			);
