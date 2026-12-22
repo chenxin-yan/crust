@@ -210,7 +210,7 @@ $ acme api /users/9 --json
 
 ## Generated commands
 
-`acme.command()` builds one command per eligible operation plus your `.add()` commands. Both are application commands — not Extension commands — so they behave like ordinary commands across help, completion, [`schema()`](/docs/modules/extensions/schema), [skills](/docs/modules/skills), and [MCP](/docs/modules/mcp). The service subtree provides `acme.client` itself; provide any additional `.use()` sources on the builder passed to `.command(builder)` or on an ancestor command.
+`acme.command()` builds one command per eligible operation plus your `.add()` commands. Both are application commands — not Extension commands — so they behave like ordinary commands across help, completion, [`schema()`](/docs/modules/extensions/schema), [skills](/docs/modules/skills), and [MCP](/docs/modules/mcp). The service subtree provides `acme.client` itself. For other `.use()` sources, call `.provide()` for Contexts and `.extend()` for Extensions on the builder passed to `.command(builder)` or on an ancestor. Providing a matching Context does not install the Extension.
 
 ### Choose operations
 

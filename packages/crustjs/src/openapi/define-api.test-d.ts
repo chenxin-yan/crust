@@ -337,6 +337,27 @@ const purge = defineCommand("purge")
 		await ctx.region;
 	});
 
+function _typecheckServiceExtensions() {
+	const confirm = defineContext("confirm").setup(() => async (_message: string) => {});
+	const builder = defineCommand("svc").provide(confirm());
+	const service = defineApi({ spec, baseUrl });
+	const remove = defineCommand("remove").use(confirmation);
+	const grouped = service.add("tools", remove).command(builder);
+	const generated = service.use(confirmation).command(builder);
+	// @ts-expect-error -- a matching Context does not install the Extension used by remove
+	void run(grouped, ["tools", "remove"]);
+	// @ts-expect-error -- generated operations also require the Extension itself
+	void run(generated, ["users", "list"]);
+	// @ts-expect-error -- renaming a service does not drop its requirements
+	void run(defineCommand("host").add(grouped.as("other")), []);
+	void run(defineCommand("host").extend(confirmation()).add(grouped), []);
+	void run(service.use(confirmation).command(builder.extend(confirmation())), []);
+	void run(service.add("tools", remove.extend(confirmation())).command("svc"), []);
+	// A flagless grouped command cannot close the input of an unrelated dynamic operation.
+	const plain = service.add("tools", defineCommand("other")).command("svc");
+	void run(plain, ["list"], { flags: { limit: 3 } });
+}
+
 function _typecheckServiceDefaults() {
 	const service = defineApi({ spec, baseUrl });
 	const builder = defineCommand("svc").extend(defineExtension("defaults").provide(region()));

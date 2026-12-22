@@ -26,6 +26,8 @@ export const findCommand = search();
 export const serviceOptions = { command: apiCommand, spec: new URL("./api.json", import.meta.url), baseUrl: "https://api.example.com" };
 export const service = defineApi(serviceOptions);
 export const serviceRoot = service.command("east");
+export const guardedService = service.use(json).add("tools", defineCommand("remove").use(json));
+export const guardedRoot = guardedService.command(defineCommand("west").extend(json()));
 export const suiteWithService = defineCommand("suite").add(serviceRoot, serviceRoot.as("mirror"));
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.

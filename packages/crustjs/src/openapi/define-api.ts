@@ -17,8 +17,8 @@ import type {
 	CommandDefinition,
 	DeferredCommand,
 } from "../command/crust.ts";
-import type { CommandShape, CommandTree } from "../command/typed-run.ts";
-import type { MergeContext, NoKeys } from "../types.ts";
+import type { CommandShape } from "../command/typed-run.ts";
+import type { ArgsDef, FlagsDef, MergeContext, NoKeys } from "../types.ts";
 import type {
 	ClientDeps,
 	ClientFlags,
@@ -124,11 +124,34 @@ type KnownProviders<D> =
 		? { [K in keyof Providers as string extends K ? never : K]: Providers[K] }
 		: NoKeys;
 
+// Keep the scopes of generated and grouped commands on the dynamic tree. Core checks
+// their Extension reads against each placement, including registrations on ancestors.
+declare function operation<Us extends readonly [UseSource, ...Array<UseSource>]>(
+	builder: CommandBuilder,
+): ReturnType<typeof builder.use<Us>>;
+
+// A dynamic path can name any operation. Never let a grouped command's inputs
+// constrain another operation; retain only what placement checks need.
+type DynamicShape<S> =
+	S extends CommandShape<
+		infer _Args,
+		infer _Flags,
+		infer Children,
+		infer _Result,
+		infer Providers,
+		infer _Events,
+		infer Needs,
+		infer Scope
+	>
+		? CommandShape<ArgsDef, FlagsDef, Children, unknown, Providers, undefined, Needs, Scope>
+		: never;
+
 type ApiTree<
 	Raw extends boolean,
 	Operations,
 	ClientUse extends ReadonlyArray<AnyContextFactory>,
-> = CommandTree &
+	Dynamic extends CommandShape,
+> = Record<string, CommandShape | DynamicShape<Dynamic>> &
 	(Raw extends true
 		? {
 				readonly api: ShapeOf<
@@ -246,6 +269,7 @@ export interface Api<
 	// Those the last `.auth()` reads: the client's dependencies.
 	ClientUse extends ReadonlyArray<AnyContextFactory> = [],
 	Raw extends boolean = false,
+	Dynamic extends CommandShape = never,
 > {
 	/** Standalone client and optional raw command, without generated or added commands. */
 	readonly extension: Extension<
@@ -282,7 +306,7 @@ export interface Api<
 		meta?: Parameters<typeof defineCommand<Name, Meta>>[1],
 	): ServiceCommand<
 		ReturnType<typeof defineCommand<Name, Meta>>,
-		ApiTree<Raw, Operations, ClientUse>,
+		ApiTree<Raw, Operations, ClientUse, Dynamic>,
 		Omit<Deps & Added, "api">,
 		ReturnType<this["client"]>
 	>;
@@ -292,7 +316,7 @@ export interface Api<
 			CompatibleClient<Operations, ClientUse, Added & DefinitionDeps<B>>,
 	): ServiceCommand<
 		B,
-		ApiTree<Raw, Operations, ClientUse>,
+		ApiTree<Raw, Operations, ClientUse, Dynamic>,
 		Omit<Deps & Added, "api">,
 		ReturnType<this["client"]>
 	>;
@@ -305,7 +329,8 @@ export interface Api<
 		Added,
 		ContextFactoriesOf<Us, AuthUse>,
 		ClientUse,
-		Raw
+		Raw,
+		Dynamic | ShapeOf<ReturnType<typeof operation<Us>>>
 	>;
 	/**
 	 * Sends credentials with requests: `auth` runs at most once per invocation, on the first request
@@ -322,7 +347,8 @@ export interface Api<
 		Added,
 		AuthUse,
 		AuthUse,
-		Raw
+		Raw,
+		Dynamic
 	>;
 	/**
 	 * Asks to confirm an operation's `confirm` message before its request: resolving to nothing (or
@@ -330,22 +356,30 @@ export interface Api<
 	 */
 	onConfirm(
 		handler: (ctx: ContextBag<Deps>, message: string) => ConfirmResult | Promise<ConfirmResult>,
-	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw, Dynamic>;
 	/** The override for every operation, synchronous and pure; replaces the previous rule. */
 	each(
 		rule: (
 			operation: Operation & { readonly id: OperationIdOf<Operations> },
 		) => OperationOverride<Deps> | undefined,
-	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw, Dynamic>;
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(
 		entries: Overrides<Operations, Deps>,
-	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw, Dynamic>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
 	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		group: string,
 		...definitions: Ds & { readonly [I in keyof Ds]: WholeDefinition<Ds[I]> }
-	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse, Raw>;
+	): Api<
+		Operations,
+		Deps,
+		Added & AddedDeps<Ds>,
+		AuthUse,
+		ClientUse,
+		Raw,
+		Dynamic | ShapeOf<Ds[number]>
+	>;
 }
 
 /**
