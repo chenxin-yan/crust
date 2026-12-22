@@ -634,15 +634,19 @@ export type AfterFlags<State extends BuilderState, F extends FlagsDef> = Command
 	State["meta"]
 >;
 
-// A Context with the same name does not install its Extension. Preserve only
-// definite uses; registration through a dynamic list is checked at preparation.
-type UsedIds<Us extends ReadonlyArray<UseSource>> = {
-	[I in keyof Us]: Us[I] extends AnyExtension | AnyExtensionFactory
-		? DefiningOf<Us[I]> extends { readonly id: infer Id extends string }
-			? LiteralId<Id>
-			: never
-		: never;
-}[keyof Us & `${number}`];
+// A conditional slot requires only an id shared by all alternatives.
+type UsedId<Source> =
+	DefiningOf<Source> extends { readonly id: infer Id extends string } ? LiteralId<Id> : never;
+
+// Fixed arguments on either side of an open spread still require installation.
+type UsedIds<Us extends ReadonlyArray<unknown>, Seen extends string = never> = [...Us] extends [
+	infer H,
+	...infer T,
+]
+	? UsedIds<T, Seen | UsedId<H>>
+	: [...Us] extends [...infer T, infer H]
+		? UsedIds<T, Seen | UsedId<H>>
+		: Seen;
 
 export type AfterUse<
 	Name extends string,
