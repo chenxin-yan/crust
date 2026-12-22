@@ -25,6 +25,18 @@ const parentOfNotFound = (error: unknown) => {
 const namedCommand = (name: string) => defineCommand(name).action(() => name);
 
 describe("command definitions", () => {
+	it("rejects an entry-only renderer below the root, even when deferred", async () => {
+		const renderer = defineExtension("output").renderer(() => undefined);
+		const direct = defineCommand("direct").extend(renderer);
+		const deferred = defineCommand("lazy").defer((command) => command.extend(renderer));
+		for (const child of [direct, deferred]) {
+			await expect(snapshotApp(defineCommand("app").add(child))).rejects.toMatchObject({
+				code: "DEFINITION",
+				details: { reason: "root-only-extension" },
+			});
+		}
+	});
+
 	it("stays inert until first use and shares a successful declaration with a renamed placement", async () => {
 		let configured = 0;
 		const definition = defineCommand("build").defer((command) => {

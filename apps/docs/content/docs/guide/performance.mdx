@@ -11,6 +11,8 @@ Crust reads a [command definition](/docs/guide/commands#split-across-files) to r
 
 For example, declare a `--region` flag when defining `deploy`. Fetch the list of live deployment targets only when the user runs it.
 
+For a CLI with hundreds of generated commands, time an ordinary action with and without `.defer()`. Many individually small declarations can add up. Keep ordinary commands direct unless the measurement justifies deferring them.
+
 ## Load expensive dependencies on demand
 
 Use static imports by default. If a deployment SDK is slow to initialize and only `deploy` needs it, load the module that uses it inside the action:

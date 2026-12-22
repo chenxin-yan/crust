@@ -39,7 +39,7 @@ Root-applicable metadata keys (used by [`RootMetaKey`](/docs/api/types#rootmetak
 
 ### Command names
 
-A child command name (from `defineCommand()` when attached or `.as()`) and each alias is matched as one argv token.
+Every command name (including the root) and alias must be a single argv token.
 
 | Rule                                   | Name breaks it  | Alias breaks it   |
 | -------------------------------------- | --------------- | ----------------- |
@@ -51,7 +51,6 @@ A child command name (from `defineCommand()` when attached or `.as()`) and each 
 The last two columns are the `DEFINITION` reason.
 
 - `defineCommand()` and `.as()` check names and aliases as [definition checks](#definition-checks): they run from source and in `crust build`, not in TypeScript and not in the built CLI.
-- When a command runs as the root, its name is never matched as an argv token, so only the blank and `__proto__` rules apply to it.
 
 ## Chaining semantics
 
@@ -181,8 +180,9 @@ const app = defineCommand("my-cli")
 ```
 
 - **Supply only:** `.provide()` supplies Contexts without consuming them. It does not add them to this command's `ctx` and does not make this command or its children parse their flags. Call [`.use()`](#usesources) on each command whose action reads the Context.
-- **Declaration order:** Within one command scope, `.provide()` can appear before or after `.use()` or `.add()`. Dependency order within one `.provide()` call does not matter either.
+- **Declaration order:** Within one command scope, `.provide()` can appear before or after `.use()` or `.add()`. Dependency order within one `.provide()` call does not matter either. Keep the same value type and setup dependencies for same-name overrides. If you replace a differently typed Extension default, provide the replacement first so TypeScript sees the intended type.
 - **Precedence:** Invocation override (`options.provide`) > local `.provide()` > nearest ancestor `.provide()` > Extension `.provide()`.
+- **Duplicates:** Supply each name once per scope and tier. Repeating a name in `.provide()`, in Extension defaults on the same command, or in `options.provide` fails with `duplicate-owner`.
 - **Owned sections:** Context `.sections()` document only the providing command, after its own sections. Duplicate titles throw `DEFINITION` (`duplicate-section`) during preparation, not at `.provide()`. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - **Validation and failures:** TypeScript checks names, value compatibility, and unsatisfied demands at the execution boundary; [definition checks](#definition-checks) catch owned-flag collisions. Runtime composition rejects missing declared providers with `DEFINITION` without running setup; pulling a Context also checks missing providers, cycles, and lifecycle misuse.
 - **Shadowing:** A descendant command can shadow an ancestor's Context with its own `.provide()`. A local replacement must satisfy the value type any `.use()` on that command expects.
@@ -215,7 +215,7 @@ const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help
 - **Reach:** Extensions apply to every command, whether added before or after `.extend()`. Extension commands materialize on first use, like deferred commands.
 - **Dynamic command names:** Commands an Extension adds with names unknown to TypeScript have `unknown` results in typed `run()` calls without changing result types of previously registered commands.
 - **Context precedence:** Extension-provided Contexts act as application-wide defaults. An explicit `.provide()` on the root or a descendant takes precedence over an Extension-provided Context of the same name.
-- **Context flags:** Crust parses these before the command's own flags. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands accept them.
+- **Context flags:** Crust registers these after the command's own flags. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands accept them.
 - **Extension flags:** `.flags()` registers flags on the root only. `.globalFlags()` registers flags on every command, including the root; commands cannot override global flags.
 
 ## `.result(schema)`

@@ -203,7 +203,7 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 		install: (prepared, isRoot, entries) => {
 			const contributedBy = new Map<string, string>();
 			if (isRoot) {
-				// A collision would silently replace or shadow a command. Recipes stay unevaluated.
+				// A collision would silently replace or shadow a command. Deferred bodies stay unevaluated.
 				if (typeof __CRUST_BUILT__ === "undefined") {
 					checkExtensionCommandNames(entries, extensions);
 				}

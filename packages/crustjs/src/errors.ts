@@ -62,6 +62,7 @@ export type DefinitionErrorReason =
 	| "duplicate-no-action"
 	| "duplicate-owner"
 	| "duplicate-renderer"
+	| "root-only-extension"
 	| "duplicate-section"
 	| "empty-delimiter"
 	| "empty-env"
