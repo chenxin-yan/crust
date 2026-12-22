@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { runBuildHooks } from "../build-hooks.ts";
 import { app } from "./fixtures/built-cli/app.ts";
+import { clientApp } from "./fixtures/built-cli/client.ts";
 import { portOf } from "./helpers.ts";
 
 const fixture = join(import.meta.dirname, "fixtures", "built-cli");
@@ -58,10 +59,10 @@ function run(command: string, args: ReadonlyArray<string>, cwd = root) {
 }
 
 /** `bun build` of the fixture entry as `crust build` runs it: the build marker defined. */
-function bundle(outfile: string, ...options: Array<string>) {
+function bundleEntry(source: string, outfile: string, ...options: Array<string>) {
 	const result = run("bun", [
 		"build",
-		join(fixture, "cli.ts"),
+		join(fixture, source),
 		"--define",
 		"__CRUST_BUILT__=true",
 		"--outfile",
@@ -72,9 +73,13 @@ function bundle(outfile: string, ...options: Array<string>) {
 	return outfile;
 }
 
-/** Writes the build hook's files to `dir`'s data directory. */
-function shipData(dir: string) {
-	for (const [path, content] of data) {
+function bundle(outfile: string, ...options: Array<string>) {
+	return bundleEntry("cli.ts", outfile, ...options);
+}
+
+/** Writes the build hook’s files to `dir`’s data directory. */
+function shipData(dir: string, files = data) {
+	for (const [path, content] of files) {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
 		writeFileSync(join(dir, path), content);
 	}
@@ -147,6 +152,16 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 		},
 		60_000,
 	);
+
+	it("runs a client-only call from the shipped spec without a command index", async () => {
+		const { files, error } = await runBuildHooks(clientApp);
+		expect(error).toBeUndefined();
+		expect([...files.keys()]).toEqual(["openapi/spec.json"]);
+		const installed = join(root, "client-only");
+		const entry = bundleEntry("client.ts", join(installed, "bin", "cli.js"), "--target=node");
+		shipData(installed, files);
+		expect(await listUsers(entry, process.execPath)).toBe(users);
+	}, 60_000);
 
 	it("runs from a Bun executable with its data directory beside it", async () => {
 		const executable = bundle(join(root, "bun-exe", "cli"), "--compile");

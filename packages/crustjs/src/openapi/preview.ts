@@ -26,7 +26,7 @@ import type { OperationRequest } from "./request.ts";
  * `Proxy-Authorization` are `<redacted>`, not the names `.auth()` returns; a bound value is the
  * placeholder `{name}`, its name listed in `bound`.
  */
-interface ApiPreview {
+export interface ApiPreview {
 	readonly method: string;
 	/** The absolute URL with its query. */
 	readonly url: string;

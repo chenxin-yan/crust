@@ -15,10 +15,15 @@ const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindTe
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand } from "crustjs/config";
 import { helpCommand } from "crustjs/extensions";
+import { apiCommand, defineApi } from "crustjs/openapi";
 
 // Exporting options must not leak a contribution's private symbol into declarations.
 export const configOptions = { name: "app", command: configCommand };
 export const helpOptions = { command: helpCommand };
+export const serviceOptions = { command: apiCommand, spec: new URL("./api.json", import.meta.url), baseUrl: "https://api.example.com" };
+export const service = defineApi(serviceOptions);
+export const serviceRoot = service.command("east");
+export const suiteWithService = defineCommand("suite").add(serviceRoot, serviceRoot.as("mirror"));
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
 export type ToolingInput = CommandInputSchema;

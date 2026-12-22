@@ -209,9 +209,13 @@ type ServiceCommand<
 
 type ServiceRoot<B, Needs> = [FactsOf<B>] extends [never]
 	? never
-	: ProvidersOf<B> extends Pick<Needs, keyof Needs & keyof ProvidersOf<B>>
-		? B
-		: never;
+	: "api" extends keyof ProvidersOf<B>
+		? { readonly FIX_DUPLICATE_CONTEXT: "This service supplies api; remove the other api provider" }
+		: ProvidersOf<B> extends Pick<Needs, keyof Needs & keyof ProvidersOf<B>>
+			? B
+			: {
+					readonly FIX_DEPENDENCY_TYPE: "The supplied Contexts must match the service's dependencies";
+				};
 
 /** A service, its client Context and the standalone Extension. Each chain method returns a new handle. */
 export interface Api<

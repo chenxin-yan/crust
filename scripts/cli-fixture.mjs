@@ -48,5 +48,7 @@ export function cliFixture(source, dir, specifier) {
 		);
 	return exports.includes("execute")
 		? legacy
-		: legacy.replace(", execute", "").replace("await execute(app);", "await app.execute();");
+		: legacy
+				.replace(", execute", "")
+				.replace(/^await execute\((app.*)\);$/m, "await $1.execute();");
 }

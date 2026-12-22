@@ -13,6 +13,7 @@ Start with a pinned OpenAPI 3.0 or 3.1 document and an explicit trusted base URL
 
 - **MCP tool origins:** generated operations and `.add()` commands are application commands, so MCP includes them by default (hide mutating or interactive ones with `mcp: false`). Raw `api` and `api preview` are Extension commands and stay excluded unless named in `include` (e.g. `["api", "preview"]`, or `["east", "api", "preview"]` when mounted under `east`).
 - **Preview scoping:** `api preview` targets are relative to the service's own command (`suite mirror api preview users delete -- 42`). Only generated operations of that service are previewable by name, not authored `.add()` commands; raw paths remain supported.
+- **Placement:** Keep services on separate branches. A service, its standalone Extension and `apiClient()` share an Extension id and cannot appear twice on one path.
 - **Artifact IDs:** mounting the same service multiple times (e.g. `east` and `east.as("mirror")`) reuses its `<id>/` build files. Give independent file-backed services distinct `id`s in `defineApi` so their build outputs don't collide.
 
 For a client without generated or raw commands, import `apiClient` from `crustjs/openapi`. Pass the same `client = apiClient({ spec, baseUrl })` to `.extend(client)` and `.use(client)`. Keep the build hook: it ships the pinned file spec used by `call()`. Supply `use: [profile]` and `auth` together if authentication reads a Context.

@@ -66,6 +66,8 @@ Chained methods return a new frozen handle without mutating earlier ones:
   name="DefineApiOptions"
 />
 
+When you export a configured service from another package, TypeScript can name the inferred service and preview types through `Api`, `ApiPreview`, and `JsonValue` from `crustjs/openapi`. A builder passed to `.command()` must not already provide `api`: the service installs its own client.
+
 ### Mount one or several services
 
 Because `.command()` returns an ordinary command definition, one CLI can mount several services or mount the same service under more than one name:

@@ -2,7 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
 import { defineCommand, defineContext, run } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
-import { apiCommand, bearerAuth, defineApi } from "./index.ts";
+import { apiClient, apiCommand, bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
 
@@ -127,6 +127,12 @@ const baseUrl = "https://api.acme.test";
 
 function _typecheckRegisteredSpecById() {
 	const acme = defineApi({ id: "acme", spec, baseUrl });
+	// @ts-expect-error -- a service supplies its own client
+	acme.command(defineCommand("tool").provide(acme.client()));
+	// @ts-expect-error -- the standalone contribution is not part of service assembly
+	acme.command(defineCommand("tool").extend(acme.extension));
+	// @ts-expect-error -- the client-only Extension would duplicate the service client too
+	acme.command(defineCommand("tool").extend(apiClient({ id: "acme", spec, baseUrl })));
 	defineCommand("acme")
 		.extend(acme.extension)
 		.add(
