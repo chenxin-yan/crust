@@ -1,5 +1,5 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "strictFunctionTypes": false },
-	"include": ["src/command/builder-variance.test-d.ts"]
+	"include": ["src/command/builder-variance.test-d.ts", "src/openapi/define-api.test-d.ts"]
 }

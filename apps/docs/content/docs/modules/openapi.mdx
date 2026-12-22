@@ -363,7 +363,7 @@ Each `Operation["params"][number]` has this shape:
 
 ## The API client
 
-`acme.client` provides `call()` and `fetch()`, both bound to `baseUrl` and [`.auth()`](#authfn). The subtree built by `acme.command()` (or standalone `.extend(acme.extension)`) supplies `acme.client`; custom commands still declare `.use(acme.client)` from the same `.auth()` lineage.
+`acme.client` provides `call()` and `fetch()`, both bound to `baseUrl` and [`.auth()`](#authfn). The subtree built by `acme.command()` (or standalone `.extend(acme.extension)`) supplies `acme.client`. Custom commands still declare `.use(acme.client)`. If you configure auth, use the client from the last `.auth()` call. An earlier client can leave out flags that auth needs.
 
 `ApiClient<Operations>` describes a client whose `auth` reads no Contexts. To accept clients with different authentication dependencies, keep the helper generic in the second parameter, `AuthDeps`:
 

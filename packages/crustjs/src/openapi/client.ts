@@ -50,14 +50,16 @@ export type ApiAuth<Ctx extends ContextMap = NoKeys> = (
 
 declare const authContexts: unique symbol;
 
+// Keep auth dependencies invariant even when the consumer disables strictFunctionTypes.
+type AuthProof<in out Deps> = (deps: Deps) => Deps;
+
 /**
  * The `api` Context value: `fetch()` bound to the API's base URL and auth, and `call()` for an
  * operation of the spec, typed by `Operations` when a spec is registered in `Specs`. `AuthDeps` are
  * the Contexts its `.auth()` reads.
  */
 export interface ApiClient<Operations = unknown, AuthDeps extends ContextMap = NoKeys> {
-	// Type only, and invariant: a command whose client's `auth` reads other Contexts than the app's client's fails to compile.
-	readonly [authContexts]?: (deps: AuthDeps) => AuthDeps;
+	readonly [authContexts]?: AuthProof<AuthDeps>;
 	readonly baseUrl: string;
 	/**
 	 * `fetch()` for `path` below {@link ApiClient.baseUrl} (an absolute URL is used as is, but
