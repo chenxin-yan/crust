@@ -1156,7 +1156,7 @@ type MemberHasEnv<D> = D extends { readonly flags: infer M }
 	: false;
 
 type RequiredFlagNames<F extends FlagsDef> = {
-	[K in keyof F]-?: RequiredFlagName<F[K], K>;
+	[K in keyof F]-?: NoKeys extends Pick<F, K> ? never : RequiredFlagName<F[K], K>;
 }[keyof F];
 
 // Drop index-signature keys; open records are accepted through `RunInputPayload` instead.
