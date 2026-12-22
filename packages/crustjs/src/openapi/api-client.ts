@@ -1,7 +1,7 @@
 import type { AnyContextFactory, ContextInstance, ContextMap } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { AnyExtension, Extension, UsedContexts } from "../api/extension.ts";
-import type { FlagsDef, NoKeys } from "../types.ts";
+import type { FlagsDef, InputFlags, NoKeys } from "../types.ts";
 import type { OpenApiSpec } from "./api-command.ts";
 import { apiClientContext } from "./client.ts";
 import type { ApiAuth, ApiClient } from "./client.ts";
@@ -75,18 +75,32 @@ type FixedFlags<Fs extends ReadonlyArray<unknown>, Acc = NoKeys> = Fs extends re
 		? FixedFlags<Rest, Acc & FactoryFlags<Last>>
 		: Acc;
 
-// Keep shared definitions as alternatives: only one branch may supply a default.
-type SharedFlags<F> = Pick<F, keyof F>;
+// Preserve a fixed record's explicit properties beside its string index. For
+// alternatives, keep the union if flattening it would admit invalid empty input.
+type BranchInput<F> = F extends FlagsDef ? InputFlags<F> : never;
+type SharedFlags<
+	F extends FlagsDef,
+	Shared extends FlagsDef = Pick<F, keyof F>,
+> = string extends keyof F
+	? F
+	: NoKeys extends InputFlags<Shared>
+		? NoKeys extends BranchInput<F>
+			? Shared
+			: F
+		: Shared;
 
-export type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? NoKeys
-	: [UnionToIntersection<FactoryFlags<Fs[number]>>, SharedFlags<FixedFlags<Fs>>] extends [
-				infer Flags extends FlagsDef,
-				infer Fixed extends FlagsDef,
-		  ]
-		? keyof Flags extends keyof Fixed
-			? Fixed
-			: (string extends keyof Flags ? FlagsDef : Omit<Partial<Flags>, keyof Fixed>) & Fixed
+// A widened array can be empty or contain any of its element types. Combine
+// alternative definitions per key, not by intersecting incompatible values.
+type FlagKeys<F> = F extends unknown ? keyof F : never;
+type FlagAt<F, K> = F extends unknown ? F[K & keyof F] : never;
+
+type SelectFlags<F extends FlagsDef, Possible, Keys = FlagKeys<Possible>> = string extends Keys
+	? F & FlagsDef
+	: F & { [K in Exclude<Keys & string, keyof F>]?: FlagAt<Possible, K> };
+
+export type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> =
+	FixedFlags<Fs> extends infer Fixed extends FlagsDef
+		? SelectFlags<SharedFlags<Fixed>, FactoryFlags<Fs[number]>>
 		: NoKeys;
 
 export type ClientProvider<

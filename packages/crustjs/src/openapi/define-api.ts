@@ -87,11 +87,14 @@ type Overrides<Operations, Deps extends ContextMap> = unknown extends Operations
 type ContextFactoriesOf<
 	Us extends ReadonlyArray<unknown>,
 	Acc extends ReadonlyArray<AnyContextFactory> = [],
+	Tail extends ReadonlyArray<AnyContextFactory> = [],
 > = Us extends readonly [infer H, ...infer T]
-	? ContextFactoriesOf<T, H extends AnyContextFactory ? [...Acc, H] : Acc>
-	: Us extends readonly []
-		? Acc
-		: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>];
+	? ContextFactoriesOf<T, H extends AnyContextFactory ? [...Acc, H] : Acc, Tail>
+	: Us extends readonly [...infer Init, infer Last]
+		? ContextFactoriesOf<Init, Acc, Last extends AnyContextFactory ? [Last, ...Tail] : Tail>
+		: Us extends readonly []
+			? Acc
+			: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>, ...Tail];
 
 type DefinitionDeps<D> =
 	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>

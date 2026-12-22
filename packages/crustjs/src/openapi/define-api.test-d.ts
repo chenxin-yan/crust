@@ -600,6 +600,18 @@ function _typecheckAuthChain() {
 		{ args: { target: ["/x"] }, flags: { profile: "work" } },
 	);
 
+	const extras = [region];
+	const trailing = defineApi({ spec, baseUrl, command: apiCommand })
+		.use(account, ...extras, profile)
+		.auth(async () => undefined);
+	const mounted = trailing.command(
+		defineCommand("acme")
+			.provide(account(), region(), profile())
+			.add(defineCommand("read").use(trailing.client)),
+	);
+	void run(mounted, ["api"], { args: { path: "/x" }, flags: { profile: "work" } });
+	void run(mounted, ["read"], { flags: { profile: "work" } });
+
 	// The factories of a named array `.use()`d before `.auth()` count too.
 	const head = defineContext("head").setup(() => 1);
 	const more = [profile];
