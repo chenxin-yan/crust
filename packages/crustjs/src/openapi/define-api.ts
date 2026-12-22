@@ -112,7 +112,8 @@ type ShapeOf<D> =
 		? Shape
 		: never;
 
-type ProvidersOf<D> =
+// A dynamic provider list contributes a string index, not evidence for any particular name.
+type KnownProviders<D> =
 	ShapeOf<D> extends CommandShape<
 		infer _Args,
 		infer _Flags,
@@ -120,7 +121,7 @@ type ProvidersOf<D> =
 		infer _Result,
 		infer Providers
 	>
-		? Providers
+		? { [K in keyof Providers as string extends K ? never : K]: Providers[K] }
 		: NoKeys;
 
 type ApiTree<
@@ -142,7 +143,7 @@ type CompatibleClient<Operations, ClientUse extends ReadonlyArray<AnyContextFact
 		? unknown
 		: { readonly FIX_DEPENDENCY_TYPE: "Use the client of this service after its last .auth()" };
 
-// Apply the public .provide() signature to the caller's facts without inspecting their contents.
+// Apply the public builder signatures to the caller's facts without inspecting their contents.
 type FactsOf<B> =
 	B extends CommandBuilder<
 		infer _Name,
@@ -161,13 +162,30 @@ declare function withClient<B, Client extends AnyContextInstance>(
 	builder: CommandBuilder<string, NoKeys, [], NoKeys, NoKeys, FactsOf<B>>,
 ): ReturnType<typeof builder.provide<readonly [Client]>>;
 
-// A service missing Contexts is attachable but not an executable root.
-type WithRequirements<Command, Needs> =
-	Exclude<keyof Needs, keyof ProvidersOf<Command>> extends never
-		? Command
-		: Command extends CommandDefinition<infer Name, infer Aliases, infer Shape, infer Deps>
-			? CommandDefinition<Name, Aliases, Shape, Deps & Omit<Needs, keyof ProvidersOf<Command>>>
-			: never;
+// Model the dynamic commands as one contribution. Their reads belong to the command scope,
+// not the Extension hooks: an explicit ancestor can replace a local Extension default.
+type ServiceExtension<Needs extends ContextMap> = Extension<
+	Needs,
+	readonly [],
+	NoKeys,
+	readonly [CommandDefinition<string, readonly [], CommandShape, Needs>],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof API
+>;
+
+declare function withService<B, Client extends AnyContextInstance, Needs extends ContextMap>(
+	builder: ReturnType<typeof withClient<B, Client>>,
+): ReturnType<typeof builder.extend<readonly [ServiceExtension<Needs>]>>;
+
+// A service missing Contexts is attachable but not an executable root. Even beside a
+// string index, forward every requirement without a definite provider to the parent.
+type WithRequirements<Command, Missing> = keyof Missing extends never
+	? Command
+	: Command extends CommandDefinition<infer Name, infer Aliases, infer Shape, infer Deps>
+		? CommandDefinition<Name, Aliases, Shape, Deps & Missing>
+		: never;
 
 // Operation names are dynamic. Keep the caller's own tree, flags, result and Extension facts.
 type ServiceCommand<
@@ -197,21 +215,21 @@ type ServiceCommand<
 							Args,
 							Ctx,
 							Children & Tree,
-							FactsOf<ReturnType<typeof withClient<B, Client>>>,
+							FactsOf<ReturnType<typeof withService<B, Client, Needs>>>,
 							Result,
 							Meta
 						>
 					>,
-					Needs
+					Omit<Needs, keyof KnownProviders<B>>
 				>
 			: never
 		: never;
 
-type ServiceRoot<B, Needs> = [FactsOf<B>] extends [never]
+type ServiceRoot<B, Needs, Providers = KnownProviders<B>> = [FactsOf<B>] extends [never]
 	? never
-	: "api" extends (string extends keyof ProvidersOf<B> ? never : keyof ProvidersOf<B>)
+	: "api" extends keyof Providers
 		? { readonly FIX_DUPLICATE_CONTEXT: "This service supplies api; remove the other api provider" }
-		: ProvidersOf<B> extends Pick<Needs, keyof Needs & keyof ProvidersOf<B>>
+		: Providers extends Pick<Needs, keyof Needs & keyof Providers>
 			? B
 			: {
 					readonly FIX_DEPENDENCY_TYPE: "The supplied Contexts must match the service's dependencies";

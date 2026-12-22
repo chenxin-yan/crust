@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
-import { defineCommand, defineContext, run } from "../index.ts";
+import { defineCommand, defineContext, defineExtension, run } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
 import { apiClient, apiCommand, bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
@@ -336,6 +336,42 @@ const purge = defineCommand("purge")
 	.action(async ({ ctx }) => {
 		await ctx.region;
 	});
+
+function _typecheckServiceDefaults() {
+	const service = defineApi({ spec, baseUrl });
+	const builder = defineCommand("svc").extend(defineExtension("defaults").provide(region()));
+	const generated = service
+		.use(region)
+		.onConfirm(async (ctx) => (await ctx.region).trim() !== "")
+		.command(builder);
+	const grouped = service.add("tools", purge).command(builder);
+	void run(generated, []);
+	void run(grouped, []);
+	const numeric = defineContext("region").setup(() => 1);
+	const host = defineCommand("host").provide(numeric());
+	// @ts-expect-error -- the ancestor overrides the generated callback's string default
+	host.add(generated);
+	// @ts-expect-error -- a later override also reaches the grouped action
+	defineCommand("host").add(grouped).provide(numeric());
+	void run(host.add(service.use(region).command(builder.provide(region()))), []);
+}
+
+function _typecheckDynamicProviders(enabled: boolean) {
+	const service = defineApi({ spec, baseUrl });
+	const builder = defineCommand("svc").provide(...(enabled ? [account()] : []));
+	const child = service.use(region).command(builder);
+	void run(defineCommand("host").provide(region()).add(child), []);
+	// @ts-expect-error -- a conditional spread cannot satisfy the service's region requirement
+	void run(defineCommand("host").add(child), []);
+	void run(service.use(region).command(builder.provide(region())), []);
+	const numeric = defineContext("region").setup(() => 1);
+	// @ts-expect-error -- the forwarded requirement still checks the ancestor's value type
+	defineCommand("host").provide(numeric()).add(child);
+	// @ts-expect-error -- region is known even beside a string index
+	service.use(region).command(builder.provide(numeric()));
+	// @ts-expect-error -- the explicit client still duplicates the service's own provider
+	service.command(builder.provide(service.client()));
+}
 
 function _typecheckChainContexts() {
 	const acme = defineApi({ spec, baseUrl })
