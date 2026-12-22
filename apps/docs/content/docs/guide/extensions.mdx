@@ -36,7 +36,7 @@ $ my-cli now
 12:00
 ```
 
-Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript requires the app to extend that Extension before running or inspecting it; at runtime, an app that does not install the Extension throws a `DEFINITION` error (`missing-extension`) when the app prepares or during `snapshot()`.
+Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript checks the required Context values. Preparation also checks the Extension id: supplying a Context with the same name does not install the Extension. A missing Extension fails with `DEFINITION` (`missing-extension`).
 
 ## Write your own
 
