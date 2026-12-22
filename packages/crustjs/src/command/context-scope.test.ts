@@ -84,6 +84,12 @@ describe("Context scope", () => {
 			await unwrap(run(app, ["child"], {}, { provide: [localConfig.of("west")] })),
 		).toMatchObject({ result: "west" });
 
+		// An invocation-wide replacement must not force an unused service's dependencies
+		// through the shadowing command's unrelated flag schema.
+		expect(
+			await unwrap(run(app, ["child"], { flags: { zone: "east" } }, { provide: [service()] })),
+		).toMatchObject({ result: "east" });
+
 		const conflict = { details: { name: "config", reason: "context-flags-not-parsed" } };
 		await expect(snapshot(root.add(child.use(service)))).rejects.toMatchObject(conflict);
 		await expect(snapshot(root.add(child.provide(service())))).rejects.toMatchObject(conflict);

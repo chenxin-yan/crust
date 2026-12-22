@@ -626,7 +626,9 @@ const mergeProvideReplacements: ContextRuntime["mergeProvideReplacements"] = (
 		providers.delete(replacement.name);
 		providers.set(replacement.name, replacement);
 	}
-	validateProviders(node, path, providers, replacements);
+	// An override is supplied to the invocation, not declared on the selected command.
+	// Check its graph only if an action or hook actually depends on it here.
+	validateProviders(node, path, providers, []);
 	contexts.splice(0, contexts.length, ...providers.values());
 };
 
