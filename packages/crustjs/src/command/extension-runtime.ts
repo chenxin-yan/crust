@@ -35,12 +35,13 @@ function hasHook<K extends keyof Hooks>(
 	return Boolean(extension.hooks[key]);
 }
 
-/** Prepared once per application, with each hook list in invocation order. */
+/** The command extending this Extension and its depth on the matched path. */
 interface Placement {
 	readonly command: CommandNode;
 	readonly depth: number;
 }
 
+/** Shared by a subtree until the next attachment, with hook lists in execution order. */
 export interface ExtensionPlan {
 	readonly extensions: ReadonlyArray<ExtensionData>;
 	readonly scopes: ReadonlyMap<ExtensionData, Placement>;
@@ -59,7 +60,7 @@ export interface ExtensionPlan {
 	readonly renderFailure: typeof renderFailure;
 }
 
-/** One application's Extensions, as `buildExtensionTree` applies them to each command it prepares. */
+/** One subtree’s Extensions, as `buildExtensionTree` applies them to each command it prepares. */
 export interface ExtensionTree {
 	readonly plan: ExtensionPlan;
 	/**
@@ -68,7 +69,7 @@ export interface ExtensionTree {
 	 */
 	install(
 		node: CommandNode,
-		isRoot: boolean,
+		atAttachment: boolean,
 		entries: Map<string, ChildEntry>,
 	): ReadonlyMap<string, string>;
 }
@@ -146,13 +147,13 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 		})),
 	);
 	extensionFlags.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-	const flagOwners = (isRoot: boolean): ReadonlyMap<string, string> =>
+	const flagOwners = (atAttachment: boolean): ReadonlyMap<string, string> =>
 		new Map(
 			extensionFlags.flatMap(({ name, by, global }) =>
-				isRoot || global ? [[name, by] as const] : [],
+				atAttachment || global ? [[name, by] as const] : [],
 			),
 		);
-	const rootFlagOwners = flagOwners(true);
+	const localFlagOwners = flagOwners(true);
 	const childFlagOwners = flagOwners(false);
 	const handlers = new Map<string, BoundHandler>();
 	const setup = [];
@@ -212,7 +213,7 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 		if (typeof __CRUST_BUILT__ === "undefined" && noAction) {
 			throw new CrustError(
 				"DEFINITION",
-				`Extensions "${noAction.id}" and "${extension.id}" both set noAction; an application can have one`,
+				`Extensions "${noAction.id}" and "${extension.id}" both set noAction; a command path can have one`,
 				{ subject: "extension", name: extension.id, reason: "duplicate-no-action" },
 			);
 		}
@@ -246,9 +247,9 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 			hooks: extensionHooks,
 			renderFailure,
 		},
-		install: (prepared, isRoot, entries) => {
+		install: (prepared, atAttachment, entries) => {
 			const contributedBy = new Map<string, string>();
-			if (isRoot) {
+			if (atAttachment) {
 				// A collision would silently replace or shadow a command. Deferred bodies stay unevaluated.
 				if (typeof __CRUST_BUILT__ === "undefined") {
 					checkExtensionCommandNames(entries, local);
@@ -264,15 +265,15 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 						});
 					}
 				}
-				prepared.rootOnlyFlags = new Set(
+				prepared.localExtensionFlags = new Set(
 					extensionFlags.flatMap(({ name, global }) => (global ? [] : [name])),
 				);
 				pendingSections = () => applyExtensionSections(prepared, local);
 			}
-			prepared.extensionFlags = isRoot ? rootFlagOwners : childFlagOwners;
+			prepared.extensionFlags = atAttachment ? localFlagOwners : childFlagOwners;
 			prepared.applySections = applySections;
 			for (const { name, def, global } of extensionFlags) {
-				if (isRoot || global) {
+				if (atAttachment || global) {
 					registerFlag(prepared, name, def, "owned");
 				}
 			}

@@ -220,7 +220,7 @@ export function renderNextSteps(
 		try {
 			path = commandPathOf(step.command);
 			if (!path) {
-				throw new Error("the application does not add this command");
+				throw new Error("this command is not in the nextSteps() subtree");
 			}
 			argv = stepArgv(root, path.slice(1), step.input);
 		} catch (error) {

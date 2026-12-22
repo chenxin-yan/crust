@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { executeCrust } from "../../tests/helpers.ts";
+import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
+import { captureExecute } from "../testing/index.ts";
 import { defineCommand } from "./crust.ts";
 import { snapshot } from "./invocation.ts";
 import { at } from "./run-invocation.ts";
@@ -96,6 +98,76 @@ describe("Extension placement", () => {
 		await executeCrust(app, ["g", "unknown"]);
 		await executeCrust(app, ["unknown"]);
 		expect(seen).toEqual(["a:cli:cli/group", "b:group:cli/group", "a:cli:cli"]);
+	});
+
+	it("keeps the matched path when an invocation override fails before setup", async () => {
+		const events: Array<string> = [];
+		const watch = (id: string) =>
+			defineExtension(id)
+				.setup(() => {
+					events.push("unexpected setup");
+				})
+				.onError((_, ctx) => {
+					events.push(`${id}:${ctx.commandPath.join("/")}`);
+				});
+		const db = defineContext("db")
+			.flags({ region: { type: "string" } })
+			.setup(() => 1);
+		const incompatible = defineContext("db").setup(() => 1);
+		const group = defineCommand("group")
+			.extend(watch("nested"))
+			.add(
+				defineCommand("leaf")
+					.use(db)
+					.action(() => 42),
+			);
+		const app = defineCommand("cli").extend(watch("root")).provide(db()).add(group);
+		const outcome = await captureExecute(app, ["group", "leaf"], { provide: [incompatible()] });
+		expect(outcome.stderr).toContain("does not own the same flags");
+		expect(events).toEqual(["root:cli/group/leaf", "nested:cli/group/leaf"]);
+	});
+
+	it("scopes contributed children, local handlers and section targets to their placement", async () => {
+		const info = defineExtension("info")
+			.flags({ summary: { type: "boolean" } })
+			.handle("summary", ({ stdout }) => stdout("policy"))
+			.add(defineCommand("about").action(() => 1))
+			.sections(({ meta }) => [{ command: ["about"], title: "Source", body: meta.name }]);
+		const host = defineExtension("host").sections(() => [
+			{ command: ["copy", "about"], title: "Parent", body: "cli" },
+		]);
+		const group = defineCommand("g")
+			.extend(info)
+			.add(
+				defineCommand("leaf")
+					.flags({ summary: { type: "boolean" } })
+					.action(({ flags, stdout }) => stdout(String(flags.summary))),
+			);
+		const app = defineCommand("cli").extend(host).add(group.as("copy"));
+		expect((await executeCrust(app, ["copy", "--summary"])).stdout).toBe("policy");
+		expect((await executeCrust(app, ["copy", "leaf", "--summary"])).stdout).toBe("true");
+		const tree = await snapshot(app);
+		expect(tree.subCommands.copy?.subCommands.about).toMatchObject({
+			extension: "info",
+			meta: {
+				sections: [
+					{ title: "Parent", body: "cli" },
+					{ title: "Source", body: "copy" },
+				],
+			},
+		});
+		expect(tree.subCommands.about).toBeUndefined();
+	});
+
+	it("takes the first result decision across scopes as a whole", async () => {
+		const app = defineCommand("cli")
+			.extend(defineExtension("outer").onResult(() => ({ exitCode: 7 })))
+			.add(
+				defineCommand("task")
+					.extend(defineExtension("inner").onResult(() => ({ print: () => "inner" })))
+					.action(() => 42),
+			);
+		expect(await captureExecute(app, ["task"])).toEqual({ exitCode: 7, stdout: "", stderr: "" });
 	});
 
 	it("does not unwind a child whose parent setup failed", async () => {

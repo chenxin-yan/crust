@@ -996,8 +996,8 @@ export interface ExtensionBuilder<
 
 	/**
 	 * Contribute documentation sections relative to the prepared attachment command. The callback
-	 * runs at preparation from source, and in a built CLI once, when a command's documentation is
-	 * first read.
+	 * runs once per placement when documentation is first read. In source runs, root sections
+	 * are checked at preparation.
 	 */
 	sections(
 		contribute: (

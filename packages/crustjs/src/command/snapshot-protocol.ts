@@ -60,9 +60,7 @@ function* buildHooks(
 	scope: ExtensionScope;
 }> {
 	for (const extension of node.extensions) {
-		if (extension.build) {
-			yield { extension, scope };
-		}
+		yield { extension, scope };
 	}
 	for (const entry of node.children.byName.values()) {
 		const snapshot = scope.command.subCommands[entry.name];

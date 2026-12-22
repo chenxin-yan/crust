@@ -312,9 +312,8 @@ export function buildExtensionTree(definition: AnyCommandDefinition): PreparedIn
 	};
 
 	const rootNode = prepare(node, node.meta.name, 1);
-	// A section is documentation, and a callback may read files to write it: a built CLI
-	// evaluates them when a command's documentation is first read. From source they run now,
-	// so a mistake in one shows on any run.
+	// Check root sections immediately in source. Nested sections wait for documentation
+	// reads: a parent callback may still be projecting their authored snapshots.
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		rootNode.applySections?.();
 	}

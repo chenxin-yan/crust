@@ -4,13 +4,12 @@ import type { CaughtError } from "../errors.ts";
 import { recoverArgvFlags, sourceRecord } from "../parsing/parser.ts";
 import type { Awaitable } from "../types.ts";
 import { createHookContexts, lazySnapshots } from "./dispatch.ts";
-import type { HookContexts } from "./dispatch.ts";
+import type { ArgvInput, HookContexts } from "./dispatch.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
 import { isObjectLike, isSuppressedError } from "./failure-status.ts";
 import type { FailureStatus } from "./failure-status.ts";
 import type { InvocationOutput } from "./io.ts";
 import type { CommandNode } from "./node.ts";
-import type { CommandRoute } from "./router.ts";
 
 /**
  * The underlying failures of one caught value: `SuppressedError` chains and
@@ -115,16 +114,18 @@ function isArgvFailure(error: CaughtError): boolean {
 function unavailableExtensionContexts(
 	plan: ExtensionPlan,
 	error: CaughtError,
-	argv: ReadonlyArray<string>,
+	invocation: ArgvInput,
 	rootNode: CommandNode,
 	output: InvocationOutput,
 	signal: AbortSignal,
-	route: CommandRoute | undefined,
 ): HookContexts {
+	const { argv, route } = invocation;
 	// What the command line still gave, read now, before any hook runs, and only when routing or
 	// reading argv is what failed.
 	const given =
-		route && isArgvFailure(error) ? recoverArgvFlags(route.command, route.argv) : undefined;
+		route && invocation.argvFailed && isArgvFailure(error)
+			? recoverArgvFlags(route.command, route.argv)
+			: undefined;
 	const path = route?.commandPath ?? ([rootNode.meta.name] as const);
 	const snapshots = lazySnapshots(rootNode, route?.command ?? rootNode, path);
 	const input = Object.freeze({
@@ -142,12 +143,11 @@ function unavailableExtensionContexts(
 export async function renderFailure(
 	plan: ExtensionPlan,
 	error: CaughtError,
-	argv: ReadonlyArray<string>,
+	invocation: ArgvInput,
 	rootNode: CommandNode,
 	output: InvocationOutput,
 	signal: AbortSignal,
 	contexts: HookContexts | undefined,
-	route: CommandRoute | undefined,
 ): Promise<string | undefined> {
 	// What `defer` registers while onError hooks run; run once the failure rendered, last first.
 	const cleanups: Array<() => void | PromiseLike<void>> = [];
@@ -156,7 +156,7 @@ export async function renderFailure(
 	// live through postRun; errors raised after cleanup see the closed resolver.
 	// The synthetic fallback exists only for failures before a context was built.
 	const context = (owner: ExtensionData) => {
-		contexts ??= unavailableExtensionContexts(plan, error, argv, rootNode, output, signal, route);
+		contexts ??= unavailableExtensionContexts(plan, error, invocation, rootNode, output, signal);
 		contexts.defer ??= (cleanup) => {
 			cleanups.push(cleanup);
 		};
@@ -183,7 +183,7 @@ export async function renderFailure(
 		// Routing or reading argv failed before the selector ran: it chooses from the flags argv gave,
 		// after the hooks, as it runs after setups otherwise, so what they set up (such as the color
 		// variables) applies to the renderer it builds.
-		if (route && plan.renderer && !output.renderer && isArgvFailure(error)) {
+		if (invocation.argvFailed && plan.renderer && !output.renderer && isArgvFailure(error)) {
 			try {
 				output.choose(await plan.renderer.hooks.renderer(context(plan.renderer)));
 			} catch {

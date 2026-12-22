@@ -43,7 +43,8 @@ import type { CommandSnapshot } from "./snapshot.ts";
 /** An invocation owns the matched prefix, including on a routing or parse failure. */
 export interface ArgvInput {
 	readonly argv: ReadonlyArray<string>;
-	failedRoute?: CommandRoute;
+	route?: CommandRoute;
+	argvFailed?: boolean;
 }
 
 type InvocationInput = ArgvInput | { readonly resolved: ResolvedInput };
@@ -56,11 +57,12 @@ export interface ResolvedInput {
 
 function resolveArgvInput(root: CommandNode, input: ArgvInput): ResolvedInput {
 	const { argv } = input;
-	const route = resolveCommand(root, argv, true, input);
 	try {
+		const route = resolveCommand(root, argv, true, input);
+		input.route = route;
 		return { argv, route, parsed: parseArgs(route.command, route.argv) };
 	} catch (error) {
-		input.failedRoute = route;
+		input.argvFailed = true;
 		throw error;
 	}
 }

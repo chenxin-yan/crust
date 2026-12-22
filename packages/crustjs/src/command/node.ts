@@ -55,13 +55,13 @@ export interface CommandNode {
 	effectiveFlags: FlagsDef;
 	/** Prepared nodes only: the Extension declaring each Extension flag in {@link effectiveFlags}. */
 	extensionFlags?: ReadonlyMap<string, string>;
-	/** Prepared root only: its root-only Extension flags, which documentation lists as its own. */
-	rootOnlyFlags?: ReadonlySet<string> | undefined;
+	/** Flags local to an Extension attachment, which documentation lists as its own. */
+	localExtensionFlags?: ReadonlySet<string> | undefined;
 	/** Prepared nodes only: the Extension that contributed this command or its top-level ancestor. */
 	extension?: string | undefined;
 	/**
 	 * Prepared nodes only: adds the Extensions' sections to the tree, if a built CLI left that
-	 * for the first read of a command's documentation. One function for the whole tree.
+	 * for the first read of a command's documentation. Shared until the next Extension attachment.
 	 */
 	applySections?: (() => void) | undefined;
 	/** Cached canonical/short/alias table for the effective flags. */
@@ -86,7 +86,7 @@ export interface CommandNode {
 		readonly id: string;
 		readonly provide?: ReadonlyArray<AnyContextInstance>;
 	}>;
-	/** Extensions registered via `.extend()`, in registration order (root builder only) */
+	/** Extensions registered via `.extend()`, in local registration order */
 	extensions: ReadonlyArray<ExtensionData>;
 	run?: CommandAction | undefined;
 	print?: CommandPrinter;

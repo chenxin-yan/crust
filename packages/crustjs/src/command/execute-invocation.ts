@@ -218,10 +218,10 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			context: HookContexts | undefined,
 			label: string,
 		) => {
-			const route = invocation.failedRoute;
+			const { route } = invocation;
 			const plan = context?.plan ?? route?.command.plan ?? prepared.plan;
 			return plan && !failure.cancellation
-				? plan.renderFailure(plan, failure.error, argv, rootNode, output, signal, context, route)
+				? plan.renderFailure(plan, failure.error, invocation, rootNode, output, signal, context)
 				: renderCoreFailure(failure, output, label);
 		};
 		let extensionContext: HookContexts | undefined;

@@ -147,7 +147,7 @@ export function resolveCommand(
 	command: CommandNode,
 	argv: ReadonlyArray<string>,
 	hint = false,
-	input?: { failedRoute?: CommandRoute },
+	input?: { route?: CommandRoute },
 ): CommandRoute {
 	const path: [string, ...Array<string>] = [command.meta.name];
 	const commands = [command];
@@ -219,7 +219,7 @@ export function resolveCommand(
 		}
 	} catch (error) {
 		if (input) {
-			input.failedRoute = matched();
+			input.route = matched();
 		}
 		throw error;
 	}
