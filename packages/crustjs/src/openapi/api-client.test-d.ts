@@ -48,6 +48,46 @@ function _typecheckConditionalUse(enabled: boolean) {
 	apiClient({ spec, baseUrl, use: enabled ? [profile] : [] });
 }
 
+function _typecheckConditionalFlags(enabled: boolean) {
+	const profile = defineContext("profile")
+		.flags({ profile: { type: "string", default: "work", description: "Account" } })
+		.setup(({ flags }) => flags.profile);
+	const region = defineContext("region")
+		.flags({ region: { type: "string", default: "eu", description: "Region" } })
+		.setup(({ flags }) => flags.region);
+	const options = { spec, baseUrl, auth: () => undefined };
+	const conditional = apiClient({ ...options, use: enabled ? [profile] : [] });
+	defineCommand("tool")
+		.use(conditional)
+		.action(({ flags }) => {
+			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+		});
+
+	const client = apiClient({ ...options, use: enabled ? [region, profile] : [region] });
+	const app = defineCommand("tool")
+		.provide(profile(), region())
+		.extend(client)
+		.use(client)
+		.action(({ flags }) => {
+			type _Region = Expect<Equal<typeof flags.region, string>>;
+			// @ts-expect-error -- no default is installed when the client skips profile
+			flags.profile.toUpperCase();
+		});
+	// @ts-expect-error -- the command may not accept --profile
+	void run(app, [], { flags: { profile: "work" } });
+	void run(app, [], { flags: { region: "eu" } });
+	void run(app, []);
+
+	const profiles = enabled ? [profile] : [];
+	const spread = apiClient({ ...options, use: [...profiles, region] });
+	defineCommand("tool")
+		.use(spread)
+		.action(({ flags }) => {
+			type _Region = Expect<Equal<typeof flags.region, string>>;
+			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+		});
+}
+
 function _typecheckClient() {
 	const profile = defineContext("profile")
 		.flags({ profile: { type: "string", description: "Account to use" } })

@@ -64,11 +64,25 @@ type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends Flag
 	? Flags
 	: never;
 
-// The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
+// A spread can be empty. Distribute over tuple alternatives so `keyof` keeps only
+// flags installed in every branch, including fixed entries after a spread.
+type FixedFlags<Fs extends ReadonlyArray<unknown>, Acc = NoKeys> = Fs extends readonly [
+	infer Head,
+	...infer Rest,
+]
+	? FixedFlags<Rest, Acc & FactoryFlags<Head>>
+	: Fs extends readonly [...infer Rest, infer Last]
+		? FixedFlags<Rest, Acc & FactoryFlags<Last>>
+		: Acc;
+
 export type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
 	? NoKeys
 	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
-		? Flags
+		? keyof Flags extends keyof FixedFlags<Fs>
+			? Flags
+			: string extends keyof Flags
+				? FlagsDef
+				: Partial<Flags> & Pick<Flags, keyof Flags & keyof FixedFlags<Fs>>
 		: NoKeys;
 
 export type ClientProvider<

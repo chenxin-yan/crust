@@ -368,6 +368,8 @@ If `auth` reads a Context, declare its factory in `use: [profile]` and supply `p
 - With an inline tuple union such as `use: enabled ? [profile] : []`, check `"profile" in ctx` before reading `ctx.profile`.
 - With a separately declared array such as `const use = enabled ? [profile] : []`, TypeScript can widen the array type. In `auth`, read `const name = await ctx.profile` and check `name !== undefined` before using it.
 
+A command that uses the client gets flags only from the selected Contexts. If the client skips `profile`, `flags.profile` can be `undefined` even when the flag has a default.
+
 ### `call(operationId, input?)`
 
 Calls an operation by `operationId` with `{ path?, query?, header?, body? }` via [`fetch()`](#fetchpath-init). Operations with `security: []` set `auth: false`.
