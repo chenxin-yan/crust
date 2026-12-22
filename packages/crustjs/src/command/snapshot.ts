@@ -19,8 +19,7 @@ import type {
 } from "../types.ts";
 import type { KeysOfAnyBranch, Writable } from "../validation/shared.ts";
 import type { RootCommandMeta } from "./crust.ts";
-import { builtChildOf, builtChildrenOf, childMetaOf, hasChildren } from "./node.ts";
-import type { CommandNode } from "./node.ts";
+import type { ChildEntry, CommandNode } from "./node.ts";
 
 /**
  * Serializable projection of a positional argument definition.
@@ -390,10 +389,22 @@ function memberSnapshots(
  * {@link CommandSnapshot}.
  */
 export function snapshotCommand(node: CommandNode): CommandSnapshot {
+	return projectTree(node, snapshotCommand);
+}
+
+function projectTree(
+	node: CommandNode,
+	project: (child: CommandNode) => CommandSnapshot,
+): CommandSnapshot {
 	const subCommands: Record<string, CommandSnapshot> = {};
 	Object.setPrototypeOf(subCommands, null);
-	for (const [name, sub] of Object.entries(node.subCommands)) {
-		subCommands[name] = snapshotCommand(sub);
+	// Prepare siblings before descending so a child's failure takes precedence over a grandchild's.
+	const children = Array.from(
+		node.children.byName.values(),
+		(entry) => [entry.name, node.children.resolve(entry)] as const,
+	);
+	for (const [name, child] of children) {
+		subCommands[name] = project(child);
 	}
 	return projectNode(node, Object.freeze(subCommands));
 }
@@ -451,11 +462,11 @@ function isReusable(node: CommandNode): boolean | undefined {
 	}
 	let verdict = !hasMutableDefault(node);
 	if (verdict) {
-		const children = builtChildrenOf(node);
-		if (!children) {
+		const { built, byName } = node.children;
+		if (built.size !== byName.size) {
 			return undefined;
 		}
-		for (const child of children) {
+		for (const child of built.values()) {
 			const childVerdict = isReusable(child);
 			if (childVerdict === undefined) {
 				return undefined;
@@ -490,7 +501,7 @@ export function createSnapshotProjector(
 	// stand-in, so a command has one snapshot per projection whichever was read first.
 	const standIns: Array<{
 		readonly parent: CommandNode;
-		readonly name: string;
+		readonly entry: ChildEntry;
 		readonly snapshot: CommandSnapshot;
 	}> = [];
 	let reuse: boolean | undefined;
@@ -499,12 +510,7 @@ export function createSnapshotProjector(
 		if (existing) {
 			return existing;
 		}
-		const subCommands: Record<string, CommandSnapshot> = {};
-		Object.setPrototypeOf(subCommands, null);
-		for (const [name, sub] of Object.entries(node.subCommands)) {
-			subCommands[name] = share(sub);
-		}
-		const snapshot = projectNode(node, Object.freeze(subCommands));
+		const snapshot = projectTree(node, share);
 		shared.set(node, snapshot);
 		return snapshot;
 	};
@@ -518,8 +524,8 @@ export function createSnapshotProjector(
 		if (existing) {
 			return existing;
 		}
-		for (const { parent, name, snapshot } of standIns) {
-			if (builtChildOf(parent.subCommands, name) === node) {
+		for (const { parent, entry, snapshot } of standIns) {
+			if (parent.children.built.get(entry) === node) {
 				projected.set(node, snapshot);
 				return snapshot;
 			}
@@ -532,18 +538,17 @@ export function createSnapshotProjector(
 	const projectLocal = (node: CommandNode): CommandSnapshot =>
 		projectNode(
 			node,
-			hasChildren(node.subCommands) ? projectChildren : projectChildren(node),
+			node.children.byName.size ? projectChildren : projectChildren(node),
 			authored,
 		);
 	const projectChildren: ProjectChildren = (node) => {
 		const subCommands: Record<string, CommandSnapshot> = {};
 		Object.setPrototypeOf(subCommands, null);
-		// childMetaOf does not build lazily prepared children.
-		for (const { name, meta, resolve } of childMetaOf(node.subCommands)) {
+		for (const entry of node.children.byName.values()) {
 			let child: CommandSnapshot | undefined;
-			Object.defineProperty(subCommands, name, {
+			Object.defineProperty(subCommands, entry.name, {
 				enumerable: true,
-				get: () => (child ??= projectChild(node, name, meta, resolve)),
+				get: () => (child ??= projectChild(node, entry)),
 			});
 		}
 		return Object.freeze(subCommands);
@@ -552,13 +557,8 @@ export function createSnapshotProjector(
 	 * A child that is not built yet is projected from its static metadata. Only
 	 * `meta.sections` (a recipe's own Contexts add sections) and the body build it.
 	 */
-	const projectChild = (
-		parent: CommandNode,
-		name: string,
-		meta: CommandMeta,
-		resolve: () => CommandNode,
-	): CommandSnapshot => {
-		const built = builtChildOf(parent.subCommands, name);
+	const projectChild = (parent: CommandNode, entry: ChildEntry): CommandSnapshot => {
+		const built = parent.children.built.get(entry);
 		if (built) {
 			return project(built);
 		}
@@ -567,7 +567,7 @@ export function createSnapshotProjector(
 			if (full) {
 				return full;
 			}
-			const node = resolve();
+			const node = parent.children.resolve(entry);
 			const existing = projected.get(node);
 			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
 			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
@@ -579,7 +579,7 @@ export function createSnapshotProjector(
 		};
 		const snapshot: CommandSnapshot = Object.freeze({
 			meta: Object.freeze(
-				Object.defineProperty(metaFields(meta, undefined), "sections", {
+				Object.defineProperty(metaFields(entry.meta, undefined), "sections", {
 					enumerable: true,
 					get: () => body().meta.sections,
 				}),
@@ -609,7 +609,7 @@ export function createSnapshotProjector(
 				return body().subCommands;
 			},
 		});
-		standIns.push({ parent, name, snapshot });
+		standIns.push({ parent, entry, snapshot });
 		return snapshot;
 	};
 	return project;

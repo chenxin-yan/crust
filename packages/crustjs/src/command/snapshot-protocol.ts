@@ -3,7 +3,7 @@ import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 import type { BuildReport } from "../api/extension.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { buildExtensionTree } from "./invocation.ts";
-import { childEntriesOf, commandDefinitionInternal } from "./node.ts";
+import { commandDefinitionInternal } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { snapshotCommand } from "./snapshot.ts";
 
@@ -39,13 +39,13 @@ async function writeCommandSources(root: CommandNode, dir: string): Promise<void
 	const pathModule = process.getBuiltinModule("node:path");
 	const sources: Array<{ path: Array<string>; file: string }> = [];
 	const walk = (node: CommandNode, path: Array<string>): void => {
-		for (const entry of childEntriesOf(node)) {
+		for (const entry of node.children.byName.values()) {
 			const at = [...path, entry.name];
 			const file = entry.definition?.[commandDefinitionInternal].source;
 			if (file !== undefined) {
 				sources.push({ path: at, file });
 			}
-			walk(entry.resolve(), at);
+			walk(node.children.resolve(entry), at);
 		}
 	};
 	walk(root, []);

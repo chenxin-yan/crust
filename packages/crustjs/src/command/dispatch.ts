@@ -33,7 +33,7 @@ import { isExitCode } from "./failure-status.ts";
 import { applications } from "./invocation.ts";
 import type { Application, PreparedInvocation } from "./invocation.ts";
 import type { InvocationOutput } from "./io.ts";
-import { commandPathOf, hasChildren } from "./node.ts";
+import { commandPathOf } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { commandNotFound, missingCommand, resolveCommand, snapshotPaths } from "./router.ts";
 import type { CommandRoute } from "./router.ts";
@@ -443,7 +443,7 @@ async function dispatchIn(
 				}
 				handled = step.value;
 			}
-			const isGroup = hasChildren(resolvedNode.subCommands);
+			const isGroup = resolvedNode.children.byName.size > 0;
 			if (handled) {
 				outcome = handled;
 			} else if (!resolvedNode.run && (hooks?.noAction || isGroup)) {

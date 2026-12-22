@@ -8,14 +8,8 @@ import type { CrustCommandContext } from "./crust.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
 import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { directOutput } from "./io.ts";
-import {
-	addedChildrenOf,
-	checkReusedFlagShapes,
-	childEntriesOf,
-	cloneFlagRegistry,
-	lazyChildRecord,
-} from "./node.ts";
-import type { ChildEntry, CommandNode, FlagShapes } from "./node.ts";
+import { checkReusedFlagShapes, childEntriesOf, childRegistry, cloneFlagRegistry } from "./node.ts";
+import type { AddedChild, ChildEntry, CommandNode, FlagShapes } from "./node.ts";
 import {
 	CORE_ARG_KEYS,
 	CORE_COMMAND_KEYS,
@@ -232,10 +226,14 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
 	}
 }
 
+function isAddedChild(entry: ChildEntry): entry is AddedChild {
+	return "parent" in entry;
+}
+
 /**
  * Clone the builder tree and apply the final Extension list: providers, commands,
  * and flags reach every command alike, whenever it was added. Nodes are built on
- * first access (see `lazyChildRecord`): an invocation prepares only the path it
+ * first access (see `childRegistry`): an invocation prepares only the path it
  * routes through, while whole-tree readers (snapshots, docs) still build every
  * node. Each node gets its Context sections and is frozen as it is built; the
  * Extensions' sections apply from source now, in a built CLI on the first read of
@@ -270,19 +268,10 @@ export function buildExtensionTree(
 				);
 			}
 		}
-		const entries = new Map<string, ChildEntry>(
-			isRoot
-				? addedChildrenOf(source).map((cell) => [
-						cell.name,
-						{
-							name: cell.name,
-							meta: cell.meta,
-							resolve: () => (tree ? tree.rootChild(cell) : cell.resolve()),
-							definition: cell.definition,
-						},
-					])
-				: childEntriesOf(source).map((entry) => [entry.name, entry]),
-		);
+		const entries = new Map<string, ChildEntry>();
+		for (const cell of childEntriesOf(source)) {
+			entries.set(cell.name, cell);
+		}
 		const prepared: CommandNode = {
 			...source,
 			meta: { ...source.meta },
@@ -298,15 +287,17 @@ export function buildExtensionTree(
 		const contributedBy = tree?.install(prepared, isRoot, entries);
 		// Set by the definition check once this node's flags are final; children build later.
 		let flagShapes: FlagShapes | undefined;
-		prepared.subCommands = lazyChildRecord(entries.values(), (entry) =>
-			prepare(
-				entry.resolve(),
-				`${path} ${entry.name}`,
-				false,
-				contributor ?? contributedBy?.get(entry.name),
-				flagShapes,
-			),
-		);
+		if (entries.size) {
+			prepared.children = childRegistry(entries, (entry) =>
+				prepare(
+					isRoot && tree && isAddedChild(entry) ? tree.rootChild(entry) : entry.resolve(),
+					`${path} ${entry.name}`,
+					false,
+					contributor ?? contributedBy?.get(entry.name),
+					flagShapes,
+				),
+			);
+		}
 		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
 		// and hook-used Contexts' flags are parsed by every command.
 		if (typeof __CRUST_BUILT__ === "undefined" && ownedKeys) {

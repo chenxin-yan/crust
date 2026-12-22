@@ -21,11 +21,8 @@ function contributionTarget(
 ): CommandNode {
 	let target = root;
 	for (const segment of command) {
-		// hasOwn: plain-object lookup would resolve inherited keys like "constructor"
-		const next = Object.hasOwn(target.subCommands, segment)
-			? target.subCommands[segment]
-			: undefined;
-		if (!next) {
+		const entry = target.children.byName.get(segment);
+		if (!entry) {
 			// A built CLI drops the explanation, not the stop: nothing may be recorded for a path
 			// that names no command.
 			throw typeof __CRUST_BUILT__ === "undefined"
@@ -40,7 +37,7 @@ function contributionTarget(
 					)
 				: new TypeError("Unknown section target");
 		}
-		target = next;
+		target = target.children.resolve(entry);
 	}
 	return target;
 }
