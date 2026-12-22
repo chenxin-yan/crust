@@ -75,14 +75,18 @@ type FixedFlags<Fs extends ReadonlyArray<unknown>, Acc = NoKeys> = Fs extends re
 		? FixedFlags<Rest, Acc & FactoryFlags<Last>>
 		: Acc;
 
+// Keep shared definitions as alternatives: only one branch may supply a default.
+type SharedFlags<F> = Pick<F, keyof F>;
+
 export type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
 	? NoKeys
-	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
-		? keyof Flags extends keyof FixedFlags<Fs>
-			? Flags
-			: string extends keyof Flags
-				? FlagsDef
-				: Partial<Flags> & Pick<Flags, keyof Flags & keyof FixedFlags<Fs>>
+	: [UnionToIntersection<FactoryFlags<Fs[number]>>, SharedFlags<FixedFlags<Fs>>] extends [
+				infer Flags extends FlagsDef,
+				infer Fixed extends FlagsDef,
+		  ]
+		? keyof Flags extends keyof Fixed
+			? Fixed
+			: (string extends keyof Flags ? FlagsDef : Omit<Partial<Flags>, keyof Fixed>) & Fixed
 		: NoKeys;
 
 export type ClientProvider<

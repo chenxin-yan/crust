@@ -1,5 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineCommand, defineContext, run, execute } from "../index.ts";
+import type { AnyContextFactory } from "../index.ts";
 import { apiClient, bearerAuth } from "./index.ts";
 
 const spec = new URL("./billing.openapi.jsonc", import.meta.url);
@@ -48,7 +49,7 @@ function _typecheckConditionalUse(enabled: boolean) {
 	apiClient({ spec, baseUrl, use: enabled ? [profile] : [] });
 }
 
-function _typecheckConditionalFlags(enabled: boolean) {
+function _typecheckConditionalFlags(enabled: boolean, many: Array<AnyContextFactory>) {
 	const profile = defineContext("profile")
 		.flags({ profile: { type: "string", default: "work", description: "Account" } })
 		.setup(({ flags }) => flags.profile);
@@ -57,11 +58,21 @@ function _typecheckConditionalFlags(enabled: boolean) {
 		.setup(({ flags }) => flags.region);
 	const options = { spec, baseUrl, auth: () => undefined };
 	const conditional = apiClient({ ...options, use: enabled ? [profile] : [] });
-	defineCommand("tool")
+	const only = defineCommand("tool")
+		.provide(profile())
+		.extend(conditional)
 		.use(conditional)
 		.action(({ flags }) => {
 			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
 		});
+
+	void run(only, []);
+	// @ts-expect-error -- a conditional flag is not guaranteed to be accepted
+	void run(only, [], { flags: { profile: "work" } });
+	// @ts-expect-error -- optional keys do not open the flag set
+	void run(only, [], { flags: { unknown: 5 } });
+	// @ts-expect-error -- profile is never numeric
+	void run(only, [], { flags: { profile: 5 } });
 
 	const client = apiClient({ ...options, use: enabled ? [region, profile] : [region] });
 	const app = defineCommand("tool")
@@ -78,6 +89,33 @@ function _typecheckConditionalFlags(enabled: boolean) {
 	void run(app, [], { flags: { region: "eu" } });
 	void run(app, []);
 
+	const token = defineContext("token")
+		.flags({ token: { type: "string", required: true, description: "Token" } })
+		.setup(({ flags }) => flags.token);
+	const maybeRequired = apiClient({ ...options, use: enabled ? [region, token] : [region] });
+	const optional = defineCommand("tool")
+		.provide(token(), region())
+		.extend(maybeRequired)
+		.use(maybeRequired);
+	void run(optional, []);
+	// @ts-expect-error -- only the selected branch accepts the required flag
+	void run(optional, [], { flags: { token: "x" } });
+
+	const ci = defineContext("ci")
+		.flags({ profile: { type: "string", description: "Account" } })
+		.setup(({ flags }) => flags.profile);
+	const shared = apiClient({ ...options, use: enabled ? [profile] : [ci] });
+	defineCommand("tool")
+		.use(shared)
+		.action(({ flags }) => {
+			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+		});
+	const open = apiClient({ ...options, use: [region, ...many] });
+	defineCommand("tool")
+		.use(open)
+		.action(({ flags }) => {
+			type _Region = Expect<Equal<typeof flags.region, string>>;
+		});
 	const profiles = enabled ? [profile] : [];
 	const spread = apiClient({ ...options, use: [...profiles, region] });
 	defineCommand("tool")
