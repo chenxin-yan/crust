@@ -87,7 +87,7 @@ Pin the OpenAPI 3.0 or 3.1 document in your project as a `file:` URL (JSON or JS
 spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
-- From source, the file is read once on first use (expanding `.command()` on routing, `snapshot()`, or `crust build`, or running `api --list`, `api --spec`, or `call()`). Construction, parent help, direct `fetch()`, and `api <path>` never read it.
+- From source, expanding a service command reads the file once to plan its operations. This includes routing into the service for a raw request, taking a full `snapshot()`, and running `crust build`. Construction and parent help do not expand the service. With the standalone Extension, `api --list`, `api --spec`, and `call()` read the document on first use; direct `fetch()` and `api <path>` do not.
 - [`crust build`](/docs/modules/crust#extension-artifacts) writes data for file-based specs to `<id>/` (default `openapi/`). Ship that directory alongside standalone executables. Independent file-based services need distinct `id`s; repeated mounts of the same service share one `<id>/` output. Inline specs are bundled and need no extra files.
 - Keep validation enabled for file specs. [`--no-validate`](/docs/modules/crust#extension-artifacts) skips the build hook that writes the data. The build can succeed but the installed CLI cannot load its generated commands without those files.
 - Remote URLs, path strings, loader functions, or non-`http:`/`https:` `baseUrl` values throw a `DEFINITION` [`CrustError`](/docs/api/errors).

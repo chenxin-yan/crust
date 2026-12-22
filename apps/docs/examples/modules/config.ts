@@ -38,7 +38,6 @@ await execute(app);
 
 import { defineExtension } from "crustjs";
 import { help, version } from "crustjs/extensions";
-import { defineApi } from "crustjs/openapi";
 
 //#region flag-name
 // The command names the flag: `acme serve --listen 8080` sets the `port` setting for this run.
@@ -82,7 +81,10 @@ const configSchema = defineExtension("acme:config-schema").build(() => [
 //#endregion
 
 //#region openapi
+import { apiCommand, defineApi } from "crustjs/openapi";
+
 const api = defineApi({
+	command: apiCommand,
 	spec: new URL("./acme.openapi.jsonc", import.meta.url),
 	baseUrl: "https://api.acme.example/v1",
 })
