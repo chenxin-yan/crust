@@ -264,7 +264,8 @@ type ServiceCommand<
 		: never;
 
 // Apply the same .extend() check as an authored command: local providers are
-// final, but an explicit ancestor can replace an Extension default.
+// final, but an explicit ancestor can replace an Extension default. Keep the
+// tuple readonly so CheckLocal rejects mismatches even with strictFunctionTypes off.
 declare function registerService<B, Needs extends ContextMap>(
 	builder: CommandBuilder<string, NoKeys, [], NoKeys, NoKeys, FactsOf<B>>,
 ): typeof builder.extend<readonly [ServiceExtension<Needs>]>;
@@ -287,7 +288,7 @@ type ServiceRoot<B, Needs extends ContextMap, Providers = KnownProviders<B>> = [
 			: Providers extends Needs
 				? B
 				: {
-						readonly FIX_MISSING_DEPENDENCY: "Provide all required Contexts on the entry-only service builder";
+						readonly FIX_MISSING_DEPENDENCY: "Supply a compatible provider for each required Context on the entry-only service builder";
 					};
 
 /** A service, its client Context and the standalone Extension. Each chain method returns a new handle. */
