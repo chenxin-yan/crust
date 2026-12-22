@@ -1,5 +1,17 @@
 # crustjs
 
+## 0.14.2
+
+### Patch Changes
+
+- [#1036](https://github.com/chenxin-yan/crust/pull/1036) [`5bae64c`](https://github.com/chenxin-yan/crust/commit/5bae64c765f77b4bfc1e3453a67624cec6525419) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reading a command's metadata no longer sets up snapshot accessors for every child on the first invocation. This reduces startup work for commands such as subcommand help in large CLIs.
+
+- [#1033](https://github.com/chenxin-yan/crust/pull/1033) [`40701db`](https://github.com/chenxin-yan/crust/commit/40701db123ae011da76327dbf7548753ddb83a9f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce the work TypeScript does for chained `.args()` calls by checking simple additions against the names and ordering constraints of earlier arguments.
+
+- [#1035](https://github.com/chenxin-yan/crust/pull/1035) [`5883ee9`](https://github.com/chenxin-yan/crust/commit/5883ee909e0647a253fbf847e9a64787d9ae9cbe) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce command registration work by copying metadata for a rename only when you call `.as()`. Extensions can now look up a command definition without scanning every sibling name.
+
+- [#1032](https://github.com/chenxin-yan/crust/pull/1032) [`a852710`](https://github.com/chenxin-yan/crust/commit/a852710ddc19a2fd88d2e731e75be9204f5f09ee) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce TypeScript's work when you pass many commands to one `.add()` call. Each command now supplies the types for its own name and aliases directly.
+
 ## 0.14.1
 
 No changes in this release.
