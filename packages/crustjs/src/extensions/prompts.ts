@@ -5,7 +5,9 @@ import type { ExtensionFactory, OwnedKeyCheckContext } from "../api/extension.ts
 import { bindInput, bindText } from "../command/input-binding.ts";
 import type { ArgSnapshot, FlagSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
-import type { ArgDef, FlagDef } from "../types.ts";
+import type { NoKeys, ArgDef, FlagDef } from "../types.ts";
+
+const PROMPTS = "crust:prompts";
 
 declare module "crustjs" {
 	interface ArgExtras {
@@ -170,8 +172,18 @@ async function ask(
  * `execute()` where {@link canPrompt} is true, never under typed `run()`; elsewhere the
  * command's own errors, such as a missing required flag, apply.
  */
-export const prompts: ExtensionFactory = /* @__PURE__ */ (() =>
-	defineExtension("crust:prompts")
+export const prompts: ExtensionFactory<
+	[],
+	NoKeys,
+	[],
+	NoKeys,
+	[],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof PROMPTS
+> = /* @__PURE__ */ (() =>
+	defineExtension(PROMPTS)
 		.owns(
 			// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
 			typeof __CRUST_BUILT__ !== "undefined"

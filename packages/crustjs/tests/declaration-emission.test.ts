@@ -14,11 +14,14 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand } from "crustjs/config";
-import { helpCommand } from "crustjs/extensions";
+import { helpCommand, json, search } from "crustjs/extensions";
 
 // Exporting options must not leak a contribution's private symbol into declarations.
 export const configOptions = { name: "app", command: configCommand };
 export const helpOptions = { command: helpCommand };
+export const jsonFactory = json;
+export const renderJson = json();
+export const findCommand = search();
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
 export type ToolingInput = CommandInputSchema;

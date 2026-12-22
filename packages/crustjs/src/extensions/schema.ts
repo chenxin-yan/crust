@@ -1,10 +1,10 @@
 import type { JsonObject } from "@crustjs/utils/json";
 
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionFactory } from "../api/extension.ts";
+import type { NamedExtension, ExtensionFactory } from "../api/extension.ts";
 import type { CommandInputSchema } from "../command/command-input.ts";
 import { defineCommand } from "../command/crust.ts";
-import type { CommandDefinition } from "../command/crust.ts";
+import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { declareResult } from "../parsing/schema.ts";
@@ -68,14 +68,28 @@ export interface SchemaExtension {
 	<const Name extends string>(
 		options: SchemaOptions & { commandName: Name },
 	): string extends Name
-		? Extension<NoKeys, [], { local: typeof llmsFlags }>
-		: Extension<NoKeys, [], { local: typeof llmsFlags }, readonly [SchemaCommandDefinition<Name>]>;
+		? NamedExtension<
+				typeof SCHEMA,
+				ReadonlyArray<AnyCommandDefinition>,
+				{ local: typeof llmsFlags }
+			>
+		: NamedExtension<
+				typeof SCHEMA,
+				readonly [SchemaCommandDefinition<Name>],
+				{ local: typeof llmsFlags }
+			>;
 	(
 		options?: SchemaOptions & { commandName?: undefined },
-	): Extension<NoKeys, [], { local: typeof llmsFlags }, readonly [SchemaCommandDefinition]>;
+	): NamedExtension<typeof SCHEMA, readonly [SchemaCommandDefinition], { local: typeof llmsFlags }>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SchemaOptions): Extension<NoKeys, [], { local: typeof llmsFlags }>;
-	readonly id: string;
+	(
+		options?: SchemaOptions,
+	): NamedExtension<
+		typeof SCHEMA,
+		ReadonlyArray<AnyCommandDefinition>,
+		{ local: typeof llmsFlags }
+	>;
+	readonly id: typeof SCHEMA;
 }
 
 /**
@@ -91,7 +105,11 @@ const schemaFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	{ local: typeof llmsFlags },
-	readonly [SchemaCommandDefinition<string>]
+	readonly [SchemaCommandDefinition<string>],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof SCHEMA
 > = /* @__PURE__ */ (() =>
 	defineExtension(SCHEMA, { scope: "root" }).factory((extension, options = {}) =>
 		extension

@@ -1,13 +1,15 @@
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionFactory } from "../api/extension.ts";
+import type { NamedExtension, ExtensionFactory } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import { builtEntryName } from "../command/execute-invocation.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
+
+const SEARCH = "crust:search";
 
 /** One command `search` found, as it prints under `--json` and returns as its result. */
 export interface SearchMatch {
@@ -80,14 +82,14 @@ export interface SearchExtension {
 	<const Name extends string>(
 		options: SearchOptions & { commandName: Name },
 	): string extends Name
-		? Extension<NoKeys, [], NoKeys>
-		: Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition<Name>]>;
+		? NamedExtension<typeof SEARCH>
+		: NamedExtension<typeof SEARCH, readonly [SearchCommandDefinition<Name>]>;
 	(
 		options?: SearchOptions & { commandName?: undefined },
-	): Extension<NoKeys, [], NoKeys, readonly [SearchCommandDefinition]>;
+	): NamedExtension<typeof SEARCH, readonly [SearchCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SearchOptions): Extension<NoKeys, [], NoKeys>;
-	readonly id: string;
+	(options?: SearchOptions): NamedExtension<typeof SEARCH>;
+	readonly id: typeof SEARCH;
 }
 
 const searchFactory: ExtensionFactory<
@@ -95,9 +97,13 @@ const searchFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [SearchCommandDefinition<string>]
+	readonly [SearchCommandDefinition<string>],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof SEARCH
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:search", { scope: "root" }).factory((extension, options = {}) => {
+	defineExtension(SEARCH, { scope: "root" }).factory((extension, options = {}) => {
 		const name = options.commandName ?? "search";
 		const runtime = extension
 			.sections((root) => [

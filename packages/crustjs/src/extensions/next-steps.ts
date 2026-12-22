@@ -7,6 +7,8 @@ import type { CommandShape, RunInput } from "../command/typed-run.ts";
 import type { NoKeys } from "../types.ts";
 import type { RunInputPayload } from "../types.ts";
 
+const NEXT_STEPS = "crust:next-steps";
+
 /**
  * The typed `run()` input of the command added from definition `D`. An erased definition
  * (`AnyCommandDefinition`) has no shape to check input against, so it takes none.
@@ -111,9 +113,11 @@ export const nextSteps: ExtensionFactory<
 	NoKeys,
 	[],
 	never,
-	{ nextSteps: NextSteps }
+	{ nextSteps: NextSteps },
+	NoKeys,
+	typeof NEXT_STEPS
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:next-steps").factory((extension, options: NextStepsOptions = {}) =>
+	defineExtension(NEXT_STEPS).factory((extension, options: NextStepsOptions = {}) =>
 		extension
 			.use(nextStepsContext)
 			.provide(nextStepsContext())

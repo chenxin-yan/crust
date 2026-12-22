@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
+import { confirmation, help, json, noColor, version } from "../extensions/index.ts";
 import { defineCommand } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
 import { snapshot } from "./invocation.ts";
@@ -33,6 +34,32 @@ function _useRequiresInstallation(names: Array<string>, id: string) {
 	// @ts-expect-error -- snapshots require the same known supply
 	void snapshot(missing);
 	void snapshot(missing.provide(db()));
+}
+
+function _fixedExtensionIds(condition: boolean) {
+	const db = defineContext("db").setup(() => 42);
+	const policy = defineExtension("service").provide(db());
+	const billing = defineCommand("billing").use(policy).provide(db());
+	const host = defineCommand("cli")
+		.extend(help(), json(), noColor(), version("1"), confirmation())
+		.add(billing);
+	// @ts-expect-error -- unrelated built-ins do not install service
+	void snapshot(host);
+	// @ts-expect-error -- missing service on the selected path
+	void run(host, ["billing"]);
+	// @ts-expect-error -- the same check applies at the CLI boundary
+	void execute(host);
+	void snapshot(host.extend(policy));
+
+	const a = defineExtension("a");
+	const b = defineExtension("b");
+	const base = defineCommand("app").provide(db()).extend(a, b);
+	const mixed = base.use(policy, condition ? a : b);
+	// @ts-expect-error -- the fixed argument remains required beside a conditional one
+	void snapshot(mixed);
+	// @ts-expect-error -- splitting the declarations must not lose the same requirement
+	void snapshot(base.use(policy).use(condition ? a : b));
+	void snapshot(mixed.extend(policy));
 }
 
 function _defaultBackedReads() {
