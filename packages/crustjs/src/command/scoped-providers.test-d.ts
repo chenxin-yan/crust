@@ -2,6 +2,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineCommand } from "./crust.ts";
+import { execute } from "./execute-invocation.ts";
 import { snapshot } from "./invocation.ts";
 import { at, run } from "./run-invocation.ts";
 
@@ -58,6 +59,25 @@ function _defaultBackedReads() {
 	defineCommand("root").extend(contributed).provide(incompatible());
 }
 
+function _conflictingReads() {
+	const enabled = defineContext("state").setup(() => true);
+	const count = defineContext("state").setup(() => 1);
+	const parent = defineCommand("parent")
+		.extend(defineExtension("state").provide(enabled()))
+		.use(enabled);
+	const child = defineCommand("child")
+		.use(count)
+		.action(async ({ ctx }) => (await ctx.state).toFixed());
+	const conflict = parent.add(child);
+	// @ts-expect-error -- the inherited boolean cannot satisfy the child's number read
+	void run(conflict, ["child"]);
+	// @ts-expect-error -- execute checks the same conflicting reads
+	void execute(conflict);
+	// @ts-expect-error -- mounting the conflict does not make the reads compatible
+	void run(defineCommand("root").add(conflict), ["parent", "child"]);
+	void run(parent.add(child.provide(count())), ["child"]);
+}
+
 function _replaceableDefaults() {
 	const app = defineCommand("app");
 	const read = defineCommand("read").use(incompatible);
@@ -90,6 +110,14 @@ function _defaultSetupDependencies(condition: boolean) {
 	const urls = defineExtension("urls").provide(url());
 	const app = defineCommand("app").use(url);
 	const local = url.of("local");
+	const stub = defineExtension("stub").provide(local);
+	const conditional = app.extend(condition ? urls : stub);
+	// @ts-expect-error -- the live url setup still needs a client
+	void run(conditional, []);
+	// @ts-expect-error -- the fixed url cannot hide the live setup's client type
+	void run(conditional.provide(incompatible()), []);
+	void run(conditional.provide(client()), []);
+	void run(conditional.provide(incompatible(), local), []);
 	const optional = defineCommand("app").extend(condition ? urls : defineExtension("empty"));
 	// @ts-expect-error -- the selected Extension may still need a client
 	void run(optional, []);
