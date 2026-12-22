@@ -85,7 +85,8 @@ export const noColor: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof NO_COLOR
+	typeof NO_COLOR,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(NO_COLOR, { scope: "root" }).factory((extension) =>
 		extension

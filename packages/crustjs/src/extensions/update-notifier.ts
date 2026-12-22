@@ -2,7 +2,7 @@ import type { PackageManager } from "@crustjs/utils/package-manager";
 import { isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
-import type { NamedExtension, RootMetaKey } from "../api/extension.ts";
+import type { NamedRootExtension, RootMetaKey } from "../api/extension.ts";
 import type { NoKeys, OutputStream } from "../types.ts";
 
 export type UpdateNotifierPackageManager = PackageManager;
@@ -140,7 +140,7 @@ function isUpdateCheckSuppressed(stderr: OutputStream): boolean {
 }
 
 const UPDATE_NOTIFIER = "crust:update-notifier";
-type UpdateNotifierRegistration<K extends RootMetaKey> = NamedExtension<
+type UpdateNotifierRegistration<K extends RootMetaKey> = NamedRootExtension<
 	typeof UPDATE_NOTIFIER,
 	[],
 	NoKeys,

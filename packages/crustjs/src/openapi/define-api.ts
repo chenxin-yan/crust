@@ -4,7 +4,7 @@ import { isStringArray } from "@crustjs/utils/json";
 import type { AnyContextFactory, ContextBag, ContextFactory, ContextMap } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension, ExtensionContext, UseSource, UsedContexts } from "../api/extension.ts";
-import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
+import type { ChildCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { CrustError } from "../errors.ts";
@@ -184,7 +184,7 @@ export interface Api<
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
 	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		group: string,
 		...definitions: Ds & { readonly [I in keyof Ds]: WholeDefinition<Ds[I]> }
 	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;

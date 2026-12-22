@@ -290,40 +290,47 @@ type DuplicateChoices<Choices, Seen> = Choices extends [infer Id] ? DuplicateId<
 // Inferring the id inside Defining<…> makes TypeScript relate the entire Extension record.
 type SealedId<E extends AnyExtension> = DefiningOf<E>["id"];
 
-// Only tuples that can register without throwing contribute ids to the next call.
-type ExtensionIds<Es extends ReadonlyArray<AnyExtension>, Seen extends string> =
+// Only successful registrations count. Track root-only placement in the same pass as ids.
+type Registrations<Es extends ReadonlyArray<AnyExtension>, Facts extends AnyBuilderFacts> =
 	IsUnion<Es> extends true
-		? CommonExtensionIds<Es extends unknown ? TupleIds<Es, Seen> : never>
-		: TupleIds<Es, Seen>;
+		? CommonRegistrations<
+				Es extends unknown
+					? TupleRegistrations<Es, Facts["extensionIds"], Facts["rootOnly"]>
+					: never
+			>
+		: TupleRegistrations<Es, Facts["extensionIds"], Facts["rootOnly"]>;
 
 type IdKeys<Branch> = Branch extends { ids: infer Id extends string }
 	? Record<Id & string, true>
 	: never;
 
-type CommonExtensionIds<
-	Branches extends { ids: string; duplicates: string },
-	Valid = Extract<Branches, { duplicates: never }>,
+type CommonRegistrations<
+	Branches extends { ids: string; duplicates: string; rootOnly: boolean },
+	Valid extends Branches = Extract<Branches, { duplicates: never }>,
 > = {
 	ids: keyof IdKeys<Valid> & string;
+	rootOnly: Valid["rootOnly"];
 	duplicates: [Valid] extends [never] ? Branches["duplicates"] : never;
 };
 
 // Peel off required entries from either end of an open spread.
-type TupleIds<
+type TupleRegistrations<
 	Es extends ReadonlyArray<AnyExtension>,
 	Seen extends string,
+	RootOnly extends boolean,
 	Duplicates extends string = never,
 	Choices = never,
 > = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
-	? TupleIds<
+	? TupleRegistrations<
 			T,
 			Seen | LiteralId<SealedId<H>>,
+			DefiningOf<H>["_scope"] extends "root" | undefined ? true : RootOnly,
 			Duplicates | DuplicateId<LiteralId<SealedId<H>>, Seen>,
 			Choices | (IsUnion<SealedId<H>> extends true ? [SealedId<H>] : never)
 		>
 	: [...Es] extends [...infer T extends ReadonlyArray<AnyExtension>, infer H extends AnyExtension]
-		? TupleIds<[H, ...T], Seen, Duplicates, Choices>
-		: { ids: Seen; duplicates: Duplicates | DuplicateChoices<Choices, Seen> };
+		? TupleRegistrations<[H, ...T], Seen, RootOnly, Duplicates, Choices>
+		: { ids: Seen; duplicates: Duplicates | DuplicateChoices<Choices, Seen>; rootOnly: RootOnly };
 
 // A generic id can defer the never check. Reject only a definite duplicate, not a boolean.
 type HasDuplicateId<Ids> = [Ids] extends [never] ? false : true;
@@ -348,7 +355,9 @@ export type BuilderFacts<
 	DefaultSetups extends object = NoKeys,
 	PossibleIds extends string = never,
 	Reads extends object = NoKeys,
+	RootOnly extends boolean = false,
 > = {
+	readonly rootOnly: RootOnly;
 	// Definite registrations reject duplicates. Possible ones keep a dynamic
 	// registration from being misdiagnosed as a missing Extension at entry.
 	readonly extensionIds: Ids;
@@ -378,7 +387,8 @@ export type AnyBuilderFacts = BuilderFacts<
 	object,
 	object,
 	string,
-	object
+	object,
+	boolean
 >;
 
 export type ProvidersOf<S extends AnyBuilderFacts> = MergeProviders<S["defaults"], S["providers"]>;
@@ -700,7 +710,8 @@ export type AfterProvide<
 		Facts["demands"]["setups"] & SetupsOf<Cs[number]>,
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
-		Facts["usedIds"]
+		Facts["usedIds"],
+		Facts["rootOnly"]
 	>,
 	Result,
 	Meta
@@ -736,7 +747,8 @@ export type AfterAction<
 		Facts["demands"]["setups"],
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
-		Facts["usedIds"]
+		Facts["usedIds"],
+		Facts["rootOnly"]
 	>,
 	ActionResult<Facts, R>,
 	Meta
@@ -772,7 +784,8 @@ export type AfterOutput<
 		Facts["demands"]["setups"],
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
-		Facts["usedIds"]
+		Facts["usedIds"],
+		Facts["rootOnly"]
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta
@@ -829,7 +842,7 @@ export type ExtendValidation<
 	Tree extends object,
 	Facts extends AnyBuilderFacts,
 	Meta extends CommandConfig | undefined,
-> = UniqueIds<ExtensionIds<Es, Facts["extensionIds"]>["duplicates"]> &
+> = UniqueIds<Registrations<Es, Facts>["duplicates"]> &
 	(IsSimpleExtTuple<Es, DefinedRootMetaKeys<Meta>> extends true
 		? unknown
 		: {
@@ -893,13 +906,14 @@ export type AfterExtend<
 					Facts["required"],
 					Facts["providers"],
 					Facts["defaults"],
-					ExtensionIds<Es, Facts["extensionIds"]>["ids"],
+					Registrations<Es, Facts>["ids"],
 					Facts["recursiveFlags"] & SimpleRecursiveExtensionFlags<Es>,
 					Facts["output"],
 					Facts["demands"]["setups"],
 					Facts["defaultSetups"],
 					Facts["possibleIds"] | SealedId<Es[number]>,
-					Facts["usedIds"]
+					Facts["usedIds"],
+					Registrations<Es, Facts>["rootOnly"]
 				>,
 				Result,
 				Meta
@@ -915,13 +929,14 @@ export type AfterExtend<
 					Facts["required"] & ExtensionRequirements<Es>,
 					Facts["providers"],
 					ExtendedDefaults<Facts, Es>,
-					ExtensionIds<Es, Facts["extensionIds"]>["ids"],
+					Registrations<Es, Facts>["ids"],
 					Facts["recursiveFlags"] & RecursiveExtensionFlags<Es>,
 					Facts["output"],
 					Facts["demands"]["setups"],
 					Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
 					Facts["possibleIds"] | SealedId<Es[number]>,
-					Facts["usedIds"]
+					Facts["usedIds"],
+					Registrations<Es, Facts>["rootOnly"]
 				>,
 				Result,
 				Meta

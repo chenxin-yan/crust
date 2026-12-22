@@ -1,6 +1,7 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
+import { help, json, version as showVersion } from "../extensions/index.ts";
 import { defineCommand } from "./crust.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
@@ -71,6 +72,49 @@ function _typecheckCommandBoundaries() {
 		})
 		.use(auth);
 	void run(supplied.add(configured), ["configured"]);
+}
+
+function _typecheckRootOnlyPlacement(scope: "root" | "subtree", enabled: boolean) {
+	const root = defineCommand("cli");
+	const policy = defineExtension("policy").preRun(() => {});
+	const shell = defineExtension("shell", { scope: "root" }).factory((e) => e.setup(() => {}));
+	const feature = defineCommand("feature").extend(policy);
+	const standalone = feature
+		.extend(shell())
+		.extend(defineExtension("extra").add(defineCommand("list")))
+		.action(() => 1)
+		.as("standalone");
+	void execute(standalone);
+	root.add(feature);
+	// @ts-expect-error -- the copy with a root-only Extension cannot be a child
+	root.add(feature, standalone);
+	// @ts-expect-error -- a group also contributes children
+	root.group("Tools", (g) => g.add(standalone));
+	// @ts-expect-error -- an Extension's commands are children even when it attaches to the root
+	defineExtension("tools", { scope: "root" }).add(standalone);
+
+	const output = defineExtension("output").factory((e) =>
+		e.renderer(() => undefined).postRun(() => {}),
+	);
+	const lazy = feature.defer((c) => c.extend(output())).as("lazy");
+	void run(lazy, []);
+	// @ts-expect-error -- a Renderer implies root scope, even inside a deferred body
+	root.add(lazy);
+	// @ts-expect-error -- built-in handles retain the same placement evidence
+	root.add(feature.extend(help()));
+	// @ts-expect-error -- an explicit version removes the metadata requirement, not root scope
+	root.add(feature.extend(showVersion("1")));
+	// @ts-expect-error -- json selects a Renderer
+	root.add(feature.extend(json()));
+
+	const dynamic = defineExtension("dynamic", { scope });
+	root.add(feature.extend(dynamic));
+	const fixed = feature.extend(...(enabled ? [dynamic] : []), shell());
+	// @ts-expect-error -- a fixed registration after an open spread is still guaranteed
+	root.add(fixed);
+	root.add(feature.extend(...(enabled ? [shell()] : [])));
+	const erased: AnyCommandDefinition = standalone;
+	root.add(erased);
 }
 
 function _typecheckTerminalDeferredBody() {

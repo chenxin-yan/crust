@@ -9,7 +9,7 @@ import type {
 	StateReceiver,
 	ExplicitTypeArgumentsError,
 } from "./crust-types.ts";
-import type { AnyCommandDefinition } from "./crust.ts";
+import type { AnyCommandDefinition, ChildCommandDefinition } from "./crust.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
 /** What a `.group()` block receives: its first call makes it a command group or a flag group. */
@@ -34,7 +34,7 @@ export interface CommandGroupBuilder<State> {
 	readonly _stateIn: (state: State) => void;
 	/** Register command definitions listed under this group's heading; see `.add()`. */
 	add<
-		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
+		const Ds extends ReadonlyArray<ChildCommandDefinition> = never,
 		S extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<S>,

@@ -1,6 +1,10 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
+import type {
+	AnyCommandDefinition,
+	ChildCommandDefinition,
+	RootCommandMeta,
+} from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
@@ -639,6 +643,8 @@ type ExtensionDeps<
 	Commands extends ReadonlyArray<AnyCommandDefinition>,
 > = ContextDemands<Use> & ContextsDependencies<Provide> & CommandDefinitionsDependencies<Commands>;
 
+type AttachmentScope = "subtree" | "root";
+
 declare const extensionHookProof: unique symbol;
 
 /**
@@ -655,7 +661,10 @@ export interface ExtensionData<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > {
+	/** @internal Effective placement includes the implicit root requirement of a Renderer. */
+	readonly _scope?: Scope;
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
 	/** @internal — phantom: flags of the Contexts hooks use, which every command parses */
@@ -699,8 +708,9 @@ export interface Extension<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > extends Defining<
-	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id>
+	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>
 > {
 	readonly id: Id;
 }
@@ -720,6 +730,7 @@ export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extend
 /** What every Extension record holds, without the dependency types its hooks read. */
 interface AnyExtensionData<MetaKeys extends RootMetaKey> {
 	readonly id: string;
+	readonly _scope?: AttachmentScope;
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<FlagsDef>;
 	readonly globalFlags: Readonly<FlagsDef>;
@@ -815,19 +826,20 @@ export type ExtensionFactory<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > = ExtensionFactoryOf<
 	Args,
-	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id>,
+	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>,
 	Id
 >;
 
 /** @internal Use the factory result so declaration emit names the public Extension, not this alias. */
-export type NamedExtension<
+export type NamedRootExtension<
 	Id extends string,
 	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
 	Flags extends ExtensionFlagsDef = NoKeys,
 	Meta extends RootMetaKey = never,
-> = ReturnType<ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id>>;
+> = ReturnType<ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id, "root">>;
 
 type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends string> = ((
 	...args: Args
@@ -844,11 +856,12 @@ type ExtensionHandle<E extends AnyExtension> =
 			infer MetaKeys,
 			infer HookDeps,
 			infer HookFlags,
-			infer SealedId
+			infer SealedId,
+			infer Scope
 		>
 	>
 		? Omit<
-				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId>,
+				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId, Scope>,
 				"id"
 			> & {
 				readonly id: E["id"];
@@ -904,6 +917,7 @@ export interface ExtensionBuilder<
 	Commands extends ReadonlyArray<AnyCommandDefinition> = [],
 	MetaKeys extends RootMetaKey = never,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > extends Extension<
 	ExtensionDeps<Use, Provide, Commands>,
 	Provide,
@@ -912,7 +926,8 @@ export interface ExtensionBuilder<
 	MetaKeys,
 	ContextDemands<Use>,
 	ContextUseFlags<Use>,
-	Id
+	Id,
+	Scope
 > {
 	/**
 	 * Declare Contexts the hooks read from `ctx`. This consumes only: the
@@ -921,22 +936,30 @@ export interface ExtensionBuilder<
 	 */
 	use<const Fs extends readonly [AnyContextFactory, ...Array<AnyContextFactory>]>(
 		...factories: Fs
-	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Supply default Contexts independent of registration order. Hooks and actions must
 	 * declare reads with `.use()`. Only consumers parse the Contexts’ flags.
 	 */
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
-	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id, Scope>;
 	/** Own flags only on the command that extends this Extension. They may require earlier global flags of this Extension. */
 	flags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F, ScopedFlags<OF, "global">>,
-	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id, Scope>;
 	/** Own flags on the attachment command and all its descendants. Repeated calls append. */
 	globalFlags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F>,
-	): ExtensionBuilder<Use, Provide, OF & { global: DefinedFlags<F> }, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF & { global: DefinedFlags<F> },
+		Commands,
+		MetaKeys,
+		Id,
+		Scope
+	>;
 	/**
 	 * Own definition keys that a package adds to argument, flag, or command definitions with
 	 * module augmentation of `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`.
@@ -951,16 +974,16 @@ export interface ExtensionBuilder<
 		...keys: ReadonlyArray<
 			Extract<keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras), string>
 		>
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
-	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		...definitions: Ds
-	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.setup}. */
 	setup(
 		hook: ExtensionHook<"setup", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Take over the invocation when the user supplies `flag` (argv, environment, or typed
 	 * `run()` input), unless it is a negated boolean: `run` replaces `preRun`, validation,
@@ -972,35 +995,35 @@ export interface ExtensionBuilder<
 		flag: keyof ScopedFlags<OF, "root"> & string,
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.renderer}. */
 	renderer(
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, "root">;
 	/** See {@link ExtensionHooks.defaults}. */
 	defaults(
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.preRun}. */
 	preRun(
 		hook: ExtensionHook<"preRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.noAction}. */
 	noAction(
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.onResult}. */
 	onResult<H extends ExtensionHook<"onResult", Use, OF, MetaKeys>>(
 		hook: H & UnknownKeysBrand<Awaited<ReturnType<H>>, ResultDecision>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(
 		hook: ExtensionHook<"postRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.onError}. */
 	onError(
 		hook: ExtensionHook<"onError", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 
 	/**
 	 * Contribute documentation sections relative to the prepared attachment command. The callback
@@ -1011,18 +1034,18 @@ export interface ExtensionBuilder<
 		contribute: (
 			snapshot: RootCommandSnapshot<MetaKeys>,
 		) => ReadonlyArray<ExtensionSectionContribution>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** Generate build artifacts; build tooling writes the returned files. */
 	build(
 		generate: (ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Make a configurable Extension: each call passes this handle and the call
 	 * arguments to `define`, which must return an Extension with this handle's id.
 	 */
 	factory<Args extends ReadonlyArray<unknown>, E extends AnyExtension>(
 		define: (
-			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>,
+			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>,
 			...args: Args
 		) => E,
 	): ExtensionFactoryOf<Args, ExtensionHandle<E>, Id>;
@@ -1242,10 +1265,21 @@ export function defineExtension<
 	const Id extends string = string,
 >(
 	id: Id,
+	options: { readonly scope: "root" },
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "root">;
+export function defineExtension<
+	MetaKeys extends RootMetaKey = never,
+	const Id extends string = string,
+>(
+	id: Id,
 	...config: [MetaKeys] extends [never]
-		? [options?: { readonly scope?: "subtree" | "root" }]
+		? [options?: { readonly scope?: AttachmentScope }]
 		: [options: { readonly scope: "root" }]
-): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id> {
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
+export function defineExtension(
+	id: string,
+	...config: [options?: { readonly scope?: AttachmentScope }]
+): object {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
 	if (typeof __CRUST_BUILT__ === "undefined" && (!id || id !== id.trim())) {
@@ -1254,7 +1288,6 @@ export function defineExtension<
 			reason: "empty-id",
 		});
 	}
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `createExtension` seals the record with the supplied `id` and empty initial contributions; its erased return type loses the literal id, metadata requirement and staged hook signatures.
 	return createExtension({
 		id,
 		rootOnly: config[0]?.scope === "root",
@@ -1266,5 +1299,5 @@ export function defineExtension<
 		commands: [],
 		hooks: {},
 		handlers: {},
-	}) as ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
+	});
 }
