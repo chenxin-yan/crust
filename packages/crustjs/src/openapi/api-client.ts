@@ -50,10 +50,10 @@ export type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number
 
 // The host must provide every possible factory, but `auth` sees only the selected tuple.
 // Keep fixed entries on either side of a spread; the spread itself may be empty.
-type AuthDeps<Fs extends ReadonlyArray<AnyContextFactory>, Acc = NoKeys> = Fs extends readonly [
-	infer Head,
-	...infer Rest extends ReadonlyArray<AnyContextFactory>,
-]
+export type AuthDeps<
+	Fs extends ReadonlyArray<AnyContextFactory>,
+	Acc = NoKeys,
+> = Fs extends readonly [infer Head, ...infer Rest extends ReadonlyArray<AnyContextFactory>]
 	? AuthDeps<Rest, Acc & FactoryContexts<Head>>
 	: Fs extends readonly [...infer Rest extends ReadonlyArray<AnyContextFactory>, infer Last]
 		? AuthDeps<Rest, Acc & FactoryContexts<Last>>

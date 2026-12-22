@@ -401,6 +401,8 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
 
 `input` is the [Context setup input](/docs/api/types#contextsetup-and-contextbag); `input.ctx` exposes only Context factories `.use()`d before `.auth()` (Extension Contexts such as `confirm` are not available in `fn`).
 
+If you pass a conditional array to `.use()`, supply every possible Context on the host. The callback sees only the selected Contexts. For example, if `profiles` can be empty in `.use(config, ...profiles)`, check the value of `await input.ctx.profile` for `undefined`. With `.use(config, ...profiles).use(region, ...accounts)`, the command always parses the flags declared by `region`, even if both arrays are empty.
+
 #### Auth that reads a flag
 
 <include lang="ts">../../../examples/modules/openapi.ts#profile</include>

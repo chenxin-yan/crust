@@ -10,6 +10,7 @@ import type { CommandShape } from "../command/typed-run.ts";
 import { CrustError } from "../errors.ts";
 import type { MergeContext, NoKeys } from "../types.ts";
 import type {
+	AuthDeps,
 	ClientDeps,
 	ClientFlags,
 	ClientOptions,
@@ -68,7 +69,8 @@ type Overrides<Operations, Deps extends ContextMap> = unknown extends Operations
 	? { readonly [operationId: string]: OverrideEntry<Deps> }
 	: { readonly [Id in keyof Operations & string]?: OverrideEntry<Deps, Operations[Id]> };
 
-// The Context factories among `.use()` sources, a spread array's too: a Context's own `.use()` takes only those, so they are all `.auth()` can read.
+// Only Context factories feed `.auth()`. Collect spreads at the front: TypeScript
+// folds fixed entries between two spreads into the array when combining `.use()` calls.
 type ContextFactoriesOf<
 	Us extends ReadonlyArray<unknown>,
 	Acc extends ReadonlyArray<AnyContextFactory> = [],
@@ -79,7 +81,7 @@ type ContextFactoriesOf<
 		? ContextFactoriesOf<Init, Acc, Last extends AnyContextFactory ? [Last, ...Tail] : Tail>
 		: Us extends readonly []
 			? Acc
-			: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>, ...Tail];
+			: [...Array<Extract<Us[number], AnyContextFactory>>, ...Acc, ...Tail];
 
 type DefinitionDeps<D> =
 	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>
@@ -160,7 +162,7 @@ export interface Api<
 	 * `client`; without `.auth()`, requests carry no credentials.
 	 */
 	auth(
-		auth: ApiAuth<ClientDeps<AuthUse>>,
+		auth: ApiAuth<AuthDeps<AuthUse>>,
 	): Api<
 		Operations,
 		Omit<Deps, "api"> & { api: ApiClient<Operations, ClientDeps<AuthUse>> },
