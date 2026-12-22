@@ -27,7 +27,6 @@ import type {
 	InferArgs,
 	InferFlags,
 	InvocationIO,
-	MergeProviders,
 	NoKeys,
 } from "../types.ts";
 import type { AppendArgsErrors } from "../validation/args.brands.ts";
@@ -43,8 +42,8 @@ import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/f
 import type {
 	AnyBuilder,
 	Outstanding,
-	DefaultDemands,
-	DescendantValuesBrand,
+	CommandScope,
+	ProvidedDescendantValuesBrand,
 	TreeWithRecursiveFlags,
 	ActionEvents,
 	EntryReadiness,
@@ -90,7 +89,7 @@ import {
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
-import type { CommandShape, CommandTree, commandDefaults, commandProviders } from "./typed-run.ts";
+import type { CommandShape, CommandTree, commandProviders, commandScope } from "./typed-run.ts";
 
 /**
  * The runtime context object passed to the Command Action defined with
@@ -145,7 +144,7 @@ type CommandInputShape<S extends CommandShape> = {
 	readonly args: S["args"];
 	readonly flags: S["flags"];
 	readonly providers: S[typeof commandProviders];
-	readonly defaults: S[typeof commandDefaults];
+	readonly scope: S[typeof commandScope];
 	readonly children: {
 		[K in keyof S["children"]]: S["children"][K] extends CommandShape
 			? CommandInputShape<S["children"][K]>
@@ -157,9 +156,7 @@ type DefinitionEvidence<Aliases, Shape extends CommandShape, Deps> = CommandDefi
 	readonly _aliases?: Aliases;
 	readonly _shape?: Shape;
 	readonly _deps?: Deps;
-	readonly providerProof?: StateSink<
-		[Shape[typeof commandProviders], Shape[typeof commandDefaults]]
-	>;
+	readonly providerProof?: StateSink<[Shape[typeof commandProviders], Shape[typeof commandScope]]>;
 	readonly proof?: [Shape] extends [never]
 		? unknown
 		: string extends keyof Shape["flags"] | keyof Deps
@@ -425,7 +422,7 @@ export class CommandBuilder<
 			ProvidersOf<Facts>,
 			ActionEvents<Facts>,
 			Outstanding<Facts>,
-			DefaultDemands<Facts>
+			CommandScope<Facts, Ctx>
 		>,
 		Outstanding<Facts>
 	>
@@ -465,8 +462,8 @@ export class CommandBuilder<
 		flags: Flags;
 		args: A;
 		ctx: Ctx;
-		tree: AppShape<A, Flags, Tree, Result, Facts>["children"];
-		shape: AppShape<A, Flags, Tree, Result, Facts>;
+		tree: AppShape<A, Flags, Tree, Result, Facts, Ctx>["children"];
+		shape: AppShape<A, Flags, Tree, Result, Facts, Ctx>;
 		readonly rootMeta: Meta;
 	};
 
@@ -639,7 +636,7 @@ export class CommandBuilder<
 	 * the flags they own, including transitive setup dependencies.
 	 */
 	use<const Us extends readonly [UseSource, ...Array<UseSource>] = never>(
-		...sources: Us & DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>>
+		...sources: Us & DeclaredDependencyValuesBrand<UsedContexts<Us>, Facts["providers"]>
 	): AfterUse<Name, Flags, A, Ctx, Tree, Facts, Result, Us, Meta>;
 
 	use(...sources: ReadonlyArray<UseSource>): AnyBuilder {
@@ -674,14 +671,9 @@ export class CommandBuilder<
 		...instances: Cs &
 			KnownContextInstances<Cs> &
 			ValidateContextNames<Facts["providers"], Cs> &
-			ValidateContextDeps<
-				Facts["providers"],
-				Cs,
-				string,
-				MergeProviders<Facts["defaults"], Facts["providers"] & ContextsOutput<Cs>>
-			> &
+			ValidateContextDeps<Facts["providers"], Cs, string> &
 			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>> &
-			DescendantValuesBrand<Tree, NoKeys, ContextsOutput<NoInfer<Cs>>>
+			ProvidedDescendantValuesBrand<Tree, Facts, NoInfer<Cs>>
 	): AfterProvide<Name, Flags, A, Ctx, Tree, Facts, Result, Cs, Meta>;
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {

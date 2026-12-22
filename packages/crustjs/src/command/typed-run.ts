@@ -15,7 +15,7 @@ import type { IsStaticTuple, KeysOfAnyBranch } from "../validation/shared.ts";
 export declare const commandProviders: unique symbol;
 declare const commandEvents: unique symbol;
 export declare const commandNeeds: unique symbol;
-export declare const commandDefaults: unique symbol;
+export declare const commandScope: unique symbol;
 
 /** Compile-time description of one command's programmatic input and action result. */
 export interface CommandShape<
@@ -26,7 +26,7 @@ export interface CommandShape<
 	Providers extends Record<string, ContextValue> = Record<string, ContextValue>,
 	Events extends ReadonlyArray<unknown> | undefined = ReadonlyArray<unknown> | undefined,
 	Needs extends object = NoKeys,
-	Defaults extends object = NoKeys,
+	Scope extends object = NoKeys,
 > {
 	readonly [commandProviders]?: Providers;
 	// Optional so hand-written shapes stay valid. A method parameter is compared bivariantly, so
@@ -34,8 +34,8 @@ export interface CommandShape<
 	[commandEvents]?(events: Events): void;
 	/** Unsatisfied Contexts carried up to the nearest provider, for entry diagnostics. */
 	readonly [commandNeeds]?: Needs;
-	/** Defaulted Contexts and the types their consumers require from an explicit override. */
-	readonly [commandDefaults]?: Defaults;
+	/** Context reads and setup dependencies that depend on the command's placement. */
+	readonly [commandScope]?: Scope;
 	readonly args: A;
 	readonly flags: F;
 	readonly children: Children;

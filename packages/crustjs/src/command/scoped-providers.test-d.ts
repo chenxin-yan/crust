@@ -32,6 +32,105 @@ function _defaultBackedReads() {
 	defineCommand("root").extend(contributed).provide(incompatible());
 }
 
+function _replaceableDefaults() {
+	const app = defineCommand("app");
+	const read = defineCommand("read").use(incompatible);
+	const pending = app.extend(service).use(incompatible);
+	// @ts-expect-error -- without a replacement, the default has the wrong value type
+	void run(pending, []);
+	void run(pending.provide(incompatible()), []);
+	void run(app.provide(incompatible()).extend(service).use(incompatible), []);
+	void run(app.extend(service).add(read).provide(incompatible()), []);
+	void run(app.add(read).extend(service).provide(incompatible()), []);
+	void run(app.add(pending.as("child")).provide(incompatible()), []);
+	// @ts-expect-error -- an ancestor default cannot replace a nearer default
+	void run(app.extend(defineExtension("other").provide(incompatible())).add(pending), []);
+	const hook = defineExtension("hook").use(incompatible);
+	const hooked = app.extend(service, hook);
+	// @ts-expect-error -- a default must satisfy the hook if not replaced
+	void run(hooked, []);
+	void run(hooked.provide(incompatible()), []);
+	const parentHook = app.extend(hook).add(defineCommand("leaf").extend(service));
+	// @ts-expect-error -- a child default cannot break an inherited hook
+	void run(parentHook.extend(defineExtension("outer").provide(incompatible())), []);
+	void run(parentHook.provide(incompatible()), []);
+}
+
+const url = defineContext("url")
+	.use(client)
+	.setup(async ({ ctx }) => (await ctx.client).url);
+
+function _defaultSetupDependencies(condition: boolean) {
+	const urls = defineExtension("urls").provide(url());
+	const app = defineCommand("app").use(url);
+	const local = url.of("local");
+	const optional = defineCommand("app").extend(condition ? urls : defineExtension("empty"));
+	// @ts-expect-error -- the selected Extension may still need a client
+	void run(optional, []);
+	void run(optional.provide(local), []);
+	void run(app.provide(local).extend(urls), []);
+	void run(app.extend(urls).provide(local), []);
+	void run(app.extend(urls).provide(incompatible(), local), []);
+	const mixed = app.extend(urls, defineExtension("other").provide(incompatible()));
+	// @ts-expect-error -- active defaults must satisfy each other's dependencies
+	void run(mixed, []);
+	void run(mixed.provide(client()), []);
+	void run(mixed.provide(local), []);
+	const two = defineExtension("two").provide(url(), incompatible());
+	// @ts-expect-error -- the sibling default is also checked when contributed by the same Extension
+	void run(app.extend(two), []);
+	void run(app.extend(two).provide(client()), []);
+	const child = app.extend(urls).as("child");
+	// @ts-expect-error -- the active default needs a client
+	void run(defineCommand("root").add(child), []);
+	void run(defineCommand("root").add(child).provide(local), []);
+	void run(defineCommand("root").extend(service).add(child), []);
+	// @ts-expect-error -- an ancestor default cannot hide the child's setup
+	void run(defineCommand("root").extend(defineExtension("outer").provide(local)).add(child), []);
+	// @ts-expect-error -- replacing a default never erases a hook's independent demand
+	void run(app.extend(urls.use(client)).provide(local), []);
+	// @ts-expect-error -- replacing a default never erases a contributed command's demand
+	void run(app.extend(urls.add(defineCommand("read").use(client))).provide(local), []);
+}
+
+function _inheritedSetupDependencies() {
+	const root = defineCommand("root").provide(client(), url());
+	const local = defineCommand("child").provide(incompatible());
+	void run(root.add(local.use(incompatible)), []);
+	const read = local.use(url);
+	// @ts-expect-error -- the inherited url setup reads the child's incompatible client
+	root.add(read);
+	// @ts-expect-error -- later providers must check existing descendants too
+	defineCommand("root").add(read).provide(client(), url());
+	// @ts-expect-error -- a hook also runs the inherited setup under the child
+	root.extend(defineExtension("hook").use(url)).add(local);
+	const nested = local.add(defineCommand("leaf").use(url));
+	// @ts-expect-error -- a descendant can still read url through an intervening shadow
+	root.add(nested);
+	const repaired = defineCommand("leaf").provide(client()).use(url);
+	void run(root.add(local.add(defineCommand("middle").add(repaired))), []);
+	// @ts-expect-error -- fixing the leaf cannot fix a read on the intervening command
+	root.add(local.add(defineCommand("middle").use(url).add(repaired)));
+	const childDefault = defineCommand("other").extend(defineExtension("urls").provide(url()));
+	// @ts-expect-error -- a bad client is not valid for this active default
+	void run(defineCommand("app").provide(incompatible()).add(childDefault), []);
+	void run(
+		defineCommand("app").provide(incompatible()).add(childDefault).provide(url.of("local")),
+		[],
+	);
+	void run(root.add(read.provide(url.of("local"))), []);
+	void run(defineCommand("root").provide(url.of("local")).add(read), []);
+
+	// A same-value replacement can introduce dependencies the original factory did not have.
+	const fixed = defineContext("url").setup(() => "fixed");
+	const link = defineContext("link")
+		.use(fixed)
+		.setup(async ({ ctx }) => await ctx.url);
+	// @ts-expect-error -- link runs the effective url setup, which needs a compatible client
+	root.provide(link()).add(local.use(link));
+	void run(root.provide(link()).add(local.provide(fixed()).use(link)), []);
+}
+
 function _nestedScopes(condition: boolean) {
 	const fetch = defineCommand("fetch", { aliases: ["get"] }).defer((c) =>
 		c.use(service).action(async ({ ctx }) => (await ctx.client).url),
@@ -86,9 +185,6 @@ function _setupAndHookReads() {
 	const root = defineCommand("root").provide(incompatible());
 	// @ts-expect-error -- even without an action, a hook reads the replaced client
 	root.add(feature);
-	const url = defineContext("url")
-		.use(client)
-		.setup(async ({ ctx }) => (await ctx.client).url);
 	const setup = defineCommand("setup").extend(service).provide(url()).use(url);
 	// @ts-expect-error -- the replaced client is read during Context setup
 	defineCommand("root").add(setup).provide(incompatible());

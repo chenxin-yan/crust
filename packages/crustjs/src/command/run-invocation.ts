@@ -37,7 +37,8 @@ type StateAppShape<State extends BuilderState> = AppShape<
 	State["flags"],
 	State["tree"],
 	State["result"],
-	State["facts"]
+	State["facts"],
+	State["ctx"]
 >;
 
 type Runnable<State> = RootBuilder & {
