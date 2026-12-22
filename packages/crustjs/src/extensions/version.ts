@@ -49,7 +49,7 @@ export interface VersionExtension {
 // The builder requires no metadata so one factory serves both overloads; the
 // `VersionExtension` annotation narrows omitted values to require root `version`.
 export const version: VersionExtension = /* @__PURE__ */ (() =>
-	defineExtension("crust:version").factory(
+	defineExtension("crust:version", { scope: "root" }).factory(
 		(extension, value?: VersionValue, options: VersionOptions = {}) => {
 			const { format, short = "v" } = options;
 			const flags: VersionFlags = { version: short ? { ...versionFlag, short } : versionFlag };

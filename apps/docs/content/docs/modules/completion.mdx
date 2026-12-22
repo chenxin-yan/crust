@@ -18,7 +18,7 @@ npm install crustjs
 
 ### Usage
 
-`completion()` adds a `completion <shell>` root command and a build hook. The generated scripts contain commands, flags, and static choices, so the shell completes them without running the CLI. Only an argument or flag with a [`complete` function](#live-values), or with [choices the scripts cannot hold](#value-candidates), runs the CLI on Tab.
+`completion()` is root-only (`{ scope: "root" }`): register it on the application root. It adds a `completion <shell>` root command and a build hook. The generated scripts contain commands, flags, and static choices, so the shell completes them without running the CLI. Only an argument or flag with a [`complete` function](#live-values), or with [choices the scripts cannot hold](#value-candidates), runs the CLI on Tab.
 
 ## Quick shell setup
 

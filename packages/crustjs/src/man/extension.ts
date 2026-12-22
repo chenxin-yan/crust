@@ -16,7 +16,7 @@ export interface ManOptions {
 
 /** Adds build-time mdoc generation: one page per visible command, as `git-commit(1)`. */
 export const man: ExtensionFactory<[options?: ManOptions]> = /* @__PURE__ */ (() =>
-	defineExtension(MAN).factory((extension, options = {}) => {
+	defineExtension(MAN, { scope: "root" }).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the page renderer. A conditional, not an early return, which a
 		// bundler does not follow.

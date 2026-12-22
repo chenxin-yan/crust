@@ -93,7 +93,7 @@ const schemaFactory: ExtensionFactory<
 	{ local: typeof llmsFlags },
 	readonly [SchemaCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
-	defineExtension(SCHEMA).factory((extension, options = {}) =>
+	defineExtension(SCHEMA, { scope: "root" }).factory((extension, options = {}) =>
 		extension
 			.flags(llmsFlags)
 			.add(

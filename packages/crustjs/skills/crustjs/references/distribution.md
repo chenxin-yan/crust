@@ -12,9 +12,10 @@ Keep `crustjs` as the framework and `@crustjs/cli` as the local build tool. The 
 
 Put descriptions, choices and sections on commands where every consumer can see them. Use a section's `literal` flag for text that must keep line breaks and `only` or `except` for audience-specific instructions.
 
-- Extend with `completion()` from `crustjs/completion` for shell scripts. Prefer static choices. A live `complete` callback replaces normal candidates and can run on every Tab; keep it cheap and free of side effects.
-- Use `man()` from `crustjs/man` for build-time manual pages. It doesn't add a runtime command.
-- For an agent to **operate this application**, use `skills()` from `crustjs/skills` for generated files and link management, or `skillFiles()` when another installer owns links. Keep library authoring instructions separate from these operating skills.
+- Extend the root with `completion()` from `crustjs/completion` (root-only) for shell scripts. Prefer static choices. A live `complete` callback replaces normal candidates and can run on every Tab; keep it cheap and free of side effects.
+- Use `man()` from `crustjs/man` (root-only) for build-time manual pages. It doesn't add a runtime command.
+- For an agent to **operate this application**, use `skills()` from `crustjs/skills` (root-only) for generated files and link management, or `skillFiles()` (root-only) when another installer owns links. Keep library authoring instructions separate from these operating skills.
+- Custom `.build(({ snapshot, scope }) => …)` hooks run once per placement across the command tree against one frozen root `snapshot` and each placement's `scope` (`{ path, command }`), deduplicating identical path and bytes from the same Extension across placements.
 - Interactive `skills install` asks all overwrite questions before writing. With `--all` or `--agent`, conflicts are skipped with a warning, not overwritten.
 - Run `skills repair --scope project` with the project's installed CLI to migrate working links out of a versioned store. Crust uses the stable `node_modules` path only for the same package and skills directory. Don't redirect a global CLI to a different project copy.
 - For a custom consumer import `snapshot` from `crustjs`, inspect `await snapshot(app)`, and use `buildCommandDocumentation` or `visibleSectionsFor` from `crustjs/tooling`. Don't scrape terminal help.

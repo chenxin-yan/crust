@@ -210,7 +210,7 @@ const skillFactory: ExtensionFactory<
 	NoKeys,
 	readonly [SkillCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
-	defineExtension(SKILLS).factory((extension, options = {}) => {
+	defineExtension(SKILLS, { scope: "root" }).factory((extension, options = {}) => {
 		const commandName = options.commandName ?? DEFAULT_SKILL_COMMAND_NAME;
 		const authored = typeof __CRUST_BUILT__ !== "undefined" ? options : withResolvedExtras(options);
 		const runtime = extension.add(buildSkillCommand(commandName, options)).preRun((context) => {

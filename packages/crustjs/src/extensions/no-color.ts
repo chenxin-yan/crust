@@ -78,7 +78,7 @@ const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
  */
 export const noColor: ExtensionFactory<[], NoKeys, [], { global: typeof colorFlags }> =
 	/* @__PURE__ */ (() =>
-		defineExtension(NO_COLOR).factory((extension) =>
+		defineExtension(NO_COLOR, { scope: "root" }).factory((extension) =>
 			extension
 				.globalFlags(colorFlags)
 				// A setup, so the variables apply before any flag handler renders.

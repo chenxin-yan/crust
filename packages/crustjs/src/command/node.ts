@@ -11,6 +11,7 @@ import {
 import type { FlagSpelling } from "../parsing/spellings.ts";
 import type { ArgsDef, Awaitable, CommandMeta, FlagDef, FlagsDef } from "../types.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
+import type { ExtensionPlan } from "./extension-runtime.ts";
 import type { CommandGroup } from "./snapshot.ts";
 
 export const commandDefinitionInternal: unique symbol = Symbol.for("crust.commandDefinition");
@@ -38,6 +39,8 @@ export type CommandPrinter<
  */
 export interface CommandNode {
 	meta: CommandMeta;
+	/** Hook plan shared by all descendants until the next Extension boundary. */
+	plan?: ExtensionPlan;
 	/** Flags defined directly on this command via `.flags()` */
 	localFlags: FlagsDef;
 	/** Flags owned by the Contexts in {@link flagContexts}, plus Extension flags once prepared */

@@ -25,6 +25,7 @@ export type {
 	ExtensionDefaults,
 	ExtensionFlagsDef,
 	ExtensionHandleOptions,
+	ExtensionScope,
 	ExtensionSectionContribution,
 	ExtensionSetupContext,
 	ExtensionHooks,

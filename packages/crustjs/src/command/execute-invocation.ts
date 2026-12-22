@@ -9,6 +9,7 @@ import type { ExecuteOptions } from "../types.ts";
 import type { CrustCommandContext } from "./crust.ts";
 import { dispatch } from "./dispatch.ts";
 import type { HookContexts } from "./dispatch.ts";
+import type { ArgvInput } from "./dispatch.ts";
 import {
 	EXIT_CODE_CANCELLED,
 	cancellationOf,
@@ -210,21 +211,25 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 			stderr,
 		});
 		activeOutput = output;
-		const { plan, rootNode } = prepared;
+		const { rootNode } = prepared;
+		const invocation: ArgvInput = { argv };
 		const renderFailure = (
 			failure: FailureStatus,
 			context: HookContexts | undefined,
 			label: string,
-		) =>
-			plan && !failure.cancellation
-				? plan.renderFailure(plan, failure.error, argv, rootNode, output, signal, context)
+		) => {
+			const route = invocation.failedRoute;
+			const plan = context?.plan ?? route?.command.plan ?? prepared.plan;
+			return plan && !failure.cancellation
+				? plan.renderFailure(plan, failure.error, argv, rootNode, output, signal, context, route)
 				: renderCoreFailure(failure, output, label);
+		};
 		let extensionContext: HookContexts | undefined;
 		let rendered: FailureStatus | undefined;
 		let exitCode = 0;
 		try {
 			({ exitCode } = await dispatch(
-				{ argv },
+				invocation,
 				prepared,
 				output,
 				signal,

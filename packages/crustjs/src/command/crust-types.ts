@@ -57,7 +57,7 @@ import type {
 	CommandBuilder,
 } from "./crust.ts";
 import type { commandDefinitionInternal } from "./node.ts";
-import type { CommandShape, commandNeeds, commandProviders } from "./typed-run.ts";
+import type { CommandShape, commandDefaults, commandNeeds, commandProviders } from "./typed-run.ts";
 
 /** Erased implementation return type. Each public overload states the actual result. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- BuilderState intentionally erases every field to avoid comparing an inferred receiver's tree with a typed constraint.
@@ -72,7 +72,16 @@ export type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = [A] extends 
 // descendant. Local parent flags never inherit and stay out.
 type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 	? S
-	: S extends CommandShape<infer SA, infer SF, infer SC, infer SR, infer P, infer SE, infer Needs>
+	: S extends CommandShape<
+				infer SA,
+				infer SF,
+				infer SC,
+				infer SR,
+				infer P,
+				infer SE,
+				infer Needs,
+				infer Defaults
+		  >
 		? CommandShape<
 				SA,
 				MergeFlags<CF, SF>,
@@ -80,7 +89,8 @@ type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 				SR,
 				P,
 				SE,
-				Needs
+				Needs,
+				Defaults
 			>
 		: never;
 
@@ -106,8 +116,36 @@ export type DefinitionsTree<Ds extends ReadonlyArray<AnyCommandDefinition>> = [D
 
 type DefinitionsTreeSlow<Ds extends ReadonlyArray<AnyCommandDefinition>> =
 	string extends AttachedCommandSpellings<Ds>
-		? Record<string, CommandShape> & KnownDefinitionTree<Ds>
+		? Record<string, CommandShape | PossibleShape<Ds[number]>> & KnownDefinitionTree<Ds>
 		: DefinitionEntries<Ds[number]>;
+
+// Runtime-only paths stay open for run/at. Preserve only the placement evidence
+// so a conditional definition or dynamic name cannot hide an invalid override.
+type PossibleShape<D> = D extends {
+	readonly [commandDefinitionInternal]: { readonly _shape?: infer S extends CommandShape };
+}
+	? S extends CommandShape<
+			ArgsDef,
+			FlagsDef,
+			infer C,
+			unknown,
+			infer P,
+			ReadonlyArray<unknown> | undefined,
+			infer Needs,
+			infer Defaults
+		>
+		? CommandShape<
+				ArgsDef,
+				FlagsDef,
+				C,
+				unknown,
+				P,
+				ReadonlyArray<unknown> | undefined,
+				Needs,
+				Defaults
+			>
+		: never
+	: never;
 
 // Map each definition to its own name and aliases instead of searching every sibling per spelling.
 type DefinitionEntries<Defs> = {
@@ -229,7 +267,8 @@ export type AppShape<
 	Result,
 	ProvidersOf<S>,
 	ActionEvents<S>,
-	Outstanding<S>
+	Outstanding<S>,
+	DefaultDemands<S>
 >;
 
 // A union or open id might name another Extension at runtime.
@@ -292,9 +331,8 @@ type UniqueIds<Duplicates extends string> =
 		: unknown;
 
 /**
- * `required` covers this command and unresolved demands from its children. Only hook
- * `demands` must also hold under every descendant shadow. Keep explicit providers and
- * Extension defaults separate: duplicates are illegal within a tier, not across tiers.
+ * `required` covers this command and unresolved demands from its children. Descendants
+ * inherit hook reads and explicit overrides. Only explicit providers outrank nearer defaults.
  */
 export type BuilderFacts<
 	Demands extends ContextMap = NoKeys,
@@ -308,7 +346,7 @@ export type BuilderFacts<
 	readonly extensionIds: Ids;
 	readonly output: Output;
 	readonly recursiveFlags: RecursiveFlags;
-	readonly demands: Demands;
+	readonly demands: { readonly hooks: Demands; readonly explicit: Providers };
 	readonly required: RequiredDeps;
 	readonly providers: Providers;
 	readonly defaults: Defaults;
@@ -334,6 +372,16 @@ type Uncovered<Needs, Supply> = keyof Needs extends keyof Supply
 
 /** Only the demands unsatisfied here travel up the tree. Never forward supplies to siblings. */
 export type Outstanding<S extends AnyBuilderFacts> = Uncovered<S["required"], ProvidersOf<S>>;
+
+// Defaults make a command runnable but an ancestor's explicit supply can still replace them.
+// Keep unused names too: a shadowed default cannot invalidate an ancestor hook.
+export type DefaultDemands<S extends AnyBuilderFacts> = keyof S["defaults"] extends never
+	? NoKeys
+	: {
+			[K in Exclude<keyof S["defaults"], keyof S["providers"]>]: K extends keyof S["required"]
+				? S["required"][K]
+				: unknown;
+		};
 
 // Walk only failed trees, and only branches that forwarded the missing key.
 type MissingPath<Name extends string, Tree, K extends string> = {
@@ -567,7 +615,7 @@ export type AfterProvide<
 	Ctx,
 	Tree,
 	BuilderFacts<
-		Facts["demands"],
+		Facts["demands"]["hooks"],
 		Facts["required"] & ContextsDependencies<Cs>,
 		MergeProviders<Facts["providers"], ContextsOutput<Cs>>,
 		Facts["defaults"],
@@ -595,7 +643,7 @@ export type AfterAction<
 	Ctx,
 	Tree,
 	BuilderFacts<
-		Facts["demands"],
+		Facts["demands"]["hooks"],
 		Facts["required"],
 		Facts["providers"],
 		Facts["defaults"],
@@ -627,7 +675,7 @@ export type AfterOutput<
 	Ctx,
 	Tree,
 	BuilderFacts<
-		Facts["demands"],
+		Facts["demands"]["hooks"],
 		Facts["required"],
 		Facts["providers"],
 		Facts["defaults"],
@@ -698,10 +746,15 @@ export type ExtendValidation<
 		: {
 				[I in keyof Es]: ValidateDeclaredDeps<ExtendedProviders<Facts, Es>, Es, string>[I] &
 					DeclaredDependencyValuesBrand<Facts["required"], ExtendedProviders<Facts, Es>> &
-					DescendantValuesBrand<Tree, ExtensionDemandValues<Es>> &
+					(keyof ExtensionDemandValues<Es> extends never
+						? unknown
+						: DescendantValuesBrand<Tree, ExtensionDemandValues<Es>, Facts["providers"]>) &
 					DefinitionDescendantValuesBrand<
 						ExtensionCommands<Es>,
-						Facts["demands"] & ExtensionDemandValues<Es>
+						{
+							hooks: Facts["demands"]["hooks"] & ExtensionDemandValues<Es>;
+							explicit: Facts["providers"];
+						}
 					> &
 					ExtensionCheckAt<ValidateExtensionProvides<Es, Facts["defaults"]>, I> &
 					// Checked here, not in the constraint, so a missing key gets a readable brand.
@@ -746,7 +799,7 @@ export type AfterExtend<
 				Ctx,
 				Tree,
 				BuilderFacts<
-					Facts["demands"],
+					Facts["demands"]["hooks"],
 					Facts["required"],
 					Facts["providers"],
 					Facts["defaults"],
@@ -764,7 +817,7 @@ export type AfterExtend<
 				Ctx,
 				Tree & DefinitionsTree<ExtensionCommands<Es>>,
 				BuilderFacts<
-					Facts["demands"] & ExtensionDemandValues<Es>,
+					Facts["demands"]["hooks"] & ExtensionDemandValues<Es>,
 					Facts["required"] & DeclaredDepsOf<Es[number]>,
 					Facts["providers"],
 					ExtendedDefaults<Facts, Es>,
@@ -826,30 +879,60 @@ type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 
 // Conditional commands retain every provider and child branch, including beside an empty branch.
 // A passing branch is `never`, not `unknown`, so it cannot absorb a failing sibling in the union.
-type DescendantShapeValuesBrand<S, Deps> = S extends CommandShape
-	? FailingBrand<
-			DeclaredDependencyValuesBrand<Deps, NonNullable<S[typeof commandProviders]>> &
-				DescendantValuesBrand<S["children"], Deps>
-		>
+type DescendantShapeValuesBrand<S, Hooks, Explicit> = S extends {
+	readonly children: infer Children;
+	readonly [commandProviders]?: infer Local;
+	readonly [commandDefaults]?: infer Defaults;
+}
+	? // The common case on a long .add() chain: no hook, default or nested command.
+		keyof Hooks | keyof Defaults | KeysOfAnyBranch<Children> extends never
+		? never
+		: FailingBrand<
+				// Explicit supplies outrank only the defaults, not local explicit providers.
+				DeclaredDependencyValuesBrand<Defaults, Explicit> &
+					DeclaredDependencyValuesBrand<
+						Uncovered<Hooks, Pick<Defaults, keyof Defaults & keyof Explicit>>,
+						Local
+					> &
+					DescendantValuesBrand<
+						Children,
+						Hooks,
+						MergeProviders<Explicit, Uncovered<Local, Defaults>>
+					>
+			>
 	: never;
 
 type FailingBrand<B> = unknown extends B ? never : B;
 
-type DescendantValuesBrand<Tree, Deps> = keyof Deps extends never
+// A string index represents runtime-only paths; indexing by `keyof Tree` alone would
+// drop the known children beside it.
+type KnownChildren<Tree> = { [K in keyof Tree as string extends K ? never : K]: Tree[K] };
+type ChildChecks<Tree, Hooks, Explicit> = {
+	[K in keyof Tree]: DescendantShapeValuesBrand<Tree[K], Hooks, Explicit>;
+}[keyof Tree];
+
+export type DescendantValuesBrand<Tree, Hooks, Explicit> = [keyof Hooks | keyof Explicit] extends [
+	never,
+]
 	? unknown
 	: UnionToIntersection<
 			Tree extends unknown
 				? keyof Tree extends never
 					? never
-					: { [K in keyof Tree]: DescendantShapeValuesBrand<Tree[K], Deps> }[keyof Tree]
+					: string extends keyof Tree
+						? | ChildChecks<KnownChildren<Tree>, Hooks, Explicit>
+							| DescendantShapeValuesBrand<Tree[string], Hooks, Explicit>
+						: ChildChecks<Tree, Hooks, Explicit>
 				: never
 		>;
 
 export type DefinitionDescendantValuesBrand<
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
-	Deps,
+	Demands extends { hooks: ContextMap; explicit: ContextMap },
 	// Guard first: alias arguments are instantiated eagerly, even on the `unknown` branch.
-> = keyof Deps extends never ? unknown : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
+> = keyof Demands["hooks"] | keyof Demands["explicit"] extends never
+	? unknown
+	: DescendantValuesBrand<DefinitionsTree<Ds>, Demands["hooks"], Demands["explicit"]>;
 
 export type ValidateAddedDeps<
 	State extends BuilderState,

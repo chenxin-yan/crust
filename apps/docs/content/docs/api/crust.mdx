@@ -61,14 +61,14 @@ The last two columns are the `DEFINITION` reason.
 TypeScript checks what it can infer. Core checks the assembled definitions:
 
 - **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
-- **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
+- **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), root-only Extensions attached below the root (`root-only-extension`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
 - Definition checks run from source and during [`crust build`](/docs/modules/crust) validation. `--no-validate` skips them. Built artifacts omit these checks, so keep definitions static and validate any names or flags you derive at runtime.
 
-| Check                                                                                                                              | When                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Direct builder inputs, sibling names and aliases, duplicate Extension ids                                                          | At the builder call                                       |
-| Deferred declaration bodies, flag collisions, reused flag spellings, Context demands of deferred commands, unowned definition keys | When the deferred command is first used                   |
-| Extension flag and command collisions, missing Contexts for commands or an Extension's `.use()` or `.provide()`                    | When the app prepares: first run, `snapshot()`, or `at()` |
+| Check                                                                                                                                           | When                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Direct builder inputs, sibling names and aliases, duplicate Extension ids                                                                       | At the builder call                                       |
+| Deferred declaration bodies, flag collisions, reused flag spellings, Context demands of deferred commands, unowned definition keys              | When the deferred command is first used                   |
+| Extension flag and command collisions, root-only placement violations, missing Contexts for commands or an Extension's `.use()` or `.provide()` | When the app prepares: first run, `snapshot()`, or `at()` |
 
 Use `await snapshot(app)` to validate the full tree (including all [`.defer()`](#defercallback) branches) without running Command Actions.
 
@@ -139,7 +139,7 @@ const serve = defineCommand("serve").flags({
 - **Spelling rules:** Write names, aliases, and `short` without dashes. Each must be non-empty, contain no whitespace, and not start with `-`; names and aliases must also not contain `=`, which splits `--name=value`. Violations throw `DEFINITION` (`empty-spelling` or `invalid-spelling`).
 - **One-character spellings:** One-character names and aliases accept one or two dashes: `aliases: ["P"]` accepts `-P` and `--P`. Generated docs list both.
 - **Negation:** Names and aliases starting with `no-` are reserved. See [`FlagDef`](/docs/api/types#flagdef) for negation, schema inputs, and JSON values.
-- **Scope:** Local flags never carry over to subcommands. To share flags with commands that opt in, attach them to a [Context](/docs/guide/contexts) and declare `.use()`. To add a flag to every command in the CLI, use an Extension's [`.globalFlags()`](/docs/guide/extensions#owned-flags-and-commands).
+- **Scope:** Local flags never carry over to subcommands. To share flags with commands that opt in, attach them to a [Context](/docs/guide/contexts) and declare `.use()`. To add a flag to every command in a subtree (or the whole CLI when attached to the root), use an Extension's [`.globalFlags()`](/docs/guide/extensions#owned-flags-and-commands).
 
 ## `.use(...sources)`
 
@@ -160,7 +160,7 @@ const deploy = defineCommand("deploy")
 - **Same-name providers:** If a different same-name factory provides the Context, it must own the exact same flag names and equal definitions (with the same `parse` function or schema object). Any Contexts its setup uses may own only flags the command parses.
 - **Mismatched flags:** Preparation throws `DEFINITION` (`context-flags-not-parsed`) when a same-name provider does not match. Change the declared Context or provide the same factory.
 - **Doubles and local providers:** An `.of()` double parses the same flags as its factory. A command may both `.provide()` and `.use()` the same Context. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
-- **Extensions in `.use()`:** Passing an Extension or Extension factory (such as `.use(time)`) declares every Context it provides, with the same compile-time checks and flag parsing. The app must extend that Extension by id, or preparation throws `DEFINITION` (`missing-extension`).
+- **Extensions in `.use()`:** Passing an Extension or Extension factory (such as `.use(time)`) declares every Context it provides, with the same compile-time checks and flag parsing. The command or an ancestor must extend that Extension by id, or preparation throws `DEFINITION` (`missing-extension`).
 - **Extension value vs. factory:** When validating, an Extension value's provided Contexts are also checked as provided (`.of()` demands no dependencies); a factory's Contexts are known per call, so only its id is checked. See [Use an Extension's Contexts from a command](/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 
 ## `.provide(...instances)`
@@ -180,8 +180,8 @@ const app = defineCommand("my-cli")
 ```
 
 - **Supply only:** `.provide()` supplies Contexts without consuming them. It does not add them to this command's `ctx` and does not make this command or its children parse their flags. Call [`.use()`](#usesources) on each command whose action reads the Context.
-- **Declaration order:** Within one command scope, `.provide()` can appear before or after `.use()` or `.add()`. Dependency order within one `.provide()` call does not matter either. Keep the same value type and setup dependencies for same-name overrides. If you replace a differently typed Extension default, provide the replacement first so TypeScript sees the intended type.
-- **Precedence:** Invocation override (`options.provide`) > local `.provide()` > nearest ancestor `.provide()` > Extension `.provide()`.
+- **Declaration order:** Within one command scope, `.provide()` can appear before or after `.use()` or `.add()`. Dependency order within one `.provide()` call does not matter either.
+- **Precedence:** Invocation override (`options.provide`) > local `.provide()` > nearest ancestor `.provide()` > nearest Extension `.provide()` default.
 - **Duplicates:** Supply each name once per scope and tier. Repeating a name in `.provide()`, in Extension defaults on the same command, or in `options.provide` fails with `duplicate-owner`.
 - **Owned sections:** Context `.sections()` document only the providing command, after its own sections. Duplicate titles throw `DEFINITION` (`duplicate-section`) during preparation, not at `.provide()`. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - **Validation and failures:** TypeScript checks names, value compatibility, and unsatisfied demands at the execution boundary; [definition checks](#definition-checks) catch owned-flag collisions. Runtime composition rejects missing declared providers with `DEFINITION` without running setup; pulling a Context also checks missing providers, cycles, and lifecycle misuse.
@@ -200,7 +200,7 @@ See [Contexts](/docs/guide/contexts) for worked examples.
 
 ## `.extend(...extensions)`
 
-Root-only. Registers application-wide [Extensions](/docs/guide/extensions) created with `defineExtension()`, in registration order.
+Registers one or more [Extensions](/docs/guide/extensions) created with `defineExtension()` on this command and its subtree, in registration order.
 
 ```ts
 import { defineCommand } from "crustjs";
@@ -209,14 +209,14 @@ import { help, version } from "crustjs/extensions";
 const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- **Unique ids:** Register each Extension id once per app, in one call or across calls. TypeScript rejects known duplicate literal ids (and tracks ids shared across every succeeding branch of a conditional tuple spread).
-- **Duplicate check:** As part of [definition checks](#definition-checks), `.extend()` throws `DEFINITION` (`duplicate-id`) for duplicate ids, even in dynamic lists.
-- **Call order:** Register Extensions before `.action()` so the action sees their flag types. Contributions apply during preparation, where flag collisions, command collisions, and missing Contexts surface.
-- **Reach:** Extensions apply to every command, whether added before or after `.extend()`. Extension commands materialize on first use, like deferred commands.
+- **Subtree vs. root-only:** Extensions default to `{ scope: "subtree" }` and attach to this command and its descendants—never to siblings or ancestors. Extensions created with `{ scope: "root" }` or defining `.renderer()` are root-only and fail preparation with `DEFINITION` (`root-only-extension`) when registered on a non-root command. Crust never silently strips an Extension when a command is nested.
+- **Unique ids along a path:** Register each Extension id at most once on the same command or along any ancestor-to-descendant path (`duplicate-id`). Disjoint sibling subtrees may reuse the same id. TypeScript rejects known duplicate literal ids on the same command (and tracks ids shared across every succeeding branch of a conditional tuple spread).
+- **Call order and reach:** Register Extensions before `.action()` so the action sees their flag types. Contributions apply during preparation to this command and every descendant, whether added before or after `.extend()`. Extension commands materialize on first use, like deferred commands.
 - **Dynamic command names:** Commands an Extension adds with names unknown to TypeScript have `unknown` results in typed `run()` calls without changing result types of previously registered commands.
-- **Context precedence:** Extension-provided Contexts act as application-wide defaults. An explicit `.provide()` on the root or a descendant takes precedence over an Extension-provided Context of the same name.
+- **Context precedence:** Extension-provided Contexts act as subtree defaults. An explicit `.provide()` on this command or an ancestor takes precedence over an Extension-provided Context of the same name.
 - **Context flags:** Crust registers these after the command's own flags. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands accept them.
-- **Extension flags:** `.flags()` registers flags on the root only. `.globalFlags()` registers flags on every command, including the root; commands cannot override global flags.
+- **Extension flags and commands:** `.flags()` and `.add()` apply to the attachment command only. `.globalFlags()` applies to the attachment command and every descendant in its subtree; descendants cannot override global flags.
+- **Singletons:** At most one Extension in an application may define `.renderer()` (`duplicate-renderer`), and at most one along any command path may define `.noAction()` (`duplicate-no-action`).
 
 ## `.result(schema)`
 
@@ -290,7 +290,7 @@ Registers one or more command definitions as separate child commands under their
 
 - **Name collisions:** Sibling names and aliases must not collide. `.add()` checks them immediately without expanding [`.defer()`](#defercallback) bodies.
 - **Context demands:** Demands of added definitions and their descendants propagate upward until a parent `.provide()` or an Extension satisfies them. A parent group that only adds children does not need to `.use()` their Contexts and does not parse their flags.
-- **Flag visibility:** An added command parses only its own local flags, Extension global flags, and the flags of Contexts it declares with `.use()`. It never inherits a parent's local flags or Contexts the parent provided without `.use()`.
+- **Flag visibility:** An added command parses only its own local flags, active Extension global flags from its ancestors, and the flags of Contexts it declares with `.use()`. It never inherits a parent's local flags or Contexts the parent provided without `.use()`.
 - **Deferred checks:** For a command finished with [`.defer()`](#defercallback), Crust checks its deferred body, flags, and Context demands when it is first used or during `snapshot()`.
 
 ## `.defer(callback)`
@@ -330,7 +330,7 @@ const app = defineCommand("my-cli")
 - **Where groups appear:** Help and man pages list both command and flag groups. `--llms` lists flag groups only, and skills list neither. See [Group commands and flags in help](/docs/guide/commands#group-commands-and-flags-in-help).
 - **Documentation only:** A group never changes routing, parsing, or types. Snapshots record it in [`CommandSnapshot.groups`](/docs/api/types#commandsnapshot).
 - **Nesting and duplicates:** Blocks cannot nest. Two groups with the same title merge at the first group's position.
-- **Scope:** Only the command's own flags can be grouped. Context and global Extension flags appear under "Global options", and root-only Extension flags (`--version`) under the root's "Options".
+- **Scope:** Only the command's own flags can be grouped. Context and global Extension flags appear under "Global options", and local Extension flags (such as `--version` on the root) under the attachment command's "Options".
 
 ## `snapshot(app)`
 
@@ -423,23 +423,23 @@ Crust ignores further `SIGINT` or `SIGTERM` signals for 50 ms after the first to
 1. Prepare the application: apply Extensions, flags, and sections, expanding [`.defer()`](#defercallback) commands only when needed.
 2. Route the command path, expanding deferred commands as needed.
 3. Parse argv (`execute()`) or bind structured input (`run()`).
-4. Run Extension `setup` hooks in registration order, then choose the [renderer](/docs/guide/extensions#renderers) for action and Context output.
-5. If a flag handler wins, run it and end as `handled`. Otherwise, for a command without an action:
-   - With a `noAction` hook, validate input (steps 7 and 8), then run the hook and end as `handled`. A bare group under `execute()` skips validation.
+4. Run Extension `setup` hooks along the routed path, outer-to-inner (registration order within each scope), then choose the [renderer](/docs/guide/extensions#renderers) for action and Context output. If a `setup` throws, deeper scopes are never entered.
+5. If an in-scope flag handler wins, run it and end as `handled`. Otherwise, for a command without an action:
+   - With a `noAction` hook on the routed path, validate input (steps 7 and 8), then run the hook and end as `handled`. A bare group under `execute()` skips validation.
    - A group without that hook fails with `Missing command. Available: …` (`VALIDATION`) after the same input checks.
    - A leaf without that hook skips step 6, runs steps 7 and 8, validates `undefined` against [`.result()`](#resultschema) if present, and completes with the result.
-6. Run Extension `defaults` hooks in registration order and bind the values they supply that the run left out, then `preRun` hooks in registration order, then the functions `preRun` hooks returned. They run only before a Command Action.
+6. Run Extension `defaults` hooks outer-to-inner and bind the values they supply that the run left out, then `preRun` hooks outer-to-inner, then the functions `preRun` hooks returned. They run only before a Command Action.
 7. Check required values and positional structure.
 8. Apply Standard Schemas and aggregate their issues.
 9. Construct Contexts as they are first pulled.
 10. Run the Command Action and handle its result:
     - **Streaming (`async function*`):** Core calls the renderer's `stream` before the first event, hands each yielded event to the renderer's `event` and then `options.onEvent` before resuming, and waits for the generator's `return`.
-    - **Result validation:** Validate the returned value with the [`.result()`](#resultschema) schema if it has a `validate` method, then offer it to [`onResult` hooks](/docs/guide/extensions#handle-command-results) in registration order until one returns a decision.
+    - **Result validation:** Validate the returned value with the [`.result()`](#resultschema) schema if it has a `validate` method, then offer it to [`onResult` hooks](/docs/guide/extensions#handle-command-results) outer-to-inner until one returns a decision.
     - **Presentation:** Render the result with the renderer's `result`, else the command's [printer](#printprinter), else the decision's `print`, if any.
-11. Run Extension `postRun` hooks in reverse registration order with the outcome.
+11. Run Extension `postRun` hooks for entered scopes, inner-to-outer (reverse registration order within each scope), with the outcome.
 12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.
 
-A failure in steps 4 through 10 still runs steps 11 and 12. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
+A failure in steps 4 through 10 still runs steps 11 and 12 for scopes that were entered (a setup failure does not unwind unentered descendants). Extensions on sibling subtrees never run. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
 
 Preparation (step 1) is cached per root definition and shared by later `run()`, `execute()`, and `snapshot()` calls on it. Deferred commands expand as needed; `snapshot()` visits the full tree.
 

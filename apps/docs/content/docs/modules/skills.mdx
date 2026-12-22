@@ -26,7 +26,7 @@ Pass `app` to [`execute()`](/docs/api/crust#executeapp-options) in your entry po
 
 ## Enable discovery and installation
 
-`skills()` adds three subcommands. Running `my-cli skills` alone makes no changes. It shows help with [`help()`](/docs/modules/extensions/help) installed, otherwise it exits `2` with `Missing command. Available: install, uninstall, repair`.
+`skills()` is root-only (`{ scope: "root" }`) and adds three subcommands. Running `my-cli skills` alone makes no changes. It shows help with [`help()`](/docs/modules/extensions/help) installed, otherwise it exits `2` with `Missing command. Available: install, uninstall, repair`.
 
 ```sh
 my-cli skills install
@@ -67,7 +67,7 @@ Rename the command with `commandName`. A literal name keeps `run()` paths and fl
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` packages the same files as `skills()` without adding commands, repairing links, or adding a help section. Use it when a package manager such as Nix with Home Manager controls the links.
+`skillFiles()` is root-only (`{ scope: "root" }`) and packages the same files as `skills()` without adding commands, repairing links, or adding a help section. Use it when a package manager such as Nix with Home Manager controls the links.
 
 It accepts the same `extras`, `name`, `description`, and `generated` options. Register only one of `skills()` and `skillFiles()`: they share the same Extension id, so registering both is a [duplicate id error](/docs/api/crust#extendextensions). Both select the same [command sections](#command-sections).
 

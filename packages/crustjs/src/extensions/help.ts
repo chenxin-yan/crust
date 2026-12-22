@@ -117,7 +117,7 @@ export interface HelpOptions {
 	readonly onUnknownCommand?: boolean | undefined;
 }
 
-const base = /* @__PURE__ */ defineExtension(HELP);
+const base = /* @__PURE__ */ defineExtension(HELP, { scope: "root" });
 
 function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 	const shown = extension

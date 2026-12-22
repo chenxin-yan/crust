@@ -16,8 +16,8 @@ import type { ChildEntry, CommandNode } from "./node.ts";
 /** A flag handler with the Extension that registered it. */
 export interface BoundHandler extends ExtensionHandler<ExtensionFlagsDef, ContextMap> {
 	readonly owner: ExtensionData;
-	/** A root-only flag; a child may own an unrelated flag with the same name. */
-	readonly rootOnly: boolean;
+	/** A local flag; a child may own an unrelated flag with the same name. */
+	readonly local: boolean;
 	/** Only a boolean can be negated; `false` or `[]` is a supplied value of any other type. */
 	readonly boolean: boolean;
 }
@@ -36,7 +36,14 @@ function hasHook<K extends keyof Hooks>(
 }
 
 /** Prepared once per application, with each hook list in invocation order. */
+interface Placement {
+	readonly command: CommandNode;
+	readonly depth: number;
+}
+
 export interface ExtensionPlan {
+	readonly extensions: ReadonlyArray<ExtensionData>;
+	readonly scopes: ReadonlyMap<ExtensionData, Placement>;
 	readonly handlers: ReadonlyMap<string, BoundHandler>;
 	readonly noAction: WithHook<"noAction"> | undefined;
 	readonly renderer: WithHook<"renderer"> | undefined;
@@ -56,7 +63,7 @@ export interface ExtensionPlan {
 export interface ExtensionTree {
 	readonly plan: ExtensionPlan;
 	/**
-	 * Give `node`, as it is prepared, the Extension flags and sections, and the root the Extension
+	 * Give `node` its Extension flags and sections, and the attachment command the Extension
 	 * commands in `entries`: returns the Extension of each of those.
 	 */
 	install(
@@ -95,10 +102,43 @@ function checkExtensionCommandNames(
 }
 
 /** The Extension runtime `defineExtension()` attaches to every Extension: see {@link ExtensionRuntime}. */
-export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
-	// By name, not `.extend()` order, so help lists Extension flags the same for every order.
+export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) => {
+	const scopes = new Map(parent?.plan?.scopes);
+	const placement = { command: node, depth };
+	const extensions = parent?.plan ? [...parent.plan.extensions, ...local] : local;
+	for (const extension of local) {
+		if (typeof __CRUST_BUILT__ === "undefined" && parent) {
+			const { id } = extension;
+			if (extension.rootOnly || extension.hooks.renderer) {
+				throw new CrustError(
+					"DEFINITION",
+					`Extension "${id}" on "${node.meta.name}" must be registered at the application root`,
+					{
+						subject: "extension",
+						name: id,
+						reason: "root-only-extension",
+					},
+				);
+			}
+			if (parent.plan?.extensions.some((ancestor) => ancestor.id === id)) {
+				throw new CrustError(
+					"DEFINITION",
+					`Extension id "${id}" is already registered on an ancestor of "${node.meta.name}"`,
+					{
+						subject: "extension",
+						name: id,
+						reason: "duplicate-id",
+					},
+				);
+			}
+		}
+		scopes.set(extension, placement);
+	}
+	// Only global flags cross an attachment boundary.
 	const extensionFlags = extensions.flatMap((extension) =>
-		Object.entries(extension.flags).map(([name, def]) => ({
+		Object.entries(
+			scopes.get(extension) === placement ? extension.flags : extension.globalFlags,
+		).map(([name, def]) => ({
 			name,
 			def,
 			global: Object.hasOwn(extension.globalFlags, name),
@@ -126,10 +166,13 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 	for (const extension of extensions) {
 		for (const [flag, handler] of Object.entries(extension.handlers)) {
 			const def = extension.flags[flag];
+			if (scopes.get(extension) !== placement && !Object.hasOwn(extension.globalFlags, flag)) {
+				continue;
+			}
 			handlers.set(flag, {
 				...handler,
 				owner: extension,
-				rootOnly: !Object.hasOwn(extension.globalFlags, flag),
+				local: !Object.hasOwn(extension.globalFlags, flag),
 				boolean: def?.type === "boolean",
 			});
 		}
@@ -179,6 +222,7 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 	let pendingSections: (() => void) | undefined;
 	// Stays pending when it throws, so the next read of the documentation tries again.
 	const applySections = (): void => {
+		parent?.applySections?.();
 		if (pendingSections) {
 			pendingSections();
 			pendingSections = undefined;
@@ -186,6 +230,8 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 	};
 	return {
 		plan: {
+			extensions,
+			scopes,
 			handlers,
 			noAction,
 			renderer,
@@ -205,9 +251,9 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 			if (isRoot) {
 				// A collision would silently replace or shadow a command. Deferred bodies stay unevaluated.
 				if (typeof __CRUST_BUILT__ === "undefined") {
-					checkExtensionCommandNames(entries, extensions);
+					checkExtensionCommandNames(entries, local);
 				}
-				for (const extension of extensions) {
+				for (const extension of local) {
 					for (const definition of extension.commands) {
 						const { meta } = definition[commandDefinitionInternal];
 						contributedBy.set(definition.name, extension.id);
@@ -221,7 +267,7 @@ export const applyExtensions: ExtensionRuntime = (_node, extensions) => {
 				prepared.rootOnlyFlags = new Set(
 					extensionFlags.flatMap(({ name, global }) => (global ? [] : [name])),
 				);
-				pendingSections = () => applyExtensionSections(prepared, extensions);
+				pendingSections = () => applyExtensionSections(prepared, local);
 			}
 			prepared.extensionFlags = isRoot ? rootFlagOwners : childFlagOwners;
 			prepared.applySections = applySections;

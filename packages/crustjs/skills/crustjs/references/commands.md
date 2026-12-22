@@ -2,7 +2,7 @@
 
 ## Choose a route
 
-Define every command—root, group, or leaf—with `defineCommand(name, meta?)` from `crustjs` and attach children with `.add(...definitions)`. Chain `.args()`, `.flags()`, `.use()`, `.provide()`, `.add()`, `.group()`, `.extend()`, `.result()`, `.action()`, and `.print()` directly on it. Use `.as(name)` to register a copy under a different name without its aliases. Inside `.group(title, g => ...)`, use `g.add()` for a command group or `g.flags()` for a flag group.
+Define every command—root, group, or leaf—with `defineCommand(name, meta?)` from `crustjs` and attach children with `.add(...definitions)`. Chain `.args()`, `.flags()`, `.use()`, `.provide()`, `.add()`, `.group()`, `.extend()`, `.result()`, `.action()`, and `.print()` directly on it. Callers with no extra policies can pass any command directly to `execute()` or `.add()`. Subtree Extensions can attach to any command; keep entry-only Extensions (`{ scope: "root" }` or `.renderer()`) in the entry module. Use `.as(name)` to register a copy under a different name without its aliases. Inside `.group(title, g => ...)`, use `g.add()` for a command group or `g.flags()` for a flag group.
 
 Reserve terminal synchronous `.defer((command) => command...)` for genuinely expensive declaration work (such as a large generated subtree) that parent help and sibling commands shouldn't construct. Keep `.defer()` callbacks pure and free of I/O: routing, snapshots and build validation can all expand them, and failed expansions can run again.
 

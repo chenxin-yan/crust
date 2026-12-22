@@ -252,7 +252,7 @@ const completionFactory: ExtensionFactory<
 	NoKeys,
 	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:completion")
+	defineExtension("crust:completion", { scope: "root" })
 		.owns(
 			// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
 			typeof __CRUST_BUILT__ !== "undefined"

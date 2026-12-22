@@ -43,7 +43,7 @@ export async function buildSkillFiles(
  * targets the skills renderer. Registering both on one app is a duplicate id error.
  */
 export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> = /* @__PURE__ */ (() =>
-	defineExtension(SKILLS).factory((extension, options = {}) => {
+	defineExtension(SKILLS, { scope: "root" }).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the skill renderer. A conditional, not an early return, which a
 		// bundler does not follow.

@@ -43,6 +43,8 @@ import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/f
 import type {
 	AnyBuilder,
 	Outstanding,
+	DefaultDemands,
+	DescendantValuesBrand,
 	TreeWithRecursiveFlags,
 	ActionEvents,
 	EntryReadiness,
@@ -88,7 +90,7 @@ import {
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
-import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
+import type { CommandShape, CommandTree, commandDefaults, commandProviders } from "./typed-run.ts";
 
 /**
  * The runtime context object passed to the Command Action defined with
@@ -143,6 +145,7 @@ type CommandInputShape<S extends CommandShape> = {
 	readonly args: S["args"];
 	readonly flags: S["flags"];
 	readonly providers: S[typeof commandProviders];
+	readonly defaults: S[typeof commandDefaults];
 	readonly children: {
 		[K in keyof S["children"]]: S["children"][K] extends CommandShape
 			? CommandInputShape<S["children"][K]>
@@ -154,7 +157,9 @@ type DefinitionEvidence<Aliases, Shape extends CommandShape, Deps> = CommandDefi
 	readonly _aliases?: Aliases;
 	readonly _shape?: Shape;
 	readonly _deps?: Deps;
-	readonly providerProof?: StateSink<Shape[typeof commandProviders]>;
+	readonly providerProof?: StateSink<
+		[Shape[typeof commandProviders], Shape[typeof commandDefaults]]
+	>;
 	readonly proof?: [Shape] extends [never]
 		? unknown
 		: string extends keyof Shape["flags"] | keyof Deps
@@ -419,15 +424,14 @@ export class CommandBuilder<
 			Result,
 			ProvidersOf<Facts>,
 			ActionEvents<Facts>,
-			Outstanding<Facts>
+			Outstanding<Facts>,
+			DefaultDemands<Facts>
 		>,
 		Outstanding<Facts>
 	>
 > {
 	/** @internal — not private: declaration emit erases private member types, dropping the proof. */
-	declare readonly _contextProof: StateSink<
-		[Flags, A, Ctx, Facts["demands"], Facts["providers"], Facts["required"]]
-	>;
+	declare readonly _contextProof: StateSink<[Flags, A, Ctx, Facts["demands"], Facts["required"]]>;
 	/** @internal */
 	declare readonly _readiness: EntryReadiness<Name, Tree, Facts>;
 	/** @internal — builder state read through `this` so method signatures never name class parameters. */
@@ -676,7 +680,8 @@ export class CommandBuilder<
 				string,
 				MergeProviders<Facts["defaults"], Facts["providers"] & ContextsOutput<Cs>>
 			> &
-			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>>
+			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>> &
+			DescendantValuesBrand<Tree, NoKeys, ContextsOutput<NoInfer<Cs>>>
 	): AfterProvide<Name, Flags, A, Ctx, Tree, Facts, Result, Cs, Meta>;
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {

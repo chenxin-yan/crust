@@ -230,7 +230,7 @@ const telemetryFactory: ExtensionFactory<
 	NoKeys,
 	readonly [TelemetryCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:telemetry").factory((extension, options) => {
+	defineExtension("crust:telemetry", { scope: "root" }).factory((extension, options) => {
 		const commandName = options.commandName ?? DEFAULT_TELEMETRY_COMMAND;
 		return extension
 			.add(telemetryCommand(options, commandName))

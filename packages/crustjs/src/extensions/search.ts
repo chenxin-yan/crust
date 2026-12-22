@@ -97,7 +97,7 @@ const searchFactory: ExtensionFactory<
 	NoKeys,
 	readonly [SearchCommandDefinition<string>]
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:search").factory((extension, options = {}) => {
+	defineExtension("crust:search", { scope: "root" }).factory((extension, options = {}) => {
 		const name = options.commandName ?? "search";
 		const runtime = extension
 			.sections((root) => [

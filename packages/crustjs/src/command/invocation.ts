@@ -7,7 +7,7 @@ import type { ArgDef, CommandMeta, FlagDef } from "../types.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
 import { materialize } from "./declaration.ts";
 import type { CommandDeclaration } from "./declaration.ts";
-import type { ExtensionPlan } from "./extension-runtime.ts";
+import type { ExtensionPlan, ExtensionTree } from "./extension-runtime.ts";
 import { directOutput } from "./io.ts";
 import {
 	checkReusedFlagShapes,
@@ -97,7 +97,7 @@ export async function snapshot(app: RootBuilder): Promise<CommandSnapshot> {
 /** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
 export interface PreparedInvocation {
 	readonly rootNode: CommandNode;
-	readonly extensions: ReadonlyArray<ExtensionData>;
+
 	readonly plan: ExtensionPlan | undefined;
 	readonly createOutput: typeof directOutput;
 }
@@ -252,8 +252,8 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
 }
 
 /**
- * Prepare a placement tree and apply the final Extension list: providers, commands,
- * and flags reach every command alike, whenever it was added. Nodes are built on
+ * Apply providers and Extensions at each placement, independently of the order
+ * in which the parent and child were declared. Nodes are built on
  * first access (see `childRegistry`): an invocation prepares only the path it
  * routes through, while whole-tree readers (snapshots, docs) still build every
  * node. Each node gets its Context sections and is frozen as it is built; the
@@ -262,32 +262,22 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
  */
 export function buildExtensionTree(definition: AnyCommandDefinition): PreparedInvocation {
 	const node = materialize(definition);
-	const extensions = node.extensions;
-	// Every Extension carries the runtime: the first one reaches it.
-	const [first] = extensions;
-	const tree = first && extensionRuntimes.get(first)?.(node, extensions);
-
-	const ownedKeys =
-		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
 	const prepare = (
 		prepared: CommandNode,
 		path: string,
+		depth: number,
 		parent?: CommandNode,
+		inherited?: ExtensionTree,
 		contributor?: string,
 		ancestorFlagShapes?: FlagShapes,
 	): CommandNode => {
-		const isRoot = !parent;
-		if (!isRoot && prepared.extensions.length > 0) {
-			throw new CrustError(
-				"DEFINITION",
-				`Register Extensions at the application root, not on "${path}"`,
-				{
-					subject: "command",
-					name: prepared.meta.name,
-					reason: "root-only-extension",
-				},
-			);
+		const local = prepared.extensions;
+		const [first] = local;
+		const tree = first ? extensionRuntimes.get(first)?.(prepared, local, parent, depth) : inherited;
+		if (tree) {
+			prepared.plan = tree.plan;
 		}
+		const extensions = tree?.plan.extensions ?? [];
 
 		const entries = new Map<string, ChildEntry>();
 		for (const cell of childEntriesOf(prepared)) {
@@ -295,15 +285,8 @@ export function buildExtensionTree(definition: AnyCommandDefinition): PreparedIn
 		}
 		prepared.addedChildren = undefined;
 		prepared.extension = contributor;
-		prepareContexts(
-			prepared,
-			path,
-			parent,
-			isRoot ? extensions : [],
-			tree?.plan.hookContexts ?? [],
-			extensions,
-		);
-		const contributedBy = tree?.install(prepared, isRoot, entries);
+		prepareContexts(prepared, path, parent, local, tree?.plan.hookContexts ?? [], extensions);
+		const contributedBy = tree?.install(prepared, !!first, entries);
 		// Set by the definition check once this node's flags are final; children build later.
 		let flagShapes: FlagShapes | undefined;
 		if (entries.size) {
@@ -311,22 +294,24 @@ export function buildExtensionTree(definition: AnyCommandDefinition): PreparedIn
 				prepare(
 					materialize(entry.definition),
 					`${path} ${entry.name}`,
+					depth + 1,
 					prepared,
+					tree,
 					contributor ?? contributedBy?.get(entry.name),
 					flagShapes,
 				),
 			);
 		}
-		if (typeof __CRUST_BUILT__ === "undefined" && ownedKeys) {
+		if (typeof __CRUST_BUILT__ === "undefined") {
 			flagShapes = checkReusedFlagShapes(prepared, path, ancestorFlagShapes ?? new Map());
-			checkOwnedKeys(prepared, path, ownedKeys);
+			checkOwnedKeys(prepared, path, collectOwnedKeys(extensions));
 		}
 
 		freezeNode(prepared);
 		return prepared;
 	};
 
-	const rootNode = prepare(node, node.meta.name);
+	const rootNode = prepare(node, node.meta.name, 1);
 	// A section is documentation, and a callback may read files to write it: a built CLI
 	// evaluates them when a command's documentation is first read. From source they run now,
 	// so a mistake in one shows on any run.
@@ -334,14 +319,13 @@ export function buildExtensionTree(definition: AnyCommandDefinition): PreparedIn
 		rootNode.applySections?.();
 	}
 	return {
-		plan: tree?.plan,
-		createOutput: tree?.plan.createOutput ?? directOutput,
+		plan: rootNode.plan,
+		createOutput: rootNode.plan?.createOutput ?? directOutput,
 		rootNode,
-		extensions,
 	};
 }
 
-/** Clone, apply Extensions and sections, freeze, and cache ordinary invocation preparation. */
+/** Cache a successful preparation for repeated invocations of this entry point. */
 export function prepareInvocation(app: Application): PreparedInvocation {
 	return (app.prepared ??= buildExtensionTree(app.definition));
 }

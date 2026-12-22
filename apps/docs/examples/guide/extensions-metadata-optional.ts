@@ -10,7 +10,7 @@ export interface StampFactory {
 }
 
 // [!code highlight]
-export const stamp: StampFactory = defineExtension("acme:stamp").factory(
+export const stamp: StampFactory = defineExtension("acme:stamp", { scope: "root" }).factory(
 	(extension, version?: string) =>
 		extension.preRun((ctx) => {
 			// The overloads guarantee root `version` whenever `version` is omitted.

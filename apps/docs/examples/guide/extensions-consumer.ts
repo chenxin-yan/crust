@@ -1,7 +1,7 @@
 import { execute, defineCommand, defineExtension } from "crustjs";
 import { visibleSectionsFor } from "crustjs/tooling";
 
-export const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => {
+export const webDocs = defineExtension("acme:web-docs", { scope: "root" }).build(({ snapshot }) => {
 	// [!code highlight]
 	const lines = visibleSectionsFor(snapshot, webDocs).flatMap(({ path, sections }) => [
 		//                                                            ^?

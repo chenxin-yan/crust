@@ -26,7 +26,9 @@ export const bindings: WeakMap<ExtensionContext, Binding | null> = /* @__PURE__ 
  */
 export type ExtensionRuntime = (
 	node: CommandNode,
-	extensions: ReadonlyArray<ExtensionData>,
+	local: ReadonlyArray<ExtensionData>,
+	parent: CommandNode | undefined,
+	depth: number,
 ) => ExtensionTree;
 
 /**

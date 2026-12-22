@@ -23,7 +23,7 @@ Hello!
   [Terminal I/O](/docs/guide/terminal-io) for raw writes, stdin, and terminal detection.
 </Callout>
 
-Every command uses the same `defineCommand()` builder, whether it runs standalone or attaches under a parent with `.add()`. Keep small CLIs in one file or split commands into separate modules without changing how they are written.
+Every command uses the same `defineCommand()` builder, whether it runs standalone (`execute(cmd)`), attaches under a parent with `.add(cmd)`, or registers [scoped Extensions](/docs/guide/extensions#scope-and-placement) with `.extend()`. Keep small CLIs in one file or split commands into separate modules without changing how they are written.
 
 ## Grow in one file
 
@@ -116,7 +116,7 @@ Crust reads a command line from the left to choose the command that runs:
 
 - **Subcommand names choose the command.** `tool build` runs `build`. A subcommand's name or alias always wins.
 - **Flags belong to the command that runs.** A parent's `.flags()` do not carry over. If only `build` declares `-c`, use `tool build -c prod`. For `tool -c prod build` to work too, both commands must accept `-c` and agree that it takes a value.
-- **Share flags explicitly.** Use a [Context](/docs/guide/contexts#flags-owned-by-a-context) for commands that need the same setting, or an Extension's [`.globalFlags()`](/docs/guide/extensions#owned-flags-and-commands) for every command.
+- **Share flags explicitly.** Use a [Context](/docs/guide/contexts#flags-owned-by-a-context) for commands that need the same setting, or an Extension's [`.globalFlags()`](/docs/guide/extensions#owned-flags-and-commands) for every command in that Extension's subtree (or the whole CLI when attached to the root).
 - **A command's action is its default.** `tool` alone runs the root's `.action()`, if it has one. Words that name no subcommand become the action's [arguments](/docs/guide/arguments-and-flags#arguments) when it declares any, or an [unknown command](#unknown-commands) when it declares none.
 - **A group shows its help.** With [`help()`](/docs/modules/extensions/help) installed, `tool` alone prints its help and exits `0`, even when a required flag is unset; without `help()`, it fails with `Missing command. Available: build` (exit `2`). Invalid input such as `tool --bogus` still fails.
 
