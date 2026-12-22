@@ -1,6 +1,5 @@
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, RootMetaKey, ExtensionContext } from "../api/extension.ts";
-import type { NoKeys } from "../types.ts";
+import type { NamedExtension, RootMetaKey, ExtensionContext } from "../api/extension.ts";
 
 export type VersionValue = string | (() => string);
 
@@ -31,11 +30,11 @@ const versionFlag = {
 
 type VersionFlags = { readonly version: typeof versionFlag & { readonly short?: "v" | "V" } };
 
-type VersionRegistration<K extends RootMetaKey> = Extension<
-	NoKeys,
+const VERSION = "crust:version";
+type VersionRegistration<K extends RootMetaKey> = NamedExtension<
+	typeof VERSION,
 	[],
 	{ local: VersionFlags },
-	[],
 	K
 >;
 
@@ -43,13 +42,13 @@ type VersionRegistration<K extends RootMetaKey> = Extension<
 export interface VersionExtension {
 	(value: VersionValue, options?: VersionOptions): VersionRegistration<never>;
 	(value?: VersionValue, options?: VersionOptions): VersionRegistration<"version">;
-	readonly id: string;
+	readonly id: typeof VERSION;
 }
 
 // The builder requires no metadata so one factory serves both overloads; the
 // `VersionExtension` annotation narrows omitted values to require root `version`.
 export const version: VersionExtension = /* @__PURE__ */ (() =>
-	defineExtension("crust:version", { scope: "root" }).factory(
+	defineExtension(VERSION, { scope: "root" }).factory(
 		(extension, value?: VersionValue, options: VersionOptions = {}) => {
 			const { format, short = "v" } = options;
 			const flags: VersionFlags = { version: short ? { ...versionFlag, short } : versionFlag };

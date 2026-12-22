@@ -2,6 +2,7 @@ import { resolvePathLike } from "@crustjs/utils/path";
 
 import { defineExtension } from "../api/extension.ts";
 import type { BuildArtifacts, ExtensionBuildContext, ExtensionFactory } from "../api/extension.ts";
+import type { NoKeys } from "../types.ts";
 import { renderSkills } from "./build.ts";
 import { SKILLS } from "./id.ts";
 import { SKILLS_ARTIFACT } from "./source.ts";
@@ -42,7 +43,17 @@ export async function buildSkillFiles(
  * when another tool manages the links. It shares the id of `skills()`, so `only: [skillFiles]`
  * targets the skills renderer. Registering both on one app is a duplicate id error.
  */
-export const skillFiles: ExtensionFactory<[options?: SkillFilesOptions]> = /* @__PURE__ */ (() =>
+export const skillFiles: ExtensionFactory<
+	[options?: SkillFilesOptions],
+	NoKeys,
+	[],
+	NoKeys,
+	[],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof SKILLS
+> = /* @__PURE__ */ (() =>
 	defineExtension(SKILLS, { scope: "root" }).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
 		// bundle fold this and drop the skill renderer. A conditional, not an early return, which a
