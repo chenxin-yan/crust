@@ -361,7 +361,7 @@ If you write all the commands yourself, import `apiClient` instead of `defineApi
 
 Pass the same Extension to `.extend(client)` on the parent and `.use(client)` on each consumer. The two can be the same command. For a file URL, keep the `<id>/spec.json` file that `crust build` writes. The first `call()` reads it; `fetch()` does not need it.
 
-Use `auth` for credentials. If the callback reads a Context, declare its factory in `use: [profile]` and supply `profile()` with `.provide()`. The client sends credentials only to the base origin. The `id` selects the same [typed operations](#typed-client) as `defineApi`.
+Use `auth` for credentials. If the callback reads a Context, declare its factory in `use: [profile]` and supply `profile()` with `.provide()`. For conditional lists, supply every possible dependency on the host and narrow the selected inputs (for example, `"profile" in ctx`) before reading them in `auth`. The client sends credentials only to the base origin. The `id` selects the same [typed operations](#typed-client) as `defineApi`.
 
 ### `call(operationId, input?)`
 
