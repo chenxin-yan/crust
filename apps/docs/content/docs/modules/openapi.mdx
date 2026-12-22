@@ -73,7 +73,8 @@ Because `.command()` returns an ordinary command definition, one CLI can mount s
 <include lang="ts">../../../examples/modules/openapi.ts#mount</include>
 
 - Spec loading and command generation defer until expansion (routing into the service, [`snapshot()`](/docs/api/crust#snapshotapp), or `crust build`), so parent help and unrelated commands never read the spec.
-- Mounting the same service multiple times (such as `east` and `east.as("mirror")`) reuses its build files. Give independent file-based services distinct `id`s so their `<id>/` build directories do not collide.
+- Mounting the same service multiple times (such as `east` and `east.as("mirror")`) reuses its build files. For separately configured file-based services (even with the same document), use separate `defineApi()` calls with distinct `id`s. Standalone Extensions and `apiClient()` also need their own artifact directories.
+- Place services on separate branches of the tree. A service, its standalone Extension and `apiClient()` share the `crust:openapi` Extension id, so only one can be active on a command path.
 - Put root-only providers and Extensions on the host (or on the builder passed to `.command(builder)`).
 
 ### The spec
@@ -256,12 +257,12 @@ Generated commands send requests through the client, inheriting `baseUrl`, `.aut
 
 Every generated command declares [`.result()`](/docs/api/crust#resultschema), prints pretty-printed JSON or text for humans, and returns its parsed result (so `--json` prints only JSON).
 
-| Response                           | Result                                              |
-| ---------------------------------- | --------------------------------------------------- |
-| 2xx JSON / 2xx text                | Parsed JSON or text, passed through `unwrap` if set |
-| 2xx without content                | `undefined` (prints nothing)                        |
-| Non-UTF-8 2xx                      | Fails (use `api <path>` for binary downloads)       |
-| Non-2xx or unexpected non-JSON 2xx | `ApiResponseError` (exit code 1)                    |
+| Response                           | Result                                                                |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| 2xx JSON / 2xx text                | Parsed JSON or text, passed through `unwrap` if set                   |
+| 2xx without content                | `undefined` (prints nothing)                                          |
+| Non-UTF-8 2xx                      | Fails (use `client.fetch()` or enable `apiCommand` for raw downloads) |
+| Non-2xx or unexpected non-JSON 2xx | `ApiResponseError` (exit code 1)                                      |
 
 Crust advertises an output schema when all 2xx responses share one JSON schema. An override's `outputSchema` takes precedence and is required to advertise a schema when you use `unwrap`.
 
@@ -326,7 +327,7 @@ When a CLI includes `acme.command()`, `crust build` expands the service, checks 
   - Invalid command, group, argument, or flag names (`unusable-name`, `unflaggable-name`) or invalid `positional` ordering (`positional-order`)
   - Unknown or stale `.override()` entries/parameters (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
   - `confirm` without `.onConfirm()` (`confirm-without-handler`), or override `paginate` on a non-array/tuple (`paginate-needs-array`)
-- **Automatically skipped; stays reachable via `api <path>`** (marked in `api --list`):
+- **Automatically skipped:** compare `snapshot()` with the expected commands. With `command: apiCommand`, `api --list` marks unavailable operations and `api <path>` can still reach the endpoints:
   - Missing or duplicate `operationId`, or no 2xx response (`missing-operation-id`, `duplicate-operation-id`, `no-success-response`)
   - Required unsupported inputs: non-JSON body, cookie parameter, `content`-described parameter, or unsupported parameter style/shape (`unsupported-body-type`, `required-cookie-param`, `content-param`, `unsupported-param-style`)
 
@@ -374,6 +375,11 @@ If you write all the commands yourself, import `apiClient` instead of `defineApi
 Pass the same Extension to `.extend(client)` on the parent and `.use(client)` on each consumer. The two can be the same command. For a file URL, keep the `<id>/spec.json` file that `crust build` writes. The first `call()` reads it; `fetch()` does not need it.
 
 Use `auth` for credentials. If the callback reads a Context, declare its factory in `use: [profile]` and supply `profile()` with `.provide()`. The client sends credentials only to the base origin. The `id` selects the same [typed operations](#typed-client) as `defineApi`.
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/api-client.ts"
+  name="ApiClientOptions"
+/>
 
 ### `call(operationId, input?)`
 
@@ -470,7 +476,7 @@ The refreshed attempt replaces the previous one for the rest of the invocation. 
 
 ## Bring your own request logic
 
-Pass a custom `fetch` to `defineApi()` for retries (e.g. `429`), logging, or proxies across `client`, `api`, and generated commands:
+Pass a custom `fetch` to `defineApi()` or `apiClient()` for retries (e.g. `429`), logging, or proxies across `client`, `api`, and generated commands:
 
 <include lang="ts">../../../examples/modules/openapi.ts#own-fetch</include>
 
@@ -479,4 +485,4 @@ Pass a custom `fetch` to `defineApi()` for retries (e.g. `429`), logging, or pro
 
 ## Out of scope
 
-`crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), or template endpoint paths. Generated commands send JSON bodies. For other text formats, use `api <path> --body … -H "Content-Type: …"`. For binary or multipart bodies, write a custom command with [`fetch()`](#fetchpath-init).
+`crustjs/openapi` does not generate commands from a live spec, filter output (`--jq`), or template endpoint paths. Generated commands send JSON bodies. For other text formats, enable `apiCommand` and use `api <path> --body … -H "Content-Type: …"`. For binary or multipart bodies, write a custom command with [`fetch()`](#fetchpath-init).

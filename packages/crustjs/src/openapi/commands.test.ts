@@ -527,6 +527,18 @@ describe("generated commands", () => {
 		});
 	});
 
+	it("only suggests raw downloads when the service offers them", async () => {
+		stubFetch(
+			() => new Response(new Uint8Array([255]), { headers: { "content-type": "application/pdf" } }),
+		);
+		const plain = defineApi({ spec, baseUrl: "https://api.example.com/" });
+		const first = await captureExecute(plain.command("cli"), ["get-status"]);
+		expect(first.stderr).toContain("client.fetch()");
+		expect(first.stderr).not.toContain("use `api`");
+		const second = await captureExecute(buildApi().command("cli"), ["get-status"]);
+		expect(second.stderr).toContain("use `api`");
+	});
+
 	it("sends a public operation without calling auth, and returns a text body", async () => {
 		const calls = stubFetch(
 			() => new Response("all good\n", { headers: { "content-type": "text/plain" } }),

@@ -374,7 +374,7 @@ export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>)
 				"flag-collision",
 				`${label}: ${sources.slice(0, -1).join(", ")} and ${sources.at(-1)} share the input name "${name}"`,
 				specNames.size < fromSpec.length
-					? "Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`, or use `api`"
+					? "Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`"
 					: fromSpec.length < same.length
 						? `Set \`flagName\` for the ${fromSpec.map(({ source }) => source).join(" and ")} in the operation's override`
 						: "Set `flagName` for one of them in the operation's override",

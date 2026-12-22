@@ -236,7 +236,8 @@ function operationBody(command: CommandBuilder, plan: CommandPlan, options: Gene
 					const copy = paginating ? response.clone() : undefined;
 					const body = await readOperationResponse(op, sent, response);
 					// The response itself comes back only for a media type other than JSON.
-					let value: unknown = body === response ? await responseText(response) : body;
+					let value: unknown =
+						body === response ? await responseText(response, options.register !== undefined) : body;
 					if (fields.unwrap !== undefined) {
 						value = fields.unwrap(value, response);
 					}
@@ -340,13 +341,16 @@ function present(value: unknown): string | undefined {
 }
 
 /** A body of another media type as text; a binary one is an error. */
-async function responseText(response: Response): Promise<string> {
+async function responseText(response: Response, hasRawCommand: boolean): Promise<string> {
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	try {
 		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 	} catch {
 		const type = response.headers.get("content-type") ?? "no Content-Type";
-		throw new Error(`The response body is binary (${type}); use \`api\` to save it`);
+		const advice = hasRawCommand
+			? "use `api` to save it"
+			: "use a custom command with client.fetch() to save it";
+		throw new Error(`The response body is binary (${type}); ${advice}`);
 	}
 }
 
