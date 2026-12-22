@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
-import { defineCommand, defineContext, defineExtension, run } from "../index.ts";
+import { defineCommand, defineContext, defineExtension, execute, run } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
 import { apiClient, apiCommand, bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
@@ -606,7 +606,19 @@ function _typecheckAuthChain() {
 	const spread = plain.use(head, ...more).auth(async ({ ctx }) => {
 		await ctx.profile;
 	});
-	defineCommand("acme").provide(head(), profile()).extend(spread.extension);
+	const withHead = defineCommand("acme").provide(head());
+	const complete = withHead.provide(profile());
+	complete.extend(spread.extension);
+	void execute(spread.command(complete));
+	void run(spread.command(complete), []);
+	const parent = defineCommand("suite").add(spread.command(withHead));
+	// @ts-expect-error -- the missing profile must be forwarded to the parent
+	void run(parent, []);
+	void run(parent.provide(profile()), []);
+	const grouped = spread.add("tools", purge).command(complete);
+	// @ts-expect-error -- the spread cannot hide the added command's region
+	void run(defineCommand("suite").add(grouped), []);
+	void run(defineCommand("suite").provide(region()).add(grouped), []);
 	const incompleteSpread = defineCommand("acme").provide(head()).extend(spread.extension);
 	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, of the spread array
 	void run(incompleteSpread, []);

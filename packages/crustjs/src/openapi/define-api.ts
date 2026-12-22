@@ -112,7 +112,16 @@ type ShapeOf<D> =
 		? Shape
 		: never;
 
-// A dynamic provider list contributes a string index, not evidence for any particular name.
+// A string index neither supplies nor requires any particular Context.
+type Named<T> = { [K in keyof T as string extends K ? never : K]: T[K] };
+
+// UsedContexts widens spreads. Keep the named factories and grouped reads before
+// omitting the service's client: Omit alone would collapse them to the index.
+type ServiceNeeds<Deps, Added, Use extends ReadonlyArray<AnyContextFactory>> = Omit<
+	Named<Deps & Added & ClientDeps<Use>>,
+	"api"
+>;
+
 type KnownProviders<D> =
 	ShapeOf<D> extends CommandShape<
 		infer _Args,
@@ -121,7 +130,7 @@ type KnownProviders<D> =
 		infer _Result,
 		infer Providers
 	>
-		? { [K in keyof Providers as string extends K ? never : K]: Providers[K] }
+		? Named<Providers>
 		: NoKeys;
 
 // Keep the scopes of generated and grouped commands on the dynamic tree. Core checks
@@ -307,17 +316,17 @@ export interface Api<
 	): ServiceCommand<
 		ReturnType<typeof defineCommand<Name, Meta>>,
 		ApiTree<Raw, Operations, ClientUse, Dynamic>,
-		Omit<Deps & Added, "api">,
+		ServiceNeeds<Deps, Added, AuthUse>,
 		ReturnType<this["client"]>
 	>;
 	command<const B extends AnyCommandDefinition>(
 		builder: B &
-			ServiceRoot<B, Omit<Deps & Added, "api">> &
+			ServiceRoot<B, ServiceNeeds<Deps, Added, AuthUse>> &
 			CompatibleClient<Operations, ClientUse, Added & DefinitionDeps<B>>,
 	): ServiceCommand<
 		B,
 		ApiTree<Raw, Operations, ClientUse, Dynamic>,
-		Omit<Deps & Added, "api">,
+		ServiceNeeds<Deps, Added, AuthUse>,
 		ReturnType<this["client"]>
 	>;
 	/** Context factories or Extensions every generated command `.use()`s, which types `ctx` in the callbacks after it. */
