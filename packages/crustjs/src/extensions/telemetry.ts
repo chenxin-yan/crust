@@ -3,7 +3,7 @@ import { isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
 import type {
-	NamedExtension,
+	NamedRootExtension,
 	ExtensionContext,
 	ExtensionFactory,
 	InvocationOutcome,
@@ -135,12 +135,12 @@ type TelemetryCommands<Command extends string> = string extends Command
 interface TelemetryExtension {
 	<const Command extends string>(
 		options: TelemetryOptions & { commandName: Command },
-	): NamedExtension<typeof TELEMETRY, TelemetryCommands<Command>>;
+	): NamedRootExtension<typeof TELEMETRY, TelemetryCommands<Command>>;
 	(
 		options: TelemetryOptions & { commandName?: undefined },
-	): NamedExtension<typeof TELEMETRY, readonly [TelemetryCommandDefinition]>;
+	): NamedRootExtension<typeof TELEMETRY, readonly [TelemetryCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: TelemetryOptions): NamedExtension<typeof TELEMETRY>;
+	(options: TelemetryOptions): NamedRootExtension<typeof TELEMETRY>;
 	readonly id: typeof TELEMETRY;
 }
 
@@ -234,7 +234,8 @@ const telemetryFactory: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof TELEMETRY
+	typeof TELEMETRY,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(TELEMETRY, { scope: "root" }).factory((extension, options) => {
 		const commandName = options.commandName ?? DEFAULT_TELEMETRY_COMMAND;

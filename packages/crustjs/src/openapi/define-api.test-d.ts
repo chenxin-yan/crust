@@ -260,6 +260,8 @@ function _typecheckSpecIsAUrlOrAnObject() {
 }
 
 function _typecheckAddTakesWholeDefinitions() {
+	// @ts-expect-error -- commands contributed to a service are children too
+	defineApi({ spec, baseUrl }).add("tools", defineCommand("docs").extend(help()));
 	const erased: AnyCommandDefinition = purge;
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
 	const api = defineApi({ spec, baseUrl }).add("", erased);

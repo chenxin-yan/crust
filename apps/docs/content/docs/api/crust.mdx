@@ -21,7 +21,7 @@ Compose commands into a tree by attaching them with [`.add()`](#adddefinitions),
   ../../../examples/api/crust.ts#root
 </include>
 
-- **One definition type:** There is no separate root class. Any command definition whose Context demands are satisfied can be passed to [`execute()`](#executeapp-options), [`run()`](#runapp-path-input-options), [`at()`](#atapp-path), or [`snapshot()`](#snapshotapp), or attached under another command with [`.add()`](#adddefinitions).
+- **One definition type:** There is no separate root class. Once the command’s dependencies are satisfied, you can pass it to [`execute()`](#executeapp-options), [`run()`](#runapp-path-input-options), [`at()`](#atapp-path), or [`snapshot()`](#snapshotapp). To attach it with [`.add()`](#adddefinitions), keep entry-only Extensions on the host.
 - **Renaming:** `definition.as(name)` returns a copy with a new identity and name and without aliases, so you can register the same definition more than once under different names.
 - **Metadata:** `description`, `usage`, `examples`, `sections`, and keys packages add through [`CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) (such as [`mcp`](/docs/modules/mcp#the-mcp-key)) apply on any command.
 - **Root metadata:** `version` is exposed on the root snapshot and checked at compile time by Extensions that [require root metadata](/docs/guide/extensions#required-root-metadata). A child command's `version` never becomes the host application's version after attachment.
@@ -60,7 +60,7 @@ The last two columns are the `DEFINITION` reason.
 
 TypeScript checks what it can infer. Core checks the assembled definitions:
 
-- **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
+- **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, known root-only Extension placements, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
 - **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), root-only Extensions attached below the root (`root-only-extension`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
 - Definition checks run from source and during [`crust build`](/docs/modules/crust) validation. `--no-validate` skips them. Built artifacts omit these checks, so keep definitions static and validate any names or flags you derive at runtime.
 
@@ -288,6 +288,7 @@ const whoami = defineCommand("whoami")
 
 Registers one or more command definitions as separate child commands under their defined names. See the [composition example](#definecommandname-meta), which adds `deploy` twice with `.as()`.
 
+- **Placement:** TypeScript rejects a child that is known to install a root-only Extension, even after `.as()` or `.defer()`. Keep the reusable definition separate: use `host.add(ops)` and `execute(ops.extend(help()))`. Crust checks dynamic registrations when it prepares the command.
 - **Name collisions:** Sibling names and aliases must not collide. `.add()` checks them immediately without expanding [`.defer()`](#defercallback) bodies.
 - **Context demands:** Demands of added definitions and their descendants propagate upward until a parent `.provide()` or an Extension satisfies them. A parent group that only adds children does not need to `.use()` their Contexts and does not parse their flags.
 - **Flag visibility:** An added command parses only its own local flags, active Extension global flags from its ancestors, and the flags of Contexts it declares with `.use()`. It never inherits a parent's local flags or Contexts the parent provided without `.use()`.

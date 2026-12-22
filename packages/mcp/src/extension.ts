@@ -124,7 +124,8 @@ export const mcp: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof MCP
+	typeof MCP,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(MCP, { scope: "root" })
 		.owns({ commands: { mcp: true } })

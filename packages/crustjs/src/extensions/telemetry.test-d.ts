@@ -101,7 +101,8 @@ function _telemetryDynamicCommand(commandName: string, options: { commandName?: 
 				never,
 				NoKeys,
 				NoKeys,
-				"crust:telemetry"
+				"crust:telemetry",
+				"root"
 			>
 		>
 	>;

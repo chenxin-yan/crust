@@ -5,6 +5,7 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { captureExecute } from "../testing/index.ts";
 import { defineCommand } from "./crust.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { snapshot } from "./invocation.ts";
 import { at } from "./run-invocation.ts";
 
@@ -237,11 +238,10 @@ describe("Extension placement", () => {
 		await expect(
 			snapshot(root.add(defineCommand("child").extend(defineExtension("audit")))),
 		).rejects.toThrow(/already registered/);
-		await expect(
-			snapshot(
-				root.add(defineCommand("child").extend(defineExtension("shell", { scope: "root" }))),
-			),
-		).rejects.toThrow(/application root/);
+		const child: AnyCommandDefinition = defineCommand("child").extend(
+			defineExtension("shell", { scope: "root" }),
+		);
+		await expect(snapshot(root.add(child))).rejects.toThrow(/application root/);
 		await expect(
 			snapshot(
 				root

@@ -1,7 +1,7 @@
 import type { JsonObject } from "@crustjs/utils/json";
 
 import { defineExtension } from "../api/extension.ts";
-import type { NamedExtension, ExtensionFactory } from "../api/extension.ts";
+import type { NamedRootExtension, ExtensionFactory } from "../api/extension.ts";
 import type { CommandInputSchema } from "../command/command-input.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
@@ -68,23 +68,27 @@ export interface SchemaExtension {
 	<const Name extends string>(
 		options: SchemaOptions & { commandName: Name },
 	): string extends Name
-		? NamedExtension<
+		? NamedRootExtension<
 				typeof SCHEMA,
 				ReadonlyArray<AnyCommandDefinition>,
 				{ local: typeof llmsFlags }
 			>
-		: NamedExtension<
+		: NamedRootExtension<
 				typeof SCHEMA,
 				readonly [SchemaCommandDefinition<Name>],
 				{ local: typeof llmsFlags }
 			>;
 	(
 		options?: SchemaOptions & { commandName?: undefined },
-	): NamedExtension<typeof SCHEMA, readonly [SchemaCommandDefinition], { local: typeof llmsFlags }>;
+	): NamedRootExtension<
+		typeof SCHEMA,
+		readonly [SchemaCommandDefinition],
+		{ local: typeof llmsFlags }
+	>;
 	// Omitted `Commands` is the open command namespace.
 	(
 		options?: SchemaOptions,
-	): NamedExtension<
+	): NamedRootExtension<
 		typeof SCHEMA,
 		ReadonlyArray<AnyCommandDefinition>,
 		{ local: typeof llmsFlags }
@@ -109,7 +113,8 @@ const schemaFactory: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof SCHEMA
+	typeof SCHEMA,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(SCHEMA, { scope: "root" }).factory((extension, options = {}) =>
 		extension

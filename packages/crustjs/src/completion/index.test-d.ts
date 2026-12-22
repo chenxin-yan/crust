@@ -86,7 +86,8 @@ function _typecheckDynamicNameOpensTree(commandName: string) {
 				never,
 				NoKeys,
 				NoKeys,
-				"crust:completion"
+				"crust:completion",
+				"root"
 			>
 		>
 	>;

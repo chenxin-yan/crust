@@ -52,7 +52,8 @@ export const skillFiles: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof SKILLS
+	typeof SKILLS,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(SKILLS, { scope: "root" }).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built
