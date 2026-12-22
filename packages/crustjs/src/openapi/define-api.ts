@@ -209,7 +209,7 @@ type ServiceCommand<
 
 type ServiceRoot<B, Needs> = [FactsOf<B>] extends [never]
 	? never
-	: "api" extends keyof ProvidersOf<B>
+	: "api" extends (string extends keyof ProvidersOf<B> ? never : keyof ProvidersOf<B>)
 		? { readonly FIX_DUPLICATE_CONTEXT: "This service supplies api; remove the other api provider" }
 		: ProvidersOf<B> extends Pick<Needs, keyof Needs & keyof ProvidersOf<B>>
 			? B

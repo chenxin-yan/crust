@@ -127,6 +127,8 @@ const baseUrl = "https://api.acme.test";
 
 function _typecheckRegisteredSpecById() {
 	const acme = defineApi({ id: "acme", spec, baseUrl });
+	// A spread does not prove that the service client is already provided.
+	acme.command(defineCommand("gh").provide(...(maybeQuery ? [region()] : [])));
 	// @ts-expect-error -- a service supplies its own client
 	acme.command(defineCommand("tool").provide(acme.client()));
 	// @ts-expect-error -- the standalone contribution is not part of service assembly
