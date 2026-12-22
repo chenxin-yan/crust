@@ -455,14 +455,14 @@ export type EntryReadiness<
 	Name extends string,
 	Tree,
 	S extends AnyBuilderFacts,
-	Missing extends string = keyof Outstanding<S> & string,
+	Missing extends string = string extends keyof Outstanding<S>
+		? never
+		: keyof Outstanding<S> & string,
 > =
 	IsAny<S> extends true
 		? true | string
-		: string extends Missing
-			? [S["required"]] extends [never]
-				? `Conflicting Context requirements in "${Name}"`
-				: true
+		: [Outstanding<S>] extends [never]
+			? `Conflicting Context requirements in "${Name}"`
 			: [Missing] extends [never]
 				? ReadyUnless<ScopeErrors<Name, Tree, EmptyScope, S["providers"], ScopeData<S, NoKeys>>>
 				: Missing extends unknown
@@ -642,7 +642,7 @@ type UsedIds<Us extends ReadonlyArray<UseSource>> = {
 			? LiteralId<Id>
 			: never
 		: never;
-}[number];
+}[keyof Us & `${number}`];
 
 export type AfterUse<
 	Name extends string,
@@ -662,9 +662,9 @@ export type AfterUse<
 	Tree,
 	Facts & { readonly required: UsedContexts<Us> } & (Us extends ReadonlyArray<AnyContextFactory>
 			? NoKeys
-			: IsStaticTuple<Us> extends true
-				? { readonly usedIds: Record<UsedIds<Us>, true> }
-				: NoKeys),
+			: IsUnion<Us> extends true
+				? NoKeys
+				: { readonly usedIds: Record<UsedIds<Us>, true> }),
 	Result,
 	Meta
 >;

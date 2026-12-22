@@ -1,5 +1,5 @@
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionFactory, OwnedKeyCheckContext } from "../api/extension.ts";
+import type { NamedExtension, ExtensionFactory, OwnedKeyCheckContext } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import { builtEntryName } from "../command/execute-invocation.ts";
@@ -14,6 +14,8 @@ import { renderFish } from "./templates/fish.ts";
 import { renderPowerShell } from "./templates/powershell.ts";
 import { renderZsh } from "./templates/zsh.ts";
 import { textOutput } from "./text-output.ts";
+
+const COMPLETION = "crust:completion";
 
 export type { Completer } from "./complete.ts";
 
@@ -136,31 +138,28 @@ type CompletionCommands<Name extends string> = string extends Name
 export interface CompletionExtension {
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name; version: string },
-	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>>;
+	): NamedExtension<typeof COMPLETION, CompletionCommands<Name>>;
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name },
-	): Extension<NoKeys, [], NoKeys, CompletionCommands<Name>, "version">;
+	): NamedExtension<typeof COMPLETION, CompletionCommands<Name>, NoKeys, "version">;
 	(
 		options: CompletionOptions & { commandName?: undefined; version: string },
-	): Extension<
-		NoKeys,
-		[],
-		NoKeys,
+	): NamedExtension<
+		typeof COMPLETION,
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition]
 	>;
 	(
 		options?: CompletionOptions & { commandName?: undefined },
-	): Extension<
-		NoKeys,
-		[],
-		NoKeys,
+	): NamedExtension<
+		typeof COMPLETION,
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition],
+		NoKeys,
 		"version"
 	>;
 	// Omitted `Commands` is the open command namespace.
-	(options: CompletionOptions & { version: string }): Extension<NoKeys, [], NoKeys>;
-	(options?: CompletionOptions): Extension<NoKeys, [], NoKeys, OpenCommands, "version">;
-	readonly id: string;
+	(options: CompletionOptions & { version: string }): NamedExtension<typeof COMPLETION>;
+	(options?: CompletionOptions): NamedExtension<typeof COMPLETION, OpenCommands, NoKeys, "version">;
+	readonly id: typeof COMPLETION;
 }
 
 // Each exported renderer references only its own shell's template, so a CLI that renders one
@@ -250,9 +249,13 @@ const completionFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition]
+	readonly [CompletionCommandDefinition<string>, CompleteCommandDefinition],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof COMPLETION
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:completion", { scope: "root" })
+	defineExtension(COMPLETION, { scope: "root" })
 		.owns(
 			// A conditional the bundler folds, so a Crust-built bundle drops the checks it never runs.
 			typeof __CRUST_BUILT__ !== "undefined"

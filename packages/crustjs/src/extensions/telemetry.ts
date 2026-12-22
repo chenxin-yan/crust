@@ -3,7 +3,7 @@ import { isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
 import type {
-	Extension,
+	NamedExtension,
 	ExtensionContext,
 	ExtensionFactory,
 	InvocationOutcome,
@@ -17,6 +17,8 @@ import type {
 import type { CommandShape } from "../command/typed-run.ts";
 import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
+
+const TELEMETRY = "crust:telemetry";
 
 /** One usage event. It never carries argument or flag values. */
 export interface TelemetryEvent {
@@ -133,13 +135,13 @@ type TelemetryCommands<Command extends string> = string extends Command
 interface TelemetryExtension {
 	<const Command extends string>(
 		options: TelemetryOptions & { commandName: Command },
-	): Extension<NoKeys, [], NoKeys, TelemetryCommands<Command>>;
+	): NamedExtension<typeof TELEMETRY, TelemetryCommands<Command>>;
 	(
 		options: TelemetryOptions & { commandName?: undefined },
-	): Extension<NoKeys, [], NoKeys, readonly [TelemetryCommandDefinition]>;
+	): NamedExtension<typeof TELEMETRY, readonly [TelemetryCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options: TelemetryOptions): Extension<NoKeys, [], NoKeys>;
-	readonly id: string;
+	(options: TelemetryOptions): NamedExtension<typeof TELEMETRY>;
+	readonly id: typeof TELEMETRY;
 }
 
 const SEND_TIMEOUT_MS = 1000;
@@ -228,9 +230,13 @@ const telemetryFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [TelemetryCommandDefinition<string>]
+	readonly [TelemetryCommandDefinition<string>],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof TELEMETRY
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:telemetry", { scope: "root" }).factory((extension, options) => {
+	defineExtension(TELEMETRY, { scope: "root" }).factory((extension, options) => {
 		const commandName = options.commandName ?? DEFAULT_TELEMETRY_COMMAND;
 		return extension
 			.add(telemetryCommand(options, commandName))

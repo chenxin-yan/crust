@@ -821,6 +821,14 @@ export type ExtensionFactory<
 	Id
 >;
 
+/** @internal Use the factory result so declaration emit names the public Extension, not this alias. */
+export type NamedExtension<
+	Id extends string,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
+	Flags extends ExtensionFlagsDef = NoKeys,
+	Meta extends RootMetaKey = never,
+> = ReturnType<ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id>>;
+
 type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends string> = ((
 	...args: Args
 ) => E) & { readonly id: Id };

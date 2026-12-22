@@ -3,7 +3,7 @@ import { isWithin, resolvePathLike } from "@crustjs/utils/path";
 
 import { defineExtension } from "../api/extension.ts";
 import type {
-	Extension,
+	NamedExtension,
 	ExtensionFactory,
 	ExtensionSectionContribution,
 } from "../api/extension.ts";
@@ -194,13 +194,13 @@ type SkillCommands<Command extends string> = string extends Command
 export interface SkillsExtension {
 	<const Command extends string>(
 		options: SkillsOptions & { commandName: Command },
-	): Extension<NoKeys, [], NoKeys, SkillCommands<Command>>;
+	): NamedExtension<typeof SKILLS, SkillCommands<Command>>;
 	(
 		options?: SkillsOptions & { commandName?: undefined },
-	): Extension<NoKeys, [], NoKeys, readonly [SkillCommandDefinition]>;
+	): NamedExtension<typeof SKILLS, readonly [SkillCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SkillsOptions): Extension<NoKeys, [], NoKeys>;
-	readonly id: string;
+	(options?: SkillsOptions): NamedExtension<typeof SKILLS>;
+	readonly id: typeof SKILLS;
 }
 
 const skillFactory: ExtensionFactory<
@@ -208,7 +208,11 @@ const skillFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [SkillCommandDefinition<string>]
+	readonly [SkillCommandDefinition<string>],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof SKILLS
 > = /* @__PURE__ */ (() =>
 	defineExtension(SKILLS, { scope: "root" }).factory((extension, options = {}) => {
 		const commandName = options.commandName ?? DEFAULT_SKILL_COMMAND_NAME;

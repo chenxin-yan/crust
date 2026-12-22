@@ -256,7 +256,9 @@ export interface Api<
 			? readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>]
 			: readonly [],
 		never,
-		NoKeys
+		NoKeys,
+		NoKeys,
+		typeof API
 	>;
 	/**
 	 * The `api` Context: `.use(acme.client)` in a command, then `await ctx.api`. Each `.auth()` makes
