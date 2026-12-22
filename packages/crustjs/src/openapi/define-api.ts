@@ -487,6 +487,7 @@ function apiExtension(
 	 * path names and `command` has the shape of. Reads no group file a path does not route through.
 	 */
 	const generatedAt = (
+		scopeDepth: number,
 		path: ReadonlyArray<string>,
 		command: () => CommandSnapshot,
 		commandPathOf: ExtensionContext["commandPathOf"],
@@ -496,7 +497,7 @@ function apiExtension(
 			readonly words: ReadonlyArray<string>;
 			readonly mount: ReadonlyArray<string>;
 		}> = [];
-		for (let depth = 1; depth < path.length; depth++) {
+		for (let depth = scopeDepth; depth < path.length; depth++) {
 			for (const definition of generated) {
 				if (definition.name !== path[depth]) {
 					continue;
@@ -508,7 +509,7 @@ function apiExtension(
 				const words = path.slice(depth);
 				if (mount.length === depth + 1 && mount.every((word, at) => word === path[at])) {
 					const found = planAt(words);
-					return found === undefined ? [] : [{ ...found, path: path.slice(1) }];
+					return found === undefined ? [] : [{ ...found, path: path.slice(scopeDepth) }];
 				}
 				tails.push({ words, mount });
 			}
@@ -516,7 +517,7 @@ function apiExtension(
 		return tails.flatMap(({ words, mount }) => {
 			const found = planAt(words);
 			return found !== undefined && isPlannedCommand(command(), found.plan)
-				? [{ ...found, path: [...mount.slice(1, -1), ...words] }]
+				? [{ ...found, path: [...mount.slice(scopeDepth, -1), ...words] }]
 				: [];
 		});
 	};
@@ -552,8 +553,12 @@ function apiExtension(
 			}
 		})
 		.preRun(async (ctx) => {
-			const [root, api, preview] = ctx.commandPath;
-			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
+			const { path } = ctx.scope;
+			if (
+				ctx.commandPath.length === path.length + 2 &&
+				ctx.commandPath[path.length] === "api" &&
+				ctx.commandPath[path.length + 1] === "preview"
+			) {
 				const { target, argv } = ctx.input.args;
 				// A request path is previewed by the command itself; its values are not checked yet.
 				if (!isStringArray(target)) {
@@ -564,11 +569,16 @@ function apiExtension(
 					return;
 				}
 				const parsed = await ctx.parseCommandArgv(
-					[root, ...target],
+					[...path, ...target],
 					isStringArray(argv) ? argv : [],
 				);
 				// Read only when the commands are looked up by snapshot, so nothing is projected before then.
-				const candidates = generatedAt(parsed.path, () => parsed.command, ctx.commandPathOf);
+				const candidates = generatedAt(
+					path.length,
+					parsed.path,
+					() => parsed.command,
+					ctx.commandPathOf,
+				);
 				const [found] = candidates;
 				if (found === undefined) {
 					throw new CrustError(
@@ -579,7 +589,7 @@ function apiExtension(
 				}
 				if (candidates.length > 1) {
 					const where = candidates
-						.map(({ path, plan }) => `"${path.join(" ")}" (${plan.op.id})`)
+						.map(({ path: candidate, plan }) => `"${candidate.join(" ")}" (${plan.op.id})`)
 						.join(" or ");
 					throw new CrustError(
 						"PARSE",

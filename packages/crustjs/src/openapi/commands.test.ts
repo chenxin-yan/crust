@@ -918,6 +918,31 @@ function guardedApp() {
 }
 
 describe("api preview", () => {
+	it("previews generated commands and raw paths relative to each service placement", async () => {
+		const calls = stubFetch(() => Response.json([]));
+		const api = buildApi();
+		const billing = defineCommand("billing")
+			.extend(api.extension)
+			.add(...api.commands);
+		const host = defineCommand("cli").add(billing, billing.as("mirror"));
+		for (const [app, path] of [
+			[billing, []],
+			[host, ["billing"]],
+			[host, ["mirror"]],
+		] as const) {
+			for (const [target, url] of [
+				[["get-status"], "https://api.example.com/v1/status"],
+				[["users", "get-user", "--", "42"], "https://api.example.com/v1/users/42"],
+				[["/status"], "https://api.example.com/v1/status"],
+			] as const) {
+				const preview = await captureExecute(app, [...path, "api", "preview", ...target]);
+				expect(preview.exitCode, preview.stderr).toBe(0);
+				expect(JSON.parse(preview.stdout)).toMatchObject({ method: "GET", url });
+			}
+		}
+		expect(calls).toEqual([]);
+	});
+
 	it("prints the request a generated command would send, and touches nothing", async () => {
 		const { app, sent, untouched } = guardedApp();
 

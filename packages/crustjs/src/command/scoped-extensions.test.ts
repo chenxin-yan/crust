@@ -9,6 +9,37 @@ import { snapshot } from "./invocation.ts";
 import { at } from "./run-invocation.ts";
 
 describe("Extension placement", () => {
+	it("identifies the nearest contributor and inherits it on ordinary children", async () => {
+		const seen: Array<string | undefined> = [];
+		const info = defineCommand("info").add(defineCommand("detail").action(() => 1));
+		const feature = defineCommand("feature").extend(defineExtension("inner").add(info));
+		const outer = defineExtension("outer")
+			.add(feature)
+			.preRun(({ command }) => {
+				seen.push(command.extension);
+			});
+		const app = defineCommand("cli").extend(outer);
+		await executeCrust(app, ["feature", "info", "detail"]);
+		const tree = await snapshot(app);
+		expect(tree.subCommands.feature?.extension).toBe("outer");
+		expect(tree.subCommands.feature?.subCommands.info?.extension).toBe("inner");
+		expect(seen).toEqual(["inner"]);
+	});
+
+	it("finds the attached definition itself without mistaking a renamed copy for it", async () => {
+		const seen: Array<ReadonlyArray<string> | undefined> = [];
+		const observer = defineExtension("observer").preRun(({ commandPathOf }) => {
+			seen.push(commandPathOf(billing));
+		});
+		const billing = defineCommand("billing")
+			.extend(observer)
+			.add(defineCommand("read").action(() => 1));
+		const app = defineCommand("cli").add(billing, billing.as("copy"));
+		await executeCrust(app, ["billing", "read"]);
+		await executeCrust(app, ["copy", "read"]);
+		expect(seen).toEqual([["cli", "billing"], undefined]);
+	});
+
 	it("keeps identity lookup, local flags, hooks and cleanup on the selected path", async () => {
 		const events: Array<string> = [];
 		const observe = (id: string) =>
