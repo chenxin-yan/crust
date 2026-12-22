@@ -64,6 +64,16 @@ describe("resolveCommand — aliases", () => {
 		}
 	});
 
+	it("prefers the first registered sibling when aliases collide", () => {
+		const start = makeChild("start", ["s"]);
+		const serve = makeChild("serve", ["s"]);
+		const root = makeNode({ meta: "app", subCommands: { start, serve } });
+
+		const result = resolveCommand(root, ["s"]);
+		expect(result.command).toBe(start);
+		expect(result.commandPath).toEqual(["app", "start"]);
+	});
+
 	it("prefers a canonical name over an alias when both could match", () => {
 		// Pathological: a sibling's alias happens to equal another sibling's canonical name.
 		// TypeScript rejects this in statically known definitions. The resolver still

@@ -324,7 +324,10 @@ export function childRegistry(
 	let byAlias: Map<string, ChildEntry> | undefined;
 	for (const entry of byName.values()) {
 		for (const alias of entry.meta.aliases ?? []) {
-			(byAlias ??= new Map()).set(alias, entry);
+			byAlias ??= new Map();
+			if (!byAlias.has(alias)) {
+				byAlias.set(alias, entry);
+			}
 		}
 	}
 	const built = new Map<ChildEntry, CommandNode>();
