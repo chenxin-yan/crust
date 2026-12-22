@@ -6,7 +6,7 @@ import { run } from "../command/run-invocation.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 // The public entry's export, so that dropping it there fails the first check below.
 import type { Extension as PublicExtension } from "../index.ts";
-import type { CommandSection } from "../types.ts";
+import type { CommandSection, NoKeys } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -38,6 +38,26 @@ function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
 		{ local: { readonly verbose: { readonly type: "boolean" } } },
 		readonly [typeof command]
 	> = logging;
+}
+
+function _subtreeScope(scope: "root" | "subtree") {
+	type Policy = Extension<NoKeys, [], NoKeys, [], never, NoKeys, NoKeys, "policy", "subtree">;
+	const _default: Policy = defineExtension("policy");
+	const _explicit: Policy = defineExtension("policy", { scope: "subtree" });
+	const _factory: ExtensionFactory<
+		[],
+		NoKeys,
+		[],
+		NoKeys,
+		[],
+		never,
+		NoKeys,
+		NoKeys,
+		"policy",
+		"subtree"
+	> = defineExtension("policy").factory((e) => e);
+	// @ts-expect-error -- dynamic options do not guarantee subtree placement
+	const _dynamic: Policy = defineExtension("policy", { scope });
 }
 
 function _metadataRequirements() {
