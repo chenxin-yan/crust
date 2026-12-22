@@ -1,5 +1,9 @@
 import { defineExtension } from "../api/extension.ts";
-import type { NamedExtension, ExtensionFactory, OwnedKeyCheckContext } from "../api/extension.ts";
+import type {
+	NamedRootExtension,
+	ExtensionFactory,
+	OwnedKeyCheckContext,
+} from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import { builtEntryName } from "../command/execute-invocation.ts";
@@ -138,27 +142,29 @@ type CompletionCommands<Name extends string> = string extends Name
 export interface CompletionExtension {
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name; version: string },
-	): NamedExtension<typeof COMPLETION, CompletionCommands<Name>>;
+	): NamedRootExtension<typeof COMPLETION, CompletionCommands<Name>>;
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name },
-	): NamedExtension<typeof COMPLETION, CompletionCommands<Name>, NoKeys, "version">;
+	): NamedRootExtension<typeof COMPLETION, CompletionCommands<Name>, NoKeys, "version">;
 	(
 		options: CompletionOptions & { commandName?: undefined; version: string },
-	): NamedExtension<
+	): NamedRootExtension<
 		typeof COMPLETION,
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition]
 	>;
 	(
 		options?: CompletionOptions & { commandName?: undefined },
-	): NamedExtension<
+	): NamedRootExtension<
 		typeof COMPLETION,
 		readonly [CompletionCommandDefinition, CompleteCommandDefinition],
 		NoKeys,
 		"version"
 	>;
 	// Omitted `Commands` is the open command namespace.
-	(options: CompletionOptions & { version: string }): NamedExtension<typeof COMPLETION>;
-	(options?: CompletionOptions): NamedExtension<typeof COMPLETION, OpenCommands, NoKeys, "version">;
+	(options: CompletionOptions & { version: string }): NamedRootExtension<typeof COMPLETION>;
+	(
+		options?: CompletionOptions,
+	): NamedRootExtension<typeof COMPLETION, OpenCommands, NoKeys, "version">;
 	readonly id: typeof COMPLETION;
 }
 
@@ -253,7 +259,8 @@ const completionFactory: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof COMPLETION
+	typeof COMPLETION,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(COMPLETION, { scope: "root" })
 		.owns(

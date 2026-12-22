@@ -294,6 +294,7 @@ Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/m
 | `CommandHandle<Shape>`                       | Path-bound invoker returned by `at()`: a readonly `path` and `run()`                                      |
 | `ShapeRunOutcome<Shape>`                     | The `RunOutcome` of a command shape, with its result and event types                                      |
 | `CommandDefinition` / `AnyCommandDefinition` | Typed or erased command definitions returned by `defineCommand()`                                         |
+| `ChildCommandDefinition`                     | Constraint for helpers that accept children; excludes commands known to install root-only Extensions      |
 | `AnyCrust`                                   | Any executable command definition; broad `run()` resolves to `RunOutcome<unknown>` plus optional `events` |
 
 ```ts

@@ -25,7 +25,8 @@ export const man: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof MAN
+	typeof MAN,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(MAN, { scope: "root" }).factory((extension, options = {}) => {
 		// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built

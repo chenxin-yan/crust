@@ -159,7 +159,8 @@ type HelpResult<Commands extends ReadonlyArray<HelpCommandDefinition>> = Extensi
 	never,
 	NoKeys,
 	NoKeys,
-	typeof HELP
+	typeof HELP,
+	"root"
 >;
 
 export interface HelpExtension {

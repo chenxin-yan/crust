@@ -12,6 +12,7 @@ import type { Extension, UseSource, UsedContexts } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type {
 	AnyCommandDefinition,
+	ChildCommandDefinition,
 	CommandBuilder,
 	CommandConfig,
 	CommandDefinition,
@@ -20,6 +21,7 @@ import type {
 import type { CommandShape } from "../command/typed-run.ts";
 import type { ArgsDef, FlagsDef, MergeContext, NoKeys } from "../types.ts";
 import type {
+	AuthDeps,
 	ClientDeps,
 	ClientFlags,
 	ClientOptions,
@@ -83,7 +85,8 @@ type Overrides<Operations, Deps extends ContextMap> = unknown extends Operations
 	? { readonly [operationId: string]: OverrideEntry<Deps> }
 	: { readonly [Id in keyof Operations & string]?: OverrideEntry<Deps, Operations[Id]> };
 
-// The Context factories among `.use()` sources, a spread array's too: a Context's own `.use()` takes only those, so they are all `.auth()` can read.
+// Only Context factories feed `.auth()`. Collect spreads at the front: TypeScript
+// folds fixed entries between two spreads into the array when combining `.use()` calls.
 type ContextFactoriesOf<
 	Us extends ReadonlyArray<unknown>,
 	Acc extends ReadonlyArray<AnyContextFactory> = [],
@@ -94,7 +97,7 @@ type ContextFactoriesOf<
 		? ContextFactoriesOf<Init, Acc, Last extends AnyContextFactory ? [Last, ...Tail] : Tail>
 		: Us extends readonly []
 			? Acc
-			: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>, ...Tail];
+			: [...Array<Extract<Us[number], AnyContextFactory>>, ...Acc, ...Tail];
 
 type DefinitionDeps<D> =
 	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>
@@ -265,7 +268,13 @@ type ServiceRoot<B, Needs, Providers = KnownProviders<B>> = [FactsOf<B>] extends
 	: "api" extends keyof Providers
 		? { readonly FIX_DUPLICATE_CONTEXT: "This service supplies api; remove the other api provider" }
 		: Providers extends Pick<Needs, keyof Needs & keyof Providers>
-			? B
+			? B extends ChildCommandDefinition
+				? B
+				: Exclude<keyof Needs, keyof Providers> extends never
+					? B
+					: {
+							readonly FIX_MISSING_DEPENDENCY: "Provide the missing Contexts on the entry-only service builder";
+						}
 			: {
 					readonly FIX_DEPENDENCY_TYPE: "The supplied Contexts must match the service's dependencies";
 				};
@@ -352,7 +361,7 @@ export interface Api<
 	 * `client`; without `.auth()`, requests carry no credentials.
 	 */
 	auth(
-		auth: ApiAuth<ClientDeps<AuthUse>>,
+		auth: ApiAuth<AuthDeps<AuthUse>>,
 	): Api<
 		Operations,
 		Omit<Deps, "api"> & { api: ApiClient<Operations, ClientDeps<AuthUse>> },
@@ -380,7 +389,7 @@ export interface Api<
 		entries: Overrides<Operations, Deps>,
 	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw, Dynamic>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		group: string,
 		...definitions: Ds & { readonly [I in keyof Ds]: WholeDefinition<Ds[I]> }
 	): Api<

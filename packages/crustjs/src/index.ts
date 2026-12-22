@@ -56,6 +56,7 @@ export type {
 } from "./command/snapshot.ts";
 export type {
 	AnyCommandDefinition,
+	ChildCommandDefinition,
 	AnyCrust,
 	CommandConfig,
 	CommandDefinition,

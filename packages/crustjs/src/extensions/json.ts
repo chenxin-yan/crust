@@ -65,7 +65,8 @@ export const json: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof JSON_OUTPUT
+	typeof JSON_OUTPUT,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(JSON_OUTPUT).factory((extension) =>
 		extension

@@ -45,7 +45,7 @@ Replace `baseUrl` with your server's URL to run `bun run cli.ts users get usr_42
 
 `defineApi()` returns a frozen handle:
 
-- `acme.command(name, meta?)` / `acme.command(builder)`: terminal assembly that builds an attachable, renameable, executable command containing the [generated commands](#generated-commands), your `.add()` commands, `acme.client`, and (with `command: apiCommand`) `api` and [`api preview`](#preview-a-request). Pass a `defineCommand(...)` builder when attaching root-only providers or Extensions. Do not pair `.command()` with `.extend(acme.extension)`.
+- `acme.command(name, meta?)` / `acme.command(builder)`: terminal assembly that builds a command containing the [generated commands](#generated-commands), your `.add()` commands, `acme.client`, and (with `command: apiCommand`) `api` and [`api preview`](#preview-a-request). Pass a `defineCommand(...)` builder to configure the service before assembly. Do not pair `.command()` with `.extend(acme.extension)`.
 - `acme.client`: the `api` [Context](/docs/guide/contexts), declared with `.use(acme.client)` and read via `await ctx.api`. Each `.auth()` call creates a new `client`.
 - `acme.extension`: standalone Extension (`defineCommand("acme").extend(acme.extension)`) that provides `acme.client` and the spec build hook without generated operations or `.add()` commands. Include `command: apiCommand` for standalone `api` and `api preview`, or omit it for client-only use.
 
@@ -77,7 +77,7 @@ Because `.command()` returns an ordinary command definition, one CLI can mount s
 - Spec loading and command generation defer until expansion (routing into the service, [`snapshot()`](/docs/api/crust#snapshotapp), or `crust build`), so parent help and unrelated commands never read the spec.
 - Mounting the same service multiple times (such as `east` and `east.as("mirror")`) reuses its build files. For separately configured file-based services (even with the same document), use separate `defineApi()` calls with distinct `id`s. Standalone Extensions and `apiClient()` also need their own artifact directories.
 - Place services on separate branches of the tree. A service, its standalone Extension and `apiClient()` share the `crust:openapi` Extension id, so only one can be active on a command path.
-- Put root-only providers and Extensions on the host (or on the builder passed to `.command(builder)`).
+- To mount a service, install entry-only Extensions such as `help()` on the host. For a standalone service, you can install them on the builder passed to `.command(builder)`. The resulting command can only run as the root, so supply its required Contexts on that builder.
 
 ### The spec
 
@@ -422,6 +422,8 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
 `fn(input, { baseUrl })` returns default/credential headers or an `AuthAttempt`, running at most once per invocation on the first authenticated request (skipped for `auth: false`, `--list`, `--spec`, and `api preview`). All returned headers are treated as credentials and sent only to `baseUrl`'s origin.
 
 `input` is the [Context setup input](/docs/api/types#contextsetup-and-contextbag); `input.ctx` exposes only Context factories `.use()`d before `.auth()` (Extension Contexts such as `confirm` are not available in `fn`).
+
+If you pass a conditional array to `.use()`, supply every possible Context on the host. The callback sees only the selected Contexts. For example, if `profiles` can be empty in `.use(config, ...profiles)`, check the value of `await input.ctx.profile` for `undefined`. With `.use(config, ...profiles).use(region, ...accounts)`, the command always parses the flags declared by `region`, even if both arrays are empty.
 
 #### Auth that reads a flag
 

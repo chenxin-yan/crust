@@ -1,5 +1,5 @@
 import { defineExtension } from "../api/extension.ts";
-import type { NamedExtension, RootMetaKey, ExtensionContext } from "../api/extension.ts";
+import type { NamedRootExtension, RootMetaKey, ExtensionContext } from "../api/extension.ts";
 
 export type VersionValue = string | (() => string);
 
@@ -31,7 +31,7 @@ const versionFlag = {
 type VersionFlags = { readonly version: typeof versionFlag & { readonly short?: "v" | "V" } };
 
 const VERSION = "crust:version";
-type VersionRegistration<K extends RootMetaKey> = NamedExtension<
+type VersionRegistration<K extends RootMetaKey> = NamedRootExtension<
 	typeof VERSION,
 	[],
 	{ local: VersionFlags },

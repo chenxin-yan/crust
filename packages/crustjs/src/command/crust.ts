@@ -189,6 +189,12 @@ export interface AnyCommandDefinition {
 	readonly [commandDefinitionInternal]: CommandDefinitionInternal;
 }
 
+/** A command accepted by `.add()`. Erased definitions are checked at preparation. */
+export interface ChildCommandDefinition extends AnyCommandDefinition {
+	/** @internal */
+	readonly _placement?: "root or child";
+}
+
 /** @internal */
 export type CommandDefinitionData<D> = D extends {
 	readonly [commandDefinitionInternal]: infer Data;
@@ -387,6 +393,8 @@ export interface DeferredCommand<
 		> {
 	as<const N extends string>(name: N): DeferredCommand<N, readonly [], B>;
 	/** @internal */
+	readonly _placement: B["_placement"];
+	/** @internal */
 	readonly _state: B["_state"];
 	/** @internal */
 	readonly _stateIn: B["_stateIn"];
@@ -431,6 +439,10 @@ export class CommandBuilder<
 	declare readonly _contextProof: StateSink<[Flags, A, Ctx, Facts["demands"], Facts["required"]]>;
 	/** @internal */
 	declare readonly _readiness: EntryReadiness<Name, Tree, Facts>;
+	/** @internal Only a definite registration rules out a child placement. */
+	declare readonly _placement: Facts["rootOnly"] extends true
+		? "root only: install entry-only Extensions on the host"
+		: "root or child";
 	/** @internal — builder state read through `this` so method signatures never name class parameters. */
 	declare readonly _state: {
 		readonly name: Name;
@@ -776,14 +788,14 @@ export class CommandBuilder<
 	}
 
 	/**
-	 * Register inert reusable command definitions, each
-	 * under its own carried name (use `.as(name)` to rename).
+	 * Attach commands under their declared names (use `.as(name)` to rename).
+	 * Keep entry-only Extensions on the host, not on the attached commands.
 	 *
 	 * Sibling names and aliases are checked immediately. Use `await snapshot(app)`
 	 * to validate the full tree without running Command Actions.
 	 */
 	add<
-		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
+		const Ds extends ReadonlyArray<ChildCommandDefinition> = never,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,

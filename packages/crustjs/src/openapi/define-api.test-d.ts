@@ -268,6 +268,8 @@ function _typecheckSpecIsAUrlOrAnObject() {
 }
 
 function _typecheckAddTakesWholeDefinitions() {
+	// @ts-expect-error -- commands contributed to a service are children too
+	defineApi({ spec, baseUrl }).add("tools", defineCommand("docs").extend(help()));
 	const erased: AnyCommandDefinition = purge;
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
 	defineApi({ spec, baseUrl }).add("", erased);
@@ -406,8 +408,14 @@ function _typecheckChainContexts() {
 	// @ts-expect-error -- `.add()` takes command definitions, not objects that look like one
 	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
-	const root = defineCommand("acme").extend(help(), confirmation());
-	void run(acme.command(root.provide(account(), region())), []);
+	const root = defineCommand("acme").extend(confirmation());
+	const entry = root.extend(help());
+	const standalone = acme.command(entry.provide(account(), region()));
+	void run(standalone, []);
+	// @ts-expect-error -- the service retains the entry builder's root-only Extension
+	defineCommand("suite").add(standalone.as("east"));
+	// @ts-expect-error -- an entry-only service cannot get region from an ancestor
+	acme.command(entry.provide(account()));
 	const missingRegion = acme.command(root.provide(account()));
 	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `region`, which the added `purge` uses
 	void run(defineCommand("suite").add(missingRegion), []);
@@ -465,6 +473,38 @@ declare const login: {
 	};
 	token: (options: { signal: AbortSignal; baseUrl: string }) => Promise<{ value: string }>;
 };
+
+function _typecheckAuthSpreads(enabled: boolean) {
+	const head = defineContext("head").setup(() => 1);
+	const requiredRegion = defineContext("region")
+		.flags({ region: { type: "string", required: true, description: "Region" } })
+		.setup(({ flags }) => flags.region);
+	const profiles = enabled ? [profile] : [];
+	const accounts = enabled ? [account] : [];
+	const service = defineApi({ spec, baseUrl, command: apiCommand })
+		.use(head, ...profiles)
+		.use(requiredRegion, ...accounts)
+		.auth(async ({ ctx }) => {
+			type _Head = Expect<Equal<Awaited<typeof ctx.head>, number>>;
+			type _Region = Expect<Equal<Awaited<typeof ctx.region>, string>>;
+			// @ts-expect-error -- the account spread may be empty
+			const _id = (await ctx.account).id;
+			return { authorization: (await ctx.account)?.id ?? (await ctx.region) };
+		});
+	const read = defineCommand("read")
+		.use(service.client)
+		.action(({ flags }) => flags.region.toUpperCase());
+	const root = defineCommand("acme").provide(head(), profile(), requiredRegion());
+	// @ts-expect-error -- the host must still provide a possible account
+	void run(root.extend(service.extension), []);
+	const mounted = service.command(root.provide(account()).add(read));
+	void run(mounted, ["read"], { flags: { region: "eu" } });
+	// @ts-expect-error -- region is fixed between the two spreads
+	void run(mounted, ["read"]);
+	void run(mounted, ["api"], { args: { path: "/x" }, flags: { region: "eu" } });
+	// @ts-expect-error -- the raw command also requires region
+	void run(mounted, ["api"], { args: { path: "/x" } });
+}
 
 function _typecheckAuthChain() {
 	// `auth` reads exactly the Contexts of the factories `.use()`d before it.

@@ -1,7 +1,7 @@
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
 import { defineExtension } from "../api/extension.ts";
-import type { NamedExtension, ExtensionFactory } from "../api/extension.ts";
+import type { NamedRootExtension, ExtensionFactory } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import { builtEntryName } from "../command/execute-invocation.ts";
@@ -82,13 +82,13 @@ export interface SearchExtension {
 	<const Name extends string>(
 		options: SearchOptions & { commandName: Name },
 	): string extends Name
-		? NamedExtension<typeof SEARCH>
-		: NamedExtension<typeof SEARCH, readonly [SearchCommandDefinition<Name>]>;
+		? NamedRootExtension<typeof SEARCH>
+		: NamedRootExtension<typeof SEARCH, readonly [SearchCommandDefinition<Name>]>;
 	(
 		options?: SearchOptions & { commandName?: undefined },
-	): NamedExtension<typeof SEARCH, readonly [SearchCommandDefinition]>;
+	): NamedRootExtension<typeof SEARCH, readonly [SearchCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
-	(options?: SearchOptions): NamedExtension<typeof SEARCH>;
+	(options?: SearchOptions): NamedRootExtension<typeof SEARCH>;
 	readonly id: typeof SEARCH;
 }
 
@@ -101,7 +101,8 @@ const searchFactory: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof SEARCH
+	typeof SEARCH,
+	"root"
 > = /* @__PURE__ */ (() =>
 	defineExtension(SEARCH, { scope: "root" }).factory((extension, options = {}) => {
 		const name = options.commandName ?? "search";
