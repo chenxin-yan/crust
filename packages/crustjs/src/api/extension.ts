@@ -1267,6 +1267,7 @@ export function defineExtension<
 	id: Id,
 	options: { readonly scope: "root" },
 ): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "root">;
+/** Define an Extension for the attached command and its descendants. Use a unique id on each command path. */
 export function defineExtension<
 	MetaKeys extends RootMetaKey = never,
 	const Id extends string = string,
