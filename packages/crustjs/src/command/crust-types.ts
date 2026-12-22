@@ -4,7 +4,6 @@ import type { DefiningOf } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	AnyContextInstance,
-	ContextDepsOf,
 	ContextValue,
 	ContextMap,
 	ContextsOutput,
@@ -384,19 +383,26 @@ export type AnyBuilderFacts = BuilderFacts<
 
 export type ProvidersOf<S extends AnyBuilderFacts> = MergeProviders<S["defaults"], S["providers"]>;
 
+// Omit<never, …> turns conflicting reads into an open map. Preserve the conflict
+// through attachment unless an erased provider list left the supply open too.
 type Uncovered<Needs, Supply> = keyof Needs extends keyof Supply
 	? NoKeys
 	: keyof Needs & keyof Supply extends never
 		? Needs
-		: Omit<Needs, keyof Supply>;
+		: [Needs] extends [never]
+			? string extends keyof Supply
+				? NoKeys
+				: never
+			: Omit<Needs, keyof Supply>;
 
 /** Only the demands unsatisfied here travel up the tree. Never forward supplies to siblings. */
 export type Outstanding<S extends AnyBuilderFacts> = Uncovered<S["required"], ProvidersOf<S>>;
 
 // Keep setup dependencies keyed by their provider. An explicit value (including .of())
-// replaces the entire setup, not just its result.
+// replaces the entire setup, not just its result. Group the dependency functions, not
+// their arguments: an empty .of() branch would absorb other reads under the same name.
 type SetupsOf<C extends AnyContextInstance> = {
-	[I in C as I["name"]]: ContextDepsOf<I>;
+	[I in C as I["name"]]: NonNullable<DefiningOf<I>["_deps"]>;
 };
 
 // Conditional Extensions can contribute setups even when no default is guaranteed.
@@ -454,7 +460,9 @@ export type EntryReadiness<
 	IsAny<S> extends true
 		? true | string
 		: string extends Missing
-			? true
+			? [S["required"]] extends [never]
+				? `Conflicting Context requirements in "${Name}"`
+				: true
 			: [Missing] extends [never]
 				? ReadyUnless<ScopeErrors<Name, Tree, EmptyScope, S["providers"], ScopeData<S, NoKeys>>>
 				: Missing extends unknown
@@ -974,10 +982,10 @@ type Scope = {
 
 type EmptyScope = BuilderFacts["demands"] & { defaults: NoKeys; shadowed: false; installed: never };
 
-// Intersect before an empty setup (such as .of()) can absorb a sibling's dependencies.
-type SetupReads<Setups, Names = keyof Setups> = {
-	[K in Names & keyof Setups]: (deps: Setups[K]) => void;
-}[Names & keyof Setups] extends (deps: infer D) => void
+// Intersect dependencies across all selected providers and their possible setups.
+type SetupReads<Setups, Names = keyof Setups> = Setups[Names & keyof Setups] extends (
+	deps: infer D,
+) => void
 	? D
 	: never;
 
