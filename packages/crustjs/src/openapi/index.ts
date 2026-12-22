@@ -1,3 +1,5 @@
+export type { ApiClientOptions } from "./api-client.ts";
+export { apiClient } from "./api-client.ts";
 export type { ApiRequest, OpenApiSpec } from "./api-command.ts";
 export type { BearerCredential, BearerResolveOptions } from "./bearer-auth.ts";
 export { bearerAuth } from "./bearer-auth.ts";

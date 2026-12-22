@@ -1,0 +1,60 @@
+import type { Equal, Expect } from "../../tests/helpers.ts";
+import { defineCommand, defineContext, run, execute } from "../index.ts";
+import { apiClient, bearerAuth } from "./index.ts";
+
+const spec = new URL("./billing.openapi.jsonc", import.meta.url);
+const baseUrl = "https://api.example.com";
+
+function _typecheckClient() {
+	const profile = defineContext("profile")
+		.flags({ profile: { type: "string", description: "Account to use" } })
+		.setup(({ flags }) => flags.profile);
+	// The billing and acme specs are registered in define-api.test-d.ts.
+	const client = apiClient({
+		id: "billing",
+		spec,
+		baseUrl,
+		use: [profile],
+		auth: bearerAuth(async ({ ctx }) => {
+			type _Profile = Expect<Equal<Awaited<typeof ctx.profile>, string | undefined>>;
+			// @ts-expect-error -- the client cannot read itself
+			const _api = ctx.api;
+			return { value: (await ctx.profile) ?? "default" };
+		}),
+	});
+	const invoice = defineCommand("invoice")
+		.use(client)
+		.action(async ({ ctx, flags }) => {
+			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+			// @ts-expect-error -- only the client reads the profile Context
+			const _profile = ctx.profile;
+			const api = await ctx.api;
+			const result = await api.call("getInvoice", { path: { invoice: "42" } });
+			type _Invoice = Expect<Equal<typeof result, { total: number }>>;
+			// @ts-expect-error -- missing the required path parameter
+			await api.call("getInvoice");
+			// @ts-expect-error -- an operation of the other spec
+			await api.call("getUser", { path: { id: "42" } });
+			const response = await api.fetch("/invoices");
+			type _Response = Expect<Equal<typeof response, Response>>;
+		});
+	const app = defineCommand("tool").provide(profile()).extend(client).add(invoice);
+	void run(app, ["invoice"], { flags: { profile: "work" } });
+	// @ts-expect-error -- no raw command
+	void run(app, ["api"]);
+	// @ts-expect-error -- auth needs a profile provider
+	void execute(defineCommand("tool").extend(client));
+
+	// @ts-expect-error -- only auth consumes Contexts
+	apiClient({ spec, baseUrl, use: [profile] });
+	// @ts-expect-error -- a typed auth dependency must be declared at runtime too
+	apiClient<"billing", [typeof profile]>({ spec, baseUrl, auth: () => undefined });
+
+	const plain = apiClient({ spec, baseUrl });
+	defineCommand("plain")
+		.use(plain)
+		.action(async ({ ctx }) => {
+			const result = await (await ctx.api).call("anyOperation");
+			type _Untyped = Expect<Equal<typeof result, unknown>>;
+		});
+}

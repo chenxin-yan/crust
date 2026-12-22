@@ -6,9 +6,8 @@ import type {
 	ContextSetup,
 } from "../api/context.ts";
 import type { NoKeys } from "../types.ts";
-import type { DefineApiOptions } from "./define-api.ts";
-import type { Operation } from "./operations.ts";
 import { callOperation } from "./request.ts";
+import type { SpecSource } from "./spec-source.ts";
 import type { TypedCall, UntypedCall } from "./typed-client.ts";
 
 /**
@@ -31,13 +30,13 @@ export interface AuthAttempt {
 }
 
 /**
- * What a handle's `.auth()` takes: headers added to requests to the base URL's origin, e.g. an
+ * What `apiClient` and a handle's `.auth()` take: headers added to requests to the base URL's origin, e.g. an
  * `Authorization` header, or any default header such as `User-Agent` or an API-version header, or
  * an {@link AuthAttempt} with such headers. All of them are treated as credentials: they are never
  * sent off the base URL's origin.
  * Called at most once per invocation, on the first request that sends credentials: never for a
  * command that only reads the Context, nor for requests with `auth: false`. `input.ctx` has the
- * Contexts `Ctx` of the Context factories `.use()`d before `.auth()`; the second argument holds
+ * Contexts `Ctx` declared in `use` or by `.use()` before `.auth()`; the second argument holds
  * the `baseUrl` as configured.
  */
 export type ApiAuth<Ctx extends ContextMap = NoKeys> = (
@@ -228,18 +227,41 @@ export function fetchNextPage(
 	return fetchNext(path, init);
 }
 
+/** Only command clients can follow a next page. Keep the registry out of client-only CLIs. */
+function registerPagination(
+	client: ApiClient,
+	firstHop: (url: URL, init?: Parameters<ApiClient["fetch"]>[1]) => Hop,
+	step: (from: Hop, target: URL) => Hop,
+	send: (first: Hop) => Promise<Response>,
+): void {
+	const { baseUrl } = client;
+	nextPageFetchers.set(client, (path, init) => {
+		const target = resolveUrl(baseUrl, path);
+		return send(step(firstHop(target, init), target));
+	});
+}
+
+export function commandClientContext(
+	source: SpecSource,
+	auth?: ApiAuth,
+	use?: ReadonlyArray<AnyContextFactory>,
+): ContextFactory<"api", void, ApiClient> {
+	return apiClientContext(source, auth, use, registerPagination);
+}
+
 /**
- * The `api` Context of one `defineApi()` handle; `call()` reads its operation through `findOperation`,
+ * The `api` Context for a service; `call()` reads its operation from the pinned spec,
  * and `auth` reads the Contexts of `use`, which become the Context's dependencies.
  */
 export function apiClientContext(
-	options: Pick<DefineApiOptions, "baseUrl" | "fetch"> & { readonly auth?: ApiAuth },
-	findOperation: (operationId: string) => Promise<Operation>,
+	source: SpecSource,
+	resolveAuth?: ApiAuth,
 	use: ReadonlyArray<AnyContextFactory> = [],
+	paginate?: typeof registerPagination,
 ): ContextFactory<"api", void, ApiClient> {
 	const builder = defineContext("api").use(...use);
 	return builder.setup(async (input) => {
-		const origin = new URL(options.baseUrl).origin;
+		const origin = new URL(source.baseUrl).origin;
 		// `CREDENTIAL_HEADERS`, plus every auth header name once `auth` ran.
 		const credentialHeaders = [...CREDENTIAL_HEADERS];
 		let authState: Promise<AuthState> | undefined;
@@ -260,7 +282,7 @@ export function apiClientContext(
 			return { headers, retry: attempt?.retry };
 		}
 		const loadAuthState = async () =>
-			toAuthState(await options.auth?.(input, { baseUrl: options.baseUrl }));
+			toAuthState(await resolveAuth?.(input, { baseUrl: source.baseUrl }));
 
 		const firstHop = (
 			url: URL,
@@ -347,7 +369,7 @@ export function apiClientContext(
 						attached = state;
 					}
 				}
-				const response = await (options.fetch ?? fetch)(hop.url, {
+				const response = await (source.fetch ?? fetch)(hop.url, {
 					...hop.init,
 					headers,
 					redirect: redirect === "follow" ? "manual" : redirect,
@@ -381,17 +403,14 @@ export function apiClientContext(
 		}
 
 		const fetchPath: ApiClient["fetch"] = async (path, init) =>
-			send(firstHop(baseOriginUrl(options.baseUrl, path), init));
+			send(firstHop(baseOriginUrl(source.baseUrl, path), init));
 		const client: ApiClient = {
-			baseUrl: options.baseUrl,
+			baseUrl: source.baseUrl,
 			fetch: fetchPath,
 			call: async (operationId, callInput) =>
-				callOperation(fetchPath, await findOperation(operationId), callInput),
+				callOperation(fetchPath, await source.findOperation(operationId), callInput),
 		};
-		nextPageFetchers.set(client, (path, init) => {
-			const target = resolveUrl(options.baseUrl, path);
-			return send(step(firstHop(target, init), target));
-		});
+		paginate?.(client, firstHop, step, send);
 		return client;
 	});
 }

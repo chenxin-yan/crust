@@ -1,35 +1,34 @@
-import { artifactPath, isSourceRun } from "@crustjs/utils/artifacts";
-import { isPlainObject, isStringArray } from "@crustjs/utils/json";
-import { isUrl } from "@crustjs/utils/url";
+import { isSourceRun } from "@crustjs/utils/artifacts";
+import { isStringArray } from "@crustjs/utils/json";
 
-import type {
-	AnyContextFactory,
-	ContextBag,
-	ContextFactory,
-	ContextInstance,
-	ContextMap,
-} from "../api/context.ts";
+import type { AnyContextFactory, ContextBag, ContextFactory, ContextMap } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension, ExtensionContext, UseSource, UsedContexts } from "../api/extension.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { CrustError } from "../errors.ts";
-import type { FlagsDef, MergeContext, NoKeys } from "../types.ts";
+import type { MergeContext, NoKeys } from "../types.ts";
+import type {
+	ClientDeps,
+	ClientFlags,
+	ClientOptions,
+	ClientProvider,
+	UnionToIntersection,
+} from "./api-client.ts";
 import { createApiCommand } from "./api-command.ts";
-import type { ApiCommandDefinition, ApiRequest, OpenApiSpec, SpecDocument } from "./api-command.ts";
-import { apiClientContext } from "./client.ts";
+import type { ApiCommandDefinition, ApiRequest, SpecDocument } from "./api-command.ts";
+import { commandClientContext } from "./client.ts";
 import type { ApiAuth, ApiClient } from "./client.ts";
 import { generateCommands, operationRequest } from "./commands.ts";
 import type { AddedCommands, ConfirmResult, GeneratedDefinition } from "./commands.ts";
 import { buildProblems, planCommands } from "./lint.ts";
 import type { CommandPlan } from "./lint.ts";
-import { operationLabel, operations } from "./operations.ts";
+import { operationLabel } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { createPreviewCommand } from "./preview.ts";
 import type { GeneratedPreview } from "./preview.ts";
-import { givenJson } from "./schema.ts";
 import {
 	INDEX_FILE,
 	indexedCommands,
@@ -39,35 +38,18 @@ import {
 	specDataFiles,
 } from "./spec-data.ts";
 import type { DataFile, SpecIndex } from "./spec-data.ts";
-import { BUILT_SPEC_FILE, builtFilePath, readBuiltFile, readSpec } from "./spec-source.ts";
+import {
+	API,
+	BUILT_SPEC_FILE,
+	builtFilePath,
+	readBuiltFile,
+	specArtifact,
+	specSource,
+} from "./spec-source.ts";
+import type { SpecSource } from "./spec-source.ts";
 import type { SpecOperationsOf, Specs } from "./typed-client.ts";
 
-const API = "crust:openapi";
-
-export interface DefineApiOptions<Id extends string = string> {
-	/** The http: or https: URL request paths resolve against, e.g. `https://api.example.com/v1`. */
-	readonly baseUrl: string;
-	/**
-	 * Sends every request instead of the global `fetch`: the first, each redirect and each next page
-	 * separately, with `redirect: "manual"` where the client follows redirects itself, and the
-	 * `.auth()` headers already set, so the app can add
-	 * its own retry, proxy or logging. A 401 is still retried once after `.auth()` refreshes. Send
-	 * credentials through `.auth()`: headers this function adds itself also go to the other origins
-	 * redirects and next pages lead to.
-	 */
-	readonly fetch?: ((input: URL, init: RequestInit) => Promise<Response>) | undefined;
-	/**
-	 * The pinned OpenAPI document: a `file:` URL, such as
-	 * `new URL("./acme.openapi.jsonc", import.meta.url)`, read when a command first needs it, with
-	 * comments and trailing commas allowed; or the document as an object, kept in memory. `crust build`
-	 * copies a URL's document into the build as plain JSON, so it stays out of the bundle.
-	 */
-	readonly spec: URL | OpenApiSpec;
-	/**
-	 * The registered spec in `Specs` that types `call()`, needed only when several are registered,
-	 * and the directory `crust build` writes a URL's document to. Default: `"openapi"`.
-	 */
-	readonly id?: Id | undefined;
+export interface DefineApiOptions<Id extends string = string> extends ClientOptions<Id> {
 	/**
 	 * The next page's request for `--paginate`, or `undefined` after the last page.
 	 * Receives a copy of each successful response, so it may read the body. The next page
@@ -86,12 +68,6 @@ type Overrides<Operations, Deps extends ContextMap> = unknown extends Operations
 	? { readonly [operationId: string]: OverrideEntry<Deps> }
 	: { readonly [Id in keyof Operations & string]?: OverrideEntry<Deps, Operations[Id]> };
 
-type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
-	value: infer I,
-) => void
-	? I
-	: never;
-
 // The Context factories among `.use()` sources, a spread array's too: a Context's own `.use()` takes only those, so they are all `.auth()` can read.
 type ContextFactoriesOf<
 	Us extends ReadonlyArray<unknown>,
@@ -101,27 +77,6 @@ type ContextFactoriesOf<
 	: Us extends readonly []
 		? Acc
 		: [...Acc, ...Array<Extract<Us[number], AnyContextFactory>>];
-
-type FactoryContexts<F> = F extends AnyContextFactory ? UsedContexts<[F]> : never;
-
-// The Contexts of `Fs`: those of each factory a spread array may hold, as the client declares them all.
-type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? NoKeys
-	: UnionToIntersection<FactoryContexts<Fs[number]>> extends infer Deps extends ContextMap
-		? Deps
-		: NoKeys;
-
-// The flags a factory's `.use()` installs, from its data.
-type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends FlagsDef }
-	? Flags
-	: never;
-
-// The flags a command that uses the client parses: those each factory of `Fs` owns, transitively, a spread array's too.
-type ClientFlags<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number]] extends [never]
-	? NoKeys
-	: UnionToIntersection<FactoryFlags<Fs[number]>> extends infer Flags extends FlagsDef
-		? Flags
-		: NoKeys;
 
 type DefinitionDeps<D> =
 	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer Deps>
@@ -155,15 +110,7 @@ export interface Api<
 	/** Contributes the `api` command and provides the `api` Context; pass it to `.extend()`. */
 	readonly extension: Extension<
 		{ api: ApiClient<Operations, ClientDeps<ClientUse>> } & ClientDeps<ClientUse>,
-		readonly [
-			ContextInstance<
-				"api",
-				ApiClient<Operations, ClientDeps<ClientUse>>,
-				NoKeys,
-				ClientDeps<ClientUse>,
-				ClientFlags<ClientUse>
-			>,
-		],
+		ClientProvider<Operations, ClientUse>,
 		NoKeys,
 		readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>],
 		never,
@@ -267,16 +214,8 @@ interface ApiState {
 }
 
 /** What every handle of one `defineApi()` call shares. */
-interface ApiBase {
-	readonly id: string;
-	/** Whether `spec` is a file: URL, whose document `crust build` copies into the build. */
-	readonly isUrl: boolean;
-	readonly baseUrl: string;
-	readonly fetch?: DefineApiOptions["fetch"];
+interface ApiBase extends SpecSource {
 	readonly paginate?: DefineApiOptions["paginate"];
-	readonly findOperation: (operationId: string) => Promise<Operation>;
-	/** The spec, read once. */
-	readonly document: () => SpecDocument;
 	/**
 	 * The generated top-level commands of each chain whose `commands` was read, and the plans they
 	 * come from. Root commands from `.add("")` are left out: handles share them on purpose.
@@ -301,59 +240,11 @@ export function defineApi<const Id extends string = never>(
 	options: DefineApiOptions<Id>,
 ): Api<SpecOperationsOf<Specs, Id>>;
 export function defineApi(options: DefineApiOptions): ApiHandle {
-	const { spec, id = "openapi", paginate, baseUrl, fetch } = options;
-	if (
-		typeof __CRUST_BUILT__ === "undefined" &&
-		!/^https?:$/.test(URL.parse(baseUrl)?.protocol ?? "")
-	) {
-		throw new CrustError(
-			"DEFINITION",
-			`defineApi: \`baseUrl\` must be an http: or https: URL, such as "https://api.example.com/v1"; got ${JSON.stringify(baseUrl)}`,
-			{ subject: "extension", name: API, reason: "invalid-base-url" },
-		);
-	}
-	const fromUrl = isUrl(spec);
-	if (
-		typeof __CRUST_BUILT__ === "undefined" &&
-		(fromUrl ? spec.protocol !== "file:" : !isPlainObject(spec))
-	) {
-		throw new CrustError(
-			"DEFINITION",
-			"defineApi: `spec` must be a file: URL or the OpenAPI document as an object; specs are pinned, never fetched",
-			{ subject: "extension", name: API, reason: "invalid-spec" },
-		);
-	}
-
-	let loaded: SpecDocument | undefined;
-	const document = (): SpecDocument => (loaded ??= fromUrl ? readSpec(spec, id) : givenJson(spec));
-	let byId: Map<string, Array<Operation>> | undefined;
-	const findOperation = async (operationId: string): Promise<Operation> => {
-		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
-		const found = byId.get(operationId) ?? [];
-		const [operation] = found;
-		if (operation === undefined || found.length > 1) {
-			throw new Error(
-				operation === undefined
-					? `api: no operation "${operationId}" in the OpenAPI document`
-					: `api: the operationId "${operationId}" is ambiguous (${found.map((op) => operationLabel(op.method, op.path)).join(", ")})`,
-			);
-		}
-		return operation;
-	};
-
+	const source = specSource(options, "defineApi");
 	return createApi(
+		{ ...source, paginate: options.paginate, readCommands: new Map() },
 		{
-			id,
-			isUrl: fromUrl,
-			baseUrl,
-			fetch,
-			paginate,
-			findOperation,
-			document,
-			readCommands: new Map(),
-		},
-		{
-			client: apiClientContext({ baseUrl, fetch }, findOperation),
+			client: commandClientContext(source),
 			sources: [],
 			override: {},
 			added: [],
@@ -529,9 +420,9 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 		auth: (auth: ApiAuth) =>
 			createApi(base, {
 				...state,
-				client: apiClientContext(
-					{ baseUrl: base.baseUrl, fetch: base.fetch, auth },
-					base.findOperation,
+				client: commandClientContext(
+					base,
+					auth,
 					// As a Context's `.use()`, the client's takes Context factories only, not Extensions.
 					state.sources.filter((source) => "contextName" in source),
 				),
@@ -553,6 +444,14 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 		add: (group: string, ...definitions: ReadonlyArray<GeneratedDefinition>) =>
 			createApi(base, { ...state, added: [...state.added, { group, definitions }] }),
 	});
+}
+
+function commandsMismatch(detail: string): CrustError {
+	return new CrustError(
+		"DEFINITION",
+		`defineApi: ${detail}; take \`extension\` and \`commands\` from the same handle, and add \`commands\` whole (\`exclude\` an operation to leave it out)`,
+		{ subject: "extension", name: API, reason: "commands-mismatch" },
+	);
 }
 
 /**
@@ -622,12 +521,6 @@ function apiExtension(
 		});
 	};
 	const loadSpec = async () => base.document();
-	const mismatch = (detail: string) =>
-		new CrustError(
-			"DEFINITION",
-			`defineApi: ${detail}; take \`extension\` and \`commands\` from the same handle, and add \`commands\` whole (\`exclude\` an operation to leave it out)`,
-			{ subject: "extension", name: API, reason: "commands-mismatch" },
-		);
 	const extension = defineExtension(API)
 		.provide(state.client())
 		.add(
@@ -653,7 +546,7 @@ function apiExtension(
 						continue;
 					}
 					if (generated.some((definition) => ctx.commandPathOf(definition) !== undefined)) {
-						throw mismatch("the app holds generated commands of another chain of this API");
+						throw commandsMismatch("the app holds generated commands of another chain of this API");
 					}
 				}
 			}
@@ -748,21 +641,14 @@ function apiExtension(
 			if (!base.isUrl) {
 				return [];
 			}
-			// `id` names one directory; `artifactPath` alone would accept `a/b`.
-			if (/[\\/]/.test(id)) {
-				throw new Error(`\`id\` must be a single directory name, got ${JSON.stringify(id)}.`);
-			}
-			// Fails for an `id` the built CLI could not look up, by the lookup's own rule.
-			artifactPath(id);
-			const document = base.document();
-			const text = JSON.stringify(document);
-			const files = new Map([[BUILT_SPEC_FILE, text]]);
+			const spec = specArtifact(base);
+			const files = [spec];
 			const plans = holds ? built() : [];
 			// Where the app mounts this handle's commands, or `undefined` when it does not.
 			const missing = holds ? missingCommands(snapshot, plans) : undefined;
 			// The index claims the app's commands: those of this handle's plan, or none of any.
 			if (missing !== undefined && missing.length > 0) {
-				throw mismatch(
+				throw commandsMismatch(
 					`the app's generated commands are not this handle's: missing or different ${missing.map((path) => `"${path}"`).join(", ")}`,
 				);
 			}
@@ -774,16 +660,23 @@ function apiExtension(
 					}
 					const otherPlans = other.built();
 					if (otherPlans.length > 0 && missingCommands(snapshot, otherPlans) !== undefined) {
-						throw mismatch("the app's generated commands are those of another handle of this API");
+						throw commandsMismatch(
+							"the app's generated commands are those of another handle of this API",
+						);
 					}
 				}
 			}
 			if (missing !== undefined) {
-				for (const [path, content] of specDataFiles(document, text, plans, state.added)) {
-					files.set(path, content);
+				for (const [path, content] of specDataFiles(
+					base.document(),
+					spec.content,
+					plans,
+					state.added,
+				)) {
+					files.push({ path: `${id}/${path}`, content });
 				}
 			}
-			return [...files].map(([path, content]) => ({ path: `${id}/${path}`, content }));
+			return files;
 		});
 	}
 	return extension;
