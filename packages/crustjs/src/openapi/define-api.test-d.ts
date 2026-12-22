@@ -384,6 +384,25 @@ function _typecheckServiceDefaults() {
 	void run(host.add(service.use(region).command(builder.provide(region()))), []);
 }
 
+function _typecheckReplaceableServiceDefault() {
+	const service = defineApi({ spec, baseUrl });
+	const optional = defineContext("region").setup((): string | undefined => undefined);
+	const builder = defineCommand("svc").extend(defineExtension("defaults").provide(optional()));
+	const grouped = service.add("tools", purge).command(builder);
+	const generated = service.use(region).command(builder);
+	const host = defineCommand("host").provide(region());
+	void run(host.add(grouped), ["svc", "tools", "purge"]);
+	void run(defineCommand("host").add(generated).provide(region()), []);
+	// @ts-expect-error -- without a replacement, the default could be undefined
+	void run(grouped, []);
+	// @ts-expect-error -- an unrelated host does not replace the default
+	void run(defineCommand("host").add(generated), []);
+	// @ts-expect-error -- entry-only services cannot rely on an ancestor
+	service.use(region).command(builder.extend(help()));
+	// @ts-expect-error -- a local explicit provider cannot be replaced by an ancestor
+	service.use(region).command(builder.provide(optional()));
+}
+
 function _typecheckDynamicProviders(enabled: boolean) {
 	const service = defineApi({ spec, baseUrl });
 	const builder = defineCommand("svc").provide(...(enabled ? [account()] : []));

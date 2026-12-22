@@ -213,7 +213,7 @@ $ acme api /users/9 --json
 
 `acme.command()` builds one command per eligible operation plus your `.add()` commands. Both are application commands — not Extension commands — so they behave like ordinary commands across help, completion, [`schema()`](/docs/modules/extensions/schema), [skills](/docs/modules/skills), and [MCP](/docs/modules/mcp). The service subtree provides `acme.client` itself.
 
-For other `.use()` sources, call `.provide()` for Contexts and `.extend()` for Extensions on the builder passed to `.command(builder)` or on an ancestor. Providing a matching Context does not install the Extension. If you spread an array into `.use()`, provide every Context and install every Extension the array can contain. Crust checks dynamic Extension registrations when it prepares the command.
+For other `.use()` sources, call `.provide()` for Contexts and `.extend()` for Extensions on the builder passed to `.command(builder)` or on an ancestor. An ancestor’s explicit provider can replace an Extension default on the service, but not a provider declared with `.provide()` on the service itself. Providing a matching Context does not install the Extension. If you spread an array into `.use()`, provide every Context and install every Extension the array can contain. Crust checks dynamic Extension registrations when it prepares the command.
 
 ### Choose operations
 

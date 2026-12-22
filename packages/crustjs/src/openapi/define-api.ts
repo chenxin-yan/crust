@@ -263,23 +263,32 @@ type ServiceCommand<
 			: never
 		: never;
 
-// Only a child can forward unmet Contexts through WithRequirements. An entry-only
-// service has no ancestor to supply them and must retain its placement constraint.
-type ServiceRoot<B, Needs, Providers = KnownProviders<B>> = [FactsOf<B>] extends [never]
+// Apply the same .extend() check as an authored command: local providers are
+// final, but an explicit ancestor can replace an Extension default.
+declare function registerService<B, Needs extends ContextMap>(
+	builder: CommandBuilder<string, NoKeys, [], NoKeys, NoKeys, FactsOf<B>>,
+): typeof builder.extend<readonly [ServiceExtension<Needs>]>;
+
+type CheckLocal<B, Needs extends ContextMap> =
+	ReturnType<typeof registerService<B, Needs>> extends (extension: ServiceExtension<Needs>) => void
+		? B
+		: {
+				readonly FIX_DEPENDENCY_TYPE: "The supplied Contexts must match the service's dependencies";
+			};
+
+type ServiceRoot<B, Needs extends ContextMap, Providers = KnownProviders<B>> = [
+	FactsOf<B>,
+] extends [never]
 	? never
 	: "api" extends keyof Providers
 		? { readonly FIX_DUPLICATE_CONTEXT: "This service supplies api; remove the other api provider" }
-		: Providers extends Pick<Needs, keyof Needs & keyof Providers>
-			? B extends ChildCommandDefinition
+		: B extends ChildCommandDefinition
+			? CheckLocal<B, Pick<Needs, keyof Needs & keyof Providers>>
+			: Providers extends Needs
 				? B
-				: Exclude<keyof Needs, keyof Providers> extends never
-					? B
-					: {
-							readonly FIX_MISSING_DEPENDENCY: "Provide the missing Contexts on the entry-only service builder";
-						}
-			: {
-					readonly FIX_DEPENDENCY_TYPE: "The supplied Contexts must match the service's dependencies";
-				};
+				: {
+						readonly FIX_MISSING_DEPENDENCY: "Provide all required Contexts on the entry-only service builder";
+					};
 
 /** A service, its client Context and the standalone Extension. Each chain method returns a new handle. */
 export interface Api<
