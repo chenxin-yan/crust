@@ -643,6 +643,8 @@ A renderer's `error` takes precedence over `onError` printers, including for rou
 
 A Renderer with `result` handles the final value instead of the command's [`.print()`](/docs/api/crust#printprinter). Without `result`, a Renderer can still intercept the printer's writes through `text`.
 
+For an action that streams data, call `rendersResult(stdout)` from `crustjs` to avoid writing the data twice. It returns `true` when the selected Renderer has `result` and you pass the action’s `stdout`. It returns `false` for a hook’s `stdout`, which bypasses rendering.
+
 ### `ExtensionHandleOptions`
 
 <auto-type-table

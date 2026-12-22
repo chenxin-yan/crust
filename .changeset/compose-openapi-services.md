@@ -1,0 +1,9 @@
+---
+"crustjs": minor
+---
+
+Use `service.command("name")` to run a service or add it to another CLI. Replace `app.extend(service.extension).add(...service.commands)` with `service.command(app)`. Keep `.extend(service.extension)` only for standalone client access without generated commands.
+
+Import `apiCommand` and pass `command: apiCommand` to `defineApi` to enable raw requests and preview. Preview targets are relative to the service. Generated operations remain application commands; raw commands are not exposed to MCP by default.
+
+For actions that stream output, `rendersResult(stdout)` from `crustjs` reports whether the selected Renderer handles the action’s result.

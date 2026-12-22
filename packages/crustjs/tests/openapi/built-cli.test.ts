@@ -45,7 +45,12 @@ async function listUsers(entry: string, runtime?: string, cwd = root) {
 const users = `${JSON.stringify([{ id: "1" }], null, 2)}\n`;
 
 function run(command: string, args: ReadonlyArray<string>, cwd = root) {
-	const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 60_000 });
+	const result = spawnSync(command, args, {
+		cwd,
+		env: { ...process.env, ACME_BASE_URL: baseUrl },
+		encoding: "utf8",
+		timeout: 60_000,
+	});
 	if (result.error) {
 		throw result.error;
 	}
@@ -114,7 +119,7 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 			const text = readFileSync(entry, "utf8");
 			expect(text).not.toContain("built-cli-marker");
 			// The build hook's spec slicing and the source-only JSONC reader are left out too.
-			for (const name of ["specDataFiles", "missingCommands", "parseJsonc"]) {
+			for (const name of ["specDataFiles", "sliceSpec", "parseJsonc"]) {
 				expect(text).not.toContain(name);
 			}
 
@@ -123,6 +128,7 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 			for (const [argv, status] of [
 				[["--help"], 2],
 				[["api", "--list"], 1],
+				[["api", "preview", "list-users"], 1],
 				[["list-users"], 2],
 			] as const) {
 				expect(run(runtime, [entry, ...argv])).toMatchObject({
@@ -134,6 +140,9 @@ describe.skipIf(!which("bun"))("a URL spec in a built CLI", () => {
 
 			shipData(installed);
 			expect(run(runtime, [entry, "api", "--list"])).toMatchObject({ stdout: listed, status: 0 });
+			const preview = run(runtime, [entry, "api", "preview", "list-users"]);
+			expect(preview.status, preview.stderr).toBe(0);
+			expect(JSON.parse(preview.stdout)).toMatchObject({ method: "GET", url: `${baseUrl}/users` });
 			expect(await listUsers(entry, runtime)).toBe(users);
 		},
 		60_000,

@@ -45,6 +45,10 @@ export type ConfirmResult = void | boolean;
 /** What every generated command shares. */
 export interface GenerateOptions {
 	readonly spec: SpecDocument;
+	/** Let the optional preview command reuse the plan that built this operation. */
+	readonly register?:
+		| ((group: string, name: string, plan: CommandPlan, spec: SpecDocument) => void)
+		| undefined;
 	readonly client: ContextFactory<"api", void, ApiClient>;
 	/** The app's sources from `.use()`, which every generated command `.use()`s too. */
 	readonly sources: ReadonlyArray<UseSource>;
@@ -117,7 +121,7 @@ export function groupChildren(
 ): Array<GeneratedDefinition> {
 	return [
 		...node.plans.map((plan) =>
-			operationCommand(plan.name, operationMeta(plan), () => ({ plan, options })),
+			operationCommand(path, plan.name, operationMeta(plan), () => ({ plan, options })),
 		),
 		...node.added,
 		...[...node.groups].map(([word, child]): GeneratedDefinition => {
@@ -161,13 +165,16 @@ function tagDescription(spec: SpecDocument, group: string): string | undefined {
  * so only then are its schemas built.
  */
 export function operationCommand(
+	group: string,
 	name: string,
 	meta: OperationMeta,
 	load: () => { readonly plan: CommandPlan; readonly options: GenerateOptions },
 ): GeneratedDefinition {
 	return defineCommand(name, meta).defer((command) => {
 		const { plan, options } = load();
-		return operationBody(command, plan, options);
+		const body = operationBody(command, plan, options);
+		options.register?.(group, name, plan, options.spec);
+		return body;
 	});
 }
 

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defineExtension } from "../api/extension.ts";
 import type { Renderer } from "../api/extension.ts";
+import { rendersResult } from "../index.ts";
 import { defineCommand } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
-import { rendersResult } from "./io.ts";
 import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };

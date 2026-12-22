@@ -1,8 +1,8 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
-import { run, defineCommand, defineContext } from "../index.ts";
+import { defineCommand, defineContext, run } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
-import { bearerAuth, defineApi } from "./index.ts";
+import { apiCommand, bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
 import type { SpecOperationsOf } from "./typed-client.ts";
 
@@ -262,14 +262,10 @@ function _typecheckSpecIsAUrlOrAnObject() {
 function _typecheckAddTakesWholeDefinitions() {
 	const erased: AnyCommandDefinition = purge;
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
-	const api = defineApi({ spec, baseUrl }).add("", erased);
-	defineCommand("acme")
-		.extend(api.extension)
-		.add(...api.commands);
+	defineApi({ spec, baseUrl }).add("", erased);
 	const partial: Omit<typeof purge, "as"> = purge;
-	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
-	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
-	other.commands[0]?.as("renamed");
+	// @ts-expect-error -- a definition without `.as()` is incomplete
+	defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
 	// Definitions of different shapes and Contexts, listed or spread from an array.
 	const ping = defineCommand("ping").action(() => {});
 	defineApi({ spec, baseUrl }).add("", purge, ping);
@@ -345,28 +341,25 @@ function _typecheckChainContexts() {
 	// @ts-expect-error -- `.add()` takes command definitions, not objects that look like one
 	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
-	defineCommand("acme")
-		.extend(help(), confirmation(), acme.extension)
-		.provide(account(), region())
-		.add(...acme.commands);
-	const incompleteregion = defineCommand("acme")
-		.extend(help(), confirmation(), acme.extension)
-		.provide(account())
-		.add(...acme.commands);
+	const root = defineCommand("acme").extend(help(), confirmation());
+	void run(acme.command(root.provide(account(), region())), []);
+	const missingRegion = acme.command(root.provide(account()));
 	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `region`, which the added `purge` uses
-	void run(incompleteregion, []);
-	const incompleteaccount = defineCommand("acme")
-		.extend(help(), confirmation(), acme.extension)
-		.provide(region())
-		.add(...acme.commands);
+	void run(defineCommand("suite").add(missingRegion), []);
+	const missingAccount = acme.command(root.provide(region()));
 	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `account`, which `.use()` declared
-	void run(incompleteaccount, []);
-	const incompleteapi = defineCommand("acme")
-		.extend(help(), confirmation())
-		.provide(account(), region())
-		.add(...acme.commands);
-	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `api`, which acme.extension provides
-	void run(incompleteapi, []);
+	void run(defineCommand("suite").add(missingAccount), []);
+
+	// A parent can satisfy the service's requirements, including after renaming it.
+	const child = acme.command("east", { aliases: ["e"] });
+	const suite = defineCommand("suite").extend(confirmation()).add(child, child.as("mirror"));
+	void run(suite.provide(account(), region()), []);
+	// @ts-expect-error -- the parent still needs to supply the added command's `region`
+	void run(suite.provide(account()), []);
+	// @ts-expect-error -- the service supplies its own client, not a separate command array
+	const _commands = acme.commands;
+	// @ts-expect-error -- configure the builder before passing it to `.command()`
+	child.add(purge);
 
 	defineApi({ spec, baseUrl })
 		.use(account)
@@ -410,7 +403,7 @@ declare const login: {
 
 function _typecheckAuthChain() {
 	// `auth` reads exactly the Contexts of the factories `.use()`d before it.
-	const api = defineApi({ spec, baseUrl })
+	const api = defineApi({ spec, baseUrl, command: apiCommand })
 		.use(profile, account)
 		.auth(async ({ ctx }) => {
 			type _Profile = Expect<Equal<Awaited<typeof ctx.profile>, string | undefined>>;
@@ -447,15 +440,14 @@ function _typecheckAuthChain() {
 		.onConfirm(async (ctx, message) => (await ctx.confirm)(message))
 		.each(() => ({ bind: { id: async (ctx) => `${await ctx.profile}-${await ctx.region}` } }))
 		.add("users", whoami);
-	defineCommand("acme")
-		.provide(profile(), account(), region())
-		.extend(confirmation(), acme.extension)
-		.add(...acme.commands);
-	const incompleteprofile = defineCommand("acme")
-		.provide(account(), region())
-		.extend(confirmation(), acme.extension);
+	const root = defineCommand("acme").provide(account(), region()).extend(confirmation());
+	void run(acme.command(root.provide(profile())), []);
+	const missingProfile = acme.command(root);
 	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, which `auth` reads
-	void run(incompleteprofile, []);
+	void run(defineCommand("suite").add(missingProfile), []);
+	const standalone = root.extend(acme.extension);
+	// @ts-expect-error -- the standalone raw command needs `profile` too
+	void run(standalone, []);
 	// An app command uses the client of the handle the app extends, or of one before it after the same `.auth()`.
 	defineCommand("acme")
 		.provide(profile(), account())
@@ -483,20 +475,18 @@ function _typecheckAuthChain() {
 		.add(whoami);
 	// @ts-expect-error -- the same, also when the extended `auth` reads some of them
 	void run(partialAuth, []);
-	// Commands of one handle with the Extension of another, as before.
-	const differentHandle = defineCommand("acme")
-		.provide(profile(), account(), region())
-		.extend(confirmation(), plain.extension)
-		.add(...acme.commands);
-	// @ts-expect-error -- `api`
-	void run(differentHandle, []);
+	// A nested service supplies its own client even with a different client on its parent.
+	const suite = defineCommand("suite")
+		.provide(profile(), account(), region(), plain.client())
+		.extend(confirmation())
+		.add(acme.command("authed"));
+	void run(suite, []);
 	// An app command added to the group of a handle after another `.auth()`.
-	const wrongGroup = defineCommand("acme")
-		.provide(profile(), account())
-		.extend(plain.add("users", whoami).extension)
-		.add(...plain.add("users", whoami).commands);
-	// @ts-expect-error -- `api`
-	void run(wrongGroup, []);
+	const supplied = defineCommand("acme").provide(profile(), account());
+	// @ts-expect-error -- a command on the builder needs the same client as a grouped command
+	plain.command(supplied.add(whoami));
+	// @ts-expect-error -- the grouped command expects the client whose auth reads profile and account
+	plain.add("users", whoami).command(supplied);
 	// The reverse: the client of a handle before `.auth()`, in an app that extends one after it.
 	const before = defineCommand("before")
 		.use(plain.client)
@@ -514,41 +504,27 @@ function _typecheckAuthChain() {
 		.add("users", before)
 		.use(profile)
 		.auth(async () => undefined);
-	const afterAuth = defineCommand("acme")
-		.provide(profile())
-		.extend(late.extension)
-		.add(...late.commands);
-	// @ts-expect-error -- `api`
-	void run(afterAuth, []);
+	// @ts-expect-error -- the grouped command expects the client from before `.auth()`
+	late.command("acme");
 	// Commands `.add()`ed from a named array count as its element type, in both directions.
 	const befores = [before];
 	const authedWithBefores = api.add("users", ...befores);
-	const beforeArray = defineCommand("acme")
-		.provide(profile(), account())
-		.extend(authedWithBefores.extension)
-		.add(...authedWithBefores.commands);
-	// @ts-expect-error -- `api`, a client whose `auth` reads no Contexts
-	void run(beforeArray, []);
+	// @ts-expect-error -- the grouped command expects a client whose auth reads no Contexts
+	authedWithBefores.command(supplied);
 	const whoamis = [whoami];
 	const plainWithWhoamis = plain.add("users", ...whoamis);
-	const afterArray = defineCommand("acme")
-		.provide(profile(), account())
-		.extend(plainWithWhoamis.extension)
-		.add(...plainWithWhoamis.commands);
-	// @ts-expect-error -- `api`, a client whose `auth` reads `profile` and `account`
-	void run(afterArray, []);
+	// @ts-expect-error -- the grouped command expects a client whose auth reads profile and account
+	plainWithWhoamis.command(supplied);
 
 	// The flags of the Contexts `auth` reads: a command that uses the client parses them, and so does `api`.
-	const flagged = defineCommand("acme")
-		.provide(profile(), account())
-		.extend(api.extension)
-		.add(
-			defineCommand("me")
-				.use(api.client)
-				.action(({ flags }) => {
-					type _Flag = Expect<Equal<typeof flags.profile, string | undefined>>;
-				}),
-		);
+	const me = defineCommand("me")
+		.use(api.client)
+		.action(({ flags }) => {
+			type _Flag = Expect<Equal<typeof flags.profile, string | undefined>>;
+		});
+	// @ts-expect-error -- a command that consumes the client outside the service needs a provider
+	void run(supplied.add(me), ["me"]);
+	const flagged = api.command(supplied.add(me));
 	void run(flagged, ["api"], { args: { path: "/x" }, flags: { profile: "work" } });
 	void run(flagged, ["me"], { flags: { profile: "work" } });
 	// `api preview` sets up no Context, so it does not.
@@ -601,9 +577,7 @@ function _typecheckAuthChain() {
 			),
 		);
 	const simple = defineApi({ spec, baseUrl }).auth(bearerAuth(login.token));
-	defineCommand("acme")
-		.extend(simple.extension)
-		.add(...simple.commands);
+	void run(simple.command("acme"), []);
 	defineApi({ spec, baseUrl }).auth(
 		// @ts-expect-error -- `profile` is not `.use()`d before
 		bearerAuth(async ({ ctx }) => ({ value: String(await ctx.profile) })),

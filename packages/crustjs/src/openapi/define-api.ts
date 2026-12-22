@@ -1,13 +1,23 @@
 import { isSourceRun } from "@crustjs/utils/artifacts";
-import { isStringArray } from "@crustjs/utils/json";
 
-import type { AnyContextFactory, ContextBag, ContextFactory, ContextMap } from "../api/context.ts";
+import type {
+	AnyContextFactory,
+	AnyContextInstance,
+	ContextBag,
+	ContextFactory,
+	ContextMap,
+} from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionContext, UseSource, UsedContexts } from "../api/extension.ts";
-import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
-import type { CommandSnapshot } from "../command/snapshot.ts";
-import type { CommandShape } from "../command/typed-run.ts";
-import { CrustError } from "../errors.ts";
+import type { Extension, UseSource, UsedContexts } from "../api/extension.ts";
+import { defineCommand } from "../command/crust.ts";
+import type {
+	AnyCommandDefinition,
+	CommandBuilder,
+	CommandConfig,
+	CommandDefinition,
+	DeferredCommand,
+} from "../command/crust.ts";
+import type { CommandShape, CommandTree } from "../command/typed-run.ts";
 import type { MergeContext, NoKeys } from "../types.ts";
 import type {
 	ClientDeps,
@@ -16,28 +26,19 @@ import type {
 	ClientProvider,
 	UnionToIntersection,
 } from "./api-client.ts";
-import { createApiCommand } from "./api-command.ts";
-import type { ApiCommandDefinition, ApiRequest, SpecDocument } from "./api-command.ts";
+import type { ApiCommandDefinition, ApiRequest } from "./api-command.ts";
 import { commandClientContext } from "./client.ts";
 import type { ApiAuth, ApiClient } from "./client.ts";
-import { generateCommands, operationRequest } from "./commands.ts";
+import { generateCommands } from "./commands.ts";
 import type { AddedCommands, ConfirmResult, GeneratedDefinition } from "./commands.ts";
 import { buildProblems, planCommands } from "./lint.ts";
 import type { CommandPlan } from "./lint.ts";
 import { operationLabel } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 import type { OperationOverride, OverrideEntry } from "./overrides.ts";
-import { createPreviewCommand } from "./preview.ts";
-import type { GeneratedPreview } from "./preview.ts";
-import {
-	INDEX_FILE,
-	indexedCommands,
-	isPlannedCommand,
-	isSpecIndex,
-	missingCommands,
-	specDataFiles,
-} from "./spec-data.ts";
-import type { DataFile, SpecIndex } from "./spec-data.ts";
+import { createRawCommand } from "./preview.ts";
+import { INDEX_FILE, indexedCommands, isSpecIndex, specDataFiles } from "./spec-data.ts";
+import type { DataFile } from "./spec-data.ts";
 import {
 	API,
 	BUILT_SPEC_FILE,
@@ -49,7 +50,21 @@ import {
 import type { SpecSource } from "./spec-source.ts";
 import type { SpecOperationsOf, Specs } from "./typed-client.ts";
 
+const createCommand: unique symbol = /* @__PURE__ */ Symbol("crust.apiCommand");
+
+/** The optional raw command contribution accepted by {@link defineApi}. */
+export interface ApiCommand {
+	readonly [createCommand]: typeof createRawCommand;
+}
+
+/** Pass to `defineApi({ command: apiCommand, ... })` to include `api` and `api preview`. */
+export const apiCommand: ApiCommand = /* @__PURE__ */ (() => ({
+	[createCommand]: createRawCommand,
+}))();
+
 export interface DefineApiOptions<Id extends string = string> extends ClientOptions<Id> {
+	/** Pass {@link apiCommand} to include the raw `api` command and its `preview` subcommand. */
+	readonly command?: ApiCommand | undefined;
 	/**
 	 * The next page's request for `--paginate`, or `undefined` after the last page.
 	 * Receives a copy of each successful response, so it may read the body. The next page
@@ -83,8 +98,7 @@ type DefinitionDeps<D> =
 		? Deps
 		: NoKeys;
 
-// A definition whose name, aliases, shape and Contexts are all known: an erased definition, or one
-// without `.as()`, is `never`, as its Contexts `AddedDeps` cannot read and `commands` would claim its `.as()`.
+// Require enough evidence to retain each command's unsatisfied Contexts.
 type WholeDefinition<D> =
 	D extends CommandDefinition<infer _Name, infer _Aliases, infer _Shape, infer _Deps> ? D : never;
 
@@ -93,10 +107,113 @@ type AddedDeps<Ds extends ReadonlyArray<unknown>> = [Ds[number]] extends [never]
 	? NoKeys
 	: UnionToIntersection<DefinitionDeps<Ds[number]>>;
 
-/**
- * What {@link defineApi} returns: the Extension to register, the client Context commands use, and
- * the commands generated from the spec's operations. Every chain method returns a new frozen handle.
- */
+type ShapeOf<D> =
+	D extends CommandDefinition<infer _Name, infer _Aliases, infer Shape, infer _Deps>
+		? Shape
+		: never;
+
+type ProvidersOf<D> =
+	ShapeOf<D> extends CommandShape<
+		infer _Args,
+		infer _Flags,
+		infer _Children,
+		infer _Result,
+		infer Providers
+	>
+		? Providers
+		: NoKeys;
+
+type ApiTree<
+	Raw extends boolean,
+	Operations,
+	ClientUse extends ReadonlyArray<AnyContextFactory>,
+> = CommandTree &
+	(Raw extends true
+		? {
+				readonly api: ShapeOf<
+					ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>
+				>;
+			}
+		: NoKeys);
+
+// An added command must consume this client's auth Contexts, even if .auth() came after .add().
+type CompatibleClient<Operations, ClientUse extends ReadonlyArray<AnyContextFactory>, Added> =
+	{ api: ApiClient<Operations, ClientDeps<ClientUse>> } extends Pick<Added, "api" & keyof Added>
+		? unknown
+		: { readonly FIX_DEPENDENCY_TYPE: "Use the client of this service after its last .auth()" };
+
+// Apply the public .provide() signature to the caller's facts without inspecting their contents.
+type FactsOf<B> =
+	B extends CommandBuilder<
+		infer _Name,
+		infer _Flags,
+		infer _Args,
+		infer _Ctx,
+		infer _Children,
+		infer Facts,
+		infer _Result,
+		infer _Meta
+	>
+		? Facts
+		: never;
+
+declare function withClient<B, Client extends AnyContextInstance>(
+	builder: CommandBuilder<string, NoKeys, [], NoKeys, NoKeys, FactsOf<B>>,
+): ReturnType<typeof builder.provide<readonly [Client]>>;
+
+// A service missing Contexts is attachable but not an executable root.
+type WithRequirements<Command, Needs> =
+	Exclude<keyof Needs, keyof ProvidersOf<Command>> extends never
+		? Command
+		: Command extends CommandDefinition<infer Name, infer Aliases, infer Shape, infer Deps>
+			? CommandDefinition<Name, Aliases, Shape, Deps & Omit<Needs, keyof ProvidersOf<Command>>>
+			: never;
+
+// Operation names are dynamic. Keep the caller's own tree, flags, result and Extension facts.
+type ServiceCommand<
+	B,
+	Tree extends object,
+	Needs extends ContextMap,
+	Client extends AnyContextInstance,
+> =
+	B extends CommandBuilder<
+		infer Name,
+		infer Flags,
+		infer Args,
+		infer Ctx,
+		infer Children,
+		infer _Facts,
+		infer Result,
+		infer Meta
+	>
+		? B extends CommandDefinition<Name, infer Aliases, infer _Shape, infer _Deps>
+			? WithRequirements<
+					DeferredCommand<
+						Name,
+						Aliases,
+						CommandBuilder<
+							Name,
+							Flags,
+							Args,
+							Ctx,
+							Children & Tree,
+							FactsOf<ReturnType<typeof withClient<B, Client>>>,
+							Result,
+							Meta
+						>
+					>,
+					Needs
+				>
+			: never
+		: never;
+
+type ServiceRoot<B, Needs> = [FactsOf<B>] extends [never]
+	? never
+	: ProvidersOf<B> extends Pick<Needs, keyof Needs & keyof ProvidersOf<B>>
+		? B
+		: never;
+
+/** A service, its client Context and the standalone Extension. Each chain method returns a new handle. */
 export interface Api<
 	Operations = unknown,
 	Deps extends ContextMap = { api: ApiClient<Operations> },
@@ -106,20 +223,22 @@ export interface Api<
 	AuthUse extends ReadonlyArray<AnyContextFactory> = [],
 	// Those the last `.auth()` reads: the client's dependencies.
 	ClientUse extends ReadonlyArray<AnyContextFactory> = [],
+	Raw extends boolean = false,
 > {
-	/** Contributes the `api` command and provides the `api` Context; pass it to `.extend()`. */
+	/** Standalone client and optional raw command, without generated or added commands. */
 	readonly extension: Extension<
 		{ api: ApiClient<Operations, ClientDeps<ClientUse>> } & ClientDeps<ClientUse>,
 		ClientProvider<Operations, ClientUse>,
 		NoKeys,
-		readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>],
+		Raw extends true
+			? readonly [ApiCommandDefinition<Operations, ClientDeps<ClientUse>, ClientFlags<ClientUse>>]
+			: readonly [],
 		never,
 		NoKeys
 	>;
 	/**
 	 * The `api` Context: `.use(acme.client)` in a command, then `await ctx.api`. Each `.auth()` makes
-	 * a new one: take it from the handle whose `extension` the app extends, or from one before it
-	 * after the same `.auth()`.
+	 * a new one: use the same handle as the service command or standalone Extension.
 	 */
 	readonly client: ContextFactory<
 		"api",
@@ -130,12 +249,28 @@ export interface Api<
 		ClientFlags<ClientUse>
 	>;
 	/**
-	 * A command per operation, in its group, with the commands `.add()` put there: the root
-	 * commands and the top-level groups, to pass to `.add()`. An operation with a problem is left
-	 * out, and `crust build` fails for one that needs a decision. Reads the spec.
+	 * Build an application command for this service, with a command per operation and the
+	 * commands put in each group by `.add()`. The spec is read when the command expands.
+	 * Pass a builder to configure the entry command before this terminal step.
 	 */
-	readonly commands: ReadonlyArray<
-		CommandDefinition<string, ReadonlyArray<string>, CommandShape, MergeContext<Deps, Added>>
+	command<const Name extends string, const Meta extends CommandConfig | undefined = undefined>(
+		name: Name & CompatibleClient<Operations, ClientUse, Added>,
+		meta?: Parameters<typeof defineCommand<Name, Meta>>[1],
+	): ServiceCommand<
+		ReturnType<typeof defineCommand<Name, Meta>>,
+		ApiTree<Raw, Operations, ClientUse>,
+		Omit<Deps & Added, "api">,
+		ReturnType<this["client"]>
+	>;
+	command<const B extends AnyCommandDefinition>(
+		builder: B &
+			ServiceRoot<B, Omit<Deps & Added, "api">> &
+			CompatibleClient<Operations, ClientUse, Added & DefinitionDeps<B>>,
+	): ServiceCommand<
+		B,
+		ApiTree<Raw, Operations, ClientUse>,
+		Omit<Deps & Added, "api">,
+		ReturnType<this["client"]>
 	>;
 	/** Context factories or Extensions every generated command `.use()`s, which types `ctx` in the callbacks after it. */
 	use<const Us extends readonly [UseSource, ...Array<UseSource>]>(
@@ -145,7 +280,8 @@ export interface Api<
 		MergeContext<Deps, UsedContexts<Us>>,
 		Added,
 		ContextFactoriesOf<Us, AuthUse>,
-		ClientUse
+		ClientUse,
+		Raw
 	>;
 	/**
 	 * Sends credentials with requests: `auth` runs at most once per invocation, on the first request
@@ -161,7 +297,8 @@ export interface Api<
 		Omit<Deps, "api"> & { api: ApiClient<Operations, ClientDeps<AuthUse>> },
 		Added,
 		AuthUse,
-		AuthUse
+		AuthUse,
+		Raw
 	>;
 	/**
 	 * Asks to confirm an operation's `confirm` message before its request: resolving to nothing (or
@@ -169,20 +306,22 @@ export interface Api<
 	 */
 	onConfirm(
 		handler: (ctx: ContextBag<Deps>, message: string) => ConfirmResult | Promise<ConfirmResult>,
-	): Api<Operations, Deps, Added, AuthUse, ClientUse>;
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
 	/** The override for every operation, synchronous and pure; replaces the previous rule. */
 	each(
 		rule: (
 			operation: Operation & { readonly id: OperationIdOf<Operations> },
 		) => OperationOverride<Deps> | undefined,
-	): Api<Operations, Deps, Added, AuthUse, ClientUse>;
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
 	/** Overrides by operationId, whose fields replace the rule's; an entry for the same operationId replaces the previous one's fields. */
-	override(entries: Overrides<Operations, Deps>): Api<Operations, Deps, Added, AuthUse, ClientUse>;
+	override(
+		entries: Overrides<Operations, Deps>,
+	): Api<Operations, Deps, Added, AuthUse, ClientUse, Raw>;
 	/** Puts the app's own commands in a group path, such as `"dns records"` (`""` is the root), creating the group when no operation maps to it. */
 	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
 		group: string,
 		...definitions: Ds & { readonly [I in keyof Ds]: WholeDefinition<Ds[I]> }
-	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse>;
+	): Api<Operations, Deps, Added & AddedDeps<Ds>, AuthUse, ClientUse, Raw>;
 }
 
 /**
@@ -191,9 +330,9 @@ export interface Api<
  * every Context `Deps` lists, since it `.use()`s the client and the same sources.
  */
 interface ApiHandle {
-	readonly extension: Api["extension"];
+	readonly extension: Extract<UseSource, { readonly id: string }>;
 	readonly client: ApiState["client"];
-	readonly commands: ReadonlyArray<GeneratedDefinition>;
+	command(root: string | CommandBuilder, meta?: CommandConfig): AnyCommandDefinition;
 	use(...sources: ReadonlyArray<UseSource>): ApiHandle;
 	auth(auth: ApiAuth): ApiHandle;
 	onConfirm(onConfirm: NonNullable<ApiState["onConfirm"]>): ApiHandle;
@@ -216,33 +355,27 @@ interface ApiState {
 /** What every handle of one `defineApi()` call shares. */
 interface ApiBase extends SpecSource {
 	readonly paginate?: DefineApiOptions["paginate"];
-	/**
-	 * The generated top-level commands of each chain whose `commands` was read, and the plans they
-	 * come from. Root commands from `.add("")` are left out: handles share them on purpose.
-	 */
-	readonly readCommands: Map<
-		ApiState,
-		{
-			readonly generated: ReadonlyArray<GeneratedDefinition>;
-			readonly built: () => Array<CommandPlan>;
-		}
-	>;
-	/** Why a built CLI's `index.json` could not be read, once `commands` tried. */
-	indexFailure?: Error;
+	readonly command?: ApiCommand | undefined;
 }
 
-/**
- * Sets up a CLI's HTTP API from its pinned OpenAPI document: an Extension that contributes the
- * `api` command, the `api` Context whose `call()` is typed by the registered spec in `Specs`
- * (by `id`, or the only one), else untyped, and a command per operation.
- */
+/** Define a service from a pinned OpenAPI document. Pass `command: apiCommand` for raw requests. */
+export function defineApi<const Id extends string = never>(
+	options: DefineApiOptions<Id> & { readonly command: ApiCommand },
+): Api<
+	SpecOperationsOf<Specs, Id>,
+	{ api: ApiClient<SpecOperationsOf<Specs, Id>> },
+	NoKeys,
+	[],
+	[],
+	true
+>;
 export function defineApi<const Id extends string = never>(
 	options: DefineApiOptions<Id>,
 ): Api<SpecOperationsOf<Specs, Id>>;
 export function defineApi(options: DefineApiOptions): ApiHandle {
 	const source = specSource(options, "defineApi");
 	return createApi(
-		{ ...source, paginate: options.paginate, readCommands: new Map() },
+		{ ...source, paginate: options.paginate, command: options.command },
 		{
 			client: commandClientContext(source),
 			sources: [],
@@ -273,7 +406,7 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 						adds.flatMap(({ definitions }) => definitions.map(({ name }) => name)),
 					]),
 			),
-			extensionCommands: ["api"],
+			extensionCommands: base.command ? ["api"] : [],
 		}));
 	// An operation with a problem is never built: the CLI works without it.
 	const built = (): Array<CommandPlan> => {
@@ -281,13 +414,9 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 		const failed = new Set(diagnostics.map(({ operationId }) => operationId));
 		return commands.filter(({ op }) => !failed.has(op.id));
 	};
-	// By `METHOD path`: an operation without an operationId is left out too. Only an app that read
-	// `commands` has generated commands to leave one out of: `api` alone marks nothing.
+	// An operation without an operationId can still be listed by METHOD and path.
 	const unavailable = (): Map<string, string> => {
 		const codes = new Map<string, string>();
-		if (!base.readCommands.has(state)) {
-			return codes;
-		}
 		for (const { method, path, code } of plan().diagnostics) {
 			if (method === undefined || path === undefined) {
 				continue;
@@ -343,10 +472,18 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 		}
 		return data;
 	};
-	// A built CLI's index names the top-level commands; without it there are none, and the
-	// Extension reports why.
-	let builtIndex: SpecIndex | undefined;
-	const indexed = (): ReadonlyArray<GeneratedDefinition> => {
+	// The declarations and Extension belong to this service, not to a placement. Keep the
+	// standalone Extension separate: it supplies a default client and ships only the document.
+	const assemble = () => {
+		const raw = base.command?.[createCommand](options, base.document, unavailable);
+		const generate = { ...options, register: raw?.register };
+		let extension = apiExtension(base, raw, { plan, built, added: state.added });
+		if (!base.isUrl || isSourceRun()) {
+			return {
+				extension,
+				commands: generateCommands(built(), state.added, { ...generate, spec: base.document() }),
+			};
+		}
 		try {
 			const index = readBuiltFile(base.id, INDEX_FILE);
 			if (!isSpecIndex(index)) {
@@ -354,66 +491,57 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 					`api: the OpenAPI data "${builtFilePath(base.id, INDEX_FILE)}" is not an index this version of crustjs/openapi reads. Run \`crust build\`, and ship its "${base.id}" directory with the CLI.`,
 				);
 			}
-			builtIndex = index;
-			return indexedCommands(index, state.added, options, dataFile);
+			return { extension, commands: indexedCommands(index, state.added, generate, dataFile) };
 		} catch (error) {
-			// A thrown non-Error becomes the cause of an Error with its text, which the Extension throws.
-			base.indexFailure = Error.isError(error) ? error : new Error(String(error), { cause: error });
-			return [];
+			const failure = Error.isError(error) ? error : new Error(String(error), { cause: error });
+			// Preserve the data error even when routing fails before setup for a missing command.
+			extension = extension
+				.setup(() => {
+					throw failure;
+				})
+				.onError((routingError, ctx) => {
+					if (routingError === failure) {
+						return undefined;
+					}
+					if (Error.isError(routingError)) {
+						// Defined, not assigned: a DOMException's `message` is a getter on its prototype, which an
+						// own property shadows.
+						try {
+							Object.defineProperty(routingError, "message", {
+								value: failure.message,
+								writable: true,
+								configurable: true,
+							});
+						} catch {
+							// A frozen error takes no property: a selected Renderer prints its own message, and
+							// without one the printer below still shows why.
+						}
+					}
+					return () => ctx.stderr(`Error: ${failure.message}`);
+				});
+
+			return { extension, commands: [] };
 		}
 	};
-	// The planned command at `words` below where `commands` are added, from the data its command
-	// was built from: the index and the group's file in a built CLI.
-	const planAt = (words: ReadonlyArray<string>): PlannedCommand | undefined => {
-		const group = words.slice(0, -1).join(" ");
-		const name = words.at(-1);
-		const at = (each: CommandPlan) => each.group === group && each.name === name;
-		if (builtIndex === undefined) {
-			const found = built().find(at);
-			return found && { plan: found, spec: base.document() };
-		}
-		const [top] = words;
-		const root =
-			words.length === 1 ? builtIndex.commands.find((each) => each.name === top) : undefined;
-		if (root !== undefined) {
-			const data = dataFile(root.file);
-			return { plan: data.plan(root.operationId), spec: data.spec };
-		}
-		const grouped = builtIndex.groups.find((each) => each.name === top);
-		if (grouped?.file === undefined) {
-			return undefined;
-		}
-		const data = dataFile(grouped.file);
-		const found = data.plans(grouped.operationIds).find(at);
-		return found && { plan: found, spec: data.spec };
-	};
-	let extension: ApiHandle["extension"] | undefined;
-	let commands: ReadonlyArray<GeneratedDefinition> | undefined;
+	let application: ReturnType<typeof assemble> | undefined;
+	const standalone = () =>
+		apiExtension(
+			base,
+			base.command?.[createCommand](options, base.document, () => new Map()),
+		).provide(state.client());
+	let extension: ReturnType<typeof standalone> | undefined;
 	return Object.freeze({
 		get extension() {
-			return (extension ??= apiExtension(base, state, {
-				unavailable,
-				built,
-				planAt,
-				problems: () => buildProblems(plan().diagnostics),
-			}));
+			return (extension ??= standalone());
 		},
 		client: state.client,
-		get commands() {
-			if (commands === undefined) {
-				commands =
-					base.isUrl && !isSourceRun()
-						? indexed()
-						: generateCommands(built(), state.added, { ...options, spec: base.document() });
-				const shared = new Set(
-					state.added.flatMap(({ group, definitions }) => (group === "" ? definitions : [])),
-				);
-				base.readCommands.set(state, {
-					generated: commands.filter((definition) => !shared.has(definition)),
-					built,
-				});
-			}
-			return commands;
+		command(root: string | CommandBuilder, meta?: CommandConfig) {
+			const builder: CommandBuilder =
+				typeof root === "string" ? defineCommand(root, meta ?? {}) : root;
+			return builder.provide(state.client()).defer((command) => {
+				const service = (application ??= assemble());
+				return command.extend(service.extension).add(...service.commands);
+			});
 		},
 		use: (...sources: ReadonlyArray<UseSource>) =>
 			createApi(base, { ...state, sources: [...state.sources, ...sources] }),
@@ -446,249 +574,38 @@ function createApi(base: ApiBase, state: ApiState): ApiHandle {
 	});
 }
 
-function commandsMismatch(detail: string): CrustError {
-	return new CrustError(
-		"DEFINITION",
-		`defineApi: ${detail}; take \`extension\` and \`commands\` from the same handle, and add \`commands\` whole (\`exclude\` an operation to leave it out)`,
-		{ subject: "extension", name: API, reason: "commands-mismatch" },
-	);
-}
-
-/**
- * The `api` Extension of a handle with the chain `state`: `api --list` marks the operations it
- * leaves out, and `crust build` fails with the handle's `problems` that need a decision, then
- * writes the data files of its `built` commands.
- */
+/** Both entry modes ship a file spec. Only a service command validates and ships a command index. */
 function apiExtension(
 	base: ApiBase,
-	state: ApiState,
-	{
-		unavailable,
-		built,
-		planAt,
-		problems,
-	}: {
-		readonly unavailable: () => ReadonlyMap<string, string>;
+	raw: ReturnType<typeof createRawCommand> | undefined,
+	generated?: {
+		readonly plan: () => ReturnType<typeof planCommands>;
 		readonly built: () => ReadonlyArray<CommandPlan>;
-		readonly planAt: (words: ReadonlyArray<string>) => PlannedCommand | undefined;
-		readonly problems: () => string | undefined;
+		readonly added: ReadonlyArray<AddedCommands>;
 	},
-): ApiHandle["extension"] {
-	const { id } = base;
-	// Each `api preview` invocation's generated request, by its parsed `target` array, which core
-	// creates per invocation (a caller's signal is not): the hooks do not `.use()` the client, whose
-	// dependencies' flags would otherwise go on every command of the app.
-	const previews = new WeakMap<ReadonlyArray<string>, GeneratedPreview>();
-	/**
-	 * The generated commands of this handle that the command at a canonical `path`, whose snapshot
-	 * is `command`, can be. Where the app's tree places a top-level generated command on the path
-	 * (its first mount, `commandPathOf`), that decides: one, or none for a command `.add()`ed there.
-	 * Below a further mount, which the tree does not tell, it is every planned command a tail of the
-	 * path names and `command` has the shape of. Reads no group file a path does not route through.
-	 */
-	const generatedAt = (
-		path: ReadonlyArray<string>,
-		command: () => CommandSnapshot,
-		commandPathOf: ExtensionContext["commandPathOf"],
-	): ReadonlyArray<MountedCommand> => {
-		const generated = base.readCommands.get(state)?.generated ?? [];
-		const tails: Array<{
-			readonly words: ReadonlyArray<string>;
-			readonly mount: ReadonlyArray<string>;
-		}> = [];
-		for (let depth = 1; depth < path.length; depth++) {
-			for (const definition of generated) {
-				if (definition.name !== path[depth]) {
-					continue;
-				}
-				const mount = commandPathOf(definition);
-				if (mount === undefined) {
-					continue;
-				}
-				const words = path.slice(depth);
-				if (mount.length === depth + 1 && mount.every((word, at) => word === path[at])) {
-					const found = planAt(words);
-					return found === undefined ? [] : [{ ...found, path: path.slice(1) }];
-				}
-				tails.push({ words, mount });
-			}
-		}
-		return tails.flatMap(({ words, mount }) => {
-			const found = planAt(words);
-			return found !== undefined && isPlannedCommand(command(), found.plan)
-				? [{ ...found, path: [...mount.slice(1, -1), ...words] }]
-				: [];
-		});
-	};
-	const loadSpec = async () => base.document();
-	const extension = defineExtension(API)
-		.provide(state.client())
-		.add(
-			createApiCommand(state.client, loadSpec, {
-				baseUrl: base.baseUrl,
-				paginate: base.paginate,
-				unavailable,
-				preview: createPreviewCommand({
-					baseUrl: base.baseUrl,
-					paginates: base.paginate !== undefined,
-					generated: previews,
-				}),
-			}),
-		)
-		.setup((ctx) => {
-			if (base.indexFailure !== undefined) {
-				throw base.indexFailure;
-			}
-			// A built CLI's commands were checked when it was built.
-			if (typeof __CRUST_BUILT__ === "undefined" && isSourceRun()) {
-				for (const [chain, { generated }] of base.readCommands) {
-					if (chain === state) {
-						continue;
-					}
-					if (generated.some((definition) => ctx.commandPathOf(definition) !== undefined)) {
-						throw commandsMismatch("the app holds generated commands of another chain of this API");
-					}
-				}
-			}
-		})
-		.preRun(async (ctx) => {
-			const [root, api, preview] = ctx.commandPath;
-			if (ctx.commandPath.length === 3 && api === "api" && preview === "preview") {
-				const { target, argv } = ctx.input.args;
-				// A request path is previewed by the command itself; its values are not checked yet.
-				if (!isStringArray(target)) {
-					return;
-				}
-				const [first] = target;
-				if (first === undefined || first.startsWith("/")) {
-					return;
-				}
-				const parsed = await ctx.parseCommandArgv(
-					[root, ...target],
-					isStringArray(argv) ? argv : [],
-				);
-				// Read only when the commands are looked up by snapshot, so nothing is projected before then.
-				const candidates = generatedAt(parsed.path, () => parsed.command, ctx.commandPathOf);
-				const [found] = candidates;
-				if (found === undefined) {
-					throw new CrustError(
-						"PARSE",
-						`api preview: "${target.join(" ")}" is not a command generated from the OpenAPI spec`,
-						{ argument: "target" },
-					);
-				}
-				if (candidates.length > 1) {
-					const where = candidates
-						.map(({ path, plan }) => `"${path.join(" ")}" (${plan.op.id})`)
-						.join(" or ");
-					throw new CrustError(
-						"PARSE",
-						`api preview: "${target.join(" ")}" fits several generated commands, as the app adds them more than once: preview ${where} instead`,
-						{ argument: "target" },
-					);
-				}
-				// A binding is never called: its value is the placeholder `{name}`. The builder asks only
-				// for those the operation has an input of, as the command does.
-				const bound: Array<string> = [];
-				const request = await operationRequest(
-					found.spec,
-					found.plan,
-					{ arg: parsed.args, flag: parsed.flags },
-					(name) => {
-						bound.push(name);
-						return `{${name}}`;
-					},
-				);
-				previews.set(target, { request, bound });
-			}
-		})
-		// A broken build fails every invocation with why, also one a missing command fails first. The
-		// error carries it for a selected Renderer; the printer shows it otherwise, also for a thrown
-		// value that is not an Error.
-		.onError((error, ctx) => {
-			const failure = base.indexFailure;
-			if (failure === undefined || error === failure) {
-				return undefined;
-			}
-			if (Error.isError(error)) {
-				// Defined, not assigned: a DOMException's `message` is a getter on its prototype, which an
-				// own property shadows.
-				try {
-					Object.defineProperty(error, "message", {
-						value: failure.message,
-						writable: true,
-						configurable: true,
-					});
-				} catch {
-					// A frozen error takes no property: a selected Renderer prints its own message, and
-					// without one the printer below still shows why.
-				}
-			}
-			return () => ctx.stderr(`Error: ${failure.message}`);
-		});
-	// `crust build` runs build hooks from source; the `typeof` test lets a Crust-built bundle
-	// fold this and drop the spec slicing.
+) {
+	const root = defineExtension(API);
+	const extension = raw ? root.add(raw.command).preRun(raw.preRun) : root;
+	// `crust build` runs build hooks from source. A built bundle can drop spec slicing.
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		return extension.build(async ({ snapshot }) => {
-			// The app has this handle's generated commands only if it read its `commands`, the one way to
-			// get them; one that never did uses `api` alone, whatever commands of its own it has.
-			const holds = base.readCommands.has(state);
-			// Before any file: for an app that holds the commands, one that needs a decision fails the build.
-			const problem = holds ? problems() : undefined;
-			if (problem !== undefined) {
-				throw new Error(problem);
+		return extension.build(() => {
+			if (generated !== undefined) {
+				const problem = buildProblems(generated.plan().diagnostics);
+				if (problem !== undefined) {
+					throw new Error(problem);
+				}
 			}
 			if (!base.isUrl) {
 				return [];
 			}
+			const { id } = base;
 			const spec = specArtifact(base);
-			const files = [spec];
-			const plans = holds ? built() : [];
-			// Where the app mounts this handle's commands, or `undefined` when it does not.
-			const missing = holds ? missingCommands(snapshot, plans) : undefined;
-			// The index claims the app's commands: those of this handle's plan, or none of any.
-			if (missing !== undefined && missing.length > 0) {
-				throw commandsMismatch(
-					`the app's generated commands are not this handle's: missing or different ${missing.map((path) => `"${path}"`).join(", ")}`,
-				);
-			}
-			// This handle's commands are not in the app, or it generates none: another handle's may be.
-			if (missing === undefined || plans.length === 0) {
-				for (const [chain, other] of base.readCommands) {
-					if (chain === state) {
-						continue;
-					}
-					const otherPlans = other.built();
-					if (otherPlans.length > 0 && missingCommands(snapshot, otherPlans) !== undefined) {
-						throw commandsMismatch(
-							"the app's generated commands are those of another handle of this API",
-						);
-					}
-				}
-			}
-			if (missing !== undefined) {
-				for (const [path, content] of specDataFiles(
-					base.document(),
-					spec.content,
-					plans,
-					state.added,
-				)) {
-					files.push({ path: `${id}/${path}`, content });
-				}
-			}
-			return files;
+			const files =
+				generated === undefined
+					? new Map<string, string>()
+					: specDataFiles(base.document(), spec.content, generated.built(), generated.added);
+			return [spec, ...[...files].map(([path, content]) => ({ path: `${id}/${path}`, content }))];
 		});
 	}
 	return extension;
-}
-
-/** A planned command and the spec its schemas resolve in. */
-interface PlannedCommand {
-	readonly plan: CommandPlan;
-	readonly spec: SpecDocument;
-}
-
-/** A planned command, and its path below the root where the app first adds it. */
-interface MountedCommand extends PlannedCommand {
-	readonly path: ReadonlyArray<string>;
 }

@@ -1,7 +1,8 @@
-import { parseJsonText } from "@crustjs/utils/json";
+import { isStringArray, parseJsonText } from "@crustjs/utils/json";
 import type { JsonValue } from "@crustjs/utils/json";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 
+import type { ExtensionContext } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
@@ -9,9 +10,12 @@ import type { CommandShape } from "../command/typed-run.ts";
 import { CrustError } from "../errors.ts";
 import { declareResult } from "../parsing/schema.ts";
 import type { NoKeys } from "../types.ts";
-import { passThroughRequest, requestFlags } from "./api-command.ts";
-import type { ApiRequestFlags } from "./api-command.ts";
+import { createApiCommand, passThroughRequest, requestFlags } from "./api-command.ts";
+import type { ApiCommandDefinition, ApiRequestFlags, SpecDocument } from "./api-command.ts";
 import { baseOriginUrl, CREDENTIAL_HEADERS } from "./client.ts";
+import { operationRequest } from "./commands.ts";
+import type { GenerateOptions } from "./commands.ts";
+import type { CommandPlan } from "./lint.ts";
 import { isJsonMediaType } from "./operations.ts";
 import { encode } from "./request.ts";
 import type { OperationRequest } from "./request.ts";
@@ -37,7 +41,7 @@ interface ApiPreview {
 }
 
 /** A generated command's request, as its Extension built it for this invocation's `api preview`. */
-export interface GeneratedPreview {
+interface GeneratedPreview {
 	readonly request: OperationRequest;
 	readonly bound: ReadonlyArray<string>;
 }
@@ -98,12 +102,79 @@ export type PreviewShape = CommandShape<
 /** The `api preview` command, spelled out because `defineApi()` needs a declared type. */
 export type PreviewCommandDefinition = CommandDefinition<"preview", readonly [], PreviewShape>;
 
+/** The raw command and its preview hook, loaded only when the app imports `apiCommand`. */
+export function createRawCommand(
+	{ baseUrl, client, paginate }: Pick<GenerateOptions, "baseUrl" | "client" | "paginate">,
+	document: () => SpecDocument,
+	unavailable: () => ReadonlyMap<string, string>,
+): {
+	readonly command: ApiCommandDefinition;
+	readonly register: NonNullable<GenerateOptions["register"]>;
+	readonly preRun: (ctx: ExtensionContext) => Promise<void>;
+} {
+	// Parsing materializes the target. Only a generated operation registers its plan, keyed by
+	// canonical names below this service, shared by all of this service's placements.
+	const plans = new Map<string, { plan: CommandPlan; spec: SpecDocument }>();
+	// Each invocation gets its own target array, even when callers share an AbortSignal.
+	const generated = new WeakMap<ReadonlyArray<string>, GeneratedPreview>();
+	return {
+		command: createApiCommand(client, async () => document(), {
+			baseUrl,
+			paginate,
+			unavailable,
+			preview: createPreviewCommand({ baseUrl, paginates: paginate !== undefined, generated }),
+		}),
+		register(group, name, plan, spec) {
+			plans.set(group === "" ? name : `${group} ${name}`, { plan, spec });
+		},
+		async preRun(ctx) {
+			const { path } = ctx.scope;
+			if (
+				ctx.commandPath.length !== path.length + 2 ||
+				ctx.commandPath[path.length] !== "api" ||
+				ctx.commandPath[path.length + 1] !== "preview"
+			) {
+				return;
+			}
+			const { target, argv } = ctx.input.args;
+			// A raw path is previewed by the command itself. Input has not been validated yet.
+			if (!isStringArray(target) || target[0] === undefined || target[0].startsWith("/")) {
+				return;
+			}
+			const parsed = await ctx.parseCommandArgv(
+				[...path, ...target],
+				isStringArray(argv) ? argv : [],
+			);
+			const found = plans.get(parsed.path.slice(path.length).join(" "));
+			if (found === undefined) {
+				throw new CrustError(
+					"PARSE",
+					`api preview: "${target.join(" ")}" is not a command generated from the OpenAPI spec`,
+					{ argument: "target" },
+				);
+			}
+			// A binding is never called: show its placeholder instead.
+			const bound: Array<string> = [];
+			const request = await operationRequest(
+				found.spec,
+				found.plan,
+				{ arg: parsed.args, flag: parsed.flags },
+				(name) => {
+					bound.push(name);
+					return `{${name}}`;
+				},
+			);
+			generated.set(target, { request, bound });
+		},
+	};
+}
+
 /**
  * The `api preview` command, which sets up no Context: a request path is built here, with the
  * `api` command's flags; a generated command's request is the one its Extension's `preRun` put in
  * `generated` for this invocation's `target`.
  */
-export function createPreviewCommand({
+function createPreviewCommand({
 	baseUrl,
 	paginates,
 	generated,

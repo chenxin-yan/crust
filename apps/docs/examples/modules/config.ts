@@ -91,7 +91,9 @@ const api = defineApi({
 //#endregion
 
 //#region app
-export const fullApp = defineCommand("acme", { version: "1.0.0" })
-	.extend(help(), version(), chdir, config.extension, configSchema, api.extension)
-	.add(deploy, serve, use, pager, ...api.commands);
+export const fullApp = api.command(
+	defineCommand("acme", { version: "1.0.0" })
+		.extend(help(), version(), chdir, config.extension, configSchema)
+		.add(deploy, serve, use, pager),
+);
 //#endregion

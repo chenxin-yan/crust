@@ -13,7 +13,7 @@ import { snapshot, run, defineCommand, defineContext } from "../index.ts";
 import type { CommandSnapshot } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { bearerAuth } from "./bearer-auth.ts";
-import { defineApi } from "./define-api.ts";
+import { apiCommand, defineApi } from "./define-api.ts";
 
 const spec = {
 	openapi: "3.1.0",
@@ -38,10 +38,8 @@ const spec = {
 };
 
 /** The paths of the generated commands, sorted, from the app's snapshot. */
-async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) {
-	const app = defineCommand("acme")
-		.extend(handle.extension)
-		.add(...handle.commands);
+async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "command">) {
+	const app = handle.command("acme");
 	const paths: Array<string> = [];
 	const walk = (node: CommandSnapshot, prefix: string) => {
 		for (const [name, child] of Object.entries(node.subCommands)) {
@@ -127,7 +125,12 @@ describe("defineApi() options", () => {
 				? Response.json({ id: "1" })
 				: new Response(null, { status: 401 });
 		};
-		const acme = defineApi({ spec, baseUrl: "https://api.example.com", fetch }).auth(() => ({
+		const acme = defineApi({
+			command: apiCommand,
+			spec,
+			baseUrl: "https://api.example.com",
+			fetch,
+		}).auth(() => ({
 			headers: { authorization: "Bearer old" },
 			retry: async () => ({ headers: { authorization: "Bearer new" } }),
 		}));
@@ -146,15 +149,8 @@ describe("defineApi() options", () => {
 	});
 });
 
-const build = (handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) =>
-	runBuildHooks(
-		defineCommand("acme")
-			.extend(handle.extension)
-			.add(...handle.commands),
-	);
-
-const apiOnly = (handle: Pick<ReturnType<typeof defineApi>, "extension">) =>
-	runBuildHooks(defineCommand("acme").extend(handle.extension));
+const build = (handle: Pick<ReturnType<typeof defineApi>, "command">) =>
+	runBuildHooks(handle.command("acme"));
 
 describe("crust build checks the handle", () => {
 	const clash = {
@@ -239,11 +235,8 @@ describe("crust build checks the handle", () => {
 		expect(await runBuildHooks(defineCommand("acme").extend(acme.extension).add(health))).toEqual({
 			files: new Map(),
 		});
-		// Below a parent of the app's, the commands are checked.
-		const nested = defineCommand("acme")
-			.extend(acme.extension)
-			.add(health)
-			.add(defineCommand("remote").add(...acme.commands));
+		// A nested service command checks its operations, even below an unrelated host command.
+		const nested = defineCommand("acme").add(health, acme.command("remote"));
 		expect((await runBuildHooks(nested)).error).toContain(
 			"DELETE /delete: the override sets `confirm`, but the handle has no `.onConfirm()` handler",
 		);
@@ -273,12 +266,14 @@ describe("crust build checks the handle", () => {
 				...extra,
 			},
 		});
-		const skipped = defineApi({ spec: upload(), baseUrl: "https://api.example.com" }).override({
+		const skipped = defineApi({
+			command: apiCommand,
+			spec: upload(),
+			baseUrl: "https://api.example.com",
+		}).override({
 			upload: { confirm: "Sure?", expect: { method: "PUT", path: "/upload" } },
 		});
-		const app = defineCommand("acme")
-			.extend(skipped.extension)
-			.add(...skipped.commands);
+		const app = skipped.command("acme");
 		const generatable = defineApi({
 			spec: upload({
 				"/notify": {
@@ -310,20 +305,34 @@ describe("crust build checks the handle", () => {
 
 	const swagger = { swagger: "2.0", paths: { "/users": { get: { operationId: "listUsers" } } } };
 
-	it("checks nothing for an app that holds none of the handle's generated commands, as for `api` alone", async () => {
+	it("skips generation checks for the standalone raw command", async () => {
 		const file = join(mkdtempSync(join(tmpdir(), "crust-openapi-api-only-")), "acme.openapi.json");
 		writeFileSync(file, JSON.stringify(clash));
-		const unhandled = defineApi({ spec: clash, baseUrl: "https://api.example.com" }).override({
+		const unhandled = defineApi({
+			command: apiCommand,
+			spec: clash,
+			baseUrl: "https://api.example.com",
+		}).override({
 			"users-list-users": { name: "list-b" },
 			listUsers: { confirm: "Sure?" },
 		});
+		const apiOnly = (handle: typeof unhandled) =>
+			runBuildHooks(defineCommand("acme").extend(handle.extension));
 
 		expect(
-			await apiOnly(defineApi({ spec: pathToFileURL(file), baseUrl: "https://api.example.com" })),
+			await apiOnly(
+				defineApi({
+					command: apiCommand,
+					spec: pathToFileURL(file),
+					baseUrl: "https://api.example.com",
+				}),
+			),
 		).toEqual({ files: new Map([["openapi/spec.json", JSON.stringify(clash)]]) });
-		expect(await apiOnly(defineApi({ spec: swagger, baseUrl: "https://api.example.com" }))).toEqual(
-			{ files: new Map() },
-		);
+		expect(
+			await apiOnly(
+				defineApi({ command: apiCommand, spec: swagger, baseUrl: "https://api.example.com" }),
+			),
+		).toEqual({ files: new Map() });
 		expect(await apiOnly(unhandled)).toEqual({ files: new Map() });
 		// The same handles fail once the app holds their commands.
 		expect((await build(unhandled)).error).toContain("GET /a: the override sets `confirm`");
@@ -410,7 +419,9 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const resolve = vi.fn(async ({ ctx }: { ctx: { profile: Promise<string | undefined> } }) => ({
 			value: `token-${(await ctx.profile) ?? "default"}`,
 		}));
-		const api = defineApi({ spec: authSpec, baseUrl }).use(profile).auth(bearerAuth(resolve));
+		const api = defineApi({ command: apiCommand, spec: authSpec, baseUrl })
+			.use(profile)
+			.auth(bearerAuth(resolve));
 		const whoami = defineCommand("whoami")
 			.use(api.client)
 			.action(async ({ ctx }) => {
@@ -423,21 +434,22 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			.onConfirm(async (ctx, message) => (await ctx.confirm)(message))
 			.override({ deleteZones: { confirm: "Delete every zone?" } })
 			.add("zones", whoami);
-		const app = defineCommand("acme")
-			.provide(profile())
-			.extend(confirmation(), acme.extension)
-			.add(...acme.commands)
-			.add(
-				defineCommand("me")
-					.use(acme.client)
-					.action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
-				defineCommand("base")
-					.use(acme.client)
-					.action(async ({ ctx }) => {
-						expect((await ctx.api).baseUrl).toBe(baseUrl);
-					}),
-				defineCommand("hello").action(() => {}),
-			);
+		const app = acme.command(
+			defineCommand("acme")
+				.provide(profile())
+				.extend(confirmation())
+				.add(
+					defineCommand("me")
+						.use(acme.client)
+						.action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
+					defineCommand("base")
+						.use(acme.client)
+						.action(async ({ ctx }) => {
+							expect((await ctx.api).baseUrl).toBe(baseUrl);
+						}),
+					defineCommand("hello").action(() => {}),
+				),
+		);
 		return { app, sent, setup, resolve };
 	}
 
@@ -532,9 +544,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const first = vi.fn(() => ({ authorization: "first" }));
 		const replaced = plain.auth(first).auth(() => ({ authorization: "second" }));
 		for (const handle of [plain, replaced]) {
-			const app = defineCommand("acme")
-				.extend(handle.extension)
-				.add(...handle.commands);
+			const app = handle.command("acme");
 			expect((await captureExecute(app, ["zones", "list-zones"])).exitCode).toBe(0);
 		}
 
@@ -542,7 +552,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		expect(first).not.toHaveBeenCalled();
 	});
 
-	it("fails to run a command that uses the client of a handle before .auth() in an app that extends one after it", async () => {
+	it("fails to run a command that uses the client of a handle before .auth() with a service configured after it", async () => {
 		stubFetch();
 		const { profile } = profileContext();
 		const api = defineApi({ spec: authSpec, baseUrl });
@@ -553,17 +563,18 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			.use(profile)
 			.auth(async ({ ctx }) => ({ authorization: `${await ctx.profile}` }))
 			.add("zones", me);
-		const app = defineCommand("acme")
-			.provide(profile())
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const root = defineCommand("acme").provide(profile());
 
-		// @ts-expect-error -- `me`'s client is not the extended handle's; this checks the run-time check behind it.
-		const outcome = await run(app, ["zones", "me"]);
+		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: me uses the client from before .auth().
+		const outcome = await run(defineCommand("suite").add(acme.command(root)), [
+			"acme",
+			"zones",
+			"me",
+		]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "DEFINITION",
 			message: expect.stringContaining(
-				'Context "profile", used by a replacement provider on command "acme zones me", owns flags the command does not parse',
+				'Context "profile", used by a replacement provider on command "suite acme zones me", owns flags the command does not parse',
 			),
 		});
 	});
@@ -573,16 +584,14 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const acme = defineApi({ spec: authSpec, baseUrl })
 			.use(profile)
 			.auth(async ({ ctx }) => ({ authorization: `Bearer ${await ctx.profile}` }));
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = defineCommand("suite").add(acme.command("acme"));
 
-		// @ts-expect-error -- the Extension and generated commands both need profile
-		const outcome = await run(app, ["zones", "list-zones"]);
+		// @ts-expect-error -- the service client requires profile for auth
+		const outcome = await run(app, ["acme", "zones", "list-zones"]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "context", name: "profile", reason: "missing-context" },
-			message: expect.stringContaining('No provider for Context "profile" on command "acme"'),
+			message: expect.stringContaining('No provider for Context "profile" on command "suite acme"'),
 		});
 	});
 });

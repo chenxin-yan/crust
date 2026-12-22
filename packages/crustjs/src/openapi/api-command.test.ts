@@ -26,7 +26,7 @@ import {
 import { captureExecute } from "../testing/index.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth } from "./client.ts";
-import { defineApi } from "./define-api.ts";
+import { apiCommand, defineApi } from "./define-api.ts";
 import type { DefineApiOptions } from "./define-api.ts";
 import { ApiResponseError } from "./request.ts";
 
@@ -106,7 +106,12 @@ function buildApi({
 	auth = () => ({ authorization: "Bearer secret" }),
 	...options
 }: BuildOptions = {}) {
-	return defineApi({ spec, baseUrl: "https://api.example.com/v1/", ...options }).auth(auth);
+	return defineApi({
+		spec,
+		baseUrl: "https://api.example.com/v1/",
+		...options,
+		command: apiCommand,
+	}).auth(auth);
 }
 
 function buildApp(options: BuildOptions = {}) {
@@ -547,9 +552,9 @@ describe("the spec", () => {
 /** A module that sends `method` with `api -X` and prints the method `fetch()` was given. */
 const methodScript = (method: string) => `
 	import { defineCommand, execute } from "./index.ts";
-	import { defineApi } from "./openapi/define-api.ts";
+	import { apiCommand, defineApi } from "./openapi/define-api.ts";
 	globalThis.fetch = async (url, init) => new Response(init.method);
-	const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+	const app = defineCommand("tool").extend(defineApi({ command: apiCommand, spec: {}, baseUrl: "https://api.example.com" }).extension);
 	process.exitCode = await execute(app, { argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
 `;
 
@@ -884,7 +889,7 @@ describe("api <path>", () => {
 		(_runtime, command, options) => {
 			const script = `
 			import { defineCommand, execute } from "./index.ts";
-			import { defineApi } from "./openapi/define-api.ts";
+			import { apiCommand, defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url) => url.pathname === "/zip"
 				? new Response(new TextEncoder().encode("PK\\n"), { headers: { "content-type": "application/zip" } })
 				: url.pathname === "/csv"
@@ -892,7 +897,7 @@ describe("api <path>", () => {
 					: url.pathname === "/json"
 						? new Response("{}", { headers: { "content-type": "application/json" } })
 						: new Response(new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0x80, 0x0a]));
-			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ command: apiCommand, spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", process.argv.at(-1)] });
 		`;
 			const run = (path: string) =>
@@ -927,9 +932,9 @@ describe("api <path>", () => {
 			const { fstatSync } = fs;
 			fs.fstatSync = (fd, ...rest) => (fd === 1 ? { isCharacterDevice: () => true, rdev: 0 } : fstatSync(fd, ...rest));
 			const { defineCommand, execute } = await import("./index.ts");
-			const { defineApi } = await import("./openapi/define-api.ts");
+			const { apiCommand, defineApi } = await import("./openapi/define-api.ts");
 			globalThis.fetch = async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { headers: { "content-type": "application/zip" } });
-			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ command: apiCommand, spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/export.zip"] });
 		`;
 		const { stdout, stderr, status } = spawnSync(command, [...options, "-e", script], {
@@ -1235,7 +1240,11 @@ describe("api <path>", () => {
 		async (path, href) => {
 			const calls = stubFetch();
 			const message = `Cannot request ${href}: only URLs on https://api.example.com are allowed`;
-			const withoutAuth = defineApi({ spec, baseUrl: "https://api.example.com/v1/" });
+			const withoutAuth = defineApi({
+				command: apiCommand,
+				spec,
+				baseUrl: "https://api.example.com/v1/",
+			});
 			for (const app of [buildApp(), defineCommand("tool").extend(withoutAuth.extension)]) {
 				const outcome = await runApp(app, ["api"], {
 					args: { path },
@@ -1275,9 +1284,9 @@ describe("api <path>", () => {
 	])("reads --body - from stdin on %s", (_runtime, command, options) => {
 		const script = `
 			import { defineCommand, execute } from "./index.ts";
-			import { defineApi } from "./openapi/define-api.ts";
+			import { apiCommand, defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " " + init.body);
-			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ command: apiCommand, spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 		const run = spawnSync(command, [...options, "-e", script], {
@@ -1301,10 +1310,10 @@ describe("api <path>", () => {
 		(_runtime, command, options) => {
 			const script = `
 			import { defineCommand, execute } from "./index.ts";
-			import { defineApi } from "./openapi/define-api.ts";
+			import { apiCommand, defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " [" + init.body + "]");
 			for await (const _ of process.stdin);
-			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ command: apiCommand, spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 			const run = spawnSync(command, [...options, "-e", script], {
@@ -1429,8 +1438,7 @@ describe("api preview <path>", () => {
 	});
 
 	it("describes a preview's --body without stdin or @file, which it refuses", async () => {
-		const api = (await snapshot(defineCommand("tool").extend(buildApi().extension))).subCommands
-			.api;
+		const api = (await snapshot(buildApp())).subCommands.api;
 
 		expect(api?.subCommands.preview?.flags.body?.description).not.toMatch(/stdin|@file/);
 	});
@@ -1909,7 +1917,7 @@ describe("the api client", () => {
 				: new Response("{}"),
 		);
 		const app = defineCommand("tool").extend(
-			defineApi({ spec, baseUrl: "https://api.example.com/v1/" }).extension,
+			defineApi({ command: apiCommand, spec, baseUrl: "https://api.example.com/v1/" }).extension,
 		);
 		const { exitCode } = await captureExecute(app, [
 			"api",
