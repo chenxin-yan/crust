@@ -1273,6 +1273,14 @@ export function defineExtension<
 	const Id extends string = string,
 >(
 	id: Id,
+	...config: [MetaKeys] extends [never] ? [options?: { readonly scope?: "subtree" }] : never
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "subtree">;
+/** A dynamic scope is checked when Crust prepares the command. */
+export function defineExtension<
+	MetaKeys extends RootMetaKey = never,
+	const Id extends string = string,
+>(
+	id: Id,
 	...config: [MetaKeys] extends [never]
 		? [options?: { readonly scope?: AttachmentScope }]
 		: [options: { readonly scope: "root" }]

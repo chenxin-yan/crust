@@ -174,12 +174,15 @@ type ExtensionCommands<
 	Acc extends ReadonlyArray<unknown> = readonly [],
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
 	? ExtensionCommands<T, readonly [...Acc, ...ExtensionCommandDefs<H>]>
-	: readonly [
-			...Acc,
-			...(ExtensionCommandDefs<Es[number]>[number] extends never
-				? readonly []
-				: ReadonlyArray<AnyCommandDefinition>),
-		];
+	: Es extends readonly [...infer T extends ReadonlyArray<AnyExtension>, infer Last]
+		? // Keep known children before the open index so their placement checks survive.
+			ExtensionCommands<T, readonly [...Acc, ...ExtensionCommandDefs<Last>]>
+		: readonly [
+				...Acc,
+				...(ExtensionCommandDefs<Es[number]>[number] extends never
+					? readonly []
+					: ReadonlyArray<AnyCommandDefinition>),
+			];
 
 type ExtensionProviders<E> = [E] extends [never]
 	? []

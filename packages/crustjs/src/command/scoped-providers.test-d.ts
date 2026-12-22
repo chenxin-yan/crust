@@ -171,6 +171,16 @@ function _defaultSetupDependencies(condition: boolean) {
 	void run(app.extend(two), []);
 	void run(app.extend(two).provide(client()), []);
 	const child = app.extend(urls).as("child");
+	const tools = defineExtension("tools").add(child);
+	const extras = condition ? [json()] : [];
+	// @ts-expect-error -- the contributed child always needs a client, even after a spread
+	void run(defineCommand("root").extend(...extras, tools), ["child"]);
+	void run(
+		defineCommand("root")
+			.extend(...extras, tools)
+			.provide(client()),
+		["child"],
+	);
 	// @ts-expect-error -- the active default needs a client
 	void run(defineCommand("root").add(child), []);
 	void run(defineCommand("root").add(child).provide(local), []);
