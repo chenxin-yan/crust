@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { defineCommand, defineContext, run, execute } from "../index.ts";
-import type { AnyContextFactory } from "../index.ts";
+import { at, defineCommand, defineContext, run, execute } from "../index.ts";
+import type { AnyContextFactory, FlagsDef } from "../index.ts";
 import { apiClient, bearerAuth } from "./index.ts";
 
 const spec = new URL("./billing.openapi.jsonc", import.meta.url);
@@ -123,6 +123,53 @@ function _typecheckConditionalFlags(enabled: boolean, many: Array<AnyContextFact
 		.action(({ flags }) => {
 			type _Region = Expect<Equal<typeof flags.region, string>>;
 			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+		});
+}
+
+function _typecheckFlagAlternatives(enabled: boolean, extra: FlagsDef) {
+	const options = { spec, baseUrl, auth: () => undefined };
+	const region = defineContext("region")
+		.flags({ region: { type: "string", required: true, description: "Region" } })
+		.setup(() => 1);
+	const dynamic = defineContext("dynamic")
+		.flags(extra)
+		.setup(() => 1);
+	const mixed = apiClient({ ...options, use: [region, dynamic] });
+	const fixed = defineCommand("tool")
+		.provide(region(), dynamic())
+		.extend(mixed)
+		.use(mixed)
+		.action(({ flags }) => {
+			type _Region = Expect<Equal<typeof flags.region, string>>;
+		});
+	void run(fixed, [], { flags: { region: "eu", extra: true } });
+	// @ts-expect-error -- the open record does not make region optional
+	void run(fixed, []);
+	// @ts-expect-error -- the known flag still requires a string
+	void run(fixed, [], { flags: { region: 5 } });
+
+	const account = defineContext("account")
+		.flags({ account: { type: "string", required: true, description: "Account" } })
+		.setup(() => 1);
+	const choice = apiClient({ ...options, use: enabled ? [region] : [account] });
+	const app = defineCommand("tool").provide(region(), account()).extend(choice).use(choice);
+	// @ts-expect-error -- neither branch permits empty input
+	void run(app, []);
+	// @ts-expect-error -- the same requirement applies through a handle
+	void at(app, []).run();
+
+	const alpha = defineContext("alpha")
+		.flags({ scope: { type: "string", default: "test", description: "Scope" } })
+		.setup(() => 1);
+	const beta = defineContext("beta")
+		.flags({ scope: { type: "number", default: 42, description: "Scope" } })
+		.setup(() => 1);
+	const use = enabled ? [alpha] : [beta];
+	const widened = apiClient({ ...options, use });
+	defineCommand("tool")
+		.use(widened)
+		.action(({ flags }) => {
+			type _Scope = Expect<Equal<typeof flags.scope, string | number | undefined>>;
 		});
 }
 
