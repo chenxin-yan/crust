@@ -49,6 +49,72 @@ for (const bind of [bindDefaults, bindInput, bindText]) {
 	);
 });
 
+describe("a command defined by another copy of Core", () => {
+	it.each([false, true])(
+		"accepts plain commands but refuses foreign handles (built: %s)",
+		(built) => {
+			const source = `import { defineCommand, defineContext, defineExtension, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+import * as other from ${JSON.stringify(join(copyDir, "dist/index.js"))};
+
+if (${built}) globalThis.__CRUST_BUILT__ = true;
+const db = other.defineContext("db").setup(() => "connected");
+const child = other.defineCommand("child");
+const host = defineCommand("app");
+const configured = host.provide(defineContext("host").setup(() => true)())
+	.extend(defineExtension("host").provide(defineContext("db").setup(() => "local")()));
+const invoke = async (parent, command) => {
+	const outcome = await run(parent.add(command.action(({ ctx }) => Object.keys(ctx))), ["child"]);
+	return outcome.status === "failed" ? outcome.error.details?.reason : outcome.result;
+};
+const results = [];
+for (const parent of [host, configured]) {
+	results.push({
+		plain: await invoke(parent, child),
+		provided: await invoke(parent, child.provide(db())),
+		demanded: await invoke(parent, child.use(db)),
+		both: await invoke(parent, child.provide(db()).use(db)),
+		extended: await invoke(parent, child.extend(other.defineExtension("policy").preRun(() => {}))),
+	});
+}
+const reference = other.defineExtension("host");
+const byId = child.use(reference.factory(ext => ext.provide(db())));
+results.push({
+	missing: await invoke(host, byId),
+	byId: await invoke(configured, byId),
+	byValue: await invoke(configured, child.use(reference)),
+	withProvider: await invoke(configured, child.use(reference.provide(db()))),
+});
+process.stdout.write(JSON.stringify(results));`;
+			const { stdout, stderr, status } = spawnSync(
+				"node",
+				["--input-type=module", "--eval", source],
+				{
+					encoding: "utf8",
+					timeout: 10_000,
+				},
+			);
+			expect({ stderr, status }).toEqual({ stderr: "", status: 0 });
+			const expected = {
+				plain: [],
+				provided: "foreign-handle",
+				demanded: "foreign-handle",
+				both: "foreign-handle",
+				extended: "foreign-handle",
+			};
+			expect(JSON.parse(stdout)).toEqual([
+				expected,
+				expected,
+				{
+					missing: "missing-extension",
+					byId: ["db"],
+					byValue: "foreign-handle",
+					withProvider: "foreign-handle",
+				},
+			]);
+		},
+	);
+});
+
 describe("a Context defined by another copy of Core", () => {
 	it.each([false, true])(
 		"is refused by .provide() and by the provide option (built: %s)",

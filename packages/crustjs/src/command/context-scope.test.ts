@@ -63,6 +63,32 @@ describe("Context scope", () => {
 		});
 	});
 
+	it("checks a shadowed dependency only where its provider is introduced or consumed", async () => {
+		const rootConfig = defineContext("config")
+			.flags({ region: { type: "string" } })
+			.setup(({ flags }) => flags.region);
+		const localConfig = defineContext("config")
+			.flags({ zone: { type: "string" } })
+			.setup(({ flags }) => flags.zone);
+		const service = defineContext("service")
+			.use(rootConfig)
+			.setup(({ ctx }) => ctx.config);
+		const root = defineCommand("cli").provide(rootConfig(), service());
+		const child = defineCommand("child").provide(localConfig());
+		const app = root.add(child.use(localConfig).action(({ ctx }) => ctx.config));
+
+		expect(await unwrap(run(app, ["child"], { flags: { zone: "east" } }))).toMatchObject({
+			result: "east",
+		});
+		expect(
+			await unwrap(run(app, ["child"], {}, { provide: [localConfig.of("west")] })),
+		).toMatchObject({ result: "west" });
+
+		const conflict = { details: { name: "config", reason: "context-flags-not-parsed" } };
+		await expect(snapshot(root.add(child.use(service)))).rejects.toMatchObject(conflict);
+		await expect(snapshot(root.add(child.provide(service())))).rejects.toMatchObject(conflict);
+	});
+
 	it("detects a cycle introduced by a descendant before acquiring either provider", async () => {
 		let setups = 0;
 		const service = defineContext("service").setup(() => ++setups);

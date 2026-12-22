@@ -30,21 +30,26 @@ export type DefiningOf<T> = T extends Defining<unknown> ? T[typeof defining] : T
 export function definingOf<T extends Defining<unknown>>(value: T): T[typeof defining] {
 	const data = value[defining];
 	if (data === undefined) {
-		const name =
-			"contextName" in value
-				? value.contextName
-				: "id" in value
-					? value.id
-					: "name" in value
-						? value.name
-						: undefined;
-		throw new CrustError(
-			"DEFINITION",
-			`${typeof name === "string" ? `"${name}"` : "A value"} was defined by another copy of crustjs, or is not a Context or an Extension. Install a single version.`,
-			{ reason: "foreign-handle" },
-		);
+		throw foreignHandle(value);
 	}
 	return data;
+}
+
+/** @internal */
+export function foreignHandle(value: object): CrustError {
+	const name =
+		"contextName" in value
+			? value.contextName
+			: "id" in value
+				? value.id
+				: "name" in value
+					? value.name
+					: undefined;
+	return new CrustError(
+		"DEFINITION",
+		`${typeof name === "string" ? `"${name}"` : "A value"} was defined by another copy of crustjs, or is not a Context or an Extension. Install a single version.`,
+		{ reason: "foreign-handle" },
+	);
 }
 
 /** @internal Freeze a public handle whose defining data is a separate record. */

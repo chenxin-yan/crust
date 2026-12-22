@@ -448,13 +448,14 @@ function checkDuplicateProviders(
 
 /**
  * Validate the selected graph, not the order in which it was assembled. Reachable providers
- * must also be able to read all their flags. Unused providers need valid dependencies but add
- * nothing to this command's input. No setup runs during either pass.
+ * must also be able to read all their flags. Check unused providers where they are introduced:
+ * a descendant can shadow a dependency without using the inherited provider.
  */
 function validateProviders(
 	node: CommandNode,
 	path: string,
 	providers: ReadonlyMap<string, AnyContextInstance>,
+	introduced: ReadonlyArray<AnyContextInstance>,
 ): void {
 	const checked = new Set<string>();
 	const visiting = new Set<string>();
@@ -509,7 +510,7 @@ function validateProviders(
 	for (const factory of node.hookContexts ?? []) {
 		visit(factory, true);
 	}
-	for (const provider of providers.values()) {
+	for (const provider of introduced) {
 		visit(provider.factory, false);
 	}
 }
@@ -597,11 +598,11 @@ const prepare: ContextRuntime["prepare"] = (node, path, parent, defaults, hookCo
 	);
 	factories.push(...hookContexts);
 	installContextFlags(node, factories, path);
+	const introduced = [...defaults.filter((instance) => defaultNames.has(instance.name)), ...local];
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		validateProviders(node, path, providers);
+		validateProviders(node, path, providers, introduced);
 	}
-	const sections = defaults.filter((instance) => defaultNames.has(instance.name));
-	applyNodeContextSections(node, path, [...sections, ...local]);
+	applyNodeContextSections(node, path, introduced);
 };
 
 /** Invocation overrides are not visible to build validation, so check them in built CLIs too. */
@@ -625,7 +626,7 @@ const mergeProvideReplacements: ContextRuntime["mergeProvideReplacements"] = (
 		providers.delete(replacement.name);
 		providers.set(replacement.name, replacement);
 	}
-	validateProviders(node, path, providers);
+	validateProviders(node, path, providers, replacements);
 	contexts.splice(0, contexts.length, ...providers.values());
 };
 
