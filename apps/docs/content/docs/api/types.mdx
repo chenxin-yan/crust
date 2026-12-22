@@ -366,7 +366,7 @@ What `execute(app, { io: { stdout, stderr } })` takes in place of the process's 
 
 The optional last argument of `run(app, path, input?, options?)` and `handle.run(input?, options?)`. Use `provide` to replace a Context for one invocation.
 
-A new name adds no inferred types or flags. Reading a flagless Context works at runtime. If the command doesn't already parse the Context's flags, reading it fails with `context-flags-not-parsed`. [Declare the Context](/docs/api/crust#usesources) before substituting a test double.
+An override changes the selected provider. It does not add flags or properties to the action's `ctx`, even for a flagless Context. [Declare the read](/docs/api/crust#usesources) with `.use()` before substituting a test double. A replacement that owns different flags fails with `context-flags-not-parsed`.
 
 ### `ExecuteOptions`
 

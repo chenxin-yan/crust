@@ -2,11 +2,37 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineCommand } from "./crust.ts";
+import { snapshot } from "./invocation.ts";
 import { at, run } from "./run-invocation.ts";
 
 const client = defineContext("client").setup(() => ({ url: "https://example.com" }));
 const incompatible = defineContext("client").setup(() => 42);
 const service = defineExtension("service").provide(client());
+
+function _useRequiresInstallation(names: Array<string>, id: string) {
+	const db = defineContext("db").setup(() => 1);
+	const policy = defineExtension("policy").provide(db());
+	const hook = defineCommand("read")
+		.use(policy)
+		.provide(db())
+		.action(async ({ ctx }) => await ctx.db);
+	// @ts-expect-error -- supplying db alone does not install policy
+	void run(hook, []);
+	// @ts-expect-error -- installing on a sibling cannot cover the read
+	void snapshot(defineCommand("app").add(hook, defineCommand("elsewhere").extend(policy)));
+	void snapshot(defineCommand("app").add(hook.as("copy")).extend(policy));
+	void run(hook.extend(policy), []);
+	// Runtime ids need a preparation check instead of a false rejection.
+	void run(hook.extend(defineExtension(id)), []);
+
+	const dynamic = defineExtension("extra").add(...names.map((name) => defineCommand(name)));
+	const missing = defineCommand("app").use(db).extend(dynamic);
+	// @ts-expect-error -- an open command list cannot erase a known root read
+	void run(missing, []);
+	// @ts-expect-error -- snapshots require the same known supply
+	void snapshot(missing);
+	void snapshot(missing.provide(db()));
+}
 
 function _defaultBackedReads() {
 	const child = defineCommand("child")

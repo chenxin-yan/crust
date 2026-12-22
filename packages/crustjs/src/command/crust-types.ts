@@ -347,8 +347,14 @@ export type BuilderFacts<
 	Output extends OutputState | undefined = InitialOutputState,
 	Setups extends object = NoKeys,
 	DefaultSetups extends object = NoKeys,
+	PossibleIds extends string = never,
+	Reads extends object = NoKeys,
 > = {
+	// Definite registrations reject duplicates. Possible ones keep a dynamic
+	// registration from being misdiagnosed as a missing Extension at entry.
 	readonly extensionIds: Ids;
+	readonly possibleIds: PossibleIds;
+	readonly usedIds: Reads;
 	readonly output: Output;
 	readonly recursiveFlags: RecursiveFlags;
 	readonly demands: {
@@ -371,6 +377,8 @@ export type AnyBuilderFacts = BuilderFacts<
 	FlagsDef,
 	OutputState | undefined,
 	object,
+	object,
+	string,
 	object
 >;
 
@@ -393,6 +401,8 @@ type SetupsOf<C extends AnyContextInstance> = {
 
 // Conditional Extensions can contribute setups even when no default is guaranteed.
 type ScopeNames<S extends AnyBuilderFacts> =
+	| S["possibleIds"]
+	| keyof S["usedIds"]
 	| keyof S["providers"]
 	| keyof S["defaults"]
 	| keyof S["demands"]["hooks"]
@@ -410,6 +420,8 @@ export type CommandScope<S extends AnyBuilderFacts, Ctx> = string extends keyof 
 		: ScopeData<S, Ctx>;
 
 type ScopeData<S extends AnyBuilderFacts, Ctx> = {
+	readonly possibleIds: S["possibleIds"];
+	readonly usedIds: S["usedIds"];
 	readonly reads: Ctx;
 	readonly hooks: S["demands"]["hooks"];
 	readonly setups: S["demands"]["setups"];
@@ -614,6 +626,16 @@ export type AfterFlags<State extends BuilderState, F extends FlagsDef> = Command
 	State["meta"]
 >;
 
+// A Context with the same name does not install its Extension. Preserve only
+// definite uses; registration through a dynamic list is checked at preparation.
+type UsedIds<Us extends ReadonlyArray<UseSource>> = {
+	[I in keyof Us]: Us[I] extends AnyExtension | AnyExtensionFactory
+		? DefiningOf<Us[I]> extends { readonly id: infer Id extends string }
+			? LiteralId<Id>
+			: never
+		: never;
+}[number];
+
 export type AfterUse<
 	Name extends string,
 	Flags extends FlagsDef,
@@ -630,7 +652,11 @@ export type AfterUse<
 	A,
 	MergeContext<Ctx, UsedContexts<Us>>,
 	Tree,
-	Facts & { readonly required: UsedContexts<Us> },
+	Facts & { readonly required: UsedContexts<Us> } & (Us extends ReadonlyArray<AnyContextFactory>
+			? NoKeys
+			: IsStaticTuple<Us> extends true
+				? { readonly usedIds: Record<UsedIds<Us>, true> }
+				: NoKeys),
 	Result,
 	Meta
 >;
@@ -660,7 +686,9 @@ export type AfterProvide<
 		Facts["recursiveFlags"],
 		Facts["output"],
 		Facts["demands"]["setups"] & SetupsOf<Cs[number]>,
-		Facts["defaultSetups"]
+		Facts["defaultSetups"],
+		Facts["possibleIds"],
+		Facts["usedIds"]
 	>,
 	Result,
 	Meta
@@ -694,7 +722,9 @@ export type AfterAction<
 			readonly stage: "action";
 		},
 		Facts["demands"]["setups"],
-		Facts["defaultSetups"]
+		Facts["defaultSetups"],
+		Facts["possibleIds"],
+		Facts["usedIds"]
 	>,
 	ActionResult<Facts, R>,
 	Meta
@@ -728,7 +758,9 @@ export type AfterOutput<
 			readonly stage: OutputStateOf<Facts>["stage"];
 		},
 		Facts["demands"]["setups"],
-		Facts["defaultSetups"]
+		Facts["defaultSetups"],
+		Facts["possibleIds"],
+		Facts["usedIds"]
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta
@@ -853,7 +885,9 @@ export type AfterExtend<
 					Facts["recursiveFlags"] & SimpleRecursiveExtensionFlags<Es>,
 					Facts["output"],
 					Facts["demands"]["setups"],
-					Facts["defaultSetups"]
+					Facts["defaultSetups"],
+					Facts["possibleIds"] | SealedId<Es[number]>,
+					Facts["usedIds"]
 				>,
 				Result,
 				Meta
@@ -873,7 +907,9 @@ export type AfterExtend<
 					Facts["recursiveFlags"] & RecursiveExtensionFlags<Es>,
 					Facts["output"],
 					Facts["demands"]["setups"],
-					Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>
+					Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
+					Facts["possibleIds"] | SealedId<Es[number]>,
+					Facts["usedIds"]
 				>,
 				Result,
 				Meta
@@ -928,6 +964,7 @@ type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
 type Scope = {
+	readonly installed: string;
 	readonly explicit: unknown;
 	readonly defaults: unknown;
 	readonly setups: unknown;
@@ -935,7 +972,7 @@ type Scope = {
 	readonly shadowed: boolean;
 };
 
-type EmptyScope = BuilderFacts["demands"] & { defaults: NoKeys; shadowed: false };
+type EmptyScope = BuilderFacts["demands"] & { defaults: NoKeys; shadowed: false; installed: never };
 
 // Intersect before an empty setup (such as .of()) can absorb a sibling's dependencies.
 type SetupReads<Setups, Names = keyof Setups> = {
@@ -958,6 +995,7 @@ type ScopeErrors<
 	Active = [Path] extends [never] ? NoKeys : Uncovered<Here["defaults"], Explicit>,
 	ActiveSetups = [Path] extends [never] ? NoKeys : Uncovered<Here["defaultSetups"], Explicit>,
 	Current extends Scope = {
+		installed: Parent["installed"] | Here["possibleIds"];
 		explicit: Explicit;
 		defaults: MergeProviders<Parent["defaults"], Active>;
 		setups: MergeProviders<Parent["setups"], Here["setups"] & ActiveSetups>;
@@ -981,7 +1019,14 @@ type ScopeErrors<
 	  >
 	| ShadowErrors<Path, Current, Here["reads"] & SetupReads<Here["setups"]> & DefaultReads>
 	| MissingContext<Path, Exclude<keyof DefaultReads & string, keyof Values>>
+	| MissingExtension<Path, Exclude<keyof Here["usedIds"] & string, Current["installed"]>>
 	| TreeErrors<Path, Tree, Current>;
+
+type MissingExtension<Path extends string, Id extends string> = [Path] extends [never]
+	? never
+	: Id extends unknown
+		? `Extension "${Id}" needed by "${Path}" is not installed; use .extend() on the command or an ancestor`
+		: never;
 
 // Follow the selected setups, not just each factory's declared transitive closure:
 // a same-value replacement may itself read different Contexts. Runtime checks cycles.
@@ -1061,8 +1106,11 @@ type TreeErrors<Path extends string, Tree, Parent extends Scope> = Tree extends 
 type ScopeDemands = AnyBuilderFacts["demands"];
 
 type DescendantValuesBrand<Tree, D extends ScopeDemands> =
-	TreeErrors<never, Tree, D & { defaults: NoKeys; shadowed: false }> extends infer Names extends
-		string
+	TreeErrors<
+		never,
+		Tree,
+		D & { defaults: NoKeys; shadowed: false; installed: never }
+	> extends infer Names extends string
 		? DependencyValuesBrand<Names>
 		: never;
 

@@ -93,7 +93,7 @@ export async function writeSnapshotProtocol(
 		// where `Config.json` and `config.json` are one file and the second write wins.
 		const owners = new Map<
 			string,
-			{ extension: ExtensionData; path: string; bytes: Buffer; scope: ExtensionScope }
+			{ extension: ExtensionData; path: string; bytes: Buffer; lastScope: ExtensionScope }
 		>();
 		const rootScope = Object.freeze({
 			path: Object.freeze<[string]>([rootNode.meta.name]),
@@ -116,10 +116,12 @@ export async function writeSnapshotProtocol(
 						// inside one hook result still indicate a malformed contribution.
 						if (
 							previous?.extension === extension &&
-							previous.scope !== scope &&
+							previous.lastScope !== scope &&
 							previous.path === path &&
 							previous.bytes.equals(bytes)
 						) {
+							// Sharing claims the path for this result too. A second entry must collide.
+							previous.lastScope = scope;
 							return undefined;
 						}
 						// A file and a directory cannot share a name, so an ancestor or descendant
@@ -135,7 +137,7 @@ export async function writeSnapshotProtocol(
 								);
 							}
 						}
-						owners.set(key, { extension, path, bytes, scope });
+						owners.set(key, { extension, path, bytes, lastScope: scope });
 						return { path, content: bytes };
 					})
 					.filter((file) => file !== undefined);
