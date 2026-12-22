@@ -70,7 +70,7 @@ When you export a configured service from another package, TypeScript can name t
 
 ### Mount one or several services
 
-Because `.command()` returns an ordinary command definition, one CLI can mount several services or mount the same service under more than one name:
+Pass the service directly to `.add()`, for example `host.add(acme.command("acme"))`. You can also save the command to mount it under more than one name:
 
 <include lang="ts">../../../examples/modules/openapi.ts#mount</include>
 

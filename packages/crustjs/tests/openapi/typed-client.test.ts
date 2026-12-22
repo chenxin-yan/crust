@@ -32,11 +32,11 @@ function errors(output: string): Array<string> {
 	);
 }
 
-describe("call() typed by the inspex content mapper", () => {
+describe("OpenAPI TypeScript consumers", () => {
 	beforeAll(() => {
 		const npm = which("npm");
 		if (!npm) {
-			throw new Error("npm is required to install the fixture's TypeScript 7.1 and inspex.");
+			throw new Error("npm is required to install the fixture's TypeScript versions and inspex.");
 		}
 		// Outside the workspace, so no workspace tsconfig or node_modules is picked up.
 		project = mkdtempSync(join(tmpdir(), "crust-openapi-typed-"));
@@ -54,6 +54,22 @@ describe("call() typed by the inspex content mapper", () => {
 			rmSync(project, { recursive: true, force: true });
 		}
 	});
+
+	it("mounts inline service commands on the minimum supported TypeScript", () => {
+		const result = run(process.execPath, [
+			join("node_modules", "typescript-min", "bin", "tsc"),
+			"--strict",
+			"--noEmit",
+			"--skipLibCheck",
+			"--module",
+			"preserve",
+			"--target",
+			"esnext",
+			"inline.ts",
+		]);
+		expect(result.stdout + result.stderr).toBe("");
+		expect(result.status).toBe(0);
+	}, 120_000);
 
 	it("types ids, inputs and results, and reports each wrong use where it is", () => {
 		const result = run(process.execPath, [tsc, "--noEmit", "--runExternalCode"]);

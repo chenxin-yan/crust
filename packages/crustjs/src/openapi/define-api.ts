@@ -226,6 +226,8 @@ type WithRequirements<Command, Missing> = keyof Missing extends never
 		: never;
 
 // Operation names are dynamic. Keep the caller's own tree, flags, result and Extension facts.
+// Infer the result from the service and builder alone: contextual inference from an
+// enclosing .add() makes TS 5.9 and 6 compare recursive scope checks (TS2321).
 type ServiceCommand<
 	B,
 	Tree extends object,
@@ -243,22 +245,24 @@ type ServiceCommand<
 		infer Meta
 	>
 		? B extends CommandDefinition<Name, infer Aliases, infer _Shape, infer _Deps>
-			? WithRequirements<
-					DeferredCommand<
-						Name,
-						Aliases,
-						CommandBuilder<
+			? NoInfer<
+					WithRequirements<
+						DeferredCommand<
 							Name,
-							Flags,
-							Args,
-							Ctx,
-							Children & Tree,
-							FactsOf<ReturnType<typeof withService<B, Client, Needs>>>,
-							Result,
-							Meta
-						>
-					>,
-					Omit<Needs, keyof KnownProviders<B>>
+							Aliases,
+							CommandBuilder<
+								Name,
+								Flags,
+								Args,
+								Ctx,
+								Children & Tree,
+								FactsOf<ReturnType<typeof withService<B, Client, Needs>>>,
+								Result,
+								Meta
+							>
+						>,
+						Omit<Needs, keyof KnownProviders<B>>
+					>
 				>
 			: never
 		: never;
