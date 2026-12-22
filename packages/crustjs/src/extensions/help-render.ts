@@ -178,7 +178,7 @@ export function renderHelpText(
 	const paint = helpStyles(output);
 	const model = buildCommandDocumentation(command, path);
 	// Listed from static metadata, not `model.children`: documenting a child would build it,
-	// running its recipe.
+	// expanding its body.
 	const children = listedChildren(command);
 	const heading = model.path.join(" ");
 	const description = formatDescription(model, paint.dim);

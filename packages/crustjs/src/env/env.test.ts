@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { snapshot as snapshotApp, run, Crust, CrustError } from "../index.ts";
+import { snapshot as snapshotApp, run, defineCommand, CrustError } from "../index.ts";
 import { defineEnv } from "./index.ts";
 import type { EnvOptions, EnvVarsDef } from "./index.ts";
 
@@ -19,7 +19,10 @@ function schema(
 async function read(vars: EnvVarsDef, options?: EnvOptions) {
 	const env = defineEnv("env", vars, options);
 	const outcome = await run(
-		new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env),
+		defineCommand("cli")
+			.provide(env())
+			.use(env)
+			.action(async ({ ctx }) => ctx.env),
 		[],
 	);
 	if (outcome.status === "failed") {
@@ -78,7 +81,10 @@ describe("defineEnv", () => {
 
 	it("defaults the source to process.env, read at first access", async () => {
 		const env = defineEnv("env", { CRUST_ENV_TEST_PORT: { type: "number" } });
-		const app = new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env);
+		const app = defineCommand("cli")
+			.provide(env())
+			.use(env)
+			.action(async ({ ctx }) => ctx.env);
 		vi.stubEnv("CRUST_ENV_TEST_PORT", "42");
 		try {
 			await expect(run(app, [])).resolves.toMatchObject({ result: { CRUST_ENV_TEST_PORT: 42 } });
@@ -258,7 +264,10 @@ describe("defineEnv definitions", () => {
 		defs.TAGS.default.push("b");
 		options.skipValidation = true;
 		source.LEVEL = "debug";
-		const app = new Crust("cli").provide(env()).action(async ({ ctx }) => ctx.env);
+		const app = defineCommand("cli")
+			.provide(env())
+			.use(env)
+			.action(async ({ ctx }) => ctx.env);
 		await expect(run(app, [])).resolves.toMatchObject({
 			result: { PORT: 3000, LEVEL: "debug", TAGS: ["a"] },
 		});
@@ -271,7 +280,11 @@ describe("defineEnv definitions", () => {
 describe("Environment section", () => {
 	it("documents names and declared metadata on the providing command only", async () => {
 		const env = defineEnv("env", vars, { source: { DATABASE_URL: "postgres://secret@db" } });
-		const app = new Crust("cli").command("db", (db) => db.provide(env()).action(() => {}));
+		const app = defineCommand("cli").add(
+			defineCommand("db")
+				.provide(env())
+				.action(() => {}),
+		);
 		const snapshot = await snapshotApp(app);
 		expect(snapshot.meta.sections ?? []).toEqual([]);
 		expect(snapshot.subCommands.db?.meta.sections).toEqual([

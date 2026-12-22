@@ -58,12 +58,13 @@ export type {
 	AnyCrust,
 	CommandConfig,
 	CommandDefinition,
-	CommandDefinitionBuilder,
+	CommandBuilder,
+	DeferredCommand,
 	CrustCommandContext,
 	RootCommandMeta,
 } from "./command/crust.ts";
 export type { CommandGroupBuilder, FlagGroupBuilder, GroupBuilder } from "./command/group.ts";
-export { Crust, defineCommand } from "./command/crust.ts";
+export { defineCommand } from "./command/crust.ts";
 export { execute } from "./command/execute-invocation.ts";
 export { snapshot } from "./command/invocation.ts";
 export { at, run, runCommand } from "./command/run-invocation.ts";

@@ -1,7 +1,7 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import type { VariadicMode } from "../types.ts";
 import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.brands.ts";
 
@@ -124,7 +124,7 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 		? ([{ name: "x", type: "string", requried: true }] as const)
 		: ([{ name: "x", type: "string" }] as const);
 	// @ts-expect-error `requried` is not an argument property
-	new Crust("cli").args(...typo);
+	defineCommand("cli").args(...typo);
 	const position = cond
 		? ([
 				{ name: "a", type: "string", variadic: true },
@@ -135,13 +135,15 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 				{ name: "b", type: "string" },
 			] as const);
 	// @ts-expect-error a variadic that is not last
-	new Crust("cli").args(...position);
+	defineCommand("cli").args(...position);
 	const valid = cond
 		? ([{ name: "x", type: "string", required: true }] as const)
 		: ([{ name: "y", type: "boolean" }] as const);
-	new Crust("cli").args(...valid);
-	new Crust("cli").args({ name: "source", type: "string", required: true }).args(...valid);
-	const optional = new Crust("cli").args({ name: "source", type: "string" });
+	defineCommand("cli").args(...valid);
+	defineCommand("cli")
+		.args({ name: "source", type: "string", required: true })
+		.args(...valid);
+	const optional = defineCommand("cli").args({ name: "source", type: "string" });
 	// @ts-expect-error only one branch appends a required argument after an optional one
 	optional.args(...valid);
 }
@@ -222,22 +224,22 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 
 	// A mode typed as the whole union is illegal before another argument whichever member it holds.
 	const mode = "passthrough" as VariadicMode;
-	new Crust("wrap").args(
+	defineCommand("wrap").args(
 		// @ts-expect-error a `VariadicMode` argument that is not last
 		{ name: "head", type: "string", variadic: mode },
 		{ name: "tail", type: "string" },
 	);
-	new Crust("wrap")
+	defineCommand("wrap")
 		.args({ name: "head", type: "string", variadic: mode })
 		// @ts-expect-error an argument after a `VariadicMode` argument
 		.args({ name: "tail", type: "string" });
 	const listOrRest = true as true | "passthrough";
-	new Crust("wrap").args(
+	defineCommand("wrap").args(
 		// @ts-expect-error `true | "passthrough"` is not last
 		{ name: "head", type: "string", variadic: listOrRest },
 		{ name: "tail", type: "string" },
 	);
-	new Crust("wrap").args(
+	defineCommand("wrap").args(
 		{ name: "head", type: "string" },
 		{ name: "tail", type: "string", variadic: mode },
 	);
@@ -313,7 +315,7 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 
 {
 	// Several plain arguments skip `ValidateArgs`; whatever it would brand must not.
-	new Crust("cli").args(
+	defineCommand("cli").args(
 		{ name: "a", type: "number", required: true },
 		{ name: "b", type: "number", required: true },
 		{ name: "c", type: "string" },
@@ -326,19 +328,19 @@ import type { AppendArgsChecks, AppendArgsErrors, ValidateArgs } from "./args.br
 	type _plain = Expect<Equal<AppendArgsErrors<[], Plain>, unknown>>;
 
 	// A default makes a required argument optional, so the next one is out of order.
-	new Crust("cli").args(
+	defineCommand("cli").args(
 		// @ts-expect-error a required argument after one a default makes optional
 		{ name: "a", type: "string", required: true, default: "x" },
 		{ name: "b", type: "string", required: true },
 	);
 	const maybeRequired = true as true | undefined;
-	new Crust("cli").args(
+	defineCommand("cli").args(
 		// @ts-expect-error `required` that may be true, after an optional argument
 		{ name: "a", type: "string" },
 		{ name: "b", type: "string", required: maybeRequired },
 	);
 	const eitherName = "a" as "a" | "b";
-	new Crust("cli").args(
+	defineCommand("cli").args(
 		// @ts-expect-error a second name that may repeat the first
 		{ name: "a", type: "string" },
 		{ name: eitherName, type: "string" },

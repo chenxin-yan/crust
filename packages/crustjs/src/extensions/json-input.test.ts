@@ -6,14 +6,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run as runApp, Crust, CrustError, defineExtension } from "../index.ts";
+import { run as runApp, defineCommand, CrustError, defineExtension } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { jsonInput } from "./json-input.ts";
 import { json } from "./json.ts";
 
 function deployApp() {
-	return new Crust("app")
+	return defineCommand("app")
 		.extend(jsonInput())
 		.args({ name: "target", type: "string", required: true })
 		.flags({
@@ -88,9 +88,9 @@ describe("jsonInput", () => {
 	});
 
 	it("documents --input in a root help section that subcommands do not repeat", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(jsonInput(), help())
-			.command("deploy", (cmd) => cmd.action(() => {}));
+			.add(defineCommand("deploy").action(() => {}));
 
 		expect((await captureExecute(app, ["--help"])).stdout).toContain("JSON input:");
 		expect((await captureExecute(app, ["deploy", "--help"])).stdout).not.toContain("JSON input:");
@@ -135,7 +135,7 @@ describe("jsonInput", () => {
 						: { issues: [{ message: "name is required" }] },
 			},
 		};
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(jsonInput())
 			.flags({ body: { type: "json", schema: named } })
 			.action(({ flags, stdout }) => stdout(JSON.stringify(flags.body)));
@@ -233,7 +233,7 @@ describe("jsonInput", () => {
 	});
 
 	it("rejects commands whose input is not one flat object only when --input is given", async () => {
-		const shared = new Crust("app")
+		const shared = defineCommand("app")
 			.extend(jsonInput())
 			.args({ name: "target", type: "string", default: "arg-default" })
 			.flags({ target: { type: "string", default: "flag-default" } })
@@ -253,7 +253,9 @@ describe("jsonInput", () => {
 	});
 
 	it("reads --input before a flag handler such as --help takes over", async () => {
-		const app = new Crust("app").extend(jsonInput(), help()).action(() => "ran");
+		const app = defineCommand("app")
+			.extend(jsonInput(), help())
+			.action(() => "ran");
 
 		const valid = await captureExecute(app, ["--input", "{}", "--help"]);
 		const unreadable = await captureExecute(app, [
@@ -274,7 +276,7 @@ describe("jsonInput", () => {
 		const check = defineExtension("check").preRun(
 			({ input }) => void seen.push(input.flags.region),
 		);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(check, jsonInput())
 			.flags({ region: { type: "string", default: "us" } })
 			.action(() => {});
@@ -287,7 +289,9 @@ describe("jsonInput", () => {
 
 	// Extension flags configure the invocation, so command input leaves them out.
 	it.each(["json", "help"])("rejects the Extension flag %s as JSON input", async (flag) => {
-		const app = new Crust("app").extend(jsonInput(), json(), help()).action(() => ({ ok: true }));
+		const app = defineCommand("app")
+			.extend(jsonInput(), json(), help())
+			.action(() => ({ ok: true }));
 
 		expect(await captureExecute(app, ["--input", JSON.stringify({ [flag]: true })])).toEqual({
 			stdout: "",
@@ -297,7 +301,7 @@ describe("jsonInput", () => {
 	});
 
 	it("binds an argument that shares the --input flag's name", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(jsonInput())
 			.args({ name: "input", type: "string", required: true })
 			.action(({ args, stdout }) => stdout(args.input));
@@ -313,7 +317,9 @@ describe("jsonInput", () => {
 		["input first", () => [jsonInput(), json()] as const],
 		["json first", () => [json(), jsonInput()] as const],
 	])("renders an --input error as one JSON line under --json (%s)", async (_order, extensions) => {
-		const app = new Crust("app").extend(...extensions()).action(() => ({ ok: true }));
+		const app = defineCommand("app")
+			.extend(...extensions())
+			.action(() => ({ ok: true }));
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["--json", "--input", "{bad"]);
 		expect({ stdout, exitCode }).toEqual({ stdout: "", exitCode: 2 });
@@ -343,9 +349,9 @@ describe("jsonInput", () => {
 	])("reads JSON from stdin for - on %s", (_runtime, command, options, prelude) => {
 		const script = `
 			${prelude}
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(jsonInput())
 				.flags({ region: { type: "string", default: "us" } })
 				.action(({ flags, stdout }) => stdout(flags.region));
@@ -360,10 +366,10 @@ describe("jsonInput", () => {
 
 	it("refuses - while another reader consumes stdin", () => {
 		const script = `
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			process.stdin.on("data", () => {});
-			const app = new Crust("app").extend(jsonInput()).action(() => {});
+			const app = defineCommand("app").extend(jsonInput()).action(() => {});
 			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 			process.stdin.destroy();
 		`;
@@ -381,10 +387,10 @@ describe("jsonInput", () => {
 		["bun", "bun", []],
 	])("reads stdin that already ended as empty input on %s", (_runtime, command, options) => {
 		const script = `
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			for await (const _ of process.stdin);
-			const app = new Crust("app").extend(jsonInput()).action(() => {});
+			const app = defineCommand("app").extend(jsonInput()).action(() => {});
 			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 		`;
 		const run = runScript(command, options, script, '{"region":"eu"}');
@@ -400,10 +406,10 @@ describe("jsonInput", () => {
 		"cancels a pending stdin read on SIGINT on %s",
 		async (_runtime, command, options) => {
 			const script = `
-			import { Crust, execute, defineExtension } from "./index.ts";
+			import { defineCommand, execute, defineExtension } from "./index.ts";
 			import { jsonInput } from "./extensions/json-input.ts";
 			const ready = defineExtension("ready").setup(({ stderr }) => stderr("ready"));
-			const app = new Crust("app").extend(ready, jsonInput()).action(() => {});
+			const app = defineCommand("app").extend(ready, jsonInput()).action(() => {});
 			process.exitCode = await execute(app, { argv: ["--input", "-"] });
 		`;
 			// stdin stays open, so only cancellation can end the read.

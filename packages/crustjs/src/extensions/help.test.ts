@@ -10,7 +10,6 @@ import {
 	execute,
 	bindInput,
 	run as runApp,
-	Crust,
 	CrustError,
 	defineCommand,
 	defineContext,
@@ -44,26 +43,20 @@ afterEach(() => {
 
 function lateSkillExtension() {
 	return defineExtension("late-skill").add(
-		defineCommand("skill", { description: "Manage agent skills" }, (command) =>
-			command
-				.add(
-					defineCommand("update", { description: "Update installed skills" }, (cmd) =>
-						cmd.action(() => {}),
-					),
-				)
-				.action(() => {}),
-		),
+		defineCommand("skill", { description: "Manage agent skills" })
+			.add(defineCommand("update", { description: "Update installed skills" }).action(() => {}))
+			.action(() => {}),
 	);
 }
 
 const leaf = (name: string) =>
-	defineCommand(name, { description: `The ${name} command` }, (cmd) => cmd.action(() => {}));
+	defineCommand(name, { description: `The ${name} command` }).action(() => {});
 
 describe("help", () => {
 	it("renderHelp honors only and except audiences", async () => {
 		const other = "acme:other";
 		const snapshot = await snapshotApp(
-			new Crust("demo", {
+			defineCommand("demo", {
 				sections: [
 					{ title: "Help only", body: "visible", only: [help] },
 					{ title: "Other only", body: "hidden", only: [other] },
@@ -83,7 +76,7 @@ describe("help", () => {
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("FORCE_COLOR", "3");
 
-		const command = new Crust("app", { description: "Test app" })
+		const command = defineCommand("app", { description: "Test app" })
 			.flags({
 				verbose: {
 					type: "boolean",
@@ -103,7 +96,7 @@ describe("help", () => {
 				description: "Output directory",
 				default: ".",
 			})
-			.add(defineCommand("build", { description: "Build the project" }, (cmd) => cmd));
+			.add(defineCommand("build", { description: "Build the project" }));
 
 		const output = await renderHelp(await snapshotApp(command));
 		const plain = stripAnsi(output);
@@ -127,7 +120,7 @@ describe("help", () => {
 	});
 
 	it("renderHelp shows a value placeholder after value flags only, and ... after repeatable ones", async () => {
-		const command = new Crust("app").flags({
+		const command = defineCommand("app").flags({
 			memory: { type: "string", valueName: "bytes", description: "Memory limit" },
 			count: { type: "number", short: "c", description: "Number of times", default: 1 },
 			mode: { type: "string", choices: ["fast", "slow"], description: "Execution mode" },
@@ -153,7 +146,7 @@ describe("help", () => {
 	});
 
 	it('renderHelp shows an "afterDoubleDash" argument after -- and [options]', async () => {
-		const command = new Crust("run")
+		const command = defineCommand("run")
 			.flags({ watch: { type: "boolean", description: "Watch" } })
 			.args(
 				{ name: "task", type: "string", required: true },
@@ -168,7 +161,7 @@ describe("help", () => {
 	});
 
 	it("renderHelp widens a column to fit its longest label", async () => {
-		const command = new Crust("app").flags({
+		const command = defineCommand("app").flags({
 			"output-directory": {
 				type: "string",
 				short: "o",
@@ -194,14 +187,20 @@ describe("help", () => {
 			.use(config)
 			.flags({ "api-url": { type: "string", description: "API base URL" } })
 			.setup(({ flags }) => flags["api-url"]);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.provide(config(), api())
 			.add(
-				defineCommand("status", (cmd) => cmd.use(api).action(() => {})),
-				defineCommand("version", (cmd) => cmd.action(() => {})),
+				defineCommand("status")
+					.use(api)
+					.action(() => {}),
+				defineCommand("version").action(() => {}),
 			)
-			.command("deploy", (cmd) => cmd.action(() => {}));
+			.add(
+				defineCommand("deploy")
+					.use(api)
+					.action(() => {}),
+			);
 		const helpFor = async (command: string) =>
 			(await captureExecute(app, [command, "--help"])).stdout;
 
@@ -217,13 +216,13 @@ describe("help", () => {
 	});
 
 	it("help extension prints a bare group's help, and checks any input typed to it", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.flags({
 				level: { type: "string", choices: ["debug", "info"] },
 				token: { type: "string", required: true },
 			})
-			.add(defineCommand("build", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("build").action(() => {}));
 
 		const bare = await captureExecute(app, []);
 		expect(bare.exitCode).toBe(0);
@@ -235,34 +234,36 @@ describe("help", () => {
 		expect(invalid.stderr).toContain("--level");
 	});
 
-	it("lists every command without building any, even when a sibling recipe throws", async () => {
+	it("lists every command without building any, even when a sibling declaration throws", async () => {
 		const built: Array<string> = [];
-		const app = new Crust("app").extend(help()).add(
-			defineCommand("build", { description: "Build it", aliases: ["b"] }, (cmd) => {
-				built.push("build");
-				return cmd.action(() => {});
-			}),
-			defineCommand("broken", { description: "Broken recipe" }, () => {
-				built.push("broken");
-				throw new Error("broken recipe");
-			}),
-			defineCommand("secret", { hidden: true }, (cmd) => {
-				built.push("secret");
-				return cmd;
-			}),
-		);
+		const app = defineCommand("app")
+			.extend(help())
+			.add(
+				defineCommand("build", { description: "Build it", aliases: ["b"] }).defer((cmd) => {
+					built.push("build");
+					return cmd.action(() => {});
+				}),
+				defineCommand("broken", { description: "Broken declaration" }).defer(() => {
+					built.push("broken");
+					throw new Error("broken declaration");
+				}),
+				defineCommand("secret", { hidden: true }).defer((cmd) => {
+					built.push("secret");
+					return cmd;
+				}),
+			);
 
 		const { stdout, exitCode } = await captureExecute(app, ["--help"]);
 
 		expect(exitCode).toBe(0);
 		expect(stdout).toMatch(/build \(b\)\s+Build it/);
-		expect(stdout).toMatch(/broken\s+Broken recipe/);
+		expect(stdout).toMatch(/broken\s+Broken declaration/);
 		expect(stdout).not.toContain("secret");
 		expect(built).toEqual([]);
 	});
 
 	it("renders the current command's metadata sections after Global options", async () => {
-		const app = new Crust("app", {
+		const app = defineCommand("app", {
 			sections: [{ title: "Root notes", body: "Root body" }],
 		})
 			.extend(
@@ -276,11 +277,9 @@ describe("help", () => {
 			)
 			.extend(help())
 			.add(
-				defineCommand(
-					"build",
-					{ sections: [{ title: "Build notes", body: "Authored body" }] },
-					(build) => build.action(() => {}),
-				),
+				defineCommand("build", {
+					sections: [{ title: "Build notes", body: "Authored body" }],
+				}).action(() => {}),
 			);
 
 		const outcome = await runApp(app, []);
@@ -298,12 +297,12 @@ describe("help", () => {
 	});
 
 	it("help extension shows help instead of error when --help is used with missing required arg", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.add(
-				defineCommand("create", (cmd) =>
-					cmd.args({ name: "name", type: "string", required: true }).action(() => {}),
-				),
+				defineCommand("create")
+					.args({ name: "name", type: "string", required: true })
+					.action(() => {}),
 			);
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["create", "--help"]);
@@ -317,15 +316,13 @@ describe("help", () => {
 	it("help extension shows help instead of an invalid flag value from argv or env", async () => {
 		const actions: Array<string> = [];
 		const port = { type: "number", default: 3000, env: "PORT" } as const;
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.flags({ port })
 			.add(
-				defineCommand("serve", (cmd) =>
-					cmd
-						.flags({ port, mode: { type: "string", choices: ["fast", "safe"] } })
-						.action(() => void actions.push("serve")),
-				),
+				defineCommand("serve")
+					.flags({ port, mode: { type: "string", choices: ["fast", "safe"] } })
+					.action(() => void actions.push("serve")),
 			)
 			.action(() => void actions.push("root"));
 
@@ -357,7 +354,7 @@ describe("help", () => {
 	});
 
 	it("help extension supports subcommands injected after its setup", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.extend(lateSkillExtension())
 			.action(() => {});
@@ -371,15 +368,11 @@ describe("help", () => {
 	});
 
 	it("renderHelp renders aliases inline next to the canonical command name", async () => {
-		const command = new Crust("app").add(
-			defineCommand(
-				"issue",
-				{
-					description: "Manage issues",
-					aliases: ["issues", "i"],
-				},
-				(cmd) => cmd.action(() => {}),
-			),
+		const command = defineCommand("app").add(
+			defineCommand("issue", {
+				description: "Manage issues",
+				aliases: ["issues", "i"],
+			}).action(() => {}),
 		);
 
 		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
@@ -389,7 +382,7 @@ describe("help", () => {
 	});
 
 	it("renderHelp hides hidden flags, marks deprecated ones, and shows exclusive groups in usage", async () => {
-		const command = new Crust("app")
+		const command = defineCommand("app")
 			.flags({
 				secret: { type: "string", hidden: true, description: "Internal" },
 				old: { type: "string", deprecated: "Use --new.", description: "Old input" },
@@ -399,7 +392,7 @@ describe("help", () => {
 					flags: { "org-id": { type: "string" }, all: { type: "boolean", description: "All" } },
 				},
 			})
-			.add(defineCommand("scan", { deprecated: "Use scout.", description: "Scan" }, (cmd) => cmd))
+			.add(defineCommand("scan", { deprecated: "Use scout.", description: "Scan" }))
 			.action(() => {});
 
 		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
@@ -412,12 +405,8 @@ describe("help", () => {
 	});
 
 	it("renderHelp omits the COMMANDS section when every subcommand is hidden", async () => {
-		const command = new Crust("app")
-			.add(
-				defineCommand("__complete", { hidden: true, description: "Internal" }, (cmd) =>
-					cmd.action(() => {}),
-				),
-			)
+		const command = defineCommand("app")
+			.add(defineCommand("__complete", { hidden: true, description: "Internal" }).action(() => {}))
 			.action(() => {});
 
 		const plain = stripAnsi(await renderHelp(await snapshotApp(command)));
@@ -427,7 +416,7 @@ describe("help", () => {
 
 	it("renderHelp surfaces the `env` variable name after the description, never its value", async () => {
 		vi.stubEnv("APP_TOKEN", "private-token-value");
-		const command = new Crust("app")
+		const command = defineCommand("app")
 			.flags({
 				token: {
 					type: "string",
@@ -448,7 +437,7 @@ describe("help", () => {
 		// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
 		const arg = { name: "file", type: "string" as const, description: "The file" };
 		Object.assign(arg, owned);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `env` and `deprecated` are keys no package adds to arguments; owning them lets the argument below carry them
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 			.args(arg)
@@ -459,16 +448,14 @@ describe("help", () => {
 
 	it("renderHelp leads with examples and the command's own aliases, and shows a schema's choices and default", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("app").add(
-				defineCommand(
-					"install",
-					{ aliases: ["i"], examples: ["app install react", "app i -D vitest"] },
-					(cmd) =>
-						cmd
-							.args({ name: "pkg", schema: stringSchema() })
-							.flags({ save: { type: "string", schema: stringSchema(["prod", "dev"], "prod") } })
-							.action(() => {}),
-				),
+			defineCommand("app").add(
+				defineCommand("install", {
+					aliases: ["i"],
+					examples: ["app install react", "app i -D vitest"],
+				})
+					.args({ name: "pkg", schema: stringSchema() })
+					.flags({ save: { type: "string", schema: stringSchema(["prod", "dev"], "prod") } })
+					.action(() => {}),
 			),
 		);
 		const install = defined(snapshot.subCommands.install, "the install command");
@@ -491,7 +478,7 @@ describe("help", () => {
 
 	it("renderHelp marks a required flag and a schema-required flag [required]", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					token: { type: "string", required: true, description: "Token" },
 					tag: { type: "string", schema: stringSchema() },
@@ -506,7 +493,7 @@ describe("help", () => {
 	});
 
 	it("renderHelp lists .group() headings in code order, then Additional commands, Options, and Global options", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.add(leaf("misc"))
 			.group("Core commands", (g) => g.add(leaf("deploy"), leaf("logs")))
@@ -528,7 +515,7 @@ describe("help", () => {
 	});
 
 	it("renderHelp wraps descriptions to the given width, else its output's, and --help to stdout's", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.flags({ name: { type: "string", description: "one two three four five six seven" } })
 			.action(() => {});
@@ -546,7 +533,7 @@ describe("help", () => {
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", "1");
 		const snapshot = await snapshotApp(
-			new Crust("app").extend(
+			defineCommand("app").extend(
 				defineExtension("docs").sections(() => [
 					{ command: [], title: "Templates", body: "\u001b[34mvue-ts\u001b[39m" },
 				]),
@@ -556,7 +543,7 @@ describe("help", () => {
 	});
 
 	it("moves descriptions below their labels when fewer than 16 columns are left for them", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
 			.flags({
 				name: { type: "string", short: "n", description: "one two three four five six seven" },
@@ -571,7 +558,7 @@ describe("help", () => {
 
 	it("styles help for the terminal it writes to", async () => {
 		// A description that carries its own styling, as one built with `@crustjs/style` at load does.
-		const app = new Crust("app", { description: "Test \u001b[31mapp\u001b[39m" })
+		const app = defineCommand("app", { description: "Test \u001b[31mapp\u001b[39m" })
 			.extend(help({ command: helpCommand }))
 			.flags({ name: { type: "string", description: "Name" } })
 			.action(() => {});
@@ -594,7 +581,7 @@ describe("help", () => {
 	});
 
 	it("drops only colors under NO_COLOR on a terminal", async () => {
-		const app = new Crust("app", {
+		const app = defineCommand("app", {
 			description: "\u001B[1;31mbold red\u001B[0m, \u001B[38;5;196;4m256\u001B[39;24m",
 			examples: ["\u001B[38;2;1;2;3mtruecolor\u001B[39m \u001B[38:5:9mcolon\u001B[m"],
 			sections: [{ title: "Notes", body: "\u001B[4;34mlinked\u001B[24;39m" }],
@@ -619,10 +606,12 @@ describe("help", () => {
 	});
 
 	it("help wins over a mistyped flag when -h or --help is its own word before --", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
-			.command("deploy", { description: "Deploy" }, (cmd) =>
-				cmd.flags({ force: { type: "boolean" } }).action(() => {}),
+			.add(
+				defineCommand("deploy", { description: "Deploy" })
+					.flags({ force: { type: "boolean" } })
+					.action(() => {}),
 			);
 
 		for (const argv of [
@@ -644,18 +633,20 @@ describe("help", () => {
 	});
 
 	it("reads -h as Core's parser does after a mistyped flag", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help())
-			.command("deploy", { description: "Deploy" }, (cmd) =>
-				cmd
+			.add(
+				defineCommand("deploy", { description: "Deploy" })
 					.flags({
 						verbose: { type: "boolean", short: "v" },
 						port: { type: "number", short: "p" },
 					})
 					.action(() => {}),
 			)
-			.command("exec", { description: "Exec" }, (cmd) =>
-				cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {}),
+			.add(
+				defineCommand("exec", { description: "Exec" })
+					.args({ name: "words", type: "string", variadic: "passthrough" })
+					.action(() => {}),
 			);
 
 		// A cluster of declared shorts gives each of them.
@@ -688,9 +679,11 @@ describe("help", () => {
 		const binder = defineExtension("binder").setup((ctx) => {
 			bindInput(ctx, { flags: { help: true } });
 		});
-		const app = new Crust("app").extend(help(), binder).action(() => {
-			throw new CrustError("PARSE", "bad input");
-		});
+		const app = defineCommand("app")
+			.extend(help(), binder)
+			.action(() => {
+				throw new CrustError("PARSE", "bad input");
+			});
 
 		expect(await captureExecute(app, [])).toEqual({
 			stdout: "",
@@ -706,7 +699,7 @@ describe("help", () => {
 		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
 		try {
-			const snapshot = await snapshotApp(new Crust("app").action(() => {}));
+			const snapshot = await snapshotApp(defineCommand("app").action(() => {}));
 			expect(await renderHelp(snapshot)).toContain("\u001b[1mapp\u001b[22m");
 			expect(await renderHelp(snapshot, undefined, { columns: 50 })).toContain("\u001b[1m");
 			// A redirected Node.js stream reports no `isTTY` at all.
@@ -726,7 +719,7 @@ describe("help", () => {
 	});
 
 	it("help that wins over a mistyped flag follows a typed --no-color or --color", async () => {
-		const app = new Crust("app", {
+		const app = defineCommand("app", {
 			sections: [{ title: "Notes", body: "\u001b[31mred\u001b[39m" }],
 		})
 			.extend(help())
@@ -751,7 +744,7 @@ describe("help", () => {
 	it.each(["help first", "json first"])(
 		"prints the JSON error for a mistyped flag under --json and --help (%s)",
 		async (order) => {
-			const base = new Crust("app");
+			const base = defineCommand("app");
 			const app = (
 				order === "help first" ? base.extend(help(), json()) : base.extend(json(), help())
 			).action(() => {});
@@ -772,10 +765,10 @@ describe("help", () => {
 		"help({ onUnknownCommand: true }) prints the error and the help to stderr, didYouMean() %s",
 		async (order) => {
 			const shown = help({ onUnknownCommand: true });
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(...(order === "before" ? [didYouMean(), shown] : [shown, didYouMean()]))
-				.command("db", { description: "Database" }, (db) =>
-					db.add(leaf("migrate")).add(leaf("seed")),
+				.add(
+					defineCommand("db", { description: "Database" }).add(leaf("migrate")).add(leaf("seed")),
 				);
 
 			const { stdout, stderr, exitCode } = await captureExecute(app, ["db", "migrat"]);
@@ -793,7 +786,7 @@ describe("help", () => {
 	);
 
 	it("leaves an unknown command to Core's error line without onUnknownCommand", async () => {
-		const app = new Crust("app").extend(help()).add(leaf("deploy"));
+		const app = defineCommand("app").extend(help()).add(leaf("deploy"));
 
 		expect(await captureExecute(app, ["deplyo"])).toEqual({
 			stdout: "",
@@ -806,7 +799,7 @@ describe("help", () => {
 		"styles the help after an unknown command for stderr under a typed --no-color, noColor() %s",
 		async (order) => {
 			const shown = help({ onUnknownCommand: true });
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(...(order === "before" ? [noColor(), shown] : [shown, noColor()]))
 				.add(leaf("deploy"));
 
@@ -837,11 +830,13 @@ describe("help", () => {
 	);
 
 	it("help({ command: helpCommand }) adds help [command...], which prints what --help prints", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(help({ command: helpCommand }))
-			.command("db", (db) =>
-				db.command("migrate", { aliases: ["m"], description: "Run migrations" }, (cmd) =>
-					cmd.action(() => {}),
+			.add(
+				defineCommand("db").add(
+					defineCommand("migrate", { aliases: ["m"], description: "Run migrations" }).action(
+						() => {},
+					),
 				),
 			);
 
@@ -871,7 +866,7 @@ describe("help", () => {
 		}
 		expect(stripAnsi(helpText)).toContain("migrate (m)  Run migrations");
 		const withoutCommand = await captureExecute(
-			new Crust("app")
+			defineCommand("app")
 				.extend(help())
 				.args({ name: "file", type: "string" })
 				.action(() => {}),

@@ -167,7 +167,7 @@ function addSecondEntry(projectDir: string, name: string): string {
 	const app = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
 	writeFileSync(
 		join(projectDir, "src", "admin.ts"),
-		`${cli.slice(0, cli.indexOf("\n") + 1)}${app.replace(`new Crust(${JSON.stringify(name)}`, `new Crust(${JSON.stringify(command)}`)}\nimport { execute } from "crustjs";\nawait execute(app);\n`,
+		`${cli.slice(0, cli.indexOf("\n") + 1)}${app.replace(`defineCommand(${JSON.stringify(name)}`, `defineCommand(${JSON.stringify(command)}`)}\nimport { execute } from "crustjs";\nawait execute(app);\n`,
 	);
 	const packageJsonPath = join(projectDir, "package.json");
 	const packageJson = readJsonObject(packageJsonPath);

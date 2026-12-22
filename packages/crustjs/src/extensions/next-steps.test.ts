@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import {
-	snapshot,
-	run as runApp,
-	Crust,
-	CrustError,
-	defineCommand,
-	defineContext,
-} from "../index.ts";
+import { snapshot, run as runApp, CrustError, defineCommand, defineContext } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
@@ -53,31 +46,29 @@ async function replay(app: AnyCrust, lines: ReadonlyArray<string>) {
 	}
 }
 
-const status = defineCommand("status", (cmd) =>
-	cmd.args({ name: "env", type: "string" }).action(() => {}),
-);
-const logs = defineCommand("logs", (cmd) => cmd.action(() => {}));
-const login = defineCommand("login", (cmd) =>
-	cmd.flags({ sso: { type: "boolean" } }).action(({ stdout }) => stdout("logged in")),
-);
-const deploy = defineCommand("deploy", (cmd) =>
-	cmd
-		.use(nextSteps)
-		.args({ name: "env", type: "string", required: true })
-		.flags({ fail: { type: "boolean" } })
-		.action(async ({ args, flags, ctx }) => {
-			const next = await ctx.nextSteps;
-			next.add(status, { args: { env: args.env } }, "Check the deployment");
-			next.add(logs);
-			if (flags.fail) {
-				throw new NotLoggedInError("not logged in");
-			}
-			return { env: args.env };
-		}),
-);
+const status = defineCommand("status")
+	.args({ name: "env", type: "string" })
+	.action(() => {});
+const logs = defineCommand("logs").action(() => {});
+const login = defineCommand("login")
+	.flags({ sso: { type: "boolean" } })
+	.action(({ stdout }) => stdout("logged in"));
+const deploy = defineCommand("deploy")
+	.use(nextSteps)
+	.args({ name: "env", type: "string", required: true })
+	.flags({ fail: { type: "boolean" } })
+	.action(async ({ args, flags, ctx }) => {
+		const next = await ctx.nextSteps;
+		next.add(status, { args: { env: args.env } }, "Check the deployment");
+		next.add(logs);
+		if (flags.fail) {
+			throw new NotLoggedInError("not logged in");
+		}
+		return { env: args.env };
+	});
 
 function appWith(options?: NextStepsOptions) {
-	return new Crust("app").extend(nextSteps(options)).add(deploy, status, logs, login);
+	return defineCommand("app").extend(nextSteps(options)).add(deploy, status, logs, login);
 }
 
 const recovery: NextStepsOptions = {
@@ -99,18 +90,18 @@ describe("nextSteps", () => {
 	});
 
 	it("prints text steps as written, beside command steps", async () => {
-		const create = defineCommand("create", (cmd) =>
-			cmd
-				.use(nextSteps)
-				.args({ name: "dir", type: "string", required: true })
-				.action(async ({ args, ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(`cd ${args.dir}`);
-					next.add("pnpm install", "Install dependencies");
-					next.add(logs);
-				}),
-		);
-		const app = new Crust("app").extend(nextSteps({ onError: startOver })).add(create, logs);
+		const create = defineCommand("create")
+			.use(nextSteps)
+			.args({ name: "dir", type: "string", required: true })
+			.action(async ({ args, ctx }) => {
+				const next = await ctx.nextSteps;
+				next.add(`cd ${args.dir}`);
+				next.add("pnpm install", "Install dependencies");
+				next.add(logs);
+			});
+		const app = defineCommand("app")
+			.extend(nextSteps({ onError: startOver }))
+			.add(create, logs);
 
 		expect(await captureExecute(app, ["create", "my-app"])).toEqual({
 			stdout: "",
@@ -175,15 +166,17 @@ describe("nextSteps", () => {
 		const broken = defineContext("broken").setup((): string => {
 			throw new Error("setup failed");
 		});
-		const doctor = defineCommand("doctor", (cmd) => cmd.action(() => {}));
-		const app = new Crust("app")
+		const doctor = defineCommand("doctor").action(() => {});
+		const app = defineCommand("app")
 			.provide(broken())
 			.extend(nextSteps({ onError: () => [{ command: doctor }] }))
 			.add(doctor)
-			.command("run", (cmd) =>
-				cmd.use(broken).action(async ({ ctx }) => {
-					await ctx.broken;
-				}),
+			.add(
+				defineCommand("run")
+					.use(broken)
+					.action(async ({ ctx }) => {
+						await ctx.broken;
+					}),
 			);
 
 		expect(await captureExecute(app, ["run"])).toEqual({
@@ -204,57 +197,57 @@ describe("nextSteps", () => {
 	});
 
 	it("renders flags, booleans, repeated values, and positionals as a quoted command line", async () => {
-		const copy = defineCommand("copy", (cmd) =>
-			cmd
-				.args(
-					{ name: "from", type: "string", required: true },
-					{ name: "to", type: "string", variadic: true },
-				)
-				.flags({
-					message: { type: "string" },
-					count: { type: "number" },
-					tag: { type: "string", multiple: true },
-					force: { type: "boolean" },
-					cache: { type: "boolean", negatable: true },
-					quiet: { type: "boolean" },
-					verbose: { type: "count" },
-					meta: { type: "json" },
-					offset: { type: "number" },
-					url: { type: "url" },
-				})
-				.action(() => {}),
-		);
-		const exec = defineCommand("exec", (cmd) =>
-			cmd.args({ name: "command", type: "string", variadic: "passthrough" }).action(() => {}),
-		);
-		const seek = defineCommand("seek", (cmd) =>
-			cmd.args({ name: "at", type: "number" }).action(() => {}),
-		);
-		const app = new Crust("app")
+		const copy = defineCommand("copy")
+			.args(
+				{ name: "from", type: "string", required: true },
+				{ name: "to", type: "string", variadic: true },
+			)
+			.flags({
+				message: { type: "string" },
+				count: { type: "number" },
+				tag: { type: "string", multiple: true },
+				force: { type: "boolean" },
+				cache: { type: "boolean", negatable: true },
+				quiet: { type: "boolean" },
+				verbose: { type: "count" },
+				meta: { type: "json" },
+				offset: { type: "number" },
+				url: { type: "url" },
+			})
+			.action(() => {});
+		const exec = defineCommand("exec")
+			.args({ name: "command", type: "string", variadic: "passthrough" })
+			.action(() => {});
+		const seek = defineCommand("seek")
+			.args({ name: "at", type: "number" })
+			.action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(copy, exec, seek)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(copy, {
-						args: { from: "a b.txt", to: ["it's", "c"] },
-						flags: {
-							message: "hello world",
-							count: 3,
-							tag: ["x", "y"],
-							force: true,
-							cache: false,
-							// `false` on a flag that is not negatable has no spelling and is left out.
-							quiet: false,
-							verbose: 2,
-							meta: { a: 1 },
-							offset: -5,
-							url: new URL("https://example.com/a?b=1"),
-						},
-					});
-					next.add(exec, { args: { command: ["--watch", "src"] } });
-					next.add(seek, { args: { at: -5 } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(copy, {
+							args: { from: "a b.txt", to: ["it's", "c"] },
+							flags: {
+								message: "hello world",
+								count: 3,
+								tag: ["x", "y"],
+								force: true,
+								cache: false,
+								// `false` on a flag that is not negatable has no spelling and is left out.
+								quiet: false,
+								verbose: 2,
+								meta: { a: 1 },
+								offset: -5,
+								url: new URL("https://example.com/a?b=1"),
+							},
+						});
+						next.add(exec, { args: { command: ["--watch", "src"] } });
+						next.add(seek, { args: { at: -5 } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -271,42 +264,44 @@ describe("nextSteps", () => {
 	});
 
 	it("prints the path the application added a nested definition at", async () => {
-		const migrate = defineCommand("migrate", (cmd) => cmd.action(() => {}));
-		const db = defineCommand("db", { aliases: ["d"] }, (cmd) => cmd.add(migrate));
-		const app = new Crust("app")
+		const migrate = defineCommand("migrate").action(() => {});
+		const db = defineCommand("db", { aliases: ["d"] }).add(migrate);
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(db)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					(await ctx.nextSteps).add(migrate);
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						(await ctx.nextSteps).add(migrate);
+					}),
 			);
 
 		expect((await captureExecute(app, ["suggest"])).stderr).toBe("Next steps:\n  app db migrate\n");
 	});
 
 	it("skips an invalid step with a note on stderr and never fails the invocation", async () => {
-		const unadded = defineCommand("nope", (cmd) => cmd.action(() => {}));
-		const positionalStatus = defineCommand("status", (cmd) =>
-			cmd
-				.args({ name: "env", type: "string" }, { name: "region", type: "string" })
-				.action(() => {}),
-		);
-		const app = new Crust("app")
+		const unadded = defineCommand("nope").action(() => {});
+		const positionalStatus = defineCommand("status")
+			.args({ name: "env", type: "string" }, { name: "region", type: "string" })
+			.action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(positionalStatus)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(unadded);
-					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(positionalStatus, { flags: { verbose: true } });
-					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(positionalStatus, { args: { region: "eu" } });
-					// @ts-expect-error -- runtime regression for input the types reject.
-					next.add(positionalStatus, { args: { stage: "eu" } });
-					next.add(positionalStatus, { args: { env: "prod" } }, "Check prod");
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(unadded);
+						// @ts-expect-error -- runtime regression for input the types reject.
+						next.add(positionalStatus, { flags: { verbose: true } });
+						// @ts-expect-error -- runtime regression for input the types reject.
+						next.add(positionalStatus, { args: { region: "eu" } });
+						// @ts-expect-error -- runtime regression for input the types reject.
+						next.add(positionalStatus, { args: { stage: "eu" } });
+						next.add(positionalStatus, { args: { env: "prod" } }, "Check prod");
+					}),
 			);
 
 		expect(await captureExecute(app, ["suggest"])).toEqual({
@@ -326,25 +321,29 @@ describe("nextSteps", () => {
 	});
 
 	it("skips a step whose command fails to build while searching, with a note", async () => {
-		const broken = defineCommand("broken", (): never => {
-			throw new Error("recipe failed");
+		const broken = defineCommand("broken").defer((): never => {
+			throw new Error("declaration failed");
 		});
-		const unadded = defineCommand("nope", (cmd) => cmd.action(() => {}));
-		const app = new Crust("app")
+		const unadded = defineCommand("nope").action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(broken)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(unadded);
-					next.add(logs);
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(unadded);
+						next.add(logs);
+					}),
 			)
 			.add(logs);
 
 		const { stderr, exitCode } = await captureExecute(app, ["suggest"]);
 		expect(exitCode).toBe(0);
-		expect(stderr).toBe('nextSteps(): skipped "nope": recipe failed\nNext steps:\n  app logs\n');
+		expect(stderr).toBe(
+			'nextSteps(): skipped "nope": declaration failed\nNext steps:\n  app logs\n',
+		);
 	});
 
 	it("skips an onError step whose boolean flag value is not a boolean", async () => {
@@ -372,25 +371,25 @@ describe("nextSteps", () => {
 	});
 
 	it("skips false on a boolean flag that is not negatable but reads an environment variable or is required", async () => {
-		const go = defineCommand("go", (cmd) =>
-			cmd
-				.flags({ cache: { type: "boolean", env: "CACHE" }, quiet: { type: "boolean" } })
-				.action(() => {}),
-		);
-		const ship = defineCommand("ship", (cmd) =>
-			cmd.flags({ sign: { type: "boolean", required: true } }).action(() => {}),
-		);
-		const app = new Crust("app")
+		const go = defineCommand("go")
+			.flags({ cache: { type: "boolean", env: "CACHE" }, quiet: { type: "boolean" } })
+			.action(() => {});
+		const ship = defineCommand("ship")
+			.flags({ sign: { type: "boolean", required: true } })
+			.action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(go)
 			.add(ship)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(go, { flags: { cache: false } });
-					next.add(ship, { flags: { sign: false } });
-					next.add(go, { flags: { quiet: false } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(go, { flags: { cache: false } });
+						next.add(ship, { flags: { sign: false } });
+						next.add(go, { flags: { quiet: false } });
+					}),
 			);
 
 		expect((await captureExecute(app, ["suggest"])).stderr).toBe(
@@ -421,38 +420,36 @@ describe("nextSteps", () => {
 
 	it("replays each suggested command line to the input it was built from", async () => {
 		const seen: Array<unknown> = [];
-		const remove = defineCommand("delete", { aliases: ["rm"] }, (cmd) =>
-			cmd.action(() => void seen.push(["delete"])),
+		const remove = defineCommand("delete", { aliases: ["rm"] }).action(
+			() => void seen.push(["delete"]),
 		);
-		const group = defineCommand("group", (cmd) =>
-			cmd
-				.args({ name: "target", type: "string" })
-				.action(({ args }) => void seen.push(["group", args]))
-				.add(remove),
-		);
-		const show = defineCommand("show", (cmd) =>
-			cmd
-				.args({ name: "doc", type: "json" })
-				.flags({
-					meta: { type: "json" },
-					metas: { type: "json", multiple: true },
-					tags: { type: "string", multiple: true, delimiter: "," },
-				})
-				.action(({ args, flags }) => void seen.push(["show", args, flags])),
-		);
-		const app = new Crust("app")
+		const group = defineCommand("group")
+			.args({ name: "target", type: "string" })
+			.action(({ args }) => void seen.push(["group", args]))
+			.add(remove);
+		const show = defineCommand("show")
+			.args({ name: "doc", type: "json" })
+			.flags({
+				meta: { type: "json" },
+				metas: { type: "json", multiple: true },
+				tags: { type: "string", multiple: true, delimiter: "," },
+			})
+			.action(({ args, flags }) => void seen.push(["show", args, flags]));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(group, show)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(group, { args: { target: "delete" } });
-					next.add(group, { args: { target: "rm" } });
-					next.add(show, {
-						args: { doc: "123" },
-						flags: { meta: "hello", metas: ["1", "x"], tags: ["a", "b"] },
-					});
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(group, { args: { target: "delete" } });
+						next.add(group, { args: { target: "rm" } });
+						next.add(show, {
+							args: { doc: "123" },
+							flags: { meta: "hello", metas: ["1", "x"], tags: ["a", "b"] },
+						});
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -472,42 +469,40 @@ describe("nextSteps", () => {
 
 	it('prints an "afterDoubleDash" argument after --, a "passthrough" one as typed, and replays them', async () => {
 		const seen: Array<unknown> = [];
-		const run = defineCommand("run", (cmd) =>
-			cmd
-				.args(
-					{ name: "task", type: "string" },
-					{ name: "pkgs", type: "string", variadic: true },
-					{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-				)
-				.action(({ args }) => void seen.push(args)),
-		);
-		const exec = defineCommand("exec", (cmd) =>
-			cmd
-				.args(
-					{ name: "image", type: "string" },
-					{ name: "command", type: "string", variadic: "passthrough" },
-				)
-				.flags({ rm: { type: "boolean" } })
-				.action(({ args, flags }) => void seen.push({ ...args, ...flags })),
-		);
-		const app = new Crust("app")
+		const run = defineCommand("run")
+			.args(
+				{ name: "task", type: "string" },
+				{ name: "pkgs", type: "string", variadic: true },
+				{ name: "extra", type: "string", variadic: "afterDoubleDash" },
+			)
+			.action(({ args }) => void seen.push(args));
+		const exec = defineCommand("exec")
+			.args(
+				{ name: "image", type: "string" },
+				{ name: "command", type: "string", variadic: "passthrough" },
+			)
+			.flags({ rm: { type: "boolean" } })
+			.action(({ args, flags }) => void seen.push({ ...args, ...flags }));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(run, exec)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(run, { args: { task: "build", pkgs: ["core"], extra: ["--watch", "-5"] } });
-					next.add(run, { args: { extra: ["--watch"] } });
-					next.add(run, { args: { task: "build" } });
-					next.add(run, { args: { task: "build", extra: [] } });
-					next.add(exec, { args: { image: "alpine", command: ["echo", "hi"] } });
-					next.add(exec, {
-						args: { image: "alpine", command: ["ls", "--", "-la"] },
-						flags: { rm: true },
-					});
-					// Skipped: tokens before `--` have no escape.
-					next.add(run, { args: { task: "-x" } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(run, { args: { task: "build", pkgs: ["core"], extra: ["--watch", "-5"] } });
+						next.add(run, { args: { extra: ["--watch"] } });
+						next.add(run, { args: { task: "build" } });
+						next.add(run, { args: { task: "build", extra: [] } });
+						next.add(exec, { args: { image: "alpine", command: ["echo", "hi"] } });
+						next.add(exec, {
+							args: { image: "alpine", command: ["ls", "--", "-la"] },
+							flags: { rm: true },
+						});
+						// Skipped: tokens before `--` have no escape.
+						next.add(run, { args: { task: "-x" } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -538,22 +533,22 @@ describe("nextSteps", () => {
 
 	it("replays negative zero and skips non-finite numbers, which argv cannot spell", async () => {
 		const seen: Array<unknown> = [];
-		const wait = defineCommand("wait", (cmd) =>
-			cmd
-				.args({ name: "at", type: "number" })
-				.flags({ timeout: { type: "number" } })
-				.action(({ args, flags }) => void seen.push([args, flags])),
-		);
-		const app = new Crust("app")
+		const wait = defineCommand("wait")
+			.args({ name: "at", type: "number" })
+			.flags({ timeout: { type: "number" } })
+			.action(({ args, flags }) => void seen.push([args, flags]));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(wait)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(wait, { args: { at: -Infinity } });
-					next.add(wait, { flags: { timeout: Number.NaN } });
-					next.add(wait, { args: { at: -0 }, flags: { timeout: -0 } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(wait, { args: { at: -Infinity } });
+						next.add(wait, { flags: { timeout: Number.NaN } });
+						next.add(wait, { args: { at: -0 }, flags: { timeout: -0 } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -569,22 +564,22 @@ describe("nextSteps", () => {
 	});
 
 	it("skips a number argv would reject for its integer type or min and max", async () => {
-		const scale = defineCommand("scale", (cmd) =>
-			cmd
-				.args({ name: "port", type: "number", min: 1, max: 10 })
-				.flags({ jobs: { type: "integer" } })
-				.action(() => {}),
-		);
-		const app = new Crust("app")
+		const scale = defineCommand("scale")
+			.args({ name: "port", type: "number", min: 1, max: 10 })
+			.flags({ jobs: { type: "integer" } })
+			.action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(scale)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(scale, { flags: { jobs: 1.5 } });
-					next.add(scale, { args: { port: 99 } });
-					next.add(scale, { args: { port: 10 }, flags: { jobs: 2 } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(scale, { flags: { jobs: 1.5 } });
+						next.add(scale, { args: { port: 99 } });
+						next.add(scale, { args: { port: 10 }, flags: { jobs: 2 } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -600,40 +595,40 @@ describe("nextSteps", () => {
 
 	it("spells an exclusive group's value as its member flag, and replays it", async () => {
 		const seen: Array<unknown> = [];
-		const scoped = defineCommand("scoped", (cmd) =>
-			cmd
-				.flags({
-					scope: {
-						type: "exclusive",
-						required: true,
-						flags: {
-							"org-id": { type: "string" },
-							all: { type: "boolean" },
-							data: { type: "json" },
-						},
+		const scoped = defineCommand("scoped")
+			.flags({
+				scope: {
+					type: "exclusive",
+					required: true,
+					flags: {
+						"org-id": { type: "string" },
+						all: { type: "boolean" },
+						data: { type: "json" },
 					},
-				})
-				.action(({ flags }) => void seen.push(flags.scope)),
-		);
-		const app = new Crust("app")
+				},
+			})
+			.action(({ flags }) => void seen.push(flags.scope));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(scoped)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(scoped, { flags: { scope: { flag: "org-id", value: "acme" } } });
-					next.add(scoped, { flags: { scope: { flag: "all" } } });
-					next.add(scoped, { flags: { scope: { flag: "data", value: null } } });
-					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- group values the types reject (a member without its value, a boolean member with one, a second member), as untyped `RunInputPayload` input may hold them
-					const untyped = [
-						{ flag: "org-id" },
-						{ flag: "all", value: false },
-						{ flag: "org-id", value: "acme", all: true },
-					] as Array<never>;
-					for (const scope of untyped) {
-						next.add(scoped, { flags: { scope } });
-					}
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(scoped, { flags: { scope: { flag: "org-id", value: "acme" } } });
+						next.add(scoped, { flags: { scope: { flag: "all" } } });
+						next.add(scoped, { flags: { scope: { flag: "data", value: null } } });
+						// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- group values the types reject (a member without its value, a boolean member with one, a second member), as untyped `RunInputPayload` input may hold them
+						const untyped = [
+							{ flag: "org-id" },
+							{ flag: "all", value: false },
+							{ flag: "org-id", value: "acme", all: true },
+						] as Array<never>;
+						for (const scope of untyped) {
+							next.add(scoped, { flags: { scope } });
+						}
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -656,16 +651,14 @@ describe("nextSteps", () => {
 	});
 
 	it("reads an exclusive group value's member name once", async () => {
-		const scoped = defineCommand("scoped", (cmd) =>
-			cmd
-				.flags({
-					scope: {
-						type: "exclusive",
-						flags: { all: { type: "boolean" }, none: { type: "boolean" } },
-					},
-				})
-				.action(() => {}),
-		);
+		const scoped = defineCommand("scoped")
+			.flags({
+				scope: {
+					type: "exclusive",
+					flags: { all: { type: "boolean" }, none: { type: "boolean" } },
+				},
+			})
+			.action(() => {});
 		let reads = 0;
 		const shifting = {
 			get flag() {
@@ -673,14 +666,16 @@ describe("nextSteps", () => {
 				return reads <= 2 ? "all" : "none";
 			},
 		};
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(scoped)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a group value whose `flag` changes between reads, which no type describes
-					(await ctx.nextSteps).add(scoped, { flags: { scope: shifting as never } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a group value whose `flag` changes between reads, which no type describes
+						(await ctx.nextSteps).add(scoped, { flags: { scope: shifting as never } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -690,20 +685,22 @@ describe("nextSteps", () => {
 
 	it("skips json values JSON would change and replays the rest", async () => {
 		const seen: Array<unknown> = [];
-		const show = defineCommand("show", (cmd) =>
-			cmd.flags({ meta: { type: "json" } }).action(({ flags }) => void seen.push(flags.meta)),
-		);
-		const app = new Crust("app")
+		const show = defineCommand("show")
+			.flags({ meta: { type: "json" } })
+			.action(({ flags }) => void seen.push(flags.meta));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(show)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(show, { flags: { meta: { limit: Infinity } } });
-					next.add(show, { flags: { meta: [Number.NaN] } });
-					next.add(show, { flags: { meta: { at: -0 } } });
-					next.add(show, { flags: { meta: { limit: 5, tags: ["a"] } } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(show, { flags: { meta: { limit: Infinity } } });
+						next.add(show, { flags: { meta: [Number.NaN] } });
+						next.add(show, { flags: { meta: { at: -0 } } });
+						next.add(show, { flags: { meta: { limit: 5, tags: ["a"] } } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -720,18 +717,20 @@ describe("nextSteps", () => {
 	});
 
 	it("skips a repeatable flag value its delimiter would split or drop", async () => {
-		const tag = defineCommand("tag", (cmd) =>
-			cmd.flags({ tags: { type: "string", multiple: true, delimiter: "," } }).action(() => {}),
-		);
-		const app = new Crust("app")
+		const tag = defineCommand("tag")
+			.flags({ tags: { type: "string", multiple: true, delimiter: "," } })
+			.action(() => {});
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(tag)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(tag, { flags: { tags: ["a,b"] } });
-					next.add(tag, { flags: { tags: [""] } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(tag, { flags: { tags: ["a,b"] } });
+						next.add(tag, { flags: { tags: [""] } });
+					}),
 			);
 
 		expect((await captureExecute(app, ["suggest"])).stderr).toBe(
@@ -745,20 +744,20 @@ describe("nextSteps", () => {
 
 	it("renders omitted prototype-named arguments as omitted", async () => {
 		const seen: Array<unknown> = [];
-		const target = defineCommand("target", (cmd) =>
-			cmd
-				.args({ name: "constructor", type: "string" }, { name: "__proto__", type: "string" })
-				.action(({ args }) => void seen.push({ ...args })),
-		);
-		const app = new Crust("app")
+		const target = defineCommand("target")
+			.args({ name: "constructor", type: "string" }, { name: "__proto__", type: "string" })
+			.action(({ args }) => void seen.push({ ...args }));
+		const app = defineCommand("app")
 			.extend(nextSteps())
 			.add(target)
-			.command("suggest", (cmd) =>
-				cmd.use(nextSteps).action(async ({ ctx }) => {
-					const next = await ctx.nextSteps;
-					next.add(target);
-					next.add(target, { args: { constructor: "x" } });
-				}),
+			.add(
+				defineCommand("suggest")
+					.use(nextSteps)
+					.action(async ({ ctx }) => {
+						const next = await ctx.nextSteps;
+						next.add(target);
+						next.add(target, { args: { constructor: "x" } });
+					}),
 			);
 
 		const { stderr } = await captureExecute(app, ["suggest"]);
@@ -786,8 +785,8 @@ describe("nextSteps", () => {
 	});
 
 	it("rejects a command that uses nextSteps without extending nextSteps()", async () => {
+		const unextended = defineCommand("app").add(deploy);
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
-		const unextended = new Crust("app").add(deploy);
 		const error = await snapshot(unextended).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({

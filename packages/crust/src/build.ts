@@ -1041,7 +1041,7 @@ async function prepareEntries(
 			if (snapshot.meta.name !== command) {
 				throw new Error(
 					`package.json bin ${JSON.stringify(command)} builds ${entryPath}, whose root command is named ${JSON.stringify(snapshot.meta.name)}.\n` +
-						"  The installed command, help, man pages, and skills use the root command name, so new Crust(name) must match the bin key; rename one of them.",
+						"  The installed command, help, man pages, and skills use the root command name, so defineCommand(name) must match the bin key; rename one of them.",
 				);
 			}
 			io.stdout(stepLine("Snapshot", command, formatDuration(performance.now() - started)));

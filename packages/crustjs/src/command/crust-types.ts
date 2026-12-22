@@ -7,7 +7,7 @@ import type {
 	ContextValue,
 	ContextMap,
 	ContextsOutput,
-	ContextsOwnedFlags,
+	ContextsDependencies,
 	ContextUseFlags,
 } from "../api/context.ts";
 import type {
@@ -37,7 +37,6 @@ import type {
 } from "../validation/commands.brands.ts";
 import type {
 	DeclaredDepsOf,
-	MissingDeclaredDependencyBrand,
 	DeclaredDependencyValuesBrand,
 	ValidateDeclaredDeps,
 	ValidateExtensionProvides,
@@ -52,91 +51,40 @@ import type {
 	UnionToIntersection,
 } from "../validation/shared.ts";
 import type {
-	RootCommandMeta,
-	CommandDefinition,
+	CommandConfig,
 	AnyCommandDefinition,
 	CommandDefinitionData,
-	Crust,
+	CommandBuilder,
 } from "./crust.ts";
 import type { commandDefinitionInternal } from "./node.ts";
-import type { CommandShape, commandProviders } from "./typed-run.ts";
+import type { CommandShape, commandNeeds, commandProviders } from "./typed-run.ts";
 
-/**
- * A builder in any state, root or recipe: what the builder methods' implementations return, whose
- * overloads state each result.
- */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
+/** Erased implementation return type. Each public overload states the actual result. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- BuilderState intentionally erases every field to avoid comparing an inferred receiver's tree with a typed constraint.
 export type AnyBuilder = BuilderFromState<BuilderState>;
-
-/**
- * What a command recipe must return: a recipe builder, which carries the shape and dependency
- * evidence `defineCommand` and `.command()` read from it. The class itself, not its fields: a
- * record spread from the builder (whose private members it lacks) could pair the untouched
- * builder's types with another builder's node. "recipe" rules out a root application; the rest
- * of the state is erased (see `BuilderState`).
- */
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the erased builder is the builder of `BuilderState`, whose members are `any` so that an inferred receiver is never related against a typed constraint.
-export type CommandRecipeResult = BuilderFromState<BuilderState, "recipe">;
 
 // Unknown previous positional state remains open after appends.
 export type AppendedArgs<A extends ArgsDef, NewA extends ArgsDef> = [A] extends [readonly []]
 	? AttachedArgs<NewA>
 	: readonly [...A, ...AttachedArgs<NewA>];
 
-export type ShapeOfBuilder<B> = [B] extends [never]
-	? CommandShape<[], NoKeys, NoKeys, never, NoKeys>
-	: B extends { readonly _recipeTypes: { shape: infer S extends CommandShape } }
-		? S
-		: never;
-
-// Deps accumulated by `.use()` calls inside the recipe; `defineCommand` and
-// `Crust.command()` extract them from the recipe's returned builder type.
-// A conditionally-returning recipe (`cond ? cmd.use(a)... : cmd.use(b)...`)
-// infers `B` as a union; the naked-`B` conditional distributes, so without
-// merging, `Deps` would be a union whose `keyof` is the branches'
-// INTERSECTION — disjoint demands would validate as demanding nothing. A
-// conditional recipe demands the UNION of its branches' keys, so merge before
-// any key extraction.
-export type DepsOfBuilder<B> =
-	UnionToIntersection<
-		B extends { readonly _recipeTypes: { deps: infer Deps extends ContextMap } } ? Deps : NoKeys
-	> extends infer Merged extends ContextMap
-		? Merged
-		: NoKeys;
-
 // Applies flags that reach a whole subtree (global Extension flags) to a shape and every
 // descendant. Local parent flags never inherit and stay out.
 type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 	? S
-	: S extends CommandShape<infer SA, infer SF, infer SC, infer SR, infer P, infer SE>
+	: S extends CommandShape<infer SA, infer SF, infer SC, infer SR, infer P, infer SE, infer Needs>
 		? CommandShape<
 				SA,
 				MergeFlags<CF, SF>,
 				{ [K in keyof SC]: ShapeWithInheritedFlags<SC[K], CF> },
 				SR,
 				P,
-				SE
+				SE,
+				Needs
 			>
 		: never;
 
-// Inline `.command()` children inherit the parent's Context-owned flags at runtime
-// (materialization seeds them with `parent.ownedFlags`), so the typed shape merges them too.
-// Only one level: an inline child's own inline children merge them at their `.command()`,
-// and a reusable child below parses only the Context flags it uses. The mark lets readers
-// add Extension-provided Context flags to inline commands added before `.extend()`.
-type InlineShape<S, CF extends FlagsDef> =
-	S extends CommandShape<infer SA, infer SF, infer SC, infer SR, infer P, infer SE>
-		? CommandShape<SA, keyof CF extends never ? SF : MergeFlags<CF, SF>, SC, SR, P, SE, true>
-		: never;
-
-// `false`: reusable definitions, which parse only the Context flags they use: the declared
-// Contexts' (a same-name provider must own exactly those; see `checkProvidedContextFlags`).
-type EntryShape<S, CF extends FlagsDef | false> = [CF] extends [FlagsDef] ? InlineShape<S, CF> : S;
-
-export type DefinitionsTree<
-	Ds extends ReadonlyArray<AnyCommandDefinition>,
-	CtxFlags extends FlagsDef | false = false,
-> = [Ds] extends [
+export type DefinitionsTree<Ds extends ReadonlyArray<AnyCommandDefinition>> = [Ds] extends [
 	readonly [
 		{
 			readonly name: infer N extends string;
@@ -148,45 +96,34 @@ export type DefinitionsTree<
 	],
 ]
 	? IsUnion<N> extends true
-		? DefinitionsTreeSlow<Ds, CtxFlags>
+		? DefinitionsTreeSlow<Ds>
 		: IsUnion<Ds[number]> extends true
-			? DefinitionsTreeSlow<Ds, CtxFlags>
+			? DefinitionsTreeSlow<Ds>
 			: IsClosedName<N> extends true
-				? { [K in N | GuaranteedAliases<Al>]: EntryShape<S, CtxFlags> }
-				: DefinitionsTreeSlow<Ds, CtxFlags>
-	: DefinitionsTreeSlow<Ds, CtxFlags>;
+				? { [K in N | GuaranteedAliases<Al>]: S }
+				: DefinitionsTreeSlow<Ds>
+	: DefinitionsTreeSlow<Ds>;
 
-type DefinitionsTreeSlow<
-	Ds extends ReadonlyArray<AnyCommandDefinition>,
-	CtxFlags extends FlagsDef | false,
-> =
+type DefinitionsTreeSlow<Ds extends ReadonlyArray<AnyCommandDefinition>> =
 	string extends AttachedCommandSpellings<Ds>
-		? Record<string, CommandShape> & KnownDefinitionTree<Ds, CtxFlags>
-		: DefinitionEntries<Ds[number], CtxFlags>;
+		? Record<string, CommandShape> & KnownDefinitionTree<Ds>
+		: DefinitionEntries<Ds[number]>;
 
 // Map each definition to its own name and aliases instead of searching every sibling per spelling.
-type DefinitionEntries<Defs, CF extends FlagsDef | false> = {
+type DefinitionEntries<Defs> = {
 	[D in Defs as CommandDefinitionSpellings<D>]: CommandDefinitionData<D> extends {
 		readonly _shape?: infer S extends CommandShape;
 	}
-		? EntryShape<S, CF>
+		? S
 		: never;
 };
 
 // Accumulates in tail position so a long batch with a runtime-only name stays clear of TS2589.
-type KnownDefinitionTree<
-	Ds extends ReadonlyArray<unknown>,
-	CF extends FlagsDef | false,
-	Acc = NoKeys,
-> =
+type KnownDefinitionTree<Ds extends ReadonlyArray<unknown>, Acc = NoKeys> =
 	IsUnion<Ds> extends true
 		? Acc
 		: Ds extends readonly [infer H, ...infer T]
-			? KnownDefinitionTree<
-					T,
-					CF,
-					Acc & (IsUnion<H> extends true ? NoKeys : DefinitionEntries<H, CF>)
-				>
+			? KnownDefinitionTree<T, Acc & (IsUnion<H> extends true ? NoKeys : DefinitionEntries<H>)>
 			: Acc;
 
 type ExtensionCheckAt<Checks, I> = I extends keyof Checks ? Checks[I] : never;
@@ -211,7 +148,6 @@ type ExtensionProviders<E> = [E] extends [never]
 		? P
 		: [];
 type ExtensionOwnFlags<E> = ExtensionFlagDefsOf<E, "root">;
-type ExtensionProvidedFlags<E> = ContextsOwnedFlags<ExtensionProviders<E>>;
 /** Flags of the Contexts an Extension's hooks use: every command parses them. */
 type ExtensionHookFlags<E> = [E] extends [never]
 	? NoKeys
@@ -219,24 +155,17 @@ type ExtensionHookFlags<E> = [E] extends [never]
 		? F
 		: NoKeys;
 
-// The root's: it provides the Extension Contexts, so it parses their flags too.
+// A provider supplies a value only. Hooks parse the flags of their own dependencies.
 type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = NoKeys> = Es extends readonly [
 	infer H,
 	...infer T extends ReadonlyArray<AnyExtension>,
 ]
-	? ExtensionFlags<
-			T,
-			Acc & ExtensionOwnFlags<H> & ExtensionProvidedFlags<H> & ExtensionHookFlags<H>
-		>
+	? ExtensionFlags<T, Acc & ExtensionOwnFlags<H> & ExtensionHookFlags<H>>
 	: Es extends readonly []
 		? Acc
 		: Acc &
-				(keyof ExtensionOwnFlags<Es[number]> extends never
-					? keyof ExtensionProvidedFlags<Es[number]> extends never
-						? keyof ExtensionHookFlags<Es[number]> extends never
-							? NoKeys
-							: FlagsDef
-						: FlagsDef
+				(keyof (ExtensionOwnFlags<Es[number]> & ExtensionHookFlags<Es[number]>) extends never
+					? NoKeys
 					: FlagsDef);
 
 type GlobalFlagsOf<E> = ExtensionFlagDefsOf<E, "global">;
@@ -250,14 +179,6 @@ type RecursiveExtensionFlags<
 	: Es extends readonly []
 		? Acc
 		: Acc & (keyof GlobalContributions<Es[number]> extends never ? NoKeys : FlagsDef);
-
-// Fold of `ExtensionProvidedFlags`: inline `.command()` children added after `.extend()` inherit them.
-type ExtensionsProvidedFlags<
-	Es extends ReadonlyArray<AnyExtension>,
-	Acc = NoKeys,
-> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? ExtensionsProvidedFlags<T, Acc & ExtensionProvidedFlags<H>>
-	: Acc;
 
 type UseSourceFlags<S> = ContextUseFlags<
 	S extends AnyContextFactory
@@ -290,32 +211,11 @@ type TreeWithInheritedFlags<Tree, F extends FlagsDef> = {
 // `.extend()` nested one mapped type per call (TS2589 at about 50 calls), and resolving it
 // eagerly instead re-walked every existing command per call. Leaving them out also keeps the
 // stored tree independent of where `.add()` sits relative to `.extend()`.
-type TreeWithRecursiveFlags<Tree extends object, R extends FlagsDef> = keyof R extends never
+export type TreeWithRecursiveFlags<Tree extends object, R extends FlagsDef> = keyof R extends never
 	? Tree
 	: TreeWithInheritedFlags<Tree, R>;
 
-// Extension-provided Context flags reach the root's inline `.command()` children (and theirs),
-// whenever they were added, like the root's own providers reach later ones. Reusable commands
-// stop the walk: they parse only the Context flags they use.
-type TreeWithInlineFlags<Tree extends object, F extends FlagsDef> = keyof F extends never
-	? Tree
-	: InlineScopeTree<Tree, F>;
-
-type InlineScopeTree<Tree, F extends FlagsDef> = {
-	[K in keyof Tree]: Tree[K] extends CommandShape<
-		infer SA,
-		infer SF,
-		infer SC,
-		infer SR,
-		infer P,
-		infer SE,
-		true
-	>
-		? CommandShape<SA, MergeFlags<F, SF>, InlineScopeTree<SC, F>, SR, P, SE, true>
-		: Tree[K];
-};
-
-/** The root shape that typed `run()`, `at()` and `_types` read. */
+/** One shape for a command, whether read by run/at or attached to another command. */
 export type AppShape<
 	A extends ArgsDef,
 	F extends FlagsDef,
@@ -325,10 +225,11 @@ export type AppShape<
 > = CommandShape<
 	A,
 	F,
-	TreeWithRecursiveFlags<TreeWithInlineFlags<Tree, AppInlineFlagsOf<S>>, AppRecursiveFlagsOf<S>>,
+	TreeWithRecursiveFlags<Tree, S["recursiveFlags"]>,
 	Result,
-	Record<string, ContextValue>,
-	ActionEvents<S>
+	ProvidersOf<S>,
+	ActionEvents<S>,
+	Outstanding<S>
 >;
 
 // A union or open id might name another Extension at runtime.
@@ -349,17 +250,17 @@ type DuplicateChoices<Choices, Seen> = Choices extends [infer Id] ? DuplicateId<
 type SealedId<E extends AnyExtension> = DefiningOf<E>["id"];
 
 // Only tuples that can register without throwing contribute ids to the next call.
-type ExtensionIds<Es extends ReadonlyArray<AnyExtension>, Seen extends string | undefined> =
+type ExtensionIds<Es extends ReadonlyArray<AnyExtension>, Seen extends string> =
 	IsUnion<Es> extends true
 		? CommonExtensionIds<Es extends unknown ? TupleIds<Es, Seen> : never>
 		: TupleIds<Es, Seen>;
 
-type IdKeys<Branch> = Branch extends { ids: infer Id extends string | undefined }
+type IdKeys<Branch> = Branch extends { ids: infer Id extends string }
 	? Record<Id & string, true>
 	: never;
 
 type CommonExtensionIds<
-	Branches extends { ids: string | undefined; duplicates: string },
+	Branches extends { ids: string; duplicates: string },
 	Valid = Extract<Branches, { duplicates: never }>,
 > = {
 	ids: keyof IdKeys<Valid> & string;
@@ -369,7 +270,7 @@ type CommonExtensionIds<
 // Peel off required entries from either end of an open spread.
 type TupleIds<
 	Es extends ReadonlyArray<AnyExtension>,
-	Seen extends string | undefined,
+	Seen extends string,
 	Duplicates extends string = never,
 	Choices = never,
 > = [...Es] extends [infer H extends AnyExtension, ...infer T extends ReadonlyArray<AnyExtension>]
@@ -390,54 +291,78 @@ type UniqueIds<Duplicates extends string> =
 		? { readonly FIX_DUPLICATE_EXTENSION: `Extension id "${Duplicates}" is already registered` }
 		: unknown;
 
-/** Builder types beyond `Crust`'s own parameters: Context obligations, Extension contributions, output. */
+/**
+ * `required` covers this command and unresolved demands from its children. Only hook
+ * `demands` must also hold under every descendant shadow. Keep explicit providers and
+ * Extension defaults separate: duplicates are illegal within a tier, not across tiers.
+ */
 export type BuilderFacts<
 	Demands extends ContextMap = NoKeys,
-	RecipeDeps extends ContextMap = NoKeys,
+	RequiredDeps extends ContextMap = NoKeys,
 	Providers extends Record<string, ContextValue> = NoKeys,
-	ActionDeps extends ContextMap = NoKeys,
-	Ids extends string | undefined = never,
+	Defaults extends Record<string, ContextValue> = NoKeys,
+	Ids extends string = never,
 	RecursiveFlags extends FlagsDef = NoKeys,
-	// The `.result()` schema and the action's awaited return, each checked against the other.
 	Output extends OutputState | undefined = InitialOutputState,
-	// Extension-provided Context flags registered so far; see `TreeWithInlineFlags`.
-	InlineFlags extends FlagsDef = NoKeys,
 > = {
 	readonly extensionIds: Ids;
 	readonly output: Output;
-	readonly actionDeps: ActionDeps;
 	readonly recursiveFlags: RecursiveFlags;
-	readonly inlineFlags: InlineFlags;
 	readonly demands: Demands;
-	readonly recipeDeps: RecipeDeps;
+	readonly required: RequiredDeps;
 	readonly providers: Providers;
+	readonly defaults: Defaults;
 };
 
-// Explicit `| undefined`: mapped types over these members (e.g. `Omit`) keep it under exactOptionalPropertyTypes.
-export type AnyBuilderFacts = {
-	readonly output?: OutputState | undefined;
-	readonly actionDeps?: ContextMap | undefined;
-	readonly extensionIds?: string | undefined;
-	readonly recursiveFlags?: FlagsDef | undefined;
-	readonly inlineFlags?: FlagsDef | undefined;
-	readonly demands: ContextMap;
-	readonly recipeDeps?: ContextMap | undefined;
-	readonly providers?: Record<string, ContextValue> | undefined;
-};
+export type AnyBuilderFacts = BuilderFacts<
+	ContextMap,
+	ContextMap,
+	Record<string, ContextValue>,
+	Record<string, ContextValue>,
+	string,
+	FlagsDef,
+	OutputState | undefined
+>;
 
-// Indexed access, not `infer`: an erased state's `any` facts must yield `any`,
-// not `object | {}`. A builder whose action returns `never` misses the variance shortcut (`any`
-// is not assignable to `never`), and the structural fallback compares these contravariant proof slots.
-// `Exclude`, not `NonNullable`: its `& {}` hit TS2589 on long `.add()` chains.
-export type RecipeDepsOf<S extends AnyBuilderFacts> = Exclude<S["recipeDeps"], undefined>;
+export type ProvidersOf<S extends AnyBuilderFacts> = MergeProviders<S["defaults"], S["providers"]>;
 
-export type ProvidersOf<S extends AnyBuilderFacts> = Exclude<S["providers"], undefined>;
+type Uncovered<Needs, Supply> = keyof Needs extends keyof Supply
+	? NoKeys
+	: keyof Needs & keyof Supply extends never
+		? Needs
+		: Omit<Needs, keyof Supply>;
 
-/** Obligations of this node's stored action, never inherited by descendants. */
-export type ActionDepsOf<S extends AnyBuilderFacts> = Exclude<S["actionDeps"], undefined>;
+/** Only the demands unsatisfied here travel up the tree. Never forward supplies to siblings. */
+export type Outstanding<S extends AnyBuilderFacts> = Uncovered<S["required"], ProvidersOf<S>>;
 
-/** Recursive Extension flags registered so far; see `TreeWithRecursiveFlags`. */
-type AppRecursiveFlagsOf<S extends AnyBuilderFacts> = Exclude<S["recursiveFlags"], undefined>;
+// Walk only failed trees, and only branches that forwarded the missing key.
+type MissingPath<Name extends string, Tree, K extends string> = {
+	[P in keyof Tree & string]: Tree[P] extends infer Child extends CommandShape
+		? K extends keyof NonNullable<Child[typeof commandNeeds]>
+			? MissingPath<`${Name} ${P}`, Child["children"], K>
+			: never
+		: never;
+}[keyof Tree & string] extends infer Paths
+	? [Paths] extends [never]
+		? Name
+		: Paths
+	: never;
+
+export type EntryReadiness<
+	Name extends string,
+	Tree,
+	S extends AnyBuilderFacts,
+	Missing extends string = keyof Outstanding<S> & string,
+> =
+	IsAny<S> extends true
+		? true | string
+		: string extends Missing
+			? true
+			: [Missing] extends [never]
+				? true
+				: Missing extends unknown
+					? `Context "${Missing}" needed by "${MissingPath<Name, Tree, Missing> & string}" is not provided; use .provide() on the command or an ancestor`
+					: never;
 
 /**
  * `schema` is the `.result()` schema; `actionReturn` holds the action's {@link ActionCompletion}
@@ -450,8 +375,6 @@ type OutputState = {
 	readonly stage: "initial" | "action" | "print";
 };
 
-// `actionReturn` stays open (no action, or any) so a builder annotated with the default state,
-// such as `CommandDefinitionBuilder<F, A>`, still accepts one after `.action()`.
 type InitialOutputState = {
 	readonly stage: "initial" | "action";
 	readonly schema: undefined;
@@ -516,7 +439,7 @@ export type ActionReturn<S extends AnyBuilderFacts> = [OutputSchemaOf<S>] extend
 
 /**
  * The values an async generator action yields; `undefined` for any other (or no) action. Erased
- * builder states (`AnyCrust`, whose `output` is optional, and states whose action return
+ * builder states (`AnyCrust`, whose `output` may be undefined, and states whose action return
  * is `any`) may hold any action, so stay open.
  */
 export type ActionEvents<S extends AnyBuilderFacts> = undefined extends S["output"]
@@ -595,152 +518,129 @@ type OutputResult<Return extends AnyActionCompletion | undefined, S extends Outp
 		? unknown
 		: Awaited<InferOutput<S>>;
 
-/** Extension-provided Context flags registered so far; see `TreeWithInlineFlags`. */
-type AppInlineFlagsOf<S extends AnyBuilderFacts> = Exclude<S["inlineFlags"], undefined>;
-
-export type AfterFlags<State extends BuilderState, F extends FlagsDef> = Crust<
+export type AfterFlags<State extends BuilderState, F extends FlagsDef> = CommandBuilder<
+	State["name"],
 	State["flags"] & F,
 	State["args"],
 	State["ctx"],
 	State["tree"],
-	State["ctxFlags"],
 	State["facts"],
 	State["result"],
-	State["meta"],
-	State["caps"]
+	State["meta"]
 >;
 
 export type AfterUse<
+	Name extends string,
 	Flags extends FlagsDef,
 	A extends ArgsDef,
 	Ctx extends ContextMap,
 	Tree extends object,
-	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
 	Us extends ReadonlyArray<UseSource>,
-	Meta extends RootCommandMeta | undefined,
-> = Crust<
+	Meta extends CommandConfig | undefined,
+> = CommandBuilder<
+	Name,
 	Flags & UsedContextFlags<Us>,
 	A,
 	MergeContext<Ctx, UsedContexts<Us>>,
 	Tree,
-	CtxFlags & UsedContextFlags<Us>,
-	BuilderFacts<
-		Facts["demands"],
-		MergeContext<RecipeDepsOf<Facts>, UsedContexts<Us>>,
-		ProvidersOf<Facts>,
-		ActionDepsOf<Facts>,
-		Facts["extensionIds"],
-		AppRecursiveFlagsOf<Facts>,
-		Facts["output"],
-		AppInlineFlagsOf<Facts>
-	>,
+	Facts & { readonly required: UsedContexts<Us> },
 	Result,
-	Meta,
-	"recipe"
+	Meta
 >;
 
 export type AfterProvide<
+	Name extends string,
 	Flags extends FlagsDef,
 	A extends ArgsDef,
 	Ctx extends ContextMap,
 	Tree extends object,
-	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
 	Cs extends ReadonlyArray<AnyContextInstance>,
-	Meta extends RootCommandMeta | undefined,
-	Caps extends "app" | "recipe",
-> = Crust<
-	Flags & ContextsOwnedFlags<Cs>,
-	A,
-	MergeProviders<Ctx, ContextsOutput<Cs>>,
-	Tree,
-	CtxFlags & ContextsOwnedFlags<Cs>,
-	BuilderFacts<
-		Facts["demands"],
-		RecipeDepsOf<Facts>,
-		MergeProviders<ProvidersOf<Facts>, ContextsOutput<Cs>>,
-		ActionDepsOf<Facts>,
-		Facts["extensionIds"],
-		AppRecursiveFlagsOf<Facts>,
-		Facts["output"],
-		AppInlineFlagsOf<Facts>
-	>,
-	Result,
-	Meta,
-	Caps
->;
-
-export type AfterAction<
-	Flags extends FlagsDef,
-	A extends ArgsDef,
-	Ctx extends ContextMap,
-	Tree extends object,
-	CtxFlags extends FlagsDef,
-	Facts extends AnyBuilderFacts,
-	R,
-	Meta extends RootCommandMeta | undefined,
-	Caps extends "app" | "recipe",
-> = Crust<
+	Meta extends CommandConfig | undefined,
+> = CommandBuilder<
+	Name,
 	Flags,
 	A,
 	Ctx,
 	Tree,
-	CtxFlags,
 	BuilderFacts<
 		Facts["demands"],
-		RecipeDepsOf<Facts>,
-		ProvidersOf<Facts>,
-		Ctx,
+		Facts["required"] & ContextsDependencies<Cs>,
+		MergeProviders<Facts["providers"], ContextsOutput<Cs>>,
+		Facts["defaults"],
 		Facts["extensionIds"],
-		AppRecursiveFlagsOf<Facts>,
+		Facts["recursiveFlags"],
+		Facts["output"]
+	>,
+	Result,
+	Meta
+>;
+
+export type AfterAction<
+	Name extends string,
+	Flags extends FlagsDef,
+	A extends ArgsDef,
+	Ctx extends ContextMap,
+	Tree extends object,
+	Facts extends AnyBuilderFacts,
+	R,
+	Meta extends CommandConfig | undefined,
+> = CommandBuilder<
+	Name,
+	Flags,
+	A,
+	Ctx,
+	Tree,
+	BuilderFacts<
+		Facts["demands"],
+		Facts["required"],
+		Facts["providers"],
+		Facts["defaults"],
+		Facts["extensionIds"],
+		Facts["recursiveFlags"],
 		{
 			readonly schema: OutputStateOf<Facts>["schema"];
 			readonly actionReturn: ActionCompletion<R>;
 			readonly stage: "action";
-		},
-		AppInlineFlagsOf<Facts>
+		}
 	>,
 	ActionResult<Facts, R>,
-	Meta,
-	Caps
+	Meta
 >;
 
 export type AfterOutput<
+	Name extends string,
 	Flags extends FlagsDef,
 	A extends ArgsDef,
 	Ctx extends ContextMap,
 	Tree extends object,
-	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	S extends OutputSchema,
-	Meta extends RootCommandMeta | undefined,
-	Caps extends "app" | "recipe",
-> = Crust<
+	Meta extends CommandConfig | undefined,
+> = CommandBuilder<
+	Name,
 	Flags,
 	A,
 	Ctx,
 	Tree,
-	CtxFlags,
 	BuilderFacts<
 		Facts["demands"],
-		RecipeDepsOf<Facts>,
-		ProvidersOf<Facts>,
-		ActionDepsOf<Facts>,
+		Facts["required"],
+		Facts["providers"],
+		Facts["defaults"],
 		Facts["extensionIds"],
-		AppRecursiveFlagsOf<Facts>,
+		Facts["recursiveFlags"],
 		{
 			readonly schema: S;
 			readonly actionReturn: ActionReturnOf<Facts>;
 			readonly stage: OutputStateOf<Facts>["stage"];
-		},
-		AppInlineFlagsOf<Facts>
+		}
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,
-	Meta,
-	Caps
+	Meta
 >;
 
 // After the id check, skip the per-Extension checks for handles like help() and version():
@@ -777,30 +677,33 @@ type IsSimpleExtTuple<
 			? true
 			: false;
 
+type ExtendedDefaults<
+	S extends AnyBuilderFacts,
+	Es extends ReadonlyArray<AnyExtension>,
+> = MergeProviders<S["defaults"], ExtensionsProvidesOutput<Es>>;
+
+type ExtendedProviders<
+	S extends AnyBuilderFacts,
+	Es extends ReadonlyArray<AnyExtension>,
+> = MergeProviders<ExtendedDefaults<S, Es>, S["providers"]>;
+
 export type ExtendValidation<
 	Es extends ReadonlyArray<AnyExtension>,
-	Ctx extends ContextMap,
 	Tree extends object,
 	Facts extends AnyBuilderFacts,
-	Meta extends RootCommandMeta | undefined,
+	Meta extends CommandConfig | undefined,
 > = UniqueIds<ExtensionIds<Es, Facts["extensionIds"]>["duplicates"]> &
 	(IsSimpleExtTuple<Es, DefinedRootMetaKeys<Meta>> extends true
 		? unknown
 		: {
-				[I in keyof Es]: ValidateDeclaredDeps<
-					MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
-					Es
-				>[I] &
-					DeclaredDependencyValuesBrand<
-						Facts["demands"],
-						MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>
-					> &
+				[I in keyof Es]: ValidateDeclaredDeps<ExtendedProviders<Facts, Es>, Es, string>[I] &
+					DeclaredDependencyValuesBrand<Facts["required"], ExtendedProviders<Facts, Es>> &
 					DescendantValuesBrand<Tree, ExtensionDemandValues<Es>> &
 					DefinitionDescendantValuesBrand<
 						ExtensionCommands<Es>,
 						Facts["demands"] & ExtensionDemandValues<Es>
 					> &
-					ExtensionCheckAt<ValidateExtensionProvides<Es, Ctx>, I> &
+					ExtensionCheckAt<ValidateExtensionProvides<Es, Facts["defaults"]>, I> &
 					// Checked here, not in the constraint, so a missing key gets a readable brand.
 					MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
 			});
@@ -825,164 +728,91 @@ type SimpleRecursiveExtensionFlags<
 		: Acc & (keyof GlobalFlagsOf<Es[number]> extends never ? NoKeys : FlagsDef);
 
 export type AfterExtend<
+	Name extends string,
 	Flags extends FlagsDef,
 	A extends ArgsDef,
 	Ctx extends ContextMap,
 	Tree extends object,
-	CtxFlags extends FlagsDef,
 	Facts extends AnyBuilderFacts,
 	Result,
 	Es extends ReadonlyArray<AnyExtension>,
-	Meta extends RootCommandMeta | undefined,
-	Caps extends "app" | "recipe",
+	Meta extends CommandConfig | undefined,
 > =
 	IsSimpleExtTuple<Es, RootMetaKey> extends true
-		? Crust<
+		? CommandBuilder<
+				Name,
 				Flags & SimpleExtensionFlags<Es>,
 				A,
 				Ctx,
 				Tree,
-				CtxFlags,
 				BuilderFacts<
 					Facts["demands"],
-					RecipeDepsOf<Facts>,
-					ProvidersOf<Facts>,
-					ActionDepsOf<Facts>,
+					Facts["required"],
+					Facts["providers"],
+					Facts["defaults"],
 					ExtensionIds<Es, Facts["extensionIds"]>["ids"],
-					AppRecursiveFlagsOf<Facts> & SimpleRecursiveExtensionFlags<Es>,
-					Facts["output"],
-					AppInlineFlagsOf<Facts>
+					Facts["recursiveFlags"] & SimpleRecursiveExtensionFlags<Es>,
+					Facts["output"]
 				>,
 				Result,
-				Meta,
-				Caps
+				Meta
 			>
-		: Crust<
+		: CommandBuilder<
+				Name,
 				Flags & ExtensionFlags<Es>,
 				A,
-				MergeProviders<Ctx, ExtensionsProvidesOutput<Es>>,
+				Ctx,
 				Tree & DefinitionsTree<ExtensionCommands<Es>>,
-				CtxFlags & ExtensionsProvidedFlags<Es>,
 				BuilderFacts<
 					Facts["demands"] & ExtensionDemandValues<Es>,
-					RecipeDepsOf<Facts>,
-					MergeProviders<ProvidersOf<Facts>, ExtensionsProvidesOutput<Es>>,
-					ActionDepsOf<Facts>,
+					Facts["required"] & DeclaredDepsOf<Es[number]>,
+					Facts["providers"],
+					ExtendedDefaults<Facts, Es>,
 					ExtensionIds<Es, Facts["extensionIds"]>["ids"],
-					AppRecursiveFlagsOf<Facts> & RecursiveExtensionFlags<Es>,
-					Facts["output"],
-					AppInlineFlagsOf<Facts> & ExtensionsProvidedFlags<Es>
+					Facts["recursiveFlags"] & RecursiveExtensionFlags<Es>,
+					Facts["output"]
 				>,
 				Result,
-				Meta,
-				Caps
+				Meta
 			>;
-
-// The shape of an inline `.command()`'s recipe result, read from the builder's state: what
-// `InlineShape<ShapeOfBuilder<B>, CF>` gives, without first assembling `_recipeTypes.shape`
-// to take it apart again. Keep the two in step.
-type DirectInlineShape<B, CF extends FlagsDef> = [B] extends [never]
-	? // A recipe that only throws: rare, so it takes the long way.
-		InlineShape<ShapeOfBuilder<never>, CF>
-	: B extends {
-				readonly _state: {
-					readonly args: infer SA extends ArgsDef;
-					readonly flags: infer SF extends FlagsDef;
-					readonly tree: infer SC extends object;
-					readonly result: infer SR;
-					readonly facts: infer F extends AnyBuilderFacts;
-				};
-		  }
-		? CommandShape<
-				SA,
-				keyof CF extends never ? SF : MergeFlags<CF, SF>,
-				SC,
-				SR,
-				ProvidersOf<F>,
-				ActionEvents<F>,
-				true
-			>
-		: InlineShape<ShapeOfBuilder<B>, CF>;
-
-/**
- * The tree entry an inline `.command(name, …)` adds: `DefinitionsTree` of its one definition,
- * built directly when the name is a literal, which is the usual call.
- */
-export type InlineEntryTree<
-	N extends string,
-	Al extends ReadonlyArray<string>,
-	B,
-	CF extends FlagsDef,
-> =
-	IsUnion<N> extends true
-		? DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>
-		: IsClosedName<N> extends true
-			? { [K in N | GuaranteedAliases<Al>]: DirectInlineShape<B, CF> }
-			: DefinitionsTree<readonly [CommandDefinition<N, Al, ShapeOfBuilder<B>>], CF>;
-
-/**
- * The facts after an inline `.command()`: only a recipe records what its children depend on,
- * and `AddedFacts` reads a definition's dependencies, never its shape.
- */
-export type AddedInlineFacts<State extends BuilderState, B> = State["caps"] extends "recipe"
-	? AddedFacts<
-			State,
-			readonly [CommandDefinition<string, readonly [], CommandShape, DepsOfBuilder<B>>]
-		>
-	: State["facts"];
 
 export type AfterAdd<
 	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
-	// Context-owned flags the added commands inherit: inline `.command()` children only.
-	Inherited extends FlagsDef | false = false,
-> = Crust<
+> = CommandBuilder<
+	State["name"],
 	State["flags"],
 	State["args"],
 	State["ctx"],
-	State["tree"] & DefinitionsTree<Ds, Inherited>,
-	State["ctxFlags"],
-	AddedFacts<State, Ds>,
+	State["tree"] & DefinitionsTree<Ds>,
+	State["facts"] & AddedRequirements<State, Ds>,
 	State["result"],
-	State["meta"],
-	State["caps"]
+	State["meta"]
 >;
 
-// Only a recipe forwards its definitions' demands; an app's facts pass through unchanged.
-export type AddedFacts<
+// An `any` in a tuple absorbs its siblings in Ds[number]. Inspect those slots separately.
+type KnownDemands<Ds extends ReadonlyArray<unknown>, Acc = NoKeys> = Ds extends readonly [
+	infer Head,
+	...infer Tail,
+]
+	? KnownDemands<Tail, IsAny<Head> extends true ? Acc : Acc & DeclaredDepsOf<Head>>
+	: Acc;
+
+type AddedDemands<Ds extends ReadonlyArray<unknown>> =
+	IsAny<Ds[number]> extends true ? KnownDemands<Ds> : DeclaredDepsOf<Ds[number]>;
+
+// Keep the facts flat over long chains: skip demands already covered by explicit supply
+// or already recorded, and intersect only new obligations. A later .provide() may override
+// an Extension default, so defaults can't discharge demands until the scope is complete.
+export type AddedRequirements<
 	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
-> = State["caps"] extends "recipe"
-	? BuilderFacts<
-			State["facts"]["demands"],
-			AddedRecipeDeps<State, Ds>,
-			ProvidersOf<State["facts"]>,
-			ActionDepsOf<State["facts"]>,
-			State["facts"]["extensionIds"],
-			AppRecursiveFlagsOf<State["facts"]>,
-			State["facts"]["output"],
-			AppInlineFlagsOf<State["facts"]>
-		>
-	: State["facts"];
-
-// A definition demands its recipe's `.use()` Contexts and its children's demands that its own
-// Contexts don't cover; the command that adds it checks them all (only the root reports them
-// missing). Forwarding parses no flags: those stay on the commands that `.use()` the Context.
-type AddedRecipeDeps<
-	State extends BuilderState,
-	Ds extends ReadonlyArray<unknown>,
-> = State["caps"] extends "recipe"
-	? [Ds[number]] extends [never]
-		? RecipeDepsOf<State["facts"]>
-		: DeclaredDepsOf<Ds[number]> extends infer D extends ContextMap
-			? keyof D extends never
-				? RecipeDepsOf<State["facts"]>
-				: MergeContext<
-						RecipeDepsOf<State["facts"]>,
-						keyof D & keyof State["ctx"] extends never ? D : Omit<D, keyof State["ctx"]>
-					>
-			: never
-	: RecipeDepsOf<State["facts"]>;
+> =
+	AddedDepsSatisfied<Ds, State["facts"]["providers"]> extends true
+		? NoKeys
+		: AddedDepsSatisfied<Ds, State["facts"]["required"]> extends true
+			? NoKeys
+			: { readonly required: Uncovered<AddedDemands<Ds>, State["facts"]["providers"]> };
 
 type ExtensionHookDemand<E> = E extends AnyExtension
 	? DefiningOf<E> extends { readonly _hookDeps?: infer HookDeps }
@@ -994,7 +824,7 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
-// Conditional recipes retain every provider and child branch, including beside an empty branch.
+// Conditional commands retain every provider and child branch, including beside an empty branch.
 // A passing branch is `never`, not `unknown`, so it cannot absorb a failing sibling in the union.
 type DescendantShapeValuesBrand<S, Deps> = S extends CommandShape
 	? FailingBrand<
@@ -1021,39 +851,14 @@ export type DefinitionDescendantValuesBrand<
 	// Guard first: alias arguments are instantiated eagerly, even on the `unknown` branch.
 > = keyof Deps extends never ? unknown : DescendantValuesBrand<DefinitionsTree<Ds>, Deps>;
 
-// Inline recipes validate demands after return-type inference, like sealed definitions.
-// Descendant checks constrain the recipe itself: a return intersection can lose conditional branches.
-type ValidateInlineCommandDeps<State extends BuilderState, N extends string, B> = [
-	RecipeDepsKeys<B>,
-] extends [never]
-	? unknown
-	: MissingDeclaredDependencyBrand<
-			{ readonly name: N; readonly _deps?: DepsOfBuilder<B> },
-			KnownDepsAt<State>
-		> &
-			DeclaredDependencyValuesBrand<DepsOfBuilder<B>, State["ctx"]>;
-
-// Keys of every branch of a conditional recipe (`B` may arrive as one `NoInfer` of the union, which does not
-// distribute): a recipe that `.use()`s nothing has nothing to check.
-type RecipeDepsKeys<B> = B extends {
-	readonly _state: {
-		readonly facts: {
-			readonly recipeDeps?: infer Deps;
-		};
-	};
-}
-	? KeysOfAnyBranch<Exclude<Deps, undefined>>
-	: B extends { readonly _recipeTypes: { readonly deps: infer Deps } }
-		? KeysOfAnyBranch<Deps>
-		: never;
-
 export type ValidateAddedDeps<
 	State extends BuilderState,
 	Ds extends ReadonlyArray<AnyCommandDefinition>,
-> =
-	AddedDepsSatisfied<Ds, State["ctx"]> extends true
+> = keyof ProvidersOf<State["facts"]> extends never
+	? unknown
+	: AddedDepsSatisfied<Ds, ProvidersOf<State["facts"]>> extends true
 		? unknown
-		: ValidateDeclaredDeps<State["ctx"], Ds, KnownDepsAt<State>>;
+		: ValidateDeclaredDeps<ProvidersOf<State["facts"]>, Ds, string>;
 
 // Skip the diagnostic tuple on a chain of .add(command) calls. A union needs the full
 // check: inferring its demands together can hide a dependency behind an empty branch.
@@ -1085,37 +890,6 @@ type AddedDepsKeys<D> = D extends {
 	? KeysOfAnyBranch<Exclude<Deps, undefined>>
 	: never;
 
-/** A recipe forwards the demands it can't meet (see `AddedRecipeDeps`); the root reports them. */
-type KnownDepsAt<State extends BuilderState> = State["caps"] extends "recipe"
-	? string
-	: keyof State["ctx"] & string;
-
-// An inline child's builder: it parses the Context-owned flags its parent has at the call site,
-// and the global Extension flags registered so far, which every command parses. Its facts
-// carry those on, so its own inline children see them too; readers still apply them to every
-// stored shape (see `AppShape`), which also covers commands added before `.extend()`.
-type InlineCommandBuilder<State extends BuilderState> = Crust<
-	State["ctxFlags"] & AppRecursiveFlagsOf<State["facts"]>,
-	[],
-	State["ctx"],
-	NoKeys,
-	State["ctxFlags"],
-	BuilderFacts<NoKeys, NoKeys, NoKeys, NoKeys, never, AppRecursiveFlagsOf<State["facts"]>>,
-	void,
-	NoKeys,
-	"recipe"
->;
-
-export type InlineCommandRecipe<State extends BuilderState, N extends string, B> = ((
-	command: InlineCommandBuilder<State>,
-) => B & ValidateInlineCommandDeps<State, N, NoInfer<B>>) &
-	// Guard first, as in DefinitionDescendantValuesBrand: the child's shape is built eagerly otherwise.
-	NoInfer<
-		keyof State["facts"]["demands"] extends never
-			? unknown
-			: DescendantValuesBrand<{ child: ShapeOfBuilder<B> }, State["facts"]["demands"]>
-	>;
-
 // A generic method that names any class parameter is instantiated through a composite
 // class+method mapper, which re-instantiates every object-valued argument on each call
 // (O(n^2) over an `.add()` chain). Signatures that read all state off an inferred `this`
@@ -1125,10 +899,10 @@ export type InlineCommandRecipe<State extends BuilderState, N extends string, B>
 // part in assignability.
 // The constraint is `any` on purpose: checking an inferred receiver against a structural
 // constraint relates (and normalizes) its whole tree intersection on every call, O(n^2).
-// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the keys are `Crust`'s own state keys, and the members are `any` because a typed constraint is related against every inferred receiver, quadratic over a chain.
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the keys are `CommandBuilder`'s own state keys, and the members are `any` because a typed constraint is related against every inferred receiver, quadratic over a chain.
 export type BuilderState = {
 	// oxlint-disable-next-line typescript/no-explicit-any -- a typed constraint is related against every inferred receiver, quadratic over a chain, and `unknown` members cannot be indexed (`State["facts"]["demands"]`).
-	readonly [K in keyof Crust["_state"]]: any;
+	readonly [K in keyof CommandBuilder["_state"]]: any;
 };
 // The declared `in` holds whatever the consumer's `strictFunctionTypes` says; with it off, a
 // plain function parameter is bivariant and is inferred covariantly. `_contextProof` stays
@@ -1145,27 +919,23 @@ export type StateReceiver<State> = {
 // An explicit `State` such as `any` is not guarded: like a widened explicit `Ds`, it opts out.
 export type ExplicitTypeArgumentsError = {
 	readonly FIX_EXPLICIT_TYPE_ARGUMENTS: "Builder methods infer their type arguments; remove the explicit type arguments";
-} & { readonly [K in keyof Crust["_state"]]: never };
+} & { readonly [K in keyof CommandBuilder["_state"]]: never };
 
 /** The builder of a state, such as the one a `.group()` block's last call left. */
-export type BuilderFromState<
-	State extends BuilderState,
-	Caps extends "app" | "recipe" = State["caps"],
-> = Crust<
+export type BuilderFromState<State extends BuilderState> = CommandBuilder<
+	State["name"],
 	State["flags"],
 	State["args"],
 	State["ctx"],
 	State["tree"],
-	State["ctxFlags"],
 	State["facts"],
 	State["result"],
-	State["meta"],
-	Caps
+	State["meta"]
 >;
 
-export type DefinedRootMetaKeys<Meta extends RootCommandMeta | undefined> = {
+export type DefinedRootMetaKeys<Meta extends CommandConfig | undefined> = {
 	// Not `Required<…>`: under `exactOptionalPropertyTypes` it keeps a declared `| undefined`.
-	[K in RootMetaKey]: [Meta] extends [{ [P in K]-?: Exclude<RootCommandMeta[P], undefined> }]
+	[K in RootMetaKey]: [Meta] extends [{ [P in K]-?: Exclude<CommandConfig[P], undefined> }]
 		? K
 		: never;
 }[RootMetaKey];
@@ -1184,7 +954,7 @@ type ExtensionMetaKeys<E> =
 		: never;
 
 type MissingRootMetaMessage<K extends RootMetaKey> = K extends unknown
-	? `Extension requires root metadata "${K}"; pass it to new Crust(name, { ${K} })`
+	? `Extension requires root metadata "${K}"; pass it to defineCommand(name, { ${K} })`
 	: never;
 
 /** Name missing metadata while accepting generic requirements covered by the root. */

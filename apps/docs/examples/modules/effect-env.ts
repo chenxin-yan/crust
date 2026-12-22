@@ -1,6 +1,6 @@
 //#region env-example
 import { handler, service } from "@crustjs/effect";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { defineEnv } from "crustjs/env";
 import { Effect } from "effect";
 
@@ -9,13 +9,16 @@ const env = defineEnv("env", {
 	API_TOKEN: { type: "string", required: true },
 });
 
-const app = new Crust("app").provide(env()).action(
-	handler(function* () {
-		const { PORT } = yield* service(env);
-		//      ^?
-		return PORT;
-	}),
-);
+const app = defineCommand("app")
+	.provide(env())
+	.use(env)
+	.action(
+		handler(function* () {
+			const { PORT } = yield* service(env);
+			//      ^?
+			return PORT;
+		}),
+	);
 //#endregion
 
 //#region env-recovery
@@ -34,9 +37,12 @@ export const diagnostic = app.action(
 //#endregion
 
 //#region env-testing
-new Crust("test").provide(env.of({ PORT: 9000, API_TOKEN: "test" })).action(
-	handler(function* () {
-		return (yield* service(env)).PORT;
-	}),
-);
+defineCommand("test")
+	.provide(env.of({ PORT: 9000, API_TOKEN: "test" }))
+	.use(env)
+	.action(
+		handler(function* () {
+			return (yield* service(env)).PORT;
+		}),
+	);
 //#endregion

@@ -31,7 +31,7 @@ $ my-cli search rotate an api key --json
 If your CLI already has a `search` command, rename this one with `commandName`; the root "Find a command" documentation section updates to match:
 
 ```ts
-new Crust("my-cli").extend(search({ commandName: "find" }));
+defineCommand("my-cli").extend(search({ commandName: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 

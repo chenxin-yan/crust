@@ -347,7 +347,7 @@ export interface DataFile {
 
 /**
  * The generated top-level commands of a built CLI, from its index: each reads its data file, through
- * `planned`, only when its recipe runs. `added` are the app's own commands, as for the whole spec.
+ * `planned`, only when its body is expanded. `added` are the app's own commands, as for the whole spec.
  */
 export function indexedCommands(
 	index: SpecIndex,
@@ -364,7 +364,7 @@ export function indexedCommands(
 		),
 		...groupTree([], added).added,
 		...index.groups.map(({ name, meta, operationIds, file }) =>
-			defineCommand(name, meta, (command) => {
+			defineCommand(name, meta).defer((command) => {
 				let spec: SpecDocument = {};
 				let plans: Array<CommandPlan> = [];
 				if (file !== undefined) {

@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const run = new Crust("run")
+const run = defineCommand("run")
 	.flags({ rm: { type: "boolean", description: "Remove the container when it exits" } })
 	.args(
 		{ name: "image", type: "string", required: true },

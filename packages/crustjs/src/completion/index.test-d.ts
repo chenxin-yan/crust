@@ -1,47 +1,41 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { run, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { completion } from "./index.ts";
 
 function host() {
-	const deploy = defineCommand("deploy", (command) =>
-		command.flags({ force: { type: "boolean" } }).action(() => {}),
-	);
-	return new Crust("cli", { version: "1.0.0" }).add(deploy);
+	const deploy = defineCommand("deploy")
+		.flags({ force: { type: "boolean" } })
+		.action(() => {});
+	return defineCommand("cli", { version: "1.0.0" }).add(deploy);
 }
 
 // `complete` is typed on arguments and flags and never reaches the action's values
 function _typecheckCompleteKey() {
-	defineCommand("deploy", (command) =>
-		command
-			.args({ name: "service", type: "string", complete: async (typed) => [`${typed}-api`] })
-			.flags({ region: { type: "string", complete: (typed) => [typed] } })
-			.action(({ args, flags }) => {
-				const service: string | undefined = args.service;
-				const region: string | undefined = flags.region;
-				// @ts-expect-error -- the key never reaches the action's flags
-				const _complete = flags.complete;
-				return [service, region];
-			}),
-	);
+	defineCommand("deploy")
+		.args({ name: "service", type: "string", complete: async (typed) => [`${typed}-api`] })
+		.flags({ region: { type: "string", complete: (typed) => [typed] } })
+		.action(({ args, flags }) => {
+			const service: string | undefined = args.service;
+			const region: string | undefined = flags.region;
+			// @ts-expect-error -- the key never reaches the action's flags
+			const _complete = flags.complete;
+			return [service, region];
+		});
 	// @ts-expect-error -- a completer returns strings
-	defineCommand("bad", (command) => command.flags({ x: { type: "string", complete: () => [1] } }));
+	defineCommand("bad").flags({ x: { type: "string", complete: () => [1] } });
 	// Value-taking exclusive members accept complete, while boolean, count, and exclusive groups do not.
-	defineCommand("exclusive-ok", (command) =>
-		command.flags({
-			scope: { type: "exclusive", flags: { team: { type: "string", complete: () => ["a"] } } },
-		}),
-	);
-	defineCommand("bad-targets", (command) =>
-		command.flags({
-			// @ts-expect-error -- boolean flags take no value
-			quiet: { type: "boolean", complete: () => [] },
-			// @ts-expect-error -- count flags take no value
-			verbose: { type: "count", complete: () => [] },
-			// @ts-expect-error -- exclusive group flags take no value
-			group: { type: "exclusive", complete: () => [], flags: { a: { type: "string" } } },
-		}),
-	);
+	defineCommand("exclusive-ok").flags({
+		scope: { type: "exclusive", flags: { team: { type: "string", complete: () => ["a"] } } },
+	});
+	defineCommand("bad-targets").flags({
+		// @ts-expect-error -- boolean flags take no value
+		quiet: { type: "boolean", complete: () => [] },
+		// @ts-expect-error -- count flags take no value
+		verbose: { type: "count", complete: () => [] },
+		// @ts-expect-error -- exclusive group flags take no value
+		group: { type: "exclusive", complete: () => [], flags: { a: { type: "string" } } },
+	});
 }
 
 // the default `completion` command keeps the host's command tree closed
@@ -97,18 +91,18 @@ function _typecheckOmittedNameKeepsDefault(options: { commandName?: "completions
 // scripts embed a version, so like version() the root needs one unless completion() gets it
 function _typecheckVersionRequirement(maybe: string | undefined, options: { version?: string }) {
 	// @ts-expect-error -- no root version and no explicit version
-	new Crust("cli").extend(completion());
+	defineCommand("cli").extend(completion());
 	// @ts-expect-error -- a renamed command still needs a version
-	new Crust("cli").extend(completion({ commandName: "completions" }));
+	defineCommand("cli").extend(completion({ commandName: "completions" }));
 	// @ts-expect-error -- a possibly absent version is not enough
-	new Crust("cli").extend(completion({ version: maybe }));
+	defineCommand("cli").extend(completion({ version: maybe }));
 	// @ts-expect-error -- neither is an optional one
-	new Crust("cli").extend(completion(options));
+	defineCommand("cli").extend(completion(options));
 
-	new Crust("cli", { version: "1.0.0" }).extend(completion());
-	new Crust("cli", { version: "1.0.0" }).extend(completion({ version: maybe }));
-	new Crust("cli").extend(completion({ version: "1.0.0" }));
-	const renamed = new Crust("cli").extend(
+	defineCommand("cli", { version: "1.0.0" }).extend(completion());
+	defineCommand("cli", { version: "1.0.0" }).extend(completion({ version: maybe }));
+	defineCommand("cli").extend(completion({ version: "1.0.0" }));
+	const renamed = defineCommand("cli").extend(
 		completion({ commandName: "completions", version: "1.0.0" }),
 	);
 	void run(renamed, ["completions"], { args: { shell: "bash" } });

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { confirmation, json } from "../../src/extensions/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import { Crust, defineContext, defineExtension, execute, run } from "../../src/index.ts";
+import { defineCommand, defineContext, defineExtension, execute, run } from "../../src/index.ts";
 import { skills } from "../../src/skills/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { runInteractive } from "../../src/testing/interactive.ts";
@@ -13,7 +13,7 @@ describe("machine mode", () => {
 	it.each(["json first", "prompts first"])(
 		"validates without asking on a TTY (%s)",
 		async (order) => {
-			const app = new Crust("deploy")
+			const app = defineCommand("deploy")
 				.extend(
 					...(order === "json first"
 						? ([json(), prompts()] as const)
@@ -42,11 +42,14 @@ describe("machine mode", () => {
 	);
 
 	it("does not turn unattended execution into consent", async () => {
-		const app = new Crust("demo").extend(json(), confirmation()).action(async ({ ctx }) => {
-			const ask = await ctx.confirm;
-			await ask("Proceed?");
-			return "done";
-		});
+		const app = defineCommand("demo")
+			.extend(json(), confirmation())
+			.use(confirmation)
+			.action(async ({ ctx }) => {
+				const ask = await ctx.confirm;
+				await ask("Proceed?");
+				return "done";
+			});
 		const session = runInteractive(app, ["--json"]);
 		session.type("y");
 		session.keys("enter");
@@ -60,7 +63,7 @@ describe("machine mode", () => {
 	it.each(["install", "repair", "uninstall"])(
 		"skills %s requires an explicit scope under --json",
 		async (command) => {
-			const app = new Crust("cli").extend(json(), skills({ autoUpdate: false }));
+			const app = defineCommand("cli").extend(json(), skills({ autoUpdate: false }));
 			const session = runInteractive(app, ["skills", command, "--json"]);
 			session.keys("ctrl+c");
 			const result = await session.done;
@@ -71,7 +74,9 @@ describe("machine mode", () => {
 	);
 
 	it("denies prompts while initializing the invocation's input", async () => {
-		const app = new Crust("demo").extend(json()).action(() => {});
+		const app = defineCommand("demo")
+			.extend(json())
+			.action(() => {});
 		const observed: Array<boolean> = [];
 		await withTerminalIO(createPromptIO().io, () =>
 			execute(app, {
@@ -106,7 +111,7 @@ describe("machine mode", () => {
 					? { interactive: false, text: stdout.write, diag: stderr.write }
 					: { text: stdout.write, diag: stderr.write, result() {} },
 			);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.provide(early())
 			.extend(observer, format)
 			.action(async ({ stdout }) => {
@@ -122,7 +127,7 @@ describe("machine mode", () => {
 			expect(human).toEqual({ exitCode: 0, stdout: "true\n", stderr: "" });
 			expect(cleanups).toHaveLength(2);
 			expect(cleanups).toEqual(expect.arrayContaining([false, true]));
-			const typed = new Crust("typed").action(() => canPrompt());
+			const typed = defineCommand("typed").action(() => canPrompt());
 			expect(await run(typed, [])).toMatchObject({ status: "completed", result: false });
 			expect(canPrompt()).toBe(true);
 		});

@@ -1,35 +1,45 @@
 ---
-title: "Crust"
-description: Immutable command builders, reusable definitions, and execution.
+title: "Commands"
+description: Immutable command definitions, chaining, deferred bodies, and execution.
 ---
 
-`Crust` defines an application. Each builder method returns a new definition without changing the original. Import `execute`, `run`, or `snapshot` from `crustjs` to run it in a terminal, invoke a command programmatically, or inspect the command tree.
+`defineCommand()` creates an immutable command definition. Each builder method returns a new definition without changing the original. Use the same definition as a standalone CLI by passing it to `execute()`, `run()`, `at()`, or `snapshot()`, or attach it as a subcommand with `.add()`.
 
 Exact overloads and generic constraints live in [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts). This page documents behavior; hover types in your editor for the inferred shapes.
 
-## Reusable command definitions
+## `defineCommand(name, meta?)`
 
-### `defineCommand(name, config?, recipe)`
-
-Creates a frozen, reusable `CommandDefinition` with a name, static config, and recipe. Register it on an application with [`.add()`](#adddefinitions).
+Creates an immutable command definition with a name and optional static metadata. Chain `.args()`, `.flags()`, `.use()`, `.provide()`, `.add()`, `.group()`, `.extend()`, `.result()`, `.action()`, and `.print()` directly onto it.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/crust.ts#define
 </include>
 
-- **Builder:** The recipe receives a `CommandDefinitionBuilder`, the configure-only form of `Crust`. Use `AnyCommandDefinition` to pass definitions without depending on their specific types.
-- **First use:** Neither `defineCommand()` nor `.add()` runs the recipe. An invocation, snapshot, or documentation tool can trigger it. Help and typo suggestions read only the config. Keep recipes free of side effects: a failed recipe can run again.
-- **Contexts:** `.use(logging)` requests a factory; `.provide(logging())` supplies an instance. The command sees only Contexts it requests or provides, not their dependencies.
-- **Requirements:** A definition also needs the Contexts its children require unless it provides them itself. TypeScript checks these requirements where you add the definition. Crust checks them against the available providers when it builds the command.
-- **Renaming:** `definition.as(name)` returns a copy without aliases, so you can register the same definition twice.
+Compose commands into a tree by attaching them with [`.add()`](#adddefinitions), supplying shared [Contexts](#provideinstances) with `.provide()`, and registering [Extensions](#extendextensions) with `.extend()`:
+
+<include lang="ts" meta='title="src/cli.ts"'>
+  ../../../examples/api/crust.ts#root
+</include>
+
+- **One definition type:** There is no separate root class. Any command definition whose Context demands are satisfied can be passed to [`execute()`](#executeapp-options), [`run()`](#runapp-path-input-options), [`at()`](#atapp-path), or [`snapshot()`](#snapshotapp), or attached under another command with [`.add()`](#adddefinitions).
+- **Renaming:** `definition.as(name)` returns a copy with a new identity and name and without aliases, so you can register the same definition more than once under different names.
+- **Metadata:** `description`, `usage`, `examples`, `sections`, and keys packages add through [`CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) (such as [`mcp`](/docs/modules/mcp#the-mcp-key)) apply on any command.
+- **Root metadata:** `version` is exposed on the root snapshot and checked at compile time by Extensions that [require root metadata](/docs/guide/extensions#required-root-metadata). A child command's `version` never becomes the host application's version after attachment.
+- **Subcommand metadata:** `aliases`, `hidden`, and `deprecated` apply when a command is attached as a subcommand, not when it runs as the root.
+- **Erased types:** Prefer inferred types from `defineCommand()`. Use `AnyCommandDefinition` to hold or pass definitions without depending on their specific types, or `AnyCrust` for an executable root passed to inspection or dynamic `run()` calls.
 
 <auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
-Application `version` belongs only in the root `Crust` constructor.
+Root-applicable metadata keys (used by [`RootMetaKey`](/docs/api/types#rootmetakey)):
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
 
 ### Command names
 
-A child command name (from `defineCommand()`, `.command()`, or `.as()`) and each alias is matched as one argv token.
+A child command name (from `defineCommand()` when attached or `.as()`) and each alias is matched as one argv token.
 
 | Rule                                   | Name breaks it  | Alias breaks it   |
 | -------------------------------------- | --------------- | ----------------- |
@@ -40,33 +50,12 @@ A child command name (from `defineCommand()`, `.command()`, or `.as()`) and each
 
 The last two columns are the `DEFINITION` reason.
 
-- `defineCommand()`, `.command()`, and `.as()` check every name and alias when they run. These are [definition checks](#definition-checks): they run from source and in `crust build`, not in TypeScript and not in the built CLI.
-- The root name given to `new Crust()` is never an argv token, so only the blank and `__proto__` rules apply to it.
-
-## Constructor
-
-Creates a root `Crust` application with a name and optional root metadata.
-
-```ts
-new Crust(name, meta?)
-```
-
-<include lang="ts" meta='title="src/cli.ts"'>
-  ../../../examples/api/crust.ts#root
-</include>
-
-<auto-type-table
-  path="../../../../../packages/crustjs/src/command/crust.ts"
-  name="RootCommandMeta"
-/>
-
-- **Optional metadata:** Metadata is optional unless an installed Extension [requires it](/docs/guide/extensions#required-root-metadata). `.extend()` checks that requirement at compile time.
-- **Allowed keys:** `version` is exposed on the root snapshot. Aliases, `hidden`, and `deprecated` apply only to subcommands, not the root.
-- **Extension keys:** TypeScript rejects unknown root keys except those packages add through [`CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras), such as [`mcp`](/docs/modules/mcp#the-mcp-key).
+- `defineCommand()` and `.as()` check names and aliases as [definition checks](#definition-checks): they run from source and in `crust build`, not in TypeScript and not in the built CLI.
+- When a command runs as the root, its name is never matched as an argv token, so only the blank and `__proto__` rules apply to it.
 
 ## Chaining semantics
 
-`.flags()` takes one record keyed by flag name; `.args()`, `.provide()`, `.add()`, and `.extend()` are variadic. All accept dynamic collections and accumulate across calls.
+`.flags()` takes one record keyed by flag name; `.args()`, `.use()`, `.provide()`, `.add()`, and `.extend()` are variadic. All accept dynamic collections and accumulate across calls.
 
 ### Definition checks
 
@@ -79,23 +68,23 @@ TypeScript checks what it can infer. Core checks the assembled definitions:
 | Check                                                                                                                              | When                                                      |
 | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Direct builder inputs, sibling names and aliases, duplicate Extension ids                                                          | At the builder call                                       |
-| Recipe validation, inherited-flag collisions, reused flag spellings, Context demands of added definitions, unowned definition keys | When the command is first used                            |
-| Extension flag and command collisions, missing Contexts for an Extension's `.use()` or `.provide()`                                | When the app prepares: first run, `snapshot()`, or `at()` |
+| Deferred declaration bodies, flag collisions, reused flag spellings, Context demands of deferred commands, unowned definition keys | When the deferred command is first used                   |
+| Extension flag and command collisions, missing Contexts for commands or an Extension's `.use()` or `.provide()`                    | When the app prepares: first run, `snapshot()`, or `at()` |
 
-Use `await snapshot(app)` to validate the full tree without running Command Actions.
+Use `await snapshot(app)` to validate the full tree (including all [`.defer()`](#defercallback) branches) without running Command Actions.
 
-Each call returns a builder of a new type, so register a dynamic list in one call instead of reassigning a variable in a loop:
+Each call returns a definition of a new type, so register a dynamic list in one call instead of reassigning a variable in a loop:
 
 ```ts
 const names = ["build", "deploy"];
-const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+const app = defineCommand("cli").add(...names.map((name) => defineCommand(name)));
 ```
 
-Let `.flags()`, `.args()`, `.add()`, `.command()`, [`run()`](#runapp-path-input-options), and [`at()`](#atapp-path) infer their types from the builder. Explicit type arguments are a compile error. To name a command's outcome type, see [Typed invocation](/docs/api/types#typed-invocation).
+Let `.flags()`, `.args()`, `.add()`, [`run()`](#runapp-path-input-options), and [`at()`](#atapp-path) infer their types from the definition. Explicit type arguments are a compile error. To name a command's outcome type, see [Typed invocation](/docs/api/types#typed-invocation).
 
 ### Conditional chains
 
-Each call returns a builder whose type records what was added so far, so a conditional can produce a union of builder types that the next call cannot infer from. Crust rejects such calls instead of silently losing types:
+Each call returns a definition whose type records what was added so far, so a conditional can produce a union of builder types that the next call cannot infer from. Crust rejects such calls instead of silently losing types:
 
 ```ts
 // Compile error: inputs cannot be inferred from this builder union.
@@ -120,7 +109,7 @@ prod ? c.provide(db(), cache()) : c.provide(cache());
 Defines positional arguments in call order from `defineArg(name, def)` or inline [`ArgDef`](/docs/api/types#argdef) literals.
 
 ```ts
-const copy = new Crust("copy").args(
+const copy = defineCommand("copy").args(
   { name: "source", type: "path", required: true },
   { name: "destinations", type: "path", variadic: true },
 );
@@ -134,7 +123,7 @@ const copy = new Crust("copy").args(
 Defines flags local to this command from a single record keyed by flag name (without `--`). Each value is an inline [`FlagDef`](/docs/api/types#flagdef) or a [`defineFlag(def)`](/docs/api/types#defineflag-and-definearg) result.
 
 ```ts
-const serve = new Crust("serve").flags({
+const serve = defineCommand("serve").flags({
   verbose: { type: "boolean", short: "v" },
   port: { type: "number", default: 3000 },
   include: { type: "string", multiple: true },
@@ -151,33 +140,33 @@ const serve = new Crust("serve").flags({
 - **Spelling rules:** Write names, aliases, and `short` without dashes. Each must be non-empty, contain no whitespace, and not start with `-`; names and aliases must also not contain `=`, which splits `--name=value`. Violations throw `DEFINITION` (`empty-spelling` or `invalid-spelling`).
 - **One-character spellings:** One-character names and aliases accept one or two dashes: `aliases: ["P"]` accepts `-P` and `--P`. Generated docs list both.
 - **Negation:** Names and aliases starting with `no-` are reserved. See [`FlagDef`](/docs/api/types#flagdef) for negation, schema inputs, and JSON values.
-- **Scope:** Local flags do not reach subcommands. To share flags with descendants, attach them to a [Context](/docs/guide/contexts) and call `.provide()`.
+- **Scope:** Local flags never carry over to subcommands. To share flags with commands that opt in, attach them to a [Context](/docs/guide/contexts) and declare `.use()`. To add a flag to every command in the CLI, use an Extension's [`.globalFlags()`](/docs/guide/extensions#owned-flags-and-commands).
 
-## `.use(...factories)`
+## `.use(...sources)`
 
-Recipe-only. Declares the Context factories (or Extensions) a reusable definition consumes without providing instances.
+Declares the Context factories (or Extensions) this command consumes. Works on any command, including the root.
 
 ```ts
-const deploy = defineCommand("deploy", (command) =>
-  command.use(logging, auth).action(async ({ ctx }) => {
+const deploy = defineCommand("deploy")
+  .use(logging, auth)
+  .action(async ({ ctx }) => {
     (await ctx.logging).debug((await ctx.auth).user);
-  }),
-);
+  });
 ```
 
-- **Accumulation:** Requires at least one factory; repeated calls accumulate.
+- **Order with `.action()`:** Call `.use()` before the `.action()` that reads those Contexts or their owned flags, so TypeScript infers `ctx` and `flags`. `.provide()` can appear before or after `.use()` on the same command, or on an ancestor.
+- **Accumulation:** Requires at least one source; repeated calls accumulate.
 - **Visible Contexts:** `ctx` holds only the named Contexts. To read a Context their setup uses, declare it in `.use()` as well.
-- **Deferred checks:** Demands and their transitive dependencies are checked when the definition materializes, not at `.add()`.
-- **Parsed flags:** The command and inline `.command()` children added after `.use()` parse the flags owned by these Contexts and their transitive setup dependencies. The builder's flag type includes them.
+- **Parsed flags:** Only commands that declare `.use()` parse the flags owned by those Contexts and their transitive setup dependencies. The command's `flags` type includes them. Calling `.provide()` alone does not install flags on a command or its children.
 - **Same-name providers:** If a different same-name factory provides the Context, it must own the exact same flag names and equal definitions (with the same `parse` function or schema object). Any Contexts its setup uses may own only flags the command parses.
 - **Mismatched flags:** Preparation throws `DEFINITION` (`context-flags-not-parsed`) when a same-name provider does not match. Change the declared Context or provide the same factory.
-- **Doubles and local providers:** An `.of()` double parses the same flags as its factory. A command may also `.provide()` a Context it uses, sharing its flags. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+- **Doubles and local providers:** An `.of()` double parses the same flags as its factory. A command may both `.provide()` and `.use()` the same Context. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 - **Extensions in `.use()`:** Passing an Extension or Extension factory (such as `.use(time)`) declares every Context it provides, with the same compile-time checks and flag parsing. The app must extend that Extension by id, or preparation throws `DEFINITION` (`missing-extension`).
-- **Extension value vs. factory:** When materializing, an Extension value's provided Contexts are also checked as provided (`.of()` demands no dependencies); a factory's Contexts are known per call, so only its id is checked. See [Use an Extension's Contexts from a command](/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
+- **Extension value vs. factory:** When validating, an Extension value's provided Contexts are also checked as provided (`.of()` demands no dependencies); a factory's Contexts are known per call, so only its id is checked. See [Use an Extension's Contexts from a command](/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 
 ## `.provide(...instances)`
 
-Attaches Context instances created from `defineContext()` factories to this command and descendants added **after** this call. Each Context constructs lazily when its `ctx` property is first read.
+Supplies Context instances created from `defineContext()` factories to this command and its descendants. Each Context constructs lazily when its `ctx` property is first read.
 
 ```ts
 const database = defineContext("database").setup((_input, options: { url: string }) => ({
@@ -185,16 +174,18 @@ const database = defineContext("database").setup((_input, options: { url: string
   async [Symbol.asyncDispose]() {},
 }));
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .provide(database({ url: "postgres://localhost/app" }))
+  .use(database)
   .action(async ({ ctx }) => (await ctx.database).url);
 ```
 
-- **Owned flags:** The builder's flag type includes the [flags provided by the Context](/docs/guide/contexts#flags-owned-by-a-context). Inline children added afterward inherit them; reusable commands opt in with [`.use()`](#usefactories).
+- **Supply only:** `.provide()` supplies Contexts without consuming them. It does not add them to this command's `ctx` and does not make this command or its children parse their flags. Call [`.use()`](#usesources) on each command whose action reads the Context.
+- **Declaration order:** Within one command scope, `.provide()` can appear before or after `.use()` or `.add()`. Dependency order within one `.provide()` call does not matter either.
+- **Precedence:** Invocation override (`options.provide`) > local `.provide()` > nearest ancestor `.provide()` > Extension `.provide()`.
 - **Owned sections:** Context `.sections()` document only the providing command, after its own sections. Duplicate titles throw `DEFINITION` (`duplicate-section`) during preparation, not at `.provide()`. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
-- **Dependency order:** Within one call, dependencies can appear in any order. Across calls, providers must precede their consumers.
-- **Validation and failures:** TypeScript checks names and dependencies; [definition checks](#definition-checks) catch owned-flag collisions. Runtime composition rejects missing declared providers with `DEFINITION` without running setup; pulling a Context also checks missing providers, cycles, and lifecycle misuse.
-- **Shadowing:** A command can shadow an inherited Context. After `.action()`, a local replacement must satisfy the value type that action received.
+- **Validation and failures:** TypeScript checks names, value compatibility, and unsatisfied demands at the execution boundary; [definition checks](#definition-checks) catch owned-flag collisions. Runtime composition rejects missing declared providers with `DEFINITION` without running setup; pulling a Context also checks missing providers, cycles, and lifecycle misuse.
+- **Shadowing:** A descendant command can shadow an ancestor's Context with its own `.provide()`. A local replacement must satisfy the value type any `.use()` on that command expects.
 
 ### Context lifecycle
 
@@ -212,17 +203,18 @@ See [Contexts](/docs/guide/contexts) for worked examples.
 Root-only. Registers application-wide [Extensions](/docs/guide/extensions) created with `defineExtension()`, in registration order.
 
 ```ts
+import { defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
-const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
+const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
 - **Unique ids:** Register each Extension id once per app, in one call or across calls. TypeScript rejects known duplicate literal ids (and tracks ids shared across every succeeding branch of a conditional tuple spread).
 - **Duplicate check:** As part of [definition checks](#definition-checks), `.extend()` throws `DEFINITION` (`duplicate-id`) for duplicate ids, even in dynamic lists.
 - **Call order:** Register Extensions before `.action()` so the action sees their flag types. Contributions apply during preparation, where flag collisions, command collisions, and missing Contexts surface.
-- **Reach:** Extensions apply to every command, whether added before or after `.extend()`. Extension commands build on first use, like added definitions.
+- **Reach:** Extensions apply to every command, whether added before or after `.extend()`. Extension commands materialize on first use, like deferred commands.
 - **Dynamic command names:** Commands an Extension adds with names unknown to TypeScript have `unknown` results in typed `run()` calls without changing result types of previously registered commands.
-- **Context precedence:** Extension-provided Contexts reach every command. Between root `.provide()` and an Extension Context of the same name, the later call wins, matching the inferred types; a command's own `.provide()` always wins.
+- **Context precedence:** Extension-provided Contexts act as application-wide defaults. An explicit `.provide()` on the root or a descendant takes precedence over an Extension-provided Context of the same name.
 - **Context flags:** Crust parses these before the command's own flags. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands accept them.
 - **Extension flags:** `.flags()` registers flags on the root only. `.globalFlags()` registers flags on every command, including the root; commands cannot override global flags.
 
@@ -231,7 +223,7 @@ const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
 Declares the command's result type and validation with a [Standard Schema](https://standardschema.dev). This does not print the result; use [`.print()`](#printprinter) to format output.
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
@@ -253,7 +245,7 @@ interface Report {
   total: number;
 }
 
-const report = new Crust("report")
+const report = defineCommand("report")
   .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
@@ -263,7 +255,7 @@ const report = new Crust("report")
 Defines the Command Action. It runs after validation unless an Extension flag handler takes over (see [invocation order](#invocation-order)).
 
 ```ts
-const greet = new Crust("greet")
+const greet = defineCommand("greet")
   .args({ name: "name", type: "string", required: true })
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
@@ -280,7 +272,7 @@ const greet = new Crust("greet")
 Formats a command's returned result for human output when no renderer takes over. Use `stdout()` in `.action()` to write output directly instead.
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), role: z.string().default("member") }))
   .action(() => ({ id: 1 }))
   .print(({ id, role }) => `${id}: ${role}`);
@@ -294,48 +286,47 @@ const whoami = new Crust("whoami")
 
 ## `.add(...definitions)`
 
-Registers one or more reusable `CommandDefinition` values as separate child commands under their defined names. See the [root example](#constructor), which adds `deploy` twice with `.as()`.
+Registers one or more command definitions as separate child commands under their defined names. See the [composition example](#definecommandname-meta), which adds `deploy` twice with `.as()`.
 
-- **Name collisions:** Sibling names and aliases must not collide. `.add()` checks them immediately without running recipes.
-- **Deferred checks:** Crust checks the recipe, inherited flags, and required Contexts on first use.
-- **Nested definitions:** A definition can add child definitions. Nested children access inherited Contexts by declaring them with `.use()`. A group without an action does not need to `.use()` them: it forwards their demands to where it is added without parsing those Contexts' flags.
-- **Flag visibility:** An added command accepts flags of the Contexts it declares with `.use()`, not other Context-owned flags on its parent path or the parent's local flags.
+- **Name collisions:** Sibling names and aliases must not collide. `.add()` checks them immediately without expanding [`.defer()`](#defercallback) bodies.
+- **Context demands:** Demands of added definitions and their descendants propagate upward until a parent `.provide()` or an Extension satisfies them. A parent group that only adds children does not need to `.use()` their Contexts and does not parse their flags.
+- **Flag visibility:** An added command parses only its own local flags, Extension global flags, and the flags of Contexts it declares with `.use()`. It never inherits a parent's local flags or Contexts the parent provided without `.use()`.
+- **Deferred checks:** For a command finished with [`.defer()`](#defercallback), Crust checks its deferred body, flags, and Context demands when it is first used or during `snapshot()`.
 
-<Callout type="info">
-  A later `.provide()` does not reach an already-added definition. Register a definition's providers
-  before `.add()`. Extension-provided Contexts are the exception.
-</Callout>
+## `.defer(callback)`
 
-## `.command(name, config?, recipe)`
-
-Defines a child command inline. The recipe inherits the Contexts and Context-owned flags available on the parent at this point.
+Delays constructing a command's body until the command is first used. Use `.defer()` only for genuinely expensive declaration work—such as building a large generated subtree—so parent help and sibling commands don't pay for it. For ordinary commands, chain `.flags()`, `.args()`, `.add()`, and `.action()` directly on `defineCommand()`.
 
 ```ts
-const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
-  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
-    (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
-    stdout("up");
-  }),
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit").action(({ stdout }) => stdout("ok")),
+    defineCommand("prune").action(({ stdout }) => stdout("pruned")),
+  ),
 );
 ```
 
-- **Config and nesting:** `config` takes the same [`CommandConfig`](#definecommandname-config-recipe) as `defineCommand()` (description, aliases, `hidden`, `deprecated`, usage, examples, and sections). `.command()` works on the root and inside another command's recipe, so subcommands can nest inline.
-- **Inheritance:** A parent's earlier `.use()` and `.provide()` calls determine the child's typed `ctx` and `flags`. Later providers do not reach it.
-- **Moving to a separate file:** A reusable `defineCommand("up", …)` does not inherit `logging` through `.add()`. Start its recipe with [`command.use(logging)`](#usefactories) to keep `ctx.logging` and `up --verbose`.
+- **Terminal for body authoring:** `.defer()` ends body authoring on that command; you cannot chain more body methods (`.flags()`, `.args()`, `.action()`, `.add()`, etc.) after it. The returned definition can still be attached with `.add()`, renamed with `.as(name)`, and passed to `execute()`, `run()`, `at()`, or `snapshot()` once its dependencies are satisfied.
+- **Synchronous and same lineage:** `callback` must be synchronous (never return a Promise), must return a builder derived from the builder it received (otherwise `DEFINITION` `foreign-command-builder`), and must not recursively expand itself.
+- **Static metadata:** Name, aliases, and metadata passed to `defineCommand(name, meta?)` stay static before `.defer()`. Parent help and typo suggestions read them without calling `callback`.
+- **Caching and retries:** Expansion runs when routing enters the command, when a snapshot reads fields outside `meta` or reads `meta.sections`, during `snapshot(app)`, or during validated `crust build`. A successful expansion is cached; a failed expansion can run again. Keep `callback` free of side effects.
 
 ## `.group(title, block)`
 
 Groups the commands or flags registered inside `block` under `title` in generated documentation.
 
 ```ts
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .group("Core commands", (g) =>
-    g.add(deploy).command("logs", (command) => command.action(() => {})),
+    g.add(
+      deploy,
+      defineCommand("logs").action(() => {}),
+    ),
   )
   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-- **Block handle:** The block receives a handle with `add()`, `command()`, and `flags()`, matching the builder methods. The first call sets the group's kind (commands or flags); mixing kinds is a compile error. Return the handle from the last call.
+- **Block handle:** The block receives a handle with `add()` and `flags()`, matching the builder methods. The first call sets the group's kind (commands or flags); mixing kinds is a compile error. Return the handle from the last call.
 - **Where groups appear:** Help and man pages list both command and flag groups. `--llms` lists flag groups only, and skills list neither. See [Group commands and flags in help](/docs/guide/commands#group-commands-and-flags-in-help).
 - **Documentation only:** A group never changes routing, parsing, or types. Snapshots record it in [`CommandSnapshot.groups`](/docs/api/types#commandsnapshot).
 - **Nesting and duplicates:** Blocks cannot nest. Two groups with the same title merge at the first group's position.
@@ -351,7 +342,7 @@ import { snapshot } from "crustjs";
 const root = await snapshot(app);
 ```
 
-- **Full validation:** Materializes all pending command recipes and Extension contributions and validates the full tree (inherited flags, Context demands, and documentation sections). Rejects if validation fails.
+- **Full validation:** Expands all pending [`.defer()`](#defercallback) commands and Extension contributions and validates the full tree (flags, Context demands, and documentation sections). Rejects if validation fails.
 - **Build hooks:** During `crust build`, every build hook receives the snapshot taken before the first hook runs.
 
 ## `run(app, path, input?, options?)`
@@ -401,9 +392,9 @@ Binds a typed command path into a reusable `CommandHandle`. `handle.run(input?, 
   ../../../examples/api/crust.ts#at
 </include>
 
-- **Immediate validation:** `at()` validates the path right away and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. Materializing pending commands can also throw deferred definition errors.
+- **Immediate validation:** `at()` validates the path right away and throws `COMMAND_NOT_FOUND` with the same details as a failed `run()`. Expanding [`.defer()`](#defercallback) commands can also throw deferred definition errors.
 - **Aliases and root:** Aliases are accepted and `handle.path` keeps the caller's spelling. `at(app, [])` binds the root.
-- **Builder ownership:** A handle belongs to the builder it was taken from, so take it from the finished application.
+- **Definition ownership:** A handle belongs to the definition it was taken from, so take it from the finished application.
 
 ## `execute(app, options?)`
 
@@ -429,8 +420,8 @@ Crust ignores further `SIGINT` or `SIGTERM` signals for 50 ms after the first to
 
 `execute(app)` and `run()` follow the same sequence. Routing or parse failures skip steps 4 through 12; under `execute()`, Core still chooses the renderer for such a failure after the `onError` hooks (see [rendering in `execute()`](/docs/api/errors#rendering-in-execute)).
 
-1. Prepare the application: apply Extensions, flags, and sections, deferring pending commands until needed.
-2. Route the command path, materializing pending commands as needed.
+1. Prepare the application: apply Extensions, flags, and sections, expanding [`.defer()`](#defercallback) commands only when needed.
+2. Route the command path, expanding deferred commands as needed.
 3. Parse argv (`execute()`) or bind structured input (`run()`).
 4. Run Extension `setup` hooks in registration order, then choose the [renderer](/docs/guide/extensions#renderers) for action and Context output.
 5. If a flag handler wins, run it and end as `handled`. Otherwise, for a command without an action:
@@ -450,7 +441,7 @@ Crust ignores further `SIGINT` or `SIGTERM` signals for 50 ms after the first to
 
 A failure in steps 4 through 10 still runs steps 11 and 12. The `.extend()` order never changes which handler runs; see [Hooks](/docs/guide/extensions#hooks).
 
-Preparation (step 1) is cached per builder and shared by later `run()`, `execute()`, and `snapshot()` calls on it. Pending commands materialize as needed; `snapshot()` visits the full tree.
+Preparation (step 1) is cached per root definition and shared by later `run()`, `execute()`, and `snapshot()` calls on it. Deferred commands expand as needed; `snapshot()` visits the full tree.
 
 <Callout type="warn">
   `.action()` defines behavior. `run()` is the programmatic entry point and `execute(app)` is the

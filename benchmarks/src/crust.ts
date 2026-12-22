@@ -1,12 +1,12 @@
-import { execute, Crust } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
 import { add, greet, init } from "./actions.ts";
 
-const app = new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" })
+const app = defineCommand("bench", { description: "Benchmark CLI", version: "1.2.3" })
 	.extend(version(), help())
-	.command("greet", { description: "Greet someone" }, (command) =>
-		command
+	.add(
+		defineCommand("greet", { description: "Greet someone" })
 			.args({ name: "name", type: "string", description: "Who to greet", required: true })
 			.flags({
 				greeting: {
@@ -22,8 +22,8 @@ const app = new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" 
 				stdout(greet(args.name, flags.greeting, flags.times, flags.shout ?? false));
 			}),
 	)
-	.command("add", { description: "Add two numbers" }, (command) =>
-		command
+	.add(
+		defineCommand("add", { description: "Add two numbers" })
 			.args(
 				{ name: "a", type: "number", description: "First number", required: true },
 				{ name: "b", type: "number", description: "Second number", required: true },
@@ -32,8 +32,8 @@ const app = new Crust("bench", { description: "Benchmark CLI", version: "1.2.3" 
 				stdout(add(args.a, args.b));
 			}),
 	)
-	.command("init", { description: "Create a project" }, (command) =>
-		command
+	.add(
+		defineCommand("init", { description: "Create a project" })
 			.args({ name: "dir", type: "string", description: "Target directory", default: "." })
 			.flags({
 				template: { type: "string", description: "Template to use", default: "default" },

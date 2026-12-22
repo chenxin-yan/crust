@@ -80,9 +80,9 @@ describe("call() typed by the inspex content mapper", () => {
 
 		// Calls compile; only reading a result field needs the mapper.
 		expect(errors(untyped.stdout)).toEqual([
-			"src/errors.ts(13): TS18046",
-			"src/typed.ts(10): TS18046",
-			"src/typed.ts(12): TS18046",
+			"src/errors.ts(14): TS18046",
+			"src/typed.ts(11): TS18046",
+			"src/typed.ts(13): TS18046",
 		]);
 	}, 120_000);
 });

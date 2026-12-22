@@ -8,7 +8,6 @@ import {
 	defineContext,
 	defineExtension,
 } from "../index.ts";
-import { Crust } from "./crust.ts";
 import type { AnyCrust } from "./crust.ts";
 import {
 	buildCommandDocumentation,
@@ -60,12 +59,12 @@ describe("formatDescription", () => {
 });
 
 const leaf = (name: string, hidden?: true) =>
-	defineCommand(name, hidden ? { hidden } : {}, (command) => command.action(() => {}));
+	defineCommand(name, hidden ? { hidden } : {}).action(() => {});
 
 describe("buildCommandDocumentation", () => {
 	it("builds usage and arg tokens", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.args(
 					{ name: "file", type: "string", required: true },
 					{ name: "rest", type: "string", variadic: true },
@@ -85,7 +84,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("documents a required arg or flag with a default as optional, like the parser", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.args({ name: "target", type: "string", required: true, default: "prod" })
 				.flags({ region: { type: "string", required: true, default: "us" } })
 				.action(() => {}),
@@ -97,7 +96,7 @@ describe("buildCommandDocumentation", () => {
 
 	it('renders an "afterDoubleDash" arg after -- and [options], like clap\'s last', async () => {
 		const run = await docs(
-			new Crust("run")
+			defineCommand("run")
 				.flags({ watch: { type: "boolean" } })
 				.args(
 					{ name: "task", type: "string", required: true },
@@ -113,7 +112,7 @@ describe("buildCommandDocumentation", () => {
 			["[-- <extra>...]", "afterDoubleDash"],
 		]);
 		const exec = await docs(
-			new Crust("exec")
+			defineCommand("exec")
 				.args({ name: "command", type: "string", required: true, variadic: "afterDoubleDash" })
 				.action(() => {}),
 		);
@@ -122,7 +121,7 @@ describe("buildCommandDocumentation", () => {
 
 	it('puts [options] before every arg of a command with a "passthrough" arg', async () => {
 		const run = await docs(
-			new Crust("run")
+			defineCommand("run")
 				.flags({ rm: { type: "boolean" } })
 				.args(
 					{ name: "image", type: "string", required: true },
@@ -135,20 +134,16 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("uses explicit usage unchanged", async () => {
-		const model = await docs(new Crust("app", { usage: "app FILE" }).action(() => {}));
+		const model = await docs(defineCommand("app", { usage: "app FILE" }).action(() => {}));
 		expect(model.usage).toBe("app FILE");
 		expect(model.usageSegments).toEqual([{ kind: "custom", text: "app FILE" }]);
 	});
 
 	it("omits hidden commands while traversing the full visible tree", async () => {
 		const model = await docs(
-			new Crust("app")
-				.add(
-					defineCommand("visible", (command) =>
-						command.add(defineCommand("nested", (child) => child.action(() => {}))),
-					),
-				)
-				.add(defineCommand("hidden", { hidden: true }, (command) => command.action(() => {}))),
+			defineCommand("app")
+				.add(defineCommand("visible").add(defineCommand("nested").action(() => {})))
+				.add(defineCommand("hidden", { hidden: true }).action(() => {})),
 		);
 		expect(model.children.map((child) => child.name)).toEqual(["visible"]);
 		expect(model.children[0]?.children[0]?.path).toEqual(["app", "visible", "nested"]);
@@ -156,19 +151,15 @@ describe("buildCommandDocumentation", () => {
 	});
 
 	it("adds <command> to the usage only when a child is listed", async () => {
-		const onlyHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b", true)));
+		const onlyHidden = await docs(defineCommand("app").add(leaf("a", true), leaf("b", true)));
 		expect(onlyHidden.usage).toBe("app");
-		const listedAfterHidden = await docs(new Crust("app").add(leaf("a", true), leaf("b")));
+		const listedAfterHidden = await docs(defineCommand("app").add(leaf("a", true), leaf("b")));
 		expect(listedAfterHidden.usage).toBe("app <command>");
 	});
 
 	it("pairs each entry with the snapshot it documents", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("app").add(
-				defineCommand("remote", (command) =>
-					command.add(defineCommand("add", (child) => child.action(() => {}))),
-				),
-			),
+			defineCommand("app").add(defineCommand("remote").add(defineCommand("add").action(() => {}))),
 		);
 		const model = buildCommandDocumentation(snapshot);
 		const remote = snapshot.subCommands.remote;
@@ -179,10 +170,10 @@ describe("buildCommandDocumentation", () => {
 
 	it("keeps the snapshot out of serialization, so a hidden lazy child is never built", async () => {
 		let root: CommandSnapshot | undefined;
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.add(
-				defineCommand("secret", { hidden: true }, () => {
-					throw new Error("the hidden recipe ran");
+				defineCommand("secret", { hidden: true }).defer(() => {
+					throw new Error("the hidden declaration ran");
 				}),
 			)
 			.action(({ rootCommand }) => {
@@ -203,7 +194,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("lists negations only for a flag with default: true", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					color: { type: "boolean", short: "c", aliases: ["colour"], default: true },
 					help: { type: "boolean" },
@@ -223,7 +214,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("marks a count flag and a multiple flag repeatable, and a plain flag not", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					verbose: { type: "count" },
 					tag: { type: "string", multiple: true },
@@ -240,13 +231,13 @@ describe("buildCommandDocumentation", () => {
 
 	it("leaves hidden flags out, and marks deprecated flags and commands", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					secret: { type: "string", hidden: true },
 					old: { type: "string", deprecated: "Use --new.", hidden: true },
 					legacy: { type: "boolean", deprecated: "Use --modern." },
 				})
-				.add(defineCommand("scan", { deprecated: "Use `scout`." }, (c) => c.action(() => {})))
+				.add(defineCommand("scan", { deprecated: "Use `scout`." }).action(() => {}))
 				.action(() => {}),
 		);
 		expect(model.flags.map((flag) => [flag.name, flag.deprecated])).toEqual([
@@ -257,7 +248,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("lists an exclusive group's members as flags and shows the group in usage", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.args({ name: "service", type: "string", required: true })
 				.flags({
 					scope: {
@@ -292,7 +283,7 @@ describe("buildCommandDocumentation", () => {
 		]);
 		// Other flags still show `[options]`.
 		const withOptions = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					scope: { type: "exclusive", flags: { all: { type: "boolean" } } },
 					verbose: { type: "boolean" },
@@ -304,7 +295,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("lists the single-dash form of one-character long spellings after the short", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.flags({
 					port: { type: "number", short: "p", aliases: ["P", "listen"] },
 					q: { type: "boolean", aliases: ["Q"], default: true },
@@ -321,9 +312,9 @@ describe("buildCommandDocumentation", () => {
 
 	it("lists .group() commands in code order, then the ungrouped ones", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.add(leaf("misc"))
-				.group("Core", (g) => g.add(leaf("deploy")).command("logs", (c) => c.action(() => {})))
+				.group("Core", (g) => g.add(leaf("deploy")).add(defineCommand("logs").action(() => {})))
 				.group("Admin", (g) => g.add(leaf("users")))
 				.group("Core", (g) => g.add(leaf("status"))),
 		);
@@ -344,9 +335,10 @@ describe("buildCommandDocumentation", () => {
 			.globalFlags({ trace: { type: "boolean" } })
 			.flags({ about: { type: "boolean" } });
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.extend(ext)
 				.provide(region())
+				.use(region)
 				.group("Resources", (g) =>
 					g.flags({
 						memory: { type: "string", valueName: "bytes" },
@@ -375,7 +367,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("documents examples and a schema's choices, default, and requiredness", async () => {
 		const model = await docs(
-			new Crust("app", { examples: ["app open", "app --state closed"] })
+			defineCommand("app", { examples: ["app open", "app --state closed"] })
 				.args({ name: "id", schema: z.string().regex(/^\d+$/) })
 				.flags({
 					state: { type: "string", schema: z.enum(["open", "closed"]).default("open") },
@@ -400,7 +392,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("reads a list argument's schema choices from its items when it owns a key named negatable", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.extend(defineExtension("owner").owns(...extraKeys("negatable")))
 				.args({
 					name: "labels",
@@ -415,7 +407,7 @@ describe("buildCommandDocumentation", () => {
 
 	it("keeps a declared default: null", async () => {
 		const model = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.args({ name: "cfg", type: "json", default: null })
 				.flags({ data: { type: "json", default: null } })
 				.action(() => {}),
@@ -486,24 +478,26 @@ describe("buildCommandDocumentation children", () => {
 	it("documents no child, so builds none, until children is read, then returns the same array", async () => {
 		const built: Array<string> = [];
 		const lazy = (name: string) =>
-			defineCommand(name, { description: name }, (cmd) => {
+			defineCommand(name, { description: name }).defer((cmd) => {
 				built.push(name);
 				return cmd.action(() => {});
 			});
 		// Children are built lazily when the app runs; `snapshot()` builds them all.
-		const app = new Crust("app").add(lazy("build"), lazy("test")).action(({ rootCommand }) => {
-			const model = buildCommandDocumentation(rootCommand);
-			const before = { usage: model.usage, built: [...built] };
-			const { children } = model;
-			return {
-				before,
-				after: [...built],
-				usages: children.map((child) => child.usage),
-				same: model.children === children,
-				frozen: Object.isFrozen(children),
-				enumerable: Object.keys(model).includes("children"),
-			};
-		});
+		const app = defineCommand("app")
+			.add(lazy("build"), lazy("test"))
+			.action(({ rootCommand }) => {
+				const model = buildCommandDocumentation(rootCommand);
+				const before = { usage: model.usage, built: [...built] };
+				const { children } = model;
+				return {
+					before,
+					after: [...built],
+					usages: children.map((child) => child.usage),
+					same: model.children === children,
+					frozen: Object.isFrozen(children),
+					enumerable: Object.keys(model).includes("children"),
+				};
+			});
 
 		expect(await runApp(app, [])).toMatchObject({
 			status: "completed",
@@ -532,10 +526,18 @@ describe("sharedInheritedFlags", () => {
 
 	it("returns the flags every command inherits, and its own flags never", async () => {
 		const root = await docs(
-			new Crust("app")
+			defineCommand("app")
 				.extend(verbose)
-				.command("build", (build) => build.flags({ watch: { type: "boolean" } }).action(() => {}))
-				.command("test", (test) => test.flags({ watch: { type: "boolean" } }).action(() => {})),
+				.add(
+					defineCommand("build")
+						.flags({ watch: { type: "boolean" } })
+						.action(() => {}),
+				)
+				.add(
+					defineCommand("test")
+						.flags({ watch: { type: "boolean" } })
+						.action(() => {}),
+				),
 		);
 
 		expect(flagNames(sharedInheritedFlags(root.children))).toEqual(["verbose"]);
@@ -543,7 +545,9 @@ describe("sharedInheritedFlags", () => {
 
 	it("shares nothing among fewer than two commands", async () => {
 		const root = await docs(
-			new Crust("app").extend(verbose).command("build", (build) => build.action(() => {})),
+			defineCommand("app")
+				.extend(verbose)
+				.add(defineCommand("build").action(() => {})),
 		);
 
 		expect(sharedInheritedFlags([])).toEqual([]);
@@ -552,43 +556,37 @@ describe("sharedInheritedFlags", () => {
 
 	it("keeps apart a member of two exclusive groups that differ", async () => {
 		const members = { "org-id": { type: "string" }, all: { type: "boolean" } } as const;
-		const strict = defineCommand("strict", (command) =>
-			command
-				.provide(
-					defineContext("strict")
-						.flags({ scope: { type: "exclusive", required: true, flags: members } })
-						.setup(() => 1)(),
-				)
-				.action(() => {}),
-		);
-		const loose = defineCommand("loose", (command) =>
-			command
-				.provide(
-					defineContext("loose")
-						.flags({ scope: { type: "exclusive", flags: members } })
-						.setup(() => 1)(),
-				)
-				.action(() => {}),
-		);
-		const narrow = defineCommand("narrow", (command) =>
-			command
-				.provide(
-					defineContext("narrow")
-						.flags({
-							scope: { type: "exclusive", required: true, flags: { "org-id": { type: "string" } } },
-						})
-						.setup(() => 1)(),
-				)
-				.action(() => {}),
-		);
+		const strictContext = defineContext("strict")
+			.flags({ scope: { type: "exclusive", required: true, flags: members } })
+			.setup(() => 1);
+		const strict = defineCommand("strict")
+			.provide(strictContext())
+			.use(strictContext)
+			.action(() => {});
+		const looseContext = defineContext("loose")
+			.flags({ scope: { type: "exclusive", flags: members } })
+			.setup(() => 1);
+		const loose = defineCommand("loose")
+			.provide(looseContext())
+			.use(looseContext)
+			.action(() => {});
+		const narrowContext = defineContext("narrow")
+			.flags({
+				scope: { type: "exclusive", required: true, flags: { "org-id": { type: "string" } } },
+			})
+			.setup(() => 1);
+		const narrow = defineCommand("narrow")
+			.provide(narrowContext())
+			.use(narrowContext)
+			.action(() => {});
 
 		// The same group under another name is one definition.
-		expect(await sharedFlagNames(new Crust("app").add(strict, strict.as("again")))).toEqual([
+		expect(await sharedFlagNames(defineCommand("app").add(strict, strict.as("again")))).toEqual([
 			"org-id",
 			"all",
 		]);
 		// One required and one optional; one with a member the other lacks.
-		expect(await sharedFlagNames(new Crust("app").add(strict, loose))).toEqual([]);
-		expect(await sharedFlagNames(new Crust("app").add(strict, narrow))).toEqual([]);
+		expect(await sharedFlagNames(defineCommand("app").add(strict, loose))).toEqual([]);
+		expect(await sharedFlagNames(defineCommand("app").add(strict, narrow))).toEqual([]);
 	});
 });

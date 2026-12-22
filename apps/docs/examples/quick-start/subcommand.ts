@@ -1,9 +1,9 @@
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
 import pkg from "../package.json" with { type: "json" };
 
-export const app = new Crust("my-cli", {
+export const app = defineCommand("my-cli", {
 	description: pkg.description,
 	version: pkg.version,
 })
@@ -26,8 +26,8 @@ export const app = new Crust("my-cli", {
 		stdout(`${flags.greet}, ${args.name}!`);
 	})
 	// [!code ++:5]
-	.command("build", (command) =>
-		command
+	.add(
+		defineCommand("build")
 			.flags({ minify: { type: "boolean", description: "Minify output" } })
 			.action(({ flags, stdout }) => stdout(`minify: ${flags.minify ?? false}`)),
 	);

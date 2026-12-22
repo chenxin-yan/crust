@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { defineConfig } from "../../src/config/index.ts";
-import { Crust } from "../../src/index.ts";
+import { defineCommand } from "../../src/index.ts";
 import { defineApi } from "../../src/openapi/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 
@@ -69,7 +69,9 @@ const api = defineApi({
 	baseUrl: "https://api.acme.example/v1",
 }).each(() => ({ bind: { account_id: () => config.get("account") } }));
 
-const app = new Crust("acme").extend(config.extension, api.extension).add(...api.commands);
+const app = defineCommand("acme")
+	.extend(config.extension, api.extension)
+	.add(...api.commands);
 
 /** The shell's environment without the setting's variable, so only the file or flag can give it. */
 const withoutAccount = () => ({ env: { ...process.env, ACME_ACCOUNT: undefined } });

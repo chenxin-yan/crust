@@ -1,18 +1,10 @@
-import type { AnyContextInstance } from "../api/context.ts";
 import type { ExtensionData } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { normalizeSection } from "../sections.ts";
 import type { SectionOwner } from "../sections.ts";
 import type { CommandSection } from "../types.ts";
-import type { AnyCommandDefinition } from "./crust.ts";
 import type { CommandNode } from "./node.ts";
 import { contributeSection, createSnapshotProjector } from "./snapshot.ts";
-
-export type MaterializeCommandDefinition = (
-	definition: AnyCommandDefinition,
-	parent: CommandNode,
-	extensionId?: string,
-) => CommandNode;
 
 function contributionTarget(
 	root: CommandNode,
@@ -73,11 +65,4 @@ export function applyExtensionSections(
 	for (const [target, section] of staged) {
 		contributeSection(target, section);
 	}
-}
-
-/** An Extension-provided Context and its Extension's registration position. */
-export interface ExtensionProvider {
-	readonly instance: AnyContextInstance;
-	readonly position: number;
-	readonly extension: string;
 }

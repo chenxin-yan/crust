@@ -1,35 +1,30 @@
 //#region extension
 import { mcp } from "@crustjs/mcp";
-import { Crust, defineCommand } from "crustjs";
+import { defineCommand } from "crustjs";
 
-const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
-	command
-		.args({ name: "target", type: "string", required: true, choices: ["staging", "prod"] })
-		.flags({ "dry-run": { type: "boolean" } })
-		.action(({ args, flags }) => ({ target: args.target, dryRun: flags["dry-run"] === true })),
-);
+const deploy = defineCommand("deploy", { description: "Deploy the app" })
+	.args({ name: "target", type: "string", required: true, choices: ["staging", "prod"] })
+	.flags({ "dry-run": { type: "boolean" } })
+	.action(({ args, flags }) => ({ target: args.target, dryRun: flags["dry-run"] === true }));
 
 // `mcp` serves the tree it runs in, so commands added after `.extend(mcp())` are tools too.
-export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
+export const app = defineCommand("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.extend(mcp())
-	.add(deploy)
 	.add(
-		defineCommand("wipe", { description: "Delete everything", mcp: false }, (c) =>
-			c.action(() => {}),
-		),
+		deploy,
+		defineCommand("wipe", { description: "Delete everything", mcp: false }).action(() => {}),
 	);
 //#endregion
 
 //#region key
-export const status = defineCommand(
-	"status",
-	{ description: "Show deployment status", mcp: { readOnlyHint: true, openWorldHint: false } },
-	(command) => command.action(() => ({ healthy: true })),
-);
+export const status = defineCommand("status", {
+	description: "Show deployment status",
+	mcp: { readOnlyHint: true, openWorldHint: false },
+}).action(() => ({ healthy: true }));
 
 // Opens a browser; an agent cannot finish it.
-export const login = defineCommand("login", { description: "Sign in", mcp: false }, (command) =>
-	command.action(() => {}),
+export const login = defineCommand("login", { description: "Sign in", mcp: false }).action(
+	() => {},
 );
 //#endregion
 

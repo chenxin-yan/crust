@@ -129,7 +129,7 @@ Use [`confirmation()`](/docs/modules/extensions/confirmation) for changes that a
 | A person on a terminal                 | Yes/no prompt; "no" fails              |
 | No TTY, or running in CI               | Fails with `ConfirmationRequiredError` |
 
-The root and its inline subcommands accept `--yes`. Reusable commands like `deploy` opt in with `.use(confirmation)`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior). Excerpt:
+Commands that opt in with `.use(confirmation)`, like `deploy`, accept `--yes`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior). Excerpt:
 
 ```sh
 $ my-cli deploy prod < /dev/null

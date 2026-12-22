@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { help, json } from "../extensions/index.ts";
-import { Crust, defineExtension, run } from "../index.ts";
+import { defineCommand, defineExtension, run } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 
 describe("onResult", () => {
@@ -24,9 +24,9 @@ describe("onResult", () => {
 					},
 				};
 			});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(results)
-			.command("other", (cmd) => cmd.action(() => false))
+			.add(defineCommand("other").action(() => false))
 			.result(z.string().transform(Number))
 			.action(() => "2");
 
@@ -60,13 +60,15 @@ describe("onResult", () => {
 		const last = defineExtension("last").onResult(() => {
 			throw new Error("already handled");
 		});
-		const app = new Crust("cli").extend(specific).extend(fallback, last);
+		const app = defineCommand("cli").extend(specific).extend(fallback, last);
 		const changed = app.action(() => "changed");
 		const other = app.action(() => "other");
 		expect(await run(changed, [])).toMatchObject({ exitCode: 1, stdout: "" });
 		expect(await run(other, [])).toMatchObject({ exitCode: 0, stdout: "default view\n" });
 
-		const reversed = new Crust("cli").extend(fallback, specific).action(() => "changed");
+		const reversed = defineCommand("cli")
+			.extend(fallback, specific)
+			.action(() => "changed");
 		expect(await run(reversed, [])).toMatchObject({ exitCode: 0, stdout: "default view\n" });
 	});
 
@@ -78,8 +80,8 @@ describe("onResult", () => {
 			},
 		}));
 		for (const app of [
-			new Crust("cli").extend(results, json()),
-			new Crust("cli").extend(json(), results),
+			defineCommand("cli").extend(results, json()),
+			defineCommand("cli").extend(json(), results),
 		]) {
 			const check = app.action(() => false);
 			const expected = { exitCode: 1, stdout: "false\n", stderr: "" };
@@ -99,7 +101,7 @@ describe("onResult", () => {
 	});
 
 	it("keeps an explicit action status, including zero, and still uses the fallback printer", async () => {
-		const app = new Crust("cli").extend(
+		const app = defineCommand("cli").extend(
 			defineExtension("checks").onResult(() => ({ exitCode: 1, print: () => "done" })),
 		);
 		for (const code of [0, 3]) {
@@ -109,7 +111,7 @@ describe("onResult", () => {
 	});
 
 	it("skips handled invocations, actionless commands and invalid results", async () => {
-		const app = new Crust("cli").extend(
+		const app = defineCommand("cli").extend(
 			defineExtension("checks").onResult(() => {
 				throw new Error("unexpected result");
 			}),
@@ -130,7 +132,7 @@ describe("onResult", () => {
 			}
 			throw new Error("policy failed");
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(
 				results,
 				defineExtension("fallback").onResult(() => ({ exitCode: 3 })),
@@ -147,7 +149,7 @@ describe("onResult", () => {
 	});
 
 	it("fails the invocation for an invalid code or a throwing printer", async () => {
-		const app = new Crust("cli").extend(
+		const app = defineCommand("cli").extend(
 			defineExtension("checks").onResult((result) => ({
 				exitCode: typeof result === "number" ? result : 0,
 				print() {

@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { helpCommand } from "../extensions/index.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { defineCommand } from "../index.ts";
 import { configCommand, defineConfig } from "./index.ts";
 import type { ConfigEntry, SettingKey } from "./index.ts";
 
@@ -83,34 +83,32 @@ void projectOnly.set({ entry: "src/main.ts" }, { project: true });
 void projectOnly.set({ entry: "src/main.ts" });
 
 // flag(): the setting's definition, with its key in `config`, under any flag name.
-const deploy = defineCommand("deploy", (command) =>
-	command
-		.flags({
-			where: config.flag("region"),
-			port: config.flag("port"),
-			when: config.flag("timeout"),
-		})
-		.action(({ flags }) => {
-			type _Flags = Expect<
-				Equal<
-					[typeof flags.where, typeof flags.port, typeof flags.when],
-					["us" | "eu", number | undefined, number]
-				>
-			>;
-		}),
-);
-const app = new Crust("acme").extend(config.extension).add(deploy);
+const deploy = defineCommand("deploy")
+	.flags({
+		where: config.flag("region"),
+		port: config.flag("port"),
+		when: config.flag("timeout"),
+	})
+	.action(({ flags }) => {
+		type _Flags = Expect<
+			Equal<
+				[typeof flags.where, typeof flags.port, typeof flags.when],
+				["us" | "eu", number | undefined, number]
+			>
+		>;
+	});
+const app = defineCommand("acme").extend(config.extension).add(deploy);
 type _Commands = Expect<Equal<keyof typeof app._types.tree, "config" | "deploy">>;
-const plain = new Crust("acme").extend(userOnly.extension).add(deploy);
+const plain = defineCommand("acme").extend(userOnly.extension).add(deploy);
 type _Plain = Expect<Equal<keyof typeof plain._types.tree, "deploy">>;
 declare const maybe: { name: string; command?: typeof configCommand };
-const conditional = new Crust("acme").extend(defineConfig(maybe).extension);
+const conditional = defineCommand("acme").extend(defineConfig(maybe).extension);
 type _Conditional = Expect<Equal<keyof typeof conditional._types.tree, never>>;
 // @ts-expect-error -- not a setting
 config.flag("regoin");
 const _key: SettingKey = config.flag("org").config;
 // @ts-expect-error -- only config.flag() writes the config key
-void defineCommand("x", (command) => command.flags({ org: { type: "string", config: "org" } }));
+void defineCommand("x").flags({ org: { type: "string", config: "org" } });
 
 // Definitions: a setting is a string, number, integer or boolean flag definition, and nothing else.
 defineConfig({

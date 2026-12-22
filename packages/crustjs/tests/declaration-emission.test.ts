@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { Crust, at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
+const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand } from "crustjs/config";
 import { helpCommand } from "crustjs/extensions";
@@ -24,11 +24,12 @@ export const helpOptions = { command: helpCommand };
 export type ToolingInput = CommandInputSchema;
 
 export const localFlag = defineFlag({ type: "string", choices: ["a"], default: "a" });
-export const localConfigured = new Crust("local", { sections: [{ title: "Notes", body: "text" }] })
+export const localConfigured = defineCommand("local", { sections: [{ title: "Notes", body: "text" }] })
 	.flags({ local: localFlag }).args({ name: "file", type: "string" });
-export const configuredChild = defineCommand("configured", { aliases: ["alias"] }, b => b);
+export const deferredChild = defineCommand("lazy").defer(c => c.action(() => 1));
+export const configuredChild = defineCommand("configured", { aliases: ["alias"] });
 
-export const checkedApp = new Crust("checked")
+export const checkedApp = defineCommand("checked")
 	.args({ name: "file", type: "string", required: true })
 	.action(({ args }) => args.file);
 const server = defineExtension("server").flags({ port: { type: "integer" } });
@@ -39,7 +40,7 @@ export const binder = defineExtension("bind").setup(ctx => {
 	bindInput(ctx, { flags: { verbose: true } });
 	bindText(ctx, { flags: { port: "8080" } });
 });
-export const rootHandle = at(new Crust("root"), []);
+export const rootHandle = at(defineCommand("root"), []);
 export const checkedHandle = at(checkedApp, []);
 export const childHandle = at(checkedApp.add(configuredChild), ["alias"]);
 export const nested = (context: Parameters<typeof runCommand>[0]) => runCommand(context, ["child"]);
@@ -47,7 +48,7 @@ export const checkedResult = run(checkedApp, [], { args: { file: "input" } });
 export const erasedApp: AnyCrust = checkedApp;
 
 // A spread copies the public type fields, not the registered application identity.
-const copy = { ...new Crust("copy") };
+const copy = { ...defineCommand("copy") };
 // @ts-expect-error -- a spread is not an application
 const invalid: AnyCrust = copy;
 // @ts-expect-error -- erased applications must also lose their identity on spread
@@ -61,7 +62,7 @@ void at(copy, []);
 
 export const dynamicResult = run(erasedApp, [], { args: { file: "input" } });
 export function dynamicCommand(name: string) {
-	return defineCommand(name, (command) => command.action(() => name));
+	return defineCommand(name).action(() => name);
 }
 
 // Inferred defineFlag type remains structurally nameable
@@ -76,7 +77,7 @@ export const flags = {
 } as const;
 
 // Inferred builder type exposes the accumulated flag record
-export const flagged = new Crust("flagged").flags(flags);
+export const flagged = defineCommand("flagged").flags(flags);
 
 export const apiKey = defineFlag({ type: "string", short: "k" });
 // An unfinished fluent Context builder is itself a nameable exported type
@@ -95,15 +96,13 @@ export const authenticatedApi = defineContext("authenticated-api")
 
 // A declared Context bag preserves the factory's value type; .use() chains
 // accumulate the named Contexts
-export const deploy = defineCommand("deploy", (cmd) =>
-	cmd
-		.use(auth)
-		.use(authenticatedApi)
-		.action(async ({ ctx }) => {
-			void (await ctx.auth).apiKey;
-			void (await ctx["authenticated-api"]).apiKey;
-		}),
-);
+export const deploy = defineCommand("deploy")
+	.use(auth)
+	.use(authenticatedApi)
+	.action(async ({ ctx }) => {
+		void (await ctx.auth).apiKey;
+		void (await ctx["authenticated-api"]).apiKey;
+	});
 
 // An exported Extension carries evaluated dependency intersections,
 // ContextInstance tuples, and its contributed CommandDefinition tuple; a
@@ -115,10 +114,11 @@ export const telemetry = defineExtension("telemetry")
 	.postRun(async ({ ctx }) => void (await ctx.auth));
 
 // Inferred builder type references accumulated Context-owned flag shapes
-export const app = new Crust("consumer-cli")
+export const app = defineCommand("consumer-cli")
 	.flags(flags)
 	.provide(auth(), authenticatedApi())
-	.add(defineCommand("build", (cmd) => cmd.action(() => {})))
+	.use(auth, authenticatedApi)
+	.add(defineCommand("build").action(() => {}))
 	.add(deploy);
 
 // Metadata requirements must remain nameable through exported factories and builders.
@@ -128,19 +128,19 @@ export const stamp = defineExtension<"version">("stamp").factory(
 			.flags({ prefix: { type: "string", default: prefix } })
 			.preRun(({ rootCommand, stdout }) => stdout(rootCommand.meta.version)),
 );
-export const versionedApp = new Crust("versioned", { version: "1.2.3" })
+export const versionedApp = defineCommand("versioned", { version: "1.2.3" })
 	.extend(stamp("release"))
-	.command("show", (cmd) => cmd.action(() => 42));
+	.add(defineCommand("show").action(() => 42));
 
 // ~30 chained inline commands with chained .use() demands: generic depth
 // must stay bounded (no TS2589) and every intermediate builder type must
 // remain nameable in the emitted declarations.
-export const inlineApp = new Crust("inline-cli")
+export const inlineApp = defineCommand("inline-cli")
 	.provide(auth(), authenticatedApi())
 ${Array.from(
 	{ length: 30 },
-	(_, index) => `	.command("inline-${index}", (cmd) =>
-		cmd
+	(_, index) => `	.add(
+		defineCommand("inline-${index}")
 			.use(auth)
 			.use(authenticatedApi)
 			.flags({ "inline-${index}-verbose": { type: "boolean" } })
@@ -158,13 +158,13 @@ ${Array.from(
 
 // Demand checks must hold against dist exactly as in source; each directive
 // turns into TS2578 if the shipped declarations stop rejecting its line.
-const DEMAND_PROOF_SOURCE = `import { Crust, run, defineCommand, defineContext, defineExtension } from "crustjs";
+const DEMAND_PROOF_SOURCE = `import { run, defineCommand, defineContext, defineExtension } from "crustjs";
 
 const db = defineContext("db").setup(() => "ok");
 const extension = defineExtension("demands")
 	.use(db)
 	.preRun(async ({ ctx }) => void (await ctx.db).toUpperCase());
-const base = new Crust("app").provide(db());
+const base = defineCommand("app").provide(db());
 const extended = base.extend(extension);
 // @ts-expect-error -- Extension demands make the builder no longer a plain provider root
 export const substituted: typeof base = extended;
@@ -173,20 +173,17 @@ const config = defineContext("config").setup(() => ({ url: "memory://" }));
 const pool = defineContext("pool")
 	.use(config)
 	.setup(async ({ ctx }) => await ctx.config);
-const query = defineCommand("query", (cmd) =>
-	cmd.use(pool).action(async ({ ctx }) => void (await ctx.pool)),
-);
-// @ts-expect-error -- a real pool's config dependency is unmet where it is provided
-new Crust("cli").provide(pool()).add(query);
-// @ts-expect-error -- inline .use(pool) demand is unmet at the call site
-new Crust("cli").command("query", (cmd) => cmd.use(pool).action(() => {}));
+const query = defineCommand("query").use(pool).action(async ({ ctx }) => void (await ctx.pool));
+// @ts-expect-error -- a real pool's config dependency is unmet at invocation
+void run(defineCommand("cli").provide(pool()).add(query), []);
+// @ts-expect-error -- an inline .use(pool) demand is unmet at invocation
+void run(defineCommand("cli").add(defineCommand("query").use(pool).action(() => {})), []);
 
-// Controls: the same shapes compile once demands are met, so the directives above only
-// pass for the unmet demand, not for an unrelated error on their line.
-new Crust("cli").provide(config(), pool()).add(query);
+// Controls: the same shapes compile once demands are met, regardless of provider order.
+void run(defineCommand("cli").provide(config(), pool()).add(query), []);
 // A provided \`.of()\` value needs nothing, so pool's config dependency is not demanded.
-new Crust("cli").provide(pool.of({ url: "fake" })).add(query);
-new Crust("cli").provide(config(), pool()).command("query", (cmd) => cmd.use(pool).action(() => {}));
+void run(defineCommand("cli").provide(pool.of({ url: "fake" })).add(query), []);
+void run(defineCommand("cli").add(defineCommand("query").use(pool).action(() => {})).provide(pool(), config()), []);
 export const sameDemands: typeof extended = base.extend(extension);
 `;
 
@@ -256,18 +253,18 @@ beforeAll(() => {
 
 afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
-const LOOSE_SOURCE = `import { Crust, defineContext, defineExtension, defineFlag, run } from "crustjs";
+const LOOSE_SOURCE = `import { defineCommand, defineContext, defineExtension, defineFlag, run } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";
 import { help, helpCommand } from "crustjs/extensions";
 
 const config = defineConfig({ name: "app", command: undefined });
-const app = new Crust("app").extend(help({ command: undefined }), config.extension);
+const app = defineCommand("app").extend(help({ command: undefined }), config.extension);
 // @ts-expect-error -- undefined does not register the help command
 void run(app, ["help"]);
 // @ts-expect-error -- undefined does not register the config command
 void run(app, ["config"]);
 
-const prefix = new Crust("cli").args({ name: "source", type: "string", required: true });
+const prefix = defineCommand("cli").args({ name: "source", type: "string", required: true });
 const optional: { name: "dir"; type: "string"; required: undefined } = {
 	name: "dir", type: "string", required: undefined,
 };
@@ -275,16 +272,16 @@ prefix.args(optional);
 // @ts-expect-error -- undefined does not make dir required, so a required argument cannot follow it
 prefix.args(optional, { name: "target", type: "string", required: true });
 
-const enabled = new Crust("app").extend(
+const enabled = defineCommand("app").extend(
 	help({ command: helpCommand }),
 	defineConfig({ name: "app", command: configCommand }).extension,
 );
 void run(enabled, ["help"]);
 void run(enabled, ["config"]);
 
-new Crust("cli").action(() => 1).print(n => n.toFixed());
+defineCommand("cli").action(() => 1).print(n => n.toFixed());
 // @ts-expect-error -- a printer still requires an action
-new Crust("cli").print(() => "nothing");
+defineCommand("cli").print(() => "nothing");
 
 // An explicit provider tuple can end in an optional element; the required Contexts
 // before it must still type the action's ctx and flags.
@@ -293,7 +290,7 @@ const b = defineContext("b").setup(() => "b");
 type Contexts = readonly [ReturnType<typeof a>, ReturnType<typeof b>?];
 
 export function direct(contexts: Contexts) {
-	return new Crust("app").provide<Contexts>(...contexts).action(({ ctx, flags }) => {
+	return defineCommand("app").provide<Contexts>(...contexts).use(a).action(({ ctx, flags }) => {
 		const value: Promise<number> = ctx.a;
 		void [value, flags.verbose];
 	});
@@ -301,7 +298,7 @@ export function direct(contexts: Contexts) {
 
 export function viaExtension(contexts: Contexts) {
 	const extension = defineExtension("optional-tail").provide<Contexts>(...contexts);
-	return new Crust("app").extend(extension).action(({ ctx, flags }) => {
+	return defineCommand("app").extend(extension).use(a).action(({ ctx, flags }) => {
 		const value: Promise<number> = ctx.a;
 		void [value, flags.verbose];
 	});
@@ -329,7 +326,7 @@ describe("declaration emission for consumers", () => {
 
 	it("imports shared-chunk types under their own names, which compiler errors print", () => {
 		const declarations = readFileSync(join(corePkg, "dist/index.d.ts"), "utf8");
-		expect(declarations).toMatch(/^import \{[^}]*\bCrust\b[^}]*\} from "\.\//m);
+		expect(declarations).toMatch(/^import \{[^}]*\bCommandBuilder\b[^}]*\} from "\.\//m);
 		expect(declarations).not.toMatch(/^import \{[^}]* as [^}]*\} from "\.\//m);
 	});
 });

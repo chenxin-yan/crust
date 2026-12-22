@@ -284,53 +284,40 @@ const SCOPE = {
 const SKILL = { type: "string", multiple: true, description: SKILL_FLAG_DESCRIPTION } as const;
 
 function buildSkillCommand(commandName: string, options: SkillsOptions) {
-	return defineCommand(
-		commandName,
-		{ description: "Manage agent skill installations" },
-		(command) =>
-			command
-				.add(
-					defineCommand(
-						"install",
-						{
-							description:
-								"Link packaged skills into agent directories; never removes existing links",
-						},
-						(sub) =>
-							sub
-								.flags({
-									scope: SCOPE,
-									all: { type: "boolean", description: INSTALL_ALL_DESCRIPTION },
-									agent: { type: "string", multiple: true, description: AGENT_FLAG_DESCRIPTION },
-									skill: SKILL,
-								})
-								.action(async (context) => {
-									const { runSkillsInstall } = await import("./skills-runtime.ts");
-									await runSkillsInstall(context.flags, options, context);
-								}),
-					),
-				)
-				.add(
-					defineCommand("uninstall", { description: "Remove installed skill links" }, (sub) =>
-						sub
-							.flags({
-								scope: SCOPE,
-								all: { type: "boolean", description: UNINSTALL_ALL_DESCRIPTION },
-								skill: SKILL,
-							})
-							.action(async (context) => {
-								const { runSkillsUninstall } = await import("./skills-runtime.ts");
-								await runSkillsUninstall(context.flags, options, context);
-							}),
-					),
-				)
-				.add(
-					defineCommand("repair", { description: "Repair installed skill links" }, (sub) =>
-						sub.flags({ scope: SCOPE }).action(async (context) => {
-							const { runSkillsRepair } = await import("./skills-runtime.ts");
-							await runSkillsRepair(context.flags, options, context);
-						}),
-					),
-				),
-	);
+	return defineCommand(commandName, { description: "Manage agent skill installations" })
+		.add(
+			defineCommand("install", {
+				description: "Link packaged skills into agent directories; never removes existing links",
+			})
+				.flags({
+					scope: SCOPE,
+					all: { type: "boolean", description: INSTALL_ALL_DESCRIPTION },
+					agent: { type: "string", multiple: true, description: AGENT_FLAG_DESCRIPTION },
+					skill: SKILL,
+				})
+				.action(async (context) => {
+					const { runSkillsInstall } = await import("./skills-runtime.ts");
+					await runSkillsInstall(context.flags, options, context);
+				}),
+		)
+		.add(
+			defineCommand("uninstall", { description: "Remove installed skill links" })
+				.flags({
+					scope: SCOPE,
+					all: { type: "boolean", description: UNINSTALL_ALL_DESCRIPTION },
+					skill: SKILL,
+				})
+				.action(async (context) => {
+					const { runSkillsUninstall } = await import("./skills-runtime.ts");
+					await runSkillsUninstall(context.flags, options, context);
+				}),
+		)
+		.add(
+			defineCommand("repair", { description: "Repair installed skill links" })
+				.flags({ scope: SCOPE })
+				.action(async (context) => {
+					const { runSkillsRepair } = await import("./skills-runtime.ts");
+					await runSkillsRepair(context.flags, options, context);
+				}),
+		);
 }

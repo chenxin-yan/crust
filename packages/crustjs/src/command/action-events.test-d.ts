@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand, defineContext } from "../index.ts";
+import { defineCommand, defineContext } from "../index.ts";
 import type { CommandDefinition, CommandShape, RunOutcome } from "../index.ts";
 import { run, at } from "./run-invocation.ts";
 
@@ -9,7 +9,7 @@ type Completed<O> = Extract<Awaited<O>, { status: "completed" }>;
 type Failed<O> = Extract<Awaited<O>, { status: "failed" }>;
 
 function _generatorTypesEventsAndResult() {
-	const app = new Crust("cli").action(async function* () {
+	const app = defineCommand("cli").action(async function* () {
 		yield { step: 1 };
 		yield "done" as const;
 		return 42;
@@ -28,13 +28,13 @@ function _generatorTypesEventsAndResult() {
 }
 
 function _onEventReceivesTheYieldedValues() {
-	const sync = defineCommand("sync", (cmd) =>
-		cmd.flags({ dry: { type: "boolean" } }).action(async function* () {
+	const sync = defineCommand("sync")
+		.flags({ dry: { type: "boolean" } })
+		.action(async function* () {
 			yield { file: "a.txt" };
 			return 1;
-		}),
-	);
-	const app = new Crust("cli").add(sync);
+		});
+	const app = defineCommand("cli").add(sync);
 	const onEvent = (event: { file: string }) => event.file;
 	void run(app, ["sync"], {}, { onEvent });
 	void run(app, ["sync"], { flags: { dry: true } }, { onEvent: (event) => event.file });
@@ -49,7 +49,7 @@ function _onEventReceivesTheYieldedValues() {
 
 function _zeroYieldsStillReportEvents() {
 	// oxlint-disable-next-line require-yield -- a generator that yields nothing still streams.
-	const app = new Crust("cli").action(async function* () {
+	const app = defineCommand("cli").action(async function* () {
 		return "ok";
 	});
 	const outcome = run(app, []);
@@ -57,7 +57,7 @@ function _zeroYieldsStillReportEvents() {
 }
 
 function _normalActionsHaveNoEvents() {
-	const app = new Crust("cli").action(() => 1);
+	const app = defineCommand("cli").action(() => 1);
 	const outcome = run(app, []);
 	type _outcome = Expect<Equal<Awaited<typeof outcome>, RunOutcome<number>>>;
 	type _noEvents = Expect<
@@ -70,7 +70,7 @@ function _aPromiseOfAGeneratorIsTheResult() {
 		yield 1;
 		return "end";
 	}
-	const app = new Crust("cli").action(async () => count());
+	const app = defineCommand("cli").action(async () => count());
 	const outcome = run(app, []);
 	type _result = Expect<
 		Equal<Completed<typeof outcome>["result"], AsyncGenerator<number, string, unknown>>
@@ -78,7 +78,7 @@ function _aPromiseOfAGeneratorIsTheResult() {
 	type _noEvents = Expect<
 		Equal<"events" extends keyof Completed<typeof outcome> ? true : false, false>
 	>;
-	const forwarded = new Crust("cli").action(async function* () {
+	const forwarded = defineCommand("cli").action(async function* () {
 		return yield* count();
 	});
 	const forwardedOutcome = run(forwarded, []);
@@ -93,7 +93,7 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 		return 2;
 	}
 	const streaming = Math.random() > 0.5;
-	const app = new Crust("cli").action(() => (streaming ? count() : "skipped"));
+	const app = defineCommand("cli").action(() => (streaming ? count() : "skipped"));
 	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>["result"], number | "skipped">>;
 	type _events = Expect<
@@ -106,31 +106,30 @@ function _aGeneratorOnOneBranchStreamsOnThatBranch() {
 }
 
 function _subcommandsAndHandlesKeepEvents() {
-	const watch = defineCommand("watch", (cmd) =>
-		cmd.action(async function* () {
-			yield 1;
-		}),
-	);
-	const app = new Crust("cli").add(watch);
+	const watch = defineCommand("watch").action(async function* () {
+		yield 1;
+	});
+	const app = defineCommand("cli").add(watch);
 	const watchOutcome = run(app, ["watch"]);
 	type _run = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
 	const handle = at(app, ["watch"]);
 	type _handle = Expect<
 		Equal<Completed<ReturnType<typeof handle.run>>["events"], ReadonlyArray<number>>
 	>;
-	// Context-owned flags reshape added children; events survive.
-	const withFlags = new Crust("cli")
-		.provide(
-			defineContext("auth")
-				.flags({ token: { type: "string" } })
-				.setup(({ flags }) => flags.token)(),
-		)
-		.command("tail", (cmd) =>
-			cmd.action(async function* () {
-				yield "line";
-			}),
+	// A Context read adds flags without dropping events.
+	const auth = defineContext("auth")
+		.flags({ token: { type: "string" } })
+		.setup(({ flags }) => flags.token);
+	const withFlags = defineCommand("cli")
+		.provide(auth())
+		.add(
+			defineCommand("tail")
+				.use(auth)
+				.action(async function* () {
+					yield "line";
+				}),
 		);
-	const tailOutcome = run(withFlags, ["tail"]);
+	const tailOutcome = run(withFlags, ["tail"], { flags: { token: "ok" } });
 	type _inherited = Expect<Equal<Completed<typeof tailOutcome>["events"], ReadonlyArray<string>>>;
 }
 
@@ -140,31 +139,29 @@ function _annotatedDefinitionsKeepTheirEvents() {
 		"watch",
 		readonly [],
 		CommandShape<[], {}, {}, void, {}>
-	> = defineCommand("watch", (cmd) =>
-		cmd.action(async function* () {
-			yield 1;
-		}),
-	);
+	> = defineCommand("watch").action(async function* () {
+		yield 1;
+	});
 	const exact: CommandDefinition<
 		"watch",
 		readonly [],
 		CommandShape<[], {}, {}, void, {}, ReadonlyArray<number>>
-	> = defineCommand("watch", (cmd) =>
-		cmd.action(async function* () {
-			yield 1;
-		}),
-	);
-	const app = new Crust("cli").add(exact);
+	> = defineCommand("watch").action(async function* () {
+		yield 1;
+	});
+	const app = defineCommand("cli").add(exact);
 	const watchOutcome = run(app, ["watch"]);
 	type _exact = Expect<Equal<Completed<typeof watchOutcome>["events"], ReadonlyArray<number>>>;
 }
 
 function _outputChecksTheGeneratorReturn() {
 	const user = z.object({ id: z.number() });
-	const app = new Crust("cli").result(user).action(async function* () {
-		yield "progress";
-		return { id: 1 };
-	});
+	const app = defineCommand("cli")
+		.result(user)
+		.action(async function* () {
+			yield "progress";
+			return { id: 1 };
+		});
 	const outcome = run(app, []);
 	type _result = Expect<Equal<Completed<typeof outcome>["result"], { id: number }>>;
 	type _events = Expect<Equal<Completed<typeof outcome>["events"], ReadonlyArray<string>>>;
@@ -172,14 +169,18 @@ function _outputChecksTheGeneratorReturn() {
 		yield "progress";
 		return { id: 1 };
 	}
-	// @ts-expect-error a promise of a generator is a result, not the schema's input
-	new Crust("cli").result(user).action(async () => progress());
-	// @ts-expect-error the generator returns a string id
-	new Crust("cli").result(user).action(async function* () {
-		yield 1;
-		return { id: "1" };
-	});
-	const late = new Crust("cli").action(async function* () {
+	defineCommand("cli")
+		.result(user)
+		// @ts-expect-error a promise of a generator is a result, not the schema's input
+		.action(async () => progress());
+	defineCommand("cli")
+		.result(user)
+		// @ts-expect-error the generator returns a string id
+		.action(async function* () {
+			yield 1;
+			return { id: "1" };
+		});
+	const late = defineCommand("cli").action(async function* () {
 		yield 1;
 		return { id: 1 };
 	});
@@ -189,20 +190,21 @@ function _outputChecksTheGeneratorReturn() {
 }
 
 function _alwaysThrowingGeneratorSubcommands() {
-	// A generator that only throws returns `never`, which TypeScript matches against
-	// `CommandRecipeResult` structurally.
-	new Crust("cli").command("fail", (cmd) =>
+	// A generator that only throws still gives an attachable command.
+	defineCommand("cli").add(
 		// oxlint-disable-next-line require-yield -- it throws before yielding on purpose.
-		cmd.action(async function* () {
+		defineCommand("fail").action(async function* () {
 			throw new Error("unavailable");
 		}),
 	);
 }
 
-function _aRecipeThatOnlyThrowsKeepsEventsOnAFailedOutcome() {
-	const app = new Crust("cli").command("child", (): never => {
-		throw new Error("never built");
-	});
+function _aDeclarationThatOnlyThrowsKeepsEventsOnAFailedOutcome() {
+	const app = defineCommand("cli").add(
+		defineCommand("child").defer((): never => {
+			throw new Error("never built");
+		}),
+	);
 	const outcome = run(app, ["child"]);
 	type _failedEvents = Expect<
 		Equal<Failed<typeof outcome>["events"], ReadonlyArray<unknown> | undefined>

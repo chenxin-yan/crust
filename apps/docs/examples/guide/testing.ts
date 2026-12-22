@@ -3,9 +3,9 @@
 // ---cut---
 import { expect, test } from "bun:test";
 
-import { Crust, run } from "crustjs";
+import { defineCommand, run } from "crustjs";
 
-const app = new Crust("app").action(({ stdout }) => {
+const app = defineCommand("app").action(({ stdout }) => {
 	stdout("first\nsecond");
 	return 3;
 });
@@ -27,7 +27,7 @@ test("returns output and the action result", async () => {
 //#region env
 import { captureExecute, withEnv } from "crustjs/testing";
 
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
 	.flags({ token: { type: "string", env: "APP_TOKEN" } })
 	.action(({ flags, stdout }) => {
 		stdout(flags.token ?? "anonymous");
@@ -62,7 +62,7 @@ test("captures terminal errors", async () => {
 import { input } from "@crustjs/prompts";
 import { runInteractive } from "crustjs/testing/interactive";
 
-const greeting = new Crust("greet").action(async ({ stderr }) => {
+const greeting = defineCommand("greet").action(async ({ stderr }) => {
 	const name = await input({ message: "Name?" });
 	stderr(`Hello, ${name}!`);
 });

@@ -55,15 +55,15 @@ export type ServicesOf<Input> = Input extends { readonly ctx: infer Bag }
 	: never;
 
 /**
- * Adapt an Effect program to a Crust action. Every effective {@link layer} on
- * the command path (not shadowed by a same-name descendant provider) is built
- * up front and its services provided; `ctx` inference
- * is unchanged. A failure rethrows the original error so `execute()` renders
+ * Adapt an Effect program to a Crust action. The handler builds the effective
+ * {@link layer} providers declared with `.use()` and supplies their services
+ * before the program starts. A layer supplied with `.provide()` alone stays lazy.
+ * A failure rethrows the original error so `execute()` renders
  * it unchanged, and interruption rethrows an `AbortError` so cancellation
  * exits with 130 (143 after SIGTERM, 141 after a closed stdout). Aborting the
  * invocation's `ctx.signal` interrupts the fiber.
  * A compile error saying a service is not assignable to `HandlerInput` means
- * no {@link layer} on the path provides that service; one naming `ContextService<"x", …>`
+ * no declared {@link layer} provides that service; one naming `ContextService<"x", …>`
  * means the command's `ctx` has no Context `x` of that value type for {@link service}.
  */
 export function handler<Input extends ActionInput, Out, E>(
@@ -116,13 +116,10 @@ export function handler<Input extends ActionInput, Out>(
 	};
 }
 
-/** Context providers Core resolves for this bag: the last same-name provider shadows earlier ones. */
+/** Core lists the effective providers of declared reads in provider order. */
 function effectiveProviders(ctx: ContextBag): Array<ContextInstance> {
-	const providers = (ctx[contextSources] ?? []).filter(
+	return (ctx[contextSources] ?? []).filter(
 		(source): source is ContextInstance => "factory" in source,
-	);
-	return providers.filter(
-		(source, i) => providers.findLastIndex(({ name }) => name === source.name) === i,
 	);
 }
 
@@ -156,7 +153,7 @@ export function service<F extends AnyContextFactory>(
 			}
 			throw new CrustError(
 				"DEFINITION",
-				`No matching provider for Context "${name}". Add .provide(${name}(...)) using the same factory passed to service(), or its .of() double, to the app or an ancestor command.`,
+				`No matching provider for Context "${name}". Declare .use(${name}) on the command and supply .provide(${name}(...)) there or on an ancestor using the same factory passed to service(), or its .of() double.`,
 				{ subject: "context", name, reason: "missing-context" },
 			);
 		}),

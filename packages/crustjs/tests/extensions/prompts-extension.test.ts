@@ -4,27 +4,28 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { jsonInput } from "../../src/extensions/json-input.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import { snapshot, run as runApp, Crust, defineExtension } from "../../src/index.ts";
+import { snapshot, run as runApp, defineCommand, defineExtension } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { runInteractive } from "../../src/testing/interactive.ts";
+import { extraValues } from "../helpers.ts";
 import { db, deploy } from "./prompts-extension-fixture.ts";
 
-const app = new Crust("acme")
+const app = defineCommand("acme")
 	.extend(jsonInput(), prompts())
-	.command("init", (c) =>
-		c
+	.add(
+		defineCommand("init")
 			.args({ name: "name", type: "string", required: true, prompt: "Project name" })
 			.action(({ args, stdout }) => stdout(`init ${args.name}`)),
 	)
-	.command("env", (c) =>
-		c.command("set", (s) =>
-			s
+	.add(
+		defineCommand("env").add(
+			defineCommand("set")
 				.flags({ key: { type: "string", required: true, prompt: "Key" } })
 				.action(({ flags, stdout }) => stdout(`env set ${flags.key}`)),
 		),
 	)
-	.command("create", (c) =>
-		c
+	.add(
+		defineCommand("create")
 			.args({ name: "name", type: "string", required: true, prompt: "Project name" })
 			.flags({
 				template: {
@@ -49,8 +50,8 @@ const app = new Crust("acme")
 				),
 			),
 	)
-	.command("serve", (c) =>
-		c
+	.add(
+		defineCommand("serve")
 			.flags({
 				port: { type: "number", required: true, prompt: "Port" },
 				origin: { type: "url", required: true, prompt: "Origin" },
@@ -75,8 +76,8 @@ const app = new Crust("acme")
 				stdout(`port=${port} origin=${origin.href} out=${flags.out} size=${size}`);
 			}),
 	)
-	.command("new", (c) =>
-		c
+	.add(
+		defineCommand("new")
 			.args(
 				{ name: "name", type: "string", default: "my-app", prompt: "Project name" },
 				{ name: "dir", type: "string", prompt: "Directory" },
@@ -115,13 +116,13 @@ const app = new Crust("acme")
 				),
 			),
 	)
-	.command("copy", (c) =>
-		c
+	.add(
+		defineCommand("copy")
 			.args({ name: "from", type: "string" }, { name: "to", type: "string", prompt: "Destination" })
 			.action(({ args, stdout }) => stdout(`copy ${args.from} ${args.to}`)),
 	)
-	.command("exec", (c) =>
-		c
+	.add(
+		defineCommand("exec")
 			.args(
 				{ name: "files", type: "string", variadic: true },
 				{
@@ -136,27 +137,27 @@ const app = new Crust("acme")
 				stdout(`exec ${String(args.files)} -- ${String(args.command)}`),
 			),
 	)
-	.command("rename", (c) =>
-		c
+	.add(
+		defineCommand("rename")
 			.args(
 				{ name: "prefix", type: "string", default: "", prompt: "Prefix" },
 				{ name: "name", type: "string", prompt: "Name" },
 			)
 			.action(({ args, stdout }) => stdout(`rename prefix=${args.prefix} name=${args.name}`)),
 	)
-	.command("work", (c) =>
-		c
+	.add(
+		defineCommand("work")
 			// The default lies outside `min`: bounds check supplied values, not the default.
 			.flags({ jobs: { type: "integer", min: 1, default: 0, prompt: "Jobs" } })
 			.action(({ flags, stdout }) => stdout(`jobs=${flags.jobs}`)),
 	)
-	.command("limit", (c) =>
-		c
+	.add(
+		defineCommand("limit")
 			.flags({ max: { type: "number", default: Infinity, prompt: "Max" } })
 			.action(({ flags, stdout }) => stdout(`max=${flags.max}`)),
 	)
-	.command("label", (c) =>
-		c
+	.add(
+		defineCommand("label")
 			.flags({
 				labels: {
 					type: "string",
@@ -435,7 +436,9 @@ describe("prompts()", () => {
 		const gate = defineExtension("acme:login").preRun(() => {
 			throw new Error("not logged in");
 		});
-		const run = runInteractive(new Crust("acme").extend(prompts(), gate).add(deploy), ["deploy"]);
+		const run = runInteractive(defineCommand("acme").extend(prompts(), gate).add(deploy), [
+			"deploy",
+		]);
 		expect(await run.done).toEqual({ stdout: "", stderr: "Error: not logged in\n", exitCode: 1 });
 		expect(run.screen()).not.toContain("Service");
 	});
@@ -469,7 +472,7 @@ describe("prompts()", () => {
 						: { issues: [{ message: "port must be a number" }] },
 			},
 		};
-		const schemaApp = new Crust("acme")
+		const schemaApp = defineCommand("acme")
 			.extend(prompts())
 			.args({ name: "slug", schema: minSlug, prompt: "Slug" })
 			.flags({
@@ -512,38 +515,44 @@ describe("prompts()", () => {
 	});
 
 	it("rejects prompt on unsupported argument, flag, and command definitions", async () => {
-		// Not a literal, so the compiler lets the key through, as it does for a JavaScript caller.
-		const unownedMeta = { prompt: "Nope" };
+		// Dynamic metadata can carry an unsupported key, as from a JavaScript caller.
+		const unownedMeta = { description: "Example", ...extraValues({ prompt: "Nope" }) };
 		const cases = [
 			[
 				"count flag",
 				() =>
-					new Crust("acme").extend(prompts()).flags({ v: { type: "count", prompt: "Verbose" } }),
+					defineCommand("acme")
+						.extend(prompts())
+						.flags({ v: { type: "count", prompt: "Verbose" } }),
 				{ subject: "flag", name: "v", reason: "invalid-owned-key" },
 			],
 			[
 				"exclusive group",
 				() =>
-					new Crust("acme").extend(prompts()).flags({
-						scope: { type: "exclusive", prompt: "Scope", flags: { a: { type: "string" } } },
-					}),
+					defineCommand("acme")
+						.extend(prompts())
+						.flags({
+							scope: { type: "exclusive", prompt: "Scope", flags: { a: { type: "string" } } },
+						}),
 				{ subject: "flag", name: "scope", reason: "invalid-owned-key" },
 			],
 			[
 				"exclusive member",
 				() =>
-					new Crust("acme").extend(prompts()).flags({
-						scope: {
-							type: "exclusive",
-							flags: { a: { type: "string", prompt: "Org" } },
-						},
-					}),
+					defineCommand("acme")
+						.extend(prompts())
+						.flags({
+							scope: {
+								type: "exclusive",
+								flags: { a: { type: "string", prompt: "Org" } },
+							},
+						}),
 				{ subject: "flag", name: "a", reason: "invalid-owned-key" },
 			],
 			[
 				"repeatable flag without choices",
 				() =>
-					new Crust("acme")
+					defineCommand("acme")
 						.extend(prompts())
 						.flags({ tags: { type: "string", multiple: true, prompt: "Tags" } }),
 				{ subject: "flag", name: "tags", reason: "invalid-owned-key" },
@@ -551,14 +560,14 @@ describe("prompts()", () => {
 			[
 				"variadic arg without choices",
 				() =>
-					new Crust("acme")
+					defineCommand("acme")
 						.extend(prompts())
 						.args({ name: "files", type: "string", variadic: true, prompt: "Files" }),
 				{ subject: "argument", name: "files", reason: "invalid-owned-key" },
 			],
 			[
 				"command metadata",
-				() => new Crust("acme", unownedMeta).extend(prompts()),
+				() => defineCommand("acme", unownedMeta).extend(prompts()),
 				{ subject: "command", name: "acme", reason: "unowned-key" },
 			],
 		] as const;

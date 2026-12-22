@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inspect } from "node:util";
 
-import { run, Crust, defineCommand } from "crustjs";
+import { run, defineCommand } from "crustjs";
 import { bearerAuth, defineApi } from "crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -487,12 +487,12 @@ describe("secret sentinel gate: stored credentials", () => {
 				spec: { openapi: "3.1.0", paths: {} },
 				baseUrl: "https://api.example.com",
 			}).auth(bearerAuth(clientOf(w).token));
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(acme.extension)
 				.add(
-					defineCommand("call", {}, (command) =>
-						command.use(acme.client).action(async ({ ctx }) => (await ctx.api).fetch("/me")),
-					),
+					defineCommand("call")
+						.use(acme.client)
+						.action(async ({ ctx }) => (await ctx.api).fetch("/me")),
 				);
 			const outcome = await run(app, ["call"]);
 			expect(outcome.status).toBe("failed");

@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { help, jsonInput } from "../extensions/index.ts";
 import { prompts } from "../extensions/prompts.ts";
-import { run as runApp, Crust, defineCommand, defineExtension } from "../index.ts";
+import { run as runApp, defineCommand, defineExtension } from "../index.ts";
 import type { NoKeys } from "../index.ts";
 import { captureExecute, withEnv } from "../testing/index.ts";
 import { runInteractive } from "../testing/interactive.ts";
@@ -72,10 +72,10 @@ function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "fo
 		},
 		...options,
 	});
-	const app = new Crust("acme")
+	const app = defineCommand("acme")
 		.extend(help(), config.extension)
-		.command("deploy", (command) =>
-			command
+		.add(
+			defineCommand("deploy")
 				.flags({
 					region: config.flag("region"),
 					replicas: config.flag("replicas"),
@@ -88,8 +88,8 @@ function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "fo
 					return flags;
 				}),
 		)
-		.command("ps", (command) =>
-			command
+		.add(
+			defineCommand("ps")
 				.flags({ format: config.flag("psFormat") })
 				.action(({ flags, stdout }) => stdout(`ps: ${flags.format}`)),
 		);
@@ -172,14 +172,16 @@ describe("flags take the files' values", () => {
 			name: "acme",
 			user: { tag: { type: "string" }, tags: { type: "string", multiple: true } },
 		});
-		const app = new Crust("acme").extend(config.extension).command("c", (command) =>
-			command
-				.flags({
-					tag: { ...config.flag("tag"), multiple: true },
-					tags: { ...config.flag("tags"), multiple: undefined },
-				})
-				.action(({ flags, stdout }) => stdout(JSON.stringify(flags))),
-		);
+		const app = defineCommand("acme")
+			.extend(config.extension)
+			.add(
+				defineCommand("c")
+					.flags({
+						tag: { ...config.flag("tag"), multiple: true },
+						tags: { ...config.flag("tags"), multiple: undefined },
+					})
+					.action(({ flags, stdout }) => stdout(JSON.stringify(flags))),
+			);
 		write(userFile(), { tag: "a", tags: ["b", "c"] });
 		const { stdout, stderr, exitCode } = await captureExecute(app, ["c"]);
 		expect(exitCode, stderr).toBe(0);
@@ -191,10 +193,10 @@ describe("flags take the files' values", () => {
 		const b = defineConfig({ name: "bbb", user: { region: { type: "string" } } });
 		write(join(root, "xdg", "aaa", "config.json"), { region: "from-a" });
 		write(join(root, "xdg", "bbb", "config.json"), { region: "from-b" });
-		const app = new Crust("x")
+		const app = defineCommand("x")
 			.extend(a.extension, b.extension)
-			.command("c", (command) =>
-				command
+			.add(
+				defineCommand("c")
 					.flags({ ra: a.flag("region"), rb: b.flag("region") })
 					.action(({ flags, stdout }) => stdout(`${flags.ra} ${flags.rb}`)),
 			);
@@ -222,8 +224,10 @@ describe("flags take the files' values", () => {
 
 	it("needs the Extension: a config flag without it is an unowned key", async () => {
 		const { config } = acme();
-		const app = new Crust("acme").command("ps", (command) =>
-			command.flags({ format: config.flag("psFormat") }).action(() => {}),
+		const app = defineCommand("acme").add(
+			defineCommand("ps")
+				.flags({ format: config.flag("psFormat") })
+				.action(() => {}),
 		);
 		const { exitCode, stderr } = await captureExecute(app, ["ps"]);
 		expect(exitCode).toBe(1);
@@ -234,14 +238,16 @@ describe("flags take the files' values", () => {
 it("composes with prompts(): a value found in a file is not asked for", async () => {
 	const { config } = acme();
 	// Listed after prompts(): the files are read before anything is asked, whatever the order.
-	const app = new Crust("acme").extend(prompts(), config.extension).command("deploy", (command) =>
-		command
-			.flags({
-				region: { ...config.flag("region"), prompt: "Region" },
-				replicas: { ...config.flag("replicas"), required: true, prompt: "Replicas" },
-			})
-			.action(({ flags, stdout }) => stdout(`${flags.region} x${flags.replicas}`)),
-	);
+	const app = defineCommand("acme")
+		.extend(prompts(), config.extension)
+		.add(
+			defineCommand("deploy")
+				.flags({
+					region: { ...config.flag("region"), prompt: "Region" },
+					replicas: { ...config.flag("replicas"), required: true, prompt: "Replicas" },
+				})
+				.action(({ flags, stdout }) => stdout(`${flags.region} x${flags.replicas}`)),
+		);
 	write(userFile(), { replicas: 2 });
 	const asked = runInteractive(app, ["deploy"]);
 	await asked.waitFor(/Region/);
@@ -257,10 +263,10 @@ it("does not fail on a file for a flag --input gave, wherever jsonInput() is lis
 		[jsonInput(), config.extension],
 		[config.extension, jsonInput()],
 	] as const) {
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(...extensions)
-			.command("ps", (command) =>
-				command
+			.add(
+				defineCommand("ps")
 					.flags({ format: config.flag("psFormat") })
 					.action(({ flags, stdout }) => stdout(`ps: ${flags.format}`)),
 			);
@@ -307,12 +313,16 @@ describe("the project file", () => {
 	it("warns once in a run, however often the run reads the files", async () => {
 		write(projectFile(), { pager: "less" });
 		const { config } = acme();
-		const app = new Crust("acme").extend(config.extension).command("show", (command) =>
-			command.flags({ region: config.flag("region") }).action(async ({ stdout }) => {
-				stdout(String(await config.get("pager")));
-				await config.list();
-			}),
-		);
+		const app = defineCommand("acme")
+			.extend(config.extension)
+			.add(
+				defineCommand("show")
+					.flags({ region: config.flag("region") })
+					.action(async ({ stdout }) => {
+						stdout(String(await config.get("pager")));
+						await config.list();
+					}),
+			);
 		const direct = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 		try {
 			const warning = `Warning: ${projectFile()} sets "pager", which only ${userFile()} may set; ignored.\n`;
@@ -342,7 +352,7 @@ const tool = () => {
 		project: { entry: { type: "string" } },
 		both: { region: { type: "string" } },
 	});
-	return { config, app: new Crust("acme").extend(config.extension) };
+	return { config, app: defineCommand("acme").extend(config.extension) };
 };
 
 describe("a setting only the project file may hold", () => {
@@ -458,7 +468,7 @@ describe("a setting only the project file may hold", () => {
 			name: "acme",
 			project: { entry: { type: "string" } },
 		});
-		const app = new Crust("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(config.extension);
 		write(userFile(), "{ broken");
 		expect(await captureExecute(app, ["config", "set", "entry", "src/main.ts"])).toMatchObject({
 			exitCode: 0,
@@ -659,7 +669,7 @@ describe("get, list and set", () => {
 			["tier", `:\n  - set "tier" in acme.config.json\n  - set "tier" in ${user}`],
 		] as const) {
 			// Under another flag name: the hint names the setting, as a file holds it.
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(config.extension)
 				.flags({ value: config.flag(key) })
 				.action(() => {});
@@ -878,7 +888,7 @@ describe("configCommand", () => {
 				tags: { type: "string", multiple: true, delimiter: "," },
 			},
 		});
-		const app = new Crust("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(config.extension);
 		write(userFile(), { verbose: true, tags: ["a"] });
 		for (const [key, text] of [
 			["verbose", ""],
@@ -919,7 +929,7 @@ describe("configCommand", () => {
 				},
 			},
 		});
-		const app = new Crust("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(config.extension);
 		expect((await captureExecute(app, ["config", "set", "hosts", "a,,b"])).exitCode).toBe(0);
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ hosts: ["a", "b"] });
 		expect(config.jsonSchema().properties).toMatchObject({
@@ -978,14 +988,12 @@ it("reads config after a -C Extension listed later changes the working directory
 				process.chdir(ctx.flags.dir);
 			}
 		});
-	const app = new Crust("acme")
+	const app = defineCommand("acme")
 		.extend(config.extension, chdir)
 		.add(
-			defineCommand("deploy", (command) =>
-				command
-					.flags({ replicas: config.flag("replicas") })
-					.action(({ flags, stdout }) => stdout(String(flags.replicas))),
-			),
+			defineCommand("deploy")
+				.flags({ replicas: config.flag("replicas") })
+				.action(({ flags, stdout }) => stdout(String(flags.replicas))),
 		);
 	const { stdout } = await captureExecute(app, ["-C", join(root, "other"), "deploy"], {
 		cwd: process.cwd(),

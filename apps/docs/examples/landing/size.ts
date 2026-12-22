@@ -1,10 +1,10 @@
 // @types: node
 import { stat } from "node:fs/promises";
 
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 
-const app = new Crust("size")
+const app = defineCommand("size")
 	.extend(json())
 	.args({ name: "file", type: "path", required: true })
 	.action(async ({ args }) => {

@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const run = new Crust("run")
+const run = defineCommand("run")
 	.args(
 		{ name: "task", type: "string", required: true },
 		{ name: "packages", type: "string", variadic: true },

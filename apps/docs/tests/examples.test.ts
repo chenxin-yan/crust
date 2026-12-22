@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Crust, run } from "crustjs";
+import { defineCommand, run } from "crustjs";
 import { help } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
 import { expect, it } from "vite-plus/test";
@@ -75,13 +75,16 @@ it("the docs overview command prints the file size as text or JSON without extra
 
 it("the disposable Context example cleans up after success and failure", async () => {
 	for (const fail of [false, true]) {
-		const app = new Crust("work").provide(database()).action(async ({ ctx, stdout }) => {
-			const db = await ctx.database;
-			if (fail) {
-				throw new Error("query failed");
-			}
-			stdout(db.query("select 1"));
-		});
+		const app = defineCommand("work")
+			.provide(database())
+			.use(database)
+			.action(async ({ ctx, stdout }) => {
+				const db = await ctx.database;
+				if (fail) {
+					throw new Error("query failed");
+				}
+				stdout(db.query("select 1"));
+			});
 		const outcome = await run(app, []);
 		expect(outcome.status).toBe(fail ? "failed" : "completed");
 		expect(outcome.stdout).toBe(
@@ -93,7 +96,7 @@ it("the disposable Context example cleans up after success and failure", async (
 });
 
 it("the audited confirmation example reads its Context only after a completed run", async () => {
-	const app = new Crust("my-cli").extend(audited, help()).add(list);
+	const app = defineCommand("my-cli").extend(audited, help()).add(list);
 	expect(await run(app, ["list"], { flags: { help: true } })).toMatchObject({
 		status: "handled",
 		by: "crust:help",
@@ -265,9 +268,11 @@ it("error-handling debug example prints a deep cause chain to its root", async (
 	for (let depth = 1; depth <= 6; depth++) {
 		error = new Error(`WRAPPER_${depth}`, { cause: error });
 	}
-	const app = new Crust("app").extend(debug).action(() => {
-		throw error;
-	});
+	const app = defineCommand("app")
+		.extend(debug)
+		.action(() => {
+			throw error;
+		});
 	const { stderr } = await captureExecute(app, ["--debug"]);
 	expect(stderr.match(/^(?:Caused by: )?Error: \w+$/gm)).toEqual([
 		"Error: WRAPPER_6",
@@ -279,9 +284,11 @@ it("error-handling debug example prints a deep cause chain to its root", async (
 it("error-handling debug example prints each error of a cause cycle once", async () => {
 	const first = new Error("CYCLE_A");
 	first.cause = new Error("CYCLE_B", { cause: first });
-	const app = new Crust("app").extend(debug).action(() => {
-		throw first;
-	});
+	const app = defineCommand("app")
+		.extend(debug)
+		.action(() => {
+			throw first;
+		});
 	const { stderr } = await captureExecute(app, ["--debug"]);
 	expect(stderr.match(/^(?:Caused by: )?Error: \w+$/gm)).toEqual([
 		"Error: CYCLE_A",
@@ -290,7 +297,7 @@ it("error-handling debug example prints each error of a cause cycle once", async
 });
 
 it("error-handling debug example prints no error fields besides stacks", async () => {
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.extend(debug)
 		.flags({ token: { type: "string" } })
 		.action(({ flags }) => {
@@ -331,16 +338,18 @@ it.each([
 });
 
 it("error-handling debug example leaves cancellation silent under --debug", async () => {
-	const app = new Crust("app").extend(debug).action(() => {
-		throw new DOMException("Cancelled", "AbortError");
-	});
+	const app = defineCommand("app")
+		.extend(debug)
+		.action(() => {
+			throw new DOMException("Cancelled", "AbortError");
+		});
 	expect(await captureExecute(app, ["--debug"])).toEqual({ stdout: "", stderr: "", exitCode: 130 });
 });
 
 it("build guide example names its root after the guide's `bin` launcher", async () => {
 	const example = await read("../examples/guide/build.ts");
 	const guide = await read("../content/docs/guide/build-and-distribution.mdx");
-	const rootName = /new Crust\("([^"]+)"\)/.exec(example)?.[1];
+	const rootName = /const cli = defineCommand\("([^"]+)"\)/.exec(example)?.[1];
 	const launcher = /node \.crust\/root\/bin\/([^.\s]+)\.js origin/.exec(guide)?.[1];
 	expect(launcher).toBeDefined();
 	expect(rootName).toBe(launcher);

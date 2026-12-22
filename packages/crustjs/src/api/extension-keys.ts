@@ -1,5 +1,4 @@
 import type { ExtensionTree } from "../command/extension-runtime.ts";
-import type { MaterializeCommandDefinition } from "../command/extensions-install.ts";
 import type { CommandNode } from "../command/node.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import type { ExtensionContext, ExtensionData, ExtensionDefaults } from "./extension.ts";
@@ -28,7 +27,6 @@ export const bindings: WeakMap<ExtensionContext, Binding | null> = /* @__PURE__ 
 export type ExtensionRuntime = (
 	node: CommandNode,
 	extensions: ReadonlyArray<ExtensionData>,
-	materializeCommandDefinition: MaterializeCommandDefinition,
 ) => ExtensionTree;
 
 /**

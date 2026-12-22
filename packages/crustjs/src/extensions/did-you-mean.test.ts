@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { snapshot, Crust, defineCommand, unknownCommand } from "../index.ts";
+import { snapshot, defineCommand, unknownCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { didYouMean } from "./did-you-mean.ts";
 import { jsonInput } from "./json-input.ts";
@@ -8,9 +8,9 @@ import { json } from "./json.ts";
 
 describe("didYouMean", () => {
 	it("adds the suggestion to Core's error line and prints nothing itself", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("deploy", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("deploy").action(() => {}));
 
 		expect(await captureExecute(app, ["delpoy"])).toEqual({
 			stdout: "",
@@ -19,32 +19,34 @@ describe("didYouMean", () => {
 		});
 	});
 
-	it("reports the unknown command even when a sibling recipe throws", async () => {
+	it("reports the unknown command even when a sibling declaration throws", async () => {
 		const built: Array<string> = [];
-		const app = new Crust("app").extend(didYouMean()).add(
-			defineCommand("build", (cmd) => {
-				built.push("build");
-				return cmd.action(() => {});
-			}),
-			defineCommand("broken", () => {
-				built.push("broken");
-				throw new Error("broken recipe");
-			}),
-		);
+		const app = defineCommand("app")
+			.extend(didYouMean())
+			.add(
+				defineCommand("build").defer((cmd) => {
+					built.push("build");
+					return cmd.action(() => {});
+				}),
+				defineCommand("broken").defer(() => {
+					built.push("broken");
+					throw new Error("broken declaration");
+				}),
+			);
 
 		const { stderr, exitCode } = await captureExecute(app, ["buld"]);
 
 		expect(stderr).toContain('Unknown command "buld"');
 		expect(stderr).toContain('Did you mean "build"?');
-		expect(stderr).not.toContain("broken recipe");
+		expect(stderr).not.toContain("broken declaration");
 		expect(exitCode).toBe(2);
 		expect(built).toEqual([]);
 	});
 
 	it("suggests a subcommand for a word a root action declines with unknownCommand()", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("build", (cmd) => cmd.action(() => {})))
+			.add(defineCommand("build").action(() => {}))
 			.args({ name: "script", type: "string", required: true })
 			.action(({ args, command }) => {
 				throw unknownCommand(command, args.script);
@@ -57,10 +59,10 @@ describe("didYouMean", () => {
 	});
 
 	it("breaks tied scores by canonical name", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("zebra", { aliases: ["cap"] }, (cmd) => cmd.action(() => {})))
-			.add(defineCommand("cat", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("zebra", { aliases: ["cap"] }).action(() => {}))
+			.add(defineCommand("cat").action(() => {}));
 
 		// localeCompare loads ICU collation, about 67 M instructions on Node.
 		const localeCompare = vi.spyOn(String.prototype, "localeCompare");
@@ -73,9 +75,9 @@ describe("didYouMean", () => {
 	});
 
 	it("suggests the canonical name when the input matches an alias", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("issue", { aliases: ["i", "issues"] }, (cmd) => cmd.action(() => {})));
+			.add(defineCommand("issue", { aliases: ["i", "issues"] }).action(() => {}));
 
 		// Two edits from the alias, three from the canonical name.
 		const { stderr, exitCode } = await captureExecute(app, ["issuesss"]);
@@ -88,10 +90,10 @@ describe("didYouMean", () => {
 		// Regression: the typo "insall" must suggest "install" (Lev 1), not
 		// "issue" via its 1-char alias "i". A short alias must not win simply
 		// because it is a prefix of the input.
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("issue", { aliases: ["i"] }, (cmd) => cmd.action(() => {})))
-			.add(defineCommand("install", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("issue", { aliases: ["i"] }).action(() => {}))
+			.add(defineCommand("install").action(() => {}));
 
 		const { stderr } = await captureExecute(app, ["insall"]);
 
@@ -100,10 +102,10 @@ describe("didYouMean", () => {
 	});
 
 	it("never suggests a `meta.hidden: true` command, even on a close match", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("build", (cmd) => cmd.action(() => {})))
-			.add(defineCommand("__complete", { hidden: true }, (cmd) => cmd.action(() => {})));
+			.add(defineCommand("build").action(() => {}))
+			.add(defineCommand("__complete", { hidden: true }).action(() => {}));
 
 		const { stderr } = await captureExecute(app, ["__complet"]);
 
@@ -112,10 +114,10 @@ describe("didYouMean", () => {
 	});
 
 	it("suggests prefixes and names within two edits", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("add", (cmd) => cmd.action(() => {})))
-			.add(defineCommand("install", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("add").action(() => {}))
+			.add(defineCommand("install").action(() => {}));
 
 		expect((await captureExecute(app, ["ins"])).stderr).toContain('Did you mean "install"?');
 		expect((await captureExecute(app, ["adz"])).stderr).toContain('Did you mean "add"?');
@@ -123,9 +125,9 @@ describe("didYouMean", () => {
 	});
 
 	it("never suggests a command for an empty word", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("add", (cmd) => cmd.action(() => {})))
+			.add(defineCommand("add").action(() => {}))
 			.args({ name: "script", type: "string", required: true })
 			.action(({ args, command }) => {
 				throw unknownCommand(command, args.script);
@@ -138,9 +140,10 @@ describe("didYouMean", () => {
 	});
 
 	it("suggests a flag of the command the unknown flag was given to", async () => {
-		const app = new Crust("app").extend(didYouMean()).add(
-			defineCommand("create", (cmd) =>
-				cmd
+		const app = defineCommand("app")
+			.extend(didYouMean())
+			.add(
+				defineCommand("create")
 					.flags({
 						template: { type: "string", aliases: ["tpl"] },
 						color: { type: "boolean", default: true, aliases: ["ansi"] },
@@ -148,8 +151,7 @@ describe("didYouMean", () => {
 						secret: { type: "string", hidden: true },
 					})
 					.action(() => {}),
-			),
-		);
+			);
 		const stderrOf = async (...argv: Array<string>) => (await captureExecute(app, argv)).stderr;
 
 		expect(await captureExecute(app, ["create", "--tempalte", "vue"])).toEqual({
@@ -167,7 +169,9 @@ describe("didYouMean", () => {
 	});
 
 	it("never suggests the flag the error already names", async () => {
-		const app = new Crust("app").extend(didYouMean(), jsonInput(), json()).action(() => {});
+		const app = defineCommand("app")
+			.extend(didYouMean(), jsonInput(), json())
+			.action(() => {});
 
 		const { stderr } = await captureExecute(app, ["--input", '{"json":true}']);
 
@@ -181,9 +185,13 @@ describe("didYouMean", () => {
 	] as const)(
 		"keeps a flag suggestion in the JSON error under --json, listed %s json()",
 		async (_, extensions) => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(...extensions)
-				.command("deploy", (c) => c.flags({ region: { type: "string" } }).action(() => {}));
+				.add(
+					defineCommand("deploy")
+						.flags({ region: { type: "string" } })
+						.action(() => {}),
+				);
 
 			const { stderr, exitCode } = await captureExecute(app, [
 				"deploy",
@@ -206,15 +214,15 @@ describe("didYouMean", () => {
 		["after", [json(), didYouMean()]],
 	] as const)("an unknown command under --json, listed %s json()", (_, extensions) => {
 		const app = () =>
-			new Crust("app")
+			defineCommand("app")
 				.extend(...extensions)
-				.command("math", (m) => m.add(defineCommand("add", (c) => c.action(() => {}))))
+				.add(defineCommand("math").add(defineCommand("add").action(() => {})))
 				.add(
-					defineCommand("deploy", (c) =>
-						c.args({ name: "path", type: "string" }).action(({ args, command }) => {
+					defineCommand("deploy")
+						.args({ name: "path", type: "string" })
+						.action(({ args, command }) => {
 							throw unknownCommand(command, args.path ?? "");
 						}),
-					),
 				);
 
 		it.each([
@@ -256,10 +264,10 @@ describe("didYouMean", () => {
 	});
 
 	it("prints JSON for an unknown nested command under a root that takes passthrough words", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean(), json())
 			.args({ name: "words", type: "string", variadic: "passthrough" })
-			.command("math", (m) => m.add(defineCommand("add", (c) => c.action(() => {}))))
+			.add(defineCommand("math").add(defineCommand("add").action(() => {})))
 			.action(() => {});
 
 		const { stderr, exitCode } = await captureExecute(app, ["math", "ad", "--json"]);
@@ -273,12 +281,14 @@ describe("didYouMean", () => {
 
 	it("suggests once when an application throws the same error again", async () => {
 		const parent = await snapshot(
-			new Crust("app").add(defineCommand("deploy", (c) => c.action(() => {}))),
+			defineCommand("app").add(defineCommand("deploy").action(() => {})),
 		);
 		const error = unknownCommand(parent, "delpoy");
-		const rethrowing = new Crust("app").extend(didYouMean(), json()).action(() => {
-			throw error;
-		});
+		const rethrowing = defineCommand("app")
+			.extend(didYouMean(), json())
+			.action(() => {
+				throw error;
+			});
 
 		await captureExecute(rethrowing, ["--json"]);
 		const { stderr } = await captureExecute(rethrowing, ["--json"]);
@@ -289,9 +299,9 @@ describe("didYouMean", () => {
 	});
 
 	it("keeps the text report when --json is typed but json() is not installed", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(didYouMean())
-			.add(defineCommand("deploy", (c) => c.action(() => {})));
+			.add(defineCommand("deploy").action(() => {}));
 
 		const { stderr } = await captureExecute(app, ["delpoy", "--json"]);
 

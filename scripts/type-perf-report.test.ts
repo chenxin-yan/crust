@@ -94,6 +94,17 @@ describe("type performance report", () => {
 		);
 		expect(chained).toContain('void at(app, ["cmd-0", "n-0"]);');
 		expect(chained).toContain("\t.add(command0)\n\t.add(command1)\n");
+		expect(chained).toContain('defineCommand("type-perf-consumer",');
+		expect(chained).toContain('defineCommand("nested-0", { aliases: ["n-0"] }).use(context0)');
+		expect(chained).not.toContain("(command) =>");
+
+		const recipes = generateConsumerSource(10, false, false, false, "recipes");
+		expect(recipes).toContain('new Crust("type-perf-consumer",');
+		expect(recipes).toContain(
+			'defineCommand("nested-0", { aliases: ["n-0"] }, (command) => command.use(context0)',
+		);
+		expect(recipes.match(/^void run\(app, \[/gm)).toHaveLength(5);
+		expect(recipes).toContain('void at(app, ["cmd-0", "n-0"]);');
 
 		const legacy = generateConsumerSource(10, false, false, false, "methods");
 		expect(legacy.match(/^void app\.run\(\[/gm)).toHaveLength(5);
@@ -111,20 +122,22 @@ describe("type performance report", () => {
 		const source = generateConsumerSource(10, false, true);
 		const factories = Array.from({ length: 60 }, (_, index) => `wide${index}`);
 		const instances = factories.map((factory) => `${factory}()`).join(", ");
-		expect(source).toContain(`command.use(${factories.join(", ")})`);
+		expect(source).toContain(`defineCommand("wide-command").use(${factories.join(", ")})`);
 		expect(source).toContain(`.provide(${instances});\n`);
 		expect(source).toContain(`\t.provide(${instances})\n\t.add(wideCommand)\n`);
-		expect(source).toContain('new Crust("type-perf-wide").extend(wideExtension)');
+		expect(source).toContain(
+			'defineCommand("type-perf-wide").extend(wideExtension).use(wideExtension)',
+		);
 	});
 
 	it("passes 60 Extensions with flags, Contexts and commands to one .extend() call", () => {
 		const source = generateConsumerSource(10, false, false, true);
 		const extensions = Array.from({ length: 60 }, (_, index) => `wideExtension${index}`);
 		expect(source).toContain(
-			`new Crust("type-perf-wide-extensions").extend(${extensions.join(", ")})`,
+			`defineCommand("type-perf-wide-extensions").extend(${extensions.join(", ")}).use(wideExtension59)`,
 		);
 		expect(source).toContain(
-			'const wideExtension59 = defineExtension("type-perf-wide-extension-59").globalFlags({ "wide-extension-59": { type: "boolean" } }).provide(defineContext("wide-extension-59").setup(() => 59)()).add(defineCommand("wide-extension-command-59", (command) => command));',
+			'const wideExtension59 = defineExtension("type-perf-wide-extension-59").globalFlags({ "wide-extension-59": { type: "boolean" } }).provide(defineContext("wide-extension-59").setup(() => 59)()).add(defineCommand("wide-extension-command-59"));',
 		);
 		expect(source).not.toContain("wide59");
 	});
@@ -183,14 +196,22 @@ describe("type performance report", () => {
 		try {
 			declareCore(
 				legacy,
-				`export { defineCommand, defineContext, defineExtension, defineFlag } from "./dist/index.js";
+				`import type { AnyCommandDefinition } from "./dist/index.js";
+				export { defineContext, defineExtension, defineFlag } from "./dist/index.js";
+				type Recipe = (command: Child) => Child;
+				declare class Child extends Crust {
+					args(spec: unknown): this;
+					use(...contexts: unknown[]): this;
+				}
+				export declare function defineCommand(name: string, recipe: Recipe): AnyCommandDefinition;
+				export declare function defineCommand(name: string, options: unknown, recipe: Recipe): AnyCommandDefinition;
 				export declare class Crust {
 					constructor(name: string, options?: unknown);
 					flags(flags: unknown): this;
 					provide(...contexts: unknown[]): this;
 					extend(...extensions: unknown[]): this;
 					add(...commands: unknown[]): this;
-					action(handler: (context: Record<"ctx" | "flags", Record<string, unknown>>) => void): this;
+					action(handler: (context: Record<"ctx" | "flags" | "args", Record<string, unknown>>) => void): this;
 					run(path: string[], input: unknown): void;
 					at(path: string[]): void;
 				}`,

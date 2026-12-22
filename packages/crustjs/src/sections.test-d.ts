@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../tests/helpers.ts";
 import { defineExtension } from "./api/extension.ts";
-import { Crust, defineCommand } from "./command/crust.ts";
+import { defineCommand } from "./command/crust.ts";
 import { sectionsFor, visibleSectionsFor } from "./sections.ts";
 
 // An Extension names itself as the consumer inside its own hook, with no separate id variable.
@@ -13,12 +13,10 @@ const webDocs = defineExtension("acme:web-docs").build(({ snapshot }) => {
 });
 type _id = Expect<Equal<typeof webDocs.id, "acme:web-docs">>;
 
-const deploy = defineCommand(
-	"deploy",
-	{ sections: [{ title: "Screenshots", body: "![preview](preview.png)", only: [webDocs] }] },
-	(command) => command.action(() => {}),
-);
-void new Crust("my-cli").add(deploy).extend(webDocs);
+const deploy = defineCommand("deploy", {
+	sections: [{ title: "Screenshots", body: "![preview](preview.png)", only: [webDocs] }],
+}).action(() => {});
+void defineCommand("my-cli").add(deploy).extend(webDocs);
 
 // An id string is a consumer too; any other value is not.
 sectionsFor(undefined, "acme:web-docs");

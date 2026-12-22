@@ -19,7 +19,6 @@ import {
 	snapshot,
 	execute,
 	run as runApp,
-	Crust,
 	CrustError,
 	defineCommand,
 	defineExtension,
@@ -111,7 +110,7 @@ function buildApi({
 }
 
 function buildApp(options: BuildOptions = {}) {
-	return new Crust("tool").extend(buildApi(options).extension);
+	return defineCommand("tool").extend(buildApi(options).extension);
 }
 
 /** A real HTTP server on a free local port, so `fetch()` follows redirects for real. */
@@ -547,10 +546,10 @@ describe("the spec", () => {
 
 /** A module that sends `method` with `api -X` and prints the method `fetch()` was given. */
 const methodScript = (method: string) => `
-	import { Crust, execute } from "./index.ts";
+	import { defineCommand, execute } from "./index.ts";
 	import { defineApi } from "./openapi/define-api.ts";
 	globalThis.fetch = async (url, init) => new Response(init.method);
-	const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+	const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
 	process.exitCode = await execute(app, { argv: ["api", "/x", "-X", ${JSON.stringify(method)}] });
 `;
 
@@ -613,7 +612,7 @@ describe("api <path>", () => {
 
 		for (const flag of [[], ["--json"]]) {
 			let pagesSeen = 0;
-			const app = new Crust("tool").extend(
+			const app = defineCommand("tool").extend(
 				buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
 					.extension,
 				unrelated,
@@ -648,7 +647,7 @@ describe("api <path>", () => {
 			result: (value) => void results.push(value),
 		}));
 		let pagesSeen = 0;
-		const app = new Crust("tool").extend(
+		const app = defineCommand("tool").extend(
 			buildApi({ paginate: () => (pagesSeen++ === 0 ? { path: "/users?page=2" } : undefined) })
 				.extension,
 			render,
@@ -884,7 +883,7 @@ describe("api <path>", () => {
 		"writes a body's bytes to a pipe unchanged, whatever its type, on %s",
 		(_runtime, command, options) => {
 			const script = `
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url) => url.pathname === "/zip"
 				? new Response(new TextEncoder().encode("PK\\n"), { headers: { "content-type": "application/zip" } })
@@ -893,7 +892,7 @@ describe("api <path>", () => {
 					: url.pathname === "/json"
 						? new Response("{}", { headers: { "content-type": "application/json" } })
 						: new Response(new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0x80, 0x0a]));
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", process.argv.at(-1)] });
 		`;
 			const run = (path: string) =>
@@ -927,10 +926,10 @@ describe("api <path>", () => {
 			const fs = process.getBuiltinModule("node:fs");
 			const { fstatSync } = fs;
 			fs.fstatSync = (fd, ...rest) => (fd === 1 ? { isCharacterDevice: () => true, rdev: 0 } : fstatSync(fd, ...rest));
-			const { Crust, execute } = await import("./index.ts");
+			const { defineCommand, execute } = await import("./index.ts");
 			const { defineApi } = await import("./openapi/define-api.ts");
 			globalThis.fetch = async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { headers: { "content-type": "application/zip" } });
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/export.zip"] });
 		`;
 		const { stdout, stderr, status } = spawnSync(command, [...options, "-e", script], {
@@ -1237,7 +1236,7 @@ describe("api <path>", () => {
 			const calls = stubFetch();
 			const message = `Cannot request ${href}: only URLs on https://api.example.com are allowed`;
 			const withoutAuth = defineApi({ spec, baseUrl: "https://api.example.com/v1/" });
-			for (const app of [buildApp(), new Crust("tool").extend(withoutAuth.extension)]) {
+			for (const app of [buildApp(), defineCommand("tool").extend(withoutAuth.extension)]) {
 				const outcome = await runApp(app, ["api"], {
 					args: { path },
 					flags: { header: ["Authorization: Bearer secret", "X-Api-Key: secret"] },
@@ -1275,10 +1274,10 @@ describe("api <path>", () => {
 		["bun", "bun", []],
 	])("reads --body - from stdin on %s", (_runtime, command, options) => {
 		const script = `
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " " + init.body);
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 		const run = spawnSync(command, [...options, "-e", script], {
@@ -1301,11 +1300,11 @@ describe("api <path>", () => {
 		"reads --body - from stdin that already ended as empty on %s",
 		(_runtime, command, options) => {
 			const script = `
-			import { Crust, execute } from "./index.ts";
+			import { defineCommand, execute } from "./index.ts";
 			import { defineApi } from "./openapi/define-api.ts";
 			globalThis.fetch = async (url, init) => new Response(init.method + " [" + init.body + "]");
 			for await (const _ of process.stdin);
-			const app = new Crust("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
+			const app = defineCommand("tool").extend(defineApi({ spec: {}, baseUrl: "https://api.example.com" }).extension);
 			process.exitCode = await execute(app, { argv: ["api", "/echo", "--body", "-"] });
 		`;
 			const run = spawnSync(command, [...options, "-e", script], {
@@ -1420,7 +1419,7 @@ describe("api preview <path>", () => {
 
 	it("returns the preview as the JSON result under --json, and api <path> still requests a path", async () => {
 		const calls = stubFetch();
-		const app = new Crust("tool").extend(json(), buildApi().extension);
+		const app = defineCommand("tool").extend(json(), buildApi().extension);
 
 		const preview = await captureExecute(app, ["api", "preview", "/users", "--json"]);
 		await captureExecute(app, ["api", "/preview"]);
@@ -1430,7 +1429,8 @@ describe("api preview <path>", () => {
 	});
 
 	it("describes a preview's --body without stdin or @file, which it refuses", async () => {
-		const api = (await snapshot(new Crust("tool").extend(buildApi().extension))).subCommands.api;
+		const api = (await snapshot(defineCommand("tool").extend(buildApi().extension))).subCommands
+			.api;
 
 		expect(api?.subCommands.preview?.flags.body?.description).not.toMatch(/stdin|@file/);
 	});
@@ -1641,15 +1641,17 @@ describe("the api client", () => {
 	it("is shared with app commands that declare it", async () => {
 		const calls = stubFetch(() => new Response('{"id":"u1"}'));
 		const acme = buildApi();
-		const app = new Crust("tool").extend(acme.extension).add(
-			defineCommand("whoami", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx, stdout }) => {
-					const api = await ctx.api;
-					const response = await api.fetch("/me", { headers: { accept: "application/json" } });
-					stdout(`${api.baseUrl} ${await response.text()}`);
-				}),
-			),
-		);
+		const app = defineCommand("tool")
+			.extend(acme.extension)
+			.add(
+				defineCommand("whoami", {})
+					.use(acme.client)
+					.action(async ({ ctx, stdout }) => {
+						const api = await ctx.api;
+						const response = await api.fetch("/me", { headers: { accept: "application/json" } });
+						stdout(`${api.baseUrl} ${await response.text()}`);
+					}),
+			);
 		const { stdout, exitCode } = await captureExecute(app, ["whoami"]);
 
 		expect({ stdout, exitCode }).toEqual({
@@ -1667,17 +1669,19 @@ describe("the api client", () => {
 		const calls = stubFetch();
 		const authCalls: Array<number> = [];
 		const acme = buildApi({ auth });
-		const app = new Crust("tool").extend(acme.extension).add(
-			defineCommand("sync", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => {
-					const api = await ctx.api;
-					authCalls.push(auth.mock.calls.length);
-					await api.fetch("https://api.example.com/v1/a");
-					authCalls.push(auth.mock.calls.length);
-					await api.fetch("/b");
-				}),
-			),
-		);
+		const app = defineCommand("tool")
+			.extend(acme.extension)
+			.add(
+				defineCommand("sync", {})
+					.use(acme.client)
+					.action(async ({ ctx }) => {
+						const api = await ctx.api;
+						authCalls.push(auth.mock.calls.length);
+						await api.fetch("https://api.example.com/v1/a");
+						authCalls.push(auth.mock.calls.length);
+						await api.fetch("/b");
+					}),
+			);
 		await captureExecute(app, ["sync"]);
 
 		expect(calls.map(({ url, headers }) => [url, headers.authorization])).toEqual([
@@ -1697,15 +1701,17 @@ describe("the api client", () => {
 				: new Response("{}"),
 		);
 		const acme = buildApi({ auth });
-		const app = new Crust("tool").extend(acme.extension).add(
-			defineCommand("public", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => {
-					const api = await ctx.api;
-					await api.fetch("/old", { auth: false, headers: { accept: "application/json" } });
-					await fetchNextPage(api, "/users?page=2", { auth: false });
-				}),
-			),
-		);
+		const app = defineCommand("tool")
+			.extend(acme.extension)
+			.add(
+				defineCommand("public", {})
+					.use(acme.client)
+					.action(async ({ ctx }) => {
+						const api = await ctx.api;
+						await api.fetch("/old", { auth: false, headers: { accept: "application/json" } });
+						await fetchNextPage(api, "/users?page=2", { auth: false });
+					}),
+			);
 		const { exitCode } = await captureExecute(app, ["public"]);
 
 		expect(exitCode).toBe(0);
@@ -1723,20 +1729,22 @@ describe("the api client", () => {
 			const calls = stubFetch();
 			const errors: Array<unknown> = [];
 			const acme = buildApi({ auth });
-			const app = new Crust("tool").extend(acme.extension).add(
-				defineCommand("leak", {}, (command) =>
-					command.use(acme.client).action(async ({ ctx }) => {
-						const api = await ctx.api;
-						const headers = { authorization: "Bearer secret", "x-api-key": "secret" };
-						for (const path of [
-							"https://elsewhere.example.com/b",
-							"https://api.example.com@elsewhere.example.com/b",
-						]) {
-							errors.push(await api.fetch(path, { headers }).catch((error: unknown) => error));
-						}
-					}),
-				),
-			);
+			const app = defineCommand("tool")
+				.extend(acme.extension)
+				.add(
+					defineCommand("leak", {})
+						.use(acme.client)
+						.action(async ({ ctx }) => {
+							const api = await ctx.api;
+							const headers = { authorization: "Bearer secret", "x-api-key": "secret" };
+							for (const path of [
+								"https://elsewhere.example.com/b",
+								"https://api.example.com@elsewhere.example.com/b",
+							]) {
+								errors.push(await api.fetch(path, { headers }).catch((error: unknown) => error));
+							}
+						}),
+				);
 			await captureExecute(app, ["leak"]);
 
 			expect(errors).toEqual([
@@ -1801,16 +1809,18 @@ describe("the api client", () => {
 		const acme = buildApi({
 			paginate: (response) => void seen.push(response.redirected),
 		});
-		const app = new Crust("tool").extend(acme.extension).add(
-			defineCommand("probe", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => {
-					const api = await ctx.api;
-					const moved = await api.fetch("/old");
-					const direct = await api.fetch("/new");
-					seen.push(moved.redirected, moved.clone().redirected, direct.redirected);
-				}),
-			),
-		);
+		const app = defineCommand("tool")
+			.extend(acme.extension)
+			.add(
+				defineCommand("probe", {})
+					.use(acme.client)
+					.action(async ({ ctx }) => {
+						const api = await ctx.api;
+						const moved = await api.fetch("/old");
+						const direct = await api.fetch("/new");
+						seen.push(moved.redirected, moved.clone().redirected, direct.redirected);
+					}),
+			);
 		await captureExecute(app, ["probe"]);
 		await captureExecute(app, ["api", "/old", "--paginate"]);
 
@@ -1849,26 +1859,28 @@ describe("the api client", () => {
 		const acme = defineApi({ spec, baseUrl: `${api.url}/v1` }).auth(() => ({
 			"X-Api-Key": "secret",
 		}));
-		const app = new Crust("tool").extend(acme.extension).add(
-			defineCommand("probe", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx, stdout }) => {
-					const client = await ctx.api;
-					for (const response of [
-						await client.fetch("/moved"),
-						await client.fetch("/away"),
-						await client.fetch("/away-overridden", { headers: { "X-Api-Key": "override" } }),
-						await client.fetch("/away-cookie", { headers: { Cookie: "session=secret" } }),
-						await client.fetch("/created", {
-							method: "POST",
-							body: "{}",
-							headers: { "content-type": "application/json" },
-						}),
-					]) {
-						stdout(`${response.status} ${await response.text()}`);
-					}
-				}),
-			),
-		);
+		const app = defineCommand("tool")
+			.extend(acme.extension)
+			.add(
+				defineCommand("probe", {})
+					.use(acme.client)
+					.action(async ({ ctx, stdout }) => {
+						const client = await ctx.api;
+						for (const response of [
+							await client.fetch("/moved"),
+							await client.fetch("/away"),
+							await client.fetch("/away-overridden", { headers: { "X-Api-Key": "override" } }),
+							await client.fetch("/away-cookie", { headers: { Cookie: "session=secret" } }),
+							await client.fetch("/created", {
+								method: "POST",
+								body: "{}",
+								headers: { "content-type": "application/json" },
+							}),
+						]) {
+							stdout(`${response.status} ${await response.text()}`);
+						}
+					}),
+			);
 		try {
 			const { stdout, stderr } = await captureExecute(app, ["probe"]);
 
@@ -1896,7 +1908,7 @@ describe("the api client", () => {
 				? new Response(null, { status: 302, headers: { location: "https://other.example.com/" } })
 				: new Response("{}"),
 		);
-		const app = new Crust("tool").extend(
+		const app = defineCommand("tool").extend(
 			defineApi({ spec, baseUrl: "https://api.example.com/v1/" }).extension,
 		);
 		const { exitCode } = await captureExecute(app, [

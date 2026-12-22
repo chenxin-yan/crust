@@ -3,7 +3,7 @@
 // the scripted fetch of the token source.
 import { rmSync } from "node:fs";
 
-import { run, Crust, defineCommand } from "crustjs";
+import { run, defineCommand } from "crustjs";
 import { bearerAuth, defineApi } from "crustjs/openapi";
 import type { ApiClient } from "crustjs/openapi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -71,13 +71,15 @@ async function withApi(
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: options.baseUrl ?? "https://api.example.com/v1",
 	}).auth(bearerAuth(auth.token));
-	const app = new Crust("acme").extend(acme.extension).add(
-		defineCommand("call", {}, (command) =>
-			command.use(acme.client).action(async ({ ctx }) => {
-				await use(await ctx.api);
-			}),
-		),
-	);
+	const app = defineCommand("acme")
+		.extend(acme.extension)
+		.add(
+			defineCommand("call")
+				.use(acme.client)
+				.action(async ({ ctx }) => {
+					await use(await ctx.api);
+				}),
+		);
 	const outcome = await run(app, ["call"], undefined, { signal: options.signal });
 	if (outcome.status === "failed") {
 		throw outcome.error;

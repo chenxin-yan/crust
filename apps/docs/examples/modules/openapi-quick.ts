@@ -1,4 +1,4 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 import { defineApi } from "crustjs/openapi";
 
@@ -8,6 +8,8 @@ const api = defineApi({
 	baseUrl: "https://api.acme.example",
 });
 
-const app = new Crust("acme").extend(json(), api.extension).add(...api.commands);
+const app = defineCommand("acme")
+	.extend(json(), api.extension)
+	.add(...api.commands);
 
 await execute(app);

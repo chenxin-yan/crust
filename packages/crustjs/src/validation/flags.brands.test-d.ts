@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { FlagsDef } from "../types.ts";
-import type { ContextOwnedFlags, FlagRecordErrors } from "./flags.brands.ts";
+import type { FlagRecordErrors } from "./flags.brands.ts";
 
 {
 	// record errors are keyed by the offending flag's name; valid flags stay out
@@ -23,12 +23,4 @@ import type { ContextOwnedFlags, FlagRecordErrors } from "./flags.brands.ts";
 	type Mixed = FlagRecordErrors<FlagsDef & { out: Bad }>;
 	type _dynamic = Expect<Equal<Dynamic, unknown>>;
 	type _mixed = Expect<Equal<keyof Mixed, "out">>;
-}
-
-{
-	// distributes over a Context union: one flagless member must not erase the others' owned flags
-	type Owner = { readonly _ownedFlags?: { alpha: { type: "string" } } };
-	type Plain = { readonly _ownedFlags?: {} };
-	// oxlint-disable-next-line typescript/no-generated-empty-object-type -- the plain member owns no flags, so `{}` is the result under test
-	type _union = Expect<Equal<ContextOwnedFlags<Owner | Plain>, { alpha: { type: "string" } } | {}>>;
 }

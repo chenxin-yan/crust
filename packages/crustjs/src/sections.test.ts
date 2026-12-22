@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { definingOf } from "./api/context.ts";
 import { defineExtension } from "./api/extension.ts";
-import { defineCommand, Crust } from "./command/crust.ts";
+import { defineCommand } from "./command/crust.ts";
 import { snapshot as snapshotApp } from "./command/invocation.ts";
 import { normalizeSection, sectionsFor, visibleSectionsFor } from "./sections.ts";
 
@@ -64,39 +64,23 @@ const section = <const T extends string>(title: T) => ({ title, body: `${title} 
 
 describe("visibleSectionsFor", () => {
 	it("collects audience-visible sections in canonical path order and skips hidden trees", async () => {
-		const app = new Crust("demo", {
+		const app = defineCommand("demo", {
 			sections: [section("Root"), { ...section("Agents"), only: [agentDocs] }],
 		})
+			.add(defineCommand("zeta", { sections: [section("Zeta")] }).action(() => {}))
 			.add(
-				defineCommand("zeta", { sections: [section("Zeta")] }, (command) =>
-					command.action(() => {}),
+				defineCommand("hidden", { hidden: true, sections: [section("Hidden")] }).add(
+					defineCommand("leak", { sections: [section("Leak")] }).action(() => {}),
 				),
 			)
 			.add(
-				defineCommand("hidden", { hidden: true, sections: [section("Hidden")] }, (command) =>
-					command.add(
-						defineCommand("leak", { sections: [section("Leak")] }, (child) =>
-							child.action(() => {}),
-						),
-					),
+				defineCommand("branch", {}).add(
+					defineCommand("leaf", {
+						sections: [{ ...section("Terminal"), only: [terminal] }],
+					}).action(() => {}),
 				),
 			)
-			.add(
-				defineCommand("branch", {}, (command) =>
-					command.add(
-						defineCommand(
-							"leaf",
-							{ sections: [{ ...section("Terminal"), only: [terminal] }] },
-							(child) => child.action(() => {}),
-						),
-					),
-				),
-			)
-			.add(
-				defineCommand("alpha", { sections: [section("Alpha")] }, (command) =>
-					command.action(() => {}),
-				),
-			);
+			.add(defineCommand("alpha", { sections: [section("Alpha")] }).action(() => {}));
 
 		const groups = visibleSectionsFor(await snapshotApp(app), terminal);
 
@@ -116,18 +100,14 @@ describe("visibleSectionsFor", () => {
 				content: sections.map(({ title }) => title).join("\n"),
 			})),
 		);
-		const deploy = defineCommand(
-			"deploy",
-			{
-				sections: [
-					{ title: "Safety", body: "Run preview first." },
-					{ title: "Screenshots", body: "![preview](preview.png)", only: [webDocs] },
-					{ title: "Terminal", body: "Help only", except: [webDocs] },
-				],
-			},
-			(command) => command.action(() => {}),
-		);
-		const snapshot = await snapshotApp(new Crust("my-cli").add(deploy).extend(webDocs));
+		const deploy = defineCommand("deploy", {
+			sections: [
+				{ title: "Safety", body: "Run preview first." },
+				{ title: "Screenshots", body: "![preview](preview.png)", only: [webDocs] },
+				{ title: "Terminal", body: "Help only", except: [webDocs] },
+			],
+		}).action(() => {});
+		const snapshot = await snapshotApp(defineCommand("my-cli").add(deploy).extend(webDocs));
 
 		expect(await definingOf(webDocs).build?.({ snapshot })).toEqual([
 			{ path: "deploy/docs.md", content: "Safety\nScreenshots" },

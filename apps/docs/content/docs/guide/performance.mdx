@@ -7,7 +7,7 @@ Each command should do only the work it needs. If `deploy` is the only command t
 
 ## Keep command definitions lightweight
 
-Crust can read a [command definition](/docs/guide/commands#split-across-files) to route a command, render help, or validate a build. Use the command recipe to describe arguments, flags, and behavior. Put work that needs real user data or external services in the action.
+Crust reads a [command definition](/docs/guide/commands#split-across-files) to route a command, render help, or validate a build. Keep declarations focused on arguments, flags, and structure, and put work that needs real user data or external services in the action. If a command builds a large subtree or runs expensive declaration work that sibling commands and parent help don't need, wrap its body in [`.defer()`](/docs/api/crust#defercallback).
 
 For example, declare a `--region` flag when defining `deploy`. Fetch the list of live deployment targets only when the user runs it.
 
@@ -16,15 +16,15 @@ For example, declare a `--region` flag when defining `deploy`. Fetch the list of
 Use static imports by default. If a deployment SDK is slow to initialize and only `deploy` needs it, load the module that uses it inside the action:
 
 ```ts
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
-const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
-  command.action(async () => {
-    const { deploy } = await import("./deploy.ts");
-    await deploy();
-  }),
-);
+const deploy = defineCommand("deploy").action(async () => {
+  const { deploy } = await import("./deploy.ts");
+  await deploy();
+});
+
+const app = defineCommand("my-cli").extend(help()).add(deploy);
 
 await execute(app);
 ```

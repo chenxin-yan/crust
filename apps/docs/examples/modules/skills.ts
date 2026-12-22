@@ -1,22 +1,20 @@
 //#region extension
-import { Crust, defineCommand } from "crustjs";
+import { defineCommand } from "crustjs";
 import { help } from "crustjs/extensions";
 import { skills } from "crustjs/skills";
 
-const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
-	command.action(() => {}),
-);
+const deploy = defineCommand("deploy", { description: "Deploy the app" }).action(() => {});
 
-export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
+export const app = defineCommand("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.add(deploy)
 	.extend(help(), skills());
 //#endregion
 
 //#region files
-import { Crust as FilesCrust } from "crustjs";
+import { defineCommand as defineFilesCommand } from "crustjs";
 import { skillFiles } from "crustjs/skills";
 
-export const filesApp = new FilesCrust("my-cli", {
+export const filesApp = defineFilesCommand("my-cli", {
 	description: "Manage deployments",
 	version: "1.2.3",
 }).extend(skillFiles({ extras: ["skills/deploy-guide"] }));
@@ -40,18 +38,14 @@ console.log(files);
 import { defineCommand as defineSectionCommand } from "crustjs";
 import { skills as sectionSkills } from "crustjs/skills";
 
-export const documentedDeploy = defineSectionCommand(
-	"deploy",
-	{
-		sections: [
-			{ title: "Safety", body: "Run preview first." },
-			{
-				title: "Agent procedure",
-				body: "Inspect preview output.",
-				only: [sectionSkills],
-			},
-		],
-	},
-	(command) => command.action(() => {}),
-);
+export const documentedDeploy = defineSectionCommand("deploy", {
+	sections: [
+		{ title: "Safety", body: "Run preview first." },
+		{
+			title: "Agent procedure",
+			body: "Inspect preview output.",
+			only: [sectionSkills],
+		},
+	],
+}).action(() => {});
 //#endregion

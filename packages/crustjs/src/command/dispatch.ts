@@ -117,7 +117,7 @@ interface LazySnapshots {
 /**
  * Lazy `rootCommand` / `command` projections. Most invocations read only the routed
  * command (help checks `hasAction`) or root metadata (version, update checks), so
- * `rootCommand` projects its children, and runs their pending recipes, only when they
+ * `rootCommand` projects its children, and expands their deferred bodies, only when they
  * are read. Both share one cache, so the routed snapshot is the same object inside
  * the root projection.
  */
@@ -275,10 +275,14 @@ async function dispatchIn(
 	// An explicit zero also takes precedence over an Extension's default.
 	let actionExitCode: number | undefined;
 
-	// The resolver takes the last instance of a name, so a replacement wins.
-	const contexts = resolvedNode.contexts.map(({ instance }) => instance);
+	const contexts = [...resolvedNode.contexts];
 	const replacements = (provide ?? []).map(definingOf);
-	contextRuntimeIn(replacements)?.mergeProvideReplacements(contexts, replacements);
+	contextRuntimeIn(replacements)?.mergeProvideReplacements(
+		contexts,
+		replacements,
+		resolvedNode,
+		route.commandPath.join(" "),
+	);
 	const resolver = createContextResolver(
 		contexts,
 		resolvedNode.flagContexts,
@@ -309,7 +313,7 @@ async function dispatchIn(
 			const context = {
 				args: validated.args,
 				flags: validated.flags,
-				ctx: resolver.bag(contexts),
+				ctx: resolver.bag(resolvedNode.demands),
 				signal,
 				get command() {
 					return snapshots.command();

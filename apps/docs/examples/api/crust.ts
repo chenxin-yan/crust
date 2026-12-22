@@ -1,5 +1,5 @@
 //#region define
-import { run, at, Crust, defineCommand, defineContext, defineFlag } from "crustjs";
+import { run, at, defineCommand, defineContext, defineFlag } from "crustjs";
 
 const verbose = defineFlag({ type: "boolean" });
 const logging = defineContext("logging")
@@ -13,25 +13,26 @@ const logging = defineContext("logging")
 	}));
 const auth = defineContext("auth").setup(() => ({ user: "Ada" }));
 
-// Inert until added; `.use()` declares the Contexts this command needs.
-const deploy = defineCommand("deploy", { description: "Deploy an application" }, (command) =>
-	command
-		.use(logging, auth)
-		.args({ name: "target", type: "string", required: true })
-		.action(async ({ args, ctx, stdout }) => {
-			(await ctx.logging).debug(`deploying ${args.target}`);
-			stdout(`${(await ctx.auth).user} deployed ${args.target}`);
-		}),
-);
+// `.use()` declares the Contexts this command needs.
+const deploy = defineCommand("deploy", { description: "Deploy an application" })
+	.use(logging, auth)
+	.args({ name: "target", type: "string", required: true })
+	.action(async ({ args, ctx, stdout }) => {
+		(await ctx.logging).debug(`deploying ${args.target}`);
+		stdout(`${(await ctx.auth).user} deployed ${args.target}`);
+	});
 //#endregion
 
 //#region root
 import { help, version } from "crustjs/extensions";
 
-const app = new Crust("my-cli", { description: "Deploy tool", version: "1.2.3" })
-	.provide(logging(), auth()) // providers must precede the definitions that use them
-	.add(deploy, deploy.as("ship"))
-	.command("status", (command) => command.action(({ stdout }) => stdout("ok")))
+const app = defineCommand("my-cli", { description: "Deploy tool", version: "1.2.3" })
+	.provide(logging(), auth())
+	.add(
+		deploy,
+		deploy.as("ship"),
+		defineCommand("status").action(({ stdout }) => stdout("ok")),
+	)
 	.extend(version(), help());
 //#endregion
 
@@ -54,7 +55,7 @@ console.log(shipped.status); // => completed
 //#region execute
 import { execute } from "crustjs";
 
-const sync = new Crust("sync").action(async ({ signal, stdout }) => {
+const sync = defineCommand("sync").action(async ({ signal, stdout }) => {
 	const response = await fetch("https://example.com/export", { signal });
 	stdout(await response.text());
 });

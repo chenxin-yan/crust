@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineFlag } from "../api/flags.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { run } from "../command/run-invocation.ts";
 import type { LocalValueBrand } from "../validation/shared.ts";
 
@@ -20,7 +20,7 @@ declare const nest: StandardSchema<Nest<string>, Nest<string>>;
 // Compile-time regression checks; intentionally never invoked.
 // the schema output type reaches the Command Action
 function _typecheckTheSchemaOutputTypeReachesTheCommandAction() {
-	new Crust("cli")
+	defineCommand("cli")
 		.args({ name: "port", schema: port() })
 		.flags({ tag: { type: "string", schema: port() } })
 		.action((_ctx) => {
@@ -34,7 +34,7 @@ function _typecheckTheSchemaOutputTypeReachesTheCommandAction() {
 // token: `string`, `boolean`, or an array of them for multiple and variadic definitions
 function _typecheckSchemaInputAcceptsTheParserValue() {
 	const stringToNumber = z.string().transform((value) => value.length);
-	new Crust("cli")
+	defineCommand("cli")
 		.args(
 			{ name: "count", schema: z.coerce.number() },
 			{ name: "files", variadic: true, schema: z.array(z.string()) },
@@ -54,63 +54,73 @@ function _typecheckSchemaInputAcceptsTheParserValue() {
 	// a fixed-length tuple overlaps the token array when every position accepts a token
 	const coercedPair = z.tuple([z.coerce.number(), z.coerce.number()]);
 	const mixedPair = z.tuple([z.union([z.string(), z.number()]), z.enum(["a", "b"])]);
-	new Crust("cli").args({ name: "pair", variadic: true, schema: coercedPair }).flags({
-		pair: { type: "string", multiple: true, schema: coercedPair },
-		mixed: { type: "string", multiple: true, schema: mixedPair },
-		switches: { type: "boolean", multiple: true, schema: z.tuple([z.boolean(), z.literal(true)]) },
-	});
-	new Crust("cli").args({ name: "mixed", variadic: true, schema: mixedPair });
+	defineCommand("cli")
+		.args({ name: "pair", variadic: true, schema: coercedPair })
+		.flags({
+			pair: { type: "string", multiple: true, schema: coercedPair },
+			mixed: { type: "string", multiple: true, schema: mixedPair },
+			switches: {
+				type: "boolean",
+				multiple: true,
+				schema: z.tuple([z.boolean(), z.literal(true)]),
+			},
+		});
+	defineCommand("cli").args({ name: "mixed", variadic: true, schema: mixedPair });
 	// every variadic mode hands its schema string[]
-	new Crust("cli").args({ name: "command", variadic: "passthrough", schema: z.array(z.string()) });
-	new Crust("cli").args({
+	defineCommand("cli").args({
+		name: "command",
+		variadic: "passthrough",
+		schema: z.array(z.string()),
+	});
+	defineCommand("cli").args({
 		name: "extra",
 		variadic: "afterDoubleDash",
 		schema: z.array(z.string()),
 	});
 
 	// @ts-expect-error -- receives a string token
-	new Crust("cli").args({ name: "n", schema: z.number() });
+	defineCommand("cli").args({ name: "n", schema: z.number() });
 	// @ts-expect-error -- a variadic receives string[]
-	new Crust("cli").args({ name: "files", variadic: true, schema: z.string().optional() });
+	defineCommand("cli").args({ name: "files", variadic: true, schema: z.string().optional() });
 	// @ts-expect-error -- a passthrough argument receives string[]
-	new Crust("cli").args({ name: "command", variadic: "passthrough", schema: z.string() });
+	defineCommand("cli").args({ name: "command", variadic: "passthrough", schema: z.string() });
 	// @ts-expect-error -- an "afterDoubleDash" argument receives string[]
-	new Crust("cli").args({ name: "extra", variadic: "afterDoubleDash", schema: z.string() });
-	new Crust("cli").flags({
+	defineCommand("cli").args({ name: "extra", variadic: "afterDoubleDash", schema: z.string() });
+	defineCommand("cli").flags({
 		// @ts-expect-error -- forgot z.coerce: receives a string
 		n: { type: "string", schema: z.number().optional() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- an env-sourced string flag still receives a string
 		n: { type: "string", env: "N", schema: z.number() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a boolean flag receives a boolean
 		on: { type: "boolean", schema: z.string().optional() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- z.stringbool() parses strings, but a boolean flag hands it a boolean
 		on: { type: "boolean", schema: z.stringbool() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a multiple flag receives string[]
 		tag: { type: "string", multiple: true, schema: z.string().optional() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a tuple position must accept a string token
 		pair: { type: "string", multiple: true, schema: z.tuple([z.number()]) },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- every tuple position must accept a string token
 		pair: { type: "string", multiple: true, schema: z.tuple([z.coerce.number(), z.number()]) },
 	});
 	// @ts-expect-error -- a variadic tuple position must accept a string token
-	new Crust("cli").args({
+	defineCommand("cli").args({
 		name: "pair",
 		variadic: true,
 		schema: z.tuple([z.string(), z.number()]),
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a boolean tuple position must accept a boolean token
 		on: { type: "boolean", multiple: true, schema: z.tuple([z.string()]) },
 	});
@@ -131,7 +141,7 @@ function _typecheckJsonFlagSchemaInputAcceptsJsonData() {
 		role: z.enum(["admin", "member"]).optional(),
 		meta: z.object({ tags: z.array(z.string()), extra: z.unknown() }).optional(),
 	});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			body: { type: "json", schema: user },
 			any: { type: "json", schema: z.unknown() },
@@ -147,31 +157,31 @@ function _typecheckJsonFlagSchemaInputAcceptsJsonData() {
 	// @ts-expect-error -- run() takes the schema input
 	void run(app, [], { flags: { body: { role: "owner" } } });
 
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a Date is not JSON data
 		when: { type: "json", schema: z.date() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a bigint is not JSON data
 		big: { type: "json", schema: z.bigint() },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a required Date property accepts no JSON object
 		body: { type: "json", schema: z.object({ at: z.date() }) },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- JSON has no symbol keys, so no JSON object has this required one
 		keyed: { type: "json", schema: symbolKeyed },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- every tuple, whatever its rest, starts with a Date
 		rest: { type: "json", schema: z.tuple([z.date()], z.string()) },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a string flag hands its schema a string, never an object
 		body: { type: "string", schema: user },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a json schema flag takes one occurrence
 		bodies: { type: "json", multiple: true, schema: z.array(user) },
 	});
@@ -205,7 +215,7 @@ function _typecheckJsonFlagRecursiveSchemaInput() {
 	}
 	const tree: z.ZodType<Tree, Tree> = z.object({ children: z.array(z.lazy(() => tree)) });
 
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		link: { type: "json", schema: link },
 		even: { type: "json", schema: even },
 		odd: { type: "json", schema: odd },
@@ -216,7 +226,7 @@ function _typecheckJsonFlagRecursiveSchemaInput() {
 		next: Loop;
 	}
 	const loop: z.ZodType<Loop, Loop> = z.object({ next: z.lazy(() => loop) });
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- every Loop holds another, so no finite value exists
 		loop: { type: "json", schema: loop },
 	});
@@ -231,10 +241,10 @@ function _typecheckAHelperNamesTheSchemaInput() {
 	const stringFlag = <Out>(schema: StandardSchema<string | undefined, Out>) =>
 		defineFlag({ type: "string", schema });
 	const anyArg = <Out>(schema: StandardSchema<unknown, Out>) =>
-		new Crust("cli").args({ name: "port", schema });
+		defineCommand("cli").args({ name: "port", schema });
 	const stored = z.coerce.number().int();
 
-	new Crust("cli")
+	defineCommand("cli")
 		.flags({ size: stringFlag(z.string().transform((value) => value.length)) })
 		.action((_ctx) => {
 			type _flagOutput = Expect<Equal<(typeof _ctx.flags)["size"], number>>;

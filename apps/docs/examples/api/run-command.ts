@@ -1,7 +1,7 @@
-import { Crust, execute, runCommand } from "crustjs";
+import { defineCommand, execute, runCommand } from "crustjs";
 
-const app = new Crust("service")
-	.command("status", (command) => command.action(({ stdout }) => stdout("Ready")))
+const app = defineCommand("service")
+	.add(defineCommand("status").action(({ stdout }) => stdout("Ready")))
 	.action(async (context) => {
 		const outcome = await runCommand(context, ["status"]);
 		if (outcome.status === "failed") {

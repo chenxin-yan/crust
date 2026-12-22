@@ -555,7 +555,7 @@ export function createSnapshotProjector(
 	};
 	/**
 	 * A child that is not built yet is projected from its static metadata. Only
-	 * `meta.sections` (a recipe's own Contexts add sections) and the body build it.
+	 * `meta.sections` (a command's own Contexts add sections) and the body build it.
 	 */
 	const projectChild = (parent: CommandNode, entry: ChildEntry): CommandSnapshot => {
 		const built = parent.children.built.get(entry);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defineExtension } from "../api/extension.ts";
 import type { Renderer } from "../api/extension.ts";
-import { Crust } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
 import { rendersResult } from "./io.ts";
 import { run } from "./run-invocation.ts";
@@ -11,7 +11,7 @@ const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
 function probeApp(renderer: Renderer) {
 	const seen: Array<unknown> = [];
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.extend(
 			defineExtension("render")
 				.flags({ render: { type: "boolean" } })
@@ -42,7 +42,7 @@ describe("rendersResult", () => {
 
 	it("is false without a Renderer selector", async () => {
 		let seen: unknown;
-		const app = new Crust("app").action(({ stdout }) => {
+		const app = defineCommand("app").action(({ stdout }) => {
 			seen = rendersResult(stdout);
 		});
 		await execute(app, { argv: [], io: quiet });
@@ -70,7 +70,7 @@ describe("rendersResult", () => {
 
 	it("is false for a stream that inherits from a rendered stdout", async () => {
 		let seen: Array<boolean> = [];
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(defineExtension("render").renderer(() => ({ text() {}, diag() {}, result() {} })))
 			.action(({ stdout }) => {
 				const other: typeof stdout = Object.setPrototypeOf(

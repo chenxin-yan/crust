@@ -487,167 +487,161 @@ export function createApiCommand(
 		readonly preview: PreviewCommandDefinition;
 	},
 ): ApiCommandDefinition {
-	return defineCommand(
-		"api",
-		{
-			description:
-				"Send a request to any endpoint, or browse the OpenAPI spec; prefer a specific command when one exists",
-		},
-		(command) =>
-			command
-				.use(client)
-				.add(preview)
-				.args(pathArg)
-				.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
-				.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
-					// When the selected Renderer renders the result, the result is the output.
-					const resultRendered = rendersResult(stdout);
-					const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
-					if (flags.list && flags.spec !== undefined) {
-						throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
-							flag: "spec",
-						});
-					}
-					if (
-						browse !== undefined &&
-						(args.path !== undefined ||
-							flags.method !== undefined ||
-							flags.header !== undefined ||
-							flags.field !== undefined ||
-							flags.body !== undefined ||
-							flags.paginate)
-					) {
-						throw new CrustError(
-							"PARSE",
-							`--${browse} sends no request: leave out the path, -X, -H, -F, --body and --paginate.`,
-							{ flag: browse },
+	return defineCommand("api", {
+		description:
+			"Send a request to any endpoint, or browse the OpenAPI spec; prefer a specific command when one exists",
+	})
+		.use(client)
+		.add(preview)
+		.args(pathArg)
+		.flags({ ...browseFlags, ...requestFlags, ...paginateFlag })
+		.action(async ({ args, flags, ctx, signal, stdin, stdout, stderr }) => {
+			// When the selected Renderer renders the result, the result is the output.
+			const resultRendered = rendersResult(stdout);
+			const browse = flags.list ? "list" : flags.spec !== undefined ? "spec" : undefined;
+			if (flags.list && flags.spec !== undefined) {
+				throw new CrustError("PARSE", "Flags --list and --spec cannot be used together", {
+					flag: "spec",
+				});
+			}
+			if (
+				browse !== undefined &&
+				(args.path !== undefined ||
+					flags.method !== undefined ||
+					flags.header !== undefined ||
+					flags.field !== undefined ||
+					flags.body !== undefined ||
+					flags.paginate)
+			) {
+				throw new CrustError(
+					"PARSE",
+					`--${browse} sends no request: leave out the path, -X, -H, -F, --body and --paginate.`,
+					{ flag: browse },
+				);
+			}
+			if (flags.list) {
+				const listed = listOperations(await loadSpec(), unavailable());
+				if (resultRendered) {
+					return listed;
+				}
+				for (const { unavailable: code, ...entry } of listed) {
+					const mark = code === undefined ? [] : [`[unavailable: ${code}]`];
+					stdout([...Object.values(entry), ...mark].join(" "));
+				}
+				return undefined;
+			}
+			if (flags.spec !== undefined) {
+				const found = specFor(await loadSpec(), flags.spec);
+				if (resultRendered) {
+					return found;
+				}
+				stdout(JSON.stringify(found));
+				return undefined;
+			}
+			if (args.path === undefined) {
+				throw new CrustError(
+					"VALIDATION",
+					'Missing required argument "<path>" (or pass --list or --spec)',
+				);
+			}
+			const givenPath = args.path;
+			if (flags.paginate && paginate === undefined) {
+				throw new Error("--paginate: this CLI does not configure pagination");
+			}
+			const {
+				path,
+				method,
+				headers,
+				body: requestBody,
+			} = await passThroughRequest(baseUrl, givenPath, flags, signal, (value) =>
+				readBody(value, signal, stdin),
+			);
+
+			const api = await ctx.api;
+			/** The response and body of each page: just one without --paginate. Fails after a non-2xx page. */
+			async function* pages(): AsyncGenerator<Page> {
+				let request: SentPage = {
+					path,
+					init: { method, headers, ...(requestBody !== undefined && { body: requestBody }) },
+					method,
+				};
+				// What messages show: the request's path as given, never a query added by -F.
+				let shown = givenPath;
+				let response = await api.fetch(request.path, request.init);
+				for (let pageNumber = 2; ; pageNumber++) {
+					const page = flags.paginate ? response.clone() : undefined;
+					yield { response, bytes: new Uint8Array(await response.arrayBuffer()) };
+					if (!response.ok) {
+						throw new ApiResponseError(
+							response,
+							`${request.method} ${withoutQuery(shown)}: HTTP ${response.status} ${response.statusText}`.trimEnd(),
 						);
 					}
-					if (flags.list) {
-						const listed = listOperations(await loadSpec(), unavailable());
-						if (resultRendered) {
-							return listed;
-						}
-						for (const { unavailable: code, ...entry } of listed) {
-							const mark = code === undefined ? [] : [`[unavailable: ${code}]`];
-							stdout([...Object.values(entry), ...mark].join(" "));
-						}
-						return undefined;
+					const next: ApiRequest | undefined = page && paginate ? await paginate(page) : undefined;
+					if (next === undefined) {
+						return;
 					}
-					if (flags.spec !== undefined) {
-						const found = specFor(await loadSpec(), flags.spec);
-						if (resultRendered) {
-							return found;
-						}
-						stdout(JSON.stringify(found));
-						return undefined;
-					}
-					if (args.path === undefined) {
-						throw new CrustError(
-							"VALIDATION",
-							'Missing required argument "<path>" (or pass --list or --spec)',
-						);
-					}
-					const givenPath = args.path;
-					if (flags.paginate && paginate === undefined) {
-						throw new Error("--paginate: this CLI does not configure pagination");
-					}
-					const {
-						path,
-						method,
-						headers,
-						body: requestBody,
-					} = await passThroughRequest(baseUrl, givenPath, flags, signal, (value) =>
-						readBody(value, signal, stdin),
-					);
+					request = nextPage(baseUrl, request, next, pageNumber);
+					shown = next.path;
+					response = await fetchNextPage(api, request.path, request.init);
+				}
+			}
 
-					const api = await ctx.api;
-					/** The response and body of each page: just one without --paginate. Fails after a non-2xx page. */
-					async function* pages(): AsyncGenerator<Page> {
-						let request: SentPage = {
-							path,
-							init: { method, headers, ...(requestBody !== undefined && { body: requestBody }) },
-							method,
-						};
-						// What messages show: the request's path as given, never a query added by -F.
-						let shown = givenPath;
-						let response = await api.fetch(request.path, request.init);
-						for (let pageNumber = 2; ; pageNumber++) {
-							const page = flags.paginate ? response.clone() : undefined;
-							yield { response, bytes: new Uint8Array(await response.arrayBuffer()) };
-							if (!response.ok) {
-								throw new ApiResponseError(
-									response,
-									`${request.method} ${withoutQuery(shown)}: HTTP ${response.status} ${response.statusText}`.trimEnd(),
-								);
-							}
-							const next: ApiRequest | undefined =
-								page && paginate ? await paginate(page) : undefined;
-							if (next === undefined) {
-								return;
-							}
-							request = nextPage(baseUrl, request, next, pageNumber);
-							shown = next.path;
-							response = await fetchNextPage(api, request.path, request.init);
-						}
+			/** Prints each page's body; when the result is rendered, yields a successful page's body as JSON data instead. */
+			async function* bodies(): AsyncGenerator<JsonValue, undefined> {
+				// Why a body can only be printed as text; undefined when stdout is a pipe or file, which
+				// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
+				// cannot hold bytes, and raw bytes can garble a terminal.
+				let refusal: string | undefined;
+				if (flags.paginate) {
+					refusal = "--paginate prints only text and JSON bodies";
+				} else if (resultRendered) {
+					refusal =
+						"the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results";
+				} else if (stdout.isTTY) {
+					refusal = "redirect or pipe stdout to save it instead of printing it to the terminal";
+				}
+				for await (const { response, bytes } of pages()) {
+					if (refusal === undefined) {
+						stdout.write(bytes);
+						continue;
 					}
-
-					/** Prints each page's body; when the result is rendered, yields a successful page's body as JSON data instead. */
-					async function* bodies(): AsyncGenerator<JsonValue, undefined> {
-						// Why a body can only be printed as text; undefined when stdout is a pipe or file, which
-						// gets every body's exact bytes, like gh api and curl. A page is one NDJSON line, JSON
-						// cannot hold bytes, and raw bytes can garble a terminal.
-						let refusal: string | undefined;
+					const text = bodyText(bytes);
+					if (text === undefined) {
+						if (response.ok) {
+							const type = response.headers.get("content-type") ?? "no Content-Type";
+							throw new Error(
+								`api: ${flags.paginate ? "a --paginate page" : "the response"} body is binary (${type}); ${refusal}`,
+							);
+						}
+						continue;
+					}
+					if (!resultRendered) {
 						if (flags.paginate) {
-							refusal = "--paginate prints only text and JSON bodies";
-						} else if (resultRendered) {
-							refusal =
-								"the result holds only text and JSON bodies, so write the bytes to stdout without the output format that prints results";
-						} else if (stdout.isTTY) {
-							refusal = "redirect or pipe stdout to save it instead of printing it to the terminal";
+							stdout(compactJson(text));
+						} else if (text !== "") {
+							stdout(text.replace(/\r?\n$/, ""));
 						}
-						for await (const { response, bytes } of pages()) {
-							if (refusal === undefined) {
-								stdout.write(bytes);
-								continue;
-							}
-							const text = bodyText(bytes);
-							if (text === undefined) {
-								if (response.ok) {
-									const type = response.headers.get("content-type") ?? "no Content-Type";
-									throw new Error(
-										`api: ${flags.paginate ? "a --paginate page" : "the response"} body is binary (${type}); ${refusal}`,
-									);
-								}
-								continue;
-							}
-							if (!resultRendered) {
-								if (flags.paginate) {
-									stdout(compactJson(text));
-								} else if (text !== "") {
-									stdout(text.replace(/\r?\n$/, ""));
-								}
-							} else if (!response.ok) {
-								if (text !== "") {
-									stderr(text.replace(/\r?\n$/, ""));
-								}
-							} else if (flags.paginate || text !== "") {
-								yield bodyValue(text);
-							}
+					} else if (!response.ok) {
+						if (text !== "") {
+							stderr(text.replace(/\r?\n$/, ""));
 						}
-						return undefined;
+					} else if (flags.paginate || text !== "") {
+						yield bodyValue(text);
 					}
-					// When the result is rendered, every page body is in it, as one array.
-					if (flags.paginate && resultRendered) {
-						return await Array.fromAsync(bodies());
-					}
-					let result: JsonValue | undefined;
-					for await (const value of bodies()) {
-						result = value;
-					}
-					return result;
-				}),
-	);
+				}
+				return undefined;
+			}
+			// When the result is rendered, every page body is in it, as one array.
+			if (flags.paginate && resultRendered) {
+				return await Array.fromAsync(bodies());
+			}
+			let result: JsonValue | undefined;
+			for await (const value of bodies()) {
+				result = value;
+			}
+			return result;
+		});
 }
 
 /** One response of `api <path>` with its body. */

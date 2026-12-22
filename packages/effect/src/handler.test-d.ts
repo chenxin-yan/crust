@@ -1,4 +1,4 @@
-import { Crust, defineContext } from "crustjs";
+import { defineCommand, defineContext } from "crustjs";
 import type { CrustCommandContext } from "crustjs";
 import { defineEnv } from "crustjs/env";
 import { Context, Effect, Layer } from "effect";
@@ -24,8 +24,9 @@ const db = layer("db", Layer.succeed(Db, { query: (sql) => sql }));
 const config = defineContext("config").setup(() => ({ prefix: "cfg" }));
 
 // args / flags / ctx inference is unchanged versus a plain action, in both forms.
-new Crust("cli")
+defineCommand("cli")
 	.provide(db(), config())
+	.use(db, config)
 	.args({ name: "table", type: "string", required: true })
 	.flags({ limit: { type: "number" } })
 	.action(
@@ -39,8 +40,9 @@ new Crust("cli")
 			return database.query(`${prefix}:${args.table}`);
 		}),
 	);
-new Crust("cli")
+defineCommand("cli")
 	.provide(db(), config())
+	.use(db, config)
 	.args({ name: "table", type: "string", required: true })
 	.flags({ limit: { type: "number" } })
 	.action(
@@ -91,38 +93,59 @@ type _AnyValue = Expect<
 const broken = defineContext("broken").setup(async () => {
 	throw new Error("setup failed");
 });
-new Crust("cli").provide(broken()).action(
-	// @ts-expect-error -- a Context whose setup only throws does not provide Db.
-	handler(function* () {
-		return yield* Db;
-	}),
-);
+defineCommand("cli")
+	.provide(broken())
+	.use(broken)
+	.action(
+		// @ts-expect-error -- a Context whose setup only throws does not provide Db.
+		handler(function* () {
+			return yield* Db;
+		}),
+	);
 
 // A layer() with a non-literal name provides nothing: its entry cannot be tied to the path.
 declare const dynamicName: string;
 const dynamic = layer(dynamicName, Layer.succeed(Db, { query: (sql) => sql }));
-new Crust("cli").provide(dynamic()).action(
-	// @ts-expect-error -- open-name layer does not provide Db.
-	handler(function* () {
-		return yield* Db;
-	}),
-);
+defineCommand("cli")
+	.provide(dynamic())
+	.use(dynamic)
+	.action(
+		// @ts-expect-error -- open-name layer does not provide Db.
+		handler(function* () {
+			return yield* Db;
+		}),
+	);
 
-// A service without a layer() on the path is rejected, in both forms.
-new Crust("cli").provide(db()).action(
-	// @ts-expect-error -- no cache layer on the path.
-	handler(function* () {
-		return yield* Cache;
-	}),
-);
-new Crust("cli").provide(db()).action(
-	handler(() =>
+defineCommand("cli")
+	.provide(db())
+	.action(
+		// @ts-expect-error -- supplying the layer without .use(db) does not make Db available.
+		handler(function* () {
+			return yield* Db;
+		}),
+	);
+
+// A service without a declared layer() is rejected, in both forms.
+defineCommand("cli")
+	.provide(db())
+	.use(db)
+	.action(
 		// @ts-expect-error -- no cache layer on the path.
-		Effect.gen(function* () {
+		handler(function* () {
 			return yield* Cache;
 		}),
-	),
-);
+	);
+defineCommand("cli")
+	.provide(db())
+	.use(db)
+	.action(
+		handler(() =>
+			// @ts-expect-error -- no cache layer on the path.
+			Effect.gen(function* () {
+				return yield* Cache;
+			}),
+		),
+	);
 
 // A fully composed Layer is required: unmet requirements are rejected.
 const needsCache = Layer.effect(
@@ -141,53 +164,71 @@ type _ServiceRequirement = Expect<
 >;
 
 // service() of a Context the command's ctx does not hold is rejected, in both forms.
-new Crust("cli").provide(db()).action(
-	// @ts-expect-error -- no config Context on the path.
-	handler(function* () {
-		return yield* service(config);
-	}),
-);
-new Crust("cli").provide(db()).action(
-	handler(() =>
+defineCommand("cli")
+	.provide(db())
+	.use(db)
+	.action(
 		// @ts-expect-error -- no config Context on the path.
-		Effect.gen(function* () {
+		handler(function* () {
 			return yield* service(config);
 		}),
-	),
-);
+	);
+defineCommand("cli")
+	.provide(db())
+	.use(db)
+	.action(
+		handler(() =>
+			// @ts-expect-error -- no config Context on the path.
+			Effect.gen(function* () {
+				return yield* service(config);
+			}),
+		),
+	);
 // A Context of the same name with another value type is rejected too.
 const otherConfig = defineContext("config").setup(() => ({ prefix: 1 }));
-new Crust("cli").provide(config()).action(
-	// @ts-expect-error -- ctx.config holds { prefix: string }.
-	handler(function* () {
-		return yield* service(otherConfig);
-	}),
-);
+defineCommand("cli")
+	.provide(config())
+	.use(config)
+	.action(
+		// @ts-expect-error -- ctx.config holds { prefix: string }.
+		handler(function* () {
+			return yield* service(otherConfig);
+		}),
+	);
 // A same-name factory with a wider value is rejected too: the brand is invariant.
 const widerConfig = defineContext("config").setup(() => ({ prefix: "cfg", extra: 1 }));
-new Crust("cli").provide(config()).action(
-	// @ts-expect-error -- ctx.config holds { prefix: string }.
-	handler(function* () {
-		return (yield* service(widerConfig)).extra;
-	}),
-);
+defineCommand("cli")
+	.provide(config())
+	.use(config)
+	.action(
+		// @ts-expect-error -- ctx.config holds { prefix: string }.
+		handler(function* () {
+			return (yield* service(widerConfig)).extra;
+		}),
+	);
 // A handler defined outside .action() annotates its input with the Contexts it pulls.
 const standalone = handler(function* (
 	_input: CrustCommandContext<any, any, { config: { prefix: string } }>,
 ) {
 	return (yield* service(config)).prefix;
 });
-new Crust("cli").provide(config()).action(standalone);
+defineCommand("cli").provide(config()).use(config).action(standalone);
 // @ts-expect-error -- no config Context on the path.
-new Crust("cli").provide(db()).action(standalone);
-// A Context the command uses (not only provides) satisfies service().
-new Crust("cli").provide(config()).command("show", (cmd) =>
-	cmd.use(config).action(
-		handler(function* () {
-			return (yield* service(config)).prefix;
-		}),
-	),
-);
+defineCommand("cli").provide(db()).use(db).action(standalone);
+// @ts-expect-error -- supplying a Context without .use(config) does not satisfy service().
+defineCommand("cli").provide(config()).action(standalone);
+// A command can use a Context supplied by its parent.
+defineCommand("cli")
+	.provide(config())
+	.add(
+		defineCommand("show")
+			.use(config)
+			.action(
+				handler(function* () {
+					return (yield* service(config)).prefix;
+				}),
+			),
+	);
 
 const env = defineEnv("env", {
 	PORT: { type: "number", default: 3000 },

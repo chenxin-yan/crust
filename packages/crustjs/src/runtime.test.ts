@@ -3,12 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../tests/helpers.ts";
 import { run } from "./command/run-invocation.ts";
-import { snapshot, Crust, defineContext, defineCommand, defineExtension } from "./index.ts";
+import { snapshot, defineContext, defineCommand, defineExtension } from "./index.ts";
 import type { AnyCrust } from "./index.ts";
 
 describe("runtime structured invocation", () => {
 	it("checks choices and number ranges", async () => {
-		const app = new Crust("run").flags({
+		const app = defineCommand("run").flags({
 			tag: { type: "string", multiple: true, choices: ["ok"] },
 			port: { type: "integer", min: 1 },
 		});
@@ -22,7 +22,7 @@ describe("runtime structured invocation", () => {
 	});
 
 	it("preserves URL identity, copies JSON, and rejects wrong value kinds", async () => {
-		const app = new Crust("values")
+		const app = defineCommand("values")
 			.flags({
 				endpoint: { type: "url" },
 				config: { type: "json" },
@@ -67,7 +67,7 @@ describe("runtime structured invocation", () => {
 	it("copies a JSON value nested 50,000 levels deep", async () => {
 		const depth = 50_000;
 		const data = parseJsonText(`${"[".repeat(depth)}${"]".repeat(depth)}`);
-		const app = new Crust("deep")
+		const app = defineCommand("deep")
 			.flags({ data: { type: "json" } })
 			.action(({ flags }) => flags.data);
 
@@ -88,7 +88,9 @@ describe("runtime structured invocation", () => {
 	});
 
 	it("passes on an error a JSON value's getter throws, a TypeError included", async () => {
-		const app = new Crust("getter").flags({ data: { type: "json" } }).action(() => {});
+		const app = defineCommand("getter")
+			.flags({ data: { type: "json" } })
+			.action(() => {});
 		const unreadable = new TypeError("unreadable");
 		const data = {
 			get n(): number {
@@ -102,7 +104,7 @@ describe("runtime structured invocation", () => {
 
 	it("validates required values and schemas before a noAction hook", async () => {
 		let schemas = 0;
-		const app = new Crust("handled")
+		const app = defineCommand("handled")
 			.args({ name: "file", type: "string", required: true })
 			.flags({
 				config: {
@@ -143,14 +145,13 @@ describe("local metadata boundaries", () => {
 		const title = "Notes" as string;
 		const audience: [string, ...Array<string>] = ["help"];
 		const config = { sections: [{ title, body: "text", only: audience }] };
-		const app = new Crust("cli", config).flags({ verbose: { type: "boolean" } });
+		const app = defineCommand("cli", config).flags({ verbose: { type: "boolean" } });
 		audience.push("man");
 		expect((await snapshot(app)).meta.sections?.[0]?.only).toEqual(["help"]);
-		const child = defineCommand("child", { aliases: ["c", "c"] }, (b) => b);
-		expect((await snapshot(new Crust("cli").add(child))).subCommands.child?.meta.aliases).toEqual([
-			"c",
-			"c",
-		]);
+		const child = defineCommand("child", { aliases: ["c", "c"] });
+		expect(
+			(await snapshot(defineCommand("cli").add(child))).subCommands.child?.meta.aliases,
+		).toEqual(["c", "c"]);
 	});
 });
 
@@ -159,22 +160,23 @@ it("checks command relations at each actual destination and keeps Context setup 
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string" } })
 		.setup(() => ++setups);
-	const definition = defineCommand("child", (command) =>
-		command.flags({ token: { type: "number" } }),
-	);
+	const definition = defineCommand("child").flags({ token: { type: "number" } });
 	const definitions = [definition];
-	const first = await snapshot(new Crust("first").add(...definitions));
+	const first = await snapshot(defineCommand("first").add(...definitions));
 	expect(first.subCommands.child?.flags.token?.type).toBe("number");
 	// The definition does not use owner, so its own token flag does not collide with owner's.
-	const unrelated = new Crust("second").provide(owner()).add(...definitions);
+	const unrelated = defineCommand("second")
+		.provide(owner())
+		.use(owner)
+		.add(...definitions);
 	const second = await snapshot(unrelated);
 	expect(second.flags.token?.type).toBe("string");
 	expect(second.subCommands.child?.flags.token?.type).toBe("number");
-	const demand = defineCommand("demand", (command) => command.use(owner));
+	const demand = defineCommand("demand").use(owner);
+	const missing = defineCommand("missing").add(demand);
 	// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-	const missing = new Crust("missing").add(demand);
 	await expect(snapshot(missing)).rejects.toThrow("owner");
-	const app = new Crust("present").provide(owner()).add(demand);
+	const app = defineCommand("present").provide(owner()).add(demand);
 	await snapshot(app);
 	expect(setups).toBe(0);
 });

@@ -1,7 +1,7 @@
 import { getAmbientTerminalIO, getTerminalIO, withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { snapshot, Crust, defineContext, defineExtension } from "../index.ts";
+import { snapshot, defineCommand, defineContext, defineExtension } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
@@ -15,7 +15,7 @@ describe("captured run outcomes", () => {
 				: [];
 		try {
 			const result = await run(
-				new Crust("app").action(({ stdout, stderr }) => {
+				defineCommand("app").action(({ stdout, stderr }) => {
 					stdout("one\ntwo");
 					stdout("");
 					stderr("diagnostic");
@@ -42,7 +42,7 @@ describe("captured run outcomes", () => {
 		"retains primitive and object failures: %o",
 		async (error) => {
 			const result = await run(
-				new Crust("app").action(({ stdout }) => {
+				defineCommand("app").action(({ stdout }) => {
 					stdout("partial");
 					throw error;
 				}),
@@ -61,7 +61,7 @@ describe("captured run outcomes", () => {
 	it("records before forwarding a throwing sink", async () => {
 		const error = new Error("sink");
 		const result = await run(
-			new Crust("app").action(({ stdout }) => stdout("recorded")),
+			defineCommand("app").action(({ stdout }) => stdout("recorded")),
 			[],
 			{},
 			{
@@ -80,11 +80,13 @@ describe("captured run outcomes", () => {
 	});
 	it("validates before noAction handles the invocation, and captures hook output", async () => {
 		const id = "handled";
-		const app = new Crust("app").flags({ mode: { type: "string", required: true } }).extend(
-			defineExtension(id).noAction((ctx) => {
-				ctx.stdout("help");
-			}),
-		);
+		const app = defineCommand("app")
+			.flags({ mode: { type: "string", required: true } })
+			.extend(
+				defineExtension(id).noAction((ctx) => {
+					ctx.stdout("help");
+				}),
+			);
 		const erased: AnyCrust = app;
 		expect(await run(erased, [])).toMatchObject({
 			status: "failed",
@@ -103,7 +105,7 @@ describe("captured run outcomes", () => {
 
 it("captures preparation output/failure while snapshot still rejects", async () => {
 	const error = { preparation: true };
-	const app = new Crust("app").extend(
+	const app = defineCommand("app").extend(
 		defineExtension("prepare").sections(() => {
 			getAmbientTerminalIO()?.stderr("preparing");
 			throw error;
@@ -130,13 +132,14 @@ it("captures cleanup failure only after disposal, without presenting errors or c
 			throw error;
 		},
 	}));
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.provide(resource())
 		.extend(
 			defineExtension("errors").onError(() => {
 				presented = true;
 			}),
 		)
+		.use(resource)
 		.action(async ({ ctx, stdout }) => {
 			await ctx.resource;
 			stdout("action");
@@ -156,7 +159,7 @@ it("captures cleanup failure only after disposal, without presenting errors or c
 
 it("captures cancellation and postRun diagnostics with original error identity", async () => {
 	const error = new DOMException("cancelled", "AbortError");
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.extend(
 			defineExtension("post").postRun(({ stderr }, outcome) => {
 				stderr(outcome.status);
@@ -179,11 +182,11 @@ it("captures cancellation and postRun diagnostics with original error identity",
 });
 
 it("isolates nested and concurrent invocation terminal bridges", async () => {
-	const inner = new Crust("inner").action(async () => {
+	const inner = defineCommand("inner").action(async () => {
 		await Promise.resolve();
 		getAmbientTerminalIO()?.stderr("inner");
 	});
-	const outer = new Crust("outer").action(async ({ stdout }) => {
+	const outer = defineCommand("outer").action(async ({ stdout }) => {
 		getAmbientTerminalIO()?.stderr("before");
 		const result = await run(inner, []);
 		expect(result.status).toBe("completed");
@@ -210,7 +213,7 @@ it("isolates nested and concurrent invocation terminal bridges", async () => {
 
 it("preserves explicit terminal streams without claiming to capture their writes", async () => {
 	const writes: Array<string> = [];
-	const app = new Crust("app").action(({ stdout }) => {
+	const app = defineCommand("app").action(({ stdout }) => {
 		getTerminalIO()?.output?.write("explicit");
 		stdout("captured");
 	});
@@ -244,10 +247,14 @@ it("resolves conditional inline providers once for the action and postRun", asyn
 			.postRun(async ({ ctx }) => {
 				observed.push(await ctx.db);
 			});
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.provide(db("root"))
 			.extend(hook)
-			.command("child", (c) => (selected ? c.provide(db("child")) : c).action(({ ctx }) => ctx.db));
+			.add(
+				defineCommand("child")
+					.use(db)
+					.defer((c) => (selected ? c.provide(db("child")) : c).action(({ ctx }) => ctx.db)),
+			);
 		expect(setups).toBe(0);
 		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: expected });
 		expect(observed).toEqual([expected]);
@@ -266,7 +273,7 @@ it("ignores enumerable symbol properties without reading them", async () => {
 	});
 	expect(
 		await run(
-			new Crust("app").action(() => "ok"),
+			defineCommand("app").action(() => "ok"),
 			[],
 			input,
 		),
@@ -278,7 +285,7 @@ it("ignores enumerable symbol properties without reading them", async () => {
 });
 
 it("accepts args and flags sections and treats undefined unknown keys as omitted", async () => {
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.args({ name: "file", type: "string", required: true })
 		.flags({ mode: { type: "string", required: true } })
 		.action(({ args, flags }) => ({ args, flags }));

@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -38,13 +38,13 @@ import {
 // Global process keeps Bun's PUBLIC_* inlining (it rewrites only the global
 // \`process.env.X\`).
 const ENTRY = `import { readFileSync } from "node:fs";
-import { Crust, execute, artifactPath } from "crustjs";
+import { defineCommand, execute, artifactPath } from "crustjs";
 import { punctuation } from "fixture-punctuation";
 
 const runtime = process.versions.bun
 	? "bun " + process.versions.bun
 	: "node " + process.versions.node;
-await execute(new Crust("greet", { version: "0.1.0" })
+await execute(defineCommand("greet", { version: "0.1.0" })
 	.args({ name: "name", type: "string", required: true })
 	.flags({ shout: { type: "boolean" } })
 	.action(({ args, flags, stdout }) => {
@@ -138,7 +138,7 @@ async function buildProject(
 	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 	let result: Awaited<ReturnType<typeof captureExecute>>;
 	try {
-		result = await captureExecute(new Crust("test").add(buildCommand), [
+		result = await captureExecute(defineCommand("test").add(buildCommand), [
 			"build",
 			"--no-typecheck",
 			...argv,

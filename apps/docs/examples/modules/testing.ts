@@ -1,9 +1,9 @@
 //#region execute
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 
-const cli = new Crust("my-cli").command("hello", (cmd) =>
-	cmd.action(({ stdout }) => stdout("Hello")),
+const cli = defineCommand("my-cli").add(
+	defineCommand("hello").action(({ stdout }) => stdout("Hello")),
 );
 
 const captured = await captureExecute(cli, ["unknown"]);
@@ -16,18 +16,15 @@ import { run } from "crustjs";
 import { withEnv } from "crustjs/testing";
 import { runInteractive } from "crustjs/testing/interactive";
 
-const app = new Crust("my-cli")
-	.command("greet", (command) =>
-		command.action(async ({ stdout }) => {
-			const name = await input({ message: "Name?" });
-			stdout(`Hello, ${name}`);
-		}),
-	)
-	.command("whoami", (command) =>
-		command
-			.flags({ token: { type: "string", env: "MY_CLI_TOKEN" } })
-			.action(({ flags }) => flags.token),
-	);
+const app = defineCommand("my-cli").add(
+	defineCommand("greet").action(async ({ stdout }) => {
+		const name = await input({ message: "Name?" });
+		stdout(`Hello, ${name}`);
+	}),
+	defineCommand("whoami")
+		.flags({ token: { type: "string", env: "MY_CLI_TOKEN" } })
+		.action(({ flags }) => flags.token),
+);
 
 //#region env
 // Nothing from the shell: no MY_CLI_TOKEN, HOME, or XDG_CONFIG_HOME.

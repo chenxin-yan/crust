@@ -1,11 +1,11 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { run as runApp, Crust, defineCommand } from "../index.ts";
+import { run as runApp, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { telemetry } from "./telemetry.ts";
 
 function _telemetryOptions() {
-	new Crust("app").extend(telemetry({ env: "APP_TELEMETRY", enabled: "opt-in", send }));
-	new Crust("app").extend(
+	defineCommand("app").extend(telemetry({ env: "APP_TELEMETRY", enabled: "opt-in", send }));
+	defineCommand("app").extend(
 		telemetry({
 			env: "APP_TELEMETRY",
 			enabled: "opt-out",
@@ -31,10 +31,10 @@ function _telemetryOptions() {
 }
 
 function host() {
-	const deploy = defineCommand("deploy", (command) =>
-		command.flags({ force: { type: "boolean" } }).action(() => {}),
-	);
-	return new Crust("acme").add(deploy);
+	const deploy = defineCommand("deploy")
+		.flags({ force: { type: "boolean" } })
+		.action(() => {});
+	return defineCommand("acme").add(deploy);
 }
 const send = async () => {};
 

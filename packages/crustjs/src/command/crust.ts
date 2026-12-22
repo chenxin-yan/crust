@@ -1,6 +1,6 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
-import { contextRuntimeIn, definingOf } from "../api/context-keys.ts";
+import { definingOf } from "../api/context-keys.ts";
 import type {
 	AnyContextFactory,
 	ContextBag,
@@ -9,31 +9,31 @@ import type {
 	ContextMap,
 	ContextsOutput,
 } from "../api/context.ts";
-import type {
-	AnyExtension,
-	ExtensionData,
-	RootMetaKey,
-	UsedContexts,
-	UseSource,
-} from "../api/extension.ts";
+import type { AnyExtension, ExtensionData, UsedContexts, UseSource } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { OutputDeclaration, OutputSchema } from "../parsing/schema.ts";
-import { flagRecordEntries, isBareToken, normalizeArg } from "../parsing/spellings.ts";
+import {
+	flagRecordEntries,
+	isBareToken,
+	normalizeArg,
+	toFlagsRecord,
+} from "../parsing/spellings.ts";
 import { validateCommandSections } from "../sections.ts";
 import type {
 	ArgsDef,
-	CommandExtras,
 	CommandMeta,
 	CommandSectionInput,
 	FlagsDef,
 	InferArgs,
 	InferFlags,
 	InvocationIO,
+	MergeProviders,
 	NoKeys,
 } from "../types.ts";
 import type { AppendArgsErrors } from "../validation/args.brands.ts";
-import type { AliasesOf, LocalCommandConfigBrand } from "../validation/commands.brands.ts";
+import type { AliasesOf, CommandConfigBrand } from "../validation/commands.brands.ts";
 import type {
+	DeclaredDepsOf,
 	KnownContextInstances,
 	DeclaredDependencyValuesBrand,
 	ValidateContextDeps,
@@ -42,20 +42,18 @@ import type {
 import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
 import type {
 	AnyBuilder,
-	CommandRecipeResult,
-	ShapeOfBuilder,
-	DepsOfBuilder,
+	Outstanding,
+	TreeWithRecursiveFlags,
+	ActionEvents,
+	EntryReadiness,
 	AppShape,
 	BuilderFacts,
 	AnyBuilderFacts,
-	RecipeDepsOf,
 	ProvidersOf,
-	ActionDepsOf,
 	ActionReturnOf,
 	BeforePrint,
 	PrintedFacts,
 	ActionReturn,
-	ActionEvents,
 	DeclarationBrand,
 	DeclaredResultBrand,
 	ActionReturnBrand,
@@ -67,12 +65,9 @@ import type {
 	AfterExtend,
 	ExtendValidation,
 	DefinitionsTree,
-	AddedFacts,
-	InlineEntryTree,
-	AddedInlineFacts,
+	AddedRequirements,
 	DefinitionDescendantValuesBrand,
 	ValidateAddedDeps,
-	InlineCommandRecipe,
 	BuilderState,
 	StateReceiver,
 	StateSink,
@@ -80,23 +75,18 @@ import type {
 	BuilderFromState,
 	DefinedRootMetaKeys,
 } from "./crust-types.ts";
+import type { CommandDeclaration } from "./declaration.ts";
 import { groupHandle } from "./group.ts";
 import type { GroupBuilder, CommandGroupBuilder, FlagGroupBuilder, GroupHandles } from "./group.ts";
+import type { RootBuilder, BuilderIdentity } from "./invocation.ts";
+import { Builder, SNAPSHOT_PATH_ENV } from "./invocation.ts";
 import {
-	applications,
-	applicationOf,
-	Builder as BuilderIdentity,
-	SNAPSHOT_PATH_ENV,
-} from "./invocation.ts";
-import {
-	cloneFlagRegistry,
+	childEntriesOf,
 	commandDefinitionInternal,
 	createCommandNode,
-	childEntriesOf,
 	registerFlag,
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
-import { CORE_COMMAND_KEYS, extraEntries } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
 
@@ -138,34 +128,16 @@ export interface CrustCommandContext<
 	exitCode: (code: number) => void;
 }
 
-/** Static configuration for a reusable command definition. */
-export interface CommandConfig extends Omit<CommandMeta, "name" | "sections" | "version"> {
+/** Static command metadata, including keys packages add through CommandExtras. */
+export interface CommandConfig extends Omit<CommandMeta, "name" | "sections"> {
 	/** Plain-text sections rendered after built-in command documentation. */
 	readonly sections?: ReadonlyArray<CommandSectionInput> | undefined;
 }
 
-/** Static metadata accepted by the root command constructor, including keys packages add through {@link CommandExtras}. */
-export interface RootCommandMeta
-	extends Pick<CommandMeta, "description" | "version" | "usage" | "examples">, CommandExtras {
-	/** Plain-text sections rendered after built-in command documentation. */
-	readonly sections?: ReadonlyArray<CommandSectionInput> | undefined;
-}
+/** Metadata keys an Extension may require of the entry command. */
+export type RootCommandMeta = Omit<CommandConfig, "aliases" | "hidden" | "deprecated">;
 
-// Sealed recipes build local types; .add checks the completed shape against
-// call-site Context flags. Checked attachment carries destination validation into the recipe.
-type CommandRecipe<Builder extends CommandRecipeResult = CommandRecipeResult> = (
-	command: CommandDefinitionBuilder<NoKeys, []>,
-) => Builder;
-
-interface CommandDefinitionInternal {
-	readonly name: string;
-	readonly recipe: (command: CommandDefinitionBuilder<NoKeys, []>) => CommandRecipeResult;
-	readonly meta: Omit<CommandMeta, "name">;
-	/** Defined with `.command()`: it sees the parent's Contexts in `ctx`, so it parses their flags too. */
-	readonly inline?: true;
-	/** The file `defineCommand()` was called in, known only while `crust build` prepares a Command Snapshot. */
-	readonly source?: string;
-}
+type CommandDefinitionInternal = CommandDeclaration;
 
 type CommandInputShape<S extends CommandShape> = {
 	readonly args: S["args"];
@@ -176,6 +148,18 @@ type CommandInputShape<S extends CommandShape> = {
 			? CommandInputShape<S["children"][K]>
 			: never;
 	};
+};
+
+type DefinitionEvidence<Aliases, Shape extends CommandShape, Deps> = CommandDefinitionInternal & {
+	readonly _aliases?: Aliases;
+	readonly _shape?: Shape;
+	readonly _deps?: Deps;
+	readonly providerProof?: StateSink<Shape[typeof commandProviders]>;
+	readonly proof?: [Shape] extends [never]
+		? unknown
+		: string extends keyof Shape["flags"] | keyof Deps
+			? unknown
+			: StateSink<[CommandInputShape<Shape>, Deps]>;
 };
 
 export interface CommandDefinition<
@@ -189,16 +173,7 @@ export interface CommandDefinition<
 	/** The same definition under a different name, without its aliases, which name the original. */
 	as<const N extends string>(name: N): CommandDefinition<N, readonly [], Shape, Deps>;
 	/** @internal */
-	readonly [commandDefinitionInternal]: CommandDefinitionInternal & {
-		readonly _aliases?: Aliases;
-		readonly _shape?: Shape;
-		readonly _deps?: Deps;
-		readonly proof?: [Shape] extends [never]
-			? unknown
-			: string extends keyof Shape["flags"] | keyof Deps
-				? unknown
-				: (state: [CommandInputShape<Shape>, Deps]) => void;
-	};
+	readonly [commandDefinitionInternal]: DefinitionEvidence<Aliases, Shape, Deps>;
 }
 
 /**
@@ -226,7 +201,7 @@ export type CommandDefinitionData<D> = D extends {
  */
 const spellingIndexes = /* @__PURE__ */ new WeakMap<AddedChild, Set<string>>();
 
-function takeSpellingIndex(node: CommandNode): Set<string> {
+function takeSpellingIndex(node: CommandDeclaration): Set<string> {
 	const head = node.addedChildren;
 	if (head !== undefined) {
 		const owned = spellingIndexes.get(head);
@@ -247,7 +222,7 @@ function takeSpellingIndex(node: CommandNode): Set<string> {
 
 /** A sibling with the same name or alias would make the earlier command unreachable. */
 function checkSiblingNames(
-	parent: CommandNode,
+	parent: CommandDeclaration,
 	head: AddedChild | undefined,
 	definitions: ReadonlyArray<AnyCommandDefinition>,
 ): void {
@@ -276,28 +251,6 @@ function checkSiblingNames(
 		spellingIndexes.set(head, siblingSpellings);
 	}
 }
-
-/** Configure-only capability of {@link Crust} passed to command recipes. */
-export type CommandDefinitionBuilder<
-	Flags extends FlagsDef = NoKeys,
-	A extends ArgsDef = ArgsDef,
-	Ctx extends ContextMap = NoKeys,
-	Tree extends object = NoKeys,
-	CtxFlags extends FlagsDef = NoKeys,
-	Result = void,
-	Deps extends ContextMap = NoKeys,
-	Providers extends Record<string, ContextValue> = NoKeys,
-> = Crust<
-	Flags,
-	A,
-	Ctx,
-	Tree,
-	CtxFlags,
-	BuilderFacts<NoKeys, Deps, Providers>,
-	Result,
-	NoKeys,
-	"recipe"
->;
 
 function checkCommandName(name: string, aliases: ReadonlyArray<string> = []): void {
 	if (name.trim() === "") {
@@ -348,36 +301,33 @@ function checkChildCommandName(name: string, aliases: ReadonlyArray<string> = []
 	}
 }
 
-/**
- * Define a reusable, inert command under a required name.
- *
- * The recipe runs once per `.add()`, receiving a fresh builder.
- *
- * Static metadata belongs in `config`. Use `.as(name)` to add one definition under a different
- * name; the copy has no aliases, since they name the original.
- *
- * `name` and the aliases are checked here when the CLI runs from source and in
- * `crust build`.
- */
-export function defineCommand<const Name extends string, Builder extends CommandRecipeResult>(
-	name: Name,
-	recipe: CommandRecipe<Builder>,
-): CommandDefinition<Name, readonly [], ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
+/** Define a command. The same immutable definition can be run directly or added to a parent. */
+export function defineCommand<const Name extends string>(name: Name): CommandBuilder<Name>;
 export function defineCommand<
 	const Name extends string,
-	const C extends CommandConfig,
-	Builder extends CommandRecipeResult,
+	const Meta extends CommandConfig | undefined,
 >(
 	name: Name,
-	config: C & LocalCommandConfigBrand<C>,
-	recipe: CommandRecipe<Builder>,
-): CommandDefinition<Name, AliasesOf<C>, ShapeOfBuilder<Builder>, DepsOfBuilder<Builder>>;
+	meta: Meta & CommandConfigBrand<Meta>,
+): CommandBuilder<Name, NoKeys, [], NoKeys, NoKeys, BuilderFacts, void, Meta>;
 
-export function defineCommand(name: string, ...args: CommandArgs): CommandDefinition {
-	// Read here, with this call still on the stack, and only from source: a bundler folds the
-	// conditional, so a built CLI reads no stack.
+export function defineCommand(name: string, config: CommandConfig = {}): AnyBuilder {
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		checkChildCommandName(name, config.aliases);
+	}
+	const { sections, ...rest } = config;
+	const meta: CommandMeta = { ...rest, name };
+	if (meta.aliases) {
+		meta.aliases = [...meta.aliases];
+	}
+	if (meta.examples) {
+		meta.examples = [...meta.examples];
+	}
+	if (sections) {
+		meta.sections = validateCommandSections(name, sections);
+	}
 	const source = typeof __CRUST_BUILT__ === "undefined" ? definingFile() : undefined;
-	return createCommandDefinition(name, args, source === undefined ? undefined : { source });
+	return new CommandBuilder<string>(name, source ? { meta, source } : { meta });
 }
 
 /**
@@ -403,141 +353,106 @@ function definingFile(): string | undefined {
 	}
 }
 
-/** What `defineCommand()` and `.command()` take after the name: a recipe, or a config and a recipe. */
-type CommandArgs =
-	| readonly [recipe: CommandRecipe]
-	| readonly [config: CommandConfig, recipe: CommandRecipe];
-
-function startsWithRecipe(
-	args: CommandArgs,
-): args is CommandArgs & readonly [CommandRecipe, ...Array<unknown>] {
-	return typeof args[0] === "function";
-}
-
-// Dispatched on whether the second argument is a function, which is what an untyped caller's
-// call means: a recipe there runs and any third argument is ignored.
-function createCommandDefinition(
-	name: string,
-	args: CommandArgs,
-	origin?: { source: string } | { inline: true },
-): CommandDefinition {
-	const [config, recipe]: readonly [CommandConfig & { readonly version?: unknown }, CommandRecipe] =
-		startsWithRecipe(args) ? [{}, args[0]] : args;
-	if (typeof __CRUST_BUILT__ === "undefined") {
-		checkChildCommandName(name, config.aliases);
-	}
-
-	const { sections, version: _rootVersion, ...metaRest } = config;
-	const meta: Omit<CommandMeta, "name"> = metaRest;
-	if (config.aliases) {
-		meta.aliases = [...config.aliases];
-	}
-	if (sections) {
-		meta.sections = validateCommandSections(name, sections);
-	}
-
-	// Aliases are a type-only phantom here; the overloads restate the configured ones.
-	const named = <const DefName extends string>(
-		defName: DefName,
-		definitionMeta: Omit<CommandMeta, "name">,
-	): CommandDefinition<DefName, readonly []> => {
-		return Object.freeze({
-			name: defName,
-			as: <const NewName extends string>(newName: NewName) => {
-				if (typeof __CRUST_BUILT__ === "undefined") {
-					checkChildCommandName(newName);
-				}
-				const { aliases: _aliases, ...renamedMeta } = definitionMeta;
-				return named(newName, renamedMeta);
-			},
-			[commandDefinitionInternal]: Object.freeze({
-				name: defName,
-				recipe,
-				meta: definitionMeta,
-				...origin,
-			}),
-		});
-	};
-	return named(name, meta);
-}
-
-/** An application definition with its specific command types erased. */
-export type AnyCrust = BuilderIdentity &
+/** A command ready for invocation, with its specific command types erased. */
+export type AnyCrust = RootBuilder &
 	Pick<
-		Crust<
+		CommandBuilder<
+			string,
 			FlagsDef,
 			ArgsDef,
 			Record<string, ContextValue>,
 			CommandTree,
-			FlagsDef,
 			AnyBuilderFacts,
 			unknown,
-			RootCommandMeta | undefined
+			CommandConfig | undefined
 		>,
 		"_types" | "_state" | "_stateIn" | "_stateSink"
 	>;
 
+/** A deferred definition can be attached, renamed or run, but its body is complete. */
+export interface DeferredCommand<
+	Name extends string,
+	Aliases extends ReadonlyArray<string>,
+	B extends AnyBuilder,
+>
+	extends
+		BuilderIdentity,
+		CommandDefinition<
+			Name,
+			Aliases,
+			Exclude<B[typeof commandDefinitionInternal]["_shape"], undefined>,
+			DeclaredDepsOf<B>
+		> {
+	as<const N extends string>(name: N): DeferredCommand<N, readonly [], B>;
+	/** @internal */
+	readonly _state: B["_state"];
+	/** @internal */
+	readonly _stateIn: B["_stateIn"];
+	/** @internal */
+	readonly _stateSink: B["_stateSink"];
+	/** @internal */
+	readonly _readiness: B extends unknown
+		? EntryReadiness<Name, B["_state"]["tree"], B["_state"]["facts"]>
+		: never;
+	readonly _types: B["_types"];
+}
+
 /** Build an immutable command tree. Each call returns a new builder with its own inferred shape. */
-export class Crust<
-	// The annotations state the variance TypeScript would otherwise measure by comparing every
-	// member of the class on the first `.command()` or `defineCommand()`.
+export class CommandBuilder<
+	const Name extends string = string,
 	in out Flags extends FlagsDef = NoKeys,
 	in out A extends ArgsDef = [],
-	// Context proof is invariant: a completed holder must not masquerade as an empty root.
 	in out Ctx extends ContextMap = NoKeys,
-	// `Tree` and `Facts` stay unannotated. With `Tree` annotated, an app with an action is no
-	// longer assignable to a bare `Crust`. `Facts` is not covariant (`out` is an error), and
-	// `in out` would reject assignments that comparing the members accepts.
 	Tree extends object = NoKeys,
-	in out CtxFlags extends FlagsDef = NoKeys,
 	Facts extends AnyBuilderFacts = BuilderFacts,
 	out Result = void,
-	const out Meta extends RootCommandMeta | undefined = NoKeys,
-	in out Caps extends "app" | "recipe" = "app",
-> extends BuilderIdentity {
-	/** @internal — not `private`: declaration emit erases private member types, dropping the proof from dist. */
+	const Meta extends CommandConfig | undefined = NoKeys,
+> extends Builder<
+	DefinitionEvidence<
+		AliasesOf<Meta>,
+		// Spell out CommandShape here. Storing the private AppShape alias in an attached
+		// tree makes consumers' exported declarations depend on internal chunks (TS2883).
+		CommandShape<
+			A,
+			Flags,
+			TreeWithRecursiveFlags<Tree, Facts["recursiveFlags"]>,
+			Result,
+			ProvidersOf<Facts>,
+			ActionEvents<Facts>,
+			Outstanding<Facts>
+		>,
+		Outstanding<Facts>
+	>
+> {
+	/** @internal — not private: declaration emit erases private member types, dropping the proof. */
 	declare readonly _contextProof: StateSink<
-		[Flags, A, Ctx, CtxFlags, Facts["demands"], ActionDepsOf<Facts>, Caps]
+		[Flags, A, Ctx, Facts["demands"], Facts["providers"], Facts["required"]]
 	>;
-
-	/** @internal — recipe state, without structural inference through builder methods. */
-	declare readonly _recipeTypes: {
-		readonly shape: CommandShape<A, Flags, Tree, Result, ProvidersOf<Facts>, ActionEvents<Facts>>;
-		readonly deps: RecipeDepsOf<Facts>;
-		readonly proof?: (
-			state: [
-				CommandInputShape<
-					CommandShape<A, Flags, Tree, Result, ProvidersOf<Facts>, ActionEvents<Facts>>
-				>,
-				RecipeDepsOf<Facts>,
-			],
-		) => void;
-	};
-
+	/** @internal */
+	declare readonly _readiness: EntryReadiness<Name, Tree, Facts>;
 	/** @internal — builder state read through `this` so method signatures never name class parameters. */
 	declare readonly _state: {
+		readonly name: Name;
 		readonly flags: Flags;
 		readonly args: A;
 		readonly ctx: Ctx;
 		readonly tree: Tree;
-		readonly ctxFlags: CtxFlags;
 		readonly facts: Facts;
 		readonly result: Result;
 		readonly meta: Meta;
-		readonly caps: Caps;
 	};
 	// A method signature is bivariant, so this adds no variance to the class itself.
 	/** @internal */
 	declare readonly _stateIn: {
 		bivariant(
-			state: Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Caps>["_state"],
+			state: CommandBuilder<Name, Flags, A, Ctx, Tree, Facts, Result, Meta>["_state"],
 		): void;
 	}["bivariant"];
 	// Read by `run()` and `at()` only; the method keeps the sink's `in` out of the class's variance.
 	/** @internal */
 	declare readonly _stateSink: {
 		bivariant(
-			sink: StateSink<Crust<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Meta, Caps>["_state"]>,
+			sink: StateSink<CommandBuilder<Name, Flags, A, Ctx, Tree, Facts, Result, Meta>["_state"]>,
 		): void;
 	}["bivariant"];
 
@@ -549,77 +464,89 @@ export class Crust<
 		tree: AppShape<A, Flags, Tree, Result, Facts>["children"];
 		shape: AppShape<A, Flags, Tree, Result, Facts>;
 		readonly rootMeta: Meta;
-		readonly caps: Caps;
 	};
 
-	private get node(): CommandNode {
-		return applicationOf(this).node;
+	readonly name: Name;
+
+	constructor(name: Name, declaration: CommandDeclaration) {
+		super(declaration);
+		this.name = name;
 	}
 
-	/**
-	 * Create a new root command builder.
-	 *
-	 * @param name - The command name.
-	 * @param metadata - Optional root description, version, usage, examples, documentation sections, and keys packages add through `CommandExtras`.
-	 */
-	constructor(
-		name: string &
-			(NoKeys extends Meta ? unknown : { readonly FIX_ROOT_META: "This root requires metadata" }),
-	);
-	constructor(
-		name: string,
-		meta: Meta &
-			(
-				| undefined
-				| (RootCommandMeta & {
-						[K in Exclude<keyof Meta, RootMetaKey>]: never;
-				  })
-			),
-	);
+	private clone(overrides: Partial<CommandDeclaration>): this {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- All fluent signatures describe the same runtime builder; only its phantom type state changes.
+		return new CommandBuilder(this.name, {
+			...this[commandDefinitionInternal],
+			...overrides,
+		}) as this;
+	}
 
-	constructor(name: string, ...metadata: [meta?: RootCommandMeta | undefined]) {
-		super();
-		const meta: RootCommandMeta = metadata[0] ?? {};
+	/** Change the command name, dropping aliases that belong to the original name. */
+	as<const N extends string>(
+		name: N,
+	): CommandBuilder<N, Flags, A, Ctx, Tree, Facts, Result, Omit<Meta, "aliases">>;
+	as(name: string): AnyBuilder {
 		if (typeof __CRUST_BUILT__ === "undefined") {
-			checkCommandName(name);
+			checkChildCommandName(name);
 		}
-		applications.set(this, { node: createCommandNode(name), materialize: Crust.materialize });
-		if (meta.description !== undefined) {
-			this.node.meta.description = meta.description;
-		}
-		if (meta.version !== undefined) {
-			this.node.meta.version = meta.version;
-		}
-		if (meta.usage !== undefined) {
-			this.node.meta.usage = meta.usage;
-		}
-		if (meta.examples !== undefined) {
-			this.node.meta.examples = [...meta.examples];
-		}
-		if (meta.sections !== undefined) {
-			this.node.meta.sections = validateCommandSections(name, meta.sections);
-		}
-		// Keys packages add through `CommandExtras` pass through, as `defineCommand()` passes them.
-		this.node.meta = {
-			...this.node.meta,
-			...Object.fromEntries(extraEntries(meta, CORE_COMMAND_KEYS)),
-		};
+		const data = this[commandDefinitionInternal];
+		const { aliases: _aliases, ...rest } = data.meta;
+		return new CommandBuilder<string>(name, { ...data, meta: { ...rest, name } });
 	}
 
-	/** A builder of the same class and lineage whose node applies `nodeOverrides`. */
-	private clone(nodeOverrides: Partial<CommandNode>): this {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library returns `any` for prototype cloning; the clone preserves the receiver's prototype without invoking its constructor and initializes Crust's `node` and `lineage`.
-		const cloned = Object.create(Object.getPrototypeOf(this) as object) as this;
-		// A builder node is never mutated once its creating method returns, so the
-		// containers a method leaves unchanged are shared, not copied. A method that
-		// mutates the clone afterwards (registerFlag) must override those containers
-		// with fresh copies before the first write so failures stay private to the clone.
-		applications.set(cloned, {
-			node: { ...this.node, ...nodeOverrides },
-			materialize: Crust.materialize,
+	/** Delay synchronous declaration work until this command's body is needed. */
+	defer<B extends AnyBuilder>(
+		configure: (command: this) => B & { readonly name: Name },
+	): DeferredCommand<
+		Name,
+		AliasesOf<Meta>,
+		// A callback that only throws infers never. Keep the existing inputs and open the
+		// event type instead of erasing this branch of the tree.
+		[B] extends [never]
+			? CommandBuilder<
+					Name,
+					Flags,
+					A,
+					Ctx,
+					Tree,
+					Omit<Facts, "output"> & { readonly output: undefined },
+					never,
+					Meta
+				>
+			: B
+	>;
+	defer(configure: (command: this) => AnyBuilder): object {
+		let ready: CommandDeclaration | undefined;
+		let expanding = false;
+		return this.clone({
+			expand: () => {
+				if (ready) {
+					return ready;
+				}
+				if (expanding) {
+					throw new TypeError(`Recursive declaration of command "${this.name}"`);
+				}
+				expanding = true;
+				try {
+					// A unique metadata object marks this expansion's lineage. All fluent
+					// methods preserve it, except .as(), which would invalidate routing.
+					const meta = { ...this[commandDefinitionInternal].meta };
+					const result = configure(this.clone({ meta }));
+					const body = result?.[commandDefinitionInternal];
+					if (typeof __CRUST_BUILT__ === "undefined" && (body?.meta !== meta || body.expand)) {
+						throw new CrustError(
+							"DEFINITION",
+							`Command "${this.name}" must return the same command builder it received in .defer()`,
+							{ subject: "command", name: this.name, reason: "foreign-command-builder" },
+						);
+					}
+					ready = body;
+					return body;
+				} finally {
+					expanding = false;
+				}
+			},
 		});
-		cloned.lineage = this.lineage;
-		return cloned;
 	}
 
 	/**
@@ -631,34 +558,42 @@ export class Crust<
 	 * with the combined local flag types. The original builder is not mutated.
 	 *
 	 * @param flags - Flag definitions keyed by canonical name
-	 * @returns A new `Crust` instance with the given flags
+	 * @returns A new command with the given flags
 	 */
 	// Combined union signatures can lose rest-tuple inference. Registration inputs
 	// (use/provide/add) default to never to reject that fallback without mapping the
-	// receiver. flags/args/add/command reject differing builder states through
-	// `StateReceiver`; extend keeps a this-bound phantom. Their results spell out `Crust<…>`:
+	// receiver. flags/args/add reject differing builder states through
+	// `StateReceiver`; extend keeps a this-bound phantom. Their results spell out `CommandBuilder<…>`:
 	// a wrapper alias costs another instantiation on every call.
 	flags<const F extends FlagsInput, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		flags: F & FlagRecordErrors<F>,
-	): Crust<
+	): CommandBuilder<
+		State["name"],
 		State["flags"] & DefinedFlags<F>,
 		State["args"],
 		State["ctx"],
 		State["tree"],
-		State["ctxFlags"],
 		State["facts"],
 		State["result"],
-		State["meta"],
-		State["caps"]
+		State["meta"]
 	>;
 
 	flags(record: FlagsInput): AnyBuilder {
-		const cloned = this.clone(cloneFlagRegistry(this.node));
-		for (const [name, def] of flagRecordEntries(record)) {
-			registerFlag(cloned.node, name, def, "local");
+		const entries = flagRecordEntries(record);
+		const previous = this[commandDefinitionInternal].flags;
+		if (typeof __CRUST_BUILT__ === "undefined") {
+			// Use the parser's spelling registry for diagnostics, including exclusive members.
+			const node = createCommandNode(this.name);
+			for (const [name, def] of Object.entries(previous ?? {})) {
+				registerFlag(node, name, def, "local");
+			}
+			for (const [name, def] of entries) {
+				registerFlag(node, name, def, "local");
+			}
+			return this.clone({ flags: node.localFlags });
 		}
-		return cloned;
+		return this.clone({ flags: toFlagsRecord(entries, previous) });
 	}
 
 	/**
@@ -670,122 +605,87 @@ export class Crust<
 	 * the combined args types. The original builder is not mutated.
 	 *
 	 * @param defs - Positional argument definitions, in positional order
-	 * @returns A new `Crust` instance with the combined args
+	 * @returns A new command with the combined args
 	 */
 	args<const NewA extends ArgsDef, State extends BuilderState = ExplicitTypeArgumentsError>(
 		this: StateReceiver<State>,
 		...defs: NewA & AppendArgsErrors<State["args"], NewA>
-	): Crust<
+	): CommandBuilder<
+		State["name"],
 		State["flags"],
 		AppendedArgs<State["args"], NewA>,
 		State["ctx"],
 		State["tree"],
-		State["ctxFlags"],
 		State["facts"],
 		State["result"],
-		State["meta"],
-		State["caps"]
+		State["meta"]
 	>;
 
 	args(...defs: ArgsDef): AnyBuilder {
-		const combined = [...this.node.args, ...defs.map(normalizeArg)];
-		return this.clone({ args: combined });
+		return this.clone({
+			args: [...(this[commandDefinitionInternal].args ?? []), ...defs.map(normalizeArg)],
+		});
 	}
 
 	/**
 	 * Declare Contexts this command consumes without supplying their values.
 	 * Factory references are retained while setup stays lazy. An Extension, or
 	 * Extension factory, stands for the Contexts that Extension provides. `ctx` gains these
-	 * Contexts only: to read one their setup uses, name it too. The command,
-	 * and its inline `.command()` children added afterwards, parse the flags these
-	 * Contexts own, and those of the Contexts their setup uses, transitively. A same-name provider of
-	 * another factory must own exactly the declared flags, or preparing the app throws `DEFINITION`.
+	 * Contexts only: to read one their setup uses, name it too. This command parses
+	 * the flags they own, including transitive setup dependencies.
 	 */
 	use<const Us extends readonly [UseSource, ...Array<UseSource>] = never>(
-		...sources: Us &
-			DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>> &
-			(Caps extends "recipe"
-				? unknown
-				: {
-						readonly FIX_USE_ON_APP: "An app supplies a Context with .provide(context()); .use() declares the Contexts a command reads";
-					})
-	): AfterUse<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Us, Meta>;
+		...sources: Us & DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>>
+	): AfterUse<Name, Flags, A, Ctx, Tree, Facts, Result, Us, Meta>;
 
 	use(...sources: ReadonlyArray<UseSource>): AnyBuilder {
 		const demands: Array<AnyContextInstance | AnyContextFactory> = [];
-		const extensions: Array<string> = [];
+		const extensions: Array<CommandNode["usedExtensions"][number]> = [];
 		for (const source of sources) {
 			if ("contextName" in source) {
 				demands.push(definingOf(source));
 				continue;
 			}
-			// A factory's provided Contexts are known only per call: the extended Extension's, which
-			// its providers tag on this node when the app materializes the command (none otherwise).
+			// Resolve a factory against the effective Extension instance at placement.
 			if (typeof source === "function") {
-				extensions.push(source.id);
-				for (const { instance, extension } of this.node.contexts) {
-					if (extension === source.id) {
-						demands.push(instance);
-					}
-				}
+				extensions.push({ id: source.id });
 				continue;
 			}
 			// An instance is matched by its defining id, as `.extend()` registers it, and its
 			// provided instances are demanded as given, so `.of()` values need no dependencies.
-			const { id, provide } = definingOf(source) as {
-				readonly id: string;
-				readonly provide: ReadonlyArray<AnyContextInstance>;
-			};
-			extensions.push(id);
-			demands.push(...provide);
+			extensions.push(definingOf(source));
 		}
-		const cloned = this.clone({
-			...cloneFlagRegistry(this.node),
-			demands: [...this.node.demands, ...demands],
-			usedExtensions: [...this.node.usedExtensions, ...extensions],
+		const data = this[commandDefinitionInternal];
+		return this.clone({
+			demands: [...(data.demands ?? []), ...demands],
+			usedExtensions: [...(data.usedExtensions ?? []), ...extensions],
 		});
-		contextRuntimeIn(demands)?.installFlags(cloned.node, demands);
-		return cloned;
 	}
 
 	/**
-	 * Attach Contexts — named command dependencies — to this command.
-	 *
-	 * Contexts are inherited by descendant commands and constructed lazily when
-	 * their `ctx` property is accessed. Dependency order within one call does not
-	 * affect construction. Disposable values are released in
-	 * reverse construction order after post-run hooks.
-	 *
-	 * Context-owned flags are parsed by this command, by inline `.command()` children
-	 * added afterwards, and by reusable commands that declare the Context with `.use()`.
-	 * A Context-owned flag that collides with a flag of this command throws `DEFINITION`
-	 * when the CLI runs from source and in `crust build`.
-	 *
-	 * Context `sections` document only this command, never descendants. Preparation throws
-	 * `DEFINITION` when one repeats a section title already on this command.
+	 * Supply Contexts to this command and its descendants. Only .use() declares reads.
+	 * Supply order does not matter; a child may also supply its own local value.
 	 */
 	provide<const Cs extends ReadonlyArray<AnyContextInstance> = never>(
 		...instances: Cs &
 			KnownContextInstances<Cs> &
-			ValidateContextNames<Caps extends "recipe" ? ProvidersOf<Facts> : Ctx, Cs> &
-			ValidateContextDeps<Ctx, Cs> &
-			DeclaredDependencyValuesBrand<
-				Facts["demands"] & RecipeDepsOf<Facts> & ActionDepsOf<Facts>,
-				ContextsOutput<NoInfer<Cs>>
-			>
-	): AfterProvide<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Cs, Meta, Caps>;
+			ValidateContextNames<Facts["providers"], Cs> &
+			ValidateContextDeps<
+				Facts["providers"],
+				Cs,
+				string,
+				MergeProviders<Facts["defaults"], Facts["providers"] & ContextsOutput<Cs>>
+			> &
+			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>>
+	): AfterProvide<Name, Flags, A, Ctx, Tree, Facts, Result, Cs, Meta>;
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {
-		const instances = inputs.map(definingOf);
-		// Positional by design: providers reach only this node and children added
-		// afterwards (flag scoping; see definition.test.ts). Extension `.provide()`
-		// differ deliberately: they are application-wide, applied to every command at preparation.
-		const cloned = this.clone({
-			contexts: [...this.node.contexts, ...instances.map((instance) => ({ instance }))],
-			providedContexts: [...this.node.providedContexts, ...instances],
+		return this.clone({
+			providedContexts: [
+				...(this[commandDefinitionInternal].providedContexts ?? []),
+				...inputs.map(definingOf),
+			],
 		});
-		contextRuntimeIn(instances)?.provide(this.node, cloned.node, instances);
-		return cloned;
 	}
 
 	/**
@@ -798,14 +698,14 @@ export class Crust<
 	result<S extends StandardSchema>(
 		this: BeforePrint<Facts>,
 		schema: S & ActionReturnBrand<ActionReturnOf<Facts>, S>,
-	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
+	): AfterOutput<Name, Flags, A, Ctx, Tree, Facts, S, Meta>;
 
 	// A separate signature, so a generic `S extends StandardSchema` resolves without the
 	// declaration rules. A union of a validating schema and a declaration matches neither.
 	result<S extends OutputDeclaration>(
 		this: BeforePrint<Facts>,
 		schema: S & DeclarationBrand<ActionReturnOf<Facts>, S>,
-	): AfterOutput<Flags, A, Ctx, Tree, CtxFlags, Facts, S, Meta, Caps>;
+	): AfterOutput<Name, Flags, A, Ctx, Tree, Facts, S, Meta>;
 
 	result(schema: OutputSchema): AnyBuilder {
 		return this.clone({ outputSchema: schema });
@@ -821,7 +721,7 @@ export class Crust<
 	action<R extends ActionReturn<Facts>>(
 		this: BeforePrint<Facts> & DeclaredResultBrand<Facts, R>,
 		action: (ctx: NoInfer<CrustCommandContext<A, Flags, Ctx>>) => R,
-	): AfterAction<Flags, A, Ctx, Tree, CtxFlags, Facts, R, Meta, Caps>;
+	): AfterAction<Name, Flags, A, Ctx, Tree, Facts, R, Meta>;
 
 	action(action: (ctx: CrustCommandContext<A, Flags, Ctx>) => ActionReturn<Facts>): AnyBuilder {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the node stores every action under the erased context; dispatch builds each action's `ctx` from the same definitions that type it here.
@@ -838,7 +738,7 @@ export class Crust<
 			? unknown
 			: { readonly FIX_PRINT: "Define an action before .print()" },
 		printer: CommandPrinter<Result, A, Flags>,
-	): Crust<Flags, A, Ctx, Tree, CtxFlags, PrintedFacts<Facts>, Result, Meta, Caps>;
+	): CommandBuilder<Name, Flags, A, Ctx, Tree, PrintedFacts<Facts>, Result, Meta>;
 
 	print(printer: CommandPrinter<Result, A, Flags>): AnyBuilder {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- As for the action, dispatch supplies the same node's validated inputs and result.
@@ -846,42 +746,24 @@ export class Crust<
 	}
 
 	/**
-	 * Register one or more CLI Extensions on the application root.
-	 *
-	 * Extensions are application-wide: they own the flags and commands they
-	 * contribute. Repeated calls accumulate Extensions in registration order.
-	 * Each id must be unique across all calls. TypeScript checks literal ids;
-	 * this call checks the assembled list from source and in `crust build`.
-	 * Required root metadata keys are checked against the constructor's inferred
-	 * metadata by TypeScript, not at runtime.
-	 * Recipe builders cannot call this root-only method.
-	 *
-	 * This only records the list. The app applies the final list when it prepares
-	 * (first run, `snapshot()`, `at()`, or `crust build`), so commands added before
-	 * and after `.extend()` get Extensions alike. An Extension-provided Context
-	 * replaces a same-name root `.provide()` made before this call, not one made
-	 * after it, and never a command's own. Flags owned by Extension-provided
-	 * Contexts come before each command's own. Flag collisions and missing Contexts
-	 * are `DEFINITION` errors at preparation.
+	 * Register Extensions in order. Required root metadata and duplicate literal ids
+	 * are checked here. Extension hooks and commands can depend on later supplies.
 	 */
 	// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `_Union` is a phantom bound to `this`: builders in a union then have different type-parameter lists, so TypeScript refuses to merge their `extend` signatures, a merge that loses the rest tuple's inference.
 	extend<const Es extends ReadonlyArray<AnyExtension>, _Union extends this = never>(
-		this: { readonly _types: { readonly caps: "app" } },
-		...extensions: Es & ExtendValidation<Es, Ctx, Tree, Facts, Meta>
-	): AfterExtend<Flags, A, Ctx, Tree, CtxFlags, Facts, Result, Es, Meta, Caps>;
+		...extensions: Es & ExtendValidation<Es, Tree, Facts, Meta>
+	): AfterExtend<Name, Flags, A, Ctx, Tree, Facts, Result, Es, Meta>;
 
 	extend(...inputs: ReadonlyArray<AnyExtension<DefinedRootMetaKeys<Meta>>>): AnyBuilder {
-		// Root `.provide()` only appends, so the Context count marks this call's position.
-		const position = this.node.contexts.length;
-		const registrations = inputs.map((input) => ({
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtensionData` omits dependency-specific hooks and handlers; `createExtension` seals a full `ExtensionData`, and `.extend()` has checked the handle's attachment requirements before storing it.
-			extension: definingOf(input) as ExtensionData,
-			position,
-		}));
-		const extensions = [...this.node.extensions, ...registrations];
+		const registrations = inputs.map(
+			(input) =>
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `AnyExtensionData` omits dependency-specific hooks and handlers; `createExtension` seals a full `ExtensionData`, and `.extend()` has checked the handle's attachment requirements before storing it.
+				definingOf(input) as ExtensionData,
+		);
+		const extensions = [...(this[commandDefinitionInternal].extensions ?? []), ...registrations];
 		if (typeof __CRUST_BUILT__ === "undefined") {
 			const ids = new Set<string>();
-			for (const { extension } of extensions) {
+			for (const extension of extensions) {
 				const { id } = extension;
 				if (ids.has(id)) {
 					throw new CrustError("DEFINITION", `Extension id "${id}" is already registered`, {
@@ -900,11 +782,8 @@ export class Crust<
 	 * Register inert reusable command definitions, each
 	 * under its own carried name (use `.as(name)` to rename).
 	 *
-	 * Sibling names and aliases are checked immediately. Recipes materialize
-	 * on first use, when inherited-flag collisions and Context demands are
-	 * also checked. Use `await snapshot(app)` to validate the full tree
-	 * without running Command Actions. Like every definition check, these run
-	 * from source and in `crust build`, not in built artifacts.
+	 * Sibling names and aliases are checked immediately. Use `await snapshot(app)`
+	 * to validate the full tree without running Command Actions.
 	 */
 	add<
 		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
@@ -914,87 +793,37 @@ export class Crust<
 		...definitions: Ds &
 			ValidateAddedDeps<State, Ds> &
 			DefinitionDescendantValuesBrand<Ds, State["facts"]["demands"]>
-	): Crust<
+	): CommandBuilder<
+		State["name"],
 		State["flags"],
 		State["args"],
 		State["ctx"],
 		State["tree"] & DefinitionsTree<Ds>,
-		State["ctxFlags"],
-		AddedFacts<State, Ds>,
+		State["facts"] & AddedRequirements<State, Ds>,
 		State["result"],
-		State["meta"],
-		State["caps"]
+		State["meta"]
 	>;
 
 	add(...definitions: ReadonlyArray<AnyCommandDefinition>): AnyBuilder {
-		return this.addDefinitions(definitions);
-	}
-
-	/**
-	 * Define a subcommand inline, on the root or inside another command's recipe.
-	 *
-	 * The recipe builder is seeded with the Contexts and Context-owned flags
-	 * accumulated on this builder so far — the call site. In a recipe, those are
-	 * its `.use()` and `.provide()` Contexts. Contexts provided after `.command()`
-	 * are not visible to it, matching the positional runtime semantics of
-	 * `.provide()`. Unlike `.add(defineCommand(name, recipe))`, the command parses
-	 * those Contexts' flags without `.use()`, because its `ctx` exposes them, and its
-	 * action's `flags` type includes them.
-	 *
-	 * Static metadata (description, aliases, hidden, usage, examples, sections) belongs in
-	 * `config`, as with `defineCommand(name, config, recipe)`.
-	 * Extract to `defineCommand` when a command needs its own file or reuse.
-	 */
-	command<
-		const N extends string,
-		B extends CommandRecipeResult,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-	>(
-		this: StateReceiver<State>,
-		name: N,
-		recipe: InlineCommandRecipe<State, N, B>,
-	): Crust<
-		State["flags"],
-		State["args"],
-		State["ctx"],
-		State["tree"] & InlineEntryTree<N, readonly [], B, State["ctxFlags"]>,
-		State["ctxFlags"],
-		AddedInlineFacts<State, B>,
-		State["result"],
-		State["meta"],
-		State["caps"]
-	>;
-	command<
-		const N extends string,
-		const C extends CommandConfig,
-		B extends CommandRecipeResult,
-		State extends BuilderState = ExplicitTypeArgumentsError,
-	>(
-		this: StateReceiver<State>,
-		name: N,
-		config: C & LocalCommandConfigBrand<C>,
-		recipe: InlineCommandRecipe<State, N, B>,
-	): Crust<
-		State["flags"],
-		State["args"],
-		State["ctx"],
-		State["tree"] & InlineEntryTree<N, AliasesOf<C>, B, State["ctxFlags"]>,
-		State["ctxFlags"],
-		AddedInlineFacts<State, B>,
-		State["result"],
-		State["meta"],
-		State["caps"]
-	>;
-
-	command(name: string, ...args: CommandArgs): AnyBuilder {
-		// Materialization seeds the child node from this node's contexts and owned flags, which
-		// the inline overloads' recipe types restate.
-		return this.addDefinitions([createCommandDefinition(name, args, { inline: true })]);
+		const data = this[commandDefinitionInternal];
+		let head = data.addedChildren;
+		for (const definition of definitions) {
+			head = {
+				name: definition.name,
+				meta: definition[commandDefinitionInternal].meta,
+				next: head,
+				definition,
+			};
+		}
+		if (typeof __CRUST_BUILT__ === "undefined") {
+			checkSiblingNames(data, head, definitions);
+		}
+		return this.clone({ addedChildren: head });
 	}
 
 	/**
 	 * List the commands or the flags a block registers under one heading in help and the other
-	 * documentation surfaces. The block's first call decides: `g.add()` and `g.command()` make a
+	 * documentation surfaces. The block's first call decides: `g.add()` makes a
 	 * command group, `g.flags()` a flag group, and the other kind is then a compile error. Blocks
 	 * do not nest. A group changes documentation only, never routing, parsing, or types; the
 	 * parent decides it, so one definition can sit in different groups under different parents.
@@ -1019,7 +848,7 @@ export class Crust<
 				throw new CrustError(
 					"DEFINITION",
 					`Group "${title}" block must return the group builder it received or one its calls returned`,
-					{ subject: "command", name: this.node.meta.name, reason: "foreign-group-handle" },
+					{ subject: "command", name: this.name, reason: "foreign-group-handle" },
 				);
 			}
 			throw new Error(`Invalid group "${title}"`);
@@ -1029,89 +858,6 @@ export class Crust<
 		if (names.length === 0) {
 			return builder;
 		}
-		return builder.clone({ groups: Object.freeze([...(builder.node.groups ?? []), group]) });
-	}
-
-	private addDefinitions(definitions: ReadonlyArray<AnyCommandDefinition>): this {
-		// Recipes run later, on first use (see ChildEntry), each against this builder as its
-		// parent, never an earlier sibling; builders are immutable, so capturing the node is safe.
-		const parent = this.node;
-		let head = parent.addedChildren;
-		for (const definition of definitions) {
-			let childNode: CommandNode | undefined;
-			head = {
-				name: definition.name,
-				meta: { name: definition.name, ...definition[commandDefinitionInternal].meta },
-				resolve: () => (childNode ??= Crust.materialize(definition, parent)),
-				next: head,
-				definition,
-				parent,
-			};
-		}
-		if (typeof __CRUST_BUILT__ === "undefined") {
-			checkSiblingNames(parent, head, definitions);
-		}
-		return this.clone({ addedChildren: head });
-	}
-
-	/** Build a definition's command node under `parent`, running its recipe on a fresh recipe builder. */
-	private static materialize(
-		this: void,
-		definition: AnyCommandDefinition,
-		parent: CommandNode,
-		extensionId?: string,
-	): CommandNode {
-		const internal = definition[commandDefinitionInternal];
-		const name = definition.name;
-
-		const child = new Crust<
-			NoKeys,
-			[],
-			NoKeys,
-			NoKeys,
-			NoKeys,
-			BuilderFacts,
-			void,
-			NoKeys,
-			"recipe"
-		>(name);
-		// A reusable definition parses only the flags of the Contexts it declares with `.use()`.
-		if (internal.inline) {
-			for (const [flagName, def] of Object.entries(parent.ownedFlags)) {
-				registerFlag(child.node, flagName, def, "owned");
-			}
-			child.node.flagContexts = parent.flagContexts;
-			child.node.inheritedDemands = [
-				...parent.inheritedDemands,
-				...(contextRuntimeIn(parent.demands)?.demandedFactories(parent.demands) ?? []),
-			];
-		}
-		child.node.contexts = parent.contexts.map((context) => ({ ...context }));
-
-		const configured = internal.recipe(child);
-		if (typeof __CRUST_BUILT__ === "undefined" && configured.lineage !== child.lineage) {
-			const owner = extensionId
-				? `Extension "${extensionId}" command "${name}"`
-				: `Command "${name}"`;
-			throw new CrustError(
-				"DEFINITION",
-				`${owner} definition must return the same command builder it received`,
-				{
-					subject: extensionId ? "extension" : "command",
-					name: extensionId ?? name,
-					reason: "foreign-command-builder",
-				},
-			);
-		}
-
-		// The recipe's builder is this call's own, and preparing the child copies it before any change.
-		const childNode: CommandNode = { ...configured.node, meta: { name, ...internal.meta } };
-
-		contextRuntimeIn(childNode.demands)?.validateAvailability(
-			childNode.contexts.map(({ instance }) => instance),
-			childNode.demands,
-		);
-
-		return childNode;
+		return builder.clone({ groups: [...(builder[commandDefinitionInternal].groups ?? []), group] });
 	}
 }

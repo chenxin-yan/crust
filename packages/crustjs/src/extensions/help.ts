@@ -86,24 +86,22 @@ export const helpCommand: HelpCommand = /* @__PURE__ */ (() => ({
 }))();
 
 function createHelpCommand(): HelpCommandDefinition {
-	return defineCommand("help", { description: "Show help for a command" }, (cmd) =>
-		cmd
-			.args({
-				name: "command",
-				type: "string",
-				variadic: true,
-				description: COMMAND_ARG_DESCRIPTION,
-			})
-			.result(textOutput)
-			.action(async ({ args, rootCommand, stdout }) => {
-				const { resolveCommand } = await import("./resolve-command.ts");
-				const { command, path } = resolveCommand(rootCommand, args.command);
-				return await renderHelp(command, [rootCommand.meta.name, ...path], {
-					output: stdout,
-				});
-			})
-			.print((text) => text),
-	);
+	return defineCommand("help", { description: "Show help for a command" })
+		.args({
+			name: "command",
+			type: "string",
+			variadic: true,
+			description: COMMAND_ARG_DESCRIPTION,
+		})
+		.result(textOutput)
+		.action(async ({ args, rootCommand, stdout }) => {
+			const { resolveCommand } = await import("./resolve-command.ts");
+			const { command, path } = resolveCommand(rootCommand, args.command);
+			return await renderHelp(command, [rootCommand.meta.name, ...path], {
+				output: stdout,
+			});
+		})
+		.print((text) => text);
 }
 
 export interface HelpOptions {

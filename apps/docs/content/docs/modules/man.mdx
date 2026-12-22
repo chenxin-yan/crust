@@ -13,12 +13,12 @@ npm install crustjs
 ## Quick example
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { man } from "crustjs/man";
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .extend(man())
-  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+  .add(defineCommand("remote").add(defineCommand("add").action(() => {})));
 
 await execute(app);
 ```
@@ -106,7 +106,7 @@ Each page documents its command: name, synopsis, description (with its deprecati
 - **Dates:** without `date`, `.Dd` uses `SOURCE_DATE_EPOCH` in UTC when set, otherwise the current local date, in the English `Month D, YYYY` form mdoc expects.
 
 ```ts
-new Crust("my-cli", {
+defineCommand("my-cli", {
   sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
 });
 ```

@@ -107,7 +107,7 @@ export interface ParseErrorDetails {
 	readonly reason?: ParseErrorReason | (string & {}) | undefined;
 }
 
-/** Details for runtime recipe, Extension, Context, and documentation failures. */
+/** Details for command, Extension, Context, and documentation failures. */
 export interface DefinitionErrorDetails {
 	readonly subject?: "command" | "context" | "extension" | "flag" | "argument" | undefined;
 	readonly name?: string | undefined;
@@ -142,7 +142,7 @@ export interface CrustErrorDetailsMap {
 /**
  * All possible error codes emitted by Crust.
  *
- * - `DEFINITION` — Runtime recipe, Extension, Context, or documentation definition failure
+ * - `DEFINITION` — Command, Extension, Context, or documentation definition failure
  * - `VALIDATION` — Required-value or Standard Schema validation failure
  * - `PARSE` — Argv syntax, structured `run()` input binding, or built-in value parsing failure
  * - `COMMAND_NOT_FOUND` — Unrecognised subcommand at the current level
@@ -162,7 +162,7 @@ export interface CrustErrorJson<C extends CrustErrorCode> {
 type AnyCrustError = { [C in CrustErrorCode]: CrustError<C> }[CrustErrorCode];
 
 /**
- * A typed error for runtime recipe, Extension, Context, documentation, argv, and validation failures.
+ * A typed error for command, Extension, Context, documentation, argv, and validation failures.
  *
  * Every `CrustError` carries a {@link CrustErrorCode} that identifies the specific
  * failure, enabling programmatic error handling without fragile message parsing.

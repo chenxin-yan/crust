@@ -1,7 +1,7 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { prompts } from "crustjs/extensions/prompts";
 
-const create = new Crust("create")
+const create = defineCommand("create")
 	// [!code highlight]
 	.extend(prompts())
 	.args({ name: "name", type: "string", required: true, prompt: "Project name" })

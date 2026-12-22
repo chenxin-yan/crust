@@ -6,7 +6,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	snapshot,
 	run,
-	Crust,
 	CrustError,
 	defineCommand,
 	defineContext,
@@ -45,39 +44,33 @@ function outputSchema(output: JsonObject | Error): StandardJSONSchema<{ id: stri
 }
 
 function buildCli() {
-	return new Crust("mycli", { description: "Test CLI" })
+	return defineCommand("mycli", { description: "Test CLI" })
 		.extend(schema(), help())
 		.add(
-			defineCommand(
-				"deploy",
-				{ description: "Deploy the app", examples: ["mycli deploy staging -f"] },
-				(cmd) =>
-					cmd
-						.args({
-							name: "target",
-							type: "string",
-							required: true,
-							description: "Where to deploy",
-							choices: ["staging", "production"],
-						})
-						.flags({
-							force: { type: "boolean", short: "f", description: "Skip checks", default: false },
-							tag: { type: "string", multiple: true, env: "DEPLOY_TAG", valueName: "name" },
-						})
-						.result(outputSchema(deployResult))
-						.action(() => ({ id: "dep_1" })),
+			defineCommand("deploy", {
+				description: "Deploy the app",
+				examples: ["mycli deploy staging -f"],
+			})
+				.args({
+					name: "target",
+					type: "string",
+					required: true,
+					description: "Where to deploy",
+					choices: ["staging", "production"],
+				})
+				.flags({
+					force: { type: "boolean", short: "f", description: "Skip checks", default: false },
+					tag: { type: "string", multiple: true, env: "DEPLOY_TAG", valueName: "name" },
+				})
+				.result(outputSchema(deployResult))
+				.action(() => ({ id: "dep_1" })),
+			defineCommand("remote", { description: "Manage remotes" }).add(
+				defineCommand("add", { aliases: ["new"] })
+					.args({ name: "url", type: "url", required: true })
+					.result(outputSchema(new Error("cannot convert")))
+					.action(() => ({ id: "r" })),
 			),
-			defineCommand("remote", { description: "Manage remotes" }, (cmd) =>
-				cmd.add(
-					defineCommand("add", { aliases: ["new"] }, (sub) =>
-						sub
-							.args({ name: "url", type: "url", required: true })
-							.result(outputSchema(new Error("cannot convert")))
-							.action(() => ({ id: "r" })),
-					),
-				),
-			),
-			defineCommand("internal", { hidden: true }, (cmd) => cmd.action(() => {})),
+			defineCommand("internal", { hidden: true }).action(() => {}),
 		)
 		.action(() => {});
 }
@@ -231,7 +224,7 @@ describe("schema", () => {
 	});
 
 	it("--llms labels a count flag as given more than once, as a multiple one", async () => {
-		const app = new Crust("tool").flags({
+		const app = defineCommand("tool").flags({
 			verbose: { type: "count", short: "v" },
 			tag: { type: "string", multiple: true },
 		});
@@ -246,7 +239,7 @@ describe("schema", () => {
 		// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
 		const arg = { name: "file", type: "string" as const, description: "The file" };
 		Object.assign(arg, owned);
-		const app = new Crust("tool")
+		const app = defineCommand("tool")
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `env` and `deprecated` are keys no package adds to arguments; owning them lets the argument below carry them
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 			.args(arg);
@@ -257,13 +250,11 @@ describe("schema", () => {
 	});
 
 	it("--llms writes a name holding backticks as a code span that keeps them", async () => {
-		const app = new Crust("tool").add(
-			defineCommand("a`b", (cmd) =>
-				cmd
-					.args({ name: "x`y", type: "string" })
-					.flags({ "f``g": { type: "string" } })
-					.action(() => {}),
-			),
+		const app = defineCommand("tool").add(
+			defineCommand("a`b")
+				.args({ name: "x`y", type: "string" })
+				.flags({ "f``g": { type: "string" } })
+				.action(() => {}),
 		);
 
 		const index = await renderCommandIndex(await snapshot(app));
@@ -274,10 +265,14 @@ describe("schema", () => {
 	});
 
 	it("--llms lists an inherited flag under each command that accepts it when not every command does", async () => {
-		const app = new Crust("tool").extend(schema(), confirmation()).add(
-			defineCommand("drop", (cmd) => cmd.use(confirmation).action(() => {})),
-			defineCommand("list", (cmd) => cmd.action(() => {})),
-		);
+		const app = defineCommand("tool")
+			.extend(schema(), confirmation())
+			.add(
+				defineCommand("drop")
+					.use(confirmation)
+					.action(() => {}),
+				defineCommand("list").action(() => {}),
+			);
 
 		const { stdout } = await captureExecute(app, ["--llms"]);
 
@@ -296,9 +291,15 @@ describe("schema", () => {
 		const pipe = defineContext("pipe")
 			.flags({ tags: { type: "string", multiple: true, delimiter: "|" } })
 			.setup(() => {});
-		const app = new Crust("tool")
+		const app = defineCommand("tool")
 			.provide(comma())
-			.add(defineCommand("child", (cmd) => cmd.provide(pipe()).action(() => {})));
+			.use(comma)
+			.add(
+				defineCommand("child")
+					.provide(pipe())
+					.use(pipe)
+					.action(() => {}),
+			);
 
 		const index = await renderCommandIndex(await snapshot(app));
 
@@ -308,7 +309,7 @@ describe("schema", () => {
 
 	it("--llms renders each listed command's sections visible to schema() after its flags", async () => {
 		const schemaExtension = schema();
-		const cli = new Crust("mycli", {
+		const cli = defineCommand("mycli", {
 			sections: [
 				{ title: "Auth", body: "Set MYCLI_TOKEN." },
 				{ title: "Not for schema", body: "Help only.", except: [schemaExtension] },
@@ -316,16 +317,13 @@ describe("schema", () => {
 		})
 			.extend(schemaExtension, json(), jsonInput())
 			.add(
-				defineCommand(
-					"deploy",
-					{ sections: [{ title: "Safety", body: "Run preview first." }] },
-					(cmd) => cmd.action(() => {}),
-				),
-				defineCommand(
-					"internal",
-					{ hidden: true, sections: [{ title: "Secret", body: "Hidden body." }] },
-					(cmd) => cmd.action(() => {}),
-				),
+				defineCommand("deploy", {
+					sections: [{ title: "Safety", body: "Run preview first." }],
+				}).action(() => {}),
+				defineCommand("internal", {
+					hidden: true,
+					sections: [{ title: "Secret", body: "Hidden body." }],
+				}).action(() => {}),
 			)
 			.action(() => {});
 
@@ -341,7 +339,7 @@ describe("schema", () => {
 	});
 
 	it("--llms fences a literal section's body, as completion's Setup is", async () => {
-		const cli = new Crust("mycli", {
+		const cli = defineCommand("mycli", {
 			sections: [
 				{
 					title: "Setup",
@@ -361,17 +359,15 @@ describe("schema", () => {
 	});
 
 	it('--llms places an "afterDoubleDash" argument after --', async () => {
-		const app = new Crust("mono")
+		const app = defineCommand("mono")
 			.extend(schema())
 			.add(
-				defineCommand("run", (cmd) =>
-					cmd
-						.args(
-							{ name: "task", type: "string", required: true },
-							{ name: "extra", type: "string", variadic: "afterDoubleDash" },
-						)
-						.action(() => {}),
-				),
+				defineCommand("run")
+					.args(
+						{ name: "task", type: "string", required: true },
+						{ name: "extra", type: "string", variadic: "afterDoubleDash" },
+					)
+					.action(() => {}),
 			);
 		const { stdout } = await captureExecute(app, ["--llms"]);
 		expect(stdout).toContain("## `mono run <task> [-- <extra>...]`");
@@ -379,9 +375,9 @@ describe("schema", () => {
 	});
 
 	it("takes another command name, leaving the app's own schema command alone", async () => {
-		const app = new Crust("mycli")
+		const app = defineCommand("mycli")
 			.extend(schema({ commandName: "describe" }))
-			.add(defineCommand("schema", (cmd) => cmd.action(({ stdout }) => stdout("own"))));
+			.add(defineCommand("schema").action(({ stdout }) => stdout("own")));
 
 		expect((await captureExecute(app, ["schema"])).stdout).toBe("own\n");
 		const described = await run(app, ["describe"], { args: { path: ["schema"] } });

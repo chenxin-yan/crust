@@ -239,9 +239,9 @@ console.log(JSON.stringify({ BUN_TARGET_NAMES, NODE_BINARY_BACKEND, NODE_TARGET_
 		);
 		writeFileSync(
 			join(app, "src", "cli.ts"),
-			`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
+			`import { defineCommand, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
 				`const hook = defineExtension("hook").build(() => [{ path: "man/installed-app.1", content: ".Dd" }]);\n` +
-				`await execute(new Crust("installed-app").extend(hook).action(({ stdout }) => stdout("hello from installed-app")));\n`,
+				`await execute(defineCommand("installed-app").extend(hook).action(({ stdout }) => stdout("hello from installed-app")));\n`,
 		);
 
 		writeFileSync(

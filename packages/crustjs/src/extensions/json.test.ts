@@ -7,7 +7,7 @@ import {
 	execute,
 	snapshot,
 	run,
-	Crust,
+	defineCommand,
 	CrustError,
 	defineContext,
 	defineExtension,
@@ -33,10 +33,12 @@ class DeployError extends Error {
 }
 
 function appReturning<Result>(result: () => Result) {
-	return new Crust("app").extend(json()).action(({ stdout }) => {
-		stdout("working");
-		return result();
-	});
+	return defineCommand("app")
+		.extend(json())
+		.action(({ stdout }) => {
+			stdout("working");
+			return result();
+		});
 }
 
 /** A Standard Schema without Standard JSON Schema support: declaring it is what counts. */
@@ -46,7 +48,7 @@ const anything: StandardSchema = {
 
 /** Explicit writes are independent of the declared result. */
 function outputAppReturning<Result>(result: () => Result) {
-	return new Crust("app")
+	return defineCommand("app")
 		.extend(json())
 		.result(anything)
 		.action(({ stdout }) => {
@@ -91,11 +93,13 @@ async function executeWithSignal(app: AnyCrust, argv: Array<string>, signal: Abo
 
 describe("json", () => {
 	it("prints the action result as JSON on stdout and moves action output to stderr", async () => {
-		const app = new Crust("app").extend(json()).action(({ stdout, stderr }) => {
-			stdout("working");
-			stderr("warning");
-			return { id: 7, tags: ["a"] };
-		});
+		const app = defineCommand("app")
+			.extend(json())
+			.action(({ stdout, stderr }) => {
+				stdout("working");
+				stderr("warning");
+				return { id: 7, tags: ["a"] };
+			});
 
 		expect(await captureExecute(app, ["--json"])).toEqual({
 			stdout: '{"id":7,"tags":["a"]}\n',
@@ -118,14 +122,16 @@ describe("json", () => {
 				.setup(async ({ ctx }) => {
 					await ctx.logger;
 				});
-			const base = new Crust("app");
+			const base = defineCommand("app");
 			const app = (
 				order === "json first" ? base.extend(json(), early) : base.extend(early, json())
-			).command("log", (cmd) =>
-				cmd.use(logger).action(async ({ ctx }) => {
-					(await ctx.logger)("logger:action");
-					return { ok: true };
-				}),
+			).add(
+				defineCommand("log")
+					.use(logger)
+					.action(async ({ ctx }) => {
+						(await ctx.logger)("logger:action");
+						return { ok: true };
+					}),
 			);
 
 			expect(await captureExecute(app, ["log", "--json"])).toEqual({
@@ -150,7 +156,7 @@ describe("json", () => {
 					await ctx.logger;
 					throw new Error("setup failed");
 				});
-			const base = new Crust("app");
+			const base = defineCommand("app");
 			const app = (
 				order === "json first" ? base.extend(json(), failing) : base.extend(failing, json())
 			).action(() => ({ ok: true }));
@@ -186,9 +192,9 @@ describe("json", () => {
 	});
 
 	it("documents --json in a root help section that subcommands do not repeat", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json(), help())
-			.command("deploy", (cmd) => cmd.action(() => {}));
+			.add(defineCommand("deploy").action(() => {}));
 
 		expect((await captureExecute(app, ["--help"])).stdout).toContain("JSON output:");
 		expect((await captureExecute(app, ["deploy", "--help"])).stdout).not.toContain("JSON output:");
@@ -205,7 +211,7 @@ describe("json", () => {
 	});
 
 	it("renders a CrustError as its toJSON() on stderr instead of the default Error line", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
 			.args({ name: "target", type: "string", required: true })
 			.action(() => {});
@@ -259,7 +265,7 @@ describe("json", () => {
 
 	it("prints an unknown-command error's details through their own toJSON()", async () => {
 		const parent = await snapshot(
-			new Crust("app").command("deploy", (cmd) => cmd.action(() => {})),
+			defineCommand("app").add(defineCommand("deploy").action(() => {})),
 		);
 		// Details that redact their input when serialized: Core hands them on as they were given.
 		class RedactedDetails {
@@ -272,9 +278,11 @@ describe("json", () => {
 			}
 		}
 		const error = new CrustError("COMMAND_NOT_FOUND", "Unknown command.", new RedactedDetails());
-		const app = new Crust("app").extend(json()).action(() => {
-			throw error;
-		});
+		const app = defineCommand("app")
+			.extend(json())
+			.action(() => {
+				throw error;
+			});
 
 		const { stderr } = await captureExecute(app, ["--json"]);
 
@@ -407,7 +415,7 @@ describe("json", () => {
 			const other = defineExtension("other").postRun(() => {
 				throw new Error("other");
 			});
-			const base = new Crust("app");
+			const base = defineCommand("app");
 			const app = (
 				order === "json first" ? base.extend(json(), other) : base.extend(other, json())
 			).action(() => 1n);
@@ -423,7 +431,7 @@ describe("json", () => {
 	it.each(["json first", "help first"])(
 		"leaves --help output on stdout whatever the .extend() order (%s)",
 		async (order) => {
-			const base = new Crust("app");
+			const base = defineCommand("app");
 			const app = (
 				order === "json first" ? base.extend(json(), help()) : base.extend(help(), json())
 			).action(() => ({ ok: true }));
@@ -438,9 +446,10 @@ describe("json", () => {
 	);
 
 	it("renders a Context disposal failure after the result once, as JSON", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
 			.provide(disposeFails())
+			.use(disposeFails)
 			.action(async ({ ctx }) => {
 				await ctx.resource;
 				return { ok: true };
@@ -462,10 +471,11 @@ describe("json", () => {
 		["error", new Error("boom"), ['{"message":"boom"}'], 1],
 		["cancellation", new DOMException("stop", "AbortError"), [], 130],
 	])("writes one cleanup line per disposal failure after %s", async (_, error, lines, exitCode) => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
 			.provide(disposeFails(), cacheFails())
 			.result(anything)
+			.use(disposeFails, cacheFails)
 			.action(async ({ ctx, stdout }) => {
 				await ctx.resource;
 				await ctx.cache;
@@ -487,9 +497,9 @@ describe("json", () => {
 	});
 
 	it("renders a validation error as JSON for a word beyond a parent action's arguments", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
-			.command("deploy", (cmd) => cmd.action(() => {}))
+			.add(defineCommand("deploy").action(() => {}))
 			.args({ name: "target", type: "string" })
 			.action(() => {});
 
@@ -500,7 +510,9 @@ describe("json", () => {
 	});
 
 	it("renders an unknown command as JSON when routing fails before flags are bound", async () => {
-		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
+		const app = defineCommand("app")
+			.extend(json())
+			.add(defineCommand("deploy").action(() => {}));
 
 		const { stderr, exitCode } = await captureExecute(app, ["nope", "--json"]);
 
@@ -516,7 +528,9 @@ describe("json", () => {
 		["without --json", ["nope"]],
 		["with --json after --", ["nope", "--", "--json"]],
 	])("leaves an unknown command as text %s", async (_label, argv) => {
-		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
+		const app = defineCommand("app")
+			.extend(json())
+			.add(defineCommand("deploy").action(() => {}));
 
 		expect((await captureExecute(app, argv)).stderr).toBe('Error: Unknown command "nope".\n');
 	});
@@ -533,9 +547,13 @@ describe("json", () => {
 			'Missing value for flag "--region"',
 		],
 	])("renders an argv syntax error in %j as JSON", async (argv, details, message) => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
-			.command("deploy", (cmd) => cmd.flags({ region: { type: "string" } }).action(() => {}));
+			.add(
+				defineCommand("deploy")
+					.flags({ region: { type: "string" } })
+					.action(() => {}),
+			);
 
 		const { stdout, stderr, exitCode } = await captureExecute(app, argv);
 
@@ -548,16 +566,20 @@ describe("json", () => {
 		["without --json", ["deploy", "--unknown"]],
 		["with --json after --", ["deploy", "--unknown", "--", "--json"]],
 	])("leaves an argv syntax error as text %s", async (_label, argv) => {
-		const app = new Crust("app").extend(json()).command("deploy", (cmd) => cmd.action(() => {}));
+		const app = defineCommand("app")
+			.extend(json())
+			.add(defineCommand("deploy").action(() => {}));
 
 		expect((await captureExecute(app, argv)).stderr).toBe('Error: Unknown flag "--unknown"\n');
 	});
 
 	it("leaves an argv syntax error as text when --json is a passthrough argument", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(json())
-			.command("exec", (cmd) =>
-				cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {}),
+			.add(
+				defineCommand("exec")
+					.args({ name: "words", type: "string", variadic: "passthrough" })
+					.action(() => {}),
 			);
 
 		expect(await captureExecute(app, ["exec", "--bogus", "tool", "--json"])).toEqual({
@@ -568,11 +590,15 @@ describe("json", () => {
 	});
 
 	it("leaves an action's PARSE error as text when --json was a passthrough argument", async () => {
-		const app = new Crust("app").extend(json()).command("exec", (cmd) =>
-			cmd.args({ name: "words", type: "string", variadic: "passthrough" }).action(() => {
-				throw new CrustError("PARSE", "bad input");
-			}),
-		);
+		const app = defineCommand("app")
+			.extend(json())
+			.add(
+				defineCommand("exec")
+					.args({ name: "words", type: "string", variadic: "passthrough" })
+					.action(() => {
+						throw new CrustError("PARSE", "bad input");
+					}),
+			);
 
 		expect(await captureExecute(app, ["exec", "boom", "--json"])).toEqual({
 			stdout: "",
@@ -645,7 +671,7 @@ describe("json", () => {
 
 		it("forwards both streams live, in order, with or without a result", async () => {
 			const log: Array<string> = [];
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.flags({ empty: { type: "boolean" } })
 				.result(anything)
@@ -669,7 +695,7 @@ describe("json", () => {
 		});
 
 		it("ends text with a line break before the error JSON that follows it", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.result(anything)
 				.action(({ stdout }) => {
@@ -687,7 +713,7 @@ describe("json", () => {
 
 		it("does not retry a failed result write through the printer", async () => {
 			const print = vi.fn(() => "RESPONSE-BODY");
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.result(anything)
 				.action(() => ({ ok: true }))
@@ -715,7 +741,7 @@ describe("json", () => {
 		});
 
 		it("streams NDJSON and forwards explicit text to stderr", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.result(anything)
 				.action(async function* ({ stdout }) {
@@ -732,7 +758,7 @@ describe("json", () => {
 		});
 
 		it("writes text to stderr when a generator returns nothing", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.result(anything)
 				.action(async function* ({ stdout }) {
@@ -766,7 +792,7 @@ describe("json", () => {
 			const claimer = defineExtension("claimer").onError(
 				(_error, ctx) => () => ctx.stderr("claimed"),
 			);
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json(), claimer)
 				.result(anything)
 				.action(({ stdout }) => {
@@ -783,7 +809,7 @@ describe("json", () => {
 
 		it("writes text to stderr when the action is cancelled", async () => {
 			const controller = new AbortController();
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.result(anything)
 				.action(({ stdout, signal }) => {
@@ -815,7 +841,7 @@ describe("json", () => {
 						controller.abort(new DOMException("Caller cancelled.", "AbortError"));
 						signal.throwIfAborted();
 					});
-				const base = new Crust("app");
+				const base = defineCommand("app");
 				const app = (
 					order === "json first" ? base.extend(json(), cancelling) : base.extend(cancelling, json())
 				)
@@ -836,11 +862,12 @@ describe("json", () => {
 					stdout("closed");
 				},
 			}));
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.provide(closing())
 				.flags({ empty: { type: "boolean" } })
 				.result(anything)
+				.use(closing)
 				.action(async ({ ctx, stdout, flags }) => {
 					await ctx.closing;
 					stdout("working");
@@ -862,12 +889,14 @@ describe("json", () => {
 
 	describe("generator actions", () => {
 		it("streams each event as an NDJSON line, then one result line", async () => {
-			const app = new Crust("app").extend(json()).action(async function* ({ stdout }) {
-				stdout("working");
-				yield { file: "a" };
-				yield "b";
-				return { synced: 2 };
-			});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* ({ stdout }) {
+					stdout("working");
+					yield { file: "a" };
+					yield "b";
+					return { synced: 2 };
+				});
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: [
@@ -888,11 +917,13 @@ describe("json", () => {
 
 		it("writes each event line as it is yielded", async () => {
 			const log: Array<string> = [];
-			const app = new Crust("app").extend(json()).action(async function* () {
-				yield 1;
-				log.push("resumed");
-				return 2;
-			});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* () {
+					yield 1;
+					log.push("resumed");
+					return 2;
+				});
 
 			await execute(app, {
 				argv: ["--json"],
@@ -906,7 +937,9 @@ describe("json", () => {
 		});
 
 		it("still ends with one result line for zero events and an undefined result", async () => {
-			const app = new Crust("app").extend(json()).action(async function* () {});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* () {});
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: '{"type":"result"}\n',
@@ -916,10 +949,12 @@ describe("json", () => {
 		});
 
 		it("ends a failed stream with one error line on stdout instead of stderr JSON", async () => {
-			const app = new Crust("app").extend(json()).action(async function* () {
-				yield 1;
-				throw new CrustError("PARSE", "bad value");
-			});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* () {
+					yield 1;
+					throw new CrustError("PARSE", "bad value");
+				});
 
 			expect(await captureExecute(app, ["--json"])).toEqual({
 				stdout: [
@@ -939,15 +974,17 @@ describe("json", () => {
 			"fails with an error line and closes the generator when an event is %s",
 			async (_label, event) => {
 				let closed = false;
-				const app = new Crust("app").extend(json()).action(async function* () {
-					try {
-						yield 1;
-						yield event;
-						return 2;
-					} finally {
-						closed = true;
-					}
-				});
+				const app = defineCommand("app")
+					.extend(json())
+					.action(async function* () {
+						try {
+							yield 1;
+							yield event;
+							return 2;
+						} finally {
+							closed = true;
+						}
+					});
 
 				const { stdout, stderr, exitCode } = await captureExecute(app, ["--json"]);
 
@@ -965,10 +1002,12 @@ describe("json", () => {
 		);
 
 		it("fails with an error line when the returned result is not JSON data", async () => {
-			const app = new Crust("app").extend(json()).action(async function* () {
-				yield 1;
-				return 1n;
-			});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* () {
+					yield 1;
+					return 1n;
+				});
 
 			const { stdout, exitCode } = await captureExecute(app, ["--json"]);
 
@@ -983,9 +1022,10 @@ describe("json", () => {
 
 		// Stdout already ended with the result line, so a later failure must not add a second final line.
 		it("renders a failure after the result line as error JSON on stderr", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.provide(disposeFails())
+				.use(disposeFails)
 				.action(async function* ({ ctx }) {
 					await ctx.resource;
 					yield "opened";
@@ -1000,9 +1040,10 @@ describe("json", () => {
 		});
 
 		it("writes a disposal failure after a failed stream's error line as cleanup JSON on stderr", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.provide(disposeFails())
+				.use(disposeFails)
 				.action(async function* ({ ctx }) {
 					await ctx.resource;
 					yield 1;
@@ -1021,7 +1062,7 @@ describe("json", () => {
 		});
 
 		it("keeps one final stdout line when cleanup fails while a cancellation after the result unwinds", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(
 					json(),
 					defineExtension("late-abort").postRun(() => {
@@ -1029,6 +1070,7 @@ describe("json", () => {
 					}),
 				)
 				.provide(disposeFails(), cacheFails())
+				.use(disposeFails, cacheFails)
 				.action(async function* ({ ctx }) {
 					await ctx.resource;
 					await ctx.cache;
@@ -1048,7 +1090,7 @@ describe("json", () => {
 		});
 
 		it("renders a failure before the generator starts as stderr JSON", async () => {
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(json())
 				.args({ name: "target", type: "string", required: true })
 				.action(async function* () {
@@ -1064,10 +1106,12 @@ describe("json", () => {
 
 		it("captures the stream under run() and leaves failures to outcome.error", async () => {
 			const failure = new Error("boom");
-			const app = new Crust("app").extend(json()).action(async function* () {
-				yield 1;
-				throw failure;
-			});
+			const app = defineCommand("app")
+				.extend(json())
+				.action(async function* () {
+					yield 1;
+					throw failure;
+				});
 
 			expect(await run(app, [], { flags: { json: true } })).toEqual({
 				status: "failed",

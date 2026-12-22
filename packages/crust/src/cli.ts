@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { completion } from "crustjs/completion";
 import { didYouMean, help, json, updateNotifier, version } from "crustjs/extensions";
 import { man } from "crustjs/man";
@@ -13,7 +13,7 @@ import { publishCommand } from "./commands/publish.ts";
 
 const { description, name, version: currentVersion } = pkg;
 
-const crustApp = new Crust("crust", { description })
+const crustApp = defineCommand("crust", { description })
 	.extend(
 		version(currentVersion),
 		updateNotifier({ currentVersion, packageName: name }),

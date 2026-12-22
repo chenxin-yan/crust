@@ -1,7 +1,7 @@
-import { run, Crust } from "crustjs";
+import { run, defineCommand } from "crustjs";
 
-const app = new Crust("tool").command("sync", (command) =>
-	command.action(async function* ({ stdout }) {
+const app = defineCommand("tool").add(
+	defineCommand("sync").action(async function* ({ stdout }) {
 		for (const file of ["a.txt", "b.txt"]) {
 			stdout(`Syncing ${file}`);
 			yield { file };

@@ -1,12 +1,12 @@
 import type { Equal } from "../../tests/helpers.ts";
-import { run, Crust, defineContext } from "../index.ts";
+import { run, defineCommand, defineContext } from "../index.ts";
 import { withEnv } from "./capture.ts";
 import { captureExecute } from "./index.ts";
 import { runInteractive } from "./interactive.ts";
 
 async function _typecheckWithEnvKeepsTypedRun() {
-	const app = new Crust("acme").command("deploy", (command) =>
-		command
+	const app = defineCommand("acme").add(
+		defineCommand("deploy")
 			.args({ name: "target", type: "string", required: true })
 			.flags({ org: { type: "string", env: "ACME_ORG" } })
 			.action(({ args, flags }) => ({ target: args.target, org: flags.org })),
@@ -27,10 +27,13 @@ async function _typecheckWithEnvKeepsTypedRun() {
 async function _typecheckProvideTakesAnyContext() {
 	const clock = defineContext("clock").setup(() => "real");
 	const local = defineContext("local").setup(() => 1);
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.provide(clock())
-		.command("work", (command) =>
-			command.provide(local()).action(async ({ ctx }) => (await ctx.local) + 1),
+		.add(
+			defineCommand("work")
+				.provide(local())
+				.use(local)
+				.action(async ({ ctx }) => (await ctx.local) + 1),
 		);
 	await captureExecute(app, [], { provide: [clock.of("fake")] });
 	runInteractive(app, [], { provide: [clock.of("fake")] });

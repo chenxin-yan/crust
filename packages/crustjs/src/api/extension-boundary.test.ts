@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { executeCrust, unwrap } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import type { AnyCrust } from "../command/crust.ts";
 import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
@@ -11,26 +11,26 @@ import { defineExtension } from "./extension.ts";
 import type { Extension } from "./extension.ts";
 
 describe("checked Extension attachment", () => {
-	it("checks delayed command demands when the recipe is consumed", async () => {
+	it("checks delayed command demands when the declaration is consumed", async () => {
 		let calls = 0;
 		const db = defineContext("db").setup(() => {
 			calls++;
 			return "db";
 		});
-		const command = defineCommand("child", (c) => c.use(db).action(() => 1));
+		const command = defineCommand("child")
+			.use(db)
+			.action(() => 1);
 		const extension = defineExtension("commands").add(command);
 		const registrations = [extension];
+		const app = defineCommand("app").extend(...registrations);
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
-		const app = new Crust("app").extend(...registrations);
 		await expect(snapshotApp(app)).rejects.toThrow("No provider for Context");
 		expect(calls).toBe(0);
 	});
 	it("consumes the immutable defining Extension rather than overwritten spread fields", async () => {
-		const extension = defineExtension("original").add(
-			defineCommand("child", (c) => c.action(() => 42)),
-		);
+		const extension = defineExtension("original").add(defineCommand("child").action(() => 42));
 		const copy = { ...extension, id: "forged" } as const;
-		const app = new Crust("app").extend(copy, defineExtension("forged"));
+		const app = defineCommand("app").extend(copy, defineExtension("forged"));
 		expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
 		// @ts-expect-error -- the copy still registers "original"
 		expect(() => app.extend(defineExtension("original"))).toThrow(
@@ -45,25 +45,29 @@ it("keeps compatible hook providers and unrelated descendant replacements lazy",
 		calls++;
 		return "root";
 	});
-	const compatible = defineCommand("child", (c) => c.provide(text.of("child")).action(() => 42));
+	const compatible = defineCommand("child")
+		.provide(text.of("child"))
+		.action(() => 42);
 	const seen: Array<string> = [];
 	const hook = defineExtension("hook")
 		.use(text)
 		.preRun(async ({ ctx }) => {
 			seen.push((await ctx.db).toUpperCase());
 		});
-	const app = new Crust("app").provide(text()).add(compatible).extend(hook);
+	const app = defineCommand("app").provide(text()).add(compatible).extend(hook);
 	expect(calls).toBe(0);
 	expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
 	expect(seen).toEqual(["CHILD"]);
 	expect(calls).toBe(0);
-	const unrelated = defineCommand("other", (c) =>
-		c.provide(defineContext("db").setup(() => 7)()).action(async ({ ctx }) => await ctx.db),
-	);
-	const command = defineCommand("consumer", (c) => c.use(text));
+	const numberDb = defineContext("db").setup(() => 7);
+	const unrelated = defineCommand("other")
+		.provide(numberDb())
+		.use(numberDb)
+		.action(async ({ ctx }) => await ctx.db);
+	const command = defineCommand("consumer").use(text);
 	const noHook = defineExtension("commands").add(command);
 	expect(
-		await run(new Crust("app").provide(text()).extend(noHook).add(unrelated), ["other"]),
+		await run(defineCommand("app").provide(text()).extend(noHook).add(unrelated), ["other"]),
 	).toMatchObject({ status: "completed", result: 7 });
 });
 
@@ -73,13 +77,13 @@ it("checks pending Extension flag relations at preparation", async () => {
 			type: "string",
 		},
 	});
-	const root = new Crust("app").extend(ext);
+	const root = defineCommand("app").extend(ext);
 	const withFlag = root.flags({ token: { type: "number" } });
 	await expect(snapshotApp(withFlag)).rejects.toThrow("collides");
 	const owner = defineContext("owner")
 		.flags({ token: { type: "number" } })
 		.setup(() => 1);
-	const withProvider = root.provide(owner());
+	const withProvider = root.provide(owner()).use(owner);
 	await expect(snapshotApp(withProvider)).rejects.toThrow("collides");
 });
 
@@ -98,7 +102,7 @@ it("opaque synchronous parser payloads retain identity without then or prototype
 			},
 		},
 	);
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.flags({ value: { type: "string", parse: () => value } })
 		// Nest the payload to avoid ordinary async return-value thenable assimilation.
 		.action(({ flags }) => ({ value: flags.value }));
@@ -130,32 +134,37 @@ it("rejects dynamically named Extension commands that collide with another root 
 	// A factory with a caller-chosen name, like `skills({ commandName })`.
 	const contribute = (id: string, name: string, aliases: Array<string> = []) =>
 		defineExtension(id).add(
-			defineCommand(name, { aliases }, (c) => {
+			defineCommand(name, { aliases }).defer((c) => {
 				configured++;
 				return c.action(() => "extension");
 			}),
 		);
-	const deploy = defineCommand("deploy", { aliases: ["d"] }, (c) => {
+	const deploy = defineCommand("deploy", { aliases: ["d"] }).defer((c) => {
 		configured++;
 		return c.action(() => "app");
 	});
 	await expectCollision(
-		new Crust("app").add(deploy).extend(contribute("name", "deploy")),
+		defineCommand("app").add(deploy).extend(contribute("name", "deploy")),
 		"deploy",
 	);
-	await expectCollision(new Crust("app").add(deploy).extend(contribute("onto-alias", "d")), "d");
 	await expectCollision(
-		new Crust("app").add(deploy).extend(contribute("alias", "ship", ["deploy"])),
+		defineCommand("app").add(deploy).extend(contribute("onto-alias", "d")),
+		"d",
+	);
+	await expectCollision(
+		defineCommand("app")
+			.add(deploy)
+			.extend(contribute("alias", "ship", ["deploy"])),
 		"ship",
 	);
 	// Added after `.extend()`.
 	await expectCollision(
-		new Crust("app").extend(contribute("before-add", "deploy")).add(deploy),
+		defineCommand("app").extend(contribute("before-add", "deploy")).add(deploy),
 		"deploy",
 	);
 	// Two Extensions with different ids.
 	await expectCollision(
-		new Crust("app").extend(contribute("first", "lint")).extend(contribute("second", "lint")),
+		defineCommand("app").extend(contribute("first", "lint")).extend(contribute("second", "lint")),
 		"lint",
 	);
 	expect(configured).toBe(0);
@@ -163,7 +172,9 @@ it("rejects dynamically named Extension commands that collide with another root 
 
 it("rejects a duplicate at .extend() without removing flags an action relies on", async () => {
 	const format = defineExtension("out").flags({ fmt: { type: "string", default: "text" } });
-	const app = new Crust("app").extend(format).action(({ flags }) => flags.fmt.toUpperCase());
+	const app = defineCommand("app")
+		.extend(format)
+		.action(({ flags }) => flags.fmt.toUpperCase());
 	const dynamic: Extension = defineExtension("out");
 	expect(() => app.extend(dynamic)).toThrow(
 		expect.objectContaining({
@@ -176,7 +187,9 @@ it("rejects a duplicate at .extend() without removing flags an action relies on"
 
 it("owns the checked parser function instead of rereading the mutable author object", async () => {
 	const definition = { type: "string" as const, parse: () => 1 };
-	const app = new Crust("app").flags({ value: definition }).action(({ flags }) => flags.value);
+	const app = defineCommand("app")
+		.flags({ value: definition })
+		.action(({ flags }) => flags.value);
 	definition.parse = () => 2;
 	expect(await run(app, [], { flags: { value: "input" } })).toMatchObject({
 		status: "completed",
@@ -184,7 +197,7 @@ it("owns the checked parser function instead of rereading the mutable author obj
 	});
 });
 
-it("checks Extension flag relations before trusted reuse, including each factory result", () => {
+it("checks Context flag relations when an Extension or factory result is used", async () => {
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string", short: "t" } })
 		.setup(() => 1);
@@ -195,19 +208,25 @@ it("checks Extension flag relations before trusted reuse, including each factory
 	const flags: Record<string, { type: "boolean" }> = {};
 	flags.token = { type: "boolean" };
 	const provided = [owner()];
-	expect(() =>
-		defineExtension("direct")
-			.flags(flags)
-			.provide(...provided),
-	).toThrow("collides");
+	const direct = defineExtension("direct")
+		.flags(flags)
+		.provide(...provided);
 	const factory = defineExtension("factory").factory((extension) =>
 		extension.flags(flags).provide(...provided),
 	);
-	expect(() => factory()).toThrow("collides");
-	expect(() => defineExtension("peers").provide(owner(), peer())).toThrow("collides");
+	await expect(snapshotApp(defineCommand("app").extend(direct).use(owner))).rejects.toThrow(
+		"collides",
+	);
+	await expect(snapshotApp(defineCommand("app").extend(factory()).use(owner))).rejects.toThrow(
+		"collides",
+	);
+	const peers = defineExtension("peers").provide(owner(), peer());
+	await expect(snapshotApp(defineCommand("app").extend(peers).use(owner, peer))).rejects.toThrow(
+		"collides",
+	);
 });
 
-it("keeps same-name Context replacement order inside checked Extensions", async () => {
+it("rejects duplicate defaults inside checked Extensions with or without flags", async () => {
 	const old = defineContext("owner")
 		.flags({ old: { type: "string" } })
 		.setup(() => "old");
@@ -215,23 +234,21 @@ it("keeps same-name Context replacement order inside checked Extensions", async 
 		.flags({ current: { type: "string" } })
 		.setup(() => "current");
 	const ext = defineExtension("replacement").provide(old(), current());
-	const app = new Crust("app").extend(ext).action(({ ctx }) => ctx.owner);
-	expect(await run(app, [], {})).toMatchObject({ status: "completed", result: "current" });
+	const duplicate = expect.objectContaining({
+		code: "DEFINITION",
+		details: expect.objectContaining({ reason: "duplicate-owner" }),
+	});
+	await expect(snapshotApp(defineCommand("app").extend(ext))).rejects.toThrow(duplicate);
 	const emptyOld = defineContext("empty").setup(() => "old");
 	const emptyNew = defineContext("empty").setup(() => "new");
 	const empty = defineExtension("empty-replacement").provide(emptyOld(), emptyNew());
-	expect(
-		await run(
-			new Crust("app").extend(empty).action(({ ctx }) => ctx.empty),
-			[],
-			{},
-		),
-	).toMatchObject({ status: "completed", result: "new" });
-	expect(() => defineExtension("repeated-owned").provide(old(), old())).toThrow("collides");
+	await expect(snapshotApp(defineCommand("app").extend(empty))).rejects.toThrow(duplicate);
+	const repeated = defineExtension("repeated-owned").provide(old(), old());
+	await expect(snapshotApp(defineCommand("app").extend(repeated))).rejects.toThrow(duplicate);
 });
 
 it("keeps root providers' flags off contributed commands that do not use them", async () => {
-	let recipes = 0;
+	let declarations = 0;
 	let setups = 0;
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string" } })
@@ -239,14 +256,14 @@ it("keeps root providers' flags off contributed commands that do not use them", 
 			setups++;
 			return 1;
 		});
-	const child = defineCommand("child", (c) => {
-		recipes++;
+	const child = defineCommand("child").defer((c) => {
+		declarations++;
 		return c.flags({ token: { type: "number" } });
 	});
-	const ext = defineExtension("pending-commands").add(defineCommand("parent", (c) => c.add(child)));
+	const ext = defineExtension("pending-commands").add(defineCommand("parent").add(child));
 	const widened: AnyContextInstance = owner();
-	const app = new Crust("app").extend(ext).provide(widened);
-	expect(recipes).toBe(0);
+	const app = defineCommand("app").extend(ext).provide(widened).use(owner);
+	expect(declarations).toBe(0);
 	const snapshot = await snapshotApp(app);
 	expect(snapshot.flags.token?.type).toBe("string");
 	expect(snapshot.subCommands.parent?.subCommands.child?.flags.token?.type).toBe("number");
@@ -255,7 +272,7 @@ it("keeps root providers' flags off contributed commands that do not use them", 
 
 it("checked Extensions validate earlier pending commands against new flags and provider flags lazily", async () => {
 	for (const source of ["flags", "provider"] as const) {
-		let recipes = 0;
+		let declarations = 0;
 		let setups = 0;
 		const owner = defineContext("owner")
 			.flags({ token: { type: "string" } })
@@ -263,29 +280,29 @@ it("checked Extensions validate earlier pending commands against new flags and p
 				setups++;
 				return 1;
 			});
-		const child = defineCommand("child", (c) => {
-			recipes++;
+		const child = defineCommand("child").defer((c) => {
+			declarations++;
 			return c.flags({ token: { type: "boolean" } });
 		});
-		const pending = defineExtension("pending").add(defineCommand("parent", (c) => c.add(child)));
+		const pending = defineExtension("pending").add(defineCommand("parent").add(child));
 		// A provided Context reaches every command only when the Extension's hooks use it.
 		const addition =
 			source === "flags"
 				? defineExtension("addition").globalFlags({ token: { type: "string" } })
 				: defineExtension("addition").use(owner).provide(owner());
-		const root = new Crust("app").extend(pending);
+		const root = defineCommand("app").extend(pending);
 		const app = root.extend(addition);
-		expect(recipes).toBe(0);
+		expect(declarations).toBe(0);
 		expect(setups).toBe(0);
 		await expect(snapshotApp(app)).rejects.toThrow("collides");
-		expect(recipes).toBe(1);
+		expect(declarations).toBe(1);
 		expect(setups).toBe(0);
 		const snapshot = await snapshotApp(root);
 		expect(snapshot.subCommands.parent?.subCommands.child?.flags.token?.type).toBe("boolean");
 		// The flags of Contexts hooks use are checked at runtime only, so this union type-checks.
-		await expect(snapshotApp(new Crust("app").extend(addition).extend(pending))).rejects.toThrow(
-			"collides",
-		);
+		await expect(
+			snapshotApp(defineCommand("app").extend(addition).extend(pending)),
+		).rejects.toThrow("collides");
 	}
 });
 
@@ -294,23 +311,33 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 		.flags({ token: { type: "string", required: true } })
 		.setup(() => 1);
 	const providers = [owner()];
-	const child = defineCommand("child", (c) =>
-		c.add(defineCommand("leaf", (leaf) => leaf.action(() => "leaf"))),
-	);
-	const inherited = new Crust("app").provide(...providers).add(child);
+	const child = defineCommand("child").add(defineCommand("leaf").action(() => "leaf"));
+	const inherited = defineCommand("app")
+		.provide(...providers)
+		.use(owner)
+		.add(child);
+	// @ts-expect-error -- intentionally omit the required token for runtime validation
 	await expect(unwrap(run(inherited, [], {}))).rejects.toThrow("Missing required flag");
 	expect(await run(inherited, ["child", "leaf"], {})).toMatchObject({
 		status: "completed",
 		result: "leaf",
 	});
 	expect(
-		await run(new Crust("app").add(child).provide(...providers), ["child", "leaf"]),
+		await run(
+			defineCommand("app")
+				.add(child)
+				.provide(...providers),
+			["child", "leaf"],
+		),
 	).toMatchObject({ status: "completed", result: "leaf" });
 	const appsWith = (global: boolean) => {
 		const scope = defineExtension("scope");
 		const flags = { token: { type: "string", required: true } } as const;
 		const ext = global ? scope.globalFlags(flags) : scope.flags(flags);
-		return [new Crust("app").add(child).extend(ext), new Crust("app").extend(ext).add(child)];
+		return [
+			defineCommand("app").add(child).extend(ext),
+			defineCommand("app").extend(ext).add(child),
+		];
 	};
 	for (const app of appsWith(true)) {
 		await expect(unwrap(run(app, ["child", "leaf"], {}))).rejects.toThrow("Missing required flag");
@@ -324,9 +351,9 @@ it("checked inputs validate open provider flags only where they are parsed", asy
 });
 
 it("keeps local flags off another Extension's commands", async () => {
-	const child = defineCommand("child", (c) => c.flags({ token: { type: "number" } }));
+	const child = defineCommand("child").flags({ token: { type: "number" } });
 	const pending = defineExtension("pending").add(child);
-	const root = new Crust("app").extend(pending);
+	const root = defineCommand("app").extend(pending);
 	const local = defineExtension("local").flags({
 		token: {
 			type: "string",
@@ -338,18 +365,24 @@ it("keeps local flags off another Extension's commands", async () => {
 	expect(snapshot.subCommands.child?.flags.token?.type).toBe("number");
 });
 
-it("keeps inherited provider flags below a later Context shadow", async () => {
+it("does not inherit default provider flags below a local Context shadow", async () => {
 	const provider = defineContext("shadowed")
 		.flags({ inherited: { type: "string", required: true } })
 		.setup(() => "original");
 	const shadow = defineContext("shadowed").setup(() => 42);
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.extend(defineExtension("provider").provide(provider()))
-		.command("child", (c) => c.provide(shadow()).action(() => "child"));
-	expect(await run(app, ["child"], { flags: { inherited: "value" } })).toMatchObject({
-		status: "completed",
-		result: "child",
-	});
+		.add(
+			defineCommand("child")
+				.provide(shadow())
+				.use(shadow)
+				.action(({ ctx }) => ctx.shadowed),
+		);
+	expect(await run(app, ["child"])).toMatchObject({ status: "completed", result: 42 });
+	// @ts-expect-error -- a shadowed default does not add flags
+	await expect(unwrap(run(app, ["child"], { flags: { inherited: "value" } }))).rejects.toThrow(
+		"Unknown flag",
+	);
 });
 
 it("keeps compatible conditional descendant providers lazy in either hook attachment order", async () => {
@@ -368,9 +401,9 @@ it("keeps compatible conditional descendant providers lazy in either hook attach
 			.setup(async ({ ctx }) => {
 				expect((await ctx.db).toUpperCase()).toBe(condition ? "CHILD" : "DB");
 			});
-		const leaf = defineCommand("leaf", (c) => (condition ? c.provide(compatible()) : c));
-		const nested = defineCommand("nested", (c) => c.add(leaf));
-		const root = new Crust("app").provide(text());
+		const leaf = defineCommand("leaf").defer((c) => (condition ? c.provide(compatible()) : c));
+		const nested = defineCommand("nested").add(leaf);
+		const root = defineCommand("app").provide(text());
 		const before = root.extend(demand).add(nested);
 		const after = root.add(nested).extend(demand);
 		expect(setups).toBe(0);

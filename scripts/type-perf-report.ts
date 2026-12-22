@@ -30,10 +30,10 @@ const fixtures = [
 ] as const;
 type FixtureName = (typeof fixtures)[number]["name"];
 
-type Invocation = "functions" | "methods";
+type Syntax = "direct" | "recipes" | "methods";
 
 export interface TypePerfReport {
-	invocation?: Invocation;
+	syntax?: Syntax;
 	typescriptVersion: string;
 	/** Of every fixture; `error` is the first TypeScript error code of one the base could not compile. */
 	instantiations: Partial<Record<FixtureName, number | { error: string }>>;
@@ -107,9 +107,11 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 		title: "Type checking",
 		notes: [
 			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. The ratio compares check time as the command count doubles.`,
-			...(base.invocation === "methods"
+			...(base.syntax === "methods"
 				? ["Base uses `app.run()` and `app.at()` for the same six typed calls."]
-				: []),
+				: base.syntax === "recipes"
+					? ["Base uses `new Crust()` and command recipes for the same workload."]
+					: []),
 			...(baseFailures.length === 0
 				? []
 				: [`Failed to compile on base: ${baseFailures.join(", ")}.`]),
@@ -142,15 +144,24 @@ export function generateConsumerSource(
 	wideAdd = false,
 	wideContexts = false,
 	wideExtensions = false,
-	invocation: Invocation = "functions",
+	syntax: Syntax = "direct",
 ): string {
 	if (!Number.isInteger(size) || size < 1) {
 		throw new Error("size must be a positive integer");
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
-	const methods = invocation === "methods";
+	// Only the base can predate direct definitions. Generate the same consumer
+	// in its syntax; wrappers would measure the adapter's types as well.
+	const methods = syntax === "methods";
+	const direct = syntax === "direct";
+	const root = direct ? "defineCommand" : "new Crust";
+	const child = (metadata: string, chain = "") =>
+		direct
+			? `defineCommand(${metadata})${chain}`
+			: `defineCommand(${metadata}, (command) => command${chain})`;
+	const read = (extension: string) => (direct ? `.use(${extension})` : "");
 	const lines = [
-		`import { ${methods ? "Crust" : "at, Crust, run"}, defineCommand, defineContext, defineExtension, defineFlag } from "crustjs";`,
+		`import { ${methods ? "" : "at, run, "}${direct ? "" : "Crust, "}defineCommand, defineContext, defineExtension, defineFlag } from "crustjs";`,
 		"",
 	];
 
@@ -177,9 +188,9 @@ export function generateConsumerSource(
 			lines.push(`const ${name} = ${valueContext(`wide-${index}`, index)};`);
 		}
 		lines.push(
-			`const wideCommand = defineCommand("wide-command", (command) => command.use(${wide.join(", ")}).action(async ({ ctx }) => { void await ctx["wide-59"]; }));`,
+			`const wideCommand = ${child('"wide-command"', `.use(${wide.join(", ")}).action(async ({ ctx }) => { void await ctx["wide-59"]; })`)};`,
 			`const wideExtension = defineExtension("type-perf-wide-extension").provide(${wideInstances});`,
-			'export const wideApp = new Crust("type-perf-wide").extend(wideExtension).action(async ({ ctx }) => { void await ctx["wide-59"]; });',
+			`export const wideApp = ${root}("type-perf-wide").extend(wideExtension)${read("wideExtension")}.action(async ({ ctx }) => { void await ctx["wide-59"]; });`,
 			"",
 		);
 	}
@@ -188,48 +199,49 @@ export function generateConsumerSource(
 		const extensions = Array.from({ length: 60 }, (_, index) => `wideExtension${index}`);
 		for (const [index, name] of extensions.entries()) {
 			lines.push(
-				`const ${name} = defineExtension("type-perf-wide-extension-${index}").globalFlags(${flag(`wide-extension-${index}`, 'type: "boolean"')}).provide(${valueContext(`wide-extension-${index}`, index)}()).add(defineCommand("wide-extension-command-${index}", (command) => command));`,
+				`const ${name} = defineExtension("type-perf-wide-extension-${index}").globalFlags(${flag(`wide-extension-${index}`, 'type: "boolean"')}).provide(${valueContext(`wide-extension-${index}`, index)}()).add(${child(`"wide-extension-command-${index}"`)});`,
 			);
 		}
 		lines.push(
-			`export const wideExtensionsApp = new Crust("type-perf-wide-extensions").extend(${extensions.join(", ")}).action(async ({ ctx, flags }) => { void flags["wide-extension-59"]; void await ctx["wide-extension-59"]; });`,
+			`export const wideExtensionsApp = ${root}("type-perf-wide-extensions").extend(${extensions.join(", ")})${read("wideExtension59")}.action(async ({ ctx, flags }) => { void flags["wide-extension-59"]; void await ctx["wide-extension-59"]; });`,
 			"",
 		);
 	}
 
 	for (let index = 0; index < size; index++) {
 		const contextIndex = index % contextCount;
-		lines.push(
-			`const command${index} = defineCommand("command-${index}", { aliases: ["cmd-${index}", "c-${index}"] }, (command) =>`,
-			"\tcommand",
-			`\t\t.use(context${contextIndex})`,
-			`\t\t.flags(${flag(`command-${index}-verbose`, `type: "boolean", short: "v", aliases: ["verbose-${index}"]`)})`,
-			`\t\t.flags(${flag(`command-${index}-output`, `type: "string", short: "o", aliases: ["output-${index}"]`)})`,
-			`\t\t.flags(${flag(`command-${index}-force`, `type: "boolean", short: "f", aliases: ["force-${index}"]`)})`,
-			`\t\t.args({ name: "source-${index}", type: "string", required: true })`,
-			`\t\t.args({ name: "destination-${index}", type: "string" })`,
-		);
+		const chain = [
+			`.use(context${contextIndex})`,
+			`.flags(${flag(`command-${index}-verbose`, `type: "boolean", short: "v", aliases: ["verbose-${index}"]`)})`,
+			`.flags(${flag(`command-${index}-output`, `type: "string", short: "o", aliases: ["output-${index}"]`)})`,
+			`.flags(${flag(`command-${index}-force`, `type: "boolean", short: "f", aliases: ["force-${index}"]`)})`,
+			`.args({ name: "source-${index}", type: "string", required: true })`,
+			`.args({ name: "destination-${index}", type: "string" })`,
+		];
 		if (index % 10 === 0) {
-			lines.push(
-				`\t\t.add(defineCommand("nested-${index}", { aliases: ["n-${index}"] }, (nested) =>`,
-				`\t\t\tnested.use(context${contextIndex}).flags(${flag(`nested-${index}-mode`, `type: "string", short: "m", aliases: ["mode-${index}"]`)}).action(async ({ flags, ctx }) => { void flags["nested-${index}-mode"]; void await ctx["context-${contextIndex}"]; }),`,
-				"\t\t))",
+			const nested = child(
+				`"nested-${index}", { aliases: ["n-${index}"] }`,
+				`.use(context${contextIndex}).flags(${flag(`nested-${index}-mode`, `type: "string", short: "m", aliases: ["mode-${index}"]`)}).action(async ({ flags, ctx }) => { void flags["nested-${index}-mode"]; void await ctx["context-${contextIndex}"]; })`,
 			);
+			chain.push(`.add(${nested})`);
 		}
-		lines.push(
-			`\t\t.action(async ({ flags, args, ctx }) => { void flags["command-${index}-output"]; void args["source-${index}"]; void await ctx["context-${contextIndex}"]; }),`,
-			");",
-			"",
+		chain.push(
+			`.action(async ({ flags, args, ctx }) => { void flags["command-${index}-output"]; void args["source-${index}"]; void await ctx["context-${contextIndex}"]; })`,
 		);
+		const metadata = `"command-${index}", { aliases: ["cmd-${index}", "c-${index}"] }`;
+		lines.push(`const command${index} = ${child(metadata, `\n\t${chain.join("\n\t")}`)};`, "");
 	}
 
-	const extensionCommand = `defineCommand("extension-command", { aliases: ["ext"] }, (command) => command.flags(${flag("extension-mode", 'type: "string"')}).action(() => ({ source: "extension" as const })))`;
+	const extensionCommand = child(
+		'"extension-command", { aliases: ["ext"] }',
+		`.flags(${flag("extension-mode", 'type: "string"')}).action(() => ({ source: "extension" as const }))`,
+	);
 	lines.push(
 		'const extension = defineExtension("type-perf-extension")',
 		`\t.flags(${flag("extension-trace", 'type: "boolean"')})`,
 		`\t.add(${extensionCommand});`,
 		"",
-		'export const app = new Crust("type-perf-consumer", { description: "Synthetic type-performance fixture" })',
+		`export const app = ${root}("type-perf-consumer", { description: "Synthetic type-performance fixture" })`,
 		`\t.flags(${flag("root-verbose", 'type: "boolean", short: "v", aliases: ["verbose"]')})`,
 		`\t.flags(${flag("root-config", 'type: "string", short: "c", aliases: ["config"]')})`,
 		`\t.provide(${Array.from({ length: contextCount }, (_, index) => `context${index}()`).join(", ")})`,
@@ -306,7 +318,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	const version = run([tsc, "--version"], root).replace(/^Version\s+/, "");
 	const instantiations: TypePerfReport["instantiations"] = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
-	let invocation: Invocation = "functions";
+	let syntax: Syntax = "direct";
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
 		prepareConsumer(fixtureRoot, root);
@@ -319,19 +331,21 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 					.exitCode === 0
 			);
 		};
-		if (
-			allowCompileErrors &&
-			!supports('import { at, run } from "crustjs"; void at; void run;') &&
-			supports(
-				'import { Crust } from "crustjs"; const app = new Crust("probe"); void app.at; void app.run;',
-			)
-		) {
-			invocation = "methods";
+		if (allowCompileErrors) {
+			if (supports('import { at, Crust, run } from "crustjs"; void at; void Crust; void run;')) {
+				syntax = "recipes";
+			} else if (
+				supports(
+					'import { Crust } from "crustjs"; const app = new Crust("probe"); void app.at; void app.run;',
+				)
+			) {
+				syntax = "methods";
+			}
 		}
 		for (const { name, size, wideAdd, wideContexts, wideExtensions } of fixtures) {
 			writeFileSync(
 				consumer,
-				generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, invocation),
+				generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, syntax),
 			);
 			let diagnostics: string;
 			try {
@@ -364,7 +378,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	return { typescriptVersion: version, invocation, instantiations, checkSeconds };
+	return { typescriptVersion: version, syntax, instantiations, checkSeconds };
 }
 
 if (import.meta.main) {

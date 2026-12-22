@@ -202,27 +202,25 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 		description: string,
 		change: "on" | "off" | undefined,
 	) =>
-		defineCommand(subName, { description }, (cmd) =>
-			cmd.result(statusSchema).action(report(change)).print(formatStatus(change)),
-		);
-	return defineCommand(
-		name,
-		{ description: "Show whether usage telemetry is sent, and why (shorthand for `status`)" },
-		(cmd) =>
-			cmd
-				.add(
-					subcommand(
-						"status",
-						"Show whether usage telemetry is sent and which setting decides it",
-						undefined,
-					),
-					subcommand("enable", "Save a preference to send usage telemetry", "on"),
-					subcommand("disable", "Save a preference not to send usage telemetry", "off"),
-				)
-				.result(statusSchema)
-				.action(report(undefined))
-				.print(formatStatus(undefined)),
-	);
+		defineCommand(subName, { description })
+			.result(statusSchema)
+			.action(report(change))
+			.print(formatStatus(change));
+	return defineCommand(name, {
+		description: "Show whether usage telemetry is sent, and why (shorthand for `status`)",
+	})
+		.add(
+			subcommand(
+				"status",
+				"Show whether usage telemetry is sent and which setting decides it",
+				undefined,
+			),
+			subcommand("enable", "Save a preference to send usage telemetry", "on"),
+			subcommand("disable", "Save a preference not to send usage telemetry", "off"),
+		)
+		.result(statusSchema)
+		.action(report(undefined))
+		.print(formatStatus(undefined));
 }
 
 const telemetryFactory: ExtensionFactory<

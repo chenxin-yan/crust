@@ -1,12 +1,12 @@
 import { input, runPrompt } from "@crustjs/prompts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust } from "../../src/index.ts";
+import { defineCommand } from "../../src/index.ts";
 import { runInteractive } from "../../src/testing/interactive.ts";
 
 describe("runInteractive", () => {
 	it("drives prompts and merges stderr with prompt frames", async () => {
-		const app = new Crust("test-cli").action(async ({ stderr }) => {
+		const app = defineCommand("test-cli").action(async ({ stderr }) => {
 			stderr("Starting");
 			const name = await input({ message: "Name?" });
 			stderr(`Hello, ${name}!`);
@@ -23,8 +23,8 @@ describe("runInteractive", () => {
 	});
 
 	it("runs argv and resolves done with exactly what was written and the exit code", async () => {
-		const app = new Crust("test-cli").command("greet", (command) =>
-			command
+		const app = defineCommand("test-cli").add(
+			defineCommand("greet")
 				.flags({ loud: { type: "boolean" } })
 				.action(async ({ flags, stdout, stderr, exitCode }) => {
 					const name = await input({ message: "Name?" });
@@ -49,7 +49,7 @@ describe("runInteractive", () => {
 	it("replaces process.env until done settles, and throws for an overlapping replacement", async () => {
 		vi.stubEnv("CRUST_TEST_TOKEN", "from-shell");
 		try {
-			const app = new Crust("test-cli").action(async ({ stdout }) => {
+			const app = defineCommand("test-cli").action(async ({ stdout }) => {
 				await input({ message: "Go?" });
 				stdout(String(process.env.CRUST_TEST_TOKEN));
 			});
@@ -65,7 +65,7 @@ describe("runInteractive", () => {
 	});
 
 	it("resizes the terminal the prompts and stderr see", async () => {
-		const app = new Crust("test-cli").action(async ({ stderr }) => {
+		const app = defineCommand("test-cli").action(async ({ stderr }) => {
 			await input({ message: "Name?" });
 			stderr(`columns=${stderr.columns}`);
 			stderr("x".repeat(30));
@@ -83,7 +83,7 @@ describe("runInteractive", () => {
 
 	it("rewraps the screen on resize, so a prompt's redraw keeps the lines above it", async () => {
 		const message = "What is the name of the project you want?";
-		const app = new Crust("test-cli").action(async ({ stderr }) => {
+		const app = defineCommand("test-cli").action(async ({ stderr }) => {
 			stderr("HEADER LINE ABOVE THE PROMPT");
 			await input({ message });
 		});
@@ -107,7 +107,7 @@ describe("runInteractive", () => {
 
 	it("cancels a waiting prompt with exit code 130, as Ctrl-C does", async () => {
 		let cause: unknown;
-		const app = new Crust("test-cli").action(async ({ signal }) => {
+		const app = defineCommand("test-cli").action(async ({ signal }) => {
 			signal.addEventListener("abort", () => {
 				cause = signal.reason instanceof Error ? signal.reason.cause : undefined;
 			});
@@ -123,7 +123,7 @@ describe("runInteractive", () => {
 	});
 
 	it("exits 130 and reports the failure when drawing a prompt cancelled by Ctrl+C fails", async () => {
-		const app = new Crust("test-cli").action(async () => {
+		const app = defineCommand("test-cli").action(async () => {
 			await runPrompt({
 				render: () => "? Go",
 				handleKey: (_key, state) => state,
@@ -144,7 +144,7 @@ describe("runInteractive", () => {
 	it("cancels the run when waitFor times out, so the environment is restored", async () => {
 		vi.stubEnv("CRUST_TEST_TOKEN", "from-shell");
 		try {
-			const app = new Crust("test-cli").action(async () => {
+			const app = defineCommand("test-cli").action(async () => {
 				await input({ message: "Name?" });
 			});
 			const run = runInteractive(app, [], { env: {} });

@@ -13,7 +13,7 @@ import { progress, spinner } from "@crustjs/progress";
 import { canPrompt, confirm, NonInteractiveError } from "@crustjs/prompts";
 import { createStore } from "@crustjs/store";
 import { bold, createStyle, fg, link, pipe, red } from "@crustjs/style";
-import { execute, Crust } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { completion } from "crustjs/completion";
 import { defineConfig } from "crustjs/config";
 import { defineEnv } from "crustjs/env";
@@ -27,7 +27,7 @@ const roots = {
 	auth: createAuth,
 	completion,
 	config: defineConfig,
-	core: Crust,
+	core: defineCommand,
 	create: isInGitRepo,
 	effect: handler,
 	env: defineEnv,
@@ -108,7 +108,9 @@ try {
 }
 
 const { stdout: output } = await captureExecute(
-	new Crust("runtime-smoke").extend(help()).action(() => {}),
+	defineCommand("runtime-smoke")
+		.extend(help())
+		.action(() => {}),
 	["--help"],
 );
 assert(
@@ -117,7 +119,7 @@ assert(
 );
 
 const rows = [{ id: 1, name: "Lee" }];
-const users = new Crust("users")
+const users = defineCommand("users")
 	.extend(json())
 	.action(({ stderr }) => {
 		createLogger({ sink: logText({ output: stderr }) }).info("Loaded users", {
@@ -135,7 +137,7 @@ assert.equal(machine.stderr, "info   Loaded users  count: 1\n");
 
 const ambientErrors = [];
 await execute(
-	new Crust("ambient-dist").action(async () => {
+	defineCommand("ambient-dist").action(async () => {
 		await spinner({
 			message: "Dist bridge",
 			task: async () => undefined,

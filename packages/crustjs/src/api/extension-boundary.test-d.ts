@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "../command/crust.ts";
-import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
+import type { AnyCrust, CommandDefinition } from "../command/crust.ts";
 import { execute } from "../command/execute-invocation.ts";
 import { snapshot as snapshotApp } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
@@ -18,7 +18,7 @@ const id = "boundary";
 
 function _extensionBoundary(broad: Extension) {
 	const empty = defineExtension(id);
-	const nested = new Crust("app").extend(
+	const nested = defineCommand("app").extend(
 		defineExtension(id).build(({ snapshot }) => {
 			const _name: string = snapshot.meta.name;
 			return [];
@@ -26,11 +26,11 @@ function _extensionBoundary(broad: Extension) {
 		defineExtension("second"),
 	);
 	void run(nested, []);
-	const contributed = new Crust("app").extend(
+	const contributed = defineCommand("app").extend(
 		defineExtension(id)
 			.provide(defineContext("logger").setup(() => "logger")())
 			.globalFlags({ trace: { type: "boolean" } })
-			.add(defineCommand("child", (command) => command.action(() => 42)))
+			.add(defineCommand("child").action(() => 42))
 			.preRun(({ flags }) => {
 				const _trace: boolean | undefined = flags.trace;
 			}),
@@ -38,36 +38,37 @@ function _extensionBoundary(broad: Extension) {
 	const result = run(contributed, ["child"], { flags: { trace: true } });
 	type _Result = Expect<Equal<typeof result, Promise<RunOutcome<number>>>>;
 	const list = [empty];
-	new Crust("app").extend(...list);
-	new Crust("app").extend(broad);
+	defineCommand("app").extend(...list);
+	defineCommand("app").extend(broad);
 	const choice = Math.random()
 		? empty
 		: defineExtension(id).globalFlags({ trace: { type: "boolean" } });
-	new Crust("app").extend(choice);
+	defineCommand("app").extend(choice);
 	function _generic<E extends Extension>(extension: E) {
 		// @ts-expect-error Unresolved generic contributions cannot use the trusted path.
-		new Crust("app").extend(extension);
+		defineCommand("app").extend(extension);
 	}
-	new Crust("app").extend();
+	defineCommand("app").extend();
 }
 
 function _privateCommandProof() {
-	const child = defineCommand("child", (c) =>
-		c.flags({ token: { type: "string" } }).action(() => 42),
-	);
-	const copy = { ...child };
-	const app = new Crust("app").add(copy);
+	const child = defineCommand("child")
+		.flags({ token: { type: "string" } })
+		.action(() => 42);
+	// A copy used as an attachment carries the original declaration data.
+	const copy = Object.assign({}, child);
+	const app = defineCommand("app").add(copy);
 	const outcome = run(app, ["child"], { flags: { token: "value" } });
 	type _result = Expect<Equal<typeof outcome, Promise<RunOutcome<number>>>>;
 	const db = defineContext("db").setup(() => 1);
-	const demanding = defineCommand("demand", (c) => c.use(db));
-	// @ts-expect-error Structural copies retain declared demands.
-	new Crust("app").add({ ...demanding });
+	const demanding = defineCommand("demand").use(db);
+	// @ts-expect-error Copying a command cannot sidestep the provider check.
+	void run(defineCommand("app").add(Object.assign({}, demanding)), []);
 }
 
 function _holderErasure() {
 	const db = defineContext("db").setup(() => 1);
-	const command = defineCommand("demand", (c) => c.use(db));
+	const command = defineCommand("demand").use(db);
 	// @ts-expect-error A typed holder cannot erase privately retained demands.
 	const _erasedCommand: CommandDefinition<"demand", readonly [], CommandShape<[], {}>> = command;
 	const extension = defineExtension(id).use(db);
@@ -78,19 +79,21 @@ function _holderErasure() {
 		.setup(() => 1)();
 	// @ts-expect-error An empty Context holder cannot erase owned flag state.
 	const _erasedContext: ContextInstance<"owned", number, {}, {}> = instance;
-	const app = new Crust("app").flags({ token: { type: "string", required: true } });
+	const app = defineCommand("app").flags({ token: { type: "string", required: true } });
+	const fresh = defineCommand("app");
 	// @ts-expect-error Fresh-root defaults cannot be a holder for a nonempty root.
-	const _erasedRoot: Crust = app;
+	const _erasedRoot: typeof fresh = app;
 }
 
 function _completedHolder() {
 	const db = defineContext("db").setup(() => "value");
-	const root = new Crust("app").provide(db());
+	const root = defineCommand("app").provide(db());
+	const fresh = defineCommand("app");
 	// @ts-expect-error A root holder cannot erase provided Context expectations.
-	const _empty: Crust = root;
+	const _empty: typeof fresh = root;
 	const broad: AnyCrust = root;
 	// @ts-expect-error Completed-application holders cannot regenerate empty-root proof.
-	const _regained: Crust = broad;
+	const _regained: typeof fresh = broad;
 	// @ts-expect-error Completed holders are not an authoring escape hatch.
 	broad.provide(db());
 	void execute(broad);
@@ -100,26 +103,28 @@ function _completedHolder() {
 	function identity<B extends AnyCrust>(builder: B): B {
 		return builder;
 	}
-	identity(root).action(async ({ ctx }) => {
-		const _value: string = await ctx.db;
-	});
+	identity(root)
+		.use(db)
+		.action(async ({ ctx }) => {
+			const _value: string = await ctx.db;
+		});
 }
 
 function _spreadExtensionsOpenResults() {
 	const name: string = "child";
-	const commands = [defineCommand(name, (c) => c.action(() => "replacement"))];
-	const app = new Crust("app")
+	const commands = [defineCommand(name).action(() => "replacement")];
+	const app = defineCommand("app")
 		.flags({ root: { type: "number" } })
-		.command("child", (c) => c.action(() => 42))
+		.add(defineCommand("child").action(() => 42))
 		.extend(defineExtension(id).add(...commands));
 	void run(app, ["child"]);
 	void run(app, [], { flags: { root: 1 } });
 	const replacements = [
-		defineExtension(id).add(defineCommand("child", (c) => c.action(() => "replacement"))),
+		defineExtension(id).add(defineCommand("child").action(() => "replacement")),
 	];
-	const dynamic = new Crust("app")
-		.command("child", (c) => c.action(() => 42))
-		.command("sibling", (c) => c.action(() => true))
+	const dynamic = defineCommand("app")
+		.add(defineCommand("child").action(() => 42))
+		.add(defineCommand("sibling").action(() => true))
 		.extend(...replacements);
 	// A spread Extension list is only known at runtime, but it cannot replace app commands.
 	const result = run(dynamic, ["child"]);
@@ -130,12 +135,11 @@ function _spreadExtensionsOpenResults() {
 	type _other = Expect<Equal<typeof other, Promise<RunOutcome<unknown, OpenEvents>>>>;
 }
 
-function _recipeHolderProof() {
-	const erase = (b: CommandDefinitionBuilder): CommandDefinitionBuilder => b;
-	defineCommand("child", (c) => {
-		// @ts-expect-error A public default holder cannot erase a recipe's local flags.
-		return erase(c.flags({ token: { type: "number" } }));
-	});
+function _definitionHolderProof() {
+	const child = defineCommand("child");
+	const erase = (b: typeof child): typeof child => b;
+	// @ts-expect-error A default holder cannot erase local flags.
+	erase(child.flags({ token: { type: "number" } }));
 }
 
 function _openInlineOwnedFlags() {
@@ -143,58 +147,60 @@ function _openInlineOwnedFlags() {
 	const owner = defineContext("owner")
 		.flags({ [name]: { type: "string" } })
 		.setup(() => 1);
-	const app = new Crust("app").provide(owner());
-	app.command("child", (c) => {
-		return c.flags({ token: { type: "number" } });
-	});
-	app.command("child", (c) => c.flags({ safe: { type: "number" } }));
+	const app = defineCommand("app").provide(owner());
+	app.add(
+		defineCommand("child")
+			.use(owner)
+			.flags({ token: { type: "number" } }),
+	);
+	app.add(defineCommand("child").flags({ safe: { type: "number" } }));
 }
 
 function _demandValues() {
 	const text = defineContext("db").setup(() => "db");
 	const number = defineContext("db").setup(() => 42);
-	const command = defineCommand("child", (c) =>
-		c.use(text).action(async ({ ctx }) => (await ctx.db).toUpperCase()),
-	);
+	const command = defineCommand("child")
+		.use(text)
+		.action(async ({ ctx }) => (await ctx.db).toUpperCase());
 	const extension = defineExtension(id).use(text);
-	const app = new Crust("app").provide(number());
+	const app = defineCommand("app").provide(number());
 	// @ts-expect-error A name does not prove the command's demanded value type.
 	app.add(command);
 	// @ts-expect-error Extension demands retain their value contracts.
 	app.extend(extension);
 	// @ts-expect-error Inline demands also compare provider values.
-	app.command("child", (c) => c.use(text));
-	new Crust("app").provide(text()).add(command);
+	app.add(defineCommand("child").use(text));
+	defineCommand("app").provide(text()).add(command);
 	// @ts-expect-error -- missing provider "db"
-	new Crust("app").add(command);
+	void run(defineCommand("app").add(command), []);
 }
 
 function _descendantExtensionDemand() {
 	const text = defineContext("db").setup(() => "db");
 	const number = defineContext("db").setup(() => 42);
-	const child = defineCommand("child", (c) => c.provide(number()));
+	const child = defineCommand("child").provide(number());
 	const extension = defineExtension(id)
 		.use(text)
 		.preRun(async ({ ctx }) => {
 			(await ctx.db).toUpperCase();
 		});
 	// @ts-expect-error Existing descendant shadowing must satisfy application-wide hook demands.
-	new Crust("app").provide(text()).add(child).extend(extension);
+	defineCommand("app").provide(text()).add(child).extend(extension);
 	// @ts-expect-error Future descendants must satisfy retained hook demands.
-	new Crust("app").provide(text()).extend(extension).add(child);
+	defineCommand("app").provide(text()).extend(extension).add(child);
 
-	const compatible = defineCommand("child", (c) => c.provide(text()));
-	new Crust("app").provide(text()).extend(extension).add(compatible);
-	new Crust("app").provide(text()).add(compatible).extend(extension);
-	new Crust("app").provide(text()).add(child); // Replacement without an applicable hook demand is allowed.
+	const compatible = defineCommand("child").provide(text());
+	defineCommand("app").provide(text()).extend(extension).add(compatible);
+	defineCommand("app").provide(text()).add(compatible).extend(extension);
+	defineCommand("app").provide(text()).add(child); // Replacement without an applicable hook demand is allowed.
 }
 
 function _dynamicDemandValues() {
 	const text = defineContext("db").setup(() => "db");
 	const extension = defineExtension(id).use(text);
 	const unknownProvider = defineContext("db").setup((): unknown => 42);
-	const unknownChild = defineCommand("child", (c) => c.provide(unknownProvider()));
-	new Crust("app")
+	const unknownChild = defineCommand("child").provide(unknownProvider());
+	defineCommand("app")
 		.provide(text())
 		.extend(extension)
 		// @ts-expect-error Unknown shadowing cannot establish a string demand.
@@ -202,55 +208,59 @@ function _dynamicDemandValues() {
 	const dynamicName: string = "db";
 	const homogeneous = defineContext(dynamicName).setup(() => "compatible");
 	const providers = [homogeneous()];
-	new Crust("app").provide(...providers).extend(extension);
+	defineCommand("app")
+		.provide(...providers)
+		.extend(extension);
 	const unknowns = [defineContext(dynamicName).setup((): unknown => 42)()];
 	// A fully open unknown-valued provider collection has no provable mismatch.
-	new Crust("app").provide(...unknowns).extend(extension);
-	new Crust("app")
+	defineCommand("app")
+		.provide(...unknowns)
+		.extend(extension);
+	defineCommand("app")
 		.provide(text())
 		.extend(extension)
 		// @ts-expect-error A later checked replacement must preserve previously declared hook demands.
 		.provide(unknownProvider());
-	new Crust("app")
+	defineCommand("app")
 		.provide(text())
 		.extend(extension)
-		// @ts-expect-error Inline checked descendants must preserve retained hook demands.
-		.command("child", (c) => c.provide(unknownProvider()));
+		// @ts-expect-error -- an inline shadow must satisfy the hook too
+		.add(defineCommand("child").provide(unknownProvider()));
 }
 
 function _contributedDemandValues() {
 	const text = defineContext("db").setup(() => "db");
 	const number = defineContext("db").setup(() => 42);
 	const demand = defineExtension(id).use(text);
-	const child = defineCommand("child", (c) => c.provide(number()));
+	const child = defineCommand("child").provide(number());
 	const contribute = defineExtension("commands").add(child);
 	// @ts-expect-error Contributed children also run applicable hooks.
-	new Crust("app").provide(text()).extend(demand).extend(contribute);
+	defineCommand("app").provide(text()).extend(demand).extend(contribute);
 	// @ts-expect-error Existing contributed children cannot invalidate new hooks.
-	new Crust("app").provide(text()).extend(contribute).extend(demand);
-	new Crust("app")
+	defineCommand("app").provide(text()).extend(contribute).extend(demand);
+	defineCommand("app")
 		.provide(text())
 		.extend(demand)
-		// @ts-expect-error Checked contributed provider replacement retains prior hook contracts.
+		// The explicit provider still satisfies the hook despite a lower-priority default.
 		.extend(defineExtension("provider").provide(number()));
 	// @ts-expect-error An open holder cannot erase a concrete provider shape.
 	const broad: CommandDefinition = child;
 	// A broad child holder has no statically known descendant value mismatch.
-	new Crust("app").provide(text()).extend(demand).add(broad);
+	defineCommand("app").provide(text()).extend(demand).add(broad);
 	const dependent = defineContext("dependent")
 		.use(text)
 		.setup(() => true);
 	// @ts-expect-error Checked Context dependency names do not establish promised values.
-	new Crust("app").provide(number()).provide(dependent());
+	defineCommand("app").provide(number()).provide(dependent());
 }
 
 function _onlyHookDemandsAreApplicationWide() {
 	const text = defineContext("db").setup(() => "db");
-	const unrelated = defineCommand("other", (c) => c.provide(defineContext("db").setup(() => 42)()));
-	const command = defineCommand("consumer", (c) => c.use(text));
+	const unrelated = defineCommand("other").provide(defineContext("db").setup(() => 42)());
+	const command = defineCommand("consumer").use(text);
 	const extension = defineExtension(id).add(command);
-	new Crust("app").provide(text()).extend(extension).add(unrelated);
-	new Crust("app").provide(text()).add(unrelated).extend(extension);
+	defineCommand("app").provide(text()).extend(extension).add(unrelated);
+	defineCommand("app").provide(text()).add(unrelated).extend(extension);
 }
 
 function _hookDemandProofCannotBeErased() {
@@ -258,8 +268,8 @@ function _hookDemandProofCannotBeErased() {
 	const extension = defineExtension(id).use(text);
 	// @ts-expect-error Keeping aggregate demands cannot erase separately retained hook demands.
 	const _erased: Extension<{ db: string }, [], {}, [], never, {}> = extension;
-	const root = new Crust("app").provide(text()).extend(extension);
-	const empty = new Crust("app").provide(text());
+	const root = defineCommand("app").provide(text()).extend(extension);
+	const empty = defineCommand("app").provide(text());
 	// @ts-expect-error Application holders cannot erase retained hook obligations.
 	const _holder: typeof empty = root;
 }
@@ -267,49 +277,42 @@ function _hookDemandProofCannotBeErased() {
 function _commandLocalDemandValues() {
 	const text = defineContext("db").setup(() => "db");
 	const number = defineContext("db").setup(() => 42);
-	defineCommand("child", (c) => {
-		// @ts-expect-error Local checked providers cannot invalidate an existing demand.
-		return c.use(text).provide(number());
-	});
-	defineCommand("child", (c) => {
-		// @ts-expect-error Demands also compare previously provided local values.
-		return c.provide(number()).use(text);
-	});
+	// @ts-expect-error Local checked providers cannot invalidate an existing demand.
+	defineCommand("child").use(text).provide(number());
+	// @ts-expect-error Demands also compare previously provided local values.
+	defineCommand("child").provide(number()).use(text);
 }
 
 // An Extension command never replaces an app command (preparation throws `DEFINITION`).
 function _dynamicExtensionCommandsKeepAppResults(condition: boolean) {
 	const name: string = "child";
-	const open = defineExtension(id).add(defineCommand(name, (c) => c.action(() => "dynamic")));
-	const root = new Crust("app").command("child", (c) => c.action(() => 42));
+	const open = defineExtension(id).add(defineCommand(name).action(() => "dynamic"));
+	const root = defineCommand("app").add(defineCommand("child").action(() => 42));
 	const extended = root.extend(open);
 	const result = run(extended, ["child"]);
 	type _result = Expect<Equal<typeof result, Promise<RunOutcome<number>>>>;
 	const other = run(extended, ["other"]);
 	type _other = Expect<Equal<typeof other, Promise<RunOutcome<unknown, OpenEvents>>>>;
-	const literal = defineExtension(id).add(defineCommand("lit", (c) => c.action(() => 1n)));
+	const literal = defineExtension(id).add(defineCommand("lit").action(() => 1n));
 	const chosen = run(root.extend(condition ? open : literal), ["child"]);
 	type _chosen = Expect<Equal<typeof chosen, Promise<RunOutcome<number>>>>;
-	const later = run(
-		extended.command("later", (c) => c.action(() => true)),
-		["later"],
-	);
+	const later = run(extended.add(defineCommand("later").action(() => true)), ["later"]);
 	type _later = Expect<Equal<typeof later, Promise<RunOutcome<boolean>>>>;
 	const global = defineExtension(id)
 		.globalFlags({ trace: { type: "boolean" } })
-		.add(defineCommand(name, (c) => c));
+		.add(defineCommand(name));
 	const inherited = run(root.extend(global), ["child"], { flags: { trace: true } });
 	type _inherited = Expect<Equal<typeof inherited, Promise<RunOutcome<number>>>>;
 }
 
 function _spreadExtensionsOpenAliasResults() {
-	const old = defineCommand("old", { aliases: ["shared"] }, (c) => c.action(() => 42));
-	const incoming = defineCommand("incoming", { aliases: ["shared", "old"] }, (c) =>
-		c.action(() => "new"),
-	);
+	const old = defineCommand("old", { aliases: ["shared"] }).action(() => 42);
+	const incoming = defineCommand("incoming", { aliases: ["shared", "old"] }).action(() => "new");
 	// Unchecked spread collisions with app commands throw `DEFINITION` at preparation.
 	const aliases = [defineExtension(id).add(incoming)];
-	const app = new Crust("app").add(old).extend(...aliases);
+	const app = defineCommand("app")
+		.add(old)
+		.extend(...aliases);
 	void run(app, ["shared"]);
 	void run(app, ["old"]);
 	const shared = run(app, ["shared"], {});
@@ -320,14 +323,14 @@ function _providersAfterPendingCommands() {
 	const owner = defineContext("owner")
 		.flags({ token: { type: "string" } })
 		.setup(() => 1);
-	const child = defineCommand("child", (c) => c.flags({ token: { type: "boolean" } }));
+	const child = defineCommand("child").flags({ token: { type: "boolean" } });
 	const ext = defineExtension(id).add(child);
 	// Contributed commands parse only the Context flags they use, in either attachment order.
-	new Crust("app").extend(ext).provide(owner());
-	new Crust("app").provide(owner()).extend(ext);
-	const nested = defineExtension(id).add(defineCommand("parent", (c) => c.add(child)));
-	new Crust("app").extend(nested).provide(owner());
-	new Crust("app").add(child).provide(owner());
+	defineCommand("app").extend(ext).provide(owner());
+	defineCommand("app").provide(owner()).extend(ext);
+	const nested = defineExtension(id).add(defineCommand("parent").add(child));
+	defineCommand("app").extend(nested).provide(owner());
+	defineCommand("app").add(child).provide(owner());
 }
 
 function _conditionalDescendantDemand(condition: boolean) {
@@ -335,51 +338,57 @@ function _conditionalDescendantDemand(condition: boolean) {
 	const number = defineContext("db").setup(() => 42);
 	const other = defineContext("other").setup(() => true);
 	const demand = defineExtension(id).use(text);
-	const child = defineCommand("child", (c) => (condition ? c.provide(number()) : c));
-	const root = new Crust("app").provide(text());
+	const child = defineCommand("child").defer((c) => (condition ? c.provide(number()) : c));
+	const root = defineCommand("app").provide(text());
 	// @ts-expect-error An absent branch cannot hide an incompatible descendant provider.
 	root.add(child).extend(demand);
-	// @ts-expect-error Retained demands apply to every conditional recipe branch.
+	// @ts-expect-error Retained demands apply to every conditional declaration branch.
 	root.extend(demand).add(child);
 
-	// @ts-expect-error Inline recipes retain every provider branch.
-	root.extend(demand).command("child", (c) => (condition ? c.provide(number()) : c));
+	root
+		.extend(demand)
+		// @ts-expect-error Inline declarations retain every provider branch.
+		.add(defineCommand("child").defer((c) => (condition ? c.provide(number()) : c)));
 
-	// @ts-expect-error Later hooks check existing conditional inline recipes.
-	root.command("child", (c) => (condition ? c.provide(number()) : c)).extend(demand);
+	root
+		.add(defineCommand("child").defer((c) => (condition ? c.provide(number()) : c)))
+		// @ts-expect-error Later hooks check existing conditional inline declarations.
+		.extend(demand);
 
 	const contribution = defineExtension("conditional").add(child);
-	// @ts-expect-error Contributed conditional recipes must satisfy existing hooks.
+	// @ts-expect-error Contributed conditional declarations must satisfy existing hooks.
 	root.extend(demand).extend(contribution);
-	// @ts-expect-error Later hooks must check contributed conditional recipes.
+	// @ts-expect-error Later hooks must check contributed conditional declarations.
 	root.extend(contribution).extend(demand);
 
-	const leaf = defineCommand("leaf", (c) => c.provide(number()));
-	const nested = defineCommand("nested", (c) => (condition ? c.add(leaf) : c));
+	const leaf = defineCommand("leaf").provide(number());
+	const nested = defineCommand("nested").defer((c) => (condition ? c.add(leaf) : c));
 	// @ts-expect-error An absent child branch cannot hide a nested incompatible provider.
 	root.add(nested).extend(demand);
 	// @ts-expect-error Nested conditional children preserve retained demands.
 	root.extend(demand).add(nested);
 
-	const mixed = defineCommand("mixed", (c) =>
+	const mixed = defineCommand("mixed").defer((c) =>
 		condition ? c.provide(number()) : c.provide(other()),
 	);
 	// @ts-expect-error Disjoint provider names do not imply an empty provider record.
 	root.extend(demand).add(mixed);
 	const unknown = defineContext("db").setup((): unknown => 42);
-	const uncertain = defineCommand("uncertain", (c) => (condition ? c.provide(unknown()) : c));
+	const uncertain = defineCommand("uncertain").defer((c) => (condition ? c.provide(unknown()) : c));
 	// @ts-expect-error Unknown outputs remain unproven even beside an empty branch.
 	root.add(uncertain).extend(demand);
 
-	const compatible = defineCommand("compatible", (c) => (condition ? c.provide(text()) : c));
+	const compatible = defineCommand("compatible").defer((c) => (condition ? c.provide(text()) : c));
 	root.extend(demand).add(compatible);
 	root.add(compatible).extend(demand);
-	root.extend(demand).command("inline", (c) => (condition ? c.provide(text()) : c));
+	root
+		.extend(demand)
+		.add(defineCommand("inline").defer((c) => (condition ? c.provide(text()) : c)));
 	const compatibleContribution = defineExtension("compatible").add(compatible);
 	root.extend(demand).extend(compatibleContribution);
 	root.extend(compatibleContribution).extend(demand);
 	root.add(child); // No applicable hook demand: conditional replacement remains allowed.
-	const sibling = defineCommand("sibling", (c) => (condition ? c.provide(other()) : c));
+	const sibling = defineCommand("sibling").defer((c) => (condition ? c.provide(other()) : c));
 	root.extend(demand).add(sibling);
 	root.add(sibling).extend(demand);
 }
@@ -403,7 +412,7 @@ function _conditionalProviderAndChildHolders(
 ) {
 	const text = defineContext("db").setup(() => "db");
 	const demand = defineExtension(id).use(text);
-	const root = new Crust("app").provide(text());
+	const root = defineCommand("app").provide(text());
 	// @ts-expect-error A supported provider-record holder cannot erase an incompatible branch.
 	root.extend(demand).add(child);
 	// @ts-expect-error Later hooks inspect each provider-record alternative too.
@@ -419,13 +428,13 @@ function _conditionalProviderAndChildHolders(
 
 function _runtimeOnlyNamesKeepExtensionResults(name: string) {
 	const literal = defineExtension("literal").add(
-		defineCommand("child", { aliases: ["c"] }, (c) => c.action(() => 1)),
+		defineCommand("child", { aliases: ["c"] }).action(() => 1),
 	);
-	const open = defineExtension("open").add(defineCommand(name, (c) => c.action(() => "s")));
-	const app = new Crust("app").extend(literal).extend(open);
+	const open = defineExtension("open").add(defineCommand(name).action(() => "s"));
+	const app = defineCommand("app").extend(literal).extend(open);
 	const alias = run(app, ["c"]);
 	type _alias = Expect<Equal<typeof alias, Promise<RunOutcome<number>>>>;
-	const later = run(new Crust("app").extend(open).extend(literal), ["child"]);
+	const later = run(defineCommand("app").extend(open).extend(literal), ["child"]);
 	type _later = Expect<Equal<typeof later, Promise<RunOutcome<number>>>>;
 	const dynamic = run(app, [name]);
 	type _dynamic = Expect<Equal<typeof dynamic, Promise<RunOutcome<unknown, OpenEvents>>>>;

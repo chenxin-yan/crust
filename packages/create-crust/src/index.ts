@@ -13,7 +13,7 @@ import {
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
-import { Crust, artifactPath } from "crustjs";
+import { artifactPath, defineCommand } from "crustjs";
 import { didYouMean, help, nextSteps, version } from "crustjs/extensions";
 
 // The source bin runs on Node, which gives JSON modules no named exports.
@@ -145,8 +145,8 @@ function projectFiles(
 			(tag, key: string) => readme.get(key) ?? tag,
 		),
 		"src/app.ts": readTemplate("base/src/app.ts").replace(
-			'new Crust("my-cli"',
-			`new Crust(${JSON.stringify(name)}`,
+			'defineCommand("my-cli"',
+			`defineCommand(${JSON.stringify(name)}`,
 		),
 		// package.json `bin` points at the source, so a linked command starts the runtime itself.
 		"src/cli.ts": readTemplate("base/src/cli.ts").replace(
@@ -190,11 +190,12 @@ function validateProjectDirectory(path: string): void {
 	validateProjectName(process.getBuiltinModule("node:path").basename(resolveUserPath(path)));
 }
 
-export const app = new Crust("create-crust", {
+export const app = defineCommand("create-crust", {
 	description: pkg.description,
 	version: pkg.version,
 })
 	.extend(version(), didYouMean(), nextSteps(), help())
+	.use(nextSteps)
 	.flags({
 		runtime: {
 			type: "string",

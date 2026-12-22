@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext, defineExtension, defineFlag } from "../index.ts";
+import { defineCommand, defineContext, defineExtension, defineFlag } from "../index.ts";
 import type { AnyCrust, RunOutcome } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
@@ -12,7 +12,7 @@ function _runOutcome(
 	broad: string,
 	mode: "safe" | "fast",
 ) {
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.flags({ mode: { type: "string", choices: ["safe", "fast"], required: true } })
 		.action(({ flags }) => flags.mode);
 	const _valid: Promise<RunOutcome<"safe" | "fast">> = run(app, [], {
@@ -77,9 +77,9 @@ function _runOutcome(
 	// @ts-expect-error erased inspection view is not authoring authority
 	erased.flags({ other: { type: "boolean" } });
 	const dynamicFlag = defineFlag({ type: "string" });
-	new Crust(broad).flags({ [broad]: dynamicFlag });
+	defineCommand(broad).flags({ [broad]: dynamicFlag });
 
-	const partial = new Crust("partial").flags({
+	const partial = defineCommand("partial").flags({
 		[broad]: dynamicFlag,
 		mode: {
 			type: "string",
@@ -99,14 +99,14 @@ function _runOutcome(
 function _localProviders(condition: boolean) {
 	const text = defineContext("db").setup(() => "text");
 	const demand = defineExtension("demand").use(text);
-	const root = new Crust("app").provide(text()).extend(demand);
-	root.command("inline", (c) => (condition ? c.provide(text()) : c));
-	root.add(defineCommand("sealed", (c) => (condition ? c.provide(text()) : c)));
-	defineCommand("local", (c) => c.use(text).provide(text()));
+	const root = defineCommand("app").provide(text()).extend(demand);
+	root.add(defineCommand("inline").defer((c) => (condition ? c.provide(text()) : c)));
+	root.add(defineCommand("sealed").defer((c) => (condition ? c.provide(text()) : c)));
+	defineCommand("local").use(text).provide(text());
 	// @ts-expect-error duplicate actual local providers remain rejected
-	defineCommand("duplicate", (c) => c.provide(text()).provide(text()));
+	defineCommand("duplicate").provide(text()).provide(text());
 	// @ts-expect-error same-call duplicates remain rejected
-	defineCommand("duplicate", (c) => c.provide(text(), text()));
+	defineCommand("duplicate").provide(text(), text());
 	// @ts-expect-error root duplicate providers remain rejected
 	root.provide(text());
 }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { which } from "@crustjs/utils/process";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -40,7 +40,7 @@ async function stageSampleCli() {
 		}),
 	);
 
-	const app = new Crust("test").add(buildCommand);
+	const app = defineCommand("test").add(buildCommand);
 	const cwd = vi.spyOn(process, "cwd").mockReturnValue(sampleDir);
 	try {
 		const result = await captureExecute(app, [

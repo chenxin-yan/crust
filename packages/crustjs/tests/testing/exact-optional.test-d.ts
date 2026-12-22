@@ -1,14 +1,14 @@
 // Compiled with `exactOptionalPropertyTypes` (on in the shared tsconfig), as a consumer would:
 // every app `execute()` accepts is one `captureExecute()` accepts.
-import { Crust } from "../../src/index.ts";
+import { defineCommand } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 
 declare const maybeEnv: Record<string, string | undefined> | undefined;
 declare const maybeCwd: string | undefined;
 declare const maybeRaw: boolean | undefined;
 
-const app = new Crust("tool").command("deploy", (command) =>
-	command.action(({ stdout }) => stdout("deployed")),
+const app = defineCommand("tool").add(
+	defineCommand("deploy").action(({ stdout }) => stdout("deployed")),
 );
 
 async function _capturesAnApp() {

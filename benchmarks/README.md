@@ -30,7 +30,7 @@ In a folded timing table, **IQR** is the width of the middle 50% of individual w
 - **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
 - **Times:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Startup is overhead above an empty process. Cache, session and build times are whole-process wall times, without floor subtraction. Only Crust runs here, not the other frameworks.
 
-The **with app** fixtures bundle a minimal `Crust` application with `captureExecute`, `runInteractive`, or `writeSkills`. Use these rows to see the combined cost: code shared by the helper and the application ships once. The standalone rows still show what each import brings in on its own.
+The **with app** fixtures bundle a minimal `defineCommand` application with `captureExecute`, `runInteractive`, or `writeSkills`. Use these rows to see the combined cost: code shared by the helper and the application ships once. The standalone rows still show what each import brings in on its own.
 
 CI runs Hyperfine separately for each shuffled target so warnings identify the workload, command, checkout (or empty runtime) and round. Three warm-ups precede each batch of six timed launches, for ten rounds. No samples are discarded. Download `perf-samples-<attempt>` from the linked workflow run within 14 days, or set `BENCH_SAMPLES_OUT=./samples.json` with `compare`. The JSON records sample order, startup wall times and peak RSS, warning flags, cache and build durations, and the steps of each build pair and mixed session in execution order. Warning text stays in the log.
 

@@ -25,7 +25,7 @@ npm install crustjs @crustjs/effect effect@4
 
 ## How it fits
 
-Each `handler()` invocation runs one Effect program, provided with every `layer()` on the command path. The Layers are released by Crust's normal Context cleanup afterwards.
+Each `handler()` invocation runs one Effect program, provided with every `layer()` Context the command declares with `.use()`. The Layers are released by Crust's normal Context cleanup afterwards.
 
 | Boundary                         | Crust side                             | Effect side                                            |
 | -------------------------------- | -------------------------------------- | ------------------------------------------------------ |
@@ -55,7 +55,7 @@ A `Data.TaggedError` without a `message` field prints its tag (`Error: NotFound`
 Turns one fully composed Layer into an ordinary Crust Context factory. Its value is the built `Context.Context`, typed `LayerValue<S>`.
 
 - The Layer must have no remaining requirements: compose it in Effect first, then pass the result.
-- Attach it with `.provide(db())`, or declare it in a reusable definition with `.use(db)`.
+- Supply it with `.provide(db())` on the command or an ancestor, and declare `.use(db)` on every command whose action reads it.
 - Outside a handler, read a service as `Context.get(await ctx.db, Db)`.
 
 Each invocation builds the Layer in a fresh `Scope`, closed with the other Contexts after `postRun` hooks.
@@ -64,9 +64,10 @@ Each invocation builds the Layer in a fresh `Scope`, closed with the other Conte
 - A Layer pulled without a `handler()` closes with `Exit.void`.
 
 <Callout title="When handler() builds layers">
-  When a `handler()` action starts, every `layer()` Context on the command path is built, whether or
-  not the program uses it. A `layer()` replaced by a same-name provider on a descendant command is
-  not built. Plain Contexts stay lazy. Attach Layers to the commands that need them.
+  When a `handler()` action starts, every `layer()` Context the command declares with `.use()` is
+  built, whether or not the program yields all of its services. A `layer()` supplied with
+  `.provide()` on an ancestor or on the command without `.use()` is not built, and one shadowed by a
+  same-name plain Context is not built either. Plain Contexts stay lazy.
 </Callout>
 
 ## `handler(fn)`
@@ -75,8 +76,8 @@ Each invocation builds the Layer in a fresh `Scope`, closed with the other Conte
 
 `fn` receives the same input as a plain action, with the same inference. The action resolves with the program's success value.
 
-- Requirements are checked against `ServicesOf<Input>`: the services from `layer()` Contexts on the command path, plus each Context in `ctx` (for `service()`).
-- Requiring any other service, or pulling a Context not on the path, is a compile error. A plain Context whose setup returns a `Context.Context`, or a `layer()` without a literal name, provides no services.
+- Requirements are checked against `ServicesOf<Input>`: the services from `layer()` Contexts in `ctx` (declared with `.use()`), plus each Context in `ctx` (for `service()`).
+- Requiring any other service, or pulling a Context not declared with `.use()`, is a compile error. A plain Context whose setup returns a `Context.Context`, or a `layer()` without a literal name, provides no services.
 
 ## `service(factory)`
 
@@ -86,7 +87,7 @@ Pulls a plain Crust Context inside a `handler()` program, typed by the factory's
 
 - It is lazy like `ctx.<name>`, and repeated pulls share one build.
 - It works only inside `handler()`: its Effect requires `HandlerInput` and `ContextService<Name, Value>`, both exported for annotating reusable programs.
-- The command's `ctx` must hold a Context of that name and exact value type, provided or used on its path; otherwise `handler()` is a compile error.
+- The command must declare the Context with `.use()` so `ctx` holds that name and exact value type; otherwise `handler()` is a compile error.
 - To define a `handler()` outside `.action()`, annotate its input with the Contexts it uses: `handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`. Passing that handler to a command without those Contexts is a compile error.
 - The effective provider on the path must come from the **same factory** (or its `.of(...)` test double); a different factory with the same name fails with a `CrustDefinitionError` at runtime.
 

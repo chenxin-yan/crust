@@ -6,7 +6,7 @@ import type { Key } from "@crustjs/prompts/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import { snapshot as snapshotApp, run, Crust, CrustError, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, run, CrustError, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { commandInputSchema } from "../tooling.ts";
 import { promptConfirmation } from "./confirmation-prompt.ts";
@@ -14,15 +14,15 @@ import { ConfirmationRequiredError, confirmation } from "./confirmation.ts";
 import { help } from "./help.ts";
 import { jsonInput } from "./json-input.ts";
 
-const drop = defineCommand("drop", (cmd) =>
-	cmd.use(confirmation).action(async ({ ctx, stdout }) => {
+const drop = defineCommand("drop")
+	.use(confirmation)
+	.action(async ({ ctx, stdout }) => {
 		const ask = await ctx.confirm;
 		await ask("Drop the database?");
 		stdout("dropped");
-	}),
-);
+	});
 
-const app = new Crust("app").extend(confirmation()).add(drop);
+const app = defineCommand("app").extend(confirmation()).add(drop);
 
 /** Make fds 0 and 2 terminals: `canPrompt()` asks them when no stream was injected. */
 function stubTerminalFds() {
@@ -73,7 +73,9 @@ describe("confirmation", () => {
 		["confirmation first", () => [confirmation(), jsonInput()] as const],
 		["input first", () => [jsonInput(), confirmation()] as const],
 	])("takes yes from --input (%s)", async (_order, extensions) => {
-		const withInput = new Crust("app").extend(...extensions()).add(drop);
+		const withInput = defineCommand("app")
+			.extend(...extensions())
+			.add(drop);
 
 		expect(await captureExecute(withInput, ["drop", "--input", '{"yes":true}'])).toEqual({
 			stdout: "dropped\n",
@@ -152,8 +154,8 @@ describe("confirmation", () => {
 	});
 
 	it("offers --yes only on commands that use confirmation", async () => {
-		const list = defineCommand("list", (cmd) => cmd.action(({ stdout }) => stdout("listed")));
-		const scoped = new Crust("app").extend(confirmation(), jsonInput(), help()).add(drop, list);
+		const list = defineCommand("list").action(({ stdout }) => stdout("listed"));
+		const scoped = defineCommand("app").extend(confirmation(), jsonInput(), help()).add(drop, list);
 
 		expect((await captureExecute(scoped, ["drop", "--help"])).stdout).toContain("--yes");
 		expect((await captureExecute(scoped, ["list", "--help"])).stdout).not.toContain("--yes");
@@ -178,8 +180,8 @@ describe("confirmation", () => {
 	});
 
 	it("rejects a command that uses confirmation without extending confirmation()", async () => {
+		const unextended = defineCommand("app").add(drop);
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
-		const unextended = new Crust("app").add(drop);
 		const error = await snapshotApp(unextended).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({

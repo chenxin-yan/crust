@@ -19,9 +19,9 @@ beforeAll(() => {
 afterAll(() => rmSync(copyDir, { recursive: true, force: true }));
 
 it("reports a foreign action context as a failed nested invocation", () => {
-	const source = `import { Crust, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+	const source = `import { defineCommand, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { runCommand } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
-const outcome = await run(new Crust("app").action(ctx => runCommand(ctx, ["child"])), []);
+const outcome = await run(defineCommand("app").action(ctx => runCommand(ctx, ["child"])), []);
 console.log(outcome.status, outcome.result.status, outcome.result.error.message);`;
 	const result = spawnSync("node", ["--input-type=module", "--eval", source], {
 		encoding: "utf8",
@@ -32,11 +32,11 @@ console.log(outcome.status, outcome.result.status, outcome.result.error.message)
 });
 
 it("rejects binding helpers from another copy of Core", () => {
-	const source = `import { Crust, defineExtension, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+	const source = `import { defineCommand, defineExtension, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { bindDefaults, bindInput, bindText } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
 for (const bind of [bindDefaults, bindInput, bindText]) {
 	const extension = defineExtension("foreign").defaults(ctx => bind(ctx, {}));
-	const outcome = await run(new Crust("app").extend(extension).action(() => {}), []);
+	const outcome = await run(defineCommand("app").extend(extension).action(() => {}), []);
 	console.log(outcome.status, outcome.error.message);
 }`;
 	const result = spawnSync("node", ["--input-type=module", "--eval", source], {
@@ -53,7 +53,7 @@ describe("a Context defined by another copy of Core", () => {
 	it.each([false, true])(
 		"is refused by .provide() and by the provide option (built: %s)",
 		(built) => {
-			const source = `import { Crust, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			const source = `import { defineCommand, CrustError, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { defineContext } from ${JSON.stringify(join(copyDir, "dist/index.js"))};
 
 if (${built}) globalThis.__CRUST_BUILT__ = true;
@@ -63,12 +63,12 @@ const report = (error) =>
 
 const results = {};
 try {
-	new Crust("app").provide(db());
+	defineCommand("app").provide(db());
 	results.provide = "accepted";
 } catch (error) {
 	results.provide = report(error);
 }
-const app = new Crust("app").action(({ ctx }) => Object.keys(ctx));
+const app = defineCommand("app").action(({ ctx }) => Object.keys(ctx));
 const outcome = await run(app, [], {}, { provide: [db()] });
 results.option = outcome.status === "failed" ? report(outcome.error) : outcome.result;
 process.stdout.write(JSON.stringify(results));

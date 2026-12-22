@@ -62,79 +62,73 @@ export function rewrite(arg: ArgSnapshot, flag: FlagSnapshot) {
 // A command file that never imports the package: the key is known in every file of the project.
 const COMMANDS = `import { defineCommand } from "crustjs";
 
-export const deploy = defineCommand("deploy", { tool: { readOnly: true } }, (c) =>
-	c
-		.args({ name: "target", type: "string", required: true, hint: "Where to" })
-		.flags({ region: { type: "string", hint: "Region" } })
-		.action(({ args, flags }) => {
-			// The key never changes a value's type.
-			const target: string = args.target;
-			const region: string | undefined = flags.region;
-			return [target, region];
-		}),
-);
+export const deploy = defineCommand("deploy", { tool: { readOnly: true } })
+	.args({ name: "target", type: "string", required: true, hint: "Where to" })
+	.flags({ region: { type: "string", hint: "Region" } })
+	.action(({ args, flags }) => {
+		// The key never changes a value's type.
+		const target: string = args.target;
+		const region: string | undefined = flags.region;
+		return [target, region];
+	});
 
 // @ts-expect-error -- the package types the key's value
-defineCommand("bad", { tool: true }, (c) => c);
+defineCommand("bad", { tool: true });
 // @ts-expect-error -- an unknown key is still a compile error
-defineCommand("typo", { tol: false }, (c) => c);
+defineCommand("typo", { tol: false });
 // ValueFlagExtras works on value flags and non-boolean exclusive members, not boolean/count/exclusive.
-defineCommand("suggest-ok", (c) =>
-	c.flags({
-		region: { type: "string", suggest: () => ["us"] },
-		scope: { type: "exclusive", flags: { org: { type: "string", suggest: () => ["acme"] } } },
-	}),
-);
-defineCommand("suggest-bad", (c) =>
-	c.flags({
-		// @ts-expect-error -- boolean flags do not accept ValueFlagExtras
-		quiet: { type: "boolean", suggest: () => [] },
-		// @ts-expect-error -- count flags do not accept ValueFlagExtras
-		verbose: { type: "count", suggest: () => [] },
-		// @ts-expect-error -- exclusive group flags do not accept ValueFlagExtras
-		group: { type: "exclusive", suggest: () => [], flags: { a: { type: "string" } } },
-	}),
-);
+defineCommand("suggest-ok").flags({
+	region: { type: "string", suggest: () => ["us"] },
+	scope: { type: "exclusive", flags: { org: { type: "string", suggest: () => ["acme"] } } },
+});
+defineCommand("suggest-bad").flags({
+	// @ts-expect-error -- boolean flags do not accept ValueFlagExtras
+	quiet: { type: "boolean", suggest: () => [] },
+	// @ts-expect-error -- count flags do not accept ValueFlagExtras
+	verbose: { type: "count", suggest: () => [] },
+	// @ts-expect-error -- exclusive group flags do not accept ValueFlagExtras
+	group: { type: "exclusive", suggest: () => [], flags: { a: { type: "string" } } },
+});
 `;
 
-const APP = `import { Crust, execute } from "crustjs";
+const APP = `import { defineCommand, execute } from "crustjs";
 import { deploy } from "./commands.ts";
 import { standIn } from "./stand-in.ts";
 
-await execute(new Crust("acme", { description: "Acme", tool: { readOnly: true } })
+await execute(defineCommand("acme", { description: "Acme", tool: { readOnly: true } })
 	.extend(standIn())
 	.action(() => {})
 	.add(deploy)
-	.command("status", { tool: false }, (c) =>
-		c.flags({ watch: { type: "boolean", hint: "Keep watching" } }).action(() => {}),
+	.add(
+		defineCommand("status", { tool: false }).flags({ watch: { type: "boolean", hint: "Keep watching" } }).action(() => {}),
 	));
 `;
 
 // The package is in the project, so the key compiles, but its Extension is not installed.
-const UNOWNED = `import { Crust, execute } from "crustjs";
+const UNOWNED = `import { defineCommand, execute } from "crustjs";
 import { deploy } from "./commands.ts";
 import "./stand-in.ts";
 
-await execute(new Crust("acme").add(deploy));
+await execute(defineCommand("acme").add(deploy));
 `;
 
 // The root's metadata takes the key too, and the same check covers it.
-const UNOWNED_ROOT = `import { Crust, execute } from "crustjs";
+const UNOWNED_ROOT = `import { defineCommand, execute } from "crustjs";
 import "./stand-in.ts";
 
 // @ts-expect-error -- the package types the key's value on the root too
-new Crust("acme", { tool: true });
+defineCommand("acme", { tool: true });
 
-await execute(new Crust("acme", { tool: false }).action(() => {}));
+await execute(defineCommand("acme", { tool: false }).action(() => {}));
 `;
 
 // A project without the package.
-const BARE = `import { Crust } from "crustjs";
+const BARE = `import { defineCommand } from "crustjs";
 
 // @ts-expect-error -- unknown without the package that adds it
-new Crust("acme", { tool: false });
+defineCommand("acme", { tool: false });
 
-new Crust("acme").flags({
+defineCommand("acme").flags({
 	// @ts-expect-error -- unknown without the package that adds it
 	region: { type: "string", hint: "Region" },
 });

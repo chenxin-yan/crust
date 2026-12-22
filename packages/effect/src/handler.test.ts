@@ -1,4 +1,4 @@
-import { execute, run as runApp, Crust, CrustError, defineContext } from "crustjs";
+import { execute, run as runApp, defineCommand, CrustError, defineContext } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { Cause, Context, Data, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -48,12 +48,13 @@ function exitRecordingDb() {
 }
 
 describe("handler with layer", () => {
-	it("builds every layer on the path at handler start and releases them in reverse order after success", async () => {
+	it("builds every declared layer at handler start and releases them in reverse order after success", async () => {
 		const log: Array<string> = [];
 		const db = layer("db", resource(log, Db, "db", { query: (sql) => `rows(${sql})` }));
 		const cache = layer("cache", resource(log, Cache, "cache", { get: (key) => key }));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db(), cache())
+			.use(db, cache)
 			.args({ name: "table", type: "string", required: true })
 			.action(
 				handler(({ args }) => {
@@ -73,10 +74,31 @@ describe("handler with layer", () => {
 		expect(log).toEqual(["acquire db", "acquire cache", "action", "release cache", "release db"]);
 	});
 
+	it("leaves provided layers unbuilt unless the action declares them", async () => {
+		const log: Array<string> = [];
+		const db = layer("db", resource(log, Db, "db", { query: (sql) => sql }));
+		const cache = layer("cache", resource(log, Cache, "cache", { get: (key) => key }));
+		const app = defineCommand("cli")
+			.provide(db(), cache())
+			.use(db)
+			.action(handler(() => Effect.map(Db, (database) => database.query("ok"))));
+
+		const outcome = await runApp(app, []);
+
+		expect(outcome.status === "completed" && outcome.result).toBe("ok");
+		expect(log).toEqual(["acquire db", "release db"]);
+	});
+
 	it("hands the program's Exit to finalizers", async () => {
 		const { exits, db } = exitRecordingDb();
 		const run = (program: Effect.Effect<unknown, unknown, Db>) =>
-			runApp(new Crust("cli").provide(db()).action(handler(() => program)), []);
+			runApp(
+				defineCommand("cli")
+					.provide(db())
+					.use(db)
+					.action(handler(() => program)),
+				[],
+			);
 		const boom = new Error("boom");
 
 		await run(Effect.map(Db, () => "ok"));
@@ -97,8 +119,9 @@ describe("handler with layer", () => {
 		const { exits, db } = exitRecordingDb();
 		const broken = new Error("cache is down");
 		const cache = layer("cache", Layer.effect(Cache, Effect.die(broken)));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db(), cache())
+			.use(db, cache)
 			.action(handler(() => Effect.map(Db, () => "unreachable")));
 
 		const outcome = await runApp(app, []);
@@ -112,11 +135,14 @@ describe("handler with layer", () => {
 	it("treats a synchronous throw from the program factory as the program's failure", async () => {
 		const { exits, db } = exitRecordingDb();
 		const boom = new Error("boom before any Effect");
-		const app = new Crust("cli").provide(db()).action(
-			handler((): Effect.Effect<never, never, Db> => {
-				throw boom;
-			}),
-		);
+		const app = defineCommand("cli")
+			.provide(db())
+			.use(db)
+			.action(
+				handler((): Effect.Effect<never, never, Db> => {
+					throw boom;
+				}),
+			);
 
 		const outcome = await runApp(app, []);
 
@@ -136,14 +162,17 @@ describe("handler with layer", () => {
 		const untouched = defineContext("untouched").setup(() => {
 			throw new Error("must stay lazy");
 		});
-		const app = new Crust("cli").provide(db(), config(), untouched()).action(
-			handler(function* () {
-				const database = yield* Db;
-				const first = yield* service(config);
-				const second = yield* service(config);
-				return database.query(`${first.prefix}:${second.prefix}`);
-			}),
-		);
+		const app = defineCommand("cli")
+			.provide(db(), config(), untouched())
+			.use(db, config, untouched)
+			.action(
+				handler(function* () {
+					const database = yield* Db;
+					const first = yield* service(config);
+					const second = yield* service(config);
+					return database.query(`${first.prefix}:${second.prefix}`);
+				}),
+			);
 
 		const outcome = await runApp(app, []);
 
@@ -156,7 +185,10 @@ describe("handler with layer", () => {
 		const shared = defineContext("shared").setup(() => {
 			throw new Error("must stay lazy");
 		});
-		const app = new Crust("other").provide(shared()).action(handler(() => Effect.succeed("plain")));
+		const app = defineCommand("other")
+			.provide(shared())
+			.use(shared)
+			.action(handler(() => Effect.succeed("plain")));
 
 		const outcome = await runApp(app, []);
 
@@ -171,10 +203,13 @@ describe("handler with layer", () => {
 			plainBuilds++;
 			return { port: 80 };
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(shared())
-			.command("child", (child) =>
-				child.provide(plain()).action(handler(() => Effect.succeed("ok"))),
+			.add(
+				defineCommand("child")
+					.provide(plain())
+					.use(plain)
+					.action(handler(() => Effect.succeed("ok"))),
 			);
 
 		const outcome = await runApp(app, ["child"]);
@@ -192,13 +227,18 @@ describe("handler with layer", () => {
 			"shared",
 			resource(log, Db, "descendant", { query: () => "descendant" }),
 		);
-		const app = new Crust("cli").provide(ancestor(), second()).command("child", (child) =>
-			child.provide(descendant()).action(
-				handler(function* () {
-					return (yield* Db).query("");
-				}),
-			),
-		);
+		const app = defineCommand("cli")
+			.provide(ancestor(), second())
+			.add(
+				defineCommand("child")
+					.provide(descendant())
+					.use(descendant, second)
+					.action(
+						handler(function* () {
+							return (yield* Db).query("");
+						}),
+					),
+			);
 
 		const outcome = await runApp(app, ["child"]);
 
@@ -217,13 +257,18 @@ describe("handler with layer", () => {
 		const db = layer("db", resource(log, Db, "live", { query: () => "live" }));
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- LayerValue's brand is type-only; a built Context is the runtime value
 		const double = Context.make(Db, { query: () => "double" }) as LayerValue<Db>;
-		const app = new Crust("cli").provide(db()).command("child", (child) =>
-			child.provide(db.of(double)).action(
-				handler(function* () {
-					return (yield* Db).query("");
-				}),
-			),
-		);
+		const app = defineCommand("cli")
+			.provide(db())
+			.add(
+				defineCommand("child")
+					.provide(db.of(double))
+					.use(db)
+					.action(
+						handler(function* () {
+							return (yield* Db).query("");
+						}),
+					),
+			);
 
 		const outcome = await runApp(app, ["child"]);
 
@@ -233,7 +278,7 @@ describe("handler with layer", () => {
 
 	it("fails service() with Core's missing-context error when the Context is off the path", async () => {
 		const config = defineContext("config").setup(() => ({ limit: 3 }));
-		const app = new Crust("cli").action(
+		const app = defineCommand("cli").action(
 			handler(() =>
 				// @ts-expect-error -- no config on the path; the runtime check backs the type.
 				service(config).pipe(
@@ -264,14 +309,17 @@ describe("handler with layer", () => {
 				builds++;
 				return compatible ? { port: 80 } : { label: "wrong" };
 			});
-			const app = new Crust("cli").provide(actual()).action(
-				handler(() =>
-					// @ts-expect-error -- ctx.config is another value type; the runtime check backs it.
-					service(expected).pipe(
-						Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
+			const app = defineCommand("cli")
+				.provide(actual())
+				.use(actual)
+				.action(
+					handler(() =>
+						// @ts-expect-error -- ctx.config is another value type; the runtime check backs it.
+						service(expected).pipe(
+							Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
+						),
 					),
-				),
-			);
+				);
 			const outcome = await runApp(app, []);
 			expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 			expect(builds).toBe(0);
@@ -285,27 +333,37 @@ describe("handler with layer", () => {
 			builds++;
 			return { label: "replacement" };
 		});
-		const app = new Crust("cli").provide(expected()).command("child", (child) =>
-			child.provide(replacement()).action(
-				handler(() =>
-					// @ts-expect-error -- the descendant's config is another value type; the runtime check backs it.
-					service(expected).pipe(
-						Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
+		const app = defineCommand("cli")
+			.provide(expected())
+			.add(
+				defineCommand("child")
+					.provide(replacement())
+					.use(replacement)
+					.action(
+						handler(() =>
+							// @ts-expect-error -- the descendant's config is another value type; the runtime check backs it.
+							service(expected).pipe(
+								Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
+							),
+						),
 					),
-				),
-			),
-		);
+			);
 		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
 		expect(builds).toBe(0);
 
-		const effective = new Crust("cli").provide(expected()).command("child", (child) =>
-			child.provide(replacement()).action(
-				handler(function* () {
-					return (yield* service(replacement)).label;
-				}),
-			),
-		);
+		const effective = defineCommand("cli")
+			.provide(expected())
+			.add(
+				defineCommand("child")
+					.provide(replacement())
+					.use(replacement)
+					.action(
+						handler(function* () {
+							return (yield* service(replacement)).label;
+						}),
+					),
+			);
 		const resolved = await runApp(effective, ["child"]);
 		expect(resolved.status === "completed" && resolved.result).toBe("replacement");
 		expect(builds).toBe(1);
@@ -313,13 +371,18 @@ describe("handler with layer", () => {
 
 	it("accepts descendant same-factory .of shadowing", async () => {
 		const config = defineContext("config").setup(() => ({ port: 80 }));
-		const app = new Crust("cli").provide(config()).command("child", (child) =>
-			child.provide(config.of({ port: 123 })).action(
-				handler(function* () {
-					return (yield* service(config)).port;
-				}),
-			),
-		);
+		const app = defineCommand("cli")
+			.provide(config())
+			.add(
+				defineCommand("child")
+					.provide(config.of({ port: 123 }))
+					.use(config)
+					.action(
+						handler(function* () {
+							return (yield* service(config)).port;
+						}),
+					),
+			);
 		const outcome = await runApp(app, ["child"]);
 		expect(outcome.status === "completed" && outcome.result).toBe(123);
 	});
@@ -350,10 +413,13 @@ describe("handler with layer", () => {
 				),
 			),
 		);
-		const app = new Crust("cli").provide(plain(), db()).action(async ({ ctx }) => {
-			pullPlain = () => void ctx.plain;
-			return Context.get(await ctx.db, Db).query("select 1");
-		});
+		const app = defineCommand("cli")
+			.provide(plain(), db())
+			.use(plain, db)
+			.action(async ({ ctx }) => {
+				pullPlain = () => void ctx.plain;
+				return Context.get(await ctx.db, Db).query("select 1");
+			});
 
 		const outcome = await runApp(app, []);
 
@@ -375,8 +441,9 @@ describe("handler under execute()", () => {
 				),
 			),
 		);
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db())
+			.use(db)
 			.action(handler(() => Effect.fail(new Error("boom"))));
 
 		const captured = await captureExecute(app, []);
@@ -389,7 +456,7 @@ describe("handler under execute()", () => {
 
 	it("names a message-less tagged error by its tag", async () => {
 		class NotFound extends Data.TaggedError("NotFound") {}
-		const app = new Crust("cli").action(handler(() => Effect.fail(new NotFound())));
+		const app = defineCommand("cli").action(handler(() => Effect.fail(new NotFound())));
 
 		const captured = await captureExecute(app, []);
 
@@ -402,13 +469,16 @@ describe("handler under execute()", () => {
 			const { exits, db } = exitRecordingDb();
 			const controller = new AbortController();
 			const started = Promise.withResolvers<void>();
-			const app = new Crust("cli").provide(db()).action(
-				handler(function* () {
-					yield* Db;
-					started.resolve();
-					return yield* Effect.never;
-				}),
-			);
+			const app = defineCommand("cli")
+				.provide(db())
+				.use(db)
+				.action(
+					handler(function* () {
+						yield* Db;
+						started.resolve();
+						return yield* Effect.never;
+					}),
+				);
 			const stderr: Array<string> = [];
 			// Direct execute() (captureExecute has no signal option) sets process.exitCode; restore it.
 			const previousExitCode = process.exitCode;
@@ -449,17 +519,25 @@ describe("handler under execute()", () => {
 					return yield* Effect.never;
 				}),
 			);
-			const providers =
-				arrangement === "composed"
-					? [layer("both", Layer.merge(db, cache))()]
-					: [layer("db", db)(), layer("cache", cache)()];
 			const controller = new AbortController();
-			const outcome = runApp(
-				new Crust("cli").provide(...providers).action(handler(() => Effect.succeed("unreachable"))),
-				[],
-				{},
-				{ signal: controller.signal },
-			);
+			const options = { signal: controller.signal };
+			const action = handler(() => Effect.succeed("unreachable"));
+			const cli = defineCommand("cli");
+			const start = () => {
+				if (arrangement === "composed") {
+					const both = layer("both", Layer.merge(db, cache));
+					return runApp(cli.provide(both()).use(both).action(action), [], {}, options);
+				}
+				const database = layer("db", db);
+				const caching = layer("cache", cache);
+				return runApp(
+					cli.provide(database(), caching()).use(database, caching).action(action),
+					[],
+					{},
+					options,
+				);
+			};
+			const outcome = start();
 
 			await acquiring.promise;
 			controller.abort(new DOMException("Caller cancelled.", "AbortError"));

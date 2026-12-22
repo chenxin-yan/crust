@@ -6,7 +6,7 @@ import { z } from "zod";
 import { defined, executeCrust, throughJson } from "../../tests/helpers.ts";
 import {
 	snapshot as snapshotApp,
-	Crust,
+	defineCommand,
 	CrustError,
 	declareResult,
 	defineExtension,
@@ -35,7 +35,7 @@ const notANumber: number = "1" as never;
 
 describe(".print()", () => {
 	it("prints the validated result without changing it, including under run()", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(user)
 			.action(() => ({ id: 1 }))
 			.print(async ({ id, role }, { stdout }) => {
@@ -59,7 +59,7 @@ describe(".print()", () => {
 				...(flags.machine && { result: (value: unknown) => stdout(JSON.stringify(value)) }),
 			}));
 		let prints = 0;
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(render)
 			.action(async function* () {
 				yield 1;
@@ -80,7 +80,7 @@ describe(".print()", () => {
 
 	it("skips the printer on validation failure and propagates printer failures", async () => {
 		const failure = new Error("printer failed");
-		const base = new Crust("cli").result(z.number().positive());
+		const base = defineCommand("cli").result(z.number().positive());
 		const fail = () => {
 			throw failure;
 		};
@@ -106,7 +106,9 @@ describe(".result()", () => {
 			},
 		};
 		const result = { id: 1 };
-		const app = new Crust("cli").result(declared).action(() => result);
+		const app = defineCommand("cli")
+			.result(declared)
+			.action(() => result);
 
 		const outcome = await run(app, []);
 
@@ -118,10 +120,12 @@ describe(".result()", () => {
 
 	it("declareResult() returns the action's result unchecked and publishes the JSON Schema it was given", async () => {
 		const jsonSchema = { type: "object", properties: { total: { type: "number" } } };
-		const typed = new Crust("cli").result(declareResult<{ total: number }>()).action(() => ({
-			total: 3,
-		}));
-		const published = new Crust("cli")
+		const typed = defineCommand("cli")
+			.result(declareResult<{ total: number }>())
+			.action(() => ({
+				total: 3,
+			}));
+		const published = defineCommand("cli")
 			.result(declareResult<{ total: number }>(jsonSchema))
 			.action(() => ({ total: 3 }));
 
@@ -144,7 +148,7 @@ describe(".result()", () => {
 	it("completes an actionless declaration with undefined", async () => {
 		const declared: StandardTyped<number> = { "~standard": { version: 1, vendor: "crust-test" } };
 
-		const outcome = await run(new Crust("cli").result(declared), []);
+		const outcome = await run(defineCommand("cli").result(declared), []);
 
 		expect(outcome).toMatchObject({ status: "completed", result: undefined });
 	});
@@ -153,7 +157,9 @@ describe(".result()", () => {
 		["false", malformedSchema(false)],
 		["an object with a call method", malformedSchema({ call: () => ({ value: 7 }) })],
 	] as const)("fails with a TypeError when validate is %s", async (_label, malformed) => {
-		const app = new Crust("cli").result(malformed).action(() => 1);
+		const app = defineCommand("cli")
+			.result(malformed)
+			.action(() => 1);
 		expect(await run(app, [])).toMatchObject({ status: "failed", error: expect.any(TypeError) });
 	});
 
@@ -161,7 +167,9 @@ describe(".result()", () => {
 		const malformed = malformedSchema(() => ({}));
 
 		const outcome = await run(
-			new Crust("cli").result(malformed).action(() => 1),
+			defineCommand("cli")
+				.result(malformed)
+				.action(() => 1),
 			[],
 		);
 
@@ -188,7 +196,9 @@ describe(".result()", () => {
 				return props;
 			},
 		};
-		const app = new Crust("cli").result(counted).action(() => 1);
+		const app = defineCommand("cli")
+			.result(counted)
+			.action(() => 1);
 		const before = { ...reads };
 
 		const outcome = await run(app, []);
@@ -203,8 +213,10 @@ describe(".result()", () => {
 	});
 
 	it("fails with OUTPUT when the schema rejects the result", async () => {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a string `id` where the schema declares a number, as an action's value that escapes its type
-		const app = new Crust("cli").result(user).action(() => ({ id: "1" }) as never);
+		const app = defineCommand("cli")
+			.result(user)
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a string `id` where the schema declares a number, as an action's value that escapes its type
+			.action(() => ({ id: "1" }) as never);
 
 		const outcome = await run(app, []);
 
@@ -220,7 +232,9 @@ describe(".result()", () => {
 	});
 
 	it("reports a rejected root value without a path", async () => {
-		const app = new Crust("cli").result(z.number()).action(() => notANumber);
+		const app = defineCommand("cli")
+			.result(z.number())
+			.action(() => notANumber);
 
 		const outcome = await run(app, []);
 
@@ -238,7 +252,9 @@ describe(".result()", () => {
 		const failing: StandardSchema = {
 			"~standard": { version: 1, vendor: "crust-test", validate: () => ({ issues: [] }) },
 		};
-		const app = new Crust("cli").result(failing).action(() => 1);
+		const app = defineCommand("cli")
+			.result(failing)
+			.action(() => 1);
 
 		expect(await run(app, [])).toMatchObject({
 			status: "failed",
@@ -251,7 +267,9 @@ describe(".result()", () => {
 	});
 
 	it("exits 1 and renders the OUTPUT error under execute()", async () => {
-		const app = new Crust("cli").result(z.number()).action(() => notANumber);
+		const app = defineCommand("cli")
+			.result(z.number())
+			.action(() => notANumber);
 
 		const result = await executeCrust(app, []);
 
@@ -264,10 +282,18 @@ describe(".result()", () => {
 		const extension = defineExtension("observe").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(extension)
-			.command("ok", (cmd) => cmd.result(user).action(() => ({ id: 1 })))
-			.command("bad", (cmd) => cmd.result(z.number()).action(() => notANumber));
+			.add(
+				defineCommand("ok")
+					.result(user)
+					.action(() => ({ id: 1 })),
+			)
+			.add(
+				defineCommand("bad")
+					.result(z.number())
+					.action(() => notANumber),
+			);
 
 		await run(app, ["ok"]);
 		await run(app, ["bad"]);
@@ -277,11 +303,11 @@ describe(".result()", () => {
 	});
 
 	it("validates an actionless command's undefined result", async () => {
-		expect(await run(new Crust("cli").result(z.number().default(3)), [])).toMatchObject({
+		expect(await run(defineCommand("cli").result(z.number().default(3)), [])).toMatchObject({
 			status: "completed",
 			result: 3,
 		});
-		expect(await run(new Crust("cli").result(z.number()), [])).toMatchObject({
+		expect(await run(defineCommand("cli").result(z.number()), [])).toMatchObject({
 			status: "failed",
 			error: { code: "OUTPUT" },
 		});
@@ -294,27 +320,29 @@ describe(".result()", () => {
 		const fallback = defineExtension("fallback").noAction(() => {});
 
 		const handled = await run(
-			new Crust("cli")
+			defineCommand("cli")
 				.extend(stop)
 				.result(z.number())
 				.action(() => notANumber),
 			[],
 			{ flags: { stop: true } },
 		);
-		const actionless = await run(new Crust("cli").extend(fallback).result(z.number()), []);
+		const actionless = await run(defineCommand("cli").extend(fallback).result(z.number()), []);
 
 		expect(handled).toMatchObject({ status: "handled", by: "stop" });
 		expect(actionless).toMatchObject({ status: "handled", by: "fallback" });
 	});
 
 	it("awaits a promise the schema outputs, as its result type declares", async () => {
-		const app = new Crust("cli").result(z.promise(z.number())).action(async () => 3);
+		const app = defineCommand("cli")
+			.result(z.promise(z.number()))
+			.action(async () => 3);
 
 		expect(await run(app, [])).toMatchObject({ status: "completed", result: 3 });
 	});
 
 	it("leaves the builder it was called on unchanged", async () => {
-		const base = new Crust("cli").action(() => "plain");
+		const base = defineCommand("cli").action(() => "plain");
 		base.result(z.string().transform((value) => value.length));
 
 		expect(await run(base, [])).toMatchObject({ status: "completed", result: "plain" });
@@ -323,10 +351,14 @@ describe(".result()", () => {
 
 describe("CommandSnapshot.outputSchema", () => {
 	it("carries the output JSON Schema of the root and of subcommands", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(user)
 			.action(() => ({ id: 1 }))
-			.command("count", (cmd) => cmd.result(z.number()).action(() => 1));
+			.add(
+				defineCommand("count")
+					.result(z.number())
+					.action(() => 1),
+			);
 
 		const snapshot = await snapshotApp(app);
 
@@ -345,7 +377,7 @@ describe("CommandSnapshot.outputSchema", () => {
 
 	it("is plain JSON data, without the converter's non-enumerable keys", async () => {
 		// Zod attaches a non-enumerable `~standard` to the JSON Schema it generates.
-		const snapshot = await snapshotApp(new Crust("cli").result(user));
+		const snapshot = await snapshotApp(defineCommand("cli").result(user));
 
 		expect(Object.getOwnPropertyNames(snapshot.outputSchema)).not.toContain("~standard");
 		expect(() => parseJsonValue(snapshot.outputSchema)).not.toThrow();
@@ -353,7 +385,7 @@ describe("CommandSnapshot.outputSchema", () => {
 
 	it("reaches invocation snapshots, including pending subcommands", async () => {
 		const seen: Array<unknown> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(z.number())
 			.action(({ command, rootCommand }) => {
 				seen.push(
@@ -362,7 +394,11 @@ describe("CommandSnapshot.outputSchema", () => {
 				);
 				return 1;
 			})
-			.command("count", (cmd) => cmd.result(z.string()).action(() => "1"));
+			.add(
+				defineCommand("count")
+					.result(z.string())
+					.action(() => "1"),
+			);
 
 		await run(app, []);
 
@@ -370,11 +406,17 @@ describe("CommandSnapshot.outputSchema", () => {
 	});
 
 	it("is absent without .result() or when the schema cannot produce JSON Schema", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.action(() => {})
-			.command("opaque", (cmd) => cmd.result(anything).action(() => 1))
-			.command("transformed", (cmd) =>
-				cmd.result(z.string().transform((value) => value.length)).action(() => "x"),
+			.add(
+				defineCommand("opaque")
+					.result(anything)
+					.action(() => 1),
+			)
+			.add(
+				defineCommand("transformed")
+					.result(z.string().transform((value) => value.length))
+					.action(() => "x"),
 			);
 
 		const snapshot = await snapshotApp(app);
@@ -389,10 +431,10 @@ describe("CommandSnapshot.outputSchema", () => {
 
 describe("CommandSnapshot.output", () => {
 	it("is true for a command with .result(), even when the schema cannot produce JSON Schema", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(anything)
 			.action(() => 1)
-			.command("plain", (cmd) => cmd.action(() => 1));
+			.add(defineCommand("plain").action(() => 1));
 
 		const snapshot = await snapshotApp(app);
 
@@ -404,7 +446,7 @@ describe("CommandSnapshot.output", () => {
 
 	it("reaches routed and pending-child invocation snapshots", async () => {
 		const seen: Array<unknown> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(anything)
 			.action(({ command, rootCommand }) => {
 				seen.push(
@@ -414,8 +456,12 @@ describe("CommandSnapshot.output", () => {
 				);
 				return 1;
 			})
-			.command("count", (cmd) => cmd.result(anything).action(() => 1))
-			.command("plain", (cmd) => cmd.action(() => 1));
+			.add(
+				defineCommand("count")
+					.result(anything)
+					.action(() => 1),
+			)
+			.add(defineCommand("plain").action(() => 1));
 
 		await run(app, []);
 

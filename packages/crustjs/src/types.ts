@@ -261,8 +261,8 @@ export interface ValueFlagExtras {}
 type NoValueFlagExtras = { readonly [K in keyof ValueFlagExtras]?: never };
 
 /**
- * Keys a package adds to command metadata (`defineCommand(name, config, …)`, inline
- * `.command(name, config, …)`, and `CommandSnapshot.meta`); see {@link ArgExtras}.
+ * Keys a package adds to `defineCommand(name, config)` and `CommandSnapshot.meta`;
+ * see {@link ArgExtras}.
  */
 // oxlint-disable-next-line typescript/no-empty-object-type -- packages add keys by declaration merging.
 export interface CommandExtras {}
@@ -1222,7 +1222,7 @@ export interface CommandMeta extends CommandExtras {
 	 * Alternative names that resolve to the same command.
 	 *
 	 * Each entry is a sibling-level alternative for `name`. For example,
-	 * `defineCommand("issue", { aliases: ["issues", "i"] }, recipe)` makes
+	 * `defineCommand("issue", { aliases: ["issues", "i"] })` makes
 	 * `cli issue`, `cli issues`, and `cli i` all route to the same command node.
 	 *
 	 * **Conflict policy.** Alias strings must not collide with this command's

@@ -1,16 +1,16 @@
 //#region usage
-import { execute, run, Crust, defineCommand } from "crustjs";
+import { execute, run, defineCommand } from "crustjs";
 import { json, search } from "crustjs/extensions";
 
-const app = new Crust("my-cli").extend(search(), json()).add(
-	defineCommand("keys", { description: "Manage API keys" }, (cmd) =>
-		cmd.add(
-			defineCommand("rotate", { description: "Rotate an API key" }, (sub) => sub.action(() => {})),
-			defineCommand("list", { description: "List API keys" }, (sub) => sub.action(() => {})),
+const app = defineCommand("my-cli")
+	.extend(search(), json())
+	.add(
+		defineCommand("keys", { description: "Manage API keys" }).add(
+			defineCommand("rotate", { description: "Rotate an API key" }).action(() => {}),
+			defineCommand("list", { description: "List API keys" }).action(() => {}),
 		),
-	),
-	defineCommand("deploy", { description: "Deploy the app" }, (cmd) => cmd.action(() => {})),
-);
+		defineCommand("deploy", { description: "Deploy the app" }).action(() => {}),
+	);
 
 await execute(app);
 //#endregion

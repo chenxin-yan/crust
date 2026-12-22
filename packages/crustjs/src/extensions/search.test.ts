@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/extensions/helpers.ts";
-import { snapshot as snapshotApp, Crust, defineCommand, run } from "../index.ts";
+import { snapshot as snapshotApp, defineCommand, run } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { BUILD_OUT_DIR_ENV } from "../tooling.ts";
 import { help } from "./help.ts";
@@ -15,24 +15,18 @@ import { formatMatches, searchCommands } from "./search-render.ts";
 import { search } from "./search.ts";
 
 function buildCli() {
-	return new Crust("acme", { description: "Acme CLI" }).extend(search(), help()).add(
-		defineCommand("keys", { description: "Manage API keys" }, (cmd) =>
-			cmd.add(
-				defineCommand("rotate", { description: "Rotate an API key" }, (sub) =>
-					sub.action(() => {}),
-				),
-				defineCommand("list", (sub) => sub.action(() => {})),
+	return defineCommand("acme", { description: "Acme CLI" })
+		.extend(search(), help())
+		.add(
+			defineCommand("keys", { description: "Manage API keys" }).add(
+				defineCommand("rotate", { description: "Rotate an API key" }).action(() => {}),
+				defineCommand("list").action(() => {}),
 			),
-		),
-		defineCommand("deploy", { description: "Deploy the app" }, (cmd) => cmd.action(() => {})),
-		defineCommand("internal", { hidden: true, description: "Rotate the secret" }, (cmd) =>
-			cmd.add(
-				defineCommand("secret", { description: "Rotate the secret" }, (sub) =>
-					sub.action(() => {}),
-				),
+			defineCommand("deploy", { description: "Deploy the app" }).action(() => {}),
+			defineCommand("internal", { hidden: true, description: "Rotate the secret" }).add(
+				defineCommand("secret", { description: "Rotate the secret" }).action(() => {}),
 			),
-		),
-	);
+		);
 }
 
 describe("search", () => {
@@ -91,12 +85,12 @@ describe("search", () => {
 		onTestFinished(() => {
 			vi.unstubAllGlobals();
 		});
-		const app = new Crust("acme", { sections: [{ title: "Notes", body: "private notes" }] })
+		const app = defineCommand("acme", { sections: [{ title: "Notes", body: "private notes" }] })
 			.extend(search({ commandName: "find" }), json())
-			.command("keys", (cmd) =>
-				cmd
-					.command("rotate", { aliases: ["renew"], description: "Rotate a key" }, (sub) =>
-						sub
+			.add(
+				defineCommand("keys")
+					.add(
+						defineCommand("rotate", { aliases: ["renew"], description: "Rotate a key" })
 							.args({ name: "account", type: "string", description: "Account holder" })
 							.flags({
 								region: { type: "string", description: "Datacenter", default: "private default" },
@@ -104,11 +98,13 @@ describe("search", () => {
 							})
 							.action(() => {}),
 					)
-					.command("zulu", (sub) => sub.action(() => {}))
-					.command("alpha", (sub) => sub.action(() => {})),
+					.add(defineCommand("zulu").action(() => {}))
+					.add(defineCommand("alpha").action(() => {})),
 			)
-			.command("privateGroup", { hidden: true }, (cmd) =>
-				cmd.command("privateSub", (sub) => sub.action(() => {})),
+			.add(
+				defineCommand("privateGroup", { hidden: true }).add(
+					defineCommand("privateSub").action(() => {}),
+				),
 			);
 		const { files, error } = await runBuildHooks(app);
 		expect(error).toBeUndefined();
@@ -154,7 +150,7 @@ describe("search", () => {
 		onTestFinished(() => {
 			vi.unstubAllGlobals();
 		});
-		const { error } = await runBuildHooks(new Crust("a/../../b").extend(search()));
+		const { error } = await runBuildHooks(defineCommand("a/../../b").extend(search()));
 		expect(error).toContain("Invalid search catalog name");
 	});
 
@@ -165,14 +161,14 @@ describe("search", () => {
 		onTestFinished(() => {
 			vi.unstubAllGlobals();
 		});
-		const other = await snapshotApp(new Crust("other").extend(search()));
+		const other = await snapshotApp(defineCommand("other").extend(search()));
 		expect(searchCommands({ rootCommand: other }, "find")).toMatchObject([
 			{ command: "other search" },
 		]);
 		vi.stubGlobal("__CRUST_ENTRY__", "acme");
-		const nested = new Crust("acme")
+		const nested = defineCommand("acme")
 			.extend(search())
-			.command("inner", (cmd) => cmd.action(() => {}));
+			.add(defineCommand("inner").action(() => {}));
 		expect(await run(nested, ["search"], { args: { task: ["inner"] } })).toMatchObject({
 			status: "completed",
 			result: [{ command: "acme inner" }],
@@ -213,11 +209,9 @@ describe("search", () => {
 	});
 
 	it("takes another command name, used by its documentation section too", async () => {
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(search({ commandName: "find" }), help())
-			.add(
-				defineCommand("search", { description: "Search issues" }, (cmd) => cmd.action(() => {})),
-			);
+			.add(defineCommand("search", { description: "Search issues" }).action(() => {}));
 
 		expect((await captureExecute(app, ["find", "issues"])).stdout).toBe(
 			"acme search  Search issues\n",

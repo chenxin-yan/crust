@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { makeNode, unwrap } from "../../tests/helpers.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { run } from "../command/run-invocation.ts";
 import { parseArgs, validateParsed } from "./parser.ts";
 import { parseStructured } from "./structured.ts";
@@ -61,7 +61,7 @@ it("creates ordinary own positional properties for __proto__ in every binding br
 });
 
 it("delivers an own __proto__ positional value to the typed action", async () => {
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.args({ name: "__proto__", type: "string", required: true })
 		.action(({ args }) => args.__proto__.toUpperCase());
 	expect(await unwrap(run(app, [], { args: { ["__proto__"]: "value" } }))).toMatchObject({

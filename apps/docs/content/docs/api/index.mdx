@@ -9,15 +9,14 @@ These pages cover the `crustjs` root API. For installation and a quick start, se
 
 ### Define commands
 
-| Export                                                                                    | Use it to                                                                                                |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [`Crust`](/docs/api/crust)                                                                | Build a typed command tree                                                                               |
-| [`defineCommand(name, config?, recipe)`](/docs/api/crust#definecommandname-config-recipe) | Define a reusable command for `.add()`                                                                   |
-| [`defineArg(name, definition)`](/docs/api/types#defineflag-and-definearg)                 | Define a named positional argument                                                                       |
-| [`defineFlag(definition)`](/docs/api/types#defineflag-and-definearg)                      | Define a reusable flag without widening its type                                                         |
-| [`declareResult<T>(jsonSchema?)`](/docs/api/crust#declareresulttjsonschema)               | Declare a result type and optional JSON Schema without runtime validation                                |
-| [`defineContext(name)`](/docs/api/types#contextbuilder)                                   | Define a Context and its setup function                                                                  |
-| [`defineExtension(id)`](/docs/api/types#extensionbuilder)                                 | Define an Extension, optionally [requiring root metadata](/docs/guide/extensions#required-root-metadata) |
+| Export                                                                      | Use it to                                                                                                |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [`defineCommand(name, meta?)`](/docs/api/crust#definecommandname-meta)      | Build a typed command or command tree                                                                    |
+| [`defineArg(name, definition)`](/docs/api/types#defineflag-and-definearg)   | Define a named positional argument                                                                       |
+| [`defineFlag(definition)`](/docs/api/types#defineflag-and-definearg)        | Define a reusable flag without widening its type                                                         |
+| [`declareResult<T>(jsonSchema?)`](/docs/api/crust#declareresulttjsonschema) | Declare a result type and optional JSON Schema without runtime validation                                |
+| [`defineContext(name)`](/docs/api/types#contextbuilder)                     | Define a Context and its setup function                                                                  |
+| [`defineExtension(id)`](/docs/api/types#extensionbuilder)                   | Define an Extension, optionally [requiring root metadata](/docs/guide/extensions#required-root-metadata) |
 
 ### Run and inspect commands
 

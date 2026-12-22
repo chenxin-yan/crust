@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { executeCrust, lineSink } from "../../tests/helpers.ts";
-import { execute, Crust, defineExtension } from "../index.ts";
+import { execute, defineCommand, defineExtension } from "../index.ts";
 import type { InvocationOutcome, Renderer } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
@@ -31,14 +31,16 @@ describe("async generator actions", () => {
 		const log: Array<string> = [];
 		const outcomes: Array<InvocationOutcome> = [];
 		const observe = loggingRenderer(log).postRun((_ctx, outcome) => void outcomes.push(outcome));
-		const app = new Crust("cli").extend(observe).action(async function* ({ stdout }) {
-			log.push("start");
-			yield 1;
-			log.push("between");
-			stdout("human");
-			yield 2;
-			return "done";
-		});
+		const app = defineCommand("cli")
+			.extend(observe)
+			.action(async function* ({ stdout }) {
+				log.push("start");
+				yield 1;
+				log.push("between");
+				stdout("human");
+				yield 2;
+				return "done";
+			});
 
 		const outcome = await run(
 			app,
@@ -69,15 +71,15 @@ describe("async generator actions", () => {
 		const observe = defineExtension("observe").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(observe)
-			.command("stream", (cmd) =>
+			.add(
 				// oxlint-disable-next-line require-yield -- a generator that yields nothing still streams.
-				cmd.action(async function* () {
+				defineCommand("stream").action(async function* () {
 					return 1;
 				}),
 			)
-			.command("plain", (cmd) => cmd.action(() => 1));
+			.add(defineCommand("plain").action(() => 1));
 
 		expect(await run(app, ["stream"])).toMatchObject({
 			status: "completed",
@@ -99,7 +101,7 @@ describe("async generator actions", () => {
 			return "b";
 		}
 		const generator = count();
-		const app = new Crust("cli").action(async () => generator);
+		const app = defineCommand("cli").action(async () => generator);
 
 		const outcome = await run(app, []);
 
@@ -109,7 +111,7 @@ describe("async generator actions", () => {
 	});
 
 	it("streams a generator a non-async action returns, as its type says", async () => {
-		const app = new Crust("cli").action(() => countThenEnd());
+		const app = defineCommand("cli").action(() => countThenEnd());
 
 		const outcome = await run(app, []);
 
@@ -118,7 +120,7 @@ describe("async generator actions", () => {
 
 	it("awaits an async onEvent before resuming the action, and fails when it rejects", async () => {
 		const log: Array<string> = [];
-		const app = new Crust("cli").action(async function* () {
+		const app = defineCommand("cli").action(async function* () {
 			yield 1;
 			log.push("resumed");
 			return 2;
@@ -159,7 +161,7 @@ describe("async generator actions", () => {
 				yield 1;
 			},
 		};
-		const app = new Crust("cli").action(() => iterable);
+		const app = defineCommand("cli").action(() => iterable);
 
 		const outcome = await run(app, []);
 
@@ -173,10 +175,12 @@ describe("async generator actions", () => {
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
 		const failure = new Error("boom");
-		const app = new Crust("cli").extend(observe).action(async function* () {
-			yield "first";
-			throw failure;
-		});
+		const app = defineCommand("cli")
+			.extend(observe)
+			.action(async function* () {
+				yield "first";
+				throw failure;
+			});
 
 		expect(await run(app, [])).toMatchObject({
 			status: "failed",
@@ -191,16 +195,16 @@ describe("async generator actions", () => {
 
 	it("signals the renderer that a generator streams before its failure, and never for a normal action", async () => {
 		const log: Array<string> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(loggingRenderer(log))
-			.command("stream", (cmd) =>
+			.add(
 				// oxlint-disable-next-line require-yield -- it throws before yielding on purpose.
-				cmd.action(async function* () {
+				defineCommand("stream").action(async function* () {
 					throw new Error("early");
 				}),
 			)
-			.command("plain", (cmd) =>
-				cmd.action(() => {
+			.add(
+				defineCommand("plain").action(() => {
 					throw new Error("plain");
 				}),
 			);
@@ -212,7 +216,7 @@ describe("async generator actions", () => {
 
 	it("fails when the signal aborts during the generator's final step", async () => {
 		const controller = new AbortController();
-		const app = new Crust("cli").action(async function* () {
+		const app = defineCommand("cli").action(async function* () {
 			yield 1;
 			controller.abort(new DOMException("Caller cancelled.", "AbortError"));
 			return 2;
@@ -227,15 +231,17 @@ describe("async generator actions", () => {
 		const controller = new AbortController();
 		const log: Array<string> = [];
 		const observe = loggingRenderer(log).postRun(() => void log.push("postRun"));
-		const app = new Crust("cli").extend(observe).action(async function* () {
-			try {
-				yield 1;
-				yield 2;
-			} finally {
-				yield "closing";
-				log.push("released");
-			}
-		});
+		const app = defineCommand("cli")
+			.extend(observe)
+			.action(async function* () {
+				try {
+					yield 1;
+					yield 2;
+				} finally {
+					yield "closing";
+					log.push("released");
+				}
+			});
 
 		const outcome = await run(
 			app,
@@ -257,14 +263,16 @@ describe("async generator actions", () => {
 				throw failure;
 			},
 		});
-		const app = new Crust("cli").extend(strict).action(async function* () {
-			try {
-				yield 1;
-				yield 2;
-			} finally {
-				finalized = true;
-			}
-		});
+		const app = defineCommand("cli")
+			.extend(strict)
+			.action(async function* () {
+				try {
+					yield 1;
+					yield 2;
+				} finally {
+					finalized = true;
+				}
+			});
 
 		expect(await run(app, [])).toMatchObject({ status: "failed", error: failure, events: [1] });
 		expect(finalized).toBe(true);
@@ -273,7 +281,7 @@ describe("async generator actions", () => {
 	it("keeps the consumer's failure when closing the generator also throws", async () => {
 		const consumer = new Error("consumer");
 		const close = new Error("close");
-		const app = new Crust("cli").action(async function* () {
+		const app = defineCommand("cli").action(async function* () {
 			try {
 				yield 1;
 			} finally {
@@ -302,7 +310,7 @@ describe("async generator actions", () => {
 	it("exits 130 and prints the cleanup failure when closing a cancelled generator throws", async () => {
 		const controller = new AbortController();
 		const stderr: Array<string> = [];
-		const app = new Crust("cli").action(async function* () {
+		const app = defineCommand("cli").action(async function* () {
 			try {
 				yield 1;
 			} finally {
@@ -328,15 +336,19 @@ describe("async generator actions", () => {
 	});
 
 	it("validates the returned value with .result()", async () => {
-		const app = new Crust("cli").result(z.object({ count: z.number() })).action(async function* () {
-			yield "progress";
-			return { count: 1 };
-		});
-		const bad = new Crust("cli").result(z.number()).action(async function* () {
-			yield "progress";
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns a string where `.result()` declares a number, as a value that escapes its type does
-			return "1" as never;
-		});
+		const app = defineCommand("cli")
+			.result(z.object({ count: z.number() }))
+			.action(async function* () {
+				yield "progress";
+				return { count: 1 };
+			});
+		const bad = defineCommand("cli")
+			.result(z.number())
+			.action(async function* () {
+				yield "progress";
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns a string where `.result()` declares a number, as a value that escapes its type does
+				return "1" as never;
+			});
 
 		expect(await run(app, [])).toMatchObject({
 			status: "completed",
@@ -354,7 +366,7 @@ describe("async generator actions", () => {
 		const events: Array<unknown> = [];
 		const stdout: Array<string> = [];
 		const outcomes: Array<InvocationOutcome> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(defineExtension("observe").postRun((_ctx, outcome) => void outcomes.push(outcome)))
 			.action(async function* () {
 				yield { step: 1 };

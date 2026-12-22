@@ -1,6 +1,7 @@
 import type { DefiningOf } from "../api/context.ts";
 import type { CommandConfig, CommandDefinitionData } from "../command/crust.ts";
 import type { commandDefinitionInternal } from "../command/node.ts";
+import type { CommandSectionInput } from "../types.ts";
 import type {
 	DefName,
 	HasClosedNames,
@@ -36,18 +37,19 @@ export type GuaranteedAliases<A extends ReadonlyArray<string>> = [A] extends [re
 	? never
 	: keyof AliasRecord<A> & string;
 
-type RootVersionBrand<C> = "version" extends keyof C
-	? { readonly FIX_ROOT_VERSION: 'Command config "version" belongs on the root Crust constructor' }
-	: unknown;
+// A generic metadata parameter keeps literal aliases but also admits extra keys, even on
+// section literals. Check those only when present: intersecting every call with CommandConfig
+// makes the checker relate the whole sections union on every definition.
+type SectionOf<C> = C extends { readonly sections?: ReadonlyArray<infer S> | undefined }
+	? S
+	: never;
 
-/**
- * Command config checks. Names, aliases and sections are checked when the CLI runs from
- * source and by `crust build`, not here.
- */
-export type LocalCommandConfigBrand<C> = RootVersionBrand<C> &
-	([KeysOfAnyBranch<C>] extends [keyof CommandConfig]
-		? unknown
-		: UnknownKeysBrand<C, CommandConfig>);
+export type CommandConfigBrand<C> = ([KeysOfAnyBranch<C>] extends [keyof CommandConfig]
+	? unknown
+	: UnknownKeysBrand<C, CommandConfig>) &
+	("sections" extends KeysOfAnyBranch<C>
+		? UnknownKeysBrand<SectionOf<C>, CommandSectionInput>
+		: unknown);
 
 type DefinitionAliases<D> =
 	CommandDefinitionData<D> extends {

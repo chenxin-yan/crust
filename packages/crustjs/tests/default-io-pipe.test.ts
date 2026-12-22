@@ -23,10 +23,10 @@ function executable(runtime: string): string {
 }
 
 const importCore = (entry: string) =>
-	`import { Crust, execute } from ${JSON.stringify(join(corePkg, entry))};\n`;
+	`import { defineCommand, execute } from ${JSON.stringify(join(corePkg, entry))};\n`;
 
 const LARGE_SOURCE = `${importCore("src/index.ts")}void process.stdout.isTTY;
-await execute(new Crust("pipe-cli")
+await execute(defineCommand("pipe-cli")
 	.action(({ stdout, stderr }) => {
 		stdout("x".repeat(${LINE_LENGTH}));
 		stderr("y".repeat(${LINE_LENGTH}));
@@ -34,7 +34,7 @@ await execute(new Crust("pipe-cli")
 `;
 
 // Node consumes the built package (no TypeScript loader); Bun can as well.
-const EARLY_CLOSE_SOURCE = `${importCore("dist/index.js")}await execute(new Crust("pipe-cli")
+const EARLY_CLOSE_SOURCE = `${importCore("dist/index.js")}await execute(defineCommand("pipe-cli")
 	.action(async ({ stdout, stderr }) => {
 		stdout("first");
 		stderr("first");
@@ -79,7 +79,7 @@ describe("default IO", () => {
 			const { stdout, status } = run(
 				"bun",
 				`${importCore("src/index.ts")}void process.stdout.isTTY;
-await execute(new Crust("pipe-cli")
+await execute(defineCommand("pipe-cli")
 	.action(({ stdout }) => {
 		stdout("x".repeat(${LINE_LENGTH}));
 		console.log("B");
@@ -109,8 +109,8 @@ for (const name of ["stdout", "stderr"]) {
 		},
 	});
 }
-const { Crust, execute } = await import(${JSON.stringify(join(corePkg, "dist/index.js"))});
-await execute(new Crust("pipe-cli")
+const { defineCommand, execute } = await import(${JSON.stringify(join(corePkg, "dist/index.js"))});
+await execute(defineCommand("pipe-cli")
 	.action(({ stdout, stderr }) => {
 		stdout("out");
 		stderr("err");
@@ -138,7 +138,7 @@ writeSync(1, JSON.stringify(touched));
 				const { stdout, stderr, status } = run(
 					runtime,
 					`${importCore("dist/index.js")}void process.stdout.isTTY;
-await execute(new Crust("pipe-cli")
+await execute(defineCommand("pipe-cli")
 	.action(({ stdout, stderr }) => {
 		stdout("x".repeat(${LINE_LENGTH}));
 		stderr("y".repeat(${LINE_LENGTH}));
@@ -161,7 +161,7 @@ await execute(new Crust("pipe-cli")
 		it.runIf(fdWriter)(
 			`stops a streaming action piped to head -1 and aborts its signal (${runtime})`,
 			() => {
-				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}await execute(new Crust("follow")
+				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}await execute(defineCommand("follow")
 	.action(async ({ stdout, signal }) => {
 		try {
 			for (let n = 0; !signal.aborted; n++) {
@@ -194,7 +194,7 @@ await execute(new Crust("pipe-cli")
 		it.runIf(fdWriter)(
 			`dies by a SIGINT that arrives right after stdout closed (${runtime})`,
 			() => {
-				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}await execute(new Crust("follow")
+				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}await execute(defineCommand("follow")
 	.action(async ({ stdout }) => {
 		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 		for (;;) {
@@ -226,7 +226,7 @@ await execute(new Crust("pipe-cli")
 		it.runIf(fdWriter)(
 			`keeps an in-process host alive through a SIGINT after stdout closed (${runtime})`,
 			() => {
-				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}const code = await execute(new Crust("follow")
+				const source = `${importCore("dist/index.js")}${PIPELINE_DEADLINE}const code = await execute(defineCommand("follow")
 	.action(async ({ stdout }) => {
 		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 		for (;;) {
@@ -262,7 +262,7 @@ process.exitCode = 0;
 		);
 
 		it(`reads piped stdin and answers for the process's pipes (${runtime})`, () => {
-			const source = `${importCore("dist/index.js")}await execute(new Crust("cat")
+			const source = `${importCore("dist/index.js")}await execute(defineCommand("cat")
 	.action(async ({ stdin, stdout, stderr }) => {
 		stderr(\`\${stdin.isTTY} \${stdout.isTTY} \${stdout.columns}\`);
 		stdout.write(new TextEncoder().encode(await stdin.text()));
@@ -281,7 +281,7 @@ process.exitCode = 0;
 		});
 
 		it(`exits after the action stops reading stdin that stays open (${runtime})`, async () => {
-			const source = `${importCore("dist/index.js")}await execute(new Crust("head")
+			const source = `${importCore("dist/index.js")}await execute(defineCommand("head")
 	.action(async ({ stdin, stdout }) => {
 		for await (const chunk of stdin.stream()) {
 			stdout.write(chunk);
@@ -308,7 +308,7 @@ process.exitCode = 0;
 		it.runIf(fdWriter)(
 			`stops waiting on stdin at Ctrl-C and dies by SIGINT (${runtime})`,
 			async () => {
-				const source = `${importCore("dist/index.js")}await execute(new Crust("cat")
+				const source = `${importCore("dist/index.js")}await execute(defineCommand("cat")
 	.action(async ({ stdin, stderr }) => {
 		const text = stdin.text();
 		process.kill(process.pid, "SIGINT");
@@ -362,7 +362,7 @@ process.exitCode = 0;
 	it.runIf(fdWriter && runtimes.includes("node"))(
 		"answers isTTY and columns for a pipe, a file, and on Linux /dev/null, without loading node:tty (node)",
 		() => {
-			const source = `${importCore("dist/index.js")}await execute(new Crust("probe")
+			const source = `${importCore("dist/index.js")}await execute(defineCommand("probe")
 	.action(({ stdin, stdout, stderr }) => {
 		const answer = \`\${stdin.isTTY} \${stdout.isTTY} \${stdout.columns} \${stderr.isTTY} \${stderr.columns}\`;
 		const tty = process.moduleLoadList.includes("NativeModule tty");
@@ -403,7 +403,7 @@ fs.fstatSync = () => {
 	throw new Error("EPERM");
 };
 process.getBuiltinModule("node:tty").isatty = () => true;
-await execute(new Crust("probe")
+await execute(defineCommand("probe")
 	.action(({ stdout }) => {
 		fs.writeSync(2, String(stdout.isTTY));
 	}), { argv: [] });

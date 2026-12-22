@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const deploy = new Crust("deploy")
+const deploy = defineCommand("deploy")
 	.flags({
 		scope: {
 			type: "exclusive",

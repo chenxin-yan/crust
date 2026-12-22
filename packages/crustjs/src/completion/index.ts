@@ -262,68 +262,60 @@ const completionFactory: ExtensionFactory<
 		.factory((extension, options = {}) => {
 			const subcommandName = options.commandName ?? "completion";
 
-			const completionCommand = defineCommand(
-				subcommandName,
-				{ description: "Generate shell tab-completion scripts" },
-				(cmd) =>
-					cmd
-						.args({
-							name: "shell",
-							type: "string",
-							required: true,
-							description: SHELL_ARG_DESCRIPTION,
-							choices: SUPPORTED_SHELLS,
-						})
-						.flags({
-							"output-dir": {
-								type: "path",
-								description: OUTPUT_DIR_DESCRIPTION,
-							},
-						})
-						.result(textOutput)
-						.action(async (context) => {
-							const renderer = await loadRenderer();
-							const file = renderer.completionFile(
-								() => context.rootCommand,
-								options,
-								builtEntryName(context),
-							);
-							const outputDir = context.flags["output-dir"];
-							if (outputDir === undefined) {
-								return file(context.args.shell).content;
-							}
+			const completionCommand = defineCommand(subcommandName, {
+				description: "Generate shell tab-completion scripts",
+			})
+				.args({
+					name: "shell",
+					type: "string",
+					required: true,
+					description: SHELL_ARG_DESCRIPTION,
+					choices: SUPPORTED_SHELLS,
+				})
+				.flags({
+					"output-dir": {
+						type: "path",
+						description: OUTPUT_DIR_DESCRIPTION,
+					},
+				})
+				.result(textOutput)
+				.action(async (context) => {
+					const renderer = await loadRenderer();
+					const file = renderer.completionFile(
+						() => context.rootCommand,
+						options,
+						builtEntryName(context),
+					);
+					const outputDir = context.flags["output-dir"];
+					if (outputDir === undefined) {
+						return file(context.args.shell).content;
+					}
 
-							// File path: write **all** supported shells. This matches
-							// the packaging-time use case — distributors generate every
-							// supported file in one invocation regardless of which
-							// shell they nominally requested.
-							await renderer.writeCompletionFiles(outputDir, SUPPORTED_SHELLS.map(file));
-							return undefined;
-						})
-						.print((script) => script),
-			);
+					// File path: write **all** supported shells. This matches
+					// the packaging-time use case — distributors generate every
+					// supported file in one invocation regardless of which
+					// shell they nominally requested.
+					await renderer.writeCompletionFiles(outputDir, SUPPORTED_SHELLS.map(file));
+					return undefined;
+				})
+				.print((script) => script);
 
-			const completeCommand = defineCommand(
-				COMPLETE_COMMAND,
-				{ description: "Print the values of a complete function, one per line", hidden: true },
-				(cmd) =>
-					cmd
-						.args(
-							{ name: "address", type: "string", required: true },
-							{ name: "word", type: "string" },
-						)
-						.action(async ({ args, rootCommand, stdout }) => {
-							const { completerAt } = await import("./completer-at.ts");
-							const completer = completerAt(rootCommand, args.address);
-							// The scripts read one value per line and fish reads a tab as the start of a
-							// description, so a value with either is left out.
-							for (const value of (await completer?.(args.word ?? "")) ?? []) {
-								if (!/[\r\n\t]/.test(value)) {
-									stdout(value);
-								}
-							}
-						}),
-			);
+			const completeCommand = defineCommand(COMPLETE_COMMAND, {
+				description: "Print the values of a complete function, one per line",
+				hidden: true,
+			})
+				.args({ name: "address", type: "string", required: true }, { name: "word", type: "string" })
+				.action(async ({ args, rootCommand, stdout }) => {
+					const { completerAt } = await import("./completer-at.ts");
+					const completer = completerAt(rootCommand, args.address);
+					// The scripts read one value per line and fish reads a tab as the start of a
+					// description, so a value with either is left out.
+					for (const value of (await completer?.(args.word ?? "")) ?? []) {
+						if (!/[\r\n\t]/.test(value)) {
+							stdout(value);
+						}
+					}
+				});
 
 			const withCommands = extension
 				.add(completionCommand, completeCommand)

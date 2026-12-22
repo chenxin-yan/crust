@@ -1,4 +1,4 @@
-import { run, Crust } from "crustjs";
+import { run, defineCommand } from "crustjs";
 import { Schema } from "effect";
 
 import { standardSchema } from "./schema.ts";
@@ -10,7 +10,7 @@ type Expect<T extends true> = T;
 const Status = Schema.Struct({ id: Schema.Finite, port: Schema.FiniteFromString });
 
 // The action returns the schema's encoded type and the command's result is its decoded type.
-const app = new Crust("cli")
+const app = defineCommand("cli")
 	.result(standardSchema(Status))
 	.args({ name: "level", schema: standardSchema(Schema.Literals(["low", "high"])) })
 	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
@@ -26,7 +26,7 @@ if (outcome.status === "completed") {
 	>;
 }
 
-new Crust("cli")
+defineCommand("cli")
 	.result(standardSchema(Status))
 	// @ts-expect-error -- the action must return the encoded type: `port` is a string.
 	.action(() => ({ id: 1, port: 8080 }));

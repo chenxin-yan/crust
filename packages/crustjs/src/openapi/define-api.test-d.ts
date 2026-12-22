@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { confirmation, help } from "../extensions/index.ts";
-import { run, Crust, defineCommand, defineContext } from "../index.ts";
+import { run, defineCommand, defineContext } from "../index.ts";
 import type { AnyCommandDefinition, ContextMap } from "../index.ts";
 import { bearerAuth, defineApi } from "./index.ts";
 import type { ApiClient, OpenApiSpec } from "./index.ts";
@@ -127,86 +127,89 @@ const baseUrl = "https://api.acme.test";
 
 function _typecheckRegisteredSpecById() {
 	const acme = defineApi({ id: "acme", spec, baseUrl });
-	new Crust("acme").extend(acme.extension).add(
-		defineCommand("whoami", {}, (command) =>
-			command.use(acme.client).action(async ({ ctx }) => {
-				const api = await ctx.api;
-				const user = await api.call("getUser", { path: { id: "42" }, query: { expand: true } });
-				type _User = Expect<Equal<typeof user, User>>;
-				// Nothing required: the argument is optional.
-				const users = await api.call("listUsers");
-				type _Users = Expect<Equal<typeof users, Array<User>>>;
-				await api.call("listUsers", { query: { role: "admin" } });
-				// An optional part may hold `undefined`, as when it is passed on from a value that may be unset.
-				await api.call("listUsers", { query: maybeQuery });
-				const created = await api.call("createUser", { body: { name: "Ada" } });
-				type _Created = Expect<Equal<typeof created, User>>;
-				// An optional body; several 2xx responses give a union.
-				const updated = await api.call("updateUser", { path: { id: "1" } });
-				type _Updated = Expect<Equal<typeof updated, User | { queued: true }>>;
-				const gone = await api.call("deleteUser", { path: { id: "1" } });
-				type _Gone = Expect<Equal<typeof gone, undefined>>;
-				// Not JSON: the Response, typed unknown.
-				const avatar = await api.call("getAvatar", { path: { id: "1" } });
-				type _Avatar = Expect<Equal<typeof avatar, unknown>>;
-				// JSON and another media type for one status: the JSON body, which call() asks for.
-				const report = await api.call("getReport");
-				type _Report = Expect<Equal<typeof report, { title: string }>>;
-				// Every operation takes an Accept override, as `Accept` or `accept`, next to its own headers.
-				await api.call("getReport", { header: { Accept: "application/xml" } });
-				await api.call("getReport", { header: { accept: "application/xml" } });
-				await api.call("getUser", {
-					path: { id: "1" },
-					header: { Accept: "a", "X-Request-Id": "r" },
-				});
-				await api.call("signUser", {
-					path: { id: "1" },
-					header: { "X-Signature": "s", Accept: "a" },
-				});
-				// @ts-expect-error -- a header the operation does not declare
-				await api.call("getReport", { header: { "X-Other": "1" } });
-				// @ts-expect-error -- a header the operation does not declare, next to its own
-				await api.call("getUser", { path: { id: "1" }, header: { "X-Other": "1" } });
-				// @ts-expect-error -- Accept does not stand in for a required header
-				await api.call("signUser", { path: { id: "1" }, header: { Accept: "a" } });
-				// @ts-expect-error -- the override is text
-				await api.call("getReport", { header: { Accept: 1 } });
-				// No 2xx response: unknown.
-				const pong = await api.call("ping");
-				type _Pong = Expect<Equal<typeof pong, unknown>>;
-				await api.call("ping", {});
-				// @ts-expect-error -- ping declares no request body
-				await api.call("ping", { body: { unexpected: true } });
-				// @ts-expect-error -- not an input object
-				await api.call("ping", 1);
+	defineCommand("acme")
+		.extend(acme.extension)
+		.add(
+			defineCommand("whoami", {})
+				.use(acme.client)
+				.action(async ({ ctx }) => {
+					const api = await ctx.api;
+					const user = await api.call("getUser", { path: { id: "42" }, query: { expand: true } });
+					type _User = Expect<Equal<typeof user, User>>;
+					// Nothing required: the argument is optional.
+					const users = await api.call("listUsers");
+					type _Users = Expect<Equal<typeof users, Array<User>>>;
+					await api.call("listUsers", { query: { role: "admin" } });
+					// An optional part may hold `undefined`, as when it is passed on from a value that may be unset.
+					await api.call("listUsers", { query: maybeQuery });
+					const created = await api.call("createUser", { body: { name: "Ada" } });
+					type _Created = Expect<Equal<typeof created, User>>;
+					// An optional body; several 2xx responses give a union.
+					const updated = await api.call("updateUser", { path: { id: "1" } });
+					type _Updated = Expect<Equal<typeof updated, User | { queued: true }>>;
+					const gone = await api.call("deleteUser", { path: { id: "1" } });
+					type _Gone = Expect<Equal<typeof gone, undefined>>;
+					// Not JSON: the Response, typed unknown.
+					const avatar = await api.call("getAvatar", { path: { id: "1" } });
+					type _Avatar = Expect<Equal<typeof avatar, unknown>>;
+					// JSON and another media type for one status: the JSON body, which call() asks for.
+					const report = await api.call("getReport");
+					type _Report = Expect<Equal<typeof report, { title: string }>>;
+					// Every operation takes an Accept override, as `Accept` or `accept`, next to its own headers.
+					await api.call("getReport", { header: { Accept: "application/xml" } });
+					await api.call("getReport", { header: { accept: "application/xml" } });
+					await api.call("getUser", {
+						path: { id: "1" },
+						header: { Accept: "a", "X-Request-Id": "r" },
+					});
+					await api.call("signUser", {
+						path: { id: "1" },
+						header: { "X-Signature": "s", Accept: "a" },
+					});
+					// @ts-expect-error -- a header the operation does not declare
+					await api.call("getReport", { header: { "X-Other": "1" } });
+					// @ts-expect-error -- a header the operation does not declare, next to its own
+					await api.call("getUser", { path: { id: "1" }, header: { "X-Other": "1" } });
+					// @ts-expect-error -- Accept does not stand in for a required header
+					await api.call("signUser", { path: { id: "1" }, header: { Accept: "a" } });
+					// @ts-expect-error -- the override is text
+					await api.call("getReport", { header: { Accept: 1 } });
+					// No 2xx response: unknown.
+					const pong = await api.call("ping");
+					type _Pong = Expect<Equal<typeof pong, unknown>>;
+					await api.call("ping", {});
+					// @ts-expect-error -- ping declares no request body
+					await api.call("ping", { body: { unexpected: true } });
+					// @ts-expect-error -- not an input object
+					await api.call("ping", 1);
 
-				// @ts-expect-error -- not an operationId of acme
-				await api.call("getUsr", { path: { id: "42" } });
-				// @ts-expect-error -- the path parameter is required
-				await api.call("getUser", { query: { expand: true } });
-				// @ts-expect-error -- the input is required
-				await api.call("getUser");
-				// @ts-expect-error -- a parameter the operation does not have
-				await api.call("getUser", { path: { id: "42", other: "x" } });
-				// @ts-expect-error -- a body field the schema does not have
-				await api.call("createUser", { body: { nmae: "Ada" } });
-				// @ts-expect-error -- the body is required
-				await api.call("createUser");
-				// @ts-expect-error -- a query value of the wrong type
-				await api.call("listUsers", { query: { role: "owner" } });
-				// @ts-expect-error -- not a field of the result
-				const _nickname = user.nickname;
-				// The untyped escape hatch stays.
-				await api.fetch("/users");
-			}),
-		),
-	);
+					// @ts-expect-error -- not an operationId of acme
+					await api.call("getUsr", { path: { id: "42" } });
+					// @ts-expect-error -- the path parameter is required
+					await api.call("getUser", { query: { expand: true } });
+					// @ts-expect-error -- the input is required
+					await api.call("getUser");
+					// @ts-expect-error -- a parameter the operation does not have
+					await api.call("getUser", { path: { id: "42", other: "x" } });
+					// @ts-expect-error -- a body field the schema does not have
+					await api.call("createUser", { body: { nmae: "Ada" } });
+					// @ts-expect-error -- the body is required
+					await api.call("createUser");
+					// @ts-expect-error -- a query value of the wrong type
+					await api.call("listUsers", { query: { role: "owner" } });
+					// @ts-expect-error -- not a field of the result
+					const _nickname = user.nickname;
+					// The untyped escape hatch stays.
+					await api.fetch("/users");
+				}),
+		);
 }
 
 function _typecheckSecondRegisteredSpecById() {
 	const billing = defineApi({ id: "billing", spec, baseUrl });
-	defineCommand("invoice", {}, (command) =>
-		command.use(billing.client).action(async ({ ctx }) => {
+	defineCommand("invoice", {})
+		.use(billing.client)
+		.action(async ({ ctx }) => {
 			const api = await ctx.api;
 			const invoice = await api.call("getInvoice", { path: { invoice: "in_1" } });
 			type _Invoice = Expect<Equal<typeof invoice, { total: number }>>;
@@ -221,8 +224,7 @@ function _typecheckSecondRegisteredSpecById() {
 			await api.call("getInvoice", { path: { invoice: 1 } });
 			// @ts-expect-error -- a body the operation does not take
 			await api.call("getInvoice", { path: { invoice: "in_1" }, body: { wrong: true } });
-		}),
-	);
+		});
 }
 
 function _typecheckUntyped() {
@@ -231,8 +233,9 @@ function _typecheckUntyped() {
 		defineApi({ spec, baseUrl }),
 		defineApi({ id: "unregistered", spec: { openapi: "3.1.0", paths: {} }, baseUrl }),
 	]) {
-		defineCommand("any", {}, (command) =>
-			command.use(handle.client).action(async ({ ctx }) => {
+		defineCommand("any", {})
+			.use(handle.client)
+			.action(async ({ ctx }) => {
 				const api = await ctx.api;
 				const data = await api.call("anything", { path: { id: 1 }, query: { tags: ["a", "b"] } });
 				type _Data = Expect<Equal<typeof data, unknown>>;
@@ -240,8 +243,7 @@ function _typecheckUntyped() {
 				type _Client = Expect<Equal<typeof api, ApiClient>>;
 				// @ts-expect-error -- the input's locations are still checked
 				await api.call("anything", { cookie: {} });
-			}),
-		);
+			});
 	}
 }
 
@@ -261,13 +263,15 @@ function _typecheckAddTakesWholeDefinitions() {
 	const erased: AnyCommandDefinition = purge;
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
 	const api = defineApi({ spec, baseUrl }).add("", erased);
-	new Crust("acme").extend(api.extension).add(...api.commands);
+	defineCommand("acme")
+		.extend(api.extension)
+		.add(...api.commands);
 	const partial: Omit<typeof purge, "as"> = purge;
 	// @ts-expect-error -- a definition without `.as()`, which `commands` would claim it has
 	const other = defineApi({ spec: { openapi: "3.1.0", paths: {} }, baseUrl }).add("", partial);
 	other.commands[0]?.as("renamed");
 	// Definitions of different shapes and Contexts, listed or spread from an array.
-	const ping = defineCommand("ping", (command) => command.action(() => {}));
+	const ping = defineCommand("ping").action(() => {});
 	defineApi({ spec, baseUrl }).add("", purge, ping);
 	const mixed = [purge, ping];
 	defineApi({ spec, baseUrl }).add("tools", ...mixed);
@@ -323,11 +327,11 @@ function _typecheckSpecType(document: OpenApiSpec) {
 
 const account = defineContext("account").setup(() => ({ id: "acc_1" }));
 const region = defineContext("region").setup(() => "eu");
-const purge = defineCommand("purge", (command) =>
-	command.use(region).action(async ({ ctx }) => {
+const purge = defineCommand("purge")
+	.use(region)
+	.action(async ({ ctx }) => {
 		await ctx.region;
-	}),
-);
+	});
 
 function _typecheckChainContexts() {
 	const acme = defineApi({ spec, baseUrl })
@@ -341,25 +345,28 @@ function _typecheckChainContexts() {
 	// @ts-expect-error -- `.add()` takes command definitions, not objects that look like one
 	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
-	new Crust("acme")
+	defineCommand("acme")
 		.extend(help(), confirmation(), acme.extension)
 		.provide(account(), region())
 		.add(...acme.commands);
-	new Crust("acme")
+	const incompleteregion = defineCommand("acme")
 		.extend(help(), confirmation(), acme.extension)
 		.provide(account())
-		// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `region`, which the added `purge` uses
 		.add(...acme.commands);
-	new Crust("acme")
+	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `region`, which the added `purge` uses
+	void run(incompleteregion, []);
+	const incompleteaccount = defineCommand("acme")
 		.extend(help(), confirmation(), acme.extension)
 		.provide(region())
-		// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `account`, which `.use()` declared
 		.add(...acme.commands);
-	new Crust("acme")
+	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `account`, which `.use()` declared
+	void run(incompleteaccount, []);
+	const incompleteapi = defineCommand("acme")
 		.extend(help(), confirmation())
 		.provide(account(), region())
-		// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `api`, which acme.extension provides
 		.add(...acme.commands);
+	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `api`, which acme.extension provides
+	void run(incompleteapi, []);
 
 	defineApi({ spec, baseUrl })
 		.use(account)
@@ -422,8 +429,9 @@ function _typecheckAuthChain() {
 			const _account = ctx.account;
 			return { authorization: `Bearer ${await ctx.session}` };
 		});
-	const whoami = defineCommand("whoami", (command) =>
-		command.use(api.client, profile).action(async ({ ctx }) => {
+	const whoami = defineCommand("whoami")
+		.use(api.client, profile)
+		.action(async ({ ctx }) => {
 			// A command reads the Contexts its `auth` reads only by naming them beside the client.
 			type _Profile = Expect<Equal<Awaited<typeof ctx.profile>, string | undefined>>;
 			// A helper generic in the Contexts `auth` reads takes it; one typed with the plain client does not.
@@ -432,66 +440,66 @@ function _typecheckAuthChain() {
 			helper(await ctx.api);
 			// @ts-expect-error -- the plain client's `auth` reads no Contexts
 			const _plain: ApiClient = await ctx.api;
-		}),
-	);
+		});
 	// Contexts `.use()`d after `.auth()` are the callbacks', not the client's.
 	const acme = api
 		.use(confirmation, region)
 		.onConfirm(async (ctx, message) => (await ctx.confirm)(message))
 		.each(() => ({ bind: { id: async (ctx) => `${await ctx.profile}-${await ctx.region}` } }))
 		.add("users", whoami);
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account(), region())
 		.extend(confirmation(), acme.extension)
 		.add(...acme.commands);
-	new Crust("acme")
+	const incompleteprofile = defineCommand("acme")
 		.provide(account(), region())
-		// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, which `auth` reads
 		.extend(confirmation(), acme.extension);
+	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, which `auth` reads
+	void run(incompleteprofile, []);
 	// An app command uses the client of the handle the app extends, or of one before it after the same `.auth()`.
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(acme.extension)
 		.add(whoami)
 		.add(
-			defineCommand("me", (command) =>
-				command.use(acme.client, profile).action(async ({ ctx }) => {
+			defineCommand("me")
+				.use(acme.client, profile)
+				.action(async ({ ctx }) => {
 					await ctx.profile;
 				}),
-			),
 		);
 
 	// The client of another `.auth()`, whose `auth` reads Contexts the app's client does not.
 	const plain = defineApi({ spec, baseUrl });
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads `profile` and `account`
 		.add(whoami);
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.use(profile).auth(async () => undefined).extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: the same, also when the extended `auth` reads some of them
 		.add(whoami);
 	// Commands of one handle with the Extension of another, as before.
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account(), region())
 		.extend(confirmation(), plain.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
 		.add(...acme.commands);
 	// An app command added to the group of a handle after another `.auth()`.
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.add("users", whoami).extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
 		.add(...plain.add("users", whoami).commands);
 	// The reverse: the client of a handle before `.auth()`, in an app that extends one after it.
-	const before = defineCommand("before", (command) =>
-		command.use(plain.client).action(async ({ ctx }) => {
+	const before = defineCommand("before")
+		.use(plain.client)
+		.action(async ({ ctx }) => {
 			await ctx.api;
-		}),
-	);
-	new Crust("acme")
+		});
+	defineCommand("acme")
 		.provide(profile(), account(), region())
 		.extend(confirmation(), acme.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads no Contexts
@@ -501,7 +509,7 @@ function _typecheckAuthChain() {
 		.add("users", before)
 		.use(profile)
 		.auth(async () => undefined);
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile())
 		.extend(late.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
@@ -509,29 +517,29 @@ function _typecheckAuthChain() {
 	// Commands `.add()`ed from a named array count as its element type, in both directions.
 	const befores = [before];
 	const authedWithBefores = api.add("users", ...befores);
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(authedWithBefores.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads no Contexts
 		.add(...authedWithBefores.commands);
 	const whoamis = [whoami];
 	const plainWithWhoamis = plain.add("users", ...whoamis);
-	new Crust("acme")
+	defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plainWithWhoamis.extension)
 		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads `profile` and `account`
 		.add(...plainWithWhoamis.commands);
 
 	// The flags of the Contexts `auth` reads: a command that uses the client parses them, and so does `api`.
-	const flagged = new Crust("acme")
+	const flagged = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(api.extension)
 		.add(
-			defineCommand("me", (command) =>
-				command.use(api.client).action(({ flags }) => {
+			defineCommand("me")
+				.use(api.client)
+				.action(({ flags }) => {
 					type _Flag = Expect<Equal<typeof flags.profile, string | undefined>>;
 				}),
-			),
 		);
 	void run(flagged, ["api"], { args: { path: "/x" }, flags: { profile: "work" } });
 	void run(flagged, ["me"], { flags: { profile: "work" } });
@@ -549,11 +557,10 @@ function _typecheckAuthChain() {
 	const spread = plain.use(head, ...more).auth(async ({ ctx }) => {
 		await ctx.profile;
 	});
-	new Crust("acme").provide(head(), profile()).extend(spread.extension);
-	new Crust("acme")
-		.provide(head())
-		// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, of the spread array
-		.extend(spread.extension);
+	defineCommand("acme").provide(head(), profile()).extend(spread.extension);
+	const incompleteSpread = defineCommand("acme").provide(head()).extend(spread.extension);
+	// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, of the spread array
+	void run(incompleteSpread, []);
 
 	defineApi({ spec, baseUrl })
 		.use(profile)
@@ -586,7 +593,9 @@ function _typecheckAuthChain() {
 			),
 		);
 	const simple = defineApi({ spec, baseUrl }).auth(bearerAuth(login.token));
-	new Crust("acme").extend(simple.extension).add(...simple.commands);
+	defineCommand("acme")
+		.extend(simple.extension)
+		.add(...simple.commands);
 	defineApi({ spec, baseUrl }).auth(
 		// @ts-expect-error -- `profile` is not `.use()`d before
 		bearerAuth(async ({ ctx }) => ({ value: String(await ctx.profile) })),

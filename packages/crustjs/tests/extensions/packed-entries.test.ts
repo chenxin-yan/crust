@@ -14,19 +14,19 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const FLAG = `.flags({ name: { type: "string", prompt: "Name" } })`;
 
-const ROOT_ONLY = `import { Crust } from "crustjs";
+const ROOT_ONLY = `import { defineCommand } from "crustjs";
 import { help } from "crustjs/extensions";
 
-new Crust("acme").extend(help())${FLAG};
+defineCommand("acme").extend(help())${FLAG};
 `;
 
-const PROMPTS = `import { Crust } from "crustjs";
+const PROMPTS = `import { defineCommand } from "crustjs";
 import { prompts } from "crustjs/extensions/prompts";
 
-new Crust("acme").extend(prompts())${FLAG};
+defineCommand("acme").extend(prompts())${FLAG};
 `;
 
-const RESULTS = `import { Crust, defineExtension, run, type ResultDecision } from "crustjs";
+const RESULTS = `import { defineCommand, defineExtension, run, type ResultDecision } from "crustjs";
 import { json } from "crustjs/extensions";
 
 const checks = defineExtension("acme:checks")
@@ -36,7 +36,7 @@ const checks = defineExtension("acme:checks")
     return { exitCode: 1, print: () => "Changes detected" };
   });
 
-const app = new Crust("check").extend(checks, json()).action(() => "changed");
+const app = defineCommand("check").extend(checks, json()).action(() => "changed");
 console.log(JSON.stringify(await run(app, [], { flags: { strict: true, json: true } })));
 `;
 

@@ -4,41 +4,39 @@ import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import type { FlagDef } from "../types.ts";
 import type { IsUnion } from "../validation/shared.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 
 function _inference() {
 	const format = defineFlag({ type: "string", choices: ["json", "yaml"], default: "json" });
-	const deploy = defineCommand("deploy", (command) =>
-		command
-			.flags({
-				out: { type: "string", short: "o", description: "Output path" },
-				"dry-run": { type: "boolean", short: "n" },
-				level: { type: "number", default: 1 },
-			})
-			.flags({ format, output: format })
-			.args({ name: "source", type: "string", required: true })
-			.action(({ args, flags }) => {
-				type _out = Expect<Equal<typeof flags.out, string | undefined>>;
-				type _dryRun = Expect<Equal<(typeof flags)["dry-run"], boolean | undefined>>;
-				type _level = Expect<Equal<typeof flags.level, number>>;
-				type _format = Expect<Equal<typeof flags.format, "json" | "yaml">>;
-				type _output = Expect<Equal<typeof flags.output, "json" | "yaml">>;
-				type _source = Expect<Equal<typeof args.source, string>>;
-			}),
-	);
-	void run(new Crust("cli").add(deploy), ["deploy"], {
+	const deploy = defineCommand("deploy")
+		.flags({
+			out: { type: "string", short: "o", description: "Output path" },
+			"dry-run": { type: "boolean", short: "n" },
+			level: { type: "number", default: 1 },
+		})
+		.flags({ format, output: format })
+		.args({ name: "source", type: "string", required: true })
+		.action(({ args, flags }) => {
+			type _out = Expect<Equal<typeof flags.out, string | undefined>>;
+			type _dryRun = Expect<Equal<(typeof flags)["dry-run"], boolean | undefined>>;
+			type _level = Expect<Equal<typeof flags.level, number>>;
+			type _format = Expect<Equal<typeof flags.format, "json" | "yaml">>;
+			type _output = Expect<Equal<typeof flags.output, "json" | "yaml">>;
+			type _source = Expect<Equal<typeof args.source, string>>;
+		});
+	void run(defineCommand("cli").add(deploy), ["deploy"], {
 		args: { source: "x" },
 		flags: { out: "o", format: "yaml" },
 	});
-	void run(new Crust("cli").add(deploy), ["deploy"], {
+	void run(defineCommand("cli").add(deploy), ["deploy"], {
 		args: { source: "x" },
 		// @ts-expect-error -- typed run() input is checked against the record's choices
 		flags: { format: "xml" },
 	});
 
 	// Action flags are mutable, though the inferred record is readonly.
-	new Crust("cli")
+	defineCommand("cli")
 		.flags({ out: { type: "string" }, force: { type: "boolean" } })
 		.action(({ flags }) => {
 			type _flags = Expect<
@@ -48,34 +46,36 @@ function _inference() {
 }
 
 function _namedFormIsRejected() {
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- a string is not a flag definition
 		name: "out",
 		// @ts-expect-error -- a string is not a flag definition
 		type: "string",
 	});
 	// @ts-expect-error -- one record per call
-	new Crust("cli").flags({ out: { type: "string" } }, { force: { type: "boolean" } });
+	defineCommand("cli").flags({ out: { type: "string" } }, { force: { type: "boolean" } });
 	// @ts-expect-error -- definitions take their name from the key
 	defineFlag("out", { type: "string" });
 }
 
 function _spreads(dynamic: Record<string, FlagDef>) {
 	// Literal keys beside a dynamic spread are still checked.
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		...dynamic,
 		// @ts-expect-error -- default outside choices
 		out: { type: "string", choices: ["a"], default: "b" },
 	});
 	// A dynamic record is checked at runtime and stays an open view.
-	new Crust("cli").flags(dynamic).action(({ flags }) => {
-		type _dynamic = Expect<Equal<(typeof flags)["anything"], unknown>>;
-	});
+	defineCommand("cli")
+		.flags(dynamic)
+		.action(({ flags }) => {
+			type _dynamic = Expect<Equal<(typeof flags)["anything"], unknown>>;
+		});
 }
 
 function _symbolKeysAreRejected(dynamic: symbol) {
 	const hidden: unique symbol = Symbol("hidden");
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- `.flags()` reads only string keys, so a symbol key would never become a flag
 		[hidden]: { type: "string" },
 		out: { type: "string" },
@@ -85,14 +85,14 @@ function _symbolKeysAreRejected(dynamic: symbol) {
 		out: { type: "string" },
 	} as const;
 	// @ts-expect-error -- a prebuilt record is checked the same way
-	new Crust("cli").flags(definitions);
+	defineCommand("cli").flags(definitions);
 	// @ts-expect-error -- as would a key typed as any symbol
-	new Crust("cli").flags({ [dynamic]: { type: "string" } });
+	defineCommand("cli").flags({ [dynamic]: { type: "string" } });
 }
 
 // `keyof` keeps a number key as a number, so the flag would have no string key.
 function _numberKeysMustBeQuoted() {
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error -- quote the numeric name
 		1.5: { type: "boolean" },
 		a: { type: "boolean" },
@@ -106,10 +106,12 @@ function _numberKeysMustBeQuoted() {
 		1.5: { type: "boolean" },
 	});
 	// A quoted numeric name is a string key; an integer-like one is left to the definition checks.
-	new Crust("cli").flags({ "1": { type: "boolean" } });
-	const app = new Crust("cli").flags({ "1.5": { type: "boolean" } }).action(({ flags }) => {
-		type _numeric = Expect<Equal<(typeof flags)["1.5"], boolean | undefined>>;
-	});
+	defineCommand("cli").flags({ "1": { type: "boolean" } });
+	const app = defineCommand("cli")
+		.flags({ "1.5": { type: "boolean" } })
+		.action(({ flags }) => {
+			type _numeric = Expect<Equal<(typeof flags)["1.5"], boolean | undefined>>;
+		});
 	void run(app, [], { flags: { "1.5": true } });
 }
 
@@ -118,24 +120,24 @@ function _unionDefinitionsCheckEveryBranch(
 	syncParse: { type: "boolean" } | { type: "string"; parse: (raw: string) => string },
 ) {
 	// @ts-expect-error -- the string branch's parser is async
-	new Crust("cli").flags({ value: asyncParse });
+	defineCommand("cli").flags({ value: asyncParse });
 	// @ts-expect-error -- Contexts check every branch too
 	defineContext("ctx").flags({ value: asyncParse });
 	// @ts-expect-error -- as do Extensions
 	defineExtension("test:union").flags({ value: asyncParse });
-	new Crust("cli").flags({ value: syncParse });
+	defineCommand("cli").flags({ value: syncParse });
 }
 
 function _conditionalRecords(definitions: {} | { port: { type: "number"; default: number } }) {
 	const extension = defineExtension("conditional")
 		.flags(definitions)
 		.flags({ quiet: { type: "boolean" } });
-	void run(new Crust("cli").extend(extension), [], { flags: { port: 3 } });
+	void run(defineCommand("cli").extend(extension), [], { flags: { port: 3 } });
 	const context = defineContext("conditional")
 		.flags(definitions)
 		.flags({ quiet: { type: "boolean" } })
 		.setup(() => undefined);
-	const app = new Crust("cli").provide(context());
+	const app = defineCommand("cli").provide(context()).use(context);
 	type _conditional = Expect<Equal<IsUnion<typeof app._types.flags>, true>>;
 	type _port = Expect<
 		Equal<
@@ -150,7 +152,7 @@ function _conditionalRecords(definitions: {} | { port: { type: "number"; default
 // TypeScript adds `missing?: undefined` to each branch of a conditional; those keys must not
 // make inference fall back to an open record.
 function _inferredConditionalRecords(cond: boolean, maybe: { type: "boolean" } | undefined) {
-	const inline = new Crust("cli").flags(
+	const inline = defineCommand("cli").flags(
 		cond ? { ok: { type: "boolean" } } : { other: { type: "string" } },
 	);
 	type _inline = Expect<
@@ -161,12 +163,12 @@ function _inferredConditionalRecords(cond: boolean, maybe: { type: "boolean" } |
 		>
 	>;
 	const stored = cond ? { a: { type: "boolean" as const } } : { b: { type: "string" as const } };
-	const held = new Crust("cli").flags(stored);
+	const held = defineCommand("cli").flags(stored);
 	type _held = Expect<
 		Equal<typeof held._types.flags, { a: { type: "boolean" } } | { b: { type: "string" } }>
 	>;
 	// each branch is checked on its own
-	new Crust("cli").flags(
+	defineCommand("cli").flags(
 		// @ts-expect-error -- default outside choices
 		cond ? { ok: { type: "boolean" } } : { bad: { type: "string", choices: ["a"], default: "b" } },
 	);
@@ -180,7 +182,7 @@ function _inferredConditionalRecords(cond: boolean, maybe: { type: "boolean" } |
 	);
 	// an undefined definition is no flag; only an optional key may be absent
 	// @ts-expect-error -- FIX_UNDEFINED_FLAG
-	new Crust("cli").flags({ x: maybe });
+	defineCommand("cli").flags({ x: maybe });
 }
 
 function _conditionalNormalization(
@@ -191,10 +193,12 @@ function _conditionalNormalization(
 		| { a: { type: "boolean" }; missing?: undefined }
 		| { b: { type: "string" }; absent?: undefined },
 ) {
-	const app = new Crust("cli").flags(partial).action(({ flags }) => {
-		// @ts-expect-error -- the a branch has no b flag
-		flags.b.toUpperCase();
-	});
+	const app = defineCommand("cli")
+		.flags(partial)
+		.action(({ flags }) => {
+			// @ts-expect-error -- the a branch has no b flag
+			flags.b.toUpperCase();
+		});
 	type _partial = Expect<
 		Equal<
 			typeof app._types.flags,
@@ -213,7 +217,7 @@ function _conditionalNormalization(
 			// @ts-expect-error -- extension hooks must retain the a branch too
 			flags.b.toUpperCase();
 		});
-	const both = new Crust("cli").flags(all);
+	const both = defineCommand("cli").flags(all);
 	type _all = Expect<
 		Equal<typeof both._types.flags, { a: { type: "boolean" } } | { b: { type: "string" } }>
 	>;
@@ -221,11 +225,11 @@ function _conditionalNormalization(
 
 function _optionalDefinitionsStillChecked(required: { a: { type: "boolean" }; b: undefined }) {
 	// @ts-expect-error -- required undefined-only keys are not absent placeholders
-	new Crust("cli").flags(required);
+	defineCommand("cli").flags(required);
 }
 
 function _countAndInteger() {
-	new Crust("cli")
+	defineCommand("cli")
 		.args({ name: "replicas", type: "integer", required: true })
 		.flags({
 			verbose: { type: "count", short: "v" },
@@ -249,9 +253,12 @@ function _contexts() {
 			type _verbose = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 			return flags.token;
 		});
-	new Crust("cli").provide(auth()).action(({ flags }) => {
-		type _token = Expect<Equal<typeof flags.token, string | undefined>>;
-	});
+	defineCommand("cli")
+		.provide(auth())
+		.use(auth)
+		.action(({ flags }) => {
+			type _token = Expect<Equal<typeof flags.token, string | undefined>>;
+		});
 }
 
 function _extensions() {
@@ -262,9 +269,9 @@ function _extensions() {
 			type _trace = Expect<Equal<typeof flags.trace, boolean | undefined>>;
 			type _root = Expect<Equal<typeof flags.root, string | undefined>>;
 		});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.extend(trace)
-		.command("child", (command) => command.action(() => {}));
+		.add(defineCommand("child").action(() => {}));
 	void run(app, ["child"], { flags: { trace: true } });
 	// @ts-expect-error -- `.flags()` keeps "root" off the child
 	void run(app, ["child"], { flags: { root: "x" } });

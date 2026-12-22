@@ -21,7 +21,7 @@ import { reapBoundedProcesses, runBoundedProcess } from "../../../crust/tests/bo
 import { defined, parseJsonObject } from "../../tests/helpers.ts";
 import { buildArtifacts, stubAgentOverridesUnset, withCwd } from "../../tests/skills/fixtures.ts";
 import { help, json, renderHelp } from "../extensions/index.ts";
-import { execute, snapshot as snapshotApp, Crust, defineExtension } from "../index.ts";
+import { execute, snapshot as snapshotApp, defineCommand, defineExtension } from "../index.ts";
 import { man } from "../man/index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { skills } from "./extension.ts";
@@ -102,7 +102,7 @@ async function asInstalled<T>(run: () => Promise<T>): Promise<T> {
 }
 
 function createApp(autoUpdate = true) {
-	return new Crust("demo", { description: "Demo" })
+	return defineCommand("demo", { description: "Demo" })
 		.extend(skills({ defaultScope: "project", autoUpdate }))
 		.action(() => {});
 }
@@ -180,7 +180,9 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("registers a custom command name in place of skills", async () => {
-		const snapshot = await snapshotApp(new Crust("demo").extend(skills({ commandName: "agents" })));
+		const snapshot = await snapshotApp(
+			defineCommand("demo").extend(skills({ commandName: "agents" })),
+		);
 
 		expect(Object.keys(snapshot.subCommands)).toEqual(["agents"]);
 	});
@@ -201,7 +203,7 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("keeps help usable when the packaged skills directory has not been built", async () => {
-		const app = new Crust("demo", { description: "Demo" })
+		const app = defineCommand("demo", { description: "Demo" })
 			.extend(skills({ commandName: "agents" }))
 			.action(() => {});
 		const output = await renderHelp(await snapshotApp(app));
@@ -219,7 +221,7 @@ describe("skills extension packaged directory", () => {
 		await mkdir(authored, { recursive: true });
 		await writeFile(join(authored, "SKILL.md"), "---\nname: guide\ndescription: Guide\n---\n");
 		const extension = skills({ generated: false, extras: [authored] });
-		const app = new Crust("demo", { description: "Demo" }).extend(extension);
+		const app = defineCommand("demo", { description: "Demo" }).extend(extension);
 
 		const artifacts = await buildArtifacts(app);
 
@@ -236,7 +238,7 @@ describe("skills extension packaged directory", () => {
 		);
 		await writeFile(join(authored, "content.md"), "authored\n");
 		const extension = skills({ extras: [authored] });
-		const app = new Crust("demo", {
+		const app = defineCommand("demo", {
 			description: "Demo",
 			version: "9.9.9",
 			sections: [{ title: "Agent skills", body: "Application-authored agent guidance." }],
@@ -267,7 +269,7 @@ describe("skills extension packaged directory", () => {
 			name: "gyst-reference",
 			description: "Generated command reference",
 		});
-		const app = new Crust("gyst", { description: "Gyst" }).extend(extension);
+		const app = defineCommand("gyst", { description: "Gyst" }).extend(extension);
 
 		const artifacts = await buildArtifacts(app);
 
@@ -288,7 +290,7 @@ describe("skills extension packaged directory", () => {
 			);
 			return [];
 		});
-		const app = new Crust("demo", { description: "Demo" }).extend(
+		const app = defineCommand("demo", { description: "Demo" }).extend(
 			reader,
 			skills({ extras: [authored] }),
 		);
@@ -301,7 +303,7 @@ describe("skills extension packaged directory", () => {
 	});
 
 	it("keeps the build's paths out of the man page", async () => {
-		const app = new Crust("demo", { description: "Demo" }).extend(man(), skills());
+		const app = defineCommand("demo", { description: "Demo" }).extend(man(), skills());
 		// Without it `.Dd` is today's date, which differs between builds across midnight.
 		vi.stubEnv("SOURCE_DATE_EPOCH", "0");
 
@@ -329,7 +331,7 @@ describe("skills extension packaged directory", () => {
 				body = snapshot.meta.sections?.find((section) => section.title === "Agent skills")?.body;
 				return [];
 			});
-			const app = new Crust("demo", { description: "Demo" }).extend(
+			const app = defineCommand("demo", { description: "Demo" }).extend(
 				reader,
 				skills({ extras: [authored] }),
 			);
@@ -388,7 +390,7 @@ describe("skills extension packaged directory", () => {
 
 	it("writes no link for bare skills, which shows the group's help", async () => {
 		await writeSource("demo");
-		const app = new Crust("demo", { description: "Demo" })
+		const app = defineCommand("demo", { description: "Demo" })
 			.extend(help(), skills())
 			.action(() => {});
 
@@ -518,7 +520,7 @@ describe("skills extension packaged directory", () => {
 			script,
 			`import { readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { Crust, execute } from ${JSON.stringify(import.meta.resolve("crustjs"))};
+import { defineCommand, execute } from ${JSON.stringify(import.meta.resolve("crustjs"))};
 import { skills } from ${JSON.stringify(import.meta.resolve("crustjs/skills"))};
 
 // An installed CLI: a Node single executable application beside the staged skills.
@@ -530,7 +532,7 @@ Object.defineProperty(process, "execPath", {
 });
 
 const repairErrors: string[] = [];
-await execute(new Crust("demo")
+await execute(defineCommand("demo")
   .extend(skills())
   .action(() => {}), {
     argv: [],
@@ -538,7 +540,7 @@ await execute(new Crust("demo")
   });
 
 const installErrors: string[] = [];
-await execute(new Crust("demo")
+await execute(defineCommand("demo")
   .extend(skills({ autoUpdate: false }))
   .action(() => {}), {
     argv: ["skills", "install", "--all", "--scope", "project"],

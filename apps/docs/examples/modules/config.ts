@@ -1,5 +1,5 @@
 //#region quick-example
-import { execute, Crust, defineCommand } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";
 
 export const config = defineConfig({
@@ -23,17 +23,15 @@ export const config = defineConfig({
 });
 
 // deploy takes --org and --region; their values come from the files when not given.
-const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
-	command
-		.flags({ org: config.flag("org"), region: config.flag("region") })
-		.action(({ flags, stdout }) => {
-			const where = flags.region;
-			//    ^?
-			stdout(`deploying ${flags.org} to ${where}`);
-		}),
-);
+const deploy = defineCommand("deploy", { description: "Deploy the app" })
+	.flags({ org: config.flag("org"), region: config.flag("region") })
+	.action(({ flags, stdout }) => {
+		const where = flags.region;
+		//    ^?
+		stdout(`deploying ${flags.org} to ${where}`);
+	});
 
-export const app = new Crust("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
+export const app = defineCommand("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
 
 await execute(app);
 //#endregion
@@ -44,25 +42,21 @@ import { defineApi } from "crustjs/openapi";
 
 //#region flag-name
 // The command names the flag: `acme serve --listen 8080` sets the `port` setting for this run.
-const serve = defineCommand("serve", { description: "Serve the app" }, (command) =>
-	command
-		.flags({ listen: config.flag("port") })
-		.action(({ flags, stdout }) => stdout(`listening on ${flags.listen ?? 3000}`)),
-);
+const serve = defineCommand("serve", { description: "Serve the app" })
+	.flags({ listen: config.flag("port") })
+	.action(({ flags, stdout }) => stdout(`listening on ${flags.listen ?? 3000}`));
 //#endregion
 
 //#region get-set
 // `acme use eu` saves the region in the user's file; `acme pager` reads a setting no flag has.
-const use = defineCommand("use", { description: "Save a region" }, (command) =>
-	command
-		.args({ name: "region", type: "string", choices: ["us", "eu"], required: true })
-		.action(async ({ args, stdout }) => {
-			await config.set({ region: args.region });
-			stdout(`region saved: ${args.region}`);
-		}),
-);
-const pager = defineCommand("pager", { description: "Print the pager" }, (command) =>
-	command.action(async ({ stdout }) => stdout((await config.get("pager")) ?? "less")),
+const use = defineCommand("use", { description: "Save a region" })
+	.args({ name: "region", type: "string", choices: ["us", "eu"], required: true })
+	.action(async ({ args, stdout }) => {
+		await config.set({ region: args.region });
+		stdout(`region saved: ${args.region}`);
+	});
+const pager = defineCommand("pager", { description: "Print the pager" }).action(
+	async ({ stdout }) => stdout((await config.get("pager")) ?? "less"),
 );
 //#endregion
 
@@ -97,7 +91,7 @@ const api = defineApi({
 //#endregion
 
 //#region app
-export const fullApp = new Crust("acme", { version: "1.0.0" })
+export const fullApp = defineCommand("acme", { version: "1.0.0" })
 	.extend(help(), version(), chdir, config.extension, configSchema, api.extension)
 	.add(deploy, serve, use, pager, ...api.commands);
 //#endregion

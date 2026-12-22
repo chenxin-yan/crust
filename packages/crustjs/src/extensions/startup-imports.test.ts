@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { importGraph } from "../../../crust/tests/perf-budget.ts";
-import { snapshot, Crust, defineCommand } from "../index.ts";
+import { snapshot, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { schema } from "./schema.ts";
@@ -76,11 +76,9 @@ describe("startup import graph", () => {
 
 describe("search() at startup", () => {
 	it("loads the ranking only when `search` runs", async () => {
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(search(), help(), schema())
-			.add(
-				defineCommand("deploy", { description: "Deploy the app" }, (cmd) => cmd.action(() => {})),
-			);
+			.add(defineCommand("deploy", { description: "Deploy the app" }).action(() => {}));
 		for (const argv of [["deploy"], ["--help"], ["--llms"]]) {
 			expect((await captureExecute(app, argv)).exitCode, argv.join(" ")).toBe(0);
 		}
@@ -100,9 +98,9 @@ describe("telemetry() at startup", () => {
 		vi.stubEnv("APPDATA", configHome);
 		try {
 			const send = vi.fn(async () => {});
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send }), help())
-				.add(defineCommand("deploy", (cmd) => cmd.action(() => {})));
+				.add(defineCommand("deploy").action(() => {}));
 			for (const [variable, doNotTrack] of [
 				["0", undefined],
 				["1", undefined],

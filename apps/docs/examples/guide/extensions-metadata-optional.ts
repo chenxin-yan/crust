@@ -1,4 +1,4 @@
-import { Crust, defineExtension } from "crustjs";
+import { defineCommand, defineExtension } from "crustjs";
 import type { Extension, NoKeys } from "crustjs";
 
 type Stamp<MetaKeys extends "version"> = Extension<NoKeys, [], NoKeys, [], MetaKeys>;
@@ -19,7 +19,7 @@ export const stamp: StampFactory = defineExtension("acme:stamp").factory(
 		}),
 );
 
-new Crust("my-cli").extend(stamp("1.2.3"));
-new Crust("my-cli", { version: "1.2.3" }).extend(stamp());
-// new Crust("my-cli").extend(stamp());
+defineCommand("my-cli").extend(stamp("1.2.3"));
+defineCommand("my-cli", { version: "1.2.3" }).extend(stamp());
+// defineCommand("my-cli").extend(stamp());
 // Type error: the root metadata does not guarantee "version".

@@ -1,7 +1,7 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 import { expect, it } from "vite-plus/test";
 
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { execute } from "../command/execute-invocation.ts";
 import { bindInput } from "../command/input-binding.ts";
 import { run } from "../command/run-invocation.ts";
@@ -20,10 +20,10 @@ it("exposes local defaults only on the root and global defaults on both commands
 		.postRun(({ flags }) => {
 			seen.push([flags.quiet, flags.verbose]);
 		});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.extend(scope)
 		.action(() => {})
-		.command("child", (c) => c.action(() => {}));
+		.add(defineCommand("child").action(() => {}));
 	expect((await run(app, [])).status).toBe("completed");
 	expect((await run(app, ["child"])).status).toBe("completed");
 	expect(seen).toEqual([
@@ -42,13 +42,17 @@ it("keeps child ports out of the root Extension even when both values are number
 			seen.push([flags.port, input.flags.port]);
 		})
 		.onResult((_, { flags }) => (flags.port === undefined ? undefined : { exitCode: 3 }));
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.extend(server)
-		.command("serial", (cmd) =>
-			cmd.flags({ port: { type: "number" } }).action(({ flags }) => flags.port),
+		.add(
+			defineCommand("serial")
+				.flags({ port: { type: "number" } })
+				.action(({ flags }) => flags.port),
 		)
-		.command("connect", (cmd) =>
-			cmd.flags({ port: { type: "string" } }).action(({ flags }) => flags.port),
+		.add(
+			defineCommand("connect")
+				.flags({ port: { type: "string" } })
+				.action(({ flags }) => flags.port),
 		)
 		.action(({ flags }) => flags.port);
 	expect(await run(app, [], { flags: { port: 3000 } })).toMatchObject({
@@ -89,7 +93,7 @@ it("shares live input but limits flag access to declarations and transitive Cont
 	const other = defineExtension("other").preRun(({ flags, input }) => {
 		seen.push([{ ...flags }, input.flags.verbose, input.flags.token]);
 	});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.provide(auth(), api())
 		.extend(observer, other)
 		.flags({ name: { type: "string" } })
@@ -114,7 +118,9 @@ it("keeps each Extension's context stable while two Extensions observe the same 
 				contexts.add(ctx);
 				inputs.add(ctx.input);
 			});
-	const app = new Crust("cli").extend(observe("first"), observe("second")).action(() => {});
+	const app = defineCommand("cli")
+		.extend(observe("first"), observe("second"))
+		.action(() => {});
 	expect((await run(app, [])).status).toBe("completed");
 	expect(contexts.size).toBe(2);
 	expect(inputs.size).toBe(1);
@@ -131,9 +137,13 @@ it("scopes recovered flags for onError and renderer selection before dispatch", 
 			seen.push([flags.port, input.flags.port, input.sources.flags.port]);
 			return undefined;
 		});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.extend(server)
-		.command("child", (cmd) => cmd.flags({ port: { type: "string" } }).action(() => {}));
+		.add(
+			defineCommand("child")
+				.flags({ port: { type: "string" } })
+				.action(() => {}),
+		);
 	expect((await captureExecute(app, ["child", "--port", "auto", "--bad"])).exitCode).toBe(2);
 	expect(seen).toEqual([
 		[undefined, "auto", "argv"],
@@ -149,14 +159,14 @@ it("does not expose a peer flag when a dynamic declaration omits the name", asyn
 		.setup(({ flags }) => {
 			seen.push(flags.port);
 		});
-	expect((await run(new Crust("cli").extend(observer), [])).status).toBe("completed");
+	expect((await run(defineCommand("cli").extend(observer), [])).status).toBe("completed");
 	const supplier = defineExtension("supplier").flags({
 		port: {
 			type: "string",
 			default: "text",
 		},
 	});
-	expect((await run(new Crust("cli").extend(observer, supplier), [])).status).toBe("completed");
+	expect((await run(defineCommand("cli").extend(observer, supplier), [])).status).toBe("completed");
 	expect(seen).toEqual([undefined, undefined]);
 });
 
@@ -180,9 +190,11 @@ it("optional schema multiplicity exposes raw arrays in hooks, not validated outp
 			seen.push(flags.toggle);
 		});
 	const exitCode = await execute(
-		new Crust("cli").extend(ext).action(({ flags }) => {
-			seen.push(flags.toggle);
-		}),
+		defineCommand("cli")
+			.extend(ext)
+			.action(({ flags }) => {
+				seen.push(flags.toggle);
+			}),
 		{ argv: ["--toggle"] },
 	);
 	expect(exitCode).toBe(0);

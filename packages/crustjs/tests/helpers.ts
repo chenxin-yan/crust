@@ -1,6 +1,7 @@
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 
+import { defineCommand } from "../src/command/crust.ts";
 import type { AnyCrust } from "../src/command/crust.ts";
 import { execute } from "../src/command/execute-invocation.ts";
 import type { CommandAction, CommandNode } from "../src/command/node.ts";
@@ -101,15 +102,16 @@ export function makeNode<
 	if (config.args) {
 		node.args = [...config.args];
 	}
-	if (config.subCommands) {
+	const children = config.subCommands;
+	if (children) {
 		node.children = childRegistry(
 			new Map(
-				Object.entries(config.subCommands).map(([name, child]) => [
+				Object.entries(children).map(([name, child]) => [
 					name,
-					{ name, meta: child.meta, resolve: () => child },
+					{ name, meta: child.meta, definition: defineCommand(name) },
 				]),
 			),
-			(entry) => entry.resolve(),
+			(entry) => defined(children[entry.name], entry.name),
 		);
 	}
 	if (config.run) {
@@ -146,7 +148,7 @@ export async function unwrap<Result>(
 }
 
 /**
- * Execute a Crust builder with the given argv and capture all output.
+ * Execute a command with the given argv and capture all output.
  *
  * Usage:
  *   const result = await executeCrust(myApp, ["--flag", "value"]);

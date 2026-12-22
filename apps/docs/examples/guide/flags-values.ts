@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const serve = new Crust("serve")
+const serve = defineCommand("serve")
 	.flags({
 		// [!code highlight:2]
 		target: { type: "string", multiple: true, short: "t" },

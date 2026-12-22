@@ -1,6 +1,6 @@
 //#region quick-example
 import { handler, layer, service } from "@crustjs/effect";
-import { execute, Crust, defineContext } from "crustjs";
+import { execute, defineCommand, defineContext } from "crustjs";
 import { Context, Effect, Layer } from "effect";
 
 class Db extends Context.Service<Db, { readonly query: (sql: string) => Promise<string> }>()(
@@ -23,8 +23,9 @@ const DbLive = Layer.effect(
 const db = layer("db", DbLive);
 const config = defineContext("config").setup(() => ({ limit: 10 }));
 
-const app = new Crust("app")
+const app = defineCommand("app")
 	.provide(db(), config())
+	.use(db, config)
 	.args({ name: "table", type: "string", required: true })
 	.action(
 		handler(function* ({ args }) {
@@ -43,8 +44,9 @@ class Store extends Context.Service<Store, { readonly query: (sql: string) => st
 ) {}
 const store = layer("store", Layer.succeed(Store, { query: (sql) => `rows for ${sql}` }));
 
-const base = new Crust("app")
+const base = defineCommand("app")
 	.provide(store())
+	.use(store)
 	.args({ name: "table", type: "string", required: true });
 
 // Generator form, like `Effect.fn`.
@@ -64,14 +66,17 @@ base.action(
 //#region service
 const limits = defineContext("limits").setup(() => ({ limit: 10 }));
 
-new Crust("app").provide(limits()).action(
-	handler(function* () {
-		const { limit } = yield* service(limits); // { limit: number }
-		return limit;
-	}),
-);
+defineCommand("app")
+	.provide(limits())
+	.use(limits)
+	.action(
+		handler(function* () {
+			const { limit } = yield* service(limits); // { limit: number }
+			return limit;
+		}),
+	);
 
-new Crust("app").action(
+defineCommand("app").action(
 	// @ts-expect-error -- no limits Context on this path.
 	handler(function* () {
 		return (yield* service(limits)).limit;
@@ -97,7 +102,7 @@ import { Schema } from "effect";
 
 const Status = Schema.Struct({ port: Schema.Finite, state: Schema.Literals(["up", "down"]) });
 
-new Crust("status")
+defineCommand("status")
 	.result(standardSchema(Status))
 	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 	.action(({ flags }) => ({ port: flags.port, state: "up" }));

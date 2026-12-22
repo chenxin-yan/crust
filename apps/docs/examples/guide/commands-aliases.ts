@@ -1,4 +1,4 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
 // User-defined aliases, such as ones read from a config file.
 const aliases = new Map([["co", ["pr", "checkout"]]]);
@@ -10,9 +10,9 @@ function expandAliases(argv: Array<string>): Array<string> {
 	return expansion ? [...expansion, ...rest] : argv;
 }
 
-const gh = new Crust("gh").command("pr", (pr) =>
-	pr.command("checkout", (checkout) =>
-		checkout
+const gh = defineCommand("gh").add(
+	defineCommand("pr").add(
+		defineCommand("checkout")
 			.args({ name: "number", type: "number", required: true })
 			.action(({ args, stdout }) => stdout(`checking out #${args.number}`)),
 	),

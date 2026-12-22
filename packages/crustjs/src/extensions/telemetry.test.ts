@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/extensions/helpers.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { run, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import type { CapturedExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
@@ -37,19 +37,21 @@ function recorder() {
 }
 
 const deployApp = (send: TelemetryOptions["send"]) =>
-	new Crust("acme").extend(telemetry({ env: ENV, enabled: "opt-out", send })).add(
-		defineCommand("deploy", (cmd) =>
-			cmd
+	defineCommand("acme")
+		.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
+		.add(
+			defineCommand("deploy")
 				.args({ name: "target", type: "string", required: true })
 				.flags({ replicas: { type: "number", description: "Replicas" } })
 				.action(() => {}),
-		),
-	);
+		);
 
 async function sendCount(enabled: TelemetryOptions["enabled"]): Promise<number> {
 	const send = recorder();
 	await run(
-		new Crust("acme").extend(telemetry({ env: ENV, enabled, send })).action(() => {}),
+		defineCommand("acme")
+			.extend(telemetry({ env: ENV, enabled, send }))
+			.action(() => {}),
 		[],
 	);
 	return send.mock.calls.length;
@@ -83,9 +85,9 @@ describe("telemetry", () => {
 	describe("outcomes", () => {
 		it("sends one completed event with the command path, duration, and ci", async () => {
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
-				.add(defineCommand("deploy", (cmd) => cmd.action(() => "done")));
+				.add(defineCommand("deploy").action(() => "done"));
 
 			expect((await captureExecute(app, ["deploy"])).exitCode).toBe(0);
 			expect(send).toHaveBeenCalledTimes(1);
@@ -105,7 +107,7 @@ describe("telemetry", () => {
 
 		it("measures from setup to postRun", async () => {
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 				.action(
 					() =>
@@ -129,7 +131,7 @@ describe("telemetry", () => {
 			);
 			const send = recorder();
 			await run(
-				new Crust("acme")
+				defineCommand("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 					.action(() => {}),
 				[],
@@ -141,7 +143,7 @@ describe("telemetry", () => {
 
 		it("reports a failed action as failed and keeps the failure", async () => {
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 				.action(() => {
 					throw new Error("boom");
@@ -154,10 +156,10 @@ describe("telemetry", () => {
 
 		it("reports --help and an actionless command under help() as handled", async () => {
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(help())
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
-				.add(defineCommand("deploy", (cmd) => cmd.action(() => {})));
+				.add(defineCommand("deploy").action(() => {}));
 
 			await captureExecute(app, ["deploy", "--help"]);
 			await captureExecute(app, []);
@@ -170,7 +172,7 @@ describe("telemetry", () => {
 		it("reports a run cancelled through its signal as failed, or completed when the action ignored it", async () => {
 			const send = recorder();
 			const controller = new AbortController();
-			const cancelled = new Crust("acme")
+			const cancelled = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 				.action(({ signal }) => {
 					controller.abort(new DOMException("Interrupted by SIGINT.", "AbortError"));
@@ -179,7 +181,7 @@ describe("telemetry", () => {
 			expect((await run(cancelled, [], {}, { signal: controller.signal })).status).toBe("failed");
 
 			const ignoring = new AbortController();
-			const ignored = new Crust("acme")
+			const ignored = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 				.action(() => {
 					ignoring.abort(new DOMException("Interrupted by SIGINT.", "AbortError"));
@@ -219,7 +221,7 @@ describe("telemetry", () => {
 			vi.stubEnv("CI", "true");
 			const send = recorder();
 			await run(
-				new Crust("acme")
+				defineCommand("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 					.action(() => {}),
 				[],
@@ -269,7 +271,7 @@ describe("telemetry", () => {
 				throw new Error("async");
 			});
 			for (const send of [throwing, rejecting]) {
-				const app = new Crust("acme")
+				const app = defineCommand("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 					.action(() => "ok");
 				expect(await captureExecute(app, [])).toEqual({ stdout: "", stderr: "", exitCode: 0 });
@@ -294,7 +296,7 @@ describe("telemetry", () => {
 						}, 1500);
 					});
 				});
-				const app = new Crust("acme")
+				const app = defineCommand("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
 					.action(() => {});
 
@@ -321,7 +323,7 @@ describe("telemetry", () => {
 	it("never puts argument or flag values in the event", async () => {
 		const sentinel = "sentinel-7f3a";
 		const events: Array<TelemetryEvent> = [];
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(
 				telemetry({
 					env: ENV,
@@ -332,14 +334,12 @@ describe("telemetry", () => {
 				}),
 			)
 			.add(
-				defineCommand("deploy", (cmd) =>
-					cmd
-						.args({ name: "target", type: "string", required: true })
-						.flags({ name: { type: "string", description: "Name" } })
-						.action(() => {}),
-				),
+				defineCommand("deploy")
+					.args({ name: "target", type: "string", required: true })
+					.flags({ name: { type: "string", description: "Name" } })
+					.action(() => {}),
 			)
-			.add(defineCommand("status", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("status").action(() => {}));
 
 		// "status" is a sibling command's name passed as the positional value.
 		await captureExecute(app, ["deploy", "status", "--name", sentinel]);
@@ -356,7 +356,7 @@ describe("telemetry", () => {
 		).toBe(true);
 	});
 
-	const deploy = defineCommand("deploy", (cmd) => cmd.action(() => {}));
+	const deploy = defineCommand("deploy").action(() => {});
 
 	describe("which setting wins", () => {
 		const SAVED_ON = '{"telemetry":"on"}';
@@ -457,7 +457,9 @@ describe("telemetry", () => {
 					["opt-out", optOut],
 				] as const) {
 					const send = recorder();
-					const app = new Crust("acme").extend(telemetry({ env: ENV, enabled, send })).add(deploy);
+					const app = defineCommand("acme")
+						.extend(telemetry({ env: ENV, enabled, send }))
+						.add(deploy);
 					const status = await run(app, ["telemetry"]);
 					expect(status.status === "completed" && status.result, `${enabled} status`).toEqual({
 						sending,
@@ -473,7 +475,7 @@ describe("telemetry", () => {
 	});
 
 	const analyticsApp = (send = recorder()) =>
-		new Crust("acme")
+		defineCommand("acme")
 			.extend(telemetry({ env: ENV, enabled: "opt-out", send, commandName: "analytics" }), json())
 			.add(deploy);
 
@@ -506,7 +508,7 @@ describe("telemetry", () => {
 		});
 
 		it("says the default and how to turn it on under opt-in", async () => {
-			const optIn = new Crust("acme").extend(
+			const optIn = defineCommand("acme").extend(
 				telemetry({ env: ENV, enabled: "opt-in", send: recorder() }),
 			);
 			expect((await captureExecute(optIn, ["telemetry"])).stdout).toBe(
@@ -638,7 +640,7 @@ describe("telemetry", () => {
 			async (variable) => {
 				vi.stubEnv(ENV, variable);
 				const send = recorder();
-				const app = new Crust("acme")
+				const app = defineCommand("acme")
 					.extend(help(), json(), telemetry({ env: ENV, enabled: "opt-out", send }))
 					.add(deploy);
 				expect((await captureExecute(app, ["deploy"])).exitCode).toBe(0);
@@ -663,9 +665,9 @@ describe("telemetry", () => {
 
 		it("still reports an app's own command named telemetry once the Extension's is renamed", async () => {
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send, commandName: "analytics" }))
-				.add(defineCommand("telemetry", (cmd) => cmd.action(() => {})));
+				.add(defineCommand("telemetry").action(() => {}));
 			await captureExecute(app, ["analytics"]);
 			await captureExecute(app, ["telemetry"]);
 			expect(send.mock.calls.map(([event]) => event.command)).toEqual([["acme", "telemetry"]]);
@@ -683,9 +685,9 @@ describe("telemetry", () => {
 			async (_case, content) => {
 				writeSaved(content);
 				const send = recorder();
-				const app = new Crust("acme")
+				const app = defineCommand("acme")
 					.extend(telemetry({ env: ENV, enabled: "opt-out", send }), json())
-					.add(defineCommand("deploy", (cmd) => cmd.action(() => "done")));
+					.add(defineCommand("deploy").action(() => "done"));
 
 				expect(await run(app, ["deploy"])).toMatchObject({ status: "completed", result: "done" });
 				expect(send).not.toHaveBeenCalled();
@@ -721,7 +723,7 @@ describe("telemetry", () => {
 			vi.stubEnv("HOME", "relative");
 			vi.stubEnv("USERPROFILE", "relative");
 			const send = recorder();
-			const app = new Crust("acme")
+			const app = defineCommand("acme")
 				.extend(telemetry({ env: ENV, enabled: "opt-out", send }), json())
 				.add(deploy);
 
@@ -748,7 +750,7 @@ describe("telemetry", () => {
 
 		it("saves the preference of a CLI named like a JSON file", async () => {
 			// Its config directory ends in `.json`.
-			const app = new Crust("acme.json").extend(
+			const app = defineCommand("acme.json").extend(
 				telemetry({ env: ENV, enabled: "opt-out", send: recorder() }),
 				json(),
 			);

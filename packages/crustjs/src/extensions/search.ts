@@ -104,33 +104,26 @@ const searchFactory: ExtensionFactory<
 				{ command: [], title: "Find a command", body: `${root.meta.name} ${name} "<task>"` },
 			])
 			.add(
-				defineCommand(
-					name,
-					{ description: "Find the commands that best match a task described in words" },
-					(cmd) =>
-						cmd
-							.args({
-								name: "task",
-								type: "string",
-								required: true,
-								variadic: true,
-								description: TASK_ARG_DESCRIPTION,
-							})
-							.result(matchesSchema)
-							.action(async (context) => {
-								// The index loads only when the command runs.
-								const { searchCommands } = await import("./search-render.ts");
-								return searchCommands(
-									context,
-									context.args.task.join(" "),
-									builtEntryName(context),
-								);
-							})
-							.print(async (matches, { args }) => {
-								const { formatMatches } = await import("./search-render.ts");
-								return formatMatches(matches, args.task.join(" "));
-							}),
-				),
+				defineCommand(name, {
+					description: "Find the commands that best match a task described in words",
+				})
+					.args({
+						name: "task",
+						type: "string",
+						required: true,
+						variadic: true,
+						description: TASK_ARG_DESCRIPTION,
+					})
+					.result(matchesSchema)
+					.action(async (context) => {
+						// The index loads only when the command runs.
+						const { searchCommands } = await import("./search-render.ts");
+						return searchCommands(context, context.args.task.join(" "), builtEntryName(context));
+					})
+					.print(async (matches, { args }) => {
+						const { formatMatches } = await import("./search-render.ts");
+						return formatMatches(matches, args.task.join(" "));
+					}),
 			);
 		return typeof __CRUST_BUILT__ !== "undefined" || typeof __CRUST_ENTRY__ === "undefined"
 			? runtime

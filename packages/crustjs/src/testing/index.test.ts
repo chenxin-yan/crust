@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { bold } from "@crustjs/style";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust, defineContext, defineExtension } from "../index.ts";
+import { defineCommand, defineContext, defineExtension } from "../index.ts";
 import { captureExecute, withEnv } from "./index.ts";
 
 describe("captureExecute", () => {
@@ -20,7 +20,7 @@ describe("captureExecute", () => {
 	});
 
 	it("captures exit code 0 and exactly what was written", async () => {
-		const app = new Crust("test-cli").action(({ stdout, stderr }) => {
+		const app = defineCommand("test-cli").action(({ stdout, stderr }) => {
 			stdout("a");
 			stdout("b");
 			stdout.write("no newline");
@@ -33,8 +33,9 @@ describe("captureExecute", () => {
 
 	it("replaces the app's Contexts for the run with the provide option", async () => {
 		const clock = defineContext("clock").setup(() => "real");
-		const app = new Crust("test-cli")
+		const app = defineCommand("test-cli")
 			.provide(clock())
+			.use(clock)
 			.action(async ({ ctx, stdout }) => stdout(await ctx.clock));
 
 		expect(await captureExecute(app, [], { provide: [clock.of("fake")] })).toMatchObject({
@@ -46,7 +47,7 @@ describe("captureExecute", () => {
 	it("strips escape codes under FORCE_COLOR unless raw is set", async () => {
 		vi.stubEnv("FORCE_COLOR", "1");
 		try {
-			const app = new Crust("test-cli").action(({ stdout, stderr }) => {
+			const app = defineCommand("test-cli").action(({ stdout, stderr }) => {
 				stdout(bold("Done"));
 				stderr(bold("Warn"));
 			});
@@ -64,7 +65,7 @@ describe("captureExecute", () => {
 		vi.stubEnv("CRUST_TEST_TOKEN", "from-shell");
 		vi.stubEnv("CRUST_TEST_OTHER", "kept");
 		try {
-			const app = new Crust("test-cli")
+			const app = defineCommand("test-cli")
 				.flags({ token: { type: "string", env: "CRUST_TEST_TOKEN", default: "none" } })
 				.action(({ flags, stdout }) =>
 					stdout(
@@ -95,7 +96,7 @@ describe("captureExecute", () => {
 		const before = process.cwd();
 		const dir = realpathSync(mkdtempSync(join(tmpdir(), "crust-testing-cwd-")));
 		try {
-			const app = new Crust("test-cli").action(({ stdout }) => stdout(process.cwd()));
+			const app = defineCommand("test-cli").action(({ stdout }) => stdout(process.cwd()));
 			expect((await captureExecute(app, [], { cwd: dir })).stdout).toBe(`${dir}\n`);
 			expect(process.cwd()).toBe(before);
 		} finally {
@@ -105,7 +106,7 @@ describe("captureExecute", () => {
 
 	it("rejects a second run that replaces the environment while one is active", async () => {
 		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-		const app = new Crust("test-cli").action(async ({ stdout }) => {
+		const app = defineCommand("test-cli").action(async ({ stdout }) => {
 			await gate;
 			stdout(String(process.env.CRUST_TEST_RUN));
 		});
@@ -123,7 +124,7 @@ describe("captureExecute", () => {
 
 	it("rejects a replacing run while another run is active", async () => {
 		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-		const app = new Crust("test-cli").action(async () => {
+		const app = defineCommand("test-cli").action(async () => {
 			await gate;
 		});
 		const plain = captureExecute(app, []);
@@ -133,7 +134,7 @@ describe("captureExecute", () => {
 	});
 
 	it("allows nested captures but rejects unrelated captures during withEnv", async () => {
-		const app = new Crust("test-cli").action(({ stdout }) => stdout(String(process.env.ONLY)));
+		const app = defineCommand("test-cli").action(({ stdout }) => stdout(String(process.env.ONLY)));
 		const nested = withEnv({ ONLY: "nested" }, async () => {
 			await Promise.resolve();
 			return captureExecute(app, []);
@@ -153,7 +154,7 @@ describe("captureExecute", () => {
 	});
 
 	it("gives the action stdin and terminal answers from its options", async () => {
-		const app = new Crust("test-cli").action(async ({ stdin, stdout, stderr }) => {
+		const app = defineCommand("test-cli").action(async ({ stdin, stdout, stderr }) => {
 			stderr(`${stdin.isTTY} ${stdout.isTTY} ${stdout.columns} ${stderr.columns}`);
 			stdout.write(new TextEncoder().encode(await stdin.text()));
 		});
@@ -173,7 +174,7 @@ describe("captureExecute", () => {
 	});
 
 	it("captures bytes as they were written when the writer reuses its buffer", async () => {
-		const app = new Crust("test-cli").action(({ stdout, stderr }) => {
+		const app = defineCommand("test-cli").action(({ stdout, stderr }) => {
 			const reused = Buffer.from("a");
 			for (const stream of [stdout, stderr]) {
 				reused[0] = 0x61;
@@ -187,7 +188,7 @@ describe("captureExecute", () => {
 
 	it("captures exit code 1 without leaking it to the process", async () => {
 		process.exitCode = 7;
-		const app = new Crust("test-cli").action(() => {
+		const app = defineCommand("test-cli").action(() => {
 			throw new Error("boom");
 		});
 
@@ -208,10 +209,12 @@ describe("captureExecute", () => {
 			await errorRendererGate;
 			return () => {};
 		});
-		const failingApp = new Crust("test-cli").extend(delayedRenderer).action(() => {
-			throw new Error("boom");
-		});
-		const successfulApp = new Crust("test-cli").action(async () => {
+		const failingApp = defineCommand("test-cli")
+			.extend(delayedRenderer)
+			.action(() => {
+				throw new Error("boom");
+			});
+		const successfulApp = defineCommand("test-cli").action(async () => {
 			await successGate;
 		});
 

@@ -1,4 +1,4 @@
-import { execute, Crust, defineContext } from "crustjs";
+import { execute, defineCommand, defineContext } from "crustjs";
 
 const config = defineContext("config").setup(() => ({ region: "eu" }));
 const api = defineContext("api")
@@ -9,10 +9,14 @@ const api = defineContext("api")
 		return { get: (path: string) => `https://${region}.api.example.com${path}` };
 	});
 
-const app = new Crust("app").provide(config(), api()).command("regions", (command) =>
-	command.action(async ({ ctx, stdout }) => {
-		stdout((await ctx.api).get("/regions"));
-	}),
-);
+const app = defineCommand("app")
+	.provide(config(), api())
+	.add(
+		defineCommand("regions")
+			.use(api)
+			.action(async ({ ctx, stdout }) => {
+				stdout((await ctx.api).get("/regions"));
+			}),
+	);
 
 await execute(app);

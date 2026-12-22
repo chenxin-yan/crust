@@ -388,8 +388,8 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
 
 <include lang="ts">../../../examples/modules/openapi.ts#profile</include>
 
-- `--profile` is attached to generated commands, `api`, and commands using `profiled.client` (plus root/inline commands after `.provide()`), not to `api preview` or unrelated commands.
-- The app must `.provide()` the Context before `.extend(profiled.extension)`, and its flags must not collide with `api`'s flags (`-X`, `-H`, `-F`, `--body`, `--paginate`, `--list`, `--spec`).
+- `--profile` is attached to generated commands, `api`, and commands using `profiled.client` (or `.use(profile)`), not to `api preview` or unrelated commands.
+- The app must `.provide()` the Context, and its flags must not collide with `api`'s flags (`-X`, `-H`, `-F`, `--body`, `--paginate`, `--list`, `--spec`).
 
 ## Typed client
 

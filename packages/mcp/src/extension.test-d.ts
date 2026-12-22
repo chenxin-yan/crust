@@ -1,4 +1,4 @@
-import { run, Crust, defineCommand } from "crustjs";
+import { run, defineCommand } from "crustjs";
 import type { CommandShapeAt, RunInput } from "crustjs";
 
 import { mcp } from "./extension.ts";
@@ -10,13 +10,11 @@ type Equal<A, B> =
 // Compile-time regression checks; intentionally never invoked.
 // installing the Extension keeps the host's command tree precise
 function _typecheckKeepsHostCommandTreePrecise() {
-	const deploy = defineCommand("deploy", (command) =>
-		command
-			.args({ name: "target", type: "string", required: true })
-			.flags({ "dry-run": { type: "boolean" } })
-			.action(({ args }) => ({ target: args.target })),
-	);
-	const app = new Crust("cli").add(deploy).extend(mcp());
+	const deploy = defineCommand("deploy")
+		.args({ name: "target", type: "string", required: true })
+		.flags({ "dry-run": { type: "boolean" } })
+		.action(({ args }) => ({ target: args.target }));
+	const app = defineCommand("cli").add(deploy).extend(mcp());
 	type Shape = (typeof app)["_types"]["shape"];
 
 	type DeployInput = RunInput<CommandShapeAt<Shape, readonly ["deploy"]>>;
@@ -48,17 +46,15 @@ function _typecheckKeepsHostCommandTreePrecise() {
 
 // `mcp` on command metadata takes `false` or the MCP specification's annotation names.
 function _typecheckMcpKey() {
-	defineCommand("status", { mcp: { readOnlyHint: true, title: "Status" } }, (c) =>
-		c.action(() => {}),
-	);
-	defineCommand("login", { mcp: false }, (c) => c.action(() => {}));
+	defineCommand("status", { mcp: { readOnlyHint: true, title: "Status" } }).action(() => {});
+	defineCommand("login", { mcp: false }).action(() => {});
 	// The root takes it as every other command does.
-	new Crust("cli", { description: "CLI", mcp: false }).extend(mcp());
-	new Crust("cli", { mcp: { readOnlyHint: true } }).extend(mcp());
+	defineCommand("cli", { description: "CLI", mcp: false }).extend(mcp());
+	defineCommand("cli", { mcp: { readOnlyHint: true } }).extend(mcp());
 	// @ts-expect-error -- the root's value is typed the same way
-	new Crust("cli", { mcp: true });
+	defineCommand("cli", { mcp: true });
 	// @ts-expect-error -- `true` is not a value: a command is a tool unless it says `false`
-	defineCommand("on", { mcp: true }, (c) => c.action(() => {}));
+	defineCommand("on", { mcp: true }).action(() => {});
 	// @ts-expect-error -- hints use the specification's names
-	defineCommand("reset", { mcp: { destructive: true } }, (c) => c.action(() => {}));
+	defineCommand("reset", { mcp: { destructive: true } }).action(() => {});
 }

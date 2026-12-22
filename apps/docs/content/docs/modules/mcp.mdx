@@ -78,7 +78,7 @@ Every `include` path must be a canonical command path; hidden commands count. A 
 
 ### The `mcp` key
 
-`mcp()` owns an `mcp` key on command metadata, for `defineCommand()`, inline `.command()`, and the root's `new Crust(name, { mcp })` alike:
+`mcp()` owns an `mcp` key on command metadata for any `defineCommand(name, { mcp })`:
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
