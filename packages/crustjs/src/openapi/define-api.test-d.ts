@@ -376,6 +376,11 @@ function _typecheckServiceDefaults() {
 	host.add(generated);
 	// @ts-expect-error -- a later override also reaches the grouped action
 	defineCommand("host").add(grouped).provide(numeric());
+	const local = purge.extend(defineExtension("local").provide(region()));
+	const tools = service.add("tools", local).command("svc");
+	void run(tools, ["tools", "purge"]);
+	// @ts-expect-error -- the ancestor also overrides a default installed on the grouped child
+	host.add(tools);
 	void run(host.add(service.use(region).command(builder.provide(region()))), []);
 }
 

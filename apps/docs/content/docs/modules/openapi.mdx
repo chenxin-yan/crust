@@ -165,7 +165,7 @@ With `command: apiCommand`, `api preview` shows the request for a generated comm
 
 ```sh
 $ acme api preview users delete -- 42               # generated command: its args/flags go after --
-$ suite mirror api preview users delete -- 42       # mounted service: target is relative to `mirror`
+$ suite mirror api preview users delete-user -- 42  # mounted service: target is relative to `mirror`
 $ acme api preview /users/42 -X DELETE              # raw path with api request flags
 {
   "method": "DELETE",
@@ -176,7 +176,8 @@ $ acme api preview /users/42 -X DELETE              # raw path with api request 
 }
 ```
 
-- Targets are relative to the service's own command (for a service mounted at `mirror`, pass `users delete`, not `mirror users delete`). Only generated operations of that service are previewable by name, not authored `.add()` commands; raw paths remain supported.
+- Targets are relative to the service command. `acme` renames `deleteUser` to `delete`, but `mirror` keeps the default name. Pass `users delete-user`, not `mirror users delete-user`.
+- You can preview generated operations by name or use a raw path. Commands added with `.add()` are not preview targets.
 - Prints the request as JSON and returns `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` is `"json"`, `"bytes"`, or `"none"`.
 - Validates the request but skips `.auth()` and `.onConfirm()`. For a generated command, it parses the target's arguments and flags without running that command's hooks or setting up its Contexts. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
 - Redacts only `Authorization`, `Proxy-Authorization`, and `Cookie` as `<redacted>`. Other headers, query parameters, and body fields appear as given.
