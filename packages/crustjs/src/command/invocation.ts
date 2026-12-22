@@ -262,6 +262,11 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
  */
 export function buildExtensionTree(definition: AnyCommandDefinition): PreparedInvocation {
 	const node = materialize(definition);
+	// Only children have routing aliases and listing or deprecation metadata.
+	// Change this placement, not the reusable declaration.
+	delete node.meta.aliases;
+	delete node.meta.hidden;
+	delete node.meta.deprecated;
 	const prepare = (
 		prepared: CommandNode,
 		path: string,

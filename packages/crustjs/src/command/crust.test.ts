@@ -57,16 +57,27 @@ function captureDefaultStderr(lines: Array<string>): void {
 
 describe("defineCommand metadata", () => {
 	it("keeps aliases for placement and does not replace the host version", async () => {
-		const cli = defineCommand("my-cli", { aliases: ["cli"], version: "2.0.0" }).action(
-			() => "child",
-		);
+		const cli = defineCommand("my-cli", {
+			aliases: ["cli"],
+			version: "2.0.0",
+			hidden: true,
+			deprecated: "Try modern.",
+		}).action(() => "child");
 		const standalone = await snapshotApp(cli);
-		expect(standalone.meta.version).toBe("2.0.0");
+		expect(standalone.meta).toEqual({ name: "my-cli", version: "2.0.0" });
+		expect((await executeCrust(cli, [])).stderr).toBe("");
 		const host = defineCommand("host", { version: "1.0.0" }).add(cli);
 		const snapshot = await snapshotApp(host);
 		expect(snapshot.meta.aliases).toBeUndefined();
 		expect(snapshot.meta.version).toBe("1.0.0");
-		expect(snapshot.subCommands["my-cli"]?.meta.aliases).toEqual(["cli"]);
+		expect(snapshot.subCommands["my-cli"]?.meta).toMatchObject({
+			aliases: ["cli"],
+			hidden: true,
+			deprecated: "Try modern.",
+		});
+		expect((await executeCrust(host, ["cli"])).stderr).toContain(
+			'command "host my-cli" is deprecated. Try modern.',
+		);
 		expect(await runApp(host, ["cli"])).toMatchObject({ status: "completed", result: "child" });
 	});
 });
