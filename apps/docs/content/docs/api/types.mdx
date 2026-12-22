@@ -509,7 +509,7 @@ The factory has the handle's `id`. Its arguments match those after `extension` i
 
 Return an Extension with the same id, typically by chaining methods on the handle. A different id causes a `DEFINITION` error (`factory-id-mismatch`).
 
-When publishing a factory, keep literal tuples for typed invocation. If only some calls [require root metadata](/docs/guide/extensions#required-root-metadata), declare overloads:
+When publishing a factory, keep literal tuples for typed invocation. If you explicitly annotate an entry-only `Extension` or `ExtensionFactory`, pass `"root"` as the final `Scope` argument to preserve the [placement check](/docs/api/crust#adddefinitions). If only some calls [require root metadata](/docs/guide/extensions#required-root-metadata), declare overloads:
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
 

@@ -263,6 +263,8 @@ type ServiceCommand<
 			: never
 		: never;
 
+// Only a child can forward unmet Contexts through WithRequirements. An entry-only
+// service has no ancestor to supply them and must retain its placement constraint.
 type ServiceRoot<B, Needs, Providers = KnownProviders<B>> = [FactsOf<B>] extends [never]
 	? never
 	: "api" extends keyof Providers
