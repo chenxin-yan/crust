@@ -185,7 +185,7 @@ const app = defineCommand("my-cli")
 - **Duplicates:** Supply each name once per scope and tier. Repeating a name in `.provide()`, in Extension defaults on the same command, or in `options.provide` fails with `duplicate-owner`.
 - **Owned sections:** Context `.sections()` document only the providing command, after its own sections. Duplicate titles throw `DEFINITION` (`duplicate-section`) during preparation, not at `.provide()`. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - **Validation and failures:** TypeScript checks names, value compatibility, and unsatisfied demands at the execution boundary; [definition checks](#definition-checks) catch owned-flag collisions. Runtime composition rejects missing declared providers with `DEFINITION` without running setup; pulling a Context also checks missing providers, cycles, and lifecycle misuse.
-- **Shadowing:** A descendant command can shadow an ancestor's Context with its own `.provide()`. A local replacement must satisfy the value type any `.use()` on that command expects.
+- **Shadowing:** A descendant command can shadow an ancestor's Context with its own `.provide()`. The replacement must satisfy the value type expected by every consumer in its scope. This includes inherited Context setups and Extension hooks that run there, not just the command’s own `.use()`.
 
 ### Context lifecycle
 
