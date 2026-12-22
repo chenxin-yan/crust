@@ -43,8 +43,8 @@ async function readInput(value: string, context: ExtensionContext): Promise<stri
  * on argv win over the same keys; every other key replaces the environment value
  * or default. It binds in `setup`, so every `preRun` sees the values whatever the
  * `.extend()` order, and `--input` is read even when a flag handler such as
- * `--help` takes over. Adds a "JSON input" section to the root command's
- * documentation saying so.
+ * `--help` takes over. Adds a "JSON input" section to the command where the
+ * Extension is registered.
  */
 export const jsonInput: ExtensionFactory<
 	[],

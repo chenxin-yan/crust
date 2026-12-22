@@ -312,7 +312,7 @@ export interface ContextBuilder<
 	flags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F>,
 	): ContextBuilder<Name, Use, AppendedFlags<OF, DefinedFlags<F>>>;
-	/** Document only the providing command (the root for Extension-provided Contexts). */
+	/** Document only the providing command. For an Extension default, this is the attachment command. */
 	sections(...sections: ReadonlyArray<CommandSectionInput>): ContextBuilder<Name, Use, OF>;
 	/**
 	 * Finish the definition. `setup` runs lazily, once per invocation, when a
