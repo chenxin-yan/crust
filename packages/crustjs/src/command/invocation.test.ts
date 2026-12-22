@@ -186,6 +186,22 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		});
 	});
 
+	it("rejects duplicate files within a later result even when an earlier placement owns the bytes", async () => {
+		await stubBuildEnv();
+		const file = { path: "data/index.json", content: "[]" };
+		const service = defineCommand("east").extend(
+			defineExtension("service").build(({ scope }) =>
+				scope.command.meta.name === "mirror"
+					? [file, { ...file, path: "data/./index.json" }]
+					: [file],
+			),
+		);
+		await expect(
+			execute(defineCommand("suite").add(service, service.as("mirror")), { argv: [], io }),
+		).rejects.toThrow("process.exit(1)");
+		expect(errorCalls.join("")).toContain('Artifact path "data/index.json" collides');
+	});
+
 	it("rejects different bytes from repeated placements of one build hook", async () => {
 		await stubBuildEnv();
 		const one = defineCommand("east").extend(
