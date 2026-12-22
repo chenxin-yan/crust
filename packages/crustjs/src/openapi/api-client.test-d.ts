@@ -5,6 +5,49 @@ import { apiClient, bearerAuth } from "./index.ts";
 const spec = new URL("./billing.openapi.jsonc", import.meta.url);
 const baseUrl = "https://api.example.com";
 
+function _typecheckConditionalUse(enabled: boolean) {
+	const profile = defineContext("profile").setup(() => "work");
+	const region = defineContext("region").setup(() => "eu");
+	const client = apiClient({
+		spec,
+		baseUrl,
+		use: enabled ? [profile] : [],
+		auth: async ({ ctx }) => {
+			// @ts-expect-error -- the empty branch has no profile, even when the host provides it
+			(await ctx.profile).toUpperCase();
+			return "profile" in ctx ? { authorization: (await ctx.profile).toUpperCase() } : undefined;
+		},
+	});
+	void execute(defineCommand("tool").provide(profile()).extend(client));
+	// @ts-expect-error -- the host must cover both branches
+	void execute(defineCommand("tool").extend(client));
+
+	apiClient({
+		spec,
+		baseUrl,
+		use: enabled ? [region, profile] : [region],
+		auth: bearerAuth(async ({ ctx }) => {
+			type _Region = Expect<Equal<Awaited<typeof ctx.region>, string>>;
+			// @ts-expect-error -- only region is guaranteed
+			await ctx.profile;
+			return { value: "profile" in ctx ? await ctx.profile : await ctx.region };
+		}),
+	});
+
+	const profiles = enabled ? [profile] : [];
+	apiClient({
+		spec,
+		baseUrl,
+		use: [...profiles, region],
+		auth: async ({ ctx }) => {
+			type _Profile = Expect<Equal<Awaited<typeof ctx.profile>, string | undefined>>;
+			return { authorization: (await ctx.profile) ?? (await ctx.region).toUpperCase() };
+		},
+	});
+	// @ts-expect-error -- a possibly nonempty use list still requires auth
+	apiClient({ spec, baseUrl, use: enabled ? [profile] : [] });
+}
+
 function _typecheckClient() {
 	const profile = defineContext("profile")
 		.flags({ profile: { type: "string", description: "Account to use" } })

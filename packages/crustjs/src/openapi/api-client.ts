@@ -48,6 +48,17 @@ export type ClientDeps<Fs extends ReadonlyArray<AnyContextFactory>> = [Fs[number
 		? Deps
 		: NoKeys;
 
+// The host must provide every possible factory, but `auth` sees only the selected tuple.
+// Keep fixed entries on either side of a spread; the spread itself may be empty.
+type AuthDeps<Fs extends ReadonlyArray<AnyContextFactory>, Acc = NoKeys> = Fs extends readonly [
+	infer Head,
+	...infer Rest extends ReadonlyArray<AnyContextFactory>,
+]
+	? AuthDeps<Rest, Acc & FactoryContexts<Head>>
+	: Fs extends readonly [...infer Rest extends ReadonlyArray<AnyContextFactory>, infer Last]
+		? AuthDeps<Rest, Acc & FactoryContexts<Last>>
+		: Acc & Partial<ClientDeps<Fs>>;
+
 // The flags a factory's `.use()` installs, from its data.
 type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends FlagsDef }
 	? Flags
@@ -82,8 +93,8 @@ export type ApiClientOptions<
 	/** Context factories whose values `auth` reads. Provide their instances on the command. */
 	readonly use?: Use | undefined;
 	/** Credentials for the base origin, resolved on the first authenticated request per invocation. */
-	readonly auth?: ApiAuth<ClientDeps<Use>> | undefined;
-} & (Use extends readonly [] ? NoKeys : { readonly use: Use; readonly auth: object });
+	readonly auth?: ApiAuth<AuthDeps<Use>> | undefined;
+} & ([Use] extends [readonly []] ? NoKeys : { readonly use: Use; readonly auth: object });
 
 /**
  * Install just the `api` Context and ship its pinned spec, without generating commands or
