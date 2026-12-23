@@ -364,6 +364,7 @@ Editors complete command names, argument and flag names, and the action's result
 - **Empty lists:** Passing `[]` for a variadic argument or `multiple` flag counts as a supplied empty list: defaults and env variables do not apply, and a required one fails with `Missing required argument` or `Missing required flag` (like `--tags ""` on argv).
 - **Flag fallback and `env`:** An omitted flag falls back to its `env` variable from `process.env`, then its default; a supplied value always wins. An invalid env value fails like on argv, naming the variable but not its value.
 - **Required flags with `env`:** TypeScript allows omitting a `required` flag that has an `env` binding. Wrap tests in [`withEnv()`](/docs/modules/testing#withenvenv-fn) so results do not depend on the caller's shell.
+- **Conditional flags:** With `...(enabled ? { region } : null)` in a flag record, typed `run()` neither accepts nor requires `region`. Pass only flags known to be present. Runtime validation still checks the selected definitions.
 - **Unknown keys:** TypeScript rejects unknown argument, flag, and top-level keys (including across union branches); keys set to `undefined` count as omitted. At runtime, unknown argument or flag keys return a `failed` outcome before the action runs.
 - **Dynamic input:** Use `AnyCrust` for paths and input known only at runtime. The outcome is `RunOutcome<unknown, readonly unknown[] | undefined>` because any command may stream events.
 
@@ -429,13 +430,13 @@ Crust ignores further `SIGINT` or `SIGTERM` signals for 50 ms after the first to
    - With a `noAction` hook on the routed path, validate input (steps 7 and 8), then run the hook and end as `handled`. A bare group under `execute()` skips validation.
    - A group without that hook fails with `Missing command. Available: …` (`VALIDATION`) after the same input checks.
    - A leaf without that hook skips step 6, runs steps 7 and 8, validates `undefined` against [`.result()`](#resultschema) if present, and completes with the result.
-6. Run Extension `defaults` hooks outer-to-inner and bind the values they supply that the run left out, then `preRun` hooks outer-to-inner, then the functions `preRun` hooks returned. They run only before a Command Action.
+6. Run Extension `defaults` hooks inner-to-outer and bind the values they supply that the run left out, then `preRun` hooks outer-to-inner, then the functions `preRun` hooks returned. They run only before a Command Action.
 7. Check required values and positional structure.
 8. Apply Standard Schemas and aggregate their issues.
 9. Construct Contexts as they are first pulled.
 10. Run the Command Action and handle its result:
     - **Streaming (`async function*`):** Core calls the renderer's `stream` before the first event, hands each yielded event to the renderer's `event` and then `options.onEvent` before resuming, and waits for the generator's `return`.
-    - **Result validation:** Validate the returned value with the [`.result()`](#resultschema) schema if it has a `validate` method, then offer it to [`onResult` hooks](/docs/guide/extensions#handle-command-results) outer-to-inner until one returns a decision.
+    - **Result validation:** Validate the returned value with the [`.result()`](#resultschema) schema if it has a `validate` method, then offer it to [`onResult` hooks](/docs/guide/extensions#handle-command-results) inner-to-outer until one returns a decision.
     - **Presentation:** Render the result with the renderer's `result`, else the command's [printer](#printprinter), else the decision's `print`, if any.
 11. Run Extension `postRun` hooks for entered scopes, inner-to-outer (reverse registration order within each scope), with the outcome.
 12. Run deferred cleanup, including cleanup deferred by Extension setups, and dispose Contexts in reverse registration order.

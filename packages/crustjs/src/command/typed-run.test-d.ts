@@ -151,6 +151,21 @@ function _typecheckKeepsDynamicallyAssembledExtensionsAndContributionArraysRunti
 	void spreadApp.add(foo);
 }
 
+function _typecheckConditionalFlags(enabled: boolean) {
+	const optional = enabled ? { region: { type: "string", required: true } as const } : null;
+	const only = defineCommand("cli").flags({ ...optional });
+	void run(only, []);
+	// @ts-expect-error -- an optional flag does not open the record to arbitrary keys
+	void run(only, [], { flags: { unknown: 1 } });
+	// @ts-expect-error -- this command may not accept region
+	void run(only, [], { flags: { region: "eu" } });
+
+	const mixed = defineCommand("cli").flags({ ...optional, verbose: { type: "boolean" } });
+	void run(mixed, [], { flags: { verbose: true } });
+	// @ts-expect-error -- a conditional flag does not weaken the fixed flag's type
+	void run(mixed, [], { flags: { verbose: 1 } });
+}
+
 type TokenFlags = { token: { type: "string"; required: true } };
 
 function _typecheckRequiredInEitherScope(

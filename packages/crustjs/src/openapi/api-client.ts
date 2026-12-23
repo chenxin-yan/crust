@@ -1,6 +1,11 @@
-import type { AnyContextFactory, ContextInstance, ContextMap } from "../api/context.ts";
+import type {
+	AnyContextFactory,
+	ContextFactory,
+	ContextInstance,
+	ContextMap,
+} from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { AnyExtension, Extension, UsedContexts } from "../api/extension.ts";
+import type { Extension, UsedContexts, UseSource } from "../api/extension.ts";
 import type { FlagsDef, InputFlags, NoKeys } from "../types.ts";
 import type { OpenApiSpec } from "./api-command.ts";
 import { apiClientContext } from "./client.ts";
@@ -59,10 +64,19 @@ export type AuthDeps<
 		? AuthDeps<Rest, Acc & FactoryContexts<Last>>
 		: Acc & Partial<ClientDeps<Fs>>;
 
-// The flags a factory's `.use()` installs, from its data.
-type FactoryFlags<F> = F extends { readonly _useFlags?: infer Flags extends FlagsDef }
-	? Flags
-	: never;
+// A consumer parses the factory's own flags and those of its setup dependencies.
+// An erased factory can contribute arbitrary flags.
+type FactoryFlags<F> =
+	F extends ContextFactory<
+		infer _Name,
+		infer _Options,
+		infer _Value,
+		infer _Own,
+		infer _Deps,
+		infer Used
+	>
+		? Used
+		: FlagsDef;
 
 // A spread can be empty. Distribute over tuple alternatives so `keyof` keeps only
 // flags installed in every branch, including fixed entries after a spread.
@@ -153,7 +167,7 @@ export function apiClient(
 		readonly use?: ReadonlyArray<AnyContextFactory> | undefined;
 		readonly auth?: ApiAuth | undefined;
 	},
-): AnyExtension {
+): UseSource {
 	const source = specSource(options, "apiClient");
 	const client = apiClientContext(source, options.auth, options.use);
 	const extension = defineExtension(API).provide(client());

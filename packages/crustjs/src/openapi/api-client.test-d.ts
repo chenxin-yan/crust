@@ -174,7 +174,11 @@ function _typecheckFlagAlternatives(enabled: boolean, extra: FlagsDef) {
 }
 
 function _typecheckClient() {
+	const region = defineContext("region")
+		.flags({ region: { type: "string", default: "eu" } })
+		.setup(({ flags }) => flags.region);
 	const profile = defineContext("profile")
+		.use(region)
 		.flags({ profile: { type: "string", description: "Account to use" } })
 		.setup(({ flags }) => flags.profile);
 	// The billing and acme specs are registered in define-api.test-d.ts.
@@ -194,6 +198,7 @@ function _typecheckClient() {
 		.use(client)
 		.action(async ({ ctx, flags }) => {
 			type _Profile = Expect<Equal<typeof flags.profile, string | undefined>>;
+			type _Region = Expect<Equal<typeof flags.region, string>>;
 			// @ts-expect-error -- only the client reads the profile Context
 			const _profile = ctx.profile;
 			const api = await ctx.api;
@@ -206,8 +211,10 @@ function _typecheckClient() {
 			const response = await api.fetch("/invoices");
 			type _Response = Expect<Equal<typeof response, Response>>;
 		});
-	const app = defineCommand("tool").provide(profile()).extend(client).add(invoice);
-	void run(app, ["invoice"], { flags: { profile: "work" } });
+	const app = defineCommand("tool").provide(profile(), region()).extend(client).add(invoice);
+	void run(app, ["invoice"], { flags: { profile: "work", region: "eu" } });
+	// @ts-expect-error -- transitive flags keep their declared input type
+	void run(app, ["invoice"], { flags: { region: 1 } });
 	// @ts-expect-error -- no raw command
 	void run(app, ["api"]);
 	// @ts-expect-error -- auth needs a profile provider

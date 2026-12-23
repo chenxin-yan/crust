@@ -18,6 +18,7 @@ export type {
 	Extension,
 	ExtensionBuilder,
 	ExtensionFactory,
+	NamedRootExtension,
 	RootMetaKey,
 	ExtensionBuildContext,
 	ExtensionContext,
