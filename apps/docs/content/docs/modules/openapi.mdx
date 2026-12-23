@@ -104,7 +104,7 @@ spec: new URL("./acme.openapi.jsonc", import.meta.url),
 
 ## The `api` command
 
-Import `apiCommand` from `crustjs/openapi` and pass `command: apiCommand` to `defineApi()` to add `api` (and [`api preview`](#preview-a-request)) for browsing the spec and sending authenticated requests below `baseUrl`. Without `command: apiCommand`, neither command is registered and the name `api` stays available for application commands.
+Import `apiCommand` from `crustjs/openapi` and pass `command: apiCommand` to `defineApi()` to add `api` (and [`api preview`](#preview-a-request)) for browsing the spec and sending authenticated requests below `baseUrl`. If you omit `command` or pass `command: undefined`, neither command is registered and the name `api` stays available for application commands.
 
 ### Browse the spec
 

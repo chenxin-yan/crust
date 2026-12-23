@@ -453,7 +453,11 @@ interface ApiBase extends SpecSource {
 	readonly command?: ApiCommand | undefined;
 }
 
+// Without strictNullChecks, undefined also matches the command contribution overload.
 /** Define a service from a pinned OpenAPI document. Pass `command: apiCommand` for raw requests. */
+export function defineApi<const Id extends string = never>(
+	options: DefineApiOptions<Id> & { readonly command: undefined },
+): Api<SpecOperationsOf<Specs, Id>>;
 export function defineApi<const Id extends string = never>(
 	options: DefineApiOptions<Id> & { readonly command: ApiCommand },
 ): Api<

@@ -266,6 +266,16 @@ afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 const LOOSE_SOURCE = `import { defineCommand, defineContext, defineExtension, defineFlag, run } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";
 import { help, helpCommand } from "crustjs/extensions";
+import { apiCommand, defineApi } from "crustjs/openapi";
+
+const options = { spec: { paths: {} }, baseUrl: "https://api.example.com" };
+const client = defineApi({ ...options, command: undefined });
+const service = defineApi({ ...options, command: apiCommand });
+const off = defineCommand("cli").extend(client.extension);
+const on = defineCommand("cli").extend(service.extension);
+// @ts-expect-error -- undefined does not register the raw command or preview
+void run(off, ["api", "preview"], { args: { target: ["/users"] } });
+void run(on, ["api", "preview"], { args: { target: ["/users"] } });
 
 const config = defineConfig({ name: "app", command: undefined });
 const app = defineCommand("app").extend(help({ command: undefined }), config.extension);
