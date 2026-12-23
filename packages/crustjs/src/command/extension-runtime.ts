@@ -167,9 +167,15 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 	const childFlagOwners = flagOwners(false);
 	const handlers = new Map<string, BoundHandler>();
 	const setup = [];
-	const defaults = [];
 	const preRun = [];
-	const onResult = [];
+	// A scope gets first choice of defaults and result decisions. Keep its registration
+	// order, then fall back to the parent's already ordered plan.
+	const defaults = local.filter((extension) => hasHook(extension, "defaults"));
+	const onResult = local.filter((extension) => hasHook(extension, "onResult"));
+	if (parent?.plan) {
+		defaults.push(...parent.plan.defaults);
+		onResult.push(...parent.plan.onResult);
+	}
 	const postRun = [];
 	const onError = [];
 	let noAction: ExtensionPlan["noAction"];
@@ -194,14 +200,8 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 		if (hasHook(extension, "setup")) {
 			setup.push(extension);
 		}
-		if (hasHook(extension, "defaults")) {
-			defaults.push(extension);
-		}
 		if (hasHook(extension, "preRun")) {
 			preRun.push(extension);
-		}
-		if (hasHook(extension, "onResult")) {
-			onResult.push(extension);
 		}
 		if (hasHook(extension, "postRun")) {
 			postRun.push(extension);

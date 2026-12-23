@@ -62,7 +62,7 @@ function _subtreeScope(scope: "root" | "subtree") {
 
 function _metadataRequirements() {
 	const ID = "test:metadata";
-	const needsVersion = defineExtension<"version">(ID, { scope: "root" })
+	const needsVersion = defineExtension<"version", typeof ID>(ID, { scope: "root" })
 		.preRun((ctx) => {
 			type _version = Expect<Equal<typeof ctx.rootCommand.meta.version, string>>;
 			type _description = Expect<
@@ -123,6 +123,15 @@ function _metadataRequirements() {
 	// The same definition can be an entry point or a child.
 	defineCommand("app", { version: "1", aliases: ["cli"] });
 	const app = defineCommand("app", { version: "1" });
+	// @ts-expect-error -- requiring metadata must not hide a duplicate id
+	app.extend(needsVersion, defineExtension(ID));
+	const db = defineContext("db").setup(() => 42);
+	const policy = defineExtension("policy").provide(db());
+	const child = defineCommand("billing").provide(db()).use(policy);
+	const host = app.extend(needsVersion).add(child);
+	// @ts-expect-error -- providing db and installing needsVersion do not install policy
+	void run(host, ["billing"]);
+	void run(host.extend(policy), ["billing"]);
 	app.extend(needsVersion, plain);
 	app.extend(plain, needsVersion);
 	app.extend(plain).extend(needsVersion);

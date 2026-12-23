@@ -221,9 +221,9 @@ setup → renderer → handle → defaults → preRun → validation → action 
 | `setup`     | Every invocation on this path, outer-to-inner (`.extend()` order within a scope); register cleanup with `ctx.defer()`                            | Process or subtree settings such as color or log level                                       |
 | `.handle()` | When its flag is passed (in scope); ends the invocation as `handled`                                                                             | Flags that take over, like `--help`                                                          |
 | `noAction`  | No action and no handler (at most one along any command path), after validation; bare groups skip validation, not the hook                       | Fallbacks such as help for a command group                                                   |
-| `defaults`  | Before an action, outer-to-inner, after `setup` and before `preRun`                                                                              | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
+| `defaults`  | Before an action, inner-to-outer, after `setup` and before `preRun`                                                                              | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
 | `preRun`    | Outer-to-inner before an action. Returned callbacks run after all `preRun` hooks, still before validation.                                       | Login checks, deprecation warnings; prompts in returned callbacks                            |
-| `onResult`  | After an action's result passes validation, outer-to-inner until the first decision                                                              | [Share a default exit code or fallback printer](#handle-command-results)                     |
+| `onResult`  | After an action's result passes validation, inner-to-outer until the first decision                                                              | [Share a default exit code or fallback printer](#handle-command-results)                     |
 | `postRun`   | After every invocation that reached hooks, inner-to-outer (reverse `.extend()` order within a scope) for entered scopes                          | Reporting or auditing the outcome                                                            |
 | `onError`   | `execute()` failures (including routing/argv syntax), outer-to-inner for entered/matched scopes; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
 
@@ -266,7 +266,9 @@ $ check format --json
 # exit 1
 ```
 
-**Put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, so `changes` runs first and `text` never sees it. For `"clean"`, `changes` declines and `text` prints it. Decisions do not merge: if `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`.
+**Within one scope, put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, so `changes` runs first and `text` never sees it. For `"clean"`, `changes` declines and `text` prints it. Decisions do not merge: if `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`.
+
+To mount the same `check` under a host, use `defineCommand("cli").extend(text, json()).add(check)`. The local `changes` handler runs first, so `cli check format` still exits with code 1. Only a result it declines reaches the host’s `text` handler.
 
 Keep human formatting inside `print`—only that callback receives the output streams. A command's own `.print()` or a renderer such as [`json()`](/docs/modules/extensions/json) replaces the fallback printer, not the exit code, so `.extend()` order relative to `json()` does not change the output.
 
@@ -313,7 +315,7 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-`defaults` runs before an action and fills only declared keys not already supplied by argv, `env`, typed `run()` input, or `setup`; the first hook in `.extend()` order wins on a key. For a required `token` flag with `env: "ACME_TOKEN"`, the missing-flag error lists both:
+`defaults` runs before an action and fills only declared keys not already supplied by argv, `env`, typed `run()` input, or `setup`; the nearest scope supplies each key first. Within a scope, the first hook in `.extend()` order wins. For a required `token` flag with `env: "ACME_TOKEN"`, the missing-flag error lists both:
 
 ```sh
 $ acme deploy
@@ -377,7 +379,7 @@ When the Extension's own hooks `.use()` the Context, every command in its subtre
 
 ## Required root metadata
 
-An Extension that needs root metadata such as `version` can require it with `defineExtension<"version">(id, { scope: "root" })`. Passing `{ scope: "root" }` is required whenever metadata type keys are specified:
+To require `version`, declare the Extension at the root. Keep its id in a constant and pass `typeof id` so TypeScript can still check for duplicate and missing Extensions:
 
 <include lang="ts" meta='title="metadata.ts" twoslash'>
   ../../../examples/guide/extensions-metadata.ts

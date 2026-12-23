@@ -125,7 +125,7 @@ export const app = defineCommand("consumer-cli")
 	.add(deploy);
 
 // Metadata requirements must remain nameable through exported factories and builders.
-export const stamp = defineExtension<"version">("stamp", {scope:"root"}).factory(
+export const stamp = defineExtension<"version", "stamp">("stamp", {scope:"root"}).factory(
 	(extension, prefix: string) =>
 		extension
 			.flags({ prefix: { type: "string", default: prefix } })

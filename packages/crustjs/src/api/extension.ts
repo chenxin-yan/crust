@@ -317,7 +317,7 @@ export interface ExtensionDefaults {
 	 *   - set "region" in acme.config.json
 	 * ```
 	 *
-	 * Hints from every Extension are kept, in `.extend()` order; key an exclusive group by its own
+	 * Hints from every Extension are kept in defaults hook order; key an exclusive group by its own
 	 * name. A hint supplies no value and leaves `ctx.input.sources` unchanged.
 	 */
 	readonly hints?:
@@ -482,8 +482,8 @@ export interface ExtensionHooks<
 	/**
 	 * Supplies values from somewhere other than this run, such as a config file or the last run.
 	 * Runs only when the Command Action will: after every setup, when no flag handler took the
-	 * invocation, before every `preRun`, in `.extend()` order. Call `bindDefaults(ctx, values)`
-	 * to supply values. Core keeps only
+	 * invocation, before every `preRun`. Hooks run from the nearest scope outward, in `.extend()`
+	 * order within each scope. Call `bindDefaults(ctx, values)` to supply values. Core keeps only
 	 * the names the command takes that have no value yet or only their default: the command line,
 	 * an environment variable, typed `run()` input, a value bound in `setup`, and an earlier
 	 * Extension's `defaults` all win. It converts the rest as `bindText()`
@@ -505,7 +505,8 @@ export interface ExtensionHooks<
 		| undefined;
 	/**
 	 * Interpret the validated result of an action that ran, including a generator's final return.
-	 * Treat the value as read-only. Hooks run in `.extend()` order until one returns a decision.
+	 * Treat the value as read-only. Hooks run from the nearest scope outward, in `.extend()`
+	 * order within each scope, until one returns a decision.
 	 * An explicit action exit code (including zero) overrides the decision's code. Its printer
 	 * receives the routed writers only if neither a Renderer nor the command prints the result.
 	 * A throwing hook or printer fails the invocation.
@@ -833,7 +834,7 @@ export type ExtensionFactory<
 	Id
 >;
 
-/** @internal Use the factory result so declaration emit names the public Extension, not this alias. */
+/** A root-only factory result with a literal id, commands, flags and required metadata, but no Contexts. */
 export type NamedRootExtension<
 	Id extends string,
 	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
@@ -1256,8 +1257,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
  * Extensions apply to the command that extends them and its descendants. Set
  * `scope: "root"` for entry-only behavior, including required root metadata.
  * Use a non-empty, trimmed id (`acme:preview`), once per root-to-command path.
- * `defineExtension<"version">(id, { scope: "root" })` requires root metadata keys
- * without preventing inference of flags, Contexts, or commands; chain
+ * `defineExtension<"version", typeof id>(id, { scope: "root" })` requires a version
+ * and retains a literal id for duplicate and missing Extension checks. Chain
  * `.factory()` for a configurable Extension whose identity is a section consumer.
  */
 export function defineExtension<

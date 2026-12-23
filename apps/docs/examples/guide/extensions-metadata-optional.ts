@@ -1,18 +1,8 @@
 import { defineCommand, defineExtension } from "crustjs";
-import type { Extension, NoKeys } from "crustjs";
+import type { NamedRootExtension, NoKeys } from "crustjs";
 
 const id = "acme:stamp";
-type Stamp<MetaKeys extends "version"> = Extension<
-	NoKeys,
-	[],
-	NoKeys,
-	[],
-	MetaKeys,
-	NoKeys,
-	NoKeys,
-	typeof id,
-	"root"
->;
+type Stamp<MetaKeys extends "version"> = NamedRootExtension<typeof id, [], NoKeys, MetaKeys>;
 
 export interface StampFactory {
 	(version: string): Stamp<never>; // an explicit value needs no root metadata

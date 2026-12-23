@@ -6,8 +6,15 @@ import { defineExtension } from "../api/extension.ts";
 import { captureExecute } from "../testing/index.ts";
 import { defineCommand } from "./crust.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
+import { bindDefaults } from "./input-binding.ts";
 import { snapshot } from "./invocation.ts";
 import { at } from "./run-invocation.ts";
+
+function profile(region: string, color?: string) {
+	return defineExtension(region).defaults((ctx) => {
+		bindDefaults(ctx, { flags: color ? { region, color } : { region } });
+	});
+}
 
 describe("Extension placement", () => {
 	it("identifies the nearest contributor and inherits it on ordinary children", async () => {
@@ -191,15 +198,47 @@ describe("Extension placement", () => {
 		expect(tree.subCommands.about).toBeUndefined();
 	});
 
-	it("takes the first result decision across scopes as a whole", async () => {
-		const app = defineCommand("cli")
-			.extend(defineExtension("outer").onResult(() => ({ exitCode: 7 })))
+	it("tries local result decisions in registration order before falling back to the host", async () => {
+		const changes = defineExtension("changes").onResult((result) =>
+			result === "changed" ? { exitCode: 1 } : undefined,
+		);
+		const local = defineExtension("local").onResult((result) =>
+			result === "clean" ? undefined : { print: () => "local" },
+		);
+		const check = defineCommand("check")
+			.extend(changes, local)
 			.add(
-				defineCommand("task")
-					.extend(defineExtension("inner").onResult(() => ({ print: () => "inner" })))
-					.action(() => 42),
+				defineCommand("format").action(() => "changed"),
+				defineCommand("lint").action(() => "clean"),
 			);
-		expect(await captureExecute(app, ["task"])).toEqual({ exitCode: 7, stdout: "", stderr: "" });
+		const app = defineCommand("cli")
+			.extend(defineExtension("host").onResult(() => ({ print: () => "host" })))
+			.add(check);
+		// A host printer must not replace or supplement the local exit-code decision.
+		expect(await captureExecute(app, ["check", "format"])).toEqual({
+			exitCode: 1,
+			stdout: "",
+			stderr: "",
+		});
+		expect(await captureExecute(app, ["check", "lint"])).toEqual({
+			exitCode: 0,
+			stdout: "host\n",
+			stderr: "",
+		});
+	});
+
+	it("fills each missing value from the nearest scope in registration order", async () => {
+		const show = defineCommand("show")
+			.flags({ region: { type: "string" }, color: { type: "string" } })
+			.action(({ flags }) => flags);
+		const app = defineCommand("cli")
+			.extend(profile("host", "blue"))
+			.add(defineCommand("billing").extend(profile("first"), profile("second")).add(show));
+		const command = at(app, ["billing", "show"]);
+		expect(await command.run()).toMatchObject({ result: { region: "first", color: "blue" } });
+		expect(await command.run({ flags: { region: "explicit" } })).toMatchObject({
+			result: { region: "explicit", color: "blue" },
+		});
 	});
 
 	it("does not unwind a child whose parent setup failed", async () => {
