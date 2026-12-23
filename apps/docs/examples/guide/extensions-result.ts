@@ -15,11 +15,11 @@ const text = defineExtension("app:text").onResult((result) => {
 	return { print: () => result };
 });
 
-const app = defineCommand("check")
-	.extend(changes, text, json())
+const check = defineCommand("check")
+	.extend(changes)
 	.add(
 		defineCommand("format").action(() => "changed"),
 		defineCommand("lint").action(() => "clean"),
 	);
 
-await execute(app);
+await execute(check.extend(text, json()));
