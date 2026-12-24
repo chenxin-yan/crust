@@ -7,7 +7,6 @@ import { confirmation, json, schema } from "../extensions/index.ts";
 import type { ArgDef, CommandSnapshot } from "../index.ts";
 import {
 	snapshot as snapshotApp,
-	Crust,
 	defineCommand,
 	defineContext,
 	defineExtension,
@@ -384,9 +383,9 @@ describe("renderSkill", () => {
 	describe("agent metadata", () => {
 		it("documents the output JSON Schema of commands with .result()", async () => {
 			const user = { type: "object", properties: { id: { type: "number" } }, required: ["id"] };
-			const app = new Crust("app")
-				.command("user", (c) =>
-					c
+			const app = defineCommand("app")
+				.add(
+					defineCommand("user")
 						.result(
 							jsonSchemaOutput({
 								$schema: "https://json-schema.org/draft/2020-12/schema",
@@ -395,7 +394,7 @@ describe("renderSkill", () => {
 						)
 						.action(() => ({ id: 1 })),
 				)
-				.command("list", (c) => c.action(() => {}));
+				.add(defineCommand("list").action(() => {}));
 
 			const files = renderSkill(await snapshotApp(app), baseMeta);
 
@@ -407,10 +406,16 @@ describe("renderSkill", () => {
 	});
 
 	describe("flags every command inherits", () => {
-		const app = new Crust("app").extend(json(), schema(), confirmation()).add(
-			defineCommand("deploy", (c) => c.use(confirmation).action(() => {})),
-			defineCommand("list", (c) => c.flags({ all: { type: "boolean" } }).action(() => {})),
-		);
+		const app = defineCommand("app")
+			.extend(json(), schema(), confirmation())
+			.add(
+				defineCommand("deploy")
+					.use(confirmation)
+					.action(() => {}),
+				defineCommand("list")
+					.flags({ all: { type: "boolean" } })
+					.action(() => {}),
+			);
 
 		it("documents an inherited flag every runnable command accepts once, in SKILL.md", async () => {
 			const files = renderSkill(await snapshotApp(app), baseMeta);
@@ -438,9 +443,15 @@ describe("renderSkill", () => {
 			const link = defineContext("link")
 				.flags({ target: { type: "url" } })
 				.setup(() => {});
-			const targets = new Crust("app").add(
-				defineCommand("a", (c) => c.provide(text()).action(() => {})),
-				defineCommand("b", (c) => c.provide(link()).action(() => {})),
+			const targets = defineCommand("app").add(
+				defineCommand("a")
+					.provide(text())
+					.use(text)
+					.action(() => {}),
+				defineCommand("b")
+					.provide(link())
+					.use(link)
+					.action(() => {}),
 			);
 			const files = renderSkill(await snapshotApp(targets), baseMeta);
 			const row = "| `--target` | string | No | - |";
@@ -484,13 +495,12 @@ describe("renderSkill", () => {
 		});
 
 		it("trims and lowercases command names in files, invocations, and links", async () => {
-			const root = makeCommand({
-				meta: { name: "  My-CLI  " },
+			const root = await snapshotFixture({
+				meta: { name: "My-CLI" },
 				subCommands: { Sub: makeCommand({ meta: { name: "Sub" }, run() {} }) },
 				run() {},
 			});
-
-			const files = await render(root);
+			const files = renderSkill({ ...root, meta: { ...root.meta, name: "  My-CLI  " } }, baseMeta);
 			const skill = expectTextContent(findFile(files, "SKILL.md"));
 
 			expect(files.map((file) => file.path)).toEqual([
@@ -622,7 +632,9 @@ describe("renderSkill", () => {
 		});
 
 		it("escapes a | in an argument name, which would end its table cell", async () => {
-			const app = new Crust("app").args({ name: "x|y", type: "string" }).action(() => {});
+			const app = defineCommand("app")
+				.args({ name: "x|y", type: "string" })
+				.action(() => {});
 			const files = renderSkill(await snapshotApp(app), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/app.md"));
 
@@ -634,7 +646,7 @@ describe("renderSkill", () => {
 			// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
 			const arg = { name: "file", type: "string" as const, description: "The file" };
 			Object.assign(arg, owned);
-			const app = new Crust("app")
+			const app = defineCommand("app")
 				.extend(defineExtension("owner").owns(...extraKeys("env", "deprecated")))
 				.args(arg)
 				.action(() => {});
@@ -645,12 +657,12 @@ describe("renderSkill", () => {
 		});
 
 		it("lists the command's aliases and its deprecation under its heading", async () => {
-			const install = defineCommand(
-				"install",
-				{ description: "Install packages", aliases: ["i", "add"], deprecated: "Use `app get`." },
-				(command) => command.action(() => {}),
-			);
-			const files = renderSkill(await snapshotApp(new Crust("app").add(install)), baseMeta);
+			const install = defineCommand("install", {
+				description: "Install packages",
+				aliases: ["i", "add"],
+				deprecated: "Use `app get`.",
+			}).action(() => {});
+			const files = renderSkill(await snapshotApp(defineCommand("app").add(install)), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/install.md"));
 
 			expect(content).toContain(
@@ -659,13 +671,11 @@ describe("renderSkill", () => {
 		});
 
 		it("writes a name holding backticks as a code span that keeps them", async () => {
-			const tick = defineCommand("a`b", { description: "Tick", aliases: ["c``d"] }, (command) =>
-				command
-					.args({ name: "x`y", type: "string" })
-					.flags({ "f``g": { type: "string", default: "`" } })
-					.action(() => {}),
-			);
-			const files = renderSkill(await snapshotApp(new Crust("app").add(tick)), baseMeta);
+			const tick = defineCommand("a`b", { description: "Tick", aliases: ["c``d"] })
+				.args({ name: "x`y", type: "string" })
+				.flags({ "f``g": { type: "string", default: "`" } })
+				.action(() => {});
+			const files = renderSkill(await snapshotApp(defineCommand("app").add(tick)), baseMeta);
 			const content = expectTextContent(findFile(files, "commands/a`b.md"));
 
 			expect(content).toContain("# ``app a`b``\n\nTick\n\nAliases: ```c``d```\n");

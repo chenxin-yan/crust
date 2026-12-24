@@ -1,9 +1,9 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 
 function _exclusiveValue() {
-	new Crust("cli")
+	defineCommand("cli")
 		.flags({
 			scope: {
 				type: "exclusive",
@@ -48,8 +48,8 @@ function _exclusiveValue() {
 }
 
 function _typedInput() {
-	const app = new Crust("cli").command("deploy", (command) =>
-		command
+	const app = defineCommand("cli").add(
+		defineCommand("deploy")
 			.flags({
 				scope: {
 					type: "exclusive",
@@ -69,8 +69,8 @@ function _typedInput() {
 	void run(app, ["deploy"], { flags: { scope: { flag: "team", value: "x" } } });
 
 	// A member's `env` may supply a required group, so typed input may omit it.
-	const withEnv = new Crust("cli").command("deploy", (command) =>
-		command
+	const withEnv = defineCommand("cli").add(
+		defineCommand("deploy")
 			.flags({
 				scope: {
 					type: "exclusive",
@@ -85,7 +85,7 @@ function _typedInput() {
 
 function _conditionalMember(toggle: boolean) {
 	const target = toggle ? { type: "boolean" as const } : { type: "string" as const };
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			scope: { type: "exclusive", required: true, flags: { target, all: { type: "boolean" } } },
 		})
@@ -103,21 +103,21 @@ function _conditionalMember(toggle: boolean) {
 }
 
 function _definitionErrors() {
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		scope: {
 			type: "exclusive",
 			// @ts-expect-error a member cannot have a default
 			flags: { "org-id": { type: "string", default: "acme" } },
 		},
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		scope: {
 			type: "exclusive",
 			// @ts-expect-error a member cannot be required on its own
 			flags: { all: { type: "boolean", required: true } },
 		},
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		scope: {
 			type: "exclusive",
 			flags: {
@@ -126,22 +126,22 @@ function _definitionErrors() {
 			},
 		},
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error a group has no default
 		scope: { type: "exclusive", default: { flag: "all" }, flags: { all: { type: "boolean" } } },
 	});
 	// @ts-expect-error only a group has members
-	new Crust("cli").flags({ out: { type: "string", flags: {} } });
+	defineCommand("cli").flags({ out: { type: "string", flags: {} } });
 }
 
 function _requires() {
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		jq: { type: "string", requires: ["json"] },
 		json: { type: "boolean" },
 		scope: { type: "exclusive", flags: { all: { type: "boolean" } } },
 		web: { type: "boolean", requires: ["scope"] },
 	});
-	new Crust("cli").flags({
+	defineCommand("cli").flags({
 		// @ts-expect-error `requires` names a flag of the same record
 		jq: { type: "string", requires: ["jsno"] },
 		json: { type: "boolean" },
@@ -149,11 +149,11 @@ function _requires() {
 }
 
 function _hiddenAndDeprecated() {
-	new Crust("cli")
+	defineCommand("cli")
 		.flags({
 			"kernel-memory": { type: "string", hidden: true, deprecated: "Use --memory instead." },
 		})
-		.command("scan", { deprecated: "Use `scout`." }, (command) => command.action(() => {}));
+		.add(defineCommand("scan", { deprecated: "Use `scout`." }).action(() => {}));
 	// @ts-expect-error `deprecated` is a message
-	new Crust("cli").flags({ old: { type: "string", deprecated: true } });
+	defineCommand("cli").flags({ old: { type: "string", deprecated: true } });
 }

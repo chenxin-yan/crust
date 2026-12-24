@@ -14,7 +14,7 @@ import type { ActionEventStream, ResolvedInput } from "./dispatch.ts";
 import { failureStatus } from "./failure-status.ts";
 import type { FailureStatus } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
-import type { Builder, RootBuilder } from "./invocation.ts";
+import type { RootBuilder } from "./invocation.ts";
 import { inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
@@ -106,7 +106,7 @@ export function run<
 		: readonly [invalidInput: never]
 ): Promise<ShapeRunOutcome<CommandShapeAt<StateAppShape<State>, Path>>>;
 export async function run(
-	app: Builder,
+	app: RootBuilder,
 	path: ReadonlyArray<string>,
 	...args: ReadonlyArray<unknown>
 ): Promise<ShapeRunOutcome<CommandShape>> {
@@ -132,9 +132,9 @@ export function at<
 	path: KnownCommandPath<Path, State["tree"]>,
 ): CommandHandle<CommandShapeAt<StateAppShape<State>, Path>>;
 
-export function at(app: Builder, path: ReadonlyArray<string>): CommandHandle<CommandShape> {
+export function at(app: RootBuilder, path: ReadonlyArray<string>): CommandHandle<CommandShape> {
 	const source = applicationOf(app);
-	resolveTypedPath(prepareInvocation(source.node, source.materialize).rootNode, path);
+	resolveTypedPath(prepareInvocation(source).rootNode, path);
 	const boundPath = Object.freeze([...path]);
 	return {
 		path: boundPath,
@@ -146,7 +146,7 @@ export function at(app: Builder, path: ReadonlyArray<string>): CommandHandle<Com
 
 /** Shared runtime body of `run` and `CommandHandle.run`. */
 async function runAt(
-	app: Builder,
+	app: RootBuilder,
 	path: ReadonlyArray<string>,
 	args: ReadonlyArray<unknown>,
 ): Promise<ShapeRunOutcome<CommandShape>> {
@@ -201,7 +201,7 @@ function capturedText(chunks: ReadonlyArray<Buffer>): string {
 
 /** Quiet programmatic boundary: capture output and the failure escaping the complete lifecycle. */
 async function runInvocation(
-	owner: Builder | CrustCommandContext,
+	owner: RootBuilder | CrustCommandContext,
 	input: StructuredInvocationInput,
 	options: InvocationOptions | undefined,
 ): Promise<ShapeRunOutcome<CommandShape>> {
@@ -251,7 +251,7 @@ async function runInvocation(
 		const outcome = await withAmbientTerminalIO(
 			{ stdout: resolvedIO.stdout, stderr: resolvedIO.stderr, interactive: false },
 			async () => {
-				const prepared = prepareInvocation(app.node, app.materialize);
+				const prepared = prepareInvocation(app);
 				const resolved = resolveStructuredInput(prepared.rootNode, input.path, input.input);
 				return await dispatch(
 					{ resolved },

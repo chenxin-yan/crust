@@ -1,4 +1,4 @@
-import { Crust } from "../../../../src/index.ts";
+import { defineCommand } from "../../../../src/index.ts";
 import type { AnyCrust } from "../../../../src/index.ts";
 import { defineApi } from "../../../../src/openapi/index.ts";
 
@@ -8,4 +8,6 @@ const acme = defineApi({
 	baseUrl: process.env.ACME_BASE_URL ?? "https://api.acme.test",
 });
 
-export const app: AnyCrust = new Crust("acme").extend(acme.extension).add(...acme.commands);
+export const app: AnyCrust = defineCommand("acme")
+	.extend(acme.extension)
+	.add(...acme.commands);

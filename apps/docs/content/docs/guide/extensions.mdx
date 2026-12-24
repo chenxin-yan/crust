@@ -21,11 +21,11 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - `.extend()` order doesn't change flag-handler priority: the first flag on the command line wins (`--help --version` prints help, `--version --help` prints version).
 - `--no-color` applies to help output too.
 
-Call `.extend()` on the root builder. See [built-in Extensions](/docs/modules/extensions) for the full list.
+Call `.extend()` on the root command. See [built-in Extensions](/docs/modules/extensions) for the full list.
 
 ## Use an Extension's Contexts from a command
 
-A [reusable command](/docs/guide/contexts#use-from-a-reusable-command) can pass an Extension, or its factory, to `.use()` to consume every Context that Extension provides without importing the Context factories:
+Any command (root or subcommand) can pass an Extension, or its factory, to [`.use()`](/docs/guide/contexts#declare-dependencies) to consume every Context that Extension provides without importing the Context factories:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-use.ts#use
@@ -36,7 +36,7 @@ $ my-cli now
 12:00
 ```
 
-Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript requires those Contexts where the command is added; at runtime, an app that does not install the Extension throws a `DEFINITION` error (`missing-extension`) when the command prepares on first use or during `snapshot()`.
+Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript checks the required Context values. Preparation also checks the Extension id: supplying a Context with the same name does not install the Extension. A missing Extension fails with `DEFINITION` (`missing-extension`).
 
 ## Write your own
 
@@ -93,7 +93,7 @@ const format = defineExtension("app:format")
 
 The reverse isn't valid: a global flag must work on commands where the root-only flag doesn't exist.
 
-Register the Extension before an inline `.command()` so its action can read global flags by name. A standalone `defineCommand()` doesn't know which app will install it. If its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) instead.
+Register the Extension before `.action()` on the root if the root action reads a global flag by name. A subcommand defined with `defineCommand()` doesn't know which app will install it; if its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) with `.use()` instead.
 
 Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
 
@@ -150,10 +150,10 @@ export const hints = defineExtension("acme:hints")
 ```
 
 ```ts title="cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { hints } from "acme-hints";
 
-const app = new Crust("deploy")
+const app = defineCommand("deploy")
   .extend(hints())
   .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
   .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
@@ -312,10 +312,10 @@ ready
 outcome: completed
 ```
 
-- Hooks read only Contexts declared with `.use()`; an Extension that both supplies and reads a Context chains both `.provide()` and `.use()`. To consume an app-supplied Context instead, omit `.provide()` on the Extension and call `.provide()` on the app before `.extend()`.
+- Hooks read only Contexts declared with `.use()`; an Extension that both supplies and reads a Context chains both `.provide()` and `.use()`. To consume an app-supplied Context instead, omit `.provide()` on the Extension and call `.provide()` on the app.
 - A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once, on the root.
 
-A provided Context's [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed by the root, its inline `.command()` children, and commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
+A provided Context's [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed only by commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-provider-flags.ts#use-site

@@ -1,8 +1,8 @@
 //#region write
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 
 // `ls -1 -0`: names separated by NUL, with no newline at the end.
-export const list = new Crust("ls")
+export const list = defineCommand("ls")
 	.flags({ null: { type: "boolean", short: "0" } })
 	.action(({ flags, stdout }) => {
 		const names = ["a.txt", "b.txt"];
@@ -23,7 +23,7 @@ const rows = [
 	{ name: "worker", state: "stopped" },
 ];
 
-export const status = new Crust("status")
+export const status = defineCommand("status")
 	.action(() => rows)
 	.print((services, { stdout }) => {
 		// [!code highlight:3]
@@ -38,7 +38,7 @@ export const status = new Crust("status")
 import { readFile } from "node:fs/promises";
 
 // `wc -l [file]`: a file, or stdin for `-` or no file.
-export const lines = new Crust("wc")
+export const lines = defineCommand("wc")
 	.args({ name: "file", type: "string" })
 	.action(async ({ args, stdin, stdout }) => {
 		let text: string;
@@ -56,7 +56,7 @@ export const lines = new Crust("wc")
 //#endregion
 
 //#region stream
-export const upper = new Crust("upper").action(async ({ stdin, stdout }) => {
+export const upper = defineCommand("upper").action(async ({ stdin, stdout }) => {
 	const decoder = new TextDecoder();
 	// [!code highlight]
 	for await (const chunk of stdin.stream()) {
@@ -91,7 +91,7 @@ async function page(text: string, stdout: OutputStream, signal: AbortSignal): Pr
 	await once(child, "exit");
 }
 
-export const log = new Crust("log").action(async ({ stdout, signal }) => {
+export const log = defineCommand("log").action(async ({ stdout, signal }) => {
 	const text = Array.from({ length: 500 }, (_, i) => `line ${i + 1}\n`).join("");
 	// [!code highlight]
 	await page(text, stdout, signal);

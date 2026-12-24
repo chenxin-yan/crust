@@ -3,12 +3,12 @@ import { setTimeout } from "node:timers/promises";
 import { bold } from "@crustjs/style";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Crust, defineContext } from "../index.ts";
+import { defineCommand, defineContext } from "../index.ts";
 import { runInteractive } from "./interactive.ts";
 
 describe("runInteractive", () => {
 	it("keeps bytes as written and shows a character split across stderr writes", async () => {
-		const app = new Crust("test-cli").action(({ stdout, stderr }) => {
+		const app = defineCommand("test-cli").action(({ stdout, stderr }) => {
 			const reused = Buffer.from("a");
 			stdout.write(reused);
 			stderr.write(reused);
@@ -27,8 +27,9 @@ describe("runInteractive", () => {
 
 	it("replaces the app's Contexts for the run with the provide option", async () => {
 		const clock = defineContext("clock").setup(() => "real");
-		const app = new Crust("test-cli")
+		const app = defineCommand("test-cli")
 			.provide(clock())
+			.use(clock)
 			.action(async ({ ctx, stdout }) => stdout(await ctx.clock));
 
 		const run = runInteractive(app, [], { provide: [clock.of("fake")] });
@@ -39,7 +40,7 @@ describe("runInteractive", () => {
 	it("strips escape codes under FORCE_COLOR unless raw is set", async () => {
 		vi.stubEnv("FORCE_COLOR", "1");
 		try {
-			const app = new Crust("test-cli").action(({ stdout, stderr }) => {
+			const app = defineCommand("test-cli").action(({ stdout, stderr }) => {
 				stdout(bold("Done"));
 				stderr(bold("Warn"));
 			});
@@ -58,7 +59,7 @@ describe("runInteractive", () => {
 	});
 
 	it("cancels the run with exit code 130, as Ctrl-C does", async () => {
-		const app = new Crust("test-cli").action(async ({ signal, stderr }) => {
+		const app = defineCommand("test-cli").action(async ({ signal, stderr }) => {
 			stderr("Waiting");
 			await setTimeout(60_000, undefined, { signal });
 		});
@@ -71,7 +72,7 @@ describe("runInteractive", () => {
 	});
 
 	it("resolves done with the failure's exit code and rendered error", async () => {
-		const app = new Crust("test-cli").action(({ stderr }) => {
+		const app = defineCommand("test-cli").action(({ stderr }) => {
 			stderr("before failure");
 			throw new Error("boom");
 		});
@@ -86,7 +87,7 @@ describe("runInteractive", () => {
 	});
 
 	it("waitFor fails when the application completes without matching", async () => {
-		const app = new Crust("test-cli").action(({ stderr }) => {
+		const app = defineCommand("test-cli").action(({ stderr }) => {
 			stderr("done");
 		});
 

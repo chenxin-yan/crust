@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { Crust, CrustError, defineCommand, defineContext, defineExtension } from "crustjs";
+import { CrustError, defineCommand, defineContext, defineExtension } from "crustjs";
 import type { AnyCrust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { json, nextSteps, schema } from "crustjs/extensions";
@@ -45,31 +45,30 @@ async function connect(app: AnyCrust, options: McpToolsOptions = {}) {
 }
 
 const contributed = defineExtension("test:contrib").add(
-	defineCommand("extra", { description: "From an Extension" }, (c) =>
-		c.action(() => ({ from: "extension" })),
-	),
+	defineCommand("extra", { description: "From an Extension" }).action(() => ({
+		from: "extension",
+	})),
 );
 
-const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" })
+const fixture = defineCommand("fixture", { description: "Fixture", version: "1.2.3" })
 	.add(
-		defineCommand("echo", { description: "Echo input" }, (c) =>
-			c
-				.args({ name: "word", type: "string", required: true })
-				.flags({
-					times: { type: "number", default: 1 },
-					origin: { type: "url" },
-					tag: { type: "string", multiple: true },
-				})
-				.action(({ args, flags }) => ({
-					word: args.word.repeat(flags.times),
-					origin: flags.origin?.href,
-					tags: flags.tag,
-				})),
-		),
+		defineCommand("echo", { description: "Echo input" })
+			.args({ name: "word", type: "string", required: true })
+			.flags({
+				times: { type: "number", default: 1 },
+				origin: { type: "url" },
+				tag: { type: "string", multiple: true },
+			})
+			.action(({ args, flags }) => ({
+				word: args.word.repeat(flags.times),
+				origin: flags.origin?.href,
+				tags: flags.tag,
+			})),
 	)
 	.add(
-		defineCommand("fail", (c) =>
-			c.flags({ plain: { type: "boolean" }, coded: { type: "boolean" } }).action(({ flags }) => {
+		defineCommand("fail")
+			.flags({ plain: { type: "boolean" }, coded: { type: "boolean" } })
+			.action(({ flags }) => {
 				if (flags.plain) {
 					throw new Error("boom");
 				}
@@ -78,11 +77,11 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 				}
 				throw new CrustError("VALIDATION", "custom failure");
 			}),
-		),
 	)
 	.add(
-		defineCommand("slow", (c) =>
-			c.args({ name: "id", type: "string", required: true }).action(async ({ args, stdout }) => {
+		defineCommand("slow")
+			.args({ name: "id", type: "string", required: true })
+			.action(async ({ args, stdout }) => {
 				stdout(`start ${args.id}`);
 				await new Promise((resolve) => {
 					setTimeout(resolve, args.id === "a" ? 30 : 1);
@@ -90,9 +89,8 @@ const fixture = new Crust("fixture", { description: "Fixture", version: "1.2.3" 
 				stdout(`end ${args.id}`);
 				return { id: args.id };
 			}),
-		),
 	)
-	.add(defineCommand("secret", { hidden: true }, (c) => c.action(() => "hidden")))
+	.add(defineCommand("secret", { hidden: true }).action(() => "hidden"))
 	.extend(contributed);
 
 describe("createMcpServer", () => {
@@ -119,10 +117,10 @@ describe("createMcpServer", () => {
 
 	it("lists a large catalog in stable order and calls the last tool directly", async () => {
 		const names = Array.from({ length: 300 }, (_, i) => `project_${i}`);
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(mcp())
-			.add(...names.map((name) => defineCommand(name, (c) => c.action(() => name))))
-			.add(defineCommand("login", { mcp: false }, (c) => c.action(() => "signed in")));
+			.add(...names.map((name) => defineCommand(name).action(() => name)))
+			.add(defineCommand("login", { mcp: false }).action(() => "signed in"));
 		const client = await connect(app);
 		const list = async () => (await client.listTools()).tools.map((tool) => tool.name);
 		expect(await list()).toEqual(names);
@@ -133,14 +131,14 @@ describe("createMcpServer", () => {
 	});
 
 	it("lists a command's mcp hints as its annotations and leaves mcp: false commands out", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(mcp())
 			.add(
-				defineCommand("status", { mcp: { readOnlyHint: true, openWorldHint: false } }, (c) =>
-					c.action(() => "ok"),
+				defineCommand("status", { mcp: { readOnlyHint: true, openWorldHint: false } }).action(
+					() => "ok",
 				),
 			)
-			.add(defineCommand("login", { mcp: false }, (c) => c.action(() => "signed in")));
+			.add(defineCommand("login", { mcp: false }).action(() => "signed in"));
 		const client = await connect(app);
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([
@@ -150,13 +148,11 @@ describe("createMcpServer", () => {
 
 	it("rejects null arguments without running the command", async () => {
 		let ran = false;
-		const app = new Crust("cli").add(
-			defineCommand("probe", (c) =>
-				c.action(() => {
-					ran = true;
-					return { executed: true };
-				}),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("probe").action(() => {
+				ran = true;
+				return { executed: true };
+			}),
 		);
 		const client = await connect(app);
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test passes null arguments, as a client that ignores the schema does; the SDK's types forbid null.
@@ -195,12 +191,10 @@ describe("createMcpServer", () => {
 			properties: { name: { type: "string" } },
 			required: ["name"],
 		};
-		const app = new Crust("app").add(
-			defineCommand("create", (c) =>
-				c
-					.flags({ body: { type: "json", schema: jsonSchemaOutput(user) } })
-					.action(({ flags }) => ({ body: flags.body })),
-			),
+		const app = defineCommand("app").add(
+			defineCommand("create")
+				.flags({ body: { type: "json", schema: jsonSchemaOutput(user) } })
+				.action(({ flags }) => ({ body: flags.body })),
 		);
 		const client = await connect(app);
 		const [tool] = (await client.listTools()).tools;
@@ -277,9 +271,9 @@ describe("createMcpServer", () => {
 
 	it("carries nextSteps() blocks in completed and failed tool results", async () => {
 		class NotLoggedInError extends Error {}
-		const status = defineCommand("status", (c) => c.action(() => {}));
-		const login = defineCommand("login", (c) => c.action(() => {}));
-		const app = new Crust("cli")
+		const status = defineCommand("status").action(() => {});
+		const login = defineCommand("login").action(() => {});
+		const app = defineCommand("cli")
 			.extend(
 				nextSteps({
 					onError: (error) =>
@@ -289,18 +283,16 @@ describe("createMcpServer", () => {
 				}),
 			)
 			.add(
-				defineCommand("deploy", (c) =>
-					c
-						.use(nextSteps)
-						.flags({ fail: { type: "boolean" } })
-						.action(async ({ flags, ctx }) => {
-							(await ctx.nextSteps).add(status, undefined, "Check the deployment");
-							if (flags.fail) {
-								throw new NotLoggedInError("not logged in");
-							}
-							return { ok: true };
-						}),
-				),
+				defineCommand("deploy")
+					.use(nextSteps)
+					.flags({ fail: { type: "boolean" } })
+					.action(async ({ flags, ctx }) => {
+						(await ctx.nextSteps).add(status, undefined, "Check the deployment");
+						if (flags.fail) {
+							throw new NotLoggedInError("not logged in");
+						}
+						return { ok: true };
+					}),
 				status,
 				login,
 			);
@@ -336,9 +328,11 @@ describe("createMcpServer", () => {
 				defer(() => call.disposed.resolve());
 				return call;
 			});
-		const app = new Crust("cancellation").add(
-			defineCommand("wait", (c) =>
-				c.provide(session()).action(async ({ ctx, signal }) => {
+		const app = defineCommand("cancellation").add(
+			defineCommand("wait")
+				.provide(session())
+				.use(session)
+				.action(async ({ ctx, signal }) => {
 					const call = await ctx.session;
 					await new Promise<void>((resolve) => {
 						signal.addEventListener("abort", () => resolve(), { once: true });
@@ -346,7 +340,6 @@ describe("createMcpServer", () => {
 					});
 					signal.throwIfAborted();
 				}),
-			),
 		);
 		const client = await connect(app);
 		const controller = new AbortController();
@@ -373,17 +366,15 @@ describe("createMcpServer", () => {
 	it("binds prototype-named args and flags as own properties", async () => {
 		// `__proto__` itself never crosses the SDK: its request parsing drops the key
 		// before the handler runs. The manifest side is covered in tools.test.ts.
-		const app = new Crust("proto").add(
-			defineCommand("probe", (c) =>
-				c
-					.args({ name: "hasOwnProperty", type: "string", required: true })
-					.flags({ constructor: { type: "string" }, toString: { type: "number" } })
-					.action(({ args, flags }) => ({
-						own: args.hasOwnProperty,
-						constructor: flags.constructor ?? null,
-						toString: flags.toString ?? null,
-					})),
-			),
+		const app = defineCommand("proto").add(
+			defineCommand("probe")
+				.args({ name: "hasOwnProperty", type: "string", required: true })
+				.flags({ constructor: { type: "string" }, toString: { type: "number" } })
+				.action(({ args, flags }) => ({
+					own: args.hasOwnProperty,
+					constructor: flags.constructor ?? null,
+					toString: flags.toString ?? null,
+				})),
 		);
 		const client = await connect(app);
 		const { tools } = await client.listTools();
@@ -406,14 +397,12 @@ describe("createMcpServer", () => {
 
 	it("reads an ordinary result's next getter once", async () => {
 		let reads = 0;
-		const app = new Crust("getter").add(
-			defineCommand("probe", (c) =>
-				c.action(() => ({
-					get next() {
-						return ++reads;
-					},
-				})),
-			),
+		const app = defineCommand("getter").add(
+			defineCommand("probe").action(() => ({
+				get next() {
+					return ++reads;
+				},
+			})),
 		);
 		const client = await connect(app);
 		const result = await client.callTool({ name: "probe" });
@@ -450,16 +439,16 @@ describe("createMcpServer", () => {
 			required: ["id"],
 			additionalProperties: false,
 		};
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.add(
-				defineCommand("rm", (c) =>
-					c.result(jsonSchemaOutput({ $schema: DIALECT, ...user })).action(() => ({ id: 1 })),
-				),
+				defineCommand("rm")
+					.result(jsonSchemaOutput({ $schema: DIALECT, ...user }))
+					.action(() => ({ id: 1 })),
 			)
 			.add(
-				defineCommand("count", (c) =>
-					c.result(jsonSchemaOutput({ $schema: DIALECT, type: "number" })).action(() => 2),
-				),
+				defineCommand("count")
+					.result(jsonSchemaOutput({ $schema: DIALECT, type: "number" }))
+					.action(() => 2),
 			);
 		const client = await connect(app);
 		const { tools } = await client.listTools();
@@ -484,14 +473,16 @@ describe("createMcpServer", () => {
 	});
 
 	it("rejects Extension flags as unknown tool input, so they never select a handler", async () => {
-		const app = new Crust("cli").extend(json()).add(
-			defineCommand("users", (c) =>
-				c.result(jsonSchemaOutput({ type: "object" })).action(({ stdout }) => {
-					stdout("ID  NAME");
-					return { id: 1 };
-				}),
-			),
-		);
+		const app = defineCommand("cli")
+			.extend(json())
+			.add(
+				defineCommand("users")
+					.result(jsonSchemaOutput({ type: "object" }))
+					.action(({ stdout }) => {
+						stdout("ID  NAME");
+						return { id: 1 };
+					}),
+			);
 		const client = await connect(app);
 		const expected = {
 			content: [{ type: "text", text: JSON.stringify({ id: 1 }, null, 2) }],
@@ -512,10 +503,10 @@ describe("createMcpServer", () => {
 	});
 
 	it("reports text-only results of tools with an outputSchema as errors", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("count", (c) =>
-				c.result(jsonSchemaOutput({ type: "number" })).action(() => -0),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("count")
+				.result(jsonSchemaOutput({ type: "number" }))
+				.action(() => -0),
 		);
 		const client = await connect(app);
 		await client.listTools();
@@ -533,7 +524,7 @@ describe("createMcpServer", () => {
 	it("reports completion --output-dir as a success, though it returns no script", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "crust-mcp-completion-"));
 		cleanups.push(() => rm(dir, { recursive: true, force: true }));
-		const app = new Crust("cli", { version: "1.0.0" }).extend(completion());
+		const app = defineCommand("cli", { version: "1.0.0" }).extend(completion());
 		const client = await connect(app, { include: [["completion"]] });
 
 		const result = await client.callTool({
@@ -546,7 +537,7 @@ describe("createMcpServer", () => {
 	});
 
 	it("reports a completed run with a non-zero exit code as a tool error, content unchanged", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(
 				defineExtension("checks").onResult((result) =>
 					result && typeof result === "object" && "problems" in result
@@ -555,20 +546,20 @@ describe("createMcpServer", () => {
 				),
 			)
 			.add(
-				defineCommand("check", (c) =>
-					c.result(jsonSchemaOutput({ type: "object" })).action(() => ({ problems: 2 })),
-				),
+				defineCommand("check")
+					.result(jsonSchemaOutput({ type: "object" }))
+					.action(() => ({ problems: 2 })),
 			)
 			.add(
-				defineCommand("count", (c) =>
-					c.result(jsonSchemaOutput({ type: "number" })).action(({ exitCode, stdout }) => {
+				defineCommand("count")
+					.result(jsonSchemaOutput({ type: "number" }))
+					.action(({ exitCode, stdout }) => {
 						stdout("no count");
 						exitCode(1);
 						return -0;
 					}),
-				),
 			)
-			.add(defineCommand("ok", (c) => c.action(({ exitCode }) => exitCode(0))));
+			.add(defineCommand("ok").action(({ exitCode }) => exitCode(0)));
 		const client = await connect(app);
 		await client.listTools();
 		expect(await client.callTool({ name: "check" })).toEqual({
@@ -585,15 +576,13 @@ describe("createMcpServer", () => {
 	});
 
 	it("sends progress notifications for yielded events when the request has a progress token", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("sync", (c) =>
-				c.action(async function* () {
-					yield "fetching";
-					yield { done: 1, total: 2 };
-					yield "writing";
-					return { synced: 2 };
-				}),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("sync").action(async function* () {
+				yield "fetching";
+				yield { done: 1, total: 2 };
+				yield "writing";
+				return { synced: 2 };
+			}),
 		);
 		const client = await connect(app);
 		const progress: Array<unknown> = [];
@@ -609,13 +598,11 @@ describe("createMcpServer", () => {
 		]);
 	});
 
-	const singleEvent = new Crust("cli").add(
-		defineCommand("sync", (c) =>
-			c.action(async function* () {
-				yield "fetching";
-				return { synced: 1 };
-			}),
-		),
+	const singleEvent = defineCommand("cli").add(
+		defineCommand("sync").action(async function* () {
+			yield "fetching";
+			return { synced: 1 };
+		}),
 	);
 
 	it("sends no progress notifications without a progress token", async () => {
@@ -649,7 +636,7 @@ describe("createMcpServer", () => {
 
 describe("OpenAPI commands", () => {
 	const acme = defineApi(acmeApi).override({ listUsers: { hidden: true } });
-	const app = new Crust("acme", { description: "Acme" })
+	const app = defineCommand("acme", { description: "Acme" })
 		.extend(schema(), acme.extension)
 		.add(...acme.commands);
 
@@ -695,7 +682,9 @@ describe("OpenAPI commands", () => {
 			createUser: { mcp: false },
 		});
 		const client = await connect(
-			new Crust("acme").extend(mcp(), keyed.extension).add(...keyed.commands),
+			defineCommand("acme")
+				.extend(mcp(), keyed.extension)
+				.add(...keyed.commands),
 		);
 
 		const { tools } = await client.listTools();

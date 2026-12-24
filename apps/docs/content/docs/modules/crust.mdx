@@ -243,7 +243,7 @@ Each `bin` key is an installed command name and each value is the TypeScript ent
 - **Entry paths:** must be relative paths to existing files inside the project (containment is checked lexically; symlinks may point elsewhere). Two commands cannot share one entry (compared by real path).
 - **No `.crust/` entries:** an entry in `.crust/` (by path, symlink, or another spelling) or reached through a symlink inside `.crust/` is rejected, because a successful build replaces `.crust/`.
 - **Command names:** use letters, digits, `.`, `_`, and `-`, starting with a letter or digit. Names cannot differ only by case.
-- **Root command names:** a validated build requires each entry's root command to match its key, such as `new Crust("my-cli-admin")` for `"my-cli-admin": "src/admin.ts"`. `--no-validate` skips this check.
+- **Root command names:** a validated build requires each entry's root command to match its key, such as `defineCommand("my-cli-admin")` for `"my-cli-admin": "src/admin.ts"`. `--no-validate` skips this check.
 - **`npm link` shebang:** `npm link` runs the source entry directly, so it needs the runtime's shebang (`#!/usr/bin/env bun` or `#!/usr/bin/env node`), which `create-crust` templates include. `crust build` follows `crust.runtime` regardless and warns if the shebang names another runtime. Link `.crust/root` to test the built distribution instead.
 
 ## `package.json` configuration

@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const app = new Crust("hello").action(({ stdout }) => {
+const app = defineCommand("hello").action(({ stdout }) => {
 	stdout("Hello!");
 });
 

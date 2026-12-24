@@ -17,7 +17,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 // oxlint-disable-next-line import/no-namespace -- `vi.spyOn` replaces `which` and `runProcess` on the module object.
 import * as processUtils from "@crustjs/utils/process";
 import type { RunProcessResult } from "@crustjs/utils/process";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -330,7 +330,7 @@ describe("publish manifest validation", () => {
 				return ok;
 			});
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
-		const app = new Crust("test").add(publishCommand);
+		const app = defineCommand("test").add(publishCommand);
 		try {
 			const result = await captureExecute(app, ["publish"]);
 			expect(result.exitCode, result.stderr).toBe(0);
@@ -374,7 +374,7 @@ describe("publish manifest validation", () => {
 			const which = vi.spyOn(processUtils, "which").mockReturnValue("npm");
 			const runProcess = vi.spyOn(processUtils, "runProcess").mockResolvedValue(ok);
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(projectDir);
-			const app = new Crust("test").add(publishCommand);
+			const app = defineCommand("test").add(publishCommand);
 			chmodSync(projectDir, 0o555);
 			try {
 				const preview = await captureExecute(app, ["publish", "--dry-run"]);

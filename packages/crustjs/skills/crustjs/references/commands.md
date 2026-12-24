@@ -2,9 +2,11 @@
 
 ## Choose a route
 
-Use `.command(name, recipe)` for a local child. Return the configured builder from the recipe. For a command shared across files, export `defineCommand(name, metadata, recipe)` from `crustjs` and attach it with `.add(definition)`. A definition is inert, not an executable app. Keep recipes free of I/O: routing, snapshots and build validation can all materialize them.
+Define every command—root, group, or leaf—with `defineCommand(name, meta?)` from `crustjs` and attach children with `.add(...definitions)`. Chain `.args()`, `.flags()`, `.use()`, `.provide()`, `.add()`, `.group()`, `.extend()`, `.result()`, `.action()`, and `.print()` directly on it. Use `.as(name)` to register a copy under a different name without its aliases. Inside `.group(title, g => ...)`, use `g.add()` for a command group or `g.flags()` for a flag group.
 
-A matching subcommand or alias wins over a positional. A parent action is a default, not middleware for its children. Put a child-only flag after the child's name. For a collection of definitions, pass `.add(...commands)` once rather than assigning changing builder types in a loop. Let literal names and the builder infer the action input.
+Reserve terminal synchronous `.defer((command) => command...)` for genuinely expensive declaration work (such as a large generated subtree) that parent help and sibling commands shouldn't construct. Keep `.defer()` callbacks pure and free of I/O: routing, snapshots and build validation can all expand them, and failed expansions can run again.
+
+A matching subcommand or alias wins over a positional. A parent action is a default, not middleware for its children. Local `.flags()` never carry over to subcommands; put a child-only flag after the child's name. For a collection of definitions, pass `.add(...commands)` once rather than assigning changing builder types in a loop. Let literal names and the builder infer the action input.
 
 ## Choose a representation
 

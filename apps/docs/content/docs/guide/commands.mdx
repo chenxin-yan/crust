@@ -5,7 +5,7 @@ description: Define commands in one file or split them into modules.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Define an application with `new Crust(name)` and `.action()`. Pass the definition to `execute(app)` to run it in the terminal.
+Define any command—including your root CLI—with `defineCommand(name, meta?)` and `.action()`. Pass the root definition to `execute(app)` to run it in the terminal.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/hello.ts
@@ -23,14 +23,11 @@ Hello!
   [Terminal I/O](/docs/guide/terminal-io) for raw writes, stdin, and terminal detection.
 </Callout>
 
-Add subcommands in either way, or mix both in one app:
-
-- **`.command()` inline:** small CLIs, or short subcommands used only by this app.
-- **`defineCommand()` + `.add()`:** separate command files or reusable definitions.
+Every command uses the same `defineCommand()` builder, whether it runs standalone or attaches under a parent with `.add()`. Keep small CLIs in one file or split commands into separate modules without changing how they are written.
 
 ## Grow in one file
 
-In `.command(name, config?, recipe)`, `recipe` defines the subcommand's flags and action. The optional `config` takes the same metadata as `defineCommand()`, such as `description`. Call `.command()` inside `recipe` to nest another level.
+Create a subcommand with `defineCommand(name, meta?)` and attach it to a parent with `.add()`. Chain `.add()` inside a subcommand to nest another level.
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../../examples/guide/commands.ts
@@ -50,7 +47,7 @@ src/
 └── cli.ts
 ```
 
-Move a subcommand into its own file with `defineCommand()`, then attach it with `.add()`. Keep shared app setup in `app.ts` and the single `execute(app)` call in `cli.ts`.
+Move any `defineCommand()` into its own file and attach it with `.add()`. Keep shared app setup in `app.ts` and the single `execute(app)` call in `cli.ts`.
 
 <Steps>
 <Step>
@@ -60,9 +57,9 @@ Move a subcommand into its own file with `defineCommand()`, then attach it with 
   ../../../examples/guide/commands-split-files/commands/greet.ts
 </include>
 
-Importing a definition runs neither its recipe nor its action. The optional second argument is metadata: help and typo suggestions list the command from it, such as its `description`.
+Importing a definition runs no action. The optional second argument is metadata: help and typo suggestions read fields such as `description` from it.
 
-See the [`defineCommand()` options](/docs/api/crust#definecommandname-config-recipe) for aliases, custom usage, and hidden and deprecated commands, and [Documentation sections](#documentation-sections) for your own help text.
+See the [`defineCommand()` options](/docs/api/crust#definecommandname-meta) for aliases, custom usage, hidden and deprecated commands, `.as(name)` renaming, and [Documentation sections](#documentation-sections) for your own help text.
 
 </Step>
 <Step>
@@ -72,7 +69,7 @@ See the [`defineCommand()` options](/docs/api/crust#definecommandname-config-rec
   ../../../examples/guide/commands-split-files/app.ts
 </include>
 
-Set the CLI's name and description here, along with shared [Extensions](/docs/guide/extensions).
+Set the CLI's name, description, and `version` here, along with shared [Extensions](/docs/guide/extensions).
 
 </Step>
 <Step>
@@ -82,7 +79,7 @@ Set the CLI's name and description here, along with shared [Extensions](/docs/gu
   ../../../examples/guide/commands-split-files/cli.ts
 </include>
 
-`.add()` returns a new builder. Pass it to `execute()` to include the added commands.
+`.add()` returns a new definition. Pass it to `execute()` to include the added commands.
 
 ```sh
 $ my-cli greet Ada
@@ -91,6 +88,27 @@ Hello, Ada!
 
 </Step>
 </Steps>
+
+## Defer expensive declarations
+
+Ordinary commands chain `.args()`, `.flags()`, `.add()`, and `.action()` directly on `defineCommand()`. If a command builds a large subtree or runs expensive synchronous declaration work that sibling commands and parent help shouldn't pay for, finish it with [`.defer(callback)`](/docs/api/crust#defercallback):
+
+```ts
+import { defineCommand } from "crustjs";
+
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit", { description: "Audit state" }).action(({ stdout }) => stdout("ok")),
+    defineCommand("prune", { description: "Remove stale data" }).action(({ stdout }) =>
+      stdout("pruned"),
+    ),
+  ),
+);
+```
+
+- Parent help and typo suggestions read the static metadata from `defineCommand("admin", ...)` without running the `.defer()` callback.
+- `.defer()` is synchronous and terminal for body authoring: you cannot chain `.flags()`, `.add()`, or `.action()` after it, though you can still attach it with `.add()`, rename it with `.as(name)`, and run it once its dependencies are satisfied.
+- Expansion runs on first use (routing into the command, `snapshot()`, or validated `crust build`) and caches once it succeeds. Keep the callback free of side effects.
 
 ## How a command line is routed
 
@@ -104,7 +122,7 @@ Crust reads a command line from the left to choose the command that runs:
 
 ## Group commands and flags in help
 
-Add `examples` to a command's config and group commands or flags under headings with `.group(title, block)`. Use `g.add()` or `g.command()` for a command group, or `g.flags()` for a flag group. Each block holds one kind (mixing is a compile error) and blocks do not nest.
+Add `examples` to a command's metadata and group commands or flags under headings with `.group(title, block)`. Use `g.add()` for a command group or `g.flags()` for a flag group. Each block holds one kind (mixing is a compile error) and blocks do not nest.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/commands-groups.ts
@@ -140,7 +158,7 @@ Resources:
 
 ## Documentation sections
 
-Document what help can't infer, such as exit codes or environment variables, with `sections`: in a command's `defineCommand()` config, or in `new Crust()` metadata for the root.
+Document what help can't infer, such as exit codes or environment variables, with `sections` in a command's `defineCommand()` metadata:
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/commands-sections.ts
@@ -240,4 +258,4 @@ $ gh co 12
 checking out #12
 ```
 
-The aliases are input, not commands: help, completion, and typo suggestions don't list them, and this recipe expands only the first word.
+The aliases are input, not commands: help, completion, and typo suggestions don't list them, and this pattern expands only the first word.

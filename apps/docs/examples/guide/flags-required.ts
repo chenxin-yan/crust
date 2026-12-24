@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const publish = new Crust("publish")
+const publish = defineCommand("publish")
 	.flags({
 		// [!code highlight:2]
 		token: { type: "string", required: true },

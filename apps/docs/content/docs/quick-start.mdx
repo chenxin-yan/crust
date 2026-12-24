@@ -80,7 +80,7 @@ npm run test
 <Step>
 ### Add a subcommand
 
-Chain `.command()` onto the root:
+Define a subcommand with `defineCommand()` and attach it with `.add()`:
 
 <include lang="ts" meta='title="src/app.ts"'>
   ../../examples/quick-start/subcommand.ts
@@ -94,7 +94,7 @@ npm run dev -- Ada
 # Hello, Ada!
 ```
 
-`my-cli build` runs the subcommand. `my-cli Ada` still passes a name to the root action. For commands you want to reuse or [split across files](/docs/guide/commands#split-across-files), use `defineCommand()`.
+`my-cli build` runs the subcommand. `my-cli Ada` still passes a name to the root action. Because every command is an ordinary `defineCommand()` value, you can keep subcommands inline in one file or [split them across files](/docs/guide/commands#split-across-files).
 
 </Step>
 <Step>

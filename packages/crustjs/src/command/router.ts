@@ -29,7 +29,7 @@ export function commandNotFound(
 	commandPath: ReadonlyArray<string>,
 ): CrustError<"COMMAND_NOT_FOUND"> {
 	// Lazy: listing siblings reads only their static metadata, so an unrelated
-	// broken recipe cannot replace this error.
+	// broken deferred body cannot replace this error.
 	return commandNotFoundIn(createSnapshotProjector(parent)(parent), candidate, commandPath);
 }
 

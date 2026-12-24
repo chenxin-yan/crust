@@ -17,13 +17,13 @@ const runtimes = ["bun", ...(which("node") ? ["node"] : [])];
 // GUARD adds another listener that owns the signal; BUSY receives the signal during synchronous
 // work and returns before the event loop can handle it. After execute(), async work runs before the report line, then AFTER=exit calls
 // process.exit(code) and AFTER=zero sets process.exitCode = 0.
-const PROBE = `import { Crust, execute } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const PROBE = `import { defineCommand, execute } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 import { readFile } from "node:fs/promises";
 const { SIGNAL: SIGNALS, SECOND_AFTER, IGNORE, CAUSE, GUARD, BUSY, AFTER } = process.env;
 if (GUARD) process.on(SIGNALS, () => {});
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let exitCode;
-for (const SIGNAL of SIGNALS.split(",")) exitCode = await execute(new Crust("app")
+for (const SIGNAL of SIGNALS.split(",")) exitCode = await execute(defineCommand("app")
 	.action(async ({ signal, exitCode: setExitCode }) => {
 		// Signal listeners don't keep Node's event loop alive.
 		const keepAlive = setInterval(() => {}, 1_000);

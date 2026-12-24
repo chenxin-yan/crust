@@ -4,7 +4,7 @@ import { help } from "../../src/extensions/help.ts";
 import { nextSteps } from "../../src/extensions/next-steps.ts";
 // Compiled with `exactOptionalPropertyTypes` (on in the shared tsconfig), as a consumer would:
 // optional inputs commonly filled from optional flags accept an explicit `undefined`.
-import { run, at, Crust, defineCommand } from "../../src/index.ts";
+import { run, at, defineCommand } from "../../src/index.ts";
 
 declare const fromFlag: string | undefined;
 declare const maybeCount: number | undefined;
@@ -43,22 +43,20 @@ async function _promptsAcceptUndefined() {
 }
 
 async function _runInputAcceptsUndefined() {
-	const add = defineCommand("add", (c) =>
-		c
-			.args({ name: "title", type: "string" })
-			.flags({ count: { type: "number" } })
-			.action(() => {}),
-	);
-	const app = new Crust("app").extend(nextSteps()).add(add);
+	const add = defineCommand("add")
+		.args({ name: "title", type: "string" })
+		.flags({ count: { type: "number" } })
+		.action(() => {});
+	const app = defineCommand("app").extend(nextSteps()).add(add);
 	await run(app, ["add"], { args: { title: fromFlag }, flags: { count: maybeCount } });
 	await run(app, ["add"], { args: undefined, flags: undefined });
 	await at(app, ["add"]).run({ args: { title: fromFlag } });
 
-	defineCommand("next", (c) =>
-		c.use(nextSteps).action(async ({ ctx }) => {
+	defineCommand("next")
+		.use(nextSteps)
+		.action(async ({ ctx }) => {
 			(await ctx.nextSteps).add(add, { args: { title: fromFlag } }, fromFlag);
-		}),
-	);
+		});
 	nextSteps({ onError: () => [{ command: add, input: undefined, description: fromFlag }] });
 	help({ onUnknownCommand: undefined });
 }

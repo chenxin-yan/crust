@@ -1,13 +1,13 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { run, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { skills } from "./extension.ts";
 
 function host() {
-	const deploy = defineCommand("deploy", (command) =>
-		command.flags({ force: { type: "boolean" } }).action(() => {}),
-	);
-	return new Crust("cli").add(deploy);
+	const deploy = defineCommand("deploy")
+		.flags({ force: { type: "boolean" } })
+		.action(() => {});
+	return defineCommand("cli").add(deploy);
 }
 
 function _typecheckDefaultNameKeepsHostTreeClosed() {

@@ -3,7 +3,7 @@
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { defineArg, defineFlag } from "../api/flags.ts";
-import { Crust, defineCommand } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 
 declare const indexed: {
 	[name: `f${string}`]: { type: "string" };
@@ -21,7 +21,7 @@ declare const mixed: typeof indexed & { verbose: { type: "boolean" } };
 	// @ts-expect-error an unknown key set to `undefined` is still unknown
 	defineFlag({ type: "string", requried: undefined });
 	// @ts-expect-error a list mode is an argument's, not a flag's
-	new Crust("tool").flags({ cmd: { type: "string", variadic: "passthrough" } });
+	defineCommand("tool").flags({ cmd: { type: "string", variadic: "passthrough" } });
 }
 
 {
@@ -38,32 +38,32 @@ declare const mixed: typeof indexed & { verbose: { type: "boolean" } };
 {
 	// .flags(): inline, reused, and on an inline child
 	const token = defineFlag({ type: "string" });
-	new Crust("tool").flags({ token, mode: { type: "string", choices: ["a", "b"] } });
+	defineCommand("tool").flags({ token, mode: { type: "string", choices: ["a", "b"] } });
 	// @ts-expect-error `chocies` is not a flag property
-	new Crust("tool").flags({ mode: { type: "string", chocies: ["a", "b"] } });
+	defineCommand("tool").flags({ mode: { type: "string", chocies: ["a", "b"] } });
 	// @ts-expect-error a plain flag with a misspelled key
-	new Crust("tool").flags({ verbose: { type: "boolean", descripton: "More output" } });
+	defineCommand("tool").flags({ verbose: { type: "boolean", descripton: "More output" } });
 	// @ts-expect-error a misspelled key set to `undefined`
-	new Crust("tool").flags({ out: { type: "string", requried: undefined } });
-	new Crust("tool").command("deploy", (command) =>
+	defineCommand("tool").flags({ out: { type: "string", requried: undefined } });
+	defineCommand("tool").add(
 		// @ts-expect-error `defualt` is not a flag property
-		command.flags({ region: { type: "string", defualt: "us" } }),
+		defineCommand("deploy").flags({ region: { type: "string", defualt: "us" } }),
 	);
 	// A named key is checked as itself beside an index signature, whose value type does not show it,
 	// also when another key outside the pattern makes the record's keys look closed.
 	// @ts-expect-error `requried` on the named key `foo`
-	new Crust("tool").flags(indexed);
+	defineCommand("tool").flags(indexed);
 	// @ts-expect-error `requried` on the named key `foo`
-	new Crust("tool").flags(mixed);
+	defineCommand("tool").flags(mixed);
 }
 
 {
 	// .args()
-	new Crust("tool").args({ name: "target", type: "string", required: true });
+	defineCommand("tool").args({ name: "target", type: "string", required: true });
 	// @ts-expect-error `requird` is not an argument property
-	new Crust("tool").args({ name: "target", type: "string", requird: true });
+	defineCommand("tool").args({ name: "target", type: "string", requird: true });
 	// @ts-expect-error a misspelled key set to `undefined`
-	new Crust("tool").args({ name: "target", type: "string", requird: undefined });
+	defineCommand("tool").args({ name: "target", type: "string", requird: undefined });
 }
 
 {
@@ -82,10 +82,10 @@ declare const mixed: typeof indexed & { verbose: { type: "boolean" } };
 
 {
 	// Command config: a misspelled key beside a valid one
-	defineCommand("deploy", { description: "Deploy", hidden: true }, (command) => command);
+	defineCommand("deploy", { description: "Deploy", hidden: true });
 	// @ts-expect-error `hiden` is not a command property
-	defineCommand("deploy", { description: "Deploy", hiden: true }, (command) => command);
-	new Crust("tool").command("deploy", { description: "Deploy" }, (command) => command);
+	defineCommand("deploy", { description: "Deploy", hiden: true });
+	defineCommand("tool").add(defineCommand("deploy", { description: "Deploy" }));
 	// @ts-expect-error `descripton` is not a command property
-	new Crust("tool").command("deploy", { descripton: "Deploy", hidden: true }, (command) => command);
+	defineCommand("tool").add(defineCommand("deploy", { descripton: "Deploy", hidden: true }));
 }

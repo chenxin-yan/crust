@@ -43,7 +43,7 @@ Merge these fields into your `package.json`, keeping your dependencies:
 }
 ```
 
-- **`bin`:** the key must match your root command, `new Crust("my-cli")`.
+- **`bin`:** the key must match your root command, `defineCommand("my-cli")`.
 - **`private`:** keeps the source project from being published. Crust generates separate publishable packages in `.crust/`.
 - **`crust.runtime`:** `bun` or `node` (inferred [when omitted](/docs/modules/crust#packagejson-configuration)).
 - **`crust.artifact`:** required (`"package"` or `"binary"`), independent of runtime. `--artifact` overrides it for one build.

@@ -7,9 +7,8 @@ import { CrustError } from "../errors.ts";
 import type { CaughtError, DefinitionErrorReason } from "../errors.ts";
 import type { FlagDef, FlagsDef, InvocationIO } from "../types.ts";
 import type { ContextResolver, ErasedContextBag, ValidatedFlags } from "./context-resolver.ts";
-import type { ExtensionProvider } from "./extensions-install.ts";
-import { cloneFlagRegistry, registerFlag } from "./node.ts";
-import type { CommandContext, CommandNode } from "./node.ts";
+import { registerFlag } from "./node.ts";
+import type { CommandNode } from "./node.ts";
 
 function isDisposableValue(value: ContextValue): value is Disposable | AsyncDisposable {
 	if (value === null || (typeof value !== "object" && typeof value !== "function")) {
@@ -90,7 +89,7 @@ function afterDisposal(name: string): Promise<never> {
 	);
 }
 
-// The last provider of each name wins, both at registration and when a Context is pulled.
+// Invocation replacements follow the prepared providers.
 function providersByName(contexts: ReadonlyArray<AnyContextInstance>) {
 	const providers = new Map<string, AnyContextInstance>();
 	for (const instance of contexts) {
@@ -266,11 +265,13 @@ function createFullContextResolver(
 			return emptyBag;
 		}
 		const bag: ErasedContextBag = {};
+
 		const add = (source: AnyContextFactory | AnyContextInstance): void => {
 			const name = contextNameOf(source);
 			if (Object.hasOwn(bag, name)) {
 				return;
 			}
+
 			Object.defineProperty(bag, name, {
 				enumerable: true,
 				get: () => pull(origin, name),
@@ -288,7 +289,15 @@ function createFullContextResolver(
 		for (const source of sources) {
 			add(source);
 		}
-		Object.defineProperty(bag, contextSources, { value: Object.freeze([...sources]) });
+		// Adapters see only the effective providers actually consumed, in provider
+		// order (not .use() order). Avoid scanning the whole scope for ordinary reads.
+		let visible: ReadonlyArray<AnyContextFactory | AnyContextInstance> | undefined;
+		Object.defineProperty(bag, contextSources, {
+			get: () =>
+				(visible ??= Object.freeze(
+					origin ? [...sources] : contexts.filter(({ name }) => Object.hasOwn(bag, name)),
+				)),
+		});
 		Object.freeze(bag);
 		if (sources.length === 0) {
 			emptyBag = bag;
@@ -320,38 +329,6 @@ function createFullContextResolver(
 	};
 }
 
-/** Check only declared availability; setup, callback values, and cycles belong to invocation. */
-function validateContextAvailability(
-	contexts: ReadonlyArray<AnyContextInstance>,
-	sources: ReadonlyArray<AnyContextInstance | AnyContextFactory>,
-): void {
-	const providers = providersByName(contexts);
-	const visited = new Set<AnyContextInstance | AnyContextFactory>();
-	const visit = (source: AnyContextInstance | AnyContextFactory): void => {
-		if (visited.has(source)) {
-			return;
-		}
-		visited.add(source);
-		const name = contextNameOf(source);
-		const provider = providers.get(name);
-		if (!provider) {
-			throw contextError(name, "missing-context", `No provider for Context "${name}"`);
-		}
-		// A demanded factory needs what its provider's setup uses: nothing for an `.of()` value.
-		for (const dependency of ("contextName" in source ? provider : source).use) {
-			visit(dependency);
-		}
-	};
-	for (const source of sources) {
-		visit(source);
-	}
-}
-
-/** The factories `demands` declare: a demanded instance (an Extension's provided Context) declares its own. */
-function demandedFactories(demands: CommandNode["demands"]): Array<AnyContextFactory> {
-	return demands.map((demand) => ("contextName" in demand ? demand : demand.factory));
-}
-
 /** Declared factories and their dependencies, transitively, each once. */
 function declaredContextFactories(
 	factories: ReadonlyArray<AnyContextFactory>,
@@ -370,41 +347,45 @@ function declaredContextFactories(
 	return [...visited];
 }
 
-/** Names of the Contexts whose flags {@link installContextFlags} installs for `factories`. */
-function declaredContextNames(factories: ReadonlyArray<AnyContextFactory>): Set<string> {
-	return new Set(declaredContextFactories(factories).map((factory) => factory.contextName));
+/** Each name in a command's input has a single definition, including dependencies above an `.of()` cut. */
+function matchesInput(node: CommandNode, name: string, owned: FlagsDef): boolean {
+	const flags = node.flagContexts.get(name) ?? [];
+	return (
+		flags.length === Object.keys(owned).length &&
+		flags.every((flag) => {
+			const parsed = node.ownedFlags[flag];
+			const def = owned[flag];
+			return parsed !== undefined && def !== undefined && sameFlag(parsed, def);
+		})
+	);
 }
 
-// Attach each owner's flags immediately so a collision in the same call names that owner.
-function registerContextFlags(
+function installContextFlags(
 	node: CommandNode,
-	owners: Map<string, ReadonlyArray<string>>,
-	name: string,
-	flags: ReadonlyArray<[string, FlagDef]>,
+	factories: ReadonlyArray<AnyContextFactory>,
+	path: string,
 ): void {
-	for (const [flag, def] of flags) {
-		registerFlag(node, flag, def, "owned", `Context "${name}"`);
-	}
-	owners.set(name, [...(owners.get(name) ?? []), ...flags.map(([flag]) => flag)]);
+	const owners = new Map<string, ReadonlyArray<string>>();
 	node.flagContexts = owners;
-}
-
-/**
- * Register the owned flags of each declared Context and, transitively, of the Contexts its setup
- * uses: what the types know. A flag a same-name declaration or provider already installed is
- * shared; {@link checkProvidedContextFlags} requires every declaration to equal the provider.
- */
-function installContextFlags(node: CommandNode, factories: ReadonlyArray<AnyContextFactory>): void {
-	// The map may be shared with other nodes: copy it once, on the first change.
-	let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
-	for (const { contextName, ownedFlags } of declaredContextFactories(factories)) {
-		const installed = node.flagContexts.get(contextName) ?? [];
-		const added = Object.entries(ownedFlags).filter(([flag]) => !installed.includes(flag));
-		if (added.length === 0) {
+	for (const { contextName: name, ownedFlags } of declaredContextFactories(factories)) {
+		if (owners.has(name)) {
+			if (typeof __CRUST_BUILT__ === "undefined" && !matchesInput(node, name, ownedFlags)) {
+				throw contextError(
+					name,
+					"context-flags-not-parsed",
+					`Same-name Contexts on command "${path}" must own the same flags. Use the same factory for Context "${name}" in every .use().`,
+				);
+			}
 			continue;
 		}
-		flagContexts ??= new Map(node.flagContexts);
-		registerContextFlags(node, flagContexts, contextName, added);
+		const entries = Object.entries(ownedFlags);
+		for (const [flag, def] of entries) {
+			registerFlag(node, flag, def, "owned", `Context "${name}"`, path);
+		}
+		owners.set(
+			name,
+			entries.map(([flag]) => flag),
+		);
 	}
 }
 
@@ -447,73 +428,90 @@ function sameFlags(a: FlagsDef, b: FlagsDef): boolean {
 	);
 }
 
-/**
- * Once `node`'s providers are final, for the `declared` Contexts (with their dependencies): the
- * installed definition of each declared flag, possibly shared with a same-name Context installed
- * earlier, must equal the declared one; a provider of another factory must own exactly the flags
- * of each same-name declaration; and the Contexts such a provider uses must own only flags `node`
- * parses.
- */
-function checkProvidedContextFlags(
-	node: CommandNode,
-	declared: ReadonlyArray<AnyContextFactory>,
+function checkDuplicateProviders(
+	instances: ReadonlyArray<AnyContextInstance>,
+	path: string,
+	tier: string,
 ): void {
-	if (declared.length === 0) {
-		return;
+	const seen = new Set<string>();
+	for (const { name } of instances) {
+		if (seen.has(name)) {
+			throw contextError(
+				name,
+				"duplicate-owner",
+				`Context "${name}" has multiple providers in ${tier} on command "${path}". Supply it only once at this scope.`,
+			);
+		}
+		seen.add(name);
 	}
-	const providers = new Map<string, AnyContextInstance>();
-	for (const { instance } of node.contexts) {
-		providers.set(instance.name, instance);
-	}
-	const factories = declaredContextFactories(declared);
-	const visited = new Set(factories.map((factory) => factory.contextName));
-	const replacementDependencies: Array<AnyContextFactory> = [];
-	for (const factory of factories) {
+}
+
+/**
+ * Validate the selected graph, not the order in which it was assembled. Reachable providers
+ * must also be able to read all their flags. Check unused providers where they are introduced:
+ * a descendant can shadow a dependency without using the inherited provider.
+ */
+function validateProviders(
+	node: CommandNode,
+	path: string,
+	providers: ReadonlyMap<string, AnyContextInstance>,
+	introduced: ReadonlyArray<AnyContextInstance>,
+): void {
+	const checked = new Set<string>();
+	const visiting = new Set<string>();
+	const visit = (factory: AnyContextFactory, consumed: boolean): void => {
 		const name = factory.contextName;
-		for (const [flag, def] of Object.entries(factory.ownedFlags)) {
-			const parsed = node.ownedFlags[flag];
-			if (parsed !== undefined && sameFlag(parsed, def)) {
-				continue;
-			}
-			throw contextError(
-				name,
-				"context-flags-not-parsed",
-				`Flag "${flag}" that command "${node.meta.name}" parses for Context "${name}" differs from the definition of the Context "${name}" it declares with .use(). Same-name Contexts on one command must own the same flags: change the declared Context, or use the same factory.`,
-			);
-		}
-		const provider = providers.get(name);
-		if (!provider || provider.factory === factory) {
-			continue;
-		}
-		if (!sameFlags(factory.ownedFlags, provider.ownedFlags)) {
-			throw contextError(
-				name,
-				"context-flags-not-parsed",
-				`Context "${name}" provided to command "${node.meta.name}" does not own the same flags as the Context "${name}" it declares with .use(). A provider of another factory must own exactly the declared flags: change the declared Context, or provide the same factory (for example its .of()).`,
-			);
-		}
-		replacementDependencies.push(...provider.use);
-	}
-	// An array visits entries pushed while iterating, so dependencies are followed transitively.
-	for (const { contextName: name } of replacementDependencies) {
-		if (visited.has(name)) {
-			continue;
-		}
-		visited.add(name);
 		const provider = providers.get(name);
 		if (!provider) {
-			continue;
+			throw contextError(
+				name,
+				"missing-context",
+				`No provider for Context "${name}" on command "${path}". Add .provide(${name}(...)) to this command or an ancestor.`,
+			);
 		}
-		const installed = node.flagContexts.get(name) ?? [];
-		const unparsed = Object.keys(provider.ownedFlags).find((flag) => !installed.includes(flag));
-		if (unparsed !== undefined) {
+		// Each same-name declaration must agree with the provider, even in a shared graph.
+		if (provider.factory !== factory && !sameFlags(factory.ownedFlags, provider.ownedFlags)) {
 			throw contextError(
 				name,
 				"context-flags-not-parsed",
-				`Context "${name}", used by a replacement provider on command "${node.meta.name}", owns flag "${unparsed}", which the command does not parse. Declare it with .use(${name}) too, or provide the declared Context's own factory.`,
+				`Context "${name}" provided to command "${node.meta.name}" does not own the same flags as the Context "${name}" it declares with .use(). A provider of another factory must own exactly the declared flags: change the declared Context, or provide the same factory (for example its .of()). Command path: "${path}".`,
 			);
 		}
-		replacementDependencies.push(...provider.use);
+		if (checked.has(name)) {
+			return;
+		}
+		if (visiting.has(name)) {
+			const cycle = [...visiting, name].map((part) => `"${part}"`).join(" -> ");
+			throw contextError(
+				name,
+				"context-cycle",
+				`Context dependency cycle on command "${path}": ${cycle}`,
+			);
+		}
+		if (consumed && !matchesInput(node, name, provider.ownedFlags)) {
+			throw contextError(
+				name,
+				"context-flags-not-parsed",
+				`Context "${name}", used by a replacement provider on command "${path}", owns flags the command does not parse. Declare it with .use(${name}) too, or provide the declared Context's own factory.`,
+			);
+		}
+		visiting.add(name);
+		for (const dependency of provider.use) {
+			visit(dependency, consumed);
+		}
+		visiting.delete(name);
+		checked.add(name);
+	};
+
+	// Always visit consumers first: a shared dependency must pass the stricter flag check.
+	for (const demand of node.demands) {
+		visit("contextName" in demand ? demand : demand.factory, true);
+	}
+	for (const factory of node.hookContexts ?? []) {
+		visit(factory, true);
+	}
+	for (const provider of introduced) {
+		visit(provider.factory, false);
 	}
 }
 
@@ -549,141 +547,90 @@ function applyNodeContextSections(
 	if (!instances.some((instance) => instance.sections.length > 0)) {
 		return;
 	}
-	const effective = [...providersByName(instances).values()];
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		checkContextSectionTitles(node, path, effective);
+		checkContextSectionTitles(node, path, instances);
 	}
-	// An override without sections can shadow the only provider that had any.
-	const sections = effective.flatMap((instance) => instance.sections);
-	if (sections.length > 0) {
-		node.meta.sections = [...(node.meta.sections ?? []), ...sections];
-	}
+	const sections = instances.flatMap((instance) => instance.sections);
+	node.meta.sections = [...(node.meta.sections ?? []), ...sections];
 }
 
-/**
- * Context instances whose sections document `node`: its own providers. The
- * prepared root's Contexts are exactly its own and the Extensions' providers, in
- * resolution order, so the provider that wins a name also supplies its sections.
- */
-function sectionContextsFor(node: CommandNode, isRoot: boolean): ReadonlyArray<AnyContextInstance> {
-	return isRoot ? node.contexts.map(({ instance }) => instance) : node.providedContexts;
-}
+/** Resolve one placement against its prepared parent. Explicit bindings always outrank defaults. */
+const prepare: ContextRuntime["prepare"] = (node, path, parent, defaults, hookContexts) => {
+	const local = node.providedContexts;
+	if (
+		parent &&
+		local.length === 0 &&
+		defaults.length === 0 &&
+		node.demands.length === 0 &&
+		hookContexts.length === 0
+	) {
+		// No change in supply and no reads. Descendants can still consume the prepared scope.
+		node.contexts = parent.contexts;
+		if (parent.contextDefaults) {
+			node.contextDefaults = parent.contextDefaults;
+		}
+		return;
+	}
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		checkDuplicateProviders(local, path, ".provide()");
+		checkDuplicateProviders(defaults, path, "Extension defaults");
+	}
+	const providers = providersByName(parent?.contexts ?? []);
+	const defaultNames = new Set(parent?.contextDefaults);
+	for (const instance of defaults) {
+		if (!providers.has(instance.name) || defaultNames.has(instance.name)) {
+			providers.delete(instance.name);
+			providers.set(instance.name, instance);
+			defaultNames.add(instance.name);
+		}
+	}
+	for (const instance of local) {
+		// Move a shadowing provider to its actual position in the effective order.
+		providers.delete(instance.name);
+		providers.set(instance.name, instance);
+		defaultNames.delete(instance.name);
+	}
+	node.contexts = [...providers.values()];
+	node.contextDefaults = defaultNames;
+	node.hookContexts = hookContexts;
+	const factories = node.demands.map((demand) =>
+		"contextName" in demand ? demand : demand.factory,
+	);
+	factories.push(...hookContexts);
+	installContextFlags(node, factories, path);
+	const introduced = [...defaults.filter((instance) => defaultNames.has(instance.name)), ...local];
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		validateProviders(node, path, providers, introduced);
+	}
+	applyNodeContextSections(node, path, introduced);
+};
 
-/**
- * A copy of `parent`, the root or its `.add()`-time state, with Extension
- * providers installed. Context resolution is last-write-wins, as the types infer:
- * each provider follows the root Contexts provided before its Extension's last
- * `.extend()` and precedes later ones, so a command's own `.provide()` always wins.
- * Their owned flags precede the parent's flags.
- */
-function installExtensionProviders(
-	parent: CommandNode,
-	providers: ReadonlyArray<ExtensionProvider>,
-): CommandNode {
-	// Root Contexts only append, so `parent`'s are a prefix of the final root's, and
-	// positions never decrease along the final Extension list.
-	const contexts: Array<CommandContext> = [];
-	let next = 0;
-	for (const { instance, position, extension } of providers) {
-		for (const context of parent.contexts.slice(next, position)) {
-			contexts.push(context);
-		}
-		next = position;
-		contexts.push({ instance, extension });
-	}
-	for (const context of parent.contexts.slice(next)) {
-		contexts.push(context);
-	}
-	// Accumulated per name: a same-name parent provider's flags stay installed beside these.
-	const flagContexts = new Map<string, ReadonlyArray<string>>();
-	for (const [name, flags] of [
-		...providers.map(({ instance }) => [instance.name, Object.keys(instance.ownedFlags)] as const),
-		...parent.flagContexts,
-	]) {
-		if (flags.length > 0) {
-			flagContexts.set(name, [...(flagContexts.get(name) ?? []), ...flags]);
-		}
-	}
-	const node: CommandNode = {
-		...parent,
-		localFlags: {},
-		ownedFlags: {},
-		flagContexts,
-		effectiveFlags: {},
-		flagSpellings: new Map(),
-		contexts,
-	};
-	for (const { instance } of providers) {
-		for (const [name, def] of Object.entries(instance.ownedFlags)) {
-			registerFlag(node, name, def, "owned");
-		}
-	}
-	for (const [name, def] of Object.entries(parent.effectiveFlags)) {
-		registerFlag(node, name, def, Object.hasOwn(parent.localFlags, name) ? "local" : "owned");
-	}
-	return node;
-}
-
-/** `.provide(...instances)` on `source`, whose copy with the instances as Contexts is `cloned`. */
-function provideContext(
-	source: CommandNode,
-	cloned: CommandNode,
-	instances: ReadonlyArray<AnyContextInstance>,
-): void {
-	// The new instances are themselves available. Only their dependencies need a lookup.
-	if (instances.some((instance) => instance.use.length > 0)) {
-		validateContextAvailability(
-			[
-				// Applied only at preparation, but already available to this node.
-				...source.extensions.flatMap(({ extension }) => extension.provide),
-				...cloned.contexts.map(({ instance }) => instance),
-			],
-			instances,
-		);
-	}
-	let declared: Set<string> | undefined;
-	// Shared with the source builder: copied once, on the first change.
-	let flagContexts: Map<string, ReadonlyArray<string>> | undefined;
-	for (const instance of instances) {
-		const flags = Object.entries(instance.ownedFlags);
-		if (flags.length === 0) {
-			continue;
-		}
-		declared ??= declaredContextNames([
-			...source.inheritedDemands,
-			...demandedFactories(source.demands),
-		]);
-		// Fulfilling a `.use()` demand of this command or an inline ancestor shares the flags it
-		// installed; preparation checks that the provider owns exactly those.
-		if (declared.has(instance.name)) {
-			continue;
-		}
-		if (!flagContexts) {
-			Object.assign(cloned, cloneFlagRegistry(source));
-			flagContexts = new Map(source.flagContexts);
-		}
-		registerContextFlags(cloned, flagContexts, instance.name, flags);
-	}
-}
-
-/** Appends the `provide` option's instances to `contexts`: the resolver takes the last of a name. */
-function mergeProvideReplacements(
-	contexts: Array<AnyContextInstance>,
-	replacements: ReadonlyArray<AnyContextInstance>,
-): void {
+/** Invocation overrides are not visible to build validation, so check them in built CLIs too. */
+const mergeProvideReplacements: ContextRuntime["mergeProvideReplacements"] = (
+	contexts,
+	replacements,
+	node,
+	path,
+) => {
+	checkDuplicateProviders(replacements, path, "the provide option");
+	const providers = providersByName(contexts);
 	for (const replacement of replacements) {
-		const replaced = contexts.findLast(({ name }) => name === replacement.name);
-		// Its setup receives the flags parsed for the Context it replaces.
+		const replaced = providers.get(replacement.name);
 		if (replaced && !sameFlags(replaced.ownedFlags, replacement.ownedFlags)) {
 			throw contextError(
 				replacement.name,
 				"context-flags-not-parsed",
-				`Context "${replacement.name}" given to the provide option does not own the same flags as the Context "${replacement.name}" it replaces: pass the same factory (for example its .of()).`,
+				`Context "${replacement.name}" given to the provide option does not own the same flags as the Context "${replacement.name}" it replaces on command "${path}": pass the same factory (for example its .of()).`,
 			);
 		}
-		contexts.push(replacement);
+		providers.delete(replacement.name);
+		providers.set(replacement.name, replacement);
 	}
-}
+	// An override is supplied to the invocation, not declared on the selected command.
+	// Check its graph only if an action or hook actually depends on it here.
+	validateProviders(node, path, providers, []);
+	contexts.splice(0, contexts.length, ...providers.values());
+};
 
 /** The bag an `onError` hook gets for a failure before dispatch: every Context in it rejects. */
 function unavailableContext(): ErasedContextBag {
@@ -699,28 +646,8 @@ function unavailableContext(): ErasedContextBag {
 /** @internal The one Context runtime, which `defineContext()` puts on every handle it makes. */
 export const contextRuntime: ContextRuntime = {
 	createResolver: createFullContextResolver,
-	validateAvailability: validateContextAvailability,
 	declaredContextFactories,
-	demandedFactories,
-	installFlags(node, demands) {
-		installContextFlags(node, demandedFactories(demands));
-	},
-	provide: provideContext,
-	checkProvidedFlags(node, inheritedDemands, demands, hookContexts) {
-		// A definition check. Tested here as well as at the call: this object refers to the
-		// method either way, and only an empty one lets a build drop the check.
-		if (typeof __CRUST_BUILT__ === "undefined") {
-			checkProvidedContextFlags(node, [
-				...inheritedDemands,
-				...demandedFactories(demands),
-				...hookContexts,
-			]);
-		}
-	},
-	installExtensionProviders,
-	applyNodeContextSections(node, path, isRoot) {
-		applyNodeContextSections(node, path, sectionContextsFor(node, isRoot));
-	},
+	prepare,
 	mergeProvideReplacements,
 	unavailableContext,
 };

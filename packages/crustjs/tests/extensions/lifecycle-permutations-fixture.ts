@@ -3,7 +3,7 @@
 import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { didYouMean, help, noColor, version } from "../../src/extensions/index.ts";
-import { execute, Crust, defineCommand, defineExtension } from "../../src/index.ts";
+import { execute, defineCommand, defineExtension } from "../../src/index.ts";
 import { defined } from "./helpers.ts";
 
 // One argv case per process; every `.extend()` order runs in turn, separated by
@@ -40,14 +40,12 @@ const wrap = defineExtension("acme:wrap").postRun((ctx, outcome) =>
 	ctx.stderr(`[wrap] ${outcome.status}`),
 );
 
-const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
-	command.action(({ stdout }) => stdout(`deployed to ${process.env.ACME_STAGE}`)),
+const deploy = defineCommand("deploy", { description: "Deploy the app" }).action(({ stdout }) =>
+	stdout(`deployed to ${process.env.ACME_STAGE}`),
 );
-const db = defineCommand("db", { description: "Database tasks" }, (command) =>
-	command.add(
-		defineCommand("migrate", { description: "Run migrations" }, (child) =>
-			child.action(({ stdout }) => stdout("migrated")),
-		),
+const db = defineCommand("db", { description: "Database tasks" }).add(
+	defineCommand("migrate", { description: "Run migrations" }).action(({ stdout }) =>
+		stdout("migrated"),
 	),
 );
 
@@ -76,7 +74,7 @@ for (const order of orders<(typeof extensions)[number]>(extensions)) {
 	const marker = `@@${index++} ${order.map((extension) => extension.id).join(",")}@@\n`;
 	writeProcessOutput(1, marker);
 	writeProcessOutput(2, marker);
-	const app = new Crust("my-cli", { version: "0.2.0" })
+	const app = defineCommand("my-cli", { version: "0.2.0" })
 		.add(deploy, db)
 		.extend(...order)
 		.action(({ stdout }) => stdout("hello"));

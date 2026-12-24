@@ -23,11 +23,11 @@ The command examples also use [`crustjs`](/docs/modules/core#install). No framew
 Run `bun run src/cli.ts` in a terminal. The app displays `Hello` until you press Ctrl+C.
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { TextRenderable } from "@opentui/core";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui(
     (r) => {
       r.root.add(new TextRenderable(r, { content: "Hello" }));
@@ -67,11 +67,11 @@ preload = ["@opentui/solid/preload"]
 ```
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { render } from "@opentui/solid";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => render(() => <text>Hello</text>, r), { signal }),
 );
 
@@ -87,11 +87,11 @@ npm install @opentui/react react
 Set `"jsx": "react-jsx"` and `"jsxImportSource": "@opentui/react"` in `tsconfig.json` under `compilerOptions`.
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { runTui } from "@crustjs/tui";
 import { createRoot } from "@opentui/react";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => createRoot(r).render(<text>Hello</text>), { signal }),
 );
 

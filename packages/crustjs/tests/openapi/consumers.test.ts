@@ -6,7 +6,7 @@ import { parseJsonText } from "@crustjs/utils/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import { schema } from "../../src/extensions/index.ts";
-import { Crust } from "../../src/index.ts";
+import { defineCommand } from "../../src/index.ts";
 import { defineApi } from "../../src/openapi/index.ts";
 import { writeSkills } from "../../src/skills/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
@@ -14,7 +14,7 @@ import { acmeApi, requestBodySchema, userSchema } from "./fixtures/consumers.ts"
 import { jsonObject } from "./helpers.ts";
 
 const acme = defineApi(acmeApi).override({ listUsers: { hidden: true } });
-const app = new Crust("acme", { description: "Acme" })
+const app = defineCommand("acme", { description: "Acme" })
 	.extend(schema(), acme.extension)
 	.add(...acme.commands);
 

@@ -78,17 +78,17 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 		{
 			name: "another Extension or its factory passed to a command's .use() for its Contexts",
 			filename,
-			code: 'import { help } from "./help.ts";\nimport { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(json).use(help())));',
+			code: 'import { help } from "./help.ts";\nimport { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(defineCommand("find").use(json).use(help())));',
 		},
 		{
 			name: "another Extension through a namespace import, passed to a command's .use()",
 			filename,
-			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(peer.help).use(peer.help())));',
+			code: 'import * as peer from "./help.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(defineCommand("find").use(peer.help).use(peer.help())));',
 		},
 		{
 			name: "an application that extends itself with Extensions",
 			filename,
-			code: 'import { help } from "./help.ts";\nimport { json, jsonRequested } from "./json.ts";\nconst app = new Crust("app").extend(help()).extend(json());\nif (jsonRequested()) {}',
+			code: 'import { help } from "./help.ts";\nimport { json, jsonRequested } from "./json.ts";\nconst app = defineCommand("app").extend(help()).extend(json());\nif (jsonRequested()) {}',
 		},
 		{
 			name: "types from another Extension's module",
@@ -200,7 +200,7 @@ tester.run("no-other-extension-import", noOtherExtensionImport, {
 		{
 			name: "another Extension read as well as used",
 			filename,
-			code: 'import { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(new Crust("find").use(json)).sections(() => [{ only: [json] }]));',
+			code: 'import { json } from "./json.ts";\nexport const search = defineExtension("crust:search").factory((extension) => extension.add(defineCommand("find").use(json)).sections(() => [{ only: [json] }]));',
 			errors: [{ message: /`json` comes from `.\/json.ts`/ }],
 		},
 	],

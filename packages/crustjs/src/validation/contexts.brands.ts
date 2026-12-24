@@ -85,12 +85,8 @@ type ValidateExtensionProvidesWorker<
 		? Es
 		: readonly [...Acc, ...Es];
 
-/**
- * Brand Extensions whose provided Context names replace one already on the
- * command path (or one provided by an earlier Extension in the same call).
- * The resolver is last-write-wins, so a silent replacement would hand actions
- * bound before `.extend()` a value of a different static type.
- */
+/** Within a command, Extension defaults must have distinct names. Explicit providers use
+ * their own registry; they can override a default in either declaration order. */
 export type ValidateExtensionProvides<
 	Es extends ReadonlyArray<unknown>,
 	Ctx extends ContextMap,
@@ -179,11 +175,8 @@ export type DeclaredDepsOf<T> = (
 	? Deps
 	: NoKeys;
 
-/**
- * Missing-dependency brand shared by `ValidateDeclaredDeps` and inline `.command()`. "Needed",
- * not "used": the named command may be a group forwarding a descendant's demand.
- */
-export type MissingDeclaredDependencyBrand<
+/** A command may forward a descendant's demand without reading the Context itself. */
+type MissingDeclaredDependencyBrand<
 	T,
 	Known extends string,
 > = string extends keyof DeclaredDepsOf<T>
@@ -198,10 +191,8 @@ export type MissingDeclaredDependencyBrand<
 				}
 		: never;
 
-/**
- * Brand sealed units whose declared dependencies are absent at a composition site. A recipe
- * passes `Known = string`: it forwards what it lacks to its own definition's demands.
- */
+/** Passing `Known = string` postpones missing names until entry while still rejecting
+ * incompatible values from providers already in scope. */
 export type ValidateDeclaredDeps<
 	Ctx extends ContextMap,
 	Items extends ReadonlyArray<unknown>,

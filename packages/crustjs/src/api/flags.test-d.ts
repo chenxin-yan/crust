@@ -1,6 +1,6 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
-import { Crust, defineCommand } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { run } from "../command/run-invocation.ts";
 import type { ArgsDef, FlagsDef } from "../types.ts";
 import { defineArg, defineFlag } from "./flags.ts";
@@ -9,7 +9,7 @@ import { defineArg, defineFlag } from "./flags.ts";
 // rejects invalid choice defaults at the builder call
 function _typecheckRejectsInvalidChoiceDefaultsAtTheBuilderCall() {
 	// @ts-expect-error -- default falls outside the literal choices
-	new Crust("cli").flags({ mode: { type: "string", choices: ["a", "b"], default: "z" } });
+	defineCommand("cli").flags({ mode: { type: "string", choices: ["a", "b"], default: "z" } });
 }
 
 function _optionalParserDefinitions(maybeAsync: ((raw: string) => Promise<number>) | undefined) {
@@ -45,7 +45,7 @@ function _localDefinitions(
 	choices: Array<string>,
 	value: string,
 ) {
-	new Crust("cli").flags({ [name]: { type: "boolean" } });
+	defineCommand("cli").flags({ [name]: { type: "boolean" } });
 	defineFlag({ type: "boolean", aliases });
 	defineArg("bad", { type: "string", parse: (_raw): unknown => 1 });
 	defineFlag({ type: "string", parse: (_raw): object => ({}) });
@@ -81,7 +81,7 @@ function _envAndDelimiter(schema: StandardSchema, names: Array<string>) {
 	// @ts-expect-error -- delimiter requires multiple: true on schema-backed flags too
 	defineFlag({ type: "string", schema, delimiter: "," });
 	// @ts-expect-error -- delimiter requires multiple: true
-	new Crust("cli").flags({ tag: { type: "string", delimiter: "," } });
+	defineCommand("cli").flags({ tag: { type: "string", delimiter: "," } });
 }
 
 // `negatable` is for booleans; `min` and `max` for numbers and integers; `count` takes neither.
@@ -122,17 +122,19 @@ function _ownedEnvList() {
 }
 
 function _attachments(flags: FlagsDef, args: ArgsDef, aliases: Array<string>, cond: boolean) {
-	new Crust("cli").flags(cond ? { a: { type: "boolean" } } : { b: { type: "boolean" } });
-	new Crust("cli").flags({ a: { type: "boolean", aliases } });
-	new Crust("cli").args({ name: "a", type: "string", parse: (_raw): unknown => 1 });
-	const open = new Crust("cli").flags(flags);
+	defineCommand("cli").flags(cond ? { a: { type: "boolean" } } : { b: { type: "boolean" } });
+	defineCommand("cli").flags({ a: { type: "boolean", aliases } });
+	defineCommand("cli").args({ name: "a", type: "string", parse: (_raw): unknown => 1 });
+	const open = defineCommand("cli").flags(flags);
 	open.flags({ known: { type: "boolean" } });
-	const openArgs = new Crust("cli").args(...args);
+	const openArgs = defineCommand("cli").args(...args);
 	openArgs.args({ name: "known", type: "string" });
 	// @ts-expect-error -- appending known args must not erase prior unknown args for run
 	void run(openArgs.args({ name: "known", type: "string" }), [], {});
-	defineCommand("child", (b) => b.flags(flags).args(...args));
-	const known = new Crust("cli").flags({ mode: { type: "string", required: true } });
+	defineCommand("child")
+		.flags(flags)
+		.args(...args);
+	const known = defineCommand("cli").flags({ mode: { type: "string", required: true } });
 	void run(known, [], { flags: { mode: "a" } });
 	// @ts-expect-error -- a narrow checked tuple retains known required fields
 	void run(known, [], {});
@@ -142,8 +144,8 @@ function _remainingLocalProofs(
 	cond: boolean,
 	optional: { name: "maybe"; type: "string"; variadic?: true },
 ) {
-	new Crust("cli").args(optional, { name: "last", type: "string" });
-	const prior = new Crust("cli").args(optional);
+	defineCommand("cli").args(optional, { name: "last", type: "string" });
+	const prior = defineCommand("cli").args(optional);
 	prior.args({ name: "last", type: "string" });
 	const maybeParser = cond
 		? { type: "string" as const, parse: (_s: string): unknown => 1 }
@@ -172,25 +174,24 @@ function _mixedCheckedNamespaces(
 	aliases: Array<string>,
 	maybe: { name: "maybe"; type: "string"; variadic?: true },
 ) {
-	const app = new Crust("cli").flags({
+	const app = defineCommand("cli").flags({
 		static: { type: "boolean" },
 		dynamic: { type: "boolean", aliases },
 	});
 	app.flags({ later: { type: "boolean" } });
-	const args = new Crust("cli").args({ name: "first", type: "string" }, maybe);
+	const args = defineCommand("cli").args({ name: "first", type: "string" }, maybe);
 	args.args({ name: "last", type: "string" });
 }
 
-function _broadFlagHolders(
-	app: Crust<FlagsDef>,
-	aliases: Crust<{ known: { type: "boolean"; aliases: Array<string> } }>,
-) {
+function _broadFlagHolders(flags: FlagsDef, names: Array<string>) {
+	const app = defineCommand("app").flags(flags);
+	const aliases = defineCommand("aliases").flags({ known: { type: "boolean", aliases: names } });
 	app.flags({ new: { type: "boolean" } });
 	aliases.flags({ new: { type: "boolean" } });
 }
 
 function _emptyAttachmentsPreserveKnownState() {
-	const app = new Crust("cli").flags({}).args();
+	const app = defineCommand("cli").flags({}).args();
 	void run(app, []);
 }
 
@@ -200,7 +201,7 @@ function _conditionalCanonicalIdentity(cond: boolean) {
 		type: "string" as const,
 		required: true as const,
 	};
-	const args = new Crust("cli").args(arg);
+	const args = defineCommand("cli").args(arg);
 	void run(args, [], { args: { a: "a", b: "b" } });
 }
 
@@ -208,18 +209,18 @@ function _openInvalidDefinitions() {
 	const args: Array<{ name: string; type: "string"; choices: readonly ["ok"]; default: "bad" }> =
 		[];
 	// @ts-expect-error -- an open collection must retain independently invalid default membership
-	new Crust("app").args(...args);
+	defineCommand("app").args(...args);
 }
 
 function _typecheckParseIsForStringFlags() {
 	// @ts-expect-error -- FIX_PARSE: `parse` is for string flags
-	new Crust("cli").flags({ n: { type: "number", parse: Number } });
-	new Crust("cli").flags({ n: { type: "string", parse: Number } });
+	defineCommand("cli").flags({ n: { type: "number", parse: Number } });
+	defineCommand("cli").flags({ n: { type: "string", parse: Number } });
 }
 
 // A required `multiple` flag is a non-empty tuple, in the action and in typed input
 function _typecheckRequiredMultipleIsNonEmpty() {
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			id: { type: "string", multiple: true, required: true },
 			tag: { type: "string", multiple: true },
@@ -242,6 +243,6 @@ function _unionDefaultWithinChoices(value: "ok" | "bad", fine: "ok" | "also") {
 	// @ts-expect-error -- arguments check the same
 	defineArg("mode", { type: "string", choices: ["ok"], default: value });
 	// @ts-expect-error -- as do flag records
-	new Crust("cli").flags({ mode: { type: "string", choices: ["ok"], default: value } });
+	defineCommand("cli").flags({ mode: { type: "string", choices: ["ok"], default: value } });
 	defineFlag({ type: "string", choices: ["ok", "also"], default: fine });
 }

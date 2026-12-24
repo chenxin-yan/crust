@@ -114,61 +114,56 @@ export function createPreviewCommand({
 	readonly paginates: boolean;
 	readonly generated: WeakMap<ReadonlyArray<string>, GeneratedPreview>;
 }): PreviewCommandDefinition {
-	return defineCommand(
-		"preview",
-		{
-			description:
-				"Print the request a generated command or a request path would send, without sending it",
-		},
-		(command) =>
-			command
-				.args(targetArg, argvArg)
-				.flags(previewFlags)
-				.result(previewSchema)
-				.action(async ({ args, flags, signal }) => {
-					const found = generated.get(args.target);
-					let preview: ApiPreview;
-					if (found !== undefined) {
-						const [given] =
-							Object.entries(flags).find(
-								([name, value]) => value !== undefined && Object.hasOwn(previewFlags, name),
-							) ?? [];
-						if (given !== undefined) {
-							throw new CrustError(
-								"PARSE",
-								`api preview: --${given} is for a request path; put the command's own flags after --`,
-								{ flag: given },
-							);
-						}
-						const { request } = found;
-						// A bound value is its placeholder, encoded in the URL as any value is.
-						const url = found.bound.reduce(
-							(href, name) => href.replaceAll(encode(`{${name}}`), `{${name}}`),
-							baseOriginUrl(baseUrl, request.path).href,
-						);
-						preview = previewOf(request.init.method, url, request.init.headers, request.init.body);
-						if (found.bound.length > 0) {
-							preview = { ...preview, bound: found.bound };
-						}
-					} else {
-						const [path, ...rest] = args.target;
-						if (rest.length > 0 || (args.argv ?? []).length > 0) {
-							throw new CrustError(
-								"PARSE",
-								`api preview: "${args.target.join(" ")}" is neither one request path nor a generated command`,
-								{ argument: "target" },
-							);
-						}
-						if (flags.paginate && !paginates) {
-							throw new Error("--paginate: this CLI does not configure pagination");
-						}
-						const request = await passThroughRequest(baseUrl, path, flags, signal, previewBody);
-						preview = previewOf(request.method, request.url.href, request.headers, request.body);
-					}
-					return preview;
-				})
-				.print((preview) => JSON.stringify(preview, null, 2)),
-	);
+	return defineCommand("preview", {
+		description:
+			"Print the request a generated command or a request path would send, without sending it",
+	})
+		.args(targetArg, argvArg)
+		.flags(previewFlags)
+		.result(previewSchema)
+		.action(async ({ args, flags, signal }) => {
+			const found = generated.get(args.target);
+			let preview: ApiPreview;
+			if (found !== undefined) {
+				const [given] =
+					Object.entries(flags).find(
+						([name, value]) => value !== undefined && Object.hasOwn(previewFlags, name),
+					) ?? [];
+				if (given !== undefined) {
+					throw new CrustError(
+						"PARSE",
+						`api preview: --${given} is for a request path; put the command's own flags after --`,
+						{ flag: given },
+					);
+				}
+				const { request } = found;
+				// A bound value is its placeholder, encoded in the URL as any value is.
+				const url = found.bound.reduce(
+					(href, name) => href.replaceAll(encode(`{${name}}`), `{${name}}`),
+					baseOriginUrl(baseUrl, request.path).href,
+				);
+				preview = previewOf(request.init.method, url, request.init.headers, request.init.body);
+				if (found.bound.length > 0) {
+					preview = { ...preview, bound: found.bound };
+				}
+			} else {
+				const [path, ...rest] = args.target;
+				if (rest.length > 0 || (args.argv ?? []).length > 0) {
+					throw new CrustError(
+						"PARSE",
+						`api preview: "${args.target.join(" ")}" is neither one request path nor a generated command`,
+						{ argument: "target" },
+					);
+				}
+				if (flags.paginate && !paginates) {
+					throw new Error("--paginate: this CLI does not configure pagination");
+				}
+				const request = await passThroughRequest(baseUrl, path, flags, signal, previewBody);
+				preview = previewOf(request.method, request.url.href, request.headers, request.body);
+			}
+			return preview;
+		})
+		.print((preview) => JSON.stringify(preview, null, 2));
 }
 
 /**

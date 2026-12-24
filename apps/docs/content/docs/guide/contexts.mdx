@@ -9,7 +9,7 @@ Use a Context when commands share a service, setup or cleanup needs managing, or
 
 ## Define and provide
 
-Start the definition with `defineContext()`, finish it with `.setup()`, provide an instance to the app, and await its value in the action:
+Start the definition with `defineContext()`, finish it with `.setup()`, supply an instance with `.provide()`, declare that the command reads it with `.use()`, and await its value in the action:
 
 <include lang="ts" meta='title="status.ts" twoslash'>
   ../../../examples/guide/contexts-provide.ts
@@ -22,17 +22,17 @@ https://api.example.com/status
 
 - `api` is the factory returned by `.setup()`.
 - `api()` creates an instance for `.provide()`; it does not run setup yet.
+- `.provide(api())` supplies `api` to this command and its descendants without exposing it on `ctx`.
+- `.use(api)` declares that this command's action reads `ctx.api`. Put `.use()` before `.action()` so TypeScript infers `ctx` and any owned flags.
 - `await ctx.api` runs setup on first access and returns its value. Context values are always accessed through promises, even when setup is synchronous.
 
 Avoid destructuring `ctx` (such as `const { db, api } = ctx`): reading a property immediately starts that Context's setup, even if you never `await` it.
 
-Provide a Context before adding commands that need it; descendants added afterward inherit it.
-
 To accept factory options without losing inference, annotate setup's second parameter; see [configurable Contexts](/docs/api/types#contextbuilder).
 
-## Use from a reusable command
+## Declare dependencies
 
-A [reusable command](/docs/guide/commands) declares its dependencies with `.use()`. Using `api` from above:
+Any command—root or child—declares the Contexts it reads with `.use()`. Using `api` from above:
 
 <include lang="ts" meta='title="app.ts"'>
   ../../../examples/guide/contexts-use.ts#use
@@ -43,11 +43,11 @@ $ app health
 https://api.example.com/health
 ```
 
-`.use(api)` says "I need this Context"; `.provide(api())` supplies it. Add the command after providing its dependencies—reversing the order is a type error.
+`.use(api)` says "I read this Context"; `.provide(api())` supplies it to this command and its descendants. On the same command, `.provide()` can appear before or after `.use()` or `.add()`. Unsatisfied demands propagate upward until an ancestor provides them, and running or inspecting a command with a missing provider is a type error (and a `DEFINITION` error at runtime).
 
-A command reads the Contexts it names, and demands exactly those. To read one that `api`'s setup [uses](#contexts-that-use-other-contexts), name it too: `.use(api, config)`.
+A command reads only the Contexts it names, and demands exactly those. To read one that `api`'s setup [uses](#contexts-that-use-other-contexts), name it too: `.use(api, config)`.
 
-A group that only adds commands doesn't `.use()` their Contexts. Its demands include its children's, checked where the group is added:
+A parent command that only groups children doesn't `.use()` their Contexts. Its demands include its children's, checked where the group is attached or executed:
 
 <include lang="ts" meta='title="app.ts"'>
   ../../../examples/guide/contexts-use.ts#group
@@ -126,15 +126,14 @@ $ app version --api-url https://staging.example.com
 Error: Unknown flag "--api-url"
 ```
 
-Setup receives the validated values. A flag appears only on commands whose `ctx` exposes its Context:
+Setup receives the validated values. A flag appears only on commands that declare the Context with `.use()`:
 
-| Command                                                                                                                                  | Parses the flag?                                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The one that calls `.provide()`, and inline [`.command()`](/docs/api/crust#commandname-config-recipe) children added after it (`deploy`) | Yes, without `.use()`                                                                             |
-| A reusable command that declares the Context with `.use()` (`status`)                                                                    | Yes, plus the flags of Contexts its setup [uses](#contexts-that-use-other-contexts), transitively |
-| Any other command (`version`)                                                                                                            | No: rejected as unknown, and left out of its documentation                                        |
+| Command                                                                    | Parses the flag?                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A command that declares the Context with `.use()` (`deploy`, `status`)     | Yes, plus the flags of Contexts its setup [uses](#contexts-that-use-other-contexts), transitively |
+| A command that only calls `.provide()` or does not `.use()` it (`version`) | No: rejected as unknown, and left out of its documentation                                        |
 
-For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection). A same-name replacement provider must own the same flags; see [`.use()`](/docs/api/crust#usefactories) and [`.provide()`](/docs/api/crust#provideinstances).
+For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection). A same-name replacement provider must own the same flags; see [`.use()`](/docs/api/crust#usesources) and [`.provide()`](/docs/api/crust#provideinstances).
 
 ## Documentation owned by a Context
 

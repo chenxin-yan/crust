@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/helpers.ts";
-import { run, Crust, CrustError, defineCommand } from "../index.ts";
+import { run, CrustError, defineCommand } from "../index.ts";
 import type { ApiClient } from "./client.ts";
 import { defineApi } from "./define-api.ts";
 import { operations } from "./operations.ts";
@@ -342,12 +342,12 @@ describe("call()", () => {
 		const acme = defineApi({ spec, baseUrl: "https://api.example.com/v1" }).auth(() => ({
 			authorization: "Bearer secret",
 		}));
-		const app = new Crust("tool")
+		const app = defineCommand("tool")
 			.extend(acme.extension)
 			.add(
-				defineCommand("call", {}, (command) =>
-					command.use(acme.client).action(async ({ ctx }) => use(await ctx.api)),
-				),
+				defineCommand("call", {})
+					.use(acme.client)
+					.action(async ({ ctx }) => use(await ctx.api)),
 			);
 		const outcome = await run(app, ["call"]);
 		if (outcome.status === "failed") {
@@ -521,12 +521,12 @@ describe("call()", () => {
 		).rejects.toEqual(new Error('api: no operation "nope" in the OpenAPI document'));
 		const acme = defineApi({ spec: shared, baseUrl: "https://api.example.com" });
 		const outcome = await run(
-			new Crust("tool")
+			defineCommand("tool")
 				.extend(acme.extension)
 				.add(
-					defineCommand("call", {}, (command) =>
-						command.use(acme.client).action(async ({ ctx }) => (await ctx.api).call("same")),
-					),
+					defineCommand("call", {})
+						.use(acme.client)
+						.action(async ({ ctx }) => (await ctx.api).call("same")),
 				),
 			["call"],
 		);

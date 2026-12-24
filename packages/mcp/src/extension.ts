@@ -124,47 +124,42 @@ export const mcp: ExtensionFactory<
 		.owns({ commands: { mcp: true } })
 		.factory((extension, options = {}) =>
 			extension.add(
-				defineCommand(
-					MCP_COMMAND_NAME,
-					{ description: "Serve this CLI's commands as MCP tools over stdio", mcp: false },
-					(command) =>
-						command
-							.add(
-								defineCommand(
-									"config",
-									{ description: "Print the MCP client configuration for this CLI" },
-									(sub) =>
-										sub
-											.flags({
-												client: {
-													type: "string",
-													choices: MCP_CLIENTS,
-													default: "claude",
-													description: CLIENT_FLAG_DESCRIPTION,
-												},
-											})
-											.result(textOutput)
-											.action((context) => {
-												const name = context.rootCommand.meta.name;
-												const launch = options.launch ?? currentLaunch();
-												const client = context.flags.client;
-												const config = renderClientConfig(client, name, launch);
-												if (client === "claude") {
-													context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
-												}
-												return config;
-											})
-											.print((config) => config),
-								),
-							)
-							.action(async (context) => {
-								await serveFromSnapshot(
-									context.rootCommand,
-									(path, input, runOptions) => runCommand(context, path, input, runOptions),
-									options,
-									context.signal,
-								);
-							}),
-				),
+				defineCommand(MCP_COMMAND_NAME, {
+					description: "Serve this CLI's commands as MCP tools over stdio",
+					mcp: false,
+				})
+					.add(
+						defineCommand("config", {
+							description: "Print the MCP client configuration for this CLI",
+						})
+							.flags({
+								client: {
+									type: "string",
+									choices: MCP_CLIENTS,
+									default: "claude",
+									description: CLIENT_FLAG_DESCRIPTION,
+								},
+							})
+							.result(textOutput)
+							.action((context) => {
+								const name = context.rootCommand.meta.name;
+								const launch = options.launch ?? currentLaunch();
+								const client = context.flags.client;
+								const config = renderClientConfig(client, name, launch);
+								if (client === "claude") {
+									context.stderr(`Or run: ${renderClaudeAddCommand(name, launch)}`);
+								}
+								return config;
+							})
+							.print((config) => config),
+					)
+					.action(async (context) => {
+						await serveFromSnapshot(
+							context.rootCommand,
+							(path, input, runOptions) => runCommand(context, path, input, runOptions),
+							options,
+							context.signal,
+						);
+					}),
 			),
 		))();

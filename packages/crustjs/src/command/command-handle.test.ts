@@ -1,26 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { at } from "./run-invocation.ts";
 
 function buildGit() {
 	const received: Array<{ args: unknown; flags: unknown }> = [];
-	const add = defineCommand("add", (command) =>
-		command
-			.args(
-				{ name: "name", type: "string", required: true },
-				{ name: "url", type: "string", required: true },
-			)
-			.flags({ fetch: { type: "boolean" } })
-			.action(({ args, flags, stdout }) => {
-				received.push({ args, flags });
-				stdout(`added ${args.name}`);
-				return { remote: args.name };
-			}),
-	);
-	const remote = defineCommand("remote", { aliases: ["r"] }, (command) => command.add(add));
-	const app = new Crust("git").action(() => "root" as const).add(remote);
+	const add = defineCommand("add")
+		.args(
+			{ name: "name", type: "string", required: true },
+			{ name: "url", type: "string", required: true },
+		)
+		.flags({ fetch: { type: "boolean" } })
+		.action(({ args, flags, stdout }) => {
+			received.push({ args, flags });
+			stdout(`added ${args.name}`);
+			return { remote: args.name };
+		});
+	const remote = defineCommand("remote", { aliases: ["r"] }).add(add);
+	const app = defineCommand("git")
+		.action(() => "root" as const)
+		.add(remote);
 	return { app, received };
 }
 

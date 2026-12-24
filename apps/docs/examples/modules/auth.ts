@@ -89,58 +89,52 @@ const accounts = createAuth({
 
 // `acme login --profile work`; without the flag, the profile is named after the account. Either
 // way, later runs use the profile that was signed in to.
-const profileLogin = defineCommand("login", (command) =>
-	command
-		.flags({ profile: { type: "string", description: "The profile to sign in to" } })
-		.action(({ flags, signal, stderr }) =>
-			accounts.login({
-				signal,
-				// Runs after sign-in, before the login is stored; a throw stores nothing.
-				profile:
-					flags.profile ??
-					(async ({ accessToken }) => {
-						const me = await fetch("https://api.acme.example/me", {
-							headers: { authorization: `Bearer ${accessToken}` },
-							signal,
-						});
-						if (!me.ok) {
-							throw new Error(`Could not read the account: HTTP ${me.status}`);
-						}
-						const account: unknown = await me.json();
-						if (
-							typeof account !== "object" ||
-							account === null ||
-							!("login" in account) ||
-							typeof account.login !== "string"
-						) {
-							throw new Error("Could not read the account: no login in the response");
-						}
-						return account.login;
-					}),
-				onUrl: async ({ url, open }) => {
-					stderr(`Sign in at: ${url}`);
-					await open();
-				},
-				onCode: ({ message }) => stderr(message),
-			}),
-		),
-);
+const profileLogin = defineCommand("login")
+	.flags({ profile: { type: "string", description: "The profile to sign in to" } })
+	.action(({ flags, signal, stderr }) =>
+		accounts.login({
+			signal,
+			// Runs after sign-in, before the login is stored; a throw stores nothing.
+			profile:
+				flags.profile ??
+				(async ({ accessToken }) => {
+					const me = await fetch("https://api.acme.example/me", {
+						headers: { authorization: `Bearer ${accessToken}` },
+						signal,
+					});
+					if (!me.ok) {
+						throw new Error(`Could not read the account: HTTP ${me.status}`);
+					}
+					const account: unknown = await me.json();
+					if (
+						typeof account !== "object" ||
+						account === null ||
+						!("login" in account) ||
+						typeof account.login !== "string"
+					) {
+						throw new Error("Could not read the account: no login in the response");
+					}
+					return account.login;
+				}),
+			onUrl: async ({ url, open }) => {
+				stderr(`Sign in at: ${url}`);
+				await open();
+			},
+			onCode: ({ message }) => stderr(message),
+		}),
+	);
 
 // `acme profile list`: one line per profile, the current one marked.
-const profileList = defineCommand("list", (command) =>
-	command.action(async ({ stdout }) => {
-		for (const { name, current } of await accounts.profiles.list()) {
-			stdout(`${current ? "*" : " "} ${name}`);
-		}
-	}),
-);
+const profileList = defineCommand("list").action(async ({ stdout }) => {
+	for (const { name, current } of await accounts.profiles.list()) {
+		stdout(`${current ? "*" : " "} ${name}`);
+	}
+});
 
 // `acme profile use work`: switches to another profile for every later run.
-const profileUse = defineCommand("use", (command) =>
-	command
-		.args({ name: "name", type: "string", required: true })
-		.action(({ args, signal }) => accounts.profiles.use(args.name, { signal })),
-);
+const profileUse = defineCommand("use")
+	.args({ name: "name", type: "string", required: true })
+	.action(({ args, signal }) => accounts.profiles.use(args.name, { signal }));
 
 // The API commands use the current profile's token, as with one login.
 const profileApi = bearerAuth(accounts.token);

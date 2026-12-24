@@ -184,7 +184,7 @@ describe("create-crust CLI", () => {
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
 			expect(cli).toContain("await execute(app);");
 			const appSource = readFileSync(join(projectDir, "src", "app.ts"), "utf8");
-			expect(appSource).toContain('export const app = new Crust("my-cli"');
+			expect(appSource).toContain('export const app = defineCommand("my-cli"');
 			expect(appSource).toContain("description: pkg.description");
 			expect(appSource).toContain("version: pkg.version");
 			expect(appSource).toContain('import pkg from "../package.json" with { type: "json" };');
@@ -241,7 +241,7 @@ describe("create-crust CLI", () => {
 			expect(result.stderr).toContain(`  ${pm} install\n  ${pm} run dev`);
 			expect(readFileSync(join(projectDir, "README.md"), "utf8")).toContain(`${pm} run test`);
 			expect(readFileSync(join(projectDir, "src", "app.ts"), "utf8")).toContain(
-				'new Crust("other-cli"',
+				'defineCommand("other-cli"',
 			);
 		},
 		30_000,

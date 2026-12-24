@@ -1,9 +1,8 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
-import type { NoKeys } from "../types.ts";
-import { Crust, defineCommand } from "./crust.ts";
-import type { CommandDefinitionBuilder } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
 import { snapshot } from "./invocation.ts";
 import type { CommandNode } from "./node.ts";
@@ -14,93 +13,91 @@ import { run } from "./run-invocation.ts";
 function _typecheckInfersPulledContextValuesWhilePreservingFluentActionTypes() {
 	const auth = defineContext("auth").setup(() => ({ user: "yan" }));
 	const region = defineContext("region").setup(() => "us-east-1");
-	const definition = defineCommand("deploy", (command) =>
-		command
-			.use(auth)
-			.args({ name: "target", type: "string", required: true })
-			.flags({ force: { type: "boolean", required: true } })
-			.provide(region())
-			.action(async ({ args, flags, ctx }) => {
-				const identity = await ctx.auth;
-				const location = await ctx.region;
-				type _Target = Expect<Equal<typeof args.target, string>>;
-				type _Force = Expect<Equal<typeof flags.force, boolean>>;
-				type _Auth = Expect<Equal<typeof identity, { user: string }>>;
-				type _Region = Expect<Equal<typeof location, string>>;
-			}),
-	);
+	const definition = defineCommand("deploy")
+		.use(auth, region)
+		.args({ name: "target", type: "string", required: true })
+		.flags({ force: { type: "boolean", required: true } })
+		.provide(region())
+		.action(async ({ args, flags, ctx }) => {
+			const identity = await ctx.auth;
+			const location = await ctx.region;
+			type _Target = Expect<Equal<typeof args.target, string>>;
+			type _Force = Expect<Equal<typeof flags.force, boolean>>;
+			type _Auth = Expect<Equal<typeof identity, { user: string }>>;
+			type _Region = Expect<Equal<typeof location, string>>;
+		});
 
-	new Crust("cli").provide(auth()).add(definition);
+	defineCommand("cli").provide(auth()).add(definition);
 }
 
-// a recipe with a required arg that nests a flagged child must still satisfy the erased recipe bound
-// (a partially-`any` Crust bound falls back to structural checks and rejects the args tuple)
+// A required argument and nested flags still satisfy the erased definition bound.
 function _typecheckNestedFlaggedDefinitionAfterArgsSatisfiesErasedBuilder() {
-	defineCommand("parent", (command) =>
-		command
-			.args({ name: "source", type: "string", required: true })
-			.add(
-				defineCommand("child", (child) =>
-					child.flags({ mode: { type: "string" } }).action(() => {}),
-				),
-			)
-			.action(({ args }) => {
-				type _Source = Expect<Equal<typeof args.source, string>>;
-			}),
-	);
-}
-
-// capability constraints keep root-only operations uncallable in recipes across fluent transitions
-function _typecheckRestrictsBuilderCapabilities() {
-	const auth = defineContext("auth").setup(() => ({ user: "yan" }));
-	const extension = defineExtension("nested");
-	const app = new Crust("app");
-
-	// @ts-expect-error -- Context demand declarations are recipe-only
-	app.use(auth);
-	app.command("child", (command) => command);
-	app.extend(extension);
-
-	defineCommand("configured", (command) => {
-		const configured = command
-			.flags({ force: { type: "boolean" } })
-			.use(auth)
-			.action(async ({ ctx }) => (await ctx.auth).user);
-
-		// @ts-expect-error -- Extensions are root-only
-		configured.extend(extension);
-		// @ts-expect-error -- Programmatic invocation is root-only
-		void run(configured, []);
-		// @ts-expect-error -- CLI execution is root-only
-		void execute(configured);
-		// @ts-expect-error -- Snapshots are root-only
-		void snapshot(configured);
-
-		return configured;
-	});
-}
-
-// both call forms require a recipe; there is no runtime check for an omitted one
-function _typecheckRequiresARecipe(
-	recipe: Parameters<typeof defineCommand>[2],
-	maybe: Parameters<typeof defineCommand>[2] | undefined,
-) {
-	// @ts-expect-error -- the name-only form needs a recipe
-	defineCommand("deploy");
-	// @ts-expect-error -- the config form needs a recipe too
-	defineCommand("deploy", { description: "Deploy" });
-	defineCommand("deploy", { description: "Deploy" }, recipe);
-	// @ts-expect-error -- a possibly missing recipe is rejected
-	defineCommand("deploy", { description: "Deploy" }, maybe);
-}
-
-// inline `.command()` takes the same config as `defineCommand`, checked the same way
-function _typecheckInlineCommandConfig() {
-	const app = new Crust("cli")
-		.command("list", { description: "List", aliases: ["ls"], hidden: false }, (c) =>
-			c.action(() => 1),
+	const parent: AnyCommandDefinition = defineCommand("parent")
+		.args({ name: "source", type: "string", required: true })
+		.add(
+			defineCommand("child")
+				.flags({ mode: { type: "string" } })
+				.action(() => {}),
 		)
-		.command("show", { sections: [{ title: "Notes", body: "Read-only." }] }, (c) => c);
+		.action(({ args }) => {
+			type _Source = Expect<Equal<typeof args.source, string>>;
+		});
+	defineCommand("root").add(parent);
+}
+
+// Entry points require a complete command. Assembly can still supply a dependency later.
+function _typecheckCommandBoundaries() {
+	const auth = defineContext("auth").setup(() => ({ user: "yan" }));
+	const configured = defineCommand("configured")
+		.flags({ force: { type: "boolean" } })
+		.use(auth)
+		.action(async ({ ctx }) => (await ctx.auth).user)
+		.extend(defineExtension("nested"));
+	// @ts-expect-error -- auth is not supplied
+	void run(configured, []);
+	// @ts-expect-error -- auth is not supplied
+	void execute(configured);
+	// @ts-expect-error -- snapshots must be complete without invocation overrides
+	void snapshot(configured);
+	const complete = configured.provide(auth());
+	void run(complete, []);
+	void execute(complete);
+	void snapshot(complete);
+	const supplied = defineCommand("root").provide(auth());
+	supplied
+		.action(({ ctx }) => {
+			// @ts-expect-error -- provision alone grants no reads
+			const _missing = ctx.auth;
+		})
+		.use(auth);
+	void run(supplied.add(configured), ["configured"]);
+}
+
+function _typecheckTerminalDeferredBody() {
+	const child = defineCommand("child");
+	const deferred = child.defer((c) => c.action(() => 1));
+	// @ts-expect-error -- a deferred declaration is terminal
+	deferred.flags({ force: { type: "boolean" } });
+	// @ts-expect-error -- a deferred body cannot be deferred again
+	deferred.defer(() => child);
+	// @ts-expect-error -- declaration work is synchronous
+	child.defer(async (c) => c);
+	// @ts-expect-error -- callbacks are not metadata
+	defineCommand("deploy", () => child);
+	// @ts-expect-error -- no declaration callback overload
+	defineCommand("deploy", { description: "Deploy" }, () => child);
+	void run(deferred, []);
+	void run(defineCommand("root").add(deferred.as("other")), ["other"]);
+}
+
+function _typecheckInlineCommandConfig() {
+	const app = defineCommand("cli")
+		.add(
+			defineCommand("list", { description: "List", aliases: ["ls"], hidden: false }).action(
+				() => 1,
+			),
+		)
+		.add(defineCommand("show", { sections: [{ title: "Notes", body: "Read-only." }] }));
 	const ls = run(app, ["ls"]);
 	const list = run(app, ["list"]);
 	type _Alias = Expect<Equal<Awaited<typeof ls>, Awaited<typeof list>>>;
@@ -108,120 +105,119 @@ function _typecheckInlineCommandConfig() {
 		Equal<Extract<Awaited<typeof ls>, { status: "completed" }>["result"], number>
 	>;
 
-	// @ts-expect-error -- version belongs on the root constructor
-	app.command("other", { version: "1.0.0" }, (c) => c);
-	defineCommand("group", (c) => c.command("get", { description: "Get" }, (get) => get));
+	// Version belongs to the standalone definition and is valid on an attached child too.
+	app.add(defineCommand("other", { version: "1.0.0" }));
+	defineCommand("group").add(defineCommand("get", { description: "Get" }));
 }
 
-// an inline child's action sees the Context-owned flags it parses: its parent's, at the call site
+// A child action sees the flags of its own Context reads, not its parent’s.
 function _typecheckInlineChildContextFlags() {
 	const home = defineContext("home")
 		.flags({ home: { type: "string" } })
 		.setup(({ flags }) => flags.home ?? "/");
-	const group = defineCommand("group", (c) =>
-		c.use(home).command("child", (child) =>
-			child.flags({ force: { type: "boolean" } }).action(({ flags }) => {
-				type _Flags = Expect<Equal<typeof flags.home, string | undefined>>;
-				type _Local = Expect<Equal<typeof flags.force, boolean | undefined>>;
-			}),
-		),
-	);
-	new Crust("app")
+	const group = defineCommand("group")
+		.use(home)
+		.add(
+			defineCommand("child")
+				.use(home)
+				.flags({ force: { type: "boolean" } })
+				.action(({ flags }) => {
+					type _Flags = Expect<Equal<typeof flags.home, string | undefined>>;
+					type _Local = Expect<Equal<typeof flags.force, boolean | undefined>>;
+				}),
+		);
+	defineCommand("app")
 		.provide(home())
 		.add(group)
-		.command("root-child", (child) =>
-			child.action(({ flags }) => {
-				type _Flags = Expect<Equal<typeof flags.home, string | undefined>>;
+		.add(
+			defineCommand("root-child").action(({ flags }) => {
+				// @ts-expect-error -- supplying home at the root does not declare a child read
+				const _home = flags.home;
 			}),
 		)
 		.add(
-			defineCommand("reusable", (c) =>
-				c.action(({ flags }) => {
-					// @ts-expect-error -- a reusable command parses only the Context flags it uses
-					const _home = flags.home;
-				}),
-			),
+			defineCommand("reusable").action(({ flags }) => {
+				// @ts-expect-error -- a reusable command parses only the Context flags it uses
+				const _home = flags.home;
+			}),
 		);
 }
 
-// a definition demands its children's Contexts; the command that adds it checks them
+// Child demands are checked when the completed tree is consumed.
 function _typecheckGroupForwardsChildDemands() {
 	const config = defineContext("config").setup(() => ({ root: "." }));
 	const other = defineContext("config").setup(() => 1);
-	const bump = defineCommand("bump", (c) =>
-		c.use(config).action(async ({ ctx }) => (await ctx.config).root),
+	const bump = defineCommand("bump")
+		.use(config)
+		.action(async ({ ctx }) => (await ctx.config).root);
+	const version = defineCommand("version").add(bump);
+	const inline = defineCommand("version").add(
+		defineCommand("bump")
+			.use(config)
+			.action(() => {}),
 	);
-	const version = defineCommand("version", (c) => c.add(bump));
-	const inline = defineCommand("version", (c) =>
-		c.command("bump", (b) => b.use(config).action(() => {})),
-	);
-	const nested = defineCommand("release", (c) => c.add(version));
+	const nested = defineCommand("release").add(version);
 
-	new Crust("app").provide(config()).add(version, nested.as("ship"));
-	new Crust("app").provide(config()).add(inline);
-	new Crust("app").provide(config()).command("release", (c) => c.add(version));
+	void run(defineCommand("app").provide(config()).add(version, nested.as("ship")), []);
+	void run(defineCommand("app").provide(config()).add(inline), []);
+	void run(defineCommand("app").provide(config()).add(defineCommand("release").add(version)), []);
 	// a definition that provides the Context forwards nothing
-	new Crust("app").add(defineCommand("own", (c) => c.provide(config()).add(bump)));
+	void run(defineCommand("app").add(defineCommand("own").provide(config()).add(bump)), []);
 
 	// @ts-expect-error -- nothing provides config (FIX_MISSING_DEPENDENCY)
-	new Crust("app").add(version);
+	void run(defineCommand("app").add(version), []);
 	// @ts-expect-error -- forwarded through two groups (FIX_MISSING_DEPENDENCY)
-	new Crust("app").add(nested);
+	void run(defineCommand("app").add(nested), []);
 	// @ts-expect-error -- inline children forward too (FIX_MISSING_DEPENDENCY)
-	new Crust("app").add(inline);
+	void run(defineCommand("app").add(inline), []);
 	// @ts-expect-error -- an inline group at the root forwards to the root (FIX_MISSING_DEPENDENCY)
-	new Crust("app").command("release", (c) => c.add(version));
+	void run(defineCommand("app").add(defineCommand("release").add(version)), []);
 	// @ts-expect-error -- the forwarded demand keeps its value type (FIX_DEPENDENCY_TYPE)
-	new Crust("app").provide(other()).add(version);
+	defineCommand("app").provide(other()).add(version);
 }
 
-// A recipe returns the recipe builder it was given, which carries the shape and dependencies.
-function _recipeResultIsTheRecipeBuilder(runtimeFields: { node: CommandNode; lineage: object }) {
-	// @ts-expect-error -- a root application is no recipe builder
-	defineCommand("child", () => new Crust("other"));
+// Runtime lookalikes and spreads cannot forge a deferred declaration.
+function _deferredResultMustBeABuilder(runtimeFields: { node: CommandNode; lineage: object }) {
 	const db = defineContext("db").setup(() => "db");
-	// @ts-expect-error -- the runtime fields alone carry no shape or dependency evidence
+	const child = defineCommand("child");
+	// @ts-expect-error -- runtime fields alone carry no shape or dependency evidence
 	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the lookalike is the input this check rejects
-	defineCommand("child", () => runtimeFields);
-	// @ts-expect-error -- inline commands too
-	new Crust("app").command("child", () => new Crust("other"));
-	// A record holding the untouched builder's types and another builder's run-time fields, as a
-	// spread would, hides the Context that builder demands.
-	const disguise = (c: CommandDefinitionBuilder<NoKeys, []>) => ({
+	child.defer(() => runtimeFields);
+	const disguise = (c: typeof child) => ({
 		// oxlint-disable-next-line typescript/no-misused-spread -- the test checks that a record spread from a builder is rejected.
 		...c.use(db),
 		_state: c._state,
-		_recipeTypes: c._recipeTypes,
+		_types: c._types,
 	});
 	// @ts-expect-error -- a record is no builder
-	defineCommand("child", disguise);
-	// @ts-expect-error -- inline commands too
-	new Crust("app").command("child", disguise);
-	// @ts-expect-error -- and group commands
-	new Crust("app").group("G", (g) => g.command("child", disguise));
+	child.defer(disguise);
+	// @ts-expect-error -- a structural copy cannot hide the db demand
+	void run(defineCommand("app").add(disguise(child)), []);
+	const grouped = defineCommand("app").group("G", (g) => g.add(disguise(child)));
+	// @ts-expect-error -- a group cannot hide it either
+	void run(grouped, []);
 }
 
 // variadic .use() declares every factory, and rejects calls that contribute no types
 function _typecheckVariadicUseDeclaresEveryFactory() {
 	const logging = defineContext("logging").setup(() => ({ verbose: true }));
 	const db = defineContext("db").setup(() => "database");
-	const status = defineCommand("status", (command) =>
-		command.use(db, logging).action(async ({ ctx }) => {
+	const status = defineCommand("status")
+		.use(db, logging)
+		.action(async ({ ctx }) => {
 			await ctx.db;
-		}),
-	);
-	new Crust("cli").provide(logging(), db()).add(status);
+		});
+	void run(defineCommand("cli").provide(logging(), db()).add(status), []);
 	// @ts-expect-error -- variadic .use() declares every factory as a dependency; "db" is not provided
-	new Crust("cli").provide(logging()).add(status);
+	void run(defineCommand("cli").provide(logging()).add(status), []);
 
-	// .use() is type-only, so calls that contribute no types are compile errors:
 	const widened = [db, logging];
-	defineCommand("w", (command) =>
-		// @ts-expect-error -- widened spreads lose the factory tuple and would declare nothing
-		command.use(...widened).action(() => {}),
-	);
-	defineCommand("e", (command) =>
+	defineCommand("w")
+		// @ts-expect-error -- widened spreads lose the factory tuple
+		.use(...widened)
+		.action(() => {});
+	defineCommand("e")
 		// @ts-expect-error -- empty .use() would be a silent no-op
-		command.use().action(() => {}),
-	);
+		.use()
+		.action(() => {});
 }

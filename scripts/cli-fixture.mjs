@@ -2,20 +2,33 @@
 import { readFileSync } from "node:fs";
 
 /**
- * Measure the same CLI against checkouts on either side of the execute() move.
+ * Stage the PR's fixtures in the measured checkout's syntax, without adding
+ * adapter code to the bundle. Only the comparison harness needs old spellings.
  * @param {string} source
  * @param {string} dir
  * @param {string} specifier
  */
 export function cliFixture(source, dir, specifier) {
-	if (!source.includes("await execute(app);")) {
+	if (!source.includes("const app = defineCommand(")) {
 		return source;
 	}
 	const entry = Bun.resolveSync(specifier, dir);
 	const { exports } = new Bun.Transpiler({ loader: "js" }).scan(readFileSync(entry));
+	if (!exports.includes("Crust")) {
+		return source;
+	}
+	// The small CLI and status used inline commands; the 100-command workload
+	// already used lazy reusable definitions. Root providers implied reads.
+	const legacy = source
+		.replace("const app = defineCommand(", "const app = new Crust(")
+		.replaceAll(/\.add\(\s*defineCommand\(([^)]+)\)/g, ".command($1, (command) => command")
+		.replace(").defer(", ",")
+		.replace(/\s*\.use\(greeting\)/, "")
+		.replace(
+			"import { defineCommand",
+			source.includes(".defer(") ? "import { Crust, defineCommand" : "import { Crust",
+		);
 	return exports.includes("execute")
-		? source
-		: source
-				.replace("execute, Crust", "Crust")
-				.replace("await execute(app);", "await app.execute();");
+		? legacy
+		: legacy.replace(", execute", "").replace("await execute(app);", "await app.execute();");
 }

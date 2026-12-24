@@ -102,7 +102,7 @@ An unknown flag with `--help` also prints help and exits `2`. This works for `-h
 ## Section consumer
 
 ```ts
-const documentedApp = new Crust("my-cli", {
+const documentedApp = defineCommand("my-cli", {
   sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
 });
 ```

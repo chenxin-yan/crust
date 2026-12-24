@@ -4,7 +4,7 @@ import type { Equal, Expect } from "../../tests/helpers.ts";
 import { lineSink, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension } from "../api/extension.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { execute as executeApp } from "./execute-invocation.ts";
 import { bindInput } from "./input-binding.ts";
 import { snapshot } from "./invocation.ts";
@@ -28,12 +28,12 @@ describe("typed programmatic invocation", () => {
 			.globalFlags({ trace: { type: "boolean" } })
 			.flags({ version: { type: "boolean" } })
 			.add(
-				defineCommand("inspect", { aliases: ["scan"] }, (command) =>
-					command.action(() => ({ kind: "extension" as const })),
-				),
+				defineCommand("inspect", { aliases: ["scan"] }).action(() => ({
+					kind: "extension" as const,
+				})),
 			);
-		const local = defineCommand("local", (command) => command.action(() => {}));
-		const app = new Crust("cli").extend(tools).add(local);
+		const local = defineCommand("local").action(() => {});
+		const app = defineCommand("cli").extend(tools).add(local);
 
 		const pending = run(app, ["scan"], { flags: { trace: true } });
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "extension" }>>>>;
@@ -42,12 +42,12 @@ describe("typed programmatic invocation", () => {
 
 	it("keeps literal command results beside a widened Extension in one call", async () => {
 		const lit = defineExtension("lit").add(
-			defineCommand("inspect", (command) => command.action(() => ({ kind: "lit" as const }))),
+			defineCommand("inspect").action(() => ({ kind: "lit" as const })),
 		);
 		const widened: Extension = defineExtension("dyn").add(
-			defineCommand("generated", (command) => command.action(() => {})),
+			defineCommand("generated").action(() => {}),
 		);
-		const app = new Crust("cli").extend(lit, widened);
+		const app = defineCommand("cli").extend(lit, widened);
 
 		const pending = run(app, ["inspect"], {});
 		type _result = Expect<Equal<typeof pending, Promise<RunOutcome<{ kind: "lit" }>>>>;
@@ -56,17 +56,15 @@ describe("typed programmatic invocation", () => {
 
 	it("keeps nested paths precise when a later Extension opens the root", async () => {
 		const nested = defineExtension("nested").add(
-			defineCommand("bar", (command) =>
-				command.command("sub", (sub) => sub.action(() => "sub-s" as const)),
-			),
+			defineCommand("bar").add(defineCommand("sub").action(() => "sub-s" as const)),
 		);
 		const widened: Extension = defineExtension("dyn").add(
-			defineCommand("generated", (command) => command.action(() => {})),
+			defineCommand("generated").action(() => {}),
 		);
 		const trace = defineExtension("trace").globalFlags({
 			trace: { type: "boolean" },
 		});
-		const app = new Crust("cli").extend(nested).extend(widened);
+		const app = defineCommand("cli").extend(nested).extend(widened);
 
 		const sub = run(app, ["bar", "sub"]);
 		type _sub = Expect<Equal<typeof sub, Promise<RunOutcome<"sub-s">>>>;
@@ -85,11 +83,11 @@ describe("typed programmatic invocation", () => {
 		});
 	});
 
-	it("surfaces delayed Extension recipe failures only when the command is used", async () => {
-		const app = new Crust("cli").extend(
+	it("surfaces delayed Extension declaration failures only when the command is used", async () => {
+		const app = defineCommand("cli").extend(
 			defineExtension("failure").add(
-				defineCommand("child", () => {
-					throw new Error("recipe failed");
+				defineCommand("child").defer(() => {
+					throw new Error("declaration failed");
 				}),
 			),
 		);
@@ -98,34 +96,34 @@ describe("typed programmatic invocation", () => {
 			status: "failed",
 			error: { code: "VALIDATION", message: "Missing command. Available: child" },
 		});
-		await expect(unwrap(run(app, ["child"]))).rejects.toThrow("recipe failed");
-		await expect(snapshot(app)).rejects.toThrow("recipe failed");
+		await expect(unwrap(run(app, ["child"]))).rejects.toThrow("declaration failed");
+		await expect(snapshot(app)).rejects.toThrow("declaration failed");
 	});
 
 	it("binds structured input directly against the selected command", async () => {
 		let received: StructuredRunCapture | undefined;
-		const remoteAdd = defineCommand("remote-add", (command) =>
-			command
-				.args(
-					{ name: "name", type: "string", required: true },
-					{ name: "count", type: "number", required: true },
-					{ name: "files", type: "string", variadic: true },
-				)
-				.flags({
-					fetch: { type: "boolean" },
-					tag: { type: "string", multiple: true },
-					config: { type: "json" },
-					offset: { type: "number" },
-				})
-				.action(({ args, flags }) => {
-					received = { args, flags };
+		const remoteAdd = defineCommand("remote-add")
+			.args(
+				{ name: "name", type: "string", required: true },
+				{ name: "count", type: "number", required: true },
+				{ name: "files", type: "string", variadic: true },
+			)
+			.flags({
+				fetch: { type: "boolean" },
+				tag: { type: "string", multiple: true },
+				config: { type: "json" },
+				offset: { type: "number" },
+			})
+			.action(({ args, flags }) => {
+				received = { args, flags };
+			});
+		const app = defineCommand("git")
+			.add(remoteAdd)
+			.extend(
+				defineExtension("argv").preRun((ctx) => {
+					expect(ctx.argv).toEqual(["remote-add"]);
 				}),
-		);
-		const app = new Crust("git").add(remoteAdd).extend(
-			defineExtension("argv").preRun((ctx) => {
-				expect(ctx.argv).toEqual(["remote-add"]);
-			}),
-		);
+			);
 
 		await unwrap(
 			run(app, ["remote-add"], {
@@ -143,7 +141,7 @@ describe("typed programmatic invocation", () => {
 	describe("flag env bindings", () => {
 		afterEach(() => vi.unstubAllEnvs());
 
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				token: { type: "string", env: "CRUST_TEST_TOKEN", required: true },
 				port: { type: "number", env: "CRUST_TEST_PORT", default: 1 },
@@ -174,7 +172,7 @@ describe("typed programmatic invocation", () => {
 
 		it("let execute() read process.env", async () => {
 			vi.stubEnv("CRUST_TEST_TOKEN", "from-shell");
-			const echo = new Crust("cli")
+			const echo = defineCommand("cli")
 				.flags({ token: { type: "string", env: "CRUST_TEST_TOKEN", required: true } })
 				.action(({ flags, stdout }) => stdout(flags.token));
 			const output: Array<string> = [];
@@ -193,7 +191,9 @@ describe("typed programmatic invocation", () => {
 	});
 
 	it("rejects unknown structured arguments and flags", async () => {
-		const app = new Crust("cli").args({ name: "source", type: "string" }).action(() => {});
+		const app = defineCommand("cli")
+			.args({ name: "source", type: "string" })
+			.action(() => {});
 
 		// @ts-expect-error -- known-invalid static contract; runtime regression deliberately exercises the consuming check.
 		await expect(unwrap(run(app, [], { args: { bogus: "x" } }))).rejects.toMatchObject({
@@ -208,12 +208,12 @@ describe("typed programmatic invocation", () => {
 	});
 
 	it("throws COMMAND_NOT_FOUND for path elements the router cannot consume", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "source", type: "string" })
 			.action(() => {})
 			.add(
-				defineCommand("visible", (command) => command.action(() => {})),
-				defineCommand("internal", { hidden: true }, (command) => command.action(() => {})),
+				defineCommand("visible").action(() => {}),
+				defineCommand("internal", { hidden: true }).action(() => {}),
 			);
 
 		// @ts-expect-error -- deliberately exercise an unknown command path.
@@ -225,11 +225,11 @@ describe("typed programmatic invocation", () => {
 
 	it("rejects a path with a hole instead of running the root action", async () => {
 		let ran = false;
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.action(() => {
 				ran = true;
 			})
-			.add(defineCommand("visible", (command) => command.action(() => {})));
+			.add(defineCommand("visible").action(() => {}));
 		// A JavaScript caller can pass a sparse array; a hole is no command name.
 		const sparse: Array<string> = [];
 		sparse.length = 1;
@@ -251,9 +251,10 @@ function taskRunner() {
 			}
 			sources.push({ ...ctx.input.sources.args });
 		});
-	const app = new Crust("mono").extend(binder).add(
-		defineCommand("run", (command) =>
-			command
+	const app = defineCommand("mono")
+		.extend(binder)
+		.add(
+			defineCommand("run")
 				.args(
 					{ name: "task", type: "string", required: true },
 					{ name: "pkgs", type: "string", variadic: true },
@@ -263,8 +264,7 @@ function taskRunner() {
 					type _extra = Expect<Equal<typeof args.extra, Array<string> | undefined>>;
 					received.push(args);
 				}),
-		),
-	);
+		);
 	return { app, received, sources };
 }
 

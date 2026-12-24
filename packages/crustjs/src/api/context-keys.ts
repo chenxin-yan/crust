@@ -1,9 +1,9 @@
 import type { ContextResolver, ErasedContextBag } from "../command/context-resolver.ts";
-import type { ExtensionProvider } from "../command/extensions-install.ts";
 import type { CommandNode } from "../command/node.ts";
 import { CrustError } from "../errors.ts";
 import type { InvocationIO } from "../types.ts";
 import type { AnyContextFactory, AnyContextInstance } from "./context.ts";
+import type { ExtensionData } from "./extension.ts";
 
 // Apart from `context.ts`, so the rest of Core can unwrap a handle and reach the Context runtime
 // it carries without importing `defineContext()`, the only module that imports that runtime.
@@ -30,21 +30,26 @@ export type DefiningOf<T> = T extends Defining<unknown> ? T[typeof defining] : T
 export function definingOf<T extends Defining<unknown>>(value: T): T[typeof defining] {
 	const data = value[defining];
 	if (data === undefined) {
-		const name =
-			"contextName" in value
-				? value.contextName
-				: "id" in value
-					? value.id
-					: "name" in value
-						? value.name
-						: undefined;
-		throw new CrustError(
-			"DEFINITION",
-			`${typeof name === "string" ? `"${name}"` : "A value"} was defined by another copy of crustjs, or is not a Context or an Extension. Install a single version.`,
-			{ reason: "foreign-handle" },
-		);
+		throw foreignHandle(value);
 	}
 	return data;
+}
+
+/** @internal */
+export function foreignHandle(value: object): CrustError {
+	const name =
+		"contextName" in value
+			? value.contextName
+			: "id" in value
+				? value.id
+				: "name" in value
+					? value.name
+					: undefined;
+	return new CrustError(
+		"DEFINITION",
+		`${typeof name === "string" ? `"${name}"` : "A value"} was defined by another copy of crustjs, or is not a Context or an Extension. Install a single version.`,
+		{ reason: "foreign-handle" },
+	);
 }
 
 /** @internal Freeze a public handle whose defining data is a separate record. */
@@ -73,32 +78,19 @@ export interface ContextRuntime {
 		disposal: AsyncDisposableStack,
 		signal: AbortSignal,
 	): ContextResolver;
-	validateAvailability(
-		contexts: ReadonlyArray<AnyContextInstance>,
-		sources: ReadonlyArray<AnyContextInstance | AnyContextFactory>,
-	): void;
 	declaredContextFactories(factories: ReadonlyArray<AnyContextFactory>): Array<AnyContextFactory>;
-	demandedFactories(demands: CommandNode["demands"]): Array<AnyContextFactory>;
-	installFlags(node: CommandNode, demands: CommandNode["demands"]): void;
-	provide(
-		source: CommandNode,
-		cloned: CommandNode,
-		instances: ReadonlyArray<AnyContextInstance>,
-	): void;
-	checkProvidedFlags(
+	prepare(
 		node: CommandNode,
-		inheritedDemands: ReadonlyArray<AnyContextFactory>,
-		demands: CommandNode["demands"],
+		path: string,
+		parent: CommandNode | undefined,
+		defaults: ReadonlyArray<AnyContextInstance>,
 		hookContexts: ReadonlyArray<AnyContextFactory>,
 	): void;
-	installExtensionProviders(
-		parent: CommandNode,
-		providers: ReadonlyArray<ExtensionProvider>,
-	): CommandNode;
-	applyNodeContextSections(node: CommandNode, path: string, isRoot: boolean): void;
 	mergeProvideReplacements(
 		contexts: Array<AnyContextInstance>,
 		replacements: ReadonlyArray<AnyContextInstance>,
+		node: CommandNode,
+		path: string,
 	): void;
 	unavailableContext(): ErasedContextBag;
 }
@@ -124,4 +116,38 @@ export function contextRuntimeIn(
 ): ContextRuntime | undefined {
 	const [first] = sources;
 	return first && carriesContextRuntime(first) ? first[contextRuntime] : undefined;
+}
+
+/** @internal Resolve Extension uses at placement, then reach Context preparation only through a handle. */
+export function prepareContexts(
+	node: CommandNode,
+	path: string,
+	parent: CommandNode | undefined,
+	local: ReadonlyArray<ExtensionData>,
+	hookContexts: ReadonlyArray<AnyContextFactory>,
+	extensions: ReadonlyArray<ExtensionData>,
+): void {
+	if (node.usedExtensions.length > 0) {
+		const demands = [...node.demands];
+		for (const { id, provide } of node.usedExtensions) {
+			const installed = extensions.find((extension) => extension.id === id);
+			if (!installed) {
+				throw new CrustError(
+					"DEFINITION",
+					`Command "${path}" uses Extension "${id}", which the application does not extend`,
+					{ subject: "extension", name: id, reason: "missing-extension" },
+				);
+			}
+			demands.push(...(provide ?? installed.provide));
+		}
+		node.demands = demands;
+	}
+	const defaults = local.flatMap((extension) => extension.provide);
+	const runtime =
+		contextRuntimeIn(node.providedContexts) ??
+		contextRuntimeIn(node.demands) ??
+		contextRuntimeIn(hookContexts) ??
+		contextRuntimeIn(defaults) ??
+		(parent && contextRuntimeIn(parent.contexts));
+	runtime?.prepare(node, path, parent, defaults, hookContexts);
 }

@@ -1,5 +1,5 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import type { AnyCrust, RootCommandMeta } from "../command/crust.ts";
 import { bindDefaults } from "../command/input-binding.ts";
 import { run } from "../command/run-invocation.ts";
@@ -23,7 +23,7 @@ import type {
 function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
 	const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 	const provided = logger();
-	const command = defineCommand("docs", (cmd) => cmd.action(() => "docs"));
+	const command = defineCommand("docs").action(() => "docs");
 	const logging = defineExtension("acme:help")
 		.use(logger)
 		.provide(provided)
@@ -70,39 +70,39 @@ function _metadataRequirements() {
 	});
 	const needsUsage = defineExtension<"usage">(ID);
 	// @ts-expect-error Requirements apply even without an invocation hook.
-	new Crust("app").extend(needsUsage);
-	new Crust("app", { usage: "app" }).extend(needsUsage);
+	defineCommand("app").extend(needsUsage);
+	defineCommand("app", { usage: "app" }).extend(needsUsage);
 	const sections = defineExtension<"sections">("test:sections").preRun((ctx) => {
 		type _sections = Expect<
 			Equal<typeof ctx.rootCommand.meta.sections, ReadonlyArray<CommandSection>>
 		>;
 	});
-	new Crust("app", { sections: [] }).extend(sections);
-	new Crust("app", {
+	defineCommand("app", { sections: [] }).extend(sections);
+	defineCommand("app", {
 		version: "1",
 		usage: "app",
 		sections: [{ title: "Examples", body: "app --help", only: [ID] }],
 	}).extend(sections, needsVersion);
 	// @ts-expect-error Fresh section literals reject unknown audience keys.
-	new Crust("app", { sections: [{ title: "Examples", body: "app", onlyy: [] }] });
+	defineCommand("app", { sections: [{ title: "Examples", body: "app", onlyy: [] }] });
 	const multi = defineExtension<"version" | "description">(ID).preRun((ctx) => {
 		const _version: string = ctx.rootCommand.meta.version;
 		const _description: string = ctx.rootCommand.meta.description;
 		type _usage = Expect<Equal<typeof ctx.rootCommand.meta.usage, string | undefined>>;
 	});
-	new Crust("app").extend(plain);
+	defineCommand("app").extend(plain);
 	// @ts-expect-error Missing required root version.
-	new Crust("app").extend(needsVersion);
+	defineCommand("app").extend(needsVersion);
 	// @ts-expect-error A different metadata key cannot satisfy version.
-	new Crust("app", { description: "app" }).extend(needsVersion);
+	defineCommand("app", { description: "app" }).extend(needsVersion);
 	// @ts-expect-error Both metadata keys are required.
-	new Crust("app", { version: "1" }).extend(multi);
-	new Crust("app", { version: "1", description: "app" }).extend(multi);
+	defineCommand("app", { version: "1" }).extend(multi);
+	defineCommand("app", { version: "1", description: "app" }).extend(multi);
 	// @ts-expect-error Unknown root metadata keys are rejected alongside known keys.
-	new Crust("app", { version: "1", descripton: "typo" });
-	// @ts-expect-error Subcommand aliases are not root metadata, even alongside a version.
-	new Crust("app", { version: "1", aliases: ["cli"] });
-	const app = new Crust("app", { version: "1" });
+	defineCommand("app", { version: "1", descripton: "typo" });
+	// The same definition can be an entry point or a child.
+	defineCommand("app", { version: "1", aliases: ["cli"] });
+	const app = defineCommand("app", { version: "1" });
 	app.extend(needsVersion, plain);
 	app.extend(plain, needsVersion);
 	app.extend(plain).extend(needsVersion);
@@ -111,26 +111,26 @@ function _metadataRequirements() {
 	app.action(() => 42).extend(needsVersion);
 	const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 	app.provide(logger()).extend(needsVersion);
-	const sub = defineCommand("sub", (cmd) => cmd.action(() => 42));
+	const sub = defineCommand("sub").action(() => 42);
 	app.add(sub).extend(needsVersion);
-	app.command("child", (cmd) => cmd.action(() => 42)).extend(needsVersion);
+	app.add(defineCommand("child").action(() => 42)).extend(needsVersion);
 	app
 		.flags({ verbose: { type: "boolean" } })
 		.args({ name: "file", type: "string" })
 		.provide(logger())
 		.add(sub)
-		.command("child", (cmd) => cmd.action(() => 42))
+		.add(defineCommand("child").action(() => 42))
 		.action(() => 42)
 		.extend(needsVersion);
 	const _broad: AnyCrust = app;
-	const unversioned = new Crust("app");
+	const unversioned = defineCommand("app");
 	const _broadPlain: AnyCrust = unversioned;
 	// A missing key reports a readable brand instead of internal snapshot variance.
 	type MissingVersion = Parameters<typeof unversioned.extend<[typeof plain, typeof needsVersion]>>;
 	type _missingVersion = Expect<
 		Equal<
 			Extract<MissingVersion[1], { readonly FIX_ROOT_META: unknown }>["FIX_ROOT_META"],
-			'Extension requires root metadata "version"; pass it to new Crust(name, { version })'
+			'Extension requires root metadata "version"; pass it to defineCommand(name, { version })'
 		>
 	>;
 	type _plainOk = Expect<Equal<Extract<keyof MissingVersion[0], "FIX_ROOT_META">, never>>;
@@ -141,8 +141,8 @@ function _metadataRequirements() {
 	type _missingBoth = Expect<
 		Equal<
 			MissingBoth,
-			| 'Extension requires root metadata "version"; pass it to new Crust(name, { version })'
-			| 'Extension requires root metadata "description"; pass it to new Crust(name, { description })'
+			| 'Extension requires root metadata "version"; pass it to defineCommand(name, { version })'
+			| 'Extension requires root metadata "description"; pass it to defineCommand(name, { description })'
 		>
 	>;
 	type MissingDescription = Extract<
@@ -152,33 +152,33 @@ function _metadataRequirements() {
 	type _missingDescription = Expect<
 		Equal<
 			MissingDescription,
-			'Extension requires root metadata "description"; pass it to new Crust(name, { description })'
+			'Extension requires root metadata "description"; pass it to defineCommand(name, { description })'
 		>
 	>;
 	// @ts-expect-error Structural assignment must not manufacture metadata.
 	const _laundered: typeof app = unversioned;
-	const VersionedCrust = Crust<{}, [], {}, {}, {}, { demands: {} }, void, { version: string }>;
+	const versioned = defineCommand<"app", { version: string }>;
 	// @ts-expect-error Explicit type arguments cannot manufacture metadata.
-	new VersionedCrust("app");
+	versioned("app").extend(needsVersion);
 	// @ts-expect-error Explicit undefined cannot manufacture metadata either.
-	new VersionedCrust("app", undefined);
+	versioned("app", undefined).extend(needsVersion);
 	const meta: RootCommandMeta = { version: "1" };
 	// @ts-expect-error Widened metadata does not guarantee a version.
-	new Crust("app", meta).extend(needsVersion);
+	defineCommand("app", meta).extend(needsVersion);
 	const specific = { version: "1" } satisfies RootCommandMeta;
-	new Crust("app", specific).extend(needsVersion);
+	defineCommand("app", specific).extend(needsVersion);
 	const maybe = Math.random() ? "1" : undefined;
 	// @ts-expect-error Possibly undefined fields do not satisfy a requirement.
-	new Crust("app", { version: maybe }).extend(needsVersion);
+	defineCommand("app", { version: maybe }).extend(needsVersion);
 	const union = Math.random() ? { version: "1" } : { description: "app" };
 	// @ts-expect-error Every union member must satisfy the requirement.
-	new Crust("app", union).extend(needsVersion);
+	defineCommand("app", union).extend(needsVersion);
 	const optionalMeta = Math.random() ? { version: "1" } : undefined;
-	const optionalApp = new Crust("app", optionalMeta);
+	const optionalApp = defineCommand("app", optionalMeta);
 	// @ts-expect-error An optional metadata argument cannot promise required fields.
 	optionalApp.extend(needsVersion);
 	const widenedOptionalMeta: RootCommandMeta | undefined = optionalMeta;
-	const widenedOptionalApp = new Crust("app", widenedOptionalMeta);
+	const widenedOptionalApp = defineCommand("app", widenedOptionalMeta);
 	// @ts-expect-error Widened optional metadata cannot promise required fields either.
 	widenedOptionalApp.extend(needsVersion);
 	const conditional = Math.random() ? plain : needsVersion;
@@ -210,8 +210,8 @@ function _metadataRequirements() {
 function _genericMetadataRequirements<K extends "version">(
 	extension: Extension<{}, [], {}, [], K>,
 ) {
-	const app = new Crust("app", { version: "1" });
-	const unversioned = new Crust("app");
+	const app = defineCommand("app", { version: "1" });
+	const unversioned = defineCommand("app");
 	const plain = defineExtension("test:generic-metadata").flags({
 		verbose: {
 			type: "boolean",
@@ -237,16 +237,16 @@ function _genericMetadataRequirements<K extends "version">(
 function _genericMultipleMetadataRequirements<K extends "version" | "description">(
 	extension: Extension<{}, [], {}, [], K>,
 ) {
-	new Crust("app", { version: "1", description: "app" }).extend(extension);
+	defineCommand("app", { version: "1", description: "app" }).extend(extension);
 	// @ts-expect-error The root must guarantee every key the generic may require.
-	new Crust("app", { version: "1" }).extend(extension);
+	defineCommand("app", { version: "1" }).extend(extension);
 }
 
 function _fluentInference() {
 	const ID = "test:inference";
 	const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 	const instance = logger();
-	const command = defineCommand("docs", (cmd) => cmd.action(() => "docs"));
+	const command = defineCommand("docs").action(() => "docs");
 	const logging = defineExtension<"version">(ID)
 		.use(logger)
 		.provide(instance)
@@ -263,15 +263,15 @@ function _fluentInference() {
 	// @ts-expect-error The factory keeps its argument types.
 	logging(123);
 	const docsLogging = logging("docs");
-	const app = new Crust("app", { version: "1" }).extend(docsLogging);
+	const app = defineCommand("app", { version: "1" }).extend(docsLogging);
 	void run(app, ["docs"], { flags: { verbose: true } });
-	app.action(async ({ ctx }) => {
+	app.use(docsLogging).action(async ({ ctx }) => {
 		const _value: { info: () => void } = await ctx.logger;
 	});
 	const needsLogger = defineExtension<"version">(ID).use(logger);
 	// @ts-expect-error Metadata requirements must not erase Context requirements.
-	new Crust("app", { version: "1" }).extend(needsLogger);
-	new Crust("app", { version: "1" }).provide(logger()).extend(needsLogger);
+	void run(defineCommand("app", { version: "1" }).extend(needsLogger), []);
+	void run(defineCommand("app", { version: "1" }).provide(logger()).extend(needsLogger), []);
 	const ordinary = defineExtension(ID).factory((extension, label: string) =>
 		extension.flags({ label: { type: "string", default: label } }),
 	);
@@ -301,20 +301,20 @@ function _conditionalFactoryDependencies() {
 			: extension,
 	);
 	type _args = Expect<Equal<Parameters<typeof make>, [enabled: boolean]>>;
-	new Crust("app", { version: "1" }).provide(db()).extend(make(true));
-	new Crust("app", { version: "1" }).provide(db()).extend(make(false));
+	defineCommand("app", { version: "1" }).provide(db()).extend(make(true));
+	defineCommand("app", { version: "1" }).provide(db()).extend(make(false));
 	// @ts-expect-error Conditional factories retain every branch's Context requirements.
-	new Crust("app", { version: "1" }).extend(make(true));
+	void run(defineCommand("app", { version: "1" }).extend(make(true)), []);
 	// @ts-expect-error Conditional factories retain required root metadata.
-	new Crust("app").provide(db()).extend(make(true));
+	defineCommand("app").provide(db()).extend(make(true));
 	const wrongDb = defineContext("db").setup(() => 42);
 	// @ts-expect-error A provider must satisfy every possible branch's value contract.
-	new Crust("app", { version: "1" }).provide(wrongDb()).extend(make(true));
-	new Crust("app", { version: "1" })
+	defineCommand("app", { version: "1" }).provide(wrongDb()).extend(make(true));
+	defineCommand("app", { version: "1" })
 		.provide(db())
 		.extend(make(true))
-		// @ts-expect-error Conditional hook demands also constrain future descendants.
-		.command("child", (command) => command.provide(wrongDb()));
+		// @ts-expect-error -- a descendant must satisfy every possible hook demand
+		.add(defineCommand("child").provide(wrongDb()));
 }
 
 function _positionalCallbacks() {
@@ -459,7 +459,7 @@ function _rendererSelector() {
 
 function _parseCommandArgv() {
 	defineExtension("test:parse").preRun(async (ctx) => {
-		const db = defineCommand("db", (c) => c);
+		const db = defineCommand("db");
 		// @ts-expect-error A path is a list of names, not a definition.
 		await ctx.parseCommandArgv(db, []);
 	});
@@ -471,7 +471,7 @@ function _commandPathsAreNonEmpty() {
 		const _root: string = ctx.commandPath[0];
 		const parsed = await ctx.parseCommandArgv(["app"], []);
 		const _parsed: string = parsed.path[0];
-		const found = ctx.commandPathOf(defineCommand("db", (c) => c));
+		const found = ctx.commandPathOf(defineCommand("db"));
 		if (found !== undefined) {
 			const _found: string = found[0];
 		}
@@ -521,8 +521,8 @@ function _hookFlagsAreTheOwnedAndUsedContextFlags() {
 }
 
 function _chainAfterGenericId<Id extends string>(id: Id) {
-	new Crust("app").extend(defineExtension("first"), defineExtension(id));
-	new Crust("app")
+	defineCommand("app").extend(defineExtension("first"), defineExtension(id));
+	defineCommand("app")
 		.extend(defineExtension(id).flags({ first: { type: "boolean" } }))
 		.extend(defineExtension("second").flags({ second: { type: "string" } }))
 		.flags({ third: { type: "number" } });
@@ -532,29 +532,33 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	const format = defineExtension("out").flags({ fmt: { type: "string", default: "text" } });
 	const same = defineExtension("out");
 	const other = defineExtension("other");
-	const app = new Crust("x").extend(format).action(({ flags }) => flags.fmt.toUpperCase());
+	const app = defineCommand("x")
+		.extend(format)
+		.action(({ flags }) => flags.fmt.toUpperCase());
 	// @ts-expect-error -- registering another "out" cannot take fmt away from the action
 	app.extend(same);
 	// @ts-expect-error -- even the same handle cannot be registered twice
-	new Crust("x").extend(format, format);
-	const commands = same.add(defineCommand("hello", (c) => c.action(() => 1)));
+	defineCommand("x").extend(format, format);
+	const commands = same.add(defineCommand("hello").action(() => 1));
 	// @ts-expect-error -- an id must also be unique in a batch with commands
-	new Crust("x").extend(format, other, commands);
+	defineCommand("x").extend(format, other, commands);
 	// @ts-expect-error -- a previous batch retains every id
-	new Crust("x").extend(other, commands).extend(format);
+	defineCommand("x").extend(other, commands).extend(format);
 
 	const dynamic: Array<Extension> = [];
 	// @ts-expect-error -- a spread cannot hide a required duplicate after it
-	new Crust("x").extend(format, ...dynamic, same);
-	// @ts-expect-error -- a previous batch retains its required suffix
-	new Crust("x").extend(...dynamic, same).extend(format);
+	defineCommand("x").extend(format, ...dynamic, same);
+	defineCommand("x")
+		.extend(...dynamic, same)
+		// @ts-expect-error -- a previous batch retains its required suffix
+		.extend(format);
 	// @ts-expect-error -- both choices are already registered
 	app.extend(other).extend(condition ? same : other);
 	// @ts-expect-error -- both choices occur later in the same batch
-	new Crust("x").extend(condition ? same : other, same, other);
+	defineCommand("x").extend(condition ? same : other, same, other);
 	// @ts-expect-error -- both choices occur earlier in the same batch
-	new Crust("x").extend(same, other, condition ? same : other);
-	new Crust("x").extend(condition ? same : other, same);
+	defineCommand("x").extend(same, other, condition ? same : other);
+	defineCommand("x").extend(condition ? same : other, same);
 	// @ts-expect-error -- an unrelated choice cannot hide a fully covered union across a spread
 	app.extend(condition ? same : other, ...dynamic, other, defineExtension(condition ? "x" : "y"));
 	// @ts-expect-error -- the required suffix and previous calls cover both choices
@@ -562,13 +566,17 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 
 	const maybe = condition ? ([same] as const) : ([] as const);
 	// @ts-expect-error -- a conditional prefix cannot hide two required copies
-	new Crust("x").extend(...maybe, other, other);
-	// @ts-expect-error -- other is registered on both branches
-	new Crust("x").extend(...maybe, other).extend(other);
+	defineCommand("x").extend(...maybe, other, other);
+	defineCommand("x")
+		.extend(...maybe, other)
+		// @ts-expect-error -- other is registered on both branches
+		.extend(other);
 	// @ts-expect-error -- both branches fail, but for different ids
-	new Crust("x").extend(...(condition ? ([same, same] as const) : ([other, other] as const)));
-	new Crust("x").extend(...maybe, other).extend(same);
-	new Crust("x").extend(...maybe, same);
+	defineCommand("x").extend(...(condition ? ([same, same] as const) : ([other, other] as const)));
+	defineCommand("x")
+		.extend(...maybe, other)
+		.extend(same);
+	defineCommand("x").extend(...maybe, same);
 
 	const rest: Array<typeof same> = [];
 	// @ts-expect-error -- a widened id cannot hide an earlier literal
@@ -576,7 +584,9 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	app.extend(defineExtension(`out${name}`));
 	app.extend(defineExtension(condition ? "out" : "other"));
 	const required = same.flags({ q: { type: "string", required: true } });
-	const conditional = new Crust("x").extend(required).extend(condition ? same : other);
+	const conditional = defineCommand("x")
+		.extend(required)
+		.extend(condition ? same : other);
 	// @ts-expect-error -- a conditional Extension leaves q required
 	void run(conditional, []);
 	void run(conditional, [], { flags: { q: "value" } });
@@ -586,10 +596,16 @@ function _uniqueExtensionIds(condition: boolean, name: string) {
 	extended.extend(other);
 	extended.extend(defineExtension("fresh"));
 	app.extend(...rest);
-	new Crust("x").extend(condition ? same : other).extend(format);
-	new Crust("x").extend(...options).extend(format);
-	new Crust("x").extend(...rest).extend(format);
-	new Crust("x")
+	defineCommand("x")
+		.extend(condition ? same : other)
+		.extend(format);
+	defineCommand("x")
+		.extend(...options)
+		.extend(format);
+	defineCommand("x")
+		.extend(...rest)
+		.extend(format);
+	defineCommand("x")
 		.extend(format, defineExtension(name))
 		.extend(other)
 		.action(({ flags }) => {
@@ -603,9 +619,9 @@ function _copiedFactoryProduct() {
 	const make = original.factory((extension) => ({ ...extension, id: "other" }) as const);
 	const _identity: "original" = make.id;
 	const _visible: "other" = make().id;
-	new Crust("x").extend(make(), other);
+	defineCommand("x").extend(make(), other);
 	// @ts-expect-error -- a factory product keeps the same sealed id
-	new Crust("x").extend(make(), original);
+	defineCommand("x").extend(make(), original);
 }
 
 // An erased Extension factory cannot be called: its arguments may be required.

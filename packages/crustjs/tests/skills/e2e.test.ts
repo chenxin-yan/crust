@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { bundleBudget } from "../../../crust/tests/perf-budget.ts";
-import { Crust, defineCommand } from "../../src/index.ts";
+import { defineCommand } from "../../src/index.ts";
 import { writeSkills } from "../../src/skills/build.ts";
 import { installSkill } from "../../src/skills/install.ts";
 import { loadPackagedSkills } from "../../src/skills/source.ts";
@@ -64,9 +64,9 @@ describe("package-as-source pipeline", () => {
 				name: "skills",
 				target: "node",
 				define: { __CRUST_BUILT__: "true" },
-				source: `import { Crust, execute } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
+				source: `import { defineCommand, execute } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")))};
 import { skills } from ${JSON.stringify(fileURLToPath(import.meta.resolve("crustjs/skills")))};
-await execute(new Crust("tool").extend(skills()).action(() => {}));`,
+await execute(defineCommand("tool").extend(skills()).action(() => {}));`,
 			});
 			await writeFile(cli, text);
 			const run = (...args: Array<string>) => {
@@ -124,11 +124,9 @@ await execute(new Crust("tool").extend(skills()).action(() => {}));`,
 
 	it("builds, discovers and reads a packaged skill through an agent link", async () => {
 		tempRoot = await mkdtemp(join(tmpdir(), "crust-skills-e2e-"));
-		const app = new Crust("demo", { description: "Demo CLI" })
+		const app = defineCommand("demo", { description: "Demo CLI" })
 			.action(() => {})
-			.add(
-				defineCommand("deploy", { description: "Deploy" }, (command) => command.action(() => {})),
-			);
+			.add(defineCommand("deploy", { description: "Deploy" }).action(() => {}));
 		const source = join(tempRoot, "package", "skills");
 		await writeSkills({ app, outDir: source, version: "1.0.0" });
 

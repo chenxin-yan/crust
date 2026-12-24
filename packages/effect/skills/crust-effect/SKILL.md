@@ -11,8 +11,8 @@ Wrap the action in `handler` from `@crustjs/effect`, not an Extension. Place it 
 
 ## Choose the lifetime
 
-- **Already a Crust Context?** Keep the original factory. Provide its instance before registering the command, declare `.use(factory)` in reusable definitions, and `yield* service(factory)` inside the handler. Setup stays lazy and shared. A different factory with the same name isn't a substitute; use the original's `.of(value)` for a double.
-- **Already an Effect Layer?** Compose away all requirements first. With `const db = layer("db", DbLive)`, install `.provide(db())` on the narrowest branch and yield the Effect service itself. A handler builds every effective Layer on its path, even unused ones. Use scoped acquisition and release for resources. Finalizers see the handler's exit, including interruption.
+- **Already a Crust Context?** Keep the original factory. Supply its instance with `.provide(factory())`, declare `.use(factory)` on every command whose handler reads it (including the root), and `yield* service(factory)` inside the handler. Setup stays lazy and shared. A different factory with the same name isn't a substitute; use the original's `.of(value)` for a double.
+- **Already an Effect Layer?** Compose away all requirements first. With `const db = layer("db", DbLive)`, supply `.provide(db())`, declare `.use(db)` on each command that needs its services, and yield the Effect service itself. A handler builds every `layer()` Context the command `.use()`s, even if a branch doesn't yield all of its services; commands that don't `.use(db)` never build it. Use scoped acquisition and release for resources. Finalizers see the handler's exit, including interruption.
 
 ## Preserve the failure channel
 
@@ -22,15 +22,15 @@ For an Effect schema, apply `standardSchema` last so later annotations don't rem
 
 ```ts
 import { standardSchema } from "@crustjs/effect";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { Schema } from "effect";
 
 const Status = Schema.Struct({ port: Schema.Finite, state: Schema.Literals(["up", "down"]) });
 
-new Crust("status")
+defineCommand("status")
 	.result(standardSchema(Status))
 	.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 	.action(({ flags }) => ({ port: flags.port, state: "up" }));
 ```
 
-Type-check on the actual command path. Run with a test provider and assert the returned value, then interrupt a blocked operation and verify release runs once. Exercise a sibling command to catch Layers installed too high in the tree.
+Type-check on the actual command path. Run with a test provider and assert the returned value, then interrupt a blocked operation and verify release runs once. Exercise a sibling command that doesn't `.use()` the Layer to confirm it stays unbuilt.

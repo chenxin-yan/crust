@@ -4,13 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/helpers.ts";
 import { confirmation, help, json, jsonInput } from "../extensions/index.ts";
-import {
-	snapshot as snapshotApp,
-	run as runApp,
-	Crust,
-	defineCommand,
-	defineContext,
-} from "../index.ts";
+import { snapshot as snapshotApp, run as runApp, defineCommand, defineContext } from "../index.ts";
 import type { AnyCrust, CommandSnapshot } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { runInteractive } from "../testing/interactive.ts";
@@ -235,7 +229,9 @@ afterEach(() => {
 describe("generated commands", () => {
 	it("build one command per operation in its tag's group, leaving out deprecated operations and those it cannot generate", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const snapshot = await snapshotApp(app);
 		const users = at(snapshot, "users");
 
@@ -260,7 +256,9 @@ describe("generated commands", () => {
 				: Response.json([{ id: "1" }]),
 		);
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const listed = await captureExecute(app, [
 			"users",
@@ -300,7 +298,9 @@ describe("generated commands", () => {
 	it("reads an integer parameter or body field as an integer flag, refusing an inexact one before any request", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = new Crust("acme").extend(help(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(help(), acme.extension)
+			.add(...acme.commands);
 
 		expect(await captureExecute(app, ["users", "list-users", "--limit", "1.5"])).toEqual({
 			stdout: "",
@@ -411,7 +411,9 @@ describe("generated commands", () => {
 	it("prints only the JSON under --json", async () => {
 		stubFetch();
 		const acme = buildApi();
-		const app = new Crust("acme").extend(json(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(json(), acme.extension)
+			.add(...acme.commands);
 
 		expect(await captureExecute(app, ["users", "get-user", "42", "--json"])).toEqual({
 			stdout: `${JSON.stringify({ id: "42", name: "Ada" })}\n`,
@@ -423,7 +425,9 @@ describe("generated commands", () => {
 	it("merges body field flags over --request-body and checks the effective body's required fields", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const created = await captureExecute(app, [
 			"users",
@@ -477,7 +481,9 @@ describe("generated commands", () => {
 
 	it("publishes the body as a self-contained JSON Schema and the response as the output schema", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const snapshot = await snapshotApp(app);
 		const create = at(snapshot, "users", "create-user");
 		const get = at(snapshot, "users", "get-user");
@@ -507,7 +513,9 @@ describe("generated commands", () => {
 
 	it("gives schema() and MCP an input schema with the typed flags and the body, whose flagged fields are not required", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const snapshot = await snapshotApp(app);
 
 		expect(
@@ -540,7 +548,9 @@ describe("generated commands", () => {
 			() => new Response("all good\n", { headers: { "content-type": "text/plain" } }),
 		);
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(await captureExecute(app, ["get-status"])).toEqual({
 			stdout: "all good\n",
@@ -556,7 +566,9 @@ describe("generated commands", () => {
 		// The runtime's Response is now another class, so `foreign` is not an instance of it.
 		vi.stubGlobal("Response", class extends Response {});
 		const acme = buildApi({ fetch: async () => foreign });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(await captureExecute(app, ["get-status"])).toEqual({
 			stdout: "all good\n",
@@ -568,7 +580,9 @@ describe("generated commands", () => {
 	it("fails with ApiResponseError for a non-2xx response", async () => {
 		stubFetch(() => new Response("", { status: 404, statusText: "Not Found" }));
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const outcome = await runApp(app, ["users", "get-user"], { args: { id: "9" } });
 		const error = outcome.status === "failed" ? outcome.error : undefined;
@@ -582,7 +596,7 @@ describe("generated commands", () => {
 		const acme = buildApi()
 			.use(account)
 			.override({ getUser: { bind: { id: async (ctx) => (await ctx.account).id } } });
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(acme.extension)
 			.provide(account())
 			.add(...acme.commands);
@@ -603,7 +617,9 @@ describe("generated commands", () => {
 				)(message);
 			})
 			.override({ deleteUser: { confirm: "Delete the user?" } });
-		const app = new Crust("acme").extend(confirmation(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(confirmation(), acme.extension)
+			.add(...acme.commands);
 
 		const refused = await captureExecute(app, ["users", "delete-user", "42"]);
 		const confirmed = await captureExecute(app, ["users", "delete-user", "42", "--yes"]);
@@ -616,7 +632,9 @@ describe("generated commands", () => {
 		]);
 
 		const unhandled = buildApi().override({ deleteUser: { confirm: "Delete the user?" } });
-		const app2 = new Crust("acme").extend(unhandled.extension).add(...unhandled.commands);
+		const app2 = defineCommand("acme")
+			.extend(unhandled.extension)
+			.add(...unhandled.commands);
 		expect(Object.keys(at(await snapshotApp(app2), "users").subCommands)).not.toContain(
 			"delete-user",
 		);
@@ -626,10 +644,12 @@ describe("generated commands", () => {
 	});
 
 	it("puts added commands in a generated group, and leaves out a generated command they clash with", async () => {
-		const purge = defineCommand("purge", (command) => command.action(() => "purged"));
-		const getUser = defineCommand("get-user", (command) => command.action(() => "mine"));
+		const purge = defineCommand("purge").action(() => "purged");
+		const getUser = defineCommand("get-user").action(() => "mine");
 		const acme = buildApi().add("users", purge, getUser).add("admin tools", purge);
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const snapshot = await snapshotApp(app);
 
 		expect(Object.keys(at(snapshot, "users").subCommands)).toEqual([
@@ -674,7 +694,9 @@ describe("generated commands", () => {
 
 	it("lists skipped operations as unavailable in api --list of an app that has the generated commands", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme").extend(json(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(json(), acme.extension)
+			.add(...acme.commands);
 
 		const { stdout } = await captureExecute(app, ["api", "--list"]);
 		const listed = await captureExecute(app, ["api", "--list", "--json"]);
@@ -692,7 +714,7 @@ describe("generated commands", () => {
 	});
 
 	it("marks nothing in api --list of an app that never takes the generated commands", async () => {
-		const app = new Crust("acme").extend(json(), buildApi().extension);
+		const app = defineCommand("acme").extend(json(), buildApi().extension);
 
 		const { stdout } = await captureExecute(app, ["api", "--list"]);
 		const listed = await captureExecute(app, ["api", "--list", "--json"]);
@@ -713,7 +735,9 @@ describe("a missing required value", () => {
 	it("fails with VALIDATION on a terminal too, and nothing asks for it", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const run = runInteractive(app, ["users", "get-user"]);
 
@@ -740,7 +764,9 @@ describe("generated --paginate", () => {
 				: Response.json([{ id: "1" }], { headers: { "x-next": "/users?page=2" } }),
 		);
 		const acme = buildApi({ paginate });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const outcome = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
 
@@ -762,7 +788,9 @@ describe("generated --paginate", () => {
 				: Response.json([{ id: "1" }], { headers: { "x-next": "/users?page=2" } }),
 		);
 		const acme = buildApi({ paginate: () => undefined }).override({ listUsers: { paginate } });
-		const app = new Crust("acme").extend(json(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(json(), acme.extension)
+			.add(...acme.commands);
 
 		const human = await captureExecute(app, ["users", "list-users", "--paginate"]);
 		const data = await captureExecute(app, ["users", "list-users", "--paginate", "--json"]);
@@ -789,7 +817,11 @@ describe("generated --paginate", () => {
 		const plain = buildApi({ paginate });
 		const getUser = async (handle: typeof plain) =>
 			at(
-				await snapshotApp(new Crust("acme").extend(handle.extension).add(...handle.commands)),
+				await snapshotApp(
+					defineCommand("acme")
+						.extend(handle.extension)
+						.add(...handle.commands),
+				),
 				"users",
 				"get-user",
 			);
@@ -799,7 +831,9 @@ describe("generated --paginate", () => {
 		expect(Object.keys(unwrapped.flags)).toContain("paginate");
 		expect(unwrapped.outputSchema).toBeUndefined();
 		expect(Object.keys(known.flags)).not.toContain("paginate");
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		expect(await runApp(app, ["users", "get-user"], { args: { id: "1" } })).toMatchObject({
 			result: { id: "1" },
 		});
@@ -822,7 +856,9 @@ describe("generated --paginate", () => {
 				return path ? { path, init } : undefined;
 			},
 		}).override({ getStatus: { unwrap: (body) => [body] } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
 
 		expect(failure(outcome)).toContain("page 4 repeats an earlier request");
@@ -842,7 +878,9 @@ describe("generated --paginate", () => {
 		const acme = buildApi({ paginate }).override({
 			getStatus: { unwrap: (body) => [body] },
 		});
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
 
@@ -872,7 +910,7 @@ function guardedApp() {
 			deleteUser: { confirm: "Delete the user?" },
 			createUser: { bind: { role: bind } },
 		});
-	const app = new Crust("acme")
+	const app = defineCommand("acme")
 		.extend(json(), acme.extension)
 		.provide(account())
 		.add(...acme.commands);
@@ -923,7 +961,9 @@ describe("api preview", () => {
 	it("keeps a bound path parameter as its placeholder in the URL", async () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().override({ getUser: { bind: { id: bind } } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(
 			await runApp(app, ["api", "preview"], { args: { target: ["users", "get-user"] } }),
@@ -936,7 +976,9 @@ describe("api preview", () => {
 	it("lists a rule's binding as bound only where the operation has an input of its name", async () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().each(() => ({ bind: { id: bind } }));
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 		const preview = async (
 			...target: [string, ...Array<string>]
 		): Promise<{ status: string; result?: unknown }> =>
@@ -976,14 +1018,16 @@ describe("api preview", () => {
 
 	it("previews a command at every place the app adds it, but not an app command at a generated path", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(acme.extension)
 			.add(...acme.commands)
-			.command("other", (command) => command.add(...acme.commands))
-			.command("mine", (command) =>
-				command.command("users", (users) =>
-					users.command("get-user", (own) =>
-						own.args({ name: "id", type: "string", required: true }).action(() => {}),
+			.add(defineCommand("other").add(...acme.commands))
+			.add(
+				defineCommand("mine").add(
+					defineCommand("users").add(
+						defineCommand("get-user")
+							.args({ name: "id", type: "string", required: true })
+							.action(() => {}),
 					),
 				),
 			);
@@ -1011,9 +1055,9 @@ describe("api preview", () => {
 
 	it("previews a command below an aliased parent, and refuses --paginate before --", async () => {
 		const acme = buildApi({ paginate: () => undefined });
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(acme.extension)
-			.add(defineCommand("nested", { aliases: ["n"] }, (command) => command.add(...acme.commands)));
+			.add(defineCommand("nested", { aliases: ["n"] }).add(...acme.commands));
 
 		expect(
 			await runApp(app, ["api", "preview"], {
@@ -1030,7 +1074,9 @@ describe("api preview", () => {
 
 	it("runs no set-up, so a value jsonInput()'s --input would bind is not applied", async () => {
 		const acme = buildApi();
-		const app = new Crust("acme").extend(jsonInput(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(jsonInput(), acme.extension)
+			.add(...acme.commands);
 
 		const { stderr } = await captureExecute(app, [
 			"api",
@@ -1082,8 +1128,8 @@ describe("generated commands of the same shape at several mounts", () => {
 			users: { group: "users", name: "list" },
 			admins: { group: "other users", name: "list" },
 		});
-		const under = (name: string) => defineCommand(name, (command) => command.add(...acme.commands));
-		const api = new Crust("acme").extend(acme.extension);
+		const under = (name: string) => defineCommand(name).add(...acme.commands);
+		const api = defineCommand("acme").extend(acme.extension);
 		const app: AnyCrust =
 			mounts === "root"
 				? api.add(...acme.commands)
@@ -1137,7 +1183,9 @@ describe("generated commands of the same shape at several mounts", () => {
 describe("the app's snapshot", () => {
 	it("shows every generated command with its arguments, flags and output schema", async () => {
 		const acme = buildApi({ paginate: () => undefined });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(surface(await snapshotApp(app))).toEqual([
 			"get-status [] []",
@@ -1171,7 +1219,12 @@ function appFor(
 		]),
 	);
 	const acme = buildApi({ spec: { openapi, paths: filled }, ...rest });
-	return { acme, app: new Crust("acme").extend(acme.extension).add(...acme.commands) };
+	return {
+		acme,
+		app: defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands),
+	};
 }
 
 const pathParam = (name: string) => ({
@@ -1194,11 +1247,12 @@ describe("generated command inputs", () => {
 		const reordered = appFor(paths).acme.override({ probe: { positional: ["b", "a"] } });
 
 		await captureExecute(app, ["probe", "A", "B"]);
-		await captureExecute(new Crust("acme").extend(reordered.extension).add(...reordered.commands), [
-			"probe",
-			"B",
-			"A",
-		]);
+		await captureExecute(
+			defineCommand("acme")
+				.extend(reordered.extension)
+				.add(...reordered.commands),
+			["probe", "B", "A"],
+		);
 
 		expect(calls.map(({ url }) => url)).toEqual([
 			"https://api.example.com/v1/A/B/x",
@@ -1211,7 +1265,9 @@ describe("generated command inputs", () => {
 		const { acme } = appFor({
 			"/{json}": { get: { operationId: "probe", parameters: [pathParam("json")] } },
 		});
-		const app = new Crust("acme").extend(json(), acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(json(), acme.extension)
+			.add(...acme.commands);
 
 		expect((await captureExecute(app, ["probe", "42"])).exitCode).toBe(0);
 		expect(calls[0]?.url).toBe("https://api.example.com/v1/42");
@@ -1249,9 +1305,12 @@ describe("generated command inputs", () => {
 			exitCode: 2,
 			stderr: expect.stringContaining('missing the body field "toString"'),
 		});
-		await captureExecute(new Crust("acme").extend(bound.extension).add(...bound.commands), [
-			"probe",
-		]);
+		await captureExecute(
+			defineCommand("acme")
+				.extend(bound.extension)
+				.add(...bound.commands),
+			["probe"],
+		);
 
 		expect(calls.map(({ url, body }) => [url, body])).toEqual([
 			["https://api.example.com/v1/abc", undefined],
@@ -1317,7 +1376,9 @@ describe("generated command inputs", () => {
 		};
 		const { acme } = appFor({ "/p": { post: { operationId: "probe", ...jsonBody(schema) } } });
 		const bound = acme.override({ probe: { bind: { region: () => "eu" } } });
-		const app = new Crust("acme").extend(bound.extension).add(...bound.commands);
+		const app = defineCommand("acme")
+			.extend(bound.extension)
+			.add(...bound.commands);
 		const body = at(await snapshotApp(app), "probe").flags["request-body"]?.inputSchema;
 
 		expect(body).toEqual({
@@ -1363,7 +1424,7 @@ describe("generated command inputs", () => {
 		})
 			.acme.use(region)
 			.override({ probe: { bind: { id: async (ctx) => await ctx.region } } });
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.extend(acme.extension)
 			.provide(region())
 			.add(...acme.commands);
@@ -1446,7 +1507,9 @@ describe("generated output schemas", () => {
 		}
 		const { acme } = appFor({ "/deep": { get: { operationId: "deep" } } }, { openapi: "3.0.3" });
 		const handle = acme.override({ deep: { outputSchema: deep } });
-		const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+		const app = defineCommand("acme")
+			.extend(handle.extension)
+			.add(...handle.commands);
 		stubFetch(() => Response.json([]));
 
 		expect(at(await snapshotApp(app), "deep").outputSchema).toBeUndefined();
@@ -1507,7 +1570,9 @@ describe("generated output schemas", () => {
 			},
 		});
 		const snapshot = await snapshotApp(
-			new Crust("acme").extend(acme.extension).add(...acme.commands),
+			defineCommand("acme")
+				.extend(acme.extension)
+				.add(...acme.commands),
 		);
 
 		expect(at(snapshot, "page").outputSchema).toEqual({
@@ -1535,7 +1600,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 		}).acme.override({
 			probe: { bind: { id: bind } },
 		});
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect((await captureExecute(app, ["probe"])).exitCode).toBe(0);
 		expect(calls[0]).toMatchObject({
@@ -1561,7 +1628,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 			},
 		});
 		const bound = acme.each(() => ({ bind: { accountId } }));
-		const app = new Crust("acme").extend(bound.extension).add(...bound.commands);
+		const app = defineCommand("acme")
+			.extend(bound.extension)
+			.add(...bound.commands);
 
 		expect((await captureExecute(app, ["status"])).exitCode).toBe(0);
 		expect(accountId).not.toHaveBeenCalled();
@@ -1586,7 +1655,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 			probe: { bind: { id: undefined }, flagName: { id: undefined, q: undefined } },
 		});
 
-		const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+		const app = defineCommand("acme")
+			.extend(handle.extension)
+			.add(...handle.commands);
 		expect(surface(await snapshotApp(app))).toEqual(["probe [id] [q] output"]);
 	});
 
@@ -1611,7 +1682,11 @@ describe("generated command bindings, positionals and confirmation", () => {
 		const error = async (positional: Array<string>) => {
 			const handle = acme.override({ probe: { positional } });
 			return (
-				await runBuildHooks(new Crust("acme").extend(handle.extension).add(...handle.commands))
+				await runBuildHooks(
+					defineCommand("acme")
+						.extend(handle.extension)
+						.add(...handle.commands),
+				)
 			).error;
 		};
 
@@ -1639,7 +1714,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		}).acme.override({ probe: { positional: ["id", "tag"] } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(
 			at(await snapshotApp(app), "probe").args.map(({ name, variadic }) => [name, variadic]),
@@ -1664,7 +1741,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		}).acme.override({ probe: { positional: ["status", "format"] } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(at(await snapshotApp(app), "probe").args).toMatchObject([
 			{ name: "status", choices: ["active", "archived"] },
@@ -1701,7 +1780,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 		})
 			.acme.onConfirm(handler)
 			.override({ probe: { confirm: "Delete it?" } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		const result = await captureExecute(app, ["probe", "1"]);
 
@@ -1717,7 +1798,9 @@ describe("generated command bindings, positionals and confirmation", () => {
 		})
 			.acme.onConfirm(asked)
 			.override({ probe: { confirm: "Send?" } });
-		const app = new Crust("acme").extend(acme.extension).add(...acme.commands);
+		const app = defineCommand("acme")
+			.extend(acme.extension)
+			.add(...acme.commands);
 
 		expect(await captureExecute(app, ["probe", ".."])).toMatchObject({ exitCode: 2 });
 		expect(asked).not.toHaveBeenCalled();

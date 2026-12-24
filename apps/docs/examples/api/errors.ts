@@ -1,8 +1,8 @@
 //#region handle
-import { run, Crust, CrustError } from "crustjs";
+import { run, defineCommand, CrustError } from "crustjs";
 import { z } from "zod";
 
-const app = new Crust("serve")
+const app = defineCommand("serve")
 	.flags({ port: { type: "string", schema: z.coerce.number().int().min(1) } })
 	.action(({ flags, stdout }) => stdout(`listening on ${flags.port}`));
 

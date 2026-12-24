@@ -23,11 +23,11 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 2. `await ctx.confirm` to get the `ask` function.
 3. `await ask(message)` before changing anything. It resolves once confirmed and throws otherwise, so the code after it runs only when confirmed.
 
-Without `.extend(confirmation())` on the app, TypeScript rejects `.add()` (or `.use(confirmation)` on the root or an inline `.command()`), and preparing the app throws a `DEFINITION` error (`missing-extension`).
+Without `.extend(confirmation())` on the app, TypeScript rejects running or inspecting commands that `.use(confirmation)`, and preparing the app throws a `DEFINITION` error (`missing-extension`).
 
 ## Behavior
 
-The Context owns a boolean `--yes` flag (`-y` for short), which always means "skip the question". Commands that `.use(confirmation)` accept it, as do the root and its inline `.command()` children; other commands reject it as an unknown flag.
+The Context owns a boolean `--yes` flag (`-y` for short), which always means "skip the question". Only commands that declare `.use(confirmation)` accept it; other commands (including the root unless it calls `.use(confirmation)`) reject it as an unknown flag.
 
 When a command calls `ask(message)`:
 

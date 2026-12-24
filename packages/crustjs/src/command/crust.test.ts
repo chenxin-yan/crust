@@ -5,7 +5,7 @@ import { getAmbientTerminalIO } from "@crustjs/utils/terminal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { bagOf, defined, executeCrust, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
+import { defined, executeCrust, lineSink, messageOf, unwrap } from "../../tests/helpers.ts";
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type {
@@ -17,8 +17,8 @@ import type {
 import { CrustError } from "../errors.ts";
 import type { FlagsDef, NoKeys, ParsedFlagValue, RunInputPayload } from "../types.ts";
 import type { BuilderState } from "./crust-types.ts";
-import { Crust, defineCommand } from "./crust.ts";
-import type { AnyCrust, CommandDefinition, CommandDefinitionBuilder } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
+import type { AnyCrust } from "./crust.ts";
 import { execute as executeApp } from "./execute-invocation.ts";
 import type { CommandGroupBuilder } from "./group.ts";
 import { bindDefaults, bindText, bindInput } from "./input-binding.ts";
@@ -55,20 +55,36 @@ function captureDefaultStderr(lines: Array<string>): void {
 	});
 }
 
-describe("Crust constructor", () => {
-	it("does not carry sibling-only metadata onto the root", async () => {
-		const snapshot = await snapshotApp(
-			new Crust("my-cli", {
-				// @ts-expect-error -- aliases belong to defineCommand() config
-				aliases: ["cli"],
-			}),
-		);
+describe("defineCommand metadata", () => {
+	it("keeps aliases for placement and does not replace the host version", async () => {
+		const cli = defineCommand("my-cli", {
+			aliases: ["cli"],
+			version: "2.0.0",
+			hidden: true,
+			deprecated: "Try modern.",
+		}).action(() => "child");
+		const standalone = await snapshotApp(cli);
+		expect(standalone.meta).toEqual({ name: "my-cli", version: "2.0.0" });
+		expect((await executeCrust(cli, [])).stderr).toBe("");
+		const host = defineCommand("host", { version: "1.0.0" }).add(cli);
+		const snapshot = await snapshotApp(host);
 		expect(snapshot.meta.aliases).toBeUndefined();
+		expect(snapshot.meta.version).toBe("1.0.0");
+		expect(snapshot.subCommands["my-cli"]?.meta).toMatchObject({
+			aliases: ["cli"],
+			hidden: true,
+			deprecated: "Try modern.",
+		});
+		expect((await executeCrust(host, ["cli"])).stderr).toContain(
+			'command "host my-cli" is deprecated. Try modern.',
+		);
+		expect(await runApp(host, ["cli"])).toMatchObject({ status: "completed", result: "child" });
 	});
 });
 
-describe("Crust builder methods — immutability + non-mutation", () => {
-	type BuilderCase = readonly [name: string, apply: (app: Crust) => AnyCrust];
+describe("Command builder methods — immutability + non-mutation", () => {
+	const fresh = defineCommand("test");
+	type BuilderCase = readonly [name: string, apply: (app: typeof fresh) => AnyCrust];
 
 	const builderCases: ReadonlyArray<BuilderCase> = [
 		[".flags()", (app) => app.flags({ verbose: { type: "boolean" } })],
@@ -82,22 +98,22 @@ describe("Crust builder methods — immutability + non-mutation", () => {
 						.setup(() => ({}))(),
 				),
 		],
-		[".add()", (app) => app.add(defineCommand("sub", (command) => command))],
+		[".add()", (app) => app.add(defineCommand("sub"))],
 		[".action()", (app) => app.action(() => {})],
 	];
 
 	it.each(builderCases)("%s does not mutate the original builder", async (_name, apply) => {
-		const app = new Crust("test");
-		const before = await snapshotApp(new Crust("test"));
+		const app = defineCommand("test");
+		const before = await snapshotApp(defineCommand("test"));
 		apply(app);
 		expect(await snapshotApp(app)).toEqual(before);
 	});
 });
 
-describe("Crust .flags()", () => {
+describe(".flags()", () => {
 	it("repeated .flags() calls accumulate runtime and action types", async () => {
 		let received: { first: boolean | undefined; second: string | undefined } | undefined;
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			.flags({ first: { type: "boolean" } })
 			.flags({ second: { type: "string" } })
 			.action(({ flags }) => {
@@ -111,9 +127,9 @@ describe("Crust .flags()", () => {
 	});
 });
 
-describe("Crust .flags() records", () => {
+describe(".flags() records", () => {
 	it("registers keys in insertion order across calls", async () => {
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			.flags({ zeta: { type: "boolean", short: "z" }, "dry-run": { type: "boolean" } })
 			.flags({ alpha: { type: "string", aliases: ["a-alias"] } });
 		const { flags } = await snapshotApp(app);
@@ -128,7 +144,7 @@ describe("Crust .flags() records", () => {
 	it("copies each definition and ignores symbol keys TypeScript did not see", async () => {
 		const out = { type: "string" as const, short: "o" };
 		const hidden = Symbol("hidden");
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			// @ts-expect-error -- TypeScript rejects symbol keys; untyped callers get them ignored
 			.flags({ out, [hidden]: { type: "string", default: "hidden" } })
 			.action(({ flags }) => {
@@ -161,9 +177,10 @@ describe("Crust .flags() records", () => {
 			});
 		await unwrap(
 			runApp(
-				new Crust("test")
+				defineCommand("test")
 					.provide(context())
 					.extend(extension)
+					.use(context)
 					.action(async ({ ctx }) => {
 						await ctx.symbols;
 					}),
@@ -189,17 +206,22 @@ describe("Crust .flags() records", () => {
 			const expected = present ? { port: 3, quiet: false } : { quiet: false };
 			await unwrap(
 				runApp(
-					new Crust("test").extend(extension).action(({ flags }) => {
-						expect(flags).toEqual(expected);
-					}),
+					defineCommand("test")
+						.extend(extension)
+						.action(({ flags }) => {
+							expect(flags).toEqual(expected);
+						}),
 					[],
 				),
 			);
 			expect(
 				await executeApp(
-					new Crust("test").provide(context()).action(async ({ ctx }) => {
-						expect(await ctx.conditional).toEqual(expected);
-					}),
+					defineCommand("test")
+						.provide(context())
+						.use(context)
+						.action(async ({ ctx }) => {
+							expect(await ctx.conditional).toEqual(expected);
+						}),
 					{ argv: [] },
 				),
 			).toBe(0);
@@ -207,14 +229,14 @@ describe("Crust .flags() records", () => {
 	);
 });
 
-describe("Crust .args()", () => {
+describe(".args()", () => {
 	it("copies scalar arg definition fields (decoupled from caller)", async () => {
 		const argDef = {
 			name: "file" as const,
 			type: "string" as const,
 			description: "orig",
 		};
-		const app = new Crust("test").args(argDef);
+		const app = defineCommand("test").args(argDef);
 
 		argDef.description = "changed";
 		expect((await snapshotApp(app)).args[0]?.description).toBe("orig");
@@ -222,7 +244,7 @@ describe("Crust .args()", () => {
 
 	it("repeated .args() calls append in positional order and preserve action types", async () => {
 		let received: { source: string; destination: string } | undefined;
-		const app = new Crust("copy")
+		const app = defineCommand("copy")
 			.args({ name: "source", type: "string", required: true })
 			.args({ name: "destination", type: "string", required: true })
 			.action(({ args }) => {
@@ -239,7 +261,7 @@ describe("Crust .args()", () => {
 
 describe("command metadata", () => {
 	it("preserves root metadata through builder calls", async () => {
-		const app = new Crust("test", {
+		const app = defineCommand("test", {
 			description: "A test command",
 			version: "1.2.3",
 			usage: "test [options]",
@@ -260,12 +282,8 @@ describe("command metadata", () => {
 	});
 
 	it("applies definition metadata from config", async () => {
-		const app = new Crust("cli").add(
-			defineCommand(
-				"sub",
-				{ description: "A subcommand", usage: "cli sub [options]" },
-				(command) => command,
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("sub", { description: "A subcommand", usage: "cli sub [options]" }),
 		);
 
 		expect((await snapshotApp(app)).subCommands.sub?.meta).toEqual({
@@ -276,10 +294,10 @@ describe("command metadata", () => {
 	});
 
 	it("applies inline command metadata from config and routes its aliases", async () => {
-		const app = new Crust("cli").command(
-			"list",
-			{ description: "List items", aliases: ["ls"], hidden: true },
-			(command) => command.action(() => "listed"),
+		const app = defineCommand("cli").add(
+			defineCommand("list", { description: "List items", aliases: ["ls"], hidden: true }).action(
+				() => "listed",
+			),
 		);
 
 		expect((await snapshotApp(app)).subCommands.list?.meta).toEqual({
@@ -290,20 +308,20 @@ describe("command metadata", () => {
 		});
 		expect(await runApp(app, ["ls"])).toMatchObject({ status: "completed", result: "listed" });
 		const alias: ReadonlyArray<string> = ["list"];
-		expect(() => app.command("other", { aliases: alias }, (command) => command)).toThrow(
+		expect(() => app.add(defineCommand("other", { aliases: alias }))).toThrow(
 			'Command name "other" is already registered on this command',
 		);
 	});
 });
 
-describe("Crust .add() with inline definitions", () => {
+describe(".add() with inline definitions", () => {
 	it("rejects a nested definition with a missing Context demand", async () => {
 		const db = defineContext("db").setup(() => "db");
-		const nested = defineCommand("grandchild", (command) => command.use(db));
-		const definition = defineCommand("child", (command) => command.add(nested));
+		const nested = defineCommand("grandchild").use(db);
+		const definition = defineCommand("child").add(nested);
 
 		// @ts-expect-error -- runtime regression deliberately exercises the consuming check.
-		await expect(snapshotApp(new Crust("cli").add(definition))).rejects.toThrow(
+		await expect(snapshotApp(defineCommand("cli").add(definition))).rejects.toThrow(
 			'No provider for Context "db"',
 		);
 	});
@@ -312,12 +330,10 @@ describe("Crust .add() with inline definitions", () => {
 		const config = defineContext("config")
 			.flags({ cwd: { type: "string", default: "." } })
 			.setup(({ flags }) => flags.cwd);
-		const bump = defineCommand("bump", (command) =>
-			command.use(config).action(async ({ ctx }) => await ctx.config),
-		);
-		const app = new Crust("cli")
-			.provide(config())
-			.add(defineCommand("version", (command) => command.add(bump)));
+		const bump = defineCommand("bump")
+			.use(config)
+			.action(async ({ ctx }) => await ctx.config);
+		const app = defineCommand("cli").provide(config()).add(defineCommand("version").add(bump));
 
 		expect(await runApp(app, ["version", "bump"], { flags: { cwd: "x" } })).toMatchObject({
 			status: "completed",
@@ -331,13 +347,13 @@ describe("Crust .add() with inline definitions", () => {
 		const greeting = defineExtension("test:greeting")
 			.provide(greeter())
 			.factory((extension) => extension);
-		const hello = defineCommand("hello", (command) =>
-			command.use(greeting).action(async ({ ctx }) => (await ctx.greeter)("factory")),
-		);
-		const hey = defineCommand("hey", (command) =>
-			command.use(greeting()).action(async ({ ctx }) => (await ctx.greeter)("instance")),
-		);
-		const app = new Crust("cli").extend(greeting()).add(hello, hey);
+		const hello = defineCommand("hello")
+			.use(greeting)
+			.action(async ({ ctx }) => (await ctx.greeter)("factory"));
+		const hey = defineCommand("hey")
+			.use(greeting())
+			.action(async ({ ctx }) => (await ctx.greeter)("instance"));
+		const app = defineCommand("cli").extend(greeting()).add(hello, hey);
 
 		expect(await runApp(app, ["hello"], {})).toMatchObject({
 			status: "completed",
@@ -353,10 +369,10 @@ describe("Crust .add() with inline definitions", () => {
 		const db = defineContext("db").setup(() => "db");
 		const base = defineExtension("test:storage");
 		const full = base.provide(db());
-		const query = defineCommand("query", (command) => command.use(full));
+		const query = defineCommand("query").use(full);
 
+		const app = defineCommand("cli").extend(base).add(query);
 		// @ts-expect-error -- runtime regression: the extended same-id variant provides no db.
-		const app = new Crust("cli").extend(base).add(query);
 		await expect(snapshotApp(app)).rejects.toThrow('No provider for Context "db"');
 	});
 
@@ -366,11 +382,11 @@ describe("Crust .add() with inline definitions", () => {
 			.use(config)
 			.setup(async ({ ctx }) => `db:${await ctx.config}`);
 		const bound = defineExtension("test:bound").provide(db.of("bound db"));
-		const query = defineCommand("query", (command) =>
-			command.use(bound).action(async ({ ctx }) => await ctx.db),
-		);
+		const query = defineCommand("query")
+			.use(bound)
+			.action(async ({ ctx }) => await ctx.db);
 
-		const app = new Crust("cli").extend(bound).add(query);
+		const app = defineCommand("cli").extend(bound).add(query);
 		expect(await runApp(app, ["query"], {})).toMatchObject({
 			status: "completed",
 			result: "bound db",
@@ -381,11 +397,11 @@ describe("Crust .add() with inline definitions", () => {
 		const value = defineContext("value").setup(() => "ok");
 		const original = defineExtension("test:original").provide(value());
 		const copy = { ...original, id: "test:copy" };
-		const query = defineCommand("query", (command) =>
-			command.use(copy).action(async ({ ctx }) => await ctx.value),
-		);
+		const query = defineCommand("query")
+			.use(copy)
+			.action(async ({ ctx }) => await ctx.value);
 
-		const app = new Crust("cli").extend(copy).add(query);
+		const app = defineCommand("cli").extend(copy).add(query);
 		expect(await runApp(app, ["query"], {})).toMatchObject({ status: "completed", result: "ok" });
 	});
 
@@ -394,10 +410,10 @@ describe("Crust .add() with inline definitions", () => {
 		const greeting = defineExtension("test:greeting")
 			.provide(greeter())
 			.factory((extension) => extension);
-		const hello = defineCommand("hello", (command) => command.use(greeting));
+		const hello = defineCommand("hello").use(greeting);
 
+		const app = defineCommand("cli").add(hello);
 		// @ts-expect-error -- runtime regression deliberately exercises the preparation check.
-		const app = new Crust("cli").add(hello);
 		const error = await snapshotApp(app).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(CrustError);
 		expect(error).toMatchObject({
@@ -409,30 +425,13 @@ describe("Crust .add() with inline definitions", () => {
 	});
 });
 
-describe("Crust .group()", () => {
-	it("forwards g.command() to the builder's own command(), which a subclass may override", async () => {
-		class InlineOnly extends Crust {
-			override add(): never {
-				throw new Error("no reusable definitions");
-			}
-		}
-		class NoInline extends Crust {
-			override command(): never {
-				throw new Error("no inline commands");
-			}
-		}
-
-		const app = new InlineOnly("cli").group("G", (g) =>
-			g.command("child", (c) => c.action(() => "ran")),
-		);
-
-		expect(await runApp(app, ["child"])).toMatchObject({
-			status: "completed",
-			result: "ran",
-		});
-		expect(() => new NoInline("cli").group("G", (g) => g.command("child", (c) => c))).toThrow(
-			"no inline commands",
-		);
+describe(".group()", () => {
+	it("applies the same registration checks inside a group as outside it", async () => {
+		const child = defineCommand("child", { aliases: ["c"] }).action(() => "ran");
+		const app = defineCommand("cli").group("G", (g) => g.add(child));
+		expect(await runApp(app, ["c"])).toMatchObject({ status: "completed", result: "ran" });
+		const duplicate: string = "c";
+		expect(() => app.group("Other", (g) => g.add(defineCommand(duplicate)))).toThrow("c");
 	});
 
 	it("rejects a block that returns a group builder it was not handed", () => {
@@ -442,37 +441,40 @@ describe("Crust .group()", () => {
 				'Group "G" block must return the group builder it received or one its calls returned',
 			details: { subject: "command", name: "cli", reason: "foreign-group-handle" },
 		});
-		const leaf = defineCommand("leaf", (c) => c.action(() => {}));
+		const leaf = defineCommand("leaf").action(() => {});
 		let saved: CommandGroupBuilder<BuilderState> | undefined;
-		new Crust("other").group("Other", (g) => (saved = g.add(leaf)));
+		defineCommand("other").group("Other", (g) => (saved = g.add(leaf)));
 		const fromOtherApp = defined(saved, "the group builder a block saved");
-		expect(() => new Crust("cli").group("G", () => fromOtherApp)).toThrow(foreign);
+		expect(() => defineCommand("cli").group("G", () => fromOtherApp)).toThrow(foreign);
 
 		expect(() =>
-			new Crust("cli")
+			defineCommand("cli")
 				.group("Sibling", (g) => (saved = g.add(leaf)))
 				.group("G", () => defined(saved, "the group builder a block saved")),
 		).toThrow(foreign);
 
-		expect(() => new Crust("cli").group("G", (g) => new Proxy(g.add(leaf), {}))).toThrow(foreign);
+		expect(() => defineCommand("cli").group("G", (g) => new Proxy(g.add(leaf), {}))).toThrow(
+			foreign,
+		);
 	});
 });
 
-describe("Crust .extend()", () => {
+describe(".extend()", () => {
 	it("preserves both Extensions' contributions and hook order across calls", async () => {
 		const calls: Array<string> = [];
 		const resource = defineContext("resource").setup(() => "ready");
 		const first = defineExtension("first")
 			.provide(resource())
 			.flags({ mode: { type: "string", default: "text" } })
-			.add(defineCommand("status", (command) => command.action(() => 1)))
+			.add(defineCommand("status").action(() => 1))
 			.preRun(() => void calls.push("first"));
 		const second = defineExtension("second")
 			.flags({ color: { type: "boolean" } })
 			.preRun(() => void calls.push("second"));
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			.extend(first)
 			.extend(second)
+			.use(first)
 			.action(async ({ ctx, flags }) => [await ctx.resource, flags.mode, flags.color]);
 
 		expect(await runApp(app, [], { flags: { color: true } })).toMatchObject({
@@ -483,23 +485,26 @@ describe("Crust .extend()", () => {
 		expect(await runApp(app, ["status"])).toMatchObject({ status: "completed", result: 1 });
 	});
 
-	it("replaces an inherited Extension provider on existing descendants", async () => {
+	it("rejects duplicate Extension defaults even for an existing descendant", async () => {
 		let value: unknown;
 		const original = defineContext("resource").setup(() => "original");
 		const replacement = defineContext("resource").setup(() => "replacement");
-		const child = defineCommand("child", (command) =>
-			command.action(async ({ ctx }) => {
-				value = await bagOf(ctx).resource;
-			}),
-		);
-		const app = new Crust("test")
+		const child = defineCommand("child")
+			.use(original)
+			.action(async ({ ctx }) => {
+				value = await ctx.resource;
+			});
+		const app = defineCommand("test")
 			.extend(defineExtension("original-provider").provide(original()))
 			.add(child)
-			// @ts-expect-error -- exercise runtime replacement of a duplicate Context name.
+			// @ts-expect-error -- exercise runtime rejection of a duplicate Context name.
 			.extend(defineExtension("replacement-provider").provide(replacement()));
 
-		await unwrap(runApp(app, ["child"]));
-		expect(value).toBe("replacement");
+		await expect(snapshotApp(app)).rejects.toMatchObject({
+			code: "DEFINITION",
+			details: { name: "resource", reason: "duplicate-owner" },
+		});
+		expect(value).toBeUndefined();
 	});
 
 	it("rejects an Extension provider flag colliding with a local flag at preparation", async () => {
@@ -507,13 +512,13 @@ describe("Crust .extend()", () => {
 			.flags({ mode: { type: "number", aliases: ["extension-mode"] } })
 			.setup(() => ({}));
 		const first = defineExtension("flag-provider").provide(provider());
-		const app = new Crust("test").flags({
+		const app = defineCommand("test").flags({
 			mode: {
 				type: "string",
 				aliases: ["local-mode"],
 			},
 		});
-		const extended = app.extend(first);
+		const extended = app.extend(first).use(provider);
 		await expect(snapshotApp(extended)).rejects.toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
@@ -528,11 +533,12 @@ describe("Crust .extend()", () => {
 		const name: string = "resource";
 		const local = [defineContext(name).setup(() => "local")()];
 		const providing = defineExtension("providing").provide(resource());
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			.extend(providing)
-			// Dynamically named providers retain the runtime last-write-wins policy.
+			// A dynamic explicit binding still outranks the Extension default.
 			.provide(...local)
 			.extend(defineExtension("unrelated"))
+			.use(resource)
 			.action(async ({ ctx }) => {
 				value = await ctx.resource;
 			});
@@ -541,54 +547,53 @@ describe("Crust .extend()", () => {
 		expect(value).toBe("local");
 	});
 
-	it("lets an Extension replace a root provider registered before it, as the types infer", async () => {
+	it("keeps an earlier root provider over an Extension default for the whole tree", async () => {
 		const local = defineContext("value")
 			.sections({ title: "Local", body: "local" })
 			.setup(() => 123);
 		const remote = defineContext("value")
 			.sections({ title: "Remote", body: "remote" })
 			.setup(() => "extension");
-		// A non-tuple list opts out of the duplicate-name check, so this compiles
-		// and infers the Extension's value.
-		const providers = [local()];
-		const upper = defineCommand("upper", (command) =>
-			command.use(remote).action(async ({ ctx }) => (await ctx.value).toUpperCase()),
-		);
-		// TypeScript rejects a command added before `.extend()` that demands either value,
-		// so this one reads it untyped.
-		const before = defineCommand("before", (command) =>
-			command.action(async ({ ctx }) => await bagOf(ctx).value),
-		);
-		const app = new Crust("test")
+		// Both children use the explicit number, although the default returns a string.
+		const providers = [local()] as const;
+		const format = defineCommand("format")
+			.use(local)
+			.action(async ({ ctx }) => (await ctx.value).toFixed());
+		const before = defineCommand("before")
+			.use(local)
+			.action(({ ctx }) => ctx.value);
+		const app = defineCommand("test")
 			.provide(...providers)
 			.add(before)
 			.extend(defineExtension("provider").provide(remote()))
-			.add(upper)
+			.add(format)
+			.use(local)
 			.action(async ({ ctx }) => {
-				const value: string = await ctx.value;
-				return value.toUpperCase();
+				const value: number = await ctx.value;
+				return value.toFixed();
 			});
 
-		expect(await runApp(app, [])).toMatchObject({ status: "completed", result: "EXTENSION" });
-		expect(await runApp(app, ["upper"])).toMatchObject({
+		expect(await runApp(app, [])).toMatchObject({ status: "completed", result: "123" });
+		expect(await runApp(app, ["format"])).toMatchObject({
 			status: "completed",
-			result: "EXTENSION",
+			result: "123",
 		});
 		expect(await runApp(app, ["before"])).toMatchObject({
 			status: "completed",
-			result: "extension",
+			result: 123,
 		});
 		const titles = (await snapshotApp(app)).meta.sections?.map(({ title }) => title);
-		expect(titles).toEqual(["Remote"]);
+		expect(titles).toEqual(["Local"]);
 	});
 
 	it("preserves interleaved local and Context flag order across .extend()", async () => {
 		const owner = defineContext("owner")
 			.flags({ bFlag: { type: "boolean" } })
 			.setup(() => ({}));
-		const app = new Crust("test")
+		const app = defineCommand("test")
 			.flags({ aFlag: { type: "boolean" } })
 			.provide(owner())
+			.use(owner)
 			.extend(defineExtension("order-noop"));
 
 		const snapshot = await snapshotApp(app);
@@ -603,16 +608,20 @@ describe("Extension application at prepare time", () => {
 				type: "boolean",
 			},
 		});
-		const sub = defineCommand("sub", (cmd) =>
-			cmd.flags({ mode: { type: "string" } }).action(() => {}),
-		);
+		const sub = defineCommand("sub")
+			.flags({ mode: { type: "string" } })
+			.action(() => {});
 		const collision = expect.objectContaining({
 			code: "DEFINITION",
 			message: expect.stringContaining("collides"),
 			details: { subject: "flag", name: "mode", reason: "flag-collision" },
 		});
-		await expect(snapshotApp(new Crust("cli").add(sub).extend(themer))).rejects.toThrow(collision);
-		await expect(snapshotApp(new Crust("cli").extend(themer).add(sub))).rejects.toThrow(collision);
+		await expect(snapshotApp(defineCommand("cli").add(sub).extend(themer))).rejects.toThrow(
+			collision,
+		);
+		await expect(snapshotApp(defineCommand("cli").extend(themer).add(sub))).rejects.toThrow(
+			collision,
+		);
 	});
 
 	it("Extension command definitions are routable, validated, and receive global flags", async () => {
@@ -620,20 +629,18 @@ describe("Extension application at prepare time", () => {
 		const errors: Array<string> = [];
 		const completion = defineExtension("completion")
 			.add(
-				defineCommand("completion", (command) =>
-					command
-						.args({
-							name: "shell",
-							type: "string",
-							required: true,
-							choices: ["bash", "zsh"],
-						})
-						.action(({ args, flags, rootCommand }) => {
-							lines.push(
-								`completion:${args.shell}:${String((flags as Record<string, ParsedFlagValue>).verbose)}:${rootCommand.meta.name}`,
-							);
-						}),
-				),
+				defineCommand("completion")
+					.args({
+						name: "shell",
+						type: "string",
+						required: true,
+						choices: ["bash", "zsh"],
+					})
+					.action(({ args, flags, rootCommand }) => {
+						lines.push(
+							`completion:${args.shell}:${String((flags as Record<string, ParsedFlagValue>).verbose)}:${rootCommand.meta.name}`,
+						);
+					}),
 			)
 			.onError((error) => {
 				if (!(error instanceof CrustError)) {
@@ -648,7 +655,9 @@ describe("Extension application at prepare time", () => {
 			},
 		});
 
-		const app = new Crust("cli").extend(completion, verbose).action(() => {});
+		const app = defineCommand("cli")
+			.extend(completion, verbose)
+			.action(() => {});
 
 		const originalExitCode = process.exitCode;
 		try {
@@ -662,20 +671,22 @@ describe("Extension application at prepare time", () => {
 		expect(errors).toEqual(["PARSE", "VALIDATION"]);
 	});
 
-	it("does not cache a failed preparation: a throwing recipe is retried", async () => {
+	it("does not cache a failed preparation: a throwing declaration is retried", async () => {
 		let attempts = 0;
 		const flaky = defineExtension("flaky").add(
-			defineCommand("sub", (command) => {
+			defineCommand("sub").defer((command) => {
 				attempts++;
 				if (attempts === 1) {
-					throw new Error("recipe boom");
+					throw new Error("declaration boom");
 				}
 				return command.action(() => {});
 			}),
 		);
-		const app = new Crust("cli").extend(flaky).action(() => {});
+		const app = defineCommand("cli")
+			.extend(flaky)
+			.action(() => {});
 
-		await expect(snapshotApp(app)).rejects.toThrow("recipe boom");
+		await expect(snapshotApp(app)).rejects.toThrow("declaration boom");
 		await snapshotApp(app);
 
 		expect(attempts).toBe(2);
@@ -698,7 +709,7 @@ function bindingApp(...payloads: Array<RunInputPayload>) {
 		}
 		preRunSeen.push({ args: { ...ctx.input.args }, flags: { ...ctx.input.flags } });
 	});
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			name: { type: "string", default: "dflt" },
 			port: { type: "number", env: "BIND_PORT" },
@@ -730,7 +741,7 @@ function executeWithText(text: Text, argv: Array<string>, required: boolean) {
 		? ({ type: "string", multiple: true, delimiter: ",", required } as const)
 		: ({ type: "string", multiple: true, delimiter: ",", default: ["d"] } as const);
 	return executeCrust(
-		new Crust("cli")
+		defineCommand("cli")
 			.flags({ tags })
 			.extend(defineExtension("text").preRun((ctx) => bindText(ctx, text)))
 			.action(({ flags, stdout }) => stdout(JSON.stringify(flags.tags))),
@@ -741,7 +752,7 @@ function executeWithText(text: Text, argv: Array<string>, required: boolean) {
 /** An app with `extensions`; its action returns what it receives and the sources `preRun` saw. */
 function defaultsApp(...extensions: Array<ExtensionBuilder>) {
 	let sources: ExtensionInput["sources"] | undefined;
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			region: { type: "string", env: "DEFAULTS_REGION" },
 			replicas: { type: "number", default: 1 },
@@ -770,7 +781,7 @@ function recordingApp(bind: (ctx: ExtensionContext) => void = () => {}) {
 		})
 		.preRun((ctx) => void seen.push(ctx.input.sources))
 		.onError((_error, ctx) => void seen.push(ctx.input.sources));
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			name: { type: "string", default: "dflt" },
 			verbose: { type: "boolean", short: "V" },
@@ -798,11 +809,15 @@ function deferringApp() {
 		})
 		.handle("stop", () => {})
 		.onError((error) => void errors.push(error));
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({ port, mode: { type: "string", choices: ["fast", "safe"] } })
 		.args({ name: "count", type: "number" })
 		.extend(gate)
-		.add(defineCommand("serve", (c) => c.flags({ port }).action(() => void actions.push("serve"))))
+		.add(
+			defineCommand("serve")
+				.flags({ port })
+				.action(() => void actions.push("serve")),
+		)
 		.action(() => void actions.push("root"));
 	return { execute: captureErrors(app), seen, errors, actions };
 }
@@ -819,7 +834,9 @@ describe("Extension named hooks", () => {
 
 		await unwrap(
 			runApp(
-				new Crust("cli").extend(first, second).action(() => {}),
+				defineCommand("cli")
+					.extend(first, second)
+					.action(() => {}),
 				[],
 			),
 		);
@@ -829,9 +846,11 @@ describe("Extension named hooks", () => {
 		await expect(
 			unwrap(
 				runApp(
-					new Crust("cli").extend(first, second).action(() => {
-						throw new Error("boom");
-					}),
+					defineCommand("cli")
+						.extend(first, second)
+						.action(() => {
+							throw new Error("boom");
+						}),
 					[],
 				),
 			),
@@ -844,7 +863,9 @@ describe("Extension named hooks", () => {
 			.handle("stop", () => {});
 		await unwrap(
 			runApp(
-				new Crust("cli").extend(first, gate, second).action(() => {}),
+				defineCommand("cli")
+					.extend(first, gate, second)
+					.action(() => {}),
 				[],
 				{ flags: { stop: true } },
 			),
@@ -857,11 +878,13 @@ describe("Extension named hooks", () => {
 		const observer = defineExtension("observer").postRun(
 			(_ctx, outcome) => void outcomes.push(outcome),
 		);
-		const app = new Crust("cli").extend(observer).action(async () => ({ id: 7 }));
+		const app = defineCommand("cli")
+			.extend(observer)
+			.action(async () => ({ id: 7 }));
 
 		await unwrap(runApp(app, []));
 		expect(await executeApp(app, { argv: [] })).toBe(0);
-		await unwrap(runApp(new Crust("cli").extend(observer), []));
+		await unwrap(runApp(defineCommand("cli").extend(observer), []));
 
 		expect(outcomes).toEqual([
 			{ status: "completed", result: { id: 7 } },
@@ -886,7 +909,7 @@ describe("Extension named hooks", () => {
 			order.push(`check name=${String(sources.flags.name)}`);
 		});
 		const stdoutLines: Array<string> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ name: { type: "string", required: true } })
 			.extend(asking("a"), check, asking("b"))
 			.action(({ flags, stdout }) => stdout(flags.name));
@@ -902,7 +925,9 @@ describe("Extension named hooks", () => {
 		const gate = defineExtension("gate").preRun(() => {
 			throw new Error("not logged in");
 		});
-		const app = new Crust("cli").extend(asking, gate).action(() => void order.push("action"));
+		const app = defineCommand("cli")
+			.extend(asking, gate)
+			.action(() => void order.push("action"));
 
 		expect(await runApp(app, [])).toMatchObject({
 			status: "failed",
@@ -1011,7 +1036,7 @@ describe("Extension named hooks", () => {
 				}
 				return raw;
 			};
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({
 					mode: { type: "string", default: "bad", parse: strict },
 					level: { type: "string", default: "low", parse: strict },
@@ -1059,7 +1084,7 @@ describe("Extension named hooks", () => {
 		it("validates the bound values", async () => {
 			const regions: Array<unknown> = [];
 			const app = (input: RunInputPayload) =>
-				new Crust("cli")
+				defineCommand("cli")
 					.flags({ region: { type: "string", required: true } })
 					.extend(defineExtension("binder").preRun((ctx) => bindInput(ctx, input)))
 					.action(({ flags }) => void regions.push(flags.region));
@@ -1081,7 +1106,7 @@ describe("Extension named hooks", () => {
 					.postRun((_ctx, outcome) => void outcomes.push(outcome.status))
 					.onError((error) => void errors.push(error));
 				const actions: Array<string> = [];
-				const app = new Crust("cli")
+				const app = defineCommand("cli")
 					.flags({ port: { type: "number" } })
 					.extend(binder)
 					.action(() => void actions.push("ran"));
@@ -1103,7 +1128,7 @@ describe("Extension named hooks", () => {
 			const binder = defineExtension("binder").setup((ctx) =>
 				bindInput(ctx, { flags: { stop: true } }),
 			);
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(gate, binder)
 				.action(({ flags }) => void order.push(`action stop=${flags.stop}`));
 			await unwrap(runApp(app, []));
@@ -1114,7 +1139,7 @@ describe("Extension named hooks", () => {
 			const first = bindingExtension("first", { args: { source: "a" }, flags: { name: "json" } });
 			const second = bindingExtension("second", { flags: { port: 1 } });
 			const app = (...extensions: Array<typeof first>) =>
-				new Crust("cli")
+				defineCommand("cli")
 					.flags({ name: { type: "string" }, port: { type: "number" } })
 					.args({ name: "source", type: "string" }, { name: "target", type: "string" })
 					.extend(...extensions)
@@ -1128,7 +1153,9 @@ describe("Extension named hooks", () => {
 			const binder = defineExtension("copy").setup((ctx) => {
 				bindInput({ ...ctx }, { flags: { port: 42 } });
 			});
-			const app = new Crust("cli").flags({ port: { type: "number" } }).extend(binder);
+			const app = defineCommand("cli")
+				.flags({ port: { type: "number" } })
+				.extend(binder);
 			expect(await runApp(app, [])).toMatchObject({
 				status: "failed",
 				error: expect.any(TypeError),
@@ -1142,9 +1169,9 @@ describe("Extension named hooks", () => {
 				flags = ctx.input.flags;
 				return () => {};
 			});
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(renderer)
-				.add(defineCommand("known", (cmd) => cmd.action(() => {})));
+				.add(defineCommand("known").action(() => {}));
 			expect(await executeApp(app, { argv: ["nope"] })).toBe(2);
 			expect(flags).toEqual({});
 		});
@@ -1153,7 +1180,7 @@ describe("Extension named hooks", () => {
 	describe("bindText", () => {
 		function textApp(text: Text) {
 			const received: Array<unknown> = [];
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({
 					port: { type: "number" },
 					origin: { type: "url" },
@@ -1258,7 +1285,7 @@ describe("Extension named hooks", () => {
 
 		it("never converts text for a value argv gave, and reports a bound value as bound", async () => {
 			const sources: Array<unknown> = [];
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ port: { type: "number" }, host: { type: "string" } })
 				.extend(
 					defineExtension("text").preRun((ctx) => {
@@ -1274,7 +1301,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("adds to what bindInput bound", async () => {
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ port: { type: "number" }, host: { type: "string" } })
 				.extend(
 					defineExtension("typed").setup((ctx) => bindInput(ctx, { flags: { port: 80 } })),
@@ -1310,7 +1337,7 @@ describe("Extension named hooks", () => {
 
 		it("validates Standard Schemas before committing when { validate: true } is set", async () => {
 			const seen: Array<unknown> = [];
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ name: { type: "string", schema: min3 } })
 				.extend(
 					defineExtension("validate-text").preRun(async (ctx) => {
@@ -1336,7 +1363,7 @@ describe("Extension named hooks", () => {
 				"~standard": { version: 1, vendor: "test", validate: () => ({ issues: [] }) },
 			};
 			const sources: Array<unknown> = [];
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ name: { type: "string", schema: failing } })
 				.extend(
 					defineExtension("validate-text").preRun(async (ctx) => {
@@ -1355,7 +1382,7 @@ describe("Extension named hooks", () => {
 		});
 
 		it("keeps every binding made while a validated bindText waits", async () => {
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ a: { type: "string" }, b: { type: "string" }, c: { type: "string" } })
 				.extend(
 					defineExtension("overlap").preRun(async (ctx) => {
@@ -1373,7 +1400,7 @@ describe("Extension named hooks", () => {
 
 		it("with { validate: true }, checks only the keys argv did not give, an omitted one included", async () => {
 			const outcomes: Array<unknown> = [];
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({
 					name: { type: "string", schema: min3 },
 					owner: { type: "string", schema: min3 },
@@ -1406,7 +1433,7 @@ describe("Extension named hooks", () => {
 
 		it("with { validate: true }, converts the text once, as it was when called", async () => {
 			let parses = 0;
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({
 					id: {
 						type: "string",
@@ -1510,7 +1537,7 @@ describe("Extension named hooks", () => {
 				.flags({ info: { type: "boolean" } })
 				.handle("info", () => void order.push("info"))
 				.setup(() => void order.push("setup"));
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(gate, source("a"), configure, source("b"))
 				.action(() => void order.push("action"));
 			await unwrap(runApp(app, []));
@@ -1522,7 +1549,7 @@ describe("Extension named hooks", () => {
 
 			order.length = 0;
 			const fallback = defineExtension("fallback").noAction(() => void order.push("noAction"));
-			await unwrap(runApp(new Crust("cli").extend(source("a"), fallback), []));
+			await unwrap(runApp(defineCommand("cli").extend(source("a"), fallback), []));
 			expect(order).toEqual(["noAction"]);
 		});
 
@@ -1533,7 +1560,7 @@ describe("Extension named hooks", () => {
 				[source, target],
 				[target, source],
 			]) {
-				const app = new Crust("copy")
+				const app = defineCommand("copy")
 					.args({ name: "src", type: "string" }, { name: "dst", type: "string" })
 					.extend(...extensions)
 					.action(({ args }) => args);
@@ -1543,7 +1570,7 @@ describe("Extension named hooks", () => {
 				});
 			}
 			// A positional after an omitted one is still refused.
-			const gap = new Crust("copy")
+			const gap = defineCommand("copy")
 				.args({ name: "src", type: "string" }, { name: "dst", type: "string" })
 				.extend(target)
 				.action(({ args }) => args);
@@ -1565,7 +1592,7 @@ describe("Extension named hooks", () => {
 				[stored, direct],
 				[direct, stored],
 			]) {
-				const app = new Crust("copy")
+				const app = defineCommand("copy")
 					.args({ name: "src", type: "string" })
 					.extend(...extensions)
 					.action(({ args }) => args);
@@ -1603,7 +1630,7 @@ describe("Extension named hooks", () => {
 			});
 			// Erased: typed `run()` refuses to compile without the required argument a hook may supply.
 			const app = (...extensions: Array<ReturnType<typeof supplying>>): AnyCrust =>
-				new Crust("cli")
+				defineCommand("cli")
 					.flags({ server: { type: "string", env: "HINTS_SERVER", required: true } })
 					.args({ name: "target", type: "string", required: true })
 					.extend(...extensions)
@@ -1622,7 +1649,7 @@ describe("Extension named hooks", () => {
 				error: { message: 'Missing required argument "<target>". You can also choose a profile' },
 			});
 			// An empty list that was given is not filled by a stored value, so no place is named.
-			const files: AnyCrust = new Crust("cli")
+			const files: AnyCrust = defineCommand("cli")
 				.args({ name: "files", type: "string", variadic: true, required: true })
 				.extend(supplying("stored", { hints: { args: { files: "choose a profile" } } }))
 				.action(() => {});
@@ -1692,7 +1719,7 @@ describe("Extension named hooks", () => {
 			const seen: Array<ExtensionInput["sources"]> = [];
 			const received: Array<unknown> = [];
 			const app = (bind: boolean) =>
-				new Crust("cli")
+				defineCommand("cli")
 					.flags({
 						tags: { type: "string", multiple: true, default: ["d"] },
 						labels: { type: "string", multiple: true },
@@ -1734,7 +1761,7 @@ describe("Extension named hooks", () => {
 			// A `string` key reads the record; a literal one reads what TypeScript knows of `Object.prototype`.
 			const flagName: string = "constructor";
 			const argName: string = "toString";
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.flags({ constructor: { type: "string" }, host: { type: "string" } })
 				.args({ name: "toString", type: "string" })
 				.extend(
@@ -1767,7 +1794,7 @@ describe("Extension named hooks", () => {
 			});
 		await unwrap(
 			runApp(
-				new Crust("cli")
+				defineCommand("cli")
 					.flags({ port: { type: "number", required: true } })
 					.extend(gate)
 					.action(() => {}),
@@ -1849,7 +1876,9 @@ describe("Extension named hooks", () => {
 			const gate = defineExtension("gate")
 				.flags({ stop: { type: "boolean" } })
 				.handle("stop", () => {});
-			const app = new Crust("cli").extend(owner, gate).action(() => void seen.push("action"));
+			const app = defineCommand("cli")
+				.extend(owner, gate)
+				.action(() => void seen.push("action"));
 			const io = { stdout: { write() {} }, stderr: { write() {} } };
 
 			expect(await executeApp(app, { argv: ["--port", "abc", "--stop"], io })).toBe(0);
@@ -1888,9 +1917,9 @@ describe("Extension named hooks", () => {
 			expect(() => structuredClone(ctx.rootCommand)).not.toThrow();
 			ctx.stdout(`probe:${ctx.command.meta.name}`);
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(probe)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("known").action(() => {}));
 
 		await unwrap(runApp(app, ["known"], undefined, { stdout: lineSink(lines).write }));
 		expect(lines).toEqual(["probe:known"]);
@@ -1909,9 +1938,11 @@ describe("Extension named hooks", () => {
 		});
 		await expect(
 			runApp(
-				new Crust("cli").extend(cleanup).action(() => {
-					throw original;
-				}),
+				defineCommand("cli")
+					.extend(cleanup)
+					.action(() => {
+						throw original;
+					}),
 				[],
 			),
 		).resolves.toMatchObject({ status: "failed", error: original });
@@ -1928,7 +1959,9 @@ describe("Extension named hooks", () => {
 		await expect(
 			unwrap(
 				runApp(
-					new Crust("cli").extend(first, second).action(() => {}),
+					defineCommand("cli")
+						.extend(first, second)
+						.action(() => {}),
 					[],
 				),
 			),
@@ -1953,8 +1986,12 @@ function handlerApps() {
 		flagHandler("dry"),
 	];
 	return [
-		new Crust("cli").extend(help, version, preview, dry).action(({ stdout }) => stdout("action")),
-		new Crust("cli").extend(dry, preview, version, help).action(({ stdout }) => stdout("action")),
+		defineCommand("cli")
+			.extend(help, version, preview, dry)
+			.action(({ stdout }) => stdout("action")),
+		defineCommand("cli")
+			.extend(dry, preview, version, help)
+			.action(({ stdout }) => stdout("action")),
 	];
 }
 
@@ -1972,7 +2009,7 @@ async function handlerOutputs(argv: Array<string>) {
 }
 
 const modeHandlingApp = (flags: FlagsDef) =>
-	new Crust("cli")
+	defineCommand("cli")
 		.extend(
 			defineExtension("mode")
 				.flags(flags)
@@ -2026,7 +2063,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 	});
 
 	it("handles any supplied value of a non-boolean flag, including JSON arrays and false", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(
 				defineExtension("json-mode")
 					.flags({ mode: { type: "json" } })
@@ -2050,10 +2087,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		const version = defineExtension("version")
 			.flags({ version: { type: "boolean" } })
 			.handle("version", (ctx) => ctx.stdout("cli v1"), { eager: true });
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(version)
-			.command("publish", (command) =>
-				command
+			.add(
+				defineCommand("publish")
 					.flags({ version: { type: "boolean" } })
 					.action(({ flags, stdout }) => stdout(`publishing ${flags.version}`)),
 			)
@@ -2094,10 +2131,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		const fallback = defineExtension("fallback")
 			.setup(() => void seen.push("fallback setup"))
 			.noAction(() => void seen.push("noAction"));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "file", type: "string", required: true })
 			.extend(gate, fallback)
-			.command("group", (command) => command)
+			.add(defineCommand("group"))
 			.action(() => void seen.push("action"));
 
 		// The types require the `file` argument and take no `stop` alone; the erased app takes any input.
@@ -2129,7 +2166,9 @@ describe("Extension setup, flag handlers, and noAction", () => {
 			.postRun((ctx) => void (sameInPostRun = seen.has(ctx)));
 		await unwrap(
 			runApp(
-				new Crust("cli").extend(tracker).action(() => {}),
+				defineCommand("cli")
+					.extend(tracker)
+					.action(() => {}),
 				[],
 			),
 		);
@@ -2150,9 +2189,10 @@ describe("Extension setup, flag handlers, and noAction", () => {
 					defer(() => void seen.push(`cleanup ${name}`));
 				})
 				.postRun(() => void seen.push(`postRun ${name}`));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(resource())
 			.extend(extension("a"), extension("b"))
+			.use(resource)
 			.action(async ({ ctx }) => {
 				await ctx.resource;
 			});
@@ -2172,7 +2212,7 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		const boom = defineExtension("boom").setup(() => {
 			throw new Error("boom");
 		});
-		const failing = new Crust("cli")
+		const failing = defineCommand("cli")
 			.extend(extension("a"), boom, extension("b"))
 			.action(() => void seen.push("action"));
 		await expect(unwrap(runApp(failing, []))).rejects.toThrow("boom");
@@ -2184,7 +2224,9 @@ describe("Extension setup, flag handlers, and noAction", () => {
 		});
 		await unwrap(
 			runApp(
-				new Crust("cli").extend(leaky).action(() => {}),
+				defineCommand("cli")
+					.extend(leaky)
+					.action(() => {}),
 				[],
 			),
 		);
@@ -2253,17 +2295,17 @@ describe("Extension renderer", () => {
 			.renderer(() => tagging(lines))
 			.preRun((ctx) => ctx.stdout("preRun"))
 			.postRun((ctx, outcome) => ctx.stderr(`postRun:${outcome.status}`));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(logger())
 			.extend(render)
 			.add(
-				defineCommand("log", (cmd) =>
-					cmd.use(logger).action(async ({ ctx, stdout }) => {
+				defineCommand("log")
+					.use(logger)
+					.action(async ({ ctx, stdout }) => {
 						stdout("action");
 						(await ctx.logger)("logged");
 						return { ok: true };
 					}),
-				),
 			);
 
 		expect(await executeTagged(app, ["log"], lines)).toBe(0);
@@ -2295,12 +2337,12 @@ describe("Extension renderer", () => {
 			.setup(() => void (configured = true))
 			.renderer(() => (seen.push(configured), tagging(lines)));
 		// The selector runs after every setup, so `.extend()` order doesn't matter.
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(render, early)
 			.add(
-				defineCommand("log", (cmd) =>
-					cmd.use(logger).action(async ({ ctx }) => (await ctx.logger)("logger:action")),
-				),
+				defineCommand("log")
+					.use(logger)
+					.action(async ({ ctx }) => (await ctx.logger)("logger:action")),
 			);
 
 		expect(await executeTagged(app, ["log"], lines)).toBe(0);
@@ -2325,10 +2367,12 @@ describe("Extension renderer", () => {
 						}
 					: undefined,
 			);
-		const app = new Crust("cli").extend(render).action(({ stdout }) => {
-			stdout("action");
-			throw new Error("boom");
-		});
+		const app = defineCommand("cli")
+			.extend(render)
+			.action(({ stdout }) => {
+				stdout("action");
+				throw new Error("boom");
+			});
 
 		expect(await executeTagged(app, [], lines)).toBe(1);
 		expect(lines).toEqual(["stdout:action", "stderr:Error: boom"]);
@@ -2343,7 +2387,9 @@ describe("Extension renderer", () => {
 			.flags({ tagged: { type: "boolean" } })
 			.renderer((ctx) => (ctx.flags.tagged === true ? tagging(lines) : undefined))
 			.onError(() => void lines.push("onError"));
-		const app = new Crust("cli").extend(render, brokenSetup()).action(() => {});
+		const app = defineCommand("cli")
+			.extend(render, brokenSetup())
+			.action(() => {});
 
 		expect(await executeTagged(app, ["--tagged"], lines)).toBe(1);
 		expect(lines).toEqual(["text:logger:setup", "onError", "error:setup failed"]);
@@ -2366,7 +2412,9 @@ describe("Extension renderer", () => {
 		]) {
 			lines.length = 0;
 			const render = defineExtension("render").renderer(select);
-			const app = new Crust("cli").extend(render, brokenSetup()).action(() => {});
+			const app = defineCommand("cli")
+				.extend(render, brokenSetup())
+				.action(() => {});
 			expect(await executeTagged(app, [], lines)).toBe(1);
 			expect(lines).toEqual(["selector", "stdout:logger:setup", "stderr:Error: setup failed"]);
 		}
@@ -2389,7 +2437,9 @@ describe("Extension renderer", () => {
 				}
 			});
 
-		const failing = new Crust("cli").extend(render, brokenSetup()).action(() => {});
+		const failing = defineCommand("cli")
+			.extend(render, brokenSetup())
+			.action(() => {});
 		expect(await executeTagged(failing, [], lines)).toBe(1);
 		expect(lines).toEqual(["error:setup failed"]);
 		expect(seen).toEqual(["onError:setup failed", "postRun:setup failed"]);
@@ -2399,7 +2449,7 @@ describe("Extension renderer", () => {
 		});
 
 		lines.length = 0;
-		const cancelled = new Crust("cli")
+		const cancelled = defineCommand("cli")
 			.extend(render, brokenSetup(new DOMException("stop", "AbortError")))
 			.action(() => {});
 		expect(await executeTagged(cancelled, [], lines)).toBe(130);
@@ -2420,7 +2470,9 @@ describe("Extension renderer", () => {
 				lines.push("pulled");
 				stdout("ready");
 			});
-		const app = new Crust("cli").extend(early).action(() => {});
+		const app = defineCommand("cli")
+			.extend(early)
+			.action(() => {});
 
 		expect(await executeTagged(app, [], lines)).toBe(0);
 		expect(lines).toEqual(["stdout:initializing", "pulled", "stdout:ready"]);
@@ -2444,7 +2496,9 @@ describe("Extension renderer", () => {
 				await ctx.logger;
 			});
 		const render = defineExtension("render").renderer(() => tagging(lines));
-		const app = new Crust("cli").extend(render, early).action(() => {});
+		const app = defineCommand("cli")
+			.extend(render, early)
+			.action(() => {});
 
 		expect(await executeTagged(app, [], lines)).toBe(0);
 		expect(lines).toEqual(["text:a", "text:b", "result:undefined"]);
@@ -2464,9 +2518,9 @@ describe("Extension renderer", () => {
 				return ctx.flags.tagged === true ? tagging(lines) : undefined;
 			})
 			.onError(() => void lines.push("onError"));
-		const routed = new Crust("cli")
+		const routed = defineCommand("cli")
 			.extend(render)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("known").action(() => {}));
 
 		expect(await executeTagged(routed, ["nope", "--tagged"], lines)).toBe(2);
 		expect(lines).toEqual(["onError", 'error:Unknown command "nope".']);
@@ -2492,7 +2546,7 @@ describe("Extension renderer", () => {
 			.flags({ url: { type: "string" } })
 			.setup(() => 1);
 		const other = defineContext("db").setup(() => 2);
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db())
 			.extend(render)
 			.action(() => {});
@@ -2521,7 +2575,9 @@ describe("Extension renderer", () => {
 		]) {
 			lines.length = 0;
 			const failingRender = defineExtension("render").renderer(select);
-			const app = new Crust("cli").extend(failingRender).action(() => {});
+			const app = defineCommand("cli")
+				.extend(failingRender)
+				.action(() => {});
 			expect(await executeTagged(app, [], lines)).toBe(1);
 			expect(lines).toEqual(["stderr:Error: no renderer"]);
 		}
@@ -2547,7 +2603,9 @@ describe("Extension renderer", () => {
 				return tagging(lines);
 			})
 			.preRun(() => void lines.push("preRun"));
-		const app = new Crust("cli").extend(render).action(() => ({ ok: true }));
+		const app = defineCommand("cli")
+			.extend(render)
+			.action(() => ({ ok: true }));
 
 		expect(await executeTagged(app, [], lines)).toBe(0);
 		expect(lines).toEqual(["selected", "text:logger:setup", "preRun", 'result:{"ok":true}']);
@@ -2566,9 +2624,11 @@ describe("Extension renderer", () => {
 			return () => ctx.stderr(`claimed:${messageOf(error)}`);
 		});
 		const render = defineExtension("render").renderer(() => tagging(lines));
-		const app = new Crust("cli").extend(presenter, render).action(() => {
-			throw new Error("boom");
-		});
+		const app = defineCommand("cli")
+			.extend(presenter, render)
+			.action(() => {
+				throw new Error("boom");
+			});
 
 		expect(await executeTagged(app, [], lines)).toBe(1);
 		expect(lines).toEqual(["error:boom"]);
@@ -2587,9 +2647,11 @@ describe("Extension renderer", () => {
 			text: (chunk) => void lines.push(`text:${String(chunk)}`),
 			diag: (chunk) => void lines.push(`diag:${String(chunk)}`),
 		}));
-		const unrendered = new Crust("cli").extend(presenter, plain).action(() => {
-			throw new Error("boom");
-		});
+		const unrendered = defineCommand("cli")
+			.extend(presenter, plain)
+			.action(() => {
+				throw new Error("boom");
+			});
 		expect(await executeTagged(unrendered, [], lines)).toBe(1);
 		expect(lines).toEqual(["stderr:claimed:boom"]);
 	});
@@ -2611,7 +2673,9 @@ describe("Extension renderer", () => {
 			[leaky, "cleanup failed"],
 		] as const) {
 			lines.length = 0;
-			const app = new Crust("cli").extend(render, failing).action(() => 1);
+			const app = defineCommand("cli")
+				.extend(render, failing)
+				.action(() => 1);
 			expect(await executeTagged(app, [], lines)).toBe(1);
 			expect(lines).toEqual(["result:1", `error:${message}`]);
 		}
@@ -2632,9 +2696,11 @@ describe("Extension renderer", () => {
 				throw new Error("cache close failed");
 			});
 		});
-		const app = new Crust("cli").extend(render, leaky).action(() => {
-			throw new Error("boom");
-		});
+		const app = defineCommand("cli")
+			.extend(render, leaky)
+			.action(() => {
+				throw new Error("boom");
+			});
 
 		// Two failing cleanups reach Core as one SuppressedError; the renderer gets each failure.
 		cleanup = (error) => void lines.push(`cleanup:${messageOf(error)}`);
@@ -2670,14 +2736,16 @@ describe("Extension renderer", () => {
 				throw new Error("renderer broke");
 			},
 		}));
-		const app = new Crust("cli").extend(render).action(() => {
-			throw new Error("boom");
-		});
+		const app = defineCommand("cli")
+			.extend(render)
+			.action(() => {
+				throw new Error("boom");
+			});
 		expect(await executeTagged(app, [], lines)).toBe(1);
 		expect(lines).toEqual(["stderr:Error: boom"]);
 
 		lines.length = 0;
-		const cancelled = new Crust("cli")
+		const cancelled = defineCommand("cli")
 			.extend(defineExtension("render").renderer(() => tagging(lines)))
 			.action(() => {
 				throw new DOMException("stop", "AbortError");
@@ -2702,11 +2770,13 @@ describe("Extension renderer", () => {
 				},
 			}))
 			.postRun((_ctx, outcome) => void outcomes.push(outcome.status));
-		const app = new Crust("cli").extend(render).add(
-			defineCommand("good", (cmd) => cmd.action(() => "good")),
-			defineCommand("bad", (cmd) => cmd.action(() => "bad")),
-			defineCommand("group", (cmd) => cmd),
-		);
+		const app = defineCommand("cli")
+			.extend(render)
+			.add(
+				defineCommand("good").action(() => "good"),
+				defineCommand("bad").action(() => "bad"),
+				defineCommand("group"),
+			);
 
 		expect(await executeTagged(app, ["good", "--info"], lines)).toBe(0);
 		expect(await executeTagged(app, ["group"], lines)).toBe(0);
@@ -2725,7 +2795,7 @@ describe("Extension renderer", () => {
 
 	it("rejects two renderer Extensions", async () => {
 		await expect(
-			snapshotApp(new Crust("cli").extend(silentRenderer("a"), silentRenderer("b"))),
+			snapshotApp(defineCommand("cli").extend(silentRenderer("a"), silentRenderer("b"))),
 		).rejects.toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
@@ -2737,7 +2807,7 @@ describe("Extension renderer", () => {
 });
 
 const failingApp = () =>
-	new Crust("cli").action(() => {
+	defineCommand("cli").action(() => {
 		throw new Error("boom");
 	});
 
@@ -2809,7 +2879,10 @@ describe("Extension onError hooks", () => {
 			});
 
 		const earlier = defineExtension("earlier").setup(() => Promise.resolve());
-		for (const app of [new Crust("cli").extend(probe), new Crust("cli").extend(earlier, probe)]) {
+		for (const app of [
+			defineCommand("cli").extend(probe),
+			defineCommand("cli").extend(earlier, probe),
+		]) {
 			state = "queued";
 			seen = undefined;
 			expect(await executeApp(app, { argv: [] })).toBe(1);
@@ -2832,9 +2905,10 @@ describe("Extension onError hooks", () => {
 				pulled = true;
 				return () => {};
 			});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(resource())
 			.extend(observer)
+			.use(resource)
 			.action(async ({ ctx }) => {
 				await ctx.resource;
 				throw new Error("boom");
@@ -2854,10 +2928,10 @@ describe("Extension onError hooks", () => {
 				read = ctx.ctx.db;
 				return () => {};
 			});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db())
 			.extend(renderer)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})));
+			.add(defineCommand("known").action(() => {}));
 		let unhandled: unknown;
 		const onUnhandled = (error: unknown) => {
 			unhandled = error;
@@ -2908,9 +2982,9 @@ describe("Extension onError hooks", () => {
 				stderr("printed");
 			};
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(deferring)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.add(defineCommand("known").action(() => {}))
 			.action(() => {
 				throw new Error("boom");
 			});
@@ -2943,9 +3017,9 @@ describe("Extension onError hooks", () => {
 			});
 			return () => stderr("printed");
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(deferring)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.add(defineCommand("known").action(() => {}))
 			.action(() => {
 				throw new Error("boom");
 			});
@@ -2984,9 +3058,9 @@ describe("Extension onError hooks", () => {
 				stderr("printed");
 			};
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(deferring)
-			.add(defineCommand("known", (cmd) => cmd.action(() => {})))
+			.add(defineCommand("known").action(() => {}))
 			.action(() => {
 				throw new Error("boom");
 			});
@@ -3071,12 +3145,14 @@ describe("Extension onError hooks", () => {
 				error: messageOf(error),
 			});
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(observer)
-			.add(defineCommand("sub", { aliases: ["s"] }, (cmd) => cmd.action(() => {})))
-			.command("group", (group) =>
-				group.command("leaf", (leaf) =>
-					leaf.flags({ force: { type: "boolean" } }).action(() => {}),
+			.add(defineCommand("sub", { aliases: ["s"] }).action(() => {}))
+			.add(
+				defineCommand("group").add(
+					defineCommand("leaf")
+						.flags({ force: { type: "boolean" } })
+						.action(() => {}),
 				),
 			);
 
@@ -3101,7 +3177,7 @@ describe("Extension onError hooks", () => {
 			const parseDefault = vi.fn((text: string) => {
 				throw new Error(`unreadable ${text}`);
 			});
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(observer)
 				.flags({ level: { type: "string", default: "info", parse: parseDefault } })
 				.args({ name: "file", type: "string", default: "x", parse: parseDefault })
@@ -3114,7 +3190,9 @@ describe("Extension onError hooks", () => {
 
 		it("keeps earlier occurrences when a later one has no value", async () => {
 			const { seen, observer } = onErrorObserver();
-			const app = new Crust("cli").extend(observer).action(() => {});
+			const app = defineCommand("cli")
+				.extend(observer)
+				.action(() => {});
 
 			await executeApp(app, { argv: ["--tag", "first", "--tag", "--trace"], io: quiet });
 			expect(seen[0]?.flags).toEqual({ tag: ["first"], trace: true });
@@ -3122,10 +3200,10 @@ describe("Extension onError hooks", () => {
 
 		it("reads them as the last command routing matched does, under a passthrough root too", async () => {
 			const { seen, observer } = onErrorObserver();
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(observer)
 				.args({ name: "words", type: "string", variadic: "passthrough" })
-				.command("math", (math) => math.command("add", (add) => add.action(() => {})))
+				.add(defineCommand("math").add(defineCommand("add").action(() => {})))
 				.action(() => {});
 
 			await executeApp(app, { argv: ["math", "ad", "--trace"], io: quiet });
@@ -3145,7 +3223,9 @@ describe("Extension onError hooks", () => {
 				.flags({ trace: { type: "boolean" }, level: { type: "string", parse: parseLevel } })
 				.onError((_error, ctx) => void seen.push([ctx.argv, { ...ctx.flags }]));
 			await executeApp(
-				new Crust("cli").extend(first, second).action(() => {}),
+				defineCommand("cli")
+					.extend(first, second)
+					.action(() => {}),
 				{ argv, io: quiet },
 			);
 			expect(seen).toEqual([1, [["--level", "warn", "--bogus"], { level: "WARN" }]]);
@@ -3155,7 +3235,9 @@ describe("Extension onError hooks", () => {
 			const { seen, observer } = onErrorObserver();
 			const argv = ["--bogus"];
 			const done = executeApp(
-				new Crust("cli").extend(observer).action(() => {}),
+				defineCommand("cli")
+					.extend(observer)
+					.action(() => {}),
 				{ argv, io: quiet },
 			);
 			argv.push("--trace");
@@ -3171,7 +3253,9 @@ describe("Extension onError hooks", () => {
 			const argv = ["--bogus"];
 			argv[2] = "--trace";
 			await executeApp(
-				new Crust("cli").extend(observer).action(() => {}),
+				defineCommand("cli")
+					.extend(observer)
+					.action(() => {}),
 				{ argv, io: quiet },
 			);
 			expect(seen).toEqual([['Unknown flag "--bogus"', { trace: true }]]);
@@ -3190,7 +3274,9 @@ describe("Extension onError hooks", () => {
 						),
 				);
 			await executeApp(
-				new Crust("cli").extend(observer).action(() => {}),
+				defineCommand("cli")
+					.extend(observer)
+					.action(() => {}),
 				{ argv: ["--trace", "--constructor", "c", "--bogus"], io: quiet },
 			);
 			expect(seen).toEqual([Object.prototype, "c", "c"]);
@@ -3201,7 +3287,7 @@ describe("Extension onError hooks", () => {
 			["a PARSE error", new CrustError("PARSE", "closed")],
 		])("gives none for a failure that is not about argv, %s included", async (_, thrown) => {
 			const { seen, observer } = onErrorObserver();
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(observer)
 				.flags({ old: { type: "boolean", deprecated: "Use --new." } })
 				.action(() => {});
@@ -3255,7 +3341,9 @@ describe("run()", () => {
 
 	it("captures the original CrustError without rendering or setting exitCode", async () => {
 		const stderrLines: Array<string> = [];
-		const app = new Crust("test").flags({ port: { type: "number" } }).action(() => {});
+		const app = defineCommand("test")
+			.flags({ port: { type: "number" } })
+			.action(() => {});
 
 		await expect(
 			unwrap(
@@ -3278,7 +3366,7 @@ describe("run()", () => {
 	it("makes explicitly injected run IO ambient during the invocation", async () => {
 		const out: Array<string> = [];
 		const err: Array<string> = [];
-		const app = new Crust("test").action(() => {
+		const app = defineCommand("test").action(() => {
 			const io = getAmbientTerminalIO();
 			io?.stdout("ambient out");
 			io?.stderr("ambient err");
@@ -3330,9 +3418,11 @@ describe("execute()", () => {
 
 	it("skips onError for a thrown AbortError even without an aborted signal", async () => {
 		const seen: Array<unknown> = [];
-		const app = new Crust("test").extend(recordingOnError(seen, true)).action(() => {
-			throw new DOMException("Prompt was cancelled.", "AbortError");
-		});
+		const app = defineCommand("test")
+			.extend(recordingOnError(seen, true))
+			.action(() => {
+				throw new DOMException("Prompt was cancelled.", "AbortError");
+			});
 
 		await executeApp(app, { argv: [] });
 
@@ -3342,21 +3432,23 @@ describe("execute()", () => {
 	});
 
 	it("reports an unknown flag plainly when the subcommand after it cannot be built", async () => {
-		let recipeCalls = 0;
-		const app = new Crust("app").command("broken", () => {
-			recipeCalls++;
-			throw new Error("recipe boom");
-		});
+		let declarationCalls = 0;
+		const app = defineCommand("app").add(
+			defineCommand("broken").defer(() => {
+				declarationCalls++;
+				throw new Error("declaration boom");
+			}),
+		);
 
 		expect(await executeApp(app, { argv: ["--bogus", "broken"] })).toBe(2);
 		expect(stderrChunks.join("\n")).toContain('Unknown flag "--bogus"');
-		expect(recipeCalls).toBe(1);
+		expect(declarationCalls).toBe(1);
 	});
 
 	it("does not run a runnable parent for a typoed subcommand", async () => {
 		let ran = false;
-		const app = new Crust("gyst")
-			.add(defineCommand("session", (cmd) => cmd.action(() => {})))
+		const app = defineCommand("gyst")
+			.add(defineCommand("session").action(() => {}))
 			.action(() => {
 				ran = true;
 			});
@@ -3369,15 +3461,15 @@ describe("execute()", () => {
 	});
 
 	it("lets the command that runs read every flag wherever it was typed", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.flags({ config: { type: "string", short: "c" } })
-			.command("cp", (c) =>
-				c
+			.add(
+				defineCommand("cp")
 					.flags({ copies: { type: "string", short: "c" } })
 					.args({ name: "file", type: "string", required: true })
 					.action(({ args, flags, stdout }) => stdout(`${args.file} ${flags.copies}`)),
 			)
-			.command("rm", (c) => c.action(() => {}));
+			.add(defineCommand("rm").action(() => {}));
 		for (const argv of [
 			["-c", "2", "cp", "a.txt"],
 			["cp", "-c", "2", "a.txt"],
@@ -3399,11 +3491,11 @@ describe("execute()", () => {
 
 	it("lets an action decline a word with the error Core raises for an unknown command", async () => {
 		const declined: Array<CrustError<"COMMAND_NOT_FOUND">> = [];
-		const app = new Crust("app").command("tools", (tools) =>
-			tools
+		const app = defineCommand("app").add(
+			defineCommand("tools")
 				.args({ name: "name", type: "string", required: true })
-				.command("lint", (lint) => lint.action(() => {}))
-				.command("secret", { hidden: true }, (secret) => secret.action(() => {}))
+				.add(defineCommand("lint").action(() => {}))
+				.add(defineCommand("secret", { hidden: true }).action(() => {}))
 				.action(({ args, command }) => {
 					declined.push(unknownCommand(command, args.name));
 					throw defined(declined[0], "the declined error");
@@ -3432,13 +3524,13 @@ describe("execute()", () => {
 
 	it('hands a root "passthrough" action every word a subcommand does not take, as typed', async () => {
 		const plugins = new Set(["deploy"]);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.flags({ verbose: { type: "boolean", short: "v" } })
 			.args(
 				{ name: "plugin", type: "string", required: true },
 				{ name: "argv", type: "string", variadic: "passthrough" },
 			)
-			.command("build", (build) => build.action(({ stdout }) => stdout("built")))
+			.add(defineCommand("build").action(({ stdout }) => stdout("built")))
 			.action(({ args, flags, command, stdout, exitCode }) => {
 				if (!plugins.has(args.plugin)) {
 					throw unknownCommand(command, args.plugin);
@@ -3469,13 +3561,13 @@ describe("execute()", () => {
 	});
 
 	it("names a bare group's commands without noAction, even with a required flag unset, and checks typed input", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.flags({
 				level: { type: "string", choices: ["debug", "info"] },
 				token: { type: "string", required: true },
 			})
-			.command("db", (db) => db.command("migrate", (m) => m.action(() => {})))
-			.command("hidden", { hidden: true }, (c) => c.action(() => {}));
+			.add(defineCommand("db").add(defineCommand("migrate").action(() => {})))
+			.add(defineCommand("hidden", { hidden: true }).action(() => {}));
 
 		await executeApp(app, { argv: [] });
 		expect(process.exitCode).toBe(2);
@@ -3510,10 +3602,12 @@ describe("execute()", () => {
 			.onError(() => {
 				observed.push(getAmbientTerminalIO());
 			});
-		const app = new Crust("test").extend(observer).action(() => {
-			observed.push(getAmbientTerminalIO());
-			throw new Error("expected failure");
-		});
+		const app = defineCommand("test")
+			.extend(observer)
+			.action(() => {
+				observed.push(getAmbientTerminalIO());
+				throw new Error("expected failure");
+			});
 
 		await executeApp(app, {
 			argv: [],
@@ -3534,7 +3628,7 @@ describe("execute()", () => {
 
 	it("does not create an ambient terminal scope when execute IO is omitted", async () => {
 		const observations: Array<ReturnType<typeof getAmbientTerminalIO>> = [];
-		const app = new Crust("test").action(() => {
+		const app = defineCommand("test").action(() => {
 			observations.push(getAmbientTerminalIO());
 		});
 
@@ -3552,9 +3646,10 @@ describe("execute()", () => {
 					throw cleanupError;
 				},
 			}));
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.provide(resource())
 				.extend(recordingOnError(seen))
+				.use(resource)
 				.action(async ({ ctx }) => {
 					await ctx.resource;
 					throw actionError;
@@ -3581,9 +3676,11 @@ describe("execute()", () => {
 
 		it("renders the cleanup failure even when an onError hook claims the action failure", async () => {
 			const seen: Array<unknown> = [];
-			const app = new Crust("cli")
-				.provide(failingDisposer("db close failed")())
+			const resource = failingDisposer("db close failed");
+			const app = defineCommand("cli")
+				.provide(resource())
 				.extend(recordingOnError(seen, true))
+				.use(resource)
 				.action(async ({ ctx }) => {
 					await ctx.resource;
 					throw new Error("action failed");
@@ -3601,9 +3698,11 @@ describe("execute()", () => {
 			"associates the cleanup failure with a primitive action failure: %o",
 			async (actionError) => {
 				const seen: Array<unknown> = [];
-				const app = new Crust("cli")
-					.provide(failingDisposer("db close failed")())
+				const resource = failingDisposer("db close failed");
+				const app = defineCommand("cli")
+					.provide(resource())
 					.extend(recordingOnError(seen))
+					.use(resource)
 					.action(async ({ ctx }) => {
 						await ctx.resource;
 						throw actionError;
@@ -3620,9 +3719,11 @@ describe("execute()", () => {
 
 		it("exits 130 and renders only the cleanup failure when cancellation cleanup fails", async () => {
 			const seen: Array<unknown> = [];
-			const app = new Crust("cli")
-				.provide(failingDisposer("db close failed")())
+			const resource = failingDisposer("db close failed");
+			const app = defineCommand("cli")
+				.provide(resource())
 				.extend(recordingOnError(seen))
+				.use(resource)
 				.action(async ({ ctx }) => {
 					await ctx.resource;
 					throw new DOMException("Prompt was cancelled.", "AbortError");
@@ -3645,12 +3746,15 @@ describe("execute()", () => {
 					}
 					return {};
 				});
-				const app = new Crust("cli").provide(resource()).action(async ({ ctx }) => {
-					await ctx.resource;
-					if (actionFails) {
-						throw new Error("action failed");
-					}
-				});
+				const app = defineCommand("cli")
+					.provide(resource())
+					.use(resource)
+					.action(async ({ ctx }) => {
+						await ctx.resource;
+						if (actionFails) {
+							throw new Error("action failed");
+						}
+					});
 
 				expect(await executeApp(app, { argv: [] })).toBe(1);
 				const label = actionFails ? "Cleanup failed" : "Error";
@@ -3663,7 +3767,7 @@ describe("execute()", () => {
 		);
 
 		it("renders each member of an AggregateError preparation failure", async () => {
-			const app = new Crust("cli").extend(
+			const app = defineCommand("cli").extend(
 				defineExtension("prepare").sections(() => {
 					throw new AggregateError(
 						[new Error("first section"), new Error("second section")],
@@ -3677,7 +3781,7 @@ describe("execute()", () => {
 		});
 
 		it("reports only cleanup failures when preparation unwinds a cancellation", async () => {
-			const app = new Crust("cli").extend(
+			const app = defineCommand("cli").extend(
 				defineExtension("prepare").sections(() => {
 					throw new SuppressedError(
 						new Error("close failed"),
@@ -3697,7 +3801,7 @@ describe("execute()", () => {
 				error: new Error("close failed"),
 				suppressed: "action failed",
 			});
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw structural;
 			});
 
@@ -3713,7 +3817,7 @@ describe("execute()", () => {
 					throw new Error("getter");
 				},
 			});
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw hostile;
 			});
 
@@ -3727,7 +3831,7 @@ describe("execute()", () => {
 				error: new Error("body"),
 			});
 			Object.defineProperty(error, "suppressed", { value: error });
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw error;
 			});
 
@@ -3744,7 +3848,7 @@ describe("execute()", () => {
 					},
 				},
 			});
-			const app = new Crust("cli").extend(
+			const app = defineCommand("cli").extend(
 				defineExtension("prepare").sections(() => {
 					throw new AggregateError([member], "aggregate");
 				}),
@@ -3770,7 +3874,7 @@ describe("execute()", () => {
 					throw new Error("error getter");
 				},
 			});
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw suppressed;
 			});
 
@@ -3812,7 +3916,7 @@ describe("execute()", () => {
 						},
 					});
 				}
-				const app = new Crust("cli").action(() => {
+				const app = defineCommand("cli").action(() => {
 					throw failure;
 				});
 
@@ -3826,7 +3930,7 @@ describe("execute()", () => {
 		);
 
 		it("never renders a bare label for an empty AggregateError", async () => {
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw new AggregateError([], "nothing inside");
 			});
 
@@ -3835,7 +3939,7 @@ describe("execute()", () => {
 		});
 
 		it("renders an ordinary error's own message even when it carries an errors array", async () => {
-			const app = new Crust("cli").action(() => {
+			const app = defineCommand("cli").action(() => {
 				throw Object.assign(new Error("validation failed"), {
 					errors: [new Error("incidental member")],
 				});
@@ -3850,7 +3954,7 @@ describe("execute()", () => {
 function valueApp() {
 	const errors: Array<unknown> = [];
 	const observer = defineExtension("observer").onError((error) => void errors.push(error));
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({
 			port: { type: "number", env: "R3_PORT" },
 			mode: { type: "string", choices: ["fast", "safe"], env: "R3_MODE" },
@@ -3954,23 +4058,19 @@ describe("value errors never echo the raw value", () => {
 	});
 });
 
-describe("Crust .add() aliases", () => {
+describe(".add() aliases", () => {
 	it("resolves ctx.command to the canonical subtree object inside ctx.rootCommand", async () => {
 		const seen: Array<{ command: CommandSnapshot; rootCommand: CommandSnapshot }> = [];
 		const probe = defineExtension("probe").preRun(({ command, rootCommand }) => {
 			seen.push({ command, rootCommand });
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(probe)
 			.add(
-				defineCommand("issue", { aliases: ["i"] }, (issue) =>
-					issue.add(
-						defineCommand("list", { aliases: ["ls"] }, (list) =>
-							list.action(({ command, rootCommand }) => {
-								seen.push({ command, rootCommand });
-							}),
-						),
-					),
+				defineCommand("issue", { aliases: ["i"] }).add(
+					defineCommand("list", { aliases: ["ls"] }).action(({ command, rootCommand }) => {
+						seen.push({ command, rootCommand });
+					}),
 				),
 			)
 			.action(({ command, rootCommand }) => {
@@ -4020,7 +4120,7 @@ describe("definition checks on config-built definitions", () => {
 
 	it("accepts a short `=`, which `-=` still addresses", async () => {
 		let seen: boolean | undefined;
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags(asFlags([{ name: "eq", type: "boolean", short: "=" }]))
 			.action(({ flags }) => {
 				seen = flags.eq === true;
@@ -4031,7 +4131,7 @@ describe("definition checks on config-built definitions", () => {
 
 	it("rejects malformed .flags() records on commands, Contexts, and Extensions", () => {
 		const attach = [
-			(input: DynamicFlags) => new Crust("cli").flags(asDynamicFlags(input)),
+			(input: DynamicFlags) => defineCommand("cli").flags(asDynamicFlags(input)),
 			(input: DynamicFlags) => defineContext("cfg").flags(asDynamicFlags(input)),
 			(input: DynamicFlags) => defineExtension("cfg-ext").flags(asDynamicFlags(input)),
 		];
@@ -4065,11 +4165,11 @@ describe("definition checks on config-built definitions", () => {
 		// Not array indexes: they keep insertion order.
 		for (const name of ["01", "2fa", "1.5"]) {
 			expect(() =>
-				new Crust("cli").flags(asDynamicFlags([{ [name]: { type: "string" } }])),
+				defineCommand("cli").flags(asDynamicFlags([{ [name]: { type: "string" } }])),
 			).not.toThrow();
 		}
 		expect(() =>
-			new Crust("cli").flags(
+			defineCommand("cli").flags(
 				asDynamicFlags([Object.assign(Object.create(null), { out: { type: "string" } })]),
 			),
 		).not.toThrow();
@@ -4086,7 +4186,7 @@ describe("definition checks on config-built definitions", () => {
 			[{ name: "tags", type: "string", multiple: true, delimiter: "" }, "empty-delimiter"],
 		];
 		for (const [def, reason] of cases) {
-			expect(() => new Crust("cli").flags(asFlags([def]))).toThrow(
+			expect(() => defineCommand("cli").flags(asFlags([def]))).toThrow(
 				expect.objectContaining({
 					code: "DEFINITION",
 					details: { subject: "flag", name: def.name, reason },
@@ -4094,7 +4194,7 @@ describe("definition checks on config-built definitions", () => {
 			);
 		}
 		expect(() =>
-			new Crust("cli").flags(
+			defineCommand("cli").flags(
 				asFlags([{ name: "tags", type: "string", multiple: true, env: ["TAGS"], delimiter: "," }]),
 			),
 		).not.toThrow();
@@ -4102,50 +4202,44 @@ describe("definition checks on config-built definitions", () => {
 
 	it("rejects child command names that are not one argv token, including .as() renames", () => {
 		const dynamicName: string = "-x";
-		expect(() => defineCommand(dynamicName, (cmd) => cmd)).toThrow(
+		expect(() => defineCommand(dynamicName)).toThrow(expect.objectContaining(invalidName("-x")));
+		expect(() => defineCommand("cli").add(defineCommand(dynamicName))).toThrow(
 			expect.objectContaining(invalidName("-x")),
 		);
-		expect(() => new Crust("cli").command(dynamicName, (cmd) => cmd)).toThrow(
-			expect.objectContaining(invalidName("-x")),
-		);
-		const deploy = defineCommand("deploy", (cmd) => cmd);
+		const deploy = defineCommand("deploy");
 		const dashedRename: string = "--deploy";
 		expect(() => deploy.as(dashedRename)).toThrow(expect.objectContaining(invalidName("--deploy")));
 		const spacedName: string = "my cmd";
-		expect(() => defineCommand(spacedName, (cmd) => cmd)).toThrow(
-			expect.objectContaining(invalidName("my cmd")),
-		);
+		expect(() => defineCommand(spacedName)).toThrow(expect.objectContaining(invalidName("my cmd")));
 		const tabbedRename: string = "de\tploy";
 		expect(() => deploy.as(tabbedRename)).toThrow(expect.objectContaining(invalidName("de\tploy")));
 	});
 });
 
-describe("defineCommand from untyped callers", () => {
-	// The call is dispatched on whether the second argument is a function, as JavaScript sees it.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the signature untyped JavaScript sees: any arguments after the name, which the overloads reject
-	const untyped = defineCommand as (name: string, ...rest: Array<unknown>) => CommandDefinition;
-
-	it("runs the second argument when it is a recipe, ignoring a third", async () => {
-		const ran: Array<string> = [];
-		const first = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("first"));
-		const second = (c: CommandDefinitionBuilder) => c.action(() => void ran.push("second"));
-		const app = new Crust("cli").add(untyped("x", first, second));
+describe("deferred declarations", () => {
+	it("accepts undefined metadata and defers declaration until execution", async () => {
+		const events: Array<string> = [];
+		const child = defineCommand("x", undefined).defer((c) => {
+			events.push("declare");
+			return c.action(() => void events.push("run"));
+		});
+		const app = defineCommand("cli").add(child);
+		expect(events).toEqual([]);
 		await executeApp(app, { argv: ["x"] });
-		expect(ran).toEqual(["first"]);
+		expect(events).toEqual(["declare", "run"]);
 	});
 
-	it("accepts a recipe forwarded with an undefined third argument", async () => {
-		let ran = false;
-		const recipe = (c: CommandDefinitionBuilder) =>
-			c.action(() => {
-				ran = true;
-			});
-		await executeApp(new Crust("cli").add(untyped("x", recipe, undefined)), { argv: ["x"] });
-		expect(ran).toBe(true);
+	it("rejects a returned command from another lineage", async () => {
+		const other = defineCommand("x").action(() => "foreign");
+		const child = defineCommand("x").defer(() => other);
+		await expect(snapshotApp(defineCommand("cli").add(child))).rejects.toMatchObject({
+			code: "DEFINITION",
+			details: { reason: "foreign-command-builder" },
+		});
 	});
 
-	it("checks a config's aliases when the recipe is missing", () => {
-		expect(() => untyped("x", { aliases: ["-bad"] })).toThrow(
+	it("validates aliases without a deferred body", () => {
+		expect(() => defineCommand("x", { aliases: ["-bad"] })).toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
 				details: expect.objectContaining({ reason: "invalid-alias" }),

@@ -1,9 +1,9 @@
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
 import pkg from "../package.json" with { type: "json" };
 
-export const app = new Crust("my-cli", {
+export const app = defineCommand("my-cli", {
 	description: pkg.description,
 	version: pkg.version,
 })

@@ -13,8 +13,8 @@ it("diagnoses broad choice input without exhausting type instantiation", () => {
 	try {
 		writeFileSync(
 			join(fixture, "input.ts"),
-			`import { Crust, run } from ${JSON.stringify(join(import.meta.dirname, "../src/index.ts"))};
-const app = new Crust("app").flags({
+			`import { defineCommand, run } from ${JSON.stringify(join(import.meta.dirname, "../src/index.ts"))};
+const app = defineCommand("app").flags({
 	mode: { type: "string", choices: ["safe", "fast"], required: true },
 	verbose: { type: "boolean" },
 }).action(({ flags }) => flags.mode);

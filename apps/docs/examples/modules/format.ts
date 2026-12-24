@@ -1,8 +1,8 @@
 import { table } from "@crustjs/format";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 
-export const users = new Crust("users")
+export const users = defineCommand("users")
 	.extend(json())
 	.action(() => [
 		{ id: 1, name: "Ada" },

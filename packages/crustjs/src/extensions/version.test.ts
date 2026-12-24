@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { snapshot, Crust } from "../index.ts";
+import { snapshot, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { version } from "./version.ts";
 
 describe("version", () => {
 	it("version extension prints the version instead of an invalid flag value from argv or env", async () => {
 		let ran = false;
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(version("1.2.3"))
 			.flags({ port: { type: "number", default: 3000, env: "PORT" } })
 			.action(() => {
@@ -33,7 +33,9 @@ describe("version", () => {
 	it("evaluates a version provider only when the root version flag is handled", async () => {
 		const provider = vi.fn(() => "2.0.0");
 		const extension = version(provider);
-		const app = new Crust("app").extend(extension).action(() => {});
+		const app = defineCommand("app")
+			.extend(extension)
+			.action(() => {});
 		expect(extension.id).toBe(version.id);
 		await snapshot(app);
 		await captureExecute(app, []);
@@ -44,9 +46,9 @@ describe("version", () => {
 	});
 
 	it("keeps --version on the root, before or after a subcommand name", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(version("1.2.3"))
-			.command("install", (install) => install.action(() => {}));
+			.add(defineCommand("install").action(() => {}));
 		for (const argv of [
 			["--version", "install"],
 			["install", "--version"],
@@ -64,7 +66,9 @@ describe("version", () => {
 	] as const)(
 		"short %s prints the version for %s and not for %s",
 		async (short, spelled, other) => {
-			const app = new Crust("app").extend(version("1.2.3", { short })).action(() => {});
+			const app = defineCommand("app")
+				.extend(version("1.2.3", { short }))
+				.action(() => {});
 
 			expect(await captureExecute(app, [spelled])).toMatchObject({
 				stdout: "app v1.2.3\n",
@@ -75,7 +79,7 @@ describe("version", () => {
 	);
 
 	it("short false leaves only --version, so the app can declare -v", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(version("1.2.3", { short: false }))
 			.flags({ verbose: { type: "boolean", short: "v" } })
 			.action(({ flags, stdout }) => stdout(`verbose ${flags.verbose}`));
@@ -85,7 +89,9 @@ describe("version", () => {
 	});
 
 	it("version extension supports plain format", async () => {
-		const app = new Crust("app").extend(version("1.2.3", { format: "plain" })).action(() => {});
+		const app = defineCommand("app")
+			.extend(version("1.2.3", { format: "plain" }))
+			.action(() => {});
 
 		const { stdout } = await captureExecute(app, ["--version"]);
 
@@ -93,7 +99,7 @@ describe("version", () => {
 	});
 
 	it("version extension supports a custom format function", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(
 				version("1.2.3", {
 					format: (shown, context) => `${context.rootCommand.meta.name}/${shown}`,

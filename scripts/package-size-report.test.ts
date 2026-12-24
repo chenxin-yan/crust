@@ -88,6 +88,8 @@ afterAll(() => rmSync(testRoot, { recursive: true, force: true }));
 describe("compare", () => {
 	it("matches migrated entries and consumers, including the split harness and layout imports", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		// The package move predates direct command definitions. Keep the API fixed
+		// on both sides so this comparison only measures the import paths.
 		const framework = {
 			".": "Crust CrustError defineFlag defineContext execute",
 			"./tooling": "buildCommandDocumentation",
@@ -156,6 +158,42 @@ describe("compare", () => {
 			expect(row.base, row.name).toBe(row.pr);
 		}
 		expect(rows.every((row) => row.pr !== undefined)).toBe(true);
+	});
+
+	it("bundles app fixtures across the command API change using each checkout's exports", async () => {
+		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
+		const common = {
+			"./extensions": "help version telemetry",
+			"./skills": "skills writeSkills",
+			"./testing": "captureExecute",
+			"./testing/interactive": "runInteractive",
+		};
+		writeLibrary(base, "crustjs", {
+			...common,
+			".": "Crust CrustError defineFlag defineContext execute",
+		});
+		writeLibrary(head, "crustjs", {
+			...common,
+			".": "defineCommand CrustError defineFlag defineContext execute",
+		});
+
+		const { rows } = await compare(base, head);
+		for (const name of [
+			"cli",
+			"context",
+			"help-version",
+			"capture with app",
+			"run-interactive with app",
+			"writeSkills with app",
+		]) {
+			expect(
+				rows.find((row) => row.name.endsWith(` ${name} fixture`)),
+				name,
+			).toMatchObject({
+				base: expect.any(Number),
+				pr: expect.any(Number),
+			});
+		}
 	});
 
 	it("follows the prompt harness even when it moves before the framework", async () => {

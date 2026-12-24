@@ -2,12 +2,12 @@ import type { StandardSchema } from "@crustjs/utils/schema";
 
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import type { InferArgValue, InputArgs } from "../types.ts";
-import { Crust } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 import type { RunInput } from "./typed-run.ts";
 
 function _positionalPrefixes() {
-	const app = new Crust("prefix").args(
+	const app = defineCommand("prefix").args(
 		{ name: "source", type: "string", default: "cwd" },
 		{ name: "destination", type: "json" },
 	);
@@ -41,7 +41,7 @@ function _positionalPrefixes() {
 }
 
 function _requiredTrailingPosition() {
-	const app = new Crust("required").args(
+	const app = defineCommand("required").args(
 		{ name: "first", type: "string", required: true },
 		{ name: "last", type: "string", required: true },
 	);
@@ -51,7 +51,7 @@ function _requiredTrailingPosition() {
 	// @ts-expect-error -- required section cannot be omitted
 	void run(app, []);
 
-	const undefinedDefault = new Crust("undefined-default").args({
+	const undefinedDefault = defineCommand("undefined-default").args({
 		name: "required",
 		type: "string",
 		required: true,
@@ -62,7 +62,7 @@ function _requiredTrailingPosition() {
 }
 
 function _requiredVariadic() {
-	const app = new Crust("many").args({
+	const app = defineCommand("many").args({
 		name: "files",
 		type: "string",
 		variadic: true,
@@ -93,7 +93,7 @@ function _requiredVariadic() {
 }
 
 function _requiredJsonVariadic() {
-	const app = new Crust("json-many").args({
+	const app = defineCommand("json-many").args({
 		name: "items",
 		type: "json",
 		variadic: true,
@@ -121,7 +121,7 @@ function _requiredJsonVariadic() {
 }
 
 function _afterDoubleDash() {
-	const app = new Crust("run").args(
+	const app = defineCommand("run").args(
 		{ name: "task", type: "string" },
 		{ name: "pkgs", type: "string", variadic: true },
 		{ name: "extra", type: "string", variadic: "afterDoubleDash" },
@@ -140,7 +140,7 @@ function _afterDoubleDash() {
 		Equal<InferArgValue<Extra & { required: true }>, [string, ...Array<string>]>
 	>;
 
-	const required = new Crust("exec").args(
+	const required = defineCommand("exec").args(
 		{ name: "pod", type: "string" },
 		{ name: "command", type: "string", required: true, variadic: "afterDoubleDash" },
 	);
@@ -152,7 +152,7 @@ function _afterDoubleDash() {
 }
 
 function _passthrough() {
-	const app = new Crust("docker-run").args(
+	const app = defineCommand("docker-run").args(
 		{ name: "image", type: "string", required: true },
 		{ name: "command", type: "string", variadic: "passthrough" },
 	);

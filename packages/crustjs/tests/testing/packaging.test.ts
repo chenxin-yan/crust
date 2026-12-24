@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 const repoRoot = resolve(import.meta.dirname, "../../../..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER = `import { Crust } from "crustjs";
+const CONSUMER = `import { defineCommand } from "crustjs";
 import { commandInputSchema } from "crustjs/tooling";
 import { completion } from "crustjs/completion";
 import { defineConfig } from "crustjs/config";
@@ -27,7 +27,7 @@ for (const api of [commandInputSchema, defineEnv, defineApi, man, skills]) {
 	if (typeof api !== "function") throw new Error("Missing public entry");
 }
 const config = defineConfig({ name: "packed", user: { region: { type: "string" } } });
-const app = new Crust("packed", { version: "1.0.0" })
+const app = defineCommand("packed", { version: "1.0.0" })
 	.extend(help(), completion(), prompts(), config.extension)
 	.flags({ region: { ...config.flag("region"), complete: () => ["eu"], prompt: "Region?" } })
 	.action(({ stdout }) => stdout("packed-root-ok"));
@@ -41,7 +41,7 @@ if (captured.exitCode !== 0 || captured.stdout !== "packed-root-ok\\n") {
 console.log("packed-root-ok");
 
 const run: InteractiveRun = runInteractive(
-	new Crust("packed").action(({ stderr }) => stderr("Hello, Ada!")),
+	defineCommand("packed").action(({ stderr }) => stderr("Hello, Ada!")),
 	[],
 );
 await run.waitFor(/Hello, Ada!/);

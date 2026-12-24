@@ -1,9 +1,9 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { run } from "./run-invocation.ts";
 
 // Capacity regression, not a checker-speed or editor-responsiveness benchmark.
-const fifty = new Crust("capacity")
+const fifty = defineCommand("capacity")
 	.args({ name: "a0", type: "string" })
 	.args({ name: "a1", type: "string" })
 	.args({ name: "a2", type: "string" })

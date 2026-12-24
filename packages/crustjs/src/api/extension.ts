@@ -163,7 +163,7 @@ export interface ExtensionContext<
 	 * in the form of {@link ExtensionContext.commandPath}; `undefined` when the application
 	 * has no command added from it. Definitions match by identity, so a `.as()` copy is a
 	 * different definition. A definition added more than once resolves to its shallowest
-	 * path, then the first added. Searching builds the commands it passes, running their recipes.
+	 * path, then the first added. Searching builds the commands it passes, expanding deferred bodies.
 	 */
 	readonly commandPathOf: (
 		definition: AnyCommandDefinition,
@@ -903,10 +903,8 @@ export interface ExtensionBuilder<
 		...factories: Fs
 	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id>;
 	/**
-	 * Provide Contexts application-wide, regardless of chain position. Provided
-	 * Contexts are not exposed to this Extension's hooks unless also declared with `.use()`.
-	 * Their owned flags are parsed by the root, its inline `.command()` children, and the
-	 * commands that `.use()` them; by every command when this Extension's hooks use them.
+	 * Supply default Contexts independent of registration order. Hooks and actions must
+	 * declare reads with `.use()`. Only consumers parse the Contexts’ flags.
 	 */
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
@@ -1091,13 +1089,7 @@ function parseOwnedSurface<Def>(
 function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const globalFlags = Object.freeze(toFlagsRecord(state.globalFlags));
 	const flags = Object.freeze(toFlagsRecord(state.flags, globalFlags));
-	// Provided Context-owned spellings collide with owned flags but stay Context-owned.
-	if (typeof __CRUST_BUILT__ === "undefined") {
-		toFlagsRecord(
-			state.provide.flatMap((instance) => Object.entries(instance.ownedFlags)),
-			flags,
-		);
-	}
+
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
 		owns: Object.freeze({

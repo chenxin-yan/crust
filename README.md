@@ -68,7 +68,7 @@ pnpm add -D @crustjs/cli
 ```
 
 ```ts
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { help, json } from "crustjs/extensions";
 ```
 

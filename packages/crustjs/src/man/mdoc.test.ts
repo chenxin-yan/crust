@@ -1,36 +1,29 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { help } from "../extensions/index.ts";
-import { snapshot as snapshotApp, Crust, defineCommand, defineExtension } from "../index.ts";
+import { snapshot as snapshotApp, defineCommand, defineExtension } from "../index.ts";
 import { man } from "./extension.ts";
 import { renderManPageMdoc } from "./mdoc.ts";
 
-const leaf = (name: string) => defineCommand(name, (cmd) => cmd.action(() => {}));
+const leaf = (name: string) => defineCommand(name).action(() => {});
 
 describe("renderManPageMdoc", () => {
 	it("renders a subcommand's page with its own sections, linked to its parent and children", async () => {
-		const app = new Crust("demo").add(
-			defineCommand(
-				"config",
-				{
-					description: "Manage settings",
-					sections: [
-						{ title: "Overview", body: "config body" },
-						{ title: "Details", body: "config details" },
-					],
-				},
-				(cmd) =>
-					cmd
-						.add(
-							defineCommand(
-								"set",
-								{ sections: [{ title: "Examples", body: "config set body" }] },
-								(subcommand) => subcommand.args({ name: "key", type: "string" }).action(() => {}),
-							),
-						)
-						.add(leaf("get"))
+		const app = defineCommand("demo").add(
+			defineCommand("config", {
+				description: "Manage settings",
+				sections: [
+					{ title: "Overview", body: "config body" },
+					{ title: "Details", body: "config details" },
+				],
+			})
+				.add(
+					defineCommand("set", { sections: [{ title: "Examples", body: "config set body" }] })
+						.args({ name: "key", type: "string" })
 						.action(() => {}),
-			),
+				)
+				.add(leaf("get"))
+				.action(() => {}),
 		);
 		const root = await snapshotApp(app);
 
@@ -58,9 +51,9 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("gives hidden commands no page", async () => {
-		const app = new Crust("demo")
+		const app = defineCommand("demo")
 			.add(leaf("publish"))
-			.add(defineCommand("internal", { hidden: true }, (cmd) => cmd.action(() => {})));
+			.add(defineCommand("internal", { hidden: true }).action(() => {}));
 		const root = await snapshotApp(app);
 
 		expect(renderManPageMdoc({ root })).not.toContain("internal");
@@ -72,7 +65,7 @@ describe("renderManPageMdoc", () => {
 	it("honors only and except audiences", async () => {
 		const other = "acme:other";
 		const snapshot = await snapshotApp(
-			new Crust("demo", {
+			defineCommand("demo", {
 				sections: [
 					{ title: "MAN ONLY", body: "visible", only: [man.id] },
 					{ title: "OTHER ONLY", body: "hidden", only: [other] },
@@ -87,7 +80,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("includes NAME SYNOPSIS SUBCOMMANDS OPTIONS", async () => {
-		const app = new Crust("demo", { description: "Demo CLI for tests." })
+		const app = defineCommand("demo", { description: "Demo CLI for tests." })
 			.extend(help())
 			.flags({
 				verbose: {
@@ -96,7 +89,7 @@ describe("renderManPageMdoc", () => {
 					description: "Verbose",
 				},
 			})
-			.add(defineCommand("ping", { description: "Ping" }, (cmd) => cmd.action(() => {})));
+			.add(defineCommand("ping", { description: "Ping" }).action(() => {}));
 
 		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
@@ -111,7 +104,7 @@ describe("renderManPageMdoc", () => {
 
 	it("marks the value argument of value flags with Ar, by its valueName, and repeatable flags with ...", async () => {
 		const root = await snapshotApp(
-			new Crust("demo")
+			defineCommand("demo")
 				.flags({
 					count: { type: "number", short: "c" },
 					yes: { type: "boolean", default: true },
@@ -131,7 +124,7 @@ describe("renderManPageMdoc", () => {
 
 	it("renders .group() headings as subsections and examples as an EXAMPLES section", async () => {
 		const root = await snapshotApp(
-			new Crust("demo", { examples: ["demo deploy prod"] })
+			defineCommand("demo", { examples: ["demo deploy prod"] })
 				.add(leaf("misc"))
 				.group("Core", (g) => g.add(leaf("deploy")))
 				.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
@@ -168,7 +161,9 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("titles a .group() of commands when it is the only group", async () => {
-		const root = await snapshotApp(new Crust("demo").group("Core", (g) => g.add(leaf("deploy"))));
+		const root = await snapshotApp(
+			defineCommand("demo").group("Core", (g) => g.add(leaf("deploy"))),
+		);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
 
 		expect(mdoc).toContain(".Sh SUBCOMMANDS\n.Ss Core\n.Bl -tag -width 8n\n.It Nm deploy\n");
@@ -176,7 +171,7 @@ describe("renderManPageMdoc", () => {
 
 	it("lists inherited flags before .group() subsections when no own flag is ungrouped", async () => {
 		const root = await snapshotApp(
-			new Crust("demo")
+			defineCommand("demo")
 				.extend(help())
 				.group("Resources", (g) => g.flags({ memory: { type: "string" } }))
 				.action(() => {}),
@@ -200,7 +195,7 @@ describe("renderManPageMdoc", () => {
 		// The types reject `env` and `deprecated` on an argument, so they are added after its type is fixed, as the keys an Extension owns.
 		const arg = { name: "file", type: "string" as const, description: "The file" };
 		Object.assign(arg, owned);
-		const app = new Crust("x")
+		const app = defineCommand("x")
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `env` and `deprecated` are keys no package adds to arguments; owning them lets the argument below carry them
 			.extend(defineExtension("owner").owns("env" as never, "deprecated" as never))
 			.args(arg)
@@ -212,7 +207,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("escapes leading dots in descriptions and .Nd", async () => {
-		const app = new Crust("x", {
+		const app = defineCommand("x", {
 			description: ".config is read automatically.",
 		}).action(() => {});
 
@@ -224,7 +219,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("appends metadata sections after built-ins and escapes body lines", async () => {
-		const app = new Crust("demo", {
+		const app = defineCommand("demo", {
 			sections: [{ title: "Extra notes", body: ".config is supported.\nMore details." }],
 		})
 			.extend(
@@ -262,7 +257,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders a literal section's lines as a literal display, as completion's Setup is", async () => {
-		const app = new Crust("demo", {
+		const app = defineCommand("demo", {
 			sections: [
 				{
 					title: "Setup",
@@ -280,7 +275,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("escapes backslashes in plain-text descriptions, bodies and synopsis", async () => {
-		const app = new Crust("x", {
+		const app = defineCommand("x", {
 			description: String.raw`Reads C:\tmp\x.ini, not \fBbold.`,
 			usage: "x \\fB[options]\n.x --help",
 			sections: [{ title: "Notes", body: String.raw`\fBliteral\fR text` }],
@@ -302,8 +297,8 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("keeps author text in a macro argument on its line, with backslashes escaped", async () => {
-		const root = await snapshotApp(
-			new Crust("x\n.Sh ROOT")
+		const authored = await snapshotApp(
+			defineCommand("x")
 				.group("Main\n.Sh COMMANDS", (g) => g.add(leaf("deploy")))
 				.group("Main\r\n.Sh FLAGS", (g) =>
 					g.flags({ out: { type: "string", short: "\\", valueName: "file\n.Sh VALUE" } }),
@@ -311,6 +306,7 @@ describe("renderManPageMdoc", () => {
 				.args({ name: "input\n.Sh ARG", type: "string", variadic: true })
 				.action(() => {}),
 		);
+		const root = { ...authored, meta: { ...authored.meta, name: "x\n.Sh ROOT" } };
 		const mdoc = renderManPageMdoc({ root, date: "May 1, 2026\n.Sh DATE" });
 		const child = renderManPageMdoc({ root, path: ["deploy"] });
 
@@ -329,7 +325,7 @@ describe("renderManPageMdoc", () => {
 	it("uses SOURCE_DATE_EPOCH for .Dd unless an explicit date overrides it", async () => {
 		vi.stubEnv("SOURCE_DATE_EPOCH", "86400");
 		try {
-			const root = await snapshotApp(new Crust("x").action(() => {}));
+			const root = await snapshotApp(defineCommand("x").action(() => {}));
 			expect(renderManPageMdoc({ root })).toMatch(/^\.Dd January 2, 1970\n/);
 			expect(renderManPageMdoc({ root, date: "March 15, 2020" })).toMatch(/^\.Dd March 15, 2020\n/);
 		} finally {
@@ -339,7 +335,7 @@ describe("renderManPageMdoc", () => {
 
 	it("lists subcommands, flags and related pages by name, whatever their definition order", async () => {
 		const root = await snapshotApp(
-			new Crust("demo")
+			defineCommand("demo")
 				.flags({ zulu: { type: "boolean" }, alpha: { type: "boolean" }, mike: { type: "boolean" } })
 				.add(leaf("zulu"), leaf("alpha"), leaf("mike"))
 				.action(() => {}),
@@ -358,15 +354,13 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders subcommand aliases inline next to the canonical name", async () => {
-		const app = new Crust("demo", { description: "Demo CLI for alias tests." })
+		const app = defineCommand("demo", { description: "Demo CLI for alias tests." })
 			.add(
-				defineCommand("issue", { description: "Manage issues", aliases: ["issues", "i"] }, (cmd) =>
-					cmd.action(() => {}),
+				defineCommand("issue", { description: "Manage issues", aliases: ["issues", "i"] }).action(
+					() => {},
 				),
 			)
-			.add(
-				defineCommand("version", { description: "Show version" }, (cmd) => cmd.action(() => {})),
-			);
+			.add(defineCommand("version", { description: "Show version" }).action(() => {}));
 
 		const root = await snapshotApp(app);
 		const mdoc = renderManPageMdoc({ root, section: 1 });
@@ -378,12 +372,8 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("omits the SUBCOMMANDS section entirely when every subcommand is hidden", async () => {
-		const app = new Crust("demo")
-			.add(
-				defineCommand("__complete", { hidden: true, description: "Internal" }, (cmd) =>
-					cmd.action(() => {}),
-				),
-			)
+		const app = defineCommand("demo")
+			.add(defineCommand("__complete", { hidden: true, description: "Internal" }).action(() => {}))
 			.action(() => {});
 
 		const root = await snapshotApp(app);
@@ -396,7 +386,7 @@ describe("renderManPageMdoc", () => {
 	it("renders the flag `env` variable name after the description, never its value", async () => {
 		vi.stubEnv("CRUST_TEST_TOKEN", "must-not-appear");
 		try {
-			const app = new Crust("demo", { description: "Demo." })
+			const app = defineCommand("demo", { description: "Demo." })
 				.flags({ token: { type: "string", env: "CRUST_TEST_TOKEN", description: "API token" } })
 				.action(() => {});
 			const mdoc = renderManPageMdoc({ root: await snapshotApp(app) });
@@ -408,12 +398,12 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("marks deprecated flags and subcommands, and leaves hidden flags out", async () => {
-		const app = new Crust("demo", { description: "Demo." })
+		const app = defineCommand("demo", { description: "Demo." })
 			.flags({
 				old: { type: "string", description: "Old", deprecated: "Use --new." },
 				secret: { type: "boolean", hidden: true },
 			})
-			.add(defineCommand("scan", { deprecated: "Use scout." }, (c) => c.action(() => {})))
+			.add(defineCommand("scan", { deprecated: "Use scout." }).action(() => {}))
 			.action(() => {});
 
 		const root = await snapshotApp(app);
@@ -428,7 +418,7 @@ describe("renderManPageMdoc", () => {
 	});
 
 	it("renders positional-arg `choices` in the ARGUMENTS section", async () => {
-		const app = new Crust("demo", { description: "Demo." })
+		const app = defineCommand("demo", { description: "Demo." })
 			.args({
 				name: "env",
 				type: "string",
@@ -447,7 +437,7 @@ describe("renderManPageMdoc", () => {
 
 	it('renders an "afterDoubleDash" argument after -- in SYNOPSIS and ARGUMENTS', async () => {
 		const root = await snapshotApp(
-			new Crust("run", { description: "Run." }).args(
+			defineCommand("run", { description: "Run." }).args(
 				{ name: "task", type: "string", required: true },
 				{ name: "extra", type: "string", variadic: "afterDoubleDash" },
 			),

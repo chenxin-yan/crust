@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { unwrap } from "../../tests/helpers.ts";
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { snapshot } from "../command/invocation.ts";
 import { run } from "../command/run-invocation.ts";
 import { defineArg, defineFlag } from "./flags.ts";
@@ -10,7 +10,7 @@ import { defineArg, defineFlag } from "./flags.ts";
 describe("defineFlag", () => {
 	it("feeds .flags() with the same record typing as an inline literal", async () => {
 		const verbose = defineFlag({ type: "boolean" });
-		const app = new Crust("cli").flags({ verbose, output: { type: "string", short: "o" } });
+		const app = defineCommand("cli").flags({ verbose, output: { type: "string", short: "o" } });
 
 		type Flags = (typeof app)["_types"]["flags"];
 		type _Verbose = Expect<Equal<Flags["verbose"], { readonly type: "boolean" }>>;
@@ -38,7 +38,9 @@ describe("defineFlag(def)", () => {
 		expect(Object.isFrozen(format)).toBe(true);
 		expect(Object.isFrozen(format.choices)).toBe(true);
 
-		const app = new Crust("cli").flags({ format, output: format }).action(({ flags }) => flags);
+		const app = defineCommand("cli")
+			.flags({ format, output: format })
+			.action(({ flags }) => flags);
 		expect(Object.keys((await snapshot(app)).flags)).toEqual(["format", "output"]);
 		expect(await run(app, [], { flags: { output: "yaml" } })).toMatchObject({
 			status: "completed",
@@ -59,7 +61,7 @@ describe("defineFlag(def)", () => {
 describe("defineArg", () => {
 	it("feeds .args() with the same tuple typing as an inline literal", async () => {
 		const target = defineArg("target", { type: "string", required: true });
-		const app = new Crust("cli").args(target, { name: "count", type: "number", default: 1 });
+		const app = defineCommand("cli").args(target, { name: "count", type: "number", default: 1 });
 
 		type Args = (typeof app)["_types"]["args"];
 		type _Args = Expect<
@@ -92,7 +94,7 @@ describe("checked attachments", () => {
 	it("owns definition collections", async () => {
 		const choices = ["a"];
 		const defaults = ["a"];
-		const attached = new Crust("cli")
+		const attached = defineCommand("cli")
 			.flags({ mode: { type: "string", multiple: true, choices, default: defaults } })
 			.action(({ flags }) => flags.mode);
 		choices.length = 0;
@@ -110,7 +112,9 @@ it("defers helper parsers until invocation and calls them once", async () => {
 			return raw.toUpperCase();
 		},
 	});
-	const app = new Crust("cli").flags({ value: flag }).action(({ flags }) => flags.value);
+	const app = defineCommand("cli")
+		.flags({ value: flag })
+		.action(({ flags }) => flags.value);
 	expect(calls).toBe(0);
 	expect(await unwrap(run(app, [], { flags: { value: "input" } }))).toMatchObject({
 		result: "INPUT",
@@ -121,7 +125,7 @@ it("defers helper parsers until invocation and calls them once", async () => {
 it("preserves default payload identity", async () => {
 	const payload = { key: "value" };
 	const endpoint = new URL("https://example.com");
-	const defaults = new Crust("cli")
+	const defaults = defineCommand("cli")
 		.flags({
 			json: { type: "json", default: payload },
 			url: { type: "url", multiple: true, default: [endpoint] },
@@ -138,7 +142,7 @@ it("preserves default payload identity", async () => {
 });
 
 it("keeps occurrence results mutable without exposing stored defaults", async () => {
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags({ mode: { type: "string", multiple: true, default: ["a"] } })
 		.action(({ flags }) => {
 			flags.mode.push("b");

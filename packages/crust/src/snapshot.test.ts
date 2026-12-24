@@ -47,8 +47,8 @@ describe("buildEntrypoint", () => {
 	it("returns the entry snapshot and exits before trailing code", async () => {
 		const { directory, snapshot, build } = await prepare(
 			(project) =>
-				`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
-				`const app = new Crust("fixture", { description: "Fixture CLI" }).action(() => {});\n` +
+				`import { defineCommand, execute } from ${JSON.stringify(coreUrl)};\n` +
+				`const app = defineCommand("fixture", { description: "Fixture CLI" }).action(() => {});\n` +
 				`await execute(app);\n` +
 				`await Bun.write(${JSON.stringify(trailingMarker(project))}, "ran");\n`,
 		);
@@ -70,9 +70,9 @@ describe("buildEntrypoint", () => {
 		);
 		await writeFile(
 			entry,
-			`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
+			`import { defineCommand, execute } from ${JSON.stringify(coreUrl)};\n` +
 				`import { built } from "./built.js";\n` +
-				`const app = new Crust("fixture", { version: process.env.APP_RELEASE ?? "dev", description: \`marker \${typeof __CRUST_BUILT__} built \${built}\` }).action(() => {});\n` +
+				`const app = defineCommand("fixture", { version: process.env.APP_RELEASE ?? "dev", description: \`marker \${typeof __CRUST_BUILT__} built \${built}\` }).action(() => {});\n` +
 				`await execute(app);\n`,
 		);
 		const { snapshot } = await buildEntrypoint(
@@ -93,9 +93,9 @@ describe("buildEntrypoint", () => {
 
 	it("runs Extension build hooks and returns their artifact report", async () => {
 		const result = await prepare(
-			`import { Crust, execute, defineExtension } from ${JSON.stringify(coreUrl)};\n` +
+			`import { defineCommand, execute, defineExtension } from ${JSON.stringify(coreUrl)};\n` +
 				`const artifact = defineExtension("artifact").build(() => [{ path: "artifact.txt", content: "built" }, { path: "assets/bytes.bin", content: new Uint8Array([0, 255, 128, 10]) }]);\n` +
-				`const app = new Crust("fixture").extend(artifact).action(() => {});\n` +
+				`const app = defineCommand("fixture").extend(artifact).action(() => {});\n` +
 				`await execute(app);\n`,
 		);
 		const outDir = join(result.directory, "dist");
@@ -284,11 +284,11 @@ describe("buildEntrypoint", () => {
 					(project) =>
 						`import { spawn } from "node:child_process";\n` +
 						`import { writeFileSync } from "node:fs";\n` +
-						`import { Crust, execute } from ${JSON.stringify(coreUrl)};\n` +
+						`import { defineCommand, execute } from ${JSON.stringify(coreUrl)};\n` +
 						`const worker = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"], { stdio: "ignore" });\n` +
 						`worker.unref();\n` +
 						`writeFileSync(${JSON.stringify(join(project, "pids.json"))}, JSON.stringify([worker.pid]));\n` +
-						`await execute(new Crust("fixture").action(() => {}));\n`,
+						`await execute(defineCommand("fixture").action(() => {}));\n`,
 				);
 				expect(snapshot.meta.name).toBe("fixture");
 				const recorded = parsePids(await readFile(join(directory, "pids.json"), "utf8"));

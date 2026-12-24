@@ -1,5 +1,5 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { at } from "./run-invocation.ts";
 import type { run } from "./run-invocation.ts";
 import type { CommandHandle, CommandShapeAt, RunOutcome } from "./typed-run.ts";
@@ -7,14 +7,14 @@ import type { CommandHandle, CommandShapeAt, RunOutcome } from "./typed-run.ts";
 // Compile-time regression checks; intentionally never invoked.
 // binds the selected command shape into a path-free typed invoker
 function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
-	const add = defineCommand("add", (command) =>
-		command
-			.args({ name: "name", type: "string", required: true })
-			.flags({ fetch: { type: "boolean" }, mode: { type: "string", choices: ["a", "b"] } })
-			.action(({ args }) => ({ remote: args.name })),
-	);
-	const remote = defineCommand("remote", (command) => command.add(add));
-	const app = new Crust("git").action(() => "root" as const).add(remote);
+	const add = defineCommand("add")
+		.args({ name: "name", type: "string", required: true })
+		.flags({ fetch: { type: "boolean" }, mode: { type: "string", choices: ["a", "b"] } })
+		.action(({ args }) => ({ remote: args.name }));
+	const remote = defineCommand("remote").add(add);
+	const app = defineCommand("git")
+		.action(() => "root" as const)
+		.add(remote);
 
 	const remoteAdd = at(app, ["remote", "add"]);
 	type _shape = Expect<
@@ -45,19 +45,17 @@ function _typecheckBindsTheSelectedCommandShapeIntoAPathFreeTypedInvoker() {
 	// @ts-expect-error -- handles do not narrow further
 	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- intentionally pass a handle instead of a builder
 	at(remoteAdd, []);
-	// @ts-expect-error -- at() requires an app builder, not a command definition
-	// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- intentionally pass a definition instead of a builder
-	at(add, []);
+	const standalone = at(add, []);
+	// @ts-expect-error -- the standalone definition retains its required arguments
+	void standalone.run();
 
 	void result;
 }
 
 // Editors complete path elements from the parameter instantiated with the partial literal
 function _typecheckPartialPathsResolveToTheirValidContinuations() {
-	const remote = defineCommand("remote", (command) =>
-		command.add(defineCommand("add", (child) => child.action(() => {}))),
-	);
-	const app = new Crust("git").add(defineCommand("status", (c) => c)).add(remote);
+	const remote = defineCommand("remote").add(defineCommand("add").action(() => {}));
+	const app = defineCommand("git").add(defineCommand("status")).add(remote);
 
 	type PathAt<Path extends ReadonlyArray<string>> = Parameters<
 		typeof at<Path, (typeof app)["_state"]>

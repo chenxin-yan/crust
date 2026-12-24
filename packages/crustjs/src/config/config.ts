@@ -883,10 +883,10 @@ function createConfigCommand({
 		}
 		return project;
 	};
-	return defineCommand("config", { description: "Read and change settings" }, (command) =>
-		command
-			.command("list", { description: "Show every setting, its value and its source" }, (list) =>
-				list.action(async ({ stdout, stderr }) => {
+	return defineCommand("config", { description: "Read and change settings" })
+		.add(
+			defineCommand("list", { description: "Show every setting, its value and its source" }).action(
+				async ({ stdout, stderr }) => {
 					const files = filesOnce((line) => stderr(line));
 					const entries = await Promise.all(
 						Object.entries(settings).map(async ([setting, def]) => ({
@@ -903,10 +903,13 @@ function createConfigCommand({
 					for (const { setting, shownValue, source } of rows) {
 						stdout(`${setting.padEnd(width)}  ${shownValue.padEnd(valueWidth)}  ${origin(source)}`);
 					}
-				}),
-			)
-			.command("get", { description: "Print a setting's value" }, (get) =>
-				get.args(key).action(async ({ args, stdout, stderr }) => {
+				},
+			),
+		)
+		.add(
+			defineCommand("get", { description: "Print a setting's value" })
+				.args(key)
+				.action(async ({ args, stdout, stderr }) => {
 					const { value } = await resolve(
 						args.key,
 						settingOf(args.key),
@@ -916,45 +919,44 @@ function createConfigCommand({
 						stdout(shown(value, "\n"));
 					}
 				}),
-			)
-			.command("set", { description: "Save a setting" }, (set) =>
-				set
-					.args(key, { name: "value", type: "string", required: true, description: "Its value" })
-					.flags(inProjectFlag)
-					.action(async ({ args, flags, stdout }) => {
-						const def = settingOf(args.key);
-						const value = await convert(def, args.value, `"${args.key}"`);
-						// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
-						if (value === undefined) {
-							throw new CrustError(
-								"PARSE",
-								`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
-							);
-						}
-						// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
-						// its list of texts, split as core splits a variable's text.
-						const saved =
-							def.parse === undefined
-								? value
-								: !def.multiple
-									? args.value
-									: def.delimiter === undefined
-										? [args.value]
-										: args.value.split(def.delimiter).filter((text) => text !== "");
-						const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
-						stdout(`Saved ${args.key} in ${path}`);
-					}),
-			)
-			.command("unset", { description: "Remove a setting from a file" }, (unset) =>
-				unset
-					.args(key)
-					.flags(inProjectFlag)
-					.action(async ({ args, flags, stdout }) => {
-						const path = await save({ [args.key]: undefined }, toProject(args.key, flags.project));
-						stdout(`Removed ${args.key} from ${path}`);
-					}),
-			),
-	);
+		)
+		.add(
+			defineCommand("set", { description: "Save a setting" })
+				.args(key, { name: "value", type: "string", required: true, description: "Its value" })
+				.flags(inProjectFlag)
+				.action(async ({ args, flags, stdout }) => {
+					const def = settingOf(args.key);
+					const value = await convert(def, args.value, `"${args.key}"`);
+					// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
+					if (value === undefined) {
+						throw new CrustError(
+							"PARSE",
+							`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
+						);
+					}
+					// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
+					// its list of texts, split as core splits a variable's text.
+					const saved =
+						def.parse === undefined
+							? value
+							: !def.multiple
+								? args.value
+								: def.delimiter === undefined
+									? [args.value]
+									: args.value.split(def.delimiter).filter((text) => text !== "");
+					const path = await save({ [args.key]: saved }, toProject(args.key, flags.project));
+					stdout(`Saved ${args.key} in ${path}`);
+				}),
+		)
+		.add(
+			defineCommand("unset", { description: "Remove a setting from a file" })
+				.args(key)
+				.flags(inProjectFlag)
+				.action(async ({ args, flags, stdout }) => {
+					const path = await save({ [args.key]: undefined }, toProject(args.key, flags.project));
+					stdout(`Removed ${args.key} from ${path}`);
+				}),
+		);
 }
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */

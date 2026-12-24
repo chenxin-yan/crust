@@ -1,7 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 
 import { createAuth } from "@crustjs/auth";
-import { execute, Crust, defineCommand, defineContext } from "crustjs";
+import { execute, defineCommand, defineContext } from "crustjs";
 import type { ContextMap } from "crustjs";
 import { confirmation } from "crustjs/extensions";
 import { bearerAuth, defineApi } from "crustjs/openapi";
@@ -20,13 +20,13 @@ const api = defineApi({
 }).auth(() => ({ Authorization: `Bearer ${process.env.ACME_TOKEN}` }));
 
 // Your own command, with the client of `api`'s `.auth()`, which the handles after it share.
-const whoami = defineCommand("whoami", { description: "Print the signed-in user" }, (command) =>
-	command.use(api.client).action(async ({ ctx, stdout }) => {
+const whoami = defineCommand("whoami", { description: "Print the signed-in user" })
+	.use(api.client)
+	.action(async ({ ctx, stdout }) => {
 		const client = await ctx.api;
 		const user = await client.call("getUser", { path: { id: "me" } });
 		stdout(user.name);
-	}),
-);
+	});
 
 const acme = api
 	// Every generated command uses `confirmation`, which types `ctx` below.
@@ -44,7 +44,9 @@ const acme = api
 	// Beside the generated commands: `acme users whoami`.
 	.add("users", whoami);
 
-const app = new Crust("acme").extend(confirmation(), acme.extension).add(...acme.commands);
+const app = defineCommand("acme")
+	.extend(confirmation(), acme.extension)
+	.add(...acme.commands);
 await execute(app);
 //#endregion
 
@@ -73,8 +75,8 @@ const profiled = defineApi({
 		),
 	);
 
-// The app provides the Context before the Extension whose client reads it.
-export const profiledCli = new Crust("acme")
+// The app supplies the profile that the Extension's client reads.
+export const profiledCli = defineCommand("acme")
 	.provide(profile())
 	.extend(profiled.extension)
 	.add(...profiled.commands);

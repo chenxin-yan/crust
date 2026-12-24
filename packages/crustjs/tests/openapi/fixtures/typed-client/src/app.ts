@@ -7,10 +7,10 @@ export const acme = defineApi({
 	baseUrl: "https://api.acme.test",
 });
 
-export const whoami = defineCommand("whoami", {}, (command) =>
-	command.use(acme.client).action(async ({ ctx }) => {
+export const whoami = defineCommand("whoami", {})
+	.use(acme.client)
+	.action(async ({ ctx }) => {
 		const api = await ctx.api;
 		await api.call("getUser", { path: { id: "me" }, query: { expand: true } });
 		await api.call("createUser", { body: { name: "Ada" } });
-	}),
-);
+	});

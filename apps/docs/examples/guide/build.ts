@@ -1,7 +1,7 @@
 //#region runtime-secret
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const cli = new Crust("my-cli").action(({ stdout }) => {
+const cli = defineCommand("my-cli").action(({ stdout }) => {
 	// [!code highlight]
 	const token = process.env.API_TOKEN;
 	if (!token) {
@@ -12,8 +12,8 @@ const cli = new Crust("my-cli").action(({ stdout }) => {
 //#endregion
 
 //#region build-constant
-const app = cli.command("origin", (command) =>
-	command.action(({ stdout }) => {
+const app = cli.add(
+	defineCommand("origin").action(({ stdout }) => {
 		// [!code highlight]
 		stdout(process.env.PUBLIC_API_ORIGIN ?? "No public origin configured");
 	}),

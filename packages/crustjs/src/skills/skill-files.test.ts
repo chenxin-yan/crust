@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { buildArtifacts } from "../../tests/skills/fixtures.ts";
 import { renderHelp } from "../extensions/index.ts";
-import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, defineCommand } from "../index.ts";
 import { skills } from "./extension.ts";
 import { skillFiles } from "./skill-files.ts";
 import type { SkillFilesOptions } from "./types.ts";
@@ -25,15 +25,11 @@ afterEach(async () => {
 });
 
 function host() {
-	return new Crust("demo", { description: "Demo", version: "9.9.9" }).add(
-		defineCommand(
-			"deploy",
-			{
-				description: "Deploy",
-				sections: [{ title: "Agent procedure", body: "Run preview first.", only: [skillFiles] }],
-			},
-			(command) => command.action(() => {}),
-		),
+	return defineCommand("demo", { description: "Demo", version: "9.9.9" }).add(
+		defineCommand("deploy", {
+			description: "Deploy",
+			sections: [{ title: "Agent procedure", body: "Run preview first.", only: [skillFiles] }],
+		}).action(() => {}),
 	);
 }
 

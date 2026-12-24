@@ -2,16 +2,15 @@ import { defineCommand } from "../index.ts";
 import type { AnyCommandDefinition } from "../index.ts";
 import { nextSteps } from "./next-steps.ts";
 
-const status = defineCommand("status", (cmd) =>
-	cmd
-		.args({ name: "env", type: "string", required: true })
-		.flags({ watch: { type: "boolean" } })
-		.action(() => {}),
-);
+const status = defineCommand("status")
+	.args({ name: "env", type: "string", required: true })
+	.flags({ watch: { type: "boolean" } })
+	.action(() => {});
 
 function _nextStepsTypesInputFromTheDefinition() {
-	defineCommand("deploy", (cmd) =>
-		cmd.use(nextSteps).action(async ({ ctx }) => {
+	defineCommand("deploy")
+		.use(nextSteps)
+		.action(async ({ ctx }) => {
 			const next = await ctx.nextSteps;
 			next.add(status);
 			next.add(status, { args: { env: "prod" }, flags: { watch: true } }, "Watch it");
@@ -34,7 +33,7 @@ function _nextStepsTypesInputFromTheDefinition() {
 			// @ts-expect-error not even input the original definition takes.
 			next.add(erased, { args: { env: "prod" } });
 
-			const bare = defineCommand("bare", (c) => c.action(() => {}));
+			const bare = defineCommand("bare").action(() => {});
 			next.add(bare);
 			next.add(bare, {});
 			next.add(bare, undefined, "Run it");
@@ -49,8 +48,7 @@ function _nextStepsTypesInputFromTheDefinition() {
 			next.add("pnpm install", "Install dependencies");
 			// @ts-expect-error A text step has no input to render.
 			next.add("pnpm install", { args: {} });
-		}),
-	);
+		});
 }
 
 function _nextStepsOnErrorTakesDefinitions() {

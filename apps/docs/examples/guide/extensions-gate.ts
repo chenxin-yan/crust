@@ -1,4 +1,4 @@
-import { run, Crust, defineExtension } from "crustjs";
+import { run, defineCommand, defineExtension } from "crustjs";
 import { help, helpCommand } from "crustjs/extensions";
 
 const signedIn = false;
@@ -13,9 +13,9 @@ const requireLogin = defineExtension("acme:require-login").preRun(({ command }) 
 	}
 });
 
-const app = new Crust("app")
+const app = defineCommand("app")
 	.extend(help({ command: helpCommand }), requireLogin)
-	.command("deploy", (deploy) => deploy.action(() => {}));
+	.add(defineCommand("deploy").action(() => {}));
 
 console.log((await run(app, ["help"], { args: { command: ["deploy"] } })).status); // => "completed"
 console.log((await run(app, ["deploy"])).status); // => "failed"

@@ -1,28 +1,37 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defineContext } from "../api/context.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { run as runApp, runCommand } from "./run-invocation.ts";
 
 it("keeps safe pre-action shadowing, compatible bound replacement, and descendant locality", async () => {
 	const text = defineContext("db").setup(() => "parent");
 	const numeric = defineContext("db").setup(() => 42);
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.provide(text())
+		.use(text)
 		.action(async ({ ctx }) => (await ctx.db).toUpperCase())
-		.command("before", (c) =>
-			c.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
+		.add(
+			defineCommand("before")
+				.provide(numeric())
+				.use(numeric)
+				.action(async ({ ctx }) => (await ctx.db).toFixed()),
 		)
-		.command("compatible", (c) =>
-			c.action(async ({ ctx }) => (await ctx.db).toUpperCase()).provide(text.of("child")),
+		.add(
+			defineCommand("compatible")
+				.use(text)
+				.action(async ({ ctx }) => (await ctx.db).toUpperCase())
+				.provide(text.of("child")),
 		)
-		.command("nested", (c) =>
-			c
+		.add(
+			defineCommand("nested")
+				.use(text)
 				.action(async ({ ctx }) => (await ctx.db).toUpperCase())
 				.add(
-					defineCommand("leaf", (leaf) =>
-						leaf.provide(numeric()).action(async ({ ctx }) => (await ctx.db).toFixed()),
-					),
+					defineCommand("leaf")
+						.provide(numeric())
+						.use(numeric)
+						.action(async ({ ctx }) => (await ctx.db).toFixed()),
 				),
 		);
 	expect(await runApp(app, [])).toMatchObject({ status: "completed", result: "PARENT" });
@@ -38,10 +47,13 @@ it("keeps safe pre-action shadowing, compatible bound replacement, and descendan
 it("replaces the action on the new builder without mutating the prior action", async () => {
 	const text = defineContext("db").setup(() => "parent");
 	const calls: Array<string> = [];
-	const original = new Crust("cli").provide(text()).action(async ({ ctx }) => {
-		calls.push("old");
-		return (await ctx.db).toUpperCase();
-	});
+	const original = defineCommand("cli")
+		.provide(text())
+		.use(text)
+		.action(async ({ ctx }) => {
+			calls.push("old");
+			return (await ctx.db).toUpperCase();
+		});
 	const replaced = original.action(async ({ ctx }) => {
 		calls.push("new");
 		return (await ctx.db).length;
@@ -52,9 +64,9 @@ it("replaces the action on the new builder without mutating the prior action", a
 });
 
 const runCommandApp = () =>
-	new Crust("cli")
-		.command("deploy", (c) =>
-			c
+	defineCommand("cli")
+		.add(
+			defineCommand("deploy")
 				.args({ name: "target", type: "string", required: true })
 				.flags({ replicas: { type: "number", default: 1 } })
 				.action(({ args, flags, stdout }) => {
@@ -62,9 +74,9 @@ const runCommandApp = () =>
 					return { target: args.target, replicas: flags.replicas };
 				}),
 		)
-		.command("fail", (c) => c.action(() => Promise.reject(new Error("broken"))))
-		.command("wait", (c) =>
-			c.action(
+		.add(defineCommand("fail").action(() => Promise.reject(new Error("broken"))))
+		.add(
+			defineCommand("wait").action(
 				({ signal }) =>
 					new Promise((resolve, reject) => {
 						const abort = () => reject(signal.reason);
@@ -102,8 +114,8 @@ describe("runCommand", () => {
 
 	it("passes stdin to the command, which is empty without it", async () => {
 		const outcome = await runApp(
-			new Crust("cli")
-				.command("cat", (c) => c.action(({ stdin }) => stdin.text()))
+			defineCommand("cli")
+				.add(defineCommand("cat").action(({ stdin }) => stdin.text()))
 				.action(async (context) => [
 					await runCommand(context, ["cat"], {}, { stdin: "piped" }),
 					await runCommand(context, ["cat"]),
@@ -166,10 +178,10 @@ describe("runCommand", () => {
 		let setups = 0;
 		const counter = defineContext("counter").setup(() => ++setups);
 		const outcome = await runApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.provide(counter())
-				.command("echo", (c) =>
-					c
+				.add(
+					defineCommand("echo")
 						.use(counter)
 						.args({ name: "word", type: "string", required: true })
 						.action(async ({ args, ctx, stdout }) => {

@@ -1,7 +1,7 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { noColor } from "crustjs/extensions";
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
 	.extend(noColor())
 	.action(({ stdout }) =>
 		stdout(

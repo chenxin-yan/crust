@@ -12,19 +12,19 @@ Check the target workspace's manifest, resolved packages, public exports and dec
 Pick one concrete invocation. Identify its input, return value, human output, diagnostics and failure status. Extend the existing app, retaining the builder each call returns. Keep the exported app importable without running it. In the executable entry, import `execute` from `crustjs` and call `await execute(app)` once.
 
 ```ts
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { help, json } from "crustjs/extensions";
 
-export const app = new Crust("fleet").extend(help(), json()).command("status", (command) =>
-	command
-		.args({ name: "service", type: "string", required: true })
-		.flags({ verbose: { type: "boolean", short: "v" } })
-		.action(({ args, flags, stderr }) => {
-			if (flags.verbose) stderr("Reading local state");
-			return { service: args.service, ready: true };
-		})
-		.print(({ service }) => `${service}: ready`),
-);
+const status = defineCommand("status")
+	.args({ name: "service", type: "string", required: true })
+	.flags({ verbose: { type: "boolean", short: "v" } })
+	.action(({ args, flags, stderr }) => {
+		if (flags.verbose) stderr("Reading local state");
+		return { service: args.service, ready: true };
+	})
+	.print(({ service }) => `${service}: ready`);
+
+export const app = defineCommand("fleet").extend(help(), json()).add(status);
 ```
 
 For `fleet status api -v --json`, parse stdout as one object, not a quoted JSON string. Only stderr should say `Reading local state`. Without `--json` expect `api: ready`. With no service, expect a usage error and no action diagnostic.

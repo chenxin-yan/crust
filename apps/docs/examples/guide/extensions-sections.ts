@@ -1,4 +1,4 @@
-import { execute, Crust, defineExtension } from "crustjs";
+import { execute, defineCommand, defineExtension } from "crustjs";
 import { help } from "crustjs/extensions";
 
 export const guidance = defineExtension("acme:guidance").sections(() => [
@@ -9,5 +9,7 @@ export const guidance = defineExtension("acme:guidance").sections(() => [
 	},
 ]);
 
-const app = new Crust("my-cli").extend(guidance, help()).action(() => {});
+const app = defineCommand("my-cli")
+	.extend(guidance, help())
+	.action(() => {});
 await execute(app);

@@ -68,8 +68,8 @@ it("builds a typed CLI with experimental AOT and bytecode builds of Crust using 
 		);
 		writeFileSync(
 			join(fixture, "src/cli.ts"),
-			`import { Crust, execute } from "crustjs";
-await execute(new Crust("hello").action(({ stdout }) => stdout("hello from the fixture")));
+			`import { defineCommand, execute } from "crustjs";
+await execute(defineCommand("hello").action(({ stdout }) => stdout("hello from the fixture")));
 `,
 		);
 		for (const aot of [false, true]) {

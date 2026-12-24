@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const app = new Crust("convert")
+const app = defineCommand("convert")
 	// [!code highlight:2]
 	.args({ name: "input", type: "string", required: true })
 	.flags({ to: { type: "string", default: "html" } })

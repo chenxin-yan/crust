@@ -130,11 +130,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## Quiet output
 
-Errors always print. To let users suppress optional output such as progress lines, define a `--quiet` flag on a [Context](/docs/guide/contexts#flags-owned-by-a-context) and check it in commands that [`.use()`](/docs/guide/contexts#use-from-a-reusable-command) it:
+Errors always print. To let users suppress optional output such as progress lines, define a `--quiet` flag on a [Context](/docs/guide/contexts#flags-owned-by-a-context) and check it in commands that [`.use()`](/docs/guide/contexts#declare-dependencies) it:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-Each command decides what to skip; `--quiet` is accepted only on commands that provide `quiet` (and their inline children) or declare `.use(quiet)`, and Extensions keep their own output.
+Each command decides what to skip; `--quiet` is accepted only on commands that declare `.use(quiet)`, and Extensions keep their own output.
 
 ## Cancellation
 

@@ -5,7 +5,6 @@ import { extraKeys, lineSink, unwrap } from "../../tests/helpers.ts";
 import { run } from "../command/run-invocation.ts";
 import {
 	snapshot as snapshotApp,
-	Crust,
 	CrustError,
 	defineCommand,
 	defineContext,
@@ -25,9 +24,9 @@ describe("defineExtension", () => {
 		const extension = help();
 		expect(extension.id).toBe(HELP);
 		expect(Object.isFrozen(extension)).toBe(true);
-		const snapshot = await snapshotApp(new Crust("app").extend(extension));
+		const snapshot = await snapshotApp(defineCommand("app").extend(extension));
 		expect(snapshot.flags.verbose?.default).toBe(false);
-		const verbose = await snapshotApp(new Crust("app").extend(help({ verbose: true })));
+		const verbose = await snapshotApp(defineCommand("app").extend(help({ verbose: true })));
 		expect(verbose.flags.verbose?.default).toBe(true);
 		type _args = Expect<
 			Equal<Parameters<typeof help>, [options?: { readonly verbose?: boolean } | undefined]>
@@ -47,7 +46,7 @@ describe("defineExtension", () => {
 
 	it("accepts the factory and the handle as section consumers", async () => {
 		const handle = defineExtension(HELP);
-		const app = new Crust("help", {
+		const app = defineCommand("help", {
 			sections: [
 				{ title: "Examples", body: "help --verbose", only: [help] },
 				{ title: "Notes", body: "help", except: [handle] },
@@ -68,12 +67,12 @@ describe("defineExtension", () => {
 		for (const handle of [empty, used, flagged]) {
 			expect(Object.isFrozen(handle)).toBe(true);
 		}
-		expect((await snapshotApp(new Crust("app").extend(empty))).flags).toEqual({});
+		expect((await snapshotApp(defineCommand("app").extend(empty))).flags).toEqual({});
 		// @ts-expect-error -- `used` demands logger, which nothing provides
-		await expect(snapshotApp(new Crust("app").extend(used))).rejects.toThrow(
+		await expect(snapshotApp(defineCommand("app").extend(used))).rejects.toThrow(
 			'No provider for Context "logger"',
 		);
-		const provided = new Crust("app").provide(logger());
+		const provided = defineCommand("app").provide(logger());
 		expect((await snapshotApp(provided.extend(used))).flags).toEqual({});
 		expect(Object.keys((await snapshotApp(provided.extend(flagged))).flags)).toEqual(["trace"]);
 	});
@@ -81,8 +80,8 @@ describe("defineExtension", () => {
 	it("appends repeated collection calls in order", async () => {
 		const a = defineContext("a").setup(() => "a");
 		const b = defineContext("b").setup(() => "b");
-		const first = defineCommand("first", (cmd) => cmd);
-		const second = defineCommand("second", (cmd) => cmd);
+		const first = defineCommand("first");
+		const second = defineCommand("second");
 		const seen: Array<Array<string>> = [];
 		const extension = defineExtension(HELP)
 			.use(a)
@@ -94,7 +93,9 @@ describe("defineExtension", () => {
 			.add(first)
 			.add(second)
 			.preRun(({ ctx }) => void seen.push(Object.keys(ctx)));
-		const app = new Crust("app").extend(extension).action(() => {});
+		const app = defineCommand("app")
+			.extend(extension)
+			.action(() => {});
 		const snapshot = await snapshotApp(app);
 		expect(Object.keys(snapshot.flags)).toEqual(["one", "two"]);
 		expect(Object.keys(snapshot.subCommands)).toEqual(["first", "second"]);
@@ -111,7 +112,9 @@ describe("defineExtension", () => {
 			.postRun(() => void seen.push("second post"));
 		await unwrap(
 			run(
-				new Crust("app").extend(extension).action(() => {}),
+				defineCommand("app")
+					.extend(extension)
+					.action(() => {}),
 				[],
 			),
 		);
@@ -126,10 +129,10 @@ describe("defineExtension", () => {
 		const second = defineExtension("second")
 			.preRun(() => void seen.push("second pre"))
 			.noAction(() => void seen.push("second noAction"));
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(first, second)
 			.args({ name: "name", type: "string", required: true })
-			.command("leaf", (command) => command.action(() => void seen.push("action")));
+			.add(defineCommand("leaf").action(() => void seen.push("action")));
 		// The types offer no root path to an app whose root has no action; the erased app takes any.
 		const erased: AnyCrust = app;
 
@@ -151,23 +154,23 @@ describe("defineExtension", () => {
 		expect(seen).toEqual(["first setup", "first pre", "second pre", "action"]);
 
 		seen.length = 0;
-		const claimed: AnyCrust = new Crust("app")
+		const claimed: AnyCrust = defineCommand("app")
 			.extend(
 				second,
 				defineExtension("claim")
 					.flags({ stop: { type: "boolean" } })
 					.handle("stop", () => {}),
 			)
-			.command("leaf", (command) => command.action(() => {}));
+			.add(defineCommand("leaf").action(() => {}));
 		expect(await run(claimed, [], { flags: { stop: true } })).toMatchObject({
 			status: "handled",
 			by: "claim",
 		});
 		expect(seen).toEqual([]);
 
-		const unclaimed: AnyCrust = new Crust("app")
+		const unclaimed: AnyCrust = defineCommand("app")
 			.extend(first)
-			.command("leaf", (c) => c.action(() => {}));
+			.add(defineCommand("leaf").action(() => {}));
 		// Without noAction, a group run bare names its commands.
 		expect(await run(unclaimed, [])).toMatchObject({
 			status: "failed",
@@ -193,7 +196,7 @@ describe("defineExtension", () => {
 		const derived = original.preRun(() => {});
 		const factory = original.factory((extension) => extension.postRun(() => {}));
 		for (const extension of [original, derived, factory()]) {
-			const snapshot = await snapshotApp(new Crust("app").extend(extension));
+			const snapshot = await snapshotApp(defineCommand("app").extend(extension));
 			expect(snapshot.flags.port?.default).toBe(1);
 			expect(snapshot.flags.port?.aliases).toEqual(["p"]);
 		}
@@ -207,20 +210,22 @@ describe("defineExtension", () => {
 		).toThrow("collides");
 	});
 
-	it("checks flag collisions against provided Context flags across calls", () => {
+	it("checks consumed Context flags against Extension flags in either order", async () => {
 		const owner = defineContext("owner")
 			.flags({ token: { type: "string" } })
 			.setup(() => 1);
-		expect(() =>
+		for (const extension of [
 			defineExtension(HELP)
 				.provide(owner())
 				.flags({ token: { type: "boolean" } }),
-		).toThrow(CrustError);
-		expect(() =>
 			defineExtension(HELP)
 				.flags({ token: { type: "boolean" } })
 				.provide(owner()),
-		).toThrow(CrustError);
+		]) {
+			const app = defineCommand("cli").extend(extension);
+			expect((await snapshotApp(app)).flags.token?.type).toBe("boolean");
+			await expect(snapshotApp(app.use(owner))).rejects.toThrow("collides");
+		}
 		expect(() =>
 			defineExtension(HELP)
 				.flags({ token: { type: "boolean" } })
@@ -251,7 +256,7 @@ describe("defineExtension", () => {
 	it("infers flags, dependencies, providers, and commands through the chain", async () => {
 		const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 		const provided = logger();
-		const command = defineCommand("docs", (cmd) => cmd.action(() => "docs"));
+		const command = defineCommand("docs").action(() => "docs");
 		const seen: Array<string> = [];
 		const logging = defineExtension(HELP)
 			.use(logger)
@@ -263,7 +268,7 @@ describe("defineExtension", () => {
 				seen.push("post");
 				type _flag = Expect<Equal<typeof flags.verbose, boolean | undefined>>;
 			});
-		await unwrap(run(new Crust("app").extend(logging), ["docs"]));
+		await unwrap(run(defineCommand("app").extend(logging), ["docs"]));
 		expect(seen).toEqual(["post"]);
 	});
 
@@ -282,7 +287,7 @@ describe("defineExtension", () => {
 		expect(Object.isFrozen(instance)).toBe(true);
 		await unwrap(
 			run(
-				new Crust("app", {
+				defineCommand("app", {
 					version: "1.2.3",
 					sections: [{ title: "Example", body: "app", only: [emit] }],
 				})
@@ -308,7 +313,7 @@ describe("Extension Context declarations", () => {
 			.preRun(async ({ ctx }) => void seen.push(await ctx.logger));
 		await unwrap(
 			run(
-				new Crust("app")
+				defineCommand("app")
 					.provide(logger())
 					.extend(consumer)
 					.action(() => {}),
@@ -333,7 +338,7 @@ describe("Extension Context declarations", () => {
 			});
 		await unwrap(
 			run(
-				new Crust("app")
+				defineCommand("app")
 					.provide(config(), db())
 					.extend(reader)
 					.action(() => {}),
@@ -358,8 +363,9 @@ describe("Extension Context declarations", () => {
 		const seen: Array<string> = [];
 		await unwrap(
 			run(
-				new Crust("app")
+				defineCommand("app")
 					.extend(provider)
+					.use(metrics)
 					.action(async ({ ctx }) => void seen.push(await ctx.metrics)),
 				[],
 			),
@@ -371,11 +377,11 @@ describe("Extension Context declarations", () => {
 	it("providers stay application-wide regardless of chain order", async () => {
 		const metrics = defineContext("metrics").setup(() => "metrics");
 		const seen: Array<string> = [];
-		const child = defineCommand("child", (cmd) =>
-			cmd.use(metrics).action(async ({ ctx }) => void seen.push(await ctx.metrics)),
-		);
+		const child = defineCommand("child")
+			.use(metrics)
+			.action(async ({ ctx }) => void seen.push(await ctx.metrics));
 		const provider = defineExtension(ID).add(child).provide(metrics());
-		await unwrap(run(new Crust("app").extend(provider), ["child"]));
+		await unwrap(run(defineCommand("app").extend(provider), ["child"]));
 		expect(seen).toEqual(["metrics"]);
 	});
 });

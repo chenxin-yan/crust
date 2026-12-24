@@ -1,7 +1,7 @@
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { didYouMean, help, noColor, updateNotifier, version } from "crustjs/extensions";
 
-export const app = new Crust("my-cli", { version: "0.2.0" }).extend(
+export const app = defineCommand("my-cli", { version: "0.2.0" }).extend(
 	noColor(),
 	version(),
 	help(),

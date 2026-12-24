@@ -1,4 +1,4 @@
-import { snapshot as snapshotApp, run, Crust } from "crustjs";
+import { snapshot as snapshotApp, run, defineCommand } from "crustjs";
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,7 +10,7 @@ describe("standardSchema", () => {
 	it("publishes a command's output as JSON Schema and fails a result that does not match with OUTPUT", async () => {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a state outside the schema's literals, as an action returning an unchecked API response would hand over
 		const broken: typeof Status.Type = { id: 1, state: "sideways" as never };
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.result(standardSchema(Status))
 			.flags({ broken: { type: "boolean" } })
 			.action(({ flags }) => (flags.broken ? broken : { id: 1, state: "up" as const }));
@@ -31,7 +31,7 @@ describe("standardSchema", () => {
 	});
 
 	it("validates an argument and a flag and publishes the JSON Schema of what each accepts", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "level", schema: standardSchema(Schema.Literals(["low", "high"])) })
 			.flags({ port: { type: "string", schema: standardSchema(Schema.FiniteFromString) } })
 			.action(({ args, flags }) => ({ level: args.level, port: flags.port }));

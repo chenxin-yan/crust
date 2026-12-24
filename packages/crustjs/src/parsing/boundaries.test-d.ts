@@ -1,9 +1,9 @@
 import type { StandardSchema } from "@crustjs/utils/schema";
 
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 
 declare const schema: StandardSchema<string, number>;
-new Crust("cli")
+defineCommand("cli")
 	.args({ name: "__proto__", type: "string", required: true })
 	.flags({
 		constructor: { type: "string", required: true },

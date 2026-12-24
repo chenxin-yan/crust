@@ -1,4 +1,4 @@
-import { run, Crust, defineExtension } from "crustjs";
+import { run, defineCommand, defineExtension } from "crustjs";
 
 export const outcomes = defineExtension("acme:outcomes")
 	.flags({ skip: { type: "boolean" } })
@@ -9,12 +9,16 @@ export const outcomes = defineExtension("acme:outcomes")
 		//                             ^?
 	});
 
-const completed = new Crust("app").extend(outcomes).action(() => {});
+const completed = defineCommand("app")
+	.extend(outcomes)
+	.action(() => {});
 console.log((await run(completed, [])).stdout); // => "outcome: completed\n"
 console.log((await run(completed, [], { flags: { skip: true } })).stdout);
 // => "outcome: handled\n"
 
-const failed = new Crust("app").extend(outcomes).action(() => {
-	throw new Error("boom");
-});
+const failed = defineCommand("app")
+	.extend(outcomes)
+	.action(() => {
+		throw new Error("boom");
+	});
 console.log((await run(failed, [])).stdout); // => "outcome: failed\n"

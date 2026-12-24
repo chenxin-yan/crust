@@ -1,4 +1,4 @@
-import { Crust } from "../src/index.ts";
+import { defineCommand } from "../src/index.ts";
 import { executeCrust } from "./helpers.ts";
 
 // Shared by argv-runtime-parity.test.ts in-process (Node) and as a Bun subprocess.
@@ -15,7 +15,7 @@ const ARGVS: Array<Array<string>> = [
 export async function argvErrors(): Promise<Array<string>> {
 	const errors: Array<string> = [];
 	for (const argv of ARGVS) {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				verbose: { type: "boolean", short: "v" },
 				count: { type: "number", short: "c" },

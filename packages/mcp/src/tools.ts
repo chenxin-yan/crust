@@ -158,7 +158,7 @@ export function toolEntriesFromSnapshot(
 	options: McpToolsOptions,
 ): Array<ToolEntry> {
 	// Each path is followed on the whole tree, not the pruned one below: one under a hidden or
-	// `mcp: false` parent is valid. Reading past metadata would materialize unrelated recipes.
+	// `mcp: false` parent is valid. Reading past metadata would materialize unrelated deferred commands.
 	const known = (path: ReadonlyArray<string>): boolean => {
 		let command = snapshot;
 		for (const name of path) {

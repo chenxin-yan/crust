@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const serve = new Crust("serve")
+const serve = defineCommand("serve")
 	.flags({
 		port: { type: "integer", min: 1, max: 65_535, default: 3000 },
 		ratio: { type: "number", min: 0, max: 1, default: 0.5 },

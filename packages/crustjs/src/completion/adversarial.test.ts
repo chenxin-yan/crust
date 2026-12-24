@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/helpers.ts";
-import { snapshot as snapshotApp, Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { completion } from "./index.ts";
 import type { CompletionCommand } from "./spec.ts";
@@ -15,8 +15,8 @@ import { walkCommand } from "./walker.ts";
 
 describe("walker · validation", () => {
 	it("rejects command names containing whitespace", async () => {
-		const cli = new Crust("bad")
-			.add(defineCommand("ok", (c) => c.action(() => {})))
+		const cli = defineCommand("bad")
+			.add(defineCommand("ok").action(() => {}))
 			.action(() => {});
 		const snapshot = await snapshotApp(cli);
 		const ok = defined(snapshot.subCommands.ok, "the ok command");
@@ -29,13 +29,15 @@ describe("walker · validation", () => {
 	});
 
 	it("rejects flag names with shell metacharacters", async () => {
-		const cli = new Crust("bad").flags({ "a;rm": { type: "boolean" } }).action(() => {});
+		const cli = defineCommand("bad")
+			.flags({ "a;rm": { type: "boolean" } })
+			.action(() => {});
 		const model = await snapshotApp(cli);
 		expect(() => walkCommand(model)).toThrow(/invalid flag name/);
 	});
 
 	it("keeps a choice the scripts cannot hold out of them: the CLI answers for that definition", async () => {
-		const cli = new Crust("safe")
+		const cli = defineCommand("safe")
 			.flags({
 				target: { type: "string", choices: ["a", "two words", "$(x)"] },
 				plain: { type: "string", choices: ["a", "b"] },
@@ -52,7 +54,7 @@ describe("walker · validation", () => {
 	});
 
 	it("strips control characters from descriptions instead of throwing", async () => {
-		const cli = new Crust("safe", {
+		const cli = defineCommand("safe", {
 			description: "first line\nsecond line\rstill same line",
 		}).action(() => {});
 		const spec = walkCommand(await snapshotApp(cli));
@@ -90,7 +92,9 @@ describe("completion · --output-dir traversal", () => {
 		const root = await mkdtemp(join(tmpdir(), "completion-traversal-"));
 		const outputDir = join(root, "completions");
 		try {
-			const cli = new Crust("../pwn", { version: "1.0.0" }).extend(completion()).action(() => {});
+			const cli = defineCommand("../pwn", { version: "1.0.0" })
+				.extend(completion())
+				.action(() => {});
 			for (const argv of [
 				["completion", "bash"],
 				["completion", "bash", "--output-dir", outputDir],

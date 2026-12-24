@@ -1,5 +1,5 @@
 import { parseJsonText } from "@crustjs/utils/json";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { json } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,7 +15,7 @@ import {
 
 describe("mcp", () => {
 	it("prints parseable client JSON on stdout and Claude's one-liner on stderr", async () => {
-		const app = new Crust("demo").extend(mcp());
+		const app = defineCommand("demo").extend(mcp());
 		const claude = await captureExecute(app, ["mcp", "config"], { raw: true });
 		const entry = process.argv[1];
 		const demo = {
@@ -36,7 +36,7 @@ describe("mcp", () => {
 	});
 
 	it("returns the client JSON, so --json prints it as one JSON string", async () => {
-		const withJson = new Crust("demo").extend(json(), mcp());
+		const withJson = defineCommand("demo").extend(json(), mcp());
 		const { exitCode, stdout, stderr } = await captureExecute(
 			withJson,
 			["mcp", "config", "--client", "vscode", "--json"],
@@ -56,7 +56,7 @@ describe("mcp", () => {
 			command: "/usr/bin/node",
 			args: ["--env-file=/proj/.env", "/proj/cli.ts", "mcp"],
 		};
-		const custom = new Crust("custom").extend(mcp({ launch }));
+		const custom = defineCommand("custom").extend(mcp({ launch }));
 		const { exitCode, stdout, stderr } = await captureExecute(custom, ["mcp", "config"], {
 			raw: true,
 		});

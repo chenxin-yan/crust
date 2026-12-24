@@ -26,7 +26,7 @@ export const actionExits: WeakMap<
 
 /**
  * Turn one fully composed Layer into a Crust Context whose value is the built
- * `Context.Context`. Every `layer()` on the command path is built when a
+ * `Context.Context`. Every `layer()` declared with `.use()` is built when a
  * `handler()` action starts and released, in reverse order, by Crust's
  * invocation cleanup.
  */

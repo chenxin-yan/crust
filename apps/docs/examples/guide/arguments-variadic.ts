@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const copy = new Crust("copy")
+const copy = defineCommand("copy")
 	.args(
 		{ name: "destination", type: "path", required: true },
 		// [!code highlight]

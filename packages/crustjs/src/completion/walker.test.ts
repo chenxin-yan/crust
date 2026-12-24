@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defined } from "../../tests/helpers.ts";
-import { snapshot, Crust, defineCommand } from "../index.ts";
+import { snapshot, defineCommand } from "../index.ts";
 import type { AnyCrust } from "../index.ts";
 import { completion } from "./index.ts";
 import { walkCommand } from "./walker.ts";
@@ -12,7 +12,7 @@ async function walk(app: AnyCrust) {
 
 describe("walkCommand", () => {
 	it("captures flat flags with type, spellings, description, multiple, and takesValue", async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			verbose: { type: "boolean", short: "v", description: "Verbose output" },
 			name: { type: "string", description: "Name to greet", aliases: ["nm"] },
 			tag: { type: "string", multiple: true },
@@ -44,7 +44,7 @@ describe("walkCommand", () => {
 	});
 
 	it("completes an exclusive group's members and leaves hidden flags out", async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			secret: { type: "boolean", hidden: true },
 			scope: {
 				type: "exclusive",
@@ -58,7 +58,7 @@ describe("walkCommand", () => {
 	});
 
 	it("completes a count as a repeatable switch and an integer as a number", async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			verbose: { type: "count", short: "v" },
 			port: { type: "integer" },
 		});
@@ -79,7 +79,7 @@ describe("walkCommand", () => {
 	});
 
 	it("captures positional arg names, types, descriptions and variadic markers", async () => {
-		const app = new Crust("mycli").args(
+		const app = defineCommand("mycli").args(
 			{ name: "input", type: "string", required: true, description: "Input file" },
 			{ name: "extra", type: "string", variadic: true },
 		);
@@ -97,7 +97,7 @@ describe("walkCommand", () => {
 	});
 
 	it("captures choices on string flags and string args", async () => {
-		const app = new Crust("mycli")
+		const app = defineCommand("mycli")
 			.flags({ target: { type: "string", choices: ["browser", "bun", "node"] } })
 			.args({ name: "shell", type: "string", required: true, choices: ["bash", "zsh", "fish"] });
 		const spec = await walk(app);
@@ -106,13 +106,9 @@ describe("walkCommand", () => {
 	});
 
 	it("filters hidden subcommands and preserves visible aliases", async () => {
-		const app = new Crust("mycli").add(
-			defineCommand("secret", { hidden: true }, (command) => command),
-			defineCommand(
-				"issue",
-				{ description: "Build artifact", aliases: ["issues", "i"] },
-				(command) => command,
-			),
+		const app = defineCommand("mycli").add(
+			defineCommand("secret", { hidden: true }),
+			defineCommand("issue", { description: "Build artifact", aliases: ["issues", "i"] }),
 		);
 		const spec = await walk(app);
 		expect(spec.subCommands.map((s) => s.name)).toEqual(["issue"]);
@@ -121,15 +117,13 @@ describe("walkCommand", () => {
 
 	it("strips ANSI escapes and drops empty descriptions", async () => {
 		const ESC = "\u001b";
-		const app = new Crust("mycli", { description: `${ESC}[1mcolored desc${ESC}[0m` })
+		const app = defineCommand("mycli", { description: `${ESC}[1mcolored desc${ESC}[0m` })
 			.flags({
 				verbose: { type: "boolean", description: `${ESC}[2mverbose${ESC}[0m` },
 				empty: { type: "string", description: "" },
 			})
 			.args({ name: "input", type: "string", description: `${ESC}[33minput desc${ESC}[0m` })
-			.add(
-				defineCommand("kid", { description: `${ESC}[31mred kid${ESC}[0m` }, (command) => command),
-			);
+			.add(defineCommand("kid", { description: `${ESC}[31mred kid${ESC}[0m` }));
 		const spec = await walk(app);
 		expect(spec.description).toBe("colored desc");
 		expect(spec.flags[0]?.description).toBe("verbose");
@@ -142,7 +136,7 @@ describe("walkCommand", () => {
 
 describe("walkCommand — url/path/json valueCompletion", () => {
 	it("normalises special flag types", async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			endpoint: { type: "url" },
 			out: { type: "path" },
 			config: { type: "json" },
@@ -158,20 +152,18 @@ const complete = () => [];
 
 describe("walkCommand — complete and punctuation shorts", () => {
 	it("gives a definition with a complete function the address __complete reads", async () => {
-		const app = new Crust("mycli", { version: "1.0.0" })
+		const app = defineCommand("mycli", { version: "1.0.0" })
 			.extend(completion())
 			.flags({ quiet: { type: "boolean" } })
 			.add(
-				defineCommand("deploy", (command) =>
-					command
-						.args({ name: "service", type: "string", choices: ["api"], complete })
-						.flags({
-							region: { type: "string", choices: ["us-east"], complete },
-							scope: { type: "exclusive", flags: { team: { type: "string", complete } } },
-							plain: { type: "string" },
-						})
-						.action(() => {}),
-				),
+				defineCommand("deploy")
+					.args({ name: "service", type: "string", choices: ["api"], complete })
+					.flags({
+						region: { type: "string", choices: ["us-east"], complete },
+						scope: { type: "exclusive", flags: { team: { type: "string", complete } } },
+						plain: { type: "string" },
+					})
+					.action(() => {}),
 			);
 		const spec = await walk(app);
 		const deploy = defined(
@@ -194,7 +186,7 @@ describe("walkCommand — complete and punctuation shorts", () => {
 	});
 
 	it("accepts any short Core accepts, such as ripgrep's -.", async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			hidden: { type: "boolean", short: "." },
 			money: { type: "string", short: "$" },
 		});

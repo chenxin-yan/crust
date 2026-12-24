@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/helpers.ts";
 import { help, json } from "../extensions/index.ts";
-import { snapshot as snapshotApp, execute, run, Crust, defineCommand } from "../index.ts";
+import { snapshot as snapshotApp, execute, run, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import {
 	completion,
@@ -30,37 +30,31 @@ import {
 import type { CompletionOptions, CompletionRenderOptions } from "./index.ts";
 
 function buildCli(options?: CompletionOptions) {
-	return new Crust("mycli", { description: "Test CLI", version: "1.2.3" })
+	return defineCommand("mycli", { description: "Test CLI", version: "1.2.3" })
 		.extend(completion(options))
 		.add(
-			defineCommand("build", { description: "Build artifact" }, (cmd) =>
-				cmd
-					.flags({ target: { type: "string", choices: ["browser", "bun", "node"] } })
-					.action(() => {}),
-			),
-			defineCommand("deploy", { description: "Deploy", aliases: ["dep"] }, (cmd) =>
-				cmd
-					.add(
-						defineCommand("prod", { description: "Production deploy" }, (sub) =>
-							sub
-								.flags({
-									env: {
-										type: "string",
-										choices: ["dev", "staging", "prod"],
-									},
-								})
-								.action(() => {}),
-						),
-					)
-					.action(() => {}),
-			),
+			defineCommand("build", { description: "Build artifact" })
+				.flags({ target: { type: "string", choices: ["browser", "bun", "node"] } })
+				.action(() => {}),
+			defineCommand("deploy", { description: "Deploy", aliases: ["dep"] })
+				.add(
+					defineCommand("prod", { description: "Production deploy" })
+						.flags({
+							env: {
+								type: "string",
+								choices: ["dev", "staging", "prod"],
+							},
+						})
+						.action(() => {}),
+				)
+				.action(() => {}),
 		)
 		.action(() => {});
 }
 
 describe("completion", () => {
 	it("shows the line to add for each shell in its help, with the app's own names", async () => {
-		const app = new Crust("mycli", { version: "1.0.0" })
+		const app = defineCommand("mycli", { version: "1.0.0" })
 			.extend(help(), completion({ commandName: "shell-completion" }))
 			.action(() => {});
 		const { stdout } = await captureExecute(app, ["shell-completion", "--help"]);
@@ -223,7 +217,9 @@ describe("completion", () => {
 			async () => {
 				// The longest file, `<name>.fish`, is 225 bytes, under the usual 255-byte limit.
 				const name = "a".repeat(220);
-				const app = new Crust(name, { version: "1.0.0" }).extend(completion()).action(() => {});
+				const app = defineCommand(name, { version: "1.0.0" })
+					.extend(completion())
+					.action(() => {});
 
 				await execute(app, { argv: ["completion", "bash", "--output-dir", tmpDir] });
 
@@ -238,7 +234,9 @@ describe("completion", () => {
 describe("completion build hook", () => {
 	it("names the configured command in each regenerate hint", async () => {
 		const { files } = await runBuildHooks(
-			new Crust("mycli", { version: "1.0.0" }).extend(completion({ commandName: "completions" })),
+			defineCommand("mycli", { version: "1.0.0" }).extend(
+				completion({ commandName: "completions" }),
+			),
 		);
 
 		const [bash, zsh, fish, powershell] = files.values();
@@ -291,8 +289,8 @@ describe("completion renderers", () => {
 	});
 
 	it("validates names, requires a version, and sanitizes header text", async () => {
-		const snapshot = await snapshotApp(new Crust("mycli"));
-		const unsafe = await snapshotApp(new Crust("../pwn"));
+		const snapshot = await snapshotApp(defineCommand("mycli"));
+		const unsafe = await snapshotApp(defineCommand("../pwn"));
 		for (const render of [
 			renderBashCompletion,
 			renderZshCompletion,
@@ -311,9 +309,10 @@ const complete = () => [];
 
 describe("complete", () => {
 	const regions = ["us-east", "us-west", "eu-central"];
-	const app = new Crust("mycli", { version: "1.0.0" }).extend(completion()).add(
-		defineCommand("deploy", (cmd) =>
-			cmd
+	const app = defineCommand("mycli", { version: "1.0.0" })
+		.extend(completion())
+		.add(
+			defineCommand("deploy")
 				.args({
 					name: "service",
 					type: "string",
@@ -334,8 +333,7 @@ describe("complete", () => {
 					},
 				})
 				.action(() => {}),
-		),
-	);
+		);
 
 	it("prints a flag's values for the word, one per line", async () => {
 		expect(await captureExecute(app, ["__complete", "--", "mycli deploy --region", "us"])).toEqual({
@@ -361,7 +359,7 @@ describe("complete", () => {
 	});
 
 	it("prints the choices of a definition whose choices the scripts cannot hold", async () => {
-		const plans = new Crust("mycli", { version: "1.0.0" })
+		const plans = defineCommand("mycli", { version: "1.0.0" })
 			.extend(completion())
 			.flags({
 				plan: { type: "string", choices: ["free tier", "pro"] },
@@ -402,14 +400,14 @@ describe("complete", () => {
 	});
 
 	it("owns the key: without completion(), a complete function is an unowned key", async () => {
-		const bare = new Crust("mycli").flags({ region: { type: "string", complete: () => [] } });
+		const bare = defineCommand("mycli").flags({ region: { type: "string", complete: () => [] } });
 		await expect(snapshotApp(bare)).rejects.toThrow(
 			/sets "complete", which no installed Extension owns/,
 		);
 	});
 
 	it("rejects complete on unsupported flag types and commands during definition checks", async () => {
-		const onBoolean = new Crust("mycli", { version: "1.0.0" })
+		const onBoolean = defineCommand("mycli", { version: "1.0.0" })
 			.extend(completion())
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a boolean flag, which the types reject, to reach the definition check
 			.flags({ quiet: { type: "boolean", complete } as never });
@@ -418,7 +416,7 @@ describe("complete", () => {
 			details: { subject: "flag", name: "quiet", reason: "invalid-owned-key" },
 		});
 
-		const onCount = new Crust("mycli", { version: "1.0.0" })
+		const onCount = defineCommand("mycli", { version: "1.0.0" })
 			.extend(completion())
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `complete` on a count flag, which the types reject, to reach the definition check
 			.flags({ verbose: { type: "count", complete } as never });
@@ -430,7 +428,7 @@ describe("complete", () => {
 		// The types reject `complete` on a command even from a variable, so it is added after the type is fixed, as a JavaScript caller would pass it.
 		const meta = { version: "1.0.0" };
 		Object.assign(meta, { complete });
-		const onCommand = new Crust("mycli", meta).extend(completion());
+		const onCommand = defineCommand("mycli", meta).extend(completion());
 		await expect(snapshotApp(onCommand)).rejects.toMatchObject({
 			code: "DEFINITION",
 			details: { subject: "command", name: "mycli", reason: "unowned-key" },

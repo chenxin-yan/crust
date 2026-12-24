@@ -21,7 +21,7 @@ import {
 import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionContext } from "../api/extension.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import type { AnyCommandDefinition, AnyCrust } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
 import { SNAPSHOT_PATH_ENV } from "./invocation.ts";
@@ -66,10 +66,10 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	it("writes which file defines each command beside the snapshot", async () => {
 		const { path } = await stubBuildEnv();
 		vi.stubEnv(BUILD_OUT_DIR_ENV, undefined);
-		const here = defineCommand("here", (command) => command.action(() => {}));
-		const app = new Crust("sources")
+		const here = defineCommand("here").action(() => {});
+		const app = defineCommand("sources")
 			.add(here, here.as("copy"))
-			.command("inline", (command) => command.action(() => {}));
+			.add(defineCommand("inline").action(() => {}));
 
 		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
@@ -79,6 +79,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		expect(sources).toEqual([
 			{ path: ["here"], file: expect.stringMatching(/invocation\.test\.ts$/) },
 			{ path: ["copy"], file: expect.stringMatching(/invocation\.test\.ts$/) },
+			{ path: ["inline"], file: expect.stringMatching(/invocation\.test\.ts$/) },
 		]);
 	});
 
@@ -91,7 +92,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		const spy = defineExtension("spy").preRun(() => {
 			preRunRan = true;
 		});
-		const app = new Crust("build-subprocess", { description: "Snapshot test" })
+		const app = defineCommand("build-subprocess", { description: "Snapshot test" })
 			.extend(spy)
 			.action(() => {
 				actionRan = true;
@@ -110,7 +111,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 
 	it("says why the snapshot cannot be written when an owned key holds a BigInt", async () => {
 		await stubBuildEnv();
-		const app = new Crust("build-subprocess")
+		const app = defineCommand("build-subprocess")
 			.extend(defineExtension("owner").owns(...extraKeys("quota")))
 			.flags({ limit: { type: "number", ...extraValues({ quota: 1n }) } })
 			.action(() => {});
@@ -125,7 +126,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	it("runs build hooks in registration order", async () => {
 		const { path, outDir } = await stubBuildEnv();
 		const calls: Array<string> = [];
-		const app = new Crust("build-subprocess")
+		const app = defineCommand("build-subprocess")
 			.extend(
 				defineExtension("first").build((ctx) => {
 					expect(Object.isFrozen(ctx.snapshot)).toBe(true);
@@ -164,7 +165,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 
 	it("rejects paths that differ only by case, naming both Extensions and both spellings", async () => {
 		const { outDir } = await stubBuildEnv();
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("first").build(() => [{ path: "shared/Config.json", content: "first" }]),
 			defineExtension("second").build(() => [{ path: "shared/config.json", content: "second" }]),
 		);
@@ -182,7 +183,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 
 	it("rejects a path nested under a file an earlier hook produced, before writing", async () => {
 		const { outDir } = await stubBuildEnv();
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("first").build(() => [{ path: "Foo", content: "first" }]),
 			defineExtension("second").build(() => [
 				{ path: "second/own.txt", content: "own" },
@@ -203,7 +204,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 
 	it("rejects a hook whose own files nest under each other, before writing", async () => {
 		const { outDir } = await stubBuildEnv();
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("only").build(() => [
 				{ path: "foo/bar", content: "nested" },
 				{ path: "foo", content: "file" },
@@ -222,7 +223,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	it("gives every build hook the one snapshot taken before the first", async () => {
 		const { path } = await stubBuildEnv();
 		const seen: Array<unknown> = [];
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("producer").build(({ snapshot }) => {
 				seen.push(snapshot);
 				return [{ path: "generated-source/marker.txt", content: "ready" }];
@@ -244,14 +245,14 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		});
 	});
 
-	it("runs Extension command recipes once across build hooks", async () => {
+	it("runs Extension command declarations once across build hooks", async () => {
 		await stubBuildEnv();
-		let recipeRuns = 0;
-		const app = new Crust("build-subprocess").extend(
+		let declarationRuns = 0;
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("contributor")
 				.add(
-					defineCommand("generated", (command) => {
-						recipeRuns += 1;
+					defineCommand("generated").defer((command) => {
+						declarationRuns += 1;
 						return command;
 					}),
 				)
@@ -261,12 +262,12 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 
 		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
-		expect(recipeRuns).toBe(1);
+		expect(declarationRuns).toBe(1);
 	});
 
 	it("attributes build hook failures to the extension", async () => {
 		await stubBuildEnv();
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("broken").build(() => {
 				throw new Error("disk full");
 			}),
@@ -286,7 +287,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		["a collapsed dot", () => "nested/..", "must name a file"],
 	])("rejects %s returned artifact path", async (_label, artifactPath, message) => {
 		const { outDir } = await stubBuildEnv();
-		const app = new Crust("build-subprocess").extend(
+		const app = defineCommand("build-subprocess").extend(
 			defineExtension("unsafe")
 				// A valid sibling first: every path is checked before any file is written.
 				.build(() => [
@@ -319,14 +320,12 @@ describe("Invocation pipeline — snapshot projection", () => {
 	it("keeps one rootCommand per invocation, including fallback failure rendering", async () => {
 		const { observer, roots } = rootObserver();
 		const seen: Array<CommandSnapshot> = [];
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(observer)
 			.add(
-				defineCommand("sub", (c) =>
-					c.action(({ rootCommand, command }) => {
-						seen.push(rootCommand, command);
-					}),
-				),
+				defineCommand("sub").action(({ rootCommand, command }) => {
+					seen.push(rootCommand, command);
+				}),
 			)
 			.action(() => {});
 
@@ -344,25 +343,27 @@ describe("Invocation pipeline — snapshot projection", () => {
 	it("reads child metadata without building the child; reading its body builds it", async () => {
 		const built: Array<string> = [];
 		const command = (name: string) =>
-			defineCommand(name, { description: `${name} command` }, (c) => {
+			defineCommand(name, { description: `${name} command` }).defer((c) => {
 				built.push(name);
 				return c.flags({ [`${name}-flag`]: { type: "boolean" } }).action(() => {});
 			});
-		const app = new Crust("app").add(command("a"), command("b")).action(({ rootCommand }) => {
-			const b = defined(rootCommand.subCommands.b, "the b command");
-			const before = [...built];
-			const meta = { name: b.meta.name, description: b.meta.description };
-			const afterMeta = [...built];
-			const flags = Object.keys(b.flags);
-			return {
-				before,
-				meta,
-				afterMeta,
-				flags,
-				after: [...built],
-				same: rootCommand.subCommands.b === b,
-			};
-		});
+		const app = defineCommand("app")
+			.add(command("a"), command("b"))
+			.action(({ rootCommand }) => {
+				const b = defined(rootCommand.subCommands.b, "the b command");
+				const before = [...built];
+				const meta = { name: b.meta.name, description: b.meta.description };
+				const afterMeta = [...built];
+				const flags = Object.keys(b.flags);
+				return {
+					before,
+					meta,
+					afterMeta,
+					flags,
+					after: [...built],
+					same: rootCommand.subCommands.b === b,
+				};
+			});
 
 		expect(await run(app, [])).toMatchObject({
 			status: "completed",
@@ -381,11 +382,11 @@ describe("Invocation pipeline — snapshot projection", () => {
 		const { observer, roots } = rootObserver();
 		const built: Array<string> = [];
 		const command = (name: string) =>
-			defineCommand(name, (c) => {
+			defineCommand(name).defer((c) => {
 				built.push(name);
 				return c.action(() => {});
 			});
-		const app = new Crust("app").extend(observer).add(command("a"), command("b"));
+		const app = defineCommand("app").extend(observer).add(command("a"), command("b"));
 
 		await run(app, ["a"]);
 		await run(app, ["a"]);
@@ -400,14 +401,14 @@ describe("Invocation pipeline — snapshot projection", () => {
 	});
 
 	it("keeps routed snapshot identity when reading a pending child makes the root reusable", async () => {
-		const app = new Crust("app").add(
-			defineCommand("group", (c) =>
-				c.add(defineCommand("leaf", (leaf) => leaf.action(() => {}))).action((ctx) => {
+		const app = defineCommand("app").add(
+			defineCommand("group")
+				.add(defineCommand("leaf").action(() => {}))
+				.action((ctx) => {
 					const command = ctx.command;
 					expect(command.subCommands.leaf).toBeDefined();
 					return ctx.rootCommand.subCommands.group === command && ctx.command === command;
 				}),
-			),
 		);
 
 		for (let invocation = 0; invocation < 3; invocation++) {
@@ -419,9 +420,10 @@ describe("Invocation pipeline — snapshot projection", () => {
 		const started = Promise.withResolvers<void>();
 		const resume = Promise.withResolvers<void>();
 		let first = true;
-		const app = new Crust("app").add(
-			defineCommand("group", (c) =>
-				c.add(defineCommand("leaf", (leaf) => leaf.action(() => {}))).action(async (ctx) => {
+		const app = defineCommand("app").add(
+			defineCommand("group")
+				.add(defineCommand("leaf").action(() => {}))
+				.action(async (ctx) => {
 					const root = ctx.rootCommand;
 					const command = ctx.command;
 					const nested = root.subCommands.group;
@@ -438,7 +440,6 @@ describe("Invocation pipeline — snapshot projection", () => {
 						root.subCommands.group === command
 					);
 				}),
-			),
 		);
 
 		const pending = run(app, ["group"]);
@@ -454,7 +455,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 	it("keeps re-projecting when a URL default would make a reused snapshot stale", async () => {
 		const endpoint = new URL("https://a.example/v1");
 		const { observer, roots } = rootObserver();
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(observer)
 			.flags({ endpoint: { type: "url", default: endpoint } })
 			.action(({ flags }) => flags.endpoint.href);
@@ -474,7 +475,7 @@ describe("Invocation pipeline — snapshot projection", () => {
 	it("keeps re-projecting when a JSON default would make a reused snapshot stale", async () => {
 		const json = ["a"];
 		const { observer, roots } = rootObserver();
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(observer)
 			.flags({ data: { type: "json", default: json } })
 			.action(() => {});
@@ -504,17 +505,19 @@ function lookup(definitions: ReadonlyArray<AnyCommandDefinition>) {
 }
 
 describe("Invocation pipeline — commandPathOf", () => {
-	const migrate = defineCommand("migrate", (c) => c.action(() => {}));
-	const db = defineCommand("db", { aliases: ["d"] }, (c) => c.add(migrate).action(() => {}));
-	const status = defineCommand("status", (c) => c.action(() => {}));
-	const doctor = defineCommand("doctor", (c) => c.action(() => {}));
-	const unmounted = defineCommand("doctor", (c) => c.action(() => {}));
+	const migrate = defineCommand("migrate").action(() => {});
+	const db = defineCommand("db", { aliases: ["d"] })
+		.add(migrate)
+		.action(() => {});
+	const status = defineCommand("status").action(() => {});
+	const doctor = defineCommand("doctor").action(() => {});
+	const unmounted = defineCommand("doctor").action(() => {});
 	const tools = defineExtension("tools").add(doctor);
 
 	it("finds the canonical path of an added, nested, or Extension-contributed definition", async () => {
 		const renamed = status.as("state");
 		const { found, observer } = lookup([migrate, db, doctor, renamed, status, unmounted]);
-		const app = new Crust("app").extend(observer, tools).add(db, renamed);
+		const app = defineCommand("app").extend(observer, tools).add(db, renamed);
 
 		expect(await run(app, ["doctor"])).toMatchObject({ status: "completed" });
 		expect(found).toEqual([
@@ -531,7 +534,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 
 	it("returns the shallowest path of a definition added more than once", async () => {
 		const { found, observer } = lookup([migrate]);
-		const app = new Crust("app").extend(observer).add(db, migrate);
+		const app = defineCommand("app").extend(observer).add(db, migrate);
 
 		await run(app, ["db"]);
 		expect(found).toEqual([["app", "migrate"]]);
@@ -539,10 +542,10 @@ describe("Invocation pipeline — commandPathOf", () => {
 
 	it("breaks a same-depth tie by the first added, even for integer-like names", async () => {
 		const { found, observer } = lookup([migrate]);
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(observer)
-			.command("2", (c) => c.add(migrate))
-			.command("1", (c) => c.add(migrate))
+			.add(defineCommand("2").add(migrate))
+			.add(defineCommand("1").add(migrate))
 			.action(() => {});
 
 		await run(app, []);
@@ -551,7 +554,7 @@ describe("Invocation pipeline — commandPathOf", () => {
 
 	it("finds paths from onError after a failure before dispatch", async () => {
 		const { found, observer } = lookup([migrate]);
-		const app = new Crust("app").extend(observer).add(db);
+		const app = defineCommand("app").extend(observer).add(db);
 
 		expect((await executeCrust(app, ["nope"])).exitCode).toBe(2);
 		expect(found).toEqual([["app", "db", "migrate"]]);
@@ -564,22 +567,20 @@ function setUp() {
 		.globalFlags({ trace: { type: "boolean" } })
 		.setup(() => void ran.push("setup"))
 		.preRun((ctx) => void ran.push(`preRun ${ctx.commandPath.join(" ")}`));
-	const remove = defineCommand("delete", (c) =>
-		c
-			.args({ name: "id", type: "string", required: true })
-			.flags({
-				region: { type: "string", env: "REGION", default: "us" },
-				tag: { type: "string", multiple: true, parse: (raw) => raw.toUpperCase() },
-				force: { type: "boolean" },
-			})
-			.action(() => void ran.push("delete action")),
-	);
-	const users = defineCommand("users", { aliases: ["u"] }, (c) => {
-		ran.push("users recipe");
+	const remove = defineCommand("delete")
+		.args({ name: "id", type: "string", required: true })
+		.flags({
+			region: { type: "string", env: "REGION", default: "us" },
+			tag: { type: "string", multiple: true, parse: (raw) => raw.toUpperCase() },
+			force: { type: "boolean" },
+		})
+		.action(() => void ran.push("delete action"));
+	const users = defineCommand("users", { aliases: ["u"] }).defer((c) => {
+		ran.push("users declaration");
 		return c.add(remove);
 	});
-	const teams = defineCommand("teams", (c) => {
-		ran.push("teams recipe");
+	const teams = defineCommand("teams").defer((c) => {
+		ran.push("teams declaration");
 		return c.action(() => {});
 	});
 	const parsed: Array<unknown> = [];
@@ -588,10 +589,10 @@ function setUp() {
 			parsed.push(await ctx.parseCommandArgv(path, argv));
 		});
 	const app = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>) =>
-		new Crust("app")
+		defineCommand("app")
 			.extend(trace, preview(path, argv))
 			.add(users, teams)
-			.command("preview", (c) => c.action(() => void ran.push("preview action")));
+			.add(defineCommand("preview").action(() => void ran.push("preview action")));
 	return { ran, parsed, app };
 }
 
@@ -625,18 +626,18 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 				}),
 			},
 		]);
-		// Only the preview invocation's own hooks and action ran; no sibling recipe was built.
-		expect(ran).toEqual(["setup", "preRun app preview", "users recipe", "preview action"]);
+		// Only the preview invocation's own hooks and action ran; no sibling declaration was built.
+		expect(ran).toEqual(["setup", "preRun app preview", "users declaration", "preview action"]);
 	});
 
 	it("returns the snapshot an Extension already holds for a child it read before the parse", async () => {
 		const ran: Array<string> = [];
-		const teams = defineCommand("teams", (c) => {
-			ran.push("teams recipe");
+		const teams = defineCommand("teams").defer((c) => {
+			ran.push("teams declaration");
 			return c.action(() => {});
 		});
-		const users = defineCommand("users", (c) => {
-			ran.push("users recipe");
+		const users = defineCommand("users").defer((c) => {
+			ran.push("users declaration");
 			return c.action(() => {});
 		});
 		const same: Array<boolean> = [];
@@ -646,15 +647,15 @@ describe("Invocation pipeline — parseCommandArgv", () => {
 			const parsed = await ctx.parseCommandArgv(["app", "teams"], []);
 			same.push(parsed.command === held, parsed.command.hasAction);
 		});
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(inspect)
 			.add(users, teams)
-			.command("preview", (c) => c.action(() => {}));
+			.add(defineCommand("preview").action(() => {}));
 
 		expect(await run(app, ["preview"], {})).toMatchObject({ status: "completed" });
 		expect(same).toEqual([true, true]);
-		// Routing built only the parsed command; the sibling's recipe never ran.
-		expect(ran).toEqual(["teams recipe"]);
+		// Routing built only the parsed command; the sibling's declaration never ran.
+		expect(ran).toEqual(["teams declaration"]);
 	});
 
 	it("fails as the command's own invocation would", async () => {
@@ -685,7 +686,7 @@ async function executeCapturing(app: AnyCrust, argv: Array<string>) {
 }
 
 const failingWithExitCode = (error: unknown) =>
-	new Crust("app").action(({ exitCode }) => {
+	defineCommand("app").action(({ exitCode }) => {
 		exitCode(3);
 		throw error;
 	});
@@ -704,7 +705,7 @@ describe("Invocation pipeline — exit status", () => {
 	preserveExitCode();
 
 	it("ends with the last exitCode(n) the action set, and the action carries on", async () => {
-		const app = new Crust("app").action(({ exitCode, stdout }) => {
+		const app = defineCommand("app").action(({ exitCode, stdout }) => {
 			exitCode(3);
 			exitCode(4);
 			stdout("after");
@@ -720,7 +721,7 @@ describe("Invocation pipeline — exit status", () => {
 	});
 
 	it.each([0, 255])("preserves portable status %i at the boundary", async (code) => {
-		const app = new Crust("app").action(({ exitCode }) => exitCode(code));
+		const app = defineCommand("app").action(({ exitCode }) => exitCode(code));
 		expect(await executeCapturing(app, [])).toMatchObject({
 			exitCode: code,
 			processExitCode: code,
@@ -729,7 +730,7 @@ describe("Invocation pipeline — exit status", () => {
 	});
 
 	it.each([-1, 1.5, 256])("rejects nonportable action status %s", async (code) => {
-		const app = new Crust("app").action(({ exitCode }) => exitCode(code));
+		const app = defineCommand("app").action(({ exitCode }) => exitCode(code));
 		expect(await executeCapturing(app, [])).toMatchObject({
 			exitCode: 1,
 			processExitCode: 1,
@@ -739,7 +740,7 @@ describe("Invocation pipeline — exit status", () => {
 	});
 
 	it("rejects a result decision that would signal success to the shell", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(defineExtension("checks").onResult(() => ({ exitCode: 256 })))
 			.action(() => "changed");
 		expect(await executeCapturing(app, [])).toMatchObject({
@@ -783,7 +784,7 @@ describe("Invocation pipeline — exit status", () => {
 			exitCode: 1,
 		});
 		// An Extension that fails to apply goes through the same rule.
-		const broken = new Crust("app")
+		const broken = defineCommand("app")
 			.extend(
 				defineExtension("broken").sections(() => {
 					throw child;
@@ -797,10 +798,10 @@ describe("Invocation pipeline — exit status", () => {
 	});
 
 	it("ends with 2 for PARSE, VALIDATION, and COMMAND_NOT_FOUND errors", async () => {
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.flags({ mode: { type: "string", required: true } })
-			.add(defineCommand("known", (command) => command.action(() => {})));
-		const leaf = new Crust("leaf")
+			.add(defineCommand("known").action(() => {}));
+		const leaf = defineCommand("leaf")
 			.flags({ mode: { type: "string", required: true } })
 			.action(() => {});
 		expect((await executeCapturing(leaf, ["--nope"])).exitCode).toBe(2);
@@ -820,15 +821,19 @@ describe("Invocation pipeline — exit status", () => {
 			.postRun(() => {
 				process.exitCode = 9;
 			});
-		const passing = new Crust("app").extend(hooks).action(() => {
-			process.exitCode = 7;
-		});
+		const passing = defineCommand("app")
+			.extend(hooks)
+			.action(() => {
+				process.exitCode = 7;
+			});
 		expect(await executeCapturing(passing, [])).toMatchObject({ exitCode: 0, processExitCode: 0 });
-		const failing = new Crust("app").extend(hooks).action(() => {
-			throw new Error("failed");
-		});
+		const failing = defineCommand("app")
+			.extend(hooks)
+			.action(() => {
+				throw new Error("failed");
+			});
 		expect(await executeCapturing(failing, [])).toMatchObject({ exitCode: 1, processExitCode: 1 });
-		const rewriting = new Crust("app")
+		const rewriting = defineCommand("app")
 			.extend(
 				defineExtension("rewrite").onError((error) => {
 					if (!(error instanceof Error)) {
@@ -844,7 +849,7 @@ describe("Invocation pipeline — exit status", () => {
 			exitCode: 3,
 			processExitCode: 3,
 		});
-		const rewritingAfterRun = new Crust("app")
+		const rewritingAfterRun = defineCommand("app")
 			.extend(
 				defineExtension("rewrite").postRun((_context, outcome) => {
 					if (outcome.status === "failed") {
@@ -893,7 +898,7 @@ describe("Invocation pipeline — output failures", () => {
 
 	it("cancels the invocation silently with 141 when stdout's reader is gone", async () => {
 		const seen: Array<unknown> = [];
-		const throwing = new Crust("app").action(({ stdout, signal }) => {
+		const throwing = defineCommand("app").action(({ stdout, signal }) => {
 			try {
 				stdout("line");
 			} finally {
@@ -907,7 +912,7 @@ describe("Invocation pipeline — output failures", () => {
 		expect(seen).toEqual([expect.objectContaining({ name: "AbortError", cause: "SIGPIPE" })]);
 
 		// Whatever the action did after the throw.
-		const ignoring = new Crust("app").action(({ stdout }) => {
+		const ignoring = defineCommand("app").action(({ stdout }) => {
 			try {
 				stdout("line");
 			} catch {
@@ -919,7 +924,7 @@ describe("Invocation pipeline — output failures", () => {
 			stderr: [],
 		});
 
-		const raw = new Crust("app").action(({ stdout, signal }) => {
+		const raw = defineCommand("app").action(({ stdout, signal }) => {
 			try {
 				stdout.write(new Uint8Array([0]));
 			} finally {
@@ -946,9 +951,11 @@ describe("Invocation pipeline — output failures", () => {
 				postRunCause = reason instanceof Error ? reason.cause : undefined;
 			})
 			.onError((_error, ctx) => () => ctx.stderr("unexpected failure"));
-		const direct = new Crust("app").extend(leaky).action(() => {
-			throw stdoutClosed();
-		});
+		const direct = defineCommand("app")
+			.extend(leaky)
+			.action(() => {
+				throw stdoutClosed();
+			});
 		expect(await executeWithFailingStdout(direct, stdoutClosed)).toEqual({
 			exitCode: 141,
 			stderr: ["Cleanup failed: close failed"],
@@ -957,15 +964,17 @@ describe("Invocation pipeline — output failures", () => {
 
 		// The action's own `await using` fails while that cancellation unwinds.
 		postRunCause = undefined;
-		const disposing = new Crust("app").extend(leaky).action(async () => {
-			// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
-			await using _resource = {
-				async [Symbol.asyncDispose]() {
-					throw new Error("own close failed");
-				},
-			};
-			throw stdoutClosed();
-		});
+		const disposing = defineCommand("app")
+			.extend(leaky)
+			.action(async () => {
+				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
+				await using _resource = {
+					async [Symbol.asyncDispose]() {
+						throw new Error("own close failed");
+					},
+				};
+				throw stdoutClosed();
+			});
 		expect(await executeWithFailingStdout(disposing, stdoutClosed)).toEqual({
 			exitCode: 141,
 			stderr: ["Error: own close failed", "Cleanup failed: close failed"],
@@ -975,7 +984,7 @@ describe("Invocation pipeline — output failures", () => {
 
 	it("fails the invocation with 1 on any other stdout write error", async () => {
 		let aborted: boolean | undefined;
-		const app = new Crust("app").action(({ stdout, signal }) => {
+		const app = defineCommand("app").action(({ stdout, signal }) => {
 			try {
 				stdout.write("line");
 			} finally {
@@ -1011,7 +1020,7 @@ describe("Invocation pipeline — streams", () => {
 		const out: Array<string | Uint8Array> = [];
 		const err: Array<string | Uint8Array> = [];
 		const seen: Array<unknown> = [];
-		const app = new Crust("app").action(async ({ stdin, stdout, stderr }) => {
+		const app = defineCommand("app").action(async ({ stdin, stdout, stderr }) => {
 			seen.push(stdin.isTTY, stdout.isTTY, stdout.columns, stderr.isTTY, stderr.columns);
 			const { write } = stdout;
 			write("a\0");
@@ -1039,18 +1048,20 @@ describe("Invocation pipeline — streams", () => {
 			text: (chunk) => void chunks.push(chunk),
 			diag: (chunk) => void chunks.push(chunk),
 		}));
-		const app = new Crust("app").extend(render).action(({ stdout, stderr }) => {
-			stdout.write("raw");
-			stdout("line");
-			stderr("note");
-		});
+		const app = defineCommand("app")
+			.extend(render)
+			.action(({ stdout, stderr }) => {
+				stdout.write("raw");
+				stdout("line");
+				stderr("note");
+			});
 		await execute(app, { argv: [], io: quiet });
 		expect(chunks).toEqual(["raw", "line\n", "note\n"]);
 	});
 
 	it("reports no terminal under run() and captures every chunk", async () => {
 		const live: Array<string | Array<number>> = [];
-		const app = new Crust("app").action(({ stdout, stderr }) => {
+		const app = defineCommand("app").action(({ stdout, stderr }) => {
 			stdout.write(new TextEncoder().encode("é".repeat(2)).subarray(0, 3));
 			stdout.write(new TextEncoder().encode("é").subarray(1));
 			const reused = Buffer.from("a");
@@ -1067,7 +1078,7 @@ describe("Invocation pipeline — streams", () => {
 	});
 
 	it("gives run() an empty stdin unless the caller passes one", async () => {
-		const app = new Crust("app").action(async ({ stdin }) => [stdin.isTTY, await stdin.text()]);
+		const app = defineCommand("app").action(async ({ stdin }) => [stdin.isTTY, await stdin.text()]);
 		expect(await run(app, [])).toMatchObject({ result: [false, ""] });
 		expect(await run(app, [], {}, { stdin: "piped" })).toMatchObject({ result: [false, "piped"] });
 		const bytes = new TextEncoder().encode("é");
@@ -1083,9 +1094,10 @@ describe("Invocation pipeline — streams", () => {
 		const hooks = defineExtension("hooks").preRun((ctx) => {
 			seen.push(ctx.stdout.isTTY, ctx.stderr.columns, ctx.stdin.isTTY);
 		});
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.provide(probe())
 			.extend(hooks)
+			.use(probe)
 			.action(async ({ ctx }) => {
 				await ctx.probe;
 			});
@@ -1102,7 +1114,7 @@ describe("Invocation pipeline — streams", () => {
 
 	it("continues each stdin read where the last one stopped", async () => {
 		const lines: Array<string> = [];
-		const app = new Crust("app").action(async ({ stdin, stdout }) => {
+		const app = defineCommand("app").action(async ({ stdin, stdout }) => {
 			for await (const chunk of stdin.stream()) {
 				stdout(new TextDecoder().decode(chunk));
 				break;
@@ -1131,7 +1143,7 @@ describe("Invocation pipeline — streams", () => {
 			throw new Error("second pull failed");
 		}
 		const first: Array<string> = [];
-		const once = new Crust("app").action(async ({ stdin }) => {
+		const once = defineCommand("app").action(async ({ stdin }) => {
 			for await (const chunk of stdin.stream()) {
 				first.push(new TextDecoder().decode(chunk));
 				break;
@@ -1144,14 +1156,16 @@ describe("Invocation pipeline — streams", () => {
 		expect({ first, pulls }).toEqual({ first: ["one"], pulls: 1 });
 
 		const lines: Array<string> = [];
-		const read = new Crust("app").action(async ({ stdin, stdout }) => {
+		const read = defineCommand("app").action(async ({ stdin, stdout }) => {
 			const chunks: Array<string> = [];
 			for await (const chunk of stdin.stream()) {
 				chunks.push(new TextDecoder().decode(chunk));
 			}
 			stdout(chunks.join(","));
 		});
-		const text = new Crust("app").action(async ({ stdin, stdout }) => stdout(await stdin.text()));
+		const text = defineCommand("app").action(async ({ stdin, stdout }) =>
+			stdout(await stdin.text()),
+		);
 		for (const app of [read, text]) {
 			await execute(app, {
 				argv: [],
@@ -1162,7 +1176,7 @@ describe("Invocation pipeline — streams", () => {
 	});
 
 	it("closes an injected iterable the action left unfinished when the invocation ends", async () => {
-		const readOne = new Crust("app").action(async ({ stdin }) => {
+		const readOne = defineCommand("app").action(async ({ stdin }) => {
 			for await (const _ of stdin.stream()) {
 				break;
 			}
@@ -1202,7 +1216,7 @@ describe("Invocation pipeline — streams", () => {
 				},
 			}),
 		};
-		const app = new Crust("app").action(async ({ stdin, exitCode }) => {
+		const app = defineCommand("app").action(async ({ stdin, exitCode }) => {
 			for await (const _ of stdin.stream()) {
 				break;
 			}
@@ -1219,7 +1233,7 @@ describe("Invocation pipeline — streams", () => {
 		source.on("data", (chunk: Buffer) => owner.push(chunk.toString()));
 		source.write("payload");
 		const errors: Array<string> = [];
-		const app = new Crust("app").action(async ({ stdin }) => {
+		const app = defineCommand("app").action(async ({ stdin }) => {
 			const text = stdin.text();
 			source.end();
 			await text;
@@ -1238,7 +1252,7 @@ describe("Invocation pipeline — streams", () => {
 	it("fails a read of an injected Node.js readable destroyed before it ended", async () => {
 		const source = new PassThrough();
 		const errors: Array<string> = [];
-		const app = new Crust("app").action(async ({ stdin }) => {
+		const app = defineCommand("app").action(async ({ stdin }) => {
 			const text = stdin.text();
 			setTimeout(() => source.destroy(), 10);
 			await text;
@@ -1255,7 +1269,7 @@ describe("Invocation pipeline — streams", () => {
 
 	it("refuses a stdin read started inside another read", async () => {
 		const lines: Array<string> = [];
-		const app = new Crust("app").action(async ({ stdin, stdout }) => {
+		const app = defineCommand("app").action(async ({ stdin, stdout }) => {
 			for await (const chunk of stdin.stream()) {
 				stdout(new TextDecoder().decode(chunk));
 				await stdin.text().catch((error: unknown) => stdout(messageOf(error)));
@@ -1282,7 +1296,7 @@ describe("Invocation pipeline — streams", () => {
 		const source = new PassThrough();
 		source.write("first");
 		const read: Array<string> = [];
-		const app = new Crust("app").action(async ({ stdin }) => {
+		const app = defineCommand("app").action(async ({ stdin }) => {
 			for await (const chunk of stdin.stream()) {
 				read.push(new TextDecoder().decode(chunk));
 				controller.abort();
@@ -1299,7 +1313,7 @@ describe("Invocation pipeline — streams", () => {
 
 	it("cancels a read of an injected iterable whose pull never settles", async () => {
 		const controller = new AbortController();
-		const app = new Crust("app").action(async ({ stdin }) => {
+		const app = defineCommand("app").action(async ({ stdin }) => {
 			const text = stdin.text();
 			controller.abort();
 			await text;
@@ -1321,7 +1335,7 @@ describe("Invocation pipeline — streams", () => {
 				return: () => new Promise(() => {}),
 			}),
 		};
-		const app = new Crust("app").action(async ({ stdin }) => {
+		const app = defineCommand("app").action(async ({ stdin }) => {
 			for await (const _ of stdin.stream()) {
 				break;
 			}
@@ -1340,7 +1354,7 @@ describe("Invocation pipeline — streams", () => {
 		// One caller signal across many runs would otherwise keep every finished invocation alive.
 		const caller = new AbortController();
 		let signal: AbortSignal | undefined;
-		const app = new Crust("app").action((ctx) => {
+		const app = defineCommand("app").action((ctx) => {
 			signal = ctx.signal;
 		});
 		await execute(app, {
@@ -1373,8 +1387,8 @@ describe("Invocation pipeline — inherited signal ignores", () => {
 			const probe = join(dir, "probe.ts");
 			await writeFile(
 				probe,
-				`import { Crust, execute } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "index.ts")).href)};
-await execute(new Crust("app").action(() => {}), { argv: [] });
+				`import { defineCommand, execute } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "index.ts")).href)};
+await execute(defineCommand("app").action(() => {}), { argv: [] });
 process.kill(process.pid, ${JSON.stringify(signal)});
 await new Promise((resolve) => setTimeout(resolve, 200));
 console.log("alive");`,
@@ -1404,7 +1418,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 	it("gives hooks the argv the invocation started with", async () => {
 		const argv = ["original"];
 		const seen: Array<ReadonlyArray<string>> = [];
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.args({ name: "word", type: "string" })
 			.extend(defineExtension("observe").postRun((context) => void seen.push(context.argv)))
 			.action(() => {
@@ -1417,10 +1431,10 @@ describe("Invocation pipeline — per-invocation state", () => {
 	it("gives hooks the path run() started with", async () => {
 		const path: ["deploy"] = ["deploy"];
 		const seen: Array<ReadonlyArray<string>> = [];
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(defineExtension("observe").postRun((context) => void seen.push(context.argv)))
-			.command("deploy", (command) =>
-				command.action(() => {
+			.add(
+				defineCommand("deploy").action(() => {
 					path.splice(0);
 				}),
 			);
@@ -1431,7 +1445,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 	it("keeps a stream's write, isTTY and columns off its own keys, and read-only", async () => {
 		const copies: Array<object> = [];
 		const thrown: Array<unknown> = [];
-		const app = new Crust("app").action(({ stdout }) => {
+		const app = defineCommand("app").action(({ stdout }) => {
 			copies.push(Object.assign({}, stdout));
 			try {
 				Object.assign(stdout, { write() {} });
@@ -1448,7 +1462,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 		const frozenOnArrival: Array<boolean> = [];
 		const streams: Array<unknown> = [];
 		const bags: Array<unknown> = [];
-		const app = new Crust("app")
+		const app = defineCommand("app")
 			.extend(
 				defineExtension("freezer").setup(({ stderr }) => {
 					frozenOnArrival.push(Object.isFrozen(stderr));
@@ -1467,7 +1481,7 @@ describe("Invocation pipeline — per-invocation state", () => {
 
 	it("keeps what one invocation adds to a stream's prototype from the next", async () => {
 		const seen: Array<boolean> = [];
-		const app = new Crust("app").action(({ stdout }) => {
+		const app = defineCommand("app").action(({ stdout }) => {
 			seen.push("tag" in stdout);
 			try {
 				Object.assign(Object.getPrototypeOf(stdout), { tag: "leaked" });
@@ -1488,7 +1502,7 @@ const usageErrorOf = async (cli: AnyCrust, argv: Array<string>) => {
 };
 
 describe("deprecation warnings", () => {
-	const app = new Crust("app")
+	const app = defineCommand("app")
 		.flags({
 			"kernel-memory": { type: "string", deprecated: "Use --memory instead.", env: "KMEM" },
 			scope: {
@@ -1496,8 +1510,10 @@ describe("deprecation warnings", () => {
 				flags: { old: { type: "boolean", deprecated: "Use --all." }, all: { type: "boolean" } },
 			},
 		})
-		.command("db", { deprecated: "Use `data`." }, (db) =>
-			db.command("scan", (scan) => scan.action(() => {})),
+		.add(
+			defineCommand("db", { deprecated: "Use `data`." }).add(
+				defineCommand("scan").action(() => {}),
+			),
 		)
 		.action(() => {});
 
@@ -1520,7 +1536,7 @@ describe("deprecation warnings", () => {
 
 	it("warns for a deprecated group member when no other flag is deprecated", async () => {
 		const stderr: Array<string> = [];
-		const members = new Crust("app")
+		const members = defineCommand("app")
 			.flags({
 				scope: {
 					type: "exclusive",
@@ -1533,11 +1549,11 @@ describe("deprecation warnings", () => {
 	});
 
 	it("checks required and requires flags of a prepared command, each declared alone", async () => {
-		const required = new Crust("app")
+		const required = defineCommand("app")
 			.flags({ all: { type: "boolean", required: true } })
 			.action(() => {});
 		expect(await usageErrorOf(required, [])).toEqual(['Error: Missing required flag "--all"']);
-		const requires = new Crust("app")
+		const requires = defineCommand("app")
 			.flags({ jq: { type: "string", requires: ["json"] }, json: { type: "boolean" } })
 			.action(() => {});
 		expect(await usageErrorOf(requires, ["--jq", "."])).toEqual([

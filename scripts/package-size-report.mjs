@@ -55,7 +55,7 @@ const movedEntries = new Map([
 
 const fixturesDir = join(import.meta.dirname, "package-size-fixtures");
 const finishedBuildDefine = { __CRUST_BUILT__: "true" };
-// Fixtures use the 0.9 spelling. Each checkout supplies its own import paths and dist.
+// Fixtures use the current API. Each checkout supplies its own import paths and dist.
 /** @type {Record<string, ConsumerFixture[]>} */
 const consumerFixtures = {
 	crustjs: [

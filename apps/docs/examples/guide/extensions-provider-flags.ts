@@ -1,4 +1,4 @@
-import { Crust, defineCommand, defineContext, defineExtension } from "crustjs";
+import { defineCommand, defineContext, defineExtension } from "crustjs";
 
 //#region use-site
 const confirm = defineContext("confirm")
@@ -7,18 +7,14 @@ const confirm = defineContext("confirm")
 
 const confirmation = defineExtension("acme:confirmation").provide(confirm());
 
-const remove = defineCommand("remove", (command) =>
-	command
-		.use(confirm) // [!code highlight]
-		.action(async ({ ctx, stdout }) => {
-			stdout((await ctx.confirm).skip ? "removed" : "pass --yes to remove");
-		}),
-);
-export const list = defineCommand("list", (command) =>
-	command.action(({ stdout }) => stdout("a b")),
-);
+const remove = defineCommand("remove")
+	.use(confirm) // [!code highlight]
+	.action(async ({ ctx, stdout }) => {
+		stdout((await ctx.confirm).skip ? "removed" : "pass --yes to remove");
+	});
+export const list = defineCommand("list").action(({ stdout }) => stdout("a b"));
 
-export const app = new Crust("my-cli").extend(confirmation).add(remove, list);
+export const app = defineCommand("my-cli").extend(confirmation).add(remove, list);
 //#endregion
 
 //#region hooks

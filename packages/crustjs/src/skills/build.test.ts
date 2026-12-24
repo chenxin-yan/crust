@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { withCwd } from "../../tests/skills/fixtures.ts";
-import { Crust, defineCommand } from "../index.ts";
+import { defineCommand } from "../index.ts";
 import { renderSkills, writeSkills } from "./build.ts";
 import { SkillSourceConflictError } from "./errors.ts";
 
@@ -32,22 +32,18 @@ async function createBundle(name: string, description: string): Promise<string> 
 }
 
 function createApp() {
-	return new Crust("demo", { description: "Demo CLI" })
+	return defineCommand("demo", { description: "Demo CLI" })
 		.action(() => {})
 		.add(
-			defineCommand(
-				"serve",
-				{
-					description: "Start the server",
-					sections: [
-						{
-							title: "Deployment",
-							body: "Check the target environment first.",
-						},
-					],
-				},
-				(command) => command.action(() => {}),
-			),
+			defineCommand("serve", {
+				description: "Start the server",
+				sections: [
+					{
+						title: "Deployment",
+						body: "Check the target environment first.",
+					},
+				],
+			}).action(() => {}),
 		);
 }
 
@@ -107,7 +103,7 @@ describe("writeSkills", () => {
 		const bundleDir = await createBundle("gyst", "Authored co-review workflow");
 		const outDir = join(tempRoot, "skills");
 		// No root description: generating this skill would fail, but it is replaced.
-		const app = new Crust("gyst").action(() => {});
+		const app = defineCommand("gyst").action(() => {});
 
 		await writeSkills({ app, outDir, extras: [bundleDir] });
 
@@ -286,7 +282,7 @@ describe("writeSkills", () => {
 
 	it("requires a generated skill description", async () => {
 		const outDir = join(tempRoot, "skills");
-		const app = new Crust("demo").action(() => {});
+		const app = defineCommand("demo").action(() => {});
 
 		await expect(writeSkills({ app, outDir, version: "1.0.0" })).rejects.toThrow(
 			"requires a description",
@@ -315,7 +311,7 @@ describe("writeSkills", () => {
 	])("rejects command name %s that is not one portable file segment", async (name) => {
 		const outDir = join(tempRoot, "out", "skills");
 		await mkdir(join(outDir, "previous"), { recursive: true });
-		const app = createApp().add(defineCommand(name, (command) => command.action(() => {})));
+		const app = createApp().add(defineCommand(name).action(() => {}));
 
 		const result = writeSkills({ app, outDir, version: "1.0.0" });
 		await expect(result).rejects.toThrow(`Cannot generate skills for command name "${name}"`);
@@ -328,8 +324,8 @@ describe("writeSkills", () => {
 		const outDir = join(tempRoot, "skills");
 		await mkdir(join(outDir, "previous"), { recursive: true });
 		const app = createApp()
-			.add(defineCommand("Foo", (command) => command.action(() => {})))
-			.add(defineCommand("foo", (command) => command.action(() => {})));
+			.add(defineCommand("Foo").action(() => {}))
+			.add(defineCommand("foo").action(() => {}));
 
 		const result = writeSkills({ app, outDir, version: "1.0.0" });
 		await expect(result).rejects.toThrow(
@@ -341,12 +337,8 @@ describe("writeSkills", () => {
 	it("rejects a command file that collides with a nested command directory", async () => {
 		const outDir = join(tempRoot, "skills");
 		const app = createApp()
-			.add(defineCommand("x", (command) => command.action(() => {})))
-			.add(
-				defineCommand("x.md", (command) =>
-					command.add(defineCommand("y", (child) => child.action(() => {}))),
-				),
-			);
+			.add(defineCommand("x").action(() => {}))
+			.add(defineCommand("x.md").add(defineCommand("y").action(() => {})));
 
 		await expect(writeSkills({ app, outDir, version: "1.0.0" })).rejects.toThrow(
 			'Cannot generate skills: commands "demo x" and "demo x.md" both render to "commands/x.md".',
@@ -363,13 +355,11 @@ describe("writeSkills", () => {
 		const outDir = join(tempRoot, "skills");
 		await mkdir(outDir, { recursive: true });
 		await writeFile(join(outDir, "previous.md"), "Keep this output");
-		const leaf = defineCommand("\u00e9", (command) => command.action(() => {}));
+		const leaf = defineCommand("\u00e9").action(() => {});
 		const other =
 			kind === "file"
-				? defineCommand("e\u0301", (command) => command.action(() => {}))
-				: defineCommand("e\u0301.md", (command) =>
-						command.add(defineCommand("child", (child) => child.action(() => {}))),
-					);
+				? defineCommand("e\u0301").action(() => {})
+				: defineCommand("e\u0301.md").add(defineCommand("child").action(() => {}));
 		const app = reverse ? createApp().add(other).add(leaf) : createApp().add(leaf).add(other);
 
 		await expect(writeSkills({ app, outDir })).rejects.toThrow("both render to");
@@ -379,7 +369,7 @@ describe("writeSkills", () => {
 
 	it("accepts a trailing-dot leaf, whose generated file name does not end in a dot", async () => {
 		const outDir = join(tempRoot, "skills");
-		const app = createApp().add(defineCommand("trailing.", (command) => command.action(() => {})));
+		const app = createApp().add(defineCommand("trailing.").action(() => {}));
 
 		const artifacts = await writeSkills({ app, outDir });
 
@@ -394,9 +384,7 @@ describe("writeSkills", () => {
 		await mkdir(outDir, { recursive: true });
 		await writeFile(join(outDir, "previous.md"), "Keep this output");
 		const app = createApp().add(
-			defineCommand("trailing.", (command) =>
-				command.add(defineCommand("child", (child) => child.action(() => {}))),
-			),
+			defineCommand("trailing.").add(defineCommand("child").action(() => {})),
 		);
 
 		await expect(writeSkills({ app, outDir })).rejects.toThrow(
@@ -411,9 +399,7 @@ describe("writeSkills", () => {
 		const names = ["e\u0301", "console", "com10", "lpt0"];
 		// A reassigned `let app` cannot absorb new sibling names (builder state is structural),
 		// so add the dynamic definitions in one call.
-		const app = createApp().add(
-			...names.map((name) => defineCommand(name, (command) => command.action(() => {}))),
-		);
+		const app = createApp().add(...names.map((name) => defineCommand(name).action(() => {})));
 
 		const artifacts = await writeSkills({ app, outDir });
 		for (const name of names) {

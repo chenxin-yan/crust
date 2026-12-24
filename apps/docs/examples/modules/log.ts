@@ -23,7 +23,7 @@ captured.error("Upload failed", { error: new Error("Offline") });
 //#endregion
 
 //#region context
-import { Crust, defineContext } from "crustjs";
+import { defineCommand, defineContext } from "crustjs";
 import { json } from "crustjs/extensions";
 
 const logging = defineContext("log")
@@ -35,9 +35,10 @@ const logging = defineContext("log")
 		}),
 	);
 
-const app = new Crust("deploy")
+const app = defineCommand("deploy")
 	.extend(json())
 	.provide(logging())
+	.use(logging)
 	.action(async ({ ctx }) => {
 		(await ctx.log).debug("Uploading", { files: 3 });
 		return { deployed: true };

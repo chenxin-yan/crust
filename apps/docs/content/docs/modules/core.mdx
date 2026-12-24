@@ -25,7 +25,7 @@ $ node src/cli.ts wave
 o/
 ```
 
-Use [`defineCommand()`](/docs/api/crust#definecommandname-config-recipe) to reuse a subcommand.
+Define any command or subcommand with [`defineCommand()`](/docs/api/crust#definecommandname-meta) and attach children with `.add()`.
 
 ## Context-owned flags
 
@@ -33,7 +33,7 @@ Use [`defineCommand()`](/docs/api/crust#definecommandname-config-recipe) to reus
   ../../../examples/modules/core.ts#context
 </include>
 
-The Context owns `--region`. The command that calls `.provide()` parses it, as do inline `.command()` children added afterward and reusable commands that declare the Context with `.use()`. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+The Context owns `--region`. Commands that declare the Context with `.use()` parse it; calling `.provide()` alone supplies it without exposing it on `ctx` or installing its flags. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 
 ## Runtime exports
 

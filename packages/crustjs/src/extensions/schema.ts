@@ -97,25 +97,22 @@ const schemaFactory: ExtensionFactory<
 		extension
 			.flags(llmsFlags)
 			.add(
-				defineCommand(
-					options.commandName ?? "schema",
-					{ description: "Print a command's input and output JSON Schema" },
-					(cmd) =>
-						cmd
-							.args({
-								name: "path",
-								type: "string",
-								variadic: true,
-								description: PATH_ARG_DESCRIPTION,
-							})
-							.result(declareResult<CommandSchema>({ type: "object" }))
-							.action(async ({ args, rootCommand }) => {
-								// The tooling mapping loads only when the command runs.
-								const { commandSchema } = await import("./schema-render.ts");
-								return commandSchema(rootCommand, args.path);
-							})
-							.print((result) => JSON.stringify(result)),
-				),
+				defineCommand(options.commandName ?? "schema", {
+					description: "Print a command's input and output JSON Schema",
+				})
+					.args({
+						name: "path",
+						type: "string",
+						variadic: true,
+						description: PATH_ARG_DESCRIPTION,
+					})
+					.result(declareResult<CommandSchema>({ type: "object" }))
+					.action(async ({ args, rootCommand }) => {
+						// The tooling mapping loads only when the command runs.
+						const { commandSchema } = await import("./schema-render.ts");
+						return commandSchema(rootCommand, args.path);
+					})
+					.print((result) => JSON.stringify(result)),
 			)
 			.handle("llms", async ({ rootCommand, stdout }) =>
 				stdout(await renderCommandIndex(rootCommand)),

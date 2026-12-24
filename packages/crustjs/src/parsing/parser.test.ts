@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { makeNode, messageOf, unwrap } from "../../tests/helpers.ts";
 import type { ExtensionDefaults } from "../api/extension.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { createCommandNode } from "../command/node.ts";
 import { run as runApp } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
@@ -866,7 +866,7 @@ describe("parseArgs \u2014 default coercion symmetry", () => {
 
 	it("names the flag whose dynamic definition is invalid", () => {
 		const short: string = "vv";
-		expect(() => new Crust("test").flags({ verbose: { type: "boolean", short } })).toThrow(
+		expect(() => defineCommand("test").flags({ verbose: { type: "boolean", short } })).toThrow(
 			expect.objectContaining({
 				code: "DEFINITION",
 				message: 'Flag "verbose" short "vv" must be one character',
@@ -1476,7 +1476,7 @@ describe("parseStructured", () => {
 			first: "-first",
 			rest: ["b", "a"],
 		});
-		const app = new Crust("run").args(
+		const app = defineCommand("run").args(
 			{ name: "first", type: "string" },
 			{ name: "rest", type: "string", variadic: true },
 		);

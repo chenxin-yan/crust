@@ -21,7 +21,7 @@ export function prepareRender(root: CommandSnapshot, options: CompletionOptions)
 	if (version === undefined) {
 		throw new CrustError(
 			"DEFINITION",
-			"The completion extension requires a version in new Crust(name, { version }) or completion({ version })",
+			"The completion extension requires a version in defineCommand(name, { version }) or completion({ version })",
 		);
 	}
 	// `version` flows into header comments only; strip control characters so it

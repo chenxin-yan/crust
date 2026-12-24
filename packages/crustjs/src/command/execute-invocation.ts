@@ -73,7 +73,7 @@ export function builtEntryName(context: CrustCommandContext): string | undefined
  */
 export async function execute(app: RootBuilder, options?: ExecuteOptions): Promise<number> {
 	const source = applicationOf(app);
-	const { node, materialize: materializeCommandDefinition } = source;
+	const { definition } = source;
 	// Dispatch and onError must see the same argv across awaits.
 	const argv = options?.argv ? [...options.argv] : process.argv.slice(2);
 	const stdoutSink = options?.io?.stdout ?? processOutput(1);
@@ -88,7 +88,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 		if (snapshotPath) {
 			try {
 				const { writeSnapshotProtocol } = await import("./snapshot-protocol.ts");
-				await writeSnapshotProtocol(node, snapshotPath, materializeCommandDefinition);
+				await writeSnapshotProtocol(definition, snapshotPath);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				stderr(message);
@@ -99,7 +99,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 	} else if (typeof __CRUST_ENTRY__ !== "undefined" && !entryClaimed) {
 		// Mark the existing private record, not the builder: a nested app can reuse its name.
 		entryClaimed = true;
-		if (node.meta.name === __CRUST_ENTRY__) {
+		if (definition.name === __CRUST_ENTRY__) {
 			source.builtEntry = __CRUST_ENTRY__;
 		}
 	}
@@ -114,7 +114,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 	const invoke = async (): Promise<number> => {
 		let prepared: PreparedInvocation;
 		try {
-			prepared = prepareInvocation(node, materializeCommandDefinition);
+			prepared = prepareInvocation(source);
 		} catch (error) {
 			// Extension-application failures render directly: hooks belong to
 			// Extensions that just failed to apply.

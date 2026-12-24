@@ -10,23 +10,23 @@ import { bundleBudget } from "../../crust/tests/perf-budget.ts";
 
 const corePkg = resolve(import.meta.dirname, "..");
 
-const ENTRY_SOURCE = `import { Crust, execute } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
-await execute(new Crust("marker-cli").action(({ stdout }) => stdout("action ran")));
+const ENTRY_SOURCE = `import { defineCommand, execute } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+await execute(defineCommand("marker-cli").action(({ stdout }) => stdout("action ran")));
 `;
 
 // A program that defines a Context, and so needs the resolver the first entry is bundled without.
-const CONTEXT_ENTRY_SOURCE = `import { Crust, execute, defineContext } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const CONTEXT_ENTRY_SOURCE = `import { defineCommand, execute, defineContext } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const greeting = defineContext("greeting").setup(() => "from a Context");
-await execute(new Crust("context-cli")
+await execute(defineCommand("context-cli")
 	.provide(greeting())
-	.command("greet", (greet) =>
-		greet.use(greeting).action(async ({ ctx, stdout }) => stdout(await ctx.greeting)),
+	.add(
+		defineCommand("greet").use(greeting).action(async ({ ctx, stdout }) => stdout(await ctx.greeting)),
 	));
 `;
 
 // A program that defines an Extension, whose builder has definition checks of its own.
-const EXTENSION_ENTRY_SOURCE = `import { Crust, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
-await execute(new Crust("extension-cli")
+const EXTENSION_ENTRY_SOURCE = `import { defineCommand, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+await execute(defineCommand("extension-cli")
 	.extend(defineExtension("tagger").owns("tag")
 		.flags({ tag: { type: "string", required: true } })
 		.preRun(({ flags, stdout }) => stdout(flags.tag)))
@@ -77,8 +77,8 @@ describe("programmatic consumers without a terminal entry", () => {
 	it.each(["run(app, [])", "snapshot(app)"])("drops terminal execution for %s", (call) => {
 		bundleBudget({
 			name: call,
-			source: `import { Crust, run, snapshot } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
-const app = new Crust("tool").action(() => 42);
+			source: `import { defineCommand, run, snapshot } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+const app = defineCommand("tool").action(() => 42);
 console.log(await ${call});`,
 			target: "node",
 			absent: ["Interrupted by SIGINT.", "build-report.json"],
@@ -114,10 +114,10 @@ describe("finished Bun/Node bundle with the build marker", () => {
 	it("rejects a command whose required Extension was not installed at runtime", () => {
 		const { path } = bundleBudget({
 			name: "marked-missing-extension",
-			source: `import { Crust, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			source: `import { defineCommand, execute, defineExtension } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
-await execute(new Crust("cli")
-	.command("child", (cmd) => cmd.use(guard).action(({ stdout }) => stdout("unexpected"))), { argv: ["child"] });`,
+await execute(defineCommand("cli")
+	.add(defineCommand("child").use(guard).action(({ stdout }) => stdout("unexpected"))), { argv: ["child"] });`,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
 		});
@@ -132,9 +132,9 @@ await execute(new Crust("cli")
 	it("keeps argument and flag choices private after registration", () => {
 		const { path } = bundleBudget({
 			name: "marked-choices",
-			source: `import { Crust, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
+			source: `import { defineCommand, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const choices = ["safe"];
-const app = new Crust("cli")
+const app = defineCommand("cli")
 	.args({ name: "mode", type: "string", choices })
 	.flags({ format: { type: "string", choices } })
 	.action(() => {});

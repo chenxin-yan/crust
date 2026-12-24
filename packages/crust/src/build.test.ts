@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { run as runApp, Crust } from "crustjs";
+import { run as runApp, defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import {
 	afterAll,
@@ -971,10 +971,10 @@ describe("build", () => {
 		async () => {
 			writeProject(
 				{ name: "nested-cli", crust: { runtime: "node", artifact: "package" } },
-				`import { Crust, execute, defineExtension, run } from ${JSON.stringify(corePath)};
-await execute(new Crust("nested-cli").action(async ({ stdout }) => {
+				`import { defineCommand, execute, defineExtension, run } from ${JSON.stringify(corePath)};
+await execute(defineCommand("nested-cli").action(async ({ stdout }) => {
 	const guard = defineExtension("guard").preRun(() => { throw new Error("denied"); });
-	const inner = new Crust("inner").extend(guard).action(() => stdout("unexpected"));
+	const inner = defineCommand("inner").extend(guard).action(() => stdout("unexpected"));
 	stdout((await run(inner, [])).status);
 }));`,
 			);
@@ -1693,7 +1693,7 @@ describe("build type check", () => {
 		writeEntry('export const count: number = "second";\n');
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
-			const app = new Crust("test").add(buildCommand);
+			const app = defineCommand("test").add(buildCommand);
 			const checked = await captureExecute(app, ["build", "--no-validate"]);
 			expect(checked.exitCode).toBe(1);
 			expect(checked.stderr).toContain("error TS2322");
@@ -1709,7 +1709,7 @@ describe("build type check", () => {
 		writeEntry("export function echo(value) {\n\treturn value;\n}\n");
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
 		try {
-			const app = new Crust("test").add(buildCommand);
+			const app = defineCommand("test").add(buildCommand);
 			const strict = await captureExecute(app, ["build", "--no-validate"]);
 			expect(strict.exitCode).toBe(1);
 			expect(strict.stderr).toContain("error TS7006");
@@ -1744,7 +1744,7 @@ describe("build type check", () => {
 
 /** Runs `crust build` for binaries, without the type check, in `process.cwd()`. */
 const buildBinary = (argv: Array<string>) =>
-	captureExecute(new Crust("test").add(buildCommand), [
+	captureExecute(defineCommand("test").add(buildCommand), [
 		"build",
 		"--artifact",
 		"binary",
@@ -1754,7 +1754,7 @@ const buildBinary = (argv: Array<string>) =>
 
 describe("buildCommand", () => {
 	it("rejects a --define without = before building", async () => {
-		const result = await captureExecute(new Crust("test").add(buildCommand), [
+		const result = await captureExecute(defineCommand("test").add(buildCommand), [
 			"build",
 			"--define",
 			"process.env.APP_CHANNEL=a=b",
@@ -1792,7 +1792,7 @@ describe("buildCommand", () => {
 						crust: { runtime: "node", artifact: "package" },
 					}),
 				);
-				const result = await captureExecute(new Crust("test").add(buildCommand), [
+				const result = await captureExecute(defineCommand("test").add(buildCommand), [
 					"build",
 					"--no-validate",
 				]);
@@ -1817,11 +1817,11 @@ describe("buildCommand", () => {
 			);
 			writeFileSync(
 				join(tmpDir, "src", "cli.ts"),
-				`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
+				`import { defineCommand, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
 					`const artifact = defineExtension("artifact").build(() => ["artifact.txt", "second.txt", "third.txt", "fourth.txt"].map((path) => ({ path, content: "built" })));\n` +
 					`const empty = defineExtension("empty-extension").build(() => []);\n` +
 					`const doc = defineExtension("doc").build(() => [{ path: "doc.txt", content: "built" }]);\n` +
-					`await execute(new Crust("artifact-cli").extend(artifact, empty, doc).command("show", {}, (c) => c.action(() => {})));\n`,
+					`await execute(defineCommand("artifact-cli").extend(artifact, empty, doc).add(defineCommand("show").action(() => {})));\n`,
 			);
 
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
@@ -1832,7 +1832,7 @@ describe("buildCommand", () => {
 				expect(result.exitCode, result.stderr).toBe(0);
 				expect(result.stdout).toMatch(/^✓ Snapshot +artifact-cli +[\d.]+ m?s$/m);
 				expect(result.stdout).toContain(
-					"Commands · artifact-cli\n─ show\n\nGenerated · artifact-cli\n┌ artifact  4 files\n└ doc       1 file\n\n✓ Staged",
+					`Commands · artifact-cli\n─ show  ${join("src", "cli.ts")}\n\nGenerated · artifact-cli\n┌ artifact  4 files\n└ doc       1 file\n\n✓ Staged`,
 				);
 				expect(result.stdout).not.toContain("empty-extension");
 				expect(readFileSync(join(tmpDir, ".crust", "artifacts", "artifact.txt"), "utf8")).toBe(
@@ -1876,9 +1876,9 @@ describe("buildCommand", () => {
 		const writeEntry = (file: string, name: string, files: Record<string, string>) =>
 			writeFileSync(
 				join(tmpDir, "src", file),
-				`import { Crust, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
+				`import { defineCommand, execute, defineExtension } from ${JSON.stringify(corePath)};\n` +
 					`const hook = defineExtension("hook").build(() => Object.entries(${JSON.stringify(files)}).map(([path, content]) => ({ path, content })));\n` +
-					`await execute(new Crust(${JSON.stringify(name)}).extend(hook).action(() => {}));\n`,
+					`await execute(defineCommand(${JSON.stringify(name)}).extend(hook).action(() => {}));\n`,
 			);
 
 		beforeAll(() => {
@@ -1918,7 +1918,7 @@ describe("buildCommand", () => {
 
 			// The command returns what build() does: what --json prints and typed run() gives.
 			expect(
-				await runApp(new Crust("test").add(buildCommand), ["build"], {
+				await runApp(defineCommand("test").add(buildCommand), ["build"], {
 					flags: { artifact: "binary", typecheck: false, validate: false },
 				}),
 			).toMatchObject({ status: "completed", result: { stageDir: join(tmpDir, ".crust") } });

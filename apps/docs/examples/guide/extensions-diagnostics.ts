@@ -1,10 +1,10 @@
-import { execute, Crust, defineCommand, defineExtension } from "crustjs";
+import { execute, defineCommand, defineExtension } from "crustjs";
 
-const doctor = defineCommand("doctor", (command) =>
-	command.action(({ rootCommand, stdout }) => stdout(`checking ${rootCommand.meta.name}`)),
+const doctor = defineCommand("doctor").action(({ rootCommand, stdout }) =>
+	stdout(`checking ${rootCommand.meta.name}`),
 );
 
 export const diagnostics = defineExtension("acme:diagnostics").add(doctor); // [!code highlight]
 
-const app = new Crust("my-cli").extend(diagnostics);
+const app = defineCommand("my-cli").extend(diagnostics);
 await execute(app);

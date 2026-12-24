@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { getCachedBinaryPath } from "@tsdown/exe";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -99,7 +99,7 @@ async function crustBuild(argv: Array<string>) {
 	const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 	try {
 		return await withPathPrefix(requireSeaNodeBinDir(), () =>
-			captureExecute(new Crust("test").add(buildCommand), ["build", "--no-typecheck", ...argv]),
+			captureExecute(defineCommand("test").add(buildCommand), ["build", "--no-typecheck", ...argv]),
 		);
 	} finally {
 		cwd.mockRestore();
@@ -174,7 +174,7 @@ beforeAll(async () => {
 		join(project, "src", "greet.ts"),
 		`import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Crust, execute, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
+import { defineCommand, execute, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
 import { help } from ${JSON.stringify(extensionsDist)};
 import { mark } from "esm-dep";
 import cjs from "cjs-dep";
@@ -182,7 +182,7 @@ import { helper } from "./helper.ts";
 const { sep } = await import("node:path");
 const man = defineExtension("man").build(() => [{ path: "man/greet.1", content: ".Dd" }]);
 // Only this module is main: helper.ts and cjs-dep guard main-only output.
-if (import.meta.main) await execute(new Crust("greet", { description: "Greets from a Node binary" })
+if (import.meta.main) await execute(defineCommand("greet", { description: "Greets from a Node binary" })
 	.extend(man, help())
 	.args({ name: "name", type: "string", required: true })
 	.flags({ shout: { type: "boolean" } })
@@ -210,9 +210,9 @@ if (import.meta.main) await execute(new Crust("greet", { description: "Greets fr
 	);
 	writeFile(
 		join(project, "src", "admin.cjs"),
-		`const { Crust, execute } = require(${JSON.stringify(coreDist)});
+		`const { defineCommand, execute } = require(${JSON.stringify(coreDist)});
 if (require.main === module) {
-	execute(new Crust("admin").action(({ stdout, exitCode }) => {
+	execute(defineCommand("admin").action(({ stdout, exitCode }) => {
 		stdout("admin ran");
 		exitCode(3);
 	}));
@@ -328,7 +328,7 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 			let result: Awaited<ReturnType<typeof crustBuild>>;
 			try {
-				result = await captureExecute(new Crust("test").add(buildCommand), [
+				result = await captureExecute(defineCommand("test").add(buildCommand), [
 					"build",
 					"--no-validate",
 					"--no-typecheck",
@@ -398,7 +398,7 @@ describe.skipIf(seaNodeDir === null || host === null || npm === null)(
 			const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 			let result: Awaited<ReturnType<typeof crustBuild>>;
 			try {
-				result = await captureExecute(new Crust("test").add(buildCommand), [
+				result = await captureExecute(defineCommand("test").add(buildCommand), [
 					"build",
 					"--no-validate",
 					"--no-typecheck",

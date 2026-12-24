@@ -6,7 +6,7 @@ import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { snapshot as snapshotApp } from "./invocation.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
 import { run } from "./run-invocation.ts";
@@ -54,9 +54,9 @@ function buildTree() {
 }
 
 async function snapshotWithFlags(flags: FlagsDef) {
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.flags(flags)
-		.command("ls", (cmd) => cmd.action(({ rootCommand }) => rootCommand));
+		.add(defineCommand("ls").action(({ rootCommand }) => rootCommand));
 	const outcome = await run(app, ["ls"]);
 	if (outcome.status !== "completed") {
 		throw new Error("Expected the ls action to return the root snapshot");
@@ -100,7 +100,7 @@ describe("snapshotCommand", () => {
 			},
 		};
 		const snapshot = await snapshotApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.args({ name: "level", schema: z.enum(["low", "high"]) })
 				.flags({
 					port: { type: "string", schema: z.coerce.number() },
@@ -130,7 +130,7 @@ describe("snapshotCommand", () => {
 
 	it("checks a delimited schema against omission, not an explicit empty array", async () => {
 		const schema = z.array(z.string());
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args(
 				{ name: "files", variadic: true, schema },
 				{ name: "extra", variadic: "afterDoubleDash", schema },
@@ -147,7 +147,7 @@ describe("snapshotCommand", () => {
 	it("shows a schema that validates asynchronously or throws on a missing value as optional", async () => {
 		const standard = { version: 1 as const, vendor: "test" };
 		const snapshot = await snapshotApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.flags({
 					later: {
 						type: "string",
@@ -179,7 +179,7 @@ describe("snapshotCommand", () => {
 
 	it("calls no schema with a missing value when an action reads only command metadata", async () => {
 		const seen: Array<unknown> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				tag: {
 					type: "string",
@@ -242,7 +242,7 @@ describe("snapshotCommand", () => {
 
 	it("projects hidden, deprecated, and an exclusive group's members", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.flags({
 					old: { type: "string", hidden: true, deprecated: "Use --new.", requires: ["scope"] },
 					scope: {
@@ -251,7 +251,7 @@ describe("snapshotCommand", () => {
 						flags: { "org-id": { type: "string", short: "o" }, all: { type: "boolean" } },
 					},
 				})
-				.add(defineCommand("scan", { deprecated: "Use `scout`." }, (c) => c.action(() => {}))),
+				.add(defineCommand("scan", { deprecated: "Use `scout`." }).action(() => {})),
 		);
 		expect(snapshot.flags).toEqual({
 			old: {
@@ -276,19 +276,15 @@ describe("snapshotCommand", () => {
 
 	it("marks the commands and flags an Extension contributes with its id", async () => {
 		const tooling = "tooling";
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ verbose: { type: "boolean" } })
 			.extend(
 				defineExtension(tooling)
 					.globalFlags({ trace: { type: "boolean" } })
 					.flags({ root: { type: "boolean" } })
-					.add(
-						defineCommand("manage", (command) =>
-							command.command("sub", (sub) => sub.action(() => {})),
-						),
-					),
+					.add(defineCommand("manage").add(defineCommand("sub").action(() => {}))),
 			)
-			.add(defineCommand("build", (command) => command.action(() => {})));
+			.add(defineCommand("build").action(() => {}));
 		const snapshot = await snapshotApp(app);
 		expect(snapshot.extension).toBeUndefined();
 		expect(snapshot.flags.verbose?.extension).toBeUndefined();
@@ -347,14 +343,14 @@ describe("keys packages add", () => {
 	});
 
 	it("passes them through on lazily projected children and Extension commands", async () => {
-		const command = defineCommand("deploy", extraValues({ mcp: false }), (c) =>
-			c.flags({ mode: flag }).action(() => {}),
-		);
+		const command = defineCommand("deploy", extraValues({ mcp: false }))
+			.flags({ mode: flag })
+			.action(() => {});
 		const tool = defineExtension("tool").add(
-			defineCommand("serve", extraValues({ mcp: false }), (c) => c.action(() => {})),
+			defineCommand("serve", extraValues({ mcp: false })).action(() => {}),
 		);
 		const seen: Array<unknown> = [];
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(
 				tool,
 				// Owns the keys, so the definition check passes.
@@ -381,7 +377,7 @@ describe("keys packages add", () => {
 	it("leaves an argument's key alone when a flag field has its name", async () => {
 		const env = { hint: "local" };
 		const owned = { env, aliases: "abc", negatable: false, deprecated: "x" };
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(defineExtension("owner").owns(...extraKeys(...Object.keys(owned))))
 			.args({ name: "file", type: "string", required: true, ...extraValues(owned) })
 			.action(() => {});
@@ -424,7 +420,10 @@ describe("command metadata sections", () => {
 				calls += 1;
 				return [{ command: [], title: "Notes", body: "Body" }];
 			});
-		const app = () => new Crust("cli").extend(docs).action(() => {});
+		const app = () =>
+			defineCommand("cli")
+				.extend(docs)
+				.action(() => {});
 		await run(app(), []);
 		expect(calls).toBe(1);
 
@@ -450,7 +449,9 @@ describe("command metadata sections", () => {
 				// A built CLI does not explain a path it cannot resolve, but must still stop at it.
 				return [{ command: attempt === 2 ? ["missing"] : [], title: "Late", body: "Body" }];
 			});
-			const retried = new Crust("cli").extend(docs, flaky).action(() => {});
+			const retried = defineCommand("cli")
+				.extend(docs, flaky)
+				.action(() => {});
 			await expect(snapshotApp(retried)).rejects.toThrow("not readable yet");
 			await expect(snapshotApp(retried)).rejects.toThrow("section target");
 			expect((await snapshotApp(retried)).meta.sections).toEqual([
@@ -478,19 +479,17 @@ describe("command metadata sections", () => {
 			];
 		});
 		const second = defineExtension("second")
-			.add(defineCommand("generated", (command) => command))
+			.add(defineCommand("generated"))
 			.sections(() => [{ command: [], title: "Second root", body: "Second body" }]);
-		const app = new Crust("cli", {
+		const app = defineCommand("cli", {
 			sections: [{ title: "Root guide", body: "Root body" }],
 		})
 			.extend(first)
 			.extend(second)
 			.add(
-				defineCommand(
-					"build",
-					{ sections: [{ title: "Build guide", body: "Authored body" }] },
-					(command) => command.action(() => {}),
-				),
+				defineCommand("build", {
+					sections: [{ title: "Build guide", body: "Authored body" }],
+				}).action(() => {}),
 			);
 
 		const snapshot = await snapshotApp(app);
@@ -520,9 +519,9 @@ describe("command metadata sections", () => {
 				seen.push(snapshot);
 				return [{ command: [], title: name, body: `${name} body` }];
 			});
-		const plain = new Crust("cli", { sections: authored })
+		const plain = defineCommand("cli", { sections: authored })
 			.extend(defineExtension("silent").flags({ extra: { type: "boolean" } }))
-			.add(defineCommand("build", (command) => command.action(() => {})));
+			.add(defineCommand("build").action(() => {}));
 		const contributed = plain.extend(contribute("first")).extend(contribute("second"));
 
 		// No callback: the snapshot is purely authored.
@@ -547,15 +546,11 @@ describe("command metadata sections", () => {
 	it("normalizes object and mixed section consumers for authored and contributed sections", async () => {
 		const agentDocs = defineExtension("agent-docs");
 		const terminal = "terminal";
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.add(
-				defineCommand(
-					"build",
-					{
-						sections: [{ title: "Agent notes", body: "Agent body", only: [agentDocs] }],
-					},
-					(command) => command,
-				),
+				defineCommand("build", {
+					sections: [{ title: "Agent notes", body: "Agent body", only: [agentDocs] }],
+				}),
 			)
 			.extend(
 				defineExtension("docs").sections(() => [
@@ -583,9 +578,9 @@ describe("command metadata sections", () => {
 
 	it("rejects unknown and aliased contribution paths", async () => {
 		for (const command of [["missing"], ["b"], ["constructor"], ["__proto__"], ["toString"]]) {
-			const app = new Crust("cli")
+			const app = defineCommand("cli")
 				.extend(defineExtension("docs").sections(() => [{ command, title: "Notes", body: "Body" }]))
-				.add(defineCommand("build", { aliases: ["b"] }, (builder) => builder));
+				.add(defineCommand("build", { aliases: ["b"] }));
 
 			const rejection = {
 				code: "DEFINITION",
@@ -603,19 +598,19 @@ describe("command metadata sections", () => {
 
 	it("prepares only the routed path when an Extension contributes sections", async () => {
 		const configured: Array<string> = [];
-		const failure = new Error("broken recipe");
-		const app = new Crust("cli")
+		const failure = new Error("broken declaration");
+		const app = defineCommand("cli")
 			.extend(
 				defineExtension("docs").sections((snapshot) => [
 					{ command: ["good"], title: "About", body: snapshot.meta.name },
 				]),
 			)
 			.add(
-				defineCommand("good", (c) => {
+				defineCommand("good").defer((c) => {
 					configured.push("good");
 					return c.action(({ command }) => command.meta.sections);
 				}),
-				defineCommand("bad", () => {
+				defineCommand("bad").defer(() => {
 					configured.push("bad");
 					throw failure;
 				}),
@@ -632,7 +627,7 @@ describe("command metadata sections", () => {
 	it("keeps Extension sections out of the authored snapshot, even when read later", async () => {
 		let authored: CommandSnapshot | undefined;
 		const seen: Array<CommandSnapshot> = [];
-		const app = new Crust("cli", { sections: [{ title: "Root guide", body: "Root body" }] })
+		const app = defineCommand("cli", { sections: [{ title: "Root guide", body: "Root body" }] })
 			.extend(
 				defineExtension("docs")
 					.sections((snapshot) => {
@@ -646,7 +641,7 @@ describe("command metadata sections", () => {
 						seen.push(ctx.rootCommand);
 					}),
 			)
-			.add(defineCommand("build", (command) => command.action(() => {})));
+			.add(defineCommand("build").action(() => {}));
 
 		// Twice: the second run may reuse projections across invocations.
 		await run(app, ["build"]);
@@ -661,7 +656,7 @@ describe("command metadata sections", () => {
 		expect(authored?.subCommands.build?.meta.sections).toBeUndefined();
 
 		// A childless root is fully built at preparation, so it is eligible for shared projections.
-		const solo = new Crust("solo").extend(
+		const solo = defineCommand("solo").extend(
 			defineExtension("docs")
 				.sections(() => [{ command: [], title: "Root extra", body: "x" }])
 				.setup((ctx) => {
@@ -675,7 +670,7 @@ describe("command metadata sections", () => {
 	it("rejects malformed authored section data", () => {
 		const badSections = [[{ title: "   ", body: "Body" }], [{ title: "Notes", body: "" }]];
 		for (const sections of badSections) {
-			expect(() => new Crust("cli", { sections })).toThrow(
+			expect(() => defineCommand("cli", { sections })).toThrow(
 				expect.objectContaining({
 					code: "DEFINITION",
 					details: {
@@ -689,10 +684,10 @@ describe("command metadata sections", () => {
 	});
 
 	it("rejects CR/LF in authored and contributed section titles", async () => {
-		expect(
-			() => new Crust("cli", { sections: [{ title: "Injected\nheading", body: "Body" }] }),
+		expect(() =>
+			defineCommand("cli", { sections: [{ title: "Injected\nheading", body: "Body" }] }),
 		).toThrow(CrustError);
-		const contributed = new Crust("cli").extend(
+		const contributed = defineCommand("cli").extend(
 			defineExtension("docs").sections(() => [
 				{ command: [], title: "Injected\rheading", body: "Body" },
 			]),

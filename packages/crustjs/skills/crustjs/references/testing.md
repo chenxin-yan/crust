@@ -20,15 +20,15 @@ Use `runInteractive` from `crustjs/testing/interactive`. Merely giving capture a
 
 ```ts
 import { input } from "@crustjs/prompts";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { runInteractive } from "crustjs/testing/interactive";
 
-const app = new Crust("my-cli").command("greet", (command) =>
-	command.action(async ({ stdout }) => {
-		const name = await input({ message: "Name?" });
-		stdout(`Hello, ${name}`);
-	}),
-);
+const greet = defineCommand("greet").action(async ({ stdout }) => {
+	const name = await input({ message: "Name?" });
+	stdout(`Hello, ${name}`);
+});
+
+const app = defineCommand("my-cli").add(greet);
 
 const session = runInteractive(app, ["greet"]);
 await session.waitFor(/Name/);

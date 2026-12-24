@@ -1,7 +1,7 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
 import type { BuildReport } from "../api/extension.ts";
-import type { MaterializeCommandDefinition } from "./extensions-install.ts";
+import type { AnyCommandDefinition } from "./crust.ts";
 import { buildExtensionTree } from "./invocation.ts";
 import { commandDefinitionInternal } from "./node.ts";
 import type { CommandNode } from "./node.ts";
@@ -31,8 +31,7 @@ function normalizeArtifactPath(path: string): string {
 
 /**
  * Writes which file defines each command, as `defineCommand()` recorded it, beside the snapshot
- * (`command-sources.json`): the build prints its command tree from it. A command made with
- * `.command()` has no file of its own.
+ * (`command-sources.json`): the build prints its command tree from it.
  */
 async function writeCommandSources(root: CommandNode, dir: string): Promise<void> {
 	const { writeFile } = process.getBuiltinModule("node:fs/promises");
@@ -41,7 +40,7 @@ async function writeCommandSources(root: CommandNode, dir: string): Promise<void
 	const walk = (node: CommandNode, path: Array<string>): void => {
 		for (const entry of node.children.byName.values()) {
 			const at = [...path, entry.name];
-			const file = entry.definition?.[commandDefinitionInternal].source;
+			const file = entry.definition[commandDefinitionInternal].source;
 			if (file !== undefined) {
 				sources.push({ path: at, file });
 			}
@@ -54,16 +53,12 @@ async function writeCommandSources(root: CommandNode, dir: string): Promise<void
 
 /** Write the Command Snapshot and, when a build output directory is set, Extension artifacts and the Build Report. */
 export async function writeSnapshotProtocol(
-	node: CommandNode,
+	definition: AnyCommandDefinition,
 	snapshotPath: string,
-	materializeCommandDefinition: MaterializeCommandDefinition,
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
-	const { rootNode, extensions: installed } = buildExtensionTree(
-		node,
-		materializeCommandDefinition,
-	);
+	const { rootNode, extensions: installed } = buildExtensionTree(definition);
 	// Every build hook sees this one snapshot, so no section may read a file a build hook writes.
 	const snapshot = snapshotCommand(rootNode);
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];

@@ -2,7 +2,8 @@ import { getTerminalSignal } from "@crustjs/utils/terminal";
 import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from "vite-plus/test";
 
 import { defined, lineSink } from "../../tests/helpers.ts";
-import { execute, Crust, defineContext, defineExtension } from "../index.ts";
+import { execute, defineCommand, defineContext, defineExtension } from "../index.ts";
+import type { AnyCrust } from "../index.ts";
 import { run } from "./run-invocation.ts";
 
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
@@ -32,7 +33,7 @@ async function cancelUnderRenderer(withCleanup: boolean) {
 	const cleanups: Array<unknown> = [];
 	const stderr: Array<string> = [];
 	const exitCode = execute(
-		new Crust("cli")
+		defineCommand("cli")
 			.extend(
 				defineExtension("render")
 					.onError((_error, ctx) => () => ctx.stderr("unexpected failure"))
@@ -86,7 +87,7 @@ describe("invocation cancellation signal", () => {
 	it("run() forwards the caller signal and reports its AbortError as a failed outcome", async () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
-		const outcome = run(new Crust("cli").action(action), [], {}, { signal: controller.signal });
+		const outcome = run(defineCommand("cli").action(action), [], {}, { signal: controller.signal });
 
 		await ready;
 		controller.abort(new DOMException("Caller cancelled.", "AbortError"));
@@ -107,7 +108,10 @@ describe("invocation cancellation signal", () => {
 			return waitForSignal({ signal });
 		});
 		const outcome = run(
-			new Crust("cli").provide(resource()).action(({ ctx }) => ctx.resource),
+			defineCommand("cli")
+				.provide(resource())
+				.use(resource)
+				.action(({ ctx }) => ctx.resource),
 			[],
 			{},
 			{ signal: controller.signal },
@@ -123,7 +127,7 @@ describe("invocation cancellation signal", () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
 		const stderr: Array<string> = [];
-		const exitCode = execute(new Crust("cli").action(action), {
+		const exitCode = execute(defineCommand("cli").action(action), {
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 			signal: controller.signal,
@@ -143,7 +147,7 @@ describe("invocation cancellation signal", () => {
 		const started = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();
 		const exitCode = execute(
-			new Crust("cli").action(async ({ signal }) => {
+			defineCommand("cli").action(async ({ signal }) => {
 				started.resolve();
 				await released.promise;
 				signal.throwIfAborted();
@@ -164,7 +168,7 @@ describe("invocation cancellation signal", () => {
 		const { ready, action } = awaitingSignal();
 		const controller = new AbortController();
 		const stderr: Array<string> = [];
-		const exitCode = execute(new Crust("cli").action(action), {
+		const exitCode = execute(defineCommand("cli").action(action), {
 			argv: [],
 			io: { stdout: { write() {} }, stderr: lineSink(stderr) },
 			signal: controller.signal,
@@ -192,13 +196,14 @@ describe("invocation cancellation signal", () => {
 				});
 			});
 			const exitCode = execute(
-				new Crust("cli")
+				defineCommand("cli")
 					.provide(resource())
 					.extend(
 						defineExtension("errors").onError((error) => {
 							seen.push(error);
 						}),
 					)
+					.use(resource)
 					.action(async (ctx) => {
 						await ctx.ctx.resource;
 						return action(ctx);
@@ -236,7 +241,7 @@ describe("invocation cancellation signal", () => {
 				});
 			});
 			const exitCode = execute(
-				new Crust("cli")
+				defineCommand("cli")
 					.provide(resource())
 					.extend(
 						defineExtension("render").renderer((ctx) => ({
@@ -245,6 +250,7 @@ describe("invocation cancellation signal", () => {
 							cleanup: (error) => cleanups.push(error),
 						})),
 					)
+					.use(resource)
 					.action(async (ctx) => {
 						await ctx.ctx.resource;
 						return action(ctx);
@@ -269,7 +275,7 @@ describe("invocation cancellation signal", () => {
 		const seen: Array<unknown> = [];
 		const stderr: Array<string> = [];
 		const exitCode = execute(
-			new Crust("cli")
+			defineCommand("cli")
 				.extend(
 					defineExtension("errors")
 						.onError((_error, ctx) => () => ctx.stderr("unexpected failure"))
@@ -323,14 +329,18 @@ describe("invocation cancellation signal", () => {
 	it("keeps a suppressed SIGPIPE when the cleanup error is unreadable", async () => {
 		const onError = vi.fn(() => {});
 		const stderr: Array<string> = [];
-		const app = new Crust("app").extend(defineExtension("observer").onError(onError)).action(() => {
-			const closed = Object.assign(new DOMException("Closed", "AbortError"), { cause: "SIGPIPE" });
-			throw Object.defineProperty(new SuppressedError(null, closed), "error", {
-				get() {
-					throw new Error("unreadable");
-				},
+		const app = defineCommand("app")
+			.extend(defineExtension("observer").onError(onError))
+			.action(() => {
+				const closed = Object.assign(new DOMException("Closed", "AbortError"), {
+					cause: "SIGPIPE",
+				});
+				throw Object.defineProperty(new SuppressedError(null, closed), "error", {
+					get() {
+						throw new Error("unreadable");
+					},
+				});
 			});
-		});
 		expect(await execute(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(141);
 		expect(onError).not.toHaveBeenCalled();
 		expect(stderr).toEqual(["Error: [unreadable failure]"]);
@@ -348,9 +358,11 @@ describe("invocation cancellation signal", () => {
 					outcome.error.name = "Error";
 				}
 			});
-		const app = new Crust("cli").extend(observer).action(() => {
-			throw Object.assign(new Error("stop"), { name: "AbortError" });
-		});
+		const app = defineCommand("cli")
+			.extend(observer)
+			.action(() => {
+				throw Object.assign(new Error("stop"), { name: "AbortError" });
+			});
 		const stderr: Array<string> = [];
 		expect(await execute(app, { argv: [], io: { stderr: lineSink(stderr) } })).toBe(130);
 		expect(stderr).toEqual(["Cleanup failed: db close failed"]);
@@ -363,13 +375,14 @@ describe("invocation cancellation signal", () => {
 
 	it("labels a Context disposal failure after a postRun cancellation", async () => {
 		const db = defineContext("db").setup(() => failingConnection("db"));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.provide(db())
 			.extend(
 				defineExtension("stop").postRun(() => {
 					throw new DOMException("Cancelled", "AbortError");
 				}),
 			)
+			.use(db)
 			.action(async ({ ctx }) => {
 				await ctx.db;
 			});
@@ -381,7 +394,7 @@ describe("invocation cancellation signal", () => {
 	it("execute() skips onError for a postRun AbortError and exits 130", async () => {
 		const onError = vi.fn(() => {});
 		const exitCode = await execute(
-			new Crust("cli")
+			defineCommand("cli")
 				.extend(
 					defineExtension("late-abort")
 						.postRun(() => {
@@ -401,7 +414,7 @@ describe("invocation cancellation signal", () => {
 	it("execute() exits 1 for an action's SuppressedError that does not wrap cancellation", async () => {
 		const stderr: Array<string> = [];
 		const exitCode = await execute(
-			new Crust("cli").action(async () => {
+			defineCommand("cli").action(async () => {
 				// oxlint-disable-next-line eslint/no-underscore-dangle -- held only for its disposal, so never read
 				await using _connection = failingConnection();
 				throw new Error("query failed");
@@ -425,7 +438,7 @@ describe("invocation cancellation signal", () => {
 			let reason: unknown;
 			const cleanedUp = Promise.withResolvers<void>();
 			let listenersDuringCleanup = -1;
-			const app = new Crust("cli").action(async (ctx) => {
+			const app = defineCommand("cli").action(async (ctx) => {
 				try {
 					await action(ctx);
 				} finally {
@@ -455,7 +468,7 @@ describe("invocation cancellation signal", () => {
 
 		expect(
 			await execute(
-				new Crust("cli").action(() => {}),
+				defineCommand("cli").action(() => {}),
 				{ argv: [] },
 			),
 		).toBe(0);
@@ -472,7 +485,7 @@ describe("invocation cancellation signal", () => {
 			const released = Promise.withResolvers<void>();
 			const stderr: Array<string> = [];
 			const exitCode = execute(
-				new Crust("cli")
+				defineCommand("cli")
 					.extend(
 						defineExtension("errors").onError(
 							(error, ctx) => () => ctx.stderr(`reported: ${String(error)}`),
@@ -499,12 +512,12 @@ describe("invocation cancellation signal", () => {
 	);
 
 	it.each([
-		["execute() with injected io", (app: Crust) => execute(app, { argv: [], io: quiet })],
-		["execute() on the process streams", (app: Crust) => execute(app, { argv: [] })],
-		["run()", (app: Crust) => run(app, [])],
+		["execute() with injected io", (app: AnyCrust) => execute(app, { argv: [], io: quiet })],
+		["execute() on the process streams", (app: AnyCrust) => execute(app, { argv: [] })],
+		["run()", (app: AnyCrust) => run(app, [])],
 	] as const)("%s exposes the invocation signal to terminal libraries", async (_, invoke) => {
 		let seen: [AbortSignal | undefined, AbortSignal] | undefined;
-		const app = new Crust("cli").action(async ({ signal }) => {
+		const app = defineCommand("cli").action(async ({ signal }) => {
 			await Promise.resolve();
 			seen = [getTerminalSignal(), signal];
 		});
@@ -523,7 +536,7 @@ describe("invocation cancellation signal", () => {
 		const before = process.listenerCount("SIGINT");
 		const { ready, action } = awaitingSignal();
 		const released = Promise.withResolvers<void>();
-		const app = new Crust("cli").action(async (ctx) => {
+		const app = defineCommand("cli").action(async (ctx) => {
 			try {
 				await action(ctx);
 			} finally {
@@ -566,9 +579,10 @@ describe("invocation cancellation signal", () => {
 				seen.push(ctx.signal);
 				return () => {};
 			});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(probe)
 			.provide(dependency(), resource())
+			.use(resource)
 			.action(async ({ ctx, signal }) => {
 				seen.push(signal);
 				await ctx.resource;

@@ -1,5 +1,5 @@
 //#region quick-example
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { defineEnv } from "crustjs/env";
 
 const env = defineEnv("env", {
@@ -9,13 +9,17 @@ const env = defineEnv("env", {
 	TAGS: { type: "string", multiple: true, delimiter: "," },
 });
 
-export const app = new Crust("app").provide(env()).command("serve", (cmd) =>
-	cmd.action(async ({ ctx, stdout }) => {
-		const { DATABASE_URL, PORT } = await ctx.env;
-		//      ^?
-		stdout(`listening on ${PORT} for ${DATABASE_URL.host}`);
-	}),
-);
+export const app = defineCommand("app")
+	.provide(env())
+	.add(
+		defineCommand("serve")
+			.use(env)
+			.action(async ({ ctx, stdout }) => {
+				const { DATABASE_URL, PORT } = await ctx.env;
+				//      ^?
+				stdout(`listening on ${PORT} for ${DATABASE_URL.host}`);
+			}),
+	);
 //#endregion
 
 //#region source

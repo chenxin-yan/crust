@@ -7,7 +7,7 @@ import { defineContext } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { commandInputFields, commandInputSchema, parseCommandInput } from "./command-input.ts";
-import { Crust, defineCommand } from "./crust.ts";
+import { defineCommand } from "./crust.ts";
 import { snapshot as snapshotApp } from "./invocation.ts";
 import type { ArgSnapshot, CommandSnapshot } from "./snapshot.ts";
 
@@ -27,29 +27,27 @@ function withInputJsonSchema(jsonSchema: JsonObject) {
 	};
 }
 
-const send = defineCommand("send", (c) =>
-	c
-		.args(
-			{ name: "target", type: "string", required: true, description: "Where" },
-			{ name: "level", type: "string", choices: ["low", "high"], default: "low" },
-			// Every variadic mode is an array of its values.
-			{ name: "files", type: "path", variadic: "passthrough" },
-		)
-		.flags({
-			count: { type: "number", required: true, default: 1 },
-			"dry-run": { type: "boolean" },
-			origin: { type: "url", multiple: true },
-			home: { type: "url" },
-			payload: { type: "json", description: "Any JSON" },
-			port: { type: "string", parse: Number },
-			mode: { type: "string", schema: passthrough },
-		})
-		.action(noop),
-);
+const send = defineCommand("send")
+	.args(
+		{ name: "target", type: "string", required: true, description: "Where" },
+		{ name: "level", type: "string", choices: ["low", "high"], default: "low" },
+		// Every variadic mode is an array of its values.
+		{ name: "files", type: "path", variadic: "passthrough" },
+	)
+	.flags({
+		count: { type: "number", required: true, default: 1 },
+		"dry-run": { type: "boolean" },
+		origin: { type: "url", multiple: true },
+		home: { type: "url" },
+		payload: { type: "json", description: "Any JSON" },
+		port: { type: "string", parse: Number },
+		mode: { type: "string", schema: passthrough },
+	})
+	.action(noop);
 
 async function sendSnapshot() {
 	return defined(
-		(await snapshotApp(new Crust("cli").add(send))).subCommands.send,
+		(await snapshotApp(defineCommand("cli").add(send))).subCommands.send,
 		"the send command",
 	);
 }
@@ -61,13 +59,13 @@ const yesContext = defineContext("yes")
 
 /** An app whose `go` command parses an Extension flag and a Context-owned flag. */
 async function extendedSnapshot() {
-	const app = new Crust("cli")
+	const app = defineCommand("cli")
 		.extend(
 			defineExtension(presentation)
 				.globalFlags({ input: { type: "string" }, help: { type: "boolean" } })
 				.provide(yesContext()),
 		)
-		.add(defineCommand("go", (c) => c.use(yesContext).action(noop)));
+		.add(defineCommand("go").use(yesContext).action(noop));
 	return defined((await snapshotApp(app)).subCommands.go, "the go command");
 }
 
@@ -100,7 +98,7 @@ describe("commandInputSchema", () => {
 			},
 		};
 		const ordinary = { value: 1 };
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				cycle: { type: "json", default: cycle },
 				bigint: { type: "json", default: 1n, required: true },
@@ -122,7 +120,7 @@ describe("commandInputSchema", () => {
 	});
 
 	it("omits defaults containing non-finite numbers, which JSON would publish as null", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				limit: { type: "number", default: Infinity },
 				bounds: { type: "number", multiple: true, default: [0, -Infinity] },
@@ -136,7 +134,7 @@ describe("commandInputSchema", () => {
 	});
 
 	it("advertises JSON.stringify copies of defaults, dropping nested entries JSON cannot hold", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				config: { type: "json", default: { keep: 1, gone: undefined, fn: noop } },
 			})
@@ -146,16 +144,14 @@ describe("commandInputSchema", () => {
 	});
 
 	it("requires the parsed flag but not fields whose schema accepts omission", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("check", (c) =>
-				c
-					.args({ name: "id", schema: passthrough })
-					.flags({
-						on: { type: "boolean", schema: passthrough },
-						level: { type: "string", parse: Number, required: true },
-					})
-					.action(noop),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("check")
+				.args({ name: "id", schema: passthrough })
+				.flags({
+					on: { type: "boolean", schema: passthrough },
+					level: { type: "string", parse: Number, required: true },
+				})
+				.action(noop),
 		);
 		const schema = commandInputSchema(
 			defined((await snapshotApp(app)).subCommands.check, "the check command"),
@@ -171,7 +167,7 @@ describe("commandInputSchema", () => {
 	});
 
 	it("advertises a schema's input JSON Schema when run() accepts its type", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args(
 				{ name: "level", schema: z.enum(["low", "high"]), description: "How loud" },
 				{ name: "names", schema: z.array(z.string().min(3)), variadic: true },
@@ -210,7 +206,7 @@ describe("commandInputSchema", () => {
 			allOf: [{ $ref: "#/$defs/Name" }],
 			$defs: { Name: { minLength: 1 } },
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			// @ts-expect-error -- a variadic hands its schema string[]; only the JSON Schema mapping is tested
 			.args({ name: "ids", schema: z.string(), variadic: true })
 			.flags({
@@ -242,7 +238,7 @@ describe("commandInputSchema", () => {
 
 	it("advertises a json flag's schema input JSON Schema, whatever its type", async () => {
 		const user = z.object({ name: z.string(), role: z.enum(["admin", "member"]).optional() });
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				body: { type: "json", schema: user, description: "User" },
 				any: { type: "json", schema: z.union([z.string(), z.number()]) },
@@ -272,7 +268,7 @@ describe("commandInputSchema", () => {
 				return z.array(node);
 			},
 		});
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({
 				pointer: { type: "json", schema: z.object({ $ref: z.string(), name: z.string() }) },
 				literal: {
@@ -293,13 +289,11 @@ describe("commandInputSchema", () => {
 	});
 
 	it("accepts prototype-named definitions as own properties", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("probe", (c) =>
-				c
-					.args({ name: "__proto__", type: "string" })
-					.flags({ constructor: { type: "string" }, hasOwnProperty: { type: "boolean" } })
-					.action(noop),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("probe")
+				.args({ name: "__proto__", type: "string" })
+				.flags({ constructor: { type: "string" }, hasOwnProperty: { type: "boolean" } })
+				.action(noop),
 		);
 		const { properties } = commandInputSchema(
 			defined((await snapshotApp(app)).subCommands.probe, "the probe command"),
@@ -319,16 +313,14 @@ describe("commandInputSchema", () => {
 	});
 
 	it("leaves env-backed flags optional and names the variable", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("login", (c) =>
-				c
-					.flags({
-						token: { type: "string", env: "TOKEN", required: true, description: "Token" },
-						user: { type: "string", env: ["USER_NAME", "USER"] },
-						scope: { type: "string", required: true },
-					})
-					.action(noop),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("login")
+				.flags({
+					token: { type: "string", env: "TOKEN", required: true, description: "Token" },
+					user: { type: "string", env: ["USER_NAME", "USER"] },
+					scope: { type: "string", required: true },
+				})
+				.action(noop),
 		);
 		const schema = commandInputSchema(
 			defined((await snapshotApp(app)).subCommands.login, "the login command"),
@@ -346,16 +338,14 @@ describe("commandInputSchema", () => {
 	});
 
 	it("maps integer, count, min, and max to JSON Schema", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("scale", (c) =>
-				c
-					.args({ name: "replicas", type: "integer", min: 1 })
-					.flags({
-						ratio: { type: "number", min: 0, max: 1 },
-						verbose: { type: "count", short: "v" },
-					})
-					.action(noop),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("scale")
+				.args({ name: "replicas", type: "integer", min: 1 })
+				.flags({
+					ratio: { type: "number", min: 0, max: 1 },
+					verbose: { type: "count", short: "v" },
+				})
+				.action(noop),
 		);
 		const { properties } = commandInputSchema(
 			defined((await snapshotApp(app)).subCommands.scale, "the scale command"),
@@ -369,15 +359,13 @@ describe("commandInputSchema", () => {
 	});
 
 	it("publishes only finite bounds, which are the ones that reject a value", async () => {
-		const app = new Crust("cli").add(
-			defineCommand("go", (c) =>
-				c
-					.flags({
-						a: { type: "number", max: Number.POSITIVE_INFINITY },
-						b: { type: "integer", min: Number.NaN, max: 3 },
-					})
-					.action(noop),
-			),
+		const app = defineCommand("cli").add(
+			defineCommand("go")
+				.flags({
+					a: { type: "number", max: Number.POSITIVE_INFINITY },
+					b: { type: "integer", min: Number.NaN, max: 3 },
+				})
+				.action(noop),
 		);
 		const { properties } = commandInputSchema(
 			defined((await snapshotApp(app)).subCommands.go, "the go command"),
@@ -387,7 +375,7 @@ describe("commandInputSchema", () => {
 	});
 
 	it("maps an exclusive group to one { flag, value } object per listed member", async () => {
-		const app = new Crust("cli").flags({
+		const app = defineCommand("cli").flags({
 			scope: {
 				type: "exclusive",
 				required: true,
@@ -465,7 +453,7 @@ describe("commandInputSchema", () => {
 	});
 
 	it("leaves out a group with no listed member", async () => {
-		const app = new Crust("cli").flags({
+		const app = defineCommand("cli").flags({
 			scope: { type: "exclusive", flags: { legacy: { type: "boolean", hidden: true } } },
 			target: {
 				type: "exclusive",
@@ -482,22 +470,18 @@ describe("commandInputSchema", () => {
 
 	it("rejects an arg and flag sharing a name, naming the path", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.add(
-					defineCommand("x", (c) =>
-						c
-							.args({ name: "name", type: "string" })
-							.flags({ name: { type: "string" } })
-							.action(noop),
-					),
+					defineCommand("x")
+						.args({ name: "name", type: "string" })
+						.flags({ name: { type: "string" } })
+						.action(noop),
 				)
 				.add(
-					defineCommand("y", (c) =>
-						c
-							.args({ name: "out", type: "string" })
-							.flags({ out: { type: "url", hidden: true } })
-							.action(noop),
-					),
+					defineCommand("y")
+						.args({ name: "out", type: "string" })
+						.flags({ out: { type: "url", hidden: true } })
+						.action(noop),
 				)
 				.flags({ raw: { type: "string" } }),
 		);
@@ -517,7 +501,7 @@ describe("commandInputSchema", () => {
 
 describe("commandInputFields", () => {
 	it("lists arg names and url fields in declaration order", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "__proto__", type: "string" }, { name: "site", type: "url" })
 			.flags({ origin: { type: "url", multiple: true }, count: { type: "number" } });
 		expect(commandInputFields(await snapshotApp(app))).toEqual({
@@ -584,12 +568,10 @@ describe("parseCommandInput", () => {
 	});
 
 	it("binds args that share an Extension flag's name", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.extend(defineExtension(presentation).globalFlags({ input: { type: "string" } }))
 			.add(
-				defineCommand("echo", (c) =>
-					c.args({ name: "input", type: "string", required: true }).action(noop),
-				),
+				defineCommand("echo").args({ name: "input", type: "string", required: true }).action(noop),
 			);
 		const echo = defined((await snapshotApp(app)).subCommands.echo, "the echo command");
 		expect(commandInputSchema(echo, ["echo"]).required).toEqual(["input"]);
@@ -601,7 +583,7 @@ describe("parseCommandInput", () => {
 
 	it("binds prototype-named definitions as own properties", async () => {
 		const snapshot = await snapshotApp(
-			new Crust("cli")
+			defineCommand("cli")
 				.args({ name: "__proto__", type: "string" })
 				.flags({ constructor: { type: "string" } }),
 		);

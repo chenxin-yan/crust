@@ -23,7 +23,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { connect } from "node:net";
 
 import { isJsonObject } from "@crustjs/utils/json";
-import { run, Crust, defineCommand } from "crustjs";
+import { run, defineCommand } from "crustjs";
 import { bearerAuth, defineApi } from "crustjs/openapi";
 import type { BearerCredential } from "crustjs/openapi";
 
@@ -170,14 +170,12 @@ if (mode === "refresh" || mode === "force") {
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: `${issuerArg}/api`,
 	}).auth(bearer(source));
-	const cli = new Crust("acme")
+	const cli = defineCommand("acme")
 		.extend(acme.extension)
 		.add(
-			defineCommand("call", {}, (command) =>
-				command
-					.use(acme.client)
-					.action(async ({ ctx }) => (await (await ctx.api).fetch("/me")).status),
-			),
+			defineCommand("call")
+				.use(acme.client)
+				.action(async ({ ctx }) => (await (await ctx.api).fetch("/me")).status),
 		);
 	const outcome = await run(cli, ["call"]);
 	console.log(
@@ -278,16 +276,18 @@ if (mode === "refresh" || mode === "force") {
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: `${as.origin}/api`,
 	}).auth(bearer(source));
-	const cli = new Crust("acme").extend(acme.extension).add(
-		defineCommand("call", {}, (command) =>
-			command.use(acme.client).action(async ({ ctx }) => {
-				const api = await ctx.api;
-				const me = (await api.fetch("/me")).status;
-				const moved = await (await api.fetch("/moved")).json();
-				return { me, moved };
-			}),
-		),
-	);
+	const cli = defineCommand("acme")
+		.extend(acme.extension)
+		.add(
+			defineCommand("call")
+				.use(acme.client)
+				.action(async ({ ctx }) => {
+					const api = await ctx.api;
+					const me = (await api.fetch("/me")).status;
+					const moved = await (await api.fetch("/moved")).json();
+					return { me, moved };
+				}),
+		);
 	const outcome = await run(cli, ["call"]);
 	const result = outcome.status === "completed" ? outcome.result : outcome.status;
 	const api = { result, seen, tokenPosts };

@@ -12,7 +12,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import { isWithin } from "@crustjs/utils/path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { execute, Crust, defineCommand } from "../index.ts";
+import { execute, defineCommand } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import {
 	createStoreCacheAdapter,
@@ -292,7 +292,7 @@ describe("updateNotifier post-run hook", () => {
 		options: Partial<UpdateNotifierOptions> & { currentVersion?: string } = {},
 	) {
 		const exitCode = await execute(
-			new Crust(pkgName)
+			defineCommand(pkgName)
 				.extend(
 					updateNotifier({
 						currentVersion: "1.0.0",
@@ -314,7 +314,7 @@ describe("updateNotifier post-run hook", () => {
 	}
 
 	it("keeps a completed command successful when the terminal probe throws", async () => {
-		const app = new Crust(pkgName, { version: "1.0.0" })
+		const app = defineCommand(pkgName, { version: "1.0.0" })
 			.extend(updateNotifier({ packageName: pkgName }))
 			.action(() => {});
 		const exitCode = await execute(app, {
@@ -749,7 +749,7 @@ describe("updateNotifier post-run hook", () => {
 	describe("post-run ordering", () => {
 		it("does not run after a failed command", async () => {
 			const fetchFn = mockRegistryResponse("2.0.0");
-			const app = new Crust(pkgName)
+			const app = defineCommand(pkgName)
 				.extend(updateNotifier({ currentVersion: "1.0.0", packageName: pkgName }))
 				.action(() => {
 					throw new Error("command failed");
@@ -769,11 +769,11 @@ describe("updateNotifier post-run hook", () => {
 			mockRegistryResponse("5.0.0");
 			const built: Array<string> = [];
 			const command = (name: string) =>
-				defineCommand(name, (c) => {
+				defineCommand(name).defer((c) => {
 					built.push(name);
 					return c.action(({ stdout }) => stdout(name));
 				});
-			const app = new Crust(pkgName, { version: "1.0.0" })
+			const app = defineCommand(pkgName, { version: "1.0.0" })
 				.extend(updateNotifier({ packageName: pkgName, cache: false }))
 				.add(command("a"), command("b"));
 
@@ -791,7 +791,7 @@ describe("updateNotifier post-run hook", () => {
 			mockRegistryFailure();
 
 			let commandExecuted = false;
-			const app = new Crust(pkgName, { description: "Test" })
+			const app = defineCommand(pkgName, { description: "Test" })
 				.extend(updateNotifier({ currentVersion: "1.0.0", packageName: pkgName }))
 				.action(() => {
 					commandExecuted = true;

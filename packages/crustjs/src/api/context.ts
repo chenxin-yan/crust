@@ -7,24 +7,12 @@ import type {
 	FlagsDef,
 	InferFlags,
 	InvocationIO,
-	MergeFlags,
 	MergeProviders,
 	CommandSectionInput,
 	NoKeys,
 } from "../types.ts";
-import type {
-	ContextOwnedFlags,
-	FlagRecordErrors,
-	FlagsInput,
-	DefinedFlags,
-} from "../validation/flags.brands.ts";
-import type {
-	IsAny,
-	IsStaticTuple,
-	IsUnion,
-	IsClosedName,
-	UnionToIntersection,
-} from "../validation/shared.ts";
+import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/flags.brands.ts";
+import type { IsAny, IsStaticTuple, IsUnion, IsClosedName } from "../validation/shared.ts";
 import { carryContextRuntime, contextSources, definingOf, sealHandle } from "./context-keys.ts";
 import type { Defining, DefiningOf } from "./context-keys.ts";
 
@@ -216,20 +204,6 @@ export type ContextsOutput<Cs extends ReadonlyArray<AnyContextInstance>> =
 						: never
 				>;
 
-type StaticContextsOwnedFlags<
-	Cs extends ReadonlyArray<unknown>,
-	Acc extends FlagsDef = NoKeys,
-> = Cs extends readonly [...infer Init, infer Last]
-	? StaticContextsOwnedFlags<Init, MergeFlags<ContextOwnedFlags<Last>, Acc>>
-	: Acc;
-
-export type ContextsOwnedFlags<Cs extends ReadonlyArray<AnyContextInstance>> =
-	IsStaticTuple<Cs> extends true
-		? StaticContextsOwnedFlags<FoldableContexts<Cs>>
-		: keyof UnionToIntersection<ContextOwnedFlags<Cs[number]>> extends never
-			? NoKeys
-			: FlagsDef;
-
 // The value is read from the instances' setup, not from `.of()`'s parameter: an erased factory's
 // takes `never`, and its value is unknown.
 type FactoryOutput<F> = F extends AnyContextFactory
@@ -331,9 +305,8 @@ export interface ContextBuilder<
 		...factories: Fs
 	): ContextBuilder<Name, readonly [...Use, ...Fs], OF>;
 	/**
-	 * Own flags, which setup reads from `flags`. A command parses them where its `ctx` exposes
-	 * this Context: the providing command and inline `.command()` children after it, and
-	 * reusable commands that `.use()` it (or a Context that depends on it).
+	 * Own flags, which setup reads from `flags`. A command parses them when it or an active
+	 * Extension hook uses this Context, directly or through another Context.
 	 * Takes one record keyed by flag name; repeated calls accumulate.
 	 */
 	flags<const F extends FlagsInput>(

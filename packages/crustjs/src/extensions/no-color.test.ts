@@ -1,7 +1,7 @@
 import { createStyle, red } from "@crustjs/style";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { bindInput, Crust, defineExtension } from "../index.ts";
+import { bindInput, defineCommand, defineExtension } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { help } from "./help.ts";
 import { noColor } from "./no-color.ts";
@@ -22,9 +22,11 @@ describe("noColor", () => {
 		vi.stubEnv("NO_COLOR", "1");
 		let seenNoColor: string | undefined = "unset";
 
-		const app = new Crust("app").extend(noColor()).action(() => {
-			seenNoColor = process.env.NO_COLOR;
-		});
+		const app = defineCommand("app")
+			.extend(noColor())
+			.action(() => {
+				seenNoColor = process.env.NO_COLOR;
+			});
 
 		await captureExecute(app, ["--color"]);
 
@@ -36,10 +38,14 @@ describe("noColor", () => {
 		const { promise: blockA, resolve: releaseA } = Promise.withResolvers<void>();
 		let ranB = false;
 
-		const appA = new Crust("a").extend(noColor()).action(() => blockA);
-		const appB = new Crust("b").extend(noColor()).action(() => {
-			ranB = true;
-		});
+		const appA = defineCommand("a")
+			.extend(noColor())
+			.action(() => blockA);
+		const appB = defineCommand("b")
+			.extend(noColor())
+			.action(() => {
+				ranB = true;
+			});
 
 		// A (--color) starts and stays pending; B (--no-color) must be rejected
 		// in setup rather than flipping the shared env under A.
@@ -79,10 +85,14 @@ describe("noColor", () => {
 		const { promise: blockA, resolve: releaseA } = Promise.withResolvers<void>();
 		let seenNoColorB: string | undefined = "unset";
 
-		const appA = new Crust("a").extend(noColor()).action(() => blockA);
-		const appB = new Crust("b").extend(noColor()).action(() => {
-			seenNoColorB = process.env.NO_COLOR;
-		});
+		const appA = defineCommand("a")
+			.extend(noColor())
+			.action(() => blockA);
+		const appB = defineCommand("b")
+			.extend(noColor())
+			.action(() => {
+				seenNoColorB = process.env.NO_COLOR;
+			});
 
 		const runA = captureExecute(appA, ["--color"]);
 		expect((await captureExecute(appB, ["--color"])).exitCode).toBe(0);
@@ -111,15 +121,29 @@ describe("noColor", () => {
 		for (const [app, argv] of [
 			// Rendered after cleanup restored what setup applied.
 			[
-				new Crust("app").extend(noColor(), observer, failingPostRun).action(() => {}),
+				defineCommand("app")
+					.extend(noColor(), observer, failingPostRun)
+					.action(() => {}),
 				["--no-color"],
 			],
-			[new Crust("app").extend(observer, noColor()).action(() => {}), ["--bogus", "--no-color"]],
-			[new Crust("app").extend(failingSetup, noColor(), observer).action(() => {}), ["--no-color"]],
 			[
-				new Crust("app").extend(noColor(), observer).action(() => {
-					throw new Error("boom");
-				}),
+				defineCommand("app")
+					.extend(observer, noColor())
+					.action(() => {}),
+				["--bogus", "--no-color"],
+			],
+			[
+				defineCommand("app")
+					.extend(failingSetup, noColor(), observer)
+					.action(() => {}),
+				["--no-color"],
+			],
+			[
+				defineCommand("app")
+					.extend(noColor(), observer)
+					.action(() => {
+						throw new Error("boom");
+					}),
 				["--no-color"],
 			],
 		] as const) {
@@ -140,9 +164,11 @@ describe("noColor", () => {
 				error: (error) => ctx.stderr(errorText(error instanceof Error ? error.message : "")),
 			};
 		});
-		const app = new Crust("app").extend(styled, noColor()).action(() => {
-			throw new Error("boom");
-		});
+		const app = defineCommand("app")
+			.extend(styled, noColor())
+			.action(() => {
+				throw new Error("boom");
+			});
 		const run = (argv: Array<string>) =>
 			captureExecute(app, argv, { isTTY: true, env: { FORCE_COLOR: "1" }, raw: true });
 
@@ -164,7 +190,9 @@ describe("noColor", () => {
 			bindInput(ctx, { flags: { color: false } });
 			throw new Error("setup failed");
 		});
-		const app = new Crust("app").extend(binding, noColor(), observer).action(() => {});
+		const app = defineCommand("app")
+			.extend(binding, noColor(), observer)
+			.action(() => {});
 
 		await captureExecute(app, []);
 
@@ -174,7 +202,7 @@ describe("noColor", () => {
 	it("noColor overrides ambient FORCE_COLOR during help and restores it after", async () => {
 		vi.stubEnv("FORCE_COLOR", "3");
 
-		const app = new Crust("app").extend(noColor()).extend(help());
+		const app = defineCommand("app").extend(noColor()).extend(help());
 
 		const { stdout } = await captureExecute(app, ["--help", "--no-color"], { raw: true });
 

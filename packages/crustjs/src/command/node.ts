@@ -29,24 +29,9 @@ export type CommandPrinter<
 ) => Awaitable<string | void>;
 
 /**
- * An Extension registered with `.extend()`, and how many root `contexts` existed at its
- * registration: its providers replace those and yield to later ones.
- */
-export interface ExtensionRegistration {
-	readonly extension: ExtensionData;
-	readonly position: number;
-}
-
-export interface CommandContext {
-	instance: AnyContextInstance;
-	/** The Extension whose `.provide()` supplied it; a command's `.use()` of that Extension declares it. */
-	extension?: string;
-}
-
-/**
  * Internal representation of a single node in the command tree.
  *
- * Built by the `Crust` builder class; not part of the public API.
+ * Created for one placement of a command declaration; not part of the public API.
  * Each node carries its own local flags, the pre-computed effective
  * (Context-owned + local merged) flags, positional args, subcommands,
  * extensions, and the Command Action.
@@ -59,8 +44,8 @@ export interface CommandNode {
 	ownedFlags: FlagsDef;
 	/**
 	 * The flag-owning Contexts whose owned flags this command parses, by name, with the flag names
-	 * installed for each: provided here, inherited by an inline `.command()` child, declared with `.use()`
-	 * (with their dependencies), or used by an Extension hook. Never mutated; changes assign a new map.
+	 * installed for each: declared with `.use()` by this command or by an Extension hook,
+	 * including transitive dependencies.
 	 */
 	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>;
 	/** Context-owned and local flags merged for parsing */
@@ -81,23 +66,25 @@ export interface CommandNode {
 	args: ArgsDef;
 	/** Prepared children by parent edge. Builders keep their declarations in `addedChildren`. */
 	children: ChildRegistry;
-	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared on preparation. */
+	/** Builder-stage children from `.add()`, newest first; cleared on preparation. */
 	addedChildren?: AddedChild | undefined;
-	/** Contexts available to this command in provide order (construction order is pull-driven). */
-	contexts: Array<CommandContext>;
-	/** Contexts `.provide()`d on this command itself; preparation installs their sections here. */
+	/** Prepared supply, after resolving each name against the completed scopes on this path. */
+	contexts: ReadonlyArray<AnyContextInstance>;
+	/** Which effective providers a nearer Extension default may replace. */
+	contextDefaults?: ReadonlySet<string>;
+	/** Explicit providers declared on this command alone. */
 	providedContexts: ReadonlyArray<AnyContextInstance>;
-	/** Declared command demands; validated when recipes are materialized. */
-	demands: ReadonlyArray<AnyContextInstance | AnyContextFactory>;
-	/**
-	 * The factories inline `.command()` ancestors declared before this command: it parses their
-	 * flags too, so preparation checks them against this command's providers.
-	 */
-	inheritedDemands: ReadonlyArray<AnyContextFactory>;
-	/** Ids of Extensions this command uses for their Contexts; preparation checks the app extends each. */
-	usedExtensions: ReadonlyArray<string>;
+	/** Only the Contexts the action reads, including used Extensions' providers once prepared. */
+	demands: ReadonlyArray<AnyContextFactory | AnyContextInstance>;
+	/** Prepared hook demands; invocation overrides must also satisfy these. */
+	hookContexts?: ReadonlyArray<AnyContextFactory>;
+	/** An instance declares its own providers; a factory uses those of the installed Extension. */
+	usedExtensions: ReadonlyArray<{
+		readonly id: string;
+		readonly provide?: ReadonlyArray<AnyContextInstance>;
+	}>;
 	/** Extensions registered via `.extend()`, in registration order (root builder only) */
-	extensions: Array<ExtensionRegistration>;
+	extensions: ReadonlyArray<ExtensionData>;
 	run?: CommandAction | undefined;
 	print?: CommandPrinter;
 	/** Schema from `.result()` that validates and transforms the action result, or only declares its type */
@@ -126,7 +113,6 @@ export function createCommandNode(name: string): CommandNode {
 		contexts: [],
 		providedContexts: [],
 		demands: [],
-		inheritedDemands: [],
 		usedExtensions: [],
 		extensions: [],
 		run: undefined,
@@ -165,8 +151,13 @@ export function registerFlag(
 	def: FlagDef,
 	source: "local" | "owned",
 	owner?: string,
+	path: string = node.meta.name,
 ): void {
-	def = normalizeFlag(name, def);
+	// Shipped commands capture local flag definitions in .flags().
+	const captured = typeof __CRUST_BUILT__ !== "undefined" ? source === "local" : false;
+	if (!captured) {
+		def = normalizeFlag(name, def);
+	}
 
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		// A group's name is no spelling, so effective flag names are checked too.
@@ -185,7 +176,7 @@ export function registerFlag(
 					: (owner ?? (extension === undefined ? "a Context" : `Extension "${extension}"`));
 			throw new CrustError(
 				"DEFINITION",
-				`Flag "${name}"${ownerSuffix(newOwner)} collides with existing flag "${existingName}"${ownerSuffix(existingFlagOwner(node, existingName))} on command "${node.meta.name}"`,
+				`Flag "${name}"${ownerSuffix(newOwner)} collides with existing flag "${existingName}"${ownerSuffix(existingFlagOwner(node, existingName))} on command "${path}"`,
 				{ subject: "flag", name, reason: "flag-collision" },
 			);
 		}
@@ -255,20 +246,6 @@ export function checkReusedFlagShapes(
 	return shapes;
 }
 
-/** Copy the flag registry so `registerFlag` on the copy leaves `node` untouched. */
-export function cloneFlagRegistry(
-	node: CommandNode,
-): Pick<CommandNode, "localFlags" | "ownedFlags" | "effectiveFlags" | "flagSpellings"> {
-	return {
-		localFlags: { ...node.localFlags },
-		ownedFlags: { ...node.ownedFlags },
-		effectiveFlags: { ...node.effectiveFlags },
-		// Entries are immutable and already point at the effective definition
-		// (see FlagSpelling), so only the Map container needs its own copy.
-		flagSpellings: new Map(node.flagSpellings),
-	};
-}
-
 /**
  * A persistent list cell: `.add()` prepends one per child instead of copying the
  * whole record, which made long `.add()` chains quadratic. Builders sharing a tail
@@ -276,28 +253,22 @@ export function cloneFlagRegistry(
  */
 export interface AddedChild extends ChildEntry {
 	readonly next: AddedChild | undefined;
-	/** Lets preparation materialize a root child against a parent carrying Extension providers. */
-	readonly definition: AnyCommandDefinition;
-	/** The builder node at `.add()` time: `.provide()` stays positional. */
-	readonly parent: CommandNode;
 }
 
 /**
  * A child known by name and metadata before its node exists. `.add()` records
- * definitions this way so recipes run only when an invocation, snapshot, or
+ * definitions this way so deferred bodies expand only when an invocation, snapshot, or
  * documentation pass first needs that command.
  */
 export interface ChildEntry {
 	readonly name: string;
 	readonly meta: CommandMeta;
-	/** Materializes the child once; a throwing recipe throws again on the next call. */
-	readonly resolve: () => CommandNode;
 	/** The definition `.add()` or an Extension contributed the child from. */
-	readonly definition?: AnyCommandDefinition | undefined;
+	readonly definition: AnyCommandDefinition;
 }
 
-/** The builder's `.add()` cells in insertion order, without materializing their recipes. */
-export function childEntriesOf(node: CommandNode): Array<AddedChild> {
+/** Definitions in insertion order, without expanding deferred bodies. */
+export function childEntriesOf(node: Pick<CommandNode, "addedChildren">): Array<AddedChild> {
 	const newestFirst: Array<AddedChild> = [];
 	for (let cell = node.addedChildren; cell; cell = cell.next) {
 		newestFirst.push(cell);
@@ -346,7 +317,9 @@ export function childRegistry(
 	};
 }
 
-const noChildren = /* @__PURE__ */ childRegistry(new Map(), (entry) => entry.resolve());
+const noChildren = /* @__PURE__ */ childRegistry(new Map(), () => {
+	throw new TypeError("Command has no children");
+});
 
 /**
  * Canonical names from `root` through the command added from `definition` (by identity),

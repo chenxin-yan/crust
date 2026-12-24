@@ -9,23 +9,19 @@ Check `@crustjs/mcp` and its installed `crustjs` peer. Work from the finished ap
 
 ```ts
 import { mcp } from "@crustjs/mcp";
-import { Crust, defineCommand } from "crustjs";
+import { defineCommand } from "crustjs";
 
-const deploy = defineCommand("deploy", { description: "Deploy the app" }, (command) =>
-	command
-		.args({ name: "target", type: "string", required: true, choices: ["staging", "prod"] })
-		.flags({ "dry-run": { type: "boolean" } })
-		.action(({ args, flags }) => ({ target: args.target, dryRun: flags["dry-run"] === true })),
-);
+const deploy = defineCommand("deploy", { description: "Deploy the app" })
+	.args({ name: "target", type: "string", required: true, choices: ["staging", "prod"] })
+	.flags({ "dry-run": { type: "boolean" } })
+	.action(({ args, flags }) => ({ target: args.target, dryRun: flags["dry-run"] === true }));
 
 // `mcp` serves the tree it runs in, so commands added after `.extend(mcp())` are tools too.
-export const app = new Crust("my-cli", { description: "Manage deployments", version: "1.2.3" })
+export const app = defineCommand("my-cli", { description: "Manage deployments", version: "1.2.3" })
 	.extend(mcp())
-	.add(deploy)
 	.add(
-		defineCommand("wipe", { description: "Delete everything", mcp: false }, (c) =>
-			c.action(() => {}),
-		),
+		deploy,
+		defineCommand("wipe", { description: "Delete everything", mcp: false }).action(() => {}),
 	);
 ```
 

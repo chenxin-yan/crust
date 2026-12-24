@@ -1,7 +1,7 @@
-import { execute, run, Crust } from "crustjs";
+import { execute, run, defineCommand } from "crustjs";
 
 //#region validation
-export const declared = new Crust("greet")
+export const declared = defineCommand("greet")
 	.flags({
 		name: {
 			type: "string",
@@ -25,11 +25,14 @@ const database = defineContext("database").setup(({ stderr }) => ({
 function deployRelease() {
 	throw new Error("Deployment service is unavailable. Try again later.");
 }
-export const deploy = new Crust("deploy").provide(database()).action(async ({ ctx }) => {
-	// [!code highlight:2]
-	await ctx.database;
-	deployRelease();
-});
+export const deploy = defineCommand("deploy")
+	.provide(database())
+	.use(database)
+	.action(async ({ ctx }) => {
+		// [!code highlight:2]
+		await ctx.database;
+		deployRelease();
+	});
 //#endregion
 
 //#region cancellation
@@ -43,7 +46,7 @@ async function createProject() {
 	await writeFile(`${name}/package.json`, "{}");
 }
 
-const prompted = new Crust("scaffold").action(createProject);
+const prompted = defineCommand("scaffold").action(createProject);
 //#endregion
 
 //#region error-class
@@ -71,14 +74,14 @@ async function loadConfig(path: string) {
 	}
 }
 
-const configured = new Crust("app").action(async () => {
+const configured = defineCommand("app").action(async () => {
 	await loadConfig("app.config.json");
 });
 //#endregion
 
 //#region exit-code
 // Like `grep`: 0 when a line matches, 1 when none does, 2 for a usage error.
-export const search = new Crust("search")
+export const search = defineCommand("search")
 	.args(
 		{ name: "pattern", type: "string", required: true },
 		{ name: "lines", type: "string", variadic: true },
@@ -131,14 +134,14 @@ export const debug = defineExtension("acme:debug")
 		};
 	});
 
-const traced = new Crust("app").extend(debug).action(async () => {
-	await loadConfig("app.config.json");
-});
+const traced = defineCommand("app")
+	.extend(debug)
+	.action(async () => {
+		await loadConfig("app.config.json");
+	});
 //#endregion
 
 //#region quiet
-import { defineCommand } from "crustjs";
-
 // [!code highlight:10]
 const quiet = defineContext("quiet")
 	.flags({
@@ -152,20 +155,20 @@ const quiet = defineContext("quiet")
 	})
 	.setup(({ flags }) => flags.quiet === true);
 
-const publish = defineCommand("publish", (command) =>
-	command.use(quiet).action(async ({ ctx, stdout }) => {
+const publish = defineCommand("publish")
+	.use(quiet)
+	.action(async ({ ctx, stdout }) => {
 		// [!code highlight:3]
 		if (!(await ctx.quiet)) {
 			stdout("Uploading 3 files...");
 		}
 		stdout("Published v1.2.0");
-	}),
-);
+	});
 
-const quieted = new Crust("app").provide(quiet()).add(publish);
+const quieted = defineCommand("app").provide(quiet()).add(publish);
 //#endregion
 
-const cancelled = new Crust("app").action(() => {
+const cancelled = defineCommand("app").action(() => {
 	throw new DOMException("Cancelled", "AbortError");
 });
 async function inspectFailure() {

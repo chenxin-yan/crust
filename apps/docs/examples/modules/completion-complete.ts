@@ -1,13 +1,14 @@
-import { Crust, defineCommand } from "crustjs";
+import { defineCommand } from "crustjs";
 import { completion } from "crustjs/completion";
 
 async function branches(): Promise<Array<string>> {
 	return ["main", "next", "release"];
 }
 
-export const app = new Crust("my-cli", { version: "1.2.3" }).extend(completion()).add(
-	defineCommand("checkout", (command) =>
-		command
+export const app = defineCommand("my-cli", { version: "1.2.3" })
+	.extend(completion())
+	.add(
+		defineCommand("checkout")
 			.args({
 				name: "branch",
 				type: "string",
@@ -15,5 +16,4 @@ export const app = new Crust("my-cli", { version: "1.2.3" }).extend(completion()
 				complete: async (typed) => (await branches()).filter((name) => name.startsWith(typed)),
 			})
 			.action(() => {}),
-	),
-);
+	);

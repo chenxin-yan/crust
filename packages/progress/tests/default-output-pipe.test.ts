@@ -31,9 +31,9 @@ for (const name of ["stdout", "stderr"]) {
 		},
 	});
 }
-const { Crust, execute } = await import(${dist("crustjs")});
+const { defineCommand, execute } = await import(${dist("crustjs")});
 const { spinner } = await import(${dist("progress")});
-await execute(new Crust("pipe-cli")
+await execute(defineCommand("pipe-cli")
 	.action(async ({ stderr }) => {
 		stderr("before");
 		await spinner({ message: "Working", sigint: false, task: () => {} });

@@ -1,4 +1,4 @@
-import { Crust, defineExtension, execute } from "crustjs";
+import { defineCommand, defineExtension, execute } from "crustjs";
 import { json } from "crustjs/extensions";
 
 const changes = defineExtension("app:changes").onResult((result) => {
@@ -15,9 +15,11 @@ const text = defineExtension("app:text").onResult((result) => {
 	return { print: () => result };
 });
 
-const app = new Crust("check")
+const app = defineCommand("check")
 	.extend(changes, text, json())
-	.command("format", (cmd) => cmd.action(() => "changed"))
-	.command("lint", (cmd) => cmd.action(() => "clean"));
+	.add(
+		defineCommand("format").action(() => "changed"),
+		defineCommand("lint").action(() => "clean"),
+	);
 
 await execute(app);

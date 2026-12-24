@@ -9,7 +9,7 @@ import {
 	reapBoundedProcesses,
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
-import { snapshot, Crust, defineCommand } from "../../index.ts";
+import { snapshot, defineCommand } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { fixture, posFixture, valueTypeFixture } from "./test-fixtures.ts";
@@ -387,7 +387,7 @@ describeIfZsh("renderZsh · repeatable flag with two spellings", () => {
 	let scriptPath: string;
 
 	beforeAll(async () => {
-		const app = new Crust("mycli").flags({
+		const app = defineCommand("mycli").flags({
 			verbose: { type: "boolean", short: "v", multiple: true },
 		});
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-repeat-"));
@@ -410,13 +410,9 @@ describeIfZsh("renderZsh · one-character alias spellings", () => {
 	let scriptPath: string;
 
 	beforeAll(async () => {
-		const app = new Crust("mycli")
+		const app = defineCommand("mycli")
 			.flags({ port: { type: "number", short: "p", aliases: ["P", "listen"] } })
-			.add(
-				defineCommand("serve", (serve) =>
-					serve.add(defineCommand("start", (start) => start.action(() => {}))),
-				),
-			);
+			.add(defineCommand("serve").add(defineCommand("start").action(() => {})));
 		const spec = walkCommand(await snapshot(app));
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-one-char-"));
 		scriptPath = join(tmpDir, "_mycli");
@@ -604,43 +600,35 @@ describeIfZsh("renderZsh · after `--`", () => {
 	let scriptPath: string;
 
 	beforeAll(async () => {
-		const app = new Crust("mycli").add(
-			defineCommand("seek", (seek) =>
-				seek
-					.flags({ watch: { type: "boolean" } })
-					.args(
-						{ name: "task", type: "string", choices: ["lint"], required: true },
-						{ name: "pkgs", type: "string", choices: ["cli"], variadic: true },
-					)
-					.action(() => {}),
-			),
-			defineCommand("run", (run) =>
-				run
-					.flags({ watch: { type: "boolean" } })
-					.args(
-						{ name: "task", type: "string", choices: ["lint"], required: true },
-						{ name: "pkgs", type: "string", choices: ["cli"], variadic: true },
-						{ name: "extra", type: "string", choices: ["fix"], variadic: "afterDoubleDash" },
-					)
-					.action(() => {}),
-			),
-			defineCommand("exec", (exec) =>
-				exec
-					.args(
-						{ name: "pod", type: "string", choices: ["web"], required: true },
-						{ name: "cmd", type: "string", choices: ["ls"], variadic: "afterDoubleDash" },
-					)
-					.action(() => {}),
-			),
-			defineCommand("docker", (docker) =>
-				docker
-					.flags({ rm: { type: "boolean" } })
-					.args(
-						{ name: "image", type: "string", choices: ["alpine"], required: true },
-						{ name: "command", type: "string", choices: ["sh"], variadic: "passthrough" },
-					)
-					.action(() => {}),
-			),
+		const app = defineCommand("mycli").add(
+			defineCommand("seek")
+				.flags({ watch: { type: "boolean" } })
+				.args(
+					{ name: "task", type: "string", choices: ["lint"], required: true },
+					{ name: "pkgs", type: "string", choices: ["cli"], variadic: true },
+				)
+				.action(() => {}),
+			defineCommand("run")
+				.flags({ watch: { type: "boolean" } })
+				.args(
+					{ name: "task", type: "string", choices: ["lint"], required: true },
+					{ name: "pkgs", type: "string", choices: ["cli"], variadic: true },
+					{ name: "extra", type: "string", choices: ["fix"], variadic: "afterDoubleDash" },
+				)
+				.action(() => {}),
+			defineCommand("exec")
+				.args(
+					{ name: "pod", type: "string", choices: ["web"], required: true },
+					{ name: "cmd", type: "string", choices: ["ls"], variadic: "afterDoubleDash" },
+				)
+				.action(() => {}),
+			defineCommand("docker")
+				.flags({ rm: { type: "boolean" } })
+				.args(
+					{ name: "image", type: "string", choices: ["alpine"], required: true },
+					{ name: "command", type: "string", choices: ["sh"], variadic: "passthrough" },
+				)
+				.action(() => {}),
 		);
 		const spec = walkCommand(await snapshot(app));
 		tmpDir = await mkdtemp(join(tmpdir(), "zsh-double-dash-"));

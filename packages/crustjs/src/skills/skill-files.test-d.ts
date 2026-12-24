@@ -1,14 +1,16 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { run, defineCommand } from "../index.ts";
 import type { Extension, NoKeys } from "../index.ts";
 import { skillFiles } from "./skill-files.ts";
 
 // skillFiles() contributes no commands, so the host's command tree stays closed
 function _typecheckContributesNoCommands() {
-	const deploy = defineCommand("deploy", (command) =>
-		command.flags({ force: { type: "boolean" } }).action(() => {}),
-	);
-	const app = new Crust("cli").add(deploy).extend(skillFiles({ generated: false, extras: ["x"] }));
+	const deploy = defineCommand("deploy")
+		.flags({ force: { type: "boolean" } })
+		.action(() => {});
+	const app = defineCommand("cli")
+		.add(deploy)
+		.extend(skillFiles({ generated: false, extras: ["x"] }));
 
 	void run(app, ["deploy"], { flags: { force: true } });
 	// @ts-expect-error -- no `skills` command is added

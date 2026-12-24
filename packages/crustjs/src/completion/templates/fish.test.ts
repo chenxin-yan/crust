@@ -10,7 +10,7 @@ import {
 	runBoundedProcess,
 } from "../../../../crust/tests/bounded-process.ts";
 import { defined } from "../../../tests/helpers.ts";
-import { snapshot, Crust } from "../../index.ts";
+import { snapshot, defineCommand } from "../../index.ts";
 import type { CompletionCommand } from "../spec.ts";
 import { walkCommand } from "../walker.ts";
 import { renderFish } from "./fish.ts";
@@ -177,7 +177,7 @@ describe("renderFish", () => {
 	});
 
 	it("offers and routes every doc-model spelling, including one-character aliases", async () => {
-		const app = new Crust("mycli")
+		const app = defineCommand("mycli")
 			.flags({
 				port: { type: "number", short: "p", aliases: ["P", "listen"] },
 				q: { type: "boolean", aliases: ["Q"], default: true },

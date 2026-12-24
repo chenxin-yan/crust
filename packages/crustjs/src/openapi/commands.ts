@@ -5,15 +5,11 @@ import type { StandardJSONSchema, StandardSchema, StandardTyped } from "@crustjs
 import type { ContextBag, ContextFactory } from "../api/context.ts";
 import type { UseSource } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
-import type {
-	AnyCommandDefinition,
-	CommandConfig,
-	CommandDefinitionBuilder,
-} from "../command/crust.ts";
+import type { AnyCommandDefinition, CommandConfig, CommandBuilder } from "../command/crust.ts";
 // The generated commands: one per planned operation, in groups, with the app's own commands added.
 import { CrustError } from "../errors.ts";
 import { declareResult } from "../parsing/schema.ts";
-import type { ArgDef, CommandExtras, CommandValues, FlagDef, NoKeys } from "../types.ts";
+import type { ArgDef, CommandExtras, CommandValues, FlagDef } from "../types.ts";
 import { nextPage } from "./api-command.ts";
 import type { SpecDocument, SentPage } from "./api-command.ts";
 import { fetchNextPage } from "./client.ts";
@@ -30,7 +26,7 @@ import type { OperationRequest, ParamTables } from "./request.ts";
 /**
  * A generated or added definition. Its shape and Contexts are open: a generated command's are
  * known only at run time, and the handle's types declare its Contexts (the client and the
- * `.use()`d sources) for `Crust.add()` to check.
+ * `.use()`d sources) for `.add()` to check.
  */
 export type GeneratedDefinition = AnyCommandDefinition;
 import { flagValue, standaloneSchema } from "./schema.ts";
@@ -126,7 +122,7 @@ export function groupChildren(
 		...node.added,
 		...[...node.groups].map(([word, child]): GeneratedDefinition => {
 			const group = path === "" ? word : `${path} ${word}`;
-			return defineCommand(word, groupMeta(options.spec, group), (command) =>
+			return defineCommand(word, groupMeta(options.spec, group)).defer((command) =>
 				command.add(...groupChildren(child, group, options)),
 			);
 		}),
@@ -169,17 +165,13 @@ export function operationCommand(
 	meta: OperationMeta,
 	load: () => { readonly plan: CommandPlan; readonly options: GenerateOptions },
 ): GeneratedDefinition {
-	return defineCommand(name, meta, (command) => {
+	return defineCommand(name, meta).defer((command) => {
 		const { plan, options } = load();
-		return operationRecipe(command, plan, options);
+		return operationBody(command, plan, options);
 	});
 }
 
-function operationRecipe(
-	command: CommandDefinitionBuilder<NoKeys, []>,
-	plan: CommandPlan,
-	options: GenerateOptions,
-) {
+function operationBody(command: CommandBuilder, plan: CommandPlan, options: GenerateOptions) {
 	const { op, fields, inputs } = plan;
 	const { spec } = options;
 	const paginate = fields.paginate ?? options.paginate;

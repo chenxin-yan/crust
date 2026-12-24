@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
 import { defined } from "../../tests/helpers.ts";
-import { run, Crust, defineCommand } from "../index.ts";
+import { run, defineCommand } from "../index.ts";
 import { bearerAuth } from "./bearer-auth.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiAuth, ApiClient, AuthAttempt } from "./client.ts";
@@ -47,12 +47,12 @@ async function withApi(auth: ApiAuth, use: (api: ApiClient) => Promise<void>) {
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: "https://api.example.com/v1",
 	}).auth(auth);
-	const app = new Crust("tool")
+	const app = defineCommand("tool")
 		.extend(acme.extension)
 		.add(
-			defineCommand("call", {}, (command) =>
-				command.use(acme.client).action(async ({ ctx }) => use(await ctx.api)),
-			),
+			defineCommand("call", {})
+				.use(acme.client)
+				.action(async ({ ctx }) => use(await ctx.api)),
 		);
 	const outcome = await run(app, ["call"]);
 	if (outcome.status === "failed") {

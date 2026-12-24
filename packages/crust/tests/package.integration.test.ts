@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { Crust } from "crustjs";
+import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -78,11 +78,11 @@ describe.skipIf(!which("bun") || !which("npm"))("Bun runtime package", everyHost
 			join(project, "src", "greet.ts"),
 			`import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Crust, execute, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
+import { defineCommand, execute, defineExtension, artifactPath } from ${JSON.stringify(coreDist)};
 import { help } from ${JSON.stringify(extensionsDist)};
 import { punctuation } from "crust-greeting-dep";
 const man = defineExtension("man").build(() => [{ path: "man/bun-greet.1", content: ".Dd" }]);
-await execute(new Crust("bun-greet", { description: "Greets under Bun" })
+await execute(defineCommand("bun-greet", { description: "Greets under Bun" })
 	.extend(man, help())
 	.args({ name: "name", type: "string", required: true })
 	.flags({ shout: { type: "boolean" } })
@@ -100,8 +100,8 @@ await execute(new Crust("bun-greet", { description: "Greets under Bun" })
 		);
 		writeFileSync(
 			join(project, "src", "admin.ts"),
-			`import { Crust, execute } from ${JSON.stringify(coreDist)};
-await execute(new Crust("bun-admin").action(({ stdout, exitCode }) => {
+			`import { defineCommand, execute } from ${JSON.stringify(coreDist)};
+await execute(defineCommand("bun-admin").action(({ stdout, exitCode }) => {
 	stdout("admin under " + (process.versions.bun ? "bun" : "node"));
 	exitCode(3);
 }));
@@ -119,7 +119,7 @@ await execute(new Crust("bun-admin").action(({ stdout, exitCode }) => {
 			}),
 		);
 
-		const app = new Crust("test").add(buildCommand);
+		const app = defineCommand("test").add(buildCommand);
 		const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
 		try {
 			const result = await captureExecute(app, [

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { executeCrust, unwrap } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
-import { Crust } from "../command/crust.ts";
+import { defineCommand } from "../command/crust.ts";
 import { run } from "../command/run-invocation.ts";
 import { CrustError } from "../errors.ts";
 
@@ -35,7 +35,9 @@ const port = () =>
 
 describe("Standard Schema on arg definitions", () => {
 	it("schema owns requiredness: a missing arg reaches the schema as undefined", async () => {
-		const app = new Crust("cli").args({ name: "port", schema: port() }).action(() => {});
+		const app = defineCommand("cli")
+			.args({ name: "port", schema: port() })
+			.action(() => {});
 
 		await expect(unwrap(run(app, []))).rejects.toMatchObject({
 			code: "VALIDATION",
@@ -49,7 +51,7 @@ describe("Standard Schema on arg definitions", () => {
 			value: raw.map((s) => s.toUpperCase()),
 		}));
 
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "files", variadic: true, schema: upper })
 			.action(({ args }) => {
 				received = args.files;
@@ -69,9 +71,11 @@ describe("Standard Schema on arg definitions", () => {
 			},
 		};
 
-		const app = new Crust("cli").args({ name: "name", schema: asyncSchema }).action(({ args }) => {
-			received = args.name;
-		});
+		const app = defineCommand("cli")
+			.args({ name: "name", schema: asyncSchema })
+			.action(({ args }) => {
+				received = args.name;
+			});
 
 		await unwrap(run(app, [], { args: { name: "chenxin" } }));
 		expect(received).toBe("CHENXIN");
@@ -81,7 +85,7 @@ describe("Standard Schema on arg definitions", () => {
 describe("Standard Schema on flag definitions", () => {
 	it("string flags consume a token and pass the raw string to the schema", async () => {
 		let received: number | undefined;
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ port: { type: "string", schema: port() } })
 			.action(({ flags }) => {
 				received = flags.port;
@@ -102,7 +106,7 @@ describe("Standard Schema on flag definitions", () => {
 		const onOff = schema<boolean | undefined, "on" | "off">((raw) => ({
 			value: raw === true ? "on" : "off",
 		}));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ loud: { type: "boolean", schema: onOff } })
 			.args({ name: "sentinel", type: "string" })
 			.action(({ args, flags }) => {
@@ -124,7 +128,7 @@ describe("Standard Schema on flag definitions", () => {
 	});
 
 	it("aggregates issues across args and flags into one VALIDATION error", async () => {
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.args({ name: "input", schema: port() })
 			.flags({ port: { type: "string", schema: port() } })
 			.action(() => {});
@@ -149,7 +153,7 @@ describe("Standard Schema on flag definitions", () => {
 		const csv = schema<Array<string> | undefined, string>((raw) => ({
 			value: (raw ?? []).join(","),
 		}));
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ tag: { type: "string", multiple: true, schema: csv } })
 			.action(({ flags }) => {
 				received = flags.tag;
@@ -164,7 +168,7 @@ describe("Standard Schema results", () => {
 	it("fails a flag whose schema returns an empty issues list, and passes `issues: undefined`", async () => {
 		let reached = false;
 		const app = (issues: [] | undefined) =>
-			new Crust("cli")
+			defineCommand("cli")
 				.flags({ name: { type: "string", schema: schema(() => ({ value: "ok", issues })) } })
 				.action(({ flags }) => {
 					reached = true;
@@ -191,7 +195,7 @@ describe("Standard Schema on json flags", () => {
 	}
 	function bodyApp() {
 		const received: Received = {};
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ body: { type: "json", schema: user.optional() } })
 			.action(({ flags }) => {
 				received.body = flags.body;
@@ -228,7 +232,7 @@ describe("Standard Schema on json flags", () => {
 
 	it("rejects a run() value that is not JSON data, even when the schema input allows it", async () => {
 		let reached = false;
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ data: { type: "json", schema: z.unknown() } })
 			.action(() => {
 				reached = true;
@@ -268,7 +272,7 @@ describe("schema interaction with Extensions", () => {
 			preRunSaw = ctx.input.flags.port;
 		});
 
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ port: { type: "string", schema: port() } })
 			.extend(probe)
 			.action(({ flags }) => {
@@ -291,7 +295,7 @@ describe("schema interaction with Extensions", () => {
 			.flags({ stop: { type: "boolean" } })
 			.handle("stop", () => {});
 
-		const app = new Crust("cli")
+		const app = defineCommand("cli")
 			.flags({ x: { type: "string", schema: spy } })
 			.extend(gate)
 			.action(() => {});

@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const wait = new Crust("wait")
+const wait = defineCommand("wait")
 	// [!code highlight]
 	.flags({ seconds: { type: "number", required: true } })
 	.action(({ flags, stdout }) => {

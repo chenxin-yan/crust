@@ -1,4 +1,4 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
 const parseDuration = (raw: string): number => {
 	const match = /^(\d+)(ms|s)$/.exec(raw);
@@ -9,7 +9,7 @@ const parseDuration = (raw: string): number => {
 	return Number(amount) * (unit === "s" ? 1000 : 1);
 };
 
-const deploy = new Crust("deploy")
+const deploy = defineCommand("deploy")
 	// [!code highlight]
 	.flags({ timeout: { type: "string", parse: parseDuration } })
 	.action(({ flags, stdout }) => {

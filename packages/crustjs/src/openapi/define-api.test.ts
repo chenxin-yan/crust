@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/helpers.ts";
 import { confirmation } from "../extensions/index.ts";
-import { snapshot, run, Crust, defineCommand, defineContext } from "../index.ts";
+import { snapshot, run, defineCommand, defineContext } from "../index.ts";
 import type { CommandSnapshot } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { bearerAuth } from "./bearer-auth.ts";
@@ -39,7 +39,9 @@ const spec = {
 
 /** The paths of the generated commands, sorted, from the app's snapshot. */
 async function commandPaths(handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) {
-	const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+	const app = defineCommand("acme")
+		.extend(handle.extension)
+		.add(...handle.commands);
 	const paths: Array<string> = [];
 	const walk = (node: CommandSnapshot, prefix: string) => {
 		for (const [name, child] of Object.entries(node.subCommands)) {
@@ -69,7 +71,7 @@ describe("defineApi() chain", () => {
 			base.override({}),
 			base.add(
 				"users",
-				defineCommand("purge", (command) => command.action(() => {})),
+				defineCommand("purge").action(() => {}),
 			),
 		];
 
@@ -130,10 +132,10 @@ describe("defineApi() options", () => {
 			retry: async () => ({ headers: { authorization: "Bearer new" } }),
 		}));
 
-		const { stdout, exitCode } = await captureExecute(new Crust("acme").extend(acme.extension), [
-			"api",
-			"/old/1",
-		]);
+		const { stdout, exitCode } = await captureExecute(
+			defineCommand("acme").extend(acme.extension),
+			["api", "/old/1"],
+		);
 
 		expect({ stdout, exitCode }).toEqual({ stdout: '{"id":"1"}', exitCode: 0 });
 		expect(sent).toEqual([
@@ -145,10 +147,14 @@ describe("defineApi() options", () => {
 });
 
 const build = (handle: Pick<ReturnType<typeof defineApi>, "extension" | "commands">) =>
-	runBuildHooks(new Crust("acme").extend(handle.extension).add(...handle.commands));
+	runBuildHooks(
+		defineCommand("acme")
+			.extend(handle.extension)
+			.add(...handle.commands),
+	);
 
 const apiOnly = (handle: Pick<ReturnType<typeof defineApi>, "extension">) =>
-	runBuildHooks(new Crust("acme").extend(handle.extension));
+	runBuildHooks(defineCommand("acme").extend(handle.extension));
 
 describe("crust build checks the handle", () => {
 	const clash = {
@@ -228,16 +234,16 @@ describe("crust build checks the handle", () => {
 		const acme = defineApi({ spec: accountSpec, baseUrl: "https://api.example.com" }).override({
 			deleteAccount: { confirm: "Delete?" },
 		});
-		const health = defineCommand("health", (command) => command.action(() => {}));
+		const health = defineCommand("health").action(() => {});
 
-		expect(await runBuildHooks(new Crust("acme").extend(acme.extension).add(health))).toEqual({
+		expect(await runBuildHooks(defineCommand("acme").extend(acme.extension).add(health))).toEqual({
 			files: new Map(),
 		});
 		// Below a parent of the app's, the commands are checked.
-		const nested = new Crust("acme")
+		const nested = defineCommand("acme")
 			.extend(acme.extension)
 			.add(health)
-			.add(defineCommand("remote", (command) => command.add(...acme.commands)));
+			.add(defineCommand("remote").add(...acme.commands));
 		expect((await runBuildHooks(nested)).error).toContain(
 			"DELETE /delete: the override sets `confirm`, but the handle has no `.onConfirm()` handler",
 		);
@@ -270,7 +276,9 @@ describe("crust build checks the handle", () => {
 		const skipped = defineApi({ spec: upload(), baseUrl: "https://api.example.com" }).override({
 			upload: { confirm: "Sure?", expect: { method: "PUT", path: "/upload" } },
 		});
-		const app = new Crust("acme").extend(skipped.extension).add(...skipped.commands);
+		const app = defineCommand("acme")
+			.extend(skipped.extension)
+			.add(...skipped.commands);
 		const generatable = defineApi({
 			spec: upload({
 				"/notify": {
@@ -403,32 +411,32 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 			value: `token-${(await ctx.profile) ?? "default"}`,
 		}));
 		const api = defineApi({ spec: authSpec, baseUrl }).use(profile).auth(bearerAuth(resolve));
-		const whoami = defineCommand("whoami", (command) =>
-			command.use(api.client).action(async ({ ctx }) => {
+		const whoami = defineCommand("whoami")
+			.use(api.client)
+			.action(async ({ ctx }) => {
 				const client = await ctx.api;
 				await client.call("listZones");
 				await client.fetch("/zones");
-			}),
-		);
+			});
 		const acme = api
 			.use(confirmation)
 			.onConfirm(async (ctx, message) => (await ctx.confirm)(message))
 			.override({ deleteZones: { confirm: "Delete every zone?" } })
 			.add("zones", whoami);
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.provide(profile())
 			.extend(confirmation(), acme.extension)
 			.add(...acme.commands)
 			.add(
-				defineCommand("me", (command) =>
-					command.use(acme.client).action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
-				),
-				defineCommand("base", (command) =>
-					command.use(acme.client).action(async ({ ctx }) => {
+				defineCommand("me")
+					.use(acme.client)
+					.action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
+				defineCommand("base")
+					.use(acme.client)
+					.action(async ({ ctx }) => {
 						expect((await ctx.api).baseUrl).toBe(baseUrl);
 					}),
-				),
-				defineCommand("hello", (command) => command.action(() => {})),
+				defineCommand("hello").action(() => {}),
 			);
 		return { app, sent, setup, resolve };
 	}
@@ -524,7 +532,9 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const first = vi.fn(() => ({ authorization: "first" }));
 		const replaced = plain.auth(first).auth(() => ({ authorization: "second" }));
 		for (const handle of [plain, replaced]) {
-			const app = new Crust("acme").extend(handle.extension).add(...handle.commands);
+			const app = defineCommand("acme")
+				.extend(handle.extension)
+				.add(...handle.commands);
 			expect((await captureExecute(app, ["zones", "list-zones"])).exitCode).toBe(0);
 		}
 
@@ -536,14 +546,14 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		stubFetch();
 		const { profile } = profileContext();
 		const api = defineApi({ spec: authSpec, baseUrl });
-		const me = defineCommand("me", (command) =>
-			command.use(api.client).action(async ({ ctx }) => void (await ctx.api).fetch("/me")),
-		);
+		const me = defineCommand("me")
+			.use(api.client)
+			.action(async ({ ctx }) => void (await ctx.api).fetch("/me"));
 		const acme = api
 			.use(profile)
 			.auth(async ({ ctx }) => ({ authorization: `${await ctx.profile}` }))
 			.add("zones", me);
-		const app = new Crust("acme")
+		const app = defineCommand("acme")
 			.provide(profile())
 			.extend(acme.extension)
 			// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `me`'s client is not the extended handle's; this checks the run-time check behind it.
@@ -553,7 +563,7 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "DEFINITION",
 			message: expect.stringContaining(
-				'Context "profile", used by a replacement provider on command "me", owns flag "profile"',
+				'Context "profile", used by a replacement provider on command "acme zones me", owns flags the command does not parse',
 			),
 		});
 	});
@@ -563,15 +573,16 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const acme = defineApi({ spec: authSpec, baseUrl })
 			.use(profile)
 			.auth(async ({ ctx }) => ({ authorization: `Bearer ${await ctx.profile}` }));
-		const app = new Crust("acme")
-			// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`; this checks the run-time check behind it.
+		const app = defineCommand("acme")
 			.extend(acme.extension)
-			// @ts-expect-error -- FIX_MISSING_DEPENDENCY: `profile`, for the generated commands too.
 			.add(...acme.commands);
 
+		// @ts-expect-error -- the Extension and generated commands both need profile
 		const outcome = await run(app, ["zones", "list-zones"]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
-			message: 'No provider for Context "profile"',
+			code: "DEFINITION",
+			details: { subject: "context", name: "profile", reason: "missing-context" },
+			message: expect.stringContaining('No provider for Context "profile" on command "acme"'),
 		});
 	});
 });

@@ -8,7 +8,7 @@ import type {
 	CommandSnapshot,
 	FlagDef,
 } from "../../src/index.ts";
-import { snapshot, Crust, defineCommand } from "../../src/index.ts";
+import { snapshot, defineCommand } from "../../src/index.ts";
 import { AGENTS } from "../../src/skills/agents.generated.ts";
 import { runBuildHooks } from "../build-hooks.ts";
 
@@ -77,18 +77,16 @@ export function makeCommand(opts: CommandFixture): CommandFixture {
 
 function fixtureDefinition(fixture: CommandFixture): AnyCommandDefinition {
 	const { name, ...meta } = fixture.meta;
-	return defineCommand(name, meta, (command) => {
-		const configured = command
-			.args(...(fixture.args ?? []))
-			.flags(fixture.flags ?? {})
-			.add(...Object.values(fixture.subCommands ?? {}).map(fixtureDefinition));
-		return fixture.run ? configured.action(fixture.run) : configured;
-	});
+	const configured = defineCommand(name, meta)
+		.args(...(fixture.args ?? []))
+		.flags(fixture.flags ?? {})
+		.add(...Object.values(fixture.subCommands ?? {}).map(fixtureDefinition));
+	return fixture.run ? configured.action(fixture.run) : configured;
 }
 
 export async function snapshotFixture(fixture: CommandFixture): Promise<CommandSnapshot> {
 	const { name, hidden: _hidden, ...meta } = fixture.meta;
-	const root = new Crust(name, meta)
+	const root = defineCommand(name, meta)
 		.args(...(fixture.args ?? []))
 		.flags(fixture.flags ?? {})
 		.add(...Object.values(fixture.subCommands ?? {}).map(fixtureDefinition));

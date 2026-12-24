@@ -1,6 +1,6 @@
-import { execute, Crust } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 
-const app = new Crust("deploy").action(() => {
+const app = defineCommand("deploy").action(() => {
 	throw new Error("Could not connect to api.example.com. Check your network connection.");
 });
 

@@ -1,15 +1,21 @@
-import { contextRuntimeIn } from "../api/context-keys.ts";
+import { prepareContexts } from "../api/context-keys.ts";
 import { extensionRuntimes } from "../api/extension-keys.ts";
 import type { ExtensionData, OwnedKeyRegistration, OwnedKeyValidator } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import { rememberFlagEntries } from "../parsing/spellings.ts";
 import type { ArgDef, CommandMeta, FlagDef } from "../types.ts";
-import type { CrustCommandContext } from "./crust.ts";
+import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
+import { materialize } from "./declaration.ts";
+import type { CommandDeclaration } from "./declaration.ts";
 import type { ExtensionPlan } from "./extension-runtime.ts";
-import type { MaterializeCommandDefinition } from "./extensions-install.ts";
 import { directOutput } from "./io.ts";
-import { checkReusedFlagShapes, childEntriesOf, childRegistry, cloneFlagRegistry } from "./node.ts";
-import type { AddedChild, ChildEntry, CommandNode, FlagShapes } from "./node.ts";
+import {
+	checkReusedFlagShapes,
+	childEntriesOf,
+	childRegistry,
+	commandDefinitionInternal,
+} from "./node.ts";
+import type { ChildEntry, CommandNode, FlagShapes } from "./node.ts";
 import {
 	CORE_ARG_KEYS,
 	CORE_COMMAND_KEYS,
@@ -36,25 +42,47 @@ export const SNAPSHOT_PATH_ENV = "CRUST_INTERNAL_SNAPSHOT_PATH";
 export interface Application {
 	/** Only the app that produced the package snapshot owns the entry's files. */
 	builtEntry?: string;
-	readonly node: CommandNode;
-	readonly materialize: MaterializeCommandDefinition;
+	readonly definition: AnyCommandDefinition;
+	prepared?: PreparedInvocation;
 }
 
-// A spread loses both this protected member in TypeScript and the WeakMap registration at runtime.
-export abstract class Builder {
-	/** Clones share their original builder's lineage so a recipe cannot return a different builder. */
-	protected lineage = {};
+// A spread copies declaration data but loses both the prototype and this protected member.
+export abstract class BuilderIdentity {
+	declare protected readonly identity: void;
 }
+
+// isolatedDeclarations permits computed symbol members on interfaces but not exported classes.
+export interface Builder<Data = CommandDeclaration> extends BuilderIdentity {
+	readonly [commandDefinitionInternal]: Data;
+}
+export const Builder: new <Data>(declaration: Data) => Builder<Data> = class<
+	Data,
+> extends BuilderIdentity {
+	readonly [commandDefinitionInternal]: Data;
+	constructor(declaration: Data) {
+		super();
+		this[commandDefinitionInternal] = declaration;
+	}
+};
 
 export interface RootBuilder extends Builder {
-	readonly _types: { readonly caps: "app" };
+	readonly name: string;
+	readonly _readiness: true;
 }
 
 export const applications: WeakMap<Builder | CrustCommandContext, Application> =
 	/* @__PURE__ */ new WeakMap();
 
-export function applicationOf(owner: Builder | CrustCommandContext): Application {
-	const app = applications.get(owner);
+export function applicationOf(owner: RootBuilder | CrustCommandContext): Application {
+	let app = applications.get(owner);
+	if (
+		!app &&
+		commandDefinitionInternal in owner &&
+		Object.prototype.isPrototypeOf.call(Builder.prototype, owner)
+	) {
+		app = { definition: owner };
+		applications.set(owner, app);
+	}
 	if (!app) {
 		throw new TypeError("Expected an application or action context from this copy of crustjs");
 	}
@@ -63,8 +91,7 @@ export function applicationOf(owner: Builder | CrustCommandContext): Application
 
 /** Prepare a frozen Command Snapshot including all commands and Extension contributions without running actions. */
 export async function snapshot(app: RootBuilder): Promise<CommandSnapshot> {
-	const { node, materialize } = applicationOf(app);
-	return snapshotCommand(prepareInvocation(node, materialize).rootNode);
+	return snapshotCommand(prepareInvocation(applicationOf(app)).rootNode);
 }
 
 /** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
@@ -92,8 +119,6 @@ function freezeNode(node: CommandNode): void {
 		Object.freeze(node.args);
 	}
 }
-
-const preparedInvocations = /* @__PURE__ */ new WeakMap<CommandNode, PreparedInvocation>();
 
 interface OwnedSurfaceEntry<Def> {
 	readonly owners: Array<{ readonly extensionId: string; shared: boolean }>;
@@ -226,12 +251,8 @@ function checkOwnedKeys(node: CommandNode, path: string, owned: OwnedKeyRegistry
 	}
 }
 
-function isAddedChild(entry: ChildEntry): entry is AddedChild {
-	return "parent" in entry;
-}
-
 /**
- * Clone the builder tree and apply the final Extension list: providers, commands,
+ * Prepare a placement tree and apply the final Extension list: providers, commands,
  * and flags reach every command alike, whenever it was added. Nodes are built on
  * first access (see `childRegistry`): an invocation prepares only the path it
  * routes through, while whole-tree readers (snapshots, docs) still build every
@@ -239,85 +260,78 @@ function isAddedChild(entry: ChildEntry): entry is AddedChild {
  * Extensions' sections apply from source now, in a built CLI on the first read of
  * a command's documentation.
  */
-export function buildExtensionTree(
-	node: CommandNode,
-	materializeCommandDefinition: MaterializeCommandDefinition,
-): PreparedInvocation {
-	const extensions = Object.freeze(node.extensions.map(({ extension }) => extension));
+export function buildExtensionTree(definition: AnyCommandDefinition): PreparedInvocation {
+	const node = materialize(definition);
+	// Only children have routing aliases and listing or deprecation metadata.
+	// Change this placement, not the reusable declaration.
+	delete node.meta.aliases;
+	delete node.meta.hidden;
+	delete node.meta.deprecated;
+	const extensions = node.extensions;
 	// Every Extension carries the runtime: the first one reaches it.
 	const [first] = extensions;
-	const tree =
-		first && extensionRuntimes.get(first)?.(node, extensions, materializeCommandDefinition);
+	const tree = first && extensionRuntimes.get(first)?.(node, extensions);
 
 	const ownedKeys =
 		typeof __CRUST_BUILT__ === "undefined" ? collectOwnedKeys(extensions) : undefined;
 	const prepare = (
-		source: CommandNode,
+		prepared: CommandNode,
 		path: string,
-		isRoot: boolean,
+		parent?: CommandNode,
 		contributor?: string,
 		ancestorFlagShapes?: FlagShapes,
 	): CommandNode => {
-		// Extension providers are application-wide, so an extended Extension's Contexts reach every command.
-		for (const id of source.usedExtensions) {
-			if (!extensions.some((extension) => extension.id === id)) {
-				throw new CrustError(
-					"DEFINITION",
-					`Command "${path}" uses Extension "${id}", which the application does not extend`,
-					{ subject: "extension", name: id, reason: "missing-extension" },
-				);
-			}
+		const isRoot = !parent;
+		if (!isRoot && prepared.extensions.length > 0) {
+			throw new CrustError(
+				"DEFINITION",
+				`Register Extensions at the application root, not on "${path}"`,
+				{
+					subject: "command",
+					name: prepared.meta.name,
+					reason: "root-only-extension",
+				},
+			);
 		}
+
 		const entries = new Map<string, ChildEntry>();
-		for (const cell of childEntriesOf(source)) {
+		for (const cell of childEntriesOf(prepared)) {
 			entries.set(cell.name, cell);
 		}
-		const prepared: CommandNode = {
-			...source,
-			meta: { ...source.meta },
-			...cloneFlagRegistry(source),
-			args: [...source.args],
-			addedChildren: undefined,
-			contexts: source.contexts.map((context) => ({ ...context })),
-			providedContexts: [...source.providedContexts],
-			demands: [...source.demands],
-			extensions: [...source.extensions],
-			extension: contributor,
-		};
+		prepared.addedChildren = undefined;
+		prepared.extension = contributor;
+		prepareContexts(
+			prepared,
+			path,
+			parent,
+			isRoot ? extensions : [],
+			tree?.plan.hookContexts ?? [],
+			extensions,
+		);
 		const contributedBy = tree?.install(prepared, isRoot, entries);
 		// Set by the definition check once this node's flags are final; children build later.
 		let flagShapes: FlagShapes | undefined;
 		if (entries.size) {
 			prepared.children = childRegistry(entries, (entry) =>
 				prepare(
-					isRoot && tree && isAddedChild(entry) ? tree.rootChild(entry) : entry.resolve(),
+					materialize(entry.definition),
 					`${path} ${entry.name}`,
-					false,
+					prepared,
 					contributor ?? contributedBy?.get(entry.name),
 					flagShapes,
 				),
 			);
 		}
-		// Its providers and flags are final only now: the recipe may `.provide()` after `.use()`,
-		// and hook-used Contexts' flags are parsed by every command.
 		if (typeof __CRUST_BUILT__ === "undefined" && ownedKeys) {
-			const hookContexts = tree?.plan.hookContexts ?? [];
-			contextRuntimeIn([
-				...prepared.inheritedDemands,
-				...prepared.demands,
-				...hookContexts,
-			])?.checkProvidedFlags(prepared, prepared.inheritedDemands, prepared.demands, hookContexts);
 			flagShapes = checkReusedFlagShapes(prepared, path, ancestorFlagShapes ?? new Map());
 			checkOwnedKeys(prepared, path, ownedKeys);
 		}
-		contextRuntimeIn(
-			isRoot ? prepared.contexts.map(({ instance }) => instance) : prepared.providedContexts,
-		)?.applyNodeContextSections(prepared, path, isRoot);
+
 		freezeNode(prepared);
 		return prepared;
 	};
 
-	const rootNode = prepare(tree ? tree.root() : node, node.meta.name, true);
+	const rootNode = prepare(node, node.meta.name);
 	// A section is documentation, and a callback may read files to write it: a built CLI
 	// evaluates them when a command's documentation is first read. From source they run now,
 	// so a mistake in one shows on any run.
@@ -333,16 +347,6 @@ export function buildExtensionTree(
 }
 
 /** Clone, apply Extensions and sections, freeze, and cache ordinary invocation preparation. */
-export function prepareInvocation(
-	node: CommandNode,
-	materializeCommandDefinition: MaterializeCommandDefinition,
-): PreparedInvocation {
-	const cached = preparedInvocations.get(node);
-	if (cached) {
-		return cached;
-	}
-
-	const prepared = buildExtensionTree(node, materializeCommandDefinition);
-	preparedInvocations.set(node, prepared);
-	return prepared;
+export function prepareInvocation(app: Application): PreparedInvocation {
+	return (app.prepared ??= buildExtensionTree(app.definition));
 }

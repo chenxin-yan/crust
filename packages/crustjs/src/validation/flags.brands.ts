@@ -9,14 +9,6 @@ import type {
 	UnknownKeysBrand,
 } from "./shared.ts";
 
-// Distributive over C: a union of Contexts must yield the union of their owned flags, not
-// a single inference over the whole union (which collapses to {} when one member owns none).
-export type ContextOwnedFlags<C> = C extends unknown
-	? DefiningOf<C> extends { readonly _ownedFlags?: infer OF extends FlagsDef }
-		? OF
-		: NoKeys
-	: never;
-
 type ScopeRecord<F extends ExtensionFlagsDef, K extends keyof ExtensionFlagsDef> = K extends keyof F
 	? NoKeys extends Pick<F, K>
 		? FlagsDef
