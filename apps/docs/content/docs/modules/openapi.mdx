@@ -353,6 +353,23 @@ Each `Operation["params"][number]` has this shape:
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="ApiClient" />
 
+### Use only the client
+
+If you write all the commands yourself, import `apiClient` instead of `defineApi`. It installs the client and ships the pinned document without generating commands, a command index, or raw endpoint access.
+
+<include lang="ts">../../../examples/modules/openapi-client.ts</include>
+
+Pass the same Extension to `.extend(client)` on the parent and `.use(client)` on each consumer. The two can be the same command. For a file URL, keep the `<id>/spec.json` file that `crust build` writes. The first `call()` reads it; `fetch()` does not need it.
+
+Use `auth` for credentials. The client sends credentials only to the base origin. The `id` selects the same [typed operations](#typed-client) as `defineApi`.
+
+If `auth` reads a Context, declare its factory in `use: [profile]` and supply `profile()` with `.provide()`. For a conditional list, supply every possible dependency on the host. How you check for a missing value depends on the inferred type:
+
+- With an inline tuple union such as `use: enabled ? [profile] : []`, check `"profile" in ctx` before reading `ctx.profile`.
+- With a separately declared array such as `const use = enabled ? [profile] : []`, TypeScript can widen the array type. In `auth`, read `const name = await ctx.profile` and check `name !== undefined` before using it.
+
+A command that uses the client gets flags only from the selected Contexts. If the client skips `profile`, `flags.profile` can be `undefined` even when the flag has a default. Typed `run()` calls cannot pass a flag that the command might not accept. If the branches require different flags, select the client before constructing the command so `run()` knows which flags to pass.
+
 ### `call(operationId, input?)`
 
 Calls an operation by `operationId` with `{ path?, query?, header?, body? }` via [`fetch()`](#fetchpath-init). Operations with `security: []` set `auth: false`.
@@ -383,6 +400,10 @@ Resolves `path` like `api <path>` and returns `Response`, enforcing [origin and 
 `fn(input, { baseUrl })` returns default/credential headers or an `AuthAttempt`, running at most once per invocation on the first authenticated request (skipped for `auth: false`, `--list`, `--spec`, and `api preview`). All returned headers are treated as credentials and sent only to `baseUrl`'s origin.
 
 `input` is the [Context setup input](/docs/api/types#contextsetup-and-contextbag); `input.ctx` exposes only Context factories `.use()`d before `.auth()` (Extension Contexts such as `confirm` are not available in `fn`).
+
+Supply every possible Context on the host. The callback sees only the selected Contexts. In `.use(config, ...profiles)`, if `profiles` is a union of fixed tuples, check `"profile" in input.ctx` before reading `input.ctx.profile`. For a widened array, check the value of `await input.ctx.profile` for `undefined`.
+
+With `.use(config, ...profiles).use(region, ...accounts)`, the command always parses the flags declared by `region`, even if both arrays are empty.
 
 #### Auth that reads a flag
 

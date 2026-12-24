@@ -410,6 +410,38 @@ declare const login: {
 	token: (options: { signal: AbortSignal; baseUrl: string }) => Promise<{ value: string }>;
 };
 
+function _typecheckAuthSpreads(enabled: boolean) {
+	const head = defineContext("head").setup(() => 1);
+	const requiredRegion = defineContext("region")
+		.flags({ region: { type: "string", required: true, description: "Region" } })
+		.setup(({ flags }) => flags.region);
+	const profiles = enabled ? [profile] : [];
+	const accounts = enabled ? [account] : [];
+	const service = defineApi({ spec, baseUrl })
+		.use(head, ...profiles)
+		.use(requiredRegion, ...accounts)
+		.auth(async ({ ctx }) => {
+			type _Head = Expect<Equal<Awaited<typeof ctx.head>, number>>;
+			type _Region = Expect<Equal<Awaited<typeof ctx.region>, string>>;
+			// @ts-expect-error -- the account spread may be empty
+			const _id = (await ctx.account).id;
+			return { authorization: (await ctx.account)?.id ?? (await ctx.region) };
+		});
+	const read = defineCommand("read")
+		.use(service.client)
+		.action(({ flags }) => flags.region.toUpperCase());
+	const root = defineCommand("acme").provide(head(), profile(), requiredRegion());
+	// @ts-expect-error -- the host must still provide a possible account
+	void run(root.extend(service.extension), []);
+	const mounted = root.provide(account()).extend(service.extension).add(read);
+	void run(mounted, ["read"], { flags: { region: "eu" } });
+	// @ts-expect-error -- region is fixed between the two spreads
+	void run(mounted, ["read"]);
+	void run(mounted, ["api"], { args: { path: "/x" }, flags: { region: "eu" } });
+	// @ts-expect-error -- the raw command also requires region
+	void run(mounted, ["api"], { args: { path: "/x" } });
+}
+
 function _typecheckAuthChain() {
 	// `auth` reads exactly the Contexts of the factories `.use()`d before it.
 	const api = defineApi({ spec, baseUrl })
@@ -560,6 +592,15 @@ function _typecheckAuthChain() {
 		// @ts-expect-error -- `api preview` has no `--profile`
 		{ args: { target: ["/x"] }, flags: { profile: "work" } },
 	);
+
+	const extras = [region];
+	const trailing = plain.use(account, ...extras, profile).auth(async () => undefined);
+	const mounted = defineCommand("acme")
+		.provide(account(), region(), profile())
+		.extend(trailing.extension)
+		.add(defineCommand("read").use(trailing.client));
+	void run(mounted, ["api"], { args: { path: "/x" }, flags: { profile: "work" } });
+	void run(mounted, ["read"], { flags: { profile: "work" } });
 
 	// The factories of a named array `.use()`d before `.auth()` count too.
 	const head = defineContext("head").setup(() => 1);

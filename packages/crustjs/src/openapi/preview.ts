@@ -55,7 +55,6 @@ const bodyFlag = { type: "string", description: "Request body, inline" } as cons
 type PreviewFlags = Omit<ApiRequestFlags, "body"> & {
 	readonly body: typeof bodyFlag;
 } & typeof paginateFlag;
-const previewFlags: PreviewFlags = { ...requestFlags, body: bodyFlag, ...paginateFlag };
 
 const targetArg = {
 	name: "target",
@@ -114,6 +113,8 @@ export function createPreviewCommand({
 	readonly paginates: boolean;
 	readonly generated: WeakMap<ReadonlyArray<string>, GeneratedPreview>;
 }): PreviewCommandDefinition {
+	// Keep the spreads out of client-only bundles.
+	const previewFlags: PreviewFlags = { ...requestFlags, body: bodyFlag, ...paginateFlag };
 	return defineCommand("preview", {
 		description:
 			"Print the request a generated command or a request path would send, without sending it",

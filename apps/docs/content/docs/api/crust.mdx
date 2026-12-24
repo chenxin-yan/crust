@@ -364,6 +364,7 @@ Editors complete command names, argument and flag names, and the action's result
 - **Empty lists:** Passing `[]` for a variadic argument or `multiple` flag counts as a supplied empty list: defaults and env variables do not apply, and a required one fails with `Missing required argument` or `Missing required flag` (like `--tags ""` on argv).
 - **Flag fallback and `env`:** An omitted flag falls back to its `env` variable from `process.env`, then its default; a supplied value always wins. An invalid env value fails like on argv, naming the variable but not its value.
 - **Required flags with `env`:** TypeScript allows omitting a `required` flag that has an `env` binding. Wrap tests in [`withEnv()`](/docs/modules/testing#withenvenv-fn) so results do not depend on the caller's shell.
+- **Conditional flags:** With `...(enabled ? { region } : null)` in a flag record, typed `run()` neither accepts nor requires `region`. Pass only flags known to be present. Runtime validation still checks the selected definitions.
 - **Unknown keys:** TypeScript rejects unknown argument, flag, and top-level keys (including across union branches); keys set to `undefined` count as omitted. At runtime, unknown argument or flag keys return a `failed` outcome before the action runs.
 - **Dynamic input:** Use `AnyCrust` for paths and input known only at runtime. The outcome is `RunOutcome<unknown, readonly unknown[] | undefined>` because any command may stream events.
 

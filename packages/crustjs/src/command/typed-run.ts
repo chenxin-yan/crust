@@ -217,11 +217,9 @@ type RunSections<Shape extends CommandShape> = RunSection<
 > &
 	RunSection<
 		"flags",
-		FlagsDef extends Shape["flags"]
-			? // `NoKeys` also passes the open-set check; a command with no flags stays closed.
-				[keyof Shape["flags"]] extends [never]
-				? NoKeys
-				: NonNullable<RunInputPayload["flags"]>
+		// A closed set of conditional flags can also accept FlagsDef.
+		[FlagsDef, string] extends [Shape["flags"], keyof Shape["flags"]]
+			? NonNullable<RunInputPayload["flags"]>
 			: InputFlags<Shape["flags"]>
 	>;
 
