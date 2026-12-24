@@ -4,9 +4,16 @@ import { PassThrough } from "node:stream";
 
 import { shellQuote, which } from "@crustjs/utils/process";
 import { withTerminalIO } from "@crustjs/utils/terminal";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { NonInteractiveError, runTui } from "../src/vercel.ts";
+
+beforeEach(() => {
+	vi.stubEnv("TERM", "xterm-256color");
+	return () => {
+		vi.unstubAllEnvs();
+	};
+});
 
 function terminal() {
 	const raw: Array<boolean> = [];
@@ -38,24 +45,51 @@ it("rejects before mounting in machine mode, on pipes or after cancellation", as
 	expect(output.readableLength).toBe(0);
 });
 
-it("restores the terminal before resolving on a handled key", async () => {
+it("rejects invisible full-screen apps on TERM=dumb but permits inline ones", async () => {
+	vi.stubEnv("TERM", "dumb");
+	const { input, output, raw } = terminal();
+	const mount = vi.fn(({ stop }: { stop: () => void }) => ({ view: stop }));
+	await expect(runTui(mount, { input, output })).rejects.toBeInstanceOf(NonInteractiveError);
+	expect(mount).not.toHaveBeenCalled();
+	await runTui(mount, { input, output, rows: 2 });
+	expect(raw).toEqual([true, false]);
+});
+
+it("does not turn cancellation during mount into a successful stop", async () => {
+	const controller = new AbortController();
+	const reason = new Error("cancelled");
+	const { input, output, raw } = terminal();
+	await expect(
+		runTui(
+			({ stop }) => {
+				controller.abort(reason);
+				stop();
+				return { view() {} };
+			},
+			{ input, output, signal: controller.signal },
+		),
+	).rejects.toBe(reason);
+	expect(raw).toEqual([]);
+});
+
+it("keeps processing keys after a handled Ctrl+C and restores the terminal on stop", async () => {
 	const { input, output, raw } = terminal();
 	const ready = Promise.withResolvers<void>();
 	const done = runTui(
 		({ stop }) => ({
 			view: () => ready.resolve(),
 			keys(key) {
-				if (key.text !== "q") {
-					return false;
+				if (key.text === "q") {
+					stop();
+					return true;
 				}
-				stop();
-				return true;
+				return key.ctrl && key.base === "c";
 			},
 		}),
 		{ input, output },
 	);
 	await ready.promise;
-	input.write("q");
+	input.write("\u0003q");
 	await done;
 	expect(raw).toEqual([true, false]);
 	expect(input.listenerCount("data")).toBe(0);
@@ -97,6 +131,7 @@ const script = process.platform === "linux" ? which("script") : undefined;
 it.skipIf(!script).each([
 	["ctrl-c", 130, "AbortError"],
 	["signal", 143, "SIGTERM"],
+	["focus", 0, "FocusError"],
 ] as const)("restores a PTY before %s cleanup", (scenario, code, marker) => {
 	const fixture = resolve(import.meta.dirname, "./fixtures/vercel.ts");
 	const command = [process.execPath, fixture, scenario].map(shellQuote).join(" ");

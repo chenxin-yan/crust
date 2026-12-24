@@ -30,11 +30,11 @@ Run `node src/cli.ts` in a terminal. Press **q** to quit normally or **Ctrl+C** 
   ../../../examples/modules/tui.ts
 </include>
 
-Import `runTui(mount, config?)` from `@crustjs/tui/vercel`. The synchronous `mount` callback receives `{ stop }` and returns Vercel TUI's `view` and optional `keys`. Pass the other terminal options, such as `mouse`, `input` and `output`, in `config` alongside the action's `signal`. The adapter runs terminal apps, not Vercel TUI's `agent` server.
+Import `runTui(mount, config?)` from `@crustjs/tui/vercel`. The synchronous `mount` callback receives `{ stop }` and returns Vercel TUI's `view` and optional `keys`. Pass the other terminal options, such as `mouse`, `input` and `output`, in `config` alongside the action's `signal`. The adapter runs terminal apps, not Vercel TUI's `agent` server. With `TERM=dumb`, full-screen apps reject with `NonInteractiveError` before mounting. Inline apps that specify `rows` can still draw.
 
 - Call `stop()` instead of exiting the process. Print results after `runTui()` resolves.
 - Return `false` for unhandled keys. An unhandled Ctrl+C rejects with `AbortError` and sets `process.exitCode` to 130. Aborting the signal rejects with its reason.
-- Synchronous errors from `view` or `keys` reject after restoration. Catch errors in component event handlers such as `onValueChange` and in asynchronous work. An uncaught exception there can cause Vercel TUI to restore the terminal and exit with code 1, bypassing Crust cleanup.
+- Synchronous errors from `view`, `keys` or `onFocusChange` reject after restoration. Catch errors in component event handlers such as `onValueChange` and in asynchronous work. An uncaught exception there can cause Vercel TUI to restore the terminal and exit with code 1, bypassing Crust cleanup.
 - Vercel TUI handles OS signals separately. On SIGHUP, SIGINT, SIGQUIT or SIGTERM it restores the terminal, waits up to two seconds for `config.onSignal`, then exits the process. Put essential signal cleanup there rather than relying on code after `await runTui()`.
 
 <Callout type="warn" title="Suspended jobs in Bash">

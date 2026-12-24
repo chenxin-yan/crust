@@ -12,13 +12,27 @@ try {
 				setImmediate(() => {
 					if (process.argv[2] === "signal") {
 						process.kill(process.pid, "SIGTERM");
+					} else if (process.argv[2] === "focus") {
+						process.stdin.emit("data", Buffer.from("\u001b[I"));
 					} else {
-						process.stdin.emit("data", Buffer.from("\u0003"));
+						process.stdin.emit("data", Buffer.from("\u0003x"));
 					}
 				});
 			},
+			keys(key) {
+				if (key.text === "x") {
+					throw new Error("received input after Ctrl+C");
+				}
+				return false;
+			},
 		}),
-		{ onSignal: (signal) => console.log(`cleanup:${signal}`) },
+		{
+			mouse: true,
+			onFocusChange() {
+				throw Object.assign(new Error("focus failed"), { name: "FocusError" });
+			},
+			onSignal: (signal) => console.log(`cleanup:${signal}`),
+		},
 	);
 } catch (error) {
 	if (!(error instanceof Error)) {

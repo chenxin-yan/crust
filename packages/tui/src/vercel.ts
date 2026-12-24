@@ -1,8 +1,8 @@
 import type { AppOptions } from "tui";
 
-import { requireTerminal } from "./terminal.ts";
+import { NonInteractiveError, requireTerminal } from "./terminal.ts";
 
-export { NonInteractiveError } from "./terminal.ts";
+export { NonInteractiveError };
 
 /** Configure Vercel TUI's app. Call `stop()` to finish without exiting the process. */
 export type TuiMount = (app: { stop: () => void }) => Pick<AppOptions, "view" | "keys">;
@@ -21,7 +21,11 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	const { signal, ...options } = config;
 	requireTerminal(options.input, options.output);
 	signal?.throwIfAborted();
-	const { runApp } = await import("tui");
+	// In plain mode tui only prints a full-screen app's last frame, after it stops.
+	if (options.rows === undefined && process.env.TERM?.toLowerCase() === "dumb") {
+		throw new NonInteractiveError("Full-screen TUI requires a terminal other than TERM=dumb.");
+	}
+	const { matchesShortcut, runApp } = await import("tui");
 	signal?.throwIfAborted();
 
 	// runApp draws before returning its handle, and stop draws a final frame.
@@ -41,10 +45,10 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	}
 
 	const { view, keys } = mount({ stop });
+	signal?.throwIfAborted();
 	if (stopping) {
 		return;
 	}
-	signal?.throwIfAborted();
 	const app = runApp({
 		...options,
 		// Explicit streams let tui detach data and resize listeners on stop.
@@ -59,12 +63,29 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 				}
 			}
 		},
+		onFocusChange(focused) {
+			if (stopping) {
+				return;
+			}
+			try {
+				options.onFocusChange?.(focused);
+			} catch (error) {
+				fail(error);
+			}
+		},
 		keys(key, frame) {
 			if (stopping) {
 				return true;
 			}
 			try {
-				return keys?.(key, frame) ?? false;
+				if (keys?.(key, frame)) {
+					return true;
+				}
+				// tui handles the interrupt synchronously but keeps routing the input batch.
+				if (matchesShortcut(key, "ctrl+c")) {
+					stopping = true;
+				}
+				return false;
 			} catch (error) {
 				fail(error);
 				return true;
