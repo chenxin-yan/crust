@@ -14,9 +14,7 @@ import { acmeApi, requestBodySchema, userSchema } from "./fixtures/consumers.ts"
 import { jsonObject } from "./helpers.ts";
 
 const acme = defineApi(acmeApi).override({ listUsers: { hidden: true } });
-const app = defineCommand("acme", { description: "Acme" })
-	.extend(schema(), acme.extension)
-	.add(...acme.commands);
+const app = acme.command(defineCommand("acme", { description: "Acme" }).extend(schema()));
 
 describe("generated commands in their consumers", () => {
 	it("schema() prints the standalone body and output schemas", async () => {

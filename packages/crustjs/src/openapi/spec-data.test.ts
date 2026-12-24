@@ -19,9 +19,7 @@ import {
 	defineExtension,
 } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
-import type { GeneratedDefinition } from "./commands.ts";
-import { defineApi } from "./define-api.ts";
-import type { Api } from "./define-api.ts";
+import { apiCommand, defineApi } from "./define-api.ts";
 import { operations } from "./operations.ts";
 
 declare module "crustjs" {
@@ -174,7 +172,7 @@ const ping = defineCommand("ping").action(() => "pong");
 
 /** The API with a chain that moves, renames, hides, nests and adds commands, and replaces one. */
 function chained() {
-	return defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" })
+	return defineApi({ spec: specUrl, command: apiCommand, baseUrl: "https://api.acme.test" })
 		.each((op) => (op.id === "listRecords" ? { group: "dns records", name: "list" } : undefined))
 		.override({
 			getZone: { group: "users", name: "zone" },
@@ -191,16 +189,8 @@ function chained() {
 		.add("", ping);
 }
 
-function appOf(
-	acme: Pick<Api, "extension"> & { readonly commands: ReadonlyArray<GeneratedDefinition> },
-) {
-	return defineCommand("acme")
-		.extend(help(), acme.extension)
-		.add(...acme.commands);
-}
-
 /** Writes the build hook's files to `built.dir`, which makes this process a built CLI. */
-async function ship(app: Parameters<typeof runBuildHooks>[0] = appOf(chained())) {
+async function ship(app: Parameters<typeof runBuildHooks>[0] = chained().command("acme")) {
 	const { files, error } = await runBuildHooks(app);
 	expect(error).toBeUndefined();
 	built.dir = join(root, "built");
@@ -273,7 +263,7 @@ describe("spec data files", () => {
 	it("are not written when an operation needs a decision: the build fails first", async () => {
 		const clash = chained().override({ createUser: { exclude: false } });
 
-		expect(await runBuildHooks(appOf(clash))).toEqual({
+		expect(await runBuildHooks(clash.command("acme"))).toEqual({
 			files: new Map(),
 			error: expect.stringContaining(
 				'POST /users: the command "users create-user" is also a command added to the group "users"',
@@ -282,7 +272,7 @@ describe("spec data files", () => {
 	});
 
 	it("are an index, root.json and a file per top-level group beside spec.json, the same every build", async () => {
-		const files = await runBuildHooks(appOf(chained()));
+		const files = await runBuildHooks(chained().command("acme"));
 
 		expect([...files.files.keys()].toSorted()).toEqual([
 			"openapi/groups/g-dns.json",
@@ -321,11 +311,11 @@ describe("spec data files", () => {
 				{ name: "extra", meta: {}, operationIds: [] },
 			],
 		});
-		expect(await runBuildHooks(appOf(chained()))).toEqual(files);
+		expect(await runBuildHooks(chained().command("acme"))).toEqual(files);
 	});
 
 	it("give each group the operations it holds and every $ref target they reach, at the same pointer", async () => {
-		const { files } = await runBuildHooks(appOf(chained()));
+		const { files } = await runBuildHooks(chained().command("acme"));
 		const whole = operations(spec).operations;
 		const slice = (file: string) => written(files, file);
 
@@ -359,7 +349,7 @@ describe("spec data files", () => {
 			}),
 		);
 		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const { files, error } = await runBuildHooks(appOf(acme));
+		const { files, error } = await runBuildHooks(acme.command("acme"));
 
 		expect(error).toBeUndefined();
 		// The containers on the way are created before the last key is found missing, as for any.
@@ -368,11 +358,11 @@ describe("spec data files", () => {
 
 	it("give a built CLI the commands of the source run and `api --list`", async () => {
 		const source = chained();
-		const sourceApp = appOf(source);
+		const sourceApp = source.command("acme");
 		const sourceList = await captureExecute(sourceApp, ["api", "--list"]);
 		await ship();
 		const builtApi = chained();
-		const builtApp = appOf(builtApi);
+		const builtApp = builtApi.command("acme");
 
 		expect(await snapshotApp(builtApp)).toEqual(await snapshotApp(sourceApp));
 		expect(await captureExecute(builtApp, ["api", "--list"])).toEqual(sourceList);
@@ -380,7 +370,7 @@ describe("spec data files", () => {
 
 	it("carry an override's package keys onto the command, from source and in a built CLI", async () => {
 		const tiers = defineExtension("tiers").owns("tier");
-		const appWith = () => appOf(tiered()).extend(tiers);
+		const appWith = () => tiered().command(defineCommand("acme").extend(tiers));
 		const tierOf = async (app: ReturnType<typeof appWith>) => {
 			const { subCommands } = await snapshotApp(app);
 			return [
@@ -443,7 +433,7 @@ describe("spec data files", () => {
 				calls.push(`${init.method} ${url.href}`);
 				return Response.json([]);
 			});
-			const app = appOf(plain());
+			const app = plain().command("acme");
 			for (const argv of [
 				["g", "fetch-item"],
 				["g", "create-item", "--s", "1"],
@@ -459,7 +449,7 @@ describe("spec data files", () => {
 			return { calls, snapshot: await snapshotApp(app) };
 		};
 		const source = await sent();
-		await ship(appOf(plain()));
+		await ship(plain().command("acme"));
 
 		expect(source.calls).toEqual([
 			"GET https://api.acme.test/actual",
@@ -474,9 +464,9 @@ describe("spec data files", () => {
 	});
 
 	it("give a built CLI the output schemas of the chain, also one that $refs what no operation does", async () => {
-		const source = await snapshotApp(appOf(withSchemas()));
-		await ship(appOf(withSchemas()));
-		const builtSnapshot = await snapshotApp(appOf(withSchemas()));
+		const source = await snapshotApp(withSchemas().command("acme"));
+		await ship(withSchemas().command("acme"));
+		const builtSnapshot = await snapshotApp(withSchemas().command("acme"));
 
 		expect(builtSnapshot).toEqual(source);
 		expect(
@@ -502,7 +492,7 @@ describe("spec data files", () => {
 			const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).each(() => ({
 				bind: { id },
 			}));
-			const app = appOf(acme);
+			const app = acme.command("acme");
 			const status = await captureExecute(app, ["status"]);
 			const called = id.mock.calls.length;
 			const user = await captureExecute(app, ["users", "get-user"]);
@@ -510,11 +500,11 @@ describe("spec data files", () => {
 		};
 		const source = await run();
 		await ship(
-			appOf(
-				defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).each(() => ({
+			defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" })
+				.each(() => ({
 					bind: { id: async () => "u1" },
-				})),
-			),
+				}))
+				.command("acme"),
 		);
 
 		expect(source).toMatchObject({ called: 0, calledAfter: 1 });
@@ -526,21 +516,32 @@ describe("spec data files", () => {
 	});
 
 	it("let a built CLI send a command with `confirm` only through a confirmation handler", async () => {
-		await ship(appOf(confirmed().onConfirm(() => {})));
+		await ship(
+			confirmed()
+				.onConfirm(() => {})
+				.command("acme"),
+		);
 		const calls: Array<string> = [];
 		vi.stubGlobal("fetch", async (url: URL) => {
 			calls.push(url.href);
 			return Response.json([]);
 		});
 
-		expect(await captureExecute(appOf(confirmed()), ["status"])).toEqual({
+		expect(await captureExecute(confirmed().command("acme"), ["status"])).toEqual({
 			stdout: "",
 			stderr:
 				"Error: status: not confirmed: Check the status? The handle has no .onConfirm() handler. Nothing was sent.\n",
 			exitCode: 1,
 		});
 		expect(calls).toEqual([]);
-		expect(await captureExecute(appOf(confirmed().onConfirm(() => {})), ["status"])).toMatchObject({
+		expect(
+			await captureExecute(
+				confirmed()
+					.onConfirm(() => {})
+					.command("acme"),
+				["status"],
+			),
+		).toMatchObject({
 			exitCode: 0,
 		});
 		expect(calls).toEqual(["https://api.acme.test/status"]);
@@ -551,7 +552,7 @@ describe("spec data files", () => {
 		for (const file of ["root.json", "groups/g-dns.json", "spec.json"]) {
 			rmSync(join(builtDir(), "openapi", file));
 		}
-		const app = appOf(chained());
+		const app = chained().command(defineCommand("acme").extend(help()));
 
 		expect(await captureExecute(app, ["--help"])).toMatchObject({ exitCode: 0 });
 		expect(await captureExecute(app, ["users", "list-users"])).toEqual({
@@ -575,10 +576,7 @@ describe("spec data files", () => {
 				.use(profile)
 				.auth(async ({ ctx }) => ({ authorization: `Bearer ${await ctx.profile}` }));
 		const appWith = (acme: ReturnType<typeof authed>) =>
-			defineCommand("acme")
-				.provide(profile())
-				.extend(help(), acme.extension)
-				.add(...acme.commands);
+			acme.command(defineCommand("acme").provide(profile()).extend(help()));
 		await ship(appWith(authed()));
 		const sent: Array<string | null> = [];
 		vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
@@ -598,7 +596,7 @@ describe("spec data files", () => {
 		for (const file of ["root.json", "groups/g-dns.json", "spec.json"]) {
 			rmSync(join(builtDir(), "openapi", file));
 		}
-		const app = appOf(chained());
+		const app = chained().command("acme");
 
 		expect(
 			await runApp(app, ["api", "preview"], {
@@ -629,18 +627,24 @@ describe("spec data files", () => {
 					: [],
 			);
 		try {
-			const targets: Array<[string, ...Array<string>]> = [
-				["users", "get-user"],
-				["more", "users", "get-user"],
-			];
-			for (const target of targets) {
+			for (const name of ["cloud", "more"]) {
 				read.mockClear();
-				// A fresh app, which reads what it needs from the start; it adds the commands below `more` too.
-				const acme = chained();
-				const app = appOf(acme).add(defineCommand("more").add(...acme.commands));
-				expect(
-					await runApp(app, ["api", "preview"], { args: { target, argv: ["u1"] } }),
-				).toMatchObject({ status: "completed" });
+				const cloud = chained().command("cloud");
+				const app = defineCommand("acme").add(cloud, cloud.as("more"), ping).extend(help());
+				expect((await captureExecute(app, ["--help"])).stdout).toContain("cloud");
+				expect(await runApp(app, ["ping"])).toMatchObject({ result: "pong" });
+				expect(reads()).toEqual([]);
+				const preview = await captureExecute(app, [
+					name,
+					"api",
+					"preview",
+					"users",
+					"get-user",
+					"--",
+					"u1",
+				]);
+				expect(preview.exitCode).toBe(0);
+				expect(JSON.parse(preview.stdout)).toMatchObject({ url: "https://api.acme.test/users/u1" });
 				expect(reads()).toEqual(["index.json", "groups/g-users.json"]);
 			}
 		} finally {
@@ -655,7 +659,9 @@ describe("spec data files", () => {
 			JSON.stringify({ openapi: "3.1.0", paths: {} }),
 		);
 
-		expect(await captureExecute(appOf(chained()), ["dns", "records", "list", "z1"])).toEqual({
+		expect(
+			await captureExecute(chained().command("acme"), ["dns", "records", "list", "z1"]),
+		).toEqual({
 			stdout: "",
 			stderr:
 				'Error: api: the OpenAPI data "groups/g-dns.json" has no operation "listRecords": its "openapi" directory comes from another build. Ship the one `crust build` wrote with this CLI.\n',
@@ -678,13 +684,13 @@ describe("spec data files", () => {
 		};
 		writeFileSync(specUrl, JSON.stringify(dense));
 		const plain = () => defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const files = await ship(appOf(plain()));
+		const files = await ship(plain().command("acme"));
 
 		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
 		expect(written(files, "index.json").groups).toMatchObject(
 			["a", "b", "c"].map((name) => ({ name, file: "spec.json" })),
 		);
-		expect(await captureExecute(appOf(plain()), ["b", "get-b"])).toMatchObject({
+		expect(await captureExecute(plain().command("acme"), ["b", "get-b"])).toMatchObject({
 			stdout: "[]\n",
 			exitCode: 0,
 		});
@@ -712,7 +718,7 @@ describe("spec data files", () => {
 		};
 		writeFileSync(specUrl, JSON.stringify(wide));
 		const { files } = await runBuildHooks(
-			appOf(defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" })),
+			defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).command("acme"),
 		);
 
 		expect([...files.keys()].toSorted()).toEqual(["openapi/index.json", "openapi/spec.json"]);
@@ -725,24 +731,26 @@ describe("spec data files", () => {
 				listUsers: { group: long },
 				getUser: { group: `${long}b` },
 			});
-		const files = await ship(appOf(named()));
+		const files = await ship(named().command("acme"));
 		const groupFiles = [...files.keys()].filter((path) => path.includes("/groups/"));
 
 		expect(
 			groupFiles.every((path) => defined(path.split("/").at(-1), "a file name").length <= 100),
 		).toBe(true);
 		expect(groupFiles).toHaveLength(4);
-		expect(await captureExecute(appOf(named()), [long, "list-users"])).toMatchObject({
+		expect(await captureExecute(named().command("acme"), [long, "list-users"])).toMatchObject({
 			exitCode: 0,
 		});
-		expect(await captureExecute(appOf(named()), [`${long}b`, "get-user", "1"])).toMatchObject({
+		expect(
+			await captureExecute(named().command("acme"), [`${long}b`, "get-user", "1"]),
+		).toMatchObject({
 			exitCode: 0,
 		});
 	});
 
 	it("name group files so no Windows device name or names that differ only in case collide", async () => {
-		const files = await ship(appOf(collidingGroups()));
-		const app = appOf(collidingGroups());
+		const files = await ship(collidingGroups().command("acme"));
+		const app = collidingGroups().command("acme");
 
 		expect([...files.keys()].filter((path) => path.includes("/groups/")).toSorted()).toEqual([
 			"openapi/groups/g-con.json",
@@ -758,170 +766,119 @@ describe("spec data files", () => {
 	});
 
 	it("are written for the commands in the app, or only spec.json for an app without them", async () => {
-		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const nested = defineCommand("acme")
-			.extend(acme.extension)
-			.add(defineCommand("cloud").add(...acme.commands));
-
-		expect([
-			...(await runBuildHooks(defineCommand("acme").extend(acme.extension))).files.keys(),
-		]).toEqual(["openapi/spec.json"]);
+		const acme = chained();
+		const nested = defineCommand("acme").add(acme.command("cloud"));
 		expect((await runBuildHooks(nested)).files.has("openapi/index.json")).toBe(true);
+
+		// Expanding the service must not add operations or authored commands to the raw Extension.
+		const standalone = defineCommand("acme").extend(acme.extension);
+		expect(Object.keys((await snapshotApp(standalone)).subCommands)).toEqual(["api"]);
+		expect([...(await runBuildHooks(standalone)).files.keys()]).toEqual(["openapi/spec.json"]);
 	});
 
-	const anotherHandleError =
-		'Extension "crust:openapi" build failed: defineApi: the app\'s generated commands are those of another handle of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)';
-
-	it("fail the build when the app's generated commands are not the handle's", async () => {
-		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		// Another handle's commands, renamed, described or hidden differently.
-		for (const other of [
-			acme.override({ listUsers: { name: "all" } }),
-			acme.override({ listUsers: { description: "Changed" } }),
-			acme.override({ getUser: { hidden: true } }),
-		]) {
-			expect(
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(acme.extension)
-						.add(...other.commands),
-				),
-			).toEqual({ files: new Map(), error: anotherHandleError });
-		}
-		// Only the root command `status` of this handle's.
-		expect(
-			(
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(acme.extension)
-						.add(defined(acme.commands[0], "the handle's first command")),
-				)
-			).error,
-		).toContain('missing or different "users list-users", "users create-user"');
-		// With this handle's commands read, a handle that differs only in a package key, either way.
-		const keyed = acme.override({ status: { tier: "gold" } });
+	it("keeps the commands and metadata of each service with its own files across nested and repeated placements", async () => {
 		const tiers = defineExtension("tiers").owns("tier");
-		for (const [extension, commands] of [
-			[acme.extension, keyed.commands],
-			[keyed.extension, acme.commands],
-		] as const) {
-			expect(
-				(
-					await runBuildHooks(
-						defineCommand("acme")
-							.extend(extension)
-							.extend(tiers)
-							.add(...commands),
-					)
-				).error,
-			).toContain('missing or different "status"');
-		}
-		// An Extension's section on a generated command is no difference.
-		const notes = defineExtension("notes").sections(() => [
-			{ command: ["status"], title: "Notes", body: "Read the status page first." },
+		const suite = () => {
+			const notes = defineExtension("notes").sections(() => [
+				{
+					command: ["cloud", "west", "status"],
+					title: "Notes",
+					body: "Read the status page first.",
+				},
+			]);
+			const east = defineApi({
+				id: "primary",
+				spec: specUrl,
+				baseUrl: "https://east.acme.test",
+				command: apiCommand,
+			}).command("east");
+			const west = defineApi({
+				id: "secondary",
+				spec: specUrl,
+				baseUrl: "https://west.acme.test",
+				command: apiCommand,
+			})
+				.override({
+					listUsers: { name: "all", description: "List west users" },
+					getUser: { hidden: true },
+					status: { tier: "gold" },
+				})
+				.command("west");
+
+			return defineCommand("acme")
+				.extend(tiers, notes)
+				.add(east, defineCommand("cloud").add(west, east, east.as("mirror")));
+		};
+		const source = await snapshotApp(suite());
+		const files = await ship(suite());
+		expect([...files.keys()].filter((path) => path.endsWith("/index.json")).toSorted()).toEqual([
+			"primary/index.json",
+			"secondary/index.json",
 		]);
-		expect(
-			(
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(acme.extension, notes)
-						.add(...acme.commands),
-				)
-			).error,
-		).toBeUndefined();
+
+		const app = suite();
+		const tree = await snapshotApp(app);
+		expect(tree).toEqual(source);
+		const cloud = defined(tree.subCommands.cloud, "cloud").subCommands;
+		expect(cloud.west?.subCommands.status?.meta.tier).toBe("gold");
+		const westUsers = defined(cloud.west?.subCommands.users, "west users").subCommands;
+		expect(westUsers.all?.meta.description).toBe("List west users");
+		expect(westUsers["get-user"]?.meta.hidden).toBe(true);
+		expect(westUsers).not.toHaveProperty("list-users");
+		expect(cloud.mirror?.subCommands).toEqual(tree.subCommands.east?.subCommands);
+		expect(cloud.mirror?.subCommands.status?.meta.tier).toBeUndefined();
+		for (const [scope, name, url] of [
+			[["east"], "list-users", "https://east.acme.test/users"],
+			[["cloud", "west"], "all", "https://west.acme.test/users"],
+			[["cloud", "east"], "list-users", "https://east.acme.test/users"],
+			[["cloud", "mirror"], "list-users", "https://east.acme.test/users"],
+		] as const) {
+			const preview = await captureExecute(app, [...scope, "api", "preview", "users", name]);
+			expect(preview.exitCode).toBe(0);
+			expect(JSON.parse(preview.stdout)).toMatchObject({ method: "GET", url });
+		}
 	});
 
-	it("fail the build when the app holds another handle's commands and none of this one's", async () => {
-		writeFileSync(
-			specUrl,
-			JSON.stringify({
-				openapi: "3.1.0",
-				paths: { "/x": { get: { operationId: "getX", summary: "X", responses: ok() } } },
-			}),
-		);
-		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const renamed = acme.override({ getX: { name: "changed" } });
+	it("rejects two independent file services that would ship to the same directory, even with identical specs", async () => {
+		const first = defineApi({ spec: specUrl, baseUrl: "https://first.acme.test" });
+		const second = defineApi({ spec: specUrl, baseUrl: "https://second.acme.test" });
+		const app = defineCommand("acme").add(first.command("one"), second.command("two"));
 
-		expect(
-			(
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(acme.extension)
-						.add(...renamed.commands),
-				)
-			).error,
-		).toBe(anotherHandleError);
-		// Its own app builds.
-		expect(
-			(
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(renamed.extension)
-						.add(...renamed.commands),
-				)
-			).error,
-		).toBeUndefined();
-	});
-
-	it("fail the build and a source run when the app holds another handle's commands and this one generates none", async () => {
-		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const none = acme.each(() => ({ exclude: true }));
-		const own = defineCommand("acme")
-			.extend(none.extension)
-			.add(...none.commands);
-		const mixed = defineCommand("acme")
-			.extend(none.extension)
-			.add(...acme.commands);
-
-		expect((await runBuildHooks(mixed)).error).toBe(anotherHandleError);
-		expect(await captureExecute(mixed, ["users", "list-users"])).toMatchObject({ exitCode: 1 });
-		// Its own app, without generated commands, builds.
-		expect((await runBuildHooks(own)).error).toBeUndefined();
-	});
-
-	it("fail a source run whose app holds generated commands of another chain of the API", async () => {
-		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
-		const renamed = acme.override({ listUsers: { name: "all" } });
-		const mixed = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...renamed.commands);
-
-		expect(await captureExecute(mixed, ["users", "all"])).toEqual({
-			stdout: "",
-			stderr:
-				"Error: defineApi: the app holds generated commands of another chain of this API; take `extension` and `commands` from the same handle, and add `commands` whole (`exclude` an operation to leave it out)\n",
-			exitCode: 1,
+		expect(await runBuildHooks(app)).toEqual({
+			files: new Map(),
+			error: expect.stringContaining("openapi/spec.json"),
 		});
-		// Two apps, each with one handle's Extension and commands, are fine.
-		const first = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
-		const second = defineCommand("acme")
-			.extend(renamed.extension)
-			.add(...renamed.commands);
+	});
+
+	it("keeps a renamed or fully excluded chain independent of commands expanded from the original", async () => {
+		const acme = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" });
+		const first = acme.command("acme");
+		const renamed = acme.override({ listUsers: { name: "all" } }).command("acme");
+		const none = acme.each(() => ({ exclude: true })).command("acme");
+
 		expect(await captureExecute(first, ["users", "list-users"])).toMatchObject({ exitCode: 0 });
-		expect(await captureExecute(second, ["users", "all"])).toMatchObject({ exitCode: 0 });
+		expect(await captureExecute(renamed, ["users", "all"])).toMatchObject({ exitCode: 0 });
+		expect((await snapshotApp(renamed)).subCommands.users?.subCommands).not.toHaveProperty(
+			"list-users",
+		);
+		expect(Object.keys((await snapshotApp(none)).subCommands)).toEqual([]);
+		expect((await runBuildHooks(none)).error).toBeUndefined();
+		expect((await runBuildHooks(renamed)).error).toBeUndefined();
+		expect((await runBuildHooks(first)).error).toBeUndefined();
 	});
 
 	it("let two handles that share added commands each run and build with its own", async () => {
 		const a = defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).add("", hello);
 		const b = a.override({ listUsers: { name: "other" } });
-		const first = defineCommand("acme")
-			.extend(a.extension)
-			.add(...a.commands);
-		const second = defineCommand("acme")
-			.extend(b.extension)
-			.add(...b.commands);
+		const first = a.command("acme");
+		const second = b.command("acme");
 
 		expect(await captureExecute(first, ["hello"])).toMatchObject({ exitCode: 0 });
 		expect(await captureExecute(second, ["hello"])).toMatchObject({ exitCode: 0 });
 		expect((await runBuildHooks(first)).error).toBeUndefined();
 		expect((await runBuildHooks(second)).error).toBeUndefined();
-		// Paired wrongly, the generated commands still give it away.
-		const mixed = defineCommand("acme")
-			.extend(a.extension)
-			.add(...b.commands);
-		expect(await captureExecute(mixed, ["hello"])).toMatchObject({ exitCode: 1 });
+		expect((await snapshotApp(first)).subCommands.users?.subCommands).toHaveProperty("list-users");
+		expect((await snapshotApp(second)).subCommands.users?.subCommands).toHaveProperty("other");
 	});
 
 	it.each([
@@ -949,7 +906,7 @@ describe("spec data files", () => {
 			mkdirSync(join(built.dir, "openapi"), { recursive: true });
 			writeFileSync(join(built.dir, "openapi", "index.json"), text);
 			const acme = chained();
-			const app = appOf(acme);
+			const app = acme.command(defineCommand("acme").extend(help()));
 
 			// Without the commands, a generated command's name is a usage error (2) the hook still explains.
 			for (const [argv, code] of [
@@ -968,7 +925,7 @@ describe("spec data files", () => {
 		built.dir = join(root, "throwing");
 		const acme = chained();
 		built.fail = "bad index";
-		const app = appOf(acme);
+		const app = acme.command(defineCommand("acme").extend(help()));
 
 		for (const [argv, exitCode] of [
 			[["--help"], 1],
@@ -982,13 +939,11 @@ describe("spec data files", () => {
 		}
 	});
 
-	it("fail every invocation of a built CLI without its index with why, and no stack", async () => {
+	it("explain the missing index without a stack, respecting the host's help and JSON output", async () => {
 		built.dir = join(root, "not-built");
 		const missing = `Error: api: the OpenAPI data was not found at "${join(built.dir, "openapi", "index.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.`;
 		const acme = chained();
-		const app = defineCommand("acme")
-			.extend(help(), acme.extension, didYouMean())
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(help(), didYouMean()));
 
 		for (const [argv, exitCode] of [
 			[["--help"], 1],
@@ -1002,11 +957,8 @@ describe("spec data files", () => {
 				exitCode,
 			});
 		}
-		// Whatever the `.extend()` order, and through a Renderer too: the error carries why.
-		const late = chained();
-		const lateApp = defineCommand("acme")
-			.extend(didYouMean(), json(), late.extension)
-			.add(...late.commands);
+		// The error carries why through a Renderer too.
+		const lateApp = chained().command(defineCommand("acme").extend(didYouMean(), json()));
 		expect(await captureExecute(lateApp, ["users", "list-users"])).toEqual({
 			stdout: "",
 			stderr: `${missing}\n`,
@@ -1018,17 +970,19 @@ describe("spec data files", () => {
 			message: missing.slice("Error: ".length),
 		});
 		expect(asJson.exitCode).toBe(2);
-		// Listed before help(), it prints why in place of the help a mistyped flag shows with --help.
-		const first = chained();
-		const firstApp = defineCommand("acme")
-			.extend(first.extension, help(), json())
-			.add(...first.commands);
-		expect(await captureExecute(firstApp, ["--bogus", "--help"])).toEqual({
+		const withHelp = chained().command(defineCommand("acme").extend(help(), json()));
+		expect(await captureExecute(withHelp, ["--bogus"])).toEqual({
 			stdout: "",
 			stderr: `${missing}\n`,
 			exitCode: 2,
 		});
-		const helpAsJson = await captureExecute(firstApp, ["--bogus", "--help", "--json"]);
+		// The host's help printer takes precedence for --help. The JSON renderer still gets the cause.
+		expect(await captureExecute(withHelp, ["--bogus", "--help"])).toEqual({
+			stdout: expect.stringContaining("Usage:\n  acme"),
+			stderr: "",
+			exitCode: 2,
+		});
+		const helpAsJson = await captureExecute(withHelp, ["--bogus", "--help", "--json"]);
 		expect(JSON.parse(helpAsJson.stderr)).toMatchObject({
 			code: "PARSE",
 			message: missing.slice("Error: ".length),
@@ -1036,7 +990,7 @@ describe("spec data files", () => {
 		expect(helpAsJson.exitCode).toBe(2);
 	});
 
-	it("print why for an error whose message cannot be written, and run the onError hooks after it", async () => {
+	it("print why for an error whose message cannot be written, and pass the original error to other onError hooks", async () => {
 		built.dir = join(root, "not-built");
 		const missing = `Error: api: the OpenAPI data was not found at "${join(built.dir, "openapi", "index.json")}". Run \`crust build\` first, and ship its "openapi" directory with the CLI.`;
 		// A DOMException's `message` is a getter without a setter, as a timed-out fetch() rejects with.
@@ -1050,9 +1004,7 @@ describe("spec data files", () => {
 			});
 			const probe = defineExtension("probe").onError((error) => void seen.push(error));
 			const acme = chained();
-			const app = defineCommand("acme")
-				.extend(failing, acme.extension, probe)
-				.add(...acme.commands, ping);
+			const app = acme.command(defineCommand("acme").extend(failing, probe).add(ping));
 
 			expect(await captureExecute(app, ["ping"])).toEqual({
 				stdout: "",
@@ -1067,9 +1019,7 @@ describe("spec data files", () => {
 			throw timedOut;
 		});
 		const acme = chained();
-		const app = defineCommand("acme")
-			.extend(failing, json(), acme.extension)
-			.add(...acme.commands, ping);
+		const app = acme.command(defineCommand("acme").extend(failing, json()).add(ping));
 		const asJson = await captureExecute(app, ["ping", "--json"]);
 		expect(JSON.parse(asJson.stderr)).toMatchObject({ message: missing.slice("Error: ".length) });
 		expect(asJson.exitCode).toBe(1);
@@ -1094,10 +1044,12 @@ describe("indexed operations", () => {
 		writeFileSync(specUrl, JSON.stringify(behindRef));
 		const each = vi.fn(() => undefined);
 		const api = () => defineApi({ spec: specUrl, baseUrl: "https://api.acme.test" }).each(each);
-		await ship(appOf(api()));
+		await ship(api().command("acme"));
 		each.mockClear();
 
-		expect(await captureExecute(appOf(api()), ["list-users"])).toMatchObject({ exitCode: 0 });
+		expect(await captureExecute(api().command("acme"), ["list-users"])).toMatchObject({
+			exitCode: 0,
+		});
 		expect(each).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "listUsers" }));
 	});
 });

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { defineConfig } from "../../src/config/index.ts";
 import { defineCommand } from "../../src/index.ts";
-import { defineApi } from "../../src/openapi/index.ts";
+import { apiCommand, defineApi } from "../../src/openapi/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 
 let root: string;
@@ -50,6 +50,7 @@ const config = defineConfig({
 });
 
 const api = defineApi({
+	command: apiCommand,
 	spec: {
 		openapi: "3.1.0",
 		paths: {
@@ -69,9 +70,7 @@ const api = defineApi({
 	baseUrl: "https://api.acme.example/v1",
 }).each(() => ({ bind: { account_id: () => config.get("account") } }));
 
-const app = defineCommand("acme")
-	.extend(config.extension, api.extension)
-	.add(...api.commands);
+const app = api.command(defineCommand("acme").extend(config.extension));
 
 /** The shell's environment without the setting's variable, so only the file or flag can give it. */
 const withoutAccount = () => ({ env: { ...process.env, ACME_ACCOUNT: undefined } });

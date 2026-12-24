@@ -207,7 +207,7 @@ const fixtures: Record<Diagnostic["code"], Fixture> = {
 			},
 			{
 				operationId: "c",
-				fix: "Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`, or use `api`",
+				fix: "Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`",
 			},
 		],
 	},
@@ -616,7 +616,7 @@ describe("lint", () => {
 		).toEqual([
 			[
 				"flag-collision",
-				"Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`, or use `api`",
+				"Fill them with one `bind` entry, or set `exclude: true` and write the command with `call()`",
 			],
 		]);
 	});

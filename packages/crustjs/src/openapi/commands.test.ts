@@ -5,12 +5,12 @@ import { runBuildHooks } from "../../tests/build-hooks.ts";
 import { defined } from "../../tests/helpers.ts";
 import { confirmation, help, json, jsonInput } from "../extensions/index.ts";
 import { snapshot as snapshotApp, run as runApp, defineCommand, defineContext } from "../index.ts";
-import type { AnyCrust, CommandSnapshot } from "../index.ts";
+import type { CommandSnapshot } from "../index.ts";
 import { captureExecute } from "../testing/index.ts";
 import { runInteractive } from "../testing/interactive.ts";
 import { commandInputSchema } from "../tooling.ts";
 import type { ApiAuth } from "./client.ts";
-import { defineApi } from "./define-api.ts";
+import { apiCommand, defineApi } from "./define-api.ts";
 import type { DefineApiOptions } from "./define-api.ts";
 import { ApiResponseError } from "./request.ts";
 
@@ -173,7 +173,12 @@ function buildApi({
 	auth: replaced = auth,
 	...options
 }: Partial<DefineApiOptions> & { readonly auth?: ApiAuth } = {}) {
-	return defineApi({ spec, baseUrl: "https://api.example.com/v1/", ...options }).auth(replaced);
+	return defineApi({
+		spec,
+		baseUrl: "https://api.example.com/v1/",
+		...options,
+		command: apiCommand,
+	}).auth(replaced);
 }
 
 /** The snapshot of the command at `path` below `root`. */
@@ -210,17 +215,6 @@ function failure(outcome: { status: string; error?: unknown }): string | undefin
 	return outcome.error instanceof Error ? outcome.error.message : undefined;
 }
 
-/** The URL of an outcome whose result is an `api preview`. */
-function previewUrl(outcome: { status: string; result?: unknown }): string | undefined {
-	const { result } = outcome;
-	return typeof result === "object" &&
-		result !== null &&
-		"url" in result &&
-		typeof result.url === "string"
-		? result.url
-		: undefined;
-}
-
 afterEach(() => {
 	vi.unstubAllGlobals();
 	auth.mockClear();
@@ -229,13 +223,15 @@ afterEach(() => {
 describe("generated commands", () => {
 	it("build one command per operation in its tag's group, leaving out deprecated operations and those it cannot generate", async () => {
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const snapshot = await snapshotApp(app);
 		const users = at(snapshot, "users");
 
 		expect(Object.keys(snapshot.subCommands).toSorted()).toEqual(["api", "get-status", "users"]);
+		expect(at(snapshot, "api").extension).toBe("crust:openapi");
+		expect(at(snapshot, "api", "preview").extension).toBe("crust:openapi");
+		expect(users.extension).toBeUndefined();
+		expect(at(users, "get-user").extension).toBeUndefined();
 		expect(users.meta.description).toBe("Manage users");
 		expect(
 			Object.values(users.subCommands).map(({ meta }) => [meta.name, meta.description]),
@@ -256,9 +252,7 @@ describe("generated commands", () => {
 				: Response.json([{ id: "1" }]),
 		);
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const listed = await captureExecute(app, [
 			"users",
@@ -298,9 +292,7 @@ describe("generated commands", () => {
 	it("reads an integer parameter or body field as an integer flag, refusing an inexact one before any request", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(help(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(help()));
 
 		expect(await captureExecute(app, ["users", "list-users", "--limit", "1.5"])).toEqual({
 			stdout: "",
@@ -411,9 +403,7 @@ describe("generated commands", () => {
 	it("prints only the JSON under --json", async () => {
 		stubFetch();
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(json(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(json()));
 
 		expect(await captureExecute(app, ["users", "get-user", "42", "--json"])).toEqual({
 			stdout: `${JSON.stringify({ id: "42", name: "Ada" })}\n`,
@@ -425,9 +415,7 @@ describe("generated commands", () => {
 	it("merges body field flags over --request-body and checks the effective body's required fields", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const created = await captureExecute(app, [
 			"users",
@@ -481,9 +469,7 @@ describe("generated commands", () => {
 
 	it("publishes the body as a self-contained JSON Schema and the response as the output schema", async () => {
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const snapshot = await snapshotApp(app);
 		const create = at(snapshot, "users", "create-user");
 		const get = at(snapshot, "users", "get-user");
@@ -513,9 +499,7 @@ describe("generated commands", () => {
 
 	it("gives schema() and MCP an input schema with the typed flags and the body, whose flagged fields are not required", async () => {
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const snapshot = await snapshotApp(app);
 
 		expect(
@@ -543,14 +527,24 @@ describe("generated commands", () => {
 		});
 	});
 
+	it("only suggests raw downloads when the service offers them", async () => {
+		stubFetch(
+			() => new Response(new Uint8Array([255]), { headers: { "content-type": "application/pdf" } }),
+		);
+		const plain = defineApi({ spec, baseUrl: "https://api.example.com/" });
+		const first = await captureExecute(plain.command("cli"), ["get-status"]);
+		expect(first.stderr).toContain("client.fetch()");
+		expect(first.stderr).not.toContain("use `api`");
+		const second = await captureExecute(buildApi().command("cli"), ["get-status"]);
+		expect(second.stderr).toContain("use `api`");
+	});
+
 	it("sends a public operation without calling auth, and returns a text body", async () => {
 		const calls = stubFetch(
 			() => new Response("all good\n", { headers: { "content-type": "text/plain" } }),
 		);
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(await captureExecute(app, ["get-status"])).toEqual({
 			stdout: "all good\n",
@@ -566,9 +560,7 @@ describe("generated commands", () => {
 		// The runtime's Response is now another class, so `foreign` is not an instance of it.
 		vi.stubGlobal("Response", class extends Response {});
 		const acme = buildApi({ fetch: async () => foreign });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(await captureExecute(app, ["get-status"])).toEqual({
 			stdout: "all good\n",
@@ -580,9 +572,7 @@ describe("generated commands", () => {
 	it("fails with ApiResponseError for a non-2xx response", async () => {
 		stubFetch(() => new Response("", { status: 404, statusText: "Not Found" }));
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const outcome = await runApp(app, ["users", "get-user"], { args: { id: "9" } });
 		const error = outcome.status === "failed" ? outcome.error : undefined;
@@ -596,10 +586,7 @@ describe("generated commands", () => {
 		const acme = buildApi()
 			.use(account)
 			.override({ getUser: { bind: { id: async (ctx) => (await ctx.account).id } } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.provide(account())
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").provide(account()));
 		expect(at(await snapshotApp(app), "users", "get-user").args).toEqual([]);
 		expect((await captureExecute(app, ["users", "get-user"])).exitCode).toBe(0);
 		expect(calls[0]?.url).toBe("https://api.example.com/v1/users/me");
@@ -617,9 +604,7 @@ describe("generated commands", () => {
 				)(message);
 			})
 			.override({ deleteUser: { confirm: "Delete the user?" } });
-		const app = defineCommand("acme")
-			.extend(confirmation(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(confirmation()));
 
 		const refused = await captureExecute(app, ["users", "delete-user", "42"]);
 		const confirmed = await captureExecute(app, ["users", "delete-user", "42", "--yes"]);
@@ -632,9 +617,7 @@ describe("generated commands", () => {
 		]);
 
 		const unhandled = buildApi().override({ deleteUser: { confirm: "Delete the user?" } });
-		const app2 = defineCommand("acme")
-			.extend(unhandled.extension)
-			.add(...unhandled.commands);
+		const app2 = unhandled.command("acme");
 		expect(Object.keys(at(await snapshotApp(app2), "users").subCommands)).not.toContain(
 			"delete-user",
 		);
@@ -647,9 +630,7 @@ describe("generated commands", () => {
 		const purge = defineCommand("purge").action(() => "purged");
 		const getUser = defineCommand("get-user").action(() => "mine");
 		const acme = buildApi().add("users", purge, getUser).add("admin tools", purge);
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const snapshot = await snapshotApp(app);
 
 		expect(Object.keys(at(snapshot, "users").subCommands)).toEqual([
@@ -660,6 +641,7 @@ describe("generated commands", () => {
 			"get-user",
 		]);
 		expect(Object.keys(at(snapshot, "admin", "tools").subCommands)).toEqual(["purge"]);
+		expect(at(snapshot, "users", "purge").extension).toBeUndefined();
 		expect(await runApp(app, ["users", "get-user"], {})).toMatchObject({ result: "mine" });
 		expect((await runBuildHooks(app)).error).toContain(
 			'GET /users/{id}: the command "users get-user" is also a command added to the group "users"',
@@ -674,8 +656,8 @@ describe("generated commands", () => {
 		);
 	});
 
-	it("leaves out an operation whose group would clash with the api command", async () => {
-		const { app } = appFor({
+	it("reserves the api group only when the raw command is installed", async () => {
+		const paths = {
 			"/keys": {
 				get: {
 					operationId: "listKeys",
@@ -684,7 +666,13 @@ describe("generated commands", () => {
 					responses: { "200": { description: "OK" } },
 				},
 			},
-		});
+		};
+		const options = { spec: { openapi: "3.1.0", paths }, baseUrl: "https://api.example.com" };
+		const plain = defineApi(options).command("acme");
+		expect(at(await snapshotApp(plain), "api", "list-keys").extension).toBeUndefined();
+		expect(await runBuildHooks(plain)).toEqual({ files: new Map() });
+
+		const app = defineApi({ ...options, command: apiCommand }).command("acme");
 
 		expect(Object.keys((await snapshotApp(app)).subCommands)).toEqual(["api"]);
 		expect((await runBuildHooks(app)).error).toContain(
@@ -694,9 +682,7 @@ describe("generated commands", () => {
 
 	it("lists skipped operations as unavailable in api --list of an app that has the generated commands", async () => {
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(json(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(json()));
 
 		const { stdout } = await captureExecute(app, ["api", "--list"]);
 		const listed = await captureExecute(app, ["api", "--list", "--json"]);
@@ -735,9 +721,7 @@ describe("a missing required value", () => {
 	it("fails with VALIDATION on a terminal too, and nothing asks for it", async () => {
 		const calls = stubFetch();
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const run = runInteractive(app, ["users", "get-user"]);
 
@@ -764,9 +748,7 @@ describe("generated --paginate", () => {
 				: Response.json([{ id: "1" }], { headers: { "x-next": "/users?page=2" } }),
 		);
 		const acme = buildApi({ paginate });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const outcome = await runApp(app, ["users", "list-users"], { flags: { paginate: true } });
 
@@ -788,9 +770,7 @@ describe("generated --paginate", () => {
 				: Response.json([{ id: "1" }], { headers: { "x-next": "/users?page=2" } }),
 		);
 		const acme = buildApi({ paginate: () => undefined }).override({ listUsers: { paginate } });
-		const app = defineCommand("acme")
-			.extend(json(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(json()));
 
 		const human = await captureExecute(app, ["users", "list-users", "--paginate"]);
 		const data = await captureExecute(app, ["users", "list-users", "--paginate", "--json"]);
@@ -816,24 +796,14 @@ describe("generated --paginate", () => {
 		}));
 		const plain = buildApi({ paginate });
 		const getUser = async (handle: typeof plain) =>
-			at(
-				await snapshotApp(
-					defineCommand("acme")
-						.extend(handle.extension)
-						.add(...handle.commands),
-				),
-				"users",
-				"get-user",
-			);
+			at(await snapshotApp(handle.command("acme")), "users", "get-user");
 		const unwrapped = await getUser(acme);
 		const known = await getUser(plain);
 
 		expect(Object.keys(unwrapped.flags)).toContain("paginate");
 		expect(unwrapped.outputSchema).toBeUndefined();
 		expect(Object.keys(known.flags)).not.toContain("paginate");
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		expect(await runApp(app, ["users", "get-user"], { args: { id: "1" } })).toMatchObject({
 			result: { id: "1" },
 		});
@@ -856,9 +826,7 @@ describe("generated --paginate", () => {
 				return path ? { path, init } : undefined;
 			},
 		}).override({ getStatus: { unwrap: (body) => [body] } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
 
 		expect(failure(outcome)).toContain("page 4 repeats an earlier request");
@@ -878,9 +846,7 @@ describe("generated --paginate", () => {
 		const acme = buildApi({ paginate }).override({
 			getStatus: { unwrap: (body) => [body] },
 		});
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const outcome = await runApp(app, ["get-status"], { flags: { paginate: true } });
 
@@ -910,10 +876,7 @@ function guardedApp() {
 			deleteUser: { confirm: "Delete the user?" },
 			createUser: { bind: { role: bind } },
 		});
-	const app = defineCommand("acme")
-		.extend(json(), acme.extension)
-		.provide(account())
-		.add(...acme.commands);
+	const app = acme.command(defineCommand("acme").extend(json()).provide(account()));
 	return { app, sent, untouched: [credentials, onConfirm, bind] };
 }
 
@@ -921,9 +884,7 @@ describe("api preview", () => {
 	it("previews generated commands and raw paths relative to each service placement", async () => {
 		const calls = stubFetch(() => Response.json([]));
 		const api = buildApi();
-		const billing = defineCommand("billing")
-			.extend(api.extension)
-			.add(...api.commands);
+		const billing = api.command("billing");
 		const host = defineCommand("cli").add(billing, billing.as("mirror"));
 		for (const [app, path] of [
 			[billing, []],
@@ -986,9 +947,7 @@ describe("api preview", () => {
 	it("keeps a bound path parameter as its placeholder in the URL", async () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().override({ getUser: { bind: { id: bind } } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(
 			await runApp(app, ["api", "preview"], { args: { target: ["users", "get-user"] } }),
@@ -1001,9 +960,7 @@ describe("api preview", () => {
 	it("lists a rule's binding as bound only where the operation has an input of its name", async () => {
 		const bind = vi.fn(async () => "me");
 		const acme = buildApi().each(() => ({ bind: { id: bind } }));
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 		const preview = async (
 			...target: [string, ...Array<string>]
 		): Promise<{ status: string; result?: unknown }> =>
@@ -1041,56 +998,42 @@ describe("api preview", () => {
 		);
 	});
 
-	it("previews a command at every place the app adds it, but not an app command at a generated path", async () => {
-		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands)
-			.add(defineCommand("other").add(...acme.commands))
-			.add(
-				defineCommand("mine").add(
-					defineCommand("users").add(
-						defineCommand("get-user")
-							.args({ name: "id", type: "string", required: true })
-							.action(() => {}),
-					),
-				),
-			);
-		const preview = (...target: [string, ...Array<string>]) =>
-			runApp(app, ["api", "preview"], { args: { target, argv: ["1"] } });
+	it("previews the same operation at both placements, but not an authored command with the same shape", async () => {
+		const mine = defineCommand("get-user")
+			.args({ name: "id", type: "string", required: true })
+			.action(() => {});
+		const service = buildApi().add("mine users", mine).command("first");
+		const app = defineCommand("acme").add(service, service.as("other"));
 
-		const targets: Array<[string, ...Array<string>]> = [
-			["users", "get-user"],
-			["other", "users", "get-user"],
-		];
-		for (const target of targets) {
-			expect(await preview(...target)).toMatchObject({
-				status: "completed",
-				result: { url: "https://api.example.com/v1/users/1" },
+		for (const name of ["first", "other"]) {
+			const preview = (...target: Array<string>) =>
+				captureExecute(app, [name, "api", "preview", ...target, "--", "1"]);
+			const generated = await preview("users", "get-user");
+			expect(generated.exitCode).toBe(0);
+			expect(JSON.parse(generated.stdout)).toMatchObject({
+				method: "GET",
+				url: "https://api.example.com/v1/users/1",
+			});
+			expect(await preview("mine", "users", "get-user")).toEqual({
+				stdout: "",
+				stderr:
+					'Error: api preview: "mine users get-user" is not a command generated from the OpenAPI spec\n',
+				exitCode: 2,
 			});
 		}
-		expect(await preview("mine", "users", "get-user")).toMatchObject({
-			status: "failed",
-			error: {
-				message:
-					'api preview: "mine users get-user" is not a command generated from the OpenAPI spec',
-			},
-		});
 	});
 
 	it("previews a command below an aliased parent, and refuses --paginate before --", async () => {
 		const acme = buildApi({ paginate: () => undefined });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(defineCommand("nested", { aliases: ["n"] }).add(...acme.commands));
+		const app = defineCommand("acme").add(acme.command("nested", { aliases: ["n"] }));
 
 		expect(
-			await runApp(app, ["api", "preview"], {
-				args: { target: ["n", "users", "get-user"], argv: ["1"] },
+			await runApp(app, ["n", "api", "preview"], {
+				args: { target: ["users", "get-user"], argv: ["1"] },
 			}),
 		).toMatchObject({ result: { url: "https://api.example.com/v1/users/1" } });
 		expect(
-			(await captureExecute(app, ["api", "preview", "n", "users", "list-users", "--paginate"]))
+			(await captureExecute(app, ["n", "api", "preview", "users", "list-users", "--paginate"]))
 				.stderr,
 		).toBe(
 			"Error: api preview: --paginate is for a request path; put the command's own flags after --\n",
@@ -1099,9 +1042,7 @@ describe("api preview", () => {
 
 	it("runs no set-up, so a value jsonInput()'s --input would bind is not applied", async () => {
 		const acme = buildApi();
-		const app = defineCommand("acme")
-			.extend(jsonInput(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(jsonInput()));
 
 		const { stderr } = await captureExecute(app, [
 			"api",
@@ -1147,70 +1088,62 @@ describe("generated commands of the same shape at several mounts", () => {
 		),
 	};
 
-	function twinsApp(mounts: "root" | "other" | "both") {
-		const sent = stubFetch(() => Response.json({}));
-		const acme = defineApi({ spec: twins, baseUrl: "https://api.example.com/v1/" }).override({
+	function service(baseUrl: string) {
+		return defineApi({ spec: twins, baseUrl, command: apiCommand }).override({
 			users: { group: "users", name: "list" },
 			admins: { group: "other users", name: "list" },
 		});
-		const under = (name: string) => defineCommand(name).add(...acme.commands);
-		const api = defineCommand("acme").extend(acme.extension);
-		const app: AnyCrust =
-			mounts === "root"
-				? api.add(...acme.commands)
-				: mounts === "other"
-					? api.add(under("other"))
-					: api.add(...acme.commands).add(under("more"));
-		/** The URL `api preview` shows for a path, and the one the command requests. */
-		const urls = async (...path: [string, ...Array<string>]) => {
-			const outcome = await runApp(app, ["api", "preview"], {
-				args: { target: path, argv: ["--q", "a", "--page", "1"] },
-			});
-			const preview = outcome.status === "failed" ? failure(outcome) : previewUrl(outcome);
-			sent.length = 0;
-			await captureExecute(app, [...path, "--q", "a", "--page", "1"]);
-			return { preview, sent: sent[0]?.url };
-		};
-		return urls;
 	}
-	const users = "https://api.example.com/v1/users?q=a&page=1";
-	const admins = "https://api.example.com/v1/admins?q=a&page=1";
 
-	it("decides a single mount by where the app adds the commands", async () => {
-		const urls = twinsApp("other");
+	const east = "https://east.example.com/v1";
+	const west = "https://west.example.com/v2";
 
-		expect(await urls("other", "users", "list")).toEqual({ preview: users, sent: users });
-		expect(await urls("other", "other", "users", "list")).toEqual({
-			preview: admins,
-			sent: admins,
-		});
-	});
+	it.each([
+		{ target: ["users", "list"], resource: "users" },
+		{ target: ["other", "users", "list"], resource: "admins" },
+	])(
+		"previews and sends $resource relative to each service, even at a repeated placement",
+		async ({ target, resource }) => {
+			const sent = stubFetch(() => Response.json({}));
+			const primary = service(east).command("other");
+			const app = defineCommand("acme")
+				.provide(service("https://parent.example.com").client())
+				.add(
+					primary,
+					defineCommand("nested").add(service(west).command("other"), primary.as("more")),
+				);
 
-	it("decides the root mount by where the app adds the commands", async () => {
-		const urls = twinsApp("root");
-
-		expect(await urls("users", "list")).toEqual({ preview: users, sent: users });
-		expect(await urls("other", "users", "list")).toEqual({ preview: admins, sent: admins });
-	});
-
-	it("never guesses at a further mount where two operations fit", async () => {
-		const urls = twinsApp("both");
-
-		expect(await urls("more", "users", "list")).toEqual({ preview: users, sent: users });
-		expect(await urls("more", "other", "users", "list")).toEqual({
-			preview:
-				'api preview: "more other users list" fits several generated commands, as the app adds them more than once: preview "other users list" (admins) or "users list" (users) instead',
-			sent: admins,
-		});
-	});
+			for (const [root, path, baseUrl] of [
+				[primary, [], east],
+				[app, ["other"], east],
+				[app, ["nested", "other"], west],
+				[app, ["nested", "more"], east],
+			] as const) {
+				const argv = ["--q", "a", "--page", "1"];
+				const url = `${baseUrl}/${resource}?q=a&page=1`;
+				const preview = await captureExecute(root, [
+					...path,
+					"api",
+					"preview",
+					...target,
+					"--",
+					...argv,
+				]);
+				expect(preview.exitCode).toBe(0);
+				expect(JSON.parse(preview.stdout)).toMatchObject({ method: "GET", url });
+				expect(sent).toEqual([]);
+				expect((await captureExecute(root, [...path, ...target, ...argv])).exitCode).toBe(0);
+				expect(sent.map((call) => call.url)).toEqual([url]);
+				sent.length = 0;
+			}
+		},
+	);
 });
 
 describe("the app's snapshot", () => {
 	it("shows every generated command with its arguments, flags and output schema", async () => {
 		const acme = buildApi({ paginate: () => undefined });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(surface(await snapshotApp(app))).toEqual([
 			"get-status [] []",
@@ -1246,9 +1179,7 @@ function appFor(
 	const acme = buildApi({ spec: { openapi, paths: filled }, ...rest });
 	return {
 		acme,
-		app: defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands),
+		app: acme.command("acme"),
 	};
 }
 
@@ -1272,12 +1203,7 @@ describe("generated command inputs", () => {
 		const reordered = appFor(paths).acme.override({ probe: { positional: ["b", "a"] } });
 
 		await captureExecute(app, ["probe", "A", "B"]);
-		await captureExecute(
-			defineCommand("acme")
-				.extend(reordered.extension)
-				.add(...reordered.commands),
-			["probe", "B", "A"],
-		);
+		await captureExecute(reordered.command("acme"), ["probe", "B", "A"]);
 
 		expect(calls.map(({ url }) => url)).toEqual([
 			"https://api.example.com/v1/A/B/x",
@@ -1290,9 +1216,7 @@ describe("generated command inputs", () => {
 		const { acme } = appFor({
 			"/{json}": { get: { operationId: "probe", parameters: [pathParam("json")] } },
 		});
-		const app = defineCommand("acme")
-			.extend(json(), acme.extension)
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").extend(json()));
 
 		expect((await captureExecute(app, ["probe", "42"])).exitCode).toBe(0);
 		expect(calls[0]?.url).toBe("https://api.example.com/v1/42");
@@ -1330,12 +1254,7 @@ describe("generated command inputs", () => {
 			exitCode: 2,
 			stderr: expect.stringContaining('missing the body field "toString"'),
 		});
-		await captureExecute(
-			defineCommand("acme")
-				.extend(bound.extension)
-				.add(...bound.commands),
-			["probe"],
-		);
+		await captureExecute(bound.command("acme"), ["probe"]);
 
 		expect(calls.map(({ url, body }) => [url, body])).toEqual([
 			["https://api.example.com/v1/abc", undefined],
@@ -1401,9 +1320,7 @@ describe("generated command inputs", () => {
 		};
 		const { acme } = appFor({ "/p": { post: { operationId: "probe", ...jsonBody(schema) } } });
 		const bound = acme.override({ probe: { bind: { region: () => "eu" } } });
-		const app = defineCommand("acme")
-			.extend(bound.extension)
-			.add(...bound.commands);
+		const app = bound.command("acme");
 		const body = at(await snapshotApp(app), "probe").flags["request-body"]?.inputSchema;
 
 		expect(body).toEqual({
@@ -1449,10 +1366,7 @@ describe("generated command inputs", () => {
 		})
 			.acme.use(region)
 			.override({ probe: { bind: { id: async (ctx) => await ctx.region } } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.provide(region())
-			.add(...acme.commands);
+		const app = acme.command(defineCommand("acme").provide(region()));
 
 		expect((await captureExecute(app, ["probe", "--region", "us"])).exitCode).toBe(0);
 		expect(calls[0]?.url).toBe("https://api.example.com/v1/us");
@@ -1532,9 +1446,7 @@ describe("generated output schemas", () => {
 		}
 		const { acme } = appFor({ "/deep": { get: { operationId: "deep" } } }, { openapi: "3.0.3" });
 		const handle = acme.override({ deep: { outputSchema: deep } });
-		const app = defineCommand("acme")
-			.extend(handle.extension)
-			.add(...handle.commands);
+		const app = handle.command("acme");
 		stubFetch(() => Response.json([]));
 
 		expect(at(await snapshotApp(app), "deep").outputSchema).toBeUndefined();
@@ -1594,11 +1506,7 @@ describe("generated output schemas", () => {
 				},
 			},
 		});
-		const snapshot = await snapshotApp(
-			defineCommand("acme")
-				.extend(acme.extension)
-				.add(...acme.commands),
-		);
+		const snapshot = await snapshotApp(acme.command("acme"));
 
 		expect(at(snapshot, "page").outputSchema).toEqual({
 			allOf: [{ type: "array", items: { type: "number", maximum: 9 } }],
@@ -1625,9 +1533,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 		}).acme.override({
 			probe: { bind: { id: bind } },
 		});
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect((await captureExecute(app, ["probe"])).exitCode).toBe(0);
 		expect(calls[0]).toMatchObject({
@@ -1653,9 +1559,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 			},
 		});
 		const bound = acme.each(() => ({ bind: { accountId } }));
-		const app = defineCommand("acme")
-			.extend(bound.extension)
-			.add(...bound.commands);
+		const app = bound.command("acme");
 
 		expect((await captureExecute(app, ["status"])).exitCode).toBe(0);
 		expect(accountId).not.toHaveBeenCalled();
@@ -1680,9 +1584,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 			probe: { bind: { id: undefined }, flagName: { id: undefined, q: undefined } },
 		});
 
-		const app = defineCommand("acme")
-			.extend(handle.extension)
-			.add(...handle.commands);
+		const app = handle.command("acme");
 		expect(surface(await snapshotApp(app))).toEqual(["probe [id] [q] output"]);
 	});
 
@@ -1706,13 +1608,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 		});
 		const error = async (positional: Array<string>) => {
 			const handle = acme.override({ probe: { positional } });
-			return (
-				await runBuildHooks(
-					defineCommand("acme")
-						.extend(handle.extension)
-						.add(...handle.commands),
-				)
-			).error;
+			return (await runBuildHooks(handle.command("acme"))).error;
 		};
 
 		expect(await error(["q", "id"])).toContain('the positional query parameter "q" is optional');
@@ -1739,9 +1635,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		}).acme.override({ probe: { positional: ["id", "tag"] } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(
 			at(await snapshotApp(app), "probe").args.map(({ name, variadic }) => [name, variadic]),
@@ -1766,9 +1660,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 				},
 			},
 		}).acme.override({ probe: { positional: ["status", "format"] } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(at(await snapshotApp(app), "probe").args).toMatchObject([
 			{ name: "status", choices: ["active", "archived"] },
@@ -1805,9 +1697,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 		})
 			.acme.onConfirm(handler)
 			.override({ probe: { confirm: "Delete it?" } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		const result = await captureExecute(app, ["probe", "1"]);
 
@@ -1823,9 +1713,7 @@ describe("generated command bindings, positionals and confirmation", () => {
 		})
 			.acme.onConfirm(asked)
 			.override({ probe: { confirm: "Send?" } });
-		const app = defineCommand("acme")
-			.extend(acme.extension)
-			.add(...acme.commands);
+		const app = acme.command("acme");
 
 		expect(await captureExecute(app, ["probe", ".."])).toMatchObject({ exitCode: 2 });
 		expect(asked).not.toHaveBeenCalled();

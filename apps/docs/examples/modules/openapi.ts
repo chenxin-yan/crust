@@ -1,10 +1,10 @@
 import { setTimeout } from "node:timers/promises";
 
 import { createAuth } from "@crustjs/auth";
-import { execute, defineCommand, defineContext } from "crustjs";
+import { defineCommand, defineContext, execute } from "crustjs";
 import type { ContextMap } from "crustjs";
 import { confirmation } from "crustjs/extensions";
-import { bearerAuth, defineApi } from "crustjs/openapi";
+import { apiCommand, bearerAuth, defineApi } from "crustjs/openapi";
 import type { ApiClient, Specs } from "crustjs/openapi";
 
 //#region cli
@@ -12,6 +12,8 @@ const api = defineApi({
 	// The pinned OpenAPI document, kept out of the bundle.
 	spec: new URL("./acme.openapi.jsonc", import.meta.url),
 	baseUrl: "https://api.acme.example/v1",
+	// Opt into the raw `api` and `api preview` commands; omit to leave `api` free.
+	command: apiCommand,
 	// The next page from a `Link: <url>; rel="next"` header; undefined after the last page.
 	paginate: (response) => {
 		const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get("link") ?? "")?.[1];
@@ -44,10 +46,30 @@ const acme = api
 	// Beside the generated commands: `acme users whoami`.
 	.add("users", whoami);
 
-const app = defineCommand("acme")
-	.extend(confirmation(), acme.extension)
-	.add(...acme.commands);
+const app = acme.command(defineCommand("acme").extend(confirmation()));
 await execute(app);
+//#endregion
+
+//#region mount
+const eastService = defineApi({
+	id: "east",
+	spec: new URL("./acme.openapi.jsonc", import.meta.url),
+	baseUrl: "https://east.acme.example/v1",
+	command: apiCommand,
+});
+const westService = defineApi({
+	id: "west",
+	spec: new URL("./acme.openapi.jsonc", import.meta.url),
+	baseUrl: "https://west.acme.example/v1",
+	command: apiCommand,
+});
+
+const east = eastService.command("east", { aliases: ["e"] });
+const west = westService.command("west");
+
+// Reusing one service (`east` and `mirror`) shares `east/` build files;
+// independent file-backed services (`east` and `west`) use distinct `id`s.
+export const suite = defineCommand("suite").add(east, east.as("mirror"), west);
 //#endregion
 
 //#region profile
@@ -75,11 +97,8 @@ const profiled = defineApi({
 		),
 	);
 
-// The app supplies the profile that the Extension's client reads.
-export const profiledCli = defineCommand("acme")
-	.provide(profile())
-	.extend(profiled.extension)
-	.add(...profiled.commands);
+// Provide `profile` on the builder before `.command(builder)`.
+export const profiledCli = profiled.command(defineCommand("acme").provide(profile()));
 //#endregion
 
 //#region helper

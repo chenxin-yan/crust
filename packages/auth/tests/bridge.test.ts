@@ -3,9 +3,10 @@
 // the scripted fetch of the token source.
 import { rmSync } from "node:fs";
 
-import { run, defineCommand } from "crustjs";
+import { defineCommand, run } from "crustjs";
 import { bearerAuth, defineApi } from "crustjs/openapi";
 import type { ApiClient } from "crustjs/openapi";
+import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createAuth } from "../src/client.ts";
@@ -49,6 +50,17 @@ function stubApi(respond: (call: ApiCall) => Response | Promise<Response>): Arra
 	return calls;
 }
 
+function authFor(w: TokenWorld, env: string) {
+	return createAuth({
+		app: w.app,
+		issuer: w.issuer,
+		clientId: "cli",
+		apiOrigins: w.identity.apiOrigins,
+		fetch: w.fetch,
+		env,
+	});
+}
+
 /**
  * Runs `use` with the `api` Context of a CLI whose `auth` is `bearerAuth(auth.token)`, for the
  * login of `w` and the `ACME_TOKEN` variable set to `envToken` (blank: unset).
@@ -59,14 +71,7 @@ async function withApi(
 	options: { baseUrl?: string; envToken?: string; signal?: AbortSignal } = {},
 ) {
 	vi.stubEnv("ACME_TOKEN", options.envToken ?? "");
-	const auth = createAuth({
-		app: w.app,
-		issuer: w.issuer,
-		clientId: "cli",
-		apiOrigins: w.identity.apiOrigins,
-		fetch: w.fetch,
-		env: "ACME_TOKEN",
-	});
+	const auth = authFor(w, "ACME_TOKEN");
 	const acme = defineApi({
 		spec: { openapi: "3.1.0", paths: {} },
 		baseUrl: options.baseUrl ?? "https://api.example.com/v1",
@@ -119,6 +124,38 @@ describe("bearer tokens for the API", () => {
 		await expect(withApi(w, getMe, { baseUrl })).rejects.toBeInstanceOf(CredentialMismatchError);
 		expect(calls).toEqual([]);
 		expect(w.requests).toEqual([]);
+	});
+
+	it("uses the mounted service's login on generated commands, including a renamed copy", async () => {
+		const spec = {
+			openapi: "3.1.0",
+			paths: {
+				"/me": { get: { operationId: "whoami", responses: { "200": { description: "OK" } } } },
+			},
+		};
+		const w = world();
+		await login(w.source(), { accessToken: "stored", expiresAt: undefined });
+		const service = (name: string, env: string) =>
+			defineApi({ spec, baseUrl: `https://api.example.com/${name}` })
+				.auth(bearerAuth(authFor(w, env).token))
+				.command(name);
+		const east = service("east", "EAST_TOKEN");
+		const west = service("west", "WEST_TOKEN");
+		const parent = defineApi({ spec, baseUrl: "https://api.example.com/parent" });
+		const app = defineCommand("suite").provide(parent.client()).add(east, west, east.as("mirror"));
+		const calls = stubApi(() => Response.json({}));
+		// West has only the stored login. Reusing east must resolve its env token again.
+		vi.stubEnv("WEST_TOKEN", "");
+		for (const name of ["east", "west", "mirror"]) {
+			vi.stubEnv("EAST_TOKEN", name);
+			const result = await captureExecute(app, [name, "whoami"]);
+			expect(result.exitCode, result.stderr).toBe(0);
+		}
+		expect(calls).toEqual([
+			{ url: "https://api.example.com/east/me", authorization: "Bearer east" },
+			{ url: "https://api.example.com/west/me", authorization: "Bearer stored" },
+			{ url: "https://api.example.com/east/me", authorization: "Bearer mirror" },
+		]);
 	});
 
 	it("sends no token after a redirect to another origin, and never one in a URL", async () => {

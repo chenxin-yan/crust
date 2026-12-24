@@ -7,7 +7,7 @@ import { CrustError, defineCommand, defineContext, defineExtension } from "crust
 import type { AnyCrust } from "crustjs";
 import { completion } from "crustjs/completion";
 import { json, nextSteps, schema } from "crustjs/extensions";
-import { defineApi } from "crustjs/openapi";
+import { apiCommand, defineApi } from "crustjs/openapi";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -635,10 +635,10 @@ describe("createMcpServer", () => {
 });
 
 describe("OpenAPI commands", () => {
-	const acme = defineApi(acmeApi).override({ listUsers: { hidden: true } });
-	const app = defineCommand("acme", { description: "Acme" })
-		.extend(schema(), acme.extension)
-		.add(...acme.commands);
+	const acme = defineApi({ ...acmeApi, command: apiCommand }).override({
+		listUsers: { hidden: true },
+	});
+	const app = acme.command(defineCommand("acme", { description: "Acme" }).extend(schema()));
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -676,16 +676,65 @@ describe("OpenAPI commands", () => {
 		]);
 	});
 
+	it("lists operations by default and scopes previews to the included placements", async () => {
+		const east = acme
+			.add(
+				"users",
+				defineCommand("local").action(() => "ok"),
+			)
+			.command("east");
+		const west = defineApi({ ...acmeApi, command: apiCommand, baseUrl: "https://west.example/v2" })
+			.override({ listUsers: { hidden: true } })
+			.command("west");
+		const suite = defineCommand("suite").add(
+			east,
+			defineCommand("cloud").add(west, east.as("mirror")),
+		);
+		const client = await connect(suite, {
+			include: [
+				["cloud", "mirror", "api", "preview"],
+				["cloud", "west", "api", "preview"],
+			],
+		});
+		const { tools } = await client.listTools();
+		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+			"cloud_mirror_api_preview",
+			"cloud_mirror_users_create-user",
+			"cloud_mirror_users_local",
+			"cloud_west_api_preview",
+			"cloud_west_users_create-user",
+			"east_users_create-user",
+			"east_users_local",
+		]);
+
+		for (const [name, url] of [
+			["cloud_mirror_api_preview", "https://api.example.com/v1/users"],
+			["cloud_west_api_preview", "https://west.example/v2/users"],
+		] as const) {
+			const preview = await client.callTool({
+				name,
+				arguments: { target: ["users", "create-user"], argv: ["--name", "Ada"] },
+			});
+			expect(preview.structuredContent).toMatchObject({
+				method: "POST",
+				url,
+				body: { name: "Ada" },
+			});
+		}
+		const authored = await client.callTool({
+			name: "cloud_mirror_api_preview",
+			arguments: { target: ["users", "local"] },
+		});
+		expect(authored.isError).toBe(true);
+		expect(JSON.stringify(authored)).toContain("not a command generated from the OpenAPI spec");
+	});
+
 	it("MCP reads an override's mcp key as it reads a hand-written command's", async () => {
 		const keyed = acme.override({
 			listUsers: { hidden: false, mcp: { readOnlyHint: true } },
 			createUser: { mcp: false },
 		});
-		const client = await connect(
-			defineCommand("acme")
-				.extend(mcp(), keyed.extension)
-				.add(...keyed.commands),
-		);
+		const client = await connect(keyed.command(defineCommand("acme").extend(mcp())));
 
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual([

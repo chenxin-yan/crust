@@ -45,6 +45,10 @@ export type ConfirmResult = void | boolean;
 /** What every generated command shares. */
 export interface GenerateOptions {
 	readonly spec: SpecDocument;
+	/** Let the optional preview command reuse the plan that built this operation. */
+	readonly register?:
+		| ((group: string, name: string, plan: CommandPlan, spec: SpecDocument) => void)
+		| undefined;
 	readonly client: ContextFactory<"api", void, ApiClient>;
 	/** The app's sources from `.use()`, which every generated command `.use()`s too. */
 	readonly sources: ReadonlyArray<UseSource>;
@@ -117,7 +121,7 @@ export function groupChildren(
 ): Array<GeneratedDefinition> {
 	return [
 		...node.plans.map((plan) =>
-			operationCommand(plan.name, operationMeta(plan), () => ({ plan, options })),
+			operationCommand(path, plan.name, operationMeta(plan), () => ({ plan, options })),
 		),
 		...node.added,
 		...[...node.groups].map(([word, child]): GeneratedDefinition => {
@@ -161,13 +165,16 @@ function tagDescription(spec: SpecDocument, group: string): string | undefined {
  * so only then are its schemas built.
  */
 export function operationCommand(
+	group: string,
 	name: string,
 	meta: OperationMeta,
 	load: () => { readonly plan: CommandPlan; readonly options: GenerateOptions },
 ): GeneratedDefinition {
 	return defineCommand(name, meta).defer((command) => {
 		const { plan, options } = load();
-		return operationBody(command, plan, options);
+		const body = operationBody(command, plan, options);
+		options.register?.(group, name, plan, options.spec);
+		return body;
 	});
 }
 
@@ -229,7 +236,8 @@ function operationBody(command: CommandBuilder, plan: CommandPlan, options: Gene
 					const copy = paginating ? response.clone() : undefined;
 					const body = await readOperationResponse(op, sent, response);
 					// The response itself comes back only for a media type other than JSON.
-					let value: unknown = body === response ? await responseText(response) : body;
+					let value: unknown =
+						body === response ? await responseText(response, options.register !== undefined) : body;
 					if (fields.unwrap !== undefined) {
 						value = fields.unwrap(value, response);
 					}
@@ -333,13 +341,16 @@ function present(value: unknown): string | undefined {
 }
 
 /** A body of another media type as text; a binary one is an error. */
-async function responseText(response: Response): Promise<string> {
+async function responseText(response: Response, hasRawCommand: boolean): Promise<string> {
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	try {
 		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 	} catch {
 		const type = response.headers.get("content-type") ?? "no Content-Type";
-		throw new Error(`The response body is binary (${type}); use \`api\` to save it`);
+		const advice = hasRawCommand
+			? "use `api` to save it"
+			: "use a custom command with client.fetch() to save it";
+		throw new Error(`The response body is binary (${type}); ${advice}`);
 	}
 }
 

@@ -2,11 +2,10 @@ import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
 
 // The data files `crust build` writes for a URL spec below its artifact directory, beside the whole
-// spec: an index of the generated top-level commands, which a built CLI reads at start, and the part
+// spec: an index of the generated top-level commands, read when the service is expanded, and the part
 // of the spec each top-level group needs, which its command reads when first used.
 import { defineCommand } from "../command/crust.ts";
 import type { CommandConfig } from "../command/crust.ts";
-import type { CommandSnapshot } from "../command/snapshot.ts";
 import type { SpecDocument } from "./api-command.ts";
 import {
 	groupChildren,
@@ -24,7 +23,6 @@ import type {
 import type { CommandPlan } from "./lint.ts";
 import { kebab } from "./names.ts";
 import type { Operation } from "./operations.ts";
-import { commandExtras } from "./overrides.ts";
 import { givenSchema } from "./schema.ts";
 import { BUILT_SPEC_FILE } from "./spec-source.ts";
 import {
@@ -47,7 +45,7 @@ const MAX_SLICES_RATIO = 2;
 // A group file's name keeps this many characters of the group's, far below file system limits.
 const MAX_FILE_NAME = 64;
 
-/** What a built CLI reads at start: enough to add the generated top-level commands without a slice. */
+/** What a built CLI reads when the service is expanded: enough to add the generated top-level commands without a slice. */
 export interface SpecIndex {
 	readonly version: typeof INDEX_VERSION;
 	/** The generated root commands, in order. */
@@ -357,7 +355,7 @@ export function indexedCommands(
 ): Array<GeneratedDefinition> {
 	return [
 		...index.commands.map(({ name, meta, operationId, file }) =>
-			operationCommand(name, meta, () => {
+			operationCommand("", name, meta, () => {
 				const { spec, plan } = planned(file);
 				return { plan: plan(operationId), options: { ...options, spec } };
 			}),
@@ -379,70 +377,8 @@ export function indexedCommands(
 	];
 }
 
-const planPath = ({ group, name }: CommandPlan) => (group === "" ? name : `${group} ${name}`);
-
 /** The first word of a group or command path: the top-level group, or a root command. */
 function firstWord(path: string): string {
 	const space = path.indexOf(" ");
 	return space === -1 ? path : path.slice(0, space);
-}
-
-/**
- * The paths (such as `"users list"`) of the planned commands the app lacks, or holds with other
- * arguments or without their flags, below the command that holds the most of them (any command,
- * since `acme.commands` may be added below one); `undefined` when the app holds none of them.
- */
-export function missingCommands(
-	snapshot: CommandSnapshot,
-	plans: ReadonlyArray<CommandPlan>,
-): Array<string> | undefined {
-	if (plans.length === 0) {
-		return [];
-	}
-	const tops = new Set(plans.map((plan) => firstWord(planPath(plan))));
-	let fewest: Array<string> | undefined;
-	const nodes = [snapshot];
-	for (const node of nodes) {
-		const children = Object.keys(node.subCommands);
-		if (children.some((name) => tops.has(name))) {
-			const missing = plans.flatMap((plan) => (holds(node, plan) ? [] : [planPath(plan)]));
-			if (fewest === undefined || missing.length < fewest.length) {
-				fewest = missing;
-			}
-		}
-		nodes.push(...Object.values(node.subCommands));
-	}
-	return fewest === undefined || fewest.length === plans.length ? undefined : fewest;
-}
-
-/** Whether `node` holds the planned command, as {@link isPlannedCommand} tells, at the plan's path below it. */
-function holds(node: CommandSnapshot, plan: CommandPlan): boolean {
-	let command: CommandSnapshot | undefined = node;
-	for (const word of [...(plan.group === "" ? [] : plan.group.split(" ")), plan.name]) {
-		command = Object.hasOwn(command.subCommands, word) ? command.subCommands[word] : undefined;
-		if (command === undefined) {
-			return false;
-		}
-	}
-	return isPlannedCommand(command, plan);
-}
-
-/**
- * Whether `command` is the planned command: it declares `.result()` and has the plan's description,
- * hidden state, package keys and arguments, and at least its flags. Its `sections` may differ: an
- * Extension can document a generated command.
- */
-export function isPlannedCommand(command: CommandSnapshot, plan: CommandPlan): boolean {
-	const args = plan.inputs.filter(({ kind }) => kind === "arg").map(({ name }) => name);
-	const { name: _name, description, hidden, sections: _sections, ...extras } = command.meta;
-	const meta = operationMeta(plan);
-	return (
-		command.output === true &&
-		description === meta.description &&
-		(hidden === true) === (meta.hidden === true) &&
-		process.getBuiltinModule("node:util").isDeepStrictEqual(extras, commandExtras(plan.fields)) &&
-		command.args.length === args.length &&
-		command.args.every(({ name }, position) => name === args[position]) &&
-		plan.inputs.every(({ kind, name }) => kind === "arg" || Object.hasOwn(command.flags, name))
-	);
 }

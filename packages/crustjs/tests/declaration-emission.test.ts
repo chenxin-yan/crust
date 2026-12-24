@@ -15,6 +15,7 @@ const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindTe
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand } from "crustjs/config";
 import { helpCommand, json, search } from "crustjs/extensions";
+import { apiCommand, defineApi } from "crustjs/openapi";
 
 // Exporting options must not leak a contribution's private symbol into declarations.
 export const configOptions = { name: "app", command: configCommand };
@@ -22,6 +23,12 @@ export const helpOptions = { command: helpCommand };
 export const jsonFactory = json;
 export const renderJson = json();
 export const findCommand = search();
+export const serviceOptions = { command: apiCommand, spec: new URL("./api.json", import.meta.url), baseUrl: "https://api.example.com" };
+export const service = defineApi(serviceOptions);
+export const serviceRoot = service.command("east");
+export const guardedService = service.use(json).add("tools", defineCommand("remove").use(json));
+export const guardedRoot = guardedService.command(defineCommand("west").extend(json()));
+export const suiteWithService = defineCommand("suite").add(serviceRoot, serviceRoot.as("mirror"));
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
 export type ToolingInput = CommandInputSchema;
@@ -259,6 +266,16 @@ afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 const LOOSE_SOURCE = `import { defineCommand, defineContext, defineExtension, defineFlag, run } from "crustjs";
 import { configCommand, defineConfig } from "crustjs/config";
 import { help, helpCommand } from "crustjs/extensions";
+import { apiCommand, defineApi } from "crustjs/openapi";
+
+const options = { spec: { paths: {} }, baseUrl: "https://api.example.com" };
+const client = defineApi({ ...options, command: undefined });
+const service = defineApi({ ...options, command: apiCommand });
+const off = defineCommand("cli").extend(client.extension);
+const on = defineCommand("cli").extend(service.extension);
+// @ts-expect-error -- undefined does not register the raw command or preview
+void run(off, ["api", "preview"], { args: { target: ["/users"] } });
+void run(on, ["api", "preview"], { args: { target: ["/users"] } });
 
 const config = defineConfig({ name: "app", command: undefined });
 const app = defineCommand("app").extend(help({ command: undefined }), config.extension);

@@ -1,15 +1,14 @@
-import { execute, defineCommand } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { json } from "crustjs/extensions";
-import { defineApi } from "crustjs/openapi";
+import { apiCommand, defineApi } from "crustjs/openapi";
 
-// [!code highlight:4]
+// [!code highlight:5]
 const api = defineApi({
 	spec: new URL("./openapi.json", import.meta.url),
 	baseUrl: "https://api.acme.example",
+	command: apiCommand,
 });
 
-const app = defineCommand("acme")
-	.extend(json(), api.extension)
-	.add(...api.commands);
+const app = api.command(defineCommand("acme").extend(json()));
 
 await execute(app);
