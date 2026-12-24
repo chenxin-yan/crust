@@ -397,7 +397,7 @@ A command that uses the client gets flags only from the selected Contexts. If th
 
 Calls an operation by `operationId` with `{ path?, query?, header?, body? }` via [`fetch()`](#fetchpath-init). Operations with `security: []` set `auth: false`.
 
-On the first `call()`, the client indexes operation IDs across the pinned document. A missing or ambiguous ID fails before the client sends a request. The client resolves parameters and schemas only for the operations you call and reuses them on later calls. Treat an in-memory spec as immutable.
+On the first `call()`, the client indexes operation IDs across the pinned document. A missing or ambiguous ID fails before the client sends a request. The client prepares request details only for the operations you call and reuses them on later calls. It does not convert the JSON Schemas used for command generation. Treat an in-memory spec as immutable.
 
 - Path, query, and header parameters serialize scalars, scalar arrays, and scalar objects per OpenAPI `explode`. Cookies are never sent, and empty, `.`, or `..` path segments are rejected.
 - JSON bodies set `Content-Type` and JSON 2xx responses set `Accept` unless overridden.

@@ -87,7 +87,8 @@ describe("apiClient()", () => {
 		]);
 	});
 
-	it("indexes paths once and models only the distinct operations called", async () => {
+	it("indexes paths once and reads only the request details of distinct operations", async () => {
+		const schema = vi.fn(() => ({ type: "string" }));
 		const indexed: Array<string> = [];
 		const modeled: Array<string> = [];
 		const operation = (id: string) => ({
@@ -97,7 +98,18 @@ describe("apiClient()", () => {
 			},
 			get responses() {
 				modeled.push(id);
-				return { "200": { description: "OK" } };
+				return {
+					"200": {
+						description: "OK",
+						content: {
+							"application/json": {
+								get schema() {
+									return schema();
+								},
+							},
+						},
+					},
+				};
 			},
 		});
 		const client = apiClient({
@@ -132,6 +144,7 @@ describe("apiClient()", () => {
 		});
 		expect(indexed).toEqual(["user", "status", "unused"]);
 		expect(modeled).toEqual(["user", "status"]);
+		expect(schema).not.toHaveBeenCalled();
 	});
 
 	it("does not call an operation in an unsupported document", async () => {

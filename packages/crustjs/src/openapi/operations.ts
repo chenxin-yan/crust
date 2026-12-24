@@ -148,7 +148,10 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 			],
 		};
 	}
-	const model = operationModel(spec);
+	const model = operationModel(spec, (value) => {
+		const schema = publishedSchema(spec, value);
+		return typeof schema === "boolean" ? schema : record(schema);
+	});
 	const diagnostics: Array<Diagnostic> = [];
 	const result: Array<Operation> = [];
 	for (const raw of rawOperations(spec)) {
@@ -229,11 +232,12 @@ function supportedVersion(version: JsonValue | undefined): boolean {
 	return typeof version === "string" && SUPPORTED_VERSION.test(version);
 }
 
-function operationModel(spec: SpecDocument): (id: string, raw: RawOperation) => Operation {
-	const schemaOf = (value: JsonValue | undefined): JsonSchema | undefined => {
-		const schema = publishedSchema(spec, value);
-		return typeof schema === "boolean" ? schema : record(schema);
-	};
+// Only command generation needs published JSON Schemas. call() uses parameter
+// locations, serialization rules and media types, not schema conversion.
+function operationModel(
+	spec: SpecDocument,
+	schemaOf?: (value: JsonValue | undefined) => JsonSchema | undefined,
+): (id: string, raw: RawOperation) => Operation {
 	const mediaOf = (
 		content: JsonValue | undefined,
 	): { contentType: string; schema?: JsonSchema } | undefined => {
@@ -243,7 +247,7 @@ function operationModel(spec: SpecDocument): (id: string, raw: RawOperation) => 
 		if (contentType === undefined) {
 			return undefined;
 		}
-		const schema = schemaOf(record(media)?.schema);
+		const schema = schemaOf?.(record(media)?.schema);
 		return { contentType, ...(schema !== undefined && { schema }) };
 	};
 
@@ -260,7 +264,7 @@ function operationModel(spec: SpecDocument): (id: string, raw: RawOperation) => 
 				continue;
 			}
 			const media = param.content === undefined ? undefined : mediaOf(param.content);
-			const schema = media === undefined ? schemaOf(param.schema) : media.schema;
+			const schema = media === undefined ? schemaOf?.(param.schema) : media.schema;
 			const description = text(param.description);
 			params.push({
 				name,

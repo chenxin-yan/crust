@@ -2,4 +2,4 @@
 "crustjs": patch
 ---
 
-Resolve OpenAPI parameters and schemas on the first `call()` for each operation instead of preparing every operation up front. Calling an ID shared by several operations still fails before the client sends a request.
+Prepare request details on the first `call()` for each OpenAPI operation without converting schemas used only for command generation. Calling an ID shared by several operations still fails before the client sends a request.
