@@ -1,12 +1,18 @@
+import { text } from "tui";
+
 import { runTui } from "../../src/vercel.ts";
 
+const inline = process.argv[2] === "inline";
 let sent = false;
 try {
 	await runTui(
 		() => ({
-			view() {
+			view(frame) {
 				if (!process.stdin.isRaw) {
 					throw new Error("redrew after terminal restoration");
+				}
+				if (inline) {
+					text(frame, 0, 0, sent ? "Final" : "Ready");
 				}
 				if (sent) {
 					return;
@@ -30,6 +36,7 @@ try {
 			},
 		}),
 		{
+			...(inline && { rows: 2 }),
 			mouse: true,
 			onFocusChange() {
 				throw Object.assign(new Error("focus failed"), { name: "FocusError" });

@@ -128,11 +128,7 @@ it.each(["abort", "view", "keys"])(
 
 // Ctrl+C sets process.exitCode and a real signal exits the process. Exercise both in a child.
 const script = process.platform === "linux" ? which("script") : undefined;
-it.skipIf(!script).each([
-	["ctrl-c", 130, "AbortError"],
-	["signal", 143, "SIGTERM"],
-	["focus", 0, "FocusError"],
-] as const)("restores a PTY before %s cleanup", (scenario, code, marker) => {
+function runInTerminal(scenario: string, code: number) {
 	const fixture = resolve(import.meta.dirname, "./fixtures/vercel.ts");
 	const command = [process.execPath, fixture, scenario].map(shellQuote).join(" ");
 	const result = spawnSync(script ?? "script", ["-qec", command, "/dev/null"], {
@@ -141,7 +137,24 @@ it.skipIf(!script).each([
 		env: { ...process.env, TERM: "xterm-256color" },
 	});
 	expect(result.status, result.stdout).toBe(code);
-	const restored = result.stdout.lastIndexOf("\u001b[?1049l");
+	return result.stdout;
+}
+
+it.skipIf(!script).each([
+	["ctrl-c", 130, "AbortError"],
+	["signal", 143, "SIGTERM"],
+	["focus", 0, "FocusError"],
+] as const)("restores a PTY before %s cleanup", (scenario, code, marker) => {
+	const output = runInTerminal(scenario, code);
+	const restored = output.lastIndexOf("\u001b[?1049l");
 	expect(restored).toBeGreaterThan(-1);
-	expect(result.stdout.indexOf(`cleanup:${marker}`)).toBeGreaterThan(restored);
+	expect(output.indexOf(`cleanup:${marker}`)).toBeGreaterThan(restored);
+});
+
+it.skipIf(!script)("draws the final inline frame before Ctrl+C restores the terminal", () => {
+	const output = runInTerminal("inline", 130);
+	const restored = output.lastIndexOf("\u001b[?2004l");
+	expect(restored).toBeGreaterThan(-1);
+	expect(output.slice(0, restored)).toContain("Final");
+	expect(output.indexOf("cleanup:AbortError")).toBeGreaterThan(restored);
 });

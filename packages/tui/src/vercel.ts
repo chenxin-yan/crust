@@ -31,7 +31,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	// runApp draws before returning its handle, and stop draws a final frame.
 	// Never stop recursively from a view or run a failed callback again.
 	let close: (() => void) | undefined;
-	let state: "running" | "stopping" | "closed" = "running";
+	let state: "running" | "stopping" | "interrupting" | "closed" = "running";
 	let failure: { error: unknown } | undefined;
 	function stop() {
 		if (state === "running") {
@@ -55,8 +55,12 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		input: options.input ?? process.stdin,
 		output: options.output ?? process.stdout,
 		view(frame) {
-			// Keep the final frame on normal stop, but never re-enter user code on interrupt.
 			if (!failure && state !== "closed") {
+				// tui clears and draws the last frame before restoring the terminal.
+				// Keep it visible inline, then ignore redraws from the rest of the batch.
+				if (state === "interrupting") {
+					state = "closed";
+				}
 				try {
 					view(frame);
 				} catch (error) {
@@ -86,7 +90,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 				}
 				// tui handles the interrupt synchronously but keeps routing the input batch.
 				if (matchesShortcut(key, "ctrl+c")) {
-					state = "closed";
+					state = "interrupting";
 				}
 				return false;
 			} catch (error) {
