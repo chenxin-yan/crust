@@ -701,7 +701,8 @@ Hooks receive no event history. To capture an [async generator action](/docs/gui
 
 Each entry from `.sections(snapshot)` pairs a section with its canonical `command` path relative to the attachment command (`[]` for the attachment command itself). The callback receives the authored snapshot of the attachment command, and contributions append to `meta.sections` in registration order.
 
-- The callback sees no Extension-contributed sections. In source runs, root sections are checked during preparation. Nested sections and all sections in a built CLI run on the first documentation read in their subtree. A validated build checks every placement.
+- Read the snapshot passed to the callback. It contains only authored sections. Reading `meta` from a saved invocation snapshot instead can request the same sections recursively.
+- Source runs check root sections during preparation. Nested sections and all sections in a built CLI run on the first read of `meta` on the attachment or a prepared descendant. Reading `ctx.command.flags` alone does not run these callbacks. A full `snapshot(app)` or validated build checks every placement.
 - [Definition checks](/docs/api/crust#definition-checks) reject blank or multiline titles, blank bodies, and unknown paths with `DEFINITION`.
 
 ### `ExtensionBuildContext`

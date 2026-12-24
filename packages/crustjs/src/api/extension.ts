@@ -1028,8 +1028,9 @@ export interface ExtensionBuilder<
 
 	/**
 	 * Contribute documentation sections relative to the prepared attachment command. The callback
-	 * runs once per placement when documentation is first read. In source runs, root sections
-	 * are checked at preparation.
+	 * runs on the first metadata read for the attachment or a prepared descendant. Source runs
+	 * check root sections at preparation. Read the supplied authored snapshot: a saved invocation
+	 * snapshot's `meta` could request the same sections recursively.
 	 */
 	sections(
 		contribute: (
