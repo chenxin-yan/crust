@@ -389,13 +389,6 @@ function memberSnapshots(
  * {@link CommandSnapshot}.
  */
 export function snapshotCommand(node: CommandNode): CommandSnapshot {
-	return projectTree(node, snapshotCommand);
-}
-
-function projectTree(
-	node: CommandNode,
-	project: (child: CommandNode) => CommandSnapshot,
-): CommandSnapshot {
 	const subCommands: Record<string, CommandSnapshot> = {};
 	Object.setPrototypeOf(subCommands, null);
 	// Prepare siblings before descending so a child's failure takes precedence over a grandchild's.
@@ -404,9 +397,10 @@ function projectTree(
 		(entry) => [entry.name, node.children.resolve(entry)] as const,
 	);
 	for (const [name, child] of children) {
-		subCommands[name] = project(child);
+		subCommands[name] = snapshotCommand(child);
 	}
-	return projectNode(node, Object.freeze(subCommands));
+	// Full snapshots must apply and validate every section before returning, including for build hooks.
+	return projectNode(node, Object.freeze(subCommands), projectMeta(node));
 }
 
 /**
@@ -496,7 +490,9 @@ export function createSnapshotProjector(
 	root: CommandNode,
 	authored = false,
 ): (node: CommandNode) => CommandSnapshot {
-	const projected = new Map<CommandNode, CommandSnapshot>();
+	// The invocation creates its projector on first read. Share the cache, not an eager tree walk.
+	const projected =
+		!authored && isReusable(root) === true ? shared : new Map<CommandNode, CommandSnapshot>();
 	// Children read before they were built. One that routing builds afterwards projects as its
 	// stand-in, so a command has one snapshot per projection whichever was read first.
 	const standIns: Array<{
@@ -504,22 +500,7 @@ export function createSnapshotProjector(
 		readonly entry: ChildEntry;
 		readonly snapshot: CommandSnapshot;
 	}> = [];
-	let reuse: boolean | undefined;
-	const share = (node: CommandNode): CommandSnapshot => {
-		const existing = shared.get(node);
-		if (existing) {
-			return existing;
-		}
-		const snapshot = projectTree(node, share);
-		shared.set(node, snapshot);
-		return snapshot;
-	};
 	const project = (node: CommandNode): CommandSnapshot => {
-		// Never mix invocation-local snapshots with a shared ancestor or descendant.
-		reuse ??= !authored && isReusable(root) === true;
-		if (reuse) {
-			return share(node);
-		}
 		const existing = projected.get(node);
 		if (existing) {
 			return existing;
@@ -530,16 +511,16 @@ export function createSnapshotProjector(
 				return snapshot;
 			}
 		}
-		const snapshot = projectLocal(node);
+		const snapshot = projectBody(node);
 		projected.set(node, snapshot);
 		return snapshot;
 	};
 	// A leaf needs no getter: capturing projectChildren would keep the entire projection alive.
-	const projectLocal = (node: CommandNode): CommandSnapshot =>
+	const projectBody = (node: CommandNode): CommandSnapshot =>
 		projectNode(
 			node,
 			node.children.byName.size ? projectChildren : projectChildren(node),
-			authored,
+			authored ? Object.freeze(metaFields(node.meta, node.meta.sections)) : undefined,
 		);
 	const projectChildren: ProjectChildren = (node) => {
 		const subCommands: Record<string, CommandSnapshot> = {};
@@ -570,7 +551,7 @@ export function createSnapshotProjector(
 			const node = parent.children.resolve(entry);
 			const existing = projected.get(node);
 			// The node may already project as this stand-in (see `standIns`); its body is the node's own.
-			full = existing !== undefined && existing !== snapshot ? existing : projectLocal(node);
+			full = existing !== undefined && existing !== snapshot ? existing : projectBody(node);
 			// Later projections of this node, e.g. through its own children, return the stand-in.
 			if (!projected.has(node)) {
 				projected.set(node, snapshot);
@@ -634,11 +615,13 @@ function snapshotFlags(
 	return flags;
 }
 
-function projectMeta(
-	meta: CommandMeta,
-	sections: ReadonlyArray<CommandSection> | undefined,
-): Readonly<CommandMeta> {
-	return Object.freeze(metaFields(meta, sections));
+function projectMeta(node: CommandNode): Readonly<CommandMeta> {
+	node.applySections?.();
+	const contributed = contributedSections.get(node);
+	const sections = contributed
+		? [...(node.meta.sections ?? []), ...contributed]
+		: node.meta.sections;
+	return Object.freeze(metaFields(node.meta, sections));
 }
 
 /**
@@ -709,15 +692,9 @@ function defineLazyChildren(
 function projectNode(
 	node: CommandNode,
 	subCommands: CommandSnapshot["subCommands"] | ProjectChildren,
-	authored = false,
+	meta: Readonly<CommandMeta> | undefined,
 ): CommandSnapshot {
-	if (!authored) {
-		node.applySections?.();
-	}
-	const contributed = authored ? undefined : contributedSections.get(node);
-	const sections = contributed
-		? [...(node.meta.sections ?? []), ...contributed]
-		: node.meta.sections;
+	// Whether outputSchema is an own key must be known before freezing the snapshot.
 	const outputSchema = node.outputSchema && standardJsonSchema(node.outputSchema, "output");
 	// Defaults are copied now, so the snapshot agrees with what this invocation parsed.
 	const defaults = new Map<ArgDef | FlagDef, SerializableDefault>(
@@ -730,7 +707,10 @@ function projectNode(
 	let args: CommandSnapshot["args"] | undefined;
 	let flags: CommandSnapshot["flags"] | undefined;
 	const snapshot: Writable<Omit<CommandSnapshot, "subCommands">> = {
-		meta: projectMeta(node.meta, sections),
+		// Invocation flag readers need no documentation. Only cache metadata after its sections succeed.
+		get meta() {
+			return (meta ??= projectMeta(node));
+		},
 		hasAction: node.run !== undefined,
 		get args() {
 			return (args ??= Object.freeze(node.args.map((def) => snapshotArg(def, defaults.get(def)))));

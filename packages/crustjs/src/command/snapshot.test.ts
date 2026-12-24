@@ -4,12 +4,13 @@ import { z } from "zod";
 import { defined, extraKeys, extraValues, makeNode, throughJson } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
+import { declareResult } from "../parsing/schema.ts";
 import type { FlagsDef } from "../types.ts";
 import { commandInputSchema } from "./command-input.ts";
 import { defineCommand } from "./crust.ts";
 import { snapshot as snapshotApp } from "./invocation.ts";
 import { createCommandNode, registerFlag } from "./node.ts";
-import { run } from "./run-invocation.ts";
+import { at, run } from "./run-invocation.ts";
 import { snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -413,8 +414,10 @@ describe("command metadata sections", () => {
 	it("evaluates Extension sections on every source run, and in a built CLI when they are first read", async () => {
 		let calls = 0;
 		const read: Array<unknown> = [];
+		const flags: Array<unknown> = [];
 		const docs = defineExtension("docs")
 			.flags({ docs: { type: "boolean" } })
+			.defaults(({ command }) => void flags.push(command.flags.docs?.type))
 			.handle("docs", (ctx) => void read.push(ctx.rootCommand.meta.sections))
 			.sections(() => {
 				calls += 1;
@@ -432,6 +435,7 @@ describe("command metadata sections", () => {
 			const built = app();
 			await run(built, []);
 			await run(built, []);
+			expect(flags).toEqual(["boolean", "boolean", "boolean"]);
 			expect(calls).toBe(1);
 			await run(built, [], { flags: { docs: true } });
 			expect(read).toEqual([[{ title: "Notes", body: "Body" }]]);
@@ -451,16 +455,46 @@ describe("command metadata sections", () => {
 			});
 			const retried = defineCommand("cli")
 				.extend(docs, flaky)
-				.action(() => {});
-			await expect(snapshotApp(retried)).rejects.toThrow("not readable yet");
+				.action(({ command }) => command);
+			const outcome = await run(retried, []);
+			const command = defined(
+				outcome.status === "completed" ? outcome.result : undefined,
+				"the command",
+			);
+			expect(() => command.meta.sections).toThrow("not readable yet");
 			await expect(snapshotApp(retried)).rejects.toThrow("section target");
-			expect((await snapshotApp(retried)).meta.sections).toEqual([
+			expect(command.meta.sections).toEqual([
 				{ title: "Notes", body: "Body" },
 				{ title: "Late", body: "Body" },
 			]);
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+
+	it("does not project a prepared child's schema or sections to read the root version", async () => {
+		const result = declareResult<number>({ type: "number" });
+		const convert = vi.spyOn(result["~standard"].jsonSchema, "output");
+		const sections = vi.fn(() => []);
+		const app = defineCommand("cli", { version: "1.2.3" })
+			.add(
+				defineCommand("child")
+					.extend(defineExtension("docs").sections(sections))
+					.result(result)
+					.action(() => 1),
+			)
+			.action(({ rootCommand }) => rootCommand.meta.version);
+		// Prepare the last child, making the whole tree eligible for shared snapshots.
+		at(app, ["child"]);
+		expect(await run(app, [])).toMatchObject({ status: "completed", result: "1.2.3" });
+		expect(convert).not.toHaveBeenCalled();
+		expect(sections).not.toHaveBeenCalled();
+
+		const child = defined((await snapshotApp(app)).subCommands.child, "the child command");
+		expect(sections).toHaveBeenCalledOnce();
+		expect(convert).toHaveBeenCalled();
+		expect(child.outputSchema).toEqual({ type: "number" });
+		expect("sections" in child.meta).toBe(false);
 	});
 
 	it("appends targeted Extension sections after authored sections in registration order", async () => {
