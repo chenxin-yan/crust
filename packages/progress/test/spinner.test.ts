@@ -1,0 +1,586 @@
+import { setImmediate as nextTurn, setTimeout as tick } from "node:timers/promises";
+
+import { writeProcessOutput } from "@crustjs/utils/terminal";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { spinner, withTerminalIO } from "../src/spinner.ts";
+import type { TerminalOutput } from "../src/spinner.ts";
+import { createFakeOutput, stubTerminalFds, stubWriteSync } from "./support/helpers.ts";
+
+// Keep frames plain; the default theme follows the output's TTY state (see "default theme color").
+beforeAll(() => vi.stubEnv("FORCE_COLOR", "0"));
+afterAll(() => vi.unstubAllEnvs());
+
+let output: TerminalOutput;
+let writes: Array<string>;
+
+beforeEach(() => {
+	({ output, writes } = createFakeOutput());
+});
+
+/** Start `handle` and return the SIGINT listener it registered. */
+function startForSigint(handle: { start(): void }) {
+	const previousHandlers = new Set(process.listeners("SIGINT"));
+	handle.start();
+	return process.listeners("SIGINT").find((listener) => !previousHandlers.has(listener));
+}
+
+/** Call `handler` with `process.kill` stubbed, since a real re-raise would end the test run; returns the signals sent. */
+function sigintKills(handler: ((signal: "SIGINT") => void) | undefined) {
+	const kills: Array<string | number | undefined> = [];
+	const kill = vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+		kills.push(signal);
+		return true;
+	});
+	try {
+		handler?.("SIGINT");
+	} finally {
+		kill.mockRestore();
+	}
+	return kills;
+}
+
+/** A host's own SIGINT listener, whose presence leaves the signal to the host. */
+const hostListener = () => {};
+
+describe("spinner — terminal output", () => {
+	it("restores the cursor and re-raises SIGINT", () => {
+		const handler = startForSigint(spinner({ message: "Working", output }));
+
+		expect(handler).toBeDefined();
+		expect(sigintKills(handler)).toEqual(["SIGINT"]);
+		expect(writes.at(-1)).toBe("\u001B[?25h");
+		expect(process.listeners("SIGINT")).not.toContain(handler);
+	});
+
+	it("leaves SIGINT to a host that keeps its own listener and still prints the final line", () => {
+		process.on("SIGINT", hostListener);
+		const handle = spinner({ message: "Working", output });
+		let kills: Array<string | number | undefined>;
+		try {
+			kills = sigintKills(startForSigint(handle));
+		} finally {
+			process.removeListener("SIGINT", hostListener);
+		}
+		expect(kills).toEqual([]);
+		expect(writes.at(-1)).not.toBe("\u001B[?25h");
+
+		// The host's cancellation reaches the action's cleanup, whose final line still renders.
+		handle.stop("error", "Cancelled");
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Cancelled\n", "\u001B[?25h"]);
+	});
+
+	it("stops with ✗ a turn after SIGINT when the host's listener leaves it running", async () => {
+		// A host that cleans up without aborting the spinner's signal: the frame must not spin on.
+		process.on("SIGINT", hostListener);
+		const handle = spinner({ message: "Working", output });
+		const handler = startForSigint(handle);
+		try {
+			handler?.("SIGINT");
+		} finally {
+			process.removeListener("SIGINT", hostListener);
+		}
+
+		await nextTurn();
+
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
+		handle.stop("error", "Cancelled");
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
+	});
+
+	it("stops with ✗ when its signal aborts while it runs", async () => {
+		const controller = new AbortController();
+		const handle = spinner({
+			message: "Working",
+			sigint: false,
+			output,
+			signal: controller.signal,
+		});
+		handle.start();
+
+		controller.abort();
+		await nextTurn();
+
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Working\n", "\u001B[?25h"]);
+	});
+
+	it("keeps the final line a stop() in the abort's own turn renders", async () => {
+		({ output, writes } = createFakeOutput(false));
+		const controller = new AbortController();
+		const handle = spinner({ message: "Working", output, signal: controller.signal });
+		handle.start();
+		controller.signal.addEventListener("abort", () => handle.stop("error", "Cancelled"));
+
+		controller.abort();
+		await nextTurn();
+
+		expect(writes).toEqual(["✗ Cancelled\n"]);
+	});
+
+	it("follows the ambient signal and ignores one that aborted before it started", async () => {
+		({ output, writes } = createFakeOutput(false));
+		const controller = new AbortController();
+		const handle = withTerminalIO({ signal: controller.signal }, () =>
+			spinner({ message: "Working", output }),
+		);
+		handle.start();
+		controller.abort();
+		await nextTurn();
+		expect(writes).toEqual(["✗ Working\n"]);
+
+		const cleanup = spinner({ message: "Cleaning up", output, signal: controller.signal });
+		cleanup.start();
+		await nextTurn();
+		cleanup.stop();
+		expect(writes).toEqual(["✗ Working\n", "✓ Cleaning up\n"]);
+	});
+
+	it("finalizes once", () => {
+		({ output, writes } = createFakeOutput(false));
+		const handle = spinner({ message: "Working", output });
+
+		handle.start();
+		handle.stop("success");
+		handle.stop("error");
+
+		expect(writes).toEqual(["✓ Working\n"]);
+	});
+
+	it("leaves SIGINT to the application when disabled", () => {
+		const previousHandlers = process.listeners("SIGINT");
+		const handle = spinner({ message: "Working", sigint: false, output });
+
+		handle.start();
+		expect(process.listeners("SIGINT")).toEqual(previousHandlers);
+		handle.stop();
+	});
+
+	it("restores the cursor on process exit and removes the exit listener on stop", () => {
+		const previousHandlers = new Set(process.listeners("exit"));
+		const handle = spinner({ message: "Working", sigint: false, output });
+		handle.start();
+		const added = process.listeners("exit").filter((listener) => !previousHandlers.has(listener));
+
+		expect(added).toHaveLength(1);
+		// Invoke directly — emitting a real "exit" would run the test runner's listeners.
+		added[0]?.(0);
+		expect(writes.at(-1)).toBe("\u001B[?25h");
+
+		handle.stop();
+		expect(new Set(process.listeners("exit"))).toEqual(previousHandlers);
+	});
+
+	it("cuts a message wider than the terminal to one row and prints it whole when done", () => {
+		({ output, writes } = createFakeOutput(true, 10));
+		// "⠋ " leaves 7 of the 9 usable columns: 6 characters and "…".
+		const handle = spinner({ message: "abcdefghijklmnop", sigint: false, output });
+		handle.start();
+		handle.updateMessage("short");
+		handle.stop("success", "abcdefghijklmnop");
+
+		expect(writes).toEqual([
+			"\u001B[?25l",
+			"\u001B[2K\r⠋ abcdef…",
+			"\u001B[2K\r⠋ short",
+			"\u001B[2K\r✓ abcdefghijklmnop\n",
+			"\u001B[?25h",
+		]);
+	});
+
+	it("cuts a wide character that would cross the edge whole", () => {
+		({ output, writes } = createFakeOutput(true, 10));
+		const handle = spinner({ message: "aaaaa界", sigint: false, output });
+		handle.start();
+		handle.updateMessage("aaaaaa界");
+		handle.stop();
+
+		// "aaaaa界" fills the 7 columns exactly; one more "a" pushes "界" past them.
+		expect(writes.slice(1, 3)).toEqual(["\u001B[2K\r⠋ aaaaa界", "\u001B[2K\r⠋ aaaaaa…"]);
+	});
+
+	it("does not count text a carriage return rewinds over toward the row width", () => {
+		({ output, writes } = createFakeOutput(true, 10));
+		// "abcdef" and "ghijkl" overwrite each other within the 7 columns left.
+		const handle = spinner({ message: "abcdef\rghijkl", sigint: false, output });
+		handle.start();
+		handle.stop();
+
+		expect(writes[1]).toBe("\u001B[2K\r⠋ abcdef\rghijkl");
+	});
+
+	it("counts a tab as the most columns it can advance toward the row width", () => {
+		({ output, writes } = createFakeOutput(true, 10));
+		const handle = spinner({ message: "a\tb", sigint: false, output });
+		handle.start();
+		handle.stop();
+
+		expect(writes[1]).toBe("\u001B[2K\r⠋ a…");
+	});
+
+	it("keeps the styles a cut frame opened closed", () => {
+		({ output, writes } = createFakeOutput(true, 10));
+		const handle = spinner({
+			message: "Building",
+			spinner: { frames: ["ABCDEFGHIJ"], interval: 60_000 },
+			theme: { spinner: (frame) => `\u001B[35m${frame}\u001B[39m`, message: (text) => text },
+			sigint: false,
+			output,
+		});
+		handle.start();
+		handle.stop();
+
+		expect(writes[1]).toBe("\u001B[2K\r\u001B[35mABCDEFGH…\u001B[39m");
+	});
+});
+
+describe("spinner — process output", () => {
+	it.skipIf(process.platform === "win32")(
+		"erases its frame before a Crust output line and redraws it below until stopped",
+		() => {
+			const lines: Array<string> = [];
+			stubTerminalFds(() => true);
+			stubWriteSync((_fd, bytes) => {
+				lines.push(bytes.toString("utf8"));
+				writes.push("<line>");
+			});
+			try {
+				const handle = spinner({ message: "Building", sigint: false, output });
+				handle.start();
+				writeProcessOutput(1, "pkg-a: built\n");
+				handle.stop();
+				writeProcessOutput(1, "done\n");
+			} finally {
+				vi.restoreAllMocks();
+			}
+
+			expect(lines).toEqual(["pkg-a: built\n", "done\n"]);
+			expect(writes).toEqual([
+				"\u001B[?25l",
+				"\u001B[2K\r⠋ Building",
+				"\u001B[2K\r",
+				"<line>",
+				"\u001B[2K\r⠋ Building",
+				"\u001B[2K\r✓ Building\n",
+				"\u001B[?25h",
+				"<line>",
+			]);
+		},
+	);
+});
+
+describe("spinner — output resolution", () => {
+	it("writes the default output through Core's stderr writer and reads its TTY state from fd 2", () => {
+		const stderrWrites: Array<string> = [];
+		stubTerminalFds((fd) => fd === 2);
+		// The shared writer targets fd 2, or `process.stderr` on Windows.
+		if (process.platform === "win32") {
+			vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+				stderrWrites.push(Buffer.from(chunk).toString("utf8"));
+				return true;
+			});
+		} else {
+			stubWriteSync((_fd, bytes) => stderrWrites.push(bytes.toString("utf8")), 2);
+		}
+		try {
+			const handle = spinner({ message: "Default", sigint: false });
+			handle.start();
+			handle.stop();
+
+			expect(stderrWrites).toContain("\u001B[?25l");
+			expect(stderrWrites.at(-1)).toBe("\u001B[?25h");
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("per-call output option wins over the ambient output", () => {
+		const ambient = createFakeOutput(false);
+		const explicit = createFakeOutput(false);
+
+		withTerminalIO({ output: ambient.output }, () => {
+			const handle = spinner({ message: "Explicit", output: explicit.output });
+			handle.start();
+			handle.stop();
+		});
+
+		expect(ambient.writes).toHaveLength(0);
+		expect(explicit.writes[0]).toContain("✓ Explicit\n");
+	});
+
+	it("a handle created inside the scope keeps its output when stopped outside", () => {
+		({ output, writes } = createFakeOutput(false));
+
+		const handle = withTerminalIO({ output }, () => spinner({ message: "Escaped" }));
+		handle.start();
+		handle.stop();
+
+		expect(writes[0]).toContain("✓ Escaped\n");
+	});
+});
+
+describe("spinner — default theme color", () => {
+	const originalIsTTY = process.stdout.isTTY;
+
+	function withStdoutTTY(isTTY: boolean, fn: () => void): void {
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("NO_COLOR", undefined);
+		vi.stubEnv("COLORTERM", undefined);
+		vi.stubEnv("TERM", undefined);
+		Object.defineProperty(process.stdout, "isTTY", { value: isTTY, configurable: true });
+		try {
+			fn();
+		} finally {
+			Object.defineProperty(process.stdout, "isTTY", { value: originalIsTTY, configurable: true });
+			vi.stubEnv("FORCE_COLOR", "0");
+		}
+	}
+
+	it("styles a TTY output when stdout is piped", () => {
+		withStdoutTTY(false, () => {
+			const handle = spinner({ message: "Colored", sigint: false, output });
+			handle.start();
+			handle.stop();
+		});
+
+		expect(writes.join("")).toContain("\u001B[32m✓\u001B[39m \u001B[1mColored\u001B[22m\n");
+	});
+
+	it("keeps a redirected output plain when stdout is a TTY", () => {
+		({ output, writes } = createFakeOutput(false));
+		withStdoutTTY(true, () => {
+			const handle = spinner({ message: "Plain", output });
+			handle.start();
+			handle.stop();
+		});
+
+		expect(writes).toEqual(["✓ Plain\n"]);
+	});
+});
+
+describe("spinner — task error", () => {
+	it("cleans up when the task throws synchronously", async () => {
+		await expect(
+			spinner({
+				output,
+				message: "Sync boom",
+				// Non-async task throwing before it returns a promise.
+				task: () => {
+					throw new Error("sync boom");
+				},
+			}),
+		).rejects.toThrow("sync boom");
+
+		expect(writes.slice(-2)).toEqual(["\u001B[2K\r✗ Sync boom\n", "\u001B[?25h"]);
+		const outputAfterError = writes.join("");
+		await tick(200);
+		expect(writes.join("")).toBe(outputAfterError);
+	});
+
+	it("re-throws the original error object", async () => {
+		const originalError = new TypeError("type mismatch");
+
+		await expect(
+			spinner({
+				output,
+				message: "Failing...",
+				task: async () => {
+					throw originalError;
+				},
+			}),
+		).rejects.toBe(originalError);
+	});
+});
+
+describe("spinner — animation", () => {
+	it("animates during a long-running task and returns its result", async () => {
+		const result = await spinner({
+			output,
+			message: "Working...",
+			task: async () => {
+				await tick(200);
+				return 42;
+			},
+		});
+
+		expect(result).toBe(42);
+		expect(writes.join("")).toContain("⠋");
+		expect(writes.join("")).toContain("⠙");
+	});
+
+	it("uses line spinner when specified", async () => {
+		await spinner({
+			output,
+			message: "Processing...",
+			task: async () => "ok",
+			spinner: "line",
+		});
+
+		expect(writes[1]).toContain("- Processing...");
+	});
+
+	it("rejects an empty custom frame set", () => {
+		expect(() =>
+			spinner({ output, message: "Empty", spinner: { frames: [], interval: 50 } }),
+		).toThrow("requires at least one frame");
+	});
+});
+
+describe("spinner — message updates", () => {
+	it("success line uses the latest message", async () => {
+		await spinner({
+			output,
+			message: "Initial...",
+			task: async ({ updateMessage }) => {
+				updateMessage("Final...");
+				return "ok";
+			},
+		});
+
+		expect(writes.at(-2)).toBe("\u001B[2K\r✓ Final...\n");
+		expect(writes.at(-1)).toBe("\u001B[?25h");
+	});
+
+	it("ignores updateMessage calls after task completes", async () => {
+		const controller = await spinner({
+			output,
+			message: "Running...",
+			task: async (handle) => handle,
+		});
+
+		const completed = [...writes];
+		controller.updateMessage("Late update...");
+		expect(writes).toEqual(completed);
+	});
+});
+
+/** Stop a spinner whose output records into `writes` and throws on the cursor restore. */
+function stopWithFailingRestore(theme?: { success: () => never }) {
+	const previousHandlers = process.listeners("SIGINT");
+	const failingRestore: TerminalOutput = {
+		isTTY: true,
+		write: (text) => {
+			output.write(text);
+			if (text === "\u001B[?25h") {
+				throw new Error("restore boom");
+			}
+			return true;
+		},
+	};
+	const handle = spinner({ message: "Working", output: failingRestore, theme });
+	handle.start();
+	const caught = (() => {
+		try {
+			handle.stop();
+		} catch (error) {
+			return { error };
+		}
+		return undefined;
+	})();
+	expect(writes.at(-1)).toBe("\u001B[?25h");
+	expect(process.listeners("SIGINT")).toEqual(previousHandlers);
+	return { caught, themeWrites: writes.filter((text) => text.includes("✓")) };
+}
+
+describe("spinner — cleanup", () => {
+	it("restores the cursor and removes the exit listener when the first frame throws", () => {
+		const previousExit = process.listeners("exit");
+		const previousSigint = process.listeners("SIGINT");
+		const themeError = new Error("theme boom");
+		const handle = spinner({
+			message: "Working",
+			output,
+			theme: {
+				spinner: () => {
+					throw themeError;
+				},
+			},
+		});
+
+		expect(() => handle.start()).toThrow(themeError);
+		expect(writes.at(-1)).toBe("\u001B[?25h");
+		expect(process.listeners("exit")).toEqual(previousExit);
+		expect(process.listeners("SIGINT")).toEqual(previousSigint);
+	});
+
+	it("restores the cursor and cleans up when the final theme throws", async () => {
+		const previousHandlers = process.listeners("SIGINT");
+		const themeError = new Error("theme boom");
+
+		await expect(
+			spinner({
+				output,
+				message: "Working",
+				theme: {
+					success: () => {
+						throw themeError;
+					},
+				},
+				task: async () => "ok",
+			}),
+		).rejects.toBe(themeError);
+
+		expect(writes.at(-1)).toBe("\u001B[?25h");
+		expect(process.listeners("SIGINT")).toEqual(previousHandlers);
+		const outputAfterError = writes.join("");
+		await tick(200);
+		expect(writes.join("")).toBe(outputAfterError);
+	});
+
+	it("keeps the final-render error when cursor restoration also throws", async () => {
+		const { caught } = stopWithFailingRestore({
+			success: () => {
+				// Arbitrary thrown values, including undefined, must survive.
+				throw undefined;
+			},
+		});
+
+		expect(caught).toStrictEqual({ error: undefined });
+		const outputAfterError = writes.join("");
+		await tick(200);
+		expect(writes.join("")).toBe(outputAfterError);
+	});
+
+	it("propagates a cursor restoration failure after a successful final line", async () => {
+		const { caught, themeWrites } = stopWithFailingRestore();
+
+		expect(caught?.error).toBeInstanceOf(Error);
+		expect(caught?.error).toHaveProperty("message", "restore boom");
+		expect(themeWrites).toHaveLength(1);
+		const outputAfterError = writes.join("");
+		await tick(200);
+		expect(writes.join("")).toBe(outputAfterError);
+	});
+});
+
+describe("spinner — non-interactive", () => {
+	beforeEach(() => {
+		({ output, writes } = createFakeOutput(false));
+	});
+
+	it("only outputs the final plain-text line during a long task", async () => {
+		await spinner({
+			output,
+			message: "Working...",
+			task: async () => {
+				await tick(200);
+				return "ok";
+			},
+		});
+
+		expect(writes).toEqual(["✓ Working...\n"]);
+	});
+
+	it("updateMessage silently updates the message", async () => {
+		await spinner({
+			output,
+			message: "Step 1...",
+			task: async ({ updateMessage }) => {
+				updateMessage("Step 2...");
+				updateMessage("Step 3...");
+				return "ok";
+			},
+		});
+
+		expect(writes).toEqual(["✓ Step 3...\n"]);
+	});
+});

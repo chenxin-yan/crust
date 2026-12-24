@@ -1,6 +1,6 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": { "paths": { "crustjs": ["./src/index.ts"] } },
-	"include": ["src", "tests", "scripts"],
-	"exclude": ["tests/openapi/fixtures/typed-client"]
+	"include": ["src", "test", "scripts"],
+	"exclude": ["test/consumer"]
 }

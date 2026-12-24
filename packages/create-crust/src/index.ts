@@ -79,7 +79,7 @@ function projectFiles(
 		},
 	};
 	// The oldest runtime Crust supports, which `crust build` also holds its compiler to.
-	// create-crust's engines hold Core's floor; tests/cli.test.ts keeps the two equal.
+	// create-crust's engines hold Core's floor; test/cli.test.ts keeps the two equal.
 	manifest.engines = { [runtime]: pkg.engines[runtime] };
 	manifest.dependencies = { crustjs: `^${pkg.version}` };
 	const devDependencies: JsonObject = {

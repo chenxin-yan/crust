@@ -41,6 +41,14 @@ pnpm -C apps/docs build  # Build the site and check the prerendered pages
 
 A lint rule of our own is one file in `lint/rules/` with its `RuleTester` test beside it, added to the plugin in [`lint/index.ts`](lint/index.ts). The root [`vite.config.ts`](vite.config.ts) is the only place that turns it on, in the `overrides` entry for the files it applies to. The rule's JSDoc and its report message are its documentation.
 
+### Tests
+
+In each package or app, put tests in `test/` alongside `src/`. Group them by feature when helpful. For example, `packages/crustjs/test/command/` contains both `crust.test.ts` and `crust.test-d.ts`.
+
+- Use `*.test.ts` for tests that run with Vitest. Import from `vite-plus/test`. This includes tests that invoke a compiler.
+- Use `*.test-d.ts` for compiler-only checks. Run them with `pnpm check:types`, not Vitest.
+- Keep local helpers in the test file. Put shared helpers in `test/support/`, inputs and child programs in `test/fixtures/`, and isolated consumer projects with their own TypeScript configuration in `test/consumer/`.
+
 ### Focused runs
 
 Use `pnpm run` to list commands. `check:<subject>` runs a focused check. `lint` and `format` each have a matching `:fix` command. Use the package test script even for one file after a fresh install: it builds the prerequisites first.
@@ -51,7 +59,7 @@ pnpm --filter crustjs check:types   # TypeScript for one package
 pnpm check:deps                     # Knip: unused files, exports and dependencies
 pnpm lint packages/style
 pnpm format:fix packages/style
-pnpm -C packages/style test --run tests/bundle.test.ts
+pnpm -C packages/style test --run test/bundle.test.ts
 pnpm -C packages/crust run stage    # Stage one CLI in .crust/
 ```
 
@@ -77,7 +85,7 @@ A test that needs a tool which may be missing locally skips itself (`skipIf`, or
 Open PRs against `main` and keep each change focused.
 
 - Follow existing TypeScript/ESM conventions; let Oxlint and Oxfmt handle style. Use `pnpm check:fix` to apply fixes.
-- Add or update tests for changed behavior. Unit tests import from `vite-plus/test` (Vitest) in colocated `*.test.ts` files; type tests use `*.test-d.ts` and run through `pnpm check:types`. Integration tests belong in the package's `tests/` directory.
+- Add or update [tests](#tests) for changed behavior.
 - Update documentation when public behavior or APIs change.
 - Run `pnpm check` and relevant tests before submitting.
 - Explain what changed, why, and how you tested it in the PR description.
