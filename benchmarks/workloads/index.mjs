@@ -1,11 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR comparisons only. Keep the three-command cross-library workload unchanged.
+// Crust-only workloads. Keep the three-command cross-library workload unchanged.
 const deploy = {
 	args: ["deploy-project", "acme", "-r", "eu", "--retries", "3", "-f"],
 	stdout: "deploy project acme eu 3 true\n",
 };
+const rootHelp = { args: ["--help"], includes: ["deploy-project", "archive-log"] };
 const search = { args: ["search", "rotate-key"], includes: ["bench rotate-key", "rotate a key"] };
 const schema = {
 	args: ["schema", "deploy-project"],
@@ -13,11 +14,11 @@ const schema = {
 };
 
 export const large = {
-	name: "100 commands",
+	name: "100 commands · deferred",
 	source: "large.ts",
 	scenarios: [
 		deploy,
-		{ args: ["--help"], includes: ["deploy-project", "archive-log"] },
+		rootHelp,
 		{
 			args: ["deploy-project", "--help"],
 			label: "deploy-project --help",
@@ -42,6 +43,14 @@ export const large = {
 		},
 		deploy,
 	],
+};
+
+// Keep the original deferred workload for historical comparisons. The direct variant
+// exercises ordinary declarations on the same commands, without a timed mode switch.
+export const direct = {
+	name: "100 commands · direct",
+	source: large.source,
+	scenarios: [deploy, rootHelp],
 };
 
 const status = { args: ["status"], stdout: "ready\n" };
@@ -118,5 +127,58 @@ export const openapi = {
 			includes: ["GET", "https://api.example.invalid/keys/inspect?limit=1"],
 		},
 		status,
+	],
+};
+
+export const active = {
+	name: "Authenticated API call",
+	source: "active.ts",
+	prepare(dir) {
+		writeFileSync(join(dir, "config.json"), JSON.stringify({ org: "acme" }));
+		// One request in a larger API. Model shared references, not just an isolated endpoint.
+		const paths = {};
+		for (let i = 0; i < 100; i++) {
+			const path = i === 0 ? "/projects/{project}" : `/projects/{project}/reports/${i}`;
+			paths[path] = {
+				get: {
+					operationId: i === 0 ? "getProject" : `getReport${i}`,
+					parameters: [
+						{ $ref: "#/components/parameters/Project" },
+						{ $ref: "#/components/parameters/Org" },
+					],
+					responses: { 200: { $ref: "#/components/responses/Result" } },
+				},
+			};
+		}
+		const spec = {
+			openapi: "3.1.0",
+			info: { title: "Projects", version: "1.0.0" },
+			paths,
+			components: {
+				responses: {
+					Result: {
+						description: "OK",
+						content: { "application/json": { schema: { type: "object" } } },
+					},
+				},
+				parameters: {
+					Project: { name: "project", in: "path", required: true, schema: { type: "string" } },
+					Org: { name: "org", in: "query", required: true, schema: { type: "string" } },
+				},
+			},
+		};
+		writeFileSync(join(dir, "spec.json"), JSON.stringify(spec));
+	},
+	scenarios: [
+		{
+			args: ["projects", "show", "web"],
+			label: "projects show",
+			stdout: '{"method":"GET","url":"https://api.example.invalid/v1/projects/web?org=acme"}\n',
+		},
+		{
+			args: ["projects", "show", "web", "--org", "demo"],
+			label: "projects show --org",
+			stdout: '{"method":"GET","url":"https://api.example.invalid/v1/projects/web?org=demo"}\n',
+		},
 	],
 };

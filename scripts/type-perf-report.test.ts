@@ -12,6 +12,7 @@ import type { ReportArea } from "./perf-report.ts";
 import {
 	comparisonArea,
 	generateConsumerSource,
+	generateScopedConsumerSource,
 	parseCheckSeconds,
 	parseExtendedDiagnostics,
 } from "./type-perf-report.ts";
@@ -34,8 +35,15 @@ const report = (
 		"50 in one .add()": wide,
 		"60 Contexts in one call": 1000,
 		"60 Extensions in one call": 1000,
+		"100 scoped commands": 20_000,
+		"200 scoped commands": 40_000,
 	},
-	checkSeconds: { 200: check200, 400: check400 },
+	checkSeconds: {
+		200: check200,
+		400: check400,
+		"100 scoped commands": 0.5,
+		"200 scoped commands": 1.5,
+	},
 });
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -61,9 +69,6 @@ function declareCore(root: string, declarations: string) {
 }
 
 afterEach(reapBoundedProcesses);
-
-const scaling = (before: TypePerfReport, after: TypePerfReport) =>
-	comparisonArea(before, after).rows.at(-1);
 
 describe("type performance report", () => {
 	it("reads the instantiation count and check time from extended diagnostics", () => {
@@ -142,6 +147,21 @@ describe("type performance report", () => {
 		expect(source).not.toContain("wide59");
 	});
 
+	it.each([100, 200] as const)(
+		"checks %i nested leaves with scoped defaults and local overrides",
+		(size) => {
+			const source = generateScopedConsumerSource(size);
+			expect(source.match(/\.extend\(policy\d+\)/g)).toHaveLength(size / 10);
+			expect(source.match(/\.use\(policy\d+\)/g)).toHaveLength(size);
+			expect(source.match(/\.defaults\(/g)).toHaveLength(size / 10 + 1);
+			expect(source).toContain('.provide(client.of({ url: "https://local.example.com" }))');
+			expect(source).toContain(".extend(audit)");
+			expect(source).toContain(".preRun(async ({ ctx, flags })");
+			expect(source).toContain('void run(app, ["group-0", "command-0"]');
+			expect(source).toContain(`void run(app, ["group-${size / 10 - 1}", "command-${size - 1}"]`);
+		},
+	);
+
 	it("measures each checkout with the harness compiler, and a base that cannot compile only as an error", async () => {
 		const root = mkdtempSync(join(tmpdir(), "crust-type-perf-test-"));
 		try {
@@ -162,7 +182,7 @@ describe("type performance report", () => {
 				title: "Type checking",
 				notes: [
 					expect.stringContaining("TypeScript "),
-					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305).",
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305).",
 				],
 				rows: [
 					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
@@ -172,7 +192,10 @@ describe("type performance report", () => {
 					{ name: "Instantiations · 50 in one .add()", unit: "count", pr: counted },
 					{ name: "Instantiations · 60 Contexts in one call", unit: "count", pr: counted },
 					{ name: "Instantiations · 60 Extensions in one call", unit: "count", pr: counted },
+					{ name: "Instantiations · 100 scoped commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 200 scoped commands", unit: "count", pr: counted },
 					{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", pr: counted },
+					{ name: "Check time · 200 ÷ 100 scoped commands", unit: "ratio", pr: counted },
 				],
 			});
 			let previous = 0;
@@ -219,13 +242,15 @@ describe("type performance report", () => {
 			const result = await compare(legacy, repoRoot);
 			expect(result.stderr).toBe("");
 			expect(result.exitCode).toBe(0);
-			expect(JSON.parse(result.stdout)).toMatchObject({
-				notes: [
-					expect.any(String),
-					expect.stringContaining("Base uses `app.run()` and `app.at()`"),
-				],
-				rows: Array.from({ length: 8 }, () => ({ base: expect.any(Number) })),
-			});
+			const area: ReportArea = JSON.parse(result.stdout);
+			expect(area.notes).toEqual([
+				expect.any(String),
+				expect.stringContaining("Base uses `app.run()` and `app.at()`"),
+				"Failed to compile on base: `100 scoped commands` (TS2305), `200 scoped commands` (TS2305).",
+			]);
+			for (const row of area.rows) {
+				expect(row.base, row.name).toBeTypeOf(row.name.includes("scoped") ? "undefined" : "number");
+			}
 
 			const failed = await compare(legacy, legacy);
 			expect(failed.exitCode).toBe(1);
@@ -259,21 +284,20 @@ describe("type performance report", () => {
 		).toThrow("PR merge fixture 50 in one .add() failed to compile: TS2589");
 	});
 
-	it("reports check-time scaling as the 400-command check time over the 200-command one", () => {
+	it("compares check-time scaling separately for ordinary and scoped commands", () => {
 		const base = report(10_000, 50_000, 100_000, 1000, [1, 2.3]);
-		expect(scaling(base, report(10_000, 50_000, 100_000, 1000, [2, 5.5]))).toEqual({
-			name: "Check time · 400 ÷ 200 commands",
-			unit: "ratio",
-			base: 2.3,
-			pr: 2.75,
-		});
-		const failedBase = report(10_000, 50_000, { error: "TS2590" });
-		failedBase.checkSeconds = {};
-		expect(scaling(failedBase, report(10_000, 50_000, 100_000))).toEqual({
-			name: "Check time · 400 ÷ 200 commands",
-			unit: "ratio",
-			pr: 2,
-		});
+		const head = report(10_000, 50_000, 100_000, 1000, [2, 5.5]);
+		head.checkSeconds["200 scoped commands"] = 1;
+		expect(comparisonArea(base, head).rows.slice(-2)).toEqual([
+			{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", base: 2.3, pr: 2.75 },
+			{ name: "Check time · 200 ÷ 100 scoped commands", unit: "ratio", base: 3, pr: 2 },
+		]);
+		base.instantiations["200 scoped commands"] = { error: "TS2590" };
+		delete base.checkSeconds["200 scoped commands"];
+		expect(comparisonArea(base, head).rows.slice(-2)).toEqual([
+			{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", base: 2.3, pr: 2.75 },
+			{ name: "Check time · 200 ÷ 100 scoped commands", unit: "ratio", pr: 2 },
+		]);
 	});
 
 	it("rejects comparisons made with different compiler versions", () => {

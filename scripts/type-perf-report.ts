@@ -27,6 +27,8 @@ const fixtures = [
 		wideContexts: false,
 		wideExtensions: true,
 	},
+	{ name: "100 scoped commands", size: 100, scoped: true },
+	{ name: "200 scoped commands", size: 200, scoped: true },
 ] as const;
 type FixtureName = (typeof fixtures)[number]["name"];
 
@@ -43,11 +45,19 @@ export interface TypePerfReport {
 
 // A cost that grows quadratically with commands can keep instantiations flat (e.g. relating
 // every inferred builder to a structural constraint), so the report also compares how check
-// time scales. Absolute times vary by runner; the 400/200 ratio of one run mostly cancels that.
-const scalingFixtures = ["200", "400"] as const satisfies ReadonlyArray<FixtureName>;
-// Single-run ratios moved about ±3% locally (tsc 7.0.2). A quadratic builder regression moved
+// time scales. Absolute times vary by runner; ratios within one run mostly cancel that.
+const scalingFixtures = [
+	{ small: "200", large: "400", label: "400 ÷ 200 commands" },
+	{
+		small: "100 scoped commands",
+		large: "200 scoped commands",
+		label: "200 ÷ 100 scoped commands",
+	},
+] as const;
+// The 400/200 ratio moved about ±3% locally (tsc 7.0.2). A quadratic builder regression moved
 // the ratio from 2.3× to 3.1× (+34%) while instantiations stayed within 0.1%, which is why
-// `perf-report.ts` counts a rise of 20% as a change.
+// `perf-report.ts` counts a rise of 20% as a change. Four same-checkout comparisons of
+// the scoped pair varied by at most 6% locally (tsc 7.1.2).
 
 export function parseExtendedDiagnostics(output: string): number {
 	const value = output.match(/^Instantiations:\s+(\d+)$/m)?.[1];
@@ -63,11 +73,6 @@ export function parseCheckSeconds(output: string): number {
 		throw new Error("Missing check time in TypeScript extended diagnostics");
 	}
 	return Number(value);
-}
-
-function checkTimeScaling(report: TypePerfReport): number | undefined {
-	const [small, large] = scalingFixtures.map((name) => report.checkSeconds[name]);
-	return small && large ? large / small : undefined;
 }
 
 /** The area `perf-report.ts` renders: each fixture's instantiations, and the check-time scaling. */
@@ -94,19 +99,21 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 			pr: after,
 		};
 	});
-	const [baseScaling, headScaling] = [base, head].map(checkTimeScaling);
-	if (headScaling !== undefined) {
-		rows.push({
-			name: `Check time · ${scalingFixtures[1]} ÷ ${scalingFixtures[0]} commands`,
-			unit: "ratio",
-			base: baseScaling,
-			pr: headScaling,
-		});
+	for (const { small, large, label } of scalingFixtures) {
+		const scaling = ({ checkSeconds }: TypePerfReport) => {
+			const from = checkSeconds[small];
+			const to = checkSeconds[large];
+			return from && to ? to / from : undefined;
+		};
+		const pr = scaling(head);
+		if (pr !== undefined) {
+			rows.push({ name: `Check time · ${label}`, unit: "ratio", base: scaling(base), pr });
+		}
 	}
 	return {
 		title: "Type checking",
 		notes: [
-			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. The ratio compares check time as the command count doubles.`,
+			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. Each ratio compares check time as the command count doubles.`,
 			...(base.syntax === "methods"
 				? ["Base uses `app.run()` and `app.at()` for the same six typed calls."]
 				: base.syntax === "recipes"
@@ -269,6 +276,48 @@ export function generateConsumerSource(
 	return lines.join("\n");
 }
 
+/** Ten leaves per scope. The inherited hook reads the nearest client, including leaf overrides. */
+export function generateScopedConsumerSource(size: 100 | 200): string {
+	const lines = [
+		'import { bindDefaults, defineCommand, defineContext, defineExtension, run } from "crustjs";',
+		'const client = defineContext("client").setup(() => ({ url: "https://example.com" }));',
+		'const audit = defineExtension("audit")',
+		'\t.globalFlags({ region: { type: "string" } })',
+		'\t.defaults(ctx => bindDefaults(ctx, { flags: { region: "global" } }))',
+		"\t.provide(client()).use(client)",
+		"\t.preRun(async ({ ctx, flags }) => { void (await ctx.client).url; void flags.region; });",
+	];
+	const groupSize = 10;
+	const groups = Array.from({ length: size / groupSize }, (_, index) => `group${index}`);
+	for (const [index, group] of groups.entries()) {
+		lines.push(
+			`const policy${index} = defineExtension("policy-${index}")`,
+			'\t.globalFlags({ trace: { type: "boolean" } })',
+			`\t.defaults(ctx => bindDefaults(ctx, { flags: { region: "region-${index}" } }))`,
+			`\t.provide(client.of({ url: "https://${group}.example.com" }));`,
+			`const ${group} = defineCommand("group-${index}").extend(policy${index})`,
+		);
+		for (let leaf = 0; leaf < groupSize; leaf++) {
+			const command = index * groupSize + leaf;
+			lines.push(`\t.add(defineCommand("command-${command}").use(policy${index})`);
+			if (leaf === 0) {
+				lines.push('\t\t.provide(client.of({ url: "https://local.example.com" }))');
+			}
+			lines.push(
+				'\t\t.args({ name: "id", type: "string", required: true })',
+				'\t\t.action(async ({ ctx, args }) => (await ctx.client).url + "/" + args.id))',
+			);
+		}
+		lines.push(";");
+	}
+	lines.push(
+		`export const app = defineCommand("scoped").extend(audit).add(${groups.join(", ")});`,
+		'void run(app, ["group-0", "command-0"], { args: { id: "a" }, flags: { trace: true } });',
+		`void run(app, ["group-${groups.length - 1}", "command-${size - 1}"], { args: { id: "b" }, flags: { trace: true } });`,
+	);
+	return lines.join("\n");
+}
+
 function prepareConsumer(fixtureDir: string, root: string): void {
 	mkdirSync(join(fixtureDir, "node_modules/@crustjs"), { recursive: true });
 	// core's declarations import @crustjs/utils/*; without it they degrade to `any`.
@@ -342,11 +391,18 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 				syntax = "methods";
 			}
 		}
-		for (const { name, size, wideAdd, wideContexts, wideExtensions } of fixtures) {
-			writeFileSync(
-				consumer,
-				generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, syntax),
-			);
+		for (const fixture of fixtures) {
+			const { name, size } = fixture;
+			if ("scoped" in fixture) {
+				// Older builders cannot express subtree Extensions. Use identical source on both sides.
+				writeFileSync(consumer, generateScopedConsumerSource(fixture.size));
+			} else {
+				const { wideAdd, wideContexts, wideExtensions } = fixture;
+				writeFileSync(
+					consumer,
+					generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, syntax),
+				);
+			}
 			let diagnostics: string;
 			try {
 				diagnostics = run(
