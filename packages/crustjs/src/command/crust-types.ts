@@ -197,11 +197,8 @@ type ExtensionHookFlags<E> = [E] extends [never]
 		? F
 		: NoKeys;
 
-type ContributedFlags<
-	E,
-	FlagScope extends "root" | "global",
-	Simple extends boolean,
-> = ExtensionFlagDefsOf<E, FlagScope> & (Simple extends true ? NoKeys : ExtensionHookFlags<E>);
+type ContributedFlags<E, FlagScope extends "root" | "global"> = ExtensionFlagDefsOf<E, FlagScope> &
+	ExtensionHookFlags<E>;
 
 // A variable-length spread can open either scope independently.
 type OpenFlags<F> = keyof F extends never ? NoKeys : FlagsDef;
@@ -209,21 +206,15 @@ type OpenFlags<F> = keyof F extends never ? NoKeys : FlagsDef;
 // Accumulate both scopes in one pass. Each tuple split is costly on wide .extend() calls.
 type ExtensionFlags<
 	Es extends ReadonlyArray<AnyExtension>,
-	Simple extends boolean,
 	Root = NoKeys,
 	Global = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? ExtensionFlags<
-			T,
-			Simple,
-			Root & ContributedFlags<H, "root", Simple>,
-			Global & ContributedFlags<H, "global", Simple>
-		>
+	? ExtensionFlags<T, Root & ContributedFlags<H, "root">, Global & ContributedFlags<H, "global">>
 	: Es extends readonly []
 		? { root: Root; global: Global }
 		: {
-				root: Root & OpenFlags<ContributedFlags<Es[number], "root", Simple>>;
-				global: Global & OpenFlags<ContributedFlags<Es[number], "global", Simple>>;
+				root: Root & OpenFlags<ContributedFlags<Es[number], "root">>;
+				global: Global & OpenFlags<ContributedFlags<Es[number], "global">>;
 			};
 
 type UseSourceFlags<S> = ContextUseFlags<
@@ -864,26 +855,30 @@ export type AfterExtend<
 	Result,
 	Es extends ReadonlyArray<AnyExtension>,
 	Meta extends CommandConfig | undefined,
-	// Only skip commands and dependencies when every possible member is simple.
+	// Only dependency checks depend on the whole tuple being simple. A generic
+	// hook can leave that decision unresolved even when the commands, providers
+	// and flags contributed by its siblings are already known.
 	Simple extends boolean = IsSimpleExtMember<Es[number], RootMetaKey> extends true ? true : false,
 > = CommandBuilder<
 	Name,
-	Flags & ExtensionFlags<Es, Simple>["root"],
+	Flags & ExtensionFlags<Es>["root"],
 	A,
 	Ctx,
-	Simple extends true ? Tree : Tree & DefinitionsTree<ExtensionCommands<Es>>,
+	[ExtensionCommandsOf<Es[number]>] extends [never]
+		? Tree
+		: Tree & DefinitionsTree<ExtensionCommands<Es>>,
 	BuilderFacts<
 		Simple extends true
 			? Facts["demands"]["hooks"]
 			: Facts["demands"]["hooks"] & ExtensionDemandValues<Es>,
 		Simple extends true ? Facts["required"] : Facts["required"] & ExtensionRequirements<Es>,
 		Facts["providers"],
-		Simple extends true ? Facts["defaults"] : ExtendedDefaults<Facts, Es>,
+		[DefaultsOf<Es[number]>] extends [never] ? Facts["defaults"] : ExtendedDefaults<Facts, Es>,
 		Registrations<Es, Facts>["ids"],
-		Facts["recursiveFlags"] & ExtensionFlags<Es, Simple>["global"],
+		Facts["recursiveFlags"] & ExtensionFlags<Es>["global"],
 		Facts["output"],
 		Facts["demands"]["setups"],
-		Simple extends true
+		[DefaultsOf<Es[number]>] extends [never]
 			? Facts["defaultSetups"]
 			: Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
 		Facts["possibleIds"] | SealedId<Es[number]>,

@@ -21,6 +21,34 @@ function _typecheckGenericHookDependency() {
 	void run(app.provide(db()), ["feature"], { flags: { trace: true } });
 }
 
+function withAudit<Name extends string>(name: Name) {
+	const db = defineContext("db").setup(() => 1);
+	const database = defineExtension("database").provide(db());
+	const hook = defineExtension("hook").use(defineContext(name).setup(() => 1));
+	const audit = defineExtension("audit").use(db);
+	const cache = defineExtension("cache").provide(defineContext("cache").setup(() => 2)());
+	return defineCommand("app").extend(database, hook).extend(audit).extend(cache);
+}
+
+function _typecheckChainedExtensions() {
+	const app = withAudit("tenant");
+	// @ts-expect-error -- database satisfies audit, not the generic hook
+	void run(app, []);
+	const tenant = defineContext("tenant").setup(() => 1);
+	void run(app.provide(tenant()), []);
+}
+
+function _typecheckRegionalHook<Name extends string>(name: Name) {
+	const profile = defineContext("profile")
+		.flags({ region: { type: "string" } })
+		.setup(({ flags }) => flags.region);
+	const regional = defineExtension("regional").use(profile);
+	const hook = defineExtension("hook").use(defineContext(name).setup(() => 1));
+	return defineCommand("app")
+		.extend(regional, hook)
+		.action(({ flags }) => flags.region?.toUpperCase());
+}
+
 // a builder is not assignable to a builder whose state differs
 function _typecheckBuilderIsInvariantInItsState() {
 	const plain = defineCommand("cli").action(() => 1);
