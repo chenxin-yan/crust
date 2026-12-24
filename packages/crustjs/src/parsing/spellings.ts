@@ -196,33 +196,39 @@ export function flagRecordEntries(
 			);
 		}
 	}
-	const entries: Array<readonly [name: string, def: FlagDef]> = [];
-	for (const [name, def] of Object.entries(record)) {
-		if (def !== undefined) {
-			entries.push([name, def]);
-		} else if (typeof __CRUST_BUILT__ === "undefined") {
-			// An optional key can hold `undefined` at run time; a definition must not.
-			throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
-				subject: "flag",
-				name,
-				reason: "invalid-flags",
-			});
-		}
+	// Read all record getters before normalizing any definition. Only a shipped
+	// record with an undefined value needs a filtered array.
+	const entries = Object.entries(record);
+	return entries.every(isDefinedFlag) ? entries : entries.filter(isDefinedFlag);
+}
+
+function isDefinedFlag(entry: [string, FlagDef | undefined]): entry is [string, FlagDef] {
+	if (entry[1] !== undefined) {
+		return true;
 	}
-	return entries;
+	if (typeof __CRUST_BUILT__ === "undefined") {
+		// An optional key can hold `undefined` at run time; a definition must not.
+		const name = entry[0];
+		throw new CrustError("DEFINITION", `Flag "${name}" is undefined; omit the key instead`, {
+			subject: "flag",
+			name,
+			reason: "invalid-flags",
+		});
+	}
+	return false;
 }
 
 /** Convert flag entries to the runtime flag record, rejecting spelling collisions. */
 export function toFlagsRecord(
 	entries: ReadonlyArray<readonly [name: string, def: FlagDef]>,
-	initial: Readonly<FlagsDef> = {},
+	initial?: Readonly<FlagsDef>,
 ): FlagsDef {
 	const flags: FlagsDef = { ...initial };
 	for (const [name, flag] of entries) {
 		flags[name] = normalizeFlag(name, flag);
 	}
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		checkSpellingCollisions(entries, initial);
+		checkSpellingCollisions(entries, initial ?? {});
 	}
 	return flags;
 }
@@ -246,44 +252,33 @@ function checkSpellingCollisions(
 	}
 }
 
-/** The collections {@link ownDefinition} copies, so a caller's later change to them cannot reach the definition. */
-interface OwnedCollections {
-	aliases?: ReadonlyArray<string>;
-	choices?: ReadonlyArray<string>;
-	env?: ReadonlyArray<string>;
-	requires?: ReadonlyArray<string>;
-	flags?: Readonly<Record<string, FlagDef>>;
-	default?: ReadonlyArray<unknown>;
-}
-
 /** Copy only definition-owned collections, not JSON/URL/schema payloads. */
 export function ownDefinition<const D extends FlagDef>(def: D): D {
-	// Spread first, as the copies replace what it read: each getter is read in the same order.
+	// Spread first to preserve getter order, then replace collections on the private copy.
 	const own = { ...def };
-	const copies: OwnedCollections = {};
 	if ("aliases" in def && def.aliases) {
-		copies.aliases = Object.freeze([...def.aliases]);
+		own.aliases = Object.freeze([...def.aliases]);
 	}
 	if (def.choices) {
-		copies.choices = Object.freeze([...def.choices]);
+		own.choices = Object.freeze([...def.choices]);
 	}
 	if ("env" in def && typeof def.env === "object") {
-		copies.env = Object.freeze([...def.env]);
+		own.env = Object.freeze([...def.env]);
 	}
 	if ("requires" in def && def.requires) {
-		copies.requires = Object.freeze([...def.requires]);
+		own.requires = Object.freeze([...def.requires]);
 	}
 	if ("flags" in def && def.flags) {
-		copies.flags = Object.freeze(
-			Object.fromEntries(
-				Object.entries(def.flags).map(([name, member]) => [name, ownDefinition(member)]),
-			),
-		);
+		const members = Object.entries(def.flags);
+		for (const entry of members) {
+			entry[1] = ownDefinition(entry[1]);
+		}
+		own.flags = Object.freeze(Object.fromEntries(members));
 	}
 	if ("multiple" in def && def.multiple && Array.isArray(def.default)) {
-		copies.default = Object.freeze([...(def.default as ReadonlyArray<unknown>)]);
+		own.default = Object.freeze([...(def.default as ReadonlyArray<unknown>)]);
 	}
-	return Object.freeze({ ...own, ...copies });
+	return Object.freeze(own);
 }
 
 // `name` is undefined for a name-less `defineFlag(def)`; attachment re-normalizes under its key.
@@ -359,9 +354,8 @@ export function normalizeArg<const D extends ArgDef>(def: D): D {
 	}
 	// Not ownDefinition: it reads flag fields, which an argument's package-owned keys may share.
 	const own = { ...def };
-	const copies: Pick<OwnedCollections, "choices"> = {};
 	if (def.choices) {
-		copies.choices = Object.freeze([...def.choices]);
+		own.choices = Object.freeze([...def.choices]);
 	}
-	return Object.freeze({ ...own, ...copies });
+	return Object.freeze(own);
 }

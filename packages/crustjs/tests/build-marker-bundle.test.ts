@@ -129,15 +129,21 @@ await execute(defineCommand("cli")
 		);
 	});
 
-	it("keeps argument and flag choices private after registration", () => {
+	it("skips undefined flags and keeps argument and flag choices private after registration", () => {
 		const { path } = bundleBudget({
 			name: "marked-choices",
 			source: `import { defineCommand, run } from ${JSON.stringify(join(corePkg, "dist/index.js"))};
 const choices = ["safe"];
 const app = defineCommand("cli")
 	.args({ name: "mode", type: "string", choices })
-	.flags({ format: { type: "string", choices } })
-	.action(() => {});
+	.flags({
+		get format() {
+			console.log("format");
+			return { type: "string", choices, get description() { console.log("definition"); return "Format"; } };
+		},
+		get omitted() { console.log("omitted"); return undefined; },
+	})
+	.action(({ flags }) => console.log(Object.keys(flags).join(",")));
 choices.push("late");
 for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { args: { mode: "late" } }, { flags: { format: "late" } }]) {
 	console.log((await run(app, [], input)).status);
@@ -147,7 +153,7 @@ for (const input of [{ args: { mode: "safe" }, flags: { format: "safe" } }, { ar
 		});
 		const result = spawnSync("bun", [path], { encoding: "utf8", timeout: 30_000 });
 		expect(result.stderr).toBe("");
-		expect(result.stdout).toBe("completed\nfailed\nfailed\n");
+		expect(result.stdout).toBe("format\nomitted\ndefinition\nformat\ncompleted\nfailed\nfailed\n");
 	});
 
 	it("keeps the snapshot protocol when bundled without the marker", () => {

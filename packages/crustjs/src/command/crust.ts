@@ -635,9 +635,9 @@ export class CommandBuilder<
 	>;
 
 	args(...defs: ArgsDef): AnyBuilder {
-		return this.clone({
-			args: [...(this[commandDefinitionInternal].args ?? []), ...defs.map(normalizeArg)],
-		});
+		const previous = this[commandDefinitionInternal].args;
+		const args = defs.map(normalizeArg);
+		return this.clone({ args: previous ? previous.concat(args) : args });
 	}
 
 	/**
