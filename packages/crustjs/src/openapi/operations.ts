@@ -4,7 +4,7 @@ import type { SpecDocument } from "./api-command.ts";
 import { publishedSchema } from "./schema.ts";
 import type { JsonSchema } from "./schema.ts";
 import { deref, list, mergeParameters, rawOperations, record } from "./spec-traversal.ts";
-import type { METHODS } from "./spec-traversal.ts";
+import type { METHODS, RawOperation } from "./spec-traversal.ts";
 
 /** A parameter of an {@link Operation}, after its `$ref` and the path item's parameters are resolved. */
 export interface Param {
@@ -130,7 +130,7 @@ interface OperationList {
  */
 export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>): OperationList {
 	const { openapi } = spec;
-	if (typeof openapi !== "string" || !SUPPORTED_VERSION.test(openapi)) {
+	if (!supportedVersion(openapi)) {
 		const found =
 			typeof openapi === "string"
 				? `OpenAPI ${openapi}`
@@ -148,26 +148,14 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 			],
 		};
 	}
-	const schemaOf = (value: JsonValue | undefined): JsonSchema | undefined => {
+	const model = operationModel(spec, (value) => {
 		const schema = publishedSchema(spec, value);
 		return typeof schema === "boolean" ? schema : record(schema);
-	};
-	const mediaOf = (
-		content: JsonValue | undefined,
-	): { contentType: string; schema?: JsonSchema } | undefined => {
-		const entries = Object.entries(record(content) ?? {});
-		const [contentType, media] =
-			entries.find(([type]) => isJsonMediaType(type)) ?? entries[0] ?? [];
-		if (contentType === undefined) {
-			return undefined;
-		}
-		const schema = schemaOf(record(media)?.schema);
-		return { contentType, ...(schema !== undefined && { schema }) };
-	};
-
+	});
 	const diagnostics: Array<Diagnostic> = [];
 	const result: Array<Operation> = [];
-	for (const { method, path, operation: op, shared } of rawOperations(spec)) {
+	for (const raw of rawOperations(spec)) {
+		const { method, path, operation: op } = raw;
 		const id = text(op.operationId);
 		if (indexedIds !== undefined && (id === undefined || !indexedIds.has(id))) {
 			continue;
@@ -184,7 +172,86 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 			}
 			continue;
 		}
+		result.push(model(id, raw));
+	}
 
+	// The build index contains only operations with unique IDs.
+	if (indexedIds !== undefined) {
+		return { operations: result, diagnostics };
+	}
+
+	const byId = Map.groupBy(result, (operation) => operation.id);
+	for (const operation of result) {
+		const { id, method, path } = operation;
+		const others =
+			byId.get(id)?.filter((other) => other.method !== method || other.path !== path) ?? [];
+		if (others.length === 0) {
+			continue;
+		}
+		diagnostics.push({
+			code: "duplicate-operation-id",
+			operationId: id,
+			method,
+			path,
+			message: `${operationLabel(method, path)} shares the operationId "${id}" with ${others.map((other) => operationLabel(other.method, other.path)).join(", ")}`,
+			fix: "Give each operation a unique operationId in the spec",
+		});
+	}
+	return { operations: result, diagnostics };
+}
+
+/** Index a pinned document once for call(). Replace each unique match with its model on first use. */
+export function operationLookup(spec: SpecDocument): (id: string) => Operation {
+	const byId: Map<string | undefined, Array<RawOperation> | Operation> = Map.groupBy(
+		supportedVersion(spec.openapi) ? rawOperations(spec) : [],
+		({ operation }) => text(operation.operationId),
+	);
+	byId.delete(undefined);
+	const model = operationModel(spec);
+	return (id) => {
+		const found = byId.get(id) ?? [];
+		if (!Array.isArray(found)) {
+			return found;
+		}
+		const [raw] = found;
+		if (raw === undefined) {
+			throw new Error(`api: no operation "${id}" in the OpenAPI document`);
+		}
+		if (found.length > 1) {
+			throw new Error(
+				`api: the operationId "${id}" is ambiguous (${found.map((op) => operationLabel(op.method, op.path)).join(", ")})`,
+			);
+		}
+		const operation = model(id, raw);
+		byId.set(id, operation);
+		return operation;
+	};
+}
+
+function supportedVersion(version: JsonValue | undefined): boolean {
+	return typeof version === "string" && SUPPORTED_VERSION.test(version);
+}
+
+// Only command generation needs published JSON Schemas. call() uses parameter
+// locations, serialization rules and media types, not schema conversion.
+function operationModel(
+	spec: SpecDocument,
+	schemaOf?: (value: JsonValue | undefined) => JsonSchema | undefined,
+): (id: string, raw: RawOperation) => Operation {
+	const mediaOf = (
+		content: JsonValue | undefined,
+	): { contentType: string; schema?: JsonSchema } | undefined => {
+		const entries = Object.entries(record(content) ?? {});
+		const [contentType, media] =
+			entries.find(([type]) => isJsonMediaType(type)) ?? entries[0] ?? [];
+		if (contentType === undefined) {
+			return undefined;
+		}
+		const schema = schemaOf?.(record(media)?.schema);
+		return { contentType, ...(schema !== undefined && { schema }) };
+	};
+
+	return (id, { method, path, operation: op, shared }) => {
 		const params: Array<Param> = [];
 		for (const value of mergeParameters(spec, shared, op.parameters)) {
 			const param = record(deref(spec, value));
@@ -197,7 +264,7 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 				continue;
 			}
 			const media = param.content === undefined ? undefined : mediaOf(param.content);
-			const schema = media === undefined ? schemaOf(param.schema) : media.schema;
+			const schema = media === undefined ? schemaOf?.(param.schema) : media.schema;
 			const description = text(param.description);
 			params.push({
 				name,
@@ -227,7 +294,7 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 				: undefined;
 		const summary = text(op.summary);
 		const description = text(op.description);
-		result.push({
+		return {
 			id,
 			method,
 			path,
@@ -239,32 +306,8 @@ export function operations(spec: SpecDocument, indexedIds?: ReadonlySet<string>)
 			...(body && { body: { required: requestBody.required === true, ...body } }),
 			responses,
 			...(security && { security }),
-		});
-	}
-
-	// The build index contains only operations with unique IDs.
-	if (indexedIds !== undefined) {
-		return { operations: result, diagnostics };
-	}
-
-	const byId = Map.groupBy(result, (operation) => operation.id);
-	for (const operation of result) {
-		const { id, method, path } = operation;
-		const others =
-			byId.get(id)?.filter((other) => other.method !== method || other.path !== path) ?? [];
-		if (others.length === 0) {
-			continue;
-		}
-		diagnostics.push({
-			code: "duplicate-operation-id",
-			operationId: id,
-			method,
-			path,
-			message: `${operationLabel(method, path)} shares the operationId "${id}" with ${others.map((other) => operationLabel(other.method, other.path)).join(", ")}`,
-			fix: "Give each operation a unique operationId in the spec",
-		});
-	}
-	return { operations: result, diagnostics };
+		};
+	};
 }
 
 function text(value: JsonValue | undefined): string | undefined {

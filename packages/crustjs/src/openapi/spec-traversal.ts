@@ -84,7 +84,7 @@ function pathItem(spec: SpecDocument, item: JsonObject): JsonObject {
 	return current;
 }
 
-interface RawOperation {
+export interface RawOperation {
 	readonly method: (typeof METHODS)[number];
 	readonly path: string;
 	readonly operation: JsonObject;

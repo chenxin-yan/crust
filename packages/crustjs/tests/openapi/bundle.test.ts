@@ -9,7 +9,7 @@ const openapi = JSON.stringify(resolve(import.meta.dirname, "../../dist/openapi/
 const options = `{spec:new URL("./api.json",import.meta.url),baseUrl:"https://example.com"}`;
 const raw = ["Send a request to any endpoint", "api preview: --body"];
 
-it("keeps generation, pagination and raw commands out of client-only bundles", () => {
+it("keeps schema conversion, generation, pagination and raw commands out of client-only bundles", () => {
 	bundleBudget({
 		name: "apiClient()",
 		target: "node",
@@ -19,7 +19,7 @@ import {apiClient} from ${openapi};
 const service = apiClient(${options});
 await execute(defineCommand("tool").extend(service).use(service).action(async ({ctx}) => (await ctx.api).call("list")));`,
 		present: ["api: no operation"],
-		absent: [...raw, "fetchNextPage:", "index.json"],
+		absent: [...raw, "fetchNextPage:", "index.json", "exclusiveMinimum"],
 	});
 });
 
