@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream";
 
 import { shellQuote, which } from "@crustjs/utils/process";
 import { withTerminalIO } from "@crustjs/utils/terminal";
-import { Button, Input } from "tui";
+import { Button, Dialog, Input } from "tui";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { NonInteractiveError, runTui } from "../src/vercel.ts";
@@ -130,6 +130,42 @@ it("keeps the focused button selected through stop", async () => {
 	input.write("\r");
 	await done;
 	expect(events).toEqual(["focus Dev", "blur Dev", "focus Prod", "press Prod"]);
+});
+
+it("accepts only the first click when a dialog button stops the app", async () => {
+	const { input, output } = terminal();
+	const ready = Promise.withResolvers<void>();
+	const events: Array<string> = [];
+	const done = runTui(
+		({ stop }) => ({
+			view(frame) {
+				Dialog.Root(frame, { open: true }, (dialog) => {
+					Dialog.Content(dialog, frame.rect, (content) => {
+						Button.Root(
+							frame,
+							{
+								label: "Save",
+								onFocus: () => events.push("focus"),
+								onBlur: () => events.push("blur"),
+								onPress() {
+									events.push("save");
+									stop();
+								},
+							},
+							(button) => Button.Content(button, content.rect),
+						);
+					});
+				});
+				ready.resolve();
+			},
+		}),
+		{ input, output, mouse: true },
+	);
+	await ready.promise;
+	const click = "\u001b[<0;3;2M\u001b[<0;3;2m";
+	input.write(click + click);
+	await done;
+	expect(events).toEqual(["focus", "save"]);
 });
 
 it("leaves the submitted text in an uncontrolled inline input", async () => {

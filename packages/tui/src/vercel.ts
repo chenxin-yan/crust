@@ -62,7 +62,14 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		slots: (slot, Root) => ({
 			Root,
 			Cover: slot("cover", {
-				trap: { modal: false, keysFirst: () => true },
+				trap: {
+					modal: false,
+					keysFirst: () => true,
+					// A modal skips non-modal mouse regions. The top layer gets
+					// outside presses first, so treat every press as outside.
+					contains: () => false,
+					outsidePress: () => true,
+				},
 				mouse: () => true,
 			}),
 		}),
