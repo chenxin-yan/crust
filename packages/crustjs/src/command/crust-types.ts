@@ -189,38 +189,42 @@ type ExtensionProviders<E> = [E] extends [never]
 	: DefiningOf<E> extends { provide?: infer P extends ReadonlyArray<AnyContextInstance> }
 		? P
 		: [];
-type ExtensionOwnFlags<E> = ExtensionFlagDefsOf<E, "root">;
-/** Flags of the Contexts an Extension's hooks use: every command parses them. */
+
+// A provider supplies a value only. Every command parses the flags of Contexts that hooks use.
 type ExtensionHookFlags<E> = [E] extends [never]
 	? NoKeys
 	: DefiningOf<E> extends { readonly _hookFlags?: infer F extends FlagsDef }
 		? F
 		: NoKeys;
 
-// A provider supplies a value only. Hooks parse the flags of their own dependencies.
-type ExtensionFlags<Es extends ReadonlyArray<AnyExtension>, Acc = NoKeys> = Es extends readonly [
-	infer H,
-	...infer T extends ReadonlyArray<AnyExtension>,
-]
-	? ExtensionFlags<T, Acc & ExtensionOwnFlags<H> & ExtensionHookFlags<H>>
-	: Es extends readonly []
-		? Acc
-		: Acc &
-				(keyof (ExtensionOwnFlags<Es[number]> & ExtensionHookFlags<Es[number]>) extends never
-					? NoKeys
-					: FlagsDef);
+type ContributedFlags<
+	E,
+	FlagScope extends "root" | "global",
+	Simple extends boolean,
+> = ExtensionFlagDefsOf<E, FlagScope> & (Simple extends true ? NoKeys : ExtensionHookFlags<E>);
 
-type GlobalFlagsOf<E> = ExtensionFlagDefsOf<E, "global">;
-type GlobalContributions<E> = GlobalFlagsOf<E> & ExtensionHookFlags<E>;
+// A variable-length spread can open either scope independently.
+type OpenFlags<F> = keyof F extends never ? NoKeys : FlagsDef;
 
-type RecursiveExtensionFlags<
+// Accumulate both scopes in one pass. Each tuple split is costly on wide .extend() calls.
+type ExtensionFlags<
 	Es extends ReadonlyArray<AnyExtension>,
-	Acc = NoKeys,
+	Simple extends boolean,
+	Root = NoKeys,
+	Global = NoKeys,
 > = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? RecursiveExtensionFlags<T, Acc & GlobalContributions<H>>
+	? ExtensionFlags<
+			T,
+			Simple,
+			Root & ContributedFlags<H, "root", Simple>,
+			Global & ContributedFlags<H, "global", Simple>
+		>
 	: Es extends readonly []
-		? Acc
-		: Acc & (keyof GlobalContributions<Es[number]> extends never ? NoKeys : FlagsDef);
+		? { root: Root; global: Global }
+		: {
+				root: Root & OpenFlags<ContributedFlags<Es[number], "root", Simple>>;
+				global: Global & OpenFlags<ContributedFlags<Es[number], "global", Simple>>;
+			};
 
 type UseSourceFlags<S> = ContextUseFlags<
 	S extends AnyContextFactory
@@ -811,23 +815,6 @@ type IsSimpleExtMember<E, Defined extends RootMetaKey> = E extends unknown
 		: false
 	: never;
 
-type IsSimpleExtTuple<
-	Es extends ReadonlyArray<AnyExtension>,
-	Defined extends RootMetaKey,
-> = Es extends readonly [infer First, ...infer Rest extends ReadonlyArray<AnyExtension>]
-	? IsSimpleExtMember<First, Defined> extends true
-		? [Rest] extends [readonly []]
-			? true
-			: [IsSimpleExtMember<Rest[number], Defined>] extends [true]
-				? true
-				: false
-		: false
-	: Es extends readonly []
-		? true
-		: [IsSimpleExtMember<Es[number], Defined>] extends [true]
-			? true
-			: false;
-
 type ExtendedDefaults<
 	S extends AnyBuilderFacts,
 	Es extends ReadonlyArray<AnyExtension>,
@@ -846,7 +833,7 @@ export type ExtendValidation<
 	Facts extends AnyBuilderFacts,
 	Meta extends CommandConfig | undefined,
 > = UniqueIds<Registrations<Es, Facts>["duplicates"]> &
-	(IsSimpleExtTuple<Es, DefinedRootMetaKeys<Meta>> extends true
+	(IsSimpleExtMember<Es[number], DefinedRootMetaKeys<Meta>> extends true
 		? unknown
 		: {
 				[I in keyof Es]: (keyof Facts["providers"] extends never
@@ -867,25 +854,6 @@ export type ExtendValidation<
 					MissingRootMetaBrand<Es[I], DefinedRootMetaKeys<Meta>>;
 			});
 
-// Own flags of a simple Extension tuple (no providers, no hook flags).
-type SimpleExtensionFlags<
-	Es extends ReadonlyArray<AnyExtension>,
-	Acc = NoKeys,
-> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? SimpleExtensionFlags<T, Acc & ExtensionOwnFlags<H>>
-	: Es extends readonly []
-		? Acc
-		: Acc & (keyof ExtensionOwnFlags<Es[number]> extends never ? NoKeys : FlagsDef);
-
-type SimpleRecursiveExtensionFlags<
-	Es extends ReadonlyArray<AnyExtension>,
-	Acc = NoKeys,
-> = Es extends readonly [infer H, ...infer T extends ReadonlyArray<AnyExtension>]
-	? SimpleRecursiveExtensionFlags<T, Acc & GlobalFlagsOf<H>>
-	: Es extends readonly []
-		? Acc
-		: Acc & (keyof GlobalFlagsOf<Es[number]> extends never ? NoKeys : FlagsDef);
-
 export type AfterExtend<
 	Name extends string,
 	Flags extends FlagsDef,
@@ -896,54 +864,35 @@ export type AfterExtend<
 	Result,
 	Es extends ReadonlyArray<AnyExtension>,
 	Meta extends CommandConfig | undefined,
-> =
-	IsSimpleExtTuple<Es, RootMetaKey> extends true
-		? CommandBuilder<
-				Name,
-				Flags & SimpleExtensionFlags<Es>,
-				A,
-				Ctx,
-				Tree,
-				BuilderFacts<
-					Facts["demands"]["hooks"],
-					Facts["required"],
-					Facts["providers"],
-					Facts["defaults"],
-					Registrations<Es, Facts>["ids"],
-					Facts["recursiveFlags"] & SimpleRecursiveExtensionFlags<Es>,
-					Facts["output"],
-					Facts["demands"]["setups"],
-					Facts["defaultSetups"],
-					Facts["possibleIds"] | SealedId<Es[number]>,
-					Facts["usedIds"],
-					Registrations<Es, Facts>["rootOnly"]
-				>,
-				Result,
-				Meta
-			>
-		: CommandBuilder<
-				Name,
-				Flags & ExtensionFlags<Es>,
-				A,
-				Ctx,
-				Tree & DefinitionsTree<ExtensionCommands<Es>>,
-				BuilderFacts<
-					Facts["demands"]["hooks"] & ExtensionDemandValues<Es>,
-					Facts["required"] & ExtensionRequirements<Es>,
-					Facts["providers"],
-					ExtendedDefaults<Facts, Es>,
-					Registrations<Es, Facts>["ids"],
-					Facts["recursiveFlags"] & RecursiveExtensionFlags<Es>,
-					Facts["output"],
-					Facts["demands"]["setups"],
-					Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
-					Facts["possibleIds"] | SealedId<Es[number]>,
-					Facts["usedIds"],
-					Registrations<Es, Facts>["rootOnly"]
-				>,
-				Result,
-				Meta
-			>;
+	// Only skip commands and dependencies when every possible member is simple.
+	Simple extends boolean = IsSimpleExtMember<Es[number], RootMetaKey> extends true ? true : false,
+> = CommandBuilder<
+	Name,
+	Flags & ExtensionFlags<Es, Simple>["root"],
+	A,
+	Ctx,
+	Simple extends true ? Tree : Tree & DefinitionsTree<ExtensionCommands<Es>>,
+	BuilderFacts<
+		Simple extends true
+			? Facts["demands"]["hooks"]
+			: Facts["demands"]["hooks"] & ExtensionDemandValues<Es>,
+		Simple extends true ? Facts["required"] : Facts["required"] & ExtensionRequirements<Es>,
+		Facts["providers"],
+		Simple extends true ? Facts["defaults"] : ExtendedDefaults<Facts, Es>,
+		Registrations<Es, Facts>["ids"],
+		Facts["recursiveFlags"] & ExtensionFlags<Es, Simple>["global"],
+		Facts["output"],
+		Facts["demands"]["setups"],
+		Simple extends true
+			? Facts["defaultSetups"]
+			: Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
+		Facts["possibleIds"] | SealedId<Es[number]>,
+		Facts["usedIds"],
+		Registrations<Es, Facts>["rootOnly"]
+	>,
+	Result,
+	Meta
+>;
 
 export type AfterAdd<
 	State extends BuilderState,
