@@ -604,6 +604,50 @@ describe("Invocation pipeline — commandPathOf", () => {
 		expect(found).toEqual([["app", "2", "migrate"]]);
 	});
 
+	it("stops at the first matching parent without expanding a later broken sibling", async () => {
+		const { found, observer } = lookup([migrate]);
+		const built: Array<string> = [];
+		const archive = defineCommand("archive").defer((command) => {
+			built.push("archive");
+			return command.add(db);
+		});
+		const broken = defineCommand("broken").defer(() => {
+			built.push("broken");
+			throw new Error("unrelated declaration");
+		});
+		const app = defineCommand("app")
+			.extend(observer)
+			.add(archive, db, broken)
+			.action(() => {});
+
+		expect(await run(app, [])).toMatchObject({ status: "completed" });
+		expect(found).toEqual([["app", "db", "migrate"]]);
+		expect(built).toEqual(["archive"]);
+	});
+
+	it("propagates an earlier declaration failure and retries it on the next lookup", async () => {
+		let attempts = 0;
+		const failure = new Error("first attempt");
+		const first = defineCommand("first").defer((command) => {
+			if (++attempts === 1) {
+				throw failure;
+			}
+			return command.add(migrate);
+		});
+		const found: Array<ReadonlyArray<string> | undefined> = [];
+		const observer = defineExtension("observer").preRun(({ commandPathOf }) => {
+			found.push(commandPathOf(migrate));
+		});
+		const app = defineCommand("app")
+			.extend(observer)
+			.add(first, db)
+			.action(() => {});
+
+		expect(await run(app, [])).toMatchObject({ status: "failed", error: failure });
+		expect(await run(app, [])).toMatchObject({ status: "completed" });
+		expect(found).toEqual([["app", "first", "migrate"]]);
+	});
+
 	it("finds paths from onError after a failure before dispatch", async () => {
 		const { found, observer } = lookup([migrate]);
 		const app = defineCommand("app").extend(observer).add(db);

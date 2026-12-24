@@ -178,7 +178,7 @@ export interface ExtensionContext<
 	 * in the form of {@link ExtensionContext.commandPath}; `undefined` when this Extension's
 	 * subtree has no command added from it. Definitions match by identity, so a `.as()` copy is a
 	 * different definition. A definition added more than once resolves to its shallowest
-	 * path, then the first added. Searching builds the commands it passes, expanding deferred bodies.
+	 * path, then the first added. Lookup expands deferred parents in that order and stops at the first match.
 	 */
 	readonly commandPathOf: (
 		definition: AnyCommandDefinition,
