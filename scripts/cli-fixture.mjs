@@ -7,8 +7,9 @@ import { readFileSync } from "node:fs";
  * @param {string} source
  * @param {string} dir
  * @param {string} specifier
+ * @param {boolean} [direct] Use direct declarations where available, recipes on older checkouts.
  */
-export function cliFixture(source, dir, specifier) {
+export function cliFixture(source, dir, specifier, direct = false) {
 	if (!source.includes("const app = defineCommand(")) {
 		return source;
 	}
@@ -33,6 +34,13 @@ export function cliFixture(source, dir, specifier) {
 	const entry = Bun.resolveSync(specifier, dir);
 	const { exports } = new Bun.Transpiler({ loader: "js" }).scan(readFileSync(entry));
 	if (!exports.includes("Crust")) {
+		if (direct) {
+			const deferred = "defineCommand(name, meta).defer(configure)";
+			if (!source.includes(deferred)) {
+				throw new Error("Expected the shared 100-command fixture to defer its configuration");
+			}
+			return source.replace(deferred, "configure(defineCommand(name, meta))");
+		}
 		return source;
 	}
 	// The small CLI and status used inline commands; the 100-command workload

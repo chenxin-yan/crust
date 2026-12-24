@@ -21,7 +21,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { cliFixture } from "../scripts/cli-fixture.mjs";
-import { large, openapi } from "./workloads/index.mjs";
+import { active, direct, large, openapi } from "./workloads/index.mjs";
 
 const root = import.meta.dirname;
 const dist = join(root, "dist");
@@ -215,6 +215,8 @@ const modes = [
 const crustBuildDir = (id) => join(dist, "crust-build", id);
 const crustBuildBin = (id) => join(shipped, "crust-build", id, "bin");
 
+let recipeBase = false;
+
 // Use the same fixture in both trees, even across the framework package rename.
 function stage(dir, tree, workload) {
 	mkdirSync(join(dir, "node_modules", "@crustjs"), { recursive: true });
@@ -229,9 +231,17 @@ function stage(dir, tree, workload) {
 	const framework = join(tree.root, "packages/crustjs");
 	if (existsSync(join(framework, "package.json"))) {
 		symlinkSync(framework, join(dir, "node_modules/crustjs"));
-		writeFileSync(file, cliFixture(readFileSync(file, "utf8"), dir, "crustjs"));
+		if (workload === active) {
+			const module = Bun.resolveSync("crustjs/openapi", dir);
+			const { exports } = new Bun.Transpiler({ loader: "js" }).scan(readFileSync(module));
+			if (!exports.includes("apiClient")) throw new Error("crustjs/openapi has no apiClient");
+		}
+		const source = cliFixture(readFileSync(file, "utf8"), dir, "crustjs", workload === direct);
+		if (workload === direct && source.includes("new Crust(")) recipeBase = true;
+		writeFileSync(file, source);
 		return;
 	}
+	if (workload === direct) recipeBase = true;
 	const source = readFileSync(file, "utf8")
 		.replaceAll('from "crustjs"', 'from "@crustjs/core"')
 		.replaceAll('from "crustjs/', 'from "@crustjs/');
@@ -287,10 +297,10 @@ async function build() {
 	}
 }
 
-function buildPackage(built, workload) {
-	const { id, runtime, tree } = built;
+function buildArtifact(built, workload) {
+	const { id, runtime, tree, artifact = "package" } = built;
 	const project = crustBuildDir(id);
-	if (comparing) {
+	if (comparing || workload) {
 		stage(join(project, "src"), tree, workload);
 	} else {
 		mkdirSync(join(project, "src"), { recursive: true });
@@ -305,11 +315,16 @@ function buildPackage(built, workload) {
 			private: true,
 			type: "module",
 			bin: { bench: "src/crust.ts" },
-			crust: { runtime, artifact: "package" },
+			crust: { runtime, artifact },
 		}),
 	);
 	compilePackage(built);
-	cpSync(join(project, ".crust", "root"), join(shipped, "crust-build", id), { recursive: true });
+	return join(project, ".crust");
+}
+
+function buildPackage(built, workload) {
+	const stage = buildArtifact(built, workload);
+	cpSync(join(stage, "root"), join(shipped, "crust-build", built.id), { recursive: true });
 }
 
 function compilePackage({ id, flags, tree }) {
@@ -333,18 +348,25 @@ function workloadModes(workload) {
 			sessionPackages: [],
 		};
 		for (const tree of trees) {
-			const id = [tree.key + runtime, workload.source].join("-");
-			const built = { runtime, kind: runtime, tree, id, flags: [], label: tree.name };
+			const id = [tree.key + runtime, workload === direct ? "direct" : workload.source].join("-");
+			const built = {
+				runtime,
+				kind: runtime,
+				tree,
+				id,
+				flags: [],
+				label: workload === direct ? `${tree.name}, direct` : tree.name,
+			};
 			try {
 				buildPackage(built, workload);
 				verify([{ ...mode, packages: [built] }]);
 				mode.packages.push(built);
-				if (runtime === "node") {
+				if (runtime === "node" && workload.session) {
 					verify([{ ...mode, scenarios: workload.session, packages: [built] }]);
 					mode.sessionPackages.push(built);
 				}
 			} catch (error) {
-				if (tree !== trees[0]) {
+				if (!comparing || tree !== trees[0]) {
 					throw error;
 				}
 				// An older checkout may lack an Extension. Keep the other comparisons.
@@ -371,7 +393,53 @@ function workloadSizes(built) {
 	return sizes;
 }
 
+// Build last so verifying other workloads never copies the embedded runtimes. Reproduce a
+// hoisted npm install from the two staged packages, without installing from a registry.
+function binaryMode() {
+	const title = "Bun host binary";
+	const mode = { title, short: title, binaryTargets: [] };
+	for (const tree of trees) {
+		try {
+			const id = `${tree.key}binary`;
+			const stage = buildArtifact({
+				id,
+				tree,
+				runtime: "bun",
+				artifact: "binary",
+				flags: ["--target", "host"],
+			});
+			const built = JSON.parse(readFileSync(join(stage, "manifest.json"), "utf8"));
+			if (built.artifact !== "binary" || built.runtime !== "bun" || built.packages.length !== 1) {
+				throw new Error("Expected one Bun host binary package");
+			}
+			const [platform] = built.packages;
+			const install = join(shipped, id, "node_modules");
+			for (const pkg of [built.root, platform]) {
+				cpSync(join(stage, pkg.dir), join(install, pkg.name), { recursive: true });
+			}
+			const app = join(install, built.root.name);
+			const { bin } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+			const binaryTargets = [
+				{ kind: "Native executable", file: join(install, platform.name, platform.bins.bench) },
+				{ kind: "npm launcher (Node.js)", file: join(app, bin.bench), runtime: "node" },
+			].map((target) => ({
+				...target,
+				tree,
+				fixture: true,
+				label: comparing ? `${tree.name}, ${target.kind}` : target.kind,
+			}));
+			verify([{ ...mode, binaryTargets }], install);
+			mode.binaryTargets.push(...binaryTargets);
+		} catch (error) {
+			if (!comparing || tree !== trees[0]) throw error;
+			mode.failure = `${title} unavailable on base: ${String(error.message ?? error).split("\n")[0]}`;
+		}
+	}
+	return { ...mode, scenarios: [scenarios[0]] };
+}
+
 function targets(mode) {
+	if (mode.binaryTargets) return mode.binaryTargets;
 	const all = [
 		{ label: floorLabel, file: join(shipped, "floor.mjs"), fixture: false },
 		...(mode.dir === undefined ? [] : libraries).map((library) => ({
@@ -386,6 +454,7 @@ function targets(mode) {
 		crustBuilds.filter((entry) => mode.crustBuilds.includes(entry.kind))) {
 		all.push({
 			label: built.label,
+			workload: mode.workload,
 			file: join(crustBuildBin(built.id), "bench.js"),
 			fixture: true,
 			tree: built.tree,
@@ -419,13 +488,18 @@ function environment(mode = {}) {
 	return { ...env, ...mode.env };
 }
 
-function verify(checks = modes) {
+function command(mode, target, file = target.file) {
+	const runtime = target.runtime ?? mode.runtime;
+	return runtime ? [executables[runtime], file] : [file];
+}
+
+function verify(checks = modes, source = shipped) {
 	// What ships is checked from a copy outside the workspace, where neither its package.json nor
 	// its node_modules can stand in for something a bundle lacks. It is timed in place: Bun reads
 	// the listing of every directory above a script, and the system's temporary directory is large.
 	const outside = mkdtempSync(join(tmpdir(), "crust-benchmark-"));
 	try {
-		cpSync(shipped, outside, { recursive: true });
+		cpSync(source, join(outside, relative(shipped, source)), { recursive: true });
 		for (const mode of checks) {
 			for (const target of targets(mode).filter((entry) => entry.fixture)) {
 				const copied = target.file.startsWith(shipped);
@@ -435,8 +509,9 @@ function verify(checks = modes) {
 					// Verify the session from a fresh cache, in the same order as its timed launches.
 					env.XDG_CACHE_HOME = env.LOCALAPPDATA = mkdtempSync(join(outside, "cold-"));
 				}
+				const [program, ...args] = command(mode, target, file);
 				for (const expected of mode.scenarios ?? cases) {
-					const result = spawnSync(executables[mode.runtime], [file, ...expected.args], {
+					const result = spawnSync(program, [...args, ...expected.args], {
 						encoding: "utf8",
 						env,
 						timeout: comparing ? 10_000 : undefined,
@@ -512,17 +587,21 @@ function benchmark(mode, scenario, batch, round) {
 			`--runs=${runsPerRound}`,
 			`--export-json=${output}`,
 			// Hyperfine splits a command as a shell would.
-			...batch.map(({ file }) =>
-				[executables[mode.runtime], file, ...scenario.args]
+			...batch.map((target) =>
+				[...command(mode, target), ...scenario.args]
 					.map((word) => `'${word.replaceAll("'", "'\\''")}'`)
 					.join(" "),
 			),
 		],
 		{ env: environment(mode), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
 	);
+	// A comparison batch has one target. Paired targets share the deferred mode's
+	// floor, not its workload name. A full-run warning applies to the entire batch.
 	const title = comparing
-		? `${mode.short} · ${mode.workload?.name ?? "benchmark CLI"}`
-		: mode.title;
+		? `${mode.short} · ${batch[0].workload?.name ?? mode.workload?.name ?? "benchmark CLI"}`
+		: batch.some((target) => target.workload === direct)
+			? `${mode.title} and direct`
+			: mode.title;
 	const label = [title, scenario.args.join(" "), comparing && batch[0].label, `round ${round}`]
 		.filter(Boolean)
 		.join(" · ");
@@ -555,8 +634,17 @@ function benchmark(mode, scenario, batch, round) {
 function startup(checks = modes) {
 	const tables = [];
 	for (const mode of checks) {
-		const all = targets(mode);
+		// The direct and deferred variants share a floor and a shuffled round. They still
+		// get separate report rows and their own cache files (different bundle paths).
+		if (mode.workload === direct) continue;
+		const twin =
+			mode.workload === large
+				? checks.find((other) => other.workload === direct && other.runtime === mode.runtime)
+				: undefined;
+		const primary = targets(mode);
 		for (const scenario of mode.scenarios ?? scenarios) {
+			const paired = twin?.scenarios.includes(scenario);
+			const all = paired ? [...primary, ...targets(twin).slice(1)] : primary;
 			// Each table starts from empty caches, which its own warm-up runs fill: what a cache
 			// holds comes from the command the table times and from no other table or check.
 			for (const kept of ["cache", "data", "config"]) {
@@ -582,8 +670,13 @@ function startup(checks = modes) {
 				...summarize(samples[index].map((batch) => batch.times)),
 				peak: Math.max(...samples[index].flatMap((batch) => batch.rss)),
 			}));
-			for (const row of rows) row.overFloor = row.median - rows[0].median;
-			tables.push({ mode, scenario, rows });
+			if (!mode.binaryTargets) {
+				for (const row of rows) row.overFloor = row.median - rows[0].median;
+			}
+			tables.push({ mode, scenario, rows: rows.slice(0, primary.length) });
+			if (paired) {
+				tables.push({ mode: twin, scenario, rows: [rows[0], ...rows.slice(primary.length)] });
+			}
 		}
 	}
 	return tables;
@@ -596,13 +689,19 @@ function startupReport(tables) {
 		.map(
 			({ mode, scenario, rows }) =>
 				`### ${mode.title}: ${scenario.title}\n\n${table(
-					["", "median (ms)", "over floor (ms)", "p90 (ms)", "peak memory (MB)"],
+					[
+						"",
+						"median (ms)",
+						...(mode.binaryTargets ? [] : ["over floor (ms)"]),
+						"p90 (ms)",
+						"peak memory (MB)",
+					],
 					rows
 						.toSorted((a, b) => a.median - b.median)
 						.map((row) => [
 							row.label,
 							ms(row.median),
-							row.fixture ? signed(row.overFloor) : "",
+							...(mode.binaryTargets ? [] : [row.fixture ? signed(row.overFloor) : ""]),
 							ms(row.p90),
 							(row.peak / 1e6).toFixed(0),
 						]),
@@ -720,7 +819,7 @@ function cacheCycle({ id }, workload) {
 			const total = steps.reduce((sum, step) => sum + step.ms, 0);
 			return { steps, [`${workload.name} · mixed session (${steps.length} launches)`]: total };
 		}
-		const greet = scenarios[0].args;
+		const [{ args: greet }, { args: help }] = scenarios;
 		const first = launch(greet);
 		const second = launch(greet);
 		const third = launch(greet);
@@ -732,11 +831,18 @@ function cacheCycle({ id }, workload) {
 		}
 		const add = cases.find(({ args }) => args[0] === "add").args;
 		launch(add);
+		const switched = launch(add);
+
+		// Compare the same third launch against a cache written by a different command.
+		env.XDG_CACHE_HOME = env.LOCALAPPDATA = join(home, "after-help");
+		launch(help);
+		launch(help);
 		return {
 			"greet · first launch": first,
 			"greet · second launch": second,
 			"greet · third launch": third,
-			"add · second launch with 500 other entries": launch(add),
+			"greet · third launch after two --help runs": launch(greet),
+			"add · second launch with 500 other entries": switched,
 		};
 	} finally {
 		rmSync(home, { recursive: true, force: true });
@@ -797,19 +903,68 @@ function durationRows(packages, repetitions, measure) {
 			}
 		}
 	}
-	const [base, pr] = trees;
-	return [...samples.get(pr)].map(([name, after]) => {
-		const previous = samples.get(base)?.get(name);
+	const current = samples.get(trees.at(-1));
+	const base = comparing ? samples.get(trees[0]) : undefined;
+	return [...current].map(([name, after]) => {
+		const previous = base?.get(name);
 		const baseline = previous && summarize(previous);
-		const current = summarize(after);
+		const result = summarize(after);
 		return {
 			name,
 			unit: "duration",
 			base: baseline?.median,
-			pr: current.median,
-			timing: timing(baseline, current),
+			pr: result.median,
+			timing: timing(baseline, result),
 		};
 	});
+}
+
+function cacheRows(workloads) {
+	return [
+		...durationRows(
+			crustBuilds.filter((built) => built.kind === "node"),
+			runsPerRound,
+			cacheCycle,
+		),
+		...workloads.flatMap(({ runtime, sessionPackages, workload }) =>
+			runtime === "node" && workload.session
+				? durationRows(sessionPackages, runsPerRound, (built) => cacheCycle(built, workload))
+				: [],
+		),
+	];
+}
+
+// These tables measure Crust alone. Do not rank them against the three-command fixtures.
+function workloadReport(workloads) {
+	const rows = startup(workloads).map(({ mode, scenario, rows }) => {
+		const [, app] = rows;
+		return [
+			mode.workload.name,
+			mode.short,
+			`\`${scenario.label ?? scenario.args[0]}\``,
+			ms(app.median),
+			signed(app.overFloor),
+			ms(app.p90),
+		];
+	});
+	const cache = cacheRows(workloads).map(({ name, pr, timing }) => [
+		name,
+		ms(pr),
+		ms(timing.prIqr),
+	]);
+	return `## Crust workloads
+
+Built runtime packages, timed after warm-up. The API call uses a local fixture and a simulated response, not the network.
+
+${table(["Workload", "Runtime", "Command", "median (ms)", "over floor (ms)", "p90 (ms)"], rows)}
+
+### Node.js cache
+
+Whole-process wall times, each sequence starting with a fresh cache. IQR is the width of the middle half of the samples.
+
+${table(["Launch or session", "median (ms)", "IQR (ms)"], cache)}
+
+`;
 }
 
 // What `compare` prints: the areas `scripts/perf-report.ts` renders, a row for each thing measured
@@ -846,6 +1001,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			];
 		}),
 	);
+	const binary = startupTables.find(({ mode }) => mode.binaryTargets);
 	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
 	const group = "Benchmark CLI · Node.js bin files";
@@ -868,28 +1024,45 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			title: "Startup time",
 			notes: [
 				`Median overhead vs. an empty script · ${rounds * runsPerRound} runs per command.`,
+				...(recipeBase
+					? [
+							"Base uses lazy recipes for both 100-command variants. The direct row measures migration to direct declarations.",
+						]
+					: []),
 				...(baseFailure === undefined ? [] : [`Base build or startup failed: ${baseFailure}`]),
 				...workloads.flatMap((mode) => (mode.failure ? [mode.failure] : [])),
 			],
 			rows: timed,
 		},
 		{
+			title: `${binary.mode.title} startup`,
+			notes: [
+				`Median wall time · ${rounds * runsPerRound} runs per command.`,
+				...(binary.mode.failure ? [binary.mode.failure] : []),
+			],
+			rows: binary.rows
+				.filter((entry) => entry.tree === pr)
+				.map((after) => {
+					const before = binary.rows.find(
+						(entry) => entry.tree === base && entry.kind === after.kind,
+					);
+					return row(
+						`${after.kind} · \`${binary.scenario.args[0]}\``,
+						"duration",
+						before?.median,
+						after.median,
+						{
+							timing: timing(before, after),
+						},
+					);
+				}),
+		},
+		{
 			title: "Node.js cache",
 			notes: [
 				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Each mixed session sums sequential launches sharing one cache.`,
 			],
-			rows: [
-				...durationRows(
-					crustBuilds.filter((built) => built.kind === "node"),
-					runsPerRound,
-					cacheCycle,
-				),
-				...workloads.flatMap(({ runtime, sessionPackages, workload }) =>
-					runtime === "node"
-						? durationRows(sessionPackages, runsPerRound, (built) => cacheCycle(built, workload))
-						: [],
-				),
-			],
+			rows: cacheRows(workloads),
 		},
 		{
 			title: "Build time",
@@ -945,9 +1118,16 @@ try {
 	verify();
 }
 
+const workloads =
+	comparing || wanted("startup") ? [large, direct, openapi, active].flatMap(workloadModes) : [];
+
 if (comparing) {
-	const workloads = [large, openapi].flatMap(workloadModes);
-	const areas = comparison(startup([...modes, ...workloads]), size(), types(), workloads);
+	const areas = comparison(
+		startup([...modes, ...workloads, binaryMode()]),
+		size(),
+		types(),
+		workloads,
+	);
 	if (samplesPath) {
 		writeFileSync(
 			samplesPath,
@@ -978,7 +1158,7 @@ Generated by \`bun bench.mjs\`; [README.md](./README.md) states the method. Ever
 
 `;
 if (wanted("startup")) {
-	report += `## Startup time\n\nWall-clock time of the whole process. "Over floor" subtracts the runtime starting an empty script.\n\n${startupReport(startup())}`;
+	report += `## Startup time\n\nWarm launches of the same command. "Over floor" subtracts the runtime starting an empty script. The Node.js \`crust build\` row has a warmed code cache even in the first table. Use the compile-cache table for a comparison with other cached bundles.\n\n${startupReport(startup([...modes, binaryMode()]))}${workloadReport(workloads)}`;
 }
 if (wanted("size")) {
 	report += `## Bundle size\n\nThe CLI bundled into one minified file for Node.js: what the library adds to a shipped CLI. The \`crust build\` rows are every file the package ships for the command.\n\n${table(

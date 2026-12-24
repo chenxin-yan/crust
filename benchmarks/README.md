@@ -1,6 +1,6 @@
 # Benchmarks
 
-One CLI, written with Crust and with each popular alternative, built and measured the same way. [results.md](./results.md) is the last full run.
+One small CLI, written with Crust and with each popular alternative, built and measured the same way. Separate [Crust workloads](#crust-workloads) measure real commands, cache use and binary distribution. [results.md](./results.md) is the last full run.
 
 ## Run
 
@@ -12,7 +12,7 @@ pnpm install && pnpm run build:pkgs
 
 cd benchmarks
 pnpm install
-bun bench.mjs               # everything, about 10 minutes; writes results.md
+bun bench.mjs               # everything; writes results.md
 bun bench.mjs size types    # only some of startup, size, types; prints them
 ```
 
@@ -27,20 +27,20 @@ bun bench.mjs size types    # only some of startup, size, types; prints them
 In a folded timing table, **IQR** is the width of the middle 50% of individual wall times (base / PR), not a confidence interval. **Rounds** counts the paired round medians that agree with the overall change. For example, `8/10` explains why an otherwise large change wasn't highlighted. Startup subtracts the same median runtime floor from both sides, so the spread is unchanged.
 
 - **Bundle size:** at least 1% and 100 B. Entry points and [fixture apps](../scripts/package-size-fixtures/) are minified and gzipped. The small CLI measures the Node.js bin files. Larger workloads measure Node.js and Bun runtime packages separately: minified JavaScript in `bin/`, generated files outside `bin/`, and the sum of per-file gzip sizes for both. This excludes the npm manifest, build directory and user caches.
-- **Type checking:** at least 1% for type instantiations. For the ratio of check times at 400 and 200 commands, only increases of at least 20% are highlighted.
-- **Times:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Startup is overhead above an empty process. Cache, session and build times are whole-process wall times, without floor subtraction. Only Crust runs here, not the other frameworks.
+- **Type checking:** at least 1% for type instantiations. For check-time scaling (400 vs. 200 commands, or 200 vs. 100 scoped commands), only increases of at least 20% are highlighted. The scoped fixtures put ten commands in each group, install a policy per group, override Context defaults, and make typed `run()` calls at both ends of the tree.
+- **Times:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Runtime-package startup is overhead above an empty process. Binary, cache, session and build times are whole-process wall times, without floor subtraction. Only Crust runs here, not the other frameworks.
 
 The **with app** fixtures bundle a minimal `defineCommand` application with `captureExecute`, `runInteractive`, or `writeSkills`. Use these rows to see the combined cost: code shared by the helper and the application ships once. The standalone rows still show what each import brings in on its own.
 
 CI runs Hyperfine separately for each shuffled target so warnings identify the workload, command, checkout (or empty runtime) and round. Three warm-ups precede each batch of six timed launches, for ten rounds. No samples are discarded. Download `perf-samples-<attempt>` from the linked workflow run within 14 days, or set `BENCH_SAMPLES_OUT=./samples.json` with `compare`. The JSON records sample order, startup wall times and peak RSS, warning flags, cache and build durations, and the steps of each build pair and mixed session in execution order. Warning text stays in the log.
 
-In addition to the small CLI, `compare` builds a [100-command app](./workloads/large.ts) with help, completion, search and schema. The 100-command workload uses `.defer()` to match the previous lazy definitions; it does not measure eager registration of 100 bodies. It times an ordinary action, `--help`, `deploy-project --help`, `completion bash`, `search rotate-key`, `schema deploy-project` and `--llms`. The [OpenAPI app](./workloads/openapi.ts) uses a file spec with 100 operations in ten groups. It runs a local `status` command and `api preview` for a generated operation, checking the method and URL without making a request. Both checkouts use the PR's fixtures. Output checks run outside the workspace before timing. A missing capability on the base leaves just that workload and runtime without a baseline.
+Both checkouts use the PR's [Crust workloads](#crust-workloads). A missing capability on the base leaves just that workload and runtime without a baseline. On older versions that only support command recipes, both 100-command variants use recipes on the base. The direct row then measures the cost of migrating to ordinary declarations, not a direct-to-direct comparison.
 
-The **Node.js cache** section times three consecutive launches of the small built CLI’s `greet` command in a fresh, isolated cache for every sample, without warm-up. On a cache-enabled build these normally leave a header, write the V8 cache, then read it. The fourth row measures the second launch of `add` after seeding 500 unrelated files, to expose repeated cache writes or sweeps when switching commands. The last two rows each sum a sequence of Node.js processes sharing a fresh cache: search → schema → deploy → archive → deploy for the large app, and status → preview projects → preview keys → status for OpenAPI. Each sequence is also verified outside the workspace before timing. Seeding, directory creation and cleanup are outside the timer. The OS file cache is not flushed.
+The standalone `defineApi` size fixture measures the defaults of each version. For equivalent features across the change to opt-in raw commands, use the OpenAPI **runtime package** sizes: that app always includes preview.
 
-**Build time** compares the 100-command package with and without validation on both targets. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.
+**Build time** compares the deferred 100-command package with and without validation on both targets. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.
 
-Performance changes never fail CI. A failed build or measurement step does. For Core releases before the imported runners, the type fixtures make the same five typed calls to `app.run()` and one to `app.at()` on the base. The PR must support the current API. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
+A time that misses the threshold is inconclusive, not proof of equal performance. Performance changes never fail CI. A failed build or measurement step does. For Core releases before the imported runners, the type fixtures make the same five typed calls to `app.run()` and one to `app.at()` on the base. The PR must support the current API. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
 
 - **The release pull request** gets the same report, compared with the last release.
 - **A pull request that changes `benchmarks/`**, such as a Dependabot bump of a pinned library, builds, type-checks and verifies every cross-library fixture ([`benchmark-fixtures.yml`](../.github/workflows/benchmark-fixtures.yml)).
@@ -101,15 +101,15 @@ Each fixture is written the way its library's documentation writes a CLI, and al
 - `oclif` uses the "explicit" command strategy that oclif documents for bundled CLIs, with its `package.json` settings passed in memory, so that it is one file like the others. A usual oclif CLI is not bundled and finds its command files through a manifest.
 - A value the library hands over as a string where the CLI needs a number is converted with `Number()`.
 
-Before anything is measured, every built artifact of every fixture must exit `0` and print byte-identical output for eight invocations, and answer `--help`, `greet --help` and `--version`. A fixture that fails stops the run. The bundles are checked from a copy in a temporary directory outside this workspace, so none of them can lean on its `package.json` or `node_modules`.
+Before timing, each artifact of the small CLI must exit `0` and print byte-identical output for eight invocations, and answer `--help`, `greet --help` and `--version`. A fixture that fails stops the run. This checks the same successful work, not equivalent rejection of invalid input. The bundles are checked from a copy in a temporary directory outside this workspace, so none of them can lean on its `package.json` or `node_modules`.
 
 ## What is measured
 
 ### Startup time
 
-A CLI's cost is paid once per invocation, so this is the measurement that matters most. hyperfine starts each command with no shell: 3 warm-up runs, then 100 timed runs in 5 rounds. Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its own warm-up runs fill, so no table depends on another or on their order.
+A CLI's cost is paid once per invocation, so this is the measurement that matters most. Hyperfine starts each command with no shell: 5 rounds of 3 warm-ups and 20 timed launches (100 timed launches in total). Each round runs every command in a new random order, so background load and CPU frequency changes fall on all libraries alike. Tables give the median, the 90th percentile, the median minus the runtime floor, and the highest peak resident memory. Every table starts from empty caches, which its own warm-up runs fill, so no table depends on another or on their order.
 
-Four ways to ship, each timed for a real command and for `--help`:
+The small CLI is timed for both `greet` and `--help`:
 
 | Table                      | Build                                                               |
 | -------------------------- | ------------------------------------------------------------------- |
@@ -124,10 +124,10 @@ Every bundle is built for production (`process.env.NODE_ENV` is `"production"`),
 Crust has a row for each way it is built:
 
 - **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
-- **crust, built with `crust build`** is what `crust build` stages as a runtime package for that runtime, with its defaults: what a Crust CLI ships. On Node.js it carries one V8 code cache per bundle, written when the second run exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent.
+- **crust, built with `crust build`** uses the runtime package defaults, not the standalone binary. On Node.js it carries one V8 code cache per bundle, written when the second run exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent.
 - **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships the bundle twice and its bytecode, which the bundle size table shows.
 
-The fixture defines its commands inline. Standalone executables are not measured.
+Each warm table trains the cache on the command it times. In real use, Node's shared cache holds code compiled on the second launch, which may have run a different command. See the fresh-cache sequences below.
 
 ### Bundle size
 
@@ -137,11 +137,26 @@ The Node.js bundle above, minified and gzipped: what the library adds to a CLI t
 
 `tsc --noEmit --extendedDiagnostics` on each fixture alone, with `skipLibCheck`. Instantiations and types are exact counts; times are the median of 10 runs and differ by little at this size.
 
+## Crust workloads
+
+Both the full run and `compare` verify these workloads outside the workspace. They are not ranked against other libraries.
+
+- **Bun host binary:** `create-crust` defaults to Bun and a standalone binary. Build the small CLI with `crust build --target host`. Time `greet` directly and through the Node.js launcher using the staged packages in a local npm layout. These are complete process times, including the launcher where used, without an empty-script subtraction.
+- **[100 commands](./workloads/large.ts):** Time the same `deploy-project` action and root help with all bodies declared directly and with `.defer()`. Both variants run in each shuffled round and share an empty-script baseline. In the raw samples, each variant has its own `mode`; the single shared floor is recorded under `deferred`. The deferred variant also exercises `deploy-project --help`, `completion bash`, `search rotate-key`, `schema deploy-project` and `--llms`.
+- **[Generated OpenAPI commands](./workloads/openapi.ts):** A file spec with 100 operations in ten groups. Run a local `status` action and preview a generated request, verifying its method and URL.
+- **[Authenticated API call](./workloads/active.ts):** Run `projects show web` under a scoped Extension, once with the organization from a config file and once with `--org demo`. A Context supplies credentials for a handwritten `call()` against a file spec with 100 operations and shared references. The injected transport checks the bearer token and returns the method and URL for verification. No network or real credentials.
+
+### Node.js cache
+
+Each sample starts with a fresh cache, without warm-up. Measure `greet` on the first three launches (normally header, write, read). Compare the third launch with `greet` after two `--help` launches in a separate fresh cache. In the first cache, measure the second run of `add` after seeding 500 unrelated files to expose repeated writes or directory sweeps.
+
+The mixed sessions each sum sequential launches sharing a fresh cache: search → schema → deploy → archive → deploy for the deferred large app, and status → preview projects → preview keys → status for OpenAPI. Directory setup, seeding and cleanup stay outside the timer. The OS file cache is not flushed.
+
 ## What this does not show
 
-- **Scale.** The CLI has three commands. It does not exercise large command trees or the cost of initializing dependencies used by only one command.
+- **Cross-library scaling.** The comparison with other libraries uses three commands. Only Crust runs the larger workloads.
 - **Features.** The libraries do different amounts for their bytes: validation, completions, typo hints, agent output. Nothing here weighs that.
-- **Standalone executables.** Not measured. The embedded runtime decides their size, about 110 MB with Bun, but the library still shows in their startup.
+- **Other binary targets.** The binary numbers cover startup on this host, not cross-compilation, size, downloads or installation.
 - **Parsing throughput.** A CLI parses one command line per process; startup time already includes it.
 - **Install footprint.** A Crust CLI ships bundled, so its users download the bundle, not `node_modules`.
 - **Other machines.** Results come from one Linux x64 machine. Compare rows within a table.
