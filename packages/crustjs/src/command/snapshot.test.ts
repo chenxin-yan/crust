@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { defined, extraKeys, extraValues, throughJson } from "../../tests/helpers.ts";
+import { defined, extraKeys, extraValues, makeNode, throughJson } from "../../tests/helpers.ts";
 import { defineExtension } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
@@ -14,7 +14,10 @@ import { snapshotCommand } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
 function buildTree() {
-	const root = createCommandNode("cli");
+	const sub = createCommandNode("build");
+	sub.meta.aliases = ["b"];
+	sub.meta.hidden = true;
+	const root = makeNode({ meta: "cli", subCommands: { build: sub } });
 	root.args = [
 		{
 			name: "file",
@@ -47,10 +50,6 @@ function buildTree() {
 	);
 	root.run = () => {};
 
-	const sub = createCommandNode("build");
-	sub.meta.aliases = ["b"];
-	sub.meta.hidden = true;
-	root.subCommands = { build: sub };
 	return root;
 }
 

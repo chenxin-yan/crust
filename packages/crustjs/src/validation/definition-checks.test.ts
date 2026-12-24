@@ -391,6 +391,34 @@ describe("definition checks", () => {
 		await expect(snapshot(app)).rejects.toThrow(/^Flag "-🚀" takes no value on command "cli c"/);
 	});
 
+	it("retries failed preparation and shares success by parent and canonical name", async () => {
+		const checked: Array<string> = [];
+		const failure = new Error("first check failed");
+		const check = ext("check").owns({
+			flags: ownedSurface({
+				hint: ({ commandPath }) => {
+					checked.push(commandPath);
+					if (checked.length === 1) {
+						throw failure;
+					}
+				},
+			}),
+		});
+		const list = defineCommand("list", { aliases: ["ls"] }, (c) =>
+			c.flags({ query: hinted }).action(() => "ok"),
+		);
+		const east = defineCommand("east", (c) => c.add(list));
+		const app = new Crust("cli").extend(check).add(east, east.as("west"));
+
+		expect(await run(app, ["east", "ls"])).toMatchObject({ status: "failed", error: failure });
+		expect(await unwrap(run(app, ["east", "list"]))).toMatchObject({ result: "ok" });
+		expect(await unwrap(run(app, ["east", "ls"]))).toMatchObject({ result: "ok" });
+		expect(checked).toEqual(["cli east list", "cli east list"]);
+
+		await snapshot(app);
+		expect(checked).toEqual(["cli east list", "cli east list", "cli west list"]);
+	});
+
 	it("allows the same key name on different surfaces and shared co-owners on the same surface", async () => {
 		const calls: Array<string> = [];
 		const app = new Crust("cli")

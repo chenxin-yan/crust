@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined, makeNode } from "../../tests/helpers.ts";
+import { makeNode } from "../../tests/helpers.ts";
 import { CrustError } from "../errors.ts";
 import type { FlagsDef } from "../types.ts";
 import type { CommandNode } from "./node.ts";
@@ -49,8 +49,7 @@ function makeChild(name: string, aliases?: ReadonlyArray<string>): CommandNode {
 describe("resolveCommand — aliases", () => {
 	it("reports COMMAND_NOT_FOUND for inherited Object.prototype keys in argv", () => {
 		const issue = makeChild("issue", ["i"]);
-		const root = createCommandNode("app");
-		root.subCommands = { issue };
+		const root = makeNode({ meta: "app", subCommands: { issue } });
 
 		for (const candidate of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
 			let caught: unknown;
@@ -65,14 +64,23 @@ describe("resolveCommand — aliases", () => {
 		}
 	});
 
+	it("prefers the first registered sibling when aliases collide", () => {
+		const start = makeChild("start", ["s"]);
+		const serve = makeChild("serve", ["s"]);
+		const root = makeNode({ meta: "app", subCommands: { start, serve } });
+
+		const result = resolveCommand(root, ["s"]);
+		expect(result.command).toBe(start);
+		expect(result.commandPath).toEqual(["app", "start"]);
+	});
+
 	it("prefers a canonical name over an alias when both could match", () => {
 		// Pathological: a sibling's alias happens to equal another sibling's canonical name.
 		// TypeScript rejects this in statically known definitions. The resolver still
 		// picks the canonical sibling first to keep runtime behavior deterministic.
 		const foo = makeChild("foo");
 		const bar = makeChild("bar", ["foo"]);
-		const root = createCommandNode("app");
-		root.subCommands = { bar, foo };
+		const root = makeNode({ meta: "app", subCommands: { bar, foo } });
 
 		const result = resolveCommand(root, ["foo"]);
 		expect(result.command).toBe(foo);
@@ -128,7 +136,7 @@ describe("resolveCommand — known-flag skipping", () => {
 		const root = makeRoot();
 		const force: FlagsDef[string] = { type: "boolean", short: "f" };
 		registerFlag(root, "force", force, "owned");
-		const translate = defined(root.subCommands.translate, "the translate command");
+		const translate = resolveCommand(root, ["translate"]).command;
 		registerFlag(translate, "force", force, "owned");
 		const result = resolveCommand(root, ["-qf", "translate"]);
 		expect(result.commandPath).toEqual(["app", "translate"]);

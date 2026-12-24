@@ -1,8 +1,7 @@
 import { CrustError } from "../errors.ts";
 import { matchFlagToken } from "../parsing/parser.ts";
 import { isListed } from "../sections.ts";
-import { childMetaOf, hasChildren } from "./node.ts";
-import type { CommandNode } from "./node.ts";
+import type { ChildEntry, CommandNode } from "./node.ts";
 import { createSnapshotProjector } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
@@ -36,7 +35,7 @@ export function commandNotFound(
 
 /** A command with subcommands and no action, run without one and without a `noAction` hook to take it. */
 export function missingCommand(group: CommandNode): CrustError<"VALIDATION"> {
-	const available = [...childMetaOf(group.subCommands)].flatMap(({ name, meta }) =>
+	const available = [...group.children.byName.values()].flatMap(({ name, meta }) =>
 		meta.hidden ? [] : [name],
 	);
 	return new CrustError(
@@ -81,37 +80,9 @@ function commandNotFoundIn(
 	});
 }
 
-/**
- * Find a sibling whose `meta.aliases` contains the given candidate. Returns
- * the canonical sibling key and node when matched, otherwise `null`.
- *
- * Resolution intentionally records the **canonical** key on the
- * `CommandRoute.commandPath`, never the alias the user typed. This is
- * load-bearing: error messages, help titles, and downstream extensions read
- * `commandPath` and assume canonical names.
- */
-function findAliasMatch(
-	subCommands: Record<string, CommandNode>,
-	candidate: string,
-): { canonicalName: string; node: CommandNode } | null {
-	// Metadata only: building every child to read its aliases would defeat lazy preparation.
-	for (const { name, meta, resolve } of childMetaOf(subCommands)) {
-		if (meta.aliases?.includes(candidate)) {
-			return { canonicalName: name, node: resolve() };
-		}
-	}
-	return null;
-}
-
-/** The child `candidate` names, by canonical name first, then by alias. */
-function findChild(
-	subCommands: Record<string, CommandNode>,
-	candidate: string,
-): { canonicalName: string; node: CommandNode } | null {
-	// hasOwn, not `in`: argv is untrusted, and `mycli constructor` would otherwise resolve
-	// an inherited Object.prototype member and crash routing with a TypeError.
-	const node = Object.hasOwn(subCommands, candidate) ? subCommands[candidate] : undefined;
-	return node ? { canonicalName: candidate, node } : findAliasMatch(subCommands, candidate);
+/** Canonical names win over aliases. Both spellings resolve the same parent edge. */
+function findChild({ children }: CommandNode, candidate: string): ChildEntry | undefined {
+	return children.byName.get(candidate) ?? children.byAlias?.get(candidate);
 }
 
 /**
@@ -134,15 +105,7 @@ function subcommandKnowing(
 			isValue = false;
 			continue;
 		}
-		let child: ReturnType<typeof findChild>;
-		let match: ReturnType<typeof matchFlagToken>;
-		try {
-			child = findChild(node.subCommands, word);
-			// This builds a lazy child off the route: one that cannot be built gives no hint.
-			match = child ? matchFlagToken(child.node.flagSpellings, token) : undefined;
-		} catch {
-			return undefined;
-		}
+		const child = findChild(node, word);
 		if (!child) {
 			// Routing would hand this word to the action's arguments, so no later subcommand runs.
 			if (!word.startsWith("-") && node.run && node.args.length > 0) {
@@ -154,8 +117,15 @@ function subcommandKnowing(
 			// Otherwise a flag or a word routing rejects anyway.
 			continue;
 		}
-		path.push(child.canonicalName);
-		node = child.node;
+		let match: ReturnType<typeof matchFlagToken>;
+		try {
+			// This builds a lazy child off the route: one that cannot be built gives no hint.
+			node = node.children.resolve(child);
+			match = matchFlagToken(node.flagSpellings, token);
+		} catch {
+			return undefined;
+		}
+		path.push(child.name);
 		// `--force=1` on a boolean `--force` is still a flag this subcommand knows.
 		if (!(
 			match instanceof CrustError &&
@@ -189,8 +159,7 @@ export function resolveCommand(
 	const skippedFlagTokens: Array<string> = [];
 
 	while (offset < argv.length) {
-		const subCommands = current.subCommands;
-		if (!hasChildren(subCommands)) {
+		if (current.children.byName.size === 0) {
 			break;
 		}
 
@@ -231,11 +200,11 @@ export function resolveCommand(
 
 		// We record the canonical sibling key on the path, NOT an alias the user
 		// typed — downstream help/extensions assume `commandPath` only ever contains canonical names.
-		const child = findChild(subCommands, candidate);
+		const child = findChild(current, candidate);
 		if (child) {
-			current = child.node;
-			path.push(child.canonicalName);
-			commands.push(child.node);
+			current = current.children.resolve(child);
+			path.push(child.name);
+			commands.push(current);
 			offset++;
 			continue;
 		}

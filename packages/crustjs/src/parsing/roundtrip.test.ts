@@ -338,9 +338,9 @@ async function roundTrip(
 	}
 	const { command } = resolveTypedPath(root, path);
 	const reserved = new Set(
-		Object.entries(command.subCommands).flatMap(([name, child]) => [
+		[...command.children.byName.values()].flatMap(({ name, meta }) => [
 			name,
-			...(child.meta.aliases ?? []),
+			...(meta.aliases ?? []),
 		]),
 	);
 

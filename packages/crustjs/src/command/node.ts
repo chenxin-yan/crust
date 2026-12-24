@@ -79,12 +79,9 @@ export interface CommandNode {
 	/** Cached canonical/short/alias table for the effective flags. */
 	flagSpellings: Map<string, FlagSpelling>;
 	args: ArgsDef;
-	/**
-	 * Children of a materialized or prepared node, keyed by name: a lazy record whose
-	 * children build on first read. Empty on builder nodes; read those through {@link childEntriesOf}.
-	 */
-	subCommands: Record<string, CommandNode>;
-	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared when the node is materialized or prepared. */
+	/** Prepared children by parent edge. Builders keep their declarations in `addedChildren`. */
+	children: ChildRegistry;
+	/** Builder-stage children from `.add()` and `.command()`, newest first; cleared on preparation. */
 	addedChildren?: AddedChild | undefined;
 	/** Contexts available to this command in provide order (construction order is pull-driven). */
 	contexts: Array<CommandContext>;
@@ -125,7 +122,7 @@ export function createCommandNode(name: string): CommandNode {
 		effectiveFlags: {},
 		flagSpellings: new Map(),
 		args: [],
-		subCommands: {},
+		children: noChildren,
 		contexts: [],
 		providedContexts: [],
 		demands: [],
@@ -299,13 +296,8 @@ export interface ChildEntry {
 	readonly definition?: AnyCommandDefinition | undefined;
 }
 
-/** The node's children in insertion order, without materializing pending ones. */
-export function childEntriesOf(node: CommandNode): Array<ChildEntry> {
-	return [...childMetaOf(node.subCommands), ...addedChildrenOf(node)];
-}
-
-/** The node's `.add()` cells in insertion order. */
-export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
+/** The builder's `.add()` cells in insertion order, without materializing their recipes. */
+export function childEntriesOf(node: CommandNode): Array<AddedChild> {
 	const newestFirst: Array<AddedChild> = [];
 	for (let cell = node.addedChildren; cell; cell = cell.next) {
 		newestFirst.push(cell);
@@ -313,41 +305,48 @@ export function addedChildrenOf(node: CommandNode): Array<AddedChild> {
 	return newestFirst.toReversed();
 }
 
-/** A lazy child record's children by name, kept beside the record (see {@link lazyChildRecord}). */
-interface LazyChildren {
-	readonly pending: ReadonlyMap<string, ChildEntry>;
-	readonly built: ReadonlyMap<string, CommandNode>;
+/** One prepared parent's children. Only canonical names participate in ordered walks. */
+interface ChildRegistry {
+	readonly byName: ReadonlyMap<string, ChildEntry>;
+	readonly byAlias: ReadonlyMap<string, ChildEntry> | undefined;
+	readonly built: ReadonlyMap<ChildEntry, CommandNode>;
+	readonly resolve: (entry: ChildEntry) => CommandNode;
 }
-
-const lazyChildren = new WeakMap<object, LazyChildren>();
 
 /**
- * A frozen children record whose nodes are built on first property access, so an
- * invocation prepares only the commands it routes through. Whole-tree readers
- * (`Object.entries`, spread, snapshots) still see and build every child.
+ * Reuse the declarations collected during installation. A single resolver and cache per
+ * parent keep aliases on the same edge and the same definition under two parents distinct.
  */
-export function lazyChildRecord(
-	entries: Iterable<ChildEntry>,
-	build: (entry: ChildEntry) => CommandNode,
-): Record<string, CommandNode> {
-	const record: Record<string, CommandNode> = {};
-	const pending = new Map<string, ChildEntry>();
-	const built = new Map<string, CommandNode>();
-	for (const entry of entries) {
-		const { name, meta, definition } = entry;
-		const resolve = (): CommandNode => {
-			let child = built.get(name);
+export function childRegistry(
+	byName: ReadonlyMap<string, ChildEntry>,
+	prepare: (entry: ChildEntry) => CommandNode,
+): ChildRegistry {
+	let byAlias: Map<string, ChildEntry> | undefined;
+	for (const entry of byName.values()) {
+		for (const alias of entry.meta.aliases ?? []) {
+			byAlias ??= new Map();
+			if (!byAlias.has(alias)) {
+				byAlias.set(alias, entry);
+			}
+		}
+	}
+	const built = new Map<ChildEntry, CommandNode>();
+	return {
+		byName,
+		byAlias,
+		built,
+		resolve(entry) {
+			let child = built.get(entry);
 			if (!child) {
-				built.set(name, (child = build(entry)));
+				child = prepare(entry);
+				built.set(entry, child);
 			}
 			return child;
-		};
-		Object.defineProperty(record, name, { enumerable: true, get: resolve });
-		pending.set(name, { name, meta, resolve, definition });
-	}
-	lazyChildren.set(record, { pending, built });
-	return Object.freeze(record);
+		},
+	};
 }
+
+const noChildren = /* @__PURE__ */ childRegistry(new Map(), (entry) => entry.resolve());
 
 /**
  * Canonical names from `root` through the command added from `definition` (by identity),
@@ -363,57 +362,18 @@ export function commandPathOf(
 	];
 	while (level.length > 0) {
 		for (const { node, path } of level) {
-			const entry = lazyChildren.get(node.subCommands)?.pending.get(definition.name);
+			const entry = node.children.byName.get(definition.name);
 			if (entry?.definition === definition) {
 				return Object.freeze([...path, entry.name]);
 			}
 		}
-		// childEntriesOf keeps insertion order; Object.entries would put integer-like names first.
-		level = level.flatMap(({ node, path }) =>
-			childEntriesOf(node).map((entry) => ({
-				node: entry.resolve(),
-				path: [...path, entry.name],
-			})),
-		);
+		const next: typeof level = [];
+		for (const { node, path } of level) {
+			for (const entry of node.children.byName.values()) {
+				next.push({ node: node.children.resolve(entry), path: [...path, entry.name] });
+			}
+		}
+		level = next;
 	}
 	return undefined;
-}
-
-/** Read child metadata in insertion order without building any pending child. */
-export function childMetaOf(subCommands: Record<string, CommandNode>): Iterable<ChildEntry> {
-	return (
-		lazyChildren.get(subCommands)?.pending.values() ??
-		Object.entries(subCommands).map(([name, child]) => ({
-			name,
-			meta: child.meta,
-			resolve: () => child,
-		}))
-	);
-}
-
-/** Whether the record has a child, without listing them: routing asks at every step. */
-export function hasChildren(subCommands: Record<string, CommandNode>): boolean {
-	const lazy = lazyChildren.get(subCommands);
-	return lazy ? lazy.pending.size > 0 : Object.keys(subCommands).length > 0;
-}
-
-/** The named child if it is already built, else `undefined`; never builds it. */
-export function builtChildOf(
-	subCommands: Record<string, CommandNode>,
-	name: string,
-): CommandNode | undefined {
-	const built = lazyChildren.get(subCommands)?.built;
-	return built ? built.get(name) : subCommands[name];
-}
-
-/** The node's children if every one is already built, else `undefined`; never builds one. */
-export function builtChildrenOf(node: CommandNode): Array<CommandNode> | undefined {
-	if (node.addedChildren) {
-		return undefined;
-	}
-	const lazy = lazyChildren.get(node.subCommands);
-	if (!lazy) {
-		return Object.values(node.subCommands);
-	}
-	return lazy.built.size === lazy.pending.size ? [...lazy.built.values()] : undefined;
 }

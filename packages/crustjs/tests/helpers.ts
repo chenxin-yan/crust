@@ -4,7 +4,7 @@ import type { JsonObject } from "@crustjs/utils/json";
 import type { AnyCrust } from "../src/command/crust.ts";
 import { execute } from "../src/command/execute-invocation.ts";
 import type { CommandAction, CommandNode } from "../src/command/node.ts";
-import { createCommandNode, registerFlag } from "../src/command/node.ts";
+import { childRegistry, createCommandNode, registerFlag } from "../src/command/node.ts";
 import type { RunOutcome } from "../src/command/typed-run.ts";
 import type { ArgsDef, CommandMeta, CommandValues, FlagsDef, OutputSink } from "../src/types.ts";
 
@@ -102,7 +102,15 @@ export function makeNode<
 		node.args = [...config.args];
 	}
 	if (config.subCommands) {
-		node.subCommands = { ...config.subCommands };
+		node.children = childRegistry(
+			new Map(
+				Object.entries(config.subCommands).map(([name, child]) => [
+					name,
+					{ name, meta: child.meta, resolve: () => child },
+				]),
+			),
+			(entry) => entry.resolve(),
+		);
 	}
 	if (config.run) {
 		node.run = config.run;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeNode } from "../../tests/helpers.ts";
 import { createCommandNode, registerFlag } from "../command/node.ts";
 import { resolveCommand } from "../command/router.ts";
 import type { FlagsDef } from "../types.ts";
@@ -12,13 +13,12 @@ const flags = {
 
 describe("flag spelling table", () => {
 	it("drives parsing and routing for equals values and short bundles", () => {
-		const root = createCommandNode("app");
 		const run = createCommandNode("run");
+		const root = makeNode({ meta: "app", subCommands: { run } });
 		for (const [name, def] of Object.entries(flags)) {
 			registerFlag(root, name, def, "local");
 			registerFlag(run, name, def, "owned");
 		}
-		root.subCommands.run = run;
 
 		expect(resolveCommand(root, ["--config=app.json", "run"])).toMatchObject({
 			commandPath: ["app", "run"],
