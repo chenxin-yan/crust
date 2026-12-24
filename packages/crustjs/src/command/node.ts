@@ -327,26 +327,34 @@ const noChildren = /* @__PURE__ */ childRegistry(new Map(), () => {
 /**
  * Canonical names from `root` through the command added from `definition` (by identity),
  * shallowest first, then in insertion order; `undefined` when no command was added from it.
- * Builds the children of every level it searches.
+ * Check each parent as soon as it resolves so later siblings stay deferred.
  */
 export function commandPathOf(
 	root: CommandNode,
 	definition: AnyCommandDefinition,
 ): readonly [string, ...Array<string>] | undefined {
+	const { name } = definition;
+	const hasTarget = (node: CommandNode) =>
+		node.children.byName.get(name)?.definition === definition;
+	if (hasTarget(root)) {
+		return Object.freeze([root.meta.name, name]);
+	}
+
 	let level: Array<{ node: CommandNode; path: readonly [string, ...Array<string>] }> = [
 		{ node: root, path: [root.meta.name] },
 	];
 	while (level.length > 0) {
-		for (const { node, path } of level) {
-			const entry = node.children.byName.get(definition.name);
-			if (entry?.definition === definition) {
-				return Object.freeze([...path, entry.name]);
-			}
-		}
 		const next: typeof level = [];
 		for (const { node, path } of level) {
 			for (const entry of node.children.byName.values()) {
-				next.push({ node: node.children.resolve(entry), path: [...path, entry.name] });
+				const child = node.children.resolve(entry);
+				if (child.children.byName.size === 0) {
+					continue;
+				}
+				if (hasTarget(child)) {
+					return Object.freeze([...path, entry.name, name]);
+				}
+				next.push({ node: child, path: [...path, entry.name] });
 			}
 		}
 		level = next;

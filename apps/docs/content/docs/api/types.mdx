@@ -567,7 +567,7 @@ The live, read-only view shared by an invocation's hooks. `input.args` and `inpu
 
 `scope` identifies the Extension's attachment command and its absolute canonical path (`ExtensionScope`). `flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values.
 
-- `commandPathOf(definition)` searches **this Extension's attached subtree** (`scope.command`) by definition identity (a `.as()` copy is a different definition; repeated placements resolve to the shallowest, then first added) and returns the **absolute** canonical path from the application root, or `undefined` if not found in that subtree.
+- `commandPathOf(definition)` searches **this Extension's attached subtree** (`scope.command`) by definition identity (a `.as()` copy is a different definition; repeated placements resolve to the shallowest, then first added) and returns the **absolute** canonical path from the application root, or `undefined` if not found in that subtree. Lookup expands deferred parents in breadth-first order and stops at the first match. An earlier declaration can still throw; later siblings stay deferred. Use `snapshot(app)` to check the entire tree.
 - `parseCommandArgv(path, argv)` takes an **absolute** canonical path starting with the root command name (aliases accepted after the root) and returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read. It runs no Extension hooks, Context setup, or Command Action.
 
 Import these helpers from `crustjs`. Pass the original hook context, not a copy.
