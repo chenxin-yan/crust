@@ -27,7 +27,6 @@ import type {
 	InferArgs,
 	InferFlags,
 	InvocationIO,
-	MergeProviders,
 	NoKeys,
 } from "../types.ts";
 import type { AppendArgsErrors } from "../validation/args.brands.ts";
@@ -43,6 +42,8 @@ import type { FlagRecordErrors, FlagsInput, DefinedFlags } from "../validation/f
 import type {
 	AnyBuilder,
 	Outstanding,
+	CommandScope,
+	ProvidedDescendantValuesBrand,
 	TreeWithRecursiveFlags,
 	ActionEvents,
 	EntryReadiness,
@@ -88,7 +89,7 @@ import {
 } from "./node.ts";
 import type { AddedChild, CommandAction, CommandNode, CommandPrinter } from "./node.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
-import type { CommandShape, CommandTree, commandProviders } from "./typed-run.ts";
+import type { CommandShape, CommandTree, commandProviders, commandScope } from "./typed-run.ts";
 
 /**
  * The runtime context object passed to the Command Action defined with
@@ -143,6 +144,7 @@ type CommandInputShape<S extends CommandShape> = {
 	readonly args: S["args"];
 	readonly flags: S["flags"];
 	readonly providers: S[typeof commandProviders];
+	readonly scope: S[typeof commandScope];
 	readonly children: {
 		[K in keyof S["children"]]: S["children"][K] extends CommandShape
 			? CommandInputShape<S["children"][K]>
@@ -154,7 +156,7 @@ type DefinitionEvidence<Aliases, Shape extends CommandShape, Deps> = CommandDefi
 	readonly _aliases?: Aliases;
 	readonly _shape?: Shape;
 	readonly _deps?: Deps;
-	readonly providerProof?: StateSink<Shape[typeof commandProviders]>;
+	readonly providerProof?: StateSink<[Shape[typeof commandProviders], Shape[typeof commandScope]]>;
 	readonly proof?: [Shape] extends [never]
 		? unknown
 		: string extends keyof Shape["flags"] | keyof Deps
@@ -185,6 +187,12 @@ export interface AnyCommandDefinition {
 	readonly name: string;
 	/** @internal */
 	readonly [commandDefinitionInternal]: CommandDefinitionInternal;
+}
+
+/** A command accepted by `.add()`. Erased definitions are checked at preparation. */
+export interface ChildCommandDefinition extends AnyCommandDefinition {
+	/** @internal */
+	readonly _placement?: "root or child";
 }
 
 /** @internal */
@@ -385,6 +393,8 @@ export interface DeferredCommand<
 		> {
 	as<const N extends string>(name: N): DeferredCommand<N, readonly [], B>;
 	/** @internal */
+	readonly _placement: B["_placement"];
+	/** @internal */
 	readonly _state: B["_state"];
 	/** @internal */
 	readonly _stateIn: B["_stateIn"];
@@ -419,17 +429,20 @@ export class CommandBuilder<
 			Result,
 			ProvidersOf<Facts>,
 			ActionEvents<Facts>,
-			Outstanding<Facts>
+			Outstanding<Facts>,
+			CommandScope<Facts, Ctx>
 		>,
 		Outstanding<Facts>
 	>
 > {
 	/** @internal — not private: declaration emit erases private member types, dropping the proof. */
-	declare readonly _contextProof: StateSink<
-		[Flags, A, Ctx, Facts["demands"], Facts["providers"], Facts["required"]]
-	>;
+	declare readonly _contextProof: StateSink<[Flags, A, Ctx, Facts["demands"], Facts["required"]]>;
 	/** @internal */
 	declare readonly _readiness: EntryReadiness<Name, Tree, Facts>;
+	/** @internal Only a definite registration rules out a child placement. */
+	declare readonly _placement: Facts["rootOnly"] extends true
+		? "root only: install entry-only Extensions on the host"
+		: "root or child";
 	/** @internal — builder state read through `this` so method signatures never name class parameters. */
 	declare readonly _state: {
 		readonly name: Name;
@@ -461,8 +474,8 @@ export class CommandBuilder<
 		flags: Flags;
 		args: A;
 		ctx: Ctx;
-		tree: AppShape<A, Flags, Tree, Result, Facts>["children"];
-		shape: AppShape<A, Flags, Tree, Result, Facts>;
+		tree: AppShape<A, Flags, Tree, Result, Facts, Ctx>["children"];
+		shape: AppShape<A, Flags, Tree, Result, Facts, Ctx>;
 		readonly rootMeta: Meta;
 	};
 
@@ -635,7 +648,7 @@ export class CommandBuilder<
 	 * the flags they own, including transitive setup dependencies.
 	 */
 	use<const Us extends readonly [UseSource, ...Array<UseSource>] = never>(
-		...sources: Us & DeclaredDependencyValuesBrand<UsedContexts<Us>, ProvidersOf<Facts>>
+		...sources: Us & DeclaredDependencyValuesBrand<UsedContexts<Us>, Facts["providers"]>
 	): AfterUse<Name, Flags, A, Ctx, Tree, Facts, Result, Us, Meta>;
 
 	use(...sources: ReadonlyArray<UseSource>): AnyBuilder {
@@ -670,13 +683,9 @@ export class CommandBuilder<
 		...instances: Cs &
 			KnownContextInstances<Cs> &
 			ValidateContextNames<Facts["providers"], Cs> &
-			ValidateContextDeps<
-				Facts["providers"],
-				Cs,
-				string,
-				MergeProviders<Facts["defaults"], Facts["providers"] & ContextsOutput<Cs>>
-			> &
-			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>>
+			ValidateContextDeps<Facts["providers"], Cs, string> &
+			DeclaredDependencyValuesBrand<Facts["required"], ContextsOutput<NoInfer<Cs>>> &
+			ProvidedDescendantValuesBrand<Tree, Facts, NoInfer<Cs>>
 	): AfterProvide<Name, Flags, A, Ctx, Tree, Facts, Result, Cs, Meta>;
 
 	provide(...inputs: ReadonlyArray<AnyContextInstance>): AnyBuilder {
@@ -779,14 +788,14 @@ export class CommandBuilder<
 	}
 
 	/**
-	 * Register inert reusable command definitions, each
-	 * under its own carried name (use `.as(name)` to rename).
+	 * Attach commands under their declared names (use `.as(name)` to rename).
+	 * Keep entry-only Extensions on the host, not on the attached commands.
 	 *
 	 * Sibling names and aliases are checked immediately. Use `await snapshot(app)`
 	 * to validate the full tree without running Command Actions.
 	 */
 	add<
-		const Ds extends ReadonlyArray<AnyCommandDefinition> = never,
+		const Ds extends ReadonlyArray<ChildCommandDefinition> = never,
 		State extends BuilderState = ExplicitTypeArgumentsError,
 	>(
 		this: StateReceiver<State>,

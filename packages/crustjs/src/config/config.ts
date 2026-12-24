@@ -181,7 +181,16 @@ export interface Config<
 		target: { readonly project: true },
 	): Promise<void>;
 	/** Binds the files' values into the flags `config.flag()` gave: `.extend(config.extension)`. */
-	readonly extension: Extension<NoKeys, [], NoKeys, Commands>;
+	readonly extension: Extension<
+		NoKeys,
+		[],
+		NoKeys,
+		Commands,
+		never,
+		NoKeys,
+		NoKeys,
+		`crust:config:${string}`
+	>;
 	/**
 	 * The JSON Schema (draft 2020-12) of the user's JSON config file, or with `{ project: true }`
 	 * of the project file: the settings that file may hold.

@@ -2,7 +2,7 @@ import type { PackageManager } from "@crustjs/utils/package-manager";
 import { isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, RootMetaKey } from "../api/extension.ts";
+import type { NamedRootExtension, RootMetaKey } from "../api/extension.ts";
 import type { NoKeys, OutputStream } from "../types.ts";
 
 export type UpdateNotifierPackageManager = PackageManager;
@@ -139,13 +139,19 @@ function isUpdateCheckSuppressed(stderr: OutputStream): boolean {
 	return isCI();
 }
 
-type UpdateNotifierRegistration<K extends RootMetaKey> = Extension<NoKeys, [], NoKeys, [], K>;
+const UPDATE_NOTIFIER = "crust:update-notifier";
+type UpdateNotifierRegistration<K extends RootMetaKey> = NamedRootExtension<
+	typeof UPDATE_NOTIFIER,
+	[],
+	NoKeys,
+	K
+>;
 
 /** An explicit `currentVersion` supplies the version; omitting it requires root metadata. */
 export interface UpdateNotifierExtension {
 	(options: UpdateNotifierOptions & { currentVersion: string }): UpdateNotifierRegistration<never>;
 	(options: UpdateNotifierOptions): UpdateNotifierRegistration<"version">;
-	readonly id: string;
+	readonly id: typeof UPDATE_NOTIFIER;
 }
 
 // The builder requires no metadata so one factory serves both overloads; the
@@ -156,47 +162,49 @@ export interface UpdateNotifierExtension {
  * the lookup; only the lookup has a timeout. Failures never fail the command.
  */
 export const updateNotifier: UpdateNotifierExtension = /* @__PURE__ */ (() =>
-	defineExtension("crust:update-notifier").factory((extension, options: UpdateNotifierOptions) => {
-		const {
-			currentVersion,
-			packageName,
-			timeoutMs = DEFAULT_TIMEOUT_MS,
-			registryUrl = DEFAULT_REGISTRY_URL,
-			latestVersion,
-			updateCommand,
-			updateDocsUrl,
-			cache,
-		} = options;
-		const intervalMs = (cache === false ? undefined : cache?.intervalMs) ?? DEFAULT_INTERVAL_MS;
+	defineExtension(UPDATE_NOTIFIER, { scope: "root" }).factory(
+		(extension, options: UpdateNotifierOptions) => {
+			const {
+				currentVersion,
+				packageName,
+				timeoutMs = DEFAULT_TIMEOUT_MS,
+				registryUrl = DEFAULT_REGISTRY_URL,
+				latestVersion,
+				updateCommand,
+				updateDocsUrl,
+				cache,
+			} = options;
+			const intervalMs = (cache === false ? undefined : cache?.intervalMs) ?? DEFAULT_INTERVAL_MS;
 
-		return extension.postRun(async (context, outcome) => {
-			if (outcome.status !== "completed") {
-				return;
-			}
-
-			try {
-				if (isUpdateCheckSuppressed(context.stderr)) {
+			return extension.postRun(async (context, outcome) => {
+				if (outcome.status !== "completed") {
 					return;
 				}
-				// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `currentVersion` is omitted and one that does not when it is given (that union is not assignable to the explicit-version overload); the `UpdateNotifierExtension` overloads guarantee root `version` whenever `currentVersion` is omitted, the only path that reads it.
-				const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
-				// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.
-				const { runUpdateCheck } = await import("./update-notifier-check.ts");
-				await runUpdateCheck({
-					currentVersion: resolvedCurrentVersion,
-					packageName,
-					timeoutMs,
-					registryUrl,
-					latestVersion,
-					intervalMs,
-					updateCommand,
-					updateDocsUrl,
-					cache,
-					stderr: context.stderr,
-					signal: context.signal,
-				});
-			} catch {
-				// A check chunk that fails to load (e.g. replaced by an upgrade mid-run) must not fail the completed command.
-			}
-		});
-	}))();
+
+				try {
+					if (isUpdateCheckSuppressed(context.stderr)) {
+						return;
+					}
+					// oxlint-disable-next-line typescript/no-non-null-assertion -- one `.factory()` callback returns one Extension type, so it cannot return an Extension that requires root `version` metadata when `currentVersion` is omitted and one that does not when it is given (that union is not assignable to the explicit-version overload); the `UpdateNotifierExtension` overloads guarantee root `version` whenever `currentVersion` is omitted, the only path that reads it.
+					const resolvedCurrentVersion = currentVersion ?? context.rootCommand.meta.version!;
+					// The registry check, cache, and notice (with @crustjs/style) load only when a check runs.
+					const { runUpdateCheck } = await import("./update-notifier-check.ts");
+					await runUpdateCheck({
+						currentVersion: resolvedCurrentVersion,
+						packageName,
+						timeoutMs,
+						registryUrl,
+						latestVersion,
+						intervalMs,
+						updateCommand,
+						updateDocsUrl,
+						cache,
+						stderr: context.stderr,
+						signal: context.signal,
+					});
+				} catch {
+					// A check chunk that fails to load (e.g. replaced by an upgrade mid-run) must not fail the completed command.
+				}
+			});
+		},
+	))();

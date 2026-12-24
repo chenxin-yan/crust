@@ -625,7 +625,9 @@ function snapshotFlags(
 		flags[name] = snapshotFlag(
 			def,
 			node.extensionFlags?.get(name),
-			Object.hasOwn(node.localFlags, name) || node.rootOnlyFlags?.has(name) ? undefined : true,
+			Object.hasOwn(node.localFlags, name) || node.localExtensionFlags?.has(name)
+				? undefined
+				: true,
 			defaults.get(def),
 		);
 	}

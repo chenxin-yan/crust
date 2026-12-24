@@ -17,14 +17,7 @@ export type DefName<T> = T extends { name: infer N extends string }
 /** `T` with its `readonly` modifiers removed, for an object built key by key before it is frozen. */
 export type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-export type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (
-	x: infer I,
-) => void
-	? I
-	: never;
-
-// A union is a type some member of which does not cover the whole. Cheaper than
-// comparing against `UnionToIntersection<T>`, which builds a function type per member.
+// A union has a member that does not cover the whole.
 export type IsUnion<T> = [T] extends [never]
 	? false
 	: true extends IsUnionWorker<T, T>

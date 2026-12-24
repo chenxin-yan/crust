@@ -147,7 +147,7 @@ export function resolveCommand(
 	command: CommandNode,
 	argv: ReadonlyArray<string>,
 	hint = false,
-	lenient = false,
+	input?: { route?: CommandRoute },
 ): CommandRoute {
 	const path: [string, ...Array<string>] = [command.meta.name];
 	const commands = [command];
@@ -158,77 +158,83 @@ export function resolveCommand(
 	// re-prepended for the resolved command's parser in token order.
 	const skippedFlagTokens: Array<string> = [];
 
-	while (offset < argv.length) {
-		if (current.children.byName.size === 0) {
-			break;
-		}
-
-		const candidate = argv[offset];
-
-		if (candidate === undefined) {
-			break;
-		}
-
-		// `-` and `--` are not flags: the parser reads them.
-		if (candidate.startsWith("-")) {
-			const match = matchFlagToken(current.flagSpellings, candidate);
-			if (match === undefined) {
+	try {
+		while (offset < argv.length) {
+			if (current.children.byName.size === 0) {
 				break;
 			}
-			if (match instanceof CrustError) {
-				if (hint && match.is("PARSE") && match.details?.reason === "unknown-flag") {
-					const later = subcommandKnowing(current, candidate, argv.slice(offset + 1));
-					if (later) {
-						throw new CrustError(
-							"PARSE",
-							`${match.message}; flags of subcommand "${later.join(" ")}" go after its name`,
-							match.details,
-						);
-					}
+
+			const candidate = argv[offset];
+
+			if (candidate === undefined) {
+				break;
+			}
+
+			// `-` and `--` are not flags: the parser reads them.
+			if (candidate.startsWith("-")) {
+				const match = matchFlagToken(current.flagSpellings, candidate);
+				if (match === undefined) {
+					break;
 				}
+				if (match instanceof CrustError) {
+					if (hint && match.is("PARSE") && match.details?.reason === "unknown-flag") {
+						const later = subcommandKnowing(current, candidate, argv.slice(offset + 1));
+						if (later) {
+							throw new CrustError(
+								"PARSE",
+								`${match.message}; flags of subcommand "${later.join(" ")}" go after its name`,
+								match.details,
+							);
+						}
+					}
+					break;
+				}
+				skippedFlagTokens.push(candidate);
+				offset++;
+				const value = argv[offset];
+				if (match.pending && value !== undefined) {
+					skippedFlagTokens.push(value);
+					offset++;
+				}
+				continue;
+			}
+
+			// We record the canonical sibling key on the path, NOT an alias the user
+			// typed — downstream help/extensions assume `commandPath` only ever contains canonical names.
+			const child = findChild(current, candidate);
+			if (child) {
+				current = current.children.resolve(child);
+				path.push(child.name);
+				commands.push(current);
+				offset++;
+				continue;
+			}
+
+			// A command's action is its default: a word its arguments can take is theirs.
+			if (current.run && current.args.length > 0) {
 				break;
 			}
-			skippedFlagTokens.push(candidate);
-			offset++;
-			const value = argv[offset];
-			if (match.pending && value !== undefined) {
-				skippedFlagTokens.push(value);
-				offset++;
-			}
-			continue;
-		}
 
-		// We record the canonical sibling key on the path, NOT an alias the user
-		// typed — downstream help/extensions assume `commandPath` only ever contains canonical names.
-		const child = findChild(current, candidate);
-		if (child) {
-			current = current.children.resolve(child);
-			path.push(child.name);
-			commands.push(current);
-			offset++;
-			continue;
+			throw commandNotFound(current, candidate, path);
 		}
-
-		// A command's action is its default: a word its arguments can take is theirs.
-		if (current.run && current.args.length > 0) {
-			break;
+	} catch (error) {
+		if (input) {
+			input.route = matched();
 		}
-
-		if (lenient) {
-			break;
-		}
-		throw commandNotFound(current, candidate, path);
+		throw error;
 	}
 
-	return {
-		command: current,
-		argv:
-			skippedFlagTokens.length === 0
-				? offset === 0
-					? [...argv]
-					: argv.slice(offset)
-				: [...skippedFlagTokens, ...argv.slice(offset)],
-		commandPath: path,
-		commands,
-	};
+	return matched();
+
+	function matched(): CommandRoute {
+		return {
+			command: current,
+			argv:
+				skippedFlagTokens.length === 0
+					? argv.slice(offset)
+					: [...skippedFlagTokens, ...argv.slice(offset)],
+			commandPath: path,
+			commands,
+		};
+	}
 }

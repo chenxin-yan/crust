@@ -55,6 +55,6 @@ Invalid text shows the parser or schema error so the user can try again. A selec
 
 - For secrets, use [`password()`](/docs/modules/prompts#passwordoptions-io) in the action, `env`, or stdin. The `prompt` key cannot mask an answer.
 - `count` flags, `exclusive` groups and their members, and repeatable or variadic lists without `choices` do not support `prompt` (`invalid-owned-key`).
-- Importing `crustjs/extensions/prompts` adds the key to TypeScript definitions across the project. Each app using the key must also register `prompts()` with `.extend()` (`unowned-key`).
+- Importing `crustjs/extensions/prompts` adds the key to TypeScript definitions across the project. Each command using the key must also have `prompts()` active on its path via `.extend()` (`unowned-key`).
 
 Invalid or unowned keys cause a `DEFINITION` error in source runs and `crust build`. See [Own a definition key](/docs/guide/extensions#own-a-definition-key).

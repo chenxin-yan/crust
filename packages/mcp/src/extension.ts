@@ -8,6 +8,8 @@ import { serveFromSnapshot } from "./server.ts";
 import { MCP_COMMAND_NAME } from "./tools.ts";
 import type { McpToolAnnotations, McpToolsOptions } from "./tools.ts";
 
+const MCP = "crust:mcp";
+
 declare module "crustjs" {
 	interface CommandExtras {
 		/**
@@ -118,9 +120,14 @@ export const mcp: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [McpCommandDefinition]
+	readonly [McpCommandDefinition],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof MCP,
+	"root"
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:mcp")
+	defineExtension(MCP, { scope: "root" })
 		.owns({ commands: { mcp: true } })
 		.factory((extension, options = {}) =>
 			extension.add(

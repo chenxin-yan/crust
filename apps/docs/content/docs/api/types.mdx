@@ -123,7 +123,7 @@ An empty boolean variable counts as unset. With `multiple: true`, `delimiter` sp
 
 #### Related flags
 
-`requires: ["json"]` names flags in the same record. A root-only Extension flag can also require an earlier global flag on that Extension. A default, a `false` boolean, or an empty list does not trigger the requirement. Any member satisfies a requirement for its exclusive group.
+`requires: ["json"]` names flags in the same record. A local Extension flag (`.flags()`) can also require an earlier global flag on that Extension. A default, a `false` boolean, or an empty list does not trigger the requirement. Any member satisfies a requirement for its exclusive group.
 
 Set `type: "exclusive"` to accept [one of several flags](/docs/guide/arguments-and-flags#one-of-several-flags). Add `required: true` to require a selection.
 
@@ -294,6 +294,7 @@ Declared in [`command/typed-run.ts`](https://github.com/chenxin-yan/crust/blob/m
 | `CommandHandle<Shape>`                       | Path-bound invoker returned by `at()`: a readonly `path` and `run()`                                      |
 | `ShapeRunOutcome<Shape>`                     | The `RunOutcome` of a command shape, with its result and event types                                      |
 | `CommandDefinition` / `AnyCommandDefinition` | Typed or erased command definitions returned by `defineCommand()`                                         |
+| `ChildCommandDefinition`                     | Constraint for helpers that accept children; excludes commands known to install root-only Extensions      |
 | `AnyCrust`                                   | Any executable command definition; broad `run()` resolves to `RunOutcome<unknown>` plus optional `events` |
 
 ```ts
@@ -415,7 +416,7 @@ Declared in [`api/context.ts`](https://github.com/chenxin-yan/crust/blob/main/pa
 
 - `.use(...factories)` declares the dependencies setup reads from `ctx`. Literal lists retain exact types; widened arrays declare open dependencies checked at runtime during composition. Empty calls are allowed.
 - `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls when the method runs, by the [definition checks](/docs/api/crust#definition-checks). Only commands whose `ctx` exposes the Context parse them; see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
-- `.sections(...sections)` declares [`CommandSectionInput`](#commandsectioninput) documentation, validated and frozen at declaration. It documents only the providing command (the root for Extension-provided Contexts); duplicate titles from other Contexts or command sections fail preparation. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
+- `.sections(...sections)` declares [`CommandSectionInput`](#commandsectioninput) documentation, validated and frozen at declaration. It documents only the providing command (the attachment command for Extension-provided Contexts); duplicate titles from other Contexts or command sections fail preparation. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - Setup receives types from the preceding declarations. Annotate its second parameter for factory options without restating `ctx`, flag, or return types:
 
 <include lang="ts">../../../examples/guide/contexts-setup.ts#options</include>
@@ -483,15 +484,15 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
   name="ExtensionBuilder"
 />
 
-`defineExtension(id)` starts an immutable fluent definition; `defineExtension<MetaKeys>(id)` also [requires root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
+`defineExtension(id, options?)` starts an immutable fluent definition, defaulting to `{ scope: "subtree" }`. Pass `{ scope: "root" }` for entry-only behavior; this scope is required when requesting [root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
-- Collection methods append. `.add()` contributes commands at the root. `.flags(record)` declares root-only flags and `.globalFlags(record)` declares flags on every command. A spelling cannot occur in both scopes.
-- `.provide()` installs Contexts application-wide. Hooks read only Contexts declared with `.use()`. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands parse their flags.
-- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
+- Collection methods append. `.add()` contributes subcommands to the attachment command. `.flags(record)` declares flags on the attachment command only and `.globalFlags(record)` declares flags on the attachment command and its descendants. A spelling cannot occur in both scopes.
+- `.provide()` supplies default Contexts to the attachment command and its subtree. Hooks read only Contexts declared with `.use()`. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands parse their flags.
+- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()` (automatically root-only), `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
-- Flag spellings are checked for collisions when the method runs, and contributed command names when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
-- `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares [custom definition keys](#argextras-flagextras-valueflagextras-and-commandextras). The object form limits each key to specific definitions. Set its rule to `true`, a validator, or `{ validate?, shared?: true }`. All owners of the same key on the same surface must opt into sharing.
-- [Definition checks](/docs/api/crust#definition-checks) reject reserved names (`toJSON`, `inputSchema`, `extension`, `inherited`), duplicate owners, and unowned keys.
+- Flag spellings are checked for collisions when the method runs, and contributed command names and scope rules when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
+- `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares [custom definition keys](#argextras-flagextras-valueflagextras-and-commandextras). The object form limits each key to specific definitions. Set its rule to `true`, a validator, or `{ validate?, shared?: true }`. All owners of the same key on the same surface along a command path must opt into sharing.
+- [Definition checks](/docs/api/crust#definition-checks) reject reserved names (`toJSON`, `inputSchema`, `extension`, `inherited`), duplicate owners, root-only Extensions attached below the root (`root-only-extension`), and unowned keys.
 
 An `OwnedKeyValidator` runs synchronously from source and during `crust build`. Throw a `DEFINITION` [`CrustError`](/docs/api/errors) to reject the definition. Crust does not await promises from validators.
 
@@ -508,7 +509,7 @@ The factory has the handle's `id`. Its arguments match those after `extension` i
 
 Return an Extension with the same id, typically by chaining methods on the handle. A different id causes a `DEFINITION` error (`factory-id-mismatch`).
 
-When publishing a factory, keep literal tuples for typed invocation. If only some calls [require root metadata](/docs/guide/extensions#required-root-metadata), declare overloads:
+When publishing a factory, keep literal tuples for typed invocation. If you explicitly annotate an entry-only `Extension` or `ExtensionFactory`, pass `"root"` as the final `Scope` argument to preserve the [placement check](/docs/api/crust#adddefinitions). For a root-only factory without Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys>` describes its return type. Use `[]` for no commands; omitting `Commands` leaves the set open. For example, declare overloads when only some calls [require root metadata](/docs/guide/extensions#required-root-metadata):
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
 
@@ -520,9 +521,9 @@ A frozen handle created only by `defineExtension()`. Spreading or copying it doe
 
 ### `RootMetaKey`
 
-Use `defineExtension<MetaKeys>(id)` to require [root metadata](/docs/guide/extensions#required-root-metadata). `RootMetaKey` is `keyof RootCommandMeta`. TypeScript checks the keys at `.extend()` and makes them required in root snapshots for hooks, `build`, and `sections`.
+Use `defineExtension<MetaKeys, typeof id>(id, { scope: "root" })` to require [root metadata](/docs/guide/extensions#required-root-metadata). Passing `{ scope: "root" }` is required whenever `MetaKeys` is specified. `RootMetaKey` is `keyof RootCommandMeta`. TypeScript checks the keys at `.extend()` and makes them required in root snapshots for hooks, `build`, and `sections`.
 
-To retain compile-time [duplicate id checks](/docs/api/crust#extendextensions), supply both type arguments: `defineExtension<"version", "acme:preview">("acme:preview")`. Otherwise specifying `MetaKeys` widens the id.
+When specifying `MetaKeys`, pass `typeof id` for a literal `const id` as the second type argument. Otherwise TypeScript widens the id to `string`: it can no longer prove a [duplicate id](/docs/api/crust#extendextensions) or a missing Extension on that path. Preparation still checks both.
 
 ### `ExtensionFlagsDef`
 
@@ -531,13 +532,22 @@ To retain compile-time [duplicate id checks](/docs/api/crust#extendextensions), 
   name="ExtensionFlagsDef"
 />
 
-The flag contributions in the third type argument of `Extension` and the fourth of `ExtensionFactory`. For `.flags(rootFlags).globalFlags(sharedFlags)`, use `{ local: typeof rootFlags; global: typeof sharedFlags }`. Omit a scope with no declarations. The builder infers both records.
+The flag contributions in the third type argument of `Extension` and the fourth of `ExtensionFactory`. For `.flags(localFlags).globalFlags(sharedFlags)`, use `{ local: typeof localFlags; global: typeof sharedFlags }`. Omit a scope with no declarations. The builder infers both records.
 
 ### `InferExtensionFlags<F>`
 
 The flag values an Extension's hooks see. They are pre-validation values, not schema outputs (a schema-backed `json` flag's value is already parsed JSON): a required flag can still be absent, a defaulted value flag is absent when its argv or environment value is invalid, and local flags are absent on descendants even when defaulted.
 
-A root-only numeric flag retains `number | undefined` in hooks. On a descendant, the key is absent even if that command declares its own flag of the same name. Optional, dynamic, and conditional declarations with uncertain ownership still expose `ParsedFlagValue` at the type level.
+A local numeric flag retains `number | undefined` in hooks. On a descendant of the attachment command, the key is absent even if that descendant declares its own flag of the same name. Optional, dynamic, and conditional declarations with uncertain ownership still expose `ParsedFlagValue` at the type level.
+
+### `ExtensionScope`
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/api/extension.ts"
+  name="ExtensionScope"
+/>
+
+Where an Extension is attached, independent of the routed command. `path` is the absolute canonical path from the application root (including the root command name), and `command` is the snapshot of the attachment command.
 
 ### `ExtensionInput`
 
@@ -546,7 +556,7 @@ A root-only numeric flag retains `number | undefined` in hooks. On a descendant,
   name="ExtensionInput"
 />
 
-The live, read-only view shared by an invocation's hooks. `input.args` and `input.flags` hold all bound positionals and flags, including flags contributed by other Extensions. They reflect syntax parsing, not schema transforms. Keep `input` and read its fields again after binding: the records it returns can be replaced. `input.sources` describes those same values by canonical name.
+The live, read-only view shared by an invocation's hooks. `input.args` and `input.flags` hold all bound positionals and flags, including flags contributed by other Extensions active on the routed command. They reflect syntax parsing, not schema transforms. Keep `input` and read its fields again after binding: the records it returns can be replaced. `input.sources` describes those same values by canonical name.
 
 ### `ExtensionContext`
 
@@ -555,7 +565,10 @@ The live, read-only view shared by an invocation's hooks. `input.args` and `inpu
   name="ExtensionContext"
 />
 
-`flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values. `parseCommandArgv` returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read.
+`scope` identifies the Extension's attachment command and its absolute canonical path (`ExtensionScope`). `flags` is a live view of only the Extension's own in-scope flags and the flags of Contexts it `.use()`s, including their dependencies. `input` is the complete [command input](#extensioninput). Both see pre-validation values. `command.flags` describes the definitions, not their values.
+
+- `commandPathOf(definition)` searches **this Extension's attached subtree** (`scope.command`) by definition identity (a `.as()` copy is a different definition; repeated placements resolve to the shallowest, then first added) and returns the **absolute** canonical path from the application root, or `undefined` if not found in that subtree.
+- `parseCommandArgv(path, argv)` takes an **absolute** canonical path starting with the root command name (aliases accepted after the root) and returns `args` and `flags` as `CommandValues` (`Readonly<Record<string, unknown>>`), so narrow each value you read. It runs no Extension hooks, Context setup, or Command Action.
 
 Import these helpers from `crustjs`. Pass the original hook context, not a copy.
 
@@ -585,10 +598,11 @@ Both helpers update the values and sources that subsequent hooks and the action 
 
 See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle sequence and [propagation boundaries](/docs/api/errors#propagation-boundaries) for hook timing on failure.
 
-- `renderer` and `noAction` may be set by at most one Extension per application (`duplicate-renderer`, `duplicate-no-action`). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
+- `renderer` is automatically root-only (`root-only-extension` below the root) and may be set by at most one Extension per application (`duplicate-renderer`). `noAction` may be set by at most one Extension along any command path (`duplicate-no-action`; disjoint sibling subtrees may each set one). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
 - `setup`, `renderer`, flag handlers, `defaults`, and `preRun` run before validation, so their `ctx` omits flag-owning Contexts (pulling one rejects) and invalid argv or environment values read as `undefined` until validation.
-- [`onResult(result, ctx)`](/docs/guide/extensions#handle-command-results) gets the validated value as `unknown` and a read-only context without I/O. Treat the result as read-only too: mutating it can invalidate the type promised by `run()`. The first [`ResultDecision`](#resultdecision) in `.extend()` order wins. Return `undefined` to decline.
-- `postRun` runs for every invocation that reached hooks (skipping preparation, routing, argv-syntax, and typed `run()` input-binding failures). Contexts stay live until `postRun` completes.
+- Across nested scopes, `setup`, `preRun`, and `onError` run outer-to-inner. `defaults` and `onResult` run inner-to-outer. All five follow registration order within a scope. `postRun` runs inner-to-outer in reverse registration order. If a `setup` throws, unentered descendant scopes run neither `onError` nor `postRun`.
+- [`onResult(result, ctx)`](/docs/guide/extensions#handle-command-results) gets the validated value as `unknown` and a read-only context without I/O. Treat the result as read-only too: mutating it can invalidate the type promised by `run()`. The first [`ResultDecision`](#resultdecision) in inner-to-outer (then `.extend()`) order wins. Return `undefined` to decline.
+- `postRun` runs for every entered Extension on an invocation that reached hooks (skipping preparation, routing, argv-syntax, and typed `run()` input-binding failures). Contexts stay live until `postRun` completes.
 
 ### `ResultDecision`
 
@@ -608,7 +622,7 @@ Crust never merges decisions. Neither callback replaces the result, and an error
   name="ExtensionDefaults"
 />
 
-Pass these values to `bindDefaults(ctx, values)` from `crustjs` inside a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Use argument names (`args`) and canonical flag names (`flags`). Calling `bindDefaults` outside the defaults phase throws a `TypeError`. For each key, the first `defaults` hook to supply a value wins in `.extend()` order. Different hooks can supply consecutive positional arguments in either order.
+Pass these values to `bindDefaults(ctx, values)` from `crustjs` inside a [`.defaults()` hook](/docs/guide/extensions#supply-stored-values). Use argument names (`args`) and canonical flag names (`flags`). Calling `bindDefaults` outside the defaults phase throws a `TypeError`. For each key, the first `defaults` hook to supply a value wins in inner-to-outer (then `.extend()`) order. Different hooks can supply consecutive positional arguments in either order.
 
 Use `hints` to suggest other ways to supply missing required values. Map each name to a lowercase step or a list of steps. Crust reports them after any `env` instructions in the `VALIDATION` error. Multiple steps appear on separate lines:
 
@@ -618,13 +632,13 @@ Missing required flag "--region". You can also:
   - set "region" in acme.config.json
 ```
 
-Hints from every Extension are kept, in `.extend()` order. They supply no value and leave `ctx.input.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
+Hints from every active Extension on the path are kept, in inner-to-outer (then `.extend()`) order. They supply no value and leave `ctx.input.sources` unchanged. A command without an action runs no `defaults` hook, so its error lists only the variables.
 
 ### `Renderer`
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-An Extension selects a [renderer](/docs/guide/extensions#renderers) for action and Context output. Crust buffers their writes until selection finishes. Extension writes bypass it.
+One root-level Extension selects a [renderer](/docs/guide/extensions#renderers) for action and Context output; defining `.renderer()` makes an Extension automatically root-only. Crust buffers their writes until selection finishes. Extension writes bypass it.
 
 A renderer's `error` takes precedence over `onError` printers, including for routing and syntax failures. [Cancellation](/docs/api/errors#cancellation) skips both. Omitted methods use Core defaults. Exit codes do not change.
 
@@ -642,7 +656,7 @@ A Renderer with `result` handles the final value instead of the command's [`.pri
 - Another name is a compile error. A name hidden by a dynamic flag record that the Extension doesn't own is a `DEFINITION` error (`unknown-handle-flag`).
 - Calling `.handle()` again for the same flag replaces its handler.
 - A handler fires when the flag is supplied on argv, through its `env` variable, or in typed `run()` input, unless it is a negated boolean (`false`, or only `false` occurrences of a repeatable boolean). A defaulted, omitted, or invalid value fires nothing.
-- A handler for a local flag fires only on the root, so a subcommand may own an unrelated flag with the same name, as long as both take a value or neither does ([routing](/docs/guide/commands#how-a-command-line-is-routed)).
+- A handler for a local flag (`.flags()`) fires only on the attachment command, so a descendant may own an unrelated flag with the same name, as long as both take a value or neither does ([routing](/docs/guide/commands#how-a-command-line-is-routed)).
 
 Selection doesn't depend on `.extend()` order:
 
@@ -683,9 +697,9 @@ Hooks receive no event history. To capture an [async generator action](/docs/gui
   name="ExtensionSectionContribution"
 />
 
-Each entry from `.sections(snapshot)` pairs a section with its canonical `command` path. Use `[]` for the root. Contributions append to `meta.sections` in registration order.
+Each entry from `.sections(snapshot)` pairs a section with its canonical `command` path relative to the attachment command (`[]` for the attachment command itself). The callback receives the authored snapshot of the attachment command, and contributions append to `meta.sections` in registration order.
 
-- The callback sees no Extension-contributed sections. It runs during preparation from source or on the first documentation read in a built CLI.
+- The callback sees no Extension-contributed sections. In source runs, root sections are checked during preparation. Nested sections and all sections in a built CLI run on the first documentation read in their subtree. A validated build checks every placement.
 - [Definition checks](/docs/api/crust#definition-checks) reject blank or multiline titles, blank bodies, and unknown paths with `DEFINITION`.
 
 ### `ExtensionBuildContext`
@@ -695,15 +709,20 @@ Each entry from `.sections(snapshot)` pairs a section with its canonical `comman
   name="ExtensionBuildContext"
 />
 
-Return files instead of writing them. Hooks run in registration order with the same initial snapshot. Section callbacks must not depend on files a build hook writes.
+Return files instead of writing them. `snapshot` is the complete frozen root Command Snapshot, prepared once before the first build hook starts; `scope` is the Extension's [`ExtensionScope`](#extensionscope) (`{ path, command }`) inside that shared snapshot. Section callbacks must not depend on files a build hook writes.
 
-During a build, [`artifactPath(path)`](/docs/api/crust#artifactpathpath) reads from the entry's output directory, except for `crust.include` folders, which it reads from the project.
+- Build hooks run once per placement in depth-first tree order (registration order within each command), including when a command definition is attached more than once (such as with `.as()`).
+- During a build, [`artifactPath(path)`](/docs/api/crust#artifactpathpath) reads from the entry's output directory, except for `crust.include` folders, which it reads from the project.
 
 ### `BuildFile`
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="BuildFile" />
 
-`path` is relative to the build output directory. Build tooling rejects absolute or escaping paths and paths that collide with an earlier file, compared case-insensitively, including a file and a directory with the same name.
+`path` is relative to the build output directory. Build tooling validates every returned path before writing any file:
+
+- Rejects absolute or escaping paths.
+- Deduplicates identical output across placements: if the same Extension instance runs at multiple placements and returns the exact same normalized path with equal bytes, the file is written once.
+- Rejects duplicate paths within one hook result, different content at the same path, different Extensions targeting the same path, case-folded collisions (`Config.json` vs `config.json`), and file/directory ancestor-or-descendant overlaps.
 
 ### `BuildArtifacts`
 

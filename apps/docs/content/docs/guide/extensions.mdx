@@ -3,7 +3,7 @@ title: Extensions
 description: Add shared flags, commands, hooks, and generated files to your CLI.
 ---
 
-Extensions add behavior across your CLI. Start with the built-ins for help, version output, color control, and command suggestions:
+Extensions add behavior to a command and its subtree. Start at the application root with the built-ins for help, version output, color control, and command suggestions:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-install.ts
@@ -21,7 +21,38 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - `.extend()` order doesn't change flag-handler priority: the first flag on the command line wins (`--help --version` prints help, `--version --help` prints version).
 - `--no-color` applies to help output too.
 
-Call `.extend()` on the root command. See [built-in Extensions](/docs/modules/extensions) for the full list.
+Call `.extend()` on the root for entry-only Extensions like `help()` and `version()`, or on any subcommand to scope an Extension to that subtree. Commands that need no extra policies can simply be passed to `execute()` or attached with `.add()`. See [built-in Extensions](/docs/modules/extensions) for the full list.
+
+## Scope and placement
+
+Every command uses `defineCommand()`, so a reusable command can attach its own subtree Extensions and still run standalone or attach under a host CLI with `.add()` or `.as()`:
+
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/guide/extensions-scoped.ts
+</include>
+
+```sh
+$ acme replica invoice 7 --approved
+policy scope: acme replica (invoice at acme replica invoice)
+invoice 7: paid
+$ acme replica invoice 7 --approved --json
+policy scope: acme replica (invoice at acme replica invoice)
+{"invoice":"7","status":"paid"}
+$ acme status --approved
+Error: Unknown flag "--approved"
+# exit 2
+$ acme billing invoice 7 --summary
+Error: Unknown flag "--summary"
+# exit 2
+$ acme billing invoice 7
+Error: Pass --approved under "acme billing"
+# exit 1
+```
+
+- **Subtree scope (default):** `defineExtension(id)` defaults to `{ scope: "subtree" }`. Its `.flags()`, contributed commands, `.sections()`, and local flag handlers apply to the attachment command only (`billing` and `replica`, not `invoice`); its `.globalFlags()`, `.provide()` defaults, hook Contexts, and lifecycle hooks apply to the attachment command and its descendants—never to siblings (`status`) or ancestors.
+- **Entry-only scope (`{ scope: "root" }`):** Pass `{ scope: "root" }` for Extensions that govern the whole application—such as process-wide output, root metadata/version, or whole-CLI generators. Any Extension that defines a [`.renderer()`](#renderers) (such as [`json()`](/docs/modules/extensions/json)) is automatically root-only even without `{ scope: "root" }`.
+- **No silent stripping:** TypeScript rejects `.add()` when the child is known to install an entry-only Extension. When types are erased or registration is dynamic, preparation still rejects invalid placements with `DEFINITION` (`root-only-extension`). Keep reusable commands free of entry-only Extensions and attach those in the entry module (`billing.extend(help(), version("2.0.0"), json())`).
+- **Reuse and collisions:** The same Extension id can appear on disjoint sibling subtrees (such as `billing` and `billing.as("replica")`), never twice on the same command or on both an ancestor and a descendant (`duplicate-id`). Collisions in flags, commands, owned definition keys, and singleton `noAction` hooks are checked along each command path.
 
 ## Use an Extension's Contexts from a command
 
@@ -36,7 +67,7 @@ $ my-cli now
 12:00
 ```
 
-Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. TypeScript checks the required Context values. Preparation also checks the Extension id: supplying a Context with the same name does not install the Extension. A missing Extension fails with `DEFINITION` (`missing-extension`).
+Both `.use(time)` and `.use(time())` expose `ctx.clock` and parse its flags. Install the Extension on the command or an ancestor. Supplying a Context with the same name does not install the Extension. TypeScript rejects a known missing Extension id at the entry point. Preparation checks dynamic registrations and reports `DEFINITION` (`missing-extension`).
 
 ## Write your own
 
@@ -72,18 +103,18 @@ Return a chain on the supplied Extension to keep its id. See [`ExtensionBuilder`
 
 ### Ids and builders
 
-Every `defineExtension(id)` takes a non-empty, trimmed id (conventionally `<scope>:<name>`, such as `acme:preview`) used in errors, `handled` outcomes, snapshots, and [section consumers](#section-consumers). Pass the Extension variable itself (`only: [help]`, `outcome.by === help.id`) instead of a raw string so typos fail at compile time.
+Every `defineExtension(id, options?)` takes a non-empty, trimmed id (conventionally `<scope>:<name>`, such as `acme:preview`) used in errors, `handled` outcomes, snapshots, and [section consumers](#section-consumers), and optional `{ scope?: "subtree" | "root" }` (default `"subtree"`). Pass the Extension variable itself (`only: [help]`, `outcome.by === help.id`) instead of a raw string so typos fail at compile time.
 
 - Builder methods other than `.factory()` return new frozen Extensions (no build step). Declare flags and Contexts before hooks that read them.
-- Register each id once per app. Pass only the configured handle to [`.extend()`](/docs/api/crust#extendextensions) rather than both the base and configured versions.
+- Register each id at most once along any command path (disjoint sibling subtrees may reuse the same id). Pass only the configured handle to [`.extend()`](/docs/api/crust#extendextensions) rather than both the base and configured versions.
 
 See [`ExtensionBuilder`](/docs/api/types#extensionbuilder) and [`Extension`](/docs/api/types#extension).
 
 ## Owned flags and commands
 
-Use `.flags()` for a flag that belongs only to the root command, like `--version`. Use `.globalFlags()` for a flag that works on every command, like `--preview` above. Both take the same definitions as a command's `.flags()`. Scope follows the selected command, not the flag's position on the command line.
+Use `.flags()` for a flag that belongs only to the attachment command (the root when attached at the root, or the subcommand when attached to a subcommand), like `--version` on the root. Use `.globalFlags()` for a flag that works on the attachment command and every descendant in its subtree, like `--preview` above. Both take the same definitions as a command's `.flags()`. Scope follows the selected command, not the flag's position on the command line.
 
-If a root-only flag needs a global flag, declare the global one first on the same Extension:
+If a local Extension flag needs a global flag, declare the global one first on the same Extension:
 
 ```ts
 const format = defineExtension("app:format")
@@ -91,13 +122,13 @@ const format = defineExtension("app:format")
   .flags({ jq: { type: "string", requires: ["json"] } });
 ```
 
-The reverse isn't valid: a global flag must work on commands where the root-only flag doesn't exist.
+The reverse isn't valid: a global flag must work on descendants where the local flag doesn't exist.
 
-Register the Extension before `.action()` on the root if the root action reads a global flag by name. A subcommand defined with `defineCommand()` doesn't know which app will install it; if its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) with `.use()` instead.
+Register the Extension before `.action()` on the attachment command if that command's action reads its flag by name. A separate subcommand defined with `defineCommand()` doesn't know which parent will install it; if its action needs a shared input, declare a [Context dependency](/docs/guide/contexts#flags-owned-by-a-context) with `.use()` instead.
 
 Extension flags configure the invocation rather than the command, so [`--input`](/docs/modules/extensions/json-input), `schema`, and [MCP](/docs/modules/mcp#tools) omit them; use a [provided Context](#dependency-injection) for flags agents should set.
 
-In an Extension hook, `flags` follows **declarations, not names**. A root-only flag stays absent on a child even if the child declares a flag with the same name and type. Read `input.flags` instead when you want the selected command's value:
+In an Extension hook, `flags` follows **declarations, not names**. A local flag stays absent on descendants even if a descendant declares a flag with the same name and type. Read `input.flags` instead when you want the selected command's value:
 
 <include lang="ts" meta='title="ports.ts"'>
   ../../../examples/guide/extensions-input.ts
@@ -110,9 +141,9 @@ $ tool serial --port 4
 serial: 4
 ```
 
-Both ports are numbers, but only the root invocation configures the server. Add `--quiet` to either command to suppress the diagnostic. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
+Both ports are numbers, but only the attachment command configures the server. Add `--quiet` to either command to suppress the diagnostic. On the child, `flags.port` is `undefined` and `input.flags.port` is `4`. The Command Action still gets its own typed `flags.port`.
 
-An Extension can also install top-level commands, which work like `.add()` commands (including typed `run()` paths):
+An Extension can also contribute subcommands to its attachment command (top-level commands when attached at the root), which work like `.add()` commands (including typed `run()` paths):
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-diagnostics.ts
@@ -185,18 +216,22 @@ setup → renderer → handle → defaults → preRun → validation → action 
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-| Hook        | Runs                                                                                                                        | Use it for                                                                                   |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `setup`     | Every invocation, in `.extend()` order; register cleanup with `ctx.defer()`                                                 | Process settings such as color or log level                                                  |
-| `.handle()` | When its flag is passed; ends the invocation as `handled`                                                                   | Flags that take over, like `--help`                                                          |
-| `noAction`  | No action and no handler (one per app), after validation; bare groups skip validation, not the hook                         | Fallbacks such as help for a command group                                                   |
-| `defaults`  | Before an action, in `.extend()` order, after `setup` and before `preRun`                                                   | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
-| `preRun`    | In `.extend()` order before an action. Returned callbacks run after all `preRun` hooks, still before validation.            | Login checks, deprecation warnings; prompts in returned callbacks                            |
-| `onResult`  | After an action's result passes validation, until the first decision                                                        | [Share a default exit code or fallback printer](#handle-command-results)                     |
-| `postRun`   | After every invocation that reached hooks, in reverse order                                                                 | Reporting or auditing the outcome                                                            |
-| `onError`   | `execute()` failures (including routing/argv syntax), in `.extend()` order; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
+| Hook        | Runs                                                                                                                                             | Use it for                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `setup`     | Every invocation on this path, outer-to-inner (`.extend()` order within a scope); register cleanup with `ctx.defer()`                            | Process or subtree settings such as color or log level                                       |
+| `.handle()` | When its flag is passed (in scope); ends the invocation as `handled`                                                                             | Flags that take over, like `--help`                                                          |
+| `noAction`  | No action and no handler (at most one along any command path), after validation; bare groups skip validation, not the hook                       | Fallbacks such as help for a command group                                                   |
+| `defaults`  | Before an action, inner-to-outer, after `setup` and before `preRun`                                                                              | Values from a config file or the last run; see [Supply stored values](#supply-stored-values) |
+| `preRun`    | Outer-to-inner before an action. Returned callbacks run after all `preRun` hooks, still before validation.                                       | Login checks, deprecation warnings; prompts in returned callbacks                            |
+| `onResult`  | After an action's result passes validation, inner-to-outer until the first decision                                                              | [Share a default exit code or fallback printer](#handle-command-results)                     |
+| `postRun`   | After every invocation that reached hooks, inner-to-outer (reverse `.extend()` order within a scope) for entered scopes                          | Reporting or auditing the outcome                                                            |
+| `onError`   | `execute()` failures (including routing/argv syntax), outer-to-inner for entered/matched scopes; register post-render cleanup with `ctx.defer()` | Custom error output; see [Error handling](/docs/guide/error-handling#customize-error-output) |
 
-`preRun` runs for Extension-contributed commands too (such as `help deploy`). Check `command.extension` against the Extension's `id` to let one through a gate:
+Only Extensions attached along the routed command's path run hooks; Extensions on sibling subtrees never run.
+
+- **Setup failure:** if an outer Extension's `setup` throws, descendant scopes are never entered—`onError` and `postRun` run only for scopes at or above the failing setup, and `defer()` cleanups unwind in LIFO order.
+- **Routing or argv failure:** `onError` runs outer-to-inner for Extensions on the matched command prefix without running `setup` or acquiring Contexts.
+- **Extension commands:** `preRun` runs for Extension-contributed commands too (such as `help deploy`). Check `command.extension` against the Extension's `id` to let one through a gate:
 
 <include lang="ts" meta='title="require-login.ts"'>
   ../../../examples/guide/extensions-gate.ts
@@ -231,7 +266,9 @@ $ check format --json
 # exit 1
 ```
 
-**Put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, so `changes` runs first and `text` never sees it. For `"clean"`, `changes` declines and `text` prints it. Decisions do not merge: if `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`.
+**Within one scope, put specific handlers before general fallbacks.** Both Extensions recognize `"changed"`, so `changes` runs first and `text` never sees it. For `"clean"`, `changes` declines and `text` prints it. Decisions do not merge: if `changes` returned only `{ exitCode: 1 }`, Crust would still skip `text`.
+
+To mount the same `check` under a host, use `defineCommand("cli").extend(text, json()).add(check)`. The local `changes` handler runs first, so `cli check format` still exits with code 1. Only a result it declines reaches the host’s `text` handler.
 
 Keep human formatting inside `print`—only that callback receives the output streams. A command's own `.print()` or a renderer such as [`json()`](/docs/modules/extensions/json) replaces the fallback printer, not the exit code, so `.extend()` order relative to `json()` does not change the output.
 
@@ -239,10 +276,13 @@ Use `postRun` instead when you need to observe every outcome regardless of which
 
 ### Hook context
 
-Read `ctx.flags` for this Extension's own flags and those of the Contexts it `.use()`s. Read [`ctx.input`](/docs/api/types#extensioninput) to inspect the routed command:
+Read `ctx.flags` for this Extension's own in-scope flags and those of the Contexts it `.use()`s. Read [`ctx.input`](/docs/api/types#extensioninput) to inspect the routed command:
 
 - `ctx.input.args` and `ctx.input.flags` hold the selected command's bound values before schema transforms. Narrow them before use.
 - `ctx.input.sources` reports where each value came from (see [`ValueSource`](/docs/api/types#valuesource)). Check `ctx.input.sources.flags.port === "argv"` rather than key presence to tell whether the user passed `--port`.
+- [`ctx.scope`](/docs/api/types#extensionscope) gives `{ path, command }` for the command this Extension is attached to, independent of the routed command (`ctx.command` / `ctx.commandPath`) and the application root (`ctx.rootCommand`). Both `ctx.scope.path` and `ctx.commandPath` are absolute canonical paths starting with the root command name.
+- `ctx.commandPathOf(definition)` searches **this Extension's attached subtree** (`ctx.scope.command`) by definition identity and returns the **absolute** canonical path from the application root (or `undefined` if not found in that subtree).
+- `ctx.parseCommandArgv(path, argv)` takes an **absolute** canonical path starting with the root command name and parses `argv` for that command without running hooks, Context setup, or actions.
 
 See [`ExtensionContext`](/docs/api/types#extensioncontext) for command snapshots, I/O, and helpers.
 
@@ -275,7 +315,7 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-`defaults` runs before an action and fills only declared keys not already supplied by argv, `env`, typed `run()` input, or `setup`; the first hook in `.extend()` order wins on a key. For a required `token` flag with `env: "ACME_TOKEN"`, the missing-flag error lists both:
+`defaults` runs before an action and fills only declared keys not already supplied by argv, `env`, typed `run()` input, or `setup`; the nearest scope supplies each key first. Within a scope, the first hook in `.extend()` order wins. For a required `token` flag with `env: "ACME_TOKEN"`, the missing-flag error lists both:
 
 ```sh
 $ acme deploy
@@ -288,11 +328,13 @@ See [`ExtensionDefaults`](/docs/api/types#extensiondefaults) for hint formatting
 
 ### Renderers
 
-One Extension per app can control how action and Context output renders by returning a [`Renderer`](/docs/api/types#renderer) from `.renderer(select)` (or `undefined` to keep Core's default):
+One root-level Extension per app can control how action and Context output renders by returning a [`Renderer`](/docs/api/types#renderer) from `.renderer(select)` (or `undefined` to keep Core's default):
 
 <include lang="ts" meta='title="renderer.ts"'>
   ../../../examples/guide/extensions-renderer.ts
 </include>
+
+Setting `.renderer()` makes an Extension automatically root-only—attaching it to a non-root command fails with `DEFINITION` (`root-only-extension`), even without `{ scope: "root" }`. At most one Extension in an application may set `.renderer()` (`duplicate-renderer`).
 
 Return `interactive: false` on a renderer to disable prompts for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, never in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns `false`.
 
@@ -300,7 +342,7 @@ Extension writes to `ctx.stdout` and `ctx.stderr` bypass the renderer. See [`Ren
 
 ## Dependency injection
 
-Extensions can install [Contexts](/docs/guide/contexts) application-wide with `.provide()` and consume Contexts in hooks with `.use()`:
+Extensions can supply default [Contexts](/docs/guide/contexts) to their attachment command and subtree with `.provide()` and consume Contexts in hooks with `.use()`:
 
 <include lang="ts" meta='title="cli.ts" twoslash'>
   ../../../examples/guide/extensions-providers.ts
@@ -312,8 +354,9 @@ ready
 outcome: completed
 ```
 
-- Hooks read only Contexts declared with `.use()`; an Extension that both supplies and reads a Context chains both `.provide()` and `.use()`. To consume an app-supplied Context instead, omit `.provide()` on the Extension and call `.provide()` on the app.
-- A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once, on the root.
+- Hooks read only Contexts declared with `.use()`; an Extension that both supplies and reads a Context chains both `.provide()` and `.use()`. To consume a Context supplied by the attachment command or an ancestor instead, omit `.provide()` on the Extension and call `.provide()` on that command.
+- Explicit `.provide()` on a command or ancestor always outranks Extension defaults.
+- A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once, on the attachment command.
 
 A provided Context's [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed only by commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
 
@@ -328,7 +371,7 @@ $ my-cli list --yes
 Error: Unknown flag "--yes"
 ```
 
-When the Extension's own hooks `.use()` the Context, every command parses its flags because hooks run on every command:
+When the Extension's own hooks `.use()` the Context, every command in its subtree parses its flags because its hooks run on every command in that subtree:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-provider-flags.ts#hooks
@@ -336,17 +379,17 @@ When the Extension's own hooks `.use()` the Context, every command parses its fl
 
 ## Required root metadata
 
-An Extension that needs `version` can require it with `defineExtension<"version">(id)`:
+To require `version`, declare the Extension at the root. Keep its id in a constant and pass `typeof id` so TypeScript can still check for duplicate and missing Extensions:
 
 <include lang="ts" meta='title="metadata.ts" twoslash'>
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-TypeScript rejects `.extend(stamp)` unless the root declares `version` (checked by `tsc` and [`crust build`](/docs/guide/build-and-distribution#build), not at runtime). See [`RootMetaKey`](/docs/api/types#rootmetakey) for how to keep the id literal when specifying metadata.
+TypeScript rejects `.extend(stamp)` unless the root declares `version` (checked by `tsc` and [`crust build`](/docs/guide/build-and-distribution#build), not at runtime), and attaching `stamp` below the root fails with `root-only-extension`. A subcommand's own `version` never becomes the host application's version. See [`RootMetaKey`](/docs/api/types#rootmetakey) for how to keep the id literal when specifying metadata.
 
 ## Command sections
 
-Add documentation with `.sections()`. `command: []` targets the root; `command: ["deploy"]` targets a `deploy` subcommand:
+Add documentation with `.sections()`. The callback receives the authored snapshot of the attachment command, and each contribution's `command` path is relative to that attachment command (`[]` for the attachment command itself, `["deploy"]` for its `deploy` child):
 
 <include lang="ts" meta='title="sections.ts"'>
   ../../../examples/guide/extensions-sections.ts
@@ -363,7 +406,7 @@ See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontributio
 
 ## Build hooks
 
-A build hook returns files and Crust writes them. This one saves the frozen Command Snapshot as JSON:
+A build hook receives `{ snapshot, scope }`—the complete frozen root Command Snapshot and the Extension's [`scope`](/docs/api/types#extensionscope) (`{ path, command }`) in that tree—and returns files for Crust to write:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-build.ts
@@ -376,7 +419,11 @@ Generated · my-cli
 ─ acme:manifest  1 file
 ```
 
-Put files under an Extension-specific directory (such as `acme-manifest/`); loose top-level files aren't copied into staged packages. Hooks run in registration order against the same initial snapshot. See [`ExtensionBuildContext`](/docs/api/types#extensionbuildcontext) and [`BuildFile`](/docs/api/types#buildfile).
+- Put files under an Extension-specific directory (such as `acme-manifest/`); loose top-level files aren't copied into staged packages.
+- Every build hook receives the same initial root snapshot. A build hook runs once per placement in the command tree, including when a command definition is attached more than once (for example with `.as()`).
+- If the same Extension runs at multiple placements and returns an artifact with the exact same path and identical bytes, Crust deduplicates it and writes the file once. Duplicate paths within one placement, different content at the same path, case-folded collisions, or file/directory overlaps fail the build before writing.
+
+See [`ExtensionBuildContext`](/docs/api/types#extensionbuildcontext) and [`BuildFile`](/docs/api/types#buildfile).
 
 ## Section consumers
 

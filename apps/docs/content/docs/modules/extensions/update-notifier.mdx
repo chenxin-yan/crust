@@ -20,7 +20,7 @@ When the registry reports version `2.0.0`, the action writes `Done` to stdout an
 ╰──────────────────────────────────────╯
 ```
 
-After a completed command, `updateNotifier()` checks for a newer SemVer release and prints a boxed notice to stderr so piped stdout stays clean.
+`updateNotifier()` is root-only (`{ scope: "root" }`). After a completed command, it checks for a newer SemVer release and prints a boxed notice to stderr so piped stdout stays clean.
 
 ## Options
 

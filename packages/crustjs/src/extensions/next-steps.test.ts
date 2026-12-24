@@ -307,7 +307,7 @@ describe("nextSteps", () => {
 		expect(await captureExecute(app, ["suggest"])).toEqual({
 			stdout: "",
 			stderr: [
-				'nextSteps(): skipped "nope": the application does not add this command',
+				'nextSteps(): skipped "nope": this command is not in the nextSteps() subtree',
 				'nextSteps(): skipped "app status": unknown flag "--verbose"',
 				'nextSteps(): skipped "app status": argument "region" follows omitted "env"',
 				'nextSteps(): skipped "app status": unknown argument "stage"',

@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { run as runApp, defineCommand } from "../index.ts";
-import type { Extension, NoKeys } from "../index.ts";
+import type { AnyCommandDefinition, Extension, NoKeys } from "../index.ts";
 import { telemetry } from "./telemetry.ts";
 
 function _telemetryOptions() {
@@ -90,7 +90,22 @@ function _telemetryDynamicCommand(commandName: string, options: { commandName?: 
 	void runApp(app, ["deploy"], { flags: { force: true } });
 	// Its command list is Extension's open default, `ReadonlyArray<AnyCommandDefinition>`:
 	// erased definitions with a `string` name and no `.as()`.
-	type _DynamicCommands = Expect<Equal<typeof dynamic, Extension<NoKeys, [], NoKeys>>>;
+	type _DynamicCommands = Expect<
+		Equal<
+			typeof dynamic,
+			Extension<
+				NoKeys,
+				[],
+				NoKeys,
+				ReadonlyArray<AnyCommandDefinition>,
+				never,
+				NoKeys,
+				NoKeys,
+				"crust:telemetry",
+				"root"
+			>
+		>
+	>;
 	// An optional literal may be absent at runtime, so the tree stays open too.
 	void runApp(
 		host().extend(telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", send, ...options })),

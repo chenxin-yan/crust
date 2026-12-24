@@ -118,7 +118,7 @@ type MissingDependencyBrand<C, Known extends string> =
 // runtime reflection of erased callback values. Known-name unknown values retain
 // normal assignability; an unknown value under an open index signature remains
 // unproven. Inspect each possible provider record before common keys can hide a replacement.
-type MismatchedDependencyNames<Deps, KnownValues> = keyof Deps extends never
+export type MismatchedDependencyNames<Deps, KnownValues> = keyof Deps extends never
 	? never
 	: KnownValues extends unknown
 		? {
@@ -204,14 +204,15 @@ export type ValidateDeclaredDeps<
 };
 
 /** Callback values stay TypeScript-owned, including at dynamic composition. */
-export type DeclaredDependencyValuesBrand<Deps, Values> =
-	MismatchedDependencyNames<Deps, Values> extends infer Names extends string
-		? [Names] extends [never]
-			? unknown
-			: {
-					readonly FIX_DEPENDENCY_TYPE: `Provided Context "${Names}" does not satisfy its declared value type`;
-				}
-		: never;
+export type DeclaredDependencyValuesBrand<Deps, Values> = DependencyValuesBrand<
+	MismatchedDependencyNames<Deps, Values>
+>;
+
+export type DependencyValuesBrand<Names extends string> = [Names] extends [never]
+	? unknown
+	: {
+			readonly FIX_DEPENDENCY_TYPE: `Provided Context "${Names}" does not satisfy its declared value type`;
+		};
 
 /** Structural provider copies retain their defining name. */
 export type KnownContextInstances<Cs extends ReadonlyArray<AnyContextInstance>> = {

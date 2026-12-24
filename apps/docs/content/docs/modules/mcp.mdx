@@ -29,7 +29,7 @@ Pass `app` to [`execute()`](/docs/api/crust#executeapp-options) in your entry po
 
 ## `mcp(options?)`
 
-`mcp()` owns two commands:
+Register `mcp()` at the CLI root. It owns two commands:
 
 - `<cli> mcp` serves the application over stdio until the client disconnects. The process's first SIGINT or SIGTERM closes the server as a disconnect does, even if the client keeps stdin open. Stdout carries protocol frames, so the Command Action writes nothing else to it; command output is captured per call instead.
 - `<cli> mcp config [--client claude|cursor|vscode]` prints the client configuration snippet on stdout. `--client` defaults to `claude`, which also prints a `claude mcp add` one-liner on stderr. It returns the snippet too, so with [`json()`](/docs/modules/extensions/json), `--json` prints it as one JSON string.

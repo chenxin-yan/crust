@@ -7,7 +7,7 @@ import { defineExtension } from "../api/extension.ts";
 import { defineFlag } from "../api/flags.ts";
 import { CrustError } from "../errors.ts";
 import { defineCommand } from "./crust.ts";
-import type { AnyCrust } from "./crust.ts";
+import type { AnyCommandDefinition, AnyCrust } from "./crust.ts";
 import { execute } from "./execute-invocation.ts";
 import { snapshot as snapshotApp } from "./invocation.ts";
 import { run, at } from "./run-invocation.ts";
@@ -29,7 +29,8 @@ describe("command definitions", () => {
 		const renderer = defineExtension("output").renderer(() => undefined);
 		const direct = defineCommand("direct").extend(renderer);
 		const deferred = defineCommand("lazy").defer((command) => command.extend(renderer));
-		for (const child of [direct, deferred]) {
+		const children: ReadonlyArray<AnyCommandDefinition> = [direct, deferred];
+		for (const child of children) {
 			await expect(snapshotApp(defineCommand("app").add(child))).rejects.toMatchObject({
 				code: "DEFINITION",
 				details: { reason: "root-only-extension" },

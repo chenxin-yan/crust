@@ -76,39 +76,49 @@ const setUp = /* @__PURE__ */ new WeakSet<ExtensionContext>();
  * truecolor; `--no-color` leaves non-color modifiers and links to TTY detection.
  * Overlapping invocations can share a setting but cannot request opposite settings.
  */
-export const noColor: ExtensionFactory<[], NoKeys, [], { global: typeof colorFlags }> =
-	/* @__PURE__ */ (() =>
-		defineExtension(NO_COLOR).factory((extension) =>
-			extension
-				.globalFlags(colorFlags)
-				// A setup, so the variables apply before any flag handler renders.
-				.setup((context) => {
-					const flagValue = context.flags.color;
-					if (flagValue !== true && flagValue !== false) {
-						return;
-					}
-					setUp.add(context);
-					const restore = applyColorFlag(flagValue);
-					context.defer(() => {
-						setUp.delete(context);
-						restore();
-					});
-				})
-				// Routing or reading argv failed, an earlier setup threw, or the failure came after cleanup
-				// restored the variables: what prints follows the typed flag too.
-				.onError((_error, context) => {
-					const flagValue = context.flags.color;
-					if (
-						setUp.has(context) ||
-						context.input.sources.flags.color !== "argv" ||
-						(flagValue !== true && flagValue !== false)
-					) {
-						return;
-					}
-					try {
-						context.defer(applyColorFlag(flagValue));
-					} catch {
-						// An opposing run is in flight: the failure prints in the colors the environment has.
-					}
-				}),
-		))();
+export const noColor: ExtensionFactory<
+	[],
+	NoKeys,
+	[],
+	{ global: typeof colorFlags },
+	[],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof NO_COLOR,
+	"root"
+> = /* @__PURE__ */ (() =>
+	defineExtension(NO_COLOR, { scope: "root" }).factory((extension) =>
+		extension
+			.globalFlags(colorFlags)
+			// A setup, so the variables apply before any flag handler renders.
+			.setup((context) => {
+				const flagValue = context.flags.color;
+				if (flagValue !== true && flagValue !== false) {
+					return;
+				}
+				setUp.add(context);
+				const restore = applyColorFlag(flagValue);
+				context.defer(() => {
+					setUp.delete(context);
+					restore();
+				});
+			})
+			// Routing or reading argv failed, an earlier setup threw, or the failure came after cleanup
+			// restored the variables: what prints follows the typed flag too.
+			.onError((_error, context) => {
+				const flagValue = context.flags.color;
+				if (
+					setUp.has(context) ||
+					context.input.sources.flags.color !== "argv" ||
+					(flagValue !== true && flagValue !== false)
+				) {
+					return;
+				}
+				try {
+					context.defer(applyColorFlag(flagValue));
+				} catch {
+					// An opposing run is in flight: the failure prints in the colors the environment has.
+				}
+			}),
+	))();

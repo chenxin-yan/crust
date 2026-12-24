@@ -273,7 +273,7 @@ describe("defineExtension", () => {
 	});
 
 	it("specializes metadata without changing factory identity or runtime normalization", async () => {
-		const emit = defineExtension<"version" | "sections">(HELP).factory(
+		const emit = defineExtension<"version" | "sections">(HELP, { scope: "root" }).factory(
 			(extension, prefix: string) =>
 				extension.flags({ prefix: { type: "string", default: prefix } }).preRun((ctx) => {
 					ctx.stdout(`${ctx.flags.prefix}:${ctx.rootCommand.meta.version}`);

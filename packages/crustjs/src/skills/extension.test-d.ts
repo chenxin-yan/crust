@@ -1,6 +1,6 @@
 import type { Equal, Expect } from "../../tests/helpers.ts";
 import { run, defineCommand } from "../index.ts";
-import type { Extension, NoKeys } from "../index.ts";
+import type { AnyCommandDefinition, Extension, NoKeys } from "../index.ts";
 import { skills } from "./extension.ts";
 
 function host() {
@@ -56,7 +56,22 @@ function _typecheckDynamicNameOpensTree(commandName: string) {
 
 	// The open command list: omitted `Commands` is `ReadonlyArray<AnyCommandDefinition>`.
 	const open = skills({ commandName });
-	type _exact = Expect<Equal<typeof open, Extension<NoKeys, [], NoKeys>>>;
+	type _exact = Expect<
+		Equal<
+			typeof open,
+			Extension<
+				NoKeys,
+				[],
+				NoKeys,
+				ReadonlyArray<AnyCommandDefinition>,
+				never,
+				NoKeys,
+				NoKeys,
+				"crust:skills",
+				"root"
+			>
+		>
+	>;
 }
 
 // the name stays `skills` unless a `commandName` is guaranteed present

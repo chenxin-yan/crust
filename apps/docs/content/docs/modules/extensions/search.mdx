@@ -28,7 +28,7 @@ $ my-cli search rotate an api key --json
   name="SearchOptions"
 />
 
-If your CLI already has a `search` command, rename this one with `commandName`; the root "Find a command" documentation section updates to match:
+`search()` is root-only (`{ scope: "root" }`). If your CLI already has a `search` command, rename this one with `commandName`; the root "Find a command" documentation section updates to match:
 
 ```ts
 defineCommand("my-cli").extend(search({ commandName: "find" }));

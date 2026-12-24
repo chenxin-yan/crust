@@ -1,7 +1,8 @@
 import { run, defineCommand, defineExtension } from "crustjs";
 
+const id = "acme:stamp";
 // [!code highlight]
-export const stamp = defineExtension<"version">("acme:stamp").preRun((ctx) => {
+export const stamp = defineExtension<"version", typeof id>(id, { scope: "root" }).preRun((ctx) => {
 	ctx.stdout(`version ${ctx.rootCommand.meta.version}`);
 	//                                         ^?
 });

@@ -7,6 +7,7 @@ import type {
 	ExtensionData,
 	ExtensionInput,
 	ExtensionSetupContext,
+	ExtensionScope,
 	ExtensionContext,
 	InvocationOutcome,
 	ParsedCommandArgv,
@@ -40,10 +41,14 @@ import type { CommandRoute } from "./router.ts";
 import { createSnapshotProjector } from "./snapshot.ts";
 import type { CommandSnapshot } from "./snapshot.ts";
 
-/** An invocation starts from terminal argv or a typed path plus structured values. */
-type InvocationInput =
-	// An array no caller changes later: `execute()` passes its own copy.
-	{ readonly argv: ReadonlyArray<string> } | { readonly resolved: ResolvedInput };
+/** An invocation owns the matched prefix, including on a routing or parse failure. */
+export interface ArgvInput {
+	readonly argv: ReadonlyArray<string>;
+	route?: CommandRoute;
+	argvFailed?: boolean;
+}
+
+type InvocationInput = ArgvInput | { readonly resolved: ResolvedInput };
 
 export interface ResolvedInput {
 	argv: ReadonlyArray<string>;
@@ -51,20 +56,14 @@ export interface ResolvedInput {
 	parsed: ArgvParseResult;
 }
 
-/**
- * The errors routing or reading argv threw: the fallback `onError` context recovers flags for
- * these alone, since a later failure before dispatch has a context can carry the same code.
- */
-export const argvFailures: WeakSet<object> = /* @__PURE__ */ new WeakSet();
-
-function resolveArgvInput(root: CommandNode, argv: ReadonlyArray<string>): ResolvedInput {
+function resolveArgvInput(root: CommandNode, input: ArgvInput): ResolvedInput {
+	const { argv } = input;
 	try {
-		const route = resolveCommand(root, argv, true);
+		const route = resolveCommand(root, argv, true, input);
+		input.route = route;
 		return { argv, route, parsed: parseArgs(route.command, route.argv) };
 	} catch (error) {
-		if (error instanceof CrustError) {
-			argvFailures.add(error);
-		}
+		input.argvFailed = true;
 		throw error;
 	}
 }
@@ -152,13 +151,17 @@ type SnapshotAt = (node: CommandNode, commandPath: ReadonlyArray<string>) => Com
 function selectHandler(
 	handlers: ReadonlyMap<string, BoundHandler>,
 	parsed: ArgvParseResult,
-	isRoot: boolean,
+	command: CommandNode,
 ): BoundHandler | undefined {
 	let first: BoundHandler | undefined;
 	for (const flag of parsed.flagOrder) {
 		const handler = handlers.get(flag);
 		const value = parsed.flags[flag];
-		if (!handler || (handler.rootOnly && !isRoot) || value === undefined) {
+		if (
+			!handler ||
+			(handler.local && command.extensionFlags?.get(flag) !== handler.owner.id) ||
+			value === undefined
+		) {
 			continue;
 		}
 		if (
@@ -262,13 +265,14 @@ async function dispatchIn(
 	| { status: "completed"; result: unknown; exitCode: number }
 	| { status: "handled"; by: string; exitCode: 0 }
 > {
-	const { rootNode, plan } = prepared;
+	const { rootNode } = prepared;
 
 	// Routing and syntax parsing — failures flow directly to the caller. Value errors
 	// wait in `parsed.valueErrors` for `terminal()`, so a `--help` handler still wins.
 	const { argv, route, parsed } =
-		"argv" in input ? resolveArgvInput(rootNode, input.argv) : input.resolved;
+		"argv" in input ? resolveArgvInput(rootNode, input) : input.resolved;
 	const resolvedNode = route.command;
+	const plan = resolvedNode.plan;
 	if ("argv" in input) {
 		warnDeprecated(route, parsed, output.io.stderr);
 	}
@@ -486,6 +490,9 @@ async function dispatchIn(
 		let postRunFailure: { error: CaughtError } | undefined;
 		if (hooks) {
 			for (const extension of hooks.postRun) {
+				if (!hooks.contexts.entered(extension)) {
+					continue;
+				}
 				try {
 					await extension.hooks.postRun(hooks.contexts.get(extension), outcome);
 				} catch (error) {
@@ -563,6 +570,10 @@ function ownedFlags(owner: ExtensionData, root: boolean, input: ExtensionInput) 
 }
 
 export interface HookContexts {
+	readonly plan: ExtensionPlan;
+	/** Only a failed setup limits which scopes have been entered. */
+	setupFailure?: ExtensionData;
+	readonly entered: (owner: ExtensionData) => boolean;
 	/** A stable key for this Extension's invocation-local state from setup through onError. */
 	readonly get: (owner: ExtensionData) => ExtensionSetupContext;
 	defer?: ExtensionSetupContext["defer"] | undefined;
@@ -571,6 +582,7 @@ export interface HookContexts {
 
 /** Shared by normal dispatch and argv failures, which have no binding or resolver. */
 export function createHookContexts(
+	plan: ExtensionPlan,
 	rootNode: CommandNode,
 	argv: ReadonlyArray<string>,
 	routePath: readonly [string, ...Array<string>],
@@ -585,7 +597,29 @@ export function createHookContexts(
 	const cache = new Map<ExtensionData, ExtensionSetupContext>();
 	const create = <T extends object>(owner: ExtensionData, extra: T) => {
 		let flags: ReturnType<typeof ownedFlags> | undefined;
+		const placement = plan.scopes?.get(owner);
+		const boundary = placement?.command ?? rootNode;
+		const depth = placement?.depth ?? 1;
+		let scope: ExtensionScope | undefined;
+		const attachment = () => {
+			if (!scope) {
+				const path = Object.freeze<[string, ...Array<string>]>([
+					commandPath[0],
+					...commandPath.slice(1, depth),
+				]);
+				scope = Object.freeze({
+					path,
+					get command() {
+						return snapshots.at(boundary, path);
+					},
+				});
+			}
+			return scope;
+		};
 		return Object.freeze({
+			get scope() {
+				return attachment();
+			},
 			...extra,
 			argv,
 			get rootCommand() {
@@ -595,12 +629,24 @@ export function createHookContexts(
 				return snapshots.command();
 			},
 			commandPath,
-			commandPathOf: (definition: AnyCommandDefinition) => commandPathOf(rootNode, definition),
-			parseCommandArgv: (path: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
-				parseCommandArgv(rootNode, path, commandArgv, snapshots.at),
+			commandPathOf: (definition: AnyCommandDefinition) => {
+				if (placement?.definition === definition) {
+					return attachment().path;
+				}
+				const relative = commandPathOf(boundary, definition);
+				if (!relative || depth === 1) {
+					return relative;
+				}
+				return Object.freeze<[string, ...Array<string>]>([
+					...attachment().path,
+					...relative.slice(1),
+				]);
+			},
+			parseCommandArgv: (target: ReadonlyArray<string>, commandArgv: ReadonlyArray<string>) =>
+				parseCommandArgv(rootNode, target, commandArgv, snapshots.at),
 			input,
 			get flags() {
-				return (flags ??= ownedFlags(owner, commandPath.length === 1, input));
+				return (flags ??= ownedFlags(owner, commandPath.length === depth, input));
 			},
 			signal,
 			ctx: resolver
@@ -609,6 +655,11 @@ export function createHookContexts(
 		});
 	};
 	const contexts: HookContexts = {
+		plan,
+		entered: (owner) =>
+			!contexts.setupFailure ||
+			(plan.scopes?.get(owner)?.depth ?? 1) <=
+				(plan.scopes?.get(contexts.setupFailure)?.depth ?? 1),
 		resultContext: (owner) => create(owner, {}),
 		get(owner) {
 			let ctx = cache.get(owner);
@@ -667,6 +718,7 @@ export function extensionHooks(
 		},
 	});
 	const contexts = createHookContexts(
+		plan,
 		rootNode,
 		argv,
 		route.commandPath,
@@ -702,7 +754,12 @@ export function extensionHooks(
 			contexts.defer = (cleanup) => disposal.defer(cleanup);
 			try {
 				for (const extension of setup) {
-					yield* awaited(extension.hooks.setup(contexts.get(extension)));
+					try {
+						yield* awaited(extension.hooks.setup(contexts.get(extension)));
+					} catch (error) {
+						contexts.setupFailure = extension;
+						throw error;
+					}
 				}
 			} catch (error) {
 				contexts.defer = undefined;
@@ -723,7 +780,7 @@ export function extensionHooks(
 			if (renderer) {
 				output.choose(yield* awaited(renderer.hooks.renderer(contexts.get(renderer))));
 			}
-			const handler = selectHandler(handlers, parsed, resolvedNode === rootNode);
+			const handler = selectHandler(handlers, parsed, resolvedNode);
 			if (handler) {
 				yield* awaited(handler.run(contexts.get(handler.owner)));
 				return { status: "handled", by: handler.owner.id };

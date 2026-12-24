@@ -1,6 +1,6 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
-import type { BuildReport } from "../api/extension.ts";
+import type { BuildReport, ExtensionData, ExtensionScope } from "../api/extension.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
 import { buildExtensionTree } from "./invocation.ts";
 import { commandDefinitionInternal } from "./node.ts";
@@ -51,6 +51,31 @@ async function writeCommandSources(root: CommandNode, dir: string): Promise<void
 	await writeFile(pathModule.join(dir, "command-sources.json"), JSON.stringify(sources));
 }
 
+/** One hook call per placement, even when a shared definition occurs under two names. */
+function* buildHooks(
+	node: CommandNode,
+	scope: ExtensionScope,
+): Generator<{
+	extension: ExtensionData;
+	scope: ExtensionScope;
+}> {
+	for (const extension of node.extensions) {
+		yield { extension, scope };
+	}
+	for (const entry of node.children.byName.values()) {
+		const snapshot = scope.command.subCommands[entry.name];
+		if (snapshot) {
+			yield* buildHooks(
+				node.children.resolve(entry),
+				Object.freeze({
+					path: Object.freeze<[string, ...Array<string>]>([...scope.path, entry.name]),
+					command: snapshot,
+				}),
+			);
+		}
+	}
+}
+
 /** Write the Command Snapshot and, when a build output directory is set, Extension artifacts and the Build Report. */
 export async function writeSnapshotProtocol(
 	definition: AnyCommandDefinition,
@@ -58,7 +83,7 @@ export async function writeSnapshotProtocol(
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
-	const { rootNode, extensions: installed } = buildExtensionTree(definition);
+	const { rootNode } = buildExtensionTree(definition);
 	// Every build hook sees this one snapshot, so no section may read a file a build hook writes.
 	const snapshot = snapshotCommand(rootNode);
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];
@@ -66,33 +91,56 @@ export async function writeSnapshotProtocol(
 		const extensions: Array<BuildReport["extensions"][number]> = [];
 		// Keyed case-insensitively: the tree may land on a case-insensitive filesystem
 		// where `Config.json` and `config.json` are one file and the second write wins.
-		const owners = new Map<string, { id: string; path: string }>();
-		for (const extension of installed) {
+		const owners = new Map<
+			string,
+			{ extension: ExtensionData; path: string; bytes: Buffer; lastScope: ExtensionScope }
+		>();
+		const rootScope = Object.freeze({
+			path: Object.freeze<[string]>([rootNode.meta.name]),
+			command: snapshot,
+		});
+		for (const { extension, scope } of buildHooks(rootNode, rootScope)) {
 			if (!extension.build) {
 				continue;
 			}
 			try {
-				const artifacts = await extension.build({ snapshot });
+				const artifacts = await extension.build({ snapshot, scope });
 				// Every path is checked before any file is written, so a rejected hook leaves nothing behind.
-				const files = artifacts.map((file) => {
-					const path = normalizeArtifactPath(file.path);
-					const key = path.toLowerCase();
-					// A file and a directory cannot share a name, so an ancestor or descendant
-					// of an owned path collides just like an equal one.
-					for (const [ownedKey, owner] of owners) {
+				const files = artifacts
+					.map((file) => {
+						const path = normalizeArtifactPath(file.path);
+						const key = path.toLowerCase();
+						const bytes = Buffer.from(file.content);
+						const previous = owners.get(key);
+						// A repeated placement can share a file, not override one. Duplicates
+						// inside one hook result still indicate a malformed contribution.
 						if (
-							ownedKey === key ||
-							ownedKey.startsWith(`${key}/`) ||
-							key.startsWith(`${ownedKey}/`)
+							previous?.extension === extension &&
+							previous.lastScope !== scope &&
+							previous.path === path &&
+							previous.bytes.equals(bytes)
 						) {
-							throw new Error(
-								`Artifact path "${path}" collides with "${owner.path}" produced by Extension "${owner.id}".`,
-							);
+							// Sharing claims the path for this result too. A second entry must collide.
+							previous.lastScope = scope;
+							return undefined;
 						}
-					}
-					owners.set(key, { id: extension.id, path });
-					return { path, content: file.content };
-				});
+						// A file and a directory cannot share a name, so an ancestor or descendant
+						// of an owned path collides just like an equal one.
+						for (const [ownedKey, owner] of owners) {
+							if (
+								ownedKey === key ||
+								ownedKey.startsWith(`${key}/`) ||
+								key.startsWith(`${ownedKey}/`)
+							) {
+								throw new Error(
+									`Artifact path "${path}" collides with "${owner.path}" produced by Extension "${owner.extension.id}".`,
+								);
+							}
+						}
+						owners.set(key, { extension, path, bytes, lastScope: scope });
+						return { path, content: bytes };
+					})
+					.filter((file) => file !== undefined);
 				for (const file of files) {
 					const target = pathModule.join(buildOutDir, file.path);
 					await mkdir(pathModule.dirname(target), { recursive: true });

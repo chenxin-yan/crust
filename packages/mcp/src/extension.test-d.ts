@@ -15,6 +15,8 @@ function _typecheckKeepsHostCommandTreePrecise() {
 		.flags({ "dry-run": { type: "boolean" } })
 		.action(({ args }) => ({ target: args.target }));
 	const app = defineCommand("cli").add(deploy).extend(mcp());
+	// @ts-expect-error -- install MCP on the entry command, not a reusable subtree
+	defineCommand("host").add(app);
 	type Shape = (typeof app)["_types"]["shape"];
 
 	type DeployInput = RunInput<CommandShapeAt<Shape, readonly ["deploy"]>>;

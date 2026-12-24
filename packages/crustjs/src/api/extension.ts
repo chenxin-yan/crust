@@ -1,6 +1,10 @@
 import type { JsonValue } from "@crustjs/utils/json";
 
-import type { AnyCommandDefinition, RootCommandMeta } from "../command/crust.ts";
+import type {
+	AnyCommandDefinition,
+	ChildCommandDefinition,
+	RootCommandMeta,
+} from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 import { CrustError } from "../errors.ts";
@@ -93,6 +97,13 @@ export interface BuildReport {
 	}>;
 }
 
+/** Where this Extension is attached, independent of the selected command. */
+export interface ExtensionScope {
+	/** Canonical path including the CLI root. */
+	readonly path: readonly [string, ...Array<string>];
+	readonly command: CommandSnapshot;
+}
+
 /**
  * Build-time context passed to an Extension's artifact generator. It deliberately
  * carries no output directory: build tooling owns that tree, so every shipped file
@@ -104,6 +115,8 @@ export interface ExtensionBuildContext<MetaKeys extends RootMetaKey = never> {
 	 * same one, so its sections never reflect files a build hook writes.
 	 */
 	readonly snapshot: RootCommandSnapshot<MetaKeys>;
+	/** The Extension's placement in the shared snapshot. */
+	readonly scope: ExtensionScope;
 }
 
 /**
@@ -149,6 +162,8 @@ export interface ExtensionContext<
 	 * Snapshot of the application root, including Extension-contributed flags/commands.
 	 */
 	readonly rootCommand: RootCommandSnapshot<MetaKeys>;
+	/** The command this Extension extends, and its absolute path. */
+	readonly scope: ExtensionScope;
 	/**
 	 * Snapshot of the resolved command (after an unknown command, the last command routing matched).
 	 */
@@ -160,8 +175,8 @@ export interface ExtensionContext<
 	readonly commandPath: readonly [string, ...Array<string>];
 	/**
 	 * Canonical names from the application root through the command added from `definition`,
-	 * in the form of {@link ExtensionContext.commandPath}; `undefined` when the application
-	 * has no command added from it. Definitions match by identity, so a `.as()` copy is a
+	 * in the form of {@link ExtensionContext.commandPath}; `undefined` when this Extension's
+	 * subtree has no command added from it. Definitions match by identity, so a `.as()` copy is a
 	 * different definition. A definition added more than once resolves to its shallowest
 	 * path, then the first added. Searching builds the commands it passes, expanding deferred bodies.
 	 */
@@ -186,7 +201,7 @@ export interface ExtensionContext<
 	) => Promise<ParsedCommandArgv>;
 	/**
 	 * Pre-validation values for this Extension's flags and those of the Contexts it uses.
-	 * A root-only flag is absent on child commands, even if a child reuses its name.
+	 * A local flag is absent below its attachment command, even if a child reuses its name.
 	 * Invalid values are undefined until validation reports the error.
 	 */
 	readonly flags: Readonly<InferExtensionFlags<F>>;
@@ -302,7 +317,7 @@ export interface ExtensionDefaults {
 	 *   - set "region" in acme.config.json
 	 * ```
 	 *
-	 * Hints from every Extension are kept, in `.extend()` order; key an exclusive group by its own
+	 * Hints from every Extension are kept in defaults hook order; key an exclusive group by its own
 	 * name. A hint supplies no value and leaves `ctx.input.sources` unchanged.
 	 */
 	readonly hints?:
@@ -461,14 +476,14 @@ export interface ExtensionHooks<
 	/**
 	 * Runs in place of a missing Command Action, when no flag handler took the invocation,
 	 * once the command's input is validated, and ends it as `handled`. At most one Extension
-	 * in an application may set it.
+	 * on a root-to-command path may set it.
 	 */
 	readonly noAction?: ((ctx: ExtensionContext<F, Deps, MetaKeys>) => Awaitable<void>) | undefined;
 	/**
 	 * Supplies values from somewhere other than this run, such as a config file or the last run.
 	 * Runs only when the Command Action will: after every setup, when no flag handler took the
-	 * invocation, before every `preRun`, in `.extend()` order. Call `bindDefaults(ctx, values)`
-	 * to supply values. Core keeps only
+	 * invocation, before every `preRun`. Hooks run from the nearest scope outward, in `.extend()`
+	 * order within each scope. Call `bindDefaults(ctx, values)` to supply values. Core keeps only
 	 * the names the command takes that have no value yet or only their default: the command line,
 	 * an environment variable, typed `run()` input, a value bound in `setup`, and an earlier
 	 * Extension's `defaults` all win. It converts the rest as `bindText()`
@@ -490,7 +505,8 @@ export interface ExtensionHooks<
 		| undefined;
 	/**
 	 * Interpret the validated result of an action that ran, including a generator's final return.
-	 * Treat the value as read-only. Hooks run in `.extend()` order until one returns a decision.
+	 * Treat the value as read-only. Hooks run from the nearest scope outward, in `.extend()`
+	 * order within each scope, until one returns a decision.
 	 * An explicit action exit code (including zero) overrides the decision's code. Its printer
 	 * receives the routed writers only if neither a Renderer nor the command prints the result.
 	 * A throwing hook or printer fails the invocation.
@@ -628,6 +644,8 @@ type ExtensionDeps<
 	Commands extends ReadonlyArray<AnyCommandDefinition>,
 > = ContextDemands<Use> & ContextsDependencies<Provide> & CommandDefinitionsDependencies<Commands>;
 
+type AttachmentScope = "subtree" | "root";
+
 declare const extensionHookProof: unique symbol;
 
 /**
@@ -644,13 +662,17 @@ export interface ExtensionData<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > {
+	/** @internal Effective placement includes the implicit root requirement of a Renderer. */
+	readonly _scope?: Scope;
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
 	/** @internal — phantom: flags of the Contexts hooks use, which every command parses */
 	readonly _hookFlags?: HookFlags;
 	readonly [extensionHookProof]?: (deps: HookDeps) => void;
 	readonly id: Id;
+	readonly rootOnly: boolean;
 	/** Definition keys this Extension owns; see {@link ExtensionBuilder.owns}. */
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<FlagsDef>;
@@ -687,8 +709,9 @@ export interface Extension<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > extends Defining<
-	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id>
+	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>
 > {
 	readonly id: Id;
 }
@@ -708,6 +731,7 @@ export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extend
 /** What every Extension record holds, without the dependency types its hooks read. */
 interface AnyExtensionData<MetaKeys extends RootMetaKey> {
 	readonly id: string;
+	readonly _scope?: AttachmentScope;
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<FlagsDef>;
 	readonly globalFlags: Readonly<FlagsDef>;
@@ -803,11 +827,20 @@ export type ExtensionFactory<
 	HookDeps extends ContextMap = Deps,
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > = ExtensionFactoryOf<
 	Args,
-	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id>,
+	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>,
 	Id
 >;
+
+/** A root-only factory result with a literal id, commands, flags and required metadata, but no Contexts. */
+export type NamedRootExtension<
+	Id extends string,
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
+	Flags extends ExtensionFlagsDef = NoKeys,
+	Meta extends RootMetaKey = never,
+> = ReturnType<ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id, "root">>;
 
 type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends string> = ((
 	...args: Args
@@ -824,11 +857,12 @@ type ExtensionHandle<E extends AnyExtension> =
 			infer MetaKeys,
 			infer HookDeps,
 			infer HookFlags,
-			infer SealedId
+			infer SealedId,
+			infer Scope
 		>
 	>
 		? Omit<
-				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId>,
+				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId, Scope>,
 				"id"
 			> & {
 				readonly id: E["id"];
@@ -884,6 +918,7 @@ export interface ExtensionBuilder<
 	Commands extends ReadonlyArray<AnyCommandDefinition> = [],
 	MetaKeys extends RootMetaKey = never,
 	Id extends string = string,
+	Scope extends AttachmentScope = AttachmentScope,
 > extends Extension<
 	ExtensionDeps<Use, Provide, Commands>,
 	Provide,
@@ -892,31 +927,40 @@ export interface ExtensionBuilder<
 	MetaKeys,
 	ContextDemands<Use>,
 	ContextUseFlags<Use>,
-	Id
+	Id,
+	Scope
 > {
 	/**
 	 * Declare Contexts the hooks read from `ctx`. This consumes only: the
-	 * application (or `.provide()`) must supply each Context. Hooks run on every
-	 * command, so every command parses the flags these Contexts own.
+	 * application (or `.provide()`) must supply each Context. Commands in the
+	 * subtree parse the flags these Contexts own.
 	 */
 	use<const Fs extends readonly [AnyContextFactory, ...Array<AnyContextFactory>]>(
 		...factories: Fs
-	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Supply default Contexts independent of registration order. Hooks and actions must
 	 * declare reads with `.use()`. Only consumers parse the Contexts’ flags.
 	 */
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
-	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id>;
-	/** Own flags on the root only. They may require earlier global flags of this Extension. */
+	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id, Scope>;
+	/** Own flags only on the command that extends this Extension. They may require earlier global flags of this Extension. */
 	flags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F, ScopedFlags<OF, "global">>,
-	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id>;
-	/** Own flags on every command, including the root. Repeated calls append. */
+	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id, Scope>;
+	/** Own flags on the attachment command and all its descendants. Repeated calls append. */
 	globalFlags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F>,
-	): ExtensionBuilder<Use, Provide, OF & { global: DefinedFlags<F> }, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF & { global: DefinedFlags<F> },
+		Commands,
+		MetaKeys,
+		Id,
+		Scope
+	>;
 	/**
 	 * Own definition keys that a package adds to argument, flag, or command definitions with
 	 * module augmentation of `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`.
@@ -931,16 +975,16 @@ export interface ExtensionBuilder<
 		...keys: ReadonlyArray<
 			Extract<keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras), string>
 		>
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
-	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
-	/** Contribute root commands; names and aliases must not collide with any other root command. */
-	add<const Ds extends ReadonlyArray<AnyCommandDefinition>>(
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
+	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		...definitions: Ds
-	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.setup}. */
 	setup(
 		hook: ExtensionHook<"setup", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Take over the invocation when the user supplies `flag` (argv, environment, or typed
 	 * `run()` input), unless it is a negated boolean: `run` replaces `preRun`, validation,
@@ -952,57 +996,57 @@ export interface ExtensionBuilder<
 		flag: keyof ScopedFlags<OF, "root"> & string,
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.renderer}. */
 	renderer(
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, "root">;
 	/** See {@link ExtensionHooks.defaults}. */
 	defaults(
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.preRun}. */
 	preRun(
 		hook: ExtensionHook<"preRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.noAction}. */
 	noAction(
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.onResult}. */
 	onResult<H extends ExtensionHook<"onResult", Use, OF, MetaKeys>>(
 		hook: H & UnknownKeysBrand<Awaited<ReturnType<H>>, ResultDecision>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(
 		hook: ExtensionHook<"postRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** See {@link ExtensionHooks.onError}. */
 	onError(
 		hook: ExtensionHook<"onError", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 
 	/**
-	 * Contribute documentation sections computed from the prepared root snapshot. The callback
-	 * runs at preparation from source, and in a built CLI once, when a command's documentation is
-	 * first read.
+	 * Contribute documentation sections relative to the prepared attachment command. The callback
+	 * runs once per placement when documentation is first read. In source runs, root sections
+	 * are checked at preparation.
 	 */
 	sections(
 		contribute: (
 			snapshot: RootCommandSnapshot<MetaKeys>,
 		) => ReadonlyArray<ExtensionSectionContribution>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/** Generate build artifacts; build tooling writes the returned files. */
 	build(
 		generate: (ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
 	/**
 	 * Make a configurable Extension: each call passes this handle and the call
 	 * arguments to `define`, which must return an Extension with this handle's id.
 	 */
 	factory<Args extends ReadonlyArray<unknown>, E extends AnyExtension>(
 		define: (
-			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id>,
+			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>,
 			...args: Args
 		) => E,
 	): ExtensionFactoryOf<Args, ExtensionHandle<E>, Id>;
@@ -1092,6 +1136,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
+		rootOnly: state.rootOnly,
 		owns: Object.freeze({
 			args: Object.freeze([...state.owns.args]),
 			flags: Object.freeze([...state.owns.flags]),
@@ -1209,17 +1254,42 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 /**
  * Start an immutable fluent Extension definition.
  *
- * Extensions apply to the whole application and own the flags and commands
- * they contribute. `id` is a non-empty, trimmed string, namespaced by convention
- * (`acme:preview`); register each id only once per application.
- * `defineExtension<"version">(id)` requires root metadata keys
- * without preventing inference of flags, Contexts, or commands; chain
+ * Extensions apply to the command that extends them and its descendants. Set
+ * `scope: "root"` for entry-only behavior, including required root metadata.
+ * Use a non-empty, trimmed id (`acme:preview`), once per root-to-command path.
+ * `defineExtension<"version", typeof id>(id, { scope: "root" })` requires a version
+ * and retains a literal id for duplicate and missing Extension checks. Chain
  * `.factory()` for a configurable Extension whose identity is a section consumer.
  */
 export function defineExtension<
 	MetaKeys extends RootMetaKey = never,
 	const Id extends string = string,
->(id: Id): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id> {
+>(
+	id: Id,
+	options: { readonly scope: "root" },
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "root">;
+/** Define an Extension for the attached command and its descendants. Use a unique id on each command path. */
+export function defineExtension<
+	MetaKeys extends RootMetaKey = never,
+	const Id extends string = string,
+>(
+	id: Id,
+	...config: [MetaKeys] extends [never] ? [options?: { readonly scope?: "subtree" }] : never
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "subtree">;
+/** A dynamic scope is checked when Crust prepares the command. */
+export function defineExtension<
+	MetaKeys extends RootMetaKey = never,
+	const Id extends string = string,
+>(
+	id: Id,
+	...config: [MetaKeys] extends [never]
+		? [options?: { readonly scope?: AttachmentScope }]
+		: [options: { readonly scope: "root" }]
+): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
+export function defineExtension(
+	id: string,
+	...config: [options?: { readonly scope?: AttachmentScope }]
+): object {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
 	if (typeof __CRUST_BUILT__ === "undefined" && (!id || id !== id.trim())) {
@@ -1228,9 +1298,9 @@ export function defineExtension<
 			reason: "empty-id",
 		});
 	}
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `createExtension` seals the record with the supplied `id` and empty initial contributions; its erased return type loses the literal id, metadata requirement and staged hook signatures.
 	return createExtension({
 		id,
+		rootOnly: config[0]?.scope === "root",
 		owns: EMPTY_OWNS,
 		use: [],
 		provide: [],
@@ -1239,5 +1309,5 @@ export function defineExtension<
 		commands: [],
 		hooks: {},
 		handlers: {},
-	}) as ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
+	});
 }

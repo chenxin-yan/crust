@@ -132,7 +132,8 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 					expect(Object.isFrozen(ctx.snapshot)).toBe(true);
 					expect(ctx.snapshot.meta.name).toBe("build-subprocess");
 					// The output directory is owned by core; a hook has no handle to write beside its returned files.
-					expect(Object.keys(ctx)).toEqual(["snapshot"]);
+					expect(Object.keys(ctx)).toEqual(["snapshot", "scope"]);
+					expect(ctx.scope.command).toBe(ctx.snapshot);
 					calls.push("first");
 					return [
 						{ path: String.raw`first\one.txt`, content: "one" },
@@ -161,6 +162,57 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		});
 		expect(await readFile(join(outDir, "first", "one.txt"), "utf8")).toBe("one");
 		expect(await readFile(join(outDir, "first-two.txt"), "utf8")).toBe("two");
+	});
+
+	it("runs a shared hook at both placements but writes identical output once", async () => {
+		const { path, outDir } = await stubBuildEnv();
+		const paths: Array<string> = [];
+		const shared = defineExtension("service").build(({ snapshot, scope }) => {
+			paths.push(scope.path.join("/"));
+			expect(scope.command).toBe(snapshot.subCommands[scope.command.meta.name]);
+			return [{ path: "data/index.json", content: new TextEncoder().encode("[]") }];
+		});
+		const one = defineCommand("east").extend(shared);
+		await expect(
+			execute(defineCommand("suite").add(one, one.as("mirror")), { argv: [], io }),
+		).rejects.toThrow("process.exit(0)");
+		expect(paths).toEqual(["suite/east", "suite/mirror"]);
+		expect(await readFile(join(outDir, "data/index.json"), "utf8")).toBe("[]");
+		expect(JSON.parse(await readFile(join(dirname(path), "build-report.json"), "utf8"))).toEqual({
+			extensions: [
+				{ id: "service", files: ["data/index.json"] },
+				{ id: "service", files: [] },
+			],
+		});
+	});
+
+	it("rejects duplicate files within a later result even when an earlier placement owns the bytes", async () => {
+		await stubBuildEnv();
+		const file = { path: "data/index.json", content: "[]" };
+		const service = defineCommand("east").extend(
+			defineExtension("service").build(({ scope }) =>
+				scope.command.meta.name === "mirror"
+					? [file, { ...file, path: "data/./index.json" }]
+					: [file],
+			),
+		);
+		await expect(
+			execute(defineCommand("suite").add(service, service.as("mirror")), { argv: [], io }),
+		).rejects.toThrow("process.exit(1)");
+		expect(errorCalls.join("")).toContain('Artifact path "data/index.json" collides');
+	});
+
+	it("rejects different bytes from repeated placements of one build hook", async () => {
+		await stubBuildEnv();
+		const one = defineCommand("east").extend(
+			defineExtension("service").build(({ scope }) => [
+				{ path: "data/index.json", content: scope.command.meta.name },
+			]),
+		);
+		await expect(
+			execute(defineCommand("suite").add(one, one.as("mirror")), { argv: [], io }),
+		).rejects.toThrow("process.exit(1)");
+		expect(errorCalls.join("")).toContain('Artifact path "data/index.json" collides');
 	});
 
 	it("rejects paths that differ only by case, naming both Extensions and both spellings", async () => {

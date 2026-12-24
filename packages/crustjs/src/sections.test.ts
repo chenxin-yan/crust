@@ -109,9 +109,12 @@ describe("visibleSectionsFor", () => {
 		}).action(() => {});
 		const snapshot = await snapshotApp(defineCommand("my-cli").add(deploy).extend(webDocs));
 
-		expect(await definingOf(webDocs).build?.({ snapshot })).toEqual([
-			{ path: "deploy/docs.md", content: "Safety\nScreenshots" },
-		]);
+		expect(
+			await definingOf(webDocs).build?.({
+				snapshot,
+				scope: { command: snapshot, path: [snapshot.meta.name] },
+			}),
+		).toEqual([{ path: "deploy/docs.md", content: "Safety\nScreenshots" }]);
 	});
 });
 

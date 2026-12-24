@@ -556,9 +556,9 @@ describe(".auth() reads the Contexts .use()d before it", () => {
 		const app = defineCommand("acme")
 			.provide(profile())
 			.extend(acme.extension)
-			// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `me`'s client is not the extended handle's; this checks the run-time check behind it.
 			.add(...acme.commands);
 
+		// @ts-expect-error -- `me`'s client is not the extended handle's; this checks the run-time check behind it.
 		const outcome = await run(app, ["zones", "me"]);
 		expect(outcome.status === "failed" && outcome.error).toMatchObject({
 			code: "DEFINITION",

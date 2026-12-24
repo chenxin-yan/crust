@@ -42,7 +42,7 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` reserves `-h` and adds `--help` to every command. In this example, `my-cli help deploy` and `my-cli deploy --help` print the same text.
+`help()` is root-only (`{ scope: "root" }`): register it on the application root. It reserves `-h` and adds `--help` to every command. In this example, `my-cli help deploy` and `my-cli deploy --help` print the same text.
 
 ## Options
 
@@ -95,7 +95,7 @@ An unknown flag with `--help` also prints help and exits `2`. This works for `-h
 
 - **Section order:** usage, examples, aliases, commands, arguments, options, then custom sections. Hidden commands stay routable but are omitted.
 - **Groups:** Commands and flags inside [`.group()`](/docs/guide/commands#group-commands-and-flags-in-help) appear under their group title in code order. Ungrouped commands follow under "Additional commands" ("Commands" when there are no groups).
-- **Option headings:** A command's own ungrouped flags come first under "Options", followed by flag groups, then "Global options" (Context flags and global Extension flags such as `--help`). Root-only Extension flags (such as `--version`) appear under the root's "Options".
+- **Option headings:** A command's own ungrouped flags come first under "Options", followed by flag groups, then "Global options" (Context flags and global Extension flags such as `--help`). Local Extension flags (such as `--version` on the root) appear under their attachment command's "Options".
 - **Annotations:** Choices, defaults, and environment variables follow the description. Help also shows choices and defaults from [schemas](/docs/guide/values-and-validation). A schema that rejects a missing value makes the input required.
 - **Wrapping and color:** When the output stream reports a width, descriptions wrap to it and stack below labels if fewer than 16 columns remain beside them. Help follows [`@crustjs/style`](/docs/modules/style#color-control) color rules for its output stream, including styling in descriptions, examples, and section bodies.
 

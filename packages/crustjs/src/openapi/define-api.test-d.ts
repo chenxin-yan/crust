@@ -260,6 +260,8 @@ function _typecheckSpecIsAUrlOrAnObject() {
 }
 
 function _typecheckAddTakesWholeDefinitions() {
+	// @ts-expect-error -- commands contributed to a service are children too
+	defineApi({ spec, baseUrl }).add("tools", defineCommand("docs").extend(help()));
 	const erased: AnyCommandDefinition = purge;
 	// @ts-expect-error -- an erased definition hides the Contexts it uses (`region`)
 	const api = defineApi({ spec, baseUrl }).add("", erased);
@@ -471,64 +473,72 @@ function _typecheckAuthChain() {
 
 	// The client of another `.auth()`, whose `auth` reads Contexts the app's client does not.
 	const plain = defineApi({ spec, baseUrl });
-	defineCommand("acme")
+	const wrongAuth = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads `profile` and `account`
 		.add(whoami);
-	defineCommand("acme")
+	// @ts-expect-error -- `api`, a client whose `auth` reads `profile` and `account`
+	void run(wrongAuth, []);
+	const partialAuth = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.use(profile).auth(async () => undefined).extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: the same, also when the extended `auth` reads some of them
 		.add(whoami);
+	// @ts-expect-error -- the same, also when the extended `auth` reads some of them
+	void run(partialAuth, []);
 	// Commands of one handle with the Extension of another, as before.
-	defineCommand("acme")
+	const differentHandle = defineCommand("acme")
 		.provide(profile(), account(), region())
 		.extend(confirmation(), plain.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
 		.add(...acme.commands);
+	// @ts-expect-error -- `api`
+	void run(differentHandle, []);
 	// An app command added to the group of a handle after another `.auth()`.
-	defineCommand("acme")
+	const wrongGroup = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plain.add("users", whoami).extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
 		.add(...plain.add("users", whoami).commands);
+	// @ts-expect-error -- `api`
+	void run(wrongGroup, []);
 	// The reverse: the client of a handle before `.auth()`, in an app that extends one after it.
 	const before = defineCommand("before")
 		.use(plain.client)
 		.action(async ({ ctx }) => {
 			await ctx.api;
 		});
-	defineCommand("acme")
+	const beforeAuth = defineCommand("acme")
 		.provide(profile(), account(), region())
 		.extend(confirmation(), acme.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads no Contexts
 		.add(before);
+	// @ts-expect-error -- `api`, a client whose `auth` reads no Contexts
+	void run(beforeAuth, []);
 	// The same command `.add()`ed to the handle before its `.auth()`.
 	const late = plain
 		.add("users", before)
 		.use(profile)
 		.auth(async () => undefined);
-	defineCommand("acme")
+	const afterAuth = defineCommand("acme")
 		.provide(profile())
 		.extend(late.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`
 		.add(...late.commands);
+	// @ts-expect-error -- `api`
+	void run(afterAuth, []);
 	// Commands `.add()`ed from a named array count as its element type, in both directions.
 	const befores = [before];
 	const authedWithBefores = api.add("users", ...befores);
-	defineCommand("acme")
+	const beforeArray = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(authedWithBefores.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads no Contexts
 		.add(...authedWithBefores.commands);
+	// @ts-expect-error -- `api`, a client whose `auth` reads no Contexts
+	void run(beforeArray, []);
 	const whoamis = [whoami];
 	const plainWithWhoamis = plain.add("users", ...whoamis);
-	defineCommand("acme")
+	const afterArray = defineCommand("acme")
 		.provide(profile(), account())
 		.extend(plainWithWhoamis.extension)
-		// @ts-expect-error -- FIX_DEPENDENCY_TYPE: `api`, a client whose `auth` reads `profile` and `account`
 		.add(...plainWithWhoamis.commands);
+	// @ts-expect-error -- `api`, a client whose `auth` reads `profile` and `account`
+	void run(afterArray, []);
 
 	// The flags of the Contexts `auth` reads: a command that uses the client parses them, and so does `api`.
 	const flagged = defineCommand("acme")

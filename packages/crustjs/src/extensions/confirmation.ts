@@ -4,6 +4,8 @@ import { defineExtension } from "../api/extension.ts";
 import type { ExtensionFactory } from "../api/extension.ts";
 import type { NoKeys } from "../types.ts";
 
+const CONFIRMATION = "crust:confirmation";
+
 const yesFlags = {
 	yes: {
 		type: "boolean",
@@ -52,8 +54,12 @@ const confirmContext = /* @__PURE__ */ (() =>
 export const confirmation: ExtensionFactory<
 	[],
 	NoKeys,
-	readonly [ContextInstance<"confirm", Confirm, typeof yesFlags, NoKeys>]
+	readonly [ContextInstance<"confirm", Confirm, typeof yesFlags, NoKeys>],
+	NoKeys,
+	[],
+	never,
+	NoKeys,
+	NoKeys,
+	typeof CONFIRMATION
 > = /* @__PURE__ */ (() =>
-	defineExtension("crust:confirmation").factory((extension) =>
-		extension.provide(confirmContext()),
-	))();
+	defineExtension(CONFIRMATION).factory((extension) => extension.provide(confirmContext())))();

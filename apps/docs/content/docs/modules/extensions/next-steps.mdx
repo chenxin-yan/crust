@@ -28,7 +28,7 @@ Next steps:
 - `.add(definition, input?, description?)`: suggests a command registered on the app (nested paths included). `input` uses the [`run()`](/docs/api/crust#runapp-path-input-options) shape (`{ args, flags }`), typed from the definition (`AnyCommandDefinition` takes no input). `description` prints above the command line.
 - `.add(text, description?)`: suggests any external command line such as `cd my-app` or `pnpm install`, printed as written without quoting or checks.
 
-The app must call `.extend(nextSteps())` for any command that uses the Context; otherwise TypeScript rejects running or inspecting the app, and preparing the app throws a `DEFINITION` error (`missing-extension`).
+The command or an ancestor must call `.extend(nextSteps())` for any command that uses the Context; otherwise TypeScript rejects running or inspecting the app, and preparing the app throws a `DEFINITION` error (`missing-extension`).
 
 ## Options
 
@@ -57,7 +57,7 @@ Each step renders as shell-quoted argv (flags first, then positionals in declara
 
 ### Skipped steps
 
-Each definition is looked up in the application by identity: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once prints its shallowest path. Any unregistered command, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result.
+Each definition is looked up in `nextSteps()`'s attached subtree by identity (`commandPathOf`) and printed as an absolute command line: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once in that subtree prints its shallowest path. Any definition outside that subtree, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result.
 
 ## Limitations
 

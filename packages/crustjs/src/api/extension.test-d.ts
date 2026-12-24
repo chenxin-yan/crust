@@ -6,7 +6,7 @@ import { run } from "../command/run-invocation.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
 // The public entry's export, so that dropping it there fails the first check below.
 import type { Extension as PublicExtension } from "../index.ts";
-import type { CommandSection } from "../types.ts";
+import type { CommandSection, NoKeys } from "../types.ts";
 import { defineContext } from "./context.ts";
 import type { AnyContextFactory } from "./context.ts";
 import { defineExtension } from "./extension.ts";
@@ -40,9 +40,29 @@ function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
 	> = logging;
 }
 
+function _subtreeScope(scope: "root" | "subtree") {
+	type Policy = Extension<NoKeys, [], NoKeys, [], never, NoKeys, NoKeys, "policy", "subtree">;
+	const _default: Policy = defineExtension("policy");
+	const _explicit: Policy = defineExtension("policy", { scope: "subtree" });
+	const _factory: ExtensionFactory<
+		[],
+		NoKeys,
+		[],
+		NoKeys,
+		[],
+		never,
+		NoKeys,
+		NoKeys,
+		"policy",
+		"subtree"
+	> = defineExtension("policy").factory((e) => e);
+	// @ts-expect-error -- dynamic options do not guarantee subtree placement
+	const _dynamic: Policy = defineExtension("policy", { scope });
+}
+
 function _metadataRequirements() {
 	const ID = "test:metadata";
-	const needsVersion = defineExtension<"version">(ID)
+	const needsVersion = defineExtension<"version", typeof ID>(ID, { scope: "root" })
 		.preRun((ctx) => {
 			type _version = Expect<Equal<typeof ctx.rootCommand.meta.version, string>>;
 			type _description = Expect<
@@ -68,11 +88,11 @@ function _metadataRequirements() {
 		type _version = Expect<Equal<typeof ctx.rootCommand.meta.version, string | undefined>>;
 		const _snapshot: CommandSnapshot = ctx.rootCommand;
 	});
-	const needsUsage = defineExtension<"usage">(ID);
+	const needsUsage = defineExtension<"usage">(ID, { scope: "root" });
 	// @ts-expect-error Requirements apply even without an invocation hook.
 	defineCommand("app").extend(needsUsage);
 	defineCommand("app", { usage: "app" }).extend(needsUsage);
-	const sections = defineExtension<"sections">("test:sections").preRun((ctx) => {
+	const sections = defineExtension<"sections">("test:sections", { scope: "root" }).preRun((ctx) => {
 		type _sections = Expect<
 			Equal<typeof ctx.rootCommand.meta.sections, ReadonlyArray<CommandSection>>
 		>;
@@ -85,7 +105,7 @@ function _metadataRequirements() {
 	}).extend(sections, needsVersion);
 	// @ts-expect-error Fresh section literals reject unknown audience keys.
 	defineCommand("app", { sections: [{ title: "Examples", body: "app", onlyy: [] }] });
-	const multi = defineExtension<"version" | "description">(ID).preRun((ctx) => {
+	const multi = defineExtension<"version" | "description">(ID, { scope: "root" }).preRun((ctx) => {
 		const _version: string = ctx.rootCommand.meta.version;
 		const _description: string = ctx.rootCommand.meta.description;
 		type _usage = Expect<Equal<typeof ctx.rootCommand.meta.usage, string | undefined>>;
@@ -103,6 +123,15 @@ function _metadataRequirements() {
 	// The same definition can be an entry point or a child.
 	defineCommand("app", { version: "1", aliases: ["cli"] });
 	const app = defineCommand("app", { version: "1" });
+	// @ts-expect-error -- requiring metadata must not hide a duplicate id
+	app.extend(needsVersion, defineExtension(ID));
+	const db = defineContext("db").setup(() => 42);
+	const policy = defineExtension("policy").provide(db());
+	const child = defineCommand("billing").provide(db()).use(policy);
+	const host = app.extend(needsVersion).add(child);
+	// @ts-expect-error -- providing db and installing needsVersion do not install policy
+	void run(host, ["billing"]);
+	void run(host.extend(policy), ["billing"]);
 	app.extend(needsVersion, plain);
 	app.extend(plain, needsVersion);
 	app.extend(plain).extend(needsVersion);
@@ -201,7 +230,9 @@ function _metadataRequirements() {
 	unversioned.extend({ ...needsVersion });
 	// @ts-expect-error Later chain steps retain the metadata requirement.
 	unversioned.extend(needsVersion.flags({ trace: { type: "boolean" } }));
-	const versionedFactory = defineExtension<"version">(ID).factory((extension) => extension);
+	const versionedFactory = defineExtension<"version">(ID, { scope: "root" }).factory(
+		(extension) => extension,
+	);
 	// @ts-expect-error Factory products retain the metadata requirement.
 	unversioned.extend(versionedFactory());
 	app.extend(versionedFactory());
@@ -247,7 +278,7 @@ function _fluentInference() {
 	const logger = defineContext("logger").setup(() => ({ info: () => {} }));
 	const instance = logger();
 	const command = defineCommand("docs").action(() => "docs");
-	const logging = defineExtension<"version">(ID)
+	const logging = defineExtension<"version">(ID, { scope: "root" })
 		.use(logger)
 		.provide(instance)
 		.add(command)
@@ -268,7 +299,7 @@ function _fluentInference() {
 	app.use(docsLogging).action(async ({ ctx }) => {
 		const _value: { info: () => void } = await ctx.logger;
 	});
-	const needsLogger = defineExtension<"version">(ID).use(logger);
+	const needsLogger = defineExtension<"version">(ID, { scope: "root" }).use(logger);
 	// @ts-expect-error Metadata requirements must not erase Context requirements.
 	void run(defineCommand("app", { version: "1" }).extend(needsLogger), []);
 	void run(defineCommand("app", { version: "1" }).provide(logger()).extend(needsLogger), []);
@@ -292,13 +323,14 @@ function _fluentInference() {
 function _conditionalFactoryDependencies() {
 	const ID = "test:conditional-factory";
 	const db = defineContext("db").setup(() => "ok");
-	const make = defineExtension<"version">(ID).factory((extension, enabled: boolean) =>
-		enabled
-			? extension.use(db).preRun(async ({ ctx, rootCommand }) => {
-					(await ctx.db).toUpperCase();
-					const _version: string = rootCommand.meta.version;
-				})
-			: extension,
+	const make = defineExtension<"version">(ID, { scope: "root" }).factory(
+		(extension, enabled: boolean) =>
+			enabled
+				? extension.use(db).preRun(async ({ ctx, rootCommand }) => {
+						(await ctx.db).toUpperCase();
+						const _version: string = rootCommand.meta.version;
+					})
+				: extension,
 	);
 	type _args = Expect<Equal<Parameters<typeof make>, [enabled: boolean]>>;
 	defineCommand("app", { version: "1" }).provide(db()).extend(make(true));

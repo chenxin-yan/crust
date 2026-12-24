@@ -63,7 +63,7 @@ A setting is the [flag definition](/docs/api/types#flagdef) of a string, number,
 
 - The flag's value is typed from the setting, as for any flag: `required` and `default` remove `undefined`, `choices` give a union, and `parse` gives its return type.
 - To change one command's flag, spread it: `{ ...config.flag("region"), prompt: "Region" }` keeps the setting's key.
-- A command that uses a flag from `config.flag()` needs `config.extension` in the app. Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
+- A command that uses a flag from `config.flag()` needs `config.extension` active on its path (attached on the command or an ancestor). Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
 - A setting no command takes as a flag is still read by `get()`, `list()` and the `config` command.
 
 ## The groups
@@ -218,7 +218,7 @@ A [`bind`](/docs/modules/openapi#overrides) reads a setting with `config.get()`:
 
 ## Help
 
-`.extend(config.extension)` adds a "Configuration" section to the root's help, `--llms` output and man page, listing the files and every setting that is not `hidden`:
+`.extend(config.extension)` adds a "Configuration" section to the attachment command's help, `--llms` output and man page, listing the files and every setting that is not `hidden`:
 
 ```text
 Configuration:

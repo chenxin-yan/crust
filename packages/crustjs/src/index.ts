@@ -18,6 +18,7 @@ export type {
 	Extension,
 	ExtensionBuilder,
 	ExtensionFactory,
+	NamedRootExtension,
 	RootMetaKey,
 	ExtensionBuildContext,
 	ExtensionContext,
@@ -25,6 +26,7 @@ export type {
 	ExtensionDefaults,
 	ExtensionFlagsDef,
 	ExtensionHandleOptions,
+	ExtensionScope,
 	ExtensionSectionContribution,
 	ExtensionSetupContext,
 	ExtensionHooks,
@@ -55,6 +57,7 @@ export type {
 } from "./command/snapshot.ts";
 export type {
 	AnyCommandDefinition,
+	ChildCommandDefinition,
 	AnyCrust,
 	CommandConfig,
 	CommandDefinition,

@@ -33,7 +33,7 @@ Running `crust build` generates one page per visible command:
 
 ## `man(options?)`
 
-`man()` only registers a [build hook](/docs/modules/crust#extension-artifacts); it writes nothing at runtime. During `crust build`, it emits `man/<name>.<section>` for every visible command, copies the pages into staged packages, lists them in the root package's `man` field, and records them under `crust:man`.
+`man()` is root-only (`{ scope: "root" }`) and only registers a [build hook](/docs/modules/crust#extension-artifacts); it writes nothing at runtime. During `crust build`, it emits `man/<name>.<section>` for every visible command, copies the pages into staged packages, lists them in the root package's `man` field, and records them under `crust:man`.
 
 - **Page naming:** full command path joined with `-`, as `git-commit(1)` documents `git commit`: `my-cli remote add` gets `my-cli-remote-add.1`, read with `man my-cli-remote-add`. The root page uses the root command name, which [`crust build` requires to match the installed command](/docs/modules/crust#commands-and-entries-bin).
 - **Hidden commands:** hidden commands and everything under them get no page.
