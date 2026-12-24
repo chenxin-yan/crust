@@ -141,7 +141,7 @@ function runInTerminal(scenario: string, code: number) {
 }
 
 it.skipIf(!script).each([
-	["ctrl-c", 130, "AbortError"],
+	["ctrl-c", 130, "AbortError presses:1"],
 	["signal", 143, "SIGTERM"],
 	["focus", 0, "FocusError"],
 ] as const)("restores a PTY before %s cleanup", (scenario, code, marker) => {
@@ -156,5 +156,5 @@ it.skipIf(!script)("draws the final inline frame before Ctrl+C restores the term
 	const restored = output.lastIndexOf("\u001b[?2004l");
 	expect(restored).toBeGreaterThan(-1);
 	expect(output.slice(0, restored)).toContain("Final");
-	expect(output.indexOf("cleanup:AbortError")).toBeGreaterThan(restored);
+	expect(output.indexOf("cleanup:AbortError presses:1")).toBeGreaterThan(restored);
 });

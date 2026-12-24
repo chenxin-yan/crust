@@ -31,12 +31,17 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	// runApp draws before returning its handle, and stop draws a final frame.
 	// Never stop recursively from a view or run a failed callback again.
 	let close: (() => void) | undefined;
-	let state: "running" | "stopping" | "interrupting" | "closed" = "running";
+	let state: "running" | "stopping" | "final" | "closed" = "running";
+	let interrupted = false;
 	let failure: { error: unknown } | undefined;
 	function stop() {
 		if (state === "running") {
 			state = "stopping";
-			queueMicrotask(() => close?.());
+			queueMicrotask(() => {
+				state = "final";
+				close?.();
+				state = "closed";
+			});
 		}
 	}
 	function fail(error: unknown) {
@@ -55,12 +60,9 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		input: options.input ?? process.stdin,
 		output: options.output ?? process.stdout,
 		view(frame) {
-			if (!failure && state !== "closed") {
-				// tui clears and draws the last frame before restoring the terminal.
-				// Keep it visible inline, then ignore redraws from the rest of the batch.
-				if (state === "interrupting") {
-					state = "closed";
-				}
+			// Leave the rest of the input batch without clickable components. Only
+			// stop() draws the final frame, which inline apps leave on screen.
+			if (!failure && (state === "running" || state === "final")) {
 				try {
 					view(frame);
 				} catch (error) {
@@ -80,26 +82,27 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		},
 		keys(key, frame) {
 			if (state !== "running") {
-				// Consume shortcuts until a queued stop runs. After Ctrl+C, true would
-				// request a redraw on a terminal tui has already given back.
-				return state === "stopping";
+				return true;
 			}
 			try {
 				if (keys?.(key, frame)) {
 					return true;
 				}
-				// tui handles the interrupt synchronously but keeps routing the input batch.
-				if (matchesShortcut(key, "ctrl+c")) {
-					state = "interrupting";
+				if (!matchesShortcut(key, "ctrl+c")) {
+					return false;
 				}
-				return false;
+				// tui's default interrupt restores the terminal mid-batch, before
+				// dispatching any remaining clicks. Handle the shortcut here instead.
+				interrupted = true;
+				stop();
+				return true;
 			} catch (error) {
 				fail(error);
 				return true;
 			}
 		},
 	});
-	// Calling done() takes ownership of Ctrl+C before any input is processed.
+	// A modal can bypass the app's keys handler. Await tui's own interrupt in that case.
 	close = app.stop;
 	const done = app.done();
 	if (signal?.aborted) {
@@ -113,7 +116,8 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 			throw failure.error;
 		}
 		signal?.throwIfAborted();
-		if (code === 130) {
+		if (interrupted || code === 130) {
+			process.exitCode = 130;
 			throw Object.assign(new Error("TUI cancelled"), { name: "AbortError" });
 		}
 	} finally {

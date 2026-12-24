@@ -1,8 +1,11 @@
-import { text } from "tui";
+import { Button } from "tui";
 
 import { runTui } from "../../src/vercel.ts";
 
 const inline = process.argv[2] === "inline";
+const click = "\u001b[<0;2;1M\u001b[<0;2;1m";
+let presses = 0;
+let interrupted = false;
 let sent = false;
 try {
 	await runTui(
@@ -11,9 +14,16 @@ try {
 				if (!process.stdin.isRaw) {
 					throw new Error("redrew after terminal restoration");
 				}
-				if (inline) {
-					text(frame, 0, 0, sent ? "Final" : "Ready");
-				}
+				Button.Root(
+					frame,
+					{
+						label: interrupted ? "Final" : "Ready",
+						onPress() {
+							presses++;
+						},
+					},
+					(root) => Button.Content(root, frame.rect),
+				);
 				if (sent) {
 					return;
 				}
@@ -24,11 +34,15 @@ try {
 					} else if (process.argv[2] === "focus") {
 						process.stdin.emit("data", Buffer.from("\u001b[I"));
 					} else {
-						process.stdin.emit("data", Buffer.from("\u0003x\u0003"));
+						// Only the click before Ctrl+C should reach the button.
+						process.stdin.emit("data", Buffer.from(`${click}\u0003${click}x\u0003`));
 					}
 				});
 			},
 			keys(key) {
+				if (key.ctrl && key.base === "c") {
+					interrupted = true;
+				}
 				if (key.text === "x") {
 					throw new Error("received input after Ctrl+C");
 				}
@@ -48,5 +62,5 @@ try {
 	if (!(error instanceof Error)) {
 		throw error;
 	}
-	console.log(`cleanup:${error.name}`);
+	console.log(`cleanup:${error.name} presses:${presses}`);
 }
