@@ -4,6 +4,7 @@ import { PassThrough } from "node:stream";
 
 import { shellQuote, which } from "@crustjs/utils/process";
 import { withTerminalIO } from "@crustjs/utils/terminal";
+import { Button, Input } from "tui";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { NonInteractiveError, runTui } from "../src/vercel.ts";
@@ -94,6 +95,77 @@ it("keeps processing keys after a handled Ctrl+C and restores the terminal on st
 	expect(raw).toEqual([true, false]);
 	expect(input.listenerCount("data")).toBe(0);
 	expect(output.listenerCount("resize")).toBe(0);
+});
+
+it("keeps the focused button selected through stop", async () => {
+	const { input, output } = terminal();
+	const ready = Promise.withResolvers<void>();
+	const events: Array<string> = [];
+	const done = runTui(
+		({ stop }) => ({
+			view(frame) {
+				for (const [y, label] of ["Dev", "Prod"].entries()) {
+					Button.Root(
+						frame,
+						{
+							id: label,
+							label,
+							onFocus: () => events.push(`focus ${label}`),
+							onBlur: () => events.push(`blur ${label}`),
+							onPress() {
+								events.push(`press ${label}`);
+								stop();
+							},
+						},
+						(root) => Button.Content(root, { ...frame.rect, y, rows: 1 }),
+					);
+				}
+				ready.resolve();
+			},
+		}),
+		{ input, output },
+	);
+	await ready.promise;
+	input.write("\t");
+	input.write("\r");
+	await done;
+	expect(events).toEqual(["focus Dev", "blur Dev", "focus Prod", "press Prod"]);
+});
+
+it("leaves the submitted text in an uncontrolled inline input", async () => {
+	vi.stubEnv("TERM", "dumb");
+	const { input, output } = terminal();
+	const ready = Promise.withResolvers<void>();
+	let submitted: string | undefined;
+	let screen = "";
+	output.on("data", (chunk: Buffer) => {
+		screen += chunk.toString();
+	});
+	const done = runTui(
+		({ stop }) => ({
+			view(frame) {
+				Input.Root(
+					frame,
+					{
+						placeholder: "Empty",
+						onSubmit(value) {
+							submitted = value;
+							stop();
+						},
+					},
+					(root) => Input.Field(root, frame.rect),
+				);
+				ready.resolve();
+			},
+		}),
+		{ input, output, rows: 1 },
+	);
+	await ready.promise;
+	input.write("prod");
+	input.write("\r");
+	await done;
+	expect(submitted).toBe("prod");
+	expect(screen.trimEnd()).toMatch(/prod$/);
 });
 
 it.each(["abort", "view", "keys"])(

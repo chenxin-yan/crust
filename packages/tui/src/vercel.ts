@@ -25,20 +25,19 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	if (options.rows === undefined && process.env.TERM?.toLowerCase() === "dumb") {
 		throw new NonInteractiveError("Full-screen TUI requires a terminal other than TERM=dumb.");
 	}
-	const { matchesShortcut, runApp } = await import("tui");
+	const { definePrimitive, matchesShortcut, releasePointer, runApp } = await import("tui");
 	signal?.throwIfAborted();
 
 	// runApp draws before returning its handle, and stop draws a final frame.
 	// Never stop recursively from a view or run a failed callback again.
 	let close: (() => void) | undefined;
-	let state: "running" | "stopping" | "final" | "closed" = "running";
+	let state: "running" | "stopping" | "closed" = "running";
 	let interrupted = false;
 	let failure: { error: unknown } | undefined;
 	function stop() {
 		if (state === "running") {
 			state = "stopping";
 			queueMicrotask(() => {
-				state = "final";
 				close?.();
 				state = "closed";
 			});
@@ -54,20 +53,39 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	if (state !== "running") {
 		return;
 	}
+	// Skipping a draw unmounts controls, losing focus and uncontrolled values. A
+	// non-modal layer takes the rest of the batch without drawing or moving focus.
+	const shield = definePrimitive({
+		name: "crust-stopping",
+		state: () => null,
+		api: () => null,
+		slots: (slot, Root) => ({
+			Root,
+			Cover: slot("cover", {
+				trap: { modal: false, keysFirst: () => true },
+				mouse: () => true,
+			}),
+		}),
+	});
 	const app = runApp({
 		...options,
 		// Explicit streams let tui detach data and resize listeners on stop.
 		input: options.input ?? process.stdin,
 		output: options.output ?? process.stdout,
 		view(frame) {
-			// Leave the rest of the input batch without clickable components. Only
-			// stop() draws the final frame, which inline apps leave on screen.
-			if (!failure && (state === "running" || state === "final")) {
+			if (state === "closed") {
+				return;
+			}
+			if (!failure) {
 				try {
 					view(frame);
 				} catch (error) {
 					fail(error);
 				}
+			}
+			if (state === "stopping") {
+				releasePointer(frame);
+				shield.Root(frame, {}, (root) => shield.Cover(root, frame.rect));
 			}
 		},
 		onFocusChange(focused) {
