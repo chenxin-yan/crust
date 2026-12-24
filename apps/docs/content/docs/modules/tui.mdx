@@ -2,29 +2,53 @@
 title: "TUI"
 ---
 
-Use `runTui()` to mount a full-screen [OpenTUI](https://github.com/anomalyco/opentui) app and wait for the terminal to be restored.
-
-<Callout type="warn" title="Bun only">
-  Run the app on Bun 1.4 or newer. `@crustjs/tui` does not support Node.js.
-</Callout>
+Use `runTui()` to run a terminal app and wait for the terminal to be restored. Choose [Vercel TUI](https://github.com/vercel-labs/tui) on Node.js 24+ or [OpenTUI](https://github.com/anomalyco/opentui) on Bun 1.4+.
 
 ## Install
 
-Install the adapter and OpenTUI core:
+Install the peer for the adapter you import. The command examples also use [`crustjs`](/docs/modules/core#install).
 
-```npm
+```npm title="Node.js — Vercel TUI"
+npm install @crustjs/tui tui
+```
+
+The `tui` package installs the scriptc compiler even when you run on Node.js. Leave `tui` bundled in a runtime package so users of your CLI do not install that toolchain.
+
+```npm title="Bun — OpenTUI"
 npm install @crustjs/tui @opentui/core
 ```
 
-The command examples also use [`crustjs`](/docs/modules/core#install). No framework renderer is required for the first example.
+Both adapters require terminal input and output and an interactive invocation. With redirected streams, [`--json`](/docs/modules/extensions/json), or typed `run()`, they reject with `NonInteractiveError` before mounting. Check `error.code === "NON_INTERACTIVE"` to handle both TUI and [prompt](/docs/modules/prompts#non-interactive-environments) failures.
 
 ## Quick example
+
+### Vercel TUI on Node.js
+
+Run `node src/cli.ts` in a terminal. Press **q** to quit normally or **Ctrl+C** to cancel.
+
+<include lang="ts" meta='title="src/cli.ts"'>
+  ../../../examples/modules/tui.ts
+</include>
+
+Import `runTui(mount, config?)` from `@crustjs/tui/vercel`. The synchronous `mount` callback receives `{ stop }` and returns Vercel TUI's `view` and optional `keys`. Pass the other terminal options, such as `mouse`, `input` and `output`, in `config` alongside the action's `signal`. The adapter runs terminal apps, not Vercel TUI's `agent` server.
+
+- Call `stop()` instead of exiting the process. Print results after `runTui()` resolves.
+- Return `false` for unhandled keys. An unhandled Ctrl+C rejects with `AbortError` and sets `process.exitCode` to 130. Aborting the signal rejects with its reason.
+- Synchronous errors from `view` or `keys` reject after restoration. Catch errors in component event handlers such as `onValueChange` and in asynchronous work. An uncaught exception there can cause Vercel TUI to restore the terminal and exit with code 1, bypassing Crust cleanup.
+- Vercel TUI handles OS signals separately. On SIGHUP, SIGINT, SIGQUIT or SIGTERM it restores the terminal, waits up to two seconds for `config.onSignal`, then exits the process. Put essential signal cleanup there rather than relying on code after `await runTui()`.
+
+<Callout type="warn" title="Suspended jobs in Bash">
+  With `tui` 0.5.3, terminating a suspended app with `kill %1` can reopen the alternate screen and
+  leave the job stopped. After Ctrl+Z, run `fg` and press Ctrl+C to quit instead.
+</Callout>
+
+### OpenTUI on Bun
 
 Run `bun run src/cli.ts` in a terminal. The app displays `Hello` until you press Ctrl+C.
 
 ```ts title="src/cli.ts"
 import { defineCommand, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { runTui } from "@crustjs/tui/opentui";
 import { TextRenderable } from "@opentui/core";
 
 const app = defineCommand("app").action(({ signal }) =>
@@ -39,11 +63,9 @@ const app = defineCommand("app").action(({ signal }) =>
 await execute(app);
 ```
 
-## `runTui(mount, config?)`
+## OpenTUI: `runTui(mount, config?)` [#runtuimount-config]
 
-`mount` receives the OpenTUI renderer and may be async. `config` accepts OpenTUI's `CliRendererConfig` plus `signal`. See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
-
-`runTui()` requires terminal stdin and stdout and an interactive invocation. With redirected streams, [`--json`](/docs/modules/extensions/json), or typed `run()`, it throws `NonInteractiveError` before mounting. Check `error.code === "NON_INTERACTIVE"` to handle both TUI and [prompt](/docs/modules/prompts#non-interactive-environments) failures.
+Import `runTui` from `@crustjs/tui/opentui`. `mount` receives the OpenTUI renderer and may be async. `config` accepts OpenTUI's `CliRendererConfig` plus `signal`. See the [declaration](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/opentui.ts).
 
 ### Core
 
@@ -68,7 +90,7 @@ preload = ["@opentui/solid/preload"]
 
 ```tsx title="src/cli.tsx"
 import { defineCommand, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { runTui } from "@crustjs/tui/opentui";
 import { render } from "@opentui/solid";
 
 const app = defineCommand("app").action(({ signal }) =>
@@ -88,7 +110,7 @@ Set `"jsx": "react-jsx"` and `"jsxImportSource": "@opentui/react"` in `tsconfig.
 
 ```tsx title="src/cli.tsx"
 import { defineCommand, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { runTui } from "@crustjs/tui/opentui";
 import { createRoot } from "@opentui/react";
 
 const app = defineCommand("app").action(({ signal }) =>
@@ -100,10 +122,15 @@ await execute(app);
 
 ## Compiling
 
+**Vercel TUI:** Use a [Node.js runtime package](/docs/guide/build-and-distribution#choose-an-artifact-to-ship). No renderer plugin is required.
+
+**OpenTUI:** For a Bun runtime package, set `crust.external` to `["@opentui/core"]` to [keep the native renderer outside the JavaScript bundle](/docs/guide/build-and-distribution#keep-dependencies-external). For a standalone Bun binary, bundle the renderer instead:
+
 ```json title="package.json"
 {
   "bin": { "app": "src/cli.tsx" },
   "crust": {
+    "runtime": "bun",
     "artifact": "binary",
     "bunPlugins": ["@opentui/solid/bun-plugin"]
   }
@@ -112,4 +139,4 @@ await execute(app);
 
 The [`bin`](/docs/modules/crust#commands-and-entries-bin) entry above is for Solid. Its preload does not apply to compilation, so also list `@opentui/solid/bun-plugin` in [`crust.bunPlugins`](/docs/guide/build-and-distribution#add-bun-bundler-plugins). React and core apps need no bundler plugin.
 
-On Linux, compiling needs both the glibc and musl native OpenTUI packages (`bun install --libc "*"`). Cross-compiling needs every platform's native OpenTUI package installed (`bun install --os "*" --cpu "*" --libc "*"`).
+On Linux, compiling an OpenTUI binary needs both the glibc and musl native OpenTUI packages (`bun install --libc "*"`). Cross-compiling needs every platform's native OpenTUI package installed (`bun install --os "*" --cpu "*" --libc "*"`).

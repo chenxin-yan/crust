@@ -1,12 +1,12 @@
-// Runs one runTui scenario on Bun and prints what it observed; test/index.test.ts
-// spawns this per test and owns every assertion. @crustjs/tui supports Bun only,
+// Runs one runTui scenario on Bun and prints what it observed; test/opentui.test.ts
+// spawns this per test and owns every assertion. OpenTUI requires Bun here,
 // while the test runner lives on Node.
 import { PassThrough, Writable } from "node:stream";
 
 import { KeyEvent } from "@opentui/core";
 import type { CliRenderer, CliRendererConfig, ParsedKey } from "@opentui/core";
 
-import { runTui } from "../../src/index.ts";
+import { runTui } from "../../src/opentui.ts";
 import { asReadStream, asWriteStream } from "../support/helpers.ts";
 
 class TtyInput extends PassThrough {

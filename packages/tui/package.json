@@ -1,7 +1,7 @@
 {
 	"name": "@crustjs/tui",
 	"version": "0.2.0",
-	"description": "Bun-only OpenTUI lifecycle runner for full-screen terminal apps and Crust Command Actions",
+	"description": "Run OpenTUI on Bun or Vercel TUI on Node.js with terminal restoration and cancellation",
 	"type": "module",
 	"sideEffects": false,
 	"license": "MIT",
@@ -19,6 +19,7 @@
 		"cli",
 		"tui",
 		"opentui",
+		"vercel",
 		"terminal",
 		"bun",
 		"typescript"
@@ -28,9 +29,13 @@
 		"dist"
 	],
 	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
+		"./opentui": {
+			"types": "./dist/opentui.d.ts",
+			"import": "./dist/opentui.js"
+		},
+		"./vercel": {
+			"types": "./dist/vercel.d.ts",
+			"import": "./dist/vercel.js"
 		}
 	},
 	"publishConfig": {
@@ -47,18 +52,27 @@
 	},
 	"peerDependencies": {
 		"@opentui/core": "^0.9.0",
+		"tui": "^0.5.3",
 		"typescript": ">=5.9.0"
 	},
 	"peerDependenciesMeta": {
+		"@opentui/core": {
+			"optional": true
+		},
+		"tui": {
+			"optional": true
+		},
 		"typescript": {
 			"optional": true
 		}
 	},
 	"devDependencies": {
 		"@opentui/core": "^0.9.19",
+		"tui": "^0.5.3",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
-		"bun": ">=1.4.0"
+		"bun": ">=1.4.0",
+		"node": ">=24"
 	}
 }
