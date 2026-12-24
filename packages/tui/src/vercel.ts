@@ -31,11 +31,11 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 	// runApp draws before returning its handle, and stop draws a final frame.
 	// Never stop recursively from a view or run a failed callback again.
 	let close: (() => void) | undefined;
-	let stopping = false;
+	let state: "running" | "stopping" | "closed" = "running";
 	let failure: { error: unknown } | undefined;
 	function stop() {
-		if (!stopping) {
-			stopping = true;
+		if (state === "running") {
+			state = "stopping";
 			queueMicrotask(() => close?.());
 		}
 	}
@@ -46,7 +46,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 
 	const { view, keys } = mount({ stop });
 	signal?.throwIfAborted();
-	if (stopping) {
+	if (state !== "running") {
 		return;
 	}
 	const app = runApp({
@@ -55,7 +55,8 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		input: options.input ?? process.stdin,
 		output: options.output ?? process.stdout,
 		view(frame) {
-			if (!failure) {
+			// Keep the final frame on normal stop, but never re-enter user code on interrupt.
+			if (!failure && state !== "closed") {
 				try {
 					view(frame);
 				} catch (error) {
@@ -64,7 +65,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 			}
 		},
 		onFocusChange(focused) {
-			if (stopping) {
+			if (state !== "running") {
 				return;
 			}
 			try {
@@ -74,8 +75,10 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 			}
 		},
 		keys(key, frame) {
-			if (stopping) {
-				return true;
+			if (state !== "running") {
+				// Consume shortcuts until a queued stop runs. After Ctrl+C, true would
+				// request a redraw on a terminal tui has already given back.
+				return state === "stopping";
 			}
 			try {
 				if (keys?.(key, frame)) {
@@ -83,7 +86,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 				}
 				// tui handles the interrupt synchronously but keeps routing the input batch.
 				if (matchesShortcut(key, "ctrl+c")) {
-					stopping = true;
+					state = "closed";
 				}
 				return false;
 			} catch (error) {
@@ -111,7 +114,7 @@ export async function runTui(mount: TuiMount, config: RunTuiConfig = {}): Promis
 		}
 	} finally {
 		close = undefined;
-		stopping = true;
+		state = "closed";
 		signal?.removeEventListener("abort", stop);
 	}
 }

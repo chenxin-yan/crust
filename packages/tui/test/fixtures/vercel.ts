@@ -5,6 +5,9 @@ try {
 	await runTui(
 		() => ({
 			view() {
+				if (!process.stdin.isRaw) {
+					throw new Error("redrew after terminal restoration");
+				}
 				if (sent) {
 					return;
 				}
@@ -15,7 +18,7 @@ try {
 					} else if (process.argv[2] === "focus") {
 						process.stdin.emit("data", Buffer.from("\u001b[I"));
 					} else {
-						process.stdin.emit("data", Buffer.from("\u0003x"));
+						process.stdin.emit("data", Buffer.from("\u0003x\u0003"));
 					}
 				});
 			},
