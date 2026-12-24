@@ -454,6 +454,7 @@ function targets(mode) {
 		crustBuilds.filter((entry) => mode.crustBuilds.includes(entry.kind))) {
 		all.push({
 			label: built.label,
+			workload: mode.workload,
 			file: join(crustBuildBin(built.id), "bench.js"),
 			fixture: true,
 			tree: built.tree,
@@ -594,9 +595,13 @@ function benchmark(mode, scenario, batch, round) {
 		],
 		{ env: environment(mode), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
 	);
+	// A comparison batch has one target. Paired targets share the deferred mode's
+	// floor, not its workload name. A full-run warning applies to the entire batch.
 	const title = comparing
-		? `${mode.short} · ${mode.workload?.name ?? "benchmark CLI"}`
-		: mode.title;
+		? `${mode.short} · ${batch[0].workload?.name ?? mode.workload?.name ?? "benchmark CLI"}`
+		: batch.some((target) => target.workload === direct)
+			? `${mode.title} and direct`
+			: mode.title;
 	const label = [title, scenario.args.join(" "), comparing && batch[0].label, `round ${round}`]
 		.filter(Boolean)
 		.join(" · ");
