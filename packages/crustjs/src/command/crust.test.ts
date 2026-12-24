@@ -141,6 +141,28 @@ describe(".flags() records", () => {
 		});
 	});
 
+	it("reads the whole record once before copying any definitions", async () => {
+		const reads: Array<string> = [];
+		const app = defineCommand("test").flags({
+			get first() {
+				reads.push("first");
+				return {
+					type: "string" as const,
+					get description() {
+						reads.push("description");
+						return "First flag";
+					},
+				};
+			},
+			get second() {
+				reads.push("second");
+				return { type: "boolean" as const };
+			},
+		});
+		expect((await snapshotApp(app)).flags.first?.description).toBe("First flag");
+		expect(reads).toEqual(["first", "second", "description"]);
+	});
+
 	it("copies each definition and ignores symbol keys TypeScript did not see", async () => {
 		const out = { type: "string" as const, short: "o" };
 		const hidden = Symbol("hidden");

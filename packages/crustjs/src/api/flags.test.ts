@@ -48,6 +48,19 @@ describe("defineFlag(def)", () => {
 		});
 	});
 
+	it("owns and freezes exclusive members without freezing caller data", () => {
+		const member = { type: "string" as const, aliases: ["src"] };
+		const flags = { source: member };
+		const group = defineFlag({ type: "exclusive", flags });
+		member.aliases.push("later");
+		expect(group.flags.source.aliases).toEqual(["src"]);
+		expect(Object.isFrozen(group.flags)).toBe(true);
+		expect(Object.isFrozen(group.flags.source)).toBe(true);
+		expect(Object.isFrozen(group.flags.source.aliases)).toBe(true);
+		expect(Object.isFrozen(flags)).toBe(false);
+		expect(Object.isFrozen(member)).toBe(false);
+	});
+
 	it("checks the definition eagerly without a name", () => {
 		expect(() => defineFlag({ type: "boolean", short: "xx" })).toThrow(
 			expect.objectContaining({
