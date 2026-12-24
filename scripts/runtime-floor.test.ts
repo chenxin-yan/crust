@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
-import { floorRuntime } from "../packages/crust/tests/helpers.ts";
+import { floorRuntime } from "../packages/crust/test/support/helpers.ts";
 
 // Exercise the public entry points shared by both runtimes at the versions Core promises.
 it.each(["node", "bun"] as const)(

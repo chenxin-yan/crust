@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	reapBoundedProcesses,
 	runBoundedProcess,
-} from "../packages/crust/tests/bounded-process.ts";
+} from "../packages/crust/test/support/bounded-process.ts";
 
 let root: string;
 let artifacts: string;

@@ -28,7 +28,7 @@ export default defineConfig({
 			// An empty list, not omitted: tsdown falls back to the JS list otherwise.
 			dts: { alwaysBundle: [] },
 		},
-		// This package.json is never published as-is; tests/library.integration.test.ts
+		// This package.json is never published as-is; test/library.integration.test.ts
 		// runs publint and attw against the staged root package instead.
 		publint: false,
 		attw: false,

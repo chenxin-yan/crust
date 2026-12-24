@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus
 import {
 	reapBoundedProcesses,
 	runBoundedProcess,
-} from "../packages/crust/tests/bounded-process.ts";
+} from "../packages/crust/test/support/bounded-process.ts";
 import type { ReportArea } from "./perf-report.ts";
 
 const testRoot = join(tmpdir(), `package-size-report-${process.pid}`);

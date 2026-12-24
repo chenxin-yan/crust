@@ -15,7 +15,7 @@ export default defineConfig({
 			},
 			"check:types:task": {
 				...libraryTasks["check:types:task"],
-				command: "tsc --noEmit && tsc --noEmit -p tests/fixtures/tsconfig.json",
+				command: "tsc --noEmit && tsc --noEmit -p test/fixtures/tsconfig.json",
 			},
 		},
 	},

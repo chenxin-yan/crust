@@ -93,7 +93,7 @@ export default defineConfig({
 			// Its own pnpm workspace: the workspace install does not resolve the libraries it imports.
 			"benchmarks/",
 			// Type-checked by its test with TypeScript 7.1 and a content mapper, which lint does not run.
-			"packages/crustjs/tests/openapi/fixtures/typed-client/",
+			"packages/crustjs/test/consumer/",
 		],
 		overrides: [
 			{
@@ -131,7 +131,6 @@ export default defineConfig({
 					"packages/create-crust/**",
 					"packages/prompts/src/testing.ts",
 					"packages/crustjs/src/testing/**",
-					"packages/crustjs/tests/testing/**",
 				],
 				rules: {
 					"eslint/no-restricted-imports": "off",
@@ -147,8 +146,7 @@ export default defineConfig({
 					"**/*.spec.ts",
 					"**/*.spec.tsx",
 					// Helpers and fixtures the tests import or spawn.
-					"**/tests/**",
-					"**/test-helpers.ts",
+					"**/test/**",
 				],
 				rules: {
 					// The preset turns these off in `*.test.ts`; tests keep them.
@@ -173,7 +171,7 @@ export default defineConfig({
 			{
 				files: ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
 				rules: {
-					// The Vitest defaults plus the assertions in packages/crust/tests/perf-budget.ts.
+					// The Vitest defaults plus the assertions in packages/crust/test/support/perf-budget.ts.
 					"vitest/expect-expect": [
 						"error",
 						{
@@ -223,7 +221,7 @@ export default defineConfig({
 			},
 			{
 				// Fixtures are CLI programs whose output the tests read.
-				files: ["**/tests/fixtures/**"],
+				files: ["**/test/fixtures/**"],
 				rules: {
 					"eslint/no-console": "off",
 				},

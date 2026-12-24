@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { formatPromptLine, formatSubmitted, moveCursor } from "../../src/core/utils.ts";
+
+describe("formatSubmitted", () => {
+	it("formats values with and without a message", () => {
+		expect(formatSubmitted("✔", "Name?", "Alice")).toBe("✔ Name? Alice");
+		expect(formatSubmitted("✔", undefined, "Alice")).toBe("✔ Alice");
+	});
+});
+
+describe("formatPromptLine", () => {
+	it("formats content with and without a message", () => {
+		expect(formatPromptLine("○", "Name?", "Alice")).toBe("○ Name?\n  Alice");
+		expect(formatPromptLine("○", undefined, "Alice")).toBe("○ Alice");
+	});
+});
+
+describe("moveCursor", () => {
+	it("wraps and updates the viewport", () => {
+		expect(moveCursor(0, 5, -1, 0, 3)).toEqual({ cursor: 4, scrollOffset: 2 });
+		expect(moveCursor(4, 5, 1, 2, 3)).toEqual({ cursor: 0, scrollOffset: 0 });
+	});
+
+	it("keeps an empty list at the origin", () => {
+		expect(moveCursor(0, 0, -1, 0, 3)).toEqual({ cursor: 0, scrollOffset: 0 });
+		expect(moveCursor(0, 0, 1, 0, 3)).toEqual({ cursor: 0, scrollOffset: 0 });
+	});
+});

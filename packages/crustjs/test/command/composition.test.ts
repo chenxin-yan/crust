@@ -1,0 +1,251 @@
+import type { StandardSchema } from "@crustjs/utils/schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+	execute,
+	defineCommand,
+	defineContext,
+	defineExtension,
+	defineFlag,
+} from "../../src/index.ts";
+import type { ContextBag } from "../../src/index.ts";
+import { executeCrust } from "../support/helpers.ts";
+import type { Equal, Expect } from "../support/helpers.ts";
+
+describe("integration: Context-owned flag → derived Context and descendant", () => {
+	it("routes before the subcommand and passes schema output to setup and action", async () => {
+		const schema: StandardSchema<string | undefined, number> = {
+			"~standard": {
+				version: 1,
+				vendor: "test",
+				validate: (value) => ({ value: Number(value) }),
+			},
+		};
+		const apiKey = defineFlag({
+			type: "string",
+			short: "k",
+			aliases: ["token"],
+			schema,
+		});
+		const auth = defineContext("auth")
+			.flags({ "api-key": apiKey })
+			.setup(({ flags }) => ({
+				credential: flags["api-key"],
+			}));
+		const deploy = defineCommand("deploy")
+			.use(auth)
+			.action(async ({ ctx, stdout }) => {
+				const identity = await ctx.auth;
+				stdout(`${identity.credential.constructor.name.toLowerCase()}:${identity.credential}`);
+			});
+		const app = defineCommand("cli").provide(auth()).use(auth).add(deploy);
+
+		const result = await executeCrust(app, ["--token=42", "deploy"]);
+		expect(result.stdout).toContain("number:42");
+		expect(result.exitCode).toBe(0);
+	});
+
+	it("routes Context-owned flags at a mid-path position without propagating parent locals", async () => {
+		const verbose = defineFlag({ type: "boolean" });
+		const logging = defineContext("logging")
+			.flags({ verbose })
+			.setup(({ flags }) => ({
+				verbose: flags.verbose === true,
+			}));
+		const app = defineCommand("cli")
+			.flags({ "root-only": { type: "boolean" } })
+			.provide(logging())
+			.add(
+				defineCommand("group")
+					.use(logging)
+					.add(
+						defineCommand("deploy")
+							.use(logging)
+							.action(async ({ ctx, stdout }) => stdout(`verbose=${(await ctx.logging).verbose}`)),
+					),
+			);
+
+		expect((await executeCrust(app, ["group", "--verbose", "deploy"])).stdout).toContain(
+			"verbose=true",
+		);
+		const localResult = await executeCrust(app, ["group", "deploy", "--root-only"]);
+		expect(localResult.exitCode).toBe(2);
+		expect(localResult.stderr).toContain("Unknown flag");
+	});
+
+	it("enforces a required Context-owned flag on a descendant", async () => {
+		const token = defineFlag({ type: "string", required: true });
+		const auth = defineContext("auth")
+			.flags({ token })
+			.setup(() => ({}));
+		const app = defineCommand("cli")
+			.provide(auth())
+			.add(
+				defineCommand("deploy")
+					.use(auth)
+					.action(() => {}),
+			);
+
+		const result = await executeCrust(app, ["deploy"]);
+		expect(result.exitCode).toBe(2);
+		expect(result.stderr).toContain('Missing required flag "--token"');
+	});
+
+	it("accepts an owned flag of an unrequired Context without constructing it", async () => {
+		let built = 0;
+		const token = defineFlag({ type: "string" });
+		const auth = defineContext("auth")
+			.flags({ token })
+			.setup(({ flags }) => {
+				built++;
+				return flags;
+			});
+		const app = defineCommand("cli")
+			.provide(auth())
+			.add(
+				defineCommand("deploy")
+					.use(auth)
+					.action(({ flags, stdout }) => {
+						stdout(`token=${String(flags.token)}`);
+					}),
+			);
+
+		const result = await executeCrust(app, ["deploy", "--token", "secret"]);
+		expect(result.stdout).toContain("token=secret");
+		expect(result.exitCode).toBe(0);
+		expect(built).toBe(0);
+	});
+});
+
+describe("integration: nested added definitions end-to-end", () => {
+	it("3-level nested definitions execute correctly", async () => {
+		const verbose = defineFlag({ type: "boolean", short: "v" });
+		const timeout = defineFlag({ type: "number", default: 30 });
+		const logging = defineContext("logging")
+			.flags({ verbose })
+			.setup(({ flags }) => flags);
+		const remoteConfig = defineContext("remote-config")
+			.flags({ timeout })
+			.setup(({ flags }) => flags);
+		const app = defineCommand("git")
+			.provide(logging())
+			.add(
+				defineCommand("remote")
+					.use(logging)
+					.provide(remoteConfig())
+					.add(
+						defineCommand("add")
+							.use(logging)
+							.use(remoteConfig)
+							.args({ name: "name", type: "string", required: true })
+							.action(async ({ args, ctx, stdout }) => {
+								stdout(
+									`add remote=${args.name} verbose=${(await ctx.logging).verbose} timeout=${(await ctx["remote-config"]).timeout}`,
+								);
+							}),
+					),
+			);
+
+		const result = await executeCrust(app, [
+			"remote",
+			"add",
+			"origin",
+			"--verbose",
+			"--timeout",
+			"60",
+		]);
+		expect(result.stdout).toContain("add remote=origin verbose=true timeout=60");
+		expect(result.exitCode).toBe(0);
+	});
+});
+
+describe("integration: split-file definitions end-to-end", () => {
+	const verbose = defineFlag({ type: "boolean" });
+	const logging = defineContext("logging")
+		.flags({ verbose })
+		.setup(({ flags }) => flags);
+	const listCommand = defineCommand("list")
+		.use(logging)
+		.flags({ format: { type: "string", default: "table" } })
+		.args({ name: "resource", type: "string", required: true })
+		.action(async ({ args, flags, ctx, stdout }) => {
+			stdout(`list ${args.resource} format=${flags.format} verbose=${(await ctx.logging).verbose}`);
+		});
+
+	it("reuses a definition across satisfying parents, renamed via .as()", async () => {
+		const first = defineCommand("first").provide(logging()).add(listCommand);
+		// Another same-name factory may satisfy the `.use(logging)` if it owns the same flags.
+		const defaultLogging = defineContext("logging")
+			.flags({ verbose })
+			.setup(({ flags }) => ({ verbose: flags.verbose ?? true }));
+		const second = defineCommand("second").provide(defaultLogging()).add(listCommand.as("show"));
+
+		expect((await executeCrust(first, ["list", "pods"])).stdout).toContain("verbose=undefined");
+		expect((await executeCrust(second, ["show", "pods"])).stdout).toContain("verbose=true");
+	});
+});
+
+describe("integration: public API", () => {
+	it("infers pulled Context values in added definitions", async () => {
+		const calls: Array<string> = [];
+		const verbose = defineFlag({ type: "boolean" });
+		const db = defineContext("db").setup((_input, options: { url: string }) => ({
+			url: options.url,
+			query(sql: string) {
+				calls.push(`${options.url}:${sql}`);
+			},
+		}));
+
+		const logging = defineContext("logging")
+			.flags({ verbose })
+			.setup(({ flags }) => ({
+				verbose: flags.verbose === true,
+			}));
+		const deploy = defineCommand("deploy")
+			.use(logging)
+			.use(db)
+			.args({ name: "target", type: "string", required: true })
+			.flags({ env: { type: "string", default: "prod" } })
+			.action(async ({ args, flags, ctx }) => {
+				const log = await ctx.logging;
+				const database = await ctx.db;
+				type _target = Expect<Equal<typeof args.target, string>>;
+				type _env = Expect<Equal<typeof flags.env, string>>;
+				type _verbose = Expect<Equal<typeof log.verbose, boolean>>;
+				type _dbUrl = Expect<Equal<typeof database.url, string>>;
+
+				database.query(`${args.target}:${flags.env}:${log.verbose}`);
+			});
+
+		const app = defineCommand("my-cli")
+			.provide(logging())
+			.provide(db({ url: "memory://test" }))
+			.add(deploy);
+
+		await execute(app, { argv: ["deploy", "api", "--verbose"] });
+
+		expect(calls).toEqual(["memory://test:api:prod:true"]);
+	});
+
+	it("loads extensions separately from command context", async () => {
+		let actionVersion: unknown;
+		let wrapperCalled = false;
+		const version = defineExtension("version")
+			.flags({ version: { type: "boolean" } })
+			.preRun(() => {
+				wrapperCalled = true;
+			});
+
+		const app = defineCommand("my-cli")
+			.extend(version)
+			.action(({ flags, ctx }) => {
+				type _ctx = Expect<Equal<typeof ctx, ContextBag>>;
+				actionVersion = flags.version;
+			});
+
+		await execute(app, { argv: ["--version"] });
+
+		expect(wrapperCalled).toBe(true);
+		expect(actionVersion).toBe(true);
+	});
+});
