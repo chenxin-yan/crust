@@ -87,6 +87,68 @@ describe("apiClient()", () => {
 		]);
 	});
 
+	it("indexes paths once and models only the distinct operations called", async () => {
+		const indexed: Array<string> = [];
+		const modeled: Array<string> = [];
+		const operation = (id: string) => ({
+			get operationId() {
+				indexed.push(id);
+				return id;
+			},
+			get responses() {
+				modeled.push(id);
+				return { "200": { description: "OK" } };
+			},
+		});
+		const client = apiClient({
+			spec: {
+				openapi: "3.1.0",
+				paths: {
+					"/users/{id}": { $ref: "#/components/pathItems/user" },
+					"/status": { get: operation("status") },
+					"/unused": { get: operation("unused") },
+				},
+				components: {
+					pathItems: { user: { ...spec.paths["/users/{id}"], get: operation("user") } },
+				},
+			},
+			baseUrl,
+			fetch: async (url) => Response.json(url.pathname),
+		});
+		const app = defineCommand("tool")
+			.extend(client)
+			.use(client)
+			.action(async ({ ctx }) => {
+				const api = await ctx.api;
+				return [
+					await api.call("user", { path: { id: "1" } }),
+					await api.call("status"),
+					await api.call("user", { path: { id: "2" } }),
+				];
+			});
+		expect(await run(app, [])).toMatchObject({
+			status: "completed",
+			result: ["/v1/users/1", "/v1/status", "/v1/users/2"],
+		});
+		expect(indexed).toEqual(["user", "status", "unused"]);
+		expect(modeled).toEqual(["user", "status"]);
+	});
+
+	it("does not call an operation in an unsupported document", async () => {
+		const fetch = vi.fn(async () => Response.json({}));
+		const client = apiClient({ spec: { swagger: "2.0", paths: spec.paths }, baseUrl, fetch });
+		const app = defineCommand("tool")
+			.extend(client)
+			.use(client)
+			.action(async ({ ctx }) => (await ctx.api).call("getUser", { path: { id: "1" } }));
+
+		expect(await run(app, [])).toMatchObject({
+			status: "failed",
+			error: new Error('api: no operation "getUser" in the OpenAPI document'),
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it("rejects an unknown operation and invalid input before auth or fetch", async () => {
 		const auth = vi.fn(() => ({ authorization: "test" }));
 		const fetch = vi.fn(async () => Response.json({}));

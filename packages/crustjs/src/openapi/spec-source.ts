@@ -6,7 +6,7 @@ import { isUrl } from "@crustjs/utils/url";
 import { CrustError } from "../errors.ts";
 import type { ClientOptions } from "./api-client.ts";
 import type { SpecDocument } from "./api-command.ts";
-import { operationLabel, operations } from "./operations.ts";
+import { operationLookup } from "./operations.ts";
 import type { Operation } from "./operations.ts";
 import { givenJson } from "./schema.ts";
 
@@ -53,19 +53,10 @@ export function specSource(options: ClientOptions, caller: "defineApi" | "apiCli
 
 	let loaded: SpecDocument | undefined;
 	const document = (): SpecDocument => (loaded ??= fromUrl ? readSpec(spec, id) : givenJson(spec));
-	let byId: Map<string, Array<Operation>> | undefined;
+	let lookup: ReturnType<typeof operationLookup> | undefined;
 	const findOperation = async (operationId: string): Promise<Operation> => {
-		byId ??= Map.groupBy(operations(document()).operations, (op) => op.id);
-		const found = byId.get(operationId) ?? [];
-		const [operation] = found;
-		if (operation === undefined || found.length > 1) {
-			throw new Error(
-				operation === undefined
-					? `api: no operation "${operationId}" in the OpenAPI document`
-					: `api: the operationId "${operationId}" is ambiguous (${found.map((op) => operationLabel(op.method, op.path)).join(", ")})`,
-			);
-		}
-		return operation;
+		lookup ??= operationLookup(document());
+		return lookup(operationId);
 	};
 
 	return { id, isUrl: fromUrl, baseUrl, fetch, findOperation, document };
