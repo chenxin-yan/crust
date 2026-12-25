@@ -38,7 +38,7 @@ A store like this one replaces its whole file on every `write()`. To change part
 - Malformed JSON and non-object roots reject with `PARSE` (never falling back to defaults); `write()` replaces such a file.
 - Store files must be regular files (or symlinks to regular files unless using a [strict lock](#strict-lock)) under 16 MiB. Reading a non-regular file or one larger than 16 MiB rejects with `PATH` without reading past the limit.
 - A mutation whose serialized output exceeds 16 MiB rejects with `VALIDATION` (an issue with `path: ""`) and leaves the file untouched.
-- Writes replace the file atomically. On Unix they preserve existing ownership and mode unless `access` sets mode bits.
+- Writes replace the file atomically. Writing to a file symlink replaces the link, not its target. On Unix, ordinary file replacements preserve ownership and mode unless `access` sets mode bits.
 - `store.filePath` is the file's absolute path.
 
 ### Reading without throwing
@@ -61,12 +61,7 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| Lock           | For                                                                |
-| -------------- | ------------------------------------------------------------------ |
-| `fileLock()`   | Files shared by multiple processes, such as config files.          |
-| `strictLock()` | Private files that must never lose an update, such as credentials. |
-
-`lock` accepts only `fileLock()` or `strictLock()` from the same `@crustjs/store` instance (anything else throws `DEFINITION`).
+Both locks serialize updates. Use `fileLock()` for shared settings or [`strictLock()`](#strict-lock) for private files that need additional filesystem checks. Import the lock and `createStore` from the same `@crustjs/store` instance or creation fails with `DEFINITION`.
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
@@ -83,7 +78,7 @@ An unlocked store only replaces (`write()`) or deletes (`reset()`) its whole fil
 
 ### Strict lock
 
-`strictLock()` is for private files that must never lose an update, such as credentials. It adds symlink, directory, and file checks to the shared locking protocol and refuses unsafe targets with `PATH` (`details.reason`):
+`strictLock()` adds symlink, directory, and file checks to the shared locking protocol and refuses unsafe targets with `PATH` (`details.reason`):
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 

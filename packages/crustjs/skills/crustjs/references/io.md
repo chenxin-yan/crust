@@ -2,7 +2,7 @@
 
 ## Pick the stdout contract
 
-Use `stdout()` in `.action()` to write directly, and `.print()` after the action to present returned data when no renderer takes over. Bare results never print. Return text from the printer for a line, or use its `stdout.write(chunk)` for exact framing. Send live diagnostics with the action's `stderr()`. Direct process and console writes bypass invocation capture.
+Use `stdout()` for direct writes. Returning data alone doesn't print it: supply `.print()` for text or a renderer for machine output. Return text from the printer for a line, or use its `stdout.write(chunk)` for exact framing. Send live diagnostics with the action's `stderr()`. Direct process and console writes bypass invocation capture.
 
 - For machine output install `json()` from `crustjs/extensions`. Under `--json`, the renderer skips the printer and moves action and Context stdout writes to stderr. Return JSON data, converting dates to strings and avoiding class instances, cycles and non-finite numbers. An ordinary `undefined` result prints no JSON.
 - Piping alone never selects JSON. In `.print((rows, { stdout }) => …)`, check `stdout.isTTY` to choose a table for terminals and TSV for pipes. Declare `@crustjs/format` directly for table layout and `@crustjs/style` for appearance if used. Bind styles to the actual writer.
@@ -11,6 +11,6 @@ Use `stdout()` in `.action()` to write directly, and `.print()` after the action
 
 ## Respect the input and exit boundaries
 
-Check `stdin.isTTY` before waiting for piped data. Use `await stdin.text()` for bounded input or iterate `stdin.stream()` for chunks. Give stdin one consumer: `--input -` already reads it. Forward `signal` to pending work and let cancellation unwind cleanup.
+Check `stdin.isTTY` before waiting for piped data. Use `await stdin.text()` for bounded input or iterate `stdin.stream()` for chunks. Give stdin one consumer: [`jsonInput()`](extensions.md) consumes it for `--input -`. Forward `signal` to pending work and let cancellation unwind cleanup.
 
-Throw an actionable error for failure; don't also print it. Add a stable `code` for machine consumers. For a successful computation with a nonzero status (for example, differences found), use the action's `exitCode(n)` and return the result. Action and result decision codes must be integers from 0 to 255; thrown errors can override the failure status with 1 to 255. `execute()` owns process status. Check text, pipe and JSON modes separately, including a failed invocation with clean stdout.
+Throw an actionable `Error` for application failures. Reserve `CrustError` for the framework. Don't print the error twice or call `process.exit()`: that bypasses cleanup. Add a stable `code` for machine consumers. For a successful computation with a nonzero status (for example, differences found), use the action's `exitCode(n)` and return the result. Action and result decision codes must be integers from 0 to 255; thrown errors can override the failure status with 1 to 255. `execute()` owns process status. Check text, pipe and JSON modes separately, including a failed invocation with clean stdout.

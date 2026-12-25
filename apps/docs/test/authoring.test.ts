@@ -81,13 +81,15 @@ it("rejects translations with missing or mismatched examples", async () => {
 // The installable Markdown must work without a checkout, but shared code belongs to the docs examples.
 const shared = [
 	["auth", "SKILL", "modules/auth", "client"],
-	["crustjs", "references/contexts", "api/crust", "define", "root", "run", "at"],
+	["crustjs", "references/contexts", "api/crust", "define", "root"],
 	["crustjs", "references/testing", "modules/testing", "interactive"],
 	["effect", "SKILL", "modules/effect", "schemas"],
+	["log", "SKILL", "modules/log", "machine"],
 	["mcp", "SKILL", "modules/mcp", "extension"],
 	["progress", "SKILL", "modules/progress", "spinner"],
 	["prompts", "references/testing", "modules/prompts", "custom"],
 	["store", "SKILL", "modules/store", "lock"],
+	["style", "SKILL", "modules/style", "control"],
 ] as const;
 
 function exampleRegion(source: string, region: string): string {

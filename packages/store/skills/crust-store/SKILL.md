@@ -1,13 +1,13 @@
 ---
 name: crust-store
-description: Persist typed settings or shared JSON state with @crustjs/store. Use for missing or invalid files, concurrent edits, private state and lock failures.
+description: Use when persisting typed settings or shared JSON state with @crustjs/store, including concurrent edits, malformed files and lock recovery.
 ---
 
 # Choose what a write may replace
 
-Check the installed `@crustjs/store` declarations and every writer of the same file before changing its schema or lock protocol. Stop all writers before switching lock protocols. A writer that takes locks by age can steal a live lock.
+Identify all writers before changing a schema or lock protocol. Stop them before switching protocols: a writer that takes locks by age can steal a live lock.
 
-- **Whole state, one writer:** `createStore` with `fields` gives typed reads and atomic replacement with `write(state)`. An unlocked write drops undeclared keys. Atomic replacement alone cannot protect a read followed by a write from another process.
+- **Whole state, one writer:** `createStore` with `fields` gives typed reads and atomic replacement with `write(state)`. An unlocked write drops undeclared keys. Replacement overwrites a file symlink, not its target. Atomic replacement alone doesn't prevent lost updates between a read and a write.
 - **Shared settings:** give all writers the same lock policy. Use `patch` for known keys and `update` when the next value depends on current state. Both operations require a lock. Locked stores retain unknown disk keys by default, even though `read()` only returns declared fields.
 
 ```ts
@@ -33,4 +33,4 @@ await settings.update((current) => ({ ...current, theme: "dark" }));
 
 Use an absolute `dirPath` such as `configDir(app)` for preferences or `stateDir(app)` for runtime state. Use a bare file stem as `name`. Defaults are applied in memory; `read()` does not create a file. Use `safeRead()` if absence means first run: branch on `missing`, `valid` (use `config`) and `invalid` (surface `error`). Treating invalid data as missing can destroy recoverable settings on the next save.
 
-Test in an isolated absolute directory. Check a missing file, persisted `false`, and malformed JSON left intact. For a counter, race two locked increments and assert both survive the next read.
+Test in an isolated absolute directory. Check a missing file, persisted `false`, and malformed JSON left intact. For a counter, race locked increments in two processes and assert both survive the next read.

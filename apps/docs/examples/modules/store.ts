@@ -1,8 +1,8 @@
 //#region store
-import { createStore, stateDir } from "@crustjs/store";
+import { configDir, createStore } from "@crustjs/store";
 
 const store = createStore({
-	dirPath: stateDir("crust-store-example"),
+	dirPath: configDir("crust-store-example"),
 	name: "settings",
 	fields: {
 		theme: { type: "string", default: "light" },
@@ -17,7 +17,7 @@ console.log(initial);
 
 import { join } from "node:path";
 
-import { configDir, CrustStoreError, fileLock, strictLock, withLock } from "@crustjs/store";
+import { CrustStoreError, fileLock, stateDir, strictLock, withLock } from "@crustjs/store";
 import { lockedFile, strictFile } from "@crustjs/store/file";
 
 //#region lock

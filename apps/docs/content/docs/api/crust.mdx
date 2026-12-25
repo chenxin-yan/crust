@@ -156,7 +156,7 @@ const deploy = defineCommand("deploy")
 - **Order with `.action()`:** Call `.use()` before the `.action()` that reads those Contexts or their owned flags, so TypeScript infers `ctx` and `flags`. `.provide()` can appear before or after `.use()` on the same command, or on an ancestor.
 - **Accumulation:** Requires at least one source; repeated calls accumulate.
 - **Visible Contexts:** `ctx` holds only the named Contexts. To read a Context their setup uses, declare it in `.use()` as well.
-- **Parsed flags:** Only commands that declare `.use()` parse the flags owned by those Contexts and their transitive setup dependencies. The command's `flags` type includes them. Calling `.provide()` alone does not install flags on a command or its children.
+- **Parsed flags:** A command's `.use()` adds Context flags and transitive dependencies to its typed `flags`. [Extension hooks](/docs/guide/extensions#dependency-injection) can also install Context flags across a subtree. `.provide()` alone installs none.
 - **Same-name providers:** If a different same-name factory provides the Context, it must own the exact same flag names and equal definitions (with the same `parse` function or schema object). Any Contexts its setup uses may own only flags the command parses.
 - **Mismatched flags:** Preparation throws `DEFINITION` (`context-flags-not-parsed`) when a same-name provider does not match. Change the declared Context or provide the same factory.
 - **Doubles and local providers:** An `.of()` double parses the same flags as its factory. A command may both `.provide()` and `.use()` the same Context. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).

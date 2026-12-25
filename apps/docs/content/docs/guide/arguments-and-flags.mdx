@@ -244,7 +244,7 @@ publishing to npm tags=latest,beta,next
 ```
 
 - Requires `multiple: true` and a non-empty separator; empty segments are dropped.
-- Passing an empty list on argv (`--tag ""`) or in structured input (`[]`) wins over `env` and `default` (a required flag still fails), while an env variable with no segments left counts as unset. See [`FlagDef`](/docs/api/types#flagdef) for details.
+- Passing an empty list on argv (`--tag ""`) or in structured input (`[]`) wins over `env` and `default` (a required flag still fails), while an env variable with no segments left counts as unset.
 
 ### Values that start with `-`
 

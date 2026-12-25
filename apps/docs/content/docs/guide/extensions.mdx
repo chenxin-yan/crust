@@ -21,7 +21,7 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - `.extend()` order doesn't change flag-handler priority: the first flag on the command line wins (`--help --version` prints help, `--version --help` prints version).
 - `--no-color` applies to help output too.
 
-Call `.extend()` on the root for entry-only Extensions like `help()` and `version()`, or on any subcommand to scope an Extension to that subtree. Commands that need no extra policies can simply be passed to `execute()` or attached with `.add()`. See [built-in Extensions](/docs/modules/extensions) for the full list.
+Check [built-in Extension scopes](/docs/modules/extensions#exports) before attaching one to a reusable command.
 
 ## Scope and placement
 
@@ -49,10 +49,9 @@ Error: Pass --approved under "acme billing"
 # exit 1
 ```
 
-- **Subtree scope (default):** `defineExtension(id)` defaults to `{ scope: "subtree" }`. Its `.flags()`, contributed commands, `.sections()`, and local flag handlers apply to the attachment command only (`billing` and `replica`, not `invoice`); its `.globalFlags()`, `.provide()` defaults, hook Contexts, and lifecycle hooks apply to the attachment command and its descendants—never to siblings (`status`) or ancestors.
-- **Entry-only scope (`{ scope: "root" }`):** Pass `{ scope: "root" }` for Extensions that govern the whole application—such as process-wide output, root metadata/version, or whole-CLI generators. Any Extension that defines a [`.renderer()`](#renderers) (such as [`json()`](/docs/modules/extensions/json)) is automatically root-only even without `{ scope: "root" }`.
-- **No silent stripping:** TypeScript rejects `.add()` when the child is known to install an entry-only Extension. When types are erased or registration is dynamic, preparation still rejects invalid placements with `DEFINITION` (`root-only-extension`). Keep reusable commands free of entry-only Extensions and attach those in the entry module (`billing.extend(help(), version("2.0.0"), json())`).
-- **Reuse and collisions:** The same Extension id can appear on disjoint sibling subtrees (such as `billing` and `billing.as("replica")`), never twice on the same command or on both an ancestor and a descendant (`duplicate-id`). Collisions in flags, commands, owned definition keys, and singleton `noAction` hooks are checked along each command path.
+- **Subtree (default):** `.flags()`, contributed commands, sections, and local handlers belong to the attachment command (`billing` or `replica`). Global flags, provider defaults, and hooks reach descendants such as `invoice`, not siblings such as `status`.
+- **Root only:** use `{ scope: "root" }` for whole-CLI policies and root metadata. A [renderer](#renderers) makes its Extension root-only automatically. Install these Extensions on the host so the command stays reusable.
+- **Reuse:** sibling branches can share an Extension id, but a single route cannot contain it twice. See [placement and collision checks](/docs/api/crust#extendextensions).
 
 ## Use an Extension's Contexts from a command
 
@@ -103,10 +102,10 @@ Return a chain on the supplied Extension to keep its id. See [`ExtensionBuilder`
 
 ### Ids and builders
 
-Every `defineExtension(id, options?)` takes a non-empty, trimmed id (conventionally `<scope>:<name>`, such as `acme:preview`) used in errors, `handled` outcomes, snapshots, and [section consumers](#section-consumers), and optional `{ scope?: "subtree" | "root" }` (default `"subtree"`). Pass the Extension variable itself (`only: [help]`, `outcome.by === help.id`) instead of a raw string so typos fail at compile time.
+Give `defineExtension()` a non-empty, trimmed id such as `acme:preview`. Refer to the Extension (`only: [help]`, `outcome.by === help.id`) instead of repeating the id, so TypeScript catches typos.
 
 - Builder methods other than `.factory()` return new frozen Extensions (no build step). Declare flags and Contexts before hooks that read them.
-- Register each id at most once along any command path (disjoint sibling subtrees may reuse the same id). Pass only the configured handle to [`.extend()`](/docs/api/crust#extendextensions) rather than both the base and configured versions.
+- Pass only the configured handle to [`.extend()`](/docs/api/crust#extendextensions) rather than both the base and configured versions.
 
 See [`ExtensionBuilder`](/docs/api/types#extensionbuilder) and [`Extension`](/docs/api/types#extension).
 
@@ -160,37 +159,9 @@ Contributed commands become [MCP tools](/docs/modules/mcp#tools) only when `incl
 
 A package can add its own optional key to argument, flag, or command definitions via module augmentation (`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, or `CommandExtras`) and claim it with `.owns()`. [`crustjs/completion`](/docs/modules/completion#live-values) owns its `complete` key this way:
 
-```ts title="acme-hints/index.ts"
-import { defineExtension } from "crustjs";
-
-declare module "crustjs" {
-  interface FlagExtras {
-    /** Printed when the flag is left out. */
-    hint?: string;
-  }
-}
-
-export const hints = defineExtension("acme:hints")
-  .owns({ flags: { hint: true } })
-  .preRun(({ command, input, stderr }) => {
-    for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
-    }
-  })
-  .factory((extension) => extension);
-```
-
-```ts title="cli.ts"
-import { defineCommand, execute } from "crustjs";
-import { hints } from "acme-hints";
-
-const app = defineCommand("deploy")
-  .extend(hints())
-  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
-
-await execute(app);
-```
+<include lang="ts" meta='title="cli.ts"'>
+  ../../../examples/guide/extensions-hints.ts
+</include>
 
 ```sh
 $ deploy
@@ -205,12 +176,7 @@ See [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](/docs/ap
 
 ## Hooks
 
-After routing and parsing, an invocation runs these hooks:
-
-```text
-setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
-                      └─ no handler and no action → validation → noAction
-```
+Choose a hook by the inputs it needs and whether it should run on failure:
 
 <include lang="ts" meta='title="hooks.ts" twoslash'>
   ../../../examples/guide/extensions-hooks.ts
@@ -240,8 +206,10 @@ Only Extensions attached along the routed command's path run hooks; Extensions o
 [Cancellation](/docs/api/errors#cancellation) skips `onError` and the renderer's `error`, while `postRun` still sees the failed outcome.
 
 <Callout type="warn">
-  Hook flags are **pre-validation values**, not schema outputs, and flag-owning Contexts are only
-  available after validation (`noAction`, `onResult`, `postRun`). Check values before using them.
+  Hook inputs are **pre-validation values**, not schema outputs. Reading a flag-owning Context
+  before validation rejects. A bare group can reach `noAction` without validation. In `postRun`,
+  check for a completed action before reading such a Context: handled flags and early failures can
+  skip validation too.
 </Callout>
 
 See [`ExtensionHooks`](/docs/api/types#extensionhooks) and [invocation order](/docs/api/crust#invocation-order) for exact hook timing, error-printer precedence, `postRun` outcomes, and `.extend()` order.
@@ -358,7 +326,7 @@ outcome: completed
 - Explicit `.provide()` on a command or ancestor always outranks Extension defaults.
 - A provided Context's [documentation sections](/docs/guide/contexts#documentation-owned-by-a-context) appear once, on the attachment command.
 
-A provided Context's [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed only by commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
+When the Extension only provides a Context, its [flags](/docs/guide/contexts#flags-owned-by-a-context) are parsed by commands that `.use()` the Context or [the Extension](#use-an-extensions-contexts-from-a-command):
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-provider-flags.ts#use-site

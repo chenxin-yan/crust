@@ -57,8 +57,9 @@ const { storage } = await auth.status();
 
 //#region token
 // The env variable's value, else the stored login, refreshed first when it is about to expire.
-const token = await auth.token({ baseUrl: "https://api.acme.example" });
-await fetch("https://api.acme.example/me", { headers: { authorization: `Bearer ${token.value}` } });
+const meUrl = "https://api.acme.example/me";
+const token = await auth.token({ baseUrl: meUrl });
+await fetch(meUrl, { headers: { authorization: `Bearer ${token.value}` } });
 
 // "env", "login" or "none", and where logins are stored: no request, no refresh, no lock.
 const { source, expiresAt } = await auth.status();
@@ -211,8 +212,9 @@ try {
 }
 
 // Refreshed first when it is about to expire. Send it; never print or log it.
-const { value } = await acme.get();
-await fetch("https://api.acme.example/me", { headers: { authorization: `Bearer ${value}` } });
+const url = "https://api.acme.example/me";
+const { value } = await acme.get({ baseUrl: url });
+await fetch(url, { headers: { authorization: `Bearer ${value}` } });
 
 // In `acme logout`:
 const { local, remote } = await acme.logout();

@@ -12,6 +12,8 @@ npm install crustjs
 
 ## Quick example
 
+Give the root command a description that tells agents when to use the CLI, or pass `description` to `skills()`. Generation fails without a nonblank description.
+
 <include lang="ts" meta='title="src/app.ts"'>
   ../../../examples/modules/skills.ts#extension
 </include>
@@ -45,7 +47,7 @@ Without a terminal or with [`--json`](/docs/modules/extensions/json), an unanswe
 - `--agent <id>` (repeatable, install only) to select [agents](#supported-agents). An agent that reads the shared folder needs no separate link.
 - `--scope` to select the installation scope.
 
-With `--all` or `--agent`, a conflicting directory is skipped with a warning. Unknown names and combining `--all` with `--agent` or `--skill` are usage errors.
+With `--all` or `--agent`, check stderr: Crust warns and skips conflicting directories instead of overwriting them. Unknown names and combining `--all` with `--agent` or `--skill` are usage errors.
 
 ### Install, uninstall, and repair
 
@@ -106,12 +108,12 @@ Even with `force`, installation refuses to replace anything inside `sourceDir` o
 
 ## Supported agents
 
-| Agent                           | Link behavior                                |
-| ------------------------------- | -------------------------------------------- |
-| Universal (codex, pi, zencoder) | Reads the shared folder at both scopes       |
-| Additional (claude-code)        | Needs its own link at one or both scopes     |
-| cursor, goose                   | Uses the shared folder only at project scope |
-| Project-only (eve)              | Global scope is an error                     |
+| Examples              | Link behavior                                  |
+| --------------------- | ---------------------------------------------- |
+| `codex`, `pi`         | Read the shared directory at both scopes       |
+| `claude-code`         | Needs its own link                             |
+| `cursor`, `goose`     | Use the shared directory only at project scope |
+| `eve`, `promptscript` | Project only; global scope is an error         |
 
 If you installed a Goose project skill before it switched to the shared folder, `skills uninstall` can leave an old link behind. Check `readlink .goose/skills/my-cli` from the project root. If it points to `../../.agents/skills/my-cli`, remove only the old link with `unlink .goose/skills/my-cli`. Replace `my-cli` with the skill name. Leave other targets and real directories alone.
 
@@ -165,7 +167,7 @@ To generate files outside `crust build`, pass the `app` from [the quick example]
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` generates a `SKILL.md` and one file per command under `commands/`, then copies authored `extras`. When several runnable commands all inherit the same flag, each links to the shared definition under "Global Flags" in `SKILL.md`.
+`writeSkills()` generates a `SKILL.md` index and one file per command under `commands/`, then copies authored `extras`. The index distinguishes runnable commands from groups so agents can load just the instructions they need. Flags inherited by every runnable command appear once under "Global Flags" when shared by multiple commands.
 
 - `outDir` must be named `skills`. Returned paths are relative to it. Crust rejects paths that overlap `extras` or would remove the working directory, including through symlinks.
 - Relative `outDir` and `extras` paths resolve against the working directory.

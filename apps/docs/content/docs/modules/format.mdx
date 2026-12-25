@@ -57,7 +57,7 @@ Uncommon character clusters can occupy different widths on Bun and Node.js. Expa
 ## Wrapping and truncation
 
 - `wrap(text, width, { hard? })` wraps between words and preserves explicit line breaks. A long word gets its own line. Set `hard: true` to break it between graphemes. A grapheme wider than the line stays whole, even at width one.
-- `truncate(text, width, { ellipsis? })` clips the end only when necessary. The marker (default `…`) counts toward the width. Use `ellipsis: ""` for no marker. If even the marker is too wide, only its fitting prefix appears.
+- `truncate(text, width, { ellipsis? })` applies one width budget to the entire string. For a per-line limit, truncate each line separately. The marker (default `…`) counts toward the width. Use `ellipsis: ""` for no marker. If even the marker is too wide, only its fitting prefix appears.
 
 Both functions keep escape sequences and graphemes intact. SGR styles and OSC 8 links close at line boundaries and resume on the next line, so padding and neighboring cells stay outside them.
 

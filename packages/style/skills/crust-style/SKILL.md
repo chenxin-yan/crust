@@ -1,23 +1,21 @@
 ---
 name: crust-style
-description: Compose colors, links and themes with @crustjs/style, including stderr color detection and nested styles.
+description: Use when styling terminal text, links or themes with @crustjs/style, especially when stdout and stderr have different color support.
 ---
 
 # Bind appearance to its destination
 
-Check the installed `@crustjs/style` exports and declarations.
-
-1. Identify the writer. Named styles such as `bold` and `green` return text and check **stdout** and the environment when called. Use `pipe` to reuse a combination. A namespace import is enough; each style is an ordinary function you can pass to a theme.
-2. For stderr or an injected writer, create a composer with that output. It resolves settings once, so create it after the caller sets color policy. The composer returns a style; it never writes. Pass built-in styles directly so it can bind nested compositions, colors and links. An opaque callback calling a default style still consults stdout.
+Named styles such as `bold` and `green` check **stdout** and the environment when called. For stderr or an injected writer, bind styles to that output so redirecting stdout doesn't change diagnostics.
 
 ```ts
-import * as s from "@crustjs/style";
+import { bold, createStyle, red } from "@crustjs/style";
 
-const emphasis = s.pipe(s.bold, s.underline);
-const paint = s.createStyle({ output: process.stderr });
-const warning = paint(emphasis, s.fg("#ff6600"));
-process.stderr.write(warning("Retrying") + "\n");
+const paint = createStyle({ output: process.stderr });
+const error = paint(bold, red);
+process.stderr.write(error("Build failed") + "\n");
 ```
+
+Create the composer after applying color policy: it resolves settings once. Pass built-in styles directly. A callback that calls a default style still consults stdout.
 
 ## Preserve nesting
 

@@ -32,8 +32,8 @@ Signed in (env)
 How the pieces fit:
 
 - **Origin checks:** declare trusted `apiOrigins` in code. When you pass `baseUrl`, `auth.token()` checks its origin before returning a stored token or `ACME_TOKEN`. Without `baseUrl`, there is no origin check.
-- **Login flow:** `--device` forces `"device"`, `--web` forces `"browser"`, and `"auto"` picks browser on a desktop, device code over SSH or headless Linux, or fails with `AuthError` (`"login-requires-interaction"`) in CI or without a TTY. See [Choosing a login](/docs/modules/auth#choosing-a-login).
-- **Storage:** tokens are saved to `credentials.json` (`0600` on Unix) in the app's state directory. When an OS keyring is available, they are encrypted with a key from the keyring; otherwise they are stored in plaintext (`onWarning` alerts the user, or set `strict: true` to refuse). See [Encryption and the OS keyring](/docs/modules/auth#encryption-and-the-os-keyring).
+- **Login flow:** use [automatic selection](/docs/modules/auth#choosing-a-login) unless the caller explicitly chooses `--device` or `--web`. In CI, use the token environment variable.
+- **Storage:** without a keyring, credentials can be saved in plaintext. Set `strict: true` to refuse or alert the user with `onWarning`. See [keyring setup and recovery](/docs/modules/auth#encryption-and-the-os-keyring).
 - **Cancellation and output:** pass the command's `signal` so Ctrl-C cancels an in-progress login or logout. The client prints nothing itself; write prompts and notices to stderr so `--json` output and pipes stay clean.
 
 ## Using the token

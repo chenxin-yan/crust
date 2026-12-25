@@ -27,23 +27,19 @@ test("returns output and the action result", async () => {
 //#region env
 import { captureExecute, withEnv } from "crustjs/testing";
 
-const whoami = defineCommand("whoami")
-	.flags({ token: { type: "string", env: "APP_TOKEN" } })
-	.action(({ flags, stdout }) => {
-		stdout(flags.token ?? "anonymous");
-		return flags.token;
-	});
+const region = defineCommand("region")
+	.flags({ region: { type: "string", env: "APP_REGION", default: "local" } })
+	.action(({ flags }) => flags.region)
+	.print((value) => value);
 
-test("reads its token from the environment the test sets", async () => {
-	// An empty environment: nothing from the shell running the tests.
-	expect(await captureExecute(whoami, [], { env: {} })).toEqual({
-		stdout: "anonymous\n",
+test("isolates the region from the shell", async () => {
+	expect(await captureExecute(region, [], { env: {} })).toEqual({
+		stdout: "local\n",
 		stderr: "",
 		exitCode: 0,
 	});
-	// A typed run() keeps its typed result inside withEnv().
-	const outcome = await withEnv({ APP_TOKEN: "t0ken" }, () => run(whoami, []));
-	expect(outcome).toMatchObject({ status: "completed", result: "t0ken" });
+	const outcome = await withEnv({ APP_REGION: "eu" }, () => run(region, []));
+	expect(outcome).toMatchObject({ status: "completed", result: "eu" });
 });
 //#endregion
 

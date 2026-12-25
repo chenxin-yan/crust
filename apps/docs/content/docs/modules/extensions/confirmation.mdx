@@ -21,7 +21,7 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 1. Declare it with [`.use(confirmation)`](/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 2. `await ctx.confirm` to get the `ask` function.
-3. `await ask(message)` before changing anything. It resolves once confirmed and throws otherwise, so the code after it runs only when confirmed.
+3. Return any dry-run preview first, then `await ask(message)` before changing anything. It resolves once confirmed and throws otherwise, so the code after it runs only when confirmed.
 
 Without `.extend(confirmation())` on the command or an ancestor, TypeScript rejects running or inspecting commands that `.use(confirmation)`, and preparing the app throws a `DEFINITION` error (`missing-extension`).
 
@@ -33,7 +33,9 @@ When a command calls `ask(message)`:
 
 - **With `--yes` or `-y`:** resolves immediately without asking.
 - **On an interactive terminal ([`canPrompt()`](/docs/modules/prompts#non-interactive-environments)):** shows a yes/no prompt with `message` on stderr, defaulting to No. Yes resolves; No throws `Not confirmed: <message> Nothing was changed.` (exit code `1`). Ctrl-C or Ctrl-D cancels the command (exit code `130`).
-- **Otherwise:** throws the exported `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`, message: `Confirmation required: <message> Pass --yes to confirm.`, exit code `1`). Scripts, agents, and CI jobs with a pseudo-terminal never hang on a prompt and never succeed unconfirmed.
+- **Otherwise:** throws the exported `ConfirmationRequiredError` (`code`: `CONFIRMATION_REQUIRED`, message: `Confirmation required: <message> Pass --yes to confirm.`, exit code `1`).
+
+Crust doesn't detect agents. An agent with a pseudo-terminal can still get a prompt. For unattended runs, disable interaction with [`--json`](/docs/modules/extensions/json) when available. Pass `--yes` only after approval.
 
 `--yes` behaves like a normal flag on commands that accept it:
 

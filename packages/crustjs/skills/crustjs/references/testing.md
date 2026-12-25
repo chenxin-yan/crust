@@ -12,7 +12,9 @@ Typed runs don't render errors or change process exit status. Inject test Contex
 
 Use `captureExecute` from `crustjs/testing`. For `await captureExecute(app, ["status", "api", "-v", "--json"])` assert exit code zero, parse the entire stdout as one object and compare stderr separately. Check a malformed argv case for status 2 and an actionable error. Pass tokens as separate strings, omitting the executable. Compare final newlines. Escape codes are stripped unless `raw: true`.
 
-Use `env: {}` for an empty environment, not an overlay. For typed runs, wrap the call in `withEnv(env, fn)` from `crustjs/testing`. Run tests overriding the environment or working directory sequentially; these overrides change process-wide state.
+Pass `provide: [factory.of(fake)]` to `run`, `captureExecute` or `runInteractive` to replace a Context for one invocation. `env` replaces the environment; for typed runs use `withEnv(env, fn)` from `crustjs/testing`. Run environment and working-directory overrides sequentially because they change process-wide state.
+
+**`env: {}` doesn't isolate the home directory.** Before testing writes, point `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` (`APPDATA` and `LOCALAPPDATA` on Windows) at absolute temporary paths.
 
 ## Does the user see and answer the prompt?
 

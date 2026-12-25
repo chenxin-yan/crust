@@ -119,7 +119,8 @@ crust publish --dry-run
 1. Validates `bin`, the `crust` block, and its options, with the same errors the CLI prints.
 2. Type-checks the project with its own `tsc --noEmit`, plus `tscArgs`, unless `typecheck` is `false`. The error carries `tsc`'s output.
 3. Checks compiler versions against `engines` for binaries and tsdown's requirements for Node.js binaries. Downloads and unpacks missing Node.js targets.
-4. Stages every package in a temporary folder, writing `manifest.json` last, and replaces `.crust/` with it only when everything succeeded. A failed build keeps the previous `.crust/`.
+4. Unless `validate` is `false`, loads each entry, checks the assembled command tree, and runs [Extension build hooks](#extension-artifacts).
+5. Stages the packages and writes `manifest.json` last. Only a successful build replaces `.crust/`.
 
 - It is silent unless `onLog` is provided, throws on failure, and omits `reports` when `validate` is `false`.
 - `BuildReport` is `crustjs`'s type, re-exported.
@@ -319,7 +320,7 @@ Checked before anything is staged, for `--define` and the `define` build option 
 └── completions/
 ```
 
-Registered Extensions such as [`man()`](/docs/modules/man), [`skills()`](/docs/modules/skills), and [`completion()`](/docs/modules/completion) contribute build hooks. `crust build` runs each hook once per placement across the command tree while preparing each entry (receiving `{ snapshot, scope }`), writes the files they return (deduplicating identical normalized path and equal bytes from the same Extension across placements), and copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`artifactPath(name)`](/docs/api/crust#artifactpathpath).
+[Build hooks](/docs/guide/extensions#build-hooks) such as [`man()`](/docs/modules/man), [`skills()`](/docs/modules/skills), and [`completion()`](/docs/modules/completion) generate files during entry preparation. Crust copies each top-level directory into `.crust/root/` and every platform package's `bin/`. A CLI reads them back with [`artifactPath(name)`](/docs/api/crust#artifactpathpath).
 
 - For each `bin` entry, `Generated` lists only the Extensions that wrote files. The `--json` reports and the `build` field in `.crust/manifest.json` record every hook's returned paths, including empty lists. Loose top-level files are recorded but not copied into packages.
 - With several `bin` entries, same-named directories merge, so `man/greet.1` and `man/admin.1` coexist, and a file two entries write at the same path with the same bytes is kept once, so bins can share data such as one API's. A path two entries both write with different bytes fails the build naming both commands; collisions are compared case-insensitively.

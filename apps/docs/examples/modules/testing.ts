@@ -21,26 +21,26 @@ const app = defineCommand("my-cli").add(
 		const name = await input({ message: "Name?" });
 		stdout(`Hello, ${name}`);
 	}),
-	defineCommand("whoami")
-		.flags({ token: { type: "string", env: "MY_CLI_TOKEN" } })
-		.action(({ flags }) => flags.token),
+	defineCommand("region")
+		.flags({ region: { type: "string", env: "APP_REGION" } })
+		.action(({ flags }) => flags.region),
 );
 
 //#region env
-// Nothing from the shell: no MY_CLI_TOKEN, HOME, or XDG_CONFIG_HOME.
-await captureExecute(app, ["whoami"], { env: {} });
+// Nothing from the shell: no APP_REGION, HOME, or XDG_CONFIG_HOME.
+await captureExecute(app, ["region"], { env: {} });
 // The shell's variables with one changed and one removed, run from a fixture folder.
-await captureExecute(app, ["whoami"], {
-	env: { ...process.env, MY_CLI_TOKEN: "test-token", NO_COLOR: undefined },
+await captureExecute(app, ["region"], {
+	env: { ...process.env, APP_REGION: "eu", NO_COLOR: undefined },
 	cwd: "fixtures/project",
 });
 //#endregion
 
 //#region with-env
-const outcome = await withEnv({ MY_CLI_TOKEN: "test-token" }, () => run(app, ["whoami"]));
+const outcome = await withEnv({ APP_REGION: "eu" }, () => run(app, ["region"]));
 if (outcome.status === "completed") {
 	console.log(outcome.result);
-} // test-token
+} // eu
 //#endregion
 
 //#region interactive

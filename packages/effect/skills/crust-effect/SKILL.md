@@ -1,22 +1,22 @@
 ---
 name: crust-effect
-description: Author Crust actions with @crustjs/effect. Use when bridging Contexts to Effect services, scoping Layers, handling tagged errors or adapting Effect schemas.
+description: Use when integrating Effect with Crust actions, Contexts, Layers, errors or schemas through @crustjs/effect.
 ---
 
 # Put Effect inside the command
 
 Check installed declarations and peer ranges for `@crustjs/effect`, the framework and `effect`. Resolve one copy of each peer in the app and integration so service identities agree.
 
-Wrap the action in `handler` from `@crustjs/effect`, not an Extension. Place it inline in `.action()` to infer inputs and available services. Return an Effect or use a generator. Let Crust run it with the invocation signal and render the result.
+Put `handler` from `@crustjs/effect` inline in `.action()` to infer inputs and services. Return an Effect or use a generator. Crust supplies the invocation signal. For streaming command events, use a native async generator action instead.
 
 ## Choose the lifetime
 
 - **Already a Crust Context?** Keep the original factory. Supply its instance with `.provide(factory())`, declare `.use(factory)` on every command whose handler reads it (including the root), and `yield* service(factory)` inside the handler. Setup stays lazy and shared. A different factory with the same name isn't a substitute; use the original's `.of(value)` for a double.
-- **Already an Effect Layer?** Compose away all requirements first. With `const db = layer("db", DbLive)`, supply `.provide(db())`, declare `.use(db)` on each command that needs its services, and yield the Effect service itself. A handler builds every `layer()` Context the command `.use()`s, even if a branch doesn't yield all of its services; commands that don't `.use(db)` never build it. Use scoped acquisition and release for resources. Finalizers see the handler's exit, including interruption.
+- **Already an Effect Layer?** Compose away all requirements first. With `const db = layer("db", DbLive)`, supply `.provide(db())`, declare `.use(db)` on each command that needs its services, and yield the Effect service itself. Handlers build all declared Layers, even on branches that don't yield their services. Declare only what the command needs. Finalizers see the handler's `Exit`, not subsequent result validation or printing errors. Validate inside the program if a commit depends on it.
 
 ## Preserve the failure channel
 
-Use `tryCrust` to lift code that throws built-in `CrustError` values. Catch the matching tag in Effect; unrelated exceptions are defects and aborts interrupt. For a domain failure meant for JSON clients, give the error a stable `code` in addition to its Effect tag.
+`tryCrust` maps built-in `CrustError` codes to tagged failures and `AbortError` to interruption. Other exceptions, including `NonInteractiveError`, are defects. For JSON clients, give domain errors a stable `code` as well as an Effect tag.
 
 For an Effect schema, apply `standardSchema` last so later annotations don't remove validation or JSON Schema metadata. The decoder must not require services. Keep decoded command results plain JSON.
 

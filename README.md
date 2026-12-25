@@ -22,19 +22,11 @@
 
 ## What is Crust?
 
-Crust is a TypeScript CLI framework for humans and agents. Define a command once with full type inference, and it runs as a CLI, packages as an agent skill, and can be exposed over MCP. Composable modules add prompts, progress, TUI, styling, persistence, man pages, and testing helpers as you need them. It runs on Bun and Node.js, with native Bun integrations. Its defaults follow the modern best practices in the [Command Line Interface Guidelines](https://clig.dev), so a CLI built with Crust behaves the way people expect from the tools they already use.
+Define commands in TypeScript and run them on Bun or Node.js. Crust infers input types from your definitions. Use the same definitions for help, shell completion, [agent skills](https://crustjs.com/docs/modules/skills), and [MCP tools](https://crustjs.com/docs/modules/mcp).
 
 ## Getting Started
 
-### Bun
-
-```sh
-bun create crust@latest my-cli
-cd my-cli
-bun run dev
-```
-
-### npm
+Choose a runtime and accept dependency installation when prompted.
 
 ```sh
 npm create crust@latest my-cli
@@ -42,21 +34,7 @@ cd my-cli
 npm run dev
 ```
 
-### pnpm
-
-```sh
-pnpm create crust@latest my-cli
-cd my-cli
-pnpm run dev
-```
-
-### Yarn (2+)
-
-```sh
-yarn dlx create-crust@latest my-cli
-cd my-cli
-yarn run dev
-```
+See [Quick start](https://crustjs.com/docs/quick-start) for other package managers and your first subcommand.
 
 ### Existing project
 
@@ -67,12 +45,7 @@ pnpm add crustjs
 pnpm add -D @crustjs/cli
 ```
 
-```ts
-import { defineCommand } from "crustjs";
-import { help, json } from "crustjs/extensions";
-```
-
-See [all framework modules](https://crustjs.com/docs/modules).
+[Define your first command](https://crustjs.com/docs/quick-start#manual-setup) or [choose a module](https://crustjs.com/docs/modules).
 
 ## Packages
 

@@ -1,15 +1,15 @@
 ---
 name: crustjs
-description: Build, test and package TypeScript CLIs with crustjs. Use for typed commands, Contexts, Extensions, output, configuration and generated commands. For build tool flags, use the separate crust operating skill or the installed command's help.
+description: Use when building or testing a TypeScript CLI with crustjs, including commands, Contexts, Extensions, configuration, agent interfaces and packaging. For build CLI flags, use the crust skill or local help.
 ---
 
-# Work on the application, not the build tool
+# Build a Crust CLI
 
-Check the target workspace's manifest, resolved packages, public exports and declarations before choosing imports. Standalone libraries and integrations version separately.
+Start with one invocation. Decide what the caller passes, what a script can read, and how failure looks. Check the project's installed exports and types: standalone packages and integrations version separately.
 
-## Start with the command contract
+Keep command definitions importable. Tests, help and build tools need the tree without starting the CLI. Chain the returned builders and call `await execute(app)` from `crustjs` once in the executable entry.
 
-Pick one concrete invocation. Identify its input, return value, human output, diagnostics and failure status. Extend the existing app, retaining the builder each call returns. Keep the exported app importable without running it. In the executable entry, import `execute` from `crustjs` and call `await execute(app)` once.
+Return data from `.action()` and format it in `.print()`. That gives typed callers and `--json` the same result without parsing human text. Send diagnostics to `stderr` so pipes stay clean.
 
 ```ts
 import { defineCommand } from "crustjs";
@@ -27,7 +27,7 @@ const status = defineCommand("status")
 export const app = defineCommand("fleet").extend(help(), json()).add(status);
 ```
 
-For `fleet status api -v --json`, parse stdout as one object, not a quoted JSON string. Only stderr should say `Reading local state`. Without `--json` expect `api: ready`. With no service, expect a usage error and no action diagnostic.
+Check `fleet status api -v --json`: stdout should parse as `{"service":"api","ready":true}`, with `Reading local state` only on stderr. Without `--json`, expect `api: ready`. Omit the service and expect a usage error before the action runs.
 
 ## Follow the task
 
@@ -40,4 +40,4 @@ For `fleet status api -v --json`, parse stdout as one object, not a quoted JSON 
 - [Test the right boundary](references/testing.md) for typed calls, actual argv and terminal interaction.
 - [Ship the app](references/distribution.md) for build metadata, assets, completion, man pages, skills and snapshot tooling.
 
-Type-check the changed path and exercise the invocation and its failure case. When changing definitions, inspect the assembled tree or run the project's validating build: a single successful command doesn't visit every branch.
+Type-check and exercise success and failure. After changing definitions, inspect `await snapshot(app)` or run a validating build: one invocation won't visit every branch.

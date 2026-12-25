@@ -264,11 +264,11 @@ A definite refusal with `invalid_grant` raises `LoginRequiredError`. See [Errors
 
 #### A corrupt file
 
-Crust never repairs a `CredentialStoreCorruptError` automatically. Choose the least destructive option:
+Crust never repairs a `CredentialStoreCorruptError` automatically. For a `createAuth()` client, import `credentialStore` from `@crustjs/auth/oauth` and open the same file with `const store = credentialStore({ app, keyring: {} })` using the client's app name. Back up the file securely before resetting it.
 
 - **Newer file version:** update the CLI.
 - **Unwritable extra keys:** remove only the keys named in the error and retry.
-- **One corrupt login:** only if `error.key !== undefined`, call `store.resetCredentials({ key: error.key })` and sign in again.
+- **One corrupt login:** only after confirming `error.key !== undefined`, call `store.resetCredentials({ key: error.key })` and sign in again.
 
 **Omitting `key` or passing `undefined` deletes the entire credentials file.** Use `store.resetCredentials()` only if you intend to discard every login.
 

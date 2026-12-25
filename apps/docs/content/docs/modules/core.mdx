@@ -33,7 +33,7 @@ Define any command or subcommand with [`defineCommand()`](/docs/api/crust#define
   ../../../examples/modules/core.ts#context
 </include>
 
-The Context owns `--region`. Commands that declare the Context with `.use()` parse it; calling `.provide()` alone supplies it without exposing it on `ctx` or installing its flags. See [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+Here `--region` follows consumers of the Context, not the placement of `.provide()`. See [Context flag scope](/docs/guide/contexts#flags-owned-by-a-context).
 
 ## Runtime exports
 
