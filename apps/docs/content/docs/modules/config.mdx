@@ -55,7 +55,7 @@ Each setting resolves independently. [`--input`](/docs/modules/extensions/json-i
 
 ## Settings
 
-A setting is the [flag definition](/docs/api/types#flagdef) of a string, number, integer or boolean flag: `type`, `description`, `short`, `aliases`, `env`, `multiple`, `delimiter`, `choices`, `negatable`, `min`, `max`, `parse`, `default`, `required`, `valueName`, `hidden` and `deprecated`. Other types, `schema`, `requires`, `config`, and unknown properties are compile errors, and `"$schema"` is a reserved setting name.
+Use a string, number, integer, or boolean [flag definition](/docs/api/types#flagdef) without `schema`, `requires`, or `config`. Settings are shared across commands, so they can't require a command-specific flag. `"$schema"` is reserved.
 
 `config.flag(key)` returns that definition tagged for this config in its `config` property, so two configs with a same-named setting each fill their own flag. A command gives the flag any name, and two commands can give two settings the same flag name:
 
@@ -193,7 +193,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## Run in another folder
 
-To support a `-C <dir>` flag that changes where project files are discovered, register an Extension that calls `process.chdir()` in `setup` (all `setup` hooks run before config files are read):
+To discover project files relative to `-C <dir>`, change directories in `setup`, before config reads files. **This changes the whole process.** Use it only for sequential invocations and restore the original directory with `defer`:
 
 <include lang="ts">../../../examples/modules/config.ts#chdir</include>
 

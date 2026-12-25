@@ -79,7 +79,6 @@ export function renderSkill(snapshot: CommandSnapshot, meta: SkillMeta): Array<R
 	files.push({
 		path: SKILL_MD,
 		content: renderSkillMd(
-			root,
 			meta,
 			allCommands.map(({ node }) => node),
 			globalFlags,
@@ -226,7 +225,6 @@ function relativePath(from: string, to: string): string {
  * lazy-load instructions directing agents to supporting files.
  */
 function renderSkillMd(
-	root: CommandDocumentation,
 	meta: SkillMeta,
 	allNodes: Array<CommandDocumentation>,
 	globalFlags: ReadonlyArray<DocumentationFlag>,
@@ -243,29 +241,16 @@ function renderSkillMd(
 			`  version: ${JSON.stringify(meta.version)}`,
 		);
 	}
-	lines.push("---", "", `# ${meta.name}`, "");
-	if (root.description) {
-		lines.push(root.description, "");
-	}
-
-	// When-to-use guidance for agents
 	lines.push(
-		`You should use this skill when you need accurate help with ${markdownCodeSpan(meta.name)} commands, including command selection, syntax, arguments, flags, defaults, and subcommands.`,
+		"---",
 		"",
-
-		"## How to Use This Skill",
+		`# ${meta.name}`,
 		"",
-		"1. You must find the command that best matches the user's task from the Command Reference below.",
-		"2. You must check the `Type` column before suggesting execution: `runnable` and `runnable, group` commands can be executed, while `group` commands are organizational only.",
-		"3. You should read only the linked file or files you need from `commands/`.",
-		"4. You must read a command's file before answering a command-specific question or suggesting that command.",
-		`5. You must treat the command file${globalFlags.length > 0 ? ", with the Global Flags below," : ""} as the source of truth for usage, arguments, flags, aliases, and defaults.`,
-		"6. If a flag, argument, alias, or default is not documented there, you must say it is not documented instead of guessing.",
+		"1. Find the command that fits the task. Only `runnable` and `runnable, group` have actions. For a `group`, choose a subcommand.",
+		"2. Before answering or suggesting a command, read its linked file. Load only the files you need.",
+		`3. Use only the syntax, arguments, flags, aliases, and defaults in that file${globalFlags.length > 0 ? " and Global Flags below" : ""}. If something isn't documented, say so rather than guessing.`,
 		"",
-
 		"## Command Reference",
-		"",
-		"You should use this table to locate the command file you need.",
 		"",
 		...renderCommandReferenceTable(allNodes),
 		"",
@@ -278,15 +263,6 @@ function renderSkillMd(
 			"Every runnable command above also accepts these flags.",
 			"",
 			...renderFlagsTable(globalFlags.toSorted((a, b) => a.name.localeCompare(b.name))),
-			"",
-		);
-	}
-
-	if (root.hasAction) {
-		lines.push("## Usage", "");
-		const rootFile = commandFilePath(root);
-		lines.push(
-			`The root command is directly executable. You should see [${normalizeName(root.name)}](${rootFile}) for usage details.`,
 			"",
 		);
 	}
@@ -404,7 +380,7 @@ function renderRunnableCommandSections(
 		lines.push(
 			"## Output",
 			"",
-			"The command's result matches this JSON Schema:",
+			"Declared result schema:",
 			"",
 			"```json",
 			JSON.stringify(shape),
@@ -412,14 +388,6 @@ function renderRunnableCommandSections(
 			"",
 		);
 	}
-
-	lines.push(
-		"## Command Documentation Authority",
-		"",
-		`You must treat only the arguments, flags, options, aliases, and defaults documented in this file${shared.size > 0 ? " and in the Global Flags" : ""} as supported for this command.`,
-		"You must not infer or invent additional command-line options.",
-		"",
-	);
 
 	return lines;
 }

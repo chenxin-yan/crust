@@ -76,7 +76,7 @@ Both sinks escape control characters and line separators in messages, keys and v
 
 ## Use with Crust
 
-Own the verbosity flag in an application [Context](/docs/guide/contexts). Bind `text()` to the invocation's `stderr` so captures and custom IO receive the diagnostics. Keep the `createLogger` and `text` imports from the first example.
+Own the verbosity flag in an application [Context](/docs/guide/contexts). Use `text({ output: stderr })` or `jsonLines({ output: stderr })` so captures and custom writers receive diagnostics. The default process stderr bypasses both. Keep the `createLogger` and `text` imports from the first example.
 
 <include lang="ts">../../../examples/modules/log.ts#context</include>
 

@@ -3,7 +3,7 @@ title: Building CLIs for agents
 description: Make a CLI that coding agents and scripts can drive without guessing.
 ---
 
-An agent runs your CLI like a script: it passes argv, reads stdout and stderr, and checks the exit code. It has no TTY for prompts and pays for every token it reads. Give it documented input and output shapes, self-description, and loud failures instead of waiting or guessing.
+Design for a caller that can't answer prompts. Accept explicit inputs, return structured data, and make failures distinguishable by exit status and error code.
 
 For help **writing** your CLI with a coding agent, see [AI agent setup](/docs/agent-setup).
 
@@ -17,7 +17,11 @@ The commands used below are in [`examples/guide/agents.ts`](https://github.com/c
 
 ## How agents use your CLI
 
-An agent can run commands in a shell or call [MCP tools](#mcp). Shell agents can [discover commands](#discovery) on demand or load a [skill](#skills) ahead of time. All three paths use the same command definitions.
+Use the same command definitions for each interface:
+
+- **Shell:** let agents [discover commands](#discovery) on demand. Use this for stdin, pipelines, or Extension flags.
+- **[Skill](#skills):** give shell agents instructions ahead of time, including when to use the CLI. They still need the executable.
+- **[MCP](#mcp):** expose selected actions as tools to clients without a shell. Calls have empty stdin and can't pass Extension flags.
 
 ## Structured input
 
@@ -123,13 +127,13 @@ Would deploy latest to prod
 
 Use [`confirmation()`](/docs/modules/extensions/confirmation) for changes that are hard to undo. The `deploy` example asks for confirmation after the dry-run check and before deploying to production.
 
-| Caller                                 | Result                                 |
-| -------------------------------------- | -------------------------------------- |
-| `--yes`, or `"yes": true` in `--input` | Confirmed up front                     |
-| A person on a terminal                 | Yes/no prompt; "no" fails              |
-| No TTY, or running in CI               | Fails with `ConfirmationRequiredError` |
+| Caller                                        | Result                                 |
+| --------------------------------------------- | -------------------------------------- |
+| `--yes`, or `"yes": true` in `--input`        | Confirmed up front                     |
+| Interactive terminal                          | Yes/no prompt; "no" fails              |
+| Noninteractive invocation, including `--json` | Fails with `ConfirmationRequiredError` |
 
-Commands that opt in with `.use(confirmation)`, like `deploy`, accept `--yes`. See [confirmation behavior](/docs/modules/extensions/confirmation#behavior). Excerpt:
+[Confirmation](/docs/modules/extensions/confirmation#behavior) prevents accidental writes, not unauthorized ones. An agent can submit `yes` too. If a human must approve, enforce that separately. Excerpt:
 
 ```sh
 $ my-cli deploy prod < /dev/null
@@ -173,22 +177,17 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust doesn't detect agents or add a global `--no-input`: prompts and [`confirmation()`](/docs/modules/extensions/confirmation) fail without a TTY or under `CI`. See [non-interactive environments](/docs/modules/prompts#non-interactive-environments) for the exact rules.
+An agent may have a pseudo-terminal. Use [`--json`](/docs/modules/extensions/json) to disable Crust prompts even there. See [non-interactive environments](/docs/modules/prompts#non-interactive-environments).
 
 ## MCP
 
-[`@crustjs/mcp`](/docs/modules/mcp) serves your application's commands as MCP tools with `<cli> mcp`:
-
-- **Schemas and progress:** each tool reuses the command's `--input` schema, `.result()` schema, and generator events (as progress notifications); flags with `env` bindings stay optional so secrets can come from server configuration.
-- **Per-command control:** use the [`mcp` key](/docs/modules/mcp#the-mcp-key) to hide a command (`mcp: false`) or attach tool annotations such as `readOnlyHint`; Extension commands are excluded unless listed in `include`.
-
-See the [`@crustjs/mcp` reference](/docs/modules/mcp) for details.
+Use [`@crustjs/mcp`](/docs/modules/mcp#tools) to serve commands with `<cli> mcp`. Review the tool list before serving. Hide interactive or unsafe branches with [`mcp: false`](/docs/modules/mcp#the-mcp-key). A `readOnlyHint` describes a tool; it doesn't restrict what the tool can do.
 
 ## Skills
 
 [`crustjs/skills`](/docs/modules/skills) renders an agent skill from your commands at build time, including output schemas, and adds a `skills` command to install it into agents' skill directories.
 
-Every prompt is answerable via flags, so an agent or setup script can install unattended:
+Specify the agent, skill, and scope for unattended installation. Check stderr for [skipped conflicts](/docs/modules/skills#overwrite-conflicts):
 
 ```sh
 $ my-cli skills install --agent claude-code --skill my-cli --scope project
@@ -208,11 +207,8 @@ For non-interactive runs, set `env: "ACME_TOKEN"` on [`createAuth()`](/docs/modu
 
 ## Checklist
 
-- Give every command, argument, and flag a `description`.
-- Return structured data and declare `.result()` so results are typed and discoverable, and validated when the declaration is a validating schema.
-- Register [`json()`](/docs/modules/extensions/json), [`jsonInput()`](/docs/modules/extensions/json-input), and [`schema()`](/docs/modules/extensions/schema) (plus [`search()`](/docs/modules/extensions/search) for large CLIs).
-- Yield events from long-running commands and pass `signal` to async work so cancellation cleans up promptly.
-- Support `--dry-run` on previewable commands and guard destructive actions with [`confirmation()`](/docs/modules/extensions/confirmation) after any preview.
-- Write actionable error messages and attach recovery commands with [`nextSteps()`](/docs/modules/extensions/next-steps).
-- Make every prompt answerable via a flag (`initial`).
-- Optionally add [MCP](#mcp), [skills](#skills), or an [`api` command](#the-api-command); set [`mcp: false`](/docs/modules/mcp#the-mcp-key) on commands agents should not run unattended, and pass secrets via `env` bindings rather than tool arguments.
+Test the [CLI boundary](/docs/guide/testing#capture-terminal-behavior) with no terminal:
+
+- Parse stdout and compare it with the advertised schema. Check stderr separately for diagnostics and secrets.
+- Omit required input and confirmation. Verify a failure, no prompt, and no mutation.
+- Preview a destructive operation and check nothing changed. Cancel a long operation and verify cleanup.

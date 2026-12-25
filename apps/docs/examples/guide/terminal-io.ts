@@ -89,6 +89,9 @@ async function page(text: string, stdout: OutputStream, signal: AbortSignal): Pr
 	child.stdin.on("error", () => {});
 	child.stdin.end(text);
 	await once(child, "exit");
+	if (child.exitCode !== 0) {
+		throw new Error("Pager failed. Set PAGER=cat to print directly.");
+	}
 }
 
 export const log = defineCommand("log").action(async ({ stdout, signal }) => {

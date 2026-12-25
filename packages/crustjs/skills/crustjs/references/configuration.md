@@ -25,8 +25,6 @@ const deploy = defineCommand("deploy")
 export const app = defineCommand("acme").extend(config.extension).add(deploy);
 ```
 
-Use the action's `flags.region`, not a second `config.get("region")`: the latter doesn't see the explicit command value. The flag resolves explicit input, environment if configured, nearest eligible project file, user file, then default. Reading a setting doesn't save it. Use `config.set` only for an intentional persistent edit, targeting the user file unless `{ project: true }` is requested.
-
-Before changing the locking protocol for shared settings, stop all writers, including commands that save through Config. A writer that takes locks by age can overwrite an active writer’s changes. Restart writers only when they use the same protocol.
+Read `flags.region` once. It resolves explicit input, configured environment, nearest eligible project file, user file, then default. `config.get("region")` misses the explicit command value. Persist only on request with `config.set` (user file unless `{ project: true }`).
 
 Test from a nested fixture directory with an isolated user config directory. Set different values at competing levels, omit the winner and check the next one takes over. Check that a user-only setting cannot be supplied by the checkout.

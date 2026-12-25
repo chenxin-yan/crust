@@ -15,6 +15,18 @@ import { docs, packagePageSchema } from "../src/lib/collections";
 import { catalogs, pageLocale } from "../src/lib/locales";
 import { PACKAGES } from "../src/lib/packages";
 
+it("lists the build CLI's binary targets under the right runtime", async () => {
+	const { BUN_TARGET_NAMES, NODE_TARGET_NAMES } = await import("@crustjs/cli/metadata");
+	const page = readFileSync(join(modulesDir, "crust.mdx"), "utf8");
+	const rows = page.match(/^\| `bun-[^\n]+/gm) ?? [];
+	const targets = (column: number) =>
+		rows.flatMap((row) =>
+			Array.from((row.split("|")[column] ?? "").matchAll(/`([^`]+)`/g), (match) => match[1]),
+		);
+	expect(new Set(targets(1))).toEqual(new Set(BUN_TARGET_NAMES));
+	expect(new Set(targets(2))).toEqual(new Set(NODE_TARGET_NAMES));
+});
+
 it("the API overview lists every runtime export of Core", async () => {
 	const core = await import("crustjs");
 	const overview = readFileSync(new URL("../content/docs/api/index.mdx", import.meta.url), "utf8");

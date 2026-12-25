@@ -11,7 +11,7 @@ import { skills, skillFiles } from ${JSON.stringify(fileURLToPath(new URL("../..
 await execute(defineCommand("demo").extend(${extension}).action(() => {}));
 `;
 
-const RENDERER = "How to Use This Skill";
+const RENDERER = "| Command | Type | Description | Documentation |";
 const LINK_REPAIR = "Skipping skill link repair";
 
 it("leaves the skill renderer out of a Crust-built bundle", () => {

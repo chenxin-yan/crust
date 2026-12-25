@@ -73,13 +73,15 @@ describe("renderSkill", () => {
 			expect(skill?.content).not.toContain("version:");
 		});
 
-		it("includes usage section when root is runnable", async () => {
-			const snapshot = await buildSimpleSnapshot();
-			const files = renderSkill(snapshot, baseMeta);
-			const skill = findFile(files, "SKILL.md");
-
-			expect(skill?.content).toContain("## Usage");
-			expect(skill?.content).toContain("root command is directly executable");
+		it("links a runnable root by command name even when the skill has a different name", async () => {
+			const files = renderSkill(await buildSimpleSnapshot(), { ...baseMeta, name: "tool-guide" });
+			const skill = expectTextContent(findFile(files, "SKILL.md"));
+			expect(skill).toContain("# tool-guide");
+			expect(skill).toContain(
+				"| `test-cli` | runnable | A test CLI tool | [commands/test-cli.md](commands/test-cli.md) |",
+			);
+			expect(skill).not.toContain("## Usage");
+			expect(expectTextContent(findFile(files, "commands/test-cli.md"))).toContain("## Usage");
 		});
 
 		it("escapes YAML-special characters in description", async () => {
@@ -270,7 +272,6 @@ describe("renderSkill", () => {
 
 			expect(parentFile?.content).toContain("## Usage");
 			expect(parentFile?.content).toContain("## Flags");
-			expect(parentFile?.content).toContain("## Command Documentation Authority");
 			expect(parentFile?.content).toContain("## Subcommands");
 		});
 
@@ -285,9 +286,6 @@ describe("renderSkill", () => {
 			});
 
 			const files = await render(parent);
-			const skill = expectTextContent(findFile(files, "SKILL.md"));
-			expect(skill).not.toContain("## Usage");
-			expect(skill).not.toContain("root command is directly executable");
 			const parentFile = findFile(files, "commands/parent.md");
 
 			expect(parentFile?.content).not.toContain("## Usage");
@@ -399,7 +397,7 @@ describe("renderSkill", () => {
 			const files = renderSkill(await snapshotApp(app), baseMeta);
 
 			expect(expectTextContent(findFile(files, "commands/user.md"))).toContain(
-				'## Output\n\nThe command\'s result matches this JSON Schema:\n\n```json\n{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}\n```\n\n## Command Documentation Authority',
+				'## Output\n\nDeclared result schema:\n\n```json\n{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}\n```\n\n---',
 			);
 			expect(expectTextContent(findFile(files, "commands/list.md"))).not.toContain("## Output");
 		});
@@ -429,7 +427,7 @@ describe("renderSkill", () => {
 			expect(list).not.toContain("`--json`");
 			expect(list).toContain("| `--all` | boolean | No | - |");
 			expect(list).toContain("The [Global Flags](../SKILL.md#global-flags) apply too.");
-			expect(list).toContain("documented in this file and in the Global Flags as supported");
+			expect(skill).toContain("and Global Flags below");
 			// Only deploy uses confirmation, so its --yes stays in its own table.
 			expect(deploy).toContain("| `-y`, `--yes` | boolean | No | Confirm without asking |");
 			expect(skill).not.toContain("`--yes`");
@@ -511,7 +509,9 @@ describe("renderSkill", () => {
 			expect(skill).toContain(
 				"| `my-cli sub` | runnable | - | [commands/sub.md](commands/sub.md) |",
 			);
-			expect(skill).toContain("You should see [my-cli](commands/my-cli.md) for usage details.");
+			expect(skill).toContain(
+				"| `my-cli` | runnable, group | - | [commands/my-cli.md](commands/my-cli.md) |",
+			);
 			expect(expectTextContent(findFile(files, "commands/my-cli.md"))).toContain(
 				"- [`sub`](sub.md)",
 			);

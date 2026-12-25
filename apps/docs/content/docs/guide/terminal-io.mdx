@@ -58,7 +58,7 @@ Bare styles check the process's stdout. To match the stream you're writing to, u
 
 ## Page long output
 
-Crust has no pager. On a terminal, pipe the text to `$PAGER` (`less` by default) and print it as it is anywhere else:
+For long output, respect `$PAGER` on a terminal and write directly to a pipe. This example runs the user's pager through a shell. Use it only with a trusted environment and pass the text on stdin, never in the shell command.
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 

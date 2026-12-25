@@ -24,15 +24,7 @@ The `number` type converts `1.5` before the Command Action runs, so `flags.secon
 
 ## Built-in types
 
-| `type`    | Action value                                                                |
-| --------- | --------------------------------------------------------------------------- |
-| `string`  | `string`                                                                    |
-| `number`  | `number`, finite decimal (optional `min`/`max` on supplied values)          |
-| `integer` | `number`, exact safe integer (optional `min`/`max` on supplied values)      |
-| `boolean` | `boolean`                                                                   |
-| `url`     | `URL`                                                                       |
-| `path`    | `string`, absolute: `~` expanded and resolved against the working directory |
-| `json`    | `unknown`, the parsed token                                                 |
+Choose a [built-in type](/docs/api/types#valuetype) when Crust can do the conversion. Use `integer` for a count and `number` for fractional values. Use `path` for a filesystem operand, but keep `string` if `-` means stdin: resolving it as a path would lose that distinction. Validate `json` before using it; parsing alone doesn't check its shape.
 
 With a built-in type, Crust also handles presence: `required` rejects a missing value, `default` fills one in, and `multiple` or `variadic` collects several. Flags also have flag-only [`count`](/docs/guide/arguments-and-flags#numbers-and-counts) and [`exclusive`](/docs/guide/arguments-and-flags#one-of-several-flags) types. See [Arguments and flags](/docs/guide/arguments-and-flags).
 

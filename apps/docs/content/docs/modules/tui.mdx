@@ -2,7 +2,7 @@
 title: "TUI"
 ---
 
-Use `runTui()` to run a terminal app and wait for the terminal to be restored. Choose [Vercel TUI](https://github.com/vercel-labs/tui) on Node.js 24+ or [OpenTUI](https://github.com/anomalyco/opentui) on Bun 1.4+.
+For a single question, use a [prompt](/docs/modules/prompts). For a terminal app, `runTui()` waits for the terminal to be restored. Choose [Vercel TUI](https://github.com/vercel-labs/tui) on Node.js 24+ or [OpenTUI](https://github.com/anomalyco/opentui) on Bun 1.4+.
 
 ## Install
 
@@ -71,7 +71,7 @@ Import `runTui` from `@crustjs/tui/opentui`. `mount` receives the OpenTUI render
 
 The defaults are `screenMode: "alternate-screen"`, `consoleMode: "disabled"`, and `exitOnCtrlC: true`. Pass `config` to override them.
 
-- **Quit:** call `renderer.destroy()` (via `useRenderer()` in Solid or React). Once `runTui()` resolves, the terminal is restored and the command can write to stdout again.
+- **Quit:** call `renderer.destroy()` (via `useRenderer()` in Solid or React). Record a selection only on explicit acceptance. Some signals also destroy the renderer, so resolution means the terminal is restored, not that the user confirmed.
 - **Ctrl+C:** by default the renderer closes and `runTui()` rejects with `AbortError` (exit `130` under `execute()`). Set `exitOnCtrlC: false` to handle it yourself.
 - **Cancellation:** pass the action's `signal` as above. An abort closes the renderer, restores the terminal, and rejects with `signal.reason`.
 - **Mount or output failure:** the renderer closes and the promise rejects.

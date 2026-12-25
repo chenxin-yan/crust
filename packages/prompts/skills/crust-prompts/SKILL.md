@@ -1,15 +1,15 @@
 ---
 name: crust-prompts
-description: Add or test interactive questions with @crustjs/prompts in any CLI, including Commander. Use for missing answers in CI, validation, cancellation and custom key handling.
+description: Use when adding or testing interactive questions, validation, cancellation or custom controls with @crustjs/prompts in any CLI.
 ---
 
 # Ask only for missing input
 
-Check the installed `@crustjs/prompts` declarations. Use the host CLI's existing action and option parser. No framework or new command tree is needed.
+In Crust, use `prompts()` from `crustjs/extensions/prompts` for missing arguments or flags and `confirmation()` from `crustjs/extensions` for explicit consent. Use standalone prompts for conditional questions or other hosts; keep the existing option parser.
 
 1. Decide what counts as an answer. Pass an already supplied string as `initial` to `input` to skip interaction but still validate. Use `default` only to suggest an answer for a human to accept or change. Avoid parser defaults that hide whether the user supplied a value.
 2. For free text, throw a useful message from `validate` or use a Standard Schema to parse and transform. Choose one. Both also check skipped answers. For secrets, use `password` and keep the result out of transcripts and errors.
-3. For a closed set, use `select` or `multiselect`. Supply `{ label, value }` for non-string values. For a destructive decision, make `confirm` default to `false` and stop before the mutation on a negative answer.
+3. For `select` or `multiselect`, use `{ label, value }` for non-strings. Check external answers against the choices first: `initial` doesn't enforce membership. Pass `default: false` to `confirm` for destructive actions (it defaults to yes), and stop on refusal.
 
 ```ts
 import { input } from "@crustjs/prompts";

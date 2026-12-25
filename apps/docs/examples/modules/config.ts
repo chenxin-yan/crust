@@ -68,7 +68,9 @@ const chdir = defineExtension("acme:chdir")
 	})
 	.setup((ctx) => {
 		if (ctx.flags.dir !== undefined) {
+			const previous = process.cwd();
 			process.chdir(ctx.flags.dir);
+			ctx.defer(() => process.chdir(previous));
 		}
 	});
 //#endregion

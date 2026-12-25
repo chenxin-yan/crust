@@ -1,11 +1,11 @@
 ---
 name: crust-format
-description: Lay out terminal text with @crustjs/format. Use for typed tables, multiline cells, Unicode or ANSI alignment, wrapping and truncation.
+description: Use when laying out tables or measuring, wrapping and truncating Unicode or styled terminal text with @crustjs/format.
 ---
 
 # Budget visible columns
 
-Check the installed `@crustjs/format` declarations. It returns strings, not stream output. Decide first whether the caller wants a human display or a data format. Send the original records to a JSON serializer or an explicit TSV writer; a borderless table is still a display.
+A borderless table is still a display. In Crust, return records from the action and call `table` in `.print()` so JSON callers get data, not formatted text. In other hosts, write the returned string to the chosen stream.
 
 ## Render records, not parallel arrays
 
@@ -29,7 +29,7 @@ const report = table(services, {
 console.log(report);
 ```
 
-The caller chooses the width. Reserve space for fixed columns, headers and two spaces between borderless columns. Use `stringWidth` instead of `.length` for visible text. Pass `wrap(text, width)` inside a cell to keep all lines under that column. Long words can overflow unless you pass `{ hard: true }`. Use `truncate` when losing the tail is acceptable; the ellipsis counts toward the budget.
+The caller chooses the width. Reserve space for fixed columns, headers and two spaces between borderless columns. Use `stringWidth` instead of `.length` for visible text. Pass `wrap(text, width)` inside a cell to keep all lines under that column. Long words can overflow unless you pass `{ hard: true }`. `truncate` budgets the entire string, including the ellipsis. For a per-line limit, truncate each line separately.
 
 For tuple rows select cells by position, e.g. `{ header: "Name", value: ([name]) => name }`. Set `border: true` for pipe borders and a header separator.
 

@@ -14,7 +14,7 @@ The examples below use the `my-cli` command from [Quick start](/docs/quick-start
 
 ## Set up `package.json`
 
-Scaffolded projects are already set up. For an existing project, install the tool:
+Scaffolded projects are ready. For an existing project, first [set up `crustjs`, TypeScript, and a root `tsconfig.json`](/docs/quick-start#manual-setup), then install the build CLI:
 
 ```npm
 npm install -D @crustjs/cli
@@ -172,7 +172,7 @@ The launcher loads bytecode when the user's Bun version and revision match the c
 
 Crust builds Node.js binaries with [tsdown's executable support](https://tsdown.dev/options/exe) (Node.js single executable applications), using the project's own `tsdown` and `@tsdown/exe` devDependencies at the exact versions `crust build` asks for (`create-crust` adds both for Node.js binary projects).
 
-- **Build machine:** use Node.js 26+ with tsdown 0.23, matching `engines.node`. The first build for each version and target, including the host, downloads and caches the official Node.js archive. You need network access and `tar` (plus `xz` for Linux targets with GNU tar), or `unzip` for Windows targets on non-Windows hosts. See [install requirements](/docs/modules/crust#install).
+- **Build machine:** use Node.js 26+ matching `engines.node`. The first build for each version and target, including the host, downloads and caches the official Node.js archive. You need network access and `tar` (plus `xz` for Linux targets with GNU tar), or `unzip` for Windows targets on non-Windows hosts. See [install requirements](/docs/modules/crust#install).
 - **Your users:** running the executable needs no Node.js. Every non-builtin dependency must be bundleable: native addons, computed imports, `crust.bunPlugins`, and `crust.external` are not supported.
 - **macOS signing:** macOS executables are code-signed only when built on macOS; sign cross-built ones yourself before running them on Apple silicon.
 - **Startup cache:** host-target builds using an official nodejs.org binary with `NODE_OPTIONS` unset embed a [V8 code cache](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support) automatically.
@@ -195,7 +195,7 @@ For example, a Node.js CLI can split its Linux release across two runners. List 
 
 Check out the same revision and use the same compiler version on each runner. Run `npx crust build --target linux-x64` in one job and `npx crust build --target linux-arm64` in the other. A job can build more than one target, but each target must appear exactly once across the inputs.
 
-Keep generated files identical across runners. For example, if you use `man()`, set the same [`SOURCE_DATE_EPOCH`](/docs/modules/man) before every build so the manual pages use the release commit's date instead of each runner's local date:
+`crust combine` rejects differing shared files across runners. For example, if you use `man()`, set the same [`SOURCE_DATE_EPOCH`](/docs/modules/man) before every build so the manual pages use the release commit's date instead of each runner's local date:
 
 ```sh
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"

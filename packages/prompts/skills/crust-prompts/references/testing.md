@@ -26,4 +26,4 @@ prompt.keys("return");
 console.log(await prompt.answer); // => 2
 ```
 
-Assert the submitted value, not the number of repaints. Exercise the cancellation path with `prompt.keys("ctrl+c")` on a fresh prompt and assert that `answer` rejects. For a validation failure, check that a corrected answer still submits on the same prompt.
+Assert the submitted value, not the number of repaints. Redraws are asynchronous; inspect `screen()` after `answer` settles for the final terminal contents. Exercise the cancellation path with `prompt.keys("ctrl+c")` on a fresh prompt and assert that `answer` rejects. For a validation failure, check that a corrected answer still submits on the same prompt.

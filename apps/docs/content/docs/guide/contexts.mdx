@@ -53,13 +53,11 @@ A parent command that only groups children doesn't `.use()` their Contexts. Its 
   ../../../examples/guide/contexts-use.ts#group
 </include>
 
-The group doesn't parse the Contexts' flags: they stay on the commands that `.use()` them.
-
 To use the Contexts an [Extension](/docs/guide/extensions#use-an-extensions-contexts-from-a-command) provides, pass the Extension to `.use()` instead of each factory.
 
 ## Setup and cleanup
 
-Setup starts on first access to `ctx.database`. Once it succeeds, its value is shared for the rest of the invocation. Register cleanup with `defer()` as soon as you acquire a resource:
+Setup starts on first access to `ctx.database`. Reads share the setup promise, including failures. A premature read before flag validation can be retried after validation. Register cleanup with `defer()` as soon as you acquire a resource:
 
 <include lang="ts" meta='title="work.ts"'>
   ../../../examples/guide/contexts-lifecycle.ts
@@ -126,14 +124,9 @@ $ app version --api-url https://staging.example.com
 Error: Unknown flag "--api-url"
 ```
 
-Setup receives the validated values. A flag appears only on commands that declare the Context with `.use()`:
+Setup receives validated values. Commands parse flags for the Contexts they `.use()`, including [transitive dependencies](#contexts-that-use-other-contexts). That's why `deploy` and `status` accept `--api-url` but `version` doesn't. `.provide()` alone installs no flags.
 
-| Command                                                                    | Parses the flag?                                                                                  |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A command that declares the Context with `.use()` (`deploy`, `status`)     | Yes, plus the flags of Contexts its setup [uses](#contexts-that-use-other-contexts), transitively |
-| A command that only calls `.provide()` or does not `.use()` it (`version`) | No: rejected as unknown, and left out of its documentation                                        |
-
-For a Context an Extension provides, see [Dependency injection](/docs/guide/extensions#dependency-injection). A same-name replacement provider must own the same flags; see [`.use()`](/docs/api/crust#usesources) and [`.provide()`](/docs/api/crust#provideinstances).
+If an [Extension hook](/docs/guide/extensions#dependency-injection) uses the Context, **every command in that subtree** parses its flags. A [replacement provider](/docs/api/crust#provideinstances) must own the same flags.
 
 ## Documentation owned by a Context
 

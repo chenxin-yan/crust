@@ -3,7 +3,7 @@
 Use an ordinary import for a pure helper. Use `defineContext` from `crustjs` when commands share a dependency that needs per-invocation setup, resources or test replacement. Put setup in the factory, not in command declarations or `.defer()` callbacks.
 
 ```ts
-import { run, at, defineCommand, defineContext, defineFlag } from "crustjs";
+import { defineCommand, defineContext, defineFlag } from "crustjs";
 
 const verbose = defineFlag({ type: "boolean" });
 const logging = defineContext("logging")
@@ -37,23 +37,13 @@ const app = defineCommand("my-cli", { description: "Deploy tool", version: "1.2.
 	)
 	.extend(version(), help());
 
-const outcome = await run(app, ["deploy"], { args: { target: "prod" }, flags: { verbose: true } });
-if (outcome.status === "failed") {
-	throw outcome.error;
-}
-if (outcome.status === "completed") {
-	console.log(outcome.stdout);
-} // => Ada deployed prod
-
-const ship = at(app, ["ship"]);
-const shipped = await ship.run({ args: { target: "staging" } });
-console.log(shipped.status); // => completed
+export { app };
 ```
 
 ## Trace the dependency path
 
-1. `.provide(logging(), auth())` supplies instances to this command and its descendants without exposing them on `ctx` or installing their flags. Every command that reads a Context—including the root—declares `.use(logging, auth)` before its `.action()`. On the same command, `.provide()` can appear before or after `.use()` or `.add()`. For a Context that depends on another, declare `.use(other)` before `.setup` and provide both.
-2. A Context's flags follow its `.use()` callers. A command that doesn't `.use(logging)` won't accept `--verbose`, even if it or an ancestor calls `.provide(logging())`. For structured diagnostics, create a logger here with a sink bound to the `stderr` writer from setup; import `@crustjs/log` directly. The app chooses the verbosity policy.
-3. Read `await ctx.auth` only on the path that needs it. Property access starts setup, even if you destructure without awaiting. Reads share the same setup in one invocation. Pass `signal` to cancellable work and register `defer` as soon as each resource is acquired. Deferred callbacks run in reverse order after post-run hooks, including on failure.
+- Supply instances with `.provide(logging(), auth())` on the command or an ancestor. Declare reads with `.use(logging, auth)` before the action, even on the root. For a setup dependency, chain `.use(other)` before `.setup()` and provide both.
+- Context flags follow consumers, including transitive dependencies. Here `deploy` and `ship` accept `--verbose`; `status` doesn't. An Extension that declares `.use(logging)` for its hooks installs those flags across its subtree. Bind a structured logger to setup's `stderr` to keep diagnostics in invocation capture.
+- Read `await ctx.auth` only where needed. Even destructuring starts setup. Reads share one value per invocation. Pass `signal` to cancellable work. Register `defer` immediately after acquisition or return a disposable, not both: cleanup runs once, in reverse order after post-run hooks, even on failure.
 
-To test without real setup, pass `{ provide: [auth.of({ user: "Test" })] }` as the fourth argument to `run`. Verify the replacement affects only that invocation. A disposable double still gets disposed if read. Check a path that skips setup and one that fails after acquisition.
+In [tests](testing.md), replace setup with `provide: [auth.of({ user: "Test" })]`. A disposable double is still disposed when read. Check both a skipped setup and a failure after acquisition.

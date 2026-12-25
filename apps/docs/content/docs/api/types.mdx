@@ -17,10 +17,10 @@ TypeScript rejects unknown properties such as a misspelled `requried`. A defined
 | --------- | ------------------------------------------------------------------- |
 | `string`  | `string`                                                            |
 | `number`  | `number`: a finite decimal, such as `-1.5` or `2e3`                 |
-| `integer` | `number`: digits with an optional leading minus                     |
+| `integer` | Safe integer: digits with an optional leading minus                 |
 | `boolean` | `boolean`; as text, `true`/`1`/`yes`/`on` or `false`/`0`/`no`/`off` |
 | `url`     | `URL`                                                               |
-| `path`    | Absolute `string`, with `~` expanded                                |
+| `path`    | Absolute `string` from the working directory, with `~` expanded     |
 | `json`    | `unknown` from `JSON.parse()`                                       |
 
 `number` and `integer` definitions also take `min` and `max`, inclusive bounds checked on every supplied value but not on the `default`. Boolean text (a positional argument or an environment variable) is read in any letter case; other text is a `PARSE` error. Flags also have `type: "count"`; see [`FlagDef`](#flagdef).
@@ -103,17 +103,7 @@ const flags = {
 
 #### Environment and repeated values
 
-`env` accepts one name or a list. The first variable set in `process.env` wins. MCP uses the server's environment. Help, man pages, and skills list variable names, never their values.
-
-| Input                                                                            | Value used                                       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Flag supplied on argv or in [`run()`](/docs/api/crust#runapp-path-input-options) | Supplied value                                   |
-| Flag omitted, variable set                                                       | Converted as an argv token; satisfies `required` |
-| Neither supplied                                                                 | Declared default, if any                         |
-
-An empty boolean variable counts as unset. With `multiple: true`, `delimiter` splits string occurrences and environment text, dropping empty segments. It never splits boolean switches.
-
-`--tags ""` supplies an empty list (invalid if required). Environment text with no segments left counts as unset.
+`env` accepts one name or a list. The first set variable wins. MCP reads the server's environment. Help, man pages, and skills list names, not values. See [environment precedence](/docs/guide/arguments-and-flags#environment-variables) and [delimiters](/docs/guide/arguments-and-flags#delimiters) for conversion and empty inputs.
 
 #### Help and visibility
 
@@ -123,7 +113,7 @@ An empty boolean variable counts as unset. With `multiple: true`, `delimiter` sp
 
 #### Related flags
 
-`requires: ["json"]` names flags in the same record. A local Extension flag (`.flags()`) can also require an earlier global flag on that Extension. A default, a `false` boolean, or an empty list does not trigger the requirement. Any member satisfies a requirement for its exclusive group.
+`requires: ["json"]` names flags in the same record. A local Extension flag (`.flags()`) can also require an earlier global flag on that Extension. A default, a `false` boolean, or an empty list neither triggers nor satisfies a requirement. Any member satisfies a requirement for its exclusive group.
 
 Set `type: "exclusive"` to accept [one of several flags](/docs/guide/arguments-and-flags#one-of-several-flags). Add `required: true` to require a selection.
 
@@ -390,7 +380,7 @@ The optional second argument of [`execute(app, options?)`](/docs/api/crust#execu
 
 ### `runCommand(context, path, input?, options?)`
 
-Call another command from an action. Pass the **original action context**, not a copy or a context from a different installation of Crust. Either mistake returns a failed outcome.
+Use a function for shared logic. Use `runCommand()` when the other command's validation and hooks must run. Pass the **original action context**, not a copy or a context from a different installation of Crust. Either mistake returns a failed outcome.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/api/run-command.ts
@@ -415,7 +405,7 @@ Declared in [`api/context.ts`](https://github.com/chenxin-yan/crust/blob/main/pa
 `defineContext(name)` starts an immutable definition. `.use()`, `.flags()`, and `.sections()` append and return new frozen builders; the original is unchanged. The terminal `.setup(callback)` returns a [`ContextFactory`](#contextfactory). An unfinished builder cannot be provided or used as a factory.
 
 - `.use(...factories)` declares the dependencies setup reads from `ctx`. Literal lists retain exact types; widened arrays declare open dependencies checked at runtime during composition. Empty calls are allowed.
-- `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls when the method runs, by the [definition checks](/docs/api/crust#definition-checks). Only commands whose `ctx` exposes the Context parse them; see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
+- `.flags(flags)` declares owned flags from one record keyed by flag name. Definitions are copied, and spellings are checked against earlier calls when the method runs, by the [definition checks](/docs/api/crust#definition-checks). For command and hook consumers, see [Flags owned by a Context](/docs/guide/contexts#flags-owned-by-a-context).
 - `.sections(...sections)` declares [`CommandSectionInput`](#commandsectioninput) documentation, validated and frozen at declaration. It documents only the providing command (the attachment command for Extension-provided Contexts); duplicate titles from other Contexts or command sections fail preparation. See [Context-owned documentation](/docs/guide/contexts#documentation-owned-by-a-context).
 - Setup receives types from the preceding declarations. Annotate its second parameter for factory options without restating `ctx`, flag, or return types:
 

@@ -32,17 +32,17 @@ Each `handler()` invocation runs one Effect program, provided with every `layer(
 | Action                           | `.action(handler(fn))`                 | `fn` returns an Effect or is a generator (`function*`) |
 | Layer-backed Context             | `.provide(db())`, `.use(db)`, `ctx.db` | `yield* Db`: services are provided automatically       |
 | Plain Context inside a program   | `defineContext("config").setup(…)`     | `yield* service(config)`                               |
-| Throwing Crust code in a program | prompts, `CrustError`, `AbortError`    | `tryCrust(() => …)`: tagged failure or interruption    |
+| Throwing Crust code in a program | Built-in `CrustError`, `AbortError`    | `tryCrust(() => …)`: tagged failure or interruption    |
 | Effect schema                    | `.result(…)`, `schema: …`              | `standardSchema(S)`: validation and JSON Schema        |
 
 ### Error outcomes
 
-| Program outcome                  | What the user sees                                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Success                          | The action resolves with the value                                                                                                    |
-| `Fail` with a tagged Crust error | The wrapped `CrustError` is rethrown; Core renders it as if the action threw it                                                       |
-| Other `Fail` or `Die`            | Rethrown as-is; rendered like a plain thrown error (exit 1, or its integer `exitCode` in `1`–`255`)                                   |
-| Interruption                     | An `AbortError` is rethrown; Core exits 130 (143 after `SIGTERM`, 141 after a closed stdout) with no output, like prompt cancellation |
+| Program outcome                  | What the user sees                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Success                          | The action resolves with the value                                                                  |
+| `Fail` with a tagged Crust error | The wrapped `CrustError` is rethrown; Core renders it as if the action threw it                     |
+| Other `Fail` or `Die`            | Rethrown as-is; rendered like a plain thrown error (exit 1, or its integer `exitCode` in `1`–`255`) |
+| Interruption                     | Core treats the rethrown `AbortError` as [cancellation](/docs/api/errors#cancellation)              |
 
 The program and Layer builds run with the invocation's `signal`, so caller cancellation, Ctrl-C, or `SIGTERM` interrupts them. Interruption always becomes an `AbortError` (even for a custom abort reason), and Layer finalizers still run.
 
@@ -60,7 +60,7 @@ Turns one fully composed Layer into an ordinary Crust Context factory. Its value
 
 Each invocation builds the Layer in a fresh `Scope`, closed with the other Contexts after `postRun` hooks.
 
-- Finalizers receive the handler's `Exit`, so an `Effect.acquireRelease` release can commit on success and roll back on failure or interruption.
+- Finalizers receive the handler's `Exit`, not the command's final outcome. A later `.result()` or printer failure won't roll back a successful Effect. Validate inside the program if a commit depends on it.
 - A Layer pulled without a `handler()` closes with `Exit.void`.
 
 <Callout title="When handler() builds layers">
@@ -71,6 +71,8 @@ Each invocation builds the Layer in a fresh `Scope`, closed with the other Conte
 </Callout>
 
 ## `handler(fn)`
+
+A `function*` handler yields Effects, not command events. For [streaming output](/docs/guide/commands#stream-events), use an async generator action instead.
 
 <include lang="ts">../../../examples/modules/effect.ts#handler</include>
 
@@ -127,6 +129,6 @@ Call `standardSchema(schema, options?)` last—a later `.annotate()` drops the S
 Each [Core error code](/docs/api/errors#codes) has a `Data.TaggedError` class: `CrustDefinitionError`, `CrustValidationError`, `CrustParseError`, `CrustCommandNotFoundError`, `CrustEnvError`, and `CrustOutputError`. Each carries `message`, typed `details`, and `cause` (the original `CrustError`). `CrustTaggedError` is their union.
 
 - `fromCrustError(error)` wraps a caught `CrustError` in the class for its `code`. For a custom code added via `CrustErrorDetailsMap` (which has no tagged class), it rethrows `error` unchanged.
-- `tryCrust(thunk)` lifts a sync or async thunk into an Effect: a thrown `CrustError` fails with its tagged class, an `AbortError` interrupts the fiber, and anything else (including a `CrustError` with a custom code that has no tagged class) becomes a defect that `handler()` rethrows unchanged.
+- `tryCrust(thunk)` maps built-in `CrustError` codes to tagged failures. `AbortError` interrupts the fiber. Other exceptions, including `NonInteractiveError` from prompts and custom `CrustError` codes, become defects that `handler()` rethrows unchanged.
 
 `import * as CrustEffect from "@crustjs/effect"` keeps these names out of your module scope if they clash with Effect's own.

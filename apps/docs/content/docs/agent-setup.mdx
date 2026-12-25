@@ -18,7 +18,7 @@ npx skills sync --dry-run
 npx skills sync
 ```
 
-Sync links the skills bundled with installed direct dependencies into the project. Installing a package alone doesn't modify an agent directory. A project using `@crustjs/prompts` with another framework can use `crust-prompts` without installing `crustjs`. A transitive dependency on `@crustjs/style` doesn't select `crust-style` by itself.
+Sync links skills from direct dependencies, not transitive ones. For example, installing `@crustjs/prompts` gives you `crust-prompts` without requiring `crustjs` or selecting `crust-style`. Package installation alone creates no links.
 
 Commit `skills-lock.json` if you want reproducible team installs. After changing dependencies, run sync again. In CI, install dependencies before `npx skills sync --frozen-lockfile -y` so the command restores skills without waiting for a prompt.
 
@@ -31,7 +31,7 @@ npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-This reads repository content, which can differ from a release. Use one installer per skill: an explicit repository install takes precedence over sync. The `crust skills install` command manages the build CLI's own packaged skills, not your project's dependencies.
+GitHub may be ahead of your installed version. Choose one source per skill: an explicit repository install takes precedence over sync. Use [`crust skills install`](/docs/modules/skills) only to teach an agent to operate the build CLI.
 
 ## Available skills
 
@@ -40,6 +40,8 @@ This reads repository content, which can differ from a release. Use one installe
 | `crustjs`      | Write and test commands, Contexts, and Extensions                            | `crustjs`                                   |
 | `crust`        | Choose commands and flags for building and publishing                        | `@crustjs/cli`                              |
 | `crust-<name>` | Work with one library or integration, such as `crust-prompts` or `crust-mcp` | The corresponding `@crustjs/<name>` package |
+
+The `crust` skill is generated when `@crustjs/cli` is built. Install it from the package, not the GitHub skill catalog.
 
 ## Access documentation
 

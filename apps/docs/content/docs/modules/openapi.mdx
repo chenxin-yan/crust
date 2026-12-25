@@ -116,7 +116,7 @@ $ acme api --spec listUsers
 ```
 
 - `--list` prints `METHOD path operationId summary` per operation (or a JSON array under `--json`). When built with `.command()`, skipped operations are marked `[unavailable: <code>]` (`unavailable` under `--json`).
-- `--spec <operationId|path>` prints one line of JSON for a path item or operation (merging shared path-item `parameters` and resolving local `$ref`s). Unknown or duplicate `operationId`s exit with code 1.
+- `--spec <operationId|path>` prints one line of JSON for a path item or operation with shared path-item `parameters` merged. Reused or recursive local references can remain as `$ref`s with targets under `$refs`. Unknown or duplicate `operationId`s exit with code 1.
 - `--list` and `--spec` send no request and fail with a `PARSE` error if combined with each other, a `<path>`, or request flags (`-X`, `-H`, `-F`, `--body`, `--paginate`).
 
 ### Send requests
@@ -130,7 +130,7 @@ acme api /users -H 'Accept: application/vnd.example+json'
 acme api /users --paginate                       # every page, one JSON line each
 ```
 
-`api <path>` resolves `<path>` below `baseUrl` (preserving `baseUrl`'s path) or accepts an absolute URL on the same origin. Missing `<path>`, `--list`, and `--spec` fails with `VALIDATION`.
+`api <path>` resolves `<path>` below `baseUrl` (preserving `baseUrl`'s path) or accepts an absolute URL on the same origin. Without `<path>`, `--list`, or `--spec`, the command fails with `VALIDATION`.
 
 | Flag                        | Behavior                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -181,7 +181,7 @@ $ acme api preview /users/42 -X DELETE              # raw path with api request 
 - Prints the request as JSON and returns `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` is `"json"`, `"bytes"`, or `"none"`.
 - Validates the request but skips `.auth()` and `.onConfirm()`. For a generated command, it parses the target's arguments and flags without running that command's hooks or setting up its Contexts. Inputs supplied by `bind` stay as `{name}` placeholders listed in `bound`.
 - Redacts only `Authorization`, `Proxy-Authorization`, and `Cookie` as `<redacted>`. Other headers, query parameters, and body fields appear as given.
-- For a request path, `--body` accepts inline text only. It rejects `@file` and `-` instead of reading a file or stdin. `--paginate` previews only the first page and fails when pagination is not configured.
+- For a request path, `--body` accepts inline text only. It rejects `@file` and `-` so a preview caller can't read host files or stdin through `--body`. `--paginate` previews only the first page and fails when pagination is not configured.
 - Runs Extension hooks for `api preview` itself. With [`jsonInput()`](/docs/modules/extensions/json-input), `--input @file` reads a file and `--input -` reads stdin.
 - Treats paths starting with `/` as request paths, so `acme api /preview` still requests `/preview`.
 
@@ -225,7 +225,7 @@ By default every non-deprecated operation becomes a command (with `command: apiC
 
 <include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
 
-Generated operations and `.add()` commands are application commands, so MCP exposes them by default; raw `api` and `api preview` (when `command: apiCommand` is enabled) are Extension commands and stay excluded unless named in `include`. For unattended agents over MCP, hide mutating operations with [`mcp: false`](/docs/modules/mcp#the-mcp-key): `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. To allow dry-run previews without unrestricted `api` access, pass `include: [["api", "preview"]]` (or `[["east", "api", "preview"]]` for a mounted service) to `mcp()`.
+For [MCP tools](/docs/modules/mcp#tools), hide mutations with `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. A client can confirm its own request. To expose previews without raw `api` access, pass `include: [["api", "preview"]]` (or `[["east", "api", "preview"]]` for a service under `east`) to `mcp()`.
 
 ### Command inputs
 
@@ -488,7 +488,7 @@ A `401` response retries once via `retry(response, { signal })` when all of the 
 - `.auth()` returned an `AuthAttempt` with `retry` (`bearerAuth()` attaches one when the credential has `refresh`).
 - The request carried `.auth()`'s headers without any request override.
 - The request body is replayable.
-- The invocation is neither already retrying nor cancelled.
+- This request hasn't already retried, and the invocation hasn't been cancelled.
 
 The refreshed attempt replaces the previous one for the rest of the invocation. `403` and `5xx` responses are never retried.
 

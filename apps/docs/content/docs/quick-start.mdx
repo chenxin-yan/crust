@@ -3,7 +3,6 @@ title: Quick start
 description: Scaffold, run, and extend a typed Crust CLI.
 ---
 
-import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
@@ -22,20 +21,6 @@ cd my-cli
 
 Choose the runtime you have installed, select a build output, and accept dependency installation. For Bun binaries, use the default **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Outside an existing repository, you can also initialize Git. See the [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip prompts.
 
-<Files>
-  <Folder name="my-cli" defaultOpen>
-    <Folder name="src" defaultOpen>
-      <File name="app.ts" />
-      <File name="app.test.ts" />
-      <File name="cli.ts" />
-    </Folder>
-    <File name="package.json" />
-    <File name="tsconfig.json" />
-    <File name="README.md" />
-    <File name=".gitignore" />
-  </Folder>
-</Files>
-
 </Step>
 <Step>
 ### Run it
@@ -47,27 +32,10 @@ npm run dev -- Ada --greet Welcome
 # Welcome, Ada!
 ```
 
-The `help()` extension generates usage from the same definitions:
+Run `--help` to see the arguments, flags, and defaults generated from `src/app.ts`:
 
 ```npm
 npm run dev -- --help
-```
-
-```
-my-cli - A CLI built with Crust
-
-Usage:
-  my-cli [name] [options]
-
-Arguments:
-  [name]             Your name [default: "world"]
-
-Options:
-  -g, --greet <string>         Greeting to use [default: "Hello"]
-  -v, --version                Show version number
-
-Global options:
-  -h, --help                   Show help
 ```
 
 `src/app.test.ts` runs the CLI in-process with [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) and checks its output:
@@ -80,10 +48,10 @@ npm run test
 <Step>
 ### Add a subcommand
 
-Define a subcommand with `defineCommand()` and attach it with `.add()`:
+In `src/app.ts`, insert this `.add()` call before the root command's `.action()`:
 
 <include lang="ts" meta='title="src/app.ts"'>
-  ../../examples/quick-start/subcommand.ts
+  ../../examples/quick-start/subcommand.ts#add
 </include>
 
 ```npm
@@ -94,13 +62,13 @@ npm run dev -- Ada
 # Hello, Ada!
 ```
 
-`my-cli build` runs the subcommand. `my-cli Ada` still passes a name to the root action. Because every command is an ordinary `defineCommand()` value, you can keep subcommands inline in one file or [split them across files](/docs/guide/commands#split-across-files).
+A matching subcommand wins over a positional argument. Other names still reach the root action. As the CLI grows, [split commands across files](/docs/guide/commands#split-across-files).
 
 </Step>
 <Step>
 ### Build it
 
-Building requires Node.js 24+ and [Bun](https://bun.com/docs/installation) 1.4+ on `PATH`, even for Node.js projects. [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries) need Node.js 26+, and Bun AOT needs Bun 1.5+.
+Check the [build requirements](/docs/modules/crust#install) for your target. Even a Node.js build needs `bun` on `PATH`.
 
 ```npm
 npm run build
@@ -122,7 +90,7 @@ To add Crust without the scaffolder, follow the steps below from your project di
 <Step>
 ### Choose your runtime
 
-The runtime runs your CLI; the package manager installs dependencies. Use whichever package-manager tab you prefer.
+Set `"type": "module"` in `package.json`. Choose the runtime for your CLI below. You can install the dependencies with any supported package manager.
 
 <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
 <Tab value="Bun">
@@ -132,14 +100,6 @@ Use Bun 1.4 or later.
 ```npm
 npm install crustjs
 npm install -D typescript @types/bun
-```
-
-Set the module format in `package.json`, keeping the dependencies added above:
-
-```json title="package.json (partial)"
-{
-  "type": "module"
-}
 ```
 
 ```json title="tsconfig.json"
@@ -168,14 +128,6 @@ Use Node.js 24 or later to run TypeScript directly, without a separate runner.
 ```npm
 npm install crustjs
 npm install -D typescript @types/node@24
-```
-
-Set the module format in `package.json`, keeping the dependencies added above:
-
-```json title="package.json (partial)"
-{
-  "type": "module"
-}
 ```
 
 ```json title="tsconfig.json"

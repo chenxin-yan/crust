@@ -23,8 +23,6 @@ Hello!
   [Terminal I/O](/docs/guide/terminal-io) for raw writes, stdin, and terminal detection.
 </Callout>
 
-Every command uses the same `defineCommand()` builder, whether it runs standalone (`execute(cmd)`), attaches under a parent with `.add(cmd)`, or registers [scoped Extensions](/docs/guide/extensions#scope-and-placement) with `.extend()`. Keep small CLIs in one file or split commands into separate modules without changing how they are written.
-
 ## Grow in one file
 
 Create a subcommand with `defineCommand(name, meta?)` and attach it to a parent with `.add()`. Chain `.add()` inside a subcommand to nest another level.
@@ -91,7 +89,7 @@ Hello, Ada!
 
 ## Defer expensive declarations
 
-Ordinary commands chain `.args()`, `.flags()`, `.add()`, and `.action()` directly on `defineCommand()`. If a command builds a large subtree or runs expensive synchronous declaration work that sibling commands and parent help shouldn't pay for, finish it with [`.defer(callback)`](/docs/api/crust#defercallback):
+When constructing a large subtree slows down sibling commands or parent help, finish the expensive command with [`.defer(callback)`](/docs/api/crust#defercallback):
 
 ```ts
 import { defineCommand } from "crustjs";

@@ -28,6 +28,8 @@ See the [full `run()` contract](/docs/api/crust#runapp-path-input-options).
 
 ## Capture terminal behavior
 
+Import `captureExecute` from `crustjs/testing`. Using the same `app` as above:
+
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
 Use [`captureExecute()`](/docs/modules/testing#captureexecuteapp-argv) to check the text and exit code a caller gets, including errors rendered by Extensions. Remember the trailing newline from `stdout(text)`.
@@ -57,8 +59,4 @@ Read prompts, progress, and stderr from `screen()`. The action's stdout is captu
 
 Because `process.env` and `cwd` are process-wide, run tests that override them sequentially; concurrent overrides throw.
 
-To swap Contexts with test doubles in `captureExecute()` or `runInteractive()`, pass `provide: [myContext.of(fake)]`. See [`CaptureOptions`](/docs/modules/testing#captureoptions).
-
-`captureExecute()` and `runInteractive()` strip ANSI escape codes unless `raw: true` is passed. `run()` returns styled text as written; see [Styled output](/docs/modules/testing#styled-output).
-
-See the [`crustjs/testing` reference](/docs/modules/testing).
+See the testing reference for [Context doubles](/docs/modules/testing#captureoptions) and [ANSI escape codes](/docs/modules/testing#styled-output).

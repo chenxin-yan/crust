@@ -95,7 +95,7 @@ The tool name is the canonical command path joined with `_` (`deploy api` become
 Each tool's `inputSchema` and argument parsing come from Core's [`commandInputSchema()` and `parseCommandInput()`](/docs/modules/core#command-input-as-json):
 
 - **Extension flags** (such as `--help`, `--json`, or `--input`) are rejected as `PARSE` errors.
-- **Context-owned flags** (such as [`confirmation()`](/docs/modules/extensions/confirmation)'s `--yes`) stay in the schema, and `env` fallbacks read the server's environment.
+- **Context-owned flags** stay in the schema. A client can send `yes: true` to [`confirmation()`](/docs/modules/extensions/confirmation), so it cannot enforce human approval. Exclude such tools with [`mcp: false`](#the-mcp-key) or enforce authorization on the server. Environment fallbacks read the server's environment.
 - **Deprecated commands** end their tool description with `[deprecated: <message>]`.
 
 ## Results

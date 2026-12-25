@@ -57,7 +57,7 @@ Password input masks active text and shows a fixed-length mask after submission.
 const proceed = await confirm({ message: "Continue?", default: false });
 ```
 
-Confirm returns a boolean. Left, Right, and Tab toggle the value; `y` and `h` select true, `n` and `l` select false, and Enter submits.
+`confirm()` defaults to Yes. Set `default: false` before a destructive operation. Left, Right, and Tab toggle the value; `y` and `h` select true, `n` and `l` select false, and Enter submits.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/confirm.ts"
@@ -149,7 +149,7 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 A `validate` callback throws to reject input and renders its message inline. A Standard Schema parses the raw string, returns its transformed output type, and renders the first issue message.
 
-Async validators and schemas are supported. `initial` skips interaction, not validation. Text prompts check it with `schema` or `validate`; `multiselect()` and `multifilter()` enforce `required`, `min`, and `max`.
+`initial` skips interaction. Text prompts still run `schema` or `validate`, including async checks. `multiselect()` and `multifilter()` enforce `required`, `min`, and `max`. **List prompts don't check that supplied answers belong to `choices`.** Validate external values before passing them in.
 
 ## Themes
 
@@ -209,4 +209,8 @@ The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 
 Use `renderPrompt(prompt, options)` from `@crustjs/prompts/testing` to run one prompt on a fake terminal, as in the example above. It needs no framework dependency.
 
-`type()` and `keys()` send input, `screen()` returns the latest ANSI-stripped frame (wrapped at 80 columns), and `answer` settles after submission. For lower-level tests, `createPromptIO()` gives you fake terminal streams and `encodeKey()` converts a key to its input sequence. The same entry exports the types `Key`, `NamedKey`, `PromptTestIO`, and `RenderedPrompt`.
+Use `type()` and `keys()` to answer. Redraws are asynchronous: await `answer` before checking the final `screen()`. It returns the current terminal contents without ANSI escapes, including earlier answers still on screen.
+
+Use `createPromptIO()` for shared streams and resizing, and `encodeKey()` for raw input sequences.
+
+<auto-type-table path="../../../../../packages/prompts/src/testing.ts" name="PromptTestIO" />
