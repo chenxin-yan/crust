@@ -308,6 +308,8 @@ function _localInputHolders() {
 	const flag = defineCommand("app").flags({ optional: { type: "string" } });
 	const arg = defineCommand("app").args({ name: "optional", type: "string" });
 	const empty = defineCommand("app");
+	const _broad: ReturnType<typeof defineCommand> = empty;
+	const _anyCrust: AnyCrust = empty;
 	// @ts-expect-error -- optional flag proof cannot erase to a fresh root
 	const _erasedFlag: typeof empty = flag;
 	// @ts-expect-error -- optional positional proof cannot erase to a fresh root

@@ -12,7 +12,7 @@ import { snapshot as snapshotApp, defineCommand, run } from "../../src/index.ts"
 import { captureExecute } from "../../src/testing/index.ts";
 import { BUILD_OUT_DIR_ENV } from "../../src/tooling.ts";
 import { runBuildHooks } from "../support/build-hooks.ts";
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 function buildCli() {
 	return defineCommand("acme", { description: "Acme CLI" })
