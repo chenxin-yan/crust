@@ -67,7 +67,7 @@ Put contributor commands in `package.json` and their prerequisites and caching i
 
 For a quick rerun from the package directory, `pnpm exec vp test run <file>` skips prerequisites. Use it only when the built files are current. At the root, `pnpm test` runs every project in one Vitest run. Use `pnpm test --run --project crust-scripts` to select one project. A path filter like `scripts/` can match another project's files.
 
-CI runs the same root command. Linux runs every test; the macOS and Windows jobs run the tests tagged for them. Every project declares the same tags from `testTags` in [`vite.shared.ts`](vite.shared.ts), so a tagged file also runs from its package. They are set per file with a `@module-tag` comment, or per suite with the `tags` option:
+CI runs the same root command. Linux runs every test and Windows runs its tagged tests on every PR. The Changesets release PR and the pre-publish check also run the macOS tests. Every project declares the same tags from `testTags` in [`vite.shared.ts`](vite.shared.ts), so a tagged file also runs from its package. They are set per file with a `@module-tag` comment, or per suite with the `tags` option:
 
 | Tag       | Meaning                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------- |

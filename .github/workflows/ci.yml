@@ -18,7 +18,10 @@ permissions:
   contents: read
 
 env:
-  RELEASE_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'changeset-release/main' && github.event.pull_request.user.login == 'github-actions[bot]' }}
+  RELEASE_CHECKS: &release-checks ${{ inputs.publishing ||
+    (github.event.pull_request.head.repo.full_name == github.repository &&
+    github.head_ref == 'changeset-release/main' &&
+    github.event.pull_request.user.login == 'github-actions[bot]') }}
 
 jobs:
   check:
@@ -34,7 +37,7 @@ jobs:
 
       # The first parent of GitHub's PR merge commit is the base, even for forks.
       - name: Require English-only docs changes
-        if: github.event_name == 'pull_request' && env.RELEASE_PR != 'true'
+        if: github.event_name == 'pull_request' && env.RELEASE_CHECKS != 'true'
         run: |
           git diff --exit-code --name-only --no-renames HEAD^1 HEAD -- \
             'apps/docs/content/docs/*.*.mdx' 'apps/docs/gt-lock.json' \
@@ -43,13 +46,14 @@ jobs:
             exit 1
           }
 
-      - uses: $/.github/actions/setup
+      - &setup
+        uses: $/.github/actions/setup
 
       # Until Changesets syncs GT, translated MDX can reference deleted examples and types.
       # Use English in disposable checkouts only. The release PR checks the actual translations.
       - &english-docs
         name: Check English sources before translation
-        if: env.RELEASE_PR != 'true' && !inputs.publishing
+        if: env.RELEASE_CHECKS != 'true'
         shell: bash
         working-directory: apps/docs
         run: |
@@ -70,37 +74,26 @@ jobs:
       - name: Check types, formatting, lint, unused code and inline translations
         run: pnpm check
 
-  test:
-    name: Test (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Linux runs every test. The other hosts run the tests tagged for them
-          # (`@module-tag windows` / `macos`), so the test files decide, not this workflow.
-          - os: ubuntu-latest
-            label: Linux
-            tags: ""
-          - os: macos-latest
-            label: macOS
-            tags: --tags-filter macos
-          - os: windows-latest
-            label: Windows
-            tags: --tags-filter windows
-    runs-on: ${{ matrix.os }}
+  # A matrix can report success when one runner never starts. Give each platform
+  # its own result and require evidence that the test step actually ran.
+  linux:
+    name: Test (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs: &test-outputs
+      tests: ${{ steps.tests.outcome }}
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: $/.github/actions/setup
+      - *setup
       - *english-docs
 
       # The image has no Secret Service; with one, the auth tests use a real keyring on Linux too.
       - name: Start a keyring
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-1-0
@@ -110,12 +103,10 @@ jobs:
 
       # Linux runs the integration tests that cross-compile fixture CLIs with Bun.
       - name: Read the Bun version
-        if: runner.os == 'Linux'
         id: bun
         run: echo "version=$(bun --version)" >> "$GITHUB_OUTPUT"
 
       - name: Restore Bun's cross-compile downloads
-        if: runner.os == 'Linux'
         id: bun-targets
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -123,52 +114,80 @@ jobs:
           key: bun-targets-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.version }}
 
       - name: Build and test
-        run: pnpm test ${{ matrix.tags }}
+        id: tests
+        run: pnpm test
 
       # A pull request reads the copy main saved; one it saved itself would be readable only by its
       # own runs and counts against the repository's cache limit.
       - name: Save Bun's cross-compile downloads
-        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.bun-targets.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.bun-targets.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache/bun-*-v${{ steps.bun.outputs.version }}
           key: ${{ steps.bun-targets.outputs.cache-primary-key }}
 
-      - name: Upload smoke-test workspaces on failure
+      - &smoke-diagnostics
+        name: Upload smoke-test workspaces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: smoke-workspaces-${{ matrix.os }}
+          name: smoke-workspaces-${{ runner.os }}
           path: |
             ${{ runner.temp }}/create-crust-smoke-*
             ${{ runner.temp }}/create-crust-installed-*/diagnostics/**
           if-no-files-found: ignore
+
+  windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs: *test-outputs
+    env:
+      TEST_TAG: windows
+    steps: &platform-tests
+      - *checkout
+      - *setup
+      - *english-docs
+      - name: Build and test
+        id: tests
+        run: pnpm test --tags-filter ${{ env.TEST_TAG }}
+      - *smoke-diagnostics
+
+  macos:
+    name: Test (macOS)
+    if: *release-checks
+    runs-on: macos-latest
+    timeout-minutes: 45
+    outputs: *test-outputs
+    env:
+      TEST_TAG: macos
+    steps: *platform-tests
 
   docs:
     name: Docs build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: $/.github/actions/setup
+      - *checkout
+      - *setup
       - *english-docs
 
       - name: Build docs
         run: pnpm -C apps/docs build
 
-  # The one check to require on main. A job skipped because one it needs failed counts as
-  # passing for a required check, so this one always runs and fails unless all of them succeeded.
+  # Keep this required check running even when a dependency fails or is skipped.
   passed:
     name: CI passed
     if: always()
-    needs: [check, test, docs]
+    needs: [check, linux, windows, macos, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every job succeeded
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
+      - name: Require every expected job to succeed
+        env:
+          PASSED: ${{ needs.check.result == 'success' && needs.docs.result == 'success' &&
+            needs.linux.result == 'success' && needs.linux.outputs.tests == 'success' &&
+            needs.windows.result == 'success' && needs.windows.outputs.tests == 'success' &&
+            ((env.RELEASE_CHECKS == 'true' && needs.macos.result == 'success' && needs.macos.outputs.tests == 'success') ||
+            (env.RELEASE_CHECKS == 'false' && needs.macos.result == 'skipped')) }}
+        run: test "$PASSED" = true
