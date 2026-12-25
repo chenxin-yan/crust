@@ -246,7 +246,7 @@ function renderSkillMd(
 		"",
 		`# ${meta.name}`,
 		"",
-		"1. Find the command that fits the task. Only `runnable` and `runnable, group` have actions. For a `group`, choose a subcommand.",
+		"1. Find the command that fits the task. `runnable` marks a declared action. For a `group`, choose a subcommand only if one is listed.",
 		"2. Before answering or suggesting a command, read its linked file. Load only the files you need.",
 		`3. Use only the syntax, arguments, flags, aliases, and defaults in that file${globalFlags.length > 0 ? " and Global Flags below" : ""}. If something isn't documented, say so rather than guessing.`,
 		"",
