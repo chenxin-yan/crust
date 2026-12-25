@@ -15,6 +15,7 @@ import { VFile } from "vfile";
 import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import gt from "../gt.config.json";
+import { MODULE_PAGES } from "../package-pages";
 import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
@@ -78,7 +79,7 @@ vi.mock("../src/lib/collections", () => ({
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
-const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
+const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
@@ -216,8 +217,8 @@ it("serves each page's Markdown at the `${url}.md` the page actions link", async
 	}
 });
 
-it("landing module list links every module page", () => {
-	const linked = MODULES.map((m) => m.doc);
+it("the module registry covers every module page", () => {
+	const linked = MODULE_PAGES.map(({ slug }) => `modules/${slug}`);
 	const pages = source
 		.getPages("en")
 		.filter((page) => page.slugs.length === 2 && page.slugs[0] === "modules")
@@ -228,10 +229,10 @@ it("landing module list links every module page", () => {
 	expect(linked).toEqual(pages);
 });
 
-it("landing badges match the manifests shipped with this release", () => {
+it("module versions match the manifests shipped with this release", () => {
 	const versions = new Map(Object.values(PACKAGES).map((pkg) => [pkg.name, pkg.version]));
-	for (const m of MODULES) {
-		const owner = m.pkg.startsWith("crustjs/") ? "crustjs" : m.pkg;
+	for (const m of MODULE_PAGES) {
+		const owner = m.name.startsWith("crustjs/") ? "crustjs" : m.name;
 		expect(m.version).toBe(versions.get(owner));
 	}
 });

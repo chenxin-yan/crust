@@ -2,6 +2,5 @@
   "title": "Crust - TypeScript CLI Framework",
   "siteName": "Crust CLI Framework",
   "description": "Define commands once in TypeScript. Ship a type-safe CLI, agent skills, and MCP tools.",
-  "roadmap": "Roadmap",
-  "modules": "Modules"
+  "roadmap": "Roadmap"
 }

@@ -14,8 +14,7 @@
 	color: var(--fg);
 	background: var(--paper);
 	font-weight: 500;
-	button,
-	summary {
+	button {
 		cursor: pointer;
 	}
 	a:hover {
@@ -86,12 +85,17 @@
 	}
 
 	footer nav {
+		flex-wrap: wrap;
 		gap: clamp(20px, 2.5vw, 42px);
 		font-size: 15px;
 		font-weight: 750;
 	}
 	footer nav a {
 		gap: 8px;
+	}
+	.star-link:is(:hover, :focus-visible) svg {
+		color: var(--link);
+		fill: #ffbd52;
 	}
 	.beacon-copy {
 		margin-top: clamp(42px, 7svh, 88px);
@@ -229,6 +233,86 @@
 		transform: translate(-50%, -50%);
 		border-radius: 45%;
 		touch-action: manipulation;
+	}
+	.star-invite {
+		--bubble: #fff9e6;
+		--outline: #34251f;
+		position: absolute;
+		left: 73.7%;
+		bottom: 55%;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 10px 14px;
+		width: max-content;
+		max-width: min(41vw, 300px);
+		background: var(--bubble);
+		color: var(--outline);
+		font: 800 15px/1.25 var(--font-sans);
+		letter-spacing: -0.02em;
+		border: 3px solid var(--outline);
+		border-radius: 10px;
+		box-shadow: 0 3px 0 var(--outline);
+	}
+	.star-invite::after {
+		content: "";
+		position: absolute;
+		top: 100%;
+		left: calc(50% - 9px);
+		width: 18px;
+		height: 14px;
+		background: var(--bubble);
+		clip-path: polygon(
+			0 0,
+			100% 0,
+			100% 5px,
+			72% 5px,
+			72% 10px,
+			43% 10px,
+			43% 100%,
+			16% 100%,
+			16% 5px,
+			0 5px
+		);
+	}
+	.star-invite::before {
+		content: "";
+		position: absolute;
+		top: 100%;
+		left: calc(50% - 12px);
+		width: 24px;
+		height: 19px;
+		background: var(--outline);
+		clip-path: polygon(
+			0 0,
+			100% 0,
+			100% 9px,
+			79% 9px,
+			79% 14px,
+			54% 14px,
+			54% 100%,
+			12% 100%,
+			12% 9px,
+			0 9px
+		);
+	}
+	.star-invite svg {
+		color: #ffbb35;
+		stroke: #743d10;
+		flex: none;
+	}
+	.star-invite strong {
+		padding-left: 10px;
+		border-left: 1px solid #34251f44;
+		font: 600 14px/1.15 var(--mono);
+	}
+	.star-invite:is(:hover, :focus-visible) {
+		--bubble: #ffe9aa;
+	}
+	.star-invite:focus-visible {
+		outline: 3px solid white;
+		outline-offset: 5px;
 	}
 	/* Keep the edge inside the moving layer, including during compositing. */
 	.landing-content {
@@ -627,22 +711,6 @@
 	footer .crust-brand {
 		font-size: 24px;
 	}
-
-	summary {
-		margin-top: 24px;
-		font-size: 14px;
-		color: var(--muted);
-	}
-	.module-list {
-		margin-top: 15px;
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-		gap: 10px;
-		font-size: 14px;
-	}
-	.module-list code {
-		color: var(--muted);
-	}
 }
 .dark .crust-home {
 	--shadow: #080a0f;
@@ -708,6 +776,17 @@
 		}
 		.install-command {
 			margin-inline: auto;
+		}
+		.star-invite {
+			left: 50%;
+			bottom: 55%;
+			max-width: 90vw;
+			font-size: 13px;
+			gap: 7px;
+			padding: 8px 11px;
+		}
+		.star-invite strong {
+			font-size: 12px;
 		}
 		.beacon-scene {
 			position: relative;
@@ -847,7 +926,22 @@
 		translate: 1.4vw 0;
 	}
 }
+@keyframes invite-in {
+	from {
+		opacity: 0;
+		translate: 0 8px;
+		scale: 0.94;
+	}
+	to {
+		opacity: 1;
+		translate: 0 0;
+		scale: 1;
+	}
+}
 @media (prefers-reduced-motion: no-preference) {
+	.star-invite {
+		animation: invite-in 200ms ease-out;
+	}
 	.beacon-sky .sky-cloud {
 		animation-name: drift-cloud;
 		animation-duration: 13s;
@@ -871,11 +965,5 @@
 	}
 	.beacon[data-ready] + .landing-content {
 		transition: transform 540ms cubic-bezier(0.22, 0.75, 0.25, 1);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.crust-home .beacon-scene button {
-		cursor: default;
 	}
 }

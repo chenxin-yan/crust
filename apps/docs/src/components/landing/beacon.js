@@ -29,7 +29,7 @@ const wave = (x) => Math.sin(Math.PI * clamp(x));
 const light = (alpha) => "rgba(255, 231, 188, " + alpha + ")";
 
 // One instance owns its drawing surfaces, observers, and GPU resources.
-export function mountBeacon(hero, canvas, lamp, hit) {
+export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 	const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 	const opt = { alpha: true, antialias: true },
 		context = canvas.getContext("webgl2", opt);
@@ -874,13 +874,21 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 	}
 	let t = 0,
 		elapsed = 10,
+		jumpStart = -10_000,
 		last = performance.now(),
 		onScreen = true,
 		raf = 0;
+	let coinLift = 0;
 	function jump() {
-		if (reduce.matches || elapsed < 1.22 || !onScreen) {
+		if (reduce.matches) {
+			onInviteChange(hit.ariaExpanded !== "true");
 			return;
 		}
+		if (elapsed < land || !onScreen) {
+			return;
+		}
+		onInviteChange(false);
+		jumpStart = performance.now();
 		elapsed = 0;
 		wake();
 	}
@@ -907,6 +915,7 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 	document.addEventListener("visibilitychange", wake);
 	function motionChanged() {
 		release();
+		jumpStart = -10_000;
 		elapsed = 10;
 		wake();
 	}
@@ -924,8 +933,13 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 		if (!calm) {
 			t += dt;
 		}
-		elapsed += dt;
-		const age = calm ? 10 : elapsed;
+		// Only the physics integrator needs a capped time step. A missed frame
+		// must not lengthen the jump or delay the invitation.
+		const age = calm ? 10 : Math.max(0, (now - jumpStart) / 1000);
+		if (elapsed < land && age >= land) {
+			onInviteChange(true);
+		}
+		elapsed = age;
 		const prep = wave(age / launch),
 			u = clamp((age - launch) / air),
 			arc = 4 * u * (1 - u);
@@ -948,6 +962,9 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 			.set(1 - 0.64 * stretch, 1 + stretch, 1 - 0.55 * stretch)
 			.multiplyScalar(1.43 * heroSmall);
 		shadow.scale.set(1 - 0.35 * arc + 0.08 * compress, 1, 1 - 0.25 * arc);
+		// Make room for the speech bubble without covering the coins.
+		const targetLift = hit.ariaExpanded === "true" ? 1 : 0;
+		coinLift += (targetLift - coinLift) * (calm ? 1 : 1 - Math.exp(-dt * 18));
 		coins.forEach((m, i) => {
 			const mid = i === 1;
 			// Displace the already visible token, then ease back to its moving rest position.
@@ -956,7 +973,10 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 				wave(a / 0.55) - 0.15 * wave((a - 0.55) / 0.19) + 0.035 * wave((a - 0.74) / 0.14);
 			const spin = mid ? 2 * Math.PI * smooth(a / 0.695) : 0.4 * recoil * (i - 1);
 			m.position.y =
-				(mid ? 25 : 13) + Math.sin(t * 1.95 + i * 2) * 0.77 + (mid ? 8.6 : 1.65) * recoil;
+				(mid ? 25 : 13) +
+				Math.sin(t * 1.95 + i * 2) * 0.77 +
+				(mid ? 8.6 : 1.65) * recoil +
+				coinLift * (small ? (mid ? 9 : 15) : mid ? 4 : 10);
 			m.position.x = X + (i - 1) * (17 * heroSmall + recoil * 1.5);
 			m.rotation.set(
 				-0.12 + 0.13 * recoil,
@@ -1004,6 +1024,8 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 		hero.setAttribute("data-ready", "");
 	}
 
+	const inviteObserver = new MutationObserver(wake);
+	inviteObserver.observe(hit, { attributeFilter: ["aria-expanded"] });
 	const sizeObserver = new ResizeObserver(redraw);
 	sizeObserver.observe(canvas);
 	const themeObserver = new MutationObserver(redraw);
@@ -1012,6 +1034,7 @@ export function mountBeacon(hero, canvas, lamp, hit) {
 		onScreen = false;
 		input.abort();
 		cancelAnimationFrame(raf);
+		inviteObserver.disconnect();
 		sizeObserver.disconnect();
 		themeObserver.disconnect();
 		observer.disconnect();
