@@ -57,7 +57,7 @@ const token = await password({ message: "Token?", mask: "*" });
 const proceed = await confirm({ message: "Continue?", default: false });
 ```
 
-Confirm はブール値を返します。Left、Right、Tab キーで値を切り替え、`y` または `h` で true、`n` または `l` で false を選択し、Enter で確定します。
+`confirm()` のデフォルト値は Yes です。破壊的な操作の前には `default: false` を設定してください。Left、Right、Tab キーで値を切り替え、`y` または `h` で true、`n` または `l` で false を選択し、Enter で確定します。
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/confirm.ts"
@@ -149,7 +149,7 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 `validate` コールバックは、例外をスローすることで入力を拒否し、そのメッセージをインラインで表示します。Standard Schema は生の文字列をパースして変換後の出力型を返し、最初の issue のメッセージを表示します。
 
-非同期のバリデーターやスキーマにも対応しています。`initial` で省略されるのは対話のみで、検証は省略されません。テキストプロンプトでは `schema` または `validate` で検証され、`multiselect()` と `multifilter()` では `required`、`min`、`max` が適用されます。
+`initial` で省略されるのは対話のみです。テキストプロンプトでは、非同期のチェックも含めて `schema` または `validate` が引き続き実行されます。`multiselect()` と `multifilter()` では `required`、`min`、`max` が適用されます。**リスト形式のプロンプトでは、渡された回答が `choices` に含まれているかどうかはチェックされません**。外部からの値は、渡す前に検証してください。
 
 ## テーマ [#themes]
 
@@ -209,4 +209,8 @@ Crust コマンド内では、`signal` はコマンドの呼び出し時に渡�
 
 上の例のように、`@crustjs/prompts/testing` の `renderPrompt(prompt, options)` を使うと、1つのプロンプトを疑似ターミナル上で実行できます。フレームワークに依存する必要はありません。
 
-`type()` と `keys()` は入力を送信し、`screen()` は ANSI コードを除去した最新のフレーム (80桁で折り返し) を返します。`answer` は送信後に確定します。より低レベルなテストには、疑似ターミナルのストリームを提供する `createPromptIO()` と、キーを入力シーケンスに変換する `encodeKey()` を使えます。同じエントリーからは、型 `Key`、`NamedKey`、`PromptTestIO`、`RenderedPrompt` もエクスポートされています。
+回答には `type()` と `keys()` を使います。再描画は非同期で行われるため、最終的な `screen()` を確認する前に `answer` を await してください。`screen()` は ANSI エスケープを除いた現在のターミナルの内容を返します。画面に残っている以前の回答も含まれます。
+
+ストリームの共有やリサイズには `createPromptIO()` を、生の入力シーケンスには `encodeKey()` を使います。
+
+<auto-type-table path="../../../../../packages/prompts/src/testing.ts" name="PromptTestIO" />

@@ -39,7 +39,7 @@ Diferencias entre entornos de ejecución que debes tener en cuenta si te diriges
 
 - **Archivos `.env`:** Bun carga los archivos `.env` automáticamente; Node.js no.
 - **Importaciones de JSON:** usa [importaciones de JSON portables](/es/docs/guide/build-and-distribution#read-name-and-version-from-packagejson).
-- **APIs del entorno de ejecución:** evita las APIs exclusivas de Bun, como [`@crustjs/tui`](/es/docs/modules/tui).
+- **APIs del entorno de ejecución:** evita las APIs exclusivas de Bun, como el adaptador de OpenTUI. Para aplicaciones de terminal en Node.js, usa [`@crustjs/tui/vercel`](/es/docs/modules/tui#vercel-tui-on-nodejs).
 
 ## Elige un entorno de ejecución para tu proyecto [#choose-a-runtime-for-your-project]
 

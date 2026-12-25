@@ -9,15 +9,14 @@ En estas páginas se documenta la API raíz de `crustjs`. Para la instalación y
 
 ### Definir comandos [#define-commands]
 
-| Exportación                                                                                  | Para qué sirve                                                                                                           |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| [`Crust`](/es/docs/api/crust)                                                                | Crear un árbol de comandos tipado                                                                                        |
-| [`defineCommand(name, config?, recipe)`](/es/docs/api/crust#definecommandname-config-recipe) | Definir un comando reutilizable para `.add()`                                                                            |
-| [`defineArg(name, definition)`](/es/docs/api/types#defineflag-and-definearg)                 | Definir un argumento posicional con nombre                                                                               |
-| [`defineFlag(definition)`](/es/docs/api/types#defineflag-and-definearg)                      | Definir un flag reutilizable sin ampliar su tipo                                                                         |
-| [`declareResult<T>(jsonSchema?)`](/es/docs/api/crust#declareresulttjsonschema)               | Declarar un tipo de resultado y un JSON Schema opcional sin validación en tiempo de ejecución                            |
-| [`defineContext(name)`](/es/docs/api/types#contextbuilder)                                   | Definir un Context y su función de inicialización                                                                        |
-| [`defineExtension(id)`](/es/docs/api/types#extensionbuilder)                                 | Definir una extensión que, opcionalmente, [exija metadatos de la raíz](/es/docs/guide/extensions#required-root-metadata) |
+| Exportación                                                                    | Para qué sirve                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`defineCommand(name, meta?)`](/es/docs/api/crust#definecommandname-meta)      | Crear un comando tipado o un árbol de comandos                                                                                                                                                                     |
+| [`defineArg(name, definition)`](/es/docs/api/types#defineflag-and-definearg)   | Definir un argumento posicional con nombre                                                                                                                                                                         |
+| [`defineFlag(definition)`](/es/docs/api/types#defineflag-and-definearg)        | Definir un flag reutilizable sin ampliar su tipo                                                                                                                                                                   |
+| [`declareResult<T>(jsonSchema?)`](/es/docs/api/crust#declareresulttjsonschema) | Declarar un tipo de resultado y un JSON Schema opcional sin validación en el entorno de ejecución                                                                                                                  |
+| [`defineContext(name)`](/es/docs/api/types#contextbuilder)                     | Definir un Context y su función de inicialización                                                                                                                                                                  |
+| [`defineExtension(id, options?)`](/es/docs/api/types#extensionbuilder)         | Definir una extensión (con ámbito de subárbol por defecto, o `{ scope: "root" }` para un comportamiento exclusivo del punto de entrada y [metadatos de la raíz](/es/docs/guide/extensions#required-root-metadata)) |
 
 ### Ejecutar e inspeccionar comandos [#run-and-inspect-commands]
 
@@ -28,6 +27,7 @@ En estas páginas se documenta la API raíz de `crustjs`. Para la instalación y
 | [`at(app, path)`](/es/docs/api/crust#atapp-path)                                                         | Vincular una ruta de comando para llamarlo repetidamente con `handle.run()`                   |
 | [`runCommand(context, path, input?, options?)`](/es/docs/api/types#runcommandcontext-path-input-options) | Invocar otro comando desde una acción                                                         |
 | [`snapshot(app)`](/es/docs/api/crust#snapshotapp)                                                        | Inspeccionar el árbol de comandos completo sin ejecutar acciones                              |
+| [`rendersResult(stdout)`](/es/docs/api/types#renderer)                                                   | Comprobar si el renderizador imprimirá el resultado de la acción                              |
 
 ### Vincular entrada en hooks [#bind-input-in-hooks]
 

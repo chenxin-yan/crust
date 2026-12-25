@@ -24,15 +24,7 @@ waiting 1500ms
 
 ## 組み込み型 [#built-in-types]
 
-| `type`    | アクションでの値                                                         |
-| --------- | ------------------------------------------------------------------------ |
-| `string`  | `string`                                                                 |
-| `number`  | `number`、有限の10進数 (指定された値に `min`/`max` を任意で設定可能)     |
-| `integer` | `number`、正確な安全な整数 (指定された値に `min`/`max` を任意で設定可能) |
-| `boolean` | `boolean`                                                                |
-| `url`     | `URL`                                                                    |
-| `path`    | `string`、絶対パス：`~` を展開し、作業ディレクトリを基準に解決           |
-| `json`    | `unknown`、パース済みのトークン                                          |
+Crust で変換できる場合は、[組み込み型](/ja/docs/api/types#valuetype)を選びましょう。個数には `integer` を、小数値には `number` を使います。ファイルシステム上のオペランドには `path` を使いますが、`-` が stdin を表す場合は `string` のままにしてください。パスとして解決すると、その区別が失われてしまいます。`json` は使用前に検証してください。解析だけではシェイプまではチェックされません。
 
 組み込み型を使うと、Crust は値の有無も処理します。`required` は値が指定されていない場合にエラーとし、`default` はデフォルト値を補い、`multiple` または `variadic` は複数の値をまとめて受け取ります。また、フラグにはフラグ専用の [`count`](/ja/docs/guide/arguments-and-flags#numbers-and-counts) 型と [`exclusive`](/ja/docs/guide/arguments-and-flags#one-of-several-flags) 型もあります。詳しくは[引数とフラグ](/ja/docs/guide/arguments-and-flags)を参照してください。
 

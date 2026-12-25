@@ -9,15 +9,14 @@ description: 查阅 crustjs 导出的公共方法、类型和错误。
 
 ### 定义命令 [#define-commands]
 
-| 导出项                                                                                            | 用途                                                                                        |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [`Crust`](/zh-Hans/docs/api/crust)                                                                | 构建带类型的命令树                                                                          |
-| [`defineCommand(name, config?, recipe)`](/zh-Hans/docs/api/crust#definecommandname-config-recipe) | 定义可复用的命令，供 `.add()` 使用                                                          |
-| [`defineArg(name, definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                 | 定义具名位置参数                                                                            |
-| [`defineFlag(definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)                      | 定义可复用的标志，且不会放宽其类型                                                          |
-| [`declareResult<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareresulttjsonschema)               | 声明结果类型及可选的 JSON Schema，不进行运行时校验                                          |
-| [`defineContext(name)`](/zh-Hans/docs/api/types#contextbuilder)                                   | 定义 Context 及其初始化函数                                                                 |
-| [`defineExtension(id)`](/zh-Hans/docs/api/types#extensionbuilder)                                 | 定义扩展，并可选择[要求提供根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata) |
+| 导出项                                                                              | 用途                                                                                                                                             |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`defineCommand(name, meta?)`](/zh-Hans/docs/api/crust#definecommandname-meta)      | 构建带类型的命令或命令树                                                                                                                         |
+| [`defineArg(name, definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)   | 定义具名位置参数                                                                                                                                 |
+| [`defineFlag(definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)        | 定义可复用的标志，且不会放宽其类型                                                                                                               |
+| [`declareResult<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareresulttjsonschema) | 声明结果类型及可选的 JSON Schema，不进行运行时校验                                                                                               |
+| [`defineContext(name)`](/zh-Hans/docs/api/types#contextbuilder)                     | 定义 Context 及其初始化函数                                                                                                                      |
+| [`defineExtension(id, options?)`](/zh-Hans/docs/api/types#extensionbuilder)         | 定义扩展 (默认作用于子树；也可使用 `{ scope: "root" }`，使其仅在入口生效并支持[根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)) |
 
 ### 运行和检查命令 [#run-and-inspect-commands]
 
@@ -28,6 +27,7 @@ description: 查阅 crustjs 导出的公共方法、类型和错误。
 | [`at(app, path)`](/zh-Hans/docs/api/crust#atapp-path)                                                         | 绑定命令路径，以便通过 `handle.run()` 重复调用 |
 | [`runCommand(context, path, input?, options?)`](/zh-Hans/docs/api/types#runcommandcontext-path-input-options) | 在 action 中调用另一个命令                     |
 | [`snapshot(app)`](/zh-Hans/docs/api/crust#snapshotapp)                                                        | 在不运行 action 的情况下检查完整的命令树       |
+| [`rendersResult(stdout)`](/zh-Hans/docs/api/types#renderer)                                                   | 检查渲染器是否会打印 action 的结果             |
 
 ### 在钩子中绑定输入 [#bind-input-in-hooks]
 

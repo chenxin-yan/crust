@@ -22,7 +22,7 @@ description: CrustError 错误码、结构化详情及错误边界行为。
 
 | 错误码              | 含义                                                                                          |
 | ------------------- | --------------------------------------------------------------------------------------------- |
-| `DEFINITION`        | 定义格式错误或存在冲突，或者 recipe、Extension、Context 或文档章节出错                        |
+| `DEFINITION`        | 定义格式错误或存在冲突，或者延迟声明、扩展、Context 或文档章节出错                            |
 | `PARSE`             | Argv 语法、结构化输入绑定 (`run()`、`bindInput`、`bindText`) 或内置值解析失败                 |
 | `VALIDATION`        | 必填值、互斥组、`requires` 或 Standard Schema 校验失败                                        |
 | `COMMAND_NOT_FOUND` | 根据[路由规则](/zh-Hans/docs/guide/commands#unknown-commands)判定为未知命令                   |
@@ -82,11 +82,15 @@ class ApiError extends Error {
 | `reserved-no-prefix`                                                              | 标志 名称或别名以 `no-` 开头，该前缀保留用于布尔取反                                                                                                                               |
 | `invalid-flags`                                                                   | `.flags()` 收到了值为 `undefined` 的 标志 条目，或原型既不是 `Object.prototype` 也不是 `null` 的记录 (例如使用字面量 `__proto__` 键编写的记录)                                     |
 | `missing-context`                                                                 | 拉取或要求了某个 Context，但未提供该 Context                                                                                                                                       |
-| `missing-extension`                                                               | 命令通过 `.use()` 使用了应用未扩展的 扩展                                                                                                                                          |
+| `missing-extension`                                                               | 命令通过 `.use()` 使用了在该命令路径上未激活的 扩展                                                                                                                                |
+| `foreign-command-builder`                                                         | [`.defer()`](/zh-Hans/docs/api/crust#defercallback) 回调返回的命令构建器不是它所接收的那个 (或返回了 promise)                                                                      |
+| `foreign-group-handle`                                                            | [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 代码块返回的 handle 不是它所接收的那个                                                                                      |
 | `foreign-handle`                                                                  | 作为 Context 或 扩展 传给应用的值由另一份 `crustjs` 副本 (例如安装的第二个版本) 定义，或者根本不是 Context 或 扩展                                                                 |
-| `unowned-key`                                                                     | 定义中设置了 Core 不读取的键 (例如拼写错误或某个包添加的键) ，且没有任何已安装的 扩展 在该层面上[拥有](/zh-Hans/docs/guide/extensions#own-a-definition-key)该键                    |
-| `duplicate-id`                                                                    | [`.extend()`](/zh-Hans/docs/api/crust#extendextensions) 在同一应用上多次注册了同一个 扩展 id                                                                                       |
-| `duplicate-owner`                                                                 | 两个已安装的 扩展 在同一层面上声明拥有同一个定义键，除非两者都设置了 `shared: true`                                                                                                |
+| `unowned-key`                                                                     | 定义中设置了 Core 不读取的键 (例如拼写错误或某个包添加的键) ，且该路径上没有任何已激活的 扩展 在该层面上[拥有](/zh-Hans/docs/guide/extensions#own-a-definition-key)该键            |
+| `root-only-extension`                                                             | 使用 `{ scope: "root" }` 创建或定义了 `.renderer()` 的 扩展 被注册在非根命令上                                                                                                     |
+| `duplicate-id`                                                                    | [`.extend()`](/zh-Hans/docs/api/crust#extendextensions) 在同一命令上或沿祖先到后代的路径上多次注册了同一个 扩展 id (互不相交的兄弟子树可以复用 id)                                 |
+| `duplicate-renderer`, `duplicate-no-action`                                       | 应用中有多个 扩展 定义了 `.renderer()`，或同一命令路径上有多个 扩展 定义了 `.noAction()`                                                                                           |
+| `duplicate-owner`                                                                 | 两个 扩展 声明拥有同一个定义键，但并非两者都设置了 `shared: true`；或者某个 Context 名称在同一提供者层级和作用域中重复 (包括调用时的覆盖)                                          |
 | `invalid-owned-key`                                                               | 扩展 的自有键校验器拒绝了某个定义 (例如 `count` 标志 上的 `prompt`，或 `boolean` 标志 上的 `complete`)                                                                             |
 | `context-cycle`                                                                   | Context 依赖形成了循环                                                                                                                                                             |
 | `flags-before-validation`                                                         | 在校验之前 (例如在 `preRun` 中) 拉取了拥有 标志 的 Context                                                                                                                         |
@@ -153,21 +157,21 @@ class ApiError extends Error {
 
 ## 传播边界 [#propagation-boundaries]
 
-| 失败                                                                                                                                                   | `run()`                                   | `execute()`                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 构建器的即时检查 (直接输入、同级名称/别名)                                                                                                             | 在调用构建器时抛出                        | 在调用构建器时抛出                                                                                                                      |
-| 延迟的 recipe、继承 标志 或 Context 需求检查                                                                                                           | 遇到时返回 `failed` 结果                  | 通过 `onError` 渲染；退出码 `1`                                                                                                         |
-| 准备阶段                                                                                                                                               | `failed` 结果；不运行任何钩子             | 直接渲染；退出码 `1`                                                                                                                    |
-| 路由、argv 语法、类型化的 `run()` 输入绑定                                                                                                             | `failed` 结果；不运行任何钩子             | 通过 `onError` 渲染；退出码 `2`                                                                                                         |
-| action 之前的钩子 (包括 `bindInput`、`bindText` 和 `defaults` 值) 、校验、Context 设置、Command Action、`.result()`、`onResult` 及其输出器、`.print()` | 在 `postRun` 钩子运行后返回 `failed` 结果 | 通过 `onError` 渲染；退出码 `1` (`PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误为 `2`，或使用该错误在 1–255 范围内的整数 `exitCode`) |
-| 取消 (`AbortError`，即使随后清理失败)                                                                                                                  | `failed` 结果                             | 跳过 `onError`；仅渲染清理失败；退出码 `130` (`SIGTERM` 后为 `143`，stdout 关闭后为 `141`)                                              |
+| 失败                                                                                                                                                     | `run()`                                   | `execute()`                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 构建器的即时检查 (直接输入、同级名称/别名)                                                                                                               | 在调用构建器时抛出                        | 在调用构建器时抛出                                                                                                                      |
+| 延迟的声明、标志或 Context 需求检查                                                                                                                      | 遇到时返回 `failed` 结果                  | 通过 `onError` 渲染；退出码 `1`                                                                                                         |
+| 准备阶段                                                                                                                                                 | `failed` 结果；不运行任何钩子             | 直接渲染；退出码 `1`                                                                                                                    |
+| 路由、argv 语法、类型化的 `run()` 输入绑定                                                                                                               | `failed` 结果；不运行任何钩子             | 通过 `onError` 渲染；退出码 `2`                                                                                                         |
+| action 之前的钩子 (包括 `bindInput`、`bindText` 和 `defaults` 值) 、校验、Context 初始化、Command Action、`.result()`、`onResult` 及其输出器、`.print()` | 在 `postRun` 钩子运行后返回 `failed` 结果 | 通过 `onError` 渲染；退出码 `1` (`PARSE`、`VALIDATION` 或 `COMMAND_NOT_FOUND` 错误为 `2`，或使用该错误在 1–255 范围内的整数 `exitCode`) |
+| 取消 (`AbortError`，即使随后清理失败)                                                                                                                    | `failed` 结果                             | 跳过 `onError`；仅渲染清理失败；退出码 `130` (`SIGTERM` 后为 `143`，stdout 关闭后为 `141`)                                              |
 
 各项定义检查的运行时机，请参阅[定义检查](/zh-Hans/docs/api/crust#definition-checks)。
 
 发生生命周期失败后：
 
-- **未包装的错误：** Context 设置和 Command Action 的失败不会被包装为 `CrustError`。
-- **清理顺序：** 所有 `postRun` 钩子仍会按注册顺序的逆序运行；随后释放已构建的 Context，以及由 扩展 设置延迟执行的清理操作。
+- **未包装的错误：** Context 初始化和 Command Action 的失败不会被包装为 `CrustError`。
+- **清理顺序：** 已进入作用域的所有 `postRun` 钩子仍会由内向外运行 (在每个作用域内按注册顺序的逆序运行)；随后释放已构建的 Context，以及由 扩展 初始化延迟执行的清理操作。如果外层的 `setup` 失败，则尚未进入的后代作用域不会运行 `onError` 或 `postRun`。
 - **错误优先级：** 调用失败优先于 `postRun` 失败。若调用成功，则会在其余钩子运行完毕后抛出第一个 `postRun` 失败。
 - **释放失败：** 若调用和释放均失败，抛出的错误为 `SuppressedError`：`.error` 为释放失败，`.suppressed` 为调用失败。
 - **编程式运行：** `run()` 会返回抛出的错误以及捕获的全部输出 (包括清理输出) 。它不会调用 `onError`，也不会更改 `process.exitCode`。
@@ -176,7 +180,7 @@ class ApiError extends Error {
 
 除[取消](#cancellation)外，`execute()` 只会渲染一次失败：
 
-1. 每个扩展的 `onError` 钩子按注册顺序运行，因此每个钩子都能看到该失败，并可为其补充信息。钩子仅用于展示，无法将失败转为成功。
+1. 已进入作用域 (对于路由和 argv 失败，则为匹配到的命令前缀) 的每个扩展的 `onError` 钩子按由外到内的顺序运行 (在每个作用域内按注册顺序) ，因此每个钩子都能看到该失败，并可为其补充信息。钩子仅用于展示，无法将失败转为成功。
 2. 对于路由或 argv 语法失败，Core 随后会传入钩子上下文，调用[渲染器选择器](/zh-Hans/docs/guide/extensions#renderers) (如已设置) ，这样 [`noColor()`](/zh-Hans/docs/modules/extensions/no-color) 的颜色变量等初始化设置就会作用于它所构建的渲染器。
 3. 如果所选渲染器定义了 [`error`](/zh-Hans/docs/api/types#renderer)，则由它渲染该失败。
 4. 否则，由 `onError` 钩子返回的第一个函数负责打印。

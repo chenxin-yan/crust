@@ -14,7 +14,7 @@ $ my-cli --no-color
 FORCE_COLOR=unset NO_COLOR=1
 ```
 
-`noColor()` añade un flag booleano global `color` sin valor predeterminado, declarado como `negatable`, de modo que acepta tanto `--color` como `--no-color`. La ayuda muestra `--color` y su descripción menciona `--no-color`.
+`noColor()` solo se aplica a la raíz (`{ scope: "root" }`) y añade un flag booleano global `color` sin valor predeterminado, declarado como `negatable`, de modo que acepta tanto `--color` como `--no-color`. La ayuda muestra `--color` y su descripción menciona `--no-color`.
 
 ## Comportamiento [#behavior]
 

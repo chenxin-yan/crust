@@ -15,7 +15,7 @@
     "log": "结构化 CLI 诊断，支持自适应文本和 JSON Lines 输出",
     "prompts": "交互式终端提示——输入、密码、确认、单选、多选、筛选、筛选多选和编辑器",
     "progress": "用于终端任务的加载动画和进度可量化的指示器",
-    "tui": "仅支持 Bun 的 OpenTUI 生命周期运行器，适用于全屏终端应用和 Crust 命令操作",
+    "tui": "在 Bun 上运行 OpenTUI，或在 Node.js 上运行 Vercel TUI，支持终端恢复和取消操作",
     "auth": "面向 CLI 的 OAuth 登录：浏览器登录、设备码登录及 OAuth 基础组件",
     "store": "为 CLI 配置、数据、状态和缓存文件提供带类型的 JSON 持久化存储",
     "create": "用于构建项目生成器的无界面脚手架引擎",

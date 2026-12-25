@@ -14,7 +14,7 @@ Los ejemplos siguientes usan el comando `my-cli` de [Inicio rápido](/es/docs/qu
 
 ## Configura `package.json` [#set-up-packagejson]
 
-Los proyectos generados con la plantilla ya vienen configurados. Si tienes un proyecto existente, instala la herramienta:
+Los proyectos generados con la plantilla ya están listos. Si tienes un proyecto existente, primero [configura `crustjs`, TypeScript y un `tsconfig.json` raíz](/es/docs/quick-start#manual-setup) y luego instala la CLI de compilación:
 
 ```npm
 npm install -D @crustjs/cli
@@ -43,7 +43,7 @@ Añade estos campos a tu `package.json` sin quitar tus dependencias:
 }
 ```
 
-- **`bin`:** la clave debe coincidir con tu comando raíz, `new Crust("my-cli")`.
+- **`bin`:** la clave debe coincidir con tu comando raíz, `defineCommand("my-cli")`.
 - **`private`:** evita que se publique el proyecto fuente. Crust genera paquetes publicables independientes en `.crust/`.
 - **`crust.runtime`:** `bun` o `node` (se infiere [si se omite](/es/docs/modules/crust#packagejson-configuration)).
 - **`crust.artifact`:** obligatorio (`"package"` o `"binary"`), independiente del entorno de ejecución. `--artifact` lo sobrescribe para una sola compilación.
@@ -172,14 +172,14 @@ El lanzador carga el bytecode cuando la versión y la revisión de Bun del usuar
 
 Crust compila binarios de Node.js con el [soporte de ejecutables de tsdown](https://tsdown.dev/options/exe) (aplicaciones ejecutables únicas de Node.js), usando las devDependencies `tsdown` y `@tsdown/exe` del propio proyecto en las versiones exactas que requiere `crust build` (`create-crust` añade ambas en los proyectos de binarios de Node.js).
 
-- **Máquina de compilación:** usa Node.js 26+ con tsdown 0.23, conforme a `engines.node`. La primera compilación para cada versión y destino, incluido el host, descarga y guarda en caché el archivo oficial de Node.js. Necesitas acceso a la red y `tar` (además de `xz` para destinos Linux con GNU tar), o `unzip` para destinos Windows en hosts que no sean Windows. Consulta los [requisitos de instalación](/es/docs/modules/crust#install).
+- **Máquina de compilación:** usa Node.js 26+, conforme a `engines.node`. La primera compilación para cada versión y destino, incluido el host, descarga y guarda en caché el archivo oficial de Node.js. Necesitas acceso a la red y `tar` (además de `xz` para destinos Linux con GNU tar), o `unzip` para destinos Windows en hosts que no sean Windows. Consulta los [requisitos de instalación](/es/docs/modules/crust#install).
 - **Tus usuarios:** no necesitan Node.js para ejecutar el binario. Todas las dependencias que no sean módulos integrados deben poder empaquetarse: no se admiten complementos nativos, importaciones dinámicas calculadas, `crust.bunPlugins` ni `crust.external`.
 - **Firma en macOS:** los ejecutables de macOS solo se firman cuando se compilan en macOS; si los compilas desde otra plataforma, fírmalos tú mismo antes de ejecutarlos en Apple silicon.
 - **Caché de inicio:** las compilaciones para la plataforma del host que usan un binario oficial de nodejs.org y no tienen `NODE_OPTIONS` definido incorporan automáticamente una [caché de código de V8](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support).
 
 ## Combinar compilaciones binarias [#combine-binary-builds]
 
-Usa `crust combine` cuando distintos jobs compilen o prueben diferentes destinos de una misma versión binaria de Bun o Node.js. Omite este paso si una sola compilación ya prepara todos los destinos o si distribuyes un paquete para entorno de ejecución.
+Usa `crust combine` cuando distintos trabajos compilen o prueben diferentes destinos de una misma versión binaria de Bun o Node.js. Omite este paso si una sola compilación ya prepara todos los destinos o si distribuyes un paquete para entorno de ejecución.
 
 Por ejemplo, una CLI de Node.js puede repartir su versión para Linux entre dos runners. Declara la versión completa en `package.json`:
 
@@ -193,9 +193,9 @@ Por ejemplo, una CLI de Node.js puede repartir su versión para Linux entre dos 
 }
 ```
 
-Haz checkout de la misma revisión y usa la misma versión del compilador en cada runner. Ejecuta `npx crust build --target linux-x64` en un job y `npx crust build --target linux-arm64` en el otro. Un job puede compilar más de un destino, pero cada destino debe aparecer exactamente una vez entre todas las entradas.
+Haz checkout de la misma revisión y usa la misma versión del compilador en cada runner. Ejecuta `npx crust build --target linux-x64` en un trabajo y `npx crust build --target linux-arm64` en el otro. Un trabajo puede compilar más de un destino, pero cada destino debe aparecer exactamente una vez entre todas las entradas.
 
-Mantén idénticos los archivos generados en todos los runners. Por ejemplo, si usas `man()`, define el mismo [`SOURCE_DATE_EPOCH`](/es/docs/modules/man) antes de cada compilación para que las páginas del manual usen la fecha del commit de la versión en lugar de la fecha local de cada runner:
+`crust combine` rechaza los archivos compartidos que difieran entre runners. Por ejemplo, si usas `man()`, define el mismo [`SOURCE_DATE_EPOCH`](/es/docs/modules/man) antes de cada compilación para que las páginas del manual usen la fecha del commit de la versión en lugar de la fecha local de cada runner:
 
 ```sh
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
@@ -209,7 +209,7 @@ npx crust publish --dry-run
 npx crust publish
 ```
 
-El [comando combine](/es/docs/modules/crust#crust-combine-stages) regenera los lanzadores y los metadatos de npm para toda la lista de destinos sin volver a compilar. Úsalo solo con artefactos de confianza: verifica la coherencia, pero no el origen ni el contenido de los ejecutables. No uses un script de publicación que vuelva a compilar antes de publicar, porque reemplazaría la etapa combinada.
+El [comando combine](/es/docs/modules/crust#crust-combine-stages) regenera los lanzadores y los metadatos de npm para toda la lista de destinos sin volver a compilar. Úsalo solo con artefactos de confianza: verifica la coherencia, pero no el origen ni el contenido de los ejecutables. No uses un script de publicación que vuelva a compilar antes de publicar, porque reemplazaría el área de preparación combinada.
 
 ### Ejemplo de Bun AOT para GitHub Actions [#bun-aot-example-for-github-actions]
 

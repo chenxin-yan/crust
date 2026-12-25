@@ -7,29 +7,31 @@ description: 推迟开销较大的初始化工作，跳过用不到的操作，�
 
 ## 保持命令定义轻量 [#keep-command-definitions-lightweight]
 
-Crust 可能会读取[命令定义](/zh-Hans/docs/guide/commands#split-across-files)来路由命令、渲染帮助信息或验证构建。请用命令配方描述参数、标志和行为，而需要真实用户数据或外部服务的工作，则放到 action 中处理。
+Crust 会读取[命令定义](/zh-Hans/docs/guide/commands#split-across-files)来路由命令、渲染帮助信息或校验构建。声明应专注于参数、标志和结构，需要真实用户数据或外部服务的工作则放到 action 中。如果某个命令会构建庞大的子树，或执行同级命令和父级帮助都用不到的高开销声明工作，请将其正文包裹在 [`.defer()`](/zh-Hans/docs/api/crust#defercallback) 中。
 
-例如，定义 `deploy` 时声明一个 `--region` 标志，等用户实际运行该命令时，再获取当前可用的部署目标列表。
+例如，在定义 `deploy` 时声明一个 `--region` 标志，而当前可用的部署目标平台列表则等到用户运行该命令时再获取。
+
+对于包含数百个生成命令的 CLI，请分别测量使用和不使用 `.defer()` 时一个普通 action 的耗时。大量单个开销很小的声明，累积起来也可能相当可观。除非测量结果证明确有必要延迟，否则普通命令应保持直接定义。
 
 ## 按需加载开销较大的依赖 [#load-expensive-dependencies-on-demand]
 
-默认使用静态导入。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
+优先使用静态导入，以便打包工具剔除未使用的导出项。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
 
 ```ts
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
-const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
-  command.action(async () => {
-    const { deploy } = await import("./deploy.ts");
-    await deploy();
-  }),
-);
+const deploy = defineCommand("deploy").action(async () => {
+  const { deploy } = await import("./deploy.ts");
+  await deploy();
+});
+
+const app = defineCommand("my-cli").extend(help()).add(deploy);
 
 await execute(app);
 ```
 
-只有 `deploy` action 会加载 SDK。你可以在不提供凭据的情况下运行 `my-cli deploy --help` 来验证这一点。即使代码仍会打包进产物中，[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)也能缩短启动时间。
+即使 SDK 仍会打包进产物中，[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)也能推迟其初始化。请比较暂存内容中的 CLI 在修改前后的启动情况。在不提供凭据的情况下运行 `deploy --help`，只能验证查看帮助无需登录，而不能验证 SDK 未被加载。
 
 ## 通过 Context 共享初始化 [#share-setup-with-a-context]
 

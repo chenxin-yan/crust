@@ -7,29 +7,31 @@ description: コストの高いセットアップを後回しにし、使わな�
 
 ## コマンド定義は軽量に保つ [#keep-command-definitions-lightweight]
 
-Crust は、コマンドのルーティング、ヘルプの表示、ビルドの検証のために[コマンド定義](/ja/docs/guide/commands#split-across-files)を読み込むことがあります。引数、フラグ、動作はコマンドレシピで記述しましょう。実際のユーザーデータや外部サービスが必要な処理は、アクションに記述します。
+Crust は、コマンドのルーティング、ヘルプの表示、ビルドの検証のために[コマンド定義](/ja/docs/guide/commands#split-across-files)を読み込みます。宣言は引数、フラグ、構造の記述に絞り、実際のユーザーデータや外部サービスを必要とする処理は action に記述しましょう。兄弟コマンドや親のヘルプでは不要な大きなサブツリーを構築するコマンドや、コストの高い宣言処理を実行するコマンドでは、その本体を [`.defer()`](/ja/docs/api/crust#defercallback) でラップしてください。
 
-たとえば、`deploy` を定義する際には `--region` フラグを宣言するだけにとどめ、稼働中のデプロイ先の一覧は、ユーザーが実際にコマンドを実行したときにだけ取得するようにします。
+たとえば、`deploy` の定義時には `--region` フラグを宣言するだけにとどめ、稼働中のデプロイターゲットの一覧は、ユーザーがコマンドを実行したときに初めて取得します。
+
+自動生成されたコマンドが数百個ある CLI では、`.defer()` を使った場合と使わない場合とで、通常の action の実行時間を計測してください。個々の宣言は小さくても、数が多ければ積み重なります。計測結果から遅延させる根拠が得られない限り、通常のコマンドはそのまま直接定義しておきましょう。
 
 ## 重い依存関係は必要なときに読み込む [#load-expensive-dependencies-on-demand]
 
-基本的には静的インポートを使用してください。デプロイ用 SDK の初期化に時間がかかり、しかもそれを必要とするのが `deploy` だけの場合は、その SDK を使うモジュールをアクション内で読み込みます。
+バンドラーが未使用のエクスポートを削除できるよう、静的インポートを優先して使用してください。デプロイ用 SDK の初期化に時間がかかり、しかもそれを必要とするのが `deploy` だけの場合は、その SDK を使うモジュールを action 内で読み込みます。
 
 ```ts
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
-const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
-  command.action(async () => {
-    const { deploy } = await import("./deploy.ts");
-    await deploy();
-  }),
-);
+const deploy = defineCommand("deploy").action(async () => {
+  const { deploy } = await import("./deploy.ts");
+  await deploy();
+});
+
+const app = defineCommand("my-cli").extend(help()).add(deploy);
 
 await execute(app);
 ```
 
-SDK を読み込むのは `deploy` のアクションだけです。これは、認証情報なしで `my-cli deploy --help` を実行すると確認できます。コードがバンドルに含まれたままでも、[動的インポート](/ja/docs/guide/build-and-distribution#defer-work-until-a-command-runs)を使えば起動時間を短縮できます。
+SDK がバンドルに含まれたままでも、[動的インポート](/ja/docs/guide/build-and-distribution#defer-work-until-a-command-runs)を使えば初期化を遅らせることができます。変更前と変更後で、ステージされた CLI の起動時間を比べてみてください。なお、認証情報なしで `deploy --help` を実行して確かめられるのは、ヘルプの表示にログインが不要であることだけで、SDK が読み込まれていないことまでは確認できません。
 
 ## Context でセットアップを共有する [#share-setup-with-a-context]
 

@@ -53,18 +53,18 @@ deploying env-org to us
 - 如果某项必需的设置仍然缺失，其[错误信息](#errors)会列出相应的变量和文件。
 - 只有当 action 运行时仍有未设置的配置 标志，该扩展才会读取文件。`--help` 不会读取任何文件。
 
-## 设置 [#settings]
+## 配置项 [#settings]
 
-设置即字符串、数字、整数或布尔 flag 的 [flag 定义](/zh-Hans/docs/api/types#flagdef)：`type`、`description`、`short`、`aliases`、`env`、`multiple`、`delimiter`、`choices`、`negatable`、`min`、`max`、`parse`、`default`、`required`、`valueName`、`hidden` 和 `deprecated`。其他类型、`schema`、`requires`、`config` 以及未知属性都会导致编译错误，而 `"$schema"` 是保留的设置名称。
+使用不含 `schema`、`requires` 或 `config` 的字符串、数字、整数或布尔值 [标志 定义](/zh-Hans/docs/api/types#flagdef)。配置项在各命令之间共享，因此不能依赖某个命令专属的 标志。`"$schema"` 为保留名称。
 
-`config.flag(key)` 会返回该定义，并通过其 `config` 属性将其标记为属于当前配置。因此，即使两个配置中有同名设置，也会各自填充自己的 flag。命令可以为 flag 任意命名，两个命令也可以为两个不同的设置使用相同的 flag 名称：
+`config.flag(key)` 会返回该定义，并通过其 `config` 属性将其标记为属于当前配置。因此，即使两个配置中有同名配置项，也会各自填充自己的 标志。命令可以为 标志 任意命名，两个命令也可以为两个不同的配置项使用相同的 标志 名称：
 
 <include lang="ts">../../../examples/modules/config.ts#flag-name</include>
 
-- 与其他 flag 一样，flag 值的类型由设置推导：`required` 和 `default` 会去除 `undefined`，`choices` 会生成联合类型，`parse` 则会得到其返回类型。
-- 如需修改某个命令的 flag，将其展开即可：`{ ...config.flag("region"), prompt: "Region" }` 会保留该设置的键。
-- 若命令使用了通过 `config.flag()` 获取的 flag，应用中就必须包含 `config.extension`。否则，无论是从源码运行还是执行 `crust build`，`config` 键都会引发 `DEFINITION` 错误 (`unowned-key`) 。
-- 即使某个设置未被任何命令用作 flag，`get()`、`list()` 和 `config` 命令仍会读取它。
+- 与其他 标志 一样，标志 值的类型由配置项推导：`required` 和 `default` 会去除 `undefined`，`choices` 会生成联合类型，`parse` 则会得到其返回类型。
+- 如需修改某个命令的 标志，将其展开即可：`{ ...config.flag("region"), prompt: "Region" }` 会保留该配置项的键。
+- 若命令使用了通过 `config.flag()` 获取的 标志，则其路径上必须启用 `config.extension` (挂载在该命令或其某个上级命令上) 。否则，无论是从源码运行还是执行 `crust build`，`config` 键都会引发 `DEFINITION` 错误 (`unowned-key`) 。
+- 即使某个配置项未被任何命令用作 标志，`get()`、`list()` 和 `config` 命令仍会读取它。
 
 ## 分组 [#the-groups]
 
@@ -193,7 +193,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## 在其他文件夹中运行 [#run-in-another-folder]
 
-如需支持用 `-C <dir>` flag更改项目文件的查找位置，可以注册一个在 `setup` 中调用 `process.chdir()` 的扩展 (所有 `setup` 钩子都会在读取配置文件之前运行) ：
+如需相对于 `-C <dir>` 查找项目文件，请在 `setup` 中切换目录，确保在配置读取文件之前完成。**这会影响整个进程。** 请仅在顺序调用时使用，并通过 `defer` 恢复原来的目录：
 
 <include lang="ts">../../../examples/modules/config.ts#chdir</include>
 
@@ -218,7 +218,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## 帮助 [#help]
 
-`.extend(config.extension)` 会在根命令的帮助信息、`--llms` 输出和 man 手册页中添加一个“Configuration”部分，列出相关文件以及所有非 `hidden` 的设置项：
+`.extend(config.extension)` 会在挂载命令的帮助信息、`--llms` 输出和 man 手册页中添加一个“Configuration”部分，列出相关文件以及所有非 `hidden` 的配置项：
 
 ```text
 Configuration:

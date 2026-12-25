@@ -5,7 +5,7 @@ description: Define los comandos en un solo archivo o divídelos en módulos.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Define una aplicación con `new Crust(name)` y `.action()`. Pasa la definición a `execute(app)` para ejecutarla en la terminal.
+Define cualquier comando —incluido el comando raíz de tu CLI— con `defineCommand(name, meta?)` y `.action()`. Pasa la definición raíz a `execute(app)` para ejecutarla en la terminal.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -24,14 +24,9 @@ Hello!
   las escrituras directas, stdin y la detección de terminal.
 </Callout>
 
-Puedes añadir subcomandos de cualquiera de las dos formas, o combinar ambas en una misma app:
-
-- **`.command()` en línea:** CLI pequeñas o subcomandos cortos que solo usa esta app.
-- **`defineCommand()` + `.add()`:** archivos de comandos separados o definiciones reutilizables.
-
 ## Crecer en un solo archivo [#grow-in-one-file]
 
-En `.command(name, config?, recipe)`, `recipe` define las flags y la acción del subcomando. El `config` opcional admite los mismos metadatos que `defineCommand()`, como `description`. Llama a `.command()` dentro de `recipe` para anidar otro nivel.
+Crea un subcomando con `defineCommand(name, meta?)` y vincúlalo a un comando padre con `.add()`. Encadena `.add()` dentro de un subcomando para anidar otro nivel.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -51,7 +46,7 @@ src/
 └── cli.ts
 ```
 
-Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo con `.add()`. Deja la configuración compartida de la app en `app.ts` y la única llamada a `execute(app)` en `cli.ts`.
+Mueve cualquier `defineCommand()` a su propio archivo y añádelo con `.add()`. Deja la configuración compartida de la app en `app.ts` y la única llamada a `execute(app)` en `cli.ts`.
 
 <Steps>
   <Step>
@@ -61,9 +56,9 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
       ../../../examples/guide/commands-split-files/commands/greet.ts
     </include>
 
-    Importar una definición no ejecuta su receta ni su acción. El segundo argumento opcional son los metadatos: la ayuda y las sugerencias ante errores tipográficos los usan para mostrar el comando, por ejemplo, su `description`.
+    Importar una definición no ejecuta ninguna acción. El segundo argumento opcional son los metadatos: la ayuda y las sugerencias ante errores tipográficos leen de ellos campos como `description`.
 
-    Consulta las [opciones de `defineCommand()`](/es/docs/api/crust#definecommandname-config-recipe) para alias, uso personalizado y comandos ocultos u obsoletos, y las [secciones de documentación](#documentation-sections) para añadir tu propio texto de ayuda.
+    Consulta las [opciones de `defineCommand()`](/es/docs/api/crust#definecommandname-meta) para alias, uso personalizado, comandos ocultos u obsoletos y el cambio de nombre con `.as(name)`, y las [secciones de documentación](#documentation-sections) para añadir tu propio texto de ayuda.
 
   </Step>
 
@@ -74,7 +69,7 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
       ../../../examples/guide/commands-split-files/app.ts
     </include>
 
-    Define aquí el nombre y la descripción de la CLI, junto con las [extensiones](/es/docs/guide/extensions) compartidas.
+    Define aquí el nombre, la descripción y la `version` de la CLI, junto con las [extensiones](/es/docs/guide/extensions) compartidas.
 
   </Step>
 
@@ -85,7 +80,7 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    `.add()` devuelve un nuevo builder. Pásalo a `execute()` para incluir los comandos añadidos.
+    `.add()` devuelve una nueva definición. Pásala a `execute()` para incluir los comandos añadidos.
 
     ```sh
     $ my-cli greet Ada
@@ -95,19 +90,40 @@ Mueve un subcomando a su propio archivo con `defineCommand()` y luego añádelo 
   </Step>
 </Steps>
 
+## Diferir declaraciones costosas [#defer-expensive-declarations]
+
+Si construir un subárbol grande ralentiza los comandos hermanos o la ayuda del comando padre, cierra el comando costoso con [`.defer(callback)`](/es/docs/api/crust#defercallback):
+
+```ts
+import { defineCommand } from "crustjs";
+
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit", { description: "Audit state" }).action(({ stdout }) => stdout("ok")),
+    defineCommand("prune", { description: "Remove stale data" }).action(({ stdout }) =>
+      stdout("pruned"),
+    ),
+  ),
+);
+```
+
+- La ayuda del comando padre y las sugerencias ante errores tipográficos leen los metadatos estáticos de `defineCommand("admin", ...)` sin ejecutar el callback de `.defer()`.
+- `.defer()` es síncrono y cierra la definición del cuerpo: después no puedes encadenar `.flags()`, `.add()` ni `.action()`, aunque sí puedes adjuntarlo con `.add()`, renombrarlo con `.as(name)` y ejecutarlo en cuanto se cumplan sus dependencias.
+- La expansión se ejecuta la primera vez que se usa (al enrutar hacia el comando, con `snapshot()` o en un `crust build` validado) y, si tiene éxito, se guarda en caché. Evita que el callback tenga efectos secundarios.
+
 ## Cómo se enruta una línea de comandos [#how-a-command-line-is-routed]
 
 Crust lee una línea de comandos de izquierda a derecha para elegir el comando que se ejecuta:
 
 - **Los nombres de subcomandos determinan el comando.** `tool build` ejecuta `build`. El nombre o alias de un subcomando siempre tiene prioridad.
 - **Los flags pertenecen al comando que se ejecuta.** Los `.flags()` de un padre no se heredan. Si solo `build` declara `-c`, usa `tool build -c prod`. Para que `tool -c prod build` también funcione, ambos comandos deben aceptar `-c` y coincidir en que recibe un valor.
-- **Comparte flags de forma explícita.** Usa un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) para los comandos que necesiten la misma configuración, o el [`.globalFlags()`](/es/docs/guide/extensions#owned-flags-and-commands) de una extensión para todos los comandos.
+- **Comparte flags de forma explícita.** Usa un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) para los comandos que necesiten la misma configuración, o el [`.globalFlags()`](/es/docs/guide/extensions#owned-flags-and-commands) de una extensión para todos los comandos del subárbol de esa extensión (o de toda la CLI cuando se adjunta a la raíz).
 - **La acción de un comando es su comportamiento predeterminado.** `tool` por sí solo ejecuta el `.action()` de la raíz, si lo tiene. Las palabras que no corresponden a ningún subcomando se convierten en [argumentos](/es/docs/guide/arguments-and-flags#arguments) de la acción si esta los declara, o en un [comando desconocido](#unknown-commands) si no declara ninguno.
 - **Un grupo muestra su ayuda.** Con [`help()`](/es/docs/modules/extensions/help) instalado, `tool` por sí solo imprime su ayuda y termina con `0`, aunque falte un flag obligatorio; sin `help()`, falla con `Missing command. Available: build` (código de salida `2`). Una entrada no válida, como `tool --bogus`, sigue fallando.
 
 ## Agrupar comandos y flags en la ayuda [#group-commands-and-flags-in-help]
 
-Añade `examples` a la configuración de un comando y organiza los comandos o flags bajo encabezados con `.group(title, block)`. Usa `g.add()` o `g.command()` para un grupo de comandos, o `g.flags()` para un grupo de flags. Cada bloque contiene un solo tipo (mezclarlos produce un error de compilación) y los bloques no se pueden anidar.
+Añade `examples` a los metadatos de un comando y organiza los comandos o flags bajo encabezados con `.group(title, block)`. Usa `g.add()` para un grupo de comandos o `g.flags()` para un grupo de flags. Cada bloque contiene un solo tipo (mezclarlos produce un error de compilación) y los bloques no se pueden anidar.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-groups.ts
@@ -143,7 +159,7 @@ Resources:
 
 ## Secciones de documentación [#documentation-sections]
 
-Usa `sections` para documentar lo que la ayuda no puede deducir, como los códigos de salida o las variables de entorno: en la configuración de `defineCommand()` de un comando, o en los metadatos de `new Crust()` para la raíz.
+Usa `sections` para documentar lo que la ayuda no puede deducir, como los códigos de salida o las variables de entorno, en los metadatos de `defineCommand()` de un comando:
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-sections.ts
@@ -167,7 +183,7 @@ Exit codes:
 - Una sección solo se muestra en su propio comando, en todas las extensiones que documentan comandos.
 - Puedes limitarla a algunas de ellas con `only` o `except`; consulta [`CommandSectionInput`](/es/docs/api/types#commandsectioninput).
 - Establece `literal: true` cuando el cuerpo contenga líneas que deban conservarse tal cual, como comandos para copiar: una página man las muestra como un bloque literal y Markdown como un bloque de código, en lugar de reajustar sus líneas.
-- Los [contextos](/es/docs/guide/contexts#documentation-owned-by-a-context) y las [extensiones](/es/docs/guide/extensions#command-sections) también pueden añadir secciones.
+- Los [Contexts](/es/docs/guide/contexts#documentation-owned-by-a-context) y las [extensiones](/es/docs/guide/extensions#command-sections) también pueden añadir secciones.
 
 ## Ejecutar comandos desde código [#run-commands-from-code]
 
@@ -243,4 +259,4 @@ $ gh co 12
 checking out #12
 ```
 
-Los alias son entradas, no comandos: no aparecen en la ayuda, en el autocompletado ni en las sugerencias ante errores tipográficos, y esta receta solo expande la primera palabra.
+Los alias son entradas, no comandos: no aparecen en la ayuda, en el autocompletado ni en las sugerencias ante errores tipográficos, y este patrón solo expande la primera palabra.

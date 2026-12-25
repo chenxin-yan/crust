@@ -76,7 +76,7 @@ warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
 
 ## Crust での使用 [#use-with-crust]
 
-詳細出力を制御するフラグは、アプリケーションの [Context](/ja/docs/guide/contexts) で管理します。`text()` を呼び出し元の `stderr` にバインドすると、キャプチャやカスタム IO でも診断情報を受け取れます。`createLogger` と `text` のインポートは、最初の例のものをそのまま使ってください。
+詳細出力を制御するフラグは、アプリケーションの [Context](/ja/docs/guide/contexts) で管理します。`text({ output: stderr })` または `jsonLines({ output: stderr })` を使うと、キャプチャやカスタムライターでも診断情報を受け取れます。デフォルトのプロセスの stderr は、そのどちらも経由しません。`createLogger` と `text` のインポートは、最初の例のものをそのまま使ってください。
 
 <include lang="ts">../../../examples/modules/log.ts#context</include>
 

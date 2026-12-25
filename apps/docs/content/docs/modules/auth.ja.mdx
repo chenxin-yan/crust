@@ -263,11 +263,11 @@ CLI は、ループバックのリダイレクト URI を使用する**パブリ
 
 #### ファイルが破損している場合 [#a-corrupt-file]
 
-Crust は `CredentialStoreCorruptError` を自動で修復しません。影響が最も小さい方法を選んでください。
+Crust は `CredentialStoreCorruptError` を自動で修復しません。`createAuth()` クライアントの場合は、`@crustjs/auth/oauth` から `credentialStore` をインポートし、クライアントのアプリ名を使って `const store = credentialStore({ app, keyring: {} })` で同じファイルを開いてください。リセットする前に、ファイルを安全な方法でバックアップしてください。
 
 - **ファイルのバージョンが新しい場合:** CLI を更新してください。
 - **書き込めない余分なキーがある場合:** エラーに示されたキーだけを削除してから再試行してください。
-- **1 つのログインだけが破損している場合:** `error.key !== undefined` の場合に限り、`store.resetCredentials({ key: error.key })` を呼び出してから、もう一度サインインしてください。
+- **1 つのログインだけが破損している場合:** `error.key !== undefined` であることを確認したうえで、`store.resetCredentials({ key: error.key })` を呼び出してから、もう一度サインインしてください。
 
 **`key` を省略するか `undefined` を渡すと、認証情報ファイル全体が削除されます。** `store.resetCredentials()` は、すべてのログインを破棄する場合にのみ使用してください。
 

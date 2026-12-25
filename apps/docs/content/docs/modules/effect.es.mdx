@@ -25,24 +25,24 @@ npm install crustjs @crustjs/effect effect@4
 
 ## Cómo encaja [#how-it-fits]
 
-Cada invocación de `handler()` ejecuta un programa de Effect, que recibe todas las `layer()` de la ruta del comando. Después, la limpieza habitual del Context de Crust libera las Layers.
+Cada invocación de `handler()` ejecuta un programa de Effect, que recibe todos los Context de `layer()` que el comando declara con `.use()`. Después, la limpieza habitual del Context de Crust libera las Layers.
 
 | Límite                                                      | Lado de Crust                          | Lado de Effect                                             |
 | ----------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
 | Acción                                                      | `.action(handler(fn))`                 | `fn` devuelve un Effect o es un generador (`function*`)    |
 | Context respaldado por Layers                               | `.provide(db())`, `.use(db)`, `ctx.db` | `yield* Db`: los servicios se proporcionan automáticamente |
 | Context simple dentro de un programa                        | `defineContext("config").setup(…)`     | `yield* service(config)`                                   |
-| Código de Crust que lanza excepciones dentro de un programa | prompts, `CrustError`, `AbortError`    | `tryCrust(() => …)`: fallo etiquetado o interrupción       |
+| Código de Crust que lanza excepciones dentro de un programa | `CrustError` y `AbortError` integrados | `tryCrust(() => …)`: fallo etiquetado o interrupción       |
 | Schema de Effect                                            | `.result(…)`, `schema: …`              | `standardSchema(S)`: validación y JSON Schema              |
 
 ### Resultados de error [#error-outcomes]
 
-| Resultado del programa                  | Lo que ve el usuario                                                                                                                                                  |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Éxito                                   | La acción se resuelve con el valor                                                                                                                                    |
-| `Fail` con un error etiquetado de Crust | Se vuelve a lanzar el `CrustError` envuelto; Core lo muestra como si la acción lo hubiera lanzado                                                                     |
-| Otro `Fail` o `Die`                     | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero entre `1` y `255`)                                   |
-| Interrupción                            | Se vuelve a lanzar un `AbortError`; Core termina con el código 130 (143 tras `SIGTERM`, 141 si stdout está cerrado) sin mostrar nada, igual que al cancelar un prompt |
+| Resultado del programa                  | Lo que ve el usuario                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Éxito                                   | La acción se resuelve con el valor                                                                                                  |
+| `Fail` con un error etiquetado de Crust | Se vuelve a lanzar el `CrustError` envuelto; Core lo muestra como si la acción lo hubiera lanzado                                   |
+| Otro `Fail` o `Die`                     | Se vuelve a lanzar tal cual; se muestra como un error lanzado normal (código de salida 1, o su `exitCode` entero entre `1` y `255`) |
+| Interrupción                            | Core trata el `AbortError` que se vuelve a lanzar como una [cancelación](/es/docs/api/errors#cancellation)                          |
 
 El programa y las construcciones de Layer se ejecutan con el `signal` de la invocación, de modo que la cancelación por parte del llamador, Ctrl-C o `SIGTERM` los interrumpen. La interrupción siempre se convierte en un `AbortError` (incluso con un motivo de cancelación personalizado), y los finalizadores de Layer se ejecutan igualmente.
 
@@ -55,29 +55,32 @@ Un `Data.TaggedError` sin campo `message` imprime su etiqueta (`Error: NotFound`
 Convierte una Layer completamente compuesta en una factory de Context normal de Crust. Su valor es el `Context.Context` construido, con el tipo `LayerValue<S>`.
 
 - La Layer no debe tener requisitos pendientes: componla primero en Effect y después pasa el resultado.
-- Adjúntala con `.provide(db())` o declárala en una definición reutilizable con `.use(db)`.
+- Proporciónala con `.provide(db())` en el comando o en un ancestro, y declara `.use(db)` en cada comando cuya acción la lea.
 - Fuera de un handler, lee un servicio con `Context.get(await ctx.db, Db)`.
 
 Cada invocación construye la Layer en un `Scope` nuevo, que se cierra junto con los demás Contexts después de los hooks `postRun`.
 
-- Los finalizadores reciben el `Exit` del handler, así que la liberación de un `Effect.acquireRelease` puede confirmar los cambios si todo va bien y revertirlos si hay un fallo o una interrupción.
+- Los finalizadores reciben el `Exit` del handler, no el resultado final del comando. Un fallo posterior en `.result()` o en el printer no revertirá un Effect que haya terminado con éxito. Si la confirmación de los cambios depende de ello, valídalo dentro del programa.
 - Una Layer obtenida sin un `handler()` se cierra con `Exit.void`.
 
 <Callout title="Cuándo construye handler() las layers">
-  Cuando se inicia la acción de un `handler()`, se construyen todos los Contexts `layer()` de la
-  ruta del comando, los use o no el programa. Un `layer()` reemplazado por un proveedor con el mismo
-  nombre en un comando descendiente no se construye. Los Contexts simples siguen siendo diferidos.
-  Adjunta las Layers solo a los comandos que las necesiten.
+  Cuando se inicia la acción de un `handler()`, se construyen todos los Contexts `layer()` que el
+  comando declara con `.use()`, tanto si el programa obtiene todos sus servicios como si no. No se
+  construye un `layer()` proporcionado con `.provide()` en un ancestro o en el comando sin `.use()`,
+  ni tampoco uno ocultado por un Context simple con el mismo nombre. Los Contexts simples siguen
+  siendo diferidos.
 </Callout>
 
 ## `handler(fn)` [#handlerfn]
+
+Un handler `function*` emite Effects, no eventos de comando. Para la [salida en streaming](/es/docs/guide/commands#stream-events), usa una acción generadora asíncrona.
 
 <include lang="ts">../../../examples/modules/effect.ts#handler</include>
 
 `fn` recibe la misma entrada que una acción simple, con la misma inferencia. La acción se resuelve con el valor de éxito del programa.
 
-- Los requisitos se comprueban con `ServicesOf<Input>`: los servicios de los Contexts de `layer()` en la ruta del comando, más cada Context del `ctx` (para `service()`).
-- Requerir cualquier otro servicio, o recurrir a un Context que no está en la ruta, produce un error de compilación. Un Context simple cuya inicialización devuelve un `Context.Context`, o un `layer()` sin nombre literal, no aporta ningún servicio.
+- Los requisitos se comprueban con `ServicesOf<Input>`: los servicios de los Contexts de `layer()` en `ctx` (declarados con `.use()`), más cada Context del `ctx` (para `service()`).
+- Requerir cualquier otro servicio, o recurrir a un Context que no está declarado con `.use()`, produce un error de compilación. Un Context simple cuya inicialización devuelve un `Context.Context`, o un `layer()` sin nombre literal, no aporta ningún servicio.
 
 ## `service(factory)` [#servicefactory]
 
@@ -87,7 +90,7 @@ Obtiene un Context simple de Crust dentro de un programa `handler()`, tipado seg
 
 - Es diferido, igual que `ctx.<name>`, y las obtenciones repetidas comparten una única construcción.
 - Solo funciona dentro de `handler()`: su Effect requiere `HandlerInput` y `ContextService<Name, Value>`, ambos exportados para anotar programas reutilizables.
-- El `ctx` del comando debe contener un Context con ese nombre y exactamente ese tipo de valor, proporcionado o usado en su ruta; de lo contrario, `handler()` produce un error de compilación.
+- El comando debe declarar el Context con `.use()` para que `ctx` contenga ese nombre y exactamente ese tipo de valor; de lo contrario, `handler()` produce un error de compilación.
 - Para definir un `handler()` fuera de `.action()`, anota su entrada con los Contexts que usa: `handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`. Pasar ese handler a un comando que no tenga esos Contexts produce un error de compilación.
 - El proveedor efectivo en la ruta debe provenir de la **misma factory** (o de su doble de prueba `.of(...)`); una factory distinta con el mismo nombre falla con un `CrustDefinitionError` en tiempo de ejecución.
 
@@ -127,6 +130,6 @@ Llama a `standardSchema(schema, options?)` en último lugar: un `.annotate()` po
 Cada [código de error de Core](/es/docs/api/errors#codes) tiene una clase `Data.TaggedError`: `CrustDefinitionError`, `CrustValidationError`, `CrustParseError`, `CrustCommandNotFoundError`, `CrustEnvError` y `CrustOutputError`. Cada una incluye `message`, `details` tipados y `cause` (el `CrustError` original). `CrustTaggedError` es la unión de todas ellas.
 
 - `fromCrustError(error)` envuelve un `CrustError` capturado en la clase que corresponde a su `code`. Si se trata de un código personalizado añadido mediante `CrustErrorDetailsMap` (que no tiene clase etiquetada), vuelve a lanzar `error` sin cambios.
-- `tryCrust(thunk)` eleva un thunk síncrono o asíncrono a un Effect: un `CrustError` lanzado falla con su clase etiquetada, un `AbortError` interrumpe la fibra y cualquier otra cosa (incluido un `CrustError` con un código personalizado sin clase etiquetada) se convierte en un defecto que `handler()` vuelve a lanzar sin cambios.
+- `tryCrust(thunk)` convierte los códigos integrados de `CrustError` en fallos etiquetados. `AbortError` interrumpe la fibra. Las demás excepciones, incluidos el `NonInteractiveError` de los prompts y los códigos personalizados de `CrustError`, se convierten en defectos que `handler()` vuelve a lanzar sin cambios.
 
 `import * as CrustEffect from "@crustjs/effect"` mantiene estos nombres fuera del ámbito de tu módulo si entran en conflicto con los del propio Effect.

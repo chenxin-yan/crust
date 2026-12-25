@@ -53,18 +53,18 @@ Cada ajuste se resuelve de forma independiente. Los valores de [`--input`](/es/d
 - Si todavía falta un ajuste obligatorio, el [error](#errors) indica su variable y sus archivos.
 - La extensión solo lee archivos para las acciones con flags de configuración sin definir. `--help` no lee ninguno.
 
-## Configuraciones [#settings]
+## Ajustes [#settings]
 
-Una configuración es la [definición de flag](/es/docs/api/types#flagdef) de un flag de tipo cadena, número, entero o booleano: `type`, `description`, `short`, `aliases`, `env`, `multiple`, `delimiter`, `choices`, `negatable`, `min`, `max`, `parse`, `default`, `required`, `valueName`, `hidden` y `deprecated`. Otros tipos, `schema`, `requires`, `config` y las propiedades desconocidas producen errores de compilación, y `"$schema"` es un nombre de configuración reservado.
+Usa una [definición de flag](/es/docs/api/types#flagdef) de tipo cadena, número, entero o booleano sin `schema`, `requires` ni `config`. Los ajustes se comparten entre comandos, así que no pueden requerir un flag específico de un comando. `"$schema"` está reservado.
 
-`config.flag(key)` devuelve esa definición etiquetada para esta configuración en su propiedad `config`, de modo que, si dos configuraciones tienen una opción con el mismo nombre, cada una rellena su propio flag. Un comando puede darle al flag cualquier nombre, y dos comandos pueden dar el mismo nombre de flag a dos configuraciones distintas:
+`config.flag(key)` devuelve esa definición etiquetada para esta configuración en su propiedad `config`, de modo que, si dos configuraciones tienen un ajuste con el mismo nombre, cada una rellena su propio flag. Un comando puede darle al flag cualquier nombre, y dos comandos pueden dar el mismo nombre de flag a dos ajustes distintos:
 
 <include lang="ts">../../../examples/modules/config.ts#flag-name</include>
 
-- El tipo del valor del flag se deriva de la configuración, como en cualquier flag: `required` y `default` eliminan `undefined`, `choices` produce una unión y `parse` produce su tipo de retorno.
-- Para modificar el flag en un solo comando, usa el operador de propagación: `{ ...config.flag("region"), prompt: "Region" }` conserva la clave de la configuración.
-- Un comando que usa un flag obtenido con `config.flag()` necesita `config.extension` en la aplicación. Sin ella, la clave `config` produce un error `DEFINITION` (`unowned-key`), tanto desde el código fuente como en `crust build`.
-- Una configuración que ningún comando usa como flag se puede seguir leyendo con `get()`, `list()` y el comando `config`.
+- El tipo del valor del flag se deriva del ajuste, como en cualquier flag: `required` y `default` eliminan `undefined`, `choices` produce una unión y `parse` produce su tipo de retorno.
+- Para modificar el flag en un solo comando, usa el operador de propagación: `{ ...config.flag("region"), prompt: "Region" }` conserva la clave del ajuste.
+- Un comando que usa un flag obtenido con `config.flag()` necesita que `config.extension` esté activa en su ruta (adjunta al comando o a uno de sus ancestros). Sin ella, la clave `config` produce un error `DEFINITION` (`unowned-key`), tanto desde el código fuente como en `crust build`.
+- Un ajuste que ningún comando usa como flag se puede seguir leyendo con `get()`, `list()` y el comando `config`.
 
 ## Los grupos [#the-groups]
 
@@ -193,7 +193,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## Ejecutar en otra carpeta [#run-in-another-folder]
 
-Para admitir un flag `-C <dir>` que cambie la ubicación donde se buscan los archivos del proyecto, registra una extensión que llame a `process.chdir()` en `setup` (todos los hooks de `setup` se ejecutan antes de que se lean los archivos de configuración):
+Para buscar los archivos del proyecto en relación con `-C <dir>`, cambia de directorio en `setup`, antes de que la configuración lea los archivos. **Esto afecta a todo el proceso.** Úsalo solo para invocaciones secuenciales y restaura el directorio original con `defer`:
 
 <include lang="ts">../../../examples/modules/config.ts#chdir</include>
 
@@ -218,7 +218,7 @@ Un [`bind`](/es/docs/modules/openapi#overrides) lee un ajuste con `config.get()`
 
 ## Ayuda [#help]
 
-`.extend(config.extension)` añade una sección &quot;Configuration&quot; a la ayuda de la raíz, a la salida de `--llms` y a la página man, donde se enumeran los archivos y todos los ajustes que no están marcados como `hidden`:
+`.extend(config.extension)` añade una sección &quot;Configuration&quot; a la ayuda del comando al que se adjunta, a la salida de `--llms` y a la página man, donde se enumeran los archivos y todos los ajustes que no están marcados como `hidden`:
 
 ```text
 Configuration:

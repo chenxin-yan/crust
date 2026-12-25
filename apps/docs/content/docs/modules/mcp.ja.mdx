@@ -29,7 +29,7 @@ npm install crustjs @crustjs/mcp
 
 ## `mcp(options?)` [#mcpoptions]
 
-`mcp()` は 2 つのコマンドを提供します。
+`mcp()` は CLI のルートに登録してください。`mcp()` は 2 つのコマンドを提供します。
 
 - `<cli> mcp` は、クライアントが切断するまで stdio 経由でアプリケーションを提供します。プロセスが最初に SIGINT または SIGTERM を受け取ると、クライアントが stdin を開いたままであっても、切断時と同じようにサーバーを終了します。標準出力 はプロトコルフレームの送信に使われるため、Command Action はそれ以外の内容を 標準出力 に書き込みません。コマンドの出力は、代わりに呼び出しごとにキャプチャされます。
 - `<cli> mcp config [--client claude|cursor|vscode]` は、クライアント設定のスニペットを 標準出力 に出力します。`--client` のデフォルト値は `claude` で、この場合は `claude mcp add` のワンライナーも stderr に出力されます。スニペットは戻り値としても返されるため、[`json()`](/ja/docs/modules/extensions/json) と組み合わせると、`--json` で 1 つの JSON 文字列として出力できます。
@@ -78,7 +78,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 ### `mcp` キー [#the-mcp-key]
 
-`mcp()` はコマンドメタデータの `mcp` キーを管理します。これは `defineCommand()`、インラインの `.command()`、ルートの `new Crust(name, { mcp })` のいずれでも同じです：
+`mcp()` は、`defineCommand(name, { mcp })` で定義するすべてのコマンドについて、コマンドメタデータの `mcp` キーを管理します：
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
@@ -92,10 +92,10 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 - 2つのコマンドが同じ名前に対応する場合 (`a_b` と `a b`、またはルートとそれと同名のサブコマンドなど)
 - 名前が MCP のツール名ルール (`A-Z a-z 0-9 _ - .` からなる1〜128文字) に違反する場合
 
-各ツールの `inputSchema` と引数のパースは、Core の [`commandInputSchema()` と `parseCommandInput()`](/ja/docs/modules/core#command-input-as-json) に基づきます：
+各ツールの `inputSchema` と引数の解析は、Core の [`commandInputSchema()` と `parseCommandInput()`](/ja/docs/modules/core#command-input-as-json) に基づきます：
 
 - **拡張機能のフラグ** (`--help`、`--json`、`--input` など) は `PARSE` エラーとして拒否されます。
-- **Context が管理するフラグ** ([`confirmation()`](/ja/docs/modules/extensions/confirmation) の `--yes` など) はスキーマにそのまま残り、`env` フォールバックはサーバーの環境変数を読み取ります。
+- **Context が管理するフラグ**はスキーマにそのまま残ります。クライアントは [`confirmation()`](/ja/docs/modules/extensions/confirmation) に `yes: true` を送信できるため、これだけでは人による承認を強制できません。そのようなツールは [`mcp: false`](#the-mcp-key) で除外するか、サーバー側で認可を強制してください。環境変数のフォールバックはサーバーの環境変数を読み取ります。
 - **非推奨のコマンド**では、ツールの説明の末尾に `[deprecated: <message>]` が付きます。
 
 ## 結果 [#results]

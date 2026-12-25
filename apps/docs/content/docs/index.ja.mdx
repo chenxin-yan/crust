@@ -33,13 +33,11 @@ $ bun run src/cli.ts message.txt --json
 
 ## 機能 [#capabilities]
 
-- **型付きコマンド。** ネストした[コマンド](/ja/docs/guide/commands)や[引数とフラグ](/ja/docs/guide/arguments-and-flags)を、型推論と[スキーマ検証](/ja/docs/guide/values-and-validation#schema-backed-definitions)付きで定義できます。
-- **[拡張機能](/ja/docs/guide/extensions)。** ヘルプ、バージョン情報、[補完](/ja/docs/modules/completion)、共通の動作を追加できます。
-- **[共有リソース](/ja/docs/guide/contexts)。** 型付きの依存関係を、遅延初期化と自動クリーンアップ付きで提供できます。
-- **ドキュメント生成とエージェント連携。** コマンド定義から[マニュアルページ](/ja/docs/modules/man)や[エージェントスキル](/ja/docs/modules/skills)を生成したり、[MCP ツール](/ja/docs/modules/mcp)として公開したりできます。
-- **ターミナル UI。** [スタイリング](/ja/docs/modules/style)、[テーブルとテキストレイアウト](/ja/docs/modules/format)、[プロンプト](/ja/docs/modules/prompts)、[進行状況インジケーター](/ja/docs/modules/progress)、[フルスクリーンアプリ](/ja/docs/modules/tui) (Bun のみ) を追加できます。
-- **[テスト](/ja/docs/guide/testing)。** 出力や終了コードをキャプチャしたり、対話的な入力をシミュレートしたりできます。
-- **[配布](/ja/docs/guide/build-and-distribution)。** Bun または Node.js 向けに、ランタイムパッケージやスタンドアロンバイナリをビルドできます。バイナリは npm や直接ダウンロード、独自のインストーラーで配布できます。直接実行する場合、JavaScript ランタイムのインストールは不要です。
+- action の実行前に、[入力を宣言](/ja/docs/guide/arguments-and-flags)して[値を検証](/ja/docs/guide/values-and-validation)できます。
+- [Context](/ja/docs/guide/contexts) でリソースを共有したり、[拡張](/ja/docs/guide/extensions)で複数のコマンドにまたがる動作を追加したりできます。
+- テキストレイアウト、プロンプト、progress、フルスクリーンアプリ向けの[ターミナルライブラリ](/ja/docs/modules#standalone-libraries)から必要なものを選べます。
+- 型付きの結果、シェル出力、インタラクティブセッションを[テスト](/ja/docs/guide/testing)できます。
+- インストール済みのランタイム向けのパッケージとして、またはスタンドアロンバイナリとして[配布](/ja/docs/guide/build-and-distribution)できます。
 
 ## 次のステップ [#next-steps]
 

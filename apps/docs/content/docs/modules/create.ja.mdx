@@ -14,6 +14,8 @@ create ツールで必要な CLI ライブラリやプロンプトライブラ�
 
 ## 簡単な例 [#quick-example]
 
+以下の例では、バンドルされていないジェネレーター向けに `import.meta.url` を使用しています。Crust でビルドする場合は、代わりに [`artifactPath()` でテンプレートを同梱して参照してください](#locating-the-directory-to-copy)。
+
 <include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
   ../../../examples/modules/create.ts
 </include>
@@ -43,7 +45,7 @@ templates/base/_gitignore   -> my-project/.gitignore
 templates/base/__tests__/   -> my-project/__tests__/
 ```
 
-- コピーされたファイル名の先頭にある `_` が1つだけの場合は `.` に置き換えられます。`__` で始まるファイルや、名前が `_` または `_.` だけのファイルはそのまま残ります。ディレクトリ名が変更されることはありません。
+- コピーされたファイル名の先頭にある `_` が1つだけの場合は `.` に置き換えられます。`__` で始まるファイルや、名前が `_` または `_.` だけのファイルはそのまま残ります。ディレクトリ名が変更されることはありません。`_layout.tsx` のようなファイル名をそのまま残したい場合は、`copy` から除外して `write` を使ってください。
 - コピーされたディレクトリに、`.gitignore` と `_gitignore` のように、あるファイルとその `_` 形式の両方が含まれている場合は、両方の名前を示すエラーがスローされます。
 - コピーされたディレクトリ内のシンボリックリンクは、リンク先がファイルかディレクトリかにかかわらずスキップされます。
 - ディレクトリを重ね合わせるには、`conflict: "overwrite"` を指定して `scaffold()` を複数回呼び出します。
@@ -85,6 +87,8 @@ templates/base/__tests__/   -> my-project/__tests__/
 </Callout>
 
 ## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+ステップは、プレビュー時ではなく、スキャフォールドが成功した後にのみ実行してください。既存のリポジトリ内では `git-init` をスキップしてください。コミットをリクエストするのは新規のコピー先の場合だけにしてください。`git add .` が実行されるため、既存のファイルもコミットに含まれます。
 
 ```ts
 await runSteps(

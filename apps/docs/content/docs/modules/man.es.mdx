@@ -13,12 +13,12 @@ npm install crustjs
 ## Ejemplo rápido [#quick-example]
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { man } from "crustjs/man";
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .extend(man())
-  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+  .add(defineCommand("remote").add(defineCommand("add").action(() => {})));
 
 await execute(app);
 ```
@@ -33,7 +33,7 @@ Al ejecutar `crust build` se genera una página por cada comando visible:
 
 ## `man(options?)` [#manoptions]
 
-`man()` solo registra un [hook de compilación](/es/docs/modules/crust#extension-artifacts); no escribe nada en el entorno de ejecución. Durante `crust build`, genera `man/<name>.<section>` para cada comando visible, copia las páginas en los paquetes del área de preparación, las incluye en el campo `man` del paquete raíz y las registra en `crust:man`.
+`man()` solo se puede usar en la raíz (`{ scope: "root" }`) y solo registra un [hook de compilación](/es/docs/modules/crust#extension-artifacts); no escribe nada en el entorno de ejecución. Durante `crust build`, genera `man/<name>.<section>` para cada comando visible, copia las páginas en los paquetes del área de preparación, las incluye en el campo `man` del paquete raíz y las registra en `crust:man`.
 
 - **Nombres de las páginas:** la ruta completa del comando unida con `-`, igual que `git-commit(1)` documenta `git commit`: `my-cli remote add` genera `my-cli-remote-add.1`, que se consulta con `man my-cli-remote-add`. La página raíz usa el nombre del comando raíz, que [`crust build` exige que coincida con el comando instalado](/es/docs/modules/crust#commands-and-entries-bin).
 - **Comandos ocultos:** ni los comandos ocultos ni nada de lo que depende de ellos tienen página.
@@ -106,7 +106,7 @@ Cada página documenta su comando: nombre, sinopsis, descripción (con su aviso 
 - **Fechas:** sin `date`, `.Dd` usa `SOURCE_DATE_EPOCH` en UTC si está definido y, si no, la fecha local actual, en el formato inglés `Month D, YYYY` que espera mdoc.
 
 ```ts
-new Crust("my-cli", {
+defineCommand("my-cli", {
   sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
 });
 ```

@@ -28,10 +28,10 @@ $ my-cli search rotate an api key --json
   name="SearchOptions"
 />
 
-如果你的 CLI 已有 `search` 命令，可以通过 `commandName` 重命名此命令，根命令文档中的“Find a command”章节也会随之更新：
+`search()` 只能用于根命令 (`{ scope: "root" }`) 。如果你的 CLI 已有 `search` 命令，可以通过 `commandName` 重命名此命令，根命令文档中的&quot;Find a command&quot;章节也会随之更新：
 
 ```ts
-new Crust("my-cli").extend(search({ commandName: "find" }));
+defineCommand("my-cli").extend(search({ commandName: "find" }));
 // $ my-cli find "rotate an api key"
 ```
 

@@ -18,7 +18,7 @@ npm install crustjs
 
 ### 用法 [#usage]
 
-`completion()` 会添加一个 `completion <shell>` 根命令和一个构建钩子。生成的脚本中已包含命令、flag 和静态选项，因此 shell 无需运行 CLI 即可完成命令行补全。只有带 [`complete` 函数](#live-values)的参数或 flag，或者带有[脚本无法容纳的选项](#value-candidates)的参数或 flag，才会在按下 Tab 键时运行 CLI。
+`completion()` 只能用于根级 (`{ scope: "root" }`) ：请将其注册到应用根上。它会添加一个 `completion <shell>` 根命令和一个构建钩子。生成的脚本中已包含命令、flag 和静态选项，因此 shell 无需运行 CLI 即可完成命令行补全。只有带 [`complete` 函数](#live-values)的参数或 flag，或者带有[脚本无法容纳的选项](#value-candidates)的参数或 flag，才会在按下 Tab 键时运行 CLI。
 
 ## Shell 快速配置 [#quick-shell-setup]
 
@@ -44,7 +44,9 @@ my-cli completion powershell | Out-String | Invoke-Expression
 
 ## 动态值 [#live-values]
 
-<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+导出下方的应用，并在入口文件中通过 `await execute(app)` 运行它。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/modules/completion-complete.ts
 </include>
 

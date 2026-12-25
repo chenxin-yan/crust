@@ -49,6 +49,6 @@ version("1.2.3", { short: "V" });
 
 ## 行为 [#behavior]
 
-- **仅限根命令：** `my-cli deploy --version` 和 `my-cli --version deploy` 都会失败，因为 `deploy` 不接受 `--version`。
+- **仅限根命令：** `version()` 使用 `{ scope: "root" }`——请在应用根命令上注册它，不要在子命令上注册 (`root-only-extension`) 。`my-cli deploy --version` 和 `my-cli --version deploy` 都会失败，因为 `deploy` 不接受 `--version`。
 - **子命令复用 `-v`：** 子命令可以将 `-v` 复用于不带值的标志，例如 `--verbose`。如果根命令本身需要使用 `-v`，请设置 `short: false` (或 `short: "V"`) 。
 - **即时处理器：** 与 `--help` 一样，`--version` 也是即时处理器，即使 argv 或 env 中有其他标志的值无效，它仍会打印版本号。如果同时出现 `--help` 和 `--version`，则以先出现的标志为准。

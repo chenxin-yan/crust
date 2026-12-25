@@ -55,7 +55,7 @@ deploying env-org to us
 
 ## 設定 [#settings]
 
-設定 (setting) とは、文字列・数値・整数・真偽値のフラグの[フラグ定義](/ja/docs/api/types#flagdef)のことで、`type`、`description`、`short`、`aliases`、`env`、`multiple`、`delimiter`、`choices`、`negatable`、`min`、`max`、`parse`、`default`、`required`、`valueName`、`hidden`、`deprecated` を指定できます。それ以外の型、`schema`、`requires`、`config`、および未知のプロパティはコンパイルエラーになります。また、`"$schema"` は予約済みの設定名です。
+設定には、文字列・数値・整数・真偽値の[フラグ定義](/ja/docs/api/types#flagdef)を、`schema`、`requires`、`config` を含めずに使います。設定は複数のコマンドで共有されるため、コマンド固有のフラグを必須とすることはできません。また、`"$schema"` は予約済みの名前です。
 
 `config.flag(key)` は、その定義の `config` プロパティにこの config を示すタグを付けて返します。そのため、同じ名前の設定を持つ 2 つの config があっても、それぞれが自分のフラグに値を設定します。フラグの名前はコマンド側で自由に付けられ、2 つのコマンドが別々の設定に同じフラグ名を付けることもできます。
 
@@ -63,7 +63,7 @@ deploying env-org to us
 
 - フラグの値は、ほかのフラグと同様に設定から型付けされます。`required` と `default` を指定すると `undefined` が除かれ、`choices` はユニオン型になり、`parse` はその戻り値の型になります。
 - 特定のコマンドのフラグだけを変更するには、スプレッド構文を使います。`{ ...config.flag("region"), prompt: "Region" }` とすれば、設定のキーはそのまま保持されます。
-- `config.flag()` から得たフラグを使うコマンドがある場合、アプリに `config.extension` が必要です。これがないと、ソースから実行した場合も `crust build` でも、`config` キーが `DEFINITION` エラー (`unowned-key`) になります。
+- `config.flag()` から得たフラグを使うコマンドでは、そのパス上で `config.extension` が有効になっている (そのコマンドまたは祖先のコマンドに付けられている) 必要があります。これがないと、ソースから実行した場合も `crust build` でも、`config` キーが `DEFINITION` エラー (`unowned-key`) になります。
 - どのコマンドもフラグとして受け取らない設定でも、`get()`、`list()`、および `config` コマンドからは読み取られます。
 
 ## グループ [#the-groups]
@@ -193,7 +193,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## 別のフォルダーで実行する [#run-in-another-folder]
 
-プロジェクトファイルを探索する場所を変更する `-C <dir>` フラグに対応するには、`setup` で `process.chdir()` を呼び出す 拡張 を登録します (`setup` フックはすべて、設定ファイルの読み込み前に実行されます) 。
+`-C <dir>` を基準にプロジェクトファイルを探索するには、config がファイルを読み込む前に `setup` でディレクトリを変更します。**この変更はプロセス全体に影響します。** 逐次的な呼び出しでのみ使用し、`defer` で元のディレクトリに戻してください。
 
 <include lang="ts">../../../examples/modules/config.ts#chdir</include>
 
@@ -218,7 +218,7 @@ config ファイルの `"$schema"` でこのスキーマを指定すると、エ
 
 ## ヘルプ [#help]
 
-`.extend(config.extension)` を使うと、ルートのヘルプ、`--llms` の出力、man ページに「Configuration」セクションが追加され、ファイルと `hidden` でないすべての設定が一覧表示されます。
+`.extend(config.extension)` を使うと、アタッチ先のコマンドのヘルプ、`--llms` の出力、man ページに「Configuration」セクションが追加され、ファイルと `hidden` でないすべての設定が一覧表示されます。
 
 ```text
 Configuration:

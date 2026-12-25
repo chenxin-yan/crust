@@ -14,6 +14,8 @@ npm install @crustjs/create
 
 ## Ejemplo rápido [#quick-example]
 
+Los ejemplos usan `import.meta.url` para un generador sin empaquetar. En una compilación de Crust, [distribuye y localiza la plantilla con `artifactPath()`](#locating-the-directory-to-copy).
+
 <include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
   ../../../examples/modules/create.ts
 </include>
@@ -43,7 +45,7 @@ templates/base/_gitignore   -> my-project/.gitignore
 templates/base/__tests__/   -> my-project/__tests__/
 ```
 
-- Un único `_` inicial en el nombre de un archivo copiado se convierte en `.`; `__` y los archivos llamados solo `_` o `_.` se mantienen igual. Los directorios nunca se renombran.
+- Un único `_` inicial en el nombre de un archivo copiado se convierte en `.`; `__` y los archivos llamados solo `_` o `_.` se mantienen igual. Los directorios nunca se renombran. Para conservar un nombre de archivo literal como `_layout.tsx`, exclúyelo de `copy` y usa `write`.
 - Si un directorio copiado contiene a la vez un archivo y su forma con `_`, como `.gitignore` y `_gitignore`, se lanza un error que indica ambos nombres.
 - Los enlaces simbólicos del directorio copiado se omiten, tanto si apuntan a archivos como a directorios.
 - Para superponer directorios, llama a `scaffold()` varias veces con `conflict: "overwrite"`.
@@ -86,6 +88,8 @@ Consulta [Localizar el directorio que se copiará](#locating-the-directory-to-co
 </Callout>
 
 ## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+Ejecuta los pasos solo después de una generación de la estructura correcta, no de una vista previa. Omite `git-init` dentro de un repositorio existente. Solicita un commit solo en un destino nuevo: se ejecuta `git add .`, que incluye también los archivos ya existentes.
 
 ```ts
 await runSteps(

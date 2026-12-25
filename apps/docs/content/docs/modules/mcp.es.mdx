@@ -29,7 +29,7 @@ Pasa `app` a [`execute()`](/es/docs/api/crust#executeapp-options) en tu punto de
 
 ## `mcp(options?)` [#mcpoptions]
 
-`mcp()` gestiona dos comandos:
+Registra `mcp()` en la raíz de la CLI. Gestiona dos comandos:
 
 - `<cli> mcp` sirve la aplicación a través de stdio hasta que el cliente se desconecta. La primera señal SIGINT o SIGTERM que recibe el proceso cierra el servidor igual que una desconexión, aunque el cliente mantenga stdin abierto. Por la salida estándar viajan las tramas del protocolo, así que la Command Action no escribe nada más en ella; en su lugar, la salida de los comandos se captura en cada llamada.
 - `<cli> mcp config [--client claude|cursor|vscode]` imprime en la salida estándar el fragmento de configuración del cliente. El valor predeterminado de `--client` es `claude`, que además imprime en stderr un comando de una sola línea con `claude mcp add`. También devuelve el fragmento, así que, con [`json()`](/es/docs/modules/extensions/json), `--json` lo imprime como una única cadena JSON.
@@ -78,7 +78,7 @@ Cada ruta de `include` debe ser una ruta de comando canónica; los comandos ocul
 
 ### La clave `mcp` [#the-mcp-key]
 
-`mcp()` gestiona una clave `mcp` en los metadatos de los comandos, tanto en `defineCommand()` como en `.command()` en línea y en el `new Crust(name, { mcp })` de la raíz:
+`mcp()` gestiona una clave `mcp` en los metadatos de los comandos para cualquier `defineCommand(name, { mcp })`:
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
@@ -95,7 +95,7 @@ El nombre de la herramienta es la ruta canónica del comando unida con `_` (`dep
 El `inputSchema` de cada herramienta y el análisis de sus argumentos provienen de [`commandInputSchema()` y `parseCommandInput()`](/es/docs/modules/core#command-input-as-json) de Core:
 
 - **Flags de extensión** (como `--help`, `--json` o `--input`): se rechazan como errores `PARSE`.
-- **Flags propios de Context** (como el `--yes` de [`confirmation()`](/es/docs/modules/extensions/confirmation)): se mantienen en el schema, y los valores de respaldo de `env` se leen del entorno del servidor.
+- **Flags propios de Context**: se mantienen en el schema. Un cliente puede enviar `yes: true` a [`confirmation()`](/es/docs/modules/extensions/confirmation), por lo que esta no puede garantizar la aprobación de una persona. Excluye esas herramientas con [`mcp: false`](#the-mcp-key) o aplica la autorización en el servidor. Los valores de respaldo del entorno se leen del entorno del servidor.
 - **Comandos obsoletos**: la descripción de su herramienta termina con `[deprecated: <message>]`.
 
 ## Resultados [#results]

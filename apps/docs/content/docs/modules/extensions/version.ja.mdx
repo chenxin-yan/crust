@@ -49,6 +49,6 @@ version("1.2.3", { short: "V" });
 
 ## 動作 [#behavior]
 
-- **ルートのみ：** `deploy` は `--version` を受け付けないため、`my-cli deploy --version` と `my-cli --version deploy` はどちらも失敗します。
+- **ルートのみ：** `version()` は `{ scope: "root" }` を使用します。サブコマンドではなく、アプリケーションのルートに登録してください (`root-only-extension`)。`deploy` は `--version` を受け付けないため、`my-cli deploy --version` と `my-cli --version deploy` はどちらも失敗します。
 - **サブコマンドでの `-v` の再利用：** サブコマンドでは、`--verbose` のような値を取らないフラグに `-v` を再利用できます。ルートコマンド自体で `-v` を使う必要がある場合は、`short: false` (または `short: "V"`) を設定してください。
 - **優先実行ハンドラー：** `--help` と同様に、`--version` は優先実行ハンドラーです。argv や env で別のフラグに無効な値が指定されていても、バージョンを表示します。`--help` と `--version` の両方が指定された場合は、先に指定されたほうが優先されます。

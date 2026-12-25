@@ -119,7 +119,8 @@ crust publish --dry-run
 1. Valida `bin`, el bloque `crust` y sus opciones, con los mismos errores que muestra la CLI.
 2. Comprueba los tipos del proyecto con su propio `tsc --noEmit`, más `tscArgs`, salvo que `typecheck` sea `false`. El error incluye la salida de `tsc`.
 3. Comprueba las versiones del compilador frente a `engines` para los binarios y frente a los requisitos de tsdown para los binarios de Node.js. Descarga y descomprime los destinos de Node.js que falten.
-4. Prepara cada paquete en una carpeta temporal, escribe `manifest.json` al final y sustituye `.crust/` por ella solo si todo ha salido bien. Si la compilación falla, se conserva el `.crust/` anterior.
+4. Salvo que `validate` sea `false`, carga cada punto de entrada, comprueba el árbol de comandos ensamblado y ejecuta los [hooks de compilación de las extensiones](#extension-artifacts).
+5. Prepara los paquetes y escribe `manifest.json` al final. Solo una compilación correcta sustituye `.crust/`.
 
 - No muestra nada salvo que se proporcione `onLog`, lanza una excepción si falla y omite `reports` cuando `validate` es `false`.
 - `BuildReport` es el tipo de `crustjs`, reexportado.
@@ -243,7 +244,7 @@ Cada clave de `bin` es el nombre de un comando instalado y cada valor es la entr
 - **Rutas de entrada:** deben ser rutas relativas a archivos existentes dentro del proyecto (la pertenencia al proyecto se comprueba de forma léxica; los enlaces simbólicos pueden apuntar a otro lugar). Dos comandos no pueden compartir la misma entrada (se comparan por su ruta real).
 - **Sin entradas en `.crust/`:** se rechaza cualquier entrada en `.crust/` (ya sea por su ruta, mediante un enlace simbólico u otra forma de escribirlo) o a la que se llegue a través de un enlace simbólico dentro de `.crust/`, porque una compilación correcta reemplaza `.crust/`.
 - **Nombres de comando:** usan letras, dígitos, `.`, `_` y `-`, y empiezan por una letra o un dígito. Los nombres no pueden diferenciarse solo en mayúsculas y minúsculas.
-- **Nombres del comando raíz:** una compilación validada exige que el comando raíz de cada entrada coincida con su clave, por ejemplo, `new Crust("my-cli-admin")` para `"my-cli-admin": "src/admin.ts"`. `--no-validate` omite esta comprobación.
+- **Nombres del comando raíz:** una compilación validada exige que el comando raíz de cada entrada coincida con su clave, por ejemplo, `defineCommand("my-cli-admin")` para `"my-cli-admin": "src/admin.ts"`. `--no-validate` omite esta comprobación.
 - **Shebang para `npm link`:** `npm link` ejecuta directamente la entrada de origen, por lo que necesita el shebang del entorno de ejecución (`#!/usr/bin/env bun` o `#!/usr/bin/env node`), que las plantillas de `create-crust` ya incluyen. `crust build` se rige por `crust.runtime` en cualquier caso y muestra una advertencia si el shebang indica otro entorno de ejecución. Si quieres probar la distribución compilada, enlaza `.crust/root`.
 
 ## Configuración de `package.json` [#packagejson-configuration]
@@ -319,7 +320,7 @@ Se comprueban antes de preparar nada y también se aplican a `--define` y a la o
 └── completions/
 ```
 
-Las extensiones registradas, como [`man()`](/es/docs/modules/man), [`skills()`](/es/docs/modules/skills) y [`completion()`](/es/docs/modules/completion), aportan hooks de compilación. `crust build` ejecuta esos hooks mientras prepara cada entrada, escribe los archivos que devuelven y copia cada directorio de nivel superior en `.crust/root/` y en el `bin/` de cada paquete de plataforma. Una CLI puede leerlos después con [`artifactPath(name)`](/es/docs/api/crust#artifactpathpath).
+Los [hooks de compilación](/es/docs/guide/extensions#build-hooks), como [`man()`](/es/docs/modules/man), [`skills()`](/es/docs/modules/skills) y [`completion()`](/es/docs/modules/completion), generan archivos durante la preparación de las entradas. Crust copia cada directorio de nivel superior en `.crust/root/` y en el `bin/` de cada paquete de plataforma. Una CLI puede leerlos después con [`artifactPath(name)`](/es/docs/api/crust#artifactpathpath).
 
 - Para cada entrada de `bin`, `Generated` muestra solo las extensiones que escribieron archivos. Los informes de `--json` y el campo `build` de `.crust/manifest.json` registran las rutas que devuelve cada hook, incluidas las listas vacías. Los archivos sueltos de nivel superior se registran, pero no se copian en los paquetes.
 - Con varias entradas de `bin`, los directorios con el mismo nombre se fusionan, de modo que `man/greet.1` y `man/admin.1` coexisten. Además, si dos entradas escriben un archivo en la misma ruta con los mismos bytes, se conserva una sola copia, así que los binarios pueden compartir datos, como los de una misma API. Si dos entradas escriben en la misma ruta con bytes distintos, la compilación falla e indica ambos comandos; las colisiones se comparan sin distinguir entre mayúsculas y minúsculas.

@@ -58,7 +58,7 @@ worker
 
 ## 分页显示长输出 [#page-long-output]
 
-Crust 没有内置分页器。在终端中，可将文本通过管道传给 `$PAGER` (默认为 `less`) ；在其他环境中则原样打印即可：
+对于较长的输出，在终端中应遵循 `$PAGER` 的设置，输出到管道时则直接写入。此示例通过 shell 运行用户的分页器。请仅在可信环境中使用，并通过 stdin 传入文本，切勿将文本放进 shell 命令中。
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 

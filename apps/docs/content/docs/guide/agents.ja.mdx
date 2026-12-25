@@ -3,11 +3,11 @@ title: エージェント向けCLIの構築
 description: コーディングエージェントやスクリプトが推測に頼らず操作できるCLIを作りましょう。
 ---
 
-エージェントはCLIをスクリプトのように実行します。argvを渡し、stdoutとstderrを読み取り、終了コードを確認します。プロンプトに応答するためのTTYはなく、読み取るトークンにはすべてコストがかかります。待機や推測に頼らせるのではなく、ドキュメント化された入出力形式、自己記述、そして明確な失敗通知を用意しましょう。
+プロンプトに応答できない呼び出し元を想定して設計しましょう。明示的な入力を受け付け、構造化データを返し、終了ステータスとエラーコードで失敗を区別できるようにします。
 
 コーディングエージェントを使ってCLIを**作成**する方法については、[AIエージェントのセットアップ](/ja/docs/agent-setup)を参照してください。
 
-以下の各要素は、必要に応じて有効化するExtensionまたはコマンド宣言です。エージェント向けのExtensionをルートに登録してください (順序は問いません) 。
+以下の各要素は、必要に応じて有効化する拡張機能またはコマンド宣言です。エージェント向けの拡張機能をルートに登録してください (順序は問いません) 。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/agents.ts#app
@@ -15,9 +15,13 @@ description: コーディングエージェントやスクリプトが推測に�
 
 以下で使用するコマンドは[`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)にあります。
 
-## エージェントがCLIを利用する仕組み [#how-agents-use-your-cli]
+## エージェントによる CLI の利用方法 [#how-agents-use-your-cli]
 
-エージェントは、シェルでコマンドを実行することも、[MCPツール](#mcp)を呼び出すこともできます。シェルで動作するエージェントは、必要に応じて[コマンドを検出](#discovery)することも、事前に[スキル](#skills)を読み込んでおくこともできます。これら3つの方法は、いずれも同じコマンド定義を使用します。
+どのインターフェースでも、同じコマンド定義を使用します。
+
+- **シェル：** エージェントが必要に応じて[コマンドを検出](#discovery)できるようにします。stdin、パイプライン、拡張機能のフラグを使う場合はこちらを選んでください。
+- **[スキル](#skills)：** CLI をいつ使うべきかを含む指示を、シェルを使うエージェントにあらかじめ渡します。ただし、実行ファイル自体は引き続き必要です。
+- **[MCP](#mcp)：** シェルを持たないクライアントに、選択した action をツールとして公開します。呼び出し時の stdin は空になり、拡張機能のフラグも渡せません。
 
 ## 構造化入力 [#structured-input]
 
@@ -126,10 +130,10 @@ Would deploy latest to prod
 | 呼び出し元                                   | 結果                                                   |
 | -------------------------------------------- | ------------------------------------------------------ |
 | `--yes`、または `--input` 内の `"yes": true` | 事前に確認済みとして扱われる                           |
-| ターミナル上のユーザー                       | Yes/no のプロンプトを表示。&quot;no&quot; を選ぶと失敗 |
-| TTY がない、または CI で実行されている       | `ConfirmationRequiredError` で失敗                     |
+| 対話型ターミナル                             | Yes/no のプロンプトを表示。&quot;no&quot; を選ぶと失敗 |
+| `--json` を含む非対話型の呼び出し            | `ConfirmationRequiredError` で失敗                     |
 
-ルートとそのインラインのサブコマンドは `--yes` を受け付けます。`deploy` のような再利用可能なコマンドでは、`.use(confirmation)` でオプトインします。[confirmation の動作](/ja/docs/modules/extensions/confirmation#behavior)を参照してください。抜粋:
+[確認](/ja/docs/modules/extensions/confirmation#behavior)は誤って書き込んでしまうのを防ぐためのもので、権限のない書き込みを防ぐものではありません。エージェントも `yes` を送信できます。人による承認が必要な場合は、別途その仕組みを設けてください。抜粋:
 
 ```sh
 $ my-cli deploy prod < /dev/null
@@ -173,22 +177,17 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust はエージェントの検出や、グローバルな `--no-input` の追加は行いません。プロンプトと [`confirmation()`](/ja/docs/modules/extensions/confirmation) は、TTY がない場合や `CI` 環境下では失敗します。正確なルールについては、[非対話型環境](/ja/docs/modules/prompts#non-interactive-environments)を参照してください。
+エージェントが疑似ターミナルを使っている場合もあります。そうした環境でも Crust のプロンプトを無効にするには、[`--json`](/ja/docs/modules/extensions/json) を使用してください。詳しくは[非対話型環境](/ja/docs/modules/prompts#non-interactive-environments)を参照してください。
 
 ## MCP [#mcp]
 
-[`@crustjs/mcp`](/ja/docs/modules/mcp) を使うと、`<cli> mcp` でアプリケーションのコマンドを MCP ツールとして提供できます。
-
-- **スキーマと進捗:** 各ツールは、コマンドの `--input` スキーマ、`.result()` スキーマ、ジェネレーターイベント (進捗通知として) をそのまま再利用します。`env` バインディングを持つフラグは省略可能なままなので、シークレットはサーバー設定から渡せます。
-- **コマンドごとの制御:** [`mcp` キー](/ja/docs/modules/mcp#the-mcp-key) を使うと、コマンドを非表示にしたり (`mcp: false`) 、`readOnlyHint` などのツールアノテーションを付けたりできます。Extension のコマンドは、`include` に指定しない限り除外されます。
-
-詳しくは [`@crustjs/mcp` リファレンス](/ja/docs/modules/mcp) を参照してください。
+[`@crustjs/mcp`](/ja/docs/modules/mcp#tools) を使うと、`<cli> mcp` でコマンドを MCP 経由で公開できます。公開する前にツール一覧を確認してください。対話型のブランチや安全でないブランチは、[`mcp: false`](/ja/docs/modules/mcp#the-mcp-key) で非表示にしましょう。`readOnlyHint` はツールの性質を示すものであり、ツールの動作を制限するものではありません。
 
 ## スキル [#skills]
 
 [`crustjs/skills`](/ja/docs/modules/skills) は、ビルド時にコマンド定義から出力スキーマ付きのエージェント用スキルを生成し、それをエージェントのスキルディレクトリにインストールする `skills` コマンドを追加します。
 
-すべてのプロンプトにはフラグで回答できるため、エージェントやセットアップスクリプトから無人でインストールできます：
+無人でインストールする場合は、エージェント、スキル、スコープを指定してください。[スキップされた競合](/ja/docs/modules/skills#overwrite-conflicts)は stderr で確認できます：
 
 ```sh
 $ my-cli skills install --agent claude-code --skill my-cli --scope project
@@ -198,7 +197,7 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 ## `api` コマンド [#the-api-command]
 
-[`crustjs/openapi`](/ja/docs/modules/openapi) は、OpenAPI ドキュメントから型付きのコマンドを生成します。`api` を使うと、仕様をオフラインで確認したり、生のリクエストを送信したりできます。リクエストを送信せずに内容を確認したい場合は、[`api preview`](/ja/docs/modules/openapi#preview-a-request) を使います。
+[`crustjs/openapi`](/ja/docs/modules/openapi) は、OpenAPI ドキュメントから型付きのコマンドを生成します。`command: apiCommand` を有効にすると、`api` を使って仕様をオフラインで確認したり、生のリクエストを送信したりできます。リクエストを送信せずに内容を確認したい場合は、[`api preview`](/ja/docs/modules/openapi#preview-a-request) を使います。
 
 [`json()`](/ja/docs/modules/extensions/json) を使うと、`api` は構造化された JSON を返し、エラーの詳細に HTTP の `status` も含めます。
 
@@ -208,11 +207,8 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 ## チェックリスト [#checklist]
 
-- すべてのコマンド、引数、フラグに `description` を付けます。
-- 構造化データを返し、`.result()` を宣言して、結果に型を付けて発見しやすくします。宣言が検証用スキーマであれば、結果の検証も行われます。
-- [`json()`](/ja/docs/modules/extensions/json)、[`jsonInput()`](/ja/docs/modules/extensions/json-input)、[`schema()`](/ja/docs/modules/extensions/schema) を登録します (大規模な CLI では [`search()`](/ja/docs/modules/extensions/search) も登録します) 。
-- 長時間実行されるコマンドではイベントを yield し、非同期処理には `signal` を渡して、キャンセル時にすばやくクリーンアップされるようにします。
-- プレビュー可能なコマンドでは `--dry-run` をサポートし、破壊的な操作はプレビューの後に [`confirmation()`](/ja/docs/modules/extensions/confirmation) で保護します。
-- 対処方法がわかるエラーメッセージを書き、[`nextSteps()`](/ja/docs/modules/extensions/next-steps) で復旧用のコマンドを添えます。
-- すべてのプロンプトに、フラグ (`initial`) で回答できるようにします。
-- 必要に応じて [MCP](#mcp)、[スキル](#skills)、または [`api` コマンド](#the-api-command) を追加します。エージェントに無人で実行させるべきでないコマンドには [`mcp: false`](/ja/docs/modules/mcp#the-mcp-key) を設定し、シークレットはツールの引数ではなく `env` バインディング経由で渡します。
+ターミナルを使わずに [CLI の境界](/ja/docs/guide/testing#capture-terminal-behavior)をテストします。
+
+- 標準出力を解析し、公開しているスキーマと一致するか比較します。stderr は別途確認し、診断情報や機密情報が含まれていないかを調べます。
+- 必須の入力と確認を省略し、失敗すること、プロンプトが表示されないこと、変更が行われないことを確認します。
+- 破壊的なオペレーションをプレビューし、何も変更されていないことを確認します。時間のかかるオペレーションをキャンセルし、クリーンアップが行われることを確認します。

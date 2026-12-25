@@ -118,7 +118,8 @@ crust publish --dry-run
 1. 校验 `bin`、`crust` 配置块及其选项，报错信息与 CLI 输出的相同。
 2. 使用项目自身的 `tsc --noEmit` 加上 `tscArgs` 对项目进行类型检查，除非 `typecheck` 为 `false`。抛出的错误中包含 `tsc` 的输出。
 3. 根据 `engines` (二进制文件) 和 tsdown 的要求 (Node.js 二进制文件) 检查编译器版本。下载并解压缺失的 Node.js 目标平台。
-4. 在临时文件夹中暂存所有包，最后写入 `manifest.json`，并且仅在全部成功后才用它替换 `.crust/`。构建失败时会保留之前的 `.crust/`。
+4. 除非 `validate` 为 `false`，否则加载每个入口，检查组装好的命令树，并运行[扩展构建钩子](#extension-artifacts)。
+5. 暂存各个包，最后写入 `manifest.json`。只有构建成功时才会替换 `.crust/`。
 
 - 除非提供了 `onLog`，否则不输出任何内容；失败时抛出异常；当 `validate` 为 `false` 时省略 `reports`。
 - `BuildReport` 是从 `crustjs` 重新导出的类型。
@@ -242,7 +243,7 @@ Crust 不会保留 `publishConfig.bin`、`publishConfig.directory` 和 `publishC
 - **入口路径：** 必须是指向项目内已有文件的相对路径 (是否位于项目内按词法检查，因此符号链接可以指向其他位置) 。两个命令不能共用同一个入口文件 (按真实路径比较) 。
 - **不允许 `.crust/` 中的入口：** 位于 `.crust/` 中的入口文件 (无论是通过路径、符号链接还是其他写法引用) ，或通过 `.crust/` 内的符号链接访问到的入口文件，都会被拒绝，因为构建成功后会替换 `.crust/`。
 - **命令名：** 可使用字母、数字、`.`、`_` 和 `-`，且必须以字母或数字开头。命令名之间不能仅有大小写差异。
-- **根命令名：** 经过验证的构建要求每个入口文件的根命令与其键一致，例如 `"my-cli-admin": "src/admin.ts"` 对应 `new Crust("my-cli-admin")`。使用 `--no-validate` 可跳过此检查。
+- **根命令名：** 经过验证的构建要求每个入口文件的根命令与其键一致，例如 `"my-cli-admin": "src/admin.ts"` 对应 `defineCommand("my-cli-admin")`。使用 `--no-validate` 可跳过此检查。
 - **`npm link` shebang：** `npm link` 会直接运行源入口文件，因此需要对应运行时的 shebang (`#!/usr/bin/env bun` 或 `#!/usr/bin/env node`) ，`create-crust` 模板已包含该行。无论如何，`crust build` 都以 `crust.runtime` 为准；如果 shebang 指定的是其他运行时，则会发出警告。如需测试构建后的发行版，请改为链接 `.crust/root`。
 
 ## `package.json` 配置 [#packagejson-configuration]
@@ -318,7 +319,7 @@ Crust 不会保留 `publishConfig.bin`、`publishConfig.directory` 和 `publishC
 └── completions/
 ```
 
-已注册的扩展 (例如 [`man()`](/zh-Hans/docs/modules/man)、[`skills()`](/zh-Hans/docs/modules/skills) 和 [`completion()`](/zh-Hans/docs/modules/completion)) 会提供构建钩子。`crust build` 在准备每个入口时运行这些钩子，写入它们返回的文件，并将每个顶层目录复制到 `.crust/root/` 以及每个平台包的 `bin/` 中。CLI 可通过 [`artifactPath(name)`](/zh-Hans/docs/api/crust#artifactpathpath) 读回这些文件。
+[构建钩子](/zh-Hans/docs/guide/extensions#build-hooks) (例如 [`man()`](/zh-Hans/docs/modules/man)、[`skills()`](/zh-Hans/docs/modules/skills) 和 [`completion()`](/zh-Hans/docs/modules/completion)) 会在准备入口时生成文件。Crust 会将每个顶层目录复制到 `.crust/root/` 以及每个平台包的 `bin/` 中。CLI 可通过 [`artifactPath(name)`](/zh-Hans/docs/api/crust#artifactpathpath) 读回这些文件。
 
 - 对于每个 `bin` 入口，`Generated` 只列出实际写入了文件的扩展。`--json` 报告和 `.crust/manifest.json` 中的 `build` 字段会记录每个钩子返回的路径，空列表也会记录。零散的顶层文件会被记录，但不会复制到包中。
 - 存在多个 `bin` 入口时，同名目录会合并，因此 `man/greet.1` 和 `man/admin.1` 可以共存；如果两个入口在同一路径写入了字节完全相同的文件，则只保留一份，这样多个 bin 就能共享数据，例如同一个 API 的数据。如果两个入口在同一路径写入了内容不同的文件，构建会失败，并在报错中指明这两个命令；冲突检测不区分大小写。

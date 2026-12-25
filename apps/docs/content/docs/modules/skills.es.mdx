@@ -12,6 +12,8 @@ npm install crustjs
 
 ## Ejemplo rápido [#quick-example]
 
+Dale al comando raíz una descripción que indique a los agentes cuándo usar la CLI, o pasa `description` a `skills()`. La generación falla si no hay una descripción que no esté vacía.
+
 <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
   ../../../examples/modules/skills.ts#extension
 </include>
@@ -26,7 +28,7 @@ Pasa `app` a [`execute()`](/es/docs/api/crust#executeapp-options) en tu punto de
 
 ## Habilitar el descubrimiento y la instalación [#enable-discovery-and-installation]
 
-`skills()` añade tres subcomandos. Ejecutar `my-cli skills` sin más no cambia nada. Muestra la ayuda si [`help()`](/es/docs/modules/extensions/help) está instalado y, si no, termina con el código de salida `2` y `Missing command. Available: install, uninstall, repair`.
+`skills()` solo se puede registrar en la raíz (`{ scope: "root" }`) y añade tres subcomandos. Ejecutar `my-cli skills` sin más no cambia nada. Muestra la ayuda si [`help()`](/es/docs/modules/extensions/help) está instalado y, si no, termina con el código de salida `2` y `Missing command. Available: install, uninstall, repair`.
 
 ```sh
 my-cli skills install
@@ -45,7 +47,7 @@ Sin un terminal o con [`--json`](/es/docs/modules/extensions/json), una pregunta
 - `--agent <id>` (repetible, solo en `install`) para seleccionar [agentes](#supported-agents). Un agente que lee la carpeta compartida no necesita un enlace aparte.
 - `--scope` para seleccionar el ámbito de instalación.
 
-Con `--all` o `--agent`, un directorio en conflicto se omite con una advertencia. Los nombres desconocidos y la combinación de `--all` con `--agent` o `--skill` son errores de uso.
+Con `--all` o `--agent`, revisa stderr: Crust muestra una advertencia y omite los directorios en conflicto en lugar de sobrescribirlos. Los nombres desconocidos y la combinación de `--all` con `--agent` o `--skill` son errores de uso.
 
 ### Instalar, desinstalar y reparar [#install-uninstall-and-repair]
 
@@ -67,7 +69,7 @@ Cambia el nombre del comando con `commandName`. Un nombre literal mantiene la co
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` empaqueta los mismos archivos que `skills()`, pero sin añadir comandos, reparar enlaces ni añadir una sección de ayuda. Úsalo cuando los enlaces los gestione un gestor de paquetes, como Nix con Home Manager.
+`skillFiles()` solo se puede registrar en la raíz (`{ scope: "root" }`) y empaqueta los mismos archivos que `skills()`, pero sin añadir comandos, reparar enlaces ni añadir una sección de ayuda. Úsalo cuando los enlaces los gestione un gestor de paquetes, como Nix con Home Manager.
 
 Acepta las mismas opciones `extras`, `name`, `description` y `generated`. Registra solo `skills()` o `skillFiles()`, no ambos: comparten el mismo id de extensión, así que registrarlos a la vez provoca un [error de id duplicado](/es/docs/api/crust#extendextensions). Los dos seleccionan las mismas [secciones de comandos](#command-sections).
 
@@ -106,12 +108,12 @@ Incluso con `force`, la instalación no reemplazará nada que esté dentro de `s
 
 ## Agentes compatibles [#supported-agents]
 
-| Agente                            | Comportamiento de enlaces                               |
-| --------------------------------- | ------------------------------------------------------- |
-| Universales (codex, pi, zencoder) | Lee la carpeta compartida en ambos ámbitos              |
-| Adicionales (claude-code)         | Necesita su propio enlace en uno o ambos ámbitos        |
-| cursor, goose                     | Usa la carpeta compartida solo en el ámbito de proyecto |
-| Solo de proyecto (eve)            | El ámbito global produce un error                       |
+| Ejemplos              | Comportamiento de enlaces                                   |
+| --------------------- | ----------------------------------------------------------- |
+| `codex`, `pi`         | Leen el directorio compartido en ambos ámbitos              |
+| `claude-code`         | Necesita su propio enlace                                   |
+| `cursor`, `goose`     | Usan el directorio compartido solo en el ámbito de proyecto |
+| `eve`, `promptscript` | Solo de proyecto; el ámbito global produce un error         |
 
 Si instalaste una habilidad de proyecto de Goose antes de que pasara a usar la carpeta compartida, es posible que `skills uninstall` deje atrás un enlace antiguo. Compruébalo ejecutando `readlink .goose/skills/my-cli` desde la raíz del proyecto. Si apunta a `../../.agents/skills/my-cli`, elimina solo el enlace antiguo con `unlink .goose/skills/my-cli`. Sustituye `my-cli` por el nombre de la habilidad. No toques los demás destinos ni los directorios reales.
 
@@ -159,17 +161,17 @@ Cada resultado incluye una entrada por agente con su `scope` efectivo y su estad
 
 `detectInstalledAgents()` y `getUniversalAgents()` exponen el catálogo de agentes. El [punto de entrada del módulo](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts) enumera todos los tipos exportados.
 
-## Flujo de trabajo de habilidades empaquetadas [#packaged-skills-workflow]
+## Flujo de trabajo de skills empaquetadas [#packaged-skills-workflow]
 
 Para generar archivos fuera de `crust build`, pasa el `app` del [ejemplo rápido](#quick-example) a `writeSkills()`. Sus subcomandos `skills` también aparecen en la salida. **Usa un directorio de salida exclusivo:** cada llamada lo reemplaza.
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` genera un `SKILL.md` y un archivo por comando dentro de `commands/`, y luego copia los `extras` que hayas creado. Cuando varios comandos ejecutables heredan el mismo flag, cada uno enlaza a la definición compartida en &quot;Global Flags&quot; dentro de `SKILL.md`.
+`writeSkills()` genera un índice `SKILL.md` y un archivo por comando dentro de `commands/`, y luego copia los `extras` que hayas creado. El índice distingue los comandos ejecutables de los grupos para que los agentes puedan cargar solo las instrucciones que necesitan. Los flags que heredan todos los comandos ejecutables aparecen una sola vez en &quot;Global Flags&quot; cuando varios comandos los comparten.
 
 - `outDir` debe llamarse `skills`. Las rutas devueltas son relativas a él. Crust rechaza las rutas que se solapan con `extras` o que eliminarían el directorio de trabajo, incluso a través de enlaces simbólicos.
 - Las rutas relativas de `outDir` y `extras` se resuelven respecto al directorio de trabajo.
-- Si creas una habilidad con el mismo nombre que la habilidad generada, esta reemplaza a la generada.
+- Si creas una skill con el mismo nombre que la skill generada, esta reemplaza a la generada.
 - Un `SKILL.md` creado por ti debe indicar `name` y `description` como valores YAML de una sola línea, simples o entre comillas; los escalares de bloque (`|`, `>-`) se rechazan.
 - Un comando ejecutable con un esquema [`.result()`](/es/docs/api/crust#resultschema) que se pueda convertir a JSON Schema obtiene una sección `Output` con ese JSON Schema en una sola línea, sin su clave `$schema`.
 

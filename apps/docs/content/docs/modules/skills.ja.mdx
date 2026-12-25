@@ -12,6 +12,8 @@ npm install crustjs
 
 ## 簡単な例 [#quick-example]
 
+ルートコマンドに、エージェントがどんなときにこの CLI を使えばよいかがわかる説明を付けるか、`skills()` に `description` を渡してください。説明が空のままだと、生成に失敗します。
+
 <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
   ../../../examples/modules/skills.ts#extension
 </include>
@@ -26,7 +28,7 @@ npm install crustjs
 
 ## 検出とインストールを有効にする [#enable-discovery-and-installation]
 
-`skills()` は 3 つのサブコマンドを追加します。引数なしで `my-cli skills` を実行しても、何も変更されません。[`help()`](/ja/docs/modules/extensions/help) がインストールされていればヘルプを表示し、インストールされていなければ `Missing command. Available: install, uninstall, repair` を出力して終了コード `2` で終了します。
+`skills()` はルート専用 (`{ scope: "root" }`) で、3 つのサブコマンドを追加します。引数なしで `my-cli skills` を実行しても、何も変更されません。[`help()`](/ja/docs/modules/extensions/help) がインストールされていればヘルプを表示し、インストールされていなければ `Missing command. Available: install, uninstall, repair` を出力して終了コード `2` で終了します。
 
 ```sh
 my-cli skills install
@@ -45,7 +47,7 @@ my-cli skills repair
 - `--agent <id>` (複数指定可、install のみ) で[エージェント](#supported-agents)を選択します。共有フォルダーを読み込むエージェントには個別のリンクは不要です。
 - `--scope` でインストールのスコープを選択します。
 
-`--all` または `--agent` を指定した場合、競合するディレクトリは警告を出してスキップされます。不明な名前を指定した場合や、`--all` を `--agent` または `--skill` と併用した場合は、使用法エラーになります。
+`--all` または `--agent` を指定した場合は、stderr を確認してください。Crust は競合するディレクトリを上書きせず、警告を出してスキップします。不明な名前を指定した場合や、`--all` を `--agent` または `--skill` と併用した場合は、使用法エラーになります。
 
 ### インストール、アンインストール、修復 [#install-uninstall-and-repair]
 
@@ -67,7 +69,7 @@ Crust はリンクを書き込む前に、上書きしてよいかを確認し�
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` は `skills()` と同じファイルをパッケージ化しますが、コマンドの追加、リンクの修復、ヘルプセクションの追加は行いません。Home Manager を使用した Nix などのパッケージマネージャーがリンクを管理する場合に使用してください。
+`skillFiles()` はルート専用 (`{ scope: "root" }`) で、`skills()` と同じファイルをパッケージ化しますが、コマンドの追加、リンクの修復、ヘルプセクションの追加は行いません。Home Manager を使用した Nix などのパッケージマネージャーがリンクを管理する場合に使用してください。
 
 `extras`、`name`、`description`、`generated` の各オプションも同様に指定できます。`skills()` と `skillFiles()` は、どちらか一方のみを登録してください。両者は同じ拡張機能 ID を共有するため、両方を登録すると [ID 重複エラー](/ja/docs/api/crust#extendextensions)になります。どちらも同じ[コマンドセクション](#command-sections)を選択します。
 
@@ -106,12 +108,12 @@ Crust は、リンク先のテキストが `skills/<name>` で終わるリンク
 
 ## 対応エージェント [#supported-agents]
 
-| エージェント                       | リンクの動作                                       |
-| ---------------------------------- | -------------------------------------------------- |
-| ユニバーサル (codex、pi、zencoder) | 両方のスコープで共有フォルダーを読み込む           |
-| 追加 (claude-code)                 | 一方または両方のスコープで個別のリンクが必要       |
-| cursor、goose                      | プロジェクトスコープでのみ共有フォルダーを使用する |
-| プロジェクト専用 (eve)             | グローバルスコープはエラー                         |
+| 例                    | リンクの動作                                         |
+| --------------------- | ---------------------------------------------------- |
+| `codex`、`pi`         | 両方のスコープで共有ディレクトリを読み込む           |
+| `claude-code`         | 個別のリンクが必要                                   |
+| `cursor`、`goose`     | プロジェクトスコープでのみ共有ディレクトリを使用する |
+| `eve`、`promptscript` | プロジェクト専用。グローバルスコープはエラー         |
 
 Goose が共有フォルダーを使うようになる前に Goose のプロジェクトスキルをインストールしていた場合、`skills uninstall` を実行しても古いリンクが残ることがあります。プロジェクトのルートで `readlink .goose/skills/my-cli` を実行して確認してください。リンク先が `../../.agents/skills/my-cli` の場合は、`unlink .goose/skills/my-cli` で古いリンクだけを削除します。`my-cli` はスキル名に置き換えてください。他のターゲットや実体のディレクトリには手を加えないでください。
 
@@ -165,7 +167,7 @@ await uninstallSkill({ name: "my-cli" });
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` は `SKILL.md` と、`commands/` 配下にコマンドごとに 1 つずつファイルを生成し、その後、独自に作成した `extras` をコピーします。実行可能な複数のコマンドがすべて同じフラグを継承している場合、各コマンドからは `SKILL.md` の「Global Flags」にある共通の定義へリンクされます。
+`writeSkills()` はインデックスとなる `SKILL.md` と、`commands/` 配下にコマンドごとに 1 つずつファイルを生成し、その後、独自に作成した `extras` をコピーします。インデックスでは実行可能なコマンドとグループが区別されるため、エージェントは必要な指示だけを読み込めます。実行可能なすべてのコマンドが継承するフラグは、複数のコマンドで共有されている場合、「Global Flags」にまとめて 1 回だけ記載されます。
 
 - `outDir` の名前は `skills` である必要があります。返されるパスは、このディレクトリからの相対パスです。`extras` と重なるパスや、作業ディレクトリを削除してしまうパスは、シンボリックリンク経由の場合も含めて Crust によって拒否されます。
 - 相対パスで指定した `outDir` と `extras` は、作業ディレクトリを基準に解決されます。

@@ -76,7 +76,7 @@ warn   Retrying request  method: POST · path: /v1/deploys · attempt: 2
 
 ## 与 Crust 配合使用 [#use-with-crust]
 
-在应用的 [Context](/zh-Hans/docs/guide/contexts) 中统一管理详细程度 flag。将 `text()` 绑定到本次调用的 `stderr`，这样捕获和自定义 IO 都能收到诊断信息。沿用第一个示例中的 `createLogger` 和 `text` 导入。
+在应用的 [Context](/zh-Hans/docs/guide/contexts) 中统一管理详细程度 flag。使用 `text({ output: stderr })` 或 `jsonLines({ output: stderr })`，这样捕获和自定义写入器都能收到诊断信息。默认的进程 stderr 会绕过这两者。沿用第一个示例中的 `createLogger` 和 `text` 导入。
 
 <include lang="ts">../../../examples/modules/log.ts#context</include>
 

@@ -3,7 +3,7 @@ title: 为智能体构建 CLI
 description: 打造一个编程智能体和脚本无需猜测就能驱动的 CLI。
 ---
 
-智能体运行你的 CLI 就像运行脚本：传入 argv，读取 stdout 和 stderr，再检查退出码。它没有可用于交互提示的 TTY，读取的每个 token 都有成本。与其让它干等或瞎猜，不如为它提供有文档说明的输入输出结构、自我描述能力，以及醒目的失败报错。
+设计时要假定调用方无法回应交互式提示：接受明确的输入，返回结构化数据，并让不同的失败能通过退出状态和错误码加以区分。
 
 如需借助编程智能体来**编写**你的 CLI，请参阅 [AI 智能体设置](/zh-Hans/docs/agent-setup)。
 
@@ -17,7 +17,11 @@ description: 打造一个编程智能体和脚本无需猜测就能驱动的 CLI
 
 ## 智能体如何使用你的 CLI [#how-agents-use-your-cli]
 
-智能体可以在 shell 中运行命令，也可以调用 [MCP 工具](#mcp)。基于 shell 的智能体既可以按需[发现命令](#discovery)，也可以预先加载 [skill](#skills)。这三种方式共用同一套命令定义。
+各种接口都使用同一套命令定义：
+
+- **Shell：** 让智能体按需[发现命令](#discovery)。适用于需要 stdin、管道或扩展 flag 的场景。
+- **[Skill](#skills)：** 提前为 shell 智能体提供使用说明，包括何时调用该 CLI。智能体仍需能访问可执行文件。
+- **[MCP](#mcp)：** 将选定的 action 作为工具开放给没有 shell 的客户端。调用时 stdin 为空，也无法传递扩展 flag。
 
 ## 结构化输入 [#structured-input]
 
@@ -126,10 +130,10 @@ Would deploy latest to prod
 | 调用方                                       | 结果                                          |
 | -------------------------------------------- | --------------------------------------------- |
 | `--yes`，或在 `--input` 中设置 `"yes": true` | 直接视为已确认                                |
-| 在终端前操作的用户                           | 弹出是/否交互式提示；选择&quot;否&quot;则失败 |
-| 无 TTY，或在 CI 中运行                       | 失败并抛出 `ConfirmationRequiredError`        |
+| 交互式终端                                   | 弹出是/否交互式提示；选择&quot;否&quot;则失败 |
+| 非交互式调用，包括 `--json`                  | 失败并抛出 `ConfirmationRequiredError`        |
 
-根命令及其内联子命令接受 `--yes`。像 `deploy` 这样的可复用命令需通过 `.use(confirmation)` 显式启用。请参阅 [confirmation 行为](/zh-Hans/docs/modules/extensions/confirmation#behavior)。摘录：
+[确认](/zh-Hans/docs/modules/extensions/confirmation#behavior)只能防止误写入，无法阻止未经授权的写入。智能体同样可以提交 `yes`。如果必须经人工批准，请另行实施这一要求。摘录：
 
 ```sh
 $ my-cli deploy prod < /dev/null
@@ -173,22 +177,17 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust 不会检测智能体，也不会添加全局 `--no-input` 选项：在没有 TTY 或处于 `CI` 环境时，交互式提示和 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 会直接失败。具体规则请参阅[非交互式环境](/zh-Hans/docs/modules/prompts#non-interactive-environments)。
+智能体可能拥有伪终端。即使在这种情况下，也可以使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 禁用 Crust 的交互式提示。请参阅[非交互式环境](/zh-Hans/docs/modules/prompts#non-interactive-environments)。
 
 ## MCP [#mcp]
 
-[`@crustjs/mcp`](/zh-Hans/docs/modules/mcp) 通过 `<cli> mcp` 将应用的命令作为 MCP 工具对外提供：
-
-- **Schema 与进度：** 每个工具都会复用命令的 `--input` schema、`.result()` schema 以及生成器事件 (作为进度通知) ；绑定了 `env` 的 flag 仍为可选，这样密钥就可以从服务器配置中获取。
-- **按命令控制：** 使用 [`mcp` 键](/zh-Hans/docs/modules/mcp#the-mcp-key)可以隐藏命令 (`mcp: false`) ，或附加 `readOnlyHint` 等工具注解；扩展命令默认不包含在内，除非已在 `include` 中列出。
-
-详情请参阅 [`@crustjs/mcp` 参考文档](/zh-Hans/docs/modules/mcp)。
+使用 [`@crustjs/mcp`](/zh-Hans/docs/modules/mcp#tools)，即可通过 `<cli> mcp` 将命令作为服务提供。启动服务前，请先检查工具列表。可使用 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key) 隐藏交互式或不安全的分支。`readOnlyHint` 仅用于描述工具，并不会限制工具实际能执行的操作。
 
 ## Skills [#skills]
 
 [`crustjs/skills`](/zh-Hans/docs/modules/skills) 会在构建时根据你的命令生成智能体 skill (skill) ，包括输出 schema，同时添加一个 `skills` 命令，用于将 skill 安装到各智能体的 skill 目录中。
 
-所有交互式提示都可以通过 flag 预先回答，因此智能体或安装脚本无需人工干预即可完成安装：
+只需指定智能体、skill 和作用域，即可无需人工干预完成安装。[被跳过的冲突](/zh-Hans/docs/modules/skills#overwrite-conflicts)会输出到 stderr，请注意查看：
 
 ```sh
 $ my-cli skills install --agent claude-code --skill my-cli --scope project
@@ -198,7 +197,7 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 ## `api` 命令 [#the-api-command]
 
-[`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 可根据 OpenAPI 文档生成带类型的命令。`api` 可用于离线查看规范或发送原始请求。如需在不实际发送的情况下查看请求内容，请使用 [`api preview`](/zh-Hans/docs/modules/openapi#preview-a-request)。
+[`crustjs/openapi`](/zh-Hans/docs/modules/openapi) 可根据 OpenAPI 文档生成带类型的命令。启用 `command: apiCommand` 后，`api` 可用于离线查看规范或发送原始请求。如需在不实际发送的情况下查看请求内容，请使用 [`api preview`](/zh-Hans/docs/modules/openapi#preview-a-request)。
 
 配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`api` 会返回结构化 JSON，并在错误详情中附带 HTTP `status`。
 
@@ -208,11 +207,8 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 ## 检查清单 [#checklist]
 
-- 为每个命令、参数和标志编写 `description`。
-- 返回结构化数据并声明 `.result()`，让结果带有类型、便于发现；若声明的是校验型 schema，结果还会经过校验。
-- 注册 [`json()`](/zh-Hans/docs/modules/extensions/json)、[`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 和 [`schema()`](/zh-Hans/docs/modules/extensions/schema) (大型 CLI 还应注册 [`search()`](/zh-Hans/docs/modules/extensions/search)) 。
-- 让长时间运行的命令产出事件，并将 `signal` 传给异步任务，以便取消时能及时完成清理。
-- 为可预览的命令支持 `--dry-run`，并在预览之后用 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 为破坏性操作加一道确认。
-- 编写能指导用户如何处理的错误消息，并通过 [`nextSteps()`](/zh-Hans/docs/modules/extensions/next-steps) 附上恢复命令。
-- 确保每个交互式提示都能通过标志 (`initial`) 给出答案。
-- 可按需添加 [MCP](#mcp)、[skills](#skills) 或 [`api` 命令](#the-api-command)；对不应由智能体在无人值守时运行的命令，设置 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key)；密钥应通过 `env` 绑定传递，而不是通过工具参数传递。
+在无终端环境下测试 [CLI 边界](/zh-Hans/docs/guide/testing#capture-terminal-behavior)：
+
+- 解析 stdout，并与声明的 schema 进行比对。另行检查 stderr 中的诊断信息，并确认其中没有泄露机密信息。
+- 省略必需的输入和确认，验证命令执行失败、未出现交互式提示，且未发生任何变更。
+- 预览一个破坏性操作，确认没有任何内容被修改。取消一个耗时较长的操作，验证清理已正常完成。

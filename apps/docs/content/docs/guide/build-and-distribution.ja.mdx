@@ -14,7 +14,7 @@ description: CLI の設定、ビルド、テスト、公開を行います。
 
 ## `package.json` のセットアップ [#set-up-packagejson]
 
-スキャフォールドで作成したプロジェクトは、すでにセットアップ済みです。既存のプロジェクトの場合は、ツールをインストールしてください。
+スキャフォールドで作成したプロジェクトは、すぐに使える状態です。既存のプロジェクトの場合は、まず [`crustjs`、TypeScript、ルートの `tsconfig.json` をセットアップ](/ja/docs/quick-start#manual-setup)してから、ビルド CLI をインストールしてください：
 
 ```npm
 npm install -D @crustjs/cli
@@ -43,7 +43,7 @@ npm install -D @crustjs/cli
 }
 ```
 
-- **`bin`:** キーはルートコマンド `new Crust("my-cli")` と一致させる必要があります。
+- **`bin`:** キーはルートコマンド `defineCommand("my-cli")` と一致させる必要があります。
 - **`private`:** ソースプロジェクト自体が公開されないようにします。Crust は公開用のパッケージを `.crust/` に別途生成します。
 - **`crust.runtime`:** `bun` または `node` ([省略した場合](/ja/docs/modules/crust#packagejson-configuration)は自動で推論されます) 。
 - **`crust.artifact`:** 必須 (`"package"` または `"binary"`) で、ランタイムとは独立して指定します。`--artifact` を指定すると、そのビルドに限りこの設定を上書きできます。
@@ -173,7 +173,7 @@ Node.js のランタイムパッケージは、2 回目以降の実行で [V8 �
 
 Crust は [tsdown の実行ファイルサポート](https://tsdown.dev/options/exe) (Node.js の単一実行可能アプリケーション) を使って Node.js バイナリをビルドします。その際、プロジェクト自身の devDependencies にある `tsdown` と `@tsdown/exe` を、`crust build` が指定するバージョンそのままで使用します (Node.js バイナリプロジェクトでは、`create-crust` が両方を追加します) 。
 
-- **ビルドマシン:** tsdown 0.23 では、`engines.node` に合致する Node.js 26 以上を使用してください。ホストを含め、バージョンとターゲットごとの初回ビルドでは、公式 Node.js アーカイブをダウンロードしてキャッシュします。そのため、ネットワークアクセスに加えて `tar` (GNU tar で Linux ターゲット向けにビルドする場合は `xz` も) が必要です。Windows 以外のホストで Windows ターゲット向けにビルドする場合は、代わりに `unzip` が必要です。詳しくは[インストール要件](/ja/docs/modules/crust#install)を参照してください。
+- **ビルドマシン:** `engines.node` に合致する Node.js 26 以上を使用してください。ホストを含め、バージョンとターゲットごとの初回ビルドでは、公式 Node.js アーカイブをダウンロードしてキャッシュします。そのため、ネットワークアクセスに加えて `tar` (GNU tar で Linux ターゲット向けにビルドする場合は `xz` も) が必要です。Windows 以外のホストで Windows ターゲット向けにビルドする場合は、代わりに `unzip` が必要です。詳しくは[インストール要件](/ja/docs/modules/crust#install)を参照してください。
 - **ユーザー側:** 実行ファイルの実行に Node.js は不要です。組み込み以外の依存関係はすべてバンドル可能でなければなりません。ネイティブアドオン、動的に生成されるインポート、`crust.bunPlugins`、`crust.external` には対応していません。
 - **macOS の署名:** macOS 向け実行ファイルがコード署名されるのは、macOS 上でビルドした場合のみです。クロスビルドしたものは、Apple シリコン上で実行する前に各自で署名してください。
 - **起動キャッシュ:** `NODE_OPTIONS` を設定せずに、nodejs.org の公式バイナリを使ってホストターゲット向けにビルドすると、[V8 コードキャッシュ](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support)が自動的に埋め込まれます。
@@ -196,7 +196,7 @@ Crust は [tsdown の実行ファイルサポート](https://tsdown.dev/options/
 
 各ランナーで同じリビジョンをチェックアウトし、同じバージョンのコンパイラを使用してください。一方のジョブで `npx crust build --target linux-x64` を、もう一方のジョブで `npx crust build --target linux-arm64` を実行します。1つのジョブで複数のターゲットをビルドすることもできますが、各ターゲットは入力全体でちょうど1回だけ指定する必要があります。
 
-生成されるファイルは、すべてのランナーで同一になるようにしてください。たとえば `man()` を使用する場合は、マニュアルページに各ランナーのローカル日付ではなくリリースコミットの日付が使われるよう、毎回ビルドの前に同じ [`SOURCE_DATE_EPOCH`](/ja/docs/modules/man) を設定します：
+ランナー間で共有ファイルの内容が異なる場合、`crust combine` はそれを受け付けません。たとえば `man()` を使用する場合は、マニュアルページに各ランナーのローカル日付ではなくリリースコミットの日付が使われるよう、毎回ビルドの前に同じ [`SOURCE_DATE_EPOCH`](/ja/docs/modules/man) を設定します：
 
 ```sh
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"

@@ -29,7 +29,7 @@ npm install crustjs @crustjs/mcp
 
 ## `mcp(options?)` [#mcpoptions]
 
-`mcp()` 提供两个命令：
+请在 CLI 根级注册 `mcp()`。它提供两个命令：
 
 - `<cli> mcp` 通过 stdio 对外提供应用服务，直到客户端断开连接为止。进程收到第一个 SIGINT 或 SIGTERM 时，会像客户端断开连接一样关闭服务器，即使客户端仍保持 stdin 打开。由于 stdout 用于传输协议帧，Command Action 不会向其写入任何其他内容；命令输出改为按每次调用单独捕获。
 - `<cli> mcp config [--client claude|cursor|vscode]` 会在 stdout 中输出客户端配置片段。`--client` 默认为 `claude`，此时还会在 stderr 中输出一条 `claude mcp add` 单行命令。该命令同时会返回这段配置片段，因此配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 会将其输出为单个 JSON 字符串。
@@ -78,7 +78,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 ### `mcp` 键 [#the-mcp-key]
 
-`mcp()` 负责命令元数据上的 `mcp` 键，`defineCommand()`、内联 `.command()` 以及根命令的 `new Crust(name, { mcp })` 均适用：
+`mcp()` 负责命令元数据上的 `mcp` 键，适用于任何 `defineCommand(name, { mcp })`：
 
 <include lang="ts">../../../examples/modules/mcp.ts#key</include>
 
@@ -95,7 +95,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 每个工具的 `inputSchema` 和参数解析均来自 Core 的 [`commandInputSchema()` 和 `parseCommandInput()`](/zh-Hans/docs/modules/core#command-input-as-json)：
 
 - **扩展 标志** (例如 `--help`、`--json` 或 `--input`) 会作为 `PARSE` 错误被拒绝。
-- **Context 所属的标志** (例如 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 的 `--yes`) 会保留在 schema 中，`env` 回退值则读取服务器的环境变量。
+- **Context 所属的标志** 会保留在 schema 中。客户端可以直接向 [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation) 发送 `yes: true`，因此它无法确保经过人工批准。请使用 [`mcp: false`](#the-mcp-key) 排除此类工具，或在服务器端强制执行授权。环境变量回退值读取的是服务器的环境变量。
 - **已弃用的命令**，其工具描述会以 `[deprecated: <message>]` 结尾。
 
 ## 结果 [#results]

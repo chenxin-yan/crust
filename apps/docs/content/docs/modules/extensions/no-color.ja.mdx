@@ -14,7 +14,7 @@ $ my-cli --no-color
 FORCE_COLOR=unset NO_COLOR=1
 ```
 
-`noColor()` は、デフォルト値を持たないグローバルなブール型の `color` フラグを追加します。このフラグは `negatable` として宣言されているため、`--color` と `--no-color` の両方を受け付けます。ヘルプには `--color` が表示され、その説明文に `--no-color` が記載されます。
+`noColor()` はルート専用 (`{ scope: "root" }`) で、デフォルト値を持たないグローバルなブール型の `color` フラグを追加します。このフラグは `negatable` として宣言されているため、`--color` と `--no-color` の両方を受け付けます。ヘルプには `--color` が表示され、その説明文に `--no-color` が記載されます。
 
 ## 動作 [#behavior]
 
