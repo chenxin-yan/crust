@@ -21,5 +21,4 @@ node_modules
 .wrangler
 
 # Generated files
-content/roadmap/issues.generated.json
 src/messages/en/catalog.json

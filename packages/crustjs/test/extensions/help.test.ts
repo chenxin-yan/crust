@@ -19,7 +19,7 @@ import {
 	defineExtension,
 } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 /** A Standard Schema for a string token: one of `values`, or `fallback` when missing; required without one. */
 function stringSchema(values?: ReadonlyArray<string>, fallback?: string) {

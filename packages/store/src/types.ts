@@ -301,7 +301,7 @@ export type ByLock<L, Locked, Unlocked> = [L extends undefined ? true : never] e
 /** The options of {@link createStore}, each documented; {@link CreateStoreOptions} adds that `lock` is required of a store typed as locked. */
 export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefined = undefined> {
 	/**
-	 * Absolute directory path where the store JSON file is persisted.
+	 * Absolute path to the directory that holds the store file.
 	 *
 	 * Use a path helper ({@link configDir}, {@link dataDir}, etc.) to resolve
 	 * the platform-standard directory from an app name.
@@ -309,10 +309,8 @@ export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefin
 	dirPath: string;
 
 	/**
-	 * Store name used as the JSON filename in the directory.
-	 *
-	 * For example, `name: "auth"` produces `auth.json`. Must not contain path
-	 * separators or the `.json` extension.
+	 * File name without the extension. For example, `name: "auth"` produces
+	 * `auth.json` by default. Must not contain path separators or end in `.json`.
 	 */
 	name: string;
 
@@ -440,7 +438,7 @@ export interface Store<TConfig> {
 	 * after defaults are applied. Invalid persisted config fails loudly.
 	 *
 	 * @returns The effective config value.
-	 * @throws {CrustStoreError} `PARSE` if persisted JSON is malformed or its root is not an object.
+	 * @throws {CrustStoreError} `PARSE` if the store file cannot be parsed as an object.
 	 * @throws {CrustStoreError} `VALIDATION` if field validation fails.
 	 * @throws {CrustStoreError} `IO` on filesystem read failures.
 	 */
@@ -518,7 +516,7 @@ export interface LockedStore<TConfig> extends Store<TConfig> {
 	 * @param updater - Function receiving current config and returning updated config.
 	 * @param options - {@link StoreMutationOptions}.
 	 * @returns The persisted config, including schema transformations.
-	 * @throws {CrustStoreError} `PARSE` if persisted JSON is malformed or its root is not an object.
+	 * @throws {CrustStoreError} `PARSE` if the store file cannot be parsed as an object.
 	 * @throws {CrustStoreError} `VALIDATION` if field validation fails.
 	 * @throws {CrustStoreError} `IO` on filesystem failures.
 	 */
@@ -539,7 +537,7 @@ export interface LockedStore<TConfig> extends Store<TConfig> {
 	 * @param options - {@link StoreMutationOptions}.
 	 * @returns The persisted config, including schema transformations.
 	 * @throws {CrustStoreError} `VALIDATION` if field validation fails.
-	 * @throws {CrustStoreError} `PARSE` if persisted JSON is malformed or its root is not an object.
+	 * @throws {CrustStoreError} `PARSE` if the store file cannot be parsed as an object.
 	 * @throws {CrustStoreError} `IO` on filesystem failures.
 	 */
 	patch(partial: Partial<NoInfer<TConfig>>, options?: StoreMutationOptions): Promise<TConfig>;

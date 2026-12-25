@@ -94,7 +94,7 @@ export async function snapshot(app: RootBuilder): Promise<CommandSnapshot> {
 	return snapshotCommand(prepareInvocation(applicationOf(app)).rootNode);
 }
 
-/** One cloned, extension-applied, frozen command tree; children are prepared on first access. */
+/** A command tree with Extensions applied. Children are prepared on first access. */
 export interface PreparedInvocation {
 	readonly rootNode: CommandNode;
 

@@ -22,7 +22,7 @@ export type ContextMap = object;
 declare const contextProof: unique symbol;
 
 export type { DefiningOf };
-export { contextSources, definingOf };
+export { contextSources };
 
 /** @internal A value whose defining data is the sealed value itself. */
 type Sealed<T> = T & Defining<Sealed<T>>;

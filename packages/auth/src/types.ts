@@ -34,8 +34,8 @@ export interface DefineServersOptions {
 	/** Every authorization server the CLI may use. Declare them in code, never from env. */
 	servers: ReadonlyArray<AuthServerOptions>;
 	/**
-	 * Allow issuers that are not in `servers` (profiles in a later release). Makes the CLI
-	 * multi-server: every server must then send `iss` or use its own `redirectPath`.
+	 * Allow issuers that are not in `servers`. Makes the CLI multi-server:
+	 * every server must then send `iss` or use its own `redirectPath`.
 	 * @default false
 	 */
 	allowCustomIssuers?: boolean | undefined;

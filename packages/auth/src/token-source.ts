@@ -279,8 +279,8 @@ export function tokenSource(options: TokenSourceOptions, profiles: boolean): Tok
 		const raw = document.records[key];
 		if (raw === undefined) {
 			// Logged in to the same profile at another issuer or client id.
-			for (const [otherKey, value] of Object.entries(profiles ? {} : document.records)) {
-				const other = otherKey === key ? undefined : parseRecord(value);
+			for (const value of profiles ? [] : Object.values(document.records)) {
+				const other = parseRecord(value);
 				if (other && !other.tombstone && other.identity.profile === identity.profile) {
 					throw new CredentialMismatchError(mismatch(other.identity, identity) ?? "origin");
 				}

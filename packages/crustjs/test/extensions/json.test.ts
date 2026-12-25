@@ -16,7 +16,7 @@ import {
 } from "../../src/index.ts";
 import type { AnyCrust } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 /** The `message` of an error JSON line. */
 function messageOf(line: string) {

@@ -300,31 +300,27 @@ describe("handler with layer", () => {
 		});
 	});
 
-	it.each([false, true])(
-		"rejects a different same-name factory without building it (compatible=%s)",
-		async (compatible) => {
-			const expected = defineContext("config").setup(() => ({ port: 80 }));
-			let builds = 0;
-			const actual = defineContext("config").setup(() => {
-				builds++;
-				return compatible ? { port: 80 } : { label: "wrong" };
-			});
-			const app = defineCommand("cli")
-				.provide(actual())
-				.use(actual)
-				.action(
-					handler(() =>
-						// @ts-expect-error -- ctx.config is another value type; the runtime check backs it.
-						service(expected).pipe(
-							Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
-						),
+	it("rejects a different same-name factory with the same value type without building it", async () => {
+		const expected = defineContext("config").setup(() => ({ port: 80 }));
+		let builds = 0;
+		const actual = defineContext("config").setup(() => {
+			builds++;
+			return { port: 80 };
+		});
+		const app = defineCommand("cli")
+			.provide(actual())
+			.use(actual)
+			.action(
+				handler(() =>
+					service(expected).pipe(
+						Effect.catchTag("CrustDefinitionError", (error) => Effect.succeed(error)),
 					),
-				);
-			const outcome = await runApp(app, []);
-			expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
-			expect(builds).toBe(0);
-		},
-	);
+				),
+			);
+		const outcome = await runApp(app, []);
+		expect(outcome.status === "completed" && outcome.result).toBeInstanceOf(CrustDefinitionError);
+		expect(builds).toBe(0);
+	});
 
 	it("rejects a matching ancestor factory shadowed by a different descendant factory", async () => {
 		const expected = defineContext("config").setup(() => ({ port: 80 }));

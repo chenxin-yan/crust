@@ -4,7 +4,7 @@ import { writeProcessOutput } from "@crustjs/utils/terminal";
 
 import { didYouMean, help, noColor, version } from "../../../src/extensions/index.ts";
 import { execute, defineCommand, defineExtension } from "../../../src/index.ts";
-import { defined } from "../../support/extensions.ts";
+import { defined } from "../../support/helpers.ts";
 
 // One argv case per process; every `.extend()` order runs in turn, separated by
 // markers on both streams, so the parent compares them byte for byte.

@@ -22,7 +22,7 @@ import type { TelemetryEvent, TelemetryOptions } from "../../src/extensions/tele
 import { run, defineCommand } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import type { CapturedExecute } from "../../src/testing/index.ts";
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 // Passes through; one test makes the read slow to show it is not counted as the command's duration.
 vi.mock("../../src/extensions/telemetry-setting.ts", async (importOriginal) => {

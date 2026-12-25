@@ -9,12 +9,12 @@ import type { StandardSchema } from "@crustjs/utils/schema";
  * prompt component.
  */
 export interface PromptTheme {
-	/** Prefix glyph before the prompt message (e.g., "?" or "◆") */
+	/** Prefix glyph before the prompt message */
 	readonly prefix: StyleFn;
 	readonly message: StyleFn;
 	/** Placeholder text shown when input is empty */
 	readonly placeholder: StyleFn;
-	/** Cursor indicator in selection lists */
+	/** List cursor or text input caret */
 	readonly cursor: StyleFn;
 	/** Selected / active item styling */
 	readonly selected: StyleFn;

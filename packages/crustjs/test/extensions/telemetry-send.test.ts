@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 // Promise.race only stops the wait for `send`; the process still lives until its work ends.
 // These runs prove the 1 s deadline reaches that work through `send`'s signal, after a

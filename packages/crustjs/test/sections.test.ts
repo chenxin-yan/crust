@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { definingOf } from "../src/api/context.ts";
+import { definingOf } from "../src/api/context-keys.ts";
 import { defineExtension } from "../src/api/extension.ts";
 import { defineCommand } from "../src/command/crust.ts";
 import { snapshot as snapshotApp } from "../src/command/invocation.ts";

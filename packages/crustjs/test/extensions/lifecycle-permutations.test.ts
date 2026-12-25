@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { shellQuote, which } from "@crustjs/utils/process";
 import { describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 // Every `.extend()` order of {noColor, help, version, didYouMean, a flag handler, a setup,
 // a preRun gate, a postRun wrap} must produce the same bytes and exit code. Not every

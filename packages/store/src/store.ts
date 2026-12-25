@@ -195,10 +195,10 @@ export function validationError(
 const isStoreError = (error: unknown): error is CrustStoreError => error instanceof CrustStoreError;
 
 /**
- * Creates a typed async config store backed by a local JSON file.
+ * Creates a typed async config store backed by a local file (JSON by default).
  *
- * The store resolves its file path once at creation time from `dirPath` and
- * `name`. Core field definitions infer from `type`, `default` and `required`;
+ * The store resolves its path once from `dirPath`, `name` and the file format's
+ * extension. Core field definitions infer from `type`, `default` and `required`;
  * schema-backed fields use the Standard Schema's exact output type.
  *
  * Without a `lock` the store replaces the whole file: it has `read`, `safeRead`, `write` and
@@ -209,7 +209,7 @@ const isStoreError = (error: unknown): error is CrustStoreError => error instanc
  * @typeParam L - The lock, when one is passed (inferred from `lock`).
  * @param options - Store configuration options.
  * @returns A {@link Store}, or a {@link LockedStore} when `lock` is passed.
- * @throws {CrustStoreError} `PATH` if `dirPath` or `name` is invalid.
+ * @throws {CrustStoreError} `PATH` if `dirPath`, `name` or `format.extension` is invalid.
  * @throws {CrustStoreError} `DEFINITION` if a field mixes `schema` with `default`, `required` or
  *   `validate`, or `required` with `default`, a field's `default` is outside its `choices`, a
  *   strict lock is combined with a non-private `access`, or `lock` is not a lock of this package.

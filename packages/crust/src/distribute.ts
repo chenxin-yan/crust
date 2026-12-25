@@ -593,8 +593,7 @@ function stageDistributionPackages(
 	targets: ReadonlyArray<DistributionTarget>,
 	options: StagingOptions,
 ): void {
-	// No wipe here: the build command stages into a fresh directory, where Extension
-	// hooks already filled stageDir/artifacts, which this function reads.
+	// Do not clear stageDir: Extension hooks have already staged their artifacts there.
 	const rootDir = join(stageDir, "root");
 	const rootBinDir = join(rootDir, "bin");
 	mkdirSync(rootBinDir, { recursive: true });
@@ -665,13 +664,13 @@ export type BuildArtifact =
 	| { kind: "executable"; path: string; command: string; target: string }
 	| { kind: "bundle"; path: string; command: string };
 
-/** Where `crust build` and `crust publish` report progress, one line at a time. */
 /**
  * What a runtime package's `execute` reports of a command: what its line adds, such as
  * `code cache on`, and the files beside its launcher that belong to it.
  */
 export type BundleOutput = { said?: string; beside?: ReadonlyArray<string> };
 
+/** Where `crust build` and `crust publish` report progress, one line at a time. */
 export interface LineIO {
 	readonly stdout: (line: string) => void;
 	readonly stderr: (line: string) => void;

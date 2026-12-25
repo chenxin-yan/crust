@@ -84,11 +84,8 @@ function flagSpecs(ident: string, flag: CompletionFlag): Array<string> {
 }
 
 /**
- * Render the positional-argument specs for a single command.
- *
- * Uses the same `'<idx>:NAME:<action>'` shape across leaf and non-leaf
- * helpers. Variadic args expand the `<idx>` to `*` and run the action
- * for every remaining word.
+ * Render a leaf command's `'<idx>:NAME:<action>'` specs. Variadic args use
+ * `*` for `<idx>` to run the action for every remaining word.
  */
 function renderArgSpecs(ident: string, node: CompletionCommand): Array<string> {
 	return node.args.flatMap((arg, idx) => {
@@ -136,7 +133,6 @@ function renderHelper(
 ): void {
 	const fnName = helperName(rootIdent, path);
 	const flagSpecLines = node.flags.flatMap((flag) => flagSpecs(rootIdent, flag));
-	const argSpecLines = renderArgSpecs(rootIdent, node);
 	const hasChildren = node.subCommands.length > 0;
 
 	out.push(`${fnName}() {`);
@@ -201,6 +197,7 @@ function renderHelper(
 				"\tfi",
 			);
 		}
+		const argSpecLines = renderArgSpecs(rootIdent, node);
 		// Leaf — flat _arguments call. `-S`: no options after `--`, and later
 		// words keep filling argument slots, as Core parses them. `-A '-*'`: a
 		// `"passthrough"` argument keeps every word after the first positional.

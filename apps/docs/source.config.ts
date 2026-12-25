@@ -18,7 +18,7 @@ export default defineConfig({
 		remarkPlugins: [[remarkAutoTypeTable, { generator: typeScriptGenerator }], remarkPackageTable],
 		rehypeCodeOptions: {
 			themes: CODE_THEMES,
-			// Twoslash popups cannot lazy-load grammars, so every fence grammar used in content/ is preloaded (`text` is built in).
+			// Twoslash popups cannot lazy-load grammars. Preload the ones they need.
 			langs: ["ts", "tsx", "sh", "json"],
 			transformers: [
 				...(rehypeCodeDefaultOptions.transformers ?? []),

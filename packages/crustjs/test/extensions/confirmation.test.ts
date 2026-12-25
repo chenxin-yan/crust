@@ -12,7 +12,7 @@ import { jsonInput } from "../../src/extensions/json-input.ts";
 import { snapshot as snapshotApp, run, CrustError, defineCommand } from "../../src/index.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { commandInputSchema } from "../../src/tooling.ts";
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 const drop = defineCommand("drop")
 	.use(confirmation)

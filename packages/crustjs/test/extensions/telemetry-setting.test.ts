@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { which } from "@crustjs/utils/process";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { defined } from "../support/extensions.ts";
+import { defined } from "../support/helpers.ts";
 
 // The saved setting outlives the process that saved it: `disable` in one run stops events in the next.
 

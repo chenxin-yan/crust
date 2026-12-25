@@ -1212,9 +1212,9 @@ export async function withStage<T>(
  *
  * Throws on any failure, leaving the previous `.crust/` stage untouched: the
  * tree is staged in `.crust.lock/stage` and replaces `.crust/` only once the
- * build succeeds. Overlapping calls for the same real project directory, and a
- * `crust publish` of it, are rejected across processes before staging. An interrupted process may leave
- * `.crust.lock`; remove it only when no build or publish is running, after moving
+ * build succeeds. A build, combine or non-dry-run publish in the same real project
+ * directory holds an exclusive lock across processes. If interrupted, remove
+ * `.crust.lock` only when none of these operations is running, after moving
  * `.crust.lock/previous` back to `.crust/` if `.crust/` is missing.
  */
 export async function build(options: BuildOptions = {}): Promise<BuildResult> {
