@@ -18,7 +18,7 @@ npx skills sync --dry-run
 npx skills sync
 ```
 
-Sync enlaza en el proyecto las skills incluidas en las dependencias directas instaladas. Instalar un paquete no modifica, por sí solo, ningún directorio de agente. Un proyecto que use `@crustjs/prompts` con otro framework puede usar `crust-prompts` sin instalar `crustjs`. Una dependencia transitiva de `@crustjs/style` no selecciona `crust-style` por sí sola.
+Sync enlaza las skills de las dependencias directas, no de las transitivas. Por ejemplo, al instalar `@crustjs/prompts` obtienes `crust-prompts` sin necesidad de `crustjs` ni de seleccionar `crust-style`. Instalar un paquete, por sí solo, no crea ningún enlace.
 
 Haz commit de `skills-lock.json` si quieres que las instalaciones de tu equipo sean reproducibles. Cada vez que cambies las dependencias, vuelve a ejecutar sync. En CI, instala las dependencias antes de ejecutar `npx skills sync --frozen-lockfile -y` para que el comando restaure las skills sin quedarse esperando una confirmación.
 
@@ -31,7 +31,7 @@ npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-Este método lee el contenido del repositorio, que puede no coincidir con el de una versión publicada. Usa un solo instalador por skill: una instalación explícita desde el repositorio tiene prioridad sobre la sincronización. El comando `crust skills install` gestiona las skills empaquetadas de la propia CLI de compilación, no las dependencias de tu proyecto.
+GitHub puede ir por delante de la versión que tienes instalada. Elige una sola fuente por skill: una instalación explícita desde el repositorio tiene prioridad sobre la sincronización. Usa [`crust skills install`](/es/docs/modules/skills) solo para enseñar a un agente a manejar la CLI de compilación.
 
 ## Skills disponibles [#available-skills]
 
@@ -40,6 +40,8 @@ Este método lee el contenido del repositorio, que puede no coincidir con el de 
 | `crustjs`      | Escribir y probar comandos, Contexts y Extensions                                      | `crustjs`                                    |
 | `crust`        | Elegir comandos y flags para compilar y publicar                                       | `@crustjs/cli`                               |
 | `crust-<name>` | Trabajar con una biblioteca o integración concreta, como `crust-prompts` o `crust-mcp` | El paquete `@crustjs/<name>` correspondiente |
+
+La skill `crust` se genera al compilar `@crustjs/cli`. Instálala desde el paquete, no desde el catálogo de skills de GitHub.
 
 ## Acceso a la documentación [#access-documentation]
 

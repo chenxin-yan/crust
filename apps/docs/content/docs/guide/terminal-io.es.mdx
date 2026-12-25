@@ -58,7 +58,7 @@ Los estilos sin configurar consultan la salida estándar del proceso. Para que s
 
 ## Paginar salidas largas [#page-long-output]
 
-Crust no incluye un paginador. En una terminal, redirige el texto a `$PAGER` (`less` de forma predeterminada); en cualquier otro caso, imprímelo tal cual:
+Para salidas largas, respeta `$PAGER` en una terminal y escribe directamente en un pipe. Este ejemplo ejecuta el paginador del usuario a través de un shell. Úsalo solo en un entorno de confianza y pasa el texto por stdin, nunca dentro del comando del shell.
 
 <include lang="ts">../../../examples/guide/terminal-io.ts#pager</include>
 

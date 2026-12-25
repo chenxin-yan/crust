@@ -1,5 +1,57 @@
 # crustjs
 
+## 0.15.0
+
+### Minor Changes
+
+- [#1042](https://github.com/chenxin-yan/crust/pull/1042) [`833149f`](https://github.com/chenxin-yan/crust/commit/833149f2906b66d5bdfbab9fce285c46e683e97d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Attach Extensions to a reusable command with `.extend()`. Their handlers and hooks run only on paths through that command. Use `ctx.scope` to locate the attachment, including after `.as()`. Local flags apply at the attachment and global flags throughout its subtree. Build hooks receive the whole snapshot and the current scope.
+  
+  For `defaults` and `onResult`, the nearest scope gets first choice. Within a scope, registration order still decides. A host can supply missing defaults or handle a result that local hooks decline.
+  
+  Keep host behavior such as help, version, rendering, completion and MCP on the entry command. Use `defineExtension(id, { scope: "root" })` for Extensions that require the application root. Extensions with required root metadata must pass this option. TypeScript rejects known root-only Extensions on children at `.add()`. Use `ChildCommandDefinition` to keep this check in generic helpers. For root-only factory overloads without Contexts, use `NamedRootExtension` to preserve the id and scope.
+
+- [#1044](https://github.com/chenxin-yan/crust/pull/1044) [`09b450a`](https://github.com/chenxin-yan/crust/commit/09b450a6a7c96b2c5a08aebc275109397f71dde2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `service.command("name")` to run a service or add it to another CLI. Replace `app.extend(service.extension).add(...service.commands)` with `service.command(app)`. Keep `.extend(service.extension)` only for standalone client access without generated commands. To mount a service, install entry-only Extensions such as `help()` on the host, not on the service builder.
+  
+  Mount services inline with `host.add(service.command("name"))` on TypeScript 5.9 and later. Custom commands must use a client with matching auth Contexts, even with `strictFunctionTypes` disabled.
+  
+  Import `apiCommand` and pass `command: apiCommand` to `defineApi` to enable raw requests and preview. Preview targets are relative to the service. Generated operations remain application commands; raw commands are not exposed to MCP by default.
+  
+  For actions that stream output, `rendersResult(stdout)` from `crustjs` reports whether the selected Renderer handles the action’s result.
+
+- [#1043](https://github.com/chenxin-yan/crust/pull/1043) [`56a617d`](https://github.com/chenxin-yan/crust/commit/56a617d7ff937e8e6da4db79cfe87b3b6fd373c2) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Import `apiClient` from `crustjs/openapi` when you only need a typed client. Register it with `.extend(client)` and declare `.use(client)` where you read `ctx.api`. The client ships the pinned spec without generated commands or raw endpoint access.
+  
+  Typed `run()` no longer accepts arbitrary keys when all flags are conditional. A conditionally installed required flag does not prevent passing the fixed flags.
+  
+  In `defineApi().auth()`, check conditional Contexts before reading their values. Fixed Contexts keep their required flags across separate `.use()` calls with array spreads.
+
+- [#1040](https://github.com/chenxin-yan/crust/pull/1040) [`a49c520`](https://github.com/chenxin-yan/crust/commit/a49c520f925a0f5a62d0f193ee786b4983ceb94b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `defineCommand(name, metadata?)` for both the CLI root and reusable commands. Replace `new Crust(...)` with `defineCommand(...)` and `.command("list", c => c.action(list))` with `.add(defineCommand("list").action(list))`. Use one nonblank token without a leading hyphen for every command name, including the root. Chain methods directly instead of passing a recipe. Use terminal `.defer(c => ...)` only for expensive declarations; copies made with `.as()` share the successful expansion.
+  
+  `.provide()` supplies a Context to the whole subtree, regardless of registration order. Declare reads with `.use()` on each consuming command, including root actions and Effect handlers. Only consumers parse Context flags. A local provider overrides an ancestor, and explicit providers override Extension defaults. Duplicate providers at the same tier and scope are rejected. Missing dependencies are checked on the assembled command.
+
+### Patch Changes
+
+- [#1063](https://github.com/chenxin-yan/crust/pull/1063) [`28b7764`](https://github.com/chenxin-yan/crust/commit/28b7764eb369e19c0c159d0da10cc56852f286db) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Shorten the Crust authoring skill and generated CLI skills. Generated skills keep shared instructions in `SKILL.md` and link to usage in each command's file, including the root.
+
+- [#1050](https://github.com/chenxin-yan/crust/pull/1050) [`b32ed58`](https://github.com/chenxin-yan/crust/commit/b32ed582d1fb01b3beee0da1e6fe8754b96f2255) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Prepare request details on the first `call()` for each OpenAPI operation without converting schemas used only for command generation. Calling an ID shared by several operations still fails before the client sends a request.
+
+- [#1046](https://github.com/chenxin-yan/crust/pull/1046) [`95678b1`](https://github.com/chenxin-yan/crust/commit/95678b11b2c977267c27ce51067f855ef09ff792) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Stop `commandPathOf()` at the first matching parent so a later deferred sibling cannot break a successful lookup.
+
+- [#1049](https://github.com/chenxin-yan/crust/pull/1049) [`1685e52`](https://github.com/chenxin-yan/crust/commit/1685e5231cfd97f098e1ce4cfc82930628373898) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reading command flags in a built CLI no longer runs documentation callbacks. Reading a parent's metadata also skips unused child snapshots. Full snapshots and validated builds still check every placement.
+
+- [#1047](https://github.com/chenxin-yan/crust/pull/1047) [`e820984`](https://github.com/chenxin-yan/crust/commit/e820984a70e2a746c16cf0881c30b1cba195877e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce temporary allocations when declaring arguments and flags. Definitions still keep their own frozen copies of choices, aliases and other flag collections.
+
+- [#1039](https://github.com/chenxin-yan/crust/pull/1039) [`8f23c3c`](https://github.com/chenxin-yan/crust/commit/8f23c3c24c4926e18a76bf3dc75156079d8e9e9b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Route commands by name or alias without setting up a property getter for every sibling.
+
+- [#1051](https://github.com/chenxin-yan/crust/pull/1051) [`6f227d9`](https://github.com/chenxin-yan/crust/commit/6f227d9c635074532417af68c02b983d0ae7fd75) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Infer local and inherited flags together to reduce the TypeScript work for commands that register several Extensions. When a hook reads a Context with a generic name, chaining `.flags()` or `.extend()` keeps the provider requirement and the other Extensions’ flags.
+  
+  With `strictFunctionTypes` disabled, TypeScript can now reject `.add()` inside a generic factory that previously lost the hook requirement. If that happens, add the children after calling the factory with a concrete Context name.
+- Updated dependencies [[`28b7764`](https://github.com/chenxin-yan/crust/commit/28b7764eb369e19c0c159d0da10cc56852f286db)]:
+  - @crustjs/format@0.1.1
+  - @crustjs/progress@0.4.3
+  - @crustjs/prompts@0.7.2
+  - @crustjs/store@0.8.3
+  - @crustjs/style@0.7.1
+
 ## 0.14.2
 
 ### Patch Changes

@@ -263,11 +263,11 @@ Bun 使用 `Bun.secrets`。如需在 Node.js 上支持操作系统密钥环，�
 
 #### 文件已损坏 [#a-corrupt-file]
 
-Crust 绝不会自动修复 `CredentialStoreCorruptError`。请选择破坏性最小的处理方式：
+Crust 绝不会自动修复 `CredentialStoreCorruptError`。对于 `createAuth()` 客户端，请从 `@crustjs/auth/oauth` 导入 `credentialStore`，并使用该客户端的应用名称，通过 `const store = credentialStore({ app, keyring: {} })` 打开同一个文件。重置文件之前，请先妥善备份。
 
 - **文件版本较新：**&#x66F4;新 CLI。
 - **存在无法写入的多余键：**&#x53EA;删除错误信息中列出的键，然后重试。
-- **单个登录已损坏：**&#x4EC5;当 `error.key !== undefined` 时，调用 `store.resetCredentials({ key: error.key })`，然后重新登录。
+- **单个登录已损坏：**&#x4EC5;在确认 `error.key !== undefined` 之后，调用 `store.resetCredentials({ key: error.key })`，然后重新登录。
 
 **省略 `key` 或传入 `undefined` 会删除整个凭据文件。**&#x53EA;有在你确实想丢弃所有登录时，才使用 `store.resetCredentials()`。
 

@@ -32,8 +32,8 @@ Signed in (env)
 各要素の関係:
 
 - **オリジンのチェック:** 信頼する `apiOrigins` はコード内で宣言してください。`baseUrl` を渡すと、`auth.token()` は保存済みのトークンや `ACME_TOKEN` を返す前にそのオリジンをチェックします。`baseUrl` を渡さない場合、オリジンのチェックは行われません。
-- **ログインフロー:** `--device` を指定すると `"device"`、`--web` を指定すると `"browser"` に固定されます。`"auto"` の場合は、デスクトップではブラウザ、SSH 経由やヘッドレスの Linux ではデバイスコードを選択し、CI や TTY のない環境では `AuthError`(`"login-requires-interaction"`)で失敗します。詳しくは [ログイン方法の選択](/ja/docs/modules/auth#choosing-a-login) を参照してください。
-- **保存:** トークンはアプリの状態ディレクトリ内の `credentials.json`(Unix では `0600`)に保存されます。OS キーリングが利用できる場合はキーリングのキーで暗号化され、利用できない場合は平文で保存されます(`onWarning` でユーザーに警告するか、`strict: true` を設定して保存を拒否できます)。詳しくは [暗号化と OS キーリング](/ja/docs/modules/auth#encryption-and-the-os-keyring) を参照してください。
+- **ログインフロー:** 呼び出し側が `--device` または `--web` を明示的に指定しない限り、[自動選択](/ja/docs/modules/auth#choosing-a-login)を使用してください。CI では、トークンの環境変数を使用してください。
+- **保存:** キーリングがない場合、認証情報は平文で保存されることがあります。`strict: true` を設定して保存を拒否するか、`onWarning` でユーザーに警告してください。詳しくは [キーリングのセットアップと復旧](/ja/docs/modules/auth#encryption-and-the-os-keyring) を参照してください。
 - **キャンセルと出力:** コマンドの `signal` を渡すと、Ctrl-C で進行中のログインやログアウトをキャンセルできます。クライアント自体は何も出力しません。`--json` の出力やパイプを汚さないよう、プロンプトや通知は stderr に書き出してください。
 
 ## トークンの使用 [#using-the-token]

@@ -39,7 +39,7 @@ Node.js 会剥离类型，直接运行 TypeScript 文件。为此，你需要：
 
 - **`.env` 文件：** Bun 会自动加载 `.env` 文件，Node.js 则不会。
 - **JSON 导入：** 请使用[可移植的 JSON 导入](/zh-Hans/docs/guide/build-and-distribution#read-name-and-version-from-packagejson)。
-- **运行时 API：** 避免使用 Bun 专有的 API，例如 [`@crustjs/tui`](/zh-Hans/docs/modules/tui)。
+- **运行时 API：** 避免使用 Bun 专有的 API，例如 OpenTUI 适配器。如需在 Node.js 上开发终端应用，请使用 [`@crustjs/tui/vercel`](/zh-Hans/docs/modules/tui#vercel-tui-on-nodejs)。
 
 ## 为你的项目选择运行时 [#choose-a-runtime-for-your-project]
 

@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/tui",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Run OpenTUI on Bun or Vercel TUI on Node.js with terminal restoration and cancellation",
 	"type": "module",
 	"sideEffects": false,

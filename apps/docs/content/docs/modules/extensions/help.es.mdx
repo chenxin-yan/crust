@@ -42,7 +42,7 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` reserva `-h` y añade `--help` a todos los comandos. En este ejemplo, `my-cli help deploy` y `my-cli deploy --help` imprimen el mismo texto.
+`help()` solo se puede registrar en la raíz (`{ scope: "root" }`): regístralo en la raíz de la aplicación. Reserva `-h` y añade `--help` a todos los comandos. En este ejemplo, `my-cli help deploy` y `my-cli deploy --help` imprimen el mismo texto.
 
 ## Opciones [#options]
 
@@ -95,14 +95,14 @@ Un flag desconocido junto con `--help` también muestra la ayuda y termina con e
 
 - **Orden de las secciones:** uso, ejemplos, alias, comandos, argumentos, opciones y, por último, las secciones personalizadas. Los comandos ocultos siguen siendo enrutables, pero no se muestran.
 - **Grupos:** Los comandos y flags incluidos en [`.group()`](/es/docs/guide/commands#group-commands-and-flags-in-help) aparecen bajo el título de su grupo, en el mismo orden que en el código. Los comandos sin grupo aparecen a continuación bajo «Additional commands» («Commands» si no hay grupos).
-- **Encabezados de opciones:** Primero aparecen bajo «Opciones» los flags propios del comando que no pertenecen a ningún grupo; después, los grupos de flags y, por último, «Global options» (flags de Context y flags globales de extensiones, como `--help`). Los flags de extensiones exclusivos de la raíz (como `--version`) aparecen bajo «Opciones» de la raíz.
+- **Encabezados de opciones:** Primero aparecen bajo «Opciones» los flags propios del comando que no pertenecen a ningún grupo; después, los grupos de flags y, por último, «Global options» (flags de Context y flags globales de extensiones, como `--help`). Los flags locales de extensiones (como `--version` en la raíz) aparecen bajo «Opciones» del comando al que están vinculados.
 - **Anotaciones:** Las opciones, los valores predeterminados y las variables de entorno aparecen después de la descripción. La ayuda también muestra las opciones y los valores predeterminados definidos en los [schemas](/es/docs/guide/values-and-validation). Si un schema rechaza la ausencia de un valor, la entrada pasa a ser obligatoria.
 - **Ajuste de línea y color:** Si el stream de salida indica un ancho, las descripciones se ajustan a él y se colocan debajo de las etiquetas cuando quedan menos de 16 columnas a su lado. La ayuda aplica las reglas de color de [`@crustjs/style`](/es/docs/modules/style#color-control) correspondientes a su stream de salida, incluida la aplicación de estilos en descripciones, ejemplos y cuerpos de secciones.
 
 ## Consumidor de sección [#section-consumer]
 
 ```ts
-const documentedApp = new Crust("my-cli", {
+const documentedApp = defineCommand("my-cli", {
   sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
 });
 ```

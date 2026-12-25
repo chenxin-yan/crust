@@ -3,7 +3,6 @@ title: Inicio rápido
 description: Genera la estructura, ejecuta y amplía una CLI tipada con Crust.
 ---
 
-import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
@@ -22,26 +21,6 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
 
     Elige el entorno de ejecución que tengas instalado, selecciona una salida de compilación y acepta la instalación de dependencias. Para binarios de Bun, usa el valor predeterminado **Bytecode** a menos que necesites [AOT experimental](/es/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Si no estás dentro de un repositorio existente, también puedes inicializar Git. Consulta los [flags del inicializador](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
 
-    <Files>
-      <Folder name="my-cli" defaultOpen>
-        <Folder name="src" defaultOpen>
-          <File name="app.ts" />
-
-          <File name="app.test.ts" />
-
-          <File name="cli.ts" />
-        </Folder>
-
-        <File name="package.json" />
-
-        <File name="tsconfig.json" />
-
-        <File name="README.md" />
-
-        <File name=".gitignore" />
-      </Folder>
-    </Files>
-
   </Step>
 
   <Step>
@@ -54,27 +33,10 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
     # Welcome, Ada!
     ```
 
-    La extensión `help()` genera la ayuda de uso a partir de esas mismas definiciones:
+    Ejecuta `--help` para ver los argumentos, flags y valores predeterminados generados a partir de `src/app.ts`:
 
     ```npm
     npm run dev -- --help
-    ```
-
-    ```
-    my-cli - A CLI built with Crust
-
-    Usage:
-      my-cli [name] [options]
-
-    Arguments:
-      [name]             Your name [default: "world"]
-
-    Options:
-      -g, --greet <string>         Greeting to use [default: "Hello"]
-      -v, --version                Show version number
-
-    Global options:
-      -h, --help                   Show help
     ```
 
     `src/app.test.ts` ejecuta la CLI en el mismo proceso con [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) y comprueba su salida:
@@ -88,10 +50,10 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
   <Step>
     ### Añade un subcomando [#add-a-subcommand]
 
-    Encadena `.command()` a la raíz:
+    En `src/app.ts`, inserta esta llamada a `.add()` antes del `.action()` del comando raíz:
 
     <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
-      ../../examples/quick-start/subcommand.ts
+      ../../examples/quick-start/subcommand.ts#add
     </include>
 
     ```npm
@@ -102,14 +64,14 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
     # Hello, Ada!
     ```
 
-    `my-cli build` ejecuta el subcomando, mientras que `my-cli Ada` sigue pasando un nombre a la acción raíz. Para los comandos que quieras reutilizar o [dividir en varios archivos](/es/docs/guide/commands#split-across-files), usa `defineCommand()`.
+    Si un subcomando coincide, tiene prioridad sobre un argumento posicional. Cualquier otro nombre sigue llegando a la acción raíz. A medida que la CLI crezca, [divide los comandos en varios archivos](/es/docs/guide/commands#split-across-files).
 
   </Step>
 
   <Step>
     ### Compílalo [#build-it]
 
-    Para compilar necesitas Node.js 24+ y [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH`, incluso en proyectos de Node.js. Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) requieren Node.js 26+, y el AOT de Bun requiere Bun 1.5+.
+    Consulta los [requisitos de compilación](/es/docs/modules/crust#install) para tu destino. Incluso para compilar para Node.js necesitas `bun` en el `PATH`.
 
     ```npm
     npm run build
@@ -131,7 +93,7 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
   <Step>
     ### Elige tu entorno de ejecución [#choose-your-runtime]
 
-    El entorno de ejecución se encarga de ejecutar tu CLI, y el gestor de paquetes, de instalar las dependencias. Usa la pestaña del gestor de paquetes que prefieras.
+    Define `"type": "module"` en `package.json`. A continuación, elige el entorno de ejecución de tu CLI. Puedes instalar las dependencias con cualquier gestor de paquetes compatible.
 
     <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
       <Tab value="Bun">
@@ -140,14 +102,6 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
         ```npm
         npm install crustjs
         npm install -D typescript @types/bun
-        ```
-
-        Define el formato de módulo en `package.json`, sin quitar las dependencias que acabas de añadir:
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"
@@ -175,14 +129,6 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
         ```npm
         npm install crustjs
         npm install -D typescript @types/node@24
-        ```
-
-        Define el formato de módulo en `package.json`, sin quitar las dependencias que acabas de añadir:
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"

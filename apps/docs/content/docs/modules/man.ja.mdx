@@ -13,12 +13,12 @@ npm install crustjs
 ## 簡単な例 [#quick-example]
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { man } from "crustjs/man";
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .extend(man())
-  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+  .add(defineCommand("remote").add(defineCommand("add").action(() => {})));
 
 await execute(app);
 ```
@@ -33,7 +33,7 @@ await execute(app);
 
 ## `man(options?)` [#manoptions]
 
-`man()` は [ビルドフック](/ja/docs/modules/crust#extension-artifacts) を登録するだけで、ランタイムには何も書き出しません。`crust build` の実行時には、表示対象のすべてのコマンドについて `man/<name>.<section>` を出力し、各ページをステージされたパッケージにコピーしたうえで、ルートパッケージの `man` フィールドに列挙し、`crust:man` に記録します。
+`man()` はルート専用(`{ scope: "root" }`)で、[ビルドフック](/ja/docs/modules/crust#extension-artifacts) を登録するだけです。ランタイムには何も書き出しません。`crust build` の実行時には、表示対象のすべてのコマンドについて `man/<name>.<section>` を出力し、各ページをステージされたパッケージにコピーしたうえで、ルートパッケージの `man` フィールドに列挙し、`crust:man` に記録します。
 
 - **ページの命名:** コマンドのフルパスを `-` で連結した名前になります。`git-commit(1)` が `git commit` のドキュメントであるのと同じ方式です。たとえば `my-cli remote add` は `my-cli-remote-add.1` となり、`man my-cli-remote-add` で閲覧できます。ルートページにはルートコマンド名が使われます。[`crust build` では、この名前がインストールされるコマンドと一致している必要があります](/ja/docs/modules/crust#commands-and-entries-bin)。
 - **非表示のコマンド:** 非表示のコマンドとその配下のコマンドには、ページは生成されません。
@@ -106,7 +106,7 @@ console.log(source.startsWith(".Dd ")); // => true
 - **日付：** `date` が指定されていない場合、`.Dd` には、`SOURCE_DATE_EPOCH` が設定されていればその値を UTC で、設定されていなければ現在のローカル日付を使用します。形式は mdoc が想定する英語の `Month D, YYYY` です。
 
 ```ts
-new Crust("my-cli", {
+defineCommand("my-cli", {
   sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
 });
 ```

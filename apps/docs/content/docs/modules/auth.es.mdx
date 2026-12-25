@@ -263,11 +263,11 @@ Un rechazo definitivo con `invalid_grant` lanza `LoginRequiredError`. Consulta [
 
 #### Archivo dañado [#a-corrupt-file]
 
-Crust nunca repara automáticamente un `CredentialStoreCorruptError`. Elige la opción menos destructiva:
+Crust nunca repara automáticamente un `CredentialStoreCorruptError`. Para un cliente de `createAuth()`, importa `credentialStore` desde `@crustjs/auth/oauth` y abre el mismo archivo con `const store = credentialStore({ app, keyring: {} })`, usando el nombre de la app del cliente. Guarda una copia de seguridad del archivo en un lugar seguro antes de restablecerlo.
 
 - **Versión de archivo más reciente:** actualiza la CLI.
 - **Claves adicionales que no se pueden escribir:** elimina solo las claves que indica el error y vuelve a intentarlo.
-- **Un inicio de sesión dañado:** solo si `error.key !== undefined`, llama a `store.resetCredentials({ key: error.key })` y vuelve a iniciar sesión.
+- **Un inicio de sesión dañado:** solo después de confirmar que `error.key !== undefined`, llama a `store.resetCredentials({ key: error.key })` y vuelve a iniciar sesión.
 
 **Si omites `key` o pasas `undefined`, se elimina todo el archivo de credenciales.** Usa `store.resetCredentials()` solo si quieres descartar todos los inicios de sesión.
 

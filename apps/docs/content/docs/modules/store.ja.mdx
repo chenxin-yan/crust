@@ -38,7 +38,7 @@ npm install @crustjs/store
 - 不正な JSON やルートがオブジェクトでないファイルは `PARSE` でリジェクトされます(デフォルト値にフォールバックすることはありません)。`write()` はこうしたファイルを上書きします。
 - ストアファイルは 16 MiB 未満の通常ファイル([strict lock](#strict-lock) を使用していない場合は、通常ファイルへのシンボリックリンクも可)でなければなりません。通常ファイル以外や 16 MiB を超えるファイルを読み込もうとすると、上限を超えて読み込むことなく `PATH` でリジェクトされます。
 - シリアライズ後の出力が 16 MiB を超える変更は `VALIDATION`(`path: ""` の issue)でリジェクトされ、ファイルは変更されません。
-- 書き込みはファイルをアトミックに置き換えます。Unix では、`access` でモードビットを設定している場合を除き、既存の所有者とモードが保持されます。
+- 書き込みはファイルをアトミックに置き換えます。ファイルへのシンボリックリンクに書き込むと、リンク先ではなくリンク自体が置き換えられます。Unix では、`access` でモードビットを設定している場合を除き、通常のファイルの置き換えでは所有者とモードが保持されます。
 - `store.filePath` はファイルの絶対パスです。
 
 ### 例外を投げずに読み込む [#reading-without-throwing]
@@ -61,12 +61,7 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| ロック         | 用途                                                                       |
-| -------------- | -------------------------------------------------------------------------- |
-| `fileLock()`   | 設定ファイルなど、複数のプロセスで共有するファイル。                       |
-| `strictLock()` | 認証情報など、更新が失われることが絶対に許されないプライベートなファイル。 |
-
-`lock` に指定できるのは、同じ `@crustjs/store` インスタンスの `fileLock()` または `strictLock()` だけです (それ以外を指定すると `DEFINITION` がスローされます) 。
+どちらのロックも更新を直列化します。共有の設定には `fileLock()` を、追加のファイルシステムチェックが必要なプライベートなファイルには [`strictLock()`](#strict-lock) を使ってください。ロックと `createStore` は同じ `@crustjs/store` インスタンスからインポートしてください。そうしないと、作成が `DEFINITION` で失敗します。
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
@@ -83,7 +78,7 @@ npm install @crustjs/store
 
 ### Strict lock [#strict-lock]
 
-`strictLock()` は、認証情報など、更新が一度でも失われてはならないプライベートファイル向けのロックです。共有のロックプロトコルにシンボリックリンク、ディレクトリ、ファイルのチェックを加え、安全でないターゲットは `PATH` (`details.reason`) で拒否します。
+`strictLock()` は、共有のロックプロトコルにシンボリックリンク、ディレクトリ、ファイルのチェックを加え、安全でないターゲットは `PATH` (`details.reason`) で拒否します。
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 

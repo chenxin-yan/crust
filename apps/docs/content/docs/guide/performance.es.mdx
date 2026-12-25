@@ -7,29 +7,31 @@ Cada comando debería hacer únicamente el trabajo que necesita. Si `deploy` es 
 
 ## Mantén ligeras las definiciones de comandos [#keep-command-definitions-lightweight]
 
-Crust puede leer una [definición de comando](/es/docs/guide/commands#split-across-files) para enrutar un comando, mostrar la ayuda o validar una compilación. Usa la receta del comando para describir los argumentos, los flags y el comportamiento. Deja para la acción el trabajo que requiera datos reales del usuario o servicios externos.
+Crust lee una [definición de comando](/es/docs/guide/commands#split-across-files) para enrutar un comando, mostrar la ayuda o validar una compilación. Limita las declaraciones a los argumentos, los flags y la estructura, y deja para la acción el trabajo que requiera datos reales del usuario o servicios externos. Si un comando construye un subárbol grande o realiza un trabajo de declaración costoso que no necesitan ni los comandos hermanos ni la ayuda del comando padre, envuelve su cuerpo en [`.defer()`](/es/docs/api/crust#defercallback).
 
-Por ejemplo, declara un flag `--region` al definir `deploy`. Obtén la lista de destinos de despliegue activos solo cuando el usuario ejecute el comando.
+Por ejemplo, declara un flag `--region` al definir `deploy`. Obtén la lista de destinos de despliegue activos solo cuando el usuario lo ejecute.
+
+En una CLI con cientos de comandos generados, mide el tiempo de una acción normal con y sin `.defer()`. Muchas declaraciones pequeñas pueden acabar sumando. Mantén directos los comandos normales, salvo que la medición justifique diferirlos.
 
 ## Carga bajo demanda las dependencias costosas [#load-expensive-dependencies-on-demand]
 
-Usa importaciones estáticas de forma predeterminada. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
+Usa preferentemente importaciones estáticas para que los bundlers puedan descartar las exportaciones no utilizadas. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
 
 ```ts
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { help } from "crustjs/extensions";
 
-const app = new Crust("my-cli").extend(help()).command("deploy", (command) =>
-  command.action(async () => {
-    const { deploy } = await import("./deploy.ts");
-    await deploy();
-  }),
-);
+const deploy = defineCommand("deploy").action(async () => {
+  const { deploy } = await import("./deploy.ts");
+  await deploy();
+});
+
+const app = defineCommand("my-cli").extend(help()).add(deploy);
 
 await execute(app);
 ```
 
-Solo la acción `deploy` carga el SDK. Puedes comprobarlo ejecutando `my-cli deploy --help` sin credenciales. Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) puede reducir el tiempo de arranque aunque el código siga incluido en el bundle.
+Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) puede aplazar la inicialización aunque el SDK siga incluido en el bundle. Compara el arranque de la CLI del área de preparación antes y después del cambio. Ejecutar `deploy --help` sin credenciales comprueba que la ayuda no requiere inicio de sesión, no que el SDK no se haya cargado.
 
 ## Comparte la configuración con un Context [#share-setup-with-a-context]
 

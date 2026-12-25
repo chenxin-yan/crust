@@ -2,7 +2,7 @@
 title: "OpenAPI"
 ---
 
-`crustjs/openapi` 可基于固定版本的 OpenAPI 3.0 或 3.1 文档，将 CLI 连接到 HTTP API。每个操作都会生成一个带类型的命令，并可通过你的覆盖配置进行调整；自定义命令可以通过 `operationId` 调用操作；`<cli> api` 则支持离线浏览规范，并向任意端点发送经过身份验证的请求。
+`crustjs/openapi` 可基于固定版本的 OpenAPI 3.0 或 3.1 文档，将 CLI 连接到 HTTP API。每个操作都会生成一个带类型的命令，并可通过你的覆盖配置进行调整；自定义命令可以通过 `operationId` 调用操作；可选的 `apiCommand` 则会添加 `<cli> api`，用于离线浏览规范，并向任意端点发送经过身份验证的请求。
 
 ## 安装 [#install]
 
@@ -45,27 +45,39 @@ $ bun run cli.ts api preview users get -- usr_42
 
 `defineApi()` 返回一个冻结的 handle：
 
-- `acme.extension`：注册 `api` 命令 (含 [`api preview`](#preview-a-request)) ，并提供 `api` Context。一个应用只能注册一个 `defineApi().extension` (id 为 `crust:openapi`) 。
+- `acme.command(name, meta?)` / `acme.command(builder)`：终结式组装方法，构建一个命令，其中包含[生成命令](#generated-commands)、你通过 `.add()` 添加的命令、`acme.client`，以及 (设置 `command: apiCommand` 时) `api` 和 [`api preview`](#preview-a-request)。可传入一个 `defineCommand(...)` 构建器，在组装前对服务进行配置。不要将 `.command()` 与 `.extend(acme.extension)` 同时使用。
 - `acme.client`：即 `api` [Context](/zh-Hans/docs/guide/contexts)，通过 `.use(acme.client)` 声明，并通过 `await ctx.api` 读取。每次调用 `.auth()` 都会创建一个新的 `client`。
-- `acme.commands`：要传给 `.add()` 的[生成命令](#generated-commands)。
+- `acme.extension`：独立的扩展 (`defineCommand("acme").extend(acme.extension)`) ，提供 `acme.client` 和规范构建钩子，但不包含生成的操作或 `.add()` 命令。如需独立的 `api` 和 `api preview`，请加入 `command: apiCommand`；若只使用客户端，则省略它。
 
 链式方法会返回一个新的冻结 handle，不会修改之前的 handle：
 
-| 方法                                     | 作用                                                                                                                       | 重复调用                                      |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `.use(...sources)`                       | 所有生成命令都会 `.use()` 的 Context 工厂或扩展；并为后续回调中的 `ctx` 提供类型                                           | 追加                                          |
-| `.auth((input, { baseUrl }) => …)`       | 随请求发送凭据；可读取在它之前 `.use()` 的 Context 工厂 (参见 [`.auth()`](#authfn))                                        | 替换，并生成新的 `client`                     |
-| `.onConfirm((ctx, message) => …)`        | 确认操作的 [`confirm`](#confirmation) 消息 (返回 `void` 或 `true` 表示确认；返回 `false` 或抛出异常表示拒绝)               | 替换                                          |
-| `.each((op) => override)`                | 应用于所有操作的默认[覆盖配置](#overrides)                                                                                 | 替换                                          |
-| `.override({ [operationId]: override })` | 针对单个操作的覆盖配置，会替换 `.each()` 中的对应字段                                                                      | 追加；同一 `operationId` 的重复条目会合并字段 |
-| `.add(group, ...definitions)`            | 向某个分组路径 (`"users"`、`"dns records"`，或用 `""` 表示根) 添加自定义命令；若没有任何操作映射到该分组，则自动创建该分组 | 追加                                          |
-
-`acme.extension` 和 `acme.commands` 必须取自同一个 handle，且 `acme.commands` 需整体添加 (如需排除某些操作，请使用 `exclude`) ；混用不同 handle 会导致 `DEFINITION` 错误。
+| 方法                                          | 作用                                                                                                                       | 重复调用                                      |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `.use(...sources)`                            | 所有生成命令都会 `.use()` 的 Context 工厂或扩展；并为后续回调中的 `ctx` 提供类型                                           | 追加                                          |
+| `.auth((input, { baseUrl }) => …)`            | 随请求发送凭据；可读取在它之前 `.use()` 的 Context 工厂 (参见 [`.auth()`](#authfn))                                        | 替换，并生成新的 `client`                     |
+| `.onConfirm((ctx, message) => …)`             | 确认操作的 [`confirm`](#confirmation) 消息 (返回 `void` 或 `true` 表示确认；返回 `false` 或抛出异常表示拒绝)               | 替换                                          |
+| `.each((op) => override)`                     | 应用于所有操作的默认[覆盖配置](#overrides)                                                                                 | 替换                                          |
+| `.override({ [operationId]: override })`      | 针对单个操作的覆盖配置，会替换 `.each()` 中的对应字段                                                                      | 追加；同一 `operationId` 的重复条目会合并字段 |
+| `.add(group, ...definitions)`                 | 向某个分组路径 (`"users"`、`"dns records"`，或用 `""` 表示根) 添加自定义命令；若没有任何操作映射到该分组，则自动创建该分组 | 追加                                          |
+| `.command(name, meta?)` / `.command(builder)` | 终结方法；为该服务构建一个延迟命令，可直接执行、通过 `.as()` 重命名，或通过 `.add()` 挂载                                  | 终结                                          |
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/openapi/define-api.ts"
   name="DefineApiOptions"
 />
+
+从其他包导出已配置的服务时，TypeScript 可以借助 `crustjs/openapi` 中的 `Api`、`ApiPreview` 和 `JsonValue` 来命名推断出的服务类型和预览类型。传给 `.command()` 的构建器不能预先提供 `api`，因为服务会安装自己的客户端。
+
+### 挂载一个或多个服务 [#mount-one-or-several-services]
+
+将服务直接传给 `.add()`，例如 `host.add(acme.command("acme"))`。也可以先保存该命令，再将其挂载到多个名称下：
+
+<include lang="ts">../../../examples/modules/openapi.ts#mount</include>
+
+- 规范的加载和命令的生成会推迟到展开时 (路由进入该服务、[`snapshot()`](/zh-Hans/docs/api/crust#snapshotapp) 或 `crust build`) 才进行，因此父级帮助和无关命令都不会读取规范。
+- 多次挂载同一服务 (例如 `east` 和 `east.as("mirror")`) 会复用其构建文件。如果多个基于文件的服务各自单独配置 (即使使用同一文档) ，请分别调用 `defineApi()` 并指定不同的 `id`。独立扩展和 `apiClient()` 也需要各自的构建产物目录。
+- 请将各服务放在命令树的不同分支上。服务、其独立扩展以及 `apiClient()` 共用 `crust:openapi` 扩展 id，因此同一命令路径上只能有一个处于激活状态。
+- 挂载服务时，请在宿主上安装仅限入口的扩展，例如 `help()`。对于独立服务，可以将这些扩展安装在传给 `.command(builder)` 的构建器上。由此生成的命令只能作为根命令运行，因此请在该构建器上提供其所需的 Context。
 
 ### 规范文档 [#the-spec]
 
@@ -75,60 +87,60 @@ $ bun run cli.ts api preview users get -- usr_42
 spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
-- 从源码运行时，该文件会在首次使用时读取一次 (`acme.commands`、`crust build`、`api --list`、`api --spec` 或 `call()`) 。直接调用 `fetch()` 和 `api <path>` 则不会读取该文件。
-- [`crust build`](/zh-Hans/docs/modules/crust#extension-artifacts) 会将文件形式 规范 的数据写入 `<id>/` (默认值为 `openapi/`) 。发布独立可执行文件时，请一并附带该目录。内联 规范 会被直接打包，无需额外文件。
+- 从源码运行时，展开服务命令会读取该文件一次，以规划其操作。这包括为原始请求路由到该服务、生成完整的 `snapshot()` 以及运行 `crust build`。构造过程和父级帮助不会展开该服务。使用独立扩展时，`api --list`、`api --spec` 和 `call()` 会在首次使用时读取该文档；直接调用 `fetch()` 和 `api <path>` 则不会读取。
+- [`crust build`](/zh-Hans/docs/modules/crust#extension-artifacts) 会将文件形式 规范 的数据写入 `<id>/` (默认值为 `openapi/`) 。发布独立可执行文件时，请一并附带该目录。相互独立的文件形式服务需要使用不同的 `id`；同一服务的多次挂载会共享同一个 `<id>/` 输出。内联 规范 会被直接打包，无需额外文件。
 - 使用文件形式的 规范 时，请保持校验处于启用状态。[`--no-validate`](/zh-Hans/docs/modules/crust#extension-artifacts) 会跳过负责写入数据的构建钩子。此时构建虽然可能成功，但由于缺少这些文件，安装后的 CLI 将无法加载其生成的命令。
 - 远程 URL、路径字符串、加载器函数，或非 `http:`/`https:` 的 `baseUrl` 值，都会抛出 `DEFINITION` [`CrustError`](/zh-Hans/docs/api/errors)。
 
 ## 如何选择 [#which-to-use]
 
-|                                                              | 生成的命令                    | `api`                                                                                                          |
-| ------------------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 适用于                                                       | CLI 按名称公开的操作          | 没有对应命令的任意端点，以及离线浏览规范                                                                       |
-| 输入                                                         | 带类型的参数和 flag，预先校验 | 路径、`-F` 字段和 `--body`                                                                                     |
-| 输出                                                         | 操作的[输出 schema](#output)  | 原始响应体                                                                                                     |
-| [覆盖配置](#overrides) (`name`、`confirm`、`bind`、`unwrap`) | 生效                          | 不生效 (`api /users/42 -X DELETE` 不会请求确认)                                                                |
-| [MCP](/zh-Hans/docs/modules/mcp#tools) 工具                  | 默认包含                      | 仅当 `include` 中指定时才包含 (`["api", "preview"]` 仅包含 preview；`["api"]` 同时包含 `api` 和 `api preview`) |
+|                                                              | 生成的命令                                        | `api` (`command: apiCommand`)                                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 适用于                                                       | CLI 按名称公开的操作                              | 没有对应命令的任意端点，以及离线浏览规范                                                                    |
+| 输入                                                         | 带类型的参数和 flag，预先校验                     | 路径、`-F` 字段和 `--body`                                                                                  |
+| 输出                                                         | 操作的[输出 schema](#output)                      | 原始响应正文                                                                                                |
+| [覆盖配置](#overrides) (`name`、`confirm`、`bind`、`unwrap`) | 生效                                              | 不生效 (`api /users/42 -X DELETE` 不会请求确认)                                                             |
+| [MCP](/zh-Hans/docs/modules/mcp#tools) 工具                  | 默认包含 (应用命令，以及通过 `.add()` 添加的命令) | 默认排除 (扩展命令) ；可通过 `include` 选择加入 (例如 `["api", "preview"]` 或 `["east", "api", "preview"]`) |
 
 ## `api` 命令 [#the-api-command]
 
-`acme.extension` 提供了 `api` 命令，可用于浏览规范，以及向 `baseUrl` 下的地址发送经过身份验证的请求。
+从 `crustjs/openapi` 导入 `apiCommand`，并将 `command: apiCommand` 传给 `defineApi()`，即可添加 `api` (以及 [`api preview`](#preview-a-request)) 命令，用于浏览规范，以及向 `baseUrl` 下的路径发送经过身份验证的请求。如果省略 `command` 或传入 `command: undefined`，则这两个命令都不会注册，`api` 这一名称仍可留给应用程序自己的命令使用。
 
 ### 浏览规范 [#browse-the-spec]
 
 ```sh
-$ my-cli api --list
+$ acme api --list
 GET /users listUsers List users
-$ my-cli api --spec listUsers
+$ acme api --spec listUsers
 {"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}  # abbreviated
 ```
 
-- `--list` 会为每个操作输出一行 `METHOD path operationId summary` (使用 `--json` 时输出一个 JSON 数组) 。添加 `acme.commands` 后，被跳过的操作会标记为 `[unavailable: <code>]` (使用 `--json` 时为 `unavailable`) 。
-- `--spec <operationId|path>` 会为单个路径项或操作输出一行 JSON (同时合并共享的路径项 `parameters`，并解析本地 `$ref`) 。若 `operationId` 未知或重复，则以退出码 1 退出。
+- `--list` 会为每个操作输出一行 `METHOD path operationId summary` (使用 `--json` 时输出一个 JSON 数组) 。使用 `.command()` 构建时，被跳过的操作会标记为 `[unavailable: <code>]` (使用 `--json` 时为 `unavailable`) 。
+- `--spec <operationId|path>` 会为单个路径项或操作输出一行 JSON，并合并共享的路径项 `parameters`。被复用或递归的本地引用可能会保留为 `$ref`，其引用目标位于 `$refs` 下。若 `operationId` 未知或重复，则以退出码 1 退出。
 - `--list` 和 `--spec` 不会发送任何请求。若二者同时使用，或与 `<path>`、请求 flag (`-X`、`-H`、`-F`、`--body`、`--paginate`) 一起使用，则会报 `PARSE` 错误并失败。
 
 ### 发送请求 [#send-requests]
 
 ```sh
-my-cli api /users                                  # GET
-my-cli api /users -F name=ada -F admin=true        # POST {"name":"ada","admin":true}
-my-cli api /users -X GET -F page=2                 # GET /users?page=2
-my-cli api /users/42 -X PATCH --body @patch.json   # body from a file; - reads stdin
-my-cli api /users -H 'Accept: application/vnd.example+json'
-my-cli api /users --paginate                       # every page, one JSON line each
+acme api /users                                  # GET
+acme api /users -F name=ada -F admin=true        # POST {"name":"ada","admin":true}
+acme api /users -X GET -F page=2                 # GET /users?page=2
+acme api /users/42 -X PATCH --body @patch.json   # body from a file; - reads stdin
+acme api /users -H 'Accept: application/vnd.example+json'
+acme api /users --paginate                       # every page, one JSON line each
 ```
 
-`api <path>` 会将 `<path>` 解析为 `baseUrl` 下的路径 (保留 `baseUrl` 自身的路径) ，也可接受同源的绝对 URL。如果 `<path>`、`--list` 和 `--spec` 均未提供，则以 `VALIDATION` 错误失败。
+`api <path>` 会将 `<path>` 解析为 `baseUrl` 下的路径 (保留 `baseUrl` 自身的路径) ，也可接受同源的绝对 URL。如果未提供 `<path>`、`--list` 或 `--spec`，该命令会以 `VALIDATION` 错误失败。
 
-| flag                        | 行为                                                                                                                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-X, --method`              | HTTP 方法 (自动转为大写；默认为 `GET`，使用 `-F` 或 `--body` 时为 `POST`) 。方法无效时以 `PARSE` 错误失败                                                                                |
-| `-F, --field key=value`     | 可重复使用。`true`、`false`、`null` 和有限的 JSON 数字会被转换为对应类型；其他值保留为字符串。默认作为 JSON 请求体发送；对于 `GET`/`HEAD` 请求或配合 `--body` 使用时，则作为查询参数发送 |
-| `--body <value>`            | 可以是内联文本、`@path` (会展开 `~`) ，或用 `-` 表示从 stdin 读取 (如果 stdin 已被读取，则请求体为空) 。`Content-Type` 默认设为 `application/json`                                       |
-| `-H, --header 'Key: Value'` | 可重复使用的请求头；会覆盖 `.auth()` 中的同名请求头                                                                                                                                      |
-| `--paginate`                | 通过 `paginate` 逐页遍历，每页输出为一行 JSON                                                                                                                                            |
+| 标志                        | 行为                                                                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-X, --method`              | HTTP 方法 (自动转为大写；默认为 `GET`，使用 `-F` 或 `--body` 时为 `POST`) 。方法无效时以 `PARSE` 错误失败                                                                                  |
+| `-F, --field key=value`     | 可重复使用。`true`、`false`、`null` 和有限的 JSON 数字会被转换为对应类型；其他值保留为字符串。默认作为 JSON 请求正文发送；对于 `GET`/`HEAD` 请求或配合 `--body` 使用时，则作为查询参数发送 |
+| `--body <value>`            | 可以是内联文本、`@path` (会展开 `~`) ，或用 `-` 表示从 stdin 读取 (如果 stdin 已被读取，则请求正文为空) 。`Content-Type` 默认设为 `application/json`                                       |
+| `-H, --header 'Key: Value'` | 可重复使用的请求头；会覆盖 `.auth()` 中的同名请求头                                                                                                                                        |
+| `--paginate`                | 通过 `paginate` 逐页遍历，每页输出为一行 JSON                                                                                                                                              |
 
-在 JSON 请求体中，重复的 `-F` 键会以 `PARSE` 错误失败 (数组/对象请使用 `--body`) ；但在查询字符串中，重复的键会全部保留 (`?tag=a&tag=b`) 。
+在 JSON 请求正文中，重复的 `-F` 键会以 `PARSE` 错误失败 (数组/对象请使用 `--body`) ；但在查询字符串中，重复的键会全部保留 (`?tag=a&tag=b`) 。
 
 #### 对原始请求分页 [#--paginate]
 
@@ -136,7 +148,7 @@ my-cli api /users --paginate                       # every page, one JSON line e
 
 - 每收到一个 2xx 页面，Crust 都会将克隆的 `Response` 传给 `paginate(response)`，直到其返回 `undefined` 为止。
 - 如果返回的请求省略了 `init`，则沿用上一次请求的方法、请求头和正文。
-- 默认情况下，每个页面输出为一行 NDJSON (`my-cli api /users --paginate | jq -s`) 。关于 `--json`，请参阅 [JSON output](#json-output)。
+- 默认情况下，每个页面输出为一行 NDJSON (`acme api /users --paginate | jq -s`) 。关于 `--json`，请参阅 [JSON output](#json-output)。
 - 遇到非 UTF-8 页面，或以相同的方法和 `init` 对象再次访问先前的 URL 时，会失败并返回退出码 1。
 
 ### 源与凭据 [#origins-and-credentials]
@@ -149,11 +161,12 @@ my-cli api /users --paginate                       # every page, one JSON line e
 
 ### 预览请求 [#preview-a-request]
 
-`api preview` 会显示生成的命令或 `api <path>` 对应的请求，但不会实际发送：
+使用 `command: apiCommand` 时，`api preview` 会显示此服务的生成命令或原始 `api <path>` 对应的请求，但不会实际发送：
 
 ```sh
-$ my-cli api preview users delete -- 42             # generated command: its args/flags go after --
-$ my-cli api preview /users/42 -X DELETE            # raw path with api request flags
+$ acme api preview users delete -- 42               # generated command: its args/flags go after --
+$ suite mirror api preview users delete-user -- 42  # mounted service: target is relative to `mirror`
+$ acme api preview /users/42 -X DELETE              # raw path with api request flags
 {
   "method": "DELETE",
   "url": "https://api.acme.example/v1/users/42",
@@ -163,12 +176,14 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
+- 目标命令以服务命令为基准。`acme` 将 `deleteUser` 重命名为 `delete`，而 `mirror` 保留默认名称。应传入 `users delete-user`，而不是 `mirror users delete-user`。
+- 你可以按名称预览生成的操作，也可以使用原始路径。通过 `.add()` 添加的命令不能作为预览目标。
 - 以 JSON 格式打印请求，并返回 `{ method, url, headers, bodyKind, body, bound? }`。`bodyKind` 为 `"json"`、`"bytes"` 或 `"none"`。
 - 会校验请求，但跳过 `.auth()` 和 `.onConfirm()`。对于生成的命令，它会解析目标命令的参数和 flag，但不会运行该命令的钩子，也不会设置其 Context。通过 `bind` 提供的输入保留为 `{name}` 占位符，并列在 `bound` 中。
 - 只有 `Authorization`、`Proxy-Authorization` 和 `Cookie` 会被隐去并显示为 `<redacted>`。其他请求头、查询参数和正文字段都会原样显示。
-- 对于请求路径，`--body` 仅支持内联文本，会直接拒绝 `@file` 和 `-`，而不会读取文件或 stdin。`--paginate` 只预览第一页，若未配置分页则会失败。
+- 对于请求路径，`--body` 仅支持内联文本，会直接拒绝 `@file` 和 `-`，以防预览调用方通过 `--body` 读取主机文件或 stdin。`--paginate` 只预览第一页，若未配置分页则会失败。
 - 会为 `api preview` 本身运行扩展钩子。配合 [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input) 使用时，`--input @file` 会读取文件，`--input -` 会读取 stdin。
-- 以 `/` 开头的路径会被视为请求路径，因此 `my-cli api /preview` 仍会请求 `/preview`。
+- 以 `/` 开头的路径会被视为请求路径，因此 `acme api /preview` 仍会请求 `/preview`。
 
 ### 输出和错误 [#output-and-errors]
 
@@ -179,28 +194,30 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 
 ### JSON 输出 [#json-output]
 
-启用 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`--json` 会让 `api` 将命令结果以结构化 JSON 输出到 stdout。任何带有 `result` 的 [Renderer](/zh-Hans/docs/api/types#renderer) 都会表现出相同的行为 (而其他扩展提供的 `--json` flag 则不起任何作用) ：
+启用 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，`--json` 会让 `api` 将命令结果以结构化 JSON 输出到 stdout。任何带有 `result` 的 [Renderer](/zh-Hans/docs/api/types#renderer) 都会表现出相同的行为 (而其他扩展提供的 `--json` 标志 则不起任何作用) ：
 
 ```sh
-$ my-cli api /users/42 --json
+$ acme api /users/42 --json
 {"id":42,"name":"Ada"}                                     # stdout
-$ my-cli api /users/9 --json
+$ acme api /users/9 --json
 {"message":"not found"}                                    # stderr: response body
 {"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}   # stderr
 ```
 
 - `api --list` 返回 `{ method, path, operationId?, summary?, unavailable? }[]`；`api --spec` 和 `api preview` 返回各自的对象。
-- `api <path>` 返回解析后的 JSON 响应体；若响应体为 UTF-8 文本，则以 JSON 字符串形式返回；若响应体为空，则不返回任何内容 (非 UTF-8 内容会导致失败) 。使用 `--paginate` 时，会返回一个包含所有分页的 JSON 数组 (空响应体为 `""`；任一分页失败都会导致命令失败，且不输出任何分页) 。
-- 非 2xx 响应会将响应体和错误 JSON (包含 `details.status`) 写入 stderr。
+- `api <path>` 返回解析后的 JSON 响应正文；若响应正文为 UTF-8 文本，则以 JSON 字符串形式返回；若响应正文为空，则不返回任何内容 (非 UTF-8 内容会导致失败) 。使用 `--paginate` 时，会返回一个包含所有分页的 JSON 数组 (空响应正文为 `""`；任一分页失败都会导致命令失败，且不输出任何分页) 。
+- 非 2xx 响应会将响应正文和错误 JSON (包含 `details.status`) 写入 stderr。
 - 在 `--json` 模式下，数字会被解析为 JavaScript 双精度浮点数 (超出双精度的位数会丢失，`1e309` 之类的溢出则会导致命令失败) 。只有在没有 Renderer 输出结果且未使用 `--paginate` 时，管道和文件才会收到原样的原始字节。
 
 ## 生成的命令 [#generated-commands]
 
-`acme.commands` 会为每个符合条件的操作各生成一个命令，再加上你通过 `.add()` 添加的命令。这些命令在帮助、补全、[`schema()`](/zh-Hans/docs/modules/extensions/schema)、[skills](/zh-Hans/docs/modules/skills) 和 [MCP](/zh-Hans/docs/modules/mcp) 中的表现与普通命令完全相同，但要求应用中已注册 `acme.extension` 以及所有 `.use()` 来源。
+`acme.command()` 会为每个符合条件的操作各构建一个命令，并加上你通过 `.add()` 添加的命令。两者都属于应用命令，而非扩展命令，因此在帮助、命令行补全、[`schema()`](/zh-Hans/docs/modules/extensions/schema)、[skills](/zh-Hans/docs/modules/skills) 和 [MCP](/zh-Hans/docs/modules/mcp) 中的表现都与普通命令一致。`acme.client` 由服务子树自行提供。
+
+对于其他 `.use()` 来源，请在传给 `.command(builder)` 的构建器或其祖先上调用 `.provide()` 来提供 Context，调用 `.extend()` 来安装扩展。祖先上显式声明的提供者可以替换服务上的扩展默认值，但不能替换服务自身通过 `.provide()` 声明的提供者。提供匹配的 Context 并不会安装对应的扩展。如果你将数组展开传入 `.use()`，则需要提供该数组可能包含的所有 Context，并安装其可能包含的所有扩展。Crust 会在准备命令时检查动态注册的扩展。
 
 ### 选择操作 [#choose-operations]
 
-默认情况下，所有未弃用的操作都会生成对应的命令 (被排除或跳过的操作仍可通过 `api <path>` 访问) 。可使用 `.each()` 缩小范围：
+默认情况下，所有未弃用的操作都会生成对应的命令 (启用 `command: apiCommand` 时，被排除或跳过的操作仍可通过 `api <path>` 访问) 。可使用 `.each()` 缩小范围：
 
 <include lang="ts">../../../examples/modules/openapi.ts#curated</include>
 
@@ -208,7 +225,7 @@ $ my-cli api /users/9 --json
 
 <include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
 
-对于通过 MCP 无人值守运行的智能体，可使用 [`mcp: false`](/zh-Hans/docs/modules/mcp#the-mcp-key) 隐藏会修改数据的操作：`.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`。若想让智能体试运行请求，又不授予其不受限制的 `api` 访问权限，可向 `mcp()` 传入 `include: [["api", "preview"]]`。
+对于 [MCP 工具](/zh-Hans/docs/modules/mcp#tools)，可使用 `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))` 隐藏变更操作。客户端可以自行确认自己的请求。若想公开预览，又不授予原始 `api` 访问权限，可向 `mcp()` 传入 `include: [["api", "preview"]]` (对于位于 `east` 下的服务，则传入 `[["east", "api", "preview"]]`) 。
 
 ### 命令输入 [#command-inputs]
 
@@ -245,12 +262,12 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 每个生成的命令都会声明 [`.result()`](/zh-Hans/docs/api/crust#resultschema)，以便于阅读的格式打印 JSON 或文本，并返回解析后的结果 (因此使用 `--json` 时只会打印 JSON) 。
 
-| 响应                       | 结果                                                  |
-| -------------------------- | ----------------------------------------------------- |
-| 2xx JSON / 2xx 文本        | 解析后的 JSON 或文本；若设置了 `unwrap`，则先经其处理 |
-| 无内容的 2xx               | `undefined` (不打印任何内容)                          |
-| 非 UTF-8 的 2xx            | 失败 (下载二进制内容请使用 `api <path>`)              |
-| 非 2xx 或意外的非 JSON 2xx | `ApiResponseError` (退出码为 1)                       |
+| 响应                       | 结果                                                                 |
+| -------------------------- | -------------------------------------------------------------------- |
+| 2xx JSON / 2xx 文本        | 解析后的 JSON 或文本；若设置了 `unwrap`，则先经其处理                |
+| 无内容的 2xx               | `undefined` (不打印任何内容)                                         |
+| 非 UTF-8 的 2xx            | 失败 (如需下载原始内容，请使用 `client.fetch()` 或启用 `apiCommand`) |
+| 非 2xx 或意外的非 JSON 2xx | `ApiResponseError` (退出码为 1)                                      |
 
 当所有 2xx 响应使用同一个 JSON schema 时，Crust 会对外公开输出 schema。覆盖配置中的 `outputSchema` 优先级更高；使用 `unwrap` 时，必须设置该项才能对外公开 schema。
 
@@ -283,7 +300,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ### 冲突与被排除的操作 [#collisions-and-left-out-operations]
 
-如果某个操作与其他操作、`.add()` 命令、`api` 命令/组或内置 flag (`--request-body`、`--paginate`) 冲突，它会在运行时被忽略 (在 `api --list` 中标记为 `[unavailable: …]`) ，并且在冲突解决之前，`crust build` 会一直失败：
+如果某个操作与其他操作、`.add()` 命令、`api` 命令/组 (设置了 `command: apiCommand` 时) 或内置 flag (`--request-body`、`--paginate`) 冲突，它会在运行时被忽略 (在 `api --list` 中标记为 `[unavailable: …]`) ，并且在冲突解决之前，`crust build` 会一直失败：
 
 - 命令路径重复：设置 `group` 或 `name` (如果是有意用 `.add()` 命令替换，则设置 `exclude: true`) 。
 - flag 与 `--request-body` 或 `--paginate` 冲突：通过 `flagName` 重命名 (如果两个参数的规范名称相同，则使用 `bind`) 。
@@ -306,15 +323,16 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ## `crust build` 会检查哪些内容 [#what-crust-build-checks]
 
-当应用注册了 `acme.extension` 并读取 `acme.commands` 时，`crust build` 会检查生成的命令和覆盖配置 (仅使用 `api` 而未使用 `acme.commands` 的应用会跳过这些检查) ：
+当 CLI 包含 `acme.command()` 时，`crust build` 会展开该服务，检查生成的命令和覆盖配置，并将文件规范数据写入 `<id>/` (仅通过 `.extend(acme.extension)` 独立接入的应用会跳过生成命令的检查，但仍会为 `call()` 和 `api` 写入规范数据) ：
 
 - **不受支持的文档** (`unsupported-version`)：请将规范转换为 OpenAPI 3.0 或 3.1。此问题无法通过操作的覆盖配置解决。
+- **构建产物 ID 冲突：** 多次挂载同一服务会复用其 `<id>/` 文件；如果多个基于文件的独立服务共用同一个 `id`，`crust build` 会失败。请在 `defineApi()` 中为它们设置不同的 `id`。
 - **问题解决前构建将一直失败** (可通过覆盖配置、`.onConfirm()`、`.add()` 或 `exclude: true` 解决) ：
   - 命令、命令组或 标志 冲突 (`command-collision`、`flag-collision`)
   - 无效的命令、命令组、参数或 标志 名称 (`unusable-name`、`unflaggable-name`) ，或无效的 `positional` 顺序 (`positional-order`)
   - 未知或已过时的 `.override()` 条目/参数 (`override-unknown-operation`、`override-stale`、`override-unknown-param`)
   - 使用了 `confirm` 但未提供 `.onConfirm()` (`confirm-without-handler`) ，或对非数组/元组覆盖配置 `paginate` (`paginate-needs-array`)
-- **自动跳过，但仍可通过 `api <path>` 访问** (在 `api --list` 中会标记出来) ：
+- **自动跳过：** 可将 `snapshot()` 与预期的命令进行对比。使用 `command: apiCommand` 时，`api --list` 会标记出不可用的操作，但仍可通过 `api <path>` 访问这些端点：
   - 缺少或重复的 `operationId`，或没有 2xx 响应 (`missing-operation-id`、`duplicate-operation-id`、`no-success-response`)
   - 必需但不受支持的输入：非 JSON 正文、cookie 参数、由 `content` 描述的参数，或不受支持的参数样式/结构 (`unsupported-body-type`、`required-cookie-param`、`content-param`、`unsupported-param-style`)
 
@@ -345,7 +363,7 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ## API 客户端 [#the-api-client]
 
-`acme.client` 提供 `call()` 和 `fetch()`，二者均已绑定 `baseUrl` 和 [`.auth()`](#authfn)。请从应用所注册的 `extension` 对应的 handle 中获取 `client` (也可以从更早的、经过相同 `.auth()` 的 handle 中获取) 。
+`acme.client` 提供 `call()` 和 `fetch()`，二者均已绑定 `baseUrl` 和 [`.auth()`](#authfn)。`acme.client` 由 `acme.command()` (或独立使用的 `.extend(acme.extension)`) 所构建的子树提供。自定义命令仍需声明 `.use(acme.client)`。如果配置了身份验证，请使用最后一次 `.auth()` 调用返回的客户端，因为更早的客户端可能缺少身份验证所需的 flag。
 
 `ApiClient<Operations>` 描述的是 `auth` 不读取任何 Context 的客户端。如需接受身份验证依赖各不相同的客户端，请让辅助函数在第二个参数 `AuthDeps` 上保持泛型：
 
@@ -353,9 +371,33 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="ApiClient" />
 
+### 仅使用客户端 [#use-only-the-client]
+
+如果所有命令都由你自己编写，请导入 `apiClient` 而不是 `defineApi`。它会安装客户端并附带固定版本的文档，但不会生成命令、命令索引，也不提供原始端点访问。
+
+<include lang="ts">../../../examples/modules/openapi-client.ts</include>
+
+将同一个扩展分别传给父命令上的 `.extend(client)` 和每个使用方上的 `.use(client)`。两者可以是同一个命令。如果使用文件 URL，请保留 `crust build` 写入的 `<id>/spec.json` 文件。首次调用 `call()` 时会读取该文件；`fetch()` 则不需要它。
+
+通过 `auth` 提供凭据。客户端只会将凭据发送到基础源。`id` 选择的[类型化操作](#typed-client)与 `defineApi` 相同。
+
+如果 `auth` 需要读取某个 Context，请在 `use: [profile]` 中声明其工厂，并通过 `.provide()` 提供 `profile()`。如果是条件列表，请在宿主上提供所有可能用到的依赖。如何检查缺失值取决于推断出的类型：
+
+- 使用内联元组联合类型 (例如 `use: enabled ? [profile] : []`) 时，请先检查 `"profile" in ctx`，再读取 `ctx.profile`。
+- 使用单独声明的数组 (例如 `const use = enabled ? [profile] : []`) 时，TypeScript 可能会拓宽数组类型。在 `auth` 中，先读取 `const name = await ctx.profile`，并在使用前检查 `name !== undefined`。
+
+使用该客户端的命令只会从所选的 Context 获取 flag。如果客户端跳过了 `profile`，即使该标志设有默认值，`flags.profile` 也可能是 `undefined`。类型化的 `run()` 调用无法传入命令可能不接受的标志。如果各分支需要不同的 flag，请在构造命令之前选定客户端，这样 `run()` 才能知道要传入哪些 flag。
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/api-client.ts"
+  name="ApiClientOptions"
+/>
+
 ### `call(operationId, input?)` [#calloperationid-input]
 
 按 `operationId` 调用指定操作，传入 `{ path?, query?, header?, body? }`，并通过 [`fetch()`](#fetchpath-init) 执行。设置了 `security: []` 的操作会设置 `auth: false`。
+
+首次调用 `call()` 时，客户端会为固定文档中的所有操作 ID 建立索引。如果 ID 不存在或有歧义，会在客户端发送请求之前直接失败。客户端只会为你实际调用的操作准备请求详情，并在后续调用中复用。它不会转换用于生成命令的 JSON Schema。请将内存中的规范视为不可变对象。
 
 - 路径、查询和请求头参数会按照 OpenAPI 的 `explode` 规则序列化标量、标量数组和标量对象。cookie 一律不发送；空的、`.` 或 `..` 路径段会被拒绝。
 - 除非另行覆盖，JSON 正文会自动设置 `Content-Type`，JSON 2xx 响应会自动设置 `Accept`。
@@ -384,12 +426,16 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 `input` 即 [Context 设置输入](/zh-Hans/docs/api/types#contextsetup-and-contextbag)；`input.ctx` 只暴露在 `.auth()` 之前通过 `.use()` 注册的 Context 工厂 (`confirm` 等扩展 Context 在 `fn` 中不可用) 。
 
-#### 读取 flag 的认证 [#auth-that-reads-a-flag]
+请在宿主上提供所有可能用到的 Context，回调只能看到被选中的 Context。在 `.use(config, ...profiles)` 中，如果 `profiles` 是由多个固定元组组成的联合类型，请先检查 `"profile" in input.ctx`，再读取 `input.ctx.profile`。如果是宽化后的数组类型，则应检查 `await input.ctx.profile` 的值是否为 `undefined`。
+
+使用 `.use(config, ...profiles).use(region, ...accounts)` 时，即使两个数组都为空，命令也始终会解析 `region` 声明的 flag。
+
+#### 读取 标志 的身份验证 [#auth-that-reads-a-flag]
 
 <include lang="ts">../../../examples/modules/openapi.ts#profile</include>
 
-- `--profile` 会附加到生成的命令、`api` 以及使用 `profiled.client` 的命令上 (`.provide()` 之后的根命令和内联命令也包括在内) ，但不会附加到 `api preview` 或其他无关命令上。
-- 应用必须先 `.provide()` 该 Context，再调用 `.extend(profiled.extension)`；并且应用的 flag 不得与 `api` 的 flag (`-X`、`-H`、`-F`、`--body`、`--paginate`、`--list`、`--spec`) 冲突。
+- `--profile` 会附加到生成的命令、`api` (设置了 `command: apiCommand` 时) 以及使用 `profiled.client` (或 `.use(profile)`) 的命令上，但不会附加到 `api preview` 或其他无关命令上。
+- 在传给 `.command(builder)` 的构建器 (或某个祖先命令) 上提供该 Context，并避免与 `api` 的 标志 (`-X`、`-H`、`-F`、`--body`、`--paginate`、`--list`、`--spec`) 冲突。
 
 ## 类型化客户端 [#typed-client]
 
@@ -442,13 +488,13 @@ user.nickname;
 - `.auth()` 返回了带有 `retry` 的 `AuthAttempt` (当凭据包含 `refresh` 时，`bearerAuth()` 会附加一个) 。
 - 请求携带了 `.auth()` 提供的请求头，且未被任何请求级覆盖配置替换。
 - 请求正文可以重放。
-- 该调用既不处于重试过程中，也未被取消。
+- 该请求尚未重试过，且该调用未被取消。
 
 在本次调用的剩余过程中，刷新后的尝试将取代之前的尝试。`403` 和 `5xx` 响应永远不会重试。
 
 ## 自定义请求逻辑 [#bring-your-own-request-logic]
 
-向 `defineApi()` 传入自定义的 `fetch`，即可在 `client`、`api` 和生成的命令中统一实现重试 (例如 `429`) 、日志记录或代理：
+向 `defineApi()` 或 `apiClient()` 传入自定义的 `fetch`，即可在 `client`、`api` 和生成的命令中统一实现重试 (例如 `429`) 、日志记录或代理：
 
 <include lang="ts">../../../examples/modules/openapi.ts#own-fetch</include>
 
@@ -457,4 +503,4 @@ user.nickname;
 
 ## 不在支持范围内 [#out-of-scope]
 
-`crustjs/openapi` 不支持以下功能：根据在线 规范 生成命令、过滤输出 (`--jq`) 、对端点路径进行模板化处理。生成的命令发送 JSON 正文。如需使用其他文本格式，请使用 `api <path> --body … -H "Content-Type: …"`。如需发送二进制或 multipart 正文，请使用 [`fetch()`](#fetchpath-init) 编写自定义命令。
+`crustjs/openapi` 不支持以下功能：根据在线 规范 生成命令、过滤输出 (`--jq`) 、对端点路径进行模板化处理。生成的命令发送 JSON 正文。如需使用其他文本格式，请启用 `apiCommand` 并使用 `api <path> --body … -H "Content-Type: …"`。如需发送二进制或 multipart 正文，请使用 [`fetch()`](#fetchpath-init) 编写自定义命令。

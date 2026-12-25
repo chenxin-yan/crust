@@ -3,7 +3,7 @@ title: 扩展
 description: 为你的 CLI 添加共享的 flag、命令、钩子以及生成的文件。
 ---
 
-扩展可以为整个 CLI 添加功能。不妨先从内置扩展入手，它们提供帮助信息、版本输出、颜色控制和命令建议：
+扩展可以为某个命令及其子树添加功能。不妨先在应用的根命令上使用内置扩展，它们提供帮助信息、版本输出、颜色控制和命令建议：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-install.ts
@@ -21,11 +21,41 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - `.extend()` 的调用顺序不影响 flag 处理器的优先级：命令行中最先出现的 flag 优先生效 (`--help --version` 会打印帮助信息，`--version --help` 会打印版本号) 。
 - `--no-color` 对帮助输出同样有效。
 
-在根构建器上调用 `.extend()` 即可。完整列表请参阅[内置扩展](/zh-Hans/docs/modules/extensions)。
+将扩展挂载到可复用的命令之前，请先查看[内置扩展的作用域](/zh-Hans/docs/modules/extensions#exports)。
+
+## 作用域与挂载位置 [#scope-and-placement]
+
+每个命令都使用 `defineCommand()` 定义，因此可复用的命令可以挂载自己的子树扩展，既能独立运行，也能通过 `.add()` 或 `.as()` 挂载到宿主 CLI 下：
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-scoped.ts
+</include>
+
+```sh
+$ acme replica invoice 7 --approved
+policy scope: acme replica (invoice at acme replica invoice)
+invoice 7: paid
+$ acme replica invoice 7 --approved --json
+policy scope: acme replica (invoice at acme replica invoice)
+{"invoice":"7","status":"paid"}
+$ acme status --approved
+Error: Unknown flag "--approved"
+# exit 2
+$ acme billing invoice 7 --summary
+Error: Unknown flag "--summary"
+# exit 2
+$ acme billing invoice 7
+Error: Pass --approved under "acme billing"
+# exit 1
+```
+
+- **子树 (默认) ：** `.flags()`、贡献的命令、章节以及本地处理器属于挂载命令 (`billing` 或 `replica`) 。全局 flag、提供者默认值以及钩子会作用于 `invoice` 等后代命令，但不会作用于 `status` 等同级命令。
+- **仅限根级：** 对于面向整个 CLI 的策略和根元数据，请使用 `{ scope: "root" }`。定义了 [渲染器](#renderers) 的扩展会自动成为仅限根级的扩展。请将这些扩展安装在宿主上，以保持命令可复用。
+- **复用：** 同级分支可以共享同一个扩展 id，但同一条路径上不能包含它两次。请参阅 [挂载位置与冲突检查](/zh-Hans/docs/api/crust#extendextensions)。
 
 ## 在命令中使用扩展的 Context [#use-an-extensions-contexts-from-a-command]
 
-[可复用命令](/zh-Hans/docs/guide/contexts#use-from-a-reusable-command)可以将扩展或其工厂函数传给 `.use()`，从而直接使用该扩展提供的所有 Context，无需再导入相应的 Context 工厂函数：
+任何命令 (根命令或子命令) 都可以将扩展或其工厂函数传给 [`.use()`](/zh-Hans/docs/guide/contexts#declare-dependencies)，从而直接使用该扩展提供的所有 Context，无需再导入相应的 Context 工厂函数：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-use.ts#use
@@ -36,7 +66,7 @@ $ my-cli now
 12:00
 ```
 
-`.use(time)` 和 `.use(time())` 都会暴露 `ctx.clock` 并解析其 flag。TypeScript 要求在添加该命令的位置提供这些 Context；而在运行时，如果应用没有安装该扩展，命令会在首次使用时的准备阶段或 `snapshot()` 期间抛出 `DEFINITION` 错误 (`missing-extension`) 。
+`.use(time)` 和 `.use(time())` 都会暴露 `ctx.clock` 并解析其 flag。请在该命令或其上级命令上安装该扩展。提供同名的 Context 并不等于安装了该扩展。如果缺失的扩展 id 是已知的，TypeScript 会在入口处直接报错。准备阶段会检查动态注册的内容，并报告 `DEFINITION` 错误 (`missing-extension`)。
 
 ## 编写自定义扩展 [#write-your-own]
 
@@ -72,18 +102,18 @@ nothing changed
 
 ### Id 与构建器 [#ids-and-builders]
 
-每个 `defineExtension(id)` 都接受一个非空且已去除首尾空白的 id (按惯例采用 `<scope>:<name>` 格式，例如 `acme:preview`) ，该 id 会用于错误信息、`handled` 结果、快照以及[分区使用方](#section-consumers)。请直接传入扩展变量本身 (`only: [help]`、`outcome.by === help.id`) ，而不要传入原始字符串，这样拼写错误在编译时就会报错。
+为 `defineExtension()` 提供一个非空且已去除首尾空白的 id，例如 `acme:preview`。请直接引用扩展本身 (`only: [help]`、`outcome.by === help.id`) ，而不要重复书写 id，这样 TypeScript 就能帮你发现拼写错误。
 
-- 除 `.factory()` 外，其他构建器方法都会返回新的冻结扩展 (无需构建步骤) 。flag 和 Context 须在读取它们的钩子之前声明。
-- 同一应用中，每个 id 只注册一次。只需将配置好的句柄传给 [`.extend()`](/zh-Hans/docs/api/crust#extendextensions)，不要同时传入基础版本和配置后的版本。
+- 除 `.factory()` 外，其他构建器方法都会返回新的已冻结扩展 (无需构建步骤) 。flag 和 Context 须在读取它们的钩子之前声明。
+- 只需将配置好的句柄传给 [`.extend()`](/zh-Hans/docs/api/crust#extendextensions)，不要同时传入基础版本和配置后的版本。
 
 另请参阅 [`ExtensionBuilder`](/zh-Hans/docs/api/types#extensionbuilder) 和 [`Extension`](/zh-Hans/docs/api/types#extension)。
 
-## 扩展自有的 flag 与命令 [#owned-flags-and-commands]
+## 自有 flag 和命令 [#owned-flags-and-commands]
 
-若要定义仅属于根命令的 flag (例如 `--version`) ，请使用 `.flags()`；若要定义在所有命令上都可用的 flag (例如上例中的 `--preview`) ，请使用 `.globalFlags()`。两者接受的定义与命令的 `.flags()` 相同。作用范围取决于所选的命令，而不是 flag 在命令行中的位置。
+如果标志仅属于挂载命令 (挂载在根命令时为根命令，挂载在子命令时为该子命令) ，请使用 `.flags()`，例如根命令上的 `--version`。如果标志需要在挂载命令及其子树中的所有后代命令上生效，请使用 `.globalFlags()`，例如上文中的 `--preview`。两者接受的定义与命令的 `.flags()` 相同。作用范围由所选命令决定，与标志在命令行中的位置无关。
 
-如果某个仅作用于根命令的 flag 依赖全局 flag，请在同一个扩展中先声明该全局 flag：
+如果某个本地扩展标志依赖全局标志，请先在同一个扩展上声明该全局标志：
 
 ```ts
 const format = defineExtension("app:format")
@@ -91,13 +121,13 @@ const format = defineExtension("app:format")
   .flags({ jq: { type: "string", requires: ["json"] } });
 ```
 
-反过来则不成立：全局 flag 必须能在不存在该仅根命令 flag 的命令上正常工作。
+反过来则不成立：全局标志必须在不存在该局部标志的后代命令上也能生效。
 
-请在内联 `.command()` 之前注册扩展，这样其 action 才能按名称读取全局 flag。独立的 `defineCommand()` 并不知道自己会被哪个应用安装。如果其 action 需要共享的输入，请改为声明一个 [Context 依赖](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+如果挂载命令的 action 按名称读取其标志，请在该命令的 `.action()` 之前注册扩展。使用 `defineCommand()` 单独定义的子命令并不知道会由哪个父命令来安装它；如果它的 action 需要共享输入，请改用 `.use()` 声明 [Context 依赖](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
 
-扩展 flag 配置的是本次调用而非命令本身，因此 [`--input`](/zh-Hans/docs/modules/extensions/json-input)、`schema` 和 [MCP](/zh-Hans/docs/modules/mcp#tools) 都会忽略它们；需要由智能体设置的 flag，请改用[提供的 Context](#dependency-injection)。
+扩展标志配置的是调用本身而非命令，因此 [`--input`](/zh-Hans/docs/modules/extensions/json-input)、`schema` 和 [MCP](/zh-Hans/docs/modules/mcp#tools) 都会忽略它们；如果标志需要由智能体设置，请使用[提供的 Context](#dependency-injection)。
 
-在扩展钩子中，`flags` 依据的是**声明，而非名称**。即使子命令声明了同名同类型的 flag，仅根命令的 flag 在该子命令上依然不存在。如果需要获取所选命令的值，请改为读取 `input.flags`：
+在扩展钩子中，`flags` 遵循的是**声明，而非名称**。即使后代命令声明了同名同类型的标志，局部标志在后代命令上依然不存在。如果需要获取所选命令的值，请改为读取 `input.flags`：
 
 <include lang="ts" meta="title=&#x22;ports.ts&#x22;">
   ../../../examples/guide/extensions-input.ts
@@ -110,9 +140,9 @@ $ tool serial --port 4
 serial: 4
 ```
 
-两个端口都是数字，但只有根调用会配置服务器。在任一命令中添加 `--quiet` 即可关闭该诊断信息。在子命令中，`flags.port` 为 `undefined`，而 `input.flags.port` 为 `4`。Command Action 仍会获得自己的带类型 `flags.port`。
+两个端口都是数字，但只有挂载命令会配置服务器。在任一命令后添加 `--quiet` 即可关闭诊断信息。在子命令中，`flags.port` 为 `undefined`，而 `input.flags.port` 为 `4`。Command Action 仍会拿到自己的带类型 `flags.port`。
 
-扩展还可以注册顶层命令，其用法与通过 `.add()` 添加的命令相同 (包括带类型的 `run()` 路径) ：
+扩展还可以为其挂载命令添加子命令 (挂载到根命令时即为顶层命令) ，这些子命令与 `.add()` 添加的命令用法相同 (包括带类型的 `run()` 路径) ：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-diagnostics.ts
@@ -123,43 +153,15 @@ $ my-cli doctor
 checking my-cli
 ```
 
-插件贡献的命令只有在 `include` 中列出时，才会成为 [MCP 工具](/zh-Hans/docs/modules/mcp#tools)；flag 与命令之间的名称冲突会由[定义检查](/zh-Hans/docs/api/crust#definition-checks)捕获。[`@crustjs/mcp`](/zh-Hans/docs/modules/mcp) 正是通过这种模式来安装其 `mcp` 命令的。
+插件贡献的命令只有被 `include` 指定时才会成为 [MCP 工具](/zh-Hans/docs/modules/mcp#tools)，而标志与命令的名称冲突会由[定义检查](/zh-Hans/docs/api/crust#definition-checks)捕获。[`@crustjs/mcp`](/zh-Hans/docs/modules/mcp) 正是通过这种模式来安装其 `mcp` 命令的。
 
 ## 拥有定义键 [#own-a-definition-key]
 
-包可以通过模块扩充 (`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 或 `CommandExtras`) 为参数、flag 或命令定义添加自己的可选键，并通过 `.owns()` 声明对该键的所有权。[`crustjs/completion`](/zh-Hans/docs/modules/completion#live-values) 正是以这种方式拥有其 `complete` 键：
+包可以通过模块扩充 (`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 或 `CommandExtras`) 为参数、标志 或命令定义添加自己的可选键，并通过 `.owns()` 声明对该键的所有权。[`crustjs/completion`](/zh-Hans/docs/modules/completion#live-values) 正是以这种方式拥有其 `complete` 键：
 
-```ts title="acme-hints/index.ts"
-import { defineExtension } from "crustjs";
-
-declare module "crustjs" {
-  interface FlagExtras {
-    /** Printed when the flag is left out. */
-    hint?: string;
-  }
-}
-
-export const hints = defineExtension("acme:hints")
-  .owns({ flags: { hint: true } })
-  .preRun(({ command, input, stderr }) => {
-    for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
-    }
-  })
-  .factory((extension) => extension);
-```
-
-```ts title="cli.ts"
-import { Crust, execute } from "crustjs";
-import { hints } from "acme-hints";
-
-const app = new Crust("deploy")
-  .extend(hints())
-  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
-
-await execute(app);
-```
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-hints.ts
+</include>
 
 ```sh
 $ deploy
@@ -174,29 +176,28 @@ deploying to the default region
 
 ## 钩子 [#hooks]
 
-完成路由和解析后，每次调用都会运行以下钩子：
-
-```text
-setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
-                      └─ no handler and no action → validation → noAction
-```
+根据所需的输入以及是否需要在失败时运行，选择合适的钩子：
 
 <include lang="ts" meta="title=&#x22;hooks.ts&#x22; twoslash">
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-| 钩子        | 运行时机                                                                                                           | 适用场景                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `setup`     | 每次调用都会运行，按 `.extend()` 顺序执行；通过 `ctx.defer()` 注册清理操作                                         | 处理颜色、日志级别等进程设置                                                              |
-| `.handle()` | 传入对应 标志 时运行；以 `handled` 结束本次调用                                                                    | 接管执行流程的 标志，例如 `--help`                                                        |
-| `noAction`  | 既没有 action 也没有处理器时运行 (每个应用只能有一个) ，在校验之后执行；纯命令组会跳过校验，但不会跳过该钩子       | 兜底处理，例如为命令组显示帮助                                                            |
-| `defaults`  | 在 action 之前运行，按 `.extend()` 顺序执行，位于 `setup` 之后、`preRun` 之前                                      | 从配置文件或上次运行中读取的值；参见[提供已存储的值](#supply-stored-values)               |
-| `preRun`    | 在 action 之前按 `.extend()` 顺序运行。返回的回调会在所有 `preRun` 钩子之后运行，但仍在校验之前。                  | 登录检查、弃用警告；在返回的回调中进行交互式提示                                          |
-| `onResult`  | 在 action 的结果通过校验后运行，直到做出第一个决策为止                                                             | [共享默认退出码或兜底输出器](#handle-command-results)                                     |
-| `postRun`   | 在每次进入钩子阶段的调用结束后运行，按相反顺序执行                                                                 | 报告或审计执行结果                                                                        |
-| `onError`   | `execute()` 失败时运行 (包括路由/argv 语法错误) ，按 `.extend()` 顺序执行；通过 `ctx.defer()` 注册渲染后的清理操作 | 自定义错误输出；参见[错误处理](/zh-Hans/docs/guide/error-handling#customize-error-output) |
+| 钩子        | 运行时机                                                                                                                       | 适用场景                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `setup`     | 该路径上的每次调用都会运行，由外向内执行 (同一作用域内按 `.extend()` 顺序) ；通过 `ctx.defer()` 注册清理操作                   | 处理颜色、日志级别等进程或子树设置                                                        |
+| `.handle()` | 传入对应 flag 时运行 (在作用域内) ；以 `handled` 结束本次调用                                                                  | 接管执行流程的 flag，例如 `--help`                                                        |
+| `noAction`  | 既没有 action 也没有处理器时运行 (任一命令路径上最多只能有一个) ，在校验之后执行；纯命令组会跳过校验，但不会跳过该钩子         | 兜底处理，例如为命令组显示帮助                                                            |
+| `defaults`  | 在 action 之前运行，由内向外执行，位于 `setup` 之后、`preRun` 之前                                                             | 从配置文件或上次运行中读取的值；参见[提供已存储的值](#supply-stored-values)               |
+| `preRun`    | 在 action 之前由外向内运行。返回的回调会在所有 `preRun` 钩子之后运行，但仍在校验之前。                                         | 登录检查、弃用警告；在返回的回调中进行交互式提示                                          |
+| `onResult`  | 在 action 的结果通过校验后运行，由内向外执行，直到做出第一个决策为止                                                           | [共享默认退出码或兜底输出器](#handle-command-results)                                     |
+| `postRun`   | 在每次进入钩子阶段的调用结束后，对已进入的作用域由内向外运行 (同一作用域内按 `.extend()` 的相反顺序)                           | 报告或审计执行结果                                                                        |
+| `onError`   | `execute()` 失败时运行 (包括路由/argv 语法错误) ，对已进入/已匹配的作用域由外向内执行；通过 `ctx.defer()` 注册渲染后的清理操作 | 自定义错误输出；参见[错误处理](/zh-Hans/docs/guide/error-handling#customize-error-output) |
 
-扩展提供的命令 (例如 `help deploy`) 同样会触发 `preRun`。若要让某个命令绕过检查放行，请将 `command.extension` 与该扩展的 `id` 进行比对：
+只有挂载在所路由命令路径上的扩展才会运行钩子；兄弟子树上的扩展永远不会运行。
+
+- **初始化失败：** 如果外层扩展的 `setup` 抛出异常，后代作用域将永远不会被进入——`onError` 和 `postRun` 只会为失败的 setup 所在及其上层的作用域运行，`defer()` 注册的清理操作按 LIFO 顺序依次执行。
+- **路由或 argv 失败：** `onError` 会对匹配到的命令前缀上的扩展由外向内运行，但不会运行 `setup`，也不会获取 Context。
+- **扩展命令：** 扩展提供的命令 (例如 `help deploy`) 同样会触发 `preRun`。若要让某个命令绕过检查放行，请将 `command.extension` 与该扩展的 `id` 进行比对：
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -205,8 +206,9 @@ setup → renderer → handle → defaults → preRun → validation → action 
 [取消](/zh-Hans/docs/api/errors#cancellation)会跳过 `onError` 和渲染器的 `error`，但 `postRun` 仍能拿到失败的结果。
 
 <Callout type="warn">
-  钩子中拿到的 标志 是**校验前的值**，而不是 schema 的输出结果；拥有 标志 的 Context 仅在校验之后
-  才可用 (`noAction`、`onResult`、`postRun`) 。使用这些值之前请先自行检查。
+  钩子拿到的输入是**校验前的值**，而不是 schema 的输出结果。在校验之前读取拥有 flag 的 Context
+  会被拒绝。纯命令组可能未经校验就进入 `noAction`。在 `postRun` 中读取此类 Context 之前， 请先确认
+  action 已执行完成：已处理的 flag 和提前发生的失败同样可能跳过校验。
 </Callout>
 
 有关钩子的确切执行时机、错误输出器的优先级、`postRun` 的结果以及 `.extend()` 的顺序，请参见 [`ExtensionHooks`](/zh-Hans/docs/api/types#extensionhooks) 和[调用顺序](/zh-Hans/docs/api/crust#invocation-order)。
@@ -231,7 +233,9 @@ $ check format --json
 # exit 1
 ```
 
-**将具体的处理器放在通用的兜底逻辑之前。** 两个扩展都能识别 `"changed"`，因此 `changes` 会先运行，`text` 永远不会收到它。对于 `"clean"`，`changes` 不予处理，由 `text` 打印该值。各扩展的决策不会合并：即使 `changes` 只返回 `{ exitCode: 1 }`，Crust 仍会跳过 `text`。
+**在同一作用域内，将具体的处理器放在通用的兜底逻辑之前。** 两个扩展都能识别 `"changed"`，因此 `changes` 会先运行，`text` 永远不会收到它。对于 `"clean"`，`changes` 不予处理，由 `text` 打印该值。各扩展的决策不会合并：即使 `changes` 只返回 `{ exitCode: 1 }`，Crust 仍会跳过 `text`。
+
+如需将同一个 `check` 挂载到宿主命令下，请使用 `defineCommand("cli").extend(text, json()).add(check)`。本地的 `changes` 处理器会先运行，因此 `cli check format` 仍以退出码 1 退出。只有它不予处理的结果才会交给宿主的 `text` 处理器。
 
 面向用户阅读的格式化逻辑应保留在 `print` 中——只有该回调能拿到输出流。命令自身的 `.print()` 或渲染器 (例如 [`json()`](/zh-Hans/docs/modules/extensions/json)) 替换的是兜底输出器，而非退出码，因此 `.extend()` 与 `json()` 的先后顺序不会影响输出。
 
@@ -239,10 +243,13 @@ $ check format --json
 
 ### 钩子上下文 [#hook-context]
 
-读取 `ctx.flags` 可获取此扩展自身的 flag，以及它通过 `.use()` 引入的各个 Context 的 flag。读取 [`ctx.input`](/zh-Hans/docs/api/types#extensioninput) 可查看路由到的命令：
+读取 `ctx.flags` 可获取此扩展自身作用范围内的 flag，以及它通过 `.use()` 引入的各个 Context 的 flag。读取 [`ctx.input`](/zh-Hans/docs/api/types#extensioninput) 可查看路由到的命令：
 
 - `ctx.input.args` 和 `ctx.input.flags` 存放所选命令在 schema 转换之前绑定的值。使用前请先收窄其类型。
 - `ctx.input.sources` 会报告每个值的来源 (参见 [`ValueSource`](/zh-Hans/docs/api/types#valuesource)) 。要判断用户是否传入了 `--port`，应检查 `ctx.input.sources.flags.port === "argv"`，而不是检查键是否存在。
+- [`ctx.scope`](/zh-Hans/docs/api/types#extensionscope) 提供此扩展所挂载命令的 `{ path, command }`，与路由到的命令 (`ctx.command` / `ctx.commandPath`) 及应用根命令 (`ctx.rootCommand`) 均无关。`ctx.scope.path` 和 `ctx.commandPath` 都是以根命令名称开头的绝对规范路径。
+- `ctx.commandPathOf(definition)` 会在**此扩展所挂载的子树** (`ctx.scope.command`) 中按定义的身份进行查找，并返回从应用根命令开始的**绝对**规范路径 (若在该子树中未找到，则返回 `undefined`) 。
+- `ctx.parseCommandArgv(path, argv)` 接受以根命令名称开头的**绝对**规范路径，并针对该命令解析 `argv`，但不会运行钩子、Context 设置或 action。
 
 有关命令快照、I/O 和辅助工具，请参阅 [`ExtensionContext`](/zh-Hans/docs/api/types#extensioncontext)。
 
@@ -275,7 +282,7 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-`defaults` 在 action 运行前执行，且只填充已声明、但尚未由 argv、`env`、类型化的 `run()` 输入或 `setup` 提供值的键；对于同一个键，按 `.extend()` 顺序排在最前的钩子优先生效。对于设置了 `env: "ACME_TOKEN"` 的必需 `token` 标志，缺少该标志时的错误信息会同时列出这两项：
+`defaults` 在 action 运行前执行，且只填充已声明、但尚未由 argv、`env`、类型化的 `run()` 输入或 `setup` 提供值的键；每个键优先由最近的作用域提供。在同一作用域内，按 `.extend()` 顺序排在最前的钩子优先生效。对于设置了 `env: "ACME_TOKEN"` 的必需 `token` 标志，缺少该标志时的错误信息会同时列出这两项：
 
 ```sh
 $ acme deploy
@@ -288,11 +295,13 @@ Error: Missing required flag "--token". You can also:
 
 ### 渲染器 [#renderers]
 
-每个应用可以有一个扩展通过 `.renderer(select)` 返回 [`Renderer`](/zh-Hans/docs/api/types#renderer) (或返回 `undefined` 以保留 Core 的默认行为) ，从而控制 action 和 Context 输出的渲染方式：
+每个应用可以有一个根级扩展通过 `.renderer(select)` 返回 [`Renderer`](/zh-Hans/docs/api/types#renderer) (或返回 `undefined` 以保留 Core 的默认行为) ，从而控制 action 和 Context 输出的渲染方式：
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
+
+设置 `.renderer()` 后，扩展会自动变为仅限根级使用——即使未指定 `{ scope: "root" }`，将其挂载到非根命令也会失败，并报告 `DEFINITION` (`root-only-extension`)。一个应用中最多只能有一个扩展设置 `.renderer()` (`duplicate-renderer`)。
 
 让渲染器返回 `interactive: false`，即可在本次调用中禁用交互式提示，[JSON](/zh-Hans/docs/modules/extensions/json) 就是这样做的。请在延迟执行的 `preRun` 回调或 action 中提问，切勿在 `setup` 中提问：在渲染器尚未选定时，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 会返回 `false`。
 
@@ -300,7 +309,7 @@ Error: Missing required flag "--token". You can also:
 
 ## 依赖注入 [#dependency-injection]
 
-扩展可以通过 `.provide()` 在整个应用范围内注册 [Contexts](/zh-Hans/docs/guide/contexts)，并在钩子中通过 `.use()` 使用这些 Contexts：
+扩展可以通过 `.provide()` 为其挂载的命令及其子树提供默认的 [Contexts](/zh-Hans/docs/guide/contexts)，并在钩子中通过 `.use()` 使用这些 Contexts：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22; twoslash">
   ../../../examples/guide/extensions-providers.ts
@@ -312,10 +321,11 @@ ready
 outcome: completed
 ```
 
-- 钩子只能读取通过 `.use()` 声明的 Context；如果某个扩展既要提供又要读取同一个 Context，就需要同时链式调用 `.provide()` 和 `.use()`。若要改用应用提供的 Context，请不要在扩展上调用 `.provide()`，而应在 `.extend()` 之前在应用上调用 `.provide()`。
-- 已提供的 Context 的[文档章节](/zh-Hans/docs/guide/contexts#documentation-owned-by-a-context)只会在根命令上出现一次。
+- 钩子只能读取通过 `.use()` 声明的 Context；如果某个扩展既要提供又要读取同一个 Context，就需要同时链式调用 `.provide()` 和 `.use()`。若要改用挂载命令或其祖先命令提供的 Context，请不要在扩展上调用 `.provide()`，而应在该命令上调用 `.provide()`。
+- 在命令或祖先命令上显式调用的 `.provide()` 始终优先于扩展提供的默认值。
+- 已提供的 Context 的[文档章节](/zh-Hans/docs/guide/contexts#documentation-owned-by-a-context)只会在挂载命令上出现一次。
 
-已提供的 Context 的 [flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context) 会由以下命令解析：根命令、其内联的 `.command()` 子命令，以及通过 `.use()` 使用该 Context 或[该扩展](#use-an-extensions-contexts-from-a-command)的命令：
+当扩展仅提供某个 Context 时，该 Context 的 [flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context) 会由通过 `.use()` 使用该 Context 或[该扩展](#use-an-extensions-contexts-from-a-command)的命令解析：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#use-site
@@ -328,7 +338,7 @@ $ my-cli list --yes
 Error: Unknown flag "--yes"
 ```
 
-当扩展自身的钩子对 Context 调用 `.use()` 时，由于钩子会在每个命令上运行，每个命令都会解析该 Context 的 flag：
+当扩展自身的钩子对 Context 调用 `.use()` 时，由于其钩子会在其子树中的每个命令上运行，该子树中的每个命令都会解析该 Context 的 flag：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#hooks
@@ -336,17 +346,17 @@ Error: Unknown flag "--yes"
 
 ## 必需的根元数据 [#required-root-metadata]
 
-需要 `version` 的扩展可以通过 `defineExtension<"version">(id)` 声明这一要求：
+若要将 `version` 设为必需，请在根上声明该扩展。将其 id 保存在常量中并传入 `typeof id`，以便 TypeScript 仍能检查重复和缺失的扩展：
 
 <include lang="ts" meta="title=&#x22;metadata.ts&#x22; twoslash">
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-如果根未声明 `version`，TypeScript 会拒绝 `.extend(stamp)` (该检查由 `tsc` 和 [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 执行，而不是在运行时进行) 。如需了解在指定元数据时如何让 id 保持为字面量类型，请参阅 [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey)。
+如果根未声明 `version`，TypeScript 会拒绝 `.extend(stamp)` (该检查由 `tsc` 和 [`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 执行，而不是在运行时进行) ；而在根以下的层级挂载 `stamp` 则会失败，并报出 `root-only-extension` 错误。子命令自身的 `version` 永远不会成为宿主应用的版本。如需了解在指定元数据时如何让 id 保持为字面量类型，请参阅 [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey)。
 
 ## 命令章节 [#command-sections]
 
-使用 `.sections()` 添加文档。`command: []` 作用于根命令；`command: ["deploy"]` 作用于 `deploy` 子命令：
+使用 `.sections()` 添加文档。回调函数会接收挂载命令在编写时的快照，每个贡献项的 `command` 路径都相对于该挂载命令 (`[]` 表示挂载命令本身，`["deploy"]` 表示其 `deploy` 子命令) ：
 
 <include lang="ts" meta="title=&#x22;sections.ts&#x22;">
   ../../../examples/guide/extensions-sections.ts
@@ -363,20 +373,24 @@ Environment:
 
 ## 构建钩子 [#build-hooks]
 
-构建钩子负责返回文件，再由 Crust 写入磁盘。下面这个钩子会将冻结的 Command Snapshot 保存为 JSON：
+构建钩子接收 `{ snapshot, scope }`，即完整且已冻结的根 Command Snapshot，以及该扩展在此命令树中的 [`scope`](/zh-Hans/docs/api/types#extensionscope) (`{ path, command }`) ，并返回由 Crust 写入的文件：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts
 </include>
 
-`crust build` 会列出所有写入了文件的扩展：
+`crust build` 会列出每个写入了文件的扩展：
 
 ```text
 Generated · my-cli
 ─ acme:manifest  1 file
 ```
 
-请将文件放在扩展专属的目录下 (例如 `acme-manifest/`) ；直接放在顶层的零散文件不会被复制到暂存包中。各钩子按注册顺序依次运行，且基于同一份初始快照。详见 [`ExtensionBuildContext`](/zh-Hans/docs/api/types#extensionbuildcontext) 和 [`BuildFile`](/zh-Hans/docs/api/types#buildfile)。
+- 请将文件放在扩展专属的目录下 (例如 `acme-manifest/`) ；顶层的零散文件不会被复制到暂存的包中。
+- 每个构建钩子收到的初始根快照都相同。构建钩子会在命令树中的每个挂载位置各运行一次，即使同一个命令定义被多次挂载 (例如通过 `.as()`) 也是如此。
+- 如果同一个扩展在多个挂载位置运行，并返回路径完全相同、字节内容也完全一致的构建产物，Crust 会自动去重，只写入一次文件。若同一挂载位置内出现重复路径、同一路径对应不同内容、路径仅大小写不同而冲突，或文件与目录相互重叠，构建会在写入前失败。
+
+请参阅 [`ExtensionBuildContext`](/zh-Hans/docs/api/types#extensionbuildcontext) 和 [`BuildFile`](/zh-Hans/docs/api/types#buildfile)。
 
 ## 章节的消费方 [#section-consumers]
 

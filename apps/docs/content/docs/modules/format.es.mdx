@@ -57,7 +57,7 @@ Algunos clústeres de caracteres poco comunes pueden ocupar un ancho distinto en
 ## Ajuste de líneas y truncamiento [#wrapping-and-truncation]
 
 - `wrap(text, width, { hard? })` ajusta el texto entre palabras y conserva los saltos de línea explícitos. Una palabra larga ocupa su propia línea. Establece `hard: true` para dividirla entre grafemas. Un grafema más ancho que la línea se mantiene entero, incluso con un ancho de uno.
-- `truncate(text, width, { ellipsis? })` recorta el final solo cuando hace falta. El marcador (por defecto, `…`) cuenta para el ancho. Usa `ellipsis: ""` para no mostrar ningún marcador. Si ni siquiera cabe el marcador, solo aparece la parte inicial que entra.
+- `truncate(text, width, { ellipsis? })` aplica un único límite de ancho a toda la cadena. Si quieres un límite por línea, trunca cada línea por separado. El marcador (por defecto, `…`) cuenta para el ancho. Usa `ellipsis: ""` para no mostrar ningún marcador. Si ni siquiera cabe el marcador, solo aparece la parte inicial que entra.
 
 Ambas funciones mantienen intactas las secuencias de escape y los grafemas. Los estilos SGR y los enlaces OSC 8 se cierran al final de cada línea y se reanudan en la siguiente, de modo que el relleno y las celdas contiguas quedan fuera de ellos.
 

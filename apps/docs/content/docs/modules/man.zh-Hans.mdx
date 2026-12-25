@@ -13,12 +13,12 @@ npm install crustjs
 ## 快速示例 [#quick-example]
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
+import { defineCommand, execute } from "crustjs";
 import { man } from "crustjs/man";
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .extend(man())
-  .command("remote", (remote) => remote.command("add", (add) => add.action(() => {})));
+  .add(defineCommand("remote").add(defineCommand("add").action(() => {})));
 
 await execute(app);
 ```
@@ -33,7 +33,7 @@ await execute(app);
 
 ## `man(options?)` [#manoptions]
 
-`man()` 只会注册一个[构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts)，在运行时不会写入任何内容。执行 `crust build` 时，它会为每个可见命令生成 `man/<name>.<section>`，将这些页面复制到暂存的包中，在根包的 `man` 字段中列出它们，并记录在 `crust:man` 下。
+`man()` 仅限在根级使用 (`{ scope: "root" }`) ，并且只会注册一个[构建钩子](/zh-Hans/docs/modules/crust#extension-artifacts)，在运行时不会写入任何内容。执行 `crust build` 时，它会为每个可见命令生成 `man/<name>.<section>`，将这些页面复制到暂存的包中，在根包的 `man` 字段中列出它们，并记录在 `crust:man` 下。
 
 - **页面命名：** 使用以 `-` 连接的完整命令路径，正如 `git-commit(1)` 对应的是 `git commit` 的文档：`my-cli remote add` 对应 `my-cli-remote-add.1`，可通过 `man my-cli-remote-add` 查看。根页面使用根命令名称，[`crust build` 要求该名称与已安装的命令一致](/zh-Hans/docs/modules/crust#commands-and-entries-bin)。
 - **隐藏命令：** 隐藏命令及其下的所有命令都不会生成页面。
@@ -106,7 +106,7 @@ console.log(source.startsWith(".Dd ")); // => true
 - **日期**：未设置 `date` 时，`.Dd` 会优先使用 `SOURCE_DATE_EPOCH` (若已设置，按 UTC 计算) ，否则使用当前本地日期，格式为 mdoc 要求的英文 `Month D, YYYY` 形式。
 
 ```ts
-new Crust("my-cli", {
+defineCommand("my-cli", {
   sections: [{ title: "FILES", body: "~/.config/my-cli.json", only: [man] }],
 });
 ```

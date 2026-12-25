@@ -3,7 +3,7 @@ title: Extensiones
 description: Agrega flags, comandos, hooks y archivos generados compartidos a tu CLI.
 ---
 
-Las extensiones añaden funcionalidad a toda tu CLI. Empieza con las integradas para la ayuda, la salida de la versión, el control del color y las sugerencias de comandos:
+Las extensiones añaden funcionalidad a un comando y a su subárbol. Empieza en la raíz de la aplicación con las integradas para la ayuda, la salida de la versión, el control del color y las sugerencias de comandos:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-install.ts
@@ -21,11 +21,41 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - El orden de `.extend()` no cambia la prioridad de los handlers de flags: prevalece el primer flag que aparece en la línea de comandos (`--help --version` muestra la ayuda y `--version --help`, la versión).
 - `--no-color` también se aplica a la salida de la ayuda.
 
-Llama a `.extend()` en el builder raíz. Consulta las [extensiones integradas](/es/docs/modules/extensions) para ver la lista completa.
+Consulta los [ámbitos de las extensiones integradas](/es/docs/modules/extensions#exports) antes de adjuntar una a un comando reutilizable.
+
+## Ámbito y ubicación [#scope-and-placement]
+
+Todos los comandos usan `defineCommand()`, así que un comando reutilizable puede adjuntar sus propias extensiones de subárbol y seguir ejecutándose de forma independiente o acoplarse a una CLI anfitriona con `.add()` o `.as()`:
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-scoped.ts
+</include>
+
+```sh
+$ acme replica invoice 7 --approved
+policy scope: acme replica (invoice at acme replica invoice)
+invoice 7: paid
+$ acme replica invoice 7 --approved --json
+policy scope: acme replica (invoice at acme replica invoice)
+{"invoice":"7","status":"paid"}
+$ acme status --approved
+Error: Unknown flag "--approved"
+# exit 2
+$ acme billing invoice 7 --summary
+Error: Unknown flag "--summary"
+# exit 2
+$ acme billing invoice 7
+Error: Pass --approved under "acme billing"
+# exit 1
+```
+
+- **Subárbol (valor predeterminado):** `.flags()`, los comandos que aporta, las secciones y los handlers locales pertenecen al comando al que se adjunta (`billing` o `replica`). Las flags globales, los valores predeterminados del proveedor y los hooks llegan a descendientes como `invoice`, pero no a hermanos como `status`.
+- **Solo raíz:** usa `{ scope: "root" }` para políticas que abarcan toda la CLI y para los metadatos de la raíz. Un [renderer](#renderers) hace que su extensión sea automáticamente exclusiva de la raíz. Instala estas extensiones en la CLI anfitriona para que el comando siga siendo reutilizable.
+- **Reutilización:** las ramas hermanas pueden compartir un id de extensión, pero una misma ruta no puede contenerlo dos veces. Consulta [comprobaciones de ubicación y colisiones](/es/docs/api/crust#extendextensions).
 
 ## Usar los Contexts de una extensión desde un comando [#use-an-extensions-contexts-from-a-command]
 
-Un [comando reutilizable](/es/docs/guide/contexts#use-from-a-reusable-command) puede pasar una extensión, o su factory, a `.use()` para consumir todos los Contexts que proporciona esa extensión sin tener que importar las factories de los Contexts:
+Cualquier comando (raíz o subcomando) puede pasar una extensión, o su factory, a [`.use()`](/es/docs/guide/contexts#declare-dependencies) para consumir todos los Contexts que proporciona esa extensión sin tener que importar las factories de los Contexts:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-use.ts#use
@@ -36,7 +66,7 @@ $ my-cli now
 12:00
 ```
 
-Tanto `.use(time)` como `.use(time())` exponen `ctx.clock` y analizan sus flags. TypeScript exige esos Contexts allí donde se añade el comando; en tiempo de ejecución, una app que no instala la extensión lanza un error `DEFINITION` (`missing-extension`) cuando el comando se prepara en su primer uso o durante `snapshot()`.
+Tanto `.use(time)` como `.use(time())` exponen `ctx.clock` y analizan sus flags. Instala la extensión en el comando o en uno de sus ancestros. Proporcionar un Context con el mismo nombre no instala la extensión. TypeScript rechaza en el punto de entrada el id de una extensión conocida que falte. La preparación comprueba los registros dinámicos e informa de `DEFINITION` (`missing-extension`).
 
 ## Crea la tuya [#write-your-own]
 
@@ -72,18 +102,18 @@ Devuelve una cadena de llamadas sobre la extensión recibida para conservar su i
 
 ### IDs y builders [#ids-and-builders]
 
-Cada `defineExtension(id)` recibe un id no vacío y sin espacios sobrantes (por convención, `<scope>:<name>`, como `acme:preview`) que se usa en errores, resultados `handled`, instantáneas y [consumidores de secciones](#section-consumers). Pasa directamente la variable de la extensión (`only: [help]`, `outcome.by === help.id`) en lugar de una cadena literal para que las erratas fallen en tiempo de compilación.
+Pasa a `defineExtension()` un id no vacío y sin espacios sobrantes, como `acme:preview`. Haz referencia a la extensión (`only: [help]`, `outcome.by === help.id`) en lugar de repetir el id, para que TypeScript detecte las erratas.
 
-- Los métodos del builder, salvo `.factory()`, devuelven nuevas extensiones congeladas (sin paso de compilación). Declara los flags y los Contexts antes de los hooks que los leen.
-- Registra cada id una sola vez por app. Pasa solo el handle configurado a [`.extend()`](/es/docs/api/crust#extendextensions) en lugar de la versión base y la configurada.
+- Los métodos del builder, salvo `.factory()`, devuelven nuevas extensiones inmutables (sin paso de compilación). Declara los flags y los Contexts antes de los hooks que los leen.
+- Pasa solo el handle configurado a [`.extend()`](/es/docs/api/crust#extendextensions) en lugar de la versión base y la configurada.
 
 Consulta [`ExtensionBuilder`](/es/docs/api/types#extensionbuilder) y [`Extension`](/es/docs/api/types#extension).
 
 ## Flags y comandos propios [#owned-flags-and-commands]
 
-Usa `.flags()` para un flag que pertenece solo al comando raíz, como `--version`. Usa `.globalFlags()` para un flag que funciona en todos los comandos, como el `--preview` anterior. Ambos aceptan las mismas definiciones que el `.flags()` de un comando. El alcance depende del comando seleccionado, no de la posición del flag en la línea de comandos.
+Usa `.flags()` para un flag que pertenezca solo al comando al que se adjunta (la raíz cuando se adjunta en la raíz, o el subcomando cuando se adjunta a un subcomando), como `--version` en la raíz. Usa `.globalFlags()` para un flag que funcione en el comando al que se adjunta y en todos los descendientes de su subárbol, como `--preview` más arriba. Ambos aceptan las mismas definiciones que el `.flags()` de un comando. El ámbito depende del comando seleccionado, no de la posición del flag en la línea de comandos.
 
-Si un flag exclusivo de la raíz necesita un flag global, declara primero el global en la misma extensión:
+Si un flag local de una extensión necesita un flag global, declara primero el global en la misma extensión:
 
 ```ts
 const format = defineExtension("app:format")
@@ -91,13 +121,13 @@ const format = defineExtension("app:format")
   .flags({ jq: { type: "string", requires: ["json"] } });
 ```
 
-Lo contrario no es válido: un flag global debe funcionar en comandos donde no existe el flag exclusivo de la raíz.
+Lo contrario no es válido: un flag global debe funcionar en los descendientes donde no existe el flag local.
 
-Registra la extensión antes de un `.command()` en línea para que su acción pueda leer los flags globales por nombre. Un `defineCommand()` independiente no sabe qué aplicación lo instalará. Si su acción necesita una entrada compartida, declara en su lugar una [dependencia de Context](/es/docs/guide/contexts#flags-owned-by-a-context).
+Registra la extensión antes de `.action()` en el comando al que se adjunta si la acción de ese comando lee su flag por nombre. Un subcomando independiente definido con `defineCommand()` no sabe qué padre lo instalará; si su acción necesita una entrada compartida, declara en su lugar una [dependencia de Context](/es/docs/guide/contexts#flags-owned-by-a-context) con `.use()`.
 
-Los flags de una extensión configuran la invocación y no el comando, por lo que [`--input`](/es/docs/modules/extensions/json-input), `schema` y [MCP](/es/docs/modules/mcp#tools) los omiten; usa un [Context proporcionado](#dependency-injection) para los flags que deban establecer los agentes.
+Los flags de una extensión configuran la invocación, no el comando, por lo que [`--input`](/es/docs/modules/extensions/json-input), `schema` y [MCP](/es/docs/modules/mcp#tools) los omiten; usa un [Context proporcionado](#dependency-injection) para los flags que deban establecer los agentes.
 
-En un hook de una extensión, `flags` se rige por **las declaraciones, no por los nombres**. Un flag exclusivo de la raíz sigue ausente en un comando hijo aunque este declare un flag con el mismo nombre y tipo. Si quieres el valor del comando seleccionado, lee `input.flags` en su lugar:
+En un hook de extensión, `flags` se rige por **declaraciones, no por nombres**. Un flag local sigue ausente en los descendientes aunque alguno de ellos declare un flag con el mismo nombre y tipo. Si quieres el valor del comando seleccionado, lee `input.flags`:
 
 <include lang="ts" meta="title=&#x22;ports.ts&#x22;">
   ../../../examples/guide/extensions-input.ts
@@ -110,9 +140,9 @@ $ tool serial --port 4
 serial: 4
 ```
 
-Ambos puertos son números, pero solo la invocación raíz configura el servidor. Añade `--quiet` a cualquiera de los dos comandos para suprimir el diagnóstico. En el hijo, `flags.port` es `undefined` e `input.flags.port` es `4`. La Command Action sigue recibiendo su propio `flags.port` tipado.
+Ambos puertos son números, pero solo el comando al que se adjunta configura el servidor. Añade `--quiet` a cualquiera de los dos comandos para suprimir el diagnóstico. En el hijo, `flags.port` es `undefined` e `input.flags.port` es `4`. La Command Action sigue recibiendo su propio `flags.port` tipado.
 
-Una extensión también puede instalar comandos de nivel superior, que funcionan igual que los comandos de `.add()` (incluidas las rutas tipadas de `run()`):
+Una extensión también puede aportar subcomandos al comando al que se adjunta (comandos de nivel superior si se adjunta en la raíz), que funcionan igual que los comandos de `.add()` (incluidas las rutas tipadas de `run()`):
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-diagnostics.ts
@@ -123,43 +153,15 @@ $ my-cli doctor
 checking my-cli
 ```
 
-Los comandos aportados solo se convierten en [herramientas MCP](/es/docs/modules/mcp#tools) cuando `include` los menciona, y las [comprobaciones de definición](/es/docs/api/crust#definition-checks) detectan los conflictos de nombres entre flags y comandos. [`@crustjs/mcp`](/es/docs/modules/mcp) utiliza este patrón para instalar su comando `mcp`.
+Los comandos aportados solo se convierten en [herramientas MCP](/es/docs/modules/mcp#tools) cuando `include` los incluye explícitamente, y los conflictos de nombres entre flags y comandos se detectan mediante las [comprobaciones de definición](/es/docs/api/crust#definition-checks). [`@crustjs/mcp`](/es/docs/modules/mcp) usa este patrón para instalar su comando `mcp`.
 
 ## Reclamar una clave de definición [#own-a-definition-key]
 
 Un paquete puede añadir su propia clave opcional a las definiciones de argumentos, flags o comandos mediante la ampliación de módulos (`ArgExtras`, `FlagExtras`, `ValueFlagExtras` o `CommandExtras`) y reclamarla con `.owns()`. Así es como [`crustjs/completion`](/es/docs/modules/completion#live-values) reclama su clave `complete`:
 
-```ts title="acme-hints/index.ts"
-import { defineExtension } from "crustjs";
-
-declare module "crustjs" {
-  interface FlagExtras {
-    /** Printed when the flag is left out. */
-    hint?: string;
-  }
-}
-
-export const hints = defineExtension("acme:hints")
-  .owns({ flags: { hint: true } })
-  .preRun(({ command, input, stderr }) => {
-    for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
-    }
-  })
-  .factory((extension) => extension);
-```
-
-```ts title="cli.ts"
-import { Crust, execute } from "crustjs";
-import { hints } from "acme-hints";
-
-const app = new Crust("deploy")
-  .extend(hints())
-  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
-
-await execute(app);
-```
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-hints.ts
+</include>
 
 ```sh
 $ deploy
@@ -174,29 +176,28 @@ Consulta [`ArgExtras`, `FlagExtras`, `ValueFlagExtras` y `CommandExtras`](/es/do
 
 ## Hooks [#hooks]
 
-Tras el enrutamiento y el análisis, cada invocación ejecuta estos hooks:
-
-```text
-setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
-                      └─ no handler and no action → validation → noAction
-```
+Elige un hook según las entradas que necesite y si debe ejecutarse en caso de fallo:
 
 <include lang="ts" meta="title=&#x22;hooks.ts&#x22; twoslash">
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-| Hook        | Se ejecuta                                                                                                                                                           | Úsalo para                                                                                                                          |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `setup`     | En cada invocación, en el orden de `.extend()`; registra el cleanup con `ctx.defer()`                                                                                | Ajustes del proceso, como el color o el nivel de log                                                                                |
-| `.handle()` | Cuando se pasa su flag; finaliza la invocación como `handled`                                                                                                        | Flags que toman el control, como `--help`                                                                                           |
-| `noAction`  | Si no hay acción ni handler (uno por app), después de la validación; los grupos sin comando omiten la validación, pero no el hook                                    | Alternativas como la ayuda de un grupo de comandos                                                                                  |
-| `defaults`  | Antes de una acción, en el orden de `.extend()`, después de `setup` y antes de `preRun`                                                                              | Valores de un archivo de configuración o de la última ejecución; consulta [Proporcionar valores almacenados](#supply-stored-values) |
-| `preRun`    | En el orden de `.extend()`, antes de una acción. Los callbacks devueltos se ejecutan tras todos los hooks `preRun`, aún antes de la validación.                      | Comprobaciones de inicio de sesión, avisos de obsolescencia; prompts en los callbacks devueltos                                     |
-| `onResult`  | Después de que el resultado de una acción supere la validación, hasta la primera decisión                                                                            | [Compartir un código de salida predeterminado o un printer alternativo](#handle-command-results)                                    |
-| `postRun`   | Después de cada invocación que haya llegado a los hooks, en orden inverso                                                                                            | Informar del resultado o auditarlo                                                                                                  |
-| `onError`   | Fallos de `execute()` (incluidos los de enrutamiento o sintaxis de argv), en el orden de `.extend()`; registra el cleanup posterior al renderizado con `ctx.defer()` | Salida de errores personalizada; consulta [Gestión de errores](/es/docs/guide/error-handling#customize-error-output)                |
+| Hook        | Se ejecuta                                                                                                                                                                                                               | Úsalo para                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `setup`     | En cada invocación de esta ruta, de exterior a interior (en el orden de `.extend()` dentro de un ámbito); registra el cleanup con `ctx.defer()`                                                                          | Ajustes del proceso o del subárbol, como el color o el nivel de log                                                                 |
+| `.handle()` | Cuando se pasa su flag (dentro del ámbito); finaliza la invocación como `handled`                                                                                                                                        | Flags que toman el control, como `--help`                                                                                           |
+| `noAction`  | Si no hay acción ni handler (como máximo uno a lo largo de cualquier ruta de comandos), después de la validación; los grupos sin comando omiten la validación, pero no el hook                                           | Alternativas como la ayuda de un grupo de comandos                                                                                  |
+| `defaults`  | Antes de una acción, de interior a exterior, después de `setup` y antes de `preRun`                                                                                                                                      | Valores de un archivo de configuración o de la última ejecución; consulta [Proporcionar valores almacenados](#supply-stored-values) |
+| `preRun`    | De exterior a interior, antes de una acción. Los callbacks devueltos se ejecutan tras todos los hooks `preRun`, aún antes de la validación.                                                                              | Comprobaciones de inicio de sesión, avisos de obsolescencia; prompts en los callbacks devueltos                                     |
+| `onResult`  | Después de que el resultado de una acción supere la validación, de interior a exterior hasta la primera decisión                                                                                                         | [Compartir un código de salida predeterminado o un printer de respaldo](#handle-command-results)                                    |
+| `postRun`   | Después de cada invocación que haya llegado a los hooks, de interior a exterior (orden inverso de `.extend()` dentro de un ámbito) en los ámbitos en los que se ha entrado                                               | Informar del resultado o auditarlo                                                                                                  |
+| `onError`   | Fallos de `execute()` (incluidos los de enrutamiento o sintaxis de argv), de exterior a interior en los ámbitos en los que se ha entrado o que coinciden; registra el cleanup posterior al renderizado con `ctx.defer()` | Salida de errores personalizada; consulta [Gestión de errores](/es/docs/guide/error-handling#customize-error-output)                |
 
-`preRun` también se ejecuta para los comandos que aporta una extensión (como `help deploy`). Compara `command.extension` con el `id` de la extensión para que uno de ellos supere el filtro:
+Solo ejecutan hooks las extensiones asociadas a lo largo de la ruta del comando enrutado; las extensiones de subárboles hermanos nunca se ejecutan.
+
+- **Fallo en `setup`:** si el `setup` de una extensión exterior lanza un error, nunca se entra en los ámbitos descendientes: `onError` y `postRun` solo se ejecutan en los ámbitos situados en el nivel del `setup` fallido o por encima, y los cleanups de `defer()` se deshacen en orden LIFO.
+- **Fallo de enrutamiento o de argv:** `onError` se ejecuta de exterior a interior para las extensiones del prefijo de comando coincidente, sin ejecutar `setup` ni adquirir Contexts.
+- **Comandos de extensiones:** `preRun` también se ejecuta para los comandos que aporta una extensión (como `help deploy`). Compara `command.extension` con el `id` de la extensión para que uno de ellos supere el filtro:
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -205,9 +206,11 @@ setup → renderer → handle → defaults → preRun → validation → action 
 La [cancelación](/es/docs/api/errors#cancellation) omite `onError` y el `error` del renderer, pero `postRun` sigue recibiendo el resultado fallido.
 
 <Callout type="warn">
-  Las flags de los hooks son **valores previos a la validación**, no salidas del schema, y los
-  Contexts que poseen flags solo están disponibles después de la validación (`noAction`, `onResult`,
-  `postRun`). Comprueba los valores antes de usarlos.
+  Las entradas de los hooks son **valores previos a la validación**, no salidas del schema. Si lees
+  un Context que posee flags antes de la validación, se producirá un rechazo. Un grupo sin comando
+  puede llegar a `noAction` sin pasar por la validación. En `postRun`, comprueba que la acción se
+  haya completado antes de leer ese Context: las flags gestionadas y los fallos tempranos también
+  pueden omitir la validación.
 </Callout>
 
 Consulta [`ExtensionHooks`](/es/docs/api/types#extensionhooks) y el [orden de invocación](/es/docs/api/crust#invocation-order) para conocer el momento exacto de cada hook, la precedencia de los printers de errores, los resultados de `postRun` y el orden de `.extend()`.
@@ -232,7 +235,9 @@ $ check format --json
 # exit 1
 ```
 
-**Coloca los handlers específicos antes de los respaldos generales.** Ambas extensiones reconocen `"changed"`, así que `changes` se ejecuta primero y `text` nunca lo ve. Con `"clean"`, `changes` lo descarta y `text` lo imprime. Las decisiones no se combinan: si `changes` devolviera solo `{ exitCode: 1 }`, Crust omitiría `text` de todos modos.
+**Dentro de un mismo ámbito, coloca los handlers específicos antes de los respaldos generales.** Ambas extensiones reconocen `"changed"`, así que `changes` se ejecuta primero y `text` nunca lo ve. Con `"clean"`, `changes` lo descarta y `text` lo imprime. Las decisiones no se combinan: si `changes` devolviera solo `{ exitCode: 1 }`, Crust omitiría `text` de todos modos.
+
+Para montar el mismo `check` bajo un host, usa `defineCommand("cli").extend(text, json()).add(check)`. El handler local `changes` se ejecuta primero, así que `cli check format` sigue terminando con el código de salida 1. Solo los resultados que descarta llegan al handler `text` del host.
 
 Deja el formato pensado para personas dentro de `print`: solo ese callback recibe los streams de salida. El `.print()` propio de un comando o un renderer como [`json()`](/es/docs/modules/extensions/json) reemplaza el printer de respaldo, no el código de salida, así que el orden de `.extend()` respecto a `json()` no cambia la salida.
 
@@ -240,10 +245,13 @@ Si necesitas observar todos los resultados, sin importar qué extensión los hay
 
 ### Contexto del hook [#hook-context]
 
-Lee `ctx.flags` para obtener los flags propios de esta extensión y los de los Context que usa con `.use()`. Lee [`ctx.input`](/es/docs/api/types#extensioninput) para inspeccionar el comando enrutado:
+Lee `ctx.flags` para obtener los flags propios de esta extensión dentro de su ámbito y los de los Context que usa con `.use()`. Lee [`ctx.input`](/es/docs/api/types#extensioninput) para inspeccionar el comando enrutado:
 
 - `ctx.input.args` y `ctx.input.flags` contienen los valores vinculados del comando seleccionado antes de aplicar las transformaciones del schema. Acota sus tipos antes de usarlos.
 - `ctx.input.sources` indica de dónde proviene cada valor (consulta [`ValueSource`](/es/docs/api/types#valuesource)). Para saber si el usuario pasó `--port`, comprueba `ctx.input.sources.flags.port === "argv"` en lugar de verificar si existe la clave.
+- [`ctx.scope`](/es/docs/api/types#extensionscope) proporciona `{ path, command }` para el comando al que está asociada esta extensión, independientemente del comando enrutado (`ctx.command` / `ctx.commandPath`) y de la raíz de la aplicación (`ctx.rootCommand`). Tanto `ctx.scope.path` como `ctx.commandPath` son rutas canónicas absolutas que empiezan por el nombre del comando raíz.
+- `ctx.commandPathOf(definition)` busca en **el subárbol al que está asociada esta extensión** (`ctx.scope.command`) por identidad de definición y devuelve la ruta canónica **absoluta** desde la raíz de la aplicación (o `undefined` si no la encuentra en ese subárbol).
+- `ctx.parseCommandArgv(path, argv)` recibe una ruta canónica **absoluta** que empieza por el nombre del comando raíz y analiza `argv` para ese comando sin ejecutar hooks, la preparación del contexto ni las acciones.
 
 Consulta [`ExtensionContext`](/es/docs/api/types#extensioncontext) para ver las instantáneas de comandos, la E/S y las utilidades auxiliares.
 
@@ -276,7 +284,7 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-`defaults` se ejecuta antes de una acción y solo rellena las claves declaradas que aún no se hayan proporcionado mediante argv, `env`, la entrada tipada de `run()` o `setup`; si varios hooks definen la misma clave, prevalece el primero según el orden de `.extend()`. Para un flag `token` obligatorio con `env: "ACME_TOKEN"`, el error por flag faltante muestra ambas opciones:
+`defaults` se ejecuta antes de una acción y solo rellena las claves declaradas que aún no se hayan proporcionado mediante argv, `env`, la entrada tipada de `run()` o `setup`; el ámbito más cercano es el primero en proporcionar cada clave. Dentro de un mismo ámbito, prevalece el primer hook según el orden de `.extend()`. Para un flag `token` obligatorio con `env: "ACME_TOKEN"`, el error por flag faltante muestra ambas opciones:
 
 ```sh
 $ acme deploy
@@ -289,11 +297,13 @@ Consulta [`ExtensionDefaults`](/es/docs/api/types#extensiondefaults) para conoce
 
 ### Renderers [#renderers]
 
-Cada app puede tener una sola extensión que controle cómo se renderiza la salida de las acciones y de Context, devolviendo un [`Renderer`](/es/docs/api/types#renderer) desde `.renderer(select)` (o `undefined` para conservar el valor predeterminado de Core):
+Cada app puede tener una sola extensión a nivel raíz que controle cómo se renderiza la salida de las acciones y de Context, devolviendo un [`Renderer`](/es/docs/api/types#renderer) desde `.renderer(select)` (o `undefined` para conservar el valor predeterminado de Core):
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
+
+Definir `.renderer()` hace que una extensión sea automáticamente exclusiva de la raíz: adjuntarla a un comando que no sea la raíz falla con `DEFINITION` (`root-only-extension`), incluso sin `{ scope: "root" }`. Solo una extensión de la aplicación, como máximo, puede definir `.renderer()` (`duplicate-renderer`).
 
 Devuelve `interactive: false` en un renderer para desactivar los prompts durante la invocación, como hace [JSON](/es/docs/modules/extensions/json). Lanza las preguntas en un callback `preRun` diferido o en la acción, nunca en `setup`: mientras haya una decisión de renderer pendiente, [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) devuelve `false`.
 
@@ -301,7 +311,7 @@ Lo que una extensión escribe en `ctx.stdout` y `ctx.stderr` no pasa por el rend
 
 ## Inyección de dependencias [#dependency-injection]
 
-Las extensiones pueden instalar [Contexts](/es/docs/guide/contexts) en toda la aplicación con `.provide()` y consumir Contexts en los hooks con `.use()`:
+Las extensiones pueden suministrar [Contexts](/es/docs/guide/contexts) predeterminados al comando al que se adjuntan y a su subárbol con `.provide()` y consumir Contexts en los hooks con `.use()`:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22; twoslash">
   ../../../examples/guide/extensions-providers.ts
@@ -313,10 +323,11 @@ ready
 outcome: completed
 ```
 
-- Los hooks solo leen los Contexts declarados con `.use()`; una extensión que suministra y lee un Context a la vez encadena tanto `.provide()` como `.use()`. Si prefieres consumir un Context suministrado por la app, omite `.provide()` en la extensión y llama a `.provide()` en la app antes de `.extend()`.
-- Las [secciones de documentación](/es/docs/guide/contexts#documentation-owned-by-a-context) de un Context proporcionado aparecen una sola vez, en la raíz.
+- Los hooks solo leen los Contexts declarados con `.use()`; una extensión que suministra y lee un Context a la vez encadena tanto `.provide()` como `.use()`. Si prefieres consumir un Context suministrado por el comando al que se adjunta o por un ancestro, omite `.provide()` en la extensión y llama a `.provide()` en ese comando.
+- Un `.provide()` explícito en un comando o ancestro siempre tiene prioridad sobre los valores predeterminados de la extensión.
+- Las [secciones de documentación](/es/docs/guide/contexts#documentation-owned-by-a-context) de un Context proporcionado aparecen una sola vez, en el comando al que se adjunta.
 
-Los [flags](/es/docs/guide/contexts#flags-owned-by-a-context) de un Context proporcionado los analizan la raíz, sus hijos `.command()` en línea y los comandos que usan el Context o [la extensión](#use-an-extensions-contexts-from-a-command) mediante `.use()`:
+Cuando la extensión solo proporciona un Context, sus [flags](/es/docs/guide/contexts#flags-owned-by-a-context) los analizan los comandos que usan el Context o [la extensión](#use-an-extensions-contexts-from-a-command) mediante `.use()`:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#use-site
@@ -329,7 +340,7 @@ $ my-cli list --yes
 Error: Unknown flag "--yes"
 ```
 
-Cuando los propios hooks de la extensión hacen `.use()` del Context, todos los comandos analizan sus flags, ya que los hooks se ejecutan en cada comando:
+Cuando los propios hooks de la extensión hacen `.use()` del Context, todos los comandos de su subárbol analizan sus flags, ya que sus hooks se ejecutan en cada comando de ese subárbol:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#hooks
@@ -337,17 +348,17 @@ Cuando los propios hooks de la extensión hacen `.use()` del Context, todos los 
 
 ## Metadatos raíz obligatorios [#required-root-metadata]
 
-Una extensión que necesite `version` puede exigirlo con `defineExtension<"version">(id)`:
+Para exigir `version`, declara la extensión en la raíz. Guarda su id en una constante y pasa `typeof id` para que TypeScript pueda seguir detectando extensiones duplicadas o que falten:
 
 <include lang="ts" meta="title=&#x22;metadata.ts&#x22; twoslash">
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-TypeScript rechaza `.extend(stamp)` a menos que la raíz declare `version` (lo comprueban `tsc` y [`crust build`](/es/docs/guide/build-and-distribution#build), no en tiempo de ejecución). Consulta [`RootMetaKey`](/es/docs/api/types#rootmetakey) para ver cómo mantener el id como literal al especificar los metadatos.
+TypeScript rechaza `.extend(stamp)` a menos que la raíz declare `version` (lo comprueban `tsc` y [`crust build`](/es/docs/guide/build-and-distribution#build), no en tiempo de ejecución), y adjuntar `stamp` por debajo de la raíz falla con `root-only-extension`. La `version` propia de un subcomando nunca pasa a ser la versión de la aplicación anfitriona. Consulta [`RootMetaKey`](/es/docs/api/types#rootmetakey) para ver cómo mantener el id como literal al especificar los metadatos.
 
 ## Secciones de comandos [#command-sections]
 
-Añade documentación con `.sections()`. `command: []` se aplica a la raíz; `command: ["deploy"]` se aplica a un subcomando `deploy`:
+Añade documentación con `.sections()`. El callback recibe la instantánea definida del comando al que se adjunta la extensión, y la ruta `command` de cada contribución es relativa a ese comando (`[]` para el propio comando, `["deploy"]` para su subcomando `deploy`):
 
 <include lang="ts" meta="title=&#x22;sections.ts&#x22;">
   ../../../examples/guide/extensions-sections.ts
@@ -364,7 +375,7 @@ Consulta [`ExtensionSectionContribution`](/es/docs/api/types#extensionsectioncon
 
 ## Hooks de compilación [#build-hooks]
 
-Un hook de compilación devuelve archivos y Crust se encarga de escribirlos. Este guarda la Command Snapshot congelada en formato JSON:
+Un hook de compilación recibe `{ snapshot, scope }` —la Command Snapshot raíz completa e inmutable y el [`scope`](/es/docs/api/types#extensionscope) de la extensión (`{ path, command }`) dentro de ese árbol— y devuelve los archivos que Crust debe escribir:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts
@@ -377,7 +388,11 @@ Generated · my-cli
 ─ acme:manifest  1 file
 ```
 
-Coloca los archivos en un directorio propio de la extensión (como `acme-manifest/`); los archivos sueltos en el nivel superior no se copian a los paquetes preparados. Los hooks se ejecutan en el orden en que se registraron, sobre la misma instantánea inicial. Consulta [`ExtensionBuildContext`](/es/docs/api/types#extensionbuildcontext) y [`BuildFile`](/es/docs/api/types#buildfile).
+- Coloca los archivos en un directorio propio de la extensión (como `acme-manifest/`); los archivos sueltos de nivel superior no se copian en los paquetes del área de preparación.
+- Cada hook de compilación recibe la misma instantánea raíz inicial. Un hook de compilación se ejecuta una vez por cada ubicación en el árbol de comandos, incluso cuando una definición de comando se adjunta más de una vez (por ejemplo, con `.as()`).
+- Si la misma extensión se ejecuta en varias ubicaciones y devuelve un artefacto con exactamente la misma ruta y los mismos bytes, Crust lo deduplica y escribe el archivo una sola vez. Las rutas duplicadas dentro de una misma ubicación, el contenido distinto en una misma ruta, las colisiones por diferencias entre mayúsculas y minúsculas o los solapamientos entre archivos y directorios hacen que la compilación falle antes de escribir nada.
+
+Consulta [`ExtensionBuildContext`](/es/docs/api/types#extensionbuildcontext) y [`BuildFile`](/es/docs/api/types#buildfile).
 
 ## Consumidores de secciones [#section-consumers]
 

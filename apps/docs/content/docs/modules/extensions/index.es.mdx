@@ -2,7 +2,7 @@
 title: Extensiones
 ---
 
-Importa las extensiones que se indican a continuación desde `crustjs/extensions`, excepto [`prompts()`](/es/docs/modules/extensions/prompts), que se importa desde `crustjs/extensions/prompts`. Para el autocompletado en la shell, consulta [`crustjs/completion`](/es/docs/modules/completion).
+Importa las extensiones que se indican a continuación desde `crustjs/extensions`, excepto [`prompts()`](/es/docs/modules/extensions/prompts), que se importa desde `crustjs/extensions/prompts`. Otras subrutas ofrecen [autocompletado](/es/docs/modules/completion), [configuración](/es/docs/modules/config), [páginas man](/es/docs/modules/man) y [skills](/es/docs/modules/skills).
 
 ## Instalación [#install]
 
@@ -25,28 +25,28 @@ my-cli v0.2.0
 
 ## Uso [#usage]
 
-Registra las extensiones en el builder raíz. Los manejadores de flags y los renderizadores de errores integrados funcionan en cualquier orden de `.extend()`. El orden sí importa para los [hooks](/es/docs/guide/extensions#hooks) y las [secciones de documentación](/es/docs/api/types#extensionsectioncontribution). Consulta [Extensiones](/es/docs/guide/extensions) para escribir las tuyas.
+Registra las extensiones exclusivas de la raíz (marcadas como **raíz** más abajo) en la raíz de la aplicación; las extensiones marcadas como **subárbol** pueden adjuntarse a la raíz o a cualquier subcomando para limitar su comportamiento a ese subárbol. Los manejadores de flags y los renderizadores de errores integrados funcionan en cualquier orden de `.extend()`. El orden sí importa para los [hooks](/es/docs/guide/extensions#hooks) y las [secciones de documentación](/es/docs/api/types#extensionsectioncontribution). Consulta [Extensiones](/es/docs/guide/extensions) para escribir las tuyas.
 
 ## Exportaciones [#exports]
 
 El [punto de entrada del módulo](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts) también exporta los tipos correspondientes.
 
-| Exportación                                                                        | Aportación                                                                |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`help(options?)`](/es/docs/modules/extensions/help)                               | Flag global `--help` / `-h` y renderizado de la ayuda                     |
-| [`helpCommand`](/es/docs/modules/extensions/help#options)                          | Pásalo a `help({ command: helpCommand })` para añadir `help [command...]` |
-| [`renderHelp(command, path?, options?)`](/es/docs/modules/extensions/help)         | Resuelve el texto de ayuda de un Command Snapshot                         |
-| [`version(value?, options?)`](/es/docs/modules/extensions/version)                 | Flag `--version` / `-v` solo en la raíz (`-V` o ninguno)                  |
-| [`didYouMean()`](/es/docs/modules/extensions/did-you-mean)                         | Sugerencias para comandos y flags desconocidos                            |
-| [`noColor()`](/es/docs/modules/extensions/no-color)                                | Flag global `--color` / `--no-color`                                      |
-| [`updateNotifier(options)`](/es/docs/modules/extensions/update-notifier)           | Aviso de actualización de npm tras la acción                              |
-| [`json()`](/es/docs/modules/extensions/json)                                       | Flag global `--json` para obtener resultados en JSON                      |
-| [`jsonInput()`](/es/docs/modules/extensions/json-input)                            | Flag global `--input` para pasar argumentos en JSON                       |
-| [`schema(options?)`](/es/docs/modules/extensions/schema)                           | Comando `schema` y flag `--llms` solo en la raíz                          |
-| [`renderCommandIndex(root)`](/es/docs/modules/extensions/schema#--llms)            | Resuelve el Markdown de `--llms` de un Command Snapshot                   |
-| [`search(options?)`](/es/docs/modules/extensions/search)                           | Comando `search` que encuentra comandos para una tarea                    |
-| [`confirmation()`](/es/docs/modules/extensions/confirmation)                       | Context `confirm`: pregunta o `--yes` / `-y`                              |
-| [`ConfirmationRequiredError`](/es/docs/modules/extensions/confirmation#behavior)   | Se lanza cuando se necesita confirmación pero no se puede pedir           |
-| [`prompts()`](/es/docs/modules/extensions/prompts) de `crustjs/extensions/prompts` | Pide en la terminal los valores `prompt` que faltan                       |
-| [`nextSteps(options?)`](/es/docs/modules/extensions/next-steps)                    | Context `nextSteps`: sugerencias de comandos para continuar               |
-| [`telemetry(options)`](/es/docs/modules/extensions/telemetry)                      | Un evento por ejecución mediante `send`; comando `telemetry`              |
+| Exportación                                                                        | Ámbito   | Aportación                                                                |
+| ---------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- |
+| [`help(options?)`](/es/docs/modules/extensions/help)                               | Raíz     | Flag global `--help` / `-h` y renderizado de la ayuda                     |
+| [`helpCommand`](/es/docs/modules/extensions/help#options)                          | —        | Pásalo a `help({ command: helpCommand })` para añadir `help [command...]` |
+| [`renderHelp(command, path?, options?)`](/es/docs/modules/extensions/help)         | —        | Resuelve el texto de ayuda de un Command Snapshot                         |
+| [`version(value?, options?)`](/es/docs/modules/extensions/version)                 | Raíz     | Flag `--version` / `-v` solo en la raíz (`-V` o ninguno)                  |
+| [`didYouMean()`](/es/docs/modules/extensions/did-you-mean)                         | Subárbol | Sugerencias para comandos y flags desconocidos                            |
+| [`noColor()`](/es/docs/modules/extensions/no-color)                                | Raíz     | Flag global `--color` / `--no-color`                                      |
+| [`updateNotifier(options)`](/es/docs/modules/extensions/update-notifier)           | Raíz     | Aviso de actualización de npm tras la acción                              |
+| [`json()`](/es/docs/modules/extensions/json)                                       | Raíz     | Flag global `--json` para resultados en JSON (establece `.renderer()`)    |
+| [`jsonInput()`](/es/docs/modules/extensions/json-input)                            | Subárbol | Flag global `--input` para argumentos en JSON                             |
+| [`schema(options?)`](/es/docs/modules/extensions/schema)                           | Raíz     | Comando `schema` y flag `--llms` solo en la raíz                          |
+| [`renderCommandIndex(root)`](/es/docs/modules/extensions/schema#--llms)            | —        | Resuelve el Markdown de `--llms` de un Command Snapshot                   |
+| [`search(options?)`](/es/docs/modules/extensions/search)                           | Raíz     | Comando `search` que encuentra comandos para una tarea                    |
+| [`confirmation()`](/es/docs/modules/extensions/confirmation)                       | Subárbol | Context `confirm`: pregunta o `--yes` / `-y`                              |
+| [`ConfirmationRequiredError`](/es/docs/modules/extensions/confirmation#behavior)   | —        | Se lanza cuando se necesita confirmación pero no se puede preguntar       |
+| [`prompts()`](/es/docs/modules/extensions/prompts) de `crustjs/extensions/prompts` | Subárbol | Pregunta en la terminal por los valores de `prompt` que faltan            |
+| [`nextSteps(options?)`](/es/docs/modules/extensions/next-steps)                    | Subárbol | Context `nextSteps`: sugerencias de comandos de seguimiento               |
+| [`telemetry(options)`](/es/docs/modules/extensions/telemetry)                      | Raíz     | Un evento por ejecución mediante `send`; comando `telemetry`              |

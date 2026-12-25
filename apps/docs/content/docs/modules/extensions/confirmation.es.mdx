@@ -21,19 +21,21 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 1. Decláralo con [`.use(confirmation)`](/es/docs/guide/extensions#use-an-extensions-contexts-from-a-command).
 2. Usa `await ctx.confirm` para obtener la función `ask`.
-3. Usa `await ask(message)` antes de modificar nada. Se resuelve cuando se confirma y, si no, lanza un error, de modo que el código posterior solo se ejecuta si hay confirmación.
+3. Devuelve primero cualquier vista previa de la ejecución de prueba y, después, usa `await ask(message)` antes de modificar nada. Se resuelve cuando se confirma y, si no, lanza un error, de modo que el código posterior solo se ejecuta si hay confirmación.
 
-Sin `.extend(confirmation())` en la app, TypeScript rechaza `.add()` (o `.use(confirmation)` en la raíz o en un `.command()` en línea), y al preparar la app se lanza un error `DEFINITION` (`missing-extension`).
+Sin `.extend(confirmation())` en el comando o en un ancestro, TypeScript rechaza ejecutar o inspeccionar comandos que usen `.use(confirmation)`, y al preparar la app se lanza un error `DEFINITION` (`missing-extension`).
 
 ## Comportamiento [#behavior]
 
-El Context incluye un flag booleano `--yes` (`-y` en su forma abreviada), que siempre significa «omitir la pregunta». Los comandos que usan `.use(confirmation)` lo aceptan, al igual que la raíz y sus comandos hijos definidos en línea con `.command()`; los demás comandos lo rechazan como flag desconocido.
+El Context incluye un flag booleano `--yes` (`-y` en su forma abreviada), que siempre significa «omitir la pregunta». Solo lo aceptan los comandos que declaran `.use(confirmation)`; los demás comandos (incluida la raíz, a menos que llame a `.use(confirmation)`) lo rechazan como flag desconocido.
 
 Cuando un comando llama a `ask(message)`:
 
 - **Con `--yes` o `-y`:** se resuelve de inmediato sin preguntar.
 - **En una terminal interactiva ([`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments)):** muestra una pregunta de sí/no con `message` en stderr, con No como valor predeterminado. Si se responde Sí, se resuelve; si se responde No, lanza `Not confirmed: <message> Nothing was changed.` (código de salida `1`). Ctrl-C o Ctrl-D cancelan el comando (código de salida `130`).
-- **En cualquier otro caso:** lanza el `ConfirmationRequiredError` exportado (`code`: `CONFIRMATION_REQUIRED`, mensaje: `Confirmation required: <message> Pass --yes to confirm.`, código de salida `1`). Los scripts, los agentes y los trabajos de CI con una pseudoterminal nunca se quedan bloqueados en una pregunta ni se completan sin confirmación.
+- **En cualquier otro caso:** lanza el `ConfirmationRequiredError` exportado (`code`: `CONFIRMATION_REQUIRED`, mensaje: `Confirmation required: <message> Pass --yes to confirm.`, código de salida `1`).
+
+Crust no detecta agentes. Un agente con una pseudoterminal puede recibir una pregunta igualmente. Para ejecuciones desatendidas, desactiva la interacción con [`--json`](/es/docs/modules/extensions/json) cuando esté disponible. Pasa `--yes` solo después de obtener la aprobación.
 
 `--yes` se comporta como un flag normal en los comandos que lo aceptan:
 

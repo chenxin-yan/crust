@@ -2,7 +2,7 @@
 title: "OpenAPI"
 ---
 
-`crustjs/openapi` conecta una CLI con una API HTTP a partir de un documento OpenAPI 3.0 o 3.1 con versión fijada. Cada operación se convierte en un comando tipado que se ajusta según tus sobrescrituras; los comandos personalizados pueden llamar a operaciones por su `operationId`, y `<cli> api` permite explorar la especificación sin conexión y enviar solicitudes autenticadas a cualquier endpoint.
+`crustjs/openapi` conecta una CLI con una API HTTP a partir de un documento OpenAPI 3.0 o 3.1 con versión fijada. Cada operación se convierte en un comando tipado que se ajusta según tus sobrescrituras; los comandos personalizados pueden llamar a operaciones por su `operationId`, y la opción `apiCommand`, si se activa, añade `<cli> api` para explorar la especificación sin conexión y enviar solicitudes autenticadas a cualquier endpoint.
 
 ## Instalación [#install]
 
@@ -45,27 +45,39 @@ Sustituye `baseUrl` por la URL de tu servidor para ejecutar `bun run cli.ts user
 
 `defineApi()` devuelve un manejador congelado:
 
-- `acme.extension`: registra el comando `api` (con [`api preview`](#preview-a-request)) y proporciona el Context `api`. Una app solo puede registrar una `defineApi().extension` (id `crust:openapi`).
+- `acme.command(name, meta?)` / `acme.command(builder)`: ensamblaje terminal que construye un comando con los [comandos generados](#generated-commands), tus comandos de `.add()`, `acme.client` y (con `command: apiCommand`) `api` y [`api preview`](#preview-a-request). Pasa un builder de `defineCommand(...)` para configurar el servicio antes del ensamblaje. No combines `.command()` con `.extend(acme.extension)`.
 - `acme.client`: el [Context](/es/docs/guide/contexts) `api`, declarado con `.use(acme.client)` y leído mediante `await ctx.api`. Cada llamada a `.auth()` crea un nuevo `client`.
-- `acme.commands`: los [comandos generados](#generated-commands) que se pasan a `.add()`.
+- `acme.extension`: extensión independiente (`defineCommand("acme").extend(acme.extension)`) que proporciona `acme.client` y el hook de compilación de la especificación, sin operaciones generadas ni comandos de `.add()`. Incluye `command: apiCommand` para disponer de `api` y `api preview` de forma independiente, u omítelo si solo vas a usar el cliente.
 
 Los métodos encadenados devuelven un nuevo manejador congelado sin modificar los anteriores:
 
-| Método                                   | Efecto                                                                                                                                                 | Llamada repetida                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `.use(...sources)`                       | Fábricas de Context o extensiones que cada comando generado aplica con `.use()`; tipa `ctx` en los callbacks posteriores                               | Se añade                                                                         |
-| `.auth((input, { baseUrl }) => …)`       | Envía credenciales con las solicitudes; lee las fábricas de Context aplicadas con `.use()` antes de esta llamada (consulta [`.auth()`](#authfn))       | Se reemplaza, con un nuevo `client`                                              |
-| `.onConfirm((ctx, message) => …)`        | Confirma el mensaje de [`confirm`](#confirmation) de una operación (`void` o `true` confirman; `false` o lanzar un error la rechazan)                  | Se reemplaza                                                                     |
-| `.each((op) => override)`                | [Sobrescritura](#overrides) predeterminada que se aplica a todas las operaciones                                                                       | Se reemplaza                                                                     |
-| `.override({ [operationId]: override })` | Sobrescrituras por operación que reemplazan los campos de `.each()`                                                                                    | Se añade; las entradas repetidas para el mismo `operationId` fusionan sus campos |
-| `.add(group, ...definitions)`            | Añade comandos personalizados a una ruta de grupo (`"users"`, `"dns records"` o `""` para la raíz) y crea el grupo si ninguna operación se asigna a él | Se añade                                                                         |
-
-Obtén `acme.extension` y `acme.commands` del mismo manejador y añade `acme.commands` completo (usa `exclude` para omitir operaciones); si mezclas manejadores, se produce un error `DEFINITION`.
+| Método                                        | Efecto                                                                                                                                                 | Llamada repetida                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `.use(...sources)`                            | Fábricas de Context o extensiones que cada comando generado aplica con `.use()`; tipa `ctx` en los callbacks posteriores                               | Se añade                                                                         |
+| `.auth((input, { baseUrl }) => …)`            | Envía credenciales con las solicitudes; lee las fábricas de Context aplicadas con `.use()` antes de esta llamada (consulta [`.auth()`](#authfn))       | Se reemplaza, con un nuevo `client`                                              |
+| `.onConfirm((ctx, message) => …)`             | Confirma el mensaje de [`confirm`](#confirmation) de una operación (`void` o `true` confirman; `false` o lanzar un error la rechazan)                  | Se reemplaza                                                                     |
+| `.each((op) => override)`                     | [Sobrescritura](#overrides) predeterminada que se aplica a todas las operaciones                                                                       | Se reemplaza                                                                     |
+| `.override({ [operationId]: override })`      | Sobrescrituras por operación que reemplazan los campos de `.each()`                                                                                    | Se añade; las entradas repetidas para el mismo `operationId` fusionan sus campos |
+| `.add(group, ...definitions)`                 | Añade comandos personalizados a una ruta de grupo (`"users"`, `"dns records"` o `""` para la raíz) y crea el grupo si ninguna operación se asigna a él | Se añade                                                                         |
+| `.command(name, meta?)` / `.command(builder)` | Terminal; construye un comando diferido para el servicio, listo para ejecutarse, renombrarse con `.as()` o adjuntarse con `.add()`                     | Terminal                                                                         |
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/openapi/define-api.ts"
   name="DefineApiOptions"
 />
+
+Si exportas un servicio configurado desde otro paquete, TypeScript puede nombrar los tipos inferidos del servicio y de la vista previa mediante `Api`, `ApiPreview` y `JsonValue` de `crustjs/openapi`. El builder que se pase a `.command()` no debe proporcionar ya `api`, ya que el servicio instala su propio cliente.
+
+### Montar uno o varios servicios [#mount-one-or-several-services]
+
+Pasa el servicio directamente a `.add()`, por ejemplo, `host.add(acme.command("acme"))`. También puedes guardar el comando para montarlo con más de un nombre:
+
+<include lang="ts">../../../examples/modules/openapi.ts#mount</include>
+
+- La carga de la especificación y la generación de comandos se aplazan hasta la expansión (al enrutar hacia el servicio, con [`snapshot()`](/es/docs/api/crust#snapshotapp) o con `crust build`), de modo que la ayuda del comando padre y los comandos no relacionados nunca leen la especificación.
+- Si montas el mismo servicio varias veces (por ejemplo, `east` y `east.as("mirror")`), se reutilizan sus archivos de compilación. Para servicios basados en archivos que se configuran por separado (aunque usen el mismo documento), usa llamadas a `defineApi()` independientes con `id` distintos. Las extensiones independientes y `apiClient()` también necesitan sus propios directorios de artefactos.
+- Coloca los servicios en ramas separadas del árbol. Un servicio, su extensión independiente y `apiClient()` comparten el id de extensión `crust:openapi`, por lo que solo uno puede estar activo en una misma ruta de comandos.
+- Para montar un servicio, instala en el host las extensiones solo de entrada, como `help()`. En un servicio independiente, puedes instalarlas en el builder que se pasa a `.command(builder)`. El comando resultante solo puede ejecutarse como raíz, así que proporciona en ese builder los Contexts que necesite.
 
 ### La especificación [#the-spec]
 
@@ -75,50 +87,50 @@ Fija en tu proyecto el documento OpenAPI 3.0 o 3.1 como una URL `file:` (JSON o 
 spec: new URL("./acme.openapi.jsonc", import.meta.url),
 ```
 
-- Al ejecutar desde el código fuente, el archivo se lee una sola vez, la primera vez que se usa (`acme.commands`, `crust build`, `api --list`, `api --spec` o `call()`). Las llamadas directas a `fetch()` y `api <path>` nunca lo leen.
-- [`crust build`](/es/docs/modules/crust#extension-artifacts) escribe los datos de las especificaciones en archivo en `<id>/` (valor predeterminado: `openapi/`). Distribuye ese directorio junto con los ejecutables independientes. Las especificaciones en línea se incluyen en el bundle y no necesitan archivos adicionales.
+- Al ejecutar desde el código fuente, expandir un comando de servicio lee el archivo una sola vez para planificar sus operaciones. Esto incluye enrutar hacia el servicio una solicitud sin procesar, tomar una `snapshot()` completa y ejecutar `crust build`. Ni la construcción del comando ni la ayuda del comando padre expanden el servicio. Con la extensión independiente, `api --list`, `api --spec` y `call()` leen el documento la primera vez que se usan; las llamadas directas a `fetch()` y `api <path>` no lo leen.
+- [`crust build`](/es/docs/modules/crust#extension-artifacts) escribe los datos de las especificaciones en archivo en `<id>/` (valor predeterminado: `openapi/`). Distribuye ese directorio junto con los ejecutables independientes. Los servicios independientes basados en archivo necesitan `id` distintos; los montajes repetidos del mismo servicio comparten una única salida `<id>/`. Las especificaciones en línea se incluyen en el bundle y no necesitan archivos adicionales.
 - Mantén la validación activada para las especificaciones en archivo. [`--no-validate`](/es/docs/modules/crust#extension-artifacts) omite el hook de compilación que escribe los datos. La compilación puede completarse correctamente, pero la CLI instalada no podrá cargar los comandos generados sin esos archivos.
 - Las URL remotas, las cadenas de ruta, las funciones de carga o los valores de `baseUrl` que no sean `http:`/`https:` lanzan un [`CrustError`](/es/docs/api/errors) de tipo `DEFINITION`.
 
 ## Cuál usar [#which-to-use]
 
-|                                                                    | Comandos generados                                | `api`                                                                                                             |
-| ------------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Para                                                               | Operaciones que tu CLI expone por nombre          | Cualquier endpoint sin comando, además de explorar la especificación sin conexión                                 |
-| Entrada                                                            | Argumentos y flags tipados, validados de antemano | Ruta, campos `-F` y `--body`                                                                                      |
-| Salida                                                             | El [schema de salida](#output) de la operación    | Cuerpo de respuesta sin procesar                                                                                  |
-| [Sobrescrituras](#overrides) (`name`, `confirm`, `bind`, `unwrap`) | Se aplican                                        | No se aplican (`api /users/42 -X DELETE` no pide confirmación)                                                    |
-| Herramientas de [MCP](/es/docs/modules/mcp#tools)                  | Incluidas de forma predeterminada                 | Solo cuando `include` las menciona (`["api", "preview"]` solo para preview; `["api"]` para `api` y `api preview`) |
+|                                                                    | Comandos generados                                                                                | `api` (`command: apiCommand`)                                                                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Para                                                               | Operaciones que tu CLI expone por nombre                                                          | Cualquier endpoint sin comando, además de explorar la especificación sin conexión                                                                      |
+| Entrada                                                            | Argumentos y flags tipados, validados de antemano                                                 | Ruta, campos `-F` y `--body`                                                                                                                           |
+| Salida                                                             | El [schema de salida](#output) de la operación                                                    | Cuerpo de respuesta sin procesar                                                                                                                       |
+| [Sobrescrituras](#overrides) (`name`, `confirm`, `bind`, `unwrap`) | Se aplican                                                                                        | No se aplican (`api /users/42 -X DELETE` no pide confirmación)                                                                                         |
+| Herramientas de [MCP](/es/docs/modules/mcp#tools)                  | Incluidas de forma predeterminada (comandos de la aplicación, junto con los comandos de `.add()`) | Excluidas de forma predeterminada (comandos de extensión); se activan mediante `include` (p. ej., `["api", "preview"]` o `["east", "api", "preview"]`) |
 
 ## El comando `api` [#the-api-command]
 
-`acme.extension` añade `api` para explorar la especificación y enviar solicitudes autenticadas a rutas bajo `baseUrl`.
+Importa `apiCommand` desde `crustjs/openapi` y pasa `command: apiCommand` a `defineApi()` para añadir `api` (y [`api preview`](#preview-a-request)), con los que puedes explorar la especificación y enviar solicitudes autenticadas a rutas bajo `baseUrl`. Si omites `command` o pasas `command: undefined`, no se registra ninguno de los dos comandos y el nombre `api` queda libre para los comandos de la aplicación.
 
 ### Explorar la especificación [#browse-the-spec]
 
 ```sh
-$ my-cli api --list
+$ acme api --list
 GET /users listUsers List users
-$ my-cli api --spec listUsers
+$ acme api --spec listUsers
 {"method":"GET","path":"/users","operationId":"listUsers","summary":"List users"}  # abbreviated
 ```
 
-- `--list` imprime `METHOD path operationId summary` por cada operación (o un array JSON con `--json`). Cuando se añade `acme.commands`, las operaciones omitidas se marcan como `[unavailable: <code>]` (`unavailable` con `--json`).
-- `--spec <operationId|path>` imprime una línea de JSON para un path item o una operación (combina los `parameters` compartidos del path item y resuelve las `$ref` locales). Si un `operationId` es desconocido o está duplicado, el comando termina con el código 1.
+- `--list` imprime `METHOD path operationId summary` por cada operación (o un array JSON con `--json`). Cuando se compila con `.command()`, las operaciones omitidas se marcan como `[unavailable: <code>]` (`unavailable` con `--json`).
+- `--spec <operationId|path>` imprime una línea de JSON para un path item o una operación, con los `parameters` compartidos del path item combinados. Las referencias locales reutilizadas o recursivas pueden mantenerse como `$ref`, con sus destinos en `$refs`. Si un `operationId` es desconocido o está duplicado, el comando termina con el código 1.
 - `--list` y `--spec` no envían ninguna solicitud y fallan con un error `PARSE` si se combinan entre sí, con un `<path>` o con flags de solicitud (`-X`, `-H`, `-F`, `--body`, `--paginate`).
 
 ### Envío de solicitudes [#send-requests]
 
 ```sh
-my-cli api /users                                  # GET
-my-cli api /users -F name=ada -F admin=true        # POST {"name":"ada","admin":true}
-my-cli api /users -X GET -F page=2                 # GET /users?page=2
-my-cli api /users/42 -X PATCH --body @patch.json   # body from a file; - reads stdin
-my-cli api /users -H 'Accept: application/vnd.example+json'
-my-cli api /users --paginate                       # every page, one JSON line each
+acme api /users                                  # GET
+acme api /users -F name=ada -F admin=true        # POST {"name":"ada","admin":true}
+acme api /users -X GET -F page=2                 # GET /users?page=2
+acme api /users/42 -X PATCH --body @patch.json   # body from a file; - reads stdin
+acme api /users -H 'Accept: application/vnd.example+json'
+acme api /users --paginate                       # every page, one JSON line each
 ```
 
-`api <path>` resuelve `<path>` a partir de `baseUrl` (conservando la ruta de `baseUrl`) o acepta una URL absoluta del mismo origen. Si faltan `<path>`, `--list` y `--spec`, falla con `VALIDATION`.
+`api <path>` resuelve `<path>` a partir de `baseUrl` (conservando la ruta de `baseUrl`) o acepta una URL absoluta del mismo origen. Sin `<path>`, `--list` ni `--spec`, el comando falla con `VALIDATION`.
 
 | Flag                        | Comportamiento                                                                                                                                                                                                                   |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -136,7 +148,7 @@ Configura `paginate(response)` en `defineApi()` para habilitar `--paginate` (si 
 
 - Después de cada página 2xx, Crust pasa un `Response` clonado a `paginate(response)` y se detiene cuando esta devuelve `undefined`.
 - Si la solicitud devuelta omite `init`, se reutilizan el método, los encabezados y el cuerpo anteriores.
-- De forma predeterminada, cada página se imprime como una línea NDJSON (`my-cli api /users --paginate | jq -s`). Para `--json`, consulta [Salida JSON](#json-output).
+- De forma predeterminada, cada página se imprime como una línea NDJSON (`acme api /users --paginate | jq -s`). Para `--json`, consulta [Salida JSON](#json-output).
 - Las páginas que no están en UTF-8 y las visitas repetidas a una URL anterior con el mismo método y el mismo objeto `init` fallan con el código de salida 1.
 
 ### Orígenes y credenciales [#origins-and-credentials]
@@ -149,11 +161,12 @@ Devuelve desde [`.auth()`](#authfn) los encabezados de credenciales personalizad
 
 ### Vista previa de una solicitud [#preview-a-request]
 
-`api preview` muestra la solicitud de un comando generado o de `api <path>` sin enviarla:
+Con `command: apiCommand`, `api preview` muestra la solicitud de un comando generado de este servicio o de un `api <path>` directo, sin enviarla:
 
 ```sh
-$ my-cli api preview users delete -- 42             # generated command: its args/flags go after --
-$ my-cli api preview /users/42 -X DELETE            # raw path with api request flags
+$ acme api preview users delete -- 42               # generated command: its args/flags go after --
+$ suite mirror api preview users delete-user -- 42  # mounted service: target is relative to `mirror`
+$ acme api preview /users/42 -X DELETE              # raw path with api request flags
 {
   "method": "DELETE",
   "url": "https://api.acme.example/v1/users/42",
@@ -163,12 +176,14 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 }
 ```
 
+- Los destinos son relativos al comando del servicio. `acme` cambia el nombre de `deleteUser` a `delete`, pero `mirror` conserva el nombre predeterminado. Pasa `users delete-user`, no `mirror users delete-user`.
+- Puedes ver la vista previa de las operaciones generadas por su nombre o usar una ruta sin procesar. Los comandos añadidos con `.add()` no pueden ser destinos de vista previa.
 - Muestra la solicitud como JSON y devuelve `{ method, url, headers, bodyKind, body, bound? }`. `bodyKind` es `"json"`, `"bytes"` o `"none"`.
 - Valida la solicitud, pero omite `.auth()` y `.onConfirm()`. Para un comando generado, analiza los argumentos y flags del destino sin ejecutar los hooks de ese comando ni configurar sus Contexts. Las entradas proporcionadas por `bind` se mantienen como marcadores `{name}` enumerados en `bound`.
 - Solo oculta `Authorization`, `Proxy-Authorization` y `Cookie` como `<redacted>`. Los demás encabezados, los parámetros de consulta y los campos del cuerpo se muestran tal cual.
-- Para una ruta de solicitud, `--body` solo admite texto en línea. Rechaza `@file` y `-` en lugar de leer un archivo o stdin. `--paginate` solo muestra la vista previa de la primera página y falla si no hay paginación configurada.
+- Para una ruta de solicitud, `--body` solo admite texto en línea. Rechaza `@file` y `-` para que quien solicita la vista previa no pueda leer archivos del host ni stdin a través de `--body`. `--paginate` solo muestra la vista previa de la primera página y falla si no hay paginación configurada.
 - Ejecuta los hooks de la extensión para el propio `api preview`. Con [`jsonInput()`](/es/docs/modules/extensions/json-input), `--input @file` lee un archivo y `--input -` lee stdin.
-- Trata las rutas que empiezan por `/` como rutas de solicitud, así que `my-cli api /preview` sigue solicitando `/preview`.
+- Trata las rutas que empiezan por `/` como rutas de solicitud, así que `acme api /preview` sigue solicitando `/preview`.
 
 ### Salida y errores [#output-and-errors]
 
@@ -182,9 +197,9 @@ $ my-cli api preview /users/42 -X DELETE            # raw path with api request 
 Con [`json()`](/es/docs/modules/extensions/json), `--json` hace que `api` devuelva JSON estructurado como resultado del comando en salida estándar. Cualquier [renderer](/es/docs/api/types#renderer) con `result` se comporta igual (y un flag `--json` procedente de otra extensión no cambia nada):
 
 ```sh
-$ my-cli api /users/42 --json
+$ acme api /users/42 --json
 {"id":42,"name":"Ada"}                                     # stdout
-$ my-cli api /users/9 --json
+$ acme api /users/9 --json
 {"message":"not found"}                                    # stderr: response body
 {"code":"API_RESPONSE","message":"GET /users/9: HTTP 404 Not Found","details":{"status":404}}   # stderr
 ```
@@ -196,11 +211,13 @@ $ my-cli api /users/9 --json
 
 ## Comandos generados [#generated-commands]
 
-`acme.commands` crea un comando por cada operación elegible, además de los comandos que añadas con `.add()`. Se comportan como cualquier otro comando en la ayuda, el autocompletado, [`schema()`](/es/docs/modules/extensions/schema), las [skills](/es/docs/modules/skills) y [MCP](/es/docs/modules/mcp), y requieren que la app tenga registrados `acme.extension` y todas las fuentes de `.use()`.
+`acme.command()` genera un comando por cada operación elegible, además de tus comandos de `.add()`. Ambos son comandos de la aplicación —no comandos de extensión—, así que se comportan como cualquier otro comando en la ayuda, el autocompletado, [`schema()`](/es/docs/modules/extensions/schema), las [skills](/es/docs/modules/skills) y [MCP](/es/docs/modules/mcp). El propio subárbol del servicio proporciona `acme.client`.
+
+Para otras fuentes de `.use()`, llama a `.provide()` para los Contexts y a `.extend()` para las extensiones en el builder que se pasa a `.command(builder)` o en un ancestro. Un proveedor explícito de un ancestro puede reemplazar el valor predeterminado de una extensión en el servicio, pero no un proveedor declarado con `.provide()` en el propio servicio. Proporcionar un Context coincidente no instala la extensión. Si expandes un array dentro de `.use()`, proporciona todos los Contexts e instala todas las extensiones que pueda contener el array. Crust comprueba los registros dinámicos de extensiones al preparar el comando.
 
 ### Elegir operaciones [#choose-operations]
 
-De forma predeterminada, cada operación no obsoleta se convierte en un comando (las operaciones excluidas u omitidas siguen siendo accesibles mediante `api <path>`). Acota la superficie con `.each()`:
+De forma predeterminada, cada operación no obsoleta se convierte en un comando (con `command: apiCommand`, las operaciones excluidas u omitidas siguen siendo accesibles mediante `api <path>`). Acota la superficie con `.each()`:
 
 <include lang="ts">../../../examples/modules/openapi.ts#curated</include>
 
@@ -208,7 +225,7 @@ De forma predeterminada, cada operación no obsoleta se convierte en un comando 
 
 <include lang="ts">../../../examples/modules/openapi.ts#start-empty</include>
 
-Para agentes que funcionan sin supervisión a través de MCP, oculta las operaciones que modifican datos con [`mcp: false`](/es/docs/modules/mcp#the-mcp-key): `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. Para que los agentes puedan simular solicitudes sin tener acceso ilimitado a `api`, pasa `include: [["api", "preview"]]` a `mcp()`.
+Para las [herramientas de MCP](/es/docs/modules/mcp#tools), oculta las mutaciones con `.each((op) => ({ mcp: op.method === "get" ? { readOnlyHint: true } : false }))`. Un cliente puede confirmar su propia solicitud. Para exponer vistas previas sin acceso directo a `api`, pasa `include: [["api", "preview"]]` (o `[["east", "api", "preview"]]` para un servicio bajo `east`) a `mcp()`.
 
 ### Entradas de los comandos [#command-inputs]
 
@@ -245,12 +262,12 @@ Los comandos generados envían las solicitudes a través del cliente y heredan `
 
 Cada comando generado declara [`.result()`](/es/docs/api/crust#resultschema), imprime JSON con formato o texto legible para personas y devuelve su resultado analizado (por eso `--json` imprime solo JSON).
 
-| Respuesta                                        | Resultado                                                       |
-| ------------------------------------------------ | --------------------------------------------------------------- |
-| JSON 2xx / texto 2xx                             | JSON o texto analizado, procesado con `unwrap` si está definido |
-| 2xx sin contenido                                | `undefined` (no imprime nada)                                   |
-| 2xx no UTF-8                                     | Error (usa `api <path>` para descargas binarias)                |
-| Respuesta no 2xx o 2xx inesperada que no es JSON | `ApiResponseError` (código de salida 1)                         |
+| Respuesta                                        | Resultado                                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| JSON 2xx / texto 2xx                             | JSON o texto analizado, procesado con `unwrap` si está definido                  |
+| 2xx sin contenido                                | `undefined` (no imprime nada)                                                    |
+| 2xx no UTF-8                                     | Error (usa `client.fetch()` o habilita `apiCommand` para descargas sin procesar) |
+| Respuesta no 2xx o 2xx inesperada que no es JSON | `ApiResponseError` (código de salida 1)                                          |
 
 Crust expone un schema de salida cuando todas las respuestas 2xx comparten un mismo schema JSON. El `outputSchema` de una sobrescritura tiene prioridad y es obligatorio para exponer un schema cuando usas `unwrap`.
 
@@ -283,7 +300,7 @@ Configura `paginate` en `defineApi()` o en una sobrescritura de operación para 
 
 ### Colisiones y operaciones excluidas [#collisions-and-left-out-operations]
 
-Las operaciones que entran en conflicto con otra operación, con un comando `.add()`, con el comando/grupo `api` o con las flags integradas (`--request-body`, `--paginate`) se omiten en tiempo de ejecución (aparecen marcadas como `[unavailable: …]` en `api --list`) y hacen que `crust build` falle hasta que se resuelvan:
+Las operaciones que entran en conflicto con otra operación, con un comando `.add()`, con el comando/grupo `api` (cuando se establece `command: apiCommand`) o con las flags integradas (`--request-body`, `--paginate`) se omiten en tiempo de ejecución (aparecen marcadas como `[unavailable: …]` en `api --list`) y hacen que `crust build` falle hasta que se resuelvan:
 
 - Rutas de comando duplicadas: establece `group` o `name` (o `exclude: true` para sustituirlas intencionadamente por un comando `.add()`).
 - Colisiones de flags con `--request-body` o `--paginate`: cambia el nombre con `flagName` (o con `bind` cuando dos parámetros comparten nombre en la especificación).
@@ -306,15 +323,16 @@ Forma compartida para `.each(op)` y `.override({ [operationId]: … })`:
 
 ## Qué comprueba `crust build` [#what-crust-build-checks]
 
-Cuando una app registra `acme.extension` y lee `acme.commands`, `crust build` comprueba los comandos generados y las sobrescrituras (las apps que solo usan `api` sin `acme.commands` no pasan por estas comprobaciones):
+Cuando una CLI incluye `acme.command()`, `crust build` expande el servicio, comprueba los comandos generados y las sobrescrituras, y escribe en `<id>/` los datos de la especificación basada en archivos (las apps que usan `.extend(acme.extension)` de forma independiente no pasan por las comprobaciones de comandos generados, pero siguen escribiendo los datos de la especificación para `call()` y `api`):
 
 - **Documento no compatible** (`unsupported-version`): convierte la especificación a OpenAPI 3.0 o 3.1. Una sobrescritura de operación no puede solucionarlo.
+- **Colisiones de ID de artefactos:** si montas el mismo servicio varias veces, se reutilizan sus archivos `<id>/`; si varios servicios independientes basados en archivos comparten un `id`, `crust build` falla. Define `id`s distintos en `defineApi()`.
 - **La compilación falla hasta que se resuelvan** (mediante una sobrescritura, `.onConfirm()`, `.add()` o `exclude: true`):
   - Colisiones de comandos, grupos o flags (`command-collision`, `flag-collision`)
   - Nombres no válidos de comandos, grupos, argumentos o flags (`unusable-name`, `unflaggable-name`) u orden no válido de `positional` (`positional-order`)
   - Entradas o parámetros de `.override()` desconocidos u obsoletos (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
   - `confirm` sin `.onConfirm()` (`confirm-without-handler`), o `paginate` en una sobrescritura aplicada a algo que no es un array/tupla (`paginate-needs-array`)
-- **Se omiten automáticamente, pero siguen accesibles mediante `api <path>`** (aparecen marcados en `api --list`):
+- **Se omiten automáticamente:** compara `snapshot()` con los comandos esperados. Con `command: apiCommand`, `api --list` marca las operaciones no disponibles y `api <path>` sigue pudiendo acceder a los endpoints:
   - `operationId` ausente o duplicado, o ninguna respuesta 2xx (`missing-operation-id`, `duplicate-operation-id`, `no-success-response`)
   - Entradas obligatorias no compatibles: cuerpo que no es JSON, parámetro de cookie, parámetro descrito con `content` o estilo/forma de parámetro no compatible (`unsupported-body-type`, `required-cookie-param`, `content-param`, `unsupported-param-style`)
 
@@ -345,7 +363,7 @@ Cada `Operation["params"][number]` tiene esta forma:
 
 ## El cliente de la API [#the-api-client]
 
-`acme.client` proporciona `call()` y `fetch()`, ambos vinculados a `baseUrl` y a [`.auth()`](#authfn). Toma `client` del manejador cuya `extension` registra la app (o de un manejador anterior que use el mismo `.auth()`).
+`acme.client` proporciona `call()` y `fetch()`, ambos vinculados a `baseUrl` y a [`.auth()`](#authfn). El subárbol que crea `acme.command()` (o `.extend(acme.extension)` por sí solo) proporciona `acme.client`. Los comandos personalizados deben seguir declarando `.use(acme.client)`. Si configuras la autenticación, usa el cliente de la última llamada a `.auth()`. Un cliente anterior podría no incluir flags que la autenticación necesita.
 
 `ApiClient<Operations>` describe un cliente cuyo `auth` no lee ningún Context. Para aceptar clientes con distintas dependencias de autenticación, mantén el helper genérico en el segundo parámetro, `AuthDeps`:
 
@@ -353,9 +371,33 @@ Cada `Operation["params"][number]` tiene esta forma:
 
 <auto-type-table path="../../../../../packages/crustjs/src/openapi/client.ts" name="ApiClient" />
 
+### Usar solo el cliente [#use-only-the-client]
+
+Si escribes todos los comandos tú mismo, importa `apiClient` en lugar de `defineApi`. Instala el cliente e incluye el documento fijado sin generar comandos, un índice de comandos ni acceso directo a los endpoints.
+
+<include lang="ts">../../../examples/modules/openapi-client.ts</include>
+
+Pasa la misma extensión a `.extend(client)` en el padre y a `.use(client)` en cada consumidor. Ambos pueden ser el mismo comando. Si usas una URL de archivo, conserva el archivo `<id>/spec.json` que genera `crust build`. La primera llamada a `call()` lo lee; `fetch()` no lo necesita.
+
+Usa `auth` para las credenciales. El cliente envía las credenciales solo al origen base. El `id` selecciona las mismas [operaciones tipadas](#typed-client) que `defineApi`.
+
+Si `auth` lee un Context, declara su factory en `use: [profile]` y proporciona `profile()` con `.provide()`. Si la lista es condicional, proporciona en el host todas las dependencias posibles. La forma de comprobar si falta un valor depende del tipo inferido:
+
+- Con una unión de tuplas en línea como `use: enabled ? [profile] : []`, comprueba `"profile" in ctx` antes de leer `ctx.profile`.
+- Con un array declarado por separado como `const use = enabled ? [profile] : []`, TypeScript puede ampliar el tipo del array. En `auth`, lee `const name = await ctx.profile` y comprueba `name !== undefined` antes de usarlo.
+
+Un comando que usa el cliente solo obtiene flags de los Contexts seleccionados. Si el cliente omite `profile`, `flags.profile` puede ser `undefined` aunque el flag tenga un valor predeterminado. Las llamadas tipadas a `run()` no pueden pasar un flag que el comando quizá no acepte. Si las ramas requieren flags distintos, selecciona el cliente antes de construir el comando para que `run()` sepa qué flags debe pasar.
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/openapi/api-client.ts"
+  name="ApiClientOptions"
+/>
+
 ### `call(operationId, input?)` [#calloperationid-input]
 
 Llama a una operación por su `operationId` con `{ path?, query?, header?, body? }` mediante [`fetch()`](#fetchpath-init). Las operaciones con `security: []` establecen `auth: false`.
+
+En la primera llamada a `call()`, el cliente indexa los ID de operación de todo el documento fijado. Si un ID no existe o es ambiguo, se produce un error antes de que el cliente envíe la solicitud. El cliente prepara los detalles de la solicitud solo para las operaciones a las que llamas y los reutiliza en llamadas posteriores. No convierte los JSON Schemas usados para generar comandos. Una especificación en memoria debe tratarse como inmutable.
 
 - Los parámetros de ruta, consulta y encabezado serializan escalares, arrays de escalares y objetos de escalares según el `explode` de OpenAPI. Las cookies nunca se envían y se rechazan los segmentos de ruta vacíos, `.` o `..`.
 - Los cuerpos JSON establecen `Content-Type` y las respuestas JSON 2xx establecen `Accept`, salvo que se sobrescriban.
@@ -382,14 +424,18 @@ Resuelve `path` igual que `api <path>` y devuelve `Response`, aplicando las [reg
 
 `fn(input, { baseUrl })` devuelve encabezados predeterminados o de credenciales, o bien un `AuthAttempt`, y se ejecuta como máximo una vez por invocación, en la primera solicitud autenticada (se omite con `auth: false`, `--list`, `--spec` y `api preview`). Todos los encabezados devueltos se tratan como credenciales y solo se envían al origen de `baseUrl`.
 
-`input` es la [entrada de configuración de Context](/es/docs/api/types#contextsetup-and-contextbag); `input.ctx` solo expone las fábricas de Context registradas con `.use()` antes de `.auth()` (los Contexts de extensiones, como `confirm`, no están disponibles en `fn`).
+`input` es la [entrada de configuración de Context](/es/docs/api/types#contextsetup-and-contextbag); `input.ctx` solo expone las factories de Context registradas con `.use()` antes de `.auth()` (los Contexts de extensiones, como `confirm`, no están disponibles en `fn`).
+
+Proporciona en el host todos los Contexts posibles. El callback solo ve los Contexts seleccionados. En `.use(config, ...profiles)`, si `profiles` es una unión de tuplas fijas, comprueba `"profile" in input.ctx` antes de leer `input.ctx.profile`. Si se trata de un array ampliado, comprueba si el valor de `await input.ctx.profile` es `undefined`.
+
+Con `.use(config, ...profiles).use(region, ...accounts)`, el comando siempre analiza los flags declarados por `region`, aunque ambos arrays estén vacíos.
 
 #### Autenticación que lee un flag [#auth-that-reads-a-flag]
 
 <include lang="ts">../../../examples/modules/openapi.ts#profile</include>
 
-- `--profile` se añade a los comandos generados, a `api` y a los comandos que usan `profiled.client` (además de los comandos raíz o en línea después de `.provide()`), pero no a `api preview` ni a otros comandos no relacionados.
-- La aplicación debe llamar a `.provide()` con el Context antes de `.extend(profiled.extension)`, y sus flags no deben entrar en conflicto con los de `api` (`-X`, `-H`, `-F`, `--body`, `--paginate`, `--list`, `--spec`).
+- `--profile` se añade a los comandos generados, a `api` (cuando se establece `command: apiCommand`) y a los comandos que usan `profiled.client` (o `.use(profile)`), pero no a `api preview` ni a otros comandos no relacionados.
+- Proporciona el Context en el builder que se pasa a `.command(builder)` (o en un comando ancestro) y evita que entre en conflicto con los flags de `api` (`-X`, `-H`, `-F`, `--body`, `--paginate`, `--list`, `--spec`).
 
 ## Cliente tipado [#typed-client]
 
@@ -442,19 +488,19 @@ Una respuesta `401` se reintenta una sola vez mediante `retry(response, { signal
 - `.auth()` devolvió un `AuthAttempt` con `retry` (`bearerAuth()` lo añade cuando la credencial tiene `refresh`).
 - La solicitud incluía los encabezados de `.auth()` sin ninguna sobrescritura en la propia solicitud.
 - El cuerpo de la solicitud se puede volver a enviar.
-- La invocación no está ya en un reintento ni se ha cancelado.
+- Esta solicitud no se ha reintentado ya y la invocación no se ha cancelado.
 
 El intento actualizado sustituye al anterior durante el resto de la invocación. Las respuestas `403` y `5xx` nunca se reintentan.
 
 ## Usa tu propia lógica de solicitudes [#bring-your-own-request-logic]
 
-Pasa un `fetch` personalizado a `defineApi()` para gestionar reintentos (p. ej., `429`), registros o proxies en `client`, `api` y los comandos generados:
+Pasa un `fetch` personalizado a `defineApi()` o `apiClient()` para gestionar reintentos (p. ej., `429`), registros o proxies en `client`, `api` y los comandos generados:
 
 <include lang="ts">../../../examples/modules/openapi.ts#own-fetch</include>
 
-- Se invoca una vez por salto (la solicitud inicial, cada redirección con `redirect: "manual"` y cada página de `--paginate`), y queda envuelto por la renovación ante un 401.
+- Se invoca una vez por salto (la solicitud inicial, cada redirección con `redirect: "manual"` y cada página de `--paginate`), y queda envuelto por la actualización ante un 401.
 - Recibe los encabezados de `.auth()` ya aplicados donde está permitido; mantén las credenciales en `.auth()` para que los encabezados que añadas dentro de `fetch` no se filtren a otros orígenes.
 
 ## Fuera del alcance [#out-of-scope]
 
-`crustjs/openapi` no genera comandos a partir de una especificación en vivo, no filtra la salida (`--jq`) ni admite plantillas en las rutas de los endpoints. Los comandos generados envían cuerpos JSON. Para otros formatos de texto, usa `api <path> --body … -H "Content-Type: …"`. Para cuerpos binarios o multipart, escribe un comando personalizado con [`fetch()`](#fetchpath-init).
+`crustjs/openapi` no genera comandos a partir de una especificación en vivo, no filtra la salida (`--jq`) ni admite plantillas en las rutas de los endpoints. Los comandos generados envían cuerpos JSON. Para otros formatos de texto, habilita `apiCommand` y usa `api <path> --body … -H "Content-Type: …"`. Para cuerpos binarios o multipart, escribe un comando personalizado con [`fetch()`](#fetchpath-init).

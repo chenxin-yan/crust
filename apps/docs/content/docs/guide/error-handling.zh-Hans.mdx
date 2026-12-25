@@ -130,11 +130,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## 静默输出 [#quiet-output]
 
-错误信息总会输出。如果想让用户屏蔽进度行等可选输出，可以在 [Context](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context) 上定义一个 `--quiet` flag，然后在通过 [`.use()`](/zh-Hans/docs/guide/contexts#use-from-a-reusable-command) 使用该 Context 的命令中检查它：
+错误信息总会输出。如果想让用户屏蔽进度行等可选输出，可以在 [Context](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context) 上定义一个 `--quiet` flag，然后在通过 [`.use()`](/zh-Hans/docs/guide/contexts#declare-dependencies) 使用该 Context 的命令中检查它：
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-跳过哪些内容由各个命令自行决定；只有提供了 `quiet` 的命令 (及其内联子命令) 或声明了 `.use(quiet)` 的命令才接受 `--quiet`，扩展则会照常保留自身的输出。
+跳过哪些内容由各个命令自行决定；只有声明了 `.use(quiet)` 的命令才接受 `--quiet`，扩展则会照常保留自身的输出。
 
 ## 取消 [#cancellation]
 
@@ -170,15 +170,16 @@ Crust 会以 [`CrustError`](/zh-Hans/docs/api/errors) 的形式报告自身的�
 - `toJSON()` 返回 `{ code, message, details }` (`details` 不存在时为 `undefined`，`JSON.stringify()` 会将其省略) 。
 - 不要用 `CrustError` 来抛出你自己的失败：它的错误码描述的是 Crust 自身的失败。请抛出 `Error` 或[你自己的错误类](#define-error-classes)。
 
-### 错误信息绝不回显值 [#errors-never-echo-values]
+### 避免在错误信息中泄露密钥 [#errors-never-echo-values]
 
-Crust 自身针对参数或 flag 值产生的错误，绝不会输出该值，无论是在消息、`details` 还是 `cause` 中。错误只会指明是哪个参数或 flag；如果值来自环境变量，还会注明该环境变量。这样，从环境中读取的密钥就不会出现在 CI 日志和智能体的对话记录中：
+传入密钥时，建议优先使用[环境变量](/zh-Hans/docs/guide/arguments-and-flags#environment-variables)、stdin 或密码交互式提示。内置的转换错误只会指明是哪个输入及其对应的环境变量，而不会输出该变量的值：
 
 ```sh
 $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
 
+- **语法提示：** `-x=value` 转换失败时，错误信息在建议改用 `-x value` 时可能会重复显示 `value`。
 - **无法匹配的令牌：** 未知命令和多余的位置参数会原样回显，方便你发现拼写错误。
 - **你自己的消息：** 自定义 `parse` 抛出的错误和 Standard Schema 的问题消息会按原样输出，因此需要你自己确保其中不包含密钥。
 

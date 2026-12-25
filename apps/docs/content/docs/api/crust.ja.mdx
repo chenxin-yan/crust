@@ -1,35 +1,45 @@
 ---
-title: "Crust"
-description: イミュータブルなコマンドビルダー、再利用可能な定義、およびその実行。
+title: "コマンド"
+description: イミュータブルなコマンド定義、チェーン、遅延ボディ、およびその実行。
 ---
 
-`Crust` はアプリケーションを定義します。ビルダーメソッドはいずれも新しい定義を返し、元の定義は変更されません。ターミナルで実行するには `execute`、コマンドをプログラムから呼び出すには `run`、コマンドツリーを調べるには `snapshot` を `crustjs` からインポートしてください。
+`defineCommand()` はイミュータブルなコマンド定義を作成します。ビルダーメソッドはいずれも新しい定義を返し、元の定義は変更されません。同じ定義を `execute()`、`run()`、`at()`、`snapshot()` に渡せばスタンドアロンの CLI として使用でき、`.add()` でサブコマンドとして追加することもできます。
 
-厳密なオーバーロードとジェネリック制約については [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts) を参照してください。このページでは動作について説明します。推論される型の構造は、エディタ上でホバーして確認できます。
+厳密なオーバーロードとジェネリック制約については [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts) を参照してください。このページでは動作について説明します。推論される型のシェイプは、エディタ上でホバーして確認できます。
 
-## 再利用可能なコマンド定義 [#reusable-command-definitions]
+## `defineCommand(name, meta?)` [#definecommandname-meta]
 
-### `defineCommand(name, config?, recipe)` [#definecommandname-config-recipe]
-
-名前、静的な config、レシピを持つ、凍結済みで再利用可能な `CommandDefinition` を作成します。作成した定義は [`.add()`](#adddefinitions) でアプリケーションに登録します。
+名前と省略可能な静的メタデータを持つ、イミュータブルなコマンド定義を作成します。`.args()`、`.flags()`、`.use()`、`.provide()`、`.add()`、`.group()`、`.extend()`、`.result()`、`.action()`、`.print()` を直接チェーンできます。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#define
 </include>
 
-- **ビルダー:** レシピは `CommandDefinitionBuilder` を受け取ります。これは `Crust` から設定機能だけを取り出したものです。個々の型に依存せずに定義を受け渡すには、`AnyCommandDefinition` を使用します。
-- **初回使用:** `defineCommand()` も `.add()` もレシピを実行しません。レシピが実行されるのは、コマンドの呼び出し時や、スナップショットやドキュメントツールの使用時です。ヘルプとタイプミスの候補提示は config のみを読み取ります。失敗したレシピは再実行されることがあるため、レシピには副作用を持たせないでください。
-- **Context:** `.use(logging)` はファクトリーを要求し、`.provide(logging())` はインスタンスを提供します。コマンドから参照できるのは、自身が要求または提供した Context だけで、それらの依存先は参照できません。
-- **要件:** 定義は、子が必要とする Context も、自身で提供しない限り必要とします。TypeScript は定義を追加する箇所でこれらの要件をチェックし、Crust はコマンドのビルド時に、利用可能なプロバイダーと照らし合わせてチェックします。
-- **名前の変更:** `definition.as(name)` はエイリアスを除いたコピーを返すため、同じ定義を2回登録できます。
+[`.add()`](#adddefinitions) でコマンドを接続してツリーを構成し、`.provide()` で共有の [Context](#provideinstances) を提供し、`.extend()` で[拡張](#extendextensions)を登録します。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#root
+</include>
+
+- **単一の定義型:** ルート専用のクラスはありません。コマンドの依存関係が満たされていれば、[`execute()`](#executeapp-options)、[`run()`](#runapp-path-input-options)、[`at()`](#atapp-path)、[`snapshot()`](#snapshotapp) に渡せます。[`.add()`](#adddefinitions) で接続する場合は、エントリ専用の拡張をホスト側に置いてください。
+- **名前の変更:** `definition.as(name)` は、新しいアイデンティティと名前を持ち、エイリアスを含まないコピーを返します。そのため、同じ定義を別々の名前で複数回登録できます。
+- **メタデータ:** `description`、`usage`、`examples`、`sections`、およびパッケージが [`CommandExtras`](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加するキー ([`mcp`](/ja/docs/modules/mcp#the-mcp-key) など) は、どのコマンドにも適用されます。
+- **ルートメタデータ:** `version` はルートのスナップショットで公開され、[ルートメタデータを必要とする](/ja/docs/guide/extensions#required-root-metadata)拡張によってコンパイル時にチェックされます。子コマンドの `version` が、接続後にホストアプリケーションのバージョンとして扱われることはありません。
+- **サブコマンドのメタデータ:** `aliases`、`hidden`、`deprecated` は、コマンドがサブコマンドとして接続された場合にのみ適用され、ルートとして実行される場合には適用されません。
+- **型の消去:** 基本的には `defineCommand()` から推論される型を使用してください。具体的な型に依存せずに定義を保持・受け渡しするには `AnyCommandDefinition` を、検査や動的な `run()` 呼び出しに渡す実行可能なルートには `AnyCrust` を使用します。
 
 <auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
-アプリケーションの `version` は、ルートの `Crust` コンストラクターでのみ指定します。
+ルートに適用可能なメタデータキー ([`RootMetaKey`](/ja/docs/api/types#rootmetakey) で使用) ：
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
 
 ### コマンド名 [#command-names]
 
-子コマンド名 (`defineCommand()`、`.command()`、`.as()` で指定したもの) と各エイリアスは、それぞれ 1 つの argv トークンとして照合されます。
+すべてのコマンド名 (ルートを含む) とエイリアスは、単一の argv トークンである必要があります。
 
 | ルール                             | 名前が違反した場合 | エイリアスが違反した場合 |
 | ---------------------------------- | ------------------ | ------------------------ |
@@ -40,76 +50,54 @@ description: イミュータブルなコマンドビルダー、再利用可能�
 
 右の 2 列は、`DEFINITION` エラーの理由を示します。
 
-- `defineCommand()`、`.command()`、`.as()` は、実行時にすべての名前とエイリアスをチェックします。これらは[定義チェック](#definition-checks)であり、ソースから実行したときと `crust build` の実行時に行われます。TypeScript の型チェックやビルド済みの CLI では行われません。
-- `new Crust()` に渡すルート名は argv トークンにならないため、適用されるのは空でないことと `__proto__` でないことのルールのみです。
-
-## コンストラクター [#constructor]
-
-名前と任意のルートメタデータを指定して、ルートとなる `Crust` アプリケーションを作成します。
-
-```ts
-new Crust(name, meta?)
-```
-
-<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
-  ../../../examples/api/crust.ts#root
-</include>
-
-<auto-type-table
-  path="../../../../../packages/crustjs/src/command/crust.ts"
-  name="RootCommandMeta"
-/>
-
-- **メタデータは任意:** インストール済みの拡張機能が[メタデータを必須としている](/ja/docs/guide/extensions#required-root-metadata)場合を除き、メタデータの指定は任意です。この要件は `.extend()` によってコンパイル時にチェックされます。
-- **使用できるキー:** `version` はルートのスナップショットで公開されます。エイリアス、`hidden`、`deprecated` はサブコマンド専用で、ルートには適用されません。
-- **拡張機能のキー:** TypeScript は未知のルートキーをエラーとして扱います。ただし、[`mcp`](/ja/docs/modules/mcp#the-mcp-key) のように、パッケージが [`CommandExtras`](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) を通じて追加したキーは例外です。
+- `defineCommand()` と `.as()` は、名前とエイリアスを[定義チェック](#definition-checks)としてチェックします。これらはソースから実行したときと `crust build` の実行時に行われます。TypeScript の型チェックやビルド済みの CLI では行われません。
 
 ## チェーン呼び出しのセマンティクス [#chaining-semantics]
 
-`.flags()` はフラグ名をキーとするレコードを1つ受け取ります。`.args()`、`.provide()`、`.add()`、`.extend()` は可変長引数を取ります。いずれも動的なコレクションを渡すことができ、複数回呼び出すと値が蓄積されていきます。
+`.flags()` はフラグ名をキーとするレコードを1つ受け取ります。`.args()`、`.use()`、`.provide()`、`.add()`、`.extend()` は可変長引数を取ります。いずれも動的なコレクションを渡すことができ、複数回呼び出すと値が蓄積されていきます。
 
 ### 定義のチェック [#definition-checks]
 
 TypeScript は推論できる範囲をチェックし、Core は組み立て後の定義をチェックします。
 
-- **TypeScript** は型と構造をチェックします。対象は、未知のキー、リテラルの `default`/`choices`、引数の順序と `variadic` の配置、スキーマの入力型、同期的な `parse`、Context の依存関係、必須のルートメタデータ、`env` バインディング、`multiple` と併用する `delimiter`、セクションのオーディエンススコープです。[`crust build`](/ja/docs/guide/build-and-distribution#build) は最初に `tsc --noEmit` を実行します。TypeScript をすり抜けた未知のキーは、実行時に `unowned-key` として検出されます。
-- **Core** は名前、表記、衝突(フラグ、エイリアス、兄弟コマンド/拡張機能 コマンド、セクション、重複した `renderer`/`noAction`)、同名の Context フラグの不一致、祖先コマンドとサブコマンド間でのフラグ値の形状の不一致、所有者のない定義キーをチェックし、問題があれば [`DEFINITION`](/ja/docs/api/errors) エラーをスローします。
-- 定義チェックは、ソースから実行したときと [`crust build`](/ja/docs/modules/crust) の検証時に行われます。`--no-validate` を指定するとスキップされます。ビルド成果物にはこれらのチェックが含まれないため、定義は静的に保ち、実行時に導出する名前やフラグはご自身で検証してください。
+- **TypeScript** は型と構造をチェックします。対象は、未知のキー、リテラルの `default`/`choices`、引数の順序と `variadic` の配置、スキーマの入力型、同期的な `parse`、Context の依存関係、必須のルートメタデータ、既知のルート専用拡張の配置、`env` バインディング、`multiple` と併用する `delimiter`、セクションのオーディエンススコープです。[`crust build`](/ja/docs/guide/build-and-distribution#build) は最初に `tsc --noEmit` を実行します。TypeScript をすり抜けた未知のキーは、ランタイムに `unowned-key` として検出されます。
+- **Core** は名前、表記、衝突(フラグ、エイリアス、兄弟コマンド/拡張 コマンド、セクション、重複した `renderer`/`noAction`)、ルートより下にアタッチされたルート専用拡張(`root-only-extension`)、同名の Context フラグの不一致、祖先コマンドとサブコマンド間でのフラグ値の形状の不一致、所有者のない定義キーをチェックし、問題があれば [`DEFINITION`](/ja/docs/api/errors) エラーをスローします。
+- 定義チェックは、ソースから実行したときと [`crust build`](/ja/docs/modules/crust) の検証時に行われます。`--no-validate` を指定するとスキップされます。ビルド成果物にはこれらのチェックが含まれないため、定義は静的に保ち、ランタイムに導出する名前やフラグはご自身で検証してください。
 
-| チェック                                                                                                          | タイミング                                     |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| ビルダーへの直接の入力、兄弟の名前とエイリアス、重複した 拡張機能 id                                              | ビルダー呼び出し時                             |
-| レシピの検証、継承されたフラグの衝突、再利用されたフラグ表記、追加された定義の Context 要件、所有者のない定義キー | コマンドの初回使用時                           |
-| 拡張機能 のフラグとコマンドの衝突、拡張機能 の `.use()` または `.provide()` に必要な Context の欠落               | アプリの準備時(初回実行、`snapshot()`、`at()`) |
+| チェック                                                                                                                    | タイミング                                     |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| ビルダーへの直接の入力、兄弟の名前とエイリアス、重複した 拡張 id                                                            | ビルダー呼び出し時                             |
+| 遅延された宣言本体、フラグの衝突、再利用されたフラグ表記、遅延コマンドの Context 要件、所有者のない定義キー                 | 遅延コマンドの初回使用時                       |
+| 拡張 のフラグとコマンドの衝突、ルート専用配置の違反、コマンドまたは拡張 の `.use()` や `.provide()` に必要な Context の欠落 | アプリの準備時(初回実行、`snapshot()`、`at()`) |
 
-Command Action を実行せずにツリー全体を検証するには、`await snapshot(app)` を使用します。
+Command Action を実行せずにツリー全体(すべての [`.defer()`](#defercallback) ブランチを含む)を検証するには、`await snapshot(app)` を使用します。
 
-呼び出しのたびに新しい型のビルダーが返されるため、動的なリストはループ内で変数に再代入せず、1 回の呼び出しでまとめて登録してください。
+呼び出しのたびに新しい型の定義が返されるため、動的なリストはループ内で変数に再代入せず、1 回の呼び出しでまとめて登録してください。
 
 ```ts
 const names = ["build", "deploy"];
-const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+const app = defineCommand("cli").add(...names.map((name) => defineCommand(name)));
 ```
 
-`.flags()`、`.args()`、`.add()`、`.command()`、[`run()`](#runapp-path-input-options)、[`at()`](#atapp-path) の型は、ビルダーから推論させてください。型引数を明示的に渡すと、コンパイルエラーになります。コマンドの結果型を型名で表したい場合は、[型付き呼び出し](/ja/docs/api/types#typed-invocation)を参照してください。
+`.flags()`、`.args()`、`.add()`、[`run()`](#runapp-path-input-options)、[`at()`](#atapp-path) の型は、定義から推論させてください。型引数を明示的に渡すと、コンパイルエラーになります。コマンドの結果型を型名で表したい場合は、[型付き呼び出し](/ja/docs/api/types#typed-invocation)を参照してください。
 
 ### 条件付きチェーン [#conditional-chains]
 
-各呼び出しは、それまでに追加された内容を型に記録したビルダーを返します。そのため、条件分岐によってビルダー型のユニオンが生じることがあり、次の呼び出しではそこから型を推論できません。Crust は型を暗黙のうちに失うのではなく、こうした呼び出しをエラーとして拒否します。
+各呼び出しは、それまでに追加された内容を型に記録した定義を返します。そのため、条件分岐によってビルダー型のユニオンが生じることがあり、次の呼び出しではそこから型を推論できません。Crust は型を暗黙のうちに失うのではなく、こうした呼び出しをエラーとして拒否します。
 
 ```ts
 // Compile error: inputs cannot be inferred from this builder union.
 (prod ? c.provide(db()) : c).provide(cache());
 ```
 
-コマンドの構造は静的なままにし、条件は Context の値に含めましょう：
+コマンドのシェイプは静的なままにし、条件は Context の値に含めましょう：
 
 ```ts
 const db = defineContext("db").setup(() => (prod ? connect() : null));
 c.provide(db(), cache()); // db resolves to Connection | null
 ```
 
-形が実際に異なる場合は、各分岐でチェーン全体を記述します：
+シェイプが実際に異なる場合は、各分岐でチェーン全体を記述します：
 
 ```ts
 prod ? c.provide(db(), cache()) : c.provide(cache());
@@ -120,7 +108,7 @@ prod ? c.provide(db(), cache()) : c.provide(cache());
 位置引数を呼び出し順に定義します。定義は `defineArg(name, def)` またはインラインの [`ArgDef`](/ja/docs/api/types#argdef) リテラルで指定します。
 
 ```ts
-const copy = new Crust("copy").args(
+const copy = defineCommand("copy").args(
   { name: "source", type: "path", required: true },
   { name: "destinations", type: "path", variadic: true },
 );
@@ -134,7 +122,7 @@ const copy = new Crust("copy").args(
 フラグ名 (`--` を除く) をキーとする単一のレコードを使って、このコマンド固有のフラグを定義します。各値には、インラインの [`FlagDef`](/ja/docs/api/types#flagdef) か、[`defineFlag(def)`](/ja/docs/api/types#defineflag-and-definearg) の戻り値を指定します。
 
 ```ts
-const serve = new Crust("serve").flags({
+const serve = defineCommand("serve").flags({
   verbose: { type: "boolean", short: "v" },
   port: { type: "number", default: 3000 },
   include: { type: "string", multiple: true },
@@ -151,33 +139,33 @@ const serve = new Crust("serve").flags({
 - **表記のルール:** 名前、エイリアス、`short` はダッシュなしで記述します。いずれも空でなく、空白を含まず、`-` で始まらないようにしてください。さらに名前とエイリアスには、`--name=value` の区切りとなる `=` も使えません。違反すると `DEFINITION` (`empty-spelling` または `invalid-spelling`) がスローされます。
 - **1 文字の表記:** 1 文字の名前とエイリアスは、ダッシュ 1 つでも 2 つでも受け付けます。たとえば `aliases: ["P"]` なら `-P` と `--P` の両方が使えます。生成されるドキュメントには両方が記載されます。
 - **否定:** `no-` で始まる名前とエイリアスは予約済みです。否定、スキーマの入力、JSON 値については [`FlagDef`](/ja/docs/api/types#flagdef) を参照してください。
-- **スコープ:** ローカルフラグはサブコマンドには引き継がれません。子孫のコマンドとフラグを共有するには、フラグを [Context](/ja/docs/guide/contexts) に追加して `.provide()` を呼び出してください。
+- **スコープ:** ローカルフラグがサブコマンドに引き継がれることはありません。オプトインしたコマンドとフラグを共有するには、フラグを [Context](/ja/docs/guide/contexts) に追加して `.use()` を宣言してください。サブツリー内のすべてのコマンド (ルートに追加した場合は CLI 全体) にフラグを追加するには、拡張機能の [`.globalFlags()`](/ja/docs/guide/extensions#owned-flags-and-commands) を使用します。
 
-## `.use(...factories)` [#usefactories]
+## `.use(...sources)` [#usesources]
 
-レシピ専用です。再利用可能な定義が利用する Context ファクトリー (または拡張) を、インスタンスを渡さずに宣言します。
+このコマンドが利用する Context ファクトリー (または拡張機能) を宣言します。ルートを含む、あらゆるコマンドで使用できます。
 
 ```ts
-const deploy = defineCommand("deploy", (command) =>
-  command.use(logging, auth).action(async ({ ctx }) => {
+const deploy = defineCommand("deploy")
+  .use(logging, auth)
+  .action(async ({ ctx }) => {
     (await ctx.logging).debug((await ctx.auth).user);
-  }),
-);
+  });
 ```
 
-- **累積：** 少なくとも1つのファクトリーが必要です。複数回呼び出すと累積されます。
+- **`.action()` との順序：** TypeScript が `ctx` と `flags` を推論できるように、それらの Context や所有するフラグを読み取る `.action()` よりも前に `.use()` を呼び出してください。`.provide()` は、同じコマンド上の `.use()` の前後どちらにも、また祖先コマンド上にも記述できます。
+- **累積：** 少なくとも1つのソースが必要です。複数回呼び出すと累積されます。
 - **参照可能な Context：** `ctx` には名前を指定した Context のみが含まれます。それらのセットアップで使用される Context を読み取るには、その Context も `.use()` で宣言してください。
-- **遅延チェック：** 要件とその推移的な依存関係は、`.add()` の時点ではなく、定義が実体化される時点でチェックされます。
-- **解析されるフラグ：** `.use()` の後に追加されたコマンドとインラインの `.command()` の子は、これらの Context およびその推移的なセットアップ依存関係が所有するフラグを解析します。これらのフラグはビルダーのフラグ型にも含まれます。
+- **解析されるフラグ：** コマンドの `.use()` は、Context のフラグと推移的な依存関係を、そのコマンドの型付き `flags` に追加します。[拡張機能のフック](/ja/docs/guide/extensions#dependency-injection)を使えば、サブツリー全体に Context のフラグを追加することもできます。`.provide()` だけではフラグは追加されません。
 - **同名のプロバイダー：** 別の同名ファクトリーが Context を提供する場合、そのファクトリーはまったく同じフラグ名と同等の定義 (同じ `parse` 関数またはスキーマオブジェクト) を所有している必要があります。また、そのセットアップで使用される Context が所有できるのは、コマンドが解析するフラグのみです。
 - **フラグの不一致：** 同名のプロバイダーが一致しない場合、準備時に `DEFINITION` (`context-flags-not-parsed`) がスローされます。宣言した Context を変更するか、同じファクトリーを提供してください。
-- **ダブルとローカルプロバイダー：** `.of()` のダブルは、そのファクトリーと同じフラグを解析します。また、コマンドは使用する Context を自身で `.provide()` し、そのフラグを共有することもできます。詳しくは[Context が所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
-- **`.use()` での拡張機能：** 拡張機能または拡張機能のファクトリー (`.use(time)` など) を渡すと、それが提供するすべての Context が宣言され、同じコンパイル時チェックとフラグ解析が適用されます。アプリはその拡張機能を id で extend する必要があります。そうでない場合、準備時に `DEFINITION` (`missing-extension`) がスローされます。
-- **拡張機能の値とファクトリーの違い：** 実体化の際、拡張機能の値については、提供する Context が実際に提供されているかもチェックされます (`.of()` は依存関係を要求しません) 。一方、ファクトリーの Context は呼び出しごとに決まるため、チェックされるのは id のみです。詳しくは[コマンドから拡張機能の Context を使用する](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command)を参照してください。
+- **ダブルとローカルプロバイダー：** `.of()` のダブルは、そのファクトリーと同じフラグを解析します。コマンドは同じ Context に対して `.provide()` と `.use()` の両方を行うこともできます。詳しくは[Context が所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
+- **`.use()` での拡張機能：** 拡張機能または拡張機能のファクトリー (`.use(time)` など) を渡すと、それが提供するすべての Context が宣言され、同じコンパイル時チェックとフラグ解析が適用されます。コマンドまたはその祖先は、その拡張機能を id で extend する必要があります。正しい名前の Context が提供されている場合でも、TypeScript は不足していることが既知の id を記述時点で拒否します。準備時には動的な登録がチェックされ、拡張機能が存在しない場合は `DEFINITION` (`missing-extension`) がスローされます。
+- **拡張機能の値とファクトリーの違い：** 検証の際、拡張機能の値については、提供する Context が実際に提供されているかもチェックされます (`.of()` は依存関係を要求しません) 。一方、ファクトリーの Context は呼び出しごとに決まるため、チェックされるのは id のみです。詳しくは[コマンドから拡張機能の Context を使用する](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command)を参照してください。
 
 ## `.provide(...instances)` [#provideinstances]
 
-`defineContext()` ファクトリーから作成した Context インスタンスを、このコマンドと、この呼び出しの**後に**追加された子孫コマンドにアタッチします。各 Context は `ctx` プロパティが初めて読み取られた時点で遅延構築されます。
+`defineContext()` ファクトリーで作成した Context インスタンスを、このコマンドとその子孫コマンドに提供します。各 Context は、`ctx` プロパティが初めて読み取られた時点で遅延構築されます。
 
 ```ts
 const database = defineContext("database").setup((_input, options: { url: string }) => ({
@@ -185,16 +173,19 @@ const database = defineContext("database").setup((_input, options: { url: string
   async [Symbol.asyncDispose]() {},
 }));
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .provide(database({ url: "postgres://localhost/app" }))
+  .use(database)
   .action(async ({ ctx }) => (await ctx.database).url);
 ```
 
-- **所有フラグ:** ビルダーのフラグ型には、[Context が提供するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)が含まれます。その後に追加されるインラインの子コマンドはこれらのフラグを継承し、再利用可能なコマンドは [`.use()`](#usefactories) でオプトインします。
-- **所有セクション:** Context の `.sections()` は提供元のコマンドのみを対象とし、そのコマンド自身のセクションの後に記述されます。タイトルが重複している場合は、`.provide()` の時点ではなく準備段階で `DEFINITION` (`duplicate-section`) がスローされます。詳しくは[Context が所有するドキュメント](/ja/docs/guide/contexts#documentation-owned-by-a-context)を参照してください。
-- **依存関係の順序:** 1 回の呼び出しの中では依存関係を任意の順序で記述できますが、複数の呼び出しにまたがる場合は、プロバイダーをそのコンシューマーより前に記述する必要があります。
-- **検証と失敗:** 名前と依存関係は TypeScript で、所有フラグの衝突は[定義チェック](#definition-checks)で検査されます。実行時の構成では、宣言されたプロバイダーが不足している場合、セットアップを実行せずに `DEFINITION` として拒否されます。Context を取得する際にも、プロバイダーの不足、循環、ライフサイクルの誤用がチェックされます。
-- **シャドウイング:** コマンドは継承した Context をシャドウできます。`.action()` の後でローカルに置き換える場合、その値はアクションが受け取った値の型を満たす必要があります。
+- **供給のみ:** `.provide()` は Context を供給するだけで、消費はしません。このコマンドの `ctx` には追加されず、このコマンドやその子コマンドがフラグを解析するようになることもありません。action で Context を読み取るコマンドごとに [`.use()`](#usesources) を呼び出してください。
+- **宣言順序:** 1 つのコマンドスコープ内では、`.provide()` を `.use()` や `.add()` の前後どちらに置いてもかまいません。1 回の `.provide()` 呼び出し内での依存関係の順序も問いません。
+- **優先順位:** 呼び出し時のオーバーライド (`options.provide`) &gt; ローカルの `.provide()` &gt; 最も近い祖先の `.provide()` &gt; 最も近い拡張機能の `.provide()` のデフォルト値。
+- **重複:** 各名前は、スコープと階層ごとに 1 回だけ供給してください。`.provide()` 内、同じコマンド上の拡張機能のデフォルト値内、または `options.provide` 内で同じ名前を繰り返すと、`duplicate-owner` で失敗します。
+- **所有セクション:** Context の `.sections()` は、供給元のコマンドにのみ、そのコマンド自身のセクションの後に追加されます。タイトルが重複している場合、`.provide()` の時点ではなく準備中に `DEFINITION` (`duplicate-section`) がスローされます。詳しくは [Context が所有するドキュメント](/ja/docs/guide/contexts#documentation-owned-by-a-context)を参照してください。
+- **検証と失敗:** TypeScript は実行境界で、名前、値の互換性、未充足の要件をチェックします。所有フラグの衝突は[定義チェック](#definition-checks)で検出されます。ランタイムでの合成時に、宣言されたプロバイダーが欠けていると、セットアップを実行せずに `DEFINITION` で拒否されます。Context の取得時にも、プロバイダーの欠落、循環参照、ライフサイクルの誤用がチェックされます。
+- **シャドーイング:** 子孫コマンドは、独自の `.provide()` で祖先の Context をシャドーイングできます。置き換える値は、そのスコープ内のすべてのコンシューマーが期待する値の型を満たす必要があります。対象はコマンド自身の `.use()` だけでなく、そこで実行される継承されたコンテキストのセットアップや拡張機能のフックも含みます。
 
 ### Context のライフサイクル [#context-lifecycle]
 
@@ -209,29 +200,30 @@ const app = new Crust("my-cli")
 
 ## `.extend(...extensions)` [#extendextensions]
 
-ルート専用です。`defineExtension()` で作成した、アプリケーション全体に適用される[拡張](/ja/docs/guide/extensions)を登録順に登録します。
+`defineExtension()` で作成した1つ以上の[拡張](/ja/docs/guide/extensions)を、このコマンドとそのサブツリーに登録順に登録します。
 
 ```ts
+import { defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
-const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
+const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- **一意のid:** 各拡張機能のidは、1回の呼び出しでも複数の呼び出しにまたがる場合でも、アプリごとに1回だけ登録します。TypeScriptは既知の重複リテラルidを拒否します (条件付きタプルスプレッドの後続するすべての分岐で共有されるidも追跡します) 。
-- **重複チェック:** [定義チェック](#definition-checks)の一環として、`.extend()` は動的なリストであっても、重複するidに対して `DEFINITION` (`duplicate-id`) をスローします。
-- **呼び出し順序:** actionがフラグの型を認識できるよう、拡張機能は `.action()` より前に登録してください。追加内容は準備段階で適用され、その際にフラグの衝突、コマンドの衝突、Contextの不足が検出されます。
-- **適用範囲:** 拡張機能は、`.extend()` の前後どちらで追加されたコマンドにもすべて適用されます。拡張機能のコマンドは、追加された定義と同様に、初回使用時にビルドされます。
-- **動的なコマンド名:** 拡張機能が追加したコマンドのうち、TypeScriptが名前を把握できないものは、型付きの `run()` 呼び出しで結果が `unknown` になります。それ以前に登録されたコマンドの結果の型は変わりません。
-- **Contextの優先順位:** 拡張機能が提供するContextはすべてのコマンドで利用できます。ルートの `.provide()` と同名の拡張機能Contextでは、推論される型と同じく、後に呼び出した方が優先されます。コマンド自身の `.provide()` は常に優先されます。
-- **Contextのフラグ:** Crustはこれらをコマンド自身のフラグより先に解析します。これらを受け付けるコマンドについては、[依存性の注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。
-- **拡張機能のフラグ:** `.flags()` はルートにのみフラグを登録します。`.globalFlags()` はルートを含むすべてのコマンドにフラグを登録します。コマンドはグローバルフラグをオーバーライドできません。
+- **サブツリーとルート専用:** 拡張のデフォルトは `{ scope: "subtree" }` で、このコマンドとその子孫にアタッチされます。兄弟や祖先にアタッチされることはありません。`{ scope: "root" }` で作成された拡張、または `.renderer()` を定義する拡張はルート専用です。既知の違反は [`.add()`](#adddefinitions) の時点で TypeScript がエラーにします。動的なケースは準備段階で `DEFINITION` (`root-only-extension`) として検出されます。
+- **パス上で一意な id:** 各拡張の id は、同じコマンド上、または祖先から子孫へのどのパス上でも 1 回までしか登録できません (`duplicate-id`) 。互いに重ならない兄弟サブツリーでは同じ id を再利用できます。同じコマンド上で既知のリテラル id が重複している場合は TypeScript がエラーにします (条件付きタプルスプレッドの後続するすべての分岐で共有される id も追跡されます) 。
+- **呼び出し順序と適用範囲:** action が拡張のフラグの型を認識できるよう、拡張は `.action()` より前に登録してください。コントリビューションは、`.extend()` の前後どちらで追加されたかにかかわらず、準備段階でこのコマンドとすべての子孫に適用されます。拡張のコマンドは、遅延コマンドと同様に初回使用時に実体化されます。
+- **動的なコマンド名:** 拡張が追加したコマンドのうち、TypeScript が名前を把握していないものは、型付きの `run()` 呼び出しで結果が `unknown` になります。既に登録済みのコマンドの結果の型は変わりません。
+- **Context の優先順位:** 拡張が提供する Context は、サブツリーのデフォルト値として機能します。このコマンドまたは祖先で明示的に `.provide()` した場合は、拡張が提供する同名の Context より優先されます。
+- **Context のフラグ:** Crust はこれらをコマンド自身のフラグの後に登録します。どのコマンドがこれらを受け付けるかについては、[依存性注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。
+- **拡張のフラグとコマンド:** `.flags()` と `.add()` はアタッチ先のコマンドにのみ適用されます。`.globalFlags()` はアタッチ先のコマンドとそのサブツリー内のすべての子孫に適用されます。子孫はグローバルフラグをオーバーライドできません。
+- **シングルトン:** `.renderer()` を定義できる拡張はアプリケーション全体で 1 つまで (`duplicate-renderer`) 、`.noAction()` を定義できる拡張は各コマンドパス上で 1 つまでです (`duplicate-no-action`) 。
 
 ## `.result(schema)` [#resultschema]
 
 [Standard Schema](https://standardschema.dev) を使って、コマンドの結果の型と検証を宣言します。このメソッドは結果を出力しません。出力を整形するには [`.print()`](#printprinter) を使用してください。
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
@@ -246,14 +238,14 @@ const whoami = new Crust("whoami")
 
 ### `declareResult<T>(jsonSchema?)` [#declareresulttjsonschema]
 
-`.result()` 用の型のみの宣言を作成します。action の戻り値が `T` と一致するかを TypeScript がチェックします。実行時の検証は一切行われません。draft 2020-12 の JSON Schema を任意で渡すと、コマンドの出力スキーマとして公開されます。
+`.result()` 用の型のみの宣言を作成します。action の戻り値が `T` と一致するかを TypeScript がチェックします。ランタイムの検証は一切行われません。draft 2020-12 の JSON Schema を任意で渡すと、コマンドの出力スキーマとして公開されます。
 
 ```ts
 interface Report {
   total: number;
 }
 
-const report = new Crust("report")
+const report = defineCommand("report")
   .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
@@ -263,7 +255,7 @@ const report = new Crust("report")
 Command Action を定義します。拡張機能のフラグハンドラーが処理を引き継がない限り、検証の後に実行されます ([呼び出し順序](#invocation-order)を参照) 。
 
 ```ts
-const greet = new Crust("greet")
+const greet = defineCommand("greet")
   .args({ name: "name", type: "string", required: true })
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
@@ -280,7 +272,7 @@ const greet = new Crust("greet")
 レンダラーが出力を担当しない場合に、コマンドが返した結果を人が読める形式に整形します。直接出力したい場合は、代わりに `.action()` 内で `stdout()` を使用してください。
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), role: z.string().default("member") }))
   .action(() => ({ id: 1 }))
   .print(({ id, role }) => `${id}: ${role}`);
@@ -294,52 +286,52 @@ const whoami = new Crust("whoami")
 
 ## `.add(...definitions)` [#adddefinitions]
 
-1つ以上の再利用可能な `CommandDefinition` 値を、それぞれ定義された名前で個別の子コマンドとして登録します。`.as()` を使って `deploy` を2回追加している[ルートの例](#constructor)も参照してください。
+1つ以上のコマンド定義を、それぞれ定義された名前で個別の子コマンドとして登録します。`.as()` を使って `deploy` を2回追加する[合成の例](#definecommandname-meta)も参照してください。
 
-- **名前の衝突:** 兄弟コマンド同士で名前やエイリアスが重複してはいけません。`.add()` はレシピを実行せずに、これらを即座にチェックします。
-- **遅延チェック:** Crust は、レシピ、継承されたフラグ、必要な Context を初回使用時にチェックします。
-- **ネストされた定義:** 定義の中で子定義を追加できます。ネストされた子から継承された Context にアクセスするには、`.use()` で宣言します。action を持たないグループは、それらを `.use()` する必要はありません。グループは、それらの Context のフラグを解析することなく、その要件を自身の追加先へ引き渡します。
-- **フラグの可視性:** 追加されたコマンドは、`.use()` で宣言した Context のフラグを受け付けますが、親パス上にある他の Context が所有するフラグや、親のローカルフラグは受け付けません。
+- **配置:** ルート専用の拡張機能をインストールすることがわかっている子は、`.as()` や `.defer()` を適用した後でも TypeScript によって拒否されます。再利用する定義は分けておき、`host.add(ops)` と `execute(ops.extend(help()))` のように使い分けてください。動的に登録されたものは、Crust がコマンドを準備する際にチェックされます。
+- **名前の衝突:** 兄弟間で名前やエイリアスが衝突してはいけません。`.add()` は [`.defer()`](#defercallback) のボディを展開せずに、これらを即座にチェックします。
+- **Context の要件:** 追加された定義とその子孫の要件は、親の `.provide()` または拡張機能によって満たされるまで上位へ伝播します。子を追加するだけの親グループは、子の Context を `.use()` する必要はなく、子のフラグを解析することもありません。
+- **フラグの可視性:** 追加されたコマンドが解析するのは、自身のローカルフラグ、祖先で有効になっている拡張機能のグローバルフラグ、そして `.use()` で宣言した Context のフラグのみです。親のローカルフラグや、親が `.use()` を使わずに提供した Context を継承することはありません。
+- **遅延チェック:** [`.defer()`](#defercallback) で締めくくられたコマンドの場合、Crust は初回使用時または `snapshot()` の実行時に、遅延されたボディ、フラグ、Context の要件をチェックします。
 
-<Callout type="info">
-  後から呼び出した `.provide()` は、すでに追加済みの定義には反映されません。定義のプロバイダーは
-  `.add()` の前に登録してください。ただし、拡張機能が提供する Context は例外です。
-</Callout>
+## `.defer(callback)` [#defercallback]
 
-## `.command(name, config?, recipe)` [#commandname-config-recipe]
-
-子コマンドをインラインで定義します。レシピ は、この時点で親から利用可能な Context と Context 所有のフラグを引き継ぎます。
+コマンドのボディの構築を、そのコマンドが初めて使われるまで遅延させます。`.defer()` は、大規模なサブツリーの生成など、本当にコストの高い宣言処理にだけ使ってください。そうすれば、親コマンドのヘルプや兄弟コマンドがそのコストを負わずに済みます。通常のコマンドでは、`defineCommand()` に `.flags()`、`.args()`、`.add()`、`.action()` を直接チェーンしてください。
 
 ```ts
-const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
-  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
-    (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
-    stdout("up");
-  }),
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit").action(({ stdout }) => stdout("ok")),
+    defineCommand("prune").action(({ stdout }) => stdout("pruned")),
+  ),
 );
 ```
 
-- **config と入れ子:** `config` には `defineCommand()` と同じ [`CommandConfig`](#definecommandname-config-recipe) を渡せます (説明、エイリアス、`hidden`、`deprecated`、使い方、例、セクション) 。`.command()` はルートでも、別のコマンドの レシピ 内でも使えるので、サブコマンドをインラインで入れ子にできます。
-- **継承:** 子コマンドの `ctx` と `flags` の型は、親がそれより前に呼び出した `.use()` と `.provide()` によって決まります。後から追加された プロバイダー は子コマンドには届きません。
-- **別ファイルへの移動:** 再利用可能な `defineCommand("up", …)` は、`.add()` を通じて `logging` を継承しません。`ctx.logging` と `up --verbose` を使い続けるには、レシピ の最初で [`command.use(logging)`](#usefactories) を呼び出しましょう。
+- **ボディ定義の終端:** `.defer()` を呼び出すと、そのコマンドのボディ定義はそこで終了します。以降はボディ用のメソッド (`.flags()`、`.args()`、`.action()`、`.add()` など) をチェーンできません。返された定義は、依存関係が満たされていれば、引き続き `.add()` でアタッチしたり、`.as(name)` で名前を変更したり、`execute()`、`run()`、`at()`、`snapshot()` に渡したりできます。
+- **同期的かつ同一系統:** `callback` は同期的である必要があり (Promise を返してはいけません) 、受け取ったビルダーから派生したビルダーを返さなければなりません (そうでない場合は `DEFINITION` `foreign-command-builder` になります) 。また、自身を再帰的に展開してはいけません。
+- **静的メタデータ:** `defineCommand(name, meta?)` に渡した名前、エイリアス、メタデータは、`.defer()` の前の段階で静的に確定しています。親コマンドのヘルプやタイプミス時の候補表示は、`callback` を呼び出さずにこれらを読み取ります。
+- **キャッシュと再試行:** 展開が行われるのは、ルーティングがそのコマンドに入ったとき、スナップショットが `meta` 以外のフィールドまたは `meta.sections` を読み取るとき、`snapshot(app)` の実行中、そして検証付きの `crust build` の実行中です。成功した展開はキャッシュされますが、失敗した展開は再実行されることがあります。`callback` には副作用を持たせないでください。
 
 ## `.group(title, block)` [#grouptitle-block]
 
 `block` 内で登録したコマンドやフラグを、生成されるドキュメント上で `title` の見出しの下にまとめます。
 
 ```ts
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .group("Core commands", (g) =>
-    g.add(deploy).command("logs", (command) => command.action(() => {})),
+    g.add(
+      deploy,
+      defineCommand("logs").action(() => {}),
+    ),
   )
   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-- **ブロックのハンドル:** ブロックには、ビルダーのメソッドに対応する `add()`、`command()`、`flags()` を持つハンドルが渡されます。最初の呼び出しでグループの種類 (コマンドまたはフラグ) が決まり、種類を混在させるとコンパイルエラーになります。最後の呼び出しが返したハンドルを返してください。
+- **ブロックのハンドル:** ブロックには、ビルダーのメソッドに対応する `add()`、`flags()` を持つハンドルが渡されます。最初の呼び出しでグループの種類 (コマンドまたはフラグ) が決まり、種類を混在させるとコンパイルエラーになります。最後の呼び出しが返したハンドルを返してください。
 - **グループが表示される場所:** ヘルプと man ページには、コマンドグループとフラググループの両方が表示されます。`--llms` に表示されるのはフラググループのみで、スキルにはどちらも表示されません。詳しくは[ヘルプでコマンドとフラグをグループ化する](/ja/docs/guide/commands#group-commands-and-flags-in-help)を参照してください。
 - **ドキュメント専用:** グループによってルーティング、解析、型が変わることはありません。スナップショットでは [`CommandSnapshot.groups`](/ja/docs/api/types#commandsnapshot) に記録されます。
 - **ネストと重複:** ブロックはネストできません。同じタイトルのグループが 2 つある場合は、最初のグループの位置にまとめられます。
-- **対象範囲:** グループ化できるのは、そのコマンド自身のフラグだけです。Context とグローバル拡張機能のフラグは「グローバルオプション」に、ルート専用の拡張機能のフラグ (`--version`) はルートの「オプション」に表示されます。
+- **対象範囲:** グループ化できるのは、そのコマンド自身のフラグだけです。Context とグローバル拡張機能のフラグは「グローバルオプション」に、ローカル拡張機能のフラグ (ルートの `--version` など) はアタッチ先コマンドの「オプション」に表示されます。
 
 ## `snapshot(app)` [#snapshotapp]
 
@@ -351,7 +343,7 @@ import { snapshot } from "crustjs";
 const root = await snapshot(app);
 ```
 
-- **完全な検証:** 保留中のすべてのコマンドのレシピと拡張機能のコントリビューションを実体化し、ツリー全体 (継承されたフラグ、Context の要件、ドキュメントセクション) を検証します。検証に失敗した場合、Promise は reject されます。
+- **完全な検証:** 保留中のすべての [`.defer()`](#defercallback) コマンドと拡張機能のコントリビューションを展開し、ツリー全体 (フラグ、Context の要件、ドキュメントセクション) を検証します。検証に失敗した場合、Promise は reject されます。
 - **ビルドフック:** `crust build` の実行中、各ビルドフックには、最初のフックが実行される前に取得されたスナップショットが渡されます。
 
 ## `run(app, path, input?, options?)` [#runapp-path-input-options]
@@ -372,6 +364,7 @@ const root = await snapshot(app);
 - **空のリスト:** 可変長引数や `multiple` フラグに `[]` を渡すと、空のリストが指定されたものとみなされます。この場合、デフォルト値や環境変数は適用されず、必須であれば `Missing required argument` または `Missing required flag` で失敗します (argv で `--tags ""` を指定した場合と同様です) 。
 - **フラグのフォールバックと `env`:** フラグを省略すると、`process.env` 上の `env` 変数、次にデフォルト値の順にフォールバックします。値が指定された場合は常にそちらが優先されます。環境変数の値が無効な場合は argv と同様に失敗し、エラーには変数名が示されますが値は示されません。
 - **`env` を持つ必須フラグ:** TypeScript では、`env` バインディングを持つ `required` フラグは省略できます。結果が呼び出し元のシェルに左右されないよう、テストは [`withEnv()`](/ja/docs/modules/testing#withenvenv-fn) でラップしてください。
+- **条件付きフラグ:** フラグレコード内で `...(enabled ? { region } : null)` を使用すると、型付きの `run()` は `region` を受け付けず、必須にもしません。存在が確実なフラグだけを渡してください。なお、ランタイムの検証では、選択された定義に対するチェックが引き続き行われます。
 - **未知のキー:** TypeScript は、未知の引数キー、フラグキー、トップレベルキーを拒否します (ユニオンの分岐をまたぐ場合も含みます) 。`undefined` に設定されたキーは省略とみなされます。ランタイムでは、未知の引数キーやフラグキーがあると、action の実行前に `failed` の結果が返されます。
 - **動的な入力:** ランタイムまで確定しないパスや入力には `AnyCrust` を使用します。どのコマンドもイベントをストリームする可能性があるため、結果の型は `RunOutcome<unknown, readonly unknown[] | undefined>` になります。
 
@@ -401,9 +394,9 @@ const root = await snapshot(app);
   ../../../examples/api/crust.ts#at
 </include>
 
-- **即時検証:** `at()` はパスをその場で検証し、失敗時には `run()` が失敗した場合と同じ詳細情報を含む `COMMAND_NOT_FOUND` をスローします。また、保留中のコマンドを実体化する際に、遅延されていた定義エラーがスローされることもあります。
+- **即時検証:** `at()` はパスをその場で検証し、失敗時には `run()` が失敗した場合と同じ詳細情報を含む `COMMAND_NOT_FOUND` をスローします。また、[`.defer()`](#defercallback) のコマンドを展開する際に、遅延されていた定義エラーがスローされることもあります。
 - **エイリアスとルート:** エイリアスも指定でき、`handle.path` には呼び出し側が指定した表記がそのまま保持されます。`at(app, [])` はルートをバインドします。
-- **ビルダーの所有関係:** ハンドルは取得元のビルダーに属するため、完成したアプリケーションから取得してください。
+- **定義の所有関係:** ハンドルは取得元の定義に属するため、完成したアプリケーションから取得してください。
 
 ## `execute(app, options?)` [#executeapp-options]
 
@@ -429,28 +422,28 @@ const root = await snapshot(app);
 
 `execute(app)` と `run()` は同じ手順で処理されます。ルーティングまたは解析に失敗した場合は、ステップ 4〜12 がスキップされます。`execute()` では、そのような失敗に対しても `onError` フックの後にコアがレンダラーを選択します ([`execute()` でのレンダリング](/ja/docs/api/errors#rendering-in-execute)を参照) 。
 
-1. アプリケーションを準備します。拡張、フラグ、セクションを適用し、保留中のコマンドは必要になるまで遅延させます。
-2. コマンドパスをルーティングし、必要に応じて保留中のコマンドを実体化します。
+1. アプリケーションを準備します。拡張、フラグ、セクションを適用し、[`.defer()`](#defercallback) のコマンドは必要になったときにのみ展開します。
+2. コマンドパスをルーティングし、必要に応じて遅延されたコマンドを展開します。
 3. argv を解析する (`execute()`) か、構造化された入力をバインドします (`run()`) 。
-4. 拡張機能の `setup` フックを登録順に実行し、action と Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。
-5. フラグのハンドラーが優先された場合は、それを実行して `handled` として終了します。そうでない場合、action のないコマンドは次のように処理されます。
-   - `noAction` フックがある場合は、入力を検証し (ステップ 7 と 8) 、フックを実行して `handled` として終了します。`execute()` 下の単独のグループでは検証がスキップされます。
+4. ルーティングされたパスに沿って、拡張機能の `setup` フックを外側から内側へ (各スコープ内では登録順に) 実行し、action と Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。`setup` が例外をスローした場合、より深いスコープには入りません。
+5. スコープ内のフラグのハンドラーが優先された場合は、それを実行して `handled` として終了します。そうでない場合、action のないコマンドは次のように処理されます。
+   - ルーティングされたパス上に `noAction` フックがある場合は、入力を検証し (ステップ 7 と 8) 、フックを実行して `handled` として終了します。`execute()` 下の単独のグループでは検証がスキップされます。
    - そのフックがないグループは、同じ入力チェックの後に `Missing command. Available: …` (`VALIDATION`) で失敗します。
    - そのフックがないリーフは、ステップ 6 をスキップしてステップ 7 と 8 を実行し、[`.result()`](#resultschema) があれば `undefined` をそれに対して検証して、その結果で完了します。
-6. 拡張機能の `defaults` フックを登録順に実行し、実行時に省略された値のうちフックが提供したものをバインドします。次に `preRun` フックを登録順に実行し、続いて `preRun` フックが返した関数を実行します。これらは Command Action の前にのみ実行されます。
+6. 拡張機能の `defaults` フックを内側から外側へ実行し、実行時に省略された値のうちフックが提供したものをバインドします。次に `preRun` フックを外側から内側へ実行し、続いて `preRun` フックが返した関数を実行します。これらは Command Action の前にのみ実行されます。
 7. 必須の値と位置引数の構造をチェックします。
 8. Standard Schema を適用し、検出された問題を集約します。
 9. Context は、最初に取得された時点で構築します。
 10. Command Action を実行し、その結果を処理します。
     - **ストリーミング (`async function*`) ：** コアは最初のイベントの前にレンダラーの `stream` を呼び出し、yield された各イベントをレンダラーの `event`、次に `options.onEvent` に渡してから処理を再開し、ジェネレーターの `return` を待ちます。
-    - **結果の検証：** [`.result()`](#resultschema) スキーマに `validate` メソッドがあれば、それで戻り値を検証し、いずれかが決定を返すまで登録順に [`onResult` フック](/ja/docs/guide/extensions#handle-command-results)へ渡します。
+    - **結果の検証：** [`.result()`](#resultschema) スキーマに `validate` メソッドがあれば、それで戻り値を検証し、いずれかが決定を返すまで内側から外側へ [`onResult` フック](/ja/docs/guide/extensions#handle-command-results)へ渡します。
     - **表示：** 結果をレンダラーの `result` で表示します。なければコマンドの[出力関数](#printprinter)、それもなければ決定の `print` (ある場合) を使います。
-11. 拡張機能の `postRun` フックを、実行結果を渡して登録の逆順で実行します。
+11. 入ったスコープの拡張機能の `postRun` フックを、実行結果を渡して内側から外側へ (各スコープ内では登録の逆順で) 実行します。
 12. 拡張機能のセットアップで遅延されたものを含め、遅延されたクリーンアップを実行し、Context を登録の逆順で破棄します。
 
-ステップ 4〜10 で失敗した場合でも、ステップ 11 と 12 は実行されます。`.extend()` の順序によって実行されるハンドラーが変わることはありません。詳しくは[フック](/ja/docs/guide/extensions#hooks)を参照してください。
+ステップ 4〜10 で失敗した場合でも、入ったスコープについてはステップ 11 と 12 が実行されます (セットアップの失敗時に、まだ入っていない子孫スコープが巻き戻されることはありません) 。兄弟のサブツリー上の拡張機能は実行されません。`.extend()` の順序によって実行されるハンドラーが変わることはありません。詳しくは[フック](/ja/docs/guide/extensions#hooks)を参照してください。
 
-準備 (ステップ 1) はビルダーごとにキャッシュされ、そのビルダーに対する以降の `run()`、`execute()`、`snapshot()` の呼び出しで共有されます。保留中のコマンドは必要に応じて実体化されますが、`snapshot()` はツリー全体を走査します。
+準備 (ステップ 1) はルート定義ごとにキャッシュされ、そのルート定義に対する以降の `run()`、`execute()`、`snapshot()` の呼び出しで共有されます。遅延されたコマンドは必要に応じて展開されますが、`snapshot()` はツリー全体を走査します。
 
 <Callout type="warn">
   `.action()` は動作を定義します。`run()` はプログラムからのエントリーポイントで、`execute(app)` は

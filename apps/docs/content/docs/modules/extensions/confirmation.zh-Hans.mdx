@@ -21,19 +21,21 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 1. 使用 [`.use(confirmation)`](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 声明它。
 2. 通过 `await ctx.confirm` 获取 `ask` 函数。
-3. 在进行任何更改之前，先执行 `await ask(message)`。用户确认后它会 resolve，否则会抛出异常，因此其后的代码只会在确认后执行。
+3. 如有 dry-run 预览，先将其返回，然后在进行任何更改之前执行 `await ask(message)`。用户确认后它会 resolve，否则会抛出异常，因此其后的代码只会在确认后执行。
 
-如果应用上没有调用 `.extend(confirmation())`，TypeScript 会拒绝 `.add()` (以及根命令或内联 `.command()` 上的 `.use(confirmation)`) ，并且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
+如果该命令及其任何祖先命令上都没有调用 `.extend(confirmation())`，TypeScript 会拒绝运行或检查使用了 `.use(confirmation)` 的命令，并且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
 
 ## 行为 [#behavior]
 
-该 Context 提供一个布尔值 `--yes` 标志 (简写为 `-y`) ，其含义始终是“跳过询问”。使用了 `.use(confirmation)` 的命令可以接受该标志，根命令及其内联的 `.command()` 子命令也可以；其他命令则会将其视为未知标志并拒绝。
+该 Context 提供一个布尔值 `--yes` 标志 (简写为 `-y`) ，其含义始终是“跳过询问”。只有声明了 `.use(confirmation)` 的命令才接受该标志；其他命令 (包括未调用 `.use(confirmation)` 的根命令) 会将其视为未知标志并拒绝。
 
 当命令调用 `ask(message)` 时：
 
 - **使用 `--yes` 或 `-y` 时：** 不进行询问，直接 resolve。
 - **在交互式终端上 ([`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments)) ：** 在 stderr 上显示包含 `message` 的是/否交互式提示，默认值为“否”。选择“是”则 resolve；选择“否”则抛出 `Not confirmed: <message> Nothing was changed.` (退出码 `1`) 。按 Ctrl-C 或 Ctrl-D 会取消该命令 (退出码 `130`) 。
-- **其他情况：** 抛出导出项 `ConfirmationRequiredError` (`code`：`CONFIRMATION_REQUIRED`，消息：`Confirmation required: <message> Pass --yes to confirm.`，退出码 `1`) 。这样一来，脚本、智能体以及带有伪终端的 CI 任务既不会卡在交互式提示上，也不会在未经确认的情况下执行成功。
+- **其他情况：** 抛出导出项 `ConfirmationRequiredError` (`code`：`CONFIRMATION_REQUIRED`，消息：`Confirmation required: <message> Pass --yes to confirm.`，退出码 `1`) 。
+
+Crust 不会检测智能体。带有伪终端的智能体仍可能收到交互式提示。如需无人值守运行，请尽可能使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 禁用交互。只有在获得批准后才传入 `--yes`。
 
 在接受 `--yes` 的命令上，它与普通标志的行为一致：
 

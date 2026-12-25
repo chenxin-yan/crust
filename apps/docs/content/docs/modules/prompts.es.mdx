@@ -57,7 +57,7 @@ El campo de contraseña oculta el texto mientras se escribe y muestra una másca
 const proceed = await confirm({ message: "Continue?", default: false });
 ```
 
-Confirm devuelve un valor booleano. Las teclas Izquierda, Derecha y Tab alternan el valor; `y` y `h` seleccionan true, `n` y `l` seleccionan false, y Enter envía la respuesta.
+`confirm()` usa Sí como valor predeterminado. Establece `default: false` antes de una operación destructiva. Las teclas Izquierda, Derecha y Tab alternan el valor; `y` y `h` seleccionan true, `n` y `l` seleccionan false, y Enter envía la respuesta.
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/confirm.ts"
@@ -149,7 +149,7 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 Un callback `validate` lanza una excepción para rechazar la entrada y muestra su mensaje en línea. Un Standard Schema analiza la cadena sin procesar, devuelve su tipo de salida transformado y muestra el mensaje de la primera incidencia.
 
-Se admiten validadores y esquemas asíncronos. `initial` omite la interacción, pero no la validación. Los prompts de texto lo comprueban con `schema` o `validate`; `multiselect()` y `multifilter()` aplican `required`, `min` y `max`.
+`initial` omite la interacción. Las preguntas de texto siguen ejecutando `schema` o `validate`, incluidas las comprobaciones asíncronas. `multiselect()` y `multifilter()` aplican `required`, `min` y `max`. **Las preguntas de lista no comprueban que las respuestas proporcionadas pertenezcan a `choices`.** Valida los valores externos antes de pasarlos.
 
 ## Temas [#themes]
 
@@ -205,8 +205,12 @@ El ámbito implícito de `withTerminalIO()` se comparte con `@crustjs/progress`.
 - Los errores de renderizado, de gestión de teclas y de salida hacen que la promesa se rechace después de la fase de limpieza. Si la limpieza también falla, un `SuppressedError` contiene el fallo original en `suppressed` y el fallo de la limpieza en `error`.
 - `handleTextEdit()` permite editar con cursor y devuelve `null` para las teclas que no gestiona. La raíz también exporta los helpers de coincidencia aproximada, renderizado de listas, formato y glifos; consulta [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
-### Probar prompts personalizados [#testing-custom-prompts]
+### Probar preguntas personalizadas [#testing-custom-prompts]
 
-Usa `renderPrompt(prompt, options)` de `@crustjs/prompts/testing` para ejecutar un prompt en una terminal simulada, como en el ejemplo anterior. No depende de ningún framework.
+Usa `renderPrompt(prompt, options)` de `@crustjs/prompts/testing` para ejecutar una pregunta en una terminal simulada, como en el ejemplo anterior. No depende de ningún framework.
 
-`type()` y `keys()` envían entrada, `screen()` devuelve el último fotograma sin códigos ANSI (ajustado a 80 columnas) y `answer` se resuelve tras el envío. Para pruebas de más bajo nivel, `createPromptIO()` te proporciona streams de terminal simulados y `encodeKey()` convierte una tecla en su secuencia de entrada. Ese mismo punto de entrada exporta también los tipos `Key`, `NamedKey`, `PromptTestIO` y `RenderedPrompt`.
+Usa `type()` y `keys()` para responder. Los redibujados son asíncronos: espera a que se resuelva `answer` antes de comprobar el `screen()` final. Este devuelve el contenido actual de la terminal sin secuencias de escape ANSI, incluidas las respuestas anteriores que siguen en pantalla.
+
+Usa `createPromptIO()` para streams compartidos y cambios de tamaño, y `encodeKey()` para secuencias de entrada sin procesar.
+
+<auto-type-table path="../../../../../packages/prompts/src/testing.ts" name="PromptTestIO" />

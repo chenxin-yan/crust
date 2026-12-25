@@ -3,7 +3,6 @@ title: 快速入门
 description: 快速搭建、运行并扩展一个类型安全的 Crust CLI。
 ---
 
-import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
@@ -22,26 +21,6 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
     选择你已安装的运行时，选择构建产物类型，并同意安装依赖。对于 Bun 二进制文件，除非你需要[实验性的 AOT](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)，否则请使用默认的 **Bytecode**。如果不在现有仓库中，你还可以顺便初始化 Git。如需跳过交互式提示，请参阅[初始化程序的 flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)。
 
-    <Files>
-      <Folder name="my-cli" defaultOpen>
-        <Folder name="src" defaultOpen>
-          <File name="app.ts" />
-
-          <File name="app.test.ts" />
-
-          <File name="cli.ts" />
-        </Folder>
-
-        <File name="package.json" />
-
-        <File name="tsconfig.json" />
-
-        <File name="README.md" />
-
-        <File name=".gitignore" />
-      </Folder>
-    </Files>
-
   </Step>
 
   <Step>
@@ -54,27 +33,10 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     # Welcome, Ada!
     ```
 
-    `help()` 扩展会根据同一套定义生成用法说明：
+    运行 `--help`，即可查看根据 `src/app.ts` 生成的参数、flag 和默认值：
 
     ```npm
     npm run dev -- --help
-    ```
-
-    ```
-    my-cli - A CLI built with Crust
-
-    Usage:
-      my-cli [name] [options]
-
-    Arguments:
-      [name]             Your name [default: "world"]
-
-    Options:
-      -g, --greet <string>         Greeting to use [default: "Hello"]
-      -v, --version                Show version number
-
-    Global options:
-      -h, --help                   Show help
     ```
 
     `src/app.test.ts` 通过 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 在进程内运行 CLI 并检查输出：
@@ -88,10 +50,10 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   <Step>
     ### 添加子命令 [#add-a-subcommand]
 
-    在根命令上链式调用 `.command()`：
+    在 `src/app.ts` 中，将这个 `.add()` 调用插入到根命令的 `.action()` 之前：
 
     <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
-      ../../examples/quick-start/subcommand.ts
+      ../../examples/quick-start/subcommand.ts#add
     </include>
 
     ```npm
@@ -102,14 +64,14 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     # Hello, Ada!
     ```
 
-    `my-cli build` 会运行子命令，而 `my-cli Ada` 仍会将名字传给根命令的 action。如果命令需要复用或[拆分到多个文件](/zh-Hans/docs/guide/commands#split-across-files)，请使用 `defineCommand()`。
+    匹配到的子命令优先于位置参数，其他名称仍会传给根命令的 action。随着 CLI 规模增长，可以[将命令拆分到多个文件](/zh-Hans/docs/guide/commands#split-across-files)。
 
   </Step>
 
   <Step>
     ### 构建 [#build-it]
 
-    构建需要 Node.js 24+，且 `PATH` 中需有 [Bun](https://bun.com/docs/installation) 1.4+，即使是 Node.js 项目也不例外。[Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)需要 Node.js 26+，Bun AOT 则需要 Bun 1.5+。
+    请查看你的目标平台对应的[构建要求](/zh-Hans/docs/modules/crust#install)。即使是 Node.js 构建，`PATH` 中也需要有 `bun`。
 
     ```npm
     npm run build
@@ -131,7 +93,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   <Step>
     ### 选择运行时 [#choose-your-runtime]
 
-    运行时负责运行你的 CLI，包管理器负责安装依赖。包管理器标签页可任选其一。
+    在 `package.json` 中设置 `"type": "module"`，然后在下方为你的 CLI 选择运行时。安装依赖时，任意受支持的包管理器都可以使用。
 
     <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
       <Tab value="Bun">
@@ -140,14 +102,6 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
         ```npm
         npm install crustjs
         npm install -D typescript @types/bun
-        ```
-
-        在 `package.json` 中设置模块格式，同时保留上面添加的依赖：
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"
@@ -175,14 +129,6 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
         ```npm
         npm install crustjs
         npm install -D typescript @types/node@24
-        ```
-
-        在 `package.json` 中设置模块格式，同时保留上面添加的依赖：
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"

@@ -9,7 +9,7 @@ Context は、API クライアントやデータベース接続などの依存�
 
 ## 定義と提供 [#define-and-provide]
 
-`defineContext()` で定義を始めて `.setup()` で完成させたら、インスタンスをアプリに提供し、アクション内でその値を await します。
+`defineContext()` で定義を始めて `.setup()` で完成させたら、`.provide()` でインスタンスを提供し、`.use()` でコマンドがそれを読み取ることを宣言して、action 内でその値を await します。
 
 <include lang="ts" meta="title=&#x22;status.ts&#x22; twoslash">
   ../../../examples/guide/contexts-provide.ts
@@ -22,17 +22,17 @@ https://api.example.com/status
 
 - `api` は `.setup()` が返すファクトリーです。
 - `api()` は `.provide()` に渡すインスタンスを作成します。この時点では、まだ セットアップ は実行されません。
+- `.provide(api())` は、`ctx` には公開せずに、このコマンドとその子孫に `api` を提供します。
+- `.use(api)` は、このコマンドの action が `ctx.api` を読み取ることを宣言します。TypeScript が `ctx` と、それに属するフラグを推論できるよう、`.use()` は `.action()` の前に置いてください。
 - `await ctx.api` は初回アクセス時に セットアップ を実行し、その値を返します。セットアップ が同期処理であっても、Context の値には常に Promise を介してアクセスします。
 
 `ctx` の分割代入 (`const { db, api } = ctx` など) は避けてください。プロパティを読み取った時点で、`await` していなくてもその Context の セットアップ が始まってしまいます。
 
-Context を必要とするコマンドを追加する前に、Context を提供してください。その後に追加された子孫にも継承されます。
-
 型推論を維持したままファクトリーのオプションを受け取るには、セットアップ の第2引数に型注釈を付けてください。詳しくは[設定可能な Context](/ja/docs/api/types#contextbuilder) を参照してください。
 
-## 再利用可能なコマンドから使う [#use-from-a-reusable-command]
+## 依存関係を宣言する [#declare-dependencies]
 
-[再利用可能なコマンド](/ja/docs/guide/commands)では、`.use()` で依存関係を宣言します。上で定義した `api` を使う例は次のとおりです。
+ルートでも子でも、どのコマンドも `.use()` で読み取る Context を宣言します。上で定義した `api` を使う例は次のとおりです。
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/guide/contexts-use.ts#use
@@ -43,23 +43,21 @@ $ app health
 https://api.example.com/health
 ```
 
-`.use(api)` は「この Context が必要」という宣言で、`.provide(api())` はそれを提供します。コマンドは、その依存関係を提供してから追加してください。順序を逆にすると型エラーになります。
+`.use(api)` は「この Context を読み取る」という宣言で、`.provide(api())` はそれをこのコマンドとその子孫に提供します。同じコマンド上では、`.provide()` は `.use()` や `.add()` の前後どちらに置いてもかまいません。満たされていない要件は、祖先が提供するまで上位へ伝播します。プロバイダーが欠けたコマンドを実行または検査すると型エラーになります (ランタイムでは `DEFINITION` エラーになります)。
 
-コマンドは自身が指定した Context を読み取り、要求するのもそれらだけです。`api` のセットアップが[使用する](#contexts-that-use-other-contexts) Context を読み取るには、それも指定します: `.use(api, config)`。
+コマンドは自身が指定した Context だけを読み取り、要求するのもそれらだけです。`api` のセットアップが[使用する](#contexts-that-use-other-contexts) Context を読み取るには、それも指定します: `.use(api, config)`。
 
-コマンドを追加するだけのグループは、それらの Context を `.use()` しません。グループの要求には子の要求も含まれ、グループが追加された箇所でチェックされます:
+子をまとめるだけの親コマンドは、子の Context を `.use()` しません。親コマンドの要件には子の要件も含まれ、グループがアタッチまたは実行される箇所でチェックされます:
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/guide/contexts-use.ts#group
 </include>
 
-グループは Context のフラグを解析しません。フラグは、その Context を `.use()` するコマンドに残ります。
-
 [拡張機能](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) が提供する Context を使うには、個々のファクトリーではなく 拡張機能 を `.use()` に渡します。
 
 ## セットアップとクリーンアップ [#setup-and-cleanup]
 
-セットアップは `ctx.database` に初めてアクセスしたときに開始されます。成功すると、その値は呼び出しが終わるまで共有されます。リソースを取得したら、すぐに `defer()` でクリーンアップを登録しましょう。
+セットアップは `ctx.database` に初めてアクセスしたときに開始されます。読み取りはセットアップの Promise を共有し、失敗した場合もその結果が共有されます。フラグの検証前に読み取りが早すぎた場合は、検証後に再試行できます。リソースを取得したら、すぐに `defer()` でクリーンアップを登録しましょう。
 
 <include lang="ts" meta="title=&#x22;work.ts&#x22;">
   ../../../examples/guide/contexts-lifecycle.ts
@@ -79,7 +77,7 @@ database closed
 ```
 
 - `ping` は Context を読み取らないため、セットアップは実行されません。
-- クリーンアップは `postRun` フックの後に実行されます。アクションが例外をスローした場合も実行されます。
+- クリーンアップは `postRun` フックの後に実行されます。actionが例外をスローした場合も実行されます。
 - 遅延コールバックは非同期にすることもでき、登録順とは逆の順序で実行されます。
 
 ### 破棄可能な値 [#disposable-values]
@@ -126,15 +124,9 @@ $ app version --api-url https://staging.example.com
 Error: Unknown flag "--api-url"
 ```
 
-セットアップ は検証済みの値を受け取ります。フラグは、`ctx` がその Context を公開しているコマンドにのみ表示されます。
+セットアップ は検証済みの値を受け取ります。コマンドは、`.use()` で宣言した Context のフラグを解析します。これには[推移的な依存関係](#contexts-that-use-other-contexts)も含まれます。そのため、`deploy` と `status` は `--api-url` を受け付けますが、`version` は受け付けません。`.provide()` だけではフラグは追加されません。
 
-| コマンド                                                                                                                                             | フラグを解析するか                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `.provide()` を呼び出すコマンドと、その後に追加されたインラインの [`.command()`](/ja/docs/api/crust#commandname-config-recipe) 子コマンド (`deploy`) | はい (`.use()` は不要)                                                                                               |
-| `.use()` で Context を宣言する再利用可能なコマンド (`status`)                                                                                        | はい。さらに、その セットアップ が[使用する](#contexts-that-use-other-contexts) Context のフラグも推移的に解析します |
-| その他のコマンド (`version`)                                                                                                                         | いいえ。不明なフラグとして拒否され、ドキュメントにも記載されません                                                   |
-
-Extension が提供する Context については、[依存性の注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。同じ名前で置き換えるプロバイダーは、同じフラグを所有している必要があります。詳しくは [`.use()`](/ja/docs/api/crust#usefactories) と [`.provide()`](/ja/docs/api/crust#provideinstances) を参照してください。
+[拡張機能のフック](/ja/docs/guide/extensions#dependency-injection)がその Context を使用する場合は、**そのサブツリー内のすべてのコマンド**がそのフラグを解析します。[置き換え用のプロバイダー](/ja/docs/api/crust#provideinstances)は、同じフラグを所有している必要があります。
 
 ## Context が持つドキュメント [#documentation-owned-by-a-context]
 
@@ -161,7 +153,7 @@ Environment:
   API_TOKEN  Token sent with every request
 ```
 
-セクションは **Context が提供されるコマンドにのみ**ドキュメントとして記載され([Extension](/ja/docs/guide/extensions) が提供する Context の場合はルートコマンド)、そのコマンド自体のセクションの後に表示されます。タイトルはそのコマンド内で一意である必要があります。重複時や置き換えのルールについては、[`.provide()`](/ja/docs/api/crust#provideinstances) と [`ContextBuilder`](/ja/docs/api/types#contextbuilder) を参照してください。
+セクションは **Context が提供されるコマンドにのみ**ドキュメントとして記載され([拡張機能](/ja/docs/guide/extensions) が提供する Context の場合はアタッチ先のコマンド)、そのコマンド自体のセクションの後に表示されます。タイトルはそのコマンド内で一意である必要があります。重複時や置き換えのルールについては、[`.provide()`](/ja/docs/api/crust#provideinstances) と [`ContextBuilder`](/ja/docs/api/types#contextbuilder) を参照してください。
 
 ## 他の Context を利用する Context [#contexts-that-use-other-contexts]
 

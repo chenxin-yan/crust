@@ -25,7 +25,7 @@ $ node src/cli.ts wave
 o/
 ```
 
-サブコマンドを再利用するには [`defineCommand()`](/ja/docs/api/crust#definecommandname-config-recipe) を使いましょう。
+コマンドやサブコマンドは [`defineCommand()`](/ja/docs/api/crust#definecommandname-meta) で定義し、子コマンドは `.add()` で追加しましょう。
 
 ## Contextが所有するフラグ [#context-owned-flags]
 
@@ -33,7 +33,7 @@ o/
   ../../../examples/modules/core.ts#context
 </include>
 
-Contextは `--region` を所有します。このフラグは、`.provide()` を呼び出すコマンドで解析されます。その後に追加されたインラインの `.command()` 子コマンドや、`.use()` でそのContextを宣言する再利用可能なコマンドでも同様に解析されます。詳しくは[Contextが所有するフラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
+ここでの `--region` は、`.provide()` の配置場所ではなく、Contextを利用するコマンドに付随します。詳しくは[Contextのフラグの適用範囲](/ja/docs/guide/contexts#flags-owned-by-a-context)を参照してください。
 
 ## ランタイムエクスポート [#runtime-exports]
 

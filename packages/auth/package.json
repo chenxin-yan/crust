@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/auth",
-	"version": "0.2.2",
+	"version": "0.2.3",
 	"description": "OAuth sign-in for CLIs: browser and device-code login, plus the OAuth building blocks",
 	"type": "module",
 	"sideEffects": false,

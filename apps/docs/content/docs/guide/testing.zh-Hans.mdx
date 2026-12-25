@@ -28,6 +28,8 @@ description: 测试 Crust CLI：检查 action 结果、捕获终端输出，或�
 
 ## 捕获终端行为 [#capture-terminal-behavior]
 
+从 `crustjs/testing` 导入 `captureExecute`，并沿用上文的 `app`：
+
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
 使用 [`captureExecute()`](/zh-Hans/docs/modules/testing#captureexecuteapp-argv) 检查调用方得到的文本和退出码，其中也包括由扩展渲染的错误信息。注意，`stdout(text)` 输出的内容末尾会带有换行符。
@@ -57,8 +59,4 @@ description: 测试 Crust CLI：检查 action 结果、捕获终端输出，或�
 
 由于 `process.env` 和 `cwd` 作用于整个进程，覆盖它们的测试必须依次运行；并发覆盖会抛出错误。
 
-如需在 `captureExecute()` 或 `runInteractive()` 中用测试替身替换 Context，请传入 `provide: [myContext.of(fake)]`。详见 [`CaptureOptions`](/zh-Hans/docs/modules/testing#captureoptions)。
-
-除非传入 `raw: true`，否则 `captureExecute()` 和 `runInteractive()` 会去除 ANSI 转义码。`run()` 则按原样返回带样式的文本；详见[带样式的输出](/zh-Hans/docs/modules/testing#styled-output)。
-
-详见 [`crustjs/testing` 参考文档](/zh-Hans/docs/modules/testing)。
+有关 [Context 测试替身](/zh-Hans/docs/modules/testing#captureoptions)和 [ANSI 转义码](/zh-Hans/docs/modules/testing#styled-output)的说明，请参阅测试参考文档。

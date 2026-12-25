@@ -1,5 +1,17 @@
 # @crustjs/tui
 
+## 0.3.0
+
+### Minor Changes
+
+- [#1061](https://github.com/chenxin-yan/crust/pull/1061) [`567f3b5`](https://github.com/chenxin-yan/crust/commit/567f3b5f5a4276b98e39a96aab2acdb93f72105b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Run Vercel TUI apps on Node.js 24+ with `runTui` from `@crustjs/tui/vercel`. Install `tui` alongside `@crustjs/tui`. The adapter restores the terminal on normal quit, Ctrl+C and cancellation, and rejects noninteractive invocations before mounting.
+  
+  **Breaking:** Move OpenTUI imports from `@crustjs/tui` to `@crustjs/tui/opentui`. The package root no longer exports a renderer. Both renderers are optional peers, so install `@opentui/core` explicitly for Bun.
+
+### Patch Changes
+
+- [#1063](https://github.com/chenxin-yan/crust/pull/1063) [`28b7764`](https://github.com/chenxin-yan/crust/commit/28b7764eb369e19c0c159d0da10cc56852f286db) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Tighten the bundled authoring skills. They explain when to choose each API, why it fits, and how to check the result, including unattended runs and failure cases.
+
 ## 0.2.0
 
 ### Minor Changes

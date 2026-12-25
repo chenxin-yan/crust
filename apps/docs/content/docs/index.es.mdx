@@ -33,13 +33,11 @@ $ bun run src/cli.ts message.txt --json
 
 ## Funcionalidades [#capabilities]
 
-- **Comandos tipados.** Define [comandos](/es/docs/guide/commands) anidados, [argumentos y flags](/es/docs/guide/arguments-and-flags) con tipos inferidos y [validación mediante esquemas](/es/docs/guide/values-and-validation#schema-backed-definitions).
-- **[Extensiones](/es/docs/guide/extensions).** Añade ayuda, información de versión, [autocompletado](/es/docs/modules/completion) y comportamiento compartido.
-- **[Recursos compartidos](/es/docs/guide/contexts).** Proporciona dependencias tipadas con inicialización diferida y limpieza automática.
-- **Documentación generada y acceso para agentes.** Convierte las definiciones de comandos en [páginas de manual](/es/docs/modules/man) y [skills para agentes](/es/docs/modules/skills), o exponlas como [herramientas MCP](/es/docs/modules/mcp).
-- **Interfaz de terminal.** Añade [estilos](/es/docs/modules/style), [tablas y maquetación de texto](/es/docs/modules/format), [prompts](/es/docs/modules/prompts), [indicadores de progreso](/es/docs/modules/progress) y [aplicaciones a pantalla completa](/es/docs/modules/tui) (solo Bun).
-- **[Pruebas](/es/docs/guide/testing).** Captura la salida y los códigos de salida, o simula entradas interactivas.
-- **[Distribución](/es/docs/guide/build-and-distribution).** Compila paquetes para el entorno de ejecución o binarios independientes para Bun o Node.js. Distribuye los binarios a través de npm, descargas directas o tu propio instalador; para ejecutarlos directamente no hace falta tener instalado ningún entorno de ejecución de JavaScript.
+- [Declara las entradas](/es/docs/guide/arguments-and-flags) y [valida los valores](/es/docs/guide/values-and-validation) antes de que se ejecute la acción.
+- Comparte recursos con [Contexts](/es/docs/guide/contexts) o añade comportamiento a varios comandos con [extensiones](/es/docs/guide/extensions).
+- Elige [bibliotecas de terminal](/es/docs/modules#standalone-libraries) para maquetar texto, prompts, indicadores de progreso y aplicaciones a pantalla completa.
+- [Prueba](/es/docs/guide/testing) resultados tipados, la salida del shell y sesiones interactivas.
+- [Distribuye](/es/docs/guide/build-and-distribution) un paquete para un entorno de ejecución instalado o como binario independiente.
 
 ## Próximos pasos [#next-steps]
 

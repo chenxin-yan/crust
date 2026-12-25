@@ -2,7 +2,7 @@
 title: 扩展
 ---
 
-以下扩展均从 `crustjs/extensions` 导入，但 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) 除外，它需从 `crustjs/extensions/prompts` 导入。如需 Shell 命令行补全，请参阅 [`crustjs/completion`](/zh-Hans/docs/modules/completion)。
+以下扩展均从 `crustjs/extensions` 导入，但 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) 除外，它需从 `crustjs/extensions/prompts` 导入。其他子路径分别提供[命令行补全](/zh-Hans/docs/modules/completion)、[配置](/zh-Hans/docs/modules/config)、[man 手册页](/zh-Hans/docs/modules/man)和 [skills](/zh-Hans/docs/modules/skills)。
 
 ## 安装 [#install]
 
@@ -25,28 +25,28 @@ my-cli v0.2.0
 
 ## 用法 [#usage]
 
-请在根构建器上注册 扩展。内置的标志处理器和错误渲染器在任意 `.extend()` 顺序下均可正常工作。[钩子](/zh-Hans/docs/guide/extensions#hooks)和[文档章节](/zh-Hans/docs/api/types#extensionsectioncontribution)则受注册顺序影响。如需编写自己的扩展，请参阅[扩展](/zh-Hans/docs/guide/extensions)。
+请在应用根上注册仅限根的扩展 (下文标记为 **Root**) ；标记为 **Subtree** 的扩展既可挂载到根，也可挂载到任意子命令，从而将其行为限定在该子树范围内。内置的标志处理器和错误渲染器在任意 `.extend()` 顺序下均可正常工作。[钩子](/zh-Hans/docs/guide/extensions#hooks)和[文档章节](/zh-Hans/docs/api/types#extensionsectioncontribution)则受注册顺序影响。如需编写自己的扩展，请参阅[扩展](/zh-Hans/docs/guide/extensions)。
 
-## 导出 [#exports]
+## 导出项 [#exports]
 
-[模块入口](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts)还导出了相应的类型。
+[模块入口](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/extensions/index.ts)同时导出了相应的类型。
 
-| 导出                                                                                         | 作用                                                               |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [`help(options?)`](/zh-Hans/docs/modules/extensions/help)                                    | 全局 `--help` / `-h` 标志及帮助渲染                                |
-| [`helpCommand`](/zh-Hans/docs/modules/extensions/help#options)                               | 传给 `help({ command: helpCommand })` 即可添加 `help [command...]` |
-| [`renderHelp(command, path?, options?)`](/zh-Hans/docs/modules/extensions/help)              | 为 Command Snapshot 解析帮助文本                                   |
-| [`version(value?, options?)`](/zh-Hans/docs/modules/extensions/version)                      | 仅限根命令的 `--version` / `-v` 标志 (可改为 `-V` 或不设)          |
-| [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)                              | 为未知命令和标志提供建议                                           |
-| [`noColor()`](/zh-Hans/docs/modules/extensions/no-color)                                     | 全局 `--color` / `--no-color` 标志                                 |
-| [`updateNotifier(options)`](/zh-Hans/docs/modules/extensions/update-notifier)                | 操作完成后显示 npm 更新提示                                        |
-| [`json()`](/zh-Hans/docs/modules/extensions/json)                                            | 全局 `--json` 标志，用于输出 JSON 结果                             |
-| [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input)                                 | 全局 `--input` 标志，用于传入 JSON 参数                            |
-| [`schema(options?)`](/zh-Hans/docs/modules/extensions/schema)                                | `schema` 命令及仅限根命令的 `--llms` 标志                          |
-| [`renderCommandIndex(root)`](/zh-Hans/docs/modules/extensions/schema#--llms)                 | 为 Command Snapshot 解析 `--llms` Markdown                         |
-| [`search(options?)`](/zh-Hans/docs/modules/extensions/search)                                | 按任务查找命令的 `search` 命令                                     |
-| [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation)                            | `confirm` Context：提示确认或使用 `--yes` / `-y`                   |
-| [`ConfirmationRequiredError`](/zh-Hans/docs/modules/extensions/confirmation#behavior)        | 需要确认但无法询问用户时抛出                                       |
-| 来自 `crustjs/extensions/prompts` 的 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) | 在终端中询问缺失的 `prompt` 值                                     |
-| [`nextSteps(options?)`](/zh-Hans/docs/modules/extensions/next-steps)                         | `nextSteps` Context：后续命令建议                                  |
-| [`telemetry(options)`](/zh-Hans/docs/modules/extensions/telemetry)                           | 每次运行通过 `send` 发送一个事件；提供 `telemetry` 命令            |
+| 导出项                                                                                      | 作用域  | 功能                                                               |
+| ------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------ |
+| [`help(options?)`](/zh-Hans/docs/modules/extensions/help)                                   | Root    | 全局 `--help` / `-h` 标志及帮助渲染                                |
+| [`helpCommand`](/zh-Hans/docs/modules/extensions/help#options)                              | —       | 传给 `help({ command: helpCommand })` 即可添加 `help [command...]` |
+| [`renderHelp(command, path?, options?)`](/zh-Hans/docs/modules/extensions/help)             | —       | 为 Command Snapshot 解析帮助文本                                   |
+| [`version(value?, options?)`](/zh-Hans/docs/modules/extensions/version)                     | Root    | 仅限根命令的 `--version` / `-v` 标志 (可改为 `-V` 或不设短标志)    |
+| [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)                             | Subtree | 为未知命令和 flag 提供建议                                         |
+| [`noColor()`](/zh-Hans/docs/modules/extensions/no-color)                                    | Root    | 全局 `--color` / `--no-color` 标志                                 |
+| [`updateNotifier(options)`](/zh-Hans/docs/modules/extensions/update-notifier)               | Root    | action 执行后显示 npm 更新提示                                     |
+| [`json()`](/zh-Hans/docs/modules/extensions/json)                                           | Root    | 以 JSON 输出结果的全局 `--json` 标志 (会设置 `.renderer()`)        |
+| [`jsonInput()`](/zh-Hans/docs/modules/extensions/json-input)                                | Subtree | 以 JSON 传入参数的全局 `--input` 标志                              |
+| [`schema(options?)`](/zh-Hans/docs/modules/extensions/schema)                               | Root    | `schema` 命令及仅限根命令的 `--llms` 标志                          |
+| [`renderCommandIndex(root)`](/zh-Hans/docs/modules/extensions/schema#--llms)                | —       | 为 Command Snapshot 解析 `--llms` Markdown                         |
+| [`search(options?)`](/zh-Hans/docs/modules/extensions/search)                               | Root    | `search` 命令，按任务查找合适的命令                                |
+| [`confirmation()`](/zh-Hans/docs/modules/extensions/confirmation)                           | Subtree | `confirm` Context：交互式提示或 `--yes` / `-y`                     |
+| [`ConfirmationRequiredError`](/zh-Hans/docs/modules/extensions/confirmation#behavior)       | —       | 需要确认但无法询问用户时抛出                                       |
+| [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) (来自 `crustjs/extensions/prompts`) | Subtree | 在终端中询问缺失的 `prompt` 值                                     |
+| [`nextSteps(options?)`](/zh-Hans/docs/modules/extensions/next-steps)                        | Subtree | `nextSteps` Context：后续命令建议                                  |
+| [`telemetry(options)`](/zh-Hans/docs/modules/extensions/telemetry)                          | Root    | 每次运行通过 `send` 发送一个事件；提供 `telemetry` 命令            |

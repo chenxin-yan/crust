@@ -18,7 +18,7 @@ npx skills sync --dry-run
 npx skills sync
 ```
 
-sync は、インストール済みの直接依存関係に同梱されている スキル をプロジェクトにリンクします。パッケージをインストールするだけでは、agent ディレクトリは変更されません。別のフレームワークと組み合わせて `@crustjs/prompts` を使っているプロジェクトでは、`crustjs` をインストールしなくても `crust-prompts` を使えます。`@crustjs/style` に推移的に依存しているだけでは、`crust-style` は選択されません。
+sync は、推移的な依存関係ではなく、直接依存関係から スキル をリンクします。たとえば `@crustjs/prompts` をインストールすると、`crustjs` がなくても `crust-prompts` を使えます。`crust-style` が選択されることもありません。パッケージをインストールするだけでは、リンクは作成されません。
 
 チームで再現性のあるインストールを行いたい場合は、`skills-lock.json` をコミットしてください。依存関係を変更したら、もう一度 sync を実行しましょう。CI では、`npx skills sync --frozen-lockfile -y` の前に依存関係をインストールしておくと、プロンプトで止まることなく スキル が復元されます。
 
@@ -31,7 +31,7 @@ npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-この方法ではリポジトリの内容を読み込むため、リリース版とは内容が異なる場合があります。インストーラーはスキルごとに1つだけ使用してください。リポジトリから明示的にインストールした場合は、sync よりもそちらが優先されます。`crust skills install` コマンドで管理されるのは、ビルド CLI 自体にパッケージされたスキルです。プロジェクトの依存関係は対象外です。
+GitHub の内容は、インストール済みのバージョンより新しい場合があります。ソースはスキルごとに1つだけ選択してください。リポジトリから明示的にインストールした場合は、sync よりもそちらが優先されます。[`crust skills install`](/ja/docs/modules/skills) は、エージェントにビルド CLI の操作方法を覚えさせる場合にのみ使用してください。
 
 ## 利用可能なスキル [#available-skills]
 
@@ -40,6 +40,8 @@ npx skills add chenxin-yan/crust --skill crust-prompts
 | `crustjs`      | コマンド、Context、拡張の作成とテスト                                 | `crustjs`                             |
 | `crust`        | ビルドや公開に使うコマンドとフラグの選択                              | `@crustjs/cli`                        |
 | `crust-<name>` | `crust-prompts` や `crust-mcp` など、個別のライブラリや連携機能の利用 | 対応する `@crustjs/<name>` パッケージ |
+
+`crust` スキルは、`@crustjs/cli` のビルド時に生成されます。GitHub のスキルカタログではなく、パッケージからインストールしてください。
 
 ## ドキュメントへのアクセス [#access-documentation]
 

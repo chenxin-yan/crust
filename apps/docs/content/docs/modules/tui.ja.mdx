@@ -2,32 +2,57 @@
 title: "TUI"
 ---
 
-`runTui()` を使うと、フルスクリーンの [OpenTUI](https://github.com/anomalyco/opentui) アプリをマウントし、ターミナルが元の状態に戻るまで待機できます。
-
-<Callout type="warn" title="Bun 専用">
-  アプリは Bun 1.4 以降で実行してください。`@crustjs/tui` は Node.js には対応していません。
-</Callout>
+質問が1つだけなら[プロンプト](/ja/docs/modules/prompts)を使います。ターミナルアプリの場合、`runTui()` はターミナルが元の状態に戻るまで待機します。Node.js 24+ では [Vercel TUI](https://github.com/vercel-labs/tui) を、Bun 1.4+ では [OpenTUI](https://github.com/anomalyco/opentui) を選んでください。
 
 ## インストール [#install]
 
-アダプターと OpenTUI のコアをインストールします：
+インポートするアダプターに対応するピア依存関係をインストールしてください。また、コマンド例では [`crustjs`](/ja/docs/modules/core#install) も使用しています。
 
-```npm
+```npm title="Node.js — Vercel TUI"
+npm install @crustjs/tui tui
+```
+
+`tui` パッケージは、Node.js 上で実行する場合でも scriptc コンパイラをインストールします。CLI のユーザーがこのツールチェーンをインストールせずに済むよう、ランタイムパッケージでは `tui` をバンドルしたままにしておいてください。
+
+```npm title="Bun — OpenTUI"
 npm install @crustjs/tui @opentui/core
 ```
 
-コマンドの例では [`crustjs`](/ja/docs/modules/core#install) も使用します。最初の例ではフレームワーク用のレンダラーは不要です。
+どちらのアダプターを使う場合も、ターミナルの入出力が必要で、対話型で呼び出す必要があります。ストリームがリダイレクトされている場合や、[`--json`](/ja/docs/modules/extensions/json) を指定した場合、型付きの `run()` を使った場合は、マウント前に `NonInteractiveError` で リジェクト されます。`error.code === "NON_INTERACTIVE"` をチェックすれば、TUI と[プロンプト](/ja/docs/modules/prompts#non-interactive-environments)の失敗をまとめて処理できます。
 
 ## 簡単な例 [#quick-example]
+
+### Node.js での Vercel TUI [#vercel-tui-on-nodejs]
+
+ターミナルで `node src/cli.ts` を実行します。**q** を押すと通常どおり終了し、**Ctrl+C** を押すとキャンセルします。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/tui.ts
+</include>
+
+`@crustjs/tui/vercel` から `runTui(mount, config?)` をインポートします。同期的な `mount` コールバックは `{ stop }` を受け取り、Vercel TUI の `view` と、必要に応じて `keys` を返します。`mouse`、`input`、`output` などのその他のターミナルオプションは、action の `signal` と一緒に `config` で渡します。このアダプターが実行するのはターミナルアプリであり、Vercel TUI の `agent` サーバーは実行しません。`TERM=dumb` の場合、フルスクリーンアプリはマウント前に `NonInteractiveError` でリジェクトされます。ただし、`rows` を指定したインラインアプリは描画できます。
+
+- プロセスを終了するのではなく、`stop()` を呼び出してください。結果は `runTui()` が解決してから出力します。
+- 処理しないキーには `false` を返します。処理されなかった Ctrl+C は `AbortError` でリジェクトされ、`process.exitCode` が 130 に設定されます。シグナルを中止した場合は、その理由でリジェクトされます。
+- `view`、`keys`、`onFocusChange` で発生した同期エラーは、ターミナルの復元後にリジェクトされます。`onValueChange` などのコンポーネントのイベントハンドラーや非同期処理では、エラーをキャッチしてください。これらで捕捉されない例外が発生すると、Vercel TUI がターミナルを復元してコード 1 で終了し、Crust のクリーンアップが実行されない場合があります。
+- Vercel TUI は OS シグナルを独自に処理します。SIGHUP、SIGINT、SIGQUIT、SIGTERM を受け取ると、ターミナルを復元し、`config.onSignal` の完了を最大 2 秒待ってからプロセスを終了します。シグナル受信時に必須のクリーンアップは、`await runTui()` の後のコードに頼らず、`config.onSignal` に記述してください。
+
+<Callout type="warn" title="Bash でサスペンドしたジョブ">
+  `tui` 0.5.3 では、サスペンドしたアプリを `kill %1` で終了すると、代替スクリーンが再び開いて
+  ジョブが停止したままになることがあります。Ctrl+Z を押した後は、`kill` ではなく `fg`
+  を実行し、Ctrl+C を押して終了してください。
+</Callout>
+
+### Bun で OpenTUI を使う [#opentui-on-bun]
 
 ターミナルで `bun run src/cli.ts` を実行します。Ctrl+C を押すまで、アプリに `Hello` と表示されます。
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { TextRenderable } from "@opentui/core";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui(
     (r) => {
       r.root.add(new TextRenderable(r, { content: "Hello" }));
@@ -39,17 +64,15 @@ const app = new Crust("app").action(({ signal }) =>
 await execute(app);
 ```
 
-## `runTui(mount, config?)` [#runtuimount-config]
+## OpenTUI: `runTui(mount, config?)` [#runtuimount-config]
 
-`mount` は OpenTUI のレンダラーを受け取ります。非同期関数にすることもできます。`config` には OpenTUI の `CliRendererConfig` に加えて `signal` を指定できます。詳しくは[宣言](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)を参照してください。
-
-`runTui()` を使うには、ターミナルの標準入力と標準出力が必要で、対話型で呼び出す必要があります。ストリームがリダイレクトされている場合や、[`--json`](/ja/docs/modules/extensions/json) を指定した場合、型付きの `run()` を使った場合は、マウント前に `NonInteractiveError` がスローされます。`error.code === "NON_INTERACTIVE"` をチェックすれば、TUI と[プロンプト](/ja/docs/modules/prompts#non-interactive-environments)の失敗をまとめて処理できます。
+`runTui` は `@crustjs/tui/opentui` からインポートします。`mount` は OpenTUI のレンダラーを受け取ります。非同期関数にすることもできます。`config` には OpenTUI の `CliRendererConfig` に加えて `signal` を指定できます。詳しくは[宣言](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/opentui.ts)を参照してください。
 
 ### コア [#core]
 
 デフォルト値は `screenMode: "alternate-screen"`、`consoleMode: "disabled"`、`exitOnCtrlC: true` です。これらをオーバーライドするには `config` を渡します。
 
-- **終了:** `renderer.destroy()` を呼び出します (Solid や React では `useRenderer()` 経由) 。`runTui()` が解決されるとターミナルが元の状態に戻り、コマンドから再び標準出力に書き込めるようになります。
+- **終了:** `renderer.destroy()` を呼び出します (Solid や React では `useRenderer()` 経由) 。選択内容は、ユーザーが明示的に確定した場合にのみ記録してください。一部のシグナルによってもレンダラーが破棄されるため、Promise が解決されたからといってユーザーが確定したとは限りません。ターミナルが元の状態に戻ったことを意味するだけです。
 - **Ctrl+C:** デフォルトではレンダラーが閉じ、`runTui()` は `AbortError` でリジェクトされます (`execute()` 配下では終了コード `130`) 。独自に処理する場合は `exitOnCtrlC: false` を設定します。
 - **キャンセル:** 前述のとおり、action の `signal` を渡します。中断されるとレンダラーが閉じてターミナルが元に戻り、`signal.reason` でリジェクトされます。
 - **マウントまたは出力の失敗:** レンダラーが閉じ、Promise がリジェクトされます。
@@ -67,11 +90,11 @@ preload = ["@opentui/solid/preload"]
 ```
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { render } from "@opentui/solid";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => render(() => <text>Hello</text>, r), { signal }),
 );
 
@@ -87,11 +110,11 @@ npm install @opentui/react react
 `tsconfig.json` の `compilerOptions` で `"jsx": "react-jsx"` と `"jsxImportSource": "@opentui/react"` を設定します。
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { createRoot } from "@opentui/react";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => createRoot(r).render(<text>Hello</text>), { signal }),
 );
 
@@ -100,10 +123,15 @@ await execute(app);
 
 ## コンパイル [#compiling]
 
+**Vercel TUI:** [Node.js ランタイムパッケージ](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship)を使用してください。レンダラープラグインは必要ありません。
+
+**OpenTUI:** Bun ランタイムパッケージの場合は、`crust.external` を `["@opentui/core"]` に設定して、[ネイティブレンダラーを JavaScript バンドルに含めないようにします](/ja/docs/guide/build-and-distribution#keep-dependencies-external)。スタンドアロンの Bun バイナリの場合は、代わりにレンダラーをバンドルに含めます：
+
 ```json title="package.json"
 {
   "bin": { "app": "src/cli.tsx" },
   "crust": {
+    "runtime": "bun",
     "artifact": "binary",
     "bunPlugins": ["@opentui/solid/bun-plugin"]
   }
@@ -112,4 +140,4 @@ await execute(app);
 
 上記の [`bin`](/ja/docs/modules/crust#commands-and-entries-bin) エントリーは Solid 向けです。このプリロードはコンパイル時には効かないため、[`crust.bunPlugins`](/ja/docs/guide/build-and-distribution#add-bun-bundler-plugins) にも `@opentui/solid/bun-plugin` を追加してください。React アプリや コア アプリでは、バンドラープラグインは必要ありません。
 
-Linux でコンパイルするには、glibc 版と musl 版の両方の OpenTUI ネイティブパッケージが必要です (`bun install --libc "*"`) 。クロスコンパイルする場合は、すべてのプラットフォーム向けの OpenTUI ネイティブパッケージをインストールしておく必要があります (`bun install --os "*" --cpu "*" --libc "*"`) 。
+Linux で OpenTUI バイナリをコンパイルするには、glibc 版と musl 版の両方の OpenTUI ネイティブパッケージが必要です (`bun install --libc "*"`) 。クロスコンパイルする場合は、すべてのプラットフォーム向けの OpenTUI ネイティブパッケージをインストールしておく必要があります (`bun install --os "*" --cpu "*" --libc "*"`) 。

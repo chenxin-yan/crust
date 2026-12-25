@@ -3,7 +3,6 @@ title: クイックスタート
 description: 型付きの Crust CLI を雛形から作成し、実行して、拡張しましょう。
 ---
 
-import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
@@ -22,26 +21,6 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
 
     インストール済みのランタイムとビルド出力を選び、依存関係のインストールを承認します。Bun のバイナリの場合は、[実験的な AOT](/ja/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation) が必要でなければ、デフォルトの **Bytecode** を使ってください。既存のリポジトリの外で作成する場合は、Git の初期化も行えます。プロンプトを省略したい場合は、[イニシャライザーのフラグ](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)を参照してください。
 
-    <Files>
-      <Folder name="my-cli" defaultOpen>
-        <Folder name="src" defaultOpen>
-          <File name="app.ts" />
-
-          <File name="app.test.ts" />
-
-          <File name="cli.ts" />
-        </Folder>
-
-        <File name="package.json" />
-
-        <File name="tsconfig.json" />
-
-        <File name="README.md" />
-
-        <File name=".gitignore" />
-      </Folder>
-    </Files>
-
   </Step>
 
   <Step>
@@ -54,27 +33,10 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
     # Welcome, Ada!
     ```
 
-    `help()` 拡張は、同じ定義から使い方を生成します。
+    `--help` を実行すると、`src/app.ts` から生成された引数、フラグ、デフォルト値を確認できます。
 
     ```npm
     npm run dev -- --help
-    ```
-
-    ```
-    my-cli - A CLI built with Crust
-
-    Usage:
-      my-cli [name] [options]
-
-    Arguments:
-      [name]             Your name [default: "world"]
-
-    Options:
-      -g, --greet <string>         Greeting to use [default: "Hello"]
-      -v, --version                Show version number
-
-    Global options:
-      -h, --help                   Show help
     ```
 
     `src/app.test.ts` は [`captureExecute()`](/ja/docs/guide/testing#capture-terminal-behavior) を使って CLI をプロセス内で実行し、その出力を検証します。
@@ -88,10 +50,10 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
   <Step>
     ### サブコマンドを追加する [#add-a-subcommand]
 
-    ルートに `.command()` をチェーンします。
+    `src/app.ts` で、ルートコマンドの `.action()` の前に次の `.add()` 呼び出しを挿入します。
 
     <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
-      ../../examples/quick-start/subcommand.ts
+      ../../examples/quick-start/subcommand.ts#add
     </include>
 
     ```npm
@@ -102,14 +64,14 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
     # Hello, Ada!
     ```
 
-    `my-cli build` はサブコマンドを実行します。`my-cli Ada` はこれまでどおり、ルートのアクションに名前を渡します。再利用したいコマンドや、[複数のファイルに分割](/ja/docs/guide/commands#split-across-files)したいコマンドには、`defineCommand()` を使いましょう。
+    名前が一致するサブコマンドは、位置引数より優先されます。それ以外の名前は、これまでどおりルートのアクションに渡されます。CLI が大きくなってきたら、[コマンドを複数のファイルに分割](/ja/docs/guide/commands#split-across-files)しましょう。
 
   </Step>
 
   <Step>
     ### ビルドする [#build-it]
 
-    ビルドするには、Node.js プロジェクトであっても、Node.js 24 以上と、`PATH` に通った [Bun](https://bun.com/docs/installation) 1.4 以上が必要です。[Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)には Node.js 26 以上が、Bun の AOT には Bun 1.5 以上が必要です。
+    ターゲットの[ビルド要件](/ja/docs/modules/crust#install)を確認してください。Node.js 向けのビルドであっても、`PATH` に `bun` が通っている必要があります。
 
     ```npm
     npm run build
@@ -131,7 +93,7 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
   <Step>
     ### ランタイムを選ぶ [#choose-your-runtime]
 
-    ランタイムは CLI を実行し、パッケージマネージャーは依存関係をインストールします。パッケージマネージャーのタブは、お好みのものを選んでください。
+    `package.json` で `"type": "module"` を設定します。次に、CLI のランタイムを以下から選んでください。依存関係のインストールには、サポートされているパッケージマネージャーであればどれでも使えます。
 
     <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
       <Tab value="Bun">
@@ -140,14 +102,6 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
         ```npm
         npm install crustjs
         npm install -D typescript @types/bun
-        ```
-
-        上で追加した依存関係は残したまま、`package.json` でモジュール形式を設定します。
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"
@@ -175,14 +129,6 @@ CLI の実行には Bun 1.4+ または Node.js 24+ が必要です。既存の�
         ```npm
         npm install crustjs
         npm install -D typescript @types/node@24
-        ```
-
-        上で追加した依存関係は残したまま、`package.json` でモジュール形式を設定します。
-
-        ```json title="package.json (partial)"
-        {
-          "type": "module"
-        }
         ```
 
         ```json title="tsconfig.json"

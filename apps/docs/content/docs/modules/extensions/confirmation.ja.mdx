@@ -21,19 +21,21 @@ Error: Confirmation required: Drop the database? Pass --yes to confirm.
 
 1. [`.use(confirmation)`](/ja/docs/guide/extensions#use-an-extensions-contexts-from-a-command) で宣言します。
 2. `await ctx.confirm` で `ask` 関数を取得します。
-3. 何かを変更する前に `await ask(message)` を実行します。確認されると解決し、確認されなければ例外をスローするため、それ以降のコードは確認された場合にのみ実行されます。
+3. dry-run のプレビューがあれば先に返し、何かを変更する前に `await ask(message)` を実行します。確認されると解決し、確認されなければ例外をスローするため、それ以降のコードは確認された場合にのみ実行されます。
 
-アプリに `.extend(confirmation())` がないと、TypeScript は `.add()` (またはルートやインラインの `.command()` での `.use(confirmation)`) を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
+コマンドまたはその祖先に `.extend(confirmation())` がないと、TypeScript は `.use(confirmation)` を使うコマンドの実行や検査を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
 
 ## 動作 [#behavior]
 
-Context は真偽値の `--yes` フラグ (短縮形は `-y`) を持ち、このフラグは常に「確認をスキップする」ことを意味します。`.use(confirmation)` を使用するコマンドはこのフラグを受け付けます。ルートとそのインラインの `.command()` 子コマンドも同様です。それ以外のコマンドでは、不明なフラグとして拒否されます。
+Context は真偽値の `--yes` フラグ (短縮形は `-y`) を持ち、このフラグは常に「確認をスキップする」ことを意味します。このフラグを受け付けるのは `.use(confirmation)` を宣言したコマンドだけです。それ以外のコマンド (`.use(confirmation)` を呼び出していない場合のルートを含む) では、不明なフラグとして拒否されます。
 
 コマンドが `ask(message)` を呼び出したときの動作は次のとおりです。
 
 - **`--yes` または `-y` を指定した場合:** 確認せずに即座に解決します。
 - **対話型ターミナルの場合 ([`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments)) :** `message` を含む yes/no プロンプトを stderr に表示します。デフォルト値は No です。Yes を選ぶと解決し、No を選ぶと `Not confirmed: <message> Nothing was changed.` をスローします (終了コード `1`) 。Ctrl-C または Ctrl-D を押すとコマンドはキャンセルされます (終了コード `130`) 。
-- **それ以外の場合:** エクスポートされた `ConfirmationRequiredError` をスローします (`code`: `CONFIRMATION_REQUIRED`、メッセージ: `Confirmation required: <message> Pass --yes to confirm.`、終了コード `1`) 。そのため、スクリプトやエージェント、疑似ターミナルを持つ CI ジョブがプロンプトで止まったままになることも、確認なしに成功してしまうこともありません。
+- **それ以外の場合:** エクスポートされた `ConfirmationRequiredError` をスローします (`code`: `CONFIRMATION_REQUIRED`、メッセージ: `Confirmation required: <message> Pass --yes to confirm.`、終了コード `1`) 。
+
+Crust はエージェントを検出しません。疑似ターミナルを持つエージェントには、プロンプトが表示されることがあります。無人で実行する場合は、利用可能であれば [`--json`](/ja/docs/modules/extensions/json) で対話を無効にしてください。`--yes` は承認を得てから指定してください。
 
 `--yes` を受け付けるコマンドでは、このフラグは通常のフラグと同じように動作します。
 
