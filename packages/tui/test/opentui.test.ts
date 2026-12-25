@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { withTerminalIO } from "@crustjs/utils/terminal";
 import { describe, expect, it } from "vite-plus/test";
 
-import { NonInteractiveError, runTui } from "../src/index.ts";
+import { NonInteractiveError, runTui } from "../src/opentui.ts";
 import type { TuiObservation, TuiOutcome, TuiScenario } from "./fixtures/run-tui.ts";
 import { asReadStream, asWriteStream } from "./support/helpers.ts";
 
@@ -52,7 +52,7 @@ function isObservation(value: unknown): value is TuiObservation {
 	);
 }
 
-/** @crustjs/tui supports Bun only (see engines), so the scenario runs on Bun, not the Node test runner. */
+/** The OpenTUI adapter supports Bun only, so the scenario runs on Bun, not the Node test runner. */
 function observe(scenario: TuiScenario): TuiObservation {
 	const result = spawnSync("bun", [fixture, scenario], { encoding: "utf8", timeout: 10_000 });
 	expect(result.status, result.stderr).toBe(0);

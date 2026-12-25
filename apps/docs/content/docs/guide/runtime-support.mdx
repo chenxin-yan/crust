@@ -39,7 +39,7 @@ Runtime differences to keep in mind when targeting both:
 
 - **`.env` files:** Bun loads `.env` files automatically; Node.js does not.
 - **JSON imports:** use [portable JSON imports](/docs/guide/build-and-distribution#read-name-and-version-from-packagejson).
-- **Runtime APIs:** avoid Bun-only APIs such as [`@crustjs/tui`](/docs/modules/tui).
+- **Runtime APIs:** avoid Bun-only APIs such as the OpenTUI adapter. For terminal apps on Node.js use [`@crustjs/tui/vercel`](/docs/modules/tui#vercel-tui-on-nodejs).
 
 ## Choose a runtime for your project
 

@@ -1,11 +1,13 @@
 # @crustjs/tui
 
-Bun-only OpenTUI lifecycle runner for full-screen terminal apps and Crust Command Actions
+Run OpenTUI on Bun or Vercel TUI on Node.js with terminal restoration and cancellation
 
 ## Install
 
 ```sh
-npm install @crustjs/tui @opentui/core
+npm install @crustjs/tui @opentui/core  # Bun
+# or
+npm install @crustjs/tui tui            # Node.js
 ```
 
 ## Documentation

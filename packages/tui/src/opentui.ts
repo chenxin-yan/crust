@@ -1,18 +1,9 @@
-import { getTerminalIO } from "@crustjs/utils/terminal";
 import type { CliRenderer, CliRendererConfig, KeyEvent } from "@opentui/core";
 
+import { requireTerminal } from "./terminal.ts";
+
+export { NonInteractiveError } from "./terminal.ts";
 export type { CliRenderer, CliRendererConfig };
-
-/** Thrown when interaction is disabled or stdin/stdout is not a TTY. Match with `error.name === "NonInteractiveError"` (same convention as `@crustjs/prompts`). */
-export class NonInteractiveError extends Error {
-	override readonly name = "NonInteractiveError";
-	/** Printed by `json()` and MCP, as for `@crustjs/prompts`' `NonInteractiveError`. */
-	readonly code = "NON_INTERACTIVE";
-
-	constructor(message = "TUI requires an interactive terminal (TTY).") {
-		super(message);
-	}
-}
 
 /** OpenTUI's renderer config plus the signal that cancels the app. */
 export interface RunTuiConfig extends CliRendererConfig {
@@ -51,14 +42,8 @@ function isCtrlC(event: KeyEvent): boolean {
  * cancellation rejects with an `AbortError`, and an aborted `signal` with its reason.
  */
 export async function runTui(mount: TuiMount, options: RunTuiConfig = {}): Promise<void> {
-	if (getTerminalIO()?.interactive === false) {
-		throw new NonInteractiveError("TUI interaction is disabled for this invocation.");
-	}
 	const { signal, ...config } = options;
-	// oxlint-disable-next-line crust/no-process-is-tty -- the renderer started below reads these streams.
-	if (!(config.stdin ?? process.stdin).isTTY || !(config.stdout ?? process.stdout).isTTY) {
-		throw new NonInteractiveError();
-	}
+	requireTerminal(config.stdin, config.stdout);
 	signal?.throwIfAborted();
 	// Loaded here so that importing only NonInteractiveError does not bundle OpenTUI.
 	const { createCliRenderer } = await import("@opentui/core");

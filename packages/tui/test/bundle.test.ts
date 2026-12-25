@@ -1,17 +1,17 @@
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { it } from "vite-plus/test";
 
 import { bundleBudget } from "../../crust/test/support/perf-budget.ts";
 
-// The shipped artifact: `json()` users import NonInteractiveError only to match it, which must not
-// pull in OpenTUI (about 180 KB gzip; its package does not declare itself free of side effects).
-it("bundles NonInteractiveError without @opentui/core", () => {
+// A JSON command that only matches NonInteractiveError must not pull in either renderer.
+it.each(["opentui", "vercel"])("bundles %s errors without either peer", (adapter) => {
+	const entry = fileURLToPath(import.meta.resolve(`@crustjs/tui/${adapter}`));
 	bundleBudget({
-		name: "NonInteractiveError",
-		source: `import { NonInteractiveError } from ${JSON.stringify(resolve(import.meta.dirname, "../dist/index.js"))};\nconsole.log(NonInteractiveError);\n`,
+		name: `${adapter} NonInteractiveError`,
+		source: `import { NonInteractiveError } from ${JSON.stringify(entry)};\nconsole.log(NonInteractiveError);\n`,
 		target: "node",
-		external: ["@opentui/core"],
-		absent: ["@opentui/core"],
+		external: ["@opentui/core", "tui"],
+		absent: ["@opentui/core", '"tui"'],
 	});
 });
