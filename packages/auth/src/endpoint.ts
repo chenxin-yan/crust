@@ -106,13 +106,12 @@ export function checkUrl(
 		throw invalid(what, devOrigin ? `must be on ${devOrigin}` : "must use https");
 	}
 	if (reserved) {
-		queryNames(url, what, reserved);
+		checkQueryNames(url, what, reserved);
 	}
 	return text;
 }
 
-/** Decoded query names of `url`, each at most once and none of them `reserved`. */
-function queryNames(url: URL, what: string, reserved: ReadonlySet<string>): Set<string> {
+function checkQueryNames(url: URL, what: string, reserved: ReadonlySet<string>): void {
 	const names = new Set<string>();
 	for (const name of url.searchParams.keys()) {
 		if (reserved.has(name)) {
@@ -127,5 +126,4 @@ function queryNames(url: URL, what: string, reserved: ReadonlySet<string>): Set<
 		}
 		names.add(name);
 	}
-	return names;
 }

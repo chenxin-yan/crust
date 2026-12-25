@@ -282,9 +282,6 @@ async function installSkills(opts: {
 		);
 	}
 	let statuses = [...(await loadStatuses(effectiveScope, "target"))];
-	if (statuses.length === 0) {
-		return;
-	}
 	const namedSkills = opts.skills;
 	if (namedSkills) {
 		statuses = statuses.filter(([packagedSkill]) => namedSkills.includes(packagedSkill.name));

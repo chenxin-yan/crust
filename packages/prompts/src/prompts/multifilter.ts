@@ -64,7 +64,7 @@ interface MultifilterState<T> {
 	readonly cursorPos: number;
 	/** All normalized choices (unfiltered) */
 	readonly choices: ReadonlyArray<NormalizedChoice<T>>;
-	readonly results: ReadonlyArray<FuzzyFilterResult<T>>;
+	readonly results: ReadonlyArray<FuzzyFilterResult<T, NormalizedChoice<T>>>;
 	readonly listCursor: number;
 	readonly scrollOffset: number;
 	/** Indices into `choices` for selected items */
@@ -149,12 +149,11 @@ function renderMultifilter<T>(
 			maxVisible,
 			(result, resultIndex) => {
 				const choiceIdx = state.choices.indexOf(result.item);
-				const choice = state.choices[choiceIdx];
 				const checkbox = state.selected.has(choiceIdx)
 					? theme.success(CHECKBOX_CHECKED)
 					: CHECKBOX_UNCHECKED;
 				const label = highlightMatches(result.item.label, result.indices, theme);
-				const hintText = choice?.hint ? ` ${theme.hint(choice.hint)}` : "";
+				const hintText = result.item.hint ? ` ${theme.hint(result.item.hint)}` : "";
 				return resultIndex === state.listCursor
 					? `${theme.cursor(CURSOR_INDICATOR)} ${checkbox} ${theme.selected(label)}${hintText}`
 					: `  ${checkbox} ${theme.unselected(label)}${hintText}`;

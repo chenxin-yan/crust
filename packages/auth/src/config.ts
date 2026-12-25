@@ -30,7 +30,6 @@ function checkRedirectPath(path: unknown): string {
 			.some(
 				(segment, index) => index > 0 && (segment === "" || segment === "." || segment === ".."),
 			) ||
-		path === "/" ||
 		new URL(path, "http://127.0.0.1").pathname !== path
 	) {
 		throw option(

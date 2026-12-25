@@ -10,7 +10,7 @@ import type { AnyCommandDefinition, CommandConfig, CommandBuilder } from "../com
 import { CrustError } from "../errors.ts";
 import { declareResult } from "../parsing/schema.ts";
 import type { ArgDef, CommandExtras, CommandValues, FlagDef } from "../types.ts";
-import { nextPage } from "./api-command.ts";
+import { bodyText, nextPage } from "./api-command.ts";
 import type { SpecDocument, SentPage } from "./api-command.ts";
 import { fetchNextPage } from "./client.ts";
 import type { ApiClient } from "./client.ts";
@@ -342,16 +342,15 @@ function present(value: unknown): string | undefined {
 
 /** A body of another media type as text; a binary one is an error. */
 async function responseText(response: Response, hasRawCommand: boolean): Promise<string> {
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	try {
-		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-	} catch {
+	const text = bodyText(new Uint8Array(await response.arrayBuffer()));
+	if (text === undefined) {
 		const type = response.headers.get("content-type") ?? "no Content-Type";
 		const advice = hasRawCommand
 			? "use `api` to save it"
 			: "use a custom command with client.fetch() to save it";
 		throw new Error(`The response body is binary (${type}); ${advice}`);
 	}
+	return text;
 }
 
 /**

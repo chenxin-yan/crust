@@ -305,16 +305,15 @@ export function validatePublishManifest(
 	// Resolve the explicitly selected root once; descendant links may not escape it.
 	stageDir = realpathSync(stageDir);
 	const listed = manifest.packages.map((pkg) => ({ pkg, dir: pkg.dir }));
-	const listedDirs = listed.map(({ dir }) => dir);
-	assertUniqueDirs([...listedDirs, manifest.root.dir]);
+	const listedDirs = [...listed.map(({ dir }) => dir), manifest.root.dir];
+	assertUniqueDirs(listedDirs);
 	assertUniqueDirs(manifest.publishOrder);
 
 	if (manifest.publishOrder.at(-1) !== manifest.root.dir) {
 		throw new Error("manifest.json must publish the root package last.");
 	}
 
-	const expectedPublishOrder = [...listedDirs, manifest.root.dir];
-	if (manifest.publishOrder.length !== expectedPublishOrder.length) {
+	if (manifest.publishOrder.length !== listedDirs.length) {
 		throw new Error("manifest.json publishOrder does not match the staged packages.");
 	}
 
@@ -340,7 +339,6 @@ export function validatePublishManifest(
 		}
 		return { path: canonical, position };
 	};
-	// In `expectedPublishOrder`'s order: the packages as listed, then the root.
 	const packagePlaces = listed.map(({ pkg, dir }) => ({ pkg, dir, ...place(dir) }));
 	const rootPlace = place(manifest.root.dir);
 	assertUniqueDirs([...packagePlaces.map(({ path }) => path), rootPlace.path]);

@@ -11,6 +11,7 @@ import type { FlagsDef, InputStream, NoKeys } from "../types.ts";
 import { baseOriginUrl, fetchNextPage, resolveUrl } from "./client.ts";
 import type { ApiClient } from "./client.ts";
 import type { DefineApiOptions } from "./define-api.ts";
+import { operationLabel } from "./operations.ts";
 import type { PreviewCommandDefinition, PreviewShape } from "./preview.ts";
 import { ApiResponseError } from "./request.ts";
 import {
@@ -96,7 +97,7 @@ function listOperations(
 ): Array<ListedOperation> {
 	return rawOperations(spec).map(({ method, path, operation }) => {
 		const { operationId, summary } = operation;
-		const code = unavailable.get(`${method.toUpperCase()} ${path}`);
+		const code = unavailable.get(operationLabel(method, path));
 		// In this key order: `api --list` prints the values in order, and `--json` the object.
 		const listed: ListedOperation = { method: method.toUpperCase(), path };
 		if (typeof operationId === "string" && operationId !== "") {
@@ -206,7 +207,7 @@ function specFor(spec: SpecDocument, target: string): JsonValue {
 		throw new Error(`No operation or path "${target}" in the OpenAPI spec`);
 	}
 	if (matches.length > 1) {
-		const candidates = matches.map(({ method, path }) => `${method.toUpperCase()} ${path}`);
+		const candidates = matches.map(({ method, path }) => operationLabel(method, path));
 		throw new Error(
 			`The operationId "${target}" is ambiguous in the OpenAPI spec (${candidates.join(", ")}): pass a path instead`,
 		);
@@ -656,7 +657,7 @@ function withoutQuery(path: string): string {
 }
 
 /** The body as text, or `undefined` when it is not valid UTF-8. */
-function bodyText(bytes: Uint8Array): string | undefined {
+export function bodyText(bytes: Uint8Array): string | undefined {
 	try {
 		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 	} catch {

@@ -22,11 +22,10 @@ async function readJson(path) {
 
 /**
  * @param {string[]} args
- * @param {string} [cwd]
  * @param {boolean} [allowFailure]
  */
-async function runCommand(args, cwd = ROOT_DIR, allowFailure = false) {
-	const proc = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe" });
+async function runCommand(args, allowFailure = false) {
+	const proc = Bun.spawn(args, { cwd: ROOT_DIR, stdout: "pipe", stderr: "pipe" });
 	const [exitCode, stdout, stderr] = await Promise.all([
 		proc.exited,
 		new Response(proc.stdout).text(),
@@ -175,7 +174,6 @@ async function publishPackages(directory, dryRun) {
 		const spec = `${pkg.name}@${pkg.version}`;
 		const result = await runCommand(
 			["npm", "view", spec, "version", "--json", ...registryArgs(pkg.name)],
-			ROOT_DIR,
 			true,
 		);
 		let body;

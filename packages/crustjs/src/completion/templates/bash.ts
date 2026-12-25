@@ -469,9 +469,7 @@ export function renderBash(
 		"",
 		`\tif (( ! end_of_options )) && __${ident}_value_flag "$prev"; then`,
 	);
-	if (flagValueCases.length > 0) {
-		pushFlagValueCase("\t\t", "$valueFlag", "$cur");
-	}
+	pushFlagValueCase("\t\t", "$valueFlag", "$cur");
 	lines.push(
 		"\t\treturn",
 		"\tfi",

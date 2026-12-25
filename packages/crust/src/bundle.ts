@@ -119,8 +119,6 @@ type BunPluginDriverBuild = {
 			target: "bun" | "node";
 			format: "esm";
 			external: ReadonlyArray<string>;
-			/** Merged over the define every crust build gets. */
-			define?: Readonly<Record<string, string>>;
 	  }
 );
 
@@ -203,7 +201,7 @@ if (options.startupImports) {
 	options.build.entrypoints.push(...options.startupImports.required);
 	options.build.splitting = true;
 }
-const result = await Bun.build({ ...options.build, env: options.explicitEnvFiles ? "disable" : "PUBLIC_*", define: { ...DEFINE, ...options.build.define }, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
+const result = await Bun.build({ ...options.build, env: options.explicitEnvFiles ? "disable" : "PUBLIC_*", define: DEFINE, plugins, throw: false, metafile: options.metafile !== undefined || options.startupImports !== undefined });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
 	process.exit(1);
