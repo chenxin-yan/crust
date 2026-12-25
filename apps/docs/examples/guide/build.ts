@@ -1,4 +1,3 @@
-//#region runtime-secret
 import { execute, defineCommand } from "crustjs";
 
 const cli = defineCommand("my-cli").action(({ stdout }) => {
@@ -9,9 +8,7 @@ const cli = defineCommand("my-cli").action(({ stdout }) => {
 	}
 	stdout("Deploying");
 });
-//#endregion
 
-//#region build-constant
 const app = cli.add(
 	defineCommand("origin").action(({ stdout }) => {
 		// [!code highlight]
@@ -20,4 +17,3 @@ const app = cli.add(
 );
 
 await execute(app);
-//#endregion

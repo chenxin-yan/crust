@@ -521,7 +521,7 @@ async function whileBusy<T>(fn: () => Promise<T>): Promise<T> {
  * already-absent file is not an error. On POSIX the directory is then flushed,
  * so a completed delete survives a power loss.
  *
- * @param filePath - Absolute path to the JSON store file to delete.
+ * @param filePath - Absolute path to the store file to delete.
  * @throws {CrustStoreError} `IO` on filesystem deletion failures other than ENOENT.
  */
 export async function deleteJson(filePath: string): Promise<void> {

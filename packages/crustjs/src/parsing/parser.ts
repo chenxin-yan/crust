@@ -130,9 +130,6 @@ export function checkNumber(
 	return value;
 }
 
-/**
- * Coerce a string value to the definition's type.
- */
 function coerceBoolean(value: string, label: string): boolean {
 	const bool = BOOLEAN_TEXT.get(value.toLowerCase());
 	if (bool === undefined) {

@@ -214,7 +214,7 @@ export async function loadBundleFiles(sourceDir: string | URL): Promise<LoadedBu
 	}
 
 	// Seed the visited set with the canonical root itself so a child symlink
-	// pointing back to root (e.g. `loop -> .`) is rejected on first descent.
+	// pointing back to root (e.g. `loop -> .`) is skipped on first descent.
 	const visitedDirs = new Set<string>([canonicalRoot]);
 	const collected = await collectBundleEntries(canonicalRoot, canonicalRoot, "", visitedDirs);
 	// Check before reading so an unreadable sibling cannot mask the missing entrypoint.

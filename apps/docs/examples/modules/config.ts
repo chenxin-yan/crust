@@ -92,10 +92,8 @@ const api = defineApi({
 	.each(() => ({ bind: { org: () => config.get("org") } }));
 //#endregion
 
-//#region app
 export const fullApp = api.command(
 	defineCommand("acme", { version: "1.0.0" })
 		.extend(help(), version(), chdir, config.extension, configSchema)
 		.add(deploy, serve, use, pager),
 );
-//#endregion

@@ -88,7 +88,7 @@ interface StoreErrorDetailsMap {
  * - `PATH` — Invalid or unsupported store file path, a path that is not a regular file, a file
  *   larger than 16 MiB, or (with a strict lock) a symbolic link, an unsafe directory, or a file
  *   that is not private
- * - `PARSE` — Malformed JSON in persisted config file
+ * - `PARSE` — The store file cannot be parsed as an object
  * - `IO` — Filesystem read, write, or delete failure
  * - `VALIDATION` — Config object rejected by a store validator, or a mutation that would write
  *   more than 16 MiB

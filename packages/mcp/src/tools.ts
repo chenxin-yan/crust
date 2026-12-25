@@ -123,11 +123,11 @@ function toolOutputSchema(
 /**
  * Enumerate the MCP tools a Command Snapshot exposes.
  *
- * Skips hidden commands, commands with `mcp: false`, and the subtrees of both,
- * as well as commands without a Command Action (the `mcp` command sets
- * `mcp: false`). Commands an Extension contributed (`completion`, `schema`,
- * `skills`, …; see `CommandSnapshot.extension`) are skipped too, unless an
- * `include` path selects them or an ancestor. The root is a tool only when it has an action. Tool names join the canonical path with `_`
+ * Skips hidden commands and commands with `mcp: false` (including `mcp`),
+ * along with their subtrees. Commands without a Command Action are not tools.
+ * Commands an Extension contributed (`completion`, `schema`, `skills`, …;
+ * see `CommandSnapshot.extension`) are skipped too, unless an `include` path
+ * selects them or an ancestor. Tool names join the canonical path with `_`
  * (the root uses its own name), which is not injective: `a b_c` and `a_b c`
  * collide, and this throws naming both paths rather than renaming either.
  * Also throws when a name violates the MCP tool-name character set, or when an

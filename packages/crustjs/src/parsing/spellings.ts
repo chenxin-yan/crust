@@ -76,12 +76,7 @@ export function flagSpellings(name: string | undefined, def: FlagDef): Array<str
 	];
 }
 
-/**
- * One spelling of an effective flag. Entries are immutable and `def` is the
- * same object as `node.effectiveFlags[canonicalName]`, so node clones may
- * share entries and only copy the Map container. Writers (`registerFlag`)
- * always create fresh entries; never mutate one in place.
- */
+/** One spelling of an effective flag. Replace entries rather than mutating them. */
 export interface FlagSpelling {
 	readonly canonicalName: string;
 	readonly def: FlagDef;
