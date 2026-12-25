@@ -281,6 +281,9 @@ importers:
       shiki:
         specifier: ^4.6.1
         version: 4.6.1
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
       vite:
         specifier: 'catalog:'
         version: '@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(typescript@7.1.2)(yaml@2.9.1)'
@@ -5453,6 +5456,9 @@ packages:
   thread-stream@4.2.1:
     resolution: {integrity: sha512-Stg6edJXC/6/xqGwSXwFokrUhChJ18amEjpKH89WrQQ0oVFDF+pUUcTpiwWhFUrE89Vf16FBOlwhaw+lescxMQ==}
     engines: {node: '>=20'}
+
+  three@0.187.0:
+    resolution: {integrity: sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==}
 
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
@@ -10652,6 +10658,8 @@ snapshots:
   thread-stream@4.2.1:
     dependencies:
       real-require: 1.0.0
+
+  three@0.187.0: {}
 
   tinybench@6.2.5: {}
 

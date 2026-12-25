@@ -4,19 +4,23 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
-import { FEATURES } from "../src/components/landing/content.ts";
-
-function transcript(code: "build" | "app") {
-	const feature = FEATURES.find((item) => item.code === code);
-	if (!feature) {
-		throw new Error(`Missing landing example: ${code}`);
+it("the editable greeting prints the displayed text and JSON for the same input", () => {
+	const entry = resolve(import.meta.dirname, "../examples/landing/hello.ts");
+	for (const name of ["", "Ada Lovelace", "--help"]) {
+		const message = "Hello, " + (name || "world") + "!";
+		for (const json of [false, true]) {
+			const args = name.startsWith("-") ? ["--", name] : name ? [name] : [];
+			const run = spawnSync(process.execPath, [entry, ...(json ? ["--json"] : []), ...args], {
+				encoding: "utf8",
+				timeout: 5000,
+			});
+			expect(run.status, run.stderr).toBe(0);
+			expect(run.stdout).toBe((json ? JSON.stringify({ message }) : message) + "\n");
+		}
 	}
-	return feature.output.flatMap((line) =>
-		line.kind === "out" && line.text !== "…" ? [line.text] : [],
-	);
-}
+}, 15_000);
 
-it("the landing build transcript matches the skills example", () => {
+it("the skills example builds, runs and advertises its generated skill", () => {
 	const docs = resolve(import.meta.dirname, "..");
 	const project = mkdtempSync(join(docs, ".landing-"));
 	try {
@@ -36,9 +40,7 @@ it("the landing build transcript matches the skills example", () => {
 			},
 		);
 		expect(result.status, result.stderr).toBe(0);
-		const lines = transcript("build");
-		const deployed = lines.pop();
-		expect(result.stdout).toContain(lines.join("\n"));
+		expect(result.stdout).toContain("Generated · my-cli\n─ crust:skills  7 files");
 
 		const run = (arg: string) => {
 			const cli = spawnSync("bun", [entry, arg], {
@@ -50,9 +52,12 @@ it("the landing build transcript matches the skills example", () => {
 			expect(cli.status, cli.stderr).toBe(0);
 			return cli.stdout.replaceAll("\\", "/").trimEnd();
 		};
-		expect(run("deploy")).toBe(deployed);
+		expect(run("deploy")).toBe("Deployed");
 		const output = run("--help");
-		expect(output).toContain(transcript("app").join("\n"));
+		expect(output).toContain("my-cli - Manage deployments");
+		expect(output).toContain("my-cli <command> [options]");
+		expect(output).toContain("deploy     Deploy the app");
+		expect(output).toContain("skills     Manage agent skill installations");
 		expect(output).toContain("Source: .crust/root/skills/my-cli");
 	} finally {
 		rmSync(project, { force: true, recursive: true });

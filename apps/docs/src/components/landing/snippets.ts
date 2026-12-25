@@ -1,9 +1,6 @@
-/**
- * Landing code snippets: key → source file (relative to apps/docs) and Shiki language.
- * vite/landing-twoslash.ts highlights these into `virtual:landing-twoslash`; the hero and the
- * showcase render them by key. The `.ts` files are type-checked with the site.
- */
+// Type-checked samples covered by the Twoslash tests. Only the greeting ships on the landing page.
 export const SNIPPET_SOURCES = {
+	hello: { file: "examples/landing/hello.ts", lang: "typescript" },
 	greet: { file: "examples/landing/greet.ts", lang: "typescript" },
 	app: { file: "examples/landing/app.ts", lang: "typescript" },
 	typed: { file: "examples/landing/inputs.ts", lang: "typescript" },
@@ -13,5 +10,3 @@ export const SNIPPET_SOURCES = {
 	// The create-crust template's package.json, cropped to what `crust build` reads.
 	build: { file: "examples/landing/package.json", lang: "json" },
 } as const satisfies Record<string, { file: string; lang: "typescript" | "json" }>;
-
-export type SnippetKey = keyof typeof SNIPPET_SOURCES;

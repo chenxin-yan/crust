@@ -7,11 +7,11 @@ type HeadMeta = Array<JSX.IntrinsicElements["meta"]>;
 type HeadScript = JSX.IntrinsicElements["script"];
 
 export const siteConfig = {
-	name: "CrustJS",
+	name: "Crust",
 	siteName: homeMessages.en.siteName,
 	siteUrl: "https://crustjs.com",
 	defaultTitle: homeMessages.en.title,
-	defaultDescription: "A TypeScript CLI framework with composable modules for humans and agents.",
+	defaultDescription: homeMessages.en.description,
 	githubUrl: "https://github.com/chenxin-yan/crust",
 	npmUrl: "https://www.npmjs.com/package/crustjs",
 	discordUrl: "https://discord.gg/sQF8hdN6Ht",

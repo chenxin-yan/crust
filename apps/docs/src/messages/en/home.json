@@ -1,38 +1,7 @@
 {
-  "title": "CrustJS - TypeScript CLI Framework",
-  "siteName": "CrustJS CLI Framework",
-  "description": "Define commands once in TypeScript. Ship typed, structured CLIs for humans and agents.",
+  "title": "Crust - TypeScript CLI Framework",
+  "siteName": "Crust CLI Framework",
+  "description": "Define commands once in TypeScript. Ship a type-safe CLI, agent skills, and MCP tools.",
   "roadmap": "Roadmap",
-  "modules": "Modules",
-  "showcase": {
-    "heading": "See Crust in action",
-    "runtime": "Runtime",
-    "terminal": "Terminal",
-    "features": {
-      "typed": {
-        "tab": "Typed inputs",
-        "title": "Infer argument and flag types from their definitions"
-      },
-      "schema": {
-        "tab": "Validation",
-        "title": "Check inputs before the action runs"
-      },
-      "json": {
-        "tab": "JSON & Schema",
-        "title": "Let agents inspect inputs and read results"
-      },
-      "contexts": {
-        "tab": "Contexts",
-        "title": "Open resources on demand and clean up automatically"
-      },
-      "help-and-skills": {
-        "tab": "Help & Skills",
-        "title": "Generate help and agent skills from the same commands"
-      },
-      "build": {
-        "tab": "Build",
-        "title": "Package a standalone binary and its agent skill"
-      }
-    }
-  }
+  "modules": "Modules"
 }

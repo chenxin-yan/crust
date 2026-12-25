@@ -191,7 +191,7 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 it("links only the individual Markdown routes from /llms.txt", async () => {
 	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# CrustJS ${uiMessages.es.docs}\n`);
+	expect(text).toContain(`# Crust ${uiMessages.es.docs}\n`);
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
 	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();

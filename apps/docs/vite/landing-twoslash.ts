@@ -6,10 +6,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { transformerNotationHighlight } from "@shikijs/transformers";
-import type { Root } from "hast";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import langJson from "shiki/langs/json.mjs";
 import langTypescript from "shiki/langs/typescript.mjs";
 import gruvboxDarkHard from "shiki/themes/gruvbox-dark-hard.mjs";
 import gruvboxLightHard from "shiki/themes/gruvbox-light-hard.mjs";
@@ -25,7 +23,7 @@ export function landingTwoslash(): Plugin {
 	const root = process.cwd();
 	const highlighter = createHighlighterCore({
 		themes: [gruvboxLightHard, gruvboxDarkHard],
-		langs: [langTypescript, langJson],
+		langs: [langTypescript],
 		engine: createJavaScriptRegexEngine(),
 	});
 	const twoslash = twoslashHovers(false, false);
@@ -40,20 +38,17 @@ export function landingTwoslash(): Plugin {
 				return undefined;
 			}
 			const shiki = await highlighter;
-			const out: Record<string, Root> = {};
-			for (const [key, { file, lang }] of Object.entries(SNIPPET_SOURCES)) {
-				const path = join(root, file);
-				this.addWatchFile(path);
-				out[key] = shiki.codeToHast((await readFile(path, "utf8")).trimEnd(), {
-					lang,
-					themes: CODE_THEMES,
-					defaultColor: false,
-					// `// [!code highlight:N]` marker lines are removed and the next N lines get `.highlighted`;
-					// Twoslash only runs on TypeScript.
-					transformers: [transformerNotationHighlight(), ...twoslash],
-				});
-			}
-			return `export default ${JSON.stringify(out)};`;
+			const { file, lang } = SNIPPET_SOURCES.hello;
+			const path = join(root, file);
+			this.addWatchFile(path);
+			const source = (await readFile(path, "utf8")).trimEnd();
+			const highlighted = shiki.codeToHast(source, {
+				lang,
+				themes: CODE_THEMES,
+				defaultColor: false,
+				transformers: [transformerNotationHighlight(), ...twoslash],
+			});
+			return `export const greetingSource=${JSON.stringify(source)};export default ${JSON.stringify(highlighted)};`;
 		},
 	};
 }
