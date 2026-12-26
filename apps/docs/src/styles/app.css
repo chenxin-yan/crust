@@ -103,6 +103,95 @@
 	letter-spacing: -0.035em;
 	font-weight: 800;
 }
+
+/* The actions keep their natural width. Only the illustration can shrink or disappear. */
+.docs-art {
+	--coast-mist: #fbdab8;
+	--coast-sun: #ffb444;
+	--coast-sea: #4aabc1;
+	--coast-land: #569478;
+	--coast-grass: #71b863;
+	--coast-foam: #cbf6ff;
+	--coast-lamp: #ffd26b;
+	--coast-roof: #355662;
+	--coast-skyline: #75402d;
+	position: relative;
+	container-type: inline-size;
+	flex: 1 1 0;
+	align-self: stretch;
+	margin-bottom: -1.5rem;
+	pointer-events: none;
+	user-select: none;
+}
+.dark .docs-art {
+	--coast-mist: #3c425b;
+	--coast-sun: #ffd684;
+	--coast-sea: #25517a;
+	--coast-land: #37706a;
+	--coast-grass: #438374;
+	--coast-foam: #7fb5cd;
+	--coast-lamp: #ffe098;
+	--coast-roof: #25344d;
+	--coast-skyline: #ffe7b7;
+}
+.docs-art > * {
+	position: absolute;
+	bottom: 0;
+	right: 0;
+	max-width: calc(100% - 4px);
+	height: auto;
+}
+.docs-baker {
+	width: 130px;
+	display: flex;
+	justify-content: end;
+	padding-right: min(16px, 6cqi);
+}
+.docs-baker::before {
+	content: "";
+	position: absolute;
+	inset: auto 0 0;
+	height: 10px;
+	background: var(--color-fd-accent);
+	clip-path: polygon(
+		0 100%,
+		0 90%,
+		12% 90%,
+		12% 70%,
+		24% 70%,
+		24% 50%,
+		33% 50%,
+		33% 20%,
+		42% 20%,
+		42% 0,
+		90% 0,
+		90% 40%,
+		96% 40%,
+		96% 70%,
+		100% 70%,
+		100% 100%
+	);
+}
+.docs-baker svg {
+	position: relative;
+	width: 76px;
+}
+@container (width < 84px) {
+	.docs-art > svg {
+		display: none;
+	}
+}
+@container (width < 52px) {
+	.docs-baker {
+		display: none;
+	}
+}
+@media (forced-colors: active), print {
+	.docs-art {
+		display: none;
+	}
+}
+
 html,
 body {
 	overscroll-behavior: none;

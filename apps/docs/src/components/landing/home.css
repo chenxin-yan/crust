@@ -1384,8 +1384,7 @@
 	.beacon[data-away]:not([data-walking]) + .landing-content .guide-bubble {
 		animation: explain 0.18s ease-out;
 	}
-	.toast-character,
-	.toast-prop {
+	.crust-home :is(.toast-character, .toast-prop) {
 		animation: toast-pop 0.26s ease-out;
 	}
 }
