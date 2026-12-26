@@ -1,8 +1,12 @@
 // Provided by vite/landing-twoslash.ts.
 declare module "virtual:landing-twoslash" {
-	import type { Root } from "hast";
-
-	const hast: Root;
-	export default hast;
-	export const greetingSource: string;
+	import type { Element } from "hast";
+	const example: {
+		first: Element;
+		definition: Array<Element>;
+		body: Array<Element>;
+		extras: Array<Element>;
+		variants: Array<{ imports: Array<number>; extend: Array<number> }>;
+	};
+	export default example;
 }

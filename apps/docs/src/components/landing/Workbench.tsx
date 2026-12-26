@@ -1,15 +1,17 @@
 import { T, useGT } from "gt-tanstack-start";
-import { Check, Copy, Plus } from "lucide-react";
+import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import HIGHLIGHTED, { greetingSource } from "virtual:landing-twoslash";
 
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
+import { siteConfig } from "@/lib/seo";
 
 import { Code } from "./Code";
-import builds from "./greet-builds.json";
+import { features } from "./features";
+import builds from "./toast-builds.json";
+import { ToastAvatar } from "./ToastAvatar";
 
-export function CopyButton({ text, command = false }: { text: string; command?: boolean }) {
+export function CopyButton({ text }: { text: string }) {
 	const t = useGT();
 	const [status, setStatus] = useState<"copied" | "error">();
 	useEffect(() => {
@@ -31,12 +33,12 @@ export function CopyButton({ text, command = false }: { text: string; command?: 
 	return (
 		<button
 			type="button"
-			className={command ? "install-command" : "copy-source"}
+			className="install-command"
 			onClick={() => void copy()}
 			title={label}
-			aria-label={command ? label + ": " + text : label}
+			aria-label={label + ": " + text}
 		>
-			{command && <code dir="ltr">{text}</code>}
+			<code dir="ltr">{text}</code>
 			{status === "copied" ? <Check size={17} /> : <Copy size={17} />}
 			<output className={status === "error" ? "copy-error" : "sr-only"}>
 				{status ? label : ""}
@@ -53,82 +55,41 @@ export function Pixel({ name }: { name: string }) {
 	);
 }
 
-function invocation(name: string, json: boolean, bin = "greet") {
-	const flag = json ? " --json" : "";
-	if (!name) {
-		return bin + flag;
-	}
-	const arg = /^[\w.-]+$/.test(name) ? name : "'" + name.replaceAll("'", String.raw`'\''`) + "'";
-	return bin + (name.startsWith("-") ? flag + " -- " + arg : " " + arg + flag);
+const levels = ["light", "golden", "burnt"] as const;
+type Level = (typeof levels)[number];
+type Order = { level: Level; butter: boolean };
+
+function invocation({ level, butter }: Order) {
+	return "toast " + level + (butter ? " --butter" : "");
+}
+function printed({ level, butter }: Order) {
+	return level + " toast" + (butter ? " with butter" : "");
 }
 
-const features = [
-	{ bit: 1, id: "help", label: "Help", syntax: "--help" },
-	{ bit: 2, id: "json", label: "JSON", syntax: "--json" },
-	{ bit: 4, id: "schema", label: "Schema", syntax: "schema" },
-	{ bit: 8, id: "skills", label: "Skills", syntax: "skills" },
-	{ bit: 16, id: "completion", label: "Completion", syntax: "completion" },
-	{ bit: 32, id: "mcp", label: "MCP", syntax: "mcp" },
-];
-
-// Registration order matches the measured builds.
-function sourceFor(mask: number) {
-	const enabled = features.filter((f) => mask & f.bit);
-	const imports = new Map<string, Array<string>>();
-	for (const { id } of enabled) {
-		const module =
-			id === "mcp"
-				? "@crustjs/mcp"
-				: id === "skills" || id === "completion"
-					? "crustjs/" + id
-					: "crustjs/extensions";
-		imports.set(module, [...(imports.get(module) ?? []), id]);
-	}
-	const calls = enabled.map((f) => f.id + "()");
-	const lines = greetingSource.trim().split("\n");
-	return [
-		lines[0],
-		...Array.from(
-			imports,
-			([module, names]) => "import { " + names.join(", ") + ' } from "' + module + '";',
-		),
-		"",
-		'const greet = defineCommand("greet", {',
-		'  description: "Greet someone by name",',
-		'  version: "1.0.0",',
-		"})",
-		...(calls.length ? ["  .extend(" + calls.join(", ") + ")"] : []),
-		...lines.slice(lines.findIndex((line) => line.includes(".args("))),
-	].join("\n");
-}
-
-function outputFor(mask: number, bit: number, name: string, message: string) {
+function outputFor(mask: number, bit: number, order: Order) {
 	switch (bit) {
 		case 1:
-			return ["greet --help", builds.help[mask >> 1]];
+			return ["toast --help", builds.help[mask >> 1]];
 		case 2:
-			return [invocation(name, true), JSON.stringify({ message })];
+			return [invocation(order) + " --json", JSON.stringify(order, null, 2)];
 		case 4:
-			return ["greet schema", JSON.stringify(builds.schema, null, 2)];
+			return ["toast schema", JSON.stringify(builds.schema, null, 2)];
 		case 8:
-			return ["crust build · skills/greet/SKILL.md", builds.skills + "\n…"];
+			return ["crust build", "skills/toast/SKILL.md\n\n" + builds.skills + "\n…"];
 		case 16:
-			return ["greet completion zsh", builds.completion + "\n…"];
+			return ["toast completion zsh", builds.completion + "\n…"];
 		case 32:
-			return [
-				"greet mcp · tools/call → structuredContent",
-				JSON.stringify({ name: "greet", arguments: name ? { name } : {} }, null, 2) +
-					"\n\n" +
-					JSON.stringify({ message }),
-			];
+			return ["toast " + order.level + " --buter", builds.typo];
 		default:
-			return [invocation(name, false), message];
+			return [invocation(order), printed(order)];
 	}
 }
 
 const kb = (bytes: number) => (bytes / 1000).toFixed(1) + " kB";
 
 function BundleSize({ mask }: { mask: number }) {
+	const [open, setOpen] = useState(false);
+	const t = useGT();
 	// Uncompressed .js totals for all 64 Node package builds, including the launcher.
 	// Each step pays for only the bytes not already included by the previous steps.
 	const parts = [{ bit: 0, label: "CLI", size: builds.bytes[0] }];
@@ -142,12 +103,21 @@ function BundleSize({ mask }: { mask: number }) {
 		previous = next;
 	}
 	return (
-		<div className="bundle">
+		<div className="bundle" data-open={open}>
 			<div className="landing-row">
 				<h3>
 					<T>Node.js bundle size</T>
 				</h3>
 				<output>{kb(builds.bytes[mask])}</output>
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls="size-breakdown"
+					aria-label={t`Bundle size breakdown`}
+					onClick={() => setOpen(!open)}
+				>
+					<ChevronDown size={16} />
+				</button>
 			</div>
 			<div aria-hidden="true" className="bundle-bar">
 				{parts.map(({ bit, size }) => (
@@ -158,7 +128,7 @@ function BundleSize({ mask }: { mask: number }) {
 					/>
 				))}
 			</div>
-			<ul>
+			<ul id="size-breakdown">
 				{parts.map(({ bit, label, size }) => (
 					<li key={bit} data-part={bit}>
 						{label}{" "}
@@ -169,162 +139,236 @@ function BundleSize({ mask }: { mask: number }) {
 					</li>
 				))}
 			</ul>
-			<p>
-				<T>Uncompressed JavaScript. Shared code counts once, in the order shown.</T>
-			</p>
 		</div>
 	);
 }
 
-export function Workbench() {
+function explanation(bit: number) {
+	switch (bit) {
+		case 1:
+			return <T>My recipe book lists every argument and flag. Try --help.</T>;
+		case 2:
+			return <T>With --json, scripts get my return value instead of a sentence.</T>;
+		case 4:
+			return <T>My schema is a blueprint for tools. It lists valid toast levels.</T>;
+		case 8:
+			return <T>I write a recipe for agents in SKILL.md.</T>;
+		case 16:
+			return <T>Press Tab and my little helper suggests commands and flags.</T>;
+		case 32:
+			return <T>I spotted a typo! Did you mean --butter?</T>;
+		default:
+			return <T>Try a different toast level, or add an extension.</T>;
+	}
+}
+
+function Source({ mask }: { mask: number }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<div className="demo-source" data-open={open}>
+			<div className="filebar">
+				<code>
+					<b>TS</b> cli.ts
+				</code>
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls="toast-file"
+					onClick={() => setOpen(!open)}
+				>
+					<code>
+						<b>TS</b> cli.ts
+					</code>
+					<ChevronDown size={16} aria-hidden="true" />
+				</button>
+			</div>
+			<div id="toast-file" key={mask}>
+				<Code mask={mask} />
+			</div>
+		</div>
+	);
+}
+
+export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 	const locale = useLocale();
-	const [name, setName] = useState("Ada");
+	const t = useGT();
+	const [order, setOrder] = useState<Order>({ level: "golden", butter: true });
 	const [mask, setMask] = useState(1);
-	const [focus, setFocus] = useState(1);
-	const [code, setCode] = useState(false);
-
-	const message = "Hello, " + (name || "world") + "!";
-	const [cmd, output] = outputFor(mask, focus, name, message);
-	const preview = code ? sourceFor(mask) : output;
-
-	function branch(bit: number, label: string) {
-		return (
-			<button
-				key={bit}
-				type="button"
-				aria-pressed={!code && focus === bit}
-				onClick={() => {
-					setFocus(bit);
-					setCode(false);
-				}}
-			>
-				{label}
-			</button>
-		);
+	const [selected, setSelected] = useState(1);
+	const [preview, setPreview] = useState<number | null>(null);
+	const active = selected & mask;
+	const current = preview ?? active;
+	const [cmd, output] = outputFor(mask, active, order);
+	const explain = (bit: number) => ({
+		onPointerEnter: (e: React.PointerEvent) => {
+			if (e.pointerType === "mouse") {
+				setPreview(bit);
+			}
+		},
+		onPointerLeave: () => setPreview(null),
+		onFocus: () => setPreview(bit),
+		onBlur: () => setPreview(null),
+	});
+	function choose(next: Order) {
+		setOrder(next);
+		setSelected(0);
+		setPreview(null);
 	}
 	return (
-		<>
-			<section className="landing-section landing-frame">
-				<div className="landing-row">
-					<h2>
-						<T>Example</T>
-					</h2>
-					<a href={localizedPath("/docs/quick-start", locale)}>
-						<T>Getting started</T> →
-					</a>
-				</div>
-				<div className="demo-pair">
-					<div className="demo-source">
-						<div className="landing-row filebar">
-							<code>
-								<b>TS</b> cli.ts
-							</code>
-							<CopyButton text={greetingSource.trimEnd()} />
-						</div>
-						<Code code={HIGHLIGHTED} />
+		<section className="landing-section landing-frame workshop" id="example">
+			<div className="landing-row">
+				<h2>
+					<T>Try it out</T>
+				</h2>
+				<a href={localizedPath("/docs/quick-start", locale)}>
+					<T>Getting started</T> →
+				</a>
+			</div>
+			<div id="extensions" className="workbench">
+				<div className="bench-controls">
+					<div className="toast-controls">
+						<fieldset className="toast-level">
+							<legend>
+								<T>Toast level</T>
+							</legend>
+							<div>
+								{levels.map((level) => (
+									<button
+										type="button"
+										key={level}
+										aria-pressed={order.level === level}
+										onClick={() => choose({ ...order, level })}
+									>
+										{level}
+									</button>
+								))}
+							</div>
+						</fieldset>
+						<button
+							type="button"
+							className="toast-butter"
+							aria-pressed={order.butter}
+							onClick={() => choose({ ...order, butter: !order.butter })}
+						>
+							<T>Butter</T>
+							<span className="mini-switch" aria-hidden="true" />
+						</button>
 					</div>
-					<div className="demo-console">
-						<label>
-							<T>Your name</T>
-							<input
-								value={name}
-								placeholder="world"
-								autoComplete="off"
-								maxLength={36}
-								onChange={(e) => setName(e.target.value)}
-							/>
-						</label>
-						<div className="greeting-results" aria-live="polite">
-							{[false, true].map((json) => (
-								<div key={String(json)}>
-									<code className="shell">{invocation(name, json, "node cli.ts")}</code>
-									<samp>{json ? JSON.stringify({ message }) : message}</samp>
-								</div>
-							))}
-						</div>
-					</div>
-				</div>
-			</section>
-			<section className="landing-section landing-alt">
-				<div className="landing-frame">
-					<div className="landing-row">
-						<h2>
+					<div className="landing-row extension-heading">
+						<h3>
 							<T>Extensions</T>
-						</h2>
+						</h3>
 						<a href={localizedPath("/docs/modules/extensions", locale)}>
 							<T>All extensions</T> →
 						</a>
 					</div>
-					<div className="feature-keys">
-						{features.map(({ bit, id, label }) => {
-							const active = !!(bit & mask);
+					<fieldset className="feature-keys" aria-label={t`Extensions`}>
+						{features.map(({ bit, label, icon }) => {
+							const enabled = !!(mask & bit);
 							return (
 								<button
 									key={bit}
 									type="button"
-									aria-pressed={active}
+									aria-pressed={enabled}
+									aria-describedby={"effect-" + bit}
+									{...explain(bit)}
 									onClick={() => {
-										setMask((current) => current ^ bit);
-										setFocus((current) => (active ? (current === bit ? 0 : current) : bit));
+										setMask((value) => value ^ bit);
+										setSelected(enabled ? 0 : bit);
+										setPreview(null);
 									}}
 								>
-									<Pixel name={id} />
+									<Pixel name={icon} />
 									{label}
-									{active ? <Check size={16} /> : <Plus size={16} />}
+									{enabled ? (
+										<Check size={15} aria-hidden="true" />
+									) : (
+										<Plus size={15} aria-hidden="true" />
+									)}
+									<span className="sr-only" id={"effect-" + bit} aria-hidden="true">
+										{explanation(bit)}
+									</span>
 								</button>
 							);
 						})}
-					</div>
-					<div className="workbench">
-						<div className="command-tree">
-							<h3>
-								<T>Command tree</T>
-							</h3>
-							<div>
-								{branch(0, "greet [name]")}
-								<div>{features.map((f) => (f.bit & mask ? branch(f.bit, f.syntax) : null))}</div>
-							</div>
-						</div>
-						<div className="work-preview">
-							<div className="landing-row filebar">
-								<div>
-									<button type="button" onClick={() => setCode(false)} aria-pressed={!code}>
-										<T>Output</T>
-									</button>
-									<button type="button" onClick={() => setCode(true)} aria-pressed={code}>
-										<code>cli.ts</code>
-									</button>
-								</div>
-								<CopyButton text={preview} />
-							</div>
-							<div className="preview-content" key={code ? "source-" + mask : cmd}>
-								{code ? (
-									<pre>
-										{preview.split("\n").map((line, i) => (
-											<span
-												className={
-													line.includes(".extend(") || (i > 0 && line.startsWith("import"))
-														? "new-line"
-														: undefined
-												}
-												key={i}
-											>
-												{line + "\n"}
-											</span>
-										))}
-									</pre>
-								) : (
-									<>
-										<code className="shell">{cmd}</code>
-										<pre>{output}</pre>
-									</>
-								)}
-							</div>
-						</div>
-					</div>
-					<BundleSize mask={mask} />
+					</fieldset>
 				</div>
-			</section>
-		</>
+				<div className="toast-stage">
+					<div className="guide-bubble" aria-hidden="true">
+						{explanation(current)}
+					</div>
+					<div ref={guide} className="guide-sprite">
+						<button
+							className="travel-toast"
+							type="button"
+							aria-label={t`Move the toast`}
+							aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+						>
+							<ToastAvatar {...order} mask={mask} />
+						</button>
+						<div hidden className="star-invite">
+							<a href={siteConfig.githubUrl} target="_blank" rel="noopener noreferrer">
+								<Star size={18} fill="currentColor" aria-hidden="true" />
+								<span>
+									<T>Star me on GitHub!</T>
+								</span>
+								{CRUST_GITHUB_STARS !== null && (
+									<strong>{CRUST_GITHUB_STARS.toLocaleString(locale)}</strong>
+								)}
+							</a>
+							<button type="button" aria-label={t`Dismiss star invitation`}>
+								<X size={15} aria-hidden="true" />
+							</button>
+						</div>
+					</div>
+				</div>
+				<Source mask={mask} />
+				<div className="work-preview">
+					<div className="filebar">
+						<T>Command tree</T>
+					</div>
+					<div className="command-tree">
+						<button
+							type="button"
+							className="root-command"
+							aria-pressed={active === 0}
+							{...explain(0)}
+							onClick={() => setSelected(0)}
+						>
+							{invocation(order)}
+						</button>
+						<div className="command-branches">
+							{features.map(({ bit, syntax, label }) =>
+								mask & bit ? (
+									<button
+										key={bit}
+										type="button"
+										data-typo={bit === 32}
+										aria-pressed={active === bit}
+										aria-describedby={"effect-" + bit}
+										{...explain(bit)}
+										onClick={() => setSelected(bit)}
+									>
+										<code>{syntax}</code>
+										<span>{bit === 32 ? <T>Try a typo</T> : label}</span>
+									</button>
+								) : null,
+							)}
+						</div>
+					</div>
+					<div className="filebar output-title">
+						<Terminal size={16} aria-hidden="true" />
+						<T>Output</T>
+					</div>
+					<div className="preview-content" key={cmd + mask}>
+						<code className="shell">{cmd}</code>
+						<pre aria-live="polite" className={active === 32 ? "typo" : undefined}>
+							{output}
+						</pre>
+					</div>
+				</div>
+			</div>
+			<BundleSize mask={mask} />
+		</section>
 	);
 }

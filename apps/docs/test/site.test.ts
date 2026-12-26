@@ -6,17 +6,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getRequestUrl } from "@tanstack/react-start/server";
-import { remarkNpm } from "fumadocs-core/mdx-plugins";
 import { flattenTree } from "fumadocs-core/page-tree";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { getLocale } from "gt-tanstack-start";
-import { VFile } from "vfile";
 import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import gt from "../gt.config.json";
 import { MODULE_PAGES } from "../package-pages";
-import type { MdastRoot } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
@@ -237,54 +234,24 @@ it("module versions match the manifests shipped with this release", () => {
 	}
 });
 
-type JsxElement = Extract<MdastRoot["children"][number], { type: "mdxJsxFlowElement" }>;
-
-const attribute = (node: JsxElement, name: string) =>
-	node.attributes.find((entry) => entry.type === "mdxJsxAttribute" && entry.name === name)?.value;
-
-it("landing scaffold tabs match the Quick start `npm` fence and share its group", async () => {
+it("landing and Quick start share the same create commands and package manager selection", async () => {
 	const quickStart = await readFile(
 		new URL("../content/docs/quick-start.mdx", import.meta.url),
 		"utf8",
 	);
-	const scaffoldLine = /```npm\n(.*)\n/.exec(quickStart)?.[1];
-	expect(scaffoldLine).toBe(SCAFFOLD_COMMANDS.npm);
-	if (scaffoldLine === undefined) {
-		throw new Error("Expected an `npm` fence in the Quick start");
-	}
-
-	const tree: MdastRoot = {
-		type: "root",
-		children: [{ type: "code", lang: "npm", value: scaffoldLine }],
-	};
-	// Same transform and options the docs build applies to that fence.
-	const remarkNpmOptions = { persist: { id: "package-manager" } };
-	expect(docsConfig.mdxOptions).toMatchObject({ remarkNpmOptions });
-	await remarkNpm(remarkNpmOptions)(tree, new VFile(), () => {});
-	const [tabs] = tree.children;
-	if (tabs?.type !== "mdxJsxFlowElement") {
-		throw new Error(`Expected the fence to become a JSX element, got ${tabs?.type}`);
-	}
-	expect(tabs.name).toBe("CodeBlockTabs");
-	const landingSource = await readFile(
+	const landing = await readFile(
 		new URL("../src/routes/{-$lang}/index.tsx", import.meta.url),
 		"utf8",
 	);
-	const landingGroup = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landingSource)?.[1];
-	expect(landingGroup).toBe(remarkNpmOptions.persist.id);
-	expect(landingSource).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
-	expect(attribute(tabs, "groupId")).toBe(landingGroup);
+	const groupId = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landing)?.[1];
+	expect(landing).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
+	expect(docsConfig.mdxOptions).toMatchObject({ remarkNpmOptions: { persist: { id: groupId } } });
+	expect(quickStart).toContain(`groupId="${groupId}" persist`);
 	const commands = Object.fromEntries(
-		tabs.children.flatMap((child) => {
-			if (!("name" in child) || child.name !== "CodeBlockTab") {
-				return [];
-			}
-			const [code] = child.children;
-			if (child.type !== "mdxJsxFlowElement" || code?.type !== "code") {
-				throw new Error(`Expected a tab to hold a code block, got ${child.type} > ${code?.type}`);
-			}
-			return [[attribute(child, "value"), code.value]];
-		}),
+		Array.from(
+			quickStart.matchAll(/<Tab value="([^"]+)">\s+```sh\n(.+)\ncd my-cli\n/g),
+			([, manager, cmd]) => [manager, cmd],
+		),
 	);
 	expect(commands).toEqual(SCAFFOLD_COMMANDS);
 });

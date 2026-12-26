@@ -1,6 +1,6 @@
-// Type-checked samples covered by the Twoslash tests. Only the greeting ships on the landing page.
+// Type-checked samples covered by the Twoslash tests. Only the toast example ships on the landing page.
 export const SNIPPET_SOURCES = {
-	hello: { file: "examples/landing/hello.ts", lang: "typescript" },
+	toast: { file: "examples/landing/toast.ts", lang: "typescript" },
 	greet: { file: "examples/landing/greet.ts", lang: "typescript" },
 	app: { file: "examples/landing/app.ts", lang: "typescript" },
 	typed: { file: "examples/landing/inputs.ts", lang: "typescript" },

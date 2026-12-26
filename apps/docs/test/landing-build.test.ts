@@ -4,18 +4,16 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
-it("the editable greeting prints the displayed text and JSON for the same input", () => {
-	const entry = resolve(import.meta.dirname, "../examples/landing/hello.ts");
-	for (const name of ["", "Ada Lovelace", "--help"]) {
-		const message = "Hello, " + (name || "world") + "!";
-		for (const json of [false, true]) {
-			const args = name.startsWith("-") ? ["--", name] : name ? [name] : [];
-			const run = spawnSync(process.execPath, [entry, ...(json ? ["--json"] : []), ...args], {
+it("the toast example prints the selected level and topping", () => {
+	const entry = resolve(import.meta.dirname, "../examples/landing/toast.ts");
+	for (const level of ["light", "golden", "burnt"]) {
+		for (const butter of [false, true]) {
+			const run = spawnSync(process.execPath, [entry, level, ...(butter ? ["--butter"] : [])], {
 				encoding: "utf8",
 				timeout: 5000,
 			});
 			expect(run.status, run.stderr).toBe(0);
-			expect(run.stdout).toBe((json ? JSON.stringify({ message }) : message) + "\n");
+			expect(run.stdout).toBe(level + " toast" + (butter ? " with butter" : "") + "\n");
 		}
 	}
 }, 15_000);

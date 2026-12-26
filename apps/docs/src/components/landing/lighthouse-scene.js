@@ -14,6 +14,8 @@ import {
 	Vector3,
 } from "three";
 
+import { mountTrip } from "./guide-trip.ts";
+
 const waveHeight = (x, z, t) =>
 	0.21 * Math.sin(0.29 * z + t * 1.36 + 0.08 * x) + 0.11 * Math.cos(0.64 * z + 0.17 * x - t * 1.83);
 const roadWidth = (z) => 14 + Math.max(z, 0) * 0.14;
@@ -29,7 +31,7 @@ const wave = (x) => Math.sin(Math.PI * clamp(x));
 const light = (alpha) => "rgba(255, 231, 188, " + alpha + ")";
 
 // One instance owns its drawing surfaces, observers, and GPU resources.
-export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
+export function mountBeacon(hero, canvas, lamp, hit, guide) {
 	const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 	const opt = { alpha: true, antialias: true },
 		context = canvas.getContext("webgl2", opt);
@@ -127,6 +129,7 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 		point = new Vector3();
 	const gaze = { x: 0, y: 0, weight: 0 };
 	let eyes = [];
+	const feet = [];
 	function track(event) {
 		if (reduce.matches || !event.isPrimary || !onScreen || !toast) {
 			return;
@@ -759,7 +762,9 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 			crust = "#b95b28",
 			gold = "#f39b40",
 			bread = "#ffdf93";
+		feet.length = 0;
 		for (const a of [-1, 1]) {
+			feet.push(parts.length + 1);
 			box(a * 4.3, 1.4, 0, 2, 3, 2, dark);
 			box(a * 4.8, 0.5, 0.7, 3.8, 1.3, 3.6, "#834027");
 			// Recess the arms: their front faces must not coincide with either glove.
@@ -878,28 +883,93 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 		last = performance.now(),
 		onScreen = true,
 		raf = 0;
-	let coinLift = 0;
+	// Use the same scroll coordinate in both directions. The first half walks
+	// along the 3D road, the second continues from the projected feet of the loaf.
+	let crossing = 0;
+	let dockScale = 1;
+	const roadEnd = () => Math.max(0, waterEdge - 12);
+	function followScroll() {
+		if (!toast) {
+			return;
+		}
+		const bounds = hero.getBoundingClientRect();
+		const progress = clamp((-bounds.top / bounds.height - 0.06) / 0.64);
+		const position = reduce.matches ? Number(progress >= 0.5) : progress;
+		const previous = crossing;
+		crossing = clamp(position * 2);
+		if (toast && previous !== crossing) {
+			for (const index of feet) {
+				const foot = toast.userData.blocks[index];
+				const stride = Math.sin(crossing * Math.PI * 6) * Math.sign(foot.x);
+				foot.y = 0.5 + 1.1 * Math.max(0, stride);
+				foot.z = 0.7 + stride * 1.4;
+				dummy.position.set(foot.x, foot.y, foot.z);
+				dummy.rotation.set(0, 0, 0);
+				dummy.scale.set(foot.w, foot.h, foot.d);
+				dummy.updateMatrix();
+				toast.setMatrixAt(index, dummy.matrix);
+			}
+			toast.instanceMatrix.needsUpdate = true;
+		}
+
+		const away = position >= 0.5;
+		const walking = away && position < 1;
+		if (position > 0 && position < 1) {
+			const dock = guide.getBoundingClientRect();
+			const frameRect = canvas.getBoundingClientRect();
+			// Match the sprite's visible height (41 of 60 units) at the handoff.
+			dockScale = clamp((dock.height * (41 / 60) * H) / (frameRect.height * 1.43 * heroSmall * 20));
+			if (walking) {
+				const step = (position - 0.5) * 2;
+				const depth = roadEnd();
+				point.set(roadX(depth), -24.7, depth).project(cam);
+				const x = frameRect.left + ((point.x + 1) * frameRect.width) / 2;
+				const y = frameRect.top + ((1 - point.y) * frameRect.height) / 2;
+				const dx = x - (dock.left + dock.width / 2);
+				const dy = y - (dock.top + (dock.height * 55) / 60);
+				// Cross the narrow gap between the title and link before moving left on mobile.
+				const px = dx * (1 - smooth(small ? (step - 0.6) / 0.4 : step));
+				const stride = Math.sin(step * Math.PI * 4);
+				const py = dy * (1 - smooth(step)) - Math.abs(stride) * 4;
+				guide.style.setProperty("--step", `translate(${px}px,${py}px) rotate(${5 * stride}deg)`);
+			}
+		}
+		if (!walking) {
+			guide.style.removeProperty("--step");
+		}
+		hero.toggleAttribute("data-away", away);
+		hero.toggleAttribute("data-walking", walking);
+		hit.disabled = position > 0;
+		continueTrip(position === 1);
+	}
+
 	function jump() {
-		if (reduce.matches) {
-			onInviteChange(hit.ariaExpanded !== "true");
+		if (reduce.matches || elapsed < land || !onScreen) {
 			return;
 		}
-		if (elapsed < land || !onScreen) {
-			return;
-		}
-		onInviteChange(false);
 		jumpStart = performance.now();
 		elapsed = 0;
 		wake();
 	}
 	const input = new AbortController();
+	const continueTrip = mountTrip(guide, reduce, input.signal);
 	const passive = { passive: true, signal: input.signal };
 	window.addEventListener("pointermove", track, passive);
 	window.addEventListener("pointerdown", track, passive);
 	window.addEventListener("pointerup", endTouch, passive);
 	window.addEventListener("pointercancel", release, passive);
 	window.addEventListener("blur", release, passive);
-	window.addEventListener("scroll", release, passive);
+	window.addEventListener(
+		"scroll",
+		() => {
+			release();
+			followScroll();
+			if (reduce.matches) {
+				wake();
+			}
+		},
+		passive,
+	);
 	document.documentElement.addEventListener("pointerleave", release, passive);
 	hit.addEventListener("click", jump);
 	function wake() {
@@ -914,6 +984,7 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 	observer.observe(canvas);
 	document.addEventListener("visibilitychange", wake);
 	function motionChanged() {
+		followScroll();
 		release();
 		jumpStart = -10_000;
 		elapsed = 10;
@@ -921,24 +992,21 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 	}
 	reduce.addEventListener("change", motionChanged);
 
-	// The character squats before takeoff. Its feet stay planted while it changes shape.
+	// The character squats before takeoff. Walking and jumping share the same pose.
 	const launch = 0.12,
 		air = 0.72,
 		land = launch + air,
 		contact = launch + air * 0.27;
 	function frame(now) {
-		const dt = Math.min(0.045, (now - last) / 1000);
+		const delta = Math.max(0, (now - last) / 1000);
+		const dt = Math.min(0.045, delta);
 		last = now;
 		const calm = reduce.matches;
 		if (!calm) {
 			t += dt;
 		}
-		// Only the physics integrator needs a capped time step. A missed frame
-		// must not lengthen the jump or delay the invitation.
+		// Only the physics integrator needs a capped step. A missed frame must not lengthen the jump.
 		const age = calm ? 10 : Math.max(0, (now - jumpStart) / 1000);
-		if (elapsed < land && age >= land) {
-			onInviteChange(true);
-		}
 		elapsed = age;
 		const prep = wave(age / launch),
 			u = clamp((age - launch) / air),
@@ -951,20 +1019,25 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 			idle - 0.103 * prep + 0.058 * wave(u / 0.32) - 0.095 * compress + 0.024 * settle;
 		const lift = (18.35 + (1 - heroSmall) * 38) * arc;
 		const lean = -0.094 * wave(u) + 0.044 * compress - 0.014 * settle;
-		toast.position.y = -24.7 + lift;
+		const travel = smooth(crossing);
+		const step = Math.sin(crossing * Math.PI * 6);
+		const depth = travel * roadEnd();
+		const pathX = roadX(depth);
+		toast.visible = shadow.visible = crossing < 1;
+		toast.position.set(pathX, -24.7 + lift * (1 - travel) + Math.abs(step) * 1.35, depth);
+		shadow.position.set(pathX, -25.44, depth);
 		look(dt, calm);
 		toast.rotation.set(
 			-0.065 + 0.06 * arc + gaze.y * 0.19,
 			(-0.25 + Math.sin(t * 0.95) * 0.085) * (1 - gaze.weight) + gaze.x * 0.48 + 0.13 * arc,
-			0.024 + Math.sin(t * 2) * 0.022 + lean,
+			0.024 + Math.sin(t * 2) * 0.022 + lean + step * 0.095,
 		);
 		toast.scale
 			.set(1 - 0.64 * stretch, 1 + stretch, 1 - 0.55 * stretch)
-			.multiplyScalar(1.43 * heroSmall);
-		shadow.scale.set(1 - 0.35 * arc + 0.08 * compress, 1, 1 - 0.25 * arc);
-		// Make room for the speech bubble without covering the coins.
-		const targetLift = hit.ariaExpanded === "true" ? 1 : 0;
-		coinLift += (targetLift - coinLift) * (calm ? 1 : 1 - Math.exp(-dt * 18));
+			.multiplyScalar(1.43 * heroSmall * (1 - (1 - dockScale) * travel));
+		shadow.scale
+			.set(1 - 0.35 * arc + 0.08 * compress, 1, 1 - 0.25 * arc)
+			.multiplyScalar(1 - travel);
 		coins.forEach((m, i) => {
 			const mid = i === 1;
 			// Displace the already visible token, then ease back to its moving rest position.
@@ -973,10 +1046,7 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 				wave(a / 0.55) - 0.15 * wave((a - 0.55) / 0.19) + 0.035 * wave((a - 0.74) / 0.14);
 			const spin = mid ? 2 * Math.PI * smooth(a / 0.695) : 0.4 * recoil * (i - 1);
 			m.position.y =
-				(mid ? 25 : 13) +
-				Math.sin(t * 1.95 + i * 2) * 0.77 +
-				(mid ? 8.6 : 1.65) * recoil +
-				coinLift * (small ? (mid ? 9 : 15) : mid ? 4 : 10);
+				(mid ? 25 : 13) + Math.sin(t * 1.95 + i * 2) * 0.77 + (mid ? 8.6 : 1.65) * recoil;
 			m.position.x = X + (i - 1) * (17 * heroSmall + recoil * 1.5);
 			m.rotation.set(
 				-0.12 + 0.13 * recoil,
@@ -1020,12 +1090,11 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 		raf = 0;
 		release();
 		build();
+		followScroll();
 		frame(performance.now());
 		hero.setAttribute("data-ready", "");
 	}
 
-	const inviteObserver = new MutationObserver(wake);
-	inviteObserver.observe(hit, { attributeFilter: ["aria-expanded"] });
 	const sizeObserver = new ResizeObserver(redraw);
 	sizeObserver.observe(canvas);
 	const themeObserver = new MutationObserver(redraw);
@@ -1034,7 +1103,6 @@ export function mountBeacon(hero, canvas, lamp, hit, onInviteChange) {
 		onScreen = false;
 		input.abort();
 		cancelAnimationFrame(raf);
-		inviteObserver.disconnect();
 		sizeObserver.disconnect();
 		themeObserver.disconnect();
 		observer.disconnect();
