@@ -6,16 +6,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getRequestUrl } from "@tanstack/react-start/server";
-import { remarkNpm } from "fumadocs-core/mdx-plugins";
 import { flattenTree } from "fumadocs-core/page-tree";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { getLayoutTabs } from "fumadocs-ui/layouts/shared";
 import { getLocale } from "gt-tanstack-start";
-import { VFile } from "vfile";
 import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import gt from "../gt.config.json";
-import type { MdastRoot } from "../package-pages";
+import { MODULE_PAGES } from "../package-pages";
 import docsConfig from "../source.config";
 import { uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
@@ -78,7 +76,7 @@ vi.mock("../src/lib/collections", () => ({
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
-const { MODULES, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
+const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl } = await import("../src/lib/seo");
 
@@ -191,7 +189,7 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 it("links only the individual Markdown routes from /llms.txt", async () => {
 	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# CrustJS ${uiMessages.es.docs}\n`);
+	expect(text).toContain(`# Crust ${uiMessages.es.docs}\n`);
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
 	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();
@@ -216,8 +214,8 @@ it("serves each page's Markdown at the `${url}.md` the page actions link", async
 	}
 });
 
-it("landing module list links every module page", () => {
-	const linked = MODULES.map((m) => m.doc);
+it("the module registry covers every module page", () => {
+	const linked = MODULE_PAGES.map(({ slug }) => `modules/${slug}`);
 	const pages = source
 		.getPages("en")
 		.filter((page) => page.slugs.length === 2 && page.slugs[0] === "modules")
@@ -228,62 +226,32 @@ it("landing module list links every module page", () => {
 	expect(linked).toEqual(pages);
 });
 
-it("landing badges match the manifests shipped with this release", () => {
+it("module versions match the manifests shipped with this release", () => {
 	const versions = new Map(Object.values(PACKAGES).map((pkg) => [pkg.name, pkg.version]));
-	for (const m of MODULES) {
-		const owner = m.pkg.startsWith("crustjs/") ? "crustjs" : m.pkg;
+	for (const m of MODULE_PAGES) {
+		const owner = m.name.startsWith("crustjs/") ? "crustjs" : m.name;
 		expect(m.version).toBe(versions.get(owner));
 	}
 });
 
-type JsxElement = Extract<MdastRoot["children"][number], { type: "mdxJsxFlowElement" }>;
-
-const attribute = (node: JsxElement, name: string) =>
-	node.attributes.find((entry) => entry.type === "mdxJsxAttribute" && entry.name === name)?.value;
-
-it("landing scaffold tabs match the Quick start `npm` fence and share its group", async () => {
+it("landing and Quick start share the same create commands and package manager selection", async () => {
 	const quickStart = await readFile(
 		new URL("../content/docs/quick-start.mdx", import.meta.url),
 		"utf8",
 	);
-	const scaffoldLine = /```npm\n(.*)\n/.exec(quickStart)?.[1];
-	expect(scaffoldLine).toBe(SCAFFOLD_COMMANDS.npm);
-	if (scaffoldLine === undefined) {
-		throw new Error("Expected an `npm` fence in the Quick start");
-	}
-
-	const tree: MdastRoot = {
-		type: "root",
-		children: [{ type: "code", lang: "npm", value: scaffoldLine }],
-	};
-	// Same transform and options the docs build applies to that fence.
-	const remarkNpmOptions = { persist: { id: "package-manager" } };
-	expect(docsConfig.mdxOptions).toMatchObject({ remarkNpmOptions });
-	await remarkNpm(remarkNpmOptions)(tree, new VFile(), () => {});
-	const [tabs] = tree.children;
-	if (tabs?.type !== "mdxJsxFlowElement") {
-		throw new Error(`Expected the fence to become a JSX element, got ${tabs?.type}`);
-	}
-	expect(tabs.name).toBe("CodeBlockTabs");
-	const landingSource = await readFile(
+	const landing = await readFile(
 		new URL("../src/routes/{-$lang}/index.tsx", import.meta.url),
 		"utf8",
 	);
-	const landingGroup = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landingSource)?.[1];
-	expect(landingGroup).toBe(remarkNpmOptions.persist.id);
-	expect(landingSource).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
-	expect(attribute(tabs, "groupId")).toBe(landingGroup);
+	const groupId = /const PACKAGE_MANAGER_GROUP_ID = "([^"]+)"/.exec(landing)?.[1];
+	expect(landing).toMatch(/<Tabs\s[^>]*groupId=\{PACKAGE_MANAGER_GROUP_ID\}/);
+	expect(docsConfig.mdxOptions).toMatchObject({ remarkNpmOptions: { persist: { id: groupId } } });
+	expect(quickStart).toContain(`groupId="${groupId}" persist`);
 	const commands = Object.fromEntries(
-		tabs.children.flatMap((child) => {
-			if (!("name" in child) || child.name !== "CodeBlockTab") {
-				return [];
-			}
-			const [code] = child.children;
-			if (child.type !== "mdxJsxFlowElement" || code?.type !== "code") {
-				throw new Error(`Expected a tab to hold a code block, got ${child.type} > ${code?.type}`);
-			}
-			return [[attribute(child, "value"), code.value]];
-		}),
+		Array.from(
+			quickStart.matchAll(/<Tab value="([^"]+)">\s+```sh\n(.+)\ncd my-cli\n/g),
+			([, manager, cmd]) => [manager, cmd],
+		),
 	);
 	expect(commands).toEqual(SCAFFOLD_COMMANDS);
 });

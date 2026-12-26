@@ -1,9 +1,9 @@
 <h1 align="center">
-  <img src="assets/crust-logo.png" alt="Crust logo" width="120">
+  <img src="assets/crust-logo.png" alt="Crust logo" width="128" height="128">
   <br>
   Crust
 </h1>
-<p align="center">A TypeScript CLI framework with composable modules for humans and agents.</p>
+<p align="center">Define commands once in TypeScript. Ship a type-safe CLI, agent skills, and MCP tools.</p>
 
 <p align="center">
   <a href="https://github.com/chenxin-yan/crust/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/crustjs" alt="license"></a>

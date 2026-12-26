@@ -34,14 +34,22 @@ export const Route = createRootRoute({
 		],
 		scripts: siteScripts,
 		links: [
+			{
+				rel: "preload",
+				as: "font",
+				type: "font/woff2",
+				href: "/fonts/manrope-latin-wght-normal.woff2",
+				crossOrigin: "anonymous",
+			},
 			{ rel: "stylesheet", href: appCss },
+			{ rel: "icon", type: "image/x-icon", href: "/favicon.ico" },
+			{ rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon-96x96.png" },
 			{
 				rel: "icon",
-				type: "image/png",
-				href: "/favicon-96x96.png",
-				sizes: "96x96",
+				type: "image/svg+xml",
+				sizes: "any",
+				href: "/crust.svg",
 			},
-			{ rel: "shortcut icon", href: "/favicon.ico" },
 			{
 				rel: "apple-touch-icon",
 				sizes: "180x180",

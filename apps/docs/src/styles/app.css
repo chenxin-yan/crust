@@ -1,57 +1,77 @@
-@import url("https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@300;400;600;700;800&family=Saira:wght@300;400;500;600&family=Fira+Code:wght@400;500&display=swap");
-
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-twoslash/twoslash.css";
 
-@theme {
-	--color-fd-background: #f5f0eb;
-	--color-fd-foreground: #1a1410;
-	--color-fd-muted: #ede8e2;
-	--color-fd-muted-foreground: #8a7a68;
-	--color-fd-popover: #f0ebe5;
-	--color-fd-popover-foreground: #1a1410;
-	--color-fd-card: #ebe5de;
-	--color-fd-card-foreground: #1a1410;
-	--color-fd-border: #d8d0c6;
-	--color-fd-primary: #d45400;
-	--color-fd-primary-foreground: #ffffff;
-	--color-fd-secondary: #e4ddd5;
-	--color-fd-secondary-foreground: #1a1410;
-	--color-fd-accent: #e8dfd6;
-	--color-fd-accent-foreground: #c04800;
-	--color-fd-ring: #c0b0a0;
-	--color-fd-overlay: rgba(26, 20, 16, 0.2);
+@font-face {
+	font-family: Manrope;
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url(/fonts/manrope-latin-wght-normal.woff2) format("woff2");
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-weight: 400;
+	font-display: swap;
+	src: url(/fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2");
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-weight: 600;
+	font-display: swap;
+	src: url(/fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2");
 }
 
+@theme {
+	--font-sans: Manrope, system-ui, sans-serif;
+	--font-mono: "IBM Plex Mono", monospace;
+	--color-fd-background: #fffdf9;
+	--color-fd-foreground: #202431;
+	--color-fd-muted: #f5f4f2;
+	--color-fd-muted-foreground: #5e626d;
+	--color-fd-popover: var(--color-fd-background);
+	--color-fd-popover-foreground: var(--color-fd-foreground);
+	--color-fd-card: #f8f7f5;
+	--color-fd-card-foreground: var(--color-fd-foreground);
+	--color-fd-border: #dededf;
+	--color-fd-primary: #994413;
+	--color-fd-primary-foreground: var(--color-fd-background);
+	--color-fd-secondary: var(--color-fd-muted);
+	--color-fd-secondary-foreground: var(--color-fd-foreground);
+	--color-fd-accent: #ffe6cd;
+	--color-fd-accent-foreground: var(--color-fd-primary);
+	--color-fd-ring: var(--color-fd-primary);
+	--color-fd-overlay: rgb(20 23 30 / 0.24);
+}
 .dark {
-	--color-fd-background: #0c0806;
-	--color-fd-foreground: #e8d8c8;
-	--color-fd-muted: #1a1614;
-	--color-fd-muted-foreground: #6a5848;
-	--color-fd-popover: #1e1a16;
-	--color-fd-popover-foreground: #e8d8c8;
-	--color-fd-card: #161210;
-	--color-fd-card-foreground: #e8d8c8;
-	--color-fd-border: #2a2220;
-	--color-fd-primary: #ff6a10;
-	--color-fd-primary-foreground: #0c0806;
-	--color-fd-secondary: #1e1a16;
-	--color-fd-secondary-foreground: #e8d8c8;
-	--color-fd-accent: #2a2220;
-	--color-fd-accent-foreground: #ffb848;
-	--color-fd-ring: #6a5848;
-	--color-fd-overlay: rgba(0, 0, 0, 0.4);
+	--color-fd-background: #15171e;
+	--color-fd-foreground: #f7f4ef;
+	--color-fd-muted: #1c1f28;
+	--color-fd-muted-foreground: #b7b8c3;
+	--color-fd-card: #1a1c24;
+	--color-fd-border: #363946;
+	--color-fd-primary: #ffb87d;
+	--color-fd-accent: #452f24;
+	--color-fd-overlay: rgb(0 0 0 / 0.5);
+}
+
+.crust-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.22em;
+	font-size: 22px;
+	font-weight: 800;
+	line-height: 1;
+	letter-spacing: -0.05em;
+	color: var(--color-fd-foreground);
+}
+.crust-brand img {
+	width: 1em;
+	height: 1em;
 }
 
 :is(#nd-sidebar, #nd-sidebar-mobile) {
-	--color-fd-muted: #e4ddd5;
-	--color-fd-secondary: #ddd5cc;
-	--color-fd-muted-foreground: #63564b;
-	--color-fd-primary: #933700;
-	--color-fd-accent-foreground: #6f2b00;
-
 	p:has(> .fd-page-tree-item-name) {
 		margin-block: 1rem 0.125rem;
 		font-size: 0.8125rem;
@@ -74,12 +94,102 @@
 	}
 }
 
-.dark :is(#nd-sidebar, #nd-sidebar-mobile) {
-	--color-fd-muted: #1e1a16;
-	--color-fd-secondary: #241f1b;
-	--color-fd-muted-foreground: #bbaa9a;
-	--color-fd-primary: #ff7420;
-	--color-fd-accent-foreground: inherit;
+#nd-sidebar a[data-active="true"],
+#nd-sidebar-mobile a[data-active="true"] {
+	background: var(--color-fd-accent);
+	color: var(--color-fd-primary);
+}
+#nd-page :is(h1, h2, h3) {
+	letter-spacing: -0.035em;
+	font-weight: 800;
+}
+
+/* The actions keep their natural width. Only the illustration can shrink or disappear. */
+.docs-art {
+	--coast-mist: #fbdab8;
+	--coast-sun: #ffb444;
+	--coast-sea: #4aabc1;
+	--coast-land: #569478;
+	--coast-grass: #71b863;
+	--coast-foam: #cbf6ff;
+	--coast-lamp: #ffd26b;
+	--coast-roof: #355662;
+	--coast-skyline: #75402d;
+	position: relative;
+	container-type: inline-size;
+	flex: 1 1 0;
+	align-self: stretch;
+	margin-bottom: -1.5rem;
+	pointer-events: none;
+	user-select: none;
+}
+.dark .docs-art {
+	--coast-mist: #3c425b;
+	--coast-sun: #ffd684;
+	--coast-sea: #25517a;
+	--coast-land: #37706a;
+	--coast-grass: #438374;
+	--coast-foam: #7fb5cd;
+	--coast-lamp: #ffe098;
+	--coast-roof: #25344d;
+	--coast-skyline: #ffe7b7;
+}
+.docs-art > * {
+	position: absolute;
+	bottom: 0;
+	right: 0;
+	max-width: calc(100% - 4px);
+	height: auto;
+}
+.docs-baker {
+	width: 130px;
+	display: flex;
+	justify-content: end;
+	padding-right: min(16px, 6cqi);
+}
+.docs-baker::before {
+	content: "";
+	position: absolute;
+	inset: auto 0 0;
+	height: 10px;
+	background: var(--color-fd-accent);
+	clip-path: polygon(
+		0 100%,
+		0 90%,
+		12% 90%,
+		12% 70%,
+		24% 70%,
+		24% 50%,
+		33% 50%,
+		33% 20%,
+		42% 20%,
+		42% 0,
+		90% 0,
+		90% 40%,
+		96% 40%,
+		96% 70%,
+		100% 70%,
+		100% 100%
+	);
+}
+.docs-baker svg {
+	position: relative;
+	width: 76px;
+}
+@container (width < 84px) {
+	.docs-art > svg {
+		display: none;
+	}
+}
+@container (width < 52px) {
+	.docs-baker {
+		display: none;
+	}
+}
+@media (forced-colors: active), print {
+	.docs-art {
+		display: none;
+	}
 }
 
 html,
@@ -87,10 +197,23 @@ body {
 	overscroll-behavior: none;
 }
 
+/* Keep the illustration full bleed. Reading panes retain draggable scrollbars. */
+@media (forced-colors: none) {
+	html:has(.crust-home) {
+		scrollbar-width: none;
+	}
+	html,
+	:where(#nd-sidebar, #nd-sidebar *, #nd-page pre, .crust-home pre, .preview-content) {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in srgb, var(--color-fd-muted-foreground) 48%, transparent)
+			transparent;
+	}
+}
+
 code,
 pre,
 code.shiki {
-	font-family: "Fira Code", monospace;
+	font-family: var(--font-mono);
 }
 
 /* Type hovers: fumadocs-twoslash shows the dotted cue only while the block is hovered and unsets the
