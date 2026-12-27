@@ -49,7 +49,7 @@ Resolve once at the public boundary, pass absolute paths inward and document the
 
 - Put package and app tests under `test/`, grouped by feature when helpful. Use `*.test.ts` for Vitest, `support/` for shared helpers, `fixtures/` for inputs and child programs, and `consumer/` only for an isolated project.
 - One file: `pnpm test --run <file>` from its package. `pnpm exec vp test run <file>` skips prerequisites; use it only with current `dist/` and `.crust/` outputs.
-- Type tests (`*.test-d.ts`): `pnpm check:types` from the package or root, not `vp test`.
+- Type tests (`*.test-d.ts`): `pnpm check:types` from the package or root, not `vp test`. In `packages/crustjs`, use `*.variance.test-d.ts` for tests that must also pass with `strictFunctionTypes` off.
 - Tests run on Node. Spawn `bun` with an explicit timeout for Bun-only behavior.
 - Pin host state the test relies on (umask, `TMPDIR`, `TERM`).
 - Tag platform, registry and runtime-version tests with `@module-tag` (see `testTags` in `vite.shared.ts`) instead of CI file lists or env switches.
