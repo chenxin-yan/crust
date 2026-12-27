@@ -131,7 +131,14 @@ function emitRules(
 ): void {
 	const condition = posPredicate(ident, path, current, "*0");
 	// Core routes nothing after `--`.
-	const subcommandCondition = posPredicate(ident, path, current, "<*0");
+	let subcommandCondition = posPredicate(ident, path, current, "<*0");
+	// The predicate lists every child. Emit it once when several spellings share it.
+	if (current.subCommands.length > 1 || current.subCommands[0]?.aliases?.length) {
+		// Validated names cannot contain ':', so distinct routes keep distinct helpers.
+		const helper = `__${[binName, "subcommands", ...path.map((node) => node.name)].join(":")}`;
+		out.push(`function ${helper}`, `\t${subcommandCondition}`, "end");
+		subcommandCondition = helper;
+	}
 	const lastVariadic = current.args.at(-1)?.variadic;
 	const split = lastVariadic === "afterDoubleDash";
 	// A `"passthrough"` argument keeps every word from the first positional on, flags included.
