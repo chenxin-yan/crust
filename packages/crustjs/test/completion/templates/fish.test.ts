@@ -84,6 +84,15 @@ const choice = (
 	choices,
 });
 
+async function nestedTools() {
+	const left = defineCommand("tool-a", { aliases: ["a"] }).add(
+		defineCommand("build", { aliases: ["b"] }),
+		defineCommand("check"),
+	);
+	const right = defineCommand("tool_a").add(defineCommand("push"), defineCommand("pull"));
+	return walkCommand(await snapshot(defineCommand("mycli").add(left, right)));
+}
+
 afterEach(reapBoundedProcesses);
 
 describe("renderFish", () => {
@@ -94,12 +103,21 @@ describe("renderFish", () => {
 		);
 	});
 
-	it("emits subcommand rules gated on __<ident>_path_at_arg at the top level", () => {
-		const script = renderFish(fixture, "mycli", "1.0.0");
-		const gate = String.raw`-n '__mycli_path_at_arg \'<*0\' \'build deploy dep\''`;
+	it("shares one routing check across sibling commands and aliases", () => {
+		const script = renderFish({ ...fixture, flags: [] }, "mycli", "1.0.0");
+		// Repeating the sibling list in each rule makes the script grow quadratically.
+		expect(script.match(/build deploy dep/g)).toHaveLength(1);
+		expect(script).toContain("__mycli_path_at_arg '<*0' 'build deploy dep'");
+		const gate = "-n '__mycli:subcommands'";
 		expect(script).toContain(`${gate} -f -a 'build' -d 'Build artifact'`);
 		expect(script).toContain(`${gate} -f -a 'deploy' -d 'Deploy'`);
 		expect(script).toContain(`${gate} -f -a 'dep' -d 'Deploy'`);
+	});
+
+	it("keeps punctuation distinct in the names of nested routing checks", async () => {
+		const script = renderFish(await nestedTools(), "mycli", "1");
+		expect(script).toContain("-n '__mycli:subcommands:tool-a' -f -a 'build'");
+		expect(script).toContain("-n '__mycli:subcommands:tool_a' -f -a 'push'");
 	});
 
 	it("emits choice flags as one rule per candidate", () => {
@@ -306,10 +324,25 @@ describeIfFish("renderFish · subprocess completion", () => {
 		for (const [line, expected] of [
 			["mycli ", ["build", "dep", "deploy"]],
 			["mycli deploy ", ["prod"]],
+			["mycli dep ", ["prod"]],
+			["mycli -- ", []],
 			["mycli build --target ", ["browser", "bun", "node"]],
 		] as const) {
 			expect(await fishComplete(scriptPath, line), line).toEqual(expected);
 		}
+	});
+
+	it("keeps nested rules on their routes when a script is sourced again in a different order", async () => {
+		const spec = await nestedTools();
+		const path = join(tmpDir, "reordered.fish");
+		// Fish retains the previous rules when a later script redefines their helpers.
+		await writeFile(
+			path,
+			renderFish(spec, "mycli", "1") +
+				renderFish({ ...spec, subCommands: spec.subCommands.toReversed() }, "mycli", "2"),
+		);
+		expect(await fishComplete(path, "mycli a ")).toEqual(["b", "build", "check"]);
+		expect(await fishComplete(path, "mycli tool_a ")).toEqual(["pull", "push"]);
 	});
 
 	it("consumes separate flag values at the routing depth that owns the flag", async () => {
