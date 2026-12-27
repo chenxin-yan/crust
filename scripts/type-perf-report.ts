@@ -1,7 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { cliFixture } from "./cli-fixture.mjs";
 import type { Measurement, ReportArea } from "./perf-report.ts";
 
 const fixtures = [
@@ -29,6 +38,7 @@ const fixtures = [
 	},
 	{ name: "100 scoped commands", size: 100, scoped: true },
 	{ name: "200 scoped commands", size: 200, scoped: true },
+	{ name: "OpenAPI" },
 ] as const;
 type FixtureName = (typeof fixtures)[number]["name"];
 
@@ -36,6 +46,7 @@ type Syntax = "direct" | "recipes" | "methods";
 
 export interface TypePerfReport {
 	syntax?: Syntax;
+	legacyOpenApi?: boolean;
 	typescriptVersion: string;
 	/** Of every fixture; `error` is the first TypeScript error code of one the base could not compile. */
 	instantiations: Partial<Record<FixtureName, number | { error: string }>>;
@@ -93,7 +104,10 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 			baseFailures.push(`\`${name}\` (${before?.error})`);
 		}
 		return {
-			name: `Instantiations · ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
+			name:
+				name === "OpenAPI" && base.legacyOpenApi && typeof before === "number"
+					? "Instantiations · OpenAPI · `api.commands` → `api.command(app)`"
+					: `Instantiations · ${name}${Number.isNaN(Number(name)) ? "" : " commands"}`,
 			unit: "count",
 			base: typeof before === "number" ? before : undefined,
 			pr: after,
@@ -368,6 +382,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	const instantiations: TypePerfReport["instantiations"] = {};
 	const checkSeconds: TypePerfReport["checkSeconds"] = {};
 	let syntax: Syntax = "direct";
+	let legacyOpenApi = false;
 	const fixtureRoot = mkdtempSync(join(tmpdir(), "crust-type-perf-"));
 	try {
 		prepareConsumer(fixtureRoot, root);
@@ -392,12 +407,27 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 			}
 		}
 		for (const fixture of fixtures) {
-			const { name, size } = fixture;
-			if ("scoped" in fixture) {
+			const { name } = fixture;
+			if (name === "OpenAPI") {
+				let source = readFileSync(
+					join(import.meta.dir, "../benchmarks/workloads/openapi.ts"),
+					"utf8",
+				);
+				// Adapt older APIs only on base. If the subpath is absent, let tsc report it.
+				if (
+					allowCompileErrors &&
+					supports('import { defineApi } from "crustjs/openapi"; void defineApi;')
+				) {
+					const adapted = cliFixture(source, fixtureRoot, "crustjs");
+					legacyOpenApi = adapted !== source;
+					source = adapted;
+				}
+				writeFileSync(consumer, source);
+			} else if ("scoped" in fixture) {
 				// Older builders cannot express subtree Extensions. Use identical source on both sides.
 				writeFileSync(consumer, generateScopedConsumerSource(fixture.size));
 			} else {
-				const { wideAdd, wideContexts, wideExtensions } = fixture;
+				const { size, wideAdd, wideContexts, wideExtensions } = fixture;
 				writeFileSync(
 					consumer,
 					generateConsumerSource(size, wideAdd, wideContexts, wideExtensions, syntax),
@@ -434,7 +464,7 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 	} finally {
 		rmSync(fixtureRoot, { recursive: true, force: true });
 	}
-	return { typescriptVersion: version, syntax, instantiations, checkSeconds };
+	return { typescriptVersion: version, syntax, legacyOpenApi, instantiations, checkSeconds };
 }
 
 if (import.meta.main) {

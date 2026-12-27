@@ -36,6 +36,8 @@ CI runs Hyperfine separately for each shuffled target so warnings identify the w
 
 Both checkouts use the PR's [Crust workloads](#crust-workloads). A missing capability on the base leaves just that workload and runtime without a baseline. On older versions that only support command recipes, both 100-command variants use recipes on the base. The direct row then measures the cost of migrating to ordinary declarations, not a direct-to-direct comparison.
 
+The OpenAPI type check uses the [same CLI](./workloads/openapi.ts) as the runtime benchmark, including `api preview` and the `execute()` call. It measures service composition, not the number of operations in the spec file. On older versions it adds `api.commands` to the root instead of calling `api.command(app)`.
+
 The standalone `defineApi` size fixture measures the defaults of each version. For equivalent features across the change to opt-in raw commands, use the OpenAPI **runtime package** sizes: that app always includes preview.
 
 **Build time** compares the deferred 100-command package with and without validation on both targets. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.

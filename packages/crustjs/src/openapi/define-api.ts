@@ -9,6 +9,7 @@ import type {
 } from "../api/context.ts";
 import { defineExtension } from "../api/extension.ts";
 import type { Extension, UseSource, UsedContexts } from "../api/extension.ts";
+import type { BuilderState } from "../command/crust-types.ts";
 import { defineCommand } from "../command/crust.ts";
 import type {
 	AnyCommandDefinition,
@@ -181,20 +182,26 @@ type CompatibleClient<Operations, ClientUse extends ReadonlyArray<AnyContextFact
 		? unknown
 		: { readonly FIX_DEPENDENCY_TYPE: "Use the client of this service after its last .auth()" };
 
-// Apply the public builder signatures to the caller's facts without inspecting their contents.
-type FactsOf<B> =
-	B extends CommandBuilder<
-		infer _Name,
-		infer _Flags,
-		infer _Args,
-		infer _Ctx,
-		infer _Children,
-		infer Facts,
-		infer _Result,
-		infer _Meta
-	>
-		? Facts
-		: never;
+// Inferring every CommandBuilder parameter through its methods is expensive. Read
+// the state once, but still require a builder: a deferred command also has _state.
+// Importing BuilderFromState here exports it from a shared declaration chunk,
+// making consumers' .group() results depend on a private path (TS2883).
+type ServiceBuilderState<B> = B extends { readonly _state: infer S extends BuilderState }
+	? B extends CommandBuilder<
+			S["name"],
+			S["flags"],
+			S["args"],
+			S["ctx"],
+			S["tree"],
+			S["facts"],
+			S["result"],
+			S["meta"]
+		>
+		? S
+		: never
+	: never;
+
+type FactsOf<B> = ServiceBuilderState<B>["facts"];
 
 declare function withClient<B, Client extends AnyContextInstance>(
 	builder: CommandBuilder<string, NoKeys, [], NoKeys, NoKeys, FactsOf<B>>,
@@ -234,36 +241,29 @@ type ServiceCommand<
 	Needs extends ContextMap,
 	Client extends AnyContextInstance,
 > =
-	B extends CommandBuilder<
-		infer Name,
-		infer Flags,
-		infer Args,
-		infer Ctx,
-		infer Children,
-		infer _Facts,
-		infer Result,
-		infer Meta
-	>
-		? B extends CommandDefinition<Name, infer Aliases, infer _Shape, infer _Deps>
-			? NoInfer<
-					WithRequirements<
-						DeferredCommand<
-							Name,
-							Aliases,
-							CommandBuilder<
+	B extends CommandDefinition<infer Name, infer Aliases, infer _Shape, infer _Deps>
+		? ServiceBuilderState<B> extends infer S extends BuilderState
+			? [S] extends [never]
+				? never
+				: NoInfer<
+						WithRequirements<
+							DeferredCommand<
 								Name,
-								Flags,
-								Args,
-								Ctx,
-								Children & Tree,
-								FactsOf<ReturnType<typeof withService<B, Client, Needs>>>,
-								Result,
-								Meta
-							>
-						>,
-						Omit<Needs, keyof KnownProviders<B>>
+								Aliases,
+								CommandBuilder<
+									Name,
+									S["flags"],
+									S["args"],
+									S["ctx"],
+									S["tree"] & Tree,
+									FactsOf<ReturnType<typeof withService<B, Client, Needs>>>,
+									S["result"],
+									S["meta"]
+								>
+							>,
+							Omit<Needs, keyof KnownProviders<B>>
+						>
 					>
-				>
 			: never
 		: never;
 
