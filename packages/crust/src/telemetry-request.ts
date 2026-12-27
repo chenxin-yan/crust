@@ -1,5 +1,5 @@
 // Aborting fetch can leave Node's TLS handshake alive after the promise
-// rejects. Own the connection and close it as soon as we get a response.
+// rejects. Use Node's default agent so configured proxies still apply.
 export function postTelemetry(url: string, body: string, signal: AbortSignal): Promise<void> {
 	const { request } = process.getBuiltinModule("node:https");
 	return new Promise((resolve, reject) => {
@@ -8,7 +8,6 @@ export function postTelemetry(url: string, body: string, signal: AbortSignal): P
 			{
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				agent: false,
 				signal: AbortSignal.any([signal, AbortSignal.timeout(250)]),
 			},
 			(response) => {

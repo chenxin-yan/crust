@@ -96,6 +96,7 @@ it("releases the process when a server accepts TCP but never finishes TLS", () =
 		[join(import.meta.dirname, "fixtures/telemetry-stall.ts")],
 		{
 			encoding: "utf8",
+			env: { ...process.env, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
 			timeout: 4000,
 		},
 	);
