@@ -64,19 +64,35 @@ const consumerFixtures = {
 		{ name: "error-only", file: "core-error-only.mjs" },
 	],
 	"crustjs/tooling": [{ name: "tooling-docs", file: "core-tooling-docs.mjs" }],
-	"crustjs/completion": [{ name: "shell", file: "completion.mjs", define: finishedBuildDefine }],
-	"crustjs/config": [{ name: "one-setting", file: "config-one-setting.mjs" }],
+	"crustjs/completion": [
+		{ name: "shell", file: "completion.mjs", define: finishedBuildDefine },
+		{ name: "shell with app", file: "completion-app.mjs", define: finishedBuildDefine },
+	],
+	"crustjs/config": [
+		{ name: "one-setting", file: "config-one-setting.mjs" },
+		{
+			name: "one-setting with app",
+			file: "config-one-setting-app.mjs",
+			define: finishedBuildDefine,
+		},
+	],
 	"crustjs/env": [{ name: "one-variable", file: "env-one-variable.mjs" }],
 	"crustjs/extensions": [
 		{ name: "help-only", file: "extensions-help-only.mjs" },
 		{ name: "help-version", file: "extensions-help-version.mjs", define: finishedBuildDefine },
 		{ name: "telemetry", file: "extensions-telemetry.mjs" },
+		{
+			name: "telemetry with app",
+			file: "extensions-telemetry-app.mjs",
+			define: finishedBuildDefine,
+		},
 	],
 	"crustjs/extensions/prompts": [{ name: "prompts", file: "extensions-prompts.mjs" }],
 	"crustjs/man": [{ name: "manual", file: "man.mjs", define: finishedBuildDefine }],
 	"crustjs/openapi": [{ name: "api", file: "openapi.mjs" }],
 	"crustjs/skills": [
 		{ name: "skills", file: "skills.mjs", define: finishedBuildDefine },
+		{ name: "skills with app", file: "skills-app.mjs", define: finishedBuildDefine },
 		{ name: "writeSkills with app", file: "skills-write-app.mjs" },
 	],
 	"crustjs/testing": [
@@ -200,7 +216,8 @@ async function bundleConsumers(consumerRoot, entries) {
 		if (!target) {
 			continue;
 		}
-		for (const { name, file, define } of fixtures) {
+		// Stage siblings together: executable apps import their standalone extension fixtures.
+		for (const { file } of fixtures) {
 			const entry = join(consumerRoot, file);
 			let source = readFileSync(join(fixturesDir, file), "utf8");
 			for (const [path, { name: specifier }] of imports) {
@@ -210,7 +227,9 @@ async function bundleConsumers(consumerRoot, entries) {
 			}
 			const core = imports.get("crustjs");
 			writeFileSync(entry, core ? cliFixture(source, consumerRoot, core.name) : source);
-			const bytes = await gzippedBundle(entry, target.external, define, file);
+		}
+		for (const { name, file, define } of fixtures) {
+			const bytes = await gzippedBundle(join(consumerRoot, file), target.external, define, file);
 			consumers.set(file, { name: target.label, fixture: name, bytes });
 		}
 	}

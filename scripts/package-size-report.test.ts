@@ -149,6 +149,14 @@ describe("compare", () => {
 		}
 		expect(consumers.map((row) => row.name)).toEqual(
 			expect.arrayContaining([
+				"`crustjs/completion` shell fixture",
+				"`crustjs/completion` shell with app fixture",
+				"`crustjs/config` one-setting fixture",
+				"`crustjs/config` one-setting with app fixture",
+				"`crustjs/extensions` telemetry fixture",
+				"`crustjs/extensions` telemetry with app fixture",
+				"`crustjs/skills` skills fixture",
+				"`crustjs/skills` skills with app fixture",
 				"`crustjs/testing` capture with app fixture",
 				"`crustjs/testing/interactive` run-interactive with app fixture",
 				"`crustjs/skills` writeSkills with app fixture",
@@ -163,6 +171,8 @@ describe("compare", () => {
 	it("bundles app fixtures across the command API change using each checkout's exports", async () => {
 		const [base, head] = [join(testRoot, "base"), join(testRoot, "head")];
 		const common = {
+			"./completion": "completion",
+			"./config": "defineConfig",
 			"./extensions": "help version telemetry",
 			"./skills": "skills writeSkills",
 			"./testing": "captureExecute",
@@ -182,6 +192,10 @@ describe("compare", () => {
 			"cli",
 			"context",
 			"help-version",
+			"shell with app",
+			"one-setting with app",
+			"telemetry with app",
+			"skills with app",
 			"capture with app",
 			"run-interactive with app",
 			"writeSkills with app",
