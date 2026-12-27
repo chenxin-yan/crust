@@ -1,6 +1,6 @@
 ---
-title: Usage and privacy
-description: Control Crust CLI telemetry and see what the documentation site reports.
+title: Crust CLI telemetry
+description: See what the Crust CLI reports, preview an event or turn off telemetry.
 ---
 
 ## Turn off CLI telemetry
@@ -36,18 +36,8 @@ The outcome is `completed` or `failed` (including cancellations). Duration range
 - The [update check](/docs/modules/extensions/update-notifier) is separate. Set `NO_UPDATE_NOTIFIER=1` to skip it.
 - This does not instrument `create-crust`, the programmatic `build()` API, the framework or the CLIs you build with it.
 
-## Documentation site
-
-Cloudflare Web Analytics measures traffic and page performance. Separately, the site reports these interactions to help maintainers improve the guides and examples:
-
-- Install command copies (package manager), Quick start clicks and clicks to GitHub, Discord or npm
-- Code block copies and yes/no feedback on a page
-- Matching page counts when closing search (none, one or many) and whether a result was selected
-
-These events include the site language and, where applicable, the published page path. Searches run locally. The site does not send search terms, copied content, URL parameters or fragments in these events. To skip these interaction events, enable Global Privacy Control or Do Not Track in your browser. The CLI settings do not control the website.
-
 ## Where events go
 
-The CLI and site send events over HTTPS to `crustjs.com/api/telemetry`. Cloudflare processes the connection and uses the IP address to rate-limit requests. The Worker checks each event against an allowlist and forwards accepted fields to PostHog Cloud US with a new random ID for each event. It does not copy request headers into the event. Network providers can process connection metadata.
+The CLI sends events over HTTPS to `crustjs.com/api/telemetry`. Cloudflare processes the connection and uses the IP address to rate-limit requests. The Worker checks each event against an allowlist and forwards accepted fields to PostHog Cloud US with a new random ID for each event. It does not copy request headers into the event. Network providers can process connection metadata.
 
-Crust maintainers use event counts, not per-person histories. The PostHog project uses the free plan (one year of retention), with person profiles, IP storage and geolocation enrichment disabled for these events. No session recordings or tracking cookies are used for these events.
+Crust maintainers use event counts, not per-person histories. The PostHog project uses the free plan (one year of retention), with person profiles, IP storage and geolocation enrichment disabled for these events.
