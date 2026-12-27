@@ -16,8 +16,8 @@ export function NotFound() {
 				<div className="w-32 -mb-2">
 					<Toast level="burnt" crossedEyes />
 				</div>
-				<h1 className="text-6xl font-bold text-fd-muted-foreground">404</h1>
-				<h2 className="text-2xl font-semibold">{messages.notFoundTitle}</h2>
+				<h1 className="text-6xl font-pixel font-normal text-fd-muted-foreground">404</h1>
+				<h2 className="text-2xl font-heading font-bold tracking-tight">{messages.notFoundTitle}</h2>
 				<p className="text-fd-muted-foreground max-w-md">{messages.notFoundDescription}</p>
 				<Link
 					to={localizedPath("/", locale)}

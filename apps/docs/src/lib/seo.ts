@@ -35,6 +35,8 @@ export function buildPageMeta({
 	const resolvedDescription = description ?? home.description;
 	const resolvedCanonical = absoluteUrl(canonical);
 	const image = absoluteUrl("/social.png");
+	// The same English artwork is shared by every locale.
+	const imageAlt = "Crust: Build CLIs agents can use. A smiling slice of toast beside a terminal.";
 	const meta: HeadMeta = [
 		{ title: resolvedTitle },
 		{ name: "description", content: resolvedDescription },
@@ -45,15 +47,16 @@ export function buildPageMeta({
 		{ property: "og:title", content: resolvedTitle },
 		{ property: "og:description", content: resolvedDescription },
 		{ property: "og:image", content: image },
+		{ property: "og:image:type", content: "image/png" },
 		{ property: "og:image:width", content: "1200" },
 		{ property: "og:image:height", content: "630" },
-		{ property: "og:image:alt", content: home.siteName },
+		{ property: "og:image:alt", content: imageAlt },
 		// Twitter
 		{ name: "twitter:card", content: "summary_large_image" },
 		{ name: "twitter:title", content: resolvedTitle },
 		{ name: "twitter:description", content: resolvedDescription },
 		{ name: "twitter:image", content: image },
-		{ name: "twitter:image:alt", content: home.siteName },
+		{ name: "twitter:image:alt", content: imageAlt },
 	];
 	const links = [
 		{ rel: "canonical", href: resolvedCanonical },

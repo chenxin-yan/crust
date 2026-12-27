@@ -78,7 +78,27 @@ vi.mock("../src/lib/collections", () => ({
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
-const { absoluteUrl } = await import("../src/lib/seo");
+const { absoluteUrl, buildPageMeta } = await import("../src/lib/seo");
+
+it("shares the same wide PNG on Open Graph and X, with its actual dimensions", async () => {
+	const { meta } = buildPageMeta({ canonical: "/docs" });
+	const image = absoluteUrl("/social.png");
+	const png = await readFile(new URL("../public/social.png", import.meta.url));
+	// The PNG header stores width and height as big-endian integers in the IHDR chunk.
+	expect(png.toString("ascii", 12, 16)).toBe("IHDR");
+	expect(meta.filter((tag) => tag.property === "og:image")).toEqual([
+		{ property: "og:image", content: image },
+	]);
+	expect(meta).toContainEqual({ name: "twitter:image", content: image });
+	expect(meta).toContainEqual({
+		property: "og:image:width",
+		content: String(png.readUInt32BE(16)),
+	});
+	expect(meta).toContainEqual({
+		property: "og:image:height",
+		content: String(png.readUInt32BE(20)),
+	});
+});
 
 it("checks prerendered links, fragments, canonical URLs, titles and search indexes", async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "crust-links-"));

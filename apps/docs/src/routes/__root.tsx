@@ -41,6 +41,13 @@ export const Route = createRootRoute({
 				href: "/fonts/manrope-latin-wght-normal.woff2",
 				crossOrigin: "anonymous",
 			},
+			{
+				rel: "preload",
+				as: "font",
+				type: "font/woff2",
+				href: "/fonts/space-grotesk-latin-700-normal.woff2",
+				crossOrigin: "anonymous",
+			},
 			{ rel: "stylesheet", href: appCss },
 			{ rel: "icon", type: "image/x-icon", href: "/favicon.ico" },
 			{ rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon-96x96.png" },

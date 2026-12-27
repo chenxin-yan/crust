@@ -9,7 +9,6 @@
 	--link: var(--color-fd-primary);
 	--mark: var(--color-fd-accent);
 	--shadow: #202431;
-	--mono: "IBM Plex Mono", monospace;
 	--width: min(90%, 1152px);
 	color: var(--fg);
 	background: var(--paper);
@@ -33,9 +32,10 @@
 	h1,
 	h2,
 	h3 {
-		font-weight: 800;
+		font-family: var(--font-heading);
+		font-weight: 700;
 		line-height: 1.1;
-		letter-spacing: -0.045em;
+		letter-spacing: -0.035em;
 	}
 	h2 {
 		font-size: clamp(30px, 3.55vw, 54px);
@@ -101,7 +101,7 @@
 		max-width: 59%;
 		font-size: min(6.8vw, 10.6svh, 108px);
 		line-height: 1.01;
-		letter-spacing: -0.055em;
+		letter-spacing: -0.047em;
 		text-wrap: balance;
 	}
 	.beacon-copy p {
@@ -114,7 +114,7 @@
 	.install-command {
 		position: relative;
 		gap: 26px;
-		font: 600 clamp(14px, 1.13vw, 17px) var(--mono);
+		font: 600 clamp(14px, 1.13vw, 17px) var(--font-mono);
 		background: var(--paper);
 		border: 2px solid var(--fg);
 		border-radius: 13px;
@@ -271,7 +271,7 @@
 		padding-left: 10px;
 		border-left: 1px solid var(--line);
 		color: var(--muted);
-		font: 600 14px/1.15 var(--mono);
+		font: 600 14px/1.15 var(--font-mono);
 	}
 	.guide-sprite .star-invite:has(a:is(:hover, :focus-visible)) {
 		color: var(--link);
@@ -573,7 +573,7 @@
 		font-weight: 730;
 	}
 	.filebar code {
-		font: 600 14px var(--mono);
+		font: 600 14px var(--font-mono);
 	}
 	.filebar b {
 		font: 800 11px var(--font-sans);
@@ -625,7 +625,7 @@
 	}
 	.demo-source pre,
 	.preview-content {
-		font: 400 clamp(13px, 1vw, 15px)/1.48 var(--mono);
+		font: 400 clamp(13px, 1vw, 15px)/1.48 var(--font-mono);
 		tab-size: 2;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
@@ -656,7 +656,7 @@
 		align-items: center;
 		text-align: left;
 		gap: 12px;
-		font: 500 13px/1.4 var(--mono);
+		font: 400 13px/1.4 var(--font-mono);
 		padding: 5px 10px;
 		border-radius: 7px;
 		max-width: 100%;
@@ -729,7 +729,7 @@
 	.shell {
 		display: block;
 		color: var(--muted);
-		font-weight: 500;
+		font-weight: 400;
 		margin-bottom: 12px;
 	}
 	.preview-content .typo {
@@ -759,7 +759,7 @@
 		letter-spacing: -0.02em;
 	}
 	.bundle output {
-		font: 600 20px var(--mono);
+		font: 600 20px var(--font-mono);
 	}
 	.bundle-bar {
 		display: flex;
@@ -845,6 +845,7 @@
 	article small {
 		display: inline-block;
 		vertical-align: middle;
+		font-family: var(--font-sans);
 		font-size: 11px;
 		font-weight: 700;
 		letter-spacing: 0;
@@ -872,7 +873,7 @@
 	}
 	.install-tabs [role="tab"] {
 		color: var(--muted);
-		font: 600 14px var(--mono);
+		font: 600 14px var(--font-mono);
 		padding: 6px 0;
 		border-bottom: 2px solid transparent;
 	}
@@ -889,9 +890,6 @@
 	}
 	footer {
 		padding-block: 42px;
-	}
-	footer .crust-brand {
-		font-size: 24px;
 	}
 }
 .dark .crust-home {

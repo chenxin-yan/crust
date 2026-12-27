@@ -4,6 +4,18 @@
 @import "fumadocs-twoslash/twoslash.css";
 
 @font-face {
+	font-family: "Space Grotesk";
+	font-weight: 700;
+	font-display: swap;
+	src: url(/fonts/space-grotesk-latin-700-normal.woff2) format("woff2");
+}
+@font-face {
+	font-family: "Geist Pixel Square";
+	font-weight: 400;
+	font-display: swap;
+	src: url(/fonts/geist-pixel-square.woff2) format("woff2");
+}
+@font-face {
 	font-family: Manrope;
 	font-style: normal;
 	font-weight: 200 800;
@@ -25,6 +37,8 @@
 
 @theme {
 	--font-sans: Manrope, system-ui, sans-serif;
+	--font-heading: "Space Grotesk", var(--font-sans);
+	--font-pixel: "Geist Pixel Square", var(--font-mono);
 	--font-mono: "IBM Plex Mono", monospace;
 	--color-fd-background: #fffdf9;
 	--color-fd-foreground: #202431;
@@ -59,16 +73,9 @@
 .crust-brand {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.22em;
-	font-size: 22px;
-	font-weight: 800;
-	line-height: 1;
-	letter-spacing: -0.05em;
+	gap: 5px;
+	flex-shrink: 0;
 	color: var(--color-fd-foreground);
-}
-.crust-brand img {
-	width: 1em;
-	height: 1em;
 }
 
 :is(#nd-sidebar, #nd-sidebar-mobile) {
@@ -99,9 +106,10 @@
 	background: var(--color-fd-accent);
 	color: var(--color-fd-primary);
 }
-#nd-page :is(h1, h2, h3) {
+#nd-page :is(h1, h2, h3, h4, h5, h6) {
+	font-family: var(--font-heading);
+	font-weight: 700;
 	letter-spacing: -0.035em;
-	font-weight: 800;
 }
 
 /* The actions keep their natural width. Only the illustration can shrink or disappear. */

@@ -56,8 +56,11 @@ export function redirectToPreferredLocale({
 export function Brand() {
 	return (
 		<span className="crust-brand">
-			<img src="/crust.svg" alt="" width={32} height={32} />
-			Crust
+			<img src="/crust.svg" alt="" width={22} height={22} />
+			<svg aria-hidden="true" width="66" height="16" viewBox="0 0 66 16">
+				<use href="/crust-wordmark.svg#letters" />
+			</svg>
+			<span className="sr-only">Crust</span>
 		</span>
 	);
 }
