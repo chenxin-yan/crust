@@ -31,8 +31,6 @@ npx crust build --artifact binary --target host
 
 The build stages the npm launcher in `.crust/root/bin/` and the executable in the [platform package](#platform-packages-and-the-npm-launcher). For example, a Linux x64 (glibc) build of `my-cli` on Bun produces `.crust/linux-x64/bin/my-cli-bun-linux-x64`.
 
-Interactive builds, combines and publishes show a notice before reporting usage on subsequent runs. Run `crust telemetry disable` to opt out across projects. See [Crust CLI telemetry](/docs/telemetry) for the event fields and environment settings.
-
 ## Commands
 
 - [`crust build`](/docs/guide/build-and-distribution#build) type-checks and validates your CLI and stages runtime packages or standalone binaries, with npm packaging metadata, in `.crust/`.
