@@ -10,6 +10,8 @@
 	--mark: var(--color-fd-accent);
 	--shadow: #202431;
 	--width: min(90%, 1152px);
+	/* Fumadocs HomeLayout uses h-14 for the sticky header. */
+	--nav-height: calc(14 * var(--spacing));
 	--edge-height: clamp(28px, 5.5svh, 52px);
 	color: var(--fg);
 	background: var(--paper);
@@ -53,7 +55,8 @@
 		justify-content: space-between;
 		gap: 16px;
 	}
-	.landing-frame {
+	.landing-frame,
+	.beacon-copy {
 		width: var(--width);
 		margin-inline: auto;
 	}
@@ -72,23 +75,12 @@
 		position: relative;
 		isolation: isolate;
 		overflow: hidden;
-		min-height: clamp(510px, calc(85svh - 3.5rem), 1080px);
+		min-height: clamp(510px, calc(85svh - var(--nav-height)), 1080px);
 		background-image: linear-gradient(165deg, #a2d6ff, #d9ebff 47%, #ffe3be);
 	}
 	.beacon-copy {
-		width: min(87.5%, 1360px);
-		margin-inline: auto;
 		position: relative;
 		z-index: 1;
-	}
-
-	footer nav {
-		flex-wrap: wrap;
-		gap: clamp(20px, 2.5vw, 42px);
-		font-size: 15px;
-		font-weight: 750;
-	}
-	.beacon-copy {
 		margin-top: clamp(42px, 7svh, 88px);
 		/* Long translations must clear the foreground even before the scene opens. */
 		margin-bottom: calc(var(--edge-height) + var(--reveal, 0px) + 12px);
@@ -97,20 +89,18 @@
 	.beacon-copy > * {
 		pointer-events: auto;
 	}
+	footer nav {
+		flex-wrap: wrap;
+		gap: clamp(20px, 2.5vw, 42px);
+		font-size: 15px;
+		font-weight: 750;
+	}
 	h1 {
-		width: 7.5em;
+		width: 10.8em;
 		max-width: 59%;
-		font-size: min(6.8vw, 10.6svh, 108px);
-		line-height: 1.01;
+		font-size: clamp(36px, min(5.4vw, 8.5svh), 78px);
 		letter-spacing: -0.047em;
 		text-wrap: balance;
-	}
-	/* The Spanish headline takes five lines at the English display size. */
-	@media (min-width: 801px) {
-		h1:lang(es) {
-			width: 8.7em;
-			font-size: min(5.45vw, 7.65svh, 84px);
-		}
 	}
 	.beacon-copy p {
 		margin: clamp(16px, 2.4svh, 30px) 0;
@@ -311,28 +301,28 @@
 	.beacon-edge path:last-child {
 		display: none;
 	}
-	/* Leave room for the sticky Fumadocs header. */
 	.workshop {
+		--available-height: calc(100svh - var(--nav-height));
 		--bench-gap: clamp(12px, 1.8svh, 22px);
-		--bench-title: clamp(34px, 5svh, 52px);
+		--bench-title: clamp(34px, min(4.5vw, 5svh), 52px);
 		--bench-padding: clamp(16px, 2.6svh, 36px);
 		display: grid;
-		height: clamp(620px, calc(100svh - 3.5rem), 1040px);
+		height: clamp(620px, var(--available-height), 1040px);
 		padding-block: var(--bench-padding);
 		grid-template-rows: auto minmax(0, 1fr) auto;
 		row-gap: var(--bench-gap);
-		scroll-margin-top: 3.5rem;
+		scroll-margin-top: var(--nav-height);
 	}
 	/* Tabbing from the expanded source scrolls back up to the command tree. */
 	.workshop :is(button, a, [tabindex]) {
-		scroll-margin-top: 4rem;
+		scroll-margin-top: calc(var(--nav-height) + 0.5rem);
 	}
 	.workshop h2 {
 		font-size: var(--bench-title);
 	}
 	.workbench {
 		scroll-margin-top: calc(
-			3.5rem + var(--bench-padding) + 1.1 * var(--bench-title) + var(--bench-gap)
+			var(--nav-height) + var(--bench-padding) + 1.1 * var(--bench-title) + var(--bench-gap)
 		);
 		display: grid;
 		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -981,10 +971,6 @@
 			top: 7px;
 			right: 6px;
 		}
-		.feature-keys button > svg:first-child {
-			width: 26px;
-			height: 26px;
-		}
 		.workbench {
 			grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
 		}
@@ -1018,7 +1004,7 @@
 			font-size: 13px;
 		}
 		h1 {
-			font-size: min(13vw, 62px);
+			font-size: clamp(30px, 9vw, 50px);
 			max-width: 100%;
 			margin: auto;
 		}
@@ -1041,7 +1027,7 @@
 		}
 		.beacon-scene {
 			position: relative;
-			height: clamp(245px, min(94vw, calc(93svh - 338px)), 460px);
+			height: clamp(245px, min(94vw, 45svh), 460px);
 			margin-top: 14px;
 		}
 		.sky-stars {
@@ -1060,7 +1046,7 @@
 			--bench-title: 30px;
 			--bench-padding: 10px;
 			--bench-gap: 9px;
-			--bench-height: clamp(744px, calc(100svh - 3.5rem), 960px);
+			--bench-height: clamp(744px, var(--available-height), 960px);
 			--source-height: 0px;
 			height: calc(var(--bench-height) + var(--source-height));
 		}
@@ -1069,7 +1055,7 @@
 			--source-height: min(60svh, 540px);
 		}
 		.workbench {
-			grid-template-rows: auto auto minmax(0, 1fr) calc(37px + var(--source-height));
+			grid-template-rows: auto auto minmax(0, 1fr) auto;
 		}
 		.command-branches:has(> button:nth-child(4)) {
 			column-gap: 8px;
@@ -1136,13 +1122,10 @@
 			padding: 5px 3px;
 			gap: 3px;
 		}
-		.feature-keys button > svg:first-child {
-			width: 22px;
-			height: 22px;
-		}
 		.demo-source {
+			grid-template-rows: auto var(--source-height);
 			border-bottom-right-radius: 18px;
-			scroll-margin-top: 3.5rem;
+			scroll-margin-top: var(--nav-height);
 			order: 3;
 			border-right: none;
 		}
@@ -1268,10 +1251,6 @@
 			min-height: 50px;
 			font-size: 12px;
 		}
-		.feature-keys button > svg:first-child {
-			width: 22px;
-			height: 22px;
-		}
 		.feature-keys button > svg:nth-of-type(2) {
 			top: 4px;
 			right: 4px;
@@ -1321,18 +1300,18 @@
 			--bench-padding: 7px;
 			--bench-gap: 6px;
 			--bench-title: 27px;
-			--bench-height: max(610px, calc(100svh - 3.5rem));
+			--bench-height: max(610px, var(--available-height));
 		}
 		.workshop:has(.bundle[data-open="true"]) {
 			height: auto;
-			min-height: calc(100svh - 3.5rem);
+			min-height: var(--available-height);
 		}
 		.workshop:has(.bundle[data-open="true"]) .work-preview {
 			grid-template-rows: auto auto minmax(110px, auto);
 			max-height: 390px;
 		}
 		.workshop:has(.bundle[data-open="true"]) .workbench {
-			grid-template-rows: auto auto auto calc(37px + var(--source-height));
+			grid-template-rows: none;
 		}
 		.toast-stage {
 			padding-top: 5px;
@@ -1452,12 +1431,6 @@
 		}
 		.install-command {
 			font-size: 13px;
-		}
-		.bundle h3 {
-			font-size: 14px;
-		}
-		.bundle output {
-			font-size: 16px;
 		}
 	}
 }

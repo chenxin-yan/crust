@@ -640,8 +640,9 @@ export function mountBeacon(hero, canvas, lamp, hit, guide) {
 		const pocket = small;
 		H = pocket ? 89 : 100;
 		W = (width / height) * H;
-		X = pocket ? 0 : W * 0.237;
 		const mScale = Math.min(1, W / (pocket ? 51 : 94));
+		// Keep the toast clear of the lighthouse on tall, narrow screens.
+		X = pocket ? 0 : Math.max(W * 0.2, 24 * mScale);
 		hit.style.left = 50 + (X / W) * 100 + "%";
 		hit.style.top = height * (pocket ? 0.615 : 0.59) + "px";
 		hit.style.width = height * 0.35 * mScale + "px";
