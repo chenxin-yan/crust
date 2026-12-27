@@ -21,7 +21,7 @@ Deploying...                      # stderr
 
 ## 行为 [#behavior]
 
-使用 `--json` 时，即使在终端中，Crust 也绝不会发起询问。请提供所有必需的值，并为需要 `--yes` 的操作显式确认。此限制适用于 `@crustjs/prompts` 以及 `@crustjs/tui` 中的 [`runTui()`](/zh-Hans/docs/modules/tui)，不适用于子进程或无关的交互式提示库。
+使用 `--json` 时，即使在终端中，Crust 也绝不会发起询问。请提供所有必需的值，并为需要 `--yes` 的操作显式确认。此限制适用于 `@crustjs/prompts` 以及 `@crustjs/tui/opentui` 或 `@crustjs/tui/vercel` 中的 [`runTui()`](/zh-Hans/docs/modules/tui)，不适用于子进程或无关的交互式提示库。
 
 - **在 action 之前：** `my-cli deploy --json` 会跳过声明式的提问。缺少必需的参数或标志会导致校验失败，退出码为 2，stderr 输出 JSON 错误，stdout 为空。
 - **在 action 内部：** 如果没有提供答案，诸如 `await input({ message: "Which service?" })` 这样的直接调用会以 `NonInteractiveError` 拒绝。若未被捕获，则以退出码 1 退出，错误码为 `NON_INTERACTIVE`。
@@ -111,7 +111,7 @@ $ tool sync --json
 
 ## 限制 [#limitations]
 
-- `json()` 会设置本次调用的 [renderer](/zh-Hans/docs/guide/extensions#renderers)。一个应用只能有一个 renderer，因此 `json()` 不能与其他设置了 `.renderer()` 的扩展同时使用。
+- `json()` 会设置本次调用的 [渲染器](/zh-Hans/docs/guide/extensions#renderers)，因此它自动仅限在根级使用 (在根级以下使用会触发 `root-only-extension`) ，并且不能与其他设置了 `.renderer()` 的扩展同时使用。
 - 当命令行以 标志 形式传入 `--json` (而不是放在 `--` 之后或作为透传参数) 时，绑定前发生的 `PARSE` 和 `COMMAND_NOT_FOUND` 错误仍会以 JSON 格式输出到 stderr (若已安装 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)，其给出的建议也包含在内) 。
-- 在 `--json` 模式下，无论 `.extend()` 的顺序如何，JSON 错误都会取代其他扩展的 `onError` hook 本应输出的失败信息：`--json --help --regoin` 输出的是 JSON 错误，而非帮助信息。
-- 被取消的调用 (退出码 130、`SIGTERM` 后的 143，或 stdout 关闭后的 141) 不会被渲染，因此其 stream 结束时也不会输出最后一行。
+- 在 `--json` 模式下，无论 `.extend()` 的顺序如何，JSON 错误都会取代其他扩展的 `onError` 钩子 本应输出的失败信息：`--json --help --regoin` 输出的是 JSON 错误，而非帮助信息。
+- 被取消的调用 (退出码 130、`SIGTERM` 后的 143，或 stdout 关闭后的 141) 不会被渲染，因此其 流 结束时也不会输出最后一行。

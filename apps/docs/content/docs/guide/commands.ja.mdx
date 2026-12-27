@@ -5,7 +5,7 @@ description: コマンドは1つのファイルにまとめて定義すること
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-`new Crust(name)` と `.action()` でアプリケーションを定義します。この定義を `execute(app)` に渡すと、ターミナルで実行できます。
+ルート CLI を含むあらゆるコマンドは、`defineCommand(name, meta?)` と `.action()` で定義します。ルートの定義を `execute(app)` に渡すと、ターミナルで実行できます。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -17,21 +17,16 @@ Hello!
 ```
 
 <Callout>
-  `console.log` や `process.stdout.write` ではなく、アクションの `stdout(text)` と `stderr(text)`
+  `console.log` や `process.stdout.write` ではなく、action の `stdout(text)` と `stderr(text)`
   を使ってください。 これらの書き込みは Crust
   自身のメッセージとの順序が保たれ、[`run()`](/ja/docs/api/crust#runapp-path-input-options)
   や[テスト](/ja/docs/guide/testing)でキャプチャされます。生の書き込み、stdin、ターミナルかどうかの判定については
   [Terminal I/O](/ja/docs/guide/terminal-io) を参照してください。
 </Callout>
 
-サブコマンドの追加方法は 2 通りあり、1 つのアプリで両方を併用することもできます。
-
-- **`.command()` インライン:** 小規模な CLI や、このアプリでしか使わない短いサブコマンドに。
-- **`defineCommand()` + `.add()`:** コマンドを別ファイルに分けたい場合や、定義を再利用したい場合に。
-
 ## 1つのファイルで拡張する [#grow-in-one-file]
 
-`.command(name, config?, recipe)` では、`recipe` でサブコマンドのフラグとアクションを定義します。省略可能な `config` は `defineCommand()` と同じメタデータを受け取り、`description` などを指定できます。さらに階層を深くするには、`recipe` 内で `.command()` を呼び出します。
+`defineCommand(name, meta?)` でサブコマンドを作成し、`.add()` で親コマンドに追加します。さらに階層を深くするには、サブコマンド内で `.add()` をチェーンします。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -51,7 +46,7 @@ src/
 └── cli.ts
 ```
 
-`defineCommand()` を使ってサブコマンドを個別のファイルに切り出し、`.add()` で追加します。アプリ共通のセットアップは `app.ts` に、1回だけ呼び出す `execute(app)` は `cli.ts` にまとめます。
+`defineCommand()` で定義したコマンドはそれぞれ個別のファイルに切り出し、`.add()` で追加します。アプリ共通のセットアップは `app.ts` に、1回だけ呼び出す `execute(app)` は `cli.ts` にまとめます。
 
 <Steps>
   <Step>
@@ -61,9 +56,9 @@ src/
       ../../../examples/guide/commands-split-files/commands/greet.ts
     </include>
 
-    定義をインポートしただけでは、レシピもアクションも実行されません。省略可能な第2引数はメタデータです。ヘルプやタイプミス時の候補表示では、`description` などのこの情報をもとにコマンドが一覧表示されます。
+    定義をインポートしただけでは、action は実行されません。省略可能な第2引数はメタデータです。ヘルプやタイプミス時の候補表示では、ここから `description` などのフィールドが読み取られます。
 
-    エイリアス、カスタムの使用方法、非表示コマンドや非推奨コマンドについては [`defineCommand()` のオプション](/ja/docs/api/crust#definecommandname-config-recipe)を、独自のヘルプテキストについては[ドキュメントセクション](#documentation-sections)を参照してください。
+    エイリアス、カスタムの使用方法、非表示コマンドや非推奨コマンド、`.as(name)` による名前の変更については [`defineCommand()` のオプション](/ja/docs/api/crust#definecommandname-meta)を、独自のヘルプテキストについては[ドキュメントセクション](#documentation-sections)を参照してください。
 
   </Step>
 
@@ -74,7 +69,7 @@ src/
       ../../../examples/guide/commands-split-files/app.ts
     </include>
 
-    CLI の名前と説明は、共通の[拡張](/ja/docs/guide/extensions)とあわせてここで設定します。
+    CLI の名前、説明、`version` は、共通の[拡張](/ja/docs/guide/extensions)とあわせてここで設定します。
 
   </Step>
 
@@ -85,7 +80,7 @@ src/
       ../../../examples/guide/commands-split-files/cli.ts
     </include>
 
-    `.add()` は新しいビルダーを返します。追加したコマンドを反映させるには、そのビルダーを `execute()` に渡してください。
+    `.add()` は新しい定義を返します。追加したコマンドを反映させるには、その定義を `execute()` に渡してください。
 
     ```sh
     $ my-cli greet Ada
@@ -95,19 +90,40 @@ src/
   </Step>
 </Steps>
 
+## 高コストな宣言を遅延させる [#defer-expensive-declarations]
+
+大きなサブツリーの構築によって兄弟コマンドや親のヘルプが遅くなる場合は、その高コストなコマンドのチェーンの最後を [`.defer(callback)`](/ja/docs/api/crust#defercallback) で締めくくります。
+
+```ts
+import { defineCommand } from "crustjs";
+
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit", { description: "Audit state" }).action(({ stdout }) => stdout("ok")),
+    defineCommand("prune", { description: "Remove stale data" }).action(({ stdout }) =>
+      stdout("pruned"),
+    ),
+  ),
+);
+```
+
+- 親コマンドのヘルプやタイプミスの候補表示では、`.defer()` コールバックを実行せずに `defineCommand("admin", ...)` の静的メタデータが読み取られます。
+- `.defer()` は同期的で、コマンド本体の記述はここで終わりになります。この後に `.flags()`、`.add()`、`.action()` をチェーンすることはできません。ただし、`.add()` で登録したり、`.as(name)` で名前を変更したり、依存関係が満たされた時点で実行したりすることは引き続き可能です。
+- 展開は初回使用時 (コマンドへのルーティング、`snapshot()`、または検証付きの `crust build`) に実行され、成功するとキャッシュされます。コールバックには副作用を持たせないようにしてください。
+
 ## コマンドラインのルーティングの仕組み [#how-a-command-line-is-routed]
 
 Crust はコマンドラインを左から読み取り、実行するコマンドを決定します。
 
 - **サブコマンド名でコマンドが決まります。** `tool build` は `build` を実行します。サブコマンドの名前またはエイリアスが常に優先されます。
 - **フラグは実行されるコマンドに属します。** 親の `.flags()` は引き継がれません。`build` だけが `-c` を宣言している場合は、`tool build -c prod` と指定します。`tool -c prod build` でも動作させるには、両方のコマンドが `-c` を受け付け、どちらも値を受け取るものとして定義されている必要があります。
-- **フラグは明示的に共有します。** 同じ設定が必要なコマンドには [Context](/ja/docs/guide/contexts#flags-owned-by-a-context) を、すべてのコマンドに共通のフラグには拡張機能の [`.globalFlags()`](/ja/docs/guide/extensions#owned-flags-and-commands) を使用します。
-- **アクションはコマンドのデフォルト動作です。** `tool` だけを実行すると、ルートに `.action()` があればそれが実行されます。どのサブコマンドにも該当しない単語は、アクションが[引数](/ja/docs/guide/arguments-and-flags#arguments)を宣言していればその引数として扱われ、宣言していなければ[不明なコマンド](#unknown-commands)になります。
+- **フラグは明示的に共有します。** 同じ設定が必要なコマンドには [Context](/ja/docs/guide/contexts#flags-owned-by-a-context) を、拡張機能のサブツリー内のすべてのコマンド (ルートに登録した場合は CLI 全体) に共通のフラグには拡張機能の [`.globalFlags()`](/ja/docs/guide/extensions#owned-flags-and-commands) を使用します。
+- **action はコマンドのデフォルト動作です。** `tool` だけを実行すると、ルートに `.action()` があればそれが実行されます。どのサブコマンドにも該当しない単語は、action が[引数](/ja/docs/guide/arguments-and-flags#arguments)を宣言していればその引数として扱われ、宣言していなければ[不明なコマンド](#unknown-commands)になります。
 - **グループはヘルプを表示します。** [`help()`](/ja/docs/modules/extensions/help) がインストールされている場合、`tool` だけを実行するとヘルプを表示して `0` で終了します。必須フラグが未設定でも同様です。`help()` がない場合は、`Missing command. Available: build` というエラーで失敗します (終了コード `2`) 。ただし、`tool --bogus` のような無効な入力は、いずれの場合も失敗します。
 
 ## ヘルプでコマンドとフラグをグループ化する [#group-commands-and-flags-in-help]
 
-コマンドの config に `examples` を追加し、`.group(title, block)` でコマンドやフラグを見出しごとにまとめます。コマンドグループには `g.add()` または `g.command()` を、フラググループには `g.flags()` を使います。1つのブロックに含められるのは1種類だけで (混在させるとコンパイルエラーになります) 、ブロックはネストできません。
+コマンドのメタデータに `examples` を追加し、`.group(title, block)` でコマンドやフラグを見出しごとにまとめます。コマンドグループには `g.add()` を、フラググループには `g.flags()` を使います。1つのブロックに含められるのは1種類だけで (混在させるとコンパイルエラーになります) 、ブロックはネストできません。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-groups.ts
@@ -138,12 +154,12 @@ Resources:
 # …
 ```
 
-- グループが影響するのはドキュメントのみです (ルーティング、パース、型は変わりません) 。また、グループは親側で決まるため、1つの定義を異なる見出しの下に表示できます。
+- グループが影響するのはドキュメントのみです (ルーティング、解析、型は変わりません) 。また、グループは親側で決まるため、1つの定義を異なる見出しの下に表示できます。
 - ヘルプでは、コマンドグループがコード内の記述順に「Additional commands」の前に表示されます。また、グループ化されていないローカルフラグは、フラググループと「Global options」より前に表示されます。`examples` は usage の直後に表示されます。表示順とツールに関するルールの詳細は [`.group()`](/ja/docs/api/crust#grouptitle-block) を参照してください。
 
 ## ドキュメントセクション [#documentation-sections]
 
-終了コードや環境変数など、ヘルプから自動で推測できない情報は `sections` で記述します。コマンドでは `defineCommand()` の設定に、ルートでは `new Crust()` のメタデータに指定してください。
+終了コードや環境変数など、ヘルプから自動で推測できない情報は `sections` で記述します。コマンドの `defineCommand()` のメタデータに指定してください。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/commands-sections.ts
@@ -164,10 +180,10 @@ Exit codes:
   1  Deploy failed
 ```
 
-- セクションは、それを定義したコマンドにのみ表示されます。コマンドのドキュメントを生成するすべての拡張で表示されます。
-- `only` または `except` を使うと、表示する拡張を一部に限定できます。詳しくは [`CommandSectionInput`](/ja/docs/api/types#commandsectioninput) を参照してください。
+- セクションは、それを定義したコマンドにのみ表示されます。コマンドのドキュメントを生成するすべての拡張機能で表示されます。
+- `only` または `except` を使うと、表示する拡張機能を一部に限定できます。詳しくは [`CommandSectionInput`](/ja/docs/api/types#commandsectioninput) を参照してください。
 - コピー用のコマンドなど、本文の行を書いたとおりに残したい場合は `literal: true` を設定します。行は折り返し直されず、man ページではリテラル表示として、Markdown ではコードブロックとして表示されます。
-- [コンテキスト](/ja/docs/guide/contexts#documentation-owned-by-a-context)や[拡張](/ja/docs/guide/extensions#command-sections)からもセクションを追加できます。
+- [Context](/ja/docs/guide/contexts#documentation-owned-by-a-context)や[拡張機能](/ja/docs/guide/extensions#command-sections)からもセクションを追加できます。
 
 ## コードからコマンドを実行する [#run-commands-from-code]
 
@@ -243,4 +259,4 @@ $ gh co 12
 checking out #12
 ```
 
-エイリアスはコマンドではなく、あくまで入力です。そのため、ヘルプや補完、タイプミス時の候補には表示されません。また、このレシピで展開されるのは最初の単語だけです。
+エイリアスはコマンドではなく、あくまで入力です。そのため、ヘルプや補完、タイプミス時の候補には表示されません。また、このパターンで展開されるのは最初の単語だけです。

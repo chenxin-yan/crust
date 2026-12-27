@@ -42,7 +42,7 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` は `-h` を予約し、すべてのコマンドに `--help` を追加します。この例では、`my-cli help deploy` と `my-cli deploy --help` は同じ内容を出力します。
+`help()` はルート専用 (`{ scope: "root" }`) なので、アプリケーションのルートに登録してください。`-h` を予約し、すべてのコマンドに `--help` を追加します。この例では、`my-cli help deploy` と `my-cli deploy --help` は同じ内容を出力します。
 
 ## オプション [#options]
 
@@ -95,14 +95,14 @@ action を持たないコマンドは、フラグのハンドラーが処理を�
 
 - **セクションの順序:** usage、examples、aliases、commands、arguments、オプション の順に表示され、最後にカスタムセクションが続きます。非表示のコマンドはルーティングされますが、ヘルプには表示されません。
 - **グループ:** [`.group()`](/ja/docs/guide/commands#group-commands-and-flags-in-help) 内のコマンドとフラグは、グループタイトルの下にコードに記述した順で表示されます。グループに属さないコマンドは、その後に「Additional commands」の下にまとめて表示されます (グループがない場合は「Commands」) 。
-- **オプションの見出し:** 最初に、コマンド自身のグループに属さないフラグが「オプション」の下に表示されます。次にフラググループ、最後に「Global オプション」 (Context のフラグと、`--help` などのグローバルな拡張機能のフラグ) が続きます。ルート専用の拡張機能のフラグ (`--version` など) は、ルートの「オプション」の下に表示されます。
+- **オプションの見出し:** 最初に、コマンド自身のグループに属さないフラグが「オプション」の下に表示されます。次にフラググループ、最後に「Global オプション」 (Context のフラグと、`--help` などのグローバルな拡張機能のフラグ) が続きます。ローカルな拡張機能のフラグ (ルート上の `--version` など) は、その拡張機能が登録されたコマンドの「オプション」の下に表示されます。
 - **アノテーション:** 選択肢、デフォルト値、環境変数は説明の後に表示されます。ヘルプには [スキーマ](/ja/docs/guide/values-and-validation) で定義された選択肢とデフォルト値も表示されます。値の省略を許可しないスキーマの場合、その入力は必須になります。
 - **折り返しと色:** 出力ストリームが幅を返す場合、説明はその幅で折り返されます。ラベルの横に残る列が 16 未満の場合は、ラベルの下に配置されます。ヘルプは出力ストリームに応じて [`@crustjs/style`](/ja/docs/modules/style#color-control) の色ルールに従います。これは説明、例、セクション本文内のスタイリングにも適用されます。
 
-## セクションのコンシューマー [#section-consumer]
+## セクションコンシューマー [#section-consumer]
 
 ```ts
-const documentedApp = new Crust("my-cli", {
+const documentedApp = defineCommand("my-cli", {
   sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
 });
 ```

@@ -3,7 +3,7 @@ title: Crear CLI para agentes
 description: Crea una CLI que los agentes de programación y los scripts puedan manejar sin tener que adivinar.
 ---
 
-Un agente ejecuta tu CLI como si fuera un script: pasa argv, lee stdout y stderr, y comprueba el código de salida. No dispone de un TTY para responder a prompts y paga por cada token que lee. Ofrécele formatos de entrada y salida documentados, autodescripción y errores explícitos, para que no tenga que quedarse esperando ni adivinar.
+Diséñala pensando en un invocador que no puede responder a prompts. Acepta entradas explícitas, devuelve datos estructurados y haz que los errores se distingan por el estado de salida y el código de error.
 
 Si quieres ayuda para **escribir** tu CLI con un agente de programación, consulta [Configuración de agentes de IA](/es/docs/agent-setup).
 
@@ -17,7 +17,11 @@ Los comandos que se usan a continuación están en [`examples/guide/agents.ts`](
 
 ## Cómo usan los agentes tu CLI [#how-agents-use-your-cli]
 
-Un agente puede ejecutar comandos en una shell o llamar a [herramientas MCP](#mcp). Los agentes de shell pueden [descubrir comandos](#discovery) sobre la marcha o cargar una [habilidad](#skills) de antemano. Las tres vías usan las mismas definiciones de comandos.
+Usa las mismas definiciones de comandos para cada interfaz:
+
+- **Shell:** deja que los agentes [descubran los comandos](#discovery) cuando los necesiten. Úsala para stdin, pipelines o flags de extensión.
+- **[Habilidad](#skills):** da por adelantado a los agentes con shell las instrucciones, incluido cuándo usar la CLI. Aun así, siguen necesitando el ejecutable.
+- **[MCP](#mcp):** expone acciones seleccionadas como herramientas para clientes sin shell. Las llamadas reciben stdin vacío y no pueden pasar flags de extensión.
 
 ## Entrada estructurada [#structured-input]
 
@@ -121,15 +125,15 @@ Would deploy latest to prod
 
 ## Confirmación [#confirmation]
 
-Usa [`confirmation()`](/es/docs/modules/extensions/confirmation) para cambios difíciles de deshacer. El ejemplo `deploy` pide confirmación después de la comprobación de simulación (ejecución de prueba) y antes de desplegar en producción.
+Usa [`confirmation()`](/es/docs/modules/extensions/confirmation) para cambios difíciles de deshacer. El ejemplo `deploy` pide confirmación después de la comprobación de ejecución de prueba y antes de desplegar en producción.
 
-| Invocador                             | Resultado                             |
-| ------------------------------------- | ------------------------------------- |
-| `--yes`, o `"yes": true` en `--input` | Confirmado de antemano                |
-| Una persona en una terminal           | Prompt de sí/no; &quot;no&quot; falla |
-| Sin TTY, o al ejecutarse en CI        | Falla con `ConfirmationRequiredError` |
+| Invocador                                    | Resultado                               |
+| -------------------------------------------- | --------------------------------------- |
+| `--yes`, o `"yes": true` en `--input`        | Confirmado de antemano                  |
+| Terminal interactiva                         | Pregunta de sí/no; &quot;no&quot; falla |
+| Invocación no interactiva, incluido `--json` | Falla con `ConfirmationRequiredError`   |
 
-La raíz y sus subcomandos en línea aceptan `--yes`. Los comandos reutilizables como `deploy` lo activan con `.use(confirmation)`. Consulta el [comportamiento de confirmación](/es/docs/modules/extensions/confirmation#behavior). Extracto:
+La [confirmación](/es/docs/modules/extensions/confirmation#behavior) evita escrituras accidentales, pero no las no autorizadas. Un agente también puede enviar `yes`. Si se requiere la aprobación de una persona, aplica ese requisito por separado. Extracto:
 
 ```sh
 $ my-cli deploy prod < /dev/null
@@ -156,14 +160,14 @@ Next steps:
     my-cli status staging
 ```
 
-## Prompts sin TTY [#prompts-without-a-tty]
+## Preguntas sin TTY [#prompts-without-a-tty]
 
-Un prompt espera una respuesta que un agente no puede dar. Haz que todos los prompts se puedan responder desde la línea de comandos y, si no es posible, que fallen:
+Una pregunta espera una respuesta que un agente no puede dar. Haz que todas las preguntas se puedan responder desde la línea de comandos y, si no es posible, que fallen:
 
 <include lang="ts">../../../examples/guide/agents.ts#prompts</include>
 
-- `--name` proporciona `initial`, que omite el prompt pero ejecuta la validación igualmente.
-- El `default` del prompt sugiere `demo` solo a un humano. Si falta `--name` y no hay TTY, el prompt falla con [`NonInteractiveError`](/es/docs/modules/prompts#non-interactive-environments).
+- `--name` proporciona `initial`, que omite la pregunta pero ejecuta la validación igualmente.
+- El `default` de la pregunta sugiere `demo` solo a un humano. Si falta `--name` y no hay TTY, la pregunta falla con [`NonInteractiveError`](/es/docs/modules/prompts#non-interactive-environments).
 - El valor predeterminado del flag `--region` se aplica incluso sin TTY:
 
 ```sh
@@ -173,32 +177,27 @@ $ my-cli init --name demo < /dev/null
 Created demo in us-east-1
 ```
 
-Crust no detecta agentes ni añade un `--no-input` global: los prompts y [`confirmation()`](/es/docs/modules/extensions/confirmation) fallan si no hay un TTY o si se ejecutan en `CI`. Consulta [entornos no interactivos](/es/docs/modules/prompts#non-interactive-environments) para conocer las reglas exactas.
+Un agente puede tener una pseudoterminal. Usa [`--json`](/es/docs/modules/extensions/json) para desactivar las preguntas de Crust incluso en ese caso. Consulta [entornos no interactivos](/es/docs/modules/prompts#non-interactive-environments).
 
 ## MCP [#mcp]
 
-[`@crustjs/mcp`](/es/docs/modules/mcp) expone los comandos de tu aplicación como herramientas MCP con `<cli> mcp`:
+Usa [`@crustjs/mcp`](/es/docs/modules/mcp#tools) para exponer comandos con `<cli> mcp`. Revisa la lista de herramientas antes de exponerlos. Oculta las ramas interactivas o inseguras con [`mcp: false`](/es/docs/modules/mcp#the-mcp-key). Un `readOnlyHint` describe una herramienta, pero no limita lo que esta puede hacer.
 
-- **Esquemas y progreso:** cada herramienta reutiliza el esquema `--input` del comando, su esquema `.result()` y los eventos del generador (como notificaciones de progreso); los flags vinculados a `env` siguen siendo opcionales para que los secretos puedan obtenerse de la configuración del servidor.
-- **Control por comando:** usa la [clave `mcp`](/es/docs/modules/mcp#the-mcp-key) para ocultar un comando (`mcp: false`) o añadirle anotaciones de herramienta como `readOnlyHint`; los comandos de extensiones se excluyen salvo que figuren en `include`.
+## Skills [#skills]
 
-Consulta la [referencia de `@crustjs/mcp`](/es/docs/modules/mcp) para más detalles.
+[`crustjs/skills`](/es/docs/modules/skills) genera, en tiempo de compilación, una skill para agentes a partir de tus comandos, incluidos los schemas de salida, y añade un comando `skills` para instalarla en los directorios de skills de los agentes.
 
-## Habilidades [#skills]
-
-[`crustjs/skills`](/es/docs/modules/skills) genera, en tiempo de compilación, una habilidad para agentes a partir de tus comandos, incluidos los esquemas de salida, y añade un comando `skills` para instalarla en los directorios de habilidades de los agentes.
-
-Todos los prompts se pueden responder mediante flags, así que un agente o un script de configuración puede instalarla sin intervención:
+Especifica el agente, la skill y el ámbito para instalarla sin intervención. Consulta stderr para ver los [conflictos omitidos](/es/docs/modules/skills#overwrite-conflicts):
 
 ```sh
 $ my-cli skills install --agent claude-code --skill my-cli --scope project
 ```
 
-Si un gestor de paquetes se encarga de esos enlaces, usa [`skillFiles()`](/es/docs/modules/skills#ship-skill-files-only) para generar la habilidad sin añadir ningún comando.
+Si un gestor de paquetes se encarga de esos enlaces, usa [`skillFiles()`](/es/docs/modules/skills#ship-skill-files-only) para generar la skill sin añadir ningún comando.
 
 ## El comando `api` [#the-api-command]
 
-[`crustjs/openapi`](/es/docs/modules/openapi) genera comandos tipados a partir de un documento OpenAPI. Usa `api` para consultar la especificación sin conexión o enviar solicitudes sin procesar. Usa [`api preview`](/es/docs/modules/openapi#preview-a-request) para revisar una solicitud sin enviarla.
+[`crustjs/openapi`](/es/docs/modules/openapi) genera comandos tipados a partir de un documento OpenAPI. Con `command: apiCommand` habilitado, usa `api` para consultar la especificación sin conexión o enviar solicitudes sin procesar. Usa [`api preview`](/es/docs/modules/openapi#preview-a-request) para revisar una solicitud sin enviarla.
 
 Con [`json()`](/es/docs/modules/extensions/json), `api` devuelve JSON estructurado e incluye el `status` HTTP en los detalles del error.
 
@@ -206,13 +205,10 @@ Con [`json()`](/es/docs/modules/extensions/json), `api` devuelve JSON estructura
 
 Para las ejecuciones no interactivas, configura `env: "ACME_TOKEN"` en [`createAuth()`](/es/docs/modules/auth). Para que quien invoque la herramienta pueda seleccionar una cuenta guardada, configura `profiles: { env: "ACME_PROFILE" }`. Además, expón `auth.status()` para que un agente pueda comprobar qué credencial está activa. Consulta [Añadir autenticación](/es/docs/guide/login).
 
-## Lista de verificación [#checklist]
+## Lista de comprobación [#checklist]
 
-- Asigna una `description` a cada comando, argumento y flag.
-- Devuelve datos estructurados y declara `.result()` para que los resultados estén tipados y sean descubribles, y además se validen cuando la declaración sea un esquema de validación.
-- Registra [`json()`](/es/docs/modules/extensions/json), [`jsonInput()`](/es/docs/modules/extensions/json-input) y [`schema()`](/es/docs/modules/extensions/schema) (y también [`search()`](/es/docs/modules/extensions/search) en CLI grandes).
-- Emite eventos desde los comandos de larga duración y pasa `signal` al trabajo asíncrono para que, al cancelar, los recursos se liberen enseguida.
-- Admite `--dry-run` en los comandos que permitan una vista previa y protege las acciones destructivas con [`confirmation()`](/es/docs/modules/extensions/confirmation) después de la vista previa, si la hay.
-- Escribe mensajes de error que indiquen cómo resolver el problema y adjunta comandos de recuperación con [`nextSteps()`](/es/docs/modules/extensions/next-steps).
-- Haz que cada prompt pueda responderse mediante un flag (`initial`).
-- Opcionalmente, añade [MCP](#mcp), [skills](#skills) o un [comando `api`](#the-api-command); establece [`mcp: false`](/es/docs/modules/mcp#the-mcp-key) en los comandos que los agentes no deban ejecutar sin supervisión, y pasa los secretos mediante vinculaciones `env` en lugar de como argumentos de herramientas.
+Prueba el [límite de la CLI](/es/docs/guide/testing#capture-terminal-behavior) sin terminal:
+
+- Analiza la salida estándar y compárala con el schema publicado. Revisa stderr por separado en busca de diagnósticos y secretos.
+- Omite la entrada obligatoria y la confirmación. Verifica que el comando falle sin mostrar ninguna pregunta ni realizar ninguna mutación.
+- Previsualiza una operación destructiva y comprueba que no haya cambiado nada. Cancela una operación larga y verifica que se ejecute el cleanup.

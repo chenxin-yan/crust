@@ -55,6 +55,6 @@ Si el texto no es válido, se muestra el error del parser o del schema para que 
 
 - Para datos secretos, usa [`password()`](/es/docs/modules/prompts#passwordoptions-io) en la acción, `env` o stdin. La clave `prompt` no puede ocultar la respuesta.
 - Los flags `count`, los grupos `exclusive` y sus miembros, y las listas repetibles o variádicas sin `choices` no admiten `prompt` (`invalid-owned-key`).
-- Al importar `crustjs/extensions/prompts`, la clave se añade a las definiciones de TypeScript de todo el proyecto. Además, cada app que use la clave debe registrar `prompts()` con `.extend()` (`unowned-key`).
+- Al importar `crustjs/extensions/prompts`, la clave se añade a las definiciones de TypeScript de todo el proyecto. Además, cada comando que use la clave debe tener `prompts()` activo en su ruta mediante `.extend()` (`unowned-key`).
 
 Las claves no válidas o sin propietario provocan un error `DEFINITION` al ejecutar desde el código fuente y en `crust build`. Consulta [Ser propietario de una clave de definición](/es/docs/guide/extensions#own-a-definition-key).

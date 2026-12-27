@@ -20,7 +20,7 @@ description: 命令成功执行后，检查是否有新版本。
 ╰──────────────────────────────────────╯
 ```
 
-命令完成后，`updateNotifier()` 会检查是否有更新的 SemVer 版本，并将带边框的通知写入 stderr，因此经由管道传输的 stdout 不会受到干扰。
+`updateNotifier()` 仅适用于根命令 (`{ scope: "root" }`) 。命令完成后，它会检查是否有更新的 SemVer 版本，并将带边框的通知写入 stderr，因此经由管道传输的 stdout 不会受到干扰。
 
 ## 选项 [#options]
 

@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/style",
-	"version": "0.7.0",
+	"version": "0.7.1",
 	"description": "Terminal styling, colors, and hyperlinks",
 	"type": "module",
 	"sideEffects": false,

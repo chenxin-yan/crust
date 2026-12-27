@@ -28,7 +28,7 @@ Next steps:
 - `.add(definition, input?, description?)`：建议一个已注册到应用的命令 (包括嵌套路径) 。`input` 采用 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 的形式 (`{ args, flags }`) ，其类型由定义推导而来 (`AnyCommandDefinition` 不接受 input) 。`description` 打印在命令行的上方。
 - `.add(text, description?)`：建议任意外部命令行，例如 `cd my-app` 或 `pnpm install`。它会原样打印，既不加引号，也不做检查。
 
-对于任何使用该 Context 的命令，应用都必须调用 `.extend(nextSteps())`；否则 TypeScript 会拒绝 `.add()` 调用，且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
+对于任何使用该 Context 的命令，该命令本身或其某个祖先命令必须调用 `.extend(nextSteps())`；否则 TypeScript 会拒绝运行或检查该应用，且在准备应用时会抛出 `DEFINITION` 错误 (`missing-extension`) 。
 
 ## 选项 [#options]
 
@@ -57,10 +57,10 @@ Next steps:
 
 ### 跳过的步骤 [#skipped-steps]
 
-每个定义都按引用标识在应用程序中查找：通过 [`.as()`](/zh-Hans/docs/api/crust#definecommandname-config-recipe) 得到的副本属于另一个定义；同一定义若被多次添加，则输出其最浅的路径。凡是未注册的命令、无法表示的输入或会抛出异常的 `onError`，都会被跳过，并在 stderr 中输出一条 `nextSteps():` 提示，但不影响本次调用的退出码或结果。
+每个定义都按引用标识 (`commandPathOf`) 在 `nextSteps()` 所挂载的子树中查找，并以绝对命令行的形式输出：通过 [`.as()`](/zh-Hans/docs/api/crust#definecommandname-meta) 得到的副本属于另一个定义；同一定义若在该子树中被多次添加，则输出其最浅的路径。凡是该子树之外的定义、无法表示的输入或会抛出异常的 `onError`，都会被跳过，并在 stderr 中输出一条 `nextSteps():` 提示，但不影响本次调用的退出码或结果。
 
 ## 限制 [#limitations]
 
 - 只有在钩子、校验、Context 初始化或 action 中出错时，才会打印步骤。路由失败 (未知命令) 、argv 语法错误 (缺少 flag 值) 以及无效的类型化 `run()` 输入会更早失败，因此不会打印步骤；未知命令可交由 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean) 处理。
 - 对于不可取反的布尔 flag，`false` 值在命令行中没有对应的写法，因此会被省略；如果该 flag 绑定了 `env`，或者是 `required` flag，则会跳过该步骤。将 flag 设为 `negatable: true` 即可打印 `--no-<name>`。
-- 根命令没有定义，因此不能作为步骤。
+- 只有通过 `.add()` 注册的子命令才能作为定义步骤传入；如需建议使用根命令，请将其写成纯文本步骤。

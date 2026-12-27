@@ -21,7 +21,7 @@ Deploying...                      # stderr
 
 ## 動作 [#behavior]
 
-`--json` を指定すると、Crust はターミナル上であっても質問を一切行いません。必須の値はあらかじめ指定し、`--yes` が必要なオペレーションは明示的に承認してください。この制限は `@crustjs/prompts` と `@crustjs/tui` の [`runTui()`](/ja/docs/modules/tui) に適用され、子プロセスや無関係なプロンプトライブラリには適用されません。
+`--json` を指定すると、Crust はターミナル上であっても質問を一切行いません。必須の値はあらかじめ指定し、`--yes` が必要なオペレーションは明示的に承認してください。この制限は `@crustjs/prompts` と、`@crustjs/tui/opentui` または `@crustjs/tui/vercel` の [`runTui()`](/ja/docs/modules/tui) に適用され、子プロセスや無関係なプロンプトライブラリには適用されません。
 
 - **action の実行前:** `my-cli deploy --json` は宣言的な質問をスキップします。必須の引数やフラグが不足している場合は検証に失敗し、終了コード 2 で終了します。このとき stderr には JSON エラーが出力され、stdout は空になります。
 - **action の実行中:** `await input({ message: "Which service?" })` のような直接呼び出しは、回答が指定されていない場合 `NonInteractiveError` で reject されます。キャッチされなかった場合は、コード `NON_INTERACTIVE` とともに終了コード 1 で終了します。
@@ -111,7 +111,7 @@ $ tool sync --json
 
 ## 制限事項 [#limitations]
 
-- `json()` は呼び出しの[レンダラー](/ja/docs/guide/extensions#renderers)を設定します。アプリケーションに設定できるレンダラーは 1 つだけのため、`.renderer()` を設定する別の Extension と `json()` を併用することはできません。
+- `json()` は呼び出しの[レンダラー](/ja/docs/guide/extensions#renderers)を設定するため、自動的にルート専用になり (ルートより下で使用すると `root-only-extension`)、`.renderer()` を設定する別の 拡張機能 と併用することはできません。
 - バインディング前に発生する `PARSE` エラーと `COMMAND_NOT_FOUND` エラーも、コマンドラインで `--json` がフラグとして指定されている場合 (`--` の後やパススルー引数として渡された場合を除く) は、stderr に JSON で出力されます ([`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) がインストールされている場合は、その候補も含まれます) 。
-- `--json` を指定すると、`.extend()` の順序にかかわらず、別の Extension の `onError` フックが出力するはずのエラー内容に代わって JSON エラーが出力されます。たとえば `--json --help --regoin` では、ヘルプではなく JSON エラーが出力されます。
+- `--json` を指定すると、`.extend()` の順序にかかわらず、別の 拡張機能 の `onError` フックが出力するはずのエラー内容に代わって JSON エラーが出力されます。たとえば `--json --help --regoin` では、ヘルプではなく JSON エラーが出力されます。
 - キャンセルされた呼び出し (終了コード 130、`SIGTERM` 後の 143、または stdout が閉じられた後の 141) はレンダリングされないため、そのストリームも最終行が出力されないまま終了します。

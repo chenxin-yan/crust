@@ -26,24 +26,24 @@ npm install crustjs @crustjs/effect effect@4
 
 ## 全体の仕組み [#how-it-fits]
 
-`handler()` を呼び出すたびに 1 つの Effect プログラムが実行され、コマンドパス上のすべての `layer()` がそのプログラムに提供されます。Layer は実行後、Crust の通常の Context クリーンアップによって解放されます。
+`handler()` を呼び出すたびに 1 つの Effect プログラムが実行され、コマンドが `.use()` で宣言したすべての `layer()` Context がそのプログラムに提供されます。Layer は実行後、Crust の通常の Context クリーンアップによって解放されます。
 
 | 境界                                        | Crust 側                               | Effect 側                                                      |
 | ------------------------------------------- | -------------------------------------- | -------------------------------------------------------------- |
 | Action                                      | `.action(handler(fn))`                 | `fn` は Effect を返すか、ジェネレーター (`function*`) にします |
 | Layer ベースの Context                      | `.provide(db())`、`.use(db)`、`ctx.db` | `yield* Db`：サービスは自動的に提供されます                    |
 | プログラム内での通常の Context              | `defineContext("config").setup(…)`     | `yield* service(config)`                                       |
-| プログラム内で例外をスローする Crust コード | プロンプト、`CrustError`、`AbortError` | `tryCrust(() => …)`：タグ付きの失敗または中断として扱われます  |
+| プログラム内で例外をスローする Crust コード | 組み込みの `CrustError`、`AbortError`  | `tryCrust(() => …)`：タグ付きの失敗または中断として扱われます  |
 | Effect スキーマ                             | `.result(…)`、`schema: …`              | `standardSchema(S)`：検証と JSON Schema                        |
 
 ### エラー時の結果 [#error-outcomes]
 
-| プログラムの結果                   | ユーザーに表示される内容                                                                                                                                               |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 成功                               | actionはその値で解決されます                                                                                                                                           |
-| タグ付き Crust エラーによる `Fail` | ラップされた `CrustError` が再スローされます。Core はaction自体がそれをスローした場合と同じように表示します                                                            |
-| その他の `Fail` または `Die`       | そのまま再スローされ、通常のスローされたエラーと同じように表示されます(終了コード 1、または `1`–`255` の範囲の整数の `exitCode`)                                       |
-| 中断                               | `AbortError` が再スローされます。Core はプロンプトのキャンセル時と同様に、何も出力せずに終了コード 130 で終了します(`SIGTERM` の後は 143、stdout が閉じられた後は 141) |
+| プログラムの結果                   | ユーザーに表示される内容                                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 成功                               | actionはその値で解決されます                                                                                                     |
+| タグ付き Crust エラーによる `Fail` | ラップされた `CrustError` が再スローされます。Core はaction自体がそれをスローした場合と同じように表示します                      |
+| その他の `Fail` または `Die`       | そのまま再スローされ、通常のスローされたエラーと同じように表示されます(終了コード 1、または `1`–`255` の範囲の整数の `exitCode`) |
+| 中断                               | Core は再スローされた `AbortError` を[キャンセル](/ja/docs/api/errors#cancellation)として扱います                                |
 
 プログラムと Layer のビルドは呼び出し時の `signal` を使って実行されるため、呼び出し側からのキャンセル、Ctrl-C、`SIGTERM` のいずれでも中断されます。中断は(カスタムの中断理由を指定した場合でも)常に `AbortError` になり、その場合も Layer のファイナライザーは実行されます。
 
@@ -56,30 +56,33 @@ npm install crustjs @crustjs/effect effect@4
 完全に合成された 1 つの Layer を、通常の Crust Context ファクトリに変換します。その値はビルド済みの `Context.Context` で、型は `LayerValue<S>` です。
 
 - Layer に未解決の要件が残っていてはいけません。先に Effect で合成してから、その結果を渡してください。
-- `.provide(db())` でアタッチするか、再利用可能な定義の中で `.use(db)` を使って宣言します。
+- コマンドまたはその祖先で `.provide(db())` を使って提供し、それを読み取る action を持つすべてのコマンドで `.use(db)` を宣言します。
 - ハンドラーの外でサービスを読み取るには、`Context.get(await ctx.db, Db)` のように記述します。
 
 Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`postRun` フックの実行後に他の Context とともにクローズされます。
 
-- ファイナライザーはハンドラーの `Exit` を受け取ります。そのため、`Effect.acquireRelease` のリリース処理で、成功時にはコミットし、失敗時や中断時にはロールバックできます。
+- ファイナライザーが受け取るのはハンドラーの `Exit` であり、コマンドの最終的な結果ではありません。後続の `.result()` や出力関数が失敗しても、成功した Effect はロールバックされません。コミットの可否がその検証に左右される場合は、プログラム内で検証してください。
 - `handler()` を介さずに取得された Layer は、`Exit.void` でクローズされます。
 
 <Callout title="handler() が Layer をビルドするタイミング">
-  `handler()` のactionが開始されると、コマンドパス上のすべての `layer()` Context
-  が、プログラムで使われるかどうかに
-  関係なくビルドされます。ただし、子孫コマンドの同名プロバイダーで置き換えられた `layer()` は
-  ビルドされません。通常の Context は遅延評価のままです。Layer
-  は、それを必要とするコマンドにだけアタッチしてください。
+  `handler()` の action が開始されると、コマンドが `.use()` で宣言しているすべての `layer()` Context
+  が、
+  プログラムがそのサービスをすべて取得するかどうかに関係なくビルドされます。一方、祖先コマンドで、または
+  `.use()` を 付けずにそのコマンド自身で `.provide()` によって提供された `layer()`
+  はビルドされません。同名の通常の Context に 隠された `layer()` もビルドされません。通常の Context
+  は遅延評価のままです。
 </Callout>
 
 ## `handler(fn)` [#handlerfn]
+
+`function*` ハンドラーが yield するのは Effect であり、コマンドイベントではありません。[ストリーミング出力](/ja/docs/guide/commands#stream-events)が必要な場合は、代わりに async ジェネレーターの action を使用してください。
 
 <include lang="ts">../../../examples/modules/effect.ts#handler</include>
 
 `fn` は通常の action と同じ入力を受け取り、型推論も同様に働きます。action はプログラムの成功値で解決されます。
 
-- 要件は `ServicesOf<Input>` に照らしてチェックされます。対象となるのは、コマンドパス上にある `layer()` Context のサービスと、`ctx` に含まれる各 Context (`service()` 用) です。
-- それ以外のサービスを要求したり、パス上にない Context を取得しようとしたりすると、コンパイルエラーになります。セットアップで `Context.Context` を返す通常の Context や、リテラルの名前を持たない `layer()` は、サービスを何も提供しません。
+- 要件は `ServicesOf<Input>` に照らしてチェックされます。対象となるのは、`ctx` に含まれる (`.use()` で宣言された) `layer()` Context のサービスと、`ctx` に含まれる各 Context (`service()` 用) です。
+- それ以外のサービスを要求したり、`.use()` で宣言されていない Context を取得しようとしたりすると、コンパイルエラーになります。セットアップで `Context.Context` を返す通常の Context や、リテラルの名前を持たない `layer()` は、サービスを何も提供しません。
 
 ## `service(factory)` [#servicefactory]
 
@@ -89,7 +92,7 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 
 - `ctx.<name>` と同様に遅延評価され、複数回取得しても同じビルド結果が共有されます。
 - `handler()` の内部でのみ動作します。その Effect は `HandlerInput` と `ContextService<Name, Value>` を必要とします。どちらも、再利用可能なプログラムに型注釈を付けられるようエクスポートされています。
-- コマンドの `ctx` は、その名前でまったく同じ値の型を持つ Context を保持している必要があります。この Context はパス上で提供または使用されていなければならず、そうでない場合は `handler()` がコンパイルエラーになります。
+- コマンドでは `.use()` を使ってその Context を宣言し、`ctx` がその名前とまったく同じ値の型を保持するようにしてください。そうでない場合は `handler()` がコンパイルエラーになります。
 - `.action()` の外で `handler()` を定義するには、使用する Context を入力の型注釈として指定してください：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。このハンドラーを、それらの Context を持たないコマンドに渡すとコンパイルエラーになります。
 - パス上で有効なプロバイダーは、**同じファクトリ** (またはその `.of(...)` テストダブル) によるものでなければなりません。名前が同じでもファクトリが異なる場合は、ランタイムで `CrustDefinitionError` が発生して失敗します。
 
@@ -129,6 +132,6 @@ Layer は呼び出しのたびに新しい `Scope` 内でビルドされ、`post
 各 [Core エラーコード](/ja/docs/api/errors#codes) には、それぞれ対応する `Data.TaggedError` クラスがあります：`CrustDefinitionError`、`CrustValidationError`、`CrustParseError`、`CrustCommandNotFoundError`、`CrustEnvError`、`CrustOutputError` です。いずれも `message`、型付きの `details`、`cause` (元の `CrustError`) を持ちます。`CrustTaggedError` はこれらのユニオン型です。
 
 - `fromCrustError(error)` は、捕捉した `CrustError` をその `code` に対応するクラスでラップします。`CrustErrorDetailsMap` を通じて追加されたカスタムコード (タグ付きクラスを持たないもの) の場合は、`error` をそのまま再スローします。
-- `tryCrust(thunk)` は、同期または非同期の thunk を Effect に変換します。スローされた `CrustError` は対応するタグ付きクラスで失敗し、`AbortError` はファイバーを中断します。それ以外 (タグ付きクラスを持たないカスタムコードの `CrustError` を含む) はすべて欠陥となり、`handler()` がそのまま再スローします。
+- `tryCrust(thunk)` は、組み込みの `CrustError` コードを対応するタグ付きの失敗に変換します。`AbortError` はファイバーを中断します。それ以外の例外 (プロンプトからの `NonInteractiveError` やカスタムコードの `CrustError` を含む) はすべて欠陥となり、`handler()` がそのまま再スローします。
 
 これらの名前が Effect 自体の名前と衝突する場合は、`import * as CrustEffect from "@crustjs/effect"` と記述すれば、モジュールスコープに取り込まずに済みます。

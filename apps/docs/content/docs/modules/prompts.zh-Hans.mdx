@@ -57,7 +57,7 @@ const token = await password({ message: "Token?", mask: "*" });
 const proceed = await confirm({ message: "Continue?", default: false });
 ```
 
-Confirm 返回一个布尔值。按 Left、Right 或 Tab 键可切换值；按 `y` 或 `h` 选择 true，按 `n` 或 `l` 选择 false，按 Enter 键提交。
+`confirm()` 默认选择 Yes。执行破坏性操作前，请设置 `default: false`。按 Left、Right 或 Tab 键可切换值；按 `y` 或 `h` 选择 true，按 `n` 或 `l` 选择 false，按 Enter 键提交。
 
 <auto-type-table
   path="../../../../../packages/prompts/src/prompts/confirm.ts"
@@ -149,7 +149,7 @@ if (!(await openUrl(url))) console.error(`Open ${url} in your browser.`);
 
 `validate` 回调通过抛出异常来拒绝输入，并以内联方式显示错误消息。Standard Schema 会解析原始字符串，返回转换后的输出类型，并显示第一条问题消息。
 
-支持异步验证器和 schema。`initial` 只会跳过交互，不会跳过校验。文本交互式提示会通过 `schema` 或 `validate` 对其进行校验；`multiselect()` 和 `multifilter()` 则会强制检查 `required`、`min` 和 `max`。
+`initial` 会跳过交互。文本交互式提示仍会执行 `schema` 或 `validate`，包括异步校验。`multiselect()` 和 `multifilter()` 会强制检查 `required`、`min` 和 `max`。**列表交互式提示不会检查所提供的答案是否属于 `choices`。** 传入外部值之前，请先自行校验。
 
 ## 主题 [#themes]
 
@@ -205,8 +205,12 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 - 渲染、按键处理和输出过程中出现的错误，会在清理完成后以拒绝 (reject) 的形式抛出。如果清理也失败，则会抛出 `SuppressedError`，其中 `suppressed` 为原始错误，`error` 为清理时的错误。
 - `handleTextEdit()` 提供光标编辑功能，遇到未处理的按键时返回 `null`。根模块还导出了模糊匹配、列表渲染、格式化和字形等辅助函数；参见 [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts)。
 
-### 测试自定义提示 [#testing-custom-prompts]
+### 测试自定义交互式提示 [#testing-custom-prompts]
 
-使用 `@crustjs/prompts/testing` 中的 `renderPrompt(prompt, options)`，即可在模拟终端上运行单个提示，用法如上文示例所示。它不依赖任何框架。
+使用 `@crustjs/prompts/testing` 中的 `renderPrompt(prompt, options)`，即可在模拟终端上运行单个交互式提示，用法如上文示例所示。它不依赖任何框架。
 
-`type()` 和 `keys()` 用于发送输入，`screen()` 返回最新一帧已去除 ANSI 转义码的画面 (按 80 列换行) ，`answer` 则会在提交后完成解析。如需进行更底层的测试，可以用 `createPromptIO()` 获取模拟的终端流，并用 `encodeKey()` 将按键转换为对应的输入序列。该入口还导出了 `Key`、`NamedKey`、`PromptTestIO` 和 `RenderedPrompt` 类型。
+使用 `type()` 和 `keys()` 进行作答。重绘是异步的：请先 await `answer`，再检查最终的 `screen()`。它会返回当前终端中已去除 ANSI 转义码的内容，包括仍显示在屏幕上的先前回答。
+
+如需共享流或调整终端尺寸，请使用 `createPromptIO()`；如需生成原始输入序列，请使用 `encodeKey()`。
+
+<auto-type-table path="../../../../../packages/prompts/src/testing.ts" name="PromptTestIO" />

@@ -42,7 +42,7 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` 会占用 `-h`，并为每个命令添加 `--help`。在本示例中，`my-cli help deploy` 和 `my-cli deploy --help` 的输出相同。
+`help()` 只能在根级使用 (`{ scope: "root" }`) ：请在应用根上注册它。它会占用 `-h`，并为每个命令添加 `--help`。在本示例中，`my-cli help deploy` 和 `my-cli deploy --help` 的输出相同。
 
 ## 选项 [#options]
 
@@ -95,19 +95,19 @@ my-cli db - Manage the database
 
 - **章节顺序：**&#x7528;法、示例、别名、命令、参数、选项，最后是自定义章节。隐藏命令仍可路由，但不会显示。
 - **分组：**[`.group()`](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help) 中的命令和标志会按代码顺序显示在各自的分组标题下。未分组的命令随后列在“Additional commands”下 (没有分组时为“Commands”) 。
-- **选项标题：**&#x547D;令自身未分组的标志最先列在“Options”下，其后是标志分组，最后是“Global options” (Context 标志以及 `--help` 等全局扩展标志) 。仅限根命令的扩展标志 (如 `--version`) 列在根命令的“Options”下。
+- **选项标题：**&#x547D;令自身未分组的标志最先列在“Options”下，其后是标志分组，最后是“Global options” (Context 标志以及 `--help` 等全局扩展标志) 。局部扩展标志 (如根命令上的 `--version`) 列在其所挂载命令的“Options”下。
 - **注解：**&#x9009;项、默认值和环境变量显示在描述之后。帮助还会显示来自 [schema](/zh-Hans/docs/guide/values-and-validation) 的选项和默认值。如果 schema 拒绝缺失值，则该输入为必填项。
 - **换行与颜色：**&#x5F53;输出流提供宽度信息时，描述会按该宽度换行；如果标签旁剩余不足 16 列，描述会改为显示在标签下方。帮助会针对其输出流遵循 [`@crustjs/style`](/zh-Hans/docs/modules/style#color-control) 的颜色规则，包括描述、示例和章节正文中的样式设置。
 
-## 分区使用方 [#section-consumer]
+## 章节使用方 [#section-consumer]
 
 ```ts
-const documentedApp = new Crust("my-cli", {
+const documentedApp = defineCommand("my-cli", {
   sections: [{ title: "Example", body: "my-cli deploy", only: [help] }],
 });
 ```
 
-在某个分区的 `only` 或 `except` 列表中传入 `help`，即可让帮助输出包含或排除该分区。参见[分区使用方](/zh-Hans/docs/guide/extensions#section-consumers)。
+在某个章节的 `only` 或 `except` 列表中传入 `help`，即可让帮助输出包含或排除该章节。参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)。
 
 ## `renderHelp` [#renderhelp]
 

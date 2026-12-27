@@ -1,5 +1,14 @@
 # @crustjs/prompts
 
+## 0.7.2
+
+### Patch Changes
+
+- [#1063](https://github.com/chenxin-yan/crust/pull/1063) [`28b7764`](https://github.com/chenxin-yan/crust/commit/28b7764eb369e19c0c159d0da10cc56852f286db) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Tighten the bundled authoring skills. They explain when to choose each API, why it fits, and how to check the result, including unattended runs and failure cases.
+- Updated dependencies [[`28b7764`](https://github.com/chenxin-yan/crust/commit/28b7764eb369e19c0c159d0da10cc56852f286db)]:
+  - @crustjs/format@0.1.1
+  - @crustjs/style@0.7.1
+
 ## 0.7.1
 
 ### Patch Changes

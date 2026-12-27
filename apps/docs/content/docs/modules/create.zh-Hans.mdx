@@ -14,6 +14,8 @@ npm install @crustjs/create
 
 ## 快速示例 [#quick-example]
 
+以下示例针对未打包的生成器，使用的是 `import.meta.url`。如果是 Crust 构建，请改为[随构建产物一起发布模板，并通过 `artifactPath()` 定位模板](#locating-the-directory-to-copy)。
+
 <include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
   ../../../examples/modules/create.ts
 </include>
@@ -43,7 +45,7 @@ templates/base/_gitignore   -> my-project/.gitignore
 templates/base/__tests__/   -> my-project/__tests__/
 ```
 
-- 复制的文件名开头若有单个 `_`，会替换为 `.`；`__` 以及仅名为 `_` 或 `_.` 的文件保持不变。目录名始终不会被重命名。
+- 复制的文件名开头若有单个 `_`，会替换为 `.`；`__` 以及仅名为 `_` 或 `_.` 的文件保持不变。目录名始终不会被重命名。如需原样保留 `_layout.tsx` 这类文件名，请勿将其放入 `copy`，改用 `write`。
 - 如果复制的目录中同时包含某个文件及其 `_` 形式 (例如 `.gitignore` 和 `_gitignore`) ，会抛出错误，并在错误信息中列出这两个文件名。
 - 复制的目录中的符号链接 (无论指向文件还是目录) 都会被跳过。
 - 如需叠加多个目录，可多次调用 `scaffold()` 并设置 `conflict: "overwrite"`。
@@ -85,6 +87,8 @@ templates/base/__tests__/   -> my-project/__tests__/
 </Callout>
 
 ## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
+
+仅在脚手架成功生成后运行步骤，预览时不要运行。在已有仓库中请跳过 `git-init`。只有在全新的目标目录中才应请求提交：它会运行 `git add .`，已存在的文件也会一并提交。
 
 ```ts
 await runSteps(

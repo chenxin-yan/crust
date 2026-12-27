@@ -28,6 +28,8 @@ Consulta el [contrato completo de `run()`](/es/docs/api/crust#runapp-path-input-
 
 ## Capturar el comportamiento del terminal [#capture-terminal-behavior]
 
+Importa `captureExecute` desde `crustjs/testing`. Con la misma `app` de arriba:
+
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
 Usa [`captureExecute()`](/es/docs/modules/testing#captureexecuteapp-argv) para comprobar el texto y el código de salida que recibe quien hace la llamada, incluidos los errores que presentan las extensiones. Ten en cuenta el salto de línea final que añade `stdout(text)`.
@@ -57,8 +59,4 @@ Lee los prompts, el progreso y stderr desde `screen()`. La salida estándar de l
 
 Como `process.env` y `cwd` afectan a todo el proceso, ejecuta de forma secuencial las pruebas que los sobrescriban; si se sobrescriben de forma concurrente, se lanza un error.
 
-Para sustituir contextos por dobles de prueba en `captureExecute()` o `runInteractive()`, pasa `provide: [myContext.of(fake)]`. Consulta [`CaptureOptions`](/es/docs/modules/testing#captureoptions).
-
-`captureExecute()` y `runInteractive()` eliminan los códigos de escape ANSI, salvo que se pase `raw: true`. `run()` devuelve el texto con estilos tal como se escribió; consulta [Salida con estilos](/es/docs/modules/testing#styled-output).
-
-Consulta la [referencia de `crustjs/testing`](/es/docs/modules/testing).
+Consulta en la referencia de pruebas la información sobre [dobles de Context](/es/docs/modules/testing#captureoptions) y [códigos de escape ANSI](/es/docs/modules/testing#styled-output).

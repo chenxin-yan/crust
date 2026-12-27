@@ -55,6 +55,6 @@ api → eu, 3 replicas, canary: false
 
 - 如需输入机密信息，请在 action 中使用 [`password()`](/zh-Hans/docs/modules/prompts#passwordoptions-io)，或改用 `env` 或 stdin。`prompt` 键无法对输入内容进行掩码处理。
 - `count` flag、`exclusive` 组及其成员，以及未设置 `choices` 的可重复列表或可变参数列表，均不支持 `prompt` (`invalid-owned-key`) 。
-- 导入 `crustjs/extensions/prompts` 后，该键会被添加到整个项目的 TypeScript 定义中。每个使用该键的应用还必须通过 `.extend()` 注册 `prompts()` (`unowned-key`) 。
+- 导入 `crustjs/extensions/prompts` 后，该键会被添加到整个项目的 TypeScript 定义中。每个使用该键的命令还必须通过 `.extend()` 在其路径上启用 `prompts()` (`unowned-key`) 。
 
 无效键或无归属的键会在运行源码和执行 `crust build` 时引发 `DEFINITION` 错误。请参阅[认领定义键](/zh-Hans/docs/guide/extensions#own-a-definition-key)。

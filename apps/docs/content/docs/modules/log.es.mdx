@@ -76,7 +76,7 @@ Ambos sinks escapan los caracteres de control y los separadores de línea en men
 
 ## Uso con Crust [#use-with-crust]
 
-Gestiona el flag de verbosidad en un [Context](/es/docs/guide/contexts) de la aplicación. Vincula `text()` al `stderr` de la invocación para que las capturas y la E/S personalizada reciban los diagnósticos. Mantén las importaciones de `createLogger` y `text` del primer ejemplo.
+Gestiona el flag de verbosidad en un [Context](/es/docs/guide/contexts) de la aplicación. Usa `text({ output: stderr })` o `jsonLines({ output: stderr })` para que las capturas y los escritores personalizados reciban los diagnósticos. El stderr predeterminado del proceso no pasa por ninguno de los dos. Mantén las importaciones de `createLogger` y `text` del primer ejemplo.
 
 <include lang="ts">../../../examples/modules/log.ts#context</include>
 

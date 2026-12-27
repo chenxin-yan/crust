@@ -28,7 +28,7 @@ Next steps:
 - `.add(definition, input?, description?)`: アプリに登録されたコマンドを提案します (ネストされたパスも含みます) 。`input` は [`run()`](/ja/docs/api/crust#runapp-path-input-options) と同じ形式 (`{ args, flags }`) で、型は定義から付けられます (`AnyCommandDefinition` は input を受け取りません) 。`description` はコマンドラインの上に表示されます。
 - `.add(text, description?)`: `cd my-app` や `pnpm install` のような任意の外部コマンドラインを提案します。クォートやチェックは行われず、書かれたとおりに表示されます。
 
-この Context を使うコマンドがある場合、アプリで `.extend(nextSteps())` を呼び出す必要があります。呼び出さないと、TypeScript が `.add()` を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
+この Context を使うコマンドがある場合、そのコマンドまたはその祖先で `.extend(nextSteps())` を呼び出す必要があります。呼び出さないと、TypeScript がアプリの実行や検査を拒否し、アプリの準備時に `DEFINITION` エラー (`missing-extension`) がスローされます。
 
 ## オプション [#options]
 
@@ -57,10 +57,10 @@ Next steps:
 
 ### スキップされるステップ [#skipped-steps]
 
-各定義は、アプリケーション内で同一性 (参照) に基づいて検索されます。[`.as()`](/ja/docs/api/crust#definecommandname-config-recipe) で作成したコピーは別の定義として扱われ、複数回追加された定義については最も浅いパスが出力されます。未登録のコマンド、表現できない入力、例外をスローする `onError` はいずれもスキップされ、stderr に `nextSteps():` の注記が出力されます。この場合でも、呼び出しの終了コードや結果には影響しません。
+各定義は、`nextSteps()` がアタッチされたサブツリー内で同一性 (`commandPathOf`) に基づいて検索され、絶対コマンドラインとして出力されます。[`.as()`](/ja/docs/api/crust#definecommandname-meta) で作成したコピーは別の定義として扱われ、そのサブツリー内に複数回追加された定義については最も浅いパスが出力されます。そのサブツリー外の定義、表現できない入力、例外をスローする `onError` はいずれもスキップされ、stderr に `nextSteps():` の注記が出力されます。この場合でも、呼び出しの終了コードや結果には影響しません。
 
 ## 制限事項 [#limitations]
 
 - ステップは、フック、検証、Context のセットアップ、またはアクションで失敗した場合に表示されます。ルーティングの失敗 (不明なコマンド) 、argv の構文エラー (フラグの値の欠落) 、型付きの `run()` 入力が不正な場合は、それより前の段階で失敗するため、ステップは表示されません。不明なコマンドには [`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) で対応できます。
 - 否定できないブール型フラグの `false` 値は、コマンドラインで表記する方法がないため省略されます。ただし、`env` バインディングがある場合や `required` フラグの場合は、代わりにそのステップがスキップされます。`--no-<name>` を表示するには、フラグを `negatable: true` にしてください。
-- ルートコマンドには定義がないため、ステップにはできません。
+- 定義ステップとして渡せるのは、`.add()` で登録したサブコマンドだけです。ルートコマンドを提案したい場合は、プレーンテキストのステップとして指定してください。

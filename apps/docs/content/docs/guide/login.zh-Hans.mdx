@@ -32,8 +32,8 @@ Signed in (env)
 各部分如何协同工作：
 
 - **源检查：** 请在代码中声明受信任的 `apiOrigins`。传入 `baseUrl` 时，`auth.token()` 会先检查其源，再返回已存储的令牌或 `ACME_TOKEN`。未传入 `baseUrl` 时，不会进行源检查。
-- **登录流程：** `--device` 强制使用 `"device"`，`--web` 强制使用 `"browser"`；而 `"auto"` 在桌面环境下选择浏览器，在 SSH 或无头 Linux 环境下选择设备码，在 CI 中或没有 TTY 时则会失败并抛出 `AuthError` (`"login-requires-interaction"`) 。请参阅[选择登录方式](/zh-Hans/docs/modules/auth#choosing-a-login)。
-- **存储：** 令牌保存在应用状态目录下的 `credentials.json` 中 (在 Unix 上权限为 `0600`) 。如果操作系统密钥环可用，令牌将使用密钥环中的密钥加密；否则将以明文形式存储 (`onWarning` 会提醒用户；也可以设置 `strict: true` 拒绝存储) 。请参阅[加密与操作系统密钥环](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
+- **登录流程：** 除非调用方明确选择 `--device` 或 `--web`，否则请使用[自动选择](/zh-Hans/docs/modules/auth#choosing-a-login)。在 CI 中，请使用令牌环境变量。
+- **存储：** 如果没有密钥环，凭据可能会以明文形式保存。可以设置 `strict: true` 拒绝存储，或通过 `onWarning` 提醒用户。请参阅[密钥环设置与恢复](/zh-Hans/docs/modules/auth#encryption-and-the-os-keyring)。
 - **取消与输出：** 传入命令的 `signal` 后，按下 Ctrl-C 即可取消正在进行的登录或登出。客户端本身不会输出任何内容；请将提示和通知写入 stderr，以免干扰 `--json` 输出和管道。
 
 ## 使用令牌 [#using-the-token]

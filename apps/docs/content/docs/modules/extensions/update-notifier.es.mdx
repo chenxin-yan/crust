@@ -20,7 +20,7 @@ Cuando el registro informa de la versión `2.0.0`, la action escribe `Done` en s
 ╰──────────────────────────────────────╯
 ```
 
-Tras completarse un comando, `updateNotifier()` comprueba si hay una versión SemVer más reciente e imprime un aviso enmarcado en stderr, así que la salida de stdout redirigida por una tubería se mantiene limpia.
+`updateNotifier()` solo se puede registrar en la raíz (`{ scope: "root" }`). Tras completarse un comando, comprueba si hay una versión SemVer más reciente e imprime un aviso enmarcado en stderr, así que la salida de stdout redirigida por una tubería se mantiene limpia.
 
 ## Opciones [#options]
 
